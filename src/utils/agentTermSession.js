@@ -1,0 +1,159 @@
+// Item 63 (owner, 2 Dec 20:07: "Orca has CLI and chat mode"): the agent's own command-line
+// screen in a terminal, with Akron's status and notifications. Pure logic, tested in node
+// (test/agent-term-session.test.js); the screen is src/components/chat/AgentTerminal.jsx.
+//
+//  - resume: "Continue in terminal" opens the session the chat used (the id comes from
+//    electron/cli-resume-ids.js): claude --resume, codex resume, opencode --session.
+//  - first prompt: a task typed in the chat's box before the terminal starts is handed to the
+//    agent the way its CLI takes one (an argument, or pasted once its screen is ready).
+//  - status: working / needs you / done / exited / failed, read from what the CLI draws (its
+//    "esc to interrupt" line, its approval questions) and from the shell's own command marks.
+
+/** The words a CLI takes to open an earlier session (by first-run tile id). */
+const RESUME = {
+  claude: (id) => ['--resume', id],
+  chatgpt: (id) => ['resume', id],
+  opencode: (id) => ['--session', id],
+  cursor: (id) => ['--resume', id],
+  antigravity: (id) => ['--conversation', id],
+};
+const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{3,127}$/;
+
+export function resumeArgs(agentId, sessionId) {
+  const f = RESUME[agentId];
+  const id = String(sessionId || '');
+  return f && SAFE_ID.test(id) ? f(id) : [];
+}
+export function canResume(agentId) { return Boolean(RESUME[agentId]); }
+
+/**
+ * How a first prompt reaches each CLI's own screen: as an argument (after `--` where the CLI
+ * takes it, so a task like "--help" is never read as an option), with its prompt flag, or
+ * pasted into its input box once the screen is ready (Kimi, Antigravity; and on Windows, where
+ * the shell's quoting differs, for every agent).
+ */
+export function promptDelivery(agentId, prompt, { platform = '' } = {}) {
+  const p = String(prompt || '').trim();
+  if (!p) return { mode: 'none', args: [] };
+  if (/^win/i.test(platform)) return { mode: 'paste', args: [] };
+  switch (agentId) {
+    case 'claude': case 'grok': case 'cursor': return { mode: 'argv', args: ['--', p] };
+    case 'chatgpt': return p.startsWith('-') ? { mode: 'paste', args: [] } : { mode: 'argv', args: [p] };
+    case 'copilot': return { mode: 'argv', args: ['-i', p] };
+    case 'opencode': return { mode: 'argv', args: ['--prompt', p] };
+    default: return { mode: 'paste', args: [] };
+  }
+}
+
+/** POSIX shell quoting: bare when safe, else single quotes. */
+export function shellQuote(s) {
+  const v = String(s == null ? '' : s);
+  if (v && /^[\w@%+=:,./-]+$/.test(v)) return v;
+  return `'${v.replace(/'/g, `'\\''`)}'`;
+}
+
+/**
+ * The line typed into the shell: the agent's (already quoted) binary, the resume words, and the
+ * first prompt when it goes as an argument. Returns { command, paste } (paste: text to send once
+ * the screen is ready, '' when none).
+ */
+export function startCommand({ bin = '', agentId = '', resumeId = '', prompt = '', platform = '' } = {}) {
+  if (!bin) return { command: '', paste: '' };
+  const parts = [bin];
+  const resume = resumeArgs(agentId, resumeId);
+  parts.push(...resume.map(shellQuote));
+  // Resuming: the prompt is pasted into the reopened session (every CLI takes that the same way).
+  const d = resume.length ? { mode: String(prompt || '').trim() ? 'paste' : 'none', args: [] } : promptDelivery(agentId, prompt, { platform });
+  parts.push(...d.args.map(shellQuote));
+  return { command: parts.join(' '), paste: d.mode === 'paste' ? String(prompt || '').trim() : '' };
+}
+
+// The words people start a request with that say nothing about it.
+const FILLER = /^(?:please|pls|hey|hi|hello|ok|okay|so|now|can you|could you|would you|will you|i want you to|i'd like you to|i would like you to|i need you to|help me(?: to)?|let's|lets)\b[\s,.:!-]*/i;
+
+/** A tab title from the first prompt: filler removed, one line, at most 40 characters. */
+export function promptTitle(prompt, max = 40) {
+  let t = String(prompt || '').split('\n').find((l) => l.trim()) || '';
+  t = t.replace(/\s+/g, ' ').trim();
+  for (let i = 0; i < 4; i++) { const n = t.replace(FILLER, ''); if (n === t) break; t = n; }
+  t = t.replace(/[\s,]*\bplease\b[.!?]*$/i, '').replace(/[?.!\s]+$/, '').trim();
+  if (!t) return '';
+  t = t[0].toUpperCase() + t.slice(1);
+  if (t.length <= max) return t;
+  const cut = t.slice(0, max - 1);
+  const sp = cut.lastIndexOf(' ');
+  return (sp > max * 0.5 ? cut.slice(0, sp) : cut).replace(/[\s,;:.-]+$/, '') + '…';
+}
+
+/** Bracketed paste of a prompt (escape characters removed so it cannot end the paste early). */
+export function pasteSequence(text) {
+  // eslint-disable-next-line no-control-regex
+  const clean = String(text || '').replace(/\x1b/g, '').replace(/\r\n?/g, '\n');
+  return `\x1b[200~${clean}\x1b[201~`;
+}
+
+/** Paste once the CLI has drawn its screen and gone quiet, or after 20 s whatever happens. */
+export function readyToPaste({ startedAt = 0, lastOutputAt = 0, sawOutput = false, now = Date.now(), quietMs = 900, maxWaitMs = 20000 } = {}) {
+  if (now - startedAt >= maxWaitMs) return true;
+  return Boolean(sawOutput) && now - lastOutputAt >= quietMs;
+}
+
+// eslint-disable-next-line no-control-regex
+const ANSI = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[PX^_][^\x1b]*\x1b\\|\x1b[@-Z\\-_]/g;
+export function stripAnsi(s) { return String(s || '').replace(ANSI, ''); }
+
+// What the CLIs draw while they work (Claude Code, Codex, Gemini/Antigravity, Grok, Kimi,
+// OpenCode, Cursor, Copilot all show one of these on their status line) …
+const WORKING_RE = /esc to (?:interrupt|cancel|stop)|\(esc to cancel|ctrl\+c to (?:interrupt|cancel|stop)|\bWorking \(|\bThinking(?:…|\.\.\.)/i;
+// … and when they wait for the user's yes.
+const NEEDS_RE = /Do you want to (?:proceed|make this edit|create|run|allow|apply|overwrite)|\bAllow (?:once|always|this|command|execution|edit)|Yes, and don'?t ask again|\bApprove\b[^\n]{0,60}\?|\(y\/n\)|\[y\/N\]|\[Y\/n\]|Waiting for (?:your )?(?:approval|confirmation)|Permission required|needs your (?:approval|permission)/i;
+// eslint-disable-next-line no-control-regex
+const SHELL_MARK = /\x1b\](?:133|633);([CD])(?:;(-?\d+))?/g;
+
+export const STATUS_TEXT = { starting: 'Starting', working: 'Working', 'needs-you': 'Needs you', done: 'Done', exited: 'Exited', failed: 'Failed' };
+
+/**
+ * Follows one agent terminal. feed(chunk, now) with the raw output, tick(now) on a timer,
+ * exit(code) when the shell ends. "done": it worked and its status line has been quiet for
+ * quietMs. "exited" / "failed": the agent's command ended (the shell's command marks carry the
+ * exit code), so the terminal is back at a shell prompt.
+ */
+export function createTermStatus({ quietMs = 2500 } = {}) {
+  let state = 'starting';
+  let lastWork = 0;
+  let running = false;
+  const api = {
+    get state() { return state; },
+    feed(raw, now = Date.now()) {
+      const s = String(raw || '');
+      SHELL_MARK.lastIndex = 0;
+      let m;
+      let ended = null;
+      while ((m = SHELL_MARK.exec(s))) {
+        if (m[1] === 'C') { running = true; ended = null; state = 'starting'; }
+        else if (running) { running = false; ended = Number(m[2] || 0); }
+      }
+      if (ended != null) { state = ended ? 'failed' : 'exited'; return state; }
+      const text = stripAnsi(s);
+      if (!text.trim()) return state;
+      if (NEEDS_RE.test(text)) state = 'needs-you';
+      else if (WORKING_RE.test(text)) { state = 'working'; lastWork = now; }
+      return state;
+    },
+    tick(now = Date.now()) {
+      if (state === 'working' && now - lastWork >= quietMs) state = 'done';
+      return state;
+    },
+    exit(code = 0) { state = code ? 'failed' : 'exited'; running = false; return state; },
+  };
+  return api;
+}
+
+/** The notification for a change of state, or null (only the changes worth telling). */
+export function statusNotice(prev, next, label = 'The agent') {
+  if (prev === next) return null;
+  if (next === 'needs-you') return { kind: 'permissions', title: `${label} needs you`, body: 'It is waiting for your answer in the terminal.' };
+  if (next === 'done' && prev === 'working') return { kind: 'agent', title: `${label} is done`, body: 'Its terminal is waiting for your next message.' };
+  if (next === 'failed') return { kind: 'errors', title: `${label} stopped with an error`, body: 'Open its terminal to see what happened.' };
+  return null;
+}

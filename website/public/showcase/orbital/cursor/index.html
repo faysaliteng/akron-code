@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="ORBITAL — private orbital tourism. Destinations beyond the horizon." />
+  <title>ORBITAL — Beyond the Horizon</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&family=Syne:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <canvas id="space-canvas" aria-hidden="true"></canvas>
+  <div class="vignette" aria-hidden="true"></div>
+
+  <header class="site-header">
+    <a class="logo" href="#top" aria-label="ORBITAL home">
+      <svg class="logo-mark" width="28" height="28" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+        <circle cx="14" cy="14" r="5.5" stroke="currentColor" stroke-width="1.5" />
+        <ellipse cx="14" cy="14" rx="12" ry="4.5" stroke="currentColor" stroke-width="1.25" transform="rotate(-24 14 14)" />
+        <circle cx="23.5" cy="10.2" r="1.6" fill="currentColor" />
+      </svg>
+      <span class="logo-word">ORBITAL</span>
+    </a>
+    <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="site-nav" aria-label="Open menu">
+      <span class="nav-toggle-bar" aria-hidden="true"></span>
+      <span class="nav-toggle-bar" aria-hidden="true"></span>
+    </button>
+    <nav id="site-nav" class="site-nav" aria-label="Primary">
+      <ul>
+        <li><a href="#destinations">Destinations</a></li>
+        <li><a href="#experience">Experience</a></li>
+        <li><a href="#pricing">Pricing</a></li>
+        <li><a class="nav-cta" href="#book">Book a Seat</a></li>
+      </ul>
+    </nav>
+  </header>
+
+  <main id="main">
+    <section id="top" class="hero" aria-labelledby="hero-brand">
+      <div class="hero-content">
+        <p class="hero-brand" id="hero-brand">ORBITAL</p>
+        <h1 class="hero-title">Leave the map behind.</h1>
+        <p class="hero-lede">Private flights to orbit and beyond — curated for travelers who collect horizons.</p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="#book">Reserve your seat</a>
+          <a class="btn btn-ghost" href="#destinations">Explore destinations</a>
+        </div>
+      </div>
+      <a class="scroll-hint" href="#destinations" aria-label="Scroll to destinations">
+        <span>Scroll</span>
+        <svg width="16" height="24" viewBox="0 0 16 24" fill="none" aria-hidden="true">
+          <rect x="1" y="1" width="14" height="22" rx="7" stroke="currentColor" stroke-width="1.5" />
+          <circle class="scroll-dot" cx="8" cy="8" r="2" fill="currentColor" />
+        </svg>
+      </a>
+    </section>
+
+    <section id="destinations" class="panel" data-scene="1" aria-labelledby="destinations-title">
+      <div class="panel-inner">
+        <p class="eyebrow">01 — Destinations</p>
+        <h2 id="destinations-title">Worlds within reach</h2>
+        <p class="panel-lede">Three carefully staged itineraries. Each flight is limited, crewed, and recovered to Earth with quiet precision.</p>
+        <div class="card-grid">
+          <article class="glass-card">
+            <div class="card-icon" aria-hidden="true">
+              <svg width="40" height="40" viewBox="0 0 40 40" fill="none">
+                <circle cx="20" cy="20" r="10" stroke="currentColor" stroke-width="1.5" />
+                <path d="M8 20h24M20 8c4 4 4 20 0 24M20 8c-4 4-4 20 0 24" stroke="currentColor" stroke-width="1.25" opacity=".55" />
+              </svg>
+            </div>
+            <h3>Low Earth Orbit</h3>
+            <p>Ninety minutes to circle the planet. Sunrise every forty-five. Glass cupola views of coastlines you thought you knew.</p>
+            <ul class="card-meta">
+              <li>Altitude 420 km</li>
+              <li>3 days</li>
+            </ul>
+          </article>
+          <article class="glass-card">
+            <div class="card-icon" aria-hidden="true">
+              <svg width="40" height="40" viewBox="0 0 40 40" fill="none">
+                <circle cx="20" cy="20" r="7" fill="currentColor" opacity=".2" stroke="currentColor" stroke-width="1.5" />
+                <path d="M6 28c6-10 22-10 28 0" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+                <circle cx="30" cy="12" r="2" fill="currentColor" />
+              </svg>
+            </div>
+            <h3>Lunar Transit</h3>
+            <p>A slow arc past the far side. Earthrise timed to dinner service. Soft landing rehearsals you can watch from the lounge.</p>
+            <ul class="card-meta">
+              <li>Transit 3 days</li>
+              <li>8 days total</li>
+            </ul>
+          </article>
+          <article class="glass-card">
+            <div class="card-icon" aria-hidden="true">
+              <svg width="40" height="40" viewBox="0 0 40 40" fill="none">
+                <ellipse cx="20" cy="20" rx="14" ry="6" stroke="currentColor" stroke-width="1.5" transform="rotate(-30 20 20)" />
+                <circle cx="20" cy="20" r="4" fill="currentColor" />
+                <circle cx="32" cy="13" r="1.5" fill="currentColor" opacity=".7" />
+              </svg>
+            </div>
+            <h3>Lagrange Sanctuary</h3>
+            <p>A still point between worlds. Zero-g ateliers, night-sky observatories, and silence deep enough to hear your own pulse.</p>
+            <ul class="card-meta">
+              <li>L2 vicinity</li>
+              <li>14 days</li>
+            </ul>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="experience" class="panel" data-scene="2" aria-labelledby="experience-title">
+      <div class="panel-inner panel-split">
+        <div class="panel-copy">
+          <p class="eyebrow">02 — The Experience</p>
+          <h2 id="experience-title">Crafted for the crossing</h2>
+          <p class="panel-lede">From suit fitting to splashdown, every hour is staged like a private expedition — not a theme-park ride.</p>
+        </div>
+        <ol class="steps">
+          <li class="glass-card step-card">
+            <span class="step-num" aria-hidden="true">01</span>
+            <div>
+              <h3>Ground school</h3>
+              <p>Two days at our coastal campus: centrifuge familiarization, emergency drills, and a quiet briefing on what weightlessness actually feels like.</p>
+            </div>
+          </li>
+          <li class="glass-card step-card">
+            <span class="step-num" aria-hidden="true">02</span>
+            <div>
+              <h3>Ascent</h3>
+              <p>A private lounge, then a measured climb. Cabin lighting shifts with altitude so your eyes meet the black sky ready.</p>
+            </div>
+          </li>
+          <li class="glass-card step-card">
+            <span class="step-num" aria-hidden="true">03</span>
+            <div>
+              <h3>On orbit</h3>
+              <p>Cupola hours, chef-prepared meals designed for micro-g, and a crew that knows when to narrate — and when to leave you alone with the view.</p>
+            </div>
+          </li>
+          <li class="glass-card step-card">
+            <span class="step-num" aria-hidden="true">04</span>
+            <div>
+              <h3>Return</h3>
+              <p>Guided re-entry, soft recovery, and a debrief with photographs of Earth you will never see the same way again.</p>
+            </div>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <section id="pricing" class="panel" data-scene="3" aria-labelledby="pricing-title">
+      <div class="panel-inner">
+        <p class="eyebrow">03 — Pricing</p>
+        <h2 id="pricing-title">Clear fares. No fine print in orbit.</h2>
+        <p class="panel-lede">All packages include training, medical clearance support, flight suit, and recovery hospitality.</p>
+        <div class="pricing-grid">
+          <article class="glass-card price-card">
+            <h3>Horizon</h3>
+            <p class="price"><span class="currency">from</span> $285k</p>
+            <p class="price-note">Low Earth Orbit · shared cabin</p>
+            <ul>
+              <li>3-day orbital stay</li>
+              <li>Cupola viewing window</li>
+              <li>Ground school included</li>
+            </ul>
+            <a class="btn btn-ghost" href="#book" data-package="horizon">Select Horizon</a>
+          </article>
+          <article class="glass-card price-card price-card--featured">
+            <p class="badge">Most requested</p>
+            <h3>Transit</h3>
+            <p class="price"><span class="currency">from</span> $1.2M</p>
+            <p class="price-note">Lunar flyby · private suite</p>
+            <ul>
+              <li>8-day lunar transit</li>
+              <li>Private sleeping berth</li>
+              <li>Dedicated flight director</li>
+            </ul>
+            <a class="btn btn-primary" href="#book" data-package="transit">Select Transit</a>
+          </article>
+          <article class="glass-card price-card">
+            <h3>Sanctuary</h3>
+            <p class="price"><span class="currency">from</span> $4.8M</p>
+            <p class="price-note">Lagrange · full charter</p>
+            <ul>
+              <li>14-day L2 residency</li>
+              <li>Observatory access</li>
+              <li>Bespoke itinerary design</li>
+            </ul>
+            <a class="btn btn-ghost" href="#book" data-package="sanctuary">Select Sanctuary</a>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="book" class="panel panel-book" data-scene="4" aria-labelledby="book-title">
+      <div class="panel-inner book-layout">
+        <div class="panel-copy">
+          <p class="eyebrow">04 — Book a Seat</p>
+          <h2 id="book-title">Request your departure window</h2>
+          <p class="panel-lede">Tell us where you want to go. Our flight concierge replies within two business days — no commitment until you confirm.</p>
+        </div>
+        <form id="booking-form" class="glass-card booking-form" novalidate>
+          <div class="form-row">
+            <div class="field">
+              <label for="full-name">Full name</label>
+              <input id="full-name" name="fullName" type="text" autocomplete="name" required minlength="2" maxlength="80" placeholder="Ada Lovelace" />
+              <p class="field-error" id="full-name-error" role="alert" hidden></p>
+            </div>
+            <div class="field">
+              <label for="email">Email</label>
+              <input id="email" name="email" type="email" autocomplete="email" required placeholder="ada@example.com" />
+              <p class="field-error" id="email-error" role="alert" hidden></p>
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="field">
+              <label for="destination">Destination</label>
+              <select id="destination" name="destination" required>
+                <option value="">Choose a destination</option>
+                <option value="horizon">Low Earth Orbit — Horizon</option>
+                <option value="transit">Lunar Transit</option>
+                <option value="sanctuary">Lagrange Sanctuary</option>
+              </select>
+              <p class="field-error" id="destination-error" role="alert" hidden></p>
+            </div>
+            <div class="field">
+              <label for="travelers">Travelers</label>
+              <select id="travelers" name="travelers" required>
+                <option value="1">1 traveler</option>
+                <option value="2">2 travelers</option>
+                <option value="3">3 travelers</option>
+                <option value="4">4 travelers</option>
+              </select>
+              <p class="field-error" id="travelers-error" role="alert" hidden></p>
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="field">
+              <label for="depart">Preferred departure</label>
+              <input id="depart" name="depart" type="date" required />
+              <p class="field-error" id="depart-error" role="alert" hidden></p>
+            </div>
+            <div class="field">
+              <label for="notes">Notes <span class="optional">(optional)</span></label>
+              <input id="notes" name="notes" type="text" maxlength="200" placeholder="Accessibility needs, celebration…" />
+            </div>
+          </div>
+          <fieldset class="consent">
+            <legend class="visually-hidden">Consent</legend>
+            <label class="checkbox">
+              <input id="consent" name="consent" type="checkbox" required />
+              <span>I understand this is a request, not a confirmed booking, and I am at least 18.</span>
+            </label>
+            <p class="field-error" id="consent-error" role="alert" hidden></p>
+          </fieldset>
+          <div class="form-actions">
+            <button class="btn btn-primary" type="submit">Submit request</button>
+            <p id="form-status" class="form-status" role="status" aria-live="polite" hidden></p>
+          </div>
+        </form>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <p class="footer-brand">ORBITAL</p>
+      <p class="footer-note">A fictional space-tourism brand created for demonstration. Not affiliated with any real company.</p>
+      <p class="footer-copy">&copy; <span id="year"></span> ORBITAL. All rights reserved.</p>
+    </div>
+  </footer>
+
+  <!-- three.min.js UMD last shipped in 0.160.x; required for file:// without a bundler -->
+  <script src="https://cdn.jsdelivr.net/npm/three@0.160.1/build/three.min.js"></script>
+  <script src="main.js" defer></script>
+</body>
+</html>

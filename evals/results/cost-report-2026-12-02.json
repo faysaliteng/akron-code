@@ -1,0 +1,137 @@
+{
+ "date": "2 December 2026",
+ "description": "Orca, Emdash, Paradev and Cloudroom all run Claude Code underneath. We measured what each adds to every model call, and what Akron Code costs on the same thirty coding tasks with the same model.",
+ "lead": "Orca, Emdash, Paradev and Cloudroom are desktop apps that run coding agents side by side. We took apart their shipped Mac builds and their source, and measured what each one adds to every model call. All four run Claude Code underneath, so a task costs at least what Claude Code alone costs. Akron Code runs the same model for about half of that.",
+ "benchIntro": "The same thirty coding tasks (bug fixes, features, specs, refactors, Python, HTTP APIs), Claude Opus 5.5 in every tool, on the same Mac on 2 December 2026, scored by hidden tests the agent never sees. Tokens are every model call added up, cache reads included.",
+ "bench": [
+  {
+   "tool": "Akron Code 1.7.37",
+   "tokens": 2300512,
+   "how": "measured: 30 of 30 solved, 200 of 200 hidden tests, 1,114 s",
+   "akron": true
+  },
+  {
+   "tool": "Akron Code 1.7.25",
+   "tokens": 2590000,
+   "how": "measured: 30 of 30 solved",
+   "akron": true
+  },
+  {
+   "tool": "Cursor alone",
+   "tokens": 3680000,
+   "how": "measured: 30 of 30 solved"
+  },
+  {
+   "tool": "Emdash 1.2.13 / Orca 1.4.287 terminal",
+   "tokens": 4760000,
+   "how": "computed: Claude Code's 4.83M + 136 calls × −515 tokens"
+  },
+  {
+   "tool": "Claude Code alone",
+   "tokens": 4830000,
+   "how": "measured: 30 of 30 solved, 136 model calls"
+  },
+  {
+   "tool": "Orca 1.4.287 with all its skills",
+   "tokens": 5080000,
+   "how": "computed: 4.83M + 136 × 1,823"
+  },
+  {
+   "tool": "Paradev 2.0.13",
+   "tokens": 5120000,
+   "how": "computed: 4.83M + 136 × 2,137, before its own side calls"
+  },
+  {
+   "tool": "Cloudroom gui-v182",
+   "tokens": 5170000,
+   "how": "computed: 4.83M + 136 × 2,481, before its own side calls"
+  }
+ ],
+ "perCallIntro": "One real call through the Claude Code CLI (Claude Opus 5.5) per setup, in an empty folder, with each app's flags, hooks, appended instructions, skills and MCP tools recreated from its shipped files. Three rounds interleaved with bare Claude Code; the median is shown.",
+ "perCall": [
+  {
+   "setup": "Claude Code alone",
+   "prompt": 33113,
+   "added": 0,
+   "note": "same flags as the 30-task bench"
+  },
+  {
+   "setup": "Emdash 1.2.13 (terminal or chat)",
+   "prompt": 32591,
+   "added": -515,
+   "note": "adds nothing; its status hooks make Claude Code's own prompt slightly shorter"
+  },
+  {
+   "setup": "Orca 1.4.287 (terminal, fresh install)",
+   "prompt": 32591,
+   "added": -522,
+   "note": "same hooks effect"
+  },
+  {
+   "setup": "Orca + its two onboarding skills",
+   "prompt": 33252,
+   "added": 142,
+   "note": "skill descriptions in every call"
+  },
+  {
+   "setup": "Orca + all 11 skills and agent-browser",
+   "prompt": 34934,
+   "added": 1823,
+   "note": "skill descriptions in every call"
+  },
+  {
+   "setup": "Paradev 2.0.13",
+   "prompt": 35249,
+   "added": 2137,
+   "note": "15 skills and a command, installed for every Claude Code session on the Mac"
+  },
+  {
+   "setup": "Cloudroom gui-v182 (Local thread, Mac)",
+   "prompt": 35590,
+   "added": 2481,
+   "note": "an 8,007-character appended prompt, a skill list and one tool"
+  }
+ ],
+ "sideIntro": "Model calls an app makes on its own, outside your messages. Estimates from the code; none were run.",
+ "sideCalls": [
+  {
+   "tool": "Orca",
+   "calls": "A headless Claude Code run on Sonnet to name every new chat and every auto-named branch (about 6–10K tokens each); commit messages may read up to 200,000 characters of diff."
+  },
+  {
+   "tool": "Emdash",
+   "calls": "None of its own. Its Claude adapter asks Claude Code for one chat title; its Codex adapter runs a throwaway Codex thread for a title (about 6–15K tokens)."
+  },
+  {
+   "tool": "Paradev",
+   "calls": "Names each new workspace by running the whole agent CLI up to three times on Haiku (about 23–70K tokens); a prompt suggestion after every chat turn."
+  },
+  {
+   "tool": "Cloudroom",
+   "calls": "A thread summary on Haiku and a next-prompt suggestion after every reply (about 45–50K small-model tokens per 10-turn thread)."
+  },
+  {
+   "tool": "Akron Code",
+   "calls": "Chat titles cost nothing. Reply summaries and suggestions use a short prompt and are skipped after short replies; since 1.7.38 every tool-less helper (code review, commit text, inline AI) does too."
+  }
+ ],
+ "akronVersion": "1.7.38",
+ "akronIntro": "Two lessons from the teardowns that Akron could still use. Both were measured on the same requests before and after.",
+ "akronChanges": [
+  {
+   "change": "On an API-key model the main agent sends a small core of tools and one short list of the rest; a search loads any of them, including tools from connected MCP servers, for the next step",
+   "measured": "Same request in the installed app: 128 tool definitions and 98,307 characters per request before, 17 and 52,257 after, about 11,500 tokens less on every request"
+  },
+  {
+   "change": "Every tool-less helper call (second-model review, commit and PR text, inline AI, prompt enhance) skips the CLI's own instructions",
+   "measured": "Claude Code's own instructions and tools no longer ride along: 22,700 → 656 tokens on a one-word message, the same saving on every helper call"
+  }
+ ],
+ "method": [
+  "Each app's shipped app.asar was extracted and read with REA and grep next to its public source (Orca 857de272, Emdash 4d9076e, Paradev 08c3731e, Cloudroom 94d7a6c). None of the four apps was launched and no sign-in data was read.",
+  "Per-call figures: evals/real/overhead.mjs in the Akron Code repository sends one prompt per setup through the official Claude Code CLI; the setups are rebuilt from the apps' files by evals/real/build-overhead-profiles.py. Prompt size = new input + cache writes + cache reads of that call.",
+  "Claude Code lists MCP tools by name only (20 large tools cost 237 tokens), so an app's added cost comes from instructions and skill lists, not from its tool server.",
+  "The four apps' 30-task rows are computed, not run: measured per-call overhead times Claude Code's 136 measured calls. Added instructions can change how many calls a model makes, and their own side calls come on top.",
+  "Akron, Claude Code and Cursor rows are full runs of all thirty tasks, scored by hidden tests (evals/real)."
+ ]
+}

@@ -1,0 +1,1 @@
+{ "name": "stats-cli", "private": true, "bin": { "stats": "stats.js" }, "scripts": { "test": "node --test" } }

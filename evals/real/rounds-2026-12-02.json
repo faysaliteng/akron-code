@@ -1,0 +1,33 @@
+{
+  "date": "2 December 2026",
+  "rounds": [
+    {
+      "id": "opus",
+      "title": "Same model: Claude Opus 5.5 (30 tasks)",
+      "model": "Claude Opus 5.5",
+      "entries": [
+        { "id": "akron-opus", "name": "Akron Code 1.7.25", "run": "final30", "tool": "akron" },
+        { "id": "claude-code-opus", "name": "Claude Code alone", "run": "final30", "tool": "claude-code" },
+        { "id": "cursor-opus", "name": "Cursor alone", "run": "final30", "tool": "cursor" }
+      ]
+    },
+    {
+      "id": "gemini",
+      "title": "Same model: Gemini 4 Carbon High (30 tasks)",
+      "model": "Gemini 4 Carbon High",
+      "entries": [
+        { "id": "akron-gemini", "name": "Akron Code 1.7.25", "run": "final30-gemini", "tool": "akron" },
+        { "id": "antigravity-gemini", "name": "Antigravity alone", "run": "final30", "tool": "antigravity" },
+        { "id": "cursor-gemini", "name": "Cursor alone", "run": "final30-gemini", "tool": "cursor" }
+      ]
+    },
+    {
+      "id": "defaults",
+      "title": "Each tool's own default model choice (30 tasks)",
+      "model": "Auto",
+      "entries": [
+        { "id": "cursor-auto", "name": "Cursor alone (Auto; Cursor does not say which model)", "run": "final30-auto", "tool": "cursor" }
+      ]
+    }
+  ]
+}

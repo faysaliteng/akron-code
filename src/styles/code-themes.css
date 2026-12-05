@@ -1,0 +1,44 @@
+/* Syntax colours for highlight.js output in chat, previews and the IDE dock.
+   Settings → Appearance → Code theme sets <html data-code-theme>. */
+:root, [data-code-theme="akron"] {
+  --hl-keyword: #34d399; --hl-string: #fbbf24; --hl-number: #f472b6; --hl-comment: #6b7280;
+  --hl-title: #60a5fa; --hl-attr: #a78bfa; --hl-built: #22d3ee; --hl-meta: #f59e0b; --hl-var: #e5e7eb; --hl-del: #f87171; --hl-add: #34d399; --hl-text: #e5e7eb;
+}
+[data-code-theme="github-dark"] {
+  --hl-keyword: #ff7b72; --hl-string: #a5d6ff; --hl-number: #79c0ff; --hl-comment: #8b949e;
+  --hl-title: #d2a8ff; --hl-attr: #79c0ff; --hl-built: #ffa657; --hl-meta: #ffa657; --hl-var: #c9d1d9; --hl-del: #ffa198; --hl-add: #7ee787; --hl-text: #c9d1d9;
+}
+[data-code-theme="one-dark"] {
+  --hl-keyword: #c678dd; --hl-string: #98c379; --hl-number: #d19a66; --hl-comment: #5c6370;
+  --hl-title: #61afef; --hl-attr: #d19a66; --hl-built: #e6c07b; --hl-meta: #56b6c2; --hl-var: #abb2bf; --hl-del: #e06c75; --hl-add: #98c379; --hl-text: #abb2bf;
+}
+[data-code-theme="light"] {
+  --hl-keyword: #cf222e; --hl-string: #0a3069; --hl-number: #0550ae; --hl-comment: #6e7781;
+  --hl-title: #8250df; --hl-attr: #0550ae; --hl-built: #953800; --hl-meta: #953800; --hl-var: #24292f; --hl-del: #82071e; --hl-add: #116329; --hl-text: #24292f;
+}
+/* The Akron theme on the light app theme: the same hues, dark enough to read on a light block
+   (owner hand-test F17, 4 Dec: a "text" block showed #c9d1d9 on #e8e8ed). */
+[data-theme="light"][data-code-theme="akron"], [data-theme="light"]:not([data-code-theme]) {
+  --hl-keyword: #065f46; --hl-string: #92400e; --hl-number: #be185d; --hl-comment: #6b7280;
+  --hl-title: #1d4ed8; --hl-attr: #6d28d9; --hl-built: #155e75; --hl-meta: #9a3412; --hl-var: #1f1f24; --hl-del: #b91c1c; --hl-add: #065f46; --hl-text: #1f1f24;
+}
+/* A dark code theme chosen on the light app theme keeps its own dark ground, and the light code
+   theme on the dark app theme keeps its light ground, so every token stays readable. */
+[data-theme="light"][data-code-theme="github-dark"] pre:has(> code.hljs) { background: #0d1117 !important; }
+[data-theme="light"][data-code-theme="one-dark"] pre:has(> code.hljs) { background: #282c34 !important; }
+[data-theme="dark"][data-code-theme="light"] pre:has(> code.hljs) { background: #f6f8fa !important; }
+/* Plain text in a block follows the code theme, never highlight.js's github-dark base colour. */
+.hljs { color: var(--hl-text); }
+.hljs-keyword, .hljs-selector-tag, .hljs-literal, .hljs-doctag, .hljs-type { color: var(--hl-keyword); }
+.hljs-string, .hljs-regexp, .hljs-template-string, .hljs-char.escape_ { color: var(--hl-string); }
+.hljs-number, .hljs-symbol, .hljs-bullet { color: var(--hl-number); }
+.hljs-comment, .hljs-quote { color: var(--hl-comment); font-style: italic; }
+.hljs-title, .hljs-title.function_, .hljs-title.class_, .hljs-section, .hljs-name { color: var(--hl-title); }
+.hljs-attr, .hljs-attribute, .hljs-property, .hljs-selector-attr, .hljs-selector-class, .hljs-selector-id { color: var(--hl-attr); }
+.hljs-built_in, .hljs-params { color: var(--hl-built); }
+.hljs-meta, .hljs-meta .hljs-keyword, .hljs-tag { color: var(--hl-meta); }
+.hljs-variable, .hljs-template-variable, .hljs-subst { color: var(--hl-var); }
+.hljs-deletion { color: var(--hl-del); }
+.hljs-addition { color: var(--hl-add); }
+.hljs-emphasis { font-style: italic; }
+.hljs-strong { font-weight: 700; }

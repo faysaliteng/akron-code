@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+  <!-- Monochrome menu-bar template mark: thick rays so 12/16 px stays legible. -->
+  <g fill="#000000">
+    <circle cx="200" cy="200" r="58" />
+    <rect x="179" y="46" width="42" height="124" rx="21" transform="rotate(0 200 200)" />
+    <rect x="179" y="46" width="42" height="124" rx="21" transform="rotate(45 200 200)" />
+    <rect x="179" y="46" width="42" height="124" rx="21" transform="rotate(90 200 200)" />
+    <rect x="179" y="46" width="42" height="124" rx="21" transform="rotate(135 200 200)" />
+    <rect x="179" y="46" width="42" height="124" rx="21" transform="rotate(180 200 200)" />
+    <rect x="179" y="46" width="42" height="124" rx="21" transform="rotate(225 200 200)" />
+    <rect x="179" y="46" width="42" height="124" rx="21" transform="rotate(270 200 200)" />
+    <rect x="179" y="46" width="42" height="124" rx="21" transform="rotate(315 200 200)" />
+  </g>
+</svg>

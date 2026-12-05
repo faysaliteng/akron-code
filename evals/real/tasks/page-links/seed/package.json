@@ -1,0 +1,1 @@
+{ "name": "articles-api", "private": true, "scripts": { "test": "node --test" } }

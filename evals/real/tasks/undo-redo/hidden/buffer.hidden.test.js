@@ -1,0 +1,114 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { TextBuffer } = require('../src/buffer.js');
+
+test('undo reverts insert, delete and replace one step at a time', () => {
+  const b = new TextBuffer('hello');
+  b.insert(5, ' world');
+  b.delete(0, 1);
+  b.replace(0, 4, 'J');
+  assert.equal(b.text, 'J world');
+  assert.equal(b.undo(), true);
+  assert.equal(b.text, 'ello world');
+  assert.equal(b.undo(), true);
+  assert.equal(b.text, 'hello world');
+  assert.equal(b.undo(), true);
+  assert.equal(b.text, 'hello');
+  assert.equal(b.undo(), false);
+  assert.equal(b.text, 'hello');
+});
+test('redo re-applies, canUndo and canRedo', () => {
+  const b = new TextBuffer('ab');
+  assert.equal(b.canUndo(), false);
+  assert.equal(b.canRedo(), false);
+  b.insert(1, 'X');
+  b.insert(0, 'Y');
+  b.undo();
+  b.undo();
+  assert.equal(b.text, 'ab');
+  assert.equal(b.canUndo(), false);
+  assert.equal(b.canRedo(), true);
+  assert.equal(b.redo(), true);
+  assert.equal(b.text, 'aXb');
+  assert.equal(b.redo(), true);
+  assert.equal(b.text, 'YaXb');
+  assert.equal(b.redo(), false);
+  assert.equal(b.canUndo(), true);
+});
+test('a new edit after undo clears redo', () => {
+  const b = new TextBuffer('');
+  b.insert(0, 'one');
+  b.insert(3, ' two');
+  b.undo();
+  b.insert(3, ' three');
+  assert.equal(b.canRedo(), false);
+  assert.equal(b.redo(), false);
+  assert.equal(b.text, 'one three');
+  b.undo();
+  b.undo();
+  assert.equal(b.text, '');
+});
+test('a delete cut short at the end is undone exactly; no-op edits record nothing', () => {
+  const b = new TextBuffer('abc');
+  assert.equal(b.delete(1, 10), 'bc');
+  b.undo();
+  assert.equal(b.text, 'abc');
+  b.insert(1, '');
+  b.delete(1, 0);
+  b.delete(3, 5);
+  b.replace(1, 0, '');
+  assert.equal(b.canUndo(), false);
+  assert.equal(b.undo(), false);
+  assert.equal(b.text, 'abc');
+});
+test('transaction makes one step and returns the value', () => {
+  const b = new TextBuffer('x');
+  const r = b.transaction((buf) => { buf.insert(0, '['); buf.insert(buf.length, ']'); buf.replace(1, 1, 'y'); return 42; });
+  assert.equal(r, 42);
+  assert.equal(b.text, '[y]');
+  b.undo();
+  assert.equal(b.text, 'x');
+  assert.equal(b.canUndo(), false);
+  b.redo();
+  assert.equal(b.text, '[y]');
+  b.transaction(() => {});
+  b.undo();
+  assert.equal(b.text, 'x');
+});
+test('a throwing transaction is rolled back and rethrown', () => {
+  const b = new TextBuffer('keep');
+  b.insert(4, '!');
+  const boom = new Error('boom');
+  assert.throws(() => b.transaction((buf) => { buf.delete(0, 2); buf.insert(0, 'XX'); throw boom; }), (e) => e === boom);
+  assert.equal(b.text, 'keep!');
+  b.undo();
+  assert.equal(b.text, 'keep');
+  assert.equal(b.canUndo(), false);
+});
+test('nested transactions join the outer one', () => {
+  const b = new TextBuffer('');
+  b.transaction((buf) => {
+    buf.insert(0, 'a');
+    buf.transaction((inner) => { inner.insert(1, 'b'); inner.insert(2, 'c'); });
+    buf.insert(3, 'd');
+  });
+  assert.equal(b.text, 'abcd');
+  b.undo();
+  assert.equal(b.text, '');
+  assert.equal(b.canUndo(), false);
+});
+test('maxHistory keeps only the latest steps', () => {
+  const b = new TextBuffer('', { maxHistory: 2 });
+  b.insert(0, 'a');
+  b.insert(1, 'b');
+  b.insert(2, 'c');
+  assert.equal(b.undo(), true);
+  assert.equal(b.undo(), true);
+  assert.equal(b.undo(), false);
+  assert.equal(b.text, 'a');
+  const big = new TextBuffer('');
+  for (let i = 0; i < 150; i++) big.insert(i, 'x');
+  let n = 0;
+  while (big.undo()) n++;
+  assert.equal(n, 100);
+});

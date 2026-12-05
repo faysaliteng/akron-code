@@ -1,0 +1,975 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="LUMEN Model 01 — An architectural smart desk lamp with full-spectrum Ra 98 illumination, stepless colour temperature, counterbalanced twin-spar mechanics, and adaptive circadian sensing." />
+  <title>LUMEN — Model 01 Architectural Smart Desk Lamp</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Inline SVG Favicon (Original LUMEN Aperture Mark) -->
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23171614'/%3E%3Ccircle cx='16' cy='15' r='7.5' fill='none' stroke='%23f3efe6' stroke-width='2'/%3E%3Cpath d='M9 24.5h14' stroke='%23e5a95c' stroke-width='2' stroke-linecap='round'/%3E%3Ccircle cx='16' cy='15' r='2.5' fill='%23e5a95c'/%3E%3C/svg%3E" />
+
+  <link rel="stylesheet" href="style.css" />
+
+  <!-- Pinned Three.js v0.170.0 via CDN Import Map (works on both file:// and npx serve) -->
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+    }
+  }
+  </script>
+  <script defer src="main.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#configurator">Skip to interactive configurator</a>
+
+  <!-- Top Navigation -->
+  <header class="site-header" id="top">
+    <div class="header-inner">
+      <a href="#top" class="brand" aria-label="LUMEN Model 01 Home">
+        <svg class="brand-mark" width="28" height="28" viewBox="0 0 32 32" aria-hidden="true">
+          <circle cx="16" cy="14.5" r="8" fill="none" stroke="currentColor" stroke-width="1.8" />
+          <circle cx="16" cy="14.5" r="2.6" class="brand-core" fill="currentColor" />
+          <path d="M8.5 25.5h15" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+        </svg>
+        <span class="brand-wordmark">LUMEN</span>
+        <span class="brand-tag">MODEL 01</span>
+      </a>
+
+      <nav class="site-nav" aria-label="Primary">
+        <ul class="nav-list">
+          <li><a href="#configurator" class="nav-link is-active">Studio</a></li>
+          <li><a href="#design" class="nav-link">Design</a></li>
+          <li><a href="#light" class="nav-link">Adaptive Light</a></li>
+          <li><a href="#specs" class="nav-link">Specs</a></li>
+        </ul>
+      </nav>
+
+      <a href="#preorder" class="btn btn-primary btn-nav">
+        <span>Pre-order</span>
+        <span class="btn-price">$349</span>
+      </a>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <!-- Unified Sticky 3D Stage + Hero Configurator & Scroll-Driven Exploded Design -->
+    <div class="experience-zone" id="experience-zone">
+      <!-- Sticky 3D Interactive Stage -->
+      <div class="stage-sticky">
+        <div class="canvas-shell" id="canvas-shell">
+          <div class="stage-ambient-glow" aria-hidden="true"></div>
+
+          <canvas
+            id="lumen-canvas"
+            role="img"
+            aria-label="Interactive 3D model of the LUMEN Model 01 desk lamp on a wooden desk. Drag horizontally or vertically to inspect from any angle."
+            tabindex="0"
+          ></canvas>
+
+          <!-- Top Telemetry Bar -->
+          <div class="stage-hud stage-hud-top">
+            <div class="telemetry-pill" aria-live="polite">
+              <span class="kelvin-dot" id="hud-kelvin-dot" aria-hidden="true"></span>
+              <span id="hud-telemetry-text">3800 K · 780 lm · Focus</span>
+            </div>
+            <div class="exploded-badge" id="exploded-badge" aria-hidden="true">
+              <span class="exploded-badge-dot"></span>
+              <span id="exploded-badge-text">EXPLODED ASSEMBLY · 0%</span>
+            </div>
+          </div>
+
+          <!-- Bottom Interactive Hint & Camera Reset -->
+          <div class="stage-hud stage-hud-bottom">
+            <div class="orbit-hint">
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <ellipse cx="8" cy="8" rx="6.5" ry="3.2" stroke="currentColor" stroke-width="1.3" />
+                <path d="M9.6 3.5L11.5 5L9.4 6.2" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+              <span>Drag to rotate 360°<span class="orbit-hint-extra"> · Arrow keys</span></span>
+            </div>
+            <button type="button" class="stage-reset-btn" id="reset-camera-btn" aria-label="Reset 3D camera angle">
+              Reset view
+            </button>
+          </div>
+
+          <!-- Fallback if WebGL is unavailable -->
+          <div class="webgl-fallback" id="webgl-fallback" hidden>
+            <div class="fallback-inner">
+              <p class="eyebrow">3D Preview Unavailable</p>
+              <p>Your browser or device currently has WebGL disabled. You can still explore specifications, adaptive lighting presets, and reserve your finish below.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Scrolling Narrative & Interactive Controls Column -->
+      <div class="experience-content">
+        <!-- HERO + CONFIGURATOR -->
+        <section id="configurator" class="hero-section" aria-labelledby="hero-heading">
+          <div class="hero-intro">
+            <p class="eyebrow">ARCHITECTURAL DESK INSTRUMENT · SERIES I</p>
+            <h1 id="hero-heading" class="hero-title">
+              Sculpted stillness.<br />
+              <em>Living daylight.</em>
+            </h1>
+            <p class="hero-lead">
+              Precision-machined aluminum, zero-drift friction joints, and an Ra&nbsp;98 full-spectrum optical core that shifts effortlessly from crisp task focus to warm evening calm.
+            </p>
+          </div>
+
+          <!-- Tactile Configurator Console -->
+          <div class="configurator-card" role="region" aria-label="Lamp 3D Configurator">
+            <div class="config-header">
+              <div>
+                <span class="config-kicker">LIVE STUDIO CONFIGURATOR</span>
+                <h2 class="config-title">Tailor your light &amp; finish</h2>
+              </div>
+              <span class="config-finish-readout" id="finish-label-readout">Graphite</span>
+            </div>
+
+            <!-- 1. Finish Swatches -->
+            <div class="control-group">
+              <div class="control-label-row">
+                <span class="control-label" id="finish-group-label">Anodized Finish</span>
+                <span class="control-meta" id="finish-code-readout">AN-01 · Bead-blasted Matte</span>
+              </div>
+              <div class="swatch-row" role="radiogroup" aria-labelledby="finish-group-label">
+                <button
+                  type="button"
+                  class="swatch-btn is-selected"
+                  role="radio"
+                  aria-checked="true"
+                  data-finish="graphite"
+                  data-label="Graphite"
+                  data-code="AN-01 · Bead-blasted Charcoal"
+                >
+                  <span class="swatch-chip swatch-graphite" aria-hidden="true"></span>
+                  <span class="swatch-name">Graphite</span>
+                </button>
+                <button
+                  type="button"
+                  class="swatch-btn"
+                  role="radio"
+                  aria-checked="false"
+                  data-finish="sand"
+                  data-label="Sand"
+                  data-code="AN-02 · Warm Limestone"
+                >
+                  <span class="swatch-chip swatch-sand" aria-hidden="true"></span>
+                  <span class="swatch-name">Sand</span>
+                </button>
+                <button
+                  type="button"
+                  class="swatch-btn"
+                  role="radio"
+                  aria-checked="false"
+                  data-finish="sage"
+                  data-label="Sage"
+                  data-code="AN-03 · Mineral Celadon"
+                >
+                  <span class="swatch-chip swatch-sage" aria-hidden="true"></span>
+                  <span class="swatch-name">Sage</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- 2. Beam Posture Mode Toggle (Focus / Ambient) -->
+            <div class="control-group">
+              <div class="control-label-row">
+                <span class="control-label" id="mode-group-label">Shade Posture &amp; Beam</span>
+                <span class="control-meta" id="mode-angle-readout">−14° Task Cone</span>
+              </div>
+              <div class="mode-toggle" role="group" aria-labelledby="mode-group-label">
+                <button
+                  type="button"
+                  class="mode-btn is-active"
+                  id="mode-focus-btn"
+                  data-mode="focus"
+                  aria-pressed="true"
+                >
+                  <svg width="16" height="16" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+                    <path d="M6 4.5h6l1.5 3H4.5L6 4.5Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" />
+                    <path d="M6.2 9.5L4 14.5M9 9.5v5M11.8 9.5l2.2 5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" />
+                  </svg>
+                  <span>Focus</span>
+                </button>
+                <button
+                  type="button"
+                  class="mode-btn"
+                  id="mode-ambient-btn"
+                  data-mode="ambient"
+                  aria-pressed="false"
+                >
+                  <svg width="16" height="16" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+                    <path d="M5.5 12.5h7l1.5-3.2H4l1.5 3.2Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" />
+                    <path d="M6 7.4L4.2 3.5M9 7.2V3M12 7.4l1.8-3.9" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" />
+                  </svg>
+                  <span>Ambient</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- 3. Colour Temperature Slider (2700K - 6500K) -->
+            <div class="control-group">
+              <div class="control-label-row">
+                <label class="control-label" for="kelvin-slider">Colour Temperature</label>
+                <output class="control-value" id="kelvin-output" for="kelvin-slider">3800 K · Warm Neutral</output>
+              </div>
+              <div class="slider-wrap">
+                <input
+                  type="range"
+                  id="kelvin-slider"
+                  class="range-input range-kelvin"
+                  min="2700"
+                  max="6500"
+                  step="50"
+                  value="3800"
+                  aria-valuetext="3800 Kelvin, Warm Neutral"
+                />
+                <div class="slider-scale" aria-hidden="true">
+                  <span>2700K Candle</span>
+                  <span>4500K Studio</span>
+                  <span>6500K Daylight</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- 4. Brightness Slider (0% - 100%) -->
+            <div class="control-group">
+              <div class="control-label-row">
+                <label class="control-label" for="brightness-slider">Luminous Output</label>
+                <output class="control-value" id="brightness-output" for="brightness-slider">82% · 780 lm</output>
+              </div>
+              <div class="slider-wrap">
+                <input
+                  type="range"
+                  id="brightness-slider"
+                  class="range-input range-brightness"
+                  min="0"
+                  max="100"
+                  step="1"
+                  value="82"
+                  aria-valuetext="82 percent brightness, 780 lumens"
+                />
+                <div class="slider-scale" aria-hidden="true">
+                  <span>0% Night Standby</span>
+                  <span>50% Reading</span>
+                  <span>100% 950 lm Peak</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Configurator Footer CTA -->
+            <div class="config-footer">
+              <div class="config-price-block">
+                <span class="price-figure">$349</span>
+                <span class="price-note">Batch 01 · Free insured delivery</span>
+              </div>
+              <a href="#preorder" class="btn btn-primary">Reserve Configuration</a>
+            </div>
+          </div>
+
+          <div class="scroll-cue">
+            <span>Scroll into Design to inspect internal mechanics</span>
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M8 3v10M4 9.5L8 13.5l4-4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </div>
+        </section>
+
+        <!-- DESIGN SECTION (Drives 3D Exploded View Animation on Scroll) -->
+        <section id="design" class="design-section" aria-labelledby="design-heading">
+          <div class="section-intro design-intro">
+            <p class="eyebrow">01 · MECHANICAL ARCHITECTURE</p>
+            <h2 id="design-heading" class="section-title">
+              Engineered to come apart.<br />
+              <em>Built to outlast trends.</em>
+            </h2>
+            <p class="section-lead">
+              As you scroll, LUMEN separates along its assembly axes—revealing modular, screw-fastened internals with zero glue, zero exposed springs, and user-serviceable optics.
+            </p>
+          </div>
+
+          <div class="exploded-steps" role="list">
+            <article class="design-step is-current" data-step="0" role="listitem">
+              <div class="step-index-row">
+                <span class="step-num">PART 01</span>
+                <span class="step-spec">2.4 KG · SG IRON + CNC SHELL</span>
+              </div>
+              <h3 class="step-title">Weighted Ballast &amp; Hall-Effect Dial</h3>
+              <p class="step-body">
+                Concealed beneath the 2&nbsp;mm chamfered aluminum base sits a dense cast-iron core that keeps LUMEN planted even at full 420&nbsp;mm arm extension. A magnetic, contactless knurled rotary dial adjusts output with buttery mechanical resistance.
+              </p>
+            </article>
+
+            <article class="design-step" data-step="1" role="listitem">
+              <div class="step-index-row">
+                <span class="step-num">PART 02</span>
+                <span class="step-spec">50,000 CYCLES · TWIN-SPAR EXTRUSION</span>
+              </div>
+              <h3 class="step-title">Parallel Twin-Spar Arms &amp; PTFE Joints</h3>
+              <p class="step-body">
+                Dual extruded spars form a rigid four-bar linkage that hides the braided power line inside a milled channel. Sealed PTFE friction barrels paired with a solid rear counterweight let you glide the lamp with a single fingertip.
+              </p>
+            </article>
+
+            <article class="design-step" data-step="2" role="listitem">
+              <div class="step-index-row">
+                <span class="step-num">PART 03</span>
+                <span class="step-spec">0 dBA · PASSIVE THERMAL CROWN</span>
+              </div>
+              <h3 class="step-title">Spun-Aluminum Shade &amp; Finned Heatsink</h3>
+              <p class="step-body">
+                A thick-walled spun shade lined with a 96%-reflectance warm matte baffle eliminates harsh rim contrast. Above it, radial convection fins silently draw heat upward, sustaining 60,000+ hours of lumen maintenance without a fan.
+              </p>
+            </article>
+
+            <article class="design-step" data-step="3" role="listitem">
+              <div class="step-index-row">
+                <span class="step-num">PART 04</span>
+                <span class="step-spec">CRI Ra 98 · R9 &gt; 95 · MICRO-PRISM</span>
+              </div>
+              <h3 class="step-title">Dual-Phosphor Core &amp; Honeycomb Optic</h3>
+              <p class="step-body">
+                Custom warm and daylight emitter arrays blend inside a frosted borosilicate dome before passing through a micro-prismatic lens—erasing multi-edge shadows across sketchbooks, mechanical keyboards, and calibrated displays.
+              </p>
+            </article>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <!-- SECTION 2: LIGHT THAT ADAPTS -->
+    <section id="light" class="light-section reveal-section" aria-labelledby="light-heading">
+      <div class="container">
+        <div class="light-header-grid">
+          <div>
+            <p class="eyebrow">02 · LIGHT THAT ADAPTS</p>
+            <h2 id="light-heading" class="section-title">
+              Follows the sun across<br />
+              <em>your studio desk.</em>
+            </h2>
+          </div>
+          <p class="section-lead">
+            An upward-facing spectral sensor reads your room sixty times per second, continuously balancing illuminance as clouds pass while gently warming colour temperature toward evening rest.
+          </p>
+        </div>
+
+        <!-- Interactive Circadian Showcase -->
+        <div class="circadian-panel">
+          <div class="circadian-presets" role="tablist" aria-label="Circadian time-of-day presets">
+            <button
+              type="button"
+              role="tab"
+              class="preset-card is-active"
+              aria-selected="true"
+              id="tab-morning"
+              aria-controls="circadian-stage-panel"
+              data-time="08:00"
+              data-title="Morning Clarity"
+              data-kelvin="4800"
+              data-brightness="80"
+              data-mode="focus"
+              data-lux="520 lx constant"
+              data-desc="Crisp neutral-cool spectrum gently cues alertness for writing, sketching, and architectural review without harsh blue spikes."
+              data-x="130"
+              data-y="96"
+            >
+              <span class="preset-time">08:00</span>
+              <strong class="preset-name">Morning Clarity</strong>
+              <span class="preset-meta">4800 K · 80% · Focus</span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              class="preset-card"
+              aria-selected="false"
+              id="tab-midday"
+              aria-controls="circadian-stage-panel"
+              data-time="13:30"
+              data-title="Solar Peak Studio"
+              data-kelvin="6000"
+              data-brightness="94"
+              data-mode="focus"
+              data-lux="650 lx colour-true"
+              data-desc="High-CRI daylight matches north-facing studio windows—rendering ink, textiles, and pigment swatches with museum-grade accuracy."
+              data-x="305"
+              data-y="48"
+            >
+              <span class="preset-time">13:30</span>
+              <strong class="preset-name">Solar Peak Studio</strong>
+              <span class="preset-meta">6000 K · 94% · Focus</span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              class="preset-card"
+              aria-selected="false"
+              id="tab-dusk"
+              aria-controls="circadian-stage-panel"
+              data-time="18:45"
+              data-title="Golden Transition"
+              data-kelvin="3500"
+              data-brightness="64"
+              data-mode="focus"
+              data-lux="380 lx balanced"
+              data-desc="As natural daylight fades, LUMEN tapers short-wavelength blue output while maintaining crisp page contrast for late-day synthesis."
+              data-x="485"
+              data-y="132"
+            >
+              <span class="preset-time">18:45</span>
+              <strong class="preset-name">Golden Transition</strong>
+              <span class="preset-meta">3500 K · 64% · Focus</span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              class="preset-card"
+              aria-selected="false"
+              id="tab-night"
+              aria-controls="circadian-stage-panel"
+              data-time="22:30"
+              data-title="Evening Sanctuary"
+              data-kelvin="2700"
+              data-brightness="38"
+              data-mode="ambient"
+              data-lux="140 lx indirect wash"
+              data-desc="Pivots upward into warm 2700K candlelit bounce light—eliminating direct glare and preserving melatonin onset before sleep."
+              data-x="650"
+              data-y="188"
+            >
+              <span class="preset-time">22:30</span>
+              <strong class="preset-name">Evening Sanctuary</strong>
+              <span class="preset-meta">2700 K · 38% · Ambient</span>
+            </button>
+          </div>
+
+          <div
+            class="circadian-visualizer"
+            id="circadian-stage-panel"
+            role="tabpanel"
+            aria-labelledby="tab-morning"
+          >
+            <div class="curve-svg-wrap">
+              <div class="curve-legend">
+                <span class="curve-badge" id="circadian-time-badge">08:00 · MORNING CLARITY</span>
+                <span class="curve-lux" id="circadian-lux-badge">Target: 520 lx constant</span>
+              </div>
+
+              <!-- Original Inline SVG Circadian Curve -->
+              <svg
+                class="circadian-svg"
+                viewBox="0 0 760 240"
+                role="img"
+                aria-label="Circadian colour temperature curve from 06:00 morning to midnight, peaking at 6000K midday and warming to 2700K at night."
+              >
+                <defs>
+                  <linearGradient id="circadianStroke" x1="0%" y1="0%" x2="100%" y2="0%">
+                    <stop offset="0%" stop-color="#f2b96b" />
+                    <stop offset="38%" stop-color="#dbeafe" />
+                    <stop offset="68%" stop-color="#f6c177" />
+                    <stop offset="100%" stop-color="#e3924a" />
+                  </linearGradient>
+                  <linearGradient id="circadianFill" x1="0%" y1="0%" x2="0%" y2="100%">
+                    <stop offset="0%" stop-color="#f2c482" stop-opacity="0.24" />
+                    <stop offset="100%" stop-color="#f2c482" stop-opacity="0.0" />
+                  </linearGradient>
+                </defs>
+
+                <!-- Horizontal Reference Grid -->
+                <g class="svg-grid" stroke="currentColor" stroke-opacity="0.12" stroke-dasharray="3 5">
+                  <line x1="48" y1="44" x2="728" y2="44" />
+                  <line x1="48" y1="118" x2="728" y2="118" />
+                  <line x1="48" y1="192" x2="728" y2="192" />
+                </g>
+
+                <!-- Axis Labels -->
+                <g class="svg-axis-labels" fill="currentColor" fill-opacity="0.52" font-size="11" font-family="JetBrains Mono, monospace">
+                  <text x="48" y="36">6500K</text>
+                  <text x="48" y="110">4500K</text>
+                  <text x="48" y="184">2700K</text>
+                  <text x="112" y="224">08:00</text>
+                  <text x="286" y="224">13:30</text>
+                  <text x="466" y="224">18:45</text>
+                  <text x="632" y="224">22:30</text>
+                </g>
+
+                <!-- Area Fill & Curve -->
+                <path
+                  d="M 48 164 C 95 130, 185 48, 305 48 C 420 48, 445 112, 485 132 C 545 162, 600 184, 728 194 L 728 202 L 48 202 Z"
+                  fill="url(#circadianFill)"
+                />
+                <path
+                  d="M 48 164 C 95 130, 185 48, 305 48 C 420 48, 445 112, 485 132 C 545 162, 600 184, 728 194"
+                  fill="none"
+                  stroke="url(#circadianStroke)"
+                  stroke-width="3"
+                  stroke-linecap="round"
+                />
+
+                <!-- Preset Nodes -->
+                <g fill="#191816" stroke="#f4efe6" stroke-width="2">
+                  <circle cx="130" cy="96" r="4.5" />
+                  <circle cx="305" cy="48" r="4.5" />
+                  <circle cx="485" cy="132" r="4.5" />
+                  <circle cx="650" cy="188" r="4.5" />
+                </g>
+
+                <!-- Active Marker -->
+                <g id="circadian-marker" transform="translate(130, 96)">
+                  <circle r="13" fill="#f3b86c" fill-opacity="0.24" id="circadian-marker-halo" />
+                  <circle r="6.5" fill="#f3b86c" stroke="#161513" stroke-width="2" id="circadian-marker-core" />
+                </g>
+              </svg>
+            </div>
+
+            <div class="circadian-detail">
+              <h3 class="circadian-detail-title" id="circadian-detail-title">Morning Clarity · 4800 K</h3>
+              <p class="circadian-detail-body" id="circadian-detail-body">
+                Crisp neutral-cool spectrum gently cues alertness for writing, sketching, and architectural review without harsh blue spikes.
+              </p>
+              <button type="button" class="btn btn-secondary" id="apply-preset-btn">
+                Preview this light on 3D lamp ↑
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Three Sensing Pillars -->
+        <div class="pillars-grid">
+          <article class="pillar-card">
+            <div class="pillar-icon" aria-hidden="true">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+                <circle cx="12" cy="12" r="4" stroke="currentColor" stroke-width="1.6" />
+                <path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M18.4 5.6l-1.8 1.8M7.4 16.6l-1.8 1.8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+              </svg>
+            </div>
+            <h3 class="pillar-title">Closed-Loop Lux Lock</h3>
+            <p class="pillar-body">
+              A silicon photodiode samples ambient daylight 60 times per second, trimming output invisibly so your desk holds a steady 500&nbsp;lux from dawn overcast to noon sun.
+            </p>
+          </article>
+
+          <article class="pillar-card">
+            <div class="pillar-icon" aria-hidden="true">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+                <path d="M3 12h18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+                <path d="M3 16.5h18" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.4" stroke-dasharray="2 3" />
+                <path d="M3 7.5h18" stroke="currentColor" stroke-width="1.2" stroke-opacity="0.4" stroke-dasharray="2 3" />
+              </svg>
+            </div>
+            <h3 class="pillar-title">True Analog DC Dimming</h3>
+            <p class="pillar-body">
+              Zero PWM chopping across the entire 1%–100% range. Exceeds IEEE&nbsp;1789 low-risk standards—eliminating subconscious eye fatigue and high-speed camera banding.
+            </p>
+          </article>
+
+          <article class="pillar-card">
+            <div class="pillar-icon" aria-hidden="true">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+                <path d="M6.5 16.5a6.5 6.5 0 0 1 11 0" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+                <path d="M3.5 14a10 10 0 0 1 17 0" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-opacity="0.55" />
+                <circle cx="12" cy="18" r="2" fill="currentColor" />
+              </svg>
+            </div>
+            <h3 class="pillar-title">Quiet Presence Wake</h3>
+            <p class="pillar-body">
+              Millimetre-range ultrasonic sensing fades the lamp on over 1.2&nbsp;seconds as you sit down and gently powers down twelve minutes after you leave the studio—no camera, no cloud.
+            </p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 3: TECHNICAL SPECIFICATIONS -->
+    <section id="specs" class="specs-section reveal-section" aria-labelledby="specs-heading">
+      <div class="container">
+        <div class="specs-header">
+          <p class="eyebrow">03 · TECHNICAL DATASHEET</p>
+          <h2 id="specs-heading" class="section-title">Measured to the millimetre.</h2>
+        </div>
+
+        <div class="specs-layout">
+          <!-- Left: Original Inline SVG Orthographic CAD Schematic -->
+          <figure class="blueprint-card">
+            <div class="blueprint-top">
+              <span>DRAWING NO. LMN-01-REV4</span>
+              <span>SCALE 1:5 · UNITS MM</span>
+            </div>
+            <svg
+              class="blueprint-svg"
+              viewBox="0 0 420 380"
+              role="img"
+              aria-label="Technical elevation drawing of LUMEN Model 01 showing 465 millimetre height, 420 millimetre reach, 175 millimetre base diameter, and 132 millimetre shade diameter."
+            >
+              <!-- Subtle Technical Grid -->
+              <g stroke="currentColor" stroke-opacity="0.06" stroke-width="1">
+                <line x1="0" y1="76" x2="420" y2="76" />
+                <line x1="0" y1="152" x2="420" y2="152" />
+                <line x1="0" y1="228" x2="420" y2="228" />
+                <line x1="0" y1="304" x2="420" y2="304" />
+                <line x1="84" y1="0" x2="84" y2="380" />
+                <line x1="168" y1="0" x2="168" y2="380" />
+                <line x1="252" y1="0" x2="252" y2="380" />
+                <line x1="336" y1="0" x2="336" y2="380" />
+              </g>
+
+              <!-- Desk Datum Line -->
+              <line x1="36" y1="322" x2="384" y2="322" stroke="currentColor" stroke-opacity="0.35" stroke-width="1.2" />
+
+              <!-- Lamp Elevation Geometry -->
+              <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <!-- Weighted Base -->
+                <rect x="86" y="302" width="118" height="20" rx="3" />
+                <!-- Knurled Dial -->
+                <rect x="172" y="295" width="20" height="7" rx="1.5" />
+                <!-- Base Turret -->
+                <path d="M114 302v-14h18v14" />
+                <!-- Lower Twin-Spar Arm -->
+                <line x1="120" y1="288" x2="88" y2="158" />
+                <line x1="128" y1="286" x2="96" y2="156" />
+                <circle cx="123" cy="288" r="7" fill="#181715" />
+                <!-- Counterweight Tail & Elbow Joint -->
+                <line x1="62" y1="166" x2="92" y2="157" />
+                <rect x="48" y="162" width="16" height="10" rx="2" transform="rotate(-16 56 167)" />
+                <circle cx="92" cy="157" r="8" fill="#181715" />
+                <!-- Upper Cantilever Arm -->
+                <line x1="92" y1="154" x2="278" y2="96" />
+                <line x1="94" y1="161" x2="280" y2="103" />
+                <!-- Wrist Gimbal & Heatsink Crown -->
+                <circle cx="282" cy="99" r="6" fill="#181715" />
+                <rect x="266" y="108" width="32" height="7" rx="2" />
+                <!-- Spun Shade -->
+                <path d="M254 115h56l14 34H240l14-34Z" />
+                <!-- Glowing Bulb Dome -->
+                <path d="M270 149a12 12 0 0 0 24 0" stroke="#e5a95c" stroke-width="2" />
+              </g>
+
+              <!-- Shade Pivot Arc (108 deg) -->
+              <path d="M318 76 A 42 42 0 0 1 324 146" fill="none" stroke="#e5a95c" stroke-width="1.3" stroke-dasharray="4 3" />
+
+              <!-- Dimension Lines & Callouts -->
+              <g stroke="currentColor" stroke-opacity="0.48" stroke-width="1">
+                <!-- Height 465 mm -->
+                <line x1="390" y1="96" x2="390" y2="322" />
+                <line x1="384" y1="96" x2="396" y2="96" />
+                <line x1="384" y1="322" x2="396" y2="322" />
+                <!-- Reach 420 mm -->
+                <line x1="92" y1="54" x2="282" y2="54" />
+                <line x1="92" y1="48" x2="92" y2="60" />
+                <line x1="282" y1="48" x2="282" y2="60" />
+                <!-- Base Ø 175 mm -->
+                <line x1="86" y1="344" x2="204" y2="344" />
+                <line x1="86" y1="339" x2="86" y2="349" />
+                <line x1="204" y1="339" x2="204" y2="349" />
+                <!-- Shade Ø 132 mm -->
+                <line x1="240" y1="170" x2="324" y2="170" />
+                <line x1="240" y1="165" x2="240" y2="175" />
+                <line x1="324" y1="165" x2="324" y2="175" />
+              </g>
+
+              <g fill="currentColor" fill-opacity="0.78" font-family="JetBrains Mono, monospace" font-size="10.5">
+                <text x="158" y="45">420 mm REACH</text>
+                <text x="380" y="252" transform="rotate(-90 380 252)">465 mm WORKING HEIGHT</text>
+                <text x="115" y="361">Ø 175 mm BASE</text>
+                <text x="249" y="186">Ø 132 mm SHADE</text>
+                <text x="314" y="72" fill="#e5a95c">108° ARC</text>
+              </g>
+            </svg>
+            <figcaption class="blueprint-caption">
+              Counterbalanced four-bar geometry maintains constant shade pitch unless deliberately tilted into Ambient mode.
+            </figcaption>
+          </figure>
+
+          <!-- Right: Semantic Specifications Table -->
+          <div class="specs-table-wrap">
+            <table class="specs-table">
+              <caption class="sr-only">LUMEN Model 01 Complete Technical Specifications</caption>
+              <tbody>
+                <tr>
+                  <th scope="row">Luminous Flux</th>
+                  <td>10 lm – 950 lm stepless (500+ lx across 90 cm desk zone)</td>
+                </tr>
+                <tr>
+                  <th scope="row">Colour Temperature</th>
+                  <td>2700 K – 6500 K continuous dual-phosphor mix (±35 K accuracy)</td>
+                </tr>
+                <tr>
+                  <th scope="row">Colour Rendering</th>
+                  <td>CRI Ra 98 typical · R9 (saturated red) 96 · TM-30 Rf 95 / Rg 101</td>
+                </tr>
+                <tr>
+                  <th scope="row">Flicker Index</th>
+                  <td>&lt; 0.002% constant-current analog DC (IEEE 1789 exempt)</td>
+                </tr>
+                <tr>
+                  <th scope="row">Body &amp; Finishes</th>
+                  <td>6063-T6 architectural aluminum; Graphite, Sand, or Sage anodized</td>
+                </tr>
+                <tr>
+                  <th scope="row">Dimensions &amp; Mass</th>
+                  <td>465 mm H × 420 mm reach · Ø 175 mm base · 3.15 kg total mass</td>
+                </tr>
+                <tr>
+                  <th scope="row">Articulation</th>
+                  <td>3 friction axes + 108° Focus/Ambient gimbal · 360° base swivel</td>
+                </tr>
+                <tr>
+                  <th scope="row">On-Device Sensing</th>
+                  <td>60 Hz ambient spectral photodiode + 40 kHz presence wake</td>
+                </tr>
+                <tr>
+                  <th scope="row">Power &amp; Cable</th>
+                  <td>24W max (0.18W standby) · 2.0 m braided USB-C PD + GaN wall adapter</td>
+                </tr>
+                <tr>
+                  <th scope="row">Longevity &amp; Warranty</th>
+                  <td>L90 &gt; 60,000 hours · Modular replaceable core · 5-year studio warranty</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SECTION 4: PRE-ORDER -->
+    <section id="preorder" class="preorder-section reveal-section" aria-labelledby="preorder-heading">
+      <div class="container">
+        <div class="preorder-grid">
+          <!-- Left: Live Synced Order Summary -->
+          <div class="order-summary-card">
+            <p class="eyebrow">04 · BATCH 01 RESERVATION</p>
+            <h2 id="preorder-heading" class="section-title">
+              Reserve your<br />
+              <em>LUMEN Model 01.</em>
+            </h2>
+            <p class="preorder-lead">
+              Each lamp is individually calibrated against a reference spectrometer and serialized before leaving our assembly bench. Ships in plastic-free molded pulp packaging.
+            </p>
+
+            <div class="summary-preview-box">
+              <div class="summary-swatch-badge" id="summary-swatch-dot" data-finish="graphite" aria-hidden="true"></div>
+              <div class="summary-preview-text">
+                <strong id="summary-model-line">LUMEN Model 01 — Graphite</strong>
+                <span id="summary-preset-line">Calibrated preset: 3800 K · 82% · Focus</span>
+              </div>
+              <span class="summary-unit-price">$349</span>
+            </div>
+
+            <dl class="summary-breakdown">
+              <div class="breakdown-row">
+                <dt>Included in the box</dt>
+                <dd>Lamp, 2m woven USB-C cable, 30W GaN adapter, hex key</dd>
+              </div>
+              <div class="breakdown-row">
+                <dt>Estimated dispatch</dt>
+                <dd>Batch 01 · Within 3 weeks</dd>
+              </div>
+              <div class="breakdown-row">
+                <dt>Insured courier shipping</dt>
+                <dd>Complimentary</dd>
+              </div>
+              <div class="breakdown-row breakdown-total">
+                <dt>Total due (<span id="summary-qty-text">1 unit</span>)</dt>
+                <dd id="summary-total-price">$349</dd>
+              </div>
+            </dl>
+          </div>
+
+          <!-- Right: Client-Side Validated Pre-Order Form -->
+          <div class="preorder-form-card">
+            <form id="preorder-form" novalidate>
+              <h3 class="form-heading">Reservation details</h3>
+
+              <!-- Synced Finish & Quantity Row -->
+              <div class="form-row-two">
+                <div class="field-group">
+                  <label class="field-label" for="order-finish">Finish</label>
+                  <select id="order-finish" name="finish" class="field-input">
+                    <option value="graphite">Graphite (AN-01)</option>
+                    <option value="sand">Sand (AN-02)</option>
+                    <option value="sage">Sage (AN-03)</option>
+                  </select>
+                </div>
+
+                <div class="field-group">
+                  <label class="field-label" for="order-qty">Quantity</label>
+                  <select id="order-qty" name="quantity" class="field-input">
+                    <option value="1">1 × Lamp ($349)</option>
+                    <option value="2">2 × Studio Pair ($698)</option>
+                    <option value="3">3 × Team Set ($1,047)</option>
+                  </select>
+                </div>
+              </div>
+
+              <!-- Full Name -->
+              <div class="field-group">
+                <label class="field-label" for="order-name">Full name <span class="req-mark" aria-hidden="true">*</span></label>
+                <input
+                  type="text"
+                  id="order-name"
+                  name="name"
+                  class="field-input"
+                  autocomplete="name"
+                  placeholder="Elena Rostova"
+                  required
+                  aria-describedby="error-name"
+                />
+                <p class="field-error" id="error-name" aria-live="polite"></p>
+              </div>
+
+              <!-- Email -->
+              <div class="field-group">
+                <label class="field-label" for="order-email">Email address <span class="req-mark" aria-hidden="true">*</span></label>
+                <input
+                  type="email"
+                  id="order-email"
+                  name="email"
+                  class="field-input"
+                  autocomplete="email"
+                  placeholder="elena@studio-example.org"
+                  required
+                  aria-describedby="error-email"
+                />
+                <p class="field-error" id="error-email" aria-live="polite"></p>
+              </div>
+
+              <!-- Street Address -->
+              <div class="field-group">
+                <label class="field-label" for="order-address">Shipping address <span class="req-mark" aria-hidden="true">*</span></label>
+                <input
+                  type="text"
+                  id="order-address"
+                  name="address"
+                  class="field-input"
+                  autocomplete="street-address"
+                  placeholder="742 Mercer Street, Studio 4B"
+                  required
+                  aria-describedby="error-address"
+                />
+                <p class="field-error" id="error-address" aria-live="polite"></p>
+              </div>
+
+              <!-- City / Postal & Plug Region -->
+              <div class="form-row-two">
+                <div class="field-group">
+                  <label class="field-label" for="order-postal">City &amp; postal code <span class="req-mark" aria-hidden="true">*</span></label>
+                  <input
+                    type="text"
+                    id="order-postal"
+                    name="postal"
+                    class="field-input"
+                    autocomplete="postal-code"
+                    placeholder="New York, 10012"
+                    required
+                    aria-describedby="error-postal"
+                  />
+                  <p class="field-error" id="error-postal" aria-live="polite"></p>
+                </div>
+
+                <div class="field-group">
+                  <label class="field-label" for="order-plug">Wall adapter plug <span class="req-mark" aria-hidden="true">*</span></label>
+                  <select id="order-plug" name="plug" class="field-input" required aria-describedby="error-plug">
+                    <option value="">Select region…</option>
+                    <option value="US / Canada (Type A)">US / Canada (Type A)</option>
+                    <option value="Continental Europe (Type C)">Europe (Type C)</option>
+                    <option value="UK & Ireland (Type G)">UK &amp; Ireland (Type G)</option>
+                    <option value="Australia / NZ (Type I)">Australia / NZ (Type I)</option>
+                  </select>
+                  <p class="field-error" id="error-plug" aria-live="polite"></p>
+                </div>
+              </div>
+
+              <!-- Terms Checkbox -->
+              <div class="field-group field-checkbox-group">
+                <label class="checkbox-label" for="order-terms">
+                  <input
+                    type="checkbox"
+                    id="order-terms"
+                    name="terms"
+                    required
+                    aria-describedby="error-terms"
+                  />
+                  <span>I understand this is a refundable Batch&nbsp;01 reservation with a 60-day studio trial.</span>
+                </label>
+                <p class="field-error" id="error-terms" aria-live="polite"></p>
+              </div>
+
+              <button type="submit" class="btn btn-primary btn-submit" id="preorder-submit-btn">
+                <span>Complete Reservation</span>
+                <span id="submit-price-badge">$349</span>
+              </button>
+            </form>
+
+            <!-- Confirmation State (shown on valid submit) -->
+            <div class="order-confirmation" id="order-confirmation" hidden tabindex="-1" aria-live="polite">
+              <div class="confirm-icon" aria-hidden="true">
+                <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
+                  <circle cx="14" cy="14" r="12.5" stroke="currentColor" stroke-width="1.6" />
+                  <path d="M9 14.3l3.3 3.3L19.5 10.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              </div>
+              <p class="eyebrow">RESERVATION CONFIRMED</p>
+              <h3 class="confirm-title">Your LUMEN is on the bench.</h3>
+              <p class="confirm-body" id="confirm-message">
+                We have reserved your lamp and sent a calibration dossier to your email.
+              </p>
+
+              <dl class="confirm-receipt">
+                <div>
+                  <dt>Reference</dt>
+                  <dd id="confirm-ref">LMN-01-4821</dd>
+                </div>
+                <div>
+                  <dt>Configuration</dt>
+                  <dd id="confirm-config">1 × Graphite · US / Canada</dd>
+                </div>
+                <div>
+                  <dt>Factory Light Profile</dt>
+                  <dd id="confirm-light">3800 K · 82% · Focus</dd>
+                </div>
+                <div>
+                  <dt>Total Reserved</dt>
+                  <dd id="confirm-total">$349</dd>
+                </div>
+              </dl>
+
+              <button type="button" class="btn btn-secondary" id="reset-order-btn">
+                Modify or add another reservation
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Footer -->
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <span class="brand-wordmark">LUMEN</span>
+        <span class="footer-copy">Architectural Lighting Instruments · Fictional Product Showcase</span>
+      </div>
+      <div class="footer-links">
+        <a href="#configurator">Studio Configurator</a>
+        <a href="#design">Exploded Design</a>
+        <a href="#light">Adaptive Light</a>
+        <a href="#specs">Specs</a>
+        <a href="#preorder">Pre-order</a>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

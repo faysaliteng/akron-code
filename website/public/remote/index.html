@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Akron Remote</title>
+<meta name="description" content="Use Akron Code on your computer from your phone: your chats, live replies, stop and approve. End-to-end encrypted.">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0b0c0b" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#fbfbf9" media="(prefers-color-scheme: light)">
+<meta name="color-scheme" content="dark light">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Akron">
+<meta name="referrer" content="no-referrer">
+<link rel="manifest" href="/remote/manifest.webmanifest">
+<link rel="icon" href="/assets/logo-mark.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<link rel="stylesheet" href="/remote/remote.css?v=1e32f298f6">
+<script type="module" src="/remote/remote.js?v=4ff4b64d31"></script>
+</head>
+<body>
+<section id="lock" class="lock-screen" hidden>
+  <img src="/assets/logo-mark.svg" alt="" width="56" height="56">
+  <h1>Akron Remote is locked</h1>
+  <p class="muted">Unlock with Face ID, your fingerprint or the phone's passcode.</p>
+  <button type="button" id="unlockBtn" class="scan-btn" data-icon="lock">Unlock</button>
+</section>
+<header class="bar">
+  <button class="back" id="back" type="button" aria-label="Back" hidden data-icon="back"></button>
+  <div class="title"><b id="title">Akron</b><span id="sub" class="sub"></span></div>
+  <span id="dot" class="dot" aria-hidden="true"></span>
+  <button class="menu" id="menuBtn" type="button" aria-label="Menu" aria-expanded="false" data-icon="more"></button>
+  <div class="menu-pop" id="menu" hidden>
+    <button type="button" id="settingsMenu" data-icon="gear">Settings on your computer</button>
+    <button type="button" id="refresh" data-icon="refresh">Refresh</button>
+    <button type="button" id="forget" data-icon="trash"><span id="forgetText">Forget this computer…</span></button>
+  </div>
+  <div id="updateBar" class="update-bar" role="status" hidden><span>Akron Remote has an update.</span><button type="button" id="updateReload">Reload</button></div>
+</header>
+<main id="main">
+  <section id="unpaired" class="panel" hidden>
+    <h1>Connect to your computer</h1>
+    <p class="muted">Your chats on the computer, live replies, stop and approve, from this browser or phone.</p>
+    <!-- Item 82: sign in, choose a computer, allow it there. Not in the phone app yet (it pairs by code). -->
+    <div id="signinBox" class="connect-card" hidden>
+      <p>Sign in with the Akron account you use in Akron Code to see your computers.</p>
+      <a id="signinBtn" class="scan-btn" href="/signin?next=%2Fremote%2F" data-icon="user">Sign in to see your computers</a>
+    </div>
+    <div id="computersBox" class="connect-card" hidden>
+      <div class="connect-head"><b>Your computers</b><span id="whoLine" class="muted"></span></div>
+      <ul id="computerList" class="computer-list" aria-label="Your computers"></ul>
+      <p id="offlineHint" class="muted" hidden>To connect to a computer, open Akron Code there and turn on <b>Remote Control</b> in the panel on the right (or <b>Settings → Server &amp; Pairing</b>).</p>
+    </div>
+    <div id="sasBox" class="connect-card sas" hidden aria-live="polite">
+      <p id="sasLead">Asking your computer…</p>
+      <div id="sasCode" class="sas-code" hidden></div>
+      <p id="sasHint" class="muted"></p>
+      <button type="button" id="sasCancel" class="new-chat">Cancel</button>
+    </div>
+    <details id="codeWays" class="other-ways">
+      <summary>Pair with a code instead</summary>
+      <ol>
+        <li>Open <b>Akron Code</b> on your computer.</li>
+        <li>Turn on <b>Remote Control</b> in the panel on the right, or go to <b>Settings → Server &amp; Pairing</b>.</li>
+        <li>Scan the QR code with this phone's camera, or press <b>Copy one-time link</b> there and paste it here. The code changes every minute and each code or link works once.</li>
+      </ol>
+      <button type="button" id="scanBtn" class="scan-btn" hidden data-icon="scan">Scan the code</button>
+      <form id="pasteForm" class="paste-form" autocomplete="off">
+        <label for="pasteInput">One-time link</label>
+        <div class="paste-row">
+          <input id="pasteInput" type="text" inputmode="url" spellcheck="false" placeholder="https://akroncode.dev/remote/#i=…">
+          <button type="submit">Connect</button>
+        </div>
+      </form>
+    </details>
+    <p class="muted">Messages travel end to end encrypted between this device and your computer. akroncode.dev only passes them along and cannot read them, also when you connect by signing in.</p>
+  </section>
+  <section id="chats" class="panel" hidden>
+    <div id="hostline" class="muted"></div>
+    <div class="chat-actions">
+      <button type="button" id="newChatBtn" class="new-chat" data-icon="plus">New chat</button>
+      <button type="button" id="settingsBtn" class="new-chat" data-icon="gear">Settings</button>
+    </div>
+    <ul id="chatList" class="chat-list" aria-label="Chats"></ul>
+  </section>
+  <section id="chat" class="panel chat" hidden>
+    <div id="msgs" class="msgs" aria-live="polite"></div>
+  </section>
+  <!-- The computer's Settings (owner, 3 Dec: "app must have all kinds of settings remote control"). -->
+  <section id="settings" class="panel" hidden>
+    <div id="settingsBody"></div>
+  </section>
+  <div id="toast" class="toast" role="status" hidden></div>
+</main>
+<form id="composer" class="composer" hidden>
+  <button id="setBtn" type="button" class="set-btn" aria-label="Chat settings: model, mode, Swarm"><span id="setMark" data-icon="sliders"></span>
+    <span id="setLabel"></span>
+  </button>
+  <textarea id="input" rows="1" placeholder="Message Akron…" aria-label="Message"></textarea>
+  <button id="stopBtn" type="button" class="stop" hidden data-icon="stop">Stop</button>
+  <button id="sendBtn" type="submit" class="send" data-icon="send">Send</button>
+</form>
+<!-- Chat settings and New chat (item 9b): the composer's controls, from the phone. -->
+<div id="sheetBack" class="sheet-back" hidden></div>
+<section id="sheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" hidden>
+  <div class="sheet-head"><b id="sheetTitle">Chat settings</b><button type="button" id="sheetClose" class="sheet-close" aria-label="Close">Done</button></div>
+  <div id="sheetBody" class="sheet-body"></div>
+</section>
+</body>
+</html>

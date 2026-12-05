@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "base": "dark",
+  "tokens": {
+    "--background": "#1b1430",
+    "--foreground": "#e8e0ff",
+    "--primary": "#ff7ad9",
+    "--card": "rgb(34 26 58)",
+    "--border": "rgba(232, 224, 255, 0.12)",
+    "--muted": "red; } body { display: none",
+    "--muted-foreground": "hsl(255, 30%, 70%)"
+  },
+  "tokenColors": [
+    {
+      "scope": "comment",
+      "settings": {
+        "foreground": "#8f84ad",
+        "fontStyle": "italic"
+      }
+    },
+    {
+      "scope": [
+        "keyword",
+        "storage"
+      ],
+      "settings": {
+        "foreground": "#ff7ad9"
+      }
+    },
+    {
+      "scope": "string",
+      "settings": {
+        "foreground": "url(x)"
+      }
+    }
+  ]
+}

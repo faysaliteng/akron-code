@@ -1,0 +1,128 @@
+/* Item 57: agent features after Orca (ideas only): activity inbox, Cmd+J jump palette, branch
+   card pills, the Idle lane, the prompt-cache timer and safe worktree delete/sleep. Colours come
+   from Akron's carbon tokens (app-1-base.css) and the workspace-tree status colours. */
+
+/* ---------- Activity inbox (57e) ---------- */
+.inbox-anchor { margin-left: 2px; }
+.inbox-drawer { right: 52px; width: 360px; }
+.inbox-list { padding: 4px 6px 8px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+.inbox-section {
+  margin: 8px 6px 2px; font-size: 10.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase;
+  color: var(--text-400); font-family: var(--micro);
+}
+.inbox-section.muted-section { color: var(--text-400); opacity: .8; }
+.inbox-row { display: flex; align-items: flex-start; gap: 4px; border-radius: 8px; }
+.inbox-row:hover { background: var(--bg-200); }
+.inbox-row-main {
+  flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 9px; padding: 7px 8px; text-align: left;
+  background: none; border: none; color: var(--text-100); cursor: pointer; border-radius: 8px;
+}
+.inbox-row-ico { flex: 0 0 auto; margin-top: 1px; color: var(--accent-text); }
+.inbox-row.kind-needs-you .inbox-row-ico { color: var(--wt-needs-you, #f97316); }
+.inbox-row.kind-failed .inbox-row-ico { color: var(--red); }
+.inbox-row-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.inbox-row-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.inbox-row-kind { font-size: 10.5px; color: var(--text-400); font-family: var(--micro); }
+.inbox-row-time { font-size: 10.5px; color: var(--text-400); font-variant-numeric: tabular-nums; flex: 0 0 auto; }
+.inbox-row-title { font-size: var(--fs-footnote); font-weight: 600; color: var(--text-000); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inbox-row-detail { font-size: var(--fs-caption); color: var(--text-300); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inbox-row.read .inbox-row-title { font-weight: 500; color: var(--text-200); }
+.inbox-row.read .inbox-row-ico { opacity: .55; }
+.inbox-row-read { margin: 7px 6px 0 0; flex: 0 0 auto; }
+.inbox-caught-up {
+  display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 22px 16px 16px; text-align: center; color: var(--text-300);
+}
+.inbox-caught-up > .icon { color: var(--accent); margin-bottom: 4px; }
+.inbox-caught-title { font-size: var(--fs-sm); font-weight: 600; color: var(--text-000); }
+.inbox-caught-sub { font-size: var(--fs-caption); color: var(--text-400); max-width: 260px; }
+
+/* ---------- Cmd+J jump palette (57f, 57g) ---------- */
+/* Anchored near the top, not centred: results that arrive later grow the list downward, so the
+   search box and the rows above stay where they were (a centred box jumped up under the pointer). */
+.jump-overlay { align-items: flex-start; padding-top: 14vh; }
+.jump-modal { width: 600px; max-height: 72vh; }
+.jump-list { flex: 1; min-height: 0; padding: 2px 0; }
+.jump-row { display: flex; align-items: center; gap: 6px; border-radius: var(--radius-md); }
+.jump-row.sel { background: var(--bg-200); }
+.jump-row-main {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 7px 10px; text-align: left;
+  background: none; border: none; color: var(--text-100); cursor: pointer; border-radius: var(--radius-md);
+}
+.jump-row-main > .icon { color: var(--text-300); flex: 0 0 auto; }
+.jump-row.kind-branch .jump-row-main > .icon { color: var(--accent-text); }
+.jump-row.kind-pr .jump-row-main > .icon { color: var(--purple); }
+.jump-row.kind-port .jump-row-main > .icon { color: var(--blue); }
+.jump-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.jump-row-label { font-size: var(--fs-sm); color: var(--text-000); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jump-row.kind-branch .jump-row-label, .jump-row.kind-port .jump-row-label { font-family: var(--mono); font-size: 12.5px; }
+.jump-row-sub { font-size: var(--fs-caption); color: var(--text-400); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jump-row-sub.dim { opacity: .75; }
+.jump-kind { flex: 0 0 auto; font-size: 10.5px; color: var(--text-400); font-family: var(--micro); }
+.jump-enter { flex: 0 0 auto; font-size: 10.5px; color: var(--accent-text); }
+.jump-resume { flex: 0 0 auto; margin-right: 6px; }
+.jump-group {
+  margin: 8px 10px 2px; padding-top: 6px; border-top: 1px solid var(--border);
+  font-size: 10.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--text-400); font-family: var(--micro);
+}
+.jump-empty { padding: 10px 12px; }
+.jump-foot { padding: 7px 12px 2px; font-size: 10.5px; border-top: 1px solid var(--border); margin-top: 4px; }
+
+/* Search panel: past sessions with Resume (57g) */
+.search-hit-past { cursor: default; }
+.search-hit-open {
+  flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; text-align: left;
+  background: none; border: none; color: inherit; cursor: pointer; padding: 0;
+}
+.search-hit-open:disabled { cursor: default; }
+.search-hit-past .btn-mini { flex: 0 0 auto; }
+
+/* ---------- Branch card pills (57d) ---------- */
+.wt-pill {
+  flex: 0 0 auto; font-size: 9.5px; line-height: 14px; padding: 0 5px; border-radius: 999px; white-space: nowrap;
+  border: 1px solid currentColor; letter-spacing: .01em;
+}
+.wt-pill-waiting { color: var(--wt-needs-you, #f97316); }
+.wt-pill-failed { color: var(--wt-failed, #ef4444); }
+.wt-pill-unread { color: var(--accent-text); }
+.sidebar.collapsed .wt-pill { display: none; }
+
+/* ---------- Mission Control Idle lane (57a) ---------- */
+.sb-lane-idle { border-top: 2px dashed var(--border-strong); }
+.sb-lane-idle .sb-card { opacity: .82; }
+.sb-lane-idle .sb-card:hover { opacity: 1; }
+
+/* ---------- Prompt-cache timer (57l) ---------- */
+.cache-chip {
+  display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 7px; margin-right: 2px;
+  border-radius: 999px; border: 1px solid var(--border); background: var(--bg-200);
+  font-size: 10.5px; font-family: var(--mono); color: var(--accent-text); font-variant-numeric: tabular-nums; cursor: default;
+}
+.cache-chip-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.cache-chip.low { color: #fbbf24; }
+.cache-chip.low .cache-chip-dot { background: #f59e0b; box-shadow: 0 0 0 2px rgba(245, 158, 11, .18); }
+
+/* ---------- Safe worktree delete / sleep (57k) ---------- */
+.wt-actions { position: relative; display: inline-flex; align-items: center; gap: 6px; }
+.wt-check {
+  position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; width: 380px; max-width: 80vw;
+  padding: 10px 12px; border-radius: 10px; background: var(--bg-100); border: 1px solid var(--border-strong);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, .45); text-align: left; white-space: normal;
+}
+.wt-check-head { font-size: var(--fs-footnote); font-weight: 600; color: var(--text-000); margin-bottom: 6px; word-break: break-all; }
+.wt-check-body { font-size: var(--fs-caption); color: var(--text-200); display: flex; flex-direction: column; gap: 6px; }
+.wt-check-ok { color: var(--accent-text); display: flex; gap: 6px; align-items: flex-start; }
+.wt-check-reasons { margin: 0; padding-left: 16px; color: #fbbf24; }
+.wt-check-files { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; max-height: 140px; overflow-y: auto; }
+.wt-check-files code { font-size: 11px; word-break: break-all; }
+.wt-file-kind { display: inline-block; min-width: 50px; font-size: 10px; color: var(--text-400); font-family: var(--micro); }
+.wt-file-kind.ignored { color: #fbbf24; }
+.wt-check-actions { display: flex; gap: 6px; justify-content: flex-end; margin-top: 10px; }
+.btn-mini.danger { color: #f87171; border-color: rgba(248, 113, 113, 0.4); }
+.btn-mini.danger:hover:not(:disabled) { background: #dc2626; border-color: #dc2626; color: #fff; }
+.wt-sleeping { margin-top: 8px; }
+/* The worktree list (.oc-group) clips its rows for the rounded corners; while a check is open it must not
+   clip the panel (hand test 5 Dec, 1.7.47: only the panel's top edge showed under the row). */
+.oc-group:has(.wt-check) { overflow: visible; }
+
+[data-theme="light"] .wt-check { box-shadow: 0 14px 32px rgba(15, 23, 42, .16); }
+[data-theme="light"] .wt-check-reasons, [data-theme="light"] .wt-file-kind.ignored, [data-theme="light"] .cache-chip.low { color: #b45309; }

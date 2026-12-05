@@ -1,0 +1,35 @@
+{
+  "manifestVersion": 2,
+  "id": "mono-font",
+  "name": "Mono Fixture",
+  "version": "1.0.0",
+  "execution": "data",
+  "engines": {
+    "orca": ">=1.4.245"
+  },
+  "contributes": {
+    "fonts": [
+      {
+        "family": "Mono \"Fixture\"",
+        "faces": [
+          {
+            "path": "fonts/MonoFixture.woff2",
+            "weight": "400"
+          },
+          {
+            "path": "fonts/MonoFixture-Italic.woff2",
+            "style": "italic",
+            "weight": "100 900"
+          },
+          {
+            "path": "fonts/MonoFixture.ttf"
+          },
+          {
+            "path": "fonts/Fake.woff"
+          }
+        ]
+      }
+    ]
+  },
+  "license": "OFL-1.1"
+}

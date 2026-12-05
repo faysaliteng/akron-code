@@ -1,0 +1,1 @@
+{ "name": "dashboard-bus", "private": true, "scripts": { "test": "node --test" } }

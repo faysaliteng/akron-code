@@ -1,0 +1,210 @@
+'use strict';
+// Plan item 28 (study: docs/teardown/cursor-grok-build/04 §Compaction): staged compaction with the
+// history kept on disk. Until now a compaction dropped the oldest turns and kept only a short digest,
+// so the exact words were gone for the model. Now:
+//   - at ~65% of the window a small fast model summarises the older turns in the background, while
+//     the agent keeps working (the summary is used when the swap comes);
+//   - at 80% the turns that leave the window are written word for word to
+//     ~/.autobot/transcripts/<chat>/compaction/segment_NNN.md (+ INDEX.md), and the note that
+//     replaces them says where, so the model can Read the exact history back;
+//   - if the summary is not ready (or failed), the existing mechanical digest is used, still with the
+//     archive.
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const SEGMENT_CAP = 5 * 1024 * 1024; // bytes per segment file
+const BACKGROUND_RATIO = 0.65;
+
+function baseDir() {
+  return path.join(process.env.AUTOBOT_HOME || path.join(os.homedir(), '.autobot'), 'transcripts');
+}
+
+function safeId(id) {
+  return String(id || 'scratch').replace(/[^A-Za-z0-9_.-]/g, '_').slice(0, 80) || 'scratch';
+}
+
+function flat(content) {
+  if (content == null) return '';
+  if (typeof content === 'string') return content;
+  if (Array.isArray(content)) {
+    return content.map((p) => {
+      if (!p || typeof p !== 'object') return String(p || '');
+      if (typeof p.text === 'string') return p.text;
+      if (p.type === 'image_url' || p.type === 'image') return '[image]';
+      return '';
+    }).filter(Boolean).join('\n');
+  }
+  try { return JSON.stringify(content); } catch (_) { return String(content); }
+}
+
+/** One message as Markdown: role, tool calls with their arguments, and the full text. */
+function messageMarkdown(m, i) {
+  const role = String((m && m.role) || 'user');
+  const name = m && m.name ? ` (${m.name})` : '';
+  const lines = [`### ${i + 1}. ${role}${name}`];
+  const text = flat(m && m.content);
+  if (text) lines.push('', text);
+  for (const tc of (m && Array.isArray(m.tool_calls) ? m.tool_calls : [])) {
+    const fn = (tc && tc.function) || tc || {};
+    let args = fn.arguments;
+    if (typeof args !== 'string') { try { args = JSON.stringify(args || {}); } catch (_) { args = String(args); } }
+    lines.push('', `Tool call: ${fn.name || 'tool'} ${args}`);
+  }
+  return lines.join('\n');
+}
+
+/**
+ * Write the dropped messages to the chat's compaction folder; returns { file, index, segment }.
+ * Never throws (an unwritable disk must not break a turn); returns null on failure.
+ */
+function writeSegment({ convId, messages = [], model = '', contextTokens = 0, contextWindow = 0, trigger = 'auto', now = Date.now() } = {}) {
+  try {
+    if (!Array.isArray(messages) || !messages.length) return null;
+    // Only a real chat has a history to keep (a sub-agent or a one-shot helper has no chat id), and
+    // a test never writes into the real ~/.autobot: 3 Dec a test run without a chat id wrote its
+    // filler turns to ~/.autobot/transcripts/scratch.
+    if (!convId) return null;
+    if (process.env.NODE_TEST_CONTEXT && !process.env.AUTOBOT_HOME) return null;
+    const dir = path.join(baseDir(), safeId(convId), 'compaction');
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const existing = fs.readdirSync(dir).filter((n) => /^segment_\d{3,}\.md$/.test(n)).sort();
+    const segment = existing.length + 1;
+    const name = `segment_${String(segment).padStart(3, '0')}.md`;
+    const file = path.join(dir, name);
+    const head = [
+      `# Compacted turns, segment ${segment}`,
+      '',
+      `${new Date(now).toISOString()} · ${messages.length} messages · model ${model || '?'} · ${trigger}${contextWindow ? ` · at ${contextTokens.toLocaleString('en-US')} of ${contextWindow.toLocaleString('en-US')} tokens` : ''}`,
+      '',
+    ].join('\n');
+    let body = messages.map(messageMarkdown).join('\n\n');
+    let text = head + '\n' + body + '\n';
+    if (Buffer.byteLength(text) > SEGMENT_CAP) {
+      const keep = SEGMENT_CAP - Buffer.byteLength(head) - 200;
+      body = Buffer.from(body).subarray(0, Math.max(0, keep)).toString('utf8');
+      text = head + '\n' + body + `\n\n…[segment cut at ${Math.round(SEGMENT_CAP / 1048576)} MB]\n`;
+    }
+    fs.writeFileSync(file, text, { mode: 0o600 });
+    const firstAsk = messages.map((m) => (m && m.role === 'user' ? flat(m.content) : '')).find((t) => t && !/^TOOL RESULT/i.test(t)) || '';
+    const index = path.join(dir, 'INDEX.md');
+    const line = `- [${name}](${name}) · ${new Date(now).toISOString()} · ${messages.length} messages${firstAsk ? ` · first request: ${firstAsk.replace(/\s+/g, ' ').slice(0, 120)}` : ''}\n`;
+    if (!fs.existsSync(index)) fs.writeFileSync(index, '# Compacted history of this chat\n\nEach segment holds turns that left the model\'s window, word for word.\n\n', { mode: 0o600 });
+    fs.appendFileSync(index, line);
+    return { file, index, segment };
+  } catch (_) {
+    return null;
+  }
+}
+
+/**
+ * Plan item 45: a CLI (Codex, Claude Code) compacted its own session. Akron keeps the chat's turns
+ * that were not saved yet word for word, once each: a small marker in the chat's compaction folder
+ * counts what is already saved (a chat edited or forked shorter than that is saved whole again).
+ * Returns the segment ({ file, index, segment }) or null when there was nothing new.
+ */
+function archiveSince({ convId, messages = [], ...meta } = {}) {
+  try {
+    if (!convId || !Array.isArray(messages) || !messages.length) return null;
+    if (process.env.NODE_TEST_CONTEXT && !process.env.AUTOBOT_HOME) return null;
+    const mark = path.join(baseDir(), safeId(convId), 'compaction', 'cli-archived.json');
+    let count = 0;
+    try { count = Number(JSON.parse(fs.readFileSync(mark, 'utf8')).count) || 0; } catch (_) {}
+    if (count > messages.length) count = 0;
+    const fresh = messages.slice(count).filter((m) => m && m.role !== 'system');
+    if (!fresh.length) return null;
+    const seg = writeSegment({ convId, messages: fresh, ...meta });
+    if (seg) fs.writeFileSync(mark, JSON.stringify({ count: messages.length, at: Date.now() }), { mode: 0o600 });
+    return seg;
+  } catch (_) {
+    return null;
+  }
+}
+
+/**
+ * A chat deleted for good takes its saved turns and pictures with it (~/.autobot/transcripts/<chat>
+ * and ~/.autobot/attachments/<chat>, plan item 45). Never in a test without its own AUTOBOT_HOME.
+ */
+function removeChatFiles(convId) {
+  if (!convId) return false;
+  if (process.env.NODE_TEST_CONTEXT && !process.env.AUTOBOT_HOME) return false;
+  const home = process.env.AUTOBOT_HOME || path.join(os.homedir(), '.autobot');
+  let removed = false;
+  for (const dir of [path.join(home, 'transcripts', safeId(convId)), path.join(home, 'attachments', safeId(convId))]) {
+    try { if (fs.existsSync(dir)) { fs.rmSync(dir, { recursive: true, force: true }); removed = true; } } catch (_) {}
+  }
+  return removed;
+}
+
+/** The line the model gets on the next turn after its CLI compacted the chat. */
+function cliCompactionNote(cli, file) {
+  return `<note>${cli} compacted this chat's earlier turns to free its context window.${file ? ` They are saved word for word in ${file}; read that file if you need their exact words.` : ''}</note>`;
+}
+
+/** A short identity for a message, to check that a background summary covers what is dropped. */
+function signature(m) {
+  return `${(m && m.role) || ''}|${flat(m && m.content).replace(/\s+/g, ' ').trim().slice(0, 240)}`;
+}
+
+/** Fraction of `dropped` that the summary was made from. */
+function coverage(coveredSet, dropped) {
+  const list = (Array.isArray(dropped) ? dropped : []).filter((m) => m && m.role !== 'system');
+  if (!list.length || !coveredSet || !coveredSet.size) return 0;
+  return list.filter((m) => coveredSet.has(signature(m))).length / list.length;
+}
+
+const SUMMARY_SYSTEM = [
+  'You summarise the earlier part of a coding session so the agent can keep working after those turns leave its context window.',
+  'Write plain notes, at most about 400 words: what the user asked for (their words where short), decisions made, files created or changed with what changed, commands run and their results, problems found and whether they were fixed, and what was about to happen next.',
+  'Keep exact names: file paths, function names, error messages, numbers. Do not invent anything that is not in the transcript.',
+].join('\n');
+
+function transcriptText(messages, maxChars = 60000) {
+  const parts = [];
+  let total = 0;
+  for (const m of messages) {
+    const t = `${(m && m.role) || 'user'}: ${flat(m && m.content).slice(0, 2500)}${(m && Array.isArray(m.tool_calls)) ? ' [tool calls: ' + m.tool_calls.map((tc) => ((tc && tc.function) || tc || {}).name).filter(Boolean).join(', ') + ']' : ''}`;
+    total += t.length;
+    if (total > maxChars) { parts.push('…[earlier part cut]'); break; }
+    parts.push(t);
+  }
+  return parts.join('\n\n');
+}
+
+/**
+ * Start a background summary of `messages`. Returns a job { covered, promise, text, failed }.
+ * summarize(chatMessages) → Promise<string> is injected (the cheapest fast model of the chat).
+ */
+function startBackgroundSummary(messages, summarize) {
+  const list = (Array.isArray(messages) ? messages : []).filter((m) => m && m.role !== 'system');
+  const job = { covered: new Set(list.map(signature)), count: list.length, text: null, failed: false, startedAt: Date.now() };
+  job.promise = Promise.resolve()
+    .then(() => summarize([{ role: 'system', content: SUMMARY_SYSTEM }, { role: 'user', content: `TRANSCRIPT OF THE EARLIER TURNS:\n\n${transcriptText(list)}` }]))
+    .then((t) => { const s = String(t || '').trim(); if (s.length > 40) job.text = s.slice(0, 6000); else { job.failed = true; job.reason = `too short (${s.length} characters)`; } return job; })
+    .catch((e) => { job.failed = true; job.reason = String((e && e.message) || e).slice(0, 200); return job; });
+  return job;
+}
+
+// A summary started near the end of one turn is used at the next turn's compaction: Akron runs a
+// new agent run per turn, so the pending job lives here, per chat (bounded, newest kept).
+const pendingByConv = new Map();
+function pendingFor(convId) { return convId ? (pendingByConv.get(String(convId)) || null) : null; }
+function setPending(convId, job) {
+  if (!convId) return;
+  const k = String(convId);
+  if (job) { pendingByConv.delete(k); pendingByConv.set(k, job); } else pendingByConv.delete(k);
+  while (pendingByConv.size > 50) pendingByConv.delete(pendingByConv.keys().next().value);
+}
+
+/** The note that replaces dropped turns when a summary is ready. */
+function summaryNote(summary, archivePath) {
+  return `<conversation_summary>\nThe earlier part of this session left the model's context window. Summary of it:\n${summary}\n</conversation_summary>${archivePath ? `\nThe earlier turns are saved word for word in ${archivePath} — Read it if you need the exact text.` : ''}`;
+}
+
+// Plan item 45: a CLI session is compacted at 70% of the model's window, between turns where the
+// CLI allows it (Codex `thread/compact/start`; Claude Code checks its threshold before each request).
+// AKRON_CLI_COMPACT_PCT (5–95) moves it, for a test on a small window.
+const CLI_COMPACT_RATIO = Math.min(0.95, Math.max(0.05, (Number(process.env.AKRON_CLI_COMPACT_PCT) || 70) / 100));
+
+module.exports = { archiveSince, cliCompactionNote, removeChatFiles, CLI_COMPACT_RATIO, writeSegment, startBackgroundSummary, summaryNote, coverage, signature, transcriptText, messageMarkdown, baseDir, pendingFor, setPending, BACKGROUND_RATIO, SEGMENT_CAP, SUMMARY_SYSTEM };

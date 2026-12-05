@@ -1,0 +1,402 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LUMEN — The desk lamp that adapts to you</title>
+  <meta name="description" content="LUMEN is a smart desk lamp with tunable 2700–6500K light, a weighted base, friction joints and a focus / ambient shade. Configure yours and pre-order.">
+  <meta name="theme-color" content="#0e0e10">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230e0e10'/%3E%3Cpath d='M10 9h12l4 10H6z' fill='%23f3c98b'/%3E%3Ccircle cx='16' cy='23' r='3' fill='%23fff3dc'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+  <script>document.documentElement.classList.add('js');</script>
+  <script src="main.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header" id="top">
+    <div class="header-inner">
+      <a class="brand" href="#top" aria-label="LUMEN home">
+        <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+          <path d="M9 8.5h14l4.5 10.5h-23z" fill="currentColor"/>
+          <circle cx="16" cy="23.5" r="3.2" class="brand-bulb"/>
+        </svg>
+        <span class="brand-word">LUMEN</span>
+      </a>
+      <nav class="site-nav" aria-label="Primary">
+        <ul>
+          <li><a href="#configure">Configure</a></li>
+          <li><a href="#design">Design</a></li>
+          <li><a href="#adapt">Light</a></li>
+          <li><a href="#specs">Specs</a></li>
+        </ul>
+      </nav>
+      <a class="btn btn-small btn-primary" href="#preorder">Pre-order</a>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- HERO + CONFIGURATOR -->
+    <section class="hero" id="configure" aria-labelledby="hero-title">
+      <div class="hero-copy">
+        <p class="eyebrow">LUMEN&nbsp;One · Smart desk lamp</p>
+        <h1 id="hero-title" class="display">Light, <span class="glow-text">considered.</span></h1>
+        <p class="lede">A desk lamp that tunes itself from crisp morning white to a candle-warm evening glow, balanced on two friction joints that stay exactly where you leave them.</p>
+        <div class="hero-cta">
+          <a class="btn btn-primary" href="#preorder">Pre-order — $249</a>
+          <a class="btn btn-ghost" href="#design">Explore the design</a>
+        </div>
+        <p class="ship-note"><span class="dot" aria-hidden="true"></span> Ships spring 2027 · 30-day returns</p>
+      </div>
+
+      <div class="configurator">
+        <div class="stage-wrap">
+          <div class="stage" id="stage-config" tabindex="0" role="application"
+               aria-roledescription="3D viewer"
+               aria-label="Interactive 3D model of the LUMEN lamp. Drag, or use the arrow keys, to rotate it."
+               aria-describedby="stage-hint">
+            <div class="stage-fallback" hidden></div>
+          </div>
+          <p class="stage-hint" id="stage-hint">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 12h16M4 12l4-4M4 12l4 4M20 12l-4-4M20 12l-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            Drag or use arrow keys to rotate
+          </p>
+          <div class="stage-readout" aria-hidden="true">
+            <span id="readout-kelvin">4000 K</span>
+            <span id="readout-lumen">720 lm</span>
+          </div>
+        </div>
+
+        <form class="controls" id="controls" aria-label="Lamp configurator" onsubmit="return false">
+          <fieldset class="control control-finish">
+            <legend class="control-label">Finish <span class="control-value" id="finish-name">Graphite</span></legend>
+            <div class="swatches">
+              <label class="swatch">
+                <input type="radio" name="finish" value="graphite" checked>
+                <span class="swatch-chip" style="--chip:#3b3e44" aria-hidden="true"></span>
+                <span class="swatch-text">Graphite</span>
+              </label>
+              <label class="swatch">
+                <input type="radio" name="finish" value="sand">
+                <span class="swatch-chip" style="--chip:#cdb894" aria-hidden="true"></span>
+                <span class="swatch-text">Sand</span>
+              </label>
+              <label class="swatch">
+                <input type="radio" name="finish" value="sage">
+                <span class="swatch-chip" style="--chip:#8c9e86" aria-hidden="true"></span>
+                <span class="swatch-text">Sage</span>
+              </label>
+            </div>
+          </fieldset>
+
+          <fieldset class="control control-mode">
+            <legend class="control-label">Mode</legend>
+            <div class="segmented">
+              <label>
+                <input type="radio" name="mode" value="focus" checked>
+                <span>
+                  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M8 4h8l3 7H5z M12 13v7 M9 20h6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/></svg>
+                  Focus
+                </span>
+              </label>
+              <label>
+                <input type="radio" name="mode" value="ambient">
+                <span>
+                  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+                  Ambient
+                </span>
+              </label>
+            </div>
+          </fieldset>
+
+          <div class="control">
+            <div class="control-row">
+              <label class="control-label" for="kelvin">Colour temperature</label>
+              <output class="control-value" id="kelvin-out" for="kelvin">4000 K</output>
+            </div>
+            <input class="range range-kelvin" type="range" id="kelvin" name="kelvin" min="2700" max="6500" step="100" value="4000" aria-describedby="kelvin-help">
+            <div class="range-scale" id="kelvin-help"><span>Warm 2700 K</span><span>Cool 6500 K</span></div>
+          </div>
+
+          <div class="control">
+            <div class="control-row">
+              <label class="control-label" for="brightness">Brightness</label>
+              <output class="control-value" id="brightness-out" for="brightness">80%</output>
+            </div>
+            <input class="range range-brightness" type="range" id="brightness" name="brightness" min="0" max="100" step="1" value="80" aria-describedby="brightness-help">
+            <div class="range-scale" id="brightness-help"><span>Off</span><span>900 lm max</span></div>
+          </div>
+
+          <p class="sr-only" id="config-status" role="status" aria-live="polite"></p>
+        </form>
+      </div>
+    </section>
+
+    <!-- DESIGN / EXPLODED VIEW -->
+    <section class="design" id="design" aria-labelledby="design-title">
+      <div class="design-sticky">
+        <div class="design-stage-wrap">
+          <div class="stage stage-design" id="stage-design" aria-hidden="true"></div>
+          <div class="design-progress" aria-hidden="true"><span id="design-progress-bar"></span></div>
+        </div>
+        <div class="design-copy">
+          <p class="eyebrow">Design</p>
+          <h2 id="design-title" class="h2">Five parts. <br>Nothing extra.</h2>
+          <ol class="design-steps" id="design-steps">
+            <li class="design-step is-active">
+              <span class="step-num" aria-hidden="true">01</span>
+              <div>
+                <h3 class="h4">Weighted cast base</h3>
+                <p>1.4 kg of recycled aluminium, lathe-turned with a cork underside. It holds the arm at full reach without a wobble — and hides the touch dimmer in its rim.</p>
+              </div>
+            </li>
+            <li class="design-step">
+              <span class="step-num" aria-hidden="true">02</span>
+              <div>
+                <h3 class="h4">Twin-rod arms</h3>
+                <p>Two pairs of 9 mm rods run the cabling inside, so there is nothing to snag. The geometry gives a 62 cm reach from a 20 cm footprint.</p>
+              </div>
+            </li>
+            <li class="design-step">
+              <span class="step-num" aria-hidden="true">03</span>
+              <div>
+                <h3 class="h4">Friction joints</h3>
+                <p>Tuned disc-spring knuckles hold any angle. No springs, no tension knobs, no slow droop over the years.</p>
+              </div>
+            </li>
+            <li class="design-step">
+              <span class="step-num" aria-hidden="true">04</span>
+              <div>
+                <h3 class="h4">Shade &amp; optics</h3>
+                <p>A deep-drawn shade with a matte inner reflector and a dual-channel LED engine (CRI 97). Light lands on your work, not in your eyes.</p>
+              </div>
+            </li>
+          </ol>
+        </div>
+      </div>
+    </section>
+
+    <!-- LIGHT THAT ADAPTS -->
+    <section class="adapt section" id="adapt" aria-labelledby="adapt-title">
+      <div class="container">
+        <div class="section-head reveal">
+          <p class="eyebrow">Light that adapts</p>
+          <h2 id="adapt-title" class="h2">Follows the sun, <br>so you don't have to.</h2>
+          <p class="lede">LUMEN shifts from 6500&nbsp;K at midday to 2700&nbsp;K after dark, on its own. Two channels of LEDs blend the change so gradually you only notice how much better the evening feels.</p>
+        </div>
+
+        <figure class="daycurve reveal" aria-labelledby="daycurve-caption">
+          <svg viewBox="0 0 640 270" role="img" aria-labelledby="daycurve-title daycurve-desc">
+            <title id="daycurve-title">Colour temperature through the day</title>
+            <desc id="daycurve-desc">The curve starts warm at 2700 K overnight, rises to a cool 6500 K around 1 pm, and falls back to 2700 K by 10 pm.</desc>
+            <defs>
+              <linearGradient id="curveStroke" x1="40" y1="0" x2="600" y2="0" gradientUnits="userSpaceOnUse">
+                <stop offset="0" stop-color="#ffb46b"/>
+                <stop offset="0.3" stop-color="#ffd9a8"/>
+                <stop offset="0.52" stop-color="#e9f0ff"/>
+                <stop offset="0.75" stop-color="#ffd6a0"/>
+                <stop offset="1" stop-color="#ffb46b"/>
+              </linearGradient>
+              <linearGradient id="curveFill" x1="0" y1="40" x2="0" y2="220" gradientUnits="userSpaceOnUse">
+                <stop offset="0" stop-color="#e9f0ff" stop-opacity="0.22"/>
+                <stop offset="1" stop-color="#ffb46b" stop-opacity="0"/>
+              </linearGradient>
+            </defs>
+            <g class="grid" aria-hidden="true">
+              <line x1="40" y1="40" x2="600" y2="40"/>
+              <line x1="40" y1="130" x2="600" y2="130"/>
+              <line x1="40" y1="220" x2="600" y2="220"/>
+              <text x="34" y="44" text-anchor="end">6500K</text>
+              <text x="34" y="134" text-anchor="end">4600K</text>
+              <text x="34" y="224" text-anchor="end">2700K</text>
+              <text x="40" y="248" text-anchor="middle">00:00</text>
+              <text x="180" y="248" text-anchor="middle">06:00</text>
+              <text x="320" y="248" text-anchor="middle">12:00</text>
+              <text x="460" y="248" text-anchor="middle">18:00</text>
+              <text x="600" y="248" text-anchor="middle">24:00</text>
+            </g>
+            <path id="curve-fill" fill="url(#curveFill)" d=""/>
+            <path id="curve-line" fill="none" stroke="url(#curveStroke)" stroke-width="3.5" stroke-linecap="round" d=""/>
+            <g id="curve-now" class="curve-now" aria-hidden="true">
+              <line y1="30" y2="220"/>
+              <circle r="6"/>
+              <text y="22" text-anchor="middle"></text>
+            </g>
+          </svg>
+          <figcaption id="daycurve-caption">Automatic daylight curve. The marker shows where LUMEN would be right now, on your local time.</figcaption>
+        </figure>
+
+        <ul class="presets" role="list">
+          <li class="preset-card reveal" style="--preset:#e9f0ff">
+            <div class="preset-swatch" aria-hidden="true"></div>
+            <h3 class="h4">Deep work</h3>
+            <p class="preset-meta">6000 K · 100% · Focus</p>
+            <p>Bright, cool and tightly focused: high contrast for reading drawings and fine print.</p>
+            <button class="btn btn-ghost btn-small" type="button" data-kelvin="6000" data-brightness="100" data-mode="focus">Try this light</button>
+          </li>
+          <li class="preset-card reveal" style="--preset:#ffe2bd">
+            <div class="preset-swatch" aria-hidden="true"></div>
+            <h3 class="h4">Afternoon</h3>
+            <p class="preset-meta">4200 K · 75% · Focus</p>
+            <p>A neutral white that matches daylight from the window, so the page never looks tinted.</p>
+            <button class="btn btn-ghost btn-small" type="button" data-kelvin="4200" data-brightness="75" data-mode="focus">Try this light</button>
+          </li>
+          <li class="preset-card reveal" style="--preset:#ffb46b">
+            <div class="preset-swatch" aria-hidden="true"></div>
+            <h3 class="h4">Wind down</h3>
+            <p class="preset-meta">2700 K · 35% · Ambient</p>
+            <p>The shade tilts up and washes the wall in amber: a soft room light for the end of the day.</p>
+            <button class="btn btn-ghost btn-small" type="button" data-kelvin="2700" data-brightness="35" data-mode="ambient">Try this light</button>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- SPECS -->
+    <section class="specs section" id="specs" aria-labelledby="specs-title">
+      <div class="container specs-grid">
+        <div class="section-head reveal">
+          <p class="eyebrow">Specs</p>
+          <h2 id="specs-title" class="h2">The details.</h2>
+          <p class="lede">Built to last a decade on your desk. Every part can be repaired or replaced, and the LED engine is rated for 50,000 hours.</p>
+          <ul class="inbox" aria-label="In the box">
+            <li>LUMEN One lamp</li>
+            <li>USB-C power adapter, 30 W</li>
+            <li>1.8 m braided cable</li>
+            <li>Quick-start card</li>
+          </ul>
+        </div>
+        <div class="table-wrap reveal">
+          <table class="spec-table">
+            <caption class="sr-only">LUMEN One technical specifications</caption>
+            <tbody>
+              <tr><th scope="row">Light output</th><td>Up to 900 lm</td></tr>
+              <tr><th scope="row">Colour temperature</th><td>2700–6500 K, stepless</td></tr>
+              <tr><th scope="row">Colour rendering</th><td>CRI 97 · R9 &gt; 90</td></tr>
+              <tr><th scope="row">Flicker</th><td>None (DC drive, &lt; 1% ripple)</td></tr>
+              <tr><th scope="row">Reach</th><td>62 cm max · 360° base rotation</td></tr>
+              <tr><th scope="row">Height</th><td>38–71 cm</td></tr>
+              <tr><th scope="row">Base</th><td>Ø 20 cm · 1.4 kg</td></tr>
+              <tr><th scope="row">Power</th><td>USB-C PD, 12 W typical · 0.3 W standby</td></tr>
+              <tr><th scope="row">Controls</th><td>Touch dimmer ring · app · voice assistants</td></tr>
+              <tr><th scope="row">Connectivity</th><td>Wi-Fi 2.4 GHz · Bluetooth LE · Matter</td></tr>
+              <tr><th scope="row">Materials</th><td>Recycled aluminium, steel, cork</td></tr>
+              <tr><th scope="row">Warranty</th><td>5 years</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- PRE-ORDER -->
+    <section class="preorder section" id="preorder" aria-labelledby="preorder-title">
+      <div class="container preorder-grid">
+        <div class="section-head reveal">
+          <p class="eyebrow">Pre-order</p>
+          <h2 id="preorder-title" class="h2">Reserve yours.</h2>
+          <p class="lede">No payment today. We'll email you before the first batch ships so you can confirm or cancel.</p>
+          <dl class="summary" aria-live="polite">
+            <div><dt>Finish</dt><dd id="sum-finish">Graphite</dd></div>
+            <div><dt>Quantity</dt><dd id="sum-qty">1</dd></div>
+            <div class="summary-total"><dt>Total at shipping</dt><dd id="sum-total">$249</dd></div>
+          </dl>
+        </div>
+
+        <div class="form-card reveal">
+          <form id="preorder-form" class="preorder-form" novalidate>
+            <div class="form-error-summary" id="error-summary" tabindex="-1" hidden>
+              <p><strong>Please check the highlighted fields.</strong></p>
+            </div>
+
+            <div class="field">
+              <label for="f-name">Full name</label>
+              <input id="f-name" name="name" type="text" autocomplete="name" required minlength="2" aria-describedby="f-name-err">
+              <p class="field-error" id="f-name-err"></p>
+            </div>
+
+            <div class="field">
+              <label for="f-email">Email</label>
+              <input id="f-email" name="email" type="email" autocomplete="email" inputmode="email" required aria-describedby="f-email-hint f-email-err">
+              <p class="field-hint" id="f-email-hint">We'll only use it for your order.</p>
+              <p class="field-error" id="f-email-err"></p>
+            </div>
+
+            <div class="field-row">
+              <div class="field">
+                <label for="f-country">Shipping country</label>
+                <div class="select-wrap">
+                  <select id="f-country" name="country" required autocomplete="country-name" aria-describedby="f-country-err">
+                    <option value="">Choose…</option>
+                    <option>Australia</option>
+                    <option>Canada</option>
+                    <option>Denmark</option>
+                    <option>France</option>
+                    <option>Germany</option>
+                    <option>Japan</option>
+                    <option>Netherlands</option>
+                    <option>New Zealand</option>
+                    <option>Sweden</option>
+                    <option>United Kingdom</option>
+                    <option>United States</option>
+                  </select>
+                </div>
+                <p class="field-error" id="f-country-err"></p>
+              </div>
+              <div class="field field-qty">
+                <label for="f-qty">Quantity</label>
+                <div class="stepper">
+                  <button type="button" class="stepper-btn" data-step="-1" aria-label="Decrease quantity">−</button>
+                  <input id="f-qty" name="quantity" type="number" inputmode="numeric" min="1" max="5" step="1" value="1" required aria-describedby="f-qty-err">
+                  <button type="button" class="stepper-btn" data-step="1" aria-label="Increase quantity">+</button>
+                </div>
+                <p class="field-error" id="f-qty-err"></p>
+              </div>
+            </div>
+
+            <fieldset class="field">
+              <legend>Finish</legend>
+              <div class="finish-options">
+                <label class="finish-option"><input type="radio" name="pfinish" value="graphite" checked><span class="swatch-chip" style="--chip:#3b3e44" aria-hidden="true"></span>Graphite</label>
+                <label class="finish-option"><input type="radio" name="pfinish" value="sand"><span class="swatch-chip" style="--chip:#cdb894" aria-hidden="true"></span>Sand</label>
+                <label class="finish-option"><input type="radio" name="pfinish" value="sage"><span class="swatch-chip" style="--chip:#8c9e86" aria-hidden="true"></span>Sage</label>
+              </div>
+            </fieldset>
+
+            <div class="field field-check">
+              <label class="check">
+                <input id="f-consent" name="consent" type="checkbox" required aria-describedby="f-consent-err">
+                <span>I understand this is a reservation and I'll be asked to confirm before I'm charged.</span>
+              </label>
+              <p class="field-error" id="f-consent-err"></p>
+            </div>
+
+            <button class="btn btn-primary btn-block" type="submit">Reserve my LUMEN</button>
+            <p class="form-note">Demo site: nothing is sent anywhere.</p>
+          </form>
+
+          <div class="form-success" id="form-success" tabindex="-1" hidden>
+            <svg viewBox="0 0 48 48" aria-hidden="true" focusable="false"><circle cx="24" cy="24" r="22" fill="none" stroke="currentColor" stroke-width="2"/><path d="M14 25l7 7 13-15" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <h3 class="h3">You're on the list.</h3>
+            <p id="success-text">Thanks! Your reservation is saved.</p>
+            <button class="btn btn-ghost btn-small" type="button" id="order-again">Make another reservation</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <a class="brand" href="#top" aria-label="Back to top">
+        <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+          <path d="M9 8.5h14l4.5 10.5h-23z" fill="currentColor"/>
+          <circle cx="16" cy="23.5" r="3.2" class="brand-bulb"/>
+        </svg>
+        <span class="brand-word">LUMEN</span>
+      </a>
+      <p>LUMEN is a fictional product made for a design showcase. All visuals are generated in the browser.</p>
+      <p class="footer-small">© 2026 LUMEN Studio</p>
+    </div>
+  </footer>
+</body>
+</html>

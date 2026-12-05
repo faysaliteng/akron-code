@@ -1,0 +1,167 @@
+'use strict';
+require('./helpers/seal-home'); // sealed temp home (never the owner's real files)
+// Item 63 (owner, 2 Dec 20:07: "Orca has CLI and chat mode"): the agent's own CLI in a terminal,
+// with Akron's status (working / needs you / done) and notifications, "Continue in terminal" on the
+// chat's own session, and a first prompt delivered the way each CLI takes one.
+// Logic: src/utils/agentTermSession.js; resume ids: electron/cli-resume-ids.js.
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const esm = () => import(path.join(__dirname, '..', 'src', 'utils', 'agentTermSession.js'));
+const read = (...p) => fs.readFileSync(path.join(__dirname, '..', ...p), 'utf8');
+
+test('resume words per CLI; ids that are not plain ids are refused', async () => {
+  const { resumeArgs, canResume } = await esm();
+  assert.deepStrictEqual(resumeArgs('claude', '7f1c2a9e-1111-4b2c-9d3e-abcdefabcdef'), ['--resume', '7f1c2a9e-1111-4b2c-9d3e-abcdefabcdef']);
+  assert.deepStrictEqual(resumeArgs('chatgpt', 'thr_0199abcd'), ['resume', 'thr_0199abcd']);
+  assert.deepStrictEqual(resumeArgs('opencode', 'ses_abc123XYZ'), ['--session', 'ses_abc123XYZ']);
+  assert.deepStrictEqual(resumeArgs('cursor', 'abcd-1234'), ['--resume', 'abcd-1234']);
+  assert.deepStrictEqual(resumeArgs('antigravity', 'conv-9876'), ['--conversation', 'conv-9876']);
+  assert.deepStrictEqual(resumeArgs('kimi', 'abcd-1234'), [], 'no resume for a CLI that has none');
+  assert.deepStrictEqual(resumeArgs('claude', 'x; rm -rf ~'), [], 'never typed into the shell');
+  assert.deepStrictEqual(resumeArgs('claude', ''), []);
+  assert.strictEqual(canResume('claude'), true);
+  assert.strictEqual(canResume('grok'), false);
+});
+
+test('first prompt: an argument after -- where the CLI takes one, its prompt flag, or pasted', async () => {
+  const { promptDelivery } = await esm();
+  assert.deepStrictEqual(promptDelivery('claude', ' add a cart page '), { mode: 'argv', args: ['--', 'add a cart page'] });
+  assert.deepStrictEqual(promptDelivery('grok', '--help me'), { mode: 'argv', args: ['--', '--help me'] }, 'a task that looks like an option stays a task');
+  assert.deepStrictEqual(promptDelivery('cursor', 'fix it'), { mode: 'argv', args: ['--', 'fix it'] });
+  assert.deepStrictEqual(promptDelivery('chatgpt', 'fix it'), { mode: 'argv', args: ['fix it'] });
+  assert.deepStrictEqual(promptDelivery('chatgpt', '-v please'), { mode: 'paste', args: [] }, 'Codex: pasted when it starts with "-"');
+  assert.deepStrictEqual(promptDelivery('copilot', 'fix it'), { mode: 'argv', args: ['-i', 'fix it'] });
+  assert.deepStrictEqual(promptDelivery('opencode', 'fix it'), { mode: 'argv', args: ['--prompt', 'fix it'] });
+  assert.deepStrictEqual(promptDelivery('kimi', 'fix it'), { mode: 'paste', args: [] });
+  assert.deepStrictEqual(promptDelivery('antigravity', 'fix it'), { mode: 'paste', args: [] });
+  assert.deepStrictEqual(promptDelivery('claude', 'fix it', { platform: 'Win32' }), { mode: 'paste', args: [] }, 'Windows shells quote differently: pasted');
+  assert.deepStrictEqual(promptDelivery('claude', '   '), { mode: 'none', args: [] });
+});
+
+test('the start line: binary, resume words, quoted prompt; resuming pastes the prompt instead', async () => {
+  const { startCommand, shellQuote } = await esm();
+  assert.strictEqual(shellQuote("it's"), `'it'\\''s'`);
+  assert.strictEqual(shellQuote('/usr/bin/claude'), '/usr/bin/claude');
+  assert.strictEqual(shellQuote(''), "''");
+  assert.deepStrictEqual(startCommand({ bin: '/r/claude', agentId: 'claude' }), { command: '/r/claude', paste: '' });
+  assert.deepStrictEqual(startCommand({ bin: '/r/claude', agentId: 'claude', prompt: "add Bob's page" }), { command: `/r/claude -- 'add Bob'\\''s page'`, paste: '' });
+  assert.deepStrictEqual(startCommand({ bin: '/r/claude', agentId: 'claude', resumeId: 'abcd-1234' }), { command: '/r/claude --resume abcd-1234', paste: '' });
+  assert.deepStrictEqual(startCommand({ bin: '/r/claude', agentId: 'claude', resumeId: 'abcd-1234', prompt: 'and now tests' }), { command: '/r/claude --resume abcd-1234', paste: 'and now tests' });
+  assert.deepStrictEqual(startCommand({ bin: '/r/codex', agentId: 'chatgpt', resumeId: 'thr_1234' }), { command: '/r/codex resume thr_1234', paste: '' });
+  assert.deepStrictEqual(startCommand({ bin: '/r/kimi', agentId: 'kimi', prompt: 'do x' }), { command: '/r/kimi', paste: 'do x' });
+  assert.deepStrictEqual(startCommand({ bin: '/r/opencode', agentId: 'opencode', prompt: 'do x' }), { command: '/r/opencode --prompt \'do x\'', paste: '' });
+  assert.deepStrictEqual(startCommand({ bin: '' }), { command: '', paste: '' });
+});
+
+test('a tab title from the first prompt: filler removed, one line, 40 characters at most', async () => {
+  const { promptTitle } = await esm();
+  assert.strictEqual(promptTitle('Can you please add a cart page?'), 'Add a cart page');
+  assert.strictEqual(promptTitle('hey, could you fix the login bug please'), 'Fix the login bug');
+  assert.strictEqual(promptTitle('I want you to write tests for the parser\nand more'), 'Write tests for the parser');
+  const long = promptTitle('Refactor the payment module so that every provider shares one retry policy');
+  assert.ok(long.length <= 40, long);
+  assert.ok(long.endsWith('…'), long);
+  assert.strictEqual(long, 'Refactor the payment module so that…');
+  assert.strictEqual(promptTitle(''), '');
+  assert.strictEqual(promptTitle('please'), '');
+});
+
+test('paste: bracketed, escape characters removed; waits for the screen to be drawn and quiet (20 s at most)', async () => {
+  const { pasteSequence, readyToPaste } = await esm();
+  assert.strictEqual(pasteSequence('a\r\nb'), '\x1b[200~a\nb\x1b[201~');
+  assert.strictEqual(pasteSequence('x\x1b[201~y'), '\x1b[200~x[201~y\x1b[201~', 'cannot end the paste early');
+  assert.strictEqual(readyToPaste({ startedAt: 0, lastOutputAt: 0, sawOutput: false, now: 5000 }), false, 'nothing drawn yet');
+  assert.strictEqual(readyToPaste({ startedAt: 0, lastOutputAt: 4500, sawOutput: true, now: 5000 }), false, 'still drawing');
+  assert.strictEqual(readyToPaste({ startedAt: 0, lastOutputAt: 4000, sawOutput: true, now: 5000 }), true);
+  assert.strictEqual(readyToPaste({ startedAt: 0, lastOutputAt: 0, sawOutput: false, now: 20000 }), true, 'gives up waiting after 20 s');
+});
+
+test('status: working while the CLI shows its interrupt line, needs you on an approval question, done when quiet', async () => {
+  const { createTermStatus, stripAnsi } = await esm();
+  const st = createTermStatus({ quietMs: 2500 });
+  assert.strictEqual(st.state, 'starting');
+  assert.strictEqual(st.feed('\x1b]133;C\x07', 0), 'starting', 'the agent command started');
+  assert.strictEqual(st.feed('\x1b[2K\x1b[1m╭─ Claude Code ─╮\x1b[0m', 100), 'starting', 'its screen, nothing to tell');
+  assert.strictEqual(st.feed('\x1b[38;5;174m✻ Pondering… (3s · esc to interrupt)\x1b[0m', 1000), 'working');
+  assert.strictEqual(st.tick(2000), 'working');
+  assert.strictEqual(st.feed('Do you want to make this edit to cart.tsx?\n❯ 1. Yes\n  2. Yes, and don\'t ask again', 2500), 'needs-you');
+  assert.strictEqual(st.tick(9000), 'needs-you', 'waiting for the user is never "done"');
+  assert.strictEqual(st.feed('· Editing… (esc to interrupt)', 10000), 'working', 'answered: working again');
+  assert.strictEqual(st.feed('\x1b[?25h', 10100), 'working', 'cursor codes alone change nothing');
+  assert.strictEqual(st.tick(12000), 'working');
+  assert.strictEqual(st.tick(12500), 'done', 'quiet for 2.5 s after working');
+  assert.strictEqual(st.feed('Working (4s • Esc to interrupt)', 20000), 'working', 'Codex\'s line');
+  assert.strictEqual(st.feed('\x1b]133;D;0\x07', 21000), 'exited', 'the CLI quit normally: back at the shell');
+  assert.strictEqual(st.feed('\x1b]633;C\x07', 22000), 'starting', 'started again from the shell');
+  assert.strictEqual(st.feed('\x1b]633;D;1\x07', 23000), 'failed');
+  assert.strictEqual(st.exit(0), 'exited');
+  assert.strictEqual(createTermStatus().exit(137), 'failed');
+  assert.strictEqual(createTermStatus().feed('\x1b]133;D;0\x07'), 'starting', 'a prompt mark before any command is not an exit');
+  assert.strictEqual(createTermStatus().feed('Thinking...'), 'working');
+  assert.strictEqual(createTermStatus().feed('Allow this command? (y/n)'), 'needs-you');
+  assert.strictEqual(stripAnsi('\x1b[31mred\x1b[0m \x1b]0;title\x07ok'), 'red ok');
+});
+
+test('notifications: needs you, done after working, and failures; nothing for the rest', async () => {
+  const { statusNotice } = await esm();
+  assert.deepStrictEqual(statusNotice('working', 'needs-you', 'Claude Code'), { kind: 'permissions', title: 'Claude Code needs you', body: 'It is waiting for your answer in the terminal.' });
+  assert.deepStrictEqual(statusNotice('working', 'done', 'Codex'), { kind: 'agent', title: 'Codex is done', body: 'Its terminal is waiting for your next message.' });
+  assert.strictEqual(statusNotice('working', 'failed', 'Grok').kind, 'errors');
+  assert.strictEqual(statusNotice('starting', 'working', 'x'), null);
+  assert.strictEqual(statusNotice('needs-you', 'done', 'x'), null, 'done only after working');
+  assert.strictEqual(statusNotice('working', 'working', 'x'), null);
+  assert.strictEqual(statusNotice('working', 'exited', 'x'), null);
+});
+
+test('resume ids: read from the files Akron keeps for its own chats, never written, never unsafe', () => {
+  const { resumeIdFor } = require('../electron/cli-resume-ids');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'akron-resume-ids-'));
+  const before = () => fs.readdirSync(dir).map((f) => f + ':' + fs.readFileSync(path.join(dir, f), 'utf8')).join('|');
+  fs.writeFileSync(path.join(dir, 'claude-sessions.json'), JSON.stringify({ entries: { c1: { sessionId: '7f1c2a9e-1111-4b2c-9d3e-abcdefabcdef', cwd: '/work/shop', at: 5 }, bad: { sessionId: '$(reboot)' } }, owned: {} }));
+  fs.writeFileSync(path.join(dir, 'codex-threads.json'), JSON.stringify({ c2: { threadId: 'thr_0199abcd', key: 'k', at: 7 } }));
+  fs.writeFileSync(path.join(dir, 'opencode-sessions.json'), JSON.stringify({ entries: { c3: { sessionId: 'ses_abc123XYZ', cwd: 'relative/dir', at: 9 } } }));
+  const snap = before();
+  assert.deepStrictEqual(resumeIdFor('c1', 'claude', { dir }), { ok: true, agent: 'claude', sessionId: '7f1c2a9e-1111-4b2c-9d3e-abcdefabcdef', cwd: '/work/shop', at: 5 });
+  assert.deepStrictEqual(resumeIdFor('c2', 'chatgpt', { dir }), { ok: true, agent: 'chatgpt', sessionId: 'thr_0199abcd', cwd: '', at: 7 });
+  assert.deepStrictEqual(resumeIdFor('c3', 'opencode', { dir }), { ok: true, agent: 'opencode', sessionId: 'ses_abc123XYZ', cwd: '', at: 9 }, 'a relative folder is not used');
+  assert.deepStrictEqual(resumeIdFor('bad', 'claude', { dir }), { ok: false, reason: 'bad_id' });
+  assert.deepStrictEqual(resumeIdFor('c1', 'chatgpt', { dir }), { ok: false, reason: 'no_session' }, 'another agent\'s session is not used');
+  assert.deepStrictEqual(resumeIdFor('c1', 'grok', { dir }), { ok: false, reason: 'not_supported' });
+  assert.deepStrictEqual(resumeIdFor('', 'claude', { dir }), { ok: false, reason: 'no_chat' });
+  assert.deepStrictEqual(resumeIdFor('draft', 'claude', { dir }), { ok: false, reason: 'no_chat' });
+  assert.deepStrictEqual(resumeIdFor('c1', 'claude', { dir: path.join(dir, 'missing') }), { ok: false, reason: 'no_session' });
+  assert.strictEqual(before(), snap, 'the files are only read');
+  // The real file names match the modules that write them.
+  assert.match(read('electron', 'claude-resume.js'), /'claude-sessions\.json'/);
+  assert.match(read('electron', 'codex-app-server.js'), /'codex-threads\.json'/);
+  assert.match(read('electron', 'opencode-cli.js'), /'opencode-sessions\.json'/);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('wired: IPC, the terminal bar\'s status and New session, the first tab\'s output, the chat\'s box', () => {
+  assert.match(read('electron', 'ipc', 'ipc-runtimes.js'), /ipcMain\.handle\('autobot:cliResumeId', async \(_event, convId, agentId\) => \{/);
+  assert.match(read('electron', 'preload.js'), /  cliResumeId: \(convId, agentId\) => ipcRenderer\.invoke\('autobot:cliResumeId', convId, agentId\),/);
+  const term = read('src', 'components', 'chat', 'AgentTerminal.jsx');
+  assert.match(term, /api\.cliResumeId\(convId, agent\.id\)/);
+  assert.match(term, /const sc = startCommand\(\{ bin: cmd, agentId: agent\.id, resumeId, prompt, platform: plat \}\);/);
+  assert.match(term, /const dir = \(resumeId && resume\.cwd\) \|\| cwd \|\| '';/, 'a resumed Claude session opens in its own folder');
+  assert.match(term, /data-testid="agent-term-status"/);
+  assert.match(term, /onClick=\{\(\) => \{ setFresh\(true\); setRun\(\(n\) => n \+ 1\); \}\}/, 'New session');
+  assert.match(term, /if \(n\) sendDesktopNotification\(n\.kind, n\.title, n\.body, settingsRef\.current, \{ convId \}\);/);
+  assert.match(term, /firstTabTitle=\{launch\.title\}/);
+  assert.match(term, /onStartTab=\{onStartTab\}/);
+  assert.match(term, /const prompt = !tookDraftRef\.current && takeDraft \?/, 'the chat box is read once, when the terminal opens');
+  const panel = read('src', 'ide', 'TerminalPanel.jsx');
+  assert.match(panel, /initialCommand = '', firstTabTitle = '', onStartTab \}\)/);
+  assert.match(panel, /try \{ if \(onStartTabRef\.current\) onStartTabRef\.current\(id\); \} catch \(_\) \{\}/);
+  const app = read('src', 'App.jsx');
+  assert.strictEqual((app.match(/convId=\{activeId\} settings=\{settings\} takeDraft=\{takeComposerDraft\}/g) || []).length, 2, 'both terminals (chat area and right pane)');
+  assert.match(app, /const takeComposerDraft = useCallback\(\(\) => \{ const el = inputRef\.current;/);
+  const css = read('src', 'styles', 'agent-terminal.css');
+  assert.match(css, /\.agent-term-status\.s-needs-you i \{ background: #f59e0b; \}/);
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);
+});

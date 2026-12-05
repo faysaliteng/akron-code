@@ -1,0 +1,363 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Teammates — Akron Code</title>
+<meta name="description" content="Teammates in Akron Code: named helpers that keep a list of the work they owe you, hand the coding to workers on their own branches, and ask you with buttons when the call is yours.">
+<link rel="canonical" href="https://akroncode.dev/teammates.html">
+<meta name="theme-color" content="#0b0c0b" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#fbfbf9" media="(prefers-color-scheme: light)">
+<meta name="color-scheme" content="dark light">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Akron Code">
+<meta property="og:title" content="Teammates — Akron Code">
+<meta property="og:description" content="Teammates in Akron Code: named helpers that keep a list of the work they owe you, hand the coding to workers on their own branches, and ask you with buttons when the call is yours.">
+<meta property="og:url" content="https://akroncode.dev/teammates.html">
+<meta property="og:image" content="https://akroncode.dev/assets/og-image.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Akron Code, a desktop coding agent for every AI subscription you already pay for">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Teammates — Akron Code">
+<meta name="twitter:description" content="Teammates in Akron Code: named helpers that keep a list of the work they owe you, hand the coding to workers on their own branches, and ask you with buttons when the call is yours.">
+<meta name="twitter:image" content="https://akroncode.dev/assets/og-image.png">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" href="/assets/logo-mark.svg" type="image/svg+xml">
+<link rel="icon" href="/assets/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&amp;family=JetBrains+Mono:wght@400;500;700&amp;display=swap">
+<script src="/assets/theme.js?v=5e7d8b6e86"></script>
+<link rel="stylesheet" href="/assets/site.css?v=74aedf0d1d">
+<link rel="stylesheet" href="/assets/teammates.css?v=5543716f9b">
+<script src="/assets/teammates-demo.js?v=56814cbad2" defer></script>
+<script src="/assets/site.js?v=f343a20a75" defer></script>
+<script src="/assets/intercom.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+  <div class="container nav">
+    <a class="brand" href="/" aria-label="Akron Code home">
+      <img src="/assets/logo-mark-tight.svg" alt="" width="34" height="34">
+      <span class="wm">Akron <b>Code</b><i aria-hidden="true">_</i></span>
+    </a>
+    <nav aria-label="Main">
+      <ul class="nav-links" id="nav-links">
+        <li><a href="/#product">Product</a></li>
+        <li><a href="/teammates.html" aria-current="page">Teammates</a></li>
+        <li><a href="/pricing.html">Pricing</a></li>
+        <li><a href="/research.html">Research</a></li>
+        <li><a href="/showcase.html">Showcase</a></li>
+        <li><a href="/guide.html">Guide</a></li>
+        <li><a class="nav-ext" href="/readme" rel="noopener">Docs</a></li>
+        <li><a class="nav-ext" href="/changelog" rel="noopener">Changelog</a></li>
+        <li class="nav-mobile"><a href="/signin">Sign in</a></li>
+        <li class="nav-mobile"><a href="/signup?plan=monthly">Start free trial</a></li>
+      </ul>
+    </nav>
+    <div class="nav-cta">
+      <button class="theme-toggle" type="button" aria-label="Switch theme"><svg class="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2.5 12h2M19.5 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg><svg class="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg></button>
+      <a class="nav-signin" href="/signin">Sign in</a>
+      <a class="btn btn-secondary btn-sm" href="/signup?plan=monthly">Start free trial</a>
+      <a class="btn btn-primary btn-sm" href="/download">Download</a>
+      <button class="menu-toggle" type="button" aria-label="Menu" aria-expanded="false" aria-controls="nav-links"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4 8h16M4 16h16"/></svg></button>
+    </div>
+  </div>
+</header>
+<main id="main">
+<section class="tm-hero" aria-labelledby="tm-title">
+  <div class="container">
+    <p class="label">Teammates &middot; new in Akron Code 1.7.45</p>
+    <h1 id="tm-title">Teammates keep the work moving</h1>
+    <p class="lede">A teammate is a helper with a name, a job and a memory of its own. It keeps a numbered list of the work it owes you, hands the coding to workers on their own branches, and asks you, with buttons, only when the call is yours.</p>
+    <div class="hero-actions">
+      <a class="btn btn-primary" href="/download"><span data-os-label>Download Akron Code</span></a>
+      <a class="btn btn-secondary" href="/guide.html#teammates">Read the guide</a>
+    </div>
+  </div>
+</section>
+
+<section class="section-tight" aria-label="A teammate at work">
+  <div class="container">
+    <figure class="tm-figure">
+      <div class="tmd" id="tm-demo">
+        <div class="tmd-bar"><span class="tmd-dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="tmd-title">Akron Code &middot; tip-calc</span></div>
+        <div class="tmd-body">
+          <aside class="tmd-side" aria-label="Sidebar">
+            <div class="tmd-sec">Teammates <span>All</span></div>
+            <ul class="tmd-mates">
+              <li>
+                <div class="tmd-mate on"><span class="tmd-av tm-avatar" data-name="Cass" data-bot="72323" style="--tm-h: 340" aria-hidden="true"><svg viewBox="0 0 40 40" focusable="false"><rect class="tmb-bg" x="0" y="0" width="40" height="40" rx="11"/><rect class="tmb-face" x="3.8" y="18.5" width="3.6" height="7" rx="1.6"/><rect class="tmb-face" x="32.6" y="18.5" width="3.6" height="7" rx="1.6"/><rect class="tmb-face" x="7" y="14" width="26" height="17.5" rx="8.75"/><circle class="tmb-ink" cx="20" cy="21" r="4"/><circle class="tmb-glow" cx="20" cy="21" r="1.6"/><circle class="tmb-ink" cx="17" cy="27.4" r="0.95"/><circle class="tmb-ink" cx="20" cy="27.4" r="0.95"/><circle class="tmb-ink" cx="23" cy="27.4" r="0.95"/></svg></span><span class="tx"><span class="nm">Cass</span><span class="st needs">1 needs you</span></span><span class="tmd-badge" aria-label="1 needs you">1</span></div>
+                <ul class="tmd-workers" aria-label="Cass's worker chats">
+                  <li><svg class="tmd-br" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="4.5" cy="3.5" r="1.6"/><circle cx="4.5" cy="12.5" r="1.6"/><circle cx="11.5" cy="5.5" r="1.6"/><path d="M4.5 5.1v5.8M11.5 7.1c0 2.6-2.2 3-5.6 3.9"/></svg><span>#12 Fix split() rounding</span><span class="age">6m</span></li>
+                </ul>
+              </li>
+              <li><div class="tmd-mate"><span class="tmd-av tm-avatar" data-name="Rhea" data-bot="20203" style="--tm-h: 100" aria-hidden="true"><svg viewBox="0 0 40 40" focusable="false"><rect class="tmb-bg" x="0" y="0" width="40" height="40" rx="11"/><path class="tmb-line" d="M20 12 L18 9.4 L22 8.2 L20 5.2"/><rect class="tmb-face" x="9" y="12" width="22" height="20.5" rx="6.5"/><circle class="tmb-ink" cx="15.6" cy="21" r="2.3"/><circle class="tmb-ink" cx="24.4" cy="21" r="2.3"/><circle class="tmb-glow" cx="16.3" cy="20.3" r="0.75"/><circle class="tmb-glow" cx="25.1" cy="20.3" r="0.75"/><circle class="tmb-ink" cx="17" cy="27.4" r="0.95"/><circle class="tmb-ink" cx="20" cy="27.4" r="0.95"/><circle class="tmb-ink" cx="23" cy="27.4" r="0.95"/></svg></span><span class="tx"><span class="nm">Rhea</span><span class="st">2 open items &middot; 1h</span></span></div></li>
+              <li><div class="tmd-mate"><span class="tmd-av tm-avatar" data-name="Dot" data-bot="41010" style="--tm-h: 200" aria-hidden="true"><svg viewBox="0 0 40 40" focusable="false"><rect class="tmb-bg" x="0" y="0" width="40" height="40" rx="11"/><path class="tmb-line" d="M20 11 V6.5"/><circle class="tmb-glow" cx="20" cy="5" r="2.1"/><circle class="tmb-face" cx="20" cy="22" r="11"/><rect class="tmb-ink" x="12.5" y="18.4" width="15" height="5.2" rx="2.6"/><rect class="tmb-glow" x="15" y="20.2" width="4.2" height="1.6" rx="0.8"/><rect class="tmb-glow" x="20.8" y="20.2" width="4.2" height="1.6" rx="0.8"/><path class="tmb-stroke" d="M16.5 27.4 H23.5"/></svg></span><span class="tx"><span class="nm">Dot</span><span class="st">Last seen 3h</span></span></div></li>
+            </ul>
+            <div class="tmd-sec">Recents</div>
+            <ul class="tmd-recent">
+              <li>Dark mode for the settings page</li>
+              <li>Why is the build slow?</li>
+              <li>Add a receipt photo field</li>
+            </ul>
+          </aside>
+
+          <div class="tmd-main">
+            <div class="tmd-head"><span class="tmd-av tm-avatar" data-name="Cass" data-bot="72323" style="--tm-h: 340" aria-hidden="true"><svg viewBox="0 0 40 40" focusable="false"><rect class="tmb-bg" x="0" y="0" width="40" height="40" rx="11"/><rect class="tmb-face" x="3.8" y="18.5" width="3.6" height="7" rx="1.6"/><rect class="tmb-face" x="32.6" y="18.5" width="3.6" height="7" rx="1.6"/><rect class="tmb-face" x="7" y="14" width="26" height="17.5" rx="8.75"/><circle class="tmb-ink" cx="20" cy="21" r="4"/><circle class="tmb-glow" cx="20" cy="21" r="1.6"/><circle class="tmb-ink" cx="17" cy="27.4" r="0.95"/><circle class="tmb-ink" cx="20" cy="27.4" r="0.95"/><circle class="tmb-ink" cx="23" cy="27.4" r="0.95"/></svg></span><span class="who">Cass</span><span class="role">CI watcher</span><span class="where">~/code/tip-calc</span></div>
+            <div class="tmd-chat" aria-live="polite">
+              <div class="tmd-act"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M8 5v3.2l2 1.3"/></svg><span>Check-in &middot; weekdays 9:00 &middot; read-only</span></div>
+              <div class="tmd-msg">CI went red on <code>main</code> at 08:41. <code>split.test.js</code> expects $100 split three ways to be 33.34 + 33.33 + 33.33, and <code>split()</code> gives 33.33 three times, so a cent goes missing. I added <b>#12</b>.</div>
+              <div class="tmd-act"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="4.5" cy="3.5" r="1.6"/><circle cx="4.5" cy="12.5" r="1.6"/><circle cx="11.5" cy="5.5" r="1.6"/><path d="M4.5 5.1v5.8M11.5 7.1c0 2.6-2.2 3-5.6 3.9"/></svg><span>Worker started on #12 &middot; branch cass/12-split-cents-q7tm</span></div>
+              <div class="tmd-act ok"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.5l3.2 3L13 4.5"/></svg><span>Worker finished in 3m 12s &middot; 19 tests pass</span></div>
+              <div class="tmd-msg">Fixed on its branch: the leftover cent now goes to the first person, with two new tests. It changes the totals in bills people already shared, so this one is your call.</div>
+              <div class="tmd-act ask"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="5.5"/><path d="M6.4 6.3a1.7 1.7 0 1 1 2.3 1.6c-.5.2-.7.6-.7 1.1M8 11.2v.1"/></svg><span>Asked you about #12</span></div>
+            </div>
+            <div class="tmd-ask" role="group" aria-label="Cass needs you">
+              <div class="q-h">Cass needs you &middot; #12</div>
+              <p class="q">Ship the rounding fix to everyone, or put it behind an &ldquo;Exact cents&rdquo; setting first?</p>
+              <div class="q-btns">
+                <button type="button" data-answer="ship">Ship to everyone</button>
+                <button type="button" data-answer="flag">Behind the setting</button>
+                <span class="q-or">or type your own</span>
+              </div>
+            </div>
+            <div class="tmd-input" aria-hidden="true"><span>Message Cass&hellip;</span><span class="md">Ask &middot; Auto</span></div>
+          </div>
+
+          <aside class="tmd-board" aria-label="Cass's Home board">
+            <div class="tmd-tabs" aria-hidden="true"><span class="on">Home</span><span>Activity</span><span>Instructions &amp; memory</span></div>
+            <div class="tmd-col" data-col="needs"><h4>Needs you <i>1</i></h4><ul>
+              <li class="tmd-item needs" data-item="12"><span class="n">#12</span><span class="t">Fix split() rounding: a cent goes missing</span><div class="sub"><span class="chip">cass/12-split-cents-q7tm</span><span>19 tests pass</span></div></li>
+            </ul><p class="empty" hidden>Nothing waits on you</p></div>
+            <div class="tmd-col" data-col="doing"><h4>In progress <i>0</i></h4><ul></ul><p class="empty">No work running</p></div>
+            <div class="tmd-col" data-col="waiting"><h4>Waiting <i>0</i></h4><ul></ul><p class="empty">Nothing waiting</p></div>
+            <div class="tmd-col" data-col="planned"><h4>Planned <i>1</i></h4><ul>
+              <li class="tmd-item"><span class="n">#13</span><span class="t">currency.test.js is flaky on Windows</span></li>
+            </ul></div>
+            <div class="tmd-col" data-col="done"><h4>Done <i>1</i></h4><ul>
+              <li class="tmd-item done"><span class="n">#11</span><span class="t">Run CI on Node 22 too</span><div class="sub"><span>merged by you &middot; 2d</span></div></li>
+            </ul></div>
+          </aside>
+        </div>
+      </div>
+      <figcaption>Press an answer to see what Cass does next. This is the app's screen redrawn in HTML with a demo project, sped up; nothing here talks to a model. In the app the same steps take the minutes shown.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="section" aria-labelledby="flow-title">
+  <div class="container">
+    <div class="section-head">
+      <p class="label">How it works</p>
+      <h2 id="flow-title">You give it a job. It keeps the list.</h2>
+      <p>A teammate is not one long chat that forgets. It has a board of numbered items, and every step it takes on them is written down.</p>
+    </div>
+    <ol class="tm-steps">
+      <li><h3>It finds or takes the work</h3><p>You add an item, ask in its chat, or its morning check-in finds one: a red CI run, a change to review, docs out of step with the code.</p></li>
+      <li><h3>A worker does the coding</h3><p>Each worker is a chat of its own in a new Git worktree on its own branch, listed under the teammate in the sidebar. Your checkout is never touched.</p></li>
+      <li><h3>You decide what is yours</h3><p>Shipping, merging, a sign-in it does not have: it asks with two to four answers and waits. The item shows Needs you, and you get a notification.</p></li>
+      <li><h3>It reports back</h3><p>When a worker ends, the item records how it went and how long it took, and the teammate tells you in a line or two what it made and where.</p></li>
+    </ol>
+  </div>
+</section>
+
+<section class="section section-subtle" aria-labelledby="parts-title">
+  <div class="container">
+    <div class="section-head">
+      <p class="label">What a teammate has</p>
+      <h2 id="parts-title">Plain files on your computer</h2>
+      <p>Each teammate lives in a folder of its own. You can read every file, edit it, or back it up, and deleting a teammate leaves the folder where it is.</p>
+    </div>
+    <div class="detail-grid">
+      <div><h3>Instructions</h3><p>Who it is and what its job is, in <code>SOUL.md</code>. Write them yourself or start from a template, and change them any time.</p></div>
+      <div><h3>Memory</h3><p>Notes it keeps for itself in <code>MEMORY.md</code>: how your project builds, what you prefer. It refuses anything that looks like a password, key or token.</p></div>
+      <div><h3>Items</h3><p>Numbered work with a status (Needs you, In progress, Waiting, Planned, Done), what &ldquo;done&rdquo; means, notes, and links to branches, pull requests, files and tests.</p></div>
+      <div><h3>Workers</h3><p>Up to three at a time, each in its own worktree. In Ask mode you approve every worker before it starts, and you can open its chat to watch or step in.</p></div>
+      <div><h3>Activity</h3><p>Every change is a line: added, moved, asked you, you answered, worker started, worker finished in 2m 5s, worked for 1m 5s.</p></div>
+      <div><h3>Check-ins</h3><p>Off, weekdays or every day at 9:00. A check-in only reads (it runs in Plan mode) and changes nothing until you answer.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="section" aria-labelledby="tpl-title">
+  <div class="container">
+    <div class="section-head">
+      <p class="label">Templates</p>
+      <h2 id="tpl-title">Start from a template</h2>
+      <p>Five ready jobs fill in the name, the instructions and the check-in. Change any of it before you press Create.</p>
+    </div>
+    <ul class="tm-templates">
+      <li class="tm-tpl"><div class="top"><span class="tmd-av tm-avatar" data-name="Cass" data-bot="72323" style="--tm-h: 340" aria-hidden="true"><svg viewBox="0 0 40 40" focusable="false"><rect class="tmb-bg" x="0" y="0" width="40" height="40" rx="11"/><rect class="tmb-face" x="3.8" y="18.5" width="3.6" height="7" rx="1.6"/><rect class="tmb-face" x="32.6" y="18.5" width="3.6" height="7" rx="1.6"/><rect class="tmb-face" x="7" y="14" width="26" height="17.5" rx="8.75"/><circle class="tmb-ink" cx="20" cy="21" r="4"/><circle class="tmb-glow" cx="20" cy="21" r="1.6"/><circle class="tmb-ink" cx="17" cy="27.4" r="0.95"/><circle class="tmb-ink" cx="20" cy="27.4" r="0.95"/><circle class="tmb-ink" cx="23" cy="27.4" r="0.95"/></svg></span><h3>Cass<span class="kind">CI watcher</span></h3></div><p>Watches the tests and CI. When something breaks it finds the cause, opens an item and hands the fix to a worker on its own branch.</p><span class="when">Weekdays 9:00</span></li>
+      <li class="tm-tpl"><div class="top"><span class="tmd-av tm-avatar" data-name="Rhea" data-bot="20203" style="--tm-h: 100" aria-hidden="true"><svg viewBox="0 0 40 40" focusable="false"><rect class="tmb-bg" x="0" y="0" width="40" height="40" rx="11"/><path class="tmb-line" d="M20 12 L18 9.4 L22 8.2 L20 5.2"/><rect class="tmb-face" x="9" y="12" width="22" height="20.5" rx="6.5"/><circle class="tmb-ink" cx="15.6" cy="21" r="2.3"/><circle class="tmb-ink" cx="24.4" cy="21" r="2.3"/><circle class="tmb-glow" cx="16.3" cy="20.3" r="0.75"/><circle class="tmb-glow" cx="25.1" cy="20.3" r="0.75"/><circle class="tmb-ink" cx="17" cy="27.4" r="0.95"/><circle class="tmb-ink" cx="20" cy="27.4" r="0.95"/><circle class="tmb-ink" cx="23" cy="27.4" r="0.95"/></svg></span><h3>Rhea<span class="kind">Review buddy</span></h3></div><p>Reviews your changes before you merge: bugs first, then missing tests, then simplifications, each with the file and line.</p><span class="when">When you ask</span></li>
+      <li class="tm-tpl"><div class="top"><span class="tmd-av tm-avatar" data-name="Remy" data-bot="13131" style="--tm-h: 45" aria-hidden="true"><svg viewBox="0 0 40 40" focusable="false"><rect class="tmb-bg" x="0" y="0" width="40" height="40" rx="11"/><path class="tmb-line" d="M16.5 10.5 L13.5 6 M23.5 10.5 L26.5 6"/><circle class="tmb-glow" cx="13.2" cy="5.4" r="1.6"/><circle class="tmb-glow" cx="26.8" cy="5.4" r="1.6"/><path class="tmb-face" d="M20 10 L30 15.6 V27.6 L20 33.2 L10 27.6 V15.6 Z"/><rect class="tmb-ink" x="13.6" y="19.1" width="3.8" height="3.8" rx="0.9"/><rect class="tmb-ink" x="22.6" y="19.1" width="3.8" height="3.8" rx="0.9"/><rect class="tmb-ink" x="15" y="25.9" width="10" height="3.2" rx="1"/><path class="tmb-face-line" d="M18.3 25.9 V29.1 M21.7 25.9 V29.1"/></svg></span><h3>Remy<span class="kind">Release notes</span></h3></div><p>Writes the notes for the next version from the commits since the last tag, in plain words, and asks before anything goes out.</p><span class="when">When you ask</span></li>
+      <li class="tm-tpl"><div class="top"><span class="tmd-av tm-avatar" data-name="Sol" data-bot="52100" style="--tm-h: 250" aria-hidden="true"><svg viewBox="0 0 40 40" focusable="false"><rect class="tmb-bg" x="0" y="0" width="40" height="40" rx="11"/><path class="tmb-line" d="M16.5 14.5 L13.5 10 M23.5 14.5 L26.5 10"/><circle class="tmb-glow" cx="13.2" cy="9.4" r="1.6"/><circle class="tmb-glow" cx="26.8" cy="9.4" r="1.6"/><rect class="tmb-face" x="7" y="14" width="26" height="17.5" rx="8.75"/><circle class="tmb-ink" cx="15.6" cy="21" r="2.3"/><circle class="tmb-ink" cx="24.4" cy="21" r="2.3"/><circle class="tmb-glow" cx="16.3" cy="20.3" r="0.75"/><circle class="tmb-glow" cx="25.1" cy="20.3" r="0.75"/><path class="tmb-stroke" d="M16.5 27.4 H23.5"/></svg></span><h3>Sol<span class="kind">Stand-up</span></h3></div><p>Each morning reads what changed since yesterday and gives you three lines: done, doing, blocked. Changes nothing.</p><span class="when">Weekdays 9:00</span></li>
+      <li class="tm-tpl"><div class="top"><span class="tmd-av tm-avatar" data-name="Dot" data-bot="41010" style="--tm-h: 200" aria-hidden="true"><svg viewBox="0 0 40 40" focusable="false"><rect class="tmb-bg" x="0" y="0" width="40" height="40" rx="11"/><path class="tmb-line" d="M20 11 V6.5"/><circle class="tmb-glow" cx="20" cy="5" r="2.1"/><circle class="tmb-face" cx="20" cy="22" r="11"/><rect class="tmb-ink" x="12.5" y="18.4" width="15" height="5.2" rx="2.6"/><rect class="tmb-glow" x="15" y="20.2" width="4.2" height="1.6" rx="0.8"/><rect class="tmb-glow" x="20.8" y="20.2" width="4.2" height="1.6" rx="0.8"/><path class="tmb-stroke" d="M16.5 27.4 H23.5"/></svg></span><h3>Dot<span class="kind">Docs helper</span></h3></div><p>Keeps the README and docs in step with the code, on a branch of its own, and shows you the change.</p><span class="when">When you ask</span></li>
+    </ul>
+    <p class="tm-note">Or write your own: say what it watches, what it does when it finds something, and how it should tell you.</p>
+  </div>
+</section>
+
+<section class="section section-subtle" aria-labelledby="safe-title">
+  <div class="container">
+    <div class="section-head">
+      <p class="label">Safety</p>
+      <h2 id="safe-title">What it may do alone is up to you</h2>
+      <p><b>Enforced</b> means the app does it, whatever the model writes. <b>Told</b> means it is in the teammate's instructions, and your permission mode still decides what needs your approval.</p>
+    </div>
+    <div class="tm-safe-wrap">
+      <table class="tm-safe">
+        <thead><tr><th scope="col">Rule</th><th scope="col">How it holds</th></tr></thead>
+        <tbody>
+          <tr><td>A check-in changes nothing</td><td><span class="tm-how enf">Enforced</span>Check-ins run in Plan mode, which can only read.</td></tr>
+          <tr><td>Coding happens away from your checkout</td><td><span class="tm-how enf">Enforced</span>Each worker gets a new Git worktree on its own branch. A folder that is not a Git repository is worked in directly, and the teammate is told so.</td></tr>
+          <tr><td>You approve each worker</td><td><span class="tm-how enf">Enforced</span>In Ask mode a worker waits on an approval card that shows its whole task.</td></tr>
+          <tr><td>No more than three workers at once, and none while it is paused or waiting on you</td><td><span class="tm-how enf">Enforced</span>The worker tool refuses and says why.</td></tr>
+          <tr><td>Its board and memory tools never touch your project</td><td><span class="tm-how enf">Enforced</span>Items, questions and memory are written only to the teammate's own files in Akron's data folder.</td></tr>
+          <tr><td>No secrets in its memory</td><td><span class="tm-how enf">Enforced</span>A line that looks like a password, API key or token is refused.</td></tr>
+          <tr><td>It never pushes or merges</td><td><span class="tm-how told">Told</span>In its instructions and in every worker's brief. In Ask mode any command still waits for you.</td></tr>
+          <tr><td>It asks with buttons, not in passing</td><td><span class="tm-how told">Told</span>Questions go through its ask tool, so they land on the board and in your notifications.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section class="section" aria-labelledby="conn-title">
+  <div class="container">
+    <div class="section-head">
+      <p class="label">Connectors</p>
+      <h2 id="conn-title">What it can reach</h2>
+      <p>A teammate's chat is an Akron chat, so it has what your other chats have. Channels that let it start on its own from a message or an event are next.</p>
+    </div>
+    <div class="tm-conn">
+      <div class="now">
+        <h3>In 1.7.45 <span class="tag">Ships</span></h3>
+        <ul>
+          <li><b>Your models.</b> Claude, ChatGPT and Gemini subscriptions through their own CLIs, API keys, or local models. Pick one in its chat like any chat.</li>
+          <li><b>MCP connectors you added.</b> GitHub, Google Drive, databases, design tools, attached to the turns that need them.</li>
+          <li><b>Git on your computer.</b> Worktrees, branches and commits for its workers.</li>
+          <li><b>Notifications on this computer.</b> When it needs you, with the question on its board and in its chat.</li>
+        </ul>
+      </div>
+      <div class="soon">
+        <h3>Next <span class="tag">Coming</span></h3>
+        <ul>
+          <li><b>Slack, Linear and GitHub events</b> that hand a teammate work, each with your own sign-in.</li>
+          <li><b>Gmail, Notion and Figma</b> as channels, with your own sign-in.</li>
+          <li><b>Your phone.</b> A teammate's questions and reports in Akron Remote.</li>
+          <li><b>Its own model and limits</b>, and waiting out a usage limit to carry on at the reset.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="section section-subtle" aria-labelledby="tm-faq-title">
+  <div class="container faq-wrap">
+    <div class="section-head">
+      <p class="label">FAQ</p>
+      <h2 id="tm-faq-title">Questions</h2>
+      <p>The full walk-through is in the <a href="/guide.html#teammates">guide</a>.</p>
+    </div>
+    <div class="faq">
+      <details>
+        <summary>What does a teammate cost?</summary>
+        <div class="answer"><p>Its turns cost what any chat costs on your subscription, API key or local model; Akron adds nothing on top. Each turn shows its tokens and cost in the chat, and a check-in that finds nothing is a short read-only turn.</p></div>
+      </details>
+      <details>
+        <summary>Does my computer have to be on?</summary>
+        <div class="answer"><p>Yes. Teammates run inside Akron Code on your computer, with your models and your files, so Akron has to be open for a check-in to run or a worker to work.</p></div>
+      </details>
+      <details>
+        <summary>Who can give it work?</summary>
+        <div class="answer"><p>Only you, from your own Akron. Channels such as Slack come later, each with your own sign-in, and you will choose who may ask.</p></div>
+      </details>
+      <details>
+        <summary>Can it break my project?</summary>
+        <div class="answer"><p>Its workers change code only in their own worktrees and branches, and a check-in can only read. In Ask mode you approve every worker and every command first. It never pushes or merges; that stays yours.</p></div>
+      </details>
+      <details>
+        <summary>What happens when I pause or delete one?</summary>
+        <div class="answer"><p>Pause stops its check-in; a paused teammate starts no workers and gets no reports until you resume it. Delete removes it from Akron and leaves its folder, with its instructions, memory and items, on disk.</p></div>
+      </details>
+    </div>
+  </div>
+</section>
+
+<section class="section" aria-labelledby="cta-title">
+  <div class="container cta-band">
+    <h2 id="cta-title">Give the next job to a teammate.</h2>
+    <div class="cta-side">
+      <p>Teammates are in Akron Code 1.7.45 for macOS, Windows and Linux. Open Teammates in the sidebar, pick a template, and add its first item.</p>
+      <div class="hero-actions">
+        <a class="btn btn-primary" href="/download"><span data-os-label>Download Akron Code</span></a>
+        <a class="btn btn-secondary" href="/guide.html#teammates">Read the guide</a>
+      </div>
+    </div>
+  </div>
+</section>
+</main>
+<footer class="site-footer">
+  <div class="container">
+    <div class="footer-grid">
+      <div class="footer-brand">
+        <a class="brand" href="/" aria-label="Akron Code home">
+          <img src="/assets/logo-mark-tight.svg" alt="" width="34" height="34" loading="lazy">
+          <span class="wm">Akron <b>Code</b><i aria-hidden="true">_</i></span>
+        </a>
+        <p>A desktop coding agent for the AI subscriptions, API keys and local models you already have.</p>
+      </div>
+      <div class="footer-col">
+        <h2>Product</h2>
+        <ul>
+          <li><a href="/#product">Overview</a></li>
+          <li><a href="/teammates.html">Teammates</a></li>
+          <li><a href="/pricing.html">Pricing</a></li>
+          <li><a href="/download">Download</a></li>
+          <li><a href="/changelog" rel="noopener">Changelog</a></li>
+          <li><a href="/roadmap" rel="noopener">Roadmap</a></li>
+        </ul>
+      </div>
+      <div class="footer-col">
+        <h2>Resources</h2>
+        <ul>
+          <li><a href="/research.html">Research paper</a></li>
+          <li><a href="/showcase.html">Showcase: one brief, five builds</a></li>
+          <li><a href="/readme" rel="noopener">Documentation</a></li>
+          <li><a href="/readme" rel="noopener">Source code</a></li>
+          <li><a href="/contact" rel="noopener">Report a problem</a></li>
+        </ul>
+      </div>
+      <div class="footer-col">
+        <h2>Company</h2>
+        <ul>
+          <li><a href="/about.html">About</a></li>
+          <li><a href="/contact.html">Contact</a></li>
+          <li><a href="/about.html#press">Press kit</a></li>
+          <li><a href="https://akronlogic.com" rel="noopener">Akronlogic</a></li>
+        </ul>
+      </div>
+      <div class="footer-col">
+        <h2>Legal</h2>
+        <ul>
+          <li><a href="/terms.html">Terms</a></li>
+          <li><a href="/privacy.html">Privacy</a></li>
+          <li><a href="/refund.html">Refunds</a></li>
+          <li><a href="/security.html">Security</a></li>
+          <li><a href="/open-source.html">Open source</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer-bottom">
+      <p>&copy; 2026 Akronlogic. Akron Code is a product of Akronlogic (<a href="https://akronlogic.com" rel="noopener">akronlogic.com</a>).</p>
+      <p><a href="mailto:hello@akroncode.dev">hello@akroncode.dev</a></p>
+    </div>
+  </div>
+</footer>
+</body>
+</html>

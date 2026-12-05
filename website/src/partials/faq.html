@@ -1,0 +1,56 @@
+<div class="faq">
+  <details>
+    <summary>Which models can I use?</summary>
+    <div class="answer">
+      <p>Subscriptions through each vendor's official CLI: Claude (Claude Code), ChatGPT / Codex, Gemini / Antigravity, Grok, Kimi Code, GitHub Copilot and Cursor, plus the Z.ai GLM coding plan. API keys for DeepSeek and any OpenAI-compatible router, and local models through Ollama, LM Studio, vLLM or FreeLLMAPI. Pick a model per chat, or let <b>Auto</b> route each prompt.</p>
+    </div>
+  </details>
+  <details>
+    <summary>Does the plan include model usage?</summary>
+    <div class="answer">
+      <p>No. Akron Code is the workbench; the models are yours. Your subscriptions keep their own limits and your API keys are billed by their providers. When one account is rate-limited or out of credit, Akron moves to the next model you have allowed.</p>
+    </div>
+  </details>
+  <details>
+    <summary>Does Akron read or reuse my subscription tokens?</summary>
+    <div class="answer">
+      <p>No. Subscriptions run only through each vendor's official CLI, which keeps its own sign-in. Akron never reads, copies or replays those tokens, and never spoofs headers. Direct API calls are made only with an API key you paste, to that vendor's public API.</p>
+    </div>
+  </details>
+  <details>
+    <summary>Is there telemetry? Where is my data?</summary>
+    <div class="answer">
+      <p>Akron Code has no telemetry. Chats, memory, settings and keys stay on your computer (in <code>~/.autobot</code>), with API keys encrypted at rest. Settings › Permissions &amp; Privacy › <b>Network &amp; Privacy</b> lists every connection Akron itself makes, with a switch for each optional one and a <b>Local-only</b> mode. Your prompts go only to the model providers you choose.</p>
+    </div>
+  </details>
+  <details>
+    <summary>Which platforms are supported?</summary>
+    <div class="answer">
+      <p>macOS (Apple Silicon), Windows 10 / 11 (x64, and native ARM64), and Linux x64 and ARM64 (AppImage and tar.gz). Every release ships checksums in <code>SHA256SUMS.txt</code>.</p>
+    </div>
+  </details>
+  <details>
+    <summary>Why does my OS warn me when I first open it?</summary>
+    <div class="answer">
+      <p>Current builds are not yet notarized by Apple or signed for Windows SmartScreen — that is on our roadmap (Phase 1, "Trust &amp; install"). Until then, macOS needs <code>xattr -cr "/Applications/Akron Code.app"</code> once, and on Windows choose <b>More info → Run anyway</b>. Always verify the download against <code>SHA256SUMS.txt</code>.</p>
+    </div>
+  </details>
+  <details>
+    <summary>Will the agent commit or push without asking?</summary>
+    <div class="answer">
+      <p>No. Agents never commit, push or rewrite history unless you ask. Swarm applies workers' changes as uncommitted edits by default; auto-commit is opt-in. Permission modes (Auto, Manual, Accept edits, Plan, Bypass) decide what needs your approval, and Plan mode is always read-only.</p>
+    </div>
+  </details>
+  <details>
+    <summary>How do the free trial and cancellation work?</summary>
+    <div class="answer">
+      <p>The trial is 30 days of the Monthly plan. A card is required at sign-up, but you won't be charged until your 30-day trial ends, and you can cancel anytime before that. Monthly can be cancelled at any time and runs to the end of the paid month (no refunds for partial months). Lifetime is a one-time $22 payment with a full refund within 14 days. Details: <a href="/refund.html">Refund policy</a>.</p>
+    </div>
+  </details>
+  <details>
+    <summary>Can I read the source?</summary>
+    <div class="answer">
+      <p>Yes. The source is on <a href="https://github.com/faysaliteng/akron-code-source" rel="noopener">GitHub</a> under the Akron Code Source-Available &amp; Open Ecosystem License, with build instructions in the README.</p>
+    </div>
+  </details>
+</div>

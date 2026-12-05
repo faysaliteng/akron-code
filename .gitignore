@@ -1,0 +1,44 @@
+# dependencies
+node_modules/
+
+# build output (regenerate with `npm run build` / `npm run dist`)
+dist/
+/release/
+/release-win/
+
+# vendored agent CLIs (≈500 MB of binaries) — regenerate with `npm run vendor:runtimes`
+vendor/runtimes/
+vendor/lsp-servers/
+
+# runtime / tooling noise
+*.log
+.DS_Store
+npm-debug.log*
+
+# legacy packaged output (root only: on a case-insensitive disk an unanchored "Release*/" also hid scripts/release/)
+/Release 2/
+/Release*/
+
+# stray build scratch
+MainWindowPage-*.css
+
+# generated at runtime, machine-specific
+/MINDMAP.md
+/.claude/scheduled_tasks.json
+/.akron-studio/
+/.akron/
+/.autobot/
+/screenshots/
+
+# Obfuscated license code (scripts/protect-license.js), generated per build
+build/protected/
+
+# One copy of the speech-model runtime lives in public/whisper; the Browser Bot
+# extension gets its copy from scripts/sync-ext-wasm.js at install, start and build.
+resources/akron-browser-bot/offscreen/ort/
+resources/akron-browser-bot/offscreen/transformers.min.js
+
+# 46o: the server's address, login and SSH key path for the deploy scripts (website/deploy/deploy-env.sh).
+# Real values only on the owner's Mac; the committed template is website/deploy/.deploy.env.example.
+website/deploy/.deploy.env
+.deploy.env

@@ -1,0 +1,14 @@
+{
+  "name": "Akron Remote",
+  "short_name": "Akron",
+  "description": "Use Akron Code on your computer from your phone.",
+  "start_url": "/remote/",
+  "scope": "/remote/",
+  "display": "standalone",
+  "background_color": "#0b0c0b",
+  "theme_color": "#0b0c0b",
+  "icons": [
+    { "src": "/assets/apple-touch-icon.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "/assets/logo-mark.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}

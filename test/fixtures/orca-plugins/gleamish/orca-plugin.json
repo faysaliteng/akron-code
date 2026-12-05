@@ -1,0 +1,35 @@
+{
+  "manifestVersion": 2,
+  "id": "gleamish",
+  "name": "Gleamish",
+  "version": "1.0.0",
+  "execution": "data",
+  "engines": {
+    "orca": ">=1.4.245"
+  },
+  "contributes": {
+    "syntaxes": [
+      {
+        "id": "gleamish",
+        "title": "Gleamish",
+        "scopeName": "source.gleamish",
+        "path": "syntaxes/gleamish.tmLanguage.json",
+        "configuration": "syntaxes/language-configuration.json",
+        "extensions": [
+          ".gleamish"
+        ],
+        "filenames": [
+          "gleamish.toml"
+        ]
+      }
+    ],
+    "iconThemes": [
+      {
+        "id": "tiny-icons",
+        "title": "Tiny Icons",
+        "path": "icons/theme.json"
+      }
+    ]
+  },
+  "license": "MIT AND Apache-2.0"
+}

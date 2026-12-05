@@ -1,0 +1,145 @@
+'use strict';
+/**
+ * GPU safe mode. On machines whose display adapter has no real 3D support —
+ * virtual machines (VirtIO "DOD", QXL, VMware SVGA, Hyper-V, VirtualBox,
+ * Parallels), Microsoft Basic Display / Render, remote-desktop adapters —
+ * Chromium's GPU path draws a blank window. Found in the Windows 11 ARM VM:
+ * Akron 1.7.0 opened a black window until it was started with --disable-gpu.
+ *
+ * Decided before the app is ready (hardware acceleration can only be turned
+ * off then):
+ *   - AKRON_FORCE_GPU=1    keep the GPU no matter what
+ *   - AKRON_DISABLE_GPU=1  software rendering
+ *   - a previous GPU-process crash recorded in <userData>/gpu-safe-mode.json
+ *   - Windows: a virtual / display-only adapter in the display class registry
+ *   - Linux: no /dev/dri render node
+ */
+const fs = require('fs');
+const path = require('path');
+const { spawnSync, execFile } = require('child_process');
+
+const VIRTUAL_ADAPTER = /virtio gpu|\bdod\b|basic display|basic render|vmware svga|hyper-v video|virtualbox|vboxsvga|vboxvga|parallels display|\bqxl\b|bochs|cirrus|citrix|remote display|remotefx|rdp(?:dd| display)|indirect display|meta virtual monitor/i;
+
+function isVirtualAdapter(name) { return VIRTUAL_ADAPTER.test(String(name || '')); }
+
+const DISPLAY_CLASS_ARGS = ['query', 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}', '/s', '/v', 'DriverDesc'];
+function parseAdapters(stdout) {
+  return String(stdout || '').split(/\r?\n/).map((l) => (/DriverDesc\s+REG_SZ\s+(.+)$/.exec(l) || [])[1]).filter(Boolean).map((s) => s.trim());
+}
+
+/** Display adapter names from the Windows display device class (fast: no WMI). */
+function windowsAdapters() {
+  try {
+    const r = spawnSync('reg', DISPLAY_CLASS_ARGS, { encoding: 'utf8', timeout: 2500, windowsHide: true });
+    return parseAdapters(r.stdout);
+  } catch (_) { return []; }
+}
+
+/** The same list without blocking (used to refresh the cache after start-up). */
+function windowsAdaptersAsync() {
+  return new Promise((resolve) => {
+    try {
+      execFile('reg', DISPLAY_CLASS_ARGS, { encoding: 'utf8', timeout: 10000, windowsHide: true }, (err, stdout) => resolve(err && !stdout ? null : parseAdapters(stdout)));
+    } catch (_) { resolve(null); }
+  });
+}
+
+const ADAPTER_CACHE_MAX_AGE = 7 * 24 * 3600 * 1000;
+
+/**
+ * Item 70: `reg query /s` blocked every Windows start-up before the window could
+ * show (up to 2.5 s). The adapter list is kept in a small file and read from it;
+ * only the very first start (or a week-old file) asks the registry, and a
+ * background refresh after start-up keeps the file current.
+ * Returns { adapters, fromCache }.
+ */
+function cachedWindowsAdapters({ file, now = Date.now(), read = windowsAdapters, fsImpl = fs, maxAgeMs = ADAPTER_CACHE_MAX_AGE } = {}) {
+  try {
+    const j = JSON.parse(fsImpl.readFileSync(file, 'utf8'));
+    if (j && Array.isArray(j.adapters) && now - Number(j.at || 0) < maxAgeMs) return { adapters: j.adapters.map(String), fromCache: true };
+  } catch (_) {}
+  const adapters = read();
+  saveAdapterCache(file, adapters, now, fsImpl);
+  return { adapters, fromCache: false };
+}
+
+function saveAdapterCache(file, adapters, now = Date.now(), fsImpl = fs) {
+  if (!file || !Array.isArray(adapters)) return;
+  try {
+    fsImpl.mkdirSync(path.dirname(file), { recursive: true });
+    fsImpl.writeFileSync(file, JSON.stringify({ at: now, adapters }));
+  } catch (_) {}
+}
+
+async function refreshAdapterCache(file, { readAsync = windowsAdaptersAsync, now = () => Date.now(), fsImpl = fs } = {}) {
+  const adapters = await readAsync();
+  if (Array.isArray(adapters)) saveAdapterCache(file, adapters, now(), fsImpl);
+  return adapters;
+}
+
+/**
+ * Pure decision. Windows: safe mode only when EVERY adapter is virtual or
+ * display-only (a laptop with a real GPU plus a remote-display adapter keeps the GPU).
+ */
+function decide({ platform, env = {}, adapters = [], crashedBefore = false, hasDri = true }) {
+  if (env.AKRON_FORCE_GPU === '1') return { disable: false, reason: 'AKRON_FORCE_GPU=1' };
+  if (env.AKRON_DISABLE_GPU === '1') return { disable: true, reason: 'AKRON_DISABLE_GPU=1' };
+  if (crashedBefore) return { disable: true, reason: 'the GPU process crashed on an earlier run' };
+  if (platform === 'win32' && adapters.length && adapters.every(isVirtualAdapter)) {
+    return { disable: true, reason: `virtual or display-only adapter: ${adapters.join(', ')}` };
+  }
+  if (platform === 'linux' && !hasDri) return { disable: true, reason: 'no /dev/dri render node' };
+  return { disable: false, reason: '' };
+}
+
+function flagFile(app) { return path.join(app.getPath('userData'), 'gpu-safe-mode.json'); }
+function adapterCacheFile(app) { return path.join(app.getPath('userData'), 'gpu-adapters.json'); }
+
+/** Call once, at the very top of main, before app is ready. */
+function apply(app) {
+  let crashedBefore = false;
+  try { crashedBefore = Boolean(JSON.parse(fs.readFileSync(flagFile(app), 'utf8')).crashed); } catch (_) {}
+  const platform = process.platform;
+  let adapters = [];
+  if (platform === 'win32') {
+    const cacheFile = adapterCacheFile(app);
+    const got = cachedWindowsAdapters({ file: cacheFile });
+    adapters = got.adapters;
+    if (got.fromCache) {
+      try {
+        app.whenReady().then(() => {
+          const t = setTimeout(() => { refreshAdapterCache(cacheFile).catch(() => {}); }, 60000);
+          if (t && t.unref) t.unref();
+        }).catch(() => {});
+      } catch (_) {}
+    }
+  }
+  const verdict = decide({
+    platform,
+    env: process.env,
+    adapters,
+    crashedBefore,
+    hasDri: platform === 'linux' ? fs.existsSync('/dev/dri') : true,
+  });
+  if (verdict.disable) {
+    try { app.disableHardwareAcceleration(); } catch (_) {}
+    console.log(`[gpu-safe] software rendering: ${verdict.reason}`);
+  }
+  // A GPU process that dies means a blank or frozen window: remember it, and
+  // relaunch once in safe mode (never in a loop).
+  app.on('child-process-gone', (_e, details) => {
+    if (!details || details.type !== 'GPU' || verdict.disable) return;
+    if (!['crashed', 'abnormal-exit', 'launch-failed', 'integrity-failure'].includes(details.reason)) return;
+    try {
+      fs.mkdirSync(path.dirname(flagFile(app)), { recursive: true });
+      fs.writeFileSync(flagFile(app), JSON.stringify({ crashed: true, reason: details.reason, at: new Date().toISOString() }));
+    } catch (_) {}
+    if (!process.env.AKRON_GPU_RELAUNCHED) {
+      process.env.AKRON_GPU_RELAUNCHED = '1';
+      try { app.relaunch(); app.exit(0); } catch (_) {}
+    }
+  });
+  return verdict;
+}
+
+module.exports = { apply, decide, isVirtualAdapter, windowsAdapters, windowsAdaptersAsync, parseAdapters, cachedWindowsAdapters, refreshAdapterCache };

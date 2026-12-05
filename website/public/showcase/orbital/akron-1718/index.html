@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>ORBITAL — Civilian Spaceflight, Reimagined</title>
+  <meta name="description" content="ORBITAL is a fictional space-tourism company. Explore destinations, the flight experience, pricing, and reserve a seat.">
+  <meta name="theme-color" content="#05060f">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='14' fill='%237cc4ff'/%3E%3Cellipse cx='32' cy='32' rx='28' ry='9' fill='none' stroke='%23ffb57a' stroke-width='3' transform='rotate(-20 32 32)'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <!-- 3D scene lives behind everything -->
+  <div class="scene" aria-hidden="true">
+    <canvas id="space"></canvas>
+    <div class="scene-fallback"></div>
+    <div class="scene-vignette"></div>
+  </div>
+
+  <header class="site-header" id="top">
+    <nav class="nav" aria-label="Primary">
+      <a class="brand" href="#hero" aria-label="ORBITAL home">
+        <svg class="brand-mark" viewBox="0 0 40 40" aria-hidden="true" focusable="false">
+          <circle cx="20" cy="20" r="8.5" fill="url(#bm-g)"/>
+          <ellipse cx="20" cy="20" rx="17" ry="5.5" fill="none" stroke="currentColor" stroke-width="1.8" transform="rotate(-22 20 20)"/>
+          <defs>
+            <radialGradient id="bm-g" cx="35%" cy="35%" r="70%">
+              <stop offset="0" stop-color="#bfe6ff"/>
+              <stop offset="1" stop-color="#3a7bd5"/>
+            </radialGradient>
+          </defs>
+        </svg>
+        <span class="brand-word">ORBITAL</span>
+      </a>
+      <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="nav-links">
+        <span class="nav-toggle-bar"></span>
+        <span class="nav-toggle-bar"></span>
+        <span class="visually-hidden">Menu</span>
+      </button>
+      <ul class="nav-links" id="nav-links">
+        <li><a href="#destinations">Destinations</a></li>
+        <li><a href="#experience">Experience</a></li>
+        <li><a href="#pricing">Pricing</a></li>
+        <li><a class="btn btn-small btn-primary" href="#book">Book a Seat</a></li>
+      </ul>
+    </nav>
+  </header>
+
+  <main id="main">
+    <!-- HERO -->
+    <section class="hero" id="hero" data-scene="0" aria-labelledby="hero-title">
+      <div class="container hero-inner">
+        <p class="eyebrow reveal">Civilian spaceflight · Est. 2031</p>
+        <h1 class="display reveal" id="hero-title">
+          Leave the <span class="grad-text">atmosphere</span><br> behind.
+        </h1>
+        <p class="lede reveal">
+          ORBITAL flies small crews of curious people above the Kármán line and back —
+          safely, quietly, and with the best window seat humanity has ever built.
+        </p>
+        <div class="hero-cta reveal">
+          <a class="btn btn-primary" href="#book">Reserve your seat</a>
+          <a class="btn btn-ghost" href="#destinations">Explore destinations</a>
+        </div>
+        <dl class="hero-stats reveal">
+          <div><dt>Flights flown</dt><dd><span data-count="412">412</span></dd></div>
+          <div><dt>Peak altitude</dt><dd><span data-count="408">408</span><small> km</small></dd></div>
+          <div><dt>Safety record</dt><dd>100<small>%</small></dd></div>
+        </dl>
+      </div>
+      <a class="scroll-cue" href="#destinations">
+        <span class="scroll-cue-line" aria-hidden="true"></span>
+        <span>Scroll to begin the journey</span>
+      </a>
+    </section>
+
+    <!-- DESTINATIONS -->
+    <section class="section" id="destinations" data-scene="1" aria-labelledby="dest-title">
+      <div class="container">
+        <header class="section-head reveal">
+          <p class="eyebrow"><span class="eyebrow-num">01</span> Destinations</p>
+          <h2 class="h2" id="dest-title">Four ways to see the whole world at once.</h2>
+          <p class="section-lede">Every itinerary launches from our coastal spaceport at Halcyon Point and returns you home within the mission window.</p>
+        </header>
+
+        <ul class="dest-grid" role="list">
+          <li class="card dest-card reveal">
+            <div class="dest-art" aria-hidden="true">
+              <svg viewBox="0 0 120 80"><defs><radialGradient id="d1" cx="40%" cy="35%"><stop offset="0" stop-color="#9fd8ff"/><stop offset="1" stop-color="#1d4e89"/></radialGradient></defs><circle cx="60" cy="96" r="62" fill="url(#d1)"/><path d="M8 52 Q60 22 112 52" fill="none" stroke="#ffd2a8" stroke-width="1.4" stroke-dasharray="3 4"/><circle cx="86" cy="36" r="3" fill="#fff"/></svg>
+            </div>
+            <p class="dest-meta"><span>Suborbital</span><span>3 hrs</span></p>
+            <h3 class="h3">Kármán Arc</h3>
+            <p>A parabolic leap to 110 km. Five minutes of silence and weightlessness over a curving blue horizon.</p>
+            <p class="dest-price">from <strong>$148k</strong></p>
+          </li>
+          <li class="card dest-card reveal">
+            <div class="dest-art" aria-hidden="true">
+              <svg viewBox="0 0 120 80"><defs><radialGradient id="d2" cx="40%" cy="35%"><stop offset="0" stop-color="#b6f0e2"/><stop offset="1" stop-color="#1b5d6b"/></radialGradient></defs><circle cx="60" cy="40" r="20" fill="url(#d2)"/><ellipse cx="60" cy="40" rx="48" ry="13" fill="none" stroke="#ffd2a8" stroke-width="1.4" transform="rotate(-14 60 40)"/><circle cx="104" cy="30" r="3" fill="#fff"/></svg>
+            </div>
+            <p class="dest-meta"><span>Low orbit</span><span>3 days</span></p>
+            <h3 class="h3">Halo Loop</h3>
+            <p>Sixteen sunrises a day aboard our orbiter <em>Meridian</em>, with a panoramic cupola all to yourself.</p>
+            <p class="dest-price">from <strong>$1.2M</strong></p>
+          </li>
+          <li class="card dest-card reveal">
+            <div class="dest-art" aria-hidden="true">
+              <svg viewBox="0 0 120 80"><defs><radialGradient id="d3" cx="40%" cy="35%"><stop offset="0" stop-color="#e9e4dc"/><stop offset="1" stop-color="#5d5a66"/></radialGradient></defs><circle cx="74" cy="38" r="22" fill="url(#d3)"/><circle cx="68" cy="32" r="4" fill="#00000022"/><circle cx="82" cy="46" r="3" fill="#00000022"/><path d="M6 66 C30 60 40 20 96 14" fill="none" stroke="#ffd2a8" stroke-width="1.4" stroke-dasharray="3 4"/></svg>
+            </div>
+            <p class="dest-meta"><span>Cislunar</span><span>8 days</span></p>
+            <h3 class="h3">Selene Flyby</h3>
+            <p>A free-return trajectory that swings 120 km above the far side of the Moon. Earthrise, live.</p>
+            <p class="dest-price">from <strong>$6.8M</strong></p>
+          </li>
+          <li class="card dest-card reveal">
+            <div class="dest-art" aria-hidden="true">
+              <svg viewBox="0 0 120 80"><defs><linearGradient id="d4" x1="0" x2="1"><stop offset="0" stop-color="#ffb57a"/><stop offset="1" stop-color="#c06cff"/></linearGradient></defs><rect x="44" y="30" width="32" height="20" rx="4" fill="none" stroke="url(#d4)" stroke-width="2"/><path d="M14 40 H44 M76 40 H106" stroke="url(#d4)" stroke-width="2"/><rect x="6" y="32" width="10" height="16" fill="#7cc4ff55"/><rect x="104" y="32" width="10" height="16" fill="#7cc4ff55"/></svg>
+            </div>
+            <p class="dest-meta"><span>Deep station</span><span>14 days</span></p>
+            <h3 class="h3">Lagrange Haven</h3>
+            <p>Live and work at L1, our gravitationally balanced habitat, with an observatory deck facing the Sun.</p>
+            <p class="dest-price">from <strong>$11.5M</strong></p>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- EXPERIENCE -->
+    <section class="section" id="experience" data-scene="2" aria-labelledby="exp-title">
+      <div class="container exp-layout">
+        <header class="section-head reveal">
+          <p class="eyebrow"><span class="eyebrow-num">02</span> The Experience</p>
+          <h2 class="h2" id="exp-title">From first handshake to final splashdown.</h2>
+          <p class="section-lede">We designed every minute around one idea: you should feel prepared, not processed.</p>
+        </header>
+
+        <ol class="timeline" role="list">
+          <li class="card timeline-step reveal">
+            <span class="step-index" aria-hidden="true">T–90 days</span>
+            <h3 class="h3">Preparation</h3>
+            <p>Medical screening, a personal flight surgeon, and a centrifuge session that turns curiosity into confidence.</p>
+          </li>
+          <li class="card timeline-step reveal">
+            <span class="step-index" aria-hidden="true">T–7 days</span>
+            <h3 class="h3">Crew week</h3>
+            <p>Meet your crewmates at Halcyon Point. Rehearse the cabin, suit-up, and float in our neutral-buoyancy pool.</p>
+          </li>
+          <li class="card timeline-step reveal">
+            <span class="step-index" aria-hidden="true">T–0</span>
+            <h3 class="h3">Ascent</h3>
+            <p>Eight and a half minutes of steady 3g push, then engines off — and the sky turns black in a single breath.</p>
+          </li>
+          <li class="card timeline-step reveal">
+            <span class="step-index" aria-hidden="true">On orbit</span>
+            <h3 class="h3">The view</h3>
+            <p>Unbuckle. Drift to the cupola. Thin blue atmosphere, city lights, aurora — the overview effect, in person.</p>
+          </li>
+          <li class="card timeline-step reveal">
+            <span class="step-index" aria-hidden="true">Return</span>
+            <h3 class="h3">Homecoming</h3>
+            <p>A gentle parachute descent, recovery within minutes, and a lifetime membership in a very small club.</p>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <!-- PRICING -->
+    <section class="section" id="pricing" data-scene="3" aria-labelledby="price-title">
+      <div class="container">
+        <header class="section-head section-head-center reveal">
+          <p class="eyebrow"><span class="eyebrow-num">03</span> Pricing</p>
+          <h2 class="h2" id="price-title">Choose your cabin class.</h2>
+          <p class="section-lede">Prices are per seat for the Halo Loop itinerary and include training, insurance and recovery.</p>
+        </header>
+
+        <div class="price-grid">
+          <article class="card price-card reveal" aria-labelledby="tier-1">
+            <h3 class="h3" id="tier-1">Window</h3>
+            <p class="price"><span class="price-cur">$</span>1.2<span class="price-unit">M</span></p>
+            <p class="price-note">Shared cabin · 6 crew</p>
+            <ul class="feature-list" role="list">
+              <li>3-day low-orbit itinerary</li>
+              <li>Shared cupola schedule</li>
+              <li>Crew week training</li>
+              <li>Flight-flown mission patch</li>
+            </ul>
+            <a class="btn btn-ghost btn-block" href="#book" data-tier="window">Choose Window</a>
+          </article>
+
+          <article class="card price-card price-card-featured reveal" aria-labelledby="tier-2">
+            <p class="badge">Most chosen</p>
+            <h3 class="h3" id="tier-2">Horizon</h3>
+            <p class="price"><span class="price-cur">$</span>2.4<span class="price-unit">M</span></p>
+            <p class="price-note">Private berth · 4 crew</p>
+            <ul class="feature-list" role="list">
+              <li>Everything in Window</li>
+              <li>Private sleeping berth</li>
+              <li>Dedicated cupola hours</li>
+              <li>4K orbital film of your flight</li>
+              <li>Guest pass to launch viewing</li>
+            </ul>
+            <a class="btn btn-primary btn-block" href="#book" data-tier="horizon">Choose Horizon</a>
+          </article>
+
+          <article class="card price-card reveal" aria-labelledby="tier-3">
+            <h3 class="h3" id="tier-3">Zenith</h3>
+            <p class="price"><span class="price-cur">$</span>4.9<span class="price-unit">M</span></p>
+            <p class="price-note">Full charter · up to 4 guests</p>
+            <ul class="feature-list" role="list">
+              <li>Everything in Horizon</li>
+              <li>Charter the whole capsule</li>
+              <li>Custom launch window</li>
+              <li>Personal mission commander</li>
+              <li>Extended 5-day orbit option</li>
+            </ul>
+            <a class="btn btn-ghost btn-block" href="#book" data-tier="zenith">Choose Zenith</a>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- BOOK -->
+    <section class="section" id="book" data-scene="4" aria-labelledby="book-title">
+      <div class="container book-layout">
+        <header class="section-head reveal">
+          <p class="eyebrow"><span class="eyebrow-num">04</span> Book a Seat</p>
+          <h2 class="h2" id="book-title">Your window is waiting.</h2>
+          <p class="section-lede">Send a reservation request and a flight concierge will reach out within two business days. A refundable deposit holds your seat.</p>
+          <ul class="assurances" role="list">
+            <li><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10.5l4 4 8-9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Fully refundable until T–90 days</li>
+            <li><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10.5l4 4 8-9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>No prior flight experience needed</li>
+            <li><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10.5l4 4 8-9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Ages 18 and up</li>
+          </ul>
+        </header>
+
+        <form class="card book-form reveal" id="booking-form" novalidate aria-describedby="form-help">
+          <p id="form-help" class="form-help">All fields are required unless marked optional.</p>
+
+          <div class="form-status" id="form-status" role="alert" aria-live="assertive" hidden></div>
+
+          <div class="field-row">
+            <div class="field">
+              <label for="f-name">Full name</label>
+              <input id="f-name" name="name" type="text" autocomplete="name" required minlength="2" aria-describedby="f-name-err">
+              <p class="field-error" id="f-name-err"></p>
+            </div>
+            <div class="field">
+              <label for="f-email">Email</label>
+              <input id="f-email" name="email" type="email" autocomplete="email" inputmode="email" required aria-describedby="f-email-err">
+              <p class="field-error" id="f-email-err"></p>
+            </div>
+          </div>
+
+          <div class="field-row">
+            <div class="field">
+              <label for="f-dest">Destination</label>
+              <div class="select-wrap">
+                <select id="f-dest" name="destination" required aria-describedby="f-dest-err">
+                  <option value="">Select a destination</option>
+                  <option value="karman">Kármán Arc — suborbital</option>
+                  <option value="halo">Halo Loop — low orbit</option>
+                  <option value="selene">Selene Flyby — cislunar</option>
+                  <option value="lagrange">Lagrange Haven — deep station</option>
+                </select>
+              </div>
+              <p class="field-error" id="f-dest-err"></p>
+            </div>
+            <div class="field">
+              <label for="f-date">Preferred launch month</label>
+              <input id="f-date" name="date" type="month" required aria-describedby="f-date-hint f-date-err">
+              <p class="field-hint" id="f-date-hint">At least 3 months from today.</p>
+              <p class="field-error" id="f-date-err"></p>
+            </div>
+          </div>
+
+          <fieldset class="field tier-field" aria-describedby="f-tier-err">
+            <legend>Cabin class</legend>
+            <div class="tier-options">
+              <label class="tier-option">
+                <input type="radio" name="tier" value="window" required>
+                <span class="tier-option-body"><strong>Window</strong><small>$1.2M</small></span>
+              </label>
+              <label class="tier-option">
+                <input type="radio" name="tier" value="horizon">
+                <span class="tier-option-body"><strong>Horizon</strong><small>$2.4M</small></span>
+              </label>
+              <label class="tier-option">
+                <input type="radio" name="tier" value="zenith">
+                <span class="tier-option-body"><strong>Zenith</strong><small>$4.9M</small></span>
+              </label>
+            </div>
+            <p class="field-error" id="f-tier-err"></p>
+          </fieldset>
+
+          <div class="field-row">
+            <div class="field">
+              <label for="f-seats">Seats</label>
+              <div class="stepper">
+                <button type="button" class="stepper-btn" data-step="-1" aria-label="Decrease seats" aria-controls="f-seats">−</button>
+                <input id="f-seats" name="seats" type="number" inputmode="numeric" min="1" max="4" value="1" required aria-describedby="f-seats-err">
+                <button type="button" class="stepper-btn" data-step="1" aria-label="Increase seats" aria-controls="f-seats">+</button>
+              </div>
+              <p class="field-error" id="f-seats-err"></p>
+            </div>
+            <div class="field">
+              <label for="f-phone">Phone <span class="optional">(optional)</span></label>
+              <input id="f-phone" name="phone" type="tel" autocomplete="tel" inputmode="tel" aria-describedby="f-phone-err">
+              <p class="field-error" id="f-phone-err"></p>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="f-notes">Anything we should know? <span class="optional">(optional)</span></label>
+            <textarea id="f-notes" name="notes" rows="3" maxlength="500" aria-describedby="f-notes-count"></textarea>
+            <p class="field-hint" id="f-notes-count" aria-live="polite">0 / 500</p>
+          </div>
+
+          <div class="field">
+            <label class="check">
+              <input id="f-consent" name="consent" type="checkbox" required aria-describedby="f-consent-err">
+              <span>I understand ORBITAL is a fictional company and this request is a demo — nothing is sent anywhere.</span>
+            </label>
+            <p class="field-error" id="f-consent-err"></p>
+          </div>
+
+          <div class="form-footer">
+            <p class="estimate" aria-live="polite">Estimated total <strong id="estimate-total">—</strong></p>
+            <button class="btn btn-primary" type="submit">
+              <span class="btn-label">Request reservation</span>
+            </button>
+          </div>
+        </form>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <p class="brand brand-footer">
+        <svg class="brand-mark" viewBox="0 0 40 40" aria-hidden="true" focusable="false"><circle cx="20" cy="20" r="8.5" fill="#7cc4ff"/><ellipse cx="20" cy="20" rx="17" ry="5.5" fill="none" stroke="currentColor" stroke-width="1.8" transform="rotate(-22 20 20)"/></svg>
+        <span class="brand-word">ORBITAL</span>
+      </p>
+      <p class="footer-note">ORBITAL is a fictional brand created for a design showcase. All visuals are procedurally generated.</p>
+      <a class="footer-top" href="#hero">Back to top ↑</a>
+    </div>
+  </footer>
+
+  <!-- Success dialog -->
+  <dialog class="dialog card" id="success-dialog" aria-labelledby="dialog-title" aria-describedby="dialog-body">
+    <div class="dialog-icon" aria-hidden="true">
+      <svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="28" fill="none" stroke="currentColor" stroke-width="2.5" opacity=".35"/><path d="M19 33l9 9 17-19" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </div>
+    <h2 class="h3" id="dialog-title">Request received</h2>
+    <p id="dialog-body">Your request is logged.</p>
+    <p class="dialog-ref">Reference <code id="dialog-ref">ORB-0000</code></p>
+    <form method="dialog">
+      <button class="btn btn-primary" type="submit" autofocus>Close</button>
+    </form>
+  </dialog>
+
+  <script src="main.js" defer></script>
+</body>
+</html>

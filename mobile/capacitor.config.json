@@ -1,0 +1,12 @@
+{
+  "appId": "dev.akroncode.remote",
+  "appName": "Akron Remote",
+  "webDir": "www",
+  "server": { "androidScheme": "https", "iosScheme": "capacitor" },
+  "plugins": {
+    "SplashScreen": { "launchShowDuration": 600, "backgroundColor": "#0b0c0b", "showSpinner": false },
+    "LocalNotifications": { "iconColor": "#3ccb7f" }
+  },
+  "android": { "allowMixedContent": false },
+  "ios": { "contentInset": "never" }
+}

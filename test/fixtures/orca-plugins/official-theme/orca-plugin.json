@@ -1,0 +1,20 @@
+{
+  "manifestVersion": 2,
+  "id": "night-sky",
+  "name": "Night Sky",
+  "version": "1.0.0",
+  "execution": "data",
+  "engines": {
+    "orca": ">=1.4.245"
+  },
+  "contributes": {
+    "themes": [
+      {
+        "id": "night",
+        "title": "Night",
+        "path": "themes/night.json"
+      }
+    ]
+  },
+  "license": "MIT"
+}

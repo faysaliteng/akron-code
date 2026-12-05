@@ -1,0 +1,64 @@
+/* Security & Audit drawer + Team & Routing board. Tokens from styles.css. */
+.sa-btn { position: relative; }
+.sa-badge { background: var(--red, #f87171) !important; color: #fff !important; }
+
+.sa-backdrop {
+  position: fixed; inset: 0; z-index: 1200;
+  background: rgba(0, 0, 0, 0.28);
+  display: flex; justify-content: flex-end;
+}
+.sa-drawer {
+  width: min(560px, 100vw); height: 100%;
+  background: var(--bg-100); color: var(--text);
+  border-left: 1px solid var(--border-strong);
+  box-shadow: -12px 0 32px rgba(0, 0, 0, 0.25);
+  display: flex; flex-direction: column; min-height: 0;
+  font-size: var(--fs-sm);
+}
+.sa-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 14px 16px 10px; border-bottom: 1px solid var(--border); }
+.sa-title { display: flex; gap: 10px; align-items: flex-start; }
+.sa-title h3 { margin: 0; font-size: 15px; font-weight: 600; }
+.sa-title p { margin: 2px 0 0; font-size: var(--fs-caption); }
+
+.sa-stats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; padding: 10px 16px; }
+.sa-stat { background: var(--bg-200); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 6px 8px; display: flex; flex-direction: column; min-width: 0; }
+.sa-stat b { font-size: 15px; font-variant-numeric: tabular-nums; }
+.sa-stat span { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sa-stat.warn b { color: #f59e0b; }
+.sa-stat.bad b { color: var(--red); }
+
+.sa-controls { padding: 0 16px 8px; display: flex; flex-direction: column; gap: 8px; }
+.sa-search { width: 100%; box-sizing: border-box; background: var(--bg-000); color: var(--text); border: 1px solid var(--border-strong); border-radius: var(--radius-md); padding: 6px 9px; font: inherit; }
+.sa-kinds { display: flex; flex-wrap: wrap; gap: 5px; }
+.sa-actions { display: flex; align-items: center; gap: 6px; }
+.sa-spacer { flex: 1; }
+.sa-check { display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-caption); color: var(--muted); }
+
+.sa-domains { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 16px 8px; }
+.sa-domains .sa-chip { cursor: pointer; border: none; }
+
+.sa-list { flex: 1; min-height: 0; overflow: auto; border-top: 1px solid var(--border); }
+.sa-empty { padding: 24px 16px; text-align: center; }
+.sa-row { display: grid; grid-template-columns: 64px 78px 1fr; gap: 8px; padding: 7px 16px; border-bottom: 1px solid var(--border); align-items: start; }
+.sa-row.flag { background: rgba(248, 113, 113, 0.06); }
+.sa-time { font-family: var(--mono); font-size: 11px; color: var(--muted); padding-top: 2px; }
+.sa-kind { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); padding-top: 2px; }
+.sa-kind.k-network { color: var(--blue); }
+.sa-kind.k-redaction { color: #f59e0b; }
+.sa-kind.k-quarantine { color: var(--purple); }
+.sa-kind.k-policy, .sa-kind.k-permission { color: var(--accent-text, var(--accent)); }
+.sa-body { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.sa-line { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; min-width: 0; }
+.sa-tool { font-family: var(--mono); font-size: 12px; background: var(--bg-200); padding: 0 5px; border-radius: 4px; }
+.sa-domain { font-family: var(--mono); font-size: 12px; color: var(--blue); }
+.sa-args { font-family: var(--mono); font-size: 11.5px; color: var(--text-300); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sa-reason { font-size: 11.5px; color: var(--red); }
+.sa-meta { font-size: 11px; color: var(--muted); }
+.sa-signals { display: flex; flex-wrap: wrap; gap: 4px; }
+
+.sa-chip { display: inline-flex; align-items: center; font-size: 10.5px; line-height: 16px; padding: 0 6px; border-radius: 999px; background: var(--bg-200); color: var(--text-200); white-space: nowrap; }
+.sa-chip.allow { background: var(--accent-soft); color: var(--accent-text, var(--accent)); }
+.sa-chip.deny, .sa-chip.err, .sa-chip.red { background: rgba(248, 113, 113, 0.14); color: var(--red); }
+.sa-chip.pending { background: rgba(245, 158, 11, 0.14); color: #f59e0b; }
+.sa-chip.mode { background: var(--bg-300); color: var(--text-300); }
+

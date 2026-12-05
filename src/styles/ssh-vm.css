@@ -1,0 +1,40 @@
+/* SSH / VPS host dialog */
+.ssh-dialog { width: 560px; max-width: 92vw; }
+.ssh-dialog p { font-size: var(--fs-footnote); color: var(--text-200); }
+.ssh-auth { display: flex; gap: 18px; margin: 2px 0 10px; }
+.ssh-auth .check { margin: 0; }
+.ssh-note { display: flex; align-items: center; gap: 6px; font-size: var(--fs-caption); color: var(--text-400); }
+.ssh-err { margin-top: 8px; padding: 8px 10px; border-radius: var(--radius-md); background: rgba(220, 38, 38, 0.12); color: #f87171; font-size: var(--fs-caption); white-space: pre-wrap; word-break: break-word; }
+.ssh-warn { margin-top: 6px; color: #fbbf24; }
+.ssh-fp { padding: 10px 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--bg-000); font-size: var(--fs-footnote); display: grid; gap: 4px; }
+.ssh-fp .muted { display: inline-block; min-width: 86px; color: var(--text-400); }
+.ssh-fp code { word-break: break-all; }
+.ssh-pathbar { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+.ssh-path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-caption); }
+.ssh-list { max-height: 280px; overflow-y: auto; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--bg-000); }
+.ssh-row { display: flex; align-items: center; gap: 6px; width: 100%; padding: 5px 10px; border: 0; background: none; color: var(--text-000); font-size: var(--fs-footnote); text-align: left; cursor: pointer; }
+.ssh-row:hover:not(:disabled) { background: var(--bg-200); }
+.ssh-row.file, .ssh-row:disabled { color: var(--text-400); cursor: default; }
+.ssh-limits { margin-top: 10px; font-size: var(--fs-caption); color: var(--text-300); }
+.ssh-limits ul { margin: 6px 0 0 18px; padding: 0; }
+
+/* Akron Desktop VM live view */
+.vm-body { display: grid; gap: 6px; padding: 4px 0 2px; }
+.vm-select { width: 100%; padding: 4px 6px; font-size: var(--fs-caption); background: var(--bg-000); color: var(--text-000); border: 1px solid var(--border-strong); border-radius: var(--radius-md); }
+.vm-pip { position: relative; border: 1px solid var(--border-strong); border-radius: var(--radius-md); overflow: hidden; background: #000; }
+.vm-pip img { display: block; width: 100%; height: auto; }
+.vm-pip-empty { aspect-ratio: 16 / 9; display: flex; align-items: center; justify-content: center; padding: 10px; text-align: center; color: #9ca3af; font-size: var(--fs-caption); }
+.vm-pip-bar { display: flex; align-items: center; gap: 6px; padding: 3px 6px; background: rgba(0, 0, 0, 0.72); color: #e5e7eb; font-size: 11px; }
+.vm-pip-meta { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vm-pip-btn { border: 0; background: none; color: inherit; cursor: pointer; padding: 2px; }
+.vm-pip-err { padding: 4px 6px; font-size: 11px; color: #fca5a5; background: rgba(0, 0, 0, 0.72); }
+.vm-pip.floating { position: fixed; right: 18px; bottom: 18px; width: 360px; max-width: calc(100vw - 36px); z-index: 90; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45); }
+.vm-dot { width: 7px; height: 7px; border-radius: 50%; background: #6b7280; flex: none; }
+.vm-dot.on { background: #22c55e; }
+.vm-unavail { font-size: var(--fs-caption); color: var(--text-400); }
+.vm-cap-row { display: flex; align-items: center; gap: 5px; font-size: var(--fs-caption); color: var(--text-200); flex-wrap: wrap; }
+.vm-needed { font-size: var(--fs-caption); color: var(--text-400); }
+.vm-needed p { margin: 4px 0 0; word-break: break-word; }
+/* Plans v2: the VM is locked on Free; the line carries an Upgrade button. */
+.vm-unavail .vm-upgrade { margin-left: 8px; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--accent-border, rgba(82, 199, 140, 0.45)); color: var(--accent, #52c78c); font-size: 11.5px; }
+.vm-unavail .vm-upgrade:hover { background: var(--accent-soft, rgba(82, 199, 140, 0.12)); }

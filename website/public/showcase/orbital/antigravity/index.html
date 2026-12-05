@@ -1,0 +1,999 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="ORBITAL — Sovereign civilian spaceflight. Journey from Low-Earth Orbit to the Cislunar horizon aboard whisper-ascent orbital liners." />
+  <meta name="theme-color" content="#04070f" />
+  <title>ORBITAL — Sovereign Space Tourism &amp; Orbital Sanctuaries</title>
+
+  <!-- Favicon as inline data-URI SVG (100% original, zero external image requests) -->
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23050914'/%3E%3Ccircle cx='32' cy='32' r='14' fill='none' stroke='%23f4f1ea' stroke-width='2.5'/%3E%3Cellipse cx='32' cy='32' rx='26' ry='9' transform='rotate(-24 32 32)' fill='none' stroke='%2366baff' stroke-width='2'/%3E%3Ccircle cx='53' cy='23' r='3' fill='%23e7b96c'/%3E%3C/svg%3E" />
+
+  <!-- Typography -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&amp;family=JetBrains+Mono:wght@400;500&amp;family=Plus+Jakarta+Sans:wght@400;500;600&amp;family=Space+Grotesk:wght@500;600;700&amp;display=swap" rel="stylesheet" />
+
+  <link rel="stylesheet" href="style.css" />
+
+  <!-- Pinned Three.js r170 ES Module bridge (works identically over file:// and npx serve) -->
+  <script type="module">
+    import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js';
+    window.THREE = THREE;
+    window.dispatchEvent(new Event('three-ready'));
+  </script>
+  <script defer src="main.js"></script>
+</head>
+<body>
+  <a href="#main-content" class="skip-link">Skip to main content</a>
+
+  <!-- Full-Viewport Three.js WebGL Stage + Graceful Non-WebGL Cosmic Fallback -->
+  <div class="webgl-stage" aria-hidden="true">
+    <div class="cosmic-fallback"></div>
+    <canvas id="orbital-canvas"></canvas>
+    <div class="vignette-overlay"></div>
+  </div>
+
+  <!-- Site Header -->
+  <header class="site-header" id="site-header">
+    <div class="header-inner">
+      <a href="#hero" class="brand" aria-label="ORBITAL Home">
+        <svg class="brand-mark" width="36" height="36" viewBox="0 0 40 40" fill="none" aria-hidden="true">
+          <circle cx="20" cy="20" r="9.5" stroke="currentColor" stroke-width="1.6" />
+          <ellipse cx="20" cy="20" rx="17.5" ry="6.2" transform="rotate(-24 20 20)" stroke="#6bc0ff" stroke-width="1.4" />
+          <circle cx="34.5" cy="13.5" r="2.3" fill="#e7b96c" />
+          <path d="M12.5 23.5A8.5 8.5 0 0 1 25.5 13.5" stroke="#e7b96c" stroke-width="1.2" stroke-linecap="round" opacity="0.85" />
+        </svg>
+        <span class="brand-text">
+          <span class="brand-name">ORBITAL</span>
+          <span class="brand-sub">AEROSPACE HOUSE</span>
+        </span>
+      </a>
+
+      <nav class="primary-nav" aria-label="Primary navigation">
+        <ul class="nav-list">
+          <li><a href="#destinations" class="nav-link" data-nav="destinations">Destinations</a></li>
+          <li><a href="#experience" class="nav-link" data-nav="experience">The Experience</a></li>
+          <li><a href="#pricing" class="nav-link" data-nav="pricing">Pricing</a></li>
+          <li><a href="#book" class="nav-link nav-cta" data-nav="book">Book a Seat</a></li>
+        </ul>
+      </nav>
+
+      <div class="header-telemetry" aria-label="Live orbital telemetry">
+        <span class="status-dot" aria-hidden="true"></span>
+        <span class="mono-tag" id="hud-regime">LEO INSERTION</span>
+        <span class="telemetry-sep" aria-hidden="true">·</span>
+        <span class="mono-tag telemetry-alt" id="hud-altitude">ALT 420 KM</span>
+      </div>
+
+      <button
+        type="button"
+        class="mobile-menu-btn"
+        id="mobile-menu-btn"
+        aria-expanded="false"
+        aria-controls="mobile-drawer"
+        aria-label="Toggle navigation menu"
+      >
+        <span class="menu-bars" aria-hidden="true">
+          <span></span>
+          <span></span>
+        </span>
+      </button>
+    </div>
+    <div class="header-progress-track" aria-hidden="true">
+      <div class="hud-progress-bar" id="hud-progress-bar"></div>
+    </div>
+
+    <!-- Mobile Navigation Drawer -->
+    <div class="mobile-drawer" id="mobile-drawer" hidden>
+      <nav aria-label="Mobile navigation">
+        <ul class="mobile-nav-list">
+          <li><a href="#destinations" class="mobile-nav-link"><span>01</span> Destinations</a></li>
+          <li><a href="#experience" class="mobile-nav-link"><span>02</span> The Experience</a></li>
+          <li><a href="#pricing" class="mobile-nav-link"><span>03</span> Pricing</a></li>
+          <li><a href="#book" class="mobile-nav-link mobile-nav-cta"><span>04</span> Book a Seat</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <!-- =========================================================
+         HERO SECTION
+         ========================================================= -->
+    <section id="hero" class="section hero-section" data-camera-stage="0" aria-labelledby="hero-heading">
+      <div class="container hero-grid">
+        <div class="hero-content">
+          <div class="eyebrow-pill reveal">
+            <span class="pulse-dot" aria-hidden="true"></span>
+            <span>FLIGHT MANIFEST 2027 · PORT MERIDIANA ATOLL</span>
+          </div>
+
+          <h1 id="hero-heading" class="hero-title reveal">
+            Silence, Curated<br />
+            <span class="serif-accent">Above the Blue Limb.</span>
+          </h1>
+
+          <p class="hero-lead reveal">
+            Ascend aboard <strong>Vespera&nbsp;IX</strong> at a whisper-smooth 2.8&nbsp;G to private fused-quartz sanctuaries in Low-Earth, High-Earth, and Cislunar orbit. Six guests per voyage. Sixteen sunrises every day.
+          </p>
+
+          <div class="hero-actions reveal">
+            <a href="#book" class="btn btn-primary">
+              <span>Book a Seat</span>
+              <svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <path d="M4.5 10H15.5M15.5 10L10.5 5M15.5 10L10.5 15" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </a>
+            <a href="#destinations" class="btn btn-glass">
+              <span>Explore Destinations</span>
+            </a>
+          </div>
+        </div>
+
+        <div class="hero-footer-bar reveal">
+          <dl class="hero-metrics" aria-label="Orbital flight specifications">
+            <div class="metric-item">
+              <dt>Sunrise Cadence</dt>
+              <dd><span class="metric-val">16</span><span class="metric-unit">/ 24h</span></dd>
+            </div>
+            <div class="metric-item">
+              <dt>Peak Ascent Load</dt>
+              <dd><span class="metric-val">2.8</span><span class="metric-unit">G max</span></dd>
+            </div>
+            <div class="metric-item">
+              <dt>Cabin Exclusivity</dt>
+              <dd><span class="metric-val">06</span><span class="metric-unit">Suites</span></dd>
+            </div>
+            <div class="metric-item">
+              <dt>Propulsion Net</dt>
+              <dd><span class="metric-val">100%</span><span class="metric-unit">E-Methalox</span></dd>
+            </div>
+          </dl>
+
+          <a href="#destinations" class="scroll-cue" aria-label="Scroll to Destinations">
+            <span class="scroll-cue-text">SCROLL TO ORBIT</span>
+            <span class="scroll-cue-wheel" aria-hidden="true"></span>
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <!-- =========================================================
+         SECTION 1: DESTINATIONS
+         ========================================================= -->
+    <section id="destinations" class="section story-section" data-camera-stage="1" aria-labelledby="destinations-heading">
+      <div class="container">
+        <div class="section-header reveal">
+          <div class="section-index">
+            <span class="mono-num">01</span>
+            <span class="index-divider" aria-hidden="true"></span>
+            <span class="eyebrow-text">DESTINATIONS</span>
+          </div>
+          <div class="section-title-row">
+            <h2 id="destinations-heading" class="section-title">
+              Four Regimes of <span class="serif-accent">Weightless Wonder</span>
+            </h2>
+            <p class="section-subtitle">
+              Select an orbital regime to synchronize live flight telemetry and preview its trajectory arc around the homeworld.
+            </p>
+          </div>
+        </div>
+
+        <!-- Live Trajectory Telemetry Strip -->
+        <div class="glass-panel telemetry-console reveal" role="region" aria-live="polite" aria-label="Selected destination orbital parameters">
+          <div class="telemetry-console-header">
+            <span class="mono-badge">ACTIVE TRAJECTORY</span>
+            <span class="telemetry-station-name" id="active-dest-name">Aurelia Ring Sanctuary</span>
+          </div>
+          <div class="telemetry-stats-grid">
+            <div>
+              <span class="t-label">APOGEE</span>
+              <strong class="t-value" id="active-dest-apogee">420 KM</strong>
+            </div>
+            <div>
+              <span class="t-label">ORBITAL PERIOD</span>
+              <strong class="t-value" id="active-dest-period">92.8 MIN</strong>
+            </div>
+            <div>
+              <span class="t-label">INCLINATION</span>
+              <strong class="t-value" id="active-dest-incl">51.6° N/S</strong>
+            </div>
+            <div>
+              <span class="t-label">VOYAGE DURATION</span>
+              <strong class="t-value" id="active-dest-duration">4 DAYS</strong>
+            </div>
+          </div>
+        </div>
+
+        <!-- Four Destination Cards -->
+        <div class="destinations-grid">
+          <!-- Card 1: Aurelia Ring -->
+          <article
+            class="glass-card dest-card is-selected reveal"
+            data-dest-id="aurelia"
+            data-dest-title="Aurelia Ring Sanctuary"
+            data-apogee="420 KM"
+            data-period="92.8 MIN"
+            data-incl="51.6° N/S"
+            data-duration="4 DAYS"
+            data-orbit-index="0"
+          >
+            <div class="dest-card-top">
+              <span class="regime-chip">LEO · 420 KM</span>
+              <svg class="orbit-glyph" width="48" height="48" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+                <circle cx="24" cy="24" r="10" stroke="rgba(244,241,234,0.35)" stroke-width="1.2" />
+                <ellipse cx="24" cy="24" rx="20" ry="8" transform="rotate(-22 24 24)" stroke="#6bc0ff" stroke-width="1.6" />
+                <circle cx="41.5" cy="17" r="2.8" fill="#e7b96c" />
+              </svg>
+            </div>
+            <h3 class="card-title">Aurelia Ring</h3>
+            <p class="card-kicker">Low-Earth Horizon Pavilion</p>
+            <p class="card-body">
+              Drift inside a sun-drenched torus habitat featuring a 360° fused-quartz nadir cupola. Watch electric-blue lightning storms, aurora curtains, and sixteen golden sunrises every rotation.
+            </p>
+            <dl class="dest-specs">
+              <div><dt>Duration</dt><dd>4 Days</dd></div>
+              <div><dt>Velocity</dt><dd>7.66 km/s</dd></div>
+              <div><dt>Gravity</dt><dd>Micro-G / 0.16G Lounge</dd></div>
+            </dl>
+            <div class="dest-card-actions">
+              <button type="button" class="btn-inline dest-focus-btn" data-select-dest="aurelia" aria-pressed="true">
+                <span>Plot Orbit</span>
+              </button>
+              <button type="button" class="btn-link dest-book-btn" data-book-dest="aurelia">
+                <span>Book Aurelia</span>
+                <span aria-hidden="true">→</span>
+              </button>
+            </div>
+          </article>
+
+          <!-- Card 2: Caelum High-Orbit -->
+          <article
+            class="glass-card dest-card reveal"
+            data-dest-id="caelum"
+            data-dest-title="Caelum High-Orbit Conservatory"
+            data-apogee="12,400 KM"
+            data-period="7.1 HOURS"
+            data-incl="28.5° EQ"
+            data-duration="6 DAYS"
+            data-orbit-index="1"
+          >
+            <div class="dest-card-top">
+              <span class="regime-chip">HEO · 12,400 KM</span>
+              <svg class="orbit-glyph" width="48" height="48" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+                <circle cx="24" cy="24" r="6.5" stroke="rgba(244,241,234,0.35)" stroke-width="1.2" />
+                <circle cx="24" cy="24" r="17.5" stroke="#6bc0ff" stroke-dasharray="3 3" stroke-width="1.4" />
+                <ellipse cx="24" cy="24" rx="21" ry="13" transform="rotate(18 24 24)" stroke="#e7b96c" stroke-width="1.4" />
+                <circle cx="43.5" cy="30" r="2.6" fill="#6bc0ff" />
+              </svg>
+            </div>
+            <h3 class="card-title">Caelum Conservatory</h3>
+            <p class="card-kicker">Whole-Earth Overview Vault</p>
+            <p class="card-body">
+              Ascend thirty times higher than standard orbital stations until the entire illuminated sphere of Earth hangs suspended in velvet darkness within a single window frame.
+            </p>
+            <dl class="dest-specs">
+              <div><dt>Duration</dt><dd>6 Days</dd></div>
+              <div><dt>Shielding</dt><dd>Active Halbach Array</dd></div>
+              <div><dt>Gravity</dt><dd>Pure Zero-G</dd></div>
+            </dl>
+            <div class="dest-card-actions">
+              <button type="button" class="btn-inline dest-focus-btn" data-select-dest="caelum" aria-pressed="false">
+                <span>Plot Orbit</span>
+              </button>
+              <button type="button" class="btn-link dest-book-btn" data-book-dest="caelum">
+                <span>Book Caelum</span>
+                <span aria-hidden="true">→</span>
+              </button>
+            </div>
+          </article>
+
+          <!-- Card 3: Selene Cislunar -->
+          <article
+            class="glass-card dest-card reveal"
+            data-dest-id="selene"
+            data-dest-title="Selene Cislunar Loop"
+            data-apogee="384,400 KM"
+            data-period="192 HOURS"
+            data-incl="FREE-RETURN"
+            data-duration="8 DAYS"
+            data-orbit-index="2"
+          >
+            <div class="dest-card-top">
+              <span class="regime-chip">LUNAR · 384,400 KM</span>
+              <svg class="orbit-glyph" width="48" height="48" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+                <circle cx="13" cy="28" r="6" stroke="rgba(244,241,234,0.45)" stroke-width="1.2" />
+                <circle cx="37" cy="17" r="3.2" stroke="#e7b96c" stroke-width="1.3" />
+                <path d="M8 32C12 14 29 29 40 13C44 18 28 36 8 32Z" stroke="#6bc0ff" stroke-width="1.4" />
+              </svg>
+            </div>
+            <h3 class="card-title">Selene Free-Return</h3>
+            <p class="card-kicker">Far-Side Cislunar Circumnavigation</p>
+            <p class="card-body">
+              Trace a gravitational figure-eight around the Moon, skimming 110 kilometers above ancient far-side craters in absolute radio silence before witnessing Earthrise over the lunar horizon.
+            </p>
+            <dl class="dest-specs">
+              <div><dt>Duration</dt><dd>8 Days</dd></div>
+              <div><dt>Perilune</dt><dd>110 km Lunar Skim</dd></div>
+              <div><dt>Crew Ratio</dt><dd>1 : 1 Flight Host</dd></div>
+            </dl>
+            <div class="dest-card-actions">
+              <button type="button" class="btn-inline dest-focus-btn" data-select-dest="selene" aria-pressed="false">
+                <span>Plot Orbit</span>
+              </button>
+              <button type="button" class="btn-link dest-book-btn" data-book-dest="selene">
+                <span>Book Selene</span>
+                <span aria-hidden="true">→</span>
+              </button>
+            </div>
+          </article>
+
+          <!-- Card 4: Lagrange Vault -->
+          <article
+            class="glass-card dest-card reveal"
+            data-dest-id="lagrange"
+            data-dest-title="Lagrange L2 Deep-Field Charter"
+            data-apogee="1,500,000 KM"
+            data-period="HALO EQUILIBRIUM"
+            data-incl="ECLIPTIC L2"
+            data-duration="14 DAYS"
+            data-orbit-index="3"
+          >
+            <div class="dest-card-top">
+              <span class="regime-chip">DEEP SPACE · 1.5M KM</span>
+              <svg class="orbit-glyph" width="48" height="48" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+                <circle cx="14" cy="24" r="5" stroke="rgba(244,241,234,0.35)" stroke-width="1.2" />
+                <line x1="19" y1="24" x2="36" y2="24" stroke="rgba(107,192,255,0.45)" stroke-dasharray="2 2" />
+                <ellipse cx="37" cy="24" rx="5.5" ry="11" stroke="#e7b96c" stroke-width="1.5" />
+                <circle cx="37" cy="13" r="2.3" fill="#e7b96c" />
+              </svg>
+            </div>
+            <h3 class="card-title">Lagrange L2 Vault</h3>
+            <p class="card-kicker">Umbral Deep-Sky Expedition</p>
+            <p class="card-body">
+              Stationed four times beyond the Moon in Sun–Earth gravitational balance. Observe naked-eye nebulae and zodiacal dust through stabilized optical ports with a resident astrophysicist.
+            </p>
+            <dl class="dest-specs">
+              <div><dt>Duration</dt><dd>14 Days</dd></div>
+              <div><dt>Charter</dt><dd>Whole-Vessel Private</dd></div>
+              <div><dt>Sky Bortle</dt><dd>Class 0.0 Vacuum</dd></div>
+            </dl>
+            <div class="dest-card-actions">
+              <button type="button" class="btn-inline dest-focus-btn" data-select-dest="lagrange" aria-pressed="false">
+                <span>Plot Orbit</span>
+              </button>
+              <button type="button" class="btn-link dest-book-btn" data-book-dest="lagrange">
+                <span>Book Lagrange</span>
+                <span aria-hidden="true">→</span>
+              </button>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- =========================================================
+         SECTION 2: THE EXPERIENCE
+         ========================================================= -->
+    <section id="experience" class="section story-section" data-camera-stage="2" aria-labelledby="experience-heading">
+      <div class="container">
+        <div class="section-header reveal">
+          <div class="section-index">
+            <span class="mono-num">02</span>
+            <span class="index-divider" aria-hidden="true"></span>
+            <span class="eyebrow-text">THE EXPERIENCE</span>
+          </div>
+          <div class="section-title-row">
+            <h2 id="experience-heading" class="section-title">
+              Engineered for Serenity <span class="serif-accent">from Atoll to Apogee</span>
+            </h2>
+            <p class="section-subtitle">
+              No centrifuge punishment or cramped utility capsules. Every surface, acoustic baffle, and ascent throttle curve is tailored around unhurried human wonder.
+            </p>
+          </div>
+        </div>
+
+        <div class="experience-layout">
+          <!-- Left: Architectural Schematic Card -->
+          <div class="glass-panel vessel-showcase reveal">
+            <div class="vessel-header">
+              <div>
+                <span class="mono-badge">VESSEL ARCHITECTURE</span>
+                <h3 class="vessel-title">Vespera IX Cupola Sanctuary</h3>
+              </div>
+              <span class="mono-tag">CABIN 18.4 dBA</span>
+            </div>
+
+            <!-- Original Inline SVG Technical Blueprint of the Orbital Cupola & Cabin -->
+            <div class="blueprint-frame" role="img" aria-label="Cross-section diagram of the Vespera IX triple-pane fused-quartz cupola, acoustic sleeping suites, and zero-G botanical lounge">
+              <svg viewBox="0 0 520 280" class="blueprint-svg" fill="none">
+                <defs>
+                  <linearGradient id="cupolaGlow" x1="260" y1="24" x2="260" y2="180" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#6bc0ff" stop-opacity="0.38" />
+                    <stop offset="100%" stop-color="#6bc0ff" stop-opacity="0.0" />
+                  </linearGradient>
+                  <linearGradient id="goldLine" x1="60" y1="0" x2="460" y2="0" gradientUnits="userSpaceOnUse">
+                    <stop offset="0%" stop-color="#e7b96c" stop-opacity="0.1" />
+                    <stop offset="50%" stop-color="#e7b96c" stop-opacity="0.9" />
+                    <stop offset="100%" stop-color="#e7b96c" stop-opacity="0.1" />
+                  </linearGradient>
+                </defs>
+
+                <!-- Subtle Blueprint Grid -->
+                <g stroke="rgba(148,169,201,0.1)" stroke-width="1">
+                  <line x1="20" y1="70" x2="500" y2="70" />
+                  <line x1="20" y1="140" x2="500" y2="140" />
+                  <line x1="20" y1="210" x2="500" y2="210" />
+                  <line x1="130" y1="20" x2="130" y2="260" />
+                  <line x1="260" y1="20" x2="260" y2="260" />
+                  <line x1="390" y1="20" x2="390" y2="260" />
+                </g>
+
+                <!-- Cupola Dome Glow -->
+                <path d="M120 155 C140 52, 380 52, 400 155 Z" fill="url(#cupolaGlow)" />
+
+                <!-- Outer Micrometeoroid & Quartz Panes -->
+                <path d="M106 160 C132 38, 388 38, 414 160" stroke="#6bc0ff" stroke-width="2" />
+                <path d="M118 160 C142 54, 378 54, 402 160" stroke="rgba(244,241,234,0.75)" stroke-width="1.3" />
+                <path d="M130 160 C152 68, 368 68, 390 160" stroke="rgba(231,185,108,0.65)" stroke-dasharray="4 4" stroke-width="1.1" />
+
+                <!-- Hull Base Structure -->
+                <rect x="76" y="160" width="368" height="68" rx="34" stroke="rgba(244,241,234,0.6)" stroke-width="1.6" fill="rgba(7,12,24,0.65)" />
+                <line x1="92" y1="194" x2="428" y2="194" stroke="url(#goldLine)" stroke-width="1.2" />
+
+                <!-- Internal Suite Bays -->
+                <rect x="135" y="170" width="74" height="48" rx="10" stroke="rgba(107,192,255,0.45)" />
+                <rect x="223" y="170" width="74" height="48" rx="10" stroke="rgba(231,185,108,0.6)" />
+                <rect x="311" y="170" width="74" height="48" rx="10" stroke="rgba(107,192,255,0.45)" />
+
+                <!-- Callout Markers -->
+                <circle cx="260" cy="60" r="3.5" fill="#6bc0ff" />
+                <line x1="260" y1="60" x2="310" y2="34" stroke="#6bc0ff" stroke-width="1" />
+                <text x="316" y="38" fill="#f4f1ea" font-family="JetBrains Mono, monospace" font-size="10">TRIPLE FUSED-QUARTZ DOME</text>
+
+                <circle cx="172" cy="182" r="3" fill="#e7b96c" />
+                <line x1="172" y1="182" x2="112" y2="246" stroke="#e7b96c" stroke-width="1" />
+                <text x="42" y="258" fill="#c7d2e4" font-family="JetBrains Mono, monospace" font-size="10">ACOUSTIC WOOL SUITES</text>
+
+                <circle cx="348" cy="206" r="3" fill="#6bc0ff" />
+                <line x1="348" y1="206" x2="394" y2="246" stroke="#6bc0ff" stroke-width="1" />
+                <text x="332" y="258" fill="#c7d2e4" font-family="JetBrains Mono, monospace" font-size="10">HUMIDITY 48% · SEA-LEVEL ATM</text>
+              </svg>
+            </div>
+
+            <div class="vessel-pillars">
+              <div class="pillar">
+                <span class="pillar-num">48% RH</span>
+                <span class="pillar-text">Botanical sea-level air hydration — never dry recycled cabin air.</span>
+              </div>
+              <div class="pillar">
+                <span class="pillar-num">18.4 dBA</span>
+                <span class="pillar-text">Active Helmholtz acoustic cancellation for library-quiet weightlessness.</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right: Four Mission Phases -->
+          <ol class="phase-timeline">
+            <li class="glass-card phase-card reveal">
+              <div class="phase-meta">
+                <span class="phase-step">PHASE I</span>
+                <span class="phase-clock">T − 48:00:00</span>
+              </div>
+              <h3 class="phase-title">Port Meridiana Lagoon Sanctuary</h3>
+              <p class="phase-desc">
+                Arrive by electric seaplane at our private equatorial coral-atoll launch complex. Spend two tranquil days in overwater villas completing laser-tailored pressure garment fittings and neutral-buoyancy zero-G choreography.
+              </p>
+            </li>
+
+            <li class="glass-card phase-card reveal">
+              <div class="phase-meta">
+                <span class="phase-step">PHASE II</span>
+                <span class="phase-clock">T + 00:08:42</span>
+              </div>
+              <h3 class="phase-title">2.8 G Whisper-Throttle Ascent</h3>
+              <p class="phase-desc">
+                Recline in custom fluid-contour couches as <em>Vespera&nbsp;IX</em> climbs smoothly through the stratosphere. Deep-throttled methalox engines cap acceleration below 2.8&nbsp;G until main engine cutoff unveils instant, effortless levitation.
+              </p>
+            </li>
+
+            <li class="glass-card phase-card reveal">
+              <div class="phase-meta">
+                <span class="phase-step">PHASE III</span>
+                <span class="phase-clock">ORBITS 01 — 96</span>
+              </div>
+              <h3 class="phase-title">Cupola Living &amp; Microgravity Gastronomy</h3>
+              <p class="phase-desc">
+                Savor multi-course tasting menus crafted around volatile aromatic spheres in zero gravity, converse with onboard astronomers as continents glide beneath your feet, and sleep cocooned in hand-loomed cashmere restraints.
+              </p>
+            </li>
+
+            <li class="glass-card phase-card reveal">
+              <div class="phase-meta">
+                <span class="phase-step">PHASE IV</span>
+                <span class="phase-clock">TOUCHDOWN</span>
+              </div>
+              <h3 class="phase-title">Lifting-Body Coastal Glide</h3>
+              <p class="phase-desc">
+                Skip ballistic splashdowns. Our winged lifting-body hull banking gently along the upper atmosphere bleeds velocity gradually before a whisper-quiet runway landing beside your awaiting meridian pavilion.
+              </p>
+            </li>
+          </ol>
+        </div>
+      </div>
+    </section>
+
+    <!-- =========================================================
+         SECTION 3: PRICING
+         ========================================================= -->
+    <section id="pricing" class="section story-section" data-camera-stage="3" aria-labelledby="pricing-heading">
+      <div class="container">
+        <div class="section-header reveal">
+          <div class="section-index">
+            <span class="mono-num">03</span>
+            <span class="index-divider" aria-hidden="true"></span>
+            <span class="eyebrow-text">PRICING</span>
+          </div>
+          <div class="section-title-row">
+            <h2 id="pricing-heading" class="section-title">
+              Sovereign Tariffs, <span class="serif-accent">Complete Clarity</span>
+            </h2>
+            <p class="section-subtitle">
+              Every berth includes Port Meridiana pre-flight residency, custom pressure attire, aerospace medical clearance, and 100% refundable escrow protection up to 90 days prior to launch.
+            </p>
+          </div>
+        </div>
+
+        <div class="pricing-grid">
+          <!-- Tier 1: Horizon Cabin -->
+          <article class="glass-card pricing-card reveal">
+            <div class="pricing-card-head">
+              <span class="tier-tag">INDIVIDUAL BERTH</span>
+              <h3 class="tier-name">Horizon Cabin</h3>
+              <p class="tier-summary">Intimate Low-Earth immersion with shared 360° cupola sanctuary access.</p>
+            </div>
+
+            <div class="price-block">
+              <span class="price-amount">$285,000</span>
+              <span class="price-unit">USD / passenger</span>
+            </div>
+
+            <ul class="tier-features">
+              <li>4-day <strong>Aurelia Ring (LEO · 420 km)</strong> orbital voyage</li>
+              <li>Private acoustic sleeping pod with personal Earth-limb viewport</li>
+              <li>3-night Port Meridiana lagoon acclimation residency</li>
+              <li>Bespoke pressure suit &amp; telemetry chronometer (yours to keep)</li>
+              <li>10% refundable escrow deposit ($28,500) at reservation</li>
+            </ul>
+
+            <button type="button" class="btn btn-glass btn-full tier-select-btn" data-select-tier="horizon">
+              <span>Select Horizon Cabin</span>
+            </button>
+          </article>
+
+          <!-- Tier 2: Zenith Suite (Featured) -->
+          <article class="glass-card pricing-card pricing-card-featured reveal">
+            <div class="featured-ribbon">SIGNATURE · MOST REQUESTED</div>
+            <div class="pricing-card-head">
+              <span class="tier-tag">STATEROOM SUITE</span>
+              <h3 class="tier-name">Zenith Suite</h3>
+              <p class="tier-summary">Expansive private stateroom eligible for Low-Earth, High-Orbit, or Cislunar passage.</p>
+            </div>
+
+            <div class="price-block">
+              <span class="price-amount">$640,000</span>
+              <span class="price-unit">USD / passenger</span>
+            </div>
+
+            <ul class="tier-features">
+              <li>Eligible for <strong>Aurelia LEO</strong>, <strong>Caelum HEO</strong>, or <strong>Selene Lunar</strong></li>
+              <li>Floor-to-ceiling fused-quartz panoramic window in private suite</li>
+              <li>Dedicated flight surgeon &amp; personal zero-G culinary sommelier</li>
+              <li>Private electric seaplane transfer &amp; flexible launch-window priority</li>
+              <li>Raw 8K exterior horizon &amp; cabin cinema archive</li>
+            </ul>
+
+            <button type="button" class="btn btn-primary btn-full tier-select-btn" data-select-tier="zenith">
+              <span>Select Zenith Suite</span>
+              <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <path d="M4.5 10H15.5M15.5 10L10.5 5M15.5 10L10.5 15" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </button>
+          </article>
+
+          <!-- Tier 3: Sovereign Charter -->
+          <article class="glass-card pricing-card reveal">
+            <div class="pricing-card-head">
+              <span class="tier-tag">FULL-VESSEL CHARTER</span>
+              <h3 class="tier-name">Sovereign Charter</h3>
+              <p class="tier-summary">Command an entire six-suite liner for private expeditions up to Sun–Earth L2.</p>
+            </div>
+
+            <div class="price-block">
+              <span class="price-amount">$2,400,000</span>
+              <span class="price-unit">USD / whole craft (up to 6 guests)</span>
+            </div>
+
+            <ul class="tier-features">
+              <li>Exclusive command of all 6 suites across <strong>any ORBITAL destination</strong></li>
+              <li>Sole access to the 14-day <strong>Lagrange L2 Deep-Field</strong> expedition</li>
+              <li>Custom orbital inclination &amp; private scientific/artistic payload bay</li>
+              <li>Resident astrophysicist &amp; bespoke culinary expedition menu</li>
+              <li>Dedicated mission director from reservation to touchdown</li>
+            </ul>
+
+            <button type="button" class="btn btn-glass btn-full tier-select-btn" data-select-tier="sovereign">
+              <span>Select Sovereign Charter</span>
+            </button>
+          </article>
+        </div>
+
+        <div class="glass-panel pricing-assurance reveal">
+          <div class="assurance-item">
+            <span class="assurance-icon" aria-hidden="true">◇</span>
+            <p><strong>Escrow Sovereignty:</strong> Reservations hold your manifest slot via an insured fiduciary account—zero capital released until flight hardware integration at T−90 days.</p>
+          </div>
+          <div class="assurance-item">
+            <span class="assurance-icon" aria-hidden="true">◇</span>
+            <p><strong>Medical Assurance:</strong> Should our flight surgeons defer clearance for any reason, 100% of your deposit is returned within five business days.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =========================================================
+         SECTION 4: BOOK A SEAT
+         ========================================================= -->
+    <section id="book" class="section story-section" data-camera-stage="4" aria-labelledby="book-heading">
+      <div class="container">
+        <div class="section-header reveal">
+          <div class="section-index">
+            <span class="mono-num">04</span>
+            <span class="index-divider" aria-hidden="true"></span>
+            <span class="eyebrow-text">BOOK A SEAT</span>
+          </div>
+          <div class="section-title-row">
+            <h2 id="book-heading" class="section-title">
+              Initiate Your <span class="serif-accent">Flight Manifest</span>
+            </h2>
+            <p class="section-subtitle">
+              Configure your orbital destination, suite class, and launch window. No payment is captured online; our Flight Concierge dispatches your escrow dossier within 24 hours.
+            </p>
+          </div>
+        </div>
+
+        <div class="booking-layout">
+          <!-- Live Flight Pass / Manifest Summary -->
+          <aside class="glass-panel manifest-ticket reveal" aria-label="Live boarding manifest summary">
+            <div class="ticket-header">
+              <div>
+                <span class="mono-badge">PROVISIONAL BOARDING PASS</span>
+                <h3 class="ticket-brand">ORBITAL · VESPERA IX</h3>
+              </div>
+              <span class="ticket-code" id="summary-flight-code">ORB-27A</span>
+            </div>
+
+            <div class="ticket-route">
+              <div>
+                <span class="route-code">PMR</span>
+                <span class="route-label">Port Meridiana</span>
+              </div>
+              <div class="route-arc" aria-hidden="true">
+                <svg width="88" height="28" viewBox="0 0 88 28" fill="none">
+                  <path d="M4 22 Q44 -4 84 22" stroke="#6bc0ff" stroke-width="1.5" stroke-dasharray="3 3" />
+                  <circle cx="44" cy="9" r="3" fill="#e7b96c" />
+                </svg>
+              </div>
+              <div class="route-dest">
+                <span class="route-code" id="summary-dest-code">LEO</span>
+                <span class="route-label" id="summary-dest-name">Aurelia Ring</span>
+              </div>
+            </div>
+
+            <dl class="ticket-details">
+              <div>
+                <dt>Primary Passenger</dt>
+                <dd id="summary-passenger">Awaiting Manifest Entry</dd>
+              </div>
+              <div>
+                <dt>Suite Classification</dt>
+                <dd id="summary-tier">Zenith Suite</dd>
+              </div>
+              <div>
+                <dt>Launch Window</dt>
+                <dd id="summary-window">Q2 2027 · Boreal Equinox</dd>
+              </div>
+              <div>
+                <dt>Manifest Seats</dt>
+                <dd id="summary-seats">1 Passenger</dd>
+              </div>
+            </dl>
+
+            <div class="ticket-financials">
+              <div class="fin-row">
+                <span>Estimated Voyage Tariff</span>
+                <strong id="summary-total">$640,000</strong>
+              </div>
+              <div class="fin-row fin-highlight">
+                <span>Refundable Escrow Hold (10%)</span>
+                <strong id="summary-deposit">$64,000</strong>
+              </div>
+              <p class="fin-note" id="summary-note">
+                Tariff automatically reconciles cabin eligibility with your chosen orbital regime.
+              </p>
+            </div>
+
+            <!-- Procedural Inline SVG Barcode -->
+            <div class="ticket-barcode" aria-hidden="true">
+              <svg viewBox="0 0 280 32" width="100%" height="32" preserveAspectRatio="none">
+                <g fill="rgba(244,241,234,0.55)">
+                  <rect x="0" y="2" width="3" height="28" /><rect x="7" y="2" width="1.5" height="28" />
+                  <rect x="12" y="2" width="4" height="28" /><rect x="20" y="2" width="2" height="28" />
+                  <rect x="26" y="2" width="1.5" height="28" /><rect x="31" y="2" width="5" height="28" />
+                  <rect x="40" y="2" width="2" height="28" /><rect x="46" y="2" width="3" height="28" />
+                  <rect x="54" y="2" width="1.5" height="28" /><rect x="60" y="2" width="4" height="28" />
+                  <rect x="68" y="2" width="2" height="28" /><rect x="74" y="2" width="5" height="28" />
+                  <rect x="83" y="2" width="1.5" height="28" /><rect x="89" y="2" width="3" height="28" />
+                  <rect x="96" y="2" width="2" height="28" /><rect x="103" y="2" width="4" height="28" />
+                  <rect x="112" y="2" width="1.5" height="28" /><rect x="118" y="2" width="3" height="28" />
+                  <rect x="125" y="2" width="5" height="28" /><rect x="134" y="2" width="2" height="28" />
+                  <rect x="141" y="2" width="1.5" height="28" /><rect x="147" y="2" width="4" height="28" />
+                  <rect x="155" y="2" width="2" height="28" /><rect x="161" y="2" width="3" height="28" />
+                  <rect x="169" y="2" width="5" height="28" /><rect x="178" y="2" width="1.5" height="28" />
+                  <rect x="184" y="2" width="3" height="28" /><rect x="191" y="2" width="2" height="28" />
+                  <rect x="198" y="2" width="4" height="28" /><rect x="207" y="2" width="1.5" height="28" />
+                  <rect x="213" y="2" width="5" height="28" /><rect x="222" y="2" width="2" height="28" />
+                  <rect x="228" y="2" width="3" height="28" /><rect x="236" y="2" width="1.5" height="28" />
+                  <rect x="242" y="2" width="4" height="28" /><rect x="250" y="2" width="2" height="28" />
+                  <rect x="257" y="2" width="5" height="28" /><rect x="266" y="2" width="1.5" height="28" />
+                  <rect x="272" y="2" width="3" height="28" /><rect x="278" y="2" width="2" height="28" />
+                </g>
+              </svg>
+            </div>
+          </aside>
+
+          <!-- Interactive Booking Form Container -->
+          <div class="glass-panel booking-form-panel reveal">
+            <form id="booking-form" novalidate aria-describedby="form-status-banner">
+              <div id="form-status-banner" class="form-error-banner" role="alert" hidden></div>
+
+              <div class="form-row-two">
+                <!-- Full Name -->
+                <div class="form-field">
+                  <label for="passenger-name">Full Legal Name <span class="req-star" aria-hidden="true">*</span></label>
+                  <input
+                    type="text"
+                    id="passenger-name"
+                    name="passengerName"
+                    autocomplete="name"
+                    placeholder="e.g. Dr. Elena Vance"
+                    required
+                    aria-describedby="error-passenger-name"
+                  />
+                  <p class="field-error" id="error-passenger-name" aria-live="polite"></p>
+                </div>
+
+                <!-- Email -->
+                <div class="form-field">
+                  <label for="passenger-email">Private Email <span class="req-star" aria-hidden="true">*</span></label>
+                  <input
+                    type="email"
+                    id="passenger-email"
+                    name="passengerEmail"
+                    autocomplete="email"
+                    placeholder="elena@vance-atelier.org"
+                    required
+                    aria-describedby="error-passenger-email"
+                  />
+                  <p class="field-error" id="error-passenger-email" aria-live="polite"></p>
+                </div>
+              </div>
+
+              <div class="form-row-two">
+                <!-- Phone -->
+                <div class="form-field">
+                  <label for="passenger-phone">Direct / Satellite Telephone <span class="req-star" aria-hidden="true">*</span></label>
+                  <input
+                    type="tel"
+                    id="passenger-phone"
+                    name="passengerPhone"
+                    autocomplete="tel"
+                    placeholder="+41 44 580 29 10"
+                    required
+                    aria-describedby="error-passenger-phone"
+                  />
+                  <p class="field-error" id="error-passenger-phone" aria-live="polite"></p>
+                </div>
+
+                <!-- Preferred Launch Window -->
+                <div class="form-field">
+                  <label for="launch-window">Preferred Launch Window <span class="req-star" aria-hidden="true">*</span></label>
+                  <select id="launch-window" name="launchWindow" required aria-describedby="error-launch-window">
+                    <option value="Q2 2027 · Boreal Equinox">Q2 2027 · Boreal Equinox (4 Berths Left)</option>
+                    <option value="Q3 2027 · Equatorial Calm">Q3 2027 · Equatorial Calm (Open)</option>
+                    <option value="Q4 2027 · Geminid Meteor Shower">Q4 2027 · Geminid Meteor Shower (2 Berths Left)</option>
+                    <option value="Q1 2028 · Austral Solstice">Q1 2028 · Austral Solstice (Open)</option>
+                  </select>
+                  <p class="field-error" id="error-launch-window" aria-live="polite"></p>
+                </div>
+              </div>
+
+              <div class="form-row-two">
+                <!-- Destination -->
+                <div class="form-field">
+                  <label for="destination-select">Orbital Destination <span class="req-star" aria-hidden="true">*</span></label>
+                  <select id="destination-select" name="destination" required aria-describedby="error-destination-select">
+                    <option value="aurelia">Aurelia Ring · LEO 420 km (4 Days)</option>
+                    <option value="caelum">Caelum Conservatory · HEO 12,400 km (6 Days)</option>
+                    <option value="selene">Selene Free-Return · Lunar 384,400 km (8 Days)</option>
+                    <option value="lagrange">Lagrange L2 Vault · Deep Space 1.5M km (14 Days)</option>
+                  </select>
+                  <p class="field-error" id="error-destination-select" aria-live="polite"></p>
+                </div>
+
+                <!-- Suite Tier -->
+                <div class="form-field">
+                  <label for="tier-select">Suite Classification <span class="req-star" aria-hidden="true">*</span></label>
+                  <select id="tier-select" name="tier" required aria-describedby="error-tier-select">
+                    <option value="horizon">Horizon Cabin — $285,000 / seat (LEO only)</option>
+                    <option value="zenith" selected>Zenith Suite — $640,000 / seat (LEO, HEO, Lunar)</option>
+                    <option value="sovereign">Sovereign Charter — $2,400,000 whole craft (All Regimes)</option>
+                  </select>
+                  <p class="field-error" id="error-tier-select" aria-live="polite"></p>
+                </div>
+              </div>
+
+              <div class="form-row-two">
+                <!-- Seat Stepper -->
+                <div class="form-field">
+                  <label for="seat-count">Passengers on Manifest (1–6) <span class="req-star" aria-hidden="true">*</span></label>
+                  <div class="stepper-control">
+                    <button type="button" class="stepper-btn" id="seat-dec" aria-label="Decrease passenger count">−</button>
+                    <input
+                      type="number"
+                      id="seat-count"
+                      name="seatCount"
+                      min="1"
+                      max="6"
+                      step="1"
+                      value="1"
+                      required
+                      aria-describedby="error-seat-count"
+                    />
+                    <button type="button" class="stepper-btn" id="seat-inc" aria-label="Increase passenger count">+</button>
+                  </div>
+                  <p class="field-error" id="error-seat-count" aria-live="polite"></p>
+                </div>
+
+                <!-- Dietary / Cabin Preference -->
+                <div class="form-field">
+                  <label for="cabin-lighting">Circadian Suite Atmosphere</label>
+                  <select id="cabin-lighting" name="cabinLighting">
+                    <option value="Solar Sync (24h Earth Rhythm)">Solar Sync (24h Earth Rhythm)</option>
+                    <option value="Orbital True (92-Min Sunrise Sync)">Orbital True (92-Min Sunrise Sync)</option>
+                    <option value="Deep-Sky Dark Adaptation">Deep-Sky Dark Adaptation</option>
+                  </select>
+                </div>
+              </div>
+
+              <!-- Mission Notes -->
+              <div class="form-field">
+                <div class="label-with-counter">
+                  <label for="mission-notes">Bespoke Requests, Scientific Optics, or Dietary Notes</label>
+                  <span class="char-counter" id="notes-counter">0 / 400</span>
+                </div>
+                <textarea
+                  id="mission-notes"
+                  name="missionNotes"
+                  rows="3"
+                  maxlength="400"
+                  placeholder="Optional: astrophotography mounts, celebration milestones, or dietary preferences..."
+                ></textarea>
+              </div>
+
+              <!-- Medical & Readiness Attestation -->
+              <div class="form-field checkbox-field">
+                <label class="checkbox-label" for="medical-consent">
+                  <input
+                    type="checkbox"
+                    id="medical-consent"
+                    name="medicalConsent"
+                    required
+                    aria-describedby="error-medical-consent"
+                  />
+                  <span class="checkbox-custom" aria-hidden="true"></span>
+                  <span class="checkbox-text">
+                    I confirm all manifest passengers are 18+ and agree to complete ORBITAL's complimentary 2.8&nbsp;G aerospace medical clearance at least 60 days prior to departure. <span class="req-star" aria-hidden="true">*</span>
+                  </span>
+                </label>
+                <p class="field-error" id="error-medical-consent" aria-live="polite"></p>
+              </div>
+
+              <div class="form-submit-row">
+                <button type="submit" class="btn btn-primary btn-submit">
+                  <span>Request Flight Dossier &amp; Hold Seat</span>
+                  <svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                    <path d="M4.5 10H15.5M15.5 10L10.5 5M15.5 10L10.5 15" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
+                  </svg>
+                </button>
+                <p class="submit-disclaimer">Zero immediate charge · Encrypted concierge dispatch</p>
+              </div>
+            </form>
+
+            <!-- Confirmation View (revealed upon valid submission) -->
+            <div id="booking-confirmation" class="booking-confirmation" role="status" aria-live="polite" hidden>
+              <div class="confirm-seal" aria-hidden="true">
+                <svg width="64" height="64" viewBox="0 0 64 64" fill="none">
+                  <circle cx="32" cy="32" r="29" stroke="#e7b96c" stroke-width="1.5" stroke-dasharray="4 3" />
+                  <circle cx="32" cy="32" r="22" fill="rgba(107,192,255,0.12)" stroke="#6bc0ff" stroke-width="1.5" />
+                  <path d="M22 32.5L28.5 39L42.5 25" stroke="#f4f1ea" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              </div>
+              <span class="mono-badge">MANIFEST SLOT PROVISIONALLY LOCKED</span>
+              <h3 class="confirm-title">Welcome Aboard, <span id="confirm-name">Passenger</span>.</h3>
+              <p class="confirm-lead">
+                Your Flight Dossier <strong id="confirm-ref" class="mono-inline">ORB-2027-0000</strong> has been queued for our Chief Flight Director at Port Meridiana. A formal escrow invitation has been prepared for <strong id="confirm-email"></strong>.
+              </p>
+
+              <dl class="confirm-grid">
+                <div>
+                  <dt>Destination</dt>
+                  <dd id="confirm-dest">—</dd>
+                </div>
+                <div>
+                  <dt>Suite Class</dt>
+                  <dd id="confirm-tier">—</dd>
+                </div>
+                <div>
+                  <dt>Launch Window</dt>
+                  <dd id="confirm-window">—</dd>
+                </div>
+                <div>
+                  <dt>Escrow Hold (10%)</dt>
+                  <dd id="confirm-deposit">—</dd>
+                </div>
+              </dl>
+
+              <button type="button" class="btn btn-glass" id="reset-booking-btn">
+                <span>Modify or Reserve Another Manifest</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Footer -->
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand-col">
+        <a href="#hero" class="brand">
+          <svg class="brand-mark" width="30" height="30" viewBox="0 0 40 40" fill="none" aria-hidden="true">
+            <circle cx="20" cy="20" r="9.5" stroke="currentColor" stroke-width="1.6" />
+            <ellipse cx="20" cy="20" rx="17.5" ry="6.2" transform="rotate(-24 20 20)" stroke="#6bc0ff" stroke-width="1.4" />
+            <circle cx="34.5" cy="13.5" r="2.3" fill="#e7b96c" />
+          </svg>
+          <span class="brand-name">ORBITAL</span>
+        </a>
+        <p class="footer-copy">
+          Fictional space-tourism concept crafted with procedural WebGL shaders. Port Meridiana Equatorial Spaceport · 00°14′N 158°42′W.
+        </p>
+      </div>
+
+      <nav class="footer-links" aria-label="Footer navigation">
+        <a href="#destinations">Destinations</a>
+        <a href="#experience">The Experience</a>
+        <a href="#pricing">Pricing</a>
+        <a href="#book">Book a Seat</a>
+      </nav>
+
+      <div class="footer-meta mono-tag">
+        <span>© 2027 ORBITAL AEROSPACE HOUSE</span>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

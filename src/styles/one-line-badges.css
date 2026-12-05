@@ -1,0 +1,24 @@
+/* Owner, 3 Dec 2026 00:18 (screenshot of Mission Control): "see the design issue? … the cost [badge]; fix it;
+   we have more like this in Settings." A badge, status or count label must never wrap into a tall oval
+   when its row gets narrow: it stays on one line and the row around it wraps instead. Loaded last.
+   Rows of several chips (…-chips, …-badges) still wrap between chips; only each label stays whole. */
+:is(.about-badge, .account-menu-badge, .artifact-type-badge, .auto-tab-badge, .auto-tz-pill, .clone-badge,
+  .code-tag, .compliance-badge, .compliance-badge b, .configure-deepseek-pill, .conv-overview-badge, .conv-status-label,
+  .conv-subagents-pill, .cust-hero-pill, .cust-meta-pill, .cust-preset-pill, .cust-scope-badge,
+  .deepseek-source-badge, .deepseek-status-pill, .duet-pill, .env-pill, .fcb-cp-badge, .mc-saved-pill,
+  .mc-ctx-pill, .mc-filter-pill, .mc-health-pill, .mc-state-pill, .mcp-badge, .mcp-count-pill,
+  .media-doc-badge, .model-pill, .mp-pin-pill, .notif-badge, .notif-count-pill, .notif-unread-pill,
+  .orch-active-tag, .orch-paid-badge, .orch-paid-pill, .perm-dock-queue-pill, .prj-badge, .prov-model-tag,
+  .question-dock-badge, .question-step-pill, .queue-atts-pill, .queue-index-badge, .queue-paused-pill,
+  .response-model-badge, .rv-scope-pill, .sa-count-pill, .sched-pill, .sched-tpl-pill, .settings-nav-pill,
+  .sp-tab-badge, .swarm-pill, .tm-badge, .token-badge-demoted, .token-badge-scope, .wt-tag,
+  .acct-count, .badge, .rt-src, .recents-count, .toolgroup-count, .notif-filter-tab, .autopick-sup,
+  .autopick-tier, .fr-state, .tm-chip, .conv-unread, .freellm-plat-cnt, .prov-unv, .model-win, .tools-state,
+  .mc-role, .rl-tab, .rl-ev-type, .pools-chip, .pools-role-id, .conv-pop-count, .tc-stat, .orch-signedout,
+  .gh-prov, .mc-tokens, .token-share, .wqs-pill, .cust-preset-pill) {
+  white-space: nowrap;
+  flex: none;
+  max-width: 100%;
+}
+/* Rows that hold such a badge next to a title wrap the badge onto its own line when there is no room. */
+:is(.panel-head, .settings-card-head, .deepseek-card-head, .oc-row, .autopick-bar) { flex-wrap: wrap; row-gap: 8px; }

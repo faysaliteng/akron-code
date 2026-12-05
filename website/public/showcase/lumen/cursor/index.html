@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="LUMEN — a sculptural smart desk lamp with adaptive light and a finish that fits your desk." />
+  <title>LUMEN — Adaptive Desk Light</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231c1f1d'/%3E%3Cpath d='M16 6v4M10 14h12l-2 8H12l-2-8z' stroke='%23f0d9a0' stroke-width='1.6' fill='none' stroke-linejoin='round'/%3E%3Ccircle cx='16' cy='16' r='2.2' fill='%23f0d9a0'/%3E%3Cellipse cx='16' cy='26' rx='7' ry='2' fill='%235a615c'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Syne:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="site-header__inner">
+      <a class="logo" href="#top" aria-label="LUMEN home">LUMEN</a>
+      <nav class="nav" aria-label="Primary">
+        <a href="#design">Design</a>
+        <a href="#light">Light</a>
+        <a href="#specs">Specs</a>
+        <a href="#preorder" class="nav__cta">Pre-order</a>
+      </nav>
+      <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="mobile-nav" aria-label="Open menu">
+        <span class="nav-toggle__bar" aria-hidden="true"></span>
+        <span class="nav-toggle__bar" aria-hidden="true"></span>
+      </button>
+    </div>
+    <nav id="mobile-nav" class="mobile-nav" hidden>
+      <a href="#design">Design</a>
+      <a href="#light">Light</a>
+      <a href="#specs">Specs</a>
+      <a href="#preorder">Pre-order</a>
+    </nav>
+  </header>
+
+  <main id="main">
+    <section id="top" class="hero" aria-labelledby="hero-brand">
+      <div class="hero__canvas-wrap" aria-hidden="true">
+        <canvas id="lamp-canvas"></canvas>
+        <div class="hero__desk-fade"></div>
+      </div>
+
+      <div class="hero__content">
+        <p id="hero-brand" class="hero__brand">LUMEN</p>
+        <h1 class="hero__headline">Light that follows your work.</h1>
+        <p class="hero__lede">A sculptural desk lamp with tunable warmth, two lighting modes, and finishes that disappear into your space.</p>
+        <div class="hero__actions">
+          <a class="btn btn--primary" href="#preorder">Pre-order — $249</a>
+          <a class="btn btn--ghost" href="#configurator">Configure yours</a>
+        </div>
+      </div>
+
+      <p class="hero__hint" id="orbit-hint">
+        <svg width="18" height="18" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+          <path d="M3 9a6 6 0 0 1 12 0M9 3v2M2 9h2M14 9h2M9 13v2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
+          <circle cx="9" cy="9" r="1.5" fill="currentColor"/>
+        </svg>
+        Drag to orbit
+      </p>
+    </section>
+
+    <section id="configurator" class="config" aria-labelledby="config-heading">
+      <div class="config__intro">
+        <h2 id="config-heading">Make it yours</h2>
+        <p>Tune the light and finish. Changes update the lamp above in real time.</p>
+      </div>
+
+      <div class="config__panel">
+        <div class="control">
+          <div class="control__head">
+            <label for="temp-slider">Colour temperature</label>
+            <output id="temp-value" for="temp-slider" aria-live="polite">4000K</output>
+          </div>
+          <input
+            type="range"
+            id="temp-slider"
+            min="2700"
+            max="6500"
+            step="100"
+            value="4000"
+            aria-valuemin="2700"
+            aria-valuemax="6500"
+            aria-valuenow="4000"
+            aria-valuetext="4000 kelvin"
+          />
+          <div class="control__ends" aria-hidden="true">
+            <span>Warm 2700K</span>
+            <span>Cool 6500K</span>
+          </div>
+        </div>
+
+        <div class="control">
+          <div class="control__head">
+            <label for="brightness-slider">Brightness</label>
+            <output id="brightness-value" for="brightness-slider" aria-live="polite">70%</output>
+          </div>
+          <input
+            type="range"
+            id="brightness-slider"
+            min="10"
+            max="100"
+            step="1"
+            value="70"
+            aria-valuemin="10"
+            aria-valuemax="100"
+            aria-valuenow="70"
+            aria-valuetext="70 percent"
+          />
+          <div class="control__ends" aria-hidden="true">
+            <span>Dim</span>
+            <span>Bright</span>
+          </div>
+        </div>
+
+        <fieldset class="swatches">
+          <legend>Finish</legend>
+          <div class="swatches__row" role="radiogroup" aria-label="Lamp finish">
+            <label class="swatch">
+              <input type="radio" name="finish" value="graphite" checked />
+              <span class="swatch__chip swatch__chip--graphite" aria-hidden="true"></span>
+              <span class="swatch__name">Graphite</span>
+            </label>
+            <label class="swatch">
+              <input type="radio" name="finish" value="sand" />
+              <span class="swatch__chip swatch__chip--sand" aria-hidden="true"></span>
+              <span class="swatch__name">Sand</span>
+            </label>
+            <label class="swatch">
+              <input type="radio" name="finish" value="sage" />
+              <span class="swatch__chip swatch__chip--sage" aria-hidden="true"></span>
+              <span class="swatch__name">Sage</span>
+            </label>
+          </div>
+        </fieldset>
+
+        <fieldset class="mode-toggle">
+          <legend>Lighting mode</legend>
+          <div class="mode-toggle__track" role="group" aria-label="Lighting mode">
+            <button type="button" class="mode-btn is-active" data-mode="focus" aria-pressed="true">Focus</button>
+            <button type="button" class="mode-btn" data-mode="ambient" aria-pressed="false">Ambient</button>
+          </div>
+          <p class="mode-toggle__hint" id="mode-hint">Directed beam for deep work.</p>
+        </fieldset>
+      </div>
+    </section>
+
+    <section id="design" class="section section--design" aria-labelledby="design-heading" data-explode>
+      <div class="section__grid">
+        <div class="section__copy">
+          <p class="eyebrow">Design</p>
+          <h2 id="design-heading">Five parts. One gesture.</h2>
+          <p>Weighted base, dual arms, precision joints, and a shade that pivots from task to glow — machined to feel inevitable on the desk.</p>
+          <ul class="part-list">
+            <li><span class="part-list__mark" style="--mark:#3a3d42"></span> Weighted steel base</li>
+            <li><span class="part-list__mark" style="--mark:#5c6168"></span> Linked arm segments</li>
+            <li><span class="part-list__mark" style="--mark:#8a9098"></span> Soft-touch shade</li>
+            <li><span class="part-list__mark" style="--mark:#c9a66b"></span> Tunable LED core</li>
+          </ul>
+        </div>
+        <div class="section__visual section__visual--explode" aria-hidden="true">
+          <div class="explode-stage" id="explode-stage">
+            <svg class="explode-svg" viewBox="0 0 280 360" role="img" aria-label="Exploded lamp diagram">
+              <g class="explode-part" data-part="shade">
+                <path d="M168 28 L248 52 L220 118 L168 98 Z" fill="#6b7178"/>
+                <ellipse cx="194" cy="108" rx="28" ry="9" transform="rotate(18 194 108)" fill="#4a4e54"/>
+              </g>
+              <g class="explode-part" data-part="bulb">
+                <circle cx="192" cy="118" r="13" fill="#f0d9a0"/>
+              </g>
+              <g class="explode-part" data-part="upper">
+                <circle cx="148" cy="168" r="11" fill="#3a3d42"/>
+                <rect x="150" y="120" width="14" height="78" rx="5" transform="rotate(-38 157 159)" fill="#5a5f66"/>
+                <circle cx="188" cy="128" r="9" fill="#3a3d42"/>
+              </g>
+              <g class="explode-part" data-part="lower">
+                <circle cx="108" cy="248" r="12" fill="#3a3d42"/>
+                <rect x="110" y="178" width="15" height="88" rx="5" transform="rotate(-48 117.5 222)" fill="#5a5f66"/>
+                <circle cx="148" cy="178" r="10" fill="#3a3d42"/>
+              </g>
+              <g class="explode-part" data-part="base">
+                <ellipse cx="110" cy="318" rx="72" ry="18" fill="#3a3d42"/>
+                <ellipse cx="110" cy="310" rx="52" ry="12" fill="#4a4e54"/>
+                <rect x="102" y="268" width="16" height="42" rx="4" fill="#5a5f66"/>
+              </g>
+            </svg>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="light" class="section section--light" aria-labelledby="light-heading">
+      <div class="section__grid section__grid--reverse">
+        <div class="section__copy">
+          <p class="eyebrow">Light that adapts</p>
+          <h2 id="light-heading">Warmth on demand.</h2>
+          <p>From candle-soft 2700K evenings to crisp 6500K mornings — LUMEN shifts with your circadian rhythm and the work in front of you.</p>
+          <div class="temp-demo" aria-hidden="true">
+            <div class="temp-demo__bar"></div>
+            <div class="temp-demo__labels">
+              <span>2700K</span>
+              <span>4000K</span>
+              <span>6500K</span>
+            </div>
+          </div>
+        </div>
+        <div class="section__visual">
+          <div class="light-cards" role="list">
+            <article class="light-card" role="listitem">
+              <svg width="32" height="32" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+                <circle cx="16" cy="16" r="6" stroke="currentColor" stroke-width="1.5"/>
+                <path d="M16 4v3M16 25v3M4 16h3M25 16h3M7.5 7.5l2 2M22.5 22.5l2 2M7.5 24.5l2-2M22.5 9.5l2-2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+              </svg>
+              <h3>Circadian sync</h3>
+              <p>Presets that track the day without an app tethered to your desk.</p>
+            </article>
+            <article class="light-card" role="listitem">
+              <svg width="32" height="32" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+                <path d="M8 22 V12 a8 8 0 0 1 16 0 v10" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+                <path d="M6 22h20M12 26h8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+              </svg>
+              <h3>Flicker-free LED</h3>
+              <p>High-CRI diodes engineered for long reading sessions.</p>
+            </article>
+            <article class="light-card" role="listitem">
+              <svg width="32" height="32" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+                <rect x="6" y="10" width="20" height="14" rx="2" stroke="currentColor" stroke-width="1.5"/>
+                <path d="M11 10V8a5 5 0 0 1 10 0v2" stroke="currentColor" stroke-width="1.5"/>
+              </svg>
+              <h3>Desk-aware beam</h3>
+              <p>Focus mode pools light on the page; ambient lifts the whole room.</p>
+            </article>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="specs" class="section section--specs" aria-labelledby="specs-heading">
+      <div class="specs-wrap">
+        <div class="section__copy section__copy--center">
+          <p class="eyebrow">Specs</p>
+          <h2 id="specs-heading">Built for the long sit.</h2>
+        </div>
+        <div class="table-scroll" tabindex="0" role="region" aria-label="Product specifications">
+          <table class="specs-table">
+            <caption class="visually-hidden">LUMEN technical specifications</caption>
+            <tbody>
+              <tr>
+                <th scope="row">Height</th>
+                <td>42 cm (fully extended)</td>
+              </tr>
+              <tr>
+                <th scope="row">Base diameter</th>
+                <td>16 cm</td>
+              </tr>
+              <tr>
+                <th scope="row">Weight</th>
+                <td>1.8 kg</td>
+              </tr>
+              <tr>
+                <th scope="row">Power</th>
+                <td>12W LED · USB-C PD</td>
+              </tr>
+              <tr>
+                <th scope="row">Colour range</th>
+                <td>2700K – 6500K</td>
+              </tr>
+              <tr>
+                <th scope="row">CRI</th>
+                <td>≥ 95</td>
+              </tr>
+              <tr>
+                <th scope="row">Max brightness</th>
+                <td>800 lumens</td>
+              </tr>
+              <tr>
+                <th scope="row">Modes</th>
+                <td>Focus · Ambient</td>
+              </tr>
+              <tr>
+                <th scope="row">Finishes</th>
+                <td>Graphite · Sand · Sage</td>
+              </tr>
+              <tr>
+                <th scope="row">Warranty</th>
+                <td>3 years</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section id="preorder" class="section section--preorder" aria-labelledby="preorder-heading">
+      <div class="preorder">
+        <div class="preorder__copy">
+          <p class="eyebrow">Pre-order</p>
+          <h2 id="preorder-heading">Reserve your LUMEN.</h2>
+          <p>Ships in 6–8 weeks. Pay nothing today — we’ll email when your finish is ready.</p>
+          <p class="preorder__price"><span class="preorder__amount">$249</span> <span class="preorder__note">early-bird pricing</span></p>
+        </div>
+
+        <form class="form" id="preorder-form" novalidate>
+          <div class="form__row">
+            <label for="name">Full name</label>
+            <input type="text" id="name" name="name" autocomplete="name" required minlength="2" aria-describedby="name-error" />
+            <p class="form__error" id="name-error" role="alert" hidden></p>
+          </div>
+          <div class="form__row">
+            <label for="email">Email</label>
+            <input type="email" id="email" name="email" autocomplete="email" required aria-describedby="email-error" />
+            <p class="form__error" id="email-error" role="alert" hidden></p>
+          </div>
+          <div class="form__row">
+            <label for="finish-select">Preferred finish</label>
+            <select id="finish-select" name="finish" required aria-describedby="finish-error">
+              <option value="">Select a finish</option>
+              <option value="graphite">Graphite</option>
+              <option value="sand">Sand</option>
+              <option value="sage">Sage</option>
+            </select>
+            <p class="form__error" id="finish-error" role="alert" hidden></p>
+          </div>
+          <div class="form__row form__row--check">
+            <input type="checkbox" id="updates" name="updates" />
+            <label for="updates">Send me launch updates (optional)</label>
+          </div>
+          <button type="submit" class="btn btn--primary btn--block">Reserve my lamp</button>
+          <p class="form__success" id="form-success" role="status" hidden tabindex="-1">
+            You’re on the list. We’ll be in touch when LUMEN ships.
+          </p>
+        </form>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="site-footer__inner">
+      <p class="logo">LUMEN</p>
+      <p class="site-footer__legal">© 2026 LUMEN. A fictional product for demonstration.</p>
+    </div>
+  </footer>
+
+  <script src="https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js"></script>
+  <script src="main.js" defer></script>
+</body>
+</html>

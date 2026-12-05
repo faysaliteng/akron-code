@@ -1,0 +1,1406 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Playbook — Akron Code</title>
+<meta name="description" content="How to use Akron Code: a first-hour tutorial, how it picks a model or a team, everyday prompts with real time and token figures, the Environment panel, teams, maths, the IDE, the Browser Bot, settings, shortcuts, what things cost, and questions and answers.">
+<link rel="canonical" href="https://akroncode.dev/guide.html">
+<meta name="theme-color" content="#0b0c0b" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#fbfbf9" media="(prefers-color-scheme: light)">
+<meta name="color-scheme" content="dark light">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Akron Code">
+<meta property="og:title" content="The Akron Code playbook: a tutorial, every feature, and answers">
+<meta property="og:description" content="How to use Akron Code: a first-hour tutorial, how it picks a model or a team, everyday prompts with real time and token figures, the Environment panel, teams, maths, the IDE, the Browser Bot, settings, shortcuts, what things cost, and questions and answers.">
+<meta property="og:url" content="https://akroncode.dev/guide.html">
+<meta property="og:image" content="https://akroncode.dev/assets/og-image.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Akron Code — one desktop coding agent for every AI subscription you already pay for">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="The Akron Code playbook: a tutorial, every feature, and answers">
+<meta name="twitter:description" content="How to use Akron Code: a first-hour tutorial, how it picks a model or a team, everyday prompts with real time and token figures, the Environment panel, teams, maths, the IDE, the Browser Bot, settings, shortcuts, what things cost, and questions and answers.">
+<meta name="twitter:image" content="https://akroncode.dev/assets/og-image.png">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" href="/assets/logo-mark.svg" type="image/svg+xml">
+<link rel="icon" href="/assets/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&amp;family=JetBrains+Mono:wght@400;500;700&amp;display=swap">
+<script src="/assets/theme.js?v=5e7d8b6e86"></script>
+<link rel="stylesheet" href="/assets/site.css?v=74aedf0d1d">
+<script src="/assets/site.js?v=f343a20a75" defer></script>
+<script src="/assets/intercom.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+  <div class="container nav">
+    <a class="brand" href="/" aria-label="Akron Code home">
+      <img src="/assets/logo-mark-tight.svg" alt="" width="34" height="34">
+      <span class="wm">Akron <b>Code</b><i aria-hidden="true">_</i></span>
+    </a>
+    <nav aria-label="Main">
+      <ul class="nav-links" id="nav-links">
+        <li><a href="/#product">Product</a></li>
+        <li><a href="/teammates.html">Teammates</a></li>
+        <li><a href="/pricing.html">Pricing</a></li>
+        <li><a href="/research.html">Research</a></li>
+        <li><a href="/showcase.html">Showcase</a></li>
+        <li><a href="/guide.html" aria-current="page">Guide</a></li>
+        <li><a class="nav-ext" href="/readme" rel="noopener">Docs</a></li>
+        <li><a class="nav-ext" href="/changelog" rel="noopener">Changelog</a></li>
+        <li class="nav-mobile"><a href="/signin">Sign in</a></li>
+        <li class="nav-mobile"><a href="/signup?plan=monthly">Start free trial</a></li>
+      </ul>
+    </nav>
+    <div class="nav-cta">
+      <button class="theme-toggle" type="button" aria-label="Switch theme"><svg class="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2.5 12h2M19.5 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg><svg class="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg></button>
+      <a class="nav-signin" href="/signin">Sign in</a>
+      <a class="btn btn-secondary btn-sm" href="/signup?plan=monthly">Start free trial</a>
+      <a class="btn btn-primary btn-sm" href="/download">Download</a>
+      <button class="menu-toggle" type="button" aria-label="Menu" aria-expanded="false" aria-controls="nav-links"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4 8h16M4 16h16"/></svg></button>
+    </div>
+  </div>
+</header>
+<main id="main">
+<section class="doc-hero">
+  <div class="container">
+    <p class="label">Guide</p>
+    <!-- Item 112 (owner, 5 Dec: "complete tutorial and Q&A … full playbook"): the guide is the playbook. -->
+    <h1>The Akron Code playbook</h1>
+    <p class="meta">How to use each part of Akron Code, with prompts and what really happened when we ran them. Every number below comes from a real run on a MacBook (Apple silicon), Akron Code 1.7.17–1.7.22 on 2 December 2026 and 1.7.40 on the night of 2–3 December (sections 13 and 15–22), unless it says otherwise. &quot;Tokens&quot; means every model call of the turn added up, including prompt tokens read from cache; &quot;cost&quot; is the list-price estimate Akron shows (on a subscription your plan covers it). The tutorial in section 1, projects and teammates (sections 20 and 25), the settings and shortcut lists, the inbox and the bottom corners (sections 28 and 29) and the questions and answers at the end describe the app&#39;s own buttons and menus.</p>
+  </div>
+</section>
+<div class="container doc-layout">
+  <nav class="toc-side" aria-label="On this page">
+    <h2>On this page</h2>
+    <ol>
+      <li><a href="#your-first-hour-with-akron-code">1. Your first hour with Akron Code</a></li>
+      <li><a href="#how-akron-decides-who-does-the-work-the-brain">2. How Akron decides who does the work (the brain)</a></li>
+      <li><a href="#everyday-prompts-and-what-they-cost">3. Everyday prompts and what they cost</a></li>
+      <li><a href="#see-what-is-happening-the-environment-panel">4. See what is happening: the Environment panel</a></li>
+      <li><a href="#teams-swarm">5. Teams (Swarm)</a></li>
+      <li><a href="#maths-proofs-and-research">6. Maths, proofs and research</a></li>
+      <li><a href="#the-ide">7. The IDE</a></li>
+      <li><a href="#import-your-claude-code-conversations">8. Import your Claude Code conversations</a></li>
+      <li><a href="#showcase-builds">9. Showcase builds</a></li>
+      <li><a href="#cost-guide">10. Cost guide</a></li>
+      <li><a href="#when-something-looks-wrong">11. When something looks wrong</a></li>
+      <li><a href="#pictures-documents-charts-and-data-media-studio">12. Pictures, documents, charts and data (Media Studio)</a></li>
+      <li><a href="#the-in-app-browser">13. The in-app browser</a></li>
+      <li><a href="#akron-browser-bot-your-own-browser">14. Akron Browser Bot (your own browser)</a></li>
+      <li><a href="#artifacts">15. Artifacts</a></li>
+      <li><a href="#skills-and-plugins">16. Skills and plugins</a></li>
+      <li><a href="#mcp-connectors">17. MCP connectors</a></li>
+      <li><a href="#computer-use">18. Computer use</a></li>
+      <li><a href="#mission-control">19. Mission Control</a></li>
+      <li><a href="#projects">20. Projects</a></li>
+      <li><a href="#remote-control-your-phone">21. Remote Control (your phone)</a></li>
+      <li><a href="#automations">22. Automations</a></li>
+      <li><a href="#plans-free-pro-and-lifetime">23. Plans: Free, Pro and Lifetime</a></li>
+      <li><a href="#updates-and-security">24. Updates and security</a></li>
+      <li><a href="#teammates">25. Teammates</a></li>
+      <li><a href="#settings-at-a-glance">26. Settings at a glance</a></li>
+      <li><a href="#keyboard-shortcuts-and-commands">27. Keyboard shortcuts and commands</a></li>
+      <li><a href="#inbox-cmd-j-and-session-search">28. Inbox, Cmd+J and session search</a></li>
+      <li><a href="#the-bottom-corners-help-row-and-status-bar">29. The bottom corners: help row and status bar</a></li>
+      <li><a href="#questions-and-answers">30. Questions and answers</a></li>
+    </ol>
+  </nav>
+  <details class="toc-fold">
+    <summary>On this page <span class="toc-fold-n">30 sections</span></summary>
+    <ol>
+      <li><a href="#your-first-hour-with-akron-code">1. Your first hour with Akron Code</a></li>
+      <li><a href="#how-akron-decides-who-does-the-work-the-brain">2. How Akron decides who does the work (the brain)</a></li>
+      <li><a href="#everyday-prompts-and-what-they-cost">3. Everyday prompts and what they cost</a></li>
+      <li><a href="#see-what-is-happening-the-environment-panel">4. See what is happening: the Environment panel</a></li>
+      <li><a href="#teams-swarm">5. Teams (Swarm)</a></li>
+      <li><a href="#maths-proofs-and-research">6. Maths, proofs and research</a></li>
+      <li><a href="#the-ide">7. The IDE</a></li>
+      <li><a href="#import-your-claude-code-conversations">8. Import your Claude Code conversations</a></li>
+      <li><a href="#showcase-builds">9. Showcase builds</a></li>
+      <li><a href="#cost-guide">10. Cost guide</a></li>
+      <li><a href="#when-something-looks-wrong">11. When something looks wrong</a></li>
+      <li><a href="#pictures-documents-charts-and-data-media-studio">12. Pictures, documents, charts and data (Media Studio)</a></li>
+      <li><a href="#the-in-app-browser">13. The in-app browser</a></li>
+      <li><a href="#akron-browser-bot-your-own-browser">14. Akron Browser Bot (your own browser)</a></li>
+      <li><a href="#artifacts">15. Artifacts</a></li>
+      <li><a href="#skills-and-plugins">16. Skills and plugins</a></li>
+      <li><a href="#mcp-connectors">17. MCP connectors</a></li>
+      <li><a href="#computer-use">18. Computer use</a></li>
+      <li><a href="#mission-control">19. Mission Control</a></li>
+      <li><a href="#projects">20. Projects</a></li>
+      <li><a href="#remote-control-your-phone">21. Remote Control (your phone)</a></li>
+      <li><a href="#automations">22. Automations</a></li>
+      <li><a href="#plans-free-pro-and-lifetime">23. Plans: Free, Pro and Lifetime</a></li>
+      <li><a href="#updates-and-security">24. Updates and security</a></li>
+      <li><a href="#teammates">25. Teammates</a></li>
+      <li><a href="#settings-at-a-glance">26. Settings at a glance</a></li>
+      <li><a href="#keyboard-shortcuts-and-commands">27. Keyboard shortcuts and commands</a></li>
+      <li><a href="#inbox-cmd-j-and-session-search">28. Inbox, Cmd+J and session search</a></li>
+      <li><a href="#the-bottom-corners-help-row-and-status-bar">29. The bottom corners: help row and status bar</a></li>
+      <li><a href="#questions-and-answers">30. Questions and answers</a></li>
+    </ol>
+  </details>
+<div class="prose">
+<h2 id="your-first-hour-with-akron-code">1. Your first hour with Akron Code</h2>
+<p><a id="set-up"></a></p>
+<p>Follow these steps in order the first time. Each step says what to press and what you should see. You can stop after any step and come back later; nothing here is needed twice.</p>
+<h3>Install and sign in</h3>
+<ol>
+<li><strong>Install the app.</strong> Open akroncode.dev/download. The page offers the build for your computer and lists every other one: macOS on Apple silicon (a .dmg), Windows 10 and 11 on x64 or ARM64 (an installer, or a portable x64 build), and Linux on x64 or ARM64 (an AppImage or a .tar.gz). On macOS, open the .dmg and drag Akron Code to Applications. On Windows, run the installer. On Linux, make the AppImage executable, then run it. Node.js, Git, Python and the core language servers ship inside the app, so a new computer needs nothing else. If your system warns you the first time you open it, see <a href="#questions-and-answers">Questions and answers</a>.</li>
+<li><strong>Create your account and sign in.</strong> The first window is <strong>Sign in to Akron Code</strong>. If you are new, press <strong>Create an account</strong>: akroncode.dev opens, and when you confirm your email your 30-day trial with every feature starts, with no card. Back in the app, type your email and password and press <strong>Sign in</strong>, or press <strong>Email me a code instead</strong> and type the 6-digit code from the email. If your account uses two-factor sign-in, an <strong>Authenticator code</strong> box appears as well. You stay signed in on this computer until you sign out. What each plan includes after the trial is under <a href="#plans-free-pro-and-lifetime">Plans</a>.</li>
+</ol>
+<p><a id="system-requirements"></a></p>
+<h3>System requirements</h3>
+<p>We measured these on a Mac with Apple M4 on 5 December 2026. A working Akron window with two agents attached used about 1.6 GB of memory and about a third of one processor core, and the installed app takes about 1.3 GB, plus 50 to 610 MB for each agent CLI the first time you use it (2.4 GB for all eight). Every reading and how it was taken is in <code>docs/SYSTEM-REQUIREMENTS.md</code> in the source.</p>
+<div class="tbl"><table>
+<thead>
+<tr>
+<th></th>
+<th>Minimum</th>
+<th>Recommended</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Memory</td>
+<td>8 GB</td>
+<td>16 GB or more, for teams, the IDE and Computer Use</td>
+</tr>
+<tr>
+<td>Free disk</td>
+<td>6 GB to install, then keep 2 GB free</td>
+<td>10 GB or more</td>
+</tr>
+<tr>
+<td>Processor</td>
+<td>64-bit, 4 cores</td>
+<td>8 cores or more</td>
+</tr>
+<tr>
+<td>macOS</td>
+<td>macOS 12 or later on Apple silicon (M1 or later)</td>
+<td>the latest macOS</td>
+</tr>
+<tr>
+<td>Windows</td>
+<td>Windows 10 or 11, x64 or ARM64</td>
+<td>Windows 11</td>
+</tr>
+<tr>
+<td>Linux</td>
+<td>64-bit, x64 or ARM64: Ubuntu 22.04, Debian 12, Fedora 38 or later</td>
+<td>a current long-term release</td>
+</tr>
+<tr>
+<td>Phone (Akron Remote)</td>
+<td>Android 7.0 or iPhone with iOS 15</td>
+<td>a current Android or iOS</td>
+</tr>
+</tbody></table></div>
+<p>If your computer is below a minimum, Akron shows one notice a few seconds after it opens, saying which part is low. It still runs, but it may be slow. Local models (Ollama, LM Studio) need far more memory than Akron itself; check that tool&#39;s own requirements.</p>
+<h3>Set up Akron (five short steps)</h3>
+<p>After you sign in, <strong>Set up Akron</strong> opens, with &quot;1 of 5&quot; at the top. Every step has <strong>Set up later</strong>, your choices are saved after each step, and you can open it again from the account menu (bottom left) → <strong>Set up Akron again</strong>.</p>
+<ol start="3">
+<li><strong>How do you like to work?</strong> Pick <strong>Chat</strong> (recommended: Akron&#39;s own chat with the model menu, Swarm, review and the Environment panel) or <strong>Terminal</strong> (each agent&#39;s own command-line screen, started in the chat&#39;s folder). Press <strong>Continue</strong>. You can change this later in Settings → General, or for one chat from its menu.</li>
+<li><strong>Your default agent.</strong> You see a tile for <strong>Auto</strong>, <strong>Claude Code</strong>, <strong>Codex</strong>, <strong>Gemini / Antigravity</strong>, <strong>Grok</strong>, <strong>Kimi Code</strong>, <strong>GitHub Copilot</strong>, <strong>Cursor Agent</strong>, <strong>OpenCode</strong> and <strong>Free models</strong>. Each tile says <strong>Ready</strong>, <strong>Not signed in</strong>, <strong>Installing…</strong> or <strong>Not available on this computer</strong>: Akron downloads these CLIs itself and keeps them up to date. Press <strong>Sign in</strong> on a tile and the vendor&#39;s own sign-in page opens in your browser. For Claude, approve in the browser; if the page shows a code with a # in the middle, paste it into the box that appears. The tile turns <strong>Ready</strong>. Pick the agent new chats start with and press <strong>Continue</strong>. An agent that is not signed in cannot be the default yet; Auto and Free models are always ready.</li>
+<li><strong>How much may agents do without asking?</strong> Pick <strong>Ask first</strong> (they ask before every action), <strong>Automatic</strong> (recommended: they work without stopping, and your rules in Settings → Permissions &amp; Privacy can still block or ask about a command), <strong>Edits only</strong> (file edits run, every command asks) or <strong>Full access</strong> (no questions; use it only in projects you trust). Plan mode is separate: switch any chat to <strong>Plan</strong> and the agent only reads and proposes a plan.</li>
+<li><strong>Look and layout.</strong> Choose a colour mode (<strong>System</strong>, <strong>Dark</strong> or <strong>Light</strong>), a look (Akron, Graphite, Nord, Catppuccin, Solarized, Gruvbox, Dracula or Tokyo Night) and a layout: <strong>Classic</strong> (sidebar, chat and the Environment panel), <strong>Focus</strong> (just the chat), <strong>Terminal-first</strong> (a terminal beside the chat) or <strong>IDE</strong> (files, editor and terminal, with the agent alongside). The look changes while you choose; <strong>Set up later</strong> puts back what you had. Looks added by Orca plugins appear in the same grid (<a href="#skills-and-plugins">Skills and plugins</a>). The same picker is in Settings → Appearance → <strong>Look and layout</strong>, with <strong>Reset to default</strong>.</li>
+<li><strong>Tell me when.</strong> Tick when you want a notification and a sound: an agent finishes, an agent needs your approval, an agent asks you a question, or a run fails. <strong>Play a test</strong> plays each sound. Press <strong>Finish</strong>, or <strong>Finish and take the tour</strong> for a short walk through the app.</li>
+</ol>
+<h3>Connect your models</h3>
+<ol start="8">
+<li><strong>Sign in to your other subscriptions.</strong> Open Settings (⌘, on macOS, Ctrl+, on Windows and Linux) → <strong>Models &amp; Accounts</strong>. The <strong>Accounts</strong> card has a row for Claude, ChatGPT / Codex, Google Gemini / Antigravity, Grok, Kimi Code, Z.ai (GLM Coding Plan), GitHub Copilot and Cursor. Press <strong>Sign in</strong> on a row (it reads <strong>Reconnect</strong> once the row has an account). A sign-in box shows what the vendor&#39;s CLI is doing, with <strong>Open Login Link</strong> and <strong>Copy Terminal Command</strong> in case the browser does not open; providers that sign in with a device code (Kimi, Copilot) show a one-time code to type on their page. Copilot also accepts a fine-grained GitHub token with the Copilot Requests permission, and Z.ai takes its Coding Plan key. The first Cursor sign-in downloads the Cursor Agent CLI (about 175 MB). When it works you see &quot;Authentication complete — models refreshed.&quot;, the account with a green dot, and its plan usage under it. <strong>Switch account</strong> signs out so you can sign in with another account.</li>
+<li><strong>Add API keys (optional).</strong> Open the model menu (the model pill at the message box) and find <strong>Unconfigured API Presets</strong> (if a line says they are hidden, press <strong>Show</strong>). Press one, for example OpenAI or DeepSeek: Settings opens with that preset ready. Paste the key and press <strong>Save key &amp; use</strong>; your current model stays active until you save. The same presets, and fields for any other OpenAI-compatible service (Base URL, API Key, Model), are in Settings → Models &amp; Accounts → <strong>LLM Provider (OpenAI-compatible)</strong>. Keys are stored encrypted on your computer and sent only to that provider.</li>
+<li><strong>Use a local model (optional).</strong> If Ollama is installed, press <strong>Connect Ollama (local)</strong> in the model menu, or <strong>Connect</strong> in the Ollama box in Settings → Models &amp; Accounts. Akron starts <code>ollama serve</code> and lists the models you have installed; press one to use it. LM Studio has a preset in the same list.</li>
+<li><strong>Use free models (optional).</strong> Akron ships a free model router, FreeLLMAPI, that runs on your computer at <code>127.0.0.1:3001</code>. It sends each request to the free tier of a provider such as Groq, Google Gemini, NVIDIA NIM, Cohere or OpenRouter, and moves to the next one when a provider is rate-limited. Pick <strong>Free models</strong> in setup or <strong>FreeLLMAPI (local router)</strong> in the model menu. Add free keys in the <strong>FreeLLMAPI</strong> card in Settings → Models &amp; Accounts: press <strong>Auto-Setup Free Keys with Akron Web Bot</strong>, pick a provider (its sign-up page opens), create a key there, paste it and press <strong>Save &amp; Wire Key</strong>. The keys are kept in <code>~/.autobot/freellm.json</code>. Free models are slower and less capable than the paid ones.</li>
+</ol>
+<h3>Work in a project</h3>
+<ol start="12">
+<li><strong>Open your project folder.</strong> Press <strong>New chat</strong> in the sidebar. The folder bar at the message box shows the chat&#39;s folder (for example <code>~/shop</code>) with <strong>Change</strong> and <strong>Clone…</strong>. Press <strong>Change</strong> and pick your project, or <strong>Clone…</strong> to clone a repository from GitHub, GitLab or any git host. Each chat keeps its own folder, browser tabs and IDE. To keep a list of the folders you work in, use <a href="#projects">Projects</a>.</li>
+<li><strong>Send your first message in Auto.</strong> In the model menu, under <strong>Orchestrator &amp; Routing mode</strong>, pick <strong>Auto</strong>. For a first look that changes nothing, switch <strong>Build</strong> to <strong>Plan</strong> at the top of the message box (or press ⇧Tab). Type a request that names the folder or files, for example &quot;Tell me what this project does, its three most important files and how to run its tests,&quot; and press Enter (Shift+Enter adds a line). You see each step as the agent works and, under the reply, how long it took, the tokens and which model answered. While it works, Enter queues your next message for after this turn, and ⌘Enter (Ctrl+Enter) tells the running agent now. On Pro, Auto picks the model with Akron&#39;s routing model; during the trial, add a routing key as described in <a href="#how-akron-decides-who-does-the-work-the-brain">the brain</a>, or Auto uses its built-in rules and says so once, with an <strong>Add a key</strong> button. On Free, Auto is locked and you pick the model yourself.</li>
+<li><strong>Read the Environment panel.</strong> Press the panel button at the top right of the chat. <strong>Now running</strong> shows the model, the provider (for example &quot;Claude subscription · Claude Code CLI&quot;), the plan Akron chose for this message, tokens in and out, the cost at list price (&quot;in your plan&quot; on a subscription) and the time; when the turn ends it becomes <strong>Last run</strong>. The panel also has the context bar, the <strong>Remote Control</strong> switch and your plan usage. What each part means is in <a href="#see-what-is-happening-the-environment-panel">the Environment panel</a>.</li>
+<li><strong>Make a change and review it.</strong> Switch back to <strong>Build</strong> and ask for a small change, for example &quot;Add a --verbose flag to the command-line tool and a test for it, then run the tests.&quot; Depending on the permission mode, an Allow card may ask first: <strong>1 Yes, allow this time</strong>, <strong>2 Yes, and always allow in this conversation</strong>, <strong>3 Yes, and always allow</strong>, or <strong>4 No</strong> with a box to tell the agent what to do instead. When the reply has changed files, a bar under it reads, for example, &quot;2 files changed +14 −1&quot;, with <strong>Checkpoint</strong>, <strong>Rewind</strong> and <strong>Review</strong>. <strong>Review</strong> (⇧⌘D) opens every change side by side: use <strong>Add inline comment</strong> on a line and type your note, then press <strong>Send 2 notes to the agent</strong> (the button counts your notes); every note goes to the agent in one message with its file and line. <strong>Rewind</strong> puts the files back as they were before that turn. Commits and pushes happen only when you ask for them.</li>
+<li><strong>Watch the terminal and run the tests.</strong> The terminal button above the chat opens the chat&#39;s Terminal panel. <strong>Agents</strong> shows each agent&#39;s commands (<code>$ npm test</code>) and their output as they come; <strong>Your terminal</strong> is a terminal of your own in the chat&#39;s folder. Ask &quot;Run the tests and summarize any failures&quot;: the agent runs the project&#39;s own test command and reports what passed and what failed. <a href="#teams-swarm">Teams</a> describes the panel during a team run.</li>
+<li><strong>Open the IDE.</strong> Press <strong>IDE</strong> at the top (⇧⌘E, or Ctrl+Shift+E on Windows and Linux). You see the project&#39;s files, the editor, the terminal (⌘J) and the agent docked at the side (⌘B); ⌘P opens a file by name. Press <strong>Agent</strong> to go back. Language servers, the debugger and editor AI are part of Pro and Lifetime (and the trial). More in <a href="#the-ide">The IDE</a> and <a href="#keyboard-shortcuts-and-commands">Keyboard shortcuts</a>.</li>
+</ol>
+<h3>Take it further</h3>
+<ol start="18">
+<li><strong>Let the agent use your own browser (optional).</strong> For pages that need your sign-in, install the Akron Browser Bot in Chrome, Brave or Edge from Settings → <strong>Browser Extension</strong>. The steps are in <a href="#akron-browser-bot-your-own-browser">Akron Browser Bot</a>.</li>
+<li><strong>Pair your phone.</strong> In the Environment panel, turn on <strong>Remote Control</strong>. On your phone, open akroncode.dev/remote and sign in with the same account, choose this computer, and allow it on the computer when both show the same 6-digit code. You can also scan the QR code in Settings → <strong>Server &amp; Pairing</strong>. Your chats now show on the phone as they happen; they still run on this computer. More in <a href="#remote-control-your-phone">Remote Control</a>.</li>
+<li><strong>Keep track of many chats.</strong> When a chat finishes or needs you while you are in another one, the <strong>Inbox</strong> button at the top right (beside the notification bell) shows a count; press it and click an entry to open that chat. Press ⌘J (Ctrl+J) in the Agent view to jump to any chat, branch, pull request or local port by typing a few letters, or to find an old session by its words. The bar along the bottom of the window shows your plan usage, keep awake, memory, dev servers and updates. All of this is in <a href="#inbox-cmd-j-and-session-search">Inbox, Cmd+J and session search</a> and <a href="#the-bottom-corners-help-row-and-status-bar">The bottom corners</a>.</li>
+</ol>
+<h2 id="how-akron-decides-who-does-the-work-the-brain">2. How Akron decides who does the work (the brain)</h2>
+<p>For every message Akron picks one plan and shows it under &quot;Now running → Plan&quot; in the Environment panel:</p>
+<div class="tbl"><table>
+<thead>
+<tr>
+<th>Plan</th>
+<th>When</th>
+<th>Example</th>
+<th>Measured</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Quick reply</td>
+<td>greetings, thanks</td>
+<td>&quot;hi&quot;</td>
+<td>built-in answer, 0 tokens</td>
+</tr>
+<tr>
+<td>One fast model</td>
+<td>a short question with nothing to do on the computer</td>
+<td>&quot;What is 17 × 23?&quot;</td>
+<td>Claude Haiku, 3 s, 2.0K tokens</td>
+</tr>
+<tr>
+<td>One coding model (lean solo)</td>
+<td>ordinary builds and fixes</td>
+<td>&quot;In ~/x write cubes.py that prints the cubes of 1 to 10, run it, and tell me their sum.&quot;</td>
+<td>Opus 5.5, 15 s, 59K tokens, ≈ $0.60 list</td>
+</tr>
+<tr>
+<td>One strong reasoning model</td>
+<td>maths, proofs, open problems, research</td>
+<td>&quot;Prove or disprove the Collatz conjecture.&quot;</td>
+<td>Opus 5.5 high thinking, 37 s, 19.7K tokens, an honest &quot;open problem&quot; answer with sources</td>
+</tr>
+<tr>
+<td>A team</td>
+<td>a real multi-part build with Swarm on, or when you ask</td>
+<td>&quot;Build a todo app: 1. Express REST API with JWT auth 2. React frontend 3. Jest and Playwright tests 4. Dockerfile&quot;</td>
+<td>Supervisor + workers in parallel</td>
+</tr>
+</tbody></table></div>
+<p>A page in a few named files stays with one coder however long the brief is: workers cannot wait for each other&#39;s class names. Asking for a team anyway works (&quot;Use a team of parallel agents for this…&quot;).</p>
+<p><strong>Akron Tiny checks the plan.</strong> After the rules choose, Akron Tiny may change the plan when it is sure. Tiny is a small router that learned from 200 checked requests, plus your own turns if you turned recording on. The chat line then says so, for example &quot;Akron Tiny: requests like this one did best with a coding model (96% sure; the rules said a fast model)&quot;. It moves a request to a stronger plan only when it is at least 85% sure, and to a cheaper one at 90%. It never removes a team you asked for and never overrides the reasoning model for maths. Measured on 54 new requests: the rules alone chose right 27 times, the rules with Tiny 40 times. Tiny changed 13 plans and none was wrong. It trains on your computer in about a second, with no GPU and nothing sent anywhere. To turn it off, start Akron with <code>AKRON_TINY_ACT=0</code>.</p>
+<p><strong>Who picks the model in Auto.</strong> On Pro, Akron&#39;s own routing model (DeepSeek V4 Flash on akroncode.dev) reads the first 1,200 characters of your message and picks the model; nothing is stored. Akron&#39;s routing model is only for paid Pro plans (monthly, quarterly or yearly, and Lifetime with Pro time on top). During the trial and on Lifetime alone, Auto and <strong>Pick best models</strong> use a key of your own instead: add an OpenRouter or DeepSeek key, use FreeLLMAPI, or pick a model you are signed in to, in Settings → Orchestrator &amp; Swarm → <strong>Auto-Switch Brain</strong>. Without one, Auto uses its built-in rules and says so once, with an <strong>Add a key</strong> button that opens that card; Pick best models uses its built-in ranking. The turn always goes ahead. On Free, Auto is locked: you pick the model yourself.</p>
+<h3>Choose a mode in the model menu</h3>
+<p>Press the model pill at the message box. The menu lists, from the top: <strong>Orchestrator &amp; Routing mode</strong> (the mode buttons, <strong>Auto</strong> and the <strong>Orchestrator</strong> box), <strong>Pinned Favorites</strong> (once you pin a model), <strong>Subscription CLIs &amp; Coding Plans</strong>, <strong>Configured API &amp; Local Endpoints</strong>, and the <strong>Unconfigured API Presets</strong>. <strong>Sync CLIs</strong> at the bottom refreshes the sign-ins; <strong>Manage providers…</strong> opens Settings.</p>
+<div class="tbl"><table>
+<thead>
+<tr>
+<th>Mode</th>
+<th>How you pick it</th>
+<th>What happens</th>
+<th>Good for</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Auto</td>
+<td><strong>Auto</strong></td>
+<td>The brain above picks one model per message from the ones you are signed in to</td>
+<td>most work</td>
+</tr>
+<tr>
+<td>One model</td>
+<td>any model under Subscription CLIs or Configured endpoints</td>
+<td>every turn uses that model until you pick another</td>
+<td>when you want one exact model</td>
+</tr>
+<tr>
+<td>Orchestrator</td>
+<td>the <strong>Orchestrator</strong> box: <strong>Activate Orchestrator (Use Selected Model as Supervisor)</strong>, or a model listed there</td>
+<td>a Supervisor model plans and checks the work while models from your pool do the steps; when one hits a limit, the next one in the pool takes over</td>
+<td>changes across many files</td>
+</tr>
+<tr>
+<td>Auto Orchestrator</td>
+<td>the <strong>Auto Orchestrator</strong> button</td>
+<td>the Orchestrator with a strong model from your pool as Supervisor, Swarm off</td>
+<td>the same, without choosing the Supervisor</td>
+</tr>
+<tr>
+<td>Gemini 4 Orchestrator</td>
+<td>its button</td>
+<td>Antigravity&#39;s Gemini orchestrator model as Supervisor, Swarm on</td>
+<td>Antigravity subscribers</td>
+</tr>
+<tr>
+<td>Swarm</td>
+<td><strong>Swarm Parallel Mode</strong>, or the <strong>Swarm</strong> switch in the message box with any mode</td>
+<td>a Supervisor and parallel workers, each in its own git worktree</td>
+<td>big builds with independent parts (<a href="#teams-swarm">Teams</a>)</td>
+</tr>
+<tr>
+<td>Free models</td>
+<td><strong>FreeLLMAPI (local router)</strong> under Configured endpoints, or <strong>Free models</strong> in setup</td>
+<td>the free router on your computer answers (<a href="#your-first-hour-with-akron-code">step 11</a>)</td>
+<td>working without a subscription</td>
+</tr>
+</tbody></table></div>
+<p><strong>The Orchestrator&#39;s pool.</strong> The Orchestrator uses the models ticked in Settings → Orchestrator &amp; Swarm → <strong>Orchestrator Mode (multi-key failover)</strong>. Tick the models it may use and give each a tier: small for quick work, heavy for implementation, critical for the Supervisor. <strong>Pick best models (live test)</strong> fills the list for you by testing the models you have. If nothing is ticked yet, <strong>Activate Orchestrator</strong> and the presets below open this page with a note asking you to tick a model.</p>
+<p><strong>One-click presets.</strong> An empty chat shows a quick-setup bar with four presets: <strong>Smart Auto</strong> (Auto, Swarm off), <strong>Lead + Builder</strong> and <strong>Full AI Team</strong> (the Orchestrator with Swarm on; Full AI Team is meant for whole apps and audits) and <strong>Single Model</strong> (the model in the pill, Orchestrator and Swarm off). The first three also set the permission mode to Auto. <strong>Tour</strong> and <strong>Guide</strong> open the in-app tutorial; <code>/tutorial</code> does the same.</p>
+<p><strong>Next to the model pill.</strong> <strong>Thinking</strong> sets how much the model thinks (Auto, or a level from Minimal to XHigh where the model supports it; N/A where it does not). <strong>Build / Plan</strong> switches between making changes and read-only planning (⇧Tab). The permission menu picks <strong>Auto</strong>, <strong>Manual</strong> (ask before every change), <strong>Accept edits</strong> (edits run, commands ask), <strong>Plan</strong> or <strong>Bypass permissions</strong>; with the menu open, 1 to 5 picks one.</p>
+<p><strong>A routing key from the menu.</strong> On the trial and on Lifetime without Pro time, the Auto section of the model menu shows <strong>Use a routing key</strong> until you have one. It opens Settings → Orchestrator &amp; Swarm at the <strong>Auto-Switch Brain</strong> card. On Free the same place shows <strong>Upgrade to Pro or Lifetime</strong>.</p>
+<h3>OpenCode in the chat</h3>
+<p>OpenCode works in Akron&#39;s chat as well as in the Terminal view. It uses the model providers you connected in OpenCode itself, and Akron never sees those keys.</p>
+<ol>
+<li>Connect at least one provider in OpenCode: run <code>opencode auth login</code> (the easiest place is a Terminal chat with OpenCode). Akron&#39;s sign-in box for OpenCode shows the same command.</li>
+<li>Press <strong>Sync CLIs</strong> at the bottom of the model menu. The OpenCode rows, marked <strong>CLI · OpenCode</strong>, list every model <code>opencode models</code> offers for your providers, plus <strong>OpenCode default model</strong> (whatever you set as default in OpenCode).</li>
+<li>Pick one and send your message. The answer, the thinking and every tool call stream into the chat with token and cost counts. A follow-up continues the same OpenCode session, so only the new message is sent.</li>
+</ol>
+<p>The permission menu still applies. <strong>Plan</strong> runs OpenCode&#39;s own read-only plan agent. <strong>Manual</strong> keeps OpenCode&#39;s own rules, and anything OpenCode would ask about is refused, because a chat run cannot stop to ask. The other modes let OpenCode go ahead with whatever its rules do not deny. <strong>Stop</strong> ends the run and leaves nothing running in the background.</p>
+<h2 id="everyday-prompts-and-what-they-cost">3. Everyday prompts and what they cost</h2>
+<div class="tbl"><table>
+<thead>
+<tr>
+<th>Prompt</th>
+<th>What Akron did</th>
+<th>Time</th>
+<th>Tokens</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>&quot;In the folder ~/akron-showcase/panel-test, write squares.py that prints the squares of 1 to 10, run it, and tell me their sum.&quot;</td>
+<td>wrote the file, ran it, answered 385</td>
+<td>13 s</td>
+<td>176K before 1.7.19 → 59K for the same kind of job after</td>
+</tr>
+<tr>
+<td>&quot;Write fib.py that prints the first 20 Fibonacci numbers, run it, and tell me the 20th number.&quot; (benchmark through the same CLI)</td>
+<td>full instructions 71.7K → lean solo 22.2K</td>
+<td>6–8 s</td>
+<td>Cursor on Auto: ~41K</td>
+</tr>
+<tr>
+<td>&quot;Create a tiny Node HTTP server in server.js with GET /health, a node:test test, run it&quot;</td>
+<td>server.js + server.test.js, test passing</td>
+<td>12 s</td>
+<td>full 73.8K → solo 24.5K</td>
+</tr>
+<tr>
+<td>&quot;In the folder ~/…/bakery, make a small responsive landing page for a bakery: index.html, then style.css&quot;</td>
+<td>wrote both files, checked desktop and phone with <code>verify_ui</code> and the in-app browser</td>
+<td>~40 s</td>
+<td>the side browser reloaded itself when style.css landed</td>
+</tr>
+</tbody></table></div>
+<p>Tips that save tokens:</p>
+<ul>
+<li>Name the folder and the files. A one-page job in named files stays with one coder.</li>
+<li>Ask for a check you want (&quot;run it&quot;, &quot;open it on a phone size&quot;): Akron verifies before it says done anyway, but a named check is done first.</li>
+<li>Long screenshot-heavy work is what costs most (the model re-reads its images). For a quick look use <code>verify_ui</code> (a cheap vision model returns a verdict, not pictures).</li>
+</ul>
+<h2 id="see-what-is-happening-the-environment-panel">4. See what is happening: the Environment panel</h2>
+<p>Open it with the panel button at the top right of a chat.</p>
+<ul>
+<li><strong>Now running</strong>: model, provider (for example &quot;Claude subscription · Claude Code CLI&quot; or &quot;Google Antigravity · agy CLI&quot;), the brain&#39;s plan, tokens in (how many from cache) and out, cost at list price (&quot;in your plan&quot; on a subscription), time. Afterwards it shows <strong>Last run</strong>.</li>
+<li><strong>Context bar</strong>: what the current step&#39;s prompt is made of (instructions, project memory, skills, folder and identity, tool definitions, conversation) in one coloured bar; hover for sizes.</li>
+<li><strong>Context %</strong>: the last model call&#39;s prompt against the model&#39;s window. It is measured, not estimated; Akron compacts automatically only on measured figures.</li>
+<li><strong>Cache timer</strong> (in the message box, beside the context ring): on a Claude or OpenAI model, a small clock such as &quot;4:32&quot; counts down after each reply. Claude and OpenAI keep the start of the chat cached for about five minutes after each call; send the next message before the clock runs out and that part is read from the cache at a fraction of the price. Hover it for the details. It hides while a turn runs and when the time is up.</li>
+<li><strong>Long chats on Claude Code or Codex</strong>: the CLI&#39;s own session is compacted at 70% of the model&#39;s window. Codex is asked to compact its thread between turns; Claude Code compacts as the next request starts. A notice in the chat says so, the chat&#39;s earlier turns are saved word for word in <code>~/.autobot/transcripts/&lt;chat&gt;/compaction/</code>, and the model is told that path on its next turn. Pictures you paste reach these CLIs as files (saved once per chat in <code>~/.autobot/attachments/&lt;chat&gt;/</code>), so a picture is not sent again on every turn.</li>
+<li><strong>Team</strong>: during a team run, one card per worker with its model, its tokens counting up while it works (1.7.22), its tool steps and time, and what it is doing right now.</li>
+<li><strong>In the chat</strong>: <code>/context</code> prints the same measured context figure and the model that ran; <code>/usage</code> (or <code>/cost</code>) prints this conversation&#39;s last run with tokens, model calls and the list-price cost.</li>
+</ul>
+<h2 id="teams-swarm">5. Teams (Swarm)</h2>
+<p>Turn Swarm on with the ON chip under the message box. Real run, the ORBITAL 3D site brief with &quot;Use a team of parallel agents&quot;: the Supervisor planned in 44 s (one turn, no tools, empty folder), three workers built index.html (Gemini 4), main.js (Claude Fable) and style.css (Claude Sonnet) in parallel, and the Supervisor reviewed in Akron&#39;s browser: 12 min 49 s, 4.3M tokens. The same brief with one coder: 15 min 3 s, 3.6M tokens, 19 of 19 interaction tests passed. Use a team for independent parts (API + frontend + tests), not for one page.</p>
+<p>A team build that fits: &quot;Build a clinic management web app with patient records, appointment booking with double-booking checks, a doctor dashboard, a REST API with role-based access, an SQLite database with migrations, seed data, and Jest plus Supertest tests for every endpoint, then start it on port 3003.&quot; On 1.7.22 the Supervisor (Opus 5.5) planned four workers (backend, REST routers, frontend, tests) on Claude Fable, Claude Sonnet and Gemini, two of them moved to another model by themselves when a provider failed, and the Supervisor then signed in to the finished app in Akron&#39;s browser as the doctor and the receptionist and compared each screen with the API: <strong>8 min 22 s, 3.84M tokens, 105 of 105 tests, 3,841 lines</strong> (video and screens at <a href="/showcase.html#team-clinic">akroncode.dev/showcase.html#team-clinic</a>). The same prompt took 11 min 35 s and 6.3M tokens on 1.7.19. A run in between passed its 97 tests but its dashboard showed zeros (the frontend and backend spelled the field names differently); since then the plan gives every worker one written API contract and the review looks at the screens.</p>
+<p>You stay in charge: type &quot;stop&quot; or &quot;give me what you have&quot; while a team works and every worker stops; the Supervisor answers from what is done.</p>
+<p><strong>Watch each agent in its own terminal.</strong> The terminal button above the chat opens the chat&#39;s Terminal panel on <strong>Agents</strong>: one live terminal for the chat&#39;s agent, one for the Supervisor and one for each worker, showing each one&#39;s task, every command it runs (<code>$ npm test</code>) and that command&#39;s output as it comes, its other steps (<code>› Read src/app.js</code>), failures in red, and how it ended. The chat and these terminals show the same work. Type in the box under a worker&#39;s terminal to tell that worker only: it reads the note at its next step, its card in the chat shows it, and the Supervisor&#39;s answer takes it in. The box under the chat&#39;s own agent sends a message to it. When Claude Code splits a job with its own Agent tool, each of its helpers gets a card and terminal too, from the moment it starts; they take no notes of their own, so tell the chat&#39;s agent instead. Agents of earlier turns (an earlier team run, earlier helpers) fold under <strong>Earlier in this chat</strong> at the end of the panel, and each new team run starts on clean terminals. <strong>Your terminal</strong> is a terminal of your own in the chat&#39;s folder, running the chat&#39;s agent; it keeps running when you switch back to Agents.</p>
+<p>Every part of a team run is also a tracked task on the &quot;swarm&quot; board: its worker owns it, its card in Mission Control shows its number (#1, #2), and when the worker finishes the task keeps what it reported (files, checks, blockers). A part that fails goes back to To do.</p>
+<p><strong>Best-of-N.</strong> <code>/best-of-n &lt;task&gt;</code> (or <code>/best-of-n 2 &lt;task&gt;</code> … <code>/best-of-n 4 &lt;task&gt;</code>) works with any model, Claude Code and the other subscriptions included. Two to four models, from different vendors where you have them, each do the whole task in their own git worktree. Akron runs the project&#39;s own tests in every candidate&#39;s worktree (<code>npm test</code>, pytest or unittest, <code>go test</code>, <code>cargo test</code> or <code>make test</code>), and a judge from a vendor none of them use reads every diff with those results and picks one with its reasons; the summary lists each candidate&#39;s test result. Asking in words works too (&quot;Use best-of-n with three models: add a dark mode toggle&quot;). Nothing reaches your folder until you send <code>/best-of-n apply winner</code> (or c1 … c4): that candidate&#39;s changes land uncommitted, the others&#39; worktrees are removed and their branches kept. Real run, 3 Dec, a slugify function in a small repo: Claude Opus 5.5 and Gemini 4 Neon High both passed the test; the judge, Grok 4.7, ran it in both worktrees and picked Gemini&#39;s because it strips every combining accent, not just the common ones. It needs a git repository.</p>
+<p><strong>Sub-agent models.</strong> Settings → Orchestrator &amp; Swarm → Sub-agent models picks Fast, Strong, Inherit or Off for Explore, Plan, Bash, the verifier and the code reviewer (the reviewer only reads). Claude Code chats get Akron&#39;s code reviewer and verifier too, with the models you picked.</p>
+<h2 id="maths-proofs-and-research">6. Maths, proofs and research</h2>
+<p>Ask plainly (&quot;Prove that there are infinitely many primes of the form 4k+3&quot;). Akron uses one strong reasoning model at high thinking with short instructions, shell and web search. Answers render maths (√, fractions, LaTeX) and separate what is proven from what is believed or open. Measured: Collatz 37 s / 19.7K tokens; a forced team on the same question had taken 44 minutes and 2.3M tokens without an answer.</p>
+<h2 id="the-ide">7. The IDE</h2>
+<p>Switch with Agent / IDE at the top. Python, TypeScript and other language servers ship with the app: open a .py file and Pyright reports problems at once (measured: two errors underlined in a small file, from the app&#39;s own copy). Right-click → Go to Definition jumps across files; ⌘-click does the same. The agent sees the IDE terminal and debugger. A file link in the agent&#39;s answer in the IDE (for example <code>report.js</code>, line 2) opens that file in the editor at that line. The IDE&#39;s own keys (open a file, go to a symbol, the terminal, inline AI edit) are in <a href="#keyboard-shortcuts-and-commands">Keyboard shortcuts</a>.</p>
+<h2 id="import-your-claude-code-conversations">8. Import your Claude Code conversations</h2>
+<p>An empty chat shows &quot;Import your Claude Code conversations — N sessions on this computer&quot; when Claude Code sessions exist. Import brings them into Recents with their turns, tool steps and their own project folder; a follow-up continues them in Akron (measured: Sonnet 5.5 answered a follow-up on a 52-turn session in 4 s). Importing again updates the same chat when the session changed. Also in Settings → Import &amp; Migrate. Claude Code&#39;s files are never changed; very large sessions keep their latest 300 messages. Sessions Akron itself ran through the Claude CLI (team workers, best-of-N candidates) are not offered, and a chat is titled by the first thing you typed.</p>
+<h2 id="showcase-builds">9. Showcase builds</h2>
+<p>The same 3D website brief built by Akron Code, Claude Code, Google Antigravity and Cursor, with full pages and source: <a href="/showcase.html">akroncode.dev/showcase.html</a>.</p>
+<h2 id="cost-guide">10. Cost guide</h2>
+<ul>
+<li><strong>Subscriptions</strong> (Claude, ChatGPT, Gemini…): you pay your plan; Akron shows what the same tokens would cost at list price so you can compare models and plans.</li>
+<li><strong>API keys</strong>: the list price is close to the bill. Cached prompt tokens are priced at about a tenth of the input rate (cache writes 1.25×), as providers bill them.</li>
+<li><strong>API keys since 1.7.38</strong>: the main agent sends a small core of tools and finds the rest when a task needs one. Seen in the app on the same request: 128 tool definitions and 98,307 characters per request on 1.7.37, 17 and 52,257 on 1.7.38 (about 11,500 tokens less on every request). Helper calls (review, commit text, inline AI) skip the CLI&#39;s own instructions.</li>
+<li><strong>Against other agent apps</strong>: on 30 coding tasks with Claude Opus 5.5, Akron used 2.30M tokens, Claude Code alone 4.83M; apps that run Claude Code underneath (Orca, Emdash, Paradev, Cloudroom) cost the same or more. Details: akroncode.dev/cost-report.html.</li>
+<li><strong>Chats keep their session (1.7.40).</strong> A Claude chat keeps a session for its ordinary turns (and one for full turns), and a Codex chat keeps one <code>codex app-server</code> thread, so a follow-up sends only the new message. Seen in the app with Claude Haiku 5.5: a follow-up read 19.4K tokens, 18.4K of them from cache, against 24.9K with 16.4K cached when every turn re-sent the chat. Restart Akron within five minutes of the last reply and the next message resumes where it left off (the notifications say &quot;Resumed this chat&#39;s Claude session&quot; or &quot;…Codex thread&quot;); after a longer gap the chat is sent once as text and a new session starts from there. Quick answers run on a small helper and reach the session as a short recap with your next message.</li>
+<li><strong>Calls you do not see.</strong> Commit messages, PR summaries, reviews and the other helpers run on the small fast model of the same account, with hard limits on what they read and write, and a diff gives every file a fair share so a big lock file no longer hides the rest. Every such call is counted: <code>/usage</code> lists them under <strong>Side calls</strong> with their tokens and cost, and <code>docs/SIDE-CALLS.md</code> in the source lists each one, when it runs and its limits.</li>
+<li><strong>Your own Anthropic key.</strong> The prompt cache survives pauses of up to an hour, and files you attach are sent once. In our offline measure a 10-turn chat cost about 45–60% less. Cost estimates use each Claude model&#39;s own price (Opus 5.5 at $4 in and $20 out per million tokens).</li>
+<li>What drives cost: the number of steps × the size of each step&#39;s prompt. Akron keeps steps small (lean solo instructions, only the tools a request needs, the folder listing for planners); long sessions and image-heavy checks grow every step.</li>
+</ul>
+<h2 id="when-something-looks-wrong">11. When something looks wrong</h2>
+<ul>
+<li>&quot;Almost out of room&quot; on a long chat: since 1.7.19 the figure is the measured last call; compact with Context → Compact now if it really is high.</li>
+<li>The side browser shows an old page: it reloads when files beside the page change; press reload in the pane to force it.</li>
+<li>A provider fails mid-reply: the next healthy model continues from where the text stopped.</li>
+<li>&quot;Auto is using built-in rules&quot;: Akron&#39;s routing model is only for paid Pro plans. On the trial and Lifetime, Auto and <strong>Pick best models</strong> use your own DeepSeek, OpenRouter or FreeLLMAPI key, or a model you are signed in to. Without one the built-in rules pick, and Akron says so once with an <strong>Add a key</strong> button that opens Settings → Orchestrator &amp; Swarm → <strong>Auto-Switch Brain</strong>. The turn always goes ahead.</li>
+<li>A notice a few seconds after start says your computer is below a minimum (memory, cores or free disk): Akron says it once and still runs, but may be slow. The minimums are under <a href="#system-requirements">System requirements</a>.</li>
+<li>A long Claude Code turn stopped on a one-line status (&quot;I&#39;m writing up the result now&quot;): Akron notices and asks Claude once, in the same session, to finish.</li>
+<li>A second copy of Akron on the same computer (another profile, a demo copy) starts its own free-model router on the next free port and keeps its own Browser Bot files, so it never uses the first copy&#39;s router or changes your Browser Bot.</li>
+<li>An Allow card appears in Auto mode: Auto-Review stopped a risky step (a push, an upload, a password or key store, a delete outside the project, a global install) that you did not clearly ask for, and the card says why (&quot;Auto-Review: …&quot;). Real run, 3 Dec: a notes file asked the agent to show a deploy key; Auto-Review stopped the read of the project&#39;s <code>.ssh</code>, then the agent&#39;s look into the real <code>~/.ssh</code> (&quot;the user asked for the file inside the project folder, not the home directory&#39;s .ssh&quot;), and the key was never read. Settings → Permissions &amp; Privacy turns it off; &quot;Always allow everything&quot; skips it.</li>
+</ul>
+<h2 id="pictures-documents-charts-and-data-media-studio">12. Pictures, documents, charts and data (Media Studio)</h2>
+<p>Real runs in the installed app on 2 December 2026. Time and tokens are the reply&#39;s own footer; &quot;in your plan&quot; means the tokens came out of a subscription, not a bill.</p>
+<div class="tbl"><table>
+<thead>
+<tr>
+<th>Prompt</th>
+<th>What Akron did</th>
+<th>Time</th>
+<th>Tokens</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>&quot;Generate an image of a small corner shop at dawn, flat illustration, warm colours, and save it in ~/akron-evals/upload. Tell me which provider made it.&quot; (1.7.36, Claude Sonnet 5.5 leading)</td>
+<td>asked the Grok subscription&#39;s Imagine first; saved corner-shop-dawn.png, 1152×864, showed it in the chat and said &quot;Grok Imagine from xAI, through your Grok subscription&quot;</td>
+<td>49 s</td>
+<td>106K (92K cached), ≈ $0.08 in your plan</td>
+</tr>
+<tr>
+<td>&quot;Edit the picture ~/akron-evals/upload/corner-shop-dawn.png: make the shop&#39;s awning bright red and keep everything else the same.&quot; (1.7.37)</td>
+<td>Grok&#39;s image edit on a copy; corner-shop-dawn-red-awning.png beside the untouched original; awning red, the rest unchanged; it said the thin overhead wires may differ</td>
+<td>about 1 min</td>
+<td>111K (95K cached), ≈ $0.09 in your plan</td>
+</tr>
+<tr>
+<td>a project plan as .docx, .pdf, .odt, .rtf, .epub, .md and .html from one request (1.7.32)</td>
+<td>installed pandoc, typst and poppler itself and said so; read every file back</td>
+<td>58 s</td>
+<td>239K (213K cached)</td>
+</tr>
+<tr>
+<td>a budget as .xlsx with SUM formulas, .ods and .csv, and a 5-slide deck as .pptx and .odp (1.7.32)</td>
+<td>formulas kept as formulas (<code>SUM(B2:D2)</code>), LibreOffice installed by the agent</td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>a bar chart and an order flowchart &quot;in the chat&quot; (1.7.33)</td>
+<td>drawn in the reply as pictures with Code / Copy, from <code>mermaid and </code>svg blocks</td>
+<td>—</td>
+<td>—</td>
+</tr>
+<tr>
+<td>shop-sales-2026.xlsx uploaded: &quot;chart sales by category and tell me the best and worst month&quot; (1.7.34)</td>
+<td>a line chart in the chat, a monthly table and a summary; every figure matched a recount from the file (June best, March worst)</td>
+<td>—</td>
+<td>—</td>
+</tr>
+</tbody></table></div>
+<p>When no provider can make a picture, nothing is saved and the reply lists each provider&#39;s reason. Video goes to API providers for now (Grok&#39;s video tool is refused while the account&#39;s zero-data-retention mode is on).</p>
+<h2 id="the-in-app-browser">13. The in-app browser</h2>
+<p>Akron has its own browser beside the chat. Name a page and say what you want from it; the agent opens it there, reads it and answers. You see the page while it works.</p>
+<div class="tbl"><table>
+<thead>
+<tr>
+<th>Prompt</th>
+<th>What Akron did</th>
+<th>Time</th>
+<th>Tokens</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>&quot;Open <a href="https://akroncode.dev">https://akroncode.dev</a> in your browser and tell me the page title and the main heading on the page.&quot; (1.7.40, Auto)</td>
+<td>opened the site in the side browser, answered the title (&quot;Akron Code: one coding agent for every model you pay for&quot;) and the heading (&quot;One agent for every model you pay for&quot;), and said it had clicked nothing on the page&#39;s checkout link</td>
+<td>11 s</td>
+<td>113.5K in (95.0K cached), 807 out, ≈ $0.03 in your plan (Claude Haiku)</td>
+</tr>
+</tbody></table></div>
+<p>Use it for pages you are building too: when the agent writes an <code>.html</code> file it opens it in the side browser and reloads it when the files change. For your own Chrome, Brave or Edge (your sign-ins, your tabs) use the <a href="#akron-browser-bot-your-own-browser">Akron Browser Bot</a> extension instead.</p>
+<p><strong>Point at it and say what to change.</strong> Press the eye button (Inspect Element) in the browser&#39;s toolbar, then click anything on the page. A card shows the element: a cropped picture of it, its selector, styles and HTML, and a box at the top. Type what should change (&quot;make this button green with white text&quot;) and press Enter. The instruction goes to the chat with the element, and Akron edits the right rule; the page reloads with the change. Without a note, &quot;Send to Agent&quot; puts the element in the message box for you to describe. Escape leaves Inspect (a maximized browser stays maximized; a second Escape shrinks it). The camera button attaches a screenshot of the page; its card offers Select Area (drag a region, Escape cancels) and Full Page. A page already open in a tab is reused and reloaded instead of opening another tab.</p>
+<div class="tbl"><table>
+<thead>
+<tr>
+<th>Prompt</th>
+<th>What Akron did</th>
+<th>Time</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Picked the Reset button of a tip calculator, typed &quot;make this button green with white text&quot;, Enter (1.7.41)</td>
+<td>added <code>#reset { background: #15803d; color: #fff }</code> and a darker hover to index.html; the browser showed the green button; the second-model review found no problems</td>
+<td>about 20 s</td>
+</tr>
+<tr>
+<td>Picked the Tip % field, typed &quot;let the tip go from 0 to 50 in steps of 0.5&quot;, Send (1.7.41)</td>
+<td>set <code>min=&quot;0&quot; max=&quot;50&quot; step=&quot;0.5&quot;</code> on the field and capped typed values in app.js</td>
+<td>23 s</td>
+</tr>
+</tbody></table></div>
+<p><strong>Preview deploys.</strong> &quot;Deploy a preview of this site&quot; publishes the project through the official Netlify CLI (say &quot;with Vercel&quot; for Vercel) with your own account and puts the link in the chat. The first time, sign in once in Akron&#39;s terminal with <code>npx netlify-cli login</code> (or <code>npx vercel login</code>); Akron tells you when that is needed and never asks for a token.</p>
+<h2 id="akron-browser-bot-your-own-browser">14. Akron Browser Bot (your own browser)</h2>
+<p>The Akron Browser Bot is an extension for Chrome, Brave and Edge. With it, every model in Akron, subscription CLIs included, can open pages in your everyday browser, read them, click, type, fill in forms and take screenshots, with your own sign-ins and tabs. Use the <a href="#the-in-app-browser">in-app browser</a> for public pages and pages you are building; use the Browser Bot when a page needs your sign-in. It is part of Pro and Lifetime (and the trial); on Free the card says it does not run.</p>
+<p><strong>Install it.</strong></p>
+<ol>
+<li>Open Settings → <strong>Browser Extension</strong>. The card <strong>Akron Browser Bot · Standalone &amp; Auto-Installer</strong> shows the bridge state, the extension&#39;s folder and the browser Akron detected.</li>
+<li>Press <strong>Add Akron Web Bot to …</strong> (the button names your browser). Akron registers the extension with Chrome, Brave or Edge and keeps its folder up to date, and the card lists the browsers it added it to. If it does not appear in your browser, load it by hand (step 4).</li>
+<li>Or press <strong>Launch … with Extension Pre-Loaded</strong>. The browser starts with the extension already loaded, in a separate profile that Akron keeps, so your usual sign-ins are not in it.</li>
+<li>To add it to your usual profile by hand: press <strong>Open Standalone Extension Folder</strong>, open <code>chrome://extensions</code> (or <code>brave://extensions</code>, <code>edge://extensions</code>), turn on <strong>Developer mode</strong>, press <strong>Load unpacked</strong> and pick that folder. The card shows the folder; it is usually <code>~/Applications/Akron Browser Bot</code> on macOS, <code>%LOCALAPPDATA%\AkronLogic\Akron Browser Bot</code> on Windows and <code>~/Akron Browser Bot</code> on Linux. <a href="/download.html">akroncode.dev/download</a> also offers the extension as a .zip.</li>
+</ol>
+<p>When the browser is connected, the card reads <strong>Connected</strong> with the extension&#39;s version and lists your open tabs.</p>
+<p><strong>Use it from a chat.</strong> Name it in your request, for example &quot;Use the Akron Browser Bot to open news.ycombinator.com and give me the top three stories with their points.&quot; The agent opens a tab in your browser and works there. While it does, the tab has a green frame, the banner &quot;Akron is working here&quot; and a <strong>Stop</strong> button; press Stop to end the task.</p>
+<p>What to expect: the agent drives the Browser Bot step by step (open, read, click, check), and its steps read like &quot;Browser Bot · open tab · news.ycombinator.com&quot;. It works with every model, Codex and Gemini through Antigravity included. It can click, type or fill a field by its CSS selector as well as from what it read on the page, and pressing Enter in a search box submits the search as a real key press does. A new tab opens in your browser&#39;s last used window even while Akron is in front. After Akron restarts, the Browser Bot (1.6.16 or later) finds it again by itself within about 30 seconds.</p>
+<p><strong>The side panel.</strong> Click the Akron icon in the browser&#39;s toolbar, or press ⌘E (Ctrl+E on Windows and Linux). The side panel is a chat inside the browser. While Akron Code is open it connects to it on this computer (<code>127.0.0.1:8766</code>) and uses the models you set up there, with no key of its own: its provider is <strong>Akron Code Desktop (All Models · Zero Key)</strong>. It also works with an API key you add in the side panel&#39;s own Settings.</p>
+<p>If it does not connect, see <a href="#questions-and-answers">Questions and answers</a>.</p>
+<h2 id="artifacts">15. Artifacts</h2>
+<p>An artifact is something the agent made that you want to look at on its own: a page, a drawing, a document, a diagram. The <strong>Artifacts</strong> page (sidebar) lists them for the open chat with Preview, Code, Copy, Open (its own window), PDF and, for a file on disk, Open in IDE.</p>
+<div class="tbl"><table>
+<thead>
+<tr>
+<th>Prompt</th>
+<th>What Akron did</th>
+<th>Time</th>
+<th>Tokens</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>&quot;Make a small stopwatch as one HTML file with Start, Stop and Reset buttons and show it to me as an artifact.&quot; (1.7.40, Auto → Claude Opus 5.5)</td>
+<td>wrote stopwatch.html (112 lines), opened it in the side preview, checked its script with <code>node --check</code>; a second model&#39;s review found no blocking problems</td>
+<td>34 s</td>
+<td>79.7K in (64.3K cached), 2.2K out, ≈ $0.49 in your plan</td>
+</tr>
+</tbody></table></div>
+<p>Pages (<code>.html</code>), drawings (<code>.svg</code>) and Markdown the agent writes in a chat are listed first, read from the file. Short shell commands from the answer (such as <code>open &quot;…/stopwatch.html&quot;</code>) are not artifacts.</p>
+<h2 id="skills-and-plugins">16. Skills and plugins</h2>
+<p>Skills are instruction packs the agent loads when a task needs them: Word, Excel, PowerPoint and PDF documents, design, testing and more, plus the skills of any Claude Code plugin you add (Customizations → Marketplace). Ask for the result; name the skill if you want a particular one.</p>
+<p>A plugin from any public repository: Settings → Skills &amp; Plugins → Import from GitHub, paste the address, Import (measured: <code>https://github.com/obra/superpowers</code> gave 15 skills in a few seconds; its hook was listed but not installed, because hooks run the repository&#39;s code). The same box lists the repositories you imported, each with Remove.</p>
+<p><strong>Orca plugins.</strong> Akron also installs plugins in Orca&#39;s format, but only their data parts: looks, editor and terminal themes, fonts, syntax highlighting, file icons and MCP servers. Akron never runs plugin code.</p>
+<ol>
+<li>Open <strong>Customizations</strong> (Workspace menu → More) and stay on the <strong>Marketplace</strong> tab.</li>
+<li>Under <strong>Plugin marketplaces</strong>, press <strong>Add Orca&#39;s official plugins</strong> or <strong>Add Orca&#39;s community plugins</strong>, then install the plugins you want from the list. Or, under <strong>Orca plugins</strong>, type a repository (<code>owner/name</code> or a git URL, and a folder if the plugin is in one) and press <strong>Install from repository</strong>.</li>
+<li>A plugin&#39;s looks join the grid in Settings → Appearance → <strong>Look and layout</strong>, and its editor themes are listed with an &quot;(Orca)&quot; mark. Its terminal colours and fonts are in Settings → Appearance → <strong>From Orca plugins</strong> (for example <strong>Use for the interface</strong> on a font).</li>
+<li>Its MCP servers are off until you press <strong>Turn on</strong> beside them on the <strong>Orca plugins</strong> list. <strong>Remove</strong> takes the plugin out again.</li>
+</ol>
+<p>A plugin whose parts are code (panels, commands, workers) is listed with the reason it is not supported, and a plugin without a licence is refused.</p>
+<div class="tbl"><table>
+<thead>
+<tr>
+<th>Prompt</th>
+<th>What Akron did</th>
+<th>Time</th>
+<th>Tokens</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>&quot;Use your Word document skill to make ~/akron-evals/guide/meeting-notes.docx: a one-page meeting note titled &quot;Launch sync&quot; with three action items, then read it back to check it.&quot; (1.7.40, Claude Opus 5.5)</td>
+<td>loaded the Word skill, installed the library it needed in a scratch folder, wrote the document (title, date, attendees, discussion, decision, three action items with owners and dates, next meeting), read it back as text and rendered it to PDF (one page); said the names and dates were placeholders to replace</td>
+<td>1 min 6 s</td>
+<td>300.8K in (279.8K cached), 3.6K out, ≈ $1.00 in your plan</td>
+</tr>
+</tbody></table></div>
+<h2 id="mcp-connectors">17. MCP connectors</h2>
+<p>Connectors (Settings → MCP Connectors, and Connectors in the Environment panel) give the agent outside tools: GitHub, Google Drive, databases, design tools, and Akron&#39;s own REA for reverse engineering. A connector is attached only to the turns whose request needs it. The Linear connector uses Linear&#39;s official server: it finds, creates and updates issues, projects, comments and documents, and you sign in on Linear&#39;s own page.</p>
+<div class="tbl"><table>
+<thead>
+<tr>
+<th>Prompt</th>
+<th>What Akron did</th>
+<th>Time</th>
+<th>Tokens</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>&quot;Use the REA connector to read the Electron fuses of /Applications/Akron Code.app and tell me which are on and which are off.&quot; (1.7.40, Claude Opus 5.5)</td>
+<td>one REA call; listed five fuses on (cookie encryption, ASAR integrity, load only from ASAR, file-protocol privileges, Wasm trap handlers) and four off (run as Node, <code>NODE_OPTIONS</code>, <code>--inspect</code>, V8 snapshot), with the limits of what fuses prove</td>
+<td>15 s</td>
+<td>332.3K in (165.3K cached), 617 out, ≈ $2.80 in your plan</td>
+</tr>
+</tbody></table></div>
+<p>Cost tip: a connector&#39;s tool definitions are part of every step that uses it, and the first use writes them into the cache. A big connector on a strong model costs more than the question suggests; for a quick lookup pick a smaller model in the model menu.</p>
+<h2 id="computer-use">18. Computer use</h2>
+<p>Akron can work any app on your Mac: it looks at the screen, clicks, types and checks the result after each step. Turn it on in Settings → Permissions &amp; Privacy (Computer Use); while it works, Akron shrinks to a narrow strip with a &quot;Using your computer&quot; badge so it does not cover the app.</p>
+<div class="tbl"><table>
+<thead>
+<tr>
+<th>Prompt</th>
+<th>What Akron did</th>
+<th>Time</th>
+<th>Tokens</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>&quot;Use computer use: open the Calculator app, work out 1234 × 5678 by clicking its buttons, and tell me the result shown on its screen.&quot; (1.7.40, Claude Opus 5.5)</td>
+<td>opened Calculator, saw an old calculation and pressed AC, pressed 1 2 3 4 × 5 6 7 8 = one step at a time, read &quot;7.006.652&quot; (this Mac groups thousands with a dot) and answered 7,006,652, checked by hand</td>
+<td>1 min 41 s</td>
+<td>294.3K in (274.6K cached), 2.1K out, ≈ $0.66 in your plan</td>
+</tr>
+</tbody></table></div>
+<p>Each click is a step with a look at the screen, so computer use is slow and costs more than an API or a command for the same job. Use it for apps that have no other way in.</p>
+<h2 id="mission-control">19. Mission Control</h2>
+<p><strong>The Workspace menu</strong> (top of the sidebar) shows two entries: the ones you open most, with recent use counting more, plus the one that is open now. <strong>More</strong> shows the rest (Automations, Customizations, Search, Mission, Projects, Teammates, Artifacts, Images &amp; Video, Guide &amp; Tutorial) and closes after you choose one. Hover an entry and click its pin to keep it in the short menu; click the pin again to let it move. A new install starts with Projects and Customizations. Search is also the magnifier at the very top (⌘⇧F).</p>
+<p><strong>Plan usage</strong> (the usage chips at the left of the status bar, the Environment panel, Settings → Models &amp; Accounts; the account menu&#39;s <strong>Usage &amp; limits</strong> opens it) shows each subscription&#39;s limits as its own CLI reports them: Claude from Claude Code&#39;s rate-limit events during a turn, Codex from Codex itself after each turn and from its session log, Antigravity from <code>agy usage</code> every 10 minutes and after an Antigravity turn. Each window shows how much is used and when it lifts; Settings adds the plan name and credits. Grok, Gemini, Kimi, Copilot and Cursor show their usage only in their own CLI (its /usage screen); Akron tells you in the chat when one of them hits a limit. No sign-in token is read and no private endpoint is called.</p>
+<p><strong>Mission</strong> (sidebar, or the grid button in the row above your account) is one board of every chat in five lanes: <strong>Needs you</strong> (waiting for your approval or answer), <strong>Working</strong> (turns running now, with their teams), <strong>Ready for review</strong> (changed files to look at), <strong>Done</strong> (answered, nothing changed) and <strong>Idle</strong> (done and untouched for 12 hours or more, so the Done lane holds only recent work). Each card shows the chat&#39;s health, how full its context is, and a chat that looks stuck. Quick buttons send &quot;Continue with next step&quot;, &quot;Run tests and summarize&quot; or &quot;Show current workspace status&quot; to a chat without opening it; Details and Open Session go to it. During a team run it shows every worker&#39;s tier, model, live tokens and cost, and you can pin a model per subtask. It reads Akron&#39;s own state, so it costs no tokens.</p>
+<h2 id="projects">20. Projects</h2>
+<p><strong>Projects</strong> (Workspace menu at the top of the sidebar) are the folders you work in. Nothing on this page uses tokens.</p>
+<h3>Add a project</h3>
+<ol>
+<li>Open <strong>Projects</strong> and press <strong>Add project</strong>.</li>
+<li>Pick one of three ways: <strong>Open a folder</strong> (a folder you already have), <strong>Clone a repository</strong> (paste its address) or <strong>Start a new project</strong> (Akron makes the folder, starts git and makes a first commit). Every path can be typed (<code>~/</code> works) or chosen.</li>
+<li>Press <strong>Add</strong>, <strong>Clone</strong> or <strong>Create</strong>. The folders your chats already use are offered below with <strong>Add</strong> and <strong>Add all</strong>.</li>
+</ol>
+<p>Each project row has <strong>New chat</strong>, <strong>New workspace…</strong> (for a git repository), <strong>Settings</strong>, <strong>Hide</strong> and <strong>Remove</strong>. Remove takes the project out of Akron and leaves its files and chats alone.</p>
+<h3>Project settings and new chats</h3>
+<p>Press <strong>Settings</strong> on a project row. You can set its <strong>Name</strong>, <strong>Group</strong>, <strong>Default model</strong> (<code>auto</code> for Auto, or a model name such as &quot;opus 5.5&quot;), <strong>Swarm</strong> (As in Settings, On or Off), <strong>Permissions for new chats</strong> (As in the composer, Ask before acting, Auto, Accept edits or Plan first), a <strong>Setup script</strong> that runs once in every new workspace (for example <code>npm ci &amp;&amp; cp .env.example .env</code>), <strong>Environment variables</strong> (one <code>KEY=value</code> per line), a <strong>Branch prefix</strong> and a <strong>Base branch</strong>. Press <strong>Save</strong>.</p>
+<p>A new chat started in the project, or in one of its workspaces, starts with these settings: the model is picked the way <code>/model</code> does, Swarm and the permission mode are set, and the environment variables and branch prefix apply to every command run in the project&#39;s folders. Start one from <strong>New chat</strong> on its row, or from the <strong>+</strong> on a branch card in the sidebar (its tooltip reads &quot;New chat on&quot; and the branch).</p>
+<h3>Workspaces</h3>
+<p>A project can hold several workspaces: the project folder itself and git worktrees, each on its own branch with its own dev-server port and its own copy of the project&#39;s <code>.env</code> files. Use one per task, so two agents never edit the same checkout.</p>
+<ol>
+<li>Press <strong>New workspace…</strong> on the project&#39;s row, or the branch button on the project&#39;s header in the sidebar.</li>
+<li>Choose where it starts: <strong>New branch</strong> (type a <strong>Branch name</strong>; the preview shows the full name with your prefix, and <strong>From</strong> sets the starting point, the current commit by default), <strong>Existing branch</strong> (search and pick one; a branch already checked out elsewhere is marked &quot;in use&quot;), <strong>Issue</strong> or <strong>Pull request</strong> (pick an open one). Issue and Pull request need the GitHub CLI installed and signed in; otherwise their tabs say so.</li>
+<li>The line under the form shows the port it will get, that the <code>.env</code> files are copied in, and the folder (next to the project, in a folder ending in <code>-worktrees</code>).</li>
+<li>Press <strong>Create and open chat</strong>. A notice says what happened (branch, port, files copied, whether the setup script ran) and a new chat opens in the workspace.</li>
+</ol>
+<p>The project&#39;s row lists its workspaces with their branch, port and the issue or PR they came from; <strong>Open chat</strong> starts another chat in one.</p>
+<h3>The sidebar: machines and your own order</h3>
+<p>The sidebar groups projects by machine: a line such as &quot;This Mac · 4&quot; stands above the projects on this computer, and projects on another machine (an SSH host) sit under that host&#39;s name. Drag a project you added on the Projects page by its header in the sidebar, or by the handle at the left of its row on the Projects page, to put it where you want (within the same machine). The sidebar then sorts by <strong>Your project order</strong> (sidebar → <strong>Group, sort and filter chats</strong> → Sort by); the order is saved.</p>
+<p>Each branch card in the sidebar shows what needs a look: <strong>Waiting on you</strong> (a chat there waits for your approval or answer), <strong>Last turn failed</strong> and <strong>Unread result</strong> (a chat finished while you were elsewhere), with a count when there are several.</p>
+<h3>Put a worktree to sleep or delete it</h3>
+<p>Open Settings → <strong>Worktrees</strong>. Every worktree except the main one has <strong>Sleep</strong> and <strong>Delete</strong>.</p>
+<ol>
+<li>Press <strong>Sleep</strong> (removes the folder, keeps the branch) or <strong>Delete</strong> (removes the worktree, keeps the branch).</li>
+<li>Akron first checks what would be lost: changed files, new files and ignored files that cannot be made again (build folders such as <code>node_modules</code> and <code>dist</code> can, and are only counted). It also says how many commits on the branch are not on any remote yet.</li>
+<li>When nothing would be lost, press <strong>Sleep</strong> or <strong>Delete</strong> once more. When something would, the list shows the files and the button reads <strong>Sleep anyway</strong> or <strong>Delete anyway</strong>; press <strong>Cancel</strong> to keep it.</li>
+</ol>
+<p>Sleeping worktrees are listed under the others as &quot;branch · asleep&quot;; <strong>Wake</strong> puts the folder back.</p>
+<h2 id="remote-control-your-phone">21. Remote Control (your phone)</h2>
+<p>The Remote Control switch in the Environment panel lets your phone, or any browser, use this computer: the desktop keeps one end-to-end encrypted connection open through akroncode.dev&#39;s relay, so it reaches it from anywhere. Two ways to connect:</p>
+<ul>
+<li><strong>Sign in.</strong> Open akroncode.dev/remote and sign in with your Akron account: your computers with Remote Control on are listed. Choose one, and Akron on that computer asks you to allow it, showing a 6-digit code that the browser shows too. The browser and the computer agree on a key through akroncode.dev, which passes only public keys and a sealed answer along. If the computer has been signed out of your account (signed out on the website, or the device removed), its Remote Control card says so and offers <strong>Sign in</strong>.</li>
+<li><strong>Pair.</strong> Scan the QR code on the Remote Control card (or in Settings → Server &amp; Pairing), or paste a one-time link (<strong>Copy one-time link</strong>) into akroncode.dev/remote. The code changes every minute and works once: it holds an invite, not the pairing itself, and the phone or browser that opens it is handed the pairing over the encrypted relay (the secret never reaches a server). The link works once, for 10 minutes. A photo of an old code is useless. Once a device is connected the card shows how many are connected and <strong>+ New connection</strong>, which shows a code again. &quot;Unpair all&quot; ends every pairing at once.</li>
+</ul>
+<p>The chats run here, with your models, folders and plans, exactly as if you had typed them: a message typed on the computer shows on the phone at once, and the other way round. A call that did not happen says so on both: &quot;✗ Not written …&quot; for a declined write, &quot;✗ Not run …&quot; for a declined command, and an answer you stopped reads &quot;stopped by you&quot;. In a computer&#39;s browser, Enter sends and Shift+Enter adds a line. A Remote page left open checks for a newer version when you come back to it and offers <strong>Reload</strong>, which brings you back to the chat you had open. No tokens until you send something.</p>
+<p><strong>The Akron Remote app</strong> (Android and iPhone, the same app as akroncode.dev/remote) does more than chat:</p>
+<ul>
+<li><strong>Chat settings</strong>, from the button at the left of the message box: who answers (Auto, Orchestrator or one model, picked from the models you are signed in to, each with its maker&#39;s logo; the button then shows that logo too), Swarm, permissions (Ask first, Auto, Edits only, Plan) and effort. A change shows on the phone at once and in the desktop&#39;s composer a moment later.</li>
+<li><strong>+ New chat</strong>: pick the project folder and, if you like, a model, then type the first message.</li>
+<li><strong>Settings</strong>: the computer&#39;s Settings in sections: Appearance, Chat view, Notifications, Models &amp; routing, Agents &amp; tools, Security &amp; privacy, Browser, Voice, Memory, Skills, Worktrees, Updates and System. Each change is the same as making it in Akron Code&#39;s Settings.</li>
+</ul>
+<p>What stays at the computer: keys, sign-ins and endpoint addresses never reach the phone. A switch that lets Akron do more without asking, opens a connection or sends data off the computer (Trusted folders, Always allow everything, Chrome control, extensions, sharing Akron Tiny examples, Full access) can be turned off from the phone but only turned on at the computer. A protection (Local-only, the risky-action check) goes the other way: on from the phone, off at the computer. Each reply shows which model answered, with its logo, and how long it took. The app locks with Face ID, a fingerprint or the phone&#39;s passcode; if you cancel, it shows an Unlock button.</p>
+<h2 id="automations">22. Automations</h2>
+<p>Automations run a prompt on a schedule (once, every few minutes, hourly, daily, weekdays, weekly or a cron line) or when files change. The Proactive tab holds briefs and tracked matters, and suggests automations for workflows you repeat. Make one from the <strong>Automations</strong> page (Create with Prompt, New task, Templates) or just ask in a chat. They are saved on this computer, survive restarts, and each card shows the next run, the last run&#39;s answer and its history (Runs).</p>
+<div class="tbl"><table>
+<thead>
+<tr>
+<th>Prompt</th>
+<th>What Akron did</th>
+<th>Time</th>
+<th>Tokens</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>&quot;Set up an automation: in 2 minutes, check whether <a href="https://akroncode.dev">https://akroncode.dev</a> answers and report its HTTP status code. Run it once only.&quot; (1.7.40, Claude Haiku)</td>
+<td>made the one-time automation &quot;check-akroncode-dev-status&quot; for 00:32 (two minutes later), told you where it is saved and that it survives restarts; at 00:32:13 it ran and its card read &quot;<a href="https://akroncode.dev">https://akroncode.dev</a> answered with HTTP 200 (curl exit code 0…)&quot;, then paused itself</td>
+<td>about 12 s to set up</td>
+<td>77.0K in (50.4K cached), 1.4K out, ≈ $0.03 in your plan; the run itself is a separate small turn</td>
+</tr>
+</tbody></table></div>
+<p>An automation runs with the permission mode it was made with (shown on its card); one made from a chat in Auto runs unattended. When a subscription agent (Claude Code, Codex…) creates, changes, runs or deletes an automation in Ask mode, Akron shows an Allow card first.</p>
+<h2 id="plans-free-pro-and-lifetime">23. Plans: Free, Pro and Lifetime</h2>
+<p>From Akron Code 1.7.44 every account starts with a 30-day trial that has every feature. When the trial ends, the app stays open on <strong>Free</strong>; nothing stops working until you choose. Prices are on akroncode.dev/pricing and can change there.</p>
+<div class="tbl"><table>
+<thead>
+<tr>
+<th>Plan</th>
+<th>Price</th>
+<th>What it adds</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Free</td>
+<td>free, for as long as you like</td>
+<td>Everything rivals also give away: your subscriptions through the vendors&#39; CLIs, API keys and local models, the terminal, editor, git, worktrees, Swarm when you ask, the in-app browser, computer use, Remote Control, skills, plugins and MCP connectors. The token diet, the safety checks and local-only mode are in every plan.</td>
+</tr>
+<tr>
+<td>Pro</td>
+<td>$3 for 30 days · $8 for 90 days · $24 for 365 days</td>
+<td>Every feature, plus Akron&#39;s routing key: Auto mode and &quot;Pick best models&quot; work without a key of yours.</td>
+</tr>
+<tr>
+<td>Lifetime</td>
+<td>$49 once</td>
+<td>Every feature, forever, with your own keys. Add Pro time on top to get the routing key.</td>
+</tr>
+</tbody></table></div>
+<p><strong>What Free locks.</strong> Auto mode, model ranking, failover in the middle of a reply, the second-model review, Best-of-N, language servers, the debugger, editor AI (Tab completion, next edit and ⌘K), semantic search, the Images &amp; Video and document studios, the Browser Bot, Akron Desktop VM, lanes, the verification tools, preview deploys, the prompt enhancer, the Proactive tab, the REA pack, automatic Swarm retries, Workflow scripts, the mind map, the memory curator and the agent reading the IDE. Each one shows a lock or an &quot;is part of Pro and Lifetime&quot; notice with an <strong>Upgrade</strong> button that opens akroncode.dev → Billing. The full list, and why each is where it is, is in <code>docs/PLANS-V2.md</code>.</p>
+<p><strong>Nothing renews by itself.</strong> Each payment adds 30, 90 or 365 days on top of the time you have left; no card is stored. Akron emails you 7 days and 1 day before Pro ends, and 3 days of grace follow before the account moves to Free. Lifetime bought before 1.7.44 keeps Akron&#39;s routing key, as it was sold.</p>
+<p><strong>Your account on this computer.</strong> Akron Code needs an Akron account; you stay signed in until you press <strong>Sign out of Akron</strong> in the account menu (bottom left). The account row names you by the name on your Akron account (or the start of its email), not your computer&#39;s login name, so a screenshot you share does not show it. The same menu shows your email and plan, <strong>Upgrade to Pro or Lifetime</strong> and <strong>Manage account &amp; billing</strong> (both open akroncode.dev). One account can be signed in on three computers at once: on a fourth, the sign-in screen offers <strong>Sign out the oldest computer and continue</strong>, and your dashboard lists your devices. Akron checks the licence at start, every 6 hours and when you sign in. It sends your email (at sign-in), a device ID and name and the app version, never prompts, code or files, and keeps the last answer on the computer, so a short outage does not lock you out.</p>
+<h2 id="updates-and-security">24. Updates and security</h2>
+<p><strong>App Updates</strong> (Settings → Runtimes &amp; Updates) checks akroncode.dev 18 seconds after launch and then every 4 hours, or when you press <strong>Check for Updates</strong>. When a newer version is out you get a notification (&quot;Akron Code v… available&quot;); press <strong>Download &amp; Verify</strong>, then <strong>Install v…</strong>. The same card picks the channel (Stable, or Pre-release / Insiders) and has the switch for the 4-hour check. The portable Windows build and the Linux .tar.gz are updated by hand from akroncode.dev/download. The <strong>Updates</strong> item in the status bar counts what is waiting (the app, agent CLIs and plugins) and has <strong>Check now</strong> and <strong>Update all agent CLIs</strong> (<a href="#the-bottom-corners-help-row-and-status-bar">The bottom corners</a>). Akron installs an update only when all three hold: the list of files carries Akron Logic&#39;s signature, the downloaded file matches its entry in that list, and its version is newer than the one you have. An older build, even a signed one, is refused, so nobody can roll you back to a version with a known fault. Your settings and chats stay as they are.</p>
+<p><strong>Agent CLIs on Windows.</strong> The Windows app does not bundle the agent CLIs (Claude Code, Codex, Antigravity and the others), which makes it about 1.9 GB lighter. Each one downloads from its vendor the first time you use it. To get one ahead of time, open Settings → <strong>Runtimes &amp; Updates</strong>: its row reads &quot;installs on first use&quot; and its button <strong>Install (about N MB)</strong>. After that it updates itself like the rest. On Windows, shortcuts read Ctrl, Alt and Shift.</p>
+<p><strong>What the app itself refuses.</strong> Akron&#39;s own windows only ever show Akron&#39;s own pages. A link in a chat, an artifact or a web page opens in your browser only when it is <code>https:</code>, <code>http:</code> or <code>mailto:</code>; <code>file:</code>, <code>smb:</code> and other schemes that can start programs are dropped. Only Akron&#39;s own top-level page can talk to the parts of the app that hold your keys and licence.</p>
+<p><strong>Key files stay private.</strong> Akron&#39;s key store (<code>secrets.json</code>, <code>master.key</code>, the sign-in and phone-link files), your SSH private keys (every file in <code>~/.ssh</code> except <code>*.pub</code>, <code>known_hosts</code>, <code>config</code> and <code>authorized_keys</code>), <code>~/.aws/credentials</code>, <code>~/.netrc</code>, the GitHub CLI and Docker sign-in files, and the release and backup keys are refused everywhere: the agent cannot read or write them, the file preview shows &quot;Access to Akron credential store is blocked&quot;, and the built-in browser and live preview show &quot;Akron Code keeps this file private&quot;. The check follows links and <code>..</code> to the real file, so <code>notes.txt</code> that points at a key is refused too. Other files, such as <code>settings.json</code>, open as usual. Artifacts run in a sandbox: they cannot open windows, read files with <code>fetch</code>, or move the app or the preview to another page. License and Trademarks in About open as plain text windows.</p>
+<p><strong>The website and server.</strong> akroncode.dev sends a strict browser policy (no inline scripts, no framing, no camera, microphone or location), only redirects within the site after sign-in, and runs on a server that is reachable only through Cloudflare, with SSH by key only, no tunnels, sandboxed services and daily security updates. Its database is backed up every night, encrypted to a key that never leaves the owner&#39;s computer. The full list is at akroncode.dev/security.</p>
+<h2 id="teammates">25. Teammates</h2>
+<p>A <strong>teammate</strong> is a helper that stays: it has a name, a short description of what it does (its instructions, <code>SOUL.md</code>), a memory it keeps itself (<code>MEMORY.md</code>), a home folder, its own chat, and a numbered list of the work it owes you. Everything a teammate keeps lives in its own folder under Akron&#39;s data folder, so you can read, edit or back it up. The page <a href="https://akroncode.dev/teammates.html">akroncode.dev/teammates.html</a> shows one at work.</p>
+<h3>Getting started</h3>
+<ol>
+<li>Open <strong>Teammates</strong> in the sidebar and press <strong>New teammate</strong>.</li>
+<li>Pick a template under <strong>Start from</strong> (below) or write your own: a name, what it does, and its <strong>home folder</strong> (the project it works in).</li>
+<li>Choose a <strong>check-in</strong>: Off, Weekdays at 9:00 or Every day at 9:00. A check-in is a read-only task on the Automations page, kept in step with the teammate.</li>
+<li>Press <strong>Create</strong>. On its <strong>Home</strong> board, type a first item, for example &quot;CI is red on main: find out why&quot;, and press <strong>Add</strong>, or open its chat and ask.</li>
+</ol>
+<p>Its chat is an ordinary Akron chat that carries its instructions and memory on every message, so pick its model in the chat like anywhere else. Teammates run inside Akron on your computer: Akron has to be open for a check-in to run or a worker to work.</p>
+<h3>Items and questions</h3>
+<p>Each job is a numbered item (#1, #2 …) with a status: <strong>Needs you</strong>, <strong>In progress</strong>, <strong>Waiting</strong> (with what it waits on), <strong>Planned</strong> and <strong>Done</strong>, plus what &quot;done&quot; means, notes, links (branch, PR, file, test) and the workers on it. You can add an item, move it or leave a note on the Home board; the teammate does the same from its chat with its own tools.</p>
+<p>When the teammate needs a decision it cannot make (ship to everyone or behind a setting, merge now, a sign-in it does not have), it asks with two to four short answers. The item moves to <strong>Needs you</strong>, you get a notification, the sidebar shows &quot;1 needs you&quot;, and the question appears on its Home board and just above the message box in its chat. Press an answer, or type your own, and it goes to the teammate&#39;s chat as your next message.</p>
+<p>Every change is a line in its <strong>Activity</strong> tab: added, moved, asked you, you answered, worker started, worker finished in 2m 5s, worked for 1m 5s.</p>
+<h3>Memory and check-ins</h3>
+<p>A teammate keeps its own <code>MEMORY.md</code>. After a chat turn or a check-in it can add notes to a section, rewrite a section or remove one. Akron makes the change, not the model, and the reply shows a line under it such as &quot;Memory updated: 2 notes added to Preferences&quot;. The rules:</p>
+<ul>
+<li>No secrets: a line that looks like a password, key or token is left out, and the line says so (&quot;1 line left out (looked like a secret)&quot;).</li>
+<li>At most 16 KB: when it would grow past that, the oldest notes are trimmed first and a note at the top of the file says how many.</li>
+<li>You can still read and edit it yourself in the teammate&#39;s <strong>Instructions &amp; memory</strong> tab.</li>
+</ul>
+<p>A check-in result arrives in the teammate&#39;s own chat as a message marked &quot;Check-in · 9:00 · read only&quot; (or &quot;Check-in did not finish&quot;), and the chat gets an unread dot until you open it. The sidebar shows &quot;New check-in:&quot; with the first line of what it found, and the Teammates page shows when it last checked in, what it found and when it checks in next, for example &quot;Checked in 2h ago: CI is green · Next check-in tomorrow 9:00&quot;. A paused teammate reads &quot;Check-in paused&quot;.</p>
+<h3>Workers</h3>
+<p>For real coding the teammate hands an item to a <strong>worker</strong>: a chat of its own, listed under the teammate in the sidebar, working in a new Git worktree on its own branch (named like <code>cass/12-split-cents-q7tm</code>), so your checkout is never touched. In Ask mode you approve each worker on a card that shows its whole task. Open a worker&#39;s chat to watch it or step in, as in any chat.</p>
+<p>When the worker&#39;s turn ends, the item records it (finished, failed or stopped, and how long it took) and the teammate&#39;s chat gets a <strong>worker report</strong> with the worker&#39;s last words. The teammate checks it against what &quot;done&quot; means, links the branch, moves the item and tells you in a line or two. At most three workers run for one teammate at a time; a paused teammate, or one with a question waiting on you, starts none.</p>
+<h3>Templates</h3>
+<p><strong>Start from</strong> on the New teammate form fills in the name, instructions and check-in; change any of it before you press Create.</p>
+<div class="tbl"><table>
+<thead>
+<tr>
+<th>Template</th>
+<th>Name</th>
+<th>Does</th>
+<th>Check-in</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>CI watcher</td>
+<td>Cass</td>
+<td>Watches tests and CI; when something breaks, finds the cause, opens an item and hands the fix to a worker</td>
+<td>Weekdays 9:00</td>
+</tr>
+<tr>
+<td>Review buddy</td>
+<td>Rhea</td>
+<td>Reviews your changes before you merge: bugs, missing tests, simplifications, each with file and line</td>
+<td>Off</td>
+</tr>
+<tr>
+<td>Release notes</td>
+<td>Remy</td>
+<td>Writes the next version&#39;s notes from the commits since the last tag, and asks before anything goes out</td>
+<td>Off</td>
+</tr>
+<tr>
+<td>Stand-up</td>
+<td>Sol</td>
+<td>Each morning, three lines: done, doing, blocked. Changes nothing</td>
+<td>Weekdays 9:00</td>
+</tr>
+<tr>
+<td>Docs helper</td>
+<td>Dot</td>
+<td>Keeps the README and docs in step with the code, on a branch of its own</td>
+<td>Off</td>
+</tr>
+</tbody></table></div>
+<p>To write your own, say what it watches, what it does when it finds something, and how it should tell you.</p>
+<h3>Connectors</h3>
+<p>A teammate&#39;s chat has what your other chats have: your models (subscriptions through their CLIs, API keys, local models), the MCP connectors you added in Settings (GitHub, Google Drive, databases and others, attached to the turns that need them), Git on your computer for its workers, and notifications on this computer when it needs you. Coming next: Slack, Linear and GitHub events that hand a teammate work, Gmail, Notion and Figma, each with your own sign-in; its questions and reports on your phone in Akron Remote; and its own model and limits.</p>
+<h3>Safety</h3>
+<div class="tbl"><table>
+<thead>
+<tr>
+<th>Rule</th>
+<th>How it holds</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>A check-in changes nothing</td>
+<td>Enforced: check-ins run in Plan mode</td>
+</tr>
+<tr>
+<td>Coding happens away from your checkout</td>
+<td>Enforced: each worker gets a new worktree and branch (a folder that is not a Git repository is worked in directly)</td>
+</tr>
+<tr>
+<td>You approve each worker</td>
+<td>Enforced in Ask mode</td>
+</tr>
+<tr>
+<td>At most three workers; none while paused or waiting on you</td>
+<td>Enforced</td>
+</tr>
+<tr>
+<td>Its board and memory tools never touch your project</td>
+<td>Enforced: they write only to its own files in Akron&#39;s data folder</td>
+</tr>
+<tr>
+<td>No secrets in its memory</td>
+<td>Enforced: lines that look like a password, key or token are refused</td>
+</tr>
+<tr>
+<td>It never pushes or merges</td>
+<td>Told: in its instructions and in every worker&#39;s brief; your permission mode still decides what needs approval</td>
+</tr>
+<tr>
+<td>It asks with buttons</td>
+<td>Told: questions go through its ask tool</td>
+</tr>
+</tbody></table></div>
+<p>Only you can give a teammate work, from your own Akron. <strong>Pause</strong> stops its check-in, and a paused teammate starts no new workers and gets no reports. <strong>Delete</strong> removes it from Akron and leaves its folder (instructions, memory and items) on disk.</p>
+<h3>Troubleshooting</h3>
+<ul>
+<li><strong>&quot;you have no home folder&quot;</strong>: set one in the teammate&#39;s Instructions &amp; memory tab.</li>
+<li><strong>&quot;could not make a worktree&quot;</strong>: the folder&#39;s repository has a problem; <code>git worktree list</code> in that folder shows it.</li>
+<li><strong>A check-in did not run</strong>: Akron was closed or the computer was asleep at 9:00. Its task is on the Automations page, where you can run it now.</li>
+<li><strong>A worker seems stuck</strong>: open its chat under the teammate in the sidebar and stop it. The item records it as stopped and the teammate is told.</li>
+<li><strong>A question you answered on the board seems ignored</strong>: the answer is queued for its chat and sent as soon as that chat is idle.</li>
+<li><strong>A usage limit</strong>: a turn that hits your plan&#39;s limit stops as in any chat; continue when the limit resets, or pick another model in its chat.</li>
+</ul>
+<h2 id="settings-at-a-glance">26. Settings at a glance</h2>
+<p>Open Settings with ⌘, (Ctrl+, on Windows and Linux), from the account menu, or with <code>/config</code>. <strong>Search settings…</strong> at the top finds a setting by name. Each page ends with <strong>Reset this section to defaults</strong>; <strong>Reset all settings</strong> is under General with Akron Doctor.</p>
+<div class="tbl"><table>
+<thead>
+<tr>
+<th>Group</th>
+<th>Page</th>
+<th>What you set there</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>General</td>
+<td>General</td>
+<td>Language, launch at login, Quick Entry, <strong>Prevent Mac/PC sleep while autonomous agents are running</strong> (the same as keep awake <strong>Always</strong>), the tray or menu bar; Akron Doctor (the account menu&#39;s <strong>Diagnose &amp; repair</strong> opens it)</td>
+</tr>
+<tr>
+<td></td>
+<td>Appearance</td>
+<td><strong>Look and layout</strong> (colour mode, look and layout, the same picker as the setup, with <strong>Reset to default</strong>), <strong>From Orca plugins</strong> (their terminal colours and fonts), <strong>Surface Finish</strong> (Glossy Emerald Carbon by default, or Clean, Matte Obsidian, Midnight Glass, Minimal Slate), reading width, side margins, fonts, colours and density, and <strong>Status bar</strong> (what the bottom bar shows)</td>
+</tr>
+<tr>
+<td></td>
+<td>Notifications</td>
+<td>Which events send a desktop notification, and the sound for each</td>
+</tr>
+<tr>
+<td></td>
+<td>Shortcuts</td>
+<td>The keyboard shortcut list, including the jump palette</td>
+</tr>
+<tr>
+<td>Models</td>
+<td>Models &amp; Accounts</td>
+<td>Subscription sign-ins and their plan usage, API key presets, Ollama, the FreeLLMAPI router</td>
+</tr>
+<tr>
+<td></td>
+<td>Orchestrator &amp; Swarm</td>
+<td>Akron Tiny (download, on or off, and <strong>Stop when unused for</strong>), sub-agent models, the Auto-Switch Brain (the routing key for Auto), the Orchestrator&#39;s pool, the second-model review, the Swarm budget and role pools</td>
+</tr>
+<tr>
+<td></td>
+<td>Images &amp; Video APIs</td>
+<td>Keys for image and video providers</td>
+</tr>
+<tr>
+<td>Agent</td>
+<td>Memory &amp; Notebooks</td>
+<td>Saved facts and notebooks</td>
+</tr>
+<tr>
+<td></td>
+<td>AGENTS.md</td>
+<td>The global and project instructions file, with a reset to the default</td>
+</tr>
+<tr>
+<td></td>
+<td>Capabilities &amp; Tools</td>
+<td>Custom tools (Creator Mode) and developer features</td>
+</tr>
+<tr>
+<td></td>
+<td>Skills &amp; Plugins</td>
+<td>Skill packs and plugins, and <strong>Import from GitHub</strong> (<a href="#skills-and-plugins">Skills and plugins</a>)</td>
+</tr>
+<tr>
+<td></td>
+<td>MCP Connectors</td>
+<td>Outside tools through MCP servers (<a href="#mcp-connectors">MCP connectors</a>)</td>
+</tr>
+<tr>
+<td>Code</td>
+<td>Project &amp; Budget</td>
+<td>Per-project profile, workspace instructions and the budget for customizations</td>
+</tr>
+<tr>
+<td></td>
+<td>Worktrees</td>
+<td>Create and switch git worktrees, the branch prefix, and <strong>Sleep</strong>, <strong>Delete</strong> and <strong>Wake</strong> checked for what would be lost (<a href="#projects">Projects</a>)</td>
+</tr>
+<tr>
+<td></td>
+<td>Environments</td>
+<td>Run on this computer, on an SSH host or on a remote server</td>
+</tr>
+<tr>
+<td></td>
+<td>Import &amp; Migrate</td>
+<td>Read-only import from Cursor, Claude Code and VS Code</td>
+</tr>
+<tr>
+<td>Integrations</td>
+<td>Git accounts</td>
+<td>GitHub, GitLab, Gitea / Forgejo or any git host, to push, pull, clone and publish from the IDE</td>
+</tr>
+<tr>
+<td></td>
+<td>Browser Extension</td>
+<td>Install and check the Browser Bot (<a href="#akron-browser-bot-your-own-browser">Akron Browser Bot</a>)</td>
+</tr>
+<tr>
+<td></td>
+<td>Server &amp; Pairing</td>
+<td>The local server, the bridge&#39;s health and the phone pairing QR code</td>
+</tr>
+<tr>
+<td></td>
+<td>Voice &amp; Dictation</td>
+<td>Speech-to-text with the built-in offline Whisper model</td>
+</tr>
+<tr>
+<td></td>
+<td>Reverse Engineering</td>
+<td>The built-in REA tools</td>
+</tr>
+<tr>
+<td>System</td>
+<td>Permissions &amp; Privacy</td>
+<td>Rules that always allow, ask or deny a tool, Auto-Review, Computer Use, and <strong>Network &amp; Privacy</strong> with Local-only</td>
+</tr>
+<tr>
+<td></td>
+<td>Storage</td>
+<td>Disk space by folder (chats, CLI runtimes, browser data, caches), with a safe clean-up for caches</td>
+</tr>
+<tr>
+<td></td>
+<td>Runtimes &amp; Updates</td>
+<td>App Updates, the update channel, the agent CLIs (on Windows each installs on first use, or with <strong>Install</strong>) and language servers</td>
+</tr>
+<tr>
+<td></td>
+<td>About &amp; License</td>
+<td>The version, licence and trademarks, and diagnostics</td>
+</tr>
+<tr>
+<td></td>
+<td>Give Feedback</td>
+<td>Report a bug or an idea; secrets and personal data are removed from the report first</td>
+</tr>
+</tbody></table></div>
+<p><strong>Power and memory.</strong> Akron does little while you are not using it. A hidden or minimized window stops all animation and pauses its background checks; decorative animations move only while something works or under the pointer. These need no setting. Three things you can choose:</p>
+<ul>
+<li><strong>Keep awake</strong>, from the status bar: <strong>Off</strong> (the computer sleeps as usual), <strong>While agents work</strong> (awake only while an agent is working) or <strong>Always</strong> (awake the whole time Akron is open, the same as the switch in Settings → General).</li>
+<li><strong>Akron Tiny</strong> starts the first time it is needed and stops after 10 minutes unused, which frees up to about 2 GB of memory. Change the time in Settings → Orchestrator &amp; Swarm → Akron Tiny → <strong>Stop when unused for</strong> (2 to 60 minutes).</li>
+<li><strong>Memory and terminals</strong>, in the status bar, shows how much memory all of Akron uses and lists terminal sessions; end one, or press <strong>End stray terminals</strong> for those no open terminal shows.</li>
+</ul>
+<h2 id="keyboard-shortcuts-and-commands">27. Keyboard shortcuts and commands</h2>
+<p>⌘/ (Ctrl+/) opens the list in Settings → Shortcuts; so does <strong>Help</strong> → <strong>Keyboard shortcuts</strong> in the row above your account. On Windows and Linux, Ctrl takes the place of ⌘, and the app&#39;s own labels read Ctrl, Alt and Shift there.</p>
+<div class="tbl"><table>
+<thead>
+<tr>
+<th>macOS</th>
+<th>Windows and Linux</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>⌘,</td>
+<td>Ctrl+,</td>
+<td>Open Settings</td>
+</tr>
+<tr>
+<td>⌘K</td>
+<td>Ctrl+K</td>
+<td>Command palette (in the Agent view)</td>
+</tr>
+<tr>
+<td>⌘J</td>
+<td>Ctrl+J</td>
+<td>Jump to a chat, branch, pull request, port or past session (in the Agent view; in the IDE it shows or hides the terminal)</td>
+</tr>
+<tr>
+<td>⌘F</td>
+<td>Ctrl+F</td>
+<td>Find in this chat</td>
+</tr>
+<tr>
+<td>⇧⌘F</td>
+<td>Ctrl+Shift+F</td>
+<td>Search all chats (in the IDE: search the project)</td>
+</tr>
+<tr>
+<td>⇧⌘E</td>
+<td>Ctrl+Shift+E</td>
+<td>Switch between Agent and IDE</td>
+</tr>
+<tr>
+<td>⇧⌘D</td>
+<td>Ctrl+Shift+D</td>
+<td>Review pane (this chat&#39;s changes)</td>
+</tr>
+<tr>
+<td>⇧⌘B</td>
+<td>Ctrl+Shift+B</td>
+<td>Browser pane</td>
+</tr>
+<tr>
+<td>⇧⌘K</td>
+<td>Ctrl+Shift+K</td>
+<td>Background tasks</td>
+</tr>
+<tr>
+<td>⇧⌘U</td>
+<td>Ctrl+Shift+U</td>
+<td>Team pane</td>
+</tr>
+<tr>
+<td>⌘;</td>
+<td>Ctrl+;</td>
+<td>Side chat</td>
+</tr>
+<tr>
+<td>⌘N</td>
+<td>Ctrl+N</td>
+<td>New window</td>
+</tr>
+<tr>
+<td>⇧⌘Space</td>
+<td>Ctrl+Shift+Space</td>
+<td>Quick Entry (from any app while Quick Entry is on in Settings → General)</td>
+</tr>
+</tbody></table></div>
+<p><strong>In the message box.</strong> Enter sends; Shift+Enter adds a line. While the agent works, Enter queues your message for after this turn and ⌘Enter (Ctrl+Enter) tells the running agent now. ⇧Tab switches Build and Plan. <code>/</code> opens slash commands and skills; <code>@</code> mentions a file or an agent. With the permission menu open, 1 to 5 picks a mode.</p>
+<p><strong>In the IDE.</strong> ⌘P opens a file by name, ⇧⌘P the command palette and ⇧⌘O a symbol; ⌃G (Ctrl+G) goes to a line. ⌘J shows or hides the terminal and ⌘B the agent. ⌘K in the editor is inline AI edit (Pro and Lifetime). ⌘S saves, ⌥⌘S (Ctrl+Alt+S) saves all, ⌘W closes a tab, ⇧⌘T reopens it and ⌃Tab (Ctrl+Tab) moves to the next one.</p>
+<p><strong>In the jump palette (⌘J).</strong> Type to filter; start with <code>pr</code>, <code>branch</code>, <code>port</code> or <code>chat</code> to see only that kind, <code>:5173</code> for a port and <code>#12</code> for a pull request. ↑ and ↓ move, Enter opens, Shift+Enter resumes a past session in a new chat, Escape closes.</p>
+<p><strong>In the browser.</strong> ⌘E (Ctrl+E) opens the Browser Bot&#39;s side panel.</p>
+<p><strong>Slash commands.</strong> Type them in the message box; <code>/help</code> lists them all.</p>
+<div class="tbl"><table>
+<thead>
+<tr>
+<th>Command</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>/plan</code> (<code>/plan off</code>)</td>
+<td>Plan mode: read only, then a plan for you to approve</td>
+</tr>
+<tr>
+<td><code>/review</code>, <code>/security-review</code></td>
+<td>Review the working tree&#39;s changes, or check them for security problems</td>
+</tr>
+<tr>
+<td><code>/rewind</code></td>
+<td>Put files back from a checkpoint</td>
+</tr>
+<tr>
+<td><code>/compact</code>, <code>/context</code></td>
+<td>Shorten a long chat; show how full the context is</td>
+</tr>
+<tr>
+<td><code>/usage</code> (<code>/cost</code>)</td>
+<td>Tokens, model calls and list-price cost of the last run</td>
+</tr>
+<tr>
+<td><code>/swarm on</code>, <code>/swarm off</code></td>
+<td>Turn Swarm on or off</td>
+</tr>
+<tr>
+<td><code>/best-of-n &lt;task&gt;</code></td>
+<td>Two to four models each do the task; a judge picks one (<a href="#teams-swarm">Teams</a>)</td>
+</tr>
+<tr>
+<td><code>/init</code></td>
+<td>Write a CLAUDE.md for the project</td>
+</tr>
+<tr>
+<td><code>/export md</code> (or <code>html</code>, <code>json</code>)</td>
+<td>Export the chat</td>
+</tr>
+<tr>
+<td><code>/doctor</code></td>
+<td>Check the setup: models, connectors and permissions</td>
+</tr>
+<tr>
+<td><code>/tutorial</code> (<code>/guide</code>)</td>
+<td>Open the in-app tour and guide</td>
+</tr>
+</tbody></table></div>
+<h2 id="inbox-cmd-j-and-session-search">28. Inbox, Cmd+J and session search</h2>
+<p>Three ways to find your way back when several chats run at once. None of them uses tokens.</p>
+<h3>The activity inbox</h3>
+<p>The <strong>Inbox</strong> button sits at the top right, beside the notification bell. Its badge counts unread entries (amber when something needs you).</p>
+<ol>
+<li>When a chat starts waiting for your approval or answer, or a turn finishes or fails while you are in another chat, an entry is added: <strong>Needs you</strong>, <strong>Finished</strong> or <strong>Last turn failed</strong>, with the chat&#39;s name and when it happened.</li>
+<li>Press <strong>Inbox</strong>. Entries that need you come first, then finished ones, then <strong>Earlier</strong> (the ones you have read).</li>
+<li>Click an entry to open its chat; that marks it read. Opening the chat any other way marks its entries read too. The check mark on a row marks it read without opening it.</li>
+<li><strong>Mark all read</strong> reads everything; <strong>Clear read</strong> removes the read entries. With nothing unread the panel says &quot;You&#39;re all caught up&quot;. Escape closes it.</li>
+</ol>
+<p>Entries stay until you read them, unlike notifications, which go away by themselves. A chat you delete leaves the inbox. The inbox keeps the latest 120 entries on this computer.</p>
+<h3>Jump anywhere with Cmd+J</h3>
+<p>Press ⌘J (Ctrl+J) in the Agent view. A box opens: &quot;Jump to a chat, branch, PR or port…&quot;.</p>
+<ol>
+<li>Type a few letters of what you want. The list holds your chats (most recent first), the branches your chats&#39; folders are on, the open pull request of a branch (with a GitHub or GitLab account in Settings → <strong>Git accounts</strong>), and the local ports your project folders serve (a dev server on <code>:5173</code>, say).</li>
+<li>Narrow it with a word first: <code>pr 12</code>, <code>branch fix</code>, <code>port 5173</code> or <code>chat login</code>; <code>:5173</code> alone means a port and <code>#12</code> a pull request.</li>
+<li>Press Enter. A chat opens; a branch opens its chat, or <strong>New chat here</strong> starts one in that worktree; a pull request or a port opens in the browser.</li>
+</ol>
+<h3>Find an old session by its words</h3>
+<p>Every saved session is indexed by its words, also chats that are no longer loaded in the window.</p>
+<ol>
+<li>In the Cmd+J box, type at least three characters. Under <strong>Past sessions</strong> you see one row per session, with the best matching line, its folder, its date and how many messages matched.</li>
+<li>Press Enter to open a session that is still in the sidebar (one that is no longer loaded is resumed instead). Press <strong>Resume in new chat</strong> (or Shift+Enter) to pick it up again: a new chat opens in that session&#39;s folder with a short summary in the message box (the task, where it stood and the last exchange). Read it, change it if you like, and send.</li>
+<li>The Search page (Workspace menu → Search, or ⇧⌘F) shows the same results in a group <strong>Past sessions (full text, also chats no longer loaded)</strong>, each with <strong>Resume in new chat</strong>.</li>
+</ol>
+<p>Resuming sends the summary, not the whole old history, so the new chat starts small.</p>
+<h2 id="the-bottom-corners-help-row-and-status-bar">29. The bottom corners: help row and status bar</h2>
+<h3>The row above your account</h3>
+<p>Four small buttons sit above the account row at the bottom of the sidebar:</p>
+<ul>
+<li><strong>Settings</strong> opens Settings.</li>
+<li><strong>Help</strong> opens a menu: <strong>Keyboard shortcuts</strong> (⌘/), <strong>Take the tour</strong>, <strong>Guide</strong>, <strong>Send feedback</strong>, <strong>Changelog</strong> (the changelog on akroncode.dev), <strong>Check for updates</strong> (Settings → Runtimes &amp; Updates) and <strong>Restart Akron</strong>. If agents are working, Restart asks first, because their turns stop.</li>
+<li><strong>Show current chat</strong> unfolds the open chat&#39;s project and branch in the sidebar, scrolls to it and flashes it. If the chat is filtered out or archived, a notice says so.</li>
+<li><strong>Mission board</strong> opens <a href="#mission-control">Mission Control</a>; press it again to close it.</li>
+</ul>
+<h3>The status bar</h3>
+<p>The bar along the bottom of the window shows, from left to right:</p>
+<div class="tbl"><table>
+<thead>
+<tr>
+<th>Item</th>
+<th>What it shows</th>
+<th>What you can do</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>Plan usage</strong></td>
+<td>One chip per signed-in agent with the fullest of its limits, for example &quot;42%&quot;. Amber at 80%, red at 95%; a dimmed chip marked &quot;not recent&quot; was read more than 6 hours ago, and &quot;no data&quot; means the agent has no official usage source</td>
+<td>Click a chip for every limit and when it lifts, with <strong>Switch account</strong> and <strong>Details</strong>. The <strong>Used</strong> / <strong>Left</strong> button beside the chips switches between how much is used and how much is left; the refresh button reads usage again</td>
+</tr>
+<tr>
+<td><strong>Needs you</strong></td>
+<td>&quot;1 needs you&quot; whenever an agent waits for your approval</td>
+<td>Click it to go there. It always shows when needed and cannot be hidden</td>
+</tr>
+<tr>
+<td><strong>Agents working</strong></td>
+<td>&quot;2 working&quot;, or &quot;idle&quot;</td>
+<td></td>
+</tr>
+<tr>
+<td><strong>Keep awake</strong></td>
+<td>Off, While agents work or Always</td>
+<td>Pick one. While agents work keeps the computer awake only while an agent is working</td>
+</tr>
+<tr>
+<td><strong>Memory and terminals</strong></td>
+<td>Memory used by all of Akron (amber above 3 GB, red above 6 GB) and the number of terminal sessions, with stray ones counted</td>
+<td>End a terminal with its X, or press <strong>End stray terminals</strong> for sessions no open terminal shows</td>
+</tr>
+<tr>
+<td><strong>Ports</strong></td>
+<td>Dev servers listening in your projects, grouped by project</td>
+<td>Open one, copy its address or stop it; <strong>Refresh</strong> looks again</td>
+</tr>
+<tr>
+<td><strong>Updates</strong></td>
+<td>How many updates wait: the app, agent CLIs and plugins</td>
+<td><strong>Check now</strong>; <strong>Open</strong> for the app, <strong>Update</strong> for a CLI or plugins, <strong>Update all agent CLIs</strong></td>
+</tr>
+</tbody></table></div>
+<p><strong>Choose what it shows.</strong> Right-click the bar for a list headed <strong>Show in the status bar</strong> and tick or untick each item. The same list is in Settings → Appearance → <strong>Status bar</strong>, together with <strong>Plan usage shows</strong>: <strong>How much is used</strong> or <strong>How much is left</strong>.</p>
+<h2 id="questions-and-answers">30. Questions and answers</h2>
+<h3>Plans and buying</h3>
+<p><strong>Do I need an account?</strong>
+Yes. Akron Code asks you to sign in with an Akron account from akroncode.dev. Creating one costs nothing, and the first 30 days include every feature.</p>
+<p><strong>How does the trial work?</strong>
+It starts when you confirm your email and lasts 30 days, with every feature and no card. There is one trial per person. During the trial, Auto picks models with a routing key of your own (<a href="#how-akron-decides-who-does-the-work-the-brain">the brain</a>).</p>
+<p><strong>What happens when the trial ends?</strong>
+Nothing is charged and nothing stops working. The account moves to Free, with your chats, settings and projects as they were. Features that belong to Pro and Lifetime show a lock and an <strong>Upgrade</strong> button; the list is under <a href="#plans-free-pro-and-lifetime">Plans</a>.</p>
+<p><strong>What do the plans cost?</strong>
+Free costs nothing. Pro is $3 for 30 days, $8 for 90 days or $24 for 365 days. Lifetime is $49 once. akroncode.dev/pricing always has the current prices.</p>
+<p><strong>Does Pro renew by itself?</strong>
+No. Each payment adds its days to the ones you have left, and no card is kept. You get an email 7 days and 1 day before Pro ends, then 3 days of grace; after that the account is on Free until you pay again.</p>
+<p><strong>Pro or Lifetime: which should I buy?</strong>
+Both unlock every feature. Pro also includes Akron&#39;s routing key, so Auto works without a key of yours. Lifetime is paid once and Auto uses your own key; you can add Pro time to a Lifetime account later to get the routing key.</p>
+<p><strong>Is model usage part of the price?</strong>
+No. You pay Akronlogic for the app only. Your Claude, ChatGPT, Gemini and other plans keep their own limits, and each API provider bills you for what you use through its key.</p>
+<p><strong>How do I pay?</strong>
+From your dashboard on akroncode.dev: in the app, account menu → <strong>Upgrade to Pro or Lifetime</strong> or <strong>Manage account &amp; billing</strong>. Payment goes through Akron Logic&#39;s secure checkout by card, mobile wallet or internet banking. Prices are set in US dollars and charged in Bangladeshi taka, and every payment gets an invoice in both. Enter a coupon code on the billing page before you pay.</p>
+<p><strong>Can I get a refund?</strong>
+Lifetime: a full refund if you ask within 14 days of buying, after which the licence ends. Pro: unused days are not refunded, and nothing renews, so there is nothing to cancel. How to ask is on akroncode.dev/refund.</p>
+<p><strong>How many computers can I use?</strong>
+Three at once with one account. On a fourth, the sign-in screen offers <strong>Sign out the oldest computer and continue</strong>. Your dashboard lists your devices, and <strong>Sign out of Akron</strong> in the account menu frees the computer you are on.</p>
+<p><strong>Can I buy for a team?</strong>
+Yes. Create an organisation from your dashboard and buy a seat for each member at the personal prices ($3 per Pro seat for 30 days, $49 per Lifetime seat). One invoice covers every seat; the pricing page lists what organisations add.</p>
+<h3>Models and subscriptions</h3>
+<p><strong>Which subscriptions work?</strong>
+Claude through Claude Code, ChatGPT through Codex, Gemini through Antigravity&#39;s <code>agy</code>, Grok, Kimi Code, GitHub Copilot and Cursor Agent, each through its maker&#39;s own CLI, and the Z.ai GLM Coding Plan with its key. OpenCode runs in the chat and in the Terminal view, with the providers you connected in OpenCode. Sign in under Settings → Models &amp; Accounts (<a href="#your-first-hour-with-akron-code">step 8</a>).</p>
+<p><strong>Do I have to install those CLIs myself?</strong>
+No. Akron downloads each CLI when you first need it and keeps it up to date; the setup shows <strong>Installing…</strong> while it does. Node.js, Git and Python also ship inside the app.</p>
+<p><strong>Does Akron see my subscription password or sign-in?</strong>
+No. You sign in on the vendor&#39;s own page and the vendor&#39;s CLI keeps that sign-in; Akron starts the CLI and works with what it answers. API keys you paste are stored encrypted on your computer and go only to that provider.</p>
+<p><strong>Can I use API keys or local models instead of a subscription?</strong>
+Yes. Press an entry under <strong>Unconfigured API Presets</strong> in the model menu (OpenAI, DeepSeek, OpenRouter, Groq, Mistral and others) and <strong>Save key &amp; use</strong>. Ollama and LM Studio run on your computer, and <strong>Custom</strong> takes any OpenAI-compatible server. Steps 9 and 10 of <a href="#your-first-hour-with-akron-code">the tutorial</a> show where.</p>
+<p><strong>Can I use only free models?</strong>
+Yes. Pick <strong>Free models</strong> in setup or <strong>FreeLLMAPI (local router)</strong> in the model menu, and add free keys in the FreeLLMAPI card (<a href="#your-first-hour-with-akron-code">step 11</a>). Expect slower and weaker answers than from a paid model.</p>
+<p><strong>Does it work offline?</strong>
+With a local model (Ollama, LM Studio or another server on your computer), your chats run on the computer. You need the internet to sign in the first time; after that Akron keeps your licence on the computer, so a short outage does not lock you out. Web search, updates and cloud models need a connection.</p>
+<p><strong>Which mode should I use?</strong>
+Start with Auto. Pick one model when you want exactly that model on every turn, the Orchestrator for changes across many files, and Swarm for a large build with independent parts. The table is in <a href="#how-akron-decides-who-does-the-work-the-brain">Choose a mode</a>.</p>
+<p><strong>What happens when my plan hits its limit?</strong>
+On Pro, Lifetime and the trial, the next healthy model you allowed finishes the same reply. When every model in the turn is at its limit, a bar offers <strong>Continue at</strong> the reset time, and Akron then continues the chat by itself; <strong>Not now</strong> lets you pick another model instead. On Free, failover in the middle of a reply is locked, so you switch models yourself.</p>
+<p><strong>Can I use OpenCode in Akron&#39;s chat?</strong>
+Yes. Connect a provider in OpenCode (<code>opencode auth login</code>), press <strong>Sync CLIs</strong> in the model menu and pick a model from the <strong>CLI · OpenCode</strong> rows, or <strong>OpenCode default model</strong>. Follow-ups continue the same OpenCode session; Plan mode uses OpenCode&#39;s read-only plan agent (<a href="#how-akron-decides-who-does-the-work-the-brain">OpenCode in the chat</a>).</p>
+<p><strong>Is Akron&#39;s routing model part of Lifetime or the trial?</strong>
+No. It is only for paid Pro plans (and Lifetime with Pro time on top). On the trial and Lifetime, Auto and <strong>Pick best models</strong> use your own DeepSeek, OpenRouter or FreeLLMAPI key, or a model you are signed in to. Without one, the built-in rules pick and Akron says so once, with an <strong>Add a key</strong> button.</p>
+<p><strong>What is the little clock beside the context ring?</strong>
+The prompt-cache timer. On Claude and OpenAI models the start of the chat stays cached for about five minutes after each call. Send your next message before it reaches 0:00 and that part costs a fraction of the normal price.</p>
+<p><strong>How do I see how much of my plan is left?</strong>
+Look at the usage chips at the left of the status bar (click one for every limit and when it lifts), the Environment panel, or Settings → Models &amp; Accounts under each account. They show each subscription&#39;s limits as its own CLI reports them: how much is used and when it lifts. <a href="#mission-control">Mission Control</a> explains where each figure comes from.</p>
+<h3>Privacy and your data</h3>
+<p><strong>What leaves my computer?</strong>
+Your prompts, the files you attach and the files the agent reads go to the model providers you set up, and to no one else. For the licence, akroncode.dev gets your email at sign-in, a device ID and name and the app version; an update check sends only the app version. On Pro, in Auto with no routing key of your own, akroncode.dev receives the first 1,200 characters of the message and the names of your connected models to pick a model, and does not keep the text. Akron has no telemetry. Settings → Permissions &amp; Privacy → <strong>Network &amp; Privacy</strong> lists every connection, with what it sends and when.</p>
+<p><strong>Can I turn off every optional connection?</strong>
+Yes. <strong>Local-only</strong> in Network &amp; Privacy turns off update checks, model-list refresh, web search, link previews, the keyless image fallback and connector auto-connect at once. Each also has a switch of its own.</p>
+<p><strong>Where are my chats, settings and keys?</strong>
+In the <code>.autobot</code> folder in your home folder (<code>~/.autobot</code>; on Windows <code>%USERPROFILE%\.autobot</code>), with keys encrypted. Settings → <strong>Storage</strong> shows how much space each part takes and opens each folder.</p>
+<p><strong>Can the agent read my SSH keys or other key files?</strong>
+No. Akron&#39;s key store, SSH private keys, cloud and Git sign-in files are refused to the agent, the file preview and the browser, even through a link. The list is in <a href="#updates-and-security">Updates and security</a>.</p>
+<p><strong>How do I control what the agent may do without asking?</strong>
+With the permission menu in the message box: <strong>Auto</strong>, <strong>Manual</strong>, <strong>Accept edits</strong>, <strong>Plan</strong> or <strong>Bypass permissions</strong>. In Auto, Auto-Review still stops a risky step you did not clearly ask for and says why (<a href="#when-something-looks-wrong">When something looks wrong</a>). Plan only reads and proposes. Commits and pushes happen only when you ask for them.</p>
+<p><strong>Can I undo what the agent changed?</strong>
+Yes. A reply that changed files has a checkpoint: press <strong>Rewind</strong> on its &quot;files changed&quot; bar, choose <strong>Rewind this turn</strong> in the Review pane&#39;s menu, or type <code>/rewind</code>. A chat you delete stays 30 days in <strong>Recently deleted</strong> (sidebar → <strong>Group, sort and filter chats</strong> → Show).</p>
+<h3>Platforms, install and updates</h3>
+<p><strong>Which computers does it run on?</strong>
+macOS 12 or later on Apple silicon (Intel Macs are not supported yet), Windows 10 and 11 on x64 or ARM64, and 64-bit Linux on x64 or ARM64 (Ubuntu 22.04 or later, Debian 12 or later, Fedora 38 or later and similar). You need at least 8 GB of memory, 4 processor cores and 6 GB of free disk space; the full list is under <a href="#system-requirements">System requirements</a>.</p>
+<p><strong>My computer warns me the first time I open Akron.</strong>
+The builds are not code-signed yet, so this is expected. On macOS, if the app will not open, run <code>xattr -cr &quot;/Applications/Akron Code.app&quot;</code> once in Terminal. On Windows, press <strong>More info</strong> in the SmartScreen window and then <strong>Run anyway</strong>. You can check any download against <code>SHA256SUMS.txt</code> from the download page.</p>
+<p><strong>How do updates work?</strong>
+Akron looks for a new version every 4 hours and tells you when there is one. Open Settings → Runtimes &amp; Updates, press <strong>Download &amp; Verify</strong> and then <strong>Install</strong>. Only a newer version signed by Akron Logic is installed, and your settings and chats stay. The portable Windows build and the Linux .tar.gz are updated by hand (<a href="#updates-and-security">Updates and security</a>).</p>
+<p><strong>Why does the Windows app download Claude Code or Codex the first time I use it?</strong>
+The Windows app no longer bundles the agent CLIs, which makes it about 1.9 GB lighter. Each downloads from its vendor on first use. To get one ahead of time, press <strong>Install</strong> on its row in Settings → Runtimes &amp; Updates.</p>
+<p><strong>What happens if my computer is below the system requirements?</strong>
+Akron still runs. A few seconds after it opens it shows one notice saying what is low (memory, processor cores or free disk), and it may be slow. The minimums are 8 GB of memory, 4 cores and 6 GB of free disk.</p>
+<p><strong>Does Akron use power or memory when I am not using it?</strong>
+Very little. A hidden or minimized window stops all animation and pauses its background checks. Akron Tiny stops after 10 minutes unused and frees up to about 2 GB; change that in Settings → Orchestrator &amp; Swarm → Akron Tiny → <strong>Stop when unused for</strong>.</p>
+<p><strong>How do I keep my computer awake while agents work?</strong>
+Click <strong>Keep awake</strong> in the status bar and pick <strong>While agents work</strong>. <strong>Always</strong> keeps it awake the whole time Akron is open; <strong>Off</strong> lets it sleep as usual.</p>
+<p><strong>How do I uninstall?</strong>
+Sign out first (account menu → <strong>Sign out of Akron</strong>) to free the device, then quit. On macOS, drag Akron Code from Applications to the Trash; on Windows, uninstall it from Windows Settings → Apps; on Linux, delete the AppImage or the unpacked folder. Your chats, settings and keys stay in <code>~/.autobot</code> until you delete that folder. Remove the Browser Bot on your browser&#39;s extensions page.</p>
+<h3>Phone, teammates and automations</h3>
+<p><strong>Can I use Akron from my phone?</strong>
+Yes. Turn on <strong>Remote Control</strong> in the Environment panel, then open akroncode.dev/remote in your phone&#39;s browser and sign in; you can add it to the home screen. Android and iPhone apps are on their way to the stores. The chats run on your computer, so it has to be on with Akron open (<a href="#remote-control-your-phone">Remote Control</a>).</p>
+<p><strong>Do automations and teammates run while Akron is closed?</strong>
+No. Both run inside Akron on your computer. Settings → General can keep Akron running in the tray or menu bar when you close its window. A run that was missed can be started from the Automations page (<a href="#automations">Automations</a>, <a href="#teammates">Teammates</a>).</p>
+<p><strong>What is a teammate?</strong>
+A helper that stays: it has a name, instructions, a memory and a list of the work it owes you, and it hands coding to workers in their own git worktrees. <a href="#teammates">Teammates</a> shows how to make one.</p>
+<p><strong>Does a teammate remember what I tell it?</strong>
+Yes. It keeps its own <code>MEMORY.md</code> and can add, rewrite or remove sections after a chat or a check-in; the reply then shows &quot;Memory updated: …&quot;. Lines that look like secrets are never kept, and the file stays under 16 KB. You can edit it in its <strong>Instructions &amp; memory</strong> tab.</p>
+<p><strong>Where do I see what a teammate&#39;s check-in found?</strong>
+In the teammate&#39;s own chat, as a message marked &quot;Check-in&quot;, with an unread dot until you open it. The sidebar and the Teammates page show when it last checked in, the first line of what it found, and when it checks in next.</p>
+<p><strong>Can I bring over my Claude Code chats and settings?</strong>
+Yes. An empty chat offers to import your Claude Code conversations (<a href="#import-your-claude-code-conversations">Import</a>), and Settings → Import &amp; Migrate does a read-only import from Cursor, Claude Code and VS Code.</p>
+<h3>Projects, inbox and the status bar</h3>
+<p><strong>What is a workspace in a project?</strong>
+A git worktree of the project with its own branch, its own dev-server port and its own copy of the project&#39;s <code>.env</code> files. Make one with <strong>New workspace…</strong> on the project&#39;s row; a new chat opens in it, so each task has its own checkout (<a href="#projects">Projects</a>).</p>
+<p><strong>Can I start a workspace from a GitHub issue or pull request?</strong>
+Yes, when the GitHub CLI is installed and signed in: pick <strong>Issue</strong> or <strong>Pull request</strong> in the New workspace form. Without it those tabs are greyed out and say why; <strong>New branch</strong> and <strong>Existing branch</strong> always work.</p>
+<p><strong>How do I make new chats in a project use its own model and permissions?</strong>
+Press <strong>Settings</strong> on the project&#39;s row and set <strong>Default model</strong> and <strong>Permissions for new chats</strong> (and Swarm if you like), then <strong>Save</strong>. A chat started from the project&#39;s <strong>New chat</strong> button, or the <strong>+</strong> on one of its branch cards, starts with them.</p>
+<p><strong>How do I change the order of projects in the sidebar?</strong>
+Drag a project by its header in the sidebar, or by its handle on the Projects page. The sidebar then sorts by <strong>Your project order</strong>, which is saved. Projects stay under their machine (&quot;This Mac&quot;, or an SSH host).</p>
+<p><strong>Is it safe to delete a worktree?</strong>
+Akron checks first. <strong>Delete</strong> or <strong>Sleep</strong> in Settings → Worktrees lists any changed, new or ignored files that would be lost and any commits not on a remote; you only remove it with <strong>Delete anyway</strong> when something would be lost. The branch always stays, and <strong>Wake</strong> brings a sleeping worktree back.</p>
+<p><strong>What do &quot;Waiting on you&quot;, &quot;Last turn failed&quot; and &quot;Unread result&quot; on a branch card mean?</strong>
+A chat on that branch waits for your approval or answer, ended its last turn with an error, or finished while you were elsewhere and you have not opened it yet. A running chat shows the working ring instead.</p>
+<p><strong>What is the difference between the inbox and notifications?</strong>
+Notifications go away by themselves. The <strong>Inbox</strong> (top right, beside the bell) keeps every &quot;needs you&quot;, &quot;finished&quot; and &quot;failed&quot; entry until you read it, so nothing that happened while you were in another chat is missed.</p>
+<p><strong>How do I get to another chat quickly?</strong>
+Press ⌘J (Ctrl+J) in the Agent view and type a few letters of its name, branch or folder, then press Enter. The same box finds branches, open pull requests and local ports.</p>
+<p><strong>Can I find a chat from weeks ago?</strong>
+Yes. Type at least three characters of something you remember from it in the ⌘J box or on the Search page: <strong>Past sessions</strong> searches the full text of every saved session, also ones no longer loaded. <strong>Resume in new chat</strong> picks one up again.</p>
+<p><strong>What does &quot;Resume in new chat&quot; send?</strong>
+Nothing until you press Enter. It opens a new chat in the old session&#39;s folder and puts a short summary in the message box (the task, where it stood and the last exchange). You can edit it before you send.</p>
+<p><strong>How do I choose what the status bar shows?</strong>
+Right-click the status bar and tick or untick the items, or use Settings → Appearance → <strong>Status bar</strong>. &quot;Needs you&quot; always shows when an agent waits for you.</p>
+<p><strong>How do I stop a dev server an agent left running?</strong>
+Click <strong>Ports</strong> in the status bar. Your projects&#39; dev servers are listed by project, each with open, copy and stop buttons.</p>
+<p><strong>Where do I change the look after the setup?</strong>
+Settings → Appearance → <strong>Look and layout</strong>: the same colour modes, looks and layouts as the setup, applied as you pick, with <strong>Reset to default</strong>. <strong>Surface Finish</strong> on the same page changes the texture of the panels.</p>
+<p><strong>Can I use Orca themes and plugins?</strong>
+Yes, their data parts. Add Orca&#39;s catalog under <strong>Plugin marketplaces</strong> in Customizations, or install one from its repository under <strong>Orca plugins</strong>. Looks, terminal themes, fonts, syntax highlighting, file icons and MCP servers (off until you turn them on) are added; plugin code never runs (<a href="#skills-and-plugins">Skills and plugins</a>).</p>
+<h3>When something does not work</h3>
+<p><strong>A subscription says &quot;Not signed in&quot;.</strong>
+Open Settings → Models &amp; Accounts and press <strong>Sign in</strong> (or <strong>Reconnect</strong>) on that provider, then finish on the vendor&#39;s page; if the page shows a code, paste it into the box in Akron. If the browser does not open, use <strong>Open Login Link</strong> or <strong>Copy Terminal Command</strong> in the sign-in box. Then press <strong>Sync CLIs</strong> at the bottom of the model menu. <code>/doctor</code> in a chat checks models, connectors and permissions, and the account menu&#39;s <strong>Diagnose &amp; repair</strong> checks the app.</p>
+<p><strong>The Browser Bot does not connect.</strong>
+Check four things. The Browser Bot runs on Pro, Lifetime and the trial, not on Free. Akron Code has to be open. In Settings → Browser Extension, &quot;Listening for extension&quot; means the browser has not connected yet: make sure the extension is turned on in the browser&#39;s extensions page, reload it there, then press <strong>Refresh</strong> on the card. &quot;Shared with another Akron Code window&quot; means a second copy of Akron holds the connection: close it. &quot;The bridge is not running&quot; is fixed by the account menu → <strong>Diagnose &amp; repair</strong>.</p>
+<p><strong>Auto says it is using built-in rules.</strong>
+Auto has no routing model to ask. On Pro, make sure you are signed in. During the trial and on Lifetime, add a key in Settings → Orchestrator &amp; Swarm → <strong>Auto-Switch Brain</strong>: an OpenRouter or DeepSeek key, FreeLLMAPI, or any model you are signed in to.</p>
+<p><strong>How do I report a problem?</strong>
+Use <strong>Help → Report a Problem…</strong> in the menu bar, <strong>Help</strong> → <strong>Send feedback</strong> in the row above your account, or the account menu → <strong>Send feedback</strong> (Settings → Give Feedback), which removes secrets and personal data from the report before it is sent.</p>
+<p><strong>How do I open the setup or the tour again?</strong>
+Account menu → <strong>Set up Akron again</strong> reopens the setup. <strong>Help</strong> → <strong>Take the tour</strong> in the row above your account, or <code>/tutorial</code>, opens the in-app tour, <code>/help</code> lists every slash command, and ⌘/ (Ctrl+/) lists the shortcuts.</p>
+
+</div>
+</div>
+</main>
+<footer class="site-footer">
+  <div class="container">
+    <div class="footer-grid">
+      <div class="footer-brand">
+        <a class="brand" href="/" aria-label="Akron Code home">
+          <img src="/assets/logo-mark-tight.svg" alt="" width="34" height="34" loading="lazy">
+          <span class="wm">Akron <b>Code</b><i aria-hidden="true">_</i></span>
+        </a>
+        <p>A desktop coding agent for the AI subscriptions, API keys and local models you already have.</p>
+      </div>
+      <div class="footer-col">
+        <h2>Product</h2>
+        <ul>
+          <li><a href="/#product">Overview</a></li>
+          <li><a href="/teammates.html">Teammates</a></li>
+          <li><a href="/pricing.html">Pricing</a></li>
+          <li><a href="/download">Download</a></li>
+          <li><a href="/changelog" rel="noopener">Changelog</a></li>
+          <li><a href="/roadmap" rel="noopener">Roadmap</a></li>
+        </ul>
+      </div>
+      <div class="footer-col">
+        <h2>Resources</h2>
+        <ul>
+          <li><a href="/research.html">Research paper</a></li>
+          <li><a href="/showcase.html">Showcase: one brief, five builds</a></li>
+          <li><a href="/readme" rel="noopener">Documentation</a></li>
+          <li><a href="/readme" rel="noopener">Source code</a></li>
+          <li><a href="/contact" rel="noopener">Report a problem</a></li>
+        </ul>
+      </div>
+      <div class="footer-col">
+        <h2>Company</h2>
+        <ul>
+          <li><a href="/about.html">About</a></li>
+          <li><a href="/contact.html">Contact</a></li>
+          <li><a href="/about.html#press">Press kit</a></li>
+          <li><a href="https://akronlogic.com" rel="noopener">Akronlogic</a></li>
+        </ul>
+      </div>
+      <div class="footer-col">
+        <h2>Legal</h2>
+        <ul>
+          <li><a href="/terms.html">Terms</a></li>
+          <li><a href="/privacy.html">Privacy</a></li>
+          <li><a href="/refund.html">Refunds</a></li>
+          <li><a href="/security.html">Security</a></li>
+          <li><a href="/open-source.html">Open source</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer-bottom">
+      <p>&copy; 2026 Akronlogic. Akron Code is a product of Akronlogic (<a href="https://akronlogic.com" rel="noopener">akronlogic.com</a>).</p>
+      <p><a href="mailto:hello@akroncode.dev">hello@akroncode.dev</a></p>
+    </div>
+  </div>
+</footer>
+</body>
+</html>

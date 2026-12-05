@@ -1,0 +1,53 @@
+{"file": "security.html", "path": "/security.html", "title": "Security — Akron Code", "description": "How to report a vulnerability in Akron Code to security@akronlogic.com, and how the desktop app protects your code, keys and machine."}
+<section class="doc-hero page-glow">
+  <div class="container">
+    <span class="eyebrow">Security</span>
+    <h1>Security &amp; responsible disclosure</h1>
+    <p class="meta">Report vulnerabilities to <a href="mailto:security@akronlogic.com">security@akronlogic.com</a></p>
+  </div>
+</section>
+<div class="container">
+<div class="prose">
+  <h2>Reporting a vulnerability</h2>
+  <p>If you believe you have found a security vulnerability in Akron Code, please tell us privately — do <b>not</b> open a public GitHub issue with exploit details.</p>
+  <ul>
+    <li>Email <a href="mailto:security@akronlogic.com">security@akronlogic.com</a>, or</li>
+    <li>use <a href="https://github.com/faysaliteng/akron-code-source/security/advisories/new" rel="noopener">GitHub's private vulnerability reporting</a> for the repository.</li>
+  </ul>
+  <p>Please include:</p>
+  <ul>
+    <li>a description of the issue and its impact;</li>
+    <li>steps to reproduce, and a proof of concept if you have one;</li>
+    <li>the affected version (Settings › About), operating system and architecture;</li>
+    <li>logs with API keys, tokens and personal data removed.</li>
+  </ul>
+
+  <h2>What we commit to</h2>
+  <ul>
+    <li>We will acknowledge your report and keep you informed as we investigate.</li>
+    <li>We will fix confirmed issues as quickly as their severity requires and credit you in the release notes if you wish.</li>
+    <li>We will not take legal action against good-faith research that follows this policy: avoid privacy violations, data destruction and service disruption; only test against your own installations and accounts; and give us reasonable time to fix the issue before disclosing it.</li>
+  </ul>
+  <p>We do not run a paid bug bounty at this time.</p>
+
+  <h2>Scope</h2>
+  <ul>
+    <li><b>In scope:</b> the Akron Code desktop app (Electron main process, preload bridge, tool runtime and sandbox, Computer Use, the local "akron" MCP bridge, SSH / remote workspaces, updater), the Akron Browser Bot extension, and akroncode.dev.</li>
+    <li><b>Out of scope:</b> vulnerabilities in third-party CLIs, AI providers or MCP servers (please report those to their vendors), social engineering, physical attacks, denial of service, and reports from automated scanners without a demonstrated impact.</li>
+  </ul>
+
+  <h2>How Akron Code protects you</h2>
+  <ul>
+    <li><b>No telemetry.</b> Your chats, code and keys stay on your computer; Akron sends nothing to Akronlogic.</li>
+    <li><b>Every connection listed.</b> Settings › Permissions &amp; Privacy › Network &amp; Privacy lists each outbound connection Akron makes, with a switch and a Local-only mode.</li>
+    <li><b>Secrets encrypted at rest.</b> API keys are stored with AES-256-GCM and a random per-install key (file mode 0600); signed builds can use the OS keychain.</li>
+    <li><b>Official sign-ins only.</b> Subscriptions run through each vendor's own CLI; Akron never reads or replays their tokens.</li>
+    <li><b>Hardened Electron.</b> Packaged builds disable RunAsNode, Node options and inspector arguments, enforce ASAR integrity and load only from ASAR, and verify a brand seal at boot.</li>
+    <li><b>Sandbox and loop guard.</b> Destructive commands and credential-file access are blocked; repeated identical tool calls trip a circuit breaker.</li>
+    <li><b>Local bridge.</b> The MCP bridge for CLI models listens only on 127.0.0.1, requires a per-session token, and exposes an allowlist without shell or file tools.</li>
+    <li><b>Audit.</b> The Security &amp; Audit drawer shows every tool call, outbound domain, secret redaction and quarantined prompt-injection attempt.</li>
+    <li><b>Verified downloads.</b> Every release publishes <code>SHA256SUMS.txt</code>; downloaded debug adapters are checked against GitHub's published SHA-256.</li>
+  </ul>
+  <div class="callout"><p><b>Known gap.</b> Builds are not yet notarized by Apple or code-signed for Windows. Signing is the next phase of our <a href="https://github.com/faysaliteng/akron-code-source/blob/main/docs/ROADMAP-10.md" rel="noopener">roadmap</a>. Until then, verify each download against <code>SHA256SUMS.txt</code>.</p></div>
+</div>
+</div>

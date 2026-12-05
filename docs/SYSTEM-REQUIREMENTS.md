@@ -1,0 +1,88 @@
+# System requirements (measured)
+
+Item 46s. These numbers come from measuring Akron Code on a real computer, not from guesses. Where a number could not be measured here (Windows, Linux, phones), it says so and gives the source instead.
+
+## The short version
+
+| | Minimum | Recommended |
+|---|---|---|
+| **Memory (RAM)** | 8 GB | 16 GB or more (Swarm teams, the IDE with language servers, Computer Use) |
+| **Free disk** | 6 GB to install (the app is about 1.3 GB, and the agent CLIs you use install on first use: all eight took 2.4 GB), then keep at least 2 GB free | 10 GB or more |
+| **Processor** | 64-bit, 4 cores | 8 cores or more |
+| **macOS** | macOS 12 Monterey or later, Apple silicon (M1 or later) | the latest macOS |
+| **Windows** | Windows 10 or 11, 64-bit, x64 or ARM64 | Windows 11 |
+| **Linux** | 64-bit glibc distribution on x64 or ARM64 (Ubuntu 22.04+, Debian 12+, Fedora 38+ and similar) | a current LTS release |
+| **Phone (Akron Remote)** | Android 7.0 (API 24) or iPhone with iOS 15, plus a computer running Akron Code | a current Android or iOS |
+
+The models run in the cloud (or in your own local model server), so Akron itself needs little processor time. Running local models through Ollama or LM Studio needs far more memory and processor than this table; follow that tool's own requirements.
+
+Akron checks the first four rows when it starts (`electron/system-check.js`). If the computer is below a minimum, one notice appears a few seconds after the window opens. It never stops the app from starting.
+
+## What was measured
+
+Machine: Mac with Apple M4 (10 cores), 24 GB memory, macOS 27.2.1.
+
+Method: read-only. Every 5 seconds for 60 seconds (13 samples), the summed resident memory (RSS) and CPU of every process whose executable lives inside the app bundle, with `ps -axo pid=,comm=` to find them and `ps -o rss=,pcpu= -p <pids>` to read them. CPU is `ps` percent of one core, so 100% is one full core. Disk is `du -sh` of the `.app` bundle. Nothing was clicked, typed, quit or restarted, and no data folder was read.
+
+### Sample 1: Akron Code 1.7.43, window closed, idle
+
+Running for 1 day 9 h 58 min, no window open (main, GPU, network and audio processes only).
+
+| | Value |
+|---|---|
+| Time | 5 Dec 2026, 07:45:28 to 07:46:29 CET |
+| Processes | 4 |
+| Memory | 275 MB in every sample |
+| CPU | 0.0% in every sample |
+
+An earlier run of the same sample from 07:43:12 to 07:44:13 CET gave 274 to 275 MB and 0.0 to 0.3% CPU.
+
+### Sample 2: Akron Code 1.7.47 (demo copy), window open, two agent CLIs attached
+
+Started about 8 minutes before the sample. Main, GPU, network, renderer and two utility processes.
+
+| | Value |
+|---|---|
+| Time | 5 Dec 2026, 07:45:28 to 07:46:29 CET |
+| Processes in the bundle | 6 |
+| Memory | 1,189 to 1,190 MB (average 1,189 MB) |
+| CPU | average 30.9%, highest 56.2% of one core |
+| Largest processes (07:46:53 CET) | main 463 MB, renderer 367 MB, utility 136 MB, GPU 128 MB, network 50 MB, utility 44 MB |
+| Agent CLIs started by Akron (outside the bundle, one reading at 07:46:53 CET) | Claude Code CLI 235 MB, Codex CLI 158 MB |
+
+So a working Akron window with two agents attached uses about **1.6 GB** (1,189 MB + 393 MB). An earlier run from 07:44:13 CET gave 1,185 to 1,196 MB and 21 to 37% CPU.
+
+### Disk
+
+| App | `du -sh` (5 Dec 2026, between 07:43 and 07:45 CET) |
+|---|---|
+| Akron Code.app (1.7.43) | 3.3 GB |
+| Akron Code Demo.app (1.7.47) | 3.1 GB |
+| Akron Code Demo.app (1.7.51), 5 Dec 2026 14:17 CET | 1.3 GB |
+| Agent CLIs installed on first use (1.7.51 data folder, all eight) | 2.4 GB: Codex 614 MB, Antigravity 475 MB, Claude Code 393 MB, Grok 366 MB, OpenCode 225 MB, Copilot 213 MB, Gemini 96 MB, Kimi 51 MB |
+
+Since 1.7.50 the Mac and Linux builds no longer carry the agent CLIs: each one downloads the first time it is used, into Akron's data folder. The bundle still holds Node.js, Git, Python (555 MB together) and the core language servers (153 MB). The app binary is `arm64` only (`lipo -archs`) and its `LSMinimumSystemVersion` is `12.0`.
+
+## How the minimums were chosen
+
+- **Memory, 8 GB minimum.** A working window measured about 1.2 GB, and about 1.6 GB with two agent CLIs. The operating system and a browser take 3 to 4 GB on top. 8 GB leaves room for that; below it the system starts swapping. **16 GB recommended**, because each extra Swarm worker or agent CLI adds roughly 150 to 250 MB (measured above), and the IDE's language servers and Computer Use add more. The startup check allows half a gigabyte of slack, because an 8 GB computer reports a little under 8 GiB to the system.
+- **Disk.** The installed app measured 3.1 to 3.3 GB up to 1.7.49; from 1.7.50 it is 1.3 GB, plus 50 to 610 MB for each agent CLI on first use (2.4 GB for all eight), so the total is about the same. An update downloads the new version next to the old one, and chats, logs and checkpoints grow over time. 6 GB free to install; the startup check warns when the drive that holds Akron's data has less than 2 GB free.
+- **Processor, 4 cores.** Measured use was about a third of one core on average while working, with short peaks near half a core, so the processor is rarely the limit. 4 cores keep the window responsive while agents, git and a language server run at the same time; 8 is recommended for Swarm and the IDE.
+- **macOS 12 or later, Apple silicon only.** Read from the shipped bundle: `LSMinimumSystemVersion` 12.0 (Electron 43) and an `arm64`-only binary. The mac build (`npm run dist:mac`) builds for the host's architecture, and there is no Intel build. The older pages said macOS 11; that was wrong for the current Electron and has been corrected.
+- **Windows 10 or 11.** From `package.json`: the NSIS installer is built for x64 and ARM64, the portable build for x64. Electron 43 does not run on Windows 8.1 or older. Not measured here.
+- **Linux.** From `package.json`: AppImage and `.tar.gz` for x64 and ARM64. The distribution list is the one already published on the download page. Not measured here.
+- **Phone app.** From the mobile project: Android `minSdkVersion = 24` (Android 7.0) in `mobile/android/variables.gradle`, and iOS 15.0 (`IPHONEOS_DEPLOYMENT_TARGET` in `mobile/ios/App/App.xcodeproj` and `.iOS(.v15)` in `CapApp-SPM/Package.swift`). The phone only shows and steers; the work runs on the computer.
+
+## What the startup check reads
+
+`electron/system-check.js`, called once by `electron/main.js` 5 seconds after the first window has loaded:
+
+| Check | Source | Below minimum when |
+|---|---|---|
+| Memory | `os.totalmem()` | under 7.5 GiB (8 GB minus slack) |
+| Free disk | `fs.statfsSync()` on Akron's data folder (or its nearest existing parent) | under 2 GB |
+| Cores | `os.availableParallelism()` (or `os.cpus().length`) | under 4 |
+| macOS | Electron's `process.getSystemVersion()`, else the Darwin version from `os.release()` | under 12 |
+| Windows | build number from `os.release()` | older than Windows 10 (build 10240) |
+
+A value that cannot be read never raises a notice. The notice goes to the window over the `akron:notice` channel, and the preload hands it to the app's normal notice toast. Tests: `test/system-check.test.js`.

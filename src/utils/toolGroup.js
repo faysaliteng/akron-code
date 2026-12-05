@@ -1,0 +1,165 @@
+// The one-line summary over a turn's tool calls ("Ran 2 commands, read 1 file · tip.js").
+// Moved out of WorkspaceViews.jsx so it can be tested on its own.
+import { toolDelta } from '../components/LiveProgress.jsx';
+import { declinedResult } from './agentTerminals.js';
+import { isCliPlanFile } from '../review-helpers.mjs';
+
+// ── Change accounting ──────────────────────────────────────────────────────
+// Example summarises a run inline — "Ran 6 commands, read and edited
+// opencode.json, 1 blocked +2 −2" — instead of dumping a column of tool JSON.
+// The counters are derived from the args the model actually sent, so they can
+// never drift from what hit disk.
+export const BLOCKED_RE = /denied at permission|prompt blocked|blocked by hook|not available to this sub-agent|blocked by pretooluse|needs approval|permission denied|user rejected/i;
+
+export function isBlockedRow(t) {
+  if (!t || t.status !== 'error') return false;
+  return BLOCKED_RE.test(String(t.result || ''));
+}
+
+// Item 90 (hand test 4 Dec, 18:08): the latest reply's footer read "108 tasks" in a chat where nothing had
+// run in the background, and its link opened a run log reading "Replay (30) · Checkpoints (0)". The count
+// took every command, helper and checkpoint in the chat, commands that were never run included. Only work
+// started with run_in_background keeps going after its call returns, so only that is a background task.
+export function isBackgroundTask(t) {
+  if (!t) return false;
+  if (!(t.background === true || (t.args && t.args.run_in_background === true))) return false;
+  if (t.status === 'error' && (isBlockedRow(t) || declinedResult(t.result || t.error))) return false;
+  return true;
+}
+
+// Item 90 F2 (hand test 4 Dec, 19:34): while a background command waited on the Allow card the footer read
+// "5 background tasks", then 4 once it was skipped. A call still on an Allow card has not started.
+export function backgroundTaskCount(tools, waitingOk) {
+  const waiting = new Set((waitingOk && waitingOk.toolUseIds) || []);
+  return (tools || []).filter((t) => isBackgroundTask(t) && !(t && t.status === 'running' && waiting.has(String(t.id)))).length;
+}
+
+// Bucket a tool call into the vocabulary the summary line speaks.
+// Tool names differ by CLI: Claude Code (Bash, Write…), Antigravity (run_command, write_to_file,
+// view_file…), Codex, Cursor and Copilot. An Antigravity turn showed "3 other tools, 2 other
+// tools" for what were a file write and two commands (3 Dec 15:58, item 38b).
+// Item 81 F32 (4 Dec 17:13): Claude Code's Agent call counted as "1 other tool"; it is a delegated task.
+const TOOL_KINDS = {
+  command: ['bash', 'run_command', 'run_terminal_cmd', 'shell', 'exec_command', 'execute_command', 'terminal', 'command'],
+  file: ['read', 'readfile', 'read_file', 'ls', 'listdir', 'list_dir', 'listfiles', 'list_directory', 'view_file', 'view_code_item', 'view_file_outline'],
+  write: ['write', 'write_to_file', 'write_file', 'create_file'],
+  edit: ['edit', 'multiedit', 'strreplace', 'str_replace', 'replace_file_content', 'multi_replace_file_content', 'edit_file', 'apply_patch', 'applypatch'],
+  search: ['glob', 'grep', 'search', 'grep_search', 'find_by_name', 'codebase_search', 'search_files', 'file_search'],
+  page: ['webfetch', 'websearch', 'browser_open', 'browser_navigate', 'read_url_content', 'search_web', 'web_search', 'fetch'],
+  plan: ['todowrite', 'todo_write', 'exitplanmode', 'update_plan'],
+  agent: ['task', 'agent'],
+  // Item 95 (hand test 4 Dec 22:27): a question on Akron's card read "1 other tool" in the group's line.
+  ask: ['askuserquestion', 'ask_user_question', 'ask_followup_question'],
+};
+const KIND_OF = new Map(Object.entries(TOOL_KINDS).flatMap(([k, names]) => names.map((n) => [n, k])));
+export function groupKind(name) {
+  return KIND_OF.get(String(name || '').toLowerCase()) || 'other';
+}
+// Item 95 F9 (hand test 4 Dec 22:02): Claude Code's Write of its own plan file read "Wrote 1 file … +32 −0".
+function rowKind(t) {
+  const k = groupKind(t && t.name);
+  return (k === 'write' || k === 'edit') && t.args && isCliPlanFile(t.args.file_path || t.args.path) ? 'plan' : k;
+}
+
+const word = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+// Item 81 F32 (hand test 4 Dec, 17:13): a helper's command waited on the Allow card while the group
+// read "Ran 1 command, 1 other tool" (spinner on), and after it was denied the header still said "Ran 1
+// command" above its own "Not run" row. A command is counted as ran, running or not run, as its row says.
+export function describeGroup(rows) {
+  const counts = new Map();
+  const files = [];
+  let added = 0;
+  let removed = 0;
+  let blocked = 0;
+  let cmdRunning = 0;
+  let cmdNotRun = 0;
+  let agentsRunning = 0;
+  let asked = 0;
+  // Item 99 (hand test 4 Dec 23:43): an Edit declined on the Allow card read "Edited 1 file, asked 2 questions" above
+  // its own "Not edited …/notes.txt" row. A file call is counted as done, under way or not done, as its row says
+  // (rows: any failed write or edit reads "Not written"/"Not edited"; only a declined read reads "Not read").
+  // Item 99 F1 (hand test 5 Dec 00:35): the model's first Edit of notes.txt missed ("theta6"; the file had "THETA6") and
+  // its second worked, and the group read "Edited 1 file, 1 file not edited" for the one file. Each file is counted
+  // once per kind: under way while a call on it runs, else done if any call on it worked, else not done.
+  const fileState = { file: new Map(), write: new Map(), edit: new Map() };
+  const RANK = { not: 1, done: 2, running: 3 };
+  rows.forEach((t, i) => {
+    const kind = rowKind(t);
+    if (!(kind in fileState)) return;
+    const p = (t.args && (t.args.path || t.args.file_path || t.args.TargetFile || t.args.AbsolutePath || t.args.target_file)) || '';
+    const key = p ? String(p).replace(/\\/g, '/') : '#' + i;
+    const state = t.status === 'running' ? 'running'
+      : t.status === 'error' && (kind !== 'file' || declinedResult(t.result || t.error)) ? 'not' : 'done';
+    const prev = fileState[kind].get(key);
+    if (!prev || RANK[state] > RANK[prev]) fileState[kind].set(key, state);
+  });
+  const fileCount = (kind, state) => [...fileState[kind].values()].filter((v) => v === state).length;
+  for (const t of rows) {
+    const kind = rowKind(t);
+    counts.set(kind, (counts.get(kind) || 0) + 1);
+    // Item 98 (hand test 4 Dec 23:22): one call with two questions read "asked 1 question"; count the questions.
+    if (kind === 'ask') asked += Array.isArray(t.args && t.args.questions) && t.args.questions.length ? t.args.questions.length : 1;
+    if (kind === 'command' && t.status === 'running') cmdRunning += 1;
+    else if (kind === 'command' && t.status === 'error' && declinedResult(t.result || t.error)) cmdNotRun += 1;
+    if (kind === 'agent' && t.status === 'running') agentsRunning += 1;
+    const d = toolDelta(t);
+    added += d.added;
+    removed += d.removed;
+    if (isBlockedRow(t)) blocked += 1;
+    if (kind === 'file' || kind === 'write' || kind === 'edit') {
+      const p = (t.args && (t.args.path || t.args.file_path || t.args.TargetFile || t.args.AbsolutePath || t.args.target_file)) || '';
+      const name = String(p).replace(/\\/g, '/').split('/').filter(Boolean).pop();
+      if (name && !files.includes(name)) files.push(name);
+    }
+  }
+  const parts = [];
+  const n = (k) => counts.get(k) || 0;
+  const cmdRan = n('command') - cmdRunning - cmdNotRun;
+  if (cmdRan) parts.push('ran ' + word(cmdRan, 'command', 'commands'));
+  if (cmdRunning) parts.push('running ' + word(cmdRunning, 'command', 'commands'));
+  if (cmdNotRun) parts.push(word(cmdNotRun, 'command', 'commands') + ' not run');
+  for (const [kind, done, doing, notDone] of [['file', 'read', 'reading', 'not read'], ['write', 'wrote', 'writing', 'not written'], ['edit', 'edited', 'editing', 'not edited']]) {
+    const finished = fileCount(kind, 'done');
+    const running = fileCount(kind, 'running');
+    const notDoneCount = fileCount(kind, 'not');
+    if (finished) parts.push(done + ' ' + word(finished, 'file', 'files'));
+    if (running) parts.push(doing + ' ' + word(running, 'file', 'files'));
+    if (notDoneCount) parts.push(word(notDoneCount, 'file', 'files') + ' ' + notDone);
+  }
+  if (n('search')) parts.push('searched ' + n('search') + '×');
+  if (n('page')) parts.push('fetched ' + word(n('page'), 'page', 'pages'));
+  const agentsDone = n('agent') - agentsRunning;
+  if (agentsDone) parts.push('delegated ' + word(agentsDone, 'task', 'tasks'));
+  if (agentsRunning) parts.push('delegating ' + word(agentsRunning, 'task', 'tasks'));
+  if (asked) parts.push('asked ' + word(asked, 'question', 'questions'));
+  if (n('plan')) parts.push('updated the plan');
+  if (n('other')) parts.push(n('other') + (n('other') === 1 ? ' other tool' : ' other tools'));
+  let text = parts.join(', ');
+  // Name at most two touched files: the point is orientation, not an inventory.
+  if (files.length) {
+    const shown = files.slice(0, 2).join(', ');
+    text += (text ? ' · ' : '') + shown + (files.length > 2 ? ' +' + (files.length - 2) : '');
+  }
+  if (!text) text = rows.length + (rows.length === 1 ? ' tool call' : ' tool calls');
+  text = text.charAt(0).toUpperCase() + text.slice(1);
+  return { text, added, removed, blocked };
+}
+
+// Item 97 (hand test of item 95, 4 Dec 23:02): an empty thinking block between a question and an Edit split one
+// run of calls into two rows ("Asked …" and "Edited …") where a group ("Edited 1 file, asked 1 question") belongs.
+// A part of a reply that draws nothing (empty thinking or text) is dropped, and the runs of calls around it join.
+export function tidySegments(segments) {
+  const out = [];
+  for (const s of Array.isArray(segments) ? segments : []) {
+    if (!s) continue;
+    if (s.type !== 'tools' && !String(s.text || '').trim()) continue;
+    const last = out[out.length - 1];
+    if (s.type === 'tools' && last && last.type === 'tools') {
+      out[out.length - 1] = { ...last, ids: [...(last.ids || []), ...(s.ids || [])] };
+      continue;
+    }
+    out.push(s);
+  }
+  return out;
+}

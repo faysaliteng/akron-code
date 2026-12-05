@@ -1,0 +1,32 @@
+{
+  "name": "akron-remote",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Akron Remote: the Android and iPhone app for Akron Code's Remote Control (plan item 9b). One codebase with the web app at akroncode.dev/remote.",
+  "author": "AkronLogic",
+  "license": "UNLICENSED",
+  "scripts": {
+    "www": "node scripts/build-www.mjs",
+    "sync": "node scripts/build-www.mjs && cap sync",
+    "android:debug": "node scripts/build-www.mjs && cap sync android && cd android && ./gradlew assembleDebug",
+    "test": "node --test test/*.test.mjs",
+    "ios:sim": "node scripts/build-www.mjs && cap sync ios && cd ios/App && xcodebuild -project App.xcodeproj -scheme App -configuration Debug -sdk iphonesimulator -derivedDataPath ../DerivedData CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=NO CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM= build"
+  },
+  "dependencies": {
+    "@aparajita/capacitor-biometric-auth": "10.0.0",
+    "@aparajita/capacitor-secure-storage": "8.0.1",
+    "@capacitor-mlkit/barcode-scanning": "8.2.2",
+    "@capacitor/android": "8.3.7",
+    "@capacitor/app": "8.1.2",
+    "@capacitor/core": "8.3.7",
+    "@capacitor/haptics": "8.0.2",
+    "@capacitor/ios": "8.3.7",
+    "@capacitor/local-notifications": "8.3.1",
+    "@capacitor/splash-screen": "8.0.2",
+    "@capacitor/status-bar": "8.0.4"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.3.7",
+    "esbuild": "0.25.12"
+  }
+}

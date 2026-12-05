@@ -1,0 +1,668 @@
+<!doctype html>
+<html lang="en">
+<head>
+<title>Read me — Akron Code</title>
+<meta name="description" content="Akron Code: features, quickstart, supported models and how it works.">
+<link rel="canonical" href="https://akroncode.dev/readme">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+
+
+
+<meta name="theme-color" content="#0b0c0b" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#fbfbf9" media="(prefers-color-scheme: light)">
+<meta name="color-scheme" content="dark light">
+
+
+
+
+
+
+
+
+
+
+
+
+
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" href="/assets/logo-mark.svg" type="image/svg+xml">
+<link rel="icon" href="/assets/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&amp;family=JetBrains+Mono:wght@400;500;700&amp;display=swap">
+<script src="/assets/theme.js?v=5e7d8b6e86"></script>
+<link rel="stylesheet" href="/assets/site.css?v=74aedf0d1d">
+<script src="/assets/site.js?v=f343a20a75" defer></script>
+<script src="/assets/intercom.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+  <div class="container nav">
+    <a class="brand" href="/" aria-label="Akron Code home">
+      <img src="/assets/logo-mark-tight.svg" alt="" width="34" height="34">
+      <span class="wm">Akron <b>Code</b><i aria-hidden="true">_</i></span>
+    </a>
+    <nav aria-label="Main">
+      <ul class="nav-links" id="nav-links">
+        <li><a href="/#product">Product</a></li>
+        <li><a href="/teammates.html">Teammates</a></li>
+        <li><a href="/pricing.html">Pricing</a></li>
+        <li><a href="/research.html">Research</a></li>
+        <li><a href="/showcase.html">Showcase</a></li>
+        <li><a href="/guide.html">Guide</a></li>
+        <li><a class="nav-ext" href="/readme" rel="noopener">Docs</a></li>
+        <li><a class="nav-ext" href="/changelog" rel="noopener">Changelog</a></li>
+        <li class="nav-mobile"><a href="/signin">Sign in</a></li>
+        <li class="nav-mobile"><a href="/signup?plan=monthly">Start free trial</a></li>
+      </ul>
+    </nav>
+    <div class="nav-cta">
+      <button class="theme-toggle" type="button" aria-label="Switch theme"><svg class="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2.5 12h2M19.5 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg><svg class="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg></button>
+      <a class="nav-signin" href="/signin">Sign in</a>
+      <a class="btn btn-secondary btn-sm" href="/signup?plan=monthly">Start free trial</a>
+      <a class="btn btn-primary btn-sm" href="/download">Download</a>
+      <button class="menu-toggle" type="button" aria-label="Menu" aria-expanded="false" aria-controls="nav-links"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4 8h16M4 16h16"/></svg></button>
+    </div>
+  </div>
+</header>
+<main id="main">
+  <section class="section docs-page">
+    <div class="container docs-wrap">
+
+      <article class="docs-body">
+<p align="center">
+  <img src="/readme-assets/assets-icon.png" alt="Akron Code Logo" width="88" height="88" />
+</p>
+
+<h1 align="center">Akron Code</h1>
+
+<p align="center">
+  <strong>by <a href="https://akronlogic.com">Akronlogic.com</a></strong><br />
+  <em>One desktop coding agent for all your AI subscriptions — Claude, Cursor, Gemini / Antigravity, Codex, Grok, Kimi, Copilot and Z.ai — with parallel Swarm workers, a built-in IDE with git, a debugger and an advanced terminal, your real browser, a terminal and a media studio.</em>
+</p>
+
+<p align="center">
+  <a href="https://akroncode.dev/download">
+    <img src="/readme-assets/badge-fd75cdf10edf.svg" alt="Release v1.7.49" />
+  </a>
+  <a href="https://akroncode.dev/download">
+    <img src="/readme-assets/badge-3f4c3975b4f4.svg" alt="macOS Windows Linux" />
+  </a>
+  <a href="./test">
+    <img src="/readme-assets/badge-b87588cebebc.svg" alt="Verified Tests and Evals" />
+  </a>
+  <a href="/security">
+    <img src="/readme-assets/badge-a47bdbf118ad.svg" alt="Security Hardened" />
+  </a>
+  <a href="/license">
+    <img src="/readme-assets/badge-baa7d47847cc.svg" alt="License" />
+  </a>
+</p>
+
+<p align="center">
+  <a href="#quickstart"><strong>Quickstart</strong></a> ·
+  <a href="#whats-new-in-170">What's new</a> ·
+  <a href="#akron-code-vs-claude-code">vs Claude Code</a> ·
+  <a href="#feature-tour">Feature tour</a> ·
+  <a href="#supported-runtimes--apis">Runtimes &amp; APIs</a> ·
+  <a href="#getting-akron-code">Getting Akron Code</a> ·
+  <a href="#security--privacy">Security</a>
+</p>
+
+<p align="center">
+  <img src="/readme-assets/screenshots-v170-agent-hero.gif" alt="Pick any model from your subscriptions — real provider logos — and the agent edits code and runs the tests" width="900" />
+</p>
+
+<hr>
+<h2 id="why-akron-code">Why Akron Code</h2>
+<p>Most AI coding tools tie you to one vendor, one quota and one window. Akron Code runs the <strong>official CLIs of the subscriptions you already pay for</strong> — <code>claude</code>, <code>codex</code>, <code>agy</code> / <code>gemini</code>, <code>grok</code>, <code>kimi</code>, <code>copilot</code> — side by side in one app, and adds what none of them have alone:</p>
+<ul>
+<li><strong>Every subscription in one place.</strong> Pick any model from Claude Max, Antigravity, ChatGPT / Codex, Grok, Kimi, Z.ai or Copilot per chat, or let <strong>Auto</strong> route each prompt to the right tier.</li>
+<li><strong>Failover across providers.</strong> An orchestrator pool moves to the next model when one is rate-limited or out of credit — and skips the whole account until it recovers.</li>
+<li><strong>Swarm.</strong> A supervisor splits a task, runs workers <strong>in parallel in isolated git worktrees</strong>, reviews and merges. It works with subscription CLIs too, and each worker can be given only the tools it needs.</li>
+<li><strong>A full workbench.</strong> Monaco IDE, real terminal (node-pty + xterm), browser pane with dev-server detection, artifacts preview, Mission Control, MCP connectors, skills, automations, and an Images &amp; Video studio.</li>
+<li><strong>No token scraping, no header spoofing.</strong> Subscriptions run through each vendor&#39;s own CLI and sign-in.</li>
+</ul>
+<hr>
+<h2 id="whats-new-in-170">What&#39;s new in 1.7.0</h2>
+<p>What 1.7.0 brought is below; every release since is in the <a href="/changelog">changelog</a>, newest first.</p>
+<p><strong>Speed.</strong> A plain &quot;hi&quot; on Claude or Gemini answers in ~3–5 s (was 12 s – 2 min): sign-in checks are cached and parallel, CLI turns end on the model&#39;s final answer, MCP servers start only when your message names them, and warm CLI workers stay ready for 10 minutes.</p>
+<p><strong>More subscriptions.</strong></p>
+<ul>
+<li><strong>Cursor</strong> joins Claude, Codex, Antigravity / Gemini, Grok, Kimi, Copilot and Z.ai — through Cursor&#39;s official <code>cursor-agent</code> CLI and your Cursor sign-in.</li>
+<li><strong>Official provider and model logos</strong> everywhere; signed-out providers are greyed out and never auto-picked.</li>
+<li><strong>Build | Plan</strong> switch next to the composer (⇧Tab), and Auto / Orchestrator / Swarm routing in the model picker (List, Cards or Grid).</li>
+</ul>
+<p><strong>Claude-app parity.</strong> Split view, side chat (⌘;), the Environment panel (machine, folder, branch, Remote Control, context, connectors, outputs, changes with <strong>Create PR</strong>, background tasks), a pinned progress card, summary &amp; next steps, session status labels, an account menu, keep-awake per session, and a compact panel while Computer Use works.</p>
+<p><strong>Never lose a chat.</strong> Auto-compacted history stays on disk with no cap, shows above the summary, and comes back with <strong>Restore to chat</strong>; Retry works after compaction; copy or drag any image or file from an earlier message into a new one.</p>
+<p><strong>IDE — the editor half, rebuilt.</strong></p>
+<ul>
+<li><strong>Language servers for 49 languages</strong> from one registry (TypeScript, Python, Go, Rust, C/C++, Java, C#, PHP, Ruby, Swift, Kotlin, Vue, Svelte, Terraform, Zig, Elixir, Haskell, Scala, Dart, R, Julia, Nim, CMake, protobuf and more): completion, hover, go to definition, references, outline, formatting, rename and live diagnostics. Missing servers install with one click — never automatically.</li>
+<li><strong>Debugger (DAP):</strong> breakpoints, call stack, variables and watch, hover values and an evaluate console for Node/TypeScript (js-debug), Python (debugpy), Go (delve), Rust/C/C++ (CodeLLDB) and Java (java-debug), driven by <code>.vscode/launch.json</code>.</li>
+<li><strong>Tab completion + next edit:</strong> fill-in-the-middle completions from a local Ollama code model or a fast cloud tier (cached, cancelled on the next keystroke, bracket-checked), then <strong>Tab</strong> jumps to the next place that needs the same change.</li>
+<li><strong>Source control:</strong> side-by-side or inline diffs, a <strong>3-way merge</strong> resolver (Accept Current / Incoming / Both / <strong>Resolve with Agent</strong>), and ✨ AI commit messages and PR summaries (secrets and <code>.env</code> files are never sent).</li>
+<li><strong>Live Preview</strong> of your dev server next to the code, with device widths, console and network errors, and <strong>Inspect → Send to Agent</strong> (selector, styles, React component and source).</li>
+<li><strong>Terminal:</strong> shell profiles for every OS (zsh, bash, fish, nu, PowerShell, cmd, Git Bash, WSL), split panes, search, and shell integration — every command gets a ✓/✗ badge with exit code and time, and a failed one has <strong>Fix Error with Agent</strong>. <strong>Inline test gutters</strong> for vitest, jest, pytest, go test and cargo test, with <strong>Fix Failing Test</strong>.</li>
+<li><strong>Never unfinished:</strong> if a provider runs out of quota mid-reply, the next model finishes the same reply from where it stopped.</li>
+<li><strong>Network &amp; Privacy:</strong> every connection Akron makes is listed in Settings with a switch, plus a Local-only mode. No telemetry.</li>
+<li><strong>Akron account:</strong> sign in once with your <a href="https://akroncode.dev">akroncode.dev</a> account (30 days free, then Monthly or Lifetime) and stay signed in until you sign out. <strong>Auto mode</strong> can ask akroncode.dev which of your models should answer — the first 1,200 characters of the message, never stored; your own routing key takes priority, and it can be switched off.</li>
+<li><strong>The agent sees the IDE:</strong> terminal output, failed commands with exit codes, and the debugger&#39;s paused line, call stack and variables — ask &quot;what error did I just get?&quot; and it answers from your screen. File paths in the terminal are clickable; Node/TypeScript debugging installs with one click.</li>
+<li><strong>Themes:</strong> Akron, Tokyo Night, Dracula, GitHub and One Dark colour themes, and Akron&#39;s own colourful file icons. Akron is extended with its own <strong>Plugins</strong> and <strong>Skills</strong>, not VS Code extensions.</li>
+<li><strong>Git accounts</strong> for GitHub, GitLab, Gitea / Forgejo / Codeberg or any host — Pull, Push, Sync, Publish, Clone. <strong>Remote SSH / VPS</strong> workspaces with host-key checking (keys only, passwords are never stored).</li>
+<li>Offline <strong>codebase search</strong>: BM25 + vectors fused with RRF, embeddings from a local Ollama model or the cloud.</li>
+</ul>
+<p><strong>Composer.</strong> A <strong>magic wand</strong> rewrites a rough prompt into a clear one (cheap frontier models only, with Undo); <strong>+ → Plugins</strong> has on/off switches, Reconnect and Manage; <strong>+ → Add files or photos</strong> (<code>⌘U</code>) replaces the separate paperclip; hover any image in the chat for a larger preview.</p>
+<p><strong>Panes like the Claude app.</strong> Move any side pane to the <strong>left, right, top or bottom</strong>, <strong>Expand</strong> it (<code>⇧⌘\</code>) and <strong>Show session</strong> again, or <strong>Open in new window</strong>. The browser has device viewports (Responsive, Mobile 375×812, Tablet 768×1024, 1024×768, 1280×800).</p>
+<p><strong>Safe by default.</strong> A <strong>Security &amp; Audit</strong> drawer shows every tool call, outbound domain, secret redaction and quarantined prompt-injection attempt; Swarm&#39;s <strong>Team &amp; Routing board</strong> shows each subtask&#39;s tier, model, tokens and cost, with per-task overrides and automatic re-routing when a worker fails. <strong>Akron Doctor</strong> checks and repairs the install on macOS, Windows and Linux, and any settings section can be reset (with backup and restore).</p>
+<p><strong>Images &amp; video that tell the truth.</strong> <strong>Check all models</strong> tests every saved key and model before you generate — Verified, Key rejected (with the provider&#39;s reason), Not on this key, or Needs API key. Retired Google models (Imagen, Veo) switch to the newest one your key can use.</p>
+<p><strong>Agents can use everything.</strong> The <strong>Akron Browser Bot</strong> drives your real Chrome / Brave / Edge from every model (subscription CLIs included) and shows &quot;Akron is working here&quot; on the tab. <strong>155 connectors</strong> start a real MCP server (Docker, GitHub, Playwright, Postgres, …); the rest are shown as not available instead of pretending.</p>
+<p><strong>Everywhere.</strong> The whole UI is translated into বাংলা, Español, Français, Deutsch, हिन्दी, 简体中文 and العربية. All CLIs ship inside the app on macOS, Windows and Linux and update themselves.</p>
+<p>Full list: <a href="/changelog">CHANGELOG.md</a>.</p>
+<hr>
+<h2 id="how-akron-code-compares">How Akron Code compares</h2>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="/readme-assets/screenshots-compare-dark.svg">
+    <img alt="Radar chart comparing Akron Code, Cursor, GitHub Copilot, Windsurf and Claude Code across eight areas" src="/readme-assets/screenshots-compare-light.svg" width="100%">
+  </picture>
+</p>
+
+<table>
+<thead>
+<tr>
+<th></th>
+<th align="center">Akron Code 1.7</th>
+<th align="center">Cursor</th>
+<th align="center">GitHub Copilot (VS Code)</th>
+<th align="center">Windsurf</th>
+<th align="center">Claude Code</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Many model vendors in one app</td>
+<td align="center">✅</td>
+<td align="center">✅</td>
+<td align="center">✅</td>
+<td align="center">✅</td>
+<td align="center">—</td>
+</tr>
+<tr>
+<td>Uses the subscriptions you already pay for (Claude, ChatGPT, Gemini, Grok, Copilot, Cursor)</td>
+<td align="center">✅ via official CLIs</td>
+<td align="center">—</td>
+<td align="center">—</td>
+<td align="center">—</td>
+<td align="center">Claude only</td>
+</tr>
+<tr>
+<td>Free-tier routing across 1,575 models on 97 platforms</td>
+<td align="center">✅ auto-router picks the cheapest model that fits</td>
+<td align="center">—</td>
+<td align="center">—</td>
+<td align="center">—</td>
+<td align="center">—</td>
+</tr>
+<tr>
+<td>MCP connector catalog</td>
+<td align="center">✅ 480 connectors + 50 plugins</td>
+<td align="center">✅</td>
+<td align="center">✅</td>
+<td align="center">✅</td>
+<td align="center">✅</td>
+</tr>
+<tr>
+<td>Parallel agents in git worktrees</td>
+<td align="center">✅ cross-vendor Swarm</td>
+<td align="center">✅</td>
+<td align="center">✅</td>
+<td align="center">◐</td>
+<td align="center">✅ sub-agents</td>
+</tr>
+<tr>
+<td>Drives <strong>your real browser</strong> (logged-in tabs)</td>
+<td align="center">✅ Akron Browser Bot</td>
+<td align="center">◐ built-in browser</td>
+<td align="center">◐</td>
+<td align="center">◐</td>
+<td align="center">◐ Chrome extension</td>
+</tr>
+<tr>
+<td>Desktop computer use + local VMs</td>
+<td align="center">✅ Akron Desktop</td>
+<td align="center">—</td>
+<td align="center">—</td>
+<td align="center">—</td>
+<td align="center">◐</td>
+</tr>
+<tr>
+<td>Extend with plugins</td>
+<td align="center">✅ Akron Plugins and Skills (MCP, commands, hooks)</td>
+<td align="center">✅ VS Code extensions</td>
+<td align="center">✅ VS Code extensions</td>
+<td align="center">✅ VS Code extensions</td>
+<td align="center">✅ plugins</td>
+</tr>
+<tr>
+<td>Language servers and debugger</td>
+<td align="center">✅ 49 built-in languages, DAP debugger (Node, Python, Go, Rust/C/C++, Java)</td>
+<td align="center">✅</td>
+<td align="center">✅</td>
+<td align="center">✅</td>
+<td align="center">n/a</td>
+</tr>
+<tr>
+<td>Tab completion</td>
+<td align="center">✅ FIM + next-edit Tab with any local or cloud model</td>
+<td align="center">✅ best in class</td>
+<td align="center">✅</td>
+<td align="center">✅</td>
+<td align="center">—</td>
+</tr>
+<tr>
+<td>Image, video and document studios</td>
+<td align="center">✅</td>
+<td align="center">—</td>
+<td align="center">—</td>
+<td align="center">—</td>
+<td align="center">—</td>
+</tr>
+<tr>
+<td>Offline dictation, local models (Ollama, LM Studio)</td>
+<td align="center">✅</td>
+<td align="center">◐</td>
+<td align="center">◐</td>
+<td align="center">◐</td>
+<td align="center">—</td>
+</tr>
+<tr>
+<td>Self-heal doctor and per-section settings reset</td>
+<td align="center">✅</td>
+<td align="center">—</td>
+<td align="center">—</td>
+<td align="center">—</td>
+<td align="center">◐ <code>/doctor</code></td>
+</tr>
+</tbody></table>
+<p>✅ yes · ◐ partly · — no. Our own hands-on assessment, November 2026; these products move fast, so open an issue if something here is out of date.</p>
+<p><strong>Where Akron leads:</strong> one app for every model you already pay for, agents that drive your real browser and desktop, and built-in studios.
+<strong>Where others lead:</strong> Cursor, Copilot and Windsurf run VS Code extensions; Akron&#39;s IDE does not — it is extended with Akron Plugins and Skills instead. Cursor&#39;s Tab runs on a model it trains for that one job; Akron&#39;s Tab uses the FIM model you choose, and we haven&#39;t benchmarked them against each other yet.</p>
+<h2 id="akron-code-vs-claude-code">Akron Code vs Claude Code</h2>
+<p>Both run the same Claude models. Akron Code adds the multi-provider layer around them.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Claude Code</th>
+<th>Akron Code</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Models</td>
+<td>Claude</td>
+<td>Claude <strong>+</strong> Cursor, Gemini / Antigravity, Codex, Grok, Kimi, Z.ai, Copilot, local (Ollama, LM Studio, FreeLLMAPI)</td>
+</tr>
+<tr>
+<td>Uses your existing subscriptions</td>
+<td>Claude</td>
+<td>All of the above, through their official CLIs</td>
+</tr>
+<tr>
+<td>Provider failover</td>
+<td>—</td>
+<td>Orchestrator pool, account-wide credit cooldown</td>
+</tr>
+<tr>
+<td>Parallel agents</td>
+<td>Sub-agents</td>
+<td><strong>Swarm</strong>: supervisor + parallel workers in git worktrees, per-worker tool scopes, Mission Control</td>
+</tr>
+<tr>
+<td>Plan mode</td>
+<td>✓</td>
+<td>✓ (also for every subscription CLI)</td>
+</tr>
+<tr>
+<td>IDE / terminal / browser in the app</td>
+<td>—</td>
+<td>Monaco IDE with git accounts, a DAP debugger, a PTY terminal with shell profiles, browser pane, and your real browser via the Akron Browser Bot</td>
+</tr>
+<tr>
+<td>Media</td>
+<td>—</td>
+<td>Images &amp; Video studio (Gemini, Imagen, Veo, GPT-Image, Sora, Grok, Flux)</td>
+</tr>
+<tr>
+<td>Commits without asking</td>
+<td>Never</td>
+<td>Never (Swarm auto-commit is opt-in)</td>
+</tr>
+</tbody></table>
+<p>Where Claude Code is still ahead: it keeps one long-lived process per session, while Akron starts the provider CLI per message (kept warm for 10 minutes), so the very first reply in a while costs a few seconds more.</p>
+<hr>
+<h2 id="quickstart">Quickstart</h2>
+<h3 id="1-download">1. Download</h3>
+<p>Get the build for your OS from <a href="https://akroncode.dev/download"><strong>Releases</strong></a> and check it against <code>SHA256SUMS.txt</code>:</p>
+<table>
+<thead>
+<tr>
+<th>OS</th>
+<th>File</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>macOS (Apple Silicon)</td>
+<td><code>AkronCode-1.7.49-arm64.dmg</code> or <code>.zip</code></td>
+</tr>
+<tr>
+<td>Windows 10 / 11 (x64, also runs on Windows on ARM)</td>
+<td><code>AkronCode-1.7.49-win-setup-x64.exe</code> · portable <code>AkronCode-1.7.49-win-portable-x64.exe</code></td>
+</tr>
+<tr>
+<td>Windows on ARM (native)</td>
+<td><code>AkronCode-1.7.49-win-setup-arm64.exe</code></td>
+</tr>
+<tr>
+<td>Linux x64</td>
+<td><code>AkronCode-1.7.49-linux-x86_64.AppImage</code> · <code>AkronCode-1.7.49-linux-x64.tar.gz</code></td>
+</tr>
+<tr>
+<td>Linux ARM64</td>
+<td><code>AkronCode-1.7.49-linux-arm64.AppImage</code> · <code>AkronCode-1.7.49-linux-arm64.tar.gz</code></td>
+</tr>
+</tbody></table>
+<h4 id="system-requirements">System requirements</h4>
+<p>Measured on a real Mac, not guessed: a working window with two agent CLIs used about 1.6 GB of memory and a third of one core, and the installed app is about 1.3 GB, plus 50 to 610 MB for each agent CLI the first time you use it (2.4 GB for all eight). Method and every reading are in docs/SYSTEM-REQUIREMENTS.md.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Minimum</th>
+<th>Recommended</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Memory</td>
+<td>8 GB</td>
+<td>16 GB or more</td>
+</tr>
+<tr>
+<td>Free disk</td>
+<td>6 GB to install, then 2 GB free</td>
+<td>10 GB or more</td>
+</tr>
+<tr>
+<td>Processor</td>
+<td>64-bit, 4 cores</td>
+<td>8 cores or more</td>
+</tr>
+<tr>
+<td>macOS</td>
+<td>12 Monterey or later, Apple silicon</td>
+<td>latest</td>
+</tr>
+<tr>
+<td>Windows</td>
+<td>10 or 11, x64 or ARM64</td>
+<td>11</td>
+</tr>
+<tr>
+<td>Linux</td>
+<td>64-bit glibc, x64 or ARM64 (Ubuntu 22.04+, Debian 12+, Fedora 38+)</td>
+<td>current LTS</td>
+</tr>
+<tr>
+<td>Phone (Akron Remote)</td>
+<td>Android 7.0 or iOS 15</td>
+<td>current</td>
+</tr>
+</tbody></table>
+<p>If your computer is below a minimum, Akron says so once, a few seconds after it opens, and still runs. Local models (Ollama, LM Studio) need much more; see their own requirements.</p>
+<h3 id="2-first-launch">2. First launch</h3>
+<ul>
+<li><strong>macOS:</strong> community builds are not notarized. After moving the app to Applications, run once:<pre><code class="language-bash">xattr -cr &quot;/Applications/Akron Code.app&quot;
+</code></pre>
+Akron Code does <strong>not</strong> ask for your login password on launch: builds without an Apple Team ID keep their secrets in Akron&#39;s own encrypted key file instead of the keychain (the keychain cannot remember an unsigned app across updates). Grant <strong>Screen Recording</strong> and <strong>Accessibility</strong> once in System Settings if you use Computer Use.</li>
+<li><strong>Windows:</strong> on the SmartScreen prompt choose <strong>More info → Run anyway</strong>.</li>
+<li><strong>Linux:</strong> <code>chmod +x AkronCode-*.AppImage &amp;&amp; ./AkronCode-*.AppImage</code> (or extract the <code>.tar.gz</code> and run <code>akronbot</code>). No keyring prompt is needed.
+If the AppImage says <code>error loading libfuse.so.2</code> (Kali, Ubuntu 22.04+ ship without it), either install it (<code>sudo apt install libfuse2</code>, or <code>libfuse2t64</code> on Ubuntu 24.04), run it with <code>--appimage-extract-and-run</code>, or use the <code>.tar.gz</code>, which needs no FUSE.</li>
+</ul>
+<h3 id="3-sign-in">3. Sign in</h3>
+<p>Open <strong>Settings → Models &amp; Providers</strong> and press <strong>Sign in / Reconnect</strong> on each subscription — it runs the vendor&#39;s own login (<code>claude auth login</code>, <code>codex login</code>, <code>agy</code> / <code>gemini</code>, <code>grok login</code>, <code>kimi login</code>, <code>copilot</code>, <code>cursor-agent login</code>). API keys (DeepSeek, Z.ai, OpenAI-compatible routers, media APIs) go in the same screen and are stored encrypted.</p>
+<hr>
+<h2 id="feature-tour">Feature tour</h2>
+<h3 id="every-subscription-one-agent">Every subscription, one agent</h3>
+<p>Pick any model from Claude Max, Cursor, ChatGPT / Codex, Antigravity / Gemini, Grok, Kimi, Copilot or Z.ai — or let <strong>Auto</strong> route each prompt. The agent edits your project, runs the tests and shows exactly what changed.</p>
+<p align="center"><img src="/readme-assets/screenshots-v170-agent-hero.gif" alt="Model picker with real provider logos, then the agent adds an endpoint and runs the tests" width="880" /></p>
+
+<h3 id="swarm-parallel-workers-one-result">Swarm: parallel workers, one result</h3>
+<p>Turn on <strong>Swarm</strong> and a supervisor splits the task across parallel workers in isolated git worktrees, then merges and verifies. <strong>Mission Control</strong> shows every worker live.</p>
+<p align="center"><img src="/readme-assets/screenshots-v170-swarm-mission-control.gif" alt="Swarm Mission Control running two workers in parallel" width="880" /></p>
+
+<h3 id="a-real-ide-git-diffs-a-powerful-terminal-and-themes">A real IDE: git, diffs, a powerful terminal and themes</h3>
+<p>Explorer, Monaco tabs, inline diffs with Accept / Reject Hunk, Source Control with Pull / Push / Sync / Publish / PR, Clone from any git host, a DAP debugger, and a PTY terminal with shell profiles for every OS and split panes. The agent stays docked beside the code.</p>
+<p align="center"><img src="/readme-assets/screenshots-v171-ide-source-control.png" alt="Source Control in the Akron IDE: branch, Pull / Push / Sync / PR, a changed README.md and its side-by-side diff" width="880" /></p>
+
+<p align="center"><img src="/readme-assets/screenshots-v171-ide-terminal.png" alt="The Akron IDE terminal with its shell profiles menu (zsh, bash, sh, Split terminal) and Akron's colourful file icons in the Explorer" width="880" /></p>
+
+<p>Clone from GitHub, GitLab, Gitea / Forgejo / Codeberg, any HTTPS git host or a local path — in the IDE or straight into a chat with <strong>Clone…</strong>:</p>
+<p><img src="/readme-assets/screenshots-v170-clone-any-git-host.png" alt="Clone a repository from any git host"></p>
+<h3 id="your-real-browser-from-any-model">Your real browser, from any model</h3>
+<p>The <strong>Akron Browser Bot</strong> extension lets every model — subscription CLIs included — open pages, read them, click, fill forms and take screenshots in your own Chrome, Brave or Edge. The tab shows &quot;Akron is working here&quot; while it does.</p>
+<p align="center"><img src="/readme-assets/screenshots-v1747-browser-bot.gif" alt="Asked to use the Akron Browser Bot, the agent opens Hacker News in the user's browser and answers with the top three stories, each with its points, comment count and links, and says it read only the titles and points" width="880" /></p>
+
+<h3 id="a-better-prompt-in-one-click-plugins-one-click-away">A better prompt in one click, plugins one click away</h3>
+<p>The <strong>magic wand</strong> next to + rewrites a rough prompt into a clear one with a cheap frontier model (DeepSeek V4.1, Gemini 3 Flash, up to Claude Sonnet 5), with Undo. <strong>+ → Plugins</strong> lists your plugins and connectors with on/off switches, Reconnect for any that need it, and Manage plugins.</p>
+<p align="center"><img src="/readme-assets/screenshots-v170-composer-wand-plugins.gif" alt="The + menu, the Plugins panel with switches and Reconnect, then the magic wand rewriting a draft prompt" width="880" /></p>
+
+<h3 id="panes-where-you-want-them">Panes where you want them</h3>
+<p>Move the session pane to the left, right, top or bottom, expand it (<code>⇧⌘\</code>), or open it in its own window, as in the Claude app. Hover an image in the chat for a larger preview.</p>
+<p align="center"><img src="/readme-assets/screenshots-v170-pane-docking.gif" alt="The pane layout menu moving the Environment pane to the bottom, then the left, then back to the right" width="880" /></p>
+
+<h3 id="the-session-at-a-glance">The session at a glance</h3>
+<p>The Environment panel (as in the Claude app): where the agent works, the git branch, Remote Control, context use, connectors, outputs, changes with <strong>Create PR</strong>, and background tasks.</p>
+<p align="center"><img src="/readme-assets/screenshots-v170-environment-panel.png" alt="Environment panel" width="420" /></p>
+
+<h3 id="one-click-sign-ins-and-self-updating-clis">One-click sign-ins and self-updating CLIs</h3>
+<p>Every provider signs in with its own CLI. The official <code>claude</code>, <code>codex</code>, <code>agy</code> / <code>gemini</code>, <code>grok</code>, <code>kimi</code> and <code>copilot</code> CLIs ship inside the app and update themselves; Cursor&#39;s installs the first time you use it.</p>
+<p><img src="/readme-assets/screenshots-v170-accounts-signin.png" alt="Sign-ins"></p>
+<p><img src="/readme-assets/screenshots-v170-runtimes-updates.png" alt="Bundled runtimes and updates"></p>
+<h3 id="images--video-studio">Images &amp; Video studio</h3>
+<p>Images (Gemini 2.5 Flash Image, Imagen 3, GPT-Image-1, Grok, Flux) and 720p / 1080p video (Veo 2, Sora, Grok, Wan 2.1), saved to <code>~/.autobot/media-library</code>, with upscale, resize and background removal. Errors from a provider are shown as they are — never replaced by a fake placeholder.</p>
+<p><img src="/readme-assets/screenshots-images-video-studio-dark.png" alt="Images and Video Studio"></p>
+<h3 id="mcp-connectors-skills-and-plugins">MCP connectors, skills and plugins</h3>
+<p>155 connectors with a real MCP server — hosted (GitHub, Linear, Notion, Sentry, Stripe, …) or local (Docker, Playwright, Postgres, filesystem, git, …) — stdio, SSE and Streamable HTTP with OAuth 2.1; curated packs such as <strong>REA</strong> (263 reverse-engineering tools); 20+ built-in skills; custom tools.</p>
+<p><img src="/readme-assets/screenshots-mcp-plugins-ide-dark.png" alt="MCP connectors and skills"></p>
+<h3 id="guardrails-and-automation">Guardrails and automation</h3>
+<ul>
+<li><strong>Permission modes:</strong> Auto, Manual (ask), Accept edits, Plan, Bypass — plan mode is a real phase machine with an approval card.</li>
+<li><strong>OS sandbox and loop guard:</strong> destructive commands and credential-file access are blocked; repeated identical tool calls trip a circuit breaker.</li>
+<li><strong>Automations:</strong> cron / interval / file-watch scheduler with lease locking, and resumable workflow pipelines.</li>
+<li><strong>Offline:</strong> Whisper dictation (WebAssembly) and a document studio for PDF, LaTeX, DOCX, XLSX, PPTX and ZIP with no Python needed.</li>
+</ul>
+<hr>
+<h2 id="core-architecture">Core architecture</h2>
+<pre><code class="language-mermaid">flowchart TB
+  UI[&quot;Renderer: React 18, Monaco IDE, xterm.js, Media Studio, Mission Control&quot;]
+  IPC[&quot;Electron preload and hardened main process (fuses, ASAR brand seal)&quot;]
+  Router[&quot;Task and model router (cli-runner.js, task-router.js, secretstore.js)&quot;]
+  CLIs[&quot;Official CLIs: Claude Code, Codex, Gemini, Grok, Kimi, Cursor (app data runtimes folder)&quot;]
+  APIs[&quot;Direct provider APIs (Anthropic, OpenAI-compatible, DeepSeek, Z.ai and more)&quot;]
+  Swarm[&quot;Swarm orchestrator (swarm.js, isolated git worktrees, checkpoints)&quot;]
+  Tools[&quot;Tool runtime: 140+ tools, OS sandbox, loop guard, Computer Use, Browser Bot&quot;]
+  MCP[&quot;MCP clients and connectors (stdio, SSE, Streamable HTTP, OAuth 2.1, Docker)&quot;]
+  Git[&quot;Git accounts: GitHub, GitLab, Gitea, any host (push, pull, clone, PRs)&quot;]
+  Heal[&quot;Self-heal and settings reset (checks, repairs, per-section reset)&quot;]
+
+  UI &lt;--&gt; IPC
+  IPC --&gt; Router
+  IPC --&gt; Swarm
+  IPC --&gt; Tools
+  IPC --&gt; Git
+  IPC --&gt; Heal
+  Router --&gt;|&quot;CLI subprocess (NDJSON stream)&quot;| CLIs
+  Router --&gt;|&quot;API keys, OpenAI-compatible&quot;| APIs
+  Swarm --&gt; CLIs
+  Tools --&gt; MCP
+</code></pre>
+<ul>
+<li><strong>Runtimes</strong> are bundled with each release and copied into the app&#39;s data folder before they run, so the signed app bundle is never modified. Updates are checked against the official vendor feeds, and the previous version is kept for one-click rollback.</li>
+<li><strong>Subscription sign-in</strong> spawns the official CLI as a child process and turns its JSON stream into the chat. API keys are encrypted at rest with Electron <code>safeStorage</code> (AES-256-GCM fallback).</li>
+</ul>
+<hr>
+<h2 id="supported-runtimes--apis">Supported runtimes &amp; APIs</h2>
+<table>
+<thead>
+<tr>
+<th>Category</th>
+<th>Provider</th>
+<th>How it connects</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Subscription CLI</td>
+<td><strong>Claude Code</strong></td>
+<td>Official <code>claude</code> CLI + <code>claude auth login</code></td>
+<td>Opus, Sonnet, Haiku — <code>1M</code> context</td>
+</tr>
+<tr>
+<td>Subscription CLI</td>
+<td><strong>Antigravity / Gemini</strong></td>
+<td>Official <code>agy</code> (or <code>gemini</code>) CLI</td>
+<td>Gemini models, plus Claude via Antigravity</td>
+</tr>
+<tr>
+<td>Subscription CLI</td>
+<td><strong>Codex</strong></td>
+<td>Official <code>codex</code> CLI + <code>codex login</code></td>
+<td>GPT-5.x and Codex models</td>
+</tr>
+<tr>
+<td>Subscription CLI</td>
+<td><strong>Grok</strong></td>
+<td>Official <code>grok</code> CLI + <code>grok login</code></td>
+<td>Grok 4.x, 1M–2M context</td>
+</tr>
+<tr>
+<td>Subscription CLI</td>
+<td><strong>Kimi Code</strong></td>
+<td>Official <code>kimi</code> CLI</td>
+<td>Kimi K3 / K3.1 Pro</td>
+</tr>
+<tr>
+<td>Subscription CLI</td>
+<td><strong>GitHub Copilot</strong></td>
+<td>Official <code>copilot</code> CLI (ACP)</td>
+<td>Copilot models</td>
+</tr>
+<tr>
+<td>Subscription CLI</td>
+<td><strong>Cursor</strong></td>
+<td>Official <code>cursor-agent</code> CLI + <code>cursor-agent login</code> (installed on first use)</td>
+<td>Cursor Auto, Composer and the models your plan includes</td>
+</tr>
+<tr>
+<td>Coding plan</td>
+<td><strong>Z.ai GLM</strong></td>
+<td><code>api.z.ai</code> coding endpoint</td>
+<td>GLM-5.x</td>
+</tr>
+<tr>
+<td>API key</td>
+<td><strong>DeepSeek, OpenAI-compatible routers</strong></td>
+<td>HTTPS, key stored encrypted</td>
+<td>Also powers <strong>Auto</strong> routing</td>
+</tr>
+<tr>
+<td>Media API</td>
+<td>Google, OpenAI, xAI, NVIDIA NIM, fal.ai, Replicate, Cloudflare</td>
+<td>API keys in Settings</td>
+<td>Images and video</td>
+</tr>
+<tr>
+<td>Local</td>
+<td>Ollama · LM Studio · vLLM · FreeLLMAPI</td>
+<td>Local OpenAI-compatible HTTP</td>
+<td>Discovered automatically</td>
+</tr>
+</tbody></table>
+<hr>
+<h2 id="getting-akron-code">Getting Akron Code</h2>
+<p>Akron Code is proprietary software by Akronlogic. The source code is private. Download the app for macOS, Windows or Linux at <a href="/download">akroncode.dev/download</a>; updates arrive inside the app.</p>
+<h2 id="security--privacy">Security &amp; privacy</h2>
+<ul>
+<li><strong>Secrets:</strong> API keys are encrypted at rest with AES-256-GCM in <code>~/.autobot/secrets.json</code> using a random per-install key (<code>~/.autobot/master.key</code>, mode <code>0600</code>). Builds signed with an Apple Developer ID can use the OS keychain instead (<code>AKRON_USE_SAFE_STORAGE=1</code>).</li>
+<li><strong>Subscriptions:</strong> handled only by each vendor&#39;s official CLI — Akron never reads or replays their tokens.</li>
+<li><strong>Signed licenses:</strong> akroncode.dev signs each license with Ed25519, bound to the device; the app verifies it with a built-in public key and enforces it in the main process.</li>
+<li><strong>Hardened Electron:</strong> packaged builds flip Electron Fuses (no <code>RunAsNode</code>, no Node CLI inspect, ASAR integrity, load-from-ASAR only) and verify the brand seal at boot.</li>
+<li><strong>Your repository:</strong> agents never commit, push or rewrite history unless you ask; Swarm auto-commit is opt-in.</li>
+<li><strong>Honest errors:</strong> when a provider rejects a request, you see its real error in the chat.</li>
+</ul>
+<p>See <a href="/security">SECURITY.md</a> to report a vulnerability.</p>
+      </article>
+    </div>
+  </section>
+</main>
+<footer class="site-footer">
+  <div class="container">
+    <div class="footer-grid">
+      <div class="footer-brand">
+        <a class="brand" href="/" aria-label="Akron Code home">
+          <img src="/assets/logo-mark-tight.svg" alt="" width="34" height="34" loading="lazy">
+          <span class="wm">Akron <b>Code</b><i aria-hidden="true">_</i></span>
+        </a>
+        <p>A desktop coding agent for the AI subscriptions, API keys and local models you already have.</p>
+      </div>
+      <div class="footer-col">
+        <h2>Product</h2>
+        <ul>
+          <li><a href="/#product">Overview</a></li>
+          <li><a href="/teammates.html">Teammates</a></li>
+          <li><a href="/pricing.html">Pricing</a></li>
+          <li><a href="/download">Download</a></li>
+          <li><a href="/changelog" rel="noopener">Changelog</a></li>
+          <li><a href="/roadmap" rel="noopener">Roadmap</a></li>
+        </ul>
+      </div>
+      <div class="footer-col">
+        <h2>Resources</h2>
+        <ul>
+          <li><a href="/research.html">Research paper</a></li>
+          <li><a href="/showcase.html">Showcase: one brief, five builds</a></li>
+          <li><a href="/readme" rel="noopener">Documentation</a></li>
+          <li><a href="/readme" rel="noopener">Source code</a></li>
+          <li><a href="/contact" rel="noopener">Report a problem</a></li>
+        </ul>
+      </div>
+      <div class="footer-col">
+        <h2>Company</h2>
+        <ul>
+          <li><a href="/about.html">About</a></li>
+          <li><a href="/contact.html">Contact</a></li>
+          <li><a href="/about.html#press">Press kit</a></li>
+          <li><a href="https://akronlogic.com" rel="noopener">Akronlogic</a></li>
+        </ul>
+      </div>
+      <div class="footer-col">
+        <h2>Legal</h2>
+        <ul>
+          <li><a href="/terms.html">Terms</a></li>
+          <li><a href="/privacy.html">Privacy</a></li>
+          <li><a href="/refund.html">Refunds</a></li>
+          <li><a href="/security.html">Security</a></li>
+          <li><a href="/open-source.html">Open source</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer-bottom">
+      <p>&copy; 2026 Akronlogic. Akron Code is a product of Akronlogic (<a href="https://akronlogic.com" rel="noopener">akronlogic.com</a>).</p>
+      <p><a href="mailto:hello@akroncode.dev">hello@akroncode.dev</a></p>
+    </div>
+  </div>
+</footer>
+</body>
+</html>

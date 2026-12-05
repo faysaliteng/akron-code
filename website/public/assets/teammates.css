@@ -1,0 +1,271 @@
+/* Teammates page and the homepage's Teammates section (item 66 j). Akron's own design, built on the
+   site's tokens in site.css. The live mock (.tmd) is driven by /assets/teammates-demo.js. */
+
+:root {
+  --tm-needs: #f5b544;
+  --tm-needs-soft: rgba(245, 181, 68, 0.12);
+  --tm-run: var(--accent-text);
+  --tm-wait: #7cb3f0;
+  --tm-wait-soft: rgba(124, 179, 240, 0.12);
+  --tm-needs-ink: #1b1203;
+}
+:root[data-theme="light"] {
+  --tm-needs: #9a5b00;
+  --tm-needs-soft: rgba(176, 106, 0, 0.1);
+  --tm-wait: #1d5fae;
+  --tm-wait-soft: rgba(29, 95, 174, 0.08);
+  --tm-needs-ink: #ffffff;
+}
+
+/* ---------- hero ---------- */
+.tm-hero { padding: 96px 0 48px; }
+.tm-hero h1 { font-size: clamp(36px, 6vw, var(--fs-56)); line-height: 1.04; letter-spacing: -0.03em; max-width: 16ch; text-wrap: balance; margin: 0 0 20px; }
+.tm-hero .lede { font-size: var(--fs-20); color: var(--text-300); max-width: 58ch; margin: 0 0 32px; line-height: 1.5; }
+.tm-hero .hero-actions { display: flex; flex-wrap: wrap; gap: 12px; }
+@media (max-width: 760px) { .tm-hero { padding: 56px 0 32px; } .tm-hero .lede { font-size: var(--fs-17); } }
+
+.tm-figure { margin: 0; }
+.tm-figure figcaption { margin-top: 14px; font-size: var(--fs-13); color: var(--text-400); max-width: 70ch; }
+
+/* ---------- the mock window ---------- */
+.tmd {
+  container-type: inline-size;
+  position: relative;
+  background: var(--bg-000);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-window);
+  overflow: hidden;
+  font-size: 13px;
+  color: var(--text-200);
+}
+.tmd-bar { display: flex; align-items: center; gap: 12px; height: 38px; padding: 0 14px; border-bottom: 1px solid var(--border); background: var(--bg-100); }
+.tmd-dots { display: inline-flex; gap: 7px; }
+.tmd-dots i { width: 11px; height: 11px; border-radius: 50%; background: var(--bg-200); box-shadow: inset 0 0 0 1px var(--border-strong); }
+.tmd-title { font-size: 12px; color: var(--text-400); font-family: var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.tmd-body { display: grid; grid-template-columns: 214px minmax(0, 1fr) 292px; height: 580px; }
+
+/* sidebar */
+.tmd-side { border-right: 1px solid var(--border); background: var(--bg-300); padding: 12px 8px; display: flex; flex-direction: column; gap: 4px; min-width: 0; min-height: 0; overflow: hidden; }
+.tmd-sec { display: flex; justify-content: space-between; align-items: center; padding: 6px 8px 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-400); }
+.tmd-sec span { text-transform: none; letter-spacing: 0; font-weight: 500; }
+.tmd-mates, .tmd-recent, .tmd-workers { list-style: none; margin: 0; padding: 0; }
+.tmd-mate { display: flex; align-items: center; gap: 9px; padding: 7px 8px; border-radius: 8px; min-width: 0; }
+.tmd-mate.on { background: var(--bg-200); }
+.tmd-mate .tx { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.tmd-mate .nm { color: var(--text-100); font-weight: 600; font-size: 13px; }
+.tmd-mate .st { color: var(--text-400); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tmd-mate .st.needs { color: var(--tm-needs); }
+.tmd-badge { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--tm-needs); color: var(--tm-needs-ink); font-size: 11px; font-weight: 700; display: inline-grid; place-items: center; }
+.tmd-workers { margin: 0 0 4px 22px; border-left: 1px solid var(--border-strong); padding-left: 8px; }
+.tmd-workers li { display: flex; align-items: center; gap: 7px; padding: 5px 6px; border-radius: 6px; font-size: 12px; color: var(--text-300); min-width: 0; }
+.tmd-workers li span:nth-child(2) { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tmd-workers .age { color: var(--text-400); font-size: 11px; }
+.tmd-recent li { padding: 6px 8px; color: var(--text-400); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Each teammate's own bot, drawn by scripts/site/bot-avatars.mjs from the app's code; the colours are
+   the app's (src/styles/workspace-tree.css .tm-avatar), dark and light. */
+.tmd-av { flex: none; width: 24px; height: 24px; display: inline-grid; place-items: center; border-radius: 28%; overflow: hidden;
+  --tmb-bg: hsl(var(--tm-h) 38% 22%); --tmb-face: hsl(var(--tm-h) 62% 60%); --tmb-ink: hsl(var(--tm-h) 55% 11%); --tmb-glow: hsl(var(--tm-h) 95% 88%); --tmb-line: hsl(var(--tm-h) 55% 70%); }
+:root[data-theme="light"] .tmd-av { --tmb-bg: hsl(var(--tm-h) 60% 91%); --tmb-face: hsl(var(--tm-h) 52% 46%); --tmb-ink: hsl(var(--tm-h) 60% 13%); --tmb-glow: hsl(var(--tm-h) 100% 96%); --tmb-line: hsl(var(--tm-h) 45% 38%); }
+.tmd-av svg { display: block; width: 100%; height: 100%; }
+.tmd-av .tmb-bg { fill: var(--tmb-bg); }
+.tmd-av .tmb-face { fill: var(--tmb-face); }
+.tmd-av .tmb-ink { fill: var(--tmb-ink); }
+.tmd-av .tmb-glow { fill: var(--tmb-glow); }
+.tmd-av .tmb-line { fill: none; stroke: var(--tmb-line); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.tmd-av .tmb-stroke { fill: none; stroke: var(--tmb-ink); stroke-width: 1.8; stroke-linecap: round; }
+.tmd-av .tmb-face-line { fill: none; stroke: var(--tmb-face); stroke-width: 0.9; }
+
+.tmd-spin { flex: none; width: 11px; height: 11px; border-radius: 50%; border: 2px solid var(--accent-soft); border-top-color: var(--accent-text); animation: tmd-spin 0.9s linear infinite; }
+.tmd-br { flex: none; width: 11px; height: 11px; color: var(--text-400); }
+@keyframes tmd-spin { to { transform: rotate(360deg); } }
+
+/* chat */
+.tmd-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
+.tmd-head { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--border); min-width: 0; }
+.tmd-head .who { font-weight: 600; color: var(--text-100); }
+.tmd-head .role { color: var(--text-400); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tmd-head .where { margin-left: auto; font-family: var(--mono); font-size: 11.5px; color: var(--text-400); white-space: nowrap; }
+.tmd-chat { flex: 1; padding: 16px; display: flex; flex-direction: column; justify-content: flex-end; gap: 10px; overflow: hidden; min-height: 0; }
+.tmd-chat > * { flex: none; }
+.tmd-msg { max-width: 62ch; line-height: 1.5; color: var(--text-200); }
+.tmd-msg b { color: var(--text-100); font-weight: 600; }
+.tmd-msg code, .tmd-act code, .tmd-item code { font-family: var(--mono); font-size: 11.5px; color: var(--text-100); background: var(--bg-100); border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; }
+.tmd-msg.you { align-self: flex-end; background: var(--bg-100); border: 1px solid var(--border); border-radius: 12px 12px 4px 12px; padding: 7px 12px; color: var(--text-100); }
+.tmd-act { display: flex; align-items: center; gap: 8px; font-family: var(--mono); font-size: 11.5px; color: var(--text-400); }
+.tmd-act svg { flex: none; width: 13px; height: 13px; }
+.tmd-act.ok { color: var(--accent-text); }
+.tmd-act.ask { color: var(--tm-needs); }
+.tmd-new { animation: tmd-in 0.35s ease-out; }
+@keyframes tmd-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+/* the question strip above the message box */
+.tmd-ask { margin: 0 16px 10px; border: 1px solid color-mix(in srgb, var(--tm-needs) 45%, transparent); background: var(--tm-needs-soft); border-radius: 10px; padding: 10px 12px; }
+.tmd-ask .q-h { font-size: 11px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--tm-needs); margin-bottom: 4px; }
+.tmd-ask .q { color: var(--text-100); line-height: 1.45; margin: 0 0 10px; }
+.tmd-ask .q-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+.tmd-ask button { font: inherit; font-size: 13px; font-weight: 600; padding: 7px 14px; border-radius: 8px; border: 1px solid var(--border-strong); background: var(--bg-000); color: var(--text-100); cursor: pointer; }
+.tmd-ask button:hover { border-color: var(--accent); }
+.tmd-ask button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tmd-ask button.pick { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.tmd-ask .q-or { font-size: 12px; color: var(--text-400); align-self: center; }
+.tmd-ask[data-done] { opacity: 0.55; }
+.tmd-input { margin: 0 16px 14px; border: 1px solid var(--border-strong); border-radius: 10px; padding: 10px 12px; color: var(--text-400); background: var(--bg-100); display: flex; justify-content: space-between; gap: 8px; }
+.tmd-input .md { font-family: var(--mono); font-size: 11px; white-space: nowrap; }
+
+/* Home board */
+.tmd-board { border-left: 1px solid var(--border); background: var(--bg-subtle); padding: 12px; display: flex; flex-direction: column; gap: 12px; min-width: 0; min-height: 0; overflow: hidden; }
+.tmd-tabs { display: flex; gap: 2px; font-size: 12px; }
+.tmd-tabs span { padding: 4px 7px; border-radius: 6px; color: var(--text-400); white-space: nowrap; }
+.tmd-tabs span.on { background: var(--bg-200); color: var(--text-100); }
+.tmd-col h4 { margin: 0 0 6px; font-size: 11px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--text-400); display: flex; gap: 6px; align-items: center; }
+.tmd-col h4 i { font-style: normal; font-weight: 600; color: var(--text-400); }
+.tmd-col[data-col="needs"] h4 { color: var(--tm-needs); }
+.tmd-col[data-col="doing"] h4 { color: var(--accent-text); }
+.tmd-col[data-col="waiting"] h4 { color: var(--tm-wait); }
+.tmd-col ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.tmd-col .empty { font-size: 12px; color: var(--text-400); padding: 2px 0; }
+.tmd-item { background: var(--bg-000); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; line-height: 1.4; }
+.tmd-item .n { font-family: var(--mono); font-size: 11px; color: var(--text-400); margin-right: 4px; }
+.tmd-item .t { color: var(--text-100); font-size: 12.5px; }
+.tmd-item .sub { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 5px; font-size: 11px; color: var(--text-400); align-items: center; }
+.tmd-item .chip { font-family: var(--mono); font-size: 10.5px; padding: 1px 6px; border-radius: 4px; background: var(--bg-100); border: 1px solid var(--border); color: var(--text-300); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tmd-item.needs { border-color: color-mix(in srgb, var(--tm-needs) 50%, transparent); }
+.tmd-item.waiting { border-color: color-mix(in srgb, var(--tm-wait) 45%, transparent); }
+.tmd-item.done .t { color: var(--text-300); }
+
+.tmd-replay { position: absolute; right: 12px; top: 6px; font: inherit; font-size: 12px; padding: 4px 10px; border-radius: 6px; border: 1px solid var(--border-strong); background: var(--bg-000); color: var(--text-200); cursor: pointer; }
+.tmd-replay:hover { color: var(--text-000); }
+
+/* narrower windows: board under the chat, sidebar as a row */
+@container (max-width: 940px) {
+  .tmd-body { grid-template-columns: 190px minmax(0, 1fr); height: auto; }
+  .tmd-chat { height: 400px; flex: none; }
+  .tmd-board { grid-column: 1 / -1; border-left: 0; border-top: 1px solid var(--border); display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); align-items: start; }
+  .tmd-tabs { grid-column: 1 / -1; }
+}
+@container (max-width: 620px) {
+  .tmd-body { grid-template-columns: minmax(0, 1fr); }
+  .tmd-side { border-right: 0; border-bottom: 1px solid var(--border); flex-direction: row; flex-wrap: wrap; align-items: flex-start; }
+  .tmd-side > .tmd-sec, .tmd-side > .tmd-recent { display: none; }
+  .tmd-mates { display: flex; flex-wrap: wrap; gap: 4px; width: 100%; }
+  .tmd-mates > li { flex: 1 1 150px; min-width: 0; }
+  .tmd-workers { margin-left: 12px; }
+  .tmd-head .where { display: none; }
+  .tmd-chat { padding: 14px 12px; }
+  .tmd-ask, .tmd-input { margin-inline: 12px; }
+  .tmd-input .md { display: none; }
+  .tmd-board { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tmd-spin { animation-duration: 2.4s; }
+  .tmd-new { animation: none; }
+}
+
+/* ---------- the four steps ---------- */
+.tm-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; border-top: 1px solid var(--border); counter-reset: tmstep; }
+.tm-steps li { padding: 24px 24px 8px 0; counter-increment: tmstep; min-width: 0; }
+.tm-steps li + li { padding-left: 24px; border-left: 1px solid var(--border); }
+.tm-steps li::before { content: counter(tmstep, decimal-leading-zero); display: block; font-family: var(--mono); font-size: 12px; color: var(--accent-text); margin-bottom: 12px; }
+.tm-steps h3 { font-size: var(--fs-17); margin: 0 0 8px; letter-spacing: -0.01em; }
+.tm-steps p { margin: 0; color: var(--text-300); font-size: var(--fs-15); line-height: 1.55; }
+@media (max-width: 900px) {
+  .tm-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tm-steps li:nth-child(3) { padding-left: 0; border-left: 0; }
+  .tm-steps li:nth-child(n+3) { border-top: 1px solid var(--border); }
+}
+@media (max-width: 560px) {
+  .tm-steps { grid-template-columns: minmax(0, 1fr); }
+  .tm-steps li, .tm-steps li + li { padding: 20px 0 16px; border-left: 0; }
+  .tm-steps li + li { border-top: 1px solid var(--border); }
+}
+
+/* ---------- templates ---------- */
+.tm-templates { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+.tm-tpl { background: var(--bg-000); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.tm-tpl .top { display: flex; align-items: center; gap: 10px; }
+.tm-tpl .tmd-av { width: 36px; height: 36px; }
+.tm-tpl h3 { margin: 0; font-size: var(--fs-15); }
+.tm-tpl .kind { display: block; font-size: 12px; color: var(--text-400); font-weight: 500; }
+.tm-tpl p { margin: 0; font-size: 13.5px; color: var(--text-300); line-height: 1.5; flex: 1; }
+.tm-tpl .when { font-family: var(--mono); font-size: 11px; color: var(--text-400); }
+@media (max-width: 1100px) { .tm-templates { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 760px) { .tm-templates { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 480px) { .tm-templates { grid-template-columns: minmax(0, 1fr); } }
+.tm-note { margin-top: 20px; color: var(--text-300); font-size: var(--fs-15); max-width: 70ch; }
+
+/* ---------- safety table ---------- */
+.tm-safe-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-000); }
+.tm-safe { width: 100%; border-collapse: collapse; font-size: var(--fs-15); min-width: 560px; }
+.tm-safe th, .tm-safe td { text-align: left; padding: 14px 18px; border-bottom: 1px solid var(--border); vertical-align: top; }
+.tm-safe tr:last-child td { border-bottom: 0; }
+.tm-safe th { font-size: 12px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--text-400); background: var(--bg-100); }
+.tm-safe td:first-child { color: var(--text-100); width: 44%; }
+.tm-safe td { color: var(--text-300); }
+.tm-how { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; padding: 2px 7px; border-radius: 4px; margin-right: 8px; }
+.tm-how.enf { background: var(--accent-soft); color: var(--accent-text); }
+.tm-how.told { background: var(--tm-wait-soft); color: var(--tm-wait); }
+
+/* ---------- connectors ---------- */
+.tm-conn { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
+.tm-conn h3 { margin: 0 0 12px; font-size: var(--fs-15); display: flex; align-items: center; gap: 8px; }
+.tm-conn h3 .tag { font-size: 11px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; padding: 2px 7px; border-radius: 4px; }
+.tm-conn .now .tag { background: var(--accent-soft); color: var(--accent-text); }
+.tm-conn .soon .tag { background: var(--bg-200); color: var(--text-300); }
+.tm-conn ul { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border); }
+.tm-conn li { padding: 12px 0; border-bottom: 1px solid var(--border); color: var(--text-300); font-size: var(--fs-15); }
+.tm-conn li b { color: var(--text-100); font-weight: 600; }
+.tm-conn .soon li { color: var(--text-400); }
+@media (max-width: 760px) { .tm-conn { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---------- homepage section: a still of the sidebar and a question ---------- */
+.tm-still { background: var(--bg-000); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); box-shadow: var(--shadow-window); padding: 14px; display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 14px; font-size: 13px; }
+.tm-still .tmd-mates { display: flex; flex-direction: column; gap: 2px; }
+.tm-still .tmd-ask { margin: 0; }
+.tm-still .tmd-ask button { cursor: default; }
+.tm-still .acts { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+@media (max-width: 640px) { .tm-still { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 640px) {
+  .tm-safe { min-width: 0; }
+  .tm-safe thead { display: none; }
+  .tm-safe tr { display: block; padding: 14px 16px; border-bottom: 1px solid var(--border); }
+  .tm-safe tr:last-child { border-bottom: 0; }
+  .tm-safe td { display: block; padding: 0; border: 0; width: auto; }
+  .tm-safe td:first-child { width: auto; font-weight: 600; margin-bottom: 6px; }
+  .tm-how { margin-bottom: 4px; }
+}
+
+/* ---------- the app's carbon look (item 92, owner 4 Dec: "the demos must be same like the desktop app") ----------
+   As src/styles/emerald-carbon.css does in the app: the weave behind everything, and the title bar, the
+   sidebar and the message box as carbon cards with the green rim. The recipe is site.css's --cf-*. */
+.tmd, .tm-still { background: var(--cf-weave); border-color: var(--cf-rim-soft); }
+.tmd-bar, .tmd-side, .tmd-input { background: var(--cf-card); }
+.tmd-bar { border-bottom-color: var(--cf-rim-soft); }
+.tmd-side { border-right-color: var(--cf-rim-soft); }
+.tmd-input { border-color: var(--cf-rim); box-shadow: var(--cf-specular); }
+
+/* ---------- every surface of the drawn window in the carbon look (item 108, owner 5 Dec: "the carbon fiber texture
+   design is not applied evenly everywhere ... also update the design in website demo") ----------
+   As src/styles/carbon-everywhere.css now does in the app: the Home board is a carbon pane, its items carbon list
+   cards; the chat's header strip is a carbon bar; code chips, the board's tabs and the item chips are a carbon
+   inset with a quiet rim; the selected teammate, the selected tab, your own message and plain buttons are carbon
+   chips. The question strip keeps its amber, the answer you pick its green (.tmd-ask button.pick weighs more). Dark and light follow the site's theme
+   through the --cf-* tokens in site.css. */
+.tmd-bar { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06); }
+.tmd-dots i { background: var(--cf-inset); box-shadow: inset 0 0 0 1px var(--cf-rim-soft); }
+.tmd-side { border-color: var(--cf-rim-soft); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06); }
+.tmd-mate.on { background: var(--cf-chip); box-shadow: inset 0 0 0 1px var(--cf-chip-rim); }
+.tmd-workers { border-left-color: var(--cf-inset-rim); }
+.tmd-head { background: var(--cf-bar); border-bottom-color: var(--cf-inset-rim); }
+.tmd-msg code, .tmd-act code, .tmd-item code, .tmd-item .chip { background: var(--cf-inset); border-color: var(--cf-inset-rim); }
+.tmd-msg.you { background: var(--cf-chip); border-color: var(--cf-chip-rim); box-shadow: var(--cf-lift-soft); }
+.tmd-ask button, .tmd-replay { background: var(--cf-chip); border-color: var(--cf-chip-rim); }
+.tmd-board { background: var(--cf-card); border-color: var(--cf-rim-soft); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06); }
+.tmd-tabs { padding: 2px; border: 1px solid var(--cf-inset-rim); border-radius: 8px; background: var(--cf-inset); }
+.tmd-tabs span.on { background: var(--cf-chip); box-shadow: inset 0 0 0 1px var(--cf-chip-rim); }
+.tmd-item { background: var(--cf-card); border-color: var(--cf-rim-soft); box-shadow: var(--cf-lift-soft); }
+/* The homepage still: the teammates list is the sidebar's carbon card. */
+.tm-still .tmd-mates { align-self: start; padding: 6px; background: var(--cf-card); border: 1px solid var(--cf-rim-soft); border-radius: 10px; box-shadow: var(--cf-specular); }

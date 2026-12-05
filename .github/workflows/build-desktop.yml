@@ -1,0 +1,310 @@
+name: Build Akron Code Desktop (macOS · Windows · Linux)
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # The phone app's tests run in npm test since 1.7.46; one bundles its native bridge, which needs the
+      # phone app's own packages (scripts are not run).
+      - run: npm ci --prefix mobile --ignore-scripts --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm run brand:check
+      - run: npm run build
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+      - name: Verify zero source maps in dist/
+        run: |
+          MAPS=$(find dist -name '*.map' | wc -l | tr -d ' ')
+          echo "Source maps found: $MAPS"
+          [ "$MAPS" -eq 0 ]
+      - run: npm test
+      - run: npm run eval:all && node scripts/parity-audit.js && node test/cross-platform-audit.test.js
+
+  package:
+    needs: test
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    # Packaging alone takes 8–25 min; a slow shared runner once sat 33 min in 7za
+    # compressing the Linux x64 tar.gz (run #106), so leave real headroom.
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            platform: mac
+            cmd: npm run build && npx electron-builder --mac dir --config.compression=normal --publish never && node scripts/inject-mac-ext-folder.js
+          - os: windows-latest
+            platform: win
+            cmd: npm run build && npx electron-builder --win --config.compression=normal --publish never
+          - os: ubuntu-latest
+            platform: linux-x64
+            cmd: npm run build && npx electron-builder --linux AppImage tar.gz --x64 --config.compression=normal --publish never
+          # Native ARM64 runner: node-pty ships no Linux prebuilds and the CLI
+          # runtimes are fetched for the host arch, so an ARM64 build made on an
+          # x64 runner carried x64 binaries (broken terminal / CLIs on ARM).
+          - os: ubuntu-24.04-arm
+            platform: linux-arm64
+            cmd: npm run build && npx electron-builder --linux AppImage tar.gz --arm64 --config.compression=normal --publish never
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # The Linux packages (AppImage + tar.gz of a ~1 GB app with its runtimes)
+      # filled the hosted runner's disk on v1.7.23 ("Failed to write to output
+      # filesystem" while compressing). Toolchains the build never uses go first.
+      - name: Free disk space (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          df -h / | tail -1
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost || true
+          df -h / | tail -1
+      - name: Prepare vendor runtimes directory
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }} # api.github.com rate-limits anonymous calls from shared runners
+        run: |
+          node -e "require('fs').mkdirSync('vendor/runtimes', { recursive: true })"
+          # Every package is built light (item 70 on Windows, item 80 on the Mac and
+          # Linux): no agent CLIs in it (package.json build.<platform>.extraResources
+          # keeps only node/git/python and adds runtimes/ON_DEMAND.json); each CLI
+          # installs on first use from its vendor, so none is downloaded here.
+          node -e "const fs=require('fs');const left=fs.readdirSync('vendor/runtimes').filter((d)=>d.endsWith('.staging'));if(left.length){console.error('leftover staging dirs: '+left);process.exit(1)}"
+          # Node (with npm), a portable Git, Python with the Office-skill packages
+          # and the core language servers ship inside every package: a new
+          # computer has no Node (Gemini/Kimi/Copilot CLIs, language servers,
+          # npm), and Windows has no Git (team worktrees, checkpoints, review)
+          # and no Python (docx/pptx/xlsx/pdf skills).
+          node scripts/vendor-node.js || node scripts/vendor-node.js
+          node scripts/vendor-git.js || node scripts/vendor-git.js
+          node scripts/vendor-python.js || node scripts/vendor-python.js
+          node scripts/vendor-lsp.js || node scripts/vendor-lsp.js
+          node scripts/vendor-node.js --check
+          node scripts/vendor-git.js --check
+          node scripts/vendor-python.js --check
+          node scripts/vendor-lsp.js --check
+      - name: Package ${{ matrix.platform }} installer
+        run: ${{ matrix.cmd }}
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+      - name: Verify Electron Fuses, codesign & ASAR brand seal (macOS)
+        if: matrix.platform == 'mac'
+        shell: bash
+        run: |
+          APP_PATH="./release/mac-arm64/Akron Code.app"
+          if [ ! -d "$APP_PATH" ]; then APP_PATH="./release/mac/Akron Code.app"; fi
+          codesign --verify --deep --strict "$APP_PATH"
+          # The shipped Node runs and the shipped language servers are in place.
+          "$APP_PATH/Contents/Resources/runtimes/node/bin/node" --version
+          "$APP_PATH/Contents/Resources/runtimes/node/bin/node" "$APP_PATH/Contents/Resources/runtimes/node/bin/npm" --version
+          test -e "$APP_PATH/Contents/Resources/lsp-servers/node_modules/.bin/pyright-langserver"
+          test -e "$APP_PATH/Contents/Resources/lsp-servers/node_modules/.bin/typescript-language-server"
+          GR="$APP_PATH/Contents/Resources/runtimes/git"; env -i HOME="$RUNNER_TEMP" PATH="$GR/bin:/usr/bin:/bin" GIT_EXEC_PATH="$GR/libexec/git-core" "$GR/bin/git" --version
+          APP_PATH="$APP_PATH" node -e "
+          const { getCurrentFuseWire, FuseV1Options } = require('@electron/fuses');
+          getCurrentFuseWire(process.env.APP_PATH).then(w => {
+            const ok = w[FuseV1Options.RunAsNode]===48 && w[FuseV1Options.EnableCookieEncryption]===49 && w[FuseV1Options.EnableNodeOptionsEnvironmentVariable]===48 && w[FuseV1Options.EnableNodeCliInspectArguments]===48 && w[FuseV1Options.OnlyLoadAppFromAsar]===49;
+            console.log('MAC_FUSES_OK:', ok, w);
+            if (!ok) process.exit(1);
+          });
+          "
+          ASAR_TMP=$(mktemp -d)
+          npx --yes @electron/asar extract "$APP_PATH/Contents/Resources/app.asar" "$ASAR_TMP"
+          ASAR_TMP="$ASAR_TMP" RES_DIR="$APP_PATH/Contents/Resources" node -e "
+          const r = require('./electron/brand-guard').verifyBrandIntegrity({
+            appRoot: process.env.ASAR_TMP,
+            resourcesPath: process.env.RES_DIR
+          });
+          console.log('MAC_ASAR_BRAND_OK:', r.ok, 'checkedFiles:', r.checkedFiles);
+          if (!r.ok) { console.error(r.problems); process.exit(1); }
+          "
+          [ "$(find "$ASAR_TMP" -name '*.map' | wc -l | tr -d ' ')" -eq 0 ]
+          rm -rf "$ASAR_TMP"
+      - name: Verify Electron Fuses & ASAR Brand Seal (Windows)
+        if: matrix.platform == 'win'
+        shell: pwsh
+        run: |
+          $unpacked = if (Test-Path "./release/win-unpacked") { "./release/win-unpacked" } else { "./release/win-arm64-unpacked" }
+          $exe = Join-Path $unpacked "Akron Code.exe"
+          $resDir = Join-Path $unpacked "resources"
+          $asar = Join-Path $resDir "app.asar"
+          $env:WIN_EXE = $exe
+          $env:WIN_RES = $resDir
+          $env:WIN_ASAR = $asar
+          npx --yes @electron/asar extract $asar ./release/_win_asar_check
+          node -e "
+          const { verifyBrandIntegrity } = require('./electron/brand-guard');
+          const res = verifyBrandIntegrity({ appRoot: './release/_win_asar_check', resourcesPath: process.env.WIN_RES });
+          console.log('WIN_BRAND_CHECK:', JSON.stringify(res));
+          if (!res.ok) process.exit(1);
+          "
+          Remove-Item -Recurse -Force ./release/_win_asar_check
+          node -e "
+          const { getCurrentFuseWire, FuseV1Options } = require('@electron/fuses');
+          getCurrentFuseWire(process.env.WIN_EXE).then(w => {
+            const ok = w[FuseV1Options.RunAsNode]===48 && w[FuseV1Options.EnableCookieEncryption]===49 && w[FuseV1Options.EnableNodeOptionsEnvironmentVariable]===48 && w[FuseV1Options.EnableNodeCliInspectArguments]===48 && w[FuseV1Options.OnlyLoadAppFromAsar]===49;
+            console.log('WIN_FUSES_OK:', ok, w);
+            if (!ok) process.exit(1);
+          });
+          "
+
+      - name: Verify Electron Fuses, ASAR Brand Seal & Headless Cold-Boot (Linux)
+        if: startsWith(matrix.platform, 'linux')
+        shell: bash
+        run: |
+          UNPACKED_DIR="./release/linux-unpacked"
+          if [ ! -d "$UNPACKED_DIR" ]; then UNPACKED_DIR="./release/linux-arm64-unpacked"; fi
+          LINUX_BIN="$UNPACKED_DIR/akronbot" LINUX_RES="$UNPACKED_DIR/resources" node -e "
+          const { getCurrentFuseWire, FuseV1Options } = require('@electron/fuses');
+          getCurrentFuseWire(process.env.LINUX_BIN).then(w => {
+            const ok = w[FuseV1Options.RunAsNode]===48 && w[FuseV1Options.EnableCookieEncryption]===49 && w[FuseV1Options.EnableNodeOptionsEnvironmentVariable]===48 && w[FuseV1Options.EnableNodeCliInspectArguments]===48 && w[FuseV1Options.OnlyLoadAppFromAsar]===49;
+            console.log('LINUX_FUSES_OK:', ok, w);
+            if (!ok) process.exit(1);
+          });
+          "
+          npx --yes @electron/asar extract "$UNPACKED_DIR/resources/app.asar" ./release/_linux_asar_check
+          LINUX_RES="$UNPACKED_DIR/resources" node -e "
+          const { verifyBrandIntegrity } = require('./electron/brand-guard');
+          const res = verifyBrandIntegrity({ appRoot: './release/_linux_asar_check', resourcesPath: process.env.LINUX_RES });
+          console.log('LINUX_BRAND_CHECK:', JSON.stringify(res));
+          if (!res.ok) process.exit(1);
+          "
+          rm -rf ./release/_linux_asar_check
+          if [ "${{ matrix.platform }}" = "linux-x64" ] || [ "${{ matrix.platform }}" = "linux-arm64" ]; then
+            if ! command -v xvfb-run >/dev/null 2>&1 || ldd "$UNPACKED_DIR/akronbot" | grep -q "not found"; then
+              sudo apt-get update
+              sudo apt-get install -y xvfb libgtk-3-0t64 libnss3 libgbm1 libasound2t64 || sudo apt-get install -y xvfb libgtk-3-0 libnss3 libgbm1 libasound2
+            fi
+            timeout 60 xvfb-run -a env AKRON_COLD_BOOT_CHECK=1 AKRON_NO_DIALOG=1 "$UNPACKED_DIR/akronbot" --no-sandbox --disable-gpu > /tmp/linux-cold-boot.log 2>&1 || true
+            cat /tmp/linux-cold-boot.log
+            grep -q 'COLD_BOOT_OK.*"ok":true' /tmp/linux-cold-boot.log
+          fi
+      - name: Drop the combined Windows installer (unused; would pass GitHub's 2 GB file limit)
+        if: matrix.platform == 'win'
+        shell: bash
+        run: |
+          # electron-builder 25 also writes one x64+arm64 installer when both
+          # architectures are built; the site and the updater use the per-arch ones.
+          rm -f release/AkronCode-*-win-setup.exe release/AkronCode-*-win-setup.exe.blockmap
+          ls -la release/*.exe
+      - name: Blockmaps (updates download only the changed part, item 80)
+        shell: bash
+        run: node scripts/release/make-blockmaps.js release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: akron-code-${{ matrix.platform }}
+          path: |
+            release/*.dmg
+            release/*.zip
+            release/*.exe
+            release/*.AppImage
+            release/*.tar.gz
+            release/*.crx
+            release/*.blockmap
+            release/latest*.yml
+          if-no-files-found: error
+
+  release:
+    needs: package
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Generate SHA256SUMS.txt
+        working-directory: artifacts
+        shell: bash
+        run: |
+          shopt -s nullglob
+          ls -la
+          sha256sum *.dmg *.zip *.exe *.AppImage *.tar.gz *.crx *.blockmap > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - uses: actions/checkout@v4
+        with:
+          path: src
+          sparse-checkout: CHANGELOG.md
+          sparse-checkout-cone-mode: false
+      - name: Release notes (release.json)
+        shell: bash
+        run: |
+          node -e '
+            const fs = require("fs");
+            const tag = process.env.GITHUB_REF_NAME; const v = tag.replace(/^v/, "");
+            const s = fs.readFileSync("src/CHANGELOG.md", "utf8");
+            const a = s.indexOf("## [" + v + "]"); const b = a < 0 ? -1 : s.indexOf("\n## [", a + 5);
+            const notes = a < 0 ? "" : s.slice(s.indexOf("\n", a) + 1, b < 0 ? undefined : b).trim();
+            fs.writeFileSync("artifacts/release.json", JSON.stringify({ published_at: new Date().toISOString(), prerelease: /-/.test(v), notes }));
+            console.log("notes:", notes.length, "chars");'
+      # Updates and downloads are served by akroncode.dev (the repositories are private).
+      # The key can only run the server's release receiver, which verifies every checksum,
+      # refuses older versions and keeps only the latest release.
+      - name: Publish to akroncode.dev
+        shell: bash
+        env:
+          KEY: ${{ secrets.AKRON_RELEASE_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.AKRON_RELEASE_KNOWN_HOSTS }}
+          # user@address of the release receiver; kept out of the repository (same name as in website/deploy/.deploy.env).
+          AKRONCODE_RELEASE_HOST: ${{ secrets.AKRONCODE_RELEASE_HOST }}
+        run: |
+          set -euo pipefail
+          # Without the secret this step skips; scripts/release/publish-from-runner.sh publishes from the Mac instead.
+          [ -n "$AKRONCODE_RELEASE_HOST" ] || { echo "::notice::AKRONCODE_RELEASE_HOST secret not set: upload skipped (publish with scripts/release/publish-from-runner.sh)"; exit 0; }
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/release_key && chmod 600 ~/.ssh/release_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          cd artifacts
+          shopt -s nullglob
+          files=( *.dmg *.zip *.exe *.AppImage *.tar.gz *.crx latest*.yml SHA256SUMS.txt release.json )
+          tar -cf - "${files[@]}" | ssh -i ~/.ssh/release_key -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            -o ServerAliveInterval=30 "$AKRONCODE_RELEASE_HOST" "publish ${GITHUB_REF_NAME}"
+          # The endpoint is cached for 60 s, so the first answer after a publish can
+          # still name the previous release (this failed the 1.7.10 run after a
+          # successful upload). Ask again for up to three minutes.
+          ok=""
+          for i in $(seq 1 18); do
+            if curl -fsS "https://akroncode.dev/api/releases/latest?t=$(date +%s)" | grep -q "\"tag_name\":\"${GITHUB_REF_NAME}\""; then ok=1; break; fi
+            sleep 10
+          done
+          [ -n "$ok" ] || { echo "akroncode.dev does not serve ${GITHUB_REF_NAME} after 3 minutes"; exit 1; }
+          echo "akroncode.dev now serves ${GITHUB_REF_NAME}"
+      # A record on GitHub, not the update channel (akroncode.dev is, above).
+      # The installers (about 1 GB each since the runtimes ship inside) hit the
+      # upload's 100-second limit from v1.7.15 on and failed runs that had
+      # already published; only the small files go here now, and this step can
+      # never fail a release that akroncode.dev already serves.
+      - uses: softprops/action-gh-release@v2
+        continue-on-error: true
+        timeout-minutes: 15
+        with:
+          files: |
+            artifacts/*.crx
+            artifacts/AkronBrowserBot-*.zip
+            artifacts/latest*.yml
+            artifacts/SHA256SUMS.txt
+          generate_release_notes: true

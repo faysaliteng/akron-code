@@ -1,0 +1,635 @@
+/* ============================================================
+   The carbon finish on every surface (item 108).
+   Owner, 5 Dec 02:44: "the carbon fiber texure design is not applied evenly everywhere,
+   check every features where it is missing and fix it".
+
+   emerald-carbon.css gives the carbon card to seven surfaces only (sidebar, title bar,
+   message box, settings cards, team cards, stage key, permission dock). Everything else
+   (Settings > Notifications and Shortcuts, the Settings side list, the Projects, Teammates,
+   Skills, Automations and Environment cards, the right pane, the IDE's panes, every menu,
+   pop-up and dialog) drew flat grey. This file gives them the same finish:
+
+     card   - the carbon card: sheen, fine weave, green rim, a soft lift (pages and panes)
+     item   - the same card with a smaller lift, for cards repeated in a list
+     pop    - the carbon card, solid, with a deep shadow (menus, pop-ups, dialogs, toasts)
+     inset  - a dark, faintly woven well with a quiet rim (rows and boxes inside a card,
+              search boxes and tab strips)
+     bar    - a pane's header strip
+     chip   - a plain button on a card (the accent, danger and selected buttons keep their own colours)
+
+   How it wins: every rule is `:where(:root[data-surface="emerald-carbon"]) .x`, so it has
+   the weight of `.x` alone, and this file is imported last (src/main.jsx), so it replaces
+   each surface's plain colour while a surface's own hover, selected and in-context rules
+   (which weigh more) still apply. :root carries data-surface too (App.jsx), so pop-ups
+   drawn outside .app get the finish as well. Only Emerald Carbon is touched: the other
+   surfaces (Clean, Matte, Midnight Glass, Slate) keep their own look.
+   Code, terminal output and the editor stay solid, for reading.
+   ============================================================ */
+
+:root[data-surface="emerald-carbon"] {
+  --cf-weave:
+    repeating-linear-gradient(45deg, rgba(16, 185, 129, 0.032) 0px, rgba(16, 185, 129, 0.032) 2px, transparent 2px, transparent 7px),
+    repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.018) 0px, rgba(255, 255, 255, 0.018) 2px, rgba(5, 10, 8, 0.45) 2px, rgba(5, 10, 8, 0.45) 7px),
+    linear-gradient(180deg, #0b110f 0%, #070b0a 100%);
+  --cf-card:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.055) 0%, rgba(255, 255, 255, 0.01) 38%, rgba(4, 12, 9, 0.35) 100%),
+    repeating-linear-gradient(45deg, rgba(16, 185, 129, 0.025) 0px, rgba(16, 185, 129, 0.025) 1px, transparent 1px, transparent 5px),
+    #0e1512;
+  --cf-bar:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.035) 0%, rgba(255, 255, 255, 0) 100%),
+    repeating-linear-gradient(45deg, rgba(16, 185, 129, 0.022) 0px, rgba(16, 185, 129, 0.022) 1px, transparent 1px, transparent 5px),
+    #0c1310;
+  --cf-inset:
+    linear-gradient(180deg, rgba(2, 8, 6, 0.6) 0%, rgba(2, 8, 6, 0.42) 100%),
+    repeating-linear-gradient(45deg, rgba(16, 185, 129, 0.02) 0px, rgba(16, 185, 129, 0.02) 1px, transparent 1px, transparent 5px);
+  --cf-rim: rgba(52, 211, 153, 0.24);
+  --cf-rim-hover: rgba(52, 211, 153, 0.46);
+  --cf-inset-rim: rgba(52, 211, 153, 0.13);
+  --cf-lift: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 8px 24px rgba(0, 0, 0, 0.45);
+  --cf-lift-soft: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 2px 10px rgba(0, 0, 0, 0.3);
+  --cf-pop-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 18px 44px rgba(0, 0, 0, 0.6);
+  --cf-chip: linear-gradient(180deg, rgba(255, 255, 255, 0.06) 0%, rgba(255, 255, 255, 0.015) 100%), rgba(4, 12, 9, 0.55);
+  --cf-chip-hover: linear-gradient(180deg, rgba(255, 255, 255, 0.09) 0%, rgba(255, 255, 255, 0.03) 100%), rgba(10, 30, 22, 0.7);
+  --cf-chip-rim: rgba(52, 211, 153, 0.2);
+}
+
+/* Carbon Pearl (the light side): the same parts in pearl and green. */
+:root[data-surface="emerald-carbon"][data-theme="light"] {
+  --cf-weave:
+    repeating-linear-gradient(45deg, rgba(16, 185, 129, 0.04) 0px, rgba(16, 185, 129, 0.04) 2px, transparent 2px, transparent 7px),
+    repeating-linear-gradient(-45deg, rgba(6, 78, 59, 0.024) 0px, rgba(6, 78, 59, 0.024) 2px, transparent 2px, transparent 7px),
+    linear-gradient(180deg, #f3f9f6 0%, #e5f0eb 100%);
+  --cf-card:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(239, 247, 243, 0.88) 100%),
+    repeating-linear-gradient(45deg, rgba(16, 185, 129, 0.03) 0px, rgba(16, 185, 129, 0.03) 1px, transparent 1px, transparent 5px),
+    #f4faf7;
+  --cf-bar:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.9) 0%, rgba(240, 247, 244, 0.9) 100%),
+    #eef6f2;
+  --cf-inset:
+    linear-gradient(180deg, rgba(5, 150, 105, 0.06) 0%, rgba(5, 150, 105, 0.035) 100%),
+    repeating-linear-gradient(45deg, rgba(16, 185, 129, 0.025) 0px, rgba(16, 185, 129, 0.025) 1px, transparent 1px, transparent 5px);
+  --cf-rim: rgba(5, 150, 105, 0.24);
+  --cf-rim-hover: rgba(5, 150, 105, 0.48);
+  --cf-inset-rim: rgba(5, 150, 105, 0.16);
+  --cf-lift: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 6px 18px rgba(6, 48, 35, 0.08);
+  --cf-lift-soft: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 1px 4px rgba(6, 48, 35, 0.06);
+  --cf-pop-shadow: inset 0 1px 0 #ffffff, 0 16px 40px rgba(6, 48, 35, 0.16);
+  --cf-chip: linear-gradient(180deg, #ffffff 0%, #f1f7f4 100%);
+  --cf-chip-hover: linear-gradient(180deg, #ffffff 0%, #e6f2ec 100%);
+  --cf-chip-rim: rgba(5, 150, 105, 0.22);
+}
+
+/* ── card: pages, panes and their big cards ─────────────────────────────── */
+:where(:root[data-surface="emerald-carbon"]) .oc-group,
+:where(:root[data-surface="emerald-carbon"]) .settings-sidebar,
+:where(:root[data-surface="emerald-carbon"]) .session-pane,
+:where(:root[data-surface="emerald-carbon"]) .env-card,
+:where(:root[data-surface="emerald-carbon"]) .env-loaded-card,
+:where(:root[data-surface="emerald-carbon"]) .env-remote-card,
+:where(:root[data-surface="emerald-carbon"]) .skill-author,
+:where(:root[data-surface="emerald-carbon"]) .notebook-list,
+:where(:root[data-surface="emerald-carbon"]) .license-card,
+:where(:root[data-surface="emerald-carbon"]) .auto-empty-hero,
+:where(:root[data-surface="emerald-carbon"]) .proactive-dash,
+:where(:root[data-surface="emerald-carbon"]) .tmp-roster,
+:where(:root[data-surface="emerald-carbon"]) .tmp-detail,
+:where(:root[data-surface="emerald-carbon"]) .welcome-quickstart,
+:where(:root[data-surface="emerald-carbon"]) .tr-board,
+:where(:root[data-surface="emerald-carbon"]) .fr-card,
+:where(:root[data-surface="emerald-carbon"]) .fr-layout,
+:where(:root[data-surface="emerald-carbon"]) .cust-section,
+:where(:root[data-surface="emerald-carbon"]) .typo-col,
+:where(:root[data-surface="emerald-carbon"]) .ollama-box,
+:where(:root[data-surface="emerald-carbon"]) .orch-picker-box,
+:where(:root[data-surface="emerald-carbon"]) .deepseek-how-box,
+:where(:root[data-surface="emerald-carbon"]) .mc-feed,
+:where(:root[data-surface="emerald-carbon"]) .mc-board,
+:where(:root[data-surface="emerald-carbon"]) .sb-lane,
+:where(:root[data-surface="emerald-carbon"]) .ide-activity-bar,
+:where(:root[data-surface="emerald-carbon"]) .ide-left-sidebar,
+:where(:root[data-surface="emerald-carbon"]) .ide-agent-dock,
+:where(:root[data-surface="emerald-carbon"]) .about-lockup-wrap,
+:where(:root[data-surface="emerald-carbon"]) .health-check,
+:where(:root[data-surface="emerald-carbon"]) .proactive-brief-box,
+:where(:root[data-surface="emerald-carbon"]) .ide-welcome-card {
+  background: var(--cf-card);
+  border-color: var(--cf-rim);
+  box-shadow: var(--cf-lift);
+}
+/* Panes that sit against the window edge keep a flat side: no drop shadow, one rim line. */
+:where(:root[data-surface="emerald-carbon"]) .settings-sidebar,
+:where(:root[data-surface="emerald-carbon"]) .session-pane,
+:where(:root[data-surface="emerald-carbon"]) .ide-activity-bar,
+:where(:root[data-surface="emerald-carbon"]) .ide-left-sidebar,
+:where(:root[data-surface="emerald-carbon"]) .ide-agent-dock {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+/* The Settings window: the weave behind the cards, like the main window. */
+:where(:root[data-surface="emerald-carbon"]) .settings-main { background: var(--cf-weave); }
+:where(:root[data-surface="emerald-carbon"]) .ide-editor-welcome { background: var(--cf-weave); } /* the IDE before a file is open */
+:where(:root[data-surface="emerald-carbon"]) .settings-head,
+:where(:root[data-surface="emerald-carbon"]) .settings-foot { background: transparent; border-color: var(--cf-inset-rim); }
+
+/* ── item: cards repeated in a list ─────────────────────────────────────── */
+:where(:root[data-surface="emerald-carbon"]) .memitem,
+:where(:root[data-surface="emerald-carbon"]) .skillitem,
+:where(:root[data-surface="emerald-carbon"]) .projectitem,
+:where(:root[data-surface="emerald-carbon"]) .project-new,
+:where(:root[data-surface="emerald-carbon"]) .mcpserver,
+:where(:root[data-surface="emerald-carbon"]) .plugin-card,
+:where(:root[data-surface="emerald-carbon"]) .plugin-registry-row,
+:where(:root[data-surface="emerald-carbon"]) .auto-tpl-card,
+:where(:root[data-surface="emerald-carbon"]) .auto-task-card,
+:where(:root[data-surface="emerald-carbon"]) .proactive-sug-card,
+:where(:root[data-surface="emerald-carbon"]) .proactive-matter-card,
+:where(:root[data-surface="emerald-carbon"]) .prj-row,
+:where(:root[data-surface="emerald-carbon"]) .prj-add,
+:where(:root[data-surface="emerald-carbon"]) .agent-card,
+:where(:root[data-surface="emerald-carbon"]) .tmh-item,
+:where(:root[data-surface="emerald-carbon"]) .link-card,
+:where(:root[data-surface="emerald-carbon"]) .rt-item,
+:where(:root[data-surface="emerald-carbon"]) .pu-row,
+:where(:root[data-surface="emerald-carbon"]) .trash-row,
+:where(:root[data-surface="emerald-carbon"]) .duet-card,
+:where(:root[data-surface="emerald-carbon"]) .sa-stat,
+:where(:root[data-surface="emerald-carbon"]) .fr-agent,
+:where(:root[data-surface="emerald-carbon"]) .fr-row,
+:where(:root[data-surface="emerald-carbon"]) .cust-market-card,
+:where(:root[data-surface="emerald-carbon"]) .cust-pack-card,
+:where(:root[data-surface="emerald-carbon"]) .mp-sub-card,
+:where(:root[data-surface="emerald-carbon"]) .mp-grid-card,
+:where(:root[data-surface="emerald-carbon"]) .about-feature-item,
+:where(:root[data-surface="emerald-carbon"]) .about-meta-cell,
+:where(:root[data-surface="emerald-carbon"]) .rl-cp-card,
+:where(:root[data-surface="emerald-carbon"]) .rl-ev,
+:where(:root[data-surface="emerald-carbon"]) .wqs-card,
+:where(:root[data-surface="emerald-carbon"]) .tutorial-preset-card,
+:where(:root[data-surface="emerald-carbon"]) .tc-card,
+:where(:root[data-surface="emerald-carbon"]) .th-card,
+:where(:root[data-surface="emerald-carbon"]) .tm-card,
+:where(:root[data-surface="emerald-carbon"]) .tg-card,
+:where(:root[data-surface="emerald-carbon"]) .sb-card,
+:where(:root[data-surface="emerald-carbon"]) .mc-phase,
+:where(:root[data-surface="emerald-carbon"]) .mc-role,
+:where(:root[data-surface="emerald-carbon"]) .acct-prov,
+:where(:root[data-surface="emerald-carbon"]) .orch-row,
+:where(:root[data-surface="emerald-carbon"]) .ollama-model,
+:where(:root[data-surface="emerald-carbon"]) .freellm-plat-item,
+:where(:root[data-surface="emerald-carbon"]) .env-conn,
+:where(:root[data-surface="emerald-carbon"]) .browser-inspect-card,
+:where(:root[data-surface="emerald-carbon"]) .tfd-node,
+:where(:root[data-surface="emerald-carbon"]) .cli-code-card {
+  background: var(--cf-card);
+  border-color: var(--cf-rim);
+  box-shadow: var(--cf-lift-soft);
+}
+/* A list card answers the pointer with a brighter rim and keeps its finish
+   (their own hover rules painted them flat grey). */
+:where(:root[data-surface="emerald-carbon"]) :is(.memitem, .skillitem, .projectitem, .project-new, .mcpserver, .plugin-card,
+  .plugin-registry-row, .auto-tpl-card, .auto-task-card, .proactive-sug-card, .proactive-matter-card, .prj-row,
+  .prj-add, .agent-card, .tmh-item, .link-card, .rt-item, .pu-row, .trash-row, .duet-card, .fr-agent, .fr-row,
+  .cust-market-card, .cust-pack-card, .mp-sub-card, .mp-grid-card, .rl-ev, .wqs-card, .tutorial-preset-card, .tc-card,
+  .th-card, .tm-card, .tg-card, .sb-card, .orch-row, .ollama-model, .freellm-plat-item):hover {
+  background: var(--cf-card);
+  border-color: var(--cf-rim-hover);
+}
+
+/* ── pop: menus, pop-ups, dialogs, drawers and toasts ───────────────────── */
+:where(:root[data-surface="emerald-carbon"]) .modal,
+:where(:root[data-surface="emerald-carbon"]) .tutorial-modal,
+:where(:root[data-surface="emerald-carbon"]) .auto-modal,
+:where(:root[data-surface="emerald-carbon"]) .trash-modal,
+:where(:root[data-surface="emerald-carbon"]) .cli-login-modal,
+:where(:root[data-surface="emerald-carbon"]) .link-choice,
+:where(:root[data-surface="emerald-carbon"]) .fr-sheet,
+:where(:root[data-surface="emerald-carbon"]) .export-menu,
+:where(:root[data-surface="emerald-carbon"]) .response-share-menu,
+:where(:root[data-surface="emerald-carbon"]) .env-menu,
+:where(:root[data-surface="emerald-carbon"]) .env-flyout,
+:where(:root[data-surface="emerald-carbon"]) .add-context-menu,
+:where(:root[data-surface="emerald-carbon"]) .slash-palette,
+:where(:root[data-surface="emerald-carbon"]) .mention-palette,
+:where(:root[data-surface="emerald-carbon"]) .perm-menu,
+:where(:root[data-surface="emerald-carbon"]) .model-menu,
+:where(:root[data-surface="emerald-carbon"]) .tools-menu,
+:where(:root[data-surface="emerald-carbon"]) .style-menu,
+:where(:root[data-surface="emerald-carbon"]) .conv-menu-pop,
+:where(:root[data-surface="emerald-carbon"]) .conv-popover,
+:where(:root[data-surface="emerald-carbon"]) .account-menu-pop,
+:where(:root[data-surface="emerald-carbon"]) .turn-outline-pop,
+:where(:root[data-surface="emerald-carbon"]) .browser-menu,
+:where(:root[data-surface="emerald-carbon"]) .agent-term-menu,
+:where(:root[data-surface="emerald-carbon"]) .auto-split-menu,
+:where(:root[data-surface="emerald-carbon"]) .auto-prompt-model-menu,
+:where(:root[data-surface="emerald-carbon"]) .media-model-menu,
+:where(:root[data-surface="emerald-carbon"]) .pc-menu,
+:where(:root[data-surface="emerald-carbon"]) .sp-add-menu,
+:where(:root[data-surface="emerald-carbon"]) .bp-vp-menu,
+:where(:root[data-surface="emerald-carbon"]) .ide-ctx-menu,
+:where(:root[data-surface="emerald-carbon"]) .ide-inline-edit,
+:where(:root[data-surface="emerald-carbon"]) .ide-sb-popover,
+:where(:root[data-surface="emerald-carbon"]) .ide-term-profile-menu,
+:where(:root[data-surface="emerald-carbon"]) .notif-drawer,
+:where(:root[data-surface="emerald-carbon"]) .notif-toast-pop,
+:where(:root[data-surface="emerald-carbon"]) .token-pop,
+:where(:root[data-surface="emerald-carbon"]) .token-detail,
+:where(:root[data-surface="emerald-carbon"]) .proj-hover-card,
+:where(:root[data-surface="emerald-carbon"]) .img-hover-preview,
+:where(:root[data-surface="emerald-carbon"]) .rv-popover,
+:where(:root[data-surface="emerald-carbon"]) .ctx-toast,
+:where(:root[data-surface="emerald-carbon"]) .browser-shot-toast,
+:where(:root[data-surface="emerald-carbon"]) .browser-crop-hint,
+:where(:root[data-surface="emerald-carbon"]) .conv-undo-bar,
+:where(:root[data-surface="emerald-carbon"]) .conv-bulk-bar,
+:where(:root[data-surface="emerald-carbon"]) .findbar,
+:where(:root[data-surface="emerald-carbon"]) .mp-customize-drawer,
+:where(:root[data-surface="emerald-carbon"]) .msg .msg-toolbar {
+  background: var(--cf-card);
+  border-color: var(--cf-rim);
+  box-shadow: var(--cf-pop-shadow);
+}
+/* The full-window Settings is a .modal too: it keeps its flat edges (its own rule)
+   and shows the panes above, not one big card. */
+:where(:root[data-surface="emerald-carbon"]) .modal.settings-modal { background: var(--cf-weave); }
+
+/* ── bar: a pane's header strip ─────────────────────────────────────────── */
+:where(:root[data-surface="emerald-carbon"]) .ide-tabs-bar,
+:where(:root[data-surface="emerald-carbon"]) .ide-drawer-head,
+:where(:root[data-surface="emerald-carbon"]) .ide-term-toolbar,
+:where(:root[data-surface="emerald-carbon"]) .ide-dock-head,
+:where(:root[data-surface="emerald-carbon"]) .composer-topbar,
+:where(:root[data-surface="emerald-carbon"]) .files-changed-bar {
+  background: var(--cf-bar);
+  border-color: var(--cf-inset-rim);
+}
+
+/* ── inset: rows and boxes inside a card, search boxes, tab strips ──────── */
+:where(:root[data-surface="emerald-carbon"]) .notif-item,
+:where(:root[data-surface="emerald-carbon"]) .ct-row,
+:where(:root[data-surface="emerald-carbon"]) .about-license-box,
+:where(:root[data-surface="emerald-carbon"]) .perm-dock-preview,
+:where(:root[data-surface="emerald-carbon"]) .typo-preview-box,
+:where(:root[data-surface="emerald-carbon"]) .ask-answer-box,
+:where(:root[data-surface="emerald-carbon"]) .auto-prompt-box,
+:where(:root[data-surface="emerald-carbon"]) .auto-adv-box,
+:where(:root[data-surface="emerald-carbon"]) .auto-trigger-row,
+:where(:root[data-surface="emerald-carbon"]) .autopick-rules-text,
+:where(:root[data-surface="emerald-carbon"]) .bic-note,
+:where(:root[data-surface="emerald-carbon"]) .orch-paid-box,
+:where(:root[data-surface="emerald-carbon"]) .qopt,
+:where(:root[data-surface="emerald-carbon"]) .subagent,
+:where(:root[data-surface="emerald-carbon"]) .nbcell,
+:where(:root[data-surface="emerald-carbon"]) .sa-summary,
+:where(:root[data-surface="emerald-carbon"]) .plugin-auth,
+:where(:root[data-surface="emerald-carbon"]) .cli-login-status,
+:where(:root[data-surface="emerald-carbon"]) .ssh-fp,
+:where(:root[data-surface="emerald-carbon"]) .ssh-list,
+:where(:root[data-surface="emerald-carbon"]) .env-prof-row,
+:where(:root[data-surface="emerald-carbon"]) .env-action,
+:where(:root[data-surface="emerald-carbon"]) .env-toggle,
+:where(:root[data-surface="emerald-carbon"]) .gdrive-file-row,
+:where(:root[data-surface="emerald-carbon"]) .duet-open-q,
+:where(:root[data-surface="emerald-carbon"]) .side-chat-q,
+:where(:root[data-surface="emerald-carbon"]) .rv-comment-card,
+:where(:root[data-surface="emerald-carbon"]) .rv-draft,
+:where(:root[data-surface="emerald-carbon"]) .mc-skill,
+:where(:root[data-surface="emerald-carbon"]) .question-opt,
+:where(:root[data-surface="emerald-carbon"]) .find-result,
+:where(:root[data-surface="emerald-carbon"]) .freellm-detect-bar,
+:where(:root[data-surface="emerald-carbon"]) .freellm-webbot-drawer,
+:where(:root[data-surface="emerald-carbon"]) .orch-config-link,
+:where(:root[data-surface="emerald-carbon"]) .tm-prompt,
+:where(:root[data-surface="emerald-carbon"]) .prompt-summary,
+:where(:root[data-surface="emerald-carbon"]) .settings-filter,
+:where(:root[data-surface="emerald-carbon"]) .skills-search,
+:where(:root[data-surface="emerald-carbon"]) .skills-filter,
+:where(:root[data-surface="emerald-carbon"]) .search-box,
+:where(:root[data-surface="emerald-carbon"]) .search-bar,
+:where(:root[data-surface="emerald-carbon"]) .mp-search-box,
+:where(:root[data-surface="emerald-carbon"]) .auto-search-box,
+:where(:root[data-surface="emerald-carbon"]) .sa-search,
+:where(:root[data-surface="emerald-carbon"]) .tg-search,
+:where(:root[data-surface="emerald-carbon"]) .omnibox,
+:where(:root[data-surface="emerald-carbon"]) .prov-token-in,
+:where(:root[data-surface="emerald-carbon"]) .ide-search-box,
+:where(:root[data-surface="emerald-carbon"]) .mp-layout-tabs,
+:where(:root[data-surface="emerald-carbon"]) .auto-tabs,
+:where(:root[data-surface="emerald-carbon"]) .tutorial-tabs,
+:where(:root[data-surface="emerald-carbon"]) .freellm-cat-tabs,
+:where(:root[data-surface="emerald-carbon"]) .seg-control,
+:where(:root[data-surface="emerald-carbon"]) .routing-mode-wrap,
+:where(:root[data-surface="emerald-carbon"]) .mode-toggle,
+:where(:root[data-surface="emerald-carbon"]) .cust-seg-toggle,
+:where(:root[data-surface="emerald-carbon"]) .rl-tab,
+:where(:root[data-surface="emerald-carbon"]) .rl-scrubber,
+:where(:root[data-surface="emerald-carbon"]) .term-tab,
+:where(:root[data-surface="emerald-carbon"]) .project-toggle {
+  background: var(--cf-inset);
+  border-color: var(--cf-inset-rim);
+}
+/* Rows inside a card that weigh more than one class. */
+:where(:root[data-surface="emerald-carbon"]) .acct-prov .prov-acct,
+:where(:root[data-surface="emerald-carbon"]) .acct-prov .acct-key-row .prov-token-in,
+:where(:root[data-surface="emerald-carbon"]) .pools-ed .pools-role,
+:where(:root[data-surface="emerald-carbon"]) .pools-ed .pools-models,
+:where(:root[data-surface="emerald-carbon"]) .modal.settings-modal .mcpserver,
+:where(:root[data-surface="emerald-carbon"]) .token-detail-stats > div {
+  background: var(--cf-inset);
+  border-color: var(--cf-inset-rim);
+}
+
+/* The chat's own blocks (tool rows, thinking, the live status) sit on the weave as quiet
+   carbon wells, so a reply reads like the cards around it. The live checklist and the
+   live tool card keep their own design. */
+:where(:root[data-surface="emerald-carbon"]) .toolgroup,
+:where(:root[data-surface="emerald-carbon"]) .toolcard,
+:where(:root[data-surface="emerald-carbon"]) .think-head,
+:where(:root[data-surface="emerald-carbon"]) .activity,
+:where(:root[data-surface="emerald-carbon"]) .prompt-suggestion {
+  background: var(--cf-inset);
+  border-color: var(--cf-inset-rim);
+}
+
+/* ── chip: plain buttons on a card ─────────────────────────────────────── */
+:where(:root[data-surface="emerald-carbon"]) .btn-mini,
+:where(:root[data-surface="emerald-carbon"]) .cust-ghost-btn,
+:where(:root[data-surface="emerald-carbon"]) .cust-mini-btn,
+:where(:root[data-surface="emerald-carbon"]) .tc-btn,
+:where(:root[data-surface="emerald-carbon"]) .media-doc-btn,
+:where(:root[data-surface="emerald-carbon"]) .btn-subtle,
+:where(:root[data-surface="emerald-carbon"]) .notif-item-btn,
+:where(:root[data-surface="emerald-carbon"]) .notif-head-btn,
+:where(:root[data-surface="emerald-carbon"]) .storage-details-btn,
+:where(:root[data-surface="emerald-carbon"]) .wqs-btn {
+  background: var(--cf-chip);
+  border-color: var(--cf-chip-rim);
+}
+:where(:root[data-surface="emerald-carbon"]) :is(.btn-mini, .cust-ghost-btn, .cust-mini-btn, .tc-btn, .media-doc-btn, .btn-subtle,
+  .notif-item-btn, .notif-head-btn, .storage-details-btn, .wqs-btn):not(.primary, .primary-soft, .danger, .confirm, .on, .active):hover:not(:disabled) {
+  background: var(--cf-chip-hover);
+  border-color: var(--cf-rim-hover);
+}
+
+/* A text box with no style of its own (the weight-zero fallback in app-1-base.css) is a carbon inset here.
+   Also weight zero, and later, so it replaces only that fallback. */
+:where(:root[data-surface="emerald-carbon"]) :where(input:not([type]), input[type="text"], input[type="search"], input[type="email"], input[type="url"], input[type="number"], input[type="password"], input[type="time"], input[type="date"], input[type="datetime-local"], textarea, select) {
+  background: var(--cf-inset);
+  border-color: var(--cf-inset-rim);
+}
+
+/* ============================================================
+   Second sweep (item 108, 5 Dec): every surface the first pass left flat.
+   A scan of every stylesheet for a class with its own panel colour, rim and corner
+   and no carbon rule found these: Mission Control's panel and posts, the Media Studio
+   composer, cards and drawers, the question dock, Usage history's chart and tiles,
+   Automations' schedule form and items, the desktop recorder, the new-workspace panel,
+   specs, project memory, the Duet review, the IDE's modals, quick open, notebook cells,
+   SCM and debug bars, both status bars and their pop-ups, the Security drawer, the
+   worktree check, and the plain buttons and fields that still drew flat grey.
+   Same tokens, same parts; test/carbon-everywhere.test.js lists every one.
+   ============================================================ */
+
+/* card */
+:where(:root[data-surface="emerald-carbon"]) .mc-panel,
+:where(:root[data-surface="emerald-carbon"]) .media-studio-composer,
+:where(:root[data-surface="emerald-carbon"]) .question-dock,
+:where(:root[data-surface="emerald-carbon"]) .uh-chart,
+:where(:root[data-surface="emerald-carbon"]) .sched-form,
+:where(:root[data-surface="emerald-carbon"]) .dskr,
+:where(:root[data-surface="emerald-carbon"]) .nws,
+:where(:root[data-surface="emerald-carbon"]) .pmem,
+:where(:root[data-surface="emerald-carbon"]) .cc-import {
+  background: var(--cf-card);
+  border-color: var(--cf-rim);
+  box-shadow: var(--cf-lift);
+}
+/* The team board drawn inside a reply is the smaller card (its own rule weighs two classes). */
+:where(:root[data-surface="emerald-carbon"]) .mc-panel.inline {
+  background: var(--cf-card);
+  box-shadow: var(--cf-lift-soft);
+}
+
+/* item */
+:where(:root[data-surface="emerald-carbon"]) .mc-post,
+:where(:root[data-surface="emerald-carbon"]) .media-doc-card,
+:where(:root[data-surface="emerald-carbon"]) .sched-item,
+:where(:root[data-surface="emerald-carbon"]) .specs-item,
+:where(:root[data-surface="emerald-carbon"]) .specs-new,
+:where(:root[data-surface="emerald-carbon"]) .duet-card,
+:where(:root[data-surface="emerald-carbon"]) .scm-pr,
+:where(:root[data-surface="emerald-carbon"]) .ide-nb-cell,
+:where(:root[data-surface="emerald-carbon"]) .figma-connect,
+:where(:root[data-surface="emerald-carbon"]) .limit-ring-card,
+:where(:root[data-surface="emerald-carbon"]) .compliance-cell,
+:where(:root[data-surface="emerald-carbon"]) .goal-chip,
+:where(:root[data-surface="emerald-carbon"]) .uh-stats > div {
+  background: var(--cf-card);
+  border-color: var(--cf-rim);
+  box-shadow: var(--cf-lift-soft);
+}
+:where(:root[data-surface="emerald-carbon"]) .specs-item:hover {
+  background: var(--cf-card);
+  border-color: var(--cf-rim-hover);
+}
+
+/* pop */
+:where(:root[data-surface="emerald-carbon"]) .ide-modal,
+:where(:root[data-surface="emerald-carbon"]) .ide-quickopen,
+:where(:root[data-surface="emerald-carbon"]) .sbc-pop,
+:where(:root[data-surface="emerald-carbon"]) .wt-check,
+:where(:root[data-surface="emerald-carbon"]) .ide-test-bar,
+:where(:root[data-surface="emerald-carbon"]) .sa-drawer {
+  background: var(--cf-card);
+  border-color: var(--cf-rim);
+  box-shadow: var(--cf-pop-shadow);
+}
+
+/* bar */
+:where(:root[data-surface="emerald-carbon"]) .statusbar,
+:where(:root[data-surface="emerald-carbon"]) .ide-status-bar,
+:where(:root[data-surface="emerald-carbon"]) .session-pane-head,
+:where(:root[data-surface="emerald-carbon"]) .notif-drawer-head,
+:where(:root[data-surface="emerald-carbon"]) .auto-modal-foot,
+:where(:root[data-surface="emerald-carbon"]) .tutorial-header,
+:where(:root[data-surface="emerald-carbon"]) .tutorial-footer,
+:where(:root[data-surface="emerald-carbon"]) .browser-toolbar,
+:where(:root[data-surface="emerald-carbon"]) .browser-tabs,
+:where(:root[data-surface="emerald-carbon"]) .lp-toolbar,
+:where(:root[data-surface="emerald-carbon"]) .lp-banner,
+:where(:root[data-surface="emerald-carbon"]) .ide-notebook-toolbar,
+:where(:root[data-surface="emerald-carbon"]) .ide-debug-toolbar,
+:where(:root[data-surface="emerald-carbon"]) .ide-debug-col-title,
+:where(:root[data-surface="emerald-carbon"]) .ide-changes-bulk,
+:where(:root[data-surface="emerald-carbon"]) .ide-inline-diff-foot,
+:where(:root[data-surface="emerald-carbon"]) .scm-head,
+:where(:root[data-surface="emerald-carbon"]) .scm-pane-label,
+:where(:root[data-surface="emerald-carbon"]) .doc-preview-head,
+:where(:root[data-surface="emerald-carbon"]) .artifact-toolbar,
+:where(:root[data-surface="emerald-carbon"]) .mc-board-head,
+:where(:root[data-surface="emerald-carbon"]) .duet-wrap,
+:where(:root[data-surface="emerald-carbon"]) .devfound {
+  background: var(--cf-bar);
+  border-color: var(--cf-inset-rim);
+}
+
+/* inset: boxes, rows and tab strips inside a card */
+:where(:root[data-surface="emerald-carbon"]) .perm-summary,
+:where(:root[data-surface="emerald-carbon"]) .prov-models,
+:where(:root[data-surface="emerald-carbon"]) .mc-diag-box,
+:where(:root[data-surface="emerald-carbon"]) .duet-summary,
+:where(:root[data-surface="emerald-carbon"]) .duet-fix-box,
+:where(:root[data-surface="emerald-carbon"]) .ov-sub-list,
+:where(:root[data-surface="emerald-carbon"]) .dskr-status,
+:where(:root[data-surface="emerald-carbon"]) .dskr-step,
+:where(:root[data-surface="emerald-carbon"]) .dskr-saved,
+:where(:root[data-surface="emerald-carbon"]) .tutorial-flow-diagram,
+:where(:root[data-surface="emerald-carbon"]) .sched-run-row,
+:where(:root[data-surface="emerald-carbon"]) .media-doc-preview-box,
+:where(:root[data-surface="emerald-carbon"]) .media-doc-edit-drawer,
+:where(:root[data-surface="emerald-carbon"]) .cust-detail-drawer,
+:where(:root[data-surface="emerald-carbon"]) .cust-editor,
+:where(:root[data-surface="emerald-carbon"]) .question-dock-plan-md,
+:where(:root[data-surface="emerald-carbon"]) .proactive-prep,
+:where(:root[data-surface="emerald-carbon"]) .ide-extd,
+:where(:root[data-surface="emerald-carbon"]) .ide-ext-theme-list,
+:where(:root[data-surface="emerald-carbon"]) .fr-prev,
+:where(:root[data-surface="emerald-carbon"]) .fr-lay,
+:where(:root[data-surface="emerald-carbon"]) .wt-result,
+:where(:root[data-surface="emerald-carbon"]) .wt-confirm,
+:where(:root[data-surface="emerald-carbon"]) .health-hint,
+:where(:root[data-surface="emerald-carbon"]) .notif-filter-tabs,
+:where(:root[data-surface="emerald-carbon"]) .media-studio-mode-tabs,
+:where(:root[data-surface="emerald-carbon"]) .ws-mode-switch {
+  background: var(--cf-inset);
+  border-color: var(--cf-inset-rim);
+}
+/* inset: search boxes and fields that carry a class of their own */
+:where(:root[data-surface="emerald-carbon"]) .media-studio-search,
+:where(:root[data-surface="emerald-carbon"]) .cust-search-input,
+:where(:root[data-surface="emerald-carbon"]) .cust-input,
+:where(:root[data-surface="emerald-carbon"]) .cust-textarea,
+:where(:root[data-surface="emerald-carbon"]) .question-dock-input,
+:where(:root[data-surface="emerald-carbon"]) .auto-model-search,
+:where(:root[data-surface="emerald-carbon"]) .env-flyout-search,
+:where(:root[data-surface="emerald-carbon"]) .conv-menu-search,
+:where(:root[data-surface="emerald-carbon"]) .nws-filter,
+:where(:root[data-surface="emerald-carbon"]) .clone-filter,
+:where(:root[data-surface="emerald-carbon"]) .prov-search-in,
+:where(:root[data-surface="emerald-carbon"]) .gdrive-input,
+:where(:root[data-surface="emerald-carbon"]) .cli-paste-input,
+:where(:root[data-surface="emerald-carbon"]) .mkt-input,
+:where(:root[data-surface="emerald-carbon"]) .mkt-select,
+:where(:root[data-surface="emerald-carbon"]) .duet-select,
+:where(:root[data-surface="emerald-carbon"]) .rl-select,
+:where(:root[data-surface="emerald-carbon"]) .vm-select,
+:where(:root[data-surface="emerald-carbon"]) .qinput,
+:where(:root[data-surface="emerald-carbon"]) .ide-command-center,
+:where(:root[data-surface="emerald-carbon"]) .ide-quickopen-in,
+:where(:root[data-surface="emerald-carbon"]) .ide-extd-filter,
+:where(:root[data-surface="emerald-carbon"]) .ide-git-select,
+:where(:root[data-surface="emerald-carbon"]) .ide-glob-in,
+:where(:root[data-surface="emerald-carbon"]) .ide-debug-args-in,
+:where(:root[data-surface="emerald-carbon"]) .ide-notebook-kernel-select,
+:where(:root[data-surface="emerald-carbon"]) .ide-inline-prompt,
+:where(:root[data-surface="emerald-carbon"]) .ide-dap-config,
+:where(:root[data-surface="emerald-carbon"]) .lp-note,
+:where(:root[data-surface="emerald-carbon"]) .evt-url,
+:where(:root[data-surface="emerald-carbon"]) .conv-bulk-move {
+  background: var(--cf-inset);
+  border-color: var(--cf-inset-rim);
+}
+
+/* chip: the plain buttons the first pass missed */
+:where(:root[data-surface="emerald-carbon"]) .newchat,
+:where(:root[data-surface="emerald-carbon"]) .auto-btn-prompt,
+:where(:root[data-surface="emerald-carbon"]) .auto-prompt-model-btn,
+:where(:root[data-surface="emerald-carbon"]) .env-picker-btn,
+:where(:root[data-surface="emerald-carbon"]) .fcb-btn,
+:where(:root[data-surface="emerald-carbon"]) .mp-gear-btn,
+:where(:root[data-surface="emerald-carbon"]) .mp-signin-btn,
+:where(:root[data-surface="emerald-carbon"]) .mp-orch-preset-btn,
+:where(:root[data-surface="emerald-carbon"]) .mp-acct-chip,
+:where(:root[data-surface="emerald-carbon"]) .mp-pin-pill,
+:where(:root[data-surface="emerald-carbon"]) .mp-cust-check,
+:where(:root[data-surface="emerald-carbon"]) .agent-term-pick-btn,
+:where(:root[data-surface="emerald-carbon"]) .ask-cite-btn,
+:where(:root[data-surface="emerald-carbon"]) .bic-btn,
+:where(:root[data-surface="emerald-carbon"]) .browser-exit-inspect-btn,
+:where(:root[data-surface="emerald-carbon"]) .devfound-btn,
+:where(:root[data-surface="emerald-carbon"]) .perm-dock-skip-btn,
+:where(:root[data-surface="emerald-carbon"]) .ide-mini-action,
+:where(:root[data-surface="emerald-carbon"]) .ide-ext-theme-btn,
+:where(:root[data-surface="emerald-carbon"]) .tutorial-step-btn,
+:where(:root[data-surface="emerald-carbon"]) .wqs-reopen-btn,
+:where(:root[data-surface="emerald-carbon"]) .wqs-starter-pill,
+:where(:root[data-surface="emerald-carbon"]) .sbc-btn,
+:where(:root[data-surface="emerald-carbon"]) .trash-x,
+:where(:root[data-surface="emerald-carbon"]) .token-detail-x,
+:where(:root[data-surface="emerald-carbon"]) .media-model-trigger,
+:where(:root[data-surface="emerald-carbon"]) .media-studio-mode-tab,
+:where(:root[data-surface="emerald-carbon"]) .cust-add-btn,
+:where(:root[data-surface="emerald-carbon"]) .cust-preset-pill,
+:where(:root[data-surface="emerald-carbon"]) .cust-check-chip,
+:where(:root[data-surface="emerald-carbon"]) .deepseek-source-tab,
+:where(:root[data-surface="emerald-carbon"]) .mc-quick-chip,
+:where(:root[data-surface="emerald-carbon"]) .mc-filter-pill,
+:where(:root[data-surface="emerald-carbon"]) .rp-new,
+:where(:root[data-surface="emerald-carbon"]) .pc-show-session,
+:where(:root[data-surface="emerald-carbon"]) .mode-guide-link,
+:where(:root[data-surface="emerald-carbon"]) .plg-reconnect,
+:where(:root[data-surface="emerald-carbon"]) .fr-agent-act {
+  background: var(--cf-chip);
+  border-color: var(--cf-chip-rim);
+}
+:where(:root[data-surface="emerald-carbon"]) :is(.newchat, .auto-btn-prompt, .auto-prompt-model-btn, .env-picker-btn, .fcb-btn, .mp-gear-btn,
+  .mp-signin-btn, .mp-orch-preset-btn, .mp-acct-chip, .mp-pin-pill, .mp-cust-check, .agent-term-pick-btn, .ask-cite-btn, .bic-btn,
+  .browser-exit-inspect-btn, .devfound-btn, .perm-dock-skip-btn, .ide-mini-action, .ide-ext-theme-btn, .tutorial-step-btn, .wqs-reopen-btn,
+  .wqs-starter-pill, .sbc-btn, .trash-x, .token-detail-x, .media-model-trigger, .media-studio-mode-tab, .cust-add-btn, .cust-preset-pill,
+  .cust-check-chip, .deepseek-source-tab, .mc-quick-chip, .mc-filter-pill, .rp-new, .pc-show-session,
+  .mode-guide-link, .plg-reconnect, .fr-agent-act):not(.primary, .primary-soft, .danger, .confirm, .on, .active, .accent, .remote, .done, .added):hover:not(:disabled) {
+  background: var(--cf-chip-hover);
+  border-color: var(--cf-rim-hover);
+}
+
+/* Carbon Pearl: these surfaces have a light rule of their own (`[data-theme="light"] .x`, two
+   classes' weight) that painted them plain white or grey over the pearl finish. Each one here
+   weighs the same (`.x:not(...)`), comes later, and leaves the selected and accent states alone. */
+:where(:root[data-surface="emerald-carbon"]) :where([data-theme="light"]) .media-studio-composer:not(.on, .active),
+:where(:root[data-surface="emerald-carbon"]) :where([data-theme="light"]) .question-dock:not(.on, .active) {
+  background: var(--cf-card);
+  border-color: var(--cf-rim);
+  box-shadow: var(--cf-lift);
+}
+:where(:root[data-surface="emerald-carbon"]) :where([data-theme="light"]) .media-doc-card:not(.on, .active) {
+  background: var(--cf-card);
+  border-color: var(--cf-rim);
+  box-shadow: var(--cf-lift-soft);
+}
+:where(:root[data-surface="emerald-carbon"]) :where([data-theme="light"]) .media-model-menu:not(.on, .active),
+:where(:root[data-surface="emerald-carbon"]) :where([data-theme="light"]) .cli-login-modal:not(.on, .active),
+:where(:root[data-surface="emerald-carbon"]) :where([data-theme="light"]) .notif-toast-pop:not(.on, .active),
+:where(:root[data-surface="emerald-carbon"]) :where([data-theme="light"]) .rv-popover:not(.on, .active) {
+  background: var(--cf-card);
+  border-color: var(--cf-rim);
+  box-shadow: var(--cf-pop-shadow);
+}
+:where(:root[data-surface="emerald-carbon"]) :where([data-theme="light"]) .rv-draft:not(.on, .active),
+:where(:root[data-surface="emerald-carbon"]) :where([data-theme="light"]) .rv-comment-card:not(.on, .active),
+:where(:root[data-surface="emerald-carbon"]) :where([data-theme="light"]) .media-doc-preview-box:not(.on, .active),
+:where(:root[data-surface="emerald-carbon"]) :where([data-theme="light"]) .question-dock-plan-md:not(.on, .active),
+:where(:root[data-surface="emerald-carbon"]) :where([data-theme="light"]) .media-studio-search:not(.on, .active) {
+  background: var(--cf-inset);
+  border-color: var(--cf-inset-rim);
+}
+:where(:root[data-surface="emerald-carbon"]) :where([data-theme="light"]) .media-model-trigger:not(.primary, .primary-soft, .danger, .on, .active, .added),
+:where(:root[data-surface="emerald-carbon"]) :where([data-theme="light"]) .media-doc-btn:not(.primary, .primary-soft, .danger, .on, .active, .added),
+:where(:root[data-surface="emerald-carbon"]) :where([data-theme="light"]) .media-studio-mode-tab:not(.primary, .primary-soft, .danger, .on, .active, .added),
+:where(:root[data-surface="emerald-carbon"]) :where([data-theme="light"]) .cust-add-btn:not(.primary, .primary-soft, .danger, .on, .active, .added),
+:where(:root[data-surface="emerald-carbon"]) :where([data-theme="light"]) .cust-mini-btn:not(.primary, .primary-soft, .danger, .on, .active, .added),
+:where(:root[data-surface="emerald-carbon"]) :where([data-theme="light"]) .cust-preset-pill:not(.primary, .primary-soft, .danger, .on, .active, .added),
+:where(:root[data-surface="emerald-carbon"]) :where([data-theme="light"]) .cust-check-chip:not(.primary, .primary-soft, .danger, .on, .active, .added) {
+  background: var(--cf-chip);
+  border-color: var(--cf-chip-rim);
+}

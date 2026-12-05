@@ -1,0 +1,32 @@
+# Paths left out of the public export (item 46o; docs/OPEN-SOURCE-CHECKLIST.md section 5.2).
+# One git pathspec per line; a trailing / means the whole folder.
+# The server: app, deploy scripts, Caddy, firewall, hardening, admin shield, backups.
+# The website: its pages (website/public, website/src) are already public on akroncode.dev and stay in;
+# the server, its deploy scripts and the support notes stay private.
+website/app/
+website/deploy/
+website/server/
+website/support/
+website/DESIGN-BRIEF.md
+# Release plumbing that talks to the server.
+.github/release-runner/
+scripts/release/publish-from-runner.sh
+# Live probes and attacks against the owner's server and accounts.
+test/live/
+build/probe-*
+# Internal working notes.
+.claude/
+docs/PRODUCTION-READY.md
+docs/SESSION-CHECKLIST.md
+docs/SALES-PLAN.md
+docs/AUDIT-STATUS.md
+docs/OPEN-SOURCE-CHECKLIST.md
+docs/ROADMAP-10.md
+docs/PLANS-V2.md
+docs/plans/
+docs/test-rounds/
+docs/teardown/
+VERIFICATION.md
+GAPS.md
+# Tests that read the parts above (the teardown notes).
+test/ruflo-study-73.test.js

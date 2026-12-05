@@ -1,0 +1,376 @@
+{"file": "index.html", "path": "/", "nav": "", "signup": true, "title": "Akron Code — the coding agent for every AI you already pay for", "ogtitle": "Akron Code — one desktop coding agent for every AI subscription", "description": "Akron Code runs Claude, Codex, Gemini, Grok, Kimi, Copilot and Cursor through their official CLIs in one local-first desktop app — with parallel Swarm workers, a real IDE the agent can see, and replies that are never left unfinished.", "head": "<script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@graph\":[{\"@type\":\"Organization\",\"name\":\"Akronlogic\",\"url\":\"https://akronlogic.com\",\"logo\":\"https://akroncode.dev/assets/icon-512.png\",\"email\":\"hello@akronlogic.com\"},{\"@type\":\"SoftwareApplication\",\"name\":\"Akron Code\",\"url\":\"https://akroncode.dev\",\"applicationCategory\":\"DeveloperApplication\",\"operatingSystem\":\"macOS, Windows, Linux\",\"publisher\":{\"@type\":\"Organization\",\"name\":\"Akronlogic\"},\"downloadUrl\":\"https://github.com/faysaliteng/akron-code-source/releases/latest\",\"offers\":[{\"@type\":\"Offer\",\"name\":\"Monthly\",\"price\":\"2.00\",\"priceCurrency\":\"USD\"},{\"@type\":\"Offer\",\"name\":\"Lifetime\",\"price\":\"22.00\",\"priceCurrency\":\"USD\"}]}]}</script>\n"}
+<section class="hero page-glow grid-bg" aria-labelledby="hero-title">
+  <div class="container">
+    <a class="hero-badge" href="https://github.com/faysaliteng/akron-code-source/releases" rel="noopener"><span class="pill">New in 1.7.4</span> Replies that are never left unfinished · Network &amp; Privacy</a>
+    <h1 id="hero-title">The coding agent for <span class="accent">every AI you already pay for</span></h1>
+    <p class="lead">Akron Code runs Claude, Codex, Gemini, Grok, Kimi, Copilot and Cursor through their official CLIs in one local-first desktop app — with parallel Swarm workers, a real IDE the agent can see, and work that is checked before it is called done.</p>
+    <div class="hero-ctas">
+      <a class="btn btn-primary btn-lg" href="/download"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg><span data-os-label>Download Akron Code</span></a>
+      <a class="btn btn-ghost btn-lg" href="#pricing">Start free trial</a>
+    </div>
+    <p class="platforms">
+      <a href="/download/mac">macOS (Apple Silicon)</a>
+      <a href="/download/windows">Windows x64 · ARM64</a>
+      <a href="/download/linux">Linux x64 · ARM64</a>
+    </p>
+    <div class="hero-visual">
+      <div class="window demo-video">
+        <video autoplay muted loop playsinline preload="metadata" poster="/assets/video/agent-build-poster.jpg" width="1920" height="1080" aria-label="Akron Code building a tip calculator: a new chat asks for a small HTML, CSS and JavaScript tip calculator and to open it in the preview; the agent writes index.html, runs a local server and opens the working calculator, with a bill amount, a tip slider and a split count, in the preview pane."><source src="/assets/video/agent-build.webm" type="video/webm"><source src="/assets/video/agent-build.mp4" type="video/mp4"><img src="/assets/video/agent-build.gif" width="640" height="360" alt="Akron Code building a tip calculator: a new chat asks for a small HTML, CSS and JavaScript tip calculator and to open it in the preview; the agent writes index.html, runs a local server and opens the working calculator, with a bill amount, a tip slider and a split count, in the preview pane." loading="lazy" decoding="async"></video>
+      </div>
+    </div>
+    <div class="facts" role="list">
+      <div class="fact" role="listitem"><b>8</b><span>AI subscriptions in one app, through official CLIs and plans</span></div>
+      <div class="fact" role="listitem"><b>49</b><span>languages with built-in language servers</span></div>
+      <div class="fact" role="listitem"><b>661</b><span>automated tests passing in release 1.7.4</span></div>
+      <div class="fact" role="listitem"><b>0</b><span>telemetry. Every outbound connection listed</span></div>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="how" aria-labelledby="how-title">
+  <div class="container">
+    <div class="section-head reveal">
+      <span class="eyebrow">How it works</span>
+      <h2 id="how-title">From a rough idea to a verified change</h2>
+      <p>Ask in plain words. Akron plans, splits the work across models, checks it with your project's own tools, and hands you a diff you can ship.</p>
+    </div>
+    <div class="flow" role="tablist" aria-label="Akron Code workflow">
+      <button class="flow-step" role="tab" id="tab-ask" aria-controls="panel-ask" aria-selected="true"><span class="n" aria-hidden="true"></span><h3>Ask</h3><p>Any model, or Auto</p></button>
+      <button class="flow-step" role="tab" id="tab-plan" aria-controls="panel-plan" aria-selected="false" tabindex="-1"><span class="n" aria-hidden="true"></span><h3>Plan</h3><p>Read-only, you approve</p></button>
+      <button class="flow-step" role="tab" id="tab-swarm" aria-controls="panel-swarm" aria-selected="false" tabindex="-1"><span class="n" aria-hidden="true"></span><h3>Swarm builds</h3><p>Workers in parallel</p></button>
+      <button class="flow-step" role="tab" id="tab-verify" aria-controls="panel-verify" aria-selected="false" tabindex="-1"><span class="n" aria-hidden="true"></span><h3>Verified</h3><p>Checks before "done"</p></button>
+      <button class="flow-step" role="tab" id="tab-ship" aria-controls="panel-ship" aria-selected="false" tabindex="-1"><span class="n" aria-hidden="true"></span><h3>Ship</h3><p>Diff, commit, PR</p></button>
+    </div>
+    <div class="flow-panels">
+      <div class="flow-panel" role="tabpanel" id="panel-ask" aria-labelledby="tab-ask">
+        <div>
+          <h3>Ask in your own words</h3>
+          <p class="muted">Type a rough request — the <b>magic wand</b> rewrites it into a clear prompt with a cheap frontier model, with Undo. Pick any model from your subscriptions per chat, or let <b>Auto</b> send quick questions to a fast model and real multi-step work to a planner tier.</p>
+          <ul>
+            <li><b>+ menu</b>: files and photos, folders, mentions, actions, browser, plugins</li>
+            <li>Signed-out providers are greyed out and never auto-picked</li>
+          </ul>
+        </div>
+        <div class="window">
+          <picture><source srcset="/assets/img/composer-wand-plugins.webp" type="image/webp"><img src="/assets/img/composer-wand-plugins.gif" width="960" height="602" loading="lazy" decoding="async" alt="The composer's + menu and Plugins panel with on/off switches and Reconnect, then the magic wand rewriting a rough prompt into a clear three-point request."></picture>
+        </div>
+      </div>
+      <div class="flow-panel" role="tabpanel" id="panel-plan" aria-labelledby="tab-plan" hidden>
+        <div>
+          <h3>Plan first, for every model</h3>
+          <p class="muted">Switch <b>Build | Plan</b> next to the composer (<kbd>⇧</kbd><kbd>Tab</kbd>). In Plan mode the agent explores read-only and proposes a plan on an approval card; approving switches back to your previous mode and implements it. It works for subscription CLI models too.</p>
+          <ul>
+            <li>Plan mode is always read-only</li>
+            <li>Permission modes: Auto, Manual, Accept edits, Plan, Bypass</li>
+          </ul>
+        </div>
+        <div class="window" role="img" aria-label="Illustration of a plan approval card: three numbered steps with Approve and Keep planning buttons.">
+          <div class="window-bar" aria-hidden="true"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="title">Illustration · plan approval</span></div>
+          <div style="padding:22px 22px 24px;font-size:14.5px" aria-hidden="true">
+            <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px"><span class="chip" style="padding:4px 10px">Plan</span><span class="muted small">read-only · nothing changed yet</span></div>
+            <div style="border:1px solid var(--border-strong);border-radius:12px;padding:16px 18px;background:var(--bg-100)">
+              <b style="color:var(--text-000)">Proposed plan</b>
+              <ol style="margin:10px 0 14px;padding-left:1.2em;color:var(--text-200)">
+                <li>Add <code>listCities()</code> to <code>src/forecast.js</code></li>
+                <li>Expose <code>GET /api/cities</code> in <code>src/server.js</code></li>
+                <li>Add a test, then run <code>npm test</code></li>
+              </ol>
+              <div style="display:flex;gap:8px;flex-wrap:wrap"><span class="btn btn-primary btn-sm">Approve &amp; build</span><span class="btn btn-ghost btn-sm">Keep planning</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="flow-panel" role="tabpanel" id="panel-swarm" aria-labelledby="tab-swarm" hidden>
+        <div>
+          <h3>Swarm builds in parallel</h3>
+          <p class="muted">A supervisor splits the task, routes each subtask to a model tier that fits it, and runs workers <b>in parallel in isolated git worktrees</b> — across vendors, subscription CLIs included. Then it reviews and merges. <b>Mission Control</b> shows every worker live.</p>
+          <ul>
+            <li>Per-worker tool scopes: give each worker only what it needs</li>
+            <li>Token and time budgets per run; finished work is kept</li>
+          </ul>
+        </div>
+        <div class="window">
+          <picture><source srcset="/assets/img/swarm-mission-control.webp" type="image/webp"><img src="/assets/img/swarm-mission-control.gif" width="1100" height="727" loading="lazy" decoding="async" alt="Swarm Mission Control: a supervisor plans, two workers add a /api/health endpoint and make forecast() reject unknown cities in parallel, then the supervisor merges and npm test passes all 7 tests."></picture>
+        </div>
+      </div>
+      <div class="flow-panel" role="tabpanel" id="panel-verify" aria-labelledby="tab-verify" hidden>
+        <div>
+          <h3>Verified before it says "done"</h3>
+          <p class="muted">When a turn changed code, Akron runs your project's own typecheck, lint and syntax checks and hands the model only the problems <b>in the files it changed</b>. It fixes them, or tells you exactly what still fails. This works for Claude, Codex and Antigravity CLI models too.</p>
+          <ul>
+            <li>Pre-existing errors elsewhere are left out, so the agent never chases them</li>
+            <li>Inline test gutters with <b>Fix Failing Test</b></li>
+          </ul>
+        </div>
+        <div class="window" role="img" aria-label="Illustration of the verified-completion gate: the turn changed two files, the typecheck found one problem in a changed file, the model fixed it, and the checks passed.">
+          <div class="window-bar" aria-hidden="true"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="title">Illustration · verified completion</span></div>
+<pre aria-hidden="true" style="margin:0;padding:20px 22px;font:13.5px/1.7 var(--mono);color:var(--text-200);background:var(--bg-400);overflow-x:auto;border:0;border-radius:0">
+<span style="color:var(--text-400)">● turn changed</span> src/server.js, src/forecast.js
+<span style="color:var(--text-400)">● project checks</span> typecheck · lint · syntax
+<span style="color:var(--danger)">✗ src/server.js:12</span>  'cities' is not defined
+<span style="color:var(--text-400)">  → handed to the model (changed files only)</span>
+<span style="color:var(--text-400)">● model fixes and re-runs checks</span>
+<span style="color:var(--accent)">✓ checks pass</span> — turn may end
+</pre>
+        </div>
+      </div>
+      <div class="flow-panel" role="tabpanel" id="panel-ship" aria-labelledby="tab-ship" hidden>
+        <div>
+          <h3>Review and ship</h3>
+          <p class="muted">Review every change side by side or inline, accept or reject hunks, resolve conflicts in a 3-way merge (or <b>Resolve with Agent</b>), and write commit messages and PR summaries with AI — secrets and <code>.env</code> files are never sent. Pull, Push, Sync and Publish to GitHub, GitLab, Gitea / Forgejo or any git host.</p>
+          <ul>
+            <li>Agents never commit or push unless you ask</li>
+            <li><b>Create PR</b> from the Environment panel</li>
+          </ul>
+        </div>
+        <div class="window">
+          <div class="window-bar" aria-hidden="true"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="title">Source Control</span></div>
+          <picture><source srcset="/assets/img/v171-ide-source-control.webp" type="image/webp"><img src="/assets/img/v171-ide-source-control.jpg" width="1600" height="1367" loading="lazy" decoding="async" alt="Source Control in the Akron IDE: branch main, Pull, Push, Sync and PR buttons, a changed readme.md with its side-by-side diff, a terminal below and the agent docked on the right."></picture>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="section section-alt" id="features" aria-labelledby="features-title">
+  <div class="container">
+    <div class="section-head reveal">
+      <span class="eyebrow">Features</span>
+      <h2 id="features-title">Everything a coding agent needs, in one window</h2>
+      <p>Most AI coding tools tie you to one vendor, one quota and one window. Akron Code brings your models, your editor, your terminal, your browser and your desktop together — and keeps the agent honest about what it did.</p>
+    </div>
+    <div class="features">
+      <article class="feature wide reveal">
+        <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><circle cx="5" cy="5" r="2"/><circle cx="19" cy="5" r="2"/><circle cx="5" cy="19" r="2"/><circle cx="19" cy="19" r="2"/><path d="M6.5 6.5 10 10M17.5 6.5 14 10M6.5 17.5 10 14M17.5 17.5 14 14"/></svg></div>
+        <h3>Any model — your subscriptions, with failover</h3>
+        <p>Run the official <code>claude</code>, <code>codex</code>, <code>agy</code> / <code>gemini</code>, <code>grok</code>, <code>kimi</code>, <code>copilot</code> and <code>cursor-agent</code> CLIs side by side, plus Z.ai, DeepSeek, OpenAI-compatible routers and local models. When a provider is rate-limited or out of credit, the orchestrator pool moves to the next model and skips the whole account until it recovers.</p>
+        <div class="providers" aria-label="Supported providers">
+          <span class="chip">Claude <span class="k">claude</span></span>
+          <span class="chip">ChatGPT / Codex <span class="k">codex</span></span>
+          <span class="chip">Gemini / Antigravity <span class="k">agy</span></span>
+          <span class="chip">Grok <span class="k">grok</span></span>
+          <span class="chip">Kimi Code <span class="k">kimi</span></span>
+          <span class="chip">GitHub Copilot <span class="k">copilot</span></span>
+          <span class="chip">Cursor <span class="k">cursor-agent</span></span>
+          <span class="chip">Z.ai GLM</span>
+          <span class="chip">DeepSeek · API key</span>
+          <span class="chip">Ollama · LM Studio · vLLM</span>
+        </div>
+      </article>
+      <article class="feature reveal">
+        <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3"/><path d="M18 3v4h-4M6 21v-4h4"/></svg></div>
+        <h3>Never-unfinished replies</h3>
+        <p>If a provider runs out of quota, stalls or fails mid-reply, the text already written is kept and the next healthy model continues from the exact character it stopped — no restart, no duplicated paragraph.</p>
+        <ul><li>A reply cut off by a crash or force-quit comes back as <b>Interrupted</b>, with Retry</li></ul>
+      </article>
+      <article class="feature reveal">
+        <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2.2"/><circle cx="5" cy="18" r="2.2"/><circle cx="12" cy="18" r="2.2"/><circle cx="19" cy="18" r="2.2"/><path d="M12 7.2V16M12 10l-6 6M12 10l6 6"/></svg></div>
+        <h3>Swarm</h3>
+        <p>A supervisor plans, parallel workers build in isolated git worktrees on different models, and the supervisor reviews and merges. Subscription CLI models can request a Swarm themselves.</p>
+        <ul><li>Team &amp; Routing board: tier, model, tokens and cost per subtask</li><li>Per-run token and time budgets</li></ul>
+      </article>
+      <article class="feature reveal">
+        <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M12 15h5"/></svg></div>
+        <h3>A real IDE the agent can see</h3>
+        <p>Monaco editor with language servers for <b>49 languages</b>, a DAP debugger (Node/TS, Python, Go, Rust/C/C++, Java), a PTY terminal with shell profiles for every OS, test gutters, Live Preview and git. The <code>IdeState</code> tool lets the agent read your terminal output, failed commands and paused debugger.</p>
+        <ul><li>Ask "what error did I just get?" — it answers from your screen</li></ul>
+      </article>
+      <article class="feature reveal">
+        <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8M12 17v4"/><path d="m10 9 2 2 4-4"/></svg></div>
+        <h3>Computer Use + your real browser</h3>
+        <p>The <b>Akron Browser Bot</b> drives your own Chrome, Brave or Edge — logged-in tabs included — from every model, and shows "Akron is working here" on the tab. Computer Use clicks controls by name with <code>ax_click</code>, from the app's live accessibility tree.</p>
+        <ul><li>A click never lands in an app that jumped on top</li></ul>
+      </article>
+      <article class="feature reveal">
+        <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/></svg></div>
+        <h3>Images &amp; Video studio</h3>
+        <p>Images (Gemini, Imagen, GPT-Image, Grok, Flux) and 720p / 1080p video (Veo, Sora, Grok, Wan) with upscale, resize and background removal. <b>Check all models</b> tests every key first; provider errors are shown as they are.</p>
+      </article>
+      <article class="feature reveal">
+        <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5z"/><path d="m9 12 2 2 4-4"/></svg></div>
+        <h3>Private and local-first</h3>
+        <p>No telemetry. Chats, memory and keys stay on your machine; keys are encrypted at rest. <b>Network &amp; Privacy</b> lists every connection Akron makes, with a switch for each optional one and a <b>Local-only</b> mode.</p>
+      </article>
+      <article class="feature reveal">
+        <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3v4M15 3v4M7 7h10v4a5 5 0 0 1-10 0z"/><path d="M12 16v5"/></svg></div>
+        <h3>MCP, Plugins and Skills</h3>
+        <p>155 connectors that start a real MCP server — hosted (GitHub, Linear, Notion, Sentry, Stripe…) or local (Docker, Playwright, Postgres, git…) — over stdio, SSE and Streamable HTTP with OAuth 2.1. Extend Akron with its own Plugins and Skills.</p>
+      </article>
+      <article class="feature full reveal">
+        <div class="icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4z"/></svg></div>
+        <h3>Guardrails you can see</h3>
+        <p>Permission modes, an OS sandbox that blocks destructive commands and credential-file access, a loop guard for repeated tool calls, and a <b>Security &amp; Audit</b> drawer with every tool call, outbound domain and secret redaction.</p>
+      </article>
+    </div>
+
+    <div class="split">
+      <div class="split-copy reveal">
+        <span class="eyebrow">Your real browser</span>
+        <h2>Agents that use the web like you do</h2>
+        <p>Every model — subscription CLIs included — can open pages, read them, click, fill forms and take screenshots in your own browser through the Akron Browser Bot extension. You always see when it is working: a green frame and an "Akron is working here" banner on the tab.</p>
+      </div>
+      <div class="window reveal">
+        <picture><source srcset="/assets/img/browser-bot.webp" type="image/webp"><img src="/assets/img/browser-bot.gif" width="1100" height="727" loading="lazy" decoding="async" alt="The agent is asked to open Hacker News in the user's browser through the Akron Browser Bot and lists the top three stories with points, comments and links."></picture>
+      </div>
+    </div>
+
+    <div class="split reverse">
+      <div class="split-copy reveal">
+        <span class="eyebrow">IDE</span>
+        <h2>A terminal and debugger the agent can read</h2>
+        <p>Shell profiles for zsh, bash, fish, nu, PowerShell, cmd, Git Bash and WSL, split panes and search. Every command gets a ✓/✗ badge with its exit code and time, and a failed one has <b>Fix Error with Agent</b>. File paths in the output are clickable.</p>
+        <ul>
+          <li>A missing language server installs itself the first time a file needs it</li>
+          <li>Tab completion and next-edit from a local Ollama model or a fast cloud tier</li>
+          <li>Offline codebase search: BM25 + vectors fused with RRF</li>
+        </ul>
+      </div>
+      <div class="window reveal">
+        <div class="window-bar" aria-hidden="true"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="title">Akron IDE</span></div>
+        <div class="demo-video"><video muted loop playsinline preload="metadata" poster="/assets/video/ide-sees-terminal-poster.jpg" width="1920" height="1080" aria-label="The Akron IDE: index.html is open, node missing.js fails in the terminal with MODULE_NOT_FOUND and a Fix Error with Agent button appears; asked “What error did I just get in my terminal?”, the docked agent explains the error it read from the terminal."><source src="/assets/video/ide-sees-terminal.webm" type="video/webm"><source src="/assets/video/ide-sees-terminal.mp4" type="video/mp4"><img src="/assets/video/ide-sees-terminal.gif" width="640" height="360" alt="The Akron IDE: index.html is open, node missing.js fails in the terminal with MODULE_NOT_FOUND and a Fix Error with Agent button appears; asked “What error did I just get in my terminal?”, the docked agent explains the error it read from the terminal." loading="lazy" decoding="async"></video></div>
+      </div>
+    </div>
+
+    <div class="split">
+      <div class="split-copy reveal">
+        <span class="eyebrow">Plugins &amp; Skills</span>
+        <h2>Import a plugin from GitHub</h2>
+        <p>Paste a repository made for Claude Code or other agents. Akron clones it and loads its skills, agents, commands and MCP servers, and keeps it up to date on launch. Every skill has its own on/off switch.</p>
+      </div>
+      <div class="window reveal">
+        <div class="window-bar" aria-hidden="true"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="title">Settings · Skills &amp; Plugins</span></div>
+        <div class="demo-video"><video muted loop playsinline preload="metadata" poster="/assets/video/plugins-import-poster.jpg" width="1920" height="1080" aria-label="Settings, Skills &amp; Plugins: Import from GitHub with https://github.com/kevinbadi/social-agents, and Akron reports Imported social-agents: 12 skills."><source src="/assets/video/plugins-import.webm" type="video/webm"><source src="/assets/video/plugins-import.mp4" type="video/mp4"><img src="/assets/video/plugins-import.gif" width="640" height="360" alt="Settings, Skills &amp; Plugins: Import from GitHub with https://github.com/kevinbadi/social-agents, and Akron reports Imported social-agents: 12 skills." loading="lazy" decoding="async"></video></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="compare" aria-labelledby="compare-title">
+  <div class="container">
+    <div class="section-head reveal">
+      <span class="eyebrow">Comparison</span>
+      <h2 id="compare-title">How Akron Code compares</h2>
+      <p>Our own hands-on assessment, November 2026. These products move fast — <a href="https://github.com/faysaliteng/akron-code-source/issues" rel="noopener">open an issue</a> if something here is out of date.</p>
+    </div>
+    <div class="table-wrap reveal">
+      <table class="compare">
+        <caption class="sr-only">Feature comparison of Akron Code 1.7, Cursor, GitHub Copilot (VS Code), Windsurf and Claude Code. Yes, partly or no.</caption>
+        <thead>
+          <tr><th scope="col">Capability</th><th scope="col" class="us">Akron Code 1.7</th><th scope="col">Cursor</th><th scope="col">GitHub Copilot (VS Code)</th><th scope="col">Windsurf</th><th scope="col">Claude Code</th></tr>
+        </thead>
+        <tbody>
+          <tr><th scope="row">Many model vendors in one app</th><td class="us"><span class="yes">Yes</span></td><td><span class="yes">Yes</span></td><td><span class="yes">Yes</span></td><td><span class="yes">Yes</span></td><td><span class="no">No</span></td></tr>
+          <tr><th scope="row">Uses the subscriptions you already pay for (Claude, ChatGPT, Gemini, Grok, Copilot, Cursor)</th><td class="us"><span class="yes">Yes</span><span class="note">via official CLIs</span></td><td><span class="no">No</span></td><td><span class="no">No</span></td><td><span class="no">No</span></td><td><span class="part">Claude only</span></td></tr>
+          <tr><th scope="row">Free-tier routing across 1,575 models on 97 platforms</th><td class="us"><span class="yes">Yes</span><span class="note">auto-router picks the cheapest model that fits</span></td><td><span class="no">No</span></td><td><span class="no">No</span></td><td><span class="no">No</span></td><td><span class="no">No</span></td></tr>
+          <tr><th scope="row">MCP connector catalog</th><td class="us"><span class="yes">Yes</span><span class="note">480 connectors + 50 plugins</span></td><td><span class="yes">Yes</span></td><td><span class="yes">Yes</span></td><td><span class="yes">Yes</span></td><td><span class="yes">Yes</span></td></tr>
+          <tr><th scope="row">Parallel agents in git worktrees</th><td class="us"><span class="yes">Yes</span><span class="note">cross-vendor Swarm</span></td><td><span class="yes">Yes</span></td><td><span class="yes">Yes</span></td><td><span class="part">Partly</span></td><td><span class="yes">Yes</span><span class="note">sub-agents</span></td></tr>
+          <tr><th scope="row">Drives your real browser (logged-in tabs)</th><td class="us"><span class="yes">Yes</span><span class="note">Akron Browser Bot</span></td><td><span class="part">Partly</span><span class="note">built-in browser</span></td><td><span class="part">Partly</span></td><td><span class="part">Partly</span></td><td><span class="part">Partly</span><span class="note">Chrome extension</span></td></tr>
+          <tr><th scope="row">Desktop computer use + local VMs</th><td class="us"><span class="yes">Yes</span><span class="note">Akron Desktop</span></td><td><span class="no">No</span></td><td><span class="no">No</span></td><td><span class="no">No</span></td><td><span class="part">Partly</span></td></tr>
+          <tr><th scope="row">Extend with plugins</th><td class="us"><span class="yes">Yes</span><span class="note">Akron Plugins and Skills (MCP, commands, hooks)</span></td><td><span class="yes">Yes</span><span class="note">VS Code extensions</span></td><td><span class="yes">Yes</span><span class="note">VS Code extensions</span></td><td><span class="yes">Yes</span><span class="note">VS Code extensions</span></td><td><span class="yes">Yes</span><span class="note">plugins</span></td></tr>
+          <tr><th scope="row">Language servers and debugger</th><td class="us"><span class="yes">Yes</span><span class="note">49 languages, DAP debugger (Node, Python, Go, Rust/C/C++, Java)</span></td><td><span class="yes">Yes</span></td><td><span class="yes">Yes</span></td><td><span class="yes">Yes</span></td><td><span class="muted">n/a</span></td></tr>
+          <tr><th scope="row">Tab completion</th><td class="us"><span class="yes">Yes</span><span class="note">FIM + next-edit Tab with any local or cloud model</span></td><td><span class="yes">Yes</span><span class="note">best in class</span></td><td><span class="yes">Yes</span></td><td><span class="yes">Yes</span></td><td><span class="no">No</span></td></tr>
+          <tr><th scope="row">Image, video and document studios</th><td class="us"><span class="yes">Yes</span></td><td><span class="no">No</span></td><td><span class="no">No</span></td><td><span class="no">No</span></td><td><span class="no">No</span></td></tr>
+          <tr><th scope="row">Offline dictation, local models (Ollama, LM Studio)</th><td class="us"><span class="yes">Yes</span></td><td><span class="part">Partly</span></td><td><span class="part">Partly</span></td><td><span class="part">Partly</span></td><td><span class="no">No</span></td></tr>
+          <tr><th scope="row">Self-heal doctor and per-section settings reset</th><td class="us"><span class="yes">Yes</span></td><td><span class="no">No</span></td><td><span class="no">No</span></td><td><span class="no">No</span></td><td><span class="part">Partly</span><span class="note"><code>/doctor</code></span></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="lead-boxes">
+      <div class="box reveal"><h3>Where Akron leads</h3><p>One app for every model you already pay for, agents that drive your real browser and desktop, and built-in studios.</p></div>
+      <div class="box reveal"><h3>Where others lead</h3><p>Cursor, Copilot and Windsurf run VS Code extensions; Akron's IDE does not — it is extended with Akron Plugins and Skills. Cursor's Tab runs on a model trained for that one job; Akron's Tab uses the FIM model you choose, and we haven't benchmarked them against each other yet. Claude Code keeps one long-lived process per session; Akron starts the provider CLI per message (kept warm for 10 minutes), so the first reply after a pause costs a few seconds more.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="section section-alt" id="gallery" aria-labelledby="gallery-title">
+  <div class="container">
+    <div class="section-head reveal">
+      <span class="eyebrow">Screenshots</span>
+      <h2 id="gallery-title">A closer look</h2>
+      <p>Real captures from the desktop app.</p>
+    </div>
+    <div class="gallery">
+      <figure class="reveal">
+        <div class="window"><picture><source srcset="/assets/img/orchestrator-swarm-worktrees-dark.webp" type="image/webp"><img src="/assets/img/orchestrator-swarm-worktrees-dark.jpg" width="1600" height="969" loading="lazy" decoding="async" alt="A completed Swarm run: three parallel CLI workers on different models finished in isolated worktrees and merged, with the diff open in the Review pane and a Cross-Model Review button."></picture></div>
+        <figcaption><b>Swarm across vendors.</b> Three workers on three models, merged and reviewed.</figcaption>
+      </figure>
+      <figure class="reveal">
+        <div class="window"><picture><source srcset="/assets/img/images-video-studio-dark.webp" type="image/webp"><img src="/assets/img/images-video-studio-dark.jpg" width="1600" height="969" loading="lazy" decoding="async" alt="The Images &amp; Video Studio with a prompt box, style presets, model, aspect ratio and format pickers, and a media library of generated images and a video."></picture></div>
+        <figcaption><b>Images &amp; Video studio.</b> Your providers, saved to a local media library.</figcaption>
+      </figure>
+      <figure class="reveal">
+        <div class="window"><picture><source srcset="/assets/img/mcp-plugins-ide-dark.webp" type="image/webp"><img src="/assets/img/mcp-plugins-ide-dark.jpg" width="1600" height="969" loading="lazy" decoding="async" alt="The Customizations marketplace with a featured Reverse Engineer Anything pack of 263 tools and the GitHub MCP connector installed."></picture></div>
+        <figcaption><b>Connectors and packs.</b> Real MCP servers, installed in one click.</figcaption>
+      </figure>
+      <figure class="reveal">
+        <div class="window" style="background:#0b1412"><img src="/assets/img/compare-dark.svg" width="1320" height="660" loading="lazy" decoding="async" alt="Radar chart scoring Akron Code, Cursor, GitHub Copilot, Windsurf and Claude Code from 0 to 5 across eight areas; totals out of 40: Akron Code 36, Cursor 29, GitHub Copilot 28, Windsurf 27, Claude Code 19. The Akron team's own assessment, November 2026."></div>
+        <figcaption><b>Our self-assessment.</b> Eight areas, scored 0–5 by the Akron team (Nov 2026). Not an independent benchmark.</figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<section class="section" id="security" aria-labelledby="security-title">
+  <div class="container">
+    <div class="section-head reveal">
+      <span class="eyebrow">Security &amp; privacy</span>
+      <h2 id="security-title">Your code, your keys, your machine</h2>
+      <p>Akron Code is a desktop app, not a cloud service. It talks only to the model providers you set up and to the few services it lists for you.</p>
+    </div>
+    <div class="sec-grid">
+      <div class="sec-item reveal"><h3><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M2 12h4l3-8 6 16 3-8h4"/></svg>No telemetry</h3><p>Akron sends no usage analytics or crash reports. <b>Report a Problem</b> saves a scrubbed file locally and uploads nothing unless you submit the issue yourself.</p></div>
+      <div class="sec-item reveal"><h3><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>Every connection listed</h3><p>Network &amp; Privacy shows each host Akron contacts, when, and what it sends — update checks, runtime updates, model lists, web search — each with a switch, plus Local-only.</p></div>
+      <div class="sec-item reveal"><h3><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>Keys encrypted at rest</h3><p>API keys are stored with AES-256-GCM using a random per-install key (file mode 0600). Builds signed with an Apple Developer ID can use the OS keychain.</p></div>
+      <div class="sec-item reveal"><h3><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>Official sign-ins only</h3><p>Subscriptions run through each vendor's own CLI and login. Akron never reads, copies or replays those tokens, and never spoofs headers.</p></div>
+      <div class="sec-item reveal"><h3><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5z"/></svg>Hardened app</h3><p>Packaged builds flip Electron Fuses (no RunAsNode, no Node inspect, ASAR integrity, load-from-ASAR only) and verify their brand seal at boot.</p></div>
+      <div class="sec-item reveal"><h3><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 3v12M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 9a9 9 0 0 1-9 9"/></svg>Your repository, your call</h3><p>Agents never commit, push or rewrite history unless you ask. Swarm auto-commit is opt-in; deletes go to the Trash and ask first.</p></div>
+    </div>
+    <div class="split reverse" style="margin-top:56px">
+      <div class="split-copy reveal">
+        <span class="eyebrow">Network &amp; Privacy</span>
+        <h2>See every connection. Switch them off.</h2>
+        <p>Settings › Permissions &amp; Privacy lists each host Akron can contact, when, and what it sends. Each optional connection has its own switch, and <b>Local-only</b> turns them all off at once.</p>
+      </div>
+      <div class="window reveal">
+        <div class="window-bar" aria-hidden="true"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="title">Settings · Permissions &amp; Privacy</span></div>
+        <div class="demo-video"><video muted loop playsinline preload="metadata" poster="/assets/video/network-privacy-poster.jpg" width="1920" height="1080" aria-label="Settings, Permissions &amp; Privacy: the Network &amp; Privacy card lists each connection Akron can make with a switch for each optional one; Local-only is turned on, greying them out, and off again."><source src="/assets/video/network-privacy.webm" type="video/webm"><source src="/assets/video/network-privacy.mp4" type="video/mp4"><img src="/assets/video/network-privacy.gif" width="640" height="360" alt="Settings, Permissions &amp; Privacy: the Network &amp; Privacy card lists each connection Akron can make with a switch for each optional one; Local-only is turned on, greying them out, and off again." loading="lazy" decoding="async"></video></div>
+      </div>
+    </div>
+    <p class="pricing-note">Found a vulnerability? See our <a href="/security.html">security policy</a> or write to <a href="mailto:security@akronlogic.com">security@akronlogic.com</a>.</p>
+  </div>
+</section>
+
+<section class="section section-alt" id="pricing" aria-labelledby="pricing-title">
+  <div class="container">
+    <div class="section-head reveal">
+      <span class="eyebrow">Pricing</span>
+      <h2 id="pricing-title">Simple pricing. Bring your own models.</h2>
+      <p>Try everything free for a month. Then $2 a month, or $22 once.</p>
+    </div>
+    <!--PRICING-->
+  </div>
+</section>
+
+<section class="section" id="faq" aria-labelledby="faq-title">
+  <div class="container">
+    <div class="section-head reveal">
+      <span class="eyebrow">FAQ</span>
+      <h2 id="faq-title">Questions, answered</h2>
+    </div>
+    <!--FAQ-->
+  </div>
+</section>
+
+<section class="section-tight">
+  <div class="container">
+    <div class="cta-final reveal">
+      <img class="mark" src="/assets/logo-mark.svg" alt="" width="64" height="64" loading="lazy">
+      <h2>Every model you pay for. One agent that finishes the job.</h2>
+      <p>Download Akron Code for macOS, Windows or Linux, sign in with the subscriptions you already have, and start building.</p>
+      <div class="hero-ctas">
+        <a class="btn btn-primary btn-lg" href="/download"><span data-os-label>Download Akron Code</span></a>
+        <button class="btn btn-ghost btn-lg" type="button" data-signup="monthly" data-trial>Start free trial</button>
+      </div>
+    </div>
+  </div>
+</section>

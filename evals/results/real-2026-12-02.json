@@ -1,0 +1,362 @@
+[
+  {
+    "tool": "akron",
+    "task": "async-order",
+    "pass": 5,
+    "total": 5,
+    "solved": true,
+    "seconds": 50,
+    "tokens": 130900,
+    "costUsd": null
+  },
+  {
+    "tool": "akron",
+    "task": "booking-overlap",
+    "pass": 5,
+    "total": 5,
+    "solved": true,
+    "seconds": 84,
+    "tokens": 709500,
+    "costUsd": null
+  },
+  {
+    "tool": "akron",
+    "task": "csv-parse",
+    "pass": 7,
+    "total": 7,
+    "solved": true,
+    "seconds": 37,
+    "tokens": 125000,
+    "costUsd": null
+  },
+  {
+    "tool": "akron",
+    "task": "lru-cache",
+    "pass": 7,
+    "total": 7,
+    "solved": true,
+    "seconds": 53,
+    "tokens": 138000,
+    "costUsd": null
+  },
+  {
+    "tool": "akron",
+    "task": "refactor-pricing",
+    "pass": 4,
+    "total": 4,
+    "solved": true,
+    "seconds": 43,
+    "tokens": 132000,
+    "costUsd": null
+  },
+  {
+    "tool": "akron",
+    "task": "roman-py",
+    "pass": 5,
+    "total": 5,
+    "solved": true,
+    "seconds": 36,
+    "tokens": 104000,
+    "costUsd": null
+  },
+  {
+    "tool": "akron",
+    "task": "slugify",
+    "pass": 7,
+    "total": 7,
+    "solved": true,
+    "seconds": 32,
+    "tokens": 112000,
+    "costUsd": null
+  },
+  {
+    "tool": "akron",
+    "task": "todo-api",
+    "pass": 4,
+    "total": 4,
+    "solved": true,
+    "seconds": 46,
+    "tokens": 148000,
+    "costUsd": null
+  },
+  {
+    "tool": "akron",
+    "task": "wc-cli",
+    "pass": 6,
+    "total": 6,
+    "solved": true,
+    "seconds": 31,
+    "tokens": 68000,
+    "costUsd": null
+  },
+  {
+    "tool": "claude-code",
+    "task": "async-order",
+    "pass": 5,
+    "total": 5,
+    "solved": true,
+    "seconds": 43.7,
+    "tokens": 144060,
+    "costUsd": 0.20275959999999998
+  },
+  {
+    "tool": "claude-code",
+    "task": "booking-overlap",
+    "pass": 5,
+    "total": 5,
+    "solved": true,
+    "seconds": 22.9,
+    "tokens": 138926,
+    "costUsd": 0.14737700000000004
+  },
+  {
+    "tool": "claude-code",
+    "task": "csv-parse",
+    "pass": 7,
+    "total": 7,
+    "solved": true,
+    "seconds": 32.3,
+    "tokens": 140700,
+    "costUsd": 0.1735546
+  },
+  {
+    "tool": "claude-code",
+    "task": "lru-cache",
+    "pass": 7,
+    "total": 7,
+    "solved": true,
+    "seconds": 174.8,
+    "tokens": 257975,
+    "costUsd": 0.27553320000000003
+  },
+  {
+    "tool": "claude-code",
+    "task": "refactor-pricing",
+    "pass": 4,
+    "total": 4,
+    "solved": true,
+    "seconds": 39.7,
+    "tokens": 212366,
+    "costUsd": 0.20152599999999998
+  },
+  {
+    "tool": "claude-code",
+    "task": "roman-py",
+    "pass": 5,
+    "total": 5,
+    "solved": true,
+    "seconds": 34.8,
+    "tokens": 141415,
+    "costUsd": 0.1882872
+  },
+  {
+    "tool": "claude-code",
+    "task": "slugify",
+    "pass": 7,
+    "total": 7,
+    "solved": true,
+    "seconds": 154.2,
+    "tokens": 143869,
+    "costUsd": 0.1846684
+  },
+  {
+    "tool": "claude-code",
+    "task": "todo-api",
+    "pass": 4,
+    "total": 4,
+    "solved": true,
+    "seconds": 46.6,
+    "tokens": 145052,
+    "costUsd": 0.2311088
+  },
+  {
+    "tool": "claude-code",
+    "task": "wc-cli",
+    "pass": 6,
+    "total": 6,
+    "solved": true,
+    "seconds": 39.4,
+    "tokens": 179867,
+    "costUsd": 0.20592780000000002
+  },
+  {
+    "tool": "antigravity",
+    "task": "async-order",
+    "pass": 5,
+    "total": 5,
+    "solved": true,
+    "seconds": 668.8,
+    "tokens": 542195,
+    "costUsd": null
+  },
+  {
+    "tool": "antigravity",
+    "task": "booking-overlap",
+    "pass": 5,
+    "total": 5,
+    "solved": true,
+    "seconds": 194,
+    "tokens": 155310,
+    "costUsd": null
+  },
+  {
+    "tool": "antigravity",
+    "task": "csv-parse",
+    "pass": 7,
+    "total": 7,
+    "solved": true,
+    "seconds": 397.2,
+    "tokens": 228235,
+    "costUsd": null
+  },
+  {
+    "tool": "antigravity",
+    "task": "lru-cache",
+    "pass": 7,
+    "total": 7,
+    "solved": true,
+    "seconds": 463.5,
+    "tokens": 328911,
+    "costUsd": null
+  },
+  {
+    "tool": "antigravity",
+    "task": "refactor-pricing",
+    "pass": 4,
+    "total": 4,
+    "solved": true,
+    "seconds": 208.7,
+    "tokens": 147462,
+    "costUsd": null
+  },
+  {
+    "tool": "antigravity",
+    "task": "roman-py",
+    "pass": 5,
+    "total": 5,
+    "solved": true,
+    "seconds": 291.7,
+    "tokens": 187175,
+    "costUsd": null
+  },
+  {
+    "tool": "antigravity",
+    "task": "slugify",
+    "pass": 7,
+    "total": 7,
+    "solved": true,
+    "seconds": 407.2,
+    "tokens": 299677,
+    "costUsd": null
+  },
+  {
+    "tool": "antigravity",
+    "task": "todo-api",
+    "pass": 4,
+    "total": 4,
+    "solved": true,
+    "seconds": 462.7,
+    "tokens": 284994,
+    "costUsd": null
+  },
+  {
+    "tool": "antigravity",
+    "task": "wc-cli",
+    "pass": 6,
+    "total": 6,
+    "solved": true,
+    "seconds": 660.6,
+    "tokens": 514857,
+    "costUsd": null
+  },
+  {
+    "tool": "cursor",
+    "task": "async-order",
+    "pass": 5,
+    "total": 5,
+    "solved": true,
+    "seconds": 47.6,
+    "tokens": 142447,
+    "costUsd": null
+  },
+  {
+    "tool": "cursor",
+    "task": "booking-overlap",
+    "pass": 5,
+    "total": 5,
+    "solved": true,
+    "seconds": 16.9,
+    "tokens": 74643,
+    "costUsd": null
+  },
+  {
+    "tool": "cursor",
+    "task": "csv-parse",
+    "pass": 7,
+    "total": 7,
+    "solved": true,
+    "seconds": 64.5,
+    "tokens": 100381,
+    "costUsd": null
+  },
+  {
+    "tool": "cursor",
+    "task": "lru-cache",
+    "pass": 7,
+    "total": 7,
+    "solved": true,
+    "seconds": 21,
+    "tokens": 77370,
+    "costUsd": null
+  },
+  {
+    "tool": "cursor",
+    "task": "refactor-pricing",
+    "pass": 4,
+    "total": 4,
+    "solved": true,
+    "seconds": 19.4,
+    "tokens": 75364,
+    "costUsd": null
+  },
+  {
+    "tool": "cursor",
+    "task": "roman-py",
+    "pass": 5,
+    "total": 5,
+    "solved": true,
+    "seconds": 12.5,
+    "tokens": 44179,
+    "costUsd": null
+  },
+  {
+    "tool": "cursor",
+    "task": "slugify",
+    "pass": 7,
+    "total": 7,
+    "solved": true,
+    "seconds": 15.4,
+    "tokens": 58707,
+    "costUsd": null
+  },
+  {
+    "tool": "cursor",
+    "task": "todo-api",
+    "pass": 4,
+    "total": 4,
+    "solved": true,
+    "seconds": 35.6,
+    "tokens": 63214,
+    "costUsd": null
+  },
+  {
+    "tool": "cursor",
+    "task": "wc-cli",
+    "pass": 6,
+    "total": 6,
+    "solved": true,
+    "seconds": 57.2,
+    "tokens": 78376,
+    "costUsd": null
+  }
+]

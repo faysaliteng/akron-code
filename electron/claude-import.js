@@ -1,0 +1,367 @@
+'use strict';
+// Import Claude Code conversations into Akron (owner, 2 Dec 2026, after Grok
+// Build's "Import your Claude Code conversations — sync your chats and continue
+// them"). Claude Code keeps one JSONL file per session under
+// ~/.claude/projects/<folder-with-dashes>/<sessionId>.jsonl: one line per event.
+// Only `user` and `assistant` lines (plus `custom-title`) matter here; the many
+// bookkeeping lines (api-request*, data-flow-records, file-history-*, queue-
+// operation, attachment, mode, …) are skipped. Each user turn becomes one Akron
+// user message, and everything the assistant did until the next user turn —
+// text, tool calls and their results — becomes one Akron assistant message, the
+// same shape Akron's own turns have. Pure functions; nothing here writes into
+// ~/.claude. The conversation id is derived from the session id, so importing
+// again updates the same conversation instead of making a copy.
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const ID_PREFIX = 'cc_';
+const MAX_RESULT_CHARS = 2000; // a tool result kept for display and recap, not the whole log (chats live in app storage)
+const MAX_MESSAGES = 300; // a huge session keeps its latest messages; the rest stays in Claude Code
+const MAX_CONV_CHARS = 800000; // one imported chat stays under ~0.8 MB of app storage
+const MAX_FILE_BYTES = 200 * 1024 * 1024;
+
+function claudeHome(env = process.env) {
+  return env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
+}
+
+function convIdFor(sessionId) {
+  return ID_PREFIX + String(sessionId || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
+}
+
+function readLines(file) {
+  let st;
+  try { st = fs.statSync(file); } catch (_) { return []; }
+  if (!st.isFile() || st.size > MAX_FILE_BYTES) return [];
+  const out = [];
+  for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
+    if (!line || line[0] !== '{') continue;
+    try { out.push(JSON.parse(line)); } catch (_) { /* a torn last line */ }
+  }
+  return out;
+}
+
+const tsOf = (e) => { const t = Date.parse(e && e.timestamp); return Number.isFinite(t) ? t : 0; };
+
+function blocksOf(message) {
+  const c = message && message.content;
+  if (typeof c === 'string') return [{ type: 'text', text: c }];
+  return Array.isArray(c) ? c.filter((b) => b && typeof b === 'object') : [];
+}
+
+function resultText(block) {
+  const c = block && block.content;
+  let s;
+  if (typeof c === 'string') s = c;
+  else if (Array.isArray(c)) s = c.map((x) => (x && x.type === 'text' ? x.text : x && x.type === 'image' ? '[image]' : '')).filter(Boolean).join('\n');
+  else s = '';
+  return s.length > MAX_RESULT_CHARS ? s.slice(0, MAX_RESULT_CHARS) + `\n… (${s.length - MAX_RESULT_CHARS} more characters not imported)` : s;
+}
+
+// Tool arguments keep their shape (paths, commands, patterns) but long strings
+// such as a whole file passed to Write are cut: the file itself is on disk.
+const MAX_ARG_CHARS = 1000;
+function trimArgs(input) {
+  if (!input || typeof input !== 'object') return {};
+  const out = {};
+  for (const [k, v] of Object.entries(input)) {
+    if (typeof v === 'string' && v.length > MAX_ARG_CHARS) out[k] = v.slice(0, MAX_ARG_CHARS) + `\n… (${v.length - MAX_ARG_CHARS} more characters not imported)`;
+    else if (v && typeof v === 'object') { const j = JSON.stringify(v); out[k] = j.length > MAX_ARG_CHARS ? j.slice(0, MAX_ARG_CHARS) + '…' : v; }
+    else out[k] = v;
+  }
+  return out;
+}
+
+// Claude Code's own wrappers around slash commands and local command output are
+// not something the user typed into the conversation.
+const NOISE_RE = /^\s*<(command-name|command-message|command-args|local-command-stdout|local-command-stderr|system-reminder|local-command-caveat)>/;
+
+// Akron wraps its own instructions this way when it starts the Claude CLI
+// (cli-runner.js). Such a session is one of Akron's own runs, never a chat to
+// import, and the block is never a title (owner's screenshot, 3 Dec 12:03: the
+// demo profile imported 11 of Akron's runs titled "<system_instructions>…").
+const WRAPPER_BLOCK_RE = /^\s*<system_instructions>[\s\S]*?<\/system_instructions>\s*/;
+
+/** A title from the first thing the user typed: leading tag blocks left out, at most 80 characters. */
+function cleanTitle(text, cwd = '') {
+  let t = String(text || '');
+  for (let i = 0; i < 8; i++) {
+    const m = /^\s*<([A-Za-z][\w-]*)>[\s\S]*?<\/\1>\s*/.exec(t);
+    if (!m) break;
+    t = t.slice(m[0].length);
+  }
+  t = t.replace(/\s+/g, ' ').trim();
+  if (!t || t.startsWith('<')) {
+    const base = cwd ? path.basename(cwd) : '';
+    return base ? `Claude Code in ${base}` : 'Claude Code conversation';
+  }
+  return t.length > 80 ? t.slice(0, 79).trimEnd() + '…' : t;
+}
+
+// Whether a session file is one Akron itself started: its first user line (or
+// the queued prompt before it) opens with Akron's wrapper. Only the first 64 KB
+// are read, once per file version.
+const peekCache = new Map();
+function startedByAkron(file, mtimeMs = 0) {
+  const hit = peekCache.get(file);
+  if (hit && hit.mtimeMs === mtimeMs) return hit.akron;
+  let akron = false;
+  try {
+    const fd = fs.openSync(file, 'r');
+    try {
+      const buf = Buffer.alloc(65536);
+      const n = fs.readSync(fd, buf, 0, buf.length, 0);
+      for (const raw of buf.toString('utf8', 0, n).split('\n')) {
+        const ln = raw.slice(0, 8000);
+        const isUser = ln.includes('"type":"user"') && !ln.includes('"isMeta":true') && !ln.includes('"tool_result"');
+        const isQueued = ln.includes('"type":"queue-operation"') && ln.includes('"operation":"enqueue"');
+        if (!isUser && !isQueued) continue;
+        akron = /"(?:content|text)":"\s*<system_instructions>/.test(ln);
+        break;
+      }
+    } finally { fs.closeSync(fd); }
+  } catch (_) { akron = false; }
+  if (peekCache.size > 5000) peekCache.clear();
+  peekCache.set(file, { mtimeMs, akron });
+  return akron;
+}
+
+function userText(e) {
+  const parts = [];
+  let images = 0;
+  for (const b of blocksOf(e.message)) {
+    if (b.type === 'text' && typeof b.text === 'string' && !NOISE_RE.test(b.text)) {
+      const t = b.text.replace(WRAPPER_BLOCK_RE, '');
+      if (t.trim()) parts.push(t);
+    }
+    else if (b.type === 'image') images += 1;
+  }
+  const text = parts.join('\n\n').trim();
+  return images ? (text ? text + '\n\n' : '') + `[${images} image${images === 1 ? '' : 's'} not imported]` : text;
+}
+
+function isToolResultOnly(e) {
+  const blocks = blocksOf(e.message);
+  return blocks.length > 0 && blocks.every((b) => b.type === 'tool_result');
+}
+
+/** Turn one session file into an Akron conversation, or null if it has no turns. */
+function parseSession(file) {
+  const lines = readLines(file);
+  if (!lines.length) return null;
+  let sessionId = '';
+  let cwd = '';
+  let title = '';
+  let model = '';
+  let gitBranch = '';
+  const messages = [];
+  let current = null; // the assistant message being built
+  const toolsById = new Map();
+  const closeAssistant = () => {
+    if (current && (current.content.trim() || current.tools.length)) {
+      current.content = current.content.trim();
+      messages.push(current);
+    }
+    current = null;
+  };
+  for (const e of lines) {
+    if (!e || typeof e !== 'object') continue;
+    if (e.type === 'custom-title' && typeof e.customTitle === 'string' && e.customTitle.trim()) { title = e.customTitle.trim(); continue; }
+    // A message the user typed while the agent was working is stored as a
+    // queued command; it is a real user turn.
+    // Only what a person typed: Claude Code also queues its own background-task
+    // notifications this way (origin kind "task-notification").
+    if (e.type === 'attachment' && e.attachment && e.attachment.type === 'queued_command') {
+      const a = e.attachment;
+      const human = (a.origin && typeof a.origin === 'object' ? a.origin.kind === 'human' : a.humanTurn === true || a.commandMode === 'prompt');
+      const text = human ? (typeof a.prompt === 'string' ? (NOISE_RE.test(a.prompt) ? '' : a.prompt.trim()) : userText({ message: { content: a.prompt } })) : '';
+      if (text) {
+        closeAssistant();
+        messages.push({ id: '', role: 'user', content: text, ts: tsOf(e) || undefined, queued: true });
+      }
+      continue;
+    }
+    if (e.type !== 'user' && e.type !== 'assistant') continue;
+    if (e.isSidechain) continue; // a sub-agent's own thread, not the conversation
+    if (e.sessionId && !sessionId) sessionId = String(e.sessionId);
+    if (e.cwd) cwd = String(e.cwd);
+    if (e.gitBranch) gitBranch = String(e.gitBranch);
+    const ts = tsOf(e);
+    if (e.type === 'user') {
+      if (isToolResultOnly(e)) {
+        for (const b of blocksOf(e.message)) {
+          const t = toolsById.get(b.tool_use_id);
+          if (!t) continue;
+          t.result = resultText(b);
+          t.status = b.is_error ? 'error' : 'done';
+          if (ts && t.startedAt) t.durationMs = Math.max(0, ts - t.startedAt);
+        }
+        continue;
+      }
+      if (e.isMeta) continue;
+      const text = userText(e);
+      if (!text) continue;
+      closeAssistant();
+      messages.push({ id: `${convIdFor(sessionId)}_${messages.length}`, role: 'user', content: e.isCompactSummary ? `[Summary of earlier conversation]\n${text}` : text, ts: ts || undefined });
+      continue;
+    }
+    // assistant: Claude Code writes one line per content block; keep adding to
+    // the current assistant message until the next real user turn.
+    const msg = e.message || {};
+    if (msg.model && msg.model !== '<synthetic>') model = String(msg.model);
+    if (!current) current = { id: `${convIdFor(sessionId)}_${messages.length}`, role: 'assistant', content: '', tools: [], ts: ts || undefined, model: msg.model && msg.model !== '<synthetic>' ? String(msg.model) : undefined, importedFrom: 'claude-code' };
+    if (ts) current.ts = ts;
+    for (const b of blocksOf(msg)) {
+      if (b.type === 'text' && typeof b.text === 'string' && b.text.trim()) {
+        current.content += (current.content && !/\n\s*$/.test(current.content) ? '\n\n' : '') + b.text;
+      } else if (b.type === 'tool_use') {
+        const t = { id: String(b.id || ''), name: String(b.name || 'tool'), args: trimArgs(b.input), status: 'done', result: '', startedAt: ts || undefined };
+        current.tools.push(t);
+        if (t.id) toolsById.set(t.id, t);
+      }
+      // thinking blocks stay out: they are long, and the answer carries the result
+    }
+  }
+  closeAssistant();
+  if (!messages.some((m) => m.role === 'user')) return null;
+  if (!sessionId) sessionId = path.basename(file, '.jsonl');
+  if (messages.length > MAX_MESSAGES) {
+    let cut = messages.slice(messages.length - MAX_MESSAGES);
+    while (cut.length && cut[0].role !== 'user') cut = cut.slice(1); // start on a user turn
+    const left = messages.length - cut.length;
+    messages.splice(0, messages.length, { id: '', role: 'user', content: `[Imported from Claude Code: the ${left} earliest messages of this session were left out to keep the chat light. The full session stays in Claude Code.]`, ts: cut[0] && cut[0].ts }, ...cut);
+  }
+  // Over the budget: drop tool outputs from the oldest messages first (names
+  // and arguments stay, so the chat still shows what was done).
+  let size = JSON.stringify(messages).length;
+  for (const m of messages) {
+    if (size <= MAX_CONV_CHARS) break;
+    for (const t of m.tools || []) {
+      if (size <= MAX_CONV_CHARS) break;
+      if (t.result && t.result.length > 40) { size -= t.result.length - 24; t.result = '(output not imported)'; }
+    }
+  }
+  // Still over: older tool calls keep only the arguments that say what they did.
+  const KEEP_ARGS = ['file_path', 'path', 'command', 'pattern', 'url', 'query', 'description', 'glob'];
+  for (const m of messages) {
+    if (size <= MAX_CONV_CHARS) break;
+    for (const t of m.tools || []) {
+      if (size <= MAX_CONV_CHARS) break;
+      const before = JSON.stringify(t.args || {}).length;
+      const slim = {};
+      for (const k of KEEP_ARGS) if (t.args && t.args[k] != null) slim[k] = typeof t.args[k] === 'string' ? t.args[k].slice(0, 200) : t.args[k];
+      t.args = slim;
+      size -= Math.max(0, before - JSON.stringify(slim).length);
+    }
+  }
+  const id = convIdFor(sessionId);
+  messages.forEach((m, i) => { m.id = `${id}_${i}`; });
+  const firstUser = messages.find((m) => m.role === 'user');
+  if (!title) title = cleanTitle(firstUser.content, cwd);
+  const firstTs = messages.find((m) => m.ts) ? messages.find((m) => m.ts).ts : 0;
+  const lastTs = [...messages].reverse().find((m) => m.ts) ? [...messages].reverse().find((m) => m.ts).ts : firstTs;
+  let mtimeMs = 0;
+  try { mtimeMs = fs.statSync(file).mtimeMs; } catch (_) {}
+  return {
+    id,
+    title,
+    cwd,
+    model,
+    ts: firstTs || Date.now(),
+    updatedAt: lastTs || firstTs || Date.now(),
+    messages,
+    importedFrom: { tool: 'claude-code', sessionId, file, mtimeMs: Math.round(mtimeMs), gitBranch: gitBranch || undefined, importedAt: Date.now() },
+  };
+}
+
+/** Claude Code session files on this computer, newest first (main threads only). */
+function findSessionFiles(home = claudeHome()) {
+  const root = path.join(home, 'projects');
+  let dirs;
+  try { dirs = fs.readdirSync(root, { withFileTypes: true }); } catch (_) { return []; }
+  // Sessions Akron's own chats keep for resuming (claude-resume.js) are not offered back as imports.
+  let owned = {};
+  try { owned = JSON.parse(fs.readFileSync(require('./claude-resume').file(), 'utf8')).owned || {}; } catch (_) { owned = {}; }
+  const files = [];
+  for (const d of dirs) {
+    if (!d.isDirectory()) continue;
+    let ents;
+    try { ents = fs.readdirSync(path.join(root, d.name), { withFileTypes: true }); } catch (_) { continue; }
+    for (const f of ents) {
+      if (!f.isFile() || !f.name.endsWith('.jsonl')) continue;
+      if (owned[f.name.slice(0, -'.jsonl'.length)]) continue;
+      const full = path.join(root, d.name, f.name);
+      try {
+        const st = fs.statSync(full);
+        const mtimeMs = Math.round(st.mtimeMs);
+        // Akron's own runs (team workers, best-of-N candidates, chats from before the
+        // resume registry, or a second profile with its own registry) are not imports.
+        if (startedByAkron(full, mtimeMs)) continue;
+        files.push({ file: full, sizeBytes: st.size, mtimeMs });
+      } catch (_) {}
+    }
+  }
+  return files.sort((a, b) => b.mtimeMs - a.mtimeMs);
+}
+
+/**
+ * What an import would bring in, without importing: one row per session with
+ * title, folder, turns and whether Akron already has it (and whether the file
+ * changed since). `known` maps conversation id → importedFrom.mtimeMs.
+ */
+function scan({ home = claudeHome(), known = {} } = {}) {
+  const rows = [];
+  for (const f of findSessionFiles(home)) {
+    const conv = parseSession(f.file);
+    if (!conv) continue;
+    const had = Object.prototype.hasOwnProperty.call(known, conv.id) ? Number(known[conv.id]) || 0 : null;
+    rows.push({
+      id: conv.id,
+      sessionId: conv.importedFrom.sessionId,
+      title: conv.title,
+      cwd: conv.cwd,
+      turns: conv.messages.filter((m) => m.role === 'user').length,
+      updatedAt: conv.updatedAt,
+      sizeBytes: f.sizeBytes,
+      state: had === null ? 'new' : (f.mtimeMs > had ? 'changed' : 'imported'),
+    });
+  }
+  return rows;
+}
+
+/**
+ * Import every session (or only `ids`); returns the Akron conversations to save.
+ * `seen` (filled when passed) records every file checked, by file-name id and
+ * time, so files with no conversation in them stop counting as pending.
+ */
+function importSessions({ home = claudeHome(), ids = null, known = {}, seen = null } = {}) {
+  const want = Array.isArray(ids) && ids.length ? new Set(ids) : null;
+  const out = [];
+  for (const f of findSessionFiles(home)) {
+    if (seen && typeof seen === 'object') seen[convIdFor(path.basename(f.file, '.jsonl'))] = f.mtimeMs;
+    const conv = parseSession(f.file);
+    if (!conv) continue;
+    if (want && !want.has(conv.id)) continue;
+    const had = Object.prototype.hasOwnProperty.call(known, conv.id) ? Number(known[conv.id]) || 0 : null;
+    if (!want && had !== null && f.mtimeMs <= had) continue; // unchanged since the last import
+    out.push(conv);
+  }
+  return out;
+}
+
+/**
+ * Cheap check for the banner: how many session files are new or changed since
+ * the last import, from file names and times only (no parsing).
+ */
+function pendingCount({ home = claudeHome(), known = {} } = {}) {
+  let n = 0;
+  for (const f of findSessionFiles(home)) {
+    const id = convIdFor(path.basename(f.file, '.jsonl'));
+    const had = Object.prototype.hasOwnProperty.call(known, id) ? Number(known[id]) || 0 : null;
+    if (had === null || f.mtimeMs > had) n += 1;
+  }
+  return n;
+}
+
+module.exports = { claudeHome, convIdFor, parseSession, findSessionFiles, scan, importSessions, pendingCount, cleanTitle, startedByAkron, ID_PREFIX };

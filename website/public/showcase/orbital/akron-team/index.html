@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ORBITAL — Space Tourism</title>
+  <meta name="description" content="ORBITAL offers civilian orbital station stays, lunar flyby voyages, and deep-space staging aboard reusable pressurized spacecraft.">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23070b14'/%3E%3Cellipse cx='16' cy='16' rx='11' ry='5.5' transform='rotate(-26 16 16)' fill='none' stroke='%23e2e8f0' stroke-width='2'/%3E%3Ccircle cx='16' cy='16' r='3.5' fill='%237dd3fc'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <canvas id="bg-canvas" aria-hidden="true"></canvas>
+  <div class="no-webgl" hidden>
+    <p>Interactive 3D orbital view is unavailable in this browser. Displaying static deep-space backdrop.</p>
+  </div>
+
+  <header class="site-header">
+    <a class="logo" href="#hero" aria-label="ORBITAL — Back to top">
+      <svg class="logo-mark" width="28" height="28" viewBox="0 0 32 32" fill="none" aria-hidden="true" focusable="false">
+        <ellipse cx="16" cy="16" rx="13" ry="6.2" transform="rotate(-26 16 16)" stroke="currentColor" stroke-width="2" />
+        <circle cx="16" cy="16" r="3.4" fill="currentColor" />
+      </svg>
+      <span>ORBITAL</span>
+    </a>
+
+    <nav aria-label="Primary">
+      <button type="button" class="nav-toggle" aria-expanded="false" aria-controls="nav-menu" aria-label="Toggle navigation menu">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false">
+          <line x1="3" y1="6" x2="21" y2="6" />
+          <line x1="3" y1="12" x2="21" y2="12" />
+          <line x1="3" y1="18" x2="21" y2="18" />
+        </svg>
+      </button>
+      <ul id="nav-menu" class="nav-menu">
+        <li><a href="#destinations">Destinations</a></li>
+        <li><a href="#experience">Experience</a></li>
+        <li><a href="#pricing">Pricing</a></li>
+        <li><a href="#book">Book</a></li>
+      </ul>
+    </nav>
+
+    <a class="btn btn-primary" href="#book">Book a Seat</a>
+  </header>
+
+  <main id="main">
+    <section id="hero" class="section hero" data-scene="0" aria-labelledby="hero-heading">
+      <p class="eyebrow">Commercial Orbital Voyages</p>
+      <h1 id="hero-heading" class="display">Beyond the Atmosphere.</h1>
+      <p class="lead">Private orbital habitats, lunar flybys, and deep-space staging engineered for civilian explorers departing on reusable launch vehicles.</p>
+      <div class="hero-actions">
+        <a class="btn btn-primary" href="#book">Reserve Your Seat</a>
+        <a class="btn btn-ghost" href="#destinations">Explore Destinations</a>
+      </div>
+      <div class="scroll-cue" aria-hidden="true">
+        <span>Scroll to navigate</span>
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+          <path d="M4 6l4 4 4-4" />
+        </svg>
+      </div>
+    </section>
+
+    <section id="destinations" class="section" data-scene="1" aria-labelledby="destinations-heading">
+      <h2 id="destinations-heading" class="reveal">Destinations</h2>
+      <p class="section-intro reveal">Three flight profiles spanning low Earth orbit, cislunar space, and high-altitude staging corridors.</p>
+      <div class="card-grid">
+        <article class="card glass reveal">
+          <svg class="card-icon" width="36" height="36" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true" focusable="false">
+            <circle cx="18" cy="18" r="7" />
+            <ellipse cx="18" cy="18" rx="15" ry="6.5" transform="rotate(-22 18 18)" />
+            <circle cx="29" cy="13.5" r="2" fill="currentColor" stroke="none" />
+          </svg>
+          <h3>Low Orbit Station</h3>
+          <p>Dock with our rotating cupola habitat for sixteen sunrises each day, guided microgravity sessions, and unobstructed continental views.</p>
+          <ul class="card-meta">
+            <li><span class="meta-label">Duration</span> <span class="meta-value">4 Days</span></li>
+            <li><span class="meta-label">Altitude</span> <span class="meta-value">420 km</span></li>
+          </ul>
+        </article>
+
+        <article class="card glass reveal">
+          <svg class="card-icon" width="36" height="36" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true" focusable="false">
+            <path d="M22.5 8.5a10 10 0 1 0 5 17.3A8 8 0 1 1 22.5 8.5Z" />
+            <path d="M5 27c5.5-9 17-15 26-14" stroke-dasharray="2.5 3" />
+            <circle cx="30" cy="13" r="2" fill="currentColor" stroke="none" />
+          </svg>
+          <h3>Lunar Flyby</h3>
+          <p>Ride a free-return trajectory around the lunar far side, witnessing Earthrise above cratered maria from a radiation-shielded cabin.</p>
+          <ul class="card-meta">
+            <li><span class="meta-label">Duration</span> <span class="meta-value">7 Days</span></li>
+            <li><span class="meta-label">Altitude</span> <span class="meta-value">384,400 km</span></li>
+          </ul>
+        </article>
+
+        <article class="card glass reveal">
+          <svg class="card-icon" width="36" height="36" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true" focusable="false">
+            <circle cx="18" cy="18" r="8.5" />
+            <path d="M11.5 14.5c4.2 1.8 8.8 1.8 13 0" />
+            <path d="M11.8 22c3.8-1.5 8.6-1.5 12.4 0" />
+            <circle cx="29.5" cy="9" r="2.2" fill="currentColor" stroke="none" />
+          </svg>
+          <h3>Mars Gateway</h3>
+          <p>Join deep-space shakedown flights at our high-orbit transfer depot, testing closed-loop life support along the interplanetary corridor.</p>
+          <ul class="card-meta">
+            <li><span class="meta-label">Duration</span> <span class="meta-value">14 Days</span></li>
+            <li><span class="meta-label">Altitude</span> <span class="meta-value">1,500,000 km</span></li>
+          </ul>
+        </article>
+      </div>
+    </section>
+
+    <section id="experience" class="section" data-scene="2" aria-labelledby="experience-heading">
+      <h2 id="experience-heading" class="reveal">The Experience</h2>
+      <p class="section-intro reveal">Every voyage follows a structured four-phase flight syllabus led by veteran mission commanders.</p>
+      <ol class="timeline">
+        <li class="timeline-item glass reveal">
+          <span class="timeline-step" aria-hidden="true">01</span>
+          <h3>Training</h3>
+          <p>Complete centrifuge conditioning, cabin emergency drills, and custom pressure-suit fitting at our coastal flight readiness campus.</p>
+        </li>
+        <li class="timeline-item glass reveal">
+          <span class="timeline-step" aria-hidden="true">02</span>
+          <h3>Launch</h3>
+          <p>Ascend aboard a reusable two-stage vehicle reaching orbital insertion in under nine minutes with live cockpit telemetry at every seat.</p>
+        </li>
+        <li class="timeline-item glass reveal">
+          <span class="timeline-step" aria-hidden="true">03</span>
+          <h3>Zero-G</h3>
+          <p>Unbuckle inside the panoramic observation deck for weightless movement, astrophotography, and chef-prepared orbital dining.</p>
+        </li>
+        <li class="timeline-item glass reveal">
+          <span class="timeline-step" aria-hidden="true">04</span>
+          <h3>Return</h3>
+          <p>Execute a guided atmospheric reentry and precision propulsive touchdown, followed by medical debrief and flight wings presentation.</p>
+        </li>
+      </ol>
+    </section>
+
+    <section id="pricing" class="section" data-scene="3" aria-labelledby="pricing-heading">
+      <h2 id="pricing-heading" class="reveal">Pricing</h2>
+      <p class="section-intro reveal">Transparent all-inclusive manifests covering flight training, custom suit tailoring, and orbital insurance.</p>
+      <div class="pricing-grid">
+        <article class="price-card glass reveal">
+          <h3>Suborbital</h3>
+          <p class="price">$250k</p>
+          <ul>
+            <li>2-day preflight readiness program</li>
+            <li>90-minute arc above the Karman line</li>
+            <li>Dedicated panoramic window berth</li>
+            <li>Tailored pressurized flight suit</li>
+          </ul>
+          <a class="btn btn-ghost" href="#book" data-tier="suborbital">Select Suborbital</a>
+        </article>
+
+        <article class="price-card glass featured reveal">
+          <h3>Orbital</h3>
+          <p class="price">$1.2M</p>
+          <ul>
+            <li>4-day Low Orbit Station residency</li>
+            <li>Full centrifuge and microgravity syllabus</li>
+            <li>Private sleeping cabin and cupola access</li>
+            <li>High-bandwidth Earth downlink</li>
+          </ul>
+          <a class="btn btn-primary" href="#book" data-tier="orbital">Select Orbital</a>
+        </article>
+
+        <article class="price-card glass reveal">
+          <h3>Lunar</h3>
+          <p class="price">$8.5M</p>
+          <ul>
+            <li>7-day free-return lunar flyby mission</li>
+            <li>Radiation-shielded deep-space suite</li>
+            <li>Dedicated flight surgeon and crew lead</li>
+            <li>Private mission cinema and telemetry log</li>
+          </ul>
+          <a class="btn btn-ghost" href="#book" data-tier="lunar">Select Lunar</a>
+        </article>
+      </div>
+    </section>
+
+    <section id="book" class="section" data-scene="4" aria-labelledby="book-heading">
+      <h2 id="book-heading" class="reveal">Book a Seat</h2>
+      <p class="section-intro reveal">Submit your preferred mission tier and departure window to preview an orbital manifest reservation.</p>
+
+      <form id="booking-form" class="glass reveal" novalidate>
+        <div class="field">
+          <label for="name">Full name</label>
+          <input id="name" name="name" type="text" required autocomplete="name" placeholder="Ada Lovelace" aria-describedby="name-error">
+          <p class="field-error" id="name-error" aria-live="polite"></p>
+        </div>
+
+        <div class="field">
+          <label for="email">Email address</label>
+          <input id="email" name="email" type="email" required autocomplete="email" placeholder="ada@example.com" aria-describedby="email-error">
+          <p class="field-error" id="email-error" aria-live="polite"></p>
+        </div>
+
+        <div class="field">
+          <label for="phone">Phone number (optional)</label>
+          <input id="phone" name="phone" type="tel" autocomplete="tel" placeholder="+1 555 014 2026" aria-describedby="phone-error">
+          <p class="field-error" id="phone-error" aria-live="polite"></p>
+        </div>
+
+        <div class="field">
+          <label for="tier">Mission tier</label>
+          <select id="tier" name="tier" required aria-describedby="tier-error">
+            <option value="">Select a mission tier</option>
+            <option value="suborbital">Suborbital — $250k</option>
+            <option value="orbital">Orbital — $1.2M</option>
+            <option value="lunar">Lunar — $8.5M</option>
+          </select>
+          <p class="field-error" id="tier-error" aria-live="polite"></p>
+        </div>
+
+        <div class="field">
+          <label for="date">Preferred launch date</label>
+          <input id="date" name="date" type="date" required aria-describedby="date-error">
+          <p class="field-error" id="date-error" aria-live="polite"></p>
+        </div>
+
+        <div class="field">
+          <label for="passengers">Passengers (1–4)</label>
+          <input id="passengers" name="passengers" type="number" min="1" max="4" step="1" value="1" required aria-describedby="passengers-error">
+          <p class="field-error" id="passengers-error" aria-live="polite"></p>
+        </div>
+
+        <div class="field field-checkbox">
+          <input id="consent" name="consent" type="checkbox" required aria-describedby="consent-error">
+          <label for="consent">I understand ORBITAL is a fictional concept and consent to this local reservation preview.</label>
+          <p class="field-error" id="consent-error" aria-live="polite"></p>
+        </div>
+
+        <button type="submit" class="btn btn-primary">Request Manifest Slot</button>
+        <div id="form-status" class="form-status" role="status" aria-live="polite"></div>
+      </form>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <p>&copy; 2026 ORBITAL. All rights reserved.</p>
+    <p>ORBITAL is a fictional space-tourism brand created for demonstration purposes; no real flights or reservations are offered.</p>
+  </footer>
+
+  <script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js"}}</script>
+  <script type="module" src="main.js"></script>
+</body>
+</html>

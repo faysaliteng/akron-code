@@ -1,0 +1,468 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Akron Code: A Local-First, Multi-Provider Agentic Development Environment — Akronlogic Research</title>
+<meta name="description" content="Technical report describing the architecture of Akron Code: a provider gate and failover chain over official subscription CLIs and API keys, Swarm orchestration in git worktrees, never-unfinished continuation, crash-proof replies, a verified-completion gate, and a network policy with no telemetry.">
+<link rel="canonical" href="https://akroncode.dev/research.html">
+<meta name="theme-color" content="#0b0c0b" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#fbfbf9" media="(prefers-color-scheme: light)">
+<meta name="color-scheme" content="dark light">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Akron Code">
+<meta property="og:title" content="Akron Code: A Local-First, Multi-Provider Agentic Development Environment with Verified Completion and Failure-Tolerant Generation">
+<meta property="og:description" content="Technical report describing the architecture of Akron Code: a provider gate and failover chain over official subscription CLIs and API keys, Swarm orchestration in git worktrees, never-unfinished continuation, crash-proof replies, a verified-completion gate, and a network policy with no telemetry.">
+<meta property="og:url" content="https://akroncode.dev/research.html">
+<meta property="og:image" content="https://akroncode.dev/assets/og-image.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Akron Code — one desktop coding agent for every AI subscription you already pay for">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Akron Code: A Local-First, Multi-Provider Agentic Development Environment with Verified Completion and Failure-Tolerant Generation">
+<meta name="twitter:description" content="Technical report describing the architecture of Akron Code: a provider gate and failover chain over official subscription CLIs and API keys, Swarm orchestration in git worktrees, never-unfinished continuation, crash-proof replies, a verified-completion gate, and a network policy with no telemetry.">
+<meta name="twitter:image" content="https://akroncode.dev/assets/og-image.png">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" href="/assets/logo-mark.svg" type="image/svg+xml">
+<link rel="icon" href="/assets/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+<link rel="manifest" href="/site.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,400..700&amp;family=JetBrains+Mono:wght@400;500;700&amp;display=swap">
+<script src="/assets/theme.js?v=5e7d8b6e86"></script>
+<link rel="stylesheet" href="/assets/site.css?v=74aedf0d1d">
+<script src="/assets/site.js?v=f343a20a75" defer></script>
+<script src="/assets/intercom.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+<header class="site-header">
+  <div class="container nav">
+    <a class="brand" href="/" aria-label="Akron Code home">
+      <img src="/assets/logo-mark-tight.svg" alt="" width="34" height="34">
+      <span class="wm">Akron <b>Code</b><i aria-hidden="true">_</i></span>
+    </a>
+    <nav aria-label="Main">
+      <ul class="nav-links" id="nav-links">
+        <li><a href="/#product">Product</a></li>
+        <li><a href="/teammates.html">Teammates</a></li>
+        <li><a href="/pricing.html">Pricing</a></li>
+        <li><a href="/research.html" aria-current="page">Research</a></li>
+        <li><a href="/showcase.html">Showcase</a></li>
+        <li><a href="/guide.html">Guide</a></li>
+        <li><a class="nav-ext" href="/readme" rel="noopener">Docs</a></li>
+        <li><a class="nav-ext" href="/changelog" rel="noopener">Changelog</a></li>
+        <li class="nav-mobile"><a href="/signin">Sign in</a></li>
+        <li class="nav-mobile"><a href="/signup?plan=monthly">Start free trial</a></li>
+      </ul>
+    </nav>
+    <div class="nav-cta">
+      <button class="theme-toggle" type="button" aria-label="Switch theme"><svg class="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2.5 12h2M19.5 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg><svg class="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg></button>
+      <a class="nav-signin" href="/signin">Sign in</a>
+      <a class="btn btn-secondary btn-sm" href="/signup?plan=monthly">Start free trial</a>
+      <a class="btn btn-primary btn-sm" href="/download">Download</a>
+      <button class="menu-toggle" type="button" aria-label="Menu" aria-expanded="false" aria-controls="nav-links"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4 8h16M4 16h16"/></svg></button>
+    </div>
+  </div>
+</header>
+<main id="main">
+<div class="container">
+<article class="paper" aria-labelledby="paper-title">
+  <header class="paper-head">
+    <p class="venue">Akronlogic Research · Technical report · December 2026</p>
+    <h1 id="paper-title">Akron Code: A Local-First, Multi-Provider Agentic Development Environment with Verified Completion and Failure-Tolerant Generation</h1>
+    <p class="authors">Akronlogic Research</p>
+    <p class="affil">Akronlogic · <a href="https://akronlogic.com" rel="noopener">akronlogic.com</a> · hello@akroncode.dev</p>
+    <div class="paper-actions">
+      <button class="btn btn-primary btn-sm" type="button" data-print>Download PDF</button>
+      <a class="btn btn-ghost btn-sm" href="/readme" rel="noopener">Source code</a>
+    </div>
+  </header>
+
+  <section class="abstract" aria-labelledby="abs">
+    <h2 id="abs">Abstract</h2>
+    <p>Developers increasingly hold several paid subscriptions to large language model (LLM) services, yet agentic coding tools are typically bound to one vendor, one quota and one interface. We describe Akron Code, a desktop agentic development environment that runs the vendors' <em>official</em> command-line clients side by side with API-key and local models behind a single agent loop. A process-wide <em>provider gate</em> tracks cooldowns, dead credentials and concurrency so that a failover chain can move work between providers and accounts. On top of this layer we build four reliability mechanisms: (i) <em>never-unfinished continuation</em>, which carries the partial text of a reply that failed mid-stream to the next healthy model with a continuation instruction; (ii) <em>crash-proof replies</em>, which snapshot in-flight output once per second and recover it after a crash; (iii) a <em>verified-completion gate</em>, which runs a project's own checks after a code-changing turn and returns only the problems located in the files that turn changed; and (iv) a focus guard and name-based clicking for desktop computer use. A supervisor-led <em>Swarm</em> runs parallel workers in isolated git worktrees under token and time budgets. A declarative network policy lists every outbound connection the application itself makes; the product contains no telemetry. We report engineering validations — an automated test suite (661 passing tests), a physical end-to-end robot that drives the installed application, and targeted physical tests — and state plainly that these are not benchmarks. Benchmarking against SWE-bench-style task sets is future work.</p>
+  </section>
+  <p class="keywords"><b>Keywords:</b> agentic software engineering, LLM orchestration, failover, fault tolerance, tool use, multi-agent systems, Model Context Protocol, privacy.</p>
+
+  <nav class="toc" aria-label="Contents">
+    <b>Contents</b>
+    <ol>
+      <li><a href="#s1">Introduction</a></li>
+      <li><a href="#s2">Related work</a></li>
+      <li><a href="#s3">System architecture</a></li>
+      <li><a href="#s4">Swarm orchestration</a></li>
+      <li><a href="#s5">Reliability mechanisms</a></li>
+      <li><a href="#s6">Privacy and security</a></li>
+      <li><a href="#s7">Evaluation</a></li>
+      <li><a href="#s8">Limitations</a></li>
+      <li><a href="#s9">Future work</a></li>
+      <li><a href="#refs">References</a></li>
+    </ol>
+  </nav>
+
+  <h2 id="s1">1. Introduction</h2>
+  <p>LLM-based coding agents follow a now-familiar pattern: a model reasons about a task, calls tools such as file editors and shells, observes the results and repeats until it decides it is done — the interleaving of reasoning and acting popularised by ReAct [5] and the tool-use capabilities studied in Toolformer [6]. Commercial tools built on this pattern differ in surface (terminal, editor fork, editor extension) but share an assumption: the user brings one vendor relationship, and the tool spends that vendor's quota.</p>
+  <p>In practice, many professional developers pay for more than one service — for example a Claude plan, a ChatGPT plan that includes Codex, a Google plan with Gemini, and a GitHub Copilot seat. Each comes with its own client, its own rate limits and its own failure modes. When one quota runs out mid-task, the user switches windows and re-explains the context by hand. Agents also fail in quieter ways: a reply stops in the middle of a sentence when a provider errors out, an application crash discards the output of a long turn, or an agent reports "done" while the code it wrote no longer type-checks.</p>
+  <p>Akron Code is our attempt to treat these as systems problems. It is a desktop application for macOS, Windows and Linux that (a) uses the subscriptions a developer already pays for through each vendor's official CLI, rather than by extracting or replaying credentials; (b) places those CLIs, API-key providers and local models behind one agent loop with a shared view of provider health; and (c) adds mechanisms that make the agent's output harder to lose and harder to overstate. This report describes the architecture (§3), multi-agent orchestration (§4), the reliability mechanisms (§5) and the privacy design (§6). We then report what we have actually validated (§7) and what we have not (§8).</p>
+  <p>Our contributions are engineering contributions, not new learning algorithms: a provider gate with account-level cooldowns over heterogeneous transports; a continuation protocol that turns a mid-stream provider failure into a seamless hand-off; a completion gate scoped to the agent's own changes; and a privacy model in which every application-initiated connection is enumerated and individually switchable.</p>
+
+  <h2 id="s2">2. Related work</h2>
+  <p><b>Terminal agents.</b> Claude Code [7] is Anthropic's agentic coding tool that runs in the terminal, reads and edits a repository, runs commands, supports sub-agents and connects to external tools through the Model Context Protocol (MCP) [1]. OpenAI's Codex CLI [8] is an open-source terminal agent that edits and executes code locally, with configurable approval and sandboxing. Both are first-party clients for a single vendor's models and accounts. Akron Code does not replace them; it runs them as managed subprocesses and adds a multi-provider layer around them.</p>
+  <p><b>Editor-integrated assistants.</b> Cursor [9] is an AI-first code editor derived from Visual Studio Code that offers multi-model chat, agent workflows and a specialised tab-completion model. GitHub Copilot [10] provides completions, chat and agent capabilities inside editors such as Visual Studio Code. These tools benefit from the VS Code extension ecosystem, which Akron Code deliberately does not host (§8).</p>
+  <p><b>Protocols.</b> The Language Server Protocol (LSP) [2] and Debug Adapter Protocol (DAP) [3] decouple editors from language tooling; Akron's IDE consumes both. MCP [1] standardises how applications expose tools and context to models; Akron acts as an MCP client for third-party servers and as a local MCP server for the CLIs it hosts (§3.4).</p>
+  <p><b>Evaluation.</b> SWE-bench [4] evaluates whether models can resolve real GitHub issues and has become a common reference for coding agents. We have not yet evaluated Akron Code on SWE-bench or a comparable suite; §7 is explicit about this.</p>
+  <p><b>Retrieval.</b> Akron's offline codebase search fuses lexical BM25 ranking [12] with vector similarity using Reciprocal Rank Fusion [13]; its tab completion uses fill-in-the-middle (FIM) prompting [14] against a local or cloud model chosen by the user.</p>
+
+  <h2 id="s3">3. System architecture</h2>
+  <p>Akron Code is an Electron application. The renderer (React, the Monaco editor, xterm.js) talks to a hardened main process over a preload bridge. The main process hosts the agent loop, the model router, the provider gate, transport adapters, the tool runtime, the Swarm orchestrator, MCP clients, the secret store and the network policy. Figure 1 summarises the components.</p>
+
+  <figure>
+    <div class="fig-box">
+      <svg class="fig" viewBox="0 0 760 430" role="img" aria-labelledby="f1t f1d">
+        <title id="f1t">Figure 1: Akron Code architecture</title>
+        <desc id="f1d">The renderer connects to the hardened main process. The agent loop uses a model router and provider gate, which dispatch to official CLI subprocesses, direct API transports and local models. The agent loop also calls the tool runtime, which reaches the IDE snapshot, Computer Use, the Browser Bot and MCP servers. CLIs reach Akron tools through a local token-protected MCP bridge. A network policy and secret store sit underneath.</desc>
+        <defs>
+          <marker id="ah1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="arrow" d="M0 0L10 5L0 10z"/></marker>
+          <marker id="ah1a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="aarrow" d="M0 0L10 5L0 10z"/></marker>
+        </defs>
+        <rect class="box" x="20" y="16" width="720" height="50" rx="10"/>
+        <text x="380" y="38" text-anchor="middle" font-size="14" font-weight="600">Renderer — chat, Monaco IDE, xterm.js terminal, Mission Control, studios</text>
+        <text x="380" y="56" text-anchor="middle" font-size="11.5" class="muted">pushes the live IDE snapshot (terminal + debugger state)</text>
+        <path class="line" d="M380 66v24" marker-end="url(#ah1)" marker-start="url(#ah1)"/>
+        <rect class="box2" x="20" y="92" width="720" height="320" rx="12"/>
+        <text x="36" y="114" font-size="12" class="muted">Electron main process (fuses, ASAR integrity)</text>
+        <rect class="acc" x="40" y="126" width="200" height="56" rx="9"/>
+        <text x="140" y="150" text-anchor="middle" font-size="13.5" font-weight="600">Agent loop</text>
+        <text x="140" y="168" text-anchor="middle" font-size="11" class="muted">plan / build · permissions</text>
+        <rect class="box" x="280" y="126" width="200" height="56" rx="9"/>
+        <text x="380" y="150" text-anchor="middle" font-size="13.5" font-weight="600">Router (Auto)</text>
+        <text x="380" y="168" text-anchor="middle" font-size="11" class="muted">tier by request</text>
+        <rect class="acc" x="520" y="126" width="200" height="56" rx="9"/>
+        <text x="620" y="150" text-anchor="middle" font-size="13.5" font-weight="600">Provider gate</text>
+        <text x="620" y="168" text-anchor="middle" font-size="11" class="muted">cooldown · dead · capacity</text>
+        <path class="line" d="M240 154h38" marker-end="url(#ah1)"/>
+        <path class="line" d="M480 154h38" marker-end="url(#ah1)"/>
+        <rect class="box" x="520" y="206" width="200" height="44" rx="8"/>
+        <text x="620" y="226" text-anchor="middle" font-size="12.5" font-weight="600">Official CLIs (subprocess)</text>
+        <text x="620" y="242" text-anchor="middle" font-size="10" class="muted mono">claude · codex · agy · grok …</text>
+        <rect class="box" x="520" y="258" width="200" height="34" rx="8"/>
+        <text x="620" y="280" text-anchor="middle" font-size="12.5">API keys (HTTPS)</text>
+        <rect class="box" x="520" y="300" width="200" height="34" rx="8"/>
+        <text x="620" y="322" text-anchor="middle" font-size="12.5">Local models (Ollama, LM Studio)</text>
+        <path class="line" d="M620 182v22" marker-end="url(#ah1)"/>
+        <path class="line" d="M508 182v134h10" />
+        <path class="line" d="M508 275h10" marker-end="url(#ah1)"/>
+        <path class="line" d="M508 317h10" marker-end="url(#ah1)"/>
+        <path class="line" d="M508 228h10" marker-end="url(#ah1)"/>
+        <rect class="box" x="40" y="206" width="200" height="56" rx="9"/>
+        <text x="140" y="230" text-anchor="middle" font-size="13.5" font-weight="600">Tool runtime</text>
+        <text x="140" y="248" text-anchor="middle" font-size="11" class="muted">sandbox · loop guard · audit</text>
+        <path class="line" d="M140 182v22" marker-end="url(#ah1)"/>
+        <rect class="box" x="40" y="282" width="94" height="40" rx="7"/>
+        <text x="87" y="306" text-anchor="middle" font-size="11.5">IdeState</text>
+        <rect class="box" x="146" y="282" width="94" height="40" rx="7"/>
+        <text x="193" y="300" text-anchor="middle" font-size="11.5">Computer</text>
+        <text x="193" y="314" text-anchor="middle" font-size="11.5">Use</text>
+        <rect class="box" x="40" y="330" width="94" height="40" rx="7"/>
+        <text x="87" y="354" text-anchor="middle" font-size="11.5">Browser Bot</text>
+        <rect class="box" x="146" y="330" width="94" height="40" rx="7"/>
+        <text x="193" y="354" text-anchor="middle" font-size="11.5">MCP clients</text>
+        <path class="line" d="M140 262v18" marker-end="url(#ah1)"/>
+        <rect class="acc" x="280" y="214" width="200" height="56" rx="9"/>
+        <text x="380" y="237" text-anchor="middle" font-size="12.5" font-weight="600">Local "akron" MCP bridge</text>
+        <text x="380" y="255" text-anchor="middle" font-size="10.5" class="muted">127.0.0.1 · token · allowlist</text>
+        <path class="aline dash" d="M518 230H482" marker-end="url(#ah1a)"/>
+        <path class="aline dash" d="M280 242H242" marker-end="url(#ah1a)"/>
+        <rect class="box" x="280" y="292" width="200" height="34" rx="8"/>
+        <text x="380" y="314" text-anchor="middle" font-size="12">Swarm orchestrator · worktrees</text>
+        <rect class="box" x="280" y="336" width="200" height="34" rx="8"/>
+        <text x="380" y="358" text-anchor="middle" font-size="12">Live-run snapshots · recovery</text>
+        <rect class="box" x="40" y="380" width="680" height="24" rx="6"/>
+        <text x="380" y="397" text-anchor="middle" font-size="11.5" class="muted">Network policy (every outbound host listed, switchable, Local-only) · Secret store (AES-256-GCM) · no telemetry</text>
+      </svg>
+    </div>
+    <figcaption><b>Figure 1.</b> Component view. Solid arrows: control and data flow. Dashed accent arrows: a hosted CLI calling back into Akron's own tools through the local MCP bridge.</figcaption>
+  </figure>
+
+  <h3>3.1 Provider gate and failover chain</h3>
+  <p>Every model the user may run is a <em>row</em> in an ordered pool. Before the gate existed, each caller — the main turn, a sub-agent, each Swarm worker — kept its own failover index and rediscovered the same rate limit independently. The provider gate is a single process-wide module that answers "which rows are usable now" for every caller. It keeps three kinds of state:</p>
+  <ul>
+    <li><b>Cooldown.</b> A row that returned HTTP 429 is skipped by every caller until the provider's reset time, or an exponential back-off estimate when none is given.</li>
+    <li><b>Dead.</b> A row whose gateway disowned the model (404) or rejected the credential (401/403) is skipped for a period instead of ending the turn while healthy rows remain.</li>
+    <li><b>Capacity.</b> A row may declare a maximum concurrency; failover prefers a free row over queuing on a busy one, which spreads parallel workers across providers.</li>
+  </ul>
+  <p>Some vendors meter usage per <em>account</em> rather than per model. An out-of-credit or not-signed-in signal therefore cools every row on that account, and for one vendor whose quota is shared per model family the cooldown is scoped to that family so that other families on the same login remain usable. The chain itself (<code>chatWithFailover</code>) walks the gate's ordering in rounds; rows cooled during a round are skipped within the same round. The gate is a pure module with no Electron dependency and is unit-tested in plain Node.</p>
+
+  <h3>3.2 Subscription CLIs versus API keys</h3>
+  <p>Akron supports two credential models and keeps them strictly apart. <b>Subscriptions</b> (Claude, ChatGPT/Codex, Gemini/Antigravity, Grok, Kimi, Copilot, Cursor) run only through the vendor's official CLI binary, signed in with the vendor's own login command. Akron spawns the CLI as a managed child process in its headless JSON/NDJSON streaming mode and normalises the event stream into its chat model. Akron never reads, copies or replays the tokens these CLIs hold. <b>API keys</b> that the user pastes (DeepSeek, Z.ai, OpenAI-compatible routers, media providers) are sent only to that vendor's public API over HTTPS. Local servers (Ollama, LM Studio, vLLM) are discovered on the loopback interface.</p>
+  <p>Runtimes are bundled per platform and copied into the application's data folder before they run, so the signed application bundle is never modified; updates are checked against vendor feeds and the previous version is kept for rollback. Spawning a process per message has a latency cost, which three measures reduce: sign-in checks are cached and run in parallel; a turn ends on the model's final-answer event rather than on process exit; and warm workers are kept for ten minutes, with a pre-warm started on the user's first keystroke. In our measurements on one development machine (§7.3), a trivial prompt went from 37 s – 2 min to roughly 3 – 8 s after these changes.</p>
+
+  <h3>3.3 Agent loop</h3>
+  <p>The agent loop is a conventional reason–act loop [5]: the model emits text and tool calls, the tool runtime executes them under the active permission mode (Auto, Manual, Accept edits, Plan, Bypass), and results are appended to the context. Plan mode is a phase machine: the model explores read-only and its plan is shown on an approval card; approval restores the previous mode and proceeds. A loop guard trips a circuit breaker on repeated identical tool calls, and an OS-level sandbox blocks destructive commands and credential-file access. The <b>Auto</b> router classifies each request: explicit short-answer requests and simple questions stay on a fast tier, while multi-step work and retries go to a planner tier; a health check excludes cooled and signed-out rows before selection.</p>
+
+  <h3>3.4 Tool bridge</h3>
+  <p>A hosted CLI has its own tool set and cannot call Akron's tools directly. Akron therefore exposes a local MCP server named <code>akron</code> that the CLIs are configured to use. It listens only on the loopback interface, requires a per-session token, and serves an allowlist: the browser bot, the in-app browser, Computer Use (only after the user has granted it), long-term memory, media generation, custom tools and <code>IdeState</code> — but no shell or file tools, which the CLIs already have under their own permission systems. Because a headless CLI cannot display its own permission prompts, the CLI pre-allows the bridge and Akron shows its own approval card for each sensitive call.</p>
+
+  <h3>3.5 IDE snapshot and <code>IdeState</code></h3>
+  <p>The IDE's renderer pushes a live snapshot to the main process: the integrated terminal's tabs and recent output, finished commands with exit codes (from shell integration), and debugger state — session, paused file and line, call stack, variables, watches, breakpoints and debug console. The snapshot is held in memory only. A read-only <code>IdeState</code> tool returns it on demand, and each IDE turn automatically carries a just-failed command or a paused debugger location. This lets a user ask "what error did I just get?" without pasting output, and it works for CLI models through the bridge.</p>
+
+  <h2 id="s4">4. Swarm orchestration</h2>
+  <p>For tasks that decompose into independent parts, Akron runs a supervisor-led <em>Swarm</em> (Figure 2). The supervisor — chosen from the frontier models available at that moment unless the user pins one — reads the goal and emits a plan of subtasks, each tagged with a complexity tier and, optionally, a tool scope. The host routes each subtask to a model tier that fits it (small models for mechanical work, frontier models for critical work), so workers typically run on different models and often on different vendors.</p>
+  <p><b>Isolation.</b> Writing workers run concurrently in separate git worktrees [15]. After the workers finish, their branches are reconciled into the main working tree before the supervisor reviews the result; by default the merged changes are left uncommitted for the user, and auto-commit is opt-in. Workers that need the physical screen (Computer Use) take turns, since two agents typing into the same desktop interfere with each other; other workers continue alongside.</p>
+  <p><b>Tool scopes.</b> A subtask may carry a short list of capability groups, MCP servers or exact tool names (e.g. <code>["read","web"]</code> for research, <code>["read","edit","shell"]</code> for implementation). A tagged worker is advertised only that surface plus a small read-only core, which reduces prompt size and limits what a worker can do.</p>
+  <p><b>Budgets.</b> Each run may carry a token budget and a time budget. Reaching the token budget stops new workers from starting; reaching the time budget also aborts running workers. Finished work is kept, unstarted tasks are reported as stopped, and the final answer states why the Swarm ended early.</p>
+  <p><b>Subscription models.</b> CLI-hosted models cannot invoke Akron's Swarm tool. With Swarm enabled they may instead reply with a structured plan block, which Akron executes; Akron also starts a Swarm itself for explicitly parallel or large multi-part requests, and otherwise leaves small tasks to a single model.</p>
+
+  <figure>
+    <div class="fig-box">
+      <svg class="fig" viewBox="0 0 760 300" role="img" aria-labelledby="f3t f3d">
+        <title id="f3t">Figure 2: Swarm orchestration</title>
+        <desc id="f3d">A supervisor plans subtasks with tiers and tool scopes. Workers run in parallel on different models in separate git worktrees. Their branches are reconciled into the working tree, the supervisor reviews, and the verified-completion gate checks changed files. A budget monitor can stop new or running workers.</desc>
+        <defs><marker id="ah3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="arrow" d="M0 0L10 5L0 10z"/></marker></defs>
+        <rect class="acc" x="20" y="118" width="130" height="64" rx="10"/>
+        <text x="85" y="145" text-anchor="middle" font-size="13.5" font-weight="600">Supervisor</text>
+        <text x="85" y="163" text-anchor="middle" font-size="11" class="muted">plan · tiers · scopes</text>
+        <rect class="box" x="196" y="30" width="218" height="56" rx="9"/>
+        <text x="305" y="53" text-anchor="middle" font-size="12.5" font-weight="600">Worker A · light tier</text>
+        <text x="305" y="71" text-anchor="middle" font-size="10" class="muted mono">.worktrees/a · read, edit</text>
+        <rect class="box" x="196" y="122" width="218" height="56" rx="9"/>
+        <text x="305" y="145" text-anchor="middle" font-size="12.5" font-weight="600">Worker B · heavy tier</text>
+        <text x="305" y="163" text-anchor="middle" font-size="10" class="muted mono">.worktrees/b · read, edit, shell</text>
+        <rect class="box" x="196" y="214" width="218" height="56" rx="9"/>
+        <text x="305" y="237" text-anchor="middle" font-size="12.5" font-weight="600">Worker C · research</text>
+        <text x="305" y="255" text-anchor="middle" font-size="10" class="muted mono">read-only · read, web</text>
+        <path class="line" d="M150 140 194 66" marker-end="url(#ah3)"/>
+        <path class="line" d="M150 150h44" marker-end="url(#ah3)"/>
+        <path class="line" d="M150 160 194 234" marker-end="url(#ah3)"/>
+        <rect class="box" x="460" y="122" width="120" height="56" rx="9"/>
+        <text x="520" y="145" text-anchor="middle" font-size="12.5" font-weight="600">Reconcile</text>
+        <text x="520" y="163" text-anchor="middle" font-size="10.5" class="muted">merge worktrees</text>
+        <path class="line" d="M414 66 458 138" marker-end="url(#ah3)"/>
+        <path class="line" d="M414 150h44" marker-end="url(#ah3)"/>
+        <path class="line" d="M414 234 458 162" marker-end="url(#ah3)"/>
+        <rect class="acc" x="620" y="96" width="120" height="44" rx="9"/>
+        <text x="680" y="123" text-anchor="middle" font-size="12.5" font-weight="600">Review</text>
+        <rect class="acc" x="620" y="160" width="120" height="44" rx="9"/>
+        <text x="680" y="181" text-anchor="middle" font-size="12" font-weight="600">Verify gate</text>
+        <text x="680" y="196" text-anchor="middle" font-size="10" class="muted">changed files</text>
+        <path class="line" d="M580 140 618 122" marker-end="url(#ah3)"/>
+        <path class="line" d="M680 140v18" marker-end="url(#ah3)"/>
+        <rect class="box2" x="210" y="282" width="370" height="14" rx="4"/>
+        <text x="395" y="293" text-anchor="middle" font-size="10" class="muted">budget monitor: tokens → no new workers · time → abort running workers</text>
+      </svg>
+    </div>
+    <figcaption><b>Figure 2.</b> Swarm run. Workers run concurrently on models chosen per tier; branches are reconciled before the supervisor's review; the completion gate (§5.3) then checks the files the run changed.</figcaption>
+  </figure>
+
+  <h2 id="s5">5. Reliability mechanisms</h2>
+
+  <h3>5.1 Never-unfinished continuation</h3>
+  <p><b>Problem.</b> Providers fail in the middle of streamed replies: a quota or credit error arrives as an error event after several hundred tokens, a stream stalls, or a CLI hits a usage limit after printing output. Two naive behaviours are both wrong. Committing the partial text produces an answer that ends mid-sentence. Restarting the request on the next model produces a second, different answer after the first one was already displayed, often duplicating paragraphs.</p>
+  <p><b>Mechanism.</b> When the HTTP adapter detects a mid-stream failure with partial prose and no pending tool calls, it raises a transient error carrying the text streamed so far. The failover chain appends that text to a <em>carry</em> buffer and emits a notice. On the next attempt — the next healthy row, or the same row after its cooldown — the request is rewritten as the original messages followed by an assistant message containing the carry and a user message instructing the model to continue exactly from the last character: do not repeat, restart or summarise; do not mention the interruption; keep the language and formatting; close any open word, list or code block. The continuation is streamed after the text already on screen, and the final message content is <code>carry + continuation</code>. The same treatment applies to subscription CLIs that fail after producing output. Figure 3 shows the sequence.</p>
+
+  <figure>
+    <div class="fig-box">
+      <svg class="fig" viewBox="0 0 760 330" role="img" aria-labelledby="f2t f2d">
+        <title id="f2t">Figure 3: Failover with continuation</title>
+        <desc id="f2d">Sequence diagram. The user sends a prompt. Model A streams "Rivers carve valleys by " and then fails with a quota error. Akron keeps the partial text as the carry, marks model A's account as cooling down, and sends model B the original messages plus the carry as assistant text and a continue-exactly instruction. Model B streams only the remainder. The final reply equals the carry plus the continuation, identical to what the user saw.</desc>
+        <defs><marker id="ah2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="arrow" d="M0 0L10 5L0 10z"/></marker><marker id="ah2a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="aarrow" d="M0 0L10 5L0 10z"/></marker></defs>
+        <g font-size="12.5" font-weight="600">
+          <rect class="box" x="30" y="14" width="110" height="32" rx="8"/><text x="85" y="35" text-anchor="middle">User / UI</text>
+          <rect class="acc" x="220" y="14" width="150" height="32" rx="8"/><text x="295" y="35" text-anchor="middle">Failover chain</text>
+          <rect class="box" x="440" y="14" width="120" height="32" rx="8"/><text x="500" y="35" text-anchor="middle">Model A</text>
+          <rect class="box" x="610" y="14" width="120" height="32" rx="8"/><text x="670" y="35" text-anchor="middle">Model B</text>
+        </g>
+        <path class="line dash" d="M85 46v270M295 46v270M500 46v270M670 46v270"/>
+        <path class="line" d="M85 70H293" marker-end="url(#ah2)"/><text x="190" y="64" text-anchor="middle" font-size="11.5">prompt</text>
+        <path class="line" d="M295 92H498" marker-end="url(#ah2)"/><text x="397" y="86" text-anchor="middle" font-size="11.5">messages</text>
+        <path class="line" d="M500 118H87" marker-end="url(#ah2)"/><text x="292" y="112" text-anchor="middle" font-size="11.5" class="mono">"Rivers carve valleys by "</text>
+        <path class="line" d="M500 146H297" marker-end="url(#ah2)"/><text x="400" y="140" text-anchor="middle" font-size="11.5" class="err">✗ quota error mid-stream</text>
+        <rect class="acc" x="200" y="158" width="190" height="44" rx="7"/>
+        <text x="295" y="176" text-anchor="middle" font-size="11">carry = partial text</text>
+        <text x="295" y="193" text-anchor="middle" font-size="11">gate: cool A's account</text>
+        <path class="aline" d="M295 224H668" marker-end="url(#ah2a)"/><text x="482" y="218" text-anchor="middle" font-size="11">messages + [assistant: carry] + "continue exactly from its last character"</text>
+        <path class="line" d="M670 252H87" marker-end="url(#ah2)"/><text x="378" y="246" text-anchor="middle" font-size="11.5" class="mono">"slowly wearing rock away…"</text>
+        <rect class="box" x="30" y="268" width="380" height="40" rx="7"/>
+        <text x="220" y="286" text-anchor="middle" font-size="11">final = carry + continuation</text>
+        <text x="220" y="301" text-anchor="middle" font-size="11" class="muted">no restart, no duplicated text</text>
+      </svg>
+    </div>
+    <figcaption><b>Figure 3.</b> Mid-stream failure handled by continuation. The example strings are those used in the regression test (§7.1); the continuation text shown is illustrative.</figcaption>
+  </figure>
+
+  <p><b>Discussion.</b> Continuation across different models can change tone at the seam; the instruction asks the second model to keep language and formatting, and to state only facts it is sure of. Length cut-offs (the model stopped because of its output limit) are handled separately by the agent loop, first by retrying with a larger budget and then by continuation.</p>
+
+  <h3>5.2 Crash-proof replies</h3>
+  <p><b>Problem.</b> A reply being written existed only in renderer memory, and the renderer's local storage is flushed to disk lazily. A force-quit, crash or restart could therefore lose both the in-flight reply and, occasionally, the newest chat.</p>
+  <p><b>Mechanism.</b> The main process snapshots every running reply once per second to a file in the user's data directory (<code>~/.autobot/live-runs.json</code>) using atomic writes; each window owns its entries. On the next start, replies whose run is no longer alive are written into their chat with the text produced so far, an <em>Interrupted</em> note and unfinished tool steps closed, and the chat is labelled INTERRUPTED in the sidebar with a Retry action. A run that is still alive after a window reload is re-attached instead. A chat present in the local database but missing from local storage (created after the newest local chat, within two days) is restored before recovery, and the recovered chat is opened if nothing else is.</p>
+
+  <h3>5.3 Verified-completion gate</h3>
+  <p><b>Problem.</b> Agents can report success while the code they wrote no longer compiles. Running the whole project's checks is not a fix by itself: in real repositories, pre-existing errors elsewhere cause the model to wander into unrelated files.</p>
+  <p><b>Mechanism.</b> When a turn wrote code files and the model did not itself run a check after its last edit, Akron runs the project's own checks once — the <code>typecheck</code> script or <code>tsc --noEmit</code>, the <code>lint</code> script, and a syntax scan — and filters the output to lines that name one of the files changed in this turn. Only those problems are handed back to the model, which must fix them or state exactly what still fails before the turn may end. For subscription CLIs, the runner collects the paths the CLI's own tools wrote so the same filter applies. The filtering function is pure and unit-tested. The gate does not run the test suite; tests remain the agent's (and the user's) responsibility.</p>
+
+  <h3>5.4 Computer Use: focus guard and <code>ax_click</code></h3>
+  <p>Desktop control is brittle when it depends on pixel coordinates and on which window happens to be in front. Two mechanisms address this. The <b>focus guard</b> remembers the application the agent opened or activated; if a click falls inside that application's window while another application is frontmost, the target is brought back to the front first. Clicks elsewhere are untouched. <b><code>ax_click</code></b> clicks a control by name: it searches the target application's live accessibility tree immediately before the click (exact name first, then partial match, optionally filtered by role and index), brings the application forward and clicks the element's centre. It is implemented over the platform accessibility APIs (AX on macOS, UI Automation on Windows, AT-SPI on Linux) through a shared element finder. Related fixes made each synthetic key event carry and release its own modifiers, and made the tools report missing Screen Recording or Accessibility permission rather than acting on a blank capture.</p>
+
+  <h2 id="s6">6. Privacy and security</h2>
+  <p><b>Local-first data.</b> Chats, memory, settings, skills, media and keys live on the user's machine under <code>~/.autobot</code>. API keys are encrypted at rest with AES-256-GCM using a random per-install key stored with file mode 0600; builds signed with an Apple Developer ID may use the OS keychain instead. A housekeeping task removes sub-agent records, long tool outputs, Swarm runs and checkpoints older than a configurable retention period (30 days by default), and never touches chats, memory, settings or keys.</p>
+  <p><b>Network policy.</b> Every connection Akron itself initiates is declared in a registry with an identifier, group, human-readable label, destination hosts, schedule and a description of what is sent — for example, update checks (version only, every four hours), runtime and plugin updates (package names and versions), model-list refresh, the web-search and page-fetch tools, link previews, a keyless image fallback, and MCP auto-connect. Each optional entry has a switch enforced at the call site, and a <em>Local-only</em> master switch turns all optional connections off. Model providers the user configured are always allowed, since sending prompts to them is the product's purpose. Akron contains no telemetry: there is no usage analytics or crash upload. The in-app <em>Report a Problem</em> command writes a diagnostics bundle locally with keys, home-directory paths and email addresses removed, and opens a pre-filled issue that the user may choose to submit.</p>
+  <p><b>Credentials.</b> As described in §3.2, subscription tokens are handled only by vendor CLIs. Git tokens reach git only through per-command environment entries scoped to their host, never in git configuration or on a command line, and AI-generated commit messages never include secrets or <code>.env</code> files.</p>
+  <p><b>Application hardening.</b> Packaged builds flip Electron fuses [11] to disable running as Node, disable the Node inspector flags, enable ASAR integrity checking and load only from the ASAR archive, and verify a brand seal at boot. A Security &amp; Audit drawer records tool calls, outbound domains, secret redactions and quarantined prompt-injection attempts.</p>
+
+  <h2 id="s7">7. Evaluation</h2>
+  <div class="callout"><p><b>Scope of this section.</b> Everything below is an engineering validation performed by the Akron team on its own hardware: unit and integration tests, an end-to-end robot, and targeted physical tests. None of it is a benchmark, none of it was independently replicated, and none of it measures task-success rates against other tools.</p></div>
+
+  <h3>7.1 Automated tests</h3>
+  <p>The repository's test suite runs under Node's built-in test runner, in a throwaway data directory so that tests cannot touch a user's real data. On the release 1.7.4 source tree (1 December 2026) it reports:</p>
+  <div class="tbl"><table>
+    <thead><tr><th>Tests</th><th>Passed</th><th>Failed</th><th>Skipped</th><th>Suites</th><th>Wall time</th></tr></thead>
+    <tbody><tr><td>664</td><td>661</td><td>0</td><td>3</td><td>9</td><td>≈ 53 s</td></tr></tbody>
+  </table></div>
+  <p class="tcap">Table 1. Automated test results, single developer machine (Apple Silicon, macOS).</p>
+  <p>The tests include regression tests for the mechanisms above, for example a test in which a provider fails with a quota error after streaming "Rivers carve valleys by " and the next provider finishes the reply; the test asserts that the final text equals what the user saw and that no restart occurred. It fails on the code that preceded the fix.</p>
+
+  <h3>7.2 End-to-end robot</h3>
+  <p>A robot drives the <em>installed</em> application with real mouse and keyboard events through a native accessibility driver, and checks each result independently of the agent's own words: accessibility values read from other applications, files on disk, the application's local API and a screenshot per step. Scenarios: launch, new chat, Plan/Build switch, + menu, deep links, all Settings panels, split view, git clone, and — spending model tokens — a model reply containing a random token, memory add/delete (checked in the memory file), creating and running a custom tool (output 42), Computer Use on Calculator (1234 × 5678 − 19753 + 4321, checked on Calculator's own display as 6,991,220), image and video generation (checked in the media cache), and an IDE scenario in which the agent must name a failed terminal command without being told.</p>
+  <div class="tbl"><table>
+    <thead><tr><th>Date (2026)</th><th>Scope</th><th>Result</th></tr></thead>
+    <tbody>
+      <tr><td>30 Nov</td><td>All 14 scenarios that existed then (before the IDE scenario), one unattended run</td><td>14 / 14 passed</td></tr>
+      <tr><td>1 Dec</td><td>8 non-AI scenarios</td><td>8 / 8 passed</td></tr>
+      <tr><td>1 Dec</td><td>ai-reply, memory, custom-tool, computer-use, ide-terminal-agent</td><td>5 / 5 passed</td></tr>
+    </tbody>
+  </table></div>
+  <p class="tcap">Table 2. Robot runs on macOS. Image and video scenarios were not re-run on 1 December. Windows and Linux drivers do not exist yet.</p>
+
+  <h3>7.3 Targeted physical tests</h3>
+  <p>Each change below was exercised by hand in the installed application before release and the outcome checked on screen or on disk:</p>
+  <div class="tbl"><table>
+    <thead><tr><th>Mechanism</th><th>Test</th><th>Observed outcome</th></tr></thead>
+    <tbody>
+      <tr><td>Crash-proof replies</td><td>Start a ~900-word reply; <code>kill -9</code> the app after ~13 s; relaunch</td><td>Chat shows the partial essay, an Interrupted note, Copy / Fork / Retry; recovered chat opens</td></tr>
+      <tr><td>Verified completion</td><td>Ask a Claude CLI model to write an invalid line and stop</td><td>Gate caught the syntax error; the model fixed it and ran <code>node --check</code></td></tr>
+      <tr><td><code>ax_click</code></td><td>Press AllClear, Six, Multiply, Seven, Equals by name</td><td>Calculator displays 42</td></tr>
+      <tr><td>Focus guard</td><td>Place a TextEdit window over Calculator; click the 7 key</td><td>Calculator brought forward, displays 7; TextEdit received nothing</td></tr>
+      <tr><td><code>IdeState</code></td><td>"What error did I just get?" after a failing <code>npm test</code> piped through <code>tail</code></td><td>Agent named <code>ERR_MODULE_NOT_FOUND</code> and the exit code hidden by the pipe</td></tr>
+      <tr><td><code>IdeState</code> (debugger)</td><td>"Where is my debugger paused?" in a Python session</td><td>debugpy, <code>dbg.py:2</code> in <code>add</code>, <code>a=40</code>, <code>b=2</code></td></tr>
+      <tr><td>Debugger</td><td>Node breakpoint in a folder whose path contains spaces</td><td>Paused at <code>dbg.js:2</code></td></tr>
+      <tr><td>Computer Use (1.7.1)</td><td>Every Computer Use tool on Calculator, TextEdit and a Swarm run</td><td>Seven bugs found and fixed (e.g. a stuck Shift modifier, a blank capture without permission)</td></tr>
+      <tr><td>CLI latency (1.7.0)</td><td>Plain "hi" to a subscription CLI model</td><td>37 s – 2 min before; ≈ 3 – 8 s after (§3.2)</td></tr>
+    </tbody>
+  </table></div>
+  <p class="tcap">Table 3. Physical validations recorded in the 1.7.0 – 1.7.4 release notes and commit history.</p>
+
+  <h3>7.4 What we have not measured</h3>
+  <p>We have not measured task-success rates on SWE-bench [4] or any comparable public benchmark; the rate at which continuation produces a coherent seam across models; the frequency with which the completion gate prevents a broken result from being reported as done; or Computer Use success on a fixed task suite. Our published comparison with other tools is a self-assessment of features, not a measurement of outcomes. These are the evaluations we consider necessary before making quantitative claims (§9).</p>
+
+  <h2 id="s8">8. Limitations</h2>
+  <ul>
+    <li><b>Install trust.</b> Current macOS builds are not notarized and Windows builds are not code-signed, so first launch requires bypassing OS warnings.</li>
+    <li><b>Per-message CLI processes.</b> Starting a CLI per message (kept warm for ten minutes) makes the first reply after a pause slower than a client that keeps one long-lived process per session.</li>
+    <li><b>Dependence on vendor CLIs.</b> Akron relies on the output formats, flags and terms of third-party CLIs, which can change without notice.</li>
+    <li><b>Scope of the completion gate.</b> It runs typecheck, lint and syntax checks only, and only when the project defines or supports them; it does not run tests.</li>
+    <li><b>Continuation quality.</b> A different model finishing a reply may shift style or, in rare cases, contradict the carried text; we have no measurement of how often.</li>
+    <li><b>Platform coverage of validation.</b> The end-to-end robot exists only for macOS; Windows and Linux are validated by cold-boot checks in CI and manual tests in virtual machines.</li>
+    <li><b>No VS Code extensions.</b> The IDE is extended through Akron's own Plugins and Skills; users who depend on specific VS Code extensions will not find them.</li>
+    <li><b>Small team.</b> All validation so far was performed by the developers themselves.</li>
+  </ul>
+
+  <h2 id="s9">9. Future work</h2>
+  <p>Our public roadmap [16] organises future work into phases, each considered done only when tested physically in the installed application on all three platforms and checked independently of the agent's own report:</p>
+  <ul>
+    <li><b>Foundations:</b> Windows (UI Automation) and Linux (AT-SPI) drivers for the robot and a CI gate that blocks a release tag unless it passes; an opt-in, self-hosted crash reporter that sends no prompts, code or files; a beta channel.</li>
+    <li><b>Trust &amp; install:</b> notarized and stapled macOS builds, signed Windows builds, signed auto-updates and signed Linux repositories.</li>
+    <li><b>Reliability:</b> performance budgets enforced in CI (cold start, first token, frame rate, memory), full keyboard and screen-reader accessibility.</li>
+    <li><b>Computer Use:</b> a signed native helper, runtime-enforced see → act → check, and a fixed suite of 50 desktop tasks run every release, with a target of ≥ 95 % success verified by screenshot.</li>
+    <li><b>Coding agent quality:</b> a unified tool bridge for every model path, a semantic index and symbol graph, a reviewer model for every diff, and <b>benchmarks in CI</b> on a SWE-bench-style task set and Akron's own repository tasks, tracked per release.</li>
+    <li><b>Swarm:</b> automatic conflict handling when merging worktrees, stop and resume of individual workers, and verification of every worker's result.</li>
+    <li><b>Cloud &amp; mobile:</b> a self-hostable Akron Server for long-running tasks while the laptop is closed, end-to-end encrypted session sync, and a mobile companion for approvals.</li>
+    <li><b>Security, teams and community:</b> an external security audit, SSO and audit-log export for teams, documentation for every feature, and a plugin marketplace.</li>
+  </ul>
+
+  <h2 id="s10">10. Conclusion</h2>
+  <p>Akron Code treats the multiplicity of LLM subscriptions as an asset rather than a nuisance: a shared view of provider health turns several partial quotas into one dependable pool, and official CLIs make that possible without handling vendor credentials. The reliability mechanisms described here — continuation after mid-stream failure, crash-proof replies, a completion gate scoped to the agent's own changes, and name-based desktop clicks with a focus guard — address failure modes that users encounter daily but that rarely appear in benchmark numbers. The obvious next step is to measure them, and that is where our evaluation effort is going.</p>
+
+  <h2 id="refs">References</h2>
+  <ol class="refs">
+    <li>Model Context Protocol. <em>Specification.</em> <a href="https://modelcontextprotocol.io/specification" rel="noopener">https://modelcontextprotocol.io/specification</a></li>
+    <li>Microsoft. <em>Language Server Protocol Specification.</em> <a href="https://microsoft.github.io/language-server-protocol/" rel="noopener">https://microsoft.github.io/language-server-protocol/</a></li>
+    <li>Microsoft. <em>Debug Adapter Protocol.</em> <a href="https://microsoft.github.io/debug-adapter-protocol/" rel="noopener">https://microsoft.github.io/debug-adapter-protocol/</a></li>
+    <li>C. E. Jimenez, J. Yang, A. Wettig, S. Yao, K. Pei, O. Press, K. Narasimhan. SWE-bench: Can Language Models Resolve Real-World GitHub Issues? <em>ICLR</em>, 2024. <a href="https://arxiv.org/abs/2310.06770" rel="noopener">arXiv:2310.06770</a></li>
+    <li>S. Yao, J. Zhao, D. Yu, N. Du, I. Shafran, K. Narasimhan, Y. Cao. ReAct: Synergizing Reasoning and Acting in Language Models. <em>ICLR</em>, 2023. <a href="https://arxiv.org/abs/2210.03629" rel="noopener">arXiv:2210.03629</a></li>
+    <li>T. Schick, J. Dwivedi-Yu, R. Dessì, R. Raileanu, M. Lomeli, L. Zettlemoyer, N. Cancedda, T. Scialom. Toolformer: Language Models Can Teach Themselves to Use Tools. <em>NeurIPS</em>, 2023. <a href="https://arxiv.org/abs/2302.04761" rel="noopener">arXiv:2302.04761</a></li>
+    <li>Anthropic. <em>Claude Code.</em> <a href="https://github.com/anthropics/claude-code" rel="noopener">https://github.com/anthropics/claude-code</a></li>
+    <li>OpenAI. <em>Codex CLI.</em> <a href="https://github.com/openai/codex" rel="noopener">https://github.com/openai/codex</a></li>
+    <li>Anysphere. <em>Cursor.</em> <a href="https://cursor.com" rel="noopener">https://cursor.com</a></li>
+    <li>GitHub. <em>GitHub Copilot.</em> <a href="https://github.com/features/copilot" rel="noopener">https://github.com/features/copilot</a></li>
+    <li>Electron. <em>Electron Fuses.</em> <a href="https://www.electronjs.org/docs/latest/tutorial/fuses" rel="noopener">https://www.electronjs.org/docs/latest/tutorial/fuses</a></li>
+    <li>S. Robertson, H. Zaragoza. The Probabilistic Relevance Framework: BM25 and Beyond. <em>Foundations and Trends in Information Retrieval</em> 3(4), 2009.</li>
+    <li>G. V. Cormack, C. L. A. Clarke, S. Büttcher. Reciprocal Rank Fusion Outperforms Condorcet and Individual Rank Learning Methods. <em>SIGIR</em>, 2009.</li>
+    <li>M. Bavarian, H. Jun, N. Tezak, J. Schulman, C. McLeavey, J. Tworek, M. Chen. Efficient Training of Language Models to Fill in the Middle. 2022. <a href="https://arxiv.org/abs/2207.14255" rel="noopener">arXiv:2207.14255</a></li>
+    <li>Git. <em>git-worktree documentation.</em> <a href="https://git-scm.com/docs/git-worktree" rel="noopener">https://git-scm.com/docs/git-worktree</a></li>
+    <li>Akronlogic. <em>Akron Code — source, changelog and roadmap.</em> <a href="/readme" rel="noopener">/readme</a></li>
+  </ol>
+  <p class="muted small">© 2026 Akronlogic. This report describes Akron Code as of release 1.7.4 (1 December 2026).</p>
+</article>
+</div>
+</main>
+<footer class="site-footer">
+  <div class="container">
+    <div class="footer-grid">
+      <div class="footer-brand">
+        <a class="brand" href="/" aria-label="Akron Code home">
+          <img src="/assets/logo-mark-tight.svg" alt="" width="34" height="34" loading="lazy">
+          <span class="wm">Akron <b>Code</b><i aria-hidden="true">_</i></span>
+        </a>
+        <p>A desktop coding agent for the AI subscriptions, API keys and local models you already have.</p>
+      </div>
+      <div class="footer-col">
+        <h2>Product</h2>
+        <ul>
+          <li><a href="/#product">Overview</a></li>
+          <li><a href="/teammates.html">Teammates</a></li>
+          <li><a href="/pricing.html">Pricing</a></li>
+          <li><a href="/download">Download</a></li>
+          <li><a href="/changelog" rel="noopener">Changelog</a></li>
+          <li><a href="/roadmap" rel="noopener">Roadmap</a></li>
+        </ul>
+      </div>
+      <div class="footer-col">
+        <h2>Resources</h2>
+        <ul>
+          <li><a href="/research.html">Research paper</a></li>
+          <li><a href="/showcase.html">Showcase: one brief, five builds</a></li>
+          <li><a href="/readme" rel="noopener">Documentation</a></li>
+          <li><a href="/readme" rel="noopener">Source code</a></li>
+          <li><a href="/contact" rel="noopener">Report a problem</a></li>
+        </ul>
+      </div>
+      <div class="footer-col">
+        <h2>Company</h2>
+        <ul>
+          <li><a href="/about.html">About</a></li>
+          <li><a href="/contact.html">Contact</a></li>
+          <li><a href="/about.html#press">Press kit</a></li>
+          <li><a href="https://akronlogic.com" rel="noopener">Akronlogic</a></li>
+        </ul>
+      </div>
+      <div class="footer-col">
+        <h2>Legal</h2>
+        <ul>
+          <li><a href="/terms.html">Terms</a></li>
+          <li><a href="/privacy.html">Privacy</a></li>
+          <li><a href="/refund.html">Refunds</a></li>
+          <li><a href="/security.html">Security</a></li>
+          <li><a href="/open-source.html">Open source</a></li>
+        </ul>
+      </div>
+    </div>
+    <div class="footer-bottom">
+      <p>&copy; 2026 Akronlogic. Akron Code is a product of Akronlogic (<a href="https://akronlogic.com" rel="noopener">akronlogic.com</a>).</p>
+      <p><a href="mailto:hello@akroncode.dev">hello@akroncode.dev</a></p>
+    </div>
+  </div>
+</footer>
+</body>
+</html>

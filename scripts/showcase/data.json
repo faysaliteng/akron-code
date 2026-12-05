@@ -1,0 +1,173 @@
+{
+  "briefs": [
+    {
+      "id": "lumen",
+      "title": "LUMEN — a 3D product configurator",
+      "brief_file": "lumen.md",
+      "builds": [
+        {
+          "id": "akron",
+          "name": "Akron Code 1.7.19 (solo)",
+          "how": "The brain chose one coding model. Opus 5.5 through the Claude subscription; Akron's own tools sent by group (only the UI check and browser).",
+          "time": "13 min 44 s",
+          "tokens": "3.9M",
+          "lines": "2,037"
+        },
+        {
+          "id": "claude-code",
+          "name": "Claude Code alone",
+          "how": "Claude Code CLI 2.1.334, Opus 5.5, one agent, default settings ($3.93 at list price).",
+          "time": "18 min 49 s",
+          "tokens": "3.04M input (2.89M from cache) + 109K output",
+          "lines": "2,786"
+        },
+        {
+          "id": "antigravity",
+          "name": "Google Antigravity alone",
+          "how": "Antigravity CLI, Gemini 4 Carbon High, one agent.",
+          "time": "19 min 20 s",
+          "tokens": "2.40M input (2.23M from cache) + 85K output + 24K thinking",
+          "lines": "4,248"
+        },
+        {
+          "id": "cursor",
+          "name": "Cursor (Grok Build) alone",
+          "how": "Cursor 3.32 agent CLI on Auto (Cursor picks the model).",
+          "time": "5 min 11 s",
+          "tokens": "2.28M input (2.16M from cache) + 37K output",
+          "lines": "2,223"
+        }
+      ]
+    },
+    {
+      "id": "orbital",
+      "title": "ORBITAL — a 3D space-tourism site",
+      "brief_file": "orbital.md",
+      "builds": [
+        {
+          "id": "akron-1718",
+          "name": "Akron Code 1.7.18 (solo)",
+          "how": "The brain chose one coding model: one page in three named files. Opus 5.5 through the Claude subscription, lean solo profile.",
+          "time": "15 min 3 s",
+          "tokens": "3.6M",
+          "lines": "2,528"
+        },
+        {
+          "id": "akron-team",
+          "name": "Akron Code (forced team)",
+          "how": "“Use a team of parallel agents”: a Supervisor plus three workers (HTML on Gemini 4, the 3D script on Claude Fable, CSS on Claude Sonnet).",
+          "time": "12 min 49 s",
+          "tokens": "4.3M",
+          "lines": "2,290"
+        },
+        {
+          "id": "claude-code",
+          "name": "Claude Code alone",
+          "how": "Claude Code CLI 2.1.334, Opus 5.5, one agent, default settings.",
+          "time": "15 min 16 s",
+          "tokens": "2.28M input (2.14M from cache) + 85K output",
+          "lines": "2,934"
+        },
+        {
+          "id": "antigravity",
+          "name": "Google Antigravity alone",
+          "how": "Antigravity CLI, Gemini 4 Carbon High, one agent.",
+          "time": "20 min 41 s",
+          "tokens": "1.43M input (1.30M from cache) + 92K output",
+          "lines": "4,381"
+        },
+        {
+          "id": "cursor",
+          "name": "Cursor (Grok Build) alone",
+          "how": "Cursor 3.32 agent CLI on Auto (Cursor picks the model).",
+          "time": "3 min 52 s of work",
+          "tokens": "not reported (the CLI never printed its totals)",
+          "lines": "1,858"
+        }
+      ]
+    }
+  ],
+  "learned_html": "  <section class=\"section-tight prose\" aria-labelledby=\"learned-title\">\n    <h2 id=\"learned-title\">What we learned</h2>\n    <ul>\n      <li><b>LUMEN: quicker, not yet leaner.</b> Of the three polished configurators Akron finished first (13:44 against 18:49 for Claude Code and 19:20 for Antigravity) but used the most tokens (3.9M against 3.1M and 2.5M). Cursor took 5 minutes and 2.3M tokens for a simpler page. Every build fits a 390px phone with no sideways scroll.</li>\n      <li><b>One coder or a team?</b> Akron's brain sends a one-page site in three named files to a single model, because parallel workers cannot wait for each other's class names and element IDs. On ORBITAL we forced a team anyway: it finished a little sooner (12:49 against 15:03) but used about 20% more tokens, and its page did not open directly from disk (an ES module script is blocked from <code>file://</code>), which the brief asked for. The solo coder checked both ways of opening the page and passed 19 of 19 of its own interaction tests. The team's review now checks every stated requirement.</li>\n      <li><b>Checking costs tokens.</b> On ORBITAL Akron used more tokens than Claude Code alone (3.6M against 2.28M), most of it re-reading its own screenshots and test results while it verified the page at desktop and phone size. Since then Akron sends its own tools by group (about 4K fewer tokens on every step of a website build).</li>\n      <li><b>Small jobs show the token gap best.</b> “Write fib.py, run it, tell me the 20th number”: Cursor on Auto used about 41K tokens; Akron's full instructions used 71.7K; Akron's lean solo profile used 22.2K with the same CLI and model.</li>\n      <li><b>Honest numbers took work.</b> Our first Akron run was shown as 232K tokens because Akron kept only the last model call of a CLI turn; Akron now adds up every call. When a tool does not report its totals, we say so instead of guessing.</li>\n    </ul>\n  </section>",
+  "team_runs": [
+    {
+      "id": "team-clinic",
+      "toc": "Team run: a clinic app",
+      "title": "A clinic app from one prompt, built by an Akron team",
+      "how": "Akron Code 1.7.22 with Swarm on, 2 December 2026. The brain chose a team: Claude Opus 5.5 planned and supervised, four workers built the backend, the REST routers, the frontend and the tests in parallel on Claude Fable, Claude Sonnet and Gemini models (two moved to another model by themselves when a provider failed), then the Supervisor signed in to the finished app in Akron's browser and compared each screen with the API.",
+      "stats": [
+        "8 min 22 s",
+        "3.84M tokens",
+        "4 workers + Supervisor",
+        "105 of 105 tests pass",
+        "3,841 lines"
+      ],
+      "poster": "poster.jpg",
+      "mp4": "run.mp4",
+      "webm": "run.webm",
+      "video_h": 1188,
+      "caption": "The whole run at 20× speed, recorded in the installed app (sidebar and tab bar cropped out). Worker tokens count up live in Swarm Mission Control; near the end the Supervisor opens the screens in Akron's browser.",
+      "shots": [
+        {
+          "file": "dashboard-desktop.jpg",
+          "w": 1440,
+          "h": 900,
+          "alt": "Doctor dashboard: three appointments today, four upcoming, four patients, today's schedule"
+        },
+        {
+          "file": "appointments-desktop.jpg",
+          "w": 1440,
+          "h": 900,
+          "alt": "Signed in as the receptionist: the patient list"
+        },
+        {
+          "file": "login-desktop.jpg",
+          "w": 1440,
+          "h": 900,
+          "alt": "Sign-in page"
+        }
+      ],
+      "notes": [
+        "Same prompt, three runs on the same day: 11 min 35 s and 6.3M tokens (Akron 1.7.19), 9 min 34 s and 4.0M tokens (a 1.7.22 build before the two team fixes below), 8 min 22 s and 3.84M tokens (this run). Tokens are every model call added up, including prompt tokens read from cache.",
+        "The second run passed all 97 of its tests, yet its doctor dashboard showed zeros: the frontend worker read <code>upcomingCount</code> while the backend worker sent <code>upcoming_count</code>, and the Supervisor checked only the API. Since 1.7.22 the plan gives every worker one written API contract, and the Supervisor compares each screen with the API before it reports. This run's Supervisor did that for the doctor and the receptionist, booked a slot through the screens (a clashing one was refused), and fixed a doubled “Dr.” it found on the way.",
+        "Not asked for and not done: a phone layout (the sidebar does not collapse on a phone)."
+      ],
+      "brief_file": "clinic-run3.md",
+      "dir": "clinic"
+    }
+  ],
+  "evals": {
+    "id": "coding-evals",
+    "toc": "Coding evals: 30 tasks, same model",
+    "title": "Thirty coding tasks, the same model in every tool, hidden tests",
+    "lead": "The same thirty prompts for Akron Code, Claude Code alone and Cursor alone, all three on Claude Opus 5.5, on the same Mac on 2 December 2026: bugs fixed in small repos, features added to existing code, modules written from a spec, refactors that must keep behaviour, Python, HTTP APIs and command-line tools. Hidden tests, added only after a tool had finished, decide whether the work is right.",
+    "results_file": "../../evals/results/real30-2026-12-02.json",
+    "tools": [
+      {
+        "id": "akron-opus",
+        "name": "Akron Code 1.7.25 (Claude Opus 5.5)"
+      },
+      {
+        "id": "claude-code-opus",
+        "name": "Claude Code alone (Claude Opus 5.5)"
+      },
+      {
+        "id": "cursor-opus",
+        "name": "Cursor alone (Claude Opus 5.5)"
+      }
+    ],
+    "review": [
+      "<b>All three solved all thirty</b>: 200 of 200 hidden tests each. With the model held the same, what separates the tools is how they drive it.",
+      "<b>Akron Code used the fewest tokens and the least time</b>: 2.59M tokens and 1,146 seconds for the thirty tasks. Cursor took 3.68M tokens and 1,411 seconds; Claude Code alone 4.83M and 1,233 seconds. Akron used fewer tokens than Cursor on 26 of the 30 tasks and finished sooner on 27; against Claude Code, fewer tokens on 27 and sooner on 18.",
+      "<b>Why Akron is leaner on the same model:</b> it runs Claude Opus 5.5 through the same Claude Code CLI, but for an ordinary coding job it replaces Claude Code's long instructions with a short one and offers only the coding tools, so every step carries a smaller prompt. Claude Code alone sends its full instructions and tool set on every step.",
+      "<b>What changed since our first, nine-task comparison.</b> That run did not hold the model fixed: Cursor ran on Auto, which never says which model it picked, and Akron on its own Auto. Cursor's lead there (715K tokens) came largely from that choice: on Claude Opus 5.5 the same nine tasks took Cursor 1.05M. The same work also showed that Akron's token chip counted cache reads twice on Claude turns (a 204K-token turn was shown as 385K); that was fixed in 1.7.25 before this run, and every figure here is counted the same way for all three tools."
+    ],
+    "method": [
+      "Tasks, hidden tests and a reference solution for each are in the Akron Code repository (<code>evals/real</code>). Before any tool ran, <code>run.mjs verify</code> checked that every hidden test set fails on the starting files and passes on the reference solution.",
+      "Model: Claude Opus 5.5 everywhere, recorded from each tool's own output on every task (Claude Code <code>--model claude-opus-5-5</code>; Cursor <code>claude-opus-5-5-medium</code>, its plain Opus 5.5; Akron Code in Single Model mode on Claude Opus 5.5, Swarm off). Akron and Claude Code use the Claude Code CLI's default effort.",
+      "Claude Code and Cursor ran headless through their official command-line tools, one prompt per task, no follow-ups. Akron Code ran in the installed app, one new chat per task, sent through the app's own phone link (the same path as typing in the message box; no debugging port).",
+      "Time is from sending the prompt to the final answer (the reply's \"Worked for\" for Akron, wall time for the command-line tools). Tokens are every model call added up: new input, cache writes, cache reads and output, as each tool reports them.",
+      "A second round on Gemini 4 Carbon High (Akron Code, Antigravity alone, Cursor) is running; its results will be added here when it finishes."
+    ],
+    "round": "opus"
+  }
+}
