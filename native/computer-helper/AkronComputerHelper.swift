@@ -25,7 +25,7 @@ import ApplicationServices
 import Carbon.HIToolbox
 import Foundation
 
-let HELPER_VERSION = "1.1.0"
+let HELPER_VERSION = "1.2.0"
 
 // MARK: - Output
 
@@ -50,6 +50,16 @@ func text(_ v: Any?) -> String { (v as? String) ?? (v.map { "\($0)" } ?? "") }
 
 let src = CGEventSource(stateID: .hidSystemState)
 
+// Deepdive: Background mode posts events to one process (CGEventPostToPid) so the user's pointer
+// is never moved; Drive mode posts to the HID tap as before. `targetPid` is set per request.
+var targetPid: pid_t? = nil
+var lastPostAt = Date(timeIntervalSince1970: 0)
+var lastPostedPoint: CGPoint? = nil
+func postEvent(_ e: CGEvent) {
+    lastPostAt = Date()
+    if let pid = targetPid { e.postToPid(pid) } else { postEvent(e) }
+}
+
 func mouseButton(_ s: String) -> CGMouseButton {
     switch s.lowercased() { case "right", "2": return .right; case "middle", "3": return .center; default: return .left }
 }
@@ -61,10 +71,11 @@ func mouseTypes(_ b: CGMouseButton) -> (down: CGEventType, up: CGEventType, drag
     }
 }
 func postMouse(_ type: CGEventType, _ p: CGPoint, _ b: CGMouseButton, clicks: Int64 = 0) {
+    if targetPid == nil { lastPostedPoint = p }
     guard let e = CGEvent(mouseEventSource: src, mouseType: type, mouseCursorPosition: p, mouseButton: b) else { return }
     e.flags = [] // never inherit a latched Shift/Cmd: that would be a Shift-click
     if clicks > 0 { e.setIntegerValueField(.mouseEventClickState, value: clicks) }
-    e.post(tap: .cghidEventTap)
+    postEvent(e)
 }
 func glide(_ req: [String: Any]) {
     guard let path = req["path"] as? [[Any]] else { return }
@@ -164,7 +175,7 @@ func postKey(_ code: CGKeyCode, down: Bool, flags: CGEventFlags, unicode: String
         var utf16 = Array(u.utf16)
         e.keyboardSetUnicodeString(stringLength: utf16.count, unicodeString: &utf16)
     }
-    e.post(tap: .cghidEventTap)
+    postEvent(e)
 }
 let MOD_CODES: [(CGEventFlags, CGKeyCode)] = [(.maskCommand, 55), (.maskShift, 56), (.maskAlternate, 58), (.maskControl, 59)]
 func releaseModifiers(_ flags: CGEventFlags) {
@@ -652,11 +663,40 @@ func axNode(_ req: [String: Any]) throws -> [String: Any] {
     }
 }
 
+// MARK: - Deepdive: user-priority interrupt
+//
+// `activity` answers "has the user touched the mouse or keyboard since the helper last posted an
+// event?" without an event tap: the HID source's idle times (seconds since the last event of a
+// kind) are compared with the moment of our own last post, and the pointer's real position is
+// compared with where we last put it. Any real user input pauses Deepdive at once.
+func idleMs(_ t: CGEventType) -> Int {
+    Int(CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: t) * 1000)
+}
+func activity(_ req: [String: Any]) -> [String: Any] {
+    let sincePost = Int(Date().timeIntervalSince(lastPostAt) * 1000)
+    let mouse = idleMs(.mouseMoved), key = idleMs(.keyDown), click = idleMs(.leftMouseDown), scroll = idleMs(.scrollWheel)
+    let cursor = NSEvent.mouseLocation
+    // NSEvent.mouseLocation is bottom-left based; CGEvents are top-left based on the main display.
+    let mainH = NSScreen.screens.first?.frame.height ?? 0
+    let cur = CGPoint(x: cursor.x, y: mainH - cursor.y)
+    var pointerMoved = false
+    if let p = lastPostedPoint { pointerMoved = hypot(cur.x - p.x, cur.y - p.y) > 8 }
+    // A user event is one that happened at least 80 ms after our own last post (our posts count as events too).
+    let margin = 80
+    let userInput = (sincePost > margin) && (min(mouse, min(key, min(click, scroll))) + margin < sincePost)
+    return ["ok": true, "sincePostMs": sincePost, "mouseIdleMs": mouse, "keyIdleMs": key, "clickIdleMs": click, "scrollIdleMs": scroll,
+            "cursor": ["x": Int(cur.x.rounded()), "y": Int(cur.y.rounded())], "pointerMoved": pointerMoved, "userInput": userInput || (pointerMoved && sincePost > margin)]
+}
+
 // MARK: - Dispatch
 
 func handle(_ req: [String: Any]) throws -> [String: Any] {
     let cmd = text(req["cmd"])
+    // Background mode: a request that names a pid has its events delivered to that process only.
+    if let n = req["pid"] as? NSNumber, n.intValue > 0 { targetPid = pid_t(n.intValue) } else { targetPid = nil }
     switch cmd {
+    case "activity":
+        return activity(req)
     case "ping":
         refreshLayout()
         return ["ok": true, "version": HELPER_VERSION, "trusted": AXIsProcessTrusted(), "layout": layoutId, "pid": Int(getpid())]
@@ -710,7 +750,7 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
         guard let e = CGEvent(scrollWheelEvent2Source: src, units: .line, wheelCount: 2,
                               wheel1: Int32(num(req["dy"])), wheel2: Int32(num(req["dx"])), wheel3: 0) else { throw bad("event", "could not create scroll event") }
         e.flags = []
-        e.post(tap: .cghidEventTap)
+        postEvent(e)
         return ["ok": true]
     case "type":
         return typeText(text(req["text"]), keyDelay: min(200, Swift.max(0, num(req["keyDelayMs"], 30))))

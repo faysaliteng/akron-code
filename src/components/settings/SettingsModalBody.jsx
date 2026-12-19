@@ -11,6 +11,7 @@ import { useVoiceDictation } from '../../voice';
 import { PRESETS, PRESET_KEYS, DEFAULT_PROVIDER, useDismiss, SOUND_PRESETS, playUiSound, sendDesktopNotification, HARNESS_PROFILES } from '../../utils/appHelpers.jsx';
 import { isMaskedKey, typedKeyValue } from '../../utils/providerKeyMask.js';
 import { ProjectSettingsPanel } from './ProjectSettingsPanel.jsx';
+import { DeepdivePanel } from '../deepdive/DeepdivePanel.jsx'; // Deepdive: Akron's own computer-use agent
 
 const SETTINGS_GROUP_LABELS = { general: 'General', models: 'Models', agent: 'Agent', code: 'Code', integrations: 'Integrations', system: 'System' };
 import { MigrationWizard } from './MigrationWizard.jsx';
@@ -1242,6 +1243,8 @@ export function SettingsModalBody({
                       Check 3-OS Driver Status
                     </button>
                   </div>
+                  <label className="check" data-testid="deepdive-toggle" title="Akron's own computer-use agent: it reads the front app's controls as numbered elements, plans one command per line with your model and acts on the elements. Background mode leaves the pointer to you; any move or keystroke of yours pauses it. macOS first."><input type="checkbox" checked={!!features.deepdive} onChange={(e) => saveFeat({ ...features, deepdive: e.target.checked })} /> Deepdive — Akron&apos;s own computer-use agent (element overlay, background mode, voice)</label>
+                  {features.deepdive && <DeepdivePanel settings={settings} setNotice={setNotice} />}
                   <label className="check"><input type="checkbox" checked={!!features.chrome} onChange={(e) => saveFeat({ ...features, chrome: e.target.checked })} /> Chrome control (CDP)</label>
                   {features.chrome && (
                     <div className="row">

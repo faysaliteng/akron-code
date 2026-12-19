@@ -20,7 +20,7 @@ const out = (o) => process.stdout.write(JSON.stringify(o) + '\\n');
 const held = new Set();
 rl.on('line', (line) => {
   const req = JSON.parse(line);
-  if (req.cmd === 'ping') return out({ id: req.id, ok: true, version: '1.1.0', trusted: true, layout: 'test' });
+  if (req.cmd === 'ping') return out({ id: req.id, ok: true, version: '1.2.0', trusted: true, layout: 'test' });
   if (req.cmd === 'ax_tree') { held.add('s1'); return out({ id: req.id, ok: true, snap: 's1', app: { name: req.app || 'Front', pid: 9 }, focusedWindow: 'Main', inspected: 2, elapsedMs: 3,
     nodes: [ { i: 0, p: -1, d: 0, role: 'AXWindow', title: 'Main', x: 0, y: 0, w: 500, h: 500 }, { i: 1, p: 0, d: 1, role: 'AXButton', title: 'OK', x: 10, y: 10, w: 60, h: 24, actions: ['Press'] } ] }); }
   if (req.cmd === 'ax_node') { if (!held.has(req.snap)) return out({ id: req.id, ok: false, code: 'snap_gone', error: 'gone' }); return out({ id: req.id, ok: true, via: 'ax-action', action: 'AXPress', node: { i: 1, role: 'AXButton', title: 'OK', x: 10, y: 10, w: 60, h: 24, actions: ['Press'] } }); }
@@ -41,7 +41,12 @@ test('the Swift helper source has the Deepdive commands and a bumped version', (
   const src = fs.readFileSync(path.join(ROOT, 'native/computer-helper/AkronComputerHelper.swift'), 'utf8');
   assert.match(src, /case "ax_tree":\s*return try axTree\(req\)/);
   assert.match(src, /case "ax_node":\s*return try axNode\(req\)/);
-  assert.match(src, /let HELPER_VERSION = "1\.1\.0"/);
+  assert.match(src, /let HELPER_VERSION = "1\.2\.0"/);
+  // 1.2.0: Background mode (per-process posting) and the user-activity probe for the interrupt.
+  assert.match(src, /case "activity"/);
+  assert.match(src, /postToPid\(pid\)/);
+  assert.match(src, /secondsSinceLastEventType/);
+  assert.match(src, /req\["pid"\]/);
   assert.match(src, /let MAX_SNAPSHOTS = 4/, 'only a few snapshots are held');
   assert.match(src, /throw bad\("snap_gone"/, 'an evicted snapshot answers snap_gone so the app re-reads');
   assert.match(src, /AXUIElementSetMessagingTimeout/, 'a hung app cannot hang the helper');
@@ -120,5 +125,66 @@ test('IPC: off by default, macOS only, see/act/journal when on, grants asked per
   register({ ipcMain: { handle: (ch, fn) => other.set(ch, fn) }, store, broadcast: () => {}, createNative: () => native, journalDir: dir, platform: 'win32' });
   const w = await other.get('autobot:deepdive')({}, 'see', {});
   assert.deepStrictEqual([w.ok, w.code], [false, 'platform']);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('IPC: run / stop / grants / voice / audit ops drive the loop with injected model, card and ledger', async () => {
+  const handlers = new Map();
+  const ipcMain = { handle: (ch, fn) => handlers.set(ch, fn) };
+  const store = { getFeatures: () => ({ deepdive: true, autoApproveAgentTools: false }), getSettings: () => ({}) };
+  const native = {
+    status: () => ({ available: true }),
+    tree: async () => ({ snap: 's1', app: { name: 'Front', bundleId: 'com.x.front', pid: 7 }, focusedWindow: 'W', nodes: [{ i: 0, p: -1, d: 0, role: 'AXWindow', title: 'W', x: 0, y: 0, w: 100, h: 100 }, { i: 1, p: 0, d: 1, role: 'AXButton', title: 'Delete', x: 1, y: 1, w: 10, h: 10, actions: ['Press'], enabled: true }] }),
+    node: async () => ({ ok: true, via: 'ax-action', action: 'AXPress' }),
+    clickAt: async () => ({ ok: true }), type: async () => ({ ok: true }), key: async () => ({ ok: true }), scroll: async () => ({ ok: true }),
+    activity: async () => ({ userInput: false, mouseIdleMs: 9999, keyIdleMs: 9999, clickIdleMs: 9999 }),
+  };
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'deepdive-ipc2-'));
+  const ledger = [];
+  const cards = [];
+  const events = [];
+  const shortcuts = new Map();
+  let turn = 0;
+  const { register } = require('../electron/ipc/ipc-deepdive');
+  register({
+    ipcMain, store, broadcast: (e) => events.push(e), createNative: () => native, journalDir: dir, grantsFile: path.join(dir, 'grants.json'), platform: 'darwin',
+    electron: { globalShortcut: { register: (acc, cb) => { shortcuts.set(acc, cb); return true; }, unregister: (acc) => shortcuts.delete(acc) } },
+    hud: { showAction: async () => {}, showMarks: async () => {}, clearMarks: () => {}, onStop: () => {} },
+    confirm: async (o) => { cards.push(o); return true; },
+    audit: (e) => ledger.push({ seq: ledger.length + 1, ts: new Date().toISOString(), event: e }),
+    listAudit: () => ledger.slice(),
+    model: { plan: async ({ onDelta }) => { const r = turn++ === 0 ? 'press e1\n' : 'done "cleared"\n'; onDelta(r); return r; } },
+    capture: null, openApp: null,
+  });
+  const call = (op, p) => handlers.get('autobot:deepdive')({}, op, p);
+  const started = await call('run', { task: 'clear the list', mode: 'background' });
+  assert.strictEqual(started.ok, true);
+  assert.ok(started.runId);
+  for (let i = 0; i < 50 && (await call('status')).loop.running; i++) await new Promise((r) => setTimeout(r, 10));
+  const st = await call('status');
+  assert.strictEqual(st.loop.running, false);
+  assert.strictEqual(st.loop.status, 'done');
+  // Two cards: the per-app grant and the "Delete" approval (lexical floor).
+  assert.strictEqual(cards.length, 2);
+  assert.match(cards[0].lines[0], /Let Deepdive work in Front/);
+  assert.match(cards[1].lines.join('\n'), /press e1[\s\S]*Delete/);
+  const g = await call('grants', { action: 'list' });
+  assert.strictEqual(g.grants.length, 1);
+  assert.strictEqual(g.grants[0].key, 'com.x.front');
+  const audit = await call('audit', { limit: 10 });
+  assert.deepStrictEqual(audit.entries.map((r) => r.event.action + ':' + r.event.decision), ['run:started', 'grant:granted', 'press e1:allowed', 'run:done']);
+  assert.ok(events.some((e) => e.type === 'deepdive' && e.kind === 'confirm' && e.category === 'delete'));
+  assert.ok(events.some((e) => e.type === 'deepdive' && e.kind === 'ended' && e.status === 'done'));
+  const rv = await call('grants', { action: 'revoke', app: 'com.x.front' });
+  assert.strictEqual(rv.grants.length, 0);
+  const v = await call('voice', { action: 'ptt-on' });
+  assert.deepStrictEqual([v.ok, v.accelerator], [true, 'Control+Space']);
+  shortcuts.get('Control+Space')();
+  assert.ok(events.some((e) => e.type === 'deepdive-ptt' && e.listening === true));
+  const off = await call('voice', { action: 'ptt-off' });
+  assert.strictEqual(off.ptt, false);
+  assert.strictEqual(shortcuts.size, 0);
+  const stop = await call('stop', {});
+  assert.strictEqual(stop.stopped, false, 'nothing was running');
   fs.rmSync(dir, { recursive: true, force: true });
 });

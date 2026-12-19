@@ -32,7 +32,7 @@ export const SECTION_RESET_MAP = {
   browser: { settings: ['browserLinkMode', 'browserDownloadsDir', 'browserAllowUrls', 'browserDenyUrls'], features: [] },
   server: { settings: [], features: ['remoteServerEnabled'] },
   voice: { settings: ['voiceEngine', 'voiceLang'], features: [] },
-  security: { settings: [], features: ['computerUse', 'computerUseTeach', 'computerUseVerify', 'autoApproveAgentTools', 'autoReview', 'trustedFolders', 'chrome', 'chromeHost', 'chromePort', 'bridges'] },
+  security: { settings: [], features: ['computerUse', 'computerUseTeach', 'computerUseVerify', 'deepdive', 'autoApproveAgentTools', 'autoReview', 'trustedFolders', 'chrome', 'chromeHost', 'chromePort', 'bridges'] },
   runtimes: { settings: ['autoUpdateScheduler', 'updateChannel'], features: [] },
 };
 

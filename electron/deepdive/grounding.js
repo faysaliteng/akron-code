@@ -115,7 +115,7 @@ function createDeepdive({ native, now = Date.now, staleMs = 1500, journal = null
     if (!result) {
       if (!(action === 'press' || action === 'click' || wantDouble)) throw fail('no_action', `${el.id} (${el.kind} "${el.label}") offers no ${action}.`);
       if (!allowPixel) throw fail('no_action', `${el.id} (${el.kind} "${el.label}") offers no press action and pixel clicks are not allowed.`);
-      await native.clickAt({ x: el.center.x, y: el.center.y, button: String(opts.button || 'left'), clicks: wantDouble ? 2 : 1 });
+      await native.clickAt({ x: el.center.x, y: el.center.y, button: String(opts.button || 'left'), clicks: wantDouble ? 2 : 1, ...(opts.pid ? { pid: opts.pid } : {}) });
       result = { via: 'pixel', action: wantDouble ? 'double-click' : `${opts.button && opts.button !== 'left' ? `${opts.button}-` : ''}click` };
     }
     const out = {
