@@ -56,10 +56,10 @@ This document covers phase 1 (the shell and the bridge) and plans phase 2. The E
 
 ### Back-end code changed
 
-Only two files in `electron/` changed. Both now ask `electron/app-host.js` whether they run in the app's main process; before, they checked `process.versions.electron`:
+Three files in `electron/` changed:
 
-- `electron/ipc/ipc-runtimes.js`
-- `electron/cli-runner.js`
+- `electron/ipc/ipc-runtimes.js` and `electron/cli-runner.js` now ask `electron/app-host.js` whether they run in the app's main process. Before, they checked `process.versions.electron`.
+- `electron/updater.js` keeps the in-app updater off in the Tauri build (see the parity table).
 
 `electron/main.js` (1,502 lines) and `src/App.jsx` are untouched.
 
@@ -125,7 +125,7 @@ Quitting runs `before-quit → close each window → will-quit → quit`. When t
 | Window dragging | `drag-region.js` + Rust | See §2 |
 | Clipboard | Sidecar (pbcopy/pbpaste, PowerShell, wl-clipboard/xclip) | Images on macOS go through osascript |
 | Single instance, `open-url`, second-instance | Rust plugin | Deep-link registration (`akron://`) is not added yet |
-| Auto-update | Off | The Tauri updater plugin is phase 2 |
+| Auto-update | Off | `electron/updater.js` treats the Tauri sidecar like a Store copy: no check, no download, no install. Every release asset is an Electron app and would replace the Tauri one. Settings says so. The Tauri updater plugin is phase 2 |
 
 ### Features that depend on Chromium
 
@@ -164,6 +164,7 @@ Quitting runs `before-quit → close each window → will-quit → quit`. When t
 - Tauri makes no MSIX. `npm run tauri:msix` (`scripts/tauri/msix.js`) lays out the built shell, `akron-node.exe`, the staged app and the logos with an `AppxManifest.xml`, then packs it with `makeappx`.
 - The manifest declares a full-trust desktop app.
 - It uses the same Partner Center identity as the Electron Store build (`AKRON_STORE_IDENTITY_NAME`, `AKRON_STORE_PUBLISHER`, `AKRON_STORE_PUBLISHER_DISPLAY`, see `scripts/release/store.js`). Without them it builds the dev identity, which the Store refuses.
+- `AKRON_STORE_DISPLAY_NAME` sets the reserved Store name ("Akron Code App") in the manifest, as the Electron Store build does.
 - The package is unsigned, because the Store signs it after certification.
 - `--no-pack` writes only the layout, on any OS.
 - Not yet run on Windows.
@@ -212,9 +213,19 @@ The size comparison is not like for like. The Electron app carries 555 MB of bun
 - The real memory win comes in phase 2, as back-end modules move into the Rust process and the sidecar shrinks or loads lazily.
 - V8 flags (`--max-semi-space-size=1`) barely moved the sidecar (123 MB), so they are not used.
 
-### 5.1 Final build of this phase
+### 5.1 Final build of this phase (1.8.50, after merging main)
 
-See the "Final numbers" lines in §7. They were measured on the last build of this branch.
+| | Tauri 1.8.50 (final) |
+|---|---|
+| App `.app` | 482 MiB |
+| DMG | **168.6 MiB** (Electron 1.8.49: 777 MB) |
+| Cold boot, three runs (on the 1.8.49 Tauri build with all fixes) | 2,084 / 2,023 / 1,982 ms |
+| Idle RSS | **288–298 MB**: 2 app processes (215–224 MB) + 3 WebKit processes (73 MB) |
+| Idle memory footprint | **216–225 MB** |
+
+The back end changed between 1.8.49 and 1.8.50: main removed several modules in the 1.8.50 release. Idle footprint fell from 311–330 MB on the 1.8.49 Tauri build to 216–225 MB, which is level with Electron 1.8.49's 194–219 MB.
+
+No Electron 1.8.50 build was on this Mac, so Electron and Tauri have not yet been measured at the same version. Doing that is the first item for the next round.
 
 ## 6. Phase 2 plan
 

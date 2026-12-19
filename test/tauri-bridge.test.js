@@ -281,3 +281,23 @@ test('drag regions: CSS app-region rules decide where a press drags the window (
     global.document = saved;
   }
 });
+
+test('the in-app updater stays off in the Tauri build (its assets are Electron apps and would replace it)', async () => {
+  const updater = require('../electron/updater');
+  const saved = process.akronTauri;
+  process.akronTauri = true;
+  try {
+    let fetched = false;
+    const r = await updater.checkForUpdates({ currentVersion: '1.0.0', fetchImpl: async () => { fetched = true; throw new Error('no network in tests'); } });
+    assert.equal(fetched, false, 'no check goes out');
+    assert.equal(r.storeManaged, true);
+    assert.equal(r.message, updater.TAURI_MANAGED_MESSAGE);
+    const a = updater.applyUpdate('/tmp/x.zip', {});
+    assert.equal(a.ok, false);
+    assert.equal(a.error, updater.TAURI_MANAGED_MESSAGE);
+    assert.equal(updater.isStoreInstall({ akronTauri: true }), true);
+    assert.equal(updater.isStoreInstall({}), false);
+  } finally {
+    if (saved === undefined) delete process.akronTauri; else process.akronTauri = saved;
+  }
+});

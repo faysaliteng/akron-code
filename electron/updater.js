@@ -27,10 +27,14 @@ const updateDelta = require('./update-delta');
 // A Microsoft Store copy (Electron's process.windowsStore; a Mac App Store copy would be process.mas) gets its
 // updates from the Store: the in-app updater neither checks, downloads nor installs anything there (19 Dec 2026,
 // the Store build in scripts/release/store.js). Every entry point below returns storeManaged instead.
-function isStoreInstall(proc = process) { return Boolean(proc && (proc.windowsStore || proc.mas)); }
+// The Tauri build (docs/RUST-PORT.md) is treated the same way for now: every release asset is an Electron app, and
+// installing one would replace the Tauri app with the Electron one, so it neither checks, downloads nor installs.
+function isStoreInstall(proc = process) { return Boolean(proc && (proc.windowsStore || proc.mas || proc.akronTauri === true)); }
 const STORE_MANAGED_MESSAGE = 'This copy of Akron Code came from the Microsoft Store; updates arrive through the Store.';
-const storeManagedCheck = (currentVersion) => ({ ok: true, updateAvailable: false, storeManaged: true, currentVersion, latestVersion: currentVersion, message: STORE_MANAGED_MESSAGE });
-const storeManagedRefusal = () => ({ ok: false, storeManaged: true, error: STORE_MANAGED_MESSAGE });
+const TAURI_MANAGED_MESSAGE = 'This is the Tauri preview of Akron Code; it has no in-app updates yet. Install a newer preview build by hand.';
+const managedMessage = () => (process.akronTauri === true ? TAURI_MANAGED_MESSAGE : STORE_MANAGED_MESSAGE);
+const storeManagedCheck = (currentVersion) => ({ ok: true, updateAvailable: false, storeManaged: true, currentVersion, latestVersion: currentVersion, message: managedMessage() });
+const storeManagedRefusal = () => ({ ok: false, storeManaged: true, error: managedMessage() });
 
 const UPDATE_HOST = 'https://akroncode.dev';
 const DEFAULT_FEED_URL = `${UPDATE_HOST}/api/releases/latest`;
@@ -1131,6 +1135,7 @@ function createUpdateScheduler({
 module.exports = {
   isStoreInstall,
   STORE_MANAGED_MESSAGE,
+  TAURI_MANAGED_MESSAGE,
   LINUX_RELAUNCH_SCRIPT,
   makeSafeFetch,
   isStrictSemver,

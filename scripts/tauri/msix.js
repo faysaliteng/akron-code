@@ -5,7 +5,8 @@
 // Tauri makes NSIS and MSI installers but no MSIX. The Store takes an unsigned MSIX and signs it after
 // certification, so this script only lays the built files out the way MSIX wants them and packs them with
 // makeappx (Windows SDK). It uses the same Partner Center identity as the Electron Store build
-// (scripts/release/store.js: AKRON_STORE_IDENTITY_NAME, AKRON_STORE_PUBLISHER, AKRON_STORE_PUBLISHER_DISPLAY);
+// (scripts/release/store.js: AKRON_STORE_IDENTITY_NAME, AKRON_STORE_PUBLISHER, AKRON_STORE_PUBLISHER_DISPLAY,
+// and AKRON_STORE_DISPLAY_NAME for the reserved Store name);
 // without them it builds the DEV identity, which the Store refuses.
 //
 // Run on Windows after `npm run tauri:build:win`:
@@ -29,7 +30,13 @@ function msixVersion(v) {
 }
 
 /** AppxManifest.xml for a full-trust desktop app (the Tauri shell starts the Node sidecar itself). */
-function appxManifest({ identity, version, arch = 'x64' }) {
+/** The Store name: must equal the one reserved in Partner Center (same rule as the Electron Store build). */
+function storeDisplayName(env = process.env) {
+  const v = env.AKRON_STORE_DISPLAY_NAME;
+  return typeof v === 'string' && v.trim() ? v.trim() : 'Akron Code';
+}
+
+function appxManifest({ identity, version, arch = 'x64', displayName = 'Akron Code' }) {
   return `<?xml version="1.0" encoding="utf-8"?>
 <Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
@@ -37,7 +44,7 @@ function appxManifest({ identity, version, arch = 'x64' }) {
   IgnorableNamespaces="uap rescap">
   <Identity Name="${xml(identity.identityName)}" Publisher="${xml(identity.publisher)}" Version="${msixVersion(version)}" ProcessorArchitecture="${xml(arch)}" />
   <Properties>
-    <DisplayName>Akron Code</DisplayName>
+    <DisplayName>${xml(displayName)}</DisplayName>
     <PublisherDisplayName>${xml(identity.publisherDisplayName)}</PublisherDisplayName>
     <Logo>Assets\\StoreLogo.png</Logo>
   </Properties>
@@ -49,7 +56,7 @@ function appxManifest({ identity, version, arch = 'x64' }) {
   </Resources>
   <Applications>
     <Application Id="AkronCode" Executable="akron-code.exe" EntryPoint="Windows.FullTrustApplication">
-      <uap:VisualElements DisplayName="Akron Code" Description="Akron Code" BackgroundColor="#0f1115"
+      <uap:VisualElements DisplayName="${xml(displayName)}" Description="Akron Code" BackgroundColor="#0f1115"
         Square150x150Logo="Assets\\Square150x150Logo.png" Square44x44Logo="Assets\\Square44x44Logo.png" />
     </Application>
   </Applications>
@@ -88,7 +95,7 @@ function layout({ targetDir, out, arch, identity, version }) {
   for (const logo of ['StoreLogo.png', 'Square150x150Logo.png', 'Square44x44Logo.png']) {
     fs.copyFileSync(path.join(TAURI, 'icons', logo), path.join(dir, 'Assets', logo));
   }
-  fs.writeFileSync(path.join(dir, 'AppxManifest.xml'), appxManifest({ identity, version, arch }));
+  fs.writeFileSync(path.join(dir, 'AppxManifest.xml'), appxManifest({ identity, version, arch, displayName: storeDisplayName() }));
   return dir;
 }
 
@@ -114,4 +121,4 @@ if (require.main === module) {
   try { main(); } catch (e) { console.error('[msix] ' + e.message); process.exit(1); }
 }
 
-module.exports = { appxManifest, msixVersion, layout, main };
+module.exports = { appxManifest, msixVersion, storeDisplayName, layout, main };
