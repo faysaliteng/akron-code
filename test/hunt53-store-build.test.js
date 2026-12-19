@@ -111,3 +111,14 @@ test('the Store package carries the reserved Partner Center name when AKRON_STOR
   assert.equal(storeBuildConfig({}, env).appx.displayName, 'Akron Code');
   assert.equal(storeBuildConfig({}, { ...env, AKRON_STORE_DISPLAY_NAME: ' Akron Code App ' }).appx.displayName, 'Akron Code App');
 });
+
+test('the Store package carries Akron\'s own tiles (build/appx), never electron-builder\'s sample logos', () => {
+  const dir = path.join(__dirname, '..', 'build', 'appx');
+  const size = (f) => { const b = fs.readFileSync(path.join(dir, f)); assert.equal(b.toString('latin1', 1, 4), 'PNG', f); return [b.readUInt32BE(16), b.readUInt32BE(20)]; };
+  for (const [f, w, h] of [['StoreLogo.png', 50, 50], ['Square44x44Logo.png', 44, 44], ['Square150x150Logo.png', 150, 150], ['Wide310x150Logo.png', 310, 150], ['SmallTile.png', 71, 71], ['LargeTile.png', 310, 310], ['SplashScreen.png', 620, 300]]) {
+    assert.deepEqual(size(f), [w, h], f);
+  }
+  // electron-builder reads them from <buildResources>/appx; the Store config must not move buildResources away.
+  const cfg = store.storeBuildConfig(base, { AKRON_STORE_IDENTITY_NAME: 'Example.App', AKRON_STORE_PUBLISHER: 'CN=00000000-0000-0000-0000-000000000000', AKRON_STORE_PUBLISHER_DISPLAY: 'Example' });
+  assert.ok(!cfg.directories.buildResources || cfg.directories.buildResources === 'build');
+});
