@@ -286,3 +286,13 @@ Notes from the hand test:
 
 - The chat folder of a new conversation goes to `~/Akron Bot/<chat>` even with an isolated `AUTOBOT_HOME`. That is the app's default workspace root, the same as in Electron. The test folder was moved to the Trash afterwards.
 - AppKit logs "Window move completed without beginning" when a title-bar press ends without a move. This is harmless.
+
+## 8. Test suite
+
+The full `npm test` on this branch after merging main at 1.8.50 ran 5,828 tests: 5,774 pass, 50 skipped and 4 failed.
+
+- 1 failure was a source-text check in `test/cli-and-importer.test.js` that pinned the old `process.versions.electron` guard in `cli-runner.js`. It was updated to accept `inAppMain()`, and it now also checks that plain Node is not the app.
+- 3 failures are in `mobile/test/` (`build-www`, `fcmReady`, sync screen): `mobile/node_modules` (Capacitor) is not installed in this worktree. They have nothing to do with the port.
+
+The Tauri tests are `test/tauri-bridge.test.js` (7 tests) and `test/tauri-msix.test.js` (2 tests).
+
