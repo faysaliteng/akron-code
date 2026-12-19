@@ -271,13 +271,46 @@ function problemLine(p) {
   return `- [console ${p.level}] ${String(p.message || '').replace(/\s+\n/g, '\n').slice(0, 600)}${src}${n}`;
 }
 
+// ---------------------------------------------------------------------------
+// Prompt safety: everything below comes from the previewed page (console text, URLs, element HTML),
+// so none of it may end the wrapper block or a code fence and speak to the agent as the user.
+// ---------------------------------------------------------------------------
+
+/** "</live_preview_problems>" (and any opening tag of ours) inside page text becomes "&lt;/live_preview_…". */
+export function neutralizePromptTags(text) {
+  return String(text == null ? '' : text).replace(/<(\s*\/?\s*live_preview_)/gi, '&lt;$1');
+}
+
+/** Breaks runs of three or more backticks, so page text cannot open or close a Markdown fence. */
+export function breakBacktickRuns(text) {
+  return String(text == null ? '' : text).replace(/`{3,}/g, (m) => m.split('').join('\u200b'));
+}
+
+/** One page value on one line: no line breaks, no fence, no wrapper tag. */
+export function inlinePageText(v, max = 2000) {
+  return breakBacktickRuns(neutralizePromptTags(String(v == null ? '' : v).replace(/[\r\n\u2028\u2029]+/g, ' '))).slice(0, max);
+}
+
+/** A URL for an attribute value: quotes, angle brackets, backticks and spaces percent-encoded. */
+export function attrSafeUrl(url) {
+  return String(url == null ? '' : url).replace(/["'<>`\s]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')).slice(0, 2000);
+}
+
+/** A Markdown fence longer than any backtick run in `body` (at least three), so the body cannot close it. */
+export function fenceFor(body) {
+  let longest = 0;
+  for (const m of String(body || '').match(/`+/g) || []) longest = Math.max(longest, m.length);
+  return '`'.repeat(Math.max(3, longest + 1));
+}
+
 export function formatProblemsForAgent(problems, { url = '', title = '' } = {}) {
   const list = (Array.isArray(problems) ? problems : []).slice(-40);
-  const body = list.map(problemLine).join('\n');
+  const body = breakBacktickRuns(neutralizePromptTags(list.map(problemLine).join('\n')));
+  const safeUrl = attrSafeUrl(url);
   return [
-    `Fix these problems reported by the Live Preview of ${url || 'my app'}${title ? ` ("${title}")` : ''}:`,
+    `Fix these problems reported by the Live Preview of ${safeUrl || 'my app'}${title ? ` ("${inlinePageText(title, 300)}")` : ''}:`,
     '',
-    `<live_preview_problems url="${url}" count="${list.length}">`,
+    `<live_preview_problems url="${safeUrl}" count="${list.length}">`,
     body || '- (none)',
     '</live_preview_problems>',
   ].join('\n');
@@ -502,10 +535,92 @@ export function truncateHtml(html, max = OUTER_HTML_MAX) {
   return { html: s.slice(0, max) + '\n<!-- …truncated -->', truncated: true };
 }
 
-/** In-page script that installs the hover overlay and reports one click via console.debug. */
-export function buildPickerScript() {
+// ---------------------------------------------------------------------------
+// Picker messages: the page could log anything, so a pick is accepted only with this inspect
+// session's nonce and only in the shape the picker script sends (numbers, short strings).
+// ---------------------------------------------------------------------------
+
+/** A random per-inspect-session nonce (hex). */
+export function newPickNonce() {
+  const bytes = new Uint8Array(16);
+  try { globalThis.crypto.getRandomValues(bytes); } catch (_) { for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256); }
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+const str = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
+const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+function strList(v, maxItems, maxLen) {
+  return Array.isArray(v) ? v.filter((x) => typeof x === 'string').slice(0, maxItems).map((x) => x.slice(0, maxLen)) : [];
+}
+function strMap(v, keyRe, maxKeys, maxLen) {
+  const out = {};
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return out;
+  let n = 0;
+  for (const [k, val] of Object.entries(v)) {
+    if (n >= maxKeys) break;
+    if (!keyRe.test(k) || typeof val !== 'string') continue;
+    out[k] = val.slice(0, maxLen);
+    n += 1;
+  }
+  return out;
+}
+function srcInfo(v) {
+  if (!v || typeof v !== 'object' || typeof v.fileName !== 'string') return null;
+  return { fileName: v.fileName.slice(0, 500), lineNumber: num(v.lineNumber) || null, columnNumber: num(v.columnNumber) || null };
+}
+
+/** The picker payload with only the fields and types the pane renders; null when it is not a pick. */
+export function sanitizePick(data) {
+  if (!data || typeof data !== 'object' || data.type !== 'pick') return null;
+  const rect = data.rect && typeof data.rect === 'object' ? data.rect : {};
+  const vp = data.viewport && typeof data.viewport === 'object' ? data.viewport : {};
+  const tag = typeof data.tag === 'string' && /^[a-z][a-z0-9-]{0,40}$/i.test(data.tag) ? data.tag.toLowerCase() : 'element';
+  const r = data.react && typeof data.react === 'object' ? data.react : null;
+  return {
+    type: 'pick',
+    url: str(data.url, 2000),
+    title: str(data.title, 300),
+    selector: str(data.selector, 1000),
+    tag,
+    id: str(data.id, 200),
+    classes: strList(data.classes, 24, 200),
+    attributes: strMap(data.attributes, /^[a-z][a-z0-9-]{0,40}$/i, 20, 200),
+    rect: { x: num(rect.x), y: num(rect.y), width: num(rect.width), height: num(rect.height) },
+    viewport: { width: num(vp.width), height: num(vp.height), dpr: num(vp.dpr) || 1, scrollX: num(vp.scrollX), scrollY: num(vp.scrollY) },
+    styles: strMap(data.styles, /^[a-z-]{1,40}$/, 40, 160),
+    text: str(data.text, 300),
+    outerHTML: str(data.outerHTML, OUTER_HTML_MAX),
+    outerHTMLTruncated: data.outerHTMLTruncated === true,
+    outerHTMLLength: num(data.outerHTMLLength),
+    react: r && typeof r.component === 'string' ? {
+      component: r.component.slice(0, 200),
+      source: srcInfo(r.source),
+      componentSource: srcInfo(r.componentSource),
+      owners: strList(r.owners, 12, 200),
+      propNames: r.propNames == null ? null : strList(r.propNames, 40, 200),
+    } : null,
+  };
+}
+
+/**
+ * A console message from the preview page, read as a picker message. null when it is not one for
+ * this session (no nonce running, another nonce, bad JSON); { type: 'cancel' } or a sanitized pick.
+ */
+export function readPickMessage(msg, nonce) {
+  const s = String(msg || '');
+  if (!nonce || !s.startsWith(PICK_PREFIX)) return null;
+  const rest = s.slice(PICK_PREFIX.length);
+  if (!rest.startsWith(nonce + ':')) return null;
+  let data = null;
+  try { data = JSON.parse(rest.slice(nonce.length + 1)); } catch (_) { return null; }
+  if (data && data.type === 'cancel') return { type: 'cancel' };
+  return sanitizePick(data);
+}
+
+/** In-page script that installs the hover overlay and reports one click via console.debug, tagged with `nonce`. */
+export function buildPickerScript(nonce = '') {
   return `(function () {
-  var PREFIX = ${JSON.stringify(PICK_PREFIX)};
+  var PREFIX = ${JSON.stringify(PICK_PREFIX + (nonce ? String(nonce).replace(/[^0-9a-f]/gi, '') + ':' : ''))};
   var MAX_HTML = ${OUTER_HTML_MAX};
   if (typeof window.__AKRON_LP_PICKER_CLEANUP__ === 'function') window.__AKRON_LP_PICKER_CLEANUP__();
   var buildUniqueSelector = (${buildUniqueSelector.toString()});
@@ -692,12 +807,16 @@ export function formatElementForAgent(info, note = '') {
     lines.push('computed_styles:');
     for (const [k, v] of styleEntries) lines.push(`  ${k}: ${v};`);
   }
+  // Page values: one line each, with no wrapper tag and no fence in them.
+  const head = lines.map((l) => (l.startsWith('  ') ? '  ' + inlinePageText(l.slice(2)) : inlinePageText(l, 4000)));
   const { html, truncated } = truncateHtml(info.outerHTML || '');
-  lines.push(`outer_html${truncated || info.outerHTMLTruncated ? ` (first ${OUTER_HTML_MAX} of ${info.outerHTMLLength || html.length} chars)` : ''}:`);
-  lines.push('```html');
-  lines.push(html);
-  lines.push('```');
+  const safeHtml = neutralizePromptTags(html);
+  const fence = fenceFor(safeHtml); // longer than any backtick run in the HTML, so the HTML cannot close it
+  head.push(`outer_html${truncated || info.outerHTMLTruncated ? ` (first ${OUTER_HTML_MAX} of ${Number(info.outerHTMLLength) || html.length} chars)` : ''}:`);
+  head.push(fence + 'html');
+  head.push(safeHtml);
+  head.push(fence);
   const ask = String(note || '').trim()
     || 'Here is an element I picked in the Live Preview. Find where it is rendered in the source and help me with it.';
-  return `${ask}\n\n<live_preview_element>\n${lines.join('\n')}\n</live_preview_element>`;
+  return `${ask}\n\n<live_preview_element>\n${head.join('\n')}\n</live_preview_element>`;
 }

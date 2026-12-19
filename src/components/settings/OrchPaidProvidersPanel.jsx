@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Icon, ModelLogo } from '../Icon.jsx';
 import { CliLoginModal, useCliLogin } from '../CliLoginModal.jsx';
+import { uniqueCustomProviderId } from '../../utils/r2-guards.js';
 
 export function OrchPaidProvidersPanel({ orchestrator, saveOrch, onProvidersLoaded, onPoolMutated, onOpenAccounts }) {
   const [providers, setProviders] = useState([]);
@@ -100,6 +101,8 @@ export function OrchPaidProvidersPanel({ orchestrator, saveOrch, onProvidersLoad
     ? null
     : (providers.find((p) => p.id === selectedId) || providers[0] || null);
 
+  // Hunt 59: the typed key is cleared only when another provider is chosen; a reload that changes the
+  // provider's name or address refreshes those two fields and keeps the key being typed.
   useEffect(() => {
     if (creatingCustom) {
       setDraftName('');
@@ -107,20 +110,27 @@ export function OrchPaidProvidersPanel({ orchestrator, saveOrch, onProvidersLoad
       setDraftKey('');
       return;
     }
-    if (selected) {
-      setDraftName(selected.name || '');
-      setDraftBase(selected.baseURL || '');
-      setDraftKey('');
-    }
+    if (selected) setDraftKey('');
+  }, [creatingCustom, selected?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (creatingCustom || !selected) return;
+    setDraftName(selected.name || '');
+    setDraftBase(selected.baseURL || '');
   }, [creatingCustom, selected?.id, selected?.name, selected?.baseURL]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The selection as it is now (read after an await: the user may have picked another provider).
+  const selNowRef = useRef({ selectedId, creatingCustom });
+  selNowRef.current = { selectedId, creatingCustom };
 
   const handleSave = async ({ autoAdd = false } = {}) => {
     setBusy(true);
     setErrMsg('');
     setStatusMsg('');
+    const startSel = { selectedId, creatingCustom };
     try {
+      // A new custom provider never takes a built-in provider's id (it replaced that preset's address and key).
       const id = creatingCustom
-        ? (draftName || 'custom-provider').toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-|-$/g, '') || ('custom-' + Date.now().toString(36))
+        ? uniqueCustomProviderId(draftName, providers.map((p) => p && p.id))
         : (selected && selected.id);
       if (!id) {
         setErrMsg('Select or name a provider first.');
@@ -131,6 +141,7 @@ export function OrchPaidProvidersPanel({ orchestrator, saveOrch, onProvidersLoad
         : ((selected && selected.models) || []);
       const res = await window.autobot.orchPaidProviderSave({
         id,
+        ...(creatingCustom ? { custom: true } : {}),
         name: draftName.trim() || (selected && selected.name) || id,
         baseURL: draftBase.trim(),
         apiKey: draftKey.trim(),
@@ -148,10 +159,14 @@ export function OrchPaidProvidersPanel({ orchestrator, saveOrch, onProvidersLoad
       if (res.orchestrator && saveOrch && autoAdd) {
         saveOrch(res.orchestrator);
       }
-      setCreatingCustom(false);
-      if (res.savedId) setSelectedId(res.savedId);
-      setDraftKey('');
-      if (newModelId.trim() && creatingCustom) setNewModelId('');
+      const now = selNowRef.current;
+      const sameSelection = now.creatingCustom === startSel.creatingCustom && now.selectedId === startSel.selectedId;
+      if (sameSelection) {
+        setCreatingCustom(false);
+        if (res.savedId) setSelectedId(res.savedId);
+        setDraftKey('');
+        if (newModelId.trim() && creatingCustom) setNewModelId('');
+      }
       setStatusMsg(res.keyDropped ? res.notice : (autoAdd ? 'Key saved & models added to Orchestrator pool.' : 'Provider configuration saved.'));
       if (onPoolMutated) onPoolMutated();
     } catch (e) {

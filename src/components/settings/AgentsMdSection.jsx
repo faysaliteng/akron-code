@@ -1,5 +1,8 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Icon } from '../Icon.jsx';
+import { fmtNumber } from '../../utils/intl.js';
+import { tr } from '../../utils/r1-i18n.js';
+import { createRequestSeq, agentsMdKey, agentsMdDraft } from '../../utils/r1-hunt59.js';
 
 export function AgentsMdSection({ cwd, setNotice }) {
   const [scope, setScope] = useState('global');
@@ -8,26 +11,38 @@ export function AgentsMdSection({ cwd, setNotice }) {
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
+  // Hunt 59 (r1, item 8): unsaved text is kept per file (global, and each workspace's), so switching
+  // Global/Workspace or project and back brings the edit back instead of throwing it away. `slot` is
+  // the file the editor shows now; a stale read (an earlier folder) is dropped.
+  const stash = useRef(new Map());
+  const slot = useRef(agentsMdKey(scope, cwd));
+  const seqRef = useRef(null);
+  if (!seqRef.current) seqRef.current = createRequestSeq();
 
-  const applyLoaded = useCallback((res, activeScope) => {
+  const applyLoaded = useCallback((res, activeScope, forCwd) => {
     if (!res || !res.ok) return;
     setState(res);
     const nextText = activeScope === 'project'
       ? (res.projectExists ? res.projectContent : res.defaultContent || '')
       : (res.globalContent || res.defaultContent || '');
-    setDraft(nextText);
-    setDirty(false);
+    const key = agentsMdKey(activeScope, forCwd);
+    const shown = agentsMdDraft(stash.current, key, nextText);
+    slot.current = key;
+    setDraft(shown.text);
+    setDirty(shown.dirty);
   }, []);
 
   const load = useCallback(async (targetScope = scope) => {
     if (!window.autobot || !window.autobot.agentsMdGet) return;
+    const req = seqRef.current.next();
+    const forCwd = cwd || '';
     setBusy(true);
     try {
-      const res = await window.autobot.agentsMdGet(cwd || '');
-      applyLoaded(res, targetScope);
+      const res = await window.autobot.agentsMdGet(forCwd);
+      if (seqRef.current.isCurrent(req)) applyLoaded(res, targetScope, forCwd);
     } catch (_) {
     } finally {
-      setBusy(false);
+      if (seqRef.current.isCurrent(req)) setBusy(false);
     }
   }, [cwd, scope, applyLoaded]);
 
@@ -39,8 +54,15 @@ export function AgentsMdSection({ cwd, setNotice }) {
     if (nextScope === scope) return;
     setScope(nextScope);
     setStatusMsg('');
-    if (state) applyLoaded(state, nextScope);
+    if (state) applyLoaded(state, nextScope, cwd || '');
     else load(nextScope);
+  };
+
+  // "Reload from Disk" is the one place an unsaved edit is thrown away on purpose: ask first.
+  const reloadFromDisk = () => {
+    if (dirty && typeof window.confirm === 'function' && !window.confirm(tr('Discard your unsaved changes and reload AGENTS.md from disk?'))) return;
+    stash.current.delete(slot.current);
+    load(scope);
   };
 
   const handleSave = async () => {
@@ -50,13 +72,16 @@ export function AgentsMdSection({ cwd, setNotice }) {
     try {
       const res = await window.autobot.agentsMdSave({ scope, cwd: cwd || '', content: draft });
       if (res && res.ok) {
-        applyLoaded(res, scope);
+        stash.current.delete(agentsMdKey(scope, cwd || ''));
+        applyLoaded(res, scope, cwd || '');
         const msg = `Saved ${scope === 'project' ? 'workspace' : 'global'} AGENTS.md`;
         setStatusMsg(msg);
         if (setNotice) setNotice(msg);
       } else {
         setStatusMsg((res && res.error) || 'Failed to save AGENTS.md');
       }
+    } catch (e) {
+      setStatusMsg((e && e.message) || 'Failed to save AGENTS.md');
     } finally {
       setBusy(false);
     }
@@ -64,18 +89,23 @@ export function AgentsMdSection({ cwd, setNotice }) {
 
   const handleReset = async () => {
     if (!window.autobot || !window.autobot.agentsMdReset) return;
+    // Hunt 59 (r1): Reset overwrites the file with the built-in template, so it asks first.
+    if (typeof window.confirm === 'function' && !window.confirm(tr(scope === 'project' ? 'Replace this workspace AGENTS.md with the built-in template? Your current text is lost.' : 'Replace the global AGENTS.md with the built-in template? Your current text is lost.'))) return;
     setBusy(true);
     setStatusMsg('');
     try {
       const res = await window.autobot.agentsMdReset({ scope, cwd: cwd || '' });
       if (res && res.ok) {
-        applyLoaded(res, scope);
+        stash.current.delete(agentsMdKey(scope, cwd || ''));
+        applyLoaded(res, scope, cwd || '');
         const msg = `Reset ${scope === 'project' ? 'workspace' : 'global'} AGENTS.md to default`;
         setStatusMsg(msg);
         if (setNotice) setNotice(msg);
       } else {
         setStatusMsg((res && res.error) || 'Failed to reset AGENTS.md');
       }
+    } catch (e) {
+      setStatusMsg((e && e.message) || 'Failed to reset AGENTS.md');
     } finally {
       setBusy(false);
     }
@@ -121,7 +151,7 @@ export function AgentsMdSection({ cwd, setNotice }) {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 6, fontSize: 11.5 }}>
         <code style={{ opacity: 0.85, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{activePath}</code>
         <span className="muted" style={{ margin: 0, flexShrink: 0 }}>
-          {linesCount} lines · ~{approxTokens.toLocaleString()} tokens{dirty ? ' · unsaved' : ''}
+          {linesCount} lines · ~{fmtNumber(approxTokens)} tokens{dirty ? ' · unsaved' : ''}
         </span>
       </div>
 
@@ -129,7 +159,7 @@ export function AgentsMdSection({ cwd, setNotice }) {
         data-testid="agents-md-textarea"
         rows={16}
         value={draft}
-        onChange={(e) => { setDraft(e.target.value); setDirty(true); setStatusMsg(''); }}
+        onChange={(e) => { const v = e.target.value; setDraft(v); setDirty(true); setStatusMsg(''); stash.current.set(slot.current, v); }}
         spellCheck={false}
         style={{
           width: '100%',
@@ -169,7 +199,7 @@ export function AgentsMdSection({ cwd, setNotice }) {
             type="button"
             className="btn-mini"
             disabled={busy}
-            onClick={() => load(scope)}
+            onClick={reloadFromDisk}
           >
             Reload from Disk
           </button>

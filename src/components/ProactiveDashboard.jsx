@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { slimConvsForSuggest, createLatestGate } from '../utils/r0-hunt59.js';
 
 export function ProactiveDashboard({
   cwd,
@@ -11,29 +12,42 @@ export function ProactiveDashboard({
   const [suggestions, setSuggestions] = useState([]);
   const [briefOut, setBriefOut] = useState(null);
   const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+  // Hunt 59: the chats are read through a ref (a change of the chat list no longer re-sends every chat over
+  // IPC), only the user's own text is sent, and an answer older than the newest request is dropped.
+  const convsRef = useRef(convs);
+  convsRef.current = convs;
+  const gateRef = useRef(null);
+  if (!gateRef.current) gateRef.current = createLatestGate();
 
   const refresh = useCallback(async () => {
+    const gate = gateRef.current;
+    const n = gate.next();
     try {
       if (window.autobot && window.autobot.proactiveState) {
         const st = await window.autobot.proactiveState();
-        if (st && Array.isArray(st.matters)) setState(st);
+        if (gate.isLatest(n) && st && Array.isArray(st.matters)) setState(st);
       }
       if (window.autobot && window.autobot.proactiveSuggest) {
-        const sug = await window.autobot.proactiveSuggest({ convs });
-        if (Array.isArray(sug)) setSuggestions(sug);
+        const sug = await window.autobot.proactiveSuggest({ convs: slimConvsForSuggest(convsRef.current) });
+        if (gate.isLatest(n) && Array.isArray(sug)) setSuggestions(sug);
       }
     } catch (_) {}
-  }, [convs]);
+  }, []);
 
   useEffect(() => { refresh(); }, [refresh]);
 
   const runBrief = async (kind) => {
     if (!window.autobot || !window.autobot.proactiveBrief) return;
     setBusy(kind);
+    setError('');
     try {
       const res = await window.autobot.proactiveBrief({ kind, cwd });
       if (res && res.ok) setBriefOut(res);
+      else setError((res && res.error) || 'Could not write the brief.');
       await refresh();
+    } catch (e) {
+      setError((e && e.message) || 'Could not write the brief.');
     } finally {
       setBusy('');
     }
@@ -41,21 +55,36 @@ export function ProactiveDashboard({
 
   const act = async (matterKey, action) => {
     if (!window.autobot || !window.autobot.proactiveAction) return;
-    await window.autobot.proactiveAction({ matterKey, action });
+    setError('');
+    try {
+      const r = await window.autobot.proactiveAction({ matterKey, action });
+      if (r && r.ok === false) setError(r.error || 'Could not update this matter.');
+    } catch (e) {
+      setError((e && e.message) || 'Could not update this matter.');
+    }
     await refresh();
   };
 
   const scheduleSuggestion = async (s) => {
     if (!window.autobot || !window.autobot.createScheduledTask) return;
-    const r = await window.autobot.createScheduledTask({
-      name: s.name,
-      prompt: s.prompt,
-      cadence: s.cadence || 'daily',
-      time: s.time || '09:00',
-    });
-    if (r && r.ok !== false && onScheduledCreated) onScheduledCreated();
+    setError('');
+    try {
+      const r = await window.autobot.createScheduledTask({
+        name: s.name,
+        prompt: s.prompt,
+        cadence: s.cadence || 'daily',
+        time: s.time || '09:00',
+      });
+      if (!r || r.ok === false) setError((r && r.error) || 'Could not schedule this automation.');
+      else if (onScheduledCreated) onScheduledCreated();
+    } catch (e) {
+      setError((e && e.message) || 'Could not schedule this automation.');
+    }
     await refresh();
   };
+  // The card said "Daily" whatever the suggestion's cadence was.
+  const CADENCE_LABELS = { daily: 'Every day', weekdays: 'Weekdays (Mon–Fri)', weekly: 'Weekly', hourly: 'Hourly' };
+  const cadenceLabel = (c) => CADENCE_LABELS[c || 'daily'] || String(c);
 
   const activeMatters = (state.matters || []).filter((m) => m.status === 'open');
 
@@ -77,6 +106,8 @@ export function ProactiveDashboard({
           </button>
         </div>
       </div>
+
+      {error && <p className="form-error" role="alert">{error}</p>}
 
       {briefOut && (
         <div className="proactive-brief-box">
@@ -101,7 +132,7 @@ export function ProactiveDashboard({
             {suggestions.slice(0, 3).map((s) => (
               <div key={s.id} className="proactive-sug-card">
                 <div className="proactive-sug-title">{s.name}</div>
-                <div className="proactive-sug-meta">{s.occurrences}× repeated · Daily @ {s.time || '09:00'}</div>
+                <div className="proactive-sug-meta">{s.occurrences}× repeated · <span>{cadenceLabel(s.cadence)}</span> @ {s.time || '09:00'}</div>
                 <button type="button" className="btn-mini primary" onClick={() => scheduleSuggestion(s)}>+ Schedule</button>
               </div>
             ))}

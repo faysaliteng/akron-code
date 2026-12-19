@@ -34,13 +34,19 @@ function createGrants({ file, now = Date.now } = {}) {
     fs.mkdirSync(path.dirname(fp), { recursive: true, mode: 0o700 });
     fs.writeFileSync(fp, JSON.stringify(Object.fromEntries(load()), null, 2), { mode: 0o600 });
   }
-  /** `{ tier, remembered }` or null. */
+  /**
+   * `{ tier, remembered }` or null. An app is found by its bundle id or by its name (a grant made for
+   * "Notes" before the bundle id was known still holds for com.apple.Notes, and the other way round).
+   */
   function get(app) {
     const k = keyOf(app);
     if (!k) return null;
-    if (session.has(k)) return { ...session.get(k), remembered: false };
-    const r = load().get(k);
-    return r ? { ...r, remembered: true } : null;
+    const names = new Set([k]);
+    if (app && typeof app === 'object') { for (const v of [app.bundleId, app.name]) if (v) names.add(String(v).trim().toLowerCase()); }
+    const match = (key, rec) => names.has(key) || (rec && ((rec.name && names.has(String(rec.name).trim().toLowerCase())) || (rec.bundleId && names.has(String(rec.bundleId).trim().toLowerCase()))));
+    for (const [key, rec] of session) if (match(key, rec)) return { ...rec, remembered: false };
+    for (const [key, rec] of load()) if (match(key, rec)) return { ...rec, remembered: true };
+    return null;
   }
   function allows(app, tier = 'full') { const g = get(app); return Boolean(g && satisfies(g.tier, tier)); }
   function grant(app, tier = 'full', { remember = false } = {}) {

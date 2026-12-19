@@ -55,7 +55,8 @@ export function previewText(text, max = 160) {
   const t = plainMath(String(text || '')
     .replace(/\n\n\[Tool actions taken in your previous turn[\s\S]*$/, '')
     .replace(/```[\s\S]*?```/g, ' [code] '))
-    .replace(/[*_`#>]+/g, '')
+    // Markdown marks only: an underscore inside a word ("build_output.txt") is part of a name (hunt 59 r4, item 12).
+    .replace(/[*`#>]+|(?<![\p{L}\p{N}])_+|_+(?![\p{L}\p{N}])/gu, '')
     .replace(/\s+/g, ' ')
     .trim();
   if (t.length <= max) return t;
@@ -150,7 +151,7 @@ export function cardFor(conv, ctx = {}) {
   return {
     id: conv.id,
     title: conv.title || 'Untitled',
-    folder: conv.cwd ? String(conv.cwd).replace(/\/+$/, '').split('/').pop() : '',
+    folder: conv.cwd ? String(conv.cwd).replace(/[\\/]+$/, '').split(/[\\/]/).pop() : '',
     cwd: conv.cwd || '',
     status,
     state,

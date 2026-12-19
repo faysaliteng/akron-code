@@ -1,7 +1,9 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Icon } from '../Icon.jsx';
 import { botParts, HEADS } from '../../utils/botAvatar.js';
 import { setVisibleInterval, clearVisibleInterval } from '../../utils/visibilityTimers.js';
+import { compactAgo } from '../../utils/r2-guards.js';
+import { fmtDateTime } from '../../utils/intl.js';
 
 // Item 66, in Akron's own design: a teammate's Home board. Items are the numbered work it owes
 // you (electron/teammate-work.js). A question holds its item under "Needs you" with the
@@ -12,10 +14,8 @@ export const STATUS_LABEL = { 'needs-you': 'Needs you', 'in-progress': 'In progr
 
 export function ago(t, now = Date.now()) {
   const s = Math.max(0, Math.round((now - (Number(t) || 0)) / 1000));
-  if (s < 45) return 'now';
-  if (s < 3600) return `${Math.round(s / 60)}m`;
-  if (s < 86400) return `${Math.round(s / 3600)}h`;
-  return `${Math.round(s / 86400)}d`;
+  const english = s < 45 ? 'now' : s < 3600 ? `${Math.round(s / 60)}m` : s < 86400 ? `${Math.round(s / 3600)}h` : `${Math.round(s / 86400)}d`;
+  return compactAgo(s * 1000, english); // in the UI's language (hunt 59)
 }
 
 /** Item 83: the teammate's own bot (src/utils/botAvatar.js). `seed` is its avatar number, else its id. */
@@ -75,7 +75,7 @@ function QuestionBox({ item, onAnswer, compact = false }) {
       <div className="tmh-q-text">{q.text}</div>
       {q.options && q.options.length > 0 && (
         <div className="tmh-q-options" role="group" aria-label={`Answers for #${item.n}`}>
-          {q.options.map((o) => <button key={o} type="button" className="tmh-q-btn" disabled={busy} onClick={() => go(o)}>{o}</button>)}
+          {q.options.map((o, oi) => <button key={`${oi}:${o}`} type="button" className="tmh-q-btn" disabled={busy} onClick={() => go(o)}>{o}</button>)}
         </div>
       )}
       <form className="tmh-q-free" onSubmit={(e) => { e.preventDefault(); go(text); }}>
@@ -111,7 +111,7 @@ function ItemCard({ t, item, onAnswer, onMove, onComment, now }) {
         <span className="tmh-num">#{item.n}</span>
         <span className="tmh-title">{item.title}</span>
         {running.length > 0 && <span className="tmh-working" title={`${running.length} worker${running.length > 1 ? 's' : ''} running`}><span className="tmh-spin" aria-hidden="true" />{running.length}</span>}
-        <span className="tmh-age" title={new Date(item.updatedAt).toLocaleString()}>{ago(item.updatedAt, now)}</span>
+        <span className="tmh-age" title={fmtDateTime(item.updatedAt)}>{ago(item.updatedAt, now)}</span>
       </button>
       {item.status === 'waiting' && item.waitingOn && <div className="tmh-sub">Waiting: {item.waitingOn}</div>}
       {item.doneMeans && <div className="tmh-sub">Done means: {item.doneMeans}</div>}
@@ -127,7 +127,7 @@ function ItemCard({ t, item, onAnswer, onMove, onComment, now }) {
           {item.question && item.question.answeredAt > 0 && <div className="tmh-answered">You answered “{item.question.text}”: <b>{item.question.answer}</b></div>}
           {(item.comments || []).length > 0 && (
             <ul className="tmh-comments">
-              {item.comments.slice(-8).map((c) => <li key={c.t}><span className="tmh-who">{c.who === 'you' ? 'You' : t.name}</span> {c.text}</li>)}
+              {item.comments.slice(-8).map((c, ci) => <li key={`${c.t}-${ci}`}><span className="tmh-who">{c.who === 'you' ? 'You' : t.name}</span> {c.text}</li>)}
             </ul>
           )}
           <form className="tmh-q-free" onSubmit={async (e) => { e.preventDefault(); if (!note.trim()) return; const ok = await onComment(item, note.trim()); if (ok) setNote(''); }}>
@@ -141,7 +141,7 @@ function ItemCard({ t, item, onAnswer, onMove, onComment, now }) {
           )}
           {events && events.length > 0 && (
             <ol className="tmh-events">
-              {events.slice().reverse().map((e) => <li key={e.t + e.kind}><span className="tmh-age">{ago(e.t, now)}</span> {e.line}</li>)}
+              {events.slice().reverse().map((e, ei) => <li key={`${e.t}-${e.kind}-${ei}`}><span className="tmh-age">{ago(e.t, now)}</span> {e.line}</li>)}
             </ol>
           )}
         </div>
@@ -158,30 +158,45 @@ export function TeammateBoard({ t, tick = 0, onAnswer, setNotice }) {
   const [showDone, setShowDone] = useState(false);
   const [title, setTitle] = useState('');
   const [now, setNow] = useState(Date.now());
+  // Hunt 59: answers are numbered; a slow answer (or one for the teammate shown before) is dropped.
+  const seqRef = useRef(0);
+  useEffect(() => () => { seqRef.current += 1; }, []);
+  const tid = t ? t.id : '';
   const load = useCallback(async () => {
-    if (!api || !api.teammatesItems || !t) return;
-    try { const r = await api.teammatesItems(t.id); if (r && r.ok) setItems(r.items || []); } catch (_) {}
+    if (!api || !api.teammatesItems || !tid) return;
+    const mine = ++seqRef.current;
+    let r = null;
+    try { r = await api.teammatesItems(tid); } catch (_) {}
+    if (mine !== seqRef.current) return;
+    if (r && r.ok) setItems(r.items || []);
     setLoaded(true); setNow(Date.now());
-  }, [api, t]);
+  }, [api, tid]);
   useEffect(() => { load(); }, [load, tick]);
   useEffect(() => { const i = setVisibleInterval(() => setNow(Date.now()), 60000); return () => clearVisibleInterval(i); }, []);
 
   const answer = async (item, text) => { const ok = await onAnswer(t, item, text); if (ok) await load(); };
+  const failed = (e) => { if (setNotice) setNotice((e && e.message) || String(e)); };
   const move = async (item, status) => {
-    const r = await api.teammatesItemMove(t.id, item.n, status);
-    if (r && r.ok === false && setNotice) setNotice(r.error);
+    try {
+      const r = await api.teammatesItemMove(t.id, item.n, status);
+      if (r && r.ok === false && setNotice) setNotice(r.error);
+    } catch (e) { failed(e); }
     await load();
   };
   const comment = async (item, text) => {
-    const r = await api.teammatesItemComment(t.id, item.n, text);
-    if (r && r.ok === false) { if (setNotice) setNotice(r.error); return false; }
+    try {
+      const r = await api.teammatesItemComment(t.id, item.n, text);
+      if (r && r.ok === false) { if (setNotice) setNotice(r.error); return false; }
+    } catch (e) { failed(e); return false; }
     await load(); return true;
   };
   const add = async (e) => {
     e.preventDefault();
     if (!title.trim()) return;
-    const r = await api.teammatesItemAdd(t.id, { title: title.trim() });
-    if (r && r.ok === false) { if (setNotice) setNotice(r.error); return; }
+    try {
+      const r = await api.teammatesItemAdd(t.id, { title: title.trim() });
+      if (r && r.ok === false) { if (setNotice) setNotice(r.error); return; }
+    } catch (err) { failed(err); return; }
     setTitle(''); await load();
   };
 
@@ -205,7 +220,7 @@ export function TeammateBoard({ t, tick = 0, onAnswer, setNotice }) {
         return (
           <section key={s} className={`tmh-col st-${s}`} aria-label={STATUS_LABEL[s]}>
             <h4>{STATUS_LABEL[s]} <span className="tmh-count">{list.length}</span></h4>
-            <ul>{list.map((i) => <ItemCard key={i.n} t={t} item={i} now={now} onAnswer={answer} onMove={move} onComment={comment} />)}</ul>
+            <ul>{list.map((i) => <ItemCard key={`${t.id}:${i.n}`} t={t} item={i} now={now} onAnswer={answer} onMove={move} onComment={comment} />)}</ul>
           </section>
         );
       })}
@@ -214,7 +229,7 @@ export function TeammateBoard({ t, tick = 0, onAnswer, setNotice }) {
           <button type="button" className="tmh-done-toggle" aria-expanded={showDone} onClick={() => setShowDone((v) => !v)}>
             <Icon name={showDone ? 'CaretDown' : 'CaretRight'} size={12} /> Done <span className="tmh-count">{by('done').length}</span>
           </button>
-          {showDone && <ul>{by('done').slice(0, 30).map((i) => <ItemCard key={i.n} t={t} item={i} now={now} onAnswer={answer} onMove={move} onComment={comment} />)}</ul>}
+          {showDone && <ul>{by('done').slice(0, 30).map((i) => <ItemCard key={`${t.id}:${i.n}`} t={t} item={i} now={now} onAnswer={answer} onMove={move} onComment={comment} />)}</ul>}
         </section>
       )}
     </div>
@@ -235,7 +250,7 @@ export function TeammateActivity({ t, tick = 0 }) {
   const now = Date.now();
   return (
     <ol className="tmh-events wide" data-testid="teammate-activity">
-      {events.slice().reverse().map((e, i) => <li key={`${e.t}-${i}`}><span className="tmh-age" title={new Date(e.t).toLocaleString()}>{ago(e.t, now)}</span> {e.line}</li>)}
+      {events.slice().reverse().map((e, i) => <li key={`${e.t}-${i}`}><span className="tmh-age" title={fmtDateTime(e.t)}>{ago(e.t, now)}</span> {e.line}</li>)}
     </ol>
   );
 }

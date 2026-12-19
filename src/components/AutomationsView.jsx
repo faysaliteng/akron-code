@@ -6,6 +6,9 @@ import { formatElapsed, reduceLiveRuns } from '../utils/automationLive.js';
 import { setVisibleInterval, clearVisibleInterval } from '../utils/visibilityTimers.js';
 import { WebhookFields, GithubEventFields, newHookToken } from './EventTriggerFields.jsx';
 import { EmptyState, ErrorState, LoadingState } from './common/States.jsx';
+import { slimConvsForSuggest, createLatestGate, isBackdropDismiss, automationFormKey } from '../utils/r0-hunt59.js';
+import { fmtDateTime, fmtNumber } from '../utils/intl.js';
+import { tf } from '../i18n-dom.js';
 
 export const CADENCES = [
   { id: 'daily', label: 'Every day' },
@@ -269,7 +272,16 @@ export function AutomationsView({
     setTasksLoaded(true);
   }, []);
 
+  // Hunt 59: the badge read the chats through a dependency, so every change of the chat list (a finished
+  // turn, a rename) re-ran it and shipped every chat with its messages over IPC. Now it reads them through
+  // a ref, sends only the user's own text, runs on open and on scheduler events, and drops late answers.
+  const convsRef = useRef(convs);
+  convsRef.current = convs;
+  const proactiveGateRef = useRef(null);
+  if (!proactiveGateRef.current) proactiveGateRef.current = createLatestGate();
   const refreshProactiveCount = useCallback(async () => {
+    const gate = proactiveGateRef.current;
+    const n = gate.next();
     try {
       let openCount = 0;
       if (window.autobot?.proactiveState) {
@@ -277,12 +289,12 @@ export function AutomationsView({
         if (st && Array.isArray(st.matters)) openCount += st.matters.filter((m) => m.status === 'open').length;
       }
       if (window.autobot?.proactiveSuggest) {
-        const sug = await window.autobot.proactiveSuggest({ convs });
+        const sug = await window.autobot.proactiveSuggest({ convs: slimConvsForSuggest(convsRef.current) });
         if (Array.isArray(sug)) openCount += sug.length;
       }
-      setProactiveBadge(openCount);
+      if (gate.isLatest(n)) setProactiveBadge(openCount);
     } catch (_) {}
-  }, [convs]);
+  }, []);
 
   const loadPickerCatalogs = useCallback(async () => {
     try {
@@ -337,6 +349,16 @@ export function AutomationsView({
   useEffect(() => {
     if (modalOpen) loadPickerCatalogs();
   }, [modalOpen, loadPickerCatalogs]);
+  // Hunt 59: a stray click on the backdrop (or a text selection released outside the dialog) threw the
+  // whole form away. The backdrop closes only on a press and release both on it, and a changed form asks first.
+  const formKeyNow = automationFormKey({ name, description, prompt, triggers });
+  const formOpenKeyRef = useRef('');
+  useEffect(() => { if (modalOpen) formOpenKeyRef.current = formKeyNow; }, [modalOpen]); // eslint-disable-line react-hooks/exhaustive-deps
+  const backdropDownRef = useRef(null);
+  const requestCloseModal = () => {
+    if (formKeyNow !== formOpenKeyRef.current && !window.confirm(tf('Discard the changes to this automation?'))) return;
+    setModalOpen(false);
+  };
   useEffect(() => {
     if (!modalOpen || !window.autobot || !window.autobot.eventHookInfo) return;
     window.autobot.eventHookInfo().then(setHookInfo).catch(() => {});
@@ -548,10 +570,17 @@ export function AutomationsView({
     };
 
     setBusy(true);
-    const r = editingId
-      ? await window.autobot.updateScheduledTask(editingId, input)
-      : await window.autobot.createScheduledTask(input);
-    setBusy(false);
+    let r = null;
+    try {
+      r = editingId
+        ? await window.autobot.updateScheduledTask(editingId, input)
+        : await window.autobot.createScheduledTask(input);
+    } catch (e) {
+      setErr((e && e.message) || 'Could not save automation.');
+      return;
+    } finally {
+      setBusy(false);
+    }
     if (!r || r.ok === false) { setErr((r && r.error) || 'Could not save automation.'); return; }
     setModalOpen(false);
     resetModalForm();
@@ -560,11 +589,25 @@ export function AutomationsView({
   };
 
   const toggle = async (t) => {
-    await window.autobot.updateScheduledTask(t.id, { enabled: t.enabled === false });
+    setRunError('');
+    try {
+      const r = await window.autobot.updateScheduledTask(t.id, { enabled: t.enabled === false });
+      if (!r || r.ok === false) setRunError((r && r.error) || 'Could not change this automation.');
+    } catch (e) {
+      setRunError((e && e.message) || 'Could not change this automation.');
+    }
     await refresh();
   };
-  const remove = async (id) => {
-    await window.autobot.deleteScheduledTask(id);
+  // Deleting takes the automation's run history and webhook links with it: ask first (hunt 59).
+  const remove = async (t) => {
+    if (!t || !window.confirm(tf('Delete the automation "{name}"? Its run history and webhook links are removed too.', { name: t.name || '' }))) return;
+    setRunError('');
+    try {
+      const r = await window.autobot.deleteScheduledTask(t.id);
+      if (!r || r.ok === false) setRunError((r && r.error) || 'Could not delete this automation.');
+    } catch (e) {
+      setRunError((e && e.message) || 'Could not delete this automation.');
+    }
     await refresh();
   };
   const loadTaskRuns = async (taskId) => {
@@ -849,9 +892,9 @@ export function AutomationsView({
                       </div>
                       {t.description && <div className="auto-task-desc">{t.description}</div>}
                       <div className="auto-task-meta muted">
-                        <span>{t.nextRunAt ? 'Next: ' + new Date(t.nextRunAt).toLocaleString() : (t.enabled === false ? 'Paused' : 'On trigger')}</span>
-                        {t.lastRunAt && <span> · Last: {new Date(t.lastRunAt).toLocaleString()}</span>}
-                        {t.runCount ? <span> · {t.runCount} run{t.runCount === 1 ? '' : 's'}</span> : null}
+                        <span>{t.nextRunAt ? tf('Next: {when}', { when: fmtDateTime(t.nextRunAt) }) : (t.enabled === false ? 'Paused' : 'On trigger')}</span>
+                        {t.lastRunAt && <span> · {tf('Last: {when}', { when: fmtDateTime(t.lastRunAt) })}</span>}
+                        {t.runCount ? <span> · {tf(t.runCount === 1 ? '{n} run' : '{n} runs', { n: fmtNumber(t.runCount) })}</span> : null}
                         {t.cwd && <span> · {t.cwd}</span>}
                       </div>
                       {t.waiting && <div className="sched-waiting">{t.waiting}</div>}
@@ -880,7 +923,7 @@ export function AutomationsView({
                         setExpandedRunsId(nextOpen);
                         if (nextOpen) loadTaskRuns(t.id);
                       }}>Runs ({runs.length})</button>
-                      <button type="button" className="icon-btn" title="Delete automation" onClick={() => remove(t.id)}><Icon name="Trash" size={13} /></button>
+                      <button type="button" className="icon-btn" title="Delete automation" onClick={() => remove(t)}><Icon name="Trash" size={13} /></button>
                     </div>
                   </div>
 
@@ -894,7 +937,7 @@ export function AutomationsView({
                             <span className={'badge ' + (r.status === 'succeeded' ? 'ok' : (r.status === 'failed' ? 'warn' : ''))}>{r.status}</span>
                             <span className="sched-pill">{r.trigger}</span>
                             {r.model && <span className="sched-pill">{r.model}</span>}
-                            <span className="muted">{new Date(r.startedAt).toLocaleString()} ({Math.round((r.durationMs || 0) / 100) / 10}s)</span>
+                            <span className="muted">{fmtDateTime(r.startedAt)} ({fmtNumber((r.durationMs || 0) / 1000, { maximumFractionDigits: 1 })}s)</span>
                             <span className="sched-run-out">{r.error ? 'ERROR: ' + r.error : String(r.output || '').slice(0, 220)}</span>
                             {r.convId && onOpenRunSession ? (
                               <button type="button" className="btn-mini primary" data-testid="open-run-session-btn" onClick={() => onOpenRunSession(r.convId)}>
@@ -928,14 +971,14 @@ export function AutomationsView({
       )}
 
       {modalOpen && (
-        <div className="auto-modal-backdrop" onClick={() => setModalOpen(false)}>
+        <div className="auto-modal-backdrop" onMouseDown={(e) => { backdropDownRef.current = e.target; }} onClick={(e) => { const down = backdropDownRef.current; backdropDownRef.current = null; if (isBackdropDismiss(down, e.target, e.currentTarget)) requestCloseModal(); }}>
           <div className="auto-modal" data-testid="scheduled-task-modal" role="dialog" aria-modal="true" aria-label={editingId ? 'Edit automation' : 'New scheduled task'} onClick={(e) => e.stopPropagation()}>
             <div className="auto-modal-head">
               <div>
                 <h3>{editingId ? 'Edit automation' : 'New scheduled task'}</h3>
                 <span className="muted" style={{ fontSize: 11.5 }}>Persisted as SKILL.md · Multi-trigger · Full MCP &amp; Model routing</span>
               </div>
-              <button type="button" className="icon-btn" aria-label="Close" title="Close" onClick={() => setModalOpen(false)}><Icon name="X" size={16} /></button>
+              <button type="button" className="icon-btn" aria-label="Close" title="Close" onClick={requestCloseModal}><Icon name="X" size={16} /></button>
             </div>
 
             <div className="auto-modal-body">
@@ -1113,7 +1156,7 @@ export function AutomationsView({
                     <button type="button" className="btn-mini" onClick={browseCwd}>Browse…</button>
                   </div>
                   <div className="auto-cwd-path muted" data-testid="automation-cwd-path" title={taskCwd || ''}>
-                    {taskCwd ? `Runs in ${taskCwd}` : 'Runs in a scratch folder'}
+                    {taskCwd ? tf('Runs in {path}', { path: taskCwd }) : 'Runs in a scratch folder'}
                   </div>
                 </div>
                 <label className="auto-field">
@@ -1221,7 +1264,7 @@ export function AutomationsView({
             </div>
 
             <div className="auto-modal-foot">
-              <button type="button" className="btn-mini" onClick={() => setModalOpen(false)}>Cancel</button>
+              <button type="button" className="btn-mini" onClick={requestCloseModal}>Cancel</button>
               <button type="button" className="primary" disabled={busy} onClick={submitTask}>
                 {busy ? 'Saving…' : (editingId ? 'Save Changes' : 'Create Automation')}
               </button>

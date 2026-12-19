@@ -29,3 +29,29 @@ test('server schedules: more than 200 waiting runs come oldest first, and the cu
     assert.equal(seen.size, 300, 'every run is handed out exactly once');
   } finally { fs.rmSync(dataDir, { recursive: true, force: true }); }
 });
+
+test('fs-watcher: unwatchAll resolves only after the native subscribe it raced has been unsubscribed', async () => {
+  const w = require('../electron/ide/fs-watcher');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'akron-h58-watch-'));
+  try {
+    w.watchWorkspace(dir, () => {});
+    const done = w.unwatchAll(); // the native subscribe is usually still in flight here
+    assert.equal(typeof (done && done.then), 'function', 'unwatchAll returns a promise');
+    await done;
+    await w.settled();
+    assert.ok(!w.watchWorkspace(dir, () => {}).alreadyWatching, 'nothing is left watching');
+    await w.unwatchAll();
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('fs-watcher: macOS never runs @parcel/watcher beside Node fs.watch (heap corruption); Linux and Windows keep it', () => {
+  const w = require('../electron/ide/fs-watcher');
+  assert.equal(w.parcelAllowed('darwin', {}), false);
+  assert.equal(w.parcelAllowed('linux', {}), true);
+  assert.equal(w.parcelAllowed('win32', {}), true);
+  assert.equal(w.parcelAllowed('darwin', { AKRON_PARCEL_WATCHER: '1' }), true, 'forced on for diagnosis');
+  assert.equal(w.parcelAllowed('linux', { AKRON_PARCEL_WATCHER: '0' }), false);
+  if (process.platform === 'darwin') assert.equal(w.watcherBackend(), 'fs.watch');
+  const dep = require('../electron/dep-manager').getDependenciesStatus().bundled.find((d) => d.id === 'watcher');
+  assert.ok(dep && dep.ok, 'the dependency screen shows the watcher as working');
+});

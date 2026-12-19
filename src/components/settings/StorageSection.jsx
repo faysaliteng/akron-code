@@ -4,6 +4,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Icon } from '../Icon.jsx';
 import { setVisibleInterval, clearVisibleInterval } from '../../utils/visibilityTimers.js';
+import { localizedAgo } from '../../utils/r2-guards.js';
+import { fmtNumber } from '../../utils/intl.js';
+import { tf } from '../../i18n-dom.js';
 
 const api = () => (typeof window !== 'undefined' && window.autobot) || {};
 
@@ -14,7 +17,8 @@ export function fmtBytes(n) {
   let v = b / 1024;
   let i = 0;
   while (v >= 1024 && i < units.length - 1) { v /= 1024; i += 1; }
-  return (v >= 100 ? v.toFixed(0) : v.toFixed(1)) + ' ' + units[i];
+  const digits = v >= 100 ? 0 : 1;
+  return fmtNumber(v, { minimumFractionDigits: digits, maximumFractionDigits: digits, useGrouping: false }) + ' ' + units[i];
 }
 
 function checkedText(at, now) {
@@ -22,7 +26,8 @@ function checkedText(at, now) {
   const s = Math.round((now - at) / 1000);
   if (s < 45) return 'Checked just now.';
   const m = Math.round(s / 60);
-  return m < 60 ? `Checked ${m} min ago.` : `Checked ${Math.round(m / 60)} h ago.`;
+  // One translatable sentence with the time in the UI's language (hunt 59).
+  return tf('Checked {when}.', { when: localizedAgo(now - at, m < 60 ? `${m} min ago` : `${Math.round(m / 60)} h ago`) });
 }
 
 function summary(g, data) {
@@ -61,6 +66,9 @@ export function StorageSection({ setNotice }) {
   }, []);
   useEffect(() => { refresh(); }, [refresh]);
   useEffect(() => { const t = setVisibleInterval(() => setNow(Date.now()), 30000); return () => clearVisibleInterval(t); }, []);
+  // Hunt 59: the "Click again" state ends after 5 seconds, so a click much later is not taken as the
+  // confirmation of a clean-up armed long before.
+  useEffect(() => { if (!confirm) return undefined; const t = setTimeout(() => setConfirm(''), 5000); return () => clearTimeout(t); }, [confirm]);
 
   const clean = async (what, label) => {
     if (confirm !== what) { setConfirm(what); return; }

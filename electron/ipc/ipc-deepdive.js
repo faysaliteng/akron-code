@@ -14,9 +14,15 @@
  *   audit { limit }              Deepdive's entries in the hash-chained audit ledger
  *
  * Consent stays what Computer Use already asks: every look needs the *access* grant and every
- * action the *full control* grant (bridge-approval.ensureComputerGrant), then Deepdive adds a
- * per-app grant card and the safety gate's approval card (ipc-confirm). Registered from
- * ipc/ipc-desktop-skills.js (no change to electron/main.js).
+ * action the *full control* grant (bridge-approval.ensureComputerGrant: `computer_deepdive_run` /
+ * `computer_deepdive_act` are full-control tools), then Deepdive adds a per-app grant card and the safety
+ * gate's approval card (ipc-confirm). Registered from ipc/ipc-desktop-skills.js (no change to electron/main.js).
+ *
+ * Round 21: every op checks its sender (the app's own top-level page only); a grant is only ever made
+ * through the native card and is audited; `act` goes through the gate, the per-app grant and the ledger
+ * like a run's actions do; `see` / `act` wait while a run is live (they would replace the view its ids
+ * resolve against); `stop` works with the flag off, and switching the flag off stops a run and the
+ * push-to-talk key. The ledger write is fail-closed: an action whose entry cannot be written does not run.
  */
 const { createDeepdive } = require('../deepdive/grounding');
 const { createJournal } = require('../deepdive/journal');
@@ -35,8 +41,12 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
   const journal = createJournal(journalDir ? { dir: journalDir } : {});
   const grants = createGrants(grantsFile ? { file: grantsFile } : {});
   const theHud = hud || (() => { try { return require('../computer-hud'); } catch (_) { return null; } })();
-  const theConfirm = confirm || (async ({ lines }) => { try { return await require('../ipc-confirm').confirm(null, { kind: 'deepdive', lines }); } catch (_) { return false; } });
-  const theAudit = audit || ((event) => { try { require('../audit-ledger').appendAuditEntry(event); } catch (_) {} });
+  // The signal closes the card when the run stops (a late answer from a stopped run is ignored by the loop).
+  const theConfirm = confirm || (async ({ lines, signal }) => { try { return await require('../ipc-confirm').confirm(null, { kind: 'deepdive', lines, signal: signal || null }); } catch (_) { return false; } });
+  // Throws when the ledger cannot be written: the loop then refuses the action (fail closed).
+  const theAudit = audit || ((event) => require('../audit-ledger').appendAuditEntry(event));
+  const auditSoft = (event) => { try { theAudit(event); } catch (_) {} };
+  const trustedSender = (e) => { try { const ws = require('../window-security'); return ws.isTrustedRendererEvent(e) && ws.isAllowedIpcSender(e); } catch (_) { return false; } };
   const theListAudit = listAudit || ((limit) => { try { return require('../audit-ledger').listAuditEntries({ limit }); } catch (_) { return []; } });
   const voice = createVoice({ globalShortcut: electron && electron.globalShortcut ? electron.globalShortcut : null, broadcast: send, speaker });
 
@@ -63,13 +73,20 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
     if (!computer || typeof computer.screenshot !== 'function') return null;
     return async () => {
       const shot = await computer.screenshot({});
-      return { png: Buffer.from(shot.b64, 'base64'), width: shot.width, height: shot.height, originX: shot.originX, originY: shot.originY, nativeScale: shot.nativeScale || 1 };
+      // width/height are the display in points; the PNG is normalized to points (`scale` 1). The display's
+      // `nativeScale` is NOT the PNG's scale: passing it put every password mask at twice its coordinates.
+      return { png: Buffer.from(shot.b64, 'base64'), width: shot.width, height: shot.height, originX: shot.originX, originY: shot.originY, scale: shot.scale || 1 };
     };
   }
   function theOpenApp() {
     if (openApp === null) return null;
-    if (typeof openApp === 'function') return openApp;
-    return computer && typeof computer.openApp === 'function' ? (name) => computer.openApp(name) : null;
+    const inner = typeof openApp === 'function' ? openApp : (computer && typeof computer.openApp === 'function' ? (name) => computer.openApp(name) : null);
+    if (!inner) return null;
+    // Only an app name or bundle id ever reaches /usr/bin/open (never a path, file URL or scheme).
+    return async (name) => {
+      if (!gate.isSafeAppTarget(name)) throw Object.assign(new Error('Deepdive opens apps by name only.'), { code: 'bad_target' });
+      return inner(String(name).trim());
+    };
   }
   function getLoop() {
     if (loop) return loop;
@@ -77,9 +94,9 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
     const perceiver = createPerceiver({ engine: eng, capture: theCapture() });
     const mdl = model || createModel({ getProvider });
     loop = createLoop({
-      engine: eng, perceiver, native, plan: mdl.plan, gate, grants,
+      engine: eng, perceiver, native, plan: mdl.plan, gate, grants, enabled: flagOn,
       confirm: (o) => theConfirm({ ...o, title: 'Deepdive asks' }),
-      requestGrant: ({ app, tier }) => theConfirm({ title: 'Deepdive', lines: [`Let Deepdive work in ${app.name || app.bundleId || 'this app'}?`, `It will click and type in that app only (${tier === 'full' ? 'full control' : 'read only'}), with the pointer left to you in background mode.`, 'This grant lasts for this session.'] }),
+      requestGrant: ({ app, tier, signal }) => theConfirm({ title: 'Deepdive', signal, lines: grantLines(app, tier) }),
       hud: {
         label: (t) => { if (theHud && theHud.showAction) theHud.showAction({ label: String(t || 'Deepdive').slice(0, 60) }).catch(() => {}); },
         marks: (m, hit) => { if (theHud && theHud.showMarks) theHud.showMarks({ marks: m, hitId: hit }).catch(() => {}); },
@@ -90,21 +107,41 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
     if (theHud && typeof theHud.onStop === 'function') theHud.onStop(() => { try { loop.stop('hud'); } catch (_) {} });
     return loop;
   }
+  function grantLines(app, tier, remember = false) {
+    const name = (app && (app.name || app.bundleId)) || (typeof app === 'string' ? app : '') || 'this app';
+    return [`Let Deepdive work in ${name}?`, `It will click and type in that app only (${tier === 'full' ? 'full control' : 'read only'}), with the pointer left to you in background mode.`, remember ? 'This grant is remembered on this computer until you revoke it.' : 'This grant lasts for this session.'];
+  }
+  const appName = (a) => String(typeof a === 'string' ? a : (a && (a.name || a.bundleId)) || '').slice(0, 120);
+  /** Flag off: nothing may keep running in the background, and the push-to-talk key is let go. */
+  function windDown(reason) {
+    let stopped = false;
+    try { if (loop && loop.status().running) stopped = loop.stop(reason); } catch (_) {}
+    try { if (voice.status().ptt) voice.disablePtt(); } catch (_) {}
+    return stopped;
+  }
   const grant = (tool, args) => {
     if (!computeruse || !computer) return Promise.resolve(true); // a test harness without the consent state machine
     return require('../bridge-approval').ensureComputerGrant({ computeruse, computer, pendingComputerUseRef, send, autoApprove }, tool, args || {});
   };
   const err = (e) => ({ ok: false, code: (e && e.code) || 'error', error: String((e && e.message) || e) });
 
-  ipcMain.handle('autobot:deepdive', async (_e, op, payload) => {
+  ipcMain.handle('autobot:deepdive', async (e, op, payload) => {
     const p = payload && typeof payload === 'object' ? payload : {};
+    if (!trustedSender(e)) return { ok: false, code: 'untrusted', error: 'Deepdive answers only Akron Code\'s own window.' };
     try {
       if (op === 'status') {
+        if (!flagOn()) windDown('switched off');
         let helper = null;
         try { helper = dd && native && native.status ? native.status() : null; } catch (_) {}
         return { ok: true, enabled: flagOn(), platform, supported: platform === 'darwin', helper, engine: dd ? dd.status() : null, loop: loop ? loop.status() : { running: false }, voice: voice.status(), grants: grants.list(), journal: journal.file };
       }
-      if (!flagOn()) return { ok: false, code: 'off', error: 'Deepdive is switched off (Settings → Features → Deepdive).' };
+      // Stop always works, also after the flag was switched off mid-run.
+      if (op === 'stop') {
+        const wound = !flagOn() && windDown('switched off');
+        const lp = loop;
+        return lp ? { ok: true, stopped: wound || lp.stop(p.reason || 'user'), ...lp.status() } : { ok: true, stopped: false, running: false };
+      }
+      if (!flagOn()) { windDown('switched off'); return { ok: false, code: 'off', error: 'Deepdive is switched off (Settings → Features → Deepdive).' }; }
       if (op === 'voice') {
         if (p.action === 'ptt-on') return { ok: true, ...voice.enablePtt(p.accelerator) };
         if (p.action === 'ptt-off') { voice.disablePtt(); return { ok: true, ...voice.status() }; }
@@ -114,18 +151,29 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
       }
       if (op === 'grants') {
         if (!p.action || p.action === 'list') return { ok: true, grants: grants.list() };
-        if (p.action === 'grant') return { ok: true, grant: grants.grant(p.app, p.tier || 'full', { remember: !!p.remember }) };
-        if (p.action === 'revoke') { grants.revoke(p.app); theAudit({ actor: 'deepdive', action: 'grant', decision: 'revoked', detail: { app: String(typeof p.app === 'string' ? p.app : (p.app && p.app.name) || '') } }); return { ok: true, grants: grants.list() }; }
-        if (p.action === 'clearSession') { grants.clearSession(); return { ok: true, grants: grants.list() }; }
+        if (p.action === 'grant') {
+          // A grant loosens: only the owner's answer on the native card makes one, and the ledger records it first.
+          const app = typeof p.app === 'string' ? p.app.trim() : (p.app && typeof p.app === 'object' ? { name: String(p.app.name || ''), bundleId: String(p.app.bundleId || '') } : '');
+          if (!appName(app)) return { ok: false, code: 'bad_app', error: 'Name the app to grant.' };
+          const tier = p.tier === 'read' ? 'read' : 'full';
+          const ok = await theConfirm({ title: 'Deepdive', lines: grantLines(app, tier, !!p.remember) });
+          if (!ok) { auditSoft({ actor: 'deepdive', action: 'grant', decision: 'denied', detail: { app: appName(app), via: 'panel' } }); return { ok: false, code: 'denied', error: 'You did not allow it.' }; }
+          try { theAudit({ actor: 'deepdive', action: 'grant', decision: 'granted', detail: { app: appName(app), tier, remembered: !!p.remember, via: 'panel' } }); } catch (_) { return { ok: false, code: 'audit', error: 'The audit ledger could not be written, so nothing was granted.' }; }
+          return { ok: true, grant: grants.grant(app, tier, { remember: !!p.remember }) };
+        }
+        if (p.action === 'revoke') { grants.revoke(p.app); auditSoft({ actor: 'deepdive', action: 'grant', decision: 'revoked', detail: { app: appName(p.app) } }); return { ok: true, grants: grants.list() }; }
+        if (p.action === 'clearSession') { grants.clearSession(); auditSoft({ actor: 'deepdive', action: 'grant', decision: 'cleared', detail: { scope: 'session' } }); return { ok: true, grants: grants.list() }; }
         return { ok: false, code: 'unknown_op', error: `Unknown grants action "${p.action}".` };
       }
       if (op === 'audit') {
         const limit = Math.min(500, Number(p.limit) || 50);
-        const all = theListAudit(Math.max(limit * 4, 200));
+        const all = theListAudit(Math.max(limit * 40, 2000));
         return { ok: true, entries: all.filter((r) => r && r.event && r.event.actor === 'deepdive').slice(-limit) };
       }
       if (platform !== 'darwin') return { ok: false, code: 'platform', error: 'Deepdive runs on macOS in this phase (Windows UIA and Linux AT-SPI are the next phase).' };
+      const busy = () => !!(loop && loop.status().running);
       if (op === 'see') {
+        if (busy()) return { ok: false, code: 'busy', error: 'Deepdive is running. Stop it first.' };
         if (!(await grant('computer_ax_find', p))) return { ok: false, code: 'denied', error: 'Deepdive needs Computer Use access. You did not allow it.' };
         const r = await engine().see(p);
         const s = r.snapshot;
@@ -135,22 +183,56 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
           changed: r.diff ? { any: r.diff.any, added: r.diff.added.length, removed: r.diff.removed.length, changed: r.diff.changed.length, focusMoved: r.diff.focusMoved } : null };
       }
       if (op === 'act') {
-        const tool = p.button === 'right' ? 'computer_click' : 'computer_ax_click';
-        if (!(await grant(tool, { button: p.button }))) return { ok: false, code: 'denied', error: 'Deepdive needs Computer Use full control. You did not allow it.' };
-        return await engine().act(p.id, p);
+        // One action on an id from the last view: judged by the same gate, per-app grant and ledger as a run.
+        if (busy()) return { ok: false, code: 'busy', error: 'Deepdive is running. Stop it first.' };
+        if (!(await grant('computer_deepdive_act', { button: p.button }))) return { ok: false, code: 'denied', error: 'Deepdive needs Computer Use full control. You did not allow it.' };
+        const eng = engine();
+        const snap = eng.last();
+        if (!snap) return { ok: false, code: 'no_snapshot', error: 'Nothing has been seen yet: call see first.' };
+        const el = snap.resolve(p.id);
+        if (!el) return { ok: false, code: 'unknown_id', error: `No element "${String(p.id || '').slice(0, 20)}" in the last view (ids run e1…e${snap.elements.length}).` };
+        const ACTS = new Set(['press', 'confirm', 'pick', 'open', 'showMenu', 'increment', 'decrement', 'cancel', 'focus', 'raise']);
+        const action = p.button === 'right' ? 'showMenu' : (ACTS.has(String(p.action || 'press')) ? String(p.action || 'press') : '');
+        if (!action) return { ok: false, code: 'bad_action', error: 'That action is not available here.' };
+        const command = { cmd: p.button === 'right' ? 'right' : p.double ? 'double' : 'press', id: el.id };
+        const verdict = gate.decide({ command, element: el, app: snap.app, focused: snap.focus || null, elements: snap.elements, focusKnown: snap.focusKnown });
+        const what = `${command.cmd} ${el.id}`;
+        if (verdict.verdict === 'deny' || verdict.verdict === 'handover') { auditSoft({ actor: 'deepdive', action: what, decision: verdict.verdict === 'deny' ? 'denied' : 'handover', detail: { rule: verdict.rule, via: 'panel' } }); return { ok: false, code: verdict.verdict, error: verdict.reason }; }
+        if (!grants.allows(snap.app, 'full')) {
+          if (!(await theConfirm({ title: 'Deepdive', lines: grantLines(snap.app, 'full') }))) return { ok: false, code: 'denied', error: 'No grant for this app.' };
+          try { theAudit({ actor: 'deepdive', action: 'grant', decision: 'granted', detail: { app: appName(snap.app), via: 'panel' } }); } catch (_) { return { ok: false, code: 'audit', error: 'The audit ledger could not be written.' }; }
+          grants.grant(snap.app, 'full', { remember: false });
+        }
+        if (verdict.verdict === 'confirm' && !(await theConfirm({ title: 'Deepdive asks', lines: [`Deepdive wants to: ${what} (${el.kind} "${el.label}")`, verdict.reason, `App: ${appName(snap.app)}`] }))) {
+          auditSoft({ actor: 'deepdive', action: what, decision: 'declined', detail: { rule: verdict.rule, via: 'panel' } });
+          return { ok: false, code: 'declined', error: 'You declined.' };
+        }
+        try { theAudit({ actor: 'deepdive', action: what, decision: 'allowed', detail: { rule: verdict.rule, category: verdict.category, app: appName(snap.app), via: 'panel' } }); } catch (_) { return { ok: false, code: 'audit', error: 'The audit ledger could not be written, so nothing was done.' }; }
+        return await eng.act(el.id, { action, double: !!p.double, button: p.button === 'right' ? 'right' : 'left', allowPixel: true, pid: snap.app && snap.app.pid > 0 ? snap.app.pid : undefined });
       }
       if (op === 'journal') return { ok: true, file: journal.file, entries: journal.tail(Math.min(500, Number(p.limit) || 100)) };
       if (op === 'run') {
-        if (!(await grant('computer_ax_click', {}))) return { ok: false, code: 'denied', error: 'Deepdive needs Computer Use full control. You did not allow it.' };
+        const task = typeof p.task === 'string' ? p.task.trim() : '';
+        if (!task) return { ok: false, code: 'no_task', error: 'Tell Deepdive what to do first.' };
+        if (loop && loop.status().running) return { ok: false, code: 'busy', error: 'Deepdive is already running. Stop it first.' };
+        if (!(await grant('computer_deepdive_run', {}))) return { ok: false, code: 'denied', error: 'Deepdive needs Computer Use full control. You did not allow it.' };
         const lp = getLoop();
         if (lp.status().running) return { ok: false, code: 'busy', error: 'Deepdive is already running. Stop it first.' };
+        // One agent on the mouse and keyboard at a time: Computer Use in a chat turn waits while this runs.
+        const claim = computer && typeof computer.claimInput === 'function' ? computer.claimInput('deepdive') : { ok: true };
+        if (!claim.ok) return { ok: false, code: 'busy', error: claim.error || 'Computer Use is busy.' };
+        const mode = p.mode === 'drive' ? 'drive' : 'background';
+        // The HUD (and its Stop) stays up for the whole run; in Background mode bare Escape stays the user's.
+        try { if (theHud && typeof theHud.setSession === 'function') theHud.setSession({ active: true, bareEscape: mode === 'drive' }); } catch (_) {}
         // The run outlives this IPC call: the renderer follows `deepdive` events and `status`.
-        const started = lp.run({ task: p.task, app: p.app || '', mode: p.mode || 'background', maxTurns: Math.min(60, Number(p.maxTurns) || 20), withImage: !!p.withImage });
-        started.catch(() => {});
+        const started = lp.run({ task, app: typeof p.app === 'string' ? p.app : '', mode, maxTurns: Math.min(60, Number(p.maxTurns) || 20), withImage: !!p.withImage });
+        started.catch(() => {}).finally(() => {
+          try { if (computer && typeof computer.releaseInput === 'function') computer.releaseInput('deepdive'); } catch (_) {}
+          try { if (theHud && typeof theHud.setSession === 'function') theHud.setSession({ active: false }); } catch (_) {}
+        });
         await new Promise((r) => setTimeout(r, 30));
         return { ok: true, ...lp.status() };
       }
-      if (op === 'stop') { const lp = getLoop(); return { ok: true, stopped: lp.stop(p.reason || 'user'), ...lp.status() }; }
       if (op === 'resume') { const lp = getLoop(); return { ok: true, resumed: lp.resume(), ...lp.status() }; }
       return { ok: false, code: 'unknown_op', error: `Unknown Deepdive action "${op}".` };
     } catch (e) { return err(e); }

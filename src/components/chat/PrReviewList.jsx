@@ -1,7 +1,8 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon } from '../Icon.jsx';
 import { CodeReviewPane } from '../CodeReviewPane.jsx';
+import { createRequestSeq, dirGlyph } from '../../utils/r1-hunt59.js';
 
 // Review someone else's pull request (electron/pr-review.js): the repository's open
 // pull requests; one opens in the Review pane (CodeReviewPane, pull request mode)
@@ -9,14 +10,24 @@ import { CodeReviewPane } from '../CodeReviewPane.jsx';
 export function PrReviewList({ cwd, setNotice }) {
   const api = typeof window !== 'undefined' ? window.autobot : null;
   const [open, setOpen] = useState(false);
-  const [list, setList] = useState(null);
+  const [rawList, setList] = useState(null);
   const [active, setActive] = useState(null);
+  // Hunt 59 (r1, item 6): a list read for another folder (still in flight when the folder changed)
+  // is dropped, and a list is only drawn for the folder it was read in, so Review never opens
+  // project A's pull request number against project B.
+  const seqRef = useRef(null);
+  if (!seqRef.current) seqRef.current = createRequestSeq();
   const load = useCallback(() => {
     if (!api || !api.prList) return;
+    const req = seqRef.current.next();
+    const forCwd = cwd;
     setList(null);
-    api.prList({ cwd }).then((r) => setList(r && r.ok ? r : { prs: [], error: (r && r.error) || 'Could not load pull requests.' })).catch((e) => setList({ prs: [], error: String((e && e.message) || e) }));
+    api.prList({ cwd: forCwd })
+      .then((r) => { if (seqRef.current.isCurrent(req)) setList(r && r.ok ? { ...r, cwd: forCwd } : { prs: [], cwd: forCwd, error: (r && r.error) || 'Could not load pull requests.' }); })
+      .catch((e) => { if (seqRef.current.isCurrent(req)) setList({ prs: [], cwd: forCwd, error: String((e && e.message) || e) }); });
   }, [api, cwd]);
-  useEffect(() => { setList(null); setActive(null); }, [cwd]);
+  const list = rawList && rawList.cwd === cwd ? rawList : null;
+  useEffect(() => { seqRef.current.cancel(); setList(null); setActive(null); }, [cwd]);
   useEffect(() => { if (open && !list) load(); }, [open, list, load]);
   if (!api || !api.prList) return null;
   const mark = list && list.host === 'gitlab' ? '!' : '#';
@@ -25,7 +36,7 @@ export function PrReviewList({ cwd, setNotice }) {
       <button type="button" className="env-crow env-click" onClick={() => setOpen((v) => !v)} aria-expanded={open} data-testid="pr-review-toggle">
         <Icon name="GitPullRequest" size={15} />
         <span className="env-crow-label">Pull requests to review</span>
-        <span className="env-crow-val muted">{open ? '▾' : '▸'}</span>
+        <span className="env-crow-val muted">{open ? '▾' : dirGlyph('collapsed')}</span>
       </button>
       {open && (
         <div className="env-issues" data-testid="pr-review-list">
@@ -38,13 +49,13 @@ export function PrReviewList({ cwd, setNotice }) {
                 {mark}{p.number} {p.title}
                 <span className="muted"> · {p.author}{p.draft ? ' · draft' : ''}{p.fork ? ' · fork' : ''}</span>
               </span>
-              <button type="button" className="env-pill" onClick={() => setActive(p)}>Review</button>
+              <button type="button" className="env-pill" onClick={() => setActive({ ...p, cwd })}>Review</button>
             </div>
           ))}
           {list && <button type="button" className="env-crow env-click muted" onClick={load}><Icon name="ArrowsClockwise" size={13} /><span className="env-crow-label">Refresh</span></button>}
         </div>
       )}
-      {active && <PrReviewModal cwd={cwd} pr={active} mark={mark} setNotice={setNotice} onClose={() => setActive(null)} />}
+      {active && active.cwd === cwd && <PrReviewModal cwd={cwd} pr={active} mark={mark} setNotice={setNotice} onClose={() => setActive(null)} />}
     </>
   );
 }

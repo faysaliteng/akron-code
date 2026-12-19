@@ -10,6 +10,9 @@ import { formatDoctorReport } from '../utils/doctorReport.js';
 import { startGoal, goalPrompt, goalLabel } from '../utils/goals.js';
 import { platformKeys } from '../ide/shortcuts.js';
 import { rewindSkippedLines } from '../utils/rewindResult.js';
+import { tf } from '../i18n-dom.js';
+import { fmtNumber } from '../utils/intl.js';
+import { resetConfirmText, fenceFor, mdInlineText } from '../utils/r2-guards.js';
 
 export const SLASH_CTX_KEYS = [
   'active', 'activeCwd', 'activeId', 'activeProvider', 'activeSwarmEnabled', 'appendAssistant',
@@ -211,6 +214,12 @@ export async function runSlashCommandImpl(raw, opts = {}, ctx = {}) {
       break;
     }
     case 'reset':
+      // Hunt 59: /reset sits next to /resume and /review in the menu and deletes every chat and all
+      // memory, with no undo. It asks first, with the number of chats it would delete.
+      if (typeof window !== 'undefined' && typeof window.confirm === 'function' && !window.confirm(tf(resetConfirmText(convs), { count: Array.isArray(convs) ? convs.length : 0 }))) {
+        setError('Reset cancelled. Nothing was deleted.');
+        break;
+      }
       clearMemory();
       setConvs([]);
       setActiveId(null);
@@ -269,7 +278,7 @@ export async function runSlashCommandImpl(raw, opts = {}, ctx = {}) {
       const pct = win ? Math.min(100, (used / win) * 100) : 0;
       const bar = '█'.repeat(Math.round(pct / 5)) + '░'.repeat(20 - Math.round(pct / 5));
       const ranModel = (effU && effU.model) || (liveForActive && liveForActive.model) || model;
-      note('**Context**\n- Model: `' + ranModel + '`\n- Window: ' + fmtTokens(win) + ' tokens\n- In use: ' + (measured ? '' : '~') + fmtTokens(used) + ' tokens (' + pct.toFixed(1) + '%), ' + (measured ? 'measured on the last model call' : 'estimated from the stored messages') + '\n`' + bar + '`\n- Messages: ' + (messages || []).length);
+      note('**Context**\n- Model: `' + ranModel + '`\n- Window: ' + fmtTokens(win) + ' tokens\n- In use: ' + (measured ? '' : '~') + fmtTokens(used) + ' tokens (' + fmtNumber(pct, { maximumFractionDigits: 1, minimumFractionDigits: 1 }) + '%), ' + (measured ? 'measured on the last model call' : 'estimated from the stored messages') + '\n`' + bar + '`\n- Messages: ' + (messages || []).length);
       break;
     }
     case 'insights': {
@@ -359,7 +368,7 @@ export async function runSlashCommandImpl(raw, opts = {}, ctx = {}) {
       let full = null;
       try { full = await window.autobot.gitRun(gi.root, ['diff']); } catch (_) {}
       const body = (full && full.stdout ? full.stdout : '').slice(0, 12000);
-      note('**Git diff** — `' + gi.branch + '`\n- modified ' + (c.modified || 0) + ' · added ' + (c.added || 0) + ' · deleted ' + (c.deleted || 0) + ' · untracked ' + (c.untracked || 0) + '\n\n' + ((stat && stat.stdout) ? '```\n' + stat.stdout + '\n```\n\n' : '') + (body ? '```diff\n' + body + '\n```' : '_(no unstaged changes)_'));
+      note('**Git diff** — `' + gi.branch + '`\n- modified ' + (c.modified || 0) + ' · added ' + (c.added || 0) + ' · deleted ' + (c.deleted || 0) + ' · untracked ' + (c.untracked || 0) + '\n\n' + ((stat && stat.stdout) ? fenceFor(stat.stdout) + '\n' + stat.stdout + '\n' + fenceFor(stat.stdout) + '\n\n' : '') + (body ? fenceFor(body) + 'diff\n' + body + '\n' + fenceFor(body) : '_(no unstaged changes)_'));
       break;
     }
     case 'add-dir':
@@ -468,9 +477,9 @@ export async function runSlashCommandImpl(raw, opts = {}, ctx = {}) {
       const want = String(argText || '').trim();
       if (want) {
         const hit = convs.find((c) => c.id === want || (c.title || '').toLowerCase().includes(want.toLowerCase()));
-        if (hit) { setActiveId(hit.id); note('Resumed **' + (hit.title || hit.id) + '**.'); break; }
+        if (hit) { setActiveId(hit.id); note('Resumed **' + mdInlineText(hit.title || hit.id) + '**.'); break; }
       }
-      const rows = convs.slice(0, 25).map((c) => '- `' + c.id + '` — ' + (c.title || 'Untitled') + ' (' + (c.messages || []).length + ' msgs)' + (c.id === activeId ? '  ← current' : ''));
+      const rows = convs.slice(0, 25).map((c) => '- `' + c.id + '` — ' + mdInlineText(c.title || 'Untitled') + ' (' + (c.messages || []).length + ' msgs)' + (c.id === activeId ? '  ← current' : ''));
       note('**Conversations**\n' + (rows.length ? rows.join('\n') : '_(none yet)_') + '\n\nUse `/resume <id-or-title>`.');
       break;
     }
@@ -699,7 +708,7 @@ export async function runSlashCommandImpl(raw, opts = {}, ctx = {}) {
     case 'rename': {
       if (!argText) { note('Usage: `/rename <new title>` (alias: `/name`).'); break; }
       setConvs((cs) => cs.map((c) => (c.id === activeId ? { ...c, title: argText } : c)));
-      note('Renamed this conversation to **' + argText + '**.');
+      note('Renamed this conversation to **' + mdInlineText(argText) + '**.');
       break;
     }
     case 'toggle-memory': {

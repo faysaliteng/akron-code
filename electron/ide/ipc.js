@@ -616,7 +616,8 @@ function hasActivePtys() {
 }
 
 function cleanup() {
-  try { fsWatcher.unwatchAll(); } catch (_) {}
+  let watchersClosed = Promise.resolve();
+  try { watchersClosed = fsWatcher.unwatchAll() || watchersClosed; } catch (_) {}
   try { lspMod.lspStopAll(); } catch (_) {}
   try { notebookRunner.shutdownAllKernels(); } catch (_) {}
   try { debuggerMod.stopAllDebuggers(); } catch (_) {}
@@ -627,7 +628,11 @@ function cleanup() {
     try { ac.abort(); } catch (_) {}
   }
   inlineEditControllers.clear();
-  try { return ptyMod.shutdown(); } catch (_) { return Promise.resolve(); }
+  let ptysDone = Promise.resolve();
+  try { ptysDone = ptyMod.shutdown() || ptysDone; } catch (_) {}
+  // Quit waits for in-flight native watcher (un)subscribes too: exiting under one crashes the process.
+  const capped = Promise.race([watchersClosed, new Promise((r) => { const t = setTimeout(r, 2000); if (t && t.unref) t.unref(); })]);
+  return Promise.all([ptysDone, capped]).then(() => undefined);
 }
 
 module.exports = { withHomeExpanded, register, cleanup, hasActivePtys };

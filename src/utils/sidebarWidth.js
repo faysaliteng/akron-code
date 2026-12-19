@@ -11,13 +11,17 @@ export function clampSidebar(v) {
   return Math.max(SIDEBAR_MIN, Math.min(SIDEBAR_MAX, Math.round(n)));
 }
 
+// Right-to-left (Arabic): the sidebar sits on the right and its edge on its left, so moving the
+// edge left widens it (hunt 59 r4, item 6). `dir` is the document's direction, 'ltr' or 'rtl'.
+const sideSign = (dir) => (String(dir || '').toLowerCase() === 'rtl' ? -1 : 1);
+
 /**
  * The width after a key press on the focused sidebar edge, or null when the key does nothing.
- * Left / Right: 16 px (40 with Shift); Home: narrowest; End: widest.
+ * Toward the content (Right in ltr, Left in rtl): 16 px wider (40 with Shift); Home: narrowest; End: widest.
  */
-export function sidebarWidthForKey(current, key, shift = false) {
+export function sidebarWidthForKey(current, key, shift = false, dir = 'ltr') {
   const cur = clampSidebar(current);
-  const step = shift ? SIDEBAR_BIG_STEP : SIDEBAR_STEP;
+  const step = (shift ? SIDEBAR_BIG_STEP : SIDEBAR_STEP) * sideSign(dir);
   switch (key) {
     case 'ArrowLeft': return clampSidebar(cur - step);
     case 'ArrowRight': return clampSidebar(cur + step);
@@ -31,8 +35,8 @@ export function sidebarWidthForKey(current, key, shift = false) {
 // A drag past the window's left edge (width 0 or below) stops at the narrowest width; only a
 // value that is not a number falls back to where the drag started (5 Dec scripted round: a drag
 // to x=0 jumped back to the 256 px default instead of 240).
-export function sidebarWidthForDrag(startWidth, startX, x) {
-  const w = Number(startWidth) + (Number(x) - Number(startX));
+export function sidebarWidthForDrag(startWidth, startX, x, dir = 'ltr') {
+  const w = Number(startWidth) + (Number(x) - Number(startX)) * sideSign(dir);
   if (!Number.isFinite(w)) return clampSidebar(startWidth);
   return Math.max(SIDEBAR_MIN, Math.min(SIDEBAR_MAX, Math.round(w)));
 }

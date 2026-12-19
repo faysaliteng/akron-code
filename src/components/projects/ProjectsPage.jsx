@@ -7,6 +7,8 @@ import { tildePath } from '../../utils/homePath.js';
 import { NewWorkspacePanel } from './NewWorkspacePanel.jsx';
 import { moveId } from '../../utils/projectSystem.js';
 import { latestChatIn } from '../sidebar/workspaceTree.js';
+import { isComposingEvent } from '../../utils/imeGuard.js';
+import { tr, tfCount } from '../../utils/r1-i18n.js';
 const PERMISSION_LABELS = [['', 'As in the composer'], ['ask', 'Ask before acting'], ['auto', 'Auto'], ['acceptEdits', 'Accept edits'], ['plan', 'Plan first']];
 
 // Item 58 (owner, 2 Dec 19:45: "we need a project system the same as Orca"), in our
@@ -39,6 +41,7 @@ export function ProjectsPage({ onNewChatIn, convs = [], onSelectConv, setNotice,
   const [form, setForm] = useState(() => ({ dir: '', url: '', parent: lastParent(), name: '', cloneName: '' }));
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
+  const [saveError, setSaveError] = useState(''); // Hunt 59 (r1, item 12): shown in the project's own settings panel
   const [openSettings, setOpenSettings] = useState('');
   const [draft, setDraft] = useState(null);
   const [showHidden, setShowHidden] = useState(false);
@@ -103,17 +106,17 @@ export function ProjectsPage({ onNewChatIn, convs = [], onSelectConv, setNotice,
     let n = 0;
     try {
       for (const d of dirs) { const r = await api.projectsAddFolder(d); if (r && r.ok) n += 1; }
-      if (setNotice) setNotice(`Added ${n} project${n === 1 ? '' : 's'}`);
+      if (setNotice) setNotice(tfCount(n, { one: 'Added {n} project', other: 'Added {n} projects' }));
       await load();
     } finally { setBusy(''); }
   };
   const act = async (fn, id, ...args) => { setBusy(`${fn}:${id}`); try { const r = await api[fn](id, ...args); if (r && r.ok === false && setNotice) setNotice(r.error); await load(); return r; } finally { setBusy(''); } };
-  const openDraft = (p) => { setOpenSettings(openSettings === p.id ? '' : p.id); setDraft({ name: p.name, group: p.group || '', model: p.settings?.model || '', swarm: p.settings?.swarm == null ? '' : p.settings.swarm ? 'on' : 'off', setupScript: p.settings?.setupScript || '', env: envText(p.settings?.env), branchPrefix: p.settings?.branchPrefix || '', baseBranch: p.settings?.baseBranch || '', permissions: p.settings?.permissions || '' }); };
+  const openDraft = (p) => { setSaveError(''); setOpenSettings(openSettings === p.id ? '' : p.id); setDraft({ name: p.name, group: p.group || '', model: p.settings?.model || '', swarm: p.settings?.swarm == null ? '' : p.settings.swarm ? 'on' : 'off', setupScript: p.settings?.setupScript || '', env: envText(p.settings?.env), branchPrefix: p.settings?.branchPrefix || '', baseBranch: p.settings?.baseBranch || '', permissions: p.settings?.permissions || '' }); };
   const workspaceMade = async (r) => {
     setWorkspaceFor('');
     const bits = [`Workspace ${r.workspace.branch}`];
     if (r.port) bits.push(`port ${r.port}`);
-    if (r.copied && r.copied.length) bits.push(`${r.copied.length} .env file${r.copied.length === 1 ? '' : 's'} copied`);
+    if (r.copied && r.copied.length) bits.push(tfCount(r.copied.length, { one: '{n} .env file copied', other: '{n} .env files copied' }));
     if (r.setup) bits.push(r.setup.ok ? 'setup script ran' : 'setup script failed (see the chat folder)');
     if (setNotice) setNotice(bits.join(' · '));
     await load();
@@ -129,15 +132,21 @@ export function ProjectsPage({ onNewChatIn, convs = [], onSelectConv, setNotice,
     try { await api.projectsReorder(ids); } catch (_) {}
     await load();
   };
+  // Hunt 59 (r1, item 12): a refused rename (or group/settings save) shows its reason inside this
+  // project's settings panel; before, the error went to the Add project panel, which is closed here.
   const saveDraft = async (p) => {
-    setBusy('save:' + p.id);
+    setBusy('save:' + p.id); setSaveError('');
+    const refused = (r) => r && r.ok === false;
     try {
-      if (draft.name.trim() !== p.name) { const r = await api.projectsRename(p.id, draft.name); if (r && r.ok === false) { setError(r.error); return; } }
-      if ((draft.group || '') !== (p.group || '')) await api.projectsSetGroup(p.id, draft.group);
-      await api.projectsSetSettings(p.id, { model: draft.model.trim(), swarm: draft.swarm === '' ? null : draft.swarm === 'on', setupScript: draft.setupScript, env: parseEnv(draft.env), branchPrefix: draft.branchPrefix.trim(), baseBranch: draft.baseBranch.trim(), permissions: draft.permissions || '' });
+      if (draft.name.trim() !== p.name) { const r = await api.projectsRename(p.id, draft.name); if (refused(r)) { setSaveError(r.error || tr('Could not rename the project.')); return; } }
+      if ((draft.group || '') !== (p.group || '')) { const r = await api.projectsSetGroup(p.id, draft.group); if (refused(r)) { setSaveError(r.error || tr('Could not change the group.')); return; } }
+      const r = await api.projectsSetSettings(p.id, { model: draft.model.trim(), swarm: draft.swarm === '' ? null : draft.swarm === 'on', setupScript: draft.setupScript, env: parseEnv(draft.env), branchPrefix: draft.branchPrefix.trim(), baseBranch: draft.baseBranch.trim(), permissions: draft.permissions || '' });
+      if (refused(r)) { setSaveError(r.error || tr('Could not save the settings.')); return; }
       if (setNotice) setNotice(`Saved ${draft.name.trim() || p.name}`);
       setOpenSettings(''); setError('');
       await load();
+    } catch (e) {
+      setSaveError(String((e && e.message) || e));
     } finally { setBusy(''); }
   };
 
@@ -151,7 +160,7 @@ export function ProjectsPage({ onNewChatIn, convs = [], onSelectConv, setNotice,
   const canSubmit = way === 'folder' ? Boolean(form.dir.trim()) : way === 'clone' ? Boolean(form.url.trim() && form.parent.trim()) : Boolean(form.name.trim() && form.parent.trim());
   // Folders your chats already use that are not projects yet (most chats first).
   const fromChats = useMemo(() => (chatFolders || []).filter((f) => f && f.path && (!existing || existing.has(f.path)) && !coveredBy(f.path, projects)), [chatFolders, projects, existing]);
-  const onEnter = (e) => { if (e.key === 'Enter' && canSubmit && busy !== 'add') submit(); };
+  const onEnter = (e) => { if (e.key === 'Enter' && !isComposingEvent(e) && canSubmit && busy !== 'add') submit(); };
   const parentField = (
     <div className="prj-pathfield">
       <input value={form.parent} placeholder="/Users/you/Projects" onChange={(e) => setForm({ ...form, parent: e.target.value })} onKeyDown={onEnter} aria-label="Put it in (folder path)" spellCheck={false} />
@@ -213,6 +222,7 @@ export function ProjectsPage({ onNewChatIn, convs = [], onSelectConv, setNotice,
           <label className="wide">Environment variables (KEY=value, one per line)<textarea rows={2} value={draft.env} onChange={(e) => setDraft({ ...draft, env: e.target.value })} /></label>
           <label>Branch prefix<input value={draft.branchPrefix} placeholder="none" onChange={(e) => setDraft({ ...draft, branchPrefix: e.target.value })} /></label>
           <label>Base branch<input value={draft.baseBranch} placeholder="the default branch" onChange={(e) => setDraft({ ...draft, baseBranch: e.target.value })} /></label>
+          {saveError && <div className="prj-error wide" role="alert" data-testid="project-save-error">{saveError}</div>}
           <div className="prj-settings-foot"><button type="button" className="primary" disabled={busy === 'save:' + p.id} onClick={() => saveDraft(p)}>{busy === 'save:' + p.id ? 'Saving…' : 'Save'}</button><button type="button" className="cust-ghost-btn" onClick={() => setOpenSettings('')}>Cancel</button></div>
         </div>
       )}

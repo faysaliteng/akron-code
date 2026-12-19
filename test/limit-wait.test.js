@@ -39,7 +39,10 @@ test('event: a plain sentence with the clock time and how long', () => {
 test('chat side: offer, schedule, due once when the chat is idle', async () => {
   const lw = await import(path.join(__dirname, '..', 'src', 'utils', 'limitWait.js'));
   let m = lw.addOffer({}, { type: 'limit-wait', convId: 'c1', untilMs: 1000, text: 'x' });
-  assert.deepStrictEqual(m, { c1: { untilMs: 1000, text: 'x', scheduled: false } });
+  // Hunt 59: the sentence is written in the renderer in the UI's language (offerText), not copied from
+  // the main process's hand-built 24-hour clock.
+  assert.deepStrictEqual(m, { c1: { untilMs: 1000, text: lw.offerText(1000), scheduled: false } });
+  assert.notStrictEqual(m.c1.text, 'x');
   assert.deepStrictEqual(lw.due(m, 2000), [], 'an offer that was not accepted never sends');
   m = lw.schedule(m, 'c1');
   assert.deepStrictEqual(lw.due(m, 500), [], 'not before the reset');

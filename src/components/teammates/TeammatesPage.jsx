@@ -35,13 +35,17 @@ export function TeammatesPage({ onOpenChat, onAnswer, setNotice, onChanged, proj
   const [draft, setDraft] = useState(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
+  const listSeqRef = useRef(0);
+  useEffect(() => () => { listSeqRef.current += 1; }, []);
   const load = useCallback(async () => {
     if (!api || !api.teammatesList) { setLoaded(true); return; }
+    const mine = ++listSeqRef.current; // an older answer never replaces a newer list (hunt 59)
     try {
       const r = await api.teammatesList();
+      if (mine !== listSeqRef.current) return;
       if (r && r.ok) { setList(r.teammates || []); if (onChanged) onChanged(r.teammates || []); setLoadError(''); }
       else setLoadError((r && r.error) || 'Could not read your teammates.');
-    } catch (e) { setLoadError((e && e.message) || 'Could not read your teammates.'); }
+    } catch (e) { if (mine !== listSeqRef.current) return; setLoadError((e && e.message) || 'Could not read your teammates.'); }
     setLoaded(true);
   }, [api, onChanged]);
   useEffect(() => { load(); }, [load, tick]);
@@ -231,8 +235,9 @@ export function TeammatesPage({ onOpenChat, onAnswer, setNotice, onChanged, proj
               <div className="tmp-tabs" role="tablist" aria-label={`${sel.name} views`}>
                 {TABS.map(([k, label]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={'tmp-tab' + (tab === k ? ' on' : '')} onClick={() => setTab(k)}>{label}{k === 'home' && sel.work && sel.work.needsYou > 0 && <span className="tmp-needs">{sel.work.needsYou}</span>}</button>)}
               </div>
-              {tab === 'home' && <TeammateBoard t={sel} tick={tick} onAnswer={answer} setNotice={setNotice} />}
-              {tab === 'activity' && <TeammateActivity t={sel} tick={tick} />}
+              {/* Keyed by teammate (hunt 59): the add-item draft, folds and open cards belonged to the previous one. */}
+              {tab === 'home' && <TeammateBoard key={sel.id} t={sel} tick={tick} onAnswer={answer} setNotice={setNotice} />}
+              {tab === 'activity' && <TeammateActivity key={sel.id} t={sel} tick={tick} />}
               {tab === 'files' && draft && (
                 <div className="prj-settings">
                   <label className="wide">Name<input value={draft.name} maxLength={64} onChange={(e) => setDraft({ ...draft, name: e.target.value })} /></label>

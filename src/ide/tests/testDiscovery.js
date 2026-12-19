@@ -138,13 +138,16 @@ export function gutterStateForFile(filePath, discovered, results = [], running =
     lines.set(d.line, { status: null, entry: d, results: [] });
   }
   const sameAnc = (a, b) => (a || []).join('\u0000') === (b || []).join('\u0000');
+  // The result's own test by name and suite path first: after lines are added or removed above it, the
+  // saved line can hold another test's declaration. Among same-named tests the one nearest the saved
+  // line wins; the saved line alone is used only when no declaration has the name.
+  const nearest = (list, want) => list.reduce((best, d) => (!best || Math.abs(d.line - want) < Math.abs(best.line - want) ? d : best), null);
   for (const r of mine) {
-    let line = r.line;
-    if (!line || !lines.has(line)) {
-      const byName = (discovered || []).find((d) => d.kind === 'test' && d.name === r.name && sameAnc(d.ancestors, r.ancestors))
-        || (discovered || []).find((d) => d.name === r.name);
-      if (byName) line = byName.line;
-    }
+    const want = Number(r.line) || 0;
+    const exact = (discovered || []).filter((d) => d.kind === 'test' && d.name === r.name && sameAnc(d.ancestors, r.ancestors));
+    const loose = exact.length ? exact : (discovered || []).filter((d) => d.name === r.name);
+    const byName = loose.length ? nearest(loose, want) : null;
+    const line = byName ? byName.line : r.line;
     bump(line, r.status, { result: r });
     // Roll results up into their suites (describe / class) when the suite is on screen.
     for (const d of discovered || []) {

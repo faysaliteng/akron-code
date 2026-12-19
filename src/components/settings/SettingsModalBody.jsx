@@ -1484,7 +1484,7 @@ export function SettingsModalBody({
             )}
 
             {section === 'migrate' && (
-              <MigrationWizard cwd={cwd} setNotice={setNotice} settings={settings} setSettings={setSettings} />
+              <MigrationWizard cwd={cwd} setNotice={setNotice} settings={settings} setSettings={setSettings} convs={convs} />
             )}
 
             {section === 'about' && (

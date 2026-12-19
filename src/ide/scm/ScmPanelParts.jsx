@@ -1,4 +1,7 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { fillUnedited } from '../r3-asyncGuards.js';
+import { tf } from '../../i18n-dom.js';
+import { pluralPick } from '../../utils/intl.js';
 import { conflictKindLabel, hasConflictMarkers } from './merge-core.mjs';
 import './scm.css';
 import { onActivateKey } from '../../utils/a11y.js';
@@ -26,7 +29,7 @@ export function MergeChangesSection({ cwd, conflicts, operation, onOpen, onResol
     try {
       const sides = await window.autobot.ideScmMergeSides({ cwd, path: f.path });
       if (sides && sides.ok && !sides.binary && hasConflictMarkers(sides.result || '')
-        && !window.confirm(`${f.relPath} still has conflict markers. Mark it as resolved anyway?`)) return;
+        && !window.confirm(tf('{file} still has conflict markers. Mark it as resolved anyway?', { file: f.relPath }))) return;
       const r = await window.autobot.ideScmMarkResolved({ cwd, path: f.path, action: sides && sides.exists && !sides.exists.result ? 'rm' : 'add' });
       if (!r || !r.ok) onNotify && onNotify('❌ ' + ((r && r.error) || 'Could not mark as resolved'));
       onResolved && onResolved();
@@ -36,8 +39,10 @@ export function MergeChangesSection({ cwd, conflicts, operation, onOpen, onResol
     <>
       {operation && (
         <div className="scm-merge-banner">
-          {operation === 'merge' ? 'Merge' : operation === 'rebase' ? 'Rebase' : operation === 'cherry-pick' ? 'Cherry-pick' : 'Revert'} in progress
-          {conflicts.length ? ` · resolve ${conflicts.length} file${conflicts.length === 1 ? '' : 's'}, then commit.` : ' · all conflicts resolved, commit to finish.'}
+          {tf(operation === 'merge' ? 'Merge in progress' : operation === 'rebase' ? 'Rebase in progress' : operation === 'cherry-pick' ? 'Cherry-pick in progress' : 'Revert in progress')}
+          {' · ' + (conflicts.length
+            ? tf(pluralPick(conflicts.length, { one: 'resolve {n} file, then commit.', other: 'resolve {n} files, then commit.' }), { n: conflicts.length })
+            : tf('all conflicts resolved, commit to finish.'))}
         </div>
       )}
       {conflicts.length > 0 && (
@@ -63,19 +68,26 @@ export function PrComposer({ cwd, provider, orchestrator, remote, onDone, onNoti
   const [draft, setDraft] = useState(false);
   const [busy, setBusy] = useState('');
   const [hint, setHint] = useState('');
+  // What the user typed while the summary was being generated is theirs: the answer fills only the
+  // fields left untouched since the generation started.
+  const edited = useRef({ title: false, body: false });
+  const typed = useRef({ title: '', body: '' });
+  typed.current = { title, body };
 
   const generate = useCallback(async () => {
     if (!window.autobot?.ideScmPrSummary) return;
     setBusy('ai');
+    edited.current = { title: false, body: false };
     try {
       const r = await window.autobot.ideScmPrSummary({ cwd, provider, orchestrator });
       if (r && r.ok) {
-        setTitle(r.title || '');
-        setBody(r.body || '');
+        const next = fillUnedited(typed.current, edited.current, r);
+        setTitle(next.title);
+        setBody(next.body);
         const notes = [];
-        if (r.base) notes.push(`compared with ${r.base}`);
-        if (r.truncated) notes.push('diff truncated to 20 KB');
-        if (r.omitted && r.omitted.length) notes.push(`${r.omitted.length} credential-like file${r.omitted.length === 1 ? '' : 's'} not sent`);
+        if (r.base) notes.push(tf('compared with {base}', { base: r.base }));
+        if (r.truncated) notes.push(tf('diff truncated to 20 KB'));
+        if (r.omitted && r.omitted.length) notes.push(tf(pluralPick(r.omitted.length, { one: '{n} credential-like file not sent', other: '{n} credential-like files not sent' }), { n: r.omitted.length }));
         setHint(notes.join(' · '));
       } else onNotify && onNotify('❌ ' + ((r && r.error) || 'Could not generate a PR summary'));
     } finally { setBusy(''); }
@@ -101,8 +113,8 @@ export function PrComposer({ cwd, provider, orchestrator, remote, onDone, onNoti
         <strong style={{ fontSize: 11.5 }}>New pull request</strong>
         {remote && remote.branch && <span className="scm-hint">from {remote.branch}</span>}
       </div>
-      <input aria-label="Title" type="text" value={title} placeholder={busy === 'ai' ? 'Generating title…' : 'Title'} onChange={(e) => setTitle(e.target.value)} />
-      <textarea aria-label="Description (markdown)" value={body} placeholder={busy === 'ai' ? 'Generating description…' : 'Description (markdown)'} onChange={(e) => setBody(e.target.value)} />
+      <input aria-label="Title" type="text" value={title} placeholder={busy === 'ai' ? 'Generating title…' : 'Title'} onChange={(e) => { edited.current.title = true; setTitle(e.target.value); }} />
+      <textarea aria-label="Description (markdown)" value={body} placeholder={busy === 'ai' ? 'Generating description…' : 'Description (markdown)'} onChange={(e) => { edited.current.body = true; setBody(e.target.value); }} />
       {hint && <div className="scm-hint">{hint}</div>}
       <div className="scm-pr-row">
         <button type="button" className="ide-mini-action scm-sparkle" disabled={!!busy} onClick={generate} title="Generate title and description from the branch diff">

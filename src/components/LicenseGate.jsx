@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { createLatestGate } from '../utils/r0-hunt59.js';
 import { Logo } from '../utils/appHelpers.jsx';
 import { LightSetupGate } from './LightSetup.jsx';
 
@@ -13,19 +14,30 @@ function openUrl(u) { try { (api().openExternal || window.open)(u); } catch (_) 
 
 export function LicenseGate({ children }) {
   const [st, setSt] = useState(null);
+  // Hunt 59: a status check that answers after a newer one, or after a sign-in finished, is dropped
+  // (a slow network refresh flipped the app back to "Check your Akron account" right after sign-in).
+  const gateRef = useRef(null);
+  if (!gateRef.current) gateRef.current = createLatestGate();
   const load = useCallback(async () => {
     const a = api();
+    const gate = gateRef.current;
+    const n = gate.next();
     if (!a.licenseStatus) { setSt({ allowed: true }); return; }
     const s0 = await a.licenseStatus().catch(() => ({ allowed: true }));
+    if (!gate.isLatest(n)) return;
     setSt(s0);
-    if (s0 && s0.gate && s0.email) { const s1 = await a.licenseRefresh().catch(() => null); if (s1) setSt(s1); }
+    if (s0 && s0.gate && s0.email) {
+      const s1 = await a.licenseRefresh().catch(() => null);
+      if (s1 && gate.isLatest(n)) setSt(s1);
+    }
   }, []);
+  const signedIn = useCallback((r) => { gateRef.current.bump(); setSt(r); }, []);
   useEffect(() => { load(); const t = setInterval(load, 6 * 3600 * 1000); return () => clearInterval(t); }, [load]);
   // Asked to check now (Remote Control's "Sign in" after the server dropped this computer).
   useEffect(() => { const f = () => load(); window.addEventListener('akron-license-check', f); return () => window.removeEventListener('akron-license-check', f); }, [load]);
   if (!st) return null;
   if (st.allowed) return <LightSetupGate>{children}</LightSetupGate>; // item 79d: light build only
-  return <SignInScreen st={st} onDone={setSt} />;
+  return <SignInScreen st={st} onDone={signedIn} />;
 }
 
 // Hunt 45: a signed-out app can still update itself (the fix for a sign-in problem may be the update). The main

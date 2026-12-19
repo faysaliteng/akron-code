@@ -82,9 +82,10 @@ test('paste: bracketed, escape characters removed; waits for the screen to be dr
 
 test('status: working while the CLI shows its interrupt line, needs you on an approval question, done when quiet', async () => {
   const { createTermStatus, stripAnsi } = await esm();
-  const st = createTermStatus({ quietMs: 2500 });
+  // The shell hook ends each command mark with the terminal's nonce (round 21: marks without it are not trusted).
+  const st = createTermStatus({ quietMs: 2500, nonce: 'n0nce' });
   assert.strictEqual(st.state, 'starting');
-  assert.strictEqual(st.feed('\x1b]133;C\x07', 0), 'starting', 'the agent command started');
+  assert.strictEqual(st.feed('\x1b]133;C;n0nce\x07', 0), 'starting', 'the agent command started');
   assert.strictEqual(st.feed('\x1b[2K\x1b[1m╭─ Claude Code ─╮\x1b[0m', 100), 'starting', 'its screen, nothing to tell');
   assert.strictEqual(st.feed('\x1b[38;5;174m✻ Pondering… (3s · esc to interrupt)\x1b[0m', 1000), 'working');
   assert.strictEqual(st.tick(2000), 'working');
@@ -95,12 +96,12 @@ test('status: working while the CLI shows its interrupt line, needs you on an ap
   assert.strictEqual(st.tick(12000), 'working');
   assert.strictEqual(st.tick(12500), 'done', 'quiet for 2.5 s after working');
   assert.strictEqual(st.feed('Working (4s • Esc to interrupt)', 20000), 'working', 'Codex\'s line');
-  assert.strictEqual(st.feed('\x1b]133;D;0\x07', 21000), 'exited', 'the CLI quit normally: back at the shell');
-  assert.strictEqual(st.feed('\x1b]633;C\x07', 22000), 'starting', 'started again from the shell');
-  assert.strictEqual(st.feed('\x1b]633;D;1\x07', 23000), 'failed');
+  assert.strictEqual(st.feed('\x1b]133;D;0;n0nce\x07', 21000), 'exited', 'the CLI quit normally: back at the shell');
+  assert.strictEqual(st.feed('\x1b]633;C;n0nce\x07', 22000), 'starting', 'started again from the shell');
+  assert.strictEqual(st.feed('\x1b]633;D;1;n0nce\x07', 23000), 'failed');
   assert.strictEqual(st.exit(0), 'exited');
   assert.strictEqual(createTermStatus().exit(137), 'failed');
-  assert.strictEqual(createTermStatus().feed('\x1b]133;D;0\x07'), 'starting', 'a prompt mark before any command is not an exit');
+  assert.strictEqual(createTermStatus({ nonce: 'n0nce' }).feed('\x1b]133;D;0;n0nce\x07'), 'starting', 'a prompt mark before any command is not an exit');
   assert.strictEqual(createTermStatus().feed('Thinking...'), 'working');
   assert.strictEqual(createTermStatus().feed('Allow this command? (y/n)'), 'needs-you');
   assert.strictEqual(stripAnsi('\x1b[31mred\x1b[0m \x1b]0;title\x07ok'), 'red ok');
@@ -157,7 +158,8 @@ test('wired: IPC, the terminal bar\'s status and New session, the first tab\'s o
   assert.match(term, /const prompt = !tookDraftRef\.current && takeDraft \?/, 'the chat box is read once, when the terminal opens');
   const panel = read('src', 'ide', 'TerminalPanel.jsx');
   assert.match(panel, /initialCommand = '', firstTabTitle = '', onStartTab \}\)/);
-  assert.match(panel, /try \{ if \(onStartTabRef\.current\) onStartTabRef\.current\(id\); \} catch \(_\) \{\}/);
+  // Hunt 59: the start tab's shell-integration nonce goes with it, so the command marks are trusted.
+  assert.match(panel, /try \{ if \(onStartTabRef\.current\) onStartTabRef\.current\(id, siNonce\); \} catch \(_\) \{\}/);
   const app = read('src', 'App.jsx');
   assert.strictEqual((app.match(/convId=\{activeId\} settings=\{settings\} takeDraft=\{takeComposerDraft\}/g) || []).length, 2, 'both terminals (chat area and right pane)');
   assert.match(app, /const takeComposerDraft = useCallback\(\(\) => \{ const el = inputRef\.current;/);
@@ -178,9 +180,9 @@ test('the terminal opens the agent the chat runs on before the default agent (an
 
 test('a screen that drew and went quiet without working reads Ready, not Starting (OpenCode\'s prompt, 5 Dec)', async () => {
   const { createTermStatus, statusNotice, STATUS_TEXT } = await esm();
-  const st = createTermStatus({ quietMs: 2500 });
+  const st = createTermStatus({ quietMs: 2500, nonce: 'n0nce' });
   assert.strictEqual(st.tick(5000), 'starting', 'nothing drawn yet: still starting');
-  st.feed('\x1b]133;C\x07', 5000);
+  st.feed('\x1b]133;C;n0nce\x07', 5000);
   st.feed('\x1b[1mopencode\x1b[0m  Ask anything… "Fix broken tests"', 5200);
   assert.strictEqual(st.tick(6000), 'starting', 'still drawing');
   assert.strictEqual(st.tick(7800), 'ready');
@@ -188,7 +190,7 @@ test('a screen that drew and went quiet without working reads Ready, not Startin
   assert.strictEqual(statusNotice('starting', 'ready'), null, 'no notification for a screen that is ready');
   assert.strictEqual(st.feed('Thinking… (esc to interrupt)', 8000), 'working');
   assert.strictEqual(st.tick(11000), 'done');
-  st.feed('\x1b]133;D;0\x07', 12000);
-  st.feed('\x1b]133;C\x07', 20000);
+  st.feed('\x1b]133;D;0;n0nce\x07', 12000);
+  st.feed('\x1b]133;C;n0nce\x07', 20000);
   assert.strictEqual(st.tick(30000), 'starting', 'a restart waits for its own screen again');
 });

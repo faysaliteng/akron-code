@@ -39,6 +39,7 @@ function clip(s, n) { s = String(s == null ? '' : s).replace(/\s+/g, ' ').trim()
 /** An identifier is a label only when a person wrote it: `_NS:122`-style auto ids are not words. */
 function usefulIdent(id) { const s = String(id || '').trim(); return s && !/^_NS:|^_?[A-Z]{2,}:\d|^\d+$/.test(s) ? s : ''; }
 function labelOf(n) { return clip(n.title || n.desc || n.placeholder || usefulIdent(n.ident) || '', 60); }
+function isSecureNode(n) { return !!n && (SECURE_ROLES.has(n.role) || SECURE_ROLES.has(n.subrole) || /password|secure/i.test(String(n.subrole || ''))); }
 function hasFrame(n) { return Number(n.w) > 0 && Number(n.h) > 0; }
 function isPressable(n) { return Array.isArray(n.actions) && n.actions.some((a) => PRESS_LIKE.has(a)); }
 
@@ -92,6 +93,7 @@ function buildSnapshot(raw, o = {}) {
     if (key) seen.add(key);
     if (elements.length >= maxElements) break;
     const win = windowOf(n);
+    const secure = isSecureNode(n);
     elements.push({
       id: `e${elements.length + 1}`,
       index: n.i,
@@ -99,14 +101,16 @@ function buildSnapshot(raw, o = {}) {
       subrole: n.subrole || '',
       kind: roleWord(n.role, n.subrole),
       label: labelOf(n),
-      value: clip(n.value || '', 80),
+      // A password field's value never leaves this module: AppKit gives bullets (a length leak), a
+      // "show password" toggle or a custom field gives the secret itself.
+      value: secure ? '' : clip(n.value || '', 80),
       placeholder: n.placeholder || '',
       ident: n.ident || '',
       frame: { x: Number(n.x), y: Number(n.y), w: Number(n.w), h: Number(n.h) },
       center: center(n),
       enabled: n.enabled !== false,
       focused: n.focused === true,
-      secure: SECURE_ROLES.has(n.role) || /password|secure/i.test(String(n.subrole || '')),
+      secure,
       actions: Array.isArray(n.actions) ? n.actions.slice() : [],
       pressable: isPressable(n),
       windowIndex: win ? windows.indexOf(win) + 1 : 0,
@@ -115,6 +119,25 @@ function buildSnapshot(raw, o = {}) {
   }
   const byId = new Map(elements.map((e) => [e.id, e]));
   const app = raw && raw.app && typeof raw.app === 'object' ? raw.app : {};
+  // Every password field in the walked tree, not only the ones that made the capped element list (the helper
+  // reports them on their own; older helpers do not, then the nodes themselves are scanned).
+  const secureFrames = [];
+  const addFrame = (f) => { if (f && Number(f.w) > 0 && Number(f.h) > 0) { const r = { x: Number(f.x), y: Number(f.y), w: Number(f.w), h: Number(f.h) }; if (!secureFrames.some((q) => q.x === r.x && q.y === r.y && q.w === r.w && q.h === r.h)) secureFrames.push(r); } };
+  for (const n of nodes) if (isSecureNode(n)) addFrame(n);
+  if (raw && Array.isArray(raw.secureFrames)) for (const f of raw.secureFrames) addFrame(f);
+  // The focused control, even when it is past the element cap or outside the walk (helper `focus`).
+  const focusedEl = elements.find((e) => e.focused) || null;
+  const focusedNode = nodes.find((n) => n.focused === true) || null;
+  const rf = raw && raw.focus && typeof raw.focus === 'object' ? raw.focus : null;
+  let focus = null;
+  if (focusedEl) focus = { inView: true, id: focusedEl.id, role: focusedEl.role, subrole: focusedEl.subrole, kind: focusedEl.kind, label: focusedEl.label, placeholder: focusedEl.placeholder, secure: focusedEl.secure, frame: focusedEl.frame };
+  else if (focusedNode || rf) {
+    const fn = focusedNode || rf;
+    focus = { inView: false, id: '', role: String(fn.role || ''), subrole: String(fn.subrole || ''), kind: roleWord(fn.role, fn.subrole), label: labelOf(fn), placeholder: String(fn.placeholder || ''), secure: isSecureNode(fn) || !!(rf && rf.secure), frame: hasFrame(fn) ? { x: Number(fn.x), y: Number(fn.y), w: Number(fn.w), h: Number(fn.h) } : null };
+  }
+  if (focus && focus.secure && focus.frame) addFrame(focus.frame);
+  // `true`/`false` from a helper that reports it; null when the helper is older and cannot say.
+  const focusKnown = raw && typeof raw.focusKnown === 'boolean' ? (raw.focusKnown || !!focus) : (focus ? true : null);
   return {
     snap: String((raw && raw.snap) || ''),
     at,
@@ -122,9 +145,12 @@ function buildSnapshot(raw, o = {}) {
     focusedWindow: String((raw && raw.focusedWindow) || ''),
     windows: windows.map((w, i) => ({ n: i + 1, title: clip(w.title || '', 80), frame: { x: Number(w.x), y: Number(w.y), w: Number(w.w), h: Number(w.h) } })),
     elements,
-    stats: { nodes: nodes.length, inspected: Number(raw && raw.inspected) || nodes.length, timedOut: Boolean(raw && raw.timedOut), truncated: Boolean(raw && raw.truncated) || picked.length > elements.length, elapsedMs: Number(raw && raw.elapsedMs) || 0 },
+    secureFrames,
+    focus,
+    focusKnown,
+    stats: { nodes: nodes.length, inspected: Number(raw && raw.inspected) || nodes.length, timedOut: Boolean(raw && raw.timedOut), truncated: Boolean(raw && raw.truncated) || picked.length > elements.length, treeIncomplete: Boolean(raw && (raw.timedOut || raw.truncated)), elapsedMs: Number(raw && raw.elapsedMs) || 0 },
     resolve(id) { return byId.get(String(id || '').trim().toLowerCase()) || null; },
-    marks() { return elements.map((e) => ({ id: e.id, x: e.frame.x, y: e.frame.y, w: e.frame.w, h: e.frame.h, label: e.label })); },
+    marks() { return elements.map((e) => ({ id: e.id, x: e.frame.x, y: e.frame.y, w: e.frame.w, h: e.frame.h, label: e.label, focused: e.focused, secure: e.secure })); },
     render(opts) { return renderSnapshot(this, opts); },
   };
 }

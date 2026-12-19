@@ -71,7 +71,8 @@ test('marks: the set-of-marks overlay gets every element\'s id and frame', () =>
   const s = S.buildSnapshot(fixture());
   const marks = s.marks();
   assert.strictEqual(marks.length, 6);
-  assert.deepStrictEqual(marks[0], { id: 'e1', x: 110, y: 108, w: 28, h: 28, label: 'Back' });
+  // Round 21 (hunt 59): marks carry focus and secure, so the HUD's focus and password styles show.
+  assert.deepStrictEqual(marks[0], { id: 'e1', x: 110, y: 108, w: 28, h: 28, label: 'Back', focused: false, secure: false });
 });
 
 test('maxElements caps the view and says so; a timed-out read is reported', () => {

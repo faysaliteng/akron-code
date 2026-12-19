@@ -1,25 +1,59 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Icon } from '../Icon.jsx';
 import { finishPrefsImport } from '../../utils/vscodePrefsImport.js';
+import { claudeImportKnown, CLAUDE_IMPORT_SEEN_KEY } from '../../utils/r2-guards.js';
+import { tf } from '../../i18n-dom.js';
 
 // Claude Code conversations (claude-import.js), the same import as the banner
 // on the empty chat, for when the banner was hidden.
-function ClaudeConversationsRow({ setNotice }) {
+// Hunt 59: the row used to import with `known: {}`, so every session came in again and replaced chats
+// the user had continued in Akron. Like the banner, it now passes the chats that are already here
+// (the open list when given, else the database copies of the scanned ids), so only new or changed
+// Claude Code sessions are imported.
+async function knownClaudeChats(convs, rows) {
+  const fromList = claudeImportKnown(convs);
+  const api = window.autobot;
+  if (!api || typeof api.dbGetConv !== 'function' || !Array.isArray(rows)) return fromList;
+  const fromDb = [];
+  for (const r of rows) {
+    if (!r || !r.id || Object.prototype.hasOwnProperty.call(fromList, r.id)) continue;
+    try { const c = await api.dbGetConv(r.id); if (c) fromDb.push(c); } catch (_) {}
+  }
+  return claudeImportKnown(convs, fromDb);
+}
+
+function ClaudeConversationsRow({ setNotice, convs }) {
   const [rows, setRows] = useState(null);
   const [busy, setBusy] = useState(false);
+  const convsRef = useRef(convs);
+  convsRef.current = convs;
   useEffect(() => {
     let alive = true;
     if (window.autobot && window.autobot.claudeImportScan) {
-      window.autobot.claudeImportScan({}).then((r) => { if (alive) setRows(r && r.ok ? r.sessions : []); }).catch(() => { if (alive) setRows([]); });
+      window.autobot.claudeImportScan(claudeImportKnown(convsRef.current)).then((r) => { if (alive) setRows(r && r.ok ? r.sessions : []); }).catch(() => { if (alive) setRows([]); });
     }
     return () => { alive = false; };
   }, []);
   if (!window.autobot || !window.autobot.claudeImportRun || rows === null) return null;
   const run = async () => {
+    if (busy) return;
     setBusy(true);
     try {
-      const r = await window.autobot.claudeImportRun({ known: {} });
-      if (setNotice) setNotice(r && r.ok ? `Imported ${r.count} Claude Code conversation${r.count === 1 ? '' : 's'} into Recents.` : 'Could not import Claude Code conversations: ' + ((r && r.error) || 'unknown error'));
+      const known = await knownClaudeChats(convsRef.current, rows);
+      const r = await window.autobot.claudeImportRun({ known });
+      if (r && r.ok) {
+        try {
+          const prev = JSON.parse(localStorage.getItem(CLAUDE_IMPORT_SEEN_KEY) || '{}');
+          localStorage.setItem(CLAUDE_IMPORT_SEEN_KEY, JSON.stringify({ ...(prev && typeof prev === 'object' ? prev : {}), ...(r.seen || {}) }));
+        } catch (_) {}
+      }
+      if (setNotice) {
+        setNotice(r && r.ok
+          ? (r.count ? tf('Imported {count} Claude Code conversations into Recents.', { count: r.count }) : 'Nothing new to import from Claude Code.')
+          : tf('Could not import Claude Code conversations: {error}', { error: (r && r.error) || 'unknown error' }));
+      }
+    } catch (e) {
+      if (setNotice) setNotice(tf('Could not import Claude Code conversations: {error}', { error: (e && e.message) || String(e) }));
     } finally { setBusy(false); }
   };
   return (
@@ -64,7 +98,7 @@ function ImportSummary({ result }) {
   );
 }
 
-export function MigrationWizard({ cwd, setNotice, settings, setSettings }) {
+export function MigrationWizard({ cwd, setNotice, settings, setSettings, convs }) {
   const [scan, setScan] = useState(null);
   const [selected, setSelected] = useState(new Set());
   const [busy, setBusy] = useState(false);
@@ -142,7 +176,7 @@ export function MigrationWizard({ cwd, setNotice, settings, setSettings }) {
         Strictly read-only scan of Cursor, Claude Code, VS Code, Codex and Windsurf / Devin Desktop: rules, MCP servers and skills. Imported MCP servers join Akron's MCP list (marked with the tool they came from); global rules go into Akron's global AGENTS.md and project rules into this project's AGENTS.md, each under its own heading; VS Code settings go into Appearance (fonts, editor, terminal and the closest theme), keeping anything you already changed; the ones Akron has no place for are listed. Source files are never modified; MCP server keys stay hidden.
       </p>
 
-      <ClaudeConversationsRow setNotice={setNotice} />
+      <ClaudeConversationsRow setNotice={setNotice} convs={convs} />
 
       {scan && Array.isArray(scan.items) && scan.items.length > 0 ? (
         <div className="ct-list" style={{ marginTop: 8 }}>

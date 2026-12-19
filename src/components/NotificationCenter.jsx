@@ -93,10 +93,28 @@ export function appendNotificationEntry(prevList, rawText, opts = {}, now = Date
 /**
  * Format timestamp into compact relative labels for toasts and log rows.
  */
+function uiLangOf() {
+  try { return (typeof document !== 'undefined' && document.documentElement && document.documentElement.lang) || ''; } catch (_) { return ''; }
+}
+
 export function formatRelativeTime(ts, now = Date.now()) {
   const n = Number(ts);
   if (!Number.isFinite(n) || n <= 0) return '';
   const diffSec = Math.max(0, Math.floor((now - n) / 1000));
+  // Hunt 59: in another UI language the age is written by Intl in that language ("vor 5 Min."); English
+  // keeps its short forms. The language is read from <html lang> (set by src/i18n-dom.js), as plural.js does.
+  const lang = uiLangOf();
+  if (lang && !/^en(-|$)/i.test(lang)) {
+    try {
+      if (diffSec < 86400) {
+        const rtf = new Intl.RelativeTimeFormat(lang, { numeric: 'auto', style: 'short' });
+        if (diffSec < 60) return rtf.format(diffSec < 15 ? 0 : -diffSec, 'second');
+        if (diffSec < 3600) return rtf.format(-Math.floor(diffSec / 60), 'minute');
+        return rtf.format(-Math.floor(diffSec / 3600), 'hour');
+      }
+      return new Intl.DateTimeFormat(lang, { month: 'short', day: 'numeric' }).format(new Date(n));
+    } catch (_) {}
+  }
   if (diffSec < 15) return 'just now';
   if (diffSec < 60) return `${diffSec}s ago`;
   const diffMin = Math.floor(diffSec / 60);
@@ -104,7 +122,7 @@ export function formatRelativeTime(ts, now = Date.now()) {
   const diffHr = Math.floor(diffMin / 60);
   if (diffHr < 24) return `${diffHr}h ago`;
   try {
-    return new Date(n).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    return new Date(n).toLocaleDateString(lang || undefined, { month: 'short', day: 'numeric' });
   } catch (_) {
     return `${Math.floor(diffHr / 24)}d ago`;
   }
@@ -154,6 +172,11 @@ export function useNotificationCenter() {
     setActiveToast(null);
     setToastHovered(false);
   }, []);
+  // Hunt 59: a toast that unmounts under the pointer (the drawer opened by a shortcut) never gets its
+  // mouseleave, and a stuck hover flag kept every later toast on screen for good.
+  useEffect(() => {
+    if (!activeToast || drawerOpen) setToastHovered(false);
+  }, [activeToast, drawerOpen]);
 
   const pushNotification = useCallback((rawText, opts = {}) => {
     const res = appendNotificationEntry(itemsRef.current, rawText, opts, Date.now());
@@ -286,11 +309,14 @@ export function NotificationCenter({
 
   const copyItem = (it, e) => {
     e.stopPropagation();
-    try {
-      navigator.clipboard?.writeText(it.text);
+    // Hunt 59: the check mark waits for the clipboard write; a refused write shows nothing false.
+    let p = null;
+    try { p = navigator.clipboard && navigator.clipboard.writeText(it.text); } catch (_) { p = null; }
+    if (!p || typeof p.then !== 'function') return;
+    p.then(() => {
       setCopiedId(it.id);
       setTimeout(() => setCopiedId((cur) => (cur === it.id ? null : cur)), 1400);
-    } catch (_) {}
+    }).catch(() => {});
   };
 
   return (

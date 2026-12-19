@@ -3,6 +3,8 @@
 import React, { useEffect, useState } from 'react';
 import { Icon, ModelLogo } from '../Icon.jsx';
 import { runNoticeAction } from '../../utils/settingsFocus.js';
+import { fmtNumber } from '../../utils/intl.js';
+import { tr as tf, tfCount } from '../../utils/r1-i18n.js';
 
 const PRESETS = [
   ['quality', 'Best quality'],
@@ -66,7 +68,7 @@ export function AutoPickCard({ orchestrator, saveOrch, onApplied, setNotice }) {
     if (!result || !result.next) return;
     saveOrch(result.next);
     if (onApplied) onApplied(result.next);
-    if (setNotice) setNotice(`Applied: ${result.live} live models, supervisor ${(result.results.find((x) => x.supervisor) || {}).model || '—'} (${result.by}).`);
+    if (setNotice) setNotice(tfCount(result.live, { one: 'Applied: {n} live model, supervisor {model} ({by}).', other: 'Applied: {n} live models, supervisor {model} ({by}).' }, { model: (result.results.find((x) => x.supervisor) || {}).model || '—', by: result.by }));
     setResult(null);
   };
 
@@ -99,7 +101,7 @@ export function AutoPickCard({ orchestrator, saveOrch, onApplied, setNotice }) {
             </p>
             <textarea className="autopick-rules-text" spellCheck={false} value={rules.text} onChange={(e) => { setRules({ ...rules, text: e.target.value }); setRulesSaved(''); }} rows={12} aria-label="Picker instructions" />
             <div className="autopick-actions">
-              {rulesSaved && <span className="muted" style={{ fontSize: 12, marginRight: 'auto' }}>{rulesSaved}</span>}
+              {rulesSaved && <span className="muted" style={{ fontSize: 12, marginInlineEnd: 'auto' }}>{rulesSaved}</span>}
               <button type="button" className="btn-mini" onClick={() => saveRules(true)}>Reset to default</button>
               <button type="button" className="btn-mini primary" onClick={() => saveRules(false)}>Save</button>
             </div>
@@ -118,7 +120,7 @@ export function AutoPickCard({ orchestrator, saveOrch, onApplied, setNotice }) {
             <b>{result.live}</b> of {result.tested} answered · ranked by {result.by}
             {result.note && <span className="autopick-note"> · {result.note}</span>}
             {result.needsKey && (
-              <button type="button" className="btn-mini" style={{ marginLeft: 8 }} data-testid="autopick-add-key" onClick={() => runNoticeAction({ label: 'Add a key', section: 'orchestrator', focus: 'deepseek-router' })}>
+              <button type="button" className="btn-mini" style={{ marginInlineStart: 8 }} data-testid="autopick-add-key" onClick={() => runNoticeAction({ label: 'Add a key', section: 'orchestrator', focus: 'deepseek-router' })}>
                 Add a key
               </button>
             )}
@@ -132,7 +134,7 @@ export function AutoPickCard({ orchestrator, saveOrch, onApplied, setNotice }) {
                   {x.supervisor && <span className="autopick-sup" title="Supervisor">★ supervisor</span>}
                 </span>
                 <span className="autopick-acc" role="cell">{accountLabel(x.account)}</span>
-                <span className="autopick-ms" role="cell">{x.ok ? (x.ms / 1000).toFixed(1) + ' s' : '—'}</span>
+                <span className="autopick-ms" role="cell">{x.ok ? tf('{s} s', { s: fmtNumber(x.ms / 1000, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) }) : '—'}</span>
                 <span role="cell">{x.ok ? <span className={'autopick-tier ' + x.tier}>{x.tier}</span> : <span className="autopick-why" title={x.error}>{x.error || 'failed'}</span>}</span>
               </div>
             ))}

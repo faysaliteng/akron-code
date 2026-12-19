@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { logIsFor } from '../../utils/r1-hunt59.js';
 
 // Settings › Environments: Dev container and WSL (Cursor parity, 11 Dec 2026). A dev container's
 // files stay on this computer (the project folder is mounted); the agent's shell and the IDE
@@ -17,9 +18,14 @@ export function DevContainerCard({ cwd, active, refreshEnvState, onSwitchEnviron
   }, [api, cwd]);
   useEffect(() => { detect(); }, [detect]);
 
+  // Hunt 59 (r1, item 20): log lines carry the folder they are for; another project's start output
+  // stays out of this card. A folder change also clears the old project's log.
+  const cwdRef = useRef(cwd);
+  cwdRef.current = cwd;
+  useEffect(() => { setLog(''); setMsg(''); }, [cwd]);
   useEffect(() => {
     if (!api || !api.onDevcontainerLog) return undefined;
-    return api.onDevcontainerLog((d) => { if (d && d.text) setLog((prev) => (prev + d.text).slice(-4000)); });
+    return api.onDevcontainerLog((d) => { if (logIsFor(d, cwdRef.current)) setLog((prev) => (prev + d.text).slice(-4000)); });
   }, [api]);
 
   if (!api || !api.devcontainerDetect) return null;
@@ -40,6 +46,8 @@ export function DevContainerCard({ cwd, active, refreshEnvState, onSwitchEnviron
         setMsg((r && r.error) || 'The dev container did not start.');
         if (r && r.log) setLog(r.log);
       }
+    } catch (e) {
+      setMsg(String((e && e.message) || e || 'The dev container did not start.'));
     } finally { setBusy(''); }
   };
   const stop = async () => {
@@ -48,6 +56,8 @@ export function DevContainerCard({ cwd, active, refreshEnvState, onSwitchEnviron
       const r = await api.devcontainerStop({ id: info.id });
       setMsg(r && r.ok ? 'Dev container stopped.' : ((r && r.error) || 'Could not stop the dev container.'));
       refreshEnvState && refreshEnvState();
+    } catch (e) {
+      setMsg(String((e && e.message) || e || 'Could not stop the dev container.'));
     } finally { setBusy(''); }
   };
 

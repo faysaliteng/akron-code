@@ -105,7 +105,9 @@ test('IPC: off by default, macOS only, see/act/journal when on, grants asked per
   };
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'deepdive-ipc-'));
   const { register } = require('../electron/ipc/ipc-deepdive');
-  register({ ipcMain, store, broadcast: () => {}, createNative: () => native, journalDir: dir, platform: 'darwin' });
+  // Round 21 (hunt 59): `act` asks for the app's grant on the card like a run does (it acted with none).
+  const cards = [];
+  register({ ipcMain, store, broadcast: () => {}, createNative: () => native, journalDir: dir, platform: 'darwin', confirm: async (o) => { cards.push(o); return true; }, audit: () => {} });
   const call = (op, p) => handlers.get('autobot:deepdive')({}, op, p);
   let s = await call('status');
   assert.deepStrictEqual([s.ok, s.enabled, s.supported, s.engine], [true, false, true, null]);
@@ -120,6 +122,7 @@ test('IPC: off by default, macOS only, see/act/journal when on, grants asked per
   assert.ok(typeof r.snapshot === 'undefined', 'the snapshot object with functions never crosses IPC');
   const a = await call('act', { id: 'e1' });
   assert.deepStrictEqual([a.ok, a.via], [true, 'ax-action']);
+  assert.match(cards[0].lines[0], /Let Deepdive work in Mail/);
   const bad = await call('act', { id: 'e7' });
   assert.deepStrictEqual([bad.ok, bad.code], [false, 'unknown_id']);
   const j = await call('journal', { limit: 10 });

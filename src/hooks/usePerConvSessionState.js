@@ -12,6 +12,7 @@ import { DEFAULT_PROVIDER, PRESETS, loadJSON, saveJSON } from '../utils/appHelpe
 import { hydrateProvider } from '../providerhydrate.mjs';
 import { normBase } from '../providerstatus-ui.mjs';
 import { normalizeTypography } from '../typography.js';
+import { adoptSyncedSettings } from '../utils/r2-guards.js';
 import { maskSecrets, maskKeyMap, migrateLegacyKeys } from '../utils/providerKeyMask.js';
 import { writtenPaths, newProjectFolder } from '../utils/workFolder.js';
 
@@ -611,10 +612,11 @@ export function useSettingsBootSync({
       if (!info || !Array.isArray(info.sections) || !info.sections.includes('settings')) return;
       const s = await Promise.resolve(window.autobot.getSettings?.()).catch(() => null);
       if (!s || typeof s !== 'object') return;
+      // Hunt 59: the sent copy moves with the adopted values (as on the other adoption paths), or the save
+      // effect sent them back to main as this window's own change and the computers echoed each other.
       setSettings((prev) => {
-        const next = { ...prev, ...extractPersistedSettings(s.uiSettings || {}) };
-        for (const k of ['theme', 'locale', 'editorPrefs', 'terminalPrefs', 'modelPicker']) if (s[k] !== undefined) next[k] = s[k];
-        if (s.typography) next.typography = normalizeTypography(s.typography);
+        const { next, sent } = adoptSyncedSettings(prev, s, lastSentUiRef.current, { extract: extractPersistedSettings, normalizeTypography });
+        lastSentUiRef.current = sent;
         return next;
       });
     });

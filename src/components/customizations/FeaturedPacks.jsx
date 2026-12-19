@@ -1,17 +1,25 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { tfCount } from '../../utils/r1-i18n.js';
 
 // Featured repo packs: one-click install of every surface an open-source repo
 // ships (skills, agents, commands) into Akron-owned folders; MCP servers and
 // repo rules are listed and stay off until enabled here. Workflow templates
 // clone and run nothing — they add a manual-run automation for a chosen folder.
 
-const LABELS = { skills: 'skills', agents: 'agents', commands: 'commands', mcp: 'MCP (opt-in)', rules: 'rules (opt-in)' };
+// Hunt 59 (r1, item 17): each chip is one translatable template with its plural forms.
+const LABELS = {
+  skills: { one: '{n} skill', other: '{n} skills' },
+  agents: { one: '{n} agent', other: '{n} agents' },
+  commands: { one: '{n} command', other: '{n} commands' },
+  mcp: { one: '{n} MCP (opt-in)', other: '{n} MCP (opt-in)' },
+  rules: { one: '{n} rule (opt-in)', other: '{n} rules (opt-in)' },
+};
 
 function countChips(counts) {
   const out = [];
   for (const k of ['skills', 'agents', 'commands', 'mcp', 'rules']) {
     const n = counts && Number(counts[k]);
-    if (n > 0) out.push(`${n} ${n === 1 && k !== 'mcp' ? LABELS[k].replace(/s(\b| )/, '$1') : LABELS[k]}`);
+    if (n > 0) out.push(tfCount(n, LABELS[k]));
   }
   return out;
 }

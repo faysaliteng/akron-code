@@ -31,7 +31,7 @@ export function fileArtifactPaths(tools = [], max = 8) {
     if (!/^(Write|Edit|MultiEdit|StrReplace|write_file|edit_file)$/.test(nm)) continue;
     if (t.isError === true || t.status === 'error') continue;
     const p = String((t.args && (t.args.file_path || t.args.path)) || '').trim();
-    if (!p || INTERNAL.test(p)) continue;
+    if (!p || INTERNAL.test(p.replace(/\\/g, '/'))) continue; // Windows paths too (hunt 59 r4, item 9)
     const ext = (p.split('.').pop() || '').toLowerCase();
     if (!FILE_LANG[ext]) continue;
     seen.delete(p);

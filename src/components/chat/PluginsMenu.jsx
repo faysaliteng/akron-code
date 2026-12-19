@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { countOf } from '../../utils/plural.js';
+import { dirGlyph } from '../../utils/r1-hunt59.js';
 import ConnectorLogo from '../../ConnectorLogo.jsx';
 import { setVisibleInterval, clearVisibleInterval } from '../../utils/visibilityTimers.js';
 
@@ -112,13 +113,13 @@ export function PluginsMenu({ onBack, onManage, Icon }) {
           <button key={p.id} type="button" className="plg-row plg-pack" onClick={onManage} title="Open in Customizations">
             {Icon ? <Icon name="Plugin" size={16} /> : null}
             <span className="plg-name">{p.name}<span className="plg-sub">{p.counts ? [p.counts.skills && countOf(p.counts.skills, 'skill'), p.counts.agents && countOf(p.counts.agents, 'agent'), p.counts.commands && countOf(p.counts.commands, 'command')].filter(Boolean).join(' · ') : 'Installed'}</span></span>
-            <span className="plg-chev">›</span>
+            <span className="plg-chev">{dirGlyph('next') /* points the reading direction (hunt 59, r1 item 18) */}</span>
           </button>
         ))}
       </div>
       {note && <div className="plg-note" role="status">{note}</div>}
       <button type="button" className="plg-manage" onClick={onManage}>
-        {Icon ? <Icon name="Plugin" size={15} /> : null}<span>Manage plugins</span><span className="plg-ext">↗</span>
+        {Icon ? <Icon name="Plugin" size={15} /> : null}<span>Manage plugins</span><span className="plg-ext">{dirGlyph('external')}</span>
       </button>
     </div>
   );

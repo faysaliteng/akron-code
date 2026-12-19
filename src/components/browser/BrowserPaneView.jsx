@@ -5,6 +5,19 @@ import { uid, useDismiss } from '../../utils/appHelpers.jsx';
 import { platformKeys } from '../../ide/shortcuts.js';
 import { useWorkbenchHiddenRef } from '../KeepAlive.jsx';
 import { isActivationKey } from '../../utils/a11y.js';
+import { webviewNeedsBind, isSubFrameEvent, popupUrlAction, findKeyAction } from '../../utils/r0-hunt59.js';
+
+/**
+ * The JSON of an Inspect overlay console line, or null when it is not one. The overlay prefixes every
+ * line with `__AKRON_INSPECT__:<secret>:` (electron/browser.js); without the guest's secret, or with
+ * another one, the line is the page's own and is ignored.
+ */
+export function inspectMessageBody(msg, secret) {
+  const s = String(msg || '');
+  if (typeof secret !== 'string' || !/^[0-9a-f]{32}$/.test(secret)) return null;
+  const tag = '__AKRON_INSPECT__:' + secret + ':';
+  return s.startsWith(tag) ? s.slice(tag.length) : null;
+}
 
 export function normalizeUrl(url, cwd) {
   url = String(url || '').trim();
@@ -92,6 +105,12 @@ export function BrowserViewBody({ cwd, previewUrl, onClose, onAttachInspect, con
   const stageRef = useRef(null);
   const inspectModeRef = useRef(false);
   inspectModeRef.current = inspectMode;
+  // Inspect overlay secret per guest (webContents id), from browserInspectSet: only console lines
+  // `__AKRON_INSPECT__:<secret>:` are the overlay's; a page's own forged line is ignored.
+  const inspectSecretsRef = useRef({});
+  const noteInspectSecret = (wid, r) => {
+    if (wid && r && r.ok && typeof r.secret === 'string' && r.secret) inspectSecretsRef.current[wid] = r.secret;
+  };
   const webviews = useRef({});
   const omniboxRef = useRef(null);
   const activeIdRef = useRef(activeId);
@@ -222,7 +241,7 @@ export function BrowserViewBody({ cwd, previewUrl, onClose, onAttachInspect, con
     if (wv && window.autobot && window.autobot.browserInspectSet) {
       try {
         const wid = wv.getWebContentsId();
-        if (wid) await window.autobot.browserInspectSet(wid, false);
+        if (wid) { delete inspectSecretsRef.current[wid]; await window.autobot.browserInspectSet(wid, false); }
       } catch (_) {}
     }
   }, []);
@@ -234,7 +253,7 @@ export function BrowserViewBody({ cwd, previewUrl, onClose, onAttachInspect, con
     inspectModeRef.current = true;
     try {
       const wid = wv.getWebContentsId();
-      if (wid) await window.autobot.browserInspectSet(wid, true);
+      if (wid) noteInspectSecret(wid, await window.autobot.browserInspectSet(wid, true));
     } catch (_) {}
   }, []);
 
@@ -260,7 +279,9 @@ export function BrowserViewBody({ cwd, previewUrl, onClose, onAttachInspect, con
   const tabsRef = useRef(tabs);
   tabsRef.current = tabs;
   const bindWebview = (id) => (el) => {
-    if (!el || webviews.current[id]) return;
+    // Bind each new element once. A "Keep cookies" switch remounts the guest under a new partition:
+    // the entry still held the old, detached element, so the new one never got its listeners (hunt 59).
+    if (!webviewNeedsBind(webviews.current, id, el)) return;
     webviews.current[id] = el;
     const isActive = () => activeIdRef.current === id;
     el.addEventListener('did-start-loading', () => patchTab(id, { loading: true }));
@@ -270,14 +291,15 @@ export function BrowserViewBody({ cwd, previewUrl, onClose, onAttachInspect, con
       if (isActive() && inspectModeRef.current && window.autobot && window.autobot.browserInspectSet) {
         try {
           const wid = el.getWebContentsId();
-          if (wid) window.autobot.browserInspectSet(wid, true).catch(() => {});
+          if (wid) window.autobot.browserInspectSet(wid, true).then((r) => noteInspectSecret(wid, r)).catch(() => {});
         } catch (_) {}
       }
     });
     el.addEventListener('did-navigate', (e) => { patchTab(id, { url: e.url }); if (isActive()) setOmnibox(e.url); });
-    el.addEventListener('did-navigate-in-page', (e) => { patchTab(id, { url: e.url }); if (isActive()) setOmnibox(e.url); });
+    // An iframe's pushState / hash change or failed load is not the tab's page (hunt 59).
+    el.addEventListener('did-navigate-in-page', (e) => { if (isSubFrameEvent(e)) return; patchTab(id, { url: e.url }); if (isActive()) setOmnibox(e.url); });
     el.addEventListener('page-title-updated', (e) => patchTab(id, { title: e.title || 'Untitled' }));
-    el.addEventListener('did-fail-load', (e) => { if (e.errorCode !== -3) patchTab(id, { loading: false }); });
+    el.addEventListener('did-fail-load', (e) => { if (isSubFrameEvent(e)) return; if (e.errorCode !== -3) patchTab(id, { loading: false }); });
     el.addEventListener('dom-ready', () => {
       const curTabs = tabsRef.current || [];
       const me = curTabs.find((x) => x.id === id);
@@ -290,8 +312,12 @@ export function BrowserViewBody({ cwd, previewUrl, onClose, onAttachInspect, con
     el.addEventListener('console-message', async (e) => {
       const msg = String((e && e.message) || '');
       if (!msg.startsWith('__AKRON_INSPECT__:')) return;
+      let wid = 0;
+      try { wid = el.getWebContentsId(); } catch (_) { wid = 0; }
+      const body = inspectMessageBody(msg, inspectSecretsRef.current[wid]);
+      if (body == null) return;
       try {
-        const payload = JSON.parse(msg.slice('__AKRON_INSPECT__:'.length));
+        const payload = JSON.parse(body);
         if (!payload) return;
         if (payload.type === 'exit') {
           setInspectMode(false);
@@ -311,7 +337,8 @@ export function BrowserViewBody({ cwd, previewUrl, onClose, onAttachInspect, con
         }
       } catch (_) {}
     });
-    el.addEventListener('new-window', (e) => { try { e.preventDefault(); if (e.url) openTab(e.url); } catch {} });
+    // Only web pages open as tabs: a popup to javascript:, file: or data: is dropped (hunt 59).
+    el.addEventListener('new-window', (e) => { try { e.preventDefault(); if (popupUrlAction(e.url) === 'tab') openTab(e.url); } catch {} });
     el.addEventListener('found-in-page', (e) => setFindRes({ active: e.result.activeMatchOrdinal, total: e.result.matches }));
   };
 
@@ -340,9 +367,23 @@ export function BrowserViewBody({ cwd, previewUrl, onClose, onAttachInspect, con
     const wv = webviews.current[activeId];
     if (!wv) return;
     if (!text) { wv.stopFindInPage('clearSelection'); setFindRes(null); return; }
-    wv.findInPage(text, { findNext: false, forward: true });
+    // Electron: findNext true starts a new search session (typing), false steps through it (Enter).
+    wv.findInPage(text, { findNext: true, forward: true });
   };
   const closeFind = () => { runFind(''); setFindOpen(false); };
+  const stepFind = (forward) => {
+    const wv = webviews.current[activeId];
+    if (!wv || !findText) return;
+    try { wv.findInPage(findText, { findNext: false, forward }); } catch (_) {}
+  };
+  const onFindKeyDown = (e) => {
+    const act = findKeyAction(e);
+    if (!act) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (act === 'close') closeFind();
+    else stepFind(act === 'next');
+  };
 
   useEffect(() => { saveConvTabs(convId, tabs, activeId); }, [convId, tabs, activeId]);
 
@@ -544,6 +585,13 @@ export function BrowserViewBody({ cwd, previewUrl, onClose, onAttachInspect, con
     setResponsive((v) => { note('Viewport: ' + (!v ? 'Mobile (375 × 812)' : 'Fill pane')); return !v; });
   };
   const toggleCookies = () => {
+    // The switch remounts every guest (new partition): reopen each tab on the page it shows now,
+    // not on the first URL it was opened with, and drop the old guests' handles (hunt 59).
+    for (const [tid, wv] of Object.entries(webviews.current)) {
+      try { const wid = wv.getWebContentsId(); if (wid) window.autobot.browserUnregister(wid); } catch {}
+      delete webviews.current[tid];
+    }
+    setTabs((ts) => ts.map((t) => ({ ...t, launch: t.url || t.launch, loading: true })));
     setCookiesShared((v) => {
       note('Cookies: ' + (!v ? 'Shared with app sign-ins' : 'Isolated browser jar'));
       return !v;
@@ -841,7 +889,7 @@ export function BrowserViewBody({ cwd, previewUrl, onClose, onAttachInspect, con
         >
           <Icon name="Wrench" size={14} />
         </button>
-        <button className={'icon-btn' + (findOpen ? ' on' : '')} onClick={() => setFindOpen(!findOpen)} title="Find in page"><Icon name="Search" size={15} /></button>
+        <button className={'icon-btn' + (findOpen ? ' on' : '')} onClick={() => { if (findOpen) closeFind(); else setFindOpen(true); }} title="Find in page"><Icon name="Search" size={15} /></button>
       </div>
 
       {inspectMode && (
@@ -884,9 +932,9 @@ export function BrowserViewBody({ cwd, previewUrl, onClose, onAttachInspect, con
 
       {findOpen && (
         <div className="browser-find">
-          <input aria-label="Find in page…" autoFocus value={findText} onChange={(e) => runFind(e.target.value)} placeholder="Find in page…" />
+          <input aria-label="Find in page…" autoFocus value={findText} onChange={(e) => runFind(e.target.value)} onKeyDown={onFindKeyDown} placeholder="Find in page…" />
           <span className="find-res">{findRes ? `${findRes.active}/${findRes.total}` : ''}</span>
-          <button className="icon-btn" aria-label="Close" title="Close" onClick={() => runFind('')}><Icon name="X" size={13} /></button>
+          <button className="icon-btn" aria-label="Close" title="Close" onClick={closeFind}><Icon name="X" size={13} /></button>
         </div>
       )}
 

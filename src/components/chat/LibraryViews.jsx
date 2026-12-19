@@ -6,6 +6,7 @@ import { Icon } from '../Icon.jsx';
 import ConnectorLogo from '../../ConnectorLogo.jsx';
 import { ProjectsView, McpView } from '../../features/WorkspacePanels.jsx';
 import { EmptyState, ErrorState, LoadingState } from '../common/States.jsx';
+import { isComposingEvent } from '../../utils/imeGuard.js';
 
 // ---------- Skills ----------
 export const SKILL_SOURCE_LABELS = { bundled: 'Bundled', organisation: 'From your organisation', claude: 'Claude Code', custom: 'Custom' };
@@ -155,7 +156,7 @@ export function SkillsViewBody({ skills, toggleSkill, setAllSkills, refreshSkill
         <div className="skill-author" data-testid="skills-import-git">
           <p className="muted" style={{ margin: 0 }}>Paste a GitHub (or any git) repo made for Claude Code or other agents. Akron clones it and loads its skills, agents, commands and MCP servers; it stays up to date on launch.</p>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <input aria-label="GitHub repository URL" style={{ flex: '1 1 260px', minWidth: 0 }} placeholder="https://github.com/owner/repo" value={importUrl} onChange={(e) => setImportUrl(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') importFromGit(); }} />
+            <input aria-label="GitHub repository URL" style={{ flex: '1 1 260px', minWidth: 0 }} placeholder="https://github.com/owner/repo" value={importUrl} onChange={(e) => setImportUrl(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !isComposingEvent(e)) importFromGit(); }} />
             <button className="primary" disabled={busy || !importUrl.trim()} onClick={importFromGit}>{busy ? 'Importing…' : 'Import'}</button>
           </div>
           {importNote && <p className="muted" style={{ margin: 0 }} data-testid="skills-import-note">{importNote}</p>}

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { RemotePairing } from './RemotePairing.jsx';
 import { setVisibleInterval, clearVisibleInterval } from '../../utils/visibilityTimers.js';
 
@@ -10,19 +10,36 @@ export function PhoneLinkCard({ setNotice }) {
   const [st, setSt] = useState(null);
   const [busy, setBusy] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [err, setErr] = useState('');
   const api = typeof window !== 'undefined' ? window.autobot : null;
+  // Hunt 59: the 3-second poll and the user's actions share one counter. A poll that was already on
+  // its way when the switch was flipped is dropped, so the switch no longer jumps back for a moment.
+  const seqRef = useRef(0);
 
   useEffect(() => {
     if (!api || !api.phoneStatus) return undefined;
     let alive = true;
-    const load = () => api.phoneStatus().then((s) => { if (alive) setSt(s); }).catch(() => {});
+    const load = () => {
+      const mine = ++seqRef.current;
+      api.phoneStatus().then((s) => { if (alive && mine === seqRef.current) setSt(s); }).catch(() => {});
+    };
     load();
     const t = setVisibleInterval(load, 3000, { idleMs: 15000 });
     return () => { alive = false; clearVisibleInterval(t); };
   }, []);
 
   if (!api || !api.phoneStatus) return null;
-  const run = async (fn) => { setBusy(true); try { setSt(await fn()); } finally { setBusy(false); } };
+  const run = async (fn) => {
+    const mine = ++seqRef.current;
+    setBusy(true); setErr('');
+    try {
+      const r = await fn();
+      if (r && r.ok === false) setErr(r.error || 'The change did not go through.');
+      if (mine === seqRef.current && r && typeof r === 'object' && r.ok !== false) setSt(r);
+    } catch (e) {
+      setErr((e && e.message) || String(e));
+    } finally { setBusy(false); }
+  };
   const state = !st ? '' : !st.enabled ? 'Off' : st.connected ? (st.phones > 0 ? 'Connected' : 'Connected · waiting for your phone') : (st.error ? `Reconnecting · ${st.error}` : 'Connecting…');
 
   return (
@@ -33,6 +50,7 @@ export function PhoneLinkCard({ setNotice }) {
         <input type="checkbox" checked={Boolean(st && st.enabled)} disabled={busy || !st} onChange={(e) => run(e.target.checked ? api.phoneStart : api.phoneStop)} />
         Keep a connection open for my phone and browsers (Remote Control)
       </label>
+      {err && <p className="muted phone-link-warn" role="alert">{err}</p>}
       <p className="muted" style={{ marginTop: 6 }}>While it is on, open <b>{String((st && st.siteUrl) || 'https://akroncode.dev').replace(/^https?:\/\//, '')}/remote</b> in any browser, sign in with this Akron account and choose this computer: Akron asks you here, showing a code to check. Or pair with the QR code or the link below.</p>
       {st && st.enabled && (
         <div className="phone-link-pair">

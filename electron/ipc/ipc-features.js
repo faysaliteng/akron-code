@@ -732,10 +732,21 @@ ipcMain.handle('autobot:claudeImportRun', async (e, payload) => {
   try {
     const p = payload || {};
     const seen = {};
-    const convs = await require('../claude-import').importSessionsAsync({ known: p.known || {}, ids: Array.isArray(p.ids) ? p.ids : null, seen });
-    for (const c of convs) { try { await sessionDb.upsertConversation(c); } catch (_) {} }
+    const ci = require('../claude-import');
+    const found = await ci.importSessionsAsync({ known: p.known || {}, ids: Array.isArray(p.ids) ? p.ids : null, seen });
+    // A chat the user continued in Akron is never replaced by a newer Claude Code copy of the session
+    // (the caller's `known` may be empty or stale): the saved chat with more, newer or Akron-made
+    // messages stays, and the session counts as skipped.
+    const convs = [];
+    const skipped = [];
+    for (const c of found) {
+      let stored = null;
+      try { stored = await sessionDb.getConversation(c.id); } catch (_) { stored = null; }
+      if (stored && ci.continuedLocally(stored, c)) { skipped.push(c.id); continue; }
+      try { await sessionDb.upsertConversation(c); convs.push(c); } catch (_) {}
+    }
     if (convs.length && typeof broadcast === 'function') broadcast({ type: 'conversations-imported', conversations: convs, source: 'claude-code' });
-    return { ok: true, count: convs.length, ids: convs.map((c) => c.id), seen };
+    return { ok: true, count: convs.length, ids: convs.map((c) => c.id), skipped, seen };
   } catch (err) { return { ok: false, count: 0, error: String(err && err.message || err) }; }
 });
 // Akron account & license (electron/license.js): sign-in gate for the app.

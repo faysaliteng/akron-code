@@ -1,5 +1,8 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { rewindWarning } from '../utils/rewindResult.js';
+import { isComposingEvent } from '../utils/imeGuard.js';
+import { tf } from '../i18n-dom.js';
+import { rewindFailureText } from '../utils/r0-hunt59.js';
 import { useVoiceDictation } from '../voice';
 import { DuetReviewPanel } from './DuetReviewPanel.jsx';
 import { copyTextToClipboard } from '../utils/appHelpers.jsx';
@@ -278,7 +281,17 @@ export function CodeReviewPane({ convId, cwd, target, allTools = [], provider = 
     if (!convId || !window.autobot || !window.autobot.rewind) return;
     const cpId = scope === 'turn' ? (target?.checkpointId || 'latest') : null;
     if (!cpId) return;
-    const r = await window.autobot.rewind(convId, cpId);
+    // Rewind restores and deletes files in the working folder: ask first, and say so when it fails (hunt 59).
+    if (!window.confirm(tf('Rewind this turn? Its changes to {n} file(s) are undone in your working folder.', { n: Array.isArray(files) ? files.length : 0 }))) return;
+    let r = null;
+    try {
+      r = await window.autobot.rewind(convId, cpId);
+    } catch (e) {
+      setRewindWarn((e && e.message) || 'Rewind failed');
+      return;
+    }
+    const failed = rewindFailureText(r);
+    if (failed) { setRewindWarn(failed); return; }
     const warn = rewindWarning(r);
     setRewindWarn(warn);
     // A partial rewind keeps its own warning: the parent's plain "Rewound" line would hide it.
@@ -536,6 +549,7 @@ export function CodeReviewPane({ convId, cwd, target, allTools = [], provider = 
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => {
+                if (isComposingEvent(e)) return; // Enter picks an IME candidate (hunt 59)
                 if (e.key === 'Enter') jumpMatch(e.shiftKey ? -1 : 1);
                 if (e.key === 'Escape') setSearchOpen(false);
               }}
@@ -546,7 +560,7 @@ export function CodeReviewPane({ convId, cwd, target, allTools = [], provider = 
             <button type="button" className={'rv-opt' + (useRegex ? ' on' : '')} title="Use regular expression" onClick={() => setUseRegex((v) => !v)}>.*</button>
           </div>
           <span className="rv-match-count">
-            {matchKeys.length ? `${matchIdx + 1} of ${matchKeys.length}` : '0 results'}
+            {matchKeys.length ? tf('{i} of {n}', { i: matchIdx + 1, n: matchKeys.length }) : '0 results'}
           </span>
           <button type="button" className="icon-btn rv-nav-btn" onClick={() => jumpMatch(-1)} title="Previous match">
             <Icon name="ArrowUp" size={12} />
@@ -711,10 +725,10 @@ export function CodeReviewPane({ convId, cwd, target, allTools = [], provider = 
 
       {!pr && comments.length > 0 && (
         <div className="rv-foot">
-          <span className="rv-foot-count">{comments.length} {comments.length === 1 ? 'note' : 'notes'} on diff lines</span>
+          <span className="rv-foot-count">{tf(comments.length === 1 ? '{n} note on diff lines' : '{n} notes on diff lines', { n: comments.length })}</span>
           {/* Item 57b: every note goes to the agent in one message, with its file and line. */}
           <button type="button" className="btn-mini primary" onClick={sendAllComments} data-testid="rv-send-notes">
-            <Icon name="ArrowBendUpRight" size={12} /> Send {comments.length} {comments.length === 1 ? 'note' : 'notes'} to the agent
+            <Icon name="ArrowBendUpRight" size={12} /> {tf(comments.length === 1 ? 'Send {n} note to the agent' : 'Send {n} notes to the agent', { n: comments.length })}
           </button>
         </div>
       )}

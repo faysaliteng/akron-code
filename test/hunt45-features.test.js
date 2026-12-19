@@ -60,7 +60,8 @@ test('3: BugBot fetches from the remote whose URL matches the repository, not "o
 
 test('4: NotepadsPage open() and rename() stop when the save failed', () => {
   const s = read('src/components/notepads/NotepadsPage.jsx');
-  assert.match(s, /const open = useCallback\(async \(n\) => \{\s*if \(!\(await flush\(\)\)\) return;/);
+  // Hunt 59 (r1, item 20): open() first takes its request number (a later click wins), then flushes.
+  assert.match(s, /const open = useCallback\(async \(n\) => \{\s*(const req = openSeq\.current\.next\(\);\s*)?if \(!\(await flush\(\)\)\) return;/);
   assert.match(s, /if \(!\(await flush\(\)\)\) return;[^\n]*\n\s*const r = await api\.notepadsRename/);
 });
 

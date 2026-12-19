@@ -1,42 +1,69 @@
-import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { tf } from '../i18n-dom.js';
 
+// The parsed notebook (an empty one for unreadable text; parseNotebook says which it was).
 function safeParseNotebook(raw) {
-  try {
-    const parsed = JSON.parse(String(raw || '{}'));
-    if (parsed && Array.isArray(parsed.cells)) {
-      return {
-        ...parsed,
-        nbformat: parsed.nbformat || 4,
-        nbformat_minor: parsed.nbformat_minor ?? 5,
-        metadata: parsed.metadata && typeof parsed.metadata === 'object' ? parsed.metadata : {},
-        cells: parsed.cells.map((c0, idx) => {
-          const c = c0 && typeof c0 === 'object' ? c0 : {};
-          const type = c.cell_type === 'markdown' ? 'markdown' : c.cell_type === 'raw' ? 'raw' : 'code';
-          const out = {
-            ...c,
-            id: c.id || `cell_${idx}`,
-            cell_type: type,
-            metadata: c.metadata || {},
-            source: Array.isArray(c.source) ? c.source.join('') : String(c.source || ''),
-          };
-          if (type === 'code') {
-            out.execution_count = c.execution_count ?? null;
-            out.outputs = Array.isArray(c.outputs) ? c.outputs : [];
-          } else {
-            delete out.execution_count;
-            delete out.outputs;
-          }
-          return out;
-        }),
-      };
-    }
-  } catch (_) {}
+  return parseNotebook(raw).nb;
+}
+
+// Hunt 59: parsing reports whether the text was a readable notebook (an unreadable
+// file must not be overwritten by the empty notebook shown in its place), and cell ids are made
+// unique (a hand-edited notebook with two equal ids edited both cells at once).
+
+function emptyNotebook() {
   return {
     nbformat: 4,
     nbformat_minor: 5,
     metadata: { kernelspec: { name: 'python3', display_name: 'Python 3', language: 'python' } },
     cells: [{ id: 'cell_0', cell_type: 'code', execution_count: null, metadata: {}, source: '', outputs: [] }],
   };
+}
+
+/** `{ nb, ok }`: ok is false when non-empty text is not a notebook (bad JSON, or no cells list). */
+function parseNotebook(raw) {
+  const text = String(raw == null ? '' : raw);
+  let parsed = null;
+  try { parsed = JSON.parse(text.trim() ? text : '{}'); } catch (_) { parsed = undefined; }
+  if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.cells)) {
+    const blank = !text.trim() || (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && !Object.keys(parsed).length);
+    return { nb: emptyNotebook(), ok: !!blank };
+  }
+  const used = new Set();
+  const cells = parsed.cells.map((c0, idx) => {
+    const c = c0 && typeof c0 === 'object' ? c0 : {};
+    const type = c.cell_type === 'markdown' ? 'markdown' : c.cell_type === 'raw' ? 'raw' : 'code';
+    let id = c.id ? String(c.id) : `cell_${idx}`;
+    if (used.has(id)) { let k = 2; while (used.has(`${id}_${k}`)) k += 1; id = `${id}_${k}`; }
+    used.add(id);
+    const out = { ...c, id, cell_type: type, metadata: c.metadata || {}, source: Array.isArray(c.source) ? c.source.join('') : String(c.source || '') };
+    if (type === 'code') {
+      out.execution_count = c.execution_count ?? null;
+      out.outputs = Array.isArray(c.outputs) ? c.outputs : [];
+    } else {
+      delete out.execution_count;
+      delete out.outputs;
+    }
+    return out;
+  });
+  return {
+    nb: { ...parsed, nbformat: parsed.nbformat || 4, nbformat_minor: parsed.nbformat_minor ?? 5, metadata: parsed.metadata && typeof parsed.metadata === 'object' ? parsed.metadata : {}, cells },
+    ok: true,
+  };
+}
+
+/** The kernel a notebook asks for: 'javascript' or 'python'. */
+function notebookKernel(nb) {
+  const ks = (nb && nb.metadata && nb.metadata.kernelspec && (nb.metadata.kernelspec.name || nb.metadata.kernelspec.language)) || '';
+  return /js|node|javascript/i.test(ks) ? 'javascript' : 'python';
+}
+
+/**
+ * Whether the pane must re-read the tab's text: a new file, or text that the pane did not write
+ * itself (the agent rewrote the file, Undo reloaded it from disk).
+ */
+function notebookNeedsReload({ path, content, lastPath, lastText }) {
+  if (path !== lastPath) return true;
+  return String(content == null ? '' : content) !== String(lastText == null ? '' : lastText);
 }
 
 function serializeNb(nb) {
@@ -105,21 +132,33 @@ function cancelNotebookKernelStop(nbPath) {
 }
 
 export function NotebookPane({ tab, cwd, onChangeContent, onSaveTab, onNotify, Icon }) {
-  const initialNb = useMemo(() => safeParseNotebook(tab?.content), [tab?.path, tab?.savedContent]);
-  const [nb, setNb] = useState(initialNb);
-  const [kernel, setKernel] = useState(() => {
-    const ks = initialNb?.metadata?.kernelspec?.name || initialNb?.metadata?.kernelspec?.language || '';
-    return /js|node|javascript/i.test(ks) ? 'javascript' : 'python';
-  });
+  const [initial] = useState(() => parseNotebook(tab?.content));
+  const [nb, setNb] = useState(initial.nb);
+  const [parseFailed, setParseFailed] = useState(!initial.ok);
+  const parseFailedRef = useRef(!initial.ok);
+  const [kernel, setKernel] = useState(() => notebookKernel(initial.nb));
   const [runningCellId, setRunningCellId] = useState(null);
   const [runningAll, setRunningAll] = useState(false);
   const [kernelAlive, setKernelAlive] = useState(false);
   const nbRef = useRef(nb);
   nbRef.current = nb;
+  // The text this pane last read or wrote. Text that differs came from outside (the agent rewrote the
+  // .ipynb, Undo reloaded it): the cells are read again, so the next edit never writes the old cells
+  // back over the new file (hunt 59). The kernel follows the file too.
+  const seenRef = useRef({ path: tab?.path, text: tab?.content });
 
   useEffect(() => {
-    setNb(safeParseNotebook(tab?.content));
-  }, [tab?.path]);
+    const prev = seenRef.current;
+    if (!notebookNeedsReload({ path: tab?.path, content: tab?.content, lastPath: prev.path, lastText: prev.text })) return;
+    const pathChanged = tab?.path !== prev.path;
+    seenRef.current = { path: tab?.path, text: tab?.content };
+    const r = parseNotebook(tab?.content);
+    nbRef.current = r.nb;
+    setNb(r.nb);
+    parseFailedRef.current = !r.ok;
+    setParseFailed(!r.ok);
+    if (pathChanged) setKernel(notebookKernel(r.nb));
+  }, [tab?.path, tab?.content, tab?.savedContent]);
 
   // Stop this notebook's kernel once its tab is closed (see scheduleNotebookKernelStop).
   useEffect(() => {
@@ -131,7 +170,8 @@ export function NotebookPane({ tab, cwd, onChangeContent, onSaveTab, onNotify, I
 
   const refreshStatus = useCallback(async () => {
     if (!tab?.path || !window.autobot?.ideNotebookStatus) return;
-    const st = await window.autobot.ideNotebookStatus({ notebookPath: tab.path });
+    let st = null;
+    try { st = await window.autobot.ideNotebookStatus({ notebookPath: tab.path }); } catch (_) { st = null; }
     if (st) {
       const kst = kernel === 'javascript' ? st.javascript : st.python;
       setKernelAlive(Boolean(kst === 'idle' || kst?.alive));
@@ -144,8 +184,11 @@ export function NotebookPane({ tab, cwd, onChangeContent, onSaveTab, onNotify, I
     setNb((prev) => {
       const next = typeof updater === 'function' ? updater(prev) : updater;
       nbRef.current = next;
-      if (onChangeContent && tab?.path) {
-        onChangeContent(tab.path, serializeNb(next));
+      // An unreadable file is shown as an empty notebook; writing that back would destroy the file.
+      if (onChangeContent && tab?.path && !parseFailedRef.current) {
+        const text = serializeNb(next);
+        seenRef.current = { path: tab.path, text };
+        onChangeContent(tab.path, text);
       }
       return next;
     });
@@ -216,6 +259,14 @@ export function NotebookPane({ tab, cwd, onChangeContent, onSaveTab, onNotify, I
             : c
         )),
       }));
+    } catch (err) {
+      // A rejected run shows as the cell's error output instead of vanishing (hunt 59).
+      failed = true;
+      const evalue = String((err && err.message) || err || 'Execution failed');
+      commitNb((prev) => ({
+        ...prev,
+        cells: prev.cells.map((c) => (c.id === cellId ? { ...c, outputs: [{ output_type: 'error', ename: 'Error', evalue, traceback: [evalue] }] } : c)),
+      }));
     } finally {
       setRunningCellId(null);
       refreshStatus();
@@ -266,7 +317,13 @@ export function NotebookPane({ tab, cwd, onChangeContent, onSaveTab, onNotify, I
   const handleInterrupt = async () => {
     if (!window.autobot?.ideNotebookInterrupt) return;
     cancelRef.current = true;
-    const res = await window.autobot.ideNotebookInterrupt({ notebookPath: tab.path, kernel });
+    let res;
+    try {
+      res = await window.autobot.ideNotebookInterrupt({ notebookPath: tab.path, kernel });
+    } catch (err) {
+      onNotify && onNotify(tf('Could not interrupt the kernel: {error}', { error: (err && err.message) || String(err) }));
+      return;
+    }
     if (res && res.ok === false && kernel === 'javascript') {
       onNotify && onNotify("Interrupt isn't supported for JavaScript cells — use Restart");
       return;
@@ -279,7 +336,13 @@ export function NotebookPane({ tab, cwd, onChangeContent, onSaveTab, onNotify, I
   const handleRestart = async () => {
     if (!window.autobot?.ideNotebookRestart) return;
     cancelRef.current = true;
-    await window.autobot.ideNotebookRestart({ notebookPath: tab.path, kernel });
+    try {
+      const res = await window.autobot.ideNotebookRestart({ notebookPath: tab.path, kernel });
+      if (res && res.ok === false) throw new Error(res.error || 'failed');
+    } catch (err) {
+      onNotify && onNotify(tf('Could not restart the kernel: {error}', { error: (err && err.message) || String(err) }));
+      return;
+    }
     setKernelAlive(false);
     onNotify && onNotify('Kernel restarted');
   };
@@ -316,6 +379,9 @@ export function NotebookPane({ tab, cwd, onChangeContent, onSaveTab, onNotify, I
         </div>
       </div>
 
+      {parseFailed && (
+        <div className="ide-notebook-error" role="alert">This file is not a readable notebook (invalid JSON). Edits here are not saved, so the file on disk is never overwritten; fix it as text first.</div>
+      )}
       <div className="ide-notebook-cells">
         {nb.cells.map((cell, idx) => {
           const isRunning = runningCellId === cell.id;

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { Icon, GoogleDriveIcon } from '../components/Icon.jsx';
+import { isComposingEvent } from '../utils/imeGuard.js';
 
 export function QuestionModal({ question, answer }) {
   const [text, setText] = useState('');
@@ -34,7 +35,7 @@ export function QuestionModal({ question, answer }) {
           placeholder={isPlan ? 'Add a note (optional)…' : 'Or type your own answer…'}
           value={text}
           onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !isPlan) { e.preventDefault(); submit(text); } }}
+          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !isPlan && !isComposingEvent(e)) { e.preventDefault(); submit(text); } }}
         />
 
         <div className="modal-actions">
@@ -177,7 +178,7 @@ export function FindBar({ query, setQuery, messages, onClose }) {
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Escape') onClose();
-            else if (e.key === 'Enter') { e.preventDefault(); setIdx((i) => (hits.length ? (i + 1) % hits.length : 0)); }
+            else if (e.key === 'Enter' && !isComposingEvent(e)) { e.preventDefault(); setIdx((i) => (hits.length ? (i + 1) % hits.length : 0)); }
           }}
         />
         <span className="find-count">{hits.length ? (cur + 1) + '/' + hits.length : '0/0'}</span>
@@ -208,14 +209,22 @@ export function GoogleDriveModal({ gdriveState, onRefreshStatus, onAttachFiles, 
   const [files, setFiles] = useState([]);
   const [searching, setSearching] = useState(false);
 
+  // Hunt 59: searches are numbered and only the newest answer is shown (an older, slower search used to
+  // replace the newer list); a success clears the last error.
+  const searchSeqRef = useRef(0);
+  useEffect(() => () => { searchSeqRef.current += 1; }, []);
   const loadFiles = useCallback(async (q = '') => {
     if (!window.autobot || !window.autobot.gdriveSearch) return;
+    const mine = ++searchSeqRef.current;
     setSearching(true);
     try {
       const r = await window.autobot.gdriveSearch(q, { limit: 30 });
-      if (r && r.ok) setFiles(r.files || []);
+      if (mine !== searchSeqRef.current) return;
+      if (r && r.ok) { setFiles(r.files || []); setErr(''); }
       else if (r && r.error) setErr(r.error);
-    } finally { setSearching(false); }
+    } catch (e) {
+      if (mine === searchSeqRef.current) setErr(e && e.message ? e.message : String(e));
+    } finally { if (mine === searchSeqRef.current) setSearching(false); }
   }, []);
 
   useEffect(() => {
@@ -249,11 +258,15 @@ export function GoogleDriveModal({ gdriveState, onRefreshStatus, onAttachFiles, 
   const disconnectDrive = async () => {
     setBusy(true); setErr(''); setMsg('');
     try {
-      await window.autobot.gdriveDisconnect();
+      const r = await window.autobot.gdriveDisconnect();
+      if (r && r.ok === false) { setErr(r.error || 'Could not disconnect Google Drive.'); return; }
+      searchSeqRef.current += 1;
       setFiles([]);
       setMsg('Disconnected Google Drive.');
       if (onRefreshStatus) await onRefreshStatus();
       setTab(detected.length ? 'local' : 'token');
+    } catch (e) {
+      setErr(e && e.message ? e.message : String(e));
     } finally { setBusy(false); }
   };
 
@@ -315,7 +328,7 @@ export function GoogleDriveModal({ gdriveState, onRefreshStatus, onAttachFiles, 
                 placeholder="Search Google Drive files…"
                 value={searchQ}
                 onChange={(e) => setSearchQ(e.target.value)}
-                onKeyDown={(e) => { if (e.key === 'Enter') loadFiles(searchQ); }}
+                onKeyDown={(e) => { if (e.key === 'Enter' && !isComposingEvent(e)) loadFiles(searchQ); }}
               />
               <button className="btn-mini primary" disabled={searching} onClick={() => loadFiles(searchQ)}>
                 {searching ? 'Searching…' : 'Search'}

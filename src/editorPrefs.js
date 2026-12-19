@@ -89,6 +89,9 @@ export function xtermOptions(monoStack, monoSize, raw) {
 /** Glob → RegExp over a "/"-separated relative path (**, *, ?, {a,b}); null when unusable. */
 export function globToRegExp(glob) {
   let g = String(glob || '').trim().replace(/\\/g, '/');
+  // A trailing "/" marks a folder, as in .gitignore ("dist/", "node_modules/"): drop it so the
+  // pattern is tested like "dist" (and its contents), never against "dist//…" (hunt 59).
+  g = g.replace(/\/+$/, '');
   if (!g) return null;
   if (!g.includes('/')) g = '**/' + g; // "node_modules" or "*.log" match at any depth, as in VS Code
   g = g.replace(/^\.\//, '').replace(/^\//, '');

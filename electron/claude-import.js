@@ -461,4 +461,20 @@ function pendingCount({ home = claudeHome(), known = {} } = {}) {
   return n;
 }
 
-module.exports = { claudeHome, convIdFor, parseSession, parseSessionAsync, findSessionFiles, scan, scanAsync, importSessions, importSessionsAsync, pendingCount, cleanTitle, startedByAkron, ID_PREFIX };
+/**
+ * Did the user continue this chat in Akron after it was imported? `stored` is the saved copy, `incoming`
+ * a fresh import of the same Claude Code session. True when the saved copy is longer, newer, or holds a
+ * message the import did not make (imported messages are numbered `<conv id>_<n>`): importing over it
+ * would drop those turns, so the saved chat is kept.
+ */
+function continuedLocally(stored, incoming) {
+  if (!stored || !incoming || typeof stored !== 'object') return false;
+  const sm = Array.isArray(stored.messages) ? stored.messages : [];
+  const im = Array.isArray(incoming.messages) ? incoming.messages : [];
+  if (sm.length > im.length) return true;
+  if ((Number(stored.updatedAt) || 0) > (Number(incoming.updatedAt) || 0)) return true;
+  const own = String(incoming.id || stored.id || '') + '_';
+  return sm.some((m) => m && typeof m.id === 'string' && m.id && !m.id.startsWith(own));
+}
+
+module.exports = { continuedLocally, claudeHome, convIdFor, parseSession, parseSessionAsync, findSessionFiles, scan, scanAsync, importSessions, importSessionsAsync, pendingCount, cleanTitle, startedByAkron, ID_PREFIX };

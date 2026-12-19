@@ -10,6 +10,8 @@ import {
 } from './breakpointStore';
 import { registerDebugHover } from './debugHover';
 import { isUpgradeText } from '../../utils/plans.js';
+import { createLatestGate, debugStateAfterStart } from '../r3-asyncGuards.js';
+import { tf } from '../../i18n-dom.js';
 
 const MAX_LOG = 600;
 
@@ -75,6 +77,11 @@ export function useDebugController({ cwd, activeTab, openFile, setBottomTab, set
   watchRef.current = watchExpressions;
   const openFileRef = useRef(openFile);
   openFileRef.current = openFile;
+  // Watch refreshes: only the newest one for the live session may write its values.
+  const watchGate = useRef(null);
+  if (!watchGate.current) watchGate.current = createLatestGate();
+  // Set when the adapter says "terminated" while ideDapStart has not answered yet.
+  const endedDuringStartRef = useRef(false);
 
   const activePath = activeTab && activeTab.path ? activeTab.path : '';
 
@@ -102,12 +109,16 @@ export function useDebugController({ cwd, activeTab, openFile, setBottomTab, set
 
   const refreshWatches = useCallback(async (frameId) => {
     const exprs = watchRef.current;
-    if (!exprs.length || !stateRef.current.sessionId) return;
+    const sid = stateRef.current.sessionId;
+    if (!exprs.length || !sid) return;
+    const token = watchGate.current.next();
     const next = {};
     for (const expr of exprs) {
       const r = await send('evaluate', { expression: expr, frameId, context: 'watch' });
       next[expr] = r && r.ok ? { ...r.body } : { error: (r && r.error) || 'not available' };
     }
+    // A newer step (or the end of the session) has happened since: these values are stale.
+    if (!watchGate.current.isLatest(token) || stateRef.current.sessionId !== sid) return;
     setWatchValues(next);
   }, [send]);
 
@@ -195,10 +206,15 @@ export function useDebugController({ cwd, activeTab, openFile, setBottomTab, set
           }
           break;
         case 'exited':
-          appendLog('console', `Program exited with code ${evt.exitCode}\n`);
+          appendLog('console', tf('Program exited with code {code}', { code: evt.exitCode }) + '\n');
           break;
         case 'terminated':
-          appendLog('console', 'Debug session ended.\n');
+          appendLog('console', tf('Debug session ended.') + '\n');
+          // Ended before ideDapStart answered: start() must not promote it to "Running".
+          if (st.starting) endedDuringStartRef.current = true;
+          watchGate.current.invalidate();
+          setWatchValues({});
+          stateRef.current = { ...IDLE, configName: st.configName };
           setDebugState((prev) => ({ ...IDLE, pauseSeq: prev.pauseSeq, configName: prev.configName }));
           setVerified({});
           break;
@@ -218,11 +234,13 @@ export function useDebugController({ cwd, activeTab, openFile, setBottomTab, set
     if (setBottomTab) setBottomTab('debug');
     setStartError(null);
     setLogs([]);
+    watchGate.current.invalidate();
     setWatchValues({});
+    endedDuringStartRef.current = false;
     const starting = { ...IDLE, starting: true, configName: cfg ? cfg.name : '' };
     stateRef.current = starting;
     setDebugState(starting);
-    appendLog('console', `Starting ${cfg ? cfg.name : 'debugger'}…\n`);
+    appendLog('console', (cfg ? tf('Starting {name}…', { name: cfg.name }) : tf('Starting the debugger…')) + '\n');
     let res;
     try {
       res = await a.ideDapStart({ cwd, filePath: activePath, configId: id, breakpoints: bpRef.current });
@@ -241,21 +259,12 @@ export function useDebugController({ cwd, activeTab, openFile, setBottomTab, set
       return;
     }
     for (const n of res.notes || []) appendLog('console', n + '\n');
-    setDebugState((prev) => {
-      // A pause may already have arrived; keep it.
-      const next = {
-        ...prev,
-        active: true,
-        starting: false,
-        sessionId: res.sessionId,
-        adapter: res.adapter,
-        adapterDetail: res.adapterDetail || '',
-        legacy: !!res.legacy,
-        configName: (res.config && res.config.name) || prev.configName,
-      };
-      stateRef.current = next;
-      return next;
-    });
+    const ended = endedDuringStartRef.current;
+    endedDuringStartRef.current = false;
+    // A pause may already have arrived; keep it. A session that already ended stays idle.
+    const promoted = debugStateAfterStart(stateRef.current, res, IDLE, ended);
+    stateRef.current = promoted;
+    setDebugState((prev) => debugStateAfterStart(prev, res, IDLE, ended));
   }, [cwd, activePath, configs, selectedConfigId, setBottomTab, setError, appendLog, refreshAdapters]);
 
   const command = useCallback(async (cmd) => {
@@ -263,7 +272,9 @@ export function useDebugController({ cwd, activeTab, openFile, setBottomTab, set
     const r = await send(cmd === 'stop' ? 'disconnect' : cmd);
     if (r && r.ok === false && r.error) appendLog('stderr', `${cmd}: ${r.error}\n`);
     if (cmd === 'stop') {
-      appendLog('console', 'Debug session stopped.\n');
+      appendLog('console', tf('Debug session stopped.') + '\n');
+      watchGate.current.invalidate();
+      setWatchValues({});
       setVerified({});
       setDebugState((prev) => ({ ...IDLE, pauseSeq: prev.pauseSeq, configName: prev.configName }));
       stateRef.current = { ...IDLE };
@@ -321,7 +332,7 @@ export function useDebugController({ cwd, activeTab, openFile, setBottomTab, set
     const expr = String(expression || '').trim();
     if (!expr) return;
     appendLog('repl-in', `› ${expr}\n`);
-    if (!stateRef.current.sessionId) { appendLog('repl-err', 'No debug session is running.\n'); return; }
+    if (!stateRef.current.sessionId) { appendLog('repl-err', tf('No debug session is running.') + '\n'); return; }
     const r = await evaluate(expr, 'repl');
     if (r.ok) appendLog('repl-out', `${r.result}\n`);
     else appendLog('repl-err', `${r.error}\n`);

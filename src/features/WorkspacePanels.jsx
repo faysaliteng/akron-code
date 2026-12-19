@@ -1,5 +1,7 @@
 import React, { useState } from 'react';
 import { countOf } from '../utils/plural.js';
+import { fmtDateTime, fmtTime, fmtNumber } from '../utils/intl.js';
+import { tf } from '../i18n-dom.js';
 import { Icon } from '../components/Icon.jsx';
 import { normalizeMcpToolEntry } from '../utils/sessionModelState.js';
 import { ProjectMemorySection } from './ProjectMemorySection.jsx';
@@ -101,10 +103,18 @@ export function MemoryView({ memory, addMemory, convs = [], provider = null, onJ
           <div className="oc-row-sub">Reads only your own messages (ignores external tool/web output) and requires a verbatim quote for every fact. When on, it runs in the background at most every 6 hours, merges notes that replace older ones and prunes replaced notes after 90 days.</div>
           {curated.autoCurate && autoStatus && (
             <div className="oc-row-sub" data-testid="auto-curate-status">
+              {/* Whole translatable sentences with the date and counts in the UI's language (hunt 59). */}
               {autoStatus.lastAuto
-                ? `Last ran ${new Date(autoStatus.lastAuto.at).toLocaleString()}: ${autoStatus.lastAuto.chats} chat(s) read, ${autoStatus.lastAuto.added} added, ${autoStatus.lastAuto.archived} replaced, ${autoStatus.lastAuto.pruned} pruned.${autoStatus.lastAuto.error ? ' ' + autoStatus.lastAuto.error : ''}`
-                : 'Has not run yet.'}
-              {autoStatus.nextAt ? ` Next run after ${new Date(autoStatus.nextAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.` : ''}
+                ? <span>{tf('Last ran {when}: {chats} chats read, {added} added, {replaced} replaced, {pruned} pruned.', {
+                  when: fmtDateTime(autoStatus.lastAuto.at),
+                  chats: fmtNumber(autoStatus.lastAuto.chats),
+                  added: fmtNumber(autoStatus.lastAuto.added),
+                  replaced: fmtNumber(autoStatus.lastAuto.archived),
+                  pruned: fmtNumber(autoStatus.lastAuto.pruned),
+                })}</span>
+                : <span>Has not run yet.</span>}
+              {autoStatus.lastAuto && autoStatus.lastAuto.error ? <span> {autoStatus.lastAuto.error}</span> : null}
+              {autoStatus.nextAt ? <span> {tf('Next run after {time}.', { time: fmtTime(autoStatus.nextAt) })}</span> : null}
             </div>
           )}
         </div>
@@ -128,7 +138,7 @@ export function MemoryView({ memory, addMemory, convs = [], provider = null, onJ
       {activeCurated.map((e) => (
         <div key={e.id} className="memitem">
           <div className="mem-ts" style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-            <span><strong>[{e.area}]</strong> · {new Date(e.ts || Date.now()).toLocaleString()}</span>
+            <span><strong>[{e.area}]</strong>{e.ts ? ` · ${fmtDateTime(e.ts)}` : ''}</span>
             <span style={{ display: 'inline-flex', gap: 6 }}>
               {e.convId && onJumpToMessage && (
                 <button type="button" className="btn-mini" onClick={() => onJumpToMessage(e.convId, e.sourceMsgId)}>Jump</button>
@@ -168,7 +178,7 @@ export function MemoryView({ memory, addMemory, convs = [], provider = null, onJ
       {areaFilter === 'all' && memory.map((e, i) => (
         <div key={'legacy-' + i} className="memitem">
           <div className="mem-ts" style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-            <span>{new Date(e.ts).toLocaleString()}{e.category ? ` · ${e.category}` : ' · manual'}</span>
+            <span>{e.ts ? `${fmtDateTime(e.ts)} · ` : ''}{e.category ? e.category : 'manual'}</span>
             <button type="button" className="btn-mini" onClick={() => deleteNote(e, i)}>Delete</button>
           </div>
           <div>{e.content}</div>

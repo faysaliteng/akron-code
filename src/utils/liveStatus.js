@@ -32,11 +32,12 @@ const k = (n) => (n >= 1000 ? (n / 1000).toFixed(1).replace(/\.0$/, '') + 'k' : 
 
 // The last full sentence an agent wrote: its own words for what it is doing.
 export function lastSentence(text, max = 120) {
-  const t = String(text || '').replace(/```[\s\S]*?(```|$)/g, ' ').replace(/[*_`#>]/g, '').replace(/\s+/g, ' ').trim();
+  const t = String(text || '').replace(/```[\s\S]*?(```|$)/g, ' ').replace(/[*`#>]|(?<![\p{L}\p{N}])_+|_+(?![\p{L}\p{N}])/gu, '').replace(/\s+/g, ' ').trim();
   if (!t) return '';
   // JSON or code (a plan being written) is not a sentence anyone wants to read.
   if (/^[[{]/.test(t) || (t.match(/"\s*[:,}\]]|[{[]\s*"/g) || []).length >= 2 || (t.match(/[{}[\]";=]/g) || []).length > t.length * 0.06) return '';
-  const parts = t.split(/(?<=[.!?:])\s+/).filter((s) => s.length > 12);
+  // Chinese, Japanese and Arabic sentences end in 。！？ and ؟, often with no space after them.
+  const parts = t.split(/(?<=[.!?:])\s+|(?<=[。！？؟])\s*/).filter((s) => s.length > 12);
   const s = parts.length ? parts[parts.length - 1] : t;
   return s.length > max ? s.slice(0, max - 1).trimEnd() + '…' : s;
 }
@@ -89,9 +90,10 @@ export function reduceProgress(prev, evt) {
   }
   if (evt.type === 'toolResult') {
     const log = (p.log || []).slice();
-    for (let j = log.length - 1; j >= 0; j--) {
-      if ((evt.id && log[j].id === evt.id) || (!evt.id && log[j].name === evt.name)) { log[j] = { ...log[j], done: true, isError: !!evt.isError }; break; }
-    }
+    // With an id: that call. Without one: the oldest call of that name still open, since results come
+    // back in the order the calls were made (hunt 59 r4, item 17: it marked the newest, even a done one).
+    const j = evt.id ? log.findIndex((e) => e.id === evt.id) : log.findIndex((e) => !e.done && e.name === evt.name);
+    if (j >= 0) log[j] = { ...log[j], done: true, isError: !!evt.isError };
     return { ...p, log };
   }
   return p;

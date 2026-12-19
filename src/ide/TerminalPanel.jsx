@@ -12,6 +12,7 @@ import { TerminalCmdK } from './TerminalCmdK.jsx';
 import { showPtys, hidePtys } from '../components/statusbar/ptyShown.js';
 import { normalizeTypography, resolveMonoFontStack } from '../typography.js';
 import { xtermOptions } from '../editorPrefs.js';
+import { tf } from '../i18n-dom.js';
 import { useTerminalPalette } from '../orcaPlugins.js';
 import {
   OSC_FINAL_TERM,
@@ -439,7 +440,7 @@ function XtermInstance({
     try { if (fitRef.current) fitRef.current.fit(); } catch (_) {}
   }, [typography, terminalPrefs]);
 
-  return <div ref={hostRef} className="ide-xterm-host" role="region" aria-label={`Terminal ${shell ? shell.split(/[\\/]/).pop() : ''}`.trim()} style={{ display: visible ? undefined : 'none', order, '--ide-term-bg': (palette && palette.background) || (theme === 'light' ? '#fafafa' : '#0e0e11') }}><div ref={fitBoxRef} className="ide-xterm-fit" /></div>;
+  return <div ref={hostRef} className="ide-xterm-host" role="region" aria-label={shell ? tf('Terminal {name}', { name: shell.split(/[\\/]/).pop() }) : 'Terminal'} style={{ display: visible ? undefined : 'none', order, '--ide-term-bg': (palette && palette.background) || (theme === 'light' ? '#fafafa' : '#0e0e11') }}><div ref={fitBoxRef} className="ide-xterm-fit" /></div>;
 }
 
 // Tab colours (a coloured stripe on the tab), and each tab's name and colour kept per workspace by
@@ -471,6 +472,8 @@ export function TerminalPanel({ cwd, theme, typography = null, terminalPrefs = n
   const unmountedRef = useRef(false);
   const tabsRef = useRef(tabs);
   tabsRef.current = tabs;
+  // Each new tab's shell-integration nonce by pty id (for runStart; a small bounded map).
+  const siNonceByIdRef = useRef(new Map());
   // Item 69: tell the status bar which sessions this panel shows (the rest of this window's are stray).
   const shownToken = useRef(null);
   if (!shownToken.current) shownToken.current = 'term-' + Math.random().toString(36).slice(2);
@@ -532,7 +535,9 @@ export function TerminalPanel({ cwd, theme, typography = null, terminalPrefs = n
     document.addEventListener('keydown', esc);
     return () => { document.removeEventListener('mousedown', close); document.removeEventListener('keydown', esc); };
   }, [profilesOpen]);
-  const createTab = useCallback(async (asSplit = false, shellArg = '') => {
+  // `seed`: only the very first shell the panel opens shows the saved buffer (initialBuffer). A shell
+  // made later (after every tab was closed, or for another folder) is new and starts empty (hunt 59).
+  const createTab = useCallback(async (asSplit = false, shellArg = '', { seed = false } = {}) => {
     if (!window.autobot || !window.autobot.idePtyCreate) return null;
     let shell = shellArg;
     // terminal.integrated.defaultProfile (VS Code import): a shell name from the profile list.
@@ -556,7 +561,10 @@ export function TerminalPanel({ cwd, theme, typography = null, terminalPrefs = n
     if (res && res.ok === false && res.error) setCreateErr(String(res.error).slice(0, 300));
     if (res && res.ok && res.id) {
       setCreateErr('');
-      setTabs((prev) => [...prev, { id: res.id, siNonce: res.siNonce || '', shell: res.shell || 'shell', color: saved.color || '', title: saved.title || ((!prev.length && firstTabTitle) ? firstTabTitle : `${res.shell || 'shell'} #${prev.length + 1}`) }]);
+      // Kept by id at once: runStart gets only the id, before the tab list has rendered.
+      siNonceByIdRef.current.set(res.id, res.siNonce || '');
+      while (siNonceByIdRef.current.size > 32) siNonceByIdRef.current.delete(siNonceByIdRef.current.keys().next().value);
+      setTabs((prev) => [...prev, { id: res.id, siNonce: res.siNonce || '', shell: res.shell || 'shell', color: saved.color || '', seedBuffer: !!seed && !prev.length, title: saved.title || ((!prev.length && firstTabTitle) ? firstTabTitle : `${res.shell || 'shell'} #${prev.length + 1}`) }]);
       if (asSplit) setSplitId(res.id);
       else setActiveId(res.id);
       return res.id;
@@ -589,7 +597,9 @@ export function TerminalPanel({ cwd, theme, typography = null, terminalPrefs = n
   const runStart = useCallback((id) => {
     const cmd = startCmdRef.current;
     if (!id || !cmd || !window.autobot || !window.autobot.idePtyWrite) return;
-    try { if (onStartTabRef.current) onStartTabRef.current(id); } catch (_) {}
+    // The tab's shell-integration nonce: the owner trusts the command marks (exited / failed) only with it.
+    const siNonce = siNonceByIdRef.current.get(id) || '';
+    try { if (onStartTabRef.current) onStartTabRef.current(id, siNonce); } catch (_) {}
     setTimeout(() => { try { window.autobot.idePtyWrite({ id, data: cmd + '\r' }); } catch (_) {} }, 450);
   }, []);
 
@@ -607,7 +617,7 @@ export function TerminalPanel({ cwd, theme, typography = null, terminalPrefs = n
   useEffect(() => {
     if (initStartedRef.current || tabs.length > 0) return;
     initStartedRef.current = true;
-    restoreTabs().then((done) => { if (!done) createTab(false).then(runStart); });
+    restoreTabs().then((done) => { if (!done) createTab(false, '', { seed: true }).then(runStart); });
   }, [createTab, tabs.length, runStart, restoreTabs]);
 
   // Reset and kill obsolete PTYs when workspace cwd changes
@@ -640,14 +650,17 @@ export function TerminalPanel({ cwd, theme, typography = null, terminalPrefs = n
     return () => window.removeEventListener('akron:workspace-replaced', onReplaced);
   }, [cwd, createTab]);
 
-  // Clean up all remaining PTYs on unmount
+  // Clean up all remaining PTYs on unmount. releaseTab is read from a ref: with it as a dependency a
+  // persistScope change ran this cleanup and released every live tab while the panel stayed (hunt 59).
+  const releaseTabRef = useRef(releaseTab);
+  releaseTabRef.current = releaseTab;
   useEffect(() => {
     unmountedRef.current = false; // StrictMode re-mount
     return () => {
       unmountedRef.current = true;
-      for (const t of (tabsRef.current || [])) releaseTab(t.id);
+      for (const t of (tabsRef.current || [])) releaseTabRef.current(t.id);
     };
-  }, [releaseTab]);
+  }, []);
 
   useEffect(() => {
     if (!window.autobot || !window.autobot.onIdePtyExit) return undefined;
@@ -723,7 +736,7 @@ export function TerminalPanel({ cwd, theme, typography = null, terminalPrefs = n
               onClick={() => setActiveId(t.id)}
               onDoubleClick={() => setRenamingId(t.id)}
               aria-keyshortcuts="Delete"
-              onKeyDown={(e) => { if (e.key === 'Delete' && e.target === e.currentTarget) killTab(t.id, e); }}
+              onKeyDown={(e) => { if (e.key === 'Delete' && e.target === e.currentTarget && window.confirm(tf('Close the terminal "{name}"? A program running in it is ended.', { name: t.title }))) killTab(t.id, e); }}
               onContextMenu={(e) => {
                 e.preventDefault();
                 const r = e.currentTarget.getBoundingClientRect();
@@ -764,7 +777,7 @@ export function TerminalPanel({ cwd, theme, typography = null, terminalPrefs = n
                 // window, so the menu is a fixed popover that opens upward from this button.
                 const r = e.currentTarget.getBoundingClientRect();
                 const pos = { left: Math.max(8, Math.min(r.left, window.innerWidth - 210)), bottom: window.innerHeight - r.top + 6 };
-                if (window.autobot && window.autobot.idePtyShells) { const res = await window.autobot.idePtyShells(); setShells((res && res.shells) || []); }
+                if (window.autobot && window.autobot.idePtyShells) { try { const res = await window.autobot.idePtyShells(); setShells((res && res.shells) || []); } catch (_) { setShells([]); } }
                 if (persistScope && window.autobot && window.autobot.idePtyPersistConfig) { try { const c = await window.autobot.idePtyPersistConfig({ action: 'get' }); setKeepAfterQuit(!!(c && c.enabled)); } catch (_) {} }
                 setProfilesOpen(pos);
               }}>
@@ -908,7 +921,7 @@ export function TerminalPanel({ cwd, theme, typography = null, terminalPrefs = n
           />
         )}
         {/* Every terminal stays mounted so switching tabs never loses its scrollback. */}
-        {tabs.map((t, idx) => {
+        {tabs.map((t) => {
           const isActive = t.id === activeId;
           const isSplit = Boolean(splitId) && t.id === splitId && splitId !== activeId;
           return (
@@ -922,7 +935,7 @@ export function TerminalPanel({ cwd, theme, typography = null, terminalPrefs = n
               order={isSplit ? 1 : 0}
               theme={theme}
               typography={typography}
-              initialBuffer={t.restored ? t.buffer : (idx === 0 && !restoredRef.current ? initialBuffer : '')}
+              initialBuffer={t.restored ? t.buffer : (t.seedBuffer ? initialBuffer : '')}
               replayLive={!!t.restored}
               onSelectionChange={setSelection}
               registerReader={registerReader}

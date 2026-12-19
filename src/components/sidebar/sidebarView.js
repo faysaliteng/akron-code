@@ -3,6 +3,7 @@
 // Pure helpers; ProjectsSidebar.jsx draws the menus.
 
 import { containerChoices, wslChoices } from '../../utils/envSwitch.js';
+import { appLocale } from '../../utils/intl.js';
 export const VIEW_KEY = 'autobot:sidebarView';
 
 export const GROUP_BY = [
@@ -76,6 +77,8 @@ export function statusOf(c, { running = new Set(), waiting = new Set() } = {}) {
   return 'other';
 }
 
+// Names sort by the UI's language, not the system's (hunt 59).
+const uiLocale = () => { try { return appLocale() || undefined; } catch (_) { return undefined; } };
 const created = (c) => Number(c && (c.createdAt || c.ts)) || 0;
 const updated = (c) => Number(c && (c.updatedAt || c.ts)) || 0;
 
@@ -83,7 +86,7 @@ const updated = (c) => Number(c && (c.updatedAt || c.ts)) || 0;
 export function sortConvs(list, sortBy = 'updated') {
   const arr = [...(Array.isArray(list) ? list : [])].filter(Boolean);
   const by = sortBy === 'name'
-    ? (a, b) => String(a.title || 'Untitled').localeCompare(String(b.title || 'Untitled'), undefined, { sensitivity: 'base', numeric: true })
+    ? (a, b) => String(a.title || 'Untitled').localeCompare(String(b.title || 'Untitled'), uiLocale(), { sensitivity: 'base', numeric: true })
     : sortBy === 'created' ? (a, b) => created(b) - created(a) : (a, b) => updated(b) - updated(a);
   return arr.sort((a, b) => (!!b.pinned !== !!a.pinned ? (b.pinned ? 1 : -1) : by(a, b)));
 }
@@ -121,7 +124,7 @@ export function groupFlat(convs, view, { sections = [], running, waiting, wsMap 
     }
     const out = [...by.values()];
     const rank = (g) => (g.key === 'nobranch' ? 2 : g.branch ? 0 : 1);
-    return out.sort((a, b) => rank(a) - rank(b) || (v.sortBy === 'name' ? a.label.localeCompare(b.label, undefined, { sensitivity: 'base', numeric: true }) : 0));
+    return out.sort((a, b) => rank(a) - rank(b) || (v.sortBy === 'name' ? a.label.localeCompare(b.label, uiLocale(), { sensitivity: 'base', numeric: true }) : 0));
   }
   if (v.groupBy === 'status') {
     return STATUSES.map((s) => ({ key: 'status:' + s.id, label: s.label, status: s.id, convs: list.filter((c) => statusOf(c, { running, waiting }) === s.id) }))

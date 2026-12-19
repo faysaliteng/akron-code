@@ -69,7 +69,12 @@ test('a control with no press action is clicked at its centre; double-click is a
   const rc = await dd.act(save.id, { action: 'click', button: 'right' });
   assert.strictEqual(rc.action, 'right-click');
   await assert.rejects(dd.act(row.id, { allowPixel: false }), (e) => e.code === 'no_action');
-  await assert.rejects(dd.act(row.id, { action: 'showMenu' }), (e) => e.code === 'no_action', 'only press falls back to pixels');
+  // Round 21 (hunt 59): a context menu the element does not offer through AX is a right-click at its centre
+  // (it was refused, and the loop's `right` sent a left press instead).
+  const menu = await dd.act(row.id, { action: 'showMenu' });
+  assert.strictEqual(menu.action, 'right-click');
+  assert.strictEqual(native.calls.at(-1)[1].button, 'right');
+  await assert.rejects(dd.act(row.id, { action: 'increment' }), (e) => e.code === 'no_action', 'only press and showMenu fall back to pixels');
 });
 
 test('a stale id is re-read first: same control → act with its new frame; rebuilt → new view and fingerprint re-match; gone → error', async () => {

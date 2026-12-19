@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { trustApproveOutcome } from '../utils/r0-hunt59.js';
 
 // A folder's own .mcp.json servers and .claude/settings.json hooks run commands on this machine, and its
 // permission rules (allow rules, default mode, extra folders) can stop the prompts, so they wait for approval. The chat shows exactly what would run; Allow is for this folder only
@@ -8,11 +9,12 @@ export default function ProjectTrustCard({ activeId }) {
   const [req, setReq] = useState(null);
   const [dismissed, setDismissed] = useState({});
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
 
   useEffect(() => {
     if (!window.autobot || !window.autobot.onEvent) return undefined;
     return window.autobot.onEvent((evt) => {
-      if (evt && evt.type === 'project-trust-needed' && Array.isArray(evt.items) && evt.items.length) setReq({ cwd: evt.cwd, convId: evt.convId, items: evt.items });
+      if (evt && evt.type === 'project-trust-needed' && Array.isArray(evt.items) && evt.items.length) { setError(''); setReq({ cwd: evt.cwd, convId: evt.convId, items: evt.items }); }
     });
   }, []);
 
@@ -22,15 +24,19 @@ export default function ProjectTrustCard({ activeId }) {
 
   const allow = async () => {
     setBusy(true);
-    let again = null;
+    setError('');
+    let r = null;
+    let failure = null;
     try {
       // Send exactly what is on screen (with each item's hash): main approves only items that still match.
-      const r = await window.autobot.projectTrustApprove({ cwd: req.cwd, items: req.items.map((i) => ({ kind: i.kind, name: i.name, hash: i.hash })) });
-      if (r && Array.isArray(r.changed) && r.changed.length && Array.isArray(r.pending) && r.pending.length) again = r.pending;
-    } catch (_) {}
+      r = await window.autobot.projectTrustApprove({ cwd: req.cwd, items: req.items.map((i) => ({ kind: i.kind, name: i.name, hash: i.hash })) });
+    } catch (e) { failure = e || new Error('failed'); }
     setBusy(false);
+    // Hunt 59: a failed call (or a "No" in the confirmation box) keeps the card; it used to vanish as if allowed.
+    const out = trustApproveOutcome(r, failure);
+    if (out.action === 'keep') { setError(out.error); return; }
     // Something changed after the card was drawn: show the new summary and ask again.
-    setReq(again ? { ...req, items: again } : null);
+    setReq(out.action === 'again' ? { ...req, items: out.items } : null);
   };
 
   return (
@@ -40,7 +46,7 @@ export default function ProjectTrustCard({ activeId }) {
       <div style={{ opacity: 0.8, marginBottom: 6 }}>
         <code>{req.cwd}</code> has its own tool servers, hooks or permission rules. They did not start or apply. They take effect on the next message only if you allow them for this folder.
       </div>
-      <ul style={{ margin: '0 0 8px', paddingLeft: 18, maxHeight: 160, overflow: 'auto' }}>
+      <ul style={{ margin: '0 0 8px', paddingInlineStart: 18, maxHeight: 160, overflow: 'auto' }}>
         {req.items.map((it) => (
           <li key={it.kind + it.name} style={{ marginBottom: 4 }}>
             <strong>{it.kind === 'hooks' ? 'Hooks' : it.kind === 'permissions' ? 'Permission rules' : it.kind === 'devcontainer' ? 'Dev container settings' : it.kind === 'lsp' ? 'Language tools from this folder' : it.kind === 'worktree' ? 'Worktree setup scripts from this folder' : `Tool server "${it.name}"`}</strong>{it.changed ? ' (changed since you allowed it)' : ''}
@@ -48,6 +54,7 @@ export default function ProjectTrustCard({ activeId }) {
           </li>
         ))}
       </ul>
+      {error && <p className="form-error" role="alert">{error}</p>}
       <div style={{ display: 'flex', gap: 8 }}>
         <button type="button" disabled={busy} onClick={allow}>Allow for this folder</button>
         <button type="button" disabled={busy} onClick={() => setDismissed((d) => ({ ...d, [sig]: true }))}>Not now</button>

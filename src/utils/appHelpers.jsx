@@ -16,6 +16,10 @@ import { protectMath } from './mathRender.js';
 import { isDiagram, diagramBlockHtml } from './diagramBlocks.js';
 import { setVisibleInterval, clearVisibleInterval } from './visibilityTimers.js';
 import { imageToDataUrl } from './imageAttach.js';
+import { appLocale, fmtDateTime } from './intl.js';
+import { fmtFixed, fmtWhole, fmtElapsedFor, messageTimestampParts, joinTimestampParts } from './r3-localeFormat.js';
+import { speechLangFor } from './r3-speechLang.js';
+import { tf } from '../i18n-dom.js';
 
 // Every banner in the account/picker surface is dismissible. The dismissed
 // value is the banner's own text, so hiding "Imported 2 accounts" can never
@@ -222,8 +226,8 @@ export function cleanErr(s) {
 export function fmtSize(bytes) {
   if (bytes == null || isNaN(bytes)) return '';
   if (bytes < 1024) return bytes + ' B';
-  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
-  return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+  if (bytes < 1024 * 1024) return fmtFixed(bytes / 1024, 1, appLocale()) + ' KB';
+  return fmtFixed(bytes / (1024 * 1024), 1, appLocale()) + ' MB';
 }
 
 // ---------- Model-output hardening (re-hunt 4) ----------
@@ -714,12 +718,13 @@ export const priceFor = (model) => {
 };
 export const fmtTokens = (n) => {
   const v = Number(n) || 0;
-  if (v >= 1e6) return (v / 1e6).toFixed(2) + 'M';
-  if (v >= 1e3) return (v / 1e3).toFixed(1) + 'k';
+  if (v >= 1e6) return fmtFixed(v / 1e6, 2, appLocale()) + 'M';
+  if (v >= 1e3) return fmtFixed(v / 1e3, 1, appLocale()) + 'k';
   return String(v);
 };
-// Grouped exact count — used where the real number matters (context meter).
-export const fmtInt = (n) => Math.round(Number(n) || 0).toLocaleString('en-US');
+// Grouped exact count — used where the real number matters (context meter); grouped the way the
+// UI's language groups digits ("1,234" in English, "1.234" in German).
+export const fmtInt = (n) => fmtWhole(n, appLocale());
 // List price; cached prompt tokens at their own rates (a read is a tenth of the
 // input price, a write 1.25x), as electron/usage-estimator.js prices them.
 export const estimateCost = (model, prompt, completion, cacheRead = 0, cacheWrite = 0) => {
@@ -749,9 +754,9 @@ export const rowCost = (r, est = estimateCostFor) => (r && r.costReported
   : Number(est(r && r.model, r && r.provider, r && r.prompt, r && r.completion, r && r.cacheRead, r && r.cacheWrite)) || 0);
 export const fmtCost = (usd) => {
   const v = Number(usd) || 0;
-  if (v === 0) return '$0.00';
-  if (v < 0.01) return '$' + v.toFixed(4);
-  return '$' + v.toFixed(v < 1 ? 3 : 2);
+  if (v === 0) return '$' + fmtFixed(0, 2, appLocale());
+  if (v < 0.01) return '$' + fmtFixed(v, 4, appLocale());
+  return '$' + fmtFixed(v, v < 1 ? 3 : 2, appLocale());
 };
 // Context windows come from the account wherever the account will tell us.
 // `autobot:providerModels` resolves each model's real window (Antigravity's
@@ -1220,7 +1225,7 @@ export function useDismiss(open, refs, close) {
 let _rec = null;
 export function toggleDictation(inputRef, setDictating) {
   const SR = (window.SpeechRecognition || window.webkitSpeechRecognition);
-  if (!SR) { if (window.autobot?.speak) window.autobot.speak('Speech recognition is not available in this environment.'); return; }
+  if (!SR) { if (window.autobot?.speak) window.autobot.speak(tf('Speech recognition is not available in this environment.')); return; }
   if (_rec) {
     // already listening → stop
     try { _rec.stop(); } catch {}
@@ -1229,7 +1234,7 @@ export function toggleDictation(inputRef, setDictating) {
     return;
   }
   const rec = new SR();
-  rec.lang = 'en-US';
+  rec.lang = speechLangFor(appLocale()); // dictate in the UI's language, not always English
   rec.interimResults = false;
   rec.continuous = false;
   rec.onresult = (e) => {
@@ -1322,10 +1327,7 @@ export function useTicker(active, ms = 500) {
 }
 
 export function fmtElapsed(ms) {
-  const s = Math.max(0, Math.round(ms / 1000));
-  if (s < 60) return s + 's';
-  const m = Math.floor(s / 60);
-  return m + 'm ' + (s % 60) + 's';
+  return fmtElapsedFor(ms, appLocale());
 }
 
 let __lastCopiedText = '';
@@ -1632,8 +1634,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined' && !window.
     e.stopPropagation();
     copyTextToClipboard(code).then((ok) => {
       if (!ok) return;
-      btn.textContent = 'Copied!';
-      setTimeout(() => { btn.textContent = 'Copy'; }, 1200);
+      btn.textContent = tf('Copied!');
+      setTimeout(() => { btn.textContent = tf('Copy'); }, 1200);
       emitCopiedOnce(code, 'code');
     });
   }, true);
@@ -1655,7 +1657,15 @@ export function extractMessageText(m) {
   return '';
 }
 
-const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+// Labels this session made, split as they were built: a translated label ("Heute · 09:38") is never
+// parsed back by English words. Older or foreign labels fall back to the English parse below.
+const TS_PARTS = new Map();
+function rememberTimestamp(parts) {
+  const label = joinTimestampParts(parts);
+  if (TS_PARTS.size >= 500) TS_PARTS.clear();
+  TS_PARTS.set(label, { day: parts.day, time: parts.time, near: !!parts.near });
+  return label;
+}
 
 /**
  * Item 88 (owner, 4 Dec 11:38): an answer's footer stays on one line, so a narrow chat drops the
@@ -1664,6 +1674,8 @@ const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'S
  */
 export function splitMessageTimestamp(label) {
   const s = String(label || '');
+  const known = TS_PARTS.get(s);
+  if (known) return { ...known };
   const cut = s.lastIndexOf(' · ');
   if (cut <= 0) return { day: '', time: s, near: false };
   const day = s.slice(0, cut);
@@ -1674,58 +1686,16 @@ export function fmtMessageFullTimestamp(ts) {
   const num = Number(ts);
   if (!Number.isFinite(num) || num <= 0) return '';
   try {
-    return new Date(num).toLocaleString();
+    return fmtDateTime(num) || new Date(num).toLocaleString();
   } catch {
     return '';
   }
 }
 
+/** The message footer's time in the UI's language ("Today · 09:38", "Heute · 09:38", "5 Dez. · 09:38"). */
 export function fmtMessageTimestamp(ts, format = 'date-time') {
-  const num = Number(ts);
-  if (!Number.isFinite(num) || num <= 0) return '';
-  const d = new Date(num);
-  if (Number.isNaN(d.getTime())) return '';
-
-  const pad2 = (n) => String(n).padStart(2, '0');
-  const hh = d.getHours();
-  const mm = pad2(d.getMinutes());
-  const ss = pad2(d.getSeconds());
-  const mon = SHORT_MONTHS[d.getMonth()];
-  const day = d.getDate();
-  const yr = d.getFullYear();
-  const mode = format === 'short' || !format ? 'date-time' : format;
-
-  if (mode === 'iso') {
-    return `${yr}-${pad2(d.getMonth() + 1)}-${pad2(day)} ${pad2(hh)}:${mm}:${ss}`;
-  }
-  if (mode === '12h') {
-    const h12 = hh % 12 || 12;
-    const ampm = hh >= 12 ? 'PM' : 'AM';
-    return `${mon} ${day} · ${h12}:${mm} ${ampm}`;
-  }
-
-  const now = new Date();
-  const time24 = `${pad2(hh)}:${mm}`;
-
-  if (mode === '24h') {
-    return `${day} ${mon} · ${time24}`;
-  }
-
-  if (mode === 'relative') {
-    const diffSec = Math.max(0, Math.round((now.getTime() - d.getTime()) / 1000));
-    if (diffSec < 45) return `just now · ${time24}`;
-    if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago · ${time24}`;
-    if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago · ${time24}`;
-    return `${day} ${mon} · ${time24}`;
-  }
-
-  const sameDay =
-    yr === now.getFullYear() &&
-    d.getMonth() === now.getMonth() &&
-    day === now.getDate();
-  if (sameDay) return `Today · ${time24}`;
-  if (yr !== now.getFullYear()) return `${day} ${mon} ${yr} · ${time24}`;
-  return `${day} ${mon} · ${time24}`;
+  const parts = messageTimestampParts(ts, format, appLocale());
+  return parts ? rememberTimestamp(parts) : '';
 }
 
 export function shortPath(p) {

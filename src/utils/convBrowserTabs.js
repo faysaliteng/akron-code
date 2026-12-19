@@ -22,10 +22,13 @@ export function loadConvTabs(convId) {
 
 export function saveConvTabs(convId, tabs, activeTabId, now = Date.now()) {
   if (!convId || !Array.isArray(tabs)) return;
-  const list = tabs.filter((t) => t && /^(https?|file):/i.test(String(t.url || ''))).map((t) => ({ url: String(t.url), title: String(t.title || '').slice(0, 120) }));
+  // The active index counts only the tabs that are kept (hunt 59 r4, item 8: it counted the
+  // about:blank and data: tabs too, so the chat reopened on a later tab).
+  const kept = tabs.filter((t) => t && /^(https?|file):/i.test(String(t.url || ''))).slice(0, 12);
+  const list = kept.map((t) => ({ url: String(t.url), title: String(t.title || '').slice(0, 120) }));
   const all = readAll();
   if (!list.length) delete all[convId];
-  else all[convId] = { tabs: list.slice(0, 12), active: Math.max(0, tabs.findIndex((t) => t && t.id === activeTabId)), savedAt: now };
+  else all[convId] = { tabs: list, active: Math.max(0, kept.findIndex((t) => t.id === activeTabId)), savedAt: now };
   const ids = Object.keys(all);
   if (ids.length > MAX_CONVS) {
     ids.sort((a, b) => (all[a].savedAt || 0) - (all[b].savedAt || 0)).slice(0, ids.length - MAX_CONVS).forEach((id) => { delete all[id]; });

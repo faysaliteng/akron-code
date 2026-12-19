@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Icon } from '../Icon.jsx';
 import '../../styles/desktop-recorder.css';
+import { isComposingEvent } from '../../utils/imeGuard.js';
+import { tr } from '../../utils/r1-i18n.js';
 
 // Plan item 46j: Record & Replay on the desktop. Show a workflow in any Mac app once
 // (a shortcut at each step), review it, save it as a skill, and replay it.
@@ -135,18 +137,30 @@ export function DesktopRecorderPanel({ setNotice, setError, onSaved }) {
     try {
       const r = await a.desktopRec('start');
       if (r && r.ok) { setRec(r.state); setView('recording'); } else fail((r && r.error) || 'Could not start recording.');
+    } catch (e) {
+      fail(errText(e, 'Could not start recording.'));
     } finally { setBusy(false); }
   };
-  const stopRecording = async () => { const a = api(); if (a) { const r = await a.desktopRec('stop'); if (r && r.state) setRec(r.state); } };
-  const captureIn = async (action) => { const a = api(); if (a) { const r = await a.desktopRec('captureIn', { action, delayMs: 3000 }); if (r && r.ok === false && r.error) fail(r.error); } };
-  const addKey = async () => {
+  // Hunt 59 (r1, item 19): a rejected call shows its reason instead of nothing.
+  const errText = (e, fallback) => String((e && e.message) || e || fallback);
+  const call = async (fallback, ...args) => {
     const a = api();
-    if (!a || !manualKey.trim()) return;
-    const r = await a.desktopRec('addManual', { action: 'key', keys: manualKey.trim() });
-    if (r && r.ok) setManualKey(''); else fail((r && r.error) || 'Could not add the key.');
+    if (!a) return null;
+    try {
+      const r = await a.desktopRec(...args);
+      if (r && r.ok === false) fail(r.error || fallback);
+      return r;
+    } catch (e) { fail(errText(e, fallback)); return null; }
   };
-  const addScroll = async (direction) => { const a = api(); if (a) await a.desktopRec('addManual', { action: 'scroll', direction, amount: 3 }); };
-  const undoLast = async () => { const a = api(); if (a) await a.desktopRec('removeLast'); };
+  const stopRecording = async () => { const r = await call(tr('Could not stop recording.'), 'stop'); if (r && r.state) setRec(r.state); };
+  const captureIn = async (action) => { await call(tr('Could not capture the step.'), 'captureIn', { action, delayMs: 3000 }); };
+  const addKey = async () => {
+    if (!manualKey.trim()) return;
+    const r = await call('Could not add the key.', 'addManual', { action: 'key', keys: manualKey.trim() });
+    if (r && r.ok) setManualKey(''); else if (r && r.ok !== false) fail('Could not add the key.');
+  };
+  const addScroll = async (direction) => { await call(tr('Could not add the scroll.'), 'addManual', { action: 'scroll', direction, amount: 3 }); };
+  const undoLast = async () => { await call(tr('Could not remove the last step.'), 'removeLast'); };
 
   const editStep = (i, next) => setDraft((d) => ({ ...d, steps: d.steps.map((s, j) => (j === i ? next : s)) }));
   const deleteStep = (i) => setDraft((d) => ({ ...d, steps: d.steps.filter((_, j) => j !== i) }));
@@ -175,13 +189,15 @@ export function DesktopRecorderPanel({ setNotice, setError, onSaved }) {
       } else {
         setSaveErr((r && r.error) || 'Could not save.');
       }
+    } catch (e) {
+      setSaveErr(errText(e, 'Could not save.'));
     } finally { setBusy(false); }
   };
 
   const openSkill = async (name, mode) => {
     const a = api();
     if (!a) return;
-    const r = await a.desktopSkills('load', { name });
+    const r = await a.desktopSkills('load', { name }).catch((e) => ({ ok: false, error: errText(e, 'Could not open it.') }));
     if (!r || !r.ok) { fail((r && r.error) || 'Could not open it.'); return; }
     if (mode === 'edit') {
       setDraft({ title: r.skill.title, description: r.skill.description, steps: r.skill.steps, previousName: r.skill.name });
@@ -196,7 +212,9 @@ export function DesktopRecorderPanel({ setNotice, setError, onSaved }) {
   const removeSkill = async (name) => {
     const a = api();
     if (!a) return;
-    const r = await a.desktopSkills('delete', { name });
+    // Hunt 59 (r1): deleting a recorded workflow is one click on a trash icon, so it asks first.
+    if (typeof window !== 'undefined' && typeof window.confirm === 'function' && !window.confirm(tr('Delete the desktop workflow /{name}? This cannot be undone.', { name }))) return;
+    const r = await a.desktopSkills('delete', { name }).catch((e) => ({ ok: false, error: errText(e, 'Could not delete it.') }));
     if (r && r.ok) { if (setNotice) setNotice(`Removed desktop workflow /${name}`); await reload(); if (onSaved) onSaved(); } else fail((r && r.error) || 'Could not delete it.');
   };
   const run = async () => {
@@ -207,6 +225,8 @@ export function DesktopRecorderPanel({ setNotice, setError, onSaved }) {
     try {
       const r = await a.desktopSkills('run', { name: runFor.skill.name, params: runFor.params, secrets: runFor.secrets });
       setRunMsg(r && r.ok ? (r.summary || 'Done.') : ((r && r.error) || 'Replay failed.'));
+    } catch (e) {
+      setRunMsg(errText(e, 'Replay failed.'));
     } finally {
       setBusy(false);
       setProgress(null);
@@ -269,7 +289,7 @@ export function DesktopRecorderPanel({ setNotice, setError, onSaved }) {
           <div className="dskr-edit-row">
             <button type="button" className="cust-mini-btn" onClick={() => captureIn('click')} title="Switch to your app and point at the control within 3 seconds">Add click in 3 s</button>
             <button type="button" className="cust-mini-btn" onClick={() => captureIn('type')} title="Switch to your app with the field focused within 3 seconds">Add typed text in 3 s</button>
-            <input className="cust-input dskr-param" value={manualKey} placeholder="cmd+s" onChange={(e) => setManualKey(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') addKey(); }} aria-label="Key to add" />
+            <input className="cust-input dskr-param" value={manualKey} placeholder="cmd+s" onChange={(e) => setManualKey(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !isComposingEvent(e)) addKey(); }} aria-label="Key to add" />
             <button type="button" className="cust-mini-btn" onClick={addKey}>Add key</button>
             <button type="button" className="cust-mini-btn" onClick={() => addScroll('down')}>Add scroll down</button>
             <button type="button" className="cust-mini-btn" onClick={undoLast} disabled={!recSteps || !recSteps.length}>Undo last step</button>

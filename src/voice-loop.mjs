@@ -89,12 +89,13 @@ export function createUtteranceDetector(opts = {}) {
 export function speechTextFromMarkdown(md) {
   return String(md || '')
     .replace(/```[\s\S]*?```/g, ' (code is on screen) ')
-    .replace(/<[^>]+>/g, ' ')
+    .replace(/<\/?[A-Za-z][^<>]*>/g, ' ') // real tags only: "x < 3 and y > 2" is read out (hunt 59 r4, item 11)
     .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/https?:\/\/\S+/g, ' link ')
     .replace(/^\s*[-*+]\s+/gm, '')
-    .replace(/[#*_`>~|]/g, '')
+    .replace(/^\s*>+/gm, '') // a quote mark only at a line start: "y > 2" keeps its ">"
+    .replace(/[#*_`~|]/g, '')
     .replace(/\s+/g, ' ')
     .trim();
 }

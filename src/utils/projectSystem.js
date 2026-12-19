@@ -3,10 +3,23 @@
 // drag order, and the machine groups in the sidebar. Tested in test/projects-58-*.test.js.
 
 const trimSlash = (p) => String(p || '').replace(/[\\/]+$/, '');
+// One spelling per folder (hunt 59 r4, item 10): Windows folders come with either slash (git gives
+// "C:/a/b", the folder picker "C:\a\b") and either drive-letter case, and a project at the
+// root "/" trimmed to "" and matched nothing.
+const normDir = (p) => {
+  let s = String(p || '').trim().replace(/\\/g, '/');
+  const unc = s.startsWith('//');
+  s = s.replace(/\/{2,}/g, '/');
+  if (unc) s = '/' + s;
+  if (/^[A-Za-z]:(\/|$)/.test(s) || unc) s = s.toLowerCase(); // Windows paths ignore case
+  return s === '/' ? s : s.replace(/\/+$/, '');
+};
 const inside = (dir, root) => {
-  const d = trimSlash(dir);
-  const r = trimSlash(root);
-  return Boolean(d && r) && (d === r || d.startsWith(r + '/') || d.startsWith(r + '\\'));
+  const d = normDir(dir);
+  const r = normDir(root);
+  if (!d || !r) return false;
+  if (r === '/') return d.startsWith('/');
+  return d === r || d.startsWith(r + '/');
 };
 
 /** The project (from projects.json) that `dir` is in: its folder, a folder inside it, or one of its workspaces. */

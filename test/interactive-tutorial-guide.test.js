@@ -27,7 +27,8 @@ test('Beginner 1-Click Presets (Auto, Orchestrator, Swarm, Direct) configure mod
   assert.strictEqual(autoRes.orchestrator.providers.length, 1);
   assert.strictEqual(autoRes.swarmEnabled, false);
   assert.strictEqual(autoRes.reasoningLevel, 'auto');
-  assert.strictEqual(autoRes.permissions, 'auto');
+  // A preset never loosens the permission mode (hunt 59 r4, item 1): with no mode given it is 'ask'.
+  assert.strictEqual(autoRes.permissions, 'ask');
 
   const orchRes = mod.applyBeginnerPreset('orchestrator', { provider: autoRes.provider, orchestrator: autoRes.orchestrator });
   assert.strictEqual(orchRes.provider.routingMode, 'orchestrator');

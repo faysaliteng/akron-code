@@ -294,6 +294,38 @@ function updateFromRun(cwd, opts) {
   });
 }
 
+// Raw HTML in the mind-map markdown (a folder named `<img onerror=…>`, a goal or MINDMAP.md line
+// with a tag) reaches whatever renders it. The renderer sanitizes, but every consumer must be safe:
+// < > & become entities outside code spans and fenced blocks (which markdown already shows literally).
+function escapeMdText(s) {
+  return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+function escapeMdLine(line) {
+  // Split on backtick runs; text between a pair of equal runs is a code span and stays as it is.
+  const parts = String(line).split(/(`+)/);
+  let out = '';
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i];
+    if (/^`+$/.test(p)) {
+      const close = parts.indexOf(p, i + 2);
+      if (close !== -1) { out += parts.slice(i, close + 1).join(''); i = close; continue; }
+      out += p;
+      continue;
+    }
+    out += escapeMdText(p);
+  }
+  return out;
+}
+function escapeMarkdownHtml(md) {
+  let fence = '';
+  return String(md == null ? '' : md).split('\n').map((line) => {
+    const f = /^\s{0,3}(`{3,}|~{3,})/.exec(line);
+    if (fence) { if (f && f[1][0] === fence[0] && f[1].length >= fence.length) fence = ''; return line; }
+    if (f) { fence = f[1]; return line; }
+    return escapeMdLine(line);
+  }).join('\n');
+}
+
 function buildWorkspaceMarkdown(cwd, mode = 'auto') {
   if (!cwd) {
     return '# Workspace\n## Waiting for workspace\n- Open a project folder to explore its structure.';
@@ -303,7 +335,7 @@ function buildWorkspaceMarkdown(cwd, mode = 'auto') {
   if (mode !== 'tree' && fs.existsSync(mmPath)) {
     try {
       const raw = fs.readFileSync(mmPath, 'utf8').trim();
-      if (raw && raw.includes('#')) return raw;
+      if (raw && raw.includes('#')) return escapeMarkdownHtml(raw);
     } catch (_) {}
   }
   const title = path.basename(dir) || 'Workspace';
@@ -317,21 +349,22 @@ function buildWorkspaceMarkdown(cwd, mode = 'auto') {
     if (!groups.has(top)) groups.set(top, []);
     groups.get(top).push(norm);
   }
-  const lines = [`# ${title}`];
+  const lines = [`# ${escapeMdText(title)}`];
   if (state && state.goal) {
-    lines.push('## Goal', `- ${oneLine(state.goal, 120)}`);
+    lines.push('## Goal', `- ${escapeMdText(oneLine(state.goal, 120))}`);
   }
   if (state && state.todos && state.todos.length) {
     lines.push('## Tasks');
     for (const t of state.todos.slice(0, 10)) {
-      lines.push(`- [${t.status}] ${oneLine(t.content, 100)}`);
+      lines.push(`- [${escapeMdText(oneLine(t && t.status, 20))}] ${escapeMdText(oneLine(t && t.content, 100))}`);
     }
   }
   if (groups.size) {
     lines.push('## Files');
     for (const [grp, items] of groups.entries()) {
-      lines.push(`### ${grp}`);
-      for (const f of items.slice(0, 18)) lines.push(`- \`${f}\``);
+      lines.push(`### ${escapeMdText(grp)}`);
+      // A name with a backtick would end the code span early, so it goes in as escaped text.
+      for (const f of items.slice(0, 18)) lines.push(f.includes('`') ? `- ${escapeMdText(f)}` : `- \`${f}\``);
     }
   } else {
     lines.push('## Empty Workspace', '- No files tracked yet.');
@@ -341,5 +374,5 @@ function buildWorkspaceMarkdown(cwd, mode = 'auto') {
 
 module.exports = {
   FILENAME, read, write, render, ensureStub, updateFromRun, firstUser, lastAssistant, listFiles,
-  activityFromMessages, todosFromMessages, buildWorkspaceMarkdown,
+  activityFromMessages, todosFromMessages, buildWorkspaceMarkdown, escapeMarkdownHtml,
 };

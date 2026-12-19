@@ -75,13 +75,18 @@ export function installDiagramHydrator({ doc = document, loadMermaid = () => imp
       const out = box.querySelector('.md-diagram-out');
       const id = 'akmmd' + (n += 1);
       const light = doc.documentElement && doc.documentElement.getAttribute('data-theme') === 'light';
-      lib = lib || loadMermaid().then((m) => {
-        const mermaid = m.default || m;
+      // Hunt 59 r4, item 7: a failed load (a chunk that did not arrive) is forgotten so the next
+      // diagram tries again, and the theme is read at each draw, not frozen at the first one.
+      if (!lib) {
+        const loading = loadMermaid().then((m) => m.default || m);
+        lib = loading;
+        loading.catch(() => { if (lib === loading) lib = null; });
+      }
+      lib.then((mermaid) => {
         // SVG text labels (not HTML ones) so the picture is complete inside an <img>.
         mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: light ? 'default' : 'dark', flowchart: { htmlLabels: false }, class: { htmlLabels: false } });
-        return mermaid;
-      });
-      lib.then((mermaid) => mermaid.render(id, src))
+        return mermaid.render(id, src);
+      })
         .then((r) => {
           const img = doc.createElement('img');
           img.className = 'md-diagram-img';

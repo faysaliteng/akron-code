@@ -2,6 +2,9 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../Icon.jsx';
 import { MarkdownBlock } from '../chat/StreamingMarkdown.jsx';
 import { notepadNameFrom, notepadKey, filterNotepads } from './notepadsModel.mjs';
+import { isComposingEvent } from '../../utils/imeGuard.js';
+import { createRequestSeq, copyText } from '../../utils/r1-hunt59.js';
+import { tr } from '../../utils/r1-i18n.js';
 import '../../styles/notepads.css';
 
 // Notepads (Cursor parity, 11 Dec 2026): reusable markdown notes kept by Akron, for this project and
@@ -67,14 +70,27 @@ export function NotepadsPage({ cwd = '', setNotice }) {
   // (it belongs to the old project and must never be written into the new one).
   useEffect(() => () => {
     flushRef.current();
+    if (openSeq.current) openSeq.current.cancel(); // an open still reading the old project's notepad is dropped
     setSel(null); setText(''); setDirty(false); setRenaming(''); setConfirmDelete(false);
   }, [cwd]);
 
+  // Hunt 59 (r1, item 20): clicking A then B quickly opens B even when A's read answers last, and
+  // text typed into the open notepad while the next one loads is saved before it is replaced.
+  const openSeq = useRef(null);
+  if (!openSeq.current) openSeq.current = createRequestSeq();
   const open = useCallback(async (n) => {
+    const req = openSeq.current.next();
     if (!(await flush())) return; // the save failed: stay on this notepad, flush() already showed the error
+    if (!openSeq.current.isCurrent(req)) return;
     setError(''); setRenaming(''); setConfirmDelete(false);
     const r = api && api.notepadsRead ? await api.notepadsRead({ name: n.name, scope: n.scope, cwd }).catch(() => null) : null;
+    if (!openSeq.current.isCurrent(req)) return;
     if (!r || !r.ok) { setError((r && r.error) || 'Could not open the notepad.'); return; }
+    if (latest.current.dirty) {
+      if (!(await flush())) return; // typed during the read and that save failed: stay, with the error shown
+      if (!openSeq.current.isCurrent(req)) return;
+    }
+    if (saveTimer.current) { clearTimeout(saveTimer.current); saveTimer.current = null; }
     setSel({ name: r.name, scope: r.scope, cwd });
     setText(r.content || '');
     setDirty(false);
@@ -120,7 +136,7 @@ export function NotepadsPage({ cwd = '', setNotice }) {
   const copyMention = () => {
     if (!sel) return;
     const token = '@notepad:' + sel.name;
-    try { navigator.clipboard.writeText(token); if (setNotice) setNotice(`Copied ${token}`); } catch (_) {}
+    copyText(token).then((c) => { if (setNotice) setNotice(c.ok ? `Copied ${token}` : tr('Could not copy: {error}', { error: c.error })); });
   };
 
   const shown = useMemo(() => filterNotepads(found || list || [], { scope: scopeTab, query: found ? '' : query }), [found, list, scopeTab, query]);
@@ -136,7 +152,7 @@ export function NotepadsPage({ cwd = '', setNotice }) {
 
       {creating && (
         <div className="np-create" data-testid="notepad-create">
-          <input autoFocus value={creating.name} placeholder="release-checklist" aria-label="Notepad name" onChange={(e) => setCreating({ ...creating, name: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter') create(); if (e.key === 'Escape') setCreating(null); }} />
+          <input autoFocus value={creating.name} placeholder="release-checklist" aria-label="Notepad name" onChange={(e) => setCreating({ ...creating, name: e.target.value })} onKeyDown={(e) => { if (isComposingEvent(e)) return; if (e.key === 'Enter') create(); if (e.key === 'Escape') setCreating(null); }} />
           <select value={creating.scope} aria-label="Where the notepad belongs" onChange={(e) => setCreating({ ...creating, scope: e.target.value })}>
             <option value="project" disabled={noProject}>This project</option>
             <option value="global">Global</option>
@@ -181,7 +197,7 @@ export function NotepadsPage({ cwd = '', setNotice }) {
                 {renaming !== ''
                   ? (
                     <span className="np-rename">
-                      <input autoFocus value={renaming} aria-label="New name" onChange={(e) => setRenaming(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') rename(); if (e.key === 'Escape') setRenaming(''); }} />
+                      <input autoFocus value={renaming} aria-label="New name" onChange={(e) => setRenaming(e.target.value)} onKeyDown={(e) => { if (isComposingEvent(e)) return; if (e.key === 'Enter') rename(); if (e.key === 'Escape') setRenaming(''); }} />
                       <button type="button" className="primary" onClick={rename}>Rename</button>
                       <button type="button" onClick={() => setRenaming('')}>Cancel</button>
                     </span>

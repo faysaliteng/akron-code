@@ -19,9 +19,9 @@ const { PNG } = require('pngjs');
 const GRID_W = 32;
 const GRID_H = 18;
 
-/** Mean luma per grid cell of an RGBA PNG buffer → Uint8Array(GRID_W*GRID_H). */
+/** Mean luma per grid cell of an RGBA PNG buffer (or an already decoded PNG) → Uint8Array(GRID_W*GRID_H). */
 function lumaGrid(pngBuffer, { gw = GRID_W, gh = GRID_H } = {}) {
-  const png = PNG.sync.read(pngBuffer);
+  const png = Buffer.isBuffer(pngBuffer) ? PNG.sync.read(pngBuffer) : pngBuffer;
   const { width, height, data } = png;
   const sums = new Float64Array(gw * gh);
   const counts = new Uint32Array(gw * gh);
@@ -50,40 +50,70 @@ function gridDelta(a, b, tolerance = 10) {
 }
 
 /**
- * Black out rectangles (screen points, same space as the PNG when `scale` = png px per point).
- * Returns a new PNG buffer; the input is not modified.
+ * Black out rectangles given in screen points. The PNG's own px-per-point comes from `pointsWidth` (the
+ * display's width in points: computer.screenshot normalizes a Retina capture to 1 px = 1 pt, and a capture
+ * whose normalization failed is still 2 px per point), else from `scale`. Round 21: the IPC passed the
+ * display's `nativeScale` (2) for a PNG already in points, so every box landed at twice the coordinates and
+ * the password field reached the model unmasked.
+ * `keep` (optional): rectangles to keep; everything outside them is blacked out too (other apps' windows).
+ * Returns a new PNG buffer (or, with `decoded`, mutates and returns that decoded PNG); the input buffer is not modified.
  */
-function maskPng(pngBuffer, rects, { scale = 1, originX = 0, originY = 0, pad = 2 } = {}) {
-  if (!rects || !rects.length) return pngBuffer;
-  const png = PNG.sync.read(pngBuffer);
+function maskPng(pngBuffer, rects, { scale = 1, pointsWidth = 0, originX = 0, originY = 0, pad = 2, keep = null, decoded = null } = {}) {
+  const hasKeep = Array.isArray(keep) && keep.length > 0;
+  if ((!rects || !rects.length) && !hasKeep) return decoded || pngBuffer;
+  const png = decoded || PNG.sync.read(pngBuffer);
   const { width, height, data } = png;
-  for (const r of rects) {
+  if (Number(pointsWidth) > 0) scale = width / Number(pointsWidth);
+  if (!(scale > 0)) scale = 1;
+  const black = (i) => { data[i] = 0; data[i + 1] = 0; data[i + 2] = 0; data[i + 3] = 255; };
+  if (hasKeep) {
+    const boxes = keep.filter((r) => r && r.w > 0 && r.h > 0).map((r) => [
+      Math.floor((r.x - originX) * scale), Math.floor((r.y - originY) * scale), Math.ceil((r.x - originX + r.w) * scale), Math.ceil((r.y - originY + r.h) * scale)]);
+    for (let y = 0; y < height; y++) {
+      // The kept spans of this row, merged; everything between them goes black.
+      const spans = boxes.filter((b) => y >= b[1] && y < b[3]).map((b) => [Math.max(0, b[0]), Math.min(width, b[2])]).filter((b) => b[1] > b[0]).sort((a, b) => a[0] - b[0]);
+      let x = 0;
+      for (const [a, b] of spans) { for (; x < a; x++) black((y * width + x) * 4); if (b > x) x = b; }
+      for (; x < width; x++) black((y * width + x) * 4);
+    }
+  }
+  for (const r of rects || []) {
     if (!r || !(r.w > 0) || !(r.h > 0)) continue;
     const x0 = Math.max(0, Math.floor((r.x - originX - pad) * scale));
     const y0 = Math.max(0, Math.floor((r.y - originY - pad) * scale));
     const x1 = Math.min(width, Math.ceil((r.x - originX + r.w + pad) * scale));
     const y1 = Math.min(height, Math.ceil((r.y - originY + r.h + pad) * scale));
     for (let y = y0; y < y1; y++) {
-      for (let x = x0; x < x1; x++) {
-        const i = (y * width + x) * 4;
-        data[i] = 0; data[i + 1] = 0; data[i + 2] = 0; data[i + 3] = 255;
-      }
+      for (let x = x0; x < x1; x++) black((y * width + x) * 4);
     }
   }
-  return PNG.sync.write(png);
+  return decoded ? png : PNG.sync.write(png);
 }
 
+/** Every password field of the view: the helper's own list (not capped) plus the listed elements. */
 function secureRects(snapshot) {
-  return (snapshot && snapshot.elements ? snapshot.elements : []).filter((e) => e.secure && e.frame).map((e) => e.frame);
+  const out = (snapshot && Array.isArray(snapshot.secureFrames) ? snapshot.secureFrames : []).slice();
+  for (const e of (snapshot && snapshot.elements ? snapshot.elements : [])) {
+    if (e.secure && e.frame && !out.some((q) => q.x === e.frame.x && q.y === e.frame.y && q.w === e.frame.w && q.h === e.frame.h)) out.push(e.frame);
+  }
+  return out;
 }
+/** A password field has focus, wherever it is (also past the element cap: the helper's `focus`). */
 function focusedSecure(snapshot) {
-  return !!(snapshot && snapshot.elements && snapshot.elements.some((e) => e.secure && e.focused));
+  if (!snapshot) return false;
+  if (snapshot.focus && snapshot.focus.secure) return true;
+  return !!(snapshot.elements && snapshot.elements.some((e) => e.secure && e.focused));
+}
+/** The pinned app's own windows: the only part of the screen the model may see. */
+function keepRects(snapshot) {
+  return (snapshot && Array.isArray(snapshot.windows) ? snapshot.windows : []).map((w) => w.frame).filter((f) => f && f.w > 0 && f.h > 0);
 }
 
 /**
  * @param {object} o
  * @param {object} o.engine   grounding engine (`see`)
- * @param {function} [o.capture] async () => `{ png: Buffer, width, height, originX, originY, nativeScale }`; null → text only
+ * @param {function} [o.capture] async () => `{ png: Buffer, width, height, originX, originY, scale }` (width/height in
+ *   screen points; the PNG's px-per-point is derived from its own width); null → text only
  * @param {number} [o.changeCells=6] cells that must differ for the screen to count as "moving"
  * @param {function} [o.now]
  */
@@ -105,18 +135,24 @@ function createPerceiver({ engine, capture = null, changeCells = 6, now = Date.n
     let imageHeld = false;
     let pixelDelta = null;
     if (withImage && capture) {
-      if (focusedSecure(snapshot)) { imageHeld = true; stats.held++; }
+      // Held: a password field has focus, or the tree walk stopped early (a password field may be in the
+      // part that was not read, so it could not be masked).
+      if (focusedSecure(snapshot) || (snapshot.stats && snapshot.stats.treeIncomplete)) { imageHeld = true; stats.held++; }
       else {
         const shot = await capture();
         stats.captures++;
         if (shot && shot.png) {
-          const grid = lumaGrid(shot.png);
+          // One decode for both the change grid and the mask, one encode (this runs in the main process).
+          const decoded = PNG.sync.read(shot.png);
+          const grid = lumaGrid(decoded);
           pixelDelta = lastGrid ? gridDelta(lastGrid, grid) : null;
           lastGrid = grid;
           const rects = secureRects(snapshot);
-          const png = rects.length ? maskPng(shot.png, rects, { scale: shot.nativeScale || 1, originX: shot.originX || 0, originY: shot.originY || 0 }) : shot.png;
+          const keep = keepRects(snapshot);
+          maskPng(null, rects, { decoded, pointsWidth: Number(shot.width) || 0, scale: Number(shot.scale) || 1, originX: shot.originX || 0, originY: shot.originY || 0, keep });
+          const png = PNG.sync.write(decoded);
           if (rects.length) stats.masked++;
-          image = { dataUrl: 'data:image/png;base64,' + png.toString('base64'), width: shot.width, height: shot.height, masked: rects.length };
+          image = { dataUrl: 'data:image/png;base64,' + png.toString('base64'), width: shot.width, height: shot.height, masked: rects.length, cropped: keep.length > 0 };
         }
       }
     }
@@ -152,4 +188,4 @@ function createPerceiver({ engine, capture = null, changeCells = 6, now = Date.n
   return { look, settle, reset, stats: () => ({ ...stats }) };
 }
 
-module.exports = { createPerceiver, lumaGrid, gridDelta, maskPng, secureRects, focusedSecure, GRID_W, GRID_H };
+module.exports = { createPerceiver, lumaGrid, gridDelta, maskPng, secureRects, focusedSecure, keepRects, GRID_W, GRID_H };

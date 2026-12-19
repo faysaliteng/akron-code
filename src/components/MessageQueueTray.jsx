@@ -129,7 +129,8 @@ export default function MessageQueueTray({
         <div className="queue-bar-head-left">
           <span className={`queue-status-dot ${queuePaused ? 'paused' : 'active'}`} />
           <span className="queue-bar-title">
-            {queuePaused ? `Queue paused (${items.length})` : `Queued (${items.length})`}
+            {/* The words are their own text node so the UI translator can match them (hunt 59). */}
+            {queuePaused ? 'Queue paused' : 'Queued'}{` (${items.length})`}
           </span>
           <span className="queue-bar-sub">
             {queuePaused
@@ -213,6 +214,9 @@ export default function MessageQueueTray({
                     autoFocus
                     onChange={(e) => setEditDraft(e.target.value)}
                     onKeyDown={(e) => {
+                      // Enter picks an IME candidate while composing (hunt 59). Inline: the queue helpers are loaded on
+                      // their own by tests, without the app's module paths.
+                      if (e.nativeEvent?.isComposing || e.keyCode === 229) return;
                       if (e.key === 'Enter' && !e.shiftKey) {
                         e.preventDefault();
                         commitEdit(item);
@@ -235,7 +239,7 @@ export default function MessageQueueTray({
                 <span className="queue-chip-text" onDoubleClick={() => startEdit(item)} title={item.text}>
                   {item.text || '(attachments only)'}
                   {item.atts && item.atts.length > 0 && (
-                    <span className="queue-atts-pill">+{item.atts.length} file{item.atts.length > 1 ? 's' : ''}</span>
+                    <span className="queue-atts-pill">{`+${item.atts.length} `}{item.atts.length > 1 ? 'files' : 'file'}</span>
                   )}
                 </span>
               )}

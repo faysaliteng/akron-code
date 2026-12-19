@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { isComposingEvent } from '../utils/imeGuard.js';
 
 // Git accounts: GitHub, GitLab (gitlab.com or self-hosted), Gitea / Forgejo
 // hosts (Codeberg, Gitxen-style) and any other HTTPS git server. Shared by
@@ -55,10 +56,19 @@ function AddAccount({ onDone, initialProvider = 'github' }) {
   const pollRef = useRef(null);
   const st = useGitAccounts();
 
-  useEffect(() => { setHost(P.host); setMsg(''); }, [prov]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => () => { if (pollRef.current) clearTimeout(pollRef.current); }, []);
+  // Hunt 59: a browser sign-in's poll stops when the form closes or the provider tab changes; a poll that was
+  // in flight then neither re-arms nor reports to an unmounted form (flowRef is bumped on each stop).
+  const mountedRef = useRef(true);
+  const flowRef = useRef(0);
+  const stopPoll = () => { flowRef.current += 1; if (pollRef.current) clearTimeout(pollRef.current); pollRef.current = null; };
+  useEffect(() => {
+    setHost(P.host); setMsg('');
+    stopPoll(); setDevice(null); setBusy((b) => (b === 'device' ? '' : b));
+  }, [prov]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { mountedRef.current = true; return () => { mountedRef.current = false; stopPoll(); }; }, []);
 
   const finish = useCallback(async (r) => {
+    if (!mountedRef.current) return;
     setBusy('');
     if (r && r.ok) {
       setToken(''); setDevice(null); setUsername('');
@@ -68,21 +78,37 @@ function AddAccount({ onDone, initialProvider = 'github' }) {
     } else setMsg((r && r.error) || 'Sign-in failed.');
   }, [onDone]);
 
+  // A rejected call ends the spinner with its message instead of leaving every button disabled (hunt 59).
+  const failed = (e) => ({ ok: false, error: (e && e.message) || 'Sign-in failed.' });
   const add = async () => {
     setBusy('add'); setMsg('');
-    finish(await api().gitAccountAdd({ kind: prov, host: host || P.host, username, token }));
+    let r;
+    try { r = await api().gitAccountAdd({ kind: prov, host: host || P.host, username, token }); } catch (e) { r = failed(e); }
+    finish(r);
   };
-  const withGh = async () => { setBusy('gh'); setMsg(''); finish(await api().gitAccountGhCli()); };
+  const withGh = async () => {
+    setBusy('gh'); setMsg('');
+    let r;
+    try { r = await api().gitAccountGhCli(); } catch (e) { r = failed(e); }
+    finish(r);
+  };
   const withBrowser = async () => {
+    stopPoll();
+    const flow = flowRef.current;
     setBusy('device'); setMsg('');
-    const r = await api().gitAccountDeviceStart();
+    let r;
+    try { r = await api().gitAccountDeviceStart(); } catch (e) { r = failed(e); }
+    if (flow !== flowRef.current || !mountedRef.current) return;
     if (!r || !r.ok) { finish(r); return; }
     setDevice(r);
     openUrl(r.verificationUri);
     let wait = (r.interval || 5) * 1000;
     const tick = async () => {
-      const p = await api().gitAccountDevicePoll(r.deviceCode);
+      let p;
+      try { p = await api().gitAccountDevicePoll(r.deviceCode); } catch (e) { p = failed(e); }
+      if (flow !== flowRef.current || !mountedRef.current) return; // closed or switched meanwhile
       if (p && p.pending) { if (p.slowDown) wait += 5000; pollRef.current = setTimeout(tick, wait); return; }
+      setDevice(null);
       finish(p);
     };
     pollRef.current = setTimeout(tick, wait);
@@ -107,7 +133,7 @@ function AddAccount({ onDone, initialProvider = 'github' }) {
         <input value={host} placeholder={prov === 'gitlab' ? 'gitlab.com or your GitLab host' : 'git host, e.g. git.example.com'} onChange={(e) => setHost(e.target.value)} spellCheck={false} aria-label="Host" />
         {(prov === 'auto' || prov === 'gitea') && <input value={username} placeholder={prov === 'auto' ? 'Username' : 'Username (optional)'} onChange={(e) => setUsername(e.target.value)} spellCheck={false} aria-label="Username" autoComplete="off" />}
         <div className="gh-token-row">
-          <input type="password" value={token} placeholder={P.token} onChange={(e) => setToken(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && token.trim()) add(); }} autoComplete="off" spellCheck={false} aria-label="Token" />
+          <input type="password" value={token} placeholder={P.token} onChange={(e) => setToken(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !isComposingEvent(e) && token.trim() && !busy) add(); }} autoComplete="off" spellCheck={false} aria-label="Token" />
           <button type="button" className="btn-mini primary" disabled={!token.trim() || !(host || P.host) || !!busy} onClick={add}>{busy === 'add' ? 'Checking…' : 'Sign in'}</button>
         </div>
       </div>

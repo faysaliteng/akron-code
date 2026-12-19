@@ -16,9 +16,11 @@
 // The renderer has the same grammar in src/utils/mentionTokens.mjs (it cannot load this file);
 // test/mention-tokens.test.js checks that both read the same tokens from the same text.
 
-const TOKEN_RE = /(^|\s)@(git:(?:diff|log|branch:[^\s@]+|[0-9a-fA-F]{7,40})|chat:[A-Za-z0-9_-]{3,80}|docs:[A-Za-z0-9._-]{1,60}|notepad:[A-Za-z0-9._-]{1,60}|rule:[^\s@]{1,160}|web(?=\s|$)|[^\s@]+)/g;
+const TOKEN_RE = /(^|\s)@(git:(?:diff|log|branch:[^\s@]+|[0-9a-fA-F]{7,40})|chat:[A-Za-z0-9_-]{3,80}|docs:[A-Za-z0-9._-]{1,60}|notepad:[A-Za-z0-9._-]{1,60}|rule:[^\s@]{1,160}|web(?=[,;:!?)\]}'".]*(?:\s|$))|[^\s@]+)/g;
 const TRAIL_PUNCT = /[,;:!?)\]}'"]+$/;
 
+// `@web` followed by punctuation ("look it up @web, then …", "search @web.") is still @web
+// (hunt 59 r4, item 4): the token stops before the punctuation, as it does for a file at a sentence end.
 function classify(body) {
   if (body === 'web') return { kind: 'web', value: '' };
   // A half-typed or malformed context token ("@git:", "@chat:x y") is not a mention.
@@ -61,7 +63,7 @@ function parseMentions(text) {
 /** The text with the context tokens (git, chat, docs, notepad, rule, web) taken out; files and folders stay as words. */
 function stripContextTokens(text) {
   return String(text == null ? '' : text)
-    .replace(/(^|\s)@(?:git:\S+|chat:\S+|docs:\S+|notepad:\S+|rule:\S+|web(?=\s|$))/g, '$1')
+    .replace(/(^|\s)@(?:git:\S+|chat:\S+|docs:\S+|notepad:\S+|rule:\S+|web[,;:!?)\]}'".]*(?=\s|$))/g, '$1')
     .replace(/[ \t]{2,}/g, ' ')
     .trim();
 }
@@ -69,7 +71,7 @@ function stripContextTokens(text) {
 /** What `@web` asks to search for: the rest of its line (up to the next @-mention), else the whole message. */
 function webQuery(text) {
   const s = String(text == null ? '' : text);
-  const m = /(^|\s)@web(?=\s|$)([^\n]*)/.exec(s);
+  const m = /(^|\s)@web[,;:!?)\]}'".]*(?=\s|$)([^\n]*)/.exec(s);
   if (!m) return '';
   let q = m[2].split(/\s@(?=\S)/)[0];
   q = stripContextTokens(q).replace(/\s+/g, ' ').trim();

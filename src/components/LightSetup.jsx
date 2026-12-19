@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Logo } from '../utils/appHelpers.jsx';
+import { fmtNumber } from '../utils/intl.js';
 
 // Item 79d: the light build's first launch after sign-in, "Setting up Akron". It downloads what the full
 // installer carries (agent CLIs, Node / Git / Python, language servers, skills, plugins, Akron Tiny, default
@@ -9,7 +10,8 @@ import { Logo } from '../utils/appHelpers.jsx';
 const api = () => (typeof window !== 'undefined' ? window.autobot : null) || {};
 
 const STATE = { queued: 'Queued', downloading: 'Downloading', verifying: 'Checking', installing: 'Installing', done: 'Done', error: 'Failed' };
-const mb = (n) => `${(Math.max(0, Number(n) || 0) / 1048576).toFixed(1)} MB`;
+// The decimal mark follows the UI language (hunt 59).
+const mb = (n) => `${fmtNumber(Math.max(0, Number(n) || 0) / 1048576, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} MB`;
 
 export function LightSetupGate({ children }) {
   const [st, setSt] = useState(null);

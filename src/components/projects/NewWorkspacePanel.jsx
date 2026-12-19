@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Icon } from '../Icon.jsx';
 import { tildePath } from '../../utils/homePath.js';
+import { isComposingEvent } from '../../utils/imeGuard.js';
+import { workspacePick, canCreateWorkspace } from '../../utils/r1-hunt59.js';
 import '../../styles/projects-58.css';
 
 // Item 58 (a): "New workspace…" in a project. A workspace is a git worktree with its own
@@ -23,7 +25,11 @@ export function NewWorkspacePanel({ project, onCreated, onCancel }) {
   const [name, setName] = useState('');
   const [base, setBase] = useState('');
   const [branch, setBranch] = useState('');
-  const [number, setNumber] = useState('');
+  // Hunt 59 (r1, item 13): the issue tab and the pull request tab each keep their own pick, so an
+  // issue number picked on one tab never enables Create on the other.
+  const [picks, setPicks] = useState({ issue: '', pr: '' });
+  const number = workspacePick(picks, kind);
+  const setNumber = (v) => setPicks((p) => ({ ...p, [kind]: String(v || '') }));
   const [filter, setFilter] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -48,7 +54,7 @@ export function NewWorkspacePanel({ project, onCreated, onCancel }) {
   const prefix = (src && src.prefix) || '';
   const preview = kind === 'new' && name.trim() ? `${prefix ? prefix.replace(/\/+$/, '') + '/' : ''}${name.trim().replace(/[^\w./-]+/g, '-')}` : '';
 
-  const canCreate = !busy && src && (kind === 'new' ? Boolean(name.trim()) : kind === 'branch' ? Boolean(branch) : ghReady && Boolean(number));
+  const canCreate = canCreateWorkspace({ busy, src, kind, name, branch, picks, ghReady });
   const create = async () => {
     if (!canCreate) return;
     setBusy(true); setError('');
@@ -88,7 +94,7 @@ export function NewWorkspacePanel({ project, onCreated, onCancel }) {
           {kind === 'new' && (
             <div className="prj-fields col">
               <label className="prj-lbl">Branch name</label>
-              <input autoFocus value={name} placeholder="fix-login" onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') create(); }} aria-label="Branch name" spellCheck={false} />
+              <input autoFocus value={name} placeholder="fix-login" onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !isComposingEvent(e)) create(); }} aria-label="Branch name" spellCheck={false} />
               {preview && <span className="muted small">Branch <code>{preview}</code></span>}
             </div>
           )}

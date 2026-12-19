@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Icon } from '../Icon.jsx';
 import { loadArchive } from '../../utils/chatArchive.js';
+import { tfCount } from '../../utils/r1-i18n.js';
 
 // Earlier messages that auto-compaction moved out of the model's context.
 // They stay in the chat, as in the Claude app: shown above the compaction
@@ -40,7 +41,7 @@ export function ArchivedHistory({ conv, MessageComponent, messageProps, onRestor
     <div className="archived-history">
       <div className="archived-history-bar">
         <Icon name="Archive" size={13} />
-        <span>{items.length} earlier message{items.length === 1 ? '' : 's'} archived by auto-compact</span>
+        <span>{tfCount(items.length, { one: '{n} earlier message archived by auto-compact', other: '{n} earlier messages archived by auto-compact' })}</span>
         <button type="button" className="btn-mini" onClick={toggle}>{open ? 'Hide' : 'Show'}</button>
         <button type="button" className="btn-mini primary" onClick={restore} title="Put these messages back in the conversation">Restore to chat</button>
       </div>

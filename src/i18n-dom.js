@@ -10,7 +10,10 @@
 
 import { setAppLocale } from './utils/intl.js';
 
-const loaders = import.meta.glob('./locales/*.json');
+// Vite rewrites this call at build time. A plain esbuild/CommonJS bundle (node tests that load a component which
+// imports tf) has no import.meta.glob: there the catalogs are simply not loaded and text stays English (hunt 59).
+let loaders = {};
+try { loaders = import.meta.glob('./locales/*.json'); } catch (_) { loaders = {}; }
 const ATTRS = ['title', 'placeholder', 'aria-label', 'alt'];
 // Never translate inside these: model/user content, code, editors, inputs.
 const SKIP = [

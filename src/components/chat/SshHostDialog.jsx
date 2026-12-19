@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon } from '../Icon.jsx';
 import '../../styles/ssh-vm.css';
@@ -28,22 +28,34 @@ export function SshHostDialog({ open, initialHost, onClose, onSwitchEnvironment,
   const [info, setInfo] = useState('');
 
   const api = typeof window !== 'undefined' ? window.autobot : null;
+  // Hunt 59 (r1, item 15): every open and every close starts a new run. A connect or folder read that
+  // finishes after Cancel (or after the dialog was opened again) sees another run and stops: it saves
+  // no host and moves no step.
+  const runRef = useRef(0);
+  const close = () => { runRef.current += 1; onClose(); };
 
   const browse = useCallback(async (id, dir) => {
+    const run = runRef.current;
     setBusy(true);
     try {
       const r = await api.sshListDir({ id, path: dir || '~', includeFiles: true });
+      if (runRef.current !== run) return;
       if (r && r.ok) { setListing(r); setErrors([]); }
       else setErrors([(r && r.error) || 'Could not list the folder.']);
-    } finally { setBusy(false); }
+    } catch (e) {
+      if (runRef.current === run) setErrors([String((e && e.message) || e)]);
+    } finally { if (runRef.current === run) setBusy(false); }
   }, [api]);
 
   const connect = useCallback(async (target) => {
     if (!api) return;
+    const run = runRef.current;
     setStep('connecting');
     setErrors([]);
     setInfo('');
-    const r = await api.envTestSsh(target);
+    let r;
+    try { r = await api.envTestSsh(target); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
+    if (runRef.current !== run) return;
     if (r && (r.code === 'HOST_KEY_UNKNOWN' || r.code === 'HOST_KEY_MISMATCH' || r.code === 'HOST_KEY_REVOKED')) {
       setHostKey(r.hostKey || null);
       setHostKeyCode(r.code);
@@ -59,7 +71,8 @@ export function SshHostDialog({ open, initialHost, onClose, onSwitchEnvironment,
     }
     let id = typeof target === 'string' ? target : '';
     if (!id) {
-      const saved = await api.envSaveSsh({ ...target, remoteCwd: '' });
+      const saved = await api.envSaveSsh({ ...target, remoteCwd: '' }).catch((e) => ({ ok: false, error: String((e && e.message) || e) }));
+      if (runRef.current !== run) return;
       if (!saved || !saved.ok) { setErrors([(saved && saved.error) || 'Could not save the host.']); setStep('form'); return; }
       id = saved.profile.id;
       if (refreshEnvState) refreshEnvState();
@@ -71,6 +84,7 @@ export function SshHostDialog({ open, initialHost, onClose, onSwitchEnvironment,
   }, [api, browse, initialHost, refreshEnvState]);
 
   useEffect(() => {
+    runRef.current += 1;
     if (!open) return;
     setErrors([]); setHostKey(null); setHostKeyCode(''); setListing(null); setInfo(''); setHostId('');
     if (initialHost && initialHost.id) {
@@ -86,30 +100,35 @@ export function SshHostDialog({ open, initialHost, onClose, onSwitchEnvironment,
 
   const submit = async (e) => {
     e && e.preventDefault();
-    const v = await api.sshValidateHost(draft);
+    const run = runRef.current;
+    const v = await api.sshValidateHost(draft).catch((err) => ({ ok: false, errors: [String((err && err.message) || err)] }));
+    if (runRef.current !== run) return;
     if (!v || !v.ok) { setErrors((v && v.errors) || ['Invalid host.']); return; }
     await connect(v.profile);
   };
 
   const trust = async () => {
+    const run = runRef.current;
     setBusy(true);
     try {
-      const r = await api.sshTrustHostKey(hostKey);
+      const r = await api.sshTrustHostKey(hostKey).catch((err) => ({ ok: false, error: String((err && err.message) || err) }));
+      if (runRef.current !== run) return;
       if (!r || !r.ok) { setErrors([(r && r.error) || 'Could not save the host key.']); return; }
     } finally { setBusy(false); }
+    if (runRef.current !== run) return;
     await connect(initialHost && initialHost.id ? initialHost.id : { ...draft, port: Number(draft.port) || 22 });
   };
 
   const openFolder = async (dir) => {
     if (!hostId || !dir) return;
     await onSwitchEnvironment({ kind: 'ssh', id: hostId, cwd: dir });
-    onClose();
+    close();
   };
 
   const set = (k) => (e) => setDraft({ ...draft, [k]: k === 'port' ? e.target.value.replace(/[^0-9]/g, '') : e.target.value });
 
   return createPortal((
-    <div className="modal-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="modal-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
       <div className="modal ssh-dialog" role="dialog" aria-modal="true" aria-label="SSH / VPS host" data-testid="ssh-host-dialog">
         <h2>{initialHost && initialHost.id ? `Connect to ${initialHost.name || initialHost.host}` : 'Add SSH / VPS Host'}</h2>
 
@@ -133,13 +152,18 @@ export function SshHostDialog({ open, initialHost, onClose, onSwitchEnvironment,
             <p className="ssh-note"><Icon name="LockShield" size={12} /> No password field: passwords are never stored. Host keys are checked against ~/.ssh/known_hosts.</p>
             {errors.length > 0 && <div className="ssh-err">{errors.map((x) => <div key={x}>{x}</div>)}</div>}
             <div className="modal-actions">
-              <button type="button" onClick={onClose}>Cancel</button>
+              <button type="button" onClick={close}>Cancel</button>
               <button type="submit" className="primary" disabled={!draft.host.trim() || !draft.username.trim()}>Connect</button>
             </div>
           </form>
         )}
 
-        {step === 'connecting' && <p className="ssh-note"><Icon name="Spinner" size={13} className="spin" /> Connecting…</p>}
+        {step === 'connecting' && (
+          <>
+            <p className="ssh-note"><Icon name="Spinner" size={13} className="spin" /> Connecting…</p>
+            <div className="modal-actions"><button type="button" onClick={close} data-testid="ssh-connect-cancel">Cancel</button></div>
+          </>
+        )}
 
         {step === 'hostkey' && (
           <div data-testid="ssh-hostkey">
@@ -155,7 +179,7 @@ export function SshHostDialog({ open, initialHost, onClose, onSwitchEnvironment,
                   )}
                 </div>
                 <div className="modal-actions">
-                  <button type="button" onClick={onClose}>Cancel</button>
+                  <button type="button" onClick={close}>Cancel</button>
                   <button type="button" className="primary" disabled={busy} onClick={trust} data-testid="ssh-trust">Trust this key and connect</button>
                 </div>
               </>
@@ -163,7 +187,7 @@ export function SshHostDialog({ open, initialHost, onClose, onSwitchEnvironment,
             {hostKeyCode !== 'HOST_KEY_UNKNOWN' && (
               <>
                 <div className="ssh-err">{errors.map((x) => <div key={x}>{x}</div>)}</div>
-                <div className="modal-actions"><button type="button" onClick={onClose}>Close</button></div>
+                <div className="modal-actions"><button type="button" onClick={close}>Close</button></div>
               </>
             )}
           </div>
@@ -190,7 +214,7 @@ export function SshHostDialog({ open, initialHost, onClose, onSwitchEnvironment,
             {errors.length > 0 && <div className="ssh-err">{errors.map((x) => <div key={x}>{x}</div>)}</div>}
             <details className="ssh-limits"><summary>What runs on the remote host</summary><ul>{LIMITS.map((l) => <li key={l}>{l}</li>)}</ul></details>
             <div className="modal-actions">
-              <button type="button" onClick={onClose}>Cancel</button>
+              <button type="button" onClick={close}>Cancel</button>
               <button type="button" className="primary" disabled={busy || !listing} onClick={() => openFolder(listing.path)} data-testid="ssh-use-folder">Open this folder</button>
             </div>
           </div>

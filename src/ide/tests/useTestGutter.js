@@ -35,14 +35,17 @@ function hoverFor(info) {
 export function useTestGutter({ editorRef, editorKey, filePath, relPath, cwd, onSendPrompt }) {
   const [, setVersion] = useState(0);
   const [discovered, setDiscovered] = useState([]);
-  const [lastError, setLastError] = useState(null);
+  // { file, message }: a run's error belongs to the file it ran, so a run that ends after a tab
+  // switch never shows its error on the new file's bar.
+  const [runError, setRunError] = useState(null);
+  const lastError = runError && runError.file === filePath ? runError.message : null;
   const decoRef = useRef(null);
   const enabled = Boolean(filePath && testLanguage(filePath));
   const latest = useRef({});
   latest.current = { filePath, relPath, cwd, discovered, onSendPrompt };
 
   useEffect(() => store.subscribe(() => setVersion((v) => v + 1)), []);
-  useEffect(() => { setLastError(null); }, [filePath]);
+  useEffect(() => { setRunError(null); }, [filePath]);
 
   const run = useCallback(async (entry) => {
     const { filePath: fp, cwd: wd } = latest.current;
@@ -50,15 +53,15 @@ export function useTestGutter({ editorRef, editorKey, filePath, relPath, cwd, on
     if (store.getRunning(fp)) return;
     const target = entry ? runTargetFor(entry) : { testName: null, ancestors: [] };
     store.setRunning(fp, { line: entry && target.testName ? entry.line : null });
-    setLastError(null);
+    setRunError((prev) => (prev && prev.file === fp ? null : prev));
     try {
       const res = await window.autobot.ideTestRun({ cwd: wd, file: fp, testName: target.testName, ancestors: target.ancestors });
       if (res) {
         store.applyRunResult({ ...res, file: res.file || fp });
-        if (res.error) setLastError(res.error);
+        if (res.error && latest.current.filePath === fp) setRunError({ file: fp, message: String(res.error) });
       }
     } catch (err) {
-      setLastError(String((err && err.message) || err));
+      if (latest.current.filePath === fp) setRunError({ file: fp, message: String((err && err.message) || err) });
     } finally {
       store.setRunning(fp, null);
     }

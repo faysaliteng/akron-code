@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { Icon, ModelLogo } from '../Icon.jsx';
 import { playUiSound } from '../../utils/appHelpers.jsx';
+import { tr } from '../../utils/r1-i18n.js';
+import { fmtNumber } from '../../utils/intl.js';
 import { useClaudeReconnect, ClaudeReconnectPanel } from '../settings/SettingsSections.jsx';
 import { setVisibleInterval, clearVisibleInterval } from '../../utils/visibilityTimers.js';
 import {
@@ -212,7 +214,7 @@ export function FirstRun({ open, startStep = null, onClose, T, settings, setSett
               </li>
             ))}
           </ol>
-          <span className="fr-count">{step + 1} of {STEPS.length}</span>
+          <span className="fr-count">{tr('{step} of {total}', { step: fmtNumber(step + 1), total: fmtNumber(STEPS.length) })}</span>
         </header>
 
         <h1 id="fr-title" className="fr-title">{cur.title}</h1>

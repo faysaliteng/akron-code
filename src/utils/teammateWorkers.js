@@ -52,7 +52,8 @@ export function finishedWorkers(prevRunning, nextRunning, convs, now = Date.now(
     if (nextRunning && nextRunning.has(id)) continue;
     const c = byId.get(id);
     if (!c || !c.workerOf || !c.workerOf.teammateId) continue;
-    const last = (c.messages || [])[c.messages.length - 1] || null;
+    const ms = Array.isArray(c.messages) ? c.messages : []; // an old or damaged record has none (hunt 59 r4, item 19)
+    const last = ms[ms.length - 1] || null;
     const a = lastAssistant(c);
     const state = last && last.interrupted ? 'stopped' : (last && last.error ? 'failed' : 'done');
     const text = (state === 'failed' ? String((last && last.error) || '') + '\n' : '') + textOf(a);

@@ -108,7 +108,9 @@ function makeFakeDom() {
 
   // Verify DOM inspect injection, hover label, click navigation block, and Esc cleanup
   const { sandbox, listeners, logs, elementsById, cardBtn } = makeFakeDom();
-  const injectRes = vm.runInNewContext(browser.INSPECT_INJECT_SCRIPT, sandbox);
+  // Hunt 59: the overlay's messages carry the inspect session's secret (inspectInjectScript).
+  const SECRET = '0123456789abcdef0123456789abcdef';
+  const injectRes = vm.runInNewContext(browser.inspectInjectScript(SECRET), sandbox);
   assert(injectRes && injectRes.injected, 'Inspect overlay must inject');
   assert(elementsById.has('__akron_inspect_root__'), 'Inspect root must exist');
   assert(typeof sandbox.__AKRON_INSPECT_CLEANUP__ === 'function', 'Cleanup hook must exist');
@@ -136,7 +138,8 @@ function makeFakeDom() {
   assert(defaultPrevented && stopped, 'Click in inspect mode must block navigation');
   const selectMsg = logs.find((l) => l.includes('"type":"select"'));
   assert(selectMsg, 'Inspect click must emit __AKRON_INSPECT__ select message');
-  const parsed = JSON.parse(selectMsg.slice('__AKRON_INSPECT__:'.length));
+  assert(selectMsg.startsWith('__AKRON_INSPECT__:' + SECRET + ':'), 'the select message carries the secret');
+  const parsed = JSON.parse(selectMsg.slice(('__AKRON_INSPECT__:' + SECRET + ':').length));
   assert(parsed.selector.includes('div.card.featured'), `Unexpected selector: ${parsed.selector}`);
   assert.strictEqual(parsed.rect.width, 420);
   assert.strictEqual(parsed.rect.height, 180);
@@ -155,7 +158,7 @@ function makeFakeDom() {
   assert.strictEqual(sandbox.__AKRON_INSPECT_CLEANUP__, undefined);
 
   // Re-inject & explicit cleanup helper
-  vm.runInNewContext(browser.INSPECT_INJECT_SCRIPT, sandbox);
+  vm.runInNewContext(browser.inspectInjectScript(SECRET), sandbox);
   const cleaned = vm.runInNewContext(browser.INSPECT_CLEANUP_SCRIPT, sandbox);
   assert(cleaned && cleaned.ok && cleaned.cleaned, 'Cleanup script must remove overlay');
   assert(!elementsById.has('__akron_inspect_root__'));

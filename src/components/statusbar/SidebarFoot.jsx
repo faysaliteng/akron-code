@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import { Icon } from '../Icon.jsx';
 import { Popover } from './Popover.jsx';
 import { revealDisabledReason } from './corners.js';
+import { tf } from '../../i18n-dom.js';
 import '../../styles/statusbar-corners.css';
 
 const RELEASES_URL = 'https://akroncode.dev/changelog';
@@ -33,7 +34,7 @@ export function SidebarFoot({ collapsed, activeId, panel, setPanel, openSettings
   const go = (fn) => () => { setHelpOpen(false); fn(); };
   const restart = async () => {
     setHelpOpen(false);
-    if (running > 0 && !window.confirm(`${running} agent${running === 1 ? ' is' : 's are'} working. Restart Akron anyway? Their turns stop.`)) return;
+    if (running > 0 && !window.confirm(running === 1 ? tf('An agent is working. Restart Akron anyway? Its turn stops.') : tf('{count} agents are working. Restart Akron anyway? Their turns stop.', { count: running }))) return;
     try { if (api && api.relaunchApp) await api.relaunchApp(); else window.location.reload(); } catch (_) { window.location.reload(); }
   };
   const help = [

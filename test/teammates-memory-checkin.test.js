@@ -17,8 +17,9 @@ const events = require('../electron/teammate-events');
 test.after(() => { events.bind(null); fs.rmSync(base, { recursive: true, force: true }); });
 
 const root = path.join(__dirname, '..');
+// Bundled, not transformed alone: teammateInbox.js imports intl.js for its dates (hunt 59 r4, item 13).
 function loadEsm(rel) {
-  const code = require('esbuild').transformSync(fs.readFileSync(path.join(root, rel), 'utf8'), { loader: 'jsx', format: 'cjs', jsx: 'transform' }).code;
+  const code = require('esbuild').buildSync({ entryPoints: [path.join(root, rel)], bundle: true, write: false, format: 'cjs', platform: 'node', loader: { '.js': 'jsx' }, jsx: 'transform', logLevel: 'silent' }).outputFiles[0].text;
   const out = path.join(base, `${path.basename(rel)}.cjs`);
   fs.writeFileSync(out, code);
   return require(out);
@@ -112,7 +113,12 @@ test('the window: after a turn the block leaves the reply and "Memory updated" s
   assert.strictEqual(inbox.lastAssistantText(stopped[0]), '');
 });
 
-test('the list: last check-in with its result line, next check-in time', () => {
+test('the list: last check-in with its result line, next check-in time', (ctx) => {
+  // Times and day names follow the UI's language (intl.js reads <html lang>); these lines expect en-GB.
+  const hadDoc = Object.prototype.hasOwnProperty.call(globalThis, 'document');
+  const prevDoc = globalThis.document;
+  globalThis.document = { documentElement: { lang: 'en-GB' } };
+  ctx.after(() => { if (hadDoc) globalThis.document = prevDoc; else delete globalThis.document; });
   const now = new Date(2026, 11, 7, 12, 0).getTime(); // Monday noon
   const t = { checkin: 'weekdays', lastCheckin: { at: now - 3 * 3600e3, ok: true, line: '2 tests fail.' }, nextCheckinAt: new Date(2026, 11, 8, 9, 0).getTime() };
   assert.deepStrictEqual(inbox.checkinLines(t, now), { last: 'Checked in 3h ago', result: '2 tests fail.', next: 'Next check-in tomorrow 9:00', failed: false });

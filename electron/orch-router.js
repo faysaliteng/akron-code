@@ -1293,7 +1293,22 @@ function summary(orch, provider) {
   }).filter(Boolean).join(' | ');
 }
 
+/**
+ * The id a NEW custom paid provider is saved under. A custom provider must never take a built-in
+ * preset's id (or another saved provider's): saving it would replace that provider's address and
+ * key. A clash gets a "-2", "-3" … suffix.
+ */
+function customPaidProviderId(idRaw, savedIds = []) {
+  const base = String(idRaw || '').trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || ('custom-' + Date.now().toString(36));
+  const taken = new Set([...ORCH_PAID_API_PRESETS.map((p) => p.id), ...(Array.isArray(savedIds) ? savedIds : [])].map((x) => String(x || '').toLowerCase()));
+  if (!taken.has(base)) return base;
+  let n = 2;
+  while (taken.has(`${base}-${n}`)) n += 1;
+  return `${base}-${n}`;
+}
+
 module.exports = {
+  customPaidProviderId,
   ROLES, ROLE_LABEL, ROLE_TIER, normalizeRole, tierToRole, isModelAlias, aliasRole, aliasTier,
   poolsConfig, poolsActive, hasConfiguredOrchestratorModels, isGatewayCredentialReady, resolve, roleLimit, orchestratorFor, chainFor, hasImages,
   freellmPreset, summary, modelEntry, normBase, rotate,

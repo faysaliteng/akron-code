@@ -1868,10 +1868,14 @@ ipcMain.handle('autobot:orchPaidProviderSave', async (e, payload = {}) => {
   try {
     const orchRouter = require('../orch-router');
     const idRaw = String(payload.id || '').trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-|-$/g, '');
-    const id = idRaw || ('custom-' + Date.now().toString(36));
-    const preset = orchRouter.ORCH_PAID_API_PRESETS.find((p) => p.id === id);
     const settings = store.getSettings ? (store.getSettings() || {}) : {};
     const savedList = Array.isArray(settings.orchPaidProviders) ? settings.orchPaidProviders.slice() : [];
+    // A NEW custom provider (payload.custom) never takes a built-in preset's id or a saved one's: it
+    // would have replaced that provider's address and key. The clash is renamed, and savedId says how.
+    const id = payload.custom === true
+      ? orchRouter.customPaidProviderId(idRaw, savedList.map((p) => p && p.id))
+      : (idRaw || ('custom-' + Date.now().toString(36)));
+    const preset = orchRouter.ORCH_PAID_API_PRESETS.find((p) => p.id === id);
     const existingIdx = savedList.findIndex((p) => p && p.id === id);
     const existing = existingIdx >= 0 ? savedList[existingIdx] : null;
 

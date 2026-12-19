@@ -1,5 +1,7 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { countOf } from '../utils/plural.js';
+import { searchKey, canReplaceAll } from '../utils/r2-guards.js';
+import { tf } from '../i18n-dom.js';
 
 export function SearchPanel({ cwd, onOpenMatch, onNotify, onFilesMutated, Icon, excludeGlobs = [] }) {
   const [query, setQuery] = useState('');
@@ -9,11 +11,18 @@ export function SearchPanel({ cwd, onOpenMatch, onNotify, onFilesMutated, Icon, 
   const [caseSensitive, setCaseSensitive] = useState(false);
   const [includeGlob, setIncludeGlob] = useState('');
   const [loading, setLoading] = useState(false);
-  const [results, setResults] = useState({ matches: [], engine: '', truncated: false });
+  const [results, setResults] = useState({ matches: [], engine: '', truncated: false, key: '' });
+  // Hunt 59: each search is numbered and only the newest answer is shown; the results remember the
+  // query they belong to, and Replace All runs only while that is still the query in the box.
+  const seqRef = useRef(0);
+  useEffect(() => () => { seqRef.current += 1; }, []);
+  const currentKey = searchKey({ cwd, query, isRegex, caseSensitive, includeGlob, excludeGlobs });
 
   const runSearch = async (e) => {
     if (e) e.preventDefault();
     if (!query.trim() || !cwd) return;
+    const mine = ++seqRef.current;
+    const key = currentKey;
     setLoading(true);
     try {
       const r = await window.autobot.ideSearch({
@@ -24,15 +33,24 @@ export function SearchPanel({ cwd, onOpenMatch, onNotify, onFilesMutated, Icon, 
         includeGlob: includeGlob.trim() || undefined,
         excludeGlobs: excludeGlobs && excludeGlobs.length ? excludeGlobs : undefined, // search.exclude
       });
-      if (r && r.ok) setResults(r);
+      if (mine !== seqRef.current) return;
+      if (r && r.ok) setResults({ ...r, key });
       else onNotify && onNotify('❌ Search error: ' + (r?.error || 'failed'));
+    } catch (err) {
+      if (mine === seqRef.current && onNotify) onNotify('❌ Search error: ' + ((err && err.message) || String(err)));
     } finally {
-      setLoading(false);
+      if (mine === seqRef.current) setLoading(false);
     }
   };
 
+  const replaceReady = canReplaceAll(results, currentKey);
   const runReplaceAll = async () => {
     if (!query.trim() || !cwd) return;
+    if (!replaceReady) { onNotify && onNotify('Search first: Replace All works on the results shown for this exact query.'); return; }
+    const fileCount = new Set((results.matches || []).map((m) => m.relPath || m.file)).size;
+    const ask = tf('Replace {matches} matches in {files} files with "{replacement}"? Files are changed on disk at once.', { matches: (results.matches || []).length + (results.truncated ? '+' : ''), files: fileCount, replacement });
+    if (!window.confirm(ask)) return;
+    seqRef.current += 1; // a search still running belongs to the text before the replace
     setLoading(true);
     try {
       const r = await window.autobot.ideReplace({
@@ -57,6 +75,8 @@ export function SearchPanel({ cwd, onOpenMatch, onNotify, onFilesMutated, Icon, 
       } else {
         onNotify && onNotify('❌ Replace error: ' + (r?.error || 'failed'));
       }
+    } catch (err) {
+      onNotify && onNotify('❌ Replace error: ' + ((err && err.message) || String(err)));
     } finally {
       setLoading(false);
     }
@@ -102,7 +122,7 @@ export function SearchPanel({ cwd, onOpenMatch, onNotify, onFilesMutated, Icon, 
               onChange={(e) => setReplacement(e.target.value)}
               placeholder="Replace with…"
             />
-            <button type="button" className="ide-mini-action" onClick={runReplaceAll} disabled={loading || !query.trim()}>All</button>
+            <button type="button" className="ide-mini-action" title={replaceReady ? 'Replace all results shown' : 'Search first: Replace All works on the results shown for this exact query.'} onClick={runReplaceAll} disabled={loading || !query.trim() || !replaceReady}>All</button>
           </div>
         )}
         <input aria-label="Files to include"

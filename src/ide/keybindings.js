@@ -119,21 +119,43 @@ export function isSafeChord(chord) {
   return /(^|\+)(Ctrl|Alt|Cmd|Mod|Meta)\+/.test(c) || /^(Shift\+)?F([1-9]|1\d|2[0-4])$/.test(c);
 }
 
-/** The chord a keydown event makes, in normalizeChord's form ('' for a lone modifier). */
+const LONE_KEYS = ['Control', 'Shift', 'Alt', 'Meta', 'OS', 'Hyper', 'Super', 'CapsLock', 'Fn', 'FnLock', 'AltGraph', 'Process'];
+const PUNCT_BY_CODE = { Comma: ',', Period: '.', Semicolon: ';', Slash: '/', Backquote: '`', BracketLeft: '[', BracketRight: ']', Backslash: '\\', Quote: "'", Minus: '-', Equal: '=', Space: 'Space' };
+
+/** The key a physical position gives on a US keyboard (KeyW -> W, Digit1 -> 1, Comma -> ','). */
+function keyFromCode(code) {
+  if (/^Key[A-Z]$/.test(code)) return code.slice(3);
+  if (/^Digit[0-9]$/.test(code)) return code.slice(5);
+  return PUNCT_BY_CODE[code] || '';
+}
+
+/** The typed character as a chord key, or '' when the layout gave no usable Latin character. */
+function typedKey(k, macOption) {
+  if (/^[a-z]$/i.test(k)) return k.toUpperCase();
+  if (macOption) return ''; // Option changes digits and punctuation on a Mac (Option+5 is "[" on German): use the key's place
+  if (/^[0-9]$/.test(k)) return k;
+  if (k === ' ') return 'Space';
+  if (PUNCT.has(k)) return k;
+  return '';
+}
+
+/**
+ * The chord a keydown event makes, in normalizeChord's form ('' for a lone modifier).
+ * Letters, digits and punctuation come from the typed key (e.key), so Cmd+Z is undo on AZERTY and
+ * Dvorak too, the same as Monaco's own layout-aware bindings. The key's place (e.code) is used only
+ * when the layout gives no Latin character: Cyrillic or Greek letters, a shifted symbol ("!", "<"),
+ * a dead key, or a character the Mac Option key changed.
+ */
 export function eventChord(e, overridePlatform) {
   if (!e) return '';
   const mac = isMacPlatform(overridePlatform);
   const code = String(e.code || '');
+  const k = String(e.key || '');
+  if (LONE_KEYS.includes(k)) return '';
   let key = '';
-  if (/^Key[A-Z]$/.test(code)) key = code.slice(3);
-  else if (/^Digit[0-9]$/.test(code)) key = code.slice(5);
-  else if (/^Numpad[0-9]$/.test(code)) key = code;
-  else {
-    const k = String(e.key || '');
-    if (['Control', 'Shift', 'Alt', 'Meta', 'OS', 'Hyper', 'Super', 'CapsLock', 'Fn', 'Dead', 'Unidentified', 'Process'].includes(k)) return '';
-    const byCode = { Comma: ',', Period: '.', Semicolon: ';', Slash: '/', Backquote: '`', BracketLeft: '[', BracketRight: ']', Backslash: '\\', Quote: "'", Minus: '-', Equal: '=', Space: 'Space' };
-    key = byCode[code] || normKey(k);
-  }
+  if (/^Numpad[0-9]$/.test(code)) key = code;
+  else if (k.length === 1 || k === 'Dead' || k === 'Unidentified' || !k) key = typedKey(k, mac && !!e.altKey) || keyFromCode(code);
+  else key = normKey(k);
   if (!key) return '';
   const mods = [];
   if (e.ctrlKey) mods.push('Ctrl');
@@ -373,11 +395,14 @@ export function startKeybindings() {
 /** Save a map (compacted to the chords that differ from the defaults) and use it at once. */
 export async function saveKeybindings(map) {
   const compact = compactOverrides(map);
+  const before = { ...overrides };
   setKeybindingOverrides(compact);
   const api = typeof window !== 'undefined' ? window.autobot : null;
   if (api && api.keybindingsSet) {
-    const r = await api.keybindingsSet(compact);
-    if (r && r.ok === false) throw new Error(r.error || 'Could not save the shortcuts.');
+    let r;
+    try { r = await api.keybindingsSet(compact); } catch (err) { setKeybindingOverrides(before); throw err; }
+    // Not saved: put the shortcuts back to the saved map, so what works now is what works after a restart.
+    if (r && r.ok === false) { setKeybindingOverrides(before); throw new Error(r.error || 'Could not save the shortcuts.'); }
   }
   return compact;
 }

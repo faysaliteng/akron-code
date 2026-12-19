@@ -108,11 +108,11 @@ function compareSemver(a, b) {
 
 function getDependenciesStatus({ lspRoot = DEFAULT_LSP_ROOT } = {}) {
   const rgBin = resolveRipgrepBinary();
-  let parcelWatcherOk = false;
-  try {
-    require('@parcel/watcher');
-    parcelWatcherOk = true;
-  } catch (_) {}
+  // The backend the workspace watcher really uses (macOS uses the system's FSEvents through fs.watch by design).
+  let watcherBackend = 'fs.watch';
+  try { watcherBackend = require('./ide/fs-watcher').watcherBackend(); } catch (_) {}
+  const parcelWatcherOk = watcherBackend === 'parcel';
+  const nativeByDesign = !parcelWatcherOk && process.platform === 'darwin';
 
   const rootDir = path.join(__dirname, '..');
   const bundled = [
@@ -121,7 +121,7 @@ function getDependenciesStatus({ lspRoot = DEFAULT_LSP_ROOT } = {}) {
     { id: 'monaco', label: 'Monaco Editor (Offline Workers)', ok: checkModuleResolvable('monaco-editor') || (() => { try { return fs.readdirSync(path.join(rootDir, 'dist', 'assets')).some((f) => /^vendor-monaco-.*\.js$/.test(f)); } catch (_) { return false; } })(), detail: 'Built-in ES workers & IntelliSense' },
     { id: 'xterm', label: 'xterm.js + Search/WebLinks/Serialize', ok: checkModuleResolvable('@xterm/xterm') && checkModuleResolvable('@xterm/addon-search') && checkModuleResolvable('@xterm/addon-web-links') && checkModuleResolvable('@xterm/addon-serialize'), detail: 'Interactive terminal + addons' },
     { id: 'ripgrep', label: 'Ripgrep Search (@vscode/ripgrep)', ok: !!rgBin, detail: rgBin ? rgBin.replace(require('os').homedir(), '~') : 'JS fallback active' },
-    { id: 'watcher', label: 'File Watcher (@parcel/watcher)', ok: parcelWatcherOk, detail: parcelWatcherOk ? 'Native @parcel/watcher active' : 'fs.watch fallback active' },
+    { id: 'watcher', label: 'File Watcher', ok: parcelWatcherOk || nativeByDesign, detail: parcelWatcherOk ? 'Native @parcel/watcher active' : nativeByDesign ? 'macOS FSEvents (fs.watch) active' : 'fs.watch fallback active' },
     { id: 'pty', label: 'PTY Terminal Host', ok: fs.existsSync(path.join(rootDir, 'electron', 'ide', 'pty-worker.js')), detail: process.platform === 'win32' ? 'ConPTY worker' : 'Kernel PTY + worker' },
     { id: 'ssh2', label: 'SSH Host Client (ssh2)', ok: checkModuleResolvable('ssh2'), detail: 'Built-in SSH + PTY transport' },
     { id: 'browser-bot', label: 'Akron Browser Bot Extension', ok: fs.existsSync(path.join(rootDir, 'resources', 'akron-browser-bot', 'manifest.json')), detail: 'Bundled extension + 8766 bridge' },

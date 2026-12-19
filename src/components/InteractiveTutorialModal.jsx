@@ -173,7 +173,15 @@ export function InteractiveTutorialModal({
   }, [initialTab]);
 
   useEffect(() => {
-    const onKey = (e) => { if (e.key === 'Escape') onClose && onClose(); };
+    // Hunt 59: Escape belongs to the innermost dialog. A prompt or confirm opened above the tutorial handles
+    // its own Escape (defaultPrevented / another modal holds focus); only then does the tutorial close.
+    const onKey = (e) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return;
+      const t = e.target && e.target.closest ? e.target : null;
+      const modal = t ? t.closest('[aria-modal="true"]') : null;
+      if (modal && !modal.classList.contains('tutorial-overlay')) return;
+      if (onClose) onClose();
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
