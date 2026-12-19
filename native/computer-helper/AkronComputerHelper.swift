@@ -1,0 +1,620 @@
+// akron-computer-helper — the native hands of Akron Code's Computer Use on macOS.
+//
+// A small long-lived process that the app starts once (electron/computer-helper.js)
+// and talks to over stdin/stdout, one JSON object per line:
+//
+//   request:  {"id": 7, "cmd": "click", "x": 410, "y": 220, "button": "left", "clicks": 1}
+//   response: {"id": 7, "ok": true, ...}            or {"id": 7, "ok": false, "code": "...", "error": "..."}
+//
+// It replaces the per-action `osascript` (JXA) round trip: no script file, no new
+// process per click, and direct access to the APIs JXA cannot reach well:
+//   - Accessibility: the whole tree of every window, read with one IPC per node
+//     (AXUIElementCopyMultipleAttributeValues), a time budget instead of a node cap,
+//     paged results, and AXPress on the control itself (no pixel maths).
+//   - Keyboard: characters are mapped to key codes through the CURRENT input source
+//     (TISCopyCurrentKeyboardLayoutInputSource + UCKeyTranslate), so typing works on
+//     AZERTY, QWERTZ, Dvorak... Characters with no key are sent as Unicode.
+//   - Mouse: CGEventPost at a human pace, flags always cleared (never a Shift-click).
+//
+// The app falls back to the JXA path when this binary is missing or fails.
+// It exits when stdin closes, so it never outlives the app.
+//
+// Build: scripts/build-computer-helper.sh  (swiftc, universal, ad-hoc signed)
+import AppKit
+import ApplicationServices
+import Carbon.HIToolbox
+import Foundation
+
+let HELPER_VERSION = "1.0.0"
+
+// MARK: - Output
+
+struct HelperError: Error { let code: String; let message: String }
+func bad(_ code: String, _ message: String) -> HelperError { HelperError(code: code, message: message) }
+
+func send(_ obj: [String: Any]) {
+    let data = (try? JSONSerialization.data(withJSONObject: obj, options: [])) ?? Data("{\"ok\":false,\"code\":\"encode\"}".utf8)
+    FileHandle.standardOutput.write(data)
+    FileHandle.standardOutput.write(Data("\n".utf8))
+}
+
+func sleepMs(_ ms: Double) { if ms > 0 { usleep(useconds_t(ms * 1000)) } }
+func num(_ v: Any?, _ d: Double = 0) -> Double {
+    if let n = v as? NSNumber { return n.doubleValue }
+    if let s = v as? String, let n = Double(s) { return n }
+    return d
+}
+func text(_ v: Any?) -> String { (v as? String) ?? (v.map { "\($0)" } ?? "") }
+
+// MARK: - Mouse
+
+let src = CGEventSource(stateID: .hidSystemState)
+
+func mouseButton(_ s: String) -> CGMouseButton {
+    switch s.lowercased() { case "right", "2": return .right; case "middle", "3": return .center; default: return .left }
+}
+func mouseTypes(_ b: CGMouseButton) -> (down: CGEventType, up: CGEventType, drag: CGEventType) {
+    switch b {
+    case .right: return (.rightMouseDown, .rightMouseUp, .rightMouseDragged)
+    case .center: return (.otherMouseDown, .otherMouseUp, .otherMouseDragged)
+    default: return (.leftMouseDown, .leftMouseUp, .leftMouseDragged)
+    }
+}
+func postMouse(_ type: CGEventType, _ p: CGPoint, _ b: CGMouseButton, clicks: Int64 = 0) {
+    guard let e = CGEvent(mouseEventSource: src, mouseType: type, mouseCursorPosition: p, mouseButton: b) else { return }
+    e.flags = [] // never inherit a latched Shift/Cmd: that would be a Shift-click
+    if clicks > 0 { e.setIntegerValueField(.mouseEventClickState, value: clicks) }
+    e.post(tap: .cghidEventTap)
+}
+func glide(_ req: [String: Any]) {
+    guard let path = req["path"] as? [[Any]] else { return }
+    for pt in path.prefix(40) where pt.count >= 2 {
+        postMouse(.mouseMoved, CGPoint(x: num(pt[0]), y: num(pt[1])), .left)
+        sleepMs(11)
+    }
+}
+func clickAt(_ p: CGPoint, button: CGMouseButton, clicks: Int) {
+    let t = mouseTypes(button)
+    // Like a person: arrive on the target, settle, press ~50 ms, release.
+    postMouse(.mouseMoved, p, .left)
+    sleepMs(30)
+    let n = max(1, min(clicks, 3))
+    for c in 1...n {
+        postMouse(t.down, p, button, clicks: Int64(c))
+        sleepMs(c == n && n == 1 ? 50 : 30)
+        postMouse(t.up, p, button, clicks: Int64(c))
+        if c < n { sleepMs(30) }
+    }
+}
+func point(_ req: [String: Any], _ kx: String = "x", _ ky: String = "y") -> CGPoint {
+    CGPoint(x: num(req[kx]).rounded(), y: num(req[ky]).rounded())
+}
+
+// MARK: - Keyboard layout (any layout, not a US table)
+
+struct Stroke { let code: CGKeyCode; let flags: CGEventFlags }
+var layoutId = ""
+var layoutMap: [String: Stroke] = [:]
+
+func inputSourceString(_ src: TISInputSource, _ key: CFString) -> String {
+    guard let p = TISGetInputSourceProperty(src, key) else { return "" }
+    return Unmanaged<CFString>.fromOpaque(p).takeUnretainedValue() as String
+}
+func layoutData(_ src: TISInputSource) -> Data? {
+    guard let p = TISGetInputSourceProperty(src, kTISPropertyUnicodeKeyLayoutData) else { return nil }
+    return Unmanaged<CFData>.fromOpaque(p).takeUnretainedValue() as Data
+}
+
+// Keypad keys type digits too, but some apps treat them differently: use them
+// only for characters the main block cannot produce.
+let KEYPAD: Set<Int> = [65, 67, 69, 71, 75, 76, 78, 81, 82, 83, 84, 85, 86, 87, 88, 89, 91, 92]
+
+func buildLayoutMap(_ data: Data) -> [String: Stroke] {
+    var map: [String: Stroke] = [:]
+    let kbType = UInt32(LMGetKbdType())
+    // UCKeyTranslate takes the Carbon modifier bits shifted right by 8.
+    let mods: [(UInt32, CGEventFlags)] = [
+        (0, []),
+        (UInt32(shiftKey >> 8) & 0xFF, .maskShift),
+        (UInt32(optionKey >> 8) & 0xFF, .maskAlternate),
+        (UInt32((shiftKey | optionKey) >> 8) & 0xFF, [.maskShift, .maskAlternate]),
+    ]
+    data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
+        guard let base = raw.baseAddress else { return }
+        let layout = base.assumingMemoryBound(to: UCKeyboardLayout.self)
+        for keypadRound in [false, true] {
+            for (modState, flags) in mods {
+                for code in 0..<128 where KEYPAD.contains(code) == keypadRound {
+                    var dead: UInt32 = 0
+                    var len = 0
+                    var chars = [UniChar](repeating: 0, count: 8)
+                    let st = UCKeyTranslate(layout, UInt16(code), UInt16(kUCKeyActionDown), modState, kbType,
+                                            0, &dead, chars.count, &len, &chars)
+                    // A dead key types nothing on its own (it waits for the next key): skip it.
+                    if st != noErr || dead != 0 || len == 0 { continue }
+                    let s = String(utf16CodeUnits: chars, count: len)
+                    if s.unicodeScalars.contains(where: { $0.value < 0x20 || $0.value == 0x7F }) { continue }
+                    if map[s] == nil { map[s] = Stroke(code: CGKeyCode(code), flags: flags) }
+                }
+            }
+        }
+    }
+    map["\n"] = Stroke(code: 36, flags: [])
+    map["\r"] = Stroke(code: 36, flags: [])
+    map["\t"] = Stroke(code: 48, flags: [])
+    return map
+}
+
+/** Re-reads the layout only when the user switched input source. */
+func refreshLayout() {
+    var srcRef = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue()
+    if srcRef == nil || layoutData(srcRef!) == nil { srcRef = TISCopyCurrentASCIICapableKeyboardLayoutInputSource()?.takeRetainedValue() }
+    guard let s = srcRef else { return }
+    let id = inputSourceString(s, kTISPropertyInputSourceID)
+    if id == layoutId && !layoutMap.isEmpty { return }
+    guard let data = layoutData(s) else { return }
+    layoutMap = buildLayoutMap(data)
+    layoutId = id
+}
+
+func postKey(_ code: CGKeyCode, down: Bool, flags: CGEventFlags, unicode: String?) {
+    guard let e = CGEvent(keyboardEventSource: src, virtualKey: code, keyDown: down) else { return }
+    e.flags = flags // set outright: a null-flag event would copy the session's modifiers
+    if let u = unicode, !u.isEmpty {
+        var utf16 = Array(u.utf16)
+        e.keyboardSetUnicodeString(stringLength: utf16.count, unicodeString: &utf16)
+    }
+    e.post(tap: .cghidEventTap)
+}
+let MOD_CODES: [(CGEventFlags, CGKeyCode)] = [(.maskCommand, 55), (.maskShift, 56), (.maskAlternate, 58), (.maskControl, 59)]
+func releaseModifiers(_ flags: CGEventFlags) {
+    for (f, code) in MOD_CODES where flags.contains(f) { postKey(code, down: false, flags: [], unicode: nil) }
+}
+
+func typeText(_ s: String, keyDelay: Double) -> [String: Any] {
+    refreshLayout()
+    var mapped = 0, unicodeOnly = 0
+    var used: CGEventFlags = []
+    for ch in s {
+        let str = String(ch)
+        if let k = layoutMap[str] {
+            mapped += 1
+            used.formUnion(k.flags)
+            let u: String? = (str == "\n" || str == "\r") ? "\r" : str
+            postKey(k.code, down: true, flags: k.flags, unicode: u)
+            sleepMs(12) // a real key is held briefly; instant down/up pairs were dropped
+            postKey(k.code, down: false, flags: k.flags, unicode: u)
+        } else {
+            // No key on this layout (emoji, CJK, a dead-key accent): send the text itself.
+            unicodeOnly += 1
+            postKey(0, down: true, flags: [], unicode: str)
+            sleepMs(12)
+            postKey(0, down: false, flags: [], unicode: str)
+        }
+        sleepMs(keyDelay) // human pace: at 6 ms apart Calculator lost random keys
+    }
+    releaseModifiers(used)
+    return ["ok": true, "typed": s.count, "mapped": mapped, "unicodeOnly": unicodeOnly, "layout": layoutId]
+}
+
+let NAMED: [String: CGKeyCode] = [
+    "return": 36, "enter": 36, "tab": 48, "space": 49, "delete": 51, "backspace": 51, "escape": 53, "esc": 53,
+    "capslock": 57, "left": 123, "right": 124, "down": 125, "up": 126, "home": 115, "end": 119,
+    "pageup": 116, "pagedown": 121, "forwarddelete": 117, "help": 114,
+    "f1": 122, "f2": 120, "f3": 99, "f4": 118, "f5": 96, "f6": 97, "f7": 98, "f8": 100,
+    "f9": 101, "f10": 109, "f11": 103, "f12": 111, "f13": 105, "f14": 107, "f15": 113,
+    "cmd": 55, "command": 55, "meta": 55, "shift": 56, "alt": 58, "option": 58, "ctrl": 59, "control": 59,
+]
+
+func pressCombo(_ combo: String, holdMs: Double) throws -> [String: Any] {
+    refreshLayout()
+    var flags: CGEventFlags = []
+    var main = ""
+    let parts = combo.lowercased().split(separator: "+").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    for p in parts {
+        switch p {
+        case "cmd", "command", "meta": flags.insert(.maskCommand)
+        case "shift": flags.insert(.maskShift)
+        case "alt", "option": flags.insert(.maskAlternate)
+        case "ctrl", "control": flags.insert(.maskControl)
+        default: main = p
+        }
+    }
+    if main.isEmpty { main = parts.last ?? "return" }
+    var code: CGKeyCode
+    var unicode: String? = nil
+    if let c = NAMED[main] {
+        code = c
+    } else if main.count == 1, let k = layoutMap[main] ?? layoutMap[main.uppercased()] {
+        // The key that types this character on the CURRENT layout (cmd+z on AZERTY is
+        // not US "z"), with the modifiers that layout needs for it ("?" is Shift+/ on US).
+        // No Unicode override: the system translates the key itself, so shift+a is "A".
+        code = k.code
+        flags.formUnion(k.flags)
+    } else if main.count == 1 {
+        code = 0
+        unicode = main
+    } else {
+        throw bad("bad_request", "unknown key: \(main)")
+    }
+    postKey(code, down: true, flags: flags, unicode: unicode)
+    sleepMs(holdMs > 0 ? min(holdMs, 10000) : 12)
+    postKey(code, down: false, flags: flags, unicode: unicode)
+    releaseModifiers(flags)
+    return ["ok": true, "code": Int(code), "layout": layoutId]
+}
+
+// MARK: - Apps
+
+func runningApp(_ q: String) -> NSRunningApplication? {
+    let want = q.trimmingCharacters(in: .whitespaces)
+    if want.isEmpty { return NSWorkspace.shared.frontmostApplication }
+    if let pid = Int32(want), let ra = NSRunningApplication(processIdentifier: pid) { return ra }
+    let apps = NSWorkspace.shared.runningApplications.filter { !$0.isTerminated }
+    let lower = want.lowercased().replacingOccurrences(of: ".app", with: "")
+    if let hit = apps.first(where: { $0.bundleIdentifier?.lowercased() == want.lowercased() }) { return hit }
+    let regular = apps.filter { $0.activationPolicy == .regular }
+    if let hit = regular.first(where: { ($0.localizedName ?? "").lowercased() == lower }) { return hit }
+    if let hit = apps.first(where: { ($0.localizedName ?? "").lowercased() == lower }) { return hit }
+    return regular.first(where: { ($0.localizedName ?? "").lowercased().contains(lower) })
+}
+func appInfo(_ ra: NSRunningApplication?) -> [String: Any] {
+    guard let ra = ra else { return [:] }
+    return ["name": ra.localizedName ?? "", "bundleId": ra.bundleIdentifier ?? "", "pid": Int(ra.processIdentifier)]
+}
+
+// MARK: - Accessibility
+
+func axApp(_ ra: NSRunningApplication) -> AXUIElement {
+    let el = AXUIElementCreateApplication(ra.processIdentifier)
+    AXUIElementSetMessagingTimeout(el, 1.5) // a hung app must not hang the helper
+    // Electron/Chromium only builds the web accessibility tree when asked.
+    AXUIElementSetAttributeValue(el, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+    return el
+}
+func axAttr(_ el: AXUIElement, _ name: String) -> AnyObject? {
+    var v: AnyObject?
+    return AXUIElementCopyAttributeValue(el, name as CFString, &v) == .success ? v : nil
+}
+func axString(_ v: AnyObject?) -> String {
+    if let s = v as? String { return s }
+    if let n = v as? NSNumber { return n.stringValue }
+    if let a = v as? NSAttributedString { return a.string }
+    return ""
+}
+
+let NODE_ATTRS: [String] = [
+    kAXRoleAttribute, kAXSubroleAttribute, kAXTitleAttribute, kAXDescriptionAttribute, kAXValueAttribute,
+    "AXIdentifier", kAXHelpAttribute, "AXPlaceholderValue", kAXPositionAttribute, kAXSizeAttribute,
+    kAXChildrenAttribute, kAXEnabledAttribute,
+]
+
+struct AXNode {
+    let el: AXUIElement
+    let role: String, subrole: String, title: String, desc: String, value: String
+    let ident: String, help: String, placeholder: String
+    let frame: CGRect?
+    let enabled: Bool
+    let children: [AXUIElement]
+}
+
+/** All the attributes a decision needs in ONE IPC round trip (JXA paid one Apple Event per attribute). */
+func readNode(_ el: AXUIElement) -> AXNode {
+    var raw: CFArray?
+    var vals: [AnyObject?] = Array(repeating: nil, count: NODE_ATTRS.count)
+    if AXUIElementCopyMultipleAttributeValues(el, NODE_ATTRS as CFArray, AXCopyMultipleAttributeOptions(rawValue: 0), &raw) == .success,
+       let arr = raw as [AnyObject]? {
+        for (i, v) in arr.enumerated() where i < vals.count {
+            if CFGetTypeID(v) == AXValueGetTypeID(), AXValueGetType(v as! AXValue) == .axError { continue }
+            if v is NSNull { continue }
+            vals[i] = v
+        }
+    }
+    var frame: CGRect? = nil
+    if let pv = vals[8], let sv = vals[9], CFGetTypeID(pv) == AXValueGetTypeID(), CFGetTypeID(sv) == AXValueGetTypeID() {
+        var p = CGPoint.zero, s = CGSize.zero
+        AXValueGetValue(pv as! AXValue, .cgPoint, &p)
+        AXValueGetValue(sv as! AXValue, .cgSize, &s)
+        frame = CGRect(origin: p, size: s)
+    }
+    return AXNode(el: el, role: axString(vals[0]), subrole: axString(vals[1]), title: axString(vals[2]), desc: axString(vals[3]),
+                  value: String(axString(vals[4]).prefix(200)), ident: axString(vals[5]), help: axString(vals[6]),
+                  placeholder: axString(vals[7]), frame: frame, enabled: (vals[11] as? Bool) ?? true,
+                  children: (vals[10] as? [AXUIElement]) ?? [])
+}
+
+struct AXQuery {
+    let q: String, role: String
+    let includeMenus: Bool
+    func roleMatches(_ n: AXNode) -> Bool {
+        if role.isEmpty { return true }
+        let r = role.lowercased().replacingOccurrences(of: "ax", with: "", options: .anchored)
+        return n.role.lowercased().contains(r) || n.subrole.lowercased().contains(r)
+    }
+    func fields(_ n: AXNode) -> [String] { [n.title, n.desc, n.value, n.ident, n.help, n.placeholder] }
+    func textMatches(_ n: AXNode) -> Bool {
+        q.isEmpty || fields(n).contains { $0.lowercased().contains(q) }
+    }
+    func exact(_ n: AXNode) -> Bool {
+        !q.isEmpty && fields(n).contains { $0.trimmingCharacters(in: .whitespaces).lowercased() == q }
+    }
+}
+
+struct WalkResult { var matches: [AXNode] = []; var inspected = 0; var timedOut = false; var exhausted = false }
+
+/**
+ * Breadth-first over every window of the app (not only the first), bounded by a
+ * time budget instead of the old 400-node / 60-children caps, so a control past
+ * the first few hundred elements is reachable. Stops early once `want` matches are in.
+ */
+func walk(_ app: AXUIElement, _ query: AXQuery, want: Int, budgetMs: Double, stopOnExact: Bool = false) -> WalkResult {
+    var res = WalkResult()
+    let deadline = Date().addingTimeInterval(budgetMs / 1000)
+    var queue: [AXUIElement] = []
+    var head = 0
+    if let wins = axAttr(app, kAXWindowsAttribute) as? [AXUIElement] { queue.append(contentsOf: wins) }
+    if query.includeMenus, let mb = axAttr(app, kAXMenuBarAttribute) { queue.append(mb as! AXUIElement) }
+    if queue.isEmpty { queue.append(contentsOf: (axAttr(app, kAXChildrenAttribute) as? [AXUIElement]) ?? []) }
+    while head < queue.count {
+        if res.matches.count >= want { return res }
+        if res.inspected >= 60000 || Date() > deadline { res.timedOut = true; return res }
+        let el = queue[head]; head += 1
+        res.inspected += 1
+        let n = readNode(el)
+        if !query.includeMenus && (n.role == "AXMenuBar" || n.role == "AXMenu") { continue }
+        queue.append(contentsOf: n.children.prefix(4000))
+        if head > 4096 { queue.removeFirst(head); head = 0 } // keep memory flat on huge trees
+        guard let fr = n.frame, fr.width > 0, fr.height > 0 else { continue }
+        if query.roleMatches(n) && query.textMatches(n) {
+            res.matches.append(n)
+            if stopOnExact && query.exact(n) { return res } // the exact control: no need to read the rest
+        }
+    }
+    res.exhausted = true
+    return res
+}
+
+func describe(_ n: AXNode) -> [String: Any] {
+    let fr = n.frame ?? .zero
+    let x = Int(fr.minX.rounded()), y = Int(fr.minY.rounded()), w = Int(fr.width.rounded()), h = Int(fr.height.rounded())
+    var d: [String: Any] = [
+        "role": n.role, "title": n.title.isEmpty ? n.desc : n.title, "value": String(n.value.prefix(80)),
+        "x": x, "y": y, "width": w, "height": h, "centerX": x + w / 2, "centerY": y + h / 2,
+    ]
+    if !n.subrole.isEmpty { d["subrole"] = n.subrole }
+    if !n.desc.isEmpty { d["description"] = n.desc }
+    if !n.ident.isEmpty { d["identifier"] = n.ident }
+    if !n.help.isEmpty { d["help"] = String(n.help.prefix(120)) }
+    if !n.placeholder.isEmpty { d["placeholder"] = n.placeholder }
+    if !n.enabled { d["enabled"] = false }
+    return d
+}
+
+func targetApp(_ req: [String: Any]) throws -> NSRunningApplication {
+    let name = text(req["app"])
+    guard let ra = runningApp(name) else { throw bad("not_running", "app not running: \(name)") }
+    return ra
+}
+func requireTrust() throws {
+    if !AXIsProcessTrusted() { throw bad("not_trusted", "Akron Code is not trusted for Accessibility (System Settings › Privacy & Security › Accessibility).") }
+}
+func makeQuery(_ req: [String: Any]) -> AXQuery {
+    let role = text(req["role"]).trimmingCharacters(in: .whitespaces)
+    return AXQuery(q: text(req["query"]).trimmingCharacters(in: .whitespaces).lowercased(), role: role,
+                   includeMenus: (req["includeMenus"] as? Bool) ?? role.lowercased().contains("menu"))
+}
+
+func axFind(_ req: [String: Any]) throws -> [String: Any] {
+    try requireTrust()
+    let ra = try targetApp(req)
+    let started = Date()
+    let max = Int(min(500, Swift.max(1, num(req["max"], 40))))
+    let offset = Int(Swift.max(0, num(req["offset"], 0)))
+    let budget = min(15000, Swift.max(200, num(req["budgetMs"], 3000)))
+    let r = walk(axApp(ra), makeQuery(req), want: offset + max + 1, budgetMs: budget)
+    let page = Array(r.matches.dropFirst(offset).prefix(max))
+    let more = r.matches.count > offset + max || (!r.exhausted && r.timedOut)
+    var out: [String: Any] = [
+        "ok": true, "items": page.map(describe), "inspected": r.inspected, "timedOut": r.timedOut,
+        "truncated": more, "elapsedMs": Int(Date().timeIntervalSince(started) * 1000), "app": appInfo(ra),
+    ]
+    if more { out["nextOffset"] = offset + page.count }
+    return out
+}
+
+let PRESS_ACTIONS = ["AXPress", "AXConfirm", "AXPick", "AXOpen"]
+
+/**
+ * ax_click: press the control through Accessibility first (AXPress needs no
+ * pixel maths, no frontmost window and cannot miss); a pixel click at its centre
+ * only when the element offers no press action. The result says which path ran.
+ */
+func axPress(_ req: [String: Any]) throws -> [String: Any] {
+    try requireTrust()
+    let ra = try targetApp(req)
+    let query = makeQuery(req)
+    let nth = Int(Swift.max(0, num(req["nth"], 0)))
+    let budget = min(15000, Swift.max(200, num(req["budgetMs"], 4000)))
+    let r = walk(axApp(ra), query, want: 400, budgetMs: budget, stopOnExact: nth == 0)
+    let exact = r.matches.filter { query.exact($0) }
+    let pool = exact.isEmpty ? r.matches : exact
+    guard nth < pool.count else {
+        throw bad("not_found", "No control named \"\(text(req["query"]).isEmpty ? text(req["role"]) : text(req["query"]))\" in \(ra.localizedName ?? "the app") (\(r.inspected) elements read\(r.timedOut ? ", time budget reached" : "")).")
+    }
+    let n = pool[nth]
+    let wantDouble = (req["double"] as? Bool) ?? false
+    var actions: [String] = []
+    var names: CFArray?
+    if AXUIElementCopyActionNames(n.el, &names) == .success, let list = names as? [String] { actions = list }
+    if !wantDouble, let action = PRESS_ACTIONS.first(where: { actions.contains($0) }) {
+        let err = AXUIElementPerformAction(n.el, action as CFString)
+        if err == .success {
+            return ["ok": true, "via": "ax-press", "action": action, "item": describe(n), "matches": r.matches.count, "app": appInfo(ra)]
+        }
+    }
+    if (req["allowPixel"] as? Bool) == false {
+        throw bad("no_action", "The control offers no press action (actions: \(actions.joined(separator: ", ")))")
+    }
+    guard let fr = n.frame, fr.width > 0, fr.height > 0 else { throw bad("no_frame", "The control has no on-screen frame to click.") }
+    if NSWorkspace.shared.frontmostApplication?.processIdentifier != ra.processIdentifier {
+        ra.activate(options: [.activateAllWindows]); sleepMs(300)
+    }
+    clickAt(CGPoint(x: fr.midX.rounded(), y: fr.midY.rounded()), button: .left, clicks: wantDouble ? 2 : 1)
+    return ["ok": true, "via": "pixel", "actions": actions, "item": describe(n), "matches": r.matches.count, "app": appInfo(ra)]
+}
+
+/** FNV-1a: lets the app compare a field's text before/after without receiving it. */
+func fnv(_ s: String) -> String {
+    var h: UInt64 = 0xcbf29ce484222325
+    for b in s.utf8 { h ^= UInt64(b); h = h &* 0x100000001b3 }
+    return String(h, radix: 16)
+}
+
+/** A cheap "did anything change?" signal for see → act → check: focus, window, field value. */
+func signal(_ req: [String: Any]) -> [String: Any] {
+    let front = NSWorkspace.shared.frontmostApplication
+    var out: [String: Any] = ["ok": true, "front": appInfo(front)]
+    guard AXIsProcessTrusted() else { out["trusted"] = false; return out }
+    let ra = text(req["app"]).isEmpty ? front : runningApp(text(req["app"]))
+    if let ra = ra {
+        let app = axApp(ra)
+        if let w = axAttr(app, kAXFocusedWindowAttribute) {
+            let win = w as! AXUIElement
+            out["window"] = axString(axAttr(win, kAXTitleAttribute))
+        }
+        out["windows"] = (axAttr(app, kAXWindowsAttribute) as? [AXUIElement])?.count ?? 0
+        if let f = axAttr(app, kAXFocusedUIElementAttribute) {
+            let el = f as! AXUIElement
+            let n = readNode(el)
+            let full = axString(axAttr(el, kAXValueAttribute))
+            out["focused"] = ["role": n.role, "title": n.title.isEmpty ? n.desc : n.title, "valueHash": fnv(full), "valueLen": full.count]
+            if let sel = axAttr(el, kAXSelectedTextRangeAttribute), CFGetTypeID(sel) == AXValueGetTypeID() {
+                var range = CFRange(location: 0, length: 0)
+                if AXValueGetValue(sel as! AXValue, .cfRange, &range) { out["selection"] = [range.location, range.length] }
+            }
+        }
+    }
+    return out
+}
+
+// MARK: - Dispatch
+
+func handle(_ req: [String: Any]) throws -> [String: Any] {
+    let cmd = text(req["cmd"])
+    switch cmd {
+    case "ping":
+        refreshLayout()
+        return ["ok": true, "version": HELPER_VERSION, "trusted": AXIsProcessTrusted(), "layout": layoutId, "pid": Int(getpid())]
+    case "trusted":
+        return ["ok": true, "trusted": AXIsProcessTrusted()]
+    case "front":
+        return ["ok": true, "front": appInfo(NSWorkspace.shared.frontmostApplication)]
+    case "activate":
+        guard let ra = runningApp(text(req["app"])), !text(req["app"]).isEmpty else { throw bad("not_running", "app not running: \(text(req["app"]))") }
+        if NSWorkspace.shared.frontmostApplication?.processIdentifier != ra.processIdentifier {
+            ra.unhide()
+            ra.activate(options: [.activateAllWindows])
+            // macOS may refuse activation from a background process; report it so
+            // the app can fall back to LaunchServices (`open -b`).
+            var waited = 0.0
+            while waited < 600 && NSWorkspace.shared.frontmostApplication?.processIdentifier != ra.processIdentifier { sleepMs(50); waited += 50 }
+        }
+        let isFront = NSWorkspace.shared.frontmostApplication?.processIdentifier == ra.processIdentifier
+        if !isFront { throw bad("not_front", "\(ra.localizedName ?? "The app") did not come to the front") }
+        return ["ok": true, "front": appInfo(ra)]
+    case "move":
+        glide(req)
+        postMouse(.mouseMoved, point(req), .left)
+        return ["ok": true]
+    case "click":
+        glide(req)
+        clickAt(point(req), button: mouseButton(text(req["button"])), clicks: Int(num(req["clicks"], 1)))
+        return ["ok": true]
+    case "down", "up":
+        let b = mouseButton(text(req["button"]))
+        let t = mouseTypes(b)
+        postMouse(cmd == "down" ? t.down : t.up, point(req), b, clicks: 1)
+        return ["ok": true]
+    case "drag":
+        let b = mouseButton(text(req["button"]))
+        let t = mouseTypes(b)
+        let p1 = point(req), p2 = point(req, "x2", "y2")
+        glide(req)
+        postMouse(.mouseMoved, p1, .left)
+        postMouse(t.down, p1, b, clicks: 1)
+        sleepMs(25)
+        let steps = 12
+        for i in 1...steps {
+            let k = 1 - pow(1 - Double(i) / Double(steps), 3) // ease-out like a hand
+            postMouse(t.drag, CGPoint(x: (p1.x + (p2.x - p1.x) * k).rounded(), y: (p1.y + (p2.y - p1.y) * k).rounded()), b, clicks: 1)
+            sleepMs(12)
+        }
+        postMouse(t.up, p2, b, clicks: 1)
+        return ["ok": true]
+    case "scroll":
+        guard let e = CGEvent(scrollWheelEvent2Source: src, units: .line, wheelCount: 2,
+                              wheel1: Int32(num(req["dy"])), wheel2: Int32(num(req["dx"])), wheel3: 0) else { throw bad("event", "could not create scroll event") }
+        e.flags = []
+        e.post(tap: .cghidEventTap)
+        return ["ok": true]
+    case "type":
+        return typeText(text(req["text"]), keyDelay: min(200, Swift.max(0, num(req["keyDelayMs"], 30))))
+    case "key":
+        return try pressCombo(text(req["combo"]), holdMs: num(req["holdMs"], 0))
+    case "keymap":
+        // Read-only: which key (and modifiers) types each character. `layout` reads a
+        // named installed layout without switching the user's input source.
+        var table = layoutMap
+        var id = layoutId
+        if !text(req["layout"]).isEmpty {
+            let filter = [kTISPropertyInputSourceID as String: text(req["layout"])] as CFDictionary
+            guard let list = TISCreateInputSourceList(filter, true)?.takeRetainedValue() as? [TISInputSource],
+                  let src = list.first, let data = layoutData(src) else { throw bad("not_found", "no keyboard layout \(text(req["layout"]))") }
+            table = buildLayoutMap(data)
+            id = text(req["layout"])
+        } else {
+            refreshLayout()
+            table = layoutMap
+            id = layoutId
+        }
+        var m: [String: Any] = [:]
+        for ch in text(req["chars"]) {
+            if let k = table[String(ch)] {
+                m[String(ch)] = [Int(k.code), (k.flags.contains(.maskShift) ? 1 : 0) | (k.flags.contains(.maskAlternate) ? 2 : 0)]
+            }
+        }
+        return ["ok": true, "layout": id, "size": table.count, "map": m]
+    case "ax_find":
+        return try axFind(req)
+    case "ax_press":
+        return try axPress(req)
+    case "signal":
+        return signal(req)
+    default:
+        throw bad("unknown_cmd", "unknown command: \(cmd)")
+    }
+}
+
+// MARK: - Main loop
+
+if CommandLine.arguments.contains("--version") { print(HELPER_VERSION); exit(0) }
+setvbuf(stdout, nil, _IOLBF, 0)
+while let line = readLine(strippingNewline: true) {
+    if line.trimmingCharacters(in: .whitespaces).isEmpty { continue }
+    guard let data = line.data(using: .utf8),
+          let req = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+        send(["ok": false, "code": "bad_json", "error": "request is not a JSON object"])
+        continue
+    }
+    var res: [String: Any]
+    do {
+        res = try autoreleasepool { try handle(req) }
+    } catch let e as HelperError {
+        res = ["ok": false, "code": e.code, "error": e.message]
+    } catch {
+        res = ["ok": false, "code": "error", "error": "\(error)"]
+    }
+    res["id"] = req["id"] ?? NSNull()
+    send(res)
+}
+exit(0)

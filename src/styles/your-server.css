@@ -1,0 +1,38 @@
+/* ---------- "Your server" (roadmap Phase 7): Run on server button + Settings card ---------- */
+.run-on-server { position: relative; display: inline-flex; align-items: center; }
+.run-on-server-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 24px; height: 24px; padding: 0; border-radius: 999px; border: 1px solid transparent;
+  background: none; color: var(--text-400); cursor: pointer;
+  transition: background .12s ease, color .12s ease, border-color .12s ease;
+}
+.run-on-server-btn:hover { background: var(--bg-300); color: var(--text-100); }
+.run-on-server-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.run-on-server-btn.on { color: var(--accent-text); border-color: var(--border); background: var(--bg-200); }
+.run-on-server-btn:disabled { opacity: .5; cursor: default; }
+.run-on-server-note {
+  position: absolute; bottom: calc(100% + 6px); right: 0; white-space: nowrap; font-size: 12px;
+  padding: 4px 8px; border-radius: 6px; background: var(--bg-200); color: var(--text-200); border: 1px solid var(--border);
+}
+.run-on-server-note.error { color: #f87171; }
+.run-on-server-pop {
+  position: absolute; bottom: calc(100% + 8px); right: 0; z-index: 30; width: min(300px, calc(100vw - 32px));
+  display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 10px;
+  background: var(--bg-100); border: 1px solid var(--border); box-shadow: 0 8px 28px rgba(0, 0, 0, .28);
+}
+.run-on-server-pop label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-300); }
+.run-on-server-pop input, .run-on-server-pop select { width: 100%; box-sizing: border-box; }
+.run-on-server-title { font-size: 13px; font-weight: 600; color: var(--text-100); }
+
+.your-server h4 { margin: 16px 0 6px; font-size: 13px; color: var(--text-200); }
+.your-server-fp { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
+.your-server-qr { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.your-server-qr img { background: #fff; padding: 6px; border-radius: 8px; image-rendering: pixelated; flex: none; }
+.your-server-qr .muted { flex: 1 1 180px; min-width: 0; font-size: 12px; }
+.your-server-fp-code { display: block; word-break: break-all; font-size: 12px; padding: 6px 8px; border-radius: 6px; background: var(--bg-200); }
+.your-server-pick { display: flex; flex-direction: column; gap: 6px; margin: 6px 0; }
+.your-server-check { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.your-server-badge { font-size: 11px; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--border); color: var(--accent-text); }
+.your-server-warn { color: #f59e0b; }
+.your-server-join { margin-top: 8px; }
+.your-server-join summary { cursor: pointer; font-size: 13px; color: var(--text-300); }

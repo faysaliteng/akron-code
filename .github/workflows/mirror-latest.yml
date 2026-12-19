@@ -1,0 +1,37 @@
+# Copies the release akroncode.dev serves onto this repository's GitHub Releases, so copies
+# of Akron Code installed before 1.7.6 (which check this repository for updates) can update.
+# From 1.7.6 on, the app updates from akroncode.dev directly.
+name: Mirror latest release from akroncode.dev
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 */6 * * *'
+permissions:
+  contents: write
+concurrency:
+  group: mirror
+  cancel-in-progress: false
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Mirror
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          json=$(curl -fsS https://akroncode.dev/api/releases/latest)
+          tag=$(echo "$json" | jq -r .tag_name)
+          echo "akroncode.dev serves $tag"
+          if gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo "already mirrored"; exit 0; fi
+          mkdir -p dl && cd dl
+          # What older updaters need: mac zip/dmg, Windows setup, Linux AppImage, update manifests, checksums.
+          echo "$json" | jq -r '.assets[] | select(.name | test("(\\.zip|\\.dmg|-win-setup-(x64|arm64)\\.exe|\\.AppImage|^latest.*\\.yml|^SHA256SUMS\\.txt)$")) | .browser_download_url' > urls.txt
+          cat urls.txt
+          while read -r u; do curl -fsSL --retry 3 -o "$(basename "$u")" "$u"; done < urls.txt
+          rm urls.txt
+          sha256sum --ignore-missing -c SHA256SUMS.txt
+          notes=$(echo "$json" | jq -r .body)
+          printf '%s\n\nDownloads and updates: https://akroncode.dev/download\n' "$notes" > ../notes.md
+          gh release create "$tag" -R "$GITHUB_REPOSITORY" --title "Akron Code ${tag#v}" --notes-file ../notes.md --latest ./*

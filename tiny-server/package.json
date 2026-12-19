@@ -1,0 +1,11 @@
+{
+  "name": "akron-tiny-server",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Akron Tiny on its own machine: small-talk answers, reply recaps, and the shared router trained from users' opted-in examples.",
+  "type": "module",
+  "main": "server.mjs",
+  "engines": { "node": ">=20" },
+  "scripts": { "start": "node server.mjs", "train": "node -e \"import('./train.mjs').then(m=>m.trainOnce({dataDir:process.env.TINY_DATA||'data'})).then(r=>console.log(r))\"" },
+  "dependencies": { "node-llama-cpp": "3.22.4" }
+}

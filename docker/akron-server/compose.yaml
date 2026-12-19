@@ -1,0 +1,39 @@
+# Akron Server, example for any VPS (roadmap Phase 7). From the repository root:
+#   docker compose -f docker/akron-server/compose.yaml up -d --build
+#   docker compose -f docker/akron-server/compose.yaml exec akron-server akron server pair --url https://akron.example.com
+# Paste the printed pairing string into Akron Code → Settings → Environments → Your server.
+services:
+  akron-server:
+    build:
+      context: ../..
+      dockerfile: docker/akron-server/Dockerfile
+    image: akron-server:local
+    restart: unless-stopped
+    # Published on this machine's loopback only. Reach it through a TLS reverse proxy (Caddy, nginx)
+    # or an SSH tunnel; change to "9478:9478" only behind a firewall you control.
+    ports:
+      - "127.0.0.1:9478:9478"
+    volumes:
+      - akron-data:/data          # token, key pair, sealed key vault, tasks, schedules, sync log
+      - akron-work:/workspace     # repositories the tasks work in
+    environment:
+      # Address the app should use, put into the pairing string (your proxy's https URL).
+      AKRON_SERVER_PUBLIC_URL: ""
+      AKRON_SERVER_MAX_STEPS: "60"     # steps per submitted task (1 to 1000)
+      AKRON_SERVER_CONCURRENCY: "2"    # tasks at the same time
+      # Optional: keep the vault's encryption key outside the data volume (see the secret below).
+      # AKRON_SERVER_VAULT_KEY_FILE: /run/secrets/akron_vault_key
+    # secrets:
+    #   - akron_vault_key
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp
+volumes:
+  akron-data:
+  akron-work:
+# secrets:
+#   akron_vault_key:
+#     file: ./vault.key   # 64 hex characters: openssl rand -hex 32 > vault.key

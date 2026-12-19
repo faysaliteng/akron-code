@@ -1,0 +1,200 @@
+{"id": "chat-01", "text": "hi", "plan": "chat", "tier": "trivial", "needs_tools": false, "team": false}
+{"id": "chat-02", "text": "hello there!", "plan": "chat", "tier": "trivial", "needs_tools": false, "team": false}
+{"id": "chat-03", "text": "thanks, that worked perfectly", "plan": "chat", "tier": "trivial", "needs_tools": false, "team": false}
+{"id": "chat-04", "text": "good morning", "plan": "chat", "tier": "trivial", "needs_tools": false, "team": false}
+{"id": "chat-05", "text": "hey, how are you today?", "plan": "chat", "tier": "trivial", "needs_tools": false, "team": false}
+{"id": "chat-06", "text": "thank you so much for the help", "plan": "chat", "tier": "trivial", "needs_tools": false, "team": false}
+{"id": "chat-07", "text": "ok cool", "plan": "chat", "tier": "trivial", "needs_tools": false, "team": false}
+{"id": "chat-08", "text": "great job", "plan": "chat", "tier": "trivial", "needs_tools": false, "team": false}
+{"id": "chat-09", "text": "you're awesome", "plan": "chat", "tier": "trivial", "needs_tools": false, "team": false}
+{"id": "chat-10", "text": "bye, see you tomorrow", "plan": "chat", "tier": "trivial", "needs_tools": false, "team": false}
+{"id": "chat-11", "text": "lol nice", "plan": "chat", "tier": "trivial", "needs_tools": false, "team": false}
+{"id": "chat-12", "text": "what's up", "plan": "chat", "tier": "trivial", "needs_tools": false, "team": false}
+{"id": "chat-13", "text": "kemon acho?", "plan": "chat", "tier": "trivial", "needs_tools": false, "team": false}
+{"id": "chat-14", "text": "cześć, jak się masz?", "plan": "chat", "tier": "trivial", "needs_tools": false, "team": false}
+{"id": "chat-15", "text": "hola", "plan": "chat", "tier": "trivial", "needs_tools": false, "team": false}
+{"id": "chat-16", "text": "thanks a lot, perfect", "plan": "chat", "tier": "trivial", "needs_tools": false, "team": false}
+{"id": "chat-17", "text": "good night", "plan": "chat", "tier": "trivial", "needs_tools": false, "team": false}
+{"id": "chat-18", "text": "sounds good", "plan": "chat", "tier": "trivial", "needs_tools": false, "team": false}
+{"id": "chat-19", "text": "nice work, thanks!", "plan": "chat", "tier": "trivial", "needs_tools": false, "team": false}
+{"id": "chat-20", "text": "who are you?", "plan": "chat", "tier": "trivial", "needs_tools": false, "team": false}
+{"id": "chat-21", "text": "what can you do?", "plan": "chat", "tier": "trivial", "needs_tools": false, "team": false}
+{"id": "chat-22", "text": "are you there?", "plan": "chat", "tier": "trivial", "needs_tools": false, "team": false}
+{"id": "chat-23", "text": "hmm ok", "plan": "chat", "tier": "trivial", "needs_tools": false, "team": false}
+{"id": "chat-24", "text": "awesome, appreciate it", "plan": "chat", "tier": "trivial", "needs_tools": false, "team": false}
+{"id": "chat-25", "text": "yo", "plan": "chat", "tier": "trivial", "needs_tools": false, "team": false}
+{"id": "chat-26", "text": "have a nice day", "plan": "chat", "tier": "trivial", "needs_tools": false, "team": false}
+{"id": "chat-27", "text": "that's all for now, thanks", "plan": "chat", "tier": "trivial", "needs_tools": false, "team": false}
+{"id": "chat-28", "text": "good evening, ready to work?", "plan": "chat", "tier": "trivial", "needs_tools": false, "team": false}
+{"id": "ask-01", "text": "what's the difference between let and const in JavaScript?", "plan": "solo-small", "tier": "small", "needs_tools": false, "team": false}
+{"id": "ask-02", "text": "explain what a closure is in one paragraph", "plan": "solo-small", "tier": "small", "needs_tools": false, "team": false}
+{"id": "ask-03", "text": "how do I reverse a list in Python?", "plan": "solo-small", "tier": "small", "needs_tools": false, "team": false}
+{"id": "ask-04", "text": "what does HTTP status 418 mean?", "plan": "solo-small", "tier": "small", "needs_tools": false, "team": false}
+{"id": "ask-05", "text": "what is the time complexity of binary search?", "plan": "solo-small", "tier": "small", "needs_tools": false, "team": false}
+{"id": "ask-06", "text": "difference between git merge and git rebase?", "plan": "solo-small", "tier": "small", "needs_tools": false, "team": false}
+{"id": "ask-07", "text": "how do I center a div with flexbox?", "plan": "solo-small", "tier": "small", "needs_tools": false, "team": false}
+{"id": "ask-08", "text": "what is a race condition?", "plan": "solo-small", "tier": "small", "needs_tools": false, "team": false}
+{"id": "ask-09", "text": "explain REST vs GraphQL briefly", "plan": "solo-small", "tier": "small", "needs_tools": false, "team": false}
+{"id": "ask-10", "text": "what port does PostgreSQL use by default?", "plan": "solo-small", "tier": "small", "needs_tools": false, "team": false}
+{"id": "ask-11", "text": "how do I exit vim?", "plan": "solo-small", "tier": "small", "needs_tools": false, "team": false}
+{"id": "ask-12", "text": "what does git stash pop do?", "plan": "solo-small", "tier": "small", "needs_tools": false, "team": false}
+{"id": "ask-13", "text": "give me a regex that matches an email address", "plan": "solo-small", "tier": "small", "needs_tools": false, "team": false}
+{"id": "ask-14", "text": "what is the difference between == and === ?", "plan": "solo-small", "tier": "small", "needs_tools": false, "team": false}
+{"id": "ask-15", "text": "how do I make a Python virtual environment?", "plan": "solo-small", "tier": "small", "needs_tools": false, "team": false}
+{"id": "ask-16", "text": "what's the difference between a swarm of agents and one agent?", "plan": "solo-small", "tier": "small", "needs_tools": false, "team": false}
+{"id": "ask-17", "text": "explain the useEffect cleanup function in React", "plan": "solo-small", "tier": "small", "needs_tools": false, "team": false}
+{"id": "ask-18", "text": "what is CORS and why does my browser block requests?", "plan": "solo-small", "tier": "small", "needs_tools": false, "team": false}
+{"id": "ask-19", "text": "convert 1.5 GB to MB", "plan": "solo-small", "tier": "small", "needs_tools": false, "team": false}
+{"id": "ask-20", "text": "what does SOLID stand for?", "plan": "solo-small", "tier": "small", "needs_tools": false, "team": false}
+{"id": "ask-21", "text": "write a bash one-liner that counts lines in all .js files", "plan": "solo-small", "tier": "small", "needs_tools": false, "team": false}
+{"id": "ask-22", "text": "how do I format a date as YYYY-MM-DD in JavaScript?", "plan": "solo-small", "tier": "small", "needs_tools": false, "team": false}
+{"id": "ask-23", "text": "what's the difference between a process and a thread?", "plan": "solo-small", "tier": "small", "needs_tools": false, "team": false}
+{"id": "ask-24", "text": "translate \"the build passed\" into Polish", "plan": "solo-small", "tier": "small", "needs_tools": false, "team": false}
+{"id": "ask-25", "text": "should I use sub-agents for small fixes like these?", "plan": "solo-small", "tier": "small", "needs_tools": false, "team": false}
+{"id": "ask-26", "text": "explain what Docker volumes are for", "plan": "solo-small", "tier": "small", "needs_tools": false, "team": false}
+{"id": "ask-27", "text": "is Rust garbage collected?", "plan": "solo-small", "tier": "small", "needs_tools": false, "team": false}
+{"id": "ask-28", "text": "what does the -p flag do in mkdir?", "plan": "solo-small", "tier": "small", "needs_tools": false, "team": false}
+{"id": "ask-29", "text": "write a SQL query that counts users per country", "plan": "solo-small", "tier": "small", "needs_tools": false, "team": false}
+{"id": "ask-30", "text": "which HTTP methods are idempotent?", "plan": "solo-small", "tier": "small", "needs_tools": false, "team": false}
+{"id": "ask-31", "text": "summarise what OAuth 2 PKCE does in two sentences", "plan": "solo-small", "tier": "small", "needs_tools": false, "team": false}
+{"id": "ask-32", "text": "how do I undo the last git commit but keep the changes?", "plan": "solo-small", "tier": "small", "needs_tools": false, "team": false}
+{"id": "small-01", "text": "run the tests and tell me what fails", "plan": "solo-small", "tier": "small", "needs_tools": true, "team": false}
+{"id": "small-02", "text": "fix the typo \"recieve\" in README.md", "plan": "solo-small", "tier": "small", "needs_tools": true, "team": false}
+{"id": "small-03", "text": "what does src/utils/date.js do?", "plan": "solo-small", "tier": "small", "needs_tools": true, "team": false}
+{"id": "small-04", "text": "show me git status", "plan": "solo-small", "tier": "small", "needs_tools": true, "team": false}
+{"id": "small-05", "text": "rename the variable tmp to buffer in parser.js", "plan": "solo-small", "tier": "small", "needs_tools": true, "team": false}
+{"id": "small-06", "text": "which version of react does this project use?", "plan": "solo-small", "tier": "small", "needs_tools": true, "team": false}
+{"id": "small-07", "text": "add a .gitignore entry for .env files", "plan": "solo-small", "tier": "small", "needs_tools": true, "team": false}
+{"id": "small-08", "text": "bump the version in package.json to 2.1.0", "plan": "solo-small", "tier": "small", "needs_tools": true, "team": false}
+{"id": "small-09", "text": "where is the login route defined?", "plan": "solo-small", "tier": "small", "needs_tools": true, "team": false}
+{"id": "small-10", "text": "run npm install", "plan": "solo-small", "tier": "small", "needs_tools": true, "team": false}
+{"id": "small-11", "text": "list the files in the src folder", "plan": "solo-small", "tier": "small", "needs_tools": true, "team": false}
+{"id": "small-12", "text": "what's in the latest commit?", "plan": "solo-small", "tier": "small", "needs_tools": true, "team": false}
+{"id": "small-13", "text": "change the page title in index.html to \"Akron Shop\"", "plan": "solo-small", "tier": "small", "needs_tools": true, "team": false}
+{"id": "small-14", "text": "delete the unused import of lodash in app.js", "plan": "solo-small", "tier": "small", "needs_tools": true, "team": false}
+{"id": "small-15", "text": "make the button in header.css blue", "plan": "solo-small", "tier": "small", "needs_tools": true, "team": false}
+{"id": "small-16", "text": "how many lines of code are in this repo?", "plan": "solo-small", "tier": "small", "needs_tools": true, "team": false}
+{"id": "small-17", "text": "commit these changes with the message \"fix footer spacing\"", "plan": "solo-small", "tier": "small", "needs_tools": true, "team": false}
+{"id": "small-18", "text": "check if port 3000 is in use", "plan": "solo-small", "tier": "small", "needs_tools": true, "team": false}
+{"id": "small-19", "text": "open the config file and tell me which database it points to", "plan": "solo-small", "tier": "small", "needs_tools": true, "team": false}
+{"id": "small-20", "text": "add a comment above the parseArgs function explaining what it returns", "plan": "solo-small", "tier": "small", "needs_tools": true, "team": false}
+{"id": "small-21", "text": "is there a test for the slugify helper?", "plan": "solo-small", "tier": "small", "needs_tools": true, "team": false}
+{"id": "small-22", "text": "start the dev server", "plan": "solo-small", "tier": "small", "needs_tools": true, "team": false}
+{"id": "small-23", "text": "find every TODO in the codebase", "plan": "solo-small", "tier": "small", "needs_tools": true, "team": false}
+{"id": "small-24", "text": "update the copyright year in the footer to 2026", "plan": "solo-small", "tier": "small", "needs_tools": true, "team": false}
+{"id": "small-25", "text": "show me the last 20 lines of server.log", "plan": "solo-small", "tier": "small", "needs_tools": true, "team": false}
+{"id": "small-26", "text": "what node version is installed here?", "plan": "solo-small", "tier": "small", "needs_tools": true, "team": false}
+{"id": "small-27", "text": "make the font size of h1 in style.css 2.5rem", "plan": "solo-small", "tier": "small", "needs_tools": true, "team": false}
+{"id": "small-28", "text": "open ~/projects/swarm-demo/README.md and tell me what it says", "plan": "solo-small", "tier": "small", "needs_tools": true, "team": false}
+{"id": "small-29", "text": "read package.json and list the scripts", "plan": "solo-small", "tier": "small", "needs_tools": true, "team": false}
+{"id": "small-30", "text": "which package prints the deprecation warning when I run npm test?", "plan": "solo-small", "tier": "small", "needs_tools": true, "team": false}
+{"id": "small-31", "text": "create an empty CHANGELOG.md file", "plan": "solo-small", "tier": "small", "needs_tools": true, "team": false}
+{"id": "small-32", "text": "push the current branch", "plan": "solo-small", "tier": "small", "needs_tools": true, "team": false}
+{"id": "heavy-01", "text": "add pagination to the /users API and update its tests", "plan": "solo", "tier": "heavy", "needs_tools": true, "team": false}
+{"id": "heavy-02", "text": "the login form submits twice when I press enter, find out why and fix it", "plan": "solo", "tier": "heavy", "needs_tools": true, "team": false}
+{"id": "heavy-03", "text": "write unit tests for the cart module", "plan": "solo", "tier": "heavy", "needs_tools": true, "team": false}
+{"id": "heavy-04", "text": "refactor the payment service to use async/await instead of callbacks", "plan": "solo", "tier": "heavy", "needs_tools": true, "team": false}
+{"id": "heavy-05", "text": "add dark mode to the settings page and remember the choice", "plan": "solo", "tier": "heavy", "needs_tools": true, "team": false}
+{"id": "heavy-06", "text": "the CSV export breaks on names with commas, fix it and add a test", "plan": "solo", "tier": "heavy", "needs_tools": true, "team": false}
+{"id": "heavy-07", "text": "implement a search box that filters the product list as you type", "plan": "solo", "tier": "heavy", "needs_tools": true, "team": false}
+{"id": "heavy-08", "text": "add input validation to the signup endpoint with clear error messages", "plan": "solo", "tier": "heavy", "needs_tools": true, "team": false}
+{"id": "heavy-09", "text": "our build fails on Node 22 with ERR_REQUIRE_ESM, fix it", "plan": "solo", "tier": "heavy", "needs_tools": true, "team": false}
+{"id": "heavy-10", "text": "add a retry with exponential backoff to the HTTP client", "plan": "solo", "tier": "heavy", "needs_tools": true, "team": false}
+{"id": "heavy-11", "text": "make the dashboard responsive on phones", "plan": "solo", "tier": "heavy", "needs_tools": true, "team": false}
+{"id": "heavy-12", "text": "convert the utils folder from JavaScript to TypeScript", "plan": "solo", "tier": "heavy", "needs_tools": true, "team": false}
+{"id": "heavy-13", "text": "add a /health endpoint that checks the database connection", "plan": "solo", "tier": "heavy", "needs_tools": true, "team": false}
+{"id": "heavy-14", "text": "the app leaks memory when switching tabs, investigate and fix", "plan": "solo", "tier": "heavy", "needs_tools": true, "team": false}
+{"id": "heavy-15", "text": "add sorting by price and rating to the products table", "plan": "solo", "tier": "heavy", "needs_tools": true, "team": false}
+{"id": "heavy-16", "text": "write an integration test for the checkout flow", "plan": "solo", "tier": "heavy", "needs_tools": true, "team": false}
+{"id": "heavy-17", "text": "replace moment.js with date-fns everywhere", "plan": "solo", "tier": "heavy", "needs_tools": true, "team": false}
+{"id": "heavy-18", "text": "add a rate limiter to the API, 100 requests per minute per IP", "plan": "solo", "tier": "heavy", "needs_tools": true, "team": false}
+{"id": "heavy-19", "text": "implement password reset by email", "plan": "solo", "tier": "heavy", "needs_tools": true, "team": false}
+{"id": "heavy-20", "text": "fix the flaky test in orders.test.js", "plan": "solo", "tier": "heavy", "needs_tools": true, "team": false}
+{"id": "heavy-21", "text": "add a loading spinner and error state to the profile page", "plan": "solo", "tier": "heavy", "needs_tools": true, "team": false}
+{"id": "heavy-22", "text": "set up ESLint and Prettier and fix the warnings", "plan": "solo", "tier": "heavy", "needs_tools": true, "team": false}
+{"id": "heavy-23", "text": "the images on the gallery page load slowly, optimise them", "plan": "solo", "tier": "heavy", "needs_tools": true, "team": false}
+{"id": "heavy-24", "text": "add a --dry-run flag to the deploy script", "plan": "solo", "tier": "heavy", "needs_tools": true, "team": false}
+{"id": "heavy-25", "text": "write a Python script that downloads the daily report and saves it as CSV", "plan": "solo", "tier": "heavy", "needs_tools": true, "team": false}
+{"id": "heavy-26", "text": "debug why the websocket disconnects every 30 seconds", "plan": "solo", "tier": "heavy", "needs_tools": true, "team": false}
+{"id": "heavy-27", "text": "cache the weather API responses for 10 minutes", "plan": "solo", "tier": "heavy", "needs_tools": true, "team": false}
+{"id": "heavy-28", "text": "create a Dockerfile for this Node app", "plan": "solo", "tier": "heavy", "needs_tools": true, "team": false}
+{"id": "heavy-29", "text": "implement drag and drop reordering in the todo list", "plan": "solo", "tier": "heavy", "needs_tools": true, "team": false}
+{"id": "heavy-30", "text": "add a GitHub Actions workflow that runs the tests on every push", "plan": "solo", "tier": "heavy", "needs_tools": true, "team": false}
+{"id": "heavy-31", "text": "our API returns 500 when the body is empty, handle it properly", "plan": "solo", "tier": "heavy", "needs_tools": true, "team": false}
+{"id": "heavy-32", "text": "add English and Polish translations to the landing page", "plan": "solo", "tier": "heavy", "needs_tools": true, "team": false}
+{"id": "heavy-33", "text": "make a single-page landing page for a bakery with a menu and contact form", "plan": "solo", "tier": "heavy", "needs_tools": true, "team": false}
+{"id": "heavy-34", "text": "build a small CLI tool in Go that renames photos by their date", "plan": "solo", "tier": "heavy", "needs_tools": true, "team": false}
+{"id": "heavy-35", "text": "add an undo button to the editor", "plan": "solo", "tier": "heavy", "needs_tools": true, "team": false}
+{"id": "heavy-36", "text": "the tests fail after the last merge, find the bug and fix it, and run the tests", "plan": "solo", "tier": "heavy", "needs_tools": true, "team": false}
+{"id": "heavy-37", "text": "split the 900-line App.jsx into smaller components", "plan": "solo", "tier": "heavy", "needs_tools": true, "team": false}
+{"id": "heavy-38", "text": "add logging with request ids to the express server", "plan": "solo", "tier": "heavy", "needs_tools": true, "team": false}
+{"id": "heavy-39", "text": "create a snake game in one HTML file", "plan": "solo", "tier": "heavy", "needs_tools": true, "team": false}
+{"id": "heavy-40", "text": "add a chart of monthly sales to the admin dashboard", "plan": "solo", "tier": "heavy", "needs_tools": true, "team": false}
+{"id": "critical-01", "text": "migrate the whole data layer from Mongoose to Prisma without losing data", "plan": "solo", "tier": "critical", "needs_tools": true, "team": false}
+{"id": "critical-02", "text": "audit the authentication flow for security holes and fix what you find", "plan": "solo", "tier": "critical", "needs_tools": true, "team": false}
+{"id": "critical-03", "text": "upgrade the project from React 17 to React 19 and fix everything that breaks", "plan": "solo", "tier": "critical", "needs_tools": true, "team": false}
+{"id": "critical-04", "text": "redesign the database schema so orders support multiple currencies, with a migration", "plan": "solo", "tier": "critical", "needs_tools": true, "team": false}
+{"id": "critical-05", "text": "drop the old users table and merge it into accounts, keeping every record", "plan": "solo", "tier": "critical", "needs_tools": true, "team": false}
+{"id": "critical-06", "text": "move the billing code into its own module with clean interfaces", "plan": "solo", "tier": "critical", "needs_tools": true, "team": false}
+{"id": "critical-07", "text": "rewrite the parser to stream so it handles 10 GB files", "plan": "solo", "tier": "critical", "needs_tools": true, "team": false}
+{"id": "critical-08", "text": "implement end-to-end encryption for chat messages", "plan": "solo", "tier": "critical", "needs_tools": true, "team": false}
+{"id": "critical-09", "text": "find out why production lost uploaded files last week and make sure it cannot happen again", "plan": "solo", "tier": "critical", "needs_tools": true, "team": false}
+{"id": "critical-10", "text": "our database disk is 95% full, clean up old data safely and add retention", "plan": "solo", "tier": "critical", "needs_tools": true, "team": false}
+{"id": "critical-11", "text": "make the whole app work offline with a service worker and sync when back online", "plan": "solo", "tier": "critical", "needs_tools": true, "team": false}
+{"id": "critical-12", "text": "replace our homemade auth with Google and GitHub sign-in", "plan": "solo", "tier": "critical", "needs_tools": true, "team": false}
+{"id": "critical-13", "text": "profile the app and cut the startup time in half", "plan": "solo", "tier": "critical", "needs_tools": true, "team": false}
+{"id": "critical-14", "text": "port this Python 2 codebase to Python 3", "plan": "solo", "tier": "critical", "needs_tools": true, "team": false}
+{"id": "critical-15", "text": "scope every query by organisation so the backend is multi-tenant", "plan": "solo", "tier": "critical", "needs_tools": true, "team": false}
+{"id": "critical-16", "text": "design and implement role-based access control across the app", "plan": "solo", "tier": "critical", "needs_tools": true, "team": false}
+{"id": "critical-17", "text": "the payment webhook sometimes charges customers twice, find the cause and fix it", "plan": "solo", "tier": "critical", "needs_tools": true, "team": false}
+{"id": "critical-18", "text": "convert the class components across the app to hooks", "plan": "solo", "tier": "critical", "needs_tools": true, "team": false}
+{"id": "critical-19", "text": "add full-text search to the app using Postgres", "plan": "solo", "tier": "critical", "needs_tools": true, "team": false}
+{"id": "critical-20", "text": "restructure the repo into a monorepo with shared packages", "plan": "solo", "tier": "critical", "needs_tools": true, "team": false}
+{"id": "critical-21", "text": "implement a plugin system so third parties can add commands", "plan": "solo", "tier": "critical", "needs_tools": true, "team": false}
+{"id": "critical-22", "text": "rotate every leaked API key in the repo history and purge it from git", "plan": "solo", "tier": "critical", "needs_tools": true, "team": false}
+{"id": "reason-01", "text": "prove that the square root of 2 is irrational", "plan": "solo-strong", "tier": "heavy", "needs_tools": false, "team": false}
+{"id": "reason-02", "text": "is P equal to NP? explain the strongest arguments either way", "plan": "solo-strong", "tier": "heavy", "needs_tools": false, "team": false}
+{"id": "reason-03", "text": "find all integer solutions of x^2 - y^2 = 2024", "plan": "solo-strong", "tier": "heavy", "needs_tools": false, "team": false}
+{"id": "reason-04", "text": "derive the closed form of the sum of the first n cubes", "plan": "solo-strong", "tier": "heavy", "needs_tools": false, "team": false}
+{"id": "reason-05", "text": "what is the expected number of coin flips to get two heads in a row? show the derivation", "plan": "solo-strong", "tier": "heavy", "needs_tools": false, "team": false}
+{"id": "reason-06", "text": "design an algorithm for the k-th smallest element of two sorted arrays in O(log n) and prove it correct", "plan": "solo-strong", "tier": "heavy", "needs_tools": false, "team": false}
+{"id": "reason-07", "text": "prove that there are infinitely many primes of the form 4k+3", "plan": "solo-strong", "tier": "heavy", "needs_tools": false, "team": false}
+{"id": "reason-08", "text": "compare the consistency guarantees of Raft and Paxos in depth", "plan": "solo-strong", "tier": "heavy", "needs_tools": false, "team": false}
+{"id": "reason-09", "text": "solve the recurrence T(n) = 2T(n/2) + n log n", "plan": "solo-strong", "tier": "heavy", "needs_tools": false, "team": false}
+{"id": "reason-10", "text": "how many ways can 8 queens be placed on a chessboard without attacking each other, and why?", "plan": "solo-strong", "tier": "heavy", "needs_tools": false, "team": false}
+{"id": "reason-11", "text": "explain why the halting problem is undecidable, with the proof", "plan": "solo-strong", "tier": "heavy", "needs_tools": false, "team": false}
+{"id": "reason-12", "text": "what is the probability that two random integers are coprime? prove it", "plan": "solo-strong", "tier": "heavy", "needs_tools": false, "team": false}
+{"id": "reason-13", "text": "is this argument valid: all A are B, some B are C, so some A are C?", "plan": "solo-strong", "tier": "heavy", "needs_tools": false, "team": false}
+{"id": "reason-14", "text": "compute the eigenvalues of [[2,1],[1,2]] and explain what they mean", "plan": "solo-strong", "tier": "heavy", "needs_tools": false, "team": false}
+{"id": "reason-15", "text": "research the trade-offs between CRDTs and operational transforms for collaborative editing", "plan": "solo-strong", "tier": "heavy", "needs_tools": false, "team": false}
+{"id": "reason-16", "text": "prove that every planar graph is 5-colourable", "plan": "solo-strong", "tier": "heavy", "needs_tools": false, "team": false}
+{"id": "team-01", "text": "build a full-stack app: React frontend, Express backend with Postgres, and auth", "plan": "team", "tier": "critical", "needs_tools": true, "team": true}
+{"id": "team-02", "text": "in parallel: 1) add dark mode 2) fix the date bug in reports 3) write docs for the API", "plan": "team", "tier": "critical", "needs_tools": true, "team": true}
+{"id": "team-03", "text": "make an Android app and a backend API for a food delivery service", "plan": "team", "tier": "critical", "needs_tools": true, "team": true}
+{"id": "team-04", "text": "use a swarm to build a blog with a Next.js frontend and a FastAPI backend", "plan": "team", "tier": "critical", "needs_tools": true, "team": true}
+{"id": "team-05", "text": "create a complete e-commerce website with an admin panel, a customer frontend and a payments backend", "plan": "team", "tier": "critical", "needs_tools": true, "team": true}
+{"id": "team-06", "text": "build a production-ready SaaS for invoicing with a dashboard, REST API and billing", "plan": "team", "tier": "critical", "needs_tools": true, "team": true}
+{"id": "team-07", "text": "1. write the landing page\n2. build the signup API\n3. set up the Docker deployment", "plan": "team", "tier": "critical", "needs_tools": true, "team": true}
+{"id": "team-08", "text": "build a chat app with a React Native mobile client and a Node websocket server", "plan": "team", "tier": "critical", "needs_tools": true, "team": true}
+{"id": "team-09", "text": "spin up parallel agents: one writes the CLI, one writes the web dashboard", "plan": "team", "tier": "critical", "needs_tools": true, "team": true}
+{"id": "team-10", "text": "create a multi-page website for a dental clinic with a booking backend and an admin panel", "plan": "team", "tier": "critical", "needs_tools": true, "team": true}
+{"id": "team-11", "text": "build an entire learning platform with courses, quizzes, a teacher dashboard and an API", "plan": "team", "tier": "critical", "needs_tools": true, "team": true}
+{"id": "team-12", "text": "make a desktop app in Electron and a sync server for it", "plan": "team", "tier": "critical", "needs_tools": true, "team": true}
+{"id": "team-13", "text": "develop a full-stack recipe sharing site with user accounts, image uploads and comments", "plan": "team", "tier": "critical", "needs_tools": true, "team": true}
+{"id": "team-14", "text": "three separate tasks:\n- add CSV import\n- add PDF export\n- add email notifications", "plan": "team", "tier": "critical", "needs_tools": true, "team": true}
+{"id": "team-15", "text": "build a complex project management tool, a kanban board with a backend, realtime updates and an admin area", "plan": "team", "tier": "critical", "needs_tools": true, "team": true}
+{"id": "team-16", "text": "write the iOS app, the Android app and the shared backend for a parking app", "plan": "team", "tier": "critical", "needs_tools": true, "team": true}
+{"id": "team-17", "text": "create a large-scale marketplace platform with sellers, buyers, payments and reviews", "plan": "team", "tier": "critical", "needs_tools": true, "team": true}
+{"id": "team-18", "text": "build a comprehensive HR system: employees, leave requests, a payroll API and a web UI", "plan": "team", "tier": "critical", "needs_tools": true, "team": true}
+{"id": "team-19", "text": "use sub-agents to update the docs, refactor the logger, and add tests for the router", "plan": "team", "tier": "critical", "needs_tools": true, "team": true}
+{"id": "team-20", "text": "build a full-featured admin dashboard and the GraphQL API behind it", "plan": "team", "tier": "critical", "needs_tools": true, "team": true}
+{"id": "team-21", "text": "make a frontend in Vue and a backend in Go for a URL shortener", "plan": "team", "tier": "critical", "needs_tools": true, "team": true}
+{"id": "team-22", "text": "build a production-grade analytics service with an ingestion API, a worker and a dashboard", "plan": "team", "tier": "critical", "needs_tools": true, "team": true}
+{"id": "team-23", "text": "create an end-to-end app for gym memberships: mobile app, admin web and backend", "plan": "team", "tier": "critical", "needs_tools": true, "team": true}
+{"id": "team-24", "text": "- fix the navbar on mobile\n- add a contact form endpoint\n- write the deploy script for the server", "plan": "team", "tier": "critical", "needs_tools": true, "team": true}
+{"id": "team-25", "text": "build a complete website for a travel agency with tours, bookings, payments and an admin panel", "plan": "team", "tier": "critical", "needs_tools": true, "team": true}
+{"id": "team-26", "text": "do these in parallel: migrate the tests to vitest, upgrade webpack to vite, and add storybook", "plan": "team", "tier": "critical", "needs_tools": true, "team": true}
+{"id": "team-27", "text": "make a full stack notes app with a Svelte frontend, a Rust API and SQLite", "plan": "team", "tier": "critical", "needs_tools": true, "team": true}
+{"id": "team-28", "text": "build a multi-page portfolio site with a blog backend and a CMS admin", "plan": "team", "tier": "critical", "needs_tools": true, "team": true}
+{"id": "team-29", "text": "write the terraform for AWS, the Dockerfile, and the CI pipeline for this service", "plan": "team", "tier": "critical", "needs_tools": true, "team": true}
+{"id": "team-30", "text": "build an enterprise-grade inventory system with warehouses, a barcode scanning app and a reporting API", "plan": "team", "tier": "critical", "needs_tools": true, "team": true}

@@ -1,0 +1,150 @@
+/* Plain output (owner, 12 Dec 2026: "i want claude like or codex like clear output, not like fancy
+   boxes. cause the boxes blocks the view"). Studied how the Claude and Codex apps lay out a turn:
+   the answer is plain text; each run of tool calls is ONE muted line ("Ran 3 commands ›") that
+   opens on click; progress is a line, not a panel; only the list of changed files keeps a thin
+   outline. This layer applies on every look (emerald, carbon, clean) and is loaded last.
+   Settings › Appearance › "Boxed tool cards" (data-output="boxed") brings the old cards back. */
+
+.app:not([data-output="boxed"]) .msg .toolgroup,
+.app:not([data-output="boxed"]) .msg .toolcard,
+.app:not([data-output="boxed"]) .msg .live-tool-card,
+.app:not([data-output="boxed"]) .msg .live-plan-card,
+.app:not([data-output="boxed"]) .msg .live-plan-card.is-live,
+.app:not([data-output="boxed"]) .msg .team-notes {
+  border: 0 !important;
+  background: none !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+  backdrop-filter: none !important;
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+  margin: 2px 0 !important;
+}
+.app:not([data-output="boxed"]) .msg .tools { margin: 5px 0; gap: 2px; }
+
+/* One quiet line per step group: text, then a caret. No wrench, no count pill.
+   The row carries its own vertical padding so the Thought and tool lines keep an even,
+   unhurried rhythm (owner, 13 Dec 2026: the stacked lines had too little gap). */
+.app:not([data-output="boxed"]) .msg .toolgroup-head,
+.app:not([data-output="boxed"]) .msg .toolcard-head {
+  background: none !important;
+  border: 0 !important;
+  padding: 5px 0 !important;
+  gap: 6px;
+  color: var(--text-300);
+  font-size: 13.5px;
+  line-height: 1.5;
+  justify-content: flex-start;
+  width: auto;
+}
+.app:not([data-output="boxed"]) .msg .toolgroup-head:hover,
+.app:not([data-output="boxed"]) .msg .toolcard-head:hover { color: var(--text-100); background: none !important; }
+.app:not([data-output="boxed"]) .msg .toolgroup-text,
+.app:not([data-output="boxed"]) .msg .tool-name { flex: 0 1 auto; color: inherit; font-weight: 400; }
+.app:not([data-output="boxed"]) .msg .toolgroup-count { display: none; }
+.app:not([data-output="boxed"]) .msg .toolgroup:not(.running) .toolgroup-ico,
+.app:not([data-output="boxed"]) .msg .toolcard.done .tool-ico,
+.app:not([data-output="boxed"]) .msg .toolcard.done .tool-state { display: none; }
+.app:not([data-output="boxed"]) .msg .toolgroup .caret { order: 9; opacity: .7; }
+.app:not([data-output="boxed"]) .msg .toolgroup-rows {
+  border: 0 !important;
+  background: none !important;
+  margin: 2px 0 4px 2px;
+  padding-left: 12px !important;
+  border-left: 1px solid var(--border) !important;
+}
+
+/* Live progress: a line that says what is happening, not a dark panel. */
+.app:not([data-output="boxed"]) .msg .live-tool-preview { display: none; }
+.app:not([data-output="boxed"]) .msg .live-tool-head,
+.app:not([data-output="boxed"]) .msg .live-plan-head { padding: 2px 0 !important; color: var(--text-300); }
+.app:not([data-output="boxed"]) .msg .live-plan-bar { display: none; }
+
+/* Changed files: the one outlined row, kept light. */
+.app:not([data-output="boxed"]) .msg .files-changed-bar {
+  background: none !important;
+  box-shadow: none !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 10px !important;
+}
+
+/* Summary and next prompts: plain text under the answer. */
+.app:not([data-output="boxed"]) .prompt-suggestions { flex-direction: column; align-items: flex-start; gap: 2px; }
+.app:not([data-output="boxed"]) .prompt-summary {
+  border: 0 !important;
+  background: none !important;
+  box-shadow: none !important;
+  padding: 0 0 6px !important;
+  color: var(--text-200);
+  font-size: 14px;
+  line-height: 1.55;
+}
+.app:not([data-output="boxed"]) .prompt-summary b { font-weight: 600; }
+.app:not([data-output="boxed"]) .prompt-suggestion {
+  border: 0 !important;
+  background: none !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+  padding: 2px 0 !important;
+  color: var(--text-300);
+  font-size: 13.5px;
+  text-align: left;
+}
+.app:not([data-output="boxed"]) .prompt-suggestion::before { content: '→ '; opacity: .6; }
+.app:not([data-output="boxed"]) .prompt-suggestion:hover { color: var(--accent-text, var(--accent)); text-decoration: underline; text-underline-offset: 3px; }
+
+/* Clean answers (owner, 13 Dec 2026: "this is not freaking clean answer like opencode" — the
+   same qwen turn read as a stack of pills). A turn reads as prose with quiet one-line steps:
+   thinking is a muted "Thought ›" line with no pill and no preview text (open it to read it);
+   a failed step that the agent recovered from is muted text, not a red pill; file names are
+   code with a dotted underline instead of green outlined chips; code shows what was typed
+   (no ligatures, so `===` stays `===`; the editor keeps its own ligature setting). */
+.app:not([data-output="boxed"]) .msg .thinkblock { margin: 5px 0 !important; }
+.app:not([data-output="boxed"]) .msg .think-head {
+  background: none !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  padding: 5px 0 !important;
+  gap: 6px;
+  color: var(--text-300);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+.app:not([data-output="boxed"]) .msg .think-head:hover { color: var(--text-100); background: none !important; }
+.app:not([data-output="boxed"]) .msg .thinkblock:not(.streaming) .think-ico,
+.app:not([data-output="boxed"]) .msg .think-preview { display: none; }
+.app:not([data-output="boxed"]) .msg .think-caret { opacity: .7; }
+.app:not([data-output="boxed"]) .msg .think-body { border-left-width: 1px; padding: 4px 0 4px 12px; margin: 2px 0 6px 2px; }
+
+.app:not([data-output="boxed"]) .msg .toolgroup-blocked {
+  background: none !important;
+  padding: 0;
+  border-radius: 0;
+  color: color-mix(in srgb, var(--danger, #c2503c) 65%, var(--text-300));
+}
+.app:not([data-output="boxed"]) .msg .toolgroup-blocked::before { content: '· '; color: var(--text-400); }
+.app:not([data-output="boxed"]) .msg .delta-chips { opacity: .8; }
+
+.app:not([data-output="boxed"]) .msg .md .md-file-chip {
+  color: inherit;
+  background: var(--bg-200);
+  border: 0;
+  padding: 1px 5px;
+  border-radius: 4px;
+  text-decoration: underline dotted;
+  text-decoration-color: var(--text-400);
+  text-underline-offset: 3px;
+}
+.app:not([data-output="boxed"]) .msg .md .md-file-chip:hover {
+  color: var(--accent-text, var(--accent));
+  background: var(--bg-200);
+  text-decoration-color: currentColor;
+}
+
+.app:not([data-output="boxed"]) .msg .md code,
+.app:not([data-output="boxed"]) .msg .codeblock pre,
+.app:not([data-output="boxed"]) .msg .codeblock code {
+  font-variant-ligatures: none;
+  font-feature-settings: "liga" 0, "calt" 0;
+}

@@ -1,0 +1,131 @@
+/* Item 66: Teammates — roster, Home board, questions with answer buttons, activity. Akron's own design. */
+.tmp { --tm-needs: var(--amber, #f59e0b); --tm-needs-soft: rgba(245, 158, 11, 0.14); }
+[data-theme="light"] .tmp, [data-theme="light"] .tmh-strip { --tm-needs: #b45309; --tm-needs-soft: rgba(180, 83, 9, 0.10); }
+.tmh-strip { --tm-needs: var(--amber, #f59e0b); --tm-needs-soft: rgba(245, 158, 11, 0.14); }
+
+.tmp-split { display: grid; grid-template-columns: minmax(200px, 250px) minmax(0, 1fr); gap: 16px; margin-top: 12px; align-items: start; }
+/* By the page's own width (the Environment panel can make it narrow), not the window's. */
+.tmp { container-type: inline-size; }
+
+.tmp-roster { display: flex; flex-direction: column; gap: 2px; border: 1px solid var(--border); border-radius: 12px; padding: 6px; background: var(--bg-100); position: sticky; top: 0; }
+.tmp-mate { display: flex; align-items: center; gap: 9px; padding: 7px 8px; border: 0; border-radius: 9px; background: transparent; color: var(--text-200); font: inherit; text-align: left; cursor: pointer; min-width: 0; }
+.tmp-mate:hover { background: var(--bg-200); }
+.tmp-mate.on { background: var(--accent-soft); color: var(--text-000); }
+.tmp-mate.paused { opacity: .7; }
+.tmp-mate-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.tmp-mate-name { font-weight: 600; font-size: 13px; color: var(--text-000); display: flex; align-items: center; gap: 6px; }
+.tmp-mate-last { font-size: 11.5px; color: var(--text-400); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tmp-mate-badges { display: flex; align-items: center; gap: 6px; flex: none; }
+.tmp-needs { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; display: inline-grid; place-items: center; font-size: 11px; font-weight: 700; color: #1b1205; background: var(--tm-needs); margin-left: 6px; }
+.tmp-mate .tmp-needs { margin-left: 0; }
+
+.tmp-detail { border: 1px solid var(--border); border-radius: 12px; background: var(--bg-000); padding: 14px 16px 16px; min-width: 0; }
+.tmp-head { display: flex; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+.tmp-head-text { flex: 1; min-width: 200px; }
+.tmp-name { font-size: 16px; font-weight: 650; color: var(--text-000); display: flex; align-items: center; gap: 8px; }
+.tmp-workline { color: var(--text-200); }
+.tmp-tabs { display: flex; gap: 4px; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; margin: 14px 0 12px; border-bottom: 1px solid var(--border); }
+.tmp-tab { flex: none; }
+.tmp-tab { white-space: nowrap; border: 0; background: transparent; color: var(--text-300); font: inherit; font-size: 13px; padding: 7px 10px; border-bottom: 2px solid transparent; margin-bottom: 0; cursor: pointer; display: inline-flex; align-items: center; }
+.tmp-tab.on { color: var(--text-000); border-bottom-color: var(--accent); }
+
+.tmh-board { display: flex; flex-direction: column; gap: 14px; }
+.tmh-add, .tmh-q-free { display: flex; gap: 8px; }
+.tmh-add input, .tmh-q-free input { flex: 1; min-width: 0; }
+.tmh-empty { color: var(--text-300); font-size: 13px; padding: 14px; border: 1px dashed var(--border-strong); border-radius: 10px; }
+.tmh-col h4 { margin: 0 0 6px; font-size: 11.5px; font-weight: 650; letter-spacing: .05em; text-transform: uppercase; color: var(--text-300); display: flex; align-items: center; gap: 6px; }
+.tmh-col.st-needs-you h4 { color: var(--tm-needs); }
+.tmh-count { font-weight: 600; color: var(--text-400); letter-spacing: 0; }
+.tmh-col ul, .tmh-comments, .tmh-events { list-style: none; margin: 0; padding: 0; }
+.tmh-col > ul { display: flex; flex-direction: column; gap: 6px; }
+.tmh-item { border: 1px solid var(--border); border-radius: 10px; background: var(--bg-100); padding: 8px 10px; }
+.tmh-item.st-needs-you { border-color: color-mix(in srgb, var(--tm-needs) 55%, transparent); background: var(--tm-needs-soft); }
+.tmh-item.st-done .tmh-title { color: var(--text-300); }
+.tmh-item-head { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: transparent; color: inherit; font: inherit; padding: 0; text-align: left; cursor: pointer; }
+.tmh-num { font-family: var(--mono); font-size: 12px; color: var(--text-400); flex: none; }
+.tmh-title { flex: 1; min-width: 0; font-size: 13.5px; color: var(--text-000); overflow: hidden; text-overflow: ellipsis; }
+.tmh-age { font-size: 11px; color: var(--text-400); flex: none; font-variant-numeric: tabular-nums; }
+.tmh-sub { font-size: 12px; color: var(--text-300); margin: 4px 0 0 30px; }
+.tmh-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 0 30px; }
+.tmh-chip { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border-strong); color: var(--text-200); text-decoration: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+a.tmh-chip:hover { border-color: var(--accent); color: var(--text-000); }
+.tmh-chip.worker.running { border-color: var(--accent); }
+.tmh-chip.worker.failed { border-color: var(--red); }
+.tmh-working { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--accent); flex: none; }
+.tmh-spin { width: 9px; height: 9px; border-radius: 50%; border: 2px solid var(--accent); border-right-color: transparent; animation: tmh-spin .9s linear infinite; }
+@keyframes tmh-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .tmh-spin { animation: none; border-right-color: var(--accent); opacity: .7; } }
+
+.tmh-question { margin: 8px 0 2px 30px; display: flex; flex-direction: column; gap: 8px; }
+.tmh-question.compact { margin-left: 0; }
+.tmh-q-text { font-size: 13.5px; color: var(--text-000); }
+.tmh-q-options { display: flex; flex-wrap: wrap; gap: 6px; }
+.tmh-q-btn { font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--tm-needs); background: transparent; color: var(--text-000); cursor: pointer; }
+.tmh-q-btn:hover:not(:disabled) { background: var(--tm-needs-soft); }
+.tmh-q-btn:focus-visible { outline: 2px solid var(--tm-needs); outline-offset: 1px; }
+.tmh-q-btn:disabled { opacity: .55; cursor: default; }
+
+.tmh-detail { margin: 8px 0 2px 30px; display: flex; flex-direction: column; gap: 8px; }
+.tmh-answered { font-size: 12.5px; color: var(--text-200); }
+.tmh-comments { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--text-200); }
+.tmh-who { font-weight: 600; color: var(--text-000); margin-right: 4px; }
+.tmh-move { display: flex; flex-wrap: wrap; gap: 6px; }
+.tmh-events { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--text-300); }
+.tmh-events li { display: flex; gap: 8px; }
+.tmh-events .tmh-age { width: 34px; text-align: right; }
+.tmh-events.wide { font-size: 13px; gap: 5px; }
+.tmh-done-toggle { display: inline-flex; align-items: center; gap: 6px; border: 0; background: transparent; color: var(--text-300); font: inherit; font-size: 11.5px; font-weight: 650; letter-spacing: .05em; text-transform: uppercase; padding: 0; cursor: pointer; margin-bottom: 6px; }
+
+/* In a teammate's chat, above the composer. */
+.tmh-strip { margin: 0 auto 8px; max-width: var(--chat-max, 820px); width: 100%; display: flex; flex-direction: column; gap: 8px; }
+.tmh-strip-item { border: 1px solid color-mix(in srgb, var(--tm-needs) 55%, transparent); background: var(--tm-needs-soft); border-radius: 12px; padding: 10px 12px; }
+.tmh-strip-head { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--text-200); margin-bottom: 6px; }
+
+/* Sidebar: teammates with their live state; worker chats under each one. */
+.tms { --tm-needs: var(--amber, #f59e0b); padding: 4px 8px 6px; border-bottom: 1px solid var(--border); margin-bottom: 4px; }
+[data-theme="light"] .tms { --tm-needs: #b45309; }
+.tms-head { display: flex; align-items: center; justify-content: space-between; padding: 2px 4px; }
+.tms-fold { display: inline-flex; align-items: center; gap: 5px; border: 0; background: transparent; color: var(--text-300); font: inherit; font-size: 11px; font-weight: 650; letter-spacing: .05em; text-transform: uppercase; padding: 2px 0; cursor: pointer; }
+.tms-all { border: 0; background: transparent; color: var(--text-400); font: inherit; font-size: 11px; cursor: pointer; padding: 2px 4px; border-radius: 6px; }
+.tms-all:hover, .tms-fold:hover { color: var(--text-000); }
+.tms-list, .tms-workers { list-style: none; margin: 0; padding: 0; }
+/* The sidebar's own list keeps room for the chats: on a 720 px window five teammates left the
+   chat tree about 70 px (hand test 5 Dec). Past about four rows it scrolls; "All" opens the page. */
+.tms > .tms-list { max-height: 22vh; overflow-y: auto; overscroll-behavior: contain; }
+.tms-row { display: flex; align-items: center; gap: 2px; }
+.tms-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 5px 6px; border: 0; border-radius: 8px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.tms-open:hover { background: var(--bg-200); }
+.tms-mate.on .tms-open { background: var(--accent-soft); }
+.tms-mate.paused .tms-open { opacity: .65; }
+.tms-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.tms-name { font-size: 13px; font-weight: 600; color: var(--text-000); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tms-state { font-size: 11px; color: var(--text-400); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tms-state.needs { color: var(--tm-needs); font-weight: 600; }
+.tms-wtoggle { display: inline-flex; align-items: center; gap: 2px; border: 0; background: transparent; color: var(--text-400); font: inherit; font-size: 11px; padding: 4px 5px; border-radius: 6px; cursor: pointer; flex: none; }
+.tms-wtoggle:hover { color: var(--text-000); background: var(--bg-200); }
+.tms-workers { margin: 0 0 4px 26px; border-left: 1px solid var(--border); padding-left: 6px; }
+.tms-worker { width: 100%; display: flex; align-items: center; gap: 6px; padding: 3px 6px; border: 0; border-radius: 6px; background: transparent; color: var(--text-200); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+.tms-worker:hover { background: var(--bg-200); }
+.tms-worker.on { background: var(--accent-soft); color: var(--text-000); }
+.tms-wtitle { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.tmp-templates { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 4px; }
+
+/* One column when the page itself is narrow (Environment panel open, small window). After the base
+   rules on purpose: same specificity, so it must come later to win (F4). */
+@container (max-width: 700px) { .tmp-split { grid-template-columns: minmax(0, 1fr); } .tmp-roster { position: static; flex-direction: row; flex-wrap: wrap; } .tmp-mate { flex: 1 1 180px; } }
+
+/* Item 66: a check-in result and the "Memory updated" line in a teammate's chat. */
+.tmm-checkin, .tmm-memory { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--text-400); }
+.tmm-checkin { margin: 0 0 6px; text-transform: uppercase; letter-spacing: .05em; font-weight: 650; }
+.tmm-checkin.failed { color: var(--red, #ef4444); }
+.tmm-memory { margin: 8px 0 2px; padding: 4px 9px; width: fit-content; max-width: 100%; border: 1px solid var(--border); border-radius: 999px; background: var(--bg-100); color: var(--text-300); }
+.tmm-memory span { overflow: hidden; text-overflow: ellipsis; }
+
+/* Item 66: the last and next check-in on the Teammates page; the unread dot in the sidebar. */
+.tmp-mate-checkin { font-size: 11px; color: var(--text-400); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tmp-mate-checkin.failed, .tmp-checkin.failed .tmp-checkin-result { color: var(--red, #ef4444); }
+.tmp-checkin { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-top: 6px; font-size: 12px; color: var(--text-300); }
+.tmp-checkin-result { color: var(--text-200); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.tmp-checkin-next { color: var(--text-400); }
+.tms-unread, .tmp-unread { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); flex: none; }

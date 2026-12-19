@@ -1,0 +1,19 @@
+{
+  "manifestVersion": 2,
+  "id": "solar-terminal",
+  "name": "Solar Terminal",
+  "version": "1.0.0",
+  "execution": "data",
+  "engines": {
+    "orca": ">=1.4.245"
+  },
+  "contributes": {
+    "terminalThemes": [
+      {
+        "id": "solar-dark",
+        "title": "Solar Dark",
+        "path": "terminal/solar-dark.json"
+      }
+    ]
+  }
+}

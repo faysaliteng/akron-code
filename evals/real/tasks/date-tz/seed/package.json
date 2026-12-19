@@ -1,0 +1,1 @@
+{ "name": "billing-dates", "private": true, "scripts": { "test": "node --test" } }

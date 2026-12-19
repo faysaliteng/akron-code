@@ -1,0 +1,4 @@
+/* Plan item 27: the chat's goal, above the composer, with Pause / Resume / Clear. */
+.goal-chip { display: flex; align-items: center; gap: 8px; margin: 0 auto 6px; width: min(100%, 860px); padding: 6px 10px; border-radius: 10px; border: 1px solid var(--accent-soft, var(--border)); background: var(--bg-100); color: var(--text-100, var(--text-000)); font-size: 12px; box-sizing: border-box; }
+.goal-chip-text { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.goal-chip .btn-mini { white-space: nowrap; }

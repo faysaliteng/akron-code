@@ -1,0 +1,1 @@
+{ "name": "text-buffer", "private": true, "scripts": { "test": "node --test" } }

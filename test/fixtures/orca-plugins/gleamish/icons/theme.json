@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "icons": {
+    "file": "icons/file.svg",
+    "folder": "icons/folder.svg"
+  },
+  "fileExtensions": {
+    "gleamish": "icons/gleamish.svg",
+    "evil": "../outside.svg"
+  },
+  "folderNames": {
+    "src": "icons/folder.svg"
+  }
+}

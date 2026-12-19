@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Hardened-runtime entitlements for everything inside Akron Code.app that is not the main app:
+  the Electron helpers (GPU, Renderer, Plugin) and the bundled tools (Node, Git, Python, esbuild,
+  ripgrep, node-pty). Used only by a Developer ID build (scripts/release/signing.js).
+    allow-jit                          V8's JIT in every Electron helper and in Node
+    allow-unsigned-executable-memory   V8/Node and Python's ctypes/cffi write executable pages
+    disable-library-validation         Node and Python load native modules (.node, .so) that pip/npm
+                                       built on the user's Mac, not signed by our team
+  Camera, microphone and Apple Events stay on the main app only (build/entitlements.mac.plist):
+  macOS asks on behalf of the app that owns the window.
+-->
+<plist version="1.0">
+<dict>
+  <key>com.apple.security.cs.allow-jit</key>
+  <true/>
+  <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+  <true/>
+  <key>com.apple.security.cs.disable-library-validation</key>
+  <true/>
+</dict>
+</plist>

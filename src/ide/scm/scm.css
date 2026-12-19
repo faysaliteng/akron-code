@@ -1,0 +1,51 @@
+/* Source Control: diff view, 3-way merge editor, PR composer */
+.scm-view { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--bg-000); }
+.scm-head {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  padding: 5px 8px; min-height: 35px; background: var(--bg-100); border-bottom: 1px solid var(--border);
+}
+.scm-title { font-family: var(--mono); font-size: 11.5px; color: var(--text-100, var(--text-000)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 46%; }
+.scm-sub { font-size: 11px; color: var(--text-300); white-space: nowrap; }
+.scm-spacer { flex: 1 1 auto; }
+.scm-host { flex: 1 1 auto; min-height: 0; min-width: 0; }
+.scm-note { padding: 18px; font-size: 12px; color: var(--text-300); }
+.scm-error { padding: 12px 18px; font-size: 12px; color: #ef4444; }
+
+/* merge editor */
+.scm-merge-top { display: flex; flex: 0 0 38%; min-height: 90px; border-bottom: 1px solid var(--border-strong); }
+.scm-merge-pane { flex: 1 1 50%; min-width: 0; display: flex; flex-direction: column; }
+.scm-merge-pane + .scm-merge-pane { border-left: 1px solid var(--border-strong); }
+.scm-pane-label { font-size: 10.5px; font-weight: 600; letter-spacing: .02em; padding: 3px 8px; color: var(--text-200); background: var(--bg-100); border-bottom: 1px solid var(--border); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.scm-pane-label.current { box-shadow: inset 3px 0 0 #10b981; }
+.scm-pane-label.incoming { box-shadow: inset 3px 0 0 #3b82f6; }
+.scm-pane-label.result { box-shadow: inset 3px 0 0 var(--accent); }
+.scm-merge-result { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.scm-conflicts { display: flex; flex-direction: column; gap: 2px; padding: 4px 8px; max-height: 120px; overflow: auto; border-bottom: 1px solid var(--border); background: var(--bg-100); }
+.scm-conflict-row { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--text-200); }
+.scm-conflict-row .scm-conflict-name { font-family: var(--mono); cursor: pointer; min-width: 120px; }
+.scm-conflict-row .scm-conflict-name:hover { color: var(--accent-text, var(--accent)); }
+.scm-conflict-row.on .scm-conflict-name { color: var(--accent-text, var(--accent)); font-weight: 600; }
+.scm-ok { font-size: 11px; color: #10b981; padding: 2px 0; }
+.scm-side-choice { display: flex; gap: 8px; flex-wrap: wrap; padding: 16px 18px; }
+
+/* Monaco decorations in the result editor */
+.scm-deco-current { background: color-mix(in srgb, #10b981 16%, transparent); }
+.scm-deco-incoming { background: color-mix(in srgb, #3b82f6 16%, transparent); }
+.scm-deco-base { background: color-mix(in srgb, #a3a3a3 14%, transparent); }
+.scm-deco-marker { background: color-mix(in srgb, #f59e0b 22%, transparent); }
+.scm-deco-gutter-current { border-left: 3px solid #10b981; }
+.scm-deco-gutter-incoming { border-left: 3px solid #3b82f6; }
+
+/* Source Control panel additions */
+.ide-git-badge.uu, .ide-git-badge.aa, .ide-git-badge.dd, .ide-git-badge.au, .ide-git-badge.ua, .ide-git-badge.du, .ide-git-badge.ud { color: #ef4444; }
+.scm-merge-banner { margin: 6px 8px 0; padding: 6px 8px; border-radius: 6px; font-size: 11px; color: var(--text-100, var(--text-000)); background: color-mix(in srgb, #f59e0b 14%, transparent); border: 1px solid color-mix(in srgb, #f59e0b 40%, transparent); }
+.scm-sparkle { min-width: 28px; justify-content: center; }
+.scm-pr { margin: 6px 8px; padding: 8px; border: 1px solid var(--border-strong); border-radius: 8px; display: flex; flex-direction: column; gap: 6px; background: var(--bg-100); }
+.scm-pr input[type="text"], .scm-pr textarea {
+  width: 100%; box-sizing: border-box; border-radius: 6px; border: 1px solid var(--border-strong);
+  background: var(--bg-000); color: var(--text-000); padding: 5px 8px; font-size: 12px; font-family: inherit; outline: none;
+}
+.scm-pr textarea { resize: vertical; min-height: 110px; font-family: var(--mono); font-size: 11.5px; }
+.scm-pr-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.scm-pr-row label { font-size: 11px; color: var(--text-200); display: inline-flex; align-items: center; gap: 4px; }
+.scm-hint { font-size: 10.5px; color: var(--text-300); }

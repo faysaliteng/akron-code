@@ -1,0 +1,25 @@
+{
+  "manifestVersion": 2,
+  "id": "bad-theme",
+  "name": "Bad Theme",
+  "version": "1.0.0",
+  "execution": "data",
+  "engines": {
+    "orca": ">=1.4.245"
+  },
+  "contributes": {
+    "themes": [
+      {
+        "id": "grey",
+        "title": "Grey",
+        "path": "themes/grey.json"
+      },
+      {
+        "id": "escape",
+        "title": "Escape",
+        "path": "../dusk-theme/themes/dusk.json"
+      }
+    ]
+  },
+  "license": "MIT"
+}

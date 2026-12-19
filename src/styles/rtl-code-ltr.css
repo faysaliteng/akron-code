@@ -1,0 +1,12 @@
+/* Arabic sets dir=rtl on the root. Code, tool output, diffs, terminals, editors and file paths
+   are always left-to-right, isolated from the surrounding RTL text. */
+pre, code, kbd, samp,
+.tool-args, .tool-output, .tool-result, .tool-detail,
+.code-diff, .code-diff-grid, .code-diff-out, .diff-add, .diff-del, .diff-context, .td-diff, .ide-inline-diff-foot,
+.xterm, .terminal-panel, .agent-term-body, .agent-term-where,
+.monaco-editor, .cm-editor, .ide-editor-root, .notebook-editor,
+.cwd, .cwd-text, .code-cwd, .mc-cwd, .auto-cwd-path, .prj-path, .prj-pathfield, .ssh-path, .ssh-pathbar, .rt-path, .doc-preview-path {
+  direction: ltr;
+  unicode-bidi: isolate;
+  text-align: left;
+}

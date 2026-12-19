@@ -1,0 +1,13 @@
+# Only package.json, package-lock.json, bin/, electron/ and resources/skills/ are copied; keep the
+# build context small and free of anything private.
+**
+!package.json
+!package-lock.json
+!bin/
+!electron/
+!resources/skills/
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+**/node_modules

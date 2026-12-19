@@ -1,0 +1,26 @@
+# /etc/systemd/system/akron-tiny.service on the Tiny machine (never the website VPS).
+# Secrets live in /etc/akron-tiny/env (TINY_SECRET=..., same value as TINY_SECRET on the website),
+# mode 600, owned by root. HOST is the private address the website reaches (or 127.0.0.1 behind a tunnel).
+[Unit]
+Description=Akron Tiny server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=akron-tiny
+WorkingDirectory=/opt/akron-tiny/tiny-server
+EnvironmentFile=/etc/akron-tiny/env
+Environment=NODE_ENV=production TINY_DATA=/var/lib/akron-tiny PORT=8790
+ExecStart=/usr/bin/node server.mjs
+Restart=always
+RestartSec=3
+Nice=0
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/akron-tiny
+MemoryMax=6G
+
+[Install]
+WantedBy=multi-user.target

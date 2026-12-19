@@ -1,0 +1,13 @@
+# Python packages shipped with the app's own Python (scripts/vendor-python.js).
+# What the bundled Office skills (resources/skills: docx, pptx, xlsx, pdf) import.
+# Pinned; each release was at least two weeks old when chosen (2 Dec 2026).
+pillow==13.0.0
+defusedxml==0.7.1
+lxml==6.1.3
+openpyxl==3.1.5
+pdfplumber==0.11.10
+python-pptx==1.0.2
+pypdf==7.1.1
+pypdfium2==5.15.2
+reportlab==5.1.0
+pandas==3.1.1

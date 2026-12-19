@@ -1,0 +1,51 @@
+name: Release benchmark (real coding evals)
+
+# Runs evals/real through Akron's own agent loop on each release tag and records the pass rate for
+# that version in evals/results/history.json (scripts/bench-release.js). It needs a model: set the
+# repository secrets AKRON_BENCH_API_KEY, AKRON_BENCH_BASE_URL (an OpenAI-compatible endpoint) and
+# AKRON_BENCH_MODEL. Without the key secret the job skips cleanly and passes.
+on:
+  push:
+    tags: ['v*']
+
+concurrency:
+  group: bench-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    env:
+      AKRON_BENCH_API_KEY: ${{ secrets.AKRON_BENCH_API_KEY }}
+      AKRON_BENCH_BASE_URL: ${{ secrets.AKRON_BENCH_BASE_URL }}
+      AKRON_BENCH_MODEL: ${{ secrets.AKRON_BENCH_MODEL }}
+    steps:
+      - name: Check for a model key
+        id: key
+        run: |
+          if [ -z "$AKRON_BENCH_API_KEY" ]; then
+            echo "No AKRON_BENCH_API_KEY secret: release benchmark skipped."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.key.outputs.run == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.key.outputs.run == 'true'
+        with:
+          node-version: 22
+          cache: npm
+      - if: steps.key.outputs.run == 'true'
+        run: npm ci
+      - name: Run the benchmark
+        if: steps.key.outputs.run == 'true'
+        run: node scripts/bench-release.js
+      # The new history row travels as an artifact; copy it into evals/results/history.json on main
+      # (the job never pushes to the repository by itself).
+      - uses: actions/upload-artifact@v4
+        if: steps.key.outputs.run == 'true'
+        with:
+          name: bench-history-${{ github.ref_name }}
+          path: evals/results/history.json

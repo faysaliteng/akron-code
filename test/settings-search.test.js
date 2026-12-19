@@ -1,0 +1,41 @@
+require('./helpers/seal-home');
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+// Settings search: every typed word must appear in a section's name, keywords or line, in any order, and a
+// hyphen counts as a space. "OpenAI-compatible" found nothing before (46g window rounds on 1.7.52, 5 Dec).
+const app = fs.readFileSync(path.join(__dirname, '..', 'src/App.jsx'), 'utf8');
+const body = fs.readFileSync(path.join(__dirname, '..', 'src/components/settings/SettingsModalBody.jsx'), 'utf8');
+
+function sections() {
+  const block = app.slice(app.indexOf('const SETTINGS_SECTIONS = ['), app.indexOf('];', app.indexOf('const SETTINGS_SECTIONS = [')) + 2);
+  return block.split('\n').filter((l) => l.includes("{ id: '")).map((l) => ({
+    id: l.match(/id: '([^']+)'/)[1],
+    label: l.match(/label: '([^']+)'/)[1],
+    sub: (l.match(/sub: '((?:[^'\\]|\\.)*)'/) || [, ''])[1],
+    keys: (l.match(/keys: '((?:[^'\\]|\\.)*)'/) || [, ''])[1],
+  }));
+}
+
+function search(q) {
+  // The same three lines the component runs (read from its source, so this test follows any change there).
+  const qq = q.trim().toLowerCase();
+  const qWords = eval(body.match(/const qWords = ([^;]+);/)[1].replace(/\bq\b/, 'qq')); // eslint-disable-line no-eval
+  const hayExpr = body.match(/const hay = ([^;]+);/)[1];
+  return sections().filter((s) => { const hay = eval(hayExpr); return qWords.every((w) => hay.includes(w)); }).map((s) => s.id); // eslint-disable-line no-eval
+}
+
+test('OpenAI-compatible, in any spelling, finds Models & Accounts', () => {
+  for (const q of ['OpenAI-compatible', 'openai compatible', 'compatible openai', 'base url', 'custom endpoint']) {
+    assert.ok(search(q).includes('providers'), q);
+  }
+});
+
+test('single words still match as before, and a word nowhere matches nothing', () => {
+  assert.deepEqual(search('usage').includes('providers'), false);
+  assert.ok(search('memory').includes('memory'));
+  assert.ok(search('provider').includes('providers'));
+  assert.deepEqual(search('zzqx'), []);
+});

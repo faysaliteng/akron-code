@@ -1,0 +1,38 @@
+/* Item 58: New workspace…, workspace rows, drag order (Projects page) and machine
+   headers (sidebar). Same carbon tokens as workspace-tree.css. */
+.nws { display: flex; flex-direction: column; gap: 10px; margin: 0 12px 12px; padding: 12px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--bg-000, var(--bg-100)); }
+.nws-head { display: flex; align-items: center; gap: 8px; color: var(--text-100); font-size: 13px; flex-wrap: wrap; }
+.nws-head .muted { font-weight: 400; }
+.nws .prj-ways button:disabled { opacity: .45; cursor: not-allowed; }
+.nws-filter, .nws .prj-fields input { padding: 7px 10px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--bg-300); color: var(--text-000); font: inherit; font-size: 13px; min-width: 0; }
+.nws .prj-fields:not(.col) input { flex: 1 1 200px; }
+.nws .prj-fields.col input { flex: none; } /* a column would turn the 200px basis into height */
+.nws-inline { margin: 0; }
+.nws-list { display: flex; flex-direction: column; max-height: 220px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; }
+.nws-item { display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: none; border: 0; border-bottom: 1px solid var(--border); color: var(--text-200); font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; min-width: 0; }
+.nws-item:last-child { border-bottom: 0; }
+.nws-item:hover:not(:disabled) { background: var(--bg-200); color: var(--text-000); }
+.nws-item.on { background: var(--bg-200); color: var(--text-000); box-shadow: inset 2px 0 0 var(--accent, #10b981); }
+.nws-item:disabled { opacity: .5; cursor: not-allowed; }
+.nws-item-main { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nws-num { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 11.5px; color: var(--text-400); }
+.nws-empty { padding: 10px; }
+.nws-note code, .nws code { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 11.5px; }
+
+.prj-ws-list { display: flex; flex-direction: column; gap: 2px; margin: -4px 12px 10px 39px; }
+.prj-ws { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-300); min-width: 0; }
+.prj-ws .prj-ws-branch { color: var(--text-100); font-family: 'JetBrains Mono', ui-monospace, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.prj-ws .prj-ws-port { font-family: 'JetBrains Mono', ui-monospace, monospace; color: var(--text-400); }
+.prj-ws .prj-ws-missing { color: #f5a524; }
+.prj-ws .cust-ghost-btn { margin-left: auto; padding: 2px 8px; font-size: 11.5px; }
+
+.prj-drag { cursor: grab; color: var(--text-400); display: inline-flex; align-items: center; padding: 2px; border-radius: 4px; user-select: none; }
+.prj-drag:hover { color: var(--text-100); background: var(--bg-200); }
+.prj-row.dragging { opacity: .45; }
+.prj-row.drop-before { box-shadow: 0 -2px 0 0 var(--accent, #10b981); }
+
+/* Sidebar: one header per machine above its projects ("This Mac · 4"). */
+.proj-machine-head { display: flex; align-items: center; gap: 6px; margin: 8px 8px 2px; font-size: 10.5px; letter-spacing: .07em; text-transform: uppercase; color: var(--text-400); }
+.proj-machine-head .recents-count { margin-left: auto; letter-spacing: 0; }
+.proj-group.proj-drop-before > .proj-group-head { box-shadow: 0 -2px 0 0 var(--accent, #10b981); }
+.proj-group-head[draggable="true"] { cursor: grab; }

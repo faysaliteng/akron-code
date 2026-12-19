@@ -1,0 +1,46 @@
+/* Item 81: the chat's Terminal panel, one live terminal per agent (src/components/chat/AgentTerminals.jsx). */
+.conv-terms { height: 100%; min-height: 0; display: flex; flex-direction: column; }
+.conv-terms-tabs { flex: 0 0 auto; display: inline-flex; align-self: flex-start; gap: 3px; margin: 8px 10px 0; padding: 3px; border: 1px solid var(--border-strong); border-radius: 9px; }
+.conv-terms-tabs button { padding: 4px 12px; border: 0; border-radius: 7px; background: none; color: var(--text-300); font: inherit; font-size: 12.5px; cursor: pointer; }
+.conv-terms-tabs button.on { background: var(--bg-200); color: var(--text-000); }
+.conv-terms-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.conv-terms-body[hidden] { display: none; }
+
+.agent-lives { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 10px; }
+.agent-live { flex: 0 0 auto; display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--border-strong); border-radius: 10px; overflow: hidden; background: var(--bg-300); }
+.agent-lives.one .agent-live { flex: 1 1 auto; min-height: 0; }
+.agent-lives-earlier { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; padding: 6px 8px; border: 1px dashed var(--border); border-radius: 8px; background: transparent; color: var(--text-300); font: inherit; font-size: 12px; cursor: pointer; text-align: left; }
+.agent-lives-earlier:hover { color: var(--text-100); border-color: var(--border-strong); }
+.agent-lives-earlier-n { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--text-400); }
+.agent-live-head { display: flex; align-items: center; gap: 7px; min-width: 0; padding: 6px 8px 6px 10px; border-bottom: 1px solid var(--border); background: var(--bg-100); font-size: 12px; }
+.agent-live-dot { flex: 0 0 auto; width: 7px; height: 7px; border-radius: 50%; background: var(--text-500, #71717a); }
+.agent-live-dot.working { background: #10b981; box-shadow: 0 0 0 3px rgba(16, 185, 129, .18); animation: agent-live-pulse 1.6s ease-in-out infinite; }
+.agent-live-dot.done { background: #34d399; opacity: .7; }
+.agent-live-dot.error, .agent-live-dot.killed { background: #f87171; }
+.agent-live-dot.stopped { background: #f59e0b; }
+/* Item 81 F29: a card whose call waits for the person's OK (or answer). */
+.agent-live-dot.asks { background: var(--warning, #f59e0b); box-shadow: 0 0 0 3px color-mix(in srgb, var(--warning, #f59e0b) 22%, transparent); }
+.agent-live-state.asks { color: var(--warning, #f59e0b); font-weight: 600; }
+[data-theme="light"] .agent-live-state.asks { color: #b45309; }
+@keyframes agent-live-pulse { 50% { box-shadow: 0 0 0 5px rgba(16, 185, 129, .06); } }
+@media (prefers-reduced-motion: reduce) { .agent-live-dot.working { animation: none; } }
+.agent-live-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--text-000); }
+.agent-live-role { flex: 0 0 auto; color: var(--text-400); font-size: 11px; white-space: nowrap; }
+.agent-live-model { flex: 0 1 auto; min-width: 0; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 10.5px; color: var(--text-400); }
+.agent-live-state { flex: 0 0 auto; margin-left: auto; color: var(--text-300); font-size: 11px; white-space: nowrap; }
+.agent-live-btn { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--text-300); cursor: pointer; }
+.agent-live-btn:hover { background: var(--bg-200); color: var(--text-000); }
+.agent-live-body { position: relative; height: 200px; min-height: 0; }
+.agent-lives.one .agent-live-body { flex: 1 1 auto; height: auto; min-height: 220px; }
+/* letter-spacing: normal, as in .ide-xterm-host (item 63): xterm measured its cells with the page's tight
+   body spacing and drew rows without it, so the last column fell outside the box. */
+.agent-live-term { position: absolute; inset: 6px 4px 4px 10px; letter-spacing: normal; }
+.agent-live-term .xterm-viewport { background: transparent !important; }
+.agent-live-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 16px 24px; text-align: center; color: var(--text-400); font-size: 12.5px; line-height: 1.45; pointer-events: none; }
+.agent-live-step { flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 8px; border-top: 1px solid var(--border); background: var(--bg-100); }
+.agent-live-step input { flex: 1 1 140px; min-width: 0; padding: 5px 9px; border: 1px solid var(--border-strong); border-radius: 7px; background: var(--bg-000, var(--bg-300)); color: var(--text-000); font: inherit; font-size: 12.5px; }
+.agent-live-step input:disabled { opacity: .6; }
+.agent-live-step button { flex: 0 0 auto; padding: 5px 12px; border: 1px solid var(--border-strong); border-radius: 7px; background: var(--bg-200); color: var(--text-000); font: inherit; font-size: 12px; cursor: pointer; }
+.agent-live-step button:disabled { opacity: .5; cursor: default; }
+.agent-live-err { flex: 1 0 100%; color: #f87171; font-size: 11.5px; }
+.agent-live-none { margin: 24px auto; max-width: 320px; text-align: center; color: var(--text-400); font-size: 13px; }

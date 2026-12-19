@@ -1,0 +1,21 @@
+/* Plan item 78b: "Recently deleted" (chats kept 30 days) and the Undo bar after a bulk delete. */
+.trash-backdrop { position: fixed; inset: 0; z-index: 1200; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0, 0, 0, 0.45); }
+.trash-modal { width: min(620px, 100%); max-height: min(78vh, 720px); display: flex; flex-direction: column; gap: 10px; padding: 18px 20px; border-radius: 14px; border: 1px solid var(--border); background: var(--bg-000, var(--bg-100)); color: var(--text-000); box-shadow: 0 18px 50px rgba(0, 0, 0, 0.35); }
+.trash-head { display: grid; grid-template-columns: 1fr auto; align-items: start; column-gap: 12px; }
+.trash-head h2 { margin: 0; font-size: 16px; font-weight: 600; }
+.trash-sub { grid-column: 1; font-size: 12px; color: var(--text-300); }
+.trash-x { grid-column: 2; grid-row: 1 / span 2; border: 1px solid var(--border); background: var(--bg-100); color: var(--text-100, var(--text-000)); border-radius: 8px; width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; font-size: 16px; line-height: 1; }
+.trash-x:hover { background: var(--bg-200); }
+.trash-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.trash-list { list-style: none; margin: 0; padding: 0; overflow: auto; display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+.trash-row { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg-100); }
+.trash-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.trash-title { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.trash-when { font-size: 11px; color: var(--text-300); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.trash-empty, .trash-err { margin: 6px 0; font-size: 13px; color: var(--text-300); }
+.trash-err { color: var(--danger, #f87171); }
+.trash-row .btn-mini, .trash-actions .btn-mini { white-space: nowrap; }
+
+.conv-undo-bar { display: flex; align-items: center; gap: 8px; margin: 6px 8px; padding: 7px 10px; border-radius: 10px; border: 1px solid var(--accent-soft, var(--border)); background: var(--bg-100); font-size: 12px; color: var(--text-100, var(--text-000)); }
+.conv-undo-bar span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.conv-bulk-typed { width: 64px; padding: 3px 6px; border-radius: 6px; border: 1px solid var(--border-strong, var(--border)); background: var(--bg-000, var(--bg-100)); color: var(--text-000); font-size: 12px; }

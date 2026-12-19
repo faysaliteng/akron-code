@@ -1,0 +1,1 @@
+{ "name": "article-list", "private": true, "scripts": { "test": "node --test" } }

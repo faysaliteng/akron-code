@@ -1,0 +1,11 @@
+{
+  "name": "@akronlogic/akron",
+  "version": "0.1.0",
+  "description": "Akron's free command line: a SaaS twin (Stripe-signed webhooks with chaos, OAuth/OpenID, email/SMS code outbox, test clock) and an MCP server for Claude Code, Codex, Antigravity, Cursor and Windsurf.",
+  "license": "MIT",
+  "author": "AkronLogic",
+  "bin": { "akron": "bin/akron.js" },
+  "files": ["bin", "src", "README.md"],
+  "engines": { "node": ">=18" },
+  "keywords": ["mcp", "testing", "oauth", "oidc", "stripe", "webhooks", "otp", "claude-code", "cursor", "codex"]
+}

@@ -1,0 +1,38 @@
+/* Item 46r — resource diet (owner: "our desktop and mobile will consume less ram and system resource").
+   Measured 3 Dec on an idle window: renderer about 33% CPU, GPU helper 22-28%, with nothing running.
+   The classes on <html> are set from one place, src/utils/visibilityTimers.js:
+     app-hidden   the window cannot be seen (minimized, hidden, another space, fully covered)
+     app-blurred  visible, but another app has the focus
+     app-idle     no pointer or key input for 2 minutes
+   Nothing here changes how anything looks while it is working; it only stops drawing frames
+   nobody can see, and keeps purely decorative loops still at rest. */
+
+/* 1. The window cannot be seen: nothing animates. Paused, not removed, so it resumes where it was. */
+html.app-hidden *,
+html.app-hidden *::before,
+html.app-hidden *::after {
+  animation-play-state: paused !important;
+}
+
+/* 2. The titlebar's agent icon (Icon.jsx AgentIcon) floated, blinked and glinted for ever, and its
+   drop-shadow filter made every frame a repaint. Now it moves while an agent works (the brand next
+   to it carries .is-working then) or while the pointer is on its button; at rest it is still. */
+.akron-agent-icon .akron-agent-head,
+.akron-agent-icon .akron-agent-eyes,
+.akron-agent-icon .akron-agent-gem { animation: none; }
+@media (prefers-reduced-motion: no-preference) {
+  :is(.titlebar-brand:has(.brand.is-working), .ws-mode-btn:hover) .akron-agent-icon .akron-agent-head,
+  .akron-agent-icon:hover .akron-agent-head { animation: akAgentFloatBob 3.2s ease-in-out infinite; }
+  :is(.titlebar-brand:has(.brand.is-working), .ws-mode-btn:hover) .akron-agent-icon .akron-agent-eyes,
+  .akron-agent-icon:hover .akron-agent-eyes { animation: akAgentEyeBlink 4.5s ease-in-out infinite; }
+  :is(.titlebar-brand:has(.brand.is-working), .ws-mode-btn:hover) .akron-agent-icon .akron-agent-gem,
+  .akron-agent-icon:hover .akron-agent-gem { animation: akAgentGemPulse 2.4s ease-in-out infinite; }
+}
+
+/* 3. Another app has the focus, or nobody has touched the app for a while: decorative loops hold
+   still. Spinners and pulses that say "working" keep going, so a glance still tells the truth. */
+html:is(.app-blurred, .app-idle) .wand-btn:not(.busy) *,
+html:is(.app-blurred, .app-idle) .akron-agent-icon *,
+html:is(.app-blurred, .app-idle) .ak-anim:not(.logo-live) * {
+  animation-play-state: paused !important;
+}

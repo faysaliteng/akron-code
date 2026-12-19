@@ -1,0 +1,11 @@
+/* Settings: the sub-blocks inside a card (item 108, 11 Dec).
+   Your organisation (policies, shared items, CyberHunt) and the Network & Privacy groups were bare
+   text on the card. In every look they are a quiet boxed group; Emerald Carbon makes each one a
+   carbon inset (carbon-everywhere.css). No colour here, so the other looks keep their own palette. */
+.org-policy, .org-shared, .org-cyberhunt, .net-group {
+  margin-top: 10px; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius-md, 8px);
+}
+.net-group { margin-top: 0; }
+:is(.org-policy, .org-shared, .org-cyberhunt, .net-group) > :first-child { margin-top: 0; }
+:is(.org-policy, .org-shared, .org-cyberhunt, .net-group) > :last-child { margin-bottom: 0; }
+.org-policy ul { margin: 6px 0 0; padding-left: 18px; }

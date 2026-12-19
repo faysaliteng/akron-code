@@ -1,0 +1,1 @@
+{ "name": "cursor-args", "private": true, "scripts": { "test": "node --test" } }

@@ -1,0 +1,97 @@
+/* Items 62/65: looks chosen at first run or in Settings → Appearance (settings.look).
+   Akron's own palettes plus well-known open palettes (Nord, Catppuccin, Solarized,
+   Gruvbox, Dracula, Tokyo Night; all MIT). Generated; the accent comes from
+   settings.accentColor. ".app.app" outranks the Clean surface rules.
+   Item 65: body text (--text-000/100/200) is at least 4.5:1 on --bg-000 and --bg-100, muted
+   text (--text-300) at least 3:1; test/looks-settings-contrast.test.js checks every look. */
+
+.app.app[data-look="graphite"]:not([data-theme="light"]) {
+  --bg-000: #17181b; --bg-100: #1e2024; --bg-200: #272a2f; --bg-300: #121315; --bg-400: #0d0e10;
+  --text-000: #eceef2; --text-100: #dfe2e8; --text-200: #c3c7cf; --text-300: #9da2ac; --text-400: #858a94;
+  --border: rgba(255, 255, 255, 0.10); --border-strong: rgba(255, 255, 255, 0.18);
+  background: #17181b;
+}
+.app.app[data-look="graphite"][data-theme="light"] {
+  --bg-000: #fbfbfc; --bg-100: #f2f3f5; --bg-200: #e8eaee; --bg-300: #dfe2e7; --bg-400: #d3d7dd;
+  --text-000: #15171a; --text-100: #22252a; --text-200: #3a3e45; --text-300: #555a63; --text-400: #6e737c;
+  --border: rgba(21, 23, 26, 0.10); --border-strong: rgba(21, 23, 26, 0.18);
+  background: #fbfbfc;
+}
+
+.app.app[data-look="nord"]:not([data-theme="light"]) {
+  --bg-000: #2e3440; --bg-100: #3b4252; --bg-200: #434c5e; --bg-300: #272c36; --bg-400: #22262f;
+  --text-000: #eceff4; --text-100: #e5e9f0; --text-200: #d8dee9; --text-300: #aeb7c6; --text-400: #8d97a8;
+  --border: rgba(216, 222, 233, 0.10); --border-strong: rgba(216, 222, 233, 0.18);
+  background: #2e3440;
+}
+.app.app[data-look="nord"][data-theme="light"] {
+  --bg-000: #eceff4; --bg-100: #e5e9f0; --bg-200: #d8dee9; --bg-300: #cdd4e0; --bg-400: #c2cad8;
+  --text-000: #2e3440; --text-100: #3b4252; --text-200: #434c5e; --text-300: #4c566a; --text-400: #616b80;
+  --border: rgba(46, 52, 64, 0.10); --border-strong: rgba(46, 52, 64, 0.18);
+  background: #eceff4;
+}
+
+.app.app[data-look="catppuccin"]:not([data-theme="light"]) {
+  --bg-000: #1e1e2e; --bg-100: #181825; --bg-200: #313244; --bg-300: #11111b; --bg-400: #0c0c14;
+  --text-000: #cdd6f4; --text-100: #bac2de; --text-200: #a6adc8; --text-300: #9399b2; --text-400: #7f849c;
+  --border: rgba(205, 214, 244, 0.10); --border-strong: rgba(205, 214, 244, 0.18);
+  background: #1e1e2e;
+}
+.app.app[data-look="catppuccin"][data-theme="light"] {
+  --bg-000: #eff1f5; --bg-100: #e6e9ef; --bg-200: #dce0e8; --bg-300: #ccd0da; --bg-400: #bcc0cc;
+  --text-000: #4c4f69; --text-100: #5c5f77; --text-200: #63667a; --text-300: #7c7f93; --text-400: #8c8fa1;
+  --border: rgba(76, 79, 105, 0.10); --border-strong: rgba(76, 79, 105, 0.18);
+  background: #eff1f5;
+}
+
+.app.app[data-look="solarized"]:not([data-theme="light"]) {
+  --bg-000: #002b36; --bg-100: #073642; --bg-200: #0b4150; --bg-300: #00222b; --bg-400: #001a21;
+  --text-000: #eee8d5; --text-100: #e0dbc8; --text-200: #93a1a1; --text-300: #839496; --text-400: #708386;
+  --border: rgba(147, 161, 161, 0.10); --border-strong: rgba(147, 161, 161, 0.18);
+  background: #002b36;
+}
+.app.app[data-look="solarized"][data-theme="light"] {
+  --bg-000: #fdf6e3; --bg-100: #eee8d5; --bg-200: #e6dfca; --bg-300: #ddd6c1; --bg-400: #d3ccb6;
+  --text-000: #073642; --text-100: #264c55; --text-200: #546a70; --text-300: #657b83; --text-400: #7b8d93;
+  --border: rgba(7, 54, 66, 0.10); --border-strong: rgba(7, 54, 66, 0.18);
+  background: #fdf6e3;
+}
+
+.app.app[data-look="gruvbox"]:not([data-theme="light"]) {
+  --bg-000: #282828; --bg-100: #32302f; --bg-200: #3c3836; --bg-300: #1d2021; --bg-400: #161819;
+  --text-000: #ebdbb2; --text-100: #d5c4a1; --text-200: #bdae93; --text-300: #a89984; --text-400: #928374;
+  --border: rgba(235, 219, 178, 0.10); --border-strong: rgba(235, 219, 178, 0.18);
+  background: #282828;
+}
+.app.app[data-look="gruvbox"][data-theme="light"] {
+  --bg-000: #fbf1c7; --bg-100: #f2e5bc; --bg-200: #ebdbb2; --bg-300: #e0cfa4; --bg-400: #d5c4a1;
+  --text-000: #3c3836; --text-100: #504945; --text-200: #665c54; --text-300: #7c6f64; --text-400: #928374;
+  --border: rgba(60, 56, 54, 0.10); --border-strong: rgba(60, 56, 54, 0.18);
+  background: #fbf1c7;
+}
+
+.app.app[data-look="dracula"]:not([data-theme="light"]) {
+  --bg-000: #282a36; --bg-100: #21222c; --bg-200: #343746; --bg-300: #1e1f29; --bg-400: #191a21;
+  --text-000: #f8f8f2; --text-100: #ececea; --text-200: #d6d6d0; --text-300: #a9abb8; --text-400: #8a8ea3;
+  --border: rgba(248, 248, 242, 0.10); --border-strong: rgba(248, 248, 242, 0.18);
+  background: #282a36;
+}
+.app.app[data-look="dracula"][data-theme="light"] {
+  --bg-000: #f8f8f2; --bg-100: #efeff6; --bg-200: #e6e6ef; --bg-300: #dcdce8; --bg-400: #d2d2e0;
+  --text-000: #282a36; --text-100: #343746; --text-200: #44475a; --text-300: #5a5e75; --text-400: #6f7390;
+  --border: rgba(40, 42, 54, 0.10); --border-strong: rgba(40, 42, 54, 0.18);
+  background: #f8f8f2;
+}
+
+.app.app[data-look="tokyo-night"]:not([data-theme="light"]) {
+  --bg-000: #1a1b26; --bg-100: #16161e; --bg-200: #24283b; --bg-300: #13131a; --bg-400: #0f0f14;
+  --text-000: #c0caf5; --text-100: #a9b1d6; --text-200: #9aa5ce; --text-300: #787c99; --text-400: #646a89;
+  --border: rgba(192, 202, 245, 0.10); --border-strong: rgba(192, 202, 245, 0.18);
+  background: #1a1b26;
+}
+.app.app[data-look="tokyo-night"][data-theme="light"] {
+  --bg-000: #e1e2e7; --bg-100: #d5d6db; --bg-200: #cbccd1; --bg-300: #c4c5ca; --bg-400: #b9babf;
+  --text-000: #343b58; --text-100: #3257ae; --text-200: #4c5374; --text-300: #5f6582; --text-400: #6c6f85;
+  --border: rgba(52, 59, 88, 0.10); --border-strong: rgba(52, 59, 88, 0.18);
+  background: #e1e2e7;
+}

@@ -1,0 +1,5 @@
+{
+ "tool": "control",
+ "source": "bare Claude Code with project settings switched on and an empty project",
+ "settingSources": "project"
+}

@@ -1,0 +1,28 @@
+/* Shared empty / error / loading states (src/components/common/States.jsx). Quiet, centred, in the
+   app's own tokens, so every panel says "nothing yet", "that failed" and "loading" the same way. */
+.ui-state {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+  padding: 28px 16px; text-align: center; color: var(--text-300);
+}
+.ui-state.is-compact { padding: 12px 10px; gap: 4px; }
+.ui-state-icon { display: inline-flex; color: var(--text-400); }
+.ui-state-error .ui-state-icon { color: var(--red, #f87171); }
+.ui-state-title { margin: 0; font-size: 13px; font-weight: 600; color: var(--text-100); }
+.ui-state.is-compact .ui-state-title { font-size: 12px; font-weight: 500; color: var(--text-200); }
+.ui-state-body { margin: 0; max-width: 46ch; font-size: 12px; line-height: 1.5; color: var(--text-300); overflow-wrap: anywhere; }
+.ui-state-action {
+  display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; padding: 5px 12px;
+  border: 1px solid var(--border-strong); border-radius: var(--radius-md, 8px);
+  background: var(--bg-200); color: var(--text-100); font: inherit; font-size: 12px; cursor: pointer;
+}
+.ui-state-action:hover { border-color: var(--accent, #10b981); }
+.ui-skeleton { display: flex; flex-direction: column; gap: 8px; width: min(100%, 420px); }
+.ui-skeleton-row { display: block; height: 12px; border-radius: 6px; background: var(--bg-200); animation: ui-skeleton-pulse 1.4s ease-in-out infinite; }
+@keyframes ui-skeleton-pulse { 50% { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) { .ui-skeleton-row { animation: none; } }
+:root.app-hidden .ui-skeleton-row { animation-play-state: paused; }
+/* React error boundary (src/components/common/ErrorBoundary.jsx): the whole-window one fills the window. */
+.error-boundary { display: flex; flex-direction: column; align-items: center; }
+.error-boundary-window { min-height: 100vh; justify-content: center; background: var(--bg-000); }
+.error-boundary-actions { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.error-boundary-detail { font-family: var(--font-mono, monospace); color: var(--text-400); }

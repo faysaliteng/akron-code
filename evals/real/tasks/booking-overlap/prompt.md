@@ -1,0 +1,1 @@
+In the folder {DIR} the tests fail: a booking that starts exactly when another ends (09:00-10:00, then 10:00-10:30) is reported as clashing. Find the bug and fix it without changing the exported functions or their arguments, make sure free slots right after a booking are offered, and run the tests. Tell me what was wrong.

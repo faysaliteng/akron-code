@@ -1,0 +1,5 @@
+{
+  "note": "Item 79c: main-process modules that the light installer leaves out. They arrive after sign-in as the signed, per-device encrypted package below and are loaded in memory by electron/protected-core.js. Every module here must export only functions (test/protected-core.test.js checks it).",
+  "package": "akron-core",
+  "modules": ["agent-loop-parts", "browser-bot-v2", "swarm-routing", "blind-tester", "duet-review"]
+}

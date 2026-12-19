@@ -1,0 +1,31 @@
+/* IDE extensions: file icon themes in the Explorer, extension details, palette entries that need an extension host. */
+
+.ide-tree-ico-img { width: 16px; height: 16px; flex: 0 0 16px; object-fit: contain; display: inline-block; margin-right: 1px; }
+.ide-tree-ico-font { width: 16px; flex: 0 0 16px; display: inline-flex; justify-content: center; font-size: 16px; line-height: 1; -webkit-font-smoothing: antialiased; }
+
+.ide-ext-icontheme { border-top: 0; padding-top: 0; }
+.ide-ext-act.on { background: var(--bg-200); color: var(--text-000); }
+
+.ide-extd { padding: 6px 10px 10px 60px; border-bottom: 1px solid var(--border); font-size: 11.5px; color: var(--text-200); display: flex; flex-direction: column; gap: 8px; background: var(--bg-050, var(--bg-100)); }
+.ide-extd-status { line-height: 1.4; color: var(--text-300); }
+.ide-extd-status.warn { color: var(--warning, #fbbf24); }
+.ide-extd-sec { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.ide-extd-head { font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-300); }
+.ide-extd-line { line-height: 1.4; overflow-wrap: anywhere; }
+.ide-extd-line b { font-weight: 600; color: var(--text-100); margin-right: 4px; }
+.ide-extd-filter { width: 100%; box-sizing: border-box; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg-000); color: var(--text-000); font: inherit; font-size: 11.5px; }
+.ide-extd-set { display: flex; flex-direction: column; gap: 2px; padding: 4px 0; border-top: 1px dashed var(--border); min-width: 0; }
+.ide-extd-set.mod .ide-extd-set-key code { color: var(--accent, #10b981); }
+.ide-extd-set-key { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.ide-extd-set-key code { font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-100); }
+.ide-extd-reset { border: 0; background: transparent; color: var(--text-400); font: inherit; font-size: 10.5px; cursor: pointer; padding: 0; text-decoration: underline; }
+.ide-extd-set-desc { color: var(--text-300); line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.ide-extd-set-in input[type='text'], .ide-extd-set-in input[type='number'], .ide-extd-set-in select, .ide-extd-set-in textarea { width: 100%; box-sizing: border-box; padding: 3px 6px; border-radius: 5px; border: 1px solid var(--border); background: var(--bg-000); color: var(--text-000); font: inherit; font-size: 11.5px; }
+.ide-extd-set-in textarea { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; resize: vertical; }
+.ide-extd-set-in textarea.bad { border-color: var(--red-strong, #ef4444); }
+.ide-extd-cmd { display: flex; align-items: center; gap: 6px; justify-content: space-between; color: var(--text-300); min-width: 0; }
+.ide-extd-cmd span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.ide-extd-tag { flex: 0 0 auto; font-size: 10px; padding: 0 6px; border-radius: 999px; border: 1px solid var(--border); color: var(--text-400); }
+
+.ide-quickopen-row.disabled .ide-qo-main { opacity: 0.55; }
+.ide-quickopen-row.disabled .ide-qo-sub { font-style: italic; }

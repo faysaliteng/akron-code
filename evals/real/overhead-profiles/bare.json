@@ -1,0 +1,5 @@
+{
+  "tool": "Claude Code alone",
+  "source": "the same flags as the 30-task baseline: no user settings, no MCP servers",
+  "settingSources": ""
+}

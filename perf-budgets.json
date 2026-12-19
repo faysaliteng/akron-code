@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "about": "Performance budgets checked by `npm run perf:budgets` (docs/PERF-BUDGETS.md). A value passes up to max, and up to max + tolerancePct as 'near'. warnOnly turns a miss into a warning; warnOnlyWithoutGpu does that only when the window has no GPU compositing (CI runners under xvfb).",
+  "tolerancePct": 10,
+  "runs": 3,
+  "settleMs": 1500,
+  "frameSampleMs": 3000,
+  "timeoutMs": 90000,
+  "mock": { "chunks": 500, "chunkDelayMs": 10, "latencyMs": 0 },
+  "defaults": {
+    "coldStart.readyToShowMs": { "max": 2000, "unit": "ms" },
+    "coldStart.firstPaintMs": { "max": 2000, "unit": "ms" },
+    "firstToken.agentLoopMs": { "max": 1500, "unit": "ms" },
+    "firstToken.appMs": { "max": 1500, "unit": "ms", "warnOnly": true, "note": "known issue (11 Dec 2026): the first turn after a start waits for MCP auto-connect (REA start-up, 12-27 s measured on the owner's Mac); make this a hard budget once that no longer blocks the first token" },
+    "memory.afterStartMb": { "max": 560, "unit": "MB", "tolerancePct": 5, "note": "11 Dec 2026: 671 -> 477 MB (median of 3, owner's Mac) after Monaco/markmap were split off the start-up bundle and doc-studio's engines loaded on first use; fails above 588 MB" },
+    "memory.afterTurnMb": { "max": 760, "unit": "MB", "tolerancePct": 5, "note": "11 Dec 2026: 1105 -> 653 MB (median of 3, owner's Mac; runs 644-725 MB). Fails above 798 MB, so eager Monaco (+~200 MB) or per-token re-rendering (+~150 MB) coming back fails CI" },
+    "frames.p95Ms": { "max": 16.7, "unit": "ms", "tolerancePct": 20, "warnOnlyWithoutGpu": true },
+    "installer.maxMb": { "max": 720, "unit": "MB", "tolerancePct": 5 }
+  },
+  "platforms": {
+    "darwin": {
+      "launchArgs": []
+    },
+    "linux": {
+      "launchArgs": ["--no-sandbox"],
+      "budgets": {
+        "installer.maxMb": { "max": 560, "unit": "MB", "tolerancePct": 5 }
+      }
+    },
+    "win32": {
+      "launchArgs": [],
+      "budgets": {
+        "installer.maxMb": { "max": 420, "unit": "MB", "tolerancePct": 5 }
+      }
+    }
+  }
+}

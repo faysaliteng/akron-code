@@ -1,0 +1,26 @@
+{
+  "manifestVersion": 2,
+  "id": "dusk-theme",
+  "name": "Dusk",
+  "version": "1.0.0",
+  "execution": "data",
+  "engines": {
+    "orca": ">=1.4.245"
+  },
+  "contributes": {
+    "themes": [
+      {
+        "id": "dusk",
+        "title": "Dusk",
+        "path": "themes/dusk.json"
+      },
+      {
+        "id": "dawn",
+        "title": "Dawn",
+        "path": "themes/dawn.json"
+      }
+    ]
+  },
+  "license": "MIT",
+  "description": "A purple pair for the test."
+}

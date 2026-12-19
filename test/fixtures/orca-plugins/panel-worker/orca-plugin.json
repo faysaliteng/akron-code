@@ -1,0 +1,32 @@
+{
+  "manifestVersion": 2,
+  "id": "panel-worker",
+  "name": "Panel Worker",
+  "version": "1.0.0",
+  "execution": "trusted-worker",
+  "engines": {
+    "orca": ">=1.4.245"
+  },
+  "contributes": {
+    "panels": [
+      {
+        "id": "dash",
+        "title": "Dashboard",
+        "entry": "worker/panel.html"
+      }
+    ],
+    "commands": [
+      {
+        "id": "dash.refresh",
+        "title": "Refresh dashboard"
+      }
+    ],
+    "hooks": [
+      {
+        "event": "agent.tool.before"
+      }
+    ]
+  },
+  "license": "MIT",
+  "main": "worker/main.mjs"
+}

@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "mode": "dark",
+  "terminal": {
+    "background": "#002b36",
+    "foreground": "#839496",
+    "red": "#dc322f",
+    "green": "#859900",
+    "cursor": "javascript:alert(1)"
+  }
+}

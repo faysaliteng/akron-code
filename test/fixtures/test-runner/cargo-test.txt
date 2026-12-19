@@ -1,0 +1,51 @@
+   Compiling rsproj v0.1.0 (/work/rsproj)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.85s
+     Running unittests src/lib.rs (target/debug/deps/rsproj-dcdddf5a6e50659e)
+
+running 4 tests
+test tests::ignored_one ... ignored
+test math::tests::mul_bad ... FAILED
+test tests::it_works ... ok
+test tests::it_fails ... FAILED
+
+failures:
+
+---- math::tests::mul_bad stdout ----
+
+thread 'math::tests::mul_bad' (12569235) panicked at src/math.rs:7:9:
+assertion `left == right` failed: mul broke
+  left: 6
+ right: 7
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- tests::it_fails stdout ----
+
+thread 'tests::it_fails' (12569236) panicked at src/lib.rs:21:9:
+assertion `left == right` failed
+  left: 4
+ right: 5
+
+
+failures:
+    math::tests::mul_bad
+    tests::it_fails
+
+test result: FAILED. 1 passed; 2 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`
+     Running tests/integration.rs (target/debug/deps/integration-ce850675a917900d)
+
+running 1 test
+test integration_ok ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+   Doc-tests rsproj
+
+running 1 test
+test src/lib.rs - add (line 5) ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.59s
+
+error: 1 target failed:
+    `--lib`

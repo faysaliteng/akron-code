@@ -1,0 +1,54 @@
+{"id": "h-chat-1", "text": "hey there", "plan": "chat"}
+{"id": "h-chat-2", "text": "thank you, that fixed it", "plan": "chat"}
+{"id": "h-chat-3", "text": "morning!", "plan": "chat"}
+{"id": "h-chat-4", "text": "cheers mate", "plan": "chat"}
+{"id": "h-chat-5", "text": "ok thanks, bye", "plan": "chat"}
+{"id": "h-chat-6", "text": "nice one", "plan": "chat"}
+{"id": "h-chat-7", "text": "how is your day going?", "plan": "chat"}
+{"id": "h-chat-8", "text": "great, thanks for the quick answer", "plan": "chat"}
+{"id": "h-solo-small-ask-1", "text": "what is the difference between a list and a tuple in Python?", "plan": "solo-small"}
+{"id": "h-solo-small-ask-2", "text": "how do I check which branch I am on in git?", "plan": "solo-small"}
+{"id": "h-solo-small-ask-3", "text": "what does async mean in JavaScript?", "plan": "solo-small"}
+{"id": "h-solo-small-ask-4", "text": "explain what an index does in a database", "plan": "solo-small"}
+{"id": "h-solo-small-ask-5", "text": "what is the default port of Redis?", "plan": "solo-small"}
+{"id": "h-solo-small-ask-6", "text": "how do I write a for loop in Go?", "plan": "solo-small"}
+{"id": "h-solo-small-ask-7", "text": "what does chmod 755 mean?", "plan": "solo-small"}
+{"id": "h-solo-small-ask-8", "text": "is JSON a subset of YAML?", "plan": "solo-small"}
+{"id": "h-solo-small-tools-1", "text": "show me what changed in the last commit", "plan": "solo-small"}
+{"id": "h-solo-small-tools-2", "text": "rename utils.js to helpers.js", "plan": "solo-small"}
+{"id": "h-solo-small-tools-3", "text": "what does the main function in cli.py do?", "plan": "solo-small"}
+{"id": "h-solo-small-tools-4", "text": "run the linter and show me the warnings", "plan": "solo-small"}
+{"id": "h-solo-small-tools-5", "text": "add node_modules to .gitignore", "plan": "solo-small"}
+{"id": "h-solo-small-tools-6", "text": "which tests are in the tests folder?", "plan": "solo-small"}
+{"id": "h-solo-small-tools-7", "text": "change the default port in config.json to 8080", "plan": "solo-small"}
+{"id": "h-solo-small-tools-8", "text": "print the first 30 lines of app.log", "plan": "solo-small"}
+{"id": "h-solo-1", "text": "add a dark theme toggle to the navbar and save the choice", "plan": "solo"}
+{"id": "h-solo-2", "text": "the search returns duplicates, find out why and fix it", "plan": "solo"}
+{"id": "h-solo-3", "text": "write tests for the invoice calculator", "plan": "solo"}
+{"id": "h-solo-4", "text": "refactor the user service into smaller functions", "plan": "solo"}
+{"id": "h-solo-5", "text": "add a CSV export to the reports page", "plan": "solo"}
+{"id": "h-solo-6", "text": "the upload fails for files over 10 MB, fix it", "plan": "solo"}
+{"id": "h-solo-7", "text": "add a confirm dialog before deleting a project", "plan": "solo"}
+{"id": "h-solo-8", "text": "make the checkout page work on small screens", "plan": "solo"}
+{"id": "h-solo-9", "text": "build a pomodoro timer in one HTML file", "plan": "solo"}
+{"id": "h-solo-10", "text": "add caching to the product API", "plan": "solo"}
+{"id": "h-solo-critical-1", "text": "migrate the app from MySQL to PostgreSQL without losing any data", "plan": "solo"}
+{"id": "h-solo-critical-2", "text": "audit the payment code for security problems and fix them", "plan": "solo"}
+{"id": "h-solo-critical-3", "text": "upgrade the project to Next.js 15 and fix what breaks", "plan": "solo"}
+{"id": "h-solo-critical-4", "text": "our nightly job sometimes deletes the wrong records, find out why and stop it", "plan": "solo"}
+{"id": "h-solo-critical-5", "text": "rewrite the export so it streams instead of loading everything in memory", "plan": "solo"}
+{"id": "h-solo-critical-6", "text": "add single sign-on with SAML to the whole app", "plan": "solo"}
+{"id": "h-solo-strong-1", "text": "prove that the sum of two even numbers is even", "plan": "solo-strong"}
+{"id": "h-solo-strong-2", "text": "what is the probability of rolling at least one six in four throws? show the steps", "plan": "solo-strong"}
+{"id": "h-solo-strong-3", "text": "derive the formula for the number of edges in a complete graph", "plan": "solo-strong"}
+{"id": "h-solo-strong-4", "text": "is the halting problem solvable for programs without loops? argue carefully", "plan": "solo-strong"}
+{"id": "h-solo-strong-5", "text": "solve x^3 - 6x^2 + 11x - 6 = 0 and explain the method", "plan": "solo-strong"}
+{"id": "h-solo-strong-6", "text": "compare the time complexity of merge sort and quicksort in the worst case, with proofs", "plan": "solo-strong"}
+{"id": "h-team-1", "text": "build a full-stack job board: a React frontend, a Node API with Postgres and an admin panel", "plan": "team"}
+{"id": "h-team-2", "text": "make an iOS app and a backend API for a gym booking service", "plan": "team"}
+{"id": "h-team-3", "text": "do these in parallel: 1) add search to the blog 2) fix the RSS feed 3) write the API docs", "plan": "team"}
+{"id": "h-team-4", "text": "use a swarm to build a recipe app with a Vue frontend and a Django backend", "plan": "team"}
+{"id": "h-team-5", "text": "create a complete online course platform with student pages, a teacher dashboard and a payments API", "plan": "team"}
+{"id": "h-team-6", "text": "build a desktop app in Tauri and the sync server it talks to", "plan": "team"}
+{"id": "h-team-7", "text": "spin up sub-agents: one writes the CLI, one writes the web dashboard, one writes the tests", "plan": "team"}
+{"id": "h-team-8", "text": "build a production-ready helpdesk SaaS with a ticket API, an agent dashboard and email notifications", "plan": "team"}

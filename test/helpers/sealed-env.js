@@ -1,0 +1,53 @@
+'use strict';
+// The sealed test environment, shared by scripts/run-tests.js (the whole npm test run) and
+// test/helpers/seal-home.js (a test file run directly). Requiring this has no side effects.
+const fs = require('fs');
+const path = require('path');
+
+/** The environment of a sealed test process, with its folders made under `root`. */
+function sealedEnv(baseEnv, { root, realHome, keepHome = false, execPath = process.execPath } = {}) {
+  const env = { ...baseEnv, AKRON_TEST: '1', AKRON_REAL_HOME: realHome };
+  // node, npm and npx next to the running node come first, so a version-manager shim that looks
+  // in the real home (Volta, nvm, fnm) is never needed to find them.
+  const pathKey = Object.keys(env).find((k) => k.toUpperCase() === 'PATH') || 'PATH';
+  env[pathKey] = [path.dirname(execPath), env[pathKey] || ''].filter(Boolean).join(path.delimiter);
+  if (keepHome) {
+    const data = path.join(root, 'autobot');
+    fs.mkdirSync(data, { recursive: true });
+    return { ...env, AUTOBOT_HOME: data };
+  }
+  const home = path.join(root, 'home');
+  const sub = (...p) => { const d = path.join(home, ...p); fs.mkdirSync(d, { recursive: true }); return d; };
+  Object.assign(env, {
+    HOME: home,
+    USERPROFILE: home,
+    AUTOBOT_HOME: sub('.autobot'),
+    CLAUDE_CONFIG_DIR: sub('.claude'),
+    CODEX_HOME: sub('.codex'),
+    XDG_CONFIG_HOME: sub('.config'),
+    XDG_DATA_HOME: sub('.local', 'share'),
+    XDG_STATE_HOME: sub('.local', 'state'),
+    XDG_CACHE_HOME: sub('.cache'),
+    // git with no ~/.gitconfig still needs a name for commits; set it here, never in a real config.
+    GIT_AUTHOR_NAME: 'Akron Test',
+    GIT_AUTHOR_EMAIL: 'test@example.invalid',
+    GIT_COMMITTER_NAME: 'Akron Test',
+    GIT_COMMITTER_EMAIL: 'test@example.invalid',
+    GIT_CONFIG_NOSYSTEM: '1',
+    GIT_TERMINAL_PROMPT: '0',
+  });
+  delete env.GIT_CONFIG_GLOBAL;
+  delete env.ZDOTDIR;
+  if (process.platform === 'win32') {
+    const { root: drive } = path.parse(home);
+    Object.assign(env, {
+      HOMEDRIVE: drive.replace(/[\\/]+$/, ''),
+      HOMEPATH: home.slice(drive.length - 1),
+      APPDATA: sub('AppData', 'Roaming'),
+      LOCALAPPDATA: sub('AppData', 'Local'),
+    });
+  }
+  return env;
+}
+
+module.exports = { sealedEnv };

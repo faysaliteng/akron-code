@@ -1,0 +1,27 @@
+{
+  "manifestVersion": 2,
+  "id": "mixed-ui",
+  "name": "Mixed UI",
+  "version": "1.0.0",
+  "execution": "sandboxed-ui",
+  "engines": {
+    "orca": ">=1.4.245"
+  },
+  "contributes": {
+    "themes": [
+      {
+        "id": "ink",
+        "title": "Ink",
+        "path": "themes/ink.json"
+      }
+    ],
+    "panels": [
+      {
+        "id": "notes",
+        "title": "Notes",
+        "entry": "panel/index.html"
+      }
+    ]
+  },
+  "license": "Apache-2.0"
+}

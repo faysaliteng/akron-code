@@ -1,0 +1,30 @@
+/* Accessibility (roadmap Phase 2). Loaded before carbon-everywhere.css. No new look: this only adds
+   the keyboard focus ring, a screen-reader-only text class, and resets for elements that became real
+   <button>s so they look exactly as they did as <div>/<span>. */
+
+/* A visible ring on the control that has keyboard focus. :focus-visible means a mouse click shows
+   nothing new; text fields keep their own accent border (app-1-base.css). Editors and terminals draw
+   their own cursor, so they are left alone. */
+:is(button, a[href], summary, [role="button"], [role="tab"], [role="menuitem"], [role="menuitemradio"],
+  [role="menuitemcheckbox"], [role="option"], [role="switch"], [role="checkbox"], [role="radio"],
+  [role="treeitem"], [role="link"], [tabindex]:not([tabindex="-1"]), input[type="checkbox"],
+  input[type="radio"], input[type="range"]):focus-visible:not(.monaco-editor *, .xterm *, textarea, input[type="text"], [contenteditable="true"]) {
+  outline: 2px solid var(--accent, #10b981) !important;
+  outline-offset: 2px;
+}
+
+/* Text for screen readers only (live regions, extra labels). */
+.sr-only {
+  position: absolute !important;
+  width: 1px; height: 1px;
+  padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%);
+  white-space: nowrap; border: 0;
+}
+
+/* Former <span>/<div> click targets that are now <button>s: drop the browser's button look. :where()
+   keeps this at zero specificity, so the elements' own class rules still win. */
+:where(button.ws-tab-x, button.term-close, button.ide-term-x, button.scm-conflict-name, button.a11y-plain) {
+  appearance: none; background: none; border: 0; padding: 0; margin: 0;
+  font: inherit; color: inherit; text-align: inherit; line-height: inherit; cursor: pointer;
+}

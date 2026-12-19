@@ -1,0 +1,4 @@
+{
+  "runs": [],
+  "note": "Release benchmark: evals/real solved through Akron's own agent loop, one row per app version and model (scripts/bench-release.js)."
+}

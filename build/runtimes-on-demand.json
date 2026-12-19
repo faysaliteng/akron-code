@@ -1,0 +1,4 @@
+{
+  "note": "Light build (item 70 on Windows, item 80 on the Mac and Linux): these agent CLIs are not in the package. Akron Code installs each from its vendor (npm, x.ai, Google, GitHub) the first time it is used, or from Settings > Runtimes & Updates.",
+  "ids": ["claude-code", "codex", "grok", "gemini-cli", "antigravity-cli", "kimi-code", "github-copilot", "cursor-agent", "opencode"]
+}

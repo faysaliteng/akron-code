@@ -1,0 +1,7 @@
+{
+  "base": "dark",
+  "tokens": {
+    "--background": "#777777",
+    "--foreground": "#888888"
+  }
+}

@@ -1,0 +1,20 @@
+'use strict';
+/**
+ * The user's own words in a user message, without the note Akron carries in front of them.
+ *
+ * The renderer puts the previous reply's tool actions at the top of the next user message
+ * ("[Tool actions taken in your previous turn …]\n- browser_navigate(http://localhost:8822) → …\n\n---\n\n"
+ * then the user's text; src/utils/imageAttach.js, buildPayloadMessages). Routing read that whole text:
+ * hand test 18 Dec 2026 (1.8.45, FableAI Opus 5.5) — every turn after one that used the browser matched
+ * SOLO_SKIP_RE on "browser" in the NOTE, so a plain "write the README" turn got the full ~49K-character
+ * prompt instead of the compact one (T6 used 1.5M tokens), and three of those four turns came back as a
+ * narrated fake with no tool calls (narration-guard.js). Routing decisions go by what the user wrote.
+ */
+const CARRIED_NOTE_RE = /^\s*\[(?:Tool actions taken in (?:your|my|the) previous turn|Swarm tasks from your previous turn)[^\]\n]*\][\s\S]*?\n\n---\n\n/;
+
+function userWordsOnly(text) {
+  const s = typeof text === 'string' ? text : '';
+  return CARRIED_NOTE_RE.test(s) ? s.replace(CARRIED_NOTE_RE, '') : s;
+}
+
+module.exports = { userWordsOnly };

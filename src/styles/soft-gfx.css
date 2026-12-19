@@ -1,0 +1,75 @@
+/* Software rendering (owner, 9 Dec 2026: "the app is not smooth on windows 11 at all. it is fine on macbook").
+   html.soft-gfx is set from src/main.jsx when the window has no GPU compositing: a VM whose adapter is
+   display-only (the Windows 11 test VM: "Red Hat VirtIO GPU DOD controller"), a GPU that crashed
+   (electron/gpu-safe.js), or Chromium's own blocklist. Then the CPU rasterises every frame, and the
+   effects a GPU draws for free (blur behind glass, glows, shimmering text, pulsing shadows, the 45-degree
+   carbon weave on every surface) become the work that makes scrolling, typing and live updates stutter.
+   Here they become their plain look. What tells the user something is alive stays alive: spinners turn,
+   working dots still blink (with opacity, which costs almost nothing), the streaming caret still blinks.
+   Imported after carbon-everywhere.css (src/main.jsx), so it wins at equal weight. */
+
+/* 1. No blur behind anything, no smooth-scroll animation frames. */
+html.soft-gfx *,
+html.soft-gfx *::before,
+html.soft-gfx *::after {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  scroll-behavior: auto !important;
+}
+
+/* 2. The carbon finish: flat colours with the same rims (no per-pixel stripe gradients, small lifts). */
+html.soft-gfx[data-surface="emerald-carbon"] {
+  --cf-weave: #090e0c;
+  --cf-card: #0e1512;
+  --cf-bar: #0c1310;
+  --cf-inset: rgba(2, 8, 6, 0.5);
+  --cf-lift: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --cf-lift-soft: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --cf-pop-shadow: 0 6px 16px rgba(0, 0, 0, 0.5);
+  --cf-chip: rgba(255, 255, 255, 0.04);
+  --cf-chip-hover: rgba(16, 185, 129, 0.1);
+}
+html.soft-gfx[data-surface="emerald-carbon"][data-theme="light"] {
+  --cf-weave: #eef6f2;
+  --cf-card: #f6fbf8;
+  --cf-bar: #eef6f2;
+  --cf-inset: rgba(5, 150, 105, 0.05);
+  --cf-lift: inset 0 1px 0 #ffffff;
+  --cf-lift-soft: inset 0 1px 0 #ffffff;
+  --cf-pop-shadow: 0 6px 16px rgba(6, 48, 35, 0.14);
+  --cf-chip: #ffffff;
+  --cf-chip-hover: #e6f2ec;
+}
+html.soft-gfx[data-surface="midnight-glass"] .sidebar,
+html.soft-gfx[data-surface="midnight-glass"] .composer,
+html.soft-gfx[data-surface="midnight-glass"] .settings-card { background: var(--bg-100); }
+
+/* 3. Decorative loops that repaint a large area every frame: still, in their resting look. */
+html.soft-gfx .composer.is-streaming {
+  animation: none;
+  box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.28);
+}
+html.soft-gfx .activity-text,
+html.soft-gfx .thinkblock.streaming .think-verb {
+  animation: none;
+  background: none;
+  -webkit-background-clip: border-box;
+  background-clip: border-box;
+  color: var(--accent-text);
+}
+html.soft-gfx .logo-live { animation: none; filter: none; }
+html.soft-gfx .mc-phase.active { animation: none; background: var(--accent-soft); }
+html.soft-gfx .msg,
+html.soft-gfx .toolgroup { animation: none; }
+
+/* 4. Pulsing shadows (a repaint per frame each) become an opacity blink (composited). */
+html.soft-gfx :is(.mc-dot.running, .mc-dot.working, .mc-dot.planning, .mc-dot.supervising, .mc-dot.reviewing,
+  .live-tool-pulse, .voice-live.hearing .voice-live-dot, .agent-live-dot.working, .env-now-dot) {
+  box-shadow: none;
+  animation: soft-gfx-blink 1.4s ease-in-out infinite;
+}
+@keyframes soft-gfx-blink { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) {
+  html.soft-gfx :is(.mc-dot.running, .mc-dot.working, .mc-dot.planning, .mc-dot.supervising, .mc-dot.reviewing,
+    .live-tool-pulse, .voice-live.hearing .voice-live-dot, .agent-live-dot.working, .env-now-dot) { animation: none; }
+}

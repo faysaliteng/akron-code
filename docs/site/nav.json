@@ -1,0 +1,42 @@
+{
+  "_comment": "Docs site menu for akroncode.dev/docs, built by website/tools/gen-docs.mjs. A page is a Markdown file in this folder (\"source\") or a section of docs/KNOWLEDGE-BASE.md (\"kb\": the section's heading slug). \"kb-rest\" adds every knowledge-base section not used elsewhere, in its own order. \"recordings\" lists, per page, the screen recordings still to make; each shows as a clearly marked placeholder at the top of the page until it exists.",
+  "groups": [
+    { "title": "Start here", "pages": [
+      { "slug": "index", "source": "index.md", "label": "Overview" },
+      { "slug": "getting-started", "kb": "your-first-hour-with-akron-code", "title": "Getting started" }
+    ] },
+    { "title": "Features", "pages": "kb-rest" },
+    { "title": "Help", "pages": [
+      { "slug": "troubleshooting", "source": "troubleshooting.md" },
+      { "slug": "questions-and-answers", "kb": "questions-and-answers" }
+    ] },
+    { "title": "Build on Akron", "pages": [
+      { "slug": "plugins-and-skills", "source": "plugins-and-skills.md", "label": "Plugins and skills" },
+      { "slug": "org-api", "source": "org-api.md", "label": "Organisation API" }
+    ] }
+  ],
+  "recordings": {
+    "getting-started": ["Installing Akron Code, signing in and the five setup steps", "Sending a first message in Auto and reading the Environment panel"],
+    "how-akron-decides-who-does-the-work-the-brain": ["Choosing a mode in the model menu and watching Auto pick a model"],
+    "see-what-is-happening-the-environment-panel": ["The Environment panel during a run"],
+    "teams-swarm": ["Starting a Swarm and following the workers"],
+    "maths-proofs-and-research": ["Asking for a proof and reading the checked result"],
+    "the-ide": ["Opening the IDE, editing a file and running the debugger"],
+    "import-your-claude-code-conversations": ["Importing Claude Code conversations"],
+    "pictures-documents-charts-and-data-media-studio": ["Making a picture and a chart in Media Studio"],
+    "the-in-app-browser": ["The agent using the in-app browser"],
+    "akron-browser-bot-your-own-browser": ["Installing the Browser Bot and connecting it"],
+    "artifacts": ["Opening and editing an artifact"],
+    "skills-and-plugins": ["Importing a plugin from GitHub and adding a marketplace"],
+    "mcp-connectors": ["Adding an MCP connector"],
+    "computer-use": ["Computer use working in a desktop app"],
+    "mission-control": ["Mission Control with several runs"],
+    "projects": ["Adding a project and switching workspaces"],
+    "remote-control-your-phone": ["Pairing a phone and following a run from it"],
+    "automations": ["Creating an automation"],
+    "teammates": ["Setting up a teammate and answering its question"],
+    "settings-at-a-glance": ["A walk through Settings"],
+    "inbox-cmd-j-and-session-search": ["The inbox, Cmd+J and session search"],
+    "the-bottom-corners-help-row-and-status-bar": ["The help row and the status bar"]
+  }
+}

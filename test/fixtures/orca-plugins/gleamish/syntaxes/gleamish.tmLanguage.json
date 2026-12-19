@@ -1,0 +1,19 @@
+{
+  "scopeName": "source.gleamish",
+  "name": "Gleamish",
+  "patterns": [
+    {
+      "match": "\\b(fn|let|pub)\\b",
+      "name": "keyword.control.gleamish"
+    },
+    {
+      "begin": "\"",
+      "end": "\"",
+      "name": "string.quoted.double.gleamish"
+    },
+    {
+      "match": "//.*$",
+      "name": "comment.line.gleamish"
+    }
+  ]
+}

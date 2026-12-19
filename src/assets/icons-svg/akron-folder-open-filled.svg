@@ -1,0 +1,5 @@
+<!-- Akron Code own icon (plan item 46w), drawn on the 24 px outline grid. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M3 18.5v-12A1.5 1.5 0 0 1 4.5 5h4.3l2.2 2.5h7A1.5 1.5 0 0 1 19.5 9v1.5" />
+  <path d="M6.6 11h14a1 1 0 0 1 .96 1.28l-1.9 6.6A1.5 1.5 0 0 1 18.2 20H4.1a1 1 0 0 1-.96-1.28l2-6.6A1.5 1.5 0 0 1 6.6 11z" fill="currentColor" />
+</svg>

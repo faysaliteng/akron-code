@@ -1,0 +1,8 @@
+/* Akron Code app styles. The rules live in src/styles/app-*.css, in this order
+   (the cascade is the same as the single file they were split from on 2 Dec 2026,
+   audit claim 12: no file over 3,000 lines). Vite inlines these imports at build. */
+@import './styles/app-1-base.css';
+@import './styles/app-2-chat.css';
+@import './styles/app-3-panels.css';
+@import './styles/app-4-team-ide.css';
+@import './styles/resource-diet.css'; /* item 46r: no frames drawn for a hidden window; decorative loops still at rest */

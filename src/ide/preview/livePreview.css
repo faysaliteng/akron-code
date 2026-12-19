@@ -1,0 +1,116 @@
+/* Live Preview pane (editor-area split beside Monaco). */
+.ide-editor-area.has-live-preview { flex-direction: row; }
+.ide-editor-area.has-live-preview > :not(.lp-pane) { flex: 1 1 0; min-width: 0; }
+.ide-editor-area.has-live-preview.preview-max > :not(.lp-pane) { display: none; }
+
+.lp-pane {
+  position: relative; flex: 0 0 50%; min-width: 260px; min-height: 0; container-type: inline-size;
+  display: flex; flex-direction: column; background: var(--bg-000);
+  border-left: 1px solid var(--border);
+}
+.lp-pane.maximized { flex: 1 1 auto; border-left: 0; }
+.lp-pane.dragging, .lp-pane.dragging * { user-select: none; }
+.lp-pane.dragging .lp-webview { pointer-events: none; }
+.lp-resizer { position: absolute; left: -3px; top: 0; bottom: 0; width: 6px; cursor: col-resize; z-index: 3; }
+.lp-resizer:hover { background: color-mix(in srgb, var(--accent) 35%, transparent); }
+
+/* Never a hidden sideways scroll: a narrow pane (agent dock open) used to push
+   Problems, Open in browser, Maximize and Close out of sight. Labels shorten
+   first, then the controls wrap under the address bar. */
+.lp-toolbar {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 4px; min-height: 35px; flex: 0 0 auto;
+  padding: 5px 6px; background: var(--bg-100); border-bottom: 1px solid var(--border);
+}
+.lp-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-400); flex: 0 0 8px; }
+.lp-dot.ok { background: var(--accent); }
+.lp-dot.err { background: var(--red, #ef4444); }
+.lp-dot.loading { background: var(--warning, #f59e0b); animation: lpPulse 0.9s ease-in-out infinite; }
+@keyframes lpPulse { 50% { opacity: 0.35; } }
+.lp-url { flex: 1 1 160px; min-width: 120px; display: flex; }
+@container (max-width: 560px) {
+  .lp-toolbar .lp-label { display: none; }
+  .lp-url { flex-basis: 96px; min-width: 96px; }
+}
+@container (max-width: 400px) {
+  .lp-url { flex-basis: calc(100% - 16px); }
+}
+/* A pane narrower than a phone can't show the 375/768 frames anyway. */
+@container (max-width: 360px) {
+  .lp-devices { display: none; }
+}
+.lp-url input {
+  width: 100%; height: 24px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--border);
+  background: var(--bg-000); color: var(--text-000); font: 12px var(--mono, ui-monospace, monospace);
+}
+.lp-url input:focus { outline: none; border-color: var(--accent); }
+.lp-devices { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; flex: 0 0 auto; }
+.lp-devices button {
+  display: inline-flex; align-items: center; gap: 3px; height: 22px; padding: 0 6px; border: 0;
+  background: transparent; color: var(--text-300); font-size: 11px; cursor: pointer;
+}
+.lp-devices button + button { border-left: 1px solid var(--border); }
+.lp-devices button.on { background: var(--accent-soft); color: var(--accent-text); }
+.lp-btn {
+  display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 7px; flex: 0 0 auto;
+  border-radius: 6px; border: 1px solid var(--border); background: transparent;
+  color: var(--text-200, var(--text-000)); font-size: 11px; cursor: pointer;
+}
+.lp-btn:hover:not(:disabled) { background: var(--bg-200); }
+.lp-btn:disabled { opacity: 0.5; cursor: default; }
+.lp-btn.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); }
+.lp-btn.has-warn { color: var(--warning, #d97706); }
+.lp-btn.has-err { color: var(--red, #ef4444); }
+
+.lp-banner {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 5px 10px; font-size: 11.5px;
+  border-bottom: 1px solid var(--border); color: var(--text-100, var(--text-000)); background: var(--bg-100);
+}
+.lp-banner > span { flex: 1 1 200px; min-width: 0; }
+.lp-banner.err { color: var(--red, #ef4444); }
+.lp-banner.warn { background: color-mix(in srgb, var(--warning, #f59e0b) 12%, var(--bg-100)); }
+.lp-banner.accent, .lp-banner.info { background: var(--accent-soft); color: var(--accent-text); }
+.lp-banner code, .lp-empty code { font-family: var(--mono, ui-monospace, monospace); font-size: 11px; }
+
+.lp-stage { flex: 1 1 auto; min-height: 0; display: flex; justify-content: center; background: var(--bg-000); overflow: auto; }
+.lp-stage.framed { background: var(--bg-200); padding: 10px 0; }
+.lp-frame { position: relative; flex: 1 1 auto; display: flex; min-height: 0; background: #fff; }
+.lp-stage.framed .lp-frame { flex: 0 0 auto; max-width: 100%; border: 1px solid var(--border-strong); border-radius: 6px; overflow: hidden; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18); }
+.lp-webview { flex: 1 1 auto; width: 100%; height: 100%; display: inline-flex; border: 0; }
+.lp-load-error {
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+  background: var(--bg-000); color: var(--text-200, var(--text-000)); font-size: 12px; text-align: center; padding: 16px;
+}
+.lp-empty { max-width: 420px; margin: auto; padding: 24px; color: var(--text-300); font-size: 12px; line-height: 1.5; }
+.lp-empty-title { display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; color: var(--text-000); margin-bottom: 6px; }
+.lp-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.lp-muted { color: var(--text-400); font-size: 11px; }
+.lp-pad { padding: 10px 12px; }
+.lp-spacer { flex: 1 1 auto; }
+
+.lp-dock { flex: 0 0 auto; border-top: 1px solid var(--border); background: var(--bg-100); display: flex; flex-direction: column; min-height: 0; }
+.lp-dock-head { display: flex; align-items: center; gap: 8px; padding: 5px 8px; font-size: 12px; min-width: 0; }
+.lp-picked { padding-bottom: 8px; gap: 4px; }
+.lp-picked > .lp-kv, .lp-picked > .lp-note, .lp-picked > .lp-row { margin: 0 10px; }
+.lp-tag { font: 600 11.5px var(--mono, ui-monospace, monospace); color: var(--accent-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.lp-react { font: 11px var(--mono, ui-monospace, monospace); color: var(--text-300); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.lp-kv { display: flex; gap: 8px; font-size: 11px; min-width: 0; }
+.lp-kv > span { flex: 0 0 52px; color: var(--text-400); }
+.lp-kv > code { font-family: var(--mono, ui-monospace, monospace); color: var(--text-100, var(--text-000)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.lp-note {
+  resize: vertical; min-height: 36px; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--border);
+  background: var(--bg-000); color: var(--text-000); font-family: inherit; font-size: 12px; margin-top: 2px;
+}
+.lp-note:focus { outline: none; border-color: var(--accent); }
+
+.lp-problems { max-height: 38%; }
+.lp-problem-list { overflow: auto; min-height: 0; font-size: 11.5px; }
+.lp-problem { display: flex; align-items: flex-start; gap: 6px; padding: 3px 8px; border-top: 1px solid var(--border); }
+.lp-problem:hover { background: var(--bg-200); }
+.lp-badge { flex: 0 0 auto; min-width: 30px; text-align: center; padding: 0 4px; border-radius: 4px; font: 600 10px/16px var(--mono, ui-monospace, monospace); }
+.lp-problem.error .lp-badge { background: color-mix(in srgb, var(--red, #ef4444) 18%, transparent); color: var(--red, #ef4444); }
+.lp-problem.warning .lp-badge { background: color-mix(in srgb, var(--warning, #f59e0b) 18%, transparent); color: var(--warning, #d97706); }
+.lp-msg { flex: 1 1 auto; min-width: 0; white-space: pre-wrap; word-break: break-word; max-height: 4.2em; overflow: hidden; font-family: var(--mono, ui-monospace, monospace); color: var(--text-100, var(--text-000)); }
+.lp-msg em { color: var(--text-400); font-style: normal; }
+.lp-count { color: var(--text-400); font-size: 10.5px; flex: 0 0 auto; }
+.lp-send-one { opacity: 0; flex: 0 0 auto; }
+.lp-problem:hover .lp-send-one { opacity: 1; }

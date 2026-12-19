@@ -1,0 +1,31 @@
+{"Time":"2026-11-29T05:19:47.796304+01:00","Action":"start","Package":"example.com/goproj/calc"}
+{"Time":"2026-11-29T05:19:48.046642+01:00","Action":"run","Package":"example.com/goproj/calc","Test":"TestAdd"}
+{"Time":"2026-11-29T05:19:48.048548+01:00","Action":"output","Package":"example.com/goproj/calc","Test":"TestAdd","Output":"=== RUN   TestAdd\n","OutputType":"frame"}
+{"Time":"2026-11-29T05:19:48.048658+01:00","Action":"output","Package":"example.com/goproj/calc","Test":"TestAdd","Output":"--- PASS: TestAdd (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-11-29T05:19:48.049059+01:00","Action":"pass","Package":"example.com/goproj/calc","Test":"TestAdd","Elapsed":0}
+{"Time":"2026-11-29T05:19:48.049081+01:00","Action":"run","Package":"example.com/goproj/calc","Test":"TestAddBroken"}
+{"Time":"2026-11-29T05:19:48.049088+01:00","Action":"output","Package":"example.com/goproj/calc","Test":"TestAddBroken","Output":"=== RUN   TestAddBroken\n","OutputType":"frame"}
+{"Time":"2026-11-29T05:19:48.049098+01:00","Action":"output","Package":"example.com/goproj/calc","Test":"TestAddBroken","Output":"    calc_test.go:13: Add(2, 2) = 4, want 5\n","OutputType":"error"}
+{"Time":"2026-11-29T05:19:48.049165+01:00","Action":"output","Package":"example.com/goproj/calc","Test":"TestAddBroken","Output":"--- FAIL: TestAddBroken (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-11-29T05:19:48.049187+01:00","Action":"fail","Package":"example.com/goproj/calc","Test":"TestAddBroken","Elapsed":0}
+{"Time":"2026-11-29T05:19:48.049256+01:00","Action":"run","Package":"example.com/goproj/calc","Test":"TestTable"}
+{"Time":"2026-11-29T05:19:48.049261+01:00","Action":"output","Package":"example.com/goproj/calc","Test":"TestTable","Output":"=== RUN   TestTable\n","OutputType":"frame"}
+{"Time":"2026-11-29T05:19:48.049267+01:00","Action":"run","Package":"example.com/goproj/calc","Test":"TestTable/ok"}
+{"Time":"2026-11-29T05:19:48.049272+01:00","Action":"output","Package":"example.com/goproj/calc","Test":"TestTable/ok","Output":"=== RUN   TestTable/ok\n","OutputType":"frame"}
+{"Time":"2026-11-29T05:19:48.04929+01:00","Action":"output","Package":"example.com/goproj/calc","Test":"TestTable/ok","Output":"--- PASS: TestTable/ok (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-11-29T05:19:48.049334+01:00","Action":"pass","Package":"example.com/goproj/calc","Test":"TestTable/ok","Elapsed":0}
+{"Time":"2026-11-29T05:19:48.049341+01:00","Action":"run","Package":"example.com/goproj/calc","Test":"TestTable/bad"}
+{"Time":"2026-11-29T05:19:48.049346+01:00","Action":"output","Package":"example.com/goproj/calc","Test":"TestTable/bad","Output":"=== RUN   TestTable/bad\n","OutputType":"frame"}
+{"Time":"2026-11-29T05:19:48.049351+01:00","Action":"output","Package":"example.com/goproj/calc","Test":"TestTable/bad","Output":"    calc_test.go:19: nope\n","OutputType":"error"}
+{"Time":"2026-11-29T05:19:48.049358+01:00","Action":"output","Package":"example.com/goproj/calc","Test":"TestTable/bad","Output":"--- FAIL: TestTable/bad (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-11-29T05:19:48.049363+01:00","Action":"fail","Package":"example.com/goproj/calc","Test":"TestTable/bad","Elapsed":0}
+{"Time":"2026-11-29T05:19:48.049369+01:00","Action":"output","Package":"example.com/goproj/calc","Test":"TestTable","Output":"--- FAIL: TestTable (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-11-29T05:19:48.049373+01:00","Action":"fail","Package":"example.com/goproj/calc","Test":"TestTable","Elapsed":0}
+{"Time":"2026-11-29T05:19:48.049376+01:00","Action":"run","Package":"example.com/goproj/calc","Test":"TestSkip"}
+{"Time":"2026-11-29T05:19:48.049385+01:00","Action":"output","Package":"example.com/goproj/calc","Test":"TestSkip","Output":"=== RUN   TestSkip\n","OutputType":"frame"}
+{"Time":"2026-11-29T05:19:48.049391+01:00","Action":"output","Package":"example.com/goproj/calc","Test":"TestSkip","Output":"    calc_test.go:22: later\n"}
+{"Time":"2026-11-29T05:19:48.04984+01:00","Action":"output","Package":"example.com/goproj/calc","Test":"TestSkip","Output":"--- SKIP: TestSkip (0.00s)\n","OutputType":"frame"}
+{"Time":"2026-11-29T05:19:48.049955+01:00","Action":"skip","Package":"example.com/goproj/calc","Test":"TestSkip","Elapsed":0}
+{"Time":"2026-11-29T05:19:48.04999+01:00","Action":"output","Package":"example.com/goproj/calc","Output":"FAIL\n","OutputType":"frame"}
+{"Time":"2026-11-29T05:19:48.050304+01:00","Action":"output","Package":"example.com/goproj/calc","Output":"FAIL\texample.com/goproj/calc\t0.247s\n","OutputType":"frame"}
+{"Time":"2026-11-29T05:19:48.050327+01:00","Action":"fail","Package":"example.com/goproj/calc","Elapsed":0.254}
