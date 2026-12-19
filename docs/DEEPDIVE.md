@@ -166,89 +166,84 @@ Gaps against Skydive-class:
 - **One codebase, three OSes.** The JavaScript core (snapshot, grounding, gate, loop) is shared; only the
   native adapter differs: macOS Swift helper, Windows UIA helper, Linux AT-SPI helper.
 
-### 5.2 Components
+### 5.2 Components (as built on this branch, 19 Dec 2026)
 
 ```
-┌───────────────── renderer (src/) ─────────────────┐
-│ Deepdive pill: PTT mic, transcript, Stop, marks   │  overlay window (computer-hud.js): ids on the screen,
-│ toggle, per-app grant cards, action feed          │  own cursor, confirm pill with countdown
-└───────────────────────┬───────────────────────────┘
-                        │ IPC autobot:deepdive
-┌───────────────────────┴───────────────────────────┐
-│ electron/deepdive/                                 │
-│  ax-snapshot.js   tree → elements, ids, marks, diff│  ← phase 1 (built)
-│  grounding.js     id → AX action | pixel fallback  │  ← phase 1 (built)
-│  journal.js       JSONL audit, no typed text       │  ← phase 1 (built)
-│  perceive.js      snapshot + screenshot + marks + OCR fallback, change gating       (phase 2)
-│  gate.js          per-app grants, destructive/financial/credential/send rules      (phase 2)
-│  loop.js          see → plan → act → settle → check, decider questions via Tiny    (phase 2)
-│  voice.js         push-to-talk, local STT first, spoken confirmations, voice stop  (phase 3)
-│  native-mac.js    Swift helper: ax_tree / ax_node / click / signal                 ← phase 1 (built)
-│  native-win.js    UIA helper (C# or Rust), native-linux.js AT-SPI helper           (phase 4)
-└────────────────────────────────────────────────────┘
+┌──────────────────── renderer (src/) ────────────────────┐
+│ Settings → Features → "Deepdive" toggle                  │   overlay window (electron/computer-hud.js):
+│ DeepdivePanel: task box, Hold to talk, ⌃Space PTT,       │   numbered element marks (showMarks / clearMarks),
+│ Background / Drive, Run / Stop / Resume, live event log, │   the pill with the current step and Stop (Esc)
+│ per-app grants with Revoke, audit trail                  │
+└───────────────────────────┬──────────────────────────────┘
+                            │ IPC autobot:deepdive  (status · see · act · run · stop · resume · grants · voice · audit · journal)
+┌───────────────────────────┴──────────────────────────────┐
+│ electron/ipc/ipc-deepdive.js   wiring + consent (Computer Use grants, then Deepdive's own cards)        │
+│ electron/deepdive/                                                                                      │
+│  loop.js        see → plan → act → settle → check; modes; user-priority pause/resume; pinned target app  │
+│  planner.js     one command per line, streamed; parseLine / createLineReader / buildMessages            │
+│  model.js       Akron's provider layer (llm.chatCompletion) + Akron Tiny for small decisions            │
+│  perceive.js    AX view first; optional masked screenshot; 32×18 luma-grid change gate; settle          │
+│  gate.js        allow / confirm / deny / handover: lexical floor, terminal lines, combos, CAPTCHA, shell │
+│  grants.js      per-app grants (session or remembered, 0600 file)                                       │
+│  grounding.js   id → AX action | pixel click (pid-targeted in Background mode); stale re-match          │
+│  ax-snapshot.js tree → elements, ids, labels, reading order, marks, diff                                │
+│  journal.js     JSONL of looks and actions (no typed text)   voice.js  ⌃Space hotkey, spoken replies    │
+│  native-mac.js  Swift helper: ax_tree · ax_node · click/type/key/scroll/move (+pid) · activity          │
+│  native-win.js / native-linux.js   UIA and AT-SPI helpers speaking the same protocol  (next phase)     │
+└─────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+ native/computer-helper/AkronComputerHelper.swift 1.2.0 · electron/audit-ledger.js (hash-chained entries) · electron/ipc-confirm.js (the card)
 ```
 
-**Perception.** `ax_tree` (new helper command) reads one app's windows breadth-first within a time budget
-and keeps the element handles under a snapshot id. `ax-snapshot.js` picks the elements a person could use
-(controls, fields, links, rows, text with words), orders them by window then reading order, gives them ids
-`e1…eN`, renders one line each (`[e12] button "Save" (410,220 120×30) focused`) and lists marks for the
-overlay. Phase 2 adds the screenshot with marks painted, a luma-grid change detector so unchanged screens
-are not re-sent, and Apple Vision OCR (`VNRecognizeTextRequest` in the helper) for regions with no AX
-coverage; Windows uses the OCR in `Windows.Media.Ocr`, Linux Tesseract if installed.
+**Perception.** Each turn starts with `ax_tree` on the pinned target app (budgeted breadth-first read, element
+handles kept under a snapshot id). `ax-snapshot.js` keeps what a person could use, orders it by window and
+reading order, gives ids `e1…eN`, renders one line per element and hands the overlay its marks. The AX diff
+between two snapshots is the primary "did anything change?" signal and costs no pixels. A screenshot is
+optional ("Send screenshots too"): it is reduced to a 32×18 mean-luma grid, and only when more than six
+cells moved is the screen considered still changing; password fields are blacked out of the PNG, and while
+one has focus no image is sent at all (frame hold). OCR for empty trees stays on the list for the next phase.
 
-**Grounding.** `grounding.js` resolves an id to its snapshot element. A view older than 1.5 s is re-read
-(`ax_node refresh`); a control the app rebuilt is matched again by fingerprint (role + its own words, never
-position alone); a control that is gone is reported, not guessed. Action order: AX action on the element
-(`AXPress`/`AXConfirm`/`AXPick`/`AXOpen`, focus, set value) → pixel click at the centre. Double-click and
-right-click are always pixel events. Phase 2 adds `ax_node_by_point` (hit-test the tree at a model-given
-coordinate so a vision click still becomes an element action) and settle-by-change (wait for the diff or
-the thumbnail to change, as computer-verify does today).
+**Grounding and the action layer.** `grounding.js` resolves an id; a view older than 1.5 s is refreshed and a
+rebuilt control is matched again by role and words. Action order: the element's own AX action, then a pixel
+click at its centre. In **Background mode** (default) the helper posts every mouse and key event to the
+target app's process (`CGEventPostToPid`), so the user's pointer never moves and they can keep working; in
+**Drive mode** events go to the HID tap like the rest of Computer Use. The planner never sees the difference.
 
-**Action layer per OS.** macOS: the existing Swift helper, extended with per-process posting
-(`CGEventPostToPid`) as a "background" mode when the target accepts it, plus AX actions; HID posting stays
-the default "drive" mode. Windows: a small UIA helper process (same JSON-lines protocol) for the tree,
-`Invoke`/`Toggle`/`Select`/`SetValue` patterns and `SendInput`. Linux: an AT-SPI helper for the tree and
-actions, `xdotool`/`ydotool` for input as today. The protocol is one JSON object per line in both directions
-with `id`, `cmd` and a typed error `code`; a schema test keeps the three helpers in step.
+**Planner protocol.** No JSON tool calls: the model answers with plain lines (`press e12`, `type e7 "text"`,
+`key cmd+s`, `scroll e5 down 3`, `open "Notes"`, `wait 800`, `see`, `say`, `ask`, `done`), at most eight per
+turn. The line reader runs a command the moment its line is complete while the model is still writing the
+next one, so a local model without tool calling works and the first action lands before the answer ends.
+After an action the loop settles (polls the AX view until two reads agree) and, if the view changed, drops
+the rest of the turn's id-based commands with a note, so ids from an old view are never pressed.
 
-**Voice.** Push-to-talk (hold a key, default ⌃Space, configurable; tap-to-toggle as an option) rather than
-always-on, so nothing is heard unless asked. STT: on-device first (the existing whisper.cpp / ONNX Whisper
-path in `voice-io.js`), a provider endpoint when the owner picks one. Transcription starts during the
-end-of-utterance pause; the planner may begin on the first clear step while the user is still speaking,
-but never a destructive one. TTS for short confirmations ("opening Mail", "needs your OK to send") via the
-existing `say`/`System.Speech`/`spd-say` path; typed mode is always available. A spoken "stop" or any
-keyboard/mouse activity by the user pauses the loop.
+**The user has priority.** Before every action and after every look the loop asks the helper's `activity`
+probe: an input event newer than our own last post (and younger than 1.2 s) or a pointer that moved means
+the user is at the keyboard. The run pauses at once (the pill says why), an audit entry is written, and in
+Background mode it resumes by itself after two idle seconds; Drive mode waits for Resume. Esc, the Stop pill
+and the panel's Stop end the run.
 
-**Safety.** Match what Akron already enforces for the browser bot
-(`resources/akron-browser-bot/background/prompts.js`, `shared/permissions.js`, `electron/browser-bot-v2.js`)
-and the permission model (`docs/PERMISSION-MODEL.md`):
+**Safety is code, not prompt.** `gate.js` gives every command a verdict before it runs: *handover* for a
+password field, a CAPTCHA or a one-time code on screen; *deny* for shell lines that pipe the network into a
+shell, wipe disks or disable protections; *confirm* for every line typed into a terminal, for ⌘Q / ⌘⌫ / ⌘↩ /
+Return in a chat app, and through the lexical floor whenever the control's own words say send, post,
+publish, pay, buy, transfer, delete, remove, empty trash, sign in, password, card, quit or log out (the same
+families the browser bot asks about). Confirmations are the existing approval card (`ipc-confirm`) with a
+Deepdive wording in all eight UI languages; before the first action in an app the same card asks "Let
+Deepdive work in <app>?" and the grant lasts the session (or is remembered). Every run, grant, approval,
+decline, handover and pause goes to the hash-chained audit ledger (`actor: deepdive`) and to the journal.
 
-- *Per-app grants*: "Deepdive may use Finder and Notes; Mail read-only" cards, remembered per app like the
-  current tiers; a new app in the plan asks first. The frontmost-app check runs before every action.
-- *Semantic gate* before an action on an element: a lexical floor (label or role says send / submit / pay /
-  buy / delete / remove / empty trash / sign in / password / card / transfer) always asks, whatever a model
-  score says; a cheap decider (Tiny router) scores the rest against what the user asked, as Auto-Review does
-  for shell commands; typed text with a line break into a chat-like field asks; `AXSecureTextField` and
-  password-like fields are never filled by the agent; CAPTCHAs and 2FA prompts stop the loop and hand over.
-  Payment pages inside Akron's own browser pane keep today's checkout guard.
-- *Takeover*: the helper watches the HID source (`CGEventSourceKeyState` and pointer deltas) and the loop
-  pauses within one step when the user types or moves the mouse; Esc twice or the Stop pill aborts; the
-  pill shows a countdown before an irreversible action, as the browser bot's confirm queue does.
-- *Audit*: `journal.js` writes one JSON line per look and action (app, element, how, where, result), never
-  typed text or pixels; it is shown in the Security & Audit drawer and rotates at 5 MB. Denials keep going to
-  the hash-chained ledger.
-- *Privacy*: screenshots are kept only for the step, redaction masks are painted before the image leaves
-  the machine, the local-only flag disables cloud STT, and the tree view is scoped to the granted app.
+**Voice.** Listening is Akron's existing path, unchanged: a provider endpoint if one is set, local
+whisper.cpp if installed, else the built-in ONNX Whisper in the window (whisper-tiny.en, about one second for
+a short phrase). The panel has Hold to talk; `voice.js` adds a global push-to-talk key (⌃Space, press to
+start, press again to stop, since a global shortcut has no key-up) that the panel follows. `say "…"` lines
+are shown, and spoken through Akron's speaker when asked.
 
-**Model-agnostic.** The planner uses Akron's provider layer with the existing `mcp__computer__*` tool shape
-extended by `deepdive_see` / `deepdive_act`; the view is text, so a model without vision can still work on
-ids; vision models also get the marked screenshot. Decider questions (step done? risky? addressed to me?)
-route through the Tiny router to a small local or cheap model with a 2.5 s timeout and an offline fallback.
+**Model-agnostic.** The planner's provider is whatever a chat turn would use (`provider-hydrate
+.resolveRuntimeForTurn`): the saved provider, else the first signed-in account or local model. Small typed
+decisions go to Akron Tiny when it is ready, else to the same provider.
 
-**Latency plan.** Target under one second per step from a warm tree: the helper stays resident (it does
-today), `ax_tree` on Finder takes ~60–110 ms, rendering is microseconds, and the screenshot is only sent when
-the change detector says so. The model round-trip dominates; streaming tool calls so the first action runs
-while the model is still writing (as Freefall does) is the phase-2 step.
+**Measured latency (dev run, 19 Dec).** AX view of Calculator 30 elements: ~90 ms helper round trip;
+element press via AX action 6–29 ms; typed string of four characters 216 ms; model turn 4–7 s with the
+owner's default account. A 13-press Calculator task completes in ~16 s including two model turns.
 
 ### 5.3 Why not a companion app
 
@@ -265,15 +260,17 @@ existing Quick Entry window.
 
 | Phase | Scope | Tests | Owner's hand-test round |
 |---|---|---|---|
-| **1 (built, this branch)** | `ax_tree`/`ax_node` in the Swift helper; `ax-snapshot.js`, `grounding.js`, `journal.js`, `native-mac.js`; IPC `autobot:deepdive` behind the `deepdive` flag; probe script | 3 new test files (snapshot, grounding, wiring) with fake native layers; helper source and client timeouts asserted | `node scripts/deepdive-probe.js see --app Finder`; `flow --act eN` on a harmless control; check the journal |
-| **2** | `perceive.js` (marks painted on the screenshot via the HUD overlay, change gating), hit-test by point, settle-by-change, `gate.js` (per-app grants, lexical floor, decider), `loop.js` with streamed actions, `deepdive_see`/`deepdive_act` tools for the model, Security & Audit drawer entries | gate rule table tests (every browser-bot rule has a Deepdive twin), loop tests with a scripted fake app, 50-task desktop eval extended with id-based tasks | Finder, Notes, System Settings, Mail draft (must ask before Send), a password field (must refuse), takeover by moving the mouse |
-| **3** | `voice.js`: push-to-talk, on-device STT first, spoken confirmations, voice stop; background mode (`CGEventPostToPid`) where the app accepts it; OCR fallback | STT/TTS adapters mocked; PTT state machine; background-mode fallback to drive when the app ignores events | dictate three tasks end to end; speak "stop" mid-task; a game or canvas app that has no tree |
-| **4** | Windows UIA helper and Linux AT-SPI helper speaking the same protocol; schema test across the three | protocol conformance tests; fixture trees from each OS | Windows 11 and Ubuntu VMs (Autosana cloud devices for mobile stay separate) |
-| **5** | Polish: Deepdive pill UI, per-app grant cards, latency budget in `perf-budgets.json`, docs and a public comparison | perf budgets; e2e robot | daily use for a week; ship behind the flag, then on by default |
+| **1 (built)** | `ax_tree`/`ax_node` in the Swift helper; `ax-snapshot.js`, `grounding.js`, `journal.js`, `native-mac.js`; IPC `autobot:deepdive` behind the `deepdive` flag; probe script | 3 new test files (snapshot, grounding, wiring) with fake native layers; helper source and client timeouts asserted | `node scripts/deepdive-probe.js see --app Finder`; `flow --act eN` on a harmless control; check the journal |
+| **2 (built)** | `perceive.js` (marks painted on the screenshot via the HUD overlay, change gating), hit-test by point, settle-by-change, `gate.js` (per-app grants, lexical floor, decider), `loop.js` with streamed actions, `deepdive_see`/`deepdive_act` tools for the model, Security & Audit drawer entries | gate rule table tests (every browser-bot rule has a Deepdive twin), loop tests with a scripted fake app, 50-task desktop eval extended with id-based tasks | Finder, Notes, System Settings, Mail draft (must ask before Send), a password field (must refuse), takeover by moving the mouse |
+| **3 (built, macOS)** | `voice.js`: push-to-talk, on-device STT first, spoken confirmations, voice stop; background mode (`CGEventPostToPid`) where the app accepts it; OCR fallback | STT/TTS adapters mocked; PTT state machine; background-mode fallback to drive when the app ignores events | dictate three tasks end to end; speak "stop" mid-task; a game or canvas app that has no tree |
+| **4 (next)** | Windows UIA helper and Linux AT-SPI helper speaking the same protocol; schema test across the three | protocol conformance tests; fixture trees from each OS | Windows 11 and Ubuntu VMs (Autosana cloud devices for mobile stay separate) |
+| **5 (partly built: panel, grant cards)** | Polish: Deepdive pill UI, per-app grant cards, latency budget in `perf-budgets.json`, docs and a public comparison | perf budgets; e2e robot | daily use for a week; ship behind the flag, then on by default |
 
-## 7. Phase 1 prototype: what is on this branch
+## 7. What is on this branch (phases 1–3, macOS)
 
-- `native/computer-helper/AkronComputerHelper.swift` (version 1.1.0): `ax_tree` (whole-app or focused-window
+### 7.1 Phase 1 record
+
+- `native/computer-helper/AkronComputerHelper.swift` (version 1.1.0 at the time; now 1.2.0): `ax_tree` (whole-app or focused-window
   breadth-first read with budget and node cap, element handles kept under `s1…`, four snapshots held) and
   `ax_node` (`refresh`, `press`/`confirm`/`pick`/`open`/`showMenu`/`raise`/`increment`/`decrement`/`cancel`,
   `focus`, `setValue`); evicted snapshots answer `snap_gone`.
@@ -314,6 +311,89 @@ run (`VITE_DEV_SERVER_URL=http://127.0.0.1:5173 AUTOBOT_HOME=<folder> electron .
 open DevTools and call `await autobot.deepdive('see', { app: 'Finder' })` then
 `await autobot.deepdive('act', { id: 'e5' })`; the Allow Computer Use card appears first unless
 `autoApproveAgentTools` is on. The model-facing tools arrive in phase 2.
+
+### 7.2 Phases 2 and 3 record (commits 7ff672a and the follow-up, 19 Dec 2026)
+
+- `native/computer-helper/AkronComputerHelper.swift` 1.2.0: every input command takes an optional `pid`
+  (events go to that process, the pointer stays put); `activity` reports idle times per input kind, the
+  pointer position and `userInput` (an event newer than our own last post and younger than 1.2 s, or a
+  pointer that moved). First build of 1.2.0 had `postEvent` call itself in the HID branch (every Drive-mode
+  move, click, scroll and key crashed the helper with SIGSEGV); found in hand-test round 3, fixed, and the
+  source test now asserts exactly one HID post inside `postEvent`.
+- `electron/deepdive/perceive.js`, `gate.js`, `grants.js`, `planner.js`, `model.js`, `loop.js`, `voice.js`
+  as described in §5.2; `grounding.js` passes the pid; `native-mac.js` gained `type`, `key`, `scroll`,
+  `move`, `activity`.
+- `electron/computer-hud.js`: a marks layer in the overlay (`window.__akronSetMarks`), exported `showMarks`
+  and `clearMarks`; `hideHud` clears the marks. The overlay keeps `setContentProtection(true)` like the
+  rest of the HUD, so screen recordings and screenshots do not show the marks (they are on the owner's
+  screen only); the hand-test log notes how the marks were verified.
+- `electron/ipc/ipc-deepdive.js`: `run`, `stop`, `resume`, `grants`, `voice`, `audit` ops; provider from
+  `resolveRuntimeForTurn` (the chat turn's provider); approval and grant cards through `ipc-confirm` with
+  `kind: 'deepdive'` (new wording in the eight UI languages).
+- Renderer: `src/components/deepdive/DeepdivePanel.jsx` under the new "Deepdive" toggle in Settings →
+  Features (Security section); strings in `en.json` and the seven locale files; `deepdive` is resettable
+  with the security section (`src/utils/settingsReset.js`).
+- Tests: `test/deepdive-gate-planner-grants.test.js` (10), `test/deepdive-perceive-and-loop.test.js` (12),
+  `test/deepdive-ipc-and-helper.test.js` (6), plus the phase-1 suites (12): 40 Deepdive tests, all with
+  fakes (no screen, no model, no Electron). The computer-use, desktop, settings-reset and locale suites
+  (100 tests) stay green.
+- Not changed: `electron/main.js`, `src/App.jsx`.
+
+## 10. Hand-test log (owner-style rounds on this Mac, 19 Dec 2026, CET)
+
+Setup for every round: an isolated dev run of Akron Code (`npm run dev` + Electron with its own
+`--user-data-dir` and a temporary `AUTOBOT_HOME` that was deleted afterwards), `deepdive`, `computerUse` and
+`autoApproveAgentTools` on in that home, the planner on the account a chat turn would use (a Claude account
+through its CLI), the task entered through the Deepdive panel's IPC, one `screencapture -V` recording per
+round (`rounds/*.mov`, kept outside the repo). The approval and grant cards are Akron's native dialog; in
+these rounds the Allow / Cancel button was pressed through a second helper process (a real `AXPress` on the
+real card, visible on the recording), the pointer was moved through the HID tap the way a hand on the mouse
+does, and the spoken phrase came from `say` through the speakers into the MacBook microphone. The owner's
+own hand, voice and eyes are the next rounds (§10.1).
+
+| # | Time | Feature | Task and what happened | Result |
+|---|---|---|---|---|
+| 0 | 09:26:01 | first run | Calculator, Background mode. The planner's provider was taken from `settings.provider` directly and answered 404; `resolveRuntimeForTurn` now supplies the chat turn's provider. A keystroke from 2 s earlier counted as "you typed" (no recency window); `activity` now ignores events older than 1.2 s. | fixed, rerun |
+| 1 | 09:29:09 | grant card → overlay → element actions → audit | "In Calculator, compute 12 times 7 by pressing the buttons, then read the result." Turn 1: 30 elements. The card "Let Deepdive work in Calculator?" appeared at 09:29:18 and was allowed. Six `press` commands landed as AX actions in 10–49 ms each (pointer untouched), turn 2 read the display, `done "12 × 7 = 84"` at 09:29:23. Audit: `run started`, `grant granted`, `run done`. 12.1 s end to end. | pass |
+| 2 | 09:31:10 | approval card for a destructive control, declined | "Press the Delete button once." The lexical floor caught the control's own word (`floor-delete`): the Deepdive card "Delete or remove this? The control says "Delete"" at 09:31:17, Cancel at 09:31:25. Nothing was pressed; audit `press e11 → declined (floor-delete)`; the model then asked whether to go on. The panel's audit trail showed entries #1–#5. During this round the pointer moved on the Mac (not by the agent): the run paused "you moved the mouse" and resumed after 13.7 s of activity. | pass |
+| 3 | 09:32:43 | interrupt by moving the mouse | First attempt: the helper that moved the pointer crashed (`SIGSEGV`, the `postEvent` recursion above); the run itself completed 30 presses (123456 + 654321 = 777777). Second attempt (09:35:21): the pause landed 73 ms after the move, resumed after 1.7 s, but the next view came from Akron's own window because the grant card had brought it to the front → the target app is now pinned for every look. Third attempt (09:37:40): 15 presses, correct result, no pause (the moves came while the model was thinking). | fixed twice, rerun |
+| 3b | 09:39:19 | interrupt mid-task | Same task, pointer moved right after the third press (09:39:24.131). Pause logged at 09:39:24.204 ("you moved the mouse"), automatic resume after 1.8 s, the remaining presses ran, `done "9876 × 5432 = 53,646,432"`; audit `pause → paused`. | pass |
+| 4 | 09:40:36 | voice: ⌃Space push-to-talk | PTT ticked in the panel (`Control+Space` registered). ⌃Space on the keyboard tap → the panel showed "Listening… 1s" (microphone opened, no permission prompt); phrase spoken through the speakers; ⌃Space again → "Transcribing…" 6 s → empty task box. | hotkey path works, transcript empty |
+| 4b/4c | 09:44:02 / 09:44:36 | voice: Hold to talk | Hold-to-talk by mouse events on the panel button: listening 4–6 s, "Transcribing…", transcript `"Uh"` in the task box after ~1 s (the built-in ONNX Whisper ran). Diagnosis: the window's `getUserMedia` keeps echo cancellation on, which removes the Mac's own speaker output from the microphone, so a phrase played by `say` reaches Whisper as noise. The same recording of the phrase (`say -o … LEI16@16000`) fed to the same `transcribeSamples` in the same window came back as "Open Calculator and Add 2 and 3." in 1.2 s. The chain works; a human voice is needed for the last step. | pass (chain), owner round pending |
+| 5 | 09:45:06 | Drive mode: real keystrokes | "Press All Clear, then type 3+4= on the keyboard." AX press for All Clear (21 ms), then `type "3+4="` through the HID tap in 216 ms, display read 7, `done`. | pass |
+| still | 09:46 | element overlay | A `see` of Calculator drew 30 marks; a screenshot shows Calculator and Akron but not the marks, because the overlay is content-protected (by design, like the rest of the HUD). The overlay window's own DOM was read instead: see the line under §10.1. | pass (DOM), not on recordings |
+
+Overlay evidence (09:46): after `see` on Calculator the overlay window's DOM held 30 `.mk` marks, the first
+four at `e1@107,526 16×16`, `e2@130,526`, `e3@153,526`, `e4@181,508 44×52`, matching the close / minimize /
+zoom buttons and "Show Sidebar" frames the helper reported; the window was visible and the emerald glow on.
+
+### 10.1 What the owner should try first
+
+1. Settings → Features → tick **Deepdive**. The panel appears under the toggle.
+2. Open Calculator. In the panel type "compute 12 times 7 by pressing the buttons and read the result",
+   leave **Background** on, press **Run Deepdive**. Expect: the card "Let Deepdive work in Calculator?",
+   then numbered marks over the Calculator buttons on your screen, the presses, and `done` in the log,
+   while your pointer never moves.
+3. Type "press the Delete button once" and run: expect the "Deepdive asks" card; press Cancel; open
+   **Show audit trail** and see `press eN → declined (floor-delete)`.
+4. Run a longer sum and move your mouse while it presses: the pill says "Paused: you moved the mouse" and
+   the run goes on about two seconds after you stop.
+5. Hold **Hold to talk**, say the task, let go: the words land in the task box (first use downloads the
+   small speech model). Or tick **Push-to-talk key** and use ⌃Space anywhere.
+6. Switch the mode to **Drive** and ask for typed input ("type 3+4= on the keyboard"): the keystrokes go
+   through the normal input path.
+
+## 11. Next phase
+
+- Windows (UIA helper: `Invoke`/`Toggle`/`Select`/`SetValue` patterns, `SendInput`, per-window posting via
+  `PostMessage` where apps accept it) and Linux (AT-SPI helper, `ydotool`/`xdotool`) speaking the same
+  JSON-lines protocol; `native-win.js` / `native-linux.js`; a protocol conformance test with fixture trees.
+- OCR for empty trees (Apple Vision in the helper), hit-test by point (`ax_node_by_point`), spoken
+  confirmations before an irreversible step, remembered per-app grants from the panel, a Deepdive entry in
+  the chat input's tool menu (needs a one-line change in `src/App.jsx` or the input bar; the panel lives in
+  Settings until then).
+- A physical microphone round by the owner, and a round on a second display (marks use the display's
+  bounds; tested on the built-in display only).
 
 ## 8. Decisions for the owner
 

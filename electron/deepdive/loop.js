@@ -38,6 +38,25 @@ function describe(c) {
   }
 }
 
+/**
+ * The target app is pinned: once a view came from the app the run is about (the `app` the user
+ * named, else the first view's app), every later look and settle names it. Without the pin the
+ * approval card or a notification in front turned the next view into Akron's own window (hand
+ * test, 19 Dec 09:35: "turn 2: 3 elements in Electron").
+ */
+function pinnedApp(run) { return run.pin ? (run.pin.bundleId || run.pin.name || undefined) : (run.app || undefined); }
+function pinApp(run, snapshot) {
+  const a = snapshot && snapshot.app;
+  if (!a || !(a.name || a.bundleId)) return;
+  if (!run.pin) {
+    // First view: pin it only if it is the app the run named (or no app was named).
+    if (run.app && a.name && a.name.toLowerCase() !== String(run.app).toLowerCase() && (a.bundleId || '').toLowerCase() !== String(run.app).toLowerCase()) return;
+    run.pin = { name: a.name || '', bundleId: a.bundleId || '' };
+  } else if (!run.pin.bundleId && a.name && a.name.toLowerCase() === String(run.pin.name).toLowerCase()) {
+    run.pin.bundleId = a.bundleId || '';
+  }
+}
+
 function createLoop(deps = {}) {
   const {
     engine, perceiver, native, plan, gate, grants, confirm, requestGrant, hud = {}, audit = () => {}, journal = null,
@@ -180,6 +199,7 @@ function createLoop(deps = {}) {
           if (!openApp) return `${describe(c)}: opening apps is not available`;
           await openApp(c.app);
           run.app = c.app;
+          run.pin = { name: c.app, bundleId: '' }; // the planner chose a new target: look there from now on
           await sleep(400);
           return `${describe(c)}: ok`;
         }
@@ -203,7 +223,7 @@ function createLoop(deps = {}) {
   async function run({ task, app = '', mode = 'background', maxTurns = 20, withImage = false, seeOpts = {} } = {}) {
     if (!task || !String(task).trim()) throw new Error('Deepdive needs a task');
     if (current && current.status === 'running') throw Object.assign(new Error('Deepdive is already running'), { code: 'busy' });
-    const r = { runId: makeRunId(now), task: String(task).trim(), app, mode: mode === 'drive' ? 'drive' : 'background', status: 'running', stopReason: '', paused: false, resumeRequested: false, abort: new AbortController(), turns: 0, actions: 0, interrupts: 0, endWith: null, startedAt: now() };
+    const r = { runId: makeRunId(now), task: String(task).trim(), app, pin: null, mode: mode === 'drive' ? 'drive' : 'background', status: 'running', stopReason: '', paused: false, resumeRequested: false, abort: new AbortController(), turns: 0, actions: 0, interrupts: 0, endWith: null, startedAt: now() };
     current = r;
     audit({ actor: 'deepdive', runId: r.runId, action: 'run', decision: 'started', detail: { task: r.task.slice(0, 200), app, mode: r.mode } });
     log({ kind: 'run_start', runId: r.runId, task: r.task.slice(0, 200), app, mode: r.mode });
@@ -218,7 +238,8 @@ function createLoop(deps = {}) {
         if (r.turns >= maxTurns) { result = { status: 'max_turns', message: `Stopped after ${maxTurns} turns without finishing.` }; break; }
         r.turns++;
         label('Looking');
-        const view = await perceiver.look({ withImage, see: { ...seeOpts, app: seeOpts.app || (app && r.turns === 1 ? app : undefined) } });
+        const view = await perceiver.look({ withImage, see: { ...seeOpts, app: seeOpts.app || pinnedApp(r) } });
+        pinApp(r, view.snapshot);
         marks(view.marks, null);
         emit({ type: 'deepdive', kind: 'turn', runId: r.runId, turn: r.turns, app: view.snapshot.app, elements: view.snapshot.elements.length, imageHeld: view.imageHeld });
         if (!(await checkUser(r))) break;
@@ -262,7 +283,8 @@ function createLoop(deps = {}) {
           if (r.status !== 'running') break;
           if (['press', 'click', 'double', 'right', 'type', 'key', 'scroll', 'open'].includes(c.cmd)) {
             label('Settling');
-            const settled = await perceiver.settle({});
+            const settled = await perceiver.settle({ see: { app: pinnedApp(r) } });
+            pinApp(r, settled.snapshot);
             curView = settled;
             const rest = queue.slice(i + 1).filter((q) => ID_CMDS.has(q.cmd) && q.id);
             if ((settled.moved || (settled.diff && settled.diff.any)) && rest.length) {

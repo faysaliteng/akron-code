@@ -35,7 +35,7 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
   const journal = createJournal(journalDir ? { dir: journalDir } : {});
   const grants = createGrants(grantsFile ? { file: grantsFile } : {});
   const theHud = hud || (() => { try { return require('../computer-hud'); } catch (_) { return null; } })();
-  const theConfirm = confirm || (async ({ lines }) => { try { return await require('../ipc-confirm').confirm(null, { kind: 'safety', lines }); } catch (_) { return false; } });
+  const theConfirm = confirm || (async ({ lines }) => { try { return await require('../ipc-confirm').confirm(null, { kind: 'deepdive', lines }); } catch (_) { return false; } });
   const theAudit = audit || ((event) => { try { require('../audit-ledger').appendAuditEntry(event); } catch (_) {} });
   const theListAudit = listAudit || ((limit) => { try { return require('../audit-ledger').listAuditEntries({ limit }); } catch (_) { return []; } });
   const voice = createVoice({ globalShortcut: electron && electron.globalShortcut ? electron.globalShortcut : null, broadcast: send, speaker });
@@ -49,12 +49,12 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
     dd = createDeepdive({ native, journal });
     return dd;
   }
+  // The same provider a chat turn, the CLI and the daemon use (saved provider, else the first
+  // signed-in account or local model), with its keys resolved. Nothing Deepdive-specific to set up.
   async function getProvider() {
     try {
-      const settings = store.getSettings ? store.getSettings() : {};
-      const raw = settings && settings.provider;
-      if (!raw) return null;
-      return await require('../provider-hydrate').hydrateProviderNode(raw, { settings });
+      const rt = await require('../provider-hydrate').resolveRuntimeForTurn({});
+      return rt && rt.provider && require('../provider-hydrate').isUsableProviderNode(rt.provider) ? rt.provider : null;
     } catch (_) { return null; }
   }
   function theCapture() {

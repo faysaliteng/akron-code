@@ -45,6 +45,10 @@ test('the Swift helper source has the Deepdive commands and a bumped version', (
   // 1.2.0: Background mode (per-process posting) and the user-activity probe for the interrupt.
   assert.match(src, /case "activity"/);
   assert.match(src, /postToPid\(pid\)/);
+  // Drive mode still reaches the HID tap: 1.2.0's first build had postEvent call itself (stack overflow,
+  // SIGSEGV on every move / click / scroll / key; hand test 19 Dec 09:33).
+  assert.match(src, /else \{ e\.post\(tap: \.cghidEventTap\) \}/);
+  assert.strictEqual((src.match(/e\.post\(tap: \.cghidEventTap\)/g) || []).length, 1, 'exactly one HID post, inside postEvent');
   assert.match(src, /secondsSinceLastEventType/);
   assert.match(src, /req\["pid"\]/);
   assert.match(src, /let MAX_SNAPSHOTS = 4/, 'only a few snapshots are held');

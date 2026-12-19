@@ -57,7 +57,7 @@ var lastPostAt = Date(timeIntervalSince1970: 0)
 var lastPostedPoint: CGPoint? = nil
 func postEvent(_ e: CGEvent) {
     lastPostAt = Date()
-    if let pid = targetPid { e.postToPid(pid) } else { postEvent(e) }
+    if let pid = targetPid { e.postToPid(pid) } else { e.post(tap: .cghidEventTap) }
 }
 
 func mouseButton(_ s: String) -> CGMouseButton {
@@ -682,8 +682,12 @@ func activity(_ req: [String: Any]) -> [String: Any] {
     var pointerMoved = false
     if let p = lastPostedPoint { pointerMoved = hypot(cur.x - p.x, cur.y - p.y) > 8 }
     // A user event is one that happened at least 80 ms after our own last post (our posts count as events too).
+    // ...and recent: older than `windowMs` (default 1200) it is history, not an interrupt. Without the window the
+    // very first probe of a session counted every keystroke the user ever typed as an interrupt (hand test, 19 Dec).
     let margin = 80
-    let userInput = (sincePost > margin) && (min(mouse, min(key, min(click, scroll))) + margin < sincePost)
+    let windowMs = Int(num(req["windowMs"], 1200))
+    let newest = min(mouse, min(key, min(click, scroll)))
+    let userInput = newest < windowMs && (sincePost > margin) && (newest + margin < sincePost)
     return ["ok": true, "sincePostMs": sincePost, "mouseIdleMs": mouse, "keyIdleMs": key, "clickIdleMs": click, "scrollIdleMs": scroll,
             "cursor": ["x": Int(cur.x.rounded()), "y": Int(cur.y.rounded())], "pointerMoved": pointerMoved, "userInput": userInput || (pointerMoved && sincePost > margin)]
 }

@@ -130,14 +130,14 @@ function createPerceiver({ engine, capture = null, changeCells = 6, now = Date.n
    * After an action: poll the (cheap) AX view until two consecutive looks agree or the
    * budget is spent. Returns the final look plus `{ settledMs, polls, moved }`.
    */
-  async function settle({ budgetMs = 1500, intervalMs = 120, minWaitMs = 80 } = {}) {
+  async function settle({ budgetMs = 1500, intervalMs = 120, minWaitMs = 80, see = {} } = {}) {
     const t0 = now();
     if (minWaitMs) await sleep(minWaitMs);
     let polls = 0;
     let moved = false;
     let last = null;
     while (true) {
-      const l = await look({ withImage: false });
+      const l = await look({ withImage: false, see });
       polls++;
       if (l.diff && l.diff.any && polls > 1) moved = true;
       const quiet = !(l.diff && l.diff.any);

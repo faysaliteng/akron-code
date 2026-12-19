@@ -193,3 +193,17 @@ test('voice: the push-to-talk hotkey toggles listening and broadcasts; a taken k
   assert.strictEqual(reg.size, 0);
   assert.strictEqual(v.status().ptt, false);
 });
+
+test('loop: the target app is pinned, so a card or another window in front never swaps the view', async () => {
+  const seen = [];
+  const nodes = [{ role: 'AXButton', title: 'OK', x: 10, y: 10, w: 60, h: 24 }];
+  const h = harness({ nodes, replies: ['press e1\n', 'done "ok"\n'] });
+  const origTree = h.native.tree;
+  // Without an `app`, the helper answers with whatever is in front: here Akron's own window.
+  h.native.tree = async (a) => { seen.push(a && a.app); if (!a || !a.app) return fakeTree([{ role: 'AXButton', title: 'Akron thing', x: 1, y: 1, w: 9, h: 9 }], { name: 'Electron', bundleId: 'com.github.Electron', pid: 1 }); return origTree(a); };
+  const r = await h.loop.run({ task: 't', app: 'Fake' });
+  assert.strictEqual(r.status, 'done');
+  assert.ok(seen.length >= 3);
+  assert.ok(seen.every((a) => a === 'Fake' || a === 'com.fake'), `every look named the target: ${JSON.stringify(seen)}`);
+  assert.ok(seen.slice(1).every((a) => a === 'com.fake'), 'after the first view the pin is the bundle id');
+});
