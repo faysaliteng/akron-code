@@ -249,7 +249,13 @@ export function LinearAgentCard({ setNotice }) {
           <div className="ct-list">
             {runs.map((r) => (
               <div className="ct-row" key={r.issueId + ':' + r.startedAt}>
-                <span><b>{r.identifier}</b> <span className="muted">{r.title}</span></span>
+                <span>
+                  <b>{r.identifier}</b> <span className="muted">{r.title}</span>
+                  {/* Hunt 52: say why a run needs attention (e.g. its work folder was kept for uncommitted changes). */}
+                  {r.status === 'needs-attention' && (r.note || r.error) && (
+                    <span className="muted" style={{ display: 'block', fontSize: 12, marginTop: 2, overflowWrap: 'anywhere' }}>{r.note || r.error}</span>
+                  )}
+                </span>
                 <span style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                   <span className={'mc-pill ' + ((RUN_STATUS[r.status] && RUN_STATUS[r.status].pill) || 'idle')}>{(RUN_STATUS[r.status] && RUN_STATUS[r.status].label) || r.status}</span>
                   {r.prUrl && <button type="button" className="btn-mini" onClick={() => api.openExternal && api.openExternal(r.prUrl)}>Pull request</button>}

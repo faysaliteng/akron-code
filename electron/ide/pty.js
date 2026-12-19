@@ -146,6 +146,7 @@ function startPipeOrPythonSession(id, opts, { cwd, cols, rows, shellBin, shellAr
   });
 
   let closed = false;
+  let killedByApp = false;
   child.on('close', (code) => {
     if (closed) return;
     closed = true;
@@ -154,7 +155,11 @@ function startPipeOrPythonSession(id, opts, { cwd, cols, rows, shellBin, shellAr
     const remErr = errDec.end();
     if (remErr) onData(id, remErr);
     sessions.delete(id);
-    onExit(id, code == null ? 0 : code);
+    // The python helper reports the shell's real exit code (128 + n for a signal). A terminal the
+    // app itself closed reports 0, like the node-pty and persistent-host kill paths, so a signal
+    // from our own kill (143 when the shell dies before the helper's SIGTERM handler runs) never
+    // shows the agent terminal as "Failed" or sends a "stopped with an error" notification.
+    onExit(id, killedByApp ? 0 : (code == null ? 0 : code));
   });
   child.on('error', (err) => {
     onData(id, `\r\n[Terminal error: ${err.message}]\r\n`);
@@ -179,6 +184,7 @@ function startPipeOrPythonSession(id, opts, { cwd, cols, rows, shellBin, shellAr
       }
     },
     kill: () => {
+      killedByApp = true;
       sessions.delete(id);
       // Whole tree: a pipe shell's jobs (`npm run dev`) and the python helper's
       // shell would otherwise outlive the tab. SIGKILL follows after 300ms.

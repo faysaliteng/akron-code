@@ -111,6 +111,7 @@ def feed(data, more_waiting):
         data = data[j + 1:]
 
 exit_status = None  # the raw waitpid status once the shell has been reaped
+stdin_closed = False  # our stdin ended (the app closed the terminal) while the shell was still running
 
 def status_to_code(st):
     # Report what the shell really did: its exit code, or 128 + n when signal n ended it.
@@ -195,9 +196,11 @@ while True:
         try:
             data = os.read(stdin_fd, 4096)
             if not data:
+                stdin_closed = True
                 break
             feed(data, len(data) == 4096)
         except OSError:
+            stdin_closed = True
             break
     try:
         wpid, status = os.waitpid(pid, os.WNOHANG)
@@ -208,18 +211,20 @@ while True:
     except ChildProcessError:
         break
 
-if exit_status is None:
+if exit_status is None and not stdin_closed:
     # The pty closed first (EOF/EIO): the shell is exiting; collect its status.
     drain_master()
     reap(1.0)
 
+# Our stdin closed while the shell is still running: close the master FIRST. That hangup is what
+# ends the shell, so waiting for the shell before it (the old order) only stalled a full second.
 try:
     os.close(master_fd)
 except Exception:
     pass
 
 if exit_status is None:
-    # Our stdin closed while the shell was still running: closing the master hung it up.
+    # The hangup from closing the master ends the shell: collect its status.
     reap(0.5)
 
 try:

@@ -180,7 +180,18 @@ function defaultGitOps() {
       const head = await gitRun(['rev-parse', 'HEAD'], root, 15000);
       if (!head.ok) return { cwd: repoCwd, isGit: false, error: 'The repository has no commits yet.' };
       if (fs.existsSync(path.join(dir, '.git'))) {
-        // A worktree left by an earlier run of this issue (its pull request could not be opened): continue there.
+        // A worktree left by an earlier run of this issue (its pull request could not be opened): continue there,
+        // but only when it is clean. Hunt 52: a worktree kept because it had uncommitted changes (or one an
+        // interrupted run left half-done) must not be built on silently: finish() would sweep those stale
+        // leftovers into this run's commit. The run stops and says why; nothing in the folder is touched.
+        const st = await gitRun(['status', '--porcelain'], dir, 30000);
+        if (!st.ok || st.out) {
+          const n = st.ok ? st.out.split('\n').filter(Boolean).length : 0;
+          return {
+            cwd: dir, isGit: true, worktree: true, root, branch, baseSha: head.out,
+            leftovers: st.ok ? `${n} uncommitted change${n === 1 ? '' : 's'}` : 'git status failed',
+          };
+        }
         const base = await gitRun(['merge-base', 'HEAD', head.out], dir, 15000);
         return { cwd: dir, isGit: true, worktree: true, root, branch, baseSha: base.ok && base.out ? base.out : head.out };
       }
@@ -294,7 +305,7 @@ function createLinearAgent(opts = {}) {
       s.assigned[issueId] = { ...cur, ...patch };
       if (patch.finishedAt) {
         const entry = s.assigned[issueId];
-        s.runs = [{ issueId, identifier: entry.identifier, title: entry.title, url: entry.url, status: entry.status, startedAt: entry.startedAt, finishedAt: entry.finishedAt, prUrl: entry.prUrl || '', convId: entry.convId || '', error: entry.error || '' }, ...(s.runs || [])].slice(0, RUNS_KEEP);
+        s.runs = [{ issueId, identifier: entry.identifier, title: entry.title, url: entry.url, status: entry.status, startedAt: entry.startedAt, finishedAt: entry.finishedAt, prUrl: entry.prUrl || '', convId: entry.convId || '', error: entry.error || '', note: entry.note || '', worktreeKept: entry.worktreeKept || '' }, ...(s.runs || [])].slice(0, RUNS_KEEP);
       }
     });
   }
@@ -309,7 +320,7 @@ function createLinearAgent(opts = {}) {
     if (active.size >= maxConcurrent) return { started: false, reason: 'busy' };
     if (shouldSkip()) return { started: false, reason: 'another window runs automations' };
     if (typeof getRunner() !== 'function') return { started: false, reason: 'the agent is not ready yet' };
-    recordRun(issue.id, { identifier: issue.identifier, title: issue.title, url: issue.url, status: 'running', source, startedAt: now(), finishedAt: null, prUrl: '', error: '', convId: '' });
+    recordRun(issue.id, { identifier: issue.identifier, title: issue.title, url: issue.url, status: 'running', source, startedAt: now(), finishedAt: null, prUrl: '', error: '', note: '', worktreeKept: '', convId: '' });
     const p = runIssue(cfg, issue)
       .catch((e) => {
         log('linear run failed', e && e.message);
@@ -340,6 +351,15 @@ function createLinearAgent(opts = {}) {
     const slug = issue.identifier.toLowerCase().replace(/[^a-z0-9-]+/g, '-');
     const branch = `akron/${slug}`;
     const ws = await git.prepare(repo.cwd, { branch, dir: path.join(worktreesDir, slug) });
+    if (ws.worktree && ws.leftovers) {
+      // Hunt 52: an earlier run's work folder for this issue still has changes nobody committed. Never
+      // build on (or delete) them: say so here (no local paths in Linear) and record where they are.
+      const note = `worktree kept: it has uncommitted changes at ${ws.cwd} (${ws.leftovers})`;
+      log('linear', issue.identifier, note);
+      await say(`Akron was assigned this issue again, but the work folder from an earlier run on the branch ${ws.branch} still has changes that were never committed (${ws.leftovers}). Akron did not start, so they are not mixed into a new run. Commit or discard them on the Akron computer, then assign the issue again.`);
+      recordRun(issue.id, { status: 'needs-attention', error: note, note, worktreeKept: ws.cwd, finishedAt: now() });
+      return;
+    }
     if (ws.isGit && !ws.worktree) {
       // Never work in the folder the user has checked out: a run there could mix with their own changes.
       await say(`Akron was assigned this issue but could not make a separate branch for it in ${path.basename(repo.cwd)}: ${clip(ws.error || 'git worktree failed', 300)}`);
@@ -414,17 +434,36 @@ function createLinearAgent(opts = {}) {
       else prError = clip((pr && pr.error) || 'Could not open the pull request.', 400);
     }
 
+    // The worktree goes once its work is in a pull request, or when there was none. Hunt 52: cleanup keeps
+    // it (and says so) when it still has uncommitted or unreadable changes; that is surfaced, not ignored.
+    let kept = null;
+    if (ws.worktree && (prUrl || (!fin.commits && !fin.error))) {
+      let cl = null;
+      try { cl = await git.cleanup(ws, { dropBranch: !fin.commits }); } catch (e) { cl = { kept: true, reason: clip((e && e.message) || e, 200) }; }
+      if (cl && cl.kept) kept = { path: ws.cwd, reason: cl.reason || 'uncommitted changes' };
+    }
+    const keptNote = kept ? `worktree kept: it has ${kept.reason === 'uncommitted changes' ? 'uncommitted changes' : `changes Akron could not check (${kept.reason})`} at ${kept.path}` : '';
+    if (kept) log('linear', issue.identifier, keptNote);
+
     const lines = [summary ? `Akron finished:\n\n${summary}` : 'Akron finished.'];
     if (fin.error) lines.push(`\nThe changes could not be committed: ${fin.error}`);
     if (prUrl) lines.push(`\nPull request: ${prUrl}${prExisting ? ' (the branch\'s open pull request, now updated)' : ''}`);
     else if (prError) lines.push(`\nThe changes are on the branch ${ws.branch} on the Akron computer; the pull request could not be opened: ${prError}`);
     else if (fin.commits > 0 && !cfg.openPr) lines.push(`\nThe changes are committed on the branch ${ws.branch} (opening pull requests is off).`);
     else if (!fin.commits && ws.isGit && !fin.error) lines.push('\nNo code changes were made.');
+    if (kept) lines.push(`\nThe work folder for the branch ${ws.branch} was kept on the Akron computer because it still has changes that are not committed; a new run on this issue waits until they are committed or discarded.`);
     await say(lines.join('\n'));
 
-    // The worktree goes once its work is in a pull request, or when there was none.
-    if (ws.worktree && (prUrl || (!fin.commits && !fin.error))) await git.cleanup(ws, { dropBranch: !fin.commits });
-    recordRun(issue.id, { status: prError || fin.error ? 'needs-attention' : 'done', prUrl, error: prError || fin.error || '', convId, finishedAt: now() });
+    const problem = prError || fin.error || '';
+    recordRun(issue.id, {
+      status: problem || kept ? 'needs-attention' : 'done',
+      prUrl,
+      error: problem || keptNote,
+      note: keptNote,
+      worktreeKept: kept ? kept.path : '',
+      convId,
+      finishedAt: now(),
+    });
   }
 
   /** One poll: start runs for new assignments, forget issues no longer assigned. */

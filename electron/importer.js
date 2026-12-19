@@ -40,13 +40,52 @@ function readJsonSafe(p) {
 /** A file-name-safe timestamp for backup copies: 2026-12-19T10-04-05-123Z. */
 const backupStamp = () => new Date().toISOString().replace(/[:.]/g, '-');
 
-/** Copy `file` to `<file>.<tag>-<timestamp>` (a free name) and return that path. */
+/** How many `<file>.bak-<timestamp>` copies of one file an import keeps (hunt 52). */
+const BACKUPS_KEPT = 3;
+const STAMP_RE = '(\\d{4}-\\d{2}-\\d{2}T\\d{2}-\\d{2}-\\d{2}-\\d{3}Z)(?:-(\\d+))?';
+const escapeRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * Delete all but the `keep` newest `<file>.<tag>-<timestamp>[-n]` copies of `file` (hunt 52: every
+ * re-import that changed a file left one more copy, piling up next to AGENTS.md in a repo root).
+ * Only names made by backupCopy for exactly this file are touched (plain files, not links or
+ * folders), newest by the stamp in the name, and `justWritten` is never deleted. Best effort.
+ */
+function pruneBackups(file, tag = 'bak', keep = BACKUPS_KEPT, justWritten = '') {
+  const dir = path.dirname(file);
+  const re = new RegExp(`^${escapeRe(path.basename(file))}\\.${escapeRe(tag)}-${STAMP_RE}$`);
+  let names = [];
+  try { names = fs.readdirSync(dir); } catch (_) { return []; }
+  const copies = [];
+  for (const name of names) {
+    const m = re.exec(name);
+    if (!m) continue;
+    const full = path.resolve(dir, name);
+    try { if (!fs.lstatSync(full).isFile()) continue; } catch (_) { continue; }
+    copies.push({ full, stamp: m[1], n: m[2] ? Number(m[2]) : 1 });
+  }
+  copies.sort((a, b) => (a.stamp < b.stamp ? 1 : a.stamp > b.stamp ? -1 : b.n - a.n)); // newest first
+  const kept = new Set(copies.slice(0, Math.max(1, keep)).map((c) => c.full));
+  if (justWritten) kept.add(path.resolve(justWritten));
+  const removed = [];
+  for (const c of copies) {
+    if (kept.has(c.full)) continue;
+    try { fs.unlinkSync(c.full); removed.push(c.full); } catch (_) {}
+  }
+  return removed;
+}
+
+/**
+ * Copy `file` to `<file>.<tag>-<timestamp>` (a free name) and return that path. Older copies of the
+ * same file past the newest BACKUPS_KEPT are pruned; the copy just made is always kept.
+ */
 function backupCopy(file, tag = 'bak') {
   const base = `${file}.${tag}-${backupStamp()}`;
   let out = base;
   for (let i = 2; fs.existsSync(out); i += 1) out = `${base}-${i}`;
   fs.copyFileSync(file, out, fs.constants.COPYFILE_EXCL);
   try { fs.chmodSync(out, fs.statSync(file).mode & 0o777); } catch (_) {}
+  try { pruneBackups(file, tag, BACKUPS_KEPT, out); } catch (_) {}
   return out;
 }
 
@@ -489,6 +528,8 @@ module.exports = {
   publicScan,
   upsertInstructionsBlock,
   parseJsonc,
+  pruneBackups,
+  BACKUPS_KEPT,
   VSCODE_EDITOR_KEYS,
   defaultVsCodeSettingsPaths,
 };

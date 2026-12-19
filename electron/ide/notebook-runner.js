@@ -13,6 +13,14 @@ const REPLY_MARK_PY = '\\x1eAKNB1:'; // the same marker, written as a Python str
 const STDERR_TAIL_MAX = 8192;
 const IDLE_REAP_MS = 30 * 60 * 1000;
 const IDLE_SWEEP_MS = 60 * 1000;
+// Hunt 52: bounds for the kernel's unfinished stdout line. A partial line that is not a reply (a
+// child process printing progress bars with \r and no newline, or binary) is never shown, so only a
+// short tail is kept once it passes PARTIAL_JUNK_MAX (enough to catch a marker split across chunks).
+// A reply line (marker + JSON) is kept whole up to REPLY_LINE_MAX, because it carries the cell's
+// full stdout and base64 images; a reply past that is dropped and its cell gets a clear error
+// instead of the main process running out of string length.
+const PARTIAL_JUNK_MAX = 4 * 1024 * 1024;
+const REPLY_LINE_MAX = 64 * 1024 * 1024;
 
 const PYTHON_DRIVER = [
   'import sys, json, io, traceback, base64, ast, contextlib, signal',
@@ -158,6 +166,64 @@ function parseReplyLine(line) {
   return null;
 }
 
+/**
+ * Split the kernel's stdout into lines for `onLine`, with bounded memory (hunt 52). Each chunk is
+ * searched for '\n' on its own, so a long line arriving in many chunks costs linear time instead of
+ * re-splitting the whole buffer every chunk. An unfinished line that is not a reply (no marker) is cut
+ * to a short tail once it passes `junkMax`: such output is never shown, and the tail still catches a
+ * marker split across chunks. A reply line (marker + JSON, which carries the cell's whole stdout and
+ * base64 images) is kept whole up to `replyMax`; past that it is discarded up to its newline and
+ * `onOversize(id)` fails that cell instead of growing a string until the main process runs out.
+ */
+function createReplyLineReader(onLine, onOversize, { junkMax = PARTIAL_JUNK_MAX, replyMax = REPLY_LINE_MAX } = {}) {
+  let partial = '';
+  let partialIsReply = false; // partial starts with REPLY_MARK
+  let discarding = false; // inside an oversize reply: drop text until its newline
+  let oversizeId = null;
+  return {
+    push(text) {
+      text = String(text || '');
+      let start = 0;
+      let nl;
+      while ((nl = text.indexOf('\n', start)) >= 0) {
+        const seg = text.slice(start, nl);
+        start = nl + 1;
+        if (discarding) {
+          discarding = false;
+          const id = oversizeId;
+          oversizeId = null;
+          if (id && typeof onOversize === 'function') onOversize(id);
+          continue;
+        }
+        const line = partial + seg;
+        partial = '';
+        partialIsReply = false;
+        onLine(line);
+      }
+      if (start >= text.length || discarding) return;
+      partial += text.slice(start);
+      if (!partialIsReply && partial.length > junkMax) {
+        const at = partial.lastIndexOf(REPLY_MARK);
+        if (at >= 0) {
+          // Child output glued in front of a reply is ignored by parseReplyLine anyway.
+          partial = partial.slice(at);
+          partialIsReply = true;
+        } else {
+          partial = partial.slice(-(REPLY_MARK.length - 1));
+        }
+      }
+      if (partialIsReply && partial.length > replyMax) {
+        const m = /^\{"id":\s*"([^"\\]{1,200})"/.exec(partial.slice(REPLY_MARK.length, REPLY_MARK.length + 260));
+        oversizeId = m ? m[1] : null;
+        discarding = true;
+        partial = '';
+        partialIsReply = false;
+      }
+    },
+    pendingLength: () => partial.length,
+  };
+}
+
 /** End a kernel process and anything its cells started (subprocess, multiprocessing workers). */
 function killKernelProc(proc) {
   if (!proc) return;
@@ -199,7 +265,6 @@ function startPythonKernel(key, cwd) {
   }
   try { lifecycle.track(proc, 'notebook:python'); } catch (_) {}
   const decoder = new StringDecoder('utf8');
-  let buf = '';
   let stderrTail = '';
   let reqSeq = 0;
   let execCount = 0;
@@ -210,6 +275,9 @@ function startPythonKernel(key, cwd) {
 
   const onReply = (msg) => {
     if (!msg || typeof msg !== 'object' || !msg.id) return;
+    // A run that just settled counts as use, so a cell that ran past the idle limit is not reaped
+    // a minute after it finishes.
+    kObj.lastUsed = Math.max(kObj.lastUsed || 0, Date.now());
     if (timedOut.has(msg.id)) {
       const done = timedOut.get(msg.id);
       timedOut.delete(msg.id);
@@ -222,12 +290,16 @@ function startPythonKernel(key, cwd) {
     }
   };
 
+  const reader = createReplyLineReader((line) => onReply(parseReplyLine(line)), (id) => onReply({
+    id, ok: false, stdout: '', stderr: '', images: [], result: null, error: {
+      ename: 'OutputTooLarge',
+      evalue: `The cell's output was larger than ${Math.round(REPLY_LINE_MAX / (1024 * 1024))} MB and was dropped. Print less (or write it to a file) and run the cell again; the kernel and its variables are kept.`,
+      traceback: [],
+    },
+  }));
   if (proc.stdout) {
     proc.stdout.on('data', (chunk) => {
-      buf += typeof chunk === 'string' ? chunk : decoder.write(chunk);
-      const lines = buf.split('\n');
-      buf = lines.pop();
-      for (const line of lines) onReply(parseReplyLine(line));
+      reader.push(typeof chunk === 'string' ? chunk : decoder.write(chunk));
     });
     proc.stdout.on('error', () => {});
   }
@@ -369,7 +441,9 @@ function reapIdleKernels(now = Date.now()) {
   let n = 0;
   for (const [key, k] of [...kernels.entries()]) {
     const busy = typeof k.busy === 'function' && k.busy();
-    if (busy) continue;
+    // A busy kernel is in use right now: refresh it, so a cell that ran longer than the idle limit
+    // gets the full idle window after it finishes instead of being reaped at the next sweep.
+    if (busy) { k.lastUsed = now; continue; }
     if (now - (k.lastUsed || 0) > idleReapMs) {
       try { k.dispose(); } catch (_) {}
       if (kernels.get(key) === k) kernels.delete(key);
@@ -642,6 +716,7 @@ module.exports = {
     setIdleReapMs(ms) { idleReapMs = ms == null ? IDLE_REAP_MS : ms; },
     reapIdleKernels,
     parseReplyLine,
+    createReplyLineReader,
     makeSafeProcess,
     kernelCount: () => kernels.size,
     wasReaped: (notebookPath, kernel = 'python') => reaped.has(kernelKey(notebookPath, kernel === 'javascript' || kernel === 'node' ? 'javascript' : 'python')),

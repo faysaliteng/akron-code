@@ -200,7 +200,8 @@ class LspClient {
 
   start() {
     if (this.initPromise) return this.initPromise;
-    this.initPromise = new Promise((resolve, reject) => {
+    let spawnFailed = false;
+    const initPromise = new Promise((resolve, reject) => {
       try {
         this.proc = spawn(this.command, this.args, {
           cwd: this.cwd,
@@ -210,7 +211,10 @@ class LspClient {
           stdio: ['pipe', 'pipe', 'pipe'],
         });
       } catch (e) {
-        this.initPromise = null;
+        // The executor runs before `initPromise` is stored, so flag it instead of clearing here
+        // (clearing here was overwritten by the assignment and left a rejected promise cached).
+        spawnFailed = true;
+        this.proc = null;
         return reject(e);
       }
       const proc = this.proc;
@@ -220,12 +224,17 @@ class LspClient {
       if (proc.stderr) proc.stderr.on('data', (c) => { this.stderrTail = (this.stderrTail + c.toString('utf8')).slice(-4000); });
       if (proc.stdin) proc.stdin.on('error', () => {});
       proc.on('error', (err) => {
+        // A stopped process's late error must not reject a newer process's requests.
+        if (this.proc !== proc) return;
         for (const [, p] of this.pending) p.reject(err);
         this.pending.clear();
       });
       proc.on('close', () => {
-        // An old process closing after stop() + a fresh start() must not wipe the new one's state.
-        if (this.proc && this.proc !== proc) return;
+        // Only the live process may tear down state. A process that stop() already detached
+        // (this.proc is null, or a newer process after a fresh start()) closes as a no-op:
+        // stop() rejected its pending requests and cleared state, and it must not run onExit
+        // or wipe a newer process's initPromise/docs.
+        if (this.proc !== proc) return;
         const tail = this.stderrTail.trim().split('\n').slice(-3).join(' ').slice(0, 300);
         for (const [, p] of this.pending) p.reject(new Error('LSP server closed' + (tail ? ': ' + tail : '')));
         this.pending.clear();
@@ -252,11 +261,15 @@ class LspClient {
         if (this.settings) this._sendNotification('workspace/didChangeConfiguration', { settings: this.settings });
         resolve(res);
       }).catch((e) => {
-        this.initPromise = null;
+        // Only clear the cached promise if it is still ours: after stop() + a fresh start(),
+        // the old initialize rejection settles late and must not wipe the NEW initPromise
+        // (that let a second start() spawn a duplicate server).
+        if (this.proc === proc) this.initPromise = null;
         reject(e);
       });
     });
-    return this.initPromise;
+    if (!spawnFailed) this.initPromise = initPromise;
+    return initPromise;
   }
 
   supports(method) {
