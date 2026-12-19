@@ -27,10 +27,11 @@ export const INVITE_ERRORS = {
  * with the pairing (room and secret), sealed the same way. The invite works once.
  */
 // Hunt 46: the relay auth goes in the Sec-WebSocket-Protocol header (as in remote.js), never in a URL a proxy or the
-// CDN may log. Only the app falls back to ?auth= (its page can be newer than the relay); a browser never does.
+// CDN may log. Hunt 57 (15): the relay now requires the header, so there is no ?auth= form at all any more, in the
+// app either. A socket that closes before it opened (a flaky network, a relay restart) is tried once more the same
+// way; the second close is reported.
 const RELAY_PROTOCOL = 'akron-relay.v1';
-const isNative = () => typeof window !== 'undefined' && Boolean(window.AkronNative);
-export function redeemInvite(inv, { WS = typeof WebSocket !== 'undefined' ? WebSocket : null, base = '', timeoutMs = 15000, goneMs = 3000, native = isNative(), legacy = false } = {}) {
+export function redeemInvite(inv, { WS = typeof WebSocket !== 'undefined' ? WebSocket : null, base = '', timeoutMs = 15000, goneMs = 3000, retry = true } = {}) {
   return new Promise((resolve, reject) => {
     let done = false; let opened = false; let asked = false; let ws = null; let t = null; let gone = null;
     const finish = (err, val) => {
@@ -40,9 +41,7 @@ export function redeemInvite(inv, { WS = typeof WebSocket !== 'undefined' ? WebS
     };
     deriveRoom(inv.secret).then((r) => {
       t = setTimeout(() => finish(new Error('Your computer did not answer. Is Akron open there with Remote Control on? Scan the new code.')), timeoutMs);
-      ws = legacy
-        ? new WS(`${base}/v1/relay?room=${inv.roomId}&role=phone&auth=${r.auth}`)
-        : new WS(`${base}/v1/relay?room=${inv.roomId}&role=phone`, [RELAY_PROTOCOL, `auth.${r.auth}`]);
+      ws = new WS(`${base}/v1/relay?room=${inv.roomId}&role=phone`, [RELAY_PROTOCOL, `auth.${r.auth}`]);
       const ask = async () => { if (asked) return; asked = true; try { ws.send(await seal(r.key, { id: 'join1', op: 'join' })); } catch (_) {} };
       ws.onopen = () => { opened = true; };
       let chain = Promise.resolve();
@@ -67,9 +66,9 @@ export function redeemInvite(inv, { WS = typeof WebSocket !== 'undefined' ? WebS
       };
       // The relay refuses a room the computer has closed (the code ran out or was used).
       ws.onclose = () => {
-        if (!opened && !legacy && native && !done) { // the app may talk to an older relay that reads ?auth= only: one more try
+        if (!opened && retry && !done) { // one reconnect, with the same header auth (never ?auth= in the URL)
           done = true; clearTimeout(t); clearTimeout(gone);
-          redeemInvite(inv, { WS, base, timeoutMs, goneMs, native, legacy: true }).then(resolve, reject);
+          redeemInvite(inv, { WS, base, timeoutMs, goneMs, retry: false }).then(resolve, reject);
           return;
         }
         finish(new Error(opened ? 'The connection dropped. Scan the new code on your computer.' : INVITE_ERRORS.expired));

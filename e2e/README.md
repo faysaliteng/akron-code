@@ -21,6 +21,19 @@ npm run e2e -- --list                # list scenarios (safe, no screen use)
 
 Leave the Mac alone while it runs. It refuses to start under `npm test`.
 
+The app is started with **its own data folder**: `AUTOBOT_HOME` is `AKRON_E2E_AUTOBOT_HOME`
+when set, else a fresh temp folder (printed at the start). A copy of the app that is already
+running is closed first by the `launch` scenario, so the one under test uses that folder. The
+owner's real `~/.autobot` is never touched: the scenarios that write app data (memory,
+custom-tool, image, video) refuse to run against a copy the robot did not start, or when
+`AKRON_E2E_AUTOBOT_HOME` is the real folder, unless `AKRON_ROBOT_ALLOW_REAL_HOME=1` says so on
+purpose. For the AI scenarios point `AKRON_E2E_AUTOBOT_HOME` at a folder made for the robot
+(start the app once with that `AUTOBOT_HOME`, sign in with the test account, add a model).
+
+A scenario that cannot run is reported as **skipped**, never as a pass (sign-in with no gate to
+exercise, or no test account file); a run in which no scenario ran exits 2. A cleanup that
+fails is a failed `cleanup` step of its scenario.
+
 Each run writes `e2e/reports/<time>/index.html` (pass/fail per step, notes,
 screenshots) and `results.json`. The exit code is non-zero if any scenario fails,
 so a release can be blocked on it.
@@ -70,8 +83,13 @@ so a release can be blocked on it.
 | Linux | `robot/akron-drive.py` | AT-SPI | xdotool (AT-SPI fallback) |
 
 All three answer the same commands (`trusted`, `front`, `activate`, `find`, `click`,
-`clickxy`, `type`, `key`, `texts`, `setvalue`, `windows`, `screenshot`, `closewindow`)
-with the same one-line JSON. `robot/platform.mjs` picks the driver, maps the
+`clickxy`, `type <app> <text>`, `key <app> <combo>`, `texts`, `setvalue`, `windows`,
+`screenshot`, `closewindow`) with the same one-line JSON. Keystrokes are global, so `type`
+and `key` name the app that must be in front and answer `ok:false` when another one is;
+`click` answers `ok:false` when the element's centre is outside every window of the app
+(off screen, behind another app, a stale tree); an unknown key name is an error, never a
+guess. `e2e/robot/ctx.mjs` (the context every scenario gets, and the runner) throws on every
+`ok:false`, so "the app is closed" is never read from a driver that simply failed. `robot/platform.mjs` picks the driver, maps the
 scenarios' macOS roles (`AXButton`, `AXTextArea`…) to UI Automation and AT-SPI names,
 turns `cmd+` into `ctrl+`, and opens deep links and the app with each OS's own tools.
 A scenario that cannot run on an OS says why (`skipOn`), and the skip is printed and
@@ -103,10 +121,11 @@ self-hosted runner) with these extra labels:
 | `akron-e2e-windows` | Windows 11 (x64 or arm64; the matching installer is picked) | auto-logon user, runner started with `run.cmd` in that session (not as a service), lock screen and sleep off. |
 | `akron-e2e-linux` | Ubuntu/Debian/Kali x64 | packages above plus `xvfb` and `dbus-x11`; inside a desktop session the runner uses `DISPLAY`, otherwise the job starts Xvfb and a session bus itself. |
 
-Each machine should have Akron signed in once with the test account (the sign-in
-scenario then passes as "already signed in"; data in `~/.autobot` survives the
-reinstall), or run the local account server (`AKRON_E2E_ACCOUNT_API`,
-`AKRON_E2E_ACCOUNT_FILE`). The account server and its `dev/test-account.env` are part of
+Each machine runs the local account server (`AKRON_E2E_ACCOUNT_API`,
+`AKRON_E2E_ACCOUNT_FILE`) so the sign-in scenario signs in through the screen; in CI
+(`CI` set) a missing account file fails the scenario instead of skipping it, unless
+`AKRON_E2E_ACCOUNT_OPTIONAL=1`. Give each machine `AKRON_E2E_AUTOBOT_HOME` (a data folder made
+for the robot; it survives the reinstall) so the app never uses the runner user's `~/.autobot`. The account server and its `dev/test-account.env` are part of
 the website, which lives outside this repository: in the folder named by `AKRON_WEBSITE`,
 else `../akron-website` next to this one (`cd <website>/website/app && node
 --env-file=dev/test-account.env dev/mem-server.mjs`). Without that folder the sign-in
@@ -128,10 +147,10 @@ Reports are uploaded as `akron-e2e-report-<platform>` artifacts on pass and fail
 | deep-links | `akron://search`, `helio://settings` |
 | settings-panels | all 25 Settings panels open (heading checked) |
 | split-view | Conversation options → Open in split view → 2 windows |
-| git-clone | IDE › Source Control › Clone → `.git` exists on disk |
+| git-clone | IDE › Source Control › Clone → `.git` exists on disk (the robot removes only a clone it made: its `.akron-robot-clone` marker is inside) |
 | ai-reply (AI) | model replies with a random token |
 | memory (AI) | memory_add / memory_delete → `memory.json` changes |
-| custom-tool (AI) | CreateCustomTool → tool file (bash) + output 42 |
+| custom-tool (AI) | CreateCustomTool → tool file (bash) + the tool's own one-off marker `ROBOT-TOOL-<id>=42` in the reply |
 | computer-use (AI) | Calculator's own display shows 6,991,220 |
 | image (AI) | new image in the media cache |
 | video (AI) | new video in the media cache |

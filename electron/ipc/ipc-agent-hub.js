@@ -8,6 +8,13 @@ const wrap = (fn) => async (...args) => {
 };
 
 module.exports = function registerAgentHubIpc({ ipcMain }) {
+  // Hunt 57: handlers that change a worktree (wake = checkout, merge = commit into the main branch) take only
+  // the app's own window as a caller, like worktreeSafeRemove / worktreeSleep below.
+  const trusted = (e) => { try { return require('../window-security').isTrustedRendererEvent(e); } catch (_) { return false; } };
+  const ownWindow = (fn) => wrap(async (e, ...args) => {
+    if (!trusted(e)) return { ok: false, error: 'Untrusted renderer origin' };
+    return fn(e, ...args);
+  });
   ipcMain.handle('autobot:jumpPorts', wrap((_e, folders) => require('../jump-targets').listPorts(Array.isArray(folders) ? folders.map(String).slice(0, 200) : [])));
   ipcMain.handle('autobot:sessionSearch', wrap((_e, query, opts) => require('../session-search').searchSessions(String(query || ''), { limit: opts && opts.limit })));
   ipcMain.handle('autobot:sessionResume', wrap((_e, id) => require('../session-search').resumeSession(String(id || ''))));
@@ -25,7 +32,7 @@ module.exports = function registerAgentHubIpc({ ipcMain }) {
   });
   ipcMain.handle('autobot:worktreeSafeRemove', guarded('Remove', (dir, o) => require('../worktree-safety').safeRemove(dir, o)));
   ipcMain.handle('autobot:worktreeSleep', guarded('Sleep', (dir, o) => require('../worktree-safety').sleepWorktree(dir, o)));
-  ipcMain.handle('autobot:worktreeWake', wrap((_e, dir) => require('../worktree-safety').wakeWorktree(String(dir || ''))));
+  ipcMain.handle('autobot:worktreeWake', ownWindow((_e, dir) => require('../worktree-safety').wakeWorktree(String(dir || ''))));
   // Item 46c: Specs (requirements, design and tasks files in .akron/specs of the project).
   ipcMain.handle('autobot:specsList', wrap((_e, cwd) => require('../specs').list(String(cwd || ''))));
   ipcMain.handle('autobot:specsCreate', wrap((_e, cwd, o) => require('../specs').create(String(cwd || ''), { title: o && o.title, idea: o && o.idea })));
@@ -34,6 +41,6 @@ module.exports = function registerAgentHubIpc({ ipcMain }) {
   ipcMain.handle('autobot:specsSetTask', wrap((_e, cwd, slug, line, done) => require('../specs').setTask(String(cwd || ''), String(slug || ''), Number(line), Boolean(done))));
   // Item 46k: merge a chat's worktree branch back into the main checkout's branch.
   ipcMain.handle('autobot:worktreeMergePreview', wrap((_e, dir) => require('../worktree-merge').mergePreview(String(dir || ''))));
-  ipcMain.handle('autobot:worktreeMerge', wrap((_e, dir) => require('../worktree-merge').mergeWorktree(String(dir || ''))));
+  ipcMain.handle('autobot:worktreeMerge', ownWindow((_e, dir) => require('../worktree-merge').mergeWorktree(String(dir || ''))));
   ipcMain.handle('autobot:worktreeSleeping', wrap(async (_e, dir) => ({ ok: true, list: await require('../worktree-safety').listSleeping(dir ? String(dir) : '') })));
 };

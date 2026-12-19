@@ -18,6 +18,7 @@ import {
 } from '../../utils/modelPickerPrefs.js';
 import { collapseFamilies, variantFor, activeVariant, isMostExpensive } from '../../utils/modelFamilies.js';
 import { openBilling } from '../../utils/plans.js';
+import { isComposingEvent } from '../../utils/imeGuard.js';
 import { isDefaultChoice, defaultLabel, defaultChoiceFor } from '../firstrun/firstRun.js';
 
 const SUBSCRIPTION_TIERS = {
@@ -309,6 +310,7 @@ export function ModelPickerPopover({
   }, [flatNavItems.length]);
 
   const onSearchKeyDown = (e) => {
+    if (isComposingEvent(e)) return; // an IME is composing: Enter picks a candidate, not a model
     if (e.key === 'Escape') {
       e.preventDefault();
       if (customizeOpen) setCustomizeOpen(false);

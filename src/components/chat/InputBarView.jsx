@@ -486,6 +486,8 @@ export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, run
   // Manual code sign-in: the authorize page shows the code, the user pastes it
   // back. Used when the browser cannot reach the loopback listener.
   const [provManual, setProvManual] = useState(null);
+  const provManualRef = useRef(null); // the flow this bar started: results of other windows' / panels' flows are not ours (hunt 57 item 12)
+  provManualRef.current = provManual;
   // Live model inventory per provider (`autobot:providerModels`). The accounts
   // expose 5–40 models each and they change, so the picker asks the provider
   // instead of shipping a stale hardcoded list. Values carry the resolved
@@ -723,6 +725,8 @@ export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, run
   useEffect(() => {
     if (!window.autobot.onProviderManualResult) return undefined;
     return window.autobot.onProviderManualResult(async (flowId, result) => {
+      const mine = provManualRef.current;
+      if (!mine || mine.flowId !== flowId) return; // another component's sign-in (Settings, a second window)
       setProvManual((cur) => (cur && cur.flowId === flowId ? null : cur));
       if (result && result.ok) {
         setProvNotice('');

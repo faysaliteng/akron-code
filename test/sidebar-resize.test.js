@@ -29,13 +29,13 @@ test('a drag handle on the sidebar edge, keyboard and double-click; saved once o
   assert.match(app, /\{!sidebarCollapsed && \(\n\s+<div\n\s+className="sidebar-resizer"/, 'no handle on the folded rail');
   assert.match(read('src', 'components', 'settings', 'ExtendedSettingsPanels.jsx'), /const sidebarW = clampSidebar\(settings\.sidebarWidth\);/);
   const css = read('src', 'styles', 'app-1-base.css');
-  assert.match(css, /\.sidebar-resizer \{ position: absolute; top: 0; right: -3px; width: 7px; height: 100%; cursor: col-resize;/);
+  assert.match(css, /\.sidebar-resizer \{ position: absolute; top: 0; inset-inline-end: -3px; width: 7px; height: 100%; cursor: col-resize;/);
   assert.match(css, /body\.sidebar-resizing \.sidebar \{ transition: none; \}/);
 });
 
 test('hand test 22:24: rows wrap their buttons under the text when the page is narrow', () => {
   const css = fs.readFileSync(path.join(__dirname, '..', 'src', 'styles', 'workspace-tree.css'), 'utf8');
-  assert.match(css, /\.prj-main \{ flex-wrap: wrap; \}\n\.prj-text \{ flex: 1 1 220px; \}\n\.prj-actions \{ margin-left: auto; \}/);
+  assert.match(css, /\.prj-main \{ flex-wrap: wrap; \}\n\.prj-text \{ flex: 1 1 220px; \}\n\.prj-actions \{ margin-inline-start: auto; \}/);
 });
 
 test('owner 22:27: a long account address stays inside the account menu', () => {

@@ -16,3 +16,7 @@ ios/DerivedData/
 android/app/google-services.json
 ios/App/App/GoogleService-Info.plist
 *.p8
+# Android release signing (keystore and its passwords): never committed.
+*.jks
+*.keystore
+keystore.properties

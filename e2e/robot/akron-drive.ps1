@@ -12,8 +12,8 @@
 #   akron-drive.ps1 find  <processName> [--role R[,R2]] [--title T] [--contains C] [--password] [--all]
 #   akron-drive.ps1 click <processName> [same filters] [--nth N]
 #   akron-drive.ps1 clickxy <x> <y>
-#   akron-drive.ps1 type  <text>
-#   akron-drive.ps1 key   <combo>                 e.g. return, escape, ctrl+a, shift+tab
+#   akron-drive.ps1 type  <processName> <text>    refuses when another app is in front (keystrokes are global)
+#   akron-drive.ps1 key   <processName> <combo>   e.g. return, escape, ctrl+a, shift+tab, f5
 #   akron-drive.ps1 texts <processName> [--limit N]
 #   akron-drive.ps1 setvalue <processName> [filters]   value from AKRON_DRIVE_VALUE (never on the command line)
 #   akron-drive.ps1 windows <processName>
@@ -257,6 +257,24 @@ function Get-VisibleWindows($pids) {
   return ,$script:found
 }
 
+# Item 5: SendInput goes to whatever window is in front, so type and key refuse unless the target app is.
+function Require-Front([string]$name) {
+  $pids = Get-AppPids $name
+  if ($pids.Count -eq 0) { Fail "app not running: $name" }
+  $fpid = Get-ForegroundPid
+  if (-not ($pids -contains $fpid)) {
+    $front = ''; try { $front = (Get-Process -Id $fpid).ProcessName } catch {}
+    Fail "another app is in front: $front (wanted $name); nothing was typed"
+  }
+}
+# Item 12: a click lands only inside one of the app's own windows.
+function Test-InsideAppWindow($pids, [int]$x, [int]$y) {
+  foreach ($w in (Get-VisibleWindows $pids)) {
+    if ($x -ge $w.x -and $x -lt ($w.x + $w.w) -and $y -ge $w.y -and $y -lt ($w.y + $w.h)) { return $true }
+  }
+  return $false
+}
+
 function Activate-App([string]$name) {
   $pids = Get-AppPids $name
   if ($pids.Count -eq 0) { Fail "app not running: $name" }
@@ -333,7 +351,9 @@ switch ($cmd) {
     $n = $hits[$f.nth]
     $pids = Get-AppPids $name
     if (-not ($pids -contains (Get-ForegroundPid))) { Activate-App $name }
-    [AkronNative]::Click([int]($n.frame.x + $n.frame.w / 2), [int]($n.frame.y + $n.frame.h / 2))
+    $cx = [int]($n.frame.x + $n.frame.w / 2); $cy = [int]($n.frame.y + $n.frame.h / 2)
+    if (-not (Test-InsideAppWindow $pids $cx $cy)) { Fail "element centre ($cx, $cy) is outside every window of ${name}: not clicked" }
+    [AkronNative]::Click($cx, $cy)
     Emit @{ ok = $true; clicked = (Describe $n) }
   }
   'setvalue' {
@@ -364,12 +384,15 @@ switch ($cmd) {
     Emit @{ ok = $true }
   }
   'type' {
-    [AkronNative]::TypeText(($rest -join ' '))
+    if ($rest.Count -lt 1) { Fail 'type needs a process name and the text' }
+    Require-Front $rest[0]
+    [AkronNative]::TypeText((@($rest | Select-Object -Skip 1) -join ' '))
     Emit @{ ok = $true }
   }
   'key' {
-    if ($rest.Count -lt 1) { Fail 'key needs a combo' }
-    Press-Combo $rest[0]
+    if ($rest.Count -lt 2) { Fail 'key needs a process name and a combo' }
+    Require-Front $rest[0]
+    Press-Combo $rest[1]
     Emit @{ ok = $true }
   }
   'screenshot' {

@@ -30,7 +30,10 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="akronremote" />
             </intent-filter>
-            <intent-filter>
+            <!-- autoVerify: Android checks https://akroncode.dev/.well-known/assetlinks.json (the website serves it with
+                 this package name and the release signing certificate's SHA-256) and opens the link in the app
+                 without asking; without it the link falls to the browser or a chooser. -->
+            <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />

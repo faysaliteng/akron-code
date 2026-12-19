@@ -18,9 +18,13 @@ export const MENTION_KINDS = [
 ];
 
 const has = (hay, q) => String(hay || '').toLowerCase().includes(q);
+const uiLang = () => { try { return (typeof document !== 'undefined' && document.documentElement.lang) || 'en'; } catch (_) { return 'en'; } };
 const ago = (ms) => {
   if (!ms) return '';
   const d = Math.floor((Date.now() - ms) / 86400000);
+  // "today", "yesterday", "3 days ago" in the UI's language (hunt 57 item 10). Node tests import this file as
+  // ESM while src/utils/intl.js is CommonJS to Node, so the formatter is used here directly.
+  try { return new Intl.RelativeTimeFormat(uiLang(), { numeric: 'auto' }).format(-Math.max(0, d), 'day'); } catch (_) {}
   return d <= 0 ? 'today' : d === 1 ? 'yesterday' : `${d} days ago`;
 };
 
@@ -59,7 +63,7 @@ export function buildMentionItems(query, data = {}) {
     const rows = (data.docs || [])
       .filter((d) => !f || has(d.name, f) || has(d.url, f))
       .map((d) => ({ id: 'docs:' + d.name, kind: 'docs', label: '@docs:' + d.name, insert: '@docs:' + d.name + ' ', sub: (d.status === 'ready' ? d.pages + ' pages' : d.status) + ' · ' + d.url, mentionLabel: 'docs: ' + d.name, noI18n: true }));
-    return [...rows, { id: 'docs:add', kind: 'docs', icon: 'Plus', label: '+ Add docs', action: 'addDocs', sub: 'Index a documentation site by its URL' }];
+    return [...rows, { id: 'action:addDocs', kind: 'docs', icon: 'Plus', label: '+ Add docs', action: 'addDocs', sub: 'Index a documentation site by its URL' }];
   }
   if (mode === 'rule') {
     const rows = (data.rules || [])

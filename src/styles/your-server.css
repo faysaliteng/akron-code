@@ -11,12 +11,12 @@
 .run-on-server-btn.on { color: var(--accent-text); border-color: var(--border); background: var(--bg-200); }
 .run-on-server-btn:disabled { opacity: .5; cursor: default; }
 .run-on-server-note {
-  position: absolute; bottom: calc(100% + 6px); right: 0; white-space: nowrap; font-size: 12px;
+  position: absolute; bottom: calc(100% + 6px); inset-inline-end: 0; white-space: nowrap; font-size: 12px;
   padding: 4px 8px; border-radius: 6px; background: var(--bg-200); color: var(--text-200); border: 1px solid var(--border);
 }
 .run-on-server-note.error { color: #f87171; }
 .run-on-server-pop {
-  position: absolute; bottom: calc(100% + 8px); right: 0; z-index: 30; width: min(300px, calc(100vw - 32px));
+  position: absolute; bottom: calc(100% + 8px); inset-inline-end: 0; z-index: 30; width: min(300px, calc(100vw - 32px));
   display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 10px;
   background: var(--bg-100); border: 1px solid var(--border); box-shadow: 0 8px 28px rgba(0, 0, 0, .28);
 }

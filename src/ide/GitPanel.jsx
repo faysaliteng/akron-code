@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { GitAccountsPanel, useGitAccounts } from '../components/GitAccounts.jsx';
 import { useScmConflicts, MergeChangesSection, PrComposer } from './scm/ScmPanelParts.jsx';
 import { onActivateKey } from '../utils/a11y.js';
+import { isComposingEvent } from '../utils/imeGuard.js';
 import { EmptyState, ErrorState, LoadingState } from '../components/common/States.jsx';
 
 export function GitPanel({
@@ -257,6 +258,7 @@ export function GitPanel({
             placeholder="new-branch-name"
             onChange={(e) => setNewBranch(e.target.value)}
             onKeyDown={(e) => {
+              if (isComposingEvent(e)) return;
               if (e.key === 'Enter' && newBranch.trim()) switchBranch(newBranch.trim(), true);
               if (e.key === 'Escape') setShowBranchAdd(false);
             }}

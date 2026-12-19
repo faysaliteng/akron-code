@@ -325,6 +325,9 @@ function createChildWorkerSession(key, cwd) {
   });
   proc.on('error', (e) => settleExit(e && e.message ? e.message : 'spawn error'));
   proc.on('exit', (code, sig) => settleExit(`code=${code}, sig=${sig || 'none'}`));
+  // Hunt 57: a write after the worker closed its stdin fails asynchronously (EPIPE); without a listener Node
+  // throws it as an uncaught exception in main. It ends the session like an exit instead.
+  if (proc.stdin) proc.stdin.on('error', (e) => settleExit(`stdin ${(e && e.code) || (e && e.message) || 'error'}`));
   if (typeof proc.unref === 'function') proc.unref();
   if (proc.stdin && typeof proc.stdin.unref === 'function') proc.stdin.unref();
   if (proc.stdout && typeof proc.stdout.unref === 'function') proc.stdout.unref();

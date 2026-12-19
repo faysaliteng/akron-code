@@ -126,6 +126,8 @@ function startHost({ dir, ttlMs = DEFAULT_TTL_MS, idleExitMs = IDLE_EXIT_MS, swe
       child.stderr.on('data', (d) => record(s, d));
       child.on('close', (code) => onExit(s, code));
       child.on('error', (err) => record(s, `\r\n[Terminal error: ${err.message}]\r\n`));
+      // Hunt 57: an EPIPE on stdin (the helper closed its input) is reported in the terminal, never thrown.
+      child.stdin.on('error', (err) => record(s, `\r\n[Terminal input error: ${err.message}]\r\n`));
       s.write = (d) => { try { if (child.stdin.writable) child.stdin.write(d); } catch (_) {} };
       s.resize = (c, r) => { try { if (child.stdin.writable) child.stdin.write(`\x1b]777;resize;${Math.max(20, Number(c) || cols)},${Math.max(5, Number(r) || rows)}\x07`); } catch (_) {} };
       s.kill = () => killTree(child.pid);
@@ -148,6 +150,7 @@ function startHost({ dir, ttlMs = DEFAULT_TTL_MS, idleExitMs = IDLE_EXIT_MS, swe
       child.stderr.on('data', (d) => record(s, d));
       child.on('close', (code) => onExit(s, code));
       child.on('error', (err) => record(s, `\r\n[Terminal error: ${err.message}]\r\n`));
+      child.stdin.on('error', (err) => record(s, `\r\n[Terminal input error: ${err.message}]\r\n`));
       s.write = (d) => { try { if (child.stdin.writable) child.stdin.write(d); } catch (_) {} };
       s.resize = () => {};
       s.kill = () => killTree(child.pid);

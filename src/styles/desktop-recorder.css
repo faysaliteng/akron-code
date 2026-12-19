@@ -7,7 +7,7 @@
 @keyframes dskr-pulse { 50% { opacity: 0.35; } }
 @media (prefers-reduced-motion: reduce) { .dskr-dot { animation: none; } }
 .dskr-keys { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-100, var(--text-000)); }
-.dskr-keys kbd { display: inline-block; min-width: 64px; margin-right: 8px; padding: 1px 6px; border-radius: 5px; border: 1px solid var(--border); background: var(--bg-000, var(--bg-200)); font: 11px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; text-align: center; }
+.dskr-keys kbd { display: inline-block; min-width: 64px; margin-inline-end: 8px; padding: 1px 6px; border-radius: 5px; border: 1px solid var(--border); background: var(--bg-000, var(--bg-200)); font: 11px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; text-align: center; }
 .dskr-status { font-size: 12px; padding: 6px 9px; border-radius: 8px; border: 1px solid var(--accent-soft, var(--border)); background: var(--bg-000, var(--bg-200)); color: var(--text-100, var(--text-000)); overflow-wrap: anywhere; }
 .dskr-error { font-size: 12px; color: var(--danger, #f87171); }
 .dskr-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }

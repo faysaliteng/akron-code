@@ -8,4 +8,4 @@
 .net-group { margin-top: 0; }
 :is(.org-policy, .org-shared, .org-cyberhunt, .net-group) > :first-child { margin-top: 0; }
 :is(.org-policy, .org-shared, .org-cyberhunt, .net-group) > :last-child { margin-bottom: 0; }
-.org-policy ul { margin: 6px 0 0; padding-left: 18px; }
+.org-policy ul { margin: 6px 0 0; padding-inline-start: 18px; }

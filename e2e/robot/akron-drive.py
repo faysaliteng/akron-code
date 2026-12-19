@@ -14,8 +14,8 @@ AT-SPI role names used here, and cmd+ to ctrl+.
   akron-drive.py find  <process> [--role R[,R2]] [--title T] [--contains C] [--all]
   akron-drive.py click <process> [same filters] [--nth N]
   akron-drive.py clickxy <x> <y>
-  akron-drive.py type  <text>
-  akron-drive.py key   <combo>              e.g. return, escape, ctrl+a, shift+tab
+  akron-drive.py type  <process> <text>    refuses when another app is in front (keystrokes are global)
+  akron-drive.py key   <process> <combo>   e.g. return, escape, ctrl+a, shift+tab, f5
   akron-drive.py texts <process> [--limit N]
   akron-drive.py setvalue <process> [filters]   value from AKRON_DRIVE_VALUE (never on the command line)
   akron-drive.py windows <process>
@@ -349,15 +349,41 @@ def activate(target):
     return False
 
 
-def front_name():
+def front_pid():
+    """The pid that owns the active X window, or None when it cannot be told (no xdotool, no window)."""
     r = xdotool('getactivewindow', 'getwindowpid')
     if r is None or r.returncode != 0:
-        return ''
+        return None
     try:
-        names = proc_names(int(r.stdout.strip()))
-        return sorted(names)[0] if names else ''
+        return int(r.stdout.strip())
     except ValueError:
+        return None
+
+
+def front_name():
+    pid = front_pid()
+    if pid is None:
         return ''
+    names = proc_names(pid)
+    return sorted(names)[0] if names else ''
+
+
+def require_front(target):
+    """Item 5: xdotool types into whatever window is active, so type and key refuse unless the target app is."""
+    pids = app_pids(target)
+    if not pids:
+        fail('app not running: %s' % target)
+    fp = front_pid()
+    if fp is None:
+        fail('cannot tell which app is in front (xdotool getactivewindow failed); nothing was typed')
+    if fp not in pids:
+        fail('another app is in front: %s (wanted %s); nothing was typed' % (front_name() or fp, target))
+
+
+def inside_app_window(target, x, y):
+    """Item 12: a click lands only inside one of the app's own windows."""
+    wins = pid_windows(app_pids(target)) if shutil.which('xdotool') else atspi_windows(target)
+    return any(w['x'] <= x < w['x'] + w['w'] and w['y'] <= y < w['y'] + w['h'] for w in wins)
 
 
 def screenshot(path, rect):
@@ -425,7 +451,10 @@ def main(argv):
         if front_name() not in proc_names(next(iter(app_pids(rest[0])), -1)):
             activate(rest[0])
         fr = n['frame']
-        physical_click(fr['x'] + fr['w'] / 2, fr['y'] + fr['h'] / 2)
+        cx, cy = fr['x'] + fr['w'] / 2, fr['y'] + fr['h'] / 2
+        if not inside_app_window(rest[0], cx, cy):
+            fail('element centre (%d, %d) is outside every window of %s: not clicked' % (cx, cy, rest[0]))
+        physical_click(cx, cy)
         emit({'ok': True, 'clicked': describe(n)})
     if cmd == 'setvalue':
         if not rest:
@@ -451,13 +480,17 @@ def main(argv):
         physical_click(float(rest[0]), float(rest[1]))
         emit({'ok': True})
     if cmd == 'type':
-        type_text(' '.join(rest))
+        if not rest:
+            fail('type needs a process name and the text')
+        require_front(rest[0])
+        type_text(' '.join(rest[1:]))
         emit({'ok': True})
     if cmd == 'key':
-        if not rest:
-            fail('key needs a combo')
+        if len(rest) < 2:
+            fail('key needs a process name and a combo')
+        require_front(rest[0])
         try:
-            press_combo(rest[0])
+            press_combo(rest[1])
         except ValueError as e:
             fail(str(e))
         emit({'ok': True})

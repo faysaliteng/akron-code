@@ -24,6 +24,8 @@ import { Avatar } from '../teammates/TeammateHome.jsx';
 export { EnvPanel, ContextMeter };
 import { MindMapView } from '../../ide/lazyViews.jsx'; // markmap loads on first use
 import { StreamingMarkdown, MarkdownBlock } from './StreamingMarkdown.jsx';
+import { isComposingEvent } from '../../utils/imeGuard.js';
+import { fmtTime, fmtDateTime, fmtNumber } from '../../utils/intl.js';
 import { shortcutLabels, platformKeys } from '../../ide/shortcuts';
 import {
   renderMarkdown, svgArtifactDoc, extractCodeBlocks, cleanErr, contextWindowFor, usedTokens, formatContextPct,
@@ -274,7 +276,7 @@ export function MissionControl({ subAgents, swarmInfo, swarmBoard, inline = fals
             const sup = (swarmInfo && swarmInfo.supervisor && swarmInfo.supervisor.tokens) || 0;
             const team = (subAgents || []).reduce((n, a) => n + ((a && a.tokens) || 0), 0) + sup;
             const cost = (subAgents || []).reduce((n, a) => n + ((a && a.costUsd) || 0), 0) + ((swarmInfo && swarmInfo.supervisor && swarmInfo.supervisor.costUsd) || 0);
-            return team > 0 ? <span className="mc-pill mc-total" title={`${team.toLocaleString()} tokens across the team${cost ? ' · ~$' + cost.toFixed(2) : ''}`}>{fmtTokens(team)} tokens</span> : null;
+            return team > 0 ? <span className="mc-pill mc-total" title={`${fmtNumber(team)} tokens across the team${cost ? ' · ~$' + cost.toFixed(2) : ''}`}>{fmtTokens(team)} tokens</span> : null;
           })()}
         </div>
         {inline && onOpenSubagents && (
@@ -334,7 +336,7 @@ export function MissionControl({ subAgents, swarmInfo, swarmBoard, inline = fals
                 <div className="mc-card-meta">
                   {swarmInfo.supervisor.model && <span className="mc-model" title={swarmInfo.supervisor.model + (swarmInfo.supervisor.provider ? ' · ' + providerName(swarmInfo.supervisor.provider) : '')}><ModelLogo model={swarmInfo.supervisor.model} provider={swarmInfo.supervisor.provider || swarmInfo.supervisor.oauthProvider || ''} size={12} /><span className="mc-model-name">{shortModel(swarmInfo.supervisor.model)}</span></span>}
                   <span className="mc-stat">{swarmInfo.supervisorState || curPhase}</span>
-                  {swarmInfo.supervisor.tokens > 0 && <span className="mc-tokens" title={`${swarmInfo.supervisor.tokens.toLocaleString()} tokens (planning + review)${swarmInfo.supervisor.costUsd ? ' · ~$' + swarmInfo.supervisor.costUsd.toFixed(2) : ''}`}>{fmtTokens(swarmInfo.supervisor.tokens)} tok</span>}
+                  {swarmInfo.supervisor.tokens > 0 && <span className="mc-tokens" title={`${fmtNumber(swarmInfo.supervisor.tokens)} tokens (planning + review)${swarmInfo.supervisor.costUsd ? ' · ~$' + swarmInfo.supervisor.costUsd.toFixed(2) : ''}`}>{fmtTokens(swarmInfo.supervisor.tokens)} tok</span>}
                 </div>
                 {(curPhase === 'planning' || curPhase === 'review') && (
                   <div className="mc-action mc-now" title="What the Supervisor is doing right now">
@@ -376,7 +378,7 @@ export function MissionControl({ subAgents, swarmInfo, swarmBoard, inline = fals
                         ⇣ failover{a.failover.count > 1 ? ' ×' + a.failover.count : ''}
                       </span>
                     )}
-                    {a.tokens > 0 && <span className="mc-tokens" title={`${a.tokens.toLocaleString()} tokens${a.costUsd ? ' · ~$' + a.costUsd.toFixed(2) : ''}`}>{fmtTokens(a.tokens)} tok</span>}
+                    {a.tokens > 0 && <span className="mc-tokens" title={`${fmtNumber(a.tokens)} tokens${a.costUsd ? ' · ~$' + a.costUsd.toFixed(2) : ''}`}>{fmtTokens(a.tokens)} tok</span>}
                     <span className="mc-stat">
                       {p.tools ? p.tools + 't' : ''}{p.tools && a.posts ? ' · ' : ''}{a.posts ? a.posts + 'p' : ''}
                       {(p.tools || a.posts) && elapsedMs ? ' · ' : ''}
@@ -536,7 +538,7 @@ export function RunLogPanel({ convId }) {
                 >
                   {turns.map((t, i) => (
                     <option key={t.turnId || i} value={i}>
-                      {t.startedAt ? new Date(t.startedAt).toLocaleTimeString() : 'Turn'} · {t.events.length} events
+                      {t.startedAt ? fmtTime(t.startedAt) : 'Turn'} · {t.events.length} events
                     </option>
                   ))}
                 </select>
@@ -587,7 +589,7 @@ export function RunLogPanel({ convId }) {
           ) : checkpoints.map((cp) => (
             <div key={cp.id} className="rl-cp-card">
               <div className="rl-cp-head">
-                <b>{cp.at ? new Date(cp.at).toLocaleString() : cp.id}</b>
+                <b>{cp.at ? fmtDateTime(cp.at) : cp.id}</b>
                 <button type="button" className="btn-mini" onClick={() => doRewind(cp.id)}>
                   <Icon name="ArrowCounterClockwise" size={12} /> Rewind here
                 </button>
@@ -707,6 +709,10 @@ function ChatViewInner({ MessageComponent, provider = null, renderLiveSegments, 
     const onKey = (e) => {
       if (wbHiddenRef.current) return; // item 117: this view is mounted but hidden
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+      // Typing "r" into a field or an IME while the menu is open must not rename / delete (hunt 57 item 14).
+      if (isComposingEvent(e)) return;
+      const tg = e.target;
+      if (tg && tg.nodeType === 1 && (tg.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(tg.tagName))) return;
       const k = String(e.key || '').toLowerCase();
       const act = {
         r: () => { setRenameVal((conv && conv.title) || ''); setRenaming(true); },
@@ -800,6 +806,7 @@ function ChatViewInner({ MessageComponent, provider = null, renderLiveSegments, 
             onChange={(e) => setRenameVal(e.target.value)}
             onBlur={() => { if (onRenameConv && renameVal.trim()) onRenameConv(renameVal.trim()); setRenaming(false); }}
             onKeyDown={(e) => {
+              if (isComposingEvent(e)) return;
               if (e.key === 'Enter') { if (onRenameConv && renameVal.trim()) onRenameConv(renameVal.trim()); setRenaming(false); }
               if (e.key === 'Escape') setRenaming(false);
             }}
@@ -1224,7 +1231,7 @@ export function ToolDetail({ t }) {
       {/* 93 F1, F2: a helper's report is prose: it wraps and its Markdown is drawn as in the chat
           (renderMarkdown sanitizes); command output stays as it is, with its sideways scroll. */}
       {out ? (isHelperCall(name) || isHandbackCall(name)
-        ? <div className="tool-result is-report md" dangerouslySetInnerHTML={{ __html: renderMarkdown(clipText(out, 6000)) }} />
+        ? <MarkdownBlock className="tool-result is-report md" text={clipText(out, 6000)} />
         : <pre className="tool-result">{clipText(out, 6000)}</pre>) : null}
     </div>
   );
@@ -1441,7 +1448,7 @@ export function ArtifactPreview({ block }) {
     return <iframe className="artifact-frame" title="artifact preview" sandbox="allow-scripts" srcDoc={reactIframeHtml(reactPrep.script, reactLibs)} />;
   }
   if (lang === 'markdown' || lang === 'md') {
-    return <div className="artifact-md md" dangerouslySetInnerHTML={{ __html: renderMarkdown(code) }} />;
+    return <MarkdownBlock className="artifact-md md" text={code} />;
   }
   if (lang === 'text' || lang === 'txt') {
     return <pre className="artifact-plain">{code}</pre>;
@@ -1664,7 +1671,7 @@ export function SearchView({ convs, cwd, initialTab = 'search', provider = null,
           {askResult && !askResult.ok && <div className="duet-err">{askResult.error || 'Ask History failed.'}</div>}
           {askResult && askResult.ok && (
             <div className="ask-answer-box">
-              <div className="md" dangerouslySetInnerHTML={{ __html: renderMarkdown(askResult.answer || '') }} />
+              <MarkdownBlock className="md" text={askResult.answer || ''} />
               {Array.isArray(askResult.citations) && askResult.citations.length > 0 && (
                 <div className="ask-cite-list">
                   <div className="muted" style={{ fontSize: 11, fontWeight: 600 }}>Cited Session Steps</div>

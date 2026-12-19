@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState, useCallback } from 'react';
+import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import { AkronFileIcon } from './fileIcons.jsx';
 import {
   ensureMonaco,
@@ -196,6 +196,10 @@ export function MonacoPane({
   const customBody = !diffMode && activeTab && renderCustomTabBody ? renderCustomTabBody(activeTab) : null;
   const showMdPreview = Boolean(mdPreviewOn && activeTab && isMarkdownPath(activeTab.path) && !diffMode && !customBody);
   const hasMonacoHost = Boolean(activeTab && !customBody && !showMdPreview);
+  // Markdown preview HTML once per text (renderMarkdown takes a fresh nonce each call; inline it rebuilt the
+  // preview DOM on every render of the pane, hunt 57 item 8).
+  const mdPreviewText = showMdPreview ? (activeTab.content || '') : '';
+  const mdPreviewHtml = useMemo(() => (showMdPreview ? renderMarkdown(mdPreviewText) : ''), [showMdPreview, mdPreviewText]);
 
   const applyNextEdit = useCallback(() => {
     const ed = editorRef.current;
@@ -995,7 +999,7 @@ export function MonacoPane({
         ) : customBody ? (
           customBody
         ) : showMdPreview ? (
-          <div className="md doc-preview-md" style={{ padding: '18px 24px', overflow: 'auto', flex: 1, height: '100%' }} dangerouslySetInnerHTML={{ __html: renderMarkdown(activeTab.content || '') }} />
+          <div className="md doc-preview-md" style={{ padding: '18px 24px', overflow: 'auto', flex: 1, height: '100%' }} dangerouslySetInnerHTML={{ __html: mdPreviewHtml }} />
         ) : (
           <div className={'ide-monaco-split' + (splitTab ? ' dual' : '')}>
             <div ref={editorContainerRef} className="ide-monaco-host" />

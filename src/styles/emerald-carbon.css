@@ -109,7 +109,7 @@
   padding: 3px 4px;
   cursor: pointer;
 }
-.proj-group-actions { margin-left: auto; display: flex; align-items: center; gap: 3px; opacity: 0.7; transition: opacity .15s; }
+.proj-group-actions { margin-inline-start: auto; display: flex; align-items: center; gap: 3px; opacity: 0.7; transition: opacity .15s; }
 .proj-group:hover .proj-group-actions { opacity: 1; }
 .proj-mini-btn {
   background: transparent;
@@ -125,14 +125,14 @@
 }
 .proj-mini-btn:hover { background: var(--accent-soft); color: var(--accent-text); }
 .proj-conv-row { position: relative; }
-.conv-rel-time { font-size: 10.5px; color: var(--text-400); margin-left: auto; flex-shrink: 0; }
+.conv-rel-time { font-size: 10.5px; color: var(--text-400); margin-inline-start: auto; flex-shrink: 0; }
 .conv-menu-trigger { opacity: 0; transition: opacity .15s; }
 .conv:hover .conv-menu-trigger,
 .conv:focus-within .conv-menu-trigger,
 .proj-conv-row.menu-open .conv-menu-trigger { opacity: 1; }
 .conv-menu-pop {
   position: absolute;
-  right: 6px;
+  inset-inline-end: 6px;
   top: 28px;
   z-index: 80;
   min-width: 176px;
@@ -150,7 +150,7 @@
   align-items: center;
   gap: 8px;
   width: 100%;
-  text-align: left;
+  text-align: start;
   background: transparent;
   border: 0;
   color: var(--text-100);
@@ -207,7 +207,7 @@
 /* Floating hover preview popover */
 .proj-hover-card {
   position: fixed;
-  left: 268px;
+  inset-inline-start: 268px;
   z-index: 60;
   width: 270px;
   padding: 10px 12px;
@@ -391,7 +391,7 @@
   background: transparent;
   border: 0;
   box-shadow: none;
-  padding-left: 0;
+  padding-inline-start: 0;
 }
 
 /* Tool rows: one quiet line each, like a log. */

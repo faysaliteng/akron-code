@@ -78,6 +78,9 @@ function run(cmd, argv, opts = {}) {
       try { child.kill('SIGKILL'); } catch (_) {}
       finish(`\n[timed out after ${opts.timeoutMs || 60000}ms]`);
     }, opts.timeoutMs || 60000);
+    // Hunt 57: a command that exits before reading its input makes the write fail asynchronously (EPIPE);
+    // without a listener that is an uncaught exception in main. It is reported with the output instead.
+    child.stdin.on('error', (e) => { out += `\n[stdin: ${e.message}]`; });
     if (opts.stdin != null) {
       try { child.stdin.write(opts.stdin); child.stdin.end(); } catch (_) {}
     }

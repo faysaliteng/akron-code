@@ -123,6 +123,18 @@ function createLightSetup(opts = {}) {
       if (r.status === 200 && have) { have = 0; await fsp.rm(part, { force: true }); }
       else if (!(r.status === 200 || r.status === 206)) { const e = new Error(`Download of ${p.id} refused (${r.status}).`); e.code = r.status === 429 ? 'daily_limit' : `http_${r.status}`; throw e; }
       const out = fs.createWriteStream(part, { flags: have ? 'a' : 'w' });
+      // Hunt 57: a write error (disk full, a folder that cannot be written) must reject the download with a
+      // clear message, not crash main as an unhandled 'error' or leave the 'drain' wait pending forever.
+      let writeErr = null;
+      const diskError = (e) => Object.assign(new Error(`Can't write ${p.id} to disk (${(e && e.code) || (e && e.message) || 'write failed'}).`), { code: 'disk' });
+      out.on('error', (e) => { writeErr = writeErr || e; });
+      const drained = () => new Promise((res, rej) => {
+        if (writeErr) { rej(writeErr); return; }
+        const cleanup = () => { out.off('drain', onDrain); out.off('error', onErr); };
+        const onDrain = () => { cleanup(); res(); };
+        const onErr = (e) => { cleanup(); rej(e); };
+        out.once('drain', onDrain); out.once('error', onErr);
+      });
       const started = Date.now();
       let got = have;
       try {
@@ -132,16 +144,21 @@ function createLightSetup(opts = {}) {
           if (done) break;
           got += value.length;
           if (got > p.size) throw Object.assign(new Error(`${p.id} is larger than the manifest says.`), { code: 'bad_size' });
-          if (!out.write(Buffer.from(value))) await new Promise((res) => out.once('drain', res));
+          if (writeErr) throw writeErr;
+          if (!out.write(Buffer.from(value))) await drained();
           const secs = Math.max(0.001, (Date.now() - started) / 1000);
           setPkg(p.id, { state: 'downloading', received: got, size: p.size, speed: Math.round((got - have) / secs) });
         }
       } catch (e) {
-        await new Promise((res) => out.end(res));
+        if (!out.destroyed) await new Promise((res) => out.end(res));
+        if (writeErr) throw diskError(writeErr);
         if (e && e.code) throw e;
         throw netError(e);
       }
-      await new Promise((res, rej) => out.end((err) => (err ? rej(err) : res())));
+      try {
+        await new Promise((res, rej) => out.end((err) => (err ? rej(err) : res())));
+      } catch (e) { throw diskError(e); }
+      if (writeErr) throw diskError(writeErr);
     }
     setPkg(p.id, { state: 'verifying' });
     const buf = await fsp.readFile(part);
@@ -298,7 +315,7 @@ function createLightSetup(opts = {}) {
     } catch (_) { return ''; }
   }
 
-  return { start, pause, retry: start, status, plan, fetchManifest, registerKeys, installedCore, currentDir, readState };
+  return { start, pause, retry: start, status, plan, fetchManifest, registerKeys, installedCore, currentDir, readState, _downloadForTest: download };
 }
 
 module.exports = { createLightSetup, CONCURRENCY };

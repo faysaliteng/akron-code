@@ -212,21 +212,37 @@ function exportFreeLLMKeys(opts = {}) {
   };
 }
 
+/**
+ * Hunt 57: start a program detached and forget it, without ever crashing main. A missing or unrunnable binary
+ * surfaces as an asynchronous 'error' event on the child; with no listener Node throws it as an uncaught
+ * exception. Returns the child, or null when spawn itself refused.
+ */
+function spawnDetached(bin, args) {
+  let child;
+  try {
+    child = spawn(bin, args, { detached: true, stdio: 'ignore' });
+  } catch (e) {
+    try { console.warn(`[local-runtime] could not start ${bin}: ${(e && e.message) || e}`); } catch (_) {}
+    return null;
+  }
+  child.on('error', (e) => { try { console.warn(`[local-runtime] ${bin} failed to start: ${(e && e.code) || (e && e.message) || e}`); } catch (_) {} });
+  try { child.unref(); } catch (_) {}
+  return child;
+}
+
 function launchOrInstallFreeLLMAPI({ shellOpenExternal, shellOpenPath } = {}) {
   const info = detectFreeLLMAPIRuntime();
   try {
     if (info.desktopInstalled && info.appPath) {
       if (process.platform === 'darwin') {
-        const child = spawn('open', ['-a', info.appPath], { detached: true, stdio: 'ignore' });
-        child.unref();
+        if (!spawnDetached('open', ['-a', info.appPath])) return { ok: false, error: 'Could not start the FreeLLMAPI app.', info };
         return { ok: true, action: 'launched', path: info.appPath };
       }
       if (typeof shellOpenPath === 'function') {
         shellOpenPath(info.appPath);
         return { ok: true, action: 'launched', path: info.appPath };
       }
-      const child = spawn(info.appPath, [], { detached: true, stdio: 'ignore' });
-      child.unref();
+      if (!spawnDetached(info.appPath, [])) return { ok: false, error: 'Could not start the FreeLLMAPI app.', info };
       return { ok: true, action: 'launched', path: info.appPath };
     }
     if (info.installerAvailable && info.installerPath) {
@@ -251,4 +267,5 @@ module.exports = {
   importFreeLLMKeys,
   exportFreeLLMKeys,
   launchOrInstallFreeLLMAPI,
+  spawnDetached,
 };

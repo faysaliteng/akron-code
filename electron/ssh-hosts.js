@@ -32,6 +32,43 @@ const PROFILE_FIELDS = ['id', 'name', 'host', 'port', 'username', 'authMethod', 
 // (an argument starting with '-' could be read as an ssh option somewhere).
 const HOST_RE = /^(?:[A-Za-z0-9](?:[A-Za-z0-9_.-]{0,252})|\[?[0-9A-Fa-f:.]+(?:%[A-Za-z0-9]+)?\]?)$/;
 const USER_RE = /^[A-Za-z0-9_][A-Za-z0-9_.@-]{0,63}$/;
+// Hunt 57: the key types OpenSSH writes to known_hosts. A key type is one field of the line, so anything
+// else (whitespace, a "@cert-authority" marker, a second line) can never be written through it.
+const HOST_KEY_TYPES = [
+  'ssh-ed25519', 'ssh-rsa', 'ssh-dss', 'ecdsa-sha2-nistp256', 'ecdsa-sha2-nistp384', 'ecdsa-sha2-nistp521',
+  'sk-ssh-ed25519@openssh.com', 'sk-ecdsa-sha2-nistp256@openssh.com',
+  'ssh-ed25519-cert-v01@openssh.com', 'ssh-rsa-cert-v01@openssh.com', 'ssh-dss-cert-v01@openssh.com',
+  'ecdsa-sha2-nistp256-cert-v01@openssh.com', 'ecdsa-sha2-nistp384-cert-v01@openssh.com', 'ecdsa-sha2-nistp521-cert-v01@openssh.com',
+  'sk-ssh-ed25519-cert-v01@openssh.com', 'sk-ecdsa-sha2-nistp256-cert-v01@openssh.com',
+];
+const BASE64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
+const FINGERPRINT_RE = /^SHA256:[A-Za-z0-9+/]{43}=?$/;
+
+/**
+ * Hunt 57: every field of a host-key entry the renderer hands over is checked before it can reach
+ * known_hosts: the host against HOST_RE (no whitespace, control characters or leading "-"), the port
+ * range, the key type against HOST_KEY_TYPES, the key as base64 and the fingerprint as "SHA256:...".
+ * Returns { ok, error, entry } with the normalised entry.
+ */
+function validateHostKeyEntry(input) {
+  const src = input && typeof input === 'object' ? input : {};
+  const bad = (error) => ({ ok: false, error, entry: null });
+  let host = String(src.host || '').trim();
+  if (/^\[.*\]$/.test(host)) host = host.slice(1, -1);
+  if (!host) return bad('Host is required.');
+  // eslint-disable-next-line no-control-regex
+  if (/[\s\x00-\x1f\x7f]/.test(host) || host.startsWith('-') || host.length > 253 || !HOST_RE.test(host)) return bad('Host must be a hostname or IP address.');
+  const port = src.port == null || src.port === '' ? 22 : Number(src.port);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) return bad('Port must be a whole number from 1 to 65535.');
+  const keyType = String(src.keyType || '').trim();
+  if (!HOST_KEY_TYPES.includes(keyType)) return bad('Unknown host key type.');
+  const keyB64 = String(src.keyB64 || '').trim();
+  if (!keyB64 || keyB64.length > 16384 || !BASE64_RE.test(keyB64)) return bad('Host key is not valid base64.');
+  if (keyTypeFromBlob(keyB64) !== keyType) return bad('Host key type does not match the key.');
+  const fingerprint = String(src.fingerprint || '').trim();
+  if (fingerprint && !FINGERPRINT_RE.test(fingerprint)) return bad('Fingerprint has an unexpected form.');
+  return { ok: true, error: '', entry: { host, port, keyType, keyB64, fingerprint } };
+}
 
 function expandHome(p) {
   const s = String(p || '').trim();
@@ -231,11 +268,14 @@ function preferredHostKeyAlgorithms(host, port, file) {
  * of the same type (that is a changed key and must be fixed by hand), and when
  * the fingerprint the user saw does not match the key being written.
  */
-function appendKnownHost({ host, port, keyType, keyB64, fingerprint }, file) {
+function appendKnownHost(input, file) {
   const fp = file || knownHostsPath();
-  if (!host || !keyType || !keyB64) return { ok: false, error: 'Missing host key details.' };
-  if (!/^[A-Za-z0-9+/=]+$/.test(keyB64)) return { ok: false, error: 'Host key is not valid base64.' };
-  if (keyTypeFromBlob(keyB64) !== keyType) return { ok: false, error: 'Host key type does not match the key.' };
+  if (!input || !input.host || !input.keyType || !input.keyB64) return { ok: false, error: 'Missing host key details.' };
+  // Hunt 57: a host with a space or newline (or a made-up key type) used to be written as given, which let a
+  // page script append its own "@cert-authority" line. Every field is validated first.
+  const v = validateHostKeyEntry(input);
+  if (!v.ok) return { ok: false, error: v.error };
+  const { host, port, keyType, keyB64, fingerprint } = v.entry;
   if (fingerprint && fingerprintSha256(keyB64) !== fingerprint) return { ok: false, error: 'Fingerprint does not match the key; not trusted.' };
   const existing = readKnownHosts(fp);
   const chk = checkHostKey({ host, port, keyType, keyB64 }, existing);
@@ -302,6 +342,8 @@ module.exports = {
   checkHostKey,
   readKnownHosts,
   preferredHostKeyAlgorithms,
+  HOST_KEY_TYPES,
+  validateHostKeyEntry,
   appendKnownHost,
   createHostVerifier,
   HostKeyError,

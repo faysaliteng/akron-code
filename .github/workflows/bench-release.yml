@@ -12,17 +12,21 @@ concurrency:
   group: bench-${{ github.ref }}
   cancel-in-progress: false
 
+# Hunt 57 (19): the job reads the repository and uploads an artifact, nothing more.
+permissions:
+  contents: read
+
 jobs:
   bench:
     runs-on: ubuntu-latest
     timeout-minutes: 240
-    env:
-      AKRON_BENCH_API_KEY: ${{ secrets.AKRON_BENCH_API_KEY }}
-      AKRON_BENCH_BASE_URL: ${{ secrets.AKRON_BENCH_BASE_URL }}
-      AKRON_BENCH_MODEL: ${{ secrets.AKRON_BENCH_MODEL }}
+    # Hunt 57 (19): the model key and endpoint reach only the two steps that need them (the check and the benchmark),
+    # never the checkout, setup-node or npm ci steps and their post-install scripts.
     steps:
       - name: Check for a model key
         id: key
+        env:
+          AKRON_BENCH_API_KEY: ${{ secrets.AKRON_BENCH_API_KEY }}
         run: |
           if [ -z "$AKRON_BENCH_API_KEY" ]; then
             echo "No AKRON_BENCH_API_KEY secret: release benchmark skipped."
@@ -30,9 +34,11 @@ jobs:
           else
             echo "run=true" >> "$GITHUB_OUTPUT"
           fi
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         if: steps.key.outputs.run == 'true'
-      - uses: actions/setup-node@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         if: steps.key.outputs.run == 'true'
         with:
           node-version: 22
@@ -41,10 +47,14 @@ jobs:
         run: npm ci
       - name: Run the benchmark
         if: steps.key.outputs.run == 'true'
+        env:
+          AKRON_BENCH_API_KEY: ${{ secrets.AKRON_BENCH_API_KEY }}
+          AKRON_BENCH_BASE_URL: ${{ secrets.AKRON_BENCH_BASE_URL }}
+          AKRON_BENCH_MODEL: ${{ secrets.AKRON_BENCH_MODEL }}
         run: node scripts/bench-release.js
       # The new history row travels as an artifact; copy it into evals/results/history.json on main
       # (the job never pushes to the repository by itself).
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: steps.key.outputs.run == 'true'
         with:
           name: bench-history-${{ github.ref_name }}

@@ -27,12 +27,41 @@ function home() { return process.env.AUTOBOT_HOME || path.join(os.homedir(), '.a
 function extDir() { return path.join(home(), 'ide-extensions'); }
 function regFile() { return path.join(extDir(), 'registry.json'); }
 
+// Hunt 57: the registry is written to a temp file and renamed into place (a crash mid-write used to leave
+// half a file), the last good copy is kept as registry.json.bak, and a corrupt registry falls back to that copy
+// instead of silently becoming {} (which forgot every extension and re-seeded the built-ins).
+function parseJsonObject(file) {
+  const j = JSON.parse(fs.readFileSync(file, 'utf8'));
+  return j && typeof j === 'object' && !Array.isArray(j) ? j : null;
+}
 function readReg() {
-  try { const j = JSON.parse(fs.readFileSync(regFile(), 'utf8')); return j && typeof j === 'object' ? j : {}; } catch (_) { return {}; }
+  for (const f of [regFile(), regFile() + '.bak']) {
+    try { const j = parseJsonObject(f); if (j) return j; } catch (_) {}
+  }
+  return {};
 }
 function writeReg(r) {
   fs.mkdirSync(extDir(), { recursive: true });
-  fs.writeFileSync(regFile(), JSON.stringify(r, null, 2));
+  const file = regFile();
+  try { if (parseJsonObject(file)) fs.copyFileSync(file, file + '.bak'); } catch (_) {}
+  const tmp = `${file}.${process.pid}.${Date.now().toString(36)}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(r, null, 2));
+  try { fs.renameSync(tmp, file); } catch (e) { try { fs.rmSync(tmp, { force: true }); } catch (_) {} throw e; }
+}
+
+/**
+ * Hunt 57: a path an extension's package.json contributes, resolved inside the extension's own folder, or ''
+ * when it points outside (`../../secrets.json`, an absolute path, or a symlink whose target is outside).
+ * load() used to join and read any such path and hand the content to the renderer.
+ */
+function insideExt(dir, rel) {
+  try {
+    if (typeof rel !== 'string' || !rel || rel.includes('\0') || path.isAbsolute(rel) || /^[A-Za-z]:/.test(rel)) return '';
+    const file = path.join(dir, rel);
+    if (!isInside(dir, file)) return '';
+    const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return path.resolve(p); } };
+    return isInside(real(dir), real(file)) ? file : '';
+  } catch (_) { return ''; }
 }
 
 /** JSON with comments and trailing commas (VS Code theme / snippet files). */
@@ -204,14 +233,17 @@ function load() {
     let pkg;
     try { pkg = readPkg(dir); } catch (e) { errors.push(`${id}: package.json — ${e.message}`); continue; }
     const c = pkg.contributes || {};
+    const outside = (what, rel) => { errors.push(`${id}: ${what} ${String(rel)} is outside the extension folder and was skipped`); return ''; };
+    const inside = (what, rel) => insideExt(dir, rel) || outside(what, rel);
     for (const t of c.themes || []) {
       try {
-        let file = path.join(dir, t.path);
+        let file = inside('theme', t && t.path);
+        if (!file) continue;
         const chain = [];
         for (let n = 0; n < 5 && file; n++) {
           const j = readJsonc(file);
           chain.unshift(j);
-          file = j.include ? path.join(path.dirname(file), j.include) : '';
+          file = j.include ? inside('theme include', path.join(path.relative(dir, path.dirname(file)), String(j.include))) : '';
         }
         const merged = { colors: {}, tokenColors: [] };
         for (const j of chain) {
@@ -223,18 +255,21 @@ function load() {
       } catch (e) { errors.push(`${id}: theme ${t.path} — ${e.message}`); }
     }
     for (const s of c.snippets || []) {
-      try { snippets.push({ language: s.language, extension: id, data: readJsonc(path.join(dir, s.path)) }); } catch (e) { errors.push(`${id}: snippets ${s.path} — ${e.message}`); }
+      const file = inside('snippets', s && s.path);
+      if (!file) continue;
+      try { snippets.push({ language: s.language, extension: id, data: readJsonc(file) }); } catch (e) { errors.push(`${id}: snippets ${s.path} — ${e.message}`); }
     }
     for (const l of c.languages || []) {
       let configuration = null;
-      if (l.configuration) { try { configuration = readJsonc(path.join(dir, l.configuration)); } catch (_) {} }
+      if (l && l.configuration) { const file = inside('language configuration', l.configuration); if (file) { try { configuration = readJsonc(file); } catch (_) {} } }
       if (!l || typeof l.id !== 'string') continue;
       languages.push({ id: l.id, extensions: l.extensions || [], aliases: l.aliases || [], filenames: l.filenames || [], filenamePatterns: l.filenamePatterns || [], firstLine: l.firstLine || '', mimetypes: l.mimetypes || [], configuration, extension: id });
     }
     for (const g of c.grammars || []) {
       if (!g || !g.path || !g.scopeName) continue;
+      const file = inside('grammar', g.path);
+      if (!file) continue;
       try {
-        const file = path.join(dir, g.path);
         if (fs.statSync(file).size > 3 * 1024 * 1024) continue;
         grammars.push({ language: g.language || '', scopeName: g.scopeName, path: path.basename(g.path), extension: id, ...C.grammarMeta(g), content: fs.readFileSync(file, 'utf8') });
       } catch (e) { errors.push(`${id}: grammar ${g.path} — ${e.message}`); }
@@ -249,7 +284,8 @@ function load() {
     }
     for (const st of C.settingsWithValues(pkg, stored)) settings[st.key] = st.value;
     if (pkg.akron && pkg.akron.main && reg[id].allowCode) {
-      try { code.push({ id, name: pkg.displayName || pkg.name, source: fs.readFileSync(path.join(dir, pkg.akron.main), 'utf8') }); } catch (e) { errors.push(`${id}: ${pkg.akron.main} — ${e.message}`); }
+      const file = inside('akron.main', pkg.akron.main);
+      if (file) { try { code.push({ id, name: pkg.displayName || pkg.name, source: fs.readFileSync(file, 'utf8') }); } catch (e) { errors.push(`${id}: ${pkg.akron.main} — ${e.message}`); } }
     }
   }
   return { ok: true, themes, snippets, languages, grammars, injections: C.grammarInjections(grammars), iconThemes, commands, settings, code, errors };
@@ -286,4 +322,4 @@ function register(ipcMain, { resourcesDir } = {}) {
   h('ideext:icons', (p) => iconImages(p.id, p.ids));
 }
 
-module.exports = { register, parseJsonc, importFromFolder, remove, list, load, iconTheme, iconImages, seedBuiltins, contributedFiles, extDir };
+module.exports = { register, parseJsonc, importFromFolder, remove, list, load, iconTheme, iconImages, seedBuiltins, contributedFiles, extDir, insideExt, readReg, writeReg };

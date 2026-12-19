@@ -146,7 +146,10 @@ export function createPhoneSync({ http, secure, cache, cryptoOpts = {} } = {}) {
     let me;
     try { me = await call({ url: inv.url, deviceToken: inv.deviceToken }, 'GET', '/v1/sync/me'); } catch (e) { return { ok: false, error: e.message }; }
     const mine = await sc.fingerprint(key.publicKey);
-    if (me.fingerprint && !sc.sameFingerprint(me.fingerprint, mine)) return { ok: false, error: 'This invitation was made for another device key. On your computer, add this phone with the key shown here.' };
+    // Hunt 57 (13): the server must say which key the invitation was made for. Without the fingerprint the phone
+    // cannot tell a mis-made invitation from one made for it, so it refuses instead of trying the wrapped key blind.
+    if (!me.fingerprint) return { ok: false, error: 'Your server did not say which device this invitation is for (no fingerprint). Update Akron Code on your computer and make a new invitation.' };
+    if (!sc.sameFingerprint(me.fingerprint, mine)) return { ok: false, error: 'This invitation was made for another device key. On your computer, add this phone with the key shown here.' };
     let groupKey;
     try { groupKey = await sc.openGroupKey(me.wrappedKey, key.privateKey, cryptoOpts); } catch (_) { return { ok: false, error: 'This invitation was made for another device key. On your computer, add this phone with the key shown here.' }; }
     const join = { url: inv.url, deviceId: String(me.deviceId || ''), deviceToken: inv.deviceToken, groupKey, name: String(me.name || 'Phone'), joinedAt: Date.now() };

@@ -318,6 +318,9 @@ function createRemoteServer({
         const op = b.op;
         const blockedPath = envFsBlockedPath(b);
         if (blockedPath) return sendJson(res, 403, { ok: false, error: 'Access to Akron credential store is blocked' });
+        // Hunt 57: the same sandbox read/write rules and data-folder boundary as /v1/env/search, for every path.
+        const fsGuard = envFsGuard(b, op, rootDir);
+        if (fsGuard.blocked) return sendJson(res, 403, { ok: false, error: fsGuard.error });
         if (op === 'readTree') return sendJson(res, 200, fsWatcher.readTree(b.cwd || rootDir, b));
         if (op === 'readFile') return sendJson(res, 200, fsWatcher.readFile(b.path, b));
         if (op === 'writeFile') return sendJson(res, 200, fsWatcher.writeFile(b.path, b.content, { expectedMtimeMs: b.expectedMtimeMs, expectedSize: b.expectedSize, expectedHash: b.expectedHash, encoding: b.encoding, force: b.force === true }));
@@ -555,6 +558,40 @@ function envFsBlockedPath(b) {
   return null;
 }
 
+// Hunt 57: /v1/env/fs used to apply only the credential-store check. Now every path an op names (path, oldPath,
+// newPath, cwd) passes the sandbox read rules, the write rules for a writing op, and the Akron data-folder
+// boundary, the same way envSearchGuard treats a search. Unknown ops fall through to the handler's 400.
+const ENV_FS_WRITE_OPS = new Set(['writeFile', 'createEntry', 'renameEntry', 'duplicateEntry', 'deleteEntry']);
+function envFsGuard(b, op, rootDir) {
+  const winSec = require('./window-security');
+  const sandbox = require('./sandbox');
+  const writing = ENV_FS_WRITE_OPS.has(String(op || ''));
+  const base = path.resolve(String((b && b.cwd) || rootDir || process.cwd()));
+  const deny = (why) => ({ blocked: true, error: why || 'Access to Akron credential store is blocked' });
+  const real = (x) => { try { return (fs.realpathSync.native || fs.realpathSync)(x); } catch (_) { return path.resolve(x); } };
+  const inData = (p) => {
+    const rel = path.relative(real(defaultDataDir()), real(p));
+    return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+  };
+  for (const k of ['cwd', 'path', 'oldPath', 'newPath']) {
+    const v = b && b[k];
+    if (v === undefined || v === null || v === '') continue;
+    if (typeof v !== 'string') return deny(`${k} must be a path`);
+    const abs = path.resolve(base, v);
+    try {
+      if (winSec.isBlockedCredentialTarget(abs, sandbox)) return deny();
+      if (inData(abs)) return deny();
+      const r = sandbox.isReadAllowed(abs);
+      if (r !== true) return deny((r && r.reason) || `read denied by policy: ${v}`);
+      if (writing && k !== 'cwd') {
+        const w = sandbox.isWriteAllowed(abs);
+        if (w !== true) return deny((w && w.reason) || `write denied by policy: ${v}`);
+      }
+    } catch (_) { return deny(); }
+  }
+  return { blocked: false };
+}
+
 // /v1/env/search: the credential store and the sandbox read/write rules apply to cwd, root, include and every
 // named file; found files are filtered the same way (a search from a parent folder must not list ~/.autobot).
 function envSearchGuard(b, op, rootDir) {
@@ -597,6 +634,7 @@ function envSearchGuard(b, op, rootDir) {
 
 module.exports = {
   envSearchGuard,
+  envFsGuard,
   envFsBlockedPath,
   githubCommentsUrlAllowed,
   createRemoteServer,

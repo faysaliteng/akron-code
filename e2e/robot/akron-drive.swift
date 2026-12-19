@@ -9,8 +9,8 @@
 //   akron-drive find  <bundleId> [--role R] [--title T] [--contains C] [--all]
 //   akron-drive click <bundleId> [--role R] [--title T] [--contains C] [--nth N]
 //   akron-drive clickxy <x> <y>
-//   akron-drive type  <text>
-//   akron-drive key   <combo>            e.g. return, escape, cmd+n, shift+tab
+//   akron-drive type  <bundleId> <text>  refuses when another app is in front (keystrokes are global)
+//   akron-drive key   <bundleId> <combo> e.g. return, escape, cmd+n, shift+tab, f5
 //   akron-drive texts <bundleId> [--limit N]   all visible text, for checks
 //   akron-drive front                    bundle id of the frontmost app
 //
@@ -170,7 +170,14 @@ func typeText(_ s: String) {
 }
 
 let NAMED: [String: CGKeyCode] = ["return": 36, "enter": 36, "tab": 48, "space": 49, "delete": 51, "backspace": 51, "escape": 53, "esc": 53,
-    "left": 123, "right": 124, "down": 125, "up": 126, "home": 115, "end": 119, "pageup": 116, "pagedown": 121, "forwarddelete": 117, ",": 43, ".": 47, "/": 44]
+    "left": 123, "right": 124, "down": 125, "up": 126, "home": 115, "end": 119, "pageup": 116, "pagedown": 121, "forwarddelete": 117, ",": 43, ".": 47, "/": 44,
+    "f1": 122, "f2": 120, "f3": 99, "f4": 118, "f5": 96, "f6": 97, "f7": 98, "f8": 100, "f9": 101, "f10": 109, "f11": 103, "f12": 111]
+/// The key code for a combo's main key, or nil when the name is unknown (item 6: never key code 0, which is "a").
+func keyCode(for main: String) -> CGKeyCode? {
+    if let c = NAMED[main] { return c }
+    if main.count == 1, let k = KEYS[Character(main)] { return k.0 }
+    return nil
+}
 func pressCombo(_ combo: String) {
     var flags: CGEventFlags = []
     var main = ""
@@ -183,13 +190,40 @@ func pressCombo(_ combo: String) {
         default: main = part
         }
     }
-    let code: CGKeyCode = NAMED[main] ?? (main.count == 1 ? (KEYS[Character(main)]?.0 ?? 0) : 0)
+    guard !main.isEmpty else { fail("no key in combo: \(combo)") }
+    guard let code = keyCode(for: main) else { fail("unknown key: \(main)") }
     for isDown in [true, false] {
         let e = CGEvent(keyboardEventSource: src, virtualKey: code, keyDown: isDown)
         e?.flags = flags
         post(e)
         sleepMs(isDown ? 40 : 60)
     }
+}
+
+/// On-screen window rectangles of an app's processes (CGWindowList, normal layer).
+func windowRects(_ bundleId: String) -> [[String: Any]] {
+    let pids = Set(NSRunningApplication.runningApplications(withBundleIdentifier: bundleId).map { $0.processIdentifier })
+    let info = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]) ?? []
+    return info.compactMap { w in
+        guard let pid = w[kCGWindowOwnerPID as String] as? Int32, pids.contains(pid), (w[kCGWindowLayer as String] as? Int) == 0,
+              let b = w[kCGWindowBounds as String] as? [String: Any] else { return nil }
+        return ["id": w[kCGWindowNumber as String] as? Int ?? 0, "x": b["X"] ?? 0, "y": b["Y"] ?? 0, "w": b["Width"] ?? 0, "h": b["Height"] ?? 0]
+    }
+}
+/// Item 12: a click lands only inside one of the app's own windows; an element whose frame is off every window
+/// (scrolled away, behind another app, a stale tree) is reported, never clicked blind.
+func insideAppWindow(_ p: CGPoint, _ bundleId: String) -> Bool {
+    for w in windowRects(bundleId) {
+        let x = (w["x"] as? NSNumber)?.doubleValue ?? 0, y = (w["y"] as? NSNumber)?.doubleValue ?? 0
+        let wd = (w["w"] as? NSNumber)?.doubleValue ?? 0, ht = (w["h"] as? NSNumber)?.doubleValue ?? 0
+        if CGRect(x: x, y: y, width: wd, height: ht).contains(p) { return true }
+    }
+    return false
+}
+/// Item 5: keystrokes go to whatever app is in front, so type and key refuse unless the target is.
+func requireFront(_ bundleId: String) {
+    let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""
+    if front != bundleId { fail("another app is in front: \(front.isEmpty ? "(none)" : front) (wanted \(bundleId)); nothing was typed") }
 }
 
 // MARK: - Commands
@@ -232,6 +266,7 @@ case "find", "click", "texts":
         ra.activate(options: [.activateAllWindows]); sleepMs(350)
     }
     let p = CGPoint(x: fr.midX, y: fr.midY)
+    if !insideAppWindow(p, b) { fail("element centre (\(Int(p.x)), \(Int(p.y))) is outside every window of \(b): not clicked") }
     physicalClick(p)
     emit(["ok": true, "clicked": describe(hits[f.nth])])
 case "setvalue":
@@ -250,25 +285,21 @@ case "setvalue":
     emit(["ok": true])
 case "windows":
     guard let b = rest.first else { fail("windows needs a bundle id") }
-    let pids = Set(NSRunningApplication.runningApplications(withBundleIdentifier: b).map { $0.processIdentifier })
-    let info = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]) ?? []
-    let wins: [[String: Any]] = info.compactMap { w in
-        guard let pid = w[kCGWindowOwnerPID as String] as? Int32, pids.contains(pid), (w[kCGWindowLayer as String] as? Int) == 0,
-              let b = w[kCGWindowBounds as String] as? [String: Any] else { return nil }
-        return ["id": w[kCGWindowNumber as String] as? Int ?? 0, "x": b["X"] ?? 0, "y": b["Y"] ?? 0, "w": b["Width"] ?? 0, "h": b["Height"] ?? 0]
-    }
-    emit(["ok": true, "windows": wins])
+    emit(["ok": true, "windows": windowRects(b)])
 case "clickxy":
     let xs = Array(rest)
     guard xs.count >= 2, let x = Double(xs[0]), let y = Double(xs[1]) else { fail("clickxy needs x y") }
     physicalClick(CGPoint(x: x, y: y))
     emit(["ok": true])
 case "type":
-    typeText(rest.joined(separator: " "))
+    guard let b = rest.first else { fail("type needs a bundle id and the text") }
+    requireFront(b)
+    typeText(rest.dropFirst().joined(separator: " "))
     emit(["ok": true])
 case "key":
-    guard let c = rest.first else { fail("key needs a combo") }
-    pressCombo(c)
+    guard rest.count >= 2 else { fail("key needs a bundle id and a combo") }
+    requireFront(rest[rest.startIndex])
+    pressCombo(rest[rest.startIndex + 1])
     emit(["ok": true])
 default:
     fail("unknown command \(cmd)")

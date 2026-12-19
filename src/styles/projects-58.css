@@ -9,7 +9,7 @@
 .nws .prj-fields.col input { flex: none; } /* a column would turn the 200px basis into height */
 .nws-inline { margin: 0; }
 .nws-list { display: flex; flex-direction: column; max-height: 220px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; }
-.nws-item { display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: none; border: 0; border-bottom: 1px solid var(--border); color: var(--text-200); font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; min-width: 0; }
+.nws-item { display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: none; border: 0; border-bottom: 1px solid var(--border); color: var(--text-200); font: inherit; font-size: 12.5px; text-align: start; cursor: pointer; min-width: 0; }
 .nws-item:last-child { border-bottom: 0; }
 .nws-item:hover:not(:disabled) { background: var(--bg-200); color: var(--text-000); }
 .nws-item.on { background: var(--bg-200); color: var(--text-000); box-shadow: inset 2px 0 0 var(--accent, #10b981); }
@@ -24,7 +24,7 @@
 .prj-ws .prj-ws-branch { color: var(--text-100); font-family: 'JetBrains Mono', ui-monospace, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .prj-ws .prj-ws-port { font-family: 'JetBrains Mono', ui-monospace, monospace; color: var(--text-400); }
 .prj-ws .prj-ws-missing { color: #f5a524; }
-.prj-ws .cust-ghost-btn { margin-left: auto; padding: 2px 8px; font-size: 11.5px; }
+.prj-ws .cust-ghost-btn { margin-inline-start: auto; padding: 2px 8px; font-size: 11.5px; }
 
 .prj-drag { cursor: grab; color: var(--text-400); display: inline-flex; align-items: center; padding: 2px; border-radius: 4px; user-select: none; }
 .prj-drag:hover { color: var(--text-100); background: var(--bg-200); }
@@ -33,6 +33,6 @@
 
 /* Sidebar: one header per machine above its projects ("This Mac · 4"). */
 .proj-machine-head { display: flex; align-items: center; gap: 6px; margin: 8px 8px 2px; font-size: 10.5px; letter-spacing: .07em; text-transform: uppercase; color: var(--text-400); }
-.proj-machine-head .recents-count { margin-left: auto; letter-spacing: 0; }
+.proj-machine-head .recents-count { margin-inline-start: auto; letter-spacing: 0; }
 .proj-group.proj-drop-before > .proj-group-head { box-shadow: 0 -2px 0 0 var(--accent, #10b981); }
 .proj-group-head[draggable="true"] { cursor: grab; }

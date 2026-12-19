@@ -3,9 +3,18 @@
 // window does a login flow on a local test server, and the result is printed as JSON.
 const http = require('http');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { app, BrowserWindow, nativeImage } = require('electron');
 const vu = require('../../electron/verify-ui');
+
+// Hunt 57 (22): Electron takes userData from the OS's application-support folder of the REAL account, not from the
+// sealed $HOME, so without this a test run writes caches and session data into ~/Library (or AppData). Set before
+// ready, once, into a temp folder that goes when the process ends.
+const DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'akron-verify-ui-'));
+app.setPath('userData', DATA_DIR);
+app.setPath('sessionData', path.join(DATA_DIR, 'session'));
+app.on('will-quit', () => { try { fs.rmSync(DATA_DIR, { recursive: true, force: true }); } catch (_) {} });
 
 const PAGE = (apiOk) => `<!doctype html><html><head><title>Shop login</title><link rel="stylesheet" href="/missing.css">
 <style>body{font:16px system-ui;margin:40px}#error{color:#b00;font-weight:600}.dashboard{padding:20px;background:#eef}</style></head>
@@ -61,5 +70,6 @@ app.whenReady().then(async () => {
   }
   process.stdout.write('RESULT ' + JSON.stringify(out) + '\n');
   server.close();
+  try { fs.rmSync(DATA_DIR, { recursive: true, force: true }); } catch (_) {}
   app.exit(0);
 });

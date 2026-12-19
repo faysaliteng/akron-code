@@ -33,14 +33,17 @@ export function SpecsPane({ cwd, onSend, onOpenFile }) {
     if (!usable) return;
     try { setList(await api.specsList(cwd)); } catch (e) { setList({ ok: false, error: String((e && e.message) || e), specs: [] }); }
   }, [usable, api, cwd]);
-  const loadSpec = useCallback(async (s, keepDraft) => {
+  // `poll` marks the 4 s re-read: a failed poll (the agent rewriting the file, a passing error) keeps
+  // the spec open instead of closing it, and a draft typed while the read was in flight stays (the
+  // dirty check is made again after the await; hunt 57 item 6).
+  const loadSpec = useCallback(async (s, keepDraft, { poll = false } = {}) => {
     if (!usable || !s) { setSpec(null); return; }
     try {
       const r = await api.specsRead(cwd, s);
-      if (!r || !r.ok) { setSpec(null); setSlug(''); return; }
+      if (!r || !r.ok) { if (poll) return; setSpec(null); setSlug(''); return; }
       setSpec(r);
-      if (!keepDraft) { setDraft(r.files[step] || ''); setDirty(false); }
-    } catch (_) { setSpec(null); }
+      if (!keepDraft && !(poll && dirtyRef.current)) { setDraft(r.files[step] || ''); setDirty(false); }
+    } catch (_) { if (!poll) setSpec(null); }
   }, [usable, api, cwd, step]);
 
   useEffect(() => { setSlug(''); setSpec(null); loadList(); }, [loadList]);
@@ -52,7 +55,7 @@ export function SpecsPane({ cwd, onSend, onOpenFile }) {
     if (!slug) return undefined;
     const t = setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
-      if (!dirtyRef.current) loadSpec(slug);
+      if (!dirtyRef.current) loadSpec(slug, false, { poll: true });
       loadList();
     }, 4000);
     return () => clearInterval(t);

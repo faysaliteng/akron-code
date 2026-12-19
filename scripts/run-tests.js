@@ -15,7 +15,6 @@ const os = require('os');
 const path = require('path');
 
 const realHome = os.homedir();
-const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'akron-test-')));
 const keepHome = process.env.AKRON_TEST_KEEP_HOME === '1';
 
 // The environment itself is built in test/helpers/sealed-env.js, which test/helpers/seal-home.js also
@@ -24,7 +23,7 @@ const { sealedEnv } = require('../test/helpers/sealed-env');
 // Hunt 53: the marker file proves to test/helpers/seal-home.js that this runner sealed the home; AKRON_TEST=1 alone
 // (which a shell can export by accident) no longer makes a directly run test trust the real ~/.autobot.
 const MARKER = 'akron-test-sealed.json';
-const testEnv = () => {
+const testEnv = (root) => {
   const env = sealedEnv(process.env, { root, realHome, keepHome });
   const marker = path.join(root, MARKER);
   fs.writeFileSync(marker, JSON.stringify({ sealedAt: new Date().toISOString(), pid: process.pid, root, keepHome, by: 'run-tests' }), { mode: 0o600 });
@@ -32,16 +31,32 @@ const testEnv = () => {
   return env;
 };
 
-const files = process.argv.slice(2).length
-  ? process.argv.slice(2)
-  : fs.readdirSync(path.join(__dirname, '..', 'test')).filter((f) => f.endsWith('.test.js')).sort().map((f) => path.join('test', f))
-    // The phone app's own tests (4 Dec: one had failed unseen since its page changed).
-    .concat(fs.readdirSync(path.join(__dirname, '..', 'mobile', 'test')).filter((f) => f.endsWith('.test.mjs')).sort().map((f) => path.join('mobile', 'test', f)));
+// Hunt 57 (24): every test/*.test.{js,cjs,mjs} runs; a *.test.<anything else> file (a .ts, a typo) is a loud failure,
+// never a test that silently never ran. The phone app's tests (mobile/test, 4 Dec: one had failed unseen since its
+// page changed) run too when that folder is here; a checkout without it is fine.
+const TEST_EXTS = ['.js', '.cjs', '.mjs'];
+function collectTests(dir, rel) {
+  if (!fs.existsSync(dir)) return [];
+  const all = fs.readdirSync(dir).filter((f) => /\.test\.[^.]+$/.test(f)).sort();
+  const stray = all.filter((f) => !TEST_EXTS.includes(path.extname(f)));
+  if (stray.length) {
+    console.error(`These test files would never run (only ${TEST_EXTS.join(', ')} are collected): ${stray.map((f) => path.join(rel, f)).join(', ')}`);
+    process.exit(2);
+  }
+  return all.map((f) => path.join(rel, f));
+}
+module.exports = { collectTests, TEST_EXTS };
 
-const r = spawnSync(process.execPath, ['--test', '--test-concurrency=4', ...files], {
-  cwd: path.join(__dirname, '..'),
-  stdio: 'inherit',
-  env: testEnv(),
-});
-try { fs.rmSync(root, { recursive: true, force: true }); } catch (_) {}
-process.exit(r.status == null ? 1 : r.status);
+if (require.main === module) {
+  const files = process.argv.slice(2).length
+    ? process.argv.slice(2)
+    : collectTests(path.join(__dirname, '..', 'test'), 'test').concat(collectTests(path.join(__dirname, '..', 'mobile', 'test'), path.join('mobile', 'test')));
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'akron-test-')));
+  const r = spawnSync(process.execPath, ['--test', '--test-concurrency=4', ...files], {
+    cwd: path.join(__dirname, '..'),
+    stdio: 'inherit',
+    env: testEnv(root),
+  });
+  try { fs.rmSync(root, { recursive: true, force: true }); } catch (_) {}
+  process.exit(r.status == null ? 1 : r.status);
+}

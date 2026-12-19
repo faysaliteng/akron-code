@@ -106,6 +106,8 @@ const MAX_PATH_LEN = 4096;
 const MAX_RESOURCE_RULES = 100;
 const INVOKE_TIMEOUT_MS = 30000;
 const AGENTIC_TIMEOUT_MS = 25000;
+// Hunt 57: how many recent event acks (owners and late answers) the host remembers; older ones are dropped.
+const ACK_MEMORY = 1024;
 
 const EXT_ID_RE = /^[a-p]{32}$/;
 const SAFE_PATH_RE = /^[A-Za-z0-9._\-/]+$/;
@@ -335,13 +337,25 @@ const STORAGE_FILE = path.join(DATA_DIR, 'extension-storage.json');
 const STATE_FILE = path.join(DATA_DIR, 'extension-state.json');
 
 function ensureDir(d) { if (!fs.existsSync(d)) fs.mkdirSync(d, { recursive: true }); }
+// Hunt 57: storage and state are written to a temp file and renamed into place (a crash mid-write used to
+// leave half a file), the last good copy is kept as <file>.bak, and a corrupt file falls back to that copy
+// instead of silently resetting every extension's storage to {}.
+function parseJSONFile(file) {
+  if (!fs.existsSync(file)) return undefined;
+  return JSON.parse(fs.readFileSync(file, 'utf8'));
+}
 function readJSON(file, fallback) {
-  try { if (fs.existsSync(file)) return JSON.parse(fs.readFileSync(file, 'utf8')); } catch (_) {}
+  for (const f of [file, file + '.bak']) {
+    try { const v = parseJSONFile(f); if (v !== undefined && v !== null) return v; } catch (_) {}
+  }
   return fallback;
 }
 function writeJSON(file, v) {
   ensureDir(path.dirname(file));
-  fs.writeFileSync(file, JSON.stringify(v, null, 2));
+  try { if (parseJSONFile(file) !== undefined) fs.copyFileSync(file, file + '.bak'); } catch (_) {}
+  const tmp = `${file}.${process.pid}.${Date.now().toString(36)}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(v, null, 2));
+  try { fs.renameSync(tmp, file); } catch (e) { try { fs.rmSync(tmp, { force: true }); } catch (_) {} throw e; }
 }
 
 function readManifest(dir) {
@@ -1284,10 +1298,23 @@ class ExtensionHost {
   }
 
   // -- channel: event / event-ack ---------------------------------------
+  // Hunt 57: a sink leaves the set when its webContents is destroyed (the Set used to keep every closed
+  // window's webContents for the life of the app), and emits are routed per extension (below).
   attachSink(sink) {
     if (!sink || typeof sink.send !== 'function') return false;
-    this.sinks.add(sink);
+    if (typeof sink.isDestroyed === 'function') { try { if (sink.isDestroyed()) return false; } catch (_) { return false; } }
+    if (!this.sinks.has(sink)) {
+      this.sinks.add(sink);
+      if (typeof sink.once === 'function') {
+        try { sink.once('destroyed', () => { try { this.sinks.delete(sink); } catch (_) {} }); } catch (_) {}
+      }
+    }
     return true;
+  }
+
+  // The extension a sink belongs to (null for the app's own windows and plain test sinks).
+  sinkExtensionId(sink) {
+    try { return this.senderExtensionId(sink) || null; } catch (_) { return null; }
   }
 
   detachSink(sink) {
@@ -1356,13 +1383,23 @@ class ExtensionHost {
       args: Array.isArray(args) ? args : [args],
       at: Date.now(),
     };
-    this.emitToSinks(CHANNELS.event, frame);
+    const receivers = this.emitToSinks(CHANNELS.event, frame, { receivers: true });
+    // Hunt 57: remember which webContents got the frame, so only one of them can ack it (bounded).
+    this.ackOwners = this.ackOwners || new Map();
+    this.ackOwners.set(ackId, receivers);
+    while (this.ackOwners.size > ACK_MEMORY) this.ackOwners.delete(this.ackOwners.keys().next().value);
     return ackId;
   }
 
-  ack(ackId, errorClass = null) {
+  ack(ackId, errorClass = null, { senderId = null } = {}) {
     const id = String(ackId == null ? '' : ackId);
     if (!id) return { ok: false, error: 'ackId required' };
+    if (senderId != null) {
+      // Hunt 57: an ack over IPC counts only from a webContents the frame went to. Ack ids are sequential, so
+      // any page could otherwise answer (or flood) another extension's events.
+      const owners = this.ackOwners && this.ackOwners.get(id);
+      if (!owners || !owners.has(senderId)) return { ok: false, error: 'Not your event' };
+    }
     const pending = this.pendingAcks.get(id);
     if (pending) {
       if (pending.timer) clearTimeout(pending.timer);
@@ -1372,34 +1409,49 @@ class ExtensionHost {
     }
     this.lastAcks = this.lastAcks || new Map();
     this.lastAcks.set(id, errorClass || null);
+    while (this.lastAcks.size > ACK_MEMORY) this.lastAcks.delete(this.lastAcks.keys().next().value);
     return { ok: true, late: true };
   }
 
-  emitToSinks(channel, payload) {
+  // Hunt 57: a frame that names an extension goes to that extension's pages and to the app's own windows,
+  // never to another extension's page (every attached page used to get every extension's events, ports and
+  // messages). Destroyed webContents are dropped on the way. With { receivers: true } the Set of receiving
+  // webContents ids comes back instead of the count.
+  emitToSinks(channel, payload, { receivers = false } = {}) {
     let sent = 0;
-    for (const sink of this.sinks) {
-      try { sink.send(channel, payload); sent++; } catch (_) {}
+    const got = receivers ? new Set() : null;
+    const target = payload && typeof payload === 'object' && payload.extensionId ? normalizeExtensionId(payload.extensionId) : '';
+    for (const sink of [...this.sinks]) {
+      try {
+        if (typeof sink.isDestroyed === 'function' && sink.isDestroyed()) { this.sinks.delete(sink); continue; }
+        if (target) { const own = this.sinkExtensionId(sink); if (own && own !== target) continue; }
+        sink.send(channel, payload); sent++;
+        if (got && sink.id != null) got.add(sink.id);
+      } catch (_) {}
     }
-    return sent;
+    return receivers ? got : sent;
   }
 
   // -- channel: port-to-host / port-to-context ---------------------------
-  portToHost(extensionId, portName, contextId) {
+  // Hunt 57: a port remembers the webContents that opened it (ownerId); messages over IPC from any other
+  // webContents are refused (port ids are sequential, so a page could otherwise post into another's port).
+  portToHost(extensionId, portName, contextId, { ownerId = null } = {}) {
     const id = normalizeExtensionId(extensionId);
     const portId = this.nextId('p');
     const port = { portId, extensionId: id, portName: String(portName || 'port'), contextId: contextId || null, at: Date.now() };
-    this.ports.set(portId, port);
+    this.ports.set(portId, { ...port, ownerId });
     this.emitToSinks(CHANNELS.portToHost, port);
     return { ok: true, portId, portName: port.portName, extensionId: id };
   }
 
-  portToContext(portId, message) {
+  portToContext(portId, message, { senderId = null } = {}) {
     const id = String(portId == null ? '' : portId);
     const port = this.ports.get(id);
     if (!port) return { ok: false, error: 'Unknown port' };
+    if (senderId != null && port.ownerId != null && port.ownerId !== senderId) return { ok: false, error: 'Port belongs to another window' };
     const encoded = JSON.stringify(message == null ? null : message);
     if (Buffer.byteLength(encoded, 'utf8') > MAX_PORT_MESSAGE) return { ok: false, error: 'Port message is too large' };
-    this.emitToSinks(CHANNELS.portToContext, { portId: id, message: message == null ? null : message });
+    this.emitToSinks(CHANNELS.portToContext, { portId: id, extensionId: port.extensionId || null, message: message == null ? null : message });
     return { ok: true };
   }
 
@@ -1563,6 +1615,8 @@ class ExtensionHost {
 // listener registry in the host so multiple windows share it.
 function registerIpc(ipcMain, host) {
   if (!ipcMain || !host) throw new Error('registerIpc requires ipcMain and a host');
+  // The webContents id of an IPC event (null for calls made inside the main process).
+  const senderIdOf = (event) => (event && event.sender && event.sender.id != null ? event.sender.id : null);
 
   ipcMain.handle(CHANNELS.invoke, async (event, api, args, opts) => {
     host.attachSink(event.sender);
@@ -1585,7 +1639,7 @@ function registerIpc(ipcMain, host) {
   });
 
   ipcMain.on(CHANNELS.eventAck, (event, ackId, errorClass) => {
-    host.ack(ackId, errorClass);
+    host.ack(ackId, errorClass, { senderId: senderIdOf(event) });
   });
 
   ipcMain.handle(CHANNELS.installed, async (event, extensionId) => {
@@ -1600,11 +1654,11 @@ function registerIpc(ipcMain, host) {
 
   ipcMain.handle(CHANNELS.portToHost, async (event, extensionId, portName, contextId) => {
     host.attachSink(event.sender);
-    return host.portToHost(extensionId, portName, contextId);
+    return host.portToHost(extensionId, portName, contextId, { ownerId: senderIdOf(event) });
   });
 
   ipcMain.on(CHANNELS.portToContext, (event, portId, message) => {
-    host.portToContext(portId, message);
+    host.portToContext(portId, message, { senderId: senderIdOf(event) });
   });
 
   ipcMain.handle(CHANNELS.agenticCall, async (event, op, payload, opts) => {
@@ -1617,6 +1671,10 @@ function registerIpc(ipcMain, host) {
   });
 
   ipcMain.on(CHANNELS.agenticReply, (event, callId, result) => {
+    // Hunt 57: agentic calls are answered by the agent extension (over the bridge, or its own page); a reply
+    // from any other webContents is dropped, otherwise a page could resolve another call with its own value.
+    const ext = host.senderExtensionId(event && event.sender);
+    if (!ext || !AGENT_EXTENSION_IDS.includes(ext)) return;
     host.agenticReply(callId, result);
   });
 

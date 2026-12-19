@@ -4,7 +4,7 @@
   align-items: center;
   gap: 2px;
   padding: 2px;
-  margin-left: 10px;
+  margin-inline-start: 10px;
   border-radius: 8px;
   background: var(--bg-200);
   border: 1px solid var(--border);
@@ -54,7 +54,7 @@
   width: 48px;
   flex: 0 0 48px;
   background: var(--bg-100);
-  border-right: 1px solid var(--border);
+  border-inline-end: 1px solid var(--border);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -86,7 +86,7 @@
 .ide-act-btn.on::before {
   content: '';
   position: absolute;
-  left: -6px;
+  inset-inline-start: -6px;
   top: 8px;
   bottom: 8px;
   width: 3px;
@@ -98,7 +98,7 @@
 .ide-act-badge {
   position: absolute;
   top: 2px;
-  right: 1px;
+  inset-inline-end: 1px;
   min-width: 15px;
   height: 15px;
   padding: 0 4px;
@@ -126,7 +126,7 @@
   min-width: 170px;
   max-width: min(460px, 30vw); /* narrow windows keep room for the editor */
   background: var(--bg-100);
-  border-right: 1px solid var(--border);
+  border-inline-end: 1px solid var(--border);
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -151,8 +151,8 @@
 .ide-resizer-h:hover { background: var(--accent); }
 /* 4px visible line, 12px grab area (like VS Code's sash), so the divider is easy to catch. */
 .ide-resizer-v, .ide-resizer-h { position: relative; z-index: 6; }
-.ide-resizer-v::after { content: ''; position: absolute; top: 0; bottom: 0; left: -4px; right: -4px; cursor: col-resize; }
-.ide-resizer-h::after { content: ''; position: absolute; left: 0; right: 0; top: -4px; bottom: -4px; cursor: row-resize; }
+.ide-resizer-v::after { content: ''; position: absolute; top: 0; bottom: 0; inset-inline-start: -4px; inset-inline-end: -4px; cursor: col-resize; }
+.ide-resizer-h::after { content: ''; position: absolute; inset-inline-start: 0; inset-inline-end: 0; top: -4px; bottom: -4px; cursor: row-resize; }
 body.ide-dragging-x .ide-resizer-v, body.ide-dragging-y .ide-resizer-h { background: var(--accent); }
 
 .ide-panel {
@@ -201,7 +201,7 @@ body.ide-dragging-x .ide-resizer-v, body.ide-dragging-y .ide-resizer-h { backgro
   align-items: center;
   gap: 5px;
   height: 24px;
-  padding-right: 8px;
+  padding-inline-end: 8px;
   cursor: pointer;
   color: var(--text-200);
   user-select: none;
@@ -263,7 +263,7 @@ body.ide-dragging-x .ide-resizer-v, body.ide-dragging-y .ide-resizer-h { backgro
   gap: 2px;
 }
 .ide-ctx-menu button {
-  text-align: left;
+  text-align: start;
   padding: 6px 9px;
   border: 0;
   border-radius: 6px;
@@ -298,7 +298,7 @@ body.ide-dragging-x .ide-resizer-v, body.ide-dragging-y .ide-resizer-h { backgro
 .ide-search-cnt { font-size: 10px; padding: 0 5px; border-radius: 999px; background: var(--bg-200); color: var(--text-300); }
 .ide-search-hit {
   display: flex; align-items: baseline; gap: 8px; width: 100%; border: 0; background: transparent;
-  padding: 3px 10px; cursor: pointer; text-align: left; color: var(--text-200); font-size: 11.5px;
+  padding: 3px 10px; cursor: pointer; text-align: start; color: var(--text-200); font-size: 11.5px;
 }
 .ide-search-hit:hover { background: var(--bg-200); color: var(--text-000); }
 .ide-hit-ln { font-family: var(--mono); font-size: 10.5px; color: var(--text-400); min-width: 24px; }
@@ -353,7 +353,7 @@ body.ide-dragging-x .ide-resizer-v, body.ide-dragging-y .ide-resizer-h { backgro
 .ide-tab {
   position: relative; display: flex; align-items: center; gap: 4px; flex: 0 0 auto;
   min-width: 120px; max-width: 240px; height: 35px; box-sizing: border-box; padding: 0 2px 0 10px;
-  border-right: 1px solid var(--border); cursor: pointer; font-size: 12.5px; color: var(--text-300); white-space: nowrap;
+  border-inline-end: 1px solid var(--border); cursor: pointer; font-size: 12.5px; color: var(--text-300); white-space: nowrap;
   border-bottom: 2px solid transparent;
 }
 .ide-tab-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -384,13 +384,13 @@ body.ide-dragging-x .ide-resizer-v, body.ide-dragging-y .ide-resizer-h { backgro
   border: 0; background: transparent; color: var(--accent-text); font-size: 11.5px;
   cursor: pointer; padding: 0 4px;
 }
-.ide-diff-controls { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; }
+.ide-diff-controls { margin-inline-start: auto; display: inline-flex; align-items: center; gap: 6px; }
 .ide-diff-label { font-family: var(--mono); font-size: 11px; color: var(--text-200); }
 
 .ide-monaco-stage { position: relative; flex: 1 1 auto; min-height: 0; display: flex; }
 .ide-monaco-split { flex: 1 1 auto; display: flex; min-width: 0; min-height: 0; }
 .ide-monaco-split.dual .ide-monaco-host { width: 50%; }
-.ide-split-second { border-left: 1px solid var(--border-strong); }
+.ide-split-second { border-inline-start: 1px solid var(--border-strong); }
 .ide-monaco-host { flex: 1 1 auto; min-width: 0; min-height: 0; width: 100%; height: 100%; }
 
 .ide-editor-welcome {
@@ -419,7 +419,7 @@ body.ide-dragging-x .ide-resizer-v, body.ide-dragging-y .ide-resizer-h { backgro
 
 /* Cmd+K Inline Edit Widget */
 .ide-inline-edit {
-  position: absolute; top: 16px; left: 28px; right: 28px; z-index: 40;
+  position: absolute; top: 16px; inset-inline-start: 28px; inset-inline-end: 28px; z-index: 40;
   border-radius: 12px; border: 1px solid var(--accent);
   background: var(--bg-100); box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5); overflow: hidden;
 }
@@ -508,7 +508,7 @@ body.ide-dragging-x .ide-resizer-v, body.ide-dragging-y .ide-resizer-h { backgro
 .ide-term-cmdk-note.warn { color: var(--warning, #f59e0b); }
 .ide-term-cmdk-foot { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
 .ide-term-cmdk-hint { font-size: 10.5px; color: var(--text-400, var(--text-300)); }
-.ide-term-panes.split .ide-xterm-host { width: 50%; border-right: 1px solid var(--border); }
+.ide-term-panes.split .ide-xterm-host { width: 50%; border-inline-end: 1px solid var(--border); }
 /* letter-spacing: the page's body text is set a little tight (-0.008em). The terminal inherited it:
    xterm measured its cells with it but drew rows without it, so each line came out wider than the
    box and its last column was cut (owner's check, 4 Dec). */
@@ -532,7 +532,7 @@ body.ide-dragging-x .ide-resizer-v, body.ide-dragging-y .ide-resizer-h { backgro
 .ide-agent-dock {
   flex: 0 1 auto; min-width: 300px; max-width: 720px; /* shrinks with the window so the editor keeps its room */
   display: flex; flex-direction: column; min-height: 0;
-  border-left: 1px solid var(--border); background: var(--bg-000);
+  border-inline-start: 1px solid var(--border); background: var(--bg-000);
   --chat-side-pad: 12px;
   --chat-max-w: 100%;
   --output-max-w: 100%;
@@ -583,11 +583,11 @@ body.ide-dragging-x .ide-resizer-v, body.ide-dragging-y .ide-resizer-h { backgro
   padding: 7px 10px;
 }
 .ide-dock-body .mc-panel.inline .mc-badges {
-  margin-left: 0;
+  margin-inline-start: 0;
   max-width: 100%;
 }
 .ide-dock-body .mc-panel.inline .mc-open-pane {
-  margin-left: auto;
+  margin-inline-start: auto;
 }
 .ide-dock-body .mc-phases {
   flex-wrap: wrap;
@@ -622,7 +622,7 @@ body.ide-dragging-x .ide-resizer-v, body.ide-dragging-y .ide-resizer-h { backgro
 .ide-quickopen-row {
   width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px;
   padding: 7px 10px; border: 0; border-radius: 7px; background: transparent;
-  color: var(--text-100, var(--text-000)); cursor: pointer; text-align: left; font-size: 12.5px;
+  color: var(--text-100, var(--text-000)); cursor: pointer; text-align: start; font-size: 12.5px;
 }
 .ide-quickopen-row.on, .ide-quickopen-row:hover { background: var(--accent-soft); }
 .ide-qo-sub { font-size: 11px; color: var(--text-400); font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -701,7 +701,7 @@ body.ide-dragging-x .ide-resizer-v, body.ide-dragging-y .ide-resizer-h { backgro
 .ide-sb-env.remote { color: var(--accent-text); background: var(--accent-soft); }
 .ide-sb-branch-wrap { position: relative; display: inline-flex; }
 .ide-sb-popover {
-  position: absolute; left: 0; bottom: 26px; width: 220px; z-index: 200;
+  position: absolute; inset-inline-start: 0; bottom: 26px; width: 220px; z-index: 200;
   border-radius: 8px; border: 1px solid var(--border-strong); background: var(--bg-100);
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45); overflow: hidden;
 }
@@ -711,12 +711,12 @@ body.ide-dragging-x .ide-resizer-v, body.ide-dragging-y .ide-resizer-h { backgro
 }
 .ide-sb-pop-list { max-height: 220px; overflow-y: auto; padding: 4px; }
 .ide-sb-pop-row {
-  width: 100%; text-align: left; border: 0; border-radius: 5px; padding: 5px 8px;
+  width: 100%; text-align: start; border: 0; border-radius: 5px; padding: 5px 8px;
   background: transparent; color: var(--text-100, var(--text-000)); font-size: 11.5px; cursor: pointer;
 }
 .ide-sb-pop-row:hover, .ide-sb-pop-row.on { background: var(--accent-soft); color: var(--accent-text); }
 .ide-sb-pop-empty { padding: 8px 10px; font-size: 11px; color: var(--text-400); }
-.ide-sb-popover.right { left: auto; right: 0; width: 260px; max-height: 70vh; overflow-y: auto; }
+.ide-sb-popover.right { inset-inline-start: auto; inset-inline-end: 0; width: 260px; max-height: 70vh; overflow-y: auto; }
 .ide-sb-pop-list.ide-fim-row { display: flex; gap: 2px; }
 .ide-sb-pop-list.ide-fim-row .ide-sb-pop-row { text-align: center; }
 .ide-fim-tag { float: right; font-size: 10px; color: var(--text-400); }
@@ -725,14 +725,14 @@ body.ide-dragging-x .ide-resizer-v, body.ide-dragging-y .ide-resizer-h { backgro
 /* Breakpoints, Debug Paused Line & Next-Edit Pill */
 .ide-bp-glyph {
   background: #ef4444; border-radius: 999px; width: 10px !important; height: 10px !important;
-  margin-top: 4px; margin-left: 4px; box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.25);
+  margin-top: 4px; margin-inline-start: 4px; box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.25);
 }
 .ide-debug-paused-line {
   background: rgba(245, 158, 11, 0.16) !important;
-  border-left: 3px solid #f59e0b;
+  border-inline-start: 3px solid #f59e0b;
 }
 .ide-next-edit-pill {
-  position: absolute; right: 20px; bottom: 16px; z-index: 60;
+  position: absolute; inset-inline-end: 20px; bottom: 16px; z-index: 60;
   display: inline-flex; align-items: center; gap: 8px; padding: 6px 10px;
   border-radius: 8px; border: 1px solid var(--accent); background: var(--bg-100);
   color: var(--text-000); font-size: 11.5px; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
@@ -796,13 +796,13 @@ body.ide-dragging-x .ide-resizer-v, body.ide-dragging-y .ide-resizer-h { backgro
   min-width: 190px; border: 1px solid var(--border-strong); border-radius: 6px;
   background: var(--bg-000); color: var(--text-000); font-size: 11.5px; padding: 3px 8px;
 }
-.ide-debug-target { font-size: 11px; color: var(--text-300); margin-left: auto; font-family: var(--mono); }
+.ide-debug-target { font-size: 11px; color: var(--text-300); margin-inline-start: auto; font-family: var(--mono); }
 .ide-debug-grid {
   flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
   overflow: hidden;
 }
-.ide-debug-col { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--border); }
-.ide-debug-col:last-child { border-right: 0; }
+.ide-debug-col { display: flex; flex-direction: column; min-height: 0; border-inline-end: 1px solid var(--border); }
+.ide-debug-col:last-child { border-inline-end: 0; }
 .ide-debug-col-title {
   padding: 5px 8px; font-size: 10.5px; font-weight: 700; text-transform: uppercase;
   color: var(--text-400); border-bottom: 1px solid var(--border); background: var(--bg-100);
@@ -812,7 +812,7 @@ body.ide-dragging-x .ide-resizer-v, body.ide-dragging-y .ide-resizer-h { backgro
 .ide-debug-row {
   width: 100%; display: flex; justify-content: space-between; gap: 6px; padding: 4px 6px;
   border: 0; border-radius: 4px; background: transparent; color: var(--text-100, var(--text-000));
-  font-size: 11.5px; cursor: pointer; text-align: left;
+  font-size: 11.5px; cursor: pointer; text-align: start;
 }
 .ide-debug-row:hover { background: var(--bg-200); }
 .ide-debug-sym { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -822,7 +822,7 @@ body.ide-dragging-x .ide-resizer-v, body.ide-dragging-y .ide-resizer-h { backgro
   border-bottom: 1px solid var(--border); font-family: var(--mono);
 }
 .ide-debug-k { color: var(--accent-text); flex: 0 0 auto; max-width: 45%; overflow: hidden; text-overflow: ellipsis; }
-.ide-debug-k.btn { background: transparent; border: 0; cursor: pointer; padding: 0; text-align: left; max-width: none; flex: 1 1 auto; }
+.ide-debug-k.btn { background: transparent; border: 0; cursor: pointer; padding: 0; text-align: start; max-width: none; flex: 1 1 auto; }
 .ide-debug-v { color: var(--text-200); flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ide-debug-x { border: 0; background: transparent; color: var(--text-400); cursor: pointer; font-size: 12px; }
 .ide-debug-watch-form input {
@@ -849,7 +849,7 @@ body.ide-dragging-x .ide-resizer-v, body.ide-dragging-y .ide-resizer-h { backgro
   flex: 1 1 auto; max-width: 100%;
   background: color-mix(in srgb, var(--accent) 7%, var(--bg-200));
   border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--border));
-  border-left: 3px solid var(--accent);
+  border-inline-start: 3px solid var(--accent);
   border-radius: 8px;
   padding: 8px 11px;
 }
@@ -862,7 +862,7 @@ body.ide-dragging-x .ide-resizer-v, body.ide-dragging-y .ide-resizer-h { backgro
 /* GitHub: sync bar, account, publish, clone dialog */
 .ide-git-sync { display: flex; align-items: center; gap: 6px; padding: 6px 10px; flex-wrap: wrap; border-bottom: 1px solid var(--border); }
 .ide-git-sync.publish { gap: 10px; }
-.ide-git-remote { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--text-400); }
+.ide-git-remote { margin-inline-start: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--text-400); }
 .ide-git-private { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text-300); }
 .ide-git-account { padding: 8px 10px; border-bottom: 1px solid var(--border); }
 .ide-git-start { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; }
@@ -875,20 +875,20 @@ body.ide-dragging-x .ide-resizer-v, body.ide-dragging-y .ide-resizer-h { backgro
 .clone-dest code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .clone-err { color: var(--danger, #f87171); font-size: 12px; white-space: pre-wrap; }
 .clone-list { overflow-y: auto; min-height: 80px; max-height: 38vh; display: flex; flex-direction: column; }
-.clone-item { display: flex; align-items: center; gap: 8px; padding: 7px 9px; border: 0; border-radius: 7px; background: transparent; color: var(--text-100); text-align: left; cursor: pointer; font: inherit; font-size: 13px; }
+.clone-item { display: flex; align-items: center; gap: 8px; padding: 7px 9px; border: 0; border-radius: 7px; background: transparent; color: var(--text-100); text-align: start; cursor: pointer; font: inherit; font-size: 13px; }
 .clone-item:hover { background: var(--bg-200); }
-.clone-badge { margin-left: auto; font-size: 10.5px; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--border); color: var(--text-400); }
+.clone-badge { margin-inline-start: auto; font-size: 10.5px; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--border); color: var(--text-400); }
 .clone-empty { padding: 10px; font-size: 12px; }
 .clone-signin { display: flex; flex-direction: column; gap: 8px; }
 
 /* Extensions view */
 .ide-ext-theme { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--border); font-size: 12px; color: var(--text-300); }
 .ide-ext-theme { flex-direction: column; align-items: stretch; }
-.ide-ext-theme-btn { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg-000); color: var(--text-100); font: inherit; font-size: 12px; cursor: pointer; text-align: left; }
+.ide-ext-theme-btn { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg-000); color: var(--text-100); font: inherit; font-size: 12px; cursor: pointer; text-align: start; }
 .ide-ext-theme-btn b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .ide-ext-caret { color: var(--text-400); }
 .ide-ext-theme-list { margin-top: 4px; max-height: 260px; overflow-y: auto; border: 1px solid var(--border); border-radius: 7px; background: var(--bg-000); }
-.ide-ext-theme-opt { display: flex; justify-content: space-between; gap: 8px; width: 100%; padding: 5px 8px; border: 0; background: transparent; color: var(--text-100); font: inherit; font-size: 12px; cursor: pointer; text-align: left; }
+.ide-ext-theme-opt { display: flex; justify-content: space-between; gap: 8px; width: 100%; padding: 5px 8px; border: 0; background: transparent; color: var(--text-100); font: inherit; font-size: 12px; cursor: pointer; text-align: start; }
 .ide-ext-theme-opt .muted { font-size: 10.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ide-ext-theme-opt:hover, .ide-ext-theme-opt.on { background: var(--bg-200); }
 .ide-ext-tabs { display: flex; gap: 2px; padding: 6px 8px; border-bottom: 1px solid var(--border); }
@@ -920,16 +920,16 @@ body.ide-dragging-x .ide-resizer-v, body.ide-dragging-y .ide-resizer-h { backgro
 .ide-ext-line3 { display: flex; align-items: center; gap: 6px; min-height: 22px; }
 .ide-ext-pub { font-size: 11px; color: var(--text-200); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1 1 auto; }
 .ide-ext-note { color: var(--text-400); display: inline-flex; cursor: help; }
-.ide-ext-acts { display: inline-flex; align-items: center; gap: 2px; flex: 0 0 auto; margin-left: auto; }
+.ide-ext-acts { display: inline-flex; align-items: center; gap: 2px; flex: 0 0 auto; margin-inline-start: auto; }
 .ide-ext-act { width: 24px; height: 22px; display: grid; place-items: center; border: 0; border-radius: 5px; background: transparent; color: var(--text-300); cursor: pointer; font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; }
 .ide-ext-act:hover { background: var(--bg-200); color: var(--text-000); }
 .ide-ext-act.on { color: var(--accent); }
 .ide-ext-btn { padding: 2px 9px; height: 22px; border: 0; border-radius: 5px; background: var(--accent, #10b981); color: #fff; font: inherit; font-size: 11.5px; font-weight: 600; cursor: pointer; }
 .ide-ext-btn:disabled { background: var(--bg-200); color: var(--text-400); cursor: default; }
-.ide-ext-switch { position: relative; width: 26px; height: 15px; margin-right: 4px; border: 0; border-radius: 999px; background: var(--bg-300, #3a3f47); cursor: pointer; padding: 0; }
-.ide-ext-switch span { position: absolute; top: 2px; left: 2px; width: 11px; height: 11px; border-radius: 50%; background: #fff; transition: left .15s; }
+.ide-ext-switch { position: relative; width: 26px; height: 15px; margin-inline-end: 4px; border: 0; border-radius: 999px; background: var(--bg-300, #3a3f47); cursor: pointer; padding: 0; }
+.ide-ext-switch span { position: absolute; top: 2px; inset-inline-start: 2px; width: 11px; height: 11px; border-radius: 50%; background: #fff; transition: left .15s; }
 .ide-ext-switch.on { background: var(--accent, #10b981); }
-.ide-ext-switch.on span { left: 13px; }
+.ide-ext-switch.on span { inset-inline-start: 13px; }
 .ide-ext-hint { padding: 8px 10px 4px; font-size: 11.5px; }
 .ide-ext-tab { overflow: hidden; text-overflow: ellipsis; }
 .ide-tree-row.drop-target { background: color-mix(in srgb, var(--accent) 18%, transparent); outline: 1px dashed var(--accent); outline-offset: -1px; }
@@ -941,7 +941,7 @@ body.ide-dragging-x .ide-resizer-v, body.ide-dragging-y .ide-resizer-h { backgro
 .ide-agent-dock .model-pill-wrap { position: static; }
 .ide-agent-dock .model-menu,
 .ide-agent-dock .model-menu.model-picker-v2,
-.ide-agent-dock .model-menu.model-picker-v2.layout-grid { width: min(468px, calc(100cqw - 24px)); right: 0; left: auto; max-height: min(70vh, 620px); }
+.ide-agent-dock .model-menu.model-picker-v2.layout-grid { width: min(468px, calc(100cqw - 24px)); inset-inline-end: 0; inset-inline-start: auto; max-height: min(70vh, 620px); }
 .ide-agent-dock .model-menu .mp-toolbar { flex-wrap: wrap; }
 
 /* Divider drags: guest pages and the editor must not swallow mousemove mid-drag. */
@@ -952,7 +952,7 @@ body.ide-dragging-x iframe, body.ide-dragging-x webview, body.ide-dragging-y ifr
 /* Terminal shell integration: per-command status badges (OSC 133) and Fix Error with Agent */
 .ide-term-cmd-badge {
   /* xterm only sets style.right for anchor:'right' when x > 0, so pin it here. */
-  right: 0; left: auto !important;
+  right: 0; left: auto !important; /* xterm pins style.right: physical on purpose (hunt 57 item 3 allowlist) */
   display: flex; align-items: center; justify-content: flex-end; white-space: nowrap; overflow: visible;
   font-size: 10.5px; line-height: 1; padding: 0 4px; pointer-events: auto; opacity: 0.85;
 }
@@ -974,7 +974,7 @@ body.ide-dragging-x iframe, body.ide-dragging-x webview, body.ide-dragging-y ifr
 .ide-test-glyph:hover::before { content: '▶'; color: var(--accent, #10b981); }
 .ide-test-fail-line { background: rgba(239, 68, 68, 0.10); }
 .ide-test-bar {
-  position: absolute; left: 12px; bottom: 10px; z-index: 6; max-width: calc(100% - 24px);
+  position: absolute; inset-inline-start: 12px; bottom: 10px; z-index: 6; max-width: calc(100% - 24px);
   display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 5px 8px;
   border: 1px solid var(--border); border-radius: 8px; background: var(--bg-100, var(--bg-000));
   font-size: 11.5px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
@@ -987,12 +987,12 @@ body.ide-dragging-x iframe, body.ide-dragging-x webview, body.ide-dragging-y ifr
 /* Terminal profiles menu (+ ▾): installed shells, Akron style. */
 .ide-term-profiles { position: relative; display: inline-flex; }
 .ide-term-profile-menu { position: fixed; z-index: 1000; min-width: 190px; padding: 4px; border-radius: 10px; background: var(--bg-200); border: 1px solid var(--border-strong); box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35); display: flex; flex-direction: column; }
-.ide-term-profile-menu button { text-align: left; padding: 6px 10px; border: 0; border-radius: 7px; background: transparent; color: var(--text-100); font-size: 12.5px; cursor: pointer; }
+.ide-term-profile-menu button { text-align: start; padding: 6px 10px; border: 0; border-radius: 7px; background: transparent; color: var(--text-100); font-size: 12.5px; cursor: pointer; }
 .ide-term-profile-menu button:hover { background: var(--accent-soft); }
 .ide-term-profile-sep { height: 1px; margin: 4px 6px; background: var(--border); }
 .ide-term-profile-empty { padding: 6px 10px; color: var(--text-400); font-size: 12px; }
 .akron-ico { display: block; flex: 0 0 auto; }
-.ide-tab .akron-ico { margin-right: 2px; }
+.ide-tab .akron-ico { margin-inline-end: 2px; }
 .ide-term-rename { width: 110px; font: inherit; font-size: 12px; padding: 1px 4px; border-radius: 5px; border: 1px solid var(--accent); background: var(--bg-000); color: var(--text-000); outline: none; }
 .ide-dap-install { padding: 3px 10px; font-size: 12px; }
 .ide-dap-install-msg { font-size: 12px; color: var(--text-300); }
@@ -1019,9 +1019,9 @@ body.ide-dragging-x iframe, body.ide-dragging-x webview, body.ide-dragging-y ifr
 
 /* Terminal tab colours (right-click a tab) and the "keep terminals running" setting. */
 .ide-term-tab.has-color { box-shadow: inset 0 -2px 0 var(--ide-term-tab-color); }
-.ide-term-tab.has-color > span:first-child::before { content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 6px; background: var(--ide-term-tab-color); vertical-align: 1px; }
+.ide-term-tab.has-color > span:first-child::before { content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-inline-end: 6px; background: var(--ide-term-tab-color); vertical-align: 1px; }
 .ide-term-tab-menu { position: fixed; z-index: 1000; min-width: 180px; padding: 6px; border-radius: 10px; background: var(--bg-200); border: 1px solid var(--border-strong); box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35); display: flex; flex-direction: column; gap: 4px; }
-.ide-term-tab-menu > button { text-align: left; padding: 6px 10px; border: 0; border-radius: 7px; background: transparent; color: var(--text-100); font-size: 12.5px; cursor: pointer; }
+.ide-term-tab-menu > button { text-align: start; padding: 6px 10px; border: 0; border-radius: 7px; background: transparent; color: var(--text-100); font-size: 12.5px; cursor: pointer; }
 .ide-term-tab-menu > button:hover { background: var(--accent-soft); }
 .ide-term-swatches { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 4px 4px; }
 .ide-term-swatch { width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--border-strong); padding: 0; cursor: pointer; }

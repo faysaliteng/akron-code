@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { GitAccountsPanel, useGitAccounts } from '../components/GitAccounts.jsx';
+import { isComposingEvent } from '../utils/imeGuard.js';
 
 // Clone Repository (Explorer, Source Control): paste any git URL (GitHub,
 // GitLab, Gitea, self-hosted…) or owner/repo, or pick one of your repositories, choose where it goes,
@@ -63,7 +64,7 @@ export function CloneDialog({ open, onClose, onCloned, Icon }) {
           <button type="button" className="ide-icon-btn" title="Close" onClick={onClose} disabled={busy}>{Icon ? <Icon name="X" size={13} /> : '×'}</button>
         </div>
         <div className="clone-row">
-          <input aria-label="Repository URL or path" autoFocus value={url} placeholder="https://host/owner/repo.git, git@host:owner/repo, owner/repo (GitHub) or a local path" onChange={(e) => setUrl(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') clone(); if (e.key === 'Escape' && !busy) onClose(); }} spellCheck={false} />
+          <input aria-label="Repository URL or path" autoFocus value={url} placeholder="https://host/owner/repo.git, git@host:owner/repo, owner/repo (GitHub) or a local path" onChange={(e) => setUrl(e.target.value)} onKeyDown={(e) => { if (isComposingEvent(e)) return; if (e.key === 'Enter') clone(); if (e.key === 'Escape' && !busy) onClose(); }} spellCheck={false} />
           <button type="button" className="ide-primary-btn" disabled={!url.trim() || busy} onClick={() => clone()}>{busy ? 'Cloning…' : 'Clone'}</button>
         </div>
         <div className="clone-dest">

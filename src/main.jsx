@@ -29,6 +29,16 @@ import { markFirstMeaningfulPaint } from './utils/perfMarks.js'; // Phase 2 perf
 import { startKeybindings } from './ide/keybindings.js';
 import { installRendererErrorReporting } from './utils/rendererErrorReport.js';
 import { ErrorBoundary } from './components/common/ErrorBoundary.jsx';
+import { setUiLocale } from './i18n-dom.js';
+
+// Hunt 57 item 13: the language dictionary used to load only from App's first effect, after the first paint,
+// so a non-English UI flashed English on every start. The saved locale is read here and the dictionary
+// fetch starts before React mounts; App's own setUiLocale(settings.locale) then finds it loaded (same code).
+try {
+  const saved = JSON.parse(localStorage.getItem('autobot:settings') || 'null');
+  const code = saved && typeof saved.locale === 'string' ? saved.locale : '';
+  if (code && code !== 'en') setUiLocale(code);
+} catch (_) {}
 
 // 1.8.1: unhandled errors and rejections in this window → opt-in crash reports (main validates and scrubs).
 try { installRendererErrorReporting(window); } catch (_) {}

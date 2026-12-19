@@ -34,6 +34,7 @@ function ConvModelLogos({ models }) {
 }
 import { GROUP_BY, SORT_BY, STATUSES, DEFAULT_VIEW, loadView, saveView, isDefaultView, visibleConvs, groupFlat, sortConvs, nestTargets, MENU_KEYS, moveSection, loadFolded, saveFolded, envChoices } from './sidebarView.js';
 import { switchEnvironmentTo, envIcon } from '../../utils/envSwitch.js';
+import { isComposingEvent } from '../../utils/imeGuard.js';
 
 const STATUS_TITLE = {
   interrupted: 'Interrupted: Akron closed while this reply was being written — open it and press Retry',
@@ -513,6 +514,7 @@ export function ProjectsSidebar({
                       onChange={(e) => setRenameDraft(e.target.value)}
                       onKeyDown={(e) => {
                         e.stopPropagation();
+                        if (isComposingEvent(e)) return;
                         if (e.key === 'Enter') { e.preventDefault(); commitRename(c.id); }
                         else if (e.key === 'Escape') { e.preventDefault(); setRenamingConvId(null); setRenameDraft(''); }
                       }}
@@ -861,7 +863,7 @@ export function ProjectsSidebar({
               >
                 {grp.status ? <span className={'conv-st ' + (grp.status === 'blocked' ? 'blocked' : grp.status === 'other' ? 'interrupted' : grp.status === 'working' ? 'working' : grp.status)} aria-hidden="true" />
                   : <Icon name={grp.userFolder ? (isCollapsed ? 'FolderFilled' : 'FolderOpenFilled') : grp.branch ? 'GitBranch' : grp.flat ? 'Chat' : (grp.pinned ? 'FolderFilled' : 'Folder')} size={13} />}
-                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{grp.label}</span>
+                <span data-no-i18n style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{grp.label}</span>
                 {(grp.userFolder || grp.flat) && <span className="recents-count">{grp.convs.length}</span>}
                 <div className="proj-group-actions" onClick={(e) => e.stopPropagation()}>
                   {grp.userFolder && (

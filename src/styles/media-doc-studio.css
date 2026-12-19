@@ -159,8 +159,8 @@
 .media-doc-table td {
   padding: 4px 8px;
   border-bottom: 1px solid var(--border);
-  border-right: 1px solid var(--border);
-  text-align: left;
+  border-inline-end: 1px solid var(--border);
+  text-align: start;
   white-space: nowrap;
 }
 
@@ -543,7 +543,7 @@
   color: var(--text-000, var(--text));
   font-size: 12px;
   cursor: pointer;
-  text-align: left;
+  text-align: start;
 }
 
 .media-model-trigger:hover {
@@ -561,7 +561,7 @@
 .media-model-menu {
   position: absolute;
   top: calc(100% + 4px);
-  left: 0;
+  inset-inline-start: 0;
   z-index: 90;
   min-width: 100%;
   width: max-content;
@@ -996,7 +996,7 @@
   display: flex;
   align-items: flex-start;
   gap: 9px;
-  text-align: left;
+  text-align: start;
   padding: 8px 10px;
   border-radius: 8px;
   border: 1px solid var(--border);
@@ -1189,7 +1189,7 @@
 
 .cust-search-ico {
   position: absolute;
-  left: 12px;
+  inset-inline-start: 12px;
   color: var(--text-400, var(--muted));
   pointer-events: none;
 }
@@ -1211,7 +1211,7 @@
 
 .cust-search-clear {
   position: absolute;
-  right: 8px;
+  inset-inline-end: 8px;
 }
 
 .cust-hero {

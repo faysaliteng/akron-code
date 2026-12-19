@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { shortcutLabels } from './shortcuts';
+import { isComposingEvent } from '../utils/imeGuard.js';
 
 function flattenTree(nodes, out = []) {
   for (const n of nodes || []) {
@@ -42,6 +43,11 @@ export function QuickOpenModal({
   );
   const [sel, setSel] = useState(0);
   const inputRef = useRef(null);
+  const selRef = useRef(null); // the selected row: ArrowDown past the visible rows scrolls it into view (hunt 57 item 11)
+  useEffect(() => {
+    const el = selRef.current;
+    if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'nearest' });
+  }, [sel]);
   const sc = shortcutLabels();
 
   useEffect(() => {
@@ -125,6 +131,7 @@ export function QuickOpenModal({
           onChange={(e) => setQuery(e.target.value)}
           placeholder={`Search files (${sc.quickOpen}), type > for commands, @ for symbols, : for a line…`}
           onKeyDown={(e) => {
+            if (isComposingEvent(e)) return; // an IME is composing: Enter picks a candidate, arrows move in it
             if (e.key === 'Escape') { e.preventDefault(); onClose && onClose(); }
             if (e.key === 'ArrowDown') { e.preventDefault(); setSel((i) => Math.min(i + 1, items.length - 1)); }
             if (e.key === 'ArrowUp') { e.preventDefault(); setSel((i) => Math.max(i - 1, 0)); }
@@ -153,6 +160,8 @@ export function QuickOpenModal({
               }
               type="button"
               className={'ide-quickopen-row' + (idx === sel ? ' on' : '') + (it.disabled ? ' disabled' : '')}
+              ref={idx === sel ? selRef : undefined}
+              data-no-i18n={effectiveMode === 'files' || effectiveMode === 'symbols' ? '' : undefined}
               onMouseEnter={() => setSel(idx)}
               onClick={() => pick(it)}
             >

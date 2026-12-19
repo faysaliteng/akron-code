@@ -33,16 +33,16 @@
   animation: wt-spin .9s linear infinite; box-sizing: border-box; display: inline-block;
 }
 @keyframes wt-spin { to { transform: rotate(360deg); } }
-.wt-new { margin-left: auto; opacity: 0; transition: opacity .12s; }
+.wt-new { margin-inline-start: auto; opacity: 0; transition: opacity .12s; }
 .wt-card-head:hover .wt-new, .wt-new:focus-visible { opacity: 1; }
-.wt-card-head .recents-count { margin-left: auto; }
+.wt-card-head .recents-count { margin-inline-start: auto; }
 .wt-folder {
   padding: 0 6px 2px 24px; margin-top: -2px; font-size: 10.5px; color: var(--text-400);
   font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.wt-card-rows { margin: 0 0 2px 11px; padding-left: 4px; border-left: 1px solid var(--border); }
-.wt-card-rows .proj-conv-row { margin-left: 0; }
+.wt-card-rows { margin: 0 0 2px 11px; padding-inline-start: 4px; border-inline-start: 1px solid var(--border); }
+.wt-card-rows .proj-conv-row { margin-inline-start: 0; }
 
 /* Agent rows: the model's logo before the title, the short model name after it. A chat that used
    several vendors shows one logo each, overlapping a little (owner, 3 Dec). */
@@ -51,12 +51,12 @@
 .proj-conv-row .conv-logo-stack.multi .conv-logo {
   border-radius: 50%; background: var(--bg-100); box-shadow: 0 0 0 1.5px var(--bg-100); opacity: 1;
 }
-.proj-conv-row .conv-logo-stack.multi .conv-logo + .conv-logo { margin-left: -6px; }
+.proj-conv-row .conv-logo-stack.multi .conv-logo + .conv-logo { margin-inline-start: -6px; }
 /* The title keeps its room: the short model name gives way first. */
 /* Hand test 5 Dec (round 140): two chats in one card read "In on…" each; the title takes its own width
    and the short model name shrinks first. */
 .proj-conv-row .conv-title { flex: 1 1 auto; min-width: 44px; }
-.proj-conv-row .conv-logo-more { margin-left: 2px; font-size: 9px; color: var(--text-400); font-variant-numeric: tabular-nums; }
+.proj-conv-row .conv-logo-more { margin-inline-start: 2px; font-size: 9px; color: var(--text-400); font-variant-numeric: tabular-nums; }
 .proj-conv-row .conv-model {
   flex: 0 1000 auto; min-width: 22px; max-width: 78px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; color: var(--text-400);
@@ -88,7 +88,7 @@ button.sb-meter:hover, button.sb-item:hover { background: var(--bg-200); color: 
 
 /* ---------- Agent cards in the corner ---------- */
 .agent-cards {
-  position: fixed; right: 14px; bottom: 34px; z-index: 70; width: 300px; max-width: calc(100vw - 28px);
+  position: fixed; inset-inline-end: 14px; bottom: 34px; z-index: 70; width: 300px; max-width: calc(100vw - 28px);
   display: flex; flex-direction: column; gap: 8px; pointer-events: none;
 }
 .agent-card {
@@ -100,7 +100,7 @@ button.sb-meter:hover, button.sb-item:hover { background: var(--bg-200); color: 
 @media (prefers-reduced-motion: reduce) { .agent-card { animation: none; } }
 .agent-card-main {
   flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 10px; padding: 10px 6px 10px 12px;
-  background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: 10px 0 0 10px;
+  background: none; border: 0; color: inherit; font: inherit; text-align: start; cursor: pointer; border-radius: 10px 0 0 10px;
 }
 .agent-card-main:hover { background: var(--bg-200); }
 .agent-card-icon { flex: 0 0 auto; margin-top: 1px; color: var(--accent); }
@@ -117,7 +117,7 @@ button.sb-meter:hover, button.sb-item:hover { background: var(--bg-200); color: 
 }
 .agent-card-x {
   flex: 0 0 auto; width: 26px; display: flex; align-items: flex-start; justify-content: center; padding-top: 11px;
-  background: none; border: 0; border-left: 1px solid var(--border); color: var(--text-400); cursor: pointer; border-radius: 0 10px 10px 0;
+  background: none; border: 0; border-inline-start: 1px solid var(--border); color: var(--text-400); cursor: pointer; border-radius: 0 10px 10px 0;
 }
 .agent-card-x:hover { color: var(--text-100); background: var(--bg-200); }
 
@@ -131,25 +131,25 @@ button.sb-meter:hover, button.sb-item:hover { background: var(--bg-200); color: 
 
 /* ---------- Item 54: sidebar menus like the Claude desktop app ----------
    Menus are fixed to the window so the scrolling list never clips them. */
-.conv-menu-pop.fixed { position: fixed; right: auto; min-width: 236px; z-index: 400; }
+.conv-menu-pop.fixed { position: fixed; inset-inline-end: auto; min-width: 236px; z-index: 400; }
 .conv-menu-pop.fixed.nest { width: 300px; }
 .conv-menu-pop button[disabled] { opacity: .45; cursor: default; }
 .conv-menu-pop button[disabled]:hover { background: none; }
-.conv-menu-key { margin-left: auto; min-width: 16px; padding: 0 4px; border: 1px solid var(--border); border-radius: 4px; font: 10px/15px inherit; font-family: inherit; color: var(--text-400); text-align: center; background: none; }
-.conv-menu-pop button > .icon:last-child:not(:first-child) { margin-left: auto; color: var(--text-400); }
-.conv-menu-grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
-.conv-menu-hint { margin-left: 8px; font-style: normal; font-size: 11px; color: var(--text-400); white-space: nowrap; }
+.conv-menu-key { margin-inline-start: auto; min-width: 16px; padding: 0 4px; border: 1px solid var(--border); border-radius: 4px; font: 10px/15px inherit; font-family: inherit; color: var(--text-400); text-align: center; background: none; }
+.conv-menu-pop button > .icon:last-child:not(:first-child) { margin-inline-start: auto; color: var(--text-400); }
+.conv-menu-grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: start; }
+.conv-menu-hint { margin-inline-start: 8px; font-style: normal; font-size: 11px; color: var(--text-400); white-space: nowrap; }
 .conv-menu-tick { width: 14px; flex: 0 0 14px; display: inline-flex; color: var(--accent-text); }
 .conv-menu-back { color: var(--text-300) !important; }
 .conv-menu-search { width: calc(100% - 8px); margin: 2px 4px 6px; padding: 6px 9px; border: 1px solid var(--border-strong); border-radius: 7px; background: var(--bg-300); color: var(--text-000); font: inherit; font-size: 12.5px; outline: none; }
 .conv-menu-search:focus { border-color: var(--accent); }
 .view-menu { overflow: visible !important; }
 .view-menu > button.on { background: var(--accent-soft); color: var(--text-000); }
-.view-menu .view-sub { position: absolute; left: calc(100% + 4px); top: 4px; min-width: 190px; }
+.view-menu .view-sub { position: absolute; inset-inline-start: calc(100% + 4px); top: 4px; min-width: 190px; }
 .view-menu .view-sub.sub-sort { top: 36px; }
 .view-menu .view-sub.sub-show { top: 68px; }
 .recents-view.changed { position: relative; }
-.recents-view.changed::after { content: ""; position: absolute; top: 2px; right: 2px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+.recents-view.changed::after { content: ""; position: absolute; top: 2px; inset-inline-end: 2px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
 .conv-unread { width: 7px; height: 7px; flex: 0 0 auto; border-radius: 50%; background: #3b82f6; }
 .conv-title.unread { font-weight: 650; color: var(--text-000); }
 .conv-archived { flex: 0 0 auto; font-size: 9.5px; text-transform: uppercase; letter-spacing: .04em; color: var(--text-400); }
@@ -167,8 +167,8 @@ button.sb-meter:hover, button.sb-item:hover { background: var(--bg-200); color: 
 .mkt-tab.on { border-color: var(--accent); }
 .mkt-tab > button { background: none; border: 0; color: var(--text-200); font: inherit; font-size: 13px; padding: 5px 10px; cursor: pointer; }
 .mkt-tab.on > button:first-child { color: var(--text-000); }
-.mkt-tab em { font-style: normal; font-size: 11px; color: var(--text-400); margin-left: 4px; }
-.mkt-tab .mkt-mini { padding: 5px 8px; border-left: 1px solid var(--border); color: var(--text-400); }
+.mkt-tab em { font-style: normal; font-size: 11px; color: var(--text-400); margin-inline-start: 4px; }
+.mkt-tab .mkt-mini { padding: 5px 8px; border-inline-start: 1px solid var(--border); color: var(--text-400); }
 .mkt-tab .mkt-mini:hover { color: var(--text-000); background: var(--bg-200); }
 .mkt-more { margin-top: 10px; }
 
@@ -216,7 +216,7 @@ button.sb-meter:hover, button.sb-item:hover { background: var(--bg-200); color: 
 .prj-hidden { margin-top: 16px; display: flex; flex-direction: column; gap: 8px; }
 .prj-legacy { margin-top: 22px; }
 .prj-legacy summary { cursor: pointer; color: var(--text-300); font-size: 13px; }
-.proj-hidden-link { margin: 6px 10px 2px; background: none; border: 0; padding: 4px 2px; color: var(--text-400); font: inherit; font-size: 12px; cursor: pointer; text-align: left; }
+.proj-hidden-link { margin: 6px 10px 2px; background: none; border: 0; padding: 4px 2px; color: var(--text-400); font: inherit; font-size: 12px; cursor: pointer; text-align: start; }
 .proj-hidden-link:hover { color: var(--text-100); }
 @media (max-width: 720px) { .prj-settings { grid-template-columns: minmax(0, 1fr); } .prj-main { flex-wrap: wrap; } }
 /* Item 66: Teammates page */
@@ -233,10 +233,10 @@ button.sb-meter:hover, button.sb-item:hover { background: var(--bg-200); color: 
 .tm-avatar .tmb-stroke { fill: none; stroke: var(--tmb-ink); stroke-width: 1.8; stroke-linecap: round; }
 .tm-avatar .tmb-face-line { fill: none; stroke: var(--tmb-face); stroke-width: 0.9; }
 .tm-avatar-wrap { position: relative; display: inline-grid; flex: none; }
-.tm-avatar-roll { position: absolute; right: -6px; bottom: -6px; width: 20px; height: 20px; display: grid; place-items: center; padding: 0; border-radius: 999px; border: 1px solid var(--border-strong); background: var(--bg-100); color: var(--text-200); cursor: pointer; opacity: 0; transition: opacity .12s; }
+.tm-avatar-roll { position: absolute; inset-inline-end: -6px; bottom: -6px; width: 20px; height: 20px; display: grid; place-items: center; padding: 0; border-radius: 999px; border: 1px solid var(--border-strong); background: var(--bg-100); color: var(--text-200); cursor: pointer; opacity: 0; transition: opacity .12s; }
 .tm-avatar-wrap:hover .tm-avatar-roll, .tm-avatar-roll:focus-visible { opacity: 1; }
 .tm-avatar-roll:hover { color: var(--text-000); border-color: var(--accent); }
-.conv-toolbar-title .tm-avatar { margin-right: 6px; }
+.conv-toolbar-title .tm-avatar { margin-inline-end: 6px; }
 .tm-role { font-size: 12.5px; color: var(--text-300); margin: 2px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tm-row.paused { opacity: .75; }
 .tm-chips { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -247,7 +247,7 @@ button.sb-meter:hover, button.sb-item:hover { background: var(--bg-200); color: 
    squeezed their text away; the buttons now wrap under the text when space is short. */
 .prj-main { flex-wrap: wrap; }
 .prj-text { flex: 1 1 220px; }
-.prj-actions { margin-left: auto; }
+.prj-actions { margin-inline-start: auto; }
 
 /* ---------- Roadmap Phase 11: plugin ratings and reviews (PluginReviews.jsx) ---------- */
 .prv-stars { display: inline-flex; gap: 1px; line-height: 1; letter-spacing: 0; }
@@ -269,7 +269,7 @@ button.sb-meter:hover, button.sb-item:hover { background: var(--bg-200); color: 
 .prv-form { display: flex; flex-direction: column; gap: 8px; }
 .prv-text { resize: vertical; min-height: 60px; }
 .prv-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
-.prv-actions .prv-count { margin-right: auto; }
+.prv-actions .prv-count { margin-inline-end: auto; }
 .prv-picker { display: inline-flex; gap: 2px; }
 .prv-pick { background: none; border: 0; padding: 0 2px; font-size: 20px; line-height: 1; color: var(--border-strong); cursor: pointer; }
 .prv-pick.full { color: #f5b301; }

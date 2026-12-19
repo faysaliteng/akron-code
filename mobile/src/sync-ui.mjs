@@ -4,7 +4,7 @@
 // chats your devices synced to your own Akron Server, end-to-end encrypted, so they can be read when
 // the computer is off. Read only. It sits over the page (inside <main>, so the app lock hides it too)
 // and uses the page's own colours and controls (remote.css).
-import { createPhoneSync } from './sync-client.mjs';
+import { createPhoneSync, parseInvitation } from './sync-client.mjs';
 
 const CSS = `
 .sync-view { position: fixed; inset: 0; z-index: 8; background: var(--bg); color: var(--fg); display: flex; flex-direction: column; }
@@ -31,6 +31,13 @@ function ago(ts) {
   return new Date(Number(ts)).toLocaleDateString();
 }
 const host = (url) => { try { return new URL(url).host; } catch (_) { return String(url || ''); } };
+/** The server a sync invitation points at (its host), or '' when the text is not an invitation. Pure. */
+export function inviteHost(text) {
+  try { return host(parseInvitation(text).url); } catch (_) { return ''; }
+}
+/** Hunt 57 (14): the question asked before a scanned invitation is used; a QR code can come from anywhere. */
+// (Plain text for confirm(), not markup: built without a template so the markup-escaping check stays strict.)
+export const joinQuestion = (h) => 'Join encrypted chat sync with ' + h + '?\n\nOnly continue if you just made this invitation on your own computer. This phone will read the chats synced to that server.';
 
 /** Native HTTP (no CORS: the Akron Server sends no CORS headers), with fetch as the browser fallback. */
 export function makeHttp(CapacitorHttp) {
@@ -52,7 +59,7 @@ export function makeHttp(CapacitorHttp) {
 }
 
 /** Put the screen and its menu entry on the page. `native` is window.AkronNative (store, scan). */
-export function installSync({ native, CapacitorHttp, doc = document, storage = (typeof localStorage !== 'undefined' ? localStorage : null) } = {}) {
+export function installSync({ native, CapacitorHttp, doc = document, storage = (typeof localStorage !== 'undefined' ? localStorage : null), ask = (q) => confirm(q) } = {}) {
   const sync = createPhoneSync({
     http: makeHttp(CapacitorHttp),
     secure: native.store,
@@ -122,7 +129,15 @@ export function installSync({ native, CapacitorHttp, doc = document, storage = (
     $('syncJoinForm').onsubmit = (ev) => { ev.preventDefault(); join($('syncInv').value); };
     if ($('syncScan')) {
       $('syncScan').onclick = async () => {
-        try { const v = await native.scan(); if (v) { $('syncInv').value = v; join(v); } } catch (e) { $('syncErr').textContent = String((e && e.message) || e); $('syncErr').hidden = false; }
+        try {
+          const v = await native.scan();
+          if (!v) return;
+          // Hunt 57 (14): a scanned code is shown and confirmed before anything is sent to the server it names.
+          const h = inviteHost(v);
+          if (!h) { $('syncErr').textContent = 'That code is not a sync invitation.'; $('syncErr').hidden = false; return; }
+          if (!ask(joinQuestion(h))) return;
+          $('syncInv').value = v; join(v);
+        } catch (e) { $('syncErr').textContent = String((e && e.message) || e); $('syncErr').hidden = false; }
       };
     }
   }

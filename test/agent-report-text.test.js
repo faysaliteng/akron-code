@@ -55,7 +55,7 @@ test('93 F1, F2: a helper\'s report wraps and is drawn as Markdown; command outp
   assert.strictEqual(isHelperCall('Task'), true);
   assert.strictEqual(isHelperCall('Bash'), false);
   const views = read('src', 'components', 'chat', 'WorkspaceViews.jsx');
-  assert.match(views, /\? <div className="tool-result is-report md" dangerouslySetInnerHTML=\{\{ __html: renderMarkdown\(clipText\(out, 6000\)\) \}\} \/>/);
+  assert.match(views, /\? <MarkdownBlock className="tool-result is-report md" text=\{clipText\(out, 6000\)\} \/>/); // hunt 57 item 8: rendered once per text
   assert.match(views, /: <pre className="tool-result">\{clipText\(out, 6000\)\}<\/pre>\) : null\}/);
   const helpers = read('src', 'utils', 'appHelpers.jsx');
   assert.match(helpers, /export function renderMarkdown[\s\S]{0,1200}?return (?:restoreMathSafe\()?DOMPurify\.sanitize\(/, 'the Markdown is sanitized');

@@ -20,6 +20,10 @@ const COMPACT_MARGIN = 12;
 // Akron forward and the next click only re-activated the target app.
 const COMPACT_RESTORE_MS = 60000;
 const SPLIT_MIN = { width: 480, height: 500 };
+// Hunt 57: the most windows "Open in new window" may have open at once, and the keep-awake key limits.
+const MAX_WINDOWS = 24;
+const KEEP_AWAKE_KEY_MAX = 200;
+const KEEP_AWAKE_KEYS_MAX = 256;
 
 function sendMode(win, mode) {
   try { if (win && !win.isDestroyed()) win.webContents.send('autobot:windowMode', mode); } catch (_) {}
@@ -47,6 +51,15 @@ function compactRect(wa) {
 
 function register({ ipcMain, BrowserWindow, screen, createWindow, mainWindow, hud }) {
   const minSizeOf = new WeakMap();
+  // Hunt 57: only the app's own window opens windows, and never more than MAX_WINDOWS at once (a page script
+  // in a loop used to open windows until the machine ran out of memory).
+  const trusted = (e) => { try { return require('./window-security').isTrustedRendererEvent(e); } catch (_) { return false; } };
+  const openWindowCount = () => { try { return BrowserWindow.getAllWindows().filter((w) => !w.isDestroyed()).length; } catch (_) { return 0; } };
+  const canOpenWindow = (e) => {
+    if (!trusted(e)) return { ok: false, error: 'Untrusted renderer origin' };
+    if (openWindowCount() >= MAX_WINDOWS) return { ok: false, error: `Too many open windows (${MAX_WINDOWS}). Close one first.` };
+    return null;
+  };
 
   const partnerOf = new WeakMap(); // split halves point at each other
 
@@ -111,6 +124,8 @@ function register({ ipcMain, BrowserWindow, screen, createWindow, mainWindow, hu
   // Item 54 (b): "Open in new window" from a chat's menu in the sidebar: a normal Akron window
   // (its own size and place, its own sidebar) showing that chat.
   ipcMain.handle('autobot:openChatWindow', (e, convId) => {
+    const refused = canOpenWindow(e);
+    if (refused) return refused;
     const id = String(convId || '').slice(0, 200);
     const other = createWindow();
     other.webContents.once('did-finish-load', () => {
@@ -121,9 +136,11 @@ function register({ ipcMain, BrowserWindow, screen, createWindow, mainWindow, hu
   // "Open in new window" from a side pane: a normal Akron window showing that
   // pane full size for the same conversation.
   ipcMain.handle('autobot:openPaneWindow', (e, payload) => {
+    const refused = canOpenWindow(e);
+    if (refused) return refused;
     const p = payload || {};
     const pane = String(p.pane || '').replace(/[^a-z0-9_-]/gi, '').slice(0, 24);
-    const convId = String(p.convId || '');
+    const convId = String(p.convId || '').slice(0, 200);
     const other = createWindow();
     other.webContents.once('did-finish-load', () => {
       if (convId) { try { other.webContents.send('autobot:event', { type: 'deeplink', url: 'akron://chat/' + encodeURIComponent(convId) }); } catch (_) {} }
@@ -210,19 +227,43 @@ function register({ ipcMain, BrowserWindow, screen, createWindow, mainWindow, hu
   // ---------------------------------------------------- keep awake per session
   // Chat ⋮ → "Keep computer awake" (this session): block system sleep while a
   // session with the toggle on is running. Independent of the global setting.
-  const awakeFor = new Set();
+  // Hunt 57: keys are kept per window (webContents id) and dropped when that window reloads, navigates or is
+  // destroyed. Before, a key was cleared only by an explicit "off", so a reload or renderer crash with the
+  // toggle on kept the computer awake for the rest of the app's life. Keys are capped in length and count.
+  const awakeFor = new Map(); // webContents id -> Set<key>
+  const hooked = new WeakSet();
   let blockerId = null;
+  const awakeCount = () => { let n = 0; for (const s of awakeFor.values()) n += s.size; return n; };
   const syncBlocker = () => {
     try {
       const { powerSaveBlocker } = require('electron');
-      if (awakeFor.size && blockerId == null) blockerId = powerSaveBlocker.start('prevent-app-suspension');
-      if (!awakeFor.size && blockerId != null) { powerSaveBlocker.stop(blockerId); blockerId = null; }
+      const n = awakeCount();
+      if (n && blockerId == null) blockerId = powerSaveBlocker.start('prevent-app-suspension');
+      if (!n && blockerId != null) { powerSaveBlocker.stop(blockerId); blockerId = null; }
     } catch (_) {}
   };
-  ipcMain.handle('autobot:keepAwakeFor', (_e, key, on) => {
-    const k = String(key || '');
+  const forgetSender = (sid) => { if (awakeFor.delete(sid)) syncBlocker(); };
+  ipcMain.handle('autobot:keepAwakeFor', (e, key, on) => {
+    const k = String(key || '').slice(0, KEEP_AWAKE_KEY_MAX);
     if (!k) return { ok: false };
-    if (on) awakeFor.add(k); else awakeFor.delete(k);
+    const sender = e && e.sender;
+    const sid = sender && sender.id != null ? sender.id : 0;
+    let keys = awakeFor.get(sid);
+    if (on) {
+      if (!keys) { keys = new Set(); awakeFor.set(sid, keys); }
+      if (!keys.has(k) && keys.size >= KEEP_AWAKE_KEYS_MAX) return { ok: false, error: 'Too many sessions kept awake.' };
+      keys.add(k);
+      if (sender && typeof sender.once === 'function' && !hooked.has(sender)) {
+        hooked.add(sender);
+        try {
+          sender.once('destroyed', () => forgetSender(sid));
+          if (typeof sender.on === 'function') sender.on('did-start-loading', () => forgetSender(sid));
+        } catch (_) {}
+      }
+    } else if (keys) {
+      keys.delete(k);
+      if (!keys.size) awakeFor.delete(sid);
+    }
     syncBlocker();
     return { ok: true, active: blockerId != null };
   });
@@ -230,4 +271,4 @@ function register({ ipcMain, BrowserWindow, screen, createWindow, mainWindow, hu
   return { openSplit, enterCompact, exitCompact };
 }
 
-module.exports = { register, splitRects, compactRect, COMPACT_RESTORE_MS };
+module.exports = { register, splitRects, compactRect, COMPACT_RESTORE_MS, MAX_WINDOWS, KEEP_AWAKE_KEY_MAX, KEEP_AWAKE_KEYS_MAX };

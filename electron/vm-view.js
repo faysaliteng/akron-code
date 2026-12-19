@@ -91,22 +91,61 @@ function agentRequest(port, payload, { timeoutMs = 5000 } = {}) {
   });
 }
 
-/** VMs Akron Desktop is running, from its /tmp/akron-vm-<id>/endpoints.json files. */
+/**
+ * Hunt 57: where Akron Desktop's akron-vm-<id>/endpoints.json folders are looked for when no folder is given:
+ * AKRON_DESKTOP_ENDPOINTS_DIR, else the system temp folder (os.tmpdir()) and, on POSIX, /tmp as well (the
+ * old hard-coded value, which Akron Desktop uses on macOS; os.tmpdir() is the per-user folder there).
+ */
+function endpointDirs() {
+  if (process.env.AKRON_DESKTOP_ENDPOINTS_DIR) return [process.env.AKRON_DESKTOP_ENDPOINTS_DIR];
+  const dirs = [os.tmpdir()];
+  if (process.platform !== 'win32') dirs.push('/tmp');
+  const seen = new Set();
+  return dirs.filter((d) => {
+    let key = d;
+    try { key = fs.realpathSync(d); } catch (_) {}
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+const VM_ID_RE = /^[0-9A-Za-z][0-9A-Za-z._-]{0,63}$/;
+/** A VM id as Akron Desktop writes it (hex and dashes); anything else is treated as "no id". */
+function sanitizeVmID(vmID) {
+  const s = String(vmID == null ? '' : vmID).trim();
+  return VM_ID_RE.test(s) ? s : '';
+}
+
+/** Put `value` under `key` as the newest entry of `map`, dropping the oldest beyond `max` (a small LRU). */
+function lruSet(map, key, value, max) {
+  map.delete(key);
+  map.set(key, value);
+  while (map.size > max) map.delete(map.keys().next().value);
+}
+
+/** VMs Akron Desktop is running, from its akron-vm-<id>/endpoints.json files (one folder, a list, or endpointDirs()). */
 function discoverEndpoints(dir) {
-  const root = dir || process.env.AKRON_DESKTOP_ENDPOINTS_DIR || '/tmp';
+  const roots = Array.isArray(dir) ? dir.filter(Boolean) : (dir ? [dir] : endpointDirs());
   const out = [];
-  let names = [];
-  try { names = fs.readdirSync(root).filter((n) => /^akron-vm-[0-9a-f]+$/i.test(n)); } catch (_) { return out; }
-  for (const n of names) {
-    try {
-      const ep = JSON.parse(fs.readFileSync(path.join(root, n, 'endpoints.json'), 'utf8'));
-      const port = Number(ep.agentExecTCPPort);
-      if (!Number.isInteger(port) || port <= 0) continue;
-      let alive = true;
-      if (Number(ep.pid) > 0) { try { process.kill(Number(ep.pid), 0); } catch (e) { alive = e.code === 'EPERM'; } }
-      if (!alive) continue;
-      out.push({ vmID: String(ep.vmID || n.slice(9)), port, displayWidth: ep.displayWidth || 0, displayHeight: ep.displayHeight || 0 });
-    } catch (_) {}
+  const seenVm = new Set();
+  for (const root of roots) {
+    let names = [];
+    try { names = fs.readdirSync(root).filter((n) => /^akron-vm-[0-9a-f]+$/i.test(n)); } catch (_) { continue; }
+    for (const n of names) {
+      try {
+        const ep = JSON.parse(fs.readFileSync(path.join(root, n, 'endpoints.json'), 'utf8'));
+        const port = Number(ep.agentExecTCPPort);
+        if (!Number.isInteger(port) || port <= 0 || port > 65535) continue;
+        let alive = true;
+        if (Number(ep.pid) > 0) { try { process.kill(Number(ep.pid), 0); } catch (e) { alive = e.code === 'EPERM'; } }
+        if (!alive) continue;
+        const vmID = sanitizeVmID(ep.vmID) || n.slice(9);
+        if (seenVm.has(vmID)) continue;
+        seenVm.add(vmID);
+        out.push({ vmID, port, displayWidth: ep.displayWidth || 0, displayHeight: ep.displayHeight || 0 });
+      } catch (_) {}
+    }
   }
   return out;
 }
@@ -220,6 +259,9 @@ function getMcp() {
 
 // ---------------- capability detection ----------------
 
+// Hunt 57: both caches are keyed by values the renderer chooses (port and VM id), so they are small LRUs: a
+// page script cycling through ports used to grow them without bound.
+const CACHE_MAX = 64;
 const probeCache = new Map();
 
 /**
@@ -231,14 +273,16 @@ const probeCache = new Map();
  */
 async function probe(port = DEFAULT_PORT, { timeoutMs = 2500, fresh = false, vmID = '', endpointsDir, useMcp = true } = {}) {
   const p = validPort(port);
+  vmID = sanitizeVmID(vmID);
   const cacheKey = `${p}|${vmID}`;
   const cached = probeCache.get(cacheKey);
   if (!fresh && cached && Date.now() - cached.at < 15000) return cached.result;
   const ep = discoverEndpoints(endpointsDir).find((e) => (vmID ? e.vmID === vmID : e.port === p));
+  // Hunt 57: the VM id handed to akronctl (vm_screenshot) is one Akron Desktop announced, never a renderer string.
   const result = {
     ok: false,
     port: p,
-    vmID: vmID || (ep && ep.vmID) || '',
+    vmID: (ep && ep.vmID) || '',
     reachable: false,
     agentVersion: '',
     osType: '',
@@ -281,7 +325,7 @@ async function probe(port = DEFAULT_PORT, { timeoutMs = 2500, fresh = false, vmI
   result.capabilities.liveView = !!result.source;
   result.ok = result.capabilities.liveView;
   if (!result.ok) result.error = result.notes.join(' ') || 'Live view is not available for this VM.';
-  probeCache.set(cacheKey, { at: Date.now(), result });
+  lruSet(probeCache, cacheKey, { at: Date.now(), result }, CACHE_MAX);
   return result;
 }
 
@@ -351,7 +395,7 @@ async function captureFrame(port = DEFAULT_PORT, { vmID = '', maxWidth = 640, qu
   if (!cap.capabilities.liveView) return { ok: false, unavailable: true, error: cap.error };
   const key = `${p}|${cap.vmID}`;
   const st = frameState.get(key) || { inflight: null, last: null, lastAt: 0 };
-  frameState.set(key, st);
+  lruSet(frameState, key, st, CACHE_MAX);
   if (st.inflight) return st.inflight;
   if (st.last && Date.now() - st.lastAt < MIN_FRAME_INTERVAL_MS) return { ...st.last, cached: true };
   st.inflight = (async () => {
@@ -363,7 +407,7 @@ async function captureFrame(port = DEFAULT_PORT, { vmID = '', maxWidth = 640, qu
       st.lastAt = out.at;
       return out;
     } catch (err) {
-      probeCache.delete(`${p}|${vmID}`);
+      probeCache.delete(`${p}|${sanitizeVmID(vmID)}`);
       return { ok: false, source: cap.source, code: err && err.code, blocked: err && err.code === 'AMSI_BLOCKED', error: (err && err.message) || String(err) };
     } finally {
       st.inflight = null;
@@ -391,6 +435,9 @@ module.exports = {
   AMSI_BLOCKED,
   agentRequest,
   discoverEndpoints,
+  endpointDirs,
+  sanitizeVmID,
+  CACHE_MAX,
   findAkronctl,
   probe,
   captureScript,
@@ -399,4 +446,5 @@ module.exports = {
   snapshotBeforeRisky,
   stopAll,
   _reset: stopAll,
+  _cacheSizes: () => ({ probe: probeCache.size, frame: frameState.size }),
 };

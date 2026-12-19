@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Shared only for Capacitor's camera capture from an <input type="file" capture> (BridgeWebChromeClient writes the
+     photo to getExternalFilesDir(Pictures)). Nothing else in the app shares files, so no other folder is exposed. -->
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
-    <external-path name="my_images" path="." />
-    <cache-path name="my_cache_images" path="." />
+    <external-files-path name="capture_pictures" path="Pictures/" />
 </paths>

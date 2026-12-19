@@ -268,5 +268,5 @@ test('7. CI no longer points at a publish script this repository does not have; 
     if (saved.f == null) delete process.env.AKRON_E2E_ACCOUNT_FILE; else process.env.AKRON_E2E_ACCOUNT_FILE = saved.f;
   }
   const src = fs.readFileSync(path.join(ROOT, 'e2e', 'robot', 'scenarios.mjs'), 'utf8');
-  assert.match(src, /if \(!fs\.existsSync\(credFile\)\) return ctx\.step\('skipped'/);
+  assert.match(src, /if \(!fs\.existsSync\(credFile\)\) ctx\.skip\(`no test account file/, 'a missing account file is a skip, never a passing step');
 });

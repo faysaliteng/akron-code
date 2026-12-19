@@ -3,6 +3,7 @@ import { Icon } from '../Icon.jsx';
 import { ModelLogo } from '../ModelLogo.jsx';
 import { VENDOR_MODEL, vendorOf, vendorName, compactLine, infoLine } from '../../utils/statusBar.js';
 import { setVisibleInterval, clearVisibleInterval } from '../../utils/visibilityTimers.js';
+import { fmtDate, fmtTime } from '../../utils/intl.js';
 
 // Item 37: how much of each subscription's limit is used, before you send work
 // (electron/plan-usage.js; the figures come from the official CLIs' own
@@ -10,9 +11,13 @@ import { setVisibleInterval, clearVisibleInterval } from '../../utils/visibility
 export function usageLine(w, now = Date.now()) {
   const pct = w.used == null ? '' : `${Math.round(w.used * 100)}% used`;
   const at = w.resetAtMs && w.resetAtMs > now ? new Date(w.resetAtMs) : null;
-  // A weekly reset is often days away: say the day when it is not today.
-  const day = at && at.toDateString() !== new Date(now).toDateString() ? `${at.toLocaleDateString('en-GB', { weekday: 'short' })} ` : '';
-  const when = at ? `resets ${day}${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}` : '';
+  // A weekly reset is often days away: say the day when it is not today. The day and time follow the UI's
+  // language (hunt 57 item 9: it was fixed to en-GB); test/limit-wait.test.js runs this body on its own,
+  // without the module's imports, so the formatters are reached through typeof and fall back to en-GB.
+  const weekday = (d) => (typeof fmtDate === 'function' ? fmtDate(d, { weekday: 'short' }) : d.toLocaleDateString('en-GB', { weekday: 'short' }));
+  const clock = (d) => (typeof fmtTime === 'function' ? fmtTime(d) : `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`);
+  const day = at && at.toDateString() !== new Date(now).toDateString() ? `${weekday(at)} ` : '';
+  const when = at ? `resets ${day}${clock(at)}` : '';
   const state = w.status === 'rejected' ? 'at its limit' : w.status === 'reset' ? 'reset' : '';
   return [w.name, state || pct, when].filter(Boolean).join(' · ');
 }

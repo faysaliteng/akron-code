@@ -179,21 +179,21 @@ test('5: the app\'s own notices say nothing from the chat', () => {
   }
 });
 
-test('6: an invite sends the relay auth in the protocol header; only the app falls back to ?auth=', async () => {
+test('6: an invite sends the relay auth in the protocol header; a reconnect keeps it there (never ?auth= in the URL)', async () => {
   const inv = await import(pathToFileURL(path.join(ROOT, 'mobile', 'web', 'invite.js')).href);
   const made = [];
   class FakeWS { constructor(url, protocols) { made.push({ url, protocols }); this.sent = []; setTimeout(() => this.onclose && this.onclose(), 5); } send() {} close() {} }
   const parsed = { roomId: 'c'.repeat(32), secret: Buffer.alloc(32, 3).toString('base64url') };
-  await assert.rejects(inv.redeemInvite(parsed, { WS: FakeWS, base: 'wss://relay.test', native: false }), /run out/);
-  assert.equal(made.length, 1, 'a browser never retries with the auth in the URL');
-  assert.doesNotMatch(made[0].url, /auth=/);
-  assert.equal(made[0].protocols[0], 'akron-relay.v1');
-  assert.match(made[0].protocols[1], /^auth\.[0-9a-f]{64}$/);
-  made.length = 0;
-  await assert.rejects(inv.redeemInvite(parsed, { WS: FakeWS, base: 'wss://relay.test', native: true }), /run out/);
-  assert.equal(made.length, 2, 'the app tries once more for an older relay');
-  assert.doesNotMatch(made[0].url, /auth=/);
-  assert.match(made[1].url, /&auth=[0-9a-f]{64}$/);
+  await assert.rejects(inv.redeemInvite(parsed, { WS: FakeWS, base: 'wss://relay.test' }), /run out/);
+  assert.ok(made.length >= 1 && made.length <= 2, `one attempt plus at most one reconnect, got ${made.length}`);
+  for (const m of made) {
+    assert.doesNotMatch(m.url, /auth=/, 'the pairing secret never travels in the URL');
+    assert.equal(m.protocols[0], 'akron-relay.v1');
+    assert.match(m.protocols[1], /^auth\.[0-9a-f]{64}$/);
+  }
+  const src = fs.readFileSync(path.join(ROOT, 'mobile', 'web', 'invite.js'), 'utf8');
+  const code = src.split('\n').filter((l) => !/^\s*\/\//.test(l)).map((l) => l.replace(/\/\/.*$/, '')).join('\n');
+  assert.doesNotMatch(code, /[?&]auth=/, 'invite.js has no URL-auth fallback in code (comments may explain why)');
 });
 
 test('7: a long message the computer cut is still recognised as the one already shown', () => {

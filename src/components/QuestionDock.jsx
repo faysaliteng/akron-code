@@ -135,6 +135,10 @@ export default function QuestionDock({ queue = [], onAnswer }) {
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [item && item.id, isPlan, isMulti, stepIdx, curOpts, selectedOpt, answers, planNote]);
 
+  // The plan's Markdown is made once per text (renderMarkdown takes a fresh nonce each call, so an
+  // inline call replaced the DOM on every keystroke in the note field; hunt 57 item 8).
+  const planHtml = useMemo(() => (isPlan ? renderMarkdown(item.text || '') : ''), [isPlan, item && item.text]);
+
   if (!item) return null;
 
   return (
@@ -162,7 +166,7 @@ export default function QuestionDock({ queue = [], onAnswer }) {
 
       {isPlan ? (
         <>
-          <div className="question-dock-plan-md md" dangerouslySetInnerHTML={{ __html: renderMarkdown(item.text || '') }} />
+          <div className="question-dock-plan-md md" dangerouslySetInnerHTML={{ __html: planHtml }} />
           <div className="question-dock-custom">
             <input aria-label="Optional steering note or requested changes…"
               className="question-dock-input"

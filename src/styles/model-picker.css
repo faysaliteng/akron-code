@@ -236,7 +236,7 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding-right: 2px;
+  padding-inline-end: 2px;
 }
 
 .mp-orch-top {
@@ -368,7 +368,7 @@
   background: none;
   padding: 2px 0;
   cursor: pointer;
-  text-align: left;
+  text-align: start;
   color: var(--text-000);
 }
 .mp-sub-name {
@@ -427,7 +427,7 @@
   border: 1px solid transparent;
   background: transparent;
   color: var(--text-000);
-  text-align: left;
+  text-align: start;
 }
 .mp-model-row:hover, .mp-model-row.kb-focus {
   background: rgba(255, 255, 255, 0.06);
@@ -449,7 +449,7 @@
   display: flex;
   align-items: center;
   gap: 7px;
-  text-align: left;
+  text-align: start;
 }
 .mp-model-label {
   flex: 1 1 auto;
@@ -493,7 +493,7 @@
 .mp-grid-card:hover, .mp-grid-card.kb-focus { border-color: var(--border-strong); background: var(--bg-300); }
 .mp-grid-card.on { border-color: var(--accent); background: var(--accent-soft); }
 .mp-grid-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.mp-grid-main { flex: 1 1 auto; min-width: 0; border: none; background: none; color: inherit; cursor: pointer; padding: 0; text-align: left; display: flex; flex-direction: column; gap: 4px; }
+.mp-grid-main { flex: 1 1 auto; min-width: 0; border: none; background: none; color: inherit; cursor: pointer; padding: 0; text-align: start; display: flex; flex-direction: column; gap: 4px; }
 .mp-grid-title { font-size: 12px; font-weight: 600; color: var(--text-000); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mp-grid-sub { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 

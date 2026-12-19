@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
+import { syncNativeVersions } from './version-native.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const MOBILE = path.resolve(HERE, '..');
@@ -94,5 +95,7 @@ export async function buildWww({ out = WWW } = {}) {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  // Hunt 57 (16): the native shells take their version from mobile/package.json on every build.
+  try { const v = syncNativeVersions(); console.log(`phone app ${v.version} (build ${v.versionCode})`); } catch (e) { console.error(e); process.exit(1); }
   buildWww().then((files) => console.log('www:', files.join(', '))).catch((e) => { console.error(e); process.exit(1); });
 }

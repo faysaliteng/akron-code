@@ -7,11 +7,12 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Icon } from '../Icon.jsx';
 import { ModelLogo } from '../ModelLogo.jsx';
 import { fmtCost } from '../../utils/appHelpers.jsx';
+import { fmtNumber } from '../../utils/intl.js';
 import { RANGES, rangeFor, fmtTokens, dayLabel, barScale, isEmptyHistory } from '../../utils/usageHistory.js';
 import '../../styles/usage-history.css';
 
 const api = () => (typeof window !== 'undefined' && window.autobot) || {};
-const int = (v) => Math.round(Number(v) || 0).toLocaleString();
+const int = (v) => fmtNumber(Math.round(Number(v) || 0));
 const costText = (r) => (r.costKnown === false && !(r.cost > 0) ? '—' : fmtCost(r.cost));
 
 function DayChart({ days }) {

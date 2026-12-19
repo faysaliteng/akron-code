@@ -4,9 +4,16 @@
 const fs = require('fs');
 const path = require('path');
 
+/** Hunt 57 (21): environment names that carry credentials; a test process never sees them. */
+const CREDENTIAL_ENV = /^(SSH_AUTH_SOCK|SSH_AGENT_PID|GH_TOKEN|GITHUB_TOKEN|GIT_ASKPASS|SSH_ASKPASS|NPM_TOKEN|NODE_AUTH_TOKEN|AWS_.*|.*_API_KEY|.*_TOKEN|.*_SECRET|.*_PASSWORD)$/i;
+function isCredentialEnv(name) { return CREDENTIAL_ENV.test(String(name)); }
+
 /** The environment of a sealed test process, with its folders made under `root`. */
 function sealedEnv(baseEnv, { root, realHome, keepHome = false, execPath = process.execPath } = {}) {
-  const env = { ...baseEnv, AKRON_TEST: '1', AKRON_REAL_HOME: realHome };
+  const env = { AKRON_TEST: '1', AKRON_REAL_HOME: realHome };
+  for (const [k, v] of Object.entries(baseEnv || {})) if (!isCredentialEnv(k)) env[k] = v;
+  env.AKRON_TEST = '1';
+  env.AKRON_REAL_HOME = realHome;
   // node, npm and npx next to the running node come first, so a version-manager shim that looks
   // in the real home (Volta, nvm, fnm) is never needed to find them.
   const pathKey = Object.keys(env).find((k) => k.toUpperCase() === 'PATH') || 'PATH';
@@ -50,4 +57,4 @@ function sealedEnv(baseEnv, { root, realHome, keepHome = false, execPath = proce
   return env;
 }
 
-module.exports = { sealedEnv };
+module.exports = { sealedEnv, isCredentialEnv, CREDENTIAL_ENV };

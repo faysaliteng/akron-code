@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { fmtDateTime } from '../../utils/intl.js';
 
 // Settings › System › Settings sync (electron/settings-sync.js): settings, keybindings, skills and
 // custom commands, end-to-end encrypted with a passphrase, through the user's Akron account.
@@ -19,7 +20,7 @@ const labelOf = (list, id) => ((list.find((x) => x.id === id) || {}).label || id
 
 function when(ts) {
   if (!ts) return '';
-  try { return new Date(ts).toLocaleString(); } catch (_) { return ''; }
+  try { return fmtDateTime(ts); } catch (_) { return ''; }
 }
 
 export function SettingsSyncCard({ setNotice }) {

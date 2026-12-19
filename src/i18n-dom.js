@@ -8,6 +8,8 @@
 // re-renders. Chat content, code, editors, terminals and anything the user
 // types are never touched. Switching back to English restores the originals.
 
+import { setAppLocale } from './utils/intl.js';
+
 const loaders = import.meta.glob('./locales/*.json');
 const ATTRS = ['title', 'placeholder', 'aria-label', 'alt'];
 // Never translate inside these: model/user content, code, editors, inputs.
@@ -16,11 +18,16 @@ const SKIP = [
   '.xterm', '.monaco-editor', '.cm-editor', '.ide-editor-root', '.notebook-editor', '.code-diff',
   '.side-chat-q', '.side-chat-a', '.prompt-suggestion', '.prompt-summary', '.msg-user-text',
   '.proj-conv-title', '.conv-title', '.tool-output', '.tool-args', '[data-no-i18n]', 'script', 'style',
+  // Names are never UI text (hunt 57 item 2: the folder "Projects" and a tab "Settings.jsx" turned Arabic):
+  // file tree entries, editor tabs, git rows, branch / worktree selects, remotes and worktree cards.
+  '.ide-tree-name', '.ide-tab-name', '.ide-git-file', '.ide-git-select', '.ide-git-remote', '.wt-branch', '.wt-folder',
+  '.conv-ws-leaf',
 ].join(',');
 
 let dict = null; // { english: translated } for the active language, null for English
 let observer = null;
 let locale = 'en';
+let pending = null; // the dictionary load in flight for `locale` (main.jsx starts it; App joins it)
 const textOrig = new Map(); // Text node -> { en, tr }
 const attrOrig = new Map(); // Element -> { [attr]: { en, tr } }
 
@@ -131,7 +138,11 @@ function startObserver() {
 /** Switch the whole UI to `code` ('en' restores the original English). */
 export async function setUiLocale(code) {
   const next = code || 'en';
+  // Formatters (src/utils/intl.js) and the inline plural / relative-time helpers read the same locale.
+  setAppLocale(next);
+  try { if (typeof document !== 'undefined' && document.documentElement) document.documentElement.lang = next; } catch (_) {}
   if (next === locale && (dict || next === 'en')) return;
+  if (next === locale && pending) return pending; // the same language is already loading: do not start it twice
   locale = next;
   restoreAll();
   // Drop the old dictionary right away: while the new one loads, the observer sees the restored English text and
@@ -140,13 +151,40 @@ export async function setUiLocale(code) {
   if (next === 'en') return;
   const load = loaders[`./locales/${next}.json`];
   if (!load) { dict = null; return; }
-  try {
-    const mod = await load();
-    if (locale !== next) return; // switched again meanwhile
-    dict = mod.default || mod;
-  } catch (_) { dict = null; return; }
-  startObserver();
-  walk(document.body);
+  pending = (async () => {
+    try {
+      const mod = await load();
+      if (locale !== next) return; // switched again meanwhile
+      dict = mod.default || mod;
+    } catch (_) { dict = null; return; }
+    startObserver();
+    walk(document.body);
+  })();
+  try { await pending; } finally { if (locale === next) pending = null; }
 }
 
-export const _test = { lookup: (d, s) => { dict = d; try { return lookup(s); } finally { dict = null; } } };
+/** The language the UI is in right now ('en' until setUiLocale ran). */
+export function getUiLocale() { return locale; }
+
+/**
+ * A sentence with values in it, translated: `tf('{name} is read-only. Save anyway?', { name })` looks
+ * the template up as one en.json string (so each language keeps its own word order) and then fills
+ * the `{name}` slots. Templates built with `${}` never matched the catalog (hunt 57 item 7).
+ * In English, or when a language has no entry, the English template is filled.
+ */
+export function tf(template, vars) {
+  const tpl = String(template || '');
+  const tr = dict && Object.prototype.hasOwnProperty.call(dict, tpl) && typeof dict[tpl] === 'string' && dict[tpl] ? dict[tpl] : tpl;
+  return fillTemplate(tr, vars);
+}
+
+export function fillTemplate(tpl, vars) {
+  const v = vars || {};
+  return String(tpl).replace(/\{(\w+)\}/g, (m, k) => (Object.prototype.hasOwnProperty.call(v, k) && v[k] != null ? String(v[k]) : m));
+}
+
+export const _test = {
+  lookup: (d, s) => { dict = d; try { return lookup(s); } finally { dict = null; } },
+  tf: (d, tpl, vars) => { dict = d; try { return tf(tpl, vars); } finally { dict = null; } },
+  SKIP,
+};

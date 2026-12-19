@@ -6,6 +6,7 @@ import './extensions/extensions.css';
 
 import { AkronFileIcon } from './fileIcons.jsx';
 import { isActivationKey } from '../utils/a11y.js';
+import { isComposingEvent } from '../utils/imeGuard.js';
 
 /** Explorer icon: the chosen file icon theme's (IDE › Themes), else Akron's own. */
 function EntryIcon({ node, isOpen }) {
@@ -237,6 +238,7 @@ export function FileTree({
             placeholder={modalPrompt.kind === 'rename' ? 'New name…' : (modalPrompt.kind === 'newFolder' ? 'folder-name' : 'file.js')}
             onChange={(e) => setModalPrompt((p) => ({ ...p, value: e.target.value }))}
             onKeyDown={(e) => {
+              if (isComposingEvent(e)) return;
               if (e.key === 'Enter') submitPrompt();
               if (e.key === 'Escape') setModalPrompt(null);
             }}

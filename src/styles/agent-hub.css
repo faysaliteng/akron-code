@@ -3,8 +3,8 @@
    from Akron's carbon tokens (app-1-base.css) and the workspace-tree status colours. */
 
 /* ---------- Activity inbox (57e) ---------- */
-.inbox-anchor { margin-left: 2px; }
-.inbox-drawer { right: 52px; width: 360px; }
+.inbox-anchor { margin-inline-start: 2px; }
+.inbox-drawer { inset-inline-end: 52px; width: 360px; }
 .inbox-list { padding: 4px 6px 8px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
 .inbox-section {
   margin: 8px 6px 2px; font-size: 10.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase;
@@ -14,7 +14,7 @@
 .inbox-row { display: flex; align-items: flex-start; gap: 4px; border-radius: 8px; }
 .inbox-row:hover { background: var(--bg-200); }
 .inbox-row-main {
-  flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 9px; padding: 7px 8px; text-align: left;
+  flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 9px; padding: 7px 8px; text-align: start;
   background: none; border: none; color: var(--text-100); cursor: pointer; border-radius: 8px;
 }
 .inbox-row-ico { flex: 0 0 auto; margin-top: 1px; color: var(--accent-text); }
@@ -45,7 +45,7 @@
 .jump-row { display: flex; align-items: center; gap: 6px; border-radius: var(--radius-md); }
 .jump-row.sel { background: var(--bg-200); }
 .jump-row-main {
-  flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 7px 10px; text-align: left;
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 7px 10px; text-align: start;
   background: none; border: none; color: var(--text-100); cursor: pointer; border-radius: var(--radius-md);
 }
 .jump-row-main > .icon { color: var(--text-300); flex: 0 0 auto; }
@@ -59,7 +59,7 @@
 .jump-row-sub.dim { opacity: .75; }
 .jump-kind { flex: 0 0 auto; font-size: 10.5px; color: var(--text-400); font-family: var(--micro); }
 .jump-enter { flex: 0 0 auto; font-size: 10.5px; color: var(--accent-text); }
-.jump-resume { flex: 0 0 auto; margin-right: 6px; }
+.jump-resume { flex: 0 0 auto; margin-inline-end: 6px; }
 .jump-group {
   margin: 8px 10px 2px; padding-top: 6px; border-top: 1px solid var(--border);
   font-size: 10.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--text-400); font-family: var(--micro);
@@ -70,7 +70,7 @@
 /* Search panel: past sessions with Resume (57g) */
 .search-hit-past { cursor: default; }
 .search-hit-open {
-  flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; text-align: left;
+  flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; text-align: start;
   background: none; border: none; color: inherit; cursor: pointer; padding: 0;
 }
 .search-hit-open:disabled { cursor: default; }
@@ -93,7 +93,7 @@
 
 /* ---------- Prompt-cache timer (57l) ---------- */
 .cache-chip {
-  display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 7px; margin-right: 2px;
+  display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 7px; margin-inline-end: 2px;
   border-radius: 999px; border: 1px solid var(--border); background: var(--bg-200);
   font-size: 10.5px; font-family: var(--mono); color: var(--accent-text); font-variant-numeric: tabular-nums; cursor: default;
 }
@@ -104,14 +104,14 @@
 /* ---------- Safe worktree delete / sleep (57k) ---------- */
 .wt-actions { position: relative; display: inline-flex; align-items: center; gap: 6px; }
 .wt-check {
-  position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; width: 380px; max-width: 80vw;
+  position: absolute; inset-inline-end: 0; top: calc(100% + 6px); z-index: 30; width: 380px; max-width: 80vw;
   padding: 10px 12px; border-radius: 10px; background: var(--bg-100); border: 1px solid var(--border-strong);
-  box-shadow: 0 14px 36px rgba(0, 0, 0, .45); text-align: left; white-space: normal;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, .45); text-align: start; white-space: normal;
 }
 .wt-check-head { font-size: var(--fs-footnote); font-weight: 600; color: var(--text-000); margin-bottom: 6px; word-break: break-all; }
 .wt-check-body { font-size: var(--fs-caption); color: var(--text-200); display: flex; flex-direction: column; gap: 6px; }
 .wt-check-ok { color: var(--accent-text); display: flex; gap: 6px; align-items: flex-start; }
-.wt-check-reasons { margin: 0; padding-left: 16px; color: #fbbf24; }
+.wt-check-reasons { margin: 0; padding-inline-start: 16px; color: #fbbf24; }
 .wt-check-files { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; max-height: 140px; overflow-y: auto; }
 .wt-check-files code { font-size: 11px; word-break: break-all; }
 .wt-file-kind { display: inline-block; min-width: 50px; font-size: 10px; color: var(--text-400); font-family: var(--micro); }

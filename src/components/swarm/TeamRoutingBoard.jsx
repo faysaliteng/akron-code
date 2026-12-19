@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { fmtTokens, fmtCost } from '../../utils/appHelpers.jsx';
 import './teamRouting.css';
 import { onActivateKey } from '../../utils/a11y.js';
+import { isComposingEvent } from '../../utils/imeGuard.js';
 
 const STATUS_LABEL = { pending: 'queued', running: 'running', done: 'done', error: 'failed', stopped: 'stopped', killed: 'killed', paused: 'stopped by you' };
 
@@ -50,7 +51,7 @@ function OverrideCell({ task, models, onSet }) {
         placeholder="auto"
         title="Model override for this subtask — used on its retry and the next swarm that plans it"
         onChange={(e) => setVal(e.target.value)}
-        onKeyDown={(e) => { if (e.key === 'Enter') onSet(task.key, val.trim()); }}
+        onKeyDown={(e) => { if (isComposingEvent(e)) return; if (e.key === 'Enter') onSet(task.key, val.trim()); }}
       />
       <datalist id={listId}>{models.map((m) => <option key={m} value={m} />)}</datalist>
       {dirty && <button type="button" className="btn-mini" onClick={() => onSet(task.key, val.trim())}>Set</button>}

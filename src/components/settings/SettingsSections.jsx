@@ -211,6 +211,8 @@ export function AccountSection({ T, provider, setProvider }) {
   const [busy, setBusy] = useState('');
   const [notice, setNotice] = useState('');
   const [manual, setManual] = useState(null); // { flowId, provId, code, sent }
+  const manualRef = useRef(null); // only this panel's own flow (hunt 57 item 12: the composer's sign-in result also landed here)
+  manualRef.current = manual;
   const [token, setToken] = useState({}); // per-provider pasted API key
 
   const load = useCallback(async () => {
@@ -235,6 +237,8 @@ export function AccountSection({ T, provider, setProvider }) {
   useEffect(() => {
     if (!window.autobot.onProviderManualResult) return undefined;
     return window.autobot.onProviderManualResult(async (flowId, result) => {
+      const mine = manualRef.current;
+      if (!mine || mine.flowId !== flowId) return;
       setManual((m) => (m && m.flowId === flowId ? null : m));
       if (result && result.ok) { setNotice(''); await load(); }
       else setNotice(humanText((result && result.error) || 'sign-in did not complete'));

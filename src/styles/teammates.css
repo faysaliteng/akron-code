@@ -8,7 +8,7 @@
 .tmp { container-type: inline-size; }
 
 .tmp-roster { display: flex; flex-direction: column; gap: 2px; border: 1px solid var(--border); border-radius: 12px; padding: 6px; background: var(--bg-100); position: sticky; top: 0; }
-.tmp-mate { display: flex; align-items: center; gap: 9px; padding: 7px 8px; border: 0; border-radius: 9px; background: transparent; color: var(--text-200); font: inherit; text-align: left; cursor: pointer; min-width: 0; }
+.tmp-mate { display: flex; align-items: center; gap: 9px; padding: 7px 8px; border: 0; border-radius: 9px; background: transparent; color: var(--text-200); font: inherit; text-align: start; cursor: pointer; min-width: 0; }
 .tmp-mate:hover { background: var(--bg-200); }
 .tmp-mate.on { background: var(--accent-soft); color: var(--text-000); }
 .tmp-mate.paused { opacity: .7; }
@@ -16,8 +16,8 @@
 .tmp-mate-name { font-weight: 600; font-size: 13px; color: var(--text-000); display: flex; align-items: center; gap: 6px; }
 .tmp-mate-last { font-size: 11.5px; color: var(--text-400); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tmp-mate-badges { display: flex; align-items: center; gap: 6px; flex: none; }
-.tmp-needs { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; display: inline-grid; place-items: center; font-size: 11px; font-weight: 700; color: #1b1205; background: var(--tm-needs); margin-left: 6px; }
-.tmp-mate .tmp-needs { margin-left: 0; }
+.tmp-needs { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; display: inline-grid; place-items: center; font-size: 11px; font-weight: 700; color: #1b1205; background: var(--tm-needs); margin-inline-start: 6px; }
+.tmp-mate .tmp-needs { margin-inline-start: 0; }
 
 .tmp-detail { border: 1px solid var(--border); border-radius: 12px; background: var(--bg-000); padding: 14px 16px 16px; min-width: 0; }
 .tmp-head { display: flex; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
@@ -41,7 +41,7 @@
 .tmh-item { border: 1px solid var(--border); border-radius: 10px; background: var(--bg-100); padding: 8px 10px; }
 .tmh-item.st-needs-you { border-color: color-mix(in srgb, var(--tm-needs) 55%, transparent); background: var(--tm-needs-soft); }
 .tmh-item.st-done .tmh-title { color: var(--text-300); }
-.tmh-item-head { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: transparent; color: inherit; font: inherit; padding: 0; text-align: left; cursor: pointer; }
+.tmh-item-head { display: flex; align-items: center; gap: 8px; width: 100%; border: 0; background: transparent; color: inherit; font: inherit; padding: 0; text-align: start; cursor: pointer; }
 .tmh-num { font-family: var(--mono); font-size: 12px; color: var(--text-400); flex: none; }
 .tmh-title { flex: 1; min-width: 0; font-size: 13.5px; color: var(--text-000); overflow: hidden; text-overflow: ellipsis; }
 .tmh-age { font-size: 11px; color: var(--text-400); flex: none; font-variant-numeric: tabular-nums; }
@@ -52,12 +52,12 @@ a.tmh-chip:hover { border-color: var(--accent); color: var(--text-000); }
 .tmh-chip.worker.running { border-color: var(--accent); }
 .tmh-chip.worker.failed { border-color: var(--red); }
 .tmh-working { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--accent); flex: none; }
-.tmh-spin { width: 9px; height: 9px; border-radius: 50%; border: 2px solid var(--accent); border-right-color: transparent; animation: tmh-spin .9s linear infinite; }
+.tmh-spin { width: 9px; height: 9px; border-radius: 50%; border: 2px solid var(--accent); border-inline-end-color: transparent; animation: tmh-spin .9s linear infinite; }
 @keyframes tmh-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .tmh-spin { animation: none; border-right-color: var(--accent); opacity: .7; } }
+@media (prefers-reduced-motion: reduce) { .tmh-spin { animation: none; border-inline-end-color: var(--accent); opacity: .7; } }
 
 .tmh-question { margin: 8px 0 2px 30px; display: flex; flex-direction: column; gap: 8px; }
-.tmh-question.compact { margin-left: 0; }
+.tmh-question.compact { margin-inline-start: 0; }
 .tmh-q-text { font-size: 13.5px; color: var(--text-000); }
 .tmh-q-options { display: flex; flex-wrap: wrap; gap: 6px; }
 .tmh-q-btn { font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--tm-needs); background: transparent; color: var(--text-000); cursor: pointer; }
@@ -68,11 +68,11 @@ a.tmh-chip:hover { border-color: var(--accent); color: var(--text-000); }
 .tmh-detail { margin: 8px 0 2px 30px; display: flex; flex-direction: column; gap: 8px; }
 .tmh-answered { font-size: 12.5px; color: var(--text-200); }
 .tmh-comments { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--text-200); }
-.tmh-who { font-weight: 600; color: var(--text-000); margin-right: 4px; }
+.tmh-who { font-weight: 600; color: var(--text-000); margin-inline-end: 4px; }
 .tmh-move { display: flex; flex-wrap: wrap; gap: 6px; }
 .tmh-events { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--text-300); }
 .tmh-events li { display: flex; gap: 8px; }
-.tmh-events .tmh-age { width: 34px; text-align: right; }
+.tmh-events .tmh-age { width: 34px; text-align: end; }
 .tmh-events.wide { font-size: 13px; gap: 5px; }
 .tmh-done-toggle { display: inline-flex; align-items: center; gap: 6px; border: 0; background: transparent; color: var(--text-300); font: inherit; font-size: 11.5px; font-weight: 650; letter-spacing: .05em; text-transform: uppercase; padding: 0; cursor: pointer; margin-bottom: 6px; }
 
@@ -93,7 +93,7 @@ a.tmh-chip:hover { border-color: var(--accent); color: var(--text-000); }
    chat tree about 70 px (hand test 5 Dec). Past about four rows it scrolls; "All" opens the page. */
 .tms > .tms-list { max-height: 22vh; overflow-y: auto; overscroll-behavior: contain; }
 .tms-row { display: flex; align-items: center; gap: 2px; }
-.tms-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 5px 6px; border: 0; border-radius: 8px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.tms-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 5px 6px; border: 0; border-radius: 8px; background: transparent; color: inherit; font: inherit; text-align: start; cursor: pointer; }
 .tms-open:hover { background: var(--bg-200); }
 .tms-mate.on .tms-open { background: var(--accent-soft); }
 .tms-mate.paused .tms-open { opacity: .65; }
@@ -103,8 +103,8 @@ a.tmh-chip:hover { border-color: var(--accent); color: var(--text-000); }
 .tms-state.needs { color: var(--tm-needs); font-weight: 600; }
 .tms-wtoggle { display: inline-flex; align-items: center; gap: 2px; border: 0; background: transparent; color: var(--text-400); font: inherit; font-size: 11px; padding: 4px 5px; border-radius: 6px; cursor: pointer; flex: none; }
 .tms-wtoggle:hover { color: var(--text-000); background: var(--bg-200); }
-.tms-workers { margin: 0 0 4px 26px; border-left: 1px solid var(--border); padding-left: 6px; }
-.tms-worker { width: 100%; display: flex; align-items: center; gap: 6px; padding: 3px 6px; border: 0; border-radius: 6px; background: transparent; color: var(--text-200); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
+.tms-workers { margin: 0 0 4px 26px; border-inline-start: 1px solid var(--border); padding-inline-start: 6px; }
+.tms-worker { width: 100%; display: flex; align-items: center; gap: 6px; padding: 3px 6px; border: 0; border-radius: 6px; background: transparent; color: var(--text-200); font: inherit; font-size: 12px; text-align: start; cursor: pointer; }
 .tms-worker:hover { background: var(--bg-200); }
 .tms-worker.on { background: var(--accent-soft); color: var(--text-000); }
 .tms-wtitle { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

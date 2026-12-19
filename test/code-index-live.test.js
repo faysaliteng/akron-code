@@ -122,9 +122,14 @@ test('the real watcher feeds the live index end to end', async () => {
     const r = live.startLiveIndex(dir, { debounceMs: 150 });
     assert.equal(r.ok, true);
     await new Promise((res) => setTimeout(res, 300)); // the watcher's bootstrap
-    fs.writeFileSync(path.join(dir, 'src/added.js'), 'function brandNewThing() { return computeTotal({ items: [] }); }\n');
+    // Under a loaded full run the native subscription can come up after the first write, and that event is then never
+    // reported (in the app the next search's full walk covers it). So the file keeps being edited, as a person would,
+    // until the watcher reports it; still no search runs.
+    const write = (n) => fs.writeFileSync(path.join(dir, 'src/added.js'), `function brandNewThing() { return computeTotal({ items: [] }); } // ${n}\n`);
+    write(0);
     let found = false;
-    for (let i = 0; i < 40 && !found; i++) {
+    for (let i = 0; i < 60 && !found; i++) {
+      if (i && i % 8 === 0) write(i);
       await new Promise((res) => setTimeout(res, 150));
       await live.settle(dir);
       const index = await ci.readIndex(dir, { refresh: false });

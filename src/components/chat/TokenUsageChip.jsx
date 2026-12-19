@@ -6,6 +6,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon, ModelLogo } from '../Icon.jsx';
 import { estimateCostFor, isLocalProvider, fmtCost, rowCost } from '../../utils/appHelpers.jsx';
+import { fmtNumber } from '../../utils/intl.js';
 
 const fmt = (n) => {
   const v = Number(n) || 0;
@@ -13,7 +14,7 @@ const fmt = (n) => {
   if (v >= 1e3) return (v / 1e3).toFixed(v >= 1e5 ? 0 : 1) + 'k';
   return String(v);
 };
-const int = (n) => Math.round(Number(n) || 0).toLocaleString();
+const int = (n) => fmtNumber(Math.round(Number(n) || 0));
 
 /** "claude:me" -> "claude"; "https://api.deepseek.com/v1" -> "deepseek"; "cli" -> "cli". */
 export function providerName(p) {
@@ -237,7 +238,7 @@ export function TokenUsageChip({ m }) {
         type="button"
         className="token-chip"
         aria-haspopup="dialog"
-        aria-label={`${total.toLocaleString()} tokens used. Open the breakdown`}
+        aria-label={`${fmtNumber(total)} tokens used. Open the breakdown`}
         onClick={() => { hide(); setDetail(true); }}
         onFocus={show}
         onBlur={hide}
@@ -249,7 +250,7 @@ export function TokenUsageChip({ m }) {
         <div className="token-pop" role="tooltip" style={{ width: POP_W, ...pos }}>
           <div className="token-pop-head">
             <span>Tokens by model</span>
-            <b>{total.toLocaleString()}</b>
+            <b>{fmtNumber(total)}</b>
           </div>
           <div className="token-pop-sub">{list.length} model{list.length === 1 ? '' : 's'} · est. {fmtCost(cost)}</div>
           <div className="token-pop-list">

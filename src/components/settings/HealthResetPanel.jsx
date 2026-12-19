@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Icon } from '../Icon.jsx';
 import { extractPersistedSettings } from '../../utils/settingsPersistence.js';
+import { fmtDateTime } from '../../utils/intl.js';
 import {
   computeReset, applyRestoredSettings, hasResettableKeys, designPrefsFrom, prettyValue,
   NEVER_RESET_TEXT, SETTING_MIRRORS,
@@ -21,7 +22,7 @@ const api = () => (typeof window !== 'undefined' ? window.autobot : null);
 
 function fmtWhen(ts) {
   if (!ts) return '';
-  try { return new Date(ts).toLocaleString(); } catch (_) { return ''; }
+  try { return fmtDateTime(ts); } catch (_) { return ''; }
 }
 const REASONS = { 'before-restore': 'before a restore', 'reset-all': 'before “Reset all settings”', manual: 'manual backup' };
 function reasonText(b) {

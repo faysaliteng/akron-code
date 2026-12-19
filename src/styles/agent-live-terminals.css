@@ -9,9 +9,9 @@
 .agent-lives { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 10px; }
 .agent-live { flex: 0 0 auto; display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--border-strong); border-radius: 10px; overflow: hidden; background: var(--bg-300); }
 .agent-lives.one .agent-live { flex: 1 1 auto; min-height: 0; }
-.agent-lives-earlier { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; padding: 6px 8px; border: 1px dashed var(--border); border-radius: 8px; background: transparent; color: var(--text-300); font: inherit; font-size: 12px; cursor: pointer; text-align: left; }
+.agent-lives-earlier { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; padding: 6px 8px; border: 1px dashed var(--border); border-radius: 8px; background: transparent; color: var(--text-300); font: inherit; font-size: 12px; cursor: pointer; text-align: start; }
 .agent-lives-earlier:hover { color: var(--text-100); border-color: var(--border-strong); }
-.agent-lives-earlier-n { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--text-400); }
+.agent-lives-earlier-n { margin-inline-start: auto; font-variant-numeric: tabular-nums; color: var(--text-400); }
 .agent-live-head { display: flex; align-items: center; gap: 7px; min-width: 0; padding: 6px 8px 6px 10px; border-bottom: 1px solid var(--border); background: var(--bg-100); font-size: 12px; }
 .agent-live-dot { flex: 0 0 auto; width: 7px; height: 7px; border-radius: 50%; background: var(--text-500, #71717a); }
 .agent-live-dot.working { background: #10b981; box-shadow: 0 0 0 3px rgba(16, 185, 129, .18); animation: agent-live-pulse 1.6s ease-in-out infinite; }
@@ -27,7 +27,7 @@
 .agent-live-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--text-000); }
 .agent-live-role { flex: 0 0 auto; color: var(--text-400); font-size: 11px; white-space: nowrap; }
 .agent-live-model { flex: 0 1 auto; min-width: 0; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: 10.5px; color: var(--text-400); }
-.agent-live-state { flex: 0 0 auto; margin-left: auto; color: var(--text-300); font-size: 11px; white-space: nowrap; }
+.agent-live-state { flex: 0 0 auto; margin-inline-start: auto; color: var(--text-300); font-size: 11px; white-space: nowrap; }
 .agent-live-btn { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--text-300); cursor: pointer; }
 .agent-live-btn:hover { background: var(--bg-200); color: var(--text-000); }
 .agent-live-body { position: relative; height: 200px; min-height: 0; }

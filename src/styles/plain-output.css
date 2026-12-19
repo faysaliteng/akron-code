@@ -16,8 +16,8 @@
   box-shadow: none !important;
   border-radius: 0 !important;
   backdrop-filter: none !important;
-  padding-left: 0 !important;
-  padding-right: 0 !important;
+  padding-inline-start: 0 !important;
+  padding-inline-end: 0 !important;
   margin: 2px 0 !important;
 }
 .app:not([data-output="boxed"]) .msg .tools { margin: 5px 0; gap: 2px; }
@@ -50,8 +50,8 @@
   border: 0 !important;
   background: none !important;
   margin: 2px 0 4px 2px;
-  padding-left: 12px !important;
-  border-left: 1px solid var(--border) !important;
+  padding-inline-start: 12px !important;
+  border-inline-start: 1px solid var(--border) !important;
 }
 
 /* Live progress: a line that says what is happening, not a dark panel. */
@@ -88,7 +88,7 @@
   padding: 2px 0 !important;
   color: var(--text-300);
   font-size: 13.5px;
-  text-align: left;
+  text-align: start;
 }
 .app:not([data-output="boxed"]) .prompt-suggestion::before { content: '→ '; opacity: .6; }
 .app:not([data-output="boxed"]) .prompt-suggestion:hover { color: var(--accent-text, var(--accent)); text-decoration: underline; text-underline-offset: 3px; }
@@ -115,7 +115,7 @@
 .app:not([data-output="boxed"]) .msg .thinkblock:not(.streaming) .think-ico,
 .app:not([data-output="boxed"]) .msg .think-preview { display: none; }
 .app:not([data-output="boxed"]) .msg .think-caret { opacity: .7; }
-.app:not([data-output="boxed"]) .msg .think-body { border-left-width: 1px; padding: 4px 0 4px 12px; margin: 2px 0 6px 2px; }
+.app:not([data-output="boxed"]) .msg .think-body { border-inline-start-width: 1px; padding: 4px 0 4px 12px; margin: 2px 0 6px 2px; }
 
 .app:not([data-output="boxed"]) .msg .toolgroup-blocked {
   background: none !important;

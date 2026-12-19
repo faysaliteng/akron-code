@@ -34,7 +34,12 @@ function run(file, args, { cwd, timeout = 60000, input = null, encoding = 'buffe
   return new Promise((resolve) => {
     const child = execFile(file, args, { cwd, timeout, killSignal: 'SIGKILL', maxBuffer: 128 * 1024 * 1024, encoding, windowsHide: true, env: env || process.env },
       (err, stdout, stderr) => resolve({ code: err ? (typeof err.code === 'number' ? err.code : -1) : 0, stdout, stderr: String(stderr || ''), error: err || null }));
-    if (child && child.stdin) { try { if (input != null) child.stdin.end(input); else child.stdin.end(); } catch (_) {} }
+    if (child && child.stdin) {
+      // Hunt 57: git may exit before reading all of its input (EPIPE on stdin, asynchronous); the exit code and
+      // stderr already describe the failure, and without a listener the error would crash the main process.
+      child.stdin.on('error', () => {});
+      try { if (input != null) child.stdin.end(input); else child.stdin.end(); } catch (_) {}
+    }
   });
 }
 

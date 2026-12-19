@@ -29,7 +29,7 @@
 .uh-tr:has(> :nth-child(5)) { grid-template-columns: minmax(0, 1fr) auto auto auto auto; }
 .uh-tr:first-child { border-top: 0; }
 .uh-tr.th { background: var(--bg-100); font-size: 11px; color: var(--text-300); }
-.uh-tr .n { text-align: right; font-variant-numeric: tabular-nums; min-width: 42px; }
+.uh-tr .n { text-align: end; font-variant-numeric: tabular-nums; min-width: 42px; }
 .uh-tr .strong { font-weight: 600; }
 .uh-name { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .uh-name .ellip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }

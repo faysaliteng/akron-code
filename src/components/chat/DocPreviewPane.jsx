@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { Icon } from '../Icon.jsx';
 import { renderMarkdown, copyTextToClipboard, cleanErr } from '../../utils/appHelpers.jsx';
 import { isMarkdownPath, isHtmlPath, resolveAgainstCwd } from '../../utils/linkAndFileHelpers.js';
@@ -14,6 +14,9 @@ export function DocPreviewPane({ target, cwd = '', onOpenInIde, onOpenBrowser, o
   const [content, setContent] = useState('');
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
+  // Rendered once per text: renderMarkdown takes a fresh nonce each call, so calling it inline replaced
+  // the whole preview DOM on every render of the pane (hunt 57 item 8).
+  const mdHtml = useMemo(() => (isMd && mode === 'rendered' ? renderMarkdown(content) : ''), [isMd, mode, content]);
 
   // Hunt 50: switching files quickly let a slow read of the old file land last (its text under the new
   // name) and an early finish clear the spinner of the newer read. Only the latest request counts.
@@ -134,7 +137,7 @@ export function DocPreviewPane({ target, cwd = '', onOpenInIde, onOpenBrowser, o
           </div>
         )}
         {!loading && resolvedPath && !error && (mode === 'rendered' && isMd ? (
-          <div className="md doc-preview-md" dangerouslySetInnerHTML={{ __html: renderMarkdown(content) }} />
+          <div className="md doc-preview-md" dangerouslySetInnerHTML={{ __html: mdHtml }} />
         ) : (
           <pre className="doc-preview-raw"><code>{content || '(empty file)'}</code></pre>
         ))}

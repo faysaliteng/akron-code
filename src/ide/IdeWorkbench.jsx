@@ -25,6 +25,7 @@ import './ide.css';
 import { ActivityIcon } from './ActivityIcons.jsx';
 import { setVisibleInterval, clearVisibleInterval } from '../utils/visibilityTimers.js';
 import { useWorkbenchHiddenRef } from '../components/KeepAlive.jsx';
+import { tf } from '../i18n-dom.js'; // sentences with a file name in them, translated as one string (hunt 57 item 7)
 
 function relPathOf(cwd, filePath) {
   if (!cwd || !filePath) return String(filePath || '');
@@ -223,7 +224,7 @@ export function IdeWorkbench({
       pinned: !!opts.pinned,
       mtimeMs: r.mtimeMs, size: r.size, hash: r.hash, encoding: r.encoding, readOnly: !!r.readOnly,
     };
-    if (r.readOnly && !opts.silent) setNotice && setNotice(`${name} is in an encoding Akron cannot write back safely, so it is read-only.`);
+    if (r.readOnly && !opts.silent) setNotice && setNotice(tf('{name} is in an encoding Akron cannot write back safely, so it is read-only.', { name }));
     setTabs((prev) => (prev.some((t) => t.path === r.path) ? prev : [...prev, tab]));
     if (!opts.silent) setActiveTabPath(r.path);
     setDiffState(null);
@@ -432,7 +433,7 @@ export function IdeWorkbench({
           // Grew past the size limit: keep what the tab holds, never blank it, and stop saves from overwriting the big file.
           if (!tab.tooLarge) {
             setTabs((prev) => prev.map((t) => (t.path === tab.path ? { ...t, readOnly: true, tooLarge: true } : t)));
-            logOutput(`Too large to reload, now read-only: ${tab.relPath}`);
+            logOutput(tf('Too large to reload, now read-only: {path}', { path: tab.relPath }));
           }
           continue;
         }
@@ -480,8 +481,8 @@ export function IdeWorkbench({
     const bridged = lastSavedMetaRef.current.get(filePath);
     if (bridged && tab.hash === bridged.from.hash && tab.mtimeMs === bridged.from.mtimeMs) tab = { ...tab, ...bridged.to };
     if (tab.readOnly) {
-      if (!saveOpts.auto && tab.tooLarge) setNotice && setNotice(`${tab.name} grew too large to edit here, so it was not saved over.`);
-      else if (!saveOpts.auto) setNotice && setNotice(`${tab.name} is read-only (its encoding cannot be written back safely), so it was not saved.`);
+      if (!saveOpts.auto && tab.tooLarge) setNotice && setNotice(tf('{name} grew too large to edit here, so it was not saved over.', { name: tab.name }));
+      else if (!saveOpts.auto) setNotice && setNotice(tf('{name} is read-only (its encoding cannot be written back safely), so it was not saved.', { name: tab.name }));
       return false;
     }
     const written = typeof contentOverride === 'string' ? contentOverride : tab.content;
@@ -504,8 +505,8 @@ export function IdeWorkbench({
     }
     if (r && r.readOnlyFile) {
       // "force" only skips the changed-on-disk check; a read-only file needs its own, explicit yes.
-      if (saveOpts.auto || !window.confirm(`${tab.name} is read-only. Save anyway?`)) {
-        if (!saveOpts.auto) logOutput(`Not saved, read-only: ${tab.relPath}`);
+      if (saveOpts.auto || !window.confirm(tf('{name} is read-only. Save anyway?', { name: tab.name }))) {
+        if (!saveOpts.auto) logOutput(tf('Not saved, read-only: {path}', { path: tab.relPath }));
         return false;
       }
       r = await window.autobot.ideWriteFile({ ...payload, ...(force ? { force: true } : {}), allowReadOnly: true });

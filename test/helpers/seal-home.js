@@ -28,7 +28,21 @@ function realHomeDir() {
   return process.env.AKRON_REAL_HOME || os.homedir();
 }
 
-const same = (a, b) => path.resolve(a) === path.resolve(b);
+// Hunt 57 (23): paths are compared as the file system sees them: through symlinks (/var → /private/var on a Mac, a
+// linked home) and without case on the case-insensitive file systems of macOS and Windows. Otherwise the real
+// ~/.autobot written as ~/.AUTOBOT or through a link counted as "not the real folder".
+const FOLD = process.platform === 'darwin' || process.platform === 'win32';
+function canonical(p) {
+  let r;
+  try { r = fs.realpathSync(p); } catch (_) { r = path.resolve(p); }
+  return FOLD ? r.toLowerCase() : r;
+}
+const same = (a, b) => canonical(a) === canonical(b);
+/** True when `child` is `parent` or inside it (canonical paths). */
+function within(child, parent) {
+  const c = canonical(child); const p = canonical(parent);
+  return c === p || c.startsWith(p.endsWith(path.sep) ? p : p + path.sep);
+}
 
 /** True only when the environment proves that a runner sealed this process's home. */
 function isSealed(env = process.env, realHome = realHomeDir()) {
@@ -38,6 +52,11 @@ function isSealed(env = process.env, realHome = realHomeDir()) {
   try { if (!fs.statSync(marker).isFile()) return false; } catch (_) { return false; }
   const data = env.AUTOBOT_HOME;
   if (!data || same(data, path.join(realHome, '.autobot')) || same(data, realHome)) return false;
+  // Hunt 57 (23): the marker proves a seal only for the data folder it was written for. The runner writes it next to
+  // the temp home (its JSON names that root); AUTOBOT_HOME must be inside that root, or the marker is someone else's.
+  let root = path.dirname(marker);
+  try { const m = JSON.parse(fs.readFileSync(marker, 'utf8')); if (m && typeof m.root === 'string' && m.root) root = m.root; } catch (_) { /* an unreadable marker: its folder stands for the root */ }
+  if (!within(data, root)) return false;
   if (env.AKRON_TEST_KEEP_HOME !== '1') {
     const home = process.platform === 'win32' ? (env.USERPROFILE || env.HOME) : (env.HOME || env.USERPROFILE);
     if (!home || same(home, realHome)) return false;
@@ -67,4 +86,4 @@ function sealThisProcess() {
 
 const sealedRoot = sealThisProcess();
 
-module.exports = { MARKER, isSealed, realHomeDir, writeMarker, sealThisProcess, sealedRoot };
+module.exports = { MARKER, isSealed, realHomeDir, writeMarker, sealThisProcess, sealedRoot, canonical, within };

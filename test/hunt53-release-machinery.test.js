@@ -38,7 +38,8 @@ test('1+2. the app workflow never publishes: no receiver login, no unsigned uplo
   const rel = jobBlock(wf, 'release');
   assert.doesNotMatch(wf, /AKRONCODE_RELEASE_HOST|AKRON_RELEASE_SSH_KEY|release_key|"publish \$\{GITHUB_REF_NAME\}"/);
   assert.doesNotMatch(wf, /gh workflow run mirror-latest\.yml|gh release create|softprops\/action-gh-release/);
-  assert.match(rel, /uses: actions\/upload-artifact@v4\n\s+with:\n\s+name: release-bundle-\$\{\{ github\.ref_name \}\}\n\s+retention-days: 1\n\s+path: artifacts\/\n\s+if-no-files-found: error/);
+  // Hunt 57 (20): every action is pinned to a commit SHA with its tag in a comment.
+  assert.match(rel, /uses: actions\/upload-artifact@[0-9a-f]{40} # v4\n\s+with:\n\s+name: release-bundle-\$\{\{ github\.ref_name \}\}\n\s+retention-days: 1\n\s+path: artifacts\/\n\s+if-no-files-found: error/);
   assert.match(rel, /publishing happens from their machine, never here/);
   // the checksum list and release.json are still made for the bundle (the publish script adds latest*.yml and signs)
   assert.match(rel, /sha256sum \*\.dmg \*\.zip \*\.exe \*\.AppImage \*\.tar\.gz \*\.crx \*\.blockmap > SHA256SUMS\.txt/);
@@ -181,7 +182,7 @@ test('6. both workflows stop early when the tag is not v + package.json version'
   assert.ok(m, 'app workflow has the tag check in the test job');
   assert.equal(m[1], 'github.ref_name');
   assert.match(t, /if: startsWith\(github\.ref, 'refs\/tags\/v'\)\n\s+shell: bash\n\s+env:\n\s+TAG:/, 'only on tag builds');
-  assert.ok(t.indexOf('uses: actions/checkout@v4') < t.indexOf('The tag must be') && t.indexOf('The tag must be') < t.indexOf('npm ci'), 'right after the checkout, before any install');
+  assert.ok(t.indexOf('uses: actions/checkout@') < t.indexOf('The tag must be') && t.indexOf('The tag must be') < t.indexOf('npm ci'), 'right after the checkout, before any install');
   if (hasRunner) {
     const rt = jobBlock(fs.readFileSync(RUNNER, 'utf8'), 'test');
     const rm = TAG_CHECK.exec(rt);

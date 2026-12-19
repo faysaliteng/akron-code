@@ -767,6 +767,24 @@ function installExternalExtension(opts = {}) {
   };
 }
 
+/**
+ * Hunt 57: start a program detached and forget it, without ever crashing main. A missing or unrunnable binary
+ * surfaces as an asynchronous 'error' event on the child; with no listener Node throws it as an uncaught
+ * exception and the whole app goes down. Returns the child, or null when spawn itself refused.
+ */
+function spawnDetached(bin, args, what) {
+  let child;
+  try {
+    child = spawn(bin, args, { detached: true, stdio: 'ignore' });
+  } catch (e) {
+    try { console.warn(`[browser-ext] could not start ${what || bin}: ${(e && e.message) || e}`); } catch (_) {}
+    return null;
+  }
+  child.on('error', (e) => { try { console.warn(`[browser-ext] ${what || bin} failed to start: ${(e && e.code) || (e && e.message) || e}`); } catch (_) {} });
+  try { child.unref(); } catch (_) {}
+  return child;
+}
+
 function launchBrowserWithExtension(opts = {}) {
   const homeDir = opts.homeDir || os.homedir();
   const fsMod = opts.fsMod || fs;
@@ -794,11 +812,8 @@ function launchBrowserWithExtension(opts = {}) {
     '--no-first-run',
     target.schemeUrl || 'chrome://extensions',
   ];
-  const child = spawn(target.executablePath, args, {
-    detached: true,
-    stdio: 'ignore',
-  });
-  child.unref();
+  const child = spawnDetached(target.executablePath, args, `browser ${target.id || ''}`.trim());
+  if (!child) return { ok: false, error: `Could not start ${target.executablePath}.`, extensionDir: inst.extensionDir, extensionId: inst.extensionId };
   return {
     ok: true,
     launched: true,
@@ -822,5 +837,6 @@ module.exports = {
   detectBrowsers,
   installExternalExtension,
   launchBrowserWithExtension,
+  spawnDetached,
   compareSemver,
 };

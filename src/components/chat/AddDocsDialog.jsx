@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { isComposingEvent } from '../../utils/imeGuard.js';
 
 // "+ Add docs" from the @ list (and Settings › Memory & Notebooks › Docs): a name and a URL. Akron
 // indexes the pages under that URL in the background (electron/docs-index.js) and the new
@@ -22,7 +23,7 @@ export function AddDocsDialog({ open, onClose, onAdded, Icon }) {
     if (r && r.ok) { setName(''); setUrl(''); onAdded && onAdded(r.name); }
     else setErr((r && r.error) || 'Could not add these docs.');
   };
-  const onKey = (e) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } if (e.key === 'Escape' && !busy) { e.preventDefault(); onClose(); } };
+  const onKey = (e) => { if (isComposingEvent(e)) return; if (e.key === 'Enter') { e.preventDefault(); submit(); } if (e.key === 'Escape' && !busy) { e.preventDefault(); onClose(); } };
   return (
     <div className="ide-modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}>
       <div className="ide-modal clone-dialog add-docs-dialog" role="dialog" aria-label="Add docs" data-testid="add-docs-dialog">

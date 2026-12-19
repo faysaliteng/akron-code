@@ -1,11 +1,22 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Icon } from '../Icon.jsx';
+import { fmtNumber } from '../../utils/intl.js';
 
-export function ProjectSettingsPanel({ cwd, projects = [], setProjects, activeProject, setActiveProject, skills = [], mcpServers = [], setNotice }) {
+// One shared empty list: a fresh `[]` default on every render gave loadBudget a new identity each
+// time and re-ran the scan on every keystroke in the instructions box (hunt 57 item 5).
+const NONE = [];
+const SCAN_DEBOUNCE_MS = 400;
+
+export function ProjectSettingsPanel({ cwd, projects = NONE, setProjects, activeProject, setActiveProject, skills = NONE, mcpServers = NONE, setNotice }) {
   const [budget, setBudget] = useState(null);
   const [busy, setBusy] = useState(false);
+  const seqRef = useRef(0); // only the newest scan's result is shown; older ones that land later are ignored
+  const firstRef = useRef(true);
+  useEffect(() => () => { seqRef.current += 1; }, []); // a scan that ends after unmount sets nothing
 
   const loadBudget = useCallback(async () => {
+    const seq = ++seqRef.current;
+    const current = () => seq === seqRef.current;
     setBusy(true);
     try {
       if (window.autobot && window.autobot.tokenBudget) {
@@ -20,15 +31,22 @@ export function ProjectSettingsPanel({ cwd, projects = [], setProjects, activePr
           skills,
           mcpTools: mcpServers.map((s) => ({ name: s.name || s.id, server: s.name || s.id, description: s.command || s.url || '' })),
         });
-        setBudget(res);
+        if (current()) setBudget(res);
       }
     } catch (_) {
     } finally {
-      setBusy(false);
+      if (current()) setBusy(false);
     }
   }, [cwd, projects, activeProject, skills, mcpServers]);
 
-  useEffect(() => { loadBudget(); }, [loadBudget]);
+  // The first scan runs at once; later ones (every keystroke in the instructions changes `projects`) wait
+  // until typing pauses.
+  useEffect(() => {
+    const wait = firstRef.current ? 0 : SCAN_DEBOUNCE_MS;
+    firstRef.current = false;
+    const t = setTimeout(loadBudget, wait);
+    return () => clearTimeout(t);
+  }, [loadBudget]);
 
   const currentProj = (projects || []).find((p) => p.id === activeProject) || null;
   const globalPct = budget && budget.capTokens ? Math.min(100, Math.round((budget.globalTokens / budget.capTokens) * 100)) : 0;
@@ -52,7 +70,7 @@ export function ProjectSettingsPanel({ cwd, projects = [], setProjects, activePr
         <div>
           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginTop: 8 }}>
             <span>
-              <strong>{Number(budget.activeTokens || 0).toLocaleString()}</strong> / {Number(budget.capTokens || 20000).toLocaleString()} active tokens
+              <strong>{fmtNumber(budget.activeTokens || 0)}</strong> / {fmtNumber(budget.capTokens || 20000)} active tokens
               {Number(budget.demotedCount || 0) > 0 && (
                 <span className="token-badge-demoted" style={{ marginLeft: 8 }}>
                   {budget.demotedCount} auto-demoted to @path
@@ -60,7 +78,7 @@ export function ProjectSettingsPanel({ cwd, projects = [], setProjects, activePr
               )}
             </span>
             <span className="muted" style={{ margin: 0 }}>
-              Global: {Number(budget.globalTokens || 0).toLocaleString()} · Project: {Number(budget.projectTokens || 0).toLocaleString()}
+              Global: {fmtNumber(budget.globalTokens || 0)} · Project: {fmtNumber(budget.projectTokens || 0)}
             </span>
           </div>
 
@@ -80,7 +98,7 @@ export function ProjectSettingsPanel({ cwd, projects = [], setProjects, activePr
                   {it.demoted && <span className="token-badge-demoted" title={`Loaded only when needed, from ${it.mentionRef}`}>by path</span>}
                 </div>
                 <span className="muted" style={{ margin: 0, flexShrink: 0 }}>
-                  {Number(it.tokens || 0).toLocaleString()} tok{it.demoted ? ' (16 active)' : ''}
+                  {fmtNumber(it.tokens || 0)} tok{it.demoted ? ' (16 active)' : ''}
                 </span>
               </div>
             ))}

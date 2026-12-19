@@ -5,6 +5,8 @@
 // active, which is when a chat's folder is looked up, and the chat carries it (`cwdFromTerminal`).
 import { useCallback } from 'react';
 import { uid, clipTitle } from '../utils/appHelpers.jsx';
+import { tf } from '../i18n-dom.js';
+import { pluralPick } from '../utils/intl.js';
 
 export function useContinueInChat({ activeIdRef, convsRef, setConvs, setActiveId, promoteDraftSessionConfig, getSessionBundle, setSessionCwd }) {
   return useCallback(({ messages: turns, sessionId, agentId, label, cwd: termCwd = '' } = {}) => {
@@ -41,4 +43,7 @@ export function useContinueInChat({ activeIdRef, convsRef, setConvs, setActiveId
 }
 
 /** The notice after Continue in chat. */
-export const continuedNotice = (n, label) => `Added ${n} message${n === 1 ? '' : 's'} from the ${label} terminal to the chat. Its next reply continues that session.`;
+export const continuedNotice = (n, label) => tf(pluralPick(n, {
+  one: 'Added {n} message from the {label} terminal to the chat. Its next reply continues that session.',
+  other: 'Added {n} messages from the {label} terminal to the chat. Its next reply continues that session.',
+}), { n, label });

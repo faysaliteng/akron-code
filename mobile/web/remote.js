@@ -2,7 +2,7 @@
 // One WebSocket to the relay; every frame end-to-end encrypted (e2e.js).
 import { deriveRoom, seal, open, createReplayGuard, SESSION_ID } from './e2e.js?v=e8845c5241';
 import { newKeyPair, commitOf, sasCode, openSealed, browserLabel } from './signin.js?v=6c2753af27';
-import { inviteFromLink, redeemInvite } from './invite.js?v=94f633f1a3';
+import { inviteFromLink, redeemInvite } from './invite.js?v=dda13a791a';
 
 const $ = (id) => document.getElementById(id);
 // An older Akron Code on the computer does not know a newer request (settings from the phone).

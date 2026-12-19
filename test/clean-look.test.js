@@ -233,7 +233,7 @@ test('switching conversations never shows the previous conversation\'s summary',
 
 test('the account menu keeps its width when the sidebar is collapsed', () => {
   const css = require('./helpers/app-css').readAppCss();
-  assert.match(css, /\.sidebar\.collapsed \.account-menu-pop \{ right: auto; width: 300px; \}/);
+  assert.match(css, /\.sidebar\.collapsed \.account-menu-pop \{ inset-inline-end: auto; width: 300px; \}/);
   assert.match(css, /\.account-menu-pop \{ min-width: 240px; \}/);
 });
 
