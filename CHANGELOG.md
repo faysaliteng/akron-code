@@ -2,6 +2,18 @@
 
 All notable changes to **Akron Code** are documented here.
 
+## [1.8.51] - 2026-12-19
+
+Hunt 60: 51 fixes for Windows, Linux, the Microsoft Store copy, plans, updates and the agent, each with a test.
+
+- Windows: file permission rules written with backslashes or `~\` now apply; `2>$null` no longer asks; stopping a shell ends the programs it started (dev servers free their port); worktrees, git views and rewinds work in folders with short (8.3) names or `subst` drives, and a rewind can no longer overwrite uncommitted edits; Gemini, Kimi, Cursor and Codex launch again from Akron's terminal.
+- Linux: Launch at login works; Restart, akron:// links and autostart work from an AppImage; a tar.gz install is offered the tar.gz update; passwords saved by older versions are read again; the Quick Entry shortcut works on Wayland; mouse control works with Ubuntu's ydotool.
+- Tray icon in colour on Windows and Linux, visible on dark taskbars.
+- Microsoft Store copy: keeps its own identity for notifications; Settings points to Windows Settings › Apps › Startup for launch at login; never updates itself.
+- Plans: a Free account with a wrong computer clock stays Free (no sign-in loop); a damaged account file no longer signs you out; Pro shows within a minute after buying; a paying Pro user whose licence cannot be checked sees "Couldn't confirm your Pro licence", never an upgrade offer.
+- Updates: a copy run from the disk image gets the disk image; a captive-portal page no longer breaks the check; a portable .exe gets the portable build; checking again keeps a downloaded update.
+- Agent: an empty answer is retried; patches keep "no newline at end of file"; DeepSeek and Kimi thinking models keep working after a tool call; one chat can no longer see or stop another chat's helpers or background jobs.
+
 ## [1.8.50] - 2026-12-19
 
 New plans, Deepdive, and hunt 59 (about 130 fixes with tests).
