@@ -183,5 +183,7 @@ nodeTest('the akron CLI never loads the electron npm package under plain Node', 
   const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'bin', 'akron.js'), 'utf8');
   require('assert').match(src, /require\.cache\[file\] = stub/);
   const runner = require('fs').readFileSync(require('path').join(__dirname, '..', 'electron', 'cli-runner.js'), 'utf8');
-  require('assert').match(runner, /if \(process\.versions && process\.versions\.electron\) \{\s*try \{\s*const electron = require\('electron'\)/);
+  // Only inside the app's main process: Electron's, or the Tauri build's Node sidecar (electron/app-host.js).
+  require('assert').match(runner, /if \((?:process\.versions && process\.versions\.electron|require\('\.\/app-host'\)\.inAppMain\(\))\) \{\s*try \{\s*const electron = require\('electron'\)/);
+  require('assert').strictEqual(require('../electron/app-host').inAppMain(), false, 'plain Node (the CLI) is not the app');
 });
