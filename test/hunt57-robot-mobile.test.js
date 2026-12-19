@@ -17,7 +17,8 @@ const mod = (...p) => import(pathToFileURL(path.join(ROOT, ...p)).href);
 const tmp = (pre) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), pre)));
 
 const SWIFT = read('e2e', 'robot', 'akron-drive.swift');
-const PS1 = read('e2e', 'robot', 'akron-drive.ps1');
+// .gitattributes checks .ps1 out with CRLF (PowerShell's own line ending); the patterns below are written for LF.
+const PS1 = read('e2e', 'robot', 'akron-drive.ps1').replace(/\r\n/g, '\n');
 const PY = read('e2e', 'robot', 'akron-drive.py');
 const SCEN = read('e2e', 'robot', 'scenarios.mjs');
 const RUN = read('e2e', 'robot', 'run.mjs');

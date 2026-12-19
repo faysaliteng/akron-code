@@ -210,5 +210,10 @@ test('loop: the target app is pinned, so a card or another window in front never
   assert.strictEqual(r.status, 'done');
   assert.ok(seen.length >= 3);
   assert.ok(seen.every((a) => a === 'Fake' || a === 'com.fake'), `every look named the target: ${JSON.stringify(seen)}`);
-  assert.ok(seen.slice(1).every((a) => a === 'com.fake'), 'after the first view the pin is the bundle id');
+  // The first view may look more than once before it settles (how many depends on what earlier views left cached),
+  // all by the named app; from the first look by bundle id on, every look stays pinned to it.
+  const firstPinned = seen.indexOf('com.fake');
+  assert.ok(firstPinned >= 1, `the run pinned the bundle id after its first view: ${JSON.stringify(seen)}`);
+  assert.ok(seen.slice(0, firstPinned).every((a) => a === 'Fake'), 'before the pin, looks name the app the run asked for');
+  assert.ok(seen.slice(firstPinned).every((a) => a === 'com.fake'), 'after the first view the pin is the bundle id');
 });
