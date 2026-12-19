@@ -165,17 +165,19 @@ test('the shipped Python runs the Office skill imports with nothing else on PATH
   assert.equal(out, 'ok');
 });
 
-test('a release is green when akroncode.dev serves it: the GitHub copy is small and cannot fail the run', () => {
+test('a release is green when akroncode.dev serves it; GitHub Releases come only from the mirror (never a small, installer-less copy)', () => {
   const wf = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', '.github', 'workflows', 'build-desktop.yml'), 'utf8');
-  const at = wf.indexOf('softprops/action-gh-release');
-  assert.ok(at > 0);
-  const step = wf.slice(at, at + 600);
-  assert.match(step, /continue-on-error: true/);
-  assert.doesNotMatch(step, /\*\.dmg|\*\.exe|\*\.AppImage/, 'installers go only to akroncode.dev (1 GB uploads timed out on GitHub from v1.7.15)');
+  // 19 Dec 2026 (public repo): a GitHub release made here held only the small files, so mirror-latest.yml
+  // treated the tag as mirrored and installs before 1.7.6 were pointed at installers that were not there.
+  assert.doesNotMatch(wf, /softprops\/action-gh-release|gh release create/);
+  const at = wf.indexOf('gh workflow run mirror-latest.yml');
+  assert.ok(at > 0, 'the release job starts the mirror');
+  assert.match(wf.slice(wf.lastIndexOf('- name:', at), at), /continue-on-error: true/);
   // 46o: the receiver's login comes from a GitHub secret, not the repository.
   const pub = wf.indexOf('"$AKRONCODE_RELEASE_HOST" "publish ${GITHUB_REF_NAME}"');
   assert.ok(pub > 0 && pub < at, 'akroncode.dev is published first');
   assert.match(wf, /AKRONCODE_RELEASE_HOST: \$\{\{ secrets\.AKRONCODE_RELEASE_HOST \}\}/);
+  assert.match(wf.slice(wf.indexOf('  release:')), /actions: write/);
 });
 
 test('Linux packaging frees disk first (v1.7.23 ran out of space compressing the tar.gz)', () => {

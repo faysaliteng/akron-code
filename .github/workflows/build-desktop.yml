@@ -454,6 +454,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: write # start mirror-latest.yml
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -516,18 +517,13 @@ jobs:
           done
           [ -n "$ok" ] || { echo "akroncode.dev does not serve ${GITHUB_REF_NAME} after 3 minutes"; exit 1; }
           echo "akroncode.dev now serves ${GITHUB_REF_NAME}"
-      # A record on GitHub, not the update channel (akroncode.dev is, above).
-      # The installers (about 1 GB each since the runtimes ship inside) hit the
-      # upload's 100-second limit from v1.7.15 on and failed runs that had
-      # already published; only the small files go here now, and this step can
-      # never fail a release that akroncode.dev already serves.
-      - uses: softprops/action-gh-release@v2
+      # GitHub Releases on this public repository are filled by mirror-latest.yml from what akroncode.dev
+      # serves (installers included), so copies of Akron Code before 1.7.6 can update. 19 Dec 2026: this job
+      # used to create the GitHub release here with only the small files (no installers); the mirror then saw
+      # the tag as "already mirrored" and older installs were pointed at installers that were not there.
+      # So this job never creates a GitHub release; it triggers the mirror once akroncode.dev serves the tag.
+      - name: Mirror the published release onto GitHub Releases
         continue-on-error: true
-        timeout-minutes: 15
-        with:
-          files: |
-            artifacts/*.crx
-            artifacts/AkronBrowserBot-*.zip
-            artifacts/latest*.yml
-            artifacts/SHA256SUMS.txt
-          generate_release_notes: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run mirror-latest.yml -R "$GITHUB_REPOSITORY" || echo "::notice::mirror not started; it also runs every 6 hours"
