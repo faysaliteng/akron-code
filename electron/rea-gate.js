@@ -40,11 +40,10 @@ function isReaRequested(input) {
   return REA_MENTION_RE.test(text) || REA_TASK_RE.test(text);
 }
 
-/** Asked for, and the account's plan includes REA (Plans v2: Free has no REA). Every place that
- *  attaches REA's tools to a turn (Akron's agent, the Claude/Copilot CLIs) goes through this. */
+/** Asked for. Every place that attaches REA's tools to a turn (Akron's agent, the Claude/Copilot CLIs) goes
+ *  through this. REA is free on every plan (owner, 19 Dec 2026). */
 function reaWanted(input) {
-  if (!isReaRequested(input)) return false;
-  try { return require('./entitlements').entitled('rea'); } catch (_) { return true; }
+  return isReaRequested(input);
 }
 
 module.exports = { isReaRequested, reaWanted, REA_MENTION_RE, REA_TASK_RE };

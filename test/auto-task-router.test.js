@@ -333,7 +333,7 @@ function writeSseToolCall(res, model, toolCallId, name, argsObj) {
     const cssSrc = require('./helpers/app-css').readAppCss();
 
     assert.ok(barSrc.includes('Routing mode'));
-    assert.ok(barSrc.includes('<span className="model-opt-name">Auto{planFree && ') && !barSrc.includes('⚡')) // Plans v2: a Pro tag on Free;
+    assert.ok(barSrc.includes('<span className="model-opt-name">Auto</span>') && !barSrc.includes('⚡')) // Plans v2: a Pro tag on Free;
     assert.ok(barSrc.includes('Use a routing key'));
     assert.ok(barSrc.includes('<span className="model-opt-name">Orchestrator</span>'));
     assert.ok(barSrc.includes("openSettings({ section: 'orchestrator' })"));

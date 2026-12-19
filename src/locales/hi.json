@@ -4744,5 +4744,19 @@
 "No language servers installed yet ({n} available). Use \"Language Server: Install for Current File\".":"अभी तक कोई भाषा सर्वर इंस्टॉल नहीं है ({n} उपलब्ध)। \"Language Server: Install for Current File\" का उपयोग करें।",
 "Condition, e.g. i > 3":"शर्त, जैसे i > 3",
 "Built-In Browser · URL Rules":"बिल्ट-इन ब्राउज़र · URL नियम",
-"Every plan in this turn is at its limit until {time} ({wait}).":"इस टर्न का हर प्लान {time} तक अपनी सीमा पर है ({wait})।"
+"Every plan in this turn is at its limit until {time} ({wait}).":"इस टर्न का हर प्लान {time} तक अपनी सीमा पर है ({wait})।",
+"Get Pro: Akron’s hosted decision maker":"Pro लें: Akron का होस्ट किया गया निर्णयकर्ता",
+"Every feature of Akron Code is free. Pro ($10/month or $96/year) adds Akron’s hosted decision maker, which picks the model for each message on Akron’s server.":"Akron Code की हर सुविधा मुफ़्त है। Pro ($10/महीना या $96/साल) Akron का होस्ट किया गया निर्णयकर्ता जोड़ता है, जो Akron के सर्वर पर हर संदेश के लिए मॉडल चुनता है।",
+"Pro (monthly)":"Pro (मासिक)",
+"Pro (quarterly)":"Pro (त्रैमासिक)",
+"Pro (yearly)":"Pro (वार्षिक)",
+"Pro (gift)":"Pro (उपहार)",
+"Free":"मुफ़्त",
+"Lifetime":"आजीवन",
+"Lifetime + Pro":"आजीवन + Pro",
+"Picks the right model for each message with Akron Tiny and built-in rules.":"Akron Tiny और बिल्ट-इन नियमों से हर संदेश के लिए सही मॉडल चुनता है।",
+"Akron's hosted decision maker is part of Pro ($10/month or $96/year). On your plan, Akron Tiny and the built-in rules pick the model, or a key of your own: choose DeepSeek, OpenRouter Free or FreeLLMAPI below and add its key, or pick a model you are signed in to. Every other feature is free.":"Akron का होस्ट किया गया निर्णयकर्ता Pro का हिस्सा है ($10/महीना या $96/साल)। आपके प्लान में Akron Tiny और बिल्ट-इन नियम मॉडल चुनते हैं, या आपकी अपनी कुंजी: नीचे DeepSeek, OpenRouter Free या FreeLLMAPI चुनें और उसकी कुंजी जोड़ें, या वह मॉडल चुनें जिसमें आप साइन इन हैं। बाकी सभी सुविधाएँ मुफ़्त हैं।",
+"— Akron Code is free, no card needed.":"— Akron Code मुफ़्त है, कार्ड की ज़रूरत नहीं।",
+"Akron's hosted decision maker is part of Pro ($10/month or $96/year). Meanwhile Akron Tiny and the built-in rules pick the model, or add a key of your own in Settings → Orchestrator & Swarm → Auto-Switch Brain. Every other feature is free.":"Akron का होस्ट किया गया निर्णयकर्ता Pro का हिस्सा है ($10/महीना या $96/साल)। तब तक Akron Tiny और बिल्ट-इन नियम मॉडल चुनते हैं, या Settings → Orchestrator & Swarm → Auto-Switch Brain में अपनी कुंजी जोड़ें। बाकी सभी सुविधाएँ मुफ़्त हैं।",
+"Akron's hosted decision maker is part of Pro ($10/month or $96/year). Meanwhile Akron Tiny and the built-in rules decide, or a key of your own: add a DeepSeek, OpenRouter or FreeLLMAPI key, or pick a model you are signed in to, in Settings → Orchestrator & Swarm → Auto-Switch Brain. Every other feature is free.":"Akron का होस्ट किया गया निर्णयकर्ता Pro का हिस्सा है ($10/महीना या $96/साल)। तब तक Akron Tiny और बिल्ट-इन नियम तय करते हैं, या आपकी अपनी कुंजी: Settings → Orchestrator & Swarm → Auto-Switch Brain में DeepSeek, OpenRouter या FreeLLMAPI कुंजी जोड़ें, या वह मॉडल चुनें जिसमें आप साइन इन हैं। बाकी सभी सुविधाएँ मुफ़्त हैं।"
 }

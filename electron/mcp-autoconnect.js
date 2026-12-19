@@ -88,7 +88,7 @@ function createAutoConnect({ mcp, rea, store, app, pluginsDir, secretstore, netP
     if (pending.has(key)) return pending.get(key);
     if (!def || typeof def !== 'object' || def.disabled) return null; // `"disabled": true` in the config
     const isRea = rea && typeof rea.isReaServerConfig === 'function' && rea.isReaServerConfig(name, def);
-    if (isRea && ((!feat.reaDisabled && mcp.servers.has('rea')) || (rea.reaLocked && rea.reaLocked()))) { // built-in REA already up, or Free (no REA)
+    if (isRea && !feat.reaDisabled && mcp.servers.has('rea')) { // built-in REA already up
       autoMcp.set(key, 'rea');
       return null;
     }

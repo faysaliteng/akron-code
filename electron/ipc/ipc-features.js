@@ -754,8 +754,7 @@ ipcMain.handle('autobot:claudeImportRun', async (e, payload) => {
   const lic = require('../license');
   lic.configure({ secretstore, version: app.getVersion(), isPackaged: app.isPackaged });
   ipcMain.handle('autobot:licenseStatus', () => lic.status());
-  // Plans v2: start-up may run on a cached licence; when a refresh or sign-in moves the account to Free, stop
-  // what Free does not include (REA servers, the Browser Bot bridge) instead of leaving them running.
+  // After a refresh or sign-in the plan cache is dropped (every feature is free, so nothing is stopped).
   // Phase 10: organisation policies, shared items and CyberHunt follow the signed licence.
   const orgSync = (force = true) => require('../org-sync').sync(undefined, { force }).catch(() => null);
   const afterPlanChange = (res) => {
@@ -770,8 +769,6 @@ ipcMain.handle('autobot:claudeImportRun', async (e, payload) => {
       op.enforceConnectedServers(mcp);
     } catch (_) {}
     orgSync(true);
-    try { rea.enforcePlan(mcp, { start: !store.getFeatures().reaDisabled, userDataDir: app.getPath('userData') }); } catch (_) {}
-    try { require('../extbridge').enforcePlan(); } catch (_) {}
     return res;
   };
   ipcMain.handle('autobot:licenseRefresh', () => Promise.resolve(lic.refresh()).then(afterPlanChange));

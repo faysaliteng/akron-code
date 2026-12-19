@@ -255,10 +255,8 @@ async function prepareLaneInner({ gitRoot, wtDir, index, runHooks, pgClient, lan
     }
   }
   // Server databases and the lane's own address (lanes-db.js, lane-proxy.js). Only the
-  // lane's private .env copy is changed, never the user's own. Plans v2 (item 46u): these two are
-  // Pro and Lifetime; on Free a worktree still gets its dependencies, .env, port and setup hooks.
-  const fullLane = (() => { try { return require('./entitlements').entitled('lanes'); } catch (_) { return true; } })();
-  if (fullLane && lane.copied.includes('.env')) {
+  // lane's private .env copy is changed, never the user's own.
+  if (lane.copied.includes('.env')) {
     const ldb = require('./lanes-db');
     const envFile = path.join(wtDir, '.env');
     const { vars } = ldb.readEnvVars(envFile);
@@ -273,7 +271,7 @@ async function prepareLaneInner({ gitRoot, wtDir, index, runHooks, pgClient, lan
     const rd = ldb.redisForLane(vars, index);
     if (rd && rd.local) { lane.redis = { db: rd.db }; ldb.setEnvVar(envFile, 'REDIS_URL', rd.url); } else if (rd) lane.redis = { shared: true };
   }
-  if (fullLane && lane.port) { try { lane.url = await require('./lane-proxy').register(index, lane.port); } catch (_) {} }
+  if (lane.port) { try { lane.url = await require('./lane-proxy').register(index, lane.port); } catch (_) {} }
   if (typeof runHooks === 'function') {
     try { const h = await runHooks('setup', wtDir, gitRoot); lane.hooks = (h && h.ran) || []; } catch (_) {}
   }

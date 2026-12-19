@@ -230,10 +230,10 @@ async function autopick({ rows, preset = 'balanced', ping, ask, rank, askLabel =
         by = 'Akron (akroncode.dev)';
       } else note = 'Akron\'s ranking gave no usable answer; built-in ranking used';
     } catch (e) {
-      // Item 46p: Akron's ranking model is Pro only; the trial, Free and Lifetime rank with their own key.
+      // Item 46p: Akron's hosted ranking is Pro only; without Pro, accounts rank with their own key.
       if (e && (e.code === 'router_paid_only' || e.code === 'paid_plan_required')) {
         needsKey = true;
-        note = 'Akron\'s ranking model comes with Pro, so the built-in ranking was used. Add a key of your own in Settings → Orchestrator & Swarm → Auto-Switch Brain to rank with a model';
+        note = 'Akron\'s hosted decision maker is part of Pro ($10/month or $96/year), so the built-in ranking was used. Add a key of your own in Settings → Orchestrator & Swarm → Auto-Switch Brain to rank with a model';
       } else note = 'Akron\'s ranking is unavailable (' + String((e && e.message) || e).slice(0, 80) + '); built-in ranking used';
     }
   }

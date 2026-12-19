@@ -4744,5 +4744,19 @@
 "No language servers installed yet ({n} available). Use \"Language Server: Install for Current File\".":"لم تُثبّت خوادم لغة بعد ({n} متاحة). استخدم \"Language Server: Install for Current File\".",
 "Condition, e.g. i > 3":"الشرط، مثل i > 3",
 "Built-In Browser · URL Rules":"المتصفح المدمج · قواعد عناوين URL",
-"Every plan in this turn is at its limit until {time} ({wait}).":"كل خطة في هذا الدور بلغت حدها حتى {time} ({wait})."
+"Every plan in this turn is at its limit until {time} ({wait}).":"كل خطة في هذا الدور بلغت حدها حتى {time} ({wait}).",
+"Get Pro: Akron’s hosted decision maker":"احصل على Pro: صانع القرار المستضاف من Akron",
+"Every feature of Akron Code is free. Pro ($10/month or $96/year) adds Akron’s hosted decision maker, which picks the model for each message on Akron’s server.":"كل ميزات Akron Code مجانية. يضيف Pro (10 دولارات شهريًا أو 96 دولارًا سنويًا) صانع القرار المستضاف من Akron، الذي يختار النموذج لكل رسالة على خادم Akron.",
+"Pro (monthly)":"Pro (شهري)",
+"Pro (quarterly)":"Pro (ربع سنوي)",
+"Pro (yearly)":"Pro (سنوي)",
+"Pro (gift)":"Pro (هدية)",
+"Free":"مجاني",
+"Lifetime":"مدى الحياة",
+"Lifetime + Pro":"مدى الحياة + Pro",
+"Picks the right model for each message with Akron Tiny and built-in rules.":"يختار النموذج المناسب لكل رسالة باستخدام Akron Tiny والقواعد المدمجة.",
+"Akron's hosted decision maker is part of Pro ($10/month or $96/year). On your plan, Akron Tiny and the built-in rules pick the model, or a key of your own: choose DeepSeek, OpenRouter Free or FreeLLMAPI below and add its key, or pick a model you are signed in to. Every other feature is free.":"صانع القرار المستضاف من Akron جزء من Pro (10 دولارات شهريًا أو 96 دولارًا سنويًا). في خطتك، يختار Akron Tiny والقواعد المدمجة النموذج، أو مفتاح خاص بك: اختر DeepSeek أو OpenRouter Free أو FreeLLMAPI أدناه وأضف مفتاحه، أو اختر نموذجًا سجّلت الدخول إليه. كل الميزات الأخرى مجانية.",
+"— Akron Code is free, no card needed.":"— Akron Code مجاني، ولا حاجة إلى بطاقة.",
+"Akron's hosted decision maker is part of Pro ($10/month or $96/year). Meanwhile Akron Tiny and the built-in rules pick the model, or add a key of your own in Settings → Orchestrator & Swarm → Auto-Switch Brain. Every other feature is free.":"صانع القرار المستضاف من Akron جزء من Pro (10 دولارات شهريًا أو 96 دولارًا سنويًا). في هذه الأثناء يختار Akron Tiny والقواعد المدمجة النموذج، أو أضف مفتاحًا خاصًا بك في الإعدادات ← Orchestrator & Swarm ← Auto-Switch Brain. كل الميزات الأخرى مجانية.",
+"Akron's hosted decision maker is part of Pro ($10/month or $96/year). Meanwhile Akron Tiny and the built-in rules decide, or a key of your own: add a DeepSeek, OpenRouter or FreeLLMAPI key, or pick a model you are signed in to, in Settings → Orchestrator & Swarm → Auto-Switch Brain. Every other feature is free.":"صانع القرار المستضاف من Akron جزء من Pro (10 دولارات شهريًا أو 96 دولارًا سنويًا). في هذه الأثناء يقرر Akron Tiny والقواعد المدمجة، أو مفتاح خاص بك: أضف مفتاح DeepSeek أو OpenRouter أو FreeLLMAPI، أو اختر نموذجًا سجّلت الدخول إليه، في الإعدادات ← Orchestrator & Swarm ← Auto-Switch Brain. كل الميزات الأخرى مجانية."
 }

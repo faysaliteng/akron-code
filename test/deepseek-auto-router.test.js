@@ -348,7 +348,7 @@ function writeSseText(res, model, text) {
     assert.ok(ipcFeat.includes("ipcMain.handle('autobot:autoRouterGet'") && ipcFeat.includes("ipcMain.handle('autobot:autoRouterTest'"));
     assert.ok(preloadSrc.includes('autoRouterGet') && preloadSrc.includes('autoRouterSave') && preloadSrc.includes('autoRouterTest'));
 
-    assert.ok(barSrc.includes('<span className="model-opt-name">Auto{planFree && ') && !barSrc.includes('⚡')) // Plans v2: a Pro tag on Free;
+    assert.ok(barSrc.includes('<span className="model-opt-name">Auto</span>') && !barSrc.includes('⚡')) // Plans v2: a Pro tag on Free;
     assert.ok(barSrc.includes('Use a routing key'));
     assert.ok(barSrc.includes('Activate Orchestrator (Use Selected Model as Supervisor)'));
     assert.ok(appSrc.includes('data-testid="auto-routed-badge"'));

@@ -220,7 +220,7 @@ test('5b: needs-check asks the server right away, at most once a minute', async 
   assert.equal(lic.refreshSoon(Date.now() + 10 * lic.NEEDS_CHECK_REFRESH_MS), false);
 });
 
-test('8: a paid licence that only needs a check is not told "your trial has ended"', () => {
+test('8: a paid licence that only needs a check is flagged as such, and nothing is locked (every feature is free)', () => {
   writeAccount({ license: { signed: sign({ iat: Date.now() - 30 * DAY, end: Date.now() - 20 * DAY }), active: true } });
   lic.configure({ fetch: fakeFetch(() => [503, {}]), secretstore: memStore({ 'akron:account-token': 'tok' }), isPackaged: false, testKey: PUB });
   const prev = process.env.AKRON_LICENSE;
@@ -229,12 +229,12 @@ test('8: a paid licence that only needs a check is not told "your trial has ende
   try { st = lic.status(); } finally { if (prev === undefined) delete process.env.AKRON_LICENSE; else process.env.AKRON_LICENSE = prev; }
   assert.equal(st.tier, 'free');
   assert.equal(st.planNeedsCheck, true);
-  assert.match(ent.upgradeMessage('media', st), /Akron needs to reach akroncode\.dev to confirm your plan/);
-  assert.doesNotMatch(ent.upgradeMessage('media', st), /trial has ended/);
-  assert.match(ent.lockedTool('GenerateImage', {}, st), /confirm your plan/);
-  const free = { gate: true, tier: 'free', reason: 'free', planNeedsCheck: false };
-  assert.match(ent.upgradeMessage('media', free), /trial has ended/);
-  assert.match(new ent.UpgradeRequiredError('media', st).message, /confirm your plan/);
+  assert.equal(st.serverKey, false, 'an unconfirmed licence does not reach the hosted decision maker');
+  // 19 Dec 2026: every feature is free, so a licence waiting for its check locks nothing either.
+  assert.equal(ent.entitled('media', st), true);
+  assert.equal(ent.lockedTool('GenerateImage', {}, st), '');
+  assert.equal(ent.lockedChannel('autobot:mediaStudioGenerate', st), null);
+  assert.equal(typeof ent.upgradeMessage, 'undefined', 'no upgrade message any more');
 });
 
 test('gate: a code_required answer (many wrong passwords for the account) moves to the email-code step', () => {

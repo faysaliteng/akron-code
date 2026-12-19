@@ -2,25 +2,11 @@
 const { contextBridge, ipcRenderer: rawIpc, webUtils } = require('electron');
 
 // Electron prefixes every refused invoke with "Error invoking remote method '<channel>': Error: ".
-// Screens show err.message, so drop that prefix here, once for every call. A feature locked by
-// the plan (Plans v2, electron/entitlements.js) also raises the app's notice with its Upgrade
-// button, and the caller gets the short "<feature> is part of Pro and Lifetime." for inline text.
-const UPGRADE_RE = /is part of Pro and Lifetime/;
+// Screens show err.message, so drop that prefix here, once for every call.
 const IPC_PREFIX_RE = /^Error invoking remote method '[^']*': (?:[A-Za-z]*Error: )?/;
 function cleanInvokeError(err) {
   const raw = String((err && err.message) || err || '');
   const msg = raw.replace(IPC_PREFIX_RE, '');
-  if (UPGRADE_RE.test(msg)) {
-    // postMessage crosses from this isolated world to the page; a CustomEvent's detail would not.
-    // The same notice shows at most once every 30 s, however often a screen retries.
-    const now = Date.now();
-    if (cleanInvokeError.last !== msg || now - (cleanInvokeError.at || 0) > 30000) {
-      cleanInvokeError.last = msg; cleanInvokeError.at = now;
-      try { window.postMessage({ type: 'akron:notice', text: msg, upgrade: true }, '*'); } catch (_) {}
-    }
-    const cut = msg.indexOf('Pro and Lifetime.');
-    return new Error(cut > 0 ? msg.slice(0, cut + 'Pro and Lifetime.'.length) : msg);
-  }
   return msg === raw ? err : new Error(msg);
 }
 const ipcRenderer = new Proxy(rawIpc, {

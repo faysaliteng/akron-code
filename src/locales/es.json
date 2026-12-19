@@ -4744,5 +4744,19 @@
 "No language servers installed yet ({n} available). Use \"Language Server: Install for Current File\".":"Aún no hay servidores de lenguaje instalados ({n} disponibles). Usa \"Language Server: Install for Current File\".",
 "Condition, e.g. i > 3":"Condición, p. ej. i > 3",
 "Built-In Browser · URL Rules":"Navegador integrado · Reglas de URL",
-"Every plan in this turn is at its limit until {time} ({wait}).":"Todos los planes de este turno están en su límite hasta las {time} ({wait})."
+"Every plan in this turn is at its limit until {time} ({wait}).":"Todos los planes de este turno están en su límite hasta las {time} ({wait}).",
+"Get Pro: Akron’s hosted decision maker":"Obtén Pro: el decisor alojado de Akron",
+"Every feature of Akron Code is free. Pro ($10/month or $96/year) adds Akron’s hosted decision maker, which picks the model for each message on Akron’s server.":"Todas las funciones de Akron Code son gratuitas. Pro (10 $/mes o 96 $/año) añade el decisor alojado de Akron, que elige el modelo para cada mensaje en el servidor de Akron.",
+"Pro (monthly)":"Pro (mensual)",
+"Pro (quarterly)":"Pro (trimestral)",
+"Pro (yearly)":"Pro (anual)",
+"Pro (gift)":"Pro (regalo)",
+"Free":"Gratis",
+"Lifetime":"De por vida",
+"Lifetime + Pro":"De por vida + Pro",
+"Picks the right model for each message with Akron Tiny and built-in rules.":"Elige el modelo adecuado para cada mensaje con Akron Tiny y reglas integradas.",
+"Akron's hosted decision maker is part of Pro ($10/month or $96/year). On your plan, Akron Tiny and the built-in rules pick the model, or a key of your own: choose DeepSeek, OpenRouter Free or FreeLLMAPI below and add its key, or pick a model you are signed in to. Every other feature is free.":"El decisor alojado de Akron forma parte de Pro (10 $/mes o 96 $/año). En tu plan, Akron Tiny y las reglas integradas eligen el modelo, o una clave propia: elige DeepSeek, OpenRouter Free o FreeLLMAPI abajo y añade su clave, o elige un modelo en el que hayas iniciado sesión. Todas las demás funciones son gratuitas.",
+"— Akron Code is free, no card needed.":"— Akron Code es gratis, sin tarjeta.",
+"Akron's hosted decision maker is part of Pro ($10/month or $96/year). Meanwhile Akron Tiny and the built-in rules pick the model, or add a key of your own in Settings → Orchestrator & Swarm → Auto-Switch Brain. Every other feature is free.":"El decisor alojado de Akron forma parte de Pro (10 $/mes o 96 $/año). Mientras tanto, Akron Tiny y las reglas integradas eligen el modelo, o añade una clave propia en Ajustes → Orchestrator & Swarm → Auto-Switch Brain. Todas las demás funciones son gratuitas.",
+"Akron's hosted decision maker is part of Pro ($10/month or $96/year). Meanwhile Akron Tiny and the built-in rules decide, or a key of your own: add a DeepSeek, OpenRouter or FreeLLMAPI key, or pick a model you are signed in to, in Settings → Orchestrator & Swarm → Auto-Switch Brain. Every other feature is free.":"El decisor alojado de Akron forma parte de Pro (10 $/mes o 96 $/año). Mientras tanto deciden Akron Tiny y las reglas integradas, o una clave propia: añade una clave de DeepSeek, OpenRouter o FreeLLMAPI, o elige un modelo en el que hayas iniciado sesión, en Ajustes → Orchestrator & Swarm → Auto-Switch Brain. Todas las demás funciones son gratuitas."
 }

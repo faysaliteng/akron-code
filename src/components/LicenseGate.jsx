@@ -3,9 +3,9 @@ import { createLatestGate } from '../utils/r0-hunt59.js';
 import { Logo } from '../utils/appHelpers.jsx';
 import { LightSetupGate } from './LightSetup.jsx';
 
-// Sign-in gate: Akron Code needs an Akron account (akroncode.dev). New accounts get a
-// 30-day trial with every feature; after it the app keeps working as Free, or the account
-// buys Pro or Lifetime (docs/PLANS-V2.md). Only a suspended account is stopped here. The main process
+// Sign-in gate: Akron Code needs an Akron account (akroncode.dev). Akron Code is free, every
+// feature, for ever; Pro ($10/month or $96/year) only adds Akron's hosted decision maker. Only a
+// suspended or unverified account is stopped here. The main process
 // (electron/license.js) keeps the device token and a cached license so short
 // outages never lock anyone out.
 const api = () => (typeof window !== 'undefined' ? window.autobot : null) || {};
@@ -171,7 +171,7 @@ function SignInScreen({ st, onDone }) {
         ) : (
           <>
             <h1>Sign in to Akron Code</h1>
-            <p className="muted">You stay signed in on this computer until you sign out. New here? <button type="button" className="license-link" onClick={() => openUrl(st.signupUrl)}>Create an account</button> — your first 30 days are free, no card needed.</p>
+            <p className="muted">You stay signed in on this computer until you sign out. New here? <button type="button" className="license-link" onClick={() => openUrl(st.signupUrl)}>Create an account</button> — Akron Code is free, no card needed.</p>
             {link && (
               <div className="license-link-box" role="status">
                 <p>Finish signing in with your browser, through your organisation's identity provider. Check that the browser shows this code:</p>

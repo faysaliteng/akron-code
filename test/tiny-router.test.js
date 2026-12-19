@@ -106,8 +106,9 @@ test('wired into the dispatcher and recorded with each turn', () => {
   const loop = fs.readFileSync(path.join(ROOT, 'electron', 'agent-loop.js'), 'utf8');
   assert.match(loop, /dispatchPlan = require\('\.\/tiny-advice'\)\.advise\(dispatchPlan, requestText, \{ swarmOn: opts\.swarm === true && !continued \}\)/);
   assert.match(loop, /if \(!opts\.bestOfN && String\(opts\.permissionMode \|\| opts\.permissions \|\| 'auto'\) !== 'plan'\)/, 'not in best-of-N or plan mode');
-  // On Free (Plans v2) one fixed model answers, so the Tiny router's pick is not recorded there.
-  assert.match(loop, /\.\.\.\(dispatchPlan\.tiny && !freeSolo \? \{ tiny: dispatchPlan\.tiny \} : \{\}\)/);
+  // Every plan routes per message (19 Dec 2026), so the Tiny router's pick is recorded on every plan.
+  assert.match(loop, /\.\.\.\(dispatchPlan\.tiny \? \{ tiny: dispatchPlan\.tiny \} : \{\}\)/);
+  assert.doesNotMatch(loop, /freeSolo/);
   const data = require('../electron/tiny-dataset');
   const os = require('node:os');
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'akron-tiny-rec-'));

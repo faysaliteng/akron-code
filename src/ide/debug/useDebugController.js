@@ -9,7 +9,6 @@ import {
   loadBreakpoints, saveBreakpoints, loadWatches, saveWatches, toggleBreakpointIn, breakpointsForFile,
 } from './breakpointStore';
 import { registerDebugHover } from './debugHover';
-import { isUpgradeText } from '../../utils/plans.js';
 import { createLatestGate, debugStateAfterStart } from '../r3-asyncGuards.js';
 import { tf } from '../../i18n-dom.js';
 
@@ -253,8 +252,7 @@ export function useDebugController({ cwd, activeTab, openFile, setBottomTab, set
       appendLog('stderr', message + '\n');
       setDebugState((prev) => ({ ...IDLE, pauseSeq: prev.pauseSeq }));
       stateRef.current = { ...IDLE };
-      // A plan lock already raised the app's notice with Upgrade; the panel line is enough here.
-      if (setError && !isUpgradeText(message)) setError('❌ ' + message);
+      if (setError) setError('❌ ' + message);
       if (res && res.missingAdapter) refreshAdapters(true);
       return;
     }

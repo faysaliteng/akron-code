@@ -1169,19 +1169,3 @@ details.deepseek-how-box[open] > summary { margin-bottom: 6px; }
 /* The chosen model could not run; the chip shows where the chat continued (modelRescue.js) */
 .model-name.rescued { color: var(--warning, #e0a040); }
 
-/* Plans v2 (item 46u): Auto on the Free plan shows a small Pro tag and dims a little. */
-.routing-mode-card.plan-locked .routing-mode-logo { opacity: 0.55; }
-.plan-lock-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  margin-inline-start: 6px;
-  padding: 1px 6px;
-  border-radius: 999px;
-  border: 1px solid var(--accent);
-  color: var(--accent-text);
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  vertical-align: 1px;
-}

@@ -36,5 +36,3 @@
 .vm-needed { font-size: var(--fs-caption); color: var(--text-400); }
 .vm-needed p { margin: 4px 0 0; word-break: break-word; }
 /* Plans v2: the VM is locked on Free; the line carries an Upgrade button. */
-.vm-unavail .vm-upgrade { margin-inline-start: 8px; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--accent-border, rgba(82, 199, 140, 0.45)); color: var(--accent, #52c78c); font-size: 11.5px; }
-.vm-unavail .vm-upgrade:hover { background: var(--accent-soft, rgba(82, 199, 140, 0.12)); }

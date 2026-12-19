@@ -683,8 +683,8 @@ function routerRowLabel(row) {
     : (row.transport === 'cli' ? (row.cliKind || 'CLI') : (row.baseURL ? String(row.baseURL).replace(/^https?:\/\//, '').split('/')[0] : ''));
   return `${row.label || row.model}${via ? ` · ${via}` : ''}`;
 }
-// Akron Tiny: the small local model. Downloaded on demand; answers small talk and
-// reply recaps on this computer at zero token cost.
+// Akron Tiny: the small model on Akron's server (nothing downloaded here); answers small
+// talk and reply recaps at zero token cost from a scrubbed copy of the text.
 // Training data for Akron Tiny: a switch, the count, the folder, the export.
 function TinyDataBlock({ setNotice }) {
   const [d, setD] = useState(null);
@@ -930,7 +930,7 @@ export function AutoSwitchBrainSection({ settings, setSettings, provider, setPro
   const managed = Boolean(snapshot && snapshot.managed) && !hasKey;
   // Signed in: the source choices and key fields are folded away (owner: Settings looked cluttered).
   const showKeyUi = !managed || ownKeyOpen;
-  // Item 46p: signed in on the trial, Free or Lifetime with no key of their own: Akron's routing model is Pro only.
+  // Item 46p: signed in without Pro and with no key of their own: Akron's hosted decision maker is Pro only.
   const paidOnly = Boolean(snapshot && snapshot.paidOnly) && !hasKey && !managed;
   const readyLabel = isSelected
     ? `${(routerModel && (routerModel.label || routerModel.model)) || 'Selected model'} Ready`
@@ -1048,7 +1048,7 @@ export function AutoSwitchBrainSection({ settings, setSettings, provider, setPro
 
       {paidOnly && (
         <div className="deepseek-managed-note" data-testid="autoswitch-paid-only-note">
-          <p>Akron&apos;s routing model comes with Pro (monthly, quarterly or yearly). On your plan, Auto and Pick best models use a key of your own: choose DeepSeek, OpenRouter Free or FreeLLMAPI below and add its key, or pick a model you are signed in to. With no key, Akron&apos;s built-in rules pick the model.</p>
+          <p>Akron&apos;s hosted decision maker is part of Pro ($10/month or $96/year). On your plan, Akron Tiny and the built-in rules pick the model, or a key of your own: choose DeepSeek, OpenRouter Free or FreeLLMAPI below and add its key, or pick a model you are signed in to. Every other feature is free.</p>
         </div>
       )}
 

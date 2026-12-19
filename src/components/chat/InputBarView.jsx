@@ -20,7 +20,6 @@ import { ModelPickerPopover } from './ModelPickerPopover.jsx';
 import { PRESETS, PRESET_KEYS, resolveLoopbackKey, STYLES, REASON_LEVELS, REASON_LABELS, MODEL_CAPABILITY_CACHE, thinkingCapabilitiesForUi, contextWindowFor, resolveEffectiveContextWindow, loadJSON, saveJSON, useDismiss, toggleDictation, filesToAttachments, uid, ProvNotice, fmtInt, MODEL_WINDOW_CACHE, usedTokens } from '../../utils/appHelpers.jsx';
 import { rescueFor, rescueTitle } from '../../utils/modelRescue.js';
 import { guardOrchestratorAction } from '../../utils/tutorialPresets.js';
-import { autoLocked, isUpgradeText } from '../../utils/plans.js';
 import { platformKeys } from '../../ide/shortcuts.js';
 import { CacheTimerChip } from './CacheTimerChip.jsx'; // item 57l
 import { WorktreeChip } from './WorktreeChip.jsx'; // item 46k
@@ -130,8 +129,7 @@ export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, run
         flashWand((res && res.error) || 'Could not improve the prompt', true);
       }
     } catch (e) {
-      // A plan lock already raised the notice with its Upgrade button; keep this line short.
-      flashWand(isUpgradeText(e && e.message) ? 'Pro and Lifetime only' : ((e && e.message) || 'Could not improve the prompt'), true);
+      flashWand((e && e.message) || 'Could not improve the prompt', true);
     } finally { setWandBusy(false); }
   };
   const [reasonOpen, setReasonOpen] = useState(false);
@@ -607,12 +605,6 @@ export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, run
     return () => { alive = false; };
   }, [modelMenuOpen]);
   const managedRouter = Boolean(autoRouterInfo && autoRouterInfo.managed);
-  // Plans v2 (item 46u): on Free, Auto is locked (the main process runs one model and says so).
-  const [planFree, setPlanFree] = useState(false);
-  useEffect(() => {
-    if (!modelMenuOpen || !window.autobot || !window.autobot.licenseStatus) return;
-    window.autobot.licenseStatus().then((st) => setPlanFree(autoLocked(st))).catch(() => {});
-  }, [modelMenuOpen]);
   const hasDeepSeekKey = Boolean((settings && settings.autoRouter && settings.autoRouter.hasKey) || (autoRouterInfo && autoRouterInfo.hasKey));
 
   // Warm the per-provider model lists as soon as the menu opens so the picker
@@ -2050,7 +2042,6 @@ export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, run
                   onOpenTutorial={onOpenTutorial}
                   hasDeepSeekKey={hasDeepSeekKey}
                   managedRouter={managedRouter}
-                  planFree={planFree}
                   selectAutoMode={selectAutoMode}
                   orchExpanded={orchExpanded}
                   setOrchExpanded={setOrchExpanded}

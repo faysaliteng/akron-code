@@ -821,7 +821,6 @@ ipcMain.handle('autobot:worktreeRemove', async (e, cwd, targetDir, opts) => {
 ipcMain.handle('autobot:serverInfo', async () => {
   const st = (await require('../extbridge').status()) || {}; // status() is async
   return {
-    locked: !!st.locked,
     running: !!st.running,
     shared: !!st.shared,
     port: st.port || 8766,
@@ -1494,7 +1493,7 @@ ipcMain.handle('autobot:orchestratorAutoPick', async (e, payload = {}) => {
     };
     // Item 46p: ranking uses a key of the user's own when there is one: the Auto-Switch Brain's source
     // (DeepSeek, OpenRouter Free, FreeLLMAPI or a connected model), else a DeepSeek key saved earlier.
-    // With none, akroncode.dev ranks (Pro only); a trial, Free or Lifetime account gets the built-in ranking.
+    // With none, akroncode.dev ranks (Pro only); any other account gets the built-in ranking.
     const tr = require('../task-router');
     const own = rankingAsk(tr, orch);
     const ask = own ? own.ask : null;

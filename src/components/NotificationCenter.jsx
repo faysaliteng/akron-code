@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { isUpgradeText, openBilling } from '../utils/plans.js';
 import { cleanNoticeAction, runNoticeAction } from '../utils/settingsFocus.js';
 import { onActivateKey } from '../utils/a11y.js';
 
@@ -374,11 +373,7 @@ export function NotificationCenter({
             <button type="button" className="notif-toast-upgrade" data-testid="notif-toast-action" onClick={() => { markRead(activeToast.id); dismissToast(); runNoticeAction(activeToast.action); }}>
               {activeToast.action.label}
             </button>
-          ) : isUpgradeText(activeToast.text) && (
-            <button type="button" className="notif-toast-upgrade" title="Open Billing at akroncode.dev" onClick={() => { markRead(activeToast.id); dismissToast(); openBilling(); }}>
-              Upgrade
-            </button>
-          )}
+          ) : null}
           <button
             type="button"
             className="notif-toast-x"

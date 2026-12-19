@@ -4743,5 +4743,19 @@
 "No language servers installed yet ({n} available). Use \"Language Server: Install for Current File\".",
 "Condition, e.g. i > 3",
 "Built-In Browser · URL Rules",
-"Every plan in this turn is at its limit until {time} ({wait})."
+"Every plan in this turn is at its limit until {time} ({wait}).",
+"Get Pro: Akron’s hosted decision maker",
+"Every feature of Akron Code is free. Pro ($10/month or $96/year) adds Akron’s hosted decision maker, which picks the model for each message on Akron’s server.",
+"Pro (monthly)",
+"Pro (quarterly)",
+"Pro (yearly)",
+"Pro (gift)",
+"Free",
+"Lifetime",
+"Lifetime + Pro",
+"Picks the right model for each message with Akron Tiny and built-in rules.",
+"Akron's hosted decision maker is part of Pro ($10/month or $96/year). On your plan, Akron Tiny and the built-in rules pick the model, or a key of your own: choose DeepSeek, OpenRouter Free or FreeLLMAPI below and add its key, or pick a model you are signed in to. Every other feature is free.",
+"— Akron Code is free, no card needed.",
+"Akron's hosted decision maker is part of Pro ($10/month or $96/year). Meanwhile Akron Tiny and the built-in rules pick the model, or add a key of your own in Settings → Orchestrator & Swarm → Auto-Switch Brain. Every other feature is free.",
+"Akron's hosted decision maker is part of Pro ($10/month or $96/year). Meanwhile Akron Tiny and the built-in rules decide, or a key of your own: add a DeepSeek, OpenRouter or FreeLLMAPI key, or pick a model you are signed in to, in Settings → Orchestrator & Swarm → Auto-Switch Brain. Every other feature is free."
 ]

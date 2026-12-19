@@ -2617,9 +2617,7 @@ async function swarm(goal, opts = {}) {
   }
 
   // ---- 2a. Automatic failed-worker retry wave on alternate healthy models ----
-  // Plans v2 (item 46u): retrying failed workers on another model is a Pro and Lifetime feature.
-  const retryEntitled = (() => { try { return require('./entitlements').entitled('swarm_auto'); } catch (_) { return true; } })();
-  if (opts.retryFailed !== false && retryEntitled && !(opts.signal && opts.signal.aborted)) {
+  if (opts.retryFailed !== false && !(opts.signal && opts.signal.aborted)) {
     const failedIndices = [];
     for (let i = 0; i < results.length; i++) {
       const r = results[i];

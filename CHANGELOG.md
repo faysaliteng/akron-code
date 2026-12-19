@@ -2,6 +2,19 @@
 
 All notable changes to **Akron Code** are documented here.
 
+## [1.8.50] - 2026-12-19
+
+New plans, Deepdive, and hunt 59 (about 130 fixes with tests).
+
+- Plans: Akron Code is free forever with every feature: Auto mode, model ranking, failover, Swarm, the IDE tools, Browser Bot, REA, Deepdive and the rest. Nothing is locked and there are no Upgrade buttons. Free users get Akron Tiny from Akron's server; models run on your own keys, subscriptions or free providers.
+- Pro, $10 a month or $96 a year, adds one thing: Akron's hosted decision maker (DeepSeek on akroncode.dev) picks the model in Auto and ranks models without a key of yours. Without Pro the app never calls it. The account menu shows Free, Pro (monthly), Pro (yearly) or Lifetime, and "Get Pro" opens the pricing page.
+- No trial and no Lifetime for new buyers. Lifetime licences and trials already running keep working as before. A Free licence never shows a renewal notice.
+- Deepdive: Akron's own computer-use agent for macOS (masking, per-app grants, an audited action log, push-to-talk, a stop that always works).
+- Hunt 59: Deepdive and 262 renderer files no earlier round had reached: mind-map script injection closed, IME Enter guards, stale answers dropped across panels, confirmations for one-click destructive actions, locale-aware dates and numbers, RTL fixes, shortcuts that follow the typed key, the phone can no longer loosen permissions.
+- macOS: the native file watcher is no longer loaded (it corrupted memory together with Node's watcher); quitting waits for watcher calls in flight.
+- Microsoft Store: the package carries the reserved Store name ("Akron Code App").
+- Docs: the knowledge base describes the new plans and where Akron Tiny runs (on Akron's server, with a scrubbed copy of short texts).
+
 ## [1.8.49] - 2026-12-19
 
 Five more hunt-and-fix rounds (hunts 53–57) across the app, the website, the browser extension and the phone app: about 200 fixes with tests, plus the Microsoft Store build.

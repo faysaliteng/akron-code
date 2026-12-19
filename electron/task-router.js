@@ -176,11 +176,12 @@ function orgAkronOk() { try { return require('./org-policy').akronHostedAllowed(
 let _managedRouter = null;
 let _paidPlanNoticeShown = false; // the "add your own key" notice, once per app session
 function _resetPaidPlanNotice() { _paidPlanNoticeShown = false; }
-// Item 46p: akroncode.dev answers router_paid_only (paid_plan_required before 1.7.46) to the trial, Free
-// and Lifetime. Auto then uses the user's own key, or the built-in rules below, and says so once with a
-// one-click "Add a key" that opens Settings → Orchestrator & Swarm at the Auto-Switch Brain.
+// Item 46p / 19 Dec 2026: Akron's hosted decision maker (DeepSeek through akroncode.dev) is Pro's one extra.
+// Without it (license.route() refuses locally, or the server answers router_paid_only / paid_plan_required)
+// Auto uses the user's own key, or Akron Tiny and the built-in rules below, and says so once with a one-click
+// "Add a key" that opens Settings → Orchestrator & Swarm at the Auto-Switch Brain.
 const ROUTER_PAID_ONLY_CODES = new Set(['router_paid_only', 'paid_plan_required']);
-const ROUTER_PAID_ONLY_NOTICE = "Akron's routing model comes with Pro. Auto uses your own key instead: add one in Settings → Orchestrator & Swarm → Auto-Switch Brain. Until then, Akron's built-in rules pick the model.";
+const ROUTER_PAID_ONLY_NOTICE = "Akron's hosted decision maker is part of Pro ($10/month or $96/year). Meanwhile Akron Tiny and the built-in rules pick the model, or add a key of your own in Settings → Orchestrator & Swarm → Auto-Switch Brain. Every other feature is free.";
 const ROUTER_KEY_ACTION = Object.freeze({ label: 'Add a key', section: 'orchestrator', focus: 'deepseek-router' });
 function setManagedRouter(fn) { _managedRouter = typeof fn === 'function' ? fn : null; }
 
@@ -1580,8 +1581,8 @@ async function classifyWithDeepSeek({
       }
     } catch (err) {
       if (signal && signal.aborted) throw err;
-      // Signed out, rate limited, offline -> built-in rules below. A trial or free account is told once
-      // per app session that Auto routes with their own key (owner, 3 Dec: the server key is paid-only).
+      // Signed out, rate limited, offline -> built-in rules below. An account without Pro is told once per
+      // app session that Akron Tiny and the rules decide (or a key of their own): the hosted one is Pro only.
       if (err && ROUTER_PAID_ONLY_CODES.has(err.code) && !_paidPlanNoticeShown) {
         _paidPlanNoticeShown = true;
         refusalNotice = String(err.message || ROUTER_PAID_ONLY_NOTICE).slice(0, 400);
@@ -2180,6 +2181,7 @@ async function classifyAndSelect({
   _resetPaidPlanNotice,
   setManagedRouter,
   ROUTER_PAID_ONLY_CODES,
+  ROUTER_PAID_ONLY_NOTICE,
   ROUTER_KEY_ACTION,
     callDeepSeekCompletions,
   DEFAULT_AUTO_ROUTER_CONFIG,

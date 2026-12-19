@@ -2,7 +2,6 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { Transformer } from 'markmap-lib';
 import { Markmap } from 'markmap-view';
 import DOMPurify from 'dompurify';
-import { isUpgradeText } from '../utils/plans.js';
 import { safeMindmapTransform } from '../utils/r2-guards.js';
 
 const transformer = new Transformer();
@@ -91,11 +90,9 @@ export function MindMapView({
       setMeta({ exists: !!(r && r.exists), path: (r && r.path) || '' });
     } catch (e) {
       if (!current()) return;
-      // On Free the mind map is locked (Plans v2): draw the reason instead of a blank pane.
+      // Draw the reason instead of a blank pane.
       const msg = String((e && e.message) || e || 'Could not build the mind map');
-      setMarkdown(isUpgradeText(msg)
-        ? `# Project mind map\n## ${msg}\n- Upgrade in your account: akroncode.dev → Billing\n- Project memory and the file explorer stay on Free`
-        : `# Project mind map\n## Could not build it\n- ${msg}`);
+      setMarkdown(`# Project mind map\n## Could not build it\n- ${msg}`);
     } finally {
       if (current()) setLoading(false);
     }

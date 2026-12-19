@@ -51,7 +51,7 @@ test('2. bridge-approval: a deny rule on a bridge tool holds in bypass, Always a
   assert.ok(notices.some((n) => /Blocked: MyTool/.test(n.text)));
 });
 
-test('3. entitlements: an unreadable licence fails closed to Free while the gate applies', () => {
+test('3. entitlements: an unreadable licence reads as Free while the gate applies (and Free has every feature)', () => {
   const lic = require('../electron/license');
   const ent = require('../electron/entitlements');
   const orig = { status: lic.status, gateEnabled: lic.gateEnabled };
@@ -60,7 +60,8 @@ test('3. entitlements: an unreadable licence fails closed to Free while the gate
     lic.gateEnabled = () => true;
     ent.invalidate();
     assert.equal(ent.tier(), 'free');
-    assert.equal(ent.entitled('media'), false);
+    assert.equal(ent.entitled('media'), true, 'every feature is free (19 Dec 2026)');
+    assert.equal(ent.hostedRouter(), false, 'but no hosted decision maker');
     assert.equal(ent.tier(null), 'free');
     lic.gateEnabled = () => false; // a source build without the gate
     ent.invalidate();

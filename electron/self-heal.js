@@ -664,8 +664,7 @@ function createDoctor(opts = {}) {
     if (typeof deps.extBridgeState === 'function') {
       const st = deps.extBridgeState() || {};
       const port = Number(st.port) || EXT_BRIDGE_PORT;
-      if (st.locked) out.notes.push('Browser bridge off (part of Pro and Lifetime)');
-      else if (st.running) out.notes.push('Browser bridge on ' + port);
+      if (st.running) out.notes.push('Browser bridge on ' + port);
       else if (st.shared) out.notes.push('Browser bridge on ' + port + ' shared with another Akron process');
       else if (await d.portBusy(port)) out.problems.push({ service: 'ext', port, busy: true, owner: await d.portOwner(port) });
       else out.problems.push({ service: 'ext', port, busy: false });
@@ -721,7 +720,6 @@ function createDoctor(opts = {}) {
     async check() {
       if (typeof deps.extensionStatus !== 'function') return { ok: true, skipped: true, detail: 'Browser bridge not available in this process.' };
       const st = (await deps.extensionStatus()) || {};
-      if (st.locked) return { ok: true, skipped: true, detail: 'Part of Pro and Lifetime: the Browser Bot does not run on Free.' };
       if (st.connected) return { ok: true, detail: 'Connected' + (st.version ? ' (extension ' + st.version + ')' : '') + '.' };
       return { ok: false, level: 'warn', action: 'Reconnect', detail: st.running ? 'The bridge is up but no browser has the Akron Browser Bot extension connected.' : 'The browser bridge is not running, so the extension cannot connect.' };
     },

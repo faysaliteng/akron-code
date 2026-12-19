@@ -1085,25 +1085,7 @@ async function callTool(tool, args = {}, tabId) {
   }
 }
 
-/** Plans v2: the Browser Bot is part of Pro and Lifetime. On Free the bridge does not listen, so an
- *  extension loaded by hand cannot reach the app's models or tabs either. */
-function browserBotLocked() {
-  try { return !require('./entitlements').entitled('browser_bot'); } catch (_) { return false; }
-}
-
 async function status() {
-  if (browserBotLocked()) {
-    let browserMeta = {};
-    try { browserMeta = require('./browser-ext-installer').detectBrowsers() || {}; } catch (_) {}
-    return {
-      running: false, shared: false, locked: true, port: state.port,
-      bridgeUrl: '', proxyUrl: '', extensionConnected: false, connectedClients: 0,
-      extensionVersion: null, extensionDir: '', extensionId: '', crxPath: '',
-      defaultBrowser: browserMeta.defaultBrowser || null,
-      preferredChromiumBrowser: browserMeta.preferredChromiumBrowser || null,
-      installedBrowsers: browserMeta.installedBrowsers || [], tabs: [],
-    };
-  }
   let tabs = state.lastTabs;
   let connected = !!(state.activeSocket && state.activeSocket.readyState === 1);
   if (connected) {
@@ -1145,15 +1127,6 @@ async function status() {
 }
 
 function start(opts = {}) {
-  // Keep the model hooks even on Free, so an upgrade later can open the bridge without a restart.
-  if (opts.getProvider) state.getProvider = opts.getProvider;
-  if (opts.getOrchestrator) state.getOrchestrator = opts.getOrchestrator;
-  if (opts.getExtraProviders) state.getExtraProviders = opts.getExtraProviders;
-  if (browserBotLocked()) {
-    let error = 'The Akron Browser Bot is part of Pro and Lifetime.';
-    try { error = require('./entitlements').upgradeMessage('browser_bot'); } catch (_) {}
-    return Promise.resolve({ ok: false, locked: true, error });
-  }
   if (state.server && state.running) {
     if (opts.getProvider) state.getProvider = opts.getProvider;
     if (opts.getOrchestrator) state.getOrchestrator = opts.getOrchestrator;
@@ -1469,31 +1442,14 @@ function stop() {
   });
 }
 
-/** Plans v2, after the plan changes: on Free, stop a bridge that start-up opened on a cached Pro licence; after
- *  an upgrade, open it (and copy the extension out) without a restart. */
-function enforcePlan() {
-  const up = !!(state.running || state.shared || state.server);
-  if (browserBotLocked()) {
-    if (!up) return '';
-    try { stop(); } catch (_) {}
-    return 'stopped';
-  }
-  if (up || !state.getProvider) return '';
-  start({}).catch(() => {});
-  try { require('./browser-ext-installer').installExternalExtension(); } catch (_) {}
-  return 'started';
-}
-
 module.exports = {
   bridgeRequestAllowed,
   start,
   stop,
-  enforcePlan,
   status,
   listTabs,
   callTool,
   extensionDir,
-  browserBotLocked,
   bridgeSecret,
   bridgeSecretFile,
   provisionBridgeKey,

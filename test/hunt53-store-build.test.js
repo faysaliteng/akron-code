@@ -104,3 +104,10 @@ test('Settings shows the Store message instead of an update offer', () => {
   assert.match(doc, /AKRON_STORE_IDENTITY_NAME/);
   assert.match(doc, /10\.2\.3/);
 });
+
+test('the Store package carries the reserved Partner Center name when AKRON_STORE_DISPLAY_NAME is set', () => {
+  const { storeBuildConfig } = require('../scripts/release/store');
+  const env = { AKRON_STORE_IDENTITY_NAME: 'Example.App', AKRON_STORE_PUBLISHER: 'CN=00000000-0000-0000-0000-000000000000', AKRON_STORE_PUBLISHER_DISPLAY: 'Example' };
+  assert.equal(storeBuildConfig({}, env).appx.displayName, 'Akron Code');
+  assert.equal(storeBuildConfig({}, { ...env, AKRON_STORE_DISPLAY_NAME: ' Akron Code App ' }).appx.displayName, 'Akron Code App');
+});

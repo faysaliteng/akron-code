@@ -407,7 +407,7 @@
   word-break: break-word;
 }
 
-/* Plans v2: a locked feature's notice offers Upgrade (src/utils/plans.js). */
+/* A notice's one-click action (e.g. "Add a key"). */
 .notif-toast-upgrade {
   flex: 0 0 auto;
   align-self: center;
