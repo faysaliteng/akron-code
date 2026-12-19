@@ -46,7 +46,14 @@ jobs:
           fi
           mkdir -p dl && cd dl
           echo "$json" | jq -r --arg re "$re" '.assets[] | select(.name | test($re)) | .browser_download_url' > urls.txt
-          while read -r u; do curl -fsSL --retry 3 -o "$(basename "$u")" "$u"; done < urls.txt
+          # Hunt 53: a 1-2 GB installer over HTTP/2 died once with "stream 1 was not closed cleanly: INTERNAL_ERROR"
+          # (curl 92), which --retry alone does not repeat. HTTP/1.1, resume (-C -), and a retry on every error.
+          fetch() { local u="$1" f; f="$(basename "$u")"; local try
+            for try in 1 2 3 4 5; do
+              curl -fSL --http1.1 -C - --retry 3 --retry-all-errors --retry-delay 5 -o "$f" "$u" && return 0
+              echo "download of $f failed (try $try)" >&2; sleep 10
+            done; return 1; }
+          while read -r u; do fetch "$u"; done < urls.txt
           rm urls.txt
           while read -r f; do [ -f "$f" ] || { echo "missing after download: $f"; exit 1; }; done < ../want.txt
           sha256sum --ignore-missing -c SHA256SUMS.txt
