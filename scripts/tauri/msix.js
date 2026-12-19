@@ -1,0 +1,117 @@
+#!/usr/bin/env node
+'use strict';
+// Microsoft Store package (MSIX) of the Tauri build (docs/RUST-PORT.md, "Windows and the Microsoft Store").
+//
+// Tauri makes NSIS and MSI installers but no MSIX. The Store takes an unsigned MSIX and signs it after
+// certification, so this script only lays the built files out the way MSIX wants them and packs them with
+// makeappx (Windows SDK). It uses the same Partner Center identity as the Electron Store build
+// (scripts/release/store.js: AKRON_STORE_IDENTITY_NAME, AKRON_STORE_PUBLISHER, AKRON_STORE_PUBLISHER_DISPLAY);
+// without them it builds the DEV identity, which the Store refuses.
+//
+// Run on Windows after `npm run tauri:build:win`:
+//   node scripts/tauri/msix.js [--arch x64|arm64] [--target-dir <cargo target dir>] [--out <dir>] [--no-pack]
+// --no-pack stops after writing the layout (any OS; used by the tests and for inspecting the manifest).
+const fs = require('fs');
+const path = require('path');
+const { execFileSync } = require('child_process');
+const { storeIdentity, describeStorePlan } = require('../release/store');
+
+const ROOT = path.join(__dirname, '..', '..');
+const TAURI = path.join(ROOT, 'src-tauri');
+
+const xml = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+/** MSIX versions have four numeric parts, the last one 0 for Store submissions. */
+function msixVersion(v) {
+  const parts = String(v || '0.0.0').split(/[.+-]/).map((n) => parseInt(n, 10)).filter((n) => Number.isFinite(n));
+  while (parts.length < 3) parts.push(0);
+  return `${parts[0]}.${parts[1]}.${parts[2]}.0`;
+}
+
+/** AppxManifest.xml for a full-trust desktop app (the Tauri shell starts the Node sidecar itself). */
+function appxManifest({ identity, version, arch = 'x64' }) {
+  return `<?xml version="1.0" encoding="utf-8"?>
+<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap rescap">
+  <Identity Name="${xml(identity.identityName)}" Publisher="${xml(identity.publisher)}" Version="${msixVersion(version)}" ProcessorArchitecture="${xml(arch)}" />
+  <Properties>
+    <DisplayName>Akron Code</DisplayName>
+    <PublisherDisplayName>${xml(identity.publisherDisplayName)}</PublisherDisplayName>
+    <Logo>Assets\\StoreLogo.png</Logo>
+  </Properties>
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+  <Resources>
+    <Resource Language="en-us" />
+  </Resources>
+  <Applications>
+    <Application Id="AkronCode" Executable="akron-code.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements DisplayName="Akron Code" Description="Akron Code" BackgroundColor="#0f1115"
+        Square150x150Logo="Assets\\Square150x150Logo.png" Square44x44Logo="Assets\\Square44x44Logo.png" />
+    </Application>
+  </Applications>
+  <Capabilities>
+    <Capability Name="internetClient" />
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+</Package>
+`;
+}
+
+function copyDir(src, dest) {
+  fs.mkdirSync(dest, { recursive: true });
+  for (const e of fs.readdirSync(src, { withFileTypes: true })) {
+    const s = path.join(src, e.name);
+    const d = path.join(dest, e.name);
+    if (e.isDirectory()) copyDir(s, d);
+    else fs.copyFileSync(s, d);
+  }
+}
+
+/** Lays out the package folder: the shell, the Node sidecar, the staged app files and the logos. */
+function layout({ targetDir, out, arch, identity, version }) {
+  const dir = path.join(out, `layout-${arch}`);
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.mkdirSync(path.join(dir, 'Assets'), { recursive: true });
+  const rel = path.join(targetDir, 'release');
+  for (const exe of ['akron-code.exe', 'akron-node.exe']) {
+    const src = path.join(rel, exe);
+    if (fs.existsSync(src)) fs.copyFileSync(src, path.join(dir, exe));
+    else console.warn(`[msix] ${src} not found (build with npm run tauri:build:win first)`);
+  }
+  const stage = path.join(ROOT, '.tauri-stage', 'app');
+  if (fs.existsSync(stage)) copyDir(stage, path.join(dir, 'app'));
+  else console.warn('[msix] .tauri-stage/app not found (npm run tauri:prep -- --release)');
+  for (const logo of ['StoreLogo.png', 'Square150x150Logo.png', 'Square44x44Logo.png']) {
+    fs.copyFileSync(path.join(TAURI, 'icons', logo), path.join(dir, 'Assets', logo));
+  }
+  fs.writeFileSync(path.join(dir, 'AppxManifest.xml'), appxManifest({ identity, version, arch }));
+  return dir;
+}
+
+function main(argv = process.argv.slice(2)) {
+  const opt = (name, dflt) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : dflt; };
+  const arch = opt('--arch', process.arch === 'arm64' ? 'arm64' : 'x64');
+  const targetDir = path.resolve(opt('--target-dir', process.env.CARGO_TARGET_DIR || path.join(TAURI, 'target')));
+  const out = path.resolve(opt('--out', path.join(ROOT, 'release-store')));
+  const version = require(path.join(ROOT, 'package.json')).version;
+  for (const line of describeStorePlan(process.env)) console.log('[msix] ' + line);
+  const identity = storeIdentity(process.env);
+  const dir = layout({ targetDir, out, arch, identity, version });
+  console.log(`[msix] layout written to ${dir}`);
+  if (argv.includes('--no-pack')) return dir;
+  if (process.platform !== 'win32') throw new Error('makeappx runs on Windows only; use --no-pack elsewhere');
+  const pkg = path.join(out, `AkronCode-${version}-store-${arch}.msix`);
+  execFileSync('makeappx', ['pack', '/d', dir, '/p', pkg, '/o'], { stdio: 'inherit' });
+  console.log(`[msix] ${pkg} (unsigned: the Store signs it after certification)`);
+  return pkg;
+}
+
+if (require.main === module) {
+  try { main(); } catch (e) { console.error('[msix] ' + e.message); process.exit(1); }
+}
+
+module.exports = { appxManifest, msixVersion, layout, main };

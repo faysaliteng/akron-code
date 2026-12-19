@@ -1,0 +1,40 @@
+[package]
+name = "akron-code"
+version = "1.8.49"
+description = "Akron Code (Tauri shell): the React UI in the system WebView, the Node back end as a sidecar"
+authors = ["AkronLogic"]
+license-file = "../LICENSE.md"
+edition = "2021"
+rust-version = "1.80"
+publish = false
+
+[lib]
+name = "akron_code_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[features]
+# Web inspector in release builds (debug builds always have it). Off for shipped builds, like Electron's debug-port guard.
+devtools = ["tauri/devtools"]
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "image-png", "macos-private-api"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-notification = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-single-instance = "2"
+tauri-plugin-global-shortcut = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["sync"] }
+getrandom = "0.2"
+trash = "5"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

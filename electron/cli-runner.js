@@ -484,7 +484,7 @@ function candidateUserRuntimesDirs(opts = {}) {
     // Only inside Electron: under plain Node (the `akron` CLI) require('electron') is the npm
     // package, which may download Electron and print "Downloading Electron binary..." on stdout,
     // breaking `akron -p --json` (the 1.7.47 Linux release run failed this way).
-    if (process.versions && process.versions.electron) {
+    if (require('./app-host').inAppMain()) {
       try {
         const electron = require('electron');
         if (electron && electron.app && typeof electron.app.getPath === 'function') {

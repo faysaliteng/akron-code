@@ -1,0 +1,277 @@
+# Akron Code on Rust: the Tauri port
+
+Owner decision, 19 Dec 2026: Akron Code moves from Electron to Rust. The agreed path is **Tauri first**:
+
+- a Tauri 2 shell written in Rust;
+- the system WebView (WKWebView on macOS, WebView2 on Windows, WebKitGTK on Linux) showing the same React UI;
+- the existing Node back end running unchanged as a sidecar;
+- the back end then moves to Rust one module at a time.
+
+This document covers phase 1 (the shell and the bridge) and plans phase 2. The Electron build still works side by side and is still what ships.
+
+- Branch: `claude/rust-tauri-port-8e409f`.
+- Commands:
+  - `npm run tauri:dev` runs the Tauri build against the Vite dev server.
+  - `npm run tauri:build` makes the macOS `.app` and `.dmg`.
+  - `npm run tauri:build:win` and `npm run tauri:build:linux` make the Windows and Linux packages.
+  - `npm run tauri:msix` makes the Microsoft Store package.
+
+## 1. Architecture
+
+```
+┌──────────── Akron Code (Tauri shell, Rust, src-tauri/src) ────────────┐
+│ windows · menus · tray · dialogs · notifications · shortcuts · shell  │
+│                                                                        │
+│  WebView (React UI from dist/)          Node sidecar (akron-node)      │
+│  ┌──────────────────────────┐           ┌───────────────────────────┐  │
+│  │ electron/preload.js      │  invoke   │ electron/main.js, as is   │  │
+│  │  (bundled, unchanged)    │ ────────► │  require('electron') ──►  │  │
+│  │ window.autobot.*         │           │  src-tauri/sidecar/       │  │
+│  │ renderer-electron.js     │ ◄──────── │   electron-shim/          │  │
+│  └──────────────────────────┘   events  └───────────────────────────┘  │
+│        ▲ Tauri IPC (ipc_invoke / ipc_send)        ▲ loopback TCP,      │
+│        └──────────── Rust bridge (bridge.rs) ─────┘ token, NDJSON      │
+└────────────────────────────────────────────────────────────────────────┘
+```
+
+### Pieces
+
+**Rust shell** (`src-tauri/src`, about 1,400 lines):
+
+- `bridge.rs`: starts the sidecar and carries messages.
+- `host.rs`: everything only the shell can do for the back end. That covers windows, dialogs, notifications, opening files and links, the tray, global shortcuts and quitting, plus window, page and app events.
+- `menu.rs`: builds native menus from Electron menu templates.
+
+**Sidecar** (`src-tauri/sidecar`):
+
+- `boot.js` runs `electron/main.js` under plain Node. `require('electron')` resolves to `electron-shim/`.
+- The shim covers `app`, `BrowserWindow`/`webContents`, `ipcMain`, `dialog`, `shell`, `clipboard`, `Menu`/`MenuItem`/`Tray`, `nativeImage`, `nativeTheme`, `screen`, `Notification`, `globalShortcut`, `powerSaveBlocker` and `utilityProcess`.
+- Other names (`session`, `protocol`, `net`, `systemPreferences`, `desktopCapturer`, …) are stand-ins: they do the safe thing, or say "not yet in the Tauri build".
+- Methods the shim does not know become logged no-ops, so a rarely used Electron call cannot crash the back end.
+
+**WebView half** (`src-tauri/bridge`):
+
+- `electron/preload.js` is bundled with esbuild (`scripts/tauri/prep.js`). Its `require('electron')` resolves to `renderer-electron.js`.
+- The bundle is injected into every app window before the page's own scripts. The UI therefore gets the same `window.autobot` with about 690 invoke channels, with no change to `src/`.
+
+### Back-end code changed
+
+Only two files in `electron/` changed. Both now ask `electron/app-host.js` whether they run in the app's main process; before, they checked `process.versions.electron`:
+
+- `electron/ipc/ipc-runtimes.js`
+- `electron/cli-runner.js`
+
+`electron/main.js` (1,502 lines) and `src/App.jsx` are untouched.
+
+### The licence gate and brand seal
+
+These are unchanged and still enforced:
+
+- `electron/license.js`, `license-guard.js` and `scripts/protect-license.js` run in the sidecar exactly as in Electron.
+- The release staging copies the **protected** `license.js`/`license-guard.js` from `build/protected/electron`, as electron-builder does. It refuses to stage without them.
+- `app.isPackaged` is true in the packaged Tauri app, so the gate is on there.
+
+## 2. The bridge
+
+Every `window.autobot` call takes this path:
+
+1. The page calls `ipcRenderer.invoke(channel, ...args)`. The shim encodes the arguments with `src-tauri/bridge/codec.js`. This is tagged JSON that keeps what Electron's structured clone keeps: `Buffer`/`Uint8Array` as base64, `ArrayBuffer`, `Date`, `RegExp`, `Map`, `Set`, `Error` (with code), `BigInt`, `NaN`/`±Infinity` and `undefined`.
+2. `window.__TAURI_INTERNALS__.invoke('ipc_invoke', {channel, args})` goes to Rust.
+3. Rust adds the **window label** and the **window's real URL**, which Rust reads itself and the page cannot forge. It writes one line to the sidecar: `{t:'invoke', id, w, u, c, a}`.
+4. The sidecar fakes `event.sender`/`senderFrame` from that label and URL and calls the `ipcMain.handle` handler. The URL is translated back to the form the Electron code expects:
+   - `tauri://localhost/…` becomes `file://<app>/dist/…`;
+   - `akronfile://localhost/…` becomes `file://<app>/…`.
+
+   So `electron/window-security.js` (the sender checks of item 46v) works unchanged and rejects other origins.
+5. The result goes back as `{t:'result', id, ok, v|e}`. A rejection reads `Error invoking remote method '<channel>': Error: <message>`, like Electron's.
+6. Main-to-renderer messages (`webContents.send`) go Node → Rust as `{t:'emit', w, p}`. Rust calls `window.__akronDeliver(...)` in that window (or in every window). `ipcRenderer.on` listeners fire as before.
+7. `webContents.executeJavaScript` is the same path in reverse. Its answer comes back on the reserved channel `__akron:evalResult`.
+
+**Transport security.**
+
+- Rust binds `127.0.0.1:0` and starts the sidecar with `AKRON_BRIDGE=<port>:<64-hex token>`. The sidecar deletes that variable at once, so child processes never see it.
+- Rust accepts one connection, and only if its first line is the token. Then it drops the listener.
+- If the sidecar dies, the app exits rather than running headless.
+
+**Ordering.** Each window has its own queue of host operations, so `create → loadURL → show → setBounds` cannot overtake each other. Synchronous getters (`getBounds`, `isFocused`, `isVisible`, `getURL`, …) read a state mirror that Rust keeps current from window events.
+
+**Closing** works as in Electron:
+
+1. A close request is held by Rust.
+2. The sidecar emits `close`, and a handler may `preventDefault()`.
+3. Only then does Rust destroy the window.
+
+Quitting runs `before-quit → close each window → will-quit → quit`. When the last window closes, `window-all-closed` fires, and the app quits if nothing listens.
+
+**Drag regions.** WKWebView and WebKitGTK ignore `-webkit-app-region`. `src-tauri/bridge/drag-region.js` handles it instead:
+
+- It reads the stylesheets as text and collects the `drag`/`no-drag` selectors.
+- It picks up lazy-loaded stylesheets and Vite's `<style>` tags as they arrive.
+- On a press it lets the nearest matching ancestor decide. A drag calls the Rust `window_drag` command, and a double-click toggles maximize.
+
+**Same-document navigation.** A tiny script in every window reports `hashchange`/`popstate`. That gives the back end Electron's `did-navigate-in-page`, which the Computer Use HUD's Stop button relies on.
+
+## 3. Parity: what runs in the Tauri build
+
+| Area | Tauri build | Notes |
+|---|---|---|
+| Sign-in, account, licence gate, brand seal | **Same code** | Hand-tested against the local dev account server (§7) |
+| Chats, agent loop, models, providers, queue | **Same code** | A model turn ran through the Antigravity CLI (§7) |
+| Terminals (node-pty) | **Same code** | node-pty stays in the sidecar. Both terminal panes were tested, including resize |
+| IDE (Monaco, explorer, git, search, LSP) | **Same code** | Opened, edited and saved a file (§7) |
+| Settings, customizations, projects, MCP, connectors | **Same code** | Not every page was opened by hand |
+| Native menus, accelerators, tray, dock badge | Rust (`menu.rs`, `host.rs`) | The app's own templates are rebuilt as native menus |
+| Dialogs, notifications, open/reveal/trash | Rust plugins | Notification clicks are not wired yet |
+| Window dragging | `drag-region.js` + Rust | See §2 |
+| Clipboard | Sidecar (pbcopy/pbpaste, PowerShell, wl-clipboard/xclip) | Images on macOS go through osascript |
+| Single instance, `open-url`, second-instance | Rust plugin | Deep-link registration (`akron://`) is not added yet |
+| Auto-update | Off | The Tauri updater plugin is phase 2 |
+
+### Features that depend on Chromium
+
+| Feature | Why it needs Chromium | Tauri build now | Plan |
+|---|---|---|---|
+| **Browser pane** (`<webview>` tag, `BrowserView`/`WebContentsView`) | Embedded guest pages with their own session, devtools protocol and input events | Stubbed: creating one throws *"not yet in the Tauri build"*. The pane shows that message | Phase 2. A child WebView per tab (Tauri `Webview` on a window, `add_child`), with navigation and console events over the bridge. Automation goes through WebDriver/WebKit remote inspector instead of CDP. The biggest single item |
+| **Browser Bot extension loading** (`session.loadExtension`) | Chrome extensions only run in Chromium | Rejects with *"not yet in the Tauri build"* | Keep Browser Bot on the user's real Chrome, through the existing native-messaging host, which is not Electron-bound. Drop in-app extension loading |
+| **Hidden verify-UI window** (`capturePage`, `printToPDF`, offscreen render) | Chromium page capture | `capturePage`/`printToPDF` not supported; verify-UI falls back to its no-screenshot path | Phase 2: WKWebView `takeSnapshot`/`createPDF` on macOS, WebView2 `CapturePreview` on Windows, behind a `host` op |
+| **Computer Use / Deepdive HUD overlays** (transparent, click-through, always-on-top, content-protected) | Not Chromium-specific | **Implemented.** Transparent windows (macOS private API, as Electron uses), click-through, always on top, content protection, Stop via `did-navigate-in-page` | Check the HUD by hand in the next round |
+| **Content protection** (`setContentProtection`) | — | **Implemented** in Rust | — |
+| **Screen capture** (`desktopCapturer`) | Chromium's capturer | Returns no sources; computer use already falls back to `screencapture` | Phase 2: ScreenCaptureKit in Rust if needed |
+| Console messages / renderer crash events | Chromium devtools hooks | `console-message` never fires; WebView crashes are not reported | Phase 2: forward `console.*` from the page shim; watch the WebContent process |
+| Custom right-click menu event | `context-menu` event | The WebView's native menu is used | Phase 2: page-side `contextmenu` → `Menu.popup` |
+| `safeStorage` | Chromium's OS keychain wrapper | Unavailable, so secrets use the app's own AES store | Phase 2: Keychain/DPAPI/libsecret from Rust (`keyring`). Secrets an Electron install sealed with `safeStorage` cannot be read by the Tauri build until then |
+| Accessibility trust check (`systemPreferences.isTrustedAccessibilityClient`) | Electron API | Returns false | Phase 2: `AXIsProcessTrusted` from Rust |
+| Other preloads (artifact preview, extension host) | Separate preload scripts | Windows open without them, and a warning is logged | Bundle each like the main preload |
+
+## 4. Builds
+
+**macOS** (tested):
+
+- `npm run tauri:build` runs `vite build`, then `tauri:prep --release`, then cargo, then `.app` and `.dmg`.
+- The prep step stages `dist/`, `electron/` (with the protected licence files), `resources/`, the icons, the licence texts and the production `node_modules` in `.tauri-stage/app`. That folder becomes `Contents/Resources/app`.
+- The Node runtime goes next to the shell as `akron-node`, Tauri's `externalBin`.
+- The bundle identifier is `com.akronbot.tauri`, separate from Electron's `com.akronbot.app`, so both can be installed at once.
+- `CARGO_TARGET_DIR` can point to the external SSD.
+
+**Windows**:
+
+- `npm run tauri:build:win` makes NSIS and MSI installers.
+- WebView2 comes through the download bootstrapper. Windows 11 already has it.
+- The title bar is the native one (no overlay), so the UI's `[data-platform="win32"]` padding still applies.
+
+**Microsoft Store (MSIX)**:
+
+- Tauri makes no MSIX. `npm run tauri:msix` (`scripts/tauri/msix.js`) lays out the built shell, `akron-node.exe`, the staged app and the logos with an `AppxManifest.xml`, then packs it with `makeappx`.
+- The manifest declares a full-trust desktop app.
+- It uses the same Partner Center identity as the Electron Store build (`AKRON_STORE_IDENTITY_NAME`, `AKRON_STORE_PUBLISHER`, `AKRON_STORE_PUBLISHER_DISPLAY`, see `scripts/release/store.js`). Without them it builds the dev identity, which the Store refuses.
+- The package is unsigned, because the Store signs it after certification.
+- `--no-pack` writes only the layout, on any OS.
+- Not yet run on Windows.
+
+**Linux**:
+
+- `npm run tauri:build:linux` makes an AppImage and a `.deb`.
+- The deb depends on `libwebkit2gtk-4.1-0` and `libgtk-3-0`.
+- Not yet built on Linux.
+
+**Electron** is untouched: `npm run dist`, `dist:store` and the rest work as before.
+
+## 5. Numbers: Electron 1.8.49 and the Tauri build, before and after
+
+All measured on the same Mac (Apple silicon, macOS 26) on 19 Dec 2026, with the same back end and the same UI.
+
+- Cold boot is the app's own `AKRON_COLD_BOOT_CHECK` self-test, and it includes that check's fixed 1,200 ms wait.
+- Idle memory was taken 25 s after launch on a fresh profile.
+- For Tauri, idle memory includes the WebKit XPC processes, which run under launchd rather than as children of the app. They are counted so the totals compare fairly.
+
+| | Electron 1.8.49 | Tauri phase 1 |
+|---|---|---|
+| Shell binary | Electron Framework 279 MB | **16 MB** Rust binary |
+| App `.app` on disk | 1.4 GB | **482 MB** (see note) |
+| DMG | 777 MB | see §5.1 |
+| Cold boot, first run | 7,310 ms | **4,271 ms** |
+| Cold boot, warm runs | 2,146 / 2,207 ms | **1,987 / 2,023 ms** |
+| Idle RSS (resident) | 510–583 MB, 4 processes | **416–437 MB**: 2 app processes (285 MB) + 3 WebKit processes (139 MB) |
+| Idle memory footprint (Activity Monitor "Memory") | 194–219 MB | 311–330 MB |
+
+The size comparison is not like for like. The Electron app carries 555 MB of bundled runtimes and 298 MB of language servers. They were not on this Mac's checkout for the Tauri staging, and the Electron build downloads them in its release pipeline. Like for like, the Tauri app saves about 280 MB: Chromium is gone, and a 108 MB Node binary replaces it.
+
+**Honest reading.**
+
+- Disk and download size drop a lot. Cold start is a little faster.
+- Resident memory is lower, but **memory footprint is higher in phase 1**. A rough breakdown:
+
+  | Process | Footprint |
+  |---|---|
+  | Rust shell | 38 MB |
+  | Node sidecar | about 125 MB |
+  | WKWebView content | 78 MB |
+  | WebKit GPU and network | 20 MB |
+
+- The sidecar is the whole Electron main process minus Chromium, and it is the same size as before. The WebView is not smaller than Chromium's renderer for this UI.
+- The real memory win comes in phase 2, as back-end modules move into the Rust process and the sidecar shrinks or loads lazily.
+- V8 flags (`--max-semi-space-size=1`) barely moved the sidecar (123 MB), so they are not used.
+
+### 5.1 Final build of this phase
+
+See the "Final numbers" lines in §7. They were measured on the last build of this branch.
+
+## 6. Phase 2 plan
+
+The order follows where the memory and the Chromium dependencies are. Each step keeps the existing tests for that module passing, and each module moves behind the same IPC channel names, so the UI never changes.
+
+1. **File watching** (`electron/ide/fs-watcher.js` → the `notify` crate in Rust). The watcher sends the same `ide:fsChanged` events. It cuts a large share of the sidecar's idle timers.
+2. **Search and indexing** (`electron/session-search.js`, `session-index.js` and `ide/codebase-index.js` → the `grep-searcher`/`ignore` crates, plus `tantivy` for the index). The existing tests of those modules must pass unchanged.
+3. **Terminals** (`electron/ide/pty-host.js`/`pty-worker.js` on node-pty → `portable-pty` in Rust, streamed over the bridge with the same `ide:pty*` channels). This also removes the 63 MB node-pty prebuild folder.
+4. **SQLite** (`electron/sqljs.js` and `ide/native-sqlite.js` → `rusqlite`). The existing database tests must pass unchanged, running against the Rust implementation through the bridge.
+5. **Secrets** (`safeStorage` → `keyring`), plus a one-time migration for Electron-sealed secrets.
+6. **Browser pane** as child WebViews (see §3).
+7. Then the agent loop and providers. When the sidecar has nothing left to own, Node becomes an optional runtime for user tools only.
+
+**Size trims for the next build:**
+
+- Ship only this platform's node-pty prebuild.
+- Ship one sql.js variant.
+- Drop the docx/pdf-parse builds that are not used at runtime.
+- Expected gain: about 100 MB.
+
+## 7. Hand-test log (19 Dec 2026)
+
+The release `.app` was run from the build folder with:
+
+- an isolated profile (`AUTOBOT_HOME` and `AKRON_USER_DATA_DIR` on the external disk);
+- `AKRON_ACCOUNT_API` pointing at the **local dev account server** on `127.0.0.1:8787`, using its test account. Production was never touched.
+
+Driven with mouse and keyboard through macOS accessibility (background input), plus real keystrokes for one check.
+
+| # | What was tried | Result |
+|---|---|---|
+| 1 | Launch the release `.app` | Sign-in screen in about 2 s. The back end was ready before the first paint. No brand-guard failure |
+| 2 | Sign in with the dev account (email + password, Sign in) | Signed in. The licence came from the local server. The onboarding wizard opened |
+| 3 | Onboarding: "Set up later" → "Skip" | Main window: sidebar, chat, Environment panel, plan usage for the detected CLIs |
+| 4 | Type "Reply with just the word pong." and press Return | A chat folder was created and the turn ran on **gemini-helium-high via the Antigravity CLI**. The reply was "pong" (6 s, 19.6k tokens in). The title, tokens and cost updated live |
+| 5 | Open Terminal → "Your terminal" | A pty shell started. The chat's agent CLI launched in it on its own, as designed. It was cleared with Esc and left with `/exit` |
+| 6 | In the shell: `echo pty-ok-$((6*7)); uname -m; tput cols` | `pty-ok-42`, `arm64`, `48`: input, output and resize all reach node-pty. Shell-integration timing badges were shown |
+| 7 | Switch to IDE | Explorer, welcome screen, a second integrated terminal (zsh #1) and the chat dock all loaded |
+| 8 | Create `hello.js` from the IDE terminal, refresh the explorer, double-click it | The file appeared and opened in Monaco with JavaScript highlighting. The status bar showed language, encoding and line endings |
+| 9 | Type into Monaco with **background** input | No text appeared. Re-tested with real keystrokes (window in front) → typed text appeared and Cmd+S saved it to disk (checked with `cat`). It is a limit of background input into Monaco's hidden textarea, not of the port |
+| 10 | File menu | The app's own items (New Window ⌘N, Quick Entry, Close Window ⇧⌘W) came through as a native menu |
+| 11 | Drag the window by the title bar | **Bug:** the drag selected page text instead of moving the window, because WKWebView ignores `-webkit-app-region`. **Fixed** with `drag-region.js` (§2). Re-tested on the final build (below) |
+| 12 | Traffic lights | **Bug:** drawn at y=2 instead of Electron's 12, because wry places the buttons differently. **Fixed** with an offset in `host.rs`. Re-tested on the final build (below) |
+| 13 | Quit through an Apple Event (as the Dock's Quit does) | The shell and the sidecar both exited within 4 s. The FreeLLM port (3003) was freed |
+
+Final build (after the fixes), same profile:
+
+| # | What was tried | Result |
+|---|---|---|
+| 14 | Relaunch | The session came back as it was: the chat, the IDE view and the edited `hello.js`. The second-launch Quick Start guide opened and closed normally |
+| 15 | Traffic lights | Close, minimize and zoom at y=12, centred on the 40 px title row, as in Electron |
+| 16 | Real mouse drag on an empty part of the title bar | The window followed the pointer |
+| 17 | Double-click the title bar | The window maximized |
+| 18 | Click "Agent" inside the title bar (a `no-drag` button) | It switched views instead of dragging |
+| 19 | Quit (Apple Event) | Both processes exited cleanly |
+
+Notes from the hand test:
+
+- The chat folder of a new conversation goes to `~/Akron Bot/<chat>` even with an isolated `AUTOBOT_HOME`. That is the app's default workspace root, the same as in Electron. The test folder was moved to the Trash afterwards.
+- AppKit logs "Window move completed without beginning" when a title-bar press ends without a move. This is harmless.

@@ -1,0 +1,876 @@
+//! What the Node back end asks of the "Electron main process" that only the shell can do: windows, dialogs,
+//! notifications, opening things, the tray, global shortcuts, quitting. Each request is `host {id, op, a}`;
+//! the answer is `hostResult {id, ok, v|e}`. Window, page and app events go the other way as they happen.
+
+use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::Ordering;
+use std::sync::Mutex;
+
+use serde_json::{json, Value};
+use tauri::http::{Request, Response};
+use tauri::{
+    AppHandle, LogicalPosition, LogicalSize, Manager, RunEvent, Theme, UriSchemeContext, Webview, WebviewUrl,
+    WebviewWindow, WebviewWindowBuilder, Window, WindowEvent, Wry,
+};
+
+use crate::bridge;
+
+#[cfg(target_os = "macos")]
+const TRAFFIC_LIGHT_Y_OFFSET: f64 = 10.0;
+
+const PRELOAD_JS: &str = include_str!("../gen/preload.js");
+
+/// Labels of windows the back end has really closed (its 'close' handlers did not prevent it).
+static CLOSING: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+fn s<'a>(v: &'a Value, k: &str) -> Option<&'a str> {
+    v.get(k).and_then(|x| x.as_str())
+}
+fn f(v: &Value, k: &str) -> Option<f64> {
+    v.get(k).and_then(|x| x.as_f64())
+}
+fn b(v: &Value, k: &str) -> Option<bool> {
+    v.get(k).and_then(|x| x.as_bool())
+}
+
+pub fn hello(app: &AppHandle) -> Value {
+    json!({
+        "t": "hello",
+        "displays": displays(app),
+        "theme": system_theme(app),
+        "resourceDir": app.path().resource_dir().ok(),
+        "devUrl": bridge::get().and_then(|b| b.dev_url.clone()),
+    })
+}
+
+fn system_theme(app: &AppHandle) -> &'static str {
+    // No window exists yet at hello time; ask any window if there is one, else assume dark (the app's default).
+    for (_, w) in app.webview_windows() {
+        if let Ok(t) = w.theme() {
+            return if t == Theme::Light { "light" } else { "dark" };
+        }
+    }
+    "dark"
+}
+
+fn displays(app: &AppHandle) -> Value {
+    let primary = app.primary_monitor().ok().flatten();
+    let primary_name = primary.as_ref().and_then(|m| m.name().cloned());
+    let list = app.available_monitors().unwrap_or_default();
+    let mut out = Vec::new();
+    for (i, m) in list.iter().enumerate() {
+        let sf = m.scale_factor();
+        let pos = m.position().to_logical::<f64>(sf);
+        let size = m.size().to_logical::<f64>(sf);
+        let wa = m.work_area();
+        let wpos = wa.position.to_logical::<f64>(sf);
+        let wsize = wa.size.to_logical::<f64>(sf);
+        out.push(json!({
+            "id": i + 1,
+            "label": m.name(),
+            "primary": primary_name.is_some() && m.name().cloned() == primary_name,
+            "scaleFactor": sf,
+            "bounds": { "x": pos.x, "y": pos.y, "width": size.width, "height": size.height },
+            "workArea": { "x": wpos.x, "y": wpos.y, "width": wsize.width, "height": wsize.height },
+            "size": { "width": size.width, "height": size.height },
+            "workAreaSize": { "width": wsize.width, "height": wsize.height },
+        }));
+    }
+    Value::Array(out)
+}
+
+pub fn window_state(w: &Window<Wry>) -> Value {
+    let sf = w.scale_factor().unwrap_or(1.0);
+    let pos = w.outer_position().map(|p| p.to_logical::<f64>(sf)).unwrap_or(LogicalPosition::new(0.0, 0.0));
+    let size = w.outer_size().map(|p| p.to_logical::<f64>(sf)).unwrap_or(LogicalSize::new(0.0, 0.0));
+    let inner = w.inner_size().map(|p| p.to_logical::<f64>(sf)).unwrap_or(LogicalSize::new(0.0, 0.0));
+    json!({
+        "x": pos.x.round(), "y": pos.y.round(), "width": size.width.round(), "height": size.height.round(),
+        "contentWidth": inner.width.round(), "contentHeight": inner.height.round(),
+        "maximized": w.is_maximized().unwrap_or(false),
+        "minimized": w.is_minimized().unwrap_or(false),
+        "fullscreen": w.is_fullscreen().unwrap_or(false),
+        "visible": w.is_visible().unwrap_or(false),
+        "focused": w.is_focused().unwrap_or(false),
+    })
+}
+
+/// A message the back end wants a window to receive (`webContents.send`, or a script to run).
+/// `p` is already the JS codec's string; it is handed to the page's bridge shim as a string literal.
+pub fn deliver(app: &AppHandle, msg: &Value) {
+    let p = match msg.get("p").and_then(|v| v.as_str()) {
+        Some(p) => p,
+        None => return,
+    };
+    let lit = serde_json::to_string(p).unwrap_or_default();
+    let js = format!("window.__akronDeliver&&window.__akronDeliver({})", lit);
+    match s(msg, "w") {
+        Some("*") | None => {
+            for (_, w) in app.webview_windows() {
+                let _ = w.eval(&js);
+            }
+        }
+        Some(label) => {
+            if let Some(w) = app.get_webview_window(label) {
+                let _ = w.eval(&js);
+            }
+        }
+    }
+}
+
+/// Every window, with or without the app's preload: report same-document navigations (a `location.hash`
+/// change, as the Computer Use HUD's Stop button makes) so the back end gets Electron's `did-navigate-in-page`.
+const IN_PAGE_JS: &str = r#"(function(){if(window.__akronInPage)return;window.__akronInPage=1;
+function r(){try{window.__TAURI_INTERNALS__.invoke('ipc_send',{channel:'__akron:inPage',args:JSON.stringify([location.href])})}catch(e){}}
+addEventListener('hashchange',r);addEventListener('popstate',r);})();"#;
+
+fn init_script(kind: &str) -> String {
+    if kind != "main" {
+        return IN_PAGE_JS.to_string();
+    }
+    let env = json!({
+        "HOME": std::env::var("HOME").unwrap_or_default(),
+        "USERPROFILE": std::env::var("USERPROFILE").unwrap_or_default(),
+        "AKRON_NO_DIALOG": std::env::var("AKRON_NO_DIALOG").unwrap_or_default(),
+        "AKRON_COLD_BOOT_CHECK": std::env::var("AKRON_COLD_BOOT_CHECK").unwrap_or_default(),
+        "NODE_ENV": std::env::var("NODE_ENV").unwrap_or_default(),
+        "platform": std::env::consts::OS,
+    });
+    format!("window.__AKRON_ENV={};\n{}\n{}", env, IN_PAGE_JS, PRELOAD_JS)
+}
+
+/// Maps the URL the back end gave (`app:index.html`, `akronfile:<rel>`, http(s)://…) to a WebView URL.
+fn webview_url(url: &str) -> Result<WebviewUrl, String> {
+    if let Some(rest) = url.strip_prefix("app:") {
+        return Ok(WebviewUrl::App(PathBuf::from(rest)));
+    }
+    let parsed: tauri::Url = url.parse().map_err(|e| format!("bad url {}: {}", url, e))?;
+    Ok(WebviewUrl::External(parsed))
+}
+
+fn is_app_url(u: &tauri::Url) -> bool {
+    match u.scheme() {
+        "tauri" | "akronfile" | "about" | "data" | "blob" => true,
+        "http" | "https" => {
+            if u.host_str() == Some("tauri.localhost") || u.host_str() == Some("akronfile.localhost") {
+                return true;
+            }
+            if let Some(dev) = bridge::get().and_then(|b| b.dev_url.clone()) {
+                if let Ok(d) = dev.parse::<tauri::Url>() {
+                    return d.origin() == u.origin();
+                }
+            }
+            false
+        }
+        _ => false,
+    }
+}
+
+fn create_window(app: &AppHandle, a: &Value) -> Result<Value, String> {
+    let label = s(a, "label").ok_or("label missing")?.to_string();
+    let url = webview_url(s(a, "url").unwrap_or("app:index.html"))?;
+    let o = a.get("opts").cloned().unwrap_or(json!({}));
+    let preload = s(a, "preload").unwrap_or("none").to_string();
+    let nav_label = label.clone();
+    let mut wb = WebviewWindowBuilder::new(app, &label, url)
+        .title(s(&o, "title").unwrap_or("Akron Code"))
+        .inner_size(f(&o, "width").unwrap_or(1200.0), f(&o, "height").unwrap_or(800.0))
+        .resizable(b(&o, "resizable").unwrap_or(true))
+        .visible(b(&o, "show").unwrap_or(true))
+        .decorations(b(&o, "frame").unwrap_or(true))
+        .always_on_top(b(&o, "alwaysOnTop").unwrap_or(false))
+        .skip_taskbar(b(&o, "skipTaskbar").unwrap_or(false))
+        .focused(b(&o, "focusable").unwrap_or(true) && b(&o, "show").unwrap_or(true))
+        .fullscreen(b(&o, "fullscreen").unwrap_or(false))
+        // See-through windows (the Computer Use HUD). On macOS this needs the `macos-private-api` feature,
+        // which keeps the app out of the Mac App Store; it is shipped outside the store, as the Electron build is.
+        .transparent(b(&o, "transparent").unwrap_or(false))
+        .shadow(b(&o, "hasShadow").unwrap_or(true))
+        .initialization_script(&init_script(&preload))
+        .on_navigation(move |u| {
+            if is_app_url(u) {
+                return true;
+            }
+            if let Some(br) = bridge::get() {
+                br.send(json!({ "t": "nav", "w": nav_label, "u": u.to_string(), "k": "navigate" }));
+            }
+            false
+        });
+    if let (Some(mw), Some(mh)) = (f(&o, "minWidth"), f(&o, "minHeight")) {
+        wb = wb.min_inner_size(mw, mh);
+    }
+    if let (Some(x), Some(y)) = (f(&o, "x"), f(&o, "y")) {
+        wb = wb.position(x, y);
+    } else if b(&o, "center").unwrap_or(true) {
+        wb = wb.center();
+    }
+    if let Some(t) = s(&o, "theme") {
+        wb = wb.theme(Some(if t == "light" { Theme::Light } else { Theme::Dark }));
+    }
+    if let Some(col) = s(&o, "backgroundColor").and_then(parse_color) {
+        wb = wb.background_color(col);
+    }
+    if b(&o, "contentProtection").unwrap_or(false) {
+        wb = wb.content_protected(true);
+    }
+    #[cfg(target_os = "macos")]
+    {
+        if s(&o, "titleBarStyle") == Some("hiddenInset") || s(&o, "titleBarStyle") == Some("hidden") {
+            wb = wb.title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true);
+            if let Some(tl) = o.get("trafficLightPosition") {
+                // Electron's `y` is the distance from the window top to the top of the buttons. wry instead makes
+                // the title-bar container `button height + y` tall and keeps each button's own origin in it, which
+                // puts the buttons TRAFFIC_LIGHT_Y_OFFSET points higher than Electron for the same number
+                // (measured on macOS 26: y=12 drew them at 2).
+                wb = wb.traffic_light_position(LogicalPosition::new(
+                    f(tl, "x").unwrap_or(14.0),
+                    f(tl, "y").unwrap_or(12.0) + TRAFFIC_LIGHT_Y_OFFSET,
+                ));
+            }
+        }
+    }
+    let nw_label = label.clone();
+    wb = wb.on_new_window(move |u, _features| {
+        if let Some(br) = bridge::get() {
+            br.send(json!({ "t": "nav", "w": nw_label, "u": u.to_string(), "k": "new-window" }));
+        }
+        tauri::webview::NewWindowResponse::Deny
+    });
+    let w = wb.build().map_err(|e| e.to_string())?;
+    Ok(window_state(&w.as_ref().window()))
+}
+
+fn parse_color(c: &str) -> Option<tauri::window::Color> {
+    let h = c.trim_start_matches('#');
+    let v = |i: usize| u8::from_str_radix(h.get(i..i + 2)?, 16).ok();
+    match h.len() {
+        6 => Some(tauri::window::Color(v(0)?, v(2)?, v(4)?, 255)),
+        8 => Some(tauri::window::Color(v(2)?, v(4)?, v(6)?, v(0)?)),
+        _ => None,
+    }
+}
+
+fn win(app: &AppHandle, a: &Value) -> Result<WebviewWindow, String> {
+    let label = s(a, "label").ok_or("label missing")?;
+    app.get_webview_window(label).ok_or_else(|| format!("no window {}", label))
+}
+
+fn window_call(app: &AppHandle, a: &Value) -> Result<Value, String> {
+    let w = win(app, a)?;
+    let m = s(a, "m").unwrap_or("");
+    let x = a.get("x").cloned().unwrap_or(Value::Null);
+    let e = |r: tauri::Result<()>| r.map_err(|e| e.to_string());
+    match m {
+        "show" => e(w.show())?,
+        "showInactive" => e(w.show())?,
+        "hide" => e(w.hide())?,
+        "focus" => {
+            e(w.show())?;
+            e(w.set_focus())?
+        }
+        "blur" => {}
+        "minimize" => e(w.minimize())?,
+        "maximize" => e(w.maximize())?,
+        "unmaximize" => e(w.unmaximize())?,
+        "restore" => {
+            e(w.unminimize())?;
+            e(w.show())?
+        }
+        "setFullScreen" => e(w.set_fullscreen(x.as_bool().unwrap_or(false)))?,
+        "setTitle" => e(w.set_title(x.as_str().unwrap_or("")))?,
+        "setBounds" => {
+            if let (Some(px), Some(py)) = (f(&x, "x"), f(&x, "y")) {
+                e(w.set_position(LogicalPosition::new(px, py)))?;
+            }
+            if let (Some(ww), Some(hh)) = (f(&x, "width"), f(&x, "height")) {
+                e(w.set_size(LogicalSize::new(ww, hh)))?;
+            }
+        }
+        "setSize" => e(w.set_size(LogicalSize::new(f(&x, "width").unwrap_or(800.0), f(&x, "height").unwrap_or(600.0))))?,
+        "setPosition" => e(w.set_position(LogicalPosition::new(f(&x, "x").unwrap_or(0.0), f(&x, "y").unwrap_or(0.0))))?,
+        "setMinimumSize" => e(w.set_min_size(Some(LogicalSize::new(f(&x, "width").unwrap_or(0.0), f(&x, "height").unwrap_or(0.0)))))?,
+        "center" => e(w.center())?,
+        "setAlwaysOnTop" => e(w.set_always_on_top(x.as_bool().unwrap_or(false)))?,
+        "setResizable" => e(w.set_resizable(x.as_bool().unwrap_or(true)))?,
+        "setContentProtection" => e(w.set_content_protected(x.as_bool().unwrap_or(false)))?,
+        "setIgnoreMouseEvents" => e(w.set_ignore_cursor_events(x.as_bool().unwrap_or(false)))?,
+        "setVisibleOnAllWorkspaces" => e(w.set_visible_on_all_workspaces(x.as_bool().unwrap_or(false)))?,
+        "setSkipTaskbar" => e(w.set_skip_taskbar(x.as_bool().unwrap_or(false)))?,
+        "setFocusable" => e(w.set_focusable(x.as_bool().unwrap_or(true)))?,
+        "setEnabled" => e(w.set_enabled(x.as_bool().unwrap_or(true)))?,
+        "setClosable" => e(w.set_closable(x.as_bool().unwrap_or(true)))?,
+        "setMinimizable" => e(w.set_minimizable(x.as_bool().unwrap_or(true)))?,
+        "setMaximizable" => e(w.set_maximizable(x.as_bool().unwrap_or(true)))?,
+        "setShadow" => e(w.set_shadow(x.as_bool().unwrap_or(true)))?,
+        "flashFrame" => {
+            let t = if x.as_bool().unwrap_or(false) { Some(tauri::UserAttentionType::Informational) } else { None };
+            e(w.request_user_attention(t))?
+        }
+        "setProgressBar" => {
+            let p = x.as_f64().unwrap_or(-1.0);
+            let st = tauri::window::ProgressBarState {
+                status: Some(if p < 0.0 { tauri::window::ProgressBarStatus::None } else { tauri::window::ProgressBarStatus::Normal }),
+                progress: if p < 0.0 { None } else { Some((p.min(1.0) * 100.0) as u64) },
+            };
+            e(w.set_progress_bar(st))?
+        }
+        "setBackgroundColor" => {
+            if let Some(c) = x.as_str().and_then(parse_color) {
+                e(w.set_background_color(Some(c)))?
+            }
+        }
+        "setTheme" => {
+            let t = match x.as_str() {
+                Some("light") => Some(Theme::Light),
+                Some("dark") => Some(Theme::Dark),
+                _ => None,
+            };
+            e(w.set_theme(t))?
+        }
+        "setZoom" => e(w.set_zoom(x.as_f64().unwrap_or(1.0)))?,
+        "reload" => e(w.reload())?,
+        "navigate" => {
+            let u = x.as_str().unwrap_or("app:index.html");
+            let target = match webview_url(u)? {
+                WebviewUrl::App(p) => {
+                    let base = w.url().map_err(|e| e.to_string())?;
+                    base.join(&p.to_string_lossy()).map_err(|e| e.to_string())?
+                }
+                WebviewUrl::External(u) => u,
+                _ => return Err("unsupported url".into()),
+            };
+            e(w.navigate(target))?
+        }
+        "openDevTools" => {
+            #[cfg(any(debug_assertions, feature = "devtools"))]
+            w.open_devtools();
+        }
+        "closeDevTools" => {
+            #[cfg(any(debug_assertions, feature = "devtools"))]
+            w.close_devtools();
+        }
+        "isDevToolsOpened" => {
+            #[cfg(any(debug_assertions, feature = "devtools"))]
+            return Ok(json!(w.is_devtools_open()));
+        }
+        "destroy" | "close" => {
+            CLOSING.lock().unwrap().push(w.label().to_string());
+            e(w.destroy())?;
+            return Ok(Value::Null);
+        }
+        "state" => {}
+        other => return Err(format!("window method not supported in the Tauri build: {}", other)),
+    }
+    Ok(window_state(&w.as_ref().window()))
+}
+
+fn path_of(fp: tauri_plugin_dialog::FilePath) -> Option<String> {
+    fp.into_path().ok().map(|p| p.to_string_lossy().to_string())
+}
+
+fn dialog_open(app: &AppHandle, a: &Value) -> Result<Value, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let props: Vec<String> = a
+        .get("properties")
+        .and_then(|p| p.as_array())
+        .map(|v| v.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+        .unwrap_or_default();
+    let has = |k: &str| props.iter().any(|p| p == k);
+    let mut fd = app.dialog().file();
+    if let Some(t) = s(a, "title") {
+        fd = fd.set_title(t);
+    }
+    if let Some(p) = s(a, "defaultPath") {
+        let pb = PathBuf::from(p);
+        if pb.is_dir() {
+            fd = fd.set_directory(pb);
+        } else {
+            if let Some(parent) = pb.parent() {
+                fd = fd.set_directory(parent);
+            }
+            if let Some(name) = pb.file_name() {
+                fd = fd.set_file_name(name.to_string_lossy());
+            }
+        }
+    }
+    fd = add_filters(fd, a);
+    if let Some(w) = s(a, "parent").and_then(|l| app.get_webview_window(l)) {
+        fd = fd.set_parent(&w);
+    }
+    if has("createDirectory") {
+        fd = fd.set_can_create_directories(true);
+    }
+    let paths: Vec<String> = if has("openDirectory") {
+        if has("multiSelections") {
+            fd.blocking_pick_folders().unwrap_or_default().into_iter().filter_map(path_of).collect()
+        } else {
+            fd.blocking_pick_folder().and_then(path_of).into_iter().collect()
+        }
+    } else if has("multiSelections") {
+        fd.blocking_pick_files().unwrap_or_default().into_iter().filter_map(path_of).collect()
+    } else {
+        fd.blocking_pick_file().and_then(path_of).into_iter().collect()
+    };
+    Ok(json!({ "canceled": paths.is_empty(), "filePaths": paths }))
+}
+
+fn add_filters<R: tauri::Runtime>(mut fd: tauri_plugin_dialog::FileDialogBuilder<R>, a: &Value) -> tauri_plugin_dialog::FileDialogBuilder<R> {
+    if let Some(filters) = a.get("filters").and_then(|v| v.as_array()) {
+        for flt in filters {
+            let name = s(flt, "name").unwrap_or("Files");
+            let exts: Vec<&str> = flt
+                .get("extensions")
+                .and_then(|e| e.as_array())
+                .map(|v| v.iter().filter_map(|x| x.as_str()).filter(|x| *x != "*").collect())
+                .unwrap_or_default();
+            if !exts.is_empty() {
+                fd = fd.add_filter(name, &exts);
+            }
+        }
+    }
+    fd
+}
+
+fn dialog_save(app: &AppHandle, a: &Value) -> Result<Value, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let mut fd = app.dialog().file();
+    if let Some(t) = s(a, "title") {
+        fd = fd.set_title(t);
+    }
+    if let Some(p) = s(a, "defaultPath") {
+        let pb = PathBuf::from(p);
+        if let Some(parent) = pb.parent().filter(|x| !x.as_os_str().is_empty()) {
+            fd = fd.set_directory(parent);
+        }
+        if let Some(name) = pb.file_name() {
+            fd = fd.set_file_name(name.to_string_lossy());
+        }
+    }
+    fd = add_filters(fd, a);
+    if let Some(w) = s(a, "parent").and_then(|l| app.get_webview_window(l)) {
+        fd = fd.set_parent(&w);
+    }
+    let p = fd.blocking_save_file().and_then(path_of);
+    Ok(json!({ "canceled": p.is_none(), "filePath": p.unwrap_or_default() }))
+}
+
+fn dialog_message(app: &AppHandle, a: &Value) -> Result<Value, String> {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind, MessageDialogResult};
+    let mut text = s(a, "message").unwrap_or("").to_string();
+    if let Some(d) = s(a, "detail").filter(|d| !d.is_empty()) {
+        text = format!("{}\n\n{}", text, d);
+    }
+    let buttons: Vec<String> = a
+        .get("buttons")
+        .and_then(|v| v.as_array())
+        .map(|v| v.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+        .unwrap_or_default();
+    let kind = match s(a, "type") {
+        Some("error") => MessageDialogKind::Error,
+        Some("warning") | Some("question") => MessageDialogKind::Warning,
+        _ => MessageDialogKind::Info,
+    };
+    let mut md = app.dialog().message(text).kind(kind).title(s(a, "title").unwrap_or("Akron Code"));
+    if let Some(w) = s(a, "parent").and_then(|l| app.get_webview_window(l)) {
+        md = md.parent(&w);
+    }
+    md = match buttons.len() {
+        0 => md.buttons(MessageDialogButtons::Ok),
+        1 => md.buttons(MessageDialogButtons::OkCustom(buttons[0].clone())),
+        2 => md.buttons(MessageDialogButtons::OkCancelCustom(buttons[0].clone(), buttons[1].clone())),
+        _ => md.buttons(MessageDialogButtons::YesNoCancelCustom(buttons[0].clone(), buttons[1].clone(), buttons[2].clone())),
+    };
+    let result = md.blocking_show_with_result();
+    let cancel_id = a.get("cancelId").and_then(|v| v.as_i64()).unwrap_or(if buttons.len() > 1 { buttons.len() as i64 - 1 } else { 0 });
+    let response: i64 = match result {
+        MessageDialogResult::Custom(label) => buttons.iter().position(|x| *x == label).map(|i| i as i64).unwrap_or(cancel_id),
+        MessageDialogResult::Ok | MessageDialogResult::Yes => 0,
+        MessageDialogResult::No => 1,
+        MessageDialogResult::Cancel => cancel_id,
+    };
+    Ok(json!({ "response": response, "checkboxChecked": false }))
+}
+
+#[allow(deprecated)]
+fn tray_op(app: &AppHandle, op: &str, a: &Value) -> Result<Value, String> {
+    use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+    let id = s(a, "id").unwrap_or("tray").to_string();
+    match op {
+        "tray.create" => {
+            let mut tb = TrayIconBuilder::with_id(&id).show_menu_on_left_click(false);
+            if let Some(img) = s(a, "png").and_then(decode_b64) {
+                if let Ok(i) = tauri::image::Image::from_bytes(&img) {
+                    tb = tb.icon(i.to_owned()).icon_as_template(b(a, "template").unwrap_or(false));
+                }
+            } else if let Some(i) = app.default_window_icon() {
+                tb = tb.icon(i.clone());
+            }
+            let tid = id.clone();
+            tb = tb.on_tray_icon_event(move |_tray, ev| {
+                if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = ev {
+                    if let Some(br) = bridge::get() {
+                        br.send(json!({ "t": "tray", "id": tid, "e": "click" }));
+                    }
+                }
+            });
+            tb.build(app).map_err(|e| e.to_string())?;
+        }
+        "tray.setToolTip" => {
+            if let Some(t) = app.tray_by_id(&id) {
+                t.set_tooltip(s(a, "text")).map_err(|e| e.to_string())?;
+            }
+        }
+        "tray.setImage" => {
+            if let (Some(t), Some(img)) = (app.tray_by_id(&id), s(a, "png").and_then(decode_b64)) {
+                if let Ok(i) = tauri::image::Image::from_bytes(&img) {
+                    t.set_icon(Some(i.to_owned())).map_err(|e| e.to_string())?;
+                    let _ = t.set_icon_as_template(b(a, "template").unwrap_or(false));
+                }
+            }
+        }
+        "tray.setMenu" => {
+            if let Some(t) = app.tray_by_id(&id) {
+                let menu = crate::menu::build_menu(app, a.get("template").unwrap_or(&json!([])))?;
+                t.set_menu(Some(menu)).map_err(|e| e.to_string())?;
+            }
+        }
+        "tray.destroy" => {
+            let _ = app.remove_tray_by_id(&id);
+        }
+        _ => {}
+    }
+    Ok(Value::Null)
+}
+
+fn decode_b64(s: &str) -> Option<Vec<u8>> {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut map = [255u8; 256];
+    for (i, c) in T.iter().enumerate() {
+        map[*c as usize] = i as u8;
+    }
+    let mut out = Vec::with_capacity(s.len() * 3 / 4);
+    let (mut acc, mut bits) = (0u32, 0u32);
+    for c in s.bytes() {
+        if c == b'=' || c == b'\n' || c == b'\r' {
+            continue;
+        }
+        let v = map[c as usize];
+        if v == 255 {
+            return None;
+        }
+        acc = (acc << 6) | v as u32;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((acc >> bits) as u8);
+        }
+    }
+    Some(out)
+}
+
+fn shortcut_op(app: &AppHandle, op: &str, a: &Value) -> Result<Value, String> {
+    use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+    let gs = app.global_shortcut();
+    match op {
+        "shortcut.register" => {
+            let accel = s(a, "accelerator").ok_or("accelerator missing")?.to_string();
+            let norm = accel.replace("CmdOrCtrl", "CommandOrControl").replace("CommandOrCtrl", "CommandOrControl");
+            let sent = accel.clone();
+            gs.on_shortcut(norm.as_str(), move |_app, _sc, ev| {
+                if ev.state == ShortcutState::Pressed {
+                    if let Some(br) = bridge::get() {
+                        br.send(json!({ "t": "shortcut", "a": sent }));
+                    }
+                }
+            })
+            .map_err(|e| e.to_string())?;
+            Ok(json!(true))
+        }
+        "shortcut.unregister" => {
+            let accel = s(a, "accelerator").unwrap_or("").replace("CmdOrCtrl", "CommandOrControl");
+            let _ = gs.unregister(accel.as_str());
+            Ok(Value::Null)
+        }
+        "shortcut.isRegistered" => {
+            let accel = s(a, "accelerator").unwrap_or("").replace("CmdOrCtrl", "CommandOrControl");
+            Ok(json!(gs.is_registered(accel.as_str())))
+        }
+        _ => {
+            let _ = gs.unregister_all();
+            Ok(Value::Null)
+        }
+    }
+}
+
+fn host_op(app: &AppHandle, op: &str, a: &Value) -> Result<Value, String> {
+    match op {
+        "window.create" => create_window(app, a),
+        "window.call" => window_call(app, a),
+        "dialog.open" => dialog_open(app, a),
+        "dialog.save" => dialog_save(app, a),
+        "dialog.message" => dialog_message(app, a),
+        "dialog.error" => {
+            use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+            app.dialog()
+                .message(s(a, "content").unwrap_or(""))
+                .title(s(a, "title").unwrap_or("Akron Code"))
+                .kind(MessageDialogKind::Error)
+                .blocking_show();
+            Ok(Value::Null)
+        }
+        "notification.show" => {
+            use tauri_plugin_notification::NotificationExt;
+            let mut nb = app.notification().builder().title(s(a, "title").unwrap_or("Akron Code"));
+            if let Some(body) = s(a, "body") {
+                nb = nb.body(body);
+            }
+            nb.show().map_err(|e| e.to_string())?;
+            Ok(json!(true))
+        }
+        "shell.openExternal" => {
+            use tauri_plugin_opener::OpenerExt;
+            app.opener().open_url(s(a, "url").unwrap_or(""), None::<&str>).map_err(|e| e.to_string())?;
+            Ok(json!(true))
+        }
+        "shell.openPath" => {
+            use tauri_plugin_opener::OpenerExt;
+            match app.opener().open_path(s(a, "path").unwrap_or(""), None::<&str>) {
+                Ok(_) => Ok(json!("")),
+                Err(e) => Ok(json!(e.to_string())),
+            }
+        }
+        "shell.showItemInFolder" => {
+            use tauri_plugin_opener::OpenerExt;
+            app.opener().reveal_item_in_dir(s(a, "path").unwrap_or("")).map_err(|e| e.to_string())?;
+            Ok(json!(true))
+        }
+        "shell.trashItem" => {
+            trash::delete(s(a, "path").unwrap_or("")).map_err(|e| e.to_string())?;
+            Ok(json!(true))
+        }
+        "menu.setApplication" => {
+            let menu = crate::menu::build_app_menu(app, a.get("template"))?;
+            app.set_menu(menu).map_err(|e| e.to_string())?;
+            Ok(Value::Null)
+        }
+        "menu.popup" => {
+            let menu = crate::menu::build_menu(app, a.get("template").unwrap_or(&json!([])))?;
+            let w = win(app, a)?;
+            w.popup_menu(&menu).map_err(|e| e.to_string())?;
+            Ok(Value::Null)
+        }
+        op if op.starts_with("tray.") => tray_op(app, op, a),
+        op if op.starts_with("shortcut.") => shortcut_op(app, op, a),
+        "screen.displays" => Ok(displays(app)),
+        "screen.cursor" => {
+            let p = app.cursor_position().map_err(|e| e.to_string())?;
+            let sf = app.primary_monitor().ok().flatten().map(|m| m.scale_factor()).unwrap_or(1.0);
+            Ok(json!({ "x": (p.x / sf).round(), "y": (p.y / sf).round() }))
+        }
+        "theme.set" => {
+            let t = match s(a, "source") {
+                Some("light") => Some(Theme::Light),
+                Some("dark") => Some(Theme::Dark),
+                _ => None,
+            };
+            app.set_theme(t);
+            Ok(json!({ "theme": system_theme(app) }))
+        }
+        "app.hide" => {
+            #[cfg(target_os = "macos")]
+            app.hide().map_err(|e| e.to_string())?;
+            Ok(Value::Null)
+        }
+        "app.show" => {
+            #[cfg(target_os = "macos")]
+            app.show().map_err(|e| e.to_string())?;
+            Ok(Value::Null)
+        }
+        "app.badge" => {
+            let count = a.get("count").and_then(|v| v.as_i64());
+            for (_, w) in app.webview_windows() {
+                let _ = w.set_badge_count(count.filter(|c| *c > 0));
+                break;
+            }
+            Ok(Value::Null)
+        }
+        "app.quit" => {
+            if let Some(br) = bridge::get() {
+                br.quitting.store(true, Ordering::SeqCst);
+            }
+            let code = a.get("code").and_then(|v| v.as_i64()).unwrap_or(0) as i32;
+            app.exit(code);
+            Ok(Value::Null)
+        }
+        "app.relaunch" => {
+            if let Some(br) = bridge::get() {
+                br.quitting.store(true, Ordering::SeqCst);
+            }
+            app.restart();
+        }
+        _ => Err(format!("not available in the Tauri build yet: {}", op)),
+    }
+}
+
+pub fn run_host_op(app: AppHandle, msg: Value) {
+    tauri::async_runtime::spawn_blocking(move || {
+        let id = msg.get("id").and_then(|v| v.as_u64()).unwrap_or(0);
+        let op = s(&msg, "op").unwrap_or("").to_string();
+        let a = msg.get("a").cloned().unwrap_or(Value::Null);
+        let reply = match host_op(&app, &op, &a) {
+            Ok(v) => json!({ "t": "hostResult", "id": id, "ok": true, "v": v }),
+            Err(e) => json!({ "t": "hostResult", "id": id, "ok": false, "e": e }),
+        };
+        if let Some(br) = bridge::get() {
+            br.send(reply);
+        }
+    });
+}
+
+pub fn window_event(window: &Window<Wry>, event: &WindowEvent) {
+    let br = match bridge::get() {
+        Some(b) => b,
+        None => return,
+    };
+    let label = window.label().to_string();
+    let send = |e: &str, extra: Value| {
+        br.send(json!({ "t": "win", "w": label, "e": e, "s": window_state(window), "x": extra }));
+    };
+    match event {
+        WindowEvent::CloseRequested { api, .. } => {
+            let mut closing = CLOSING.lock().unwrap();
+            if let Some(i) = closing.iter().position(|l| *l == label) {
+                closing.remove(i);
+                return;
+            }
+            // Electron's 'close' can be prevented (an agent still working asks first): the back end decides.
+            api.prevent_close();
+            drop(closing);
+            send("close", Value::Null);
+        }
+        WindowEvent::Destroyed => {
+            br.send(json!({ "t": "win", "w": label, "e": "closed" }));
+        }
+        WindowEvent::Focused(true) => send("focus", Value::Null),
+        WindowEvent::Focused(false) => send("blur", Value::Null),
+        WindowEvent::Moved(_) => send("move", Value::Null),
+        WindowEvent::Resized(_) => send("resize", Value::Null),
+        WindowEvent::ThemeChanged(t) => {
+            br.send(json!({ "t": "app", "e": "theme", "theme": if *t == Theme::Light { "light" } else { "dark" } }));
+        }
+        WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, position }) => {
+            send("drop", json!({ "paths": paths, "x": position.x, "y": position.y }));
+        }
+        _ => {}
+    }
+}
+
+pub fn page_load(webview: &Webview<Wry>, payload: &tauri::webview::PageLoadPayload<'_>) {
+    if let Some(br) = bridge::get() {
+        let e = match payload.event() {
+            tauri::webview::PageLoadEvent::Started => "started",
+            tauri::webview::PageLoadEvent::Finished => "finished",
+        };
+        br.send(json!({ "t": "page", "w": webview.label(), "e": e, "u": payload.url().to_string() }));
+    }
+}
+
+pub fn run_event(app: &AppHandle, event: RunEvent) {
+    match event {
+        RunEvent::ExitRequested { api, code, .. } => {
+            let quitting = bridge::get().map(|b| b.quitting.load(Ordering::SeqCst)).unwrap_or(true);
+            if code.is_none() && !quitting {
+                // The last window closed: the back end decides (Electron's 'window-all-closed').
+                api.prevent_exit();
+                bridge::notify(app, json!({ "t": "app", "e": "window-all-closed" }));
+            }
+        }
+        RunEvent::Exit => {
+            if let Some(b) = bridge::get() {
+                b.quitting.store(true, Ordering::SeqCst);
+                b.kill_sidecar();
+            }
+        }
+        #[cfg(target_os = "macos")]
+        RunEvent::Reopen { has_visible_windows, .. } => {
+            bridge::notify(app, json!({ "t": "app", "e": "activate", "hasVisibleWindows": has_visible_windows }));
+        }
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
+        RunEvent::Opened { urls } => {
+            for u in urls {
+                bridge::notify(app, json!({ "t": "app", "e": "open-url", "url": u.to_string() }));
+            }
+        }
+        _ => {}
+    }
+}
+
+/// `akronfile://localhost/<path inside the app>`: the app's own files that are not part of the Vite build
+/// (the About window, Computer Use panel and the like). Never anything outside the app folder.
+pub fn serve_app_file(_ctx: UriSchemeContext<'_, Wry>, req: Request<Vec<u8>>) -> Response<Vec<u8>> {
+    let not_found = || Response::builder().status(404).body(Vec::new()).unwrap();
+    let root = match bridge::get() {
+        Some(b) => b.app_root.clone(),
+        None => return not_found(),
+    };
+    let raw = req.uri().path().trim_start_matches('/');
+    let decoded = percent_decode(raw);
+    let rel = Path::new(&decoded);
+    if rel.components().any(|c| !matches!(c, Component::Normal(_))) {
+        return not_found();
+    }
+    let full = root.join(rel);
+    let full = match full.canonicalize() {
+        Ok(p) if p.starts_with(&root) => p,
+        _ => return not_found(),
+    };
+    match std::fs::read(&full) {
+        Ok(bytes) => Response::builder()
+            .header("Content-Type", mime_for(&full))
+            .header("Access-Control-Allow-Origin", "*")
+            .body(bytes)
+            .unwrap(),
+        Err(_) => not_found(),
+    }
+}
+
+fn percent_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
+                out.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).to_string()
+}
+
+fn mime_for(p: &Path) -> &'static str {
+    match p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase().as_str() {
+        "html" | "htm" => "text/html; charset=utf-8",
+        "js" | "mjs" => "text/javascript; charset=utf-8",
+        "css" => "text/css; charset=utf-8",
+        "json" => "application/json",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "svg" => "image/svg+xml",
+        "webp" => "image/webp",
+        "ico" => "image/x-icon",
+        "woff" => "font/woff",
+        "woff2" => "font/woff2",
+        "ttf" => "font/ttf",
+        "wasm" => "application/wasm",
+        "mp3" => "audio/mpeg",
+        "mp4" => "video/mp4",
+        "txt" | "md" => "text/plain; charset=utf-8",
+        _ => "application/octet-stream",
+    }
+}

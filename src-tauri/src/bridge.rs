@@ -1,0 +1,324 @@
+//! The channel between this process and the Node sidecar that runs `electron/main.js`.
+//!
+//! Transport: one loopback TCP connection. Rust listens on 127.0.0.1 with an OS-picked port, starts Node with
+//! `AKRON_BRIDGE=<port>:<token>` (32 random bytes, hex), accepts exactly one connection whose first line is that
+//! token, and closes the listener, so no other local process can ever attach. Messages are one JSON object per
+//! line. Renderer payloads stay opaque strings here (the JS codec on both ends encodes binary data, dates and so
+//! on); Rust only routes them.
+//!
+//! Rust -> Node:  hello | invoke {id,w,u,c,a} | send {w,u,c,a} | win {w,e,s} | page {w,e,u} | nav {w,u,k}
+//!                | app {e,...} | menu {id} | tray {id,e} | shortcut {a} | hostResult {id,ok,v|e}
+//! Node -> Rust:  result {id,ok,v|e} | emit {w,p} | host {id,op,a}
+
+use std::collections::HashMap;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::PathBuf;
+use std::process::{Child, Command};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{mpsc, Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+use serde_json::{json, Value};
+use tauri::{AppHandle, Manager, WebviewWindow};
+use tokio::sync::oneshot;
+
+type Pending = Mutex<HashMap<u64, oneshot::Sender<Result<String, String>>>>;
+
+pub struct Bridge {
+    tx: mpsc::Sender<String>,
+    pending: Pending,
+    next_id: AtomicU64,
+    child: Mutex<Option<Child>>,
+    pub quitting: AtomicBool,
+    pub app_root: PathBuf,
+    pub dev_url: Option<String>,
+}
+
+static BRIDGE: OnceLock<Arc<Bridge>> = OnceLock::new();
+
+pub fn get() -> Option<&'static Arc<Bridge>> {
+    BRIDGE.get()
+}
+
+/// Sends one message to Node (queued until the sidecar has connected).
+pub fn notify(_app: &AppHandle, msg: Value) {
+    if let Some(b) = get() {
+        b.send(msg);
+    }
+}
+
+impl Bridge {
+    pub fn send(&self, msg: Value) {
+        let _ = self.tx.send(msg.to_string());
+    }
+    fn register(&self) -> (u64, oneshot::Receiver<Result<String, String>>) {
+        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        let (tx, rx) = oneshot::channel();
+        self.pending.lock().unwrap().insert(id, tx);
+        (id, rx)
+    }
+    pub fn kill_sidecar(&self) {
+        let mut guard = self.child.lock().unwrap();
+        if let Some(child) = guard.as_mut() {
+            // The socket is closed first (the process is exiting), which lets Node run its quit handlers.
+            let deadline = Instant::now() + Duration::from_millis(2500);
+            while Instant::now() < deadline {
+                if let Ok(Some(_)) = child.try_wait() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        *guard = None;
+    }
+}
+
+fn random_token() -> String {
+    let mut buf = [0u8; 32];
+    getrandom::getrandom(&mut buf).expect("no system randomness");
+    buf.iter().map(|b| format!("{:02x}", b)).collect()
+}
+
+/// Where the app's own files are (electron/, dist/, src-tauri/sidecar/, node_modules/).
+fn locate_app_root(app: &AppHandle) -> PathBuf {
+    if let Ok(p) = std::env::var("AKRON_APP_ROOT") {
+        return PathBuf::from(p);
+    }
+    if tauri::is_dev() {
+        return PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
+    }
+    app.path().resource_dir().map(|d| d.join("app")).unwrap_or_else(|_| PathBuf::from("."))
+}
+
+/// The Node that runs the back end: AKRON_NODE, else the bundled sidecar next to the app binary, else `node`.
+fn locate_node() -> PathBuf {
+    if let Ok(p) = std::env::var("AKRON_NODE") {
+        return PathBuf::from(p);
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            let name = if cfg!(windows) { "akron-node.exe" } else { "akron-node" };
+            let candidate = dir.join(name);
+            if candidate.exists() {
+                return candidate;
+            }
+        }
+    }
+    PathBuf::from(if cfg!(windows) { "node.exe" } else { "node" })
+}
+
+pub fn start(app: AppHandle) -> Result<(), Box<dyn std::error::Error>> {
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let port = listener.local_addr()?.port();
+    let token = random_token();
+    let app_root = locate_app_root(&app);
+    let app_root = app_root.canonicalize().unwrap_or(app_root);
+    let dev_url = if tauri::is_dev() {
+        app.config().build.dev_url.as_ref().map(|u| u.to_string().trim_end_matches('/').to_string())
+    } else {
+        None
+    };
+
+    let (tx, rx) = mpsc::channel::<String>();
+    let bridge = Arc::new(Bridge {
+        tx,
+        pending: Mutex::new(HashMap::new()),
+        next_id: AtomicU64::new(1),
+        child: Mutex::new(None),
+        quitting: AtomicBool::new(false),
+        app_root: app_root.clone(),
+        dev_url: dev_url.clone(),
+    });
+    let _ = BRIDGE.set(bridge.clone());
+
+    let node = locate_node();
+    let boot = app_root.join("src-tauri").join("sidecar").join("boot.js");
+    let mut cmd = Command::new(&node);
+    cmd.arg(&boot)
+        .current_dir(&app_root)
+        .env("AKRON_BRIDGE", format!("{}:{}", port, token))
+        .env("AKRON_TAURI", "1")
+        .env("AKRON_APP_ROOT", &app_root)
+        .env("AKRON_APP_VERSION", app.package_info().version.to_string())
+        .env("AKRON_IS_PACKAGED", if tauri::is_dev() { "0" } else { "1" });
+    if let Ok(exe) = std::env::current_exe() {
+        cmd.env("AKRON_EXEC_PATH", exe);
+    }
+    if let Ok(res) = app.path().resource_dir() {
+        cmd.env("AKRON_RESOURCES", res);
+    }
+    if let Some(u) = &dev_url {
+        cmd.env("VITE_DEV_SERVER_URL", u);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    let child = cmd.spawn().map_err(|e| format!("could not start the Akron back end ({}): {}", node.display(), e))?;
+    *bridge.child.lock().unwrap() = Some(child);
+
+    let app_for_conn = app.clone();
+    std::thread::Builder::new().name("akron-bridge".into()).spawn(move || {
+        let stream = match accept_sidecar(listener, &token) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("[akron-tauri] back end did not connect: {}", e);
+                app_for_conn.exit(1);
+                return;
+            }
+        };
+        // Writer: everything queued for Node, in order.
+        let mut wstream = stream.try_clone().expect("socket clone");
+        std::thread::spawn(move || {
+            let mut out = std::io::BufWriter::new(&mut wstream);
+            while let Ok(first) = rx.recv() {
+                let mut line = first;
+                loop {
+                    if out.write_all(line.as_bytes()).is_err() || out.write_all(b"\n").is_err() {
+                        return;
+                    }
+                    match rx.try_recv() {
+                        Ok(next) => line = next,
+                        Err(_) => break,
+                    }
+                }
+                if out.flush().is_err() {
+                    return;
+                }
+            }
+        });
+        // The first message tells Node about the displays and the theme it cannot ask for synchronously.
+        if let Some(b) = get() {
+            b.send(crate::host::hello(&app_for_conn));
+        }
+        read_loop(app_for_conn, stream);
+    })?;
+    Ok(())
+}
+
+fn accept_sidecar(listener: TcpListener, token: &str) -> Result<TcpStream, String> {
+    listener.set_nonblocking(true).map_err(|e| e.to_string())?;
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        match listener.accept() {
+            Ok((mut s, addr)) => {
+                if !addr.ip().is_loopback() {
+                    continue;
+                }
+                s.set_nonblocking(false).map_err(|e| e.to_string())?;
+                s.set_read_timeout(Some(Duration::from_secs(5))).ok();
+                let mut got = Vec::with_capacity(token.len() + 1);
+                let mut byte = [0u8; 1];
+                while got.len() <= token.len() {
+                    match s.read(&mut byte) {
+                        Ok(1) if byte[0] == b'\n' => break,
+                        Ok(1) => got.push(byte[0]),
+                        _ => break,
+                    }
+                }
+                if got == token.as_bytes() {
+                    s.set_read_timeout(None).ok();
+                    s.set_nodelay(true).ok();
+                    return Ok(s); // the listener is dropped here: nobody else can connect
+                }
+                // Wrong or missing token: drop that connection and keep waiting for the real sidecar.
+            }
+            Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                if Instant::now() > deadline {
+                    return Err("timed out after 60 s".into());
+                }
+                std::thread::sleep(Duration::from_millis(15));
+            }
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+}
+
+fn read_loop(app: AppHandle, stream: TcpStream) {
+    let reader = BufReader::with_capacity(1 << 20, stream);
+    for line in reader.lines() {
+        let line = match line {
+            Ok(l) => l,
+            Err(_) => break,
+        };
+        if line.is_empty() {
+            continue;
+        }
+        let msg: Value = match serde_json::from_str(&line) {
+            Ok(v) => v,
+            Err(e) => {
+                eprintln!("[akron-tauri] bad message from back end: {}", e);
+                continue;
+            }
+        };
+        match msg.get("t").and_then(|t| t.as_str()).unwrap_or("") {
+            "result" => {
+                let id = msg.get("id").and_then(|v| v.as_u64()).unwrap_or(0);
+                let ok = msg.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
+                let tx = get().and_then(|b| b.pending.lock().unwrap().remove(&id));
+                if let Some(tx) = tx {
+                    let r = if ok {
+                        Ok(msg.get("v").and_then(|v| v.as_str()).unwrap_or("[]").to_string())
+                    } else {
+                        Err(msg.get("e").and_then(|v| v.as_str()).unwrap_or("error").to_string())
+                    };
+                    let _ = tx.send(r);
+                }
+            }
+            "emit" => crate::host::deliver(&app, &msg),
+            "host" => {
+                let app2 = app.clone();
+                crate::host::run_host_op(app2, msg);
+            }
+            other => eprintln!("[akron-tauri] unknown message type from back end: {}", other),
+        }
+    }
+    // The back end is gone. Unless we are quitting anyway, the app cannot work without it.
+    let quitting = get().map(|b| b.quitting.load(Ordering::SeqCst)).unwrap_or(true);
+    if !quitting {
+        eprintln!("[akron-tauri] the back end stopped; closing Akron Code");
+        app.exit(1);
+    }
+}
+
+/// `ipcRenderer.invoke(channel, ...args)` from a window. `args` is the JS codec's string; so is the answer.
+/// The window's URL is read here, never taken from the page, so the back end's sender checks stay sound.
+#[tauri::command]
+pub async fn ipc_invoke(window: WebviewWindow, channel: String, args: String) -> Result<String, String> {
+    let b = get().ok_or("Akron back end not started")?;
+    let url = window.url().map(|u| u.to_string()).unwrap_or_default();
+    let (id, rx) = b.register();
+    b.send(json!({ "t": "invoke", "id": id, "w": window.label(), "u": url, "c": channel, "a": args }));
+    match rx.await {
+        Ok(r) => r,
+        Err(_) => Err("The Akron back end stopped".into()),
+    }
+}
+
+/// `ipcRenderer.send(channel, ...args)`: fire and forget.
+#[tauri::command]
+pub fn ipc_send(window: WebviewWindow, channel: String, args: String) {
+    if let Some(b) = get() {
+        let url = window.url().map(|u| u.to_string()).unwrap_or_default();
+        b.send(json!({ "t": "send", "w": window.label(), "u": url, "c": channel, "a": args }));
+    }
+}
+
+/// Window dragging from CSS drag regions (`-webkit-app-region: drag` in the UI's stylesheets). WKWebView and
+/// WebKitGTK ignore that property, so the WebView bundle (src-tauri/bridge/drag-region.js) finds the regions itself
+/// and asks for the native drag here. Handled in Rust: the drag has to start while the mouse button is still down.
+#[tauri::command]
+pub fn window_drag(window: WebviewWindow, op: String) -> Result<(), String> {
+    match op.as_str() {
+        "start" => window.start_dragging().map_err(|e| e.to_string()),
+        "toggle-maximize" => {
+            let max = window.is_maximized().unwrap_or(false);
+            if max { window.unmaximize() } else { window.maximize() }.map_err(|e| e.to_string())
+        }
+        _ => Err(format!("unknown drag op {op}")),
+    }
+}

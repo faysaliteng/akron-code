@@ -1,0 +1,37 @@
+//! Akron Code on Tauri 2 (phase 1 of the Rust port, docs/RUST-PORT.md).
+//!
+//! The React UI runs in the system WebView. The whole Node back end (`electron/`) runs unchanged in a
+//! sidecar Node process that believes it is Electron's main process: `src-tauri/sidecar/` gives it a
+//! stand-in `electron` module whose windows, dialogs, menus and so on are carried out here, in Rust.
+//! The WebView gets the same `window.autobot` API as under Electron: the original `electron/preload.js`
+//! runs on top of a small shim (`src-tauri/bridge/`) that forwards invoke/send/on through this process.
+//!
+//!   WebView --invoke--> Rust (bridge.rs) --loopback socket, random token--> Node (ipcMain handlers)
+//!   WebView <--event--- Rust <--------------------------------------------- Node (webContents.send)
+
+mod bridge;
+mod host;
+mod menu;
+
+pub fn run() {
+    let app = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
+            bridge::notify(app, serde_json::json!({ "t": "app", "e": "second-instance", "argv": argv, "cwd": cwd }));
+        }))
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .register_uri_scheme_protocol("akronfile", host::serve_app_file)
+        .invoke_handler(tauri::generate_handler![bridge::ipc_invoke, bridge::ipc_send, bridge::window_drag])
+        .setup(|app| {
+            bridge::start(app.handle().clone())?;
+            Ok(())
+        })
+        .on_window_event(host::window_event)
+        .on_page_load(host::page_load)
+        .on_menu_event(menu::on_menu_event)
+        .build(tauri::generate_context!())
+        .expect("Akron Code could not start its window system");
+    app.run(host::run_event);
+}

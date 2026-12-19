@@ -507,7 +507,7 @@ ipcMain.handle('autobot:freellmImportKeys', async (event, input) => {
   try {
     const localRt = require('../local-runtime');
     let payload = input;
-    if (!payload && process.versions && process.versions.electron) {
+    if (!payload && require('../app-host').inAppMain()) {
       const { dialog } = require('electron');
       const res = await dialog.showOpenDialog({
         title: 'Import freellmapi-keys.json',
@@ -529,7 +529,7 @@ ipcMain.handle('autobot:freellmExportKeys', async () => {
   try {
     const localRt = require('../local-runtime');
     const exp = localRt.exportFreeLLMKeys();
-    if (process.versions && process.versions.electron) {
+    if (require('../app-host').inAppMain()) {
       const { dialog } = require('electron');
       const res = await dialog.showSaveDialog({
         title: 'Export freellmapi-keys.json',
@@ -550,7 +550,7 @@ ipcMain.handle('autobot:freellmExportKeys', async () => {
 ipcMain.handle('autobot:freellmLaunchDesktop', () => {
   try {
     const localRt = require('../local-runtime');
-    const { shell } = (process.versions && process.versions.electron) ? require('electron') : { shell: null };
+    const { shell } = require('../app-host').inAppMain() ? require('electron') : { shell: null };
     return localRt.launchOrInstallFreeLLMAPI({
       shellOpenExternal: shell ? (u) => shell.openExternal(u) : null,
       shellOpenPath: shell ? (p) => shell.openPath(p) : null,

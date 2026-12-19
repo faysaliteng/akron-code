@@ -61,3 +61,9 @@ perf-report/
 
 # Microsoft Store build output (npm run dist:store)
 release-store/
+
+# Tauri build (docs/RUST-PORT.md)
+/src-tauri/target/
+/src-tauri/gen/
+/src-tauri/binaries/
+/.tauri-stage/

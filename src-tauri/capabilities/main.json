@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "The app's own windows may call the bridge commands only (window.autobot goes through them to the Node back end).",
+  "windows": ["*"],
+  "permissions": ["core:event:default"]
+}
