@@ -489,9 +489,12 @@ async function fetchProviderModels(id) {
       group: m.group || '',
     };
   });
-  if (models.length && process.env.AKRON_NO_DIALOG !== '1') {
-    const cur = readModelWindowsCache();
-    cur.providers[provId] = models.map((m) => ({ id: m.id, label: m.label, contextWindow: m.contextWindow }));
+  // Hunt 53: only a LIVE inventory is cached. The registry fallback used to be written as if live, so at
+  // the next start warmOpenRouterContextMetadata registered it as a live catalog (isModelAvailable could
+  // then swap the user's model), and one transient failure overwrote a good cache.
+  if (liveClean.length && process.env.AKRON_NO_DIALOG !== '1') {
+    const cur = readModelWindowsCache(); // read right before the write: another fetch may have saved meanwhile
+    cur.providers[provId] = models.map((m) => ({ id: m.id, label: m.label, contextWindow: m.contextWindow, source: 'live' }));
     if (!cur.fetchedAt) cur.fetchedAt = Date.now(); // provider catalogs only; OpenRouter has its own stamp
     writeModelWindowsCache(cur);
   }
@@ -574,11 +577,14 @@ async function warmOpenRouterContextMetadata(force = false) {
     }
     if (byOr.length) {
       modelCatalog.register('openrouter', byOr);
-      cur.fetchedAt = now;
       _openRouterFetchedAt = now;
       _openRouterWarmedAt = now;
-      cur.providers.openrouter = byOr;
-      writeModelWindowsCache(cur);
+      // Hunt 53: re-read right before writing. `cur` was read before the await, so a provider catalog
+      // saved by fetchProviderModels meanwhile was lost.
+      const fresh = readModelWindowsCache();
+      fresh.fetchedAt = now;
+      fresh.providers.openrouter = byOr;
+      writeModelWindowsCache(fresh);
     }
     return byOr.length;
   } catch (_) {
@@ -802,7 +808,8 @@ ipcMain.handle('autobot:providerSignIn', async (event, id) => {
   })();
   entry.promise = attempt;
   providerSignInFlows.set(provId, entry);
-  try { return await attempt; } finally { providerSignInFlows.delete(provId); }
+  // Only this attempt's own entry is removed: a cancel already dropped it, and a newer sign-in may own the slot.
+  try { return await attempt; } finally { if (providerSignInFlows.get(provId) === entry) providerSignInFlows.delete(provId); }
 });
 
 // Is a browser sign-in still waiting, and on which URL? Pure status — no secret
@@ -821,6 +828,9 @@ ipcMain.handle('autobot:providerSignInCancel', async (event, id) => {
   const provId = String(id || '');
   const flow = providerSignInFlows.get(provId);
   if (!flow) return { ok: true, waiting: false };
+  // authorize() kills the CLI login child on abort (hunt 53, item 1); the slot is freed at once so
+  // "Sign in" can start a fresh attempt instead of being handed the cancelled promise.
+  providerSignInFlows.delete(provId);
   try { flow.ctrl.abort(); } catch (_) {}
   return { ok: true, waiting: false, cancelled: true };
 });
@@ -876,7 +886,8 @@ ipcMain.handle('autobot:providerSignInManual', async (event, id) => {
       }
     });
   });
-  // Do not wait forever on a code nobody pastes.
+  // Do not wait forever on a code nobody pastes: an empty code makes authorize() kill the CLI login child
+  // and fail the flow (hunt 53, item 2); the renderer learns of it through providerManualResult.
   timer = setTimeout(() => {
     const f = pendingManualSignIn.get(flowId);
     if (f) { f.resolveCode(''); pendingManualSignIn.delete(flowId); }

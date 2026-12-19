@@ -49,9 +49,12 @@ const escapeRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
  * Delete all but the `keep` newest `<file>.<tag>-<timestamp>[-n]` copies of `file` (hunt 52: every
  * re-import that changed a file left one more copy, piling up next to AGENTS.md in a repo root).
  * Only names made by backupCopy for exactly this file are touched (plain files, not links or
- * folders), newest by the stamp in the name, and `justWritten` is never deleted. Best effort.
+ * folders), newest by the stamp in the name. `protect` (a path, or a Set/array of paths) is never
+ * deleted: the copy just written, and every copy made earlier in the same import run (hunt 53: one
+ * run that updated 4+ blocks of AGENTS.md pruned its own first copy, the user's pre-import text,
+ * while the result still listed that path). Best effort.
  */
-function pruneBackups(file, tag = 'bak', keep = BACKUPS_KEPT, justWritten = '') {
+function pruneBackups(file, tag = 'bak', keep = BACKUPS_KEPT, protect = '') {
   const dir = path.dirname(file);
   const re = new RegExp(`^${escapeRe(path.basename(file))}\\.${escapeRe(tag)}-${STAMP_RE}$`);
   let names = [];
@@ -66,7 +69,8 @@ function pruneBackups(file, tag = 'bak', keep = BACKUPS_KEPT, justWritten = '') 
   }
   copies.sort((a, b) => (a.stamp < b.stamp ? 1 : a.stamp > b.stamp ? -1 : b.n - a.n)); // newest first
   const kept = new Set(copies.slice(0, Math.max(1, keep)).map((c) => c.full));
-  if (justWritten) kept.add(path.resolve(justWritten));
+  const protectedPaths = typeof protect === 'string' ? (protect ? [protect] : []) : Array.from(protect || []);
+  for (const p of protectedPaths) if (p) kept.add(path.resolve(String(p)));
   const removed = [];
   for (const c of copies) {
     if (kept.has(c.full)) continue;
@@ -77,15 +81,18 @@ function pruneBackups(file, tag = 'bak', keep = BACKUPS_KEPT, justWritten = '') 
 
 /**
  * Copy `file` to `<file>.<tag>-<timestamp>` (a free name) and return that path. Older copies of the
- * same file past the newest BACKUPS_KEPT are pruned; the copy just made is always kept.
+ * same file past the newest BACKUPS_KEPT are pruned; the copy just made is always kept, and so is
+ * every path in `runBackups` (a Set the current import run collects its copies in: the new path is
+ * added to it here, so no copy made during this run is ever pruned by a later copy of the same run).
  */
-function backupCopy(file, tag = 'bak') {
+function backupCopy(file, tag = 'bak', runBackups = null) {
   const base = `${file}.${tag}-${backupStamp()}`;
   let out = base;
   for (let i = 2; fs.existsSync(out); i += 1) out = `${base}-${i}`;
   fs.copyFileSync(file, out, fs.constants.COPYFILE_EXCL);
   try { fs.chmodSync(out, fs.statSync(file).mode & 0o777); } catch (_) {}
-  try { pruneBackups(file, tag, BACKUPS_KEPT, out); } catch (_) {}
+  if (runBackups && typeof runBackups.add === 'function') runBackups.add(path.resolve(out));
+  try { pruneBackups(file, tag, BACKUPS_KEPT, runBackups && typeof runBackups.add === 'function' ? runBackups : out); } catch (_) {}
   return out;
 }
 
@@ -314,7 +321,8 @@ const toolLabel = (item) => TOOL_LABELS[item && item.source] || String((item && 
  * A second import of the same text changes nothing; changed text replaces only that block.
  * Returns 'added' | 'updated' | 'same'. When a changed block replaces an older one (an explicit
  * re-import), the whole file is first copied to `<file>.bak-<timestamp>` (hunt 51: text the user
- * edited inside the block is never lost); `opts.onBackup(path)` hears of the copy.
+ * edited inside the block is never lost); `opts.onBackup(path)` hears of the copy, and
+ * `opts.runBackups` (a Set) protects every copy of the same import run from pruning.
  */
 function upsertInstructionsBlock(file, key, heading, content, opts = {}) {
   const open = `<!-- akron-import:${key} -->`;
@@ -326,7 +334,7 @@ function upsertInstructionsBlock(file, key, heading, content, opts = {}) {
     const b = a >= 0 ? cur.indexOf(close, a) : -1;
     if (a >= 0 && b > a) {
       if (cur.slice(a, b + close.length) === block) return 'same';
-      const bak = backupCopy(file);
+      const bak = backupCopy(file, 'bak', opts.runBackups || null);
       if (typeof opts.onBackup === 'function') opts.onBackup(bak);
       writeFileAtomic(file, cur.slice(0, a) + block + cur.slice(b + close.length));
       return 'updated';
@@ -349,14 +357,14 @@ function defaultGlobalAgentsFile() {
  * (that is what re-importing changed rules means), but a copy that differs is first saved as
  * `<name>.bak-<timestamp>` (hunt 51), so an edit made there is never lost. Same text: no write.
  */
-function writeRuleFile(rulesDir, filename, content, fallback) {
+function writeRuleFile(rulesDir, filename, content, fallback, runBackups = null) {
   fs.mkdirSync(rulesDir, { recursive: true });
   const safeName = path.basename(String(filename || fallback).replace(/[^a-zA-Z0-9._-]+/g, '_'));
   const outPath = path.join(rulesDir, safeName.endsWith('.md') || safeName.endsWith('.mdc') || safeName === '.cursorrules' ? safeName : `${safeName}.md`);
   const text = String(content || '');
   const cur = readTextSafe(outPath);
   if (cur === text) return { outPath, written: false };
-  const backup = cur != null ? backupCopy(outPath) : '';
+  const backup = cur != null ? backupCopy(outPath, 'bak', runBackups) : '';
   writeFileAtomic(outPath, text);
   return { outPath, written: true, backup };
 }
@@ -383,6 +391,9 @@ function importExternalConfigs({
   const summary = [];
   // Copies of files an import replaced (hunt 51): [{ file, backup }], also per item in summary[].backups.
   const backups = [];
+  // Every copy this run made, by path: pruneBackups never deletes one of them (hunt 53), so each
+  // path listed in `backups` still exists when the run ends.
+  const runBackups = new Set();
   // Akron's mcp.json. One that exists but cannot be read as a JSON object is never replaced by an
   // import (hunt 51: it used to become {} and the user's servers were overwritten): it is copied to
   // mcp.json.bak-<timestamp> and the MCP part of the import is skipped with the reason.
@@ -412,7 +423,7 @@ function importExternalConfigs({
     if (item.kind === 'mcp') {
       if (mcpBroken) {
         if (!mcpBroken.backup && fs.existsSync(mcpPath)) {
-          try { mcpBroken.backup = backupCopy(mcpPath); } catch (_) {}
+          try { mcpBroken.backup = backupCopy(mcpPath, 'bak', runBackups); } catch (_) {}
           if (mcpBroken.backup) backups.push({ file: mcpPath, backup: mcpBroken.backup });
         }
         mcpSkippedMessage = `Akron's MCP server list (${mcpPath}) ${mcpBroken.reason}, so no MCP servers were imported and the file was left as it is.`
@@ -442,14 +453,14 @@ function importExternalConfigs({
       else if (scope === 'project' && cwd) instructions = path.join(path.resolve(cwd), 'AGENTS.md');
       const where = scope === 'global' ? "Akron's global AGENTS.md" : "this project's AGENTS.md";
       for (const f of files) {
-        const { outPath, backup } = writeRuleFile(rulesDir, f.filename, f.content, item.id);
+        const { outPath, backup } = writeRuleFile(rulesDir, f.filename, f.content, item.id, runBackups);
         noteBackup(outPath, backup);
         if (files.length === 1) target = outPath;
         const name = f.name || path.basename(outPath);
         if (scope === 'live') { skipped.push({ name, reason: 'Akron already reads it in every chat' }); continue; }
         if (!instructions) { skipped.push({ name, reason: 'no project folder open' }); continue; }
         const key = `${item.id}:${path.basename(outPath)}`.replace(/[^A-Za-z0-9:._-]+/g, '_');
-        const r = upsertInstructionsBlock(instructions, key, `Imported from ${toolLabel(item)}: ${name}`, f.content, { onBackup: (b) => noteBackup(instructions, b) });
+        const r = upsertInstructionsBlock(instructions, key, `Imported from ${toolLabel(item)}: ${name}`, f.content, { onBackup: (b) => noteBackup(instructions, b), runBackups });
         if (r === 'same') skipped.push({ name, reason: `already in ${where}` });
         else added.push(`${name} → ${where}${r === 'updated' ? ' (updated)' : ''}`);
       }

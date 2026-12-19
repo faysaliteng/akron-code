@@ -424,16 +424,20 @@ function isReadAllowed(p) {
   if (isProtectedCredentialPath(p)) {
     return { allowed: false, reason: `access to Akron credential store is blocked: ${path.basename(String(p))}` };
   }
-  try {
-    const resolvedSpill = path.resolve(expandPath(p)).replace(/\\/g, '/');
-    const spillRoot = path.resolve(path.join((process.env.AUTOBOT_HOME || path.join(os.homedir(), '.autobot')), 'spills')).replace(/\\/g, '/');
-    if (resolvedSpill === spillRoot || resolvedSpill.startsWith(spillRoot + '/')) return true;
-  } catch (_) {}
   const pol = load().sandbox;
   if (!pol.enabled) return true;
   const fsPol = pol.filesystem || {};
-  const targets = policyTargets(p);
+  const targets = policyTargets(p); // as written and with links resolved
   if (targets.some((t) => anyMatchReal(fsPol.denyRead, t))) return { allowed: false, reason: `read denied by policy: ${p}` };
+  // Spill files (tool output the app itself wrote) stay readable under an allow-list, but only when the path AND
+  // its real target are inside the spills folder, and after the denyRead check above: a link planted under
+  // spills used to pass on path.resolve alone and read any denied file through it (hunt 53).
+  try {
+    const spillRoot = path.resolve(path.join((process.env.AUTOBOT_HOME || path.join(os.homedir(), '.autobot')), 'spills'));
+    const roots = [...new Set([spillRoot, realpathOrResolved(spillRoot)].map((r) => fold(r.replace(/\\/g, '/'))))];
+    const underSpills = (t) => { const f = fold(String(t).replace(/\\/g, '/')); return roots.some((r) => f === r || f.startsWith(r + '/')); };
+    if (targets.every(underSpills)) return true;
+  } catch (_) {}
   if (fsPol.allowManagedReadPathsOnly) {
     const manAllow = (load().managedSandbox.filesystem || {}).allowRead || [];
     if (!targets.every((t) => anyMatchReal(manAllow, t))) return { allowed: false, reason: `read outside managed allow-list: ${p}` };
@@ -540,8 +544,9 @@ function wantsUnsandboxed(args) {
  */
 function wrapShell(command, opts = {}) {
   const pol = load().sandbox;
+  const platform = opts._platform || process.platform; // tests: the Linux path on a Mac
   const posixSh = require('./paths').defaultPosixShell();
-  const shellCmd = process.platform === 'win32'
+  const shellCmd = platform === 'win32'
     ? { file: 'powershell.exe', args: ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', String(command)] }
     : { file: posixSh, args: ['-l', '-c', String(command)] };
   // Re-hunt 41: `dangerouslyDisableSandbox` comes from the model's tool call. It escapes an enabled sandbox
@@ -559,19 +564,27 @@ function wrapShell(command, opts = {}) {
     err.code = 'SANDBOX_POLICY_DENIED';
     throw err;
   }
-  if (opts.profile || pol.profile || pol.osEnforce || process.platform === 'win32') {
+  // Hunt 53: on Linux an enabled sandbox with no saved profile went straight to "unavailable" and ran the
+  // command unsandboxed although bubblewrap was installed, so denyRead/denyWrite were not enforced for Bash.
+  // With bwrap usable, the default (workspace-write) profile applies exactly as a saved profile would.
+  const linuxBwrap = platform === 'linux' && osSandbox.detectCapabilities('linux', opts._probe || null).available;
+  let osWrap = linuxBwrap || platform === 'win32';
+  if (opts.profile || pol.profile || pol.osEnforce || process.platform === 'win32') osWrap = true;
+  if (osWrap) {
     const osWrapped = osSandbox.wrapWithProfile(command, {
       cwd: opts.cwd || process.cwd(),
       profile: opts.profile || pol.profile || 'workspace-write',
       denyRead: (pol.filesystem && pol.filesystem.denyRead) || [],
       denyWrite: (pol.filesystem && pol.filesystem.denyWrite) || [],
       allowNetwork: !(opts.profile === 'strict-isolated' || pol.profile === 'strict-isolated'),
+      platform,
+      _probe: opts._probe || null,
     });
     if (osWrapped.sandboxed || !pol.failIfUnavailable) {
       return osWrapped;
     }
   }
-  if (process.platform !== 'darwin' || !fs.existsSync(SANDBOX_EXEC)) {
+  if (platform !== 'darwin' || !fs.existsSync(SANDBOX_EXEC)) {
     if (pol.failIfUnavailable) {
       const err = new Error('sandbox required but unavailable on this platform');
       err.code = 'SANDBOX_UNAVAILABLE';

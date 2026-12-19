@@ -1403,8 +1403,16 @@ function fileSpecMatches(specifier, value, cwd, allowIntent) {
   } catch (_) { if (!allowIntent) candidates.push(String(value || '')); }
   let spec = specifier;
   if (spec === '~' || spec.startsWith('~/')) spec = os.homedir() + spec.slice(1);
+  else if (/^\/\/[^/]/.test(spec)) spec = spec.slice(1); // Claude Code's `//abs/path` form: an absolute path from the file-system root
   const ci = process.platform === 'darwin' || process.platform === 'win32'; // those file systems ignore case
   if (allowIntent) {
+    // Hunt 53: a RELATIVE allow spec (`src/**`, `config.js`) is a project rule. matchGlob anchors a relative spec at
+    // any path component, so it also met absolute paths outside the project (`/etc/foo/src/a.js`, `~/.ssh/src/x`,
+    // `/etc/config.js`). A relative spec is now judged only against the project-relative form of the real path, which
+    // exists only for a target inside the project. Absolute, `~/` and `//` specs keep their meaning.
+    if (cwd && !path.isAbsolute(spec) && !/^[A-Za-z]:[\\/]/.test(spec)) {
+      return candidates.filter((v) => !P_.isAbsolute(v)).some((v) => matchGlob(spec, v, ci));
+    }
     const rs = realSpec(spec);
     return candidates.some((v) => matchGlob(spec, v, ci) || (rs !== spec && matchGlob(rs, v, ci)));
   }
@@ -2289,13 +2297,26 @@ function decideInner(perms, toolName, args, { cwd = null, mode = 'auto', userPro
   const dynAsk = Boolean(bashInfo && bashInfo.dyn && hasBashRestrictions(P));
   // 1b. OpenAI Dots-style 4-tier custom rules (`handoff`, `ask`, `explicit`, `auto`).
   const customRules = Array.isArray(P.customRules) ? P.customRules : (Array.isArray(P.raw && P.raw.customRules) ? P.raw.customRules : []);
-  for (const cr of customRules) {
-    if (!cr || cr.enabled === false || !cr.pattern) continue;
+  const liveCustom = customRules.filter((cr) => cr && cr.enabled !== false && cr.pattern);
+  // Hunt 53: precedence is deny > ask > allow (line 19), yet an `auto` custom rule answered before the ask list was
+  // read: `ask: [Bash(git push:*)]` plus a custom `Bash(git *)` auto rule let `git push origin main` through without
+  // asking. An allowing custom rule (auto, explicit) now yields to any matching ask rule, to a matching ask/hand-off
+  // custom rule, and to an ask rule aimed at a shell redirect target.
+  let askBlocks = null;
+  const askBlocksAllow = () => {
+    if (askBlocks !== null) return askBlocks;
+    askBlocks = asArray(P.ask).some((rule) => ruleMatches(rule, toolName, args, cwd, { any: true }))
+      || liveCustom.some((cr) => { const m = String(cr.mode || 'ask'); return (m === 'ask' || m === 'handoff') && ruleMatches(cr.pattern, toolName, args, cwd, { any: true }); })
+      || Boolean(bashInfo && redirectFileRule(P.ask, bashInfo.redirs, cwd));
+    return askBlocks;
+  };
+  for (const cr of liveCustom) {
     const cm = String(cr.mode || 'ask');
     // Allowing modes need EVERY part of a compound command to match: `git status && rm -rf ~` was
     // auto-allowed by a `Bash(git status:*)` rule (hunt, 12 Dec 2026). Asking/hand-off modes match any part.
     if (!ruleMatches(cr.pattern, toolName, args, cwd, { any: !(cm === 'auto' || cm === 'explicit'), allow: cm === 'auto' || cm === 'explicit' })) continue;
     if ((cm === 'auto' || cm === 'explicit') && (redirWrites.length || dynAsk)) continue; // never auto-allow past a redirect or a run-time command name
+    if ((cm === 'auto' || cm === 'explicit') && askBlocksAllow()) continue; // an ask rule wins over a broader allowing custom rule
     const label = cr.label || cr.pattern;
     if (cm === 'handoff') {
       return { decision: 'deny', handoff: true, reason: `Hand off to user required by rule "${label}"`, rule: cr.pattern, customMode: cm };
@@ -2496,6 +2517,34 @@ function readJsonSettings(filePath) {
   }
 }
 
+// Hunt 53 (data loss): readJsonSettings answers {} for a settings.json that does not parse (a stray comma), and the
+// rule writers wrote that {} back, so one saved rule wiped the hooks, MCP servers and every other rule in the file.
+// A writer now refuses while the file is unreadable, and keeps a `.corrupt-<time>` copy of it (plugins.js does the
+// same for plugins.json). Returns null when the file is fine, else the error result to hand back.
+function settingsWriteBlocked(filePath) {
+  let raw;
+  try {
+    if (!fs.existsSync(filePath)) return null;
+    raw = fs.readFileSync(filePath, 'utf8');
+  } catch (e) { return { ok: false, error: `settings.json could not be read: ${String((e && e.message) || e)}`, settingsPath: filePath }; }
+  if (!raw.trim()) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('the top level is not an object');
+    return null;
+  } catch (e) {
+    let copy = null;
+    try { copy = `${filePath}.corrupt-${Date.now()}`; fs.copyFileSync(filePath, copy); } catch (_) { copy = null; }
+    return {
+      ok: false,
+      corrupt: true,
+      error: `settings.json is not valid JSON: ${String((e && e.message) || e)}. Nothing was written${copy ? `; a copy was kept as ${path.basename(copy)}` : ''}. Fix the file, then retry.`,
+      settingsPath: filePath,
+      backup: copy,
+    };
+  }
+}
+
 function writeJsonSettings(filePath, data) {
   const dir = path.dirname(filePath);
   fs.mkdirSync(dir, { recursive: true });
@@ -2509,6 +2558,8 @@ function savePermissionRule({ rule, list = 'allow', settingsPath = null } = {}) 
   const targetList = (list === 'deny' || list === 'ask') ? list : 'allow';
   if (!clean) return { ok: false, error: 'empty rule' };
   const filePath = settingsPath || defaultUserSettingsPath();
+  const blocked = settingsWriteBlocked(filePath);
+  if (blocked) return blocked;
   const data = readJsonSettings(filePath);
   const perms = (data.permissions && typeof data.permissions === 'object') ? { ...data.permissions } : {};
   const arr = asArray(perms[targetList]);
@@ -2524,6 +2575,8 @@ function removePermissionRule({ rule, list = 'allow', settingsPath = null } = {}
   const targetList = (list === 'deny' || list === 'ask') ? list : 'allow';
   if (!clean) return { ok: false, error: 'empty rule' };
   const filePath = settingsPath || defaultUserSettingsPath();
+  const blocked = settingsWriteBlocked(filePath);
+  if (blocked) return blocked;
   const data = readJsonSettings(filePath);
   const perms = (data.permissions && typeof data.permissions === 'object') ? { ...data.permissions } : {};
   const prev = asArray(perms[targetList]);
@@ -2580,6 +2633,8 @@ function saveCustomRule({ id = null, label = '', pattern, mode = 'ask', keywords
   const validModes = new Set(CUSTOM_MODES.map((m) => m.id));
   const cleanMode = validModes.has(mode) ? mode : 'ask';
   const filePath = settingsPath || defaultUserSettingsPath();
+  const blocked = settingsWriteBlocked(filePath);
+  if (blocked) return blocked;
   const data = readJsonSettings(filePath);
   const perms = (data.permissions && typeof data.permissions === 'object') ? { ...data.permissions } : {};
   const list = Array.isArray(perms.customRules) ? perms.customRules.slice() : [];
@@ -2604,6 +2659,8 @@ function saveCustomRule({ id = null, label = '', pattern, mode = 'ask', keywords
 
 function deleteCustomRule({ id, pattern = null, settingsPath = null } = {}) {
   const filePath = settingsPath || defaultUserSettingsPath();
+  const blocked = settingsWriteBlocked(filePath);
+  if (blocked) return blocked;
   const data = readJsonSettings(filePath);
   const perms = (data.permissions && typeof data.permissions === 'object') ? { ...data.permissions } : {};
   const list = Array.isArray(perms.customRules) ? perms.customRules : [];
@@ -2616,6 +2673,8 @@ function deleteCustomRule({ id, pattern = null, settingsPath = null } = {}) {
 
 function installSafeStarterPack({ settingsPath = null } = {}) {
   const filePath = settingsPath || defaultUserSettingsPath();
+  const blocked = settingsWriteBlocked(filePath);
+  if (blocked) return blocked;
   let customRules = loadCustomRules(filePath);
   for (const r of SAFE_STARTER_PACK) {
     const res = saveCustomRule({ ...r, settingsPath: filePath });
@@ -2657,5 +2716,6 @@ module.exports = { isReadOnlyCall,
   suggestSafeAllowRule,
   savePermissionRule,
   removePermissionRule,
+  settingsWriteBlocked,
   defaultUserSettingsPath,
 };

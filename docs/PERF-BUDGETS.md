@@ -29,6 +29,11 @@ processes' memory and the number of frames over 50 ms.
   **NEAR**, not a failure;
 - `warnOnly`: a miss is a **WARN** (with the budget's `note`);
 - `warnOnlyWithoutGpu`: a miss is a WARN only when the window has no GPU compositing (CI runners under xvfb);
+- `platforms.<os>.ci.budgets`: overlaid last on a hosted CI runner only (`GITHUB_ACTIONS` set), marked
+  "CI runner" in the report. GitHub's macOS runners are shared virtual machines without a real GPU: on
+  19 Dec 2026 they measured a 3.6 s cold start and 88 ms frames where the owner's Mac did 0.9-1.3 s and
+  18 ms, so the product budgets for cold start and frames are judged on real Macs and the runner gets
+  looser ones (5 s, frames warn-only). Memory and first-token budgets matched the Mac and stay as they are;
 - `required`: a budget that could not be measured fails instead of being skipped.
 
 ## Running it

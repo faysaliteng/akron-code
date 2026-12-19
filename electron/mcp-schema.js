@@ -37,36 +37,117 @@ function firstSentence(s) {
 }
 
 // Structural schema only. Unknown keys are dropped on purpose.
-function compactSchema(schema, depth) {
-  const d = depth || 0;
-  if (!schema || typeof schema !== 'object' || d > MAX_DEPTH) return { type: 'object' };
-  if (Array.isArray(schema)) return schema.map((s) => compactSchema(s, d + 1));
-  // anyOf / oneOf / allOf: keep the first branch that carries a real type
-  // (a `null` branch is an optionality marker, not the shape).
-  for (const k of ['anyOf', 'oneOf', 'allOf']) {
-    if (Array.isArray(schema[k]) && schema[k].length) {
-      const typed = schema[k].filter((b) => b && typeof b === 'object' && b.type && b.type !== 'null');
-      if (typed.length) return compactSchema(typed[0], d + 1);
-      return compactSchema(schema[k][0], d + 1);
+//
+// Hunt 53: anyOf/oneOf/allOf used to return the first typed branch and drop the parent's own
+// properties/required ({type:'object', properties:{a,b}, anyOf:[{required:['a']},{required:['b']}]} → {});
+// a pydantic `anyOf:[{$ref}, {type:'null'}]` and a bare `$ref` property became {} because $ref was never
+// resolved; `anyOf:[string, number]` kept only string. Now: a local $ref (#/$defs/x, #/definitions/x, any
+// JSON pointer into the root) is resolved with a depth cap, allOf branches are merged, the parent's own
+// properties/required survive a combinator, a nullable anyOf keeps the non-null branch (`nullable: true`),
+// and mixed scalar branches keep `type: [..]`.
+const MAX_REF_HOPS = 8;
+
+function resolveRef(ref, root) {
+  if (typeof ref !== 'string' || !ref.startsWith('#') || !root || typeof root !== 'object') return undefined;
+  const parts = ref.slice(1).split('/').filter(Boolean).map((seg) => decodeURIComponent(seg.replace(/~1/g, '/').replace(/~0/g, '~')));
+  let cur = root;
+  for (const seg of parts) {
+    if (!cur || typeof cur !== 'object' || !Object.prototype.hasOwnProperty.call(cur, seg)) return undefined;
+    cur = cur[seg];
+  }
+  return cur && typeof cur === 'object' ? cur : undefined;
+}
+
+// A schema with its $ref (and chained $refs) replaced by the referenced schema, merged with the
+// sibling keys (`{ $ref, description }`). Unresolvable or circular: the siblings alone.
+function deref(schema, root, seen) {
+  let cur = schema;
+  for (let hop = 0; hop < MAX_REF_HOPS && cur && typeof cur === 'object' && typeof cur.$ref === 'string'; hop++) {
+    const { $ref, ...rest } = cur;
+    if (seen.has($ref)) return rest;
+    const target = resolveRef($ref, root);
+    if (!target) return rest;
+    seen.add($ref);
+    cur = { ...target, ...rest };
+  }
+  return cur;
+}
+
+const isNullBranch = (b) => !b || typeof b !== 'object' || b.type === 'null' || (b.const === null && !b.type) || (Array.isArray(b.enum) && b.enum.length === 1 && b.enum[0] === null);
+
+// Shallow merge of allOf / co-operating branches: properties and required are unioned, the first type wins.
+function mergeSchemas(parts) {
+  const out = {};
+  for (const p of parts) {
+    if (!p || typeof p !== 'object') continue;
+    for (const [k, v] of Object.entries(p)) {
+      if (k === 'properties' && v && typeof v === 'object') out.properties = { ...(out.properties || {}), ...v };
+      else if (k === 'required' && Array.isArray(v)) out.required = [...new Set([...(out.required || []), ...v])];
+      else if (k === 'anyOf' || k === 'oneOf' || k === 'allOf') { if (!out[k]) out[k] = v; }
+      else if (out[k] === undefined) out[k] = v;
     }
   }
+  return out;
+}
+
+function compactSchema(schema, depth, root, seen) {
+  const d = depth || 0;
+  if (!schema || typeof schema !== 'object' || d > MAX_DEPTH) return { type: 'object' };
+  if (Array.isArray(schema)) return schema.map((s) => compactSchema(s, d + 1, root, seen));
+  const R = root || schema;
+  const S = seen || new Set();
+  let sch = deref(schema, R, S);
+  if (!sch || typeof sch !== 'object') return {};
+  // allOf: one merged schema (every branch applies).
+  if (Array.isArray(sch.allOf) && sch.allOf.length) {
+    const { allOf, ...own } = sch;
+    sch = mergeSchemas([own, ...allOf.map((b) => deref(b, R, new Set(S)))]);
+  }
+  let nullable = false;
+  for (const k of ['anyOf', 'oneOf']) {
+    if (!Array.isArray(sch[k]) || !sch[k].length) continue;
+    const { [k]: branches, ...own } = sch;
+    const resolved = branches.map((b) => deref(b, R, new Set(S)));
+    const typed = resolved.filter((b) => !isNullBranch(b));
+    if (typed.length < resolved.length) nullable = true;
+    if (!typed.length) { sch = own; break; }
+    const shapes = typed.map((b) => (Array.isArray(b.type) ? b.type.filter((x) => x && x !== 'null')[0] : b.type) || (b.properties ? 'object' : b.items ? 'array' : b.enum ? 'string' : undefined));
+    const structural = typed.some((b) => b.properties || b.items || b.anyOf || b.oneOf || b.allOf);
+    if (typed.length === 1 || structural) {
+      // One real branch, or object/array branches: merge them under the parent's own keys (the parent's
+      // properties/required survive; a branch-only `required` is an alternative, not a demand, so it is dropped).
+      const parts = typed.length === 1 ? typed : typed.map((b) => { const { required, ...rest } = b; return rest; });
+      sch = mergeSchemas([own, ...parts]);
+    } else {
+      // Scalar alternatives (string | number): keep them all as a type list.
+      const types = [...new Set(shapes.filter(Boolean))];
+      sch = { ...own, ...(types.length > 1 ? { type: types } : types.length === 1 ? { type: types[0] } : {}) };
+      const enums = typed.filter((b) => Array.isArray(b.enum));
+      if (enums.length === typed.length && !sch.enum) sch.enum = [].concat(...enums.map((b) => b.enum));
+    }
+    break;
+  }
   const out = {};
-  const t = Array.isArray(schema.type)
-    ? (schema.type.find((x) => x && x !== 'null') || 'string')
-    : schema.type;
-  const type = t || (schema.properties ? 'object' : schema.items ? 'array' : schema.enum ? 'string' : undefined);
+  let t = sch.type;
+  if (Array.isArray(t)) {
+    const real = [...new Set(t.filter((x) => x && x !== 'null'))];
+    if (real.length < t.length) nullable = true;
+    t = real.length > 1 ? real : (real[0] || 'string');
+  }
+  const type = t || (sch.properties ? 'object' : sch.items ? 'array' : sch.enum ? 'string' : undefined);
   if (type) out.type = type;
-  if (Array.isArray(schema.enum)) {
-    out.enum = schema.enum.slice(0, MAX_ENUM).map((v) => (v && typeof v === 'object' ? String(v.value ?? v) : v));
-    if (schema.enum.length > MAX_ENUM) out.enumOpen = true;
+  if (nullable) out.nullable = true;
+  if (Array.isArray(sch.enum)) {
+    out.enum = sch.enum.slice(0, MAX_ENUM).map((v) => (v && typeof v === 'object' ? String(v.value ?? v) : v));
+    if (sch.enum.length > MAX_ENUM) out.enumOpen = true;
   }
-  if (schema.const !== undefined && typeof schema.const !== 'object') out.const = schema.const;
-  if (schema.properties && typeof schema.properties === 'object') {
+  if (sch.const !== undefined && typeof sch.const !== 'object') out.const = sch.const;
+  if (sch.properties && typeof sch.properties === 'object') {
     out.properties = {};
-    for (const [k, v] of Object.entries(schema.properties)) out.properties[k] = compactSchema(v, d + 1);
+    for (const [k, v] of Object.entries(sch.properties)) out.properties[k] = compactSchema(v, d + 1, R, new Set(S));
   }
-  if (Array.isArray(schema.required) && schema.required.length) out.required = schema.required.slice();
-  if (schema.items !== undefined) out.items = compactSchema(schema.items, d + 1);
+  if (Array.isArray(sch.required) && sch.required.length) out.required = sch.required.filter((k) => typeof k === 'string');
+  if (sch.items !== undefined) out.items = compactSchema(sch.items, d + 1, R, new Set(S));
   if (!out.type && !out.properties && !out.items && !out.enum) return {};
   return out;
 }

@@ -156,10 +156,61 @@ function deleteMemory(index) {
   return { ok: true, entries: m.entries };
 }
 
-function memoryAsText() {
-  const m = getMemory();
-  if (!m.entries.length) return '(no saved memory)';
-  return m.entries.map((e, i) => `[${i}] ${new Date(e.ts).toISOString()} — ${e.content}`).join('\n');
+// Hunt 53: a project-scoped entry carries the project it belongs to (`project`: the workspace root, resolved
+// through links so the same folder always gives the same key). skill-learner.addStructuredMemory stamps it.
+function memoryProjectKey(cwd) {
+  if (!cwd) return '';
+  const abs = path.resolve(String(cwd));
+  let real = abs;
+  try { real = fs.realpathSync.native ? fs.realpathSync.native(abs) : fs.realpathSync(abs); } catch (_) {}
+  return process.platform === 'win32' ? real.toLowerCase() : real;
+}
+
+// The entries that apply to a chat in `cwd`: every user-scoped entry, every legacy entry (no scope or no
+// project key: those stay global, never dropped) and the current project's own entries. Without a cwd only
+// the user-scoped and legacy entries are returned, so project A's facts never reach project B (hunt 53: every
+// memory_add, scope 'project' included, went into the one memory.json and was injected into every chat).
+// Each entry keeps its index in memory.json (`index`), which memory_delete takes.
+function memoryEntriesFor({ cwd = null, entries = null } = {}) {
+  const list = Array.isArray(entries) ? entries : getMemory().entries || [];
+  const key = cwd ? memoryProjectKey(cwd) : '';
+  const out = [];
+  for (let i = 0; i < list.length; i++) {
+    const e = list[i];
+    if (!e) continue;
+    const entry = typeof e === 'string' ? { content: e } : e;
+    const scoped = entry.scope === 'project' && entry.project;
+    if (scoped && entry.project !== key) continue;
+    out.push({ ...entry, index: i });
+  }
+  return out;
+}
+
+const MEMORY_TEXT_MAX_CHARS = 6000;
+// Newest first, capped at `maxChars` (default 6000), so a caller that cuts the text further keeps the newest
+// facts (hunt 53: it was oldest first, so agent-loop's slice(0, 1200) kept the oldest and dropped the newest,
+// and large models got all 500 entries uncapped). `[n]` is the entry's index in memory.json (memory_delete).
+// Returns '(no saved memory)' when nothing applies; the callers test for that string.
+function memoryAsText(opts = {}) {
+  const o = opts && typeof opts === 'object' ? opts : {};
+  const entries = memoryEntriesFor({ cwd: o.cwd || null, entries: Array.isArray(o.entries) ? o.entries : null });
+  if (!entries.length) return '(no saved memory)';
+  const max = Number.isFinite(Number(o.maxChars)) && Number(o.maxChars) > 0 ? Math.floor(Number(o.maxChars)) : MEMORY_TEXT_MAX_CHARS;
+  const sorted = entries.slice().sort((a, b) => (Number(b.ts) || 0) - (Number(a.ts) || 0) || b.index - a.index);
+  const lines = [];
+  let used = 0;
+  let left = 0;
+  for (const e of sorted) {
+    const when = Number.isFinite(Number(e.ts)) && e.ts ? new Date(Number(e.ts)).toISOString() : 'unknown time';
+    const tag = e.scope === 'project' && e.project ? ' (project)' : '';
+    const line = `[${e.index}] ${when}${tag} — ${String(e.content == null ? '' : e.content)}`;
+    const cost = line.length + (lines.length ? 1 : 0);
+    if (used + cost > max && lines.length) { left++; continue; }
+    lines.push(line);
+    used += cost;
+  }
+  if (left) lines.push(`…[${left} older ${left === 1 ? 'entry' : 'entries'} not shown]`);
+  return lines.join('\n');
 }
 
 // ---- Settings ----
@@ -282,39 +333,11 @@ const SKILL_ALIASES = {
 };
 
 // ---- YAML frontmatter parser (name + description + domain/metadata) ----
-// Hunt 46: a leading BOM and CRLF line ends are normalised first; the closing fence is a line that is exactly
-// `---` or `...` (trailing spaces/tabs allowed), never `----` or `---x`.
+// Hunt 53: one shared parser (electron/frontmatter.js) for store.js and repo-packs.js: BOM/CRLF normalised, the
+// closing fence is a line that is exactly `---` or `...`, and every block-scalar form (`>`, `|`, `>-`, `|-`,
+// `>+`, `|+`) is read. Before, `description: >-` was stored as the literal ">-" and its lines were dropped.
 function parseSkillFrontmatter(text) {
-  const src = String(text == null ? '' : text).replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
-  const all = src.split('\n');
-  if (!/^---[ \t]*$/.test(all[0])) return null;
-  let close = -1;
-  for (let j = 1; j < all.length; j++) { if (/^(?:---|\.\.\.)[ \t]*$/.test(all[j])) { close = j; break; } }
-  if (close < 0) return null;
-  const lines = all.slice(1, close);
-  const out = {};
-  let key = null;
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    const kv = /^([A-Za-z0-9_-]+):\s*(.*)$/.exec(line);
-    if (kv) {
-      key = kv[1];
-      let val = kv[2].trim();
-      if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
-        val = val.slice(1, -1);
-      }
-      if (val === '>' || val === '|') {
-        const parts = [];
-        while (i + 1 < lines.length && /^\s+/.test(lines[i + 1])) {
-          i++;
-          parts.push(lines[i].trim());
-        }
-        val = parts.join(val === '>' ? ' ' : '\n');
-      }
-      out[key] = val;
-    }
-  }
-  return out;
+  return require('./frontmatter').parseFrontmatter(text);
 }
 
 // ---- Skill discovery (bundled + project + Claude Code + custom) ----
@@ -588,7 +611,42 @@ function setAllSkillsEnabled(enabled) {
   return getSkills();
 }
 
+// The SKILL.md frontmatter `allowed-tools` (a list, a `[a, b]` flow list or a comma-separated string), parsed
+// with the slash-command parser so both read it the same way; null when the skill does not restrict tools.
+function skillAllowedTools(text) {
+  let fm = null;
+  try { fm = parseSkillFrontmatter(text); } catch (_) { fm = null; }
+  if (!fm || fm['allowed-tools'] == null) return null;
+  try { return require('./commands').parseAllowedTools(fm['allowed-tools']); } catch (_) { return null; }
+}
+
+function allowedToolsNote(allowedTools) {
+  if (!Array.isArray(allowedTools) || !allowedTools.length) return '';
+  return `\n\n[Skill allowed-tools: ${allowedTools.join(', ')}] While this skill is active, use only these tools; other tool calls are refused.`;
+}
+
+/**
+ * Hunt 53: a SKILL.md's `allowed-tools` was never enforced (only commands.js read it). Returns
+ * { name, file, text, allowedTools } — `text` is the skill text followed by a note of the allowed set when
+ * there is one, `allowedTools` the parsed list (null = unrestricted) for the caller to enforce — or null.
+ */
+function loadSkillInfo(name, cwd = null) {
+  const found = resolveSkillFile(name, cwd);
+  if (!found) return null;
+  let raw;
+  try { raw = readSkillFileCapped(found.file); } catch (_) { return null; }
+  if (raw == null) return null;
+  const allowedTools = skillAllowedTools(raw);
+  return { name: found.name, file: found.file, text: raw + allowedToolsNote(allowedTools), allowedTools };
+}
+
 function loadSkill(name, cwd = null) {
+  const info = loadSkillInfo(name, cwd);
+  return info ? info.text : null;
+}
+
+/** The SKILL.md file a name resolves to ({ name, file }) or null; the lookup rules of loadSkill. */
+function resolveSkillFile(name, cwd = null) {
   const cleaned = String(name || '').trim().replace(/^skill:/i, '').replace(/^\/+/, '').trim();
   if (!cleaned) return null;
   const lower = cleaned.toLowerCase();
@@ -602,7 +660,7 @@ function loadSkill(name, cwd = null) {
   try { disabledNames = new Set(getSkills(cwd).filter((s) => s.enabled === false).map((s) => String(s.name).toLowerCase())); } catch (_) {}
   if (disabledNames && (disabledNames.has(lower) || disabledNames.has(resolvedAlias.toLowerCase()) || (entry && disabledNames.has(String(entry.name).toLowerCase())))) return null;
   if (entry && entry.file && fs.existsSync(entry.file)) {
-    return readSkillFileCapped(entry.file);
+    return { name: entry.name, file: entry.file };
   }
   // Direct path fallbacks (including user custom subdirs, project skills, and aliases). A name is a
   // skill name or `dir/skill`, never a path out of a skills folder (5 Dec 2026 audit: `../../x` read any
@@ -630,7 +688,7 @@ function loadSkill(name, cwd = null) {
       try { ok = require('./claudeconfig').projectFileAllowed(fp, projRoot); } catch (_) {}
       if (!ok) continue;
     }
-    try { return readSkillFileCapped(fp); } catch (_) { continue; }
+    try { if (fs.statSync(fp).isFile()) return { name: cleaned, file: fp }; } catch (_) { continue; }
   }
   return null;
 }
@@ -776,12 +834,18 @@ module.exports = {
   clearMemory,
   deleteMemory,
   memoryAsText,
+  memoryEntriesFor,
+  memoryProjectKey,
+  MEMORY_TEXT_MAX_CHARS,
   getSettings,
   setSettings,
   mergeSettingsPatch,
   rejectForgedKeys,
   getSkills,
   loadSkill,
+  loadSkillInfo,
+  resolveSkillFile,
+  parseSkillFrontmatter,
   invalidateSkillsCache,
   SKILL_ALIASES,
   addCustomSkill,

@@ -110,7 +110,7 @@ function fakeInstallers() {
   return { oldBuf: Buffer.concat([head, oldMid, tail]), newBuf: Buffer.concat([head, newMid, tail]) };
 }
 
-test('CI writes a blockmap for each installer (not the portable exe or the extension) and publishes it signed', { skip: privatePart('scripts/release/publish-from-runner.sh', 'website/deploy/akron-release-receive') }, async () => {
+test('CI writes a blockmap for each installer (not the portable exe or the extension) and lists it in SHA256SUMS', async () => {
   const dir = tmp('release');
   for (const f of ['AkronCode-1.7.51-arm64.zip', 'AkronCode-1.7.51-arm64.dmg', 'AkronCode-1.7.51-win-setup-x64.exe', 'AkronCode-1.7.51-win-portable-x64.exe',
     'AkronCode-1.7.51-linux-x86_64.AppImage', 'AkronCode-1.7.51-linux-x64.tar.gz', 'AkronBrowserBot-1.6.18.zip', 'latest-mac.yml', 'AkronCode-1.7.51-arm64.tmp.dmg']) fs.writeFileSync(path.join(dir, f), crypto.randomBytes(40 * 1024));
@@ -120,11 +120,17 @@ test('CI writes a blockmap for each installer (not the portable exe or the exten
   const map = delta.parseBlockmap(fs.readFileSync(path.join(dir, 'AkronCode-1.7.51-arm64.zip.blockmap')));
   assert.strictEqual(map.total, 40 * 1024);
   assert.strictEqual((await makeBlockmaps(dir)).length, 0, 'an existing map (electron-builder\'s NSIS one) is kept');
-  for (const ci of [read('.github', 'workflows', 'build-desktop.yml'), read('.github', 'release-runner', 'build.yml')]) {
+  // Hunt 53: the app's own workflow is always checked; the release runner's copy only where it exists.
+  const ciFiles = [read('.github', 'workflows', 'build-desktop.yml')];
+  if (fs.existsSync(path.join(ROOT, '.github', 'release-runner', 'build.yml'))) ciFiles.push(read('.github', 'release-runner', 'build.yml'));
+  for (const ci of ciFiles) {
     assert.match(ci, /run: node scripts\/release\/make-blockmaps\.js release\n/);
     assert.match(ci, /release\/\*\.blockmap\n/);
     assert.match(ci, /sha256sum \*\.dmg \*\.zip \*\.exe \*\.AppImage \*\.tar\.gz \*\.crx \*\.blockmap > SHA256SUMS\.txt/);
   }
+});
+
+test('the publish script and the receiver carry the blockmaps along, signed', { skip: privatePart('scripts/release/publish-from-runner.sh', 'website/deploy/akron-release-receive') }, () => {
   const pub = read('scripts', 'release', 'publish-from-runner.sh');
   assert.strictEqual((pub.match(/files=\( \*\.dmg \*\.zip \*\.exe \*\.AppImage \*\.tar\.gz \*\.crx \*\.blockmap latest\*\.yml/g) || []).length, 2);
   assert.match(read('website', 'deploy', 'akron-release-receive'), /\|crx\|yml\|blockmap\)\$ \]\]/);

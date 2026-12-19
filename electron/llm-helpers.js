@@ -260,24 +260,43 @@ function humanizeLLMError(e) {
 // "[object Object]" after a bad string concat. Every one of those used to
 // surface as `{ _raw: ... }`, which made Write/Edit fail and sent the model
 // thrashing into bash heredocs. Recover what we can here.
-function parseArgs(raw) {
+// `schema` (optional) is the tool's own input schema (`parameters` / `input_schema`): a one-key
+// object whose key is one of the tool's declared properties is the genuine arguments, never an
+// envelope. Hunt 53: an MCP tool whose only parameter is `input` (an object) had its arguments
+// unwrapped here, so the tool received the inner object instead of `{ input: {...} }`.
+function parseArgs(raw, schema) {
   if (raw == null || raw === '') return {};
   if (typeof raw === 'object') return raw;
   const s = String(raw).trim();
   if (!s) return {};
   const tryParse = (x) => { try { return JSON.parse(x); } catch { return undefined; } };
+  const isPlainObject = (x) => Boolean(x) && typeof x === 'object' && !Array.isArray(x);
+  const props = schema && typeof schema === 'object' && isPlainObject(schema.properties) ? schema.properties : null;
+  const schemaKnown = Boolean(props);
+  const schemaHas = (key) => Boolean(props && Object.prototype.hasOwnProperty.call(props, key));
   const normalize = (v) => {
-    // Unwrap common one-key envelopes: {"arguments": {...}} / {"input": {...}}.
-    if (v && typeof v === 'object' && !Array.isArray(v)) {
+    // Unwrap a one-key envelope only when it is clearly the model's mistake, never a tool parameter:
+    //  - {"function": {"name": ..., "arguments": ...}}: a whole tool call pasted as the arguments;
+    //  - {"arguments": "{...}"} / {"input": "{...}"}: the real arguments double-encoded inside;
+    //  - {"arguments": {...}}: the OpenAI field name wrapped around the object;
+    //  - {"input"|"parameters"|"args": {...}}: only when the tool's schema is known and has no such
+    //    property. Without a schema an object under one of those keys is kept as it is.
+    if (isPlainObject(v)) {
       const keys = Object.keys(v);
-      if (keys.length === 1 && /^(arguments|input|parameters|args|function)$/i.test(keys[0])) {
-        const inner = v[keys[0]];
-        if (inner && typeof inner === 'object') return inner;
-        if (typeof inner === 'string') return tryParse(inner) || v;
+      if (keys.length !== 1) return v;
+      const key = keys[0];
+      const inner = v[key];
+      if (schemaHas(key)) return v;
+      if (/^function$/i.test(key) && isPlainObject(inner) && typeof inner.name === 'string' && inner.name) {
+        if (typeof inner.arguments === 'string') { const a = tryParse(inner.arguments); return isPlainObject(a) ? a : v; }
+        if (isPlainObject(inner.arguments)) return inner.arguments;
+        return v;
       }
-      if (keys.length === 1 && /^function$/i.test(keys[0]) && v.function && typeof v.function.arguments === 'string') {
-        return tryParse(v.function.arguments) || v;
-      }
+      if (!/^(arguments|input|parameters|args)$/i.test(key)) return v;
+      if (typeof inner === 'string') { const a = tryParse(inner); return isPlainObject(a) ? a : v; }
+      if (!isPlainObject(inner)) return v;
+      if (/^arguments$/i.test(key)) return inner;
+      return schemaKnown ? inner : v;
     }
     return v;
   };

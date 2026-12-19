@@ -2,6 +2,34 @@
 
 All notable changes to **Akron Code** are documented here.
 
+## [1.8.49] - 2026-12-19
+
+Five more hunt-and-fix rounds (hunts 53–57) across the app, the website, the browser extension and the phone app: about 200 fixes with tests, plus the Microsoft Store build.
+
+- Microsoft Store: `npm run dist:store` builds the Store package (AppX, signed by the Store after certification, so no certificate of ours); a Store copy takes its updates from the Store and says so in Settings.
+- Providers: an Anthropic rate limit backs off and fails over again instead of crashing the turn; Gemini cached tokens are counted once; streams that only send pings time out; a reply cut by the server is never saved as complete, and a cut reply resumes mid-word without an inserted line break.
+- Agent loop: the reviewer's model no longer takes credit for the answering model; plan mode checks every path a tool accepts; compaction archives the real tool outputs and the system prompt no longer grows every step.
+- Tools and sandbox: reading `/dev/zero`-style devices no longer hangs the app; Seatbelt and bwrap deny lists expand `~`, globs and symlinked paths; Linux Bash is sandboxed with bwrap when the sandbox is on; external CLIs through the bridge obey deny rules and plan mode.
+- Swarm: a worker's second round keeps its first round's work; killed workers' branches are named instead of orphaned; a failed worktree never falls back to editing your checkout; a merge already in progress in your repo is left alone; routing never picks a dead account or a model the provider does not offer.
+- Storage and git: chat checkpoints are fsynced before the old log is dropped; renamed files show under their new name; detached HEAD and unborn branches are labelled; zero-context patches land at the right line; created files end with a newline.
+- Runtimes: a disk failure mid-download fails cleanly instead of hanging every later install; a checksum file that did not answer is retried and named; prereleases sort below their release.
+- Sign-in and secrets: Cancel really stops a CLI sign-in and the pasted code reaches it; signing out of Copilot removes only Akron's own keychain items and mirrors; MCP OAuth refuses http endpoints and escapes its result page; the secret store locks across processes and tells the truth about its encryption.
+- Scheduler and environments: moving a task off cron works; a time-zone change recomputes the next run; a run that could not be recorded is saved later (no double run); devcontainers are recreated when their config changes and secrets never appear in the log.
+- Permissions and MCP: a relative allow rule applies only inside its project; an ask rule beats a broader auto rule; a broken settings.json is never overwritten; MCP schemas keep `$ref`/`anyOf` shapes; servers are not shared across projects with different folders or env; long HTTP tool calls get the same 5 minutes as stdio.
+- Website: timing oracles closed on sign-in and code requests; IPv6 clients are limited by /64 everywhere; an unverified sign-up can no longer be overwritten; licences carry a 30-day lease with a 7-day offline grace (refunds and seat removals take effect offline too).
+- The phone app: a 20 000-character message limit with a counter; no reconnect storm; the pairing secret never falls back to the URL; "Forget this computer" also forgets synced chats; a notification tapped on a cold start opens the right chat.
+- Chat: attachments dropped while switching chats land in the right chat; the image hover preview closes when its image is replaced mid-stream.
+- Performance budgets: the macOS CI runner gets its own documented budgets (the product budgets are judged on real Macs).
+- Memory and skills: a project's saved facts stay with that project (user-wide facts are shared, nothing from another project); memory text is newest first; near-duplicates with opposite meaning are both kept; a skill's `allowed-tools` is enforced for the rest of the turn; `>-`/`|-` descriptions parse; repo packs skip oversized files and symlinks; the embedding cache is pruned.
+- Browser Bot: the extension and Akron now authenticate each other (a local impostor on the bridge port gets nothing); bridge HTTP calls need the secret and pass the same checks as the tool; commands without a tab never touch your active tab; reading cookies, storage or password fields always asks; hidden form values are masked; the page can no longer forge console or network logs; extension 1.6.19.
+- IDE: stopping an attached debug session detaches instead of killing your server; Python breakpoints really set (or say they did not); a long-running program no longer gets debugger text typed into it; files under `scripts/release` or `src/build` show in the tree; search columns are right with non-ASCII text; terminal and debugger text shown to the agent is scrubbed of secrets; debug IPC checks the sender.
+- Approval cards: keyboard answers ignore Settings and other overlays, modifier chords, held keys and IME composition; Esc inside a question keeps your draft; a reload mid-turn keeps the reply so far; the microphone is released when voice setup fails; reused tool ids open a new card.
+- Core: deep objects and camelCase keys are scrubbed from the debug log; two API keys on one gateway cool down independently; limits restore after a restart and expire without a reset time; a context-window demotion wins over a saved window; the model cache keeps only live lists; `$ARGUMENTS` with `$` characters and shell quoting are safe in commands.
+- Tiny and media: local-model chats are never recorded or shared as examples; the router keeps the newer file; the media library sends thumbnails instead of whole images; a failed check on one provider does not block the model on another; SVGs render in a sandbox; provider URLs are fetched with host and size guards.
+- Releases: the mirror verifies the Ed25519 signature of the checksum list, resumes broken downloads and requires every asset by exact name; the tag must match the package version; the Store build fails loudly without its identity; the test harness seals the home folder even when a shell exports `AKRON_TEST`.
+- CLI runners and background servers: a normal reply that mentions a limit is not mistaken for a usage notice; `akron-bg` servers are per project, locked against double starts, verified by start time, with rotating logs; the second-opinion reviewer sees scrubbed diffs and a non-answer is reported, not counted as clean; chat exports include archived messages and hide home paths.
+- Website: slow phones are dropped instead of filling memory; a forgotten relay room cannot be taken over; push registration is rate limited; shield tables are bounded; routing-key switches are audited.
+
 ## [1.8.48] - 2026-12-19
 
 Akron Code is now fully open source in a fresh public repository, plus three hunt-and-fix rounds (hunts 50–52): about 100 fixes with tests.

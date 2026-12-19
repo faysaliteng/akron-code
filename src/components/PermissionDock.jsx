@@ -102,6 +102,73 @@ export function isExternalEditable(el, dockEl) {
   return false;
 }
 
+// Hunt 53 items 1-4: one gate for every key the docks take from the window. Without it Enter
+// approved a card while Settings (or any overlay) was open, Cmd/Ctrl/Alt+1 counted as a plain "1",
+// a held Enter answered the next card the moment it appeared, and an IME's Enter (picking a
+// candidate in zh-CN) submitted. Selectors: the overlays in src (AppModals, Settings, dialogs).
+export const OVERLAY_SELECTOR = '.modal-overlay, .modal-backdrop, .ide-modal-backdrop, .auto-modal-backdrop, .tutorial-overlay, .media-doc-lightbox, [role="dialog"][aria-modal="true"]';
+export const DOCK_ARM_MS = 300; // a card answers keys only after it has been on screen this long
+const CHAT_SELECTOR = '.chat';
+
+/** True when an element is in the document and drawn (display:none and detached nodes are not). */
+export function isDockVisible(dockEl) {
+  if (!dockEl) return false;
+  if (dockEl.isConnected === false) return false;
+  if (typeof dockEl.getClientRects === 'function' && dockEl.getClientRects().length === 0) return false;
+  return true;
+}
+
+/** True when a modal, overlay or dialog is open and drawn in this document. */
+export function overlayOpen(doc) {
+  if (!doc || typeof doc.querySelectorAll !== 'function') return false;
+  const found = doc.querySelectorAll(OVERLAY_SELECTOR);
+  for (let i = 0; i < found.length; i++) if (isDockVisible(found[i])) return true;
+  return false;
+}
+
+/** True when a permission card is on screen: it is the head card, so the question dock yields to it. */
+export function permissionDockShowing(doc) {
+  if (!doc || typeof doc.querySelector !== 'function') return false;
+  return isDockVisible(doc.querySelector('.perm-dock'));
+}
+
+/** An IME is composing: Enter picks a candidate, it does not answer anything. */
+export function isImeKey(e) {
+  return Boolean(e && (e.isComposing || (e.nativeEvent && e.nativeEvent.isComposing) || e.keyCode === 229));
+}
+
+/**
+ * Whether a window keydown may act on a dock. Pure given its options (exported for tests):
+ * dockEl is the dock's root, doc the document, shownAt when the current card appeared.
+ * allowModifiers lets a chord through (the plan card's Cmd/Ctrl+Enter).
+ */
+export function keysShouldReachDock(e, { dockEl, doc = (typeof document !== 'undefined' ? document : null), shownAt = 0, now = Date.now(), allowModifiers = false } = {}) {
+  if (!e) return false;
+  if (e.repeat) return false;
+  if (isImeKey(e)) return false;
+  if (!allowModifiers && (e.metaKey || e.ctrlKey || e.altKey)) return false;
+  if (!isDockVisible(dockEl)) return false;
+  if (shownAt && now - shownAt < DOCK_ARM_MS) return false;
+  if (overlayOpen(doc)) return false;
+  const active = doc ? doc.activeElement : null;
+  if (!active || active === doc.body || active === doc.documentElement) return true;
+  if (typeof dockEl.contains === 'function' && dockEl.contains(active)) return true;
+  if (typeof active.closest === 'function' && active.closest(CHAT_SELECTOR)) return true;
+  return false;
+}
+
+// Item 4: one key is answered by one dock. The first dock to act on an event claims it; the
+// other dock sees it as taken (Esc with a permission card and a question pending used to deny
+// the one and skip the other).
+const claimedKeys = new WeakSet();
+export function claimDockKey(e) {
+  if (!e || typeof e !== 'object') return false;
+  if (claimedKeys.has(e)) return false;
+  claimedKeys.add(e);
+  if (typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation();
+  return true;
+}
+
 export default function PermissionDock({
   queue = [],
   onRespond,
@@ -113,10 +180,12 @@ export default function PermissionDock({
   const [feedback, setFeedback] = useState('');
   const dockRef = useRef(null);
   const feedbackInputRef = useRef(null);
+  const shownAtRef = useRef(0); // item 2: when the current card appeared (arms the keys after DOCK_ARM_MS)
 
   useEffect(() => {
     setSelected(1);
     setFeedback('');
+    shownAtRef.current = req ? Date.now() : 0;
   }, [req && req.id]);
 
   const wbHiddenRef = useWorkbenchHiddenRef();
@@ -125,12 +194,14 @@ export default function PermissionDock({
     const onKeyDown = (e) => {
       if (wbHiddenRef.current) return; // item 117: this view is mounted but hidden
       const dockEl = dockRef.current;
+      if (!keysShouldReachDock(e, { dockEl, shownAt: shownAtRef.current })) return; // items 1-3
       const active = document.activeElement;
       if (isExternalEditable(active, dockEl)) return;
 
       const inFeedback = feedbackInputRef.current && active === feedbackInputRef.current;
 
       if (e.key === 'Escape') {
+        if (!claimDockKey(e)) return;
         e.preventDefault();
         e.stopPropagation();
         if (!submitting && onRespond) {
@@ -141,12 +212,14 @@ export default function PermissionDock({
 
       if (inFeedback) {
         if (e.key === 'Enter' && !e.shiftKey) {
+          if (!claimDockKey(e)) return;
           e.preventDefault();
           e.stopPropagation();
           if (!submitting && onRespond) {
             onRespond(req.id, { allow: false, scope: 'once', feedback: feedback.trim() });
           }
         } else if (e.key === 'ArrowUp' && (!feedback || feedbackInputRef.current.selectionStart === 0)) {
+          if (!claimDockKey(e)) return;
           e.preventDefault();
           feedbackInputRef.current.blur();
           setSelected(3);
@@ -155,6 +228,7 @@ export default function PermissionDock({
       }
 
       if (e.key === 'ArrowDown') {
+        if (!claimDockKey(e)) return;
         e.preventDefault();
         setSelected((s) => {
           const next = s >= 4 ? 1 : s + 1;
@@ -165,6 +239,7 @@ export default function PermissionDock({
       }
 
       if (e.key === 'ArrowUp') {
+        if (!claimDockKey(e)) return;
         e.preventDefault();
         setSelected((s) => {
           const next = s <= 1 ? 4 : s - 1;
@@ -175,6 +250,7 @@ export default function PermissionDock({
       }
 
       if (e.key === '1' || e.key === '2' || e.key === '3') {
+        if (!claimDockKey(e)) return;
         e.preventDefault();
         const choice = Number(e.key);
         setSelected(choice);
@@ -186,6 +262,7 @@ export default function PermissionDock({
       }
 
       if (e.key === '4') {
+        if (!claimDockKey(e)) return;
         e.preventDefault();
         setSelected(4);
         setTimeout(() => feedbackInputRef.current && feedbackInputRef.current.focus(), 0);
@@ -193,6 +270,7 @@ export default function PermissionDock({
       }
 
       if (e.key === 'Enter') {
+        if (!claimDockKey(e)) return;
         e.preventDefault();
         if (submitting || !onRespond) return;
         if (selected === 1) onRespond(req.id, { allow: true, scope: 'once', feedback: '' });

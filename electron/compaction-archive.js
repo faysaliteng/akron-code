@@ -16,6 +16,7 @@ const os = require('os');
 const path = require('path');
 const { noDotSegment, isDirectChild } = require('./safe-path');
 const { redactToolArgs } = require('./skill-extractor');
+const { scrubSecrets } = require('./secret-scrub');
 
 const SEGMENT_CAP = 5 * 1024 * 1024; // bytes per segment file
 const BACKGROUND_RATIO = 0.5; // the summary starts at 50% so it is ready when compaction runs at 60% (12 Dec)
@@ -118,14 +119,16 @@ function writeSegment({ convId, messages = [], model = '', contextTokens = 0, co
       let text = head + '\n' + body + '\n';
       cut = false;
       if (Buffer.byteLength(text) > SEGMENT_CAP) {
-        const keep = SEGMENT_CAP - Buffer.byteLength(head) - 200;
+        // Hunt 53: the LATEST turns are kept (they are what the model needs back); before, the first 5 MB
+        // stayed and the newest dropped turns were the ones lost.
+        const keep = SEGMENT_CAP - Buffer.byteLength(head) - 400;
         const buf = Buffer.from(body);
-        let end = Math.min(buf.length, Math.max(0, keep));
-        while (end > 0 && end < buf.length && (buf[end] & 0xc0) === 0x80) end--; // never cut inside a UTF-8 character
-        body = buf.subarray(0, end).toString('utf8');
+        let start = Math.max(0, buf.length - Math.max(0, keep));
+        while (start < buf.length && (buf[start] & 0xc0) === 0x80) start++; // never cut inside a UTF-8 character
+        body = buf.subarray(start).toString('utf8');
         savedBytes = Buffer.byteLength(body);
         cut = true;
-        text = head + '\n' + body + `\n\n…[segment cut at ${Math.round(SEGMENT_CAP / 1048576)} MB]\n[only the first ${(savedBytes / 1048576).toFixed(1)} MB of ${(Buffer.byteLength(body0) / 1048576).toFixed(1)} MB was saved; the rest is not on disk]\n`;
+        text = head + `\n…[segment cut at ${Math.round(SEGMENT_CAP / 1048576)} MB]\n[only the first ${((Buffer.byteLength(body0) - savedBytes) / 1048576).toFixed(1)} MB (the oldest turns) is missing from disk; the latest ${(savedBytes / 1048576).toFixed(1)} MB of ${(Buffer.byteLength(body0) / 1048576).toFixed(1)} MB follows]\n\n` + body + '\n';
       }
       try {
         fs.writeFileSync(file, text, { mode: 0o600, flag: 'wx' });
@@ -206,7 +209,7 @@ function removeChatFiles(convId, opts = {}) {
 
 /** The line the model gets on the next turn after its CLI compacted the chat. */
 function cliCompactionNote(cli, file, cut = false) {
-  return `<note>${cli} compacted this chat's earlier turns to free its context window.${file ? ` They are saved ${cut ? '(only the first part, the rest was too big)' : 'word for word (typed passwords and card numbers left out)'} in ${file}; read that file if you need their exact words.` : ''}</note>`;
+  return `<note>${cli} compacted this chat's earlier turns to free its context window.${file ? ` They are saved ${cut ? '(only the latest part; the oldest turns were too big to keep)' : 'word for word (typed passwords and card numbers left out)'} in ${file}; read that file if you need their exact words.` : ''}</note>`;
 }
 
 /** A short identity for a message, to check that a background summary covers what is dropped. */
@@ -227,20 +230,48 @@ const SUMMARY_SYSTEM = [
   'Keep exact names: file paths, function names, error messages, numbers. Do not invent anything that is not in the transcript.',
 ].join('\n');
 
-/** The transcript the summarizer reads, oldest first, and how many messages made it in (`count`). */
+const PART_CLIP = 2500;
+const LAST_ASK_CLIP = 12000;
+
+/** The index of the latest real user request in `messages` (not a tool result), or -1. */
+function lastUserIndex(messages) {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i];
+    if (m && m.role === 'user' && !/^TOOL RESULT/i.test(flat(m.content).trimStart())) return i;
+  }
+  return -1;
+}
+
+/**
+ * The transcript the summarizer reads, oldest first, and how many messages made it in (`count`: a prefix,
+ * the swap drops the oldest turns first and coverage is measured against them). Hunt 53: every part is
+ * scrubbed of secrets (a tool result with a key in it went to the summary model as it was, and the key
+ * stayed in <conversation_summary>), and the latest user request is kept whole, not clipped to 2,500
+ * characters, and still included when the budget cut it off.
+ */
 function transcriptParts(messages, maxChars = 60000) {
+  const list = Array.isArray(messages) ? messages : [];
+  const lastAsk = lastUserIndex(list);
+  const line = (m, i) => {
+    const body = scrubSecrets(flat(m && m.content)).slice(0, i === lastAsk ? LAST_ASK_CLIP : PART_CLIP);
+    const calls = (m && Array.isArray(m.tool_calls)) ? ' [tool calls: ' + m.tool_calls.map((tc) => ((tc && tc.function) || tc || {}).name).filter(Boolean).join(', ') + ']' : '';
+    return `${(m && m.role) || 'user'}: ${body}${calls}`;
+  };
   const parts = [];
   let total = 0;
   let count = 0;
   let cut = false;
-  for (const m of messages) {
-    const t = `${(m && m.role) || 'user'}: ${flat(m && m.content).slice(0, 2500)}${(m && Array.isArray(m.tool_calls)) ? ' [tool calls: ' + m.tool_calls.map((tc) => ((tc && tc.function) || tc || {}).name).filter(Boolean).join(', ') + ']' : ''}`;
+  for (let i = 0; i < list.length; i++) {
+    const t = line(list[i], i);
     total += t.length;
     if (total > maxChars) { cut = true; break; }
     parts.push(t);
     count++;
   }
-  if (cut) parts.push('…[later part cut]');
+  if (cut) {
+    parts.push('…[later part cut]');
+    if (lastAsk >= count) parts.push(`(the latest request, kept whole)\n${line(list[lastAsk], lastAsk)}`);
+  }
   return { text: parts.join('\n\n'), count };
 }
 
@@ -259,7 +290,7 @@ function startBackgroundSummary(messages, summarize) {
   const job = { covered: new Set(list.slice(0, tr.count).map(signature)), count: tr.count, text: null, failed: false, startedAt: Date.now() };
   job.promise = Promise.resolve()
     .then(() => summarize([{ role: 'system', content: SUMMARY_SYSTEM }, { role: 'user', content: `TRANSCRIPT OF THE EARLIER TURNS:\n\n${tr.text}` }]))
-    .then((t) => { const s = String(t || '').trim(); if (s.length > 40) job.text = s.slice(0, 6000); else { job.failed = true; job.reason = `too short (${s.length} characters)`; } return job; })
+    .then((t) => { const s = scrubSecrets(String(t || '').trim()); if (s.length > 40) job.text = s.slice(0, 6000); else { job.failed = true; job.reason = `too short (${s.length} characters)`; } return job; })
     .catch((e) => { job.failed = true; job.reason = String((e && e.message) || e).slice(0, 200); return job; });
   return job;
 }
@@ -277,7 +308,7 @@ function setPending(convId, job) {
 
 /** The note that replaces dropped turns when a summary is ready. */
 function summaryNote(summary, archivePath, cut = false) {
-  return `<conversation_summary>\nThe earlier part of this session left the model's context window. Summary of it:\n${summary}\n</conversation_summary>${archivePath ? `\nThe earlier turns are saved ${cut ? 'in part (only the first part fit; the rest is not saved)' : 'word for word (typed passwords and card numbers left out)'} in ${archivePath} — Read it if you need the exact text.` : ''}`;
+  return `<conversation_summary>\nThe earlier part of this session left the model's context window. Summary of it:\n${summary}\n</conversation_summary>${archivePath ? `\nThe earlier turns are saved ${cut ? 'in part (only the latest part fit; the oldest turns are not saved)' : 'word for word (typed passwords and card numbers left out)'} in ${archivePath} — Read it if you need the exact text.` : ''}`;
 }
 
 // Plan item 45: a CLI session is compacted at 60% (owner 12 Dec; was 70%) of the model's window, between turns where the
@@ -285,4 +316,4 @@ function summaryNote(summary, archivePath, cut = false) {
 // AKRON_CLI_COMPACT_PCT (5–95) moves it, for a test on a small window.
 const CLI_COMPACT_RATIO = Math.min(0.95, Math.max(0.05, (Number(process.env.AKRON_CLI_COMPACT_PCT) || 60) / 100));
 
-module.exports = { safeId, legacySafeId, chatDir, archiveSince, cliCompactionNote, removeChatFiles, CLI_COMPACT_RATIO, writeSegment, startBackgroundSummary, summaryNote, coverage, signature, transcriptText, transcriptParts, messageMarkdown, baseDir, pendingFor, setPending, BACKGROUND_RATIO, SEGMENT_CAP, SUMMARY_SYSTEM };
+module.exports = { lastUserIndex, safeId, legacySafeId, chatDir, archiveSince, cliCompactionNote, removeChatFiles, CLI_COMPACT_RATIO, writeSegment, startBackgroundSummary, summaryNote, coverage, signature, transcriptText, transcriptParts, messageMarkdown, baseDir, pendingFor, setPending, BACKGROUND_RATIO, SEGMENT_CAP, SUMMARY_SYSTEM };

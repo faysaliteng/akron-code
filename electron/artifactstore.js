@@ -32,6 +32,9 @@ function file() {
 
 const MAX_ENTRIES = 400;
 const MAX_BYTES = 4 * 1024 * 1024;
+// Hunt 53: one artifact's edits stay under 1 MB and the whole store under MAX_BYTES; a patch that
+// would pass either limit is refused (patch() returns null) instead of being written anyway.
+const MAX_ENTRY_BYTES = 1024 * 1024;
 
 // FNV-1a over `language \0 content`. Stable across processes and platforms, so
 // an edit slot survives an app restart without any server-side bookkeeping.
@@ -49,23 +52,46 @@ function blank() {
   return { version: 1, entries: {} };
 }
 
+// Hunt 53: the parsed store is kept in memory and re-read only when the file on disk changed
+// (another window or process wrote it), instead of being parsed on every get()/patch().
+let cache = { path: '', mtimeMs: -1, size: -1, db: null };
+function statOf(f) {
+  try { const st = fs.statSync(f); return { mtimeMs: st.mtimeMs, size: st.size }; } catch (_) { return { mtimeMs: -1, size: -1 }; }
+}
 function load() {
+  const f = file();
+  const st = statOf(f);
+  if (cache.db && cache.path === f && cache.mtimeMs === st.mtimeMs && cache.size === st.size) return cache.db;
+  let db;
   try {
-    const raw = JSON.parse(fs.readFileSync(file(), 'utf8'));
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return blank();
-    const entries = raw.entries && typeof raw.entries === 'object' ? raw.entries : {};
-    return { version: 1, entries };
+    const raw = JSON.parse(fs.readFileSync(f, 'utf8'));
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) db = blank();
+    else db = { version: 1, entries: raw.entries && typeof raw.entries === 'object' ? raw.entries : {} };
   } catch (_) {
-    return blank();
+    db = blank();
   }
+  cache = { path: f, ...st, db };
+  return db;
+}
+// A copy whose entry map can be changed without touching the cached one (a refused patch leaves no trace).
+function working() {
+  const db = load();
+  return { version: 1, entries: Object.assign({}, db.entries) };
 }
 
-function save(db) {
+// Atomic: written to a temp file beside the store and renamed over it, so a crash mid-write leaves
+// the previous edits intact instead of a truncated file (and no edits at all).
+function save(db, encoded = null) {
+  const f = file();
+  const tmp = `${f}.${process.pid}.${Math.random().toString(36).slice(2, 8)}.tmp`;
   try {
     fs.mkdirSync(dataDir(), { recursive: true });
-    fs.writeFileSync(file(), JSON.stringify(db));
+    fs.writeFileSync(tmp, encoded == null ? JSON.stringify(db) : encoded);
+    fs.renameSync(tmp, f);
+    cache = { path: f, ...statOf(f), db };
     return true;
   } catch (_) {
+    try { fs.unlinkSync(tmp); } catch (_) {}
     return false;
   }
 }
@@ -91,7 +117,7 @@ function get(key) {
 // board list is the complete new list), objects are shallow-merged.
 function patch(key, edits) {
   if (!key || !edits || typeof edits !== 'object') return null;
-  const db = load();
+  const db = working();
   const prev = (db.entries[key] && db.entries[key].edits) || {};
   const next = Object.assign({}, prev);
   for (const [k, v] of Object.entries(edits)) {
@@ -101,25 +127,30 @@ function patch(key, edits) {
       next[k] = Object.assign({}, prev[k], v);
     } else next[k] = v;
   }
-  db.entries[key] = { at: Date.now(), edits: next };
+  const row = { at: Date.now(), edits: next };
+  let rowEncoded;
+  try { rowEncoded = JSON.stringify(row); } catch (_) { return null; }
+  if (rowEncoded.length > MAX_ENTRY_BYTES) return null; // this artifact's edits would pass 1 MB: refused
+  db.entries[key] = row;
   prune(db);
   let encoded = JSON.stringify(db);
   if (encoded.length > MAX_BYTES) {
-    // Drop the oldest half and retry once.
-    const rows = Object.entries(db.entries).sort((a, b) => Number(b[1].at || 0) - Number(a[1].at || 0));
-    db.entries = Object.fromEntries(rows.slice(0, Math.max(1, Math.floor(rows.length / 2))));
+    // Drop the oldest half (never this slot) and retry once; still too big: refused, nothing written.
+    const rows = Object.entries(db.entries).filter(([k]) => k !== key).sort((a, b) => Number(b[1].at || 0) - Number(a[1].at || 0));
+    db.entries = Object.fromEntries([[key, row], ...rows.slice(0, Math.floor(rows.length / 2))]);
     encoded = JSON.stringify(db);
+    if (encoded.length > MAX_BYTES) return null;
   }
-  try {
-    fs.mkdirSync(dataDir(), { recursive: true });
-    fs.writeFileSync(file(), encoded);
-  } catch (_) { /* read-only home — edits stay in memory for this build only */ }
+  if (!save(db, encoded)) {
+    // read-only home: the edits stay in memory for this process only (the cache is the store)
+    cache = { path: file(), ...statOf(file()), db };
+  }
   return next;
 }
 
 function remove(key) {
   if (!key) return false;
-  const db = load();
+  const db = working();
   if (!db.entries[key]) return false;
   delete db.entries[key];
   return save(db);
@@ -134,4 +165,4 @@ function size() {
   return Object.keys(db.entries).length;
 }
 
-module.exports = { keyFor, get, patch, remove, reset, size, load, file, dataDir, setDataDir, MAX_ENTRIES };
+module.exports = { keyFor, get, patch, remove, reset, size, load, file, dataDir, setDataDir, MAX_ENTRIES, MAX_BYTES, MAX_ENTRY_BYTES };

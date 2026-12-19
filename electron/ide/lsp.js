@@ -186,6 +186,8 @@ class LspClient {
     this.settings = opts.settings;
     this.serverId = opts.serverId || 'custom';
     this.onExit = opts.onExit || null;
+    // How long `initialize` may take (tests pass a short one).
+    this.initTimeoutMs = Number(opts.initTimeoutMs) > 0 ? Number(opts.initTimeoutMs) : INIT_TIMEOUT_MS;
     this.proc = null;
     this.nextReqId = 1;
     this.pending = new Map();
@@ -254,7 +256,7 @@ class LspClient {
         capabilities: CLIENT_CAPABILITIES,
       };
       if (this.initOptions !== undefined) params.initializationOptions = this.initOptions;
-      this._sendRequest('initialize', params, INIT_TIMEOUT_MS).then((res) => {
+      this._sendRequest('initialize', params, this.initTimeoutMs).then((res) => {
         this.capabilities = (res && res.capabilities) || {};
         this.initialized = true;
         this._sendNotification('initialized', {});
@@ -264,7 +266,14 @@ class LspClient {
         // Only clear the cached promise if it is still ours: after stop() + a fresh start(),
         // the old initialize rejection settles late and must not wipe the NEW initPromise
         // (that let a second start() spawn a duplicate server).
-        if (this.proc === proc) this.initPromise = null;
+        if (this.proc === proc) {
+          // Hunt 53: a server that never answered (or refused) `initialize` but is still running
+          // must not be left behind. stop() detaches it, clears initPromise and ends the process
+          // (`exit`, stdin closed, then killTree); otherwise the next start() (notify/request
+          // retry) spawned a second server and the first one lived on until the app quit.
+          if (procAlive(proc)) this.stop();
+          else this.initPromise = null;
+        }
         reject(e);
       });
     });

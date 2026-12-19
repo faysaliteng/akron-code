@@ -186,6 +186,12 @@ const BAD_ID = 'Conversation id must be a plain name (no slashes, no leading dot
  * Save one chat. A chat in "Recently deleted" stays there: a sync merge, a late autosave or a task result
  * must not bring it back (12 Dec 2026 hunt). Only an explicit restore (`opts.restore`) clears deleted_at.
  */
+/** A positive finite time stamp, else `fallback`: Number('x'), NaN, Infinity, 0 and undefined all fall back. */
+function finiteStamp(v, fallback) {
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 ? n : fallback;
+}
+
 function applyUpsertToDb(inst, conv, opts = {}) {
   const now = Date.now();
   const id = String(conv.id);
@@ -194,8 +200,9 @@ function applyUpsertToDb(inst, conv, opts = {}) {
   const model = String((conv.provider && conv.provider.model) || conv.model || '');
   const pinned = conv.pinned ? 1 : 0;
   const archived = conv.archived ? 1 : 0;
-  const createdAt = Number(conv.createdAt || conv.ts || now);
-  const updatedAt = Number(conv.updatedAt || now);
+  // Hunt 53: a non-numeric stamp made NaN, which skipped the stale check below (NaN < x is false) and stored NULL.
+  const createdAt = finiteStamp(conv.createdAt, finiteStamp(conv.ts, now));
+  const updatedAt = finiteStamp(conv.updatedAt, now);
   const rawJson = JSON.stringify(conv);
 
   // Never let a stub or a stale copy replace a fuller, newer saved chat (13 Dec 2026: a window start
@@ -375,6 +382,23 @@ function writeFileDurable(file, data) {
   }
 }
 
+/** Background twin of writeFileDurable (hunt 53): the bytes are on disk before the rename that follows. */
+async function writeFileDurableAsync(file, data) {
+  const fh = await fs.promises.open(file, 'w', 0o600);
+  try {
+    await fh.writeFile(data);
+    try { await fh.sync(); } catch (_) {}
+  } finally {
+    await fh.close();
+  }
+}
+
+/** fsync a directory so a rename inside it survives a power loss (a no-op where directories cannot be opened). */
+function fsyncDirSync(dir) {
+  let fd;
+  try { fd = fs.openSync(dir, 'r'); fs.fsyncSync(fd); } catch (_) {} finally { if (fd !== undefined) { try { fs.closeSync(fd); } catch (_) {} } }
+}
+
 /** Remove `<db>.tmp.*` files an earlier crash or full disk left next to the database. */
 function sweepStaleTmp(dbPath, maxAgeMs = 10 * 60 * 1000) {
   try {
@@ -416,6 +440,7 @@ function checkpointInstance(inst) {
   try {
     writeFileDurable(tmp, data);
     fs.renameSync(tmp, inst.dbPath);
+    fsyncDirSync(path.dirname(inst.dbPath));
   } catch (e) {
     try { fs.unlinkSync(tmp); } catch (_) {} // a full disk must not leave a partial temp file behind
     throw e;
@@ -1007,10 +1032,13 @@ function autoCheckpoint(inst, force = false) {
   inst.lastCheckpointAt = Date.now();
   const tmp = `${inst.dbPath}.tmp.${process.pid}.${Math.random().toString(36).slice(2, 7)}`;
   try { ensureDir(path.dirname(inst.dbPath)); } catch (_) {}
-  fs.promises.writeFile(tmp, data, { mode: 0o600 })
+  // Hunt 53: a plain writeFile left the bytes in the page cache; after the rename the WAL was emptied, so a
+  // power loss could truncate the new database with the log already gone. fsync the file, then the directory.
+  writeFileDurableAsync(tmp, data)
     .then(() => {
       if (inst.ckptGen !== gen) { try { fs.unlinkSync(tmp); } catch (_) {} return; } // a newer checkpoint won
       fs.renameSync(tmp, inst.dbPath);
+      fsyncDirSync(path.dirname(inst.dbPath));
       try { fs.chmodSync(inst.dbPath, 0o600); } catch (_) {}
       if (inst.walReplayFailed) return; // keep the whole log for the next start's replay
       if ((inst.walFrames || 0) === framesAtExport) {

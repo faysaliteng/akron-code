@@ -180,6 +180,12 @@
             <span>Connect to the optional desktop bridge on this computer (start it with node native/bridge-client.mjs)</span>
           </label>
 
+          <label class="span-2">
+            <span>Desktop bridge key (one-time pairing)</span>
+            <input id="s-bridge-key" type="password" autocomplete="off" spellcheck="false" placeholder="Filled in by Akron Code automatically; paste it only if the status below asks for it" />
+            <small id="s-bridge-key-status">Akron Code writes the key into this extension's folder. If this copy was installed another way, paste the 64-character contents of browser-bridge.key from the Akron Code data folder once.</small>
+          </label>
+
           <label class="span-2 checkbox-row">
             <input id="s-speak" type="checkbox" />
             <span>Read final replies aloud with the browser's speech synthesis</span>

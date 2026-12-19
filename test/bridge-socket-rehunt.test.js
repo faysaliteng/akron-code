@@ -81,6 +81,9 @@ test('an unknown chrome-extension id is closed and never attached', () => {
   assert.equal(bad.readyState, 3);
   const good = fakeSocket();
   attachSocket(good, { headers: { origin: 'chrome-extension://' + real } });
+  // Hunt 53: the pinned origin may connect, but it is active only once it proves the bridge secret.
+  assert.equal(state.activeSocket, null);
+  msg(good, { type: 'ext_hello', version: '1.0.0', token: bridge.bridgeSecret() });
   assert.equal(state.activeSocket, good);
 });
 

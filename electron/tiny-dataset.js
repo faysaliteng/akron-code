@@ -62,17 +62,40 @@ function totalBytes() {
   return n;
 }
 
-function readAll({ limit = 0 } = {}) {
+function readAll({ limit = 0, filter = null } = {}) {
+  const keep = typeof filter === 'function' ? filter : null;
+  if (limit > 0) return readTail(limit, keep);
   const out = [];
   for (const f of files()) {
     let raw = '';
     try { raw = fs.readFileSync(f, 'utf8'); } catch (_) { continue; }
     for (const line of raw.split('\n')) {
       if (!line) continue;
-      try { out.push(JSON.parse(line)); } catch (_) {}
+      let s = null;
+      try { s = JSON.parse(line); } catch (_) { continue; }
+      if (!keep || keep(s)) out.push(s);
     }
   }
-  return limit > 0 ? out.slice(-limit) : out;
+  return out;
+}
+// Hunt 53: the newest `limit` samples (those `keep` accepts), oldest first. Files are read from the
+// newest and lines parsed from the end, and reading stops as soon as the tail is full: the router's
+// 400-turn tail (tiny-router.js examplesNow) no longer parses every sample file after every turn.
+function readTail(limit, keep) {
+  const out = [];
+  const list = files();
+  for (let fi = list.length - 1; fi >= 0 && out.length < limit; fi--) {
+    let raw = '';
+    try { raw = fs.readFileSync(list[fi], 'utf8'); } catch (_) { continue; }
+    const lines = raw.split('\n');
+    for (let i = lines.length - 1; i >= 0 && out.length < limit; i--) {
+      if (!lines[i]) continue;
+      let s = null;
+      try { s = JSON.parse(lines[i]); } catch (_) { continue; }
+      if (!keep || keep(s)) out.push(s);
+    }
+  }
+  return out.reverse();
 }
 
 function stats() {
@@ -145,7 +168,7 @@ function hasImage(content) {
  * when it ends. `see(evt)` takes every event the agent loop emits;
  * `finish({ error })` is for a turn that threw before it said `done`.
  */
-function turnRecorder({ messages = [], routingMode = '', swarm = false, trivial = false, source = 'chat', predicted = null, now = Date.now } = {}) {
+function turnRecorder({ messages = [], routingMode = '', swarm = false, trivial = false, source = 'chat', predicted = null, local = false, now = Date.now } = {}) {
   const users = (messages || []).filter((m) => m && m.role === 'user');
   const last = users[users.length - 1];
   // An automation's request carries a standing note for the model; it is not
@@ -161,6 +184,8 @@ function turnRecorder({ messages = [], routingMode = '', swarm = false, trivial 
       kind: 'turn',
       source,
       prompt,
+      // Hunt 53: a turn on a model served on this computer is marked, and tiny-share never uploads it.
+      ...(local ? { local: true } : {}),
       context: { turns: users.length, hasImages: Boolean(last && hasImage(last.content)), mode: routingMode || 'default', swarmOn: Boolean(swarm) },
       route: st.route,
       model: st.model,
@@ -281,12 +306,15 @@ function exportTrainset(outFile) {
  * `isTrivial(text)` is the app's small-talk test. Returns how many were added;
  * a turn imported before (same `ref`) is skipped.
  */
-function importHistory(conversations, { isTrivial = () => false } = {}) {
+function importHistory(conversations, { isTrivial = () => false, isLocal = isLocalChat } = {}) {
   if (!collecting()) return { added: 0, skipped: 0 };
   const have = new Set(readAll().map((s) => s && s.ref).filter(Boolean));
   let added = 0; let skipped = 0;
   for (const c of conversations || []) {
     const ms = (c && Array.isArray(c.messages)) ? c.messages : [];
+    // Hunt 53: a chat on a model served on this computer (Ollama, LM Studio, localhost) stays here:
+    // its lines are not training data, so they can never be shared either.
+    const convLocal = Boolean(c && isLocal(c.provider));
     let userTurns = 0;
     for (let i = 0; i < ms.length; i++) {
       const u = ms[i];
@@ -294,6 +322,7 @@ function importHistory(conversations, { isTrivial = () => false } = {}) {
       userTurns += 1;
       const a = ms.slice(i + 1).find((m) => m && m.role !== 'user');
       if (!a || a.role !== 'assistant') continue;
+      if (convLocal || isLocal(a.provider) || isLocal(a.providerId) || isLocal(a.baseURL)) { skipped += 1; continue; }
       const ref = `h:${c.id}:${a.id || i}`;
       const raw = textOf(u.content).replace(/^\[Automation run — unattended[^\]]*\]\s*/, '');
       const prompt = clean(raw);
@@ -338,9 +367,23 @@ function noteSteer(entry, note) {
 // Examples only the window knows about: a message queued behind a running turn,
 // and the summary a cloud model wrote under a reply. Written only while the user
 // has collecting switched on; the text is scrubbed here, not trusted from there.
-function sampleFromWindow(payload, runs) {
+// Hunt 53: akron-tiny.isLocalChat (a localhost / Ollama / LM Studio row), loaded on use so this module
+// stays free of Electron and of anything that could send. Never throws.
+function isLocalChat(provider) {
+  if (!provider) return false;
+  try { return Boolean(require('./akron-tiny').isLocalChat(provider)); } catch (_) { return false; }
+}
+// The provider the window is chatting with, when it says so, else the selected one.
+function windowProvider(payload) {
+  if (payload && payload.provider && typeof payload.provider === 'object') return payload.provider;
+  try { return require('./store').getSettings().provider || null; } catch (_) { return null; }
+}
+
+function sampleFromWindow(payload, runs, { provider = undefined } = {}) {
   try {
     if (!collecting() || !payload) return { ok: false };
+    // Hunt 53: a message or recap from a chat on a local model is not recorded.
+    if (isLocalChat(provider === undefined ? windowProvider(payload) : provider)) return { ok: false, local: true };
     if (payload.kind === 'triage' && payload.action === 'queue') {
       const entry = [...(runs ? runs.values() : [])].find((e) => e && e.convId && e.convId === payload.convId);
       if (!entry) return { ok: false };
@@ -363,5 +406,5 @@ function registerIpc(ipcMain, runs) {
 
 module.exports = {
   MAX_TEXT, MAX_BYTES, dir, collecting, setCollecting, clean, add, stats, clear, changeStamp, readAll,
-  turnRecorder, toTrainingPairs, exportTrainset, tierOf, taskOf, noteSteer, sampleFromWindow, registerIpc, importHistory,
+  turnRecorder, toTrainingPairs, exportTrainset, tierOf, taskOf, noteSteer, sampleFromWindow, registerIpc, importHistory, isLocalChat,
 };

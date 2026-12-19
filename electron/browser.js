@@ -697,8 +697,31 @@ async function waitFor(selector, timeoutMs) {
 
 // Capture a PNG of the visible viewport and save it to a temp file. Returns the
 // path (the agent can Read it) plus dimensions.
-async function screenshot(fullPage, webContentsId) {
-  const g = (webContentsId != null ? resolveGuestById(webContentsId) : null) || (await ensureGuest());
+// Hunt 53: the webContents `id` only when it is a <webview> guest hosted by `sender` (register()'s rule); null otherwise.
+function ownedGuestById(id, sender) {
+  if (!webContents || id == null) return null;
+  const n = Number(id);
+  if (!Number.isFinite(n)) return null;
+  let wc = null;
+  try { wc = webContents.fromId(n); } catch (_) { return null; }
+  if (!wc || (typeof wc.isDestroyed === 'function' && wc.isDestroyed())) return null;
+  try {
+    if (typeof wc.getType !== 'function' || wc.getType() !== 'webview') return null;
+    if (!sender || wc.hostWebContents !== sender) return null;
+  } catch (_) { return null; }
+  return wc;
+}
+
+async function screenshot(fullPage, webContentsId, sender) {
+  let g = null;
+  if (webContentsId != null) {
+    // Hunt 53 fix: an id names a webview the sender hosts, or the call is refused (it used to accept any
+    // webContents, the main window included, and a full-page capture changed that window's device emulation).
+    g = ownedGuestById(webContentsId, sender);
+    if (!g) return { ok: false, error: 'That browser view does not belong to this window' };
+  } else {
+    g = await ensureGuest();
+  }
   if (!g) return { ok: false, error: 'Browser pane is not open' };
   try {
     if (fullPage) {
@@ -995,4 +1018,5 @@ module.exports = {
   _nearestProjectRoot: nearestProjectRoot,
   INSPECT_INJECT_SCRIPT, INSPECT_CLEANUP_SCRIPT,
   setInspectMode, captureElementRect, toggleDevTools,
+  _setWebContentsForTests: (wc) => { webContents = wc; },
 };

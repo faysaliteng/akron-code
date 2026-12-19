@@ -184,7 +184,10 @@ function startPipeOrPythonSession(id, opts, { cwd, cols, rows, shellBin, shellAr
       }
     },
     kill: () => {
-      killedByApp = true;
+      // Only a shell the app ends itself reports 0 (see the close handler). One that already
+      // exited by itself (its `close` has not fired yet) keeps its real exit code (hunt 53: a
+      // failing command's exit 1 was reported as 0 when the tab closed right after it).
+      if (child.exitCode == null && child.signalCode == null) killedByApp = true;
       sessions.delete(id);
       // Whole tree: a pipe shell's jobs (`npm run dev`) and the python helper's
       // shell would otherwise outlive the tab. SIGKILL follows after 300ms.
@@ -766,4 +769,4 @@ function shutdownWorker(child) {
   });
 }
 
-module.exports = { createOutputBatcher, OUTPUT_FLUSH_MS, OUTPUT_MAX_CHUNK, OUTPUT_MAX_PENDING, OUTPUT_TRUNCATED_MARK, listShells, createPty, createPtyAsync, restorePersistent, releasePty, setPtyMeta, configurePersistence, persistenceEnabled, writePty, resizePty, killPty, listPtys, killAll, hasActiveSessions, shutdown };
+module.exports = { _internal: { startPipeOrPythonSession }, createOutputBatcher, OUTPUT_FLUSH_MS, OUTPUT_MAX_CHUNK, OUTPUT_MAX_PENDING, OUTPUT_TRUNCATED_MARK, listShells, createPty, createPtyAsync, restorePersistent, releasePty, setPtyMeta, configurePersistence, persistenceEnabled, writePty, resizePty, killPty, listPtys, killAll, hasActiveSessions, shutdown };

@@ -61,6 +61,16 @@ const PATTERNS = [
   // and may start the text. (Before 1.8.0 testing only a name right after ? & ; space " ' { , counted.)
   [new RegExp('(' + SECRET_NAME + '(?:\\\\*["\'])?\\s*[=:]\\s*(?:\\\\*["\'])?)(?!\\[REDACTED)([^\\s"\'\\\\&,;}]{8,})', 'gi'), (m, head) => `${head}[REDACTED]`],
   [new RegExp('((?<![\\w-])--' + SECRET_NAME + '\\s+["\']?)(?!\\[REDACTED)([^\\s"\'&,;}]{8,})', 'gi'), (m, head) => `${head}[REDACTED]`],
+  // Hunt 53: camelCase names (apiToken, sessionToken, SecretAccessKey, accessKey). The lookbehind above
+  // rejects any letter before the name, so these slipped through. Case-SENSITIVE on purpose: a lowercase
+  // letter right before a capitalised Token/Key/Secret/Password is a camelCase boundary; `monkey =`,
+  // `tokenizer`, `keyboard` and `Object.keys` have no such boundary and are left alone.
+  [new RegExp('((?<=[a-z])(?:Token|Key|Secret|Password|Passwd)(?:\\\\*["\'])?\\s*[=:]\\s*(?:\\\\*["\'])?)(?!\\[REDACTED)([^\\s"\'\\\\&,;}]{8,})', 'g'), (m, head) => `${head}[REDACTED]`],
+  // Hunt 53: Cookie / Set-Cookie header values (whole value: every cookie there is a credential).
+  [/(\b(?:set-)?cookie["']?\s*[:=]\s*["']?)(?!\[REDACTED)([^\r\n"']{8,})/gi, (m, head) => `${head}[REDACTED]`],
+  // Hunt 53: session ids in query strings and cookie strings (session=, sid=, PHPSESSID=, connect.sid=).
+  // No whitespace around `=` so an ordinary `session = create()` in code is not touched.
+  [/((?<![A-Za-z0-9_-])(?:connect\.sid|session(?:[_-]?id)?|sessid|sid|phpsessid|jsessionid)=)(?!\[REDACTED)([^\s"'&,;]{8,})/gi, (m, head) => `${head}[REDACTED]`],
 ];
 
 /** Replace every known secret shape in `input` (any value; returns a string). */

@@ -328,6 +328,29 @@ function fitForPhone(obj, max = PHONE_FRAME_MAX) {
 }
 const STUB_KEEP = new Set(['ev', 'convId', 'id', 'permId', 'qId', 'name', 'tool', 'cancelled', 'declined', 'isError']);
 const STUB_NOTE = '… (cut: too long for the phone)';
+
+// Hunt 53 (2, 4): what a phone may send. PHONE_TEXT_MAX is the phone page's MESSAGE_MAX (mobile/web/remote.js): a longer
+// message is refused with the reason, never cut. The owner's approval dialog showed 200 characters of a folder and 80 of
+// a setting value with no mark, while the window got 400: a stolen phone could hide the real target past what the dialog
+// showed. The dialog now shows exactly the value that is applied (PHONE_VALUE_MAX, what runRendererOp passes on); a value
+// too long to show whole, or a folder that is relative or has ".." parts, is refused.
+const PHONE_TEXT_MAX = 20000;
+const PHONE_VALUE_MAX = 400;
+const CWD_ERROR = `The working folder must be a full path without ".." parts, of at most ${PHONE_VALUE_MAX} characters.`;
+/** The folder a phone named, normalized, or null when it is relative, has ".." parts or control characters, or is too long. */
+function cleanPhoneCwd(v) {
+  const s = typeof v === 'string' ? v.trim() : '';
+  if (!s || s.length > PHONE_VALUE_MAX || /[\u0000-\u001f\u007f]/.test(s) || !path.isAbsolute(s)) return null;
+  if (s.split(/[\\/]+/).some((seg) => seg === '..')) return null;
+  const out = path.normalize(s);
+  return out.length <= PHONE_VALUE_MAX ? out : null;
+}
+/** A setting value as the dialog shows it, whole (JSON, so spaces and line breaks are visible), or null when too long to show. */
+function shownValue(v) {
+  if (typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v))) return String(v);
+  const s = typeof v === 'string' ? v : '';
+  return s.length > PHONE_VALUE_MAX ? null : JSON.stringify(s);
+}
 function cutDeep(v, lim, depth = 0) {
   if (typeof v === 'string') return v.length > lim ? v.slice(0, cutAt(v, lim)) + STUB_NOTE : v;
   if (depth > 4 || v == null || typeof v !== 'object') return v;
@@ -425,7 +448,6 @@ function createPhoneLink({ siteUrl = 'https://akroncode.dev', requestRenderer = 
       return (await require('./ipc-confirm').confirm(null, { lines })) === true;
     } catch (_) { return false; }
   };
-  const flat = (v, n) => String(v == null ? '' : v).replace(/\s+/g, ' ').slice(0, n);
   // Hunt 42 fix: the exact ids from src/utils/phoneSettingsCatalog.js that loosen security (every security.* entry,
   // the agent extras that load other people's tools or open a server, and sharing data off the computer). It was an
   // unanchored word list, so harmless ids such as notif.permissions and notif.sound.permissions asked the owner too.
@@ -436,6 +458,8 @@ function createPhoneLink({ siteUrl = 'https://akroncode.dev', requestRenderer = 
   /** null when the request may go on; otherwise { error } to send back to the phone. */
   async function gatePhoneRequest(msg) {
     if (msg.op === 'send' && msg.newChat !== true && !msg.convId) return { error: 'Open a chat on the phone first: a message needs to say which chat it is for.' };
+    // Hunt 53 (2): a message over the shared limit is refused with the reason, not cut to 20000 while the phone showed it all.
+    if (msg.op === 'send' && typeof msg.text === 'string' && msg.text.length > PHONE_TEXT_MAX) return { error: `This message is too long (max ${PHONE_TEXT_MAX} characters). Shorten it, or send it in parts.` };
     let lines = null;
     if (msg.op === 'set') {
       const field = typeof msg.field === 'string' ? msg.field : '';
@@ -444,8 +468,14 @@ function createPhoneLink({ siteUrl = 'https://akroncode.dev', requestRenderer = 
         if (value === 'ask' || value === 'plan') return null; // tightening: no question
         if (value === 'auto' || value === 'acceptEdits') lines = [`Permission mode: a paired phone asks to change it to "${value}"`];
         else return { error: 'Full access can be turned on only at the computer.' };
-      } else if (field === 'cwd') lines = [`Working folder: a paired phone asks to change it to "${flat(msg.value, 200)}"`];
+      } else if (field === 'cwd') {
+        const dir = cleanPhoneCwd(msg.value);
+        if (!dir) return { error: CWD_ERROR };
+        msg.value = dir; // hunt 53 (4): the owner sees exactly the folder that is applied
+        lines = [`Working folder: a paired phone asks to change it to "${dir}"`];
+      }
     } else if (msg.op === 'setting') {
+      if (typeof msg.settingId === 'string' && msg.settingId.length > 80) return { error: 'unknown setting' }; // hunt 53 (4): never a cut id
       const id = typeof msg.settingId === 'string' ? msg.settingId : '';
       if (id === 'security.permissions') {
         const v = typeof msg.value === 'string' ? msg.value : '';
@@ -453,9 +483,16 @@ function createPhoneLink({ siteUrl = 'https://akroncode.dev', requestRenderer = 
         if (v === 'auto' || v === 'acceptEdits') lines = [`Permission mode: a paired phone asks to change it to "${v}"`];
         else return { error: 'Full access can be turned on only at the computer.' };
       } else if (ASK_WHEN_OFF.has(id) && msg.value === true) return null; // turning a check back on: tightening
-      else if (SECURITY_ID_RE.test(id)) lines = [`Permissions setting "${flat(id, 80)}": a paired phone asks to change it to ${flat(msg.value, 80)}`];
+      else if (SECURITY_ID_RE.test(id)) {
+        const shown = shownValue(msg.value);
+        if (shown === null) return { error: `That value is too long to review at the computer (max ${PHONE_VALUE_MAX} characters).` };
+        lines = [`Permissions setting "${id}": a paired phone asks to change it to ${shown}`];
+      }
     } else if (msg.op === 'send' && msg.newChat === true && typeof msg.cwd === 'string' && msg.cwd.trim()) {
-      lines = [`Working folder: a paired phone asks to start a chat in "${flat(msg.cwd, 200)}"`];
+      const dir = cleanPhoneCwd(msg.cwd);
+      if (!dir) return { error: CWD_ERROR };
+      msg.cwd = dir;
+      lines = [`Working folder: a paired phone asks to start a chat in "${dir}"`];
     }
     if (!lines) return null;
     if (await askOwner(lines)) return null;
@@ -789,4 +826,4 @@ function createPhoneLink({ siteUrl = 'https://akroncode.dev', requestRenderer = 
   return { start, stop, reset, status, forward, autostart, halt, _handle: handleRequest };
 }
 
-module.exports = { createPhoneLink, createReplayGuard, flushReplay: () => replayStore.flush(), replayStore, deriveRoom, seal, open, pairingUrl, relayUrl, relayProtocols, RELAY_PROTOCOL, fitForPhone, sealedSize, PHONE_FRAME_MAX, readState, newPairing, migrateSecret, phoneQuestions, phoneReviewComplete, phoneMayAllow };
+module.exports = { PHONE_TEXT_MAX, PHONE_VALUE_MAX, cleanPhoneCwd, shownValue, createPhoneLink, createReplayGuard, flushReplay: () => replayStore.flush(), replayStore, deriveRoom, seal, open, pairingUrl, relayUrl, relayProtocols, RELAY_PROTOCOL, fitForPhone, sealedSize, PHONE_FRAME_MAX, readState, newPairing, migrateSecret, phoneQuestions, phoneReviewComplete, phoneMayAllow };

@@ -807,21 +807,28 @@ async function updateGitPluginNow(id, { checkOnly = false, skillsDir } = {}) {
   const localSha = localRes.ok ? localRes.stdout : src.commitSha;
   const remoteSha = remoteRes.ok ? remoteRes.stdout : localSha;
   const behind = !!(localSha && remoteSha && localSha !== remoteSha);
+  // Hunt 53: `commitSha` is the commit this plugin's skills and MCP definitions were synced from. In a shared
+  // marketplace clone another plugin's update moves the clone, so the clone can be ahead of what this plugin has
+  // installed ("moved"): that is an update to apply (a re-sync from the clone), never "up to date".
+  const syncedSha = String(src.commitSha || '');
+  const moved = !!(localSha && syncedSha && localSha !== syncedSha);
   const now = Date.now();
 
-  if (checkOnly || !behind) {
+  if (checkOnly || (!behind && !moved)) {
     const sv = patchGitSource(id, {
-      commitSha: localSha || src.commitSha,
+      commitSha: syncedSha || localSha,
       remoteSha,
-      updateAvailable: behind,
+      updateAvailable: behind || moved,
       lastCheckedAt: now,
     });
     if (!sv.ok) return { ok: false, id, error: sv.error };
-    return { ok: true, id, updated: false, updateAvailable: behind, commitSha: localSha, remoteSha };
+    return { ok: true, id, updated: false, updateAvailable: behind || moved, commitSha: syncedSha || localSha, remoteSha };
   }
 
-  const ff = pin ? await execGit(['checkout', '-f', '--detach', 'FETCH_HEAD'], src.dir) : await execGit(['merge', '--ff-only', 'FETCH_HEAD'], src.dir);
-  if (!ff.ok) return { ok: false, id, error: ff.stderr || 'git merge --ff-only failed (local modifications?)' };
+  if (behind) {
+    const ff = pin ? await execGit(['checkout', '-f', '--detach', 'FETCH_HEAD'], src.dir) : await execGit(['merge', '--ff-only', 'FETCH_HEAD'], src.dir);
+    if (!ff.ok) return { ok: false, id, error: ff.stderr || 'git merge --ff-only failed (local modifications?)' };
+  }
 
   const head = await inspectGitHead(src.dir);
   if (pin && !head.commitSha.toLowerCase().startsWith(pin)) {
@@ -855,6 +862,11 @@ async function updateGitPluginNow(id, { checkOnly = false, skillsDir } = {}) {
     lastCheckedAt: now,
   });
   if (!sv2.ok) return { ok: false, id, error: sv2.error };
+  // Hunt 53: the clone is shared with the other plugins of this marketplace, and it just moved. Each of them now
+  // has new content on disk but stale installed skills and MCP definitions, so re-sync every one from the same
+  // commit, with the same reapproval check. A sibling with its own operation queued is left to that operation
+  // (it sees the clone moved under it, above) so two updates never work on one plugin at once.
+  const siblings = behind ? await resyncSharedClonePlugins(id, src.dir, head.commitSha, skillsDir, now) : [];
   return {
     ok: true,
     id,
@@ -864,7 +876,51 @@ async function updateGitPluginNow(id, { checkOnly = false, skillsDir } = {}) {
     previousSha: localSha,
     commitSha: head.commitSha,
     syncedSkills,
+    siblings,
   };
+}
+
+async function resyncSharedClonePlugins(updatedId, cloneDir, commitSha, skillsDir, now) {
+  const out = [];
+  const st = getState();
+  const dir = path.resolve(String(cloneDir || ''));
+  for (const other of Object.values(st.gitSources || {})) {
+    if (!other || !other.id || other.id === updatedId || !other.dir || path.resolve(String(other.dir)) !== dir) continue;
+    if (String(other.commitSha || '') === String(commitSha || '')) continue; // already synced from this commit
+    if (_idBusy.has(other.id)) { out.push({ id: other.id, ok: true, deferred: true }); continue; }
+    const folder = containedPluginFolder(dir, other.subdir);
+    if (!folder.ok) {
+      patchGitSource(other.id, { updateAvailable: true, lastCheckedAt: now, lastError: `${folder.error}; not updated` });
+      out.push({ id: other.id, ok: false, error: folder.error });
+      continue;
+    }
+    const { man, synced, error } = syncGitPluginSkills(other.id, folder.dir, skillsDir, {
+      url: other.url,
+      commit: commitSha,
+      excludeSkills: other.excludeSkills || [],
+      legacyPrefixCleanup: true,
+      repoRoot: dir,
+    });
+    if (error) {
+      patchGitSource(other.id, { updateAvailable: true, lastCheckedAt: now, lastError: error });
+      out.push({ id: other.id, ok: false, error });
+      continue;
+    }
+    const sv = patchGitSource(other.id, {
+      commitSha,
+      remoteSha: commitSha,
+      syncedSkillsCount: synced.length,
+      packCounts: man ? man.counts : null,
+      needsReapproval: reapprovalNames(man),
+      updateAvailable: false,
+      updatedAt: now,
+      lastCheckedAt: now,
+      lastError: undefined,
+    });
+    if (!sv.ok) { out.push({ id: other.id, ok: false, error: sv.error }); continue; }
+    out.push({ id: other.id, ok: true, updated: true, needsReapproval: reapprovalNames(man), syncedSkills: synced });
+  }
+  return out;
 }
 
 // Removes exactly what the pack manifest recorded, the Akron-owned clone and

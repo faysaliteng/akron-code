@@ -150,7 +150,9 @@ function examplesNow(key = examplesKey()) {
   if (on) {
     // This computer's own turns count too, newest 400, at half the weight of a
     // hand-checked case (what a turn used is a noisier label than a checked answer).
-    const turns = data.readAll().filter((s) => s && s.kind === 'turn' && s.prompt && s.outcome && s.outcome.ok && !s.outcome.stopped).slice(-400);
+    // Hunt 53: the tail is read from the newest file backwards until 400 turns are found (tiny-dataset
+    // readTail), not by parsing every sample file after every turn.
+    const turns = data.readAll({ limit: 400, filter: (s) => Boolean(s && s.kind === 'turn' && s.prompt && s.outcome && s.outcome.ok && !s.outcome.stopped) });
     for (const s of turns) examples.push({ text: s.prompt, plan: mem.planOf(s), weight: 0.5 });
   }
   return { key, examples };
@@ -176,12 +178,31 @@ const serverFile = () => {
   return require('path').join(home, 'akron-tiny', 'router.json');
 };
 let serverModel = { loaded: false, model: null };
+// Hunt 53: a server router trained on nothing (examples: 0) is not a router: predict() would return
+// null for every request and the local seed training would never run. It is ignored, so current()
+// falls back to the model trained here.
+function usable(m) { return Boolean(m && Number(m.examples) > 0); }
 function serverRouter() {
   if (!serverModel.loaded) {
     serverModel.loaded = true;
-    try { serverModel.model = deserialize(JSON.parse(require('fs').readFileSync(serverFile(), 'utf8'))); } catch (_) { serverModel.model = null; }
+    try { const m = deserialize(JSON.parse(require('fs').readFileSync(serverFile(), 'utf8'))); serverModel.model = usable(m) ? m : null; } catch (_) { serverModel.model = null; }
   }
   return serverModel.model;
+}
+/**
+ * Is router `a` newer than router `b`? By trainedAt when both carry one, else by version (the
+ * server's versions start with the training time, 20261209T050000Z-202, so they order as text).
+ * Hunt 53: before, any different version replaced the local file, so a rolled-back or restored
+ * older server router overwrote a newer one.
+ */
+function isNewerRouter(a, b) {
+  const ta = Date.parse(a && a.trainedAt || ''); const tb = Date.parse(b && b.trainedAt || '');
+  if (Number.isFinite(ta) && Number.isFinite(tb)) return ta > tb;
+  const va = String((a && a.version) || ''); const vb = String((b && b.version) || '');
+  if (va === vb) return false;
+  if (!vb) return true;
+  if (!va) return false;
+  return va.localeCompare(vb, 'en', { numeric: true }) > 0;
 }
 /** Download the server's router when it is newer; deps.call is license.authedCall. */
 async function syncFromServer(deps = {}) {
@@ -190,8 +211,10 @@ async function syncFromServer(deps = {}) {
   const j = await deps.call('GET', '/api/app/tiny/router');
   const m = deserialize(j);
   if (!m) return { ok: false, error: 'unreadable router' };
+  if (!usable(m)) return { ok: false, error: 'empty router' }; // trained on nothing: the local one stays
   const have = serverRouter();
   if (have && have.version === m.version) return { ok: true, updated: false, version: m.version };
+  if (have && !isNewerRouter(m, have)) return { ok: true, updated: false, version: have.version, offered: m.version, reason: 'older than the one on this computer' };
   const fs = require('fs'); const f = serverFile();
   fs.mkdirSync(require('path').dirname(f), { recursive: true, mode: 0o700 });
   const tmp = `${f}.tmp.${process.pid}.${require('crypto').randomBytes(4).toString('hex')}`;
@@ -235,4 +258,4 @@ function predictNow(text) {
   try { const m = current(); return m ? predict(m, text) : null; } catch (_) { return null; }
 }
 
-module.exports = { PLANS, featurize, train, trainAsync, predict, crossValidate, predictNow, current, ready, serialize, deserialize, serverRouter, syncFromServer, startSync, _resetServerRouter };
+module.exports = { PLANS, featurize, train, trainAsync, predict, crossValidate, predictNow, current, ready, serialize, deserialize, serverRouter, syncFromServer, startSync, isNewerRouter, _resetServerRouter };

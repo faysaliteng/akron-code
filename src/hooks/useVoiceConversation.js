@@ -6,6 +6,17 @@ import {
 } from '../voice-loop.mjs';
 
 /**
+ * Hunt 53 item 6: stop everything one audio graph holds; each part may be missing (the graph
+ * failed half-way) or already closed. Pure given its argument; exported for tests.
+ */
+export function closeAudioGraph(a) {
+  if (!a) return;
+  try { if (a.proc) a.proc.disconnect(); } catch (_) {}
+  try { if (a.ctx) a.ctx.close(); } catch (_) {}
+  try { if (a.stream) a.stream.getTracks().forEach((t) => t.stop()); } catch (_) {}
+}
+
+/**
  * Item 46i: voice conversation. Listens with the microphone (the same engines as
  * dictation, so it works inside Electron without the browser speech service),
  * sends what you said, reads the answer aloud, then listens again. Talking over
@@ -37,10 +48,7 @@ export function useVoiceConversation({ send, messages, streaming, settings, conv
   const closeAudio = useCallback(() => {
     const a = audioRef.current;
     audioRef.current = null;
-    if (!a) return;
-    try { a.proc.disconnect(); } catch (_) {}
-    try { a.ctx.close(); } catch (_) {}
-    try { a.stream.getTracks().forEach((t) => t.stop()); } catch (_) {}
+    closeAudioGraph(a);
   }, []);
 
   const listen = useCallback(() => {
@@ -139,6 +147,9 @@ export function useVoiceConversation({ send, messages, streaming, settings, conv
     setPhase('starting');
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+      // Hunt 53 item 6: hold the stream at once, so closeAudio() in the catch below stops the
+      // microphone tracks even when the audio graph fails to build (the red mic light stayed on).
+      audioRef.current = { stream, ctx: null, proc: null, rate: 16000 };
       const AC = window.AudioContext || window.webkitAudioContext;
       const ctx = new AC({ sampleRate: 16000 });
       const rate = ctx.sampleRate || 16000;

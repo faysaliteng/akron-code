@@ -58,3 +58,6 @@ perf-report/
 /.claude/
 *.deploy.env
 .deploy.env
+
+# Microsoft Store build output (npm run dist:store)
+release-store/

@@ -532,18 +532,30 @@ function isCandidateUsable(cand, { healthyOauthIds = null, store = null } = {}) 
 // Local servers (Ollama, LM Studio, llama.cpp, FreeLLM API, a gateway on localhost) answer a
 // TCP connect in a few milliseconds when they run. One check per host:port a minute.
 const localAliveCache = new Map();
+// Exactly these host names are this machine (hunt 53): a pattern without a host boundary also took
+// `localhost.corp.example` and `127.0.0.1.nip.io` for local, probed them at 127.0.0.1 and dropped the
+// remote provider as dead.
+const LOCAL_PROBE_HOSTS = new Set(['localhost', '127.0.0.1', '0.0.0.0', '::1', '[::1]']);
+function localProbeTarget(base) {
+  let u = null;
+  try { u = new URL(String(base || '').trim()); } catch (_) { return null; }
+  if (!/^https?:$/.test(u.protocol)) return null;
+  const hostname = String(u.hostname || '').toLowerCase();
+  if (!LOCAL_PROBE_HOSTS.has(hostname)) return null;
+  const port = Number(u.port) || (u.protocol === 'https:' ? 443 : 80);
+  const host = hostname === 'localhost' || hostname === '0.0.0.0' ? '127.0.0.1' : hostname.replace(/^\[|\]$/g, '');
+  return { hostname, host, port };
+}
 function localEndpointAlive(cand, { timeoutMs = 250, now = Date.now, connect = null } = {}) {
-  const base = String((cand && cand.baseURL) || '').trim();
-  const m = /^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(?::(\d+))?/i.exec(base);
-  if (!m || (cand && (cand.oauthProvider || cand.oauth))) return Promise.resolve(true);
-  const port = Number(m[2]) || (/^https/i.test(base) ? 443 : 80);
-  const key = `${m[1]}:${port}`;
+  const target = localProbeTarget(cand && cand.baseURL);
+  if (!target || (cand && (cand.oauthProvider || cand.oauth))) return Promise.resolve(true);
+  const { host, port } = target;
+  const key = `${target.hostname}:${port}`;
   const hit = localAliveCache.get(key);
   if (hit && now() - hit.at < 60000) return Promise.resolve(hit.ok);
   return new Promise((resolve) => {
     let done = false;
     const finish = (ok) => { if (done) return; done = true; localAliveCache.set(key, { ok, at: now() }); try { sock.destroy(); } catch (_) {} resolve(ok); };
-    const host = m[1] === 'localhost' || m[1] === '0.0.0.0' ? '127.0.0.1' : m[1].replace(/^\[|\]$/g, '');
     const sock = (connect || require('net').connect)({ host, port });
     sock.once('connect', () => finish(true));
     sock.once('error', () => finish(false));
@@ -1264,13 +1276,28 @@ function normalizeRosterIds(roster) {
   return { byTier: out, allIds };
 }
 
+// The tiers that may stand in for a role, nearest first (the same ladder selectModelForTier uses):
+// a vision or long-context job never drops to a small "fast" model.
+const ROSTER_TIER_LADDER = {
+  fast: ['fast', 'coder', 'planner'],
+  coder: ['coder', 'planner', 'fast'],
+  planner: ['planner', 'coder', 'fast'],
+  vision: ['vision', 'coder', 'planner'],
+  longctx: ['longctx', 'planner', 'coder'],
+};
+// The roster's first model for `role`, else the nearest tier's. `fallbackId` only when there is no
+// roster at all (nothing to check against). Null when the roster has tiers but none fits the role:
+// the caller says "no model for this role" instead of running an arbitrary first id (hunt 53).
 function pickTopRosterModel(normRoster, role, fallbackId) {
-  const list = normRoster && normRoster.byTier && normRoster.byTier[role];
-  if (Array.isArray(list) && list.length) return list[0];
-  if (role === 'vision' && normRoster.byTier.coder.length) return normRoster.byTier.coder[0];
-  if (role === 'longctx' && normRoster.byTier.planner.length) return normRoster.byTier.planner[0];
-  if (normRoster && normRoster.allIds && normRoster.allIds.length) return normRoster.allIds[0];
-  return fallbackId;
+  const byTier = (normRoster && normRoster.byTier) || {};
+  const allIds = (normRoster && Array.isArray(normRoster.allIds)) ? normRoster.allIds : [];
+  if (!allIds.length) return fallbackId;
+  for (const tier of ROSTER_TIER_LADDER[role] || ROSTER_TIER_LADDER.coder) {
+    const list = byTier[tier];
+    if (Array.isArray(list) && list.length) return list[0];
+  }
+  const anyTier = Object.values(byTier).some((l) => Array.isArray(l) && l.length);
+  return anyTier ? null : allIds[0]; // ids only under `all` (untiered roster): any of them
 }
 
 function matchRosterModelId(candidateId, normRoster, role) {
@@ -1608,8 +1635,9 @@ function pickFromRolePool(role, availableModels = [], rolePools = null) {
   const lookupRole = (normRole === 'image_gen' || normRole === 'video_gen') ? 'coder' : (normRole === 'audio_speech' ? 'fast' : normRole);
 
   if (rolePools && rolePools[lookupRole]) {
+    // Pool entries are written `model@N` (N = max in flight; orch-router.modelEntry): the bare id matches.
     const poolIds = (Array.isArray(rolePools[lookupRole]) ? rolePools[lookupRole] : (rolePools[lookupRole].models || []))
-      .map((x) => (typeof x === 'string' ? x : x && (x.model || x.id)))
+      .map((x) => { const e = orchRouter.modelEntry(typeof x === 'string' ? x : (x && (x.model || x.id))); return e && e.model; })
       .filter(Boolean);
     for (const pid of poolIds) {
       const hit = normList.find((m) => getId(m).toLowerCase() === String(pid).toLowerCase());
@@ -1740,6 +1768,48 @@ async function pingDeepSeekDispatcher({
   }
 }
 
+// The models `provider` is known to offer: its own catalogue (catalogModels / models) and, for a
+// signed-in subscription, the vendor list. Empty when nothing is known (a keyed endpoint).
+function knownModelsOf(provider) {
+  const out = new Set();
+  if (!provider || typeof provider !== 'object') return out;
+  for (const m of VENDOR_MODELS_BY_PROVIDER[String(provider.oauthProvider || '').toLowerCase()] || []) out.add(String(m));
+  for (const k of ['catalogModels', 'models']) {
+    for (const m of (Array.isArray(provider[k]) ? provider[k] : [])) {
+      const id = typeof m === 'string' ? m : (m && (m.id || m.model));
+      if (id) out.add(String(id).trim());
+    }
+  }
+  return out;
+}
+// The model a lone provider row runs when its own is missing or "auto": the classifier's pick, then
+// the role's preferences, each only when the provider is known to offer it; without a known list the
+// classifier's pick or the row's own model. Never a hard-coded name the provider may not have
+// (hunt 53: 'llama3.1' was sent to providers that never served it). '' when nothing fits.
+// `configured`: the rows the person set up ({ model, role }), a known list too: for a role with no
+// usable candidate the nearest configured tier is picked (a proof with only signed-out Claude rows
+// still names the configured Opus row, not a guess).
+function fallbackModelFor(provider, wanted, prefs = [], { role = 'coder', configured = [] } = {}) {
+  const own = String((provider && provider.model) || '').trim();
+  const ownOk = own && own.toLowerCase() !== 'auto' ? own : '';
+  const known = knownModelsOf(provider);
+  const rows = (Array.isArray(configured) ? configured : []).filter((c) => c && c.model);
+  for (const c of rows) known.add(String(c.model).trim());
+  const want = String(wanted || '').trim();
+  if (!known.size) return want || ownOk || '';
+  const lcKnown = new Set([...known].map((x) => x.toLowerCase()));
+  const isKnown = (c) => lcKnown.has(c.toLowerCase()) || [...lcKnown].some((k) => k.endsWith('/' + c.toLowerCase()));
+  if (want && isKnown(want)) return want;
+  if (rows.length) {
+    const byTier = { fast: [], coder: [], planner: [], vision: [], longctx: [] };
+    for (const c of rows) { const r = orchRouter.normalizeRole(c.role) || 'coder'; if (byTier[r]) byTier[r].push(String(c.model).trim()); }
+    const pick = pickTopRosterModel({ byTier, allIds: rows.map((c) => String(c.model).trim()) }, orchRouter.normalizeRole(role) || 'coder', '');
+    if (pick) return pick;
+  }
+  const hit = (Array.isArray(prefs) ? prefs : []).map((x) => String(x || '').trim()).filter(Boolean).find(isKnown);
+  return hit || ownOk || '';
+}
+
 async function selectModelForTier({
   classification = null,
   provider = null,
@@ -1863,16 +1933,20 @@ async function selectModelForTier({
     }
   }
 
+  // The rows the person configured, with their roles: a known list when no candidate is usable.
+  const configuredRows = () => ((orchestrator && Array.isArray(orchestrator.providers)) ? orchestrator.providers : [])
+    .filter((row) => row && row.enabled !== false && row.model && String(row.model).toLowerCase() !== 'auto')
+    .map((row) => ({ model: String(row.model).trim(), role: orchRouter.normalizeRole(row.role) || inferTierAndRole(row).role }));
   if (!hydratedList.length && provider && isCandidateUsable({ ...provider }, { store })) {
     const fallback = { ...provider };
-    if (!fallback.model || String(fallback.model).toLowerCase() === 'auto') fallback.model = cls.model || prefList[0] || 'llama3.1';
+    if (!fallback.model || String(fallback.model).toLowerCase() === 'auto') fallback.model = fallbackModelFor(fallback, cls.model, prefList, { role: lookupRole, configured: configuredRows() });
     const tag = inferTierAndRole(fallback);
     fallback.role = fallback.role || tag.role;
     fallback.tier = fallback.tier || tag.tier;
     hydratedList.push(fallback);
   }
 
-  const chosen = hydratedList[0] || { ...(provider || {}), model: cls.model || (TIER_PREFERENCES[lookupRole] || [])[0] || 'llama3.1' };
+  const chosen = hydratedList[0] || { ...(provider || {}), model: fallbackModelFor(provider, cls.model, TIER_PREFERENCES[lookupRole] || [], { role: lookupRole, configured: configuredRows() }) };
   const failoverChain = [];
   const chainSeen = new Set([candidateSig(chosen)]);
   const pushChain = (item) => {
@@ -2133,6 +2207,9 @@ async function classifyAndSelect({
   reasoningSignal,
   classifyPromptTier,
   pickFromRolePool,
+  pickTopRosterModel,
+  knownModelsOf,
+  fallbackModelFor,
   resolveClassifierProvider,
   classifyWithSmallAI,
   classifyWithDeepSeek,

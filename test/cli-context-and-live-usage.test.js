@@ -134,9 +134,11 @@ test('auto-compaction trusts only fresh context figures; the panel names a provi
   const llmSrc = read('electron/llm.js');
   assert.match(llmSrc, /out\.servedProvider = providerTag\(p\);/);
   const loop = read('electron/agent-loop.js');
-  assert.match(loop, /addUsage\(effectiveUsage, stepModel, m && m\.servedProvider\);/);
+  // Hunt 53: only the answering model's call ({ answering: true }) sets the turn's model and provider; a helper's
+  // (reviewer, summariser) or a tool's usage is a byModel row only.
+  assert.match(loop, /addUsage\(effectiveUsage, stepModel, m && m\.servedProvider, \{ answering: true \}\);/);
   assert.match(loop, /const prov = String\(resolvedProvider \|\| ''\) \|\| String\(provider\.oauthProvider/);
-  assert.match(loop, /usageTotals\.provider = prov;/);
+  assert.match(loop, /if \(answering\) usageTotals\.provider = prov;/);
 });
 
 test('a measured context is never replaced by the stored-chat estimate, and an estimate is never trusted', async () => {

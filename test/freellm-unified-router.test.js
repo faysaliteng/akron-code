@@ -136,7 +136,10 @@ function req(port, method, urlPath, headers = {}, body = null) {
     const st = await extbridge.start({ port: 0 });
     assert.strictEqual(st.ok, true);
     try {
-      const okTabs = await req(st.port, 'GET', '/v1/ext/tabs');
+      // Hunt 53: the ext routes need the per-install bridge secret (Authorization: Bearer <secret>).
+      const noAuth = await req(st.port, 'GET', '/v1/ext/tabs');
+      assert.strictEqual(noAuth.status, 401, noAuth.body);
+      const okTabs = await req(st.port, 'GET', '/v1/ext/tabs', { authorization: 'Bearer ' + extbridge.bridgeSecret() });
       assert.strictEqual(okTabs.status, 200, okTabs.body);
       assert.strictEqual(JSON.parse(okTabs.body).ok, true);
 

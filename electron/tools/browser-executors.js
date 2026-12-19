@@ -96,6 +96,32 @@ async function askScriptApproval(code, url, execCtx) {
     approve: RUN_APPROVE, decline: RUN_DECLINE, approveDesc: 'Run this one script now', declineDesc: 'Do not run it',
   }, execCtx);
 }
+// Hunt 53, bug 4: what a page script touches. 'secret' = cookies, web storage, credential/password fields or the
+// Credential Management API: such a script is never "read-only" and always needs the user's yes, on any page (it
+// can hand a session or a login to the model). 'fields' = form values (.value, FormData, form.elements): not a
+// secret by itself, but never exempt from the checkout gate (a card number is a field value). null = neither.
+const SECRET_JS_RE = /\bcookie\b|cookieStore|localStorage|sessionStorage|indexedDB|\bcaches\b|navigator\s*\.\s*credentials|\bcredentials?\b|PasswordCredential|FederatedCredential|password|passwd|passphrase|passcode|\bpwd\b|one-time-code|autocomplete|cc-(?:number|csc|exp|name)|cvc|cvv|card.?num|\biban\b|\bauthorization\b|\btoken\b|type\s*=\s*["']?hidden/i;
+const FIELD_JS_RE = /\.value\b|\bFormData\b|\.elements\b|\.files\b|valueAsNumber|valueAsDate/i;
+function jsSensitivity(code) {
+  const src = String(code == null ? '' : code);
+  if (!src.trim()) return null;
+  if (SECRET_JS_RE.test(src)) return 'secret';
+  if (FIELD_JS_RE.test(src)) return 'fields';
+  return null;
+}
+function sensitiveScriptBlockedMessage(why) {
+  return `BLOCKED: the page script was not run. ${why} It reads cookies, web storage, a password or credential field, or the Credential Management API, so it needs the user's yes each time. Do NOT retry it or work around it (no other script, selector or tool that reads the same value); use browser_read / browser_snapshot for the visible page, or ask the user.`;
+}
+async function askSensitiveScriptApproval(code, url, execCtx) {
+  let host = '';
+  try { host = new URL(url).host; } catch (_) {}
+  const shown = String(code || '').replace(/\s+/g, ' ').trim().slice(0, 300);
+  return askApproval({
+    id: 'script', header: 'Run page script?',
+    question: `The agent wants to run a script in the browser page${host ? ` (${host})` : ''} that reads cookies, web storage, a password or credential field, or saved credentials: ${shown}${String(code || '').length > 300 ? ' ...' : ''}. Run it?`,
+    approve: RUN_APPROVE, decline: RUN_DECLINE, approveDesc: 'Run this one script now', declineDesc: 'Do not run it',
+  }, execCtx);
+}
 // The tool's outer limit covers the approval wait (2 min) plus one 30 s page step (tools.js toolTimeoutMs);
 // the page action itself still gets the usual 30 s, so a hung click never blocks the agent for long.
 const STEP_MS = 30 * 1000;
@@ -134,7 +160,19 @@ function forgetPages() { LAST_PAGE.app = null; LAST_PAGE.ext = null; }
 async function guardCore(kind, args, execCtx, io) {
   const v2 = require('../browser-bot-v2');
   const key = io.key || 'app';
-  if (kind === 'js' && v2.isReadOnlyJs(args.code)) return null;
+  if (kind === 'js') {
+    const sens = jsSensitivity(args.code);
+    if (sens === 'secret' && !args.approvedScript) {
+      // Hunt 53, bug 4: cookies / storage / credential fields: the user approves, whatever the page is.
+      let info = {};
+      try { info = (await io.fallback()) || {}; } catch (_) { info = {}; }
+      const verdict = await askSensitiveScriptApproval(args.code, info.url || '', execCtx);
+      if (!verdict.ok) return sensitiveScriptBlockedMessage(verdict.why);
+      if (isStopped(execCtx)) return STOPPED_MESSAGE;
+      return null; // the user saw and approved this exact script
+    }
+    if (sens === null && v2.isReadOnlyJs(args.code)) return null; // a field value is never a "read-only" exemption
+  }
   const kp = keyParts(args.key);
   const enter = v2.isEnterKey(kp);
   const space = isSpaceKey(kp) || isSpaceKey(args.key);
@@ -890,11 +928,24 @@ async function extBrowserPreflight(action, args, tabId, execCtx, deps = {}) {
         }
       } catch (_) {}
     }
+    let approvedScript = false;
     if (v2.vaultBucketLive('ext', tabOrigin)) {
       const verdict = await askScriptApproval(code, '', execCtx);
       if (!verdict.ok) return scriptBlockedMessage(verdict.why);
+      approvedScript = true; // one card for this script, not two
     }
-    return guardCore('js', { code }, execCtx, io);
+    return guardCore('js', { code, approvedScript }, execCtx, io);
+  }
+  // Hunt 53, bug 8: sidepanel_send starts the extension's own agent on a tab; sidepanel_open shows the panel there.
+  // Neither carries a vault value out in its prompt, and on a payment page starting a task asks like a click would.
+  if (/^sidepanel_(send|open)$/.test(act)) {
+    if (act === 'sidepanel_send') {
+      const prompt = String(a.prompt ?? a.text ?? a.message ?? '');
+      let scrubbed = prompt;
+      try { scrubbed = v2.scrubVaultValues(prompt, { key: 'ext' }); } catch (_) {}
+      if (scrubbed !== prompt) return 'Blocked: the side-panel prompt contains a value the vault filled into a page (a login or card detail). It was not sent.';
+    }
+    return guardCore('click', { pageOnly: true, unknownTarget: true, label: act === 'sidepanel_send' ? 'start a side-panel task' : 'open the side panel' }, execCtx, io);
   }
   let kind = null; let g = {};
   if (EXT_CLICK.test(act)) { kind = 'click'; g = { selector: a.selector, index: a.index, ref: a.ref, unknownTarget: !a.selector }; }
@@ -935,6 +986,9 @@ async function runExtBatch(args, tabId, execCtx, deps = {}) {
     if (!name) continue;
     const sargs = { ...(step.args || step.input || {}) };
     if (EXT_JS.test(name) && sargs.code == null) { const js = sargs.expression ?? sargs.script; if (js != null) sargs.code = String(js); }
+    // Hunt 53, bug 7: a nested batch would reach the extension whole and run its inner steps (a navigate to checkout
+    // and then a Pay click) without this per-step check. Only flat batches are run.
+    if (name === 'browser_batch') return { results, blocked: `Step ${i + 1} (browser_batch) was not run. Nested batches are not allowed: list every action in one flat browser_batch so each step is checked before it runs.` };
     if (isStopped(execCtx)) return { results, blocked: STOPPED_MESSAGE };
     const blocked = await extBrowserPreflight(name, sargs, tabId, execCtx, deps);
     if (blocked) return { results, blocked: `Step ${i + 1} (${name}) was not run. ${blocked}` };
@@ -944,6 +998,7 @@ async function runExtBatch(args, tabId, execCtx, deps = {}) {
   return { results };
 }
 module.exports.runExtBatch = runExtBatch;
+module.exports.jsSensitivity = jsSensitivity;
 module.exports.desktopPaneGuard = desktopPaneGuard;
 module.exports.scrubOut = scrubOut;
 module.exports.forgetPages = forgetPages;

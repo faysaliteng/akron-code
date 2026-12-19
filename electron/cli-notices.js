@@ -21,11 +21,29 @@ const FAMILY_RE = /\b(opus|sonnet|haiku|fable)\b\s+(?:weekly\s+)?limit/i;
 // unless the CLI itself flagged the message as synthetic.
 const MAX_NOTICE_CHARS = 400;
 
+// Hunt 53: a reply under 400 chars that merely mentions "the weekly limit reached banner now clears"
+// was classed as a limit, dropped from the chat, and failover treated the account as spent. Unless the
+// CLI flagged the message as synthetic, only text shaped like a provider notice counts: no code
+// fences, the notice phrase at the very start (after a warning sign, emoji or "Error:"), and either
+// a reset time / a known provider tail ("resets", "try again", "for this model", "upgrade"...) or a
+// one-liner with nothing else in it.
+const LEAD_RE = /^(?:[\s\u26a0\ufe0f\u2757\u274c\u{1F000}-\u{1FAFF}!:*_\-•]+|(?:error|warning|notice)\s*[:\-]\s*)+/iu;
+const PROVIDER_TAIL_RE = /\b(?:resets?|try again|retry|upgrade|for this model|on this model|quota|run --model|may not exist|rate limit|plan)\b/i;
+function noticeShaped(t) {
+  if (/```/.test(t)) return false;
+  const lead = t.replace(LEAD_RE, '');
+  const m = LIMIT_RE.exec(lead) || MODEL_RE.exec(lead);
+  if (!m || m.index !== 0) return false;
+  if (lead.length <= 120) return true;
+  return PROVIDER_TAIL_RE.test(lead);
+}
+
 function classify(text, opts) {
   const t = String(text || '').trim();
   if (!t) return null;
   const synthetic = Boolean(opts && opts.synthetic);
   if (!synthetic && t.length > MAX_NOTICE_CHARS) return null;
+  if (!synthetic && !noticeShaped(t)) return null;
   const head = t.slice(0, MAX_NOTICE_CHARS);
   if (LIMIT_RE.test(head)) {
     const fam = FAMILY_RE.exec(head);
@@ -161,4 +179,4 @@ function limitMessage(kind, n, nowMs) {
   return `${name} ${what} reached${when ? ' — ' + when : ''}`;
 }
 
-module.exports = { classify, fromRateLimitEvent, parseResetMs, describeReset, limitMessage, LIMIT_RE, MODEL_RE };
+module.exports = { classify, fromRateLimitEvent, parseResetMs, describeReset, limitMessage, noticeShaped, LIMIT_RE, MODEL_RE };

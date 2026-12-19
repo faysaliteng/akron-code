@@ -371,11 +371,12 @@ function pullArgv(cfg) { return ['pull', cfg.image]; }
  * features' runtime arguments; `entrypoints` the features' entrypoints, run in order before the
  * keep-alive loop when overrideCommand is on (the spec's container start).
  */
-function runArgv(cfg, { cli = 'docker', image: imageOverride = '', extraArgs = [], entrypoints = [] } = {}) {
+function runArgv(cfg, { cli = 'docker', image: imageOverride = '', extraArgs = [], entrypoints = [], fingerprint = '' } = {}) {
   const image = imageOverride || (cfg.source === 'dockerfile' ? imageTag(cfg.folder) : cfg.image);
   const args = ['run', '-d',
     '--label', `${LABEL}=${folderHash(cfg.folder)}`,
     '--label', `${LABEL}.folder=${cfg.folder}`,
+    ...(fingerprint ? ['--label', `${CONFIG_LABEL}=${fingerprint}`] : []),
     '--mount', cfg.workspaceMount,
     '-w', cfg.workspaceFolder];
   for (const p of cfg.ports || []) args.push('-p', p);
@@ -414,9 +415,45 @@ function composeArgv(cfg, action = 'up') {
 }
 
 /** The command line for the log: `-e KEY=value` shows as `-e KEY=***`. containerEnv/remoteEnv often carry
- *  tokens, and the log is shown in Settings and returned with errors (hunt, 12 Dec 2026). */
+ *  tokens, and the log is shown in Settings and returned with errors (hunt, 12 Dec 2026).
+ *  Also masked (hunt 53: `--build-arg GITHUB_TOKEN=${localEnv:GITHUB_TOKEN}` reached the renderer expanded):
+ *  the value after -e / --env / --build-arg / --secret, the `=`-joined forms (--env=K=v, -e=K=v, --build-arg=K=v,
+ *  --secret=id=…), and any bare KEY=VALUE argument (runArgs) whose KEY looks like a secret. */
+const VALUE_FLAGS = ['-e', '--env', '--build-arg', '--secret'];
+const SECRET_KEY_RE = /(TOKEN|KEY|SECRET|PASSWORD|PASSWD|PASS|PWD|CREDENTIALS?|AUTH)/i;
+const maskValue = (kv) => String(kv).replace(/=.*$/s, '=***');
 function logArgs(args) {
-  return (args || []).map((a, i) => (i > 0 && (args[i - 1] === '-e' || args[i - 1] === '--env') ? String(a).replace(/=.*$/s, '=***') : a));
+  const list = (args || []).map((a) => String(a));
+  return list.map((a, i) => {
+    if (i > 0 && VALUE_FLAGS.includes(list[i - 1])) return maskValue(a);
+    const joined = /^(-e|--env|--build-arg|--secret)=(.*)$/s.exec(a);
+    if (joined) return `${joined[1]}=${maskValue(joined[2])}`;
+    const kv = /^([A-Za-z_][A-Za-z0-9_]*)=/.exec(a);
+    if (kv && SECRET_KEY_RE.test(kv[1])) return maskValue(a);
+    return a;
+  });
+}
+
+/**
+ * A short hash of everything the container was created from: image / Dockerfile (its bytes) + build args + target,
+ * workspace mount and folder, ports, containerEnv, mounts, runArgs, user, init / privileged / capAdd / securityOpt,
+ * features and overrideCommand. Stored as the `akron.devcontainer.config` label at creation; a container whose
+ * label differs is replaced on the next up() (hunt 53: a changed image / env / mounts never recreated it).
+ */
+const CONFIG_LABEL = `${LABEL}.config`;
+function configFingerprint(cfg, { sha = fileSha } = {}) {
+  const parts = {
+    source: cfg.source, image: cfg.image || '',
+    dockerfile: cfg.dockerfile ? { path: cfg.dockerfile, sha256: sha(cfg.dockerfile) } : null,
+    context: cfg.context || '', buildArgs: cfg.buildArgs || {}, target: cfg.target || '',
+    workspaceFolder: cfg.workspaceFolder || '', workspaceMount: cfg.workspaceMount || '',
+    ports: cfg.ports || [], containerEnv: cfg.containerEnv || {}, mounts: cfg.mounts || [], runArgs: cfg.runArgs || [],
+    containerUser: cfg.containerUser || '', init: Boolean(cfg.init), privileged: Boolean(cfg.privileged),
+    capAdd: cfg.capAdd || [], securityOpt: cfg.securityOpt || [],
+    features: cfg.features || {}, overrideFeatureInstallOrder: cfg.overrideFeatureInstallOrder || [],
+    overrideCommand: cfg.overrideCommand !== false,
+  };
+  return crypto.createHash('sha256').update(JSON.stringify(parts)).digest('hex').slice(0, 16);
 }
 
 /** The same container, whether either id is the 12-character short form or the full one. */
@@ -715,6 +752,23 @@ async function up(folder, { run = defaultRun, cliInfo = null, previous = null, o
     started = !wasRunning || !sameId(pre, containerId);
   } else {
     containerId = await find();
+    const fingerprint = configFingerprint(cfg);
+    if (containerId) {
+      // Made from other settings? Replace it. The project folder is bind-mounted, so no user files live in the
+      // container, and `rm` without -v keeps every named or anonymous volume the config declares.
+      // Only a real fingerprint counts: a missing label prints '' (or '<no value>' on older Docker), and anything
+      // else is not ours to judge, so the container is reused as before.
+      const li = await exec(['inspect', '-f', `{{index .Config.Labels "${CONFIG_LABEL}"}}`, containerId], { timeout: 20000, onData: null });
+      const had = li.code === 0 && /^[0-9a-f]{16}$/.test(String(li.stdout || '').trim()) ? String(li.stdout).trim() : '';
+      if (had && had !== fingerprint) {
+        onLog(`The dev container settings changed since container ${containerId.slice(0, 12)} was created (image, Dockerfile, build args, env, mounts, ports, runArgs or features): replacing it. Your files stay in the project folder; named volumes are kept.\n`);
+        await must(['stop', containerId], 'Stopping the outdated container', { timeout: 120000 });
+        await must(['rm', containerId], 'Removing the outdated container', { timeout: 120000 });
+        containerId = '';
+      } else if (!had) {
+        onLog('Note: this container was created before Akron tracked its settings; a changed devcontainer.json will apply once it is removed and created again.\n');
+      }
+    }
     if (containerId) {
       const st = await exec(['inspect', '-f', '{{.State.Running}}', containerId], { timeout: 20000 });
       if (String(st.stdout || '').trim() !== 'true') { await must(['start', containerId], 'Starting the container', { timeout: 120000 }); started = true; }
@@ -725,11 +779,11 @@ async function up(folder, { run = defaultRun, cliInfo = null, previous = null, o
         const have = await exec(['image', 'inspect', cfg.image], { timeout: 20000 });
         if (have.code !== 0) await must(pullArgv(cfg), `Pulling ${cfg.image}`, { timeout: 30 * 60000 });
       }
-      let runOpts = { cli: c.cli };
+      let runOpts = { cli: c.cli, fingerprint };
       if (Object.keys(cfg.features || {}).length) {
         const base = cfg.source === 'dockerfile' ? imageTag(cfg.folder) : cfg.image;
         const fb = await buildFeatures(cfg, base, { exec, must, onLog, featureDeps });
-        runOpts = { cli: c.cli, image: fb.tag, extraArgs: fb.runArgs, entrypoints: fb.entrypoints };
+        runOpts = { cli: c.cli, fingerprint, image: fb.tag, extraArgs: fb.runArgs, entrypoints: fb.entrypoints };
         featuresUsed = fb.features;
         if (fb.entrypoints.length && !cfg.overrideCommand) onLog('Note: overrideCommand is false, so the features\' entrypoints are not run.\n');
       }
@@ -806,6 +860,7 @@ function summarize(cfg) {
 module.exports = {
   logArgs,
   sameId,
+  configFingerprint, CONFIG_LABEL,
   LABEL, ERR, DevcontainerError,
   composeInputs, composeRefs, fileEntry, fileSha, insideFolder, hostVarNames,
   findConfig, folderHash, normalizeConfig, loadConfig, commandSteps, portSpecs, substitute, mountSpec,

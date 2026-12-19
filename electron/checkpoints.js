@@ -22,6 +22,22 @@ function safeName(p) {
   return String(p).replace(/^[/\\]+/, '').replace(/[/\\:]+/g, '__');
 }
 
+// Hunt 53: a backup's file name was `<n>-<the whole absolute path>`, which passes the 255-byte name limit on a
+// deep path; the copy then failed (record state 'unknown', rewind never restored) or threw out of the Bash
+// snapshot. Past ~200 bytes the name is `<n>-<sha1 of the path, 16 hex>-<basename, cut to fit>`; the record
+// keeps the full path, and restore reads the name from the record, never from the path.
+const BACKUP_NAME_MAX_BYTES = 200;
+function backupName(n, abs) {
+  const plain = `${n}-${safeName(abs)}`;
+  if (Buffer.byteLength(plain, 'utf8') <= BACKUP_NAME_MAX_BYTES) return plain;
+  const hash = require('crypto').createHash('sha1').update(String(abs), 'utf8').digest('hex').slice(0, 16);
+  const head = `${n}-${hash}-`;
+  let base = safeName(path.basename(abs)) || 'file';
+  const room = BACKUP_NAME_MAX_BYTES - Buffer.byteLength(head, 'utf8');
+  while (base.length > 1 && Buffer.byteLength(base, 'utf8') > room) base = base.slice(0, -1); // whole characters only
+  return head + base;
+}
+
 // One folder name (a chat or a turn): safeName plus `_` in front of `.`/`..`/a leading dot, so neither
 // can name a folder above ~/.autobot/checkpoints (5 Dec 2026 path-traversal audit). Plain ids are unchanged.
 function safeSeg(p, fallback) {
@@ -252,7 +268,7 @@ function snapshotFile(conv, turn, filePath, opts = {}) {
     if (statErr && statErr.code === 'ENOENT') {
       rec = { path: abs, backup: null, existed: false, viaTool: true };
     } else if (st && st.isFile()) {
-      const backup = `${meta.files.length}-${safeName(abs)}`;
+      const backup = backupName(meta.files.length, abs);
       try {
         fs.copyFileSync(abs, path.join(dir, backup));
         rec = { path: abs, backup, existed: true, mode: st.mode & 0o7777, viaTool: true };
@@ -906,7 +922,7 @@ function snapshotWorkspaceChanges(conv, turn, cwd, beforeState, afterStatsIn) {
     const bytes = oldBytes(fp);
     let rec;
     if (bytes) {
-      const backup = `${meta.files.length}-${safeName(abs)}`;
+      const backup = backupName(meta.files.length, abs);
       fs.writeFileSync(path.join(dir, backup), bytes);
       rec = { path: abs, backup, existed: true };
       const mode = modeOf(fp);
@@ -929,4 +945,4 @@ function snapshotWorkspaceChanges(conv, turn, cwd, beforeState, afterStatsIn) {
   return changed;
 }
 
-module.exports = { MAX_FILE_BYTES, pruneConversation, ROOT, safeSeg, snapshotFile, notePostWrite, capturePostWrites, removeConversation, listCheckpoints, restore, removeCheckpoint, computeTurnDiffs, computeLineDiff, snapDir, captureWorkspaceState, snapshotWorkspaceChanges, listWorkspaceFilesQuick, listWorkspaceFilesQuickAsync, captureWorkspaceStateAsync, snapshotWorkspaceChangesAsync };
+module.exports = { MAX_FILE_BYTES, backupName, pruneConversation, ROOT, safeSeg, snapshotFile, notePostWrite, capturePostWrites, removeConversation, listCheckpoints, restore, removeCheckpoint, computeTurnDiffs, computeLineDiff, snapDir, captureWorkspaceState, snapshotWorkspaceChanges, listWorkspaceFilesQuick, listWorkspaceFilesQuickAsync, captureWorkspaceStateAsync, snapshotWorkspaceChangesAsync };

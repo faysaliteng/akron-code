@@ -106,7 +106,11 @@ self-hosted runner) with these extra labels:
 Each machine should have Akron signed in once with the test account (the sign-in
 scenario then passes as "already signed in"; data in `~/.autobot` survives the
 reinstall), or run the local account server (`AKRON_E2E_ACCOUNT_API`,
-`AKRON_E2E_ACCOUNT_FILE`). For AI scenarios add a model account on each machine.
+`AKRON_E2E_ACCOUNT_FILE`). The account server and its `dev/test-account.env` are part of
+the website, which lives outside this repository: in the folder named by `AKRON_WEBSITE`,
+else `../akron-website` next to this one (`cd <website>/website/app && node
+--env-file=dev/test-account.env dev/mem-server.mjs`). Without that folder the sign-in
+scenario is skipped with the reason. For AI scenarios add a model account on each machine.
 
 The release runner repository is public: put these runners in a **runner group
 limited to that repository and its release workflow** (organisation › Settings ›

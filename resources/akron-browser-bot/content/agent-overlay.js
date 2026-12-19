@@ -608,11 +608,15 @@
           bits.push(`href=${JSON.stringify(String(el.getAttribute("href")).slice(0, 160))}`);
         }
         if (tag === "input") {
+          const inputType = String(el.getAttribute("type") || "text").toLowerCase();
           bits.push(`type=${el.getAttribute("type") || "text"}`);
           // Secret fields (password, vault-filled, card/OTP by autocomplete or name, or ever typed into) are redacted.
+          // Hidden inputs too (hunt 53, bug 10): they carry CSRF and session tokens, and filter "all" lists them.
           if (isSecretField(el)) {
             secretFields.add(el);
             if (el.value) bits.push('value="[redacted]"');
+          } else if (inputType === "hidden") {
+            if (el.value) bits.push('value="[hidden]"');
           } else if (el.value) {
             bits.push(`value=${JSON.stringify(String(el.value).slice(0, 80))}`);
           }
@@ -842,20 +846,68 @@
   /* ------------------------- main-world bridge ------------------------- */
 
   // page-hooks.js runs in the MAIN world (it can see the page's real console and
-  // network activity). Isolated content scripts cannot, so we ask over postMessage.
+  // network activity). Isolated content scripts cannot, so we ask it.
+  //
+  // Hunt 53, bug 9: the old window.postMessage request/reply pair was visible to the page, which could answer
+  // first with a forged reply and feed the model invented console or network logs. Now the two sides talk over a
+  // MessageChannel: this (isolated) side keeps port1 and transfers port2 once, in an offer message that
+  // page-hooks.js, whose listener was registered at document_start before any page script, takes and stops
+  // (stopImmediatePropagation), so no page listener ever sees the port. The page can neither read requests nor
+  // forge replies: it holds neither end. A missing hooks script only means "no logs captured".
+  let hooksPort = null;
+  let hooksReady = null;
   const pending = new Map();
 
-  window.addEventListener("message", (e) => {
-    if (e.source !== window) return;
-    const d = e.data;
-    if (!d || !d.__autobot_reply) return;
+  function onHooksMessage(e) {
+    const d = e && e.data;
+    if (!d || typeof d !== "object") return;
+    if (d.__autobot_port_ready) return;
     const entry = pending.get(d.__autobot_reply);
     if (!entry) return;
     pending.delete(d.__autobot_reply);
     entry.resolve(d.payload);
-  });
+  }
 
-  function requestFromMainWorld(kind, timeout = 1500) {
+  function connectHooks(timeout = 400) {
+    if (hooksPort) return Promise.resolve(hooksPort);
+    if (hooksReady) return hooksReady;
+    hooksReady = new Promise((resolve) => {
+      let channel;
+      try {
+        channel = new MessageChannel();
+      } catch {
+        hooksReady = null;
+        resolve(null);
+        return;
+      }
+      const port = channel.port1;
+      const timer = setTimeout(() => {
+        try { port.close(); } catch {}
+        hooksReady = null;
+        resolve(null);
+      }, timeout);
+      port.onmessage = (e) => {
+        if (e && e.data && e.data.__autobot_port_ready) {
+          clearTimeout(timer);
+          hooksPort = port;
+          port.onmessage = onHooksMessage;
+          resolve(port);
+        }
+      };
+      try {
+        window.postMessage({ __autobot_port_offer: 1 }, "*", [channel.port2]);
+      } catch {
+        clearTimeout(timer);
+        hooksReady = null;
+        resolve(null);
+      }
+    });
+    return hooksReady;
+  }
+
+  async function requestFromMainWorld(kind, timeout = 1500) {
+    const port = await connectHooks();
+    if (!port) return null;
     return new Promise((resolve) => {
       const reqid = `r${Date.now()}${Math.random().toString(36).slice(2, 8)}`;
       const timer = setTimeout(() => {
@@ -869,10 +921,11 @@
         },
       });
       try {
-        window.postMessage({ __autobot_request: kind, __autobot_reqid: reqid }, "*");
+        port.postMessage({ __autobot_request: kind, __autobot_reqid: reqid });
       } catch {
         clearTimeout(timer);
         pending.delete(reqid);
+        hooksPort = null;
         resolve(null);
       }
     });

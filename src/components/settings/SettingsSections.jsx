@@ -990,7 +990,10 @@ export function DependenciesAndUpdaterSection({ setNotice, updateSettings = null
       const chosen = updateSettings && updateSettings.props && updateSettings.props.settings ? updateSettings.props.settings.updateChannel : '';
       const r = await api.updateCheck(chosen ? { channel: chosen === 'prerelease' ? 'prerelease' : 'stable' } : {});
       setUpd(r);
-      if (r && r.ok && r.updateAvailable) {
+      if (r && r.ok && r.storeManaged) {
+        // A Microsoft Store copy: the Store delivers updates, the in-app updater only says so.
+        setNotice && setNotice(r.message || 'Updates for this copy come from the Microsoft Store.');
+      } else if (r && r.ok && r.updateAvailable) {
         setNotice && setNotice(r.asset ? `Update available: Akron Code v${r.latestVersion}` : (r.message || `Akron Code v${r.latestVersion} has no build for this computer yet.`));
       }
     } finally {
@@ -1823,7 +1826,7 @@ export function EnvironmentsSection({ envState, refreshEnvState, onSwitchEnviron
         <div className={'env-prof-row' + (active.kind !== 'local' ? ' active' : '')}>
           <div className="env-prof-meta">
             <span className="env-prof-title">{active.label || 'This Computer'}</span>
-            <span className="env-prof-sub">Mode: {active.kind} · Workspace: {active.cwd || cwd || '~'} · Secrets: {envState?.secretStatus?.backend || 'safeStorage'}</span>
+            <span className="env-prof-sub">Mode: {active.kind} · Workspace: {active.cwd || cwd || '~'} · Secrets: {envState?.secretStatus?.backend || 'safeStorage'}{envState?.secretStatus?.encrypted === false ? ' (key stored beside the data)' : ''}</span>
           </div>
           <div className="env-prof-actions">
             {active.kind !== 'local' && (

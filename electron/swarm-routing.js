@@ -87,24 +87,33 @@ function fallbackList(roster, tier, { isUsable = null } = {}) {
 // The next model after `failedModel` in the tier's fallback list (wrapping),
 // never the failed model itself. An override wins when it names a roster row
 // (or any model at all: it is pinned onto the failed row's connection).
+// Only a usable row (not dead or cooling, per `isUsable`) and never the failed model: fallbackList
+// keeps unusable rows at the end, and the wrap-around reached them (hunt 53). An override that is
+// unusable, or the model that just failed, is not rebuilt on the failed connection: the fallback
+// list is used; null when nothing usable is left, so the caller can say so.
 function nextFallback(roster, tier, failedModel, { isUsable = null, override = null, base = null } = {}) {
   const list = fallbackList(roster, tier, { isUsable });
-  if (override) {
-    const hit = list.find((r) => lc(r.model) === lc(override));
-    if (hit) return { row: hit, reason: 'override' };
-    const seed = base || list[0];
-    if (seed) return { row: { ...seed, model: String(override), id: 'override:' + override }, reason: 'override' };
-  }
+  const usable = (r) => Boolean(r && r.model) && (typeof isUsable !== 'function' || Boolean(isUsable(r)));
   const failed = lc(failedModel);
-  const others = list.filter((r) => lc(r.model) !== failed);
-  if (!others.length) return null;
+  const ok = (r) => usable(r) && lc(r.model) !== failed;
+  if (override && lc(override) !== failed) {
+    const hit = list.find((r) => lc(r.model) === lc(override));
+    if (hit) {
+      if (ok(hit)) return { row: hit, reason: 'override' };
+    } else {
+      const seed = (base && usable(base) ? base : null) || list.find(ok) || null;
+      if (seed) return { row: { ...seed, model: String(override), id: 'override:' + override }, reason: 'override' };
+    }
+  }
+  const candidates = list.filter(ok);
+  if (!candidates.length) return null;
   const pos = list.findIndex((r) => lc(r.model) === failed);
-  if (pos < 0) return { row: others[0], reason: 'fallback' };
+  if (pos < 0) return { row: candidates[0], reason: 'fallback' };
   for (let step = 1; step <= list.length; step++) {
     const cand = list[(pos + step) % list.length];
-    if (cand && lc(cand.model) !== failed) return { row: cand, reason: 'fallback' };
+    if (ok(cand)) return { row: cand, reason: 'fallback' };
   }
-  return { row: others[0], reason: 'fallback' };
+  return { row: candidates[0], reason: 'fallback' };
 }
 
 function providerLabel(p) {

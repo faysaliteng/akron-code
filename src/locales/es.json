@@ -4415,5 +4415,7 @@
 "Loading React…":"Cargando React…",
 "Preview not available: React could not be loaded (":"Vista previa no disponible: no se pudo cargar React (",
 "Download and install":"Descargar e instalar",
-"Sign out the oldest computer":"Cerrar sesión en el ordenador más antiguo"
+"Sign out the oldest computer":"Cerrar sesión en el ordenador más antiguo",
+"(key stored beside the data)":"(la clave se guarda junto a los datos)",
+"Licence renewal pending":"Renovación de licencia pendiente"
 }

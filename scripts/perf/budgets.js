@@ -12,15 +12,25 @@ const MB = 1024 * 1024;
 const PROBE_TAG = 'PERF_PROBE_RESULT';
 const INSTALLER = /\.(dmg|zip|exe|AppImage|tar\.gz|deb|rpm|msi)$/;
 
-/** The budgets for one platform: defaults overlaid by platforms[platform].budgets, plus the run settings. */
-function resolveBudgets(cfg, platform = process.platform) {
+/**
+ * The budgets for one platform: defaults overlaid by platforms[platform].budgets, plus the run settings.
+ * With `ci: true` (a hosted CI runner) platforms[platform].ci.budgets is overlaid last, field by field, and
+ * each budget it touches is marked `ciRunner: true` so the report says the budget is the runner's, not the
+ * product's. Hunt 53: GitHub's macOS runners are shared virtual machines without a real GPU; they measured
+ * a 3.6-3.9 s cold start and 88 ms frames (19 Dec 2026) while the same build on the owner's Mac did
+ * 0.9-1.3 s and 18 ms, so the product budgets cannot be judged there as they are.
+ */
+function resolveBudgets(cfg, platform = process.platform, { ci = false } = {}) {
   const c = cfg && typeof cfg === 'object' ? cfg : {};
   const plat = (c.platforms && c.platforms[platform]) || {};
   const budgets = {};
   for (const [k, v] of Object.entries(c.defaults || {})) budgets[k] = { ...v };
   for (const [k, v] of Object.entries(plat.budgets || {})) budgets[k] = { ...(budgets[k] || {}), ...v };
+  const ciOverlay = ci && plat.ci && plat.ci.budgets ? plat.ci.budgets : null;
+  if (ciOverlay) for (const [k, v] of Object.entries(ciOverlay)) budgets[k] = { ...(budgets[k] || {}), ...v, ciRunner: true };
   return {
     platform,
+    ci: Boolean(ciOverlay),
     tolerancePct: Number.isFinite(Number(c.tolerancePct)) ? Number(c.tolerancePct) : 10,
     runs: Math.max(1, Number(plat.runs || c.runs) || 3),
     settleMs: Number(plat.settleMs || c.settleMs) || 1500,
@@ -32,8 +42,8 @@ function resolveBudgets(cfg, platform = process.platform) {
   };
 }
 
-function loadBudgets(file = BUDGETS_FILE, platform = process.platform) {
-  return resolveBudgets(JSON.parse(fs.readFileSync(file, 'utf8')), platform);
+function loadBudgets(file = BUDGETS_FILE, platform = process.platform, opts = {}) {
+  return resolveBudgets(JSON.parse(fs.readFileSync(file, 'utf8')), platform, opts);
 }
 
 /** The p-th percentile (0..100) of a list of numbers, nearest-rank; null for an empty list. */
@@ -120,6 +130,7 @@ function evaluate(metrics, resolved, { gpu = true } = {}) {
     const limit = Math.round(max * (1 + tol / 100) * 100) / 100;
     const value = m[name];
     const row = { name, value: value == null ? null : value, max, limit, unit: b.unit || '', status: 'pass', note: '' };
+    if (b.ciRunner) row.ciRunner = true;
     if (value == null || !Number.isFinite(Number(value))) {
       row.status = b.required ? 'fail' : 'skipped';
       row.note = (m[`${name}.why`] || 'not measured');
@@ -156,7 +167,8 @@ function formatResults(evaluation) {
   const mark = { pass: 'PASS', near: 'NEAR', warn: 'WARN', fail: 'FAIL', skipped: 'SKIP' };
   const lines = (evaluation && evaluation.results || []).map((r) => {
     const v = r.value == null ? '-' : `${r.value}${r.unit ? ' ' + r.unit : ''}`;
-    return `${mark[r.status] || r.status}  ${r.name.padEnd(26)} ${String(v).padStart(10)}  (budget ${r.max}${r.unit ? ' ' + r.unit : ''})${r.note ? '  ' + r.note : ''}`;
+    const budget = `(budget ${r.max}${r.unit ? ' ' + r.unit : ''}${r.ciRunner ? ', CI runner' : ''})`;
+    return `${mark[r.status] || r.status}  ${r.name.padEnd(26)} ${String(v).padStart(10)}  ${budget}${r.note ? '  ' + r.note : ''}`;
   });
   lines.push(evaluation && evaluation.ok ? 'perf budgets: OK' : 'perf budgets: FAILED');
   return lines.join('\n');

@@ -1675,7 +1675,8 @@ console.log("\n[desktop bridge default + toggle]");
   const optionsHtml = fs.readFileSync(path.join(ROOT, "options/options.html"), "utf8");
   check(
     "service worker connects the bridge only from the setting",
-    swSrc.includes("setEnabled(!!settings.desktopBridge)") && !/^connectLocalBridge\(\);/m.test(swSrc)
+    /setEnabled\(!!settings\.desktopBridge\)|const on = !!settings\.desktopBridge;[\s\S]{0,40}setEnabled\(on\)/.test(swSrc) &&
+      !/^connectLocalBridge\(\);/m.test(swSrc)
   );
   check(
     "settings page has the desktop bridge switch",
@@ -1828,6 +1829,14 @@ console.log("\n[parallel tabs]");
   };
   chrome.windows = {
     get: async () => ({ focused: true }),
+    // Hunt 53: createTabSomewhere picks a normal window first (getAll / getLastFocused) and falls back to
+    // windows.create; the mock used to have neither, so the open_tab checks crashed before they ran.
+    getAll: async () => [{ id: 1, type: "normal", focused: true, tabs: [] }],
+    getLastFocused: async () => ({ id: 1, type: "normal", focused: true }),
+    create: async (options) => {
+      const tab = await chrome.tabs.create({ url: options.url, active: !!options.focused, windowId: 2 });
+      return { id: 2, type: "normal", tabs: [tab] };
+    },
     update: async () => {
       windowFocus++;
     },

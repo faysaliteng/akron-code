@@ -7,6 +7,12 @@ import { inviteFromLink, redeemInvite } from './invite.js?v=94f633f1a3';
 const $ = (id) => document.getElementById(id);
 // An older Akron Code on the computer does not know a newer request (settings from the phone).
 const OLD_DESKTOP = 'Update Akron Code on your computer to do this from the phone.';
+// Hunt 53 (2): one limit for a message, shared with the computer (electron/phone-link.js PHONE_TEXT_MAX), which refuses a
+// longer one instead of cutting it silently at 20000 while the phone showed it all. The relay closes the socket (1009)
+// above 256 KiB; a sealed frame is held under the desktop's PHONE_FRAME_MAX so that never happens from here.
+export const MESSAGE_MAX = 20000;
+export const FRAME_MAX = 200 * 1024;
+export const TOO_LONG = `That message is too long to send (at most ${MESSAGE_MAX.toLocaleString('en')} characters). Shorten it, or send it in parts.`;
 
 // Akron Remote's icons (owner, 3 Dec 15:07: "in phone app all icons must be visible"). Drawn for
 // this app as simple 24 px line shapes in the text colour, so they show in light and dark themes.
@@ -70,7 +76,6 @@ const STORE = 'akron-remote-pairing';
 const NATIVE = (typeof window !== 'undefined' && window.AkronNative) || null;
 const storeGet = async () => { try { return NATIVE ? await NATIVE.store.get(STORE) : localStorage.getItem(STORE); } catch (_) { return null; } };
 const storeSet = async (v) => { try { if (NATIVE) await NATIVE.store.set(STORE, v); else localStorage.setItem(STORE, v); } catch (_) {} };
-const storeRemove = async () => { try { if (NATIVE) await NATIVE.store.remove(STORE); else localStorage.removeItem(STORE); } catch (_) {} };
 
 // Hunt 43: the replay guard's memory (the highest counter taken from each computer session) outlives the page, in
 // the same storage as the pairing, per pairing room. Without it a frame recorded before a reload passed again.
@@ -91,6 +96,7 @@ export function replayPersist(roomId, loaded, { native = NATIVE, local = (typeof
     const v = JSON.stringify({ room: roomId, sessions: pending }); pending = null;
     try { if (native) Promise.resolve(native.store.set(REPLAY_STORE, v)).catch(() => {}); else if (local) local.setItem(REPLAY_STORE, v); } catch (_) {}
   };
+  write.discard = () => { pending = null; if (timer) { clearTimeout(timer); timer = null; } }; // hunt 53 (5): nothing is written after Forget
   replayFlush = write;
   return {
     load: () => loaded,
@@ -128,7 +134,7 @@ async function pairingFromText(text) {
   }
 }
 const RELAY_PROTOCOL = 'akron-relay.v1';
-const state = { legacyAuth: false, headerFails: 0, pushOn: false, failed: 0, room: null, key: null, auth: null, ws: null, up: false, hostUp: false, nextId: 1, pending: new Map(), view: 'chats', convId: null, chats: [], live: null, retry: 1000, retryTimer: null, guard: null, locked: Boolean(NATIVE && NATIVE.unlock), deepUrl: '', perms: new Map(), asks: new Map() };
+const state = { stableTimer: null, wantChat: null, pushOn: false, failed: 0, room: null, key: null, auth: null, ws: null, up: false, hostUp: false, nextId: 1, pending: new Map(), view: 'chats', convId: null, chats: [], live: null, retry: 1000, retryTimer: null, guard: null, locked: Boolean(NATIVE && NATIVE.unlock), deepUrl: '', perms: new Map(), asks: new Map() };
 
 // ---------- pairing ----------
 async function storedPairing() {
@@ -192,19 +198,40 @@ function setDot() {
   $('sub').textContent = !state.up ? 'Connecting…' : state.hostUp ? (state.host ? `Connected to ${state.host}` : 'Connected') : 'Your computer is offline or Akron is closed';
 }
 
+// Hunt 53 (1): the retry delay went back to 1 s the moment a socket opened, so one the relay closes right after it opens
+// (1009 oversize, 4008 rate limit) reconnected every second for ever, running pushRegister and onHostUp each time. As on
+// the desktop (hunt 43), the delay is reset only once a socket has stayed open STABLE_MS; otherwise it keeps doubling to
+// RETRY_MAX, and the relay's rate limit gets at least RATE_LIMIT_WAIT.
+export const RETRY_MIN = 1000, RETRY_MAX = 30000, STABLE_MS = 30000, RATE_LIMIT_WAIT = 5000;
+/** After a close with `code`: the { delay } before the next connect and the { retry } that follows it. */
+export function retryAfterClose(retry, code) {
+  let delay = Math.min(RETRY_MAX, Math.max(RETRY_MIN, Number(retry) || RETRY_MIN));
+  if (code === 4008) delay = Math.max(delay, RATE_LIMIT_WAIT);
+  return { delay, retry: Math.min(RETRY_MAX, delay * 2) };
+}
+/** What a request still waiting hears when the socket closes with `code`. */
+export function closeReason(code) {
+  if (code === 1009) return TOO_LONG;
+  if (code === 4008) return 'Too many messages at once. Wait a moment, then try again.';
+  return 'The connection dropped before your computer answered. Try again.';
+}
+/** Hunt 53 (7): requests still waiting fail at once when the socket closes, not after the 20 s timer. */
+function failPending(why) {
+  for (const p of state.pending.values()) { clearTimeout(p.t); p.reject(new Error(why)); }
+  state.pending.clear();
+}
+
 function connect() {
   state.retryTimer = null;
   if (!state.room || !state.key) return;
   if (state.ws && state.ws.readyState <= 1) return; // already open or opening: a late retry timer must not open a second socket
   const base = relayBase();
-  // Hunt 43: the auth goes in the Sec-WebSocket-Protocol header, out of URLs that proxies and the CDN may log. The
-  // app (its page can be newer than the relay it talks to) falls back to ?auth= after two refused tries.
-  const legacy = state.legacyAuth === true;
-  const ws = legacy
-    ? new WebSocket(`${base}/v1/relay?room=${state.room.roomId}&role=phone&auth=${state.auth}`)
-    : new WebSocket(`${base}/v1/relay?room=${state.room.roomId}&role=phone`, [RELAY_PROTOCOL, `auth.${state.auth}`]);
+  // Hunt 43: the auth goes in the Sec-WebSocket-Protocol header, out of URLs that proxies and the CDN may log.
+  // Hunt 53 (3): never in the URL. The app's fallback to ?auth= after two failed opens fired whenever the computer was
+  // merely offline (a WebSocket cannot tell a 404 from a refused header), and the relay has taken the header since hunt 43.
+  const ws = new WebSocket(`${base}/v1/relay?room=${state.room.roomId}&role=phone`, [RELAY_PROTOCOL, `auth.${state.auth}`]);
   state.ws = ws;
-  ws.onopen = () => { state.up = true; state.retry = 1000; state.failed = 0; state.headerFails = 0; setDot(); pushRegister(ws); };
+  ws.onopen = () => { state.up = true; state.failed = 0; setDot(); pushRegister(ws); clearTimeout(state.stableTimer); state.stableTimer = setTimeout(() => { state.stableTimer = null; if (state.ws === ws && state.up) state.retry = RETRY_MIN; }, STABLE_MS); };
   // Item 82 F45: each frame's opening was awaited on its own, so live events could be handled out of
   // order (text pieces swapped, a "✗" before its row). Frames are opened one after another.
   let openChain = Promise.resolve();
@@ -225,16 +252,17 @@ function connect() {
   ws.onclose = (e) => {
     if (state.ws !== ws) return; // a socket that was replaced (new pairing) must not touch the live state or retry
     const opened = state.up;
+    const code = e && e.code;
     state.up = false; state.hostUp = false; state.ws = null; setDot();
-    if (legacy && opened) state.legacyAuth = false; // try the header again next time
-    // Hunt 45: only the app falls back (its page can be newer than the relay it talks to). A browser cannot tell a
-    // relay without header support from a plain 404 (computer offline: no room yet) since the WebSocket API hides
-    // the status, and this page and the relay always deploy together, so it never sends ?auth= (Caddy logs URLs).
-    else if (!legacy && !opened && NATIVE && ++state.headerFails >= 2) { state.legacyAuth = true; state.headerFails = 0; }
+    clearTimeout(state.stableTimer); state.stableTimer = null;
+    failPending(closeReason(code));
+    if (code === 1009) state.sendTry = null; // that frame never reached the computer: the next Send is a new request, not a retry of it
     // The relay refuses a pairing that was replaced on the computer before the
     // socket opens, so repeated failures to connect get a hint.
     if (!opened && ++state.failed === 4) toast('Cannot reach your computer. If you made a new pairing there, scan the new code.');
-    clearTimeout(state.retryTimer); state.retryTimer = setTimeout(connect, state.retry); state.retry = Math.min(30000, state.retry * 2);
+    const next = retryAfterClose(state.retry, code);
+    state.retry = next.delay; // this wait (the back-off, or the rate limit's longer one), then the doubled one for the next
+    clearTimeout(state.retryTimer); state.retryTimer = setTimeout(connect, state.retry); state.retry = next.retry;
   };
   ws.onerror = () => {};
 }
@@ -279,12 +307,16 @@ function sendRid(scope, text, field = null) {
 }
 async function request(op, extra = {}) {
   if (!state.ws || !state.up) throw new Error('not connected');
+  if (op === 'send' && typeof extra.text === 'string' && extra.text.length > MESSAGE_MAX) throw new Error(TOO_LONG); // hunt 53 (2): the computer would refuse it
   const id = `${SESSION_ID}.${state.nextId++}`; // unique per page load: a replayed answer to an old request cannot resolve a new one
   const frame = await seal(state.key, { id, op, ...extra });
+  if (frame.length > FRAME_MAX) throw new Error(TOO_LONG); // the relay would close the socket (1009) instead of passing it on
+  const ws = state.ws; // hunt 53 (7): the socket may have closed while the frame was sealed (it threw a TypeError before)
+  if (!ws || !state.up || ws.readyState !== 1) throw new Error('not connected');
   return new Promise((resolve, reject) => {
     const t = setTimeout(() => { state.pending.delete(id); reject(new Error('Your computer did not answer')); }, 20000);
     state.pending.set(id, { resolve, reject, t });
-    state.ws.send(frame);
+    try { ws.send(frame); } catch (_) { clearTimeout(t); state.pending.delete(id); reject(new Error('not connected')); }
   });
 }
 
@@ -307,7 +339,8 @@ async function onHostUp() {
   await syncPending(); // hunt 46: approvals and questions asked while this phone was away
   let reopen = null; // item 82 F44: Reload on the update bar comes back to the chat that was open
   try { reopen = sessionStorage.getItem('akron-remote-reopen'); sessionStorage.removeItem('akron-remote-reopen'); } catch (_) {}
-  if (reopen) openChat(reopen);
+  if (state.wantChat && !state.locked) { const c = state.wantChat; state.wantChat = null; openChat(c); } // hunt 53 (6): the notification tapped before the page was ready
+  else if (reopen) openChat(reopen);
   else if (state.view === 'chat' && state.convId) openChat(state.convId);
   else if (state.view === 'settings') openSettings(state.setSection || null);
   else loadChats();
@@ -1117,6 +1150,7 @@ $('composer').onsubmit = async (ev) => {
   ev.preventDefault();
   const text = $('input').value.trim();
   if (!text || !state.convId) return;
+  if (text.length > MESSAGE_MAX) { toast(TOO_LONG); return; } // hunt 53 (2): refused here, with the counter saying by how much
   $('sendBtn').disabled = true;
   state.ownSend = { text, at: Date.now() }; // the computer's word that the turn started does not draw it twice
   try {
@@ -1127,11 +1161,25 @@ $('composer').onsubmit = async (ev) => {
     $('input').value = ''; autoGrow();
     setRunning(true); scrollDown();
   } catch (e) { toast(e.message); }
-  $('sendBtn').disabled = false;
+  $('sendBtn').disabled = showCount().over;
 };
 $('stopBtn').onclick = async () => { try { await request('stop', { convId: state.convId }); toast('Stopping…'); } catch (e) { toast(e.message); } };
 const autoGrow = () => { const i = $('input'); i.style.height = 'auto'; i.style.height = Math.min(140, i.scrollHeight) + 'px'; };
-$('input').addEventListener('input', autoGrow);
+// Hunt 53 (2): the composer's counter: from 90 % of MESSAGE_MAX it shows how much is typed; over it, by how much, and Send waits.
+export function composerCount(len, max = MESSAGE_MAX) {
+  const n = Number(len) || 0;
+  const over = n > max;
+  const fmt = (x) => x.toLocaleString('en');
+  return { over, text: over ? `${fmt(n - max)} over the ${fmt(max)}-character limit` : n >= max * 0.9 ? `${fmt(n)} / ${fmt(max)}` : '' };
+}
+function showCount() {
+  const c = composerCount($('input').value.length);
+  const el = $('count');
+  if (el) { el.textContent = c.text; el.hidden = !c.text; el.style.color = c.over ? 'var(--warn)' : ''; }
+  $('input').setAttribute('aria-invalid', c.over ? 'true' : 'false');
+  return c;
+}
+$('input').addEventListener('input', () => { autoGrow(); $('sendBtn').disabled = showCount().over; });
 // Hand test of item 82, 4 Dec 06:23: in a computer's browser, Enter only added a line, so the
 // message waited for a click on Send. With a keyboard and mouse Enter now sends and Shift+Enter
 // adds a line, as in the app; on a touch phone Return keeps adding a line (its keyboard has Send).
@@ -1150,8 +1198,15 @@ $('forget').onclick = () => {
   const unpush = NATIVE && NATIVE.pushToken && state.ws && state.ws.readyState === 1
     ? NATIVE.pushToken().then((p) => { if (p && p.token && state.ws) state.ws.send(JSON.stringify({ t: 'push-unregister', token: p.token })); }).catch(() => {})
     : Promise.resolve();
-  unpush.then(() => storeRemove()).then(() => location.reload());
+  unpush.then(() => forgetAll()).then(() => location.reload());
 };
+/** Hunt 53 (5): forgetting the computer removes all that belongs to it: the pairing, the replay guard's memory and the synced
+ *  chats' key and cache (the app's sync screen, native.js), which "Forget" left in storage before. */
+export async function forgetAll({ native = NATIVE, local = (typeof localStorage !== 'undefined' ? localStorage : null), sync = NATIVE && NATIVE.sync, discard = replayFlush.discard } = {}) {
+  if (typeof discard === 'function') discard();
+  for (const k of [STORE, REPLAY_STORE]) { try { if (native) await native.store.remove(k); else if (local) local.removeItem(k); } catch (_) {} }
+  if (sync && typeof sync.forget === 'function') { try { await sync.forget(); } catch (_) {} }
+}
 
 // ---------- page updates (item 82 F44) ----------
 // A page left open, or kept on the home screen, keeps the code it loaded, so it could not show
@@ -1261,8 +1316,19 @@ window.addEventListener('hashchange', () => {
   history.replaceState(null, '', location.pathname); // keep the secret out of history and screenshots
   pairWith(link);
 });
-// Notifications open the chat they are about.
-if (NATIVE) window.addEventListener('akron-open-chat', (ev) => { if (ev.detail && ev.detail.convId && state.key) openChat(ev.detail.convId); });
+// Notifications open the chat they are about. Hunt 53 (6): on a cold start the tap came before the unlock and the pairing
+// had the key, and the event fired once, so the app opened on the chat list. The chat is kept until the page can show it
+// (onHostUp, or the unlock), and one handed over before this page listened (native.js) is taken at start.
+function wantChat(convId) {
+  const id = String(convId || '');
+  if (!id) return;
+  if (state.key && state.hostUp && !state.locked) { state.wantChat = null; openChat(id); }
+  else state.wantChat = id;
+}
+if (NATIVE) {
+  window.addEventListener('akron-open-chat', (ev) => { if (ev.detail && ev.detail.convId) { NATIVE.pendingOpenChat = null; wantChat(ev.detail.convId); } });
+  if (NATIVE.pendingOpenChat) { const c = NATIVE.pendingOpenChat; NATIVE.pendingOpenChat = null; wantChat(c); }
+}
 
 // ---------- connect by signing in (item 82) ----------
 // The browser, signed in to the same Akron account as the computer, asks that computer for the
@@ -1427,7 +1493,7 @@ async function unlockGate() {
   if (!(NATIVE && NATIVE.unlock)) return;
   state.locked = true;
   for (;;) {
-    try { await NATIVE.unlock(); $('lock').hidden = true; document.body.classList.remove('locked'); state.locked = false; if (state.deepUrl) showPairConfirm(); return; }
+    try { await NATIVE.unlock(); $('lock').hidden = true; document.body.classList.remove('locked'); state.locked = false; if (state.deepUrl) showPairConfirm(); if (state.wantChat) wantChat(state.wantChat); return; }
     catch (_) {
       document.body.classList.add('locked'); $('lock').hidden = false;
       await new Promise((r) => { $('unlockBtn').onclick = r; });

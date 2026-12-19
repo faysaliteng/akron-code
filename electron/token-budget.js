@@ -3,24 +3,30 @@
  * Customizations Token Budget Analyzer (20,000-token cap with Global/Project
  * attribution and deterministic @path on-demand demotion).
  */
-const fs = require('fs');
 const path = require('path');
 
 const DEFAULT_CAP_TOKENS = 20000;
 
 const { estimateTokens: sharedEstimateTokens } = require('./token-estimate');
 
+// Hunt 53: content arrays go to the shared estimator as they are, so an image part counts its fixed
+// 1,500 tokens (stringified first, one screenshot's base64 counted as ~2.8M tokens here while
+// agent-loop counted 1,500, and the two disagreed about whether to compact).
 function estimateTokens(textOrObj) {
-  const s = typeof textOrObj === 'string' ? textOrObj : JSON.stringify(textOrObj || '');
-  if (!s) return 0;
-  return sharedEstimateTokens(s);
+  if (textOrObj == null || textOrObj === '') return 0;
+  return sharedEstimateTokens(textOrObj);
 }
 
+// Hunt 53: a rule file is read for its token estimate 1 MB at most; a bigger one is estimated from that
+// first megabyte in proportion to its size (it was read whole, however large).
+const MAX_RULE_READ_BYTES = 1024 * 1024;
 function readSafe(p) {
   try {
-    if (fs.existsSync(p) && fs.statSync(p).isFile()) return fs.readFileSync(p, 'utf8');
+    const r = require('./claudeconfig').readBytesCapped(p, MAX_RULE_READ_BYTES);
+    if (!r) return { text: '', size: 0, readBytes: 0, truncated: false };
+    return { text: r.data.toString('utf8'), size: r.size, readBytes: r.data.length, truncated: Boolean(r.truncated) };
   } catch (_) {}
-  return '';
+  return { text: '', size: 0, readBytes: 0, truncated: false };
 }
 
 function discoverRuleFiles(cwd, homeDir) {
@@ -43,15 +49,17 @@ function discoverRuleFiles(cwd, homeDir) {
       try { ok = require('./claudeconfig').projectFileAllowed(c.path, cwd); } catch (_) {}
       if (!ok) continue;
     }
-    const content = readSafe(c.path);
-    if (content) {
+    const read = readSafe(c.path);
+    if (read.text) {
+      let tokens = estimateTokens(read.text);
+      if (read.truncated && read.readBytes > 0) tokens = Math.ceil(tokens * (read.size / read.readBytes));
       found.push({
         id: `rule:${c.scope}:${c.name}`,
         name: c.name,
         scope: c.scope,
         kind: c.kind,
         path: c.path,
-        tokens: estimateTokens(content),
+        tokens,
         pinned: c.name === 'CLAUDE.md' || c.name === 'AKRON.md',
       });
     }

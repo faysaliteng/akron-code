@@ -82,10 +82,13 @@ function register({ ipcMain, electron, computer, computeruse, pendingComputerUse
         const secrets = p.secrets && typeof p.secrets === 'object' ? p.secrets : {};
         const missingSecret = plan.secretSteps.find((s) => !secrets[s.id]);
         if (missingSecret) return { ok: false, needsSecret: missingSecret.id, error: `Step ${missingSecret.index + 1} types a secret: fill it in before running.` };
-        if (!(await grant('computer_replay_desktop_skill'))) return { ok: false, error: 'Replay needs Computer Use full control. You did not allow it.' };
+        // Hunt 53 fix: `running` is taken before the approval card is awaited, so a second Run during the card is
+        // refused instead of a second replay clicking and typing on the desktop at the same time.
         const ac = new AbortController();
         running = ac;
         try {
+          if (!(await grant('computer_replay_desktop_skill'))) return { ok: false, error: 'Replay needs Computer Use full control. You did not allow it.' };
+          if (ac.signal.aborted) return { ok: false, error: 'The replay was stopped before it started.' };
           const r = await replayByName({ name: p.name, params: p.params || {} }, {
             computer,
             signal: ac.signal,

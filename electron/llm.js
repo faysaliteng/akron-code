@@ -707,7 +707,6 @@ async function chatCompletion(provider, messages, tools, onDelta, signal, maxTok
     err.endpoint = url;
     throw err;
   }
-  const ct = res.headers.get('content-type') || '';
   const headerModel = String(
     res.headers.get('x-freellm-model')
     || res.headers.get('x-routed-model')
@@ -716,13 +715,37 @@ async function chatCompletion(provider, messages, tools, onDelta, signal, maxTok
     || ''
   ).trim();
   const isRouterAliasName = (m) => /^(auto|fast|smart|fusion|default|free|akron-.*)$/i.test(String(m || '').trim());
-  if (!ct.includes('text/event-stream')) {
+  // Classify by the body, not the content-type header: a server that streams `data:` frames as
+  // text/plain (or with no content-type) went to res.json() and died with a SyntaxError that was not
+  // transient (hunt 53). `openStream` peeks the first real bytes and replays them.
+  // A response without a readable body stream (a proxy object, a runtime without web streams) is
+  // read whole, as before.
+  const opened = res.body && typeof res.body.getReader === 'function' ? await providertransport.openStream(res, signal) : null;
+  if (opened && opened.empty) {
+    detachResAbort(res);
+    const err = new Error('LLM 502: the provider returned an empty reply (no body)');
+    err.status = 502;
+    err.transient = true;
+    throw err;
+  }
+  if (!opened || !opened.isSse) {
     // Non-streaming JSON response (some gateways/proxies ignore `stream:true`).
     // Replay the text as one delta so the UI still shows the reply instead of
     // committing an empty message at the end of the run.
     let data;
     try {
-      data = await res.json();
+      if (!opened) {
+        data = typeof res.json === 'function' ? await res.json() : JSON.parse(await res.text());
+      } else {
+        const text = await new Response(opened.stream).text();
+        try { data = JSON.parse(text); } catch (_) {
+          // A 200 whose body is neither SSE nor JSON is a gateway fault, not an answer.
+          const err = new Error('LLM 502: the provider returned an unreadable reply: ' + String(text || '').slice(0, 200));
+          err.status = 502;
+          err.transient = true;
+          throw err;
+        }
+      }
     } finally {
       detachResAbort(res);
     }
@@ -779,9 +802,10 @@ async function chatCompletion(provider, messages, tools, onDelta, signal, maxTok
   }
 
   // SSE streaming
-  const reader = res.body.getReader();
+  const reader = opened.stream.getReader();
   const decoder = new TextDecoder();
   let buf = '';
+  let doneSeen = false; // the [DONE] sentinel arrived
   const message = { role: 'assistant', content: '', tool_calls: [], model: headerModel || '' };
   const toolAcc = new Map();
   // Split inline <think>…</think> out of the visible reply (see makeThinkSplit).
@@ -793,6 +817,13 @@ async function chatCompletion(provider, messages, tools, onDelta, signal, maxTok
   // spinning forever (no error, no progress, composer locked). Watch for dead
   // air and treat it like the transient network fault it is.
   const STALL_MS = Number(process.env.HELIO_STREAM_STALL_MS) || 90000;
+  // Hunt 53: the stall timer used to restart on every chunk, pings and `: keep-alive` comments
+  // included, so a stream of pings alone hung forever. It now counts from the last chunk that
+  // carried data, and an overall cap ends any stream that never finishes.
+  const STREAM_MAX_MS = Number(process.env.HELIO_STREAM_MAX_MS) || (30 * 60 * 1000);
+  const streamOpenedAt = Date.now();
+  let lastDataAt = streamOpenedAt;
+  const dataDecoder = new TextDecoder();
   let stallTimer = null;
   const readWithStallGuard = () => {
     if (signal && signal.aborted) {
@@ -801,7 +832,13 @@ async function chatCompletion(provider, messages, tools, onDelta, signal, maxTok
     }
     let onSigAbort = null;
     const stallPromise = new Promise((_, reject) => {
-      stallTimer = setTimeout(() => reject(Object.assign(new Error(`LLM stream stalled: no data for ${STALL_MS / 1000}s`), { transient: true })), STALL_MS);
+      const now = Date.now();
+      const stallLeft = Math.max(1, STALL_MS - (now - lastDataAt));
+      const totalLeft = Math.max(1, STREAM_MAX_MS - (now - streamOpenedAt));
+      const err = totalLeft < stallLeft
+        ? Object.assign(new Error(`LLM stream ran for ${Math.round(STREAM_MAX_MS / 60000)} min without finishing`), { transient: true, isTimeout: true })
+        : Object.assign(new Error(`LLM stream stalled: no data for ${STALL_MS / 1000}s`), { transient: true });
+      stallTimer = setTimeout(() => reject(err), Math.min(stallLeft, totalLeft));
       if (stallTimer && typeof stallTimer.unref === 'function') stallTimer.unref();
     });
     const abortPromise = signal ? new Promise((_, reject) => {
@@ -812,7 +849,12 @@ async function chatCompletion(provider, messages, tools, onDelta, signal, maxTok
       signal.addEventListener('abort', onSigAbort, { once: true });
     }) : null;
     const races = abortPromise ? [reader.read(), stallPromise, abortPromise] : [reader.read(), stallPromise];
-    return Promise.race(races).finally(() => {
+    return Promise.race(races).then((r) => {
+      if (r && !r.done && r.value) {
+        try { if (providertransport.sseChunkCarriesData(dataDecoder.decode(r.value, { stream: true }))) lastDataAt = Date.now(); } catch (_) { lastDataAt = Date.now(); }
+      }
+      return r;
+    }).finally(() => {
       clearTimeout(stallTimer);
       if (signal && onSigAbort) {
         try { signal.removeEventListener('abort', onSigAbort); } catch (_) {}
@@ -862,7 +904,7 @@ async function chatCompletion(provider, messages, tools, onDelta, signal, maxTok
       buf = buf.slice(nl + 1);
       if (!line.startsWith('data:')) continue;
       const payload = line.slice(5).trim();
-      if (payload === '[DONE]') continue;
+      if (payload === '[DONE]') { doneSeen = true; continue; }
       let json;
       try { json = JSON.parse(payload); } catch { continue; }
       // Gateways report upstream failures mid-stream as an error event; that
@@ -995,6 +1037,17 @@ async function chatCompletion(provider, messages, tools, onDelta, signal, maxTok
     if (!message.tool_calls.length && !message.content) {
       throw Object.assign(new Error('LLM stream stalled mid-response'), { transient: true });
     }
+  }
+  // A clean EOF with neither a finish_reason nor [DONE] after part of a reply is a cut reply, as on
+  // the transport paths (incompleteStreamError): the text is kept for the next attempt to continue
+  // from, never committed as a finished answer (hunt 53).
+  if (!message.finish_reason && !doneSeen && !message.stalled
+      && (String(message.content || '').trim() || message.tool_calls.length)) {
+    const replyCut = require('./reply-cut');
+    try { reader.cancel().catch(() => {}); } catch (_) {}
+    throw replyCut.cutError(new Error('the stream ended without finish_reason'), {
+      startedAt: requestStartedAt, partialContent: message.content, label: replyCut.hostOf(provider) || 'The provider',
+    });
   }
   // Every call needs an id or its result cannot be paired (orphan → 400).
   message.tool_calls.forEach((c, i) => {
@@ -1603,6 +1656,7 @@ async function chatWithFailover(opts) {
       let release = gate.tryAcquire(p);
       if (!release) release = await gate.acquire(p, signal);
       let retrySame = false;
+      const attemptStartedAt = Date.now(); // reply-cut.js noteOk: a reply that ran well past a remembered limit
       try {
         // A model can advertise a window this account cannot actually use
         // (Anthropic serves Sonnet 4.x at 1M only with an entitled beta).
@@ -1675,6 +1729,8 @@ async function chatWithFailover(opts) {
         }
         gate.ok(p);
         try { require('./limit-ledger').clear(p); } catch (_) {}
+        // Hunt 53: a finished reply that ran well past a remembered cut-off limit is evidence the limit is gone.
+        if (p && p.baseURL && !cliRunner.isCliProvider(p)) { try { require('./reply-cut').noteOk(p, Date.now() - attemptStartedAt); } catch (_) {} }
         if (n > 1 && typeof opts.setIndex === 'function') opts.setIndex(i);
         if (out && typeof out === 'object') {
           const isAlias = (m) => /^(auto|fast|smart|fusion|default|free|akron-.*)$/i.test(String(m || '').trim());
@@ -1976,6 +2032,9 @@ function chunkText(text, max) {
 async function runAgent(opts) {
   const tinyData = require('./tiny-dataset');
   if (!opts || !opts.tinyRecord || opts._chunked || Number(opts.depth) > 0 || !tinyData.collecting()) return runAgentInner(opts);
+  // Hunt 53: a chat on a model served on this computer (Ollama, LM Studio, localhost) is never recorded,
+  // so its prompts can never be shared either (akron-tiny.isLocalChat, the same test the Tiny paths use).
+  if (tinyData.isLocalChat(opts.provider)) return runAgentInner(opts);
   let rec = null;
   try {
     const users = (opts.messages || []).filter((m) => m && m.role === 'user');

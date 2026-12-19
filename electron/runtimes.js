@@ -768,12 +768,33 @@ function parseVersion(text) {
   return m ? m[0] : '';
 }
 
-/** Compare dotted versions numerically ("2.1.332" > "2.1.154"); unknown sorts lowest. */
+/** "1.2.3-rc.1 (Claude Code)" → { nums: ['1','2','3'], pre: ['rc','1'] }; build metadata (+sha) is ignored. */
+function splitVersion(v) {
+  const m = /(\d+(?:\.\d+)*)(?:-([0-9A-Za-z.-]+))?/.exec(String(v || '').replace(/\+[0-9A-Za-z.-]*/g, ''));
+  return { nums: m ? m[1].split('.') : [], pre: m && m[2] ? m[2].split('.').filter(Boolean) : [] };
+}
+
+/**
+ * Compare dotted versions numerically ("2.1.332" > "2.1.154", "1.10.0" > "1.9.9"); unknown sorts lowest.
+ * Semver prerelease rule (hunt 53): on the same numeric core a prerelease is OLDER than the release
+ * (1.2.3-rc.1 < 1.2.3), and two prereleases compare identifier by identifier (numbers numerically and below
+ * words, words in ASCII order, the shorter list first). The old digit-run compare read 1.2.3-rc.1 as
+ * [1,2,3,1] > [1,2,3], so an installed prerelease never updated to its stable.
+ */
 function compareVersions(a, b) {
-  const pa = String(a || '').match(/\d+/g) || [];
-  const pb = String(b || '').match(/\d+/g) || [];
-  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-    const x = Number(pa[i] || 0); const y = Number(pb[i] || 0);
+  const pa = splitVersion(a); const pb = splitVersion(b);
+  for (let i = 0; i < Math.max(pa.nums.length, pb.nums.length); i++) {
+    const x = Number(pa.nums[i] || 0); const y = Number(pb.nums[i] || 0);
+    if (x !== y) return x > y ? 1 : -1;
+  }
+  if (!pa.pre.length || !pb.pre.length) return pa.pre.length ? -1 : (pb.pre.length ? 1 : 0);
+  for (let i = 0; i < Math.max(pa.pre.length, pb.pre.length); i++) {
+    const x = pa.pre[i]; const y = pb.pre[i];
+    if (x === undefined) return -1;
+    if (y === undefined) return 1;
+    const xn = /^\d+$/.test(x); const yn = /^\d+$/.test(y);
+    if (xn && yn) { if (Number(x) !== Number(y)) return Number(x) > Number(y) ? 1 : -1; continue; }
+    if (xn !== yn) return xn ? -1 : 1;
     if (x !== y) return x > y ? 1 : -1;
   }
   return 0;
@@ -923,6 +944,8 @@ function createFetchKit(o) {
   const emit = (o && typeof o.emit === 'function') ? o.emit : () => {};
   const minArtifact = o && Number.isFinite(o.minArtifact) ? Number(o.minArtifact) : MIN_ARTIFACT;
   const MAX_ARTIFACT = o && Number.isFinite(o.maxArtifact) ? Number(o.maxArtifact) : MAX_ARTIFACT_DEFAULT;
+  // Only the test suite injects a write stream (a disk that fails mid-download); production writes with fs.
+  const createWriteStream = o && typeof o.createWriteStream === 'function' ? o.createWriteStream : (f, wo) => fs.createWriteStream(f, wo);
   const platform = (o && o.platform) || process.platform;
 
   async function json(url) {
@@ -1008,9 +1031,25 @@ function createFetchKit(o) {
     let lastPct = -1;
 
     const stream = typeof body.getReader === 'function' ? Readable.fromWeb(body) : body;
-    const out = fs.createWriteStream(destFile, { mode: 0o644 });
+    const out = createWriteStream(destFile, { mode: 0o644 });
+    // Hunt 53: the disk can fail at any byte of the download (ENOSPC, EACCES, an antivirus lock). The stream's
+    // 'error' listener used to be attached only after the loop, so a mid-download failure was an unhandled
+    // 'error' in the main process, or the loop waited forever on 'drain' (a destroyed stream never drains)
+    // and `busy` kept a hung promise that every later install(id) returned. Listen from the first byte and
+    // let every wait race the failure.
+    let diskErr = null;
+    const diskFailed = new Promise((_, fail) => {
+      out.on('error', (e) => {
+        diskErr = diskErr || Object.assign(new Error('runtime: could not write the download to disk — ' + String((e && e.message) || e)), { code: e && e.code, cause: e });
+        fail(diskErr);
+      });
+      out.on('close', () => { if (!out.writableFinished) fail(diskErr || new Error('runtime: the download file closed before the download finished')); });
+    });
+    diskFailed.catch(() => { /* observed by the races below; never an unhandled rejection */ });
+    const diskFailedOr = (ev) => Promise.race([diskFailed, new Promise((done) => out.once(ev, done))]);
     try {
       for await (const chunk of stream) {
+        if (diskErr) throw diskErr;
         if (written + chunk.length > MAX_ARTIFACT) throw new Error('runtime: download exceeded the size cap');
         const buf = Buffer.from(chunk); // private copy - see note above
         hash.update(buf);
@@ -1024,17 +1063,15 @@ function createFetchKit(o) {
             emit({ id: expect.id, phase: 'download', pct, message: written + '/' + len + ' bytes' });
           }
         }
-        if (!out.write(buf)) await new Promise((done) => out.once('drain', done));
+        if (!out.write(buf)) await diskFailedOr('drain');
       }
-      await new Promise((done, fail) => {
-        out.once('error', fail);
-        out.once('finish', done);
-        out.end();
-      });
+      if (diskErr) throw diskErr;
+      out.end();
+      await diskFailedOr('finish');
     } catch (err) {
       out.destroy();
       try { await fsp.unlink(destFile); } catch (_) { /* ignore */ }
-      throw err;
+      throw diskErr || err;
     }
 
     if (written < minArtifact) throw new Error('runtime: artifact is too small to be real (' + written + ' bytes)');
@@ -1162,7 +1199,10 @@ function createRuntimes(opts) {
     try { onEvent(d ? { label: d.label, from: installSourceOf(d.id), ...ev } : ev); } catch (_) { /* never let a listener break an install */ }
   }
 
-  const { json, text, sha256File, download, extractTgz, extractZip } = createFetchKit({ net, fetchImpl, emit, minArtifact, platform });
+  const { json, text, sha256File, download, extractTgz, extractZip } = createFetchKit({ net, fetchImpl, emit, minArtifact, platform, createWriteStream: o.createWriteStream });
+  // Hunt 53: a sha256 sidecar that does not answer (timeout, 404, offline) is fetched again with backoff; the
+  // delays are only shortened by the test suite.
+  const checksumRetryDelaysMs = Array.isArray(o.checksumRetryDelaysMs) ? o.checksumRetryDelaysMs : [500, 1500];
 
   const ctxNetFinal = { ...ctxNet, json, text };
 
@@ -1391,9 +1431,23 @@ function createRuntimes(opts) {
       const artifact = path.join(work, m.kind === 'tgz' ? 'artifact.tgz' : (m.kind === 'zip' ? 'artifact.zip' : 'artifact.bin'));
       const got = await download(m.url, artifact, { id, version });
       const integ = integrityOf(m.integrity, got.sri);
+      // Hunt 53: a sidecar fetch that failed (timeout, 404, offline) used to be swallowed; the install then
+      // failed the OS-signature check with "no pinned checksum", hiding the real cause. The sidecar is
+      // fetched again with backoff, the download is kept, and the final error names the checksum fetch.
+      let checksumFetchError = '';
       if (!integ.verified && m.sha256Url) {
         try {
-          const sumTxt = await text(m.sha256Url);
+          let sumTxt = '';
+          for (let attempt = 0; ; attempt++) {
+            try { sumTxt = await text(m.sha256Url); break; } catch (fetchErr) {
+              const cause = String((fetchErr && fetchErr.message) || fetchErr).replace(/^runtime: /, '');
+              if (attempt >= checksumRetryDelaysMs.length) {
+                throw Object.assign(new Error('runtime: could not fetch the checksum file: ' + cause), { code: 'CHECKSUM_FETCH', cause: fetchErr });
+              }
+              emit({ id, phase: 'verify', pct: 0, message: 'The checksum file did not answer (' + cause + '), trying again' });
+              await new Promise((r) => setTimeout(r, Number(checksumRetryDelaysMs[attempt]) || 0));
+            }
+          }
           let expectedHex = '';
           if (m.sha256AssetName) {
             for (const line of String(sumTxt || '').split(/\r?\n/)) {
@@ -1416,6 +1470,11 @@ function createRuntimes(opts) {
           }
         } catch (sumErr) {
           if (String(sumErr && sumErr.message).includes('integrity mismatch')) throw sumErr;
+          if (sumErr && sumErr.code === 'CHECKSUM_FETCH') {
+            checksumFetchError = String(sumErr.message).replace(/^runtime: /, '');
+            integ.reason = checksumFetchError;
+            emit({ id, phase: 'verify', pct: 0, message: checksumFetchError });
+          }
         }
       }
       // got.gcsMd5Verified (the server's own MD5 of the same response) is deliberately NOT a pass: whoever can swap
@@ -1447,7 +1506,8 @@ function createRuntimes(opts) {
           integ.verified = true;
           integ.reason = 'OS signature verified';
         } else if (!net.insecure) {
-          throw new Error('runtime: refusing to execute unverified ' + d.label + ' binary (no pinned checksum and ' + (sig.reason || 'no valid publisher signature') + ')');
+          // A checksum that exists but could not be fetched is never reported as "no pinned checksum".
+          throw new Error('runtime: refusing to execute unverified ' + d.label + ' binary (' + (checksumFetchError || 'no pinned checksum') + ' and ' + (sig.reason || 'no valid publisher signature') + ')');
         }
       }
 

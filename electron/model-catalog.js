@@ -303,12 +303,13 @@ function ruleContextWindowFor(model) {
  */
 function contextWindowFor(model, providerId, explicit) {
   const id = norm(model);
-  if (Number.isFinite(Number(explicit)) && Number(explicit) > 0) return Number(explicit);
   const pid = String(providerId || '');
-  // A demoted/session-pinned window wins over both the live catalog and RULES:
-  // it exists precisely because one of those made a claim that did not hold.
+  // A demoted/session-pinned window wins over the explicit window, the live catalog and RULES: it exists
+  // precisely because one of those made a claim that did not hold. Hunt 53: `explicit` used to return
+  // first, so a row with a saved contextWindow ignored the demotion and the "not entitled" notice never fired.
   const pinned = id ? overrides.get(pid + '::' + id) : null;
   if (Number.isFinite(pinned) && pinned > 0) return pinned;
+  if (Number.isFinite(Number(explicit)) && Number(explicit) > 0) return Number(explicit);
   if (providerId && live.has(String(providerId)) && id) {
     const table = live.get(String(providerId));
     const hit = table.get(id);

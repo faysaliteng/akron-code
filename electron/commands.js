@@ -38,16 +38,40 @@ function nameFromRel(baseDir, file) {
   return rel.split('/').filter(Boolean).join(':');
 }
 
+// The `allowed-tools` frontmatter value of a command or a skill (hunt 53: store.loadSkillInfo uses it too, so
+// both read the same forms): a YAML list, a `[Read, Grep]` flow list or a comma- / whitespace-separated string.
+// Returns the list of tool names (patterns like `Bash(git *)` kept whole), or null when the value is absent.
+function parseAllowedTools(value) {
+  if (value == null) return null;
+  const items = [];
+  const push = (v) => {
+    const t = String(v == null ? '' : v).trim().replace(/^["']|["']$/g, '').trim();
+    if (t && !items.includes(t)) items.push(t);
+  };
+  if (Array.isArray(value)) { value.forEach(push); return items; }
+  let str = String(value).trim();
+  if (!str) return [];
+  if (str.startsWith('[') && str.endsWith(']')) str = str.slice(1, -1);
+  // Split on commas (and on whitespace between bare names); a `Tool(args with spaces)` pattern stays whole.
+  let depth = 0;
+  let cur = '';
+  for (const ch of str) {
+    if (ch === '(') depth++;
+    else if (ch === ')') depth = Math.max(0, depth - 1);
+    if (depth === 0 && (ch === ',' || /\s/.test(ch))) { push(cur); cur = ''; continue; }
+    cur += ch;
+  }
+  push(cur);
+  return items;
+}
+
 function parseCommand(file, baseDir, source) {
   const text = cc.readText(file);
   if (text == null) return null;
   const { data, body } = cc.parseFrontmatter(text);
   const name = nameFromRel(baseDir, file);
   if (!name) return null;
-  const tools = Array.isArray(data['allowed-tools'])
-    ? data['allowed-tools']
-    : (typeof data['allowed-tools'] === 'string' && data['allowed-tools'].trim()
-      ? data['allowed-tools'].split(',').map((s) => s.trim()).filter(Boolean) : null);
+  const tools = parseAllowedTools(data['allowed-tools']);
   return {
     name,
     description: data.description || '',
@@ -278,44 +302,68 @@ function safeFile(p, cwd, source) {
 
 // Expand a command body into the prompt sent to the model.
 // `runBash` is an async (cmd) => stdout function; if omitted, `!`...`` is left as-is.
+// One argument as a single POSIX shell word: an argument inserted into a `!`…`` command can never add a
+// second command, a redirection or a substitution.
+function shellQuote(s) {
+  return "'" + String(s == null ? '' : s).replace(/'/g, `'"'"'`) + "'";
+}
+
+// $ARGUMENTS and $1..$9 in one piece of text. Function replacers only (hunt 53): with a string replacement
+// `$$5` became `$5`, and `$&` / `` $` `` in an argument injected the body's own text.
+function expandArgs(text, argString, args, quote) {
+  const all = String(argString || '');
+  const one = (n) => (args[Number(n) - 1] != null ? args[Number(n) - 1] : '');
+  // One pass, so an inserted argument ("$5") is never expanded again by the next replacement.
+  return String(text || '').replace(/\$ARGUMENTS\b|\$([1-9])\b/g, (_, n) => {
+    const v = n ? one(n) : all;
+    return quote ? shellQuote(v) : v;
+  });
+}
+
 async function expand(cmd, argString, { cwd = process.cwd(), runBash = null } = {}) {
   if (!cmd) return '';
   const args = splitArgs(argString);
-  let body = String(cmd.body || '');
+  const body = String(cmd.body || '');
 
-  // `!`command`` → stdout (do this before $ substitution so a file path in the
-  // command isn't rewritten).
-  if (/!`[^`]+`/.test(body)) {
-    const parts = [];
-    let last = 0;
-    const rx = /!`([^`]+)`/g;
-    let m;
-    while ((m = rx.exec(body))) {
-      parts.push(body.slice(last, m.index));
-      let out = '';
-      if (typeof runBash === 'function') {
-        try { out = String(await runBash(m[1]) || '').trimEnd(); } catch (e) { out = `[bash error: ${e.message}]`; }
-      } else {
-        out = '[' + m[1] + ']';
-      }
-      parts.push(out);
-      last = m.index + m[0].length;
+  // The body is cut into pieces: command text, which still gets `@path` and $ expansion, and opaque
+  // pieces (a command's output) that are inserted as they are. Hunt 53: `!` substitution used to run
+  // BEFORE $ARGUMENTS/$1 expansion, so ``!`git diff $ARGUMENTS` `` ran with an empty variable; the
+  // argument is now expanded first, shell-quoted, so it cannot inject a command either.
+  const pieces = []; // { text } | { opaque }
+  let last = 0;
+  const rx = /!`([^`]+)`/g;
+  let m;
+  while ((m = rx.exec(body))) {
+    pieces.push({ text: body.slice(last, m.index) });
+    const command = expandArgs(m[1], argString, args, true);
+    let out = '';
+    if (typeof runBash === 'function') {
+      try { out = String(await runBash(command) || '').trimEnd(); } catch (e) { out = `[bash error: ${e.message}]`; }
+    } else {
+      out = '[' + command + ']';
     }
-    parts.push(body.slice(last));
-    body = parts.join('');
+    pieces.push({ opaque: out });
+    last = m.index + m[0].length;
   }
+  pieces.push({ text: body.slice(last) });
 
-  // `@path` → file contents.
-  body = body.replace(/(^|\s)@([^\s@]+)/g, (full, pre, p) => {
-    const content = safeFile(p, cwd, cmd.source);
-    return content == null ? full : `${pre}${content}`;
-  });
-
-  // $ARGUMENTS and $1..$9.
-  body = body.replace(/\$ARGUMENTS\b/g, String(argString || ''));
-  body = body.replace(/\$([1-9])\b/g, (_, n) => args[Number(n) - 1] != null ? args[Number(n) - 1] : '');
-
-  return body;
+  return pieces.map((piece) => {
+    if (piece.opaque != null) return piece.opaque;
+    // `@path` → file contents (the file's own text is not expanded further).
+    const parts = [];
+    let at = 0;
+    const ax = /(^|\s)@([^\s@]+)/g;
+    let a;
+    while ((a = ax.exec(piece.text))) {
+      const content = safeFile(a[2], cwd, cmd.source);
+      if (content == null) continue;
+      parts.push(expandArgs(piece.text.slice(at, a.index) + a[1], argString, args, false));
+      parts.push(content);
+      at = a.index + a[0].length;
+    }
+    parts.push(expandArgs(piece.text.slice(at), argString, args, false));
+    return parts.join('');
+  }).join('');
 }
 
 // All built-in commands the GUI exposes, so the picker can merge filesystem
@@ -599,4 +647,5 @@ module.exports = {
   listForUi,
   listSlashActions,
   commandDirs,
+  parseAllowedTools,
 };

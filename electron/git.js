@@ -177,8 +177,12 @@ async function gitInfo(cwd) {
   const root = await findRoot(cwd);
   if (!root) return { isRepo: false, cwd };
 
-  const [branch, status, log, remote, aheadBehind] = await Promise.all([
-    run(['rev-parse', '--abbrev-ref', 'HEAD'], root),
+  // Hunt 53: `rev-parse --abbrev-ref HEAD` prints "HEAD" when detached (so the old "(detached)" fallback never
+  // ran) and fails on a repository with no commits (which then showed "(detached)"). symbolic-ref names the
+  // branch, unborn or not; when it fails HEAD is detached and the short sha says where.
+  const [symBranch, headSha, status, log, remote, aheadBehind] = await Promise.all([
+    run(['symbolic-ref', '-q', '--short', 'HEAD'], root),
+    run(['rev-parse', '--short', 'HEAD'], root),
     run(['status', '--porcelain=v1'], root),
     run(['log', '--oneline', '-8', '--decorate'], root),
     run(['remote', 'get-url', 'origin'], root),
@@ -211,11 +215,17 @@ async function gitInfo(cwd) {
     return m ? { hash: m[1], message: m[2] } : { hash: '', message: l };
   });
 
+  const detached = !symBranch;
+  const unborn = !!symBranch && !headSha;
+  const branch = symBranch || (headSha ? `(detached at ${headSha})` : '(detached)');
+
   return {
     isRepo: true,
     cwd,
     root,
-    branch: branch || '(detached)',
+    branch,
+    detached,
+    unborn,
     remote: scrubRemote(remote),
     statusLines: lines.slice(0, 200),
     counts: { modified, added, deleted, untracked },
@@ -368,6 +378,18 @@ function parseGitDiffOutput(diffText, root) {
   return files.filter((f) => !f.binary && (f.added > 0 || f.removed > 0 || f.lines.length > 0));
 }
 
+// Hunt 53: both gitChangedPaths twins read `-z` status through parsePorcelainZ. They used to test only the index
+// column for R/C, so a rename in the worktree column left its old-path token unconsumed and read as a record
+// (`slice(3)` of a path: a bogus "changed" file). A rename lists the new path and the old one (now gone).
+function changedFromPorcelainZ(root, raw) {
+  const changed = [];
+  for (const { dest, orig } of parsePorcelainZ(raw)) {
+    changed.push(path.join(root, dest));
+    if (orig && orig !== dest) changed.push(path.join(root, orig));
+  }
+  return changed;
+}
+
 // Item 96 F3: every path git sees as changed (tracked or untracked, any size or kind), so Review never shows a
 // file git calls unchanged from the tools' guess (an edit and its undo cancel out). Null outside a repository.
 function gitChangedPaths(cwd) {
@@ -380,15 +402,7 @@ function gitChangedPaths(cwd) {
   if (!root) return null;
   try {
     const raw = String(execFileSync('git', safeArgs(['status', '--porcelain', '-z', '--untracked-files=all'], root), { cwd: root, encoding: 'utf8', timeout: 6000, maxBuffer: 8 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] }));
-    const parts = raw.split('\0');
-    const changed = [];
-    for (let i = 0; i < parts.length; i++) {
-      const e = parts[i];
-      if (!e || e.length < 4) continue;
-      changed.push(path.join(root, e.slice(3)));
-      if (e[0] === 'R' || e[0] === 'C') i++; // a rename's old path follows
-    }
-    return { root, changed };
+    return { root, changed: changedFromPorcelainZ(root, raw) };
   } catch {
     return null;
   }
@@ -492,15 +506,7 @@ async function gitChangedPathsAsync(cwd, { exec = gitOut } = {}) {
   if (!root) return null;
   try {
     const raw = String(await exec(['status', '--porcelain', '-z', '--untracked-files=all'], { cwd: root, timeout: 6000 }));
-    const parts = raw.split('\0');
-    const changed = [];
-    for (let i = 0; i < parts.length; i++) {
-      const e = parts[i];
-      if (!e || e.length < 4) continue;
-      changed.push(path.join(root, e.slice(3)));
-      if (e[0] === 'R' || e[0] === 'C') i++;
-    }
-    return { root, changed };
+    return { root, changed: changedFromPorcelainZ(root, raw) };
   } catch { return null; }
 }
 
@@ -715,11 +721,13 @@ async function removeWorktree(cwd, targetDir, opts = {}) {
   if (!root) return { ok: false, error: 'Not inside a git repository.' };
   if (!targetDir) return { ok: false, error: 'Worktree path required.' };
   try {
-    const absTarget = path.resolve(String(targetDir));
+    // Hunt 53: one resolution for hooks and git. A relative path was resolved against process.cwd() for the
+    // teardown hooks but against the repository root by git (its cwd), so the two could name different folders.
+    const absTarget = path.resolve(root, String(targetDir));
     const hooks = (!opts || !opts.skipScripts) && fs.existsSync(absTarget)
       ? await runWorktreeHooks('teardown', absTarget, root)
       : { ran: [], source: '' };
-    await gitExec(['worktree', 'remove', '--force', String(targetDir)], { cwd: root, timeout: GIT_TIMEOUTS.checkout });
+    await gitExec(['worktree', 'remove', '--force', absTarget], { cwd: root, timeout: GIT_TIMEOUTS.checkout });
     return { ok: true, hooks, ...(await listWorktrees(root)) };
   } catch (e) {
     return { ok: false, error: String((e && e.stderr) || (e && e.message) || e) };
@@ -736,16 +744,20 @@ async function gitStatusDetailed(cwd) {
   const staged = [];
   const unstaged = [];
   const untracked = [];
-  for (const { xy, rel: relPath } of parsePorcelainZ(raw)) {
+  // Hunt 53: a rename is listed under its NEW path (`dest`); `rel` is the old name, which no longer exists, so
+  // Source Control showed a ghost file and unstage reset the old path, leaving the new one staged as an add.
+  // The old path travels as `from` so the UI can say "old -> new".
+  for (const { xy, dest: relPath, orig } of parsePorcelainZ(raw)) {
     const x = xy[0];
     const y = xy[1];
     const full = path.join(root, relPath);
+    const from = orig && orig !== relPath ? orig : undefined;
     if (x === '?' && y === '?') {
       untracked.push({ relPath, path: full, status: 'U' });
       continue;
     }
-    if (x !== ' ') staged.push({ relPath, path: full, status: x });
-    if (y !== ' ') unstaged.push({ relPath, path: full, status: y });
+    if (x !== ' ') staged.push(from ? { relPath, path: full, status: x, from } : { relPath, path: full, status: x });
+    if (y !== ' ') unstaged.push(from ? { relPath, path: full, status: y, from } : { relPath, path: full, status: y });
   }
   const info = await gitInfo(root);
   return {
@@ -775,7 +787,19 @@ async function stageFiles(cwd, relPaths) {
 async function unstageFiles(cwd, relPaths) {
   const root = await findRoot(cwd || process.cwd());
   if (!root) return { ok: false, error: 'Not a git repository' };
-  const files = Array.isArray(relPaths) && relPaths.length ? relPaths.map(String) : ['.'];
+  let files = Array.isArray(relPaths) && relPaths.length ? relPaths.map(String) : ['.'];
+  // Hunt 53: a staged rename is listed under its new path; resetting that path alone leaves the old one staged
+  // as a delete. Reset both ends so the rename is unstaged as a whole.
+  if (!(files.length === 1 && files[0] === '.')) {
+    try {
+      const raw = await gitExec(['status', '--porcelain=v1', '-z'], { cwd: root, timeout: GIT_TIMEOUTS.status });
+      const extra = [];
+      for (const { xy, dest, orig } of parsePorcelainZ(raw)) {
+        if ((xy[0] === 'R' || xy[0] === 'C') && orig && orig !== dest && files.includes(dest) && !files.includes(orig)) extra.push(orig);
+      }
+      if (extra.length) files = [...files, ...extra];
+    } catch (_) {}
+  }
   try {
     await gitExec(['--literal-pathspecs', 'reset', 'HEAD', '--', ...files], { cwd: root });
     return { ok: true, status: await gitStatusDetailed(root) };
@@ -916,16 +940,29 @@ async function listBranches(cwd) {
   const root = await findRoot(cwd || process.cwd());
   if (!root) return { ok: false, branches: [], current: '' };
   try {
-    const out = await gitExec(['branch', '--format=%(HEAD)|%(refname:short)'], { cwd: root });
+    // Hunt 53: `git branch --format` adds a "(HEAD detached at …)" pseudo-entry on a detached HEAD, which was
+    // offered as a branch (checkout failed), and "|" cut a branch name containing "|". for-each-ref over
+    // refs/heads lists real branches only; a tab can never be part of a ref name.
+    const out = await gitExec(['for-each-ref', '--format=%(HEAD)%09%(refname:short)', 'refs/heads'], { cwd: root });
     const branches = [];
     let current = '';
     for (const ln of out.split(/\r?\n/)) {
       if (!ln.trim()) continue;
-      const [head, name] = ln.split('|');
-      if (head && head.trim() === '*') current = name;
-      branches.push({ name, current: head && head.trim() === '*' });
+      const tab = ln.indexOf('\t');
+      if (tab < 0) continue;
+      const head = ln.slice(0, tab).trim();
+      const name = ln.slice(tab + 1);
+      if (!name) continue;
+      if (head === '*') current = name;
+      branches.push({ name, current: head === '*' });
     }
-    return { ok: true, branches, current };
+    let detached = false;
+    let sha = '';
+    if (!current) {
+      const sym = await run(['symbolic-ref', '-q', '--short', 'HEAD'], root);
+      if (!sym) { detached = true; sha = (await run(['rev-parse', '--short', 'HEAD'], root)) || ''; }
+    }
+    return detached ? { ok: true, branches, current, detached: true, sha } : { ok: true, branches, current };
   } catch (e) {
     return { ok: false, error: e.message || String(e), branches: [], current: '' };
   }

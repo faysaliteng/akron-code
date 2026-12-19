@@ -127,10 +127,13 @@ const pairFrom = (url) => { if (url && /#(?:r|i)=/.test(url)) window.dispatchEve
 App.addListener('appUrlOpen', (ev) => pairFrom(ev && ev.url)).catch(() => {});
 window.AkronNative.launchUrl = async () => { try { const r = await App.getLaunchUrl(); return (r && r.url) || ''; } catch (_) { return ''; } };
 
-// A tapped notification opens its chat.
+// A tapped notification opens its chat. Hunt 53: the chat is kept on AkronNative too, so a tap that arrives before the page
+// listens (a cold start) is taken when the page starts; the page clears it once it has it.
 LocalNotifications.addListener('localNotificationActionPerformed', (ev) => {
   const extra = ev && ev.notification && ev.notification.extra;
-  if (extra && extra.convId) window.dispatchEvent(new CustomEvent('akron-open-chat', { detail: { convId: extra.convId } }));
+  if (!(extra && extra.convId)) return;
+  window.AkronNative.pendingOpenChat = String(extra.convId);
+  window.dispatchEvent(new CustomEvent('akron-open-chat', { detail: { convId: extra.convId } }));
 }).catch(() => {});
 
 // Coming back to the app asks for Face ID / fingerprint again after five minutes away.
@@ -151,6 +154,8 @@ try {
 } catch (_) {}
 
 // Synced chats (encrypted session sync, read only): a menu entry and its screen, once the page is there.
-const startSync = () => { try { installSync({ native: window.AkronNative, CapacitorHttp }); } catch (e) { console.error('sync screen', e); } };
+// Hunt 53: the page's "Forget this computer" (remote.js forgetAll) also calls sync.forget(), so the group key, device token
+// and the synced chats' cache go with the pairing.
+const startSync = () => { try { window.AkronNative.sync = installSync({ native: window.AkronNative, CapacitorHttp }).sync; } catch (e) { console.error('sync screen', e); } };
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', startSync, { once: true });
 else startSync();

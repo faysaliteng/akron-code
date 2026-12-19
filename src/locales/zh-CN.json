@@ -4415,5 +4415,7 @@
 "Loading React…":"正在加载 React…",
 "Preview not available: React could not be loaded (":"无法预览：React 加载失败（",
 "Download and install":"下载并安装",
-"Sign out the oldest computer":"退出最早登录的电脑"
+"Sign out the oldest computer":"退出最早登录的电脑",
+"(key stored beside the data)":"(密钥与数据存放在一起)",
+"Licence renewal pending":"许可证续期待处理"
 }

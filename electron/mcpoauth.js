@@ -51,6 +51,25 @@ function isSecureEndpoint(url) {
 
 function randomState() { return b64url(crypto.randomBytes(16)); }
 
+/** Every character HTML could read as markup, escaped. Used for anything a provider (or a stray local page) sends us. */
+function escapeHtml(s) {
+  return String(s == null ? '' : s).replace(/[&<>"'`]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;', '`': '&#96;' }[c]));
+}
+
+/**
+ * RFC 9728 section 3.3: the `resource` in protected-resource metadata must name the resource it was fetched for.
+ * Accepted: the endpoint itself, or a resource identifier the endpoint lives under (same scheme, host and port;
+ * the endpoint path equal to or below the resource path). Anything else is metadata for another resource.
+ */
+function resourceMatches(endpointUrl, resource) {
+  let e; let r;
+  try { e = new URL(String(endpointUrl)); r = new URL(String(resource)); } catch (_) { return false; }
+  if (e.protocol !== r.protocol || e.hostname.toLowerCase() !== r.hostname.toLowerCase() || e.port !== r.port) return false;
+  const ep = e.pathname.replace(/\/+$/, '');
+  const rp = r.pathname.replace(/\/+$/, '');
+  return ep === rp || rp === '' || ep.startsWith(rp + '/');
+}
+
 function stripMarkup(s) {
   return String(s == null ? '' : s)
     .replace(/<[^>]*>/g, ' ')
@@ -365,8 +384,9 @@ async function refresh(p) {
 function resultPage(payload) {
   const bad = !!payload.error;
   const title = bad ? 'Sign-in did not complete' : 'Signed in to Akron Code';
+  // Escaped, not just tag-stripped: an unterminated `<img src=x onerror=` survived stripMarkup and ran (hunt 53).
   const line = bad
-    ? stripMarkup(payload.errorDescription || payload.error || 'The provider returned an error.')
+    ? escapeHtml(stripMarkup(payload.errorDescription || payload.error || 'The provider returned an error.'))
     : 'You can close this window and return to Akron Code.';
   const color = bad ? '#c0392b' : '#047857';
   return '<!doctype html><html><head><meta charset="utf-8"><title>' + title + '</title>' +
@@ -375,7 +395,7 @@ function resultPage(payload) {
     'align-items:center;justify-content:center}main{max-width:420px;padding:36px;text-align:center}' +
     '.dot{width:44px;height:44px;border-radius:50%;background:' + color + ';margin:0 auto 18px}' +
     'h1{font-size:18px;margin:0 0 8px;color:#0b3d2e}p{margin:0;color:#4f6b60}</style></head><body><main>' +
-    '<div class="dot"></div><h1>' + title + '</h1><p>' + line + '</p></main></body></html>';
+    '<div class="dot"></div><h1>' + escapeHtml(title) + '</h1><p>' + line + '</p></main></body></html>';
 }
 
 /**
@@ -391,8 +411,9 @@ function startLoopback(opts) {
     let timer = null;
     let closed = false;
     // Expected `state` (from opts.state, or loop.setState() once the caller has made one).
-    // While set, a request with a wrong or missing state (except a bare error) gets 400 and the listener keeps going,
-    // so a stray local page cannot cancel the sign-in. Unset keeps the old accept-first behaviour.
+    // While set, a request with a wrong or missing state gets 400 and the listener keeps going, so a stray local
+    // page (anything that can reach this port) cannot cancel or fail the sign-in; RFC 6749 (authorization response, error case) makes
+    // the provider echo the state on error responses too. Unset keeps the old accept-first behaviour.
     let expectedState = typeof o.state === 'string' && o.state ? o.state : null;
     const stop = () => {
       if (closed) return;
@@ -414,11 +435,9 @@ function startLoopback(opts) {
         error: u.searchParams.get('error'),
         errorDescription: u.searchParams.get('error_description'),
       };
-      // A callback that carries only an error (no code, no state) can only cancel the sign-in, never
-      // complete it, so it settles as failed instead of leaving the user waiting for the timeout.
-      // A code with a wrong or missing state, or an error with a different state, is still refused.
-      const cancelOnly = !!payload.error && !payload.code && !payload.state;
-      if (expectedState && payload.state !== expectedState && !cancelOnly) {
+      // Hunt 53 item 5: an error without the state is refused like any other wrong-state request. Any local
+      // process that found the port could otherwise end the sign-in with a 200 and a chosen error text.
+      if (expectedState && payload.state !== expectedState) {
         res.writeHead(400, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
         res.end('state mismatch');
         return;
@@ -566,19 +585,33 @@ async function authorize(opts) {
   const o = opts || {};
   if (!o.endpointUrl) throw new Error('this connector has no MCP endpoint to sign in to');
   if (!o.store) throw new Error('no secret store available for the sign-in');
+  // ensureAccessToken never attaches a token to such an endpoint, so a "successful" sign-in here would be a
+  // token stored for nothing while the UI said authorized (hunt 53, item 6). Refuse up front instead.
+  if (!isSecureEndpoint(o.endpointUrl)) {
+    const err = new Error('this connector uses a plain http address; sign-in needs https (http is allowed only for localhost while developing)');
+    err.oauthError = 'insecure_endpoint';
+    throw err;
+  }
 
   const loopState = randomState();
   const loop = await startLoopback({ timeoutMs: o.timeoutMs, state: loopState });
   try {
     // 1. Protected resource metadata (RFC 9728).
     let resource = null;
-    if (o.resourceMetadataUrl) {
+    // The hint comes from a WWW-Authenticate header the server sent: only an https (or loopback) document
+    // is fetched, and only metadata that names this endpoint as its resource is believed (RFC 9728 3.3).
+    if (o.resourceMetadataUrl && isSecureEndpoint(o.resourceMetadataUrl)) {
       try {
         const r = await fetchJson(o.resourceMetadataUrl, { request: { headers: { accept: 'application/json' } } }, o.fetchImpl);
         if (r.ok && r.body) resource = { metadata: r.body, url: o.resourceMetadataUrl };
       } catch (_) {}
     }
     if (!resource) resource = await discoverProtectedResource(o.endpointUrl, o);
+    if (resource && resource.metadata && resource.metadata.resource != null && !resourceMatches(o.endpointUrl, resource.metadata.resource)) {
+      const err = new Error('this connector\'s sign-in metadata is for a different resource (' + stripMarkup(String(resource.metadata.resource)).slice(0, 120) + '), not ' + o.endpointUrl + '; the sign-in was not started');
+      err.oauthError = 'resource_mismatch';
+      throw err;
+    }
 
     // 2. Which authorization server, and which scopes.
     let issuer = null;
@@ -683,6 +716,17 @@ async function authorize(opts) {
   }
 }
 
+/**
+ * Would ensureAccessToken hand out a token for this endpoint from `rec`? False for an insecure endpoint
+ * (the token is never attached there), no access token, or an expired token with no way to refresh it.
+ * pluginAuthStatus reports this, not "a record exists" (hunt 53, item 6).
+ */
+function isUsableRecord(endpointUrl, rec) {
+  if (!rec || !rec.access_token || !isSecureEndpoint(endpointUrl)) return false;
+  if (!rec.expires_at || Date.now() < rec.expires_at - REFRESH_SKEW) return true;
+  return Boolean(rec.refresh_token && rec.token_endpoint && isSecureEndpoint(rec.token_endpoint));
+}
+
 /** Revoke a connector's stored token record (local sign-out). */
 function signOut(endpointUrl, store) {
   if (!store) return false;
@@ -748,6 +792,8 @@ module.exports = {
   parseWwwAuthenticate,
   isAuthChallenge,
   stripMarkup,
+  escapeHtml,
+  resourceMatches,
   unwrapMessage,
   // discovery
   resourceMetadataUrls,
@@ -770,6 +816,7 @@ module.exports = {
   fetchFollow,
   isSecureEndpoint,
   readRecord,
+  isUsableRecord,
   ensureAccessToken,
   signOut,
   describeAuthError,

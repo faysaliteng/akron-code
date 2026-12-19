@@ -113,7 +113,10 @@ export function SideChatPane({ conv, provider }) {
           rows={2}
           placeholder="Ask about this session…"
           onChange={(e) => setQ(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); ask(); } }}
+          onKeyDown={(e) => {
+            if ((e.nativeEvent && e.nativeEvent.isComposing) || e.keyCode === 229) return; // hunt 53 item 3: an IME is composing, Enter picks a candidate
+            if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); ask(); }
+          }}
         />
         <button type="button" className="btn-mini primary" aria-label="Ask" title="Ask" disabled={busy || !q.trim()} onClick={ask}>
           <Icon name="ArrowUp" size={13} />

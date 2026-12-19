@@ -151,6 +151,10 @@ function globalAgentsPath() {
   return path.join(globalDir(), 'AGENTS.md');
 }
 
+function packRulesDir() {
+  return path.join(globalDir(), 'pack-rules');
+}
+
 function ensureDefaultGlobalAgentsMd() {
   try {
     const dir = globalDir();
@@ -192,10 +196,12 @@ function memoryFiles(cwd) {
     }
   };
   for (const name of GLOBAL_FILENAMES) pushIfReadable(path.join(globalDir(), name), 'user');
-  // Repo-pack rules the user explicitly enabled (Customizations → Featured packs).
+  // Repo-pack rules the user explicitly enabled (Customizations → Featured packs). Hunt 53: scope 'pack', not
+  // 'user': the text came from a cloned repository, so its @imports may only reach files inside the pack-rules
+  // folder itself (loadMemoryText applies the project-style root guard), never ~/.ssh or a key file.
   try {
-    const rulesDir = path.join(globalDir(), 'pack-rules');
-    for (const f of fs.readdirSync(rulesDir).filter((n) => /\.md$/i.test(n)).sort()) pushIfReadable(path.join(rulesDir, f), 'user');
+    const rulesDir = packRulesDir();
+    for (const f of fs.readdirSync(rulesDir).filter((n) => /\.md$/i.test(n)).sort()) pushIfReadable(path.join(rulesDir, f), 'pack');
   } catch (_) {}
   for (const name of GLOBAL_FILENAMES) pushIfReadable(path.join(claudeDir(), name), 'user');
   if (cwd) {
@@ -224,7 +230,10 @@ function loadMemoryText(cwd, { header = true } = {}) {
     // a project's file (and its ancestors' files) may import only from inside the current project. Never decided
     // from where a link resolves to: a project AGENTS.md linked into ~/.autobot is still a project file.
     const own = scope === 'user';
-    const expanded = expandImports(raw, path.dirname(file), 0, seen, { bytes: 0 }, own || !root ? {} : { root });
+    let guard = {};
+    if (scope === 'pack') guard = { root: realOrResolved(packRulesDir()) };
+    else if (!own && root) guard = { root };
+    const expanded = expandImports(raw, path.dirname(file), 0, seen, { bytes: 0 }, guard);
     const body = expanded.trim();
     if (!body) continue;
     total += len(body);
@@ -348,6 +357,7 @@ module.exports = {
   saveAgentsMd,
   resetAgentsMd,
   memoryFiles,
+  packRulesDir,
   loadMemoryText,
   listMemory,
   expandImports,

@@ -26,12 +26,24 @@ const { pickBest, familyOf } = require('./google-model-resolver');
 
 const TTL_MS = 10 * 60 * 1000;
 const cache = new Map(); // probe key -> { at, res }
-// Last verdict per model id, so generation can skip models the check already proved unusable.
-const verdicts = new Map(); // model -> { at, status, detail }
+// Last verdict per model, so generation can skip models the check already proved unusable.
+// Hunt 53: a verdict belongs to one provider + key + model. `v.scope` (a chain candidate: backend,
+// baseURL, apiKey) narrows it: a 401 for model X on provider A says nothing about X on provider B
+// or on another key, and "Check all models" keeps one verdict per candidate instead of the last
+// one overwriting the rest. A verdict noted without a scope applies to the model on any provider.
+const verdicts = new Map(); // scope|model -> { at, status, detail }
 const BAD = new Set(['rejected', 'unavailable', 'retired', 'noquota']);
-function noteVerdict(model, v) { if (model && v) verdicts.set(String(model), { at: Date.now(), status: v.status, detail: v.detail || '' }); }
-
 const sha = (s) => crypto.createHash('sha256').update(String(s)).digest('hex').slice(0, 24);
+function scopeKey(scope) {
+  if (!scope || typeof scope !== 'object') return '';
+  const key = String(scope.apiKey || '').trim();
+  return [String(scope.backend || ''), rootOf(scope.baseURL || ''), key ? sha(key).slice(0, 10) : ''].join('|');
+}
+const verdictKey = (model, scope) => scopeKey(scope) + '#' + String(model || '');
+function noteVerdict(model, v) {
+  if (!model || !v) return;
+  verdicts.set(verdictKey(model, v.scope), { at: Date.now(), status: v.status, detail: v.detail || '' });
+}
 
 // ---- quota verdicts learned from real generations (persisted) ----
 const QUOTA_TTL_MS = 24 * 60 * 60 * 1000;
@@ -63,21 +75,30 @@ function quotaVerdict(model, apiKey) {
   if (q.keyHash && apiKey && q.keyHash !== sha(apiKey)) return null;
   return q;
 }
-function clearQuota(model) {
+function clearQuota(model, scope = null) {
   const q = loadQuota();
   if (q[String(model)]) { delete q[String(model)]; saveQuota(); }
-  const v = verdicts.get(String(model));
-  if (v && v.status === 'noquota') verdicts.delete(String(model));
+  for (const k of [verdictKey(model, scope), verdictKey(model, null)]) {
+    const v = verdicts.get(k);
+    if (v && v.status === 'noquota') verdicts.delete(k);
+  }
 }
 function quotaDetail(model) {
   const google = /gemini|imagen|veo|google/i.test(String(model));
   return 'The provider refused this model for quota on your key' + (google ? ' (Google gives free-tier keys little or no image/video quota; turn on billing in Google AI Studio)' : '') + '. Auto skips it; pick it again to retry.';
 }
 
-/** The verdict for a model if a check or a generation proved it unusable, else null. */
-function knownBad(model, apiKey) {
-  const v = verdicts.get(String(model || ''));
-  if (v && BAD.has(v.status) && v.status !== 'noquota' && Date.now() - v.at < 30 * 60 * 1000) return v;
+/**
+ * The verdict for a model if a check or a generation proved it unusable, else null. With `scope`
+ * (the chain candidate) only that provider + key's verdict counts, plus one noted without a scope.
+ * Only Auto's pick honours it: a model the user chose by name is always tried (media-gen.js).
+ */
+function knownBad(model, apiKey, scope = null) {
+  const keys = scope ? [verdictKey(model, scope), verdictKey(model, null)] : [verdictKey(model, null)];
+  for (const k of keys) {
+    const v = verdicts.get(k);
+    if (v && BAD.has(v.status) && v.status !== 'noquota' && Date.now() - v.at < 30 * 60 * 1000) return v;
+  }
   if (quotaVerdict(model, apiKey)) return { status: 'noquota', detail: quotaDetail(model) };
   return null;
 }
@@ -249,7 +270,7 @@ async function verifyCatalog({ catalog, imageChain, videoChain, fetchImpl = fetc
     const results = await Promise.all(cands.map((c) => verifyCandidate(c, fetchImpl).then((v) => {
       // Listing can't see quota: keep what a real generation learned for this key.
       if ((v.status === 'ok' || v.status === 'replaced') && quotaVerdict(c.model, c.apiKey)) v = { status: 'noquota', detail: quotaDetail(c.model) };
-      noteVerdict(c.model, v);
+      noteVerdict(c.model, { ...v, scope: c });
       return { c, v };
     })));
     return rows.map((row) => {
@@ -273,4 +294,4 @@ async function verifyCatalog({ catalog, imageChain, videoChain, fetchImpl = fetc
   return { ...catalog, imageModels, videoModels, verifiedAt: Date.now() };
 }
 
-module.exports = { verifyCatalog, verifyCandidate, rowMatches, knownBad, noteVerdict, isQuotaError, noteQuota, quotaVerdict, clearQuota, quotaDetail, _cache: cache, _verdicts: verdicts, _resetQuota: () => { quotaCache = null; } };
+module.exports = { verifyCatalog, verifyCandidate, rowMatches, knownBad, noteVerdict, verdictKey, isQuotaError, noteQuota, quotaVerdict, clearQuota, quotaDetail, _cache: cache, _verdicts: verdicts, _resetQuota: () => { quotaCache = null; } };

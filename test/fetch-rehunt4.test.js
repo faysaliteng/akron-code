@@ -76,21 +76,22 @@ test('idle timer after some bytes returns the partial body', async () => {
   } finally { await closeSrv(srv); }
 });
 
-test('OAuth loopback: a bare error settles the sign-in as failed; a code without state is still refused', async () => {
+test('OAuth loopback: an error without the state is refused (hunt 53); a code without state is still refused', async () => {
   const t0 = Date.now();
   const l1 = await oauth.startLoopback({ timeoutMs: 20000, state: 'good' });
   assert.equal((await fetch(l1.redirectUri + '?code=zzz')).status, 400);
   assert.equal((await fetch(l1.redirectUri + '?code=zzz&error=x')).status, 400);
   assert.equal((await fetch(l1.redirectUri + '?error=access_denied&state=evil')).status, 400);
+  // Hunt 53: a bare error used to settle the sign-in as failed, so any local process that found the port
+  // could cancel it. It is refused now and the flow stays open.
   const r = await fetch(l1.redirectUri + '?error=access_denied&error_description=nope');
-  assert.equal(r.status, 200);
+  assert.equal(r.status, 400);
+  // error with the matching state settles, with the description
+  const good = await fetch(l1.redirectUri + '?error=access_denied&error_description=nope&state=good');
+  assert.equal(good.status, 200);
   const got = await l1.wait();
   assert.equal(got.error, 'access_denied');
   assert.equal(got.errorDescription, 'nope');
   assert.equal(got.code, null);
   assert.ok(Date.now() - t0 < 5000);
-  // error with the matching state also settles
-  const l2 = await oauth.startLoopback({ timeoutMs: 20000, state: 'good' });
-  await fetch(l2.redirectUri + '?error=access_denied&state=good');
-  assert.equal((await l2.wait()).error, 'access_denied');
 });

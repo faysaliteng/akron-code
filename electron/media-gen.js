@@ -23,6 +23,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
+const net = require('net');
+const dns = require('dns');
 const { execFileSync, spawn } = require('child_process');
 const { PNG } = require('pngjs');
 const jpeg = require('jpeg-js');
@@ -202,12 +204,69 @@ function cacheMediaArtifact(filePath) {
   return out;
 }
 
+let nativeImageOverride = null; // tests: a stand-in for Electron's nativeImage
+function _setNativeImage(ni) { nativeImageOverride = ni || null; }
 function getElectronNativeImage() {
+  if (nativeImageOverride) return nativeImageOverride;
   try {
     const electron = require('electron');
     return (electron && electron.nativeImage) || null;
   } catch (_) {
     return null;
+  }
+}
+
+// Hunt 53: the media library used to inline every image (up to 4 MB each, 120+ rows: hundreds of MB
+// of base64 over IPC) and re-read every file on every call. A row now gets a small thumbnail: at
+// most THUMB_PX on the long edge and THUMB_MAX_BYTES, made once with nativeImage and cached on disk
+// under media-library/thumbs by path + mtime + size. Without nativeImage (or for an SVG) only a file
+// already under the cap is inlined. The renderer loads the full image from `fileUrl` (MediaDocCard).
+const THUMB_PX = 256;
+const THUMB_MAX_BYTES = 64 * 1024;
+const THUMB_KEEP = 600;
+function thumbDir() { return path.join(resolveLibraryDir(), 'thumbs'); }
+function previewMime(ext) { return ext === 'svg' ? 'image/svg+xml' : (ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg' : `image/${ext || 'png'}`); }
+function libraryPreview(file) {
+  try {
+    const st = fs.statSync(file);
+    if (!st.isFile() || st.size <= 0) return '';
+    const ext = path.extname(file).slice(1).toLowerCase() || 'png';
+    if (st.size <= THUMB_MAX_BYTES) return `data:${previewMime(ext)};base64,${fs.readFileSync(file).toString('base64')}`;
+    if (ext === 'svg') return '';
+    const dir = thumbDir();
+    const key = crypto.createHash('sha1').update(`${file}:${st.mtimeMs}:${st.size}`).digest('hex').slice(0, 20);
+    const thumb = path.join(dir, `${key}.png`);
+    if (fs.existsSync(thumb)) {
+      const t = fs.statSync(thumb); // a 0-byte file remembers "no thumbnail fits"
+      return t.size > 0 && t.size <= THUMB_MAX_BYTES ? `data:image/png;base64,${fs.readFileSync(thumb).toString('base64')}` : '';
+    }
+    const ni = getElectronNativeImage();
+    if (!ni || st.size > 48 * 1024 * 1024) return '';
+    const img = ni.createFromPath(file);
+    if (!img || img.isEmpty()) return '';
+    const { width, height } = img.getSize();
+    let buf = null;
+    for (const px of [THUMB_PX, 128, 64]) {
+      const scale = Math.min(1, px / Math.max(width, height, 1));
+      const small = scale < 1 ? img.resize({ width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)), quality: 'good' }) : img;
+      const candidate = small.toPNG();
+      if (candidate && candidate.length > 0 && candidate.length <= THUMB_MAX_BYTES) { buf = candidate; break; }
+    }
+    fs.mkdirSync(dir, { recursive: true });
+    try {
+      const names = fs.readdirSync(dir).filter((n) => n.endsWith('.png'));
+      if (names.length >= THUMB_KEEP) {
+        names.map((n) => { try { return { n, t: fs.statSync(path.join(dir, n)).mtimeMs }; } catch (_) { return { n, t: 0 }; } })
+          .sort((a, b) => a.t - b.t).slice(0, names.length - THUMB_KEEP + 50)
+          .forEach((x) => { try { fs.unlinkSync(path.join(dir, x.n)); } catch (_) {} });
+      }
+    } catch (_) {}
+    const tmp = `${thumb}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, buf || Buffer.alloc(0));
+    fs.renameSync(tmp, thumb);
+    return buf ? `data:image/png;base64,${buf.toString('base64')}` : '';
+  } catch (_) {
+    return '';
   }
 }
 
@@ -250,8 +309,16 @@ function writeLibraryIndex(items) {
     const keptCaches = new Set(kept.map((x) => x && x.cachePath).filter(Boolean));
     // rows pushed out by the cap take their stored copies with them
     for (const x of all.slice(300)) { if (x && x.cachePath && !keptCaches.has(x.cachePath)) unlinkOwnedMediaCopy(x.cachePath); }
-    fs.writeFileSync(indexPath, JSON.stringify(kept, null, 2), 'utf8');
+    // Hunt 53: written atomically (temp file + rename): a crash mid-write cannot empty the index.
+    const tmp = `${indexPath}.${process.pid}.${crypto.randomBytes(3).toString('hex')}.tmp`;
+    try { fs.writeFileSync(tmp, JSON.stringify(kept, null, 2), 'utf8'); fs.renameSync(tmp, indexPath); } catch (e) { try { fs.unlinkSync(tmp); } catch (_) {} throw e; }
   } catch (_) {}
+}
+// Hunt 53: the index is read, changed and written under a lock file (model-quality.withFileLock), so
+// two windows or processes recording at the same moment never drop each other's rows.
+function withLibraryLock(fn) {
+  const indexPath = path.join(resolveLibraryDir(), 'index.json');
+  try { return require('./model-quality').withFileLock(indexPath, fn); } catch (_) { return fn(); }
 }
 
 function isTransientTestPath(p) {
@@ -300,10 +367,20 @@ function recordMediaLibraryItem(item = {}) {
       cwd: item.cwd || '',
       createdAt: item.createdAt || Date.now(),
     };
-    const list = readLibraryIndex().filter((x) => x && x.path !== entry.path);
-    list.unshift(entry);
-    writeLibraryIndex(list);
-    return entry;
+    return withLibraryLock(() => {
+      // Hunt 53: an older row for the same file is replaced, and its stored copy goes with it
+      // (before, the copy stayed in media-cache for ever).
+      const replaced = [];
+      const list = readLibraryIndex().filter((x) => {
+        if (!x) return false;
+        if (x.path === entry.path) { replaced.push(x); return false; }
+        return true;
+      });
+      list.unshift(entry);
+      writeLibraryIndex(list);
+      for (const x of replaced) if (x.cachePath && x.cachePath !== entry.cachePath) unlinkOwnedMediaCopy(x.cachePath);
+      return entry;
+    });
   } catch (_) {
     return null;
   }
@@ -351,17 +428,7 @@ function listMediaLibrary({ cwd = '', kind = 'all', limit = 120 } = {}) {
     cleaned.push(item);
     if (kind !== 'all' && item.kind !== kind) continue;
     const resolvedFile = diskExists ? item.path : item.cachePath;
-    let previewDataUrl = '';
-    if (item.kind === 'image') {
-      try {
-        const ext = path.extname(resolvedFile).slice(1).toLowerCase() || 'png';
-        const st = fs.statSync(resolvedFile);
-        if (st.size > 0 && st.size <= 4 * 1024 * 1024) {
-          const mime = ext === 'svg' ? 'image/svg+xml' : (ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg' : `image/${ext}`);
-          previewDataUrl = `data:${mime};base64,${fs.readFileSync(resolvedFile).toString('base64')}`;
-        }
-      } catch (_) {}
-    }
+    const previewDataUrl = item.kind === 'image' ? libraryPreview(resolvedFile) : '';
     out.push({
       ...item,
       inCurrentProject: !!(cwd && item.cwd && path.resolve(item.cwd) === path.resolve(cwd)),
@@ -380,14 +447,16 @@ function listMediaLibrary({ cwd = '', kind = 'all', limit = 120 } = {}) {
 }
 
 function deleteMediaLibraryItem({ id = '', path: targetPath = '' } = {}) {
-  const list = readLibraryIndex();
-  const next = list.filter((x) => {
-    const match = (id && x.id === id) || (targetPath && x.path === targetPath);
-    if (match) unlinkOwnedMediaCopy(x.cachePath);
-    return !match;
+  return withLibraryLock(() => {
+    const list = readLibraryIndex();
+    const next = list.filter((x) => {
+      const match = (id && x.id === id) || (targetPath && x.path === targetPath);
+      if (match) unlinkOwnedMediaCopy(x.cachePath);
+      return !match;
+    });
+    writeLibraryIndex(next);
+    return { ok: true, remaining: next.length };
   });
-  writeLibraryIndex(next);
-  return { ok: true, remaining: next.length };
 }
 
 function realOf(p) {
@@ -583,18 +652,55 @@ function paintProceduralRgba({ prompt, style, width, height, frameIdx = 0, total
   return { width, height, data: rgba };
 }
 
+// Hunt 53: SVG from a file or a provider is drawn, never run. Scripts, event handlers, foreign
+// objects, embedded documents, external references (href/src/url() to anything but a #fragment or an
+// inline data:image) and @import are removed before the markup is inlined into the render page.
+function sanitizeSvgForRender(svg) {
+  let s = String(svg || '');
+  s = s.replace(/<!DOCTYPE[^>[]*(\[[\s\S]*?\])?\s*>/gi, ''); // no entity definitions (expansion, external entities)
+  s = s.replace(/<!--[\s\S]*?-->/g, '');
+  s = s.replace(/<script\b[\s\S]*?<\/script\s*>/gi, '').replace(/<script\b[^>]*\/?>/gi, '');
+  s = s.replace(/<foreignObject\b[\s\S]*?<\/foreignObject\s*>/gi, '').replace(/<foreignObject\b[^>]*\/>/gi, '');
+  s = s.replace(/<(iframe|object|embed|audio|video|frame|base|link|meta|form|input|button|textarea|select)\b[\s\S]*?(?:<\/\1\s*>|\/>|>)/gi, '');
+  s = s.replace(/\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+  s = s.replace(/\s+(xlink:href|href|src|xlink:actuate|xlink:show|data|formaction|poster|ping)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi, (m, attr, a, b, c) => {
+    const v = String(a != null ? a : (b != null ? b : (c || ''))).replace(/[\u0000-\u0020]+/g, '').trim();
+    return /^(#|data:image\/(?!svg))/i.test(v) ? m : '';
+  });
+  s = s.replace(/url\(\s*(['"]?)(?!\1#|\1data:image\/(?!svg))[^)]*\)/gi, 'none');
+  s = s.replace(/@import\b[^;]*;?/gi, '');
+  s = s.replace(/expression\s*\(/gi, 'none(');
+  return s;
+}
+// The render page: nothing may load from anywhere; styles may be inline; images only inline data.
+const RENDER_CSP = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:";
+function wrapRenderHtml(bodyInner, bodyStyle = 'margin:0') {
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${RENDER_CSP}"></head><body style="${bodyStyle}">${bodyInner}</body></html>`;
+}
+// The hidden window that draws a page to pixels: sandboxed, isolated, JavaScript off (the content is
+// static markup), no Node, no plugins, and (renderHtmlWithElectron) no navigation or new windows.
+function renderWindowOptions(width, height) {
+  return {
+    width,
+    height,
+    show: false,
+    frame: false,
+    webPreferences: {
+      offscreen: true, sandbox: true, nodeIntegration: false, nodeIntegrationInWorker: false, nodeIntegrationInSubFrames: false,
+      contextIsolation: true, javascript: false, webSecurity: true, allowRunningInsecureContent: false, webviewTag: false,
+      plugins: false, navigateOnDragDrop: false, enableWebSQL: false, experimentalFeatures: false, images: true,
+    },
+  };
+}
 async function renderHtmlWithElectron(html, width, height) {
   try {
     const electron = require('electron');
     if (!electron || !electron.app || !electron.BrowserWindow || !electron.app.isReady()) return null;
-    const win = new electron.BrowserWindow({
-      width,
-      height,
-      show: false,
-      frame: false,
-      webPreferences: { offscreen: true, nodeIntegration: false, contextIsolation: true },
-    });
+    const win = new electron.BrowserWindow(renderWindowOptions(width, height));
     try {
+      const wc = win.webContents;
+      try { wc.setWindowOpenHandler(() => ({ action: 'deny' })); } catch (_) {}
+      try { wc.on('will-navigate', (e) => e.preventDefault()); wc.on('will-redirect', (e) => e.preventDefault()); wc.on('will-attach-webview', (e) => e.preventDefault()); } catch (_) {}
       await win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
       await new Promise((r) => setTimeout(r, 120));
       const img = await win.webContents.capturePage();
@@ -866,7 +972,7 @@ async function decodeBufferToRgba(buf, hintPath = '') {
   if (isSvg) {
     const svgText = buf.toString('utf8');
     const txtMatches = [...svgText.matchAll(/<text[^>]*>([\s\S]*?)<\/text>/gi)].map((m) => m[1].replace(/<[^>]+>/g, '').trim()).filter(Boolean);
-    const pngBuf = await renderHtmlWithElectron(`<!doctype html><html><body style="margin:0">${svgText}</body></html>`, 1024, 1024);
+    const pngBuf = await renderHtmlWithElectron(wrapRenderHtml(sanitizeSvgForRender(svgText), 'margin:0'), 1024, 1024);
     if (pngBuf) {
       const png = PNG.sync.read(trimPngToIend(pngBuf));
       return { width: png.width, height: png.height, data: png.data, rawTextMeta: txtMatches.join('\n') };
@@ -1210,13 +1316,13 @@ async function tryRemoteImageGenerate(candidate, { prompt, aspect_ratio, style, 
     // model of the same family this key can list, and retry once on a 404.
     let first;
     try { first = await resolveGoogleModel({ base, headers: authHeaders, wanted: candidate.model }); } catch (e) {
-      if (e && e.notOnKey) { try { require('./media-verify').noteVerdict(candidate.model, { status: 'unavailable', detail: e.message }); } catch (_) {} }
+      if (e && e.notOnKey) { try { require('./media-verify').noteVerdict(candidate.model, { status: 'unavailable', detail: e.message, scope: candidate }); } catch (_) {} }
       throw e;
     }
     try {
       return await callGoogle(first);
     } catch (e) {
-      if (/HTTP (401|403)/.test(String(e && e.message))) { try { require('./media-verify').noteVerdict(candidate.model, { status: 'rejected', detail: String(e.message).slice(0, 200) }); } catch (_) {} }
+      if (/HTTP (401|403)/.test(String(e && e.message))) { try { require('./media-verify').noteVerdict(candidate.model, { status: 'rejected', detail: String(e.message).slice(0, 200), scope: candidate }); } catch (_) {} }
       if (!isModelGone(e)) throw e;
       const alt = await resolveGoogleModel({ base, headers: authHeaders, wanted: candidate.model, force: true });
       if (alt && alt !== first) return await callGoogle(alt);
@@ -1240,11 +1346,7 @@ async function tryRemoteImageGenerate(candidate, { prompt, aspect_ratio, style, 
     if (imgUrl && imgUrl.startsWith('data:')) {
       return Buffer.from(imgUrl.split(',')[1] || '', 'base64');
     }
-    if (imgUrl) {
-      const dl = await fetch(imgUrl);
-      if (!dl.ok) throw new Error(await extractApiErrorMessage(dl, 'fal.ai image download'));
-      return Buffer.from(await dl.arrayBuffer());
-    }
+    if (imgUrl) return fetchMediaUrl(imgUrl, { baseURL: base, signal, label: 'fal.ai image download' });
     throw new Error(`fal.ai (${candidate.model}) returned no image URL`);
   }
   if (candidate.backend === 'replicate') {
@@ -1268,9 +1370,7 @@ async function tryRemoteImageGenerate(candidate, { prompt, aspect_ratio, style, 
     }
     const outUrl = Array.isArray(pred.output) ? pred.output[0] : pred.output;
     if (!outUrl || typeof outUrl !== 'string') throw new Error(`Replicate (${candidate.model}) returned no output URL`);
-    const dl = await fetch(outUrl);
-    if (!dl.ok) throw new Error(await extractApiErrorMessage(dl, 'Replicate image download'));
-    return Buffer.from(await dl.arrayBuffer());
+    return fetchMediaUrl(outUrl, { baseURL: base, signal, label: 'Replicate image download' });
   }
   if (['openai-images', 'xai-images', 'together-images', 'openrouter-images', 'fireworks-images', 'openai-compat'].includes(candidate.backend)) {
     const cred = await resolveCandidateCredential(candidate);
@@ -1293,11 +1393,7 @@ async function tryRemoteImageGenerate(candidate, { prompt, aspect_ratio, style, 
     const j = await res.json();
     const item = j && j.data && j.data[0];
     if (item && item.b64_json) return Buffer.from(item.b64_json, 'base64');
-    if (item && item.url) {
-      const dl = await fetch(item.url);
-      if (!dl.ok) throw new Error(await extractApiErrorMessage(dl, `${candidate.backend} image download`));
-      return Buffer.from(await dl.arrayBuffer());
-    }
+    if (item && item.url) return fetchMediaUrl(item.url, { baseURL: candidate.baseURL, signal, label: `${candidate.backend} image download` });
     throw new Error(`${candidate.backend} (${candidate.model}) returned neither b64_json nor url`);
   }
   return null;
@@ -1366,8 +1462,9 @@ async function generateImage(args = {}, ctx = {}) {
         // Skip a model a check or an earlier generation proved unusable, keeping its
         // reason. A model you picked yourself is retried once after a quota refusal
         // (billing may have been turned on since).
-        const bad = mv.knownBad(cand.model, cand.apiKey);
-        if (bad && !(explicitCloud && bad.status === 'noquota')) { lastErr = Object.assign(new Error(`${cand.model}: ${bad.detail || bad.status}`), { verdict: bad.status }); failures.push(`${cand.model}: ${String(bad.detail || bad.status).slice(0, 90)}`); continue; }
+        // Hunt 53: the verdict is this provider + key's own, and a model you picked by name is always tried.
+        const bad = mv.knownBad(cand.model, cand.apiKey, cand);
+        if (bad && !explicitCloud) { lastErr = Object.assign(new Error(`${cand.model}: ${bad.detail || bad.status}`), { verdict: bad.status }); failures.push(`${cand.model}: ${String(bad.detail || bad.status).slice(0, 90)}`); continue; }
         let imgAc = null;
         try {
           remoteBuf = cand.subscription
@@ -1376,7 +1473,7 @@ async function generateImage(args = {}, ctx = {}) {
           if (remoteBuf) {
             usedModel = cand.model;
             usedBackend = cand.backend;
-            if (bad) mv.clearQuota(cand.model);
+            if (bad) mv.clearQuota(cand.model, cand);
             break;
           }
         } catch (err) {
@@ -1386,10 +1483,10 @@ async function generateImage(args = {}, ctx = {}) {
           // request skips it for half an hour instead of waiting on it again.
           try {
             const m = String((err && err.message) || '');
-            if ((err && err.deadline) || /HTTP 404\b|HTTP 400\b[^]*invalid model|No model found|model not found/i.test(m)) require('./media-verify').noteVerdict(cand.model, { status: 'unavailable', detail: m.slice(0, 160) });
+            if ((err && err.deadline) || /HTTP 404\b|HTTP 400\b[^]*invalid model|No model found|model not found/i.test(m)) require('./media-verify').noteVerdict(cand.model, { status: 'unavailable', detail: m.slice(0, 160), scope: cand });
           } catch (_) {}
           if (mv.isQuotaError(err)) mv.noteQuota(cand.model, cand.apiKey, err.message);
-          if (/HTTP (401|403)\b/.test(String(err && err.message))) { try { require('./media-verify').noteVerdict(cand.model, { status: 'rejected', detail: String(err.message).slice(0, 200) }); } catch (_) {} }
+          if (/HTTP (401|403)\b/.test(String(err && err.message))) { try { require('./media-verify').noteVerdict(cand.model, { status: 'rejected', detail: String(err.message).slice(0, 200), scope: cand }); } catch (_) {} }
         }
       }
     }
@@ -1425,7 +1522,7 @@ async function generateImage(args = {}, ctx = {}) {
       usedModel = 'akron-svg-canvas-studio';
       usedBackend = 'offline-image-studio';
       const svg = buildArtboardSvg({ prompt: count > 1 ? `${prompt} #${i + 1}` : prompt, style: args.style, width: dims.width, height: dims.height });
-      const electronPng = await renderHtmlWithElectron(`<!doctype html><html><body style="margin:0;overflow:hidden">${svg}</body></html>`, dims.width, dims.height);
+      const electronPng = await renderHtmlWithElectron(wrapRenderHtml(svg, 'margin:0;overflow:hidden'), dims.width, dims.height);
       if (electronPng) {
         if (format === 'png') {
           fs.writeFileSync(outFile, electronPng);
@@ -1739,6 +1836,96 @@ const VIDEO_HD_DIMENSIONS = {
   '1:1': { width: 720, height: 720 },
 };
 
+// Hunt 53: a URL a provider hands back (an image or video to download) is fetched through one guard:
+// http(s) only; never a loopback, private, link-local, multicast or cloud-metadata address (by name
+// or by what the name resolves to) unless it is the provider's own configured host (a ComfyUI or
+// proxy on this computer); at most 3 redirects, each re-checked; and the body is streamed under a
+// byte cap instead of buffered whole. Before, these were bare fetch(url) + arrayBuffer().
+const MEDIA_DOWNLOAD_MAX_BYTES = 200 * 1024 * 1024;
+function isPrivateAddress(ip) {
+  const s = String(ip || '').trim().replace(/^\[|\]$/g, '');
+  const v = net.isIP(s);
+  if (v === 4) {
+    const p = s.split('.').map(Number);
+    if (p[0] === 0 || p[0] === 10 || p[0] === 127 || p[0] >= 224) return true;
+    if (p[0] === 169 && p[1] === 254) return true;
+    if (p[0] === 172 && p[1] >= 16 && p[1] <= 31) return true;
+    if (p[0] === 192 && p[1] === 168) return true;
+    if (p[0] === 100 && p[1] >= 64 && p[1] <= 127) return true; // carrier-grade NAT
+    return false;
+  }
+  if (v === 6) {
+    const l = s.toLowerCase();
+    const mapped = /^(?:0*:)*:?ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(l);
+    if (mapped) return isPrivateAddress(mapped[1]);
+    if (l === '::' || l === '::1' || /^0*:0*:0*:0*:0*:0*:0*:0*1?$/.test(l)) return true;
+    if (/^f[cd]/.test(l)) return true; // fc00::/7 unique local
+    if (/^fe[89ab]/.test(l)) return true; // fe80::/10 link local
+    if (/^ff/.test(l)) return true; // multicast
+    return false;
+  }
+  return false;
+}
+function isBlockedMediaHost(hostname) {
+  const h = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  if (!h) return true;
+  if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h.endsWith('.internal') || h.endsWith('.localdomain') || h === 'metadata' || h === 'metadata.google.internal') return true;
+  if (net.isIP(h)) return isPrivateAddress(h);
+  return false;
+}
+async function readBodyCapped(res, maxBytes, label = 'media download') {
+  const over = () => new Error(`${label}: the file is over the ${Math.round(maxBytes / 1048576)} MB limit`);
+  if (res && res.body && typeof res.body.getReader === 'function') {
+    const reader = res.body.getReader();
+    const chunks = [];
+    let n = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      n += value.byteLength;
+      if (n > maxBytes) { try { await reader.cancel(); } catch (_) {} throw over(); }
+      chunks.push(Buffer.from(value.buffer, value.byteOffset, value.byteLength));
+    }
+    return Buffer.concat(chunks);
+  }
+  const buf = Buffer.from(await res.arrayBuffer());
+  if (buf.length > maxBytes) throw over();
+  return buf;
+}
+async function fetchMediaUrl(url, { maxBytes = MEDIA_DOWNLOAD_MAX_BYTES, baseURL = '', fetchImpl = null, signal = undefined, headers = {}, label = 'media download', lookup = null, maxRedirects = 3 } = {}) {
+  const doFetch = fetchImpl || ((u, o) => globalThis.fetch(u, o));
+  const resolve = lookup || ((h) => dns.promises.lookup(h, { all: true }));
+  let ownHost = '';
+  try { ownHost = new URL(String(baseURL)).hostname.toLowerCase().replace(/^\[|\]$/g, ''); } catch (_) { ownHost = ''; }
+  let cur = String(url || '');
+  for (let hop = 0; hop <= maxRedirects; hop++) {
+    let u;
+    try { u = new URL(cur); } catch (_) { throw new Error(`${label}: not a valid URL`); }
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error(`${label}: only http(s) URLs are downloaded`);
+    const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    if (!(ownHost && host === ownHost)) {
+      if (isBlockedMediaHost(host)) throw new Error(`${label}: refused a URL on a local or private address (${host})`);
+      if (!net.isIP(host)) {
+        let addrs = [];
+        try { addrs = await resolve(host); } catch (_) { addrs = []; }
+        if ((Array.isArray(addrs) ? addrs : [addrs]).some((a) => a && isPrivateAddress(a.address || a))) throw new Error(`${label}: refused a URL that resolves to a local or private address (${host})`);
+      }
+    }
+    const res = await doFetch(cur, { redirect: 'manual', signal, headers });
+    if (res.status >= 300 && res.status < 400) {
+      const loc = res.headers && res.headers.get ? res.headers.get('location') : '';
+      if (!loc) throw new Error(`${label}: redirect without a location`);
+      cur = new URL(loc, cur).toString();
+      continue;
+    }
+    if (!res.ok) throw new Error(await extractApiErrorMessage(res, label));
+    const declared = Number(res.headers && res.headers.get ? res.headers.get('content-length') : 0) || 0;
+    if (declared > maxBytes) throw new Error(`${label}: the file is over the ${Math.round(maxBytes / 1048576)} MB limit`);
+    return readBodyCapped(res, maxBytes, label);
+  }
+  throw new Error(`${label}: too many redirects`);
+}
+
 // Veo download links: the key goes only to the Gemini API host itself, also after redirects.
 function isGeminiApiHost(u) {
   try { const x = new URL(u); return x.protocol === 'https:' && x.hostname === 'generativelanguage.googleapis.com'; } catch (_) { return false; }
@@ -1824,7 +2011,7 @@ async function tryRemoteVideoGenerate(candidate, { prompt, aspect_ratio = '16:9'
         if (!uri) throw new Error(`Google Veo (${candidate.model}) completed without a video URI`);
         const vidRes = await fetchKeyedDownload(uri, candidate.apiKey, fetch);
         if (!vidRes.ok) throw new Error(await extractApiErrorMessage(vidRes, `Google Veo (${candidate.model}) download`));
-        const buf = Buffer.from(await vidRes.arrayBuffer());
+        const buf = await readBodyCapped(vidRes, MEDIA_DOWNLOAD_MAX_BYTES, `Google Veo (${candidate.model}) download`);
         if (buf.length < 4096) throw new Error(`Google Veo (${candidate.model}) downloaded an empty video`);
         writeUnlessAborted(outFile, buf, signal);
         return { model: candidate.model, backend: candidate.backend };
@@ -1850,9 +2037,7 @@ async function tryRemoteVideoGenerate(candidate, { prompt, aspect_ratio = '16:9'
       return { model: candidate.model, backend: candidate.backend };
     }
     if (url) {
-      const dl = await fetch(url);
-      if (!dl.ok) throw new Error(await extractApiErrorMessage(dl, 'OpenAI Sora download'));
-      const buf = Buffer.from(await dl.arrayBuffer());
+      const buf = await fetchMediaUrl(url, { baseURL: endpoint, signal, label: 'OpenAI Sora download' });
       if (buf.length > 4096) {
         writeUnlessAborted(outFile, buf, signal);
         return { model: candidate.model, backend: candidate.backend };
@@ -1885,9 +2070,7 @@ async function tryRemoteVideoGenerate(candidate, { prompt, aspect_ratio = '16:9'
     }
     const vUrl = j?.video?.url || j?.data?.[0]?.url || j?.url;
     if (!vUrl) throw new Error(`xAI (${candidate.model}) returned no video URL`);
-    const dl = await fetch(vUrl);
-    if (!dl.ok) throw new Error(await extractApiErrorMessage(dl, 'xAI video download'));
-    writeUnlessAborted(outFile, Buffer.from(await dl.arrayBuffer()), signal);
+    writeUnlessAborted(outFile, await fetchMediaUrl(vUrl, { baseURL: base, signal, label: 'xAI video download' }), signal);
     return { model: candidate.model, backend: candidate.backend };
   }
 
@@ -1907,9 +2090,7 @@ async function tryRemoteVideoGenerate(candidate, { prompt, aspect_ratio = '16:9'
     const j = await res.json();
     const vUrl = j?.video?.url || j?.url;
     if (!vUrl) throw new Error(`fal.ai (${slug}) returned no video URL`);
-    const dl = await fetch(vUrl);
-    if (!dl.ok) throw new Error(await extractApiErrorMessage(dl, 'fal.ai video download'));
-    writeUnlessAborted(outFile, Buffer.from(await dl.arrayBuffer()), signal);
+    writeUnlessAborted(outFile, await fetchMediaUrl(vUrl, { baseURL: base, signal, label: 'fal.ai video download' }), signal);
     return { model: candidate.model, backend: candidate.backend };
   }
 
@@ -1936,9 +2117,7 @@ async function tryRemoteVideoGenerate(candidate, { prompt, aspect_ratio = '16:9'
     }
     const vUrl = Array.isArray(pred.output) ? pred.output[0] : pred.output;
     if (!vUrl || typeof vUrl !== 'string') throw new Error(`Replicate (${candidate.model}) returned no video URL`);
-    const dl = await fetch(vUrl);
-    if (!dl.ok) throw new Error(await extractApiErrorMessage(dl, 'Replicate video download'));
-    writeUnlessAborted(outFile, Buffer.from(await dl.arrayBuffer()), signal);
+    writeUnlessAborted(outFile, await fetchMediaUrl(vUrl, { baseURL: base, signal, label: 'Replicate video download' }), signal);
     return { model: candidate.model, backend: candidate.backend };
   }
 
@@ -2050,8 +2229,8 @@ async function generateVideo(args = {}, ctx = {}) {
   if (!args.forceOffline && (explicitCloud || !isTransientTestPath(outFile))) {
     const mv = require('./media-verify');
     for (const cand of activeCandidates) {
-      const bad = mv.knownBad(cand.model, cand.apiKey);
-      if (bad && !(explicitCloud && bad.status === 'noquota')) { lastErr = Object.assign(new Error(`${cand.model}: ${bad.detail || bad.status}`), { verdict: bad.status }); continue; }
+      const bad = mv.knownBad(cand.model, cand.apiKey, cand); // Hunt 53: per provider + key; a named model is always tried
+      if (bad && !explicitCloud) { lastErr = Object.assign(new Error(`${cand.model}: ${bad.detail || bad.status}`), { verdict: bad.status }); continue; }
       const vidAc = new AbortController();
       // each provider writes its own part file; only a finished, in-time one is renamed to outFile
       const partFile = outFile.replace(/(\.[^./\\]+)?$/, (m) => `.part-${crypto.randomBytes(3).toString('hex')}${m || ''}`);
@@ -2450,4 +2629,8 @@ module.exports = {
   isTransientTestPath,
   cacheMediaArtifact,
   ASPECT_DIMENSIONS,
+  // Hunt 53
+  sanitizeSvgForRender, wrapRenderHtml, renderWindowOptions, RENDER_CSP,
+  fetchMediaUrl, readBodyCapped, isBlockedMediaHost, isPrivateAddress, MEDIA_DOWNLOAD_MAX_BYTES,
+  libraryPreview, THUMB_PX, THUMB_MAX_BYTES, _setNativeImage,
 };

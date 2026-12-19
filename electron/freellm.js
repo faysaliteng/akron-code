@@ -1126,6 +1126,7 @@ module.exports = {
   isConfigured,
   hasInternalProviders,
   setFallbackKeyProvider,
+  isLoopbackHostname,
   probeExternalModels,
   probeExternalHealth,
   providerBase,

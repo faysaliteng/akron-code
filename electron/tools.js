@@ -399,6 +399,20 @@ function scheduledModeFor(ctx, requested) {
   return schedModeRank(want) > schedModeRank(chat) ? chatSched : want;
 }
 
+// Hunt 53: a character or block device (/dev/zero, /dev/stdin, /dev/random), a socket or any other
+// non-regular file has size 0 and a synchronous read of it never returns, which hung the main process.
+// The file tools refuse everything that is not a regular file (directories and FIFOs have their own paths).
+function specialFileError(fp, st) {
+  if (!st || typeof st.isFile !== 'function' || st.isFile() || st.isDirectory() || (st.isFIFO && st.isFIFO())) return '';
+  const kind = (st.isCharacterDevice && st.isCharacterDevice()) ? 'a character device'
+    : (st.isBlockDevice && st.isBlockDevice()) ? 'a block device'
+      : (st.isSocket && st.isSocket()) ? 'a socket' : 'not a regular file';
+  return `Error: ${fp} is ${kind}, not a regular file. Read, Edit and Grep work on regular files only; use Bash with a byte limit (e.g. \`head -c 64 ${fp} | xxd\`) if you need its bytes.`;
+}
+function specialPathError(fp) {
+  try { return specialFileError(fp, fs.statSync(fp)); } catch (_) { return ''; }
+}
+
 const executors = {
   async bash({ command, cwd, timeout, description, run_in_background, dangerouslyDisableSandbox }, execCtx) {
     if (!command) return 'Error: command required';
@@ -614,6 +628,7 @@ const executors = {
           ? formatNumbered(fifoRes.content, fp, offset, limit, '(empty FIFO)')
           : fifoRes.error;
       }
+      { const sp = specialFileError(fp, st); if (sp) return sp; }
       editGuard.recordFileRead(_readMtimes, fp, null, st);
       if (IMAGE_EXT.test(fp)) {
         const ext = path.extname(fp).toLowerCase();
@@ -729,6 +744,7 @@ const executors = {
       try {
         const stale = editGuard.checkStaleRead(_readMtimes, fp);
         if (!stale.ok) return stale.error;
+        { const sp = specialPathError(fp); if (sp) return sp; }
         let raw;
         try { raw = fs.readFileSync(fp, 'utf8'); }
         catch (e) {
@@ -777,6 +793,7 @@ const executors = {
         }
         const stale = editGuard.checkStaleRead(_readMtimes, fp);
         if (!stale.ok) return stale.error;
+        { const sp = specialPathError(fp); if (sp) return sp; }
         let raw;
         try { raw = fs.readFileSync(fp, 'utf8'); }
         catch (e) {
@@ -880,6 +897,7 @@ const executors = {
     const target = (p || fp) ? resolvePath(p || fp, cwd) : resolveDir(cwd);
     const gp = sandbox.isReadAllowed(target);
     if (gp !== true) return 'Error: ' + gp.reason;
+    { const sp = specialPathError(target); if (sp) return sp; }
     // `path` may be a FILE (Example accepts either). rg's cwd must be a real
     // directory, so search from the file's parent and match just that file.
     let searchCwd = target;
@@ -1016,6 +1034,7 @@ const executors = {
       const fp = resolvePath(targetPath, cwd);
       const rd = sandbox.isReadAllowed(fp);
       if (rd !== true) return 'Error: ' + rd.reason;
+      { const sp = specialPathError(fp); if (sp) return sp; }
       const nb = JSON.parse(fs.readFileSync(fp, 'utf8').replace(/^\uFEFF/, ''));
       const cells = Array.isArray(nb.cells) ? nb.cells : [];
       return cells.map((c, i) => `### Cell ${i} [id=${c.id || i}] (${c.cell_type || 'code'})\n${Array.isArray(c.source) ? c.source.join('') : (c.source || '')}`).join('\n\n') || '(empty notebook)';
@@ -1164,8 +1183,9 @@ const executors = {
     return out;
   },
 
-  async memory_list() {
-    return 'MEMORY:\n' + store.memoryAsText();
+  async memory_list(_args, execCtx) {
+    // Hunt 53: this project's facts plus user-wide ones (never another project's), newest first.
+    return 'MEMORY:\n' + store.memoryAsText({ cwd: (execCtx && execCtx.workspaceCwd) || '' });
   },
 
   async memory_delete({ index }) {
@@ -2076,6 +2096,32 @@ const FILE_ARG_ALIASES = {
   old_string: ['old_str', 'oldString'],
   new_string: ['new_str', 'newString'],
 };
+// Hunt 53: the one answer to "which file does this call touch?", shared by the executors (normalizeFileArgs
+// fills the canonical key from the same table, in the same order), the agent loop's checkpoint and its plan-mode
+// gate. The gate used to read `path || file_path || filePath || file` while the executor took `filename` first
+// and NotebookEdit `notebook_path`, so {file:'PLAN.md', filename:'src/a.js'} passed plan mode and wrote src/a.js.
+const PATH_ARG_KEYS = ['path', 'file_path', 'filePath', 'filename', 'file', 'input_path', 'notebook_path'];
+const NOTEBOOK_TOOLS = new Set(['NotebookEdit', 'NotebookRead', 'notebook_edit', 'notebook_read']);
+/** The path the executor of `toolName` will use for `args` ('' when none): the canonical key, then its aliases. */
+function resolveTargetPath(toolName, args) {
+  if (!args || typeof args !== 'object') return '';
+  const canonical = NOTEBOOK_TOOLS.has(String(toolName || '')) ? 'notebook_path' : 'path';
+  for (const k of [canonical, ...(FILE_ARG_ALIASES[canonical] || [])]) {
+    const v = args[k];
+    if (v !== undefined && v !== null && v !== '' && typeof v !== 'object') return String(v);
+  }
+  return '';
+}
+/** Every path-like argument value of the call (a gate refuses when any of them points somewhere else). */
+function pathArgValues(toolName, args) {
+  if (!args || typeof args !== 'object') return [];
+  const out = [];
+  for (const k of PATH_ARG_KEYS) {
+    const v = args[k];
+    if (v !== undefined && v !== null && v !== '' && typeof v !== 'object') out.push(String(v));
+  }
+  return out;
+}
 function normalizeFileArgs(args) {
   for (const [canonical, aliases] of Object.entries(FILE_ARG_ALIASES)) {
     if (args[canonical] !== undefined && args[canonical] !== null && args[canonical] !== '') continue;
@@ -2578,12 +2624,24 @@ async function runToolInner(name, args, ctx) {
     return 'Goal updated.';
   }
   if (name === 'ToolSearch') {
-    const top = require('./tool-surface').searchTools(toolDefinitions, (args && (args.query || args.q)) || '');
-    if (!top.length) return '(no matching tools). An MCP server\'s tools are not searched here: use find_mcp_tools when it is offered, or call mcp__<server>__<tool> by its exact name.'; // 46g round 8: a model looking for an MCP tool here hit a dead end
+    // Hunt 53: only the tools this session may use are searched (ctx.allowedToolNames from agent-loop: the
+    // user's disabled tools and plan mode's exclusions are not in it). Before, every definition matched and
+    // the reply said "now active and callable" for tools activateTools then refused.
+    const allowed = ctx && ctx.allowedToolNames instanceof Set ? ctx.allowedToolNames : null;
+    const defs = allowed ? toolDefinitions.filter((t) => allowed.has(t.name)) : toolDefinitions;
+    const query = String((args && (args.query || args.q)) || '');
+    const top = require('./tool-surface').searchTools(defs, query);
+    let unavailable = [];
+    if (allowed && /^select:/i.test(query.trim())) {
+      const have = new Set(top.map((t) => String(t.name).toLowerCase()));
+      unavailable = query.trim().slice(7).split(',').map((s) => s.trim()).filter((s) => s && !have.has(s.toLowerCase()) && toolDefinitions.some((t) => String(t.name).toLowerCase() === s.toLowerCase()));
+    }
+    const notAvailable = unavailable.length ? `\nNot available in this session (disabled or excluded by the current mode): ${unavailable.join(', ')}.` : '';
+    if (!top.length) return '(no matching tools). An MCP server\'s tools are not searched here: use find_mcp_tools when it is offered, or call mcp__<server>__<tool> by its exact name.' + notAvailable; // 46g round 8: a model looking for an MCP tool here hit a dead end
     if (typeof ctx.activateTools === 'function') {
       try { ctx.activateTools(top.map((t) => t.name)); } catch (_) {}
     }
-    return 'TOOLS (now active and callable):\n' + top.map((t) => `- ${t.name}: ${t.description}\n  parameters: ${JSON.stringify(t.parameters || {})}`).join('\n');
+    return 'TOOLS (now active and callable):\n' + top.map((t) => `- ${t.name}: ${t.description}\n  parameters: ${JSON.stringify(t.parameters || {})}`).join('\n') + notAvailable;
   }
   if (name === 'CreateCustomTool') {
     try {
@@ -3043,4 +3101,4 @@ async function runToolInner(name, args, ctx) {
 // Load persisted custom runtime tools (Creator Mode) at startup.
 try { customtools.registerAll(toolDefinitions, executorsByTool, executors); } catch (_) {}
 
-module.exports = { wholeChars, boundedOutput, truncate, bundledNodePathEnv, executors, toolDefinitions, runTool, gateToolCall, markPreApproved, isMutatingTool, executorsByTool, SLASH_COMMANDS, toolTimeoutMs, withTimeout, withIdleTimeout, applyEdit, globToRegExp, expandBraces, formatNumbered };
+module.exports = { wholeChars, boundedOutput, truncate, bundledNodePathEnv, executors, toolDefinitions, runTool, gateToolCall, markPreApproved, isMutatingTool, executorsByTool, SLASH_COMMANDS, toolTimeoutMs, withTimeout, withIdleTimeout, applyEdit, globToRegExp, expandBraces, formatNumbered, resolveTargetPath, pathArgValues, normalizeFileArgs };

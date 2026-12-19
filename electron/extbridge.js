@@ -157,7 +157,65 @@ function bridgeSecretMatches(token) {
 function handshakeToken(req) {
   const h = (req && req.headers) || {};
   if (h['x-akron-bridge-token']) return String(h['x-akron-bridge-token']);
+  const auth = String(h.authorization || '');
+  if (/^Bearer\s+[a-f0-9]{64}$/i.test(auth)) return auth.replace(/^Bearer\s+/i, '');
   try { return new URL(String((req && req.url) || '/'), 'http://127.0.0.1').searchParams.get('token') || ''; } catch (_) { return ''; }
+}
+
+// Hunt 53, bug 1: mutual authentication of the Browser Bot socket. The extension never sends the secret itself: it
+// sends a nonce in ext_hello, the desktop answers ext_hello_challenge with its own nonce and an HMAC proof that it
+// holds the per-install secret, the extension checks that proof before it executes anything and answers ext_auth
+// with the mirror proof; only then is the peer trusted. A process that merely binds 127.0.0.1:8766 cannot pass as
+// the desktop, and a process that merely connects cannot pass as the extension (the Origin header was spoofable).
+const AUTH_TIMEOUT_MS = 10000; // bug 6: an unauthenticated socket is closed after this
+const MAX_BRIDGE_CLIENTS = 8; // bug 6: total sockets
+const MAX_UNAUTH_CLIENTS = 4; // bug 6: sockets still in the handshake
+const MAX_PAYLOAD_BYTES = 8 * 1024 * 1024; // bug 6
+const DISCONNECTED_MESSAGE = 'the extension disconnected'; // bug 5
+const NONCE_RE = /^[A-Za-z0-9_-]{16,128}$/;
+function validNonce(n) { return typeof n === 'string' && NONCE_RE.test(n); }
+function hmacHex(label, a, b) {
+  return crypto.createHmac('sha256', Buffer.from(bridgeSecret(), 'hex')).update(`${label}\n${a}\n${b}`).digest('hex');
+}
+const serverProof = (clientNonce, serverNonce) => hmacHex('akron-bridge-server', clientNonce, serverNonce);
+const clientProof = (serverNonce, clientNonce) => hmacHex('akron-bridge-client', serverNonce, clientNonce);
+function proofMatches(given, expected) {
+  const g = String(given == null ? '' : given);
+  if (!g || g.length !== expected.length) return false;
+  try { return crypto.timingSafeEqual(Buffer.from(g), Buffer.from(expected)); } catch (_) { return false; }
+}
+// `Authorization: Bearer <secret>` (or the x-akron-bridge-token header) on an HTTP route (bug 2).
+function httpRequestAuthenticated(req) { return bridgeSecretMatches(handshakeToken(req)); }
+
+// Bug 1: how the extension learns the secret. The desktop writes bridge-key.json (0600) into the extension folder(s)
+// it maintains on disk; the extension reads it with chrome.runtime.getURL at start-up and keeps it in its storage.
+// A copy installed another way (the .crx) takes the key once from its options page instead.
+const BRIDGE_KEY_FILE = 'bridge-key.json';
+function provisionBridgeKey(dirs) {
+  const written = [];
+  let list = Array.isArray(dirs) ? dirs : null;
+  if (!list) {
+    list = [];
+    try {
+      const installer = require('./browser-ext-installer');
+      const res = installer.syncStandaloneExtension();
+      if (res && res.extensionDir) list.push(res.extensionDir);
+      if (res && Array.isArray(res.syncedExtraDirs)) list.push(...res.syncedExtraDirs);
+    } catch (_) {}
+  }
+  const body = JSON.stringify({ version: 1, bridgeKey: bridgeSecret(), port: state.port || DEFAULT_PORT }) + '\n';
+  for (const dir of new Set(list.filter(Boolean))) {
+    try {
+      if (!fs.existsSync(path.join(dir, 'manifest.json'))) continue; // only a folder that holds the extension
+      const file = path.join(dir, BRIDGE_KEY_FILE);
+      let cur = '';
+      try { cur = fs.readFileSync(file, 'utf8'); } catch (_) {}
+      if (cur !== body) fs.writeFileSync(file, body, { mode: 0o600 });
+      try { fs.chmodSync(file, 0o600); } catch (_) {}
+      written.push(file);
+    } catch (_) {}
+  }
+  return written;
 }
 
 function sendJson(res, status, obj) {
@@ -758,7 +816,10 @@ function maybeSyncAndHotReloadExtension(connectedVersion, ws) {
     if (!bundledVer || !curVer || compareSemver(curVer, bundledVer) >= 0) return;
     if (state.reloadAttemptedForVersion === `${curVer}->${bundledVer}`) return;
     state.reloadAttemptedForVersion = `${curVer}->${bundledVer}`;
-    try { require('./browser-ext-installer').syncStandaloneExtension({ force: true }); } catch (_) {}
+    let synced = null;
+    try { synced = require('./browser-ext-installer').syncStandaloneExtension({ force: true }); } catch (_) {}
+    // Every folder just rewritten (the standalone one and any legacy folder the browser may load from) gets the key.
+    try { provisionBridgeKey(synced && synced.extensionDir ? [synced.extensionDir, ...(synced.syncedExtraDirs || [])] : undefined); } catch (_) {}
     if (ws && ws.readyState === 1 && compareSemver(curVer, '1.6.13') >= 0) {
       try { ws.send(JSON.stringify({ type: 'ext_reload', request_id: 'reload_' + Date.now() })); } catch (_) {}
     }
@@ -769,6 +830,42 @@ function socketHealthy(ws) {
   return !!ws && ws.readyState === 1 && ws.__akronAlive !== false;
 }
 
+function unauthenticatedCount() {
+  let n = 0;
+  for (const c of state.clients) if (c && !c.__akronTrusted) n++;
+  return n;
+}
+// Rejects every command still waiting on this socket (bug 5: before, a close left them hanging for 35 s).
+function failPendingFor(sock, message) {
+  for (const [id, p] of [...state.pending]) {
+    if (sock && p.sock && p.sock !== sock) continue;
+    state.pending.delete(id);
+    clearTimeout(p.timer);
+    try { p.reject(new Error(message)); } catch (_) {}
+  }
+}
+function clearAuthTimer(ws) {
+  if (ws.__akronAuthTimer) { clearTimeout(ws.__akronAuthTimer); ws.__akronAuthTimer = null; }
+}
+// The peer proved it holds the secret: it may become the active Browser Bot (same rules as before for two peers).
+function promoteTrusted(ws, hello) {
+  ws.__akronTrusted = true;
+  clearAuthTimer(ws);
+  const cur = state.activeSocket;
+  if (cur !== ws) {
+    if (socketHealthy(cur) && cur.__akronOrigin !== ws.__akronOrigin) {
+      try { console.warn('[extbridge] keeping the active extension; ignoring hello from origin ' + (ws.__akronOrigin || '(none)')); } catch (_) {}
+      try { ws.send(JSON.stringify({ type: 'ext_hello_ack', ok: true, active: false })); } catch (_) {}
+      return;
+    }
+    state.activeSocket = ws;
+  }
+  const h = hello || {};
+  state.extensionVersion = h.version || state.extensionVersion || '1.6.7';
+  try { ws.send(JSON.stringify({ type: 'ext_hello_ack', ok: true, active: true })); } catch (_) {}
+  maybeSyncAndHotReloadExtension(state.extensionVersion, ws);
+}
+
 function attachSocket(ws, req) {
   const origin = String((req && req.headers && req.headers.origin) || '');
   if (!extensionOriginAllowed(origin)) {
@@ -777,11 +874,25 @@ function attachSocket(ws, req) {
     return;
   }
   ws.__akronOrigin = origin;
-  // Hunt 42: trusted = holds the per-install secret, or (compatibility for the shipped extension, which does not send
-  // it yet) comes from the pinned chrome-extension origin. An untrusted peer stays connected but is never made the
-  // active socket, so it never receives a tool call and cannot answer one.
-  ws.__akronTrusted = bridgeSecretMatches(handshakeToken(req)) || pinnedChromeExtensionOrigin(origin);
+  // Hunt 53, bug 1: trusted = proved the per-install secret (a token from a local client, or the challenge below).
+  // The Origin header no longer counts: any local process can send a forged one.
+  ws.__akronTrusted = bridgeSecretMatches(handshakeToken(req));
+  // Bug 6: caps. More sockets than this is never the Browser Bot (one per browser profile, plus local tools).
+  if (state.clients.size >= MAX_BRIDGE_CLIENTS || (!ws.__akronTrusted && unauthenticatedCount() >= MAX_UNAUTH_CLIENTS)) {
+    try { console.warn('[extbridge] refused a bridge peer: too many clients'); } catch (_) {}
+    try { ws.close(1013, 'too many bridge clients'); } catch (_) {}
+    return;
+  }
   state.clients.add(ws);
+  if (!ws.__akronTrusted) {
+    ws.__akronAuthTimer = setTimeout(() => {
+      ws.__akronAuthTimer = null;
+      if (ws.__akronTrusted) return;
+      try { console.warn('[extbridge] closed a bridge peer that did not authenticate in time (origin ' + (ws.__akronOrigin || '(none)') + ')'); } catch (_) {}
+      try { ws.close(1008, 'authentication timed out'); } catch (_) {}
+    }, state.authTimeoutMs || AUTH_TIMEOUT_MS);
+    if (ws.__akronAuthTimer.unref) ws.__akronAuthTimer.unref();
+  }
   // A trusted sole client is usable at once; any other becomes active only after a valid ext_hello (below).
   if (ws.__akronTrusted && (!state.activeSocket || state.activeSocket.readyState !== 1)) state.activeSocket = ws;
   ws.on('message', (raw) => {
@@ -796,31 +907,33 @@ function attachSocket(ws, req) {
       return;
     }
     if (msg.type === 'ext_hello') {
-      if (!ws.__akronTrusted && bridgeSecretMatches(msg.token)) ws.__akronTrusted = true;
-      if (!ws.__akronTrusted) {
-        try { console.warn('[extbridge] refused a bridge peer without the bridge secret (origin ' + (ws.__akronOrigin || '(none)') + ')'); } catch (_) {}
-        try { ws.close(1008, 'bridge secret required'); } catch (_) {}
+      if (ws.__akronTrusted || bridgeSecretMatches(msg.token)) { promoteTrusted(ws, msg); return; }
+      if (validNonce(msg.nonce)) {
+        // Challenge: the desktop proves itself first; the extension answers with ext_auth.
+        const serverNonce = crypto.randomBytes(24).toString('base64url');
+        ws.__akronChallenge = { clientNonce: msg.nonce, serverNonce, hello: msg };
+        try { ws.send(JSON.stringify({ type: 'ext_hello_challenge', nonce: serverNonce, proof: serverProof(msg.nonce, serverNonce) })); } catch (_) {}
         return;
       }
-      const cur = state.activeSocket;
-      if (cur !== ws) {
-        if (socketHealthy(cur) && cur.__akronOrigin !== ws.__akronOrigin) {
-          try { console.warn('[extbridge] keeping the active extension; ignoring hello from origin ' + (ws.__akronOrigin || '(none)')); } catch (_) {}
-          return;
-        }
-        state.activeSocket = ws;
-      }
-      state.extensionVersion = msg.version || state.extensionVersion || '1.6.7';
-      maybeSyncAndHotReloadExtension(state.extensionVersion, ws);
+      try { console.warn('[extbridge] refused a bridge peer without the bridge secret (origin ' + (ws.__akronOrigin || '(none)') + ')'); } catch (_) {}
+      // An older shipped Browser Bot (no nonce, no token) is asked to reload: the folder on disk already holds the
+      // version that authenticates, so one reload brings it back in without the user clicking anything.
+      if (msg.version) { try { maybeSyncAndHotReloadExtension(msg.version, ws); } catch (_) {} }
+      try { ws.close(1008, 'bridge secret required'); } catch (_) {}
       return;
     }
-    if (msg.type === 'ext_status_result' && msg.version && ws.__akronTrusted) {
-      state.extensionVersion = msg.version;
-      maybeSyncAndHotReloadExtension(msg.version, ws);
+    if (msg.type === 'ext_auth') {
+      if (ws.__akronTrusted) return;
+      const ch = ws.__akronChallenge;
+      ws.__akronChallenge = null;
+      if (ch && proofMatches(msg.proof, clientProof(ch.serverNonce, ch.clientNonce))) { promoteTrusted(ws, ch.hello); return; }
+      try { console.warn('[extbridge] refused a bridge peer with a wrong proof (origin ' + (ws.__akronOrigin || '(none)') + ')'); } catch (_) {}
+      try { ws.close(1008, 'bridge secret required'); } catch (_) {}
+      return;
     }
     if (msg.request_id && state.pending.has(msg.request_id)) {
+      // Only the socket the request was sent to may answer it (requests go to the active, authenticated socket).
       const p = state.pending.get(msg.request_id);
-      // Only the socket the request was sent to may answer it.
       if (p.sock && p.sock !== ws) return;
       state.pending.delete(msg.request_id);
       clearTimeout(p.timer);
@@ -829,10 +942,19 @@ function attachSocket(ws, req) {
       } else {
         p.resolve(msg);
       }
+      if (!(msg.type === 'ext_status_result' && msg.version && ws.__akronTrusted)) return;
+    }
+    // Hunt 53: nothing else is read from a peer that has not authenticated.
+    if (!ws.__akronTrusted) return;
+    if (msg.type === 'ext_status_result' && msg.version) {
+      state.extensionVersion = msg.version;
+      maybeSyncAndHotReloadExtension(msg.version, ws);
     }
   });
   ws.on('close', () => {
+    clearAuthTimer(ws);
     state.clients.delete(ws);
+    failPendingFor(ws, DISCONNECTED_MESSAGE); // bug 5: settle at once, not after the 35 s timeout
     if (state.activeSocket === ws) {
       state.activeSocket = [...state.clients].filter((c) => c && c.__akronTrusted).pop() || null;
       if (!state.activeSocket) state.lastTabs = [];
@@ -844,9 +966,10 @@ function attachSocket(ws, req) {
 async function peerFetchJson(endpoint, opts = {}) {
   const port = state.port || DEFAULT_PORT;
   const timeoutMs = Number(opts.timeoutMs) || 8000;
+  // The peer (a standalone bridge daemon of the same install) shares the per-install secret (hunt 53, bug 2).
   const res = await fetch(`http://127.0.0.1:${port}${endpoint}`, {
     method: opts.method || 'GET',
-    headers: opts.body ? { 'Content-Type': 'application/json' } : undefined,
+    headers: { Authorization: 'Bearer ' + bridgeSecret(), ...(opts.body ? { 'Content-Type': 'application/json' } : {}) },
     body: opts.body ? JSON.stringify(opts.body) : undefined,
     signal: AbortSignal.timeout(timeoutMs),
   });
@@ -1095,6 +1218,11 @@ function start(opts = {}) {
         if (!isLoop || badOrigin) {
           return sendJson(res, 403, { ok: false, error: 'Loopback local control only' });
         }
+        // Hunt 53, bug 2: loopback alone let any local process drive the browser and skip the tool guards. The caller
+        // must hold the per-install secret (Authorization: Bearer <secret>, see bridgeSecretFile()).
+        if (!httpRequestAuthenticated(req)) {
+          return sendJson(res, 401, { ok: false, error: 'Bridge secret required: send Authorization: Bearer <the contents of browser-bridge.key in the Akron data folder>.' });
+        }
         if (req.method === 'GET' && (pathname === '/v1/ext/tabs' || pathname === '/ext/tabs')) {
           try {
             const st = await status();
@@ -1112,6 +1240,17 @@ function start(opts = {}) {
             const { action: _a, tool: _t, args: _ar, tabId: rawTabId, ...rest } = body || {};
             const mergedArgs = { ...rawArgs, ...rest };
             const tabId = Number.isInteger(rawTabId) ? rawTabId : undefined;
+            // Hunt 53, bug 2: the same guards as the ext_browser tool (checkout gate, vault scripts, URL leaks).
+            // Nobody can answer an approval card here, so a guarded action is refused (fail closed).
+            const bx = require('./tools/browser-executors');
+            const guardCtx = { interactive: false };
+            if (action === 'browser_batch' && Array.isArray(mergedArgs.actions)) {
+              const br = await bx.runExtBatch(mergedArgs, tabId, guardCtx, { callTool });
+              if (br.blocked) return sendJson(res, 403, { ok: false, error: br.blocked, result: br.results });
+              return sendJson(res, 200, { ok: true, result: br.results });
+            }
+            const blocked = await bx.extBrowserPreflight(action, mergedArgs, tabId, guardCtx, { callTool });
+            if (blocked) return sendJson(res, 403, { ok: false, error: blocked });
             const result = await callTool(action, mergedArgs, tabId);
             return sendJson(res, 200, { ok: true, result });
           } catch (e) {
@@ -1160,7 +1299,7 @@ function start(opts = {}) {
       return sendJson(res, 404, { error: { message: 'Not found: ' + pathname } });
     });
 
-    const wss = new WebSocketServer({ noServer: true });
+    const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_PAYLOAD_BYTES }); // hunt 53, bug 6
     wss.on('connection', attachSocket);
     server.on('upgrade', (req, socket, head) => {
       if (!bridgeRequestAllowed(req)) { try { socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n'); } catch (_) {} try { socket.destroy(); } catch (_) {} return; }
@@ -1190,6 +1329,9 @@ function start(opts = {}) {
           }, 20000);
           if (state.pingTimer.unref) state.pingTimer.unref();
         }
+        // Hunt 53, bug 1: the extension folder on disk gets the key the socket handshake needs (off the listen path).
+        const prov = setTimeout(() => { try { provisionBridgeKey(); } catch (_) {} }, 10);
+        if (prov.unref) prov.unref();
         resListen(state.port);
       };
       server.once('error', onErr);
@@ -1308,12 +1450,10 @@ function stop() {
     state.pingTimer = null;
   }
   state.shared = false;
-  for (const [, p] of state.pending) {
-    clearTimeout(p.timer);
-    p.reject(new Error('Extension bridge stopped'));
-  }
+  failPendingFor(null, DISCONNECTED_MESSAGE); // hunt 53, bug 5: every waiting command settles now
   state.pending.clear();
   for (const ws of state.clients) {
+    clearAuthTimer(ws);
     try { ws.close(); } catch (_) {}
   }
   state.clients.clear();
@@ -1356,5 +1496,6 @@ module.exports = {
   browserBotLocked,
   bridgeSecret,
   bridgeSecretFile,
-  _internal: { gatherBackends, resolveCandidateList, normalizeOpenAIMessages, inferModelTransport, ensureConnectedOrShared, maybeSyncAndHotReloadExtension, state, attachSocket, extensionOriginAllowed, shippedExtensionIds, sendExtensionRequest, pinnedChromeExtensionOrigin, corsOriginFor, bridgeSecretMatches },
+  provisionBridgeKey,
+  _internal: { gatherBackends, resolveCandidateList, normalizeOpenAIMessages, inferModelTransport, ensureConnectedOrShared, maybeSyncAndHotReloadExtension, state, attachSocket, extensionOriginAllowed, shippedExtensionIds, sendExtensionRequest, pinnedChromeExtensionOrigin, corsOriginFor, bridgeSecretMatches, serverProof, clientProof, httpRequestAuthenticated, MAX_BRIDGE_CLIENTS, MAX_UNAUTH_CLIENTS, MAX_PAYLOAD_BYTES, AUTH_TIMEOUT_MS, DISCONNECTED_MESSAGE, BRIDGE_KEY_FILE },
 };

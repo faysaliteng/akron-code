@@ -140,13 +140,43 @@ test('providerSignInManual returns the failure at once instead of waiting 4 s wi
   assert.equal(sent.length, 0, 'no event for a flow id the renderer never learned');
 });
 
-test('providerSignInManual still returns the url and registers the flow when authorize works', async () => {
-  const { handlers } = register({ providerOauth: { status: () => ({ providers: [] }), authorize: (id, o) => { o.openExternal('https://auth.example/x'); return o.waitForCode().then(() => ({ id: 'a' })); } } });
-  const res = await handlers.get('autobot:providerSignInManual')({ sender: { send() {} } }, 'openai');
+// Hunt 53 item 2: the REAL provider-oauth authorize() with a fake CLI login child (no mock that pretends to honour
+// waitForCode). The pasted code must reach the child's stdin; the flow then finishes through providerManualResult.
+test('providerSignInManual: the pasted code reaches the CLI login child and the flow completes', async () => {
+  const { EventEmitter } = require('events');
+  const realPo = require('../electron/provider-oauth');
+  const written = [];
+  let child = null;
+  const fakeSpawn = () => {
+    child = new EventEmitter();
+    child.pid = 4242; child.exitCode = null; child.signalCode = null; child.killed = false;
+    child.stdout = new EventEmitter(); child.stderr = new EventEmitter();
+    child.stdin = { write: (s) => { written.push(String(s)); setImmediate(() => { child.exitCode = 0; child.emit('exit', 0); }); return true; } };
+    child.kill = () => { child.killed = true; child.signalCode = 'SIGTERM'; setImmediate(() => child.emit('exit', null)); return true; };
+    setImmediate(() => child.stdout.emit('data', Buffer.from('Open https://auth.example/x and enter the code\n')));
+    return child;
+  };
+  const providerOauth = {
+    status: () => ({ providers: [] }),
+    authorize: (id, o) => realPo.authorize(id, { ...o, resolveBin: async () => '/fake/bin/codex', spawnImpl: fakeSpawn, execCli: async () => ({ ok: true, stdout: 'Logged in', stderr: '' }) }),
+  };
+  const { handlers } = register({ providerOauth });
+  const sent = [];
+  let gotResult; const result = new Promise((r) => { gotResult = r; });
+  const res = await handlers.get('autobot:providerSignInManual')({ sender: { send: (...a) => { sent.push(a); gotResult(a); } } }, 'openai');
   assert.equal(res.ok, true);
   assert.equal(res.url, 'https://auth.example/x');
   assert.deepEqual(await handlers.get('autobot:providerSubmitCode')({}, res.flowId, ' '), { ok: false, error: 'paste the code the sign-in page shows' });
-  assert.equal((await handlers.get('autobot:providerSubmitCode')({}, res.flowId, 'abc')).ok, true);
+  assert.deepEqual(written, [], 'nothing written to the CLI before a real code');
+  assert.equal((await handlers.get('autobot:providerSubmitCode')({}, res.flowId, 'ABCD-1234')).ok, true);
+  const [channel, flowId, payload] = await result;
+  assert.deepEqual(written, ['ABCD-1234\n'], 'the pasted code is written to the CLI stdin with a newline');
+  assert.equal(channel, 'autobot:providerManualResult');
+  assert.equal(flowId, res.flowId);
+  assert.equal(payload.ok, true, JSON.stringify(payload));
+  assert.equal(payload.account.provider, 'chatgpt');
+  assert.equal((await handlers.get('autobot:providerSubmitCode')({}, res.flowId, 'again')).ok, false, 'a finished flow no longer accepts a code');
+  realPo.removeAccount('chatgpt', payload.account.account);
 });
 
 test('a failed OpenRouter warm is retried; only a success starts the 24 h window', async () => {

@@ -208,6 +208,51 @@ async function fetchWithTimeout(url, options, label, customTimeoutMs = 0) {
   }
 }
 
+// Safety net for a stream that keeps the socket alive without ever finishing (hunt 53).
+const STREAM_MAX_MS = 30 * 60 * 1000;
+
+/**
+ * Does a chunk of a streamed body carry any of the reply? Keep-alive traffic does not: SSE comment
+ * lines (`: keep-alive`), `event: ping`, Anthropic's `data: {"type":"ping"}` frames, `id:`/`retry:`
+ * fields and blank lines. The stall timer resets only on chunks that carry data, so a stream made of
+ * pings alone ends with a stall error instead of hanging forever (hunt 53).
+ */
+function sseChunkCarriesData(text) {
+  const s = String(text || '');
+  if (!s.trim()) return false;
+  for (const raw of s.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) continue;
+    if (line.startsWith(':')) continue;
+    if (/^event:\s*ping\s*$/i.test(line)) continue;
+    if (/^(?:id|retry):/i.test(line)) continue;
+    if (/^data:\s*\{\s*"type"\s*:\s*"ping"\s*\}\s*$/i.test(line)) continue;
+    return true;
+  }
+  return false;
+}
+
+/**
+ * What the first bytes of a 200 body are: 'sse', 'json', or '' when only whitespace and comment
+ * lines have arrived (a keep-alive before the first event) and more bytes are needed to tell. A
+ * first chunk of newlines alone used to read as JSON, so the whole SSE reply was parsed as one JSON
+ * document, failed, and the real answer was lost to a retry (hunt 53).
+ */
+function sniffBodyKind(headText) {
+  let s = String(headText || '').replace(/^\uFEFF/, '');
+  for (;;) {
+    s = s.replace(/^\s+/, '');
+    if (!s.startsWith(':')) break;
+    const nl = s.indexOf('\n');
+    if (nl === -1) return '';
+    s = s.slice(nl + 1);
+  }
+  if (s === '') return '';
+  if (/^(?:event|data|id|retry)\s*:/.test(s)) return 'sse';
+  // A JSON document: an object, an array, or a bare scalar (`null` from a gateway with no reply).
+  return /^(?:[{\["]|-?\d|null\b|true\b|false\b)/.test(s) ? 'json' : 'sse';
+}
+
 async function openStream(res, signal) {
   const detachResAbort = () => {
     if (res && typeof res._cleanupAbort === 'function') {
@@ -222,6 +267,13 @@ async function openStream(res, signal) {
   }
   const reader = body.getReader();
   const stallMs = Number(process.env.HELIO_STREAM_STALL_MS) || 150000;
+  const maxMs = Number(process.env.HELIO_STREAM_MAX_MS) || STREAM_MAX_MS;
+  const openedAt = Date.now();
+  let lastDataAt = openedAt; // last chunk that carried reply bytes (pings and comments do not count)
+  const sniffDecoder = new TextDecoder();
+  const noteChunk = (value) => {
+    try { if (sseChunkCarriesData(sniffDecoder.decode(value, { stream: true }))) lastDataAt = Date.now(); } catch (_) { lastDataAt = Date.now(); }
+  };
 
   let streamAbortHandler = null;
   const detachAll = () => {
@@ -239,7 +291,15 @@ async function openStream(res, signal) {
     }
     let stallTimer = null;
     const stallPromise = new Promise((_, reject) => {
-      stallTimer = setTimeout(() => reject(Object.assign(new Error(`LLM stream stalled: no data for ${stallMs / 1000}s`), { transient: true })), stallMs);
+      // Measured from the last chunk that carried data, not from the last read: pings must not
+      // keep a dead reply open. The overall cap is the safety net behind that.
+      const now = Date.now();
+      const stallLeft = Math.max(1, stallMs - (now - lastDataAt));
+      const totalLeft = Math.max(1, maxMs - (now - openedAt));
+      const err = totalLeft < stallLeft
+        ? Object.assign(new Error(`LLM stream ran for ${Math.round(maxMs / 60000)} min without finishing`), { transient: true, isTimeout: true })
+        : Object.assign(new Error(`LLM stream stalled: no data for ${stallMs / 1000}s`), { transient: true });
+      stallTimer = setTimeout(() => reject(err), Math.min(stallLeft, totalLeft));
       if (stallTimer && typeof stallTimer.unref === 'function') stallTimer.unref();
     });
     let onSigAbort = null;
@@ -251,7 +311,10 @@ async function openStream(res, signal) {
       signal.addEventListener('abort', onSigAbort, { once: true });
     }) : null;
     const races = abortPromise ? [reader.read(), stallPromise, abortPromise] : [reader.read(), stallPromise];
-    return Promise.race(races).finally(() => {
+    return Promise.race(races).then((r) => {
+      if (r && !r.done && r.value) noteChunk(r.value);
+      return r;
+    }).finally(() => {
       clearTimeout(stallTimer);
       if (signal && onSigAbort) {
         try { signal.removeEventListener('abort', onSigAbort); } catch (_) {}
@@ -259,28 +322,42 @@ async function openStream(res, signal) {
     });
   };
 
-  let first;
-  try {
-    first = await readWithGuards();
-  } catch (e) {
-    detachAll();
-    if (signal && signal.aborted) throw e;
-    try { reader.cancel().catch(() => {}); } catch (_) {}
-    if (e && !e.transient && /ECONNRESET|ETIMEDOUT|EPIPE|UND_ERR|terminated|socket hang up|network|fetch failed/i.test(String((e && (e.code || e.cause && e.cause.code)) || '') + ' ' + String(e && e.message || ''))) {
-      try { e.transient = true; } catch (_) {}
+  // Read until the body's kind is known: leading whitespace and comment lines (a keep-alive sent
+  // before the first event) decide nothing, so they are kept and replayed with the first real bytes.
+  const firstChunks = [];
+  const headDecoder = new TextDecoder();
+  let headText = '';
+  let kind = '';
+  for (;;) {
+    let r;
+    try {
+      r = await readWithGuards();
+    } catch (e) {
+      detachAll();
+      if (signal && signal.aborted) throw e;
+      try { reader.cancel().catch(() => {}); } catch (_) {}
+      if (e && !e.transient && /ECONNRESET|ETIMEDOUT|EPIPE|UND_ERR|terminated|socket hang up|network|fetch failed/i.test(String((e && (e.code || e.cause && e.cause.code)) || '') + ' ' + String(e && e.message || ''))) {
+        try { e.transient = true; } catch (_) {}
+      }
+      throw e;
     }
-    throw e;
+    if (r.done) break;
+    firstChunks.push(r.value);
+    headText += headDecoder.decode(r.value, { stream: true });
+    kind = sniffBodyKind(headText);
+    if (kind) break;
   }
-  if (first.done) {
+  if (!kind && !headText.trim()) {
+    // EOF with nothing but whitespace: no reply at all.
     detachAll();
     return { stream: null, isSse: false, empty: true };
   }
-  const head = new TextDecoder().decode(first.value, { stream: true });
-  const headText = head.replace(/^\uFEFF/, '').replace(/^\s+/, '');
-  const isSse = headText !== '' && (/^(?::|(?:event|data|id|retry)\s*:)/.test(headText) || !/^[{\[]/.test(headText));
+  // EOF after comment lines only: an SSE stream that closed before its first event. Replayed as
+  // such, so the caller raises its incomplete-stream error instead of committing an empty reply.
+  const isSse = kind !== 'json';
   const stream = new ReadableStream({
     start(c) {
-      c.enqueue(first.value);
+      for (const chunk of firstChunks) c.enqueue(chunk);
       if (signal) {
         streamAbortHandler = () => {
           try { reader.cancel().catch(() => {}); } catch (_) {}
@@ -571,6 +648,45 @@ function formatResetIn(iso) {
   const hrs = Math.round(mins / 60);
   if (hrs < 36) return `${at}, in ${hrs} h`;
   return new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+}
+
+/**
+ * Turn a Claude subscription 429 into a fact instead of a guess. The compliant source of a plan's
+ * allowance is the official CLI's own `rate_limit_event`, which plan-usage.js keeps per account
+ * (<AUTOBOT_HOME>/plan-usage.json); no sign-in token is read and no private endpoint is called.
+ * Returns "the Claude plan's 5-hour allowance is 100% used (resets 2:30 AM, in 40 min); ..." or ''.
+ * Never throws and never waits on the network, so the 429 keeps its status for backoff and failover.
+ * Hunt 53: the function had been dropped with the OAuth transport while its call stayed, so every
+ * Anthropic 429 threw a ReferenceError (no status, not transient) and the backoff ladder never ran.
+ */
+function claudeAllowanceHint(provider) {
+  try {
+    const p = provider && typeof provider === 'object' ? provider : {};
+    const account = String(p.oauthProvider || p.id || '').trim();
+    const vendor = account.split(':')[0].toLowerCase();
+    const subscription = Boolean(p.oauth || p.oauthProvider || p.cliMode || p.transport === 'cli');
+    if (!subscription || !/^(?:claude|anthropic)/.test(vendor)) return '';
+    const planUsage = require('./plan-usage');
+    let rows = [];
+    try { rows = JSON.parse(require('fs').readFileSync(planUsage.file(), 'utf8')); } catch (_) { rows = []; }
+    if (!Array.isArray(rows)) return '';
+    const claudeRow = (r) => r && typeof r.account === 'string' && Array.isArray(r.windows) && /^claude/i.test(r.account.split(':')[0]);
+    const row = rows.find((r) => claudeRow(r) && r.account === account) || rows.find(claudeRow);
+    if (!row) return '';
+    const now = Date.now();
+    const wins = row.windows.filter((w) => w && Number.isFinite(Number(w.used)) && !(w.resetAtMs && w.resetAtMs <= now));
+    if (!wins.length) return '';
+    const spentWin = (w) => w.status === 'rejected' || Number(w.used) >= 0.995;
+    const hit = wins.find(spentWin) || wins.slice().sort((a, b) => Number(b.used) - Number(a.used))[0];
+    const pct = spentWin(hit) ? 100 : Math.max(0, Math.min(100, Math.round(Number(hit.used) * 100)));
+    const label = hit.key === 'five_hour' ? '5-hour' : String(hit.name || hit.key || 'plan').trim();
+    const when = hit.resetAtMs ? formatResetIn(new Date(Number(hit.resetAtMs)).toISOString()) : '';
+    let hint = `the Claude plan's ${label} allowance is ${pct}% used${when ? ` (resets ${when})` : ''}`;
+    if (pct >= 100) hint += '; send this request again after the reset — nothing in the conversation is lost';
+    return hint;
+  } catch (_) {
+    return '';
+  }
 }
 
 function anthropicAuth(provider) {
@@ -1119,7 +1235,9 @@ async function anthropicChat(provider, messages, tools, onDelta, signal, maxToke
     // A subscription window that is genuinely spent is not a blip: retrying five
     // times only delays the answer. Read the real allowance and stop the ladder.
     if (err.status === 429) {
-      const hint = await claudeAllowanceHint(provider);
+      // The hint is a courtesy: whatever happens while reading it, the 429 itself is thrown.
+      let hint = '';
+      try { hint = await claudeAllowanceHint(provider); } catch (_) { hint = ''; }
       if (hint) {
         err.hint = hint;
         if (/ 100% used/.test(hint)) err.retryHopeless = true;
@@ -2049,16 +2167,21 @@ async function googleChat(provider, messages, tools, onDelta, signal, maxTokensO
     }
     if (resp.usageMetadata) {
       const u = resp.usageMetadata;
+      // promptTokenCount INCLUDES the cached part. Report the uncached tail as input_tokens and the
+      // cached part under cache_read_input_tokens (Anthropic shape): normalizeCallUsage adds the two
+      // back together once. Reporting the total as input_tokens counted every cached token twice
+      // in the meter and the cost (hunt 53).
+      const cachedIn = num(u.cachedContentTokenCount);
       message.usage = {
-        input_tokens: num(u.promptTokenCount),
+        input_tokens: Math.max(0, num(u.promptTokenCount) - cachedIn),
         output_tokens: num(u.candidatesTokenCount),
         total_tokens: num(u.totalTokenCount),
       };
       // Thinking tokens are billed and consumed from the context budget but are
       // not part of `candidatesTokenCount`; keep the visible count honest.
       if (num(u.thoughtsTokenCount) > 0) { message.usage.reasoning_tokens = num(u.thoughtsTokenCount); message.usage.reasoning_separate = true; }
-      // promptTokenCount includes the cached part; keep the count so the cost prices it at the cache rate.
-      if (num(u.cachedContentTokenCount) > 0) message.usage.cache_read_input_tokens = num(u.cachedContentTokenCount);
+      // The cached part is kept apart so the cost prices it at the cache rate.
+      if (cachedIn > 0) message.usage.cache_read_input_tokens = cachedIn;
     }
   };
 
@@ -2193,7 +2316,10 @@ function toZaiMessages(messages) {
       if (Array.isArray(m.tool_calls) && m.tool_calls.length) {
         msg.tool_calls = m.tool_calls.map((tc, idx) => ({
           id: (() => {
-            const clean = sanitizeToolCallId(tc.id, idx + 1);
+            // A call that never had an id gets a fresh unique one, never the fixed 'toolu_akron_N'
+            // fallback: that id repeated in every turn and Anthropic rejected the history (400) after
+            // a failover (hunt 53).
+            const clean = tc.id ? sanitizeToolCallId(tc.id, idx + 1) : geminiToolCallId(tc.function && tc.function.name);
             if (tc.id) rawToCleanId.set(tc.id, clean);
             return clean;
           })(),
@@ -2337,7 +2463,9 @@ async function zaiChat(provider, messages, tools, onDelta, signal, maxTokensOver
         let acc = byIndex.get(idx);
         if (!acc) {
           acc = {
-            id: sanitizeToolCallId(tc.id, idx + 1),
+            // Z.ai sometimes streams a call without an id: a fresh unique id, not the fixed fallback
+            // that made every turn's call 'toolu_akron_1' (duplicate ids in history, hunt 53).
+            id: tc.id ? sanitizeToolCallId(tc.id, idx + 1) : geminiToolCallId(tc.function && tc.function.name),
             type: 'function',
             function: { name: (tc.function && tc.function.name) || '', arguments: '' },
           };
@@ -2613,6 +2741,7 @@ async function listModels(provider, signal) {
 
 module.exports = { sseEvents, fetchNoKeyLeak,
   chatCompletion,
+  openStream, sseChunkCarriesData, sniffBodyKind,
   needsTransport,
   listModels,
   setClientVersions,
@@ -2629,5 +2758,6 @@ module.exports = { sseEvents, fetchNoKeyLeak,
     DEFAULT_ANTHROPIC_BASE, DEFAULT_OPENAI_BASE, DEFAULT_GEMINI_BASE, DEFAULT_XAI_BASE, DEFAULT_ZAI_CODING_BASE, DEFAULT_ZAI_BASE,
     jsonBodyError, anthropicStreamError, responsesStreamError, responsesIncompleteFinish,
     geminiAbnormalFinish, geminiToolCallId, concatDedupBlocks,
+    claudeAllowanceHint, sseChunkCarriesData, sniffBodyKind, STREAM_MAX_MS,
   },
 };

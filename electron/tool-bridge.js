@@ -158,6 +158,8 @@ function writesOutside(name, args) {
   if (name === 'rea') return (action || (a.tool ? 'call' : (a.command ? 'cli' : ''))) === 'call' || action === 'cli';
   return false;
 }
+// A call the bridge gate already approved: tools.gateToolCall must not show Akron's card a second time.
+function markApproved(args) { try { require('./tools').markPreApproved(args); } catch (_) {} }
 function needsApproval(name, args = null) {
   if (remoteTurn().isRemoteTool(name)) return !remoteTurn().isReadOnly(name); // a command or an edit on the remote host
   if (name === 'IdeDebug') { try { return !require('./permissions').isReadOnlyCall(name, args); } catch (_) { return true; } } // stepping, evaluate and breakpoints change the debugged program
@@ -342,6 +344,7 @@ async function handleRpc(msg, deps) {
       const approve = deps.approve || activeApprover(deps);
       let ok = false;
       if (approve) { try { const v = await approve(name, args); ok = typeof v === 'boolean' ? v : Boolean(v && (v.allow ?? v.approved)); } catch (_) { ok = false; } }
+      if (ok) markApproved(args); // the tool context's approveTool must not ask a second time
       if (!ok) {
         return reply({ content: [{ type: 'text', text: approve
           ? 'The user did not allow Computer Use for this step in Akron. Do not retry unless they ask.'
@@ -360,6 +363,7 @@ async function handleRpc(msg, deps) {
         const fb = verdict && typeof verdict === 'object' && verdict.feedback ? String(verdict.feedback).trim() : '';
         return reply({ content: [{ type: 'text', text: fb ? `The user declined ${name} with guidance: ${fb}` : `The user declined ${name} in Akron. Do not retry it unless they ask.` }], isError: true });
       }
+      markApproved(args);
     }
     const note = indicatorFor(name);
     if (note && deps.notify) { try { deps.notify(note, name); } catch (_) {} }
@@ -371,8 +375,10 @@ async function handleRpc(msg, deps) {
         : await (() => {
           const bound = bindingFor(deps);
           const cwd = args.cwd || (bound && bound.cwd) || deps.cwd || os.homedir();
-          // Tools that need the chat (an artifact, the IDE terminal, Swarm, a goal) get it from the bound turn.
-          return deps.runTool(name, args, { ...require('./bridge-turn').toolContext(bound ? bound.turn : null, cwd), cwd, forceLocal: true, viaBridge: true });
+          // Tools that need the chat (an artifact, the IDE terminal, Swarm, a goal) get it from the bound turn,
+          // and every call gets the main loop's deny / Plan-mode gate and, in the asking modes, its approver (hunt 53).
+          const approve = deps.approve || (bound ? bound.approve : null) || null;
+          return deps.runTool(name, args, { ...require('./bridge-turn').toolContext(bound ? bound.turn : null, cwd, { approve }), cwd, forceLocal: true, viaBridge: true });
         })();
       const text = out && typeof out === 'object' && 'content' in out ? String(out.content) : String(out == null ? '' : out);
       const content = [{ type: 'text', text: text.slice(0, 200000) }];

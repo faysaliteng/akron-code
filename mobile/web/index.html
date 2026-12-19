@@ -18,7 +18,7 @@
 <link rel="icon" href="/assets/logo-mark.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
 <link rel="stylesheet" href="/remote/remote.css?v=a3e3363a6e">
-<script type="module" src="/remote/remote.js?v=7e2f8de202"></script>
+<script type="module" src="/remote/remote.js?v=e31a4cd685"></script>
 </head>
 <body>
 <section id="lock" class="lock-screen" hidden>
@@ -94,7 +94,9 @@
   </section>
   <div id="toast" class="toast" role="status" hidden></div>
 </main>
-<form id="composer" class="composer" hidden>
+<form id="composer" class="composer" hidden style="position:relative">
+  <!-- Hunt 53: the message counter (remote.js composerCount): shown from 90 % of the 20 000-character limit, red when over. -->
+  <output id="count" for="input" aria-live="polite" hidden style="position:absolute;right:16px;bottom:100%;margin-bottom:-2px;padding:2px 10px;border-radius:999px;background:var(--card);border:1px solid var(--line);font-size:12px;color:var(--muted)"></output>
   <button id="setBtn" type="button" class="set-btn" aria-label="Chat settings: model, mode, Swarm"><span id="setMark" data-icon="sliders"></span>
     <span id="setLabel"></span>
   </button>

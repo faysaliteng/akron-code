@@ -116,15 +116,52 @@
     return XS.apply(this, args);
   };
 
-  window.addEventListener("message", (e) => {
-    if (e.source !== window) return;
-    const d = e.data;
-    if (!d || !d.__autobot_request) return;
+  // Hunt 53, bug 9: replies to the isolated content script travel over a MessageChannel port, never over
+  // window.postMessage where the page could answer first with forged logs. The offer that carries the port arrives
+  // while page scripts are already running, so this listener (registered at document_start, before any of theirs)
+  // takes the port and stops the event before a page listener sees it. The DOM functions used are captured here,
+  // at document_start, so a page that later patches MessagePort or Event cannot redirect or forge them.
+  const own = (obj, name) => Object.getOwnPropertyDescriptor(obj, name);
+  const portPost = MessagePort.prototype.postMessage;
+  const portStart = MessagePort.prototype.start;
+  const portOnMessage = (own(MessagePort.prototype, "onmessage") || {}).set;
+  const eventPorts = (own(MessageEvent.prototype, "ports") || {}).get;
+  const eventData = (own(MessageEvent.prototype, "data") || {}).get;
+  const eventSource = (own(MessageEvent.prototype, "source") || {}).get;
+  const stopNow = Event.prototype.stopImmediatePropagation;
+  const slice = Array.prototype.slice;
+  const ports = new Set();
+
+  function answer(port, d) {
+    if (!d || typeof d !== "object" || !d.__autobot_request) return;
     let payload = null;
-    if (d.__autobot_request === "console") payload = logs.slice(-150);
-    else if (d.__autobot_request === "network") payload = net.slice(-150);
+    if (d.__autobot_request === "console") payload = slice.call(logs, -150);
+    else if (d.__autobot_request === "network") payload = slice.call(net, -150);
     try {
-      window.postMessage({ __autobot_reply: d.__autobot_reqid, payload }, "*");
+      portPost.call(port, { __autobot_reply: d.__autobot_reqid, payload });
+    } catch {}
+  }
+
+  window.addEventListener("message", (e) => {
+    let source, d, list;
+    try {
+      source = eventSource ? eventSource.call(e) : e.source;
+      d = eventData ? eventData.call(e) : e.data;
+      list = eventPorts ? eventPorts.call(e) : e.ports;
+    } catch {
+      return;
+    }
+    if (source !== window) return;
+    if (!d || typeof d !== "object" || !d.__autobot_port_offer) return;
+    const port = list && list[0];
+    if (!port) return;
+    try { stopNow.call(e); } catch {}
+    ports.add(port);
+    try {
+      if (portOnMessage) portOnMessage.call(port, (ev) => answer(port, eventData ? eventData.call(ev) : ev.data));
+      else port.onmessage = (ev) => answer(port, ev.data);
+      portStart.call(port);
+      portPost.call(port, { __autobot_port_ready: 1 });
     } catch {}
   });
 })();

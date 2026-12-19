@@ -21,6 +21,12 @@ const PROD_KEY = 'MCowBQYDK2VwAyEAyY/Sz2jl1CdTmUGPzhflu4w2U7Omk5XW3OPF8KzRAyo=';
 const DEV_KEY = 'MCowBQYDK2VwAyEAcyhaO5RDpMTUm7+wbjzsNFijsuIRMVNmhFeLJVNoDeY=';
 const OFFLINE_GRACE_MS = 7 * 24 * 3600 * 1000;
 const RECHECK_MS = 6 * 3600 * 1000;
+// Hunt 53: a signed licence is a 30-day lease (payload `exp`, website/app/lib/licsign.js). Online, the app renews it
+// every 6 hours, so nobody notices; a device kept away from the licence server (a blocked host after a refund,
+// chargeback or seat removal) keeps its tier for LEASE_GRACE_MS past the lease, with a notice, then works as Free
+// until a check succeeds. A blob signed before `exp` existed counts 30 days from the first time this app saw it.
+const LEGACY_LEASE_MS = 30 * 24 * 3600 * 1000;
+const LEASE_GRACE_MS = 7 * 24 * 3600 * 1000;
 const TOKEN_KEY = 'akron:account-token';
 const HIGHWATER_KEY = 'akron:license-highwater';
 // A clock that reads earlier than the latest time this device has already seen by more than this is a rollback
@@ -183,6 +189,20 @@ function tierOfPayload(sp) {
   return sp.act ? 'pro' : 'free';
 }
 
+/**
+ * When the signed licence's lease ends: its `exp`, or for a blob from before Hunt 53, 30 days from the first time
+ * this app saw it (state.licenseSeenAt, written by status()/store()). That time is never taken earlier than the
+ * signing time (`iat`, signed) nor from the future (an edited account.json gains nothing); with no usable value the
+ * signing time counts. (pure; tested)
+ */
+function leaseEndOf(sp, state, now = Date.now()) {
+  if (Number.isFinite(sp.exp) && sp.exp > 0) return sp.exp;
+  const iat = Number(sp.iat) || 0;
+  const seen = Number(state && state.licenseSeenAt);
+  const first = Number.isFinite(seen) && seen > 0 && seen <= now ? Math.max(seen, iat) : iat;
+  return first + LEGACY_LEASE_MS;
+}
+
 /** May the app be used, given the cached state, and with which tier? Only the signed license counts. (tested) */
 function decide(state, now = Date.now(), keys = trustedKeys()) {
   if (!state || !state.email || !state.license) return { allowed: false, reason: 'signed-out', tier: 'none' };
@@ -211,8 +231,16 @@ function decide(state, now = Date.now(), keys = trustedKeys()) {
   // even offline (and for the offline grace after it, in case it was renewed meanwhile).
   if (now - sp.iat < RECHECK_MS) return { allowed: true, reason: 'active', tier };
   const end = forever ? Infinity : Number(lic.end) || 0;
-  if (end > now) return { allowed: true, reason: state.offline ? 'offline' : 'cached', tier };
-  if (now - sp.iat < OFFLINE_GRACE_MS) return { allowed: true, reason: 'offline-grace', tier };
+  // Hunt 53: past its lease (see leaseEndOf) the licence only holds for LEASE_GRACE_MS more, as 'lease-grace' (the
+  // status carries a notice), then the tier is Free until the server signs a new one. Lifetime included: before,
+  // a blocked licence host kept Pro until paid_until, or forever.
+  const leaseEnd = leaseEndOf(sp, state, now);
+  if (now < leaseEnd) {
+    if (end > now) return { allowed: true, reason: state.offline ? 'offline' : 'cached', tier };
+    if (now - sp.iat < OFFLINE_GRACE_MS) return { allowed: true, reason: 'offline-grace', tier };
+    return { allowed: true, reason: 'needs-check', tier: 'free' };
+  }
+  if (end > now && now < leaseEnd + LEASE_GRACE_MS) return { allowed: true, reason: 'lease-grace', tier, leaseEnd };
   return { allowed: true, reason: 'needs-check', tier: 'free' };
 }
 
@@ -285,6 +313,7 @@ function store(user, license) {
   s.email = (user && user.email) || s.email;
   s.name = (user && user.name) || s.name || '';
   s.license = license || null;
+  s.licenseSeenAt = license ? Date.now() : undefined; // Hunt 53: when this app first saw this licence (legacy lease)
   s.checkedAt = Date.now();
   s.offline = false;
   if (license && license.active) s.lastGoodAt = Date.now();
@@ -393,7 +422,7 @@ async function signOut() {
   setToken('');
   clearServerKeyRefusal();
   const s = readState();
-  delete s.email; delete s.name; delete s.license; delete s.checkedAt; delete s.lastGoodAt;
+  delete s.email; delete s.name; delete s.license; delete s.checkedAt; delete s.lastGoodAt; delete s.licenseSeenAt;
   writeState(s);
   return status();
 }
@@ -497,6 +526,8 @@ function refreshSoon(now = Date.now()) {
 
 function status() {
   const s = readState();
+  // Hunt 53: a licence from before the lease existed is on file from an older version: its 30 days start now (kept).
+  if (s.license && !(Number(s.licenseSeenAt) > 0) && !s._bad) { try { s.licenseSeenAt = Date.now(); writeState(s); } catch (_) {} }
   s.hw = noteTime(); // in memory only: the decision sees the latest time this device has seen
   let d = decide(s);
   // Hunt 45: an account and licence on file but no device token (secure store wiped, or the token could not be
@@ -506,7 +537,12 @@ function status() {
   const tokenGone = Boolean(deps.secretstore && s.email && s.license && !getToken());
   const needsSignIn = tokenGone && !(d.allowed && d.reason !== 'needs-check');
   if (needsSignIn) d = { allowed: false, reason: 'needs-sign-in', tier: 'none' };
-  else if (d.reason === 'needs-check') refreshSoon();
+  else if (d.reason === 'needs-check' || d.reason === 'lease-grace') refreshSoon();
+  // Hunt 53: past the lease, still on the tier for a few days: say so (the renderer shows `notice`).
+  const graceDays = d.reason === 'lease-grace' ? Math.max(1, Math.ceil((d.leaseEnd + LEASE_GRACE_MS - Date.now()) / 86400000)) : 0;
+  const notice = graceDays
+    ? `Akron Code could not reach the licence server (akroncode.dev) to renew your ${d.tier === 'lifetime' ? 'Lifetime' : d.tier === 'pro' ? 'Pro' : 'trial'} licence. It stays on for ${graceDays} more day${graceDays === 1 ? '' : 's'}; after that Akron works as Free until it can check again. Check your internet connection, firewall and this computer's date and time.`
+    : '';
   const gate = gateEnabled();
   let serverKey = false;
   try { const sp = s.license ? verifySigned(s.license.signed) : null; serverKey = sp && typeof sp.sk === 'boolean' ? sp.sk : d.tier === 'pro'; } catch (_) {}
@@ -520,6 +556,7 @@ function status() {
     // A paid or trial licence that only needs the server to confirm it (offline too long, or the clock looks
     // wrong): entitlements.js then says so instead of "your trial has ended".
     planNeedsCheck: d.reason === 'needs-check' && Boolean(claims && claims.act),
+    ...(notice ? { notice, leaseOverdue: true } : {}),
     // Plans v2: trial · pro · lifetime · free (none when signed out). A source build without the
     // gate has every feature.
     tier: gate ? (d.tier || 'none') : 'pro',
@@ -557,4 +594,4 @@ function orgCall(method, pathname, body, opts) {
 /** A call that works signed out too; signed in, the server also knows who asks (plugin reviews: "mine"). */
 function publicCall(method, pathname, body) { return call(method, pathname, body, getToken() || null); }
 
-module.exports = { onSignedIn, authedCall, orgCall, signedClaims, regionBase, signedIn, verifySigned, tierOfPayload, TIERS, routerAvailable, route, rank, serverKeyRefused, clearServerKeyRefusal, PAID_ONLY_MESSAGE, configure, gateEnabled, decide, startEmail, verifyCode, signInPassword, startLink, pollLink, refresh, signOut, status, OFFLINE_GRACE_MS, publicCall, noteTime, resetHighWater, readHighWater, CLOCK_ROLLBACK_TOLERANCE_MS, refreshSoon, NEEDS_CHECK_REFRESH_MS, TOKEN_STORE_FAILED };
+module.exports = { onSignedIn, authedCall, orgCall, signedClaims, regionBase, signedIn, verifySigned, tierOfPayload, TIERS, routerAvailable, route, rank, serverKeyRefused, clearServerKeyRefusal, PAID_ONLY_MESSAGE, configure, gateEnabled, decide, startEmail, verifyCode, signInPassword, startLink, pollLink, refresh, signOut, status, OFFLINE_GRACE_MS, LEGACY_LEASE_MS, LEASE_GRACE_MS, leaseEndOf, publicCall, noteTime, resetHighWater, readHighWater, CLOCK_ROLLBACK_TOLERANCE_MS, refreshSoon, NEEDS_CHECK_REFRESH_MS, TOKEN_STORE_FAILED };

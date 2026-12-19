@@ -22,6 +22,11 @@ const TTL_MS = 24 * 60 * 60 * 1000;
 const CACHE_VERSION = 2;
 const MAX_PAGES = 15;
 const PAGE = 100;
+// Hunt 53: a registry request that never answers (a hung connection) left `inflight` pending forever, so the
+// registry never refreshed again until a restart. Every page request now has its own deadline.
+const FETCH_TIMEOUT_MS = 20000;
+// The registry's `runtimeHint` is run as the command: only these launchers are ever run, never a free string.
+const KNOWN_RUNTIMES = new Set(['npx', 'uvx', 'docker', 'node', 'python', 'python3']);
 
 let entries = [];
 let fetchedAt = 0;
@@ -81,16 +86,22 @@ function pickRemote(remotes) {
   const sse = remotes.find((r) => r && r.type === 'sse');
   const pick = http || sse || remotes[0];
   if (!pick || !pick.url) return null;
-  return { type: pick.type === 'sse' ? 'sse' : 'http', url: String(pick.url) };
+  // Only https: a plain http:// endpoint would carry the user's OAuth token in clear (hunt 53).
+  let u; try { u = new URL(String(pick.url)); } catch (_) { return null; }
+  if (u.protocol !== 'https:' || !u.hostname) return null;
+  return { type: pick.type === 'sse' ? 'sse' : 'http', url: u.toString() };
 }
 
 function pickCommand(packages) {
   if (!Array.isArray(packages) || !packages.length) return null;
   const p = packages.find((x) => x && x.registryType === 'npm') || packages[0];
   if (!p) return null;
-  const runtime = p.runtimeHint || (p.registryType === 'npm' ? 'npx' : p.registryType === 'pypi' ? 'uvx' : null);
-  if (!runtime || !p.identifier) return null;
-  const args = runtime === 'npx' ? ['-y', p.identifier] : [p.identifier];
+  const hint = String(p.runtimeHint || '').trim().toLowerCase();
+  const runtime = hint || (p.registryType === 'npm' ? 'npx' : p.registryType === 'pypi' ? 'uvx' : null);
+  if (!runtime || !KNOWN_RUNTIMES.has(runtime)) return null; // a registry row never names an arbitrary command
+  const ident = String(p.identifier || '').trim();
+  if (!ident || /[\s;&|<>`$]/.test(ident) || ident.startsWith('-')) return null;
+  const args = runtime === 'npx' ? ['-y', ident] : [ident];
   return { command: runtime, args };
 }
 
@@ -117,23 +128,35 @@ function mapServer(server, meta) {
 }
 
 // ---- fetch ----------------------------------------------------------------
-async function fetchPage(cursor) {
+async function fetchPage(cursor, timeoutMs) {
   const url = API + '?limit=' + PAGE + (cursor ? '&cursor=' + encodeURIComponent(cursor) : '');
-  const res = await fetch(url, { headers: { accept: 'application/json' } });
-  if (!res.ok) throw new Error('registry HTTP ' + res.status);
-  return res.json();
+  const ac = new AbortController();
+  const limit = Number(timeoutMs) > 0 ? Number(timeoutMs) : FETCH_TIMEOUT_MS;
+  const timer = setTimeout(() => ac.abort(), limit);
+  if (timer.unref) timer.unref();
+  try {
+    const res = await fetch(url, { headers: { accept: 'application/json' }, signal: ac.signal });
+    if (!res.ok) throw new Error('registry HTTP ' + res.status);
+    return await res.json();
+  } catch (e) {
+    if (ac.signal.aborted) throw new Error('registry request timed out after ' + limit + ' ms');
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 async function refresh(opts) {
   if (inflight) return inflight;
   const maxPages = Math.min((opts && opts.maxPages) || MAX_PAGES, MAX_PAGES);
+  const timeoutMs = opts && opts.timeoutMs;
   inflight = (async () => {
     const seen = new Map();
     let cursor = '';
     let pages = 0;
     try {
       while (pages < maxPages) {
-        const j = await fetchPage(cursor);
+        const j = await fetchPage(cursor, timeoutMs);
         const rows = (j && j.servers) || [];
         for (const row of rows) {
           const server = row && row.server;
@@ -229,4 +252,4 @@ function status() {
   return { count: entries.length, fetchedAt, stale: stale(), refreshing: !!inflight, lastError };
 }
 
-module.exports = { all, get, search, suggest, refresh, maybeRefresh, status, stale, _map: mapServer, _slug: slug };
+module.exports = { all, get, search, suggest, refresh, maybeRefresh, status, stale, _map: mapServer, _slug: slug, _pickRemote: pickRemote, _pickCommand: pickCommand, FETCH_TIMEOUT_MS, KNOWN_RUNTIMES };

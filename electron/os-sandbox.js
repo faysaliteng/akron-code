@@ -4,7 +4,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { defaultPosixShell } = require('./paths');
+const { defaultPosixShell, expandPath } = require('./paths');
 
 const PROFILES = {
   'workspace-write': {
@@ -174,6 +174,99 @@ function sbEscape(p) {
   return String(p || '').replace(/\\/g, '\\\\').replace(/"/g, '\\"');
 }
 
+// ---- user deny lists (sandbox.filesystem.denyRead / denyWrite) ----------
+// Hunt 53: an entry is written the way the policy engine (sandbox.js) reads it: `~/secret`, `$HOME/x`, a
+// relative path, or a glob (`~/keys/*.pem`, `~/.config/**`). Before, Seatbelt resolved `~/secret` against
+// the project folder (<cwd>/~/secret) and emitted a glob as a literal subpath, so neither matched anything;
+// denyWrite never got the link-resolved variant (/tmp vs /private/tmp) either.
+function isGlobPattern(p) { return /[*?]/.test(String(p || '')); }
+/** The longest glob-free parent of a pattern (`/a/b/*.pem` -> `/a/b`). */
+function globParent(pattern) {
+  const out = [];
+  for (const seg of String(pattern).split('/')) { if (isGlobPattern(seg)) break; out.push(seg); }
+  return out.join('/') || '/';
+}
+/** A glob as a regex source usable both by JavaScript and by Seatbelt's POSIX `regex` rule. */
+function globToRegexSource(pattern) {
+  const g = String(pattern);
+  let re = '^';
+  for (let i = 0; i < g.length; i++) {
+    const c = g[i];
+    if (c === '*') {
+      if (g[i + 1] === '*') {
+        i++;
+        if (g[i + 1] === '/') { i++; re += '(.*/)?'; } // `a/**/b` also matches `a/b`
+        else if (i === g.length - 1 && g[i - 2] === '/') { re = re.slice(0, -1) + '(/.*)?'; } // `a/**` is `a` and everything under it
+        else re += '.*';
+      } else re += '[^/]*';
+    } else if (c === '?') re += '[^/]';
+    else if (c === '"') re += '.'; // cannot appear inside Seatbelt's #"..." literal; any character is the safe (wider) deny
+    else if ('\\^$+.{}()|[]'.includes(c)) re += '\\' + c;
+    else re += c;
+  }
+  return re + '$';
+}
+/**
+ * Expand a user deny list: `{ plain: [absolute paths, link-resolved variants included], globs: [{ pattern, parent }] }`.
+ * Every entry goes through expandPath (`~`, `$VAR`) and path.resolve, so it means the same here as in sandbox.js.
+ */
+function denyEntries(list) {
+  const plain = [];
+  const globs = [];
+  for (const raw of list || []) {
+    const str = String(raw == null ? '' : raw).trim();
+    if (!str) continue;
+    const abs = path.resolve(expandPath(str));
+    if (isGlobPattern(abs)) globs.push({ pattern: abs, parent: globParent(abs) });
+    else plain.push(...pathVariants(abs));
+  }
+  return { plain: [...new Set(plain)], globs };
+}
+/** Seatbelt rules for one deny list: `subpath` for plain paths, `regex` for globs (with the link-resolved parent too). */
+function seatbeltDenyRules(op, list) {
+  const { plain, globs } = denyEntries(list);
+  const lines = plain.map((v) => `(deny ${op} (subpath "${sbEscape(v)}"))`);
+  for (const { pattern, parent } of globs) {
+    const sources = new Set([globToRegexSource(pattern)]);
+    for (const v of pathVariants(parent)) if (v !== parent) sources.add(globToRegexSource(v + pattern.slice(parent.length)));
+    for (const src of sources) lines.push(`(deny ${op} (regex #"${src}"))`);
+  }
+  return lines;
+}
+const GLOB_WALK_LIMIT = 512;
+const GLOB_WALK_DEPTH = 8;
+function defaultReaddir(dir) {
+  return fs.readdirSync(dir, { withFileTypes: true }).map((e) => ({ name: e.name, dir: e.isDirectory() })); // a link to a folder is not walked (cycles)
+}
+/** The existing paths a glob matches right now (bounded walk from its glob-free parent): bwrap can only mount what exists. */
+function globMatches(pattern, parent, { readdir = defaultReaddir } = {}) {
+  const re = new RegExp(globToRegexSource(pattern));
+  const out = [];
+  const walk = (dir, depth) => {
+    if (out.length >= GLOB_WALK_LIMIT || depth > GLOB_WALK_DEPTH) return;
+    let ents = [];
+    try { ents = readdir(dir) || []; } catch (_) { return; }
+    for (const e of ents) {
+      const full = path.join(dir, e.name);
+      if (re.test(full)) out.push(full);
+      if (out.length >= GLOB_WALK_LIMIT) return;
+      if (e.dir) walk(full, depth + 1);
+    }
+  };
+  walk(parent, 0);
+  return out;
+}
+/** A deny list as the concrete paths bwrap mounts over: plain entries with their variants, globs expanded to what exists. */
+function bwrapDenyPaths(list, { readdir } = {}) {
+  const { plain, globs } = denyEntries(list);
+  const out = [...plain];
+  for (const { pattern, parent } of globs) {
+    const parents = pathVariants(parent);
+    for (const par of parents) for (const m of globMatches(par + pattern.slice(parent.length), par, { readdir })) out.push(...pathVariants(m));
+  }
+  return [...new Set(out)];
+}
+
 function pathVariants(p) {
   const r = path.resolve(String(p || ''));
   const out = [r];
@@ -290,9 +383,10 @@ function buildSeatbeltProfile({
     '(version 1)',
     '(allow default)',
   ];
-  for (const r of [...(denyRead || []), ...secretReadDenies(profile)]) {
+  for (const r of secretReadDenies(profile)) {
     for (const v of pathVariants(r)) lines.push(`(deny file-read* (subpath "${sbEscape(v)}"))`);
   }
+  lines.push(...seatbeltDenyRules('file-read*', denyRead));
   if (profile === 'read-only') {
     lines.push('(deny file-write*)');
     lines.push('(allow file-write* (literal "/dev/null") (subpath "/tmp") (subpath "/private/tmp"))');
@@ -328,17 +422,11 @@ function buildSeatbeltProfile({
       for (const v of pathVariants(w)) lines.push(`(deny file-write* (subpath "${sbEscape(v)}"))`);
     }
   }
-  for (const w of denyWrite || []) {
-    lines.push(`(deny file-write* (subpath "${sbEscape(w)}"))`);
-  }
+  lines.push(...seatbeltDenyRules('file-write*', denyWrite));
   if (!allowNetwork || profile === 'strict-isolated') {
     lines.push('(deny network*)');
   }
   return lines.join('\n');
-}
-
-function plainPaths(list) {
-  return (list || []).map((p) => String(p || '')).filter((p) => p && !/[*?]/.test(p)).map((p) => path.resolve(require('./paths').expandPath(p)));
 }
 
 /** Pure bwrap argument builder (only existing paths are mounted over). */
@@ -350,6 +438,7 @@ function buildBwrapArgs(cmd, {
   netAllowed = true,
   exists = fs.existsSync,
   isDir = (p) => { try { return fs.statSync(p).isDirectory(); } catch (_) { return false; } },
+  readdir = defaultReaddir,
 } = {}) {
   const absCwd = path.resolve(cwd || process.cwd());
   const args = [
@@ -357,6 +446,13 @@ function buildBwrapArgs(cmd, {
     '--dev', '/dev',
     '--proc', '/proc',
     '--tmpfs', '/tmp',
+    // Hunt 53: a private pid namespace, or the mounted /proc shows every process of the unsandboxed app and
+    // /proc/<pid>/root walks straight out of the sandbox. The command dies with Akron (no orphan keeps
+    // running after a stop), and it gets its own session: the Bash tool (tools.js, bg.js, parity.js) talks
+    // to it over pipes, never a pty, so there is no terminal to keep.
+    '--unshare-pid',
+    '--die-with-parent',
+    '--new-session',
   ];
   if (writesWorkspace(profile)) {
     assertCwdWritable(absCwd, 'linux');
@@ -372,13 +468,13 @@ function buildBwrapArgs(cmd, {
         path.join(b, '.claude', 'settings.local.json'),
       ]),
       ...secretWriteDenies(),
-      ...plainPaths(denyWrite),
+      ...bwrapDenyPaths(denyWrite, { readdir }),
     ];
     for (const t of new Set(roTargets)) {
       if (exists(t)) args.push('--ro-bind', t, t);
     }
   }
-  for (const t of new Set([...plainPaths(denyRead), ...secretReadDenies(profile)])) {
+  for (const t of new Set([...bwrapDenyPaths(denyRead, { readdir }), ...secretReadDenies(profile)])) {
     if (!exists(t)) continue;
     if (isDir(t)) args.push('--tmpfs', t);
     else args.push('--ro-bind', '/dev/null', t);
@@ -397,7 +493,7 @@ function bwrapUsable({ exec = execFileSync, fresh = false } = {}) {
   try {
     const out = exec('which', ['bwrap'], { encoding: 'utf8', timeout: 1500 });
     if (String(out || '').trim()) {
-      exec('bwrap', ['--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc', '--tmpfs', '/tmp', 'true'], { stdio: 'ignore', timeout: 5000 });
+      exec('bwrap', ['--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc', '--tmpfs', '/tmp', '--unshare-pid', '--die-with-parent', 'true'], { stdio: 'ignore', timeout: 5000 });
       ok = true;
     }
   } catch (_) { ok = false; }
@@ -405,13 +501,13 @@ function bwrapUsable({ exec = execFileSync, fresh = false } = {}) {
   return ok;
 }
 
-function detectCapabilities(platform = process.platform) {
+function detectCapabilities(platform = process.platform, probe = null) {
   if (platform === 'darwin') {
     const seatbelt = fs.existsSync('/usr/bin/sandbox-exec');
     return { platform, backend: seatbelt ? 'seatbelt' : 'policy-only', available: seatbelt };
   }
   if (platform === 'linux') {
-    const bwrap = bwrapUsable();
+    const bwrap = probe ? bwrapUsable(probe) : bwrapUsable();
     return { platform, backend: bwrap ? 'bubblewrap' : 'policy-only', available: bwrap };
   }
   if (platform === 'win32') {
@@ -441,6 +537,7 @@ function wrapWithProfile(cmd, {
   denyWrite = [],
   allowNetwork = true,
   platform = process.platform,
+  _probe = null, // tests: { exec, fresh } for the bwrap probe
 } = {}) {
   const prof = PROFILES[profile] ? profile : 'workspace-write';
   const netAllowed = prof === 'strict-isolated' ? false : !!allowNetwork;
@@ -471,7 +568,7 @@ function wrapWithProfile(cmd, {
   }
 
   if (platform === 'linux') {
-    const caps = detectCapabilities('linux');
+    const caps = detectCapabilities('linux', _probe);
     if (caps.available) {
       return {
         file: 'bwrap',
@@ -488,7 +585,9 @@ function wrapWithProfile(cmd, {
     const absCwd = path.resolve(cwd || process.cwd());
     const low = require('./win-sandbox').wrap(cmd, { cwd: absCwd, profile: prof });
     if (low) return low;
-    const wrapped = `$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; Set-Location -LiteralPath ${JSON.stringify(absCwd)}; ${String(cmd)}`;
+    // Hunt 53: a single-quoted PowerShell literal (with ' doubled): in a double-quoted string `$proj` or
+    // `$(...)` in the folder name would be expanded, or run, by PowerShell.
+    const wrapped = `$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; Set-Location -LiteralPath '${absCwd.replace(/'/g, "''")}'; ${String(cmd)}`;
     return unsandboxedFallback(prof, 'powershell-policy', 'powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', wrapped]);
   }
 
@@ -508,4 +607,8 @@ module.exports = {
   detectCapabilities,
   bwrapUsable,
   wrapWithProfile,
+  denyEntries,
+  globToRegexSource,
+  seatbeltDenyRules,
+  bwrapDenyPaths,
 };

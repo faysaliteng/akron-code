@@ -107,9 +107,9 @@ function install(names) {
 }
 
 /**
- * The public source copy (79b, scripts/release/public-core-stubs.js) ships each protected module as a
- * one-line placeholder that returns this: the same late-binding stand-in, so the shell runs and says what is
- * missing, and a signed-in app that unlocks the core fills it in.
+ * The same late-binding stand-in for a protected module that is not loaded yet, so the shell runs and says
+ * what is missing until a signed-in app that unlocks the core fills it in. The public repository ships the
+ * core as real code (19 Dec 2026); this is kept for a build whose core bundle is absent.
  */
 function placeholder(name) { return stubFor(String(name)); }
 

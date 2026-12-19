@@ -584,7 +584,9 @@ export const TOOL_DEFS = [
   },
 ];
 
-const RESTRICTED =/^(chrome|edge|about|devtools|view-source|brave|chrome-extension):/i;
+// Pages the agent never reads or drives: browser UI, extension pages and local files (hunt 53, bug 4: `file:` was
+// missing, so a bridge command could run a script in a local file the person had open).
+const RESTRICTED = /^(chrome|edge|about|devtools|view-source|brave|chrome-extension|moz-extension|file|data|blob|javascript):/i;
 
 /* --------------------------- domain policy --------------------------- */
 

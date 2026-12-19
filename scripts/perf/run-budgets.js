@@ -127,7 +127,8 @@ function gitSha() {
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   const want = (k) => !args.only || args.only.has(k);
-  const resolved = B.loadBudgets();
+  // Hosted CI runners get their own overlay (perf-budgets.json platforms.<os>.ci); a developer's machine never does.
+  const resolved = B.loadBudgets(undefined, undefined, { ci: Boolean(process.env.GITHUB_ACTIONS) });
   const log = (s) => console.log(s);
   const metrics = {};
   const report = {

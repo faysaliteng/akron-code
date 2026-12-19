@@ -27,7 +27,7 @@ const hasRpcResult = (f) => !!f && typeof f === 'object' && (Object.prototype.ha
 // Reads an SSE response until the frame answering `targetId` arrives, then cancels the reader so a server
 // that keeps the stream open does not hang the call. Frames for other ids are never accepted; with
 // targetId == null the first result/error frame (or, failing that, the last frame at close) is used.
-async function parseSSE(res, targetId = null, maxBytes = MCP_MAX_RESPONSE_BYTES) {
+async function parseSSE(res, targetId = null, maxBytes = MCP_MAX_RESPONSE_BYTES, onFrame = null) {
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buf = '';
@@ -46,6 +46,7 @@ async function parseSSE(res, targetId = null, maxBytes = MCP_MAX_RESPONSE_BYTES)
     let f;
     try { f = JSON.parse(payload); } catch (_) { f = { _raw: payload }; }
     last = f;
+    if (onFrame) { try { onFrame(f); } catch (_) {} }
     if (found !== undefined) return;
     if (targetId != null) { if (hasRpcResult(f) && f.id === targetId) found = f; }
     else if (hasRpcResult(f)) found = f;
@@ -117,6 +118,33 @@ function ownEnv(env) {
   return Object.keys(out).length ? out : null;
 }
 const DEFAULT_MCP_CONNECT_TIMEOUT_MS = 1500;
+// Hunt 53: a tool call gets the same deadline on every transport. HTTP calls used post()'s 60 s default while stdio
+// calls had 300 s, so any HTTP tool running over a minute was aborted. A progress notification for the request
+// (the server is still working) extends the deadline by the same amount.
+const MCP_TOOL_CALL_TIMEOUT_MS = 300000;
+const MCP_STDERR_TAIL_BYTES = 32768;
+
+function timeoutError(method, limit) {
+  const e = new Error(`MCP ${method} timed out after ${limit}ms`);
+  e.name = 'TimeoutError';
+  return e;
+}
+
+// A deadline that can be pushed back: { signal, bump(), clear() }.
+function deadline(limit, method) {
+  const ac = new AbortController();
+  let timer = null;
+  const arm = () => { timer = setTimeout(() => ac.abort(timeoutError(method, limit)), limit); if (timer && timer.unref) timer.unref(); };
+  arm();
+  return {
+    signal: ac.signal,
+    bump: () => { if (ac.signal.aborted) return; clearTimeout(timer); arm(); },
+    clear: () => clearTimeout(timer),
+  };
+}
+
+// The progress notification for request `id` (its progressToken is the request id, see _request).
+const isProgressFor = (f, id) => !!f && typeof f === 'object' && f.method === 'notifications/progress' && f.params && f.params.progressToken === id;
 
 function isValidMcpConnectorConfig(cfg) {
   if (!cfg || typeof cfg !== 'object' || cfg.disabled === true) return false;
@@ -278,7 +306,7 @@ class MCPClient {
         ...(Object.keys(staticHeaders).length ? { headers: { ...staticHeaders } } : {}),
       },
     };
-    const send = async (body, limit, forceRefresh, userSignal) => {
+    const send = async (body, dl, forceRefresh, userSignal) => {
       const h = { ...headers };
       if (useProvider) {
         try {
@@ -292,17 +320,25 @@ class MCPClient {
         method: 'POST',
         headers: h,
         body: JSON.stringify(body),
-        signal: combineSignals(AbortSignal.timeout(limit), userSignal),
+        signal: combineSignals(dl.signal, userSignal),
       }, { maxHops: 3, strict: true });
     };
     const post = async (body, timeoutMs = 60000, userSignal = null, _retried = false) => {
       const limit = Number(timeoutMs) > 0 ? Number(timeoutMs) : 60000;
+      const dl = deadline(limit, (body && body.method) || 'request');
+      try {
+        return await postOnce(body, limit, dl, userSignal, _retried);
+      } finally {
+        dl.clear();
+      }
+    };
+    const postOnce = async (body, limit, dl, userSignal, _retried) => {
       const sentSid = entry.sessionId;
-      let res = await send(body, limit, false, userSignal);
+      let res = await send(body, dl, false, userSignal);
       if (res.status === 401 && useProvider) {
         // The cached token may have expired or been revoked: refresh once and retry once.
         try { await res.text(); } catch (_) {}
-        res = await send(body, limit, true, userSignal);
+        res = await send(body, dl, true, userSignal);
       }
       if (res.status === 404 && sentSid && !_retried && body && body.method !== 'initialize') {
         // The server restarted and forgot our session: start a new one, and retry this request once. Parallel calls
@@ -319,7 +355,7 @@ class MCPClient {
           }
           await entry.reinit;
         }
-        return post(body, timeoutMs, userSignal, true);
+        return post(body, limit, userSignal, true);
       }
       if (!res.ok) {
         const t = await readTextCapped(res);
@@ -334,7 +370,9 @@ class MCPClient {
       const sid = res.headers.get('mcp-session-id');
       if (sid) { entry.sessionId = sid; headers['mcp-session-id'] = sid; }
       const ct = res.headers.get('content-type') || '';
-      const msg = ct.includes('text/event-stream') ? await parseSSE(res, body && body.id) : await readJsonCapped(res);
+      const reqId = body && body.id;
+      // A progress notification for this request on the response stream pushes the deadline back.
+      const msg = ct.includes('text/event-stream') ? await parseSSE(res, reqId, undefined, (f) => { if (reqId != null && isProgressFor(f, reqId)) dl.bump(); }) : await readJsonCapped(res);
       if (msg && typeof msg === 'object' && Object.prototype.hasOwnProperty.call(msg, 'jsonrpc')) {
         if (msg.error) throw new Error(msg.error.message || 'MCP error');
         return msg.result !== undefined ? msg.result : msg;
@@ -393,12 +431,17 @@ class MCPClient {
     } catch (err) {
       throw new Error(`Failed to spawn MCP server "${command}": ${err.message}`);
     }
+    // A rolling tail: the exit error shows the LAST lines, so a chatty server's start-up noise is not what is shown.
     let stderr = '';
     proc.stderr.on('data', (d) => {
-      if (stderr.length < 32768) stderr += d.toString();
+      stderr += d.toString();
+      if (stderr.length > MCP_STDERR_TAIL_BYTES) stderr = stderr.slice(-MCP_STDERR_TAIL_BYTES);
     });
     const entry = {
       type: 'stdio', proc, nextId: 1, tools: [], fullTools: [], prompts: [], name: cfg.name || command, pending: new Map(), stderr: () => stderr, exited: false,
+      // In memory only (never in rawConfig, which is written to disk): auto-connect tells two servers with the same
+      // command apart by where and with which variables they run (hunt 53).
+      cwd: cwd || '', env: { ...(env || {}) },
       rawConfig: {
         command,
         args: Array.isArray(args) ? [...args] : [],
@@ -447,6 +490,10 @@ class MCPClient {
         if (!msg || typeof msg !== 'object') continue;
         if (typeof msg.method === 'string') {
           // A request or notification FROM the server: never the reply to one of ours, even if ids collide.
+          if (msg.method === 'notifications/progress' && msg.params && entry.pending.has(msg.params.progressToken)) {
+            const p = entry.pending.get(msg.params.progressToken);
+            if (p && typeof p.bump === 'function') p.bump(); // the server is still working on it: push the deadline back
+          }
           if (msg.id != null) {
             const reply = msg.method === 'ping'
               ? { jsonrpc: '2.0', id: msg.id, result: {} }
@@ -508,9 +555,13 @@ class MCPClient {
     const entry = this.servers.get(serverId);
     if (!entry) return Promise.reject(new Error('server not found'));
     if (signal && signal.aborted) return Promise.reject(abortError());
+    // A tool call asks for progress under its own id, so a notifications/progress for it can extend the deadline.
+    const withToken = (id) => (method === 'tools/call' && params && typeof params === 'object' && !(params._meta && params._meta.progressToken != null)
+      ? { ...params, _meta: { ...(params._meta || {}), progressToken: id } }
+      : params);
     if (entry.type === 'http') {
       const id = entry.nextId++;
-      const p = entry.post({ jsonrpc: '2.0', id, method, params }, timeoutMs, signal || null);
+      const p = entry.post({ jsonrpc: '2.0', id, method, params: withToken(id) }, timeoutMs, signal || null);
       if (signal) {
         // Stop: the fetch itself is aborted (post), and the server is told to drop the request while it is in flight.
         // The listener lives on the run-wide signal, so it is removed when this call finishes (like the stdio branch).
@@ -526,27 +577,29 @@ class MCPClient {
     }
     if (entry.exited) return Promise.reject(new Error('MCP server already exited'));
     const id = entry.nextId++;
-    const limit = Number(timeoutMs) || 300000;
+    const limit = Number(timeoutMs) || MCP_TOOL_CALL_TIMEOUT_MS;
     return new Promise((resolve, reject) => {
       let onAbort = null;
       const cleanup = () => { if (signal && onAbort) signal.removeEventListener('abort', onAbort); };
-      const timer = setTimeout(() => {
+      const onTimeout = () => {
         if (entry.pending.has(id)) {
           entry.pending.delete(id);
           cleanup();
-          reject(new Error(`MCP ${method} timed out after ${limit}ms`));
+          reject(timeoutError(method, limit));
         }
-      }, limit);
-      if (timer && typeof timer.unref === 'function') timer.unref();
-      entry.pending.set(id, {
+      };
+      const arm = () => { const t = setTimeout(onTimeout, limit); if (t && typeof t.unref === 'function') t.unref(); return t; };
+      const rec = {
         resolve: (v) => { cleanup(); resolve(v); },
         reject: (e) => { cleanup(); reject(e); },
-        timer,
-      });
+        timer: arm(),
+        bump: () => { if (!entry.pending.has(id)) return; clearTimeout(rec.timer); rec.timer = arm(); },
+      };
+      entry.pending.set(id, rec);
       if (signal) {
         onAbort = () => {
           if (!entry.pending.has(id)) return;
-          clearTimeout(timer);
+          clearTimeout(rec.timer);
           entry.pending.delete(id);
           try { this._notify(serverId, 'notifications/cancelled', { requestId: id, reason: 'user stopped' }); } catch (_) {}
           reject(abortError());
@@ -554,9 +607,9 @@ class MCPClient {
         signal.addEventListener('abort', onAbort, { once: true });
       }
       try {
-        entry.proc.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
+        entry.proc.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params: withToken(id) }) + '\n');
       } catch (e) {
-        clearTimeout(timer);
+        clearTimeout(rec.timer);
         entry.pending.delete(id);
         cleanup();
         reject(e);
@@ -663,7 +716,8 @@ class MCPClient {
   async callTool(serverId, name, args, opts) {
     const entry = this.servers.get(serverId);
     if (!entry) throw new Error('server not found');
-    const result = await this._request(serverId, 'tools/call', { name, arguments: args || {} }, undefined, opts && opts.signal);
+    const timeoutMs = Number(opts && opts.timeoutMs) > 0 ? Number(opts.timeoutMs) : MCP_TOOL_CALL_TIMEOUT_MS;
+    const result = await this._request(serverId, 'tools/call', { name, arguments: args || {} }, timeoutMs, opts && opts.signal);
     const content = Array.isArray(result && result.content) ? result.content : [];
     let firstImageDataUrl = null;
     const text = content
@@ -778,6 +832,8 @@ module.exports = {
   finalServerId,
   isValidMcpConnectorConfig,
   DEFAULT_MCP_CONNECT_TIMEOUT_MS,
+  MCP_TOOL_CALL_TIMEOUT_MS,
+  MCP_STDERR_TAIL_BYTES,
   getActiveMcpClient: () => _activeMcpClient,
   getActiveHealthyMcpServers,
 };

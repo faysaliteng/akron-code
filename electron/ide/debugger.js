@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const cp = require('child_process');
+const { StringDecoder } = require('string_decoder');
 const wsLib = require('ws');
 
 const sessions = new Map();
@@ -223,8 +224,12 @@ async function startNodeDebugger({ sessionId, cwd, filePath, args = [], breakpoi
     });
   };
 
+  // Streaming decoders: a multibyte character split across two chunks must not become U+FFFD.
+  const stdoutDecoder = new StringDecoder('utf8');
+  const stderrDecoder = new StringDecoder('utf8');
   proc.stdout.on('data', (chunk) => {
-    emitSafe(onEvent, { type: 'output', sessionId, stream: 'stdout', text: chunk.toString('utf8') });
+    const text = Buffer.isBuffer(chunk) ? stdoutDecoder.write(chunk) : String(chunk);
+    if (text) emitSafe(onEvent, { type: 'output', sessionId, stream: 'stdout', text });
   });
 
   proc.on('exit', (code) => {
@@ -240,7 +245,8 @@ async function startNodeDebugger({ sessionId, cwd, filePath, args = [], breakpoi
     const timer = setTimeout(() => reject(new Error('Timed out waiting for Node inspector WebSocket')), 8000);
     let errBuf = '';
     proc.stderr.on('data', (chunk) => {
-      const txt = chunk.toString('utf8');
+      const txt = Buffer.isBuffer(chunk) ? stderrDecoder.write(chunk) : String(chunk);
+      if (!txt) return;
       errBuf += txt;
       emitSafe(onEvent, { type: 'output', sessionId, stream: 'stderr', text: txt });
       const m = /Debugger listening on (ws:\/\/[^\s]+)/.exec(errBuf);
@@ -316,14 +322,17 @@ async function startNodeDebugger({ sessionId, cwd, filePath, args = [], breakpoi
       rawNorm.startsWith('/') ? `file://${rawNorm}` : `file:///${rawNorm}`,
     ])];
     for (const id of v8BreakpointIds.splice(0)) await cdp('Debugger.removeBreakpoint', { breakpointId: id }).catch(() => {});
+    const result = [];
     for (const ln of activeBreakpoints) {
       const lineNum = Math.max(0, Number(ln) - 1);
+      let accepted = false;
       for (const u of urls) {
         const r = await cdp('Debugger.setBreakpointByUrl', { lineNumber: lineNum, url: u }).catch(() => null);
-        if (r && r.breakpointId) v8BreakpointIds.push(r.breakpointId);
+        if (r && r.breakpointId) { v8BreakpointIds.push(r.breakpointId); accepted = true; }
       }
+      result.push({ file: filePath, line: Number(ln), verified: accepted, message: accepted ? '' : 'V8 did not accept the breakpoint' });
     }
-    return { ok: true, count: activeBreakpoints.length };
+    return { ok: true, count: activeBreakpoints.length, breakpoints: result };
   };
 
   try {
@@ -384,9 +393,12 @@ async function startNodeDebugger({ sessionId, cwd, filePath, args = [], breakpoi
   return session;
 }
 
-async function startPythonDebugger({ sessionId, cwd, filePath, args = [], breakpoints = [], watchExpressions = [], onEvent }) {
-  const pyBin = resolvePythonBin();
-  const proc = cp.spawn(pyBin, ['-u', '-m', 'pdb', filePath, ...(Array.isArray(args) ? args : [])], {
+async function startPythonDebugger({ sessionId, cwd, filePath, args = [], breakpoints = [], watchExpressions = [], onEvent, spawnImpl, pdbTimeouts = {} }) {
+  // Timeouts a test can shorten (a fake pdb that answers late).
+  const T = { start: 4000, continue: 5000, step: 3000, cmd: 1500, bp: 1200, watch: 1200, ...pdbTimeouts };
+  const doSpawn = typeof spawnImpl === 'function' ? spawnImpl : cp.spawn;
+  const pyBin = typeof spawnImpl === 'function' ? 'python3' : resolvePythonBin();
+  const proc = doSpawn(pyBin, ['-u', '-m', 'pdb', filePath, ...(Array.isArray(args) ? args : [])], {
     cwd: cwd && fs.existsSync(cwd) ? cwd : path.dirname(filePath),
     stdio: ['pipe', 'pipe', 'pipe'],
     windowsHide: true,
@@ -397,54 +409,71 @@ async function startPythonDebugger({ sessionId, cwd, filePath, args = [], breakp
   let outBuf = '';
   let stopped = false;
   let waitResolver = null;
+  // True while the program runs (a step or continue got no (Pdb) prompt back in time): then stdin
+  // belongs to the program, so nothing may be written to it until the prompt arrives.
+  let running = false;
   let activeWatches = [...(Array.isArray(watchExpressions) ? watchExpressions : [])];
+  // Breakpoints pdb accepted: "file:line" -> pdb breakpoint number (for `cl N`).
+  const pdbBreakpoints = new Map();
 
   // pdb has one shared output buffer and one pending resolver, so commands must not overlap:
   // a hover evaluate during a step would reset outBuf and steal the step's resolver.
   let pdbChain = Promise.resolve();
-  const sendPdb = (cmd, waitMs = 3000) => {
+  // Resolves { text, prompted }: prompted is false when the wait ran out with no (Pdb) prompt.
+  const sendPdbEx = (cmd, waitMs = T.cmd) => {
     const run = pdbChain.then(() => sendPdbNow(cmd, waitMs));
     pdbChain = run.catch(() => {});
     return run;
   };
-  const sendPdbNow = (cmd, waitMs = 3000) => {
-    if (stopped) return Promise.resolve('');
+  const sendPdb = (cmd, waitMs = T.cmd) => sendPdbEx(cmd, waitMs).then((r) => r.text);
+  const sendPdbNow = (cmd, waitMs) => {
+    if (stopped) return Promise.resolve({ text: '', prompted: false });
     return new Promise((resolve) => {
       outBuf = '';
       const timer = setTimeout(() => {
         waitResolver = null;
-        resolve(outBuf);
+        resolve({ text: outBuf, prompted: false });
       }, waitMs);
       if (timer.unref) timer.unref();
       waitResolver = (full) => {
         clearTimeout(timer);
         waitResolver = null;
-        resolve(full);
+        resolve({ text: full, prompted: /\(Pdb\)/.test(full) });
       };
       try {
         proc.stdin.write(String(cmd) + '\n');
       } catch (_) {
         clearTimeout(timer);
         waitResolver = null;
-        resolve('');
+        resolve({ text: '', prompted: false });
       }
     });
   };
 
+  const stdoutDecoder = new StringDecoder('utf8');
+  const stderrDecoder = new StringDecoder('utf8');
   proc.stdout.on('data', (chunk) => {
-    const txt = chunk.toString('utf8');
+    const txt = Buffer.isBuffer(chunk) ? stdoutDecoder.write(chunk) : String(chunk);
+    if (!txt) return;
     outBuf += txt;
     const clean = txt.replace(/__AKRON_LOCALS__[^\n]*\n?/g, '').replace(/\(Pdb\)\s*/g, '');
     if (clean.trim()) emitSafe(onEvent, { type: 'output', sessionId, stream: 'stdout', text: clean });
     if (waitResolver && outBuf.includes('(Pdb)')) {
       waitResolver(outBuf);
+    } else if (!waitResolver && running && outBuf.includes('(Pdb)')) {
+      // The late prompt of a step/continue that had timed out: the program paused now. Not chained on
+      // pdbChain: emitPausedFromPdb's own commands queue there and would wait for themselves.
+      running = false;
+      emitPausedFromPdb(outBuf).catch(() => {});
     }
   });
   proc.stderr.on('data', (chunk) => {
-    emitSafe(onEvent, { type: 'output', sessionId, stream: 'stderr', text: chunk.toString('utf8') });
+    const txt = Buffer.isBuffer(chunk) ? stderrDecoder.write(chunk) : String(chunk);
+    if (txt) emitSafe(onEvent, { type: 'output', sessionId, stream: 'stderr', text: txt });
   });
   proc.on('exit', (code) => {
     stopped = true;
+    running = false;
     if (waitResolver) waitResolver(outBuf);
     sessions.delete(sessionId);
     emitSafe(onEvent, { type: 'terminated', sessionId, exitCode: code });
@@ -452,7 +481,7 @@ async function startPythonDebugger({ sessionId, cwd, filePath, args = [], breakp
 
   // Wait for initial (Pdb) prompt
   await new Promise((resolve) => {
-    const timer = setTimeout(resolve, 4000);
+    const timer = setTimeout(resolve, T.start);
     const poll = setInterval(() => {
       if (outBuf.includes('(Pdb)') || stopped) {
         clearInterval(poll);
@@ -462,18 +491,26 @@ async function startPythonDebugger({ sessionId, cwd, filePath, args = [], breakp
     }, 30);
   });
 
+  // pdb marks the current frame "> /path/file.py(12)<module>()" (a pause block, or `w` output; the last
+  // such line is the innermost frame). The older "file.py(12):" form is a fallback.
+  const lineFromPdb = (txt) => {
+    const re = /^> .*?\((\d+)\)[^\n]*$/gm;
+    let m;
+    let last = null;
+    while ((m = re.exec(String(txt || '')))) last = m;
+    if (last) return Number(last[1]) || 0;
+    const alt = /\((\d+)\):/.exec(String(txt || ''));
+    return alt ? Number(alt[1]) || 0 : 0;
+  };
   const emitPausedFromPdb = async (rawBlock = '') => {
     if (stopped) return;
-    let line = 1;
-    const lm = /\((\d+)\):/.exec(rawBlock);
-    if (lm) line = Number(lm[1]) || 1;
-    else {
-      const wOut = await sendPdb('w', 1500);
-      const wm = /\((\d+)\)/.exec(wOut.split('\n').pop() || wOut);
-      if (wm) line = Number(wm[1]) || 1;
+    let line = lineFromPdb(rawBlock);
+    if (!line) {
+      const wOut = await sendPdb('w', T.cmd);
+      line = lineFromPdb(wOut) || 1;
     }
 
-    const locOut = await sendPdb('import json as _ak_j; print("__AKRON_LOCALS__" + _ak_j.dumps({k: repr(v)[:120] for k, v in locals().items() if not k.startswith("_")}))', 1500);
+    const locOut = await sendPdb('import json as _ak_j; print("__AKRON_LOCALS__" + _ak_j.dumps({k: repr(v)[:120] for k, v in locals().items() if not k.startswith("_")}))', T.cmd);
     const locals = [];
     const jm = /__AKRON_LOCALS__(\{.*\})/.exec(locOut);
     if (jm) {
@@ -487,7 +524,7 @@ async function startPythonDebugger({ sessionId, cwd, filePath, args = [], breakp
 
     const watches = [];
     for (const expr of activeWatches) {
-      const wres = await sendPdb(`p ${expr}`, 1200);
+      const wres = await sendPdb(`p ${expr}`, T.watch);
       const val = wres.replace(/\(Pdb\)/g, '').trim();
       watches.push({ expression: expr, value: val || 'None' });
     }
@@ -504,47 +541,93 @@ async function startPythonDebugger({ sessionId, cwd, filePath, args = [], breakp
     });
   };
 
+  // A step or continue. With no (Pdb) prompt back in time the program is running (waiting on input(),
+  // a long loop): report that and send nothing more; the paused state is read when the prompt arrives.
+  const stepPdb = async (cmd, waitMs) => {
+    const r = await sendPdbEx(cmd, waitMs);
+    if (stopped) return;
+    if (r.prompted) { await emitPausedFromPdb(r.text); return; }
+    running = true;
+    emitSafe(onEvent, { type: 'resumed', sessionId });
+  };
+
+  // `b file:line` for one breakpoint; pdb answers "Breakpoint N at file:line" or a refusal
+  // ("*** Blank or comment", "*** End of file", "*** 'x' not found from sys.path").
+  const addPdbBreakpoint = async (file, line) => {
+    const key = `${file}:${line}`;
+    if (pdbBreakpoints.has(key)) return { file, line, verified: true, message: '' };
+    const reply = await sendPdb(`b ${file}:${line}`, T.bp);
+    const m = /Breakpoint (\d+) at /.exec(reply);
+    if (m) { pdbBreakpoints.set(key, Number(m[1])); return { file, line, verified: true, message: '' }; }
+    const msg = reply.replace(/\(Pdb\)/g, '').replace(/^\*+\s*/gm, '').trim().split('\n').filter(Boolean).pop() || 'pdb did not accept the breakpoint';
+    return { file, line, verified: false, message: msg };
+  };
+  const clearPdbBreakpoint = async (key) => {
+    const num = pdbBreakpoints.get(key);
+    pdbBreakpoints.delete(key);
+    if (num != null) await sendPdb(`cl ${num}`, T.bp);
+  };
+  // Replace the whole breakpoint set: entries are numbers (lines of the debugged file) or { file, line }.
+  const setPdbBreakpoints = async (list) => {
+    const want = new Map();
+    for (const bp of Array.isArray(list) ? list : []) {
+      let file = filePath;
+      let line;
+      if (typeof bp === 'number') line = bp;
+      else if (bp && typeof bp === 'object') { line = Number(bp.line); if (bp.file) file = path.resolve(String(bp.file)); } else line = Number(bp);
+      if (!Number.isFinite(line) || line < 1) continue;
+      want.set(`${file}:${line}`, { file, line });
+    }
+    for (const key of [...pdbBreakpoints.keys()]) if (!want.has(key)) await clearPdbBreakpoint(key);
+    const result = [];
+    for (const { file, line } of want.values()) result.push(await addPdbBreakpoint(file, line));
+    return { ok: true, breakpoints: result };
+  };
+
   const normPyLines = (Array.isArray(breakpoints) ? breakpoints : [])
     .map((bp) => (typeof bp === 'number' ? bp : Number(bp?.line)))
     .filter((n) => Number.isFinite(n) && n > 0);
   for (const ln of normPyLines) {
-    await sendPdb(`b ${ln}`, 1200);
+    await addPdbBreakpoint(filePath, ln);
   }
   if (normPyLines.length > 0) {
-    const r = await sendPdb('c', 5000);
-    await emitPausedFromPdb(r);
+    await stepPdb('c', T.continue);
   } else {
     await emitPausedFromPdb(outBuf);
   }
 
+  const RUNNING_ERROR = 'The program is running (not at a pdb prompt); wait for it to pause or stop it.';
   const session = {
     sessionId,
     language: 'python',
     filePath,
     async command(action, payload = {}) {
       if (stopped) return { ok: false, error: 'Session terminated' };
-      if (action === 'continue') { const r = await sendPdb('c', 5000); await emitPausedFromPdb(r); return { ok: true }; }
-      if (action === 'stepOver') { const r = await sendPdb('n', 3000); await emitPausedFromPdb(r); return { ok: true }; }
-      if (action === 'stepInto') { const r = await sendPdb('s', 3000); await emitPausedFromPdb(r); return { ok: true }; }
-      if (action === 'stepOut') { const r = await sendPdb('r', 3000); await emitPausedFromPdb(r); return { ok: true }; }
       if (action === 'setWatches') {
         activeWatches = Array.isArray(payload.watchExpressions) ? payload.watchExpressions : [];
         return { ok: true, watches: activeWatches };
       }
-      if (action === 'evaluate') {
-        const r = await sendPdb(`p ${String(payload.expression || '')}`, 1500);
-        return { ok: true, value: r.replace(/\(Pdb\)/g, '').trim() };
-      }
       if (action === 'stop') {
-        try { proc.stdin.write('q\n'); } catch (_) {}
+        if (!running) { try { proc.stdin.write('q\n'); } catch (_) {} }
         killDebuggee(proc);
         sessions.delete(sessionId);
         return { ok: true };
       }
+      // Everything below writes to pdb's stdin, which the running program is reading.
+      if (running) return { ok: false, error: RUNNING_ERROR };
+      if (action === 'continue') { await stepPdb('c', T.continue); return { ok: true }; }
+      if (action === 'stepOver') { await stepPdb('n', T.step); return { ok: true }; }
+      if (action === 'stepInto') { await stepPdb('s', T.step); return { ok: true }; }
+      if (action === 'stepOut') { await stepPdb('r', T.step); return { ok: true }; }
+      if (action === 'setBreakpoints') return await setPdbBreakpoints(payload.breakpoints || []);
+      if (action === 'evaluate') {
+        const r = await sendPdb(`p ${String(payload.expression || '')}`, T.cmd);
+        return { ok: true, value: r.replace(/\(Pdb\)/g, '').trim() };
+      }
       return { ok: false, error: `Unknown pdb action: ${action}` };
     },
     stop() {
-      try { proc.stdin.write('q\n'); } catch (_) {}
+      if (!running) { try { proc.stdin.write('q\n'); } catch (_) {} }
       killDebuggee(proc);
       sessions.delete(sessionId);
     },
@@ -596,7 +679,7 @@ function stopAllDebuggers() {
 }
 
 module.exports = {
-  _internal: { startNodeDebugger },
+  _internal: { startNodeDebugger, startPythonDebugger },
   resolveNodeForDebug,
   breakpointLinesFor,
   startDebug,

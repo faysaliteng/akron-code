@@ -63,11 +63,46 @@ function safeArtifactWrite(filePath, content, projectDir) {
   } catch (e) { return { ok: false, error: e.message }; }
 }
 
-function toolContext(turn, cwd) {
+// Hunt 53: the main loop (agent-loop.js) hands every tool a checkDeny (settings.json `permissions.deny`, which
+// applies to read-only tools too) and refuses non-plan-safe tools in Plan mode before the call; a bridged call
+// got neither, so a CLI could run ext_browser, GenerateImage or memory_add past a deny rule or in Plan mode.
+// The same two gates, built from the same helpers (permissions.denyMatch, permissions.planModeAllows).
+const PLAN_FILE_REL = 'PLAN.md';
+function makeCheckDeny(cwd, permissionMode) {
+  return (toolName, toolArgs) => {
+    const args = toolArgs || {};
+    let P = null;
+    try { P = require('./permissions'); } catch (_) { P = null; }
+    if (P) {
+      try {
+        const hit = P.denyMatch(P.loadPermissions(cwd), toolName, args, { cwd });
+        if (hit) return hit;
+      } catch (_) {}
+    }
+    if (String(permissionMode || '') === 'plan') {
+      let allowed = true;
+      try { allowed = !P || P.planModeAllows(toolName, args, PLAN_FILE_REL, cwd); } catch (_) { allowed = false; }
+      if (!allowed) {
+        return (toolName === 'Write' || toolName === 'Edit' || toolName === 'MultiEdit' || toolName === 'NotebookEdit')
+          ? `Plan mode: source files are read-only. Write the change you want into ${PLAN_FILE_REL} instead and finish with the complete plan so the user can approve it before you touch source`
+          : `Plan mode: "${toolName}" is unavailable until the user approves the plan. Keep researching with read-only tools and reply with the complete plan`;
+      }
+    }
+    return null;
+  };
+}
+// The modes in which the main loop's approveTool asks the user before a changing tool (Auto and Bypass allow
+// them without a card, so the bridge does the same instead of showing Akron's card for every bridged Artifact).
+const ASKING_MODES = new Set(['ask', 'default', 'acceptEdits']);
+
+function toolContext(turn, cwd, { approve = null } = {}) {
   const t = turn && typeof turn === 'object' ? turn : null;
-  if (!t) return {};
+  const ctx = { checkDeny: makeCheckDeny(cwd, t ? t.permissionMode : '') };
+  if (t && typeof approve === 'function' && ASKING_MODES.has(String(t.permissionMode || ''))) {
+    ctx.approveTool = (name, args) => approve(name, args);
+  }
+  if (!t) return ctx;
   const emit = typeof t.emit === 'function' ? (e) => { try { t.emit(e); } catch (_) {} } : null;
-  const ctx = {};
   if (t.shell) ctx.shell = t.shell;
   if (t.signal) ctx.signal = t.signal;
   if (emit) {
@@ -99,4 +134,4 @@ function toolContext(turn, cwd) {
   return ctx;
 }
 
-module.exports = { toolContext, artifactTarget, safeArtifactWrite };
+module.exports = { toolContext, artifactTarget, safeArtifactWrite, makeCheckDeny };

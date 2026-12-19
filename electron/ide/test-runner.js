@@ -14,6 +14,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
+const { StringDecoder } = require('string_decoder');
 
 const JS_EXT = new Set(['.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs', '.mts', '.cts']);
 const MAX_CAPTURE = 2 * 1024 * 1024;
@@ -1003,7 +1004,8 @@ function nodeTestScriptArgs(script) {
  */
 function buildCommand(fw, target = {}, deps = {}) {
   const root = fw.root;
-  const relFile = target.file ? toPosix(path.relative(root, target.file)) : '';
+  // A file whose relative path starts with '-' would read as an option: give it absolute (the runners take both).
+  const relFile = target.file ? (toPosix(path.relative(root, target.file)).startsWith('-') ? target.file : toPosix(path.relative(root, target.file))) : '';
   const name = target.testName || '';
   const ancestors = (target.ancestors || []).filter(Boolean);
   const nameParts = [...ancestors, name].filter(Boolean);
@@ -1026,7 +1028,9 @@ function buildCommand(fw, target = {}, deps = {}) {
     if (node && bin) return { cmd: node, args: [bin, ...args], cwd: root, reportFile, kind: 'json' };
     const npx = which('npx');
     if (!npx) return { error: `${FRAMEWORK_LABELS[fw.id]} is not installed (no node_modules/${fw.id}); run your package manager's install first.` };
-    return { cmd: npx, args: ['--no-install', fw.id, ...args], cwd: root, reportFile, kind: 'json', shell: process.platform === 'win32' };
+    // Never shell:true with user-derived arguments (a test name with & | ^, a path with spaces): on Windows
+    // npx.cmd goes through winSafeSpawn (see spawnSpecFor), which runs the shim's JS with node or quotes every argument.
+    return { cmd: npx, args: ['--no-install', fw.id, ...args], cwd: root, reportFile, kind: 'json' };
   }
   if (fw.id === 'mocha') {
     const node = deps.node !== undefined ? deps.node : resolveNode();
@@ -1038,7 +1042,7 @@ function buildCommand(fw, target = {}, deps = {}) {
     if (node && bin) return { cmd: node, args: [bin, ...args], cwd: root, reportFile, kind: 'mocha-json' };
     const npx = which('npx');
     if (!npx) return { error: 'Mocha is not installed (no node_modules/mocha); run your package manager\'s install first.' };
-    return { cmd: npx, args: ['--no-install', 'mocha', ...args], cwd: root, reportFile, kind: 'mocha-json', shell: process.platform === 'win32' };
+    return { cmd: npx, args: ['--no-install', 'mocha', ...args], cwd: root, reportFile, kind: 'mocha-json' };
   }
   if (fw.id === 'node-test') {
     const node = deps.node !== undefined ? deps.node : resolveNode();
@@ -1127,6 +1131,15 @@ function cancelAll() {
  * Runs tests and resolves to a normalized result:
  * { ok, runId, framework, root, command, exitCode, summary, tests:[{file,line,name,status,message,...}], errors, output }
  */
+/**
+ * The spawn call for a plan: on Windows a .cmd/.bat command (npx.cmd) becomes either `node <shim's js>` or
+ * cmd.exe /d /s /c with every argument quoted and windowsVerbatimArguments, never shell:true with raw arguments.
+ */
+function spawnSpecFor(plan, platform = process.platform) {
+  if (platform !== 'win32' || !/\.(cmd|bat)$/i.test(String(plan.cmd || ''))) return { cmd: plan.cmd, args: plan.args, verbatim: false };
+  return require('../cli-runner').winSpawnSpec(plan.cmd, plan.args, { platform });
+}
+
 function runTests(payload = {}, { onOutput } = {}) {
   const cwd = payload.cwd ? path.resolve(payload.cwd) : '';
   const runId = payload.runId || `test-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -1155,20 +1168,25 @@ function runTests(payload = {}, { onOutput } = {}) {
     const binDir = path.dirname(plan.cmd);
     if (path.isAbsolute(plan.cmd)) env.PATH = [binDir, env.PATH || ''].filter(Boolean).join(path.delimiter);
     try {
-      child = spawn(plan.cmd, plan.args, { cwd: plan.cwd, env, windowsHide: true, shell: !!plan.shell });
+      const sp = spawnSpecFor(plan);
+      child = spawn(sp.cmd, sp.args, { cwd: plan.cwd, env, windowsHide: true, ...(sp.verbatim ? { windowsVerbatimArguments: true } : {}) });
     } catch (err) {
       resolve({ ok: false, runId, framework: fw.id, command, error: err && err.message ? err.message : String(err) });
       return;
     }
     runs.set(runId, child);
-    const onChunk = (chunk) => {
-      const s = chunk.toString('utf8');
+    // One streaming decoder per pipe: a multibyte character split across two chunks must not become U+FFFD.
+    const decoders = new Map();
+    const onChunk = (chunk, pipe) => {
+      if (!decoders.has(pipe)) decoders.set(pipe, new StringDecoder('utf8'));
+      const s = Buffer.isBuffer(chunk) ? decoders.get(pipe).write(chunk) : String(chunk);
+      if (!s) return;
       if (out.length < MAX_CAPTURE) out += s;
       else truncated = true;
       if (onOutput) { try { onOutput({ runId, data: s }); } catch (_) {} }
     };
-    child.stdout.on('data', onChunk);
-    child.stderr.on('data', onChunk);
+    child.stdout.on('data', (c) => onChunk(c, 'stdout'));
+    child.stderr.on('data', (c) => onChunk(c, 'stderr'));
     const timer = setTimeout(() => { cancelTestRun(runId); }, timeoutMs);
     if (timer.unref) timer.unref();
     let settled = false;
@@ -1230,6 +1248,7 @@ module.exports = {
   detectFrameworks,
   frameworkForFile,
   buildCommand,
+  spawnSpecFor,
   runTests,
   cancelTestRun,
   cancelAll,

@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from './Icon.jsx';
 import { renderMarkdown } from '../utils/appHelpers.jsx';
-import { isExternalEditable } from './PermissionDock.jsx';
+import { isExternalEditable, keysShouldReachDock, claimDockKey, permissionDockShowing, isImeKey } from './PermissionDock.jsx';
 import { platformKeys } from '../ide/shortcuts.js';
 import { useWorkbenchHiddenRef } from './KeepAlive.jsx';
 
@@ -34,6 +34,7 @@ export default function QuestionDock({ queue = [], onAnswer }) {
   const [selectedOpt, setSelectedOpt] = useState(0);
   const [planNote, setPlanNote] = useState('');
   const dockRef = useRef(null);
+  const shownAtRef = useRef(0); // hunt 53: when this card appeared (keys arm after DOCK_ARM_MS)
 
   useEffect(() => {
     setStepIdx(0);
@@ -41,6 +42,7 @@ export default function QuestionDock({ queue = [], onAnswer }) {
     setCustomByStep({});
     setSelectedOpt(0);
     setPlanNote('');
+    shownAtRef.current = item ? Date.now() : 0;
   }, [item && item.id]);
 
   const curQ = questions[stepIdx] || questions[0] || null;
@@ -82,35 +84,49 @@ export default function QuestionDock({ queue = [], onAnswer }) {
     if (!item) return undefined;
     const onKeyDown = (e) => {
       if (wbHiddenRef.current) return; // item 117: this view is mounted but hidden
+      // Hunt 53 items 1-4: no key reaches this card while an overlay is open, during IME composition,
+      // with Cmd/Ctrl/Alt (the plan card's own Cmd/Ctrl+Enter aside), from a held key, or in its
+      // first 300 ms; and the permission card, when one is up, is the head card and answers first.
+      if (!keysShouldReachDock(e, { dockEl: dockRef.current, shownAt: shownAtRef.current, allowModifiers: isPlan && e.key === 'Enter' })) return;
       if (isExternalEditable(document.activeElement, dockRef.current)) return;
+      if (permissionDockShowing(document)) return;
+      const inCustom = document.activeElement && document.activeElement.classList && document.activeElement.classList.contains('question-dock-input');
       if (e.key === 'Escape') {
+        if (!claimDockKey(e)) return;
         e.preventDefault();
+        // Item 4: Esc while typing a custom answer only leaves the field (the draft and the question
+        // stay; the Skip button in the head is the way out). It never skips or rejects from the input.
+        if (inCustom) { document.activeElement.blur(); return; }
         if (isPlan) onAnswer(item.id, { approved: false, note: planNote.trim() });
         else onAnswer(item.id, { skipped: true });
         return;
       }
       if (isPlan) {
         if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+          if (!claimDockKey(e)) return;
           e.preventDefault();
           onAnswer(item.id, { approved: true, note: planNote.trim() });
         }
         return;
       }
-      const inCustom = document.activeElement && document.activeElement.classList && document.activeElement.classList.contains('question-dock-input');
       if (inCustom) return;
       if (!isMulti && /^[1-9]$/.test(e.key)) {
         const idx = Number(e.key) - 1;
         if (curOpts[idx]) {
+          if (!claimDockKey(e)) return;
           e.preventDefault();
           commitStepAnswer(curOpts[idx].cleanLabel || curOpts[idx].label);
         }
       } else if (e.key === 'ArrowDown' && curOpts.length) {
+        if (!claimDockKey(e)) return;
         e.preventDefault();
         setSelectedOpt((s) => (s + 1) % curOpts.length);
       } else if (e.key === 'ArrowUp' && curOpts.length) {
+        if (!claimDockKey(e)) return;
         e.preventDefault();
         setSelectedOpt((s) => (s - 1 + curOpts.length) % curOpts.length);
       } else if (e.key === 'Enter' && !isMulti && curOpts[selectedOpt]) {
+        if (!claimDockKey(e)) return;
         e.preventDefault();
         commitStepAnswer(curOpts[selectedOpt].cleanLabel || curOpts[selectedOpt].label);
       }
@@ -241,6 +257,7 @@ export default function QuestionDock({ queue = [], onAnswer }) {
               value={customVal}
               onChange={(e) => setCustomByStep({ ...customByStep, [curId]: e.target.value })}
               onKeyDown={(e) => {
+                if (isImeKey(e)) return; // hunt 53 item 3: an IME's Enter picks a candidate, it does not send
                 if (e.key === 'Enter' && !e.shiftKey && customVal.trim()) {
                   e.preventDefault();
                   // Item 95 F11: on a multi-select, Enter sends the ticks with the typed text, like "Submit selected".

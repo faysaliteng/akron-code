@@ -63,7 +63,8 @@ test('a reply the gateway cuts off is continued on the same model, in shorter st
     assert.doesNotMatch(JSON.stringify(g.seen[0].system), /reply_time_limit/, 'nothing was known before the first cut');
     assert.ok(events.some((e) => e.type === 'notice' && /closed the reply after \d+ s/.test(e.text) && /retry 1 of 3/.test(e.text)), 'the chat says what happened');
     const limits = JSON.parse(fs.readFileSync(path.join(process.env.AUTOBOT_HOME, 'reply-limits.json'), 'utf8'));
-    assert.ok(limits[new URL(g.base).host].limitS >= 0, 'the limit is remembered for this endpoint');
+    const entry = limits[new URL(g.base).host + '|claude-opus-5-5']; // hunt 53: per host and model
+    assert.ok(entry && entry.cuts === 1 && entry.provisionalS > 0, 'the cut is remembered for this endpoint and model: ' + JSON.stringify(limits));
   } finally { await g.close(); }
 });
 
@@ -72,7 +73,9 @@ test('the next turn on that endpoint gets the short-steps guidance from the star
   const rc = require('../electron/reply-cut');
   const g = await gateway({ cutAfterMs: 300 });
   try {
-    rc.noteCut({ baseURL: g.base }, 61000);
+    // Hunt 53: a limit needs two agreeing cuts (one alone is a network blip, not a limit).
+    rc.noteCut({ baseURL: g.base, model: 'claude-opus-5-5' }, 61000);
+    rc.noteCut({ baseURL: g.base, model: 'claude-opus-5-5' }, 61000);
     g.seen.push({}); // the fake gateway's next answer is a full reply
     let idx = 0;
     await llm.chatWithFailover({

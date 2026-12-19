@@ -847,6 +847,13 @@ function update(id, patch) {
     }
     applyPrimaryFromTriggers(t);
   } else {
+    // A patch that moves a cron task to another cadence (daily at 10:00, every N minutes, ...) without an explicit
+    // `cron: null` means "no cron any more": the old expression used to win the cadence back below, so the agent's
+    // scheduled_tasks_update_scheduled_task answered "Updated" while the task kept its cron (hunt 53).
+    if ('cadence' in patch && patch.cadence && patch.cadence !== 'cron' && !('cron' in patch) && !('cronExpression' in patch)) {
+      t.cron = null;
+      t.cronExpression = null;
+    }
     if (t.cron && patch.recurring !== false && t.cadence !== 'once') {
       const v = cronexpr.validate(t.cron);
       if (!v.ok) return { ok: false, error: 'invalid cron: ' + v.error };
@@ -855,6 +862,11 @@ function update(id, patch) {
     }
     if ('cadence' in patch || 'cron' in patch || 'recurring' in patch || 'time' in patch || 'minute' in patch || 'everyMinutes' in patch || 'dayOfWeek' in patch || 'at' in patch) {
       t.triggers = normalizeTriggers({}, t);
+    } else if ('timeZone' in patch && Array.isArray(t.triggers)) {
+      // computeNext() reads the zone stored on each schedule trigger, not the task's: a zone change alone used to
+      // recompute nextRunAt in the OLD zone (hunt 53). Carry it over without collapsing a multi-trigger list.
+      const tz = String(t.timeZone || '').trim() || cronexpr.detectLocalTimezone().timeZone;
+      for (const tr of t.triggers) if (tr && tr.type === 'schedule') tr.timeZone = tz;
     }
   }
   if (t.at != null) {
@@ -1152,21 +1164,20 @@ async function runNow(id, triggerName = 'manual', extraCtx = {}) {
   const fromEvent = Boolean(extraCtx && extraCtx.fromEvent) || triggerName === 'webhook' || triggerName === 'github' || triggerName === 'watch';
   if (fromEvent && t.enabled === false) return { ok: false, disabled: true, error: 'This automation is turned off.' };
   if (_runningTasks.has(id)) return { ok: false, alreadyRunning: true, error: 'This automation is already running.' };
-  const res = await fire(t, triggerName || 'manual', extraCtx);
-  const s2 = load();
-  const t2 = s2.tasks.find((x) => x.id === id);
-  if (t2) {
-    recordRunOnTask(t2, res);
-    if (!fromEvent) {
-      t2.retryCount = 0;
-      t2.retryAt = null;
-      if ((t2.cadence || 'once') === 'once' || t2.recurring === false) { t2.enabled = false; t2.nextRunAt = null; }
-      else if (t2.enabled !== false) t2.nextRunAt = computeNext(t2, res.at);
-    }
-    save(s2);
+  retryPendingSaves(); // an earlier run whose result could not be saved yet goes on disk first
+  const trigger = triggerName || 'manual';
+  const res = await fire(t, trigger, extraCtx);
+  // The run happened; recording it may fail (tasks file unreadable: ETASKSIO). Then the result is kept and saved on a
+  // later tick / run, exactly as runClaimed does: it used to be dropped, so the run never reached the history and a
+  // one-time task stayed enabled and ran a second time (hunt 53).
+  const pending = { key: `${id}.manual-${res.at}-${Math.random().toString(36).slice(2, 6)}`, taskId: id, trigger, res, task: t, manual: true, fromEvent };
+  let saved = false;
+  try { saved = persistResult(pending); } catch (e) {
+    _ranSlots.set(pending.key, pending);
+    console.error('[scheduler] ran ' + id + ' (' + trigger + ') but could not save the result yet: ' + ((e && e.message) || e));
   }
-  emit({ type: 'ran', taskId: id, trigger: triggerName || 'manual', result: res });
-  return { ok: true, result: res };
+  emit({ type: 'ran', taskId: id, trigger, result: res, saved });
+  return { ok: true, result: res, saved };
 }
 
 // Splits a watch pattern list on spaces, ; and commas, but not on the commas inside {a,b}.
@@ -1336,7 +1347,16 @@ function persistResult(p) {
   const t = s2.tasks.find((x) => x.id === task.id);
   if (t) {
     recordRunOnTask(t, res);
-    if (!res.ok && t.retryEnabled !== false && (t.retryCount || 0) < RETRY_BACKOFF_MS.length) {
+    if (p.manual) {
+      // "Run now" or an event run (webhook, GitHub, watch): no retry schedule. A click on "Run now" also settles the
+      // task: a one-time task is switched off, a recurring one gets its next slot; an event run leaves both alone.
+      if (!p.fromEvent) {
+        t.retryCount = 0;
+        t.retryAt = null;
+        if ((t.cadence || 'once') === 'once' || t.recurring === false) { t.enabled = false; t.nextRunAt = null; }
+        else if (t.enabled !== false) t.nextRunAt = computeNext(t, res.at);
+      }
+    } else if (!res.ok && t.retryEnabled !== false && (t.retryCount || 0) < RETRY_BACKOFF_MS.length) {
       const delay = RETRY_BACKOFF_MS[t.retryCount || 0];
       t.retryCount = (t.retryCount || 0) + 1;
       t.retryAt = Date.now() + delay;

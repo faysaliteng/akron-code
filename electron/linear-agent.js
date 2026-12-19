@@ -189,7 +189,7 @@ function defaultGitOps() {
           const n = st.ok ? st.out.split('\n').filter(Boolean).length : 0;
           return {
             cwd: dir, isGit: true, worktree: true, root, branch, baseSha: head.out,
-            leftovers: st.ok ? `${n} uncommitted change${n === 1 ? '' : 's'}` : 'git status failed',
+            leftovers: st.ok ? `${n} uncommitted change${n === 1 ? '' : 's'}` : `git status failed${st.err ? `: ${clip(st.err, 160)}` : ''}`,
           };
         }
         const base = await gitRun(['merge-base', 'HEAD', head.out], dir, 15000);
@@ -354,9 +354,15 @@ function createLinearAgent(opts = {}) {
     if (ws.worktree && ws.leftovers) {
       // Hunt 52: an earlier run's work folder for this issue still has changes nobody committed. Never
       // build on (or delete) them: say so here (no local paths in Linear) and record where they are.
-      const note = `worktree kept: it has uncommitted changes at ${ws.cwd} (${ws.leftovers})`;
+      // Hunt 53: "git status failed" is not "has changes": say which one it is, in the note and in Linear.
+      const checked = /^\d+ uncommitted change/.test(String(ws.leftovers || ''));
+      const note = checked
+        ? `worktree kept: it has uncommitted changes at ${ws.cwd} (${ws.leftovers})`
+        : `worktree kept: Akron could not check it for uncommitted changes at ${ws.cwd} (${ws.leftovers})`;
       log('linear', issue.identifier, note);
-      await say(`Akron was assigned this issue again, but the work folder from an earlier run on the branch ${ws.branch} still has changes that were never committed (${ws.leftovers}). Akron did not start, so they are not mixed into a new run. Commit or discard them on the Akron computer, then assign the issue again.`);
+      await say(checked
+        ? `Akron was assigned this issue again, but the work folder from an earlier run on the branch ${ws.branch} still has changes that were never committed (${ws.leftovers}). Akron did not start, so they are not mixed into a new run. Commit or discard them on the Akron computer, then assign the issue again.`
+        : `Akron was assigned this issue again, but it could not check whether the work folder from an earlier run on the branch ${ws.branch} still has uncommitted changes (${ws.leftovers}). Akron did not start, so nothing there is touched or mixed into a new run. Check that folder on the Akron computer, then assign the issue again.`);
       recordRun(issue.id, { status: 'needs-attention', error: note, note, worktreeKept: ws.cwd, finishedAt: now() });
       return;
     }
@@ -439,10 +445,15 @@ function createLinearAgent(opts = {}) {
     let kept = null;
     if (ws.worktree && (prUrl || (!fin.commits && !fin.error))) {
       let cl = null;
-      try { cl = await git.cleanup(ws, { dropBranch: !fin.commits }); } catch (e) { cl = { kept: true, reason: clip((e && e.message) || e, 200) }; }
+      try { cl = await git.cleanup(ws, { dropBranch: !fin.commits }); } catch (e) { cl = { kept: true, reason: `git cleanup failed: ${clip((e && e.message) || e, 200)}` }; }
       if (cl && cl.kept) kept = { path: ws.cwd, reason: cl.reason || 'uncommitted changes' };
     }
-    const keptNote = kept ? `worktree kept: it has ${kept.reason === 'uncommitted changes' ? 'uncommitted changes' : `changes Akron could not check (${kept.reason})`} at ${kept.path}` : '';
+    // Hunt 53: two different facts, said apart in the note and in Linear: the folder has uncommitted
+    // changes, or Akron could not check it (git status failed, cleanup threw).
+    const keptHasChanges = !!kept && kept.reason === 'uncommitted changes';
+    const keptNote = kept
+      ? (keptHasChanges ? `worktree kept: it has uncommitted changes at ${kept.path}` : `worktree kept: Akron could not check it for uncommitted changes (${kept.reason}) at ${kept.path}`)
+      : '';
     if (kept) log('linear', issue.identifier, keptNote);
 
     const lines = [summary ? `Akron finished:\n\n${summary}` : 'Akron finished.'];
@@ -451,7 +462,11 @@ function createLinearAgent(opts = {}) {
     else if (prError) lines.push(`\nThe changes are on the branch ${ws.branch} on the Akron computer; the pull request could not be opened: ${prError}`);
     else if (fin.commits > 0 && !cfg.openPr) lines.push(`\nThe changes are committed on the branch ${ws.branch} (opening pull requests is off).`);
     else if (!fin.commits && ws.isGit && !fin.error) lines.push('\nNo code changes were made.');
-    if (kept) lines.push(`\nThe work folder for the branch ${ws.branch} was kept on the Akron computer because it still has changes that are not committed; a new run on this issue waits until they are committed or discarded.`);
+    if (kept) {
+      lines.push(keptHasChanges
+        ? `\nThe work folder for the branch ${ws.branch} was kept on the Akron computer because it still has changes that are not committed; a new run on this issue waits until they are committed or discarded.`
+        : `\nThe work folder for the branch ${ws.branch} was kept on the Akron computer because Akron could not check it for uncommitted changes (${kept.reason}); a new run on this issue waits until it is checked and cleaned up there.`);
+    }
     await say(lines.join('\n'));
 
     const problem = prError || fin.error || '';

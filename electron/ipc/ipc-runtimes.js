@@ -443,16 +443,29 @@ ipcMain.handle('autobot:freellmProviders', async () => {
   }
 });
 
-ipcMain.handle('autobot:freellmSave', (event, patch) => {
+// Hunt 53: the router's own listener settings. A page can call this handler, so a host that is not loopback
+// (the router then answers other machines on the network with the provider keys behind it) and a token change
+// (the key a page could then use) each need the native confirm box the page cannot click; refused on Cancel.
+const isLoopbackRouterHost = (h) => {
+  if (typeof freellm.isLoopbackHostname === 'function') return freellm.isLoopbackHostname(h);
+  const x = String(h || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
+  return x === '127.0.0.1' || x === 'localhost' || x === '::1' || /^127\./.test(x);
+};
+ipcMain.handle('autobot:freellmSave', async (event, patch) => {
   try {
     const cfg = freellm.loadConfig(freellm.CONFIG_FILE);
     const cur = freellm.normalizeConfig(cfg);
-    const next = freellm.normalizeConfig({ ...cur, ...(patch || {}), providers: { ...cur.providers, ...((patch && patch.providers) || {}) } });
+    const p = patch && typeof patch === 'object' ? { ...patch } : {};
+    const ic = require('../ipc-confirm');
+    const lines = [];
+    const hostChanged = Object.prototype.hasOwnProperty.call(p, 'host') && String(p.host || '') !== String(cur.host || '');
+    if (hostChanged && !isLoopbackRouterHost(p.host)) lines.push(`The local router would listen on ${ic.flat(p.host, 120)}: other machines on your network could reach it (and the provider keys behind it), not only this computer.`);
+    if (Object.prototype.hasOwnProperty.call(p, 'token') && String(p.token || '') !== String(cur.token || '')) lines.push(p.token ? 'The local router token would be replaced by one this page chose.' : 'The local router token would be removed.');
+    if (lines.length && !(await ic.confirm(event, { lines }))) return { ok: false, declined: true, error: 'Cancelled: the router settings were not changed.' };
+    const next = freellm.normalizeConfig({ ...cur, ...p, providers: { ...cur.providers, ...(p.providers || {}) } });
     const file = freellm.saveConfig(next, freellm.CONFIG_FILE);
-    // Restart the listener so new keys/ports take effect immediately.
-    const restart = () => startFreeLLM();
-    if (freellmHandle) freellmHandle.stop().then(restart, restart);
-    else restart();
+    // Restart the listener so new keys/ports take effect immediately (one restart at a time: restartFreeLLM).
+    restartFreeLLM();
     return { ok: true, configFile: file };
   } catch (e) {
     return { ok: false, error: oneLine(e) };
@@ -505,8 +518,7 @@ ipcMain.handle('autobot:freellmImportKeys', async (event, input) => {
       payload = res.filePaths[0];
     }
     const r = localRt.importFreeLLMKeys(payload);
-    if (freellmHandle) freellmHandle.stop().then(startFreeLLM, startFreeLLM);
-    else startFreeLLM();
+    restartFreeLLM();
     return r;
   } catch (e) {
     return { ok: false, error: oneLine(e) };
@@ -563,8 +575,7 @@ ipcMain.handle('autobot:freellmSaveSingleKey', (event, payload = {}) => {
         },
       },
     });
-    if (freellmHandle) freellmHandle.stop().then(startFreeLLM, startFreeLLM);
-    else startFreeLLM();
+    restartFreeLLM();
     return r;
   } catch (e) {
     return { ok: false, error: oneLine(e) };
@@ -878,11 +889,33 @@ let freellmError = null;
 let freellmSharedUrl = null;
 const localRouterUrl = require('../local-router-url');
 
+// Hunt 53 fix: every save restarted the router on its own (stop().then(start)); two saves close together started
+// two routers, the second failed with EADDRINUSE and its catch set freellmHandle = null although the first was
+// listening, so later saves could not stop it and new keys never took effect. Restarts now queue one after another,
+// and a failed start never drops a handle that is alive.
+let freellmRestartQueue = Promise.resolve();
+function restartFreeLLM() {
+  freellmRestartQueue = freellmRestartQueue.then(async () => {
+    const h = freellmHandle;
+    if (h) {
+      try { await h.stop(); } catch (_) {}
+      if (freellmHandle === h) freellmHandle = null;
+    }
+    await startFreeLLM();
+  }).catch(() => {});
+  return freellmRestartQueue;
+}
+
 function startFreeLLM() {
   if (typeof freellm.setFallbackKeyProvider === 'function') {
     freellm.setFallbackKeyProvider(() => freellmFallbackApiKey());
   }
-  freellm.start({ configPath: freellm.CONFIG_FILE }).then((handle) => {
+  return freellm.start({ configPath: freellm.CONFIG_FILE }).then((handle) => {
+    if (freellmHandle && freellmHandle !== handle && !freellmHandle.__stopped) {
+      // A listener is already up (a start that overlapped this one): keep it, close the newcomer.
+      try { const r = handle.stop(); if (r && typeof r.catch === 'function') r.catch(() => {}); } catch (_) {}
+      return;
+    }
     freellmHandle = handle;
     freellmSharedUrl = null;
     freellmError = null;
@@ -899,7 +932,11 @@ function startFreeLLM() {
       });
     }
   }).catch(async (err) => {
-    freellmHandle = null;
+    if (freellmHandle) {
+      // The router that is up stays the router: a failed extra start must not forget it.
+      console.warn('FreeLLMAPI start skipped (a listener is already up):', (err && err.message) || err);
+      return;
+    }
     try {
       const cfg = freellm.loadConfig(freellm.CONFIG_FILE);
       const fb = freellmFallbackApiKey();
@@ -986,6 +1023,7 @@ async function freellmStatus() {
   return {
     bundledRuntimeDir, getRuntimes, runtimePathPrefix, syncClientVersions, startRuntimes,
     scheduledProvider, runScheduledPrompt, resolveFastProviderForGate, startFreeLLM, freellmStatus,
+    restartFreeLLM, _freellmRestartsSettled: () => freellmRestartQueue, _freellmHandle: () => freellmHandle,
     stopFreeLLM: () => {
       try { if (freellmHandle) freellmHandle.stop(); } catch (_) {}
       try { if (freellmCompatHandle) freellmCompatHandle.stop(); } catch (_) {}

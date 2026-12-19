@@ -517,6 +517,7 @@ function renderAgentForm() {
   $("s-plan-approval").checked = settings.planApproval === true;
   $("s-native").checked = !!settings.nativeHost;
   $("s-bridge").checked = !!settings.desktopBridge;
+  renderBridgeKeyStatus().catch(() => {});
   $("s-speak").checked = !!settings.speakReplies;
   $("s-voice-engine").value = settings.voiceEngine || "auto";
   $("s-voice-lang").value = settings.voiceLang || "en-US";
@@ -591,6 +592,32 @@ function readAgentForm() {
     groupTitle: $("s-group-title").value.trim() || "Akron",
     systemPromptExtra: $("s-extra").value,
   };
+}
+
+// Hunt 53, bug 1: the per-install bridge key. Akron Code writes it into the extension folder (bridge-key.json) and
+// the service worker stores it; a copy installed from the .crx cannot read that file, so the key is pasted here once.
+// The field is never pre-filled with the stored key (it stays a secret); the status line says whether one is stored.
+const BRIDGE_KEY_STORAGE = "autobot_bridge_key";
+const BRIDGE_KEY_RE = /^[a-f0-9]{64}$/;
+async function renderBridgeKeyStatus() {
+  const status = $("s-bridge-key-status");
+  if (!status) return;
+  const st = await chrome.storage.local.get([BRIDGE_KEY_STORAGE, "autobot_bridge_key_missing", "autobot_bridge_auth_error"]);
+  const hasKey = BRIDGE_KEY_RE.test(String(st?.[BRIDGE_KEY_STORAGE] || ""));
+  const err = st?.autobot_bridge_auth_error;
+  if (hasKey && !err) status.textContent = "A bridge key is stored. Akron Code and this extension check each other with it on every connection.";
+  else if (hasKey && err) status.textContent = `A bridge key is stored, but the last connection failed: ${err.reason || "unknown"}. If Akron Code was reinstalled, paste its new key here.`;
+  else status.textContent = "No bridge key yet. Akron Code writes it into this extension's folder when it starts; if this copy was installed another way, paste the 64-character contents of browser-bridge.key from the Akron Code data folder once.";
+}
+async function saveBridgeKeyIfTyped() {
+  const field = $("s-bridge-key");
+  if (!field) return;
+  const typed = String(field.value || "").trim().toLowerCase();
+  if (!typed) return;
+  if (!BRIDGE_KEY_RE.test(typed)) throw new Error("The desktop bridge key is 64 hexadecimal characters (the contents of browser-bridge.key).");
+  await chrome.storage.local.set({ [BRIDGE_KEY_STORAGE]: typed, autobot_bridge_key_missing: false, autobot_bridge_auth_error: null });
+  field.value = "";
+  await renderBridgeKeyStatus();
 }
 
 async function saveAgentSettings() {
@@ -1189,6 +1216,12 @@ function bindEvents() {
       if (!sameValue(readAgentForm(), shown.agent)) void saveAgentSettings();
     });
   }
+  $("s-bridge-key")?.addEventListener("change", () => {
+    saveBridgeKeyIfTyped().catch((e) => {
+      const status = $("s-bridge-key-status");
+      if (status) status.textContent = String(e?.message || e);
+    });
+  });
   for (const id of ["s-allowed", "s-blocked"]) {
     $(id)?.addEventListener("change", () => {
       if (!sameValue(readPolicyForm(), shown.policy)) void savePolicySettings();

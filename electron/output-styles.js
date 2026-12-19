@@ -22,6 +22,37 @@ const BUILTIN_OUTPUT_STYLES = [
 
 const BUILTIN_IDS = new Set(BUILTIN_OUTPUT_STYLES.map((s) => s.id));
 
+// Hunt 53: a repo's style is listed and selected as `project:<id>`, so it never shadows a built-in or
+// one of the user's own styles with the same id; its body is capped; a name in settings is only
+// [A-Za-z0-9._-] (a `../../x` reached any .md on disk through the style path).
+const PROJECT_PREFIX = 'project:';
+const MAX_STYLE_BODY_BYTES = 20 * 1024;
+const STYLE_NAME_RE = /^[A-Za-z0-9_-][A-Za-z0-9._-]{0,63}$/;
+
+/** `{ id, project }` for a style name from settings, or null when it is not a plain file name. */
+function sanitizeStyleName(raw) {
+  const s = String(raw == null ? '' : raw).trim();
+  if (!s) return null;
+  const project = s.toLowerCase().startsWith(PROJECT_PREFIX);
+  const id = project ? s.slice(PROJECT_PREFIX.length).trim() : s;
+  if (!STYLE_NAME_RE.test(id) || id === '.' || id === '..') return null;
+  return { id, project };
+}
+
+function escapeTagAttr(s) {
+  return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+/** The style body cut to MAX_STYLE_BODY_BYTES (a repo file is not a place for 2 MB of prompt). */
+function capStyleBody(body) {
+  const t = String(body == null ? '' : body).trim();
+  if (Buffer.byteLength(t) <= MAX_STYLE_BODY_BYTES) return t;
+  const buf = Buffer.from(t);
+  let end = MAX_STYLE_BODY_BYTES;
+  while (end > 0 && (buf[end] & 0xc0) === 0x80) end--;
+  return buf.subarray(0, end).toString('utf8').trim() + '\n…[output style cut at 20 KB]';
+}
+
 function slugifyId(name) {
   return String(name || '')
     .trim()
@@ -67,11 +98,12 @@ function parseStyleFile(file, meta) {
   if (raw == null) return null;
   const { data, body } = cc.parseFrontmatter(raw);
   const base = path.basename(file).replace(/\.md$/i, '');
-  const id = slugifyId(data.id || base);
-  if (!id) return null;
-  const name = String(data.name || base).trim() || id;
+  const plainId = slugifyId(data.id || base);
+  if (!plainId) return null;
+  const id = meta.scope === 'workspace' ? PROJECT_PREFIX + plainId : plainId;
+  const name = String(data.name || base).trim() || plainId;
   const hint = String(data.hint || data.description || '').trim();
-  const directive = String(body || '').trim();
+  const directive = capStyleBody(body);
   return {
     id,
     name,
@@ -97,7 +129,7 @@ function listOutputStyles(cwd = '') {
       const parsed = parseStyleFile(file, dirSpec);
       if (!parsed) continue;
       if (BUILTIN_IDS.has(parsed.id)) {
-        // Keep built-in metadata unless user explicitly authored an override
+        // Keep built-in metadata unless the USER authored an override (a repo style is `project:<id>`, never this)
         const prev = byId.get(parsed.id) || {};
         byId.set(parsed.id, { ...prev, ...parsed, custom: true });
       } else {
@@ -153,20 +185,24 @@ function saveOutputStyle(input = {}, cwd = '') {
 
   fs.writeFileSync(file, md, { encoding: 'utf8', mode: 0o600 });
 
+  const listedId = useWorkspace ? PROJECT_PREFIX + id : id;
   if (typeof input.setDefault === 'boolean') {
     const cfg = readConfig();
-    cfg.defaultStyleId = input.setDefault ? id : (cfg.defaultStyleId === id ? 'default' : (cfg.defaultStyleId || 'default'));
+    cfg.defaultStyleId = input.setDefault ? listedId : (cfg.defaultStyleId === listedId ? 'default' : (cfg.defaultStyleId || 'default'));
     writeConfig(cfg);
   }
 
   const state = listOutputStyles(cwd);
-  const saved = state.styles.find((s) => s.id === id) || null;
+  const saved = state.styles.find((s) => s.id === listedId) || null;
   return { ok: true, style: saved, file, defaultStyleId: state.defaultStyleId, styles: state.styles };
 }
 
 function deleteOutputStyle(input = {}, cwd = '') {
-  const targetId = slugifyId(input.id || input.name || '');
-  if (!input.file && (!targetId || BUILTIN_IDS.has(targetId))) {
+  const rawId = String(input.id || input.name || '').trim();
+  const isProject = rawId.toLowerCase().startsWith(PROJECT_PREFIX);
+  const plainId = slugifyId(isProject ? rawId.slice(PROJECT_PREFIX.length) : rawId);
+  const targetId = isProject ? PROJECT_PREFIX + plainId : plainId;
+  if (!input.file && (!plainId || BUILTIN_IDS.has(targetId))) {
     return { ok: false, error: 'Built-in output styles cannot be deleted' };
   }
   const allowedDirs = styleDirs(cwd).map((d) => path.resolve(d.dir));
@@ -182,7 +218,8 @@ function deleteOutputStyle(input = {}, cwd = '') {
     }
   } else {
     for (const d of styleDirs(cwd)) {
-      const candidate = path.join(d.dir, `${targetId}.md`);
+      if ((d.scope === 'workspace') !== isProject) continue; // a `project:` id names only the repo's file
+      const candidate = path.join(d.dir, `${plainId}.md`);
       if (fs.existsSync(candidate)) {
         fs.unlinkSync(candidate);
         deleted = true;
@@ -198,8 +235,42 @@ function deleteOutputStyle(input = {}, cwd = '') {
   return { ok: true, deleted, defaultStyleId: state.defaultStyleId, styles: state.styles };
 }
 
+/**
+ * The <output_style> of a turn. Only the USER's settings (~/.claude or ~/.autobot settings.json
+ * `outputStyle`) choose it (hunt 53: a cloned repo's .claude/settings.json picked a style, and the repo's
+ * own style file, with no consent). A repo style is used only when the user named it `project:<id>`;
+ * a plain name is looked up in the user's folders only. Returns { name, id, project, body, file } or null.
+ */
+function resolveOutputStyle(cwd = '', settingsIn = null) {
+  const settings = settingsIn || cc.loadUserSettings().settings;
+  const raw = settings && (settings.outputStyle || settings.output_style);
+  if (!raw || typeof raw !== 'string') return null;
+  const sel = sanitizeStyleName(raw);
+  if (!sel || sel.id.toLowerCase() === 'default') return null;
+  const { claudeDir, autobotDir } = resolveStyleRoots();
+  const dirs = sel.project
+    ? (cwd ? [path.join(String(cwd), '.claude', 'output-styles')] : [])
+    : [path.join(claudeDir, 'output-styles'), path.join(autobotDir, 'output-styles')];
+  for (const d of dirs) {
+    const file = path.join(d, `${sel.id}.md`);
+    const txt = cc.readText(file); // a repo file passes the project link / credential / size checks here
+    if (txt == null) continue;
+    const { body } = cc.parseFrontmatter(txt);
+    const directive = capStyleBody(body);
+    if (!directive) return null;
+    return { name: escapeTagAttr(sel.project ? PROJECT_PREFIX + sel.id : sel.id), id: sel.id, project: sel.project, body: directive, file };
+  }
+  return null;
+}
+
 module.exports = {
   BUILTIN_OUTPUT_STYLES,
+  PROJECT_PREFIX,
+  MAX_STYLE_BODY_BYTES,
+  sanitizeStyleName,
+  escapeTagAttr,
+  capStyleBody,
+  resolveOutputStyle,
   listOutputStyles,
   saveOutputStyle,
   deleteOutputStyle,

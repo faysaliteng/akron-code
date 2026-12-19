@@ -52,7 +52,7 @@ test('a background write that finishes after a newer synchronous checkpoint does
 test('wired: idle and threshold checkpoints go through the background path unless a caller set its own limits', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'electron', 'session-db.js'), 'utf8');
   assert.match(src, /const MIN_AUTO_CHECKPOINT_GAP_MS = 5 \* 60_000;/);
-  assert.match(src, /fs\.promises\.writeFile\(tmp, data, \{ mode: 0o600 \}\)/);
+  assert.match(src, /writeFileDurableAsync\(tmp, data\)/); // hunt 53: fsync before the rename
   assert.match(src, /if \(inst\.ckptGen !== gen\) \{ try \{ fs\.unlinkSync\(tmp\); \} catch \(_\) \{\} return; \} \/\/ a newer checkpoint won/);
   assert.match(src, /if \(\(inst\.walFrames \|\| 0\) === framesAtExport\)/);
   assert.match(src, /try \{ if \(custom\) checkpointInstance\(inst\); else autoCheckpoint\(inst\); \} catch/);

@@ -100,10 +100,26 @@ module.exports = function registerSwarmControlIpc(ctx) {
     });
   }
 
+  // Hunt 53 fix: the state id is reserved in hostRuns before the first await (chatExists / hostLauncher), so two
+  // quick Resume clicks cannot both pass the "still running" check and start the same swarm twice on the same
+  // worktrees (or arm its chat twice). The reservation is released on every path that does not start a run.
   async function launchResume(stateId, onlyTasks, sender) {
     const state = swarmState.load(stateId);
     if (!state) return { ok: false, error: 'This swarm has no saved state to resume from.' };
     if (swarmControl.liveByState(stateId) || hostRuns.has(stateId)) return { ok: false, error: 'This swarm is still running.' };
+    const ac = new AbortController();
+    hostRuns.set(stateId, ac);
+    let started = false;
+    try {
+      const r = await launchReserved(stateId, state, onlyTasks, sender, ac);
+      started = Boolean(r && r.ok && r.started && !r.queued);
+      return r;
+    } finally {
+      if (!started && hostRuns.get(stateId) === ac) hostRuns.delete(stateId);
+    }
+  }
+
+  async function launchReserved(stateId, state, onlyTasks, sender, ac) {
     if (!swarmState.unfinishedTasks(state, { includeKilled: Boolean(onlyTasks) }).length) return { ok: false, error: 'Every worker of this swarm finished; there is nothing to resume.' };
     if (swarmResume.pending(state)) return { ok: true, queued: true, convId: state.chat && state.chat.convId, text: 'This resume is already waiting in its chat.' };
     // Its chat still exists: the resume runs there, as that chat's next turn (swarm-resume.js).
@@ -125,8 +141,7 @@ module.exports = function registerSwarmControlIpc(ctx) {
     if (!launcher) {
       try { launcher = await hostLauncher(state); } catch (e) { return { ok: false, error: err(e) }; }
     }
-    const ac = new AbortController();
-    hostRuns.set(stateId, ac);
+    if (ac.signal.aborted) return { ok: false, error: 'The resume was stopped before it started.' };
     const emit = (evt) => { if (evt && evt.type === 'notice') notice(evt.text); };
     Promise.resolve()
       .then(() => launcher(state, { onlyTasks: onlyTasks && onlyTasks.length ? onlyTasks : undefined, emit, signal: ac.signal }))
@@ -135,7 +150,7 @@ module.exports = function registerSwarmControlIpc(ctx) {
         notice(`Resumed Swarm finished${ans ? ': ' + ans.slice(0, 400) : '.'}`);
       })
       .catch((e) => { if (!ac.signal.aborted) notice('Resumed Swarm stopped: ' + err(e)); })
-      .finally(() => hostRuns.delete(stateId));
+      .finally(() => { if (hostRuns.get(stateId) === ac) hostRuns.delete(stateId); });
     return { ok: true, started: true, text: onlyTasks && onlyTasks.length ? 'Resuming the worker; its swarm merges and reviews when it finishes.' : 'Resuming the swarm from its saved plan.' };
   }
 

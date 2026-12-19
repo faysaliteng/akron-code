@@ -82,6 +82,37 @@ function tokenJaccard(a, b) {
   return inter / (ta.size + tb.size - inter);
 }
 
+// Order-aware similarity of two normalised texts: 2·LCS(tokens) / (|a| + |b|). "use tabs not spaces" and
+// "use spaces not tabs" share every word (Jaccard 1.0) but score 0.75 here, so they are kept apart.
+function orderedSimilarity(na, nb) {
+  const a = na.split(' ').filter(Boolean);
+  const b = nb.split(' ').filter(Boolean);
+  if (!a.length || !b.length) return 0;
+  if (a.length * b.length > 250000) return na === nb ? 1 : 0; // two very long notes: equality only
+  let prev = new Array(b.length + 1).fill(0);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = new Array(b.length + 1).fill(0);
+    for (let j = 1; j <= b.length; j++) cur[j] = a[i - 1] === b[j - 1] ? prev[j - 1] + 1 : Math.max(prev[j], cur[j - 1]);
+    prev = cur;
+  }
+  return (2 * prev[b.length]) / (a.length + b.length);
+}
+
+const MERGE_SIMILARITY = 0.9;
+const MIN_CONTAIN_CHARS = 12;
+/**
+ * Whether a new note is the same fact as an existing one and should replace it: the normalised texts are equal,
+ * one contains the other (both at least 12 characters, so "ok" never swallows a note), or they read the same
+ * in order (similarity ≥ 0.9). Hunt 53: the bag-of-words Jaccard ≥ 0.70 merged opposite rules.
+ */
+function isSameFact(existingNorm, targetNorm) {
+  if (!existingNorm || !targetNorm) return false;
+  if (existingNorm === targetNorm) return true;
+  const shorter = Math.min(existingNorm.length, targetNorm.length);
+  if (shorter >= MIN_CONTAIN_CHARS && (existingNorm.includes(targetNorm) || targetNorm.includes(existingNorm))) return true;
+  return orderedSimilarity(existingNorm, targetNorm) >= MERGE_SIMILARITY;
+}
+
 function readJsonSafe(file, fallback) {
   try {
     if (fs.existsSync(file)) return JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -117,19 +148,30 @@ function addStructuredMemory({
   const entries = Array.isArray(data.entries) ? data.entries : [];
 
   const targetNorm = normText(clean);
+  // Hunt 53: a project-scoped entry is stamped with its project (store.memoryProjectKey), so memoryAsText can
+  // keep project A's facts out of project B's chats. Without a folder the entry stays global (no key).
+  const project = scope === 'project' && cwd ? store.memoryProjectKey(cwd) : '';
+  const scopeOf = (e) => (e && e.scope === 'project' ? 'project' : 'user');
+  const projectOf = (e) => (e && e.scope === 'project' && e.project ? String(e.project) : '');
   let deduplicated = false;
   let total = entries.length;
   for (let i = 0; i < entries.length; i++) {
-    const rawExisting = typeof entries[i] === 'string' ? entries[i] : (entries[i] && entries[i].content) || '';
+    const existing = entries[i];
+    // Never merge across scopes, nor across projects: the other scope's note keeps its own text and scope.
+    if (scopeOf(existing) !== (scope === 'project' ? 'project' : 'user')) continue;
+    if (projectOf(existing) !== project) continue;
+    const rawExisting = typeof existing === 'string' ? existing : (existing && existing.content) || '';
     const strippedExisting = rawExisting.replace(/^\[[a-z-]+\]\s*/i, '');
     const existingNorm = normText(strippedExisting);
-    if (existingNorm === targetNorm || tokenJaccard(strippedExisting, clean) >= 0.70) {
+    if (isSameFact(existingNorm, targetNorm)) {
       entries[i] = {
+        ...(existing && typeof existing === 'object' ? existing : {}),
         content: clean,
         category: cat,
-        scope,
+        scope: scopeOf(existing),
+        ...(project ? { project } : {}),
         ts: Date.now(),
-        hits: ((entries[i] && entries[i].hits) || 1) + 1,
+        hits: ((existing && existing.hits) || 1) + 1,
       };
       writeJsonAtomic(memPath, { entries });
       deduplicated = true;
@@ -137,7 +179,7 @@ function addStructuredMemory({
     }
   }
   if (!deduplicated) {
-    entries.push({ content: clean, category: cat, scope, ts: Date.now(), hits: 1 });
+    entries.push({ content: clean, category: cat, scope, ...(project ? { project } : {}), ts: Date.now(), hits: 1 });
     const trimmed = entries.length > 500 ? entries.slice(-500) : entries;
     writeJsonAtomic(memPath, { entries: trimmed });
     total = trimmed.length;
@@ -281,6 +323,8 @@ function extractSkillToDisk({
 module.exports = {
   CATEGORIES,
   DEFAULT_USER_SKILLS_DIR,
+  isSameFact,
+  orderedSimilarity,
   slugify,
   hasSlugChars,
   addStructuredMemory,

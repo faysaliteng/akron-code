@@ -530,7 +530,8 @@ ipcMain.handle('autobot:pluginAuthStatus', (e, id) => {
     ok: true,
     endpoint: url,
     auth: entry.auth,
-    authorized: !!rec,
+    // A token the transport would actually send (hunt 53, item 6), not just "a record exists".
+    authorized: mcpoauth.isUsableRecord(url, rec),
     connected: !!(pluginsDir.getState().config[id] || {}).connected,
     expiresAt: rec ? rec.expires_at || null : null,
     scope: rec ? rec.scope || null : null,
@@ -841,13 +842,19 @@ ipcMain.handle('autobot:setSettings', async (e, patch) => {
   const forged = storeMod.rejectForgedKeys(patch);
   // Hunt 41: windows send only what they changed; uiSettings, uiState and provider merge per field and
   // providerKeys per endpoint, so one window never drops another window's newer values or keys.
-  const normalized = storeMod.mergeSettingsPatch(cur, forged.patch);
+  let normalized = storeMod.mergeSettingsPatch(cur, forged.patch);
   // Re-hunt 8: a patch that loosens safety (sandbox off, wider network, more permissive mode, more allow rules,
   // fewer deny/ask rules) asks first in a native box; the patch is dropped on Cancel, tightening applies at once.
   {
     const ic = require('../ipc-confirm');
     const loose = ic.loosenings(cur, { ...cur, ...normalized });
-    if (loose.length && !(await ic.confirm(e, { lines: loose }))) return { ...cur, declined: true };
+    if (loose.length) {
+      if (!(await ic.confirm(e, { lines: loose }))) return { ...cur, declined: true };
+      // Hunt 53 fix: another window may have saved while the box was open; uiSettings/uiState/provider were merged
+      // against the copy read before it, so that save was overwritten. Merge the patch onto the current settings.
+      const fresh = store.getSettings() || {};
+      normalized = storeMod.mergeSettingsPatch(fresh, forged.patch);
+    }
   }
   const next = store.setSettings(normalized);
   // The other windows adopt what was saved (masked), or their next save would show and keep old values.
@@ -966,22 +973,31 @@ ipcMain.handle('autobot:expandMcpPrompt', async (e, payload = {}) => {
     return { ok: false, error: oneLine(err) };
   }
 });
+// Hunt 53 fix: the @ file list walked the tree synchronously on the main thread to depth 4 and stopped only at
+// 250 hits, so a query matching nothing (or a cwd that fell back to the home folder) walked everything on every
+// keystroke. The walk is async, visits at most LIST_WS_MAX_DIRS folders, skips build/cache folders, and the home
+// folder or a drive root is never listed (no project: an empty list).
+const LIST_WS_MAX_DIRS = 2000;
+const LIST_WS_SKIP = new Set(['node_modules', '.git', 'dist', 'build', 'out', '.next', '.nuxt', '.cache', '.turbo', '.parcel-cache', 'coverage', '__pycache__', '.venv', 'venv', '.tox', 'target', '.gradle', 'Pods', 'DerivedData', '.idea', '.vscode-test', 'bower_components', '.pnpm-store', '.yarn']);
+const listWsSkipDir = (name) => LIST_WS_SKIP.has(name) || /^release/i.test(name) || /caches?$/i.test(name);
 ipcMain.handle('autobot:listWorkspaceFiles', async (e, cwd, query = '', opts = null) => {
   try {
     const dir = path.resolve(cwdFor(cwd));
+    if (dir === path.resolve(os.homedir()) || dir === path.parse(dir).root) return [];
     const q = String(query || '').trim().toLowerCase();
     const results = [];
     // The @ list also offers folders (`dirs: true`); a folder's path ends with "/" (an @folder/ mention).
     const withDirs = !!(opts && opts.dirs);
     const dirHits = [];
-    const skip = new Set(['node_modules', '.git', 'dist', 'release', 'build', '.next', '.cache', '__pycache__']);
     const stack = [{ d: dir, depth: 0 }];
-    while (stack.length && results.length < 250) {
-      const { d, depth } = stack.pop();
+    let visited = 0;
+    while (stack.length && results.length < 250 && visited < LIST_WS_MAX_DIRS) {
+      const { d, depth } = stack.shift();
+      visited += 1;
       let ents;
-      try { ents = fs.readdirSync(d, { withFileTypes: true }); } catch (_) { continue; }
+      try { ents = await fs.promises.readdir(d, { withFileTypes: true }); } catch (_) { continue; }
       for (const ent of ents) {
-        if (skip.has(ent.name)) continue;
+        if (listWsSkipDir(ent.name)) continue;
         const full = path.join(d, ent.name);
         const rel = path.relative(dir, full).replace(/\\/g, '/');
         if (ent.isDirectory()) {

@@ -1,0 +1,98 @@
+'use strict';
+require('./helpers/seal-home');
+// Microsoft Store build (19 Dec 2026): the Store signs the package, so the AppX build carries the Partner Center
+// identity and no signing of ours; a Store copy of the app never runs the in-app updater.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+
+const ROOT = path.join(__dirname, '..');
+const store = require('../scripts/release/store');
+const base = require('../package.json').build;
+
+test('storeBuildConfig: AppX for x64 and arm64, no NSIS/portable, no signing, Store artifact names', () => {
+  const env = { AKRON_STORE_IDENTITY_NAME: 'AkronLogic.AkronCode', AKRON_STORE_PUBLISHER: 'CN=11111111-2222-3333-4444-555555555555', AKRON_STORE_PUBLISHER_DISPLAY: 'AkronLogic', AKRON_BUILD_COMPRESSION: 'normal' };
+  const cfg = store.storeBuildConfig(base, env);
+  assert.deepEqual(cfg.win.target, [{ target: 'appx', arch: ['x64', 'arm64'] }]);
+  assert.equal(cfg.nsis, undefined);
+  assert.equal(cfg.portable, undefined);
+  assert.equal(cfg.forceCodeSigning, false);
+  assert.equal(cfg.directories.output, 'release-store');
+  assert.equal(cfg.compression, 'normal');
+  for (const k of store.WIN_SIGNING_KEYS) assert.equal(cfg.win[k], undefined, k);
+  assert.equal(cfg.appx.identityName, 'AkronLogic.AkronCode');
+  assert.equal(cfg.appx.publisher, 'CN=11111111-2222-3333-4444-555555555555');
+  assert.equal(cfg.appx.publisherDisplayName, 'AkronLogic');
+  assert.equal(cfg.appx.electronUpdaterAware, false);
+  assert.match(cfg.appx.artifactName, /-store-\$\{arch\}\.\$\{ext\}$/);
+  assert.equal(cfg.win.artifactName, cfg.appx.artifactName);
+  // the rest of package.json "build" is kept (asar, fuses, resources)
+  assert.equal(cfg.appId, base.appId);
+  assert.equal(cfg.afterPack, base.afterPack);
+  assert.deepEqual(cfg.win.extraResources, base.win.extraResources);
+  // the base object is untouched
+  assert.equal(base.win.target[0].target, 'nsis');
+});
+
+test('storeIdentity: without the Partner Center values a dev identity is used, with a warning; a bare publisher warns', () => {
+  const dev = store.storeIdentity({});
+  assert.equal(dev.ready, false);
+  assert.deepEqual(dev.missing, store.STORE_ENV);
+  assert.equal(dev.identityName, store.DEV_IDENTITY.identityName);
+  assert.match(dev.warnings[0], /Partner Center will refuse/);
+  const bare = store.storeIdentity({ AKRON_STORE_IDENTITY_NAME: 'A.B', AKRON_STORE_PUBLISHER: 'AkronLogic', AKRON_STORE_PUBLISHER_DISPLAY: 'AkronLogic' });
+  assert.equal(bare.ready, true);
+  assert.match(bare.warnings[0], /CN=/);
+  assert.match(store.describeStorePlan({}).join('\n'), /DEV identity/);
+  assert.match(store.describeStorePlan({ AKRON_STORE_IDENTITY_NAME: 'A.B', AKRON_STORE_PUBLISHER: 'CN=x', AKRON_STORE_PUBLISHER_DISPLAY: 'AkronLogic' }).join('\n'), /identity A\.B \(AkronLogic\)/);
+});
+
+test('the store config file and the npm script exist and load', () => {
+  const cjs = fs.readFileSync(path.join(ROOT, 'build', 'electron-builder.store.cjs'), 'utf8');
+  assert.match(cjs, /storeBuildConfig\(require\('\.\.\/package\.json'\)\.build, process\.env\)/);
+  const pkg = require('../package.json');
+  assert.match(pkg.scripts['dist:store'], /electron-builder --win --config build\/electron-builder\.store\.cjs --publish never/);
+  const cfg = require('../build/electron-builder.store.cjs');
+  assert.equal(cfg.win.target[0].target, 'appx');
+});
+
+test('updater: a Store copy neither checks, downloads nor installs; the scheduler skips', async () => {
+  const updater = require('../electron/updater');
+  assert.equal(updater.isStoreInstall({ windowsStore: true }), true);
+  assert.equal(updater.isStoreInstall({ mas: true }), true);
+  assert.equal(updater.isStoreInstall({}), false);
+  let fetched = 0;
+  const chk = await updater.checkForUpdates({ currentVersion: '1.8.48', storeInstall: true, fetchImpl: async () => { fetched++; throw new Error('no network call expected'); } });
+  assert.equal(fetched, 0);
+  assert.equal(chk.ok, true);
+  assert.equal(chk.updateAvailable, false);
+  assert.equal(chk.storeManaged, true);
+  assert.match(chk.message, /Microsoft Store/);
+  const dl = await updater.downloadAndVerifyUpdate({ asset: { downloadUrl: 'https://akroncode.dev/x.exe', name: 'x.exe' }, storeInstall: true, fetchImpl: async () => { fetched++; throw new Error('no'); } });
+  assert.equal(fetched, 0);
+  assert.equal(dl.ok, false);
+  assert.equal(dl.storeManaged, true);
+  const ap = updater.applyUpdate('/nonexistent/x.exe', { storeInstall: true });
+  assert.equal(ap.ok, false);
+  assert.equal(ap.storeManaged, true);
+  let checks = 0;
+  const sched = updater.createUpdateScheduler({ storeInstall: true, checkFn: async () => { checks++; return { ok: true }; } });
+  const r = await sched.runOnce();
+  assert.equal(checks, 0);
+  assert.equal(r.skipped, true);
+  // a normal copy still checks
+  const sched2 = updater.createUpdateScheduler({ storeInstall: false, checkFn: async () => { checks++; return { ok: true, updateAvailable: false }; } });
+  await sched2.runOnce();
+  assert.equal(checks, 1);
+});
+
+test('Settings shows the Store message instead of an update offer', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'src', 'components', 'settings', 'SettingsSections.jsx'), 'utf8');
+  assert.match(src, /if \(r && r\.ok && r\.storeManaged\) \{/);
+  assert.match(src, /docs\/SIGNING\.md/.test('') ? /x/ : /storeManaged/);
+  const doc = fs.readFileSync(path.join(ROOT, 'docs', 'SIGNING.md'), 'utf8');
+  assert.match(doc, /## Windows: Microsoft Store \(no certificate of ours\)/);
+  assert.match(doc, /AKRON_STORE_IDENTITY_NAME/);
+  assert.match(doc, /10\.2\.3/);
+});

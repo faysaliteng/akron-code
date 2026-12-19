@@ -76,8 +76,11 @@ const wrapped = sandbox.wrapShell('cat ~/x');
 if (process.platform === 'darwin' && fs.existsSync('/usr/bin/sandbox-exec')) {
   ok('wrapShell enabled → sandbox-exec', wrapped.file === '/usr/bin/sandbox-exec' && wrapped.sandboxed === true);
   ok('profile carries deny rule', wrapped.args[1].includes('file-read*') && wrapped.args[1].includes('secret'));
+} else if (process.platform === 'linux' && wrapped.sandboxed) {
+  // Hunt 53: an enabled sandbox without a profile uses bwrap when the box has it.
+  ok('wrapShell linux enabled → bwrap', /bwrap$/.test(String(wrapped.file)) && wrapped.args.includes('--unshare-pid'));
 } else {
-  ok('wrapShell non-darwin unsandboxed', wrapped.sandboxed === false);
+  ok('wrapShell without an OS sandbox stays unsandboxed', wrapped.sandboxed === false);
 }
 // Hunt 41: the model's dangerouslyDisableSandbox is ignored unless the owner turned on
 // sandbox.allowUnsandboxedCommands (and even then the call is asked about, see permissions.decide).

@@ -472,6 +472,8 @@ function normalizePlan(raw, opts = {}) {
       owns: Array.isArray(t.owns) ? t.owns.map(String).slice(0, 20) : [],
       isolation: t.isolation === 'worktree' ? 'worktree' : null,
       worktree: Boolean(t.worktree || t.isolation === 'worktree'),
+      // inPlace: the subtask may run in the folder itself when its worktree cannot be made (hunt 53).
+      ...(t.inPlace === true ? { inPlace: true } : {}),
       // Optional: the capabilities the supervisor says this subtask needs.
       tools: swarmTools.normalizeToolSpec(t.tools || t.capabilities),
     });
@@ -1023,6 +1025,35 @@ async function reopenWorktree(prev) {
   return { gitRoot, wtDir: dir, wtBranch: prev.branch, baseHead, reused: false, resumed: true };
 }
 
+// Worktrees kept by killed, timed-out or failed workers (settleWorkerWorktree, hunt 53): their work
+// sits as a WIP commit on the swm-* branch, so the temp folder is removed when it is clean, the
+// branch stays, and each is named for the person. A folder with uncommitted edits (the WIP commit
+// did not happen) stays too, with its path. Nothing unmerged is deleted here. A branch a result still
+// carries as its `worktree` is left to the run's own merge and resume handling. Returns what is left.
+async function releaseKeptWorktrees(keptWorktrees, doneResults) {
+  const live = new Set((doneResults || []).filter((r) => r && r.worktree && r.worktree.branch).map((r) => r.worktree.branch));
+  const seen = new Set();
+  const left = [];
+  for (const k of keptWorktrees || []) {
+    if (!k || !k.branch || live.has(k.branch) || seen.has(k.branch)) continue;
+    seen.add(k.branch);
+    let clean = true;
+    if (k.path && fs.existsSync(k.path)) {
+      try { clean = !String(await gitRun(['status', '--porcelain'], { cwd: k.path, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 30000 })).trim(); } catch (_) { clean = false; }
+    }
+    if (clean && k.gitRoot && k.path) {
+      const q = { cwd: k.gitRoot, stdio: ['ignore', 'pipe', 'pipe'], timeout: 30000 };
+      try { require('./worktree-limits').release(k.path); } catch (_) {}
+      try { (await gitRun(['worktree', 'remove', '--force', k.path], q)); } catch (_) {}
+      try { fs.rmSync(k.path, { recursive: true, force: true }); } catch (_) {}
+      try { (await gitRun(['worktree', 'prune'], q)); } catch (_) {}
+    }
+    left.push({ taskId: k.taskId || '', worker: k.worker || '', branch: k.branch, path: clean ? '' : (k.path || '') });
+  }
+  return left;
+}
+const keptBranchesNotice = (left) => `Swarm: unmerged work of ${left.length} worker(s) is kept on its branch: ${left.map((k) => `${k.worker ? '@' + k.worker : k.taskId} on ${k.branch}${k.path ? ` (folder ${k.path} has uncommitted edits)` : ''}`).join('; ')}. Merge or delete these branches when you are done with them.`;
+
 // What a worker's worktree becomes when the worker ends: a successful one keeps it for
 // the reconcile step; an untouched one is discarded; an abandoned one that holds commits or
 // edits is KEPT (WIP-committed on its branch), never `branch -D`, so a resume survives.
@@ -1043,6 +1074,18 @@ async function settleWorkerWorktree(info, workerName, { abandoned = false } = {}
   return { kept: kept || { path: info.wtDir, branch: info.wtBranch, gitRoot: info.gitRoot, baseHead: info.baseHead }, discarded: false };
 }
 
+// The user's own git operation in progress in the checkout (a merge, rebase, cherry-pick, revert or
+// bisect), by name; '' when there is none. Nothing of the Swarm's is merged into such a checkout.
+async function inProgressGitOperation(gitRoot) {
+  let gitDir = '';
+  try { gitDir = String(await gitRun(['rev-parse', '--git-dir'], { cwd: gitRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 30000 })).trim(); } catch (_) { return ''; }
+  if (!gitDir) return '';
+  const dir = path.resolve(gitRoot, gitDir);
+  const marks = [['MERGE_HEAD', 'merge'], ['rebase-merge', 'rebase'], ['rebase-apply', 'rebase'], ['CHERRY_PICK_HEAD', 'cherry-pick'], ['REVERT_HEAD', 'revert'], ['BISECT_LOG', 'bisect']];
+  for (const [f, what] of marks) { if (fs.existsSync(path.join(dir, f))) return what; }
+  return '';
+}
+
 async function reconcileWorkerWorktrees(doneResults, rootCwd, emit, { autoCommit = false, resolver = null, shadowCheck = null } = {}) {
   // These git calls run synchronously on Electron's main process: a git that
   // never returns froze the whole app (a live 14-agent run hung 21 min in
@@ -1058,6 +1101,23 @@ async function reconcileWorkerWorktrees(doneResults, rootCwd, emit, { autoCommit
   if (!withWt.length) return out;
   const gitRoot = withWt[0].worktree.gitRoot || rootCwd;
   if (!gitRoot || !fs.existsSync(gitRoot)) return out;
+  // Hunt 53: with the user's own merge or rebase in progress our `git merge` refused to start, and the
+  // `merge --abort` that followed cancelled the USER's merge. Nothing is merged into that checkout;
+  // every worker branch is kept and named, to merge once the operation is finished or aborted.
+  const busy = await inProgressGitOperation(gitRoot);
+  if (busy) {
+    for (const r of withWt) {
+      const { branch, path: wtDir } = r.worktree;
+      let files = [];
+      try { files = String(await gitRun(['-c', 'core.quotePath=false', 'diff', '--no-renames', '--name-only', `HEAD...${branch}`], { cwd: gitRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 30000 })).split(/\r?\n/).filter(Boolean); } catch (_) {}
+      out.conflicts.push({ worker: r.name, branch, path: wtDir, files, error: `the project has a ${busy} in progress; finish or abort it, then merge branch ${branch}` });
+    }
+    if (typeof emit === 'function') {
+      emit({ type: 'swarm', phase: 'merge-skipped', reason: busy, branches: withWt.map((r) => r.worktree.branch) });
+      emit({ type: 'notice', text: `Swarm: your project has a ${busy} in progress, so no worker change was merged into it. Finish or abort the ${busy}, then merge: ${withWt.map((r) => `${r.name} on branch ${r.worktree.branch}`).join('; ')}.` });
+    }
+    return out;
+  }
 
   for (const r of withWt) {
     const { branch, path: wtDir } = r.worktree;
@@ -1091,8 +1151,10 @@ async function reconcileWorkerWorktrees(doneResults, rootCwd, emit, { autoCommit
         emit({ type: 'notice', text: txt });
       }
     } catch (_) {}
+    let ourMerge = false; // only a merge this run started is ever aborted
     try {
       if (autoCommit) {
+        ourMerge = true;
         (await gitRun(['-c', 'user.name=Akron Swarm', '-c', 'user.email=swarm@akronlogic.com', 'merge', '--no-ff', '--no-edit', branch], {
           cwd: gitRoot,
           encoding: 'utf8',
@@ -1132,7 +1194,7 @@ async function reconcileWorkerWorktrees(doneResults, rootCwd, emit, { autoCommit
         emit({ type: 'swarm', phase: 'worktree_merged', worker: r.name, branch, files: out.merged[out.merged.length - 1].files });
       }
     } catch (mergeErr) {
-      if (autoCommit) { try { (await gitRun(['merge', '--abort'], { cwd: gitRoot, stdio: ['ignore', 'pipe', 'pipe'] })); } catch (_) {} }
+      if (autoCommit && ourMerge) { try { (await gitRun(['merge', '--abort'], { cwd: gitRoot, stdio: ['ignore', 'pipe', 'pipe'] })); } catch (_) {} }
       const errTxt = String((mergeErr && (mergeErr.stderr || mergeErr.message)) || mergeErr || '');
       const changedList = diffFiles.split(/\r?\n/).filter(Boolean);
       // No "write the worker's copy over the file" shortcut when git refuses because of local changes: it
@@ -1514,6 +1576,36 @@ async function swarm(goal, opts = {}) {
     return { enabled: true, providers, activeIndex: 0, role: 'pinned' };
   };
 
+  // Does the connection of `base` offer `model`? 'yes' / 'no' against what is known of it: the roster
+  // rows of the same account, the row's own catalogue, and the vendor list of its subscription;
+  // 'unknown' when the connection publishes no list at all (a bare keyed endpoint), where the pin
+  // cannot be checked. A worker's swarm_switch_model pinned any string onto any connection (hunt 53).
+  const modelOfferedBy = (base, model) => {
+    const want = String(model || '').trim().toLowerCase();
+    if (!want || !base || typeof base !== 'object') return 'no';
+    const known = new Set();
+    const acct = accountOf(base);
+    const ownModel = String(base.model || '').trim().toLowerCase();
+    for (const r of roster) if (r && accountOf(r) === acct && r.model && String(r.model).trim().toLowerCase() !== ownModel) known.add(String(r.model).trim().toLowerCase());
+    for (const k of ['catalogModels', 'models']) {
+      for (const m of (Array.isArray(base[k]) ? base[k] : [])) {
+        const id = typeof m === 'string' ? m : (m && (m.id || m.model));
+        if (id) known.add(String(id).trim().toLowerCase());
+      }
+    }
+    const prov = String(base.oauthProvider || '').toLowerCase();
+    if (prov) {
+      try { for (const m of require('./task-router').VENDOR_MODELS_BY_PROVIDER[prov] || []) known.add(String(m).toLowerCase()); } catch (_) {}
+      try {
+        const spec = require('./provider-oauth').PROVIDERS[prov];
+        for (const m of (spec && Array.isArray(spec.models) ? spec.models : [])) { const id = typeof m === 'string' ? m : (m && m.id); if (id) known.add(String(id).toLowerCase()); }
+      } catch (_) {}
+    }
+    if (ownModel === want) return 'yes';
+    if (!known.size) return 'unknown';
+    return known.has(want) ? 'yes' : 'no';
+  };
+
   const keyOf = (r) => (r && r.oauthProvider
     ? 'oauth|' + r.oauthProvider + '|' + String(r.model || '')
     : String((r && r.baseURL) || '') + '|' + String((r && r.model) || ''));
@@ -1851,6 +1943,8 @@ async function swarm(goal, opts = {}) {
   // stopped worker or a stopped swarm can be resumed, also after an app restart.
   const stateId = resumeState ? String(resumeState.id) : routeRun;
   const liveRows = new Map(); // taskId -> { status: 'running', worktree } while a worker runs
+  const keptWorktrees = []; // worktrees kept by killed, timed-out or failed workers: released and named at the end (hunt 53)
+  let noWorktreeNoted = false; // "not a git repository: workers edit the folder itself" is said once
   const resuming = new Set(); // task indexes the user resumed during this run
   let phase = 'dispatch'; // 'merging' once the workers are done: no more resumes in this run
   let stateSaved = false;
@@ -1890,7 +1984,7 @@ async function swarm(goal, opts = {}) {
         board.setMember(wn, { state: st === 'done' ? 'done' : 'stopped' });
         swarmRouting.upsertTask(routeRun, t.id, { status: st === 'stopped' && r.resumable ? 'paused' : st, ...(r.verify ? { verify: r.verify } : {}) });
       } else if (r) {
-        t.__resumeFrom = { worktree: r.worktree || null, transcript: r.transcript || '', result: r.result || '', reason: r.status === 'paused' ? 'stopped by you' : r.status === 'running' ? 'the run was interrupted' : r.status };
+        t.__resumeFrom = { worktree: r.worktree || r.keptWorktree || null, transcript: r.transcript || '', result: r.result || '', reason: r.status === 'paused' ? 'stopped by you' : r.status === 'running' ? 'the run was interrupted' : r.status };
         rounds.set(wn, r.round || 1);
       }
     });
@@ -1930,7 +2024,7 @@ async function swarm(goal, opts = {}) {
     }
     if (r.status === 'done') return { ok: false, error: `@${wn} already finished.` };
     t.__userStopped = false;
-    t.__resumeFrom = { worktree: r.worktree || null, transcript: r.transcript || '', result: r.result || '', reason: r.status === 'paused' ? 'stopped by you' : r.status };
+    t.__resumeFrom = { worktree: r.worktree || r.keptWorktree || null, transcript: r.transcript || '', result: r.result || '', reason: r.status === 'paused' ? 'stopped by you' : r.status };
     resuming.add(i);
     const job = (async () => {
       try { await acquireSlot(opts.signal); } catch (_) { resuming.delete(i); return; }
@@ -2020,11 +2114,20 @@ async function swarm(goal, opts = {}) {
       return `Permission denied: @${caller} cannot switch @${target}'s model.`;
     }
     let nextChain = chainFor(t.tier, t.index || 0, a.role || t.jobRole, a.model || null);
+    let ignoredModel = '';
     if (a.model && (!nextChain || !nextChain.providers || !nextChain.providers.length || nextChain.providers[0].model !== a.model)) {
       const base = t.provider || opts.provider || supervisor;
-      const pinned = { ...base, model: String(a.model), id: 'pinned:' + a.model };
-      const tail = (nextChain && nextChain.providers ? nextChain.providers : []).filter((p) => p && p.model !== pinned.model);
-      nextChain = { enabled: true, providers: [pinned].concat(tail), activeIndex: 0, role: 'pinned' };
+      if (modelOfferedBy(base, a.model) === 'no') {
+        // Not a model this connection is known to offer: the worker keeps its model (hunt 53).
+        ignoredModel = String(a.model);
+        const where = swarmRouting.providerLabel(base) || 'this connection';
+        if (!a.role) return `Model "${ignoredModel}" is not offered by ${where}; @${target} stays on ${t.model || 'its model'}.`;
+        nextChain = chainFor(t.tier, t.index || 0, a.role, null);
+      } else {
+        const pinned = { ...base, model: String(a.model), id: 'pinned:' + a.model };
+        const tail = (nextChain && nextChain.providers ? nextChain.providers : []).filter((p) => p && p.model !== pinned.model);
+        nextChain = { enabled: true, providers: [pinned].concat(tail), activeIndex: 0, role: 'pinned' };
+      }
     }
     if (!nextChain || !nextChain.providers || !nextChain.providers.length) {
       return `No matching model/role found for "${a.model || a.role}".`;
@@ -2034,7 +2137,7 @@ async function swarm(goal, opts = {}) {
     t.model = t.provider.model;
     if (a.role) t.jobRole = router.normalizeRole(a.role) || t.jobRole;
     board.setMember(target, { model: t.model });
-    return `Switched @${target} to ${t.model}.`;
+    return `Switched @${target} to ${t.model}.${ignoredModel ? ` (Model "${ignoredModel}" is not offered by this connection and was ignored.)` : ''}`;
   };
 
   const runOne = async (task, round = 1, briefing = '') => {
@@ -2101,6 +2204,7 @@ async function swarm(goal, opts = {}) {
     let workerTimer = null;
     let workerTimedOut = false;
     let workerSucceeded = false; // only a finished worker's result carries its worktree
+    let outcome = null; // the result object this call returns; `finally` adds the worktree it kept
     const armWorkerTimer = () => {
       if (workerTimer) clearTimeout(workerTimer);
       workerTimer = setTimeout(() => {
@@ -2112,7 +2216,10 @@ async function swarm(goal, opts = {}) {
     const clearWorkerTimer = () => {
       if (workerTimer) { clearTimeout(workerTimer); workerTimer = null; }
     };
-    const prevWt = resumeFrom && resumeFrom.worktree && resumeFrom.worktree.branch && resumeFrom.worktree.gitRoot ? resumeFrom.worktree : null;
+    const continueWt = task.__continueWorktree || null; // a follow-up round: round 1's unmerged worktree (hunt 53)
+    task.__continueWorktree = null;
+    const prevWt = resumeFrom && resumeFrom.worktree && resumeFrom.worktree.branch && resumeFrom.worktree.gitRoot ? resumeFrom.worktree
+      : (continueWt && continueWt.branch && continueWt.gitRoot ? continueWt : null);
     if (prevWt && subCwd && opts.permissionMode !== 'plan') {
       // The worktree the worker kept when it was stopped (or a new checkout of its branch).
       try {
@@ -2124,9 +2231,19 @@ async function swarm(goal, opts = {}) {
         worktreeInfo = wt;
       } catch (_) { worktreeInfo = null; }
     }
+    // Hunt 53: when the worktree could not be made the worker silently ran in the user's own checkout,
+    // beside the other workers. Now: not a git repository means there is nothing to isolate in (said
+    // once); in a repository a failed worktree fails the worker, unless the task allows in-place work.
+    let worktreeError = null;
     if (!worktreeInfo && (task.isolation === 'worktree' || task.worktree === true) && subCwd && opts.permissionMode !== 'plan') {
-      try {
-        const gitRoot = (await gitRun(['rev-parse', '--show-toplevel'], { cwd: subCwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })).trim();
+      let gitRoot = '';
+      try { gitRoot = (await gitRun(['rev-parse', '--show-toplevel'], { cwd: subCwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })).trim(); } catch (_) { gitRoot = ''; }
+      if (!gitRoot) {
+        if (!noWorktreeNoted) {
+          noWorktreeNoted = true;
+          emit({ type: 'swarm', phase: 'no-worktree', taskId: String(task.id), reason: 'not a git repository' });
+        }
+      } else try {
         const baseHead = (await gitRun(['rev-parse', 'HEAD'], { cwd: gitRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })).trim();
         const slug = String(workerName || 'worker').replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 28) || 'worker';
         const wtBranch = require('./branch-prefix').withBranchPrefix(`swm-${slug}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`, require('./branch-prefix').readPrefix(gitRoot));
@@ -2141,7 +2258,15 @@ async function swarm(goal, opts = {}) {
         cliRunner.ensureGeminiTrustedFolder(taken.dir);
         if (subCwd !== taken.dir) cliRunner.ensureGeminiTrustedFolder(subCwd);
         worktreeInfo = { gitRoot, wtDir: taken.dir, wtBranch, baseHead, reused: taken.reused };
-      } catch (_) { worktreeInfo = null; }
+      } catch (e) {
+        worktreeInfo = null;
+        const why = String((e && (e.stderr || e.message)) || e || 'unknown error').split(/\r?\n/).find(Boolean) || 'unknown error';
+        if (task.inPlace === true || opts.worktreeFallback === 'in-place') {
+          emit({ type: 'swarm', phase: 'no-worktree', taskId: String(task.id), reason: why.slice(0, 300) });
+        } else {
+          worktreeError = new Error(`could not create a worktree for ${workerName} (${why.slice(0, 300)}); it did not run in your checkout`);
+        }
+      }
     }
     // Make the worktree runnable: dependencies, a private database and .env, its
     // own port, the project's setup hooks (see lanes.js).
@@ -2221,6 +2346,7 @@ async function swarm(goal, opts = {}) {
     const resumeNote = resumeFrom ? swarmState.resumeBriefing({ transcript: resumeFrom.transcript, result: resumeFrom.result, worktree: worktreeInfo ? { branch: worktreeInfo.wtBranch } : null, reason: resumeFrom.reason }) : '';
     try {
       if (workerAc.signal.aborted) throw new Error('aborted');
+      if (worktreeError) throw worktreeError;
       armWorkerTimer();
       let lastProgressAt = 0;
       let progressSnippet = '';
@@ -2382,8 +2508,8 @@ async function swarm(goal, opts = {}) {
       swarmRouting.upsertTask(routeRun, agentId, { status: 'done', model: servedBy, ms, report: parseWorkerReport(result), branch: preservedWorktree ? preservedWorktree.branch : '', verify: verifyInfo || null });
       workerSucceeded = true;
       if (verifyInfo && verifyInfo.ok === false) result += `\n\n[Akron's checks still fail after one fix round:\n${verifyInfo.summary.slice(0, 1200)}]`;
-      return { id: agentId, name: workerName, title: task.title, tier: task.tier, role: task.jobRole, model: servedBy,
-        baseURL: p ? p.baseURL : null, status: 'done', ms, result, round, ...(preservedWorktree ? { worktree: preservedWorktree } : {}), ...(parseWorkerReport(result) ? { report: parseWorkerReport(result) } : {}), ...(verifyInfo ? { verify: verifyInfo } : {}) };
+      return (outcome = { id: agentId, name: workerName, title: task.title, tier: task.tier, role: task.jobRole, model: servedBy,
+        baseURL: p ? p.baseURL : null, status: 'done', ms, result, round, ...(preservedWorktree ? { worktree: preservedWorktree } : {}), ...(parseWorkerReport(result) ? { report: parseWorkerReport(result) } : {}), ...(verifyInfo ? { verify: verifyInfo } : {}) });
     } catch (e) {
       const ms = Date.now() - t0;
       const killed = !!task.__killed;
@@ -2404,9 +2530,9 @@ async function swarm(goal, opts = {}) {
       board.setMember(workerName, { state: st === 'paused' ? 'stopped' : st, lastSeen: Date.now() });
       emit({ type: 'subagent', id: agentId, name, status: st === 'paused' ? 'stopped' : st, role: 'worker', jobRole: task.jobRole, tier: task.tier, model: servedBy, ms, round, ...(userStopped ? { reason: 'stopped by you' } : { error: String((e && e.message) || e).slice(0, 300) }) });
       swarmRouting.upsertTask(routeRun, agentId, { status: userStopped ? 'paused' : st, ...(interrupted ? { resumable: true } : {}), model: servedBy, ms, error: userStopped ? '' : errText.slice(0, 300), ...(kept ? { branch: kept.branch } : {}) });
-      return { id: agentId, name: workerName, title: task.title, tier: task.tier, role: task.jobRole, model: servedBy,
+      return (outcome = { id: agentId, name: workerName, title: task.title, tier: task.tier, role: task.jobRole, model: servedBy,
         baseURL: p ? p.baseURL : null, status: st, ms, result: errText, round, ...(workerTimedOut ? { timedOut: true } : {}),
-        ...(interrupted ? { resumable: true, transcript } : {}), ...(kept ? { worktree: kept } : {}) };
+        ...(interrupted ? { resumable: true, transcript } : {}), ...(kept ? { worktree: kept } : {}) });
     } finally {
       liveRows.delete(agentId);
       clearWorkerTimer();
@@ -2419,6 +2545,10 @@ async function swarm(goal, opts = {}) {
         try {
           const r = await settleWorkerWorktree(worktreeInfo, workerName, { abandoned });
           if (r && r.kept) {
+            // Recorded on the result and for the run (hunt 53): until then a killed, timed-out or failed
+            // worker's kept worktree was on no result, and the end of the run never saw it.
+            keptWorktrees.push({ taskId: agentId, worker: workerName, ...r.kept });
+            if (outcome && typeof outcome === 'object') outcome.keptWorktree = { ...r.kept };
             try { emit({ type: 'swarm', phase: 'worktree-kept', taskId: String(task.id), branch: r.kept.branch, path: r.kept.path }); } catch (_) {}
             try { swarmRouting.upsertTask(routeRun, agentId, { resumable: true, branch: r.kept.branch }); } catch (_) {}
           }
@@ -2575,12 +2705,21 @@ async function swarm(goal, opts = {}) {
             + '\nAnswer them on the board and finish the part of your subtask that is still missing.';
         const prior = results[idx] && results[idx].result
           ? `\n\nYOUR PREVIOUS REPORT:\n${String(results[idx].result).slice(0, 4000)}` : '';
+        // Round 1's unmerged worktree continues in this round: the worker reopens it, so one branch holds
+        // both rounds and the end-of-run merge sees all of it. Hunt 53: the follow-up's result replaced
+        // it, round 1's edits were never merged, and when round 2 changed nothing they were lost.
+        const prevWt = results[idx] && results[idx].worktree && results[idx].worktree.branch && results[idx].worktree.gitRoot && !results[idx].worktree.merged ? results[idx].worktree : null;
+        if (prevWt) task.__continueWorktree = prevWt;
         const again = await runOne(task, (rounds.get(who) || 1) + 1, promptIntent + prior);
+        const sameBranch = (wt) => Boolean(prevWt && wt && wt.branch === prevWt.branch);
         if (again.status === 'done') {
           results[idx] = { ...again,
-            result: (results[idx] && results[idx].result ? results[idx].result + '\n\n' : '') + again.result };
+            result: (results[idx] && results[idx].result ? results[idx].result + '\n\n' : '') + again.result,
+            ...(!again.worktree && prevWt ? { worktree: prevWt } : {}) };
+          if (prevWt && again.worktree && !sameBranch(again.worktree)) keptWorktrees.push({ taskId: again.id, worker: who, ...prevWt });
         } else if (results[idx]) {
           results[idx] = { ...results[idx], result: results[idx].result + `\n\n(follow-up round ${again.round} ${again.status}: ${String(again.result).slice(0, 300)})` };
+          if (again.worktree && again.worktree.branch && !sameBranch(again.worktree)) keptWorktrees.push({ taskId: again.id, worker: who, ...again.worktree });
         }
       });
     }
@@ -2601,6 +2740,7 @@ async function swarm(goal, opts = {}) {
     } else {
       emit({ type: 'notice', text: 'The Swarm was stopped. Its plan and work so far are saved: Resume on the Team & Routing board continues it.' });
     }
+    try { const left = await releaseKeptWorktrees(keptWorktrees, done); if (left.length) emit({ type: 'notice', text: keptBranchesNotice(left) }); } catch (_) {}
     throw new Error('aborted');
   }
 
@@ -2739,6 +2879,10 @@ async function swarm(goal, opts = {}) {
     // Nothing can resume these: their worktrees would only be left behind.
     for (const r of done) if (r.status !== 'done' && r.worktree && r.worktree.path) discardWorktree(r.worktree.gitRoot || opts.cwd, r.worktree.path, r.worktree.branch);
   }
+  // Worktrees kept by killed, timed-out or failed workers (hunt 53): temp folder released, branch kept and named.
+  let keptBranches = [];
+  try { keptBranches = await releaseKeptWorktrees(keptWorktrees, done); } catch (_) { keptBranches = []; }
+  if (keptBranches.length) emit({ type: 'notice', text: keptBranchesNotice(keptBranches) });
   if (stateSaved && resumable.length) {
     const paused = resumable.filter((r) => r.status === 'paused').map((r) => '@' + r.name);
     emit({ type: 'notice', text: `${resumable.length} worker(s) did not finish${paused.length ? ` (${paused.join(', ')} stopped by you)` : ''}. Resume on the Team & Routing board continues them from where they stopped.` });
@@ -2762,6 +2906,7 @@ async function swarm(goal, opts = {}) {
     resumable: stateSaved && resumable.length ? resumable.map((r) => r.id) : [],
     conflictsResolved: wtRecon.resolved || [],
     conflicts: (wtRecon.conflicts || []).map((c) => ({ ...c })),
+    keptBranches,
     ms: Date.now() - started,
   };
   emit({ type: 'swarm', phase: 'done', ms: summary.ms, answer: summary.answer.slice(0, 4000) });
@@ -2791,7 +2936,7 @@ module.exports = {
   swarmBudget,
   pickSupervisorWithDispatcher,
   TIER_RANK, normalizeTier, ensureHighThinkingSupervisor, isTrivialConversationalPrompt, buildRoster, pickProvider, rosterSummary, isFrontier,
-  extractJSON, normalizePlan, planBudget, spreadAcrossAccounts, recentlyFailedModels, preflightRoster, _preflightCache: preflightCache, HARD_MAX_TASKS, swarm, decompose, reconcileWorkerWorktrees, discardWorktree, settleWorkerWorktree, keepWorktree,
+  extractJSON, normalizePlan, planBudget, spreadAcrossAccounts, recentlyFailedModels, preflightRoster, _preflightCache: preflightCache, HARD_MAX_TASKS, swarm, decompose, reconcileWorkerWorktrees, discardWorktree, settleWorkerWorktree, keepWorktree, releaseKeptWorktrees, inProgressGitOperation,
   createBoard, boardTools, STALL_NOTE, parseWorkerReport, PLAN_TOOLS, PLAN_MAX_TURNS, folderSnapshot, READONLY_REVIEW_TOOLS, REVIEW_TOOLS, MAX_CONCURRENCY,
   SUPERVISOR_PLAN_PROMPT, SUPERVISOR_MERGE_PROMPT, isSmallTeamGoal, isUserStop,
 };

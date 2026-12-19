@@ -233,7 +233,22 @@ function tail(limit = 100) {
   try {
     const fp = logFilePath();
     if (!fs.existsSync(fp)) return [];
-    const lines = fs.readFileSync(fp, 'utf8').split('\n').filter(Boolean);
+    // Hunt 53: read only the last bytes that can hold `max` entries (each is capped near 10 KB), not the
+    // whole 2 MB file on every status-bar refresh; the first line is dropped when the read starts mid-line.
+    const size = fs.statSync(fp).size;
+    const want = Math.min(size, max * 12 * 1024);
+    let text = '';
+    const fd = fs.openSync(fp, 'r');
+    try {
+      const buf = Buffer.alloc(want);
+      fs.readSync(fd, buf, 0, want, size - want);
+      text = buf.toString('utf8');
+    } finally { fs.closeSync(fd); }
+    if (want < size) {
+      const nl = text.indexOf('\n');
+      text = nl >= 0 ? text.slice(nl + 1) : '';
+    }
+    const lines = text.split('\n').filter(Boolean);
     return lines.slice(-max).map((l) => {
       try { return JSON.parse(l); } catch (_) { return { ts: new Date().toISOString(), level: 'info', category: 'raw', event: l }; }
     });
@@ -309,6 +324,17 @@ async function sendReportNow({ summary = '', category = 'debug-auto', extra = nu
   return { ok: true, reportId, savedPath, delivered, status, ref, report, error: deliverError || null, entryCount: entries.length };
 }
 
+// Hunt 53: only string details were length-capped; one large object detail (a tool result, a whole
+// settings object) could exceed the 2 MB rotation on its own, and tail() then read the whole file.
+const MAX_DETAIL_BYTES = 8 * 1024;
+function capDetail(scrubbed) {
+  if (scrubbed == null || typeof scrubbed !== 'object') return scrubbed;
+  let json = '';
+  try { json = JSON.stringify(scrubbed); } catch (_) { return '[unserializable]'; }
+  if (typeof json !== 'string' || Buffer.byteLength(json, 'utf8') <= MAX_DETAIL_BYTES) return scrubbed;
+  return { truncated: true, bytes: Buffer.byteLength(json, 'utf8'), head: json.slice(0, MAX_DETAIL_BYTES) };
+}
+
 function record(level = 'info', category = 'app', event = 'log', detail = '') {
   try {
     ensureDirs();
@@ -320,7 +346,7 @@ function record(level = 'info', category = 'app', event = 'log', detail = '') {
       level: String(level || 'info'),
       category: scrubDiagnosticText(category),
       event: scrubDiagnosticText(event),
-      detail: typeof detail === 'string' ? scrubDiagnosticText(detail).slice(0, 2000) : scrubObject(detail),
+      detail: typeof detail === 'string' ? scrubDiagnosticText(detail).slice(0, 2000) : capDetail(scrubObject(detail)),
     };
     fs.appendFileSync(logFilePath(), JSON.stringify(safeEntry) + '\n', { encoding: 'utf8', mode: 0o600 });
     // Error lines are never uploaded on their own any more (tool errors can quote code); only crashes

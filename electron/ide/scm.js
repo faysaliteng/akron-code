@@ -240,11 +240,27 @@ const SECRET_VALUE_PATTERNS = [
 ];
 const SECRET_ASSIGN = /((?:pass(?:word|wd)?|secret|token|api[-_]?key|access[-_]?key|private[-_]?key|client[-_]?secret|auth[-_]?token)[A-Za-z0-9_-]*["']?\s*[:=]\s*)(["'])([^"'\n]{6,})\2/gi;
 
+// Unquoted assignments too (shell `export API_KEY=abc123def456`, docker-compose `- TOKEN=…`, YAML `password: …`,
+// `?token=…` in a URL): a secret-looking key, no quote, a literal-looking value of 8+ characters. The key is
+// the word itself or ends a longer name (GITHUB_TOKEN, db.password, x-api-key, apiKey, authToken, password2).
+const SECRET_WORD = '(?:[Aa]pi[_-]?[Kk]ey|API[_-]?KEY|[Pp]rivate[_-]?[Kk]ey|PRIVATE[_-]?KEY|[Kk]ey|KEY|[Ss]ecret|SECRET|[Tt]oken|TOKEN'
+  + '|[Pp]ass(?:word|wd)?|PASS(?:WORD|WD)?|[Pp]wd|PWD|[Aa]uth|AUTH|[Bb]earer|BEARER|[Cc]redentials?|CREDENTIALS?)';
+const SECRET_ASSIGN_BARE = new RegExp('((?:^|[^A-Za-z0-9])(?:[A-Za-z0-9]+[_.-])*(?:[a-z]+(?=[A-Z]))?' + SECRET_WORD + 's?[0-9]*\\s*[:=]\\s*)([^\\s"\'`<$][^\\s"\'`,;#&]{7,})', 'gm');
+// Not a secret: placeholders (<your-key>, ${VAR}, changeme, example, your_…, xxxx, ****), a code reference
+// (process.env.X, os.environ[...], getToken()) or something already redacted.
+const PLACEHOLDER_VALUE = /^(?:\[REDACTED\]|changeme|change[_-]?me|example|your[_-]|placeholder|replace[_-]?me|xxx+|\*\*\*+|dummy|sample|todo|none|null|true|false|undefined|default)/i;
+const LITERAL_VALUE = /^[A-Za-z0-9_./+=:@~%-]+$/;
+const CODE_REFERENCE = /^(?:process\.env|os\.environ|os\.getenv|env\.|settings\.|config\.|this\.|self\.|System\.getenv)/;
+function isPlaceholderValue(v) {
+  return PLACEHOLDER_VALUE.test(v) || !LITERAL_VALUE.test(v) || CODE_REFERENCE.test(v);
+}
+
 /** Redact secret-looking values in diff text (keeps the line, hides the value). */
 function redactSecrets(text) {
   let s = String(text || '');
   for (const re of SECRET_VALUE_PATTERNS) s = s.replace(re, '[REDACTED]');
   s = s.replace(SECRET_ASSIGN, (m, pre, q) => `${pre}${q}[REDACTED]${q}`);
+  s = s.replace(SECRET_ASSIGN_BARE, (m, pre, value) => (isPlaceholderValue(value) ? m : `${pre}[REDACTED]`));
   return s;
 }
 

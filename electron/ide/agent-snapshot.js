@@ -12,9 +12,15 @@ const STALE_MS = 10 * 60 * 1000;
 
 let snapshot = null; // { at, cwd, terminal: { tabs, commands }, debug }
 
-const str = (v, max = 400) => String(v == null ? '' : v).slice(0, max);
+// Everything here goes to the cloud model through auto-approved tools (IdeState, IdeProcesses) and the
+// per-turn <terminal_failure>/<debugger> blocks: `env`, `cat .env`, a --token= argv or a variable holding a
+// key must leave as [REDACTED], like the debug log and diagnostics do.
+const { scrubSecrets } = require('../secret-scrub');
+
+const str = (v, max = 400) => scrubSecrets(String(v == null ? '' : v)).slice(0, max);
 const ansi = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g;
-const clean = (s, max) => defang(str(s, max * 2).replace(ansi, '').slice(-max));
+// ANSI codes are removed before scrubbing, so a colored `KEY=\x1b[32mvalue` cannot hide the value from the patterns.
+const clean = (s, max) => defang(scrubSecrets(String(s == null ? '' : s).slice(0, max * 2).replace(ansi, '')).slice(-max));
 // Terminal output is attacker-controllable and lands in the agent's context inside tags and code fences:
 // neutralize tag openers and break backtick runs so it cannot close either.
 function defang(s) {

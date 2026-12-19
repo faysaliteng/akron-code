@@ -18,6 +18,18 @@ const path = require('node:path');
 const gate = require('./provider-gate');
 
 const RECHECK_MS = 30 * 60000;
+// Hunt 53: an entry whose provider gave no reset time used to stay in the ledger (and the UI list) for ever.
+// It now expires DEFAULT_HOLD_MS after the last check.
+const DEFAULT_HOLD_MS = 6 * 3600000;
+
+// When an entry stops counting: the provider's reset, or the default hold after the last check. A
+// checkedAt in the future (clock jumped back) counts as now, so a backward jump cannot lengthen the hold.
+function checkedAtOf(entry, t) {
+  return Math.min(Number(entry.checkedAt) || 0, t);
+}
+function expiresAt(entry, t) {
+  return Number(entry.resetAtMs) > 0 ? Number(entry.resetAtMs) : checkedAtOf(entry, t) + DEFAULT_HOLD_MS;
+}
 let cache = null;
 let restored = false;
 
@@ -44,7 +56,7 @@ function write() {
 // longer than RECHECK_MS after the last check.
 function holdMs(entry, now) {
   const t = Number(now) || Date.now();
-  const until = Math.min(Number(entry.resetAtMs) > 0 ? Number(entry.resetAtMs) : Infinity, (Number(entry.checkedAt) || 0) + RECHECK_MS);
+  const until = Math.min(expiresAt(entry, t), checkedAtOf(entry, t) + RECHECK_MS);
   return Math.max(0, until - t);
 }
 
@@ -61,7 +73,9 @@ function record(p, info, now) {
     resetAtMs: Number(i.resetAtMs) > t ? Number(i.resetAtMs) : 0,
     checkedAt: t,
   };
-  // A model-family limit is kept per model, an account limit per account.
+  // A model-family limit is kept per model, an account limit per account. The family entry also keeps
+  // the exact gate key of the row, so restore() re-arms the key the gate consults (hunt 53).
+  if (entry.scope === 'family') entry.gateKey = gate.keyOf(p);
   const k = entry.scope === 'family' ? `${key}|${entry.model}` : key;
   read()[k] = entry;
   write();
@@ -90,12 +104,17 @@ function restore(now) {
   let applied = 0;
   let changed = false;
   for (const [k, e] of Object.entries(led)) {
-    if (Number(e.resetAtMs) > 0 && Number(e.resetAtMs) <= t) { delete led[k]; changed = true; continue; }
+    if (!e || typeof e !== 'object') { delete led[k]; changed = true; continue; }
+    if (expiresAt(e, t) <= t) { delete led[k]; changed = true; continue; }
     const ms = holdMs(e, t);
     if (ms <= 0) continue; // due for a fresh check; the entry stays for display until then
     if (e.scope === 'family') {
+      // Hunt 53: this used to pass `bill|<baseURL>|<keytail>` as an oauthProvider, marking an `oauth|…` key
+      // no row ever has, so a model-level limit was forgotten at every restart. Use the row's own gate key
+      // (saved since hunt 53), or rebuild it from the billing key for older entries.
       const cut = k.lastIndexOf('|');
-      gate.markDead({ oauthProvider: k.slice(0, cut).replace(/^bill\|/, ''), model: k.slice(cut + 1) }, e.why, ms);
+      const gk = e.gateKey || gate.gateKeyForBilling(k.slice(0, cut), e.model || k.slice(cut + 1));
+      gate.markDeadKey(gk, e.why, ms);
     } else {
       gate.markBillingDead(k, e.why, ms);
     }
@@ -109,11 +128,11 @@ function restore(now) {
 function list(now) {
   const t = Number(now) || Date.now();
   return Object.entries(read())
-    .filter(([, e]) => !(Number(e.resetAtMs) > 0 && Number(e.resetAtMs) <= t))
+    .filter(([, e]) => e && typeof e === 'object' && expiresAt(e, t) > t)
     .map(([key, e]) => ({ key, ...e, resetsInMs: Number(e.resetAtMs) > t ? Number(e.resetAtMs) - t : 0 }))
     .sort((a, b) => (a.resetAtMs || Infinity) - (b.resetAtMs || Infinity));
 }
 
 function _resetForTests() { cache = null; restored = false; }
 
-module.exports = { record, clear, restore, list, holdMs, RECHECK_MS, file, _resetForTests };
+module.exports = { record, clear, restore, list, holdMs, expiresAt, RECHECK_MS, DEFAULT_HOLD_MS, file, _resetForTests };

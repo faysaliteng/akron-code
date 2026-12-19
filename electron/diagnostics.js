@@ -32,9 +32,12 @@ function scrubDiagnosticText(input) {
 }
 
 function scrubObject(obj, depth = 0) {
-  if (depth > 8 || obj == null) return obj;
+  if (obj == null) return obj;
   if (typeof obj === 'string') return scrubDiagnosticText(obj);
   if (typeof obj === 'number' || typeof obj === 'boolean') return obj;
+  // Hunt 53: past the depth cap the raw subtree used to be returned as-is, so a key nested nine levels
+  // deep reached debug.jsonl unscrubbed. Anything deeper than the cap is a placeholder.
+  if (depth > 8) return '[depth]';
   if (Array.isArray(obj)) return obj.slice(0, 100).map((x) => scrubObject(x, depth + 1));
   if (typeof obj === 'object') {
     const res = {};

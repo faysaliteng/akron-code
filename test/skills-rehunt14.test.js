@@ -98,8 +98,11 @@ test('memory_add project scope writes the project file even when the user entry 
   const mem = path.join(dir, 'memory.json');
   const proj = path.join(dir, 'proj');
   fs.mkdirSync(proj);
-  const first = learner.addStructuredMemory({ content: 'prefer tabs over spaces always', memoryFile: mem });
+  // Hunt 53: entries merge within one scope and project only, so the first note is project-scoped too; its
+  // project file is removed, and the deduplicated second add must write it again.
+  const first = learner.addStructuredMemory({ content: 'prefer tabs over spaces always', scope: 'project', cwd: proj, memoryFile: mem });
   assert.strictEqual(first.ok, true);
+  fs.rmSync(path.join(proj, '.akron', 'MEMORY.md'));
   const second = learner.addStructuredMemory({ content: 'prefer tabs over spaces always', scope: 'project', cwd: proj, memoryFile: mem });
   assert.strictEqual(second.deduplicated, true);
   assert.ok(fs.readFileSync(path.join(proj, '.akron', 'MEMORY.md'), 'utf8').includes('prefer tabs'));

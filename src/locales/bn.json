@@ -4415,5 +4415,7 @@
 "Loading React…":"React লোড হচ্ছে…",
 "Preview not available: React could not be loaded (":"প্রিভিউ নেই: React লোড করা যায়নি (",
 "Download and install":"ডাউনলোড ও ইনস্টল করুন",
-"Sign out the oldest computer":"সবচেয়ে পুরোনো কম্পিউটার থেকে সাইন আউট করুন"
+"Sign out the oldest computer":"সবচেয়ে পুরোনো কম্পিউটার থেকে সাইন আউট করুন",
+"(key stored beside the data)":"(চাবি ডেটার পাশে সংরক্ষিত)",
+"Licence renewal pending":"লাইসেন্স নবায়ন মুলতুবি"
 }

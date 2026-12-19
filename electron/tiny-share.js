@@ -54,6 +54,14 @@ function pending(state = read()) {
   return out;
 }
 
+// Hunt 53: a sample recorded from a chat on a model served on this computer (tiny-dataset marks it
+// `local: true`) never leaves this computer. The uploader steps over it (and moves the cursor on).
+function isLocalSample(obj) { return Boolean(obj && obj.local === true); }
+function isLocalLine(line) {
+  if (!/"local"\s*:\s*true/.test(line)) return false;
+  try { return isLocalSample(JSON.parse(line)); } catch (_) { return false; }
+}
+
 function status() {
   const s = read();
   return {
@@ -62,7 +70,7 @@ function status() {
     serverStored: s.serverStored == null ? null : Number(s.serverStored),
     lastUploadAt: s.lastUploadAt || null,
     lastError: s.lastError || '',
-    pending: s.share === true ? pending(s).length : 0,
+    pending: s.share === true ? pending(s).filter((p) => !isLocalLine(p.line)).length : 0,
   };
 }
 
@@ -125,6 +133,7 @@ async function uploadRun(deps) {
       if (batch.length >= BATCH) break;
       let obj = null;
       try { obj = JSON.parse(p.line); } catch (_) { obj = null; }
+      if (isLocalSample(obj)) { advance[p.name] = p.index + 1; continue; } // a local-model chat's sample stays here
       const size = Buffer.byteLength(p.line);
       if (obj && bytes + size > BATCH_BYTES && batch.length) break;
       if (obj && size <= 8192) { batch.push(obj); bytes += size; }
@@ -170,4 +179,4 @@ function startScheduler(deps, { firstMs = 3 * 60 * 1000, everyMs = EVERY_MS } = 
 }
 function stopScheduler() { if (timer) clearTimeout(timer); timer = null; }
 
-module.exports = { BATCH, BATCH_BYTES, status, setSharing, pending, uploadNow, deleteShared, startScheduler, stopScheduler };
+module.exports = { BATCH, BATCH_BYTES, status, setSharing, pending, uploadNow, deleteShared, startScheduler, stopScheduler, isLocalSample };

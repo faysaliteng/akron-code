@@ -58,8 +58,16 @@ test('a test file run directly gets a temp home, never the real one', () => {
 });
 
 test('through npm test the helper leaves the runner\'s sealed home alone', () => {
-  const env = { ...process.env, AKRON_TEST: '1', HOME: '/runner/home', AUTOBOT_HOME: '/runner/home/.autobot' };
-  const r = spawnSync(process.execPath, ['-e', "require('./test/helpers/seal-home'); console.log(require('os').homedir() + '|' + process.env.AUTOBOT_HOME)"], { cwd: path.join(DIR, '..'), env, encoding: 'utf8' });
-  assert.equal(r.status, 0, r.stderr);
-  assert.equal(r.stdout.trim(), '/runner/home|/runner/home/.autobot');
+  // Hunt 53: the runner proves the seal with its marker file (AKRON_TEST_SEAL); AKRON_TEST=1 alone is not trusted.
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'akron-seal-runner-')));
+  try {
+    const marker = path.join(root, 'akron-test-sealed.json');
+    fs.writeFileSync(marker, '{}');
+    const home = path.join(root, 'home');
+    fs.mkdirSync(path.join(home, '.autobot'), { recursive: true });
+    const env = { ...process.env, AKRON_TEST: '1', AKRON_TEST_SEAL: marker, HOME: home, USERPROFILE: home, AUTOBOT_HOME: path.join(home, '.autobot') };
+    const r = spawnSync(process.execPath, ['-e', "require('./test/helpers/seal-home'); console.log(require('os').homedir() + '|' + process.env.AUTOBOT_HOME)"], { cwd: path.join(DIR, '..'), env, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stdout.trim(), `${home}|${path.join(home, '.autobot')}`);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });

@@ -176,16 +176,21 @@ function runCommandHook(hook, payload, cwd, source, scope) {
     const child = spawn(shFile, shArgs, { cwd: cwd || process.cwd(), windowsHide: true, env: hookEnv(cwd, process.env, { project: isProjectHookSource(source, cwd, scope) }) });
     let out = '';
     let err = '';
+    let truncated = false; // stdout went over MAX_STREAM: only its tail is kept
     let graceTimer = null;
     const finish = (r) => {
       clearTimeout(timer);
       if (graceTimer) clearTimeout(graceTimer);
-      done(r);
+      done(truncated ? { ...r, truncated: true } : r);
     };
     // Timeout kills the hook's whole tree: `sh -c` forks the command, so killing the shell alone orphans it.
     const timer = setTimeout(() => { require('./lifecycle').killTree(child, { signal: 'SIGKILL' }); finish({ exitCode: 124, stdout: out, stderr: 'timeout', timedOut: true }); }, Math.min(MAX_HOOK_TIMEOUT_S, Math.max(1, Number(hook.timeout) || 60)) * 1000);
-    child.stdout.on('data', (d) => { if (out.length < MAX_STREAM) out += d; });
-    child.stderr.on('data', (d) => { if (err.length < MAX_STREAM) err += d; });
+    // Hunt 53: keep the LAST MAX_STREAM characters, not the first. A hook prints prose then its JSON verdict last;
+    // keeping the head cut the verdict off, so a permissionDecision "deny" was read as plain prose and ignored.
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+    child.stdout.on('data', (d) => { out += d; if (out.length > MAX_STREAM) { out = out.slice(-MAX_STREAM); truncated = true; } });
+    child.stderr.on('data', (d) => { err += d; if (err.length > MAX_STREAM) err = err.slice(-MAX_STREAM); });
     child.on('error', (e) => { finish({ exitCode: 1, stdout: out, stderr: e.message }); });
     // Hunt 46: the hook is finished when its shell EXITS. 'close' waits for every holder of the pipes, so a hook
     // that backgrounds a process (`server &`) stalled until the timeout. After exit we wait a short grace for
@@ -208,18 +213,30 @@ function runCommandHook(hook, payload, cwd, source, scope) {
   });
 }
 
+// The result carries a non-enumerable `parsedJson` flag (true when a JSON object was read, false when the text
+// was taken as a plain systemMessage) so runEvent can tell a cut-off verdict from prose.
+function flagged(obj, parsedJson) {
+  Object.defineProperty(obj, 'parsedJson', { value: parsedJson, enumerable: false, configurable: true });
+  return obj;
+}
 function parseHookOutput(stdout) {
   const s = String(stdout || '').trim();
-  if (!s) return {};
+  if (!s) return flagged({}, false);
   // Allow a hook to print prose plus a trailing JSON object.
   const plain = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
   // A valid JSON value that is not an object (null from jq, a number, an array) carries no verdict.
-  try { return plain(JSON.parse(s)) ? JSON.parse(s) : {}; } catch (_) {}
+  try { return flagged(plain(JSON.parse(s)) ? JSON.parse(s) : {}, true); } catch (_) {}
   const i = s.indexOf('{');
   if (i >= 0) {
-    try { const v = JSON.parse(s.slice(i)); if (plain(v)) return v; } catch (_) {}
+    try { const v = JSON.parse(s.slice(i)); if (plain(v)) return flagged(v, true); } catch (_) {}
+    // Hunt 53: the first `{` may sit in prose (or in output cut off at the front); the verdict is the LAST
+    // object, so walk the `{` positions backwards from the end (bounded).
+    let j = s.lastIndexOf('{');
+    for (let tries = 0; j > i && tries < 64; tries++, j = s.lastIndexOf('{', j - 1)) {
+      try { const v = JSON.parse(s.slice(j)); if (plain(v)) return flagged(v, true); } catch (_) {}
+    }
   }
-  return { systemMessage: s };
+  return flagged({ systemMessage: s }, false);
 }
 
 /**
@@ -295,6 +312,13 @@ async function runEvent(event, payload = {}, opts = {}) {
         verdict.results.push(record);
 
         if (hook.loopLimit != null) verdict.loopLimit = verdict.loopLimit == null ? hook.loopLimit : Math.min(verdict.loopLimit, hook.loopLimit);
+        // Hunt 53: the output went over the cap and no JSON verdict could be read from what is left: the
+        // decision is unknown, so a tool-gating hook fails closed instead of letting the call through.
+        if (res.truncated && !parsed.parsedJson && (name === 'PreToolUse' || name === 'PermissionRequest')) {
+          verdict.blocked = true;
+          verdict.reason = `hook output too large to read a decision (over ${Math.round(MAX_HOOK_OUTPUT_BYTES / 1024)} KB, no JSON verdict found): ${String(hook.command || hook.prompt || hook.type).slice(0, 120)}`;
+          record.outputTruncated = true;
+        }
         // failClosed: a hook that could not give an answer blocks instead of being ignored.
         if (hook.failClosed && (res.timedOut || (res.exitCode !== 0 && res.exitCode !== 2))) {
           verdict.blocked = true;
@@ -367,4 +391,4 @@ function hasHooks(event, cwd) {
   return Boolean((cfg[event] || []).length);
 }
 
-module.exports = { isProjectHookSource, EVENTS, TOOL_EVENTS, MAX_HOOK_OUTPUT_BYTES, HOOK_EXIT_GRACE_MS, hookEnv, capHookText, loadHookConfig, createHookConfigCache, runEvent, hasHooks, matches };
+module.exports = { isProjectHookSource, EVENTS, TOOL_EVENTS, MAX_HOOK_OUTPUT_BYTES, HOOK_EXIT_GRACE_MS, hookEnv, capHookText, parseHookOutput, loadHookConfig, createHookConfigCache, runEvent, hasHooks, matches };

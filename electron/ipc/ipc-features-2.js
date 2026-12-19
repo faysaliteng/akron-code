@@ -122,15 +122,21 @@ ipcMain.handle('autobot:pickFiles', async (event) => {
     let isImage = false;
     let dataUrl = null;
     let extractedFormat = '';
+    let error = '';
     const ext = (name.split('.').pop() || '').toLowerCase();
     if (IMAGE_EXT.test(name)) {
       isImage = true;
       if (size <= MAX_IMAGE_BYTES) {
         try {
           const buf = fs.readFileSync(fp);
-          const mime = IMAGE_MIME[ext] || 'image/png';
-          dataUrl = 'data:' + mime + ';base64,' + buf.toString('base64');
-        } catch (_) {}
+          // Hunt 53: only jpeg/png/gif/webp under 4.5 MB of base64 go to the model (bmp/avif/ico/tiff and a
+          // big file made the provider reject every later turn): convert / downscale here, or say why not.
+          const norm = require('../image-normalize').normalizeImageForProviders(buf, IMAGE_MIME[ext] || 'image/png', require('electron').nativeImage);
+          if (norm.ok) dataUrl = 'data:' + norm.mime + ';base64,' + norm.buffer.toString('base64');
+          else error = `${name}: ${norm.error}`;
+        } catch (e) { error = `${name}: could not be read (${(e && e.message) || e})`; }
+      } else {
+        error = `${name}: ${(size / 1048576).toFixed(1)} MB is over the 8 MB attachment limit. Crop it or save a smaller copy and attach that.`;
       }
     } else if (docStudio.isExtractableAttachment(name) && size <= 25 * 1024 * 1024) {
       try {
@@ -147,7 +153,7 @@ ipcMain.handle('autobot:pickFiles', async (event) => {
         if (!buf.includes(0)) { content = buf.toString('utf8'); isText = true; }
       } catch (_) {}
     }
-    return { name, path: fp, size, isText, isImage, dataUrl, content, extractedFormat };
+    return { name, path: fp, size, isText, isImage, dataUrl, content, extractedFormat, ...(error ? { error } : {}) };
   }));
 });
 
@@ -214,6 +220,28 @@ ipcMain.handle('autobot:studioInspect', async (_event, payload) => {
   }
 });
 
+// Hunt 53: where Studio may write or open folders: the conversation's project folder (never the home folder or the
+// drive root), the scratch workspace, Akron's data folder and the Downloads folder, all compared with links resolved.
+function studioRoots(cwd) {
+  const home = path.resolve(os.homedir());
+  const roots = [];
+  const add = (d) => { if (!d) return; const r = path.resolve(String(d)); if (r === home || r === path.parse(r).root) return; roots.push(r); };
+  add(cwd);
+  try { add(workspace.scratch()); } catch (_) {}
+  add(process.env.AUTOBOT_HOME || path.join(os.homedir(), '.autobot'));
+  try { add(app && typeof app.getPath === 'function' ? app.getPath('downloads') : ''); } catch (_) {}
+  return roots;
+}
+function studioInsideRoots(target, cwd) {
+  const t = path.resolve(String(target || ''));
+  const realT = sandbox.realpathOrResolved(t);
+  const inside = (r, x) => { const rel = path.relative(r, x); return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel)); };
+  return studioRoots(cwd).some((r) => inside(r, t) && inside(sandbox.realpathOrResolved(r), realT));
+}
+function isDirectoryPath(p) { try { return fs.statSync(p).isDirectory(); } catch (_) { return false; } }
+// macOS bundles are folders that openPath launches.
+function isAppBundlePath(p) { return /\.(app|bundle|framework|prefpane|plugin|action|workflow|xpc|appex|qlgenerator|saver|kext)$/i.test(String(p).replace(/[\/\\]+$/, '')); }
+
 ipcMain.handle('autobot:studioAction', async (event, payload) => {
   try {
     const p = payload || {};
@@ -226,8 +254,13 @@ ipcMain.handle('autobot:studioAction', async (event, payload) => {
     const mediaGen = require('../media-gen');
     const docStudio = require('../doc-studio');
     if (action === 'reveal') {
-      if (srcPath && fs.existsSync(srcPath)) shell.showItemInFolder(srcPath);
-      else if (cwd && fs.existsSync(cwd)) shell.openPath(cwd);
+      // Hunt 53 fix: a file is shown in its folder (never opened). Without one, only a real directory inside the
+      // project or data folders is opened; openPath on a page-chosen .app or script path would launch it.
+      if (srcPath && fs.existsSync(srcPath)) { shell.showItemInFolder(srcPath); return { ok: true }; }
+      const dir = String(cwd || '');
+      if (!dir || !isDirectoryPath(dir)) return { ok: false, error: 'Nothing to reveal.' };
+      if (isAppBundlePath(dir) || !studioInsideRoots(dir, p.cwd)) return { ok: false, error: 'This folder is outside the project and cannot be opened from here.' };
+      shell.openPath(dir);
       return { ok: true };
     }
     if (action === 'reveal_library') {
@@ -280,7 +313,17 @@ ipcMain.handle('autobot:studioAction', async (event, payload) => {
       return await mediaGen.editVideo({ input_path: srcPath, operation: action, cwd });
     }
     if (action === 'extract_archive') {
-      const destDir = p.destDir || path.join(path.dirname(srcPath), path.basename(srcPath, path.extname(srcPath)));
+      // Hunt 53 fix: the page chooses destDir, so it gets the same guards as autobot:writeFile (credential store,
+      // sandbox write rules, protected targets) and must be inside the project or the app's data/downloads folders,
+      // compared with links resolved; extractArchive then refuses entries whose parent is a link leading outside.
+      const destDir = paths.resolvePath(String(p.destDir || path.join(path.dirname(srcPath), path.basename(srcPath, path.extname(srcPath)))), cwd);
+      const winSec = require('../window-security');
+      if (winSec.isBlockedCredentialTarget(destDir, sandbox)) return { ok: false, error: 'modification of Akron credential store is blocked' };
+      const wr = sandbox.isWriteAllowed(destDir);
+      if (wr && wr.allowed === false) return { ok: false, error: wr.reason || 'write not allowed by the sandbox policy' };
+      const why = require('../ipc-confirm').protectedWriteReason(destDir);
+      if (why) return { ok: false, error: why };
+      if (!studioInsideRoots(destDir, p.cwd)) return { ok: false, error: 'The archive can only be extracted inside the project folder.' };
       return docStudio.extractArchive(srcPath, destDir);
     }
     if (action === 'export_pdf') {
@@ -567,7 +610,10 @@ ipcMain.handle('autobot:saveFile', async (event, { defaultName, content, filters
     });
     if (r.canceled || !r.filePath) return { ok: true, path: null };
     // Exports leave the app (shared, synced folders): keys, tokens and typed secrets are masked, and the file is the user's only.
-    fs.writeFileSync(r.filePath, require('../secret-scrub').scrubSecrets(String(content ?? '')), { encoding: 'utf8', mode: 0o600 });
+    // Hunt 53: a conversation export also gets its archived (compacted-away) messages back, loses base64
+    // attachment payloads and shows the home folder as `~` (chat-archive.exportContent).
+    const body = require('../chat-archive').exportContent(content, { defaultName });
+    fs.writeFileSync(r.filePath, require('../secret-scrub').scrubSecrets(body), { encoding: 'utf8', mode: 0o600 });
     return { ok: true, path: r.filePath };
   } catch (err) {
     return { ok: false, error: err.message };
@@ -1286,7 +1332,9 @@ ipcMain.handle('autobot:browserHover', (e, selector, index) => browser.hover(sel
 ipcMain.handle('autobot:browserSelect', (e, selector, value) => browser.select(selector, value));
 ipcMain.handle('autobot:browserScroll', (e, direction, amount, selector) => browser.scroll(direction, amount, selector));
 ipcMain.handle('autobot:browserWaitFor', (e, selector, timeoutMs) => browser.waitFor(selector, timeoutMs));
-ipcMain.handle('autobot:browserScreenshot', (e, fullPage, webContentsId) => browser.screenshot(fullPage, webContentsId));
+// Hunt 53 fix: an explicit id must be a <webview> hosted by the sender (as register() requires), never the main
+// window or another window, whose device emulation a full-page capture would otherwise change.
+ipcMain.handle('autobot:browserScreenshot', (e, fullPage, webContentsId) => browser.screenshot(fullPage, webContentsId, e && e.sender));
 ipcMain.handle('autobot:browserSyncTabs', (e, state) => browser.syncTabs(state));
 ipcMain.handle('autobot:browserListTabs', () => browser.listTabs());
 

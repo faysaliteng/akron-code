@@ -15,6 +15,7 @@
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
+const { StringDecoder } = require('string_decoder');
 const adapters = require('./dap-adapters');
 const launchConfig = require('./dap-launch-config');
 const lifecycle = require('../lifecycle');
@@ -188,7 +189,9 @@ class DapSession {
     this.wire(this.root, false);
     if (conn.proc) {
       if (conn.proc.stdout && conn.proc.stdout !== this.root.reader) {
-        conn.proc.stdout.on('data', (d) => this.emit({ type: 'output', category: 'adapter', text: String(d) }));
+        // A streaming decoder: a multibyte character split across two chunks must not become U+FFFD.
+        const dec = new StringDecoder('utf8');
+        conn.proc.stdout.on('data', (d) => { const text = Buffer.isBuffer(d) ? dec.write(d) : String(d); if (text) this.emit({ type: 'output', category: 'adapter', text }); });
       }
       conn.proc.once('exit', () => this.end());
     }
@@ -346,12 +349,18 @@ class DapSession {
     }
   }
 
+  /** Only a session that launched the program may end it: Stop on an attach session detaches and leaves the user's process running. */
+  terminatesDebuggee() {
+    return !(this.config && this.config.request === 'attach');
+  }
+
   async stop() {
     if (this.ended) return;
+    const terminateDebuggee = this.terminatesDebuggee();
     for (const cl of [...this.children].reverse()) {
-      try { await cl.disconnect({ terminateDebuggee: true }); } catch (_) {}
+      try { await cl.disconnect({ terminateDebuggee }); } catch (_) {}
     }
-    try { await this.root.disconnect({ terminateDebuggee: true }); } catch (_) {}
+    try { await this.root.disconnect({ terminateDebuggee }); } catch (_) {}
     this.end();
   }
 
@@ -459,8 +468,20 @@ class LegacySession {
       this.breakpointsByFile[file] = groupBreakpoints((args.breakpoints || []).map((b) => ({ ...b, file })))[file] || [];
       const all = [];
       for (const [f, bps] of Object.entries(this.breakpointsByFile)) for (const b of bps) all.push({ file: f, line: b.line });
-      await run('setBreakpoints', { breakpoints: all }).catch(() => {});
-      const bps = this.breakpointsByFile[file].map((b) => ({ line: b.line, verified: true, message: '' }));
+      // The built-in debugger answers per breakpoint (pdb: "Breakpoint N at" or a refusal such as
+      // "*** Blank or comment"). Its answer is what the renderer sees; nothing is reported verified
+      // unless the debugger said so.
+      let r;
+      try { r = await run('setBreakpoints', { breakpoints: all }); } catch (err) { r = { ok: false, error: err && err.message ? err.message : String(err) }; }
+      const refused = !r || r.ok === false;
+      const reported = !refused && Array.isArray(r.breakpoints) ? r.breakpoints : null;
+      const bps = this.breakpointsByFile[file].map((b) => {
+        if (refused) return { line: b.line, verified: false, message: (r && r.error) || 'The built-in debugger could not set this breakpoint' };
+        if (!reported) return { line: b.line, verified: false, message: 'The built-in debugger did not confirm this breakpoint' };
+        const hit = reported.find((x) => Number(x.line) === b.line && (!x.file || path.resolve(String(x.file)) === file));
+        if (!hit) return { line: b.line, verified: false, message: 'The built-in debugger did not confirm this breakpoint' };
+        return { line: b.line, verified: hit.verified === true, message: hit.message ? String(hit.message) : '' };
+      });
       this.emit({ type: 'breakpoints', file, breakpoints: bps });
       return { ok: true, body: { breakpoints: bps } };
     }
@@ -530,7 +551,8 @@ function runPreLaunch(pre, { cwd, onEvent, sessionId }) {
     try {
       proc = spawn(pre.command, args, { cwd: pre.cwd || cwd, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env: process.env });
     } catch (err) { resolve({ ok: false, error: `Build step failed to start: ${err.message}` }); return; }
-    const out = (d, cat) => emitSafe(onEvent, { type: 'output', sessionId, category: cat, text: String(d) });
+    const decoders = { stdout: new StringDecoder('utf8'), stderr: new StringDecoder('utf8') };
+    const out = (d, cat) => { const text = Buffer.isBuffer(d) ? decoders[cat].write(d) : String(d); if (text) emitSafe(onEvent, { type: 'output', sessionId, category: cat, text }); };
     proc.stdout.on('data', (d) => out(d, 'stdout'));
     proc.stderr.on('data', (d) => out(d, 'stderr'));
     if (Number(proc.pid) > 0) { try { lifecycle.track(proc, 'dap:prelaunch'); } catch (_) {} }

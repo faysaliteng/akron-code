@@ -84,11 +84,16 @@ test('bug 2: the secret in ext_hello, the URL or a header makes a peer active', 
   assert.equal(state.activeSocket, c);
 });
 
-test('bug 2: compatibility path: the pinned chrome-extension origin is trusted without the secret, no other', () => {
+test('bug 2 (changed by hunt 53): the pinned chrome-extension origin alone is NOT trusted any more; it must authenticate', () => {
   reset();
+  // A local process can forge the Origin header, so the pinned origin only decides who may connect; trust comes
+  // from the secret (token) or the ext_hello / ext_hello_challenge / ext_auth handshake (test/hunt53-extbridge.test.js).
   const good = fakeSocket();
   attachSocket(good, { headers: { origin: 'chrome-extension://' + realId() }, url: '/' });
-  assert.equal(state.activeSocket, good);
+  assert.equal(state.activeSocket, null, 'connected but not active until it proves the secret');
+  assert.ok(state.clients.has(good));
+  msg(good, { type: 'ext_hello', version: '9.9.9', token: bridge.bridgeSecret() });
+  assert.equal(state.activeSocket, good, 'the secret makes it active');
   reset();
   const moz = fakeSocket();
   attachSocket(moz, { headers: { origin: 'moz-extension://anything' }, url: '/' });

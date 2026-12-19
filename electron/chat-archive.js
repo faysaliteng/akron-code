@@ -90,6 +90,80 @@ function removeRegistered(convId) {
   return clear(registeredBase, convId);
 }
 
+/** The archived messages of a chat from the registered folder (or `dir`); [] when there are none. */
+function loadRegistered(convId, dir) {
+  const base = dir || registeredBase;
+  if (!base) return [];
+  try { return load(base, convId); } catch (_) { return []; }
+}
+
+const DATA_URL_RE = /^data:[^,]{0,120};base64,/i;
+
+// An attachment without its payload: name, type and size stay; the base64 body (dataUrl, data,
+// base64, content of an image) is replaced by its size in a note.
+function stripPayloads(value, depth = 0) {
+  if (depth > 12 || value == null) return value;
+  if (typeof value === 'string') {
+    if (value.length > 64 && DATA_URL_RE.test(value)) return `[inline data omitted: ${value.length} chars]`;
+    return value;
+  }
+  if (Array.isArray(value)) return value.map((v) => stripPayloads(v, depth + 1));
+  if (typeof value === 'object') {
+    const out = {};
+    for (const [k, v] of Object.entries(value)) {
+      if ((k === 'dataUrl' || k === 'data' || k === 'base64') && typeof v === 'string' && v.length > 64) {
+        out[k + 'Omitted'] = `${v.length} chars`;
+        continue;
+      }
+      out[k] = stripPayloads(v, depth + 1);
+    }
+    return out;
+  }
+  return value;
+}
+
+/** Absolute paths under the home folder become `~/…` (both slash styles, and the JSON-escaped form). */
+function hideHome(text, home) {
+  const h = String(home || '').replace(/[\\/]+$/, '');
+  if (!h || h === '/') return text;
+  const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const forms = [h];
+  if (h.includes('\\')) { forms.push(h.replace(/\\/g, '\\\\')); forms.push(h.replace(/\\/g, '/')); }
+  let out = text;
+  for (const f of forms) out = out.replace(new RegExp(esc(f) + '(?=$|[\\\\/"\'\\s:,;)\\]])', 'g'), '~');
+  return out;
+}
+
+/**
+ * Hunt 53: a conversation export held only the in-memory messages (what auto-compaction had moved to
+ * the archive was silently missing), full base64 attachments and absolute paths under the home
+ * folder. For a JSON export of a conversation (an object with `id` and `messages`), the archived
+ * messages are put first, in order, each marked `archived: true`, attachment payloads are dropped
+ * (name, type and size stay), and in every format the home folder in paths becomes `~`.
+ * Pure (the archive folder and home can be passed for tests); never throws: a text it cannot parse
+ * is returned with only the home folder hidden.
+ */
+function exportContent(content, { defaultName = '', home = require('os').homedir(), archiveDir = null, archived = null } = {}) {
+  let text = String(content == null ? '' : content);
+  const wantsJson = /\.json$/i.test(String(defaultName || '')) || /^\s*\{/.test(text);
+  if (wantsJson) {
+    let conv = null;
+    try { conv = JSON.parse(text); } catch (_) { conv = null; }
+    if (conv && typeof conv === 'object' && !Array.isArray(conv) && Array.isArray(conv.messages)) {
+      const older = conv.id != null ? (Array.isArray(archived) ? archived : loadRegistered(conv.id, archiveDir)) : [];
+      if (older.length) {
+        const have = new Set(conv.messages.map(dedupeKey));
+        const add = older.filter((m) => m && typeof m === 'object' && !have.has(dedupeKey(m))).map((m) => ({ ...m, archived: true }));
+        conv.messages = add.concat(conv.messages);
+        conv.archivedCount = add.length;
+      }
+      conv.messages = conv.messages.map((m) => stripPayloads(m));
+      text = JSON.stringify(conv, null, 2);
+    }
+  }
+  return hideHome(text, home);
+}
+
 function register({ ipcMain, app, dir } = {}) {
   const base = dir || path.join(app.getPath('userData'), 'chat-archive');
   registeredBase = base;
@@ -99,4 +173,4 @@ function register({ ipcMain, app, dir } = {}) {
   ipcMain.handle('autobot:archiveClear', safe((convId) => clear(base, convId)));
 }
 
-module.exports = { register, append, load, clear, count, removeRegistered };
+module.exports = { register, append, load, clear, count, removeRegistered, loadRegistered, exportContent, stripPayloads, hideHome };

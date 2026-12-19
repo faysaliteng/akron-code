@@ -6,7 +6,12 @@
 # and carries every installer the feed lists. The release is created as a draft, the assets
 # are checked, and only then is it published, so a failed upload can never leave a half
 # release that every later run skips as "already mirrored".
+#
+# Hunt 53, later the same day: the checksum list is trusted only with its Ed25519 signature (SHA256SUMS.txt.sig),
+# checked against the key pinned in electron/release-key.js by scripts/release/verify-sums.js, which also wants
+# every downloaded file listed by its exact name (not as a substring) and matching. The .sig is mirrored too.
 name: Mirror latest release from akroncode.dev
+
 on:
   workflow_dispatch:
   schedule:
@@ -20,6 +25,14 @@ jobs:
   mirror:
     runs-on: ubuntu-latest
     steps:
+      # Only the verifier and the pinned public key; the checkout never carries credentials.
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/release/verify-sums.js
+            electron/release-key.js
+          sparse-checkout-cone-mode: false
       - name: Mirror
         env:
           GH_TOKEN: ${{ github.token }}
@@ -31,10 +44,13 @@ jobs:
           [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.]+)?$ ]] || { echo "unexpected tag: $tag"; exit 1; }
           echo "akroncode.dev serves $tag"
           # What older updaters need: mac zip/dmg, Windows setup, Linux AppImage, their blockmaps,
-          # update manifests and the checksum list.
-          re='(\.zip|\.dmg|-win-setup-(x64|arm64)\.exe|\.AppImage|\.blockmap|^latest.*\.yml|^SHA256SUMS\.txt)$'
+          # update manifests, the checksum list and its signature.
+          re='(\.zip|\.dmg|-win-setup-(x64|arm64)\.exe|\.AppImage|\.blockmap|^latest.*\.yml|^SHA256SUMS\.txt|^SHA256SUMS\.txt\.sig)$'
+
           echo "$json" | jq -r --arg re "$re" '.assets[] | select(.name | test($re)) | .name' | sort > want.txt
           [ -s want.txt ] || { echo "the feed lists no installers"; exit 1; }
+          grep -qx 'SHA256SUMS.txt' want.txt && grep -qx 'SHA256SUMS.txt.sig' want.txt || { echo "the feed lists no signed checksum list (SHA256SUMS.txt + SHA256SUMS.txt.sig)"; exit 1; }
+
           echo "assets to mirror:"; cat want.txt
           if gh release view "$tag" -R "$GITHUB_REPOSITORY" --json isDraft,assets > existing.json 2>/dev/null; then
             draft=$(jq -r .isDraft existing.json)
@@ -56,9 +72,10 @@ jobs:
           while read -r u; do fetch "$u"; done < urls.txt
           rm urls.txt
           while read -r f; do [ -f "$f" ] || { echo "missing after download: $f"; exit 1; }; done < ../want.txt
-          sha256sum --ignore-missing -c SHA256SUMS.txt
-          # Every wanted file (except the list itself) must have been covered by the checksum list.
-          while read -r f; do [ "$f" = SHA256SUMS.txt ] || grep -qF " $f" SHA256SUMS.txt || grep -qF "*$f" SHA256SUMS.txt || { echo "$f is not in SHA256SUMS.txt"; exit 1; }; done < ../want.txt
+          # The list must be signed by the pinned release key, and every downloaded file must be listed in it by its
+          # exact name and match its hash (the mirror never publishes what the app's updater would refuse).
+          node "$GITHUB_WORKSPACE/scripts/release/verify-sums.js" .
+
           notes=$(echo "$json" | jq -r .body)
           printf '%s\n\nDownloads and updates: https://akroncode.dev/download\n' "$notes" > ../notes.md
           gh release create "$tag" -R "$GITHUB_REPOSITORY" --draft --title "Akron Code ${tag#v}" --notes-file ../notes.md ./*

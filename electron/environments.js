@@ -1198,9 +1198,22 @@ async function sshGitOp(profile, op, payload = {}) {
     return { ok: true, isRepo: true, root, branch, staged, unstaged, untracked };
   }
   if (op === 'fileAtHead') {
-    const rel = payload.path && payload.cwd ? path.posix.relative(payload.cwd, payload.path) : (payload.path || '');
-    const r = await execSsh(profile, `${remoteCd(cwd)} && git show ${shQuote('HEAD:' + (rel.startsWith('../') ? '' : './') + rel)}`);
-    return r.ok ? { ok: true, content: r.stdout } : { ok: true, content: '' };
+    // status returns absolute remote paths, and the default cwd is '~': path.posix.relative('~', abs) resolved the
+    // tilde against the LOCAL cwd and built a bogus ../ path, so `git show` failed and the whole file showed as
+    // added (hunt 53). Run git in the file's own remote folder instead: `HEAD:./name` is relative to that folder.
+    const p = String(payload.path || '');
+    const absolute = p.startsWith('/') || p === '~' || p.startsWith('~/');
+    const cmd = absolute
+      ? `${remoteCd(path.posix.dirname(p))} && git show ${shQuote('HEAD:./' + path.posix.basename(p))}`
+      : `${remoteCd(cwd)} && git show ${shQuote('HEAD:' + (p.startsWith('../') ? '' : './') + p)}`;
+    const r = await execSsh(profile, cmd);
+    if (r.ok) return { ok: true, content: r.stdout, existsAtHead: true };
+    const err = String(r.stderr || r.stdout || '').trim();
+    // A file git has never seen (untracked, or added since HEAD) is really "empty at HEAD"; anything else is an error.
+    if (/exists on disk, but not in|does not exist in 'HEAD'|not in 'HEAD'|is in the index, but not at stage|Path '.*' does not exist/i.test(err)) {
+      return { ok: true, content: '', existsAtHead: false };
+    }
+    return { ok: false, content: '', error: err || 'git show failed' };
   }
   if (op === 'stage') {
     const files = (payload.files || []).map(shQuote).join(' ');
@@ -1405,6 +1418,15 @@ async function safeStop(inst) {
   try { await inst.stop(); } catch (_) {}
 }
 
+// The toggle waits seconds (stop, then start) between reading the config and writing it: a profile saved or
+// an environment activated meanwhile was overwritten by the stale copy (hunt 53). Re-read right before writing
+// and change only the host server's own field.
+function saveHostServerConfig(hostServer) {
+  const fresh = readRawConfig();
+  fresh.hostServer = hostServer;
+  writeRawConfig(fresh);
+}
+
 async function toggleHostServerNow(enabled, opts = {}) {
   const cfg = readRawConfig();
   const port = Number(opts.port || (cfg.hostServer && cfg.hostServer.port) || DEFAULT_HOST_PORT);
@@ -1413,8 +1435,7 @@ async function toggleHostServerNow(enabled, opts = {}) {
     hostServerInstance = null;
     lastHostServerInfo = null;
     await safeStop(old);
-    cfg.hostServer = { enabled: false, port };
-    writeRawConfig(cfg);
+    saveHostServerConfig({ enabled: false, port });
     return { ok: true, running: false, state: getState() };
   }
   let token = secretstore.get(hostTokenKey());
@@ -1441,14 +1462,12 @@ async function toggleHostServerNow(enabled, opts = {}) {
   } catch (err) {
     // The new server never started: do not keep it, and do not claim anything is running.
     await safeStop(next);
-    cfg.hostServer = { enabled: false, port };
-    writeRawConfig(cfg);
+    saveHostServerConfig({ enabled: false, port });
     return { ok: false, running: false, error: err && err.message ? err.message : String(err), state: getState() };
   }
   hostServerInstance = next;
   lastHostServerInfo = info;
-  cfg.hostServer = { enabled: true, port: info.port };
-  writeRawConfig(cfg);
+  saveHostServerConfig({ enabled: true, port: info.port });
   return { ok: true, running: true, url: info.url, token: info.token, state: getState() };
 }
 

@@ -354,6 +354,7 @@ export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, run
   const attachFolderContext = useCallback(async () => {
     setAddCtxOpen(false);
     if (!window.autobot || !window.autobot.pickFolder) return;
+    const addHere = bindAttachments ? bindAttachments() : setAttachments; // the chat the picker opened from
     const dir = await window.autobot.pickFolder();
     if (!dir) return;
     let listing = '';
@@ -364,22 +365,23 @@ export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, run
       }
     } catch (_) {}
     const folderName = dir.split('/').filter(Boolean).pop() || dir;
-    setAttachments((a) => [...a, {
+    addHere((a) => [...a, {
       name: `📁 ${folderName}`,
       path: dir,
       size: 0,
       isText: true,
       content: `Attached workspace folder context: ${dir}${listing}`,
     }]);
-  }, [setAttachments]);
+  }, [setAttachments, bindAttachments]);
 
   const attachBrowserContext = useCallback(async () => {
     setAddCtxOpen(false);
+    const addHere = bindAttachments ? bindAttachments() : setAttachments; // the chat the menu opened in
     try {
       const ext = window.autobot && window.autobot.extBridgeStatus ? await window.autobot.extBridgeStatus() : null;
       const liveTab = ext && Array.isArray(ext.tabs) && ext.tabs.find((t) => t.active) || (ext && ext.tabs && ext.tabs[0]);
       if (liveTab && liveTab.url) {
-        setAttachments((a) => [...a, {
+        addHere((a) => [...a, {
           name: `🌐 ${liveTab.title || liveTab.url}`,
           path: liveTab.url,
           size: 0,
@@ -392,7 +394,7 @@ export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, run
       if (inAppUrl) {
         const title = await window.autobot.browserGetTitle().catch(() => '');
         const text = await window.autobot.browserRead().catch(() => '');
-        setAttachments((a) => [...a, {
+        addHere((a) => [...a, {
           name: `🌐 ${title || inAppUrl}`,
           path: inAppUrl,
           size: String(text || '').length,
@@ -403,7 +405,7 @@ export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, run
       }
     } catch (_) {}
     toggleSessionPane('browser');
-  }, [setAttachments, toggleSessionPane]);
+  }, [setAttachments, bindAttachments, toggleSessionPane]);
 
   const triggerMentionInsert = useCallback(() => {
     setAddCtxOpen(false);
@@ -1104,12 +1106,13 @@ export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, run
       try {
         const meta = JSON.parse(akronFileRaw);
         if (meta && meta.path) {
+          const addHere = bindAttachments ? bindAttachments() : setAttachments; // the chat the drop started in
           let content = '';
           if (window.autobot?.ideReadFile) {
             const r = await window.autobot.ideReadFile({ path: meta.path }).catch(() => null);
             if (r && r.ok && !r.binary && !r.tooLarge) content = r.content || '';
           }
-          setAttachments((a) => [...a, {
+          addHere((a) => [...a, {
             id: uid(),
             kind: 'text',
             name: meta.relPath || meta.name || meta.path,
@@ -1345,7 +1348,10 @@ export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, run
 
   // `/model <name>` (as in Claude Code): switch this chat to a signed-in model by
   // name without opening the picker, e.g. "/model opus 5.5" or "/model claude-opus-5-5".
-  useEffect(() => {
+  // Subscribed once: the handlers close over this render's state and are read
+  // through a ref, so no event falls between a remove and a re-add on re-render.
+  const modelEventsRef = useRef({ onSet: () => {}, onMode: () => {} });
+  {
     const norm = (s) => String(s || '').toLowerCase().replace(/[\s._]+/g, '-');
     const onSet = async (e) => {
       const q = norm(e && e.detail && e.detail.query);
@@ -1369,16 +1375,21 @@ export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, run
       pickOauthAccount(hit.pv, hit.acct.account, hit.id);
       say(`Model: ${hit.id} (${hit.pv.label || hit.pv.id}), Single Model.`);
     };
-    window.addEventListener('akron:set-model', onSet);
     // The phone (item 9b) switches between Auto and the Orchestrator the way the picker does.
     const onMode = (e) => {
       const m = e && e.detail && e.detail.mode;
       if (m === 'auto') selectAutoMode();
       else if (m === 'orchestrator') activateOrchestratorSupervisor(null, { preset: 'auto-orchestrator' });
     };
+    modelEventsRef.current = { onSet, onMode };
+  }
+  useEffect(() => {
+    const onSet = (e) => modelEventsRef.current.onSet(e);
+    const onMode = (e) => modelEventsRef.current.onMode(e);
+    window.addEventListener('akron:set-model', onSet);
     window.addEventListener('akron:set-mode', onMode);
     return () => { window.removeEventListener('akron:set-model', onSet); window.removeEventListener('akron:set-mode', onMode); };
-  });
+  }, []);
 
   const selectAutoMode = () => {
     setProvider((v) => ({ ...v, routingMode: 'auto' }));

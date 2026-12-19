@@ -189,6 +189,74 @@ function write(db) {
   try { fs.chmodSync(FILE, 0o600); } catch (_) {}
 }
 
+// ---------------------------------------------------------------------------
+// Cross-process lock around every read-modify-write of secrets.json (hunt 53, item 7).
+// The app, the CLI and the daemon all write this file; without a lock, a write landing between another
+// process's read and its rename was lost, e.g. an MCP refresh token rotated by one process and dropped by the
+// other's save a moment later: a silent sign-out. The lock is an exclusive-create file beside the data that
+// holds the writer's pid. A lock whose pid is gone, or that is older than LOCK_STALE_MS, is taken over (moved
+// aside by a single rename, so two waiters never both think they cleared it). Re-entrant within one process.
+// ---------------------------------------------------------------------------
+const LOCK_FILE = FILE + '.lock';
+const LOCK_WAIT_MS = 3000;
+const LOCK_STALE_MS = 15000;
+let lockDepth = 0;
+
+function pidAlive(pid) {
+  if (!pid || pid === process.pid) return pid === process.pid;
+  try { process.kill(pid, 0); return true; } catch (e) { return !!(e && e.code === 'EPERM'); }
+}
+
+function clearStaleLock() {
+  let stale = false;
+  try {
+    const st = fs.statSync(LOCK_FILE);
+    let pid = 0;
+    try { pid = Number(String(fs.readFileSync(LOCK_FILE, 'utf8')).trim()) || 0; } catch (_) {}
+    stale = (pid && !pidAlive(pid)) || Date.now() - st.mtimeMs > LOCK_STALE_MS;
+  } catch (e) { return !!(e && e.code === 'ENOENT'); }
+  if (!stale) return false;
+  const aside = LOCK_FILE + '.stale-' + process.pid + '-' + Date.now();
+  try { fs.renameSync(LOCK_FILE, aside); } catch (_) { return false; } // another waiter won the take-over
+  try { fs.unlinkSync(aside); } catch (_) {}
+  return true;
+}
+
+function acquireLock(waitMs) {
+  if (lockDepth > 0) { lockDepth++; return; }
+  const deadline = Date.now() + (waitMs == null ? LOCK_WAIT_MS : waitMs);
+  for (let i = 0; ; i++) {
+    try {
+      const fd = fs.openSync(LOCK_FILE, 'wx', 0o600);
+      try { fs.writeSync(fd, String(process.pid)); } finally { fs.closeSync(fd); }
+      lockDepth = 1;
+      return;
+    } catch (e) {
+      if (e && e.code === 'ENOENT') { ensureDir(); continue; }
+      if (!e || e.code !== 'EEXIST') throw keyError('the secrets lock could not be taken (' + ((e && e.code) || 'error') + '); nothing was changed', 'SECRETS_LOCK_FAILED');
+      if (clearStaleLock()) continue;
+      if (Date.now() >= deadline) throw keyError('another Akron process is writing the secrets file; nothing was changed, try again', 'SECRETS_LOCKED');
+      sleepSync(Math.min(100, 10 + i * 5));
+    }
+  }
+}
+
+function releaseLock() {
+  if (lockDepth <= 0) return;
+  lockDepth--;
+  if (lockDepth > 0) return;
+  // Only our own lock is removed (a take-over may have replaced it meanwhile).
+  try {
+    const pid = Number(String(fs.readFileSync(LOCK_FILE, 'utf8')).trim()) || 0;
+    if (pid === process.pid) fs.unlinkSync(LOCK_FILE);
+  } catch (_) {}
+}
+
+function withLock(fn, waitMs) {
+  acquireLock(waitMs);
+  try { return fn(); } finally { releaseLock(); }
+}
+
 const MASTER_KEY_FILE = path.join(DIR, 'master.key');
 // Windows (audit claim 5): the AES key is kept wrapped with DPAPI, so only this
 // Windows user on this machine can unwrap it; file modes mean nothing there.
@@ -472,7 +540,8 @@ function set(name, value) {
   // The key comes first: making it may set unreadable records aside and rewrite secrets.json (round 15),
   // so the file is read only after that, never a stale copy that brings them back.
   const rec = encrypt(value);
-  const db = readForWrite(); db[name] = rec; write(db); return true;
+  withLock(() => { const db = readForWrite(); db[name] = rec; write(db); });
+  return true;
 }
 function get(name) {
   const db = read();
@@ -485,8 +554,13 @@ function get(name) {
     // the keychain is never needed for it again.
     if (plain != null && (rec.enc === 'safeStorage' || (rec.enc === 'aes-256-gcm' && !rec.kv))) {
       try {
-        db[name] = encrypt(plain);
-        write(db);
+        const upgraded = encrypt(plain);
+        // Re-read under the lock: the file may have moved on since `read()` above.
+        withLock(() => {
+          const cur = readForWrite();
+          const now = cur[name];
+          if (now && now.enc === rec.enc && now.v === rec.v) { cur[name] = upgraded; write(cur); }
+        }, 500);
       } catch (_) {}
     }
     return plain;
@@ -509,9 +583,7 @@ function setVerified(name, value) {
   }
   try {
     const rec = encryptAes(v); // key first (see set)
-    const db = readForWrite();
-    db[name] = rec;
-    write(db);
+    withLock(() => { const db = readForWrite(); db[name] = rec; write(db); });
     if (get(name) === v) return { ok: true, enc: 'aes-256-gcm' };
   } catch (e) { return { ok: false, enc: '', error: String((e && e.message) || e) }; }
   return { ok: false, enc: '' };
@@ -520,7 +592,7 @@ function setVerified(name, value) {
 function fileStamp() {
   try { const st = fs.statSync(FILE); return `${st.mtimeMs}:${st.size}:${st.ino}`; } catch (_) { return 'none'; }
 }
-function del(name) { const db = readForWrite(); const had = name in db; delete db[name]; write(db); return had; }
+function del(name) { return withLock(() => { const db = readForWrite(); const had = name in db; delete db[name]; write(db); return had; }); }
 function list() { const db = read(); return Object.keys(db).map((k) => ({ name: k, enc: db[k].enc })); }
 function has(name) { return name in read(); }
 // Reports the backend without touching the keychain (calling safeStorage here
@@ -532,7 +604,10 @@ function status() {
   // who can read the folder, a backup of it, or malware running as this user can open every secret).
   const keyProtection = kc ? 'keychain' : (dpapiKey ? 'windows-dpapi' : 'file-0600');
   const weak = keyProtection === 'file-0600';
-  return { encrypted: true, backend: kc ? 'safeStorage' : (dpapiKey ? 'aes-256-gcm+dpapi' : 'aes-256-gcm-fallback'), keyProtection, weak, file: FILE };
+  // `encrypted` is the header's promise: true only when the key is held by the OS (keychain / DPAPI). With the
+  // key in a 0600 file beside the data the values are still AES-256-GCM at rest (`atRest`), but anyone who can
+  // read the folder can open them, so the store is degraded and the UI should say so (hunt 53, item 9).
+  return { encrypted: !weak, atRest: 'aes-256-gcm', backend: kc ? 'safeStorage' : (dpapiKey ? 'aes-256-gcm+dpapi' : 'aes-256-gcm-fallback'), keyProtection, weak, file: FILE };
 }
 
 // Names the window may set or delete itself. Everything the app uses internally (licence token, device keys,
@@ -553,4 +628,6 @@ module.exports = {
   set, get, del, list, has, status, setVerified, fileStamp, hasLegacySafeStorage, checkUserSecretName, migrateLegacySafeStorage, migrateLegacyFromKeychain, protectMasterKey,
   // tests only: a fake DPAPI ({ encryptString, decryptString }) and a key cache reset
   _setDpapiForTest(fake) { dpapiOverride = fake; cachedMasterKey = null; },
+  // tests only: the cross-process lock primitives
+  _lock: { acquireLock, releaseLock, withLock, LOCK_FILE, LOCK_STALE_MS },
 };

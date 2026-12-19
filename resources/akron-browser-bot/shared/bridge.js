@@ -19,6 +19,7 @@ export function createBridgeLink({
   probeReachable,
   onMessage,
   onOpen,
+  onClose,
   retryMs = BRIDGE_RETRY_MS,
   setTimer = setTimeout,
   clearTimer = clearTimeout,
@@ -71,6 +72,9 @@ export function createBridgeLink({
     next.onerror = () => {};
     next.onclose = () => {
       if (socket === next) socket = null;
+      if (typeof onClose === "function") {
+        try { onClose(next); } catch {}
+      }
       scheduleRetry();
     };
   };
@@ -116,6 +120,93 @@ export function createBridgeLink({
           current.close();
         } catch {}
       }
+    },
+  };
+}
+
+/* ------------------------- desktop authentication ------------------------- */
+// Hunt 53: the socket is authenticated both ways with the per-install bridge key the desktop keeps in its data
+// folder (browser-bridge.key) and copies into the extension folder as bridge-key.json. The extension never sends
+// the key: it sends a nonce, the desktop answers with an HMAC proof over both nonces, the extension checks it and
+// answers with the mirror proof. A process that only binds the port, or only connects to it, passes neither check.
+const HELLO_TYPE = "ext_hello";
+const CHALLENGE_TYPE = "ext_hello_challenge";
+const AUTH_TYPE = "ext_" + "auth";
+const ACK_TYPE = "ext_hello_ack";
+const KEY_RE = /^[a-f0-9]{64}$/;
+
+export function isBridgeKey(value) {
+  return typeof value === "string" && KEY_RE.test(value.trim());
+}
+
+const enc = new TextEncoder();
+const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+function hexToBytes(h) {
+  const out = new Uint8Array(h.length / 2);
+  for (let i = 0; i < out.length; i++) out[i] = parseInt(h.slice(i * 2, i * 2 + 2), 16);
+  return out;
+}
+
+export function randomNonce(cryptoImpl = globalThis.crypto) {
+  const bytes = new Uint8Array(24);
+  cryptoImpl.getRandomValues(bytes);
+  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+/** HMAC-SHA256(key, `${label}\n${a}\n${b}`) as hex. Same construction as electron/extbridge.js. */
+export async function bridgeProof(key, label, a, b, cryptoImpl = globalThis.crypto) {
+  const k = await cryptoImpl.subtle.importKey("raw", hexToBytes(String(key).trim()), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return hex(await cryptoImpl.subtle.sign("HMAC", k, enc.encode(`${label}\n${a}\n${b}`)));
+}
+export const serverProof = (key, clientNonce, serverNonce, c) => bridgeProof(key, "akron-bridge-server", clientNonce, serverNonce, c);
+export const clientProof = (key, serverNonce, clientNonce, c) => bridgeProof(key, "akron-bridge-client", serverNonce, clientNonce, c);
+
+function sameHex(a, b) {
+  const x = String(a || ""), y = String(b || "");
+  if (!x || x.length !== y.length) return false;
+  let diff = 0;
+  for (let i = 0; i < x.length; i++) diff |= x.charCodeAt(i) ^ y.charCodeAt(i);
+  return diff === 0;
+}
+
+/**
+ * One authenticator per socket. `getKey()` returns the stored bridge key ('' when the extension has none yet).
+ * hello() -> the ext_hello message (with the nonce). handle(message) -> { send?: object, authenticated?: true,
+ * reject?: string } for the challenge and ack messages, or null for anything else. isAuthenticated() gates every
+ * command; until it is true no desktop message is acted on.
+ */
+export function createBridgeAuth({ getKey, version = "", product = "Akron Browser Bot", cryptoImpl = globalThis.crypto } = {}) {
+  const nonce = randomNonce(cryptoImpl);
+  let authenticated = false;
+  let challenged = false;
+  return {
+    nonce,
+    hello() {
+      return { type: HELLO_TYPE, product, version, nonce };
+    },
+    isAuthenticated() {
+      return authenticated;
+    },
+    async handle(message) {
+      const type = message?.type;
+      if (type === CHALLENGE_TYPE) {
+        if (challenged || authenticated) return { reject: "duplicate challenge" };
+        challenged = true;
+        const key = String((await getKey()) || "").trim();
+        if (!isBridgeKey(key)) return { reject: "no bridge key" };
+        const serverNonce = String(message.nonce || "");
+        if (!/^[A-Za-z0-9_-]{16,128}$/.test(serverNonce)) return { reject: "bad server nonce" };
+        const expected = await serverProof(key, nonce, serverNonce, cryptoImpl);
+        if (!sameHex(message.proof, expected)) return { reject: "the desktop did not prove the bridge key" };
+        return { send: { type: AUTH_TYPE, proof: await clientProof(key, serverNonce, nonce, cryptoImpl) } };
+      }
+      if (type === ACK_TYPE) {
+        if (!challenged) return { reject: "ack before challenge" };
+        if (message.ok === false) return { reject: String(message.error || "refused") };
+        authenticated = true;
+        return { authenticated: true, active: message.active !== false };
+      }
+      return null;
     },
   };
 }

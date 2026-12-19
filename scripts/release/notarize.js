@@ -21,8 +21,28 @@ function defaultExec(cmd, args) {
   return execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], maxBuffer: 64 * 1024 * 1024 });
 }
 
+/**
+ * Hunt 53: a failed `xcrun notarytool … --password <pw>` throws an error whose text is the whole command line, so a
+ * local build log showed the app-specific password. notarytool reads the password only from the command line or
+ * a keychain profile (its 1.1.4 binary knows no `@env:`/`@keychain:` form), so: with APPLE_KEYCHAIN_PROFILE set the
+ * profile is used even when the Apple ID values are there too, and every secret value is blanked out of an error
+ * before it is rethrown.
+ */
+function redactSecrets(err, env) {
+  const secrets = [env.APPLE_APP_SPECIFIC_PASSWORD].filter((s) => typeof s === 'string' && s.trim()).map((s) => s.trim());
+  if (!secrets.length) return err;
+  const scrub = (v) => (typeof v === 'string' ? secrets.reduce((t, s) => t.split(s).join('[redacted]'), v) : v);
+  const e = err instanceof Error ? err : new Error(String(err));
+  e.message = scrub(e.message);
+  for (const k of ['stderr', 'stdout', 'cmd']) if (typeof e[k] === 'string') e[k] = scrub(e[k]);
+  if (typeof e.stack === 'string') e.stack = scrub(e.stack);
+  return e;
+}
+
 /** notarytool login arguments, and a cleanup for a key written to a temp file. */
 function notaryAuth(method, env, { tmpdir = os.tmpdir() } = {}) {
+  if (method === 'apple-id' && typeof env.APPLE_KEYCHAIN_PROFILE === 'string' && env.APPLE_KEYCHAIN_PROFILE.trim()) method = 'keychain-profile';
+
   if (method === 'api-key') {
     let keyPath = env.APPLE_API_KEY.trim();
     let cleanup = () => {};
@@ -51,13 +71,16 @@ function notarizeFile(file, env = process.env, { exec = defaultExec, tmpdir, log
   const auth = notaryAuth(method, env, { tmpdir });
   try {
     log(`[notarize] submitting ${path.basename(file)} (${method})`);
-    const out = exec('xcrun', ['notarytool', 'submit', file, ...auth.args, '--wait', '--output-format', 'json']);
+    let out;
+    try { out = exec('xcrun', ['notarytool', 'submit', file, ...auth.args, '--wait', '--output-format', 'json']); } catch (e) { throw redactSecrets(e, env); }
+
     let res = {};
     try { res = JSON.parse(String(out).trim().split('\n').pop()); } catch (_) { res = {}; }
     if (res.status !== 'Accepted') {
       let detail = '';
       if (res.id) { try { detail = exec('xcrun', ['notarytool', 'log', res.id, ...auth.args]); } catch (_) {} }
-      throw new Error(`notarization of ${path.basename(file)} ended "${res.status || 'unknown'}"${res.id ? ` (submission ${res.id})` : ''}${detail ? `\n${String(detail).slice(0, 4000)}` : ''}`);
+      throw redactSecrets(new Error(`notarization of ${path.basename(file)} ended "${res.status || 'unknown'}"${res.id ? ` (submission ${res.id})` : ''}${detail ? `\n${String(detail).slice(0, 4000)}` : ''}`), env);
+
     }
     log(`[notarize] ${path.basename(file)} accepted (submission ${res.id})`);
     return res;
@@ -112,6 +135,8 @@ exports.default = async function afterSign(context, deps = {}) {
 };
 
 module.exports.notaryAuth = notaryAuth;
+module.exports.redactSecrets = redactSecrets;
+
 module.exports.notarizeFile = notarizeFile;
 module.exports.notarizeApp = notarizeApp;
 module.exports.stapleFile = stapleFile;

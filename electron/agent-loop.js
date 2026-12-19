@@ -6,7 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { execFileSync } = require('child_process');
-const { toolDefinitions, runTool, gateToolCall, markPreApproved } = require('./tools');
+const { toolDefinitions, runTool, gateToolCall, markPreApproved, resolveTargetPath, pathArgValues } = require('./tools');
 const swarm = require('./swarm');
 const hooks = require('./hooks');
 const budgetPool = require('./budget');
@@ -676,26 +676,13 @@ async function runAgentInner(opts) {
     } catch (_) {}
   }
 
-  // 2. Static per config: custom output style (~/.claude/output-styles/<name>.md).
+  // 2. Static per config: custom output style (~/.claude/output-styles/<name>.md), chosen by the USER's
+  //    settings only. Hunt 53: a repo's .claude/settings.json picked a style and its own style file with no
+  //    consent, `../../x` escaped the folder, and a repo style shadowed a built-in: output-styles.js now
+  //    sanitises the name, caps the body, and uses a repo file only for an explicit `project:<id>`.
   try {
-    const cc = require('./claudeconfig');
-    const { settings } = cc.loadSettings(currentCwd);
-    const styleName = settings && (settings.outputStyle || settings.output_style);
-    if (styleName && String(styleName).toLowerCase() !== 'default') {
-      const dirs = [path.join(cc.CONFIG_DIR, 'output-styles')];
-      if (currentCwd) dirs.push(path.join(currentCwd, '.claude', 'output-styles'));
-      dirs.push(path.join(cc.AUTOBOT_DIR, 'output-styles'));
-      let found = null;
-      for (const d of dirs) {
-        const f = path.join(d, `${styleName}.md`);
-        const txt = cc.readText(f);
-        if (txt != null) { found = txt; break; }
-      }
-      if (found) {
-        const { body } = cc.parseFrontmatter(found);
-        if (body && body.trim()) messages[0].content += `\n\n<output_style name="${styleName}">\n${body.trim()}\n</output_style>`;
-      }
-    }
+    const sel = require('./output-styles').resolveOutputStyle(currentCwd);
+    if (sel) messages[0].content += `\n\n<output_style name="${sel.name}">\n${sel.body}\n</output_style>`;
   } catch (_) {}
 
   // 3. Semi-static: sub-agent definitions the model can dispatch to via `subagent_type`.
@@ -958,7 +945,7 @@ async function runAgentInner(opts) {
   // 6. Semi-dynamic: user long-term memory.
   const { memoryAsText } = require('./store');
   if (opts.useMemory !== false) {
-    const rawMem = memoryAsText();
+    const rawMem = memoryAsText({ cwd: currentCwd }); // hunt 53: this project's facts plus user-wide ones, never another project's
     if (rawMem !== '(no saved memory)') {
       const mem = isSmallContext && rawMem.length > 1200 ? rawMem.slice(0, 1200) + '\n…[truncated]' : rawMem;
       messages[0].content += `\n\n<long_term_memory>\n${mem}\n</long_term_memory>`;
@@ -1082,16 +1069,24 @@ async function runAgentInner(opts) {
   // byModel: the turn's tokens per model + provider, for the answer's token chip breakdown.
   // ctx_v 2: context_tokens is the last call's prompt (see trustedUsedTokens in the renderer).
   const usageTotals = { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0, calls: 0, context_tokens: 0, ctx_v: 2, model: activeServedModel, byModel: {} };
-  const addUsage = (u, resolvedModel, resolvedProvider = '') => {
-    if (resolvedModel) recordModelUsed(resolvedModel);
+  // Hunt 53: only the answering model's own calls ({ answering: true }, the chat path) name the turn's model
+  // and its context size. A helper (reviewer, background summariser, turn summary) or a tool's reported usage
+  // is costed under its own model in byModel but never becomes activeServedModel: model-quality, noteTurn,
+  // the Stop hook and usageTotals.model used to credit the reviewer for the coder's work.
+  const addUsage = (u, resolvedModel, resolvedProvider = '', { answering = false } = {}) => {
     const normU = usageEstimator.normalizeCallUsage(u);
     if (!normU) return;
+    const rowModel = String(resolvedModel || '').trim() || activeServedModel || provider.model;
     const pin = Number(normU.prompt_tokens);
     const pout = Number(normU.completion_tokens);
     const ptotal = Number(normU.total_tokens);
     // context_tokens: the last call's prompt. A CLI turn is many calls, and its
     // prompt_tokens is their sum, so it brings its own context figure.
-    if (Number.isFinite(pin) && pin > 0) { usageTotals.prompt_tokens += pin; usageTotals.context_tokens = Number(normU.context_tokens) > 0 ? Number(normU.context_tokens) : pin; }
+    if (Number.isFinite(pin) && pin > 0) {
+      usageTotals.prompt_tokens += pin;
+      // A helper's or a tool's prompt is not this chat's context; it only fills an empty figure.
+      if (answering || !usageTotals.context_tokens) usageTotals.context_tokens = Number(normU.context_tokens) > 0 ? Number(normU.context_tokens) : pin;
+    }
     if (Number.isFinite(pout) && pout > 0) usageTotals.completion_tokens += pout;
     // Cached parts of the prompt, for an honest cost (named apart from the
     // cache_*_input_tokens fields the context meter adds up).
@@ -1110,9 +1105,9 @@ async function runAgentInner(opts) {
       const callTotal = (Number.isFinite(ptotal) && ptotal > 0) ? ptotal : (Number.isFinite(pin) ? pin : 0) + (Number.isFinite(pout) ? pout : 0);
       // The account that answered this call (after a failover it is not the conversation's provider).
       const prov = String(resolvedProvider || '') || String(provider.oauthProvider || '').split(':')[0] || provider.transport || (() => { try { return new URL(provider.baseURL).hostname; } catch (_) { return ''; } })() || '';
-      usageTotals.provider = prov;
-      const k = usageTotals.model + '|' + prov;
-      const row = usageTotals.byModel[k] || (usageTotals.byModel[k] = { model: usageTotals.model, provider: prov, prompt: 0, completion: 0, total: 0, calls: 0 });
+      if (answering) usageTotals.provider = prov;
+      const k = rowModel + '|' + prov;
+      const row = usageTotals.byModel[k] || (usageTotals.byModel[k] = { model: rowModel, provider: prov, prompt: 0, completion: 0, total: 0, calls: 0 });
       row.prompt += Number.isFinite(pin) && pin > 0 ? pin : 0;
       row.cacheRead = (row.cacheRead || 0) + (Number(normU.cache_read_input_tokens) || 0);
       row.cacheWrite = (row.cacheWrite || 0) + (Number(normU.cache_creation_input_tokens) || 0);
@@ -1189,6 +1184,16 @@ async function runAgentInner(opts) {
   let preCompactRan = false;
   let compactFloorNoticed = false;
   let compactMeta = { trigger: 'auto', tokens: 0 };
+  // Hunt 53: a hook's additionalContext joins the system prompt once. PreCompact used to run at the top of
+  // every step once the history was near the line, and when nothing could be compacted each run appended
+  // the same <hook_context> again, so the system prompt grew every step.
+  const hookContextSeen = new Set();
+  const appendHookContext = (text) => {
+    const t = String(text || '').trim();
+    if (!t || !messages[0] || hookContextSeen.has(t)) return;
+    hookContextSeen.add(t);
+    messages[0].content += `\n\n<hook_context>\n${t}\n</hook_context>`;
+  };
   const archiveDropped = (dropped) => opts.convId && compactionArchive.writeSegment({ convId: opts.convId, messages: dropped, model: provider.model, contextTokens: compactMeta.tokens, contextWindow: modelBudget.window, trigger: compactMeta.trigger });
   const logCompaction = (event, detail) => { try { require('./debug-logger').record('info', 'compaction', event, detail); } catch (_) {} };
   const summaryFor = (dropped) => {
@@ -1238,6 +1243,8 @@ async function runAgentInner(opts) {
       emit({ type: 'status', phase: 'summarizing', text: 'Waiting a moment for the background summary…' });
       await Promise.race([pending.promise, new Promise((r) => { const t = setTimeout(r, 8000); if (t.unref) t.unref(); })]);
     }
+    // The hook already ran for an attempt that compacted nothing: it runs again only after a compaction.
+    if (preCompactRan) return;
     try {
       const v = await hooks.runEvent('PreCompact', {
         trigger: /manual/.test(String(trigger)) ? 'manual' : 'auto',
@@ -1252,7 +1259,7 @@ async function runAgentInner(opts) {
         model: provider.model,
       }, { cwd: currentCwd, config: getHookConfig() });
       preCompactRan = true;
-      if (v && v.additionalContext && messages[0]) messages[0].content += `\n\n<hook_context>\n${v.additionalContext}\n</hook_context>`;
+      if (v && v.additionalContext) appendHookContext(v.additionalContext);
     } catch (_) {}
   };
   const emitCompactOutcome = (trigger, beforeTokens, afterTokens, { dropped = 0, truncated = 0, summarized = false, archive = null } = {}) => {
@@ -1264,7 +1271,7 @@ async function runAgentInner(opts) {
     Promise.resolve()
       .then(() => (ranBefore ? null : hooks.runEvent('PreCompact', payload, { cwd: currentCwd, config: getHookConfig() })))
       .then((v) => {
-        if (v && v.additionalContext && messages[0]) messages[0].content += `\n\n<hook_context>\n${v.additionalContext}\n</hook_context>`;
+        if (v && v.additionalContext) appendHookContext(v.additionalContext);
         return hooks.runEvent('PostCompact', payload, { cwd: currentCwd, config: getHookConfig() });
       })
       .catch(() => {});
@@ -1287,18 +1294,29 @@ async function runAgentInner(opts) {
       model: provider.model,
       at: Date.now(),
     });
+    // Hunt 53: the estimate after a compaction is the context size only (context_tokens, which the meter
+    // reads). It used to seed prompt_tokens too, so a pre-turn compaction was billed once as an estimate and
+    // again by every real call after it, and total_tokens no longer matched.
     usageTotals.context_tokens = afterTokens;
-    usageTotals.prompt_tokens = Math.max(usageTotals.prompt_tokens, afterTokens);
     usageTotals.model = activeServedModel || provider.model;
     emit({
       type: 'usage',
-      usage: { ...usageTotals, context_tokens: afterTokens, prompt_tokens: afterTokens, compacted: true },
+      usage: { ...usageTotals, context_tokens: afterTokens, compacted: true },
       model: usageTotals.model,
     });
   };
   const runInlineAutoCompact = (trigger, targetRatio = contextPipeline.AUTO_COMPACT_TARGET_RATIO, beforeEst = null) => {
     const liveBefore = beforeEst || usageEstimator.estimatePromptTokens(messages, toolMode ? tools : null);
+    // Hunt 53: the segment file holds the real tool outputs. Masking happens first (below), and the dropped
+    // turns handed to the archive were the masked copies, while the notice promised the exact turns.
+    // sanitizeHistory rebuilds every message, so the masked copies are matched by tool_call_id (tool results)
+    // or by their masked text (text-protocol TOOL RESULT turns), not by identity.
+    const unmasked = messages.slice();
     const masked = contextPipeline.maskOlderToolOutputs(messages, { keepRecentSteps: 3, minChars: 800 });
+    const originalOf = new Map();
+    const maskKey = (m) => (m && m.role === 'tool' && m.tool_call_id ? `tool\u0000${m.tool_call_id}` : `${m && m.role}\u0000${typeof (m && m.content) === 'string' ? m.content : ''}`);
+    masked.forEach((m, i) => { if (m !== unmasked[i] && unmasked[i]) originalOf.set(maskKey(m), unmasked[i]); });
+    const archiveUnmasked = (dropped) => archiveDropped((dropped || []).map((m) => originalOf.get(maskKey(m)) || m));
     messages.length = 0;
     messages.push(...masked);
     const sysChars = String((messages[0] && messages[0].content) || '').length;
@@ -1313,7 +1331,7 @@ async function runAgentInner(opts) {
       supportsTools: toolMode,
       maxChars: Math.max(12000, Math.min(historyBudget, targetChars)),
       trajectoryDigest: readTrajectoryDigest(),
-      onDropped: archiveDropped,
+      onDropped: archiveUnmasked,
       summaryFor,
       allowTruncate: !customCompactTokens || liveBefore >= modelBudget.window * contextPipeline.AUTO_COMPACT_TRIGGER_RATIO,
       onCompact: (info) => { stats = info || stats; },
@@ -1330,7 +1348,7 @@ async function runAgentInner(opts) {
     if (!stats.dropped && !stats.truncated && !shrunk) {
       // Nothing could go. Under `/autocompact` that means Akron's own instructions and tools are
       // already above the threshold: say so once instead of a false "longer than the window".
-      preCompactRan = false;
+      // preCompactRan stays set: the hook does not run again until a compaction happens (hunt 53).
       if (customCompactTokens && !compactFloorNoticed) {
         compactFloorNoticed = true;
         emit({ type: 'notice', text: `Nothing more to compact: Akron's instructions and tools alone are about ${afterTokens.toLocaleString('en-US')} tokens, above the ${customCompactTokens.toLocaleString('en-US')} set with /autocompact. Older turns are dropped once there are some to drop.` });
@@ -1572,11 +1590,9 @@ async function runAgentInner(opts) {
     const push = (p) => { if (p) out.push(String(p)); };
     // Hunt 43: the same argument the executors use (tools.js normalizeFileArgs, then `path || file_path`): Write used to
     // snapshot `file_path` while the executor wrote `path`, so rewind had a copy of the wrong file.
-    const first = (...keys) => { for (const k of keys) { const v = a[k]; if (v !== undefined && v !== null && v !== '') return v; } return ''; };
-    if (name === 'Write' || name === 'Edit' || name === 'MultiEdit' || name === 'mcp__workspace__write_file' || name === 'mcp__workspace__edit_file') {
-      push(first('path', 'file_path', 'filePath', 'filename', 'file', 'input_path'));
-    } else if (name === 'NotebookEdit') {
-      push(first('notebook_path', 'path', 'file_path', 'filePath', 'file'));
+    // Hunt 53: tools.js resolveTargetPath is the one resolver the executors, this checkpoint and the plan gate share.
+    if (name === 'Write' || name === 'Edit' || name === 'MultiEdit' || name === 'NotebookEdit' || name === 'mcp__workspace__write_file' || name === 'mcp__workspace__edit_file') {
+      push(resolveTargetPath(name, a));
     } else if (name === 'ApplyPatch') {
       push(a.path); // apply-patch hands over each file's resolved path
     } else if (name === 'Artifact') {
@@ -1636,16 +1652,22 @@ async function runAgentInner(opts) {
     'PushNotification', 'CronList', 'NotebookRead', 'Task', 'Agent', 'Swarm',
   ]);
   const planAbsPath = () => path.resolve(currentCwd, PLAN_FILE_REL);
-  const isPlanFileArg = (args) => {
-    const p = args && (args.path || args.file_path || args.filePath || args.file);
-    if (!p) return false;
-    try { return path.resolve(currentCwd, String(p)) === planAbsPath(); } catch (_) { return false; }
+  // Hunt 53: every path-like argument must be the plan file, resolved the way the executors resolve it
+  // (tools.js resolveTargetPath / pathArgValues). The gate used to read `file` while the executor took
+  // `filename`, and `path` while NotebookEdit took `notebook_path`: {file:'PLAN.md', filename:'src/a.js'}
+  // passed and wrote src/a.js in plan mode.
+  const isPlanFileArg = (name, args) => {
+    const vals = pathArgValues(name, args);
+    if (!vals.length || !resolveTargetPath(name, args)) return false;
+    try {
+      return vals.every((p) => path.resolve(currentCwd, String(p)) === planAbsPath());
+    } catch (_) { return false; }
   };
   // Returns null when the call is allowed, or a directive message when it is not.
   const planGate = (name, args) => {
     if (permissionMode !== 'plan') return null;
     if (name === 'Write' || name === 'Edit' || name === 'MultiEdit' || name === 'NotebookEdit') {
-      if (isPlanFileArg(args)) return null;
+      if (isPlanFileArg(name, args)) return null;
       return `Plan mode: source files are read-only. Write the change you want into ${PLAN_FILE_REL} instead, then call ExitPlanMode {"plan": "..."} so the user can approve it before you touch source.`;
     }
     if (PLAN_SAFE.has(name) || require('./permissions').isPlanSafeBrowserCall(name, args)) return null;
@@ -1696,10 +1718,29 @@ ${cliRunner.isCliProvider(provider)
   // (updatedInput); PostToolUse/PostToolUseFailure may append context that the
   // model then sees as part of the result.
   let ctxApprove = null; // set to ctx.approveTool (wrapped with PermissionRequest hooks) once the turn's ctx exists
+  // Hunt 53: a skill's `allowed-tools` frontmatter is enforced, not only printed. Loading a skill that declares
+  // one restricts the rest of the turn to those tools (name or `Tool(pattern)` rule); loading another skill
+  // replaces the set; a skill without the field lifts it.
+  let activeSkillTools = null;
+  const SKILL_LOADERS = new Set(['load_skill', 'skill', 'Skill', 'mcp__skills__load_skill']);
+  const noteSkillLoad = (name, r) => {
+    if (!SKILL_LOADERS.has(name)) return;
+    const text = typeof r === 'string' ? r : (r && typeof r.content === 'string' ? r.content : '');
+    if (!/^SKILL "/.test(text)) return;
+    const m = /\[Skill allowed-tools: ([^\]]*)\]/.exec(text);
+    activeSkillTools = m ? m[1].split(',').map((t) => t.trim()).filter(Boolean) : null;
+  };
+  const skillGate = (name, args) => {
+    if (!activeSkillTools || SKILL_LOADERS.has(name)) return null;
+    const P = require('./permissions');
+    const ok = activeSkillTools.some((spec) => spec === name || (spec.includes('(') && (() => { try { return P.ruleMatches(spec, name, args || {}, currentCwd, { allow: true }); } catch (_) { return false; } })()));
+    if (ok) return null;
+    return `The active skill allows only these tools: ${activeSkillTools.join(', ')}. "${name}" is refused; use one of them, or load another skill.`;
+  };
   const beforeTool = async (name, args) => {
     // Plan mode is checked first: it is a product-level gate, not a user hook,
     // and its message must read as guidance rather than as a hook denial.
-    const gate = planGate(name, args);
+    const gate = planGate(name, args) || skillGate(name, args);
     if (gate) return { blocked: true, reason: gate, args, planGate: true };
     // Plan item 29: one writer for preferences. A team worker reports instead of saving one.
     if (opts.workerTurn) {
@@ -1984,7 +2025,7 @@ ${cliRunner.isCliProvider(provider)
           const out = Number(effectiveUsage.completion_tokens != null ? effectiveUsage.completion_tokens : effectiveUsage.output_tokens);
           if (Number.isFinite(out) && out > 0) turnBudgetPool.addOutput(out);
         }
-        addUsage(effectiveUsage, stepModel, m && m.servedProvider);
+        addUsage(effectiveUsage, stepModel, m && m.servedProvider, { answering: true });
         if (process.env.AUTOBOT_TRACE) {
           traceLine({
             t: new Date().toISOString(),
@@ -2256,9 +2297,12 @@ ${cliRunner.isCliProvider(provider)
             }
           }
           const add = String((more && more.content) || '');
+          // Hunt 53: joined as streamed. The model was told to resume exactly where it stopped, so a newline
+          // put in here split a word cut mid-token ("functi\non foo()") and the saved reply differed from the
+          // one shown.
           message = {
             ...(more || message),
-            content: partial + (add && !partial.endsWith('\n') ? '\n' : '') + add,
+            content: partial + add,
           };
           cutCalls = (more && more.tool_calls) || [];
         }
@@ -2731,6 +2775,7 @@ ${cliRunner.isCliProvider(provider)
       signal: opts.signal,
       depth,
       activateTools,
+      allowedToolNames: knownToolNames, // hunt 53: ToolSearch searches only these
       // settings.json `permissions.deny` applies to EVERY tool (e.g.
       // `deny: Read(./.env)`), not only to the mutating ones that prompt.
       checkDeny: (toolName, toolArgs) => {
@@ -2954,6 +2999,7 @@ ${cliRunner.isCliProvider(provider)
           activeTodos = pre.args.todos.map((t) => ({ ...t }));
         }
         const r = await runTool(p.name, pre.args, { ...ctx, currentToolId: p.tc && p.tc.id });
+        noteSkillLoad(p.name, r);
         const rawContent = typeof r === 'string' ? r : r.content;
         const imageDataUrl = (r && typeof r === 'object' && r.imageDataUrl) ? r.imageDataUrl : null;
         const content = maybeSpillResult(p.name, pre.args, p.tc && p.tc.id, String(rawContent), !!imageDataUrl);
@@ -2967,12 +3013,18 @@ ${cliRunner.isCliProvider(provider)
     }
 
     let mcpGate = null; // external MCP calls skip runTool: gateToolCall gives them the same gate (re-hunt 32)
+    // Hunt 53: parseArgs unwraps a one-key {input}/{arguments} envelope only when the tool's schema has no
+    // such parameter, so it needs the schema (llm-helpers parseArgs(raw, schema)).
+    const schemaFor = (name) => {
+      const def = allAllowedDefs.get(name) || ((tools.find((t) => t && t.function && t.function.name === name) || {}).function);
+      return def && def.parameters && typeof def.parameters === 'object' ? def.parameters : undefined;
+    };
     async function runOneSequential(tc) {
       if (opts.signal && opts.signal.aborted) throw new Error('aborted');
       if (pauseCtrl) await pauseCtrl.waitIfPaused(opts.signal);
       if (opts.signal && opts.signal.aborted) throw new Error('aborted');
       const name = tc.function.name;
-      let args = parseArgs(tc.function.arguments);
+      let args = parseArgs(tc.function.arguments, schemaFor(name));
       emit({ type: 'tool', id: tc.id, name, args, mode: permissionMode });
 
       // Loop detection: identical tool + identical args repeated back-to-back or cyclically.
@@ -3100,15 +3152,14 @@ ${cliRunner.isCliProvider(provider)
           let r; let _runOk = false;
           try { r = await runTool(name, args, { ...ctx, currentToolId: tc.id }); _runOk = true; } finally { if (WRITE_TOOLS.has(name)) { try { const pwBase = (args && args.cwd) || currentCwd || process.cwd(); let pw; try { pw = (name === 'ApplyPatch' ? (require('./permissions').patchTargets(args, pwBase) || []).map((t) => t.abs) : checkpointTargets(name, args).map((p) => resolveToolPath(p, pwBase))).filter(Boolean); } catch (_) { pw = undefined; } if (pw && pw.length) { try { require('./sandbox').revokeConfigWrite(pw); } catch (_) {} } if (_runOk && opts.convId) require('./checkpoints').capturePostWrites(opts.convId, pw && pw.length ? pw : undefined); } catch (_) {} } } // hunt 46: in a finally, so a throwing tool still ends its protected-config pass; capture only on success. hunt 45: only THIS call's files (a sub-agent's pending files are its own), for rewind's "changed since" check; an unused protected-config pass for them ends with the call
           result = typeof r === 'string' ? r : r.content;
+          noteSkillLoad(name, r);
           isError = typeof r === 'object' && Boolean(r.isError);
           if (r && typeof r === 'object' && r.imageDataUrl) imageDataUrl = r.imageDataUrl;
           if (r && typeof r === 'object' && r.usage) {
+            // Hunt 53: through addUsage, so the tokens land in byModel (turnCostUsd prices that) under the
+            // model the tool names, else the answering model; the chat's context figure is left alone.
             const su = r.usage;
-            usageTotals.prompt_tokens += Number(su.prompt_tokens) || 0;
-            usageTotals.completion_tokens += Number(su.completion_tokens) || 0;
-            usageTotals.total_tokens += Number(su.total_tokens) || 0;
-            usageTotals.calls += Number(su.calls) || 1;
-            if (!usageTotals.context_tokens && Number(su.context_tokens) > 0) usageTotals.context_tokens = Number(su.context_tokens);
+            try { addUsage(su, (su && (su.servedBy || su.model)) || '', (su && su.provider) || ''); } catch (_) {}
           }
           if (_bashPreSnap && opts.convId) {
             try {
@@ -3185,7 +3236,7 @@ ${cliRunner.isCliProvider(provider)
       if (pauseCtrl) await pauseCtrl.waitIfPaused(opts.signal);
       if (opts.signal && opts.signal.aborted) throw new Error('aborted');
         if (wave.parallel) {
-        const batch = wave.items.map((tc) => ({ tc, name: tc.function.name, args: parseArgs(tc.function.arguments) }));
+        const batch = wave.items.map((tc) => ({ tc, name: tc.function.name, args: parseArgs(tc.function.arguments, schemaFor(tc.function.name)) }));
         batch.forEach((p) => emit({ type: 'tool', id: p.tc.id, name: p.name, args: p.args, mode: permissionMode }));
         let waveSig;
         try { waveSig = 'WAVE|' + JSON.stringify(batch.map((b) => [b.name, b.args])); } catch { waveSig = 'WAVE|?'; }

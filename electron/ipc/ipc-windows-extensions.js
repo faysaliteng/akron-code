@@ -689,7 +689,8 @@ ipcMain.handle('autobot:slidesExportPptx', async (e, payload) => {
 // arbitrary URL in a message, so the fetch happens here behind the SSRF guard
 // and only sanitized metadata goes back.
 ipcMain.handle('autobot:unfurl', async (e, url) => (require('../net-policy').allowed('linkPreviews') ? unfurlMod.unfurl(url) : null));
-ipcMain.handle('autobot:unfurlMany', async (e, urls) => unfurlMod.unfurlMany(urls, { limit: 6 }));
+// Hunt 53 fix: the same "Link previews" switch as autobot:unfurl (it was skipped here, so a page fetched links anyway).
+ipcMain.handle('autobot:unfurlMany', async (e, urls) => (require('../net-policy').allowed('linkPreviews') ? unfurlMod.unfurlMany(urls, { limit: 6 }) : []));
 
 // ---- Organization compliance (Desktop `taint:*` capability namespace) ----
 // The profile lives on this machine (`~/.autobot/compliance.json`); every gate is

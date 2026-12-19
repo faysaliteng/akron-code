@@ -4365,8 +4365,7 @@
 "has its own tool servers, hooks or permission rules. They did not start or apply. They take effect on the next message only if you allow them for this folder.",
 "Dev container host command",
 "Chats are still working. Install now? Work in progress will stop. Cancel to install when they finish.",
-"Chats are still working. Install when they finish."
-,
+"Chats are still working. Install when they finish.",
 " is in an encoding Akron cannot write back safely, so it is read-only.",
 " is read-only (its encoding cannot be written back safely), so it was not saved.",
 "diagram preview",
@@ -4391,5 +4390,7 @@
 "Loading React…",
 "Preview not available: React could not be loaded (",
 "Download and install",
-"Sign out the oldest computer"
+"Sign out the oldest computer",
+"(key stored beside the data)",
+"Licence renewal pending"
 ]

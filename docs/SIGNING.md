@@ -46,6 +46,10 @@ With `CSC_LINK` set, the build (`build/electron-builder.signed.cjs` → `scripts
 
 A certificate without a notarization login signs but warns "not notarized". Set the
 repository variable `AKRON_REQUIRE_NOTARIZE` = `1` to make that a failure.
+On a Mac that has run `xcrun notarytool store-credentials`, set `APPLE_KEYCHAIN_PROFILE`: it is used
+even when the Apple ID values are also set, so the app-specific password never appears on a command
+line (notarytool has no other way to take it; a failed command's error text would otherwise show it,
+and `notarize.js` blanks it out of any error it rethrows).
 Developer ID builds also keep macOS permissions (Screen Recording, Accessibility) across updates,
 because the signature no longer changes every build.
 
@@ -70,6 +74,56 @@ Either way the installer, the uninstaller and `Akron Code.exe` are signed with S
 timestamp, and `forceCodeSigning` stops the build if signing fails, so a configured release can never
 ship unsigned by accident. The bundled runtimes (Node, Git, Python) are not re-signed (they keep their
 vendors' signatures).
+
+## Windows: Microsoft Store (no certificate of ours)
+
+Decided 19 Dec 2026. The Store signs MSIX/AppX packages itself after certification, so a Store listing
+needs none of the Windows secrets above. The package is built by `npm run dist:store` (which first
+vendors Node, Git, Python and the language servers like `dist:win`, so the Store copy carries the same runtimes;
+`build/electron-builder.store.cjs` → `scripts/release/store.js`): package.json "build" with the Windows
+targets replaced by AppX for x64 and arm64, every signing setting removed, artifact
+`AkronCode-<version>-store-<arch>.appx`. The release runner builds it in the Windows job when the identity
+secrets exist and uploads it as the `microsoft-store-<tag>` artifact (kept out of the akroncode.dev bundle:
+it goes to Partner Center, not to the website).
+
+| Secret | Value from Partner Center → the app → Product management → Product identity |
+|---|---|
+| `AKRON_STORE_IDENTITY_NAME` | `Package/Identity/Name` (e.g. `AkronLogic.AkronCode`) |
+| `AKRON_STORE_PUBLISHER` | `Package/Identity/Publisher`, the whole `CN=…` value |
+| `AKRON_STORE_PUBLISHER_DISPLAY` | `Package/Properties/PublisherDisplayName` |
+
+Without all three a **dev** package with the placeholder identity `AkronLogic.AkronCodeDev` is built, with a
+loud warning: only on a local machine. On a build server (`GITHUB_ACTIONS`) or with
+`AKRON_STORE_REQUIRE_IDENTITY=1` (the release runner sets it) an incomplete identity fails the build instead,
+so an unset secret can never ship the placeholder to Partner Center.
+
+Owner's steps, once:
+
+1. Register at <https://developer.microsoft.com/store/register> (free for individuals since September 2025
+   and for companies since May 2026; identity verification with an ID). If the page asks for a fee, it is the
+   legacy flow: start from the Store marketing page instead.
+2. Reserve the name **Akron Code**, create it as an **MSIX/PWA app** (not EXE/MSI), copy the three identity
+   values into the runner repository's secrets.
+3. Per release: download the `microsoft-store-<tag>` artifact and upload the two `.appx` files in a new
+   submission. Certification takes about one to three days; the Store then signs and publishes.
+
+What a Store copy does differently in the app: Electron sets `process.windowsStore`, and
+`electron/updater.js` then neither checks, downloads nor installs updates (`storeManaged` results; Settings
+says "updates arrive through the Store"). Everything else is the same build.
+
+Store policy to keep in mind (version 7.20, 10.2.2 and 10.2.3): the app may not download and run code
+outside its described purpose, and may not offer to install secondary software that does not enhance it.
+Akron installs third-party CLIs (Claude Code, Gemini, Codex, …) only when the person asks, and they are the
+product's engines, so the listing text must say so plainly: "Installs the AI command-line tools you choose
+into your user profile." A reviewer decides, so a rejection on this point is answered with that description,
+not with a code change.
+
+Testing a Store build without the Store: on a Windows machine, create a self-signed certificate whose subject
+equals the package's `publisher` (`New-SelfSignedCertificate -Type Custom -Subject "CN=AkronLogic Dev"
+-KeyUsage DigitalSignature -CertStoreLocation Cert:\CurrentUser\My` plus the code-signing EKU text
+extension from Microsoft's "Create a certificate for package signing" page), sign with `signtool sign /fd SHA256 /a <file>.appx`, trust the
+certificate (Local Machine → Trusted People) and `Add-AppxPackage <file>.appx`. The dev identity
+(`AkronLogic.AkronCodeDev`, `CN=AkronLogic Dev`) is used when the three variables are missing.
 
 ## Linux: GPG signatures and signed apt / rpm repositories
 
@@ -101,6 +155,14 @@ dnf refuse it), and both steps say "signing skipped". Serving it on akroncode.de
 | `AKRON_REQUIRE_NOTARIZE` = `1` (variable) | a Developer ID build without a notarization login fails |
 | `AKRON_REQUIRE_SIGNING` = `mac,win,linux` (variable) | the Signing plan step fails when its platform is listed and would ship unsigned (or, on macOS, un-notarized) |
 | `AKRON_BUILD_COMPRESSION` | electron-builder compression for the CI config (CI sets `normal`) |
+| `AKRON_STORE_REQUIRE_IDENTITY` = `1` | the Microsoft Store build fails unless all three `AKRON_STORE_*` values are set (implied on a build server) |
+
+Both workflows stop at once when the tag is not `v` + package.json's version, so a tag made before the
+version bump can never build (or upload) the previous version's installers under the new name. The app's
+own workflow never publishes: the receiver takes only a checksum list signed by the release key, which
+stays on the maintainers' machine, so its release job only leaves a `release-bundle-<tag>` artifact for the
+publish script, and `mirror-latest.yml` verifies that signature (and exact file membership) with the key
+pinned in `electron/release-key.js` before anything is copied to GitHub Releases.
 
 ## What stays the owner's
 

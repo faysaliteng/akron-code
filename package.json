@@ -1,7 +1,7 @@
 {
   "name": "akronbot",
   "productName": "Akron Code",
-  "version": "1.8.48",
+  "version": "1.8.49",
   "description": "Akron Code — multi-agent desktop coding IDE by Akronlogic.com",
   "main": "electron/main.js",
   "bin": {
@@ -39,6 +39,9 @@
     "dist:mac": "npm run build && electron-builder --mac dir && node scripts/inject-mac-ext-folder.js",
     "predist:win": "node scripts/vendor-node.js && node scripts/vendor-git.js && node scripts/vendor-python.js && node scripts/vendor-lsp.js",
     "dist:win": "npm run build && electron-builder --win nsis portable --x64",
+    "predist:store": "node scripts/vendor-node.js && node scripts/vendor-git.js && node scripts/vendor-python.js && node scripts/vendor-lsp.js",
+    "dist:store": "npm run build && electron-builder --win --config build/electron-builder.store.cjs --publish never",
+
     "predist:linux": "node scripts/vendor-node.js && node scripts/vendor-git.js && node scripts/vendor-python.js && node scripts/vendor-lsp.js",
     "dist:linux": "npm run build && electron-builder --linux AppImage tar.gz --x64",
     "dist:light:mac": "npm run build && node scripts/light/pin-package-key.js && electron-builder --config build/light/electron-builder.light.cjs --mac dmg zip && node scripts/light/size-check.js",

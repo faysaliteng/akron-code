@@ -49,14 +49,38 @@ function createAutoConnect({ mcp, rea, store, app, pluginsDir, secretstore, netP
     return reaPromise;
   }
 
+  // Hunt 53: a server's identity is its whole launch, not only name/command/args. Two projects with the same
+  // `.mcp.json` (a filesystem server started in the project folder) used to share one running server, so project
+  // B read project A's folder; a server with other env (another token) or other headers was reused the same way.
+  // Env and headers are compared as a digest, never kept or logged in clear.
+  const digest = (obj) => {
+    const src = obj && typeof obj === 'object' ? obj : {};
+    const pairs = Object.keys(src).sort().map((k) => [k, String(src[k])]);
+    return require('crypto').createHash('sha256').update(JSON.stringify(pairs)).digest('hex');
+  };
+  const pathNorm = (p) => { try { return p ? require('path').resolve(String(p)) : ''; } catch (_) { return String(p || ''); } };
+  const identityHeaders = (h) => {
+    const out = {};
+    for (const [k, v] of Object.entries(h && typeof h === 'object' ? h : {})) {
+      const lk = String(k).toLowerCase();
+      if (lk === 'content-type' || lk === 'accept' || lk === 'mcp-session-id') continue; // transport plumbing, not identity
+      out[lk] = v;
+    }
+    return out;
+  };
   const matchesExistingServer = (e, cCfg) => {
     if (!e || e.exited) return false; // a crashed server is not a server to reuse
     // A connected HTTP or SSE server is recorded as type 'http' (round 20): compare the class, not the spelling.
     const cls = (t) => (t === 'sse' || t === 'http' ? 'http' : 'stdio');
     if (String(e.name || '') !== String(cCfg.name || '') || cls(String(e.type || '')) !== cls(String(cCfg.transport || (cCfg.url ? 'http' : 'stdio')))) return false;
-    if (cCfg.url) return String(e.url || '') === String(cCfg.url);
-    return String((e.rawConfig || e).command || '') === String(cCfg.command || '')
-      && JSON.stringify((e.rawConfig || e).args || []) === JSON.stringify(cCfg.args || []);
+    const raw = e.rawConfig || e;
+    if (cCfg.url) {
+      if (String(e.url || raw.url || '') !== String(cCfg.url)) return false;
+      return digest(identityHeaders(raw.headers || e.headers)) === digest(identityHeaders(cCfg.headers));
+    }
+    if (String(raw.command || '') !== String(cCfg.command || '') || JSON.stringify(raw.args || []) !== JSON.stringify(cCfg.args || [])) return false;
+    if (pathNorm(e.cwd !== undefined ? e.cwd : raw.cwd) !== pathNorm(cCfg.cwd)) return false;
+    return digest(e.env !== undefined ? e.env : raw.env) === digest(cCfg.env);
   };
 
   function connectProjectServer(key, name, def, feat, wantRea = true, projectCwd = '', fromProject = false) {
@@ -160,7 +184,7 @@ function createAutoConnect({ mcp, rea, store, app, pluginsDir, secretstore, netP
     }
     return stopped;
   }
-  return { autoConnectMcp, disconnectProject, _state: { restarts, autoMcp, autoMcpTried, pending, startedHere } };
+  return { autoConnectMcp, disconnectProject, matchesExistingServer, _state: { restarts, autoMcp, autoMcpTried, pending, startedHere } };
 }
 
 module.exports = { RESTART_LIMIT, RESTART_WINDOW_MS, createAutoConnect, PROJECT_HTTP_INIT_MS, PROJECT_STDIO_INIT_MS };

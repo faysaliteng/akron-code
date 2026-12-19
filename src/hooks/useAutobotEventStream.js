@@ -26,6 +26,68 @@ export function dropRunItems(queue, evt, targetConv) {
 }
 
 /** The text of a thinking event, '' when it carries none (never the word "undefined"). */
+// Hunt 53 item 8: a provider that reuses call ids (call_0, call_0, ...) used to overwrite the first
+// card, and its result closed the wrong one. A card keeps the provider's id in callId when its own
+// key had to be disambiguated; events are routed by the provider id to the newest open card.
+export function toolCallId(t) { return t ? (t.callId || t.id) : undefined; }
+
+/** The card a provider's call id refers to now: its newest open card, else its newest card, else null. Pure. */
+export function toolRowFor(tools, id) {
+  const list = Array.isArray(tools) ? tools : [];
+  if (!id) return null;
+  for (let i = list.length - 1; i >= 0; i--) if (toolCallId(list[i]) === id && list[i].status === 'running') return list[i];
+  for (let i = list.length - 1; i >= 0; i--) if (toolCallId(list[i]) === id) return list[i];
+  return null;
+}
+
+/** The key a new `tool` event gets: the id itself, or `${id}#n` when a card already holds it. Pure. */
+export function toolCardKey(tools, id) {
+  const list = Array.isArray(tools) ? tools : [];
+  const n = list.filter((t) => toolCallId(t) === id).length;
+  return n ? `${id}#${n + 1}` : id;
+}
+
+/** `tool` reducer over one live state (pure; exported for tests). */
+export function addToolCard(base, evt, fallbackId, now = Date.now()) {
+  const existing = evt.id ? toolRowFor(base.tools, evt.id) : null;
+  // CLI providers announce a call twice: when it starts (no args yet) and again with the full
+  // arguments. Same id, card still open -> same row. A closed card with that id is an earlier call.
+  if (existing && existing.status === 'running') {
+    const hasArgs = evt.args && typeof evt.args === 'object' && Object.keys(evt.args).length > 0;
+    if (!hasArgs) return base;
+    return { ...base, tools: base.tools.map((t) => (t === existing ? { ...t, args: evt.args } : t)) };
+  }
+  const tid = evt.id ? toolCardKey(base.tools, evt.id) : fallbackId;
+  const segments = (base.segments || []).slice();
+  const last = segments[segments.length - 1];
+  if (last && last.type === 'tools') segments[segments.length - 1] = { type: 'tools', ids: [...last.ids, tid] };
+  else segments.push({ type: 'tools', ids: [tid] });
+  const st = base.streamingTool;
+  const seededBytes = (st && (st.id === evt.id || st.id === tid || st.name === evt.name)) ? st.bytes : 0;
+  const seededLines = (st && (st.id === evt.id || st.id === tid || st.name === evt.name)) ? st.lines : 0;
+  return {
+    ...base,
+    streamingTool: null,
+    wait: null,
+    tools: [...(base.tools || []), {
+      id: tid, name: evt.name, args: evt.args, result: null, status: 'running', startedAt: now, liveBytes: seededBytes, liveLines: seededLines,
+      ...(evt.id && tid !== evt.id ? { callId: evt.id } : null),
+      ...(evt.parentToolUseId ? { parentId: String(evt.parentToolUseId) } : null), // item 89: a helper's own call keeps its Agent call's id
+    }],
+    segments,
+  };
+}
+
+/** `toolResult` reducer over the tool list: closes the newest open card for the id (pure; exported for tests). */
+export function closeToolCard(tools, evt) {
+  const list = Array.isArray(tools) ? tools : [];
+  const row = toolRowFor(list, evt.id);
+  if (!row) return list;
+  return list.map((t) => (t === row
+    ? { ...t, result: evt.result, status: evt.isError ? 'error' : 'done', ...(evt.agent ? { agent: evt.agent } : null), ...(evt.lines ? { lines: evt.lines } : null), ...(evt.patch ? { patch: evt.patch } : null) }
+    : t));
+}
+
 export function thinkingText(evt) {
   return String((evt && evt.text) || '');
 }
@@ -228,7 +290,7 @@ export function useAutobotEventStream({
             // It only adds the note; the output, bytes and timer stay as they are.
             patchLive((base) => ({
               ...base,
-              tools: (base.tools || []).map((t) => (evt.id && t.id === evt.id && t.status === 'running' ? { ...t, liveNote: String(evt.note || '') } : t)),
+              tools: (base.tools || []).map((t) => (evt.id && toolCallId(t) === evt.id && t.status === 'running' ? { ...t, liveNote: String(evt.note || '') } : t)),
               streamingTool: base.streamingTool && (!evt.id || base.streamingTool.id === evt.id) ? { ...base.streamingTool, note: String(evt.note || '') } : base.streamingTool,
             }));
             break;
@@ -237,7 +299,7 @@ export function useAutobotEventStream({
             const prev = base.streamingTool;
             const startedAt = (prev && prev.name === evt.name && (!evt.id || prev.id === evt.id)) ? prev.startedAt : Date.now();
             const tools = Array.isArray(base.tools) && evt.id
-              ? base.tools.map((t) => (t.id === evt.id && t.status === 'running'
+              ? base.tools.map((t) => (toolCallId(t) === evt.id && t.status === 'running'
                 ? { ...t, liveBytes: Number(evt.bytes) || 0, liveLines: Number(evt.lines) || 0, livePreview: evt.preview || t.livePreview || '', liveNote: '' }
                 : t))
               : (base.tools || []);
@@ -259,30 +321,8 @@ export function useAutobotEventStream({
           });
           break;
         case 'tool': {
-          const tid = evt.id || uid();
-          patchLive((base) => {
-            // CLI providers announce a call twice: when it starts (no args yet)
-            // and again with the full arguments. Same id -> same row.
-            if (evt.id && (base.tools || []).some((t) => t.id === evt.id)) {
-              const hasArgs = evt.args && typeof evt.args === 'object' && Object.keys(evt.args).length > 0;
-              if (!hasArgs) return base;
-              return { ...base, tools: base.tools.map((t) => (t.id === evt.id ? { ...t, args: evt.args } : t)) };
-            }
-            const segments = (base.segments || []).slice();
-            const last = segments[segments.length - 1];
-            if (last && last.type === 'tools') segments[segments.length - 1] = { type: 'tools', ids: [...last.ids, tid] };
-            else segments.push({ type: 'tools', ids: [tid] });
-            const st = base.streamingTool;
-            const seededBytes = (st && (st.id === tid || st.name === evt.name)) ? st.bytes : 0;
-            const seededLines = (st && (st.id === tid || st.name === evt.name)) ? st.lines : 0;
-            return {
-              ...base,
-              streamingTool: null,
-              wait: null,
-              tools: [...(base.tools || []), { id: tid, name: evt.name, args: evt.args, result: null, status: 'running', startedAt: Date.now(), liveBytes: seededBytes, liveLines: seededLines, ...(evt.parentToolUseId ? { parentId: String(evt.parentToolUseId) } : null) }], // item 89: a helper's own call keeps its Agent call's id
-              segments,
-            };
-          });
+          const fallbackId = evt.id ? '' : uid();
+          patchLive((base) => addToolCard(base, evt, fallbackId)); // hunt 53 item 8: a reused id after a closed card is a new card
           break;
         }
         case 'paused':
@@ -321,15 +361,13 @@ export function useAutobotEventStream({
           });
           break;
         case 'toolResult':
-          patchLive((l) => ({
-            ...l,
-            // Item 89: an Agent call's result brings its helper's type, tokens, time and call count.
-            // Item 96: Claude Code's own patch counts (a Write over an existing file reads as its real change).
-            tools: (l.tools || []).map((t) => (t.id === evt.id ? { ...t, result: evt.result, status: evt.isError ? 'error' : 'done', ...(evt.agent ? { agent: evt.agent } : null), ...(evt.lines ? { lines: evt.lines } : null), ...(evt.patch ? { patch: evt.patch } : null) } : t)),
-          }));
+          // Item 89: an Agent call's result brings its helper's type, tokens, time and call count.
+          // Item 96: Claude Code's own patch counts (a Write over an existing file reads as its real change).
+          // Hunt 53 item 8: the result goes to the newest open card for its id (closeToolCard).
+          patchLive((l) => ({ ...l, tools: closeToolCard(l.tools, evt) }));
           break;
         case 'subagent_model': // item 89: the model a Claude Code helper really runs on, on its Agent call
-          if (evt.id && evt.model) patchLive((l) => (l ? { ...l, tools: (l.tools || []).map((t) => (t.id === evt.id ? { ...t, subModel: String(evt.model) } : t)) } : l));
+          if (evt.id && evt.model) patchLive((l) => { const row = l ? toolRowFor(l.tools, evt.id) : null; return row ? { ...l, tools: l.tools.map((t) => (t === row ? { ...t, subModel: String(evt.model) } : t)) } : l; });
           break;
         case 'done':
         case 'complete': {

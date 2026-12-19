@@ -17,6 +17,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # Hunt 53: a tag that does not match package.json's version stops the run at once. Tagging v1.8.49 without the
+      # version bump used to build and upload 1.8.48 installers under v1.8.49 (the receiver then refused them late).
+      - name: The tag must be package.json's version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          v="v$(node -p "require('./package.json').version")"
+          [ "$v" = "$TAG" ] || { echo "::error::tag $TAG does not match package.json version $v: bump the version (and CHANGELOG.md) before tagging"; exit 1; }
+          echo "tag $TAG matches package.json"
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -453,8 +464,8 @@ jobs:
     if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && needs.package.result == 'success' && (needs.e2e.result == 'success' || (needs.e2e.result == 'skipped' && vars.E2E_GATE != 'on')) }}
     runs-on: ubuntu-latest
     permissions:
-      contents: write
-      actions: write # start mirror-latest.yml
+      contents: read # Hunt 53: it only bundles; nothing here publishes or touches a GitHub release
+
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -485,51 +496,19 @@ jobs:
             const notes = a < 0 ? "" : s.slice(s.indexOf("\n", a) + 1, b < 0 ? undefined : b).trim();
             fs.writeFileSync("artifacts/release.json", JSON.stringify({ published_at: new Date().toISOString(), prerelease: /-/.test(v), notes }));
             console.log("notes:", notes.length, "chars");'
-      # Updates and downloads are served by akroncode.dev (the repositories are private).
-      # The key can only run the server's release receiver, which verifies every checksum,
-      # refuses older versions and keeps only the latest release.
-      - name: Publish to akroncode.dev
-        id: publish
-        shell: bash
-        env:
-          KEY: ${{ secrets.AKRON_RELEASE_SSH_KEY }}
-          KNOWN_HOSTS: ${{ secrets.AKRON_RELEASE_KNOWN_HOSTS }}
-          # user@address of the release receiver; kept out of the repository (same name as in website/deploy/.deploy.env).
-          AKRONCODE_RELEASE_HOST: ${{ secrets.AKRONCODE_RELEASE_HOST }}
-        run: |
-          set -euo pipefail
-          # Without the secret this step skips; the maintainers publish from their own machine.
-          [ -n "$AKRONCODE_RELEASE_HOST" ] || { echo "::notice::AKRONCODE_RELEASE_HOST secret not set: upload skipped: the maintainers publish from their own machine"; exit 0; }
-          install -d -m 700 ~/.ssh
-          printf '%s\n' "$KEY" > ~/.ssh/release_key && chmod 600 ~/.ssh/release_key
-          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
-          cd artifacts
-          shopt -s nullglob
-          files=( *.dmg *.zip *.exe *.AppImage *.tar.gz *.crx latest*.yml SHA256SUMS.txt release.json )
-          tar -cf - "${files[@]}" | ssh -i ~/.ssh/release_key -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes \
-            -o ServerAliveInterval=30 "$AKRONCODE_RELEASE_HOST" "publish ${GITHUB_REF_NAME}"
-          # The endpoint is cached for 60 s, so the first answer after a publish can
-          # still name the previous release (this failed the 1.7.10 run after a
-          # successful upload). Ask again for up to three minutes.
-          ok=""
-          for i in $(seq 1 18); do
-            if curl -fsS "https://akroncode.dev/api/releases/latest?t=$(date +%s)" | grep -q "\"tag_name\":\"${GITHUB_REF_NAME}\""; then ok=1; break; fi
-            sleep 10
-          done
-          [ -n "$ok" ] || { echo "akroncode.dev does not serve ${GITHUB_REF_NAME} after 3 minutes"; exit 1; }
-          echo "akroncode.dev now serves ${GITHUB_REF_NAME}"
-          echo "published=true" >> "$GITHUB_OUTPUT"
-      # GitHub Releases on this public repository are filled by mirror-latest.yml from what akroncode.dev
-      # serves (installers included), so copies of Akron Code before 1.7.6 can update. 19 Dec 2026: this job
-      # used to create the GitHub release here with only the small files (no installers); the mirror then saw
-      # the tag as "already mirrored" and older installs were pointed at installers that were not there.
-      # So this job never creates a GitHub release; it triggers the mirror once akroncode.dev serves the tag.
-      - name: Mirror the published release onto GitHub Releases
-        # Hunt 53: only after THIS run put the tag on akroncode.dev. Without the publish secret the step above
-        # exits early and the Mac publishes later; a mirror started now would copy the previous tag and skip
-        # this one as "already mirrored". the Mac-side publish script starts the mirror itself in that case.
-        if: steps.publish.outputs.published == 'true'
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh workflow run mirror-latest.yml -R "$GITHUB_REPOSITORY" || echo "::notice::mirror not started; it also runs every 6 hours"
+      # Hunt 53 (19 Dec 2026): this job no longer publishes. akroncode.dev's release receiver takes only a checksum
+      # list signed by the Ed25519 release key, which lives on the maintainers' machine alone (never in CI), and the
+      # list must also cover latest*.yml and release.json. The old "Publish to akroncode.dev" step here sent an
+      # unsigned list without them, so the receiver refused it (exit 4) whenever the secrets were set, and without
+      # them it only printed a notice: it could never publish, and a half-working copy of it could have half-published.
+      # Publishing happens from the maintainers' machine with their publish script (in the website repository, not
+      # here), which downloads a release bundle, adds the update metadata to the list, signs it, uploads it,
+      # and then starts mirror-latest.yml (which also runs every 6 hours) to fill this repository's GitHub Releases.
+      # This job only leaves the bundle that script downloads; this repository never creates a GitHub release itself.
+      - name: Release bundle for the maintainers' publish script (publishing happens from their machine, never here)
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-bundle-${{ github.ref_name }}
+          retention-days: 1
+          path: artifacts/
+          if-no-files-found: error

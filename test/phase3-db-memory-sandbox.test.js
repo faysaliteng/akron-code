@@ -92,9 +92,13 @@ test('skill-learner deduplicates categorized memory and ExtractSkill + /learn pe
     assert.strictEqual(m1.deduplicated, false);
     assert.ok(fs.existsSync(m1.projectMemoryPath), 'project .akron/MEMORY.md created');
 
+    // Hunt 53: a near-duplicate merges within its own scope and project only (a user-scoped note never
+    // swallows a project note, and the existing scope is never overwritten).
     const m2 = skillLearner.addStructuredMemory({
-      content: 'Always unpack sql-wasm.wasm inside electron-builder asarUnpack config',
+      content: 'Always unpack sql-wasm.wasm in the electron-builder asarUnpack config',
       category: 'build-test',
+      scope: 'project',
+      cwd: projDir,
       memoryFile: memFile,
     });
     assert.strictEqual(m2.ok, true);

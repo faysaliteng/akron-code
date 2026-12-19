@@ -19,10 +19,8 @@ const PROMPT = 'Explain how a binary search works.';
 function out(obj) { process.stdout.write(`${TAG} ${JSON.stringify(obj)}\n`); }
 
 function coreMissing() {
-  try {
-    const src = fs.readFileSync(path.join(ROOT, 'electron', 'agent-loop.js'), 'utf8');
-    return src.includes('akron-public-core-placeholder') ? 'protected core is a placeholder in the public copy' : '';
-  } catch (_) { return 'electron/agent-loop.js is missing'; }
+  // The core ships as real code in the repository; only its absence stops the measurement.
+  return fs.existsSync(path.join(ROOT, 'electron', 'agent-loop.js')) ? '' : 'electron/agent-loop.js is missing';
 }
 
 async function main() {

@@ -170,13 +170,11 @@ test('a release is green when akroncode.dev serves it; GitHub Releases come only
   // 19 Dec 2026 (public repo): a GitHub release made here held only the small files, so mirror-latest.yml
   // treated the tag as mirrored and installs before 1.7.6 were pointed at installers that were not there.
   assert.doesNotMatch(wf, /softprops\/action-gh-release|gh release create/);
-  const at = wf.indexOf('gh workflow run mirror-latest.yml');
-  assert.ok(at > 0, 'the release job starts the mirror');
-  assert.match(wf.slice(wf.lastIndexOf('- name:', at), at), /continue-on-error: true/);
-  // 46o: the receiver's login comes from a GitHub secret, not the repository.
-  const pub = wf.indexOf('"$AKRONCODE_RELEASE_HOST" "publish ${GITHUB_REF_NAME}"');
-  assert.ok(pub > 0 && pub < at, 'akroncode.dev is published first');
-  assert.match(wf, /AKRONCODE_RELEASE_HOST: \$\{\{ secrets\.AKRONCODE_RELEASE_HOST \}\}/);
+  // Hunt 53: the CI publish step is gone. The receiver takes only a list signed by the release key, which never
+  // reaches CI, so that step could never publish (and must never half-publish); the maintainers' script publishes and
+  // starts the mirror. The job leaves the bundle that script downloads and holds no write permission.
+  assert.doesNotMatch(wf, /AKRONCODE_RELEASE_HOST|ssh -i ~\/\.ssh\/release_key|gh workflow run mirror-latest\.yml/);
+  assert.match(wf, /name: release-bundle-\$\{\{ github\.ref_name \}\}\n\s+retention-days: 1\n\s+path: artifacts\//);
   // Hunt 53: only the release job's own permissions block counts, not any later text.
   const relAt = wf.indexOf('\n  release:\n');
   assert.ok(relAt > 0, 'there is a release job');
@@ -185,7 +183,8 @@ test('a release is green when akroncode.dev serves it; GitHub Releases come only
   const releaseJob = nextJob >= 0 ? relBody.slice(0, nextJob + 1) : relBody;
   const perms = /\n    permissions:\n((?:      [^\n]*\n)+)/.exec(releaseJob);
   assert.ok(perms, 'the release job has its own permissions block');
-  assert.match(perms[1], /^\s+actions: write\b/m);
+  assert.match(perms[1], /^\s+contents: read\b/m);
+  assert.doesNotMatch(perms[1], /write/);
 });
 
 test('Linux packaging frees disk first (v1.7.23 ran out of space compressing the tar.gz)', () => {

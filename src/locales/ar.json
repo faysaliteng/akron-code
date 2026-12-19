@@ -4415,5 +4415,7 @@
 "Loading React…":"جارٍ تحميل React…",
 "Preview not available: React could not be loaded (":"المعاينة غير متاحة: تعذّر تحميل React (",
 "Download and install":"تنزيل وتثبيت",
-"Sign out the oldest computer":"تسجيل الخروج من أقدم جهاز"
+"Sign out the oldest computer":"تسجيل الخروج من أقدم جهاز",
+"(key stored beside the data)":"(المفتاح مخزَّن بجانب البيانات)",
+"Licence renewal pending":"تجديد الترخيص معلّق"
 }

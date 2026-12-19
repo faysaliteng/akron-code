@@ -513,6 +513,32 @@ function refillFromCache(db, model) {
           WHERE COALESCE(dense_vec_json, '') = '' AND EXISTS (SELECT 1 FROM embedding_cache ec WHERE ec.chunk_sha256 = chunks.chunk_sha256 AND ec.model = ?)`, [model, model]);
 }
 
+/**
+ * Hunt 53: embedding_cache was never pruned, so it grew with every edit (old chunk hashes) and every model change.
+ * After a pass, drop the rows no indexed chunk references any more and, when a model is current, the rows of
+ * other models (a vector of another model lives in another space and is never read again by this index).
+ * Returns the number of rows removed.
+ */
+// The cache is per model on purpose (switching back to a recent model is served from it, no re-embedding), so the
+// prune keeps the vectors of the few most recently used models and drops the rest, plus every chunk no longer indexed.
+const EMBED_CACHE_MODELS_KEPT = 3;
+function pruneEmbeddingCache(db, currentModel) {
+  const before = countRows(db, 'SELECT COUNT(*) AS n FROM embedding_cache');
+  if (!before) return 0;
+  db.run('DELETE FROM embedding_cache WHERE chunk_sha256 NOT IN (SELECT DISTINCT chunk_sha256 FROM chunks)');
+  let recent = [];
+  try { recent = JSON.parse(readMeta(db, 'embed_models_recent') || '[]'); } catch (_) { recent = []; }
+  if (!Array.isArray(recent)) recent = [];
+  if (currentModel) recent = [currentModel, ...recent.filter((m) => m && m !== currentModel)];
+  recent = recent.slice(0, EMBED_CACHE_MODELS_KEPT);
+  setMeta(db, 'embed_models_recent', JSON.stringify(recent));
+  if (recent.length) {
+    const marks = recent.map(() => '?').join(', ');
+    db.run(`DELETE FROM embedding_cache WHERE model NOT IN (${marks})`, recent);
+  }
+  return before - countRows(db, 'SELECT COUNT(*) AS n FROM embedding_cache');
+}
+
 /** Dense vectors for a pass (see resolveDenseIntent); returns the chunks still to embed for a model. */
 function densePass(db, dense) {
   const prev = readMeta(db, 'embed_model'); // null: never recorded
@@ -560,8 +586,9 @@ function enginePass({ root, dbFile, maxFiles = 15000, dense = { kind: 'keep' }, 
       out.totalFiles = countRows(db, 'SELECT COUNT(*) AS n FROM files');
     }
     const d = densePass(db, dense);
+    const cachePruned = pruneEmbeddingCache(db, readMeta(db, 'embed_model') || '');
     setMeta(db, 'cwd', root);
-    return { ...out, ...d };
+    return { ...out, ...d, cachePruned };
   });
   return {
     ok: true,
@@ -578,6 +605,7 @@ function enginePass({ root, dbFile, maxFiles = 15000, dense = { kind: 'keep' }, 
     denseEmbeddedCount: result.denseEmbeddedCount,
     embedModel: result.embedModel,
     denseRebuilt: result.denseRebuilt,
+    cachePruned: result.cachePruned,
     toCompute: result.toCompute,
     saved: changed,
   };

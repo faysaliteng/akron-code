@@ -24,6 +24,14 @@ const updateDelta = require('./update-delta');
 // Updates come from akroncode.dev (the source repositories are private). The server speaks
 // GitHub's release JSON and URL scheme (website/app/routes/releases.js), so both the API path
 // and the web fallback below work against it unchanged.
+// A Microsoft Store copy (Electron's process.windowsStore; a Mac App Store copy would be process.mas) gets its
+// updates from the Store: the in-app updater neither checks, downloads nor installs anything there (19 Dec 2026,
+// the Store build in scripts/release/store.js). Every entry point below returns storeManaged instead.
+function isStoreInstall(proc = process) { return Boolean(proc && (proc.windowsStore || proc.mas)); }
+const STORE_MANAGED_MESSAGE = 'This copy of Akron Code came from the Microsoft Store; updates arrive through the Store.';
+const storeManagedCheck = (currentVersion) => ({ ok: true, updateAvailable: false, storeManaged: true, currentVersion, latestVersion: currentVersion, message: STORE_MANAGED_MESSAGE });
+const storeManagedRefusal = () => ({ ok: false, storeManaged: true, error: STORE_MANAGED_MESSAGE });
+
 const UPDATE_HOST = 'https://akroncode.dev';
 const DEFAULT_FEED_URL = `${UPDATE_HOST}/api/releases/latest`;
 const DEFAULT_WEB_BASE = UPDATE_HOST;
@@ -147,7 +155,11 @@ function selectAssetForPlatform(assets = [], platform = process.platform, arch =
       || findBy((x) => x.name.endsWith('.appimage'))
       || findBy((x) => x.name.endsWith('.tar.gz'));
   }
-  const sumsAsset = findBy((x) => x.name === 'sha256sums.txt' || x.name.includes('sha256'));
+  // Hunt 53: the exact SHA256SUMS.txt first; never its signature (SHA256SUMS.txt.sig also contains "sha256", and a
+  // feed that listed the .sig first handed the updater the signature as the checksum list).
+  const sumsAsset = findBy((x) => x.name === 'sha256sums.txt')
+    || findBy((x) => x.name.includes('sha256') && !x.name.endsWith('.sig'));
+
   // Hunt 46: an arm64 Windows PC runs x64 programs (built-in emulation) and an arm64 Mac runs them under Rosetta, so
   // with no arm64 or universal build the x64 one is the last choice. Never the reverse: an x64 machine cannot run arm64.
   if (!installer && arch === 'arm64' && (platform === 'win32' || platform === 'darwin') && !opts.noEmulatedFallback) {
@@ -231,8 +243,14 @@ async function checkViaWebFallback({
       headers: uaHdrs,
       signal: AbortSignal.timeout(10000),
     });
-    const m = /\/releases\/tag\/(v?[\d.]+(?:-[\w.]+)?)/i.exec(String(r.url || ''));
-    if (m && isStrictSemver(m[1].replace(/^v/i, ''))) latestTag = m[1];
+    // Hunt 53: akroncode.dev answers /releases/latest → /releases/tag/vX → /changelog#vX, and the safe fetch
+    // follows every hop, so the final URL never holds /releases/tag/. The tag is read from any hop of the
+    // chain, or from the changelog anchor the chain ends on.
+    const seen = [...((r && r.redirects) || []), String((r && r.url) || '')].map(String);
+    for (const u of seen) {
+      const m = /\/releases\/tag\/(v?[\d.]+(?:-[\w.]+)?)/i.exec(u) || /\/changelog#(v?[\d.]+(?:-[\w.]+)?)$/i.exec(u);
+      if (m && isStrictSemver(m[1].replace(/^v/i, ''))) { latestTag = m[1]; break; }
+    }
   } catch (_) {}
 
   // 2. Fetch latest-*.yml from `/releases/latest/download/`
@@ -321,7 +339,9 @@ async function checkForUpdates({
   preferZip,
   headers = {},
   fetchImpl = global.fetch,
+  storeInstall = isStoreInstall(),
 } = {}) {
+  if (storeInstall) return storeManagedCheck(currentVersion);
   try {
     const usePrerelease = String(channel || 'stable').toLowerCase() === 'prerelease';
     const targetUrl = usePrerelease
@@ -484,14 +504,17 @@ function makeSafeFetch(fetchImpl, allowedOrigins = [UPDATE_HOST], maxHops = 5) {
     let cur = String(url);
     let opts = { ...init };
     delete opts.redirect;
+    const hops = []; // every URL the chain passed through, in order (hunt 53: callers read the tag from it)
     for (let hop = 0; hop <= maxHops; hop += 1) {
       const res = await fetchImpl(cur, { ...opts, redirect: 'manual' });
       const status = Number(res && res.status);
       const loc = status >= 300 && status < 400 && res.headers && typeof res.headers.get === 'function' ? res.headers.get('location') : '';
       if (!loc) {
         if (cur !== String(url) && res) { try { Object.defineProperty(res, 'url', { value: cur, configurable: true }); } catch (_) {} }
+        if (res) { try { Object.defineProperty(res, 'redirects', { value: hops.slice(), configurable: true }); } catch (_) {} }
         return res;
       }
+      hops.push(cur);
       let next;
       try { next = new URL(loc, cur).toString(); } catch (_) { throw new Error('The update server sent an invalid redirect.'); }
       if (!isAllowedUpdateUrl(next, allowedOrigins)) throw new Error('The update server redirected to a host that is not allowed.');
@@ -539,7 +562,9 @@ async function downloadAndVerifyUpdate({
   allowedOrigins = [UPDATE_HOST],
   idleTimeoutMs = 60000,
   delta = true,
+  storeInstall = isStoreInstall(),
 } = {}) {
+  if (storeInstall) return storeManagedRefusal();
   if (!asset || !asset.downloadUrl || !asset.name) {
     return { ok: false, error: 'Missing release asset download URL' };
   }
@@ -858,6 +883,7 @@ function linuxManualInstall(file, copyDir, strategy) {
 }
 
 function applyUpdate(stagedPath, opts = {}) {
+  if (opts.storeInstall != null ? opts.storeInstall : isStoreInstall()) return storeManagedRefusal();
   if (typeof opts.getRunning === 'function' && !opts.force) {
     const running = opts.getRunning();
     if (running > 0) return { ok: false, busy: true, running };
@@ -1048,11 +1074,14 @@ function createUpdateScheduler({
   onUpdateAvailable = () => {},
   shouldRun = () => true,
   announced = null, // { has(version), mark(version) }: announce each version once (announcedVersionStore())
+  storeInstall = isStoreInstall(),
 } = {}) {
   let timer = null;
   let lastResult = null;
 
   async function runOnce() {
+    // A Store copy never checks: the Store delivers updates.
+    if (storeInstall) return { ok: false, skipped: true, storeManaged: true };
     // Settings › Runtimes & Updates (automatic checks) and Network & Privacy can turn it off.
     try { if (!shouldRun()) return { ok: false, skipped: true }; } catch (_) {}
     try {
@@ -1100,6 +1129,8 @@ function createUpdateScheduler({
 }
 
 module.exports = {
+  isStoreInstall,
+  STORE_MANAGED_MESSAGE,
   LINUX_RELAUNCH_SCRIPT,
   makeSafeFetch,
   isStrictSemver,

@@ -4415,5 +4415,7 @@
 "Loading React…":"React लोड हो रहा है…",
 "Preview not available: React could not be loaded (":"प्रीव्यू उपलब्ध नहीं: React लोड नहीं हो सका (",
 "Download and install":"डाउनलोड करें और इंस्टॉल करें",
-"Sign out the oldest computer":"सबसे पुराने कंप्यूटर से साइन आउट करें"
+"Sign out the oldest computer":"सबसे पुराने कंप्यूटर से साइन आउट करें",
+"(key stored beside the data)":"(कुंजी डेटा के पास संग्रहीत है)",
+"Licence renewal pending":"लाइसेंस नवीनीकरण लंबित"
 }

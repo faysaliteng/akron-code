@@ -197,11 +197,18 @@ const eq = (name, actual, expected) => ok(name, JSON.stringify(actual) === JSON.
     eq('copilot plain-text token keys dropped, other settings kept', JSON.parse(fs.readFileSync(cfg, 'utf8')), { firstLaunchAt: 1 });
     if (process.platform === 'darwin') {
       const seen = [];
-      const dump = 'keychain: "x"\nclass: "genp"\n    "acct"<blob>="u"\n    "svce"<blob>="copilot-cli"\nkeychain: "x"\nclass: "genp"\n    "svce"<blob>="other-app"\n';
+      // Hunt 53 item 4: only the CLI's EXACT service names are deleted. Another app's Copilot sign-in
+      // (VS Code's "github.copilot-chat") and an item whose ACCOUNT merely says copilot are spared.
+      const dump = 'keychain: "x"\nclass: "genp"\n    "acct"<blob>="u"\n    "svce"<blob>="copilot-cli"\nkeychain: "x"\nclass: "genp"\n    "svce"<blob>="other-app"\n'
+        + 'keychain: "x"\nclass: "genp"\n    "acct"<blob>="vscode"\n    "svce"<blob>="github.copilot-chat"\n'
+        + 'keychain: "x"\nclass: "genp"\n    "acct"<blob>="copilot-user"\n    "svce"<blob>="some-other-tool"\n';
       const ex = async (bin, args) => { seen.push(args.join(' ')); return args[0] === 'dump-keychain' ? { ok: true, stdout: dump } : { ok: seen.filter((s) => s.startsWith('delete')).length === 1, stdout: '' }; };
       const r = await I.clearCredentialStore(po.provider('copilot'), { home, execCli: ex });
-      ok('copilot keychain items are found by name and deleted', seen.includes('delete-generic-password -s copilot-cli -a u') && r.includes('keychain:copilot-cli/u'), seen);
+      ok('copilot keychain items are found by exact service name and deleted', seen.includes('delete-generic-password -s copilot-cli -a u') && r.includes('keychain:copilot-cli/u'), seen);
       ok('unrelated keychain items are left alone', !seen.some((s) => /other-app/.test(s)));
+      ok('another app\'s Copilot item (service github.copilot-chat) is spared', !seen.some((s) => /github\.copilot-chat/.test(s)), seen);
+      ok('an item whose account is "copilot-user" under another service is spared', !seen.some((s) => /copilot-user|some-other-tool/.test(s)), seen);
+      ok('no substring match is used for the keychain any more', !po.provider('copilot').credentialStore.keychainMatch && Array.isArray(po.provider('copilot').credentialStore.keychainServices));
       const cs = [];
       await I.clearCredentialStore(po.provider('cursor'), { home, execCli: async (b, a) => { cs.push(a.join(' ')); return { ok: false }; } });
       ok('cursor access + refresh tokens are cleared from the keychain', cs.includes('delete-generic-password -s cursor-access-token') && cs.includes('delete-generic-password -s cursor-refresh-token'), cs);

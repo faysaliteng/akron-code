@@ -35,10 +35,30 @@ function load() {
     }
   } catch (_) {}
 }
+const validRow = (e) => Boolean(e && typeof e.account === 'string' && Array.isArray(e.windows));
+function readDisk() {
+  try {
+    const rows = JSON.parse(fs.readFileSync(file(), 'utf8'));
+    return Array.isArray(rows) ? rows.filter(validRow) : [];
+  } catch (_) { return []; }
+}
+// Hunt 53: the file was rewritten in place (a reader in another process — the CLI, a second window —
+// saw a partial file, read it as empty and then saved only its own memory over it) and `.slice(0, 20)`
+// on insertion order kept the OLDEST accounts. Now: merge with what is on disk (the newest `at` per
+// account wins), keep the 20 most recently updated, and write tmp + rename so a reader never sees a torn file.
 function save() {
   try {
     fs.mkdirSync(path.dirname(file()), { recursive: true });
-    fs.writeFileSync(file(), JSON.stringify([...latest.values()].slice(0, 20)));
+    const merged = new Map();
+    for (const e of readDisk()) merged.set(e.account, e);
+    for (const e of latest.values()) {
+      const d = merged.get(e.account);
+      if (!d || !(Number(d.at) > Number(e.at))) merged.set(e.account, e);
+    }
+    const rows = [...merged.values()].sort((a, b) => (Number(b.at) || 0) - (Number(a.at) || 0)).slice(0, 20);
+    const tmp = `${file()}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(rows));
+    fs.renameSync(tmp, file());
   } catch (_) {}
 }
 

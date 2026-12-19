@@ -539,11 +539,26 @@ function register({ ipcMain: rawIpcMain, normalizeProvider, hydrateProvider, hyd
   ipcMain.handle('ide:notebookRestart', (e, payload) => notebookRunner.restartKernel(payload && payload.notebookPath, payload && payload.kernel));
 
   // ---- Integrated Debugger (Node CDP & Python pdb) ----
-  ipcMain.handle('ide:debugStart', (e, payload) => debuggerMod.startDebug({
+  // Debug sessions belong to the window that started them: a command for a session id from another window
+  // (or from page script guessing ids) is refused, and every debug handler needs a trusted sender.
+  const debugOwners = new Map(); // sessionId -> sender webContents id
+  const senderId = (e) => (e && e.sender && e.sender.id != null ? e.sender.id : null);
+  const untrusted = (e) => (!require('../window-security').isTrustedRendererEvent(e) ? { ok: false, error: 'Untrusted renderer origin' } : null);
+  const recordOwner = (e, res) => { if (res && res.ok && res.sessionId) debugOwners.set(res.sessionId, senderId(e)); return res; };
+  const forgetOwner = (evt) => { if (evt && evt.sessionId && (evt.type === 'terminated')) debugOwners.delete(evt.sessionId); };
+  const guardDebugSession = (e, payload) => {
+    const blocked = untrusted(e);
+    if (blocked) return blocked;
+    const id = payload && payload.sessionId;
+    if (!id || !debugOwners.has(id)) return { ok: false, error: `Debug session not running: ${id || ''}` };
+    if (debugOwners.get(id) !== senderId(e)) return { ok: false, error: 'This debug session belongs to another window' };
+    return null;
+  };
+  ipcMain.handle('ide:debugStart', async (e, payload) => untrusted(e) || recordOwner(e, await debuggerMod.startDebug({
     ...(payload || {}),
-    onEvent: (evt) => sendToSender(e, 'ide:debugEvent', evt),
-  }));
-  ipcMain.handle('ide:debugCommand', (e, payload) => debuggerMod.debugCommand(payload || {}));
+    onEvent: (evt) => { forgetOwner(evt); sendToSender(e, 'ide:debugEvent', evt); },
+  })));
+  ipcMain.handle('ide:debugCommand', (e, payload) => guardDebugSession(e, payload) || debuggerMod.debugCommand(payload || {}));
 
   // ---- DAP debugger (js-debug, debugpy, delve, CodeLLDB; falls back to the above) ----
   ipcMain.handle('ide:dapAdapters', (e, payload) => require('./dap-adapters').listAdapters({ cwd: payload && payload.cwd, fresh: !!(payload && payload.fresh) }));
@@ -553,9 +568,9 @@ function register({ ipcMain: rawIpcMain, normalizeProvider, hydrateProvider, hyd
     const r = await require('./dap-install').installAdapter(payload && payload.id, { onProgress: (m) => sendToSender(e, 'ide:dapInstallProgress', { id: payload && payload.id, message: m }) });
     return r;
   });
-  ipcMain.handle('ide:dapConfigs', (e, payload) => require('./dap-launch-config').listConfigs(payload || {}));
-  ipcMain.handle('ide:dapStart', (e, payload) => !require('../window-security').isTrustedRendererEvent(e) ? { ok: false, error: 'Untrusted renderer origin' } : dapSession.startDap({ ...(payload || {}), _startAdapter: undefined, confirmPreLaunch: (pl) => require('../ipc-confirm').confirm(e, { kind: 'safety', lines: ['This project\'s debug settings (.vscode/launch.json) choose programs to run:', ...String(pl.line || '').split('\n').filter(Boolean), `In folder: ${pl.cwd || ''}`] }), onEvent: (evt) => sendToSender(e, 'ide:dapEvent', evt) }));
-  ipcMain.handle('ide:dapCommand', (e, payload) => dapSession.dapCommand(payload || {}));
+  ipcMain.handle('ide:dapConfigs', (e, payload) => untrusted(e) || require('./dap-launch-config').listConfigs(payload || {}));
+  ipcMain.handle('ide:dapStart', async (e, payload) => untrusted(e) || recordOwner(e, await dapSession.startDap({ ...(payload || {}), _startAdapter: undefined, confirmPreLaunch: (pl) => require('../ipc-confirm').confirm(e, { kind: 'safety', lines: ['This project\'s debug settings (.vscode/launch.json) choose programs to run:', ...String(pl.line || '').split('\n').filter(Boolean), `In folder: ${pl.cwd || ''}`] }), onEvent: (evt) => { forgetOwner(evt); sendToSender(e, 'ide:dapEvent', evt); } })));
+  ipcMain.handle('ide:dapCommand', (e, payload) => guardDebugSession(e, payload) || dapSession.dapCommand(payload || {}));
   // ---- Live Preview: failed-request watcher for the preview <webview> ----
   ipcMain.handle('ide:livePreviewNetWatch', (e, payload) => {
     if (!require('../window-security').isTrustedRendererEvent(e)) return { ok: false, error: 'Untrusted renderer origin' };

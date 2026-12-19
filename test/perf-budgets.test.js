@@ -209,3 +209,24 @@ test('the turn script sends through the UI and samples frames only while the rep
   assert.ok(src.includes(JSON.stringify('say "hi"')), 'the prompt is quoted safely');
   assert.doesNotThrow(() => new Function(`return ${src}`), 'the script parses');
 });
+
+test('resolveBudgets: the CI overlay applies only with ci: true, marks its budgets, and leaves memory alone (hunt 53)', () => {
+  const cfg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'perf-budgets.json'), 'utf8'));
+  const mac = B.resolveBudgets(cfg, 'darwin');
+  assert.equal(mac.ci, false);
+  assert.equal(mac.budgets['coldStart.readyToShowMs'].max, 2000);
+  assert.equal(mac.budgets['coldStart.readyToShowMs'].ciRunner, undefined);
+  const ci = B.resolveBudgets(cfg, 'darwin', { ci: true });
+  assert.equal(ci.ci, true);
+  assert.ok(ci.budgets['coldStart.readyToShowMs'].max >= 4000 && ci.budgets['coldStart.readyToShowMs'].ciRunner === true);
+  assert.equal(ci.budgets['frames.p95Ms'].warnOnly, true);
+  assert.deepEqual(ci.budgets['memory.afterStartMb'], mac.budgets['memory.afterStartMb'], 'memory budgets are the same on the runner');
+  // The 19 Dec 2026 runner numbers pass on the runner and still fail the product budgets.
+  const runner = { 'coldStart.readyToShowMs': 3621, 'coldStart.firstPaintMs': 3864, 'frames.p95Ms': 88, 'memory.afterStartMb': 474 };
+  assert.equal(B.evaluate(runner, ci, { gpu: true }).ok, true);
+  assert.equal(B.evaluate(runner, mac, { gpu: true }).ok, false);
+  const text = B.formatResults(B.evaluate(runner, ci, { gpu: true }));
+  assert.match(text, /coldStart\.readyToShowMs.*CI runner/);
+  // Linux has no overlay: ci: true changes nothing there.
+  assert.deepEqual(B.resolveBudgets(cfg, 'linux', { ci: true }).budgets, B.resolveBudgets(cfg, 'linux').budgets);
+});

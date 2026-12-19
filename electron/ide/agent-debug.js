@@ -13,6 +13,9 @@
 // (READ_ONLY_ACTIONS), and IdeProcesses is read-only.
 
 const path = require('path');
+// Debugger values, evaluate results, pause descriptions and process command lines are target-program /
+// user-shell controlled and go to the cloud model: secrets in them leave as [REDACTED].
+const { scrubSecrets } = require('../secret-scrub');
 
 const ACTIONS = ['status', 'list_breakpoints', 'set_breakpoint', 'clear_breakpoint', 'continue', 'pause', 'step_over', 'step_into', 'step_out', 'evaluate', 'stack', 'variables'];
 const READ_ONLY_ACTIONS = new Set(['status', 'list_breakpoints', 'stack', 'variables']);
@@ -32,7 +35,7 @@ function defaultDeps() {
   };
 }
 
-const short = (v, max = MAX_VALUE) => { const s = String(v == null ? '' : v); return s.length > max ? s.slice(0, max) + '…' : s; };
+const short = (v, max = MAX_VALUE) => { const s = scrubSecrets(String(v == null ? '' : v)); return s.length > max ? s.slice(0, max) + '…' : s; };
 const rel = (cwd, file) => (cwd && file && file.startsWith(cwd + path.sep) ? file.slice(cwd.length + 1) : file);
 
 function isReadOnlyAction(action) { return READ_ONLY_ACTIONS.has(String(action || '')); }
@@ -59,7 +62,7 @@ function patchSnapshot(snap, file, bps) {
 
 function formatPaused(p, cwd) {
   if (!p) return 'The program is running (not paused).';
-  const lines = [`Paused${p.reason ? ` on ${p.reason}` : ''} at ${rel(cwd, p.file) || '?'}:${p.line || '?'}${p.description ? ` — ${p.description}` : ''}`];
+  const lines = [`Paused${p.reason ? ` on ${p.reason}` : ''} at ${rel(cwd, p.file) || '?'}:${p.line || '?'}${p.description ? ` — ${short(p.description, 2000)}` : ''}`];
   const frames = (p.frames || []).slice(0, 8);
   if (frames.length) {
     lines.push('Call stack (top first):');

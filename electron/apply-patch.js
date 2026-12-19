@@ -44,6 +44,35 @@ function seekSequence(lines, pattern, startIdx = 0) {
   return -1;
 }
 
+const POSITION_FUZZ = 3; // lines a unified hunk may sit from its stated position (an earlier edit shifted it)
+
+// Does `pattern` match `lines` at exactly `idx`, by the same four tiers seekSequence uses?
+function matchesAt(lines, pattern, idx) {
+  if (idx < 0 || idx + pattern.length > lines.length) return false;
+  const tiers = [
+    (a, b) => a === b,
+    (a, b) => a.trimEnd() === b.trimEnd(),
+    (a, b) => a.trim() === b.trim(),
+    (a, b) => normalizePunctuation(a) === normalizePunctuation(b),
+  ];
+  for (const eq of tiers) {
+    let ok = true;
+    for (let j = 0; j < pattern.length; j++) if (!eq(lines[idx + j], pattern[j])) { ok = false; break; }
+    if (ok) return true;
+  }
+  return false;
+}
+
+// The position nearest `want` (within `fuzz` lines) where `pattern` matches, or -1 (hunt 53).
+function seekNear(lines, pattern, want, fuzz) {
+  if (!pattern.length) return Math.max(0, Math.min(want, lines.length));
+  for (let d = 0; d <= fuzz; d++) {
+    if (matchesAt(lines, pattern, want - d)) return want - d;
+    if (d && matchesAt(lines, pattern, want + d)) return want + d;
+  }
+  return -1;
+}
+
 function parseChunks(lines, startIdx) {
   const chunks = [];
   let i = startIdx;
@@ -84,6 +113,24 @@ function parseChunks(lines, startIdx) {
   return { chunks, nextIdx: i };
 }
 
+// Hunt 53: a created file ends with a newline like every other text file, unless the patch says
+// "\ No newline at end of file". An add with no lines stays empty.
+function addFileContent(addLines, noEol) {
+  if (!addLines.length) return '';
+  return addLines.join('\n') + (noEol ? '' : '\n');
+}
+
+// `--- a/f.txt<TAB>2020-01-01 10:00:00` (diff -u) names f.txt: everything from the first tab is a time stamp,
+// then the a/ b/ prefix goes (hunt 53). A `/dev/null` side is left alone.
+function headerPath(line, prefix) {
+  let p = line.slice(4);
+  const tab = p.indexOf('\t');
+  if (tab >= 0) p = p.slice(0, tab);
+  p = p.trim();
+  if (p === '/dev/null') return p;
+  return p.replace(prefix, '');
+}
+
 function parsePatch(patchText) {
   const raw = String(patchText || '').replace(/\r\n/g, '\n');
   const lines = raw.split('\n');
@@ -98,12 +145,14 @@ function parsePatch(patchText) {
         const filePath = ln.slice('*** Add File:'.length).trim();
         i++;
         const addLines = [];
+        let noEol = false;
         while (i < lines.length && !lines[i].startsWith('*** ')) {
           const l = lines[i];
-          addLines.push(l.startsWith('+') ? l.slice(1) : l);
+          if (l.startsWith('\\')) noEol = true; // "\ No newline at end of file"
+          else addLines.push(l.startsWith('+') ? l.slice(1) : l);
           i++;
         }
-        hunks.push({ type: 'add', path: filePath, content: addLines.join('\n') });
+        hunks.push({ type: 'add', path: filePath, content: addFileContent(addLines, noEol) });
         continue;
       }
       if (ln.startsWith('*** Delete File:')) {
@@ -134,8 +183,8 @@ function parsePatch(patchText) {
   let i = 0;
   while (i < lines.length) {
     if (lines[i].startsWith('--- ') && i + 1 < lines.length && lines[i + 1].startsWith('+++ ')) {
-      const oldP = lines[i].slice(4).trim().replace(/^a\//, '');
-      const newP = lines[i + 1].slice(4).trim().replace(/^b\//, '');
+      const oldP = headerPath(lines[i], /^a\//);
+      const newP = headerPath(lines[i + 1], /^b\//);
       i += 2;
       const chunks = [];
       let cur = null;
@@ -146,16 +195,18 @@ function parsePatch(patchText) {
       while (i < lines.length) {
         const ln = lines[i];
         const inCounted = cur && counted && (remOld > 0 || remNew > 0);
+        // "\ No newline at end of file" follows the LAST line of a hunk, when its counts are already spent.
+        if (cur && ln.startsWith('\\')) { cur.noEol = true; i++; continue; }
         if (!inCounted && ln.startsWith('--- ') && i + 1 < lines.length && lines[i + 1].startsWith('+++ ')) break;
         if (!inCounted && ln.startsWith('@@')) {
           if (cur) chunks.push(cur);
           cur = { contextHint: '', lines: [] };
-          const m = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/.exec(ln);
+          const m = /^@@ -(\d+)(?:,(\d+))? \+\d+(?:,(\d+))? @@/.exec(ln);
           counted = !!m;
-          remOld = m ? (m[1] === undefined ? 1 : Number(m[1])) : 0;
-          remNew = m ? (m[2] === undefined ? 1 : Number(m[2])) : 0;
+          if (m) cur.oldStart = Number(m[1]); // hunt 53: the stated old line, used to place the hunk
+          remOld = m ? (m[2] === undefined ? 1 : Number(m[2])) : 0;
+          remNew = m ? (m[3] === undefined ? 1 : Number(m[3])) : 0;
         } else if (inCounted) {
-          if (ln.startsWith('\\')) { i++; continue; }
           const op = ln === '' ? ' ' : ln[0];
           if (op === '+' && remNew > 0) { remNew--; cur.lines.push({ op, text: ln.slice(1) }); }
           else if (op === '-' && remOld > 0) { remOld--; cur.lines.push({ op, text: ln.slice(1) }); }
@@ -168,8 +219,8 @@ function parsePatch(patchText) {
       }
       if (cur) chunks.push(cur);
       if (oldP === '/dev/null') {
-        const addContent = chunks.flatMap((c) => c.lines.filter((x) => x.op === '+').map((x) => x.text)).join('\n');
-        hunks.push({ type: 'add', path: newP, content: addContent });
+        const addLines = chunks.flatMap((c) => c.lines.filter((x) => x.op === '+').map((x) => x.text));
+        hunks.push({ type: 'add', path: newP, content: addFileContent(addLines, chunks.some((c) => c.noEol)) });
       } else if (newP === '/dev/null') {
         hunks.push({ type: 'delete', path: oldP });
       } else {
@@ -205,6 +256,7 @@ function applyChunksToText(originalText, chunks, fileLabel) {
   let cursor = 0;
   let added = 0;
   let removed = 0;
+  let delta = 0; // lines added minus lines removed so far: maps a hunk's stated old line onto the edited text
 
   for (let cIdx = 0; cIdx < chunks.length; cIdx++) {
     const ch = chunks[cIdx];
@@ -212,6 +264,11 @@ function applyChunksToText(originalText, chunks, fileLabel) {
     const newSeq = ch.lines.filter((x) => x.op === ' ' || x.op === '+').map((x) => x.text);
     added += ch.lines.filter((x) => x.op === '+').length;
     removed += ch.lines.filter((x) => x.op === '-').length;
+    // Hunt 53: a unified hunk says where it belongs (`@@ -a,b`). For `-a,0` (git diff -U0) the new lines go
+    // after old line a; otherwise old line a is the first line of the hunk. Before, the numbers were ignored:
+    // a zero-context hunk landed at the cursor (the top of the file for the first hunk) and a hunk whose
+    // context repeats elsewhere matched the first copy after the cursor.
+    const stated = Number.isInteger(ch.oldStart) && ch.oldStart >= 0;
 
     let searchStart = cursor;
     if (ch.contextHint) {
@@ -223,14 +280,18 @@ function applyChunksToText(originalText, chunks, fileLabel) {
     }
 
     if (!oldSeq.length) {
-      const insertAt = ch.eof ? lines.length : cursor;
+      let insertAt = ch.eof ? lines.length : cursor;
+      if (stated && !ch.eof) insertAt = Math.max(0, Math.min(lines.length, ch.oldStart + delta));
       lines.splice(insertAt, 0, ...newSeq);
       crs.splice(insertAt, 0, ...newSeq.map(() => newCr));
       cursor = insertAt + newSeq.length;
+      delta += newSeq.length;
       continue;
     }
 
-    const pos = seekSequence(lines, oldSeq, searchStart);
+    let pos = -1;
+    if (stated) pos = seekNear(lines, oldSeq, ch.oldStart - 1 + delta, POSITION_FUZZ);
+    if (pos < 0) pos = seekSequence(lines, oldSeq, searchStart);
     if (pos < 0) {
       return {
         ok: false,
@@ -249,6 +310,7 @@ function applyChunksToText(originalText, chunks, fileLabel) {
     lines.splice(pos, oldSeq.length, ...repLines);
     crs.splice(pos, oldSeq.length, ...repCrs);
     cursor = pos + repLines.length;
+    delta += repLines.length - oldSeq.length;
   }
 
   const last = lines.length - 1;
@@ -329,7 +391,7 @@ function applyPatchToWorkspace({
       if (existsNow(absPath)) {
         return { ok: false, error: `Add failed: ${absPath} already exists. Use Update File to change it.` };
       }
-      ops.push({ type: 'add', absPath, relPath: h.path, content: h.content, added: h.content.split('\n').length, removed: 0 });
+      ops.push({ type: 'add', absPath, relPath: h.path, content: h.content, added: h.content === '' ? 0 : h.content.replace(/\n$/, '').split('\n').length, removed: 0 });
       overlay.set(srcKey, { exists: true, content: h.content });
     } else if (h.type === 'delete') {
       if (!existsNow(absPath)) {

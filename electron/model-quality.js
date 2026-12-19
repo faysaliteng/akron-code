@@ -45,6 +45,45 @@ function save(data, file = storeFile()) {
   fs.renameSync(tmp, file);
 }
 
+// Hunt 53: every read-modify-write of the store runs under a short lock file (exclusive create holding
+// the writer's pid, as electron/secretstore.js and project-trust.js do), so two windows or processes
+// recording at the same moment never lose each other's events to a stale copy. A lock whose owner is
+// gone, or older than `staleMs`, is taken over; where no lock can be made (read-only folder) or the
+// wait runs out, the work goes on unlocked, as before (the write itself stays atomic).
+// Generic on purpose: media-gen.js uses it for the media library index.
+function sleepSync(ms) { try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); } catch (_) {} }
+function pidAlive(pid) {
+  if (!pid || pid === process.pid) return pid === process.pid;
+  try { process.kill(pid, 0); return true; } catch (e) { return Boolean(e && e.code === 'EPERM'); }
+}
+function withFileLock(file, fn, { waitMs = 3000, staleMs = 10000 } = {}) {
+  const lock = `${file}.lock`;
+  try { fs.mkdirSync(path.dirname(lock), { recursive: true, mode: 0o700 }); } catch (_) {}
+  const deadline = Date.now() + waitMs;
+  let held = false;
+  for (let i = 0; !held; i++) {
+    try { fs.writeFileSync(lock, String(process.pid), { flag: 'wx', mode: 0o600 }); held = true; break; } catch (e) {
+      if (!e || e.code !== 'EEXIST') break;
+    }
+    try {
+      const st = fs.statSync(lock);
+      let pid = 0;
+      try { pid = Number(String(fs.readFileSync(lock, 'utf8')).trim()) || 0; } catch (_) {}
+      if ((pid && !pidAlive(pid)) || Date.now() - st.mtimeMs > staleMs) {
+        // moved aside in one rename, so two waiters never both think they cleared it
+        const aside = `${lock}.stale-${process.pid}-${Date.now()}`;
+        try { fs.renameSync(lock, aside); fs.unlinkSync(aside); } catch (_) {}
+        continue;
+      }
+    } catch (e) { if (e && e.code === 'ENOENT') continue; }
+    if (Date.now() >= deadline) break;
+    sleepSync(Math.min(50, 5 + i * 2));
+  }
+  try { return fn(); } finally {
+    if (held) { try { if (String(fs.readFileSync(lock, 'utf8')).trim() === String(process.pid)) fs.unlinkSync(lock); } catch (_) {} }
+  }
+}
+
 /** Decay one counter set from its timestamp to `now` (pure). */
 function decayed(counts, at, now, halfLifeDays = HALF_LIFE_DAYS) {
   const f = Math.pow(0.5, Math.max(0, now - (Number(at) || now)) / (halfLifeDays * 86400000));
@@ -80,10 +119,12 @@ function bump(data, model, role, event, n, now) {
 
 function record(model, role, event, n = 1, { now = Date.now(), file = storeFile() } = {}) {
   try {
-    const data = load(file);
-    if (!bump(data, model, role, event, n, now)) return false;
-    save(data, file);
-    return true;
+    return withFileLock(file, () => {
+      const data = load(file);
+      if (!bump(data, model, role, event, n, now)) return false;
+      save(data, file);
+      return true;
+    });
   } catch (_) { return false; }
 }
 
@@ -92,13 +133,15 @@ const MAX_TURNS = 1000;
 function noteTurn(convId, turnId, model, role = 'coder', { now = Date.now(), file = storeFile() } = {}) {
   try {
     if (!convId || !turnId || !modelKey(model)) return false;
-    const data = load(file);
-    data.turns = data.turns && typeof data.turns === 'object' ? data.turns : {};
-    data.turns[`${convId}|${turnId}`] = { model: modelKey(model), role: ROLES.has(role) ? role : 'coder', at: now };
-    const keys = Object.keys(data.turns);
-    if (keys.length > MAX_TURNS) keys.sort((a, b) => data.turns[a].at - data.turns[b].at).slice(0, keys.length - MAX_TURNS).forEach((k) => { delete data.turns[k]; });
-    save(data, file);
-    return true;
+    return withFileLock(file, () => {
+      const data = load(file);
+      data.turns = data.turns && typeof data.turns === 'object' ? data.turns : {};
+      data.turns[`${convId}|${turnId}`] = { model: modelKey(model), role: ROLES.has(role) ? role : 'coder', at: now };
+      const keys = Object.keys(data.turns);
+      if (keys.length > MAX_TURNS) keys.sort((a, b) => data.turns[a].at - data.turns[b].at).slice(0, keys.length - MAX_TURNS).forEach((k) => { delete data.turns[k]; });
+      save(data, file);
+      return true;
+    });
   } catch (_) { return false; }
 }
 
@@ -112,17 +155,19 @@ function recordRewind(convId, checkpointId, checkpoints, { now = Date.now(), fil
     const all = Array.isArray(checkpoints) ? checkpoints : [];
     const idx = all.findIndex((c) => c && (c.id === checkpointId || path.basename(String(c.dir || '')) === checkpointId));
     if (idx < 0) return 0;
-    const data = load(file);
-    const turns = data.turns && typeof data.turns === 'object' ? data.turns : {};
-    let n = 0;
-    for (const cp of all.slice(idx)) {
-      if (!cp || !(cp.files || []).length) continue;
-      const t = turns[`${convId}|${cp.turn || cp.id}`] || turns[`${convId}|${cp.id}`];
-      if (!t || t.reverted) continue;
-      if (bump(data, t.model, t.role, 'revert', 1, now)) { t.reverted = true; n += 1; }
-    }
-    if (n) save(data, file);
-    return n;
+    return withFileLock(file, () => {
+      const data = load(file);
+      const turns = data.turns && typeof data.turns === 'object' ? data.turns : {};
+      let n = 0;
+      for (const cp of all.slice(idx)) {
+        if (!cp || !(cp.files || []).length) continue;
+        const t = turns[`${convId}|${cp.turn || cp.id}`] || turns[`${convId}|${cp.id}`];
+        if (!t || t.reverted) continue;
+        if (bump(data, t.model, t.role, 'revert', 1, now)) { t.reverted = true; n += 1; }
+      }
+      if (n) save(data, file);
+      return n;
+    });
   } catch (_) { return 0; }
 }
 
@@ -177,4 +222,4 @@ function snapshot(file = storeFile()) {
   return { adjustment: (model, role = null, now = Date.now()) => adjustment(model, role, { data, now }) };
 }
 
-module.exports = { noteTurn, recordRewind, record, stats, score, adjustment, snapshot, modelKey, decayed, storeFile, HALF_LIFE_DAYS, WEIGHT, MIN_EVIDENCE };
+module.exports = { noteTurn, recordRewind, record, stats, score, adjustment, snapshot, modelKey, decayed, storeFile, withFileLock, HALF_LIFE_DAYS, WEIGHT, MIN_EVIDENCE };

@@ -13,6 +13,11 @@ import { fileURLToPath } from 'node:url';
 
 const AI_TIMEOUT = 240000;
 const autobot = (ctx, ...p) => path.join(ctx.home, '.autobot', ...p);
+// The website (account server, its dev/test-account.env) lives outside this repository: in the folder named
+// by AKRON_WEBSITE, else ../akron-website next to this one.
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+export const websiteRoot = () => path.resolve(process.env.AKRON_WEBSITE || path.join(REPO_ROOT, '..', 'akron-website'));
+export const testAccountFile = () => process.env.AKRON_E2E_ACCOUNT_FILE || path.join(websiteRoot(), 'website', 'app', 'dev', 'test-account.env');
 const readJson = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (_) { return null; } };
 const digits = (s) => String(s).replace(/[^\d]/g, '');
 
@@ -42,8 +47,9 @@ export const scenarios = [
   },
   {
     // Release builds open on the Akron sign-in screen. The robot never uses a real account:
-    // it relaunches the app against the local account server (website/app `dev:mem` with
-    // dev/test-account.env) and signs in like a person, through the screen.
+    // it relaunches the app against the local account server (the website's `website/app` `dev:mem`
+    // with dev/test-account.env, see websiteRoot) and signs in like a person, through the screen.
+    // Without that folder on this machine the scenario is skipped with the reason, not failed.
     name: 'sign-in',
     title: 'Sign-in screen gates the app; signing in opens the Agent view',
     async run(ctx) {
@@ -52,7 +58,8 @@ export const scenarios = [
       await ctx.waitFor('sign-in screen or Agent view', () => onGate() || agentView(), { timeout: 30000 });
       if (!onGate()) return ctx.step('already signed in', async () => 'Agent view is open');
       const api = process.env.AKRON_E2E_ACCOUNT_API || 'http://127.0.0.1:8787';
-      const credFile = process.env.AKRON_E2E_ACCOUNT_FILE || path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'website', 'app', 'dev', 'test-account.env');
+      const credFile = testAccountFile();
+      if (!fs.existsSync(credFile)) return ctx.step('skipped', async () => `no test account file: the website folder is not on this machine (set AKRON_WEBSITE or AKRON_E2E_ACCOUNT_FILE); looked for ${credFile}`);
       const cred = Object.fromEntries(fs.readFileSync(credFile, 'utf8').split('\n').filter((l) => l.includes('=')).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
       await ctx.step('the app does nothing else while signed out', async () => {
         if (agentView()) throw new Error('Agent view reachable without signing in');
@@ -60,7 +67,7 @@ export const scenarios = [
       });
       await ctx.step('relaunch against the local account server', async () => {
         const ok = await fetch(api + '/healthz').then((r) => r.ok).catch(() => false);
-        if (!ok) throw new Error(`local account server not running at ${api} (cd website/app && node --env-file=dev/test-account.env dev/mem-server.mjs)`);
+        if (!ok) throw new Error(`local account server not running at ${api} (cd ${path.join(websiteRoot(), 'website', 'app')} && node --env-file=dev/test-account.env dev/mem-server.mjs)`);
         ctx.quitApp();
         await ctx.waitFor('the app to quit', () => ctx.windows().length === 0, { timeout: 20000 });
         await ctx.sleep(1500);

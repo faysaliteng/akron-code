@@ -21,7 +21,16 @@ const keepHome = process.env.AKRON_TEST_KEEP_HOME === '1';
 // The environment itself is built in test/helpers/sealed-env.js, which test/helpers/seal-home.js also
 // uses when a single test file is run directly (node --test test/x.test.js).
 const { sealedEnv } = require('../test/helpers/sealed-env');
-const testEnv = () => sealedEnv(process.env, { root, realHome, keepHome });
+// Hunt 53: the marker file proves to test/helpers/seal-home.js that this runner sealed the home; AKRON_TEST=1 alone
+// (which a shell can export by accident) no longer makes a directly run test trust the real ~/.autobot.
+const MARKER = 'akron-test-sealed.json';
+const testEnv = () => {
+  const env = sealedEnv(process.env, { root, realHome, keepHome });
+  const marker = path.join(root, MARKER);
+  fs.writeFileSync(marker, JSON.stringify({ sealedAt: new Date().toISOString(), pid: process.pid, root, keepHome, by: 'run-tests' }), { mode: 0o600 });
+  env.AKRON_TEST_SEAL = marker;
+  return env;
+};
 
 const files = process.argv.slice(2).length
   ? process.argv.slice(2)

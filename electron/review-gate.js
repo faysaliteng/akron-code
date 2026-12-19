@@ -60,13 +60,15 @@ function diffFor(cwd, files) {
       } catch (_) {}
     }
   }
-  return fitChunks(chunks);
+  // Hunt 53: the diff goes to a second model; keys, tokens and passwords in it are masked first.
+  return require('./secret-scrub').scrubSecrets(fitChunks(chunks));
 }
 
 function reviewMessages(diff, goal = '') {
+  const { scrubSecrets } = require('./secret-scrub');
   return [
     { role: 'system', content: 'You are a strict senior code reviewer. Report ONLY real defects in the diff: crashes, wrong logic, security holes, data loss, broken API contracts, missing error handling that will fail in normal use. No style, naming or preference comments. If unsure, leave it out. Answer with JSON only: {"issues":[{"file":"…","line":0,"severity":"high"|"medium","problem":"…","fix":"…"}]} — or {"issues":[]} when the change is correct.' },
-    { role: 'user', content: `${goal ? `The user asked: ${String(goal).slice(0, 600)}\n\n` : ''}Review this change:\n\n${diff}` },
+    { role: 'user', content: `${goal ? `The user asked: ${scrubSecrets(String(goal).slice(0, 600))}\n\n` : ''}Review this change:\n\n${scrubSecrets(diff)}` },
   ];
 }
 

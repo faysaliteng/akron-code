@@ -15,13 +15,35 @@ const NOTES_TAIL = 3000;
 
 function contextDir(cwd) { return cwd ? path.join(String(cwd), '.akron', 'context') : ''; }
 
-function readCapped(file, cap, tail = false) {
+// Hunt 53: the same link and size rules as every other project file (project-memory.js). A cloned repo's
+// `.akron/context/notes.md -> ~/.ssh/id_rsa` (or any link out of the project) is never read into the prompt,
+// and a 10 MB file is never slurped whole: only the bytes that can show are read (the start of preferences,
+// the end of notes), 4 bytes per character at most.
+function readCapped(file, cap, tail = false, root = '') {
+  let fd = null;
   try {
-    const t = fs.readFileSync(file, 'utf8').trim();
+    const cc = require('./claudeconfig');
+    if (!cc.projectFileAllowed(file, root)) return '';
+    fd = fs.openSync(file, 'r');
+    const st = fs.fstatSync(fd);
+    if (!st.isFile()) return '';
+    const want = Math.min(st.size, cap * 4 + 16);
+    const pos = tail ? st.size - want : 0;
+    const buf = Buffer.alloc(want);
+    let got = 0;
+    while (got < want) {
+      const n = fs.readSync(fd, buf, got, want - got, pos + got);
+      if (n <= 0) break;
+      got += n;
+    }
+    // A cut in the middle of a UTF-8 character leaves U+FFFD at the cut edge: drop it.
+    const t = buf.subarray(0, got).toString('utf8').replace(tail ? /^\uFFFD+/ : /\uFFFD+$/, '').trim();
     if (!t) return '';
-    if (t.length <= cap) return t;
+    if (t.length <= cap && st.size <= want) return t;
     return tail ? '…' + t.slice(-cap) : t.slice(0, cap) + '\n…';
-  } catch (_) { return ''; }
+  } catch (_) { return ''; } finally {
+    if (fd != null) { try { fs.closeSync(fd); } catch (_) {} }
+  }
 }
 
 /** The block for the main agent's prompt: the rule, then the project's preferences and notes. */
@@ -29,8 +51,8 @@ function loadProjectContext(cwd) {
   const dir = contextDir(cwd);
   const hint = 'Standing preferences for this project go in .akron/context/preferences.md: only you (the main agent) write it, short and factual, and before saving one ask the user whether it applies just this time or always. Team workers never save preferences.';
   if (!dir || !fs.existsSync(dir)) return hint;
-  const prefs = readCapped(path.join(dir, 'preferences.md'), PREFS_CAP);
-  const notes = readCapped(path.join(dir, 'notes.md'), NOTES_TAIL, true);
+  const prefs = readCapped(path.join(dir, 'preferences.md'), PREFS_CAP, false, cwd);
+  const notes = readCapped(path.join(dir, 'notes.md'), NOTES_TAIL, true, cwd);
   let docs = [];
   try { docs = fs.readdirSync(path.join(dir, 'docs')).filter((n) => /\.md$/i.test(n)).slice(0, 30); } catch (_) {}
   return [

@@ -2,6 +2,7 @@
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
+const { StringDecoder } = require('string_decoder');
 
 const IGNORE_DIRS = new Set(['.git', 'node_modules', 'dist', 'release', 'build', '__pycache__', '.venv']);
 
@@ -89,6 +90,25 @@ function fileAllowed(opts, file) {
   try { return opts.allowFile(file) === true; } catch (_) { return false; }
 }
 
+/** Character index of UTF-8 byte offset `byteOffset` in `text` (clamped to the text). */
+function byteOffsetToCharIndex(text, byteOffset) {
+  const s = String(text || '');
+  const off = Math.max(0, Number(byteOffset) || 0);
+  if (off === 0) return 0;
+  if (Buffer.byteLength(s, 'utf8') <= off) return s.length;
+  // Walk code points until their byte length reaches the offset (a lone surrogate counts as 3 bytes, like Buffer).
+  let bytes = 0;
+  let i = 0;
+  while (i < s.length && bytes < off) {
+    const cp = s.codePointAt(i);
+    const len = cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4;
+    if (bytes + len > off) break;
+    bytes += len;
+    i += cp >= 0x10000 ? 2 : 1;
+  }
+  return i;
+}
+
 function searchWithRipgrep(rgBin, opts) {
   const { cwd, query, isRegex, caseSensitive, includeGlob, excludeGlob, maxResults = 500 } = opts;
   return new Promise((resolve, reject) => {
@@ -106,10 +126,13 @@ function searchWithRipgrep(rgBin, opts) {
     let truncated = false;
     let buf = '';
     let errText = '';
+    // Streaming decoders: ripgrep's chunks split multibyte characters (in paths and lines) at any byte.
+    const outDecoder = new StringDecoder('utf8');
+    const errDecoder = new StringDecoder('utf8');
 
     child.stdout.on('data', (chunk) => {
       if (truncated) return; // killed already: later chunks must not push past maxResults
-      buf += chunk.toString('utf8');
+      buf += Buffer.isBuffer(chunk) ? outDecoder.write(chunk) : String(chunk);
       let nl;
       while ((nl = buf.indexOf('\n')) !== -1) {
         const line = buf.slice(0, nl).trim();
@@ -123,8 +146,10 @@ function searchWithRipgrep(rgBin, opts) {
           if (!fileAllowed(opts, path.resolve(cwd, rel))) continue;
           const ln = Number(d.line_number) || 1;
           const sub = Array.isArray(d.submatches) && d.submatches[0];
-          const col = sub ? (Number(sub.start) || 0) + 1 : 1;
-          const text = String((d.lines && d.lines.text) || '').replace(/\r?\n$/, '').slice(0, 300);
+          const fullText = String((d.lines && d.lines.text) || '');
+          // submatches[].start is a UTF-8 byte offset into the line; the editor wants a character column.
+          const col = sub ? byteOffsetToCharIndex(fullText, Number(sub.start) || 0) + 1 : 1;
+          const text = fullText.replace(/\r?\n$/, '').slice(0, 300);
           matches.push({
             file: path.resolve(cwd, rel),
             relPath: rel,
@@ -140,7 +165,7 @@ function searchWithRipgrep(rgBin, opts) {
         }
       }
     });
-    child.stderr.on('data', (d) => { errText += d.toString('utf8'); });
+    child.stderr.on('data', (d) => { errText += Buffer.isBuffer(d) ? errDecoder.write(d) : String(d); });
     child.on('error', reject);
     child.on('close', (code) => {
       if (code > 1 && !matches.length && errText) {
@@ -309,4 +334,4 @@ async function replaceInWorkspace(opts = {}) {
   return { ok: true, filesChanged, replacements, skipped };
 }
 
-module.exports = { resolveRipgrep, searchWorkspace, replaceInWorkspace, buildRegex, globToRegExp, excludedBy };
+module.exports = { resolveRipgrep, searchWorkspace, replaceInWorkspace, buildRegex, globToRegExp, excludedBy, byteOffsetToCharIndex, _internal: { searchWithRipgrep } };

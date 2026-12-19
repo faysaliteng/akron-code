@@ -240,12 +240,16 @@ function buildDuetBundle({ cwd, convId, target = null, diffFiles = null, maxFile
     chars += block.length;
   }
 
+  // Hunt 53: everything here leaves the machine for the second-opinion model (the chat export
+  // already masked secrets; this path did not): keys, tokens and passwords in the diff, in the
+  // changed files' text, in caller lines and in the project guidelines are masked first.
+  const { scrubSecrets } = require('./secret-scrub');
   return {
     files: list,
-    diffText: parts.join('\n'),
-    guidelinesText,
-    callerText: extraCtx.callerText,
-    fileContextText: extraCtx.fileContextText,
+    diffText: scrubSecrets(parts.join('\n')),
+    guidelinesText: scrubSecrets(guidelinesText),
+    callerText: scrubSecrets(extraCtx.callerText),
+    fileContextText: scrubSecrets(extraCtx.fileContextText),
     guidelinesIncluded: !!guidelinesText,
     callersCount: extraCtx.callersCount,
     fileContextsCount: extraCtx.fileContextsCount,
@@ -256,9 +260,12 @@ function buildDuetBundle({ cwd, convId, target = null, diffFiles = null, maxFile
   };
 }
 
+// Hunt 53: a reply that is not JSON (a refusal, a limit notice, an empty answer) used to come back as
+// {findings: []} and the run ended "Verified 0 issues". It is now marked `unanswered`, with the head
+// of the raw text, and runDuetReview reports it instead of a clean bill.
 function parseJsonResponse(raw) {
   const txt = String(raw || '').trim();
-  if (!txt) return {};
+  if (!txt) return { unanswered: true, raw: '' };
   const fence = /```(?:json)?\s*([\s\S]*?)```/i.exec(txt);
   const candidate = fence ? fence[1].trim() : txt;
   try {
@@ -272,7 +279,13 @@ function parseJsonResponse(raw) {
       } catch (_) {}
     }
   }
-  return { summary: txt.slice(0, 500), findings: [] };
+  return { unanswered: true, raw: txt.slice(0, 300) };
+}
+
+/** Why a pass gave no usable answer, for the summary and the log. */
+function unansweredReason(who, json) {
+  const head = json && json.raw ? String(json.raw).replace(/\s+/g, ' ').trim() : '';
+  return `${who} did not answer${head ? ` (reply began: "${head.slice(0, 160)}")` : ' (empty reply)'}`;
 }
 
 function normalizeFinding(raw, idx, passTag) {
@@ -389,6 +402,27 @@ async function runDuetReview({
   });
   passesRun++;
   const p1Json = parseJsonResponse(p1Res && p1Res.content);
+  const warnings = [];
+  if (p1Json.unanswered || !Array.isArray(p1Json.findings)) {
+    // Not a review: the reviewer refused, hit a limit or answered prose. Never "0 issues".
+    const reason = unansweredReason('reviewer', p1Json.unanswered ? p1Json : { raw: JSON.stringify(p1Json) });
+    return {
+      ok: false,
+      error: 'reviewer did not answer',
+      empty: false,
+      primaryLabel,
+      reviewerLabel,
+      differentFamily: pick.differentFamily,
+      sameModelFallback: pick.sameModelFallback,
+      adversarial: !!adversarial,
+      passesRun,
+      summary: `Review not done: the ${reason}.`,
+      findings: [],
+      openQuestions: [],
+      bundleMeta: { fileCount: bundle.fileCount, added: bundle.added, removed: bundle.removed, truncated: bundle.truncated },
+      durationMs: Date.now() - startedAt,
+    };
+  }
   const pass1Findings = (Array.isArray(p1Json.findings) ? p1Json.findings : [])
     .map((f, i) => normalizeFinding(f, i, 'p1'))
     .filter(Boolean);
@@ -415,6 +449,7 @@ async function runDuetReview({
     });
     passesRun++;
     const p2Json = parseJsonResponse(p2Res && p2Res.content);
+    if (p2Json.unanswered || !Array.isArray(p2Json.findings)) warnings.push(unansweredReason('adversarial reviewer', p2Json.unanswered ? p2Json : { raw: JSON.stringify(p2Json) }));
     pass2Findings = (Array.isArray(p2Json.findings) ? p2Json.findings : [])
       .map((f, i) => normalizeFinding(f, i, 'adv'))
       .filter(Boolean);
@@ -447,7 +482,9 @@ async function runDuetReview({
       JSON.stringify(candidates, null, 2),
       '',
       'DIFF BUNDLE:',
-      bundle.diffText.slice(0, 32000),
+      // Hunt 53: the same span the reviewer saw (it was cut to 32000 of 55000 chars, so a finding
+      // past the cut could never be verified and silently became an "open question").
+      bundle.diffText,
     ].join('\n');
 
     const p3Res = await invokeChat({
@@ -457,6 +494,7 @@ async function runDuetReview({
     });
     passesRun++;
     const p3Json = parseJsonResponse(p3Res && p3Res.content);
+    if (p3Json.unanswered || !Array.isArray(p3Json.verified)) warnings.push(unansweredReason('verifier', p3Json.unanswered ? p3Json : { raw: JSON.stringify(p3Json) }) + '; the candidates below are unverified');
     if (p3Json.summary) finalSummary = String(p3Json.summary).trim();
 
     const byId = new Map();
@@ -504,7 +542,8 @@ async function runDuetReview({
     // [falsify]: the blind findings as one message back to the writer (blind-tester.js).
     falsify: (blindResult && blindResult.falsify) || '',
     passesRun,
-    summary: finalSummary || `Verified ${findings.length} actionable issue(s) and ${openQuestions.length} open question(s).`,
+    summary: (finalSummary || `Verified ${findings.length} actionable issue(s) and ${openQuestions.length} open question(s).`) + (warnings.length ? ` Note: ${warnings.join('; ')}.` : ''),
+    warnings,
     findings,
     openQuestions,
     bundleMeta: {

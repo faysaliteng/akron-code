@@ -3,18 +3,44 @@ import { saveConvsJSON } from '../utils/appHelpers.jsx';
 import { convSignature, changedConvs } from '../utils/convStore.js';
 import { useCrossWindowConvSync } from './useCrossWindowConvSync.js';
 
+/**
+ * Hunt 53 item 5: the live state a re-attached run starts from. The main process keeps no replay
+ * buffer of a run, but the crash snapshot (usePersistLiveRuns, written every second and on
+ * unload) holds the text and tool cards so far; a reload mid-turn used to restart the run empty,
+ * so the earlier text and cards were lost and later toolResult events matched nothing. Pure.
+ */
+export function seedLiveFromSnapshot(snap, runId) {
+  const empty = { content: '', tools: [], model: '', segments: [] };
+  if (!snap || !runId || snap.runId !== runId || !snap.live || typeof snap.live !== 'object') return empty;
+  const l = snap.live;
+  const content = String(l.content || '');
+  const tools = (Array.isArray(l.tools) ? l.tools : []).filter((t) => t && t.id).map((t) => ({ ...t }));
+  const segments = [];
+  // The snapshot keeps no interleaving: the cards come first, then the text, which the next
+  // delta extends (the live view draws a run without segments the same way).
+  if (tools.length) segments.push({ type: 'tools', ids: tools.map((t) => t.id) });
+  if (content) segments.push({ type: 'text', text: content });
+  return { content, tools, model: String(l.model || ''), segments };
+}
+
 // A window reload (Cmd+R, View > Reload) wipes the renderer's run state while
 // the main process keeps working; without this the reply was dropped and the
-// queue started a second run on the same chat. Re-attach to runs still going.
+// queue started a second run on the same chat. Re-attach to runs still going,
+// seeded with what the snapshot holds of the reply so far (item 5).
 export function useReattachRuns({ startSessionRun, runsByConvRef }) {
   useEffect(() => {
-    if (!window.autobot || typeof window.autobot.activeRuns !== 'function') return;
-    window.autobot.activeRuns().then((list) => {
+    const api = window.autobot;
+    if (!api || typeof api.activeRuns !== 'function') return;
+    const snapshots = typeof api.liveRunsList === 'function'
+      ? Promise.resolve().then(() => api.liveRunsList()).catch(() => readLiveRuns())
+      : Promise.resolve(readLiveRuns());
+    Promise.all([api.activeRuns(), snapshots]).then(([list, saved]) => {
+      const snaps = saved && typeof saved === 'object' ? saved : {};
       for (const r of Array.isArray(list) ? list : []) {
         if (!r || !r.runId || !r.convId) continue;
         const cur = runsByConvRef.current && runsByConvRef.current[r.convId];
         if (cur && cur.runId === r.runId) continue;
-        startSessionRun(r.convId, r.runId, { content: '', tools: [], model: '' });
+        startSessionRun(r.convId, r.runId, seedLiveFromSnapshot(snaps[r.convId], r.runId));
       }
     }).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per window load

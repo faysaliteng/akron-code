@@ -2,7 +2,11 @@
 const fs = require('fs');
 const path = require('path');
 
-const DEFAULT_IGNORE_DIRS = new Set(['.git', 'node_modules', 'dist', 'release', 'build', '.next', '.turbo', '__pycache__', '.venv']);
+// Tree ignore rules, the same as the watcher's below: tooling folders (.git, node_modules, __pycache__, .venv, .turbo) at
+// any depth; the build output names (dist, release, build, .next) only at the project root, so scripts/release/ or
+// src/build/ (source folders the code index also keeps) still show in the tree.
+const DEFAULT_IGNORE_DIRS = new Set(['.git', 'node_modules', '__pycache__', '.venv', '.turbo']);
+const DEFAULT_IGNORE_ROOT_DIRS = new Set(['dist', 'release', 'build', '.next']);
 const DEFAULT_IGNORE_FILES = new Set(['.DS_Store', 'Thumbs.db']);
 
 // Watcher noise filter. node_modules, .git and __pycache__ are ignored at any depth; the build output
@@ -77,6 +81,7 @@ function parseGitignore(cwd) {
 function isIgnored(name, relPath, rules) {
   if (DEFAULT_IGNORE_FILES.has(name) || DEFAULT_IGNORE_DIRS.has(name)) return true;
   const relSlash = relPath.replace(/\\/g, '/');
+  if (DEFAULT_IGNORE_ROOT_DIRS.has(name) && !relSlash.includes('/')) return true;
   for (const r of rules) {
     if (r.hasSlash) {
       if (r.re.test(relSlash)) return true;
@@ -594,7 +599,7 @@ function watchWorkspace(cwd, onChange, ownerId) {
     if (process.platform === 'linux') {
       try {
         for (const ent of fs.readdirSync(root, { withFileTypes: true })) {
-          if (ent.isDirectory() && !DEFAULT_IGNORE_DIRS.has(ent.name)) {
+          if (ent.isDirectory() && !DEFAULT_IGNORE_DIRS.has(ent.name) && !DEFAULT_IGNORE_ROOT_DIRS.has(ent.name)) {
             attachBootstrap(path.join(root, ent.name), ent.name);
           }
         }

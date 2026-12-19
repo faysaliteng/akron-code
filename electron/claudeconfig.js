@@ -349,11 +349,29 @@ function deepMerge(base, over) {
   return out;
 }
 
-function settingsFiles(cwd) {
-  const files = [
+// The settings only the user wrote (~/.claude and ~/.autobot), never a repo's .claude/settings.json.
+function userSettingsFiles() {
+  return [
     path.join(CONFIG_DIR, 'settings.json'),
     path.join(AUTOBOT_DIR, 'settings.json'),
   ];
+}
+
+// Hunt 53: what a cloned repo may not choose for the user (its output style) is read from here only.
+function loadUserSettings() {
+  let merged = {};
+  const sources = [];
+  for (const file of userSettingsFiles()) {
+    const data = safeJSON(file);
+    if (!data) continue;
+    merged = deepMerge(merged, data);
+    sources.push(file);
+  }
+  return { settings: merged, sources };
+}
+
+function settingsFiles(cwd) {
+  const files = userSettingsFiles();
   if (cwd) {
     files.push(path.join(cwd, '.claude', 'settings.json'));
     files.push(path.join(cwd, '.claude', 'settings.local.json'));
@@ -515,7 +533,9 @@ module.exports = {
   safeJSON,
   parseFrontmatter,
   loadSettings,
+  loadUserSettings,
   settingsFiles,
+  userSettingsFiles,
   deepMerge,
   listMarkdown,
   listDirs,

@@ -411,10 +411,30 @@ function assertArchiveLimits(count, totalBytes) {
   if (totalBytes > MAX_ARCHIVE_BYTES) throw new Error(`Archive too large: more than ${MAX_ARCHIVE_BYTES / 1048576} MB uncompressed`);
 }
 
+// Hunt 53: assertSafeArchiveEntryPath compares names only. A link already inside the destination (`out/docs ->
+// ~/Documents`, or a file link) would carry writeFileSync outside, so every entry's nearest existing parent is
+// compared with links resolved too, and an entry that lands on an existing link is refused.
+function assertEntryRealInside(target, realDest, entryName) {
+  let probe = target;
+  let real = null;
+  for (;;) {
+    try { real = fs.realpathSync(probe); break; } catch (_) {}
+    const up = path.dirname(probe);
+    if (up === probe) break;
+    probe = up;
+  }
+  const realTarget = real ? path.join(real, path.relative(probe, target)) : target;
+  if (realTarget !== realDest && !realTarget.startsWith(realDest + path.sep)) {
+    throw new Error(`Blocked archive entry through a link leading outside the destination: ${entryName}`);
+  }
+  try { if (fs.lstatSync(target).isSymbolicLink()) throw new Error(`Blocked archive entry onto a link: ${entryName}`); } catch (e) { if (e && e.code !== 'ENOENT') throw e; }
+}
+
 function extractArchive(archivePath, destDir) {
   const absArchive = path.resolve(archivePath);
   const absDest = path.resolve(destDir);
   fs.mkdirSync(absDest, { recursive: true });
+  const realDest = fs.realpathSync(absDest);
   const extracted = [];
   if (/\.(tar\.gz|tgz)$/i.test(absArchive)) {
     const tarBuf = gunzipLimited(fs.readFileSync(absArchive));
@@ -422,6 +442,7 @@ function extractArchive(archivePath, destDir) {
     assertArchiveLimits(tarEntries.length, tarBuf.length);
     for (const ent of tarEntries) {
       const target = assertSafeArchiveEntryPath(ent.path, absDest);
+      assertEntryRealInside(target, realDest, ent.path);
       if (ent.isDirectory) {
         fs.mkdirSync(target, { recursive: true });
       } else {
@@ -439,6 +460,7 @@ function extractArchive(archivePath, destDir) {
   assertArchiveLimits(zipEntries.length, zipTotal); // header sizes checked before any getData()
   for (const ent of zipEntries) {
     const target = assertSafeArchiveEntryPath(ent.entryName, absDest);
+    assertEntryRealInside(target, realDest, ent.entryName);
     if (ent.isDirectory) {
       fs.mkdirSync(target, { recursive: true });
     } else {

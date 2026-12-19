@@ -20,11 +20,30 @@
 
 const state = new Map(); // key -> { until, strikes, deadUntil, deadWhy, inflight, waiters: [] }
 
+const normBase = (b) => String(b || '').replace(/\/+$/, '').replace('://localhost', '://127.0.0.1');
+// The credential's tail, the same way billingKeyOf names it. Hunt 53: without it two keys on the same
+// gateway and model shared one cooldown, so a 429 on key A cooled key B and ok() on B cleared A's strikes.
+const credTail = (p) => (p && p.apiKey ? String(p.apiKey).slice(-8) : '');
+
 function keyOf(p) {
   if (!p) return '';
   if (p.gateKey) return String(p.gateKey);
   if (p.oauthProvider) return 'oauth|' + p.oauthProvider + '|' + String(p.model || '');
-  return String(p.baseURL || '').replace(/\/+$/, '').replace('://localhost', '://127.0.0.1') + '|' + String(p.model || '');
+  const tail = credTail(p);
+  return normBase(p.baseURL) + '|' + String(p.model || '') + (tail ? '|' + tail : '');
+}
+
+// The row key a `bill|…` key (billingKeyOf) stands for, for one model: the limit ledger restores a
+// family-scope entry through this so it re-arms the key the gate really consults.
+function gateKeyForBilling(billKey, model) {
+  const k = String(billKey || '');
+  if (!/^bill\|/.test(k)) return '';
+  const rest = k.slice(5);
+  const m = String(model || '');
+  if (!rest.includes('://')) return 'oauth|' + rest + '|' + m;
+  const cut = rest.lastIndexOf('|');
+  if (cut < 0) return rest + '|' + m;
+  return rest.slice(0, cut) + '|' + m + '|' + rest.slice(cut + 1);
 }
 
 // Some subscriptions meter usage per ACCOUNT, not per model: Google's
@@ -85,8 +104,8 @@ function billingKeyOf(p) {
   if (!p || p.gateKey) return '';
   const op = String(p.oauthProvider || '');
   if (op) return 'bill|' + op;
-  const base = String(p.baseURL || '').replace(/\/+$/, '').replace('://localhost', '://127.0.0.1');
-  return base && p.apiKey ? 'bill|' + base + '|' + String(p.apiKey).slice(-8) : '';
+  const base = normBase(p.baseURL);
+  return base && p.apiKey ? 'bill|' + base + '|' + credTail(p) : '';
 }
 function billingSlot(p) {
   const k = billingKeyOf(p);
@@ -173,6 +192,12 @@ function markAccountDead(p, why, ms) {
 // The same mark by billing key alone, for the limit ledger restoring it after a restart.
 function markBillingDead(key, why, ms) {
   if (!key || !/^bill\|/.test(String(key))) return;
+  markDeadKey(key, why, ms);
+}
+
+// Mark a row dead by its exact gate key (keyOf), for the limit ledger restoring a model-level limit.
+function markDeadKey(key, why, ms) {
+  if (!key) return;
   const x = slot(String(key));
   x.deadUntil = now() + (Number(ms) > 0 ? Number(ms) : 10 * 60000);
   x.deadWhy = String(why || '').slice(0, 200);
@@ -290,6 +315,6 @@ function snapshot() {
 function reset() { state.clear(); }
 
 module.exports = {
-  keyOf, keyFor, accountKeyOf, billingKeyOf, usable, isDead, deadReason, deadUntilOf, coolingFor, inflight, rateLimited, ok, markDead, markAccountDead, markBillingDead, capOf, hasCapacity,
+  keyOf, keyFor, gateKeyForBilling, accountKeyOf, billingKeyOf, usable, isDead, deadReason, deadUntilOf, coolingFor, inflight, rateLimited, ok, markDead, markAccountDead, markBillingDead, markDeadKey, capOf, hasCapacity,
   tryAcquire, acquire, order, soonestReset, retryHintMs, snapshot, reset,
 };

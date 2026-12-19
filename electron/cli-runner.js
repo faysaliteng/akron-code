@@ -1514,9 +1514,12 @@ function parseNdjsonEvent(ev, state, emitEvt, onDelta, onToolDelta) {
       if (parentTag) noteSubModel(state, emitEvt, parentTag.parentToolUseId, ev.message.model);
       else state.model = String(ev.message.model);
     }
+    // Hunt 53: a notice is the WHOLE reply. A message that also calls tools is an answer, so its text is
+    // never classed as a limit (unless the CLI itself marked the message synthetic).
+    const hasToolUse = ev.message.content.some((b) => b && typeof b === 'object' && b.type === 'tool_use');
     for (const block of ev.message.content) {
       if (!block || typeof block !== 'object') continue;
-      if (block.type === 'text' && typeof block.text === 'string' && block.text && !state.streamedText) {
+      if (block.type === 'text' && typeof block.text === 'string' && block.text && !state.streamedText && (synthetic || !hasToolUse)) {
         const notice = cliNotices.classify(block.text, { synthetic });
         if (notice) { noteCliNotice(state, notice, block.text); continue; }
       }
@@ -3487,18 +3490,59 @@ async function probeCliModels(provId, bin, opts = {}) {
   if (!args) return [];
   // `cursor-agent models` starts a ~600 MB Node bundle and asks the account: give it longer.
   const timeoutMs = Number(opts.timeoutMs) || (id === 'cursor' ? 20000 : 8000);
+  // Hunt 53: the probe used to call execFile(bin) directly. On Windows kimi/cursor/gemini resolve to a .cmd
+  // launcher, which execFile cannot start (EINVAL), so the picker was silently empty; and it ran without the
+  // turn's env (bundled Node on PATH, NO_OPEN_BROWSER). Same spawn helper and env as the turn path; a timeout
+  // kills the whole tree (the .cmd's cmd.exe and its node child), and the reason is kept on the result.
+  const platform = opts.platform || process.platform;
+  const spawnImpl = winSafeSpawn(typeof opts.spawnImpl === 'function' ? opts.spawnImpl : spawn, platform);
+  const env = buildCliRuntimeEnv(id, baseName, opts.provider || {});
+  const MAX_OUT = 1024 * 1024;
   return new Promise((resolve) => {
+    let child = null;
+    let timer = null;
+    let timedOut = false;
+    let settled = false;
+    let out = ''; let errOut = '';
+    const finish = (models, reason) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      const list = Array.isArray(models) ? models : [];
+      if (reason) {
+        Object.defineProperty(list, 'error', { value: reason, enumerable: false });
+        noteProbeFailure(id, reason);
+      }
+      resolve(list);
+    };
     try {
-      const { execFile } = require('child_process');
-      execFile(bin, args, { timeout: timeoutMs, windowsHide: true, maxBuffer: 1024 * 1024 }, (err, stdout) => {
-        if (err && !stdout) return resolve([]);
-        if (id === 'cursor') return resolve(cursorCli.parseModels(stdout));
-        resolve(parseCliModelsOutput(id, stdout));
-      });
-    } catch (_) {
-      resolve([]);
+      child = spawnImpl(bin, args, { env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    } catch (e) {
+      return finish([], 'could not start ' + path.basename(String(bin)) + ': ' + String((e && e.message) || e));
     }
+    if (!child || typeof child.on !== 'function') return finish([], 'could not start ' + path.basename(String(bin)));
+    timer = setTimeout(() => { timedOut = true; killChildTree(child); }, timeoutMs);
+    if (child.stdout) child.stdout.on('data', (d) => { if (out.length < MAX_OUT) out += decodeChunk(child, 'out', d); });
+    if (child.stderr) child.stderr.on('data', (d) => { if (errOut.length < 8192) errOut += decodeChunk(child, 'err', d); });
+    child.on('error', (e) => finish([], 'could not start ' + path.basename(String(bin)) + ': ' + String((e && e.code) || (e && e.message) || e)));
+    child.on('close', (code, signal) => {
+      if (timedOut) return finish([], path.basename(String(bin)) + ' ' + args.join(' ') + ' did not answer within ' + timeoutMs + ' ms');
+      const models = id === 'cursor' ? cursorCli.parseModels(out) : parseCliModelsOutput(id, out);
+      if (models.length) return finish(models, '');
+      if (code === 0 && !signal) return finish([], '');
+      const said = String(errOut || out || '').trim().split('\n')[0].slice(0, 160);
+      finish([], path.basename(String(bin)) + ' ' + args.join(' ') + ' failed (' + (signal ? 'signal ' + signal : 'exit ' + code) + (said ? ': ' + said : '') + ')');
+    });
   });
+}
+
+// One warning per provider and reason, so a broken model probe is visible in the log without flooding it.
+const _probeFailuresLogged = new Set();
+function noteProbeFailure(id, reason) {
+  const key = id + '|' + reason;
+  if (_probeFailuresLogged.has(key)) return;
+  _probeFailuresLogged.add(key);
+  try { console.warn('[cli-runner] model probe for ' + id + ': ' + reason); } catch (_) {}
 }
 
 module.exports = {

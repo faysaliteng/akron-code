@@ -224,9 +224,11 @@ const PROVIDERS = {
     authLoginArgs: ['login', '--device-code'],
     authStatusArgs: ['--version'],
     authLogoutArgs: [],
-    // No non-interactive logout: its token lives in the OS keychain under a
-    // name the CLI doesn't publish, or in ~/.copilot/config.json as a fallback.
-    credentialStore: { keychainMatch: 'copilot', jsonStrip: [{ file: '.copilot/config.json', keys: /token|logged_in_user|copilot_auth/i }] },
+    // No non-interactive logout: its token lives in the OS keychain, or in
+    // ~/.copilot/config.json as a fallback. Only items whose service name is
+    // EXACTLY one of these are deleted (hunt 53): a substring match over the
+    // whole keychain also deleted VS Code's / JetBrains' Copilot sign-ins.
+    credentialStore: { keychainServices: ['copilot-cli', 'github-copilot-cli', 'com.github.copilot-cli', 'GitHub Copilot CLI'], jsonStrip: [{ file: '.copilot/config.json', keys: /token|logged_in_user|copilot_auth/i }] },
     allowBearer: true,
     bearerBaseURL: 'https://api.githubcopilot.com',
     models: [
@@ -529,6 +531,9 @@ function addAccount(provId, info = {}) {
     addedAt: (idx >= 0 && db.accounts[idx].addedAt) || Date.now(),
     verifiedAt: info.verifiedAt || Date.now(),
   };
+  // Names (never values) of the extra secret-store keys addBearer mirrored this key to, so a sign-out
+  // removes them too (hunt 53, item 3: a kept COPILOT_GITHUB_TOKEN mirror resurrected a removed account).
+  if (Array.isArray(info.mirrors)) entry.mirrors = info.mirrors.map(String);
   if (idx >= 0) db.accounts[idx] = { ...db.accounts[idx], ...entry };
   else db.accounts.push(entry);
   if (!db.active[p.id]) db.active[p.id] = account;
@@ -546,21 +551,43 @@ async function addBearer(id, key, opts = {}) {
   if (!cleanKey) throw new Error('API key is required');
   const account = slug(rest.join(':') || opts.account || (p.id === 'zai' ? 'coding-plan' : (p.id === 'copilot' ? 'github-pat' : 'api-key')));
   secretstore.set(slotKey(p.id, account), cleanKey);
+  const mirrors = [];
+  const mirror = (name) => { try { secretstore.set(name, cleanKey); mirrors.push(name); } catch (_) {} };
   if (p.id === 'zai') {
-    try { secretstore.set('autobot.orch_api_key.zai_coding', cleanKey); } catch (_) {}
+    mirror('autobot.orch_api_key.zai_coding');
   } else if (p.id === 'copilot') {
-    try { secretstore.set('COPILOT_GITHUB_TOKEN', cleanKey); } catch (_) {}
+    mirror('COPILOT_GITHUB_TOKEN');
   } else if (p.id === 'antigravity') {
     // The orchestrator, image and video paths read GEMINI_API_KEY from the
     // secret store; mirror it so one paste enables the whole Gemini API route.
-    try { secretstore.set('GEMINI_API_KEY', cleanKey); } catch (_) {}
+    mirror('GEMINI_API_KEY');
   }
   return addAccount(p.id, {
     account,
     label: opts.label || (p.id === 'zai' ? 'Z.ai Coding Plan Key' : (p.id === 'copilot' ? 'GitHub Copilot (PAT)' : `${p.label} API Key`)),
     plan: p.id === 'zai' ? 'Coding Plan' : (p.id === 'copilot' ? 'CLI Subscription' : 'API Key'),
     source: 'api-key',
+    mirrors,
   });
+}
+
+// The mirror keys addBearer wrote for an API-key account. A record from before the names were tracked
+// gets the provider's known mirror; a mirror is deleted only while it still holds the account's own key
+// (or the key is already gone), so a value the user put there later is never touched.
+const LEGACY_MIRRORS = { copilot: ['COPILOT_GITHUB_TOKEN'], zai: ['autobot.orch_api_key.zai_coding'], antigravity: ['GEMINI_API_KEY'] };
+function dropMirrors(p, rec) {
+  if (!rec || rec.source !== 'api-key') return [];
+  const names = Array.isArray(rec.mirrors) ? rec.mirrors : (LEGACY_MIRRORS[p.id] || []);
+  let own = '';
+  try { own = String(secretstore.get(slotKey(p.id, rec.account)) || ''); } catch (_) {}
+  const dropped = [];
+  for (const name of names) {
+    try {
+      const v = secretstore.get(name);
+      if (v == null || !own || String(v) === own) { secretstore.del(name); dropped.push(name); }
+    } catch (_) {}
+  }
+  return dropped;
 }
 
 function removeAccount(provId, account) {
@@ -569,6 +596,7 @@ function removeAccount(provId, account) {
   const db = readDb();
   const target = account || activeAccount(p.id);
   const before = db.accounts.length;
+  for (const a of db.accounts) if (a && a.provider === p.id && (!target || a.account === target)) dropMirrors(p, a);
   db.accounts = db.accounts.filter((a) => !(a && a.provider === p.id && (!target || a.account === target)));
   if (db.active[p.id] === target || !target) {
     const next = db.accounts.find((a) => a && a.provider === p.id);
@@ -1037,15 +1065,86 @@ async function statusAll() {
   });
 }
 
+/**
+ * Stop a CLI login child and everything it started (the browser helper, a device-code poller). POSIX: the
+ * child runs in its own process group (spawned detached), so one signal to the group reaches the whole
+ * tree; Windows: taskkill /T. Best effort; a child that is already gone is left alone.
+ */
+function killLoginTree(child, opts = {}) {
+  if (!child || child.exitCode !== null || child.signalCode) return;
+  const pid = Number(child.pid) || 0;
+  if (typeof opts.killImpl === 'function') { try { opts.killImpl(child); } catch (_) {} return; }
+  if (process.platform === 'win32') {
+    if (pid) { try { execFile('taskkill', ['/pid', String(pid), '/T', '/F'], { windowsHide: true }, () => {}); } catch (_) {} }
+    try { child.kill(); } catch (_) {}
+    return;
+  }
+  if (pid) { try { process.kill(-pid, 'SIGTERM'); } catch (_) {} }
+  try { child.kill('SIGTERM'); } catch (_) {}
+  const t = setTimeout(() => {
+    if (child.exitCode !== null || child.signalCode) return;
+    if (pid) { try { process.kill(-pid, 'SIGKILL'); } catch (_) {} }
+    try { child.kill('SIGKILL'); } catch (_) {}
+  }, 1500);
+  if (typeof t.unref === 'function') t.unref();
+}
+
+function cancelledError(p, why) {
+  const err = new Error(why === 'timeout' ? `${p.label} sign-in timed out waiting for the code.` : `${p.label} sign-in cancelled.`);
+  err.code = why === 'timeout' ? 'signin_timeout' : 'signin_cancelled';
+  err.human = true;
+  return err;
+}
+
+/**
+ * Run the provider CLI's own login command.
+ *
+ *   opts.openExternal(url)   called once with the first https URL the CLI prints
+ *   opts.signal              an AbortSignal: aborting kills the login child (and its tree) and rejects
+ *                            with err.code 'signin_cancelled' (hunt 53, item 1: Cancel used to leave the
+ *                            CLI running and the provider stuck until it exited on its own)
+ *   opts.manual + opts.waitForCode()  the user pastes the code the provider page shows; the code is
+ *                            written to the CLI's stdin (item 2: it used to go nowhere). An empty code
+ *                            (the caller's timeout) kills the child and rejects with 'signin_timeout'.
+ *
+ * The exit handler never leaves the promise hanging: a failure while recording the account (item 8,
+ * e.g. the data folder is read-only) rejects instead of an unhandled rejection and a spinner forever.
+ */
 async function authorize(provId, opts = {}) {
   const p = provider(provId);
   if (!p) throw new Error(`unknown provider: ${provId}`);
+  const signal = opts.signal && typeof opts.signal === 'object' ? opts.signal : null;
+  if (signal && signal.aborted) throw cancelledError(p);
   const bin = await resolveCliPathForProvider(p, opts);
   if (!bin) throw new Error(`${p.label} CLI (${p.bin}) is not installed.`);
+  if (signal && signal.aborted) throw cancelledError(p);
 
   const spawnFn = opts.spawnImpl || spawn;
+  const manual = opts.manual === true && typeof opts.waitForCode === 'function';
   return new Promise((resolve, reject) => {
-    const child = spawnFn(bin, p.authLoginArgs || ['login'], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+    let settled = false;
+    let cancelled = null; // 'cancel' | 'timeout' once the login was given up on
+    const finish = (fn, v) => { if (settled) return; settled = true; if (signal) { try { signal.removeEventListener('abort', onAbort); } catch (_) {} } fn(v); };
+    let child;
+    try {
+      child = spawnFn(bin, p.authLoginArgs || ['login'], {
+        stdio: ['pipe', 'pipe', 'pipe'],
+        windowsHide: true,
+        // Own process group on POSIX so a cancel can stop the whole login tree (killLoginTree).
+        detached: process.platform !== 'win32',
+      });
+    } catch (e) { finish(reject, e); return; }
+    const giveUp = (why) => {
+      if (cancelled || settled) return;
+      cancelled = why;
+      killLoginTree(child, opts);
+      // A child that never reports its exit (fake, or stuck in an uninterruptible state) must not hold the UI.
+      const t = setTimeout(() => finish(reject, cancelledError(p, why)), 3000);
+      if (typeof t.unref === 'function') t.unref();
+    };
+    const onAbort = () => giveUp('cancel');
+    if (signal) signal.addEventListener('abort', onAbort, { once: true });
+
     let outBuf = '';
     let sentUrl = false;
     const scan = (chunk) => {
@@ -1060,24 +1159,42 @@ async function authorize(provId, opts = {}) {
     };
     if (child.stdout) child.stdout.on('data', scan);
     if (child.stderr) child.stderr.on('data', scan);
-    child.on('error', reject);
+    child.on('error', (e) => finish(reject, e));
+
+    if (manual) {
+      // The pasted code goes to the CLI's own prompt; nothing else reads it.
+      Promise.resolve().then(() => opts.waitForCode()).then((code) => {
+        if (settled || cancelled) return;
+        const v = String(code == null ? '' : code).trim();
+        if (!v) { giveUp('timeout'); return; }
+        if (child.exitCode !== null || child.signalCode || !child.stdin) return;
+        try { child.stdin.write(v + '\n'); } catch (_) {}
+      }).catch((e) => { if (!settled && !cancelled) { killLoginTree(child, opts); finish(reject, e); } });
+    }
+
     child.on('exit', async (code) => {
+      if (settled) return;
+      if (cancelled) { finish(reject, cancelledError(p, cancelled)); return; }
       if (code !== 0) {
-        reject(new Error(`${p.label} CLI sign-in exited with code ${code}`));
+        finish(reject, new Error(`${p.label} CLI sign-in exited with code ${code}`));
         return;
       }
-      // The CLI's own sign-in just finished: the cached answer is now wrong.
-      clearSignedOut(p.id);
-      const res = await syncCliAccounts(p.id, { ...opts, force: true, explicit: true });
-      const acct = getAccount(p.id) || {
-        provider: p.id,
-        account: 'cli',
-        label: `${p.label} CLI`,
-        plan: 'CLI Subscription',
-        source: 'cli',
-      };
-      if (!res.imported.length) addAccount(p.id, acct);
-      resolve(publicRecord(getAccount(p.id) || acct, p.id));
+      try {
+        // The CLI's own sign-in just finished: the cached answer is now wrong.
+        clearSignedOut(p.id);
+        const res = await syncCliAccounts(p.id, { ...opts, force: true, explicit: true });
+        const acct = getAccount(p.id) || {
+          provider: p.id,
+          account: 'cli',
+          label: `${p.label} CLI`,
+          plan: 'CLI Subscription',
+          source: 'cli',
+        };
+        if (!res.imported.length) addAccount(p.id, acct);
+        finish(resolve, publicRecord(getAccount(p.id) || acct, p.id));
+      } catch (e) {
+        finish(reject, e);
+      }
     });
   });
 }
@@ -1295,17 +1412,27 @@ async function clearCredentialStore(p, opts = {}) {
   if (opts.skipKeychain || (testing && !opts.execCli)) return out;
   const run = opts.execCli || execCli;
   const items = [...(store.keychain || [])];
-  // Keychain items whose service or account names this CLI (macOS: read the
-  // item names only, never the secrets).
-  if (store.keychainMatch && process.platform === 'darwin') {
+  // Keychain items of this CLI, by EXACT service name (macOS: the dump is read
+  // for item names only, never the secrets, and only to learn which accounts the
+  // service holds). Never a substring match: another app's item whose service or
+  // account merely mentions the CLI (VS Code's "github.copilot-chat", an account
+  // called "copilot-user") is not ours to delete (hunt 53, item 4).
+  const exactServices = Array.isArray(store.keychainServices) ? store.keychainServices : [];
+  if (exactServices.length && process.platform === 'darwin') {
     const dump = await run('/usr/bin/security', ['dump-keychain'], { timeoutMs: 8000 }).catch(() => null);
-    const re = new RegExp(store.keychainMatch, 'i');
+    const found = new Set();
     for (const block of String((dump && dump.stdout) || '').split(/^keychain: /m)) {
       const svce = (block.match(/"svce"<blob>="([^"]*)"/) || [])[1];
       const acct = (block.match(/"acct"<blob>="([^"]*)"/) || [])[1];
       if (!/class: "genp"/.test(block) || !svce) continue;
-      if (re.test(svce) || re.test(acct || '')) items.push({ service: svce, account: acct || undefined });
+      if (!exactServices.includes(svce)) continue;
+      found.add(svce);
+      items.push({ service: svce, account: acct || undefined });
     }
+    // No dump (or nothing listed): try each exact service bare, which deletes only that service's items.
+    for (const svc of exactServices) if (!found.has(svc)) items.push({ service: svc });
+  } else if (exactServices.length) {
+    for (const svc of exactServices) items.push({ service: svc });
   }
   for (const k of items) {
     let args = null;

@@ -78,6 +78,8 @@ export function AccountMenu({ label, openSettingsAt, onOpenGuide, onOpenSetup })
       // Owner, 2 Dec 22:27: a long address ran outside the menu → it truncates (full address on hover), the plan is a badge.
       { icon: 'User', label: acct.email, title: acct.email + (planLabel ? ' · ' + planLabel : ''), badge: planLabel || '', onClick: external(acct.accountUrl) },
       ...(canUpgrade ? [{ icon: 'Sparkles', label: acct.tier === 'lifetime' ? 'Add Akron’s routing key (Pro)' : 'Upgrade to Pro or Lifetime', onClick: external(acct.billingUrl) }] : []),
+      // Hunt 53: the licence lease could not be renewed (server unreachable): the tier stays on for a few days, say so.
+      ...(acct.notice ? [{ icon: 'Warning', label: 'Licence renewal pending', title: acct.notice, onClick: external(acct.accountUrl) }] : []),
       { icon: 'CreditCard', label: 'Manage account & billing', onClick: external(acct.billingUrl) },
       { icon: 'Logout', label: 'Sign out of Akron', onClick: go(async () => { try { await window.autobot.licenseSignOut(); } catch (_) {} window.location.reload(); }) },
     ] : []),

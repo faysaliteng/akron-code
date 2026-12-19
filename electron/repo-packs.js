@@ -25,6 +25,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { parseFrontmatter, splitFrontmatter } = require('./frontmatter');
 
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
 const MAX_SKILL_BYTES = 25 * 1024 * 1024;
@@ -74,7 +75,19 @@ function sanitizeName(raw) {
 function lst(p) { try { return fs.lstatSync(p); } catch (_) { return null; } }
 function isRealDir(p) { const s = lst(p); return !!(s && s.isDirectory()); }
 function isRealFile(p) { const s = lst(p); return !!(s && s.isFile()); }
-function readText(p) { try { return fs.readFileSync(p, 'utf8'); } catch (_) { return null; } }
+// Hunt 53: stat first — a link, a non-file or a file over MAX_FILE_BYTES is not read at all (the scan used to
+// read every candidate .md whole and only the install step looked at the size); never more than that many bytes.
+function readText(p) {
+  const s = lst(p);
+  if (!s || !s.isFile() || s.size > MAX_FILE_BYTES) return null;
+  let fd = null;
+  try {
+    fd = fs.openSync(p, 'r');
+    const buf = Buffer.alloc(Math.min(s.size, MAX_FILE_BYTES));
+    const n = fs.readSync(fd, buf, 0, buf.length, 0);
+    return buf.subarray(0, n).toString('utf8');
+  } catch (_) { return null; } finally { if (fd != null) { try { fs.closeSync(fd); } catch (_) {} } }
+}
 function readJSON(p) { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch (_) { return null; } }
 function writeJSON(p, v) { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, JSON.stringify(v, null, 2)); }
 function within(root, p) {
@@ -89,26 +102,15 @@ function asList(v) {
   return [];
 }
 
-// Minimal frontmatter reader (name/description only; everything else kept raw).
+// Frontmatter reader: the parser store.js uses (electron/frontmatter.js). Hunt 53: this one did not strip a BOM
+// (the skill was skipped or named after its folder) and found the closing fence with indexOf('\n---'), which
+// also matched `\n----` and `\n---x`; now the fence is a line that is exactly `---` (or `...`).
 function frontmatter(text) {
-  const src = String(text || '');
-  if (!/^---\s*\r?\n/.test(src)) return null;
-  const end = src.indexOf('\n---', 3);
-  if (end < 0) return null;
-  const head = src.slice(src.indexOf('\n') + 1, end);
+  if (text == null) return null;
+  const fm = parseFrontmatter(text);
+  if (!fm) return null;
   const out = {};
-  const lines = head.split(/\r?\n/);
-  for (let i = 0; i < lines.length; i++) {
-    const m = /^([A-Za-z][\w-]*):\s*(.*)$/.exec(lines[i]);
-    if (!m) continue;
-    let val = m[2].trim();
-    if (/^[>|][+-]?$/.test(val)) {
-      const buf = [];
-      while (i + 1 < lines.length && (/^\s+\S/.test(lines[i + 1]) || lines[i + 1].trim() === '')) buf.push(lines[++i].trim());
-      val = buf.join(' ').trim();
-    }
-    out[m[1]] = val.replace(/^["']|["']$/g, '');
-  }
+  for (const [k, v] of Object.entries(fm)) out[k] = Array.isArray(v) ? v.join(', ') : String(v).trim();
   return out;
 }
 
@@ -372,14 +374,23 @@ function copyTree(src, dest, budget) {
 }
 
 // Rename the frontmatter `name:` of an installed copy (collision prefixing).
+// Hunt 53: a BOM is stripped first and the closing fence is a real `---` line (not `----`/`---x`), so a file with
+// a BOM no longer gets a second frontmatter block above its own.
 function rewriteName(text, newName) {
-  const src = String(text || '');
-  const end = /^---\s*\r?\n/.test(src) ? src.indexOf('\n---', 3) : -1;
-  if (end < 0) return `---\nname: ${newName}\n---\n${src}`;
-  const head = src.slice(0, end);
-  if (!/^name:/m.test(head)) return src.replace(/^---\s*\r?\n/, `---\nname: ${newName}\n`);
-  // `name: x` or a folded `name: >-` followed by indented lines.
-  return head.replace(/^name:[^\n]*(?:\n[ \t]+[^\n]*)*/m, `name: ${newName}`) + src.slice(end);
+  const split = splitFrontmatter(text);
+  const src = split.src;
+  if (split.head == null) return `---\nname: ${newName}\n---\n${src}`;
+  const lines = src.split('\n');
+  const headLines = lines.slice(1, split.closeLine);
+  const idx = headLines.findIndex((l) => /^name:/.test(l));
+  if (idx < 0) headLines.unshift(`name: ${newName}`);
+  else {
+    // `name: x` or a folded `name: >-` followed by indented lines.
+    let end = idx + 1;
+    while (end < headLines.length && /^[ \t]+/.test(headLines[end])) end++;
+    headLines.splice(idx, end - idx, `name: ${newName}`);
+  }
+  return ['---', ...headLines, ...lines.slice(split.closeLine)].join('\n');
 }
 
 function existingSkillNames(dirs, ownPrefix) {
@@ -540,8 +551,14 @@ function setOptional(slug, { mcp, rules, enabled } = {}, opts = {}) {
     const target = path.join(dirs.rules, `${sanitizeSlug(slug)}.md`);
     if (on) {
       const parts = [];
+      // Hunt 53: the scan's checks are repeated at enable time (the clone may have changed since): the file must
+      // still be a plain file inside the repository (no link anywhere on its path) and within MAX_FILE_BYTES.
+      const repoDir = man.repoDir ? path.resolve(String(man.repoDir)) : '';
       for (const r of (man.rules && man.rules.available) || []) {
-        const txt = readText(path.join(man.repoDir || '', r.file));
+        if (!repoDir || !r || typeof r.file !== 'string') continue;
+        const f = resolveInside(repoDir, repoDir, r.file);
+        if (!f || !isRealFile(f) || lst(f).size > MAX_FILE_BYTES) continue;
+        const txt = readText(f);
         if (txt) parts.push(`<!-- ${man.id}: ${r.file} (${man.url || man.repoDir}) -->\n${txt.trim()}`);
       }
       if (!parts.length) return { ok: false, error: 'No rules files to enable' };

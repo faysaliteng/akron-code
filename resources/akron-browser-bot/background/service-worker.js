@@ -19,7 +19,7 @@ import { installScheduler, syncAlarms, runScheduledTask } from "./scheduler.js";
 import { playChime, offscreenRequest, startKeepalive } from "./offscreen-host.js";
 import { detach } from "./cdp.js";
 import { buildEndpointPool, summarizePool, providerKeys } from "./orchestrator.js";
-import { createBridgeHost, createBridgeLink } from "../shared/bridge.js";
+import { createBridgeHost, createBridgeLink, createBridgeAuth, isBridgeKey } from "../shared/bridge.js";
 import { applyLocalSeed } from "../shared/local-seed.js";
 import { CLOSE_PANEL_MESSAGE, isPanelOpenFor, panelPath, panelTabId } from "../shared/panel.js";
 import { pointerLabel } from "../shared/step-labels.js";
@@ -126,6 +126,9 @@ async function syncAkronDesktopProvider({ force = false } = {}) {
         getProviders().catch(() => []),
       ]);
       if (settings.desktopBridge === false) return { synced: false, disabled: true };
+      // Hunt 53, bug 1: the model list (and so where the side panel sends its chats) is taken only from a desktop
+      // that proved the bridge key on the socket, never from whatever answers on the port.
+      if (!bridgeAuthenticated) return { synced: false, unauthenticated: true };
 
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 2200);
@@ -2165,28 +2168,38 @@ function coerceTabId(v) {
 function isRestrictedUrl(url) {
   const s = String(url || "");
   if (!s) return true;
-  return /^(chrome|edge|about|devtools|view-source|brave|chrome-extension|moz-extension):/i.test(s)
+  return /^(chrome|edge|about|devtools|view-source|brave|chrome-extension|moz-extension|file|data|blob|javascript):/i.test(s)
     || /^https?:\/\/chromewebstore\.google\.com/i.test(s);
 }
 
+// Hunt 53, bug 3: a bridge command with no tabId works in the Browser Bot's OWN tabs (the ones it opened or was
+// given), newest first. It never falls back to whatever tab the person has in front (that could be their bank).
+// When it has none, the caller opens a fresh tab (bridgeTargetTabId).
 async function pickDefaultWebTabId(preferredTabId = null) {
   const allTabs = await chrome.tabs.query({}).catch(() => []);
   const openWebIds = new Set(
     allTabs.filter((t) => t && Number.isInteger(t.id) && !isRestrictedUrl(t.url)).map((t) => t.id)
   );
+  const openIds = new Set(allTabs.filter((t) => t && Number.isInteger(t.id)).map((t) => t.id));
   for (const id of [...bridgeTaskTabIds]) {
-    if (!openWebIds.has(id)) bridgeTaskTabIds.delete(id);
+    if (!openIds.has(id)) bridgeTaskTabIds.delete(id);
   }
-  if (Number.isInteger(preferredTabId) && openWebIds.has(preferredTabId)) return preferredTabId;
-  const activeFocused = await chrome.tabs.query({ active: true, lastFocusedWindow: true }).catch(() => []);
-  const activeWeb = activeFocused.find((t) => t && Number.isInteger(t.id) && openWebIds.has(t.id));
-  if (activeWeb) return activeWeb.id;
+  if (Number.isInteger(preferredTabId) && openIds.has(preferredTabId)) return preferredTabId;
   const tracked = [...bridgeTaskTabIds].reverse().find((id) => openWebIds.has(id));
   if (Number.isInteger(tracked)) return tracked;
-  const firstActive = allTabs.find((t) => t && t.active && openWebIds.has(t.id));
-  if (firstActive) return firstActive.id;
-  const firstWeb = allTabs.find((t) => t && openWebIds.has(t.id));
-  return firstWeb ? firstWeb.id : (allTabs[0]?.id ?? null);
+  const trackedBlank = [...bridgeTaskTabIds].reverse().find((id) => openIds.has(id));
+  return Number.isInteger(trackedBlank) ? trackedBlank : null;
+}
+
+// The tab a bridge command without tabId acts on: one of the bot's own, else a new background tab (tracked).
+async function bridgeTargetTabId(preferredTabId = null) {
+  const own = await pickDefaultWebTabId(preferredTabId);
+  if (Number.isInteger(own)) return own;
+  const tab = await chrome.tabs.create({ url: "about:blank", active: false }).catch(() => null);
+  if (!tab || !Number.isInteger(tab.id)) return null;
+  bridgeTaskTabIds.add(tab.id);
+  await persistBridgeTaskTabIds();
+  return tab.id;
 }
 
 function createBridgePort(onEvent) {
@@ -2260,7 +2273,7 @@ async function runSidepanelBridgeAction(action, args = {}, rawTabId = null) {
     return { stopped };
   }
   if (action === "sidepanel_open") {
-    const tid = coerceTabId(args?.tabId ?? rawTabId) ?? await pickDefaultWebTabId();
+    const tid = coerceTabId(args?.tabId ?? rawTabId) ?? await bridgeTargetTabId();
     if (!Number.isInteger(tid)) throw new Error("No open web tab available for side panel.");
     openSidePanel(tid, { toggle: !!args?.toggle });
     return { opened: true, tabId: tid };
@@ -2268,7 +2281,7 @@ async function runSidepanelBridgeAction(action, args = {}, rawTabId = null) {
   if (action === "sidepanel_send") {
     const prompt = String(args?.prompt ?? args?.text ?? args?.message ?? "").trim();
     if (!prompt) throw new Error("sidepanel_send requires a non-empty prompt.");
-    const tid = coerceTabId(args?.tabId ?? rawTabId) ?? await pickDefaultWebTabId();
+    const tid = coerceTabId(args?.tabId ?? rawTabId) ?? await bridgeTargetTabId();
     if (!Number.isInteger(tid)) throw new Error("No open http(s) web tab found.");
     const tab = await chrome.tabs.get(tid).catch(() => null);
     const session = await sessionForTab(tid, tab?.windowId ?? null);
@@ -2300,6 +2313,37 @@ async function runSidepanelBridgeAction(action, args = {}, rawTabId = null) {
   throw new Error(`Unknown sidepanel action: ${action}`);
 }
 
+// Hunt 53, bug 1: the desktop bridge key. The desktop writes bridge-key.json into the extension folder it keeps on
+// disk; a copy installed from the .crx takes the key once on the options page. Kept in storage either way.
+const BRIDGE_KEY_STORAGE = "autobot_bridge_key";
+const BRIDGE_KEY_FILE = "bridge-key.json";
+let bridgeAuthenticated = false;
+const bridgeAuths = new WeakMap(); // socket -> authenticator
+
+async function loadBridgeKey() {
+  try {
+    const stored = await chrome.storage.local.get(BRIDGE_KEY_STORAGE);
+    if (isBridgeKey(stored?.[BRIDGE_KEY_STORAGE])) return String(stored[BRIDGE_KEY_STORAGE]).trim();
+  } catch {}
+  try {
+    const res = await fetch(chrome.runtime.getURL(BRIDGE_KEY_FILE));
+    if (res.ok) {
+      const data = await res.json().catch(() => null);
+      const key = String(data?.bridgeKey || "").trim();
+      if (isBridgeKey(key)) {
+        await chrome.storage.local.set({ [BRIDGE_KEY_STORAGE]: key, autobot_bridge_key_missing: false }).catch(() => {});
+        return key;
+      }
+    }
+  } catch {}
+  await chrome.storage.local.set({ autobot_bridge_key_missing: true }).catch(() => {});
+  return "";
+}
+
+function noteBridgeAuthError(reason) {
+  try { chrome.storage.local.set({ autobot_bridge_auth_error: { reason: String(reason || ""), at: Date.now() } }).catch(() => {}); } catch {}
+}
+
 async function handleBridgeMessage(event, socket) {
   let message;
   try {
@@ -2309,6 +2353,28 @@ async function handleBridgeMessage(event, socket) {
   }
   if (message?.type === "ping") {
     try { socket.send(JSON.stringify({ type: "pong" })); } catch {}
+    return;
+  }
+  // Authentication first: until the desktop has proved the bridge key, no command is acted on (hunt 53, bug 1).
+  const auth = bridgeAuths.get(socket);
+  if (!auth) return;
+  if (!auth.isAuthenticated()) {
+    const step = await auth.handle(message).catch((e) => ({ reject: String(e?.message || e) }));
+    if (!step) return; // a command before authentication: ignored
+    if (step.reject) {
+      noteBridgeAuthError(step.reject);
+      try { socket.close(); } catch {}
+      return;
+    }
+    if (step.send) {
+      try { socket.send(JSON.stringify(step.send)); } catch {}
+      return;
+    }
+    if (step.authenticated) {
+      bridgeAuthenticated = true;
+      try { chrome.storage.local.set({ autobot_bridge_auth_error: null }).catch(() => {}); } catch {}
+      syncAkronDesktopProvider({ force: true }).catch(() => {});
+    }
     return;
   }
   if (message?.type === "ext_reload") {
@@ -2355,7 +2421,7 @@ async function handleBridgeMessage(event, socket) {
       }
       let tabId = coerceTabId(message.tabId) ?? coerceTabId(message.args?.tabId);
       if (!Number.isInteger(tabId) && message.tool !== "list_tabs" && message.tool !== "open_tab" && message.tool !== "tabs_create") {
-        tabId = await pickDefaultWebTabId(null);
+        tabId = await bridgeTargetTabId(null); // hunt 53, bug 3: the bot's own tab or a new one, never the user's
       }
       if (Number.isInteger(tabId)) bridgeTaskTabIds.add(tabId);
       if (Number.isInteger(tabId)) showDesktopWorking(tabId, message.tool, message.args);
@@ -2422,16 +2488,23 @@ const bridgeLink = createBridgeLink({
   },
   createSocket: (url) => new WebSocket(url),
   onOpen: (socket) => {
-    try {
-      socket.send(JSON.stringify({
-        type: "ext_hello",
-        product: "Akron Browser Bot",
-        version: chrome.runtime?.getManifest?.().version || "1.6.12",
-      }));
-    } catch {}
-    syncAkronDesktopProvider({ force: true }).catch(() => {});
+    // Hunt 53: ext_hello carries a nonce, never the key; the desktop must answer with its proof first.
+    const auth = createBridgeAuth({ getKey: loadBridgeKey, version: chrome.runtime?.getManifest?.().version || "1.6.12" });
+    bridgeAuths.set(socket, auth);
+    try { socket.send(JSON.stringify(auth.hello())); } catch {}
+  },
+  onClose: () => {
+    bridgeAuthenticated = false;
   },
   onMessage: handleBridgeMessage,
+});
+
+// The options page saves a pasted key (a .crx install has no bridge-key.json): reconnect so it is used at once.
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === "local" && changes[BRIDGE_KEY_STORAGE] && isBridgeKey(changes[BRIDGE_KEY_STORAGE].newValue)) {
+    bridgeLink.setEnabled(false);
+    syncLocalBridge();
+  }
 });
 
 // Item 92 F14 (5 Dec 2026): after Akron restarts, the link's retry timer dies with the worker, which the

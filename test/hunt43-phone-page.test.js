@@ -91,13 +91,13 @@ test('the phone replay guard remembers counters across page loads (a recorded fr
   assert.match(SRC, /createReplayGuard\(\{ persist: replayPersist\(p\.roomId, seen\),/);
 });
 
-test('the page sends the relay auth in the Sec-WebSocket-Protocol header, not the URL; only the app falls back after refusals', () => {
+test('the page sends the relay auth in the Sec-WebSocket-Protocol header, never the URL', () => {
   const c = fnSource('connect');
   assert.match(c, /new WebSocket\(`\$\{base\}\/v1\/relay\?room=\$\{state\.room\.roomId\}&role=phone`, \[RELAY_PROTOCOL, `auth\.\$\{state\.auth\}`\]\)/);
   assert.match(SRC, /const RELAY_PROTOCOL = 'akron-relay\.v1';/);
-  assert.match(c, /const ws = legacy\n/, 'the query form is only the fallback');
-  // hunt 45: only the app falls back. A browser can't tell an old relay from a plain 404 (computer offline), so the
-  // hunt 44 browser fallback put the secret into proxy logs; page and relay deploy together.
-  assert.match(c, /!legacy && !opened && NATIVE && \+\+state\.headerFails >= 2/, 'the app falls back to ?auth= after two header refusals');
-  assert.doesNotMatch(c, /!legacy && !opened && \+\+state\.headerFails/, 'the browser never falls back to ?auth=');
+  // hunt 45 let only the app fall back to ?auth= after two refusals; hunt 53 removed that too: a WebSocket cannot tell a
+  // refused header from a plain 404 (computer offline), so the fallback put the auth into proxy logs whenever the
+  // computer was merely off, and the relay has taken the header since hunt 43 (test/hunt53-phone.test.js).
+  assert.doesNotMatch(c, /auth=\$\{state\.auth\}/, 'the auth never goes in the URL');
+  assert.doesNotMatch(SRC, /legacyAuth|headerFails/, 'no ?auth= fallback is left');
 });
