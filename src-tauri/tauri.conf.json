@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Akron Code",
+  "productName": "Akron Code (Rust test)",
   "version": "../package.json",
   "identifier": "com.akronbot.tauri",
   "build": {
