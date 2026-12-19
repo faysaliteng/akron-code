@@ -2,6 +2,19 @@
 
 All notable changes to **Akron Code** are documented here.
 
+## [1.8.48] - 2026-12-19
+
+Akron Code is now fully open source in a fresh public repository, plus three hunt-and-fix rounds (hunts 50–52): about 100 fixes with tests.
+
+- Open source: every part of the app, including the agent core, is public at github.com/faysaliteng/akron-code. The brand stays protected.
+- Notebooks: a missing Python says so clearly, a kernel stops when its tab closes or after 30 minutes idle (never right after a long cell finishes), and huge or never-ending output can no longer fill memory.
+- IDE: debuggers, language servers and terminals end their whole process tree; a language server can't start twice after a quick restart, and a closed terminal ends at once.
+- Imports and auto-start: imports back up what they change (keeping the newest three copies) and never overwrite a broken config; background service files are escaped correctly on macOS, Linux and Windows.
+- Linear automations never delete or build on uncommitted work; the run says why it needs attention.
+- Settings fields keep what you typed when you close the window; the side chat, document preview and message queue are steadier.
+- Account security: changing your email or turning on two-factor needs your password again; wrong tries from a signed-in browser sign out only that browser and never lock your account.
+- Webmail: a message refused by every recipient stays a draft, counts are right, and attachments are only real attachments.
+
 ## [1.8.47] - 2026-12-18
 
 Eight hunt-and-fix rounds (hunts 41–48) across the app, the website and the phone app: about 400 fixes with tests.
