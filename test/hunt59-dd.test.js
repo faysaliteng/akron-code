@@ -442,7 +442,8 @@ test('#17 planner: an escaped backslash before n stays a backslash (no stray Ret
 test('#18 right eN opens the context menu (AXShowMenu), never a left press', async () => {
   const h = harness({ nodes: [{ role: 'AXRow', title: 'Invoice.pdf', x: 1, y: 1, w: 90, h: 20, actions: ['ShowMenu'] }], replies: ['right e1\n', 'done "x"\n'] });
   await h.loop.run({ task: 't' });
-  const node = h.native.calls.find((c) => c[0] === 'node');
+  // A slow first run can make the view stale, so grounding may re-check the element first ('refresh'); the act is next.
+  const node = h.native.calls.find((c) => c[0] === 'node' && c[1].action !== 'refresh');
   assert.strictEqual(node[1].action, 'showMenu');
   assert.ok(!h.native.calls.some((c) => c[0] === 'node' && c[1].action === 'press'));
 });

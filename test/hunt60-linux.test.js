@@ -122,3 +122,27 @@ test('secretstore: a legacy Linux v10 keychain record is read under --password-s
     fs.rmSync(home, { recursive: true, force: true });
   }
 });
+
+test('secretstore on Linux: a mock-keychain v10 record (1003 rounds) is opened too, and moved to AES', () => {
+  const { spawnSync } = require('node:child_process');
+  const crypto = require('node:crypto');
+  const fs = require('node:fs'); const os = require('node:os'); const path = require('node:path');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'akron-sec-linux-'));
+  const rec = (it, text) => {
+    const key = crypto.pbkdf2Sync('peanuts', 'saltysalt', it, 16, 'sha1');
+    const c = crypto.createCipheriv('aes-128-cbc', key, Buffer.alloc(16, 0x20));
+    return Buffer.concat([Buffer.from('v10'), c.update(text), c.final()]).toString('base64');
+  };
+  fs.writeFileSync(path.join(home, 'secrets.json'), JSON.stringify({ mock: { enc: 'safeStorage', v: rec(1003, 'mock-secret') }, linux: { enc: 'safeStorage', v: rec(1, 'linux-secret') } }));
+  const script = `Object.defineProperty(process, 'platform', { value: 'linux' });
+    const ss = require('./electron/secretstore');
+    const first = ss.migrateLegacySafeStorage();
+    console.log(JSON.stringify({ first, mock: ss.get('mock'), linux: ss.get('linux') }));`;
+  const r = spawnSync(process.execPath, ['-e', script], { cwd: path.resolve(__dirname, '..'), env: { ...process.env, AUTOBOT_HOME: home }, encoding: 'utf8' });
+  fs.rmSync(home, { recursive: true, force: true });
+  assert.strictEqual(r.status, 0, r.stderr);
+  const out = JSON.parse(r.stdout.trim());
+  assert.deepStrictEqual(out.first, { migrated: 2, remaining: 0 });
+  assert.strictEqual(out.mock, 'mock-secret');
+  assert.strictEqual(out.linux, 'linux-secret');
+});

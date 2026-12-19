@@ -121,7 +121,15 @@ function decryptMockSafeStorage(b64, platform = process.platform) {
   if (platform === 'linux') {
     let head = '';
     try { head = Buffer.from(String(b64 || ''), 'base64').slice(0, 3).toString('latin1'); } catch (_) {}
-    return head === 'v10' ? decryptChromiumV10(b64, 'peanuts', 1) : null;
+    if (head !== 'v10') return null;
+    // Chromium on Linux uses one iteration; the mock keychain (--use-mock-keychain, the format older builds and
+    // test runs wrote) uses macOS's 1003. A wrong key passes the padding check about 1 time in 256, so a result
+    // only counts when it is clean UTF-8 text.
+    for (const it of [1, 1003]) {
+      const out = decryptChromiumV10(b64, 'peanuts', it);
+      if (out !== null && !out.includes('\uFFFD') && !/[\u0000-\u0008\u000E-\u001F]/.test(out)) return out;
+    }
+    return null;
   }
   return decryptChromiumV10(b64, 'peanuts');
 }
