@@ -103,6 +103,9 @@ function register({ ipcMain, electron, computer, computeruse, pendingComputerUse
     } catch (e) { return err(e); }
   });
 
+  // Deepdive (phase 1 prototype, behind the `deepdive` feature flag): accessibility views with element ids.
+  try { require('./ipc-deepdive').register({ ipcMain, computer, computeruse, pendingComputerUseRef, broadcast, store }); } catch (e) { console.error('deepdive ipc failed:', e && e.message); }
+
   return { recorder };
 }
 

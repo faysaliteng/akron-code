@@ -18,7 +18,7 @@ const path = require('path');
 
 const BIN_NAME = 'akron-computer-helper';
 // Commands that move the mouse, press keys or raise an app.
-const INPUT_CMDS = new Set(['move', 'click', 'down', 'up', 'drag', 'scroll', 'type', 'key', 'activate', 'ax_press']);
+const INPUT_CMDS = new Set(['move', 'click', 'down', 'up', 'drag', 'scroll', 'type', 'key', 'activate', 'ax_press', 'ax_node']);
 
 class HelperUnavailable extends Error {
   /** `sent`: the request had already reached the helper, so it may have partly run. */
@@ -41,6 +41,8 @@ function timeoutFor(cmd, args = {}) {
   if (cmd === 'type') return 4000 + String(args.text || '').length * (Number(args.keyDelayMs) || 30) * 1.6 + String(args.text || '').length * 15;
   if (cmd === 'key') return 4000 + Math.min(10000, Number(args.holdMs) || 0);
   if (cmd === 'ax_find' || cmd === 'ax_press') return 5000 + Math.min(15000, Number(args.budgetMs) || 4000);
+  if (cmd === 'ax_tree') return 5000 + Math.min(15000, Number(args.budgetMs) || 2500); // Deepdive: a whole-tree read
+  if (cmd === 'ax_node') return 6000;
   if (cmd === 'click' || cmd === 'drag' || cmd === 'move') return 6000;
   return 5000;
 }
