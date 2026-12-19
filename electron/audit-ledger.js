@@ -19,21 +19,58 @@ function ensurePrivateDir(dir) {
   try { fs.mkdirSync(dir, { recursive: true, mode: 0o700 }); } catch (_) {}
 }
 
+// Hunt 58: the tail of the chain is kept in memory per ledger (checked against the file's size and mtime), so an
+// append no longer re-reads the whole file. A torn last line (a crash in the middle of an append) used to make the
+// next entry link to GENESIS with seq = line count, which broke verifyAuditLedger for good. The torn bytes are now
+// moved aside to <ledger>.torn-<time> and the file is cut back to the last whole entry before the next append.
+const tailCache = new Map(); // resolved path -> { size, mtimeMs, seq, prevHash }
+
 function readTailState(ledgerPath) {
-  if (!fs.existsSync(ledgerPath)) return { seq: 0, prevHash: GENESIS_HASH };
-  const raw = fs.readFileSync(ledgerPath, 'utf8').trim();
-  if (!raw) return { seq: 0, prevHash: GENESIS_HASH };
-  const lines = raw.split('\n').filter(Boolean);
-  const last = lines[lines.length - 1];
-  try {
-    const parsed = JSON.parse(last);
-    return {
-      seq: Number(parsed.seq) || lines.length,
-      prevHash: String(parsed.hash || GENESIS_HASH),
-    };
-  } catch (_) {
-    return { seq: lines.length, prevHash: GENESIS_HASH };
+  let st = null;
+  try { st = fs.statSync(ledgerPath); } catch (_) { st = null; }
+  if (!st) { tailCache.delete(ledgerPath); return { seq: 0, prevHash: GENESIS_HASH }; }
+  const hit = tailCache.get(ledgerPath);
+  if (hit && hit.size === st.size && hit.mtimeMs === st.mtimeMs) return { seq: hit.seq, prevHash: hit.prevHash };
+  const buf = fs.readFileSync(ledgerPath);
+  const text = buf.toString('utf8');
+  // Walk back from the end to the last line that is a whole entry.
+  let end = text.length;
+  let keepTo = 0; // character offset just past the last whole entry's newline
+  let tail = null;
+  let wholeLines = 0;
+  while (end > 0) {
+    const nl = text.lastIndexOf('\n', end - 1);
+    const lineStart = nl + 1;
+    const line = text.slice(lineStart, end);
+    if (line.trim()) {
+      let rec = null;
+      try { rec = JSON.parse(line); } catch (_) { rec = null; }
+      if (rec && typeof rec === 'object' && typeof rec.hash === 'string' && /^[0-9a-f]{64}$/.test(rec.hash)) {
+        const hasNewline = end < text.length && text[end] === '\n';
+        tail = rec;
+        keepTo = hasNewline ? end + 1 : end;
+        wholeLines = text.slice(0, lineStart).split('\n').filter((l) => l.trim()).length + 1;
+        break;
+      }
+    }
+    if (nl < 0) break;
+    end = nl;
   }
+  const torn = text.slice(keepTo);
+  if (torn.trim()) {
+    // Keep the torn bytes next to the ledger (nothing is thrown away), then cut the ledger back.
+    try { fs.writeFileSync(`${ledgerPath}.torn-${Date.now()}`, torn, { encoding: 'utf8', mode: 0o600 }); } catch (_) {}
+    try { fs.truncateSync(ledgerPath, Buffer.byteLength(text.slice(0, keepTo), 'utf8')); } catch (_) {}
+  }
+  if (tail && keepTo > 0 && text[keepTo - 1] !== '\n') {
+    // The last whole entry lost only its newline: restore it so the next entry starts on its own line.
+    try { fs.appendFileSync(ledgerPath, '\n', 'utf8'); } catch (_) {}
+  }
+  const state = tail
+    ? { seq: Number(tail.seq) || wholeLines, prevHash: String(tail.hash) }
+    : { seq: 0, prevHash: GENESIS_HASH };
+  try { const st2 = fs.statSync(ledgerPath); tailCache.set(ledgerPath, { size: st2.size, mtimeMs: st2.mtimeMs, ...state }); } catch (_) {}
+  return state;
 }
 
 /**
@@ -53,6 +90,7 @@ function appendAuditEntry(event, { ledgerPath = DEFAULT_LEDGER_PATH, now = new D
   const record = { ...body, hash };
   fs.appendFileSync(fp, JSON.stringify(record) + '\n', { encoding: 'utf8', mode: 0o600 });
   try { fs.chmodSync(fp, 0o600); } catch (_) {}
+  try { const st = fs.statSync(fp); tailCache.set(fp, { size: st.size, mtimeMs: st.mtimeMs, seq: record.seq, prevHash: hash }); } catch (_) { tailCache.delete(fp); }
   return record;
 }
 

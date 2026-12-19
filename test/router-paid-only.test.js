@@ -136,10 +136,13 @@ test('Pick best models: router_paid_only gives the built-in ranking and an "Add 
   assert.match(refused.note, /comes with Pro[\s\S]*Auto-Switch Brain/);
   assert.ok(refused.supervisorKey, 'a supervisor is still chosen');
 
-  const keys = refused.results.filter((x) => x.ok).map((x) => x.key);
+  // Hunt 58: the prompt names models by anonymous keys (no account or API-key fragment), so the answer uses those.
   const own = await autopick.autopick({
     rows, preset: 'balanced', ping, askLabel: 'OpenRouter (your key)',
-    ask: async () => JSON.stringify({ supervisor: keys[0], tiers: { [keys[0]]: 'critical', [keys[1]]: 'small' } }),
+    ask: async (p) => {
+      const keys = [...p.matchAll(/"key":"([^"]+)"/g)].map((m) => m[1]);
+      return JSON.stringify({ supervisor: keys[0], tiers: { [keys[0]]: 'critical', [keys[1]]: 'small' } });
+    },
     rank: async () => { throw new Error('the server is not asked when the user has a key'); },
   });
   assert.strictEqual(own.by, 'OpenRouter (your key)');

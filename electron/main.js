@@ -107,6 +107,7 @@ protocol.registerSchemesAsPrivileged([{
   privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true },
 }]);
 const runs = new Map(); const earlyCancels = new Set(); // runId -> AbortController; Stop pressed before a run registered
+try { require('./gpu-safe').setBusyCheck(() => runs.size > 0); } catch (_) {} // a GPU-crash relaunch waits for running turns
 
 // ---------------------------------------------------------------------------
 // Single instance + deep links (Desktop's launcher.js parity)
@@ -1015,7 +1016,7 @@ ipcMain.handle('autobot:run', async (event, payload) => {
       })(),
     });
     send({ type: 'complete', messages: finalMessages }); runEntry.finished = { ok: true, messages: finalMessages }; // item 46f reads it in finally
-    require('./keep-server').afterTurn({ cwd: runCwd, messages: finalMessages, send }); // a promised localhost URL must answer
+    require('./keep-server').afterTurn({ cwd: runCwd, messages: finalMessages, send, mode: runEntry.mode || permissions || 'auto', trusted: (() => { try { return !require('./project-trust').pendingProjectItems(runCwd).length; } catch (_) { return false; } })() }); // a promised localhost URL must answer (Auto/Bypass, trusted project only)
     // Persist the project mindmap so a later model switch continues seamlessly.
     try { mindmap.updateFromRun(runCwd, { title, messages: finalMessages }); } catch (_) {}
     return { ok: true };

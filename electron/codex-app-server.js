@@ -29,6 +29,20 @@ const START_TIMEOUT_MS = 30000;
 const COMPACT_TIMEOUT_MS = Number(process.env.AKRON_CODEX_COMPACT_TIMEOUT_MS) || 180000;
 const RPC_LINE_CAP = 8 * 1024 * 1024;
 const sessions = new Map(); // convId -> session
+// Hunt 58: one session start at a time per conversation, and starts in flight count toward MAX_SESSIONS. Two turns
+// for one chat used to each start an app-server; the second replaced the first in the map and the first process
+// was never disposed.
+const startLocks = new Map(); // convId -> promise of the start in progress
+let startsInFlight = 0;
+async function acquireStart(id) {
+  const prev = startLocks.get(id) || Promise.resolve();
+  let release;
+  const mine = new Promise((r) => { release = r; });
+  const chained = prev.then(() => mine);
+  startLocks.set(id, chained);
+  await prev;
+  return () => { release(); if (startLocks.get(id) === chained) startLocks.delete(id); };
+}
 
 function sandboxFor(permissions) {
   const p = String(permissions || 'auto').toLowerCase();
@@ -53,7 +67,14 @@ function saveThread(convId, rec) {
     const ids = Object.keys(all).sort((a, b) => (all[b].at || 0) - (all[a].at || 0));
     for (const id of ids.slice(200)) delete all[id];
     fs.mkdirSync(path.dirname(threadsFile()), { recursive: true });
-    fs.writeFileSync(threadsFile(), JSON.stringify(all), { mode: 0o600 });
+    // Hunt 58: a temp file and a rename, so a crash mid-write never leaves a torn file (loadThreads would then
+    // read {} and every chat would lose its resumable thread). The read-modify-write is synchronous, so saves in
+    // this process cannot interleave.
+    const tmp = `${threadsFile()}.${process.pid}.${require('crypto').randomBytes(4).toString('hex')}.tmp`;
+    try {
+      fs.writeFileSync(tmp, JSON.stringify(all), { mode: 0o600 });
+      fs.renameSync(tmp, threadsFile());
+    } catch (e) { try { fs.unlinkSync(tmp); } catch (_) {} throw e; }
   } catch (_) {}
 }
 /** Hunt 44: a deleted chat's saved thread goes with it (ipc-features stopChatJobs). */
@@ -236,10 +257,13 @@ async function runTurn({ convId, bin, env, cwd, provider = {}, permissions = 'au
   const effort = String(provider.reasoningLevel || '').toLowerCase();
   const key = keyOf({ bin, cwd, model, permissions, effort });
   const incoming = flattenConvo(messages);
-  let s = sessions.get(id);
+  let s;
   let text = '';
   let how = 'live';
-
+  const releaseStart = await acquireStart(id);
+  let counted = false;
+  try {
+  s = sessions.get(id);
   if (s && s.compacting) await Promise.race([s.compacting, new Promise((r) => { const t = setTimeout(r, COMPACT_TIMEOUT_MS); if (t.unref) t.unref(); })]);
   if (s && (s.key !== key || s.rpc.closed || s.busy)) { dispose(id, s.busy ? 'busy' : 'config_changed'); s = null; }
   if (s) {
@@ -247,13 +271,15 @@ async function runTurn({ convId, bin, env, cwd, provider = {}, permissions = 'au
     if (plan.ok) text = plan.text; else { dispose(id, plan.reason); s = null; }
   }
   if (!s) {
-    while (sessions.size >= MAX_SESSIONS) {
+    while (sessions.size + startsInFlight >= MAX_SESSIONS) {
       let victim = null;
       for (const c of sessions.values()) if (!c.busy && (!victim || c.lastUsedAt < victim.lastUsedAt)) victim = c;
       if (!victim) break;
       dispose(victim.convId, 'evicted');
     }
     let proc;
+    startsInFlight++;
+    counted = true;
     try { proc = await startProcess({ bin, env, cwd, spawnImpl, convId: id }); } catch (e) { throw Object.assign(new Error(`codex app-server: ${e.message}`), { fallbackToExec: true }); }
     const base = { model: model || null, cwd, approvalPolicy: 'never', sandbox: sandboxFor(permissions) };
     const resume = planThreadResume(id, { key, incoming });
@@ -279,6 +305,8 @@ async function runTurn({ convId, bin, env, cwd, provider = {}, permissions = 'au
     const sess = s;
     proc.child.once('exit', () => { if (sessions.get(id) === sess) sessions.delete(id); });
     sessions.set(id, s);
+    startsInFlight--;
+    counted = false;
   }
   if (how === 'resumed') { try { emit({ type: 'notice', text: 'Resumed this chat\'s Codex thread after a restart: only your new message was sent.' }); } catch (_) {} }
   // The thread was compacted after the last turn: say so once, and tell the model where the turns are.
@@ -295,6 +323,7 @@ async function runTurn({ convId, bin, env, cwd, provider = {}, permissions = 'au
 
   s.busy = true;
   if (s.idleTimer) { clearTimeout(s.idleTimer); s.idleTimer = null; }
+  } finally { if (counted) startsInFlight--; releaseStart(); } // end of the per-chat start lock (hunt 58)
   const sess = s;
   const state = { text: '', finalText: '', usage: null, model: model || 'codex', edited: new Set(), turnId: '', sawOutput: false, ctx: 0, window: 0 };
 
@@ -483,4 +512,4 @@ function stats() {
   return { size: sessions.size, max: MAX_SESSIONS, entries: [...sessions.values()].map((s) => ({ convId: s.convId, threadId: s.threadId, turns: s.turns, busy: s.busy, idleMs: Date.now() - s.lastUsedAt })) };
 }
 
-module.exports = { runTurn, compactBetweenTurns, listModels, dispose, disposeAll, stats, sandboxFor, keyOf, planThreadResume, forgetThread, threadsFile, createRpc, _sessions: sessions };
+module.exports = { _saveThread: saveThread, runTurn, compactBetweenTurns, listModels, dispose, disposeAll, stats, sandboxFor, keyOf, planThreadResume, forgetThread, threadsFile, createRpc, _sessions: sessions };

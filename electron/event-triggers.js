@@ -132,8 +132,28 @@ function createEventTriggers(opts = {}) {
   const polling = new Set();
   const lastPoll = new Map();
 
-  const readState = () => { try { const s = JSON.parse(fs.readFileSync(stateFile, 'utf8')); return s && typeof s === 'object' ? s : {}; } catch (_) { return {}; } };
-  const writeState = (s) => { try { fs.mkdirSync(dataDir, { recursive: true }); fs.writeFileSync(stateFile, JSON.stringify(s, null, 2)); } catch (_) {} };
+  // Hunt 58: the state file is written whole through a temp file and a rename, so a crash mid-write can no
+  // longer leave a truncated file that reads back as {} (every Slack dedupe id and GitHub cursor lost). The last
+  // state read or written is kept in memory too: an unreadable file falls back to it, not to nothing.
+  let lastState = null;
+  const copyState = (s) => JSON.parse(JSON.stringify(s));
+  const readState = () => {
+    try {
+      const s = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
+      if (s && typeof s === 'object' && !Array.isArray(s)) { lastState = copyState(s); return s; }
+    } catch (_) {}
+    return lastState ? copyState(lastState) : {};
+  };
+  const writeState = (s) => {
+    const text = JSON.stringify(s, null, 2);
+    try { lastState = JSON.parse(text); } catch (_) {}
+    const tmp = `${stateFile}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+    try {
+      fs.mkdirSync(dataDir, { recursive: true });
+      fs.writeFileSync(tmp, text, { mode: 0o600 });
+      fs.renameSync(tmp, stateFile);
+    } catch (_) { try { fs.unlinkSync(tmp); } catch (_) {} }
+  };
 
   function triggersOf(type) {
     let tasks = [];
@@ -173,17 +193,29 @@ function createEventTriggers(opts = {}) {
     return { ok: true };
   }
 
+  // Never throws: a reply after the socket closed (a 413 already sent, the client gone) is dropped.
   const send = (res, status, obj) => {
-    const body = typeof obj === 'string' ? obj : JSON.stringify(obj);
-    res.writeHead(status, { 'Content-Type': typeof obj === 'string' ? 'text/plain; charset=utf-8' : 'application/json', 'Cache-Control': 'no-store' });
-    res.end(body);
+    if (!res || res.headersSent || res.writableEnded || res.destroyed) return;
+    try {
+      const body = typeof obj === 'string' ? obj : JSON.stringify(obj);
+      res.writeHead(status, { 'Content-Type': typeof obj === 'string' ? 'text/plain; charset=utf-8' : 'application/json', 'Cache-Control': 'no-store' });
+      res.end(body);
+    } catch (_) {}
   };
 
   function handle(req, res) {
     let url;
     try { url = new URL(req.url, 'http://127.0.0.1'); } catch (_) { send(res, 400, { ok: false, error: 'Bad address.' }); return; }
     // Linear "assign to Akron" webhook (electron/linear-agent.js checks its own signature).
-    if (/^\/hooks\/linear\/?$/.test(url.pathname)) { linearAgent().handleHttp(req, res); return; }
+    if (/^\/hooks\/linear\/?$/.test(url.pathname)) {
+      // A throw or a rejected promise from the Linear handler answers 500 instead of escaping (hunt 58).
+      const failed = (e) => { log('linear webhook failed', e && e.message); send(res, 500, { ok: false, error: 'Webhook failed.' }); };
+      try {
+        const p = linearAgent().handleHttp(req, res);
+        if (p && typeof p.catch === 'function') p.catch(failed);
+      } catch (e) { failed(e); }
+      return;
+    }
     const m = url.pathname.match(/^\/hooks\/([A-Za-z0-9_.-]{1,80})\/([A-Za-z0-9_.-]{1,80})\/?$/);
     if (!m) { send(res, 404, { ok: false, error: 'Not found.' }); return; }
     if (req.method !== 'POST') { send(res, 405, { ok: false, error: 'Use POST.' }); return; }
@@ -202,38 +234,45 @@ function createEventTriggers(opts = {}) {
     });
     req.on('error', () => {});
     req.on('end', async () => {
-      if (tooBig) return;
-      const raw = Buffer.concat(chunks);
-      const token = hit && hit.trg.token;
-      const authed = Boolean(token) && (sameSecret(url.searchParams.get('token'), token)
-        || sameSecret(req.headers['x-akron-token'], token)
-        || githubSignatureOk(raw, req.headers['x-hub-signature-256'], token));
-      // Unknown hook and wrong token answer the same, so ids cannot be probed.
-      if (!hit || !authed) { send(res, 404, { ok: false, error: 'Not found.' }); return; }
-      const isSlack = hit.trg.source === 'slack';
-      if (isSlack) {
-        // With the Slack app's signing secret saved, every request must carry a valid fresh signature.
-        const v = slackApi().verify(raw, req.headers);
-        if (!v.ok) { send(res, 401, { ok: false, error: v.reason || 'bad Slack signature' }); return; }
+      // Hunt 58: one guard around the whole handler. A throw from the Slack or Linear path, or fireTask, used to
+      // become an unhandled rejection with the request left hanging.
+      try {
+        if (tooBig) return;
+        const raw = Buffer.concat(chunks);
+        const token = hit && hit.trg.token;
+        const authed = Boolean(token) && (sameSecret(url.searchParams.get('token'), token)
+          || sameSecret(req.headers['x-akron-token'], token)
+          || githubSignatureOk(raw, req.headers['x-hub-signature-256'], token));
+        // Unknown hook and wrong token answer the same, so ids cannot be probed.
+        if (!hit || !authed) { send(res, 404, { ok: false, error: 'Not found.' }); return; }
+        const isSlack = hit.trg.source === 'slack';
+        if (isSlack) {
+          // With the Slack app's signing secret saved, every request must carry a valid fresh signature.
+          const v = slackApi().verify(raw, req.headers);
+          if (!v.ok) { send(res, 401, { ok: false, error: v.reason || 'bad Slack signature' }); return; }
+        }
+        const body = parseBody(raw, req.headers['content-type']);
+        if (body.json && body.json.type === 'url_verification' && body.json.challenge) { send(res, 200, { challenge: String(body.json.challenge) }); return; }
+        // Slack re-sends an event it got no quick 2xx for (Akron was asleep, offline or restarting). A retry of
+        // an event already handled is dropped; one whose event id was never seen is the first delivery that
+        // reached Akron, so it runs (dropping it lost "@Akron" mentions sent while the app was closed).
+        if (req.headers['x-slack-retry-num']) {
+          const j = body.json;
+          const firstReachedUs = isSlack && j && j.type === 'event_callback' && j.event_id && !slackSeenHas('e:' + j.event_id);
+          if (!firstReachedUs) { send(res, 200, { ok: true, ignored: 'slack retry' }); return; }
+        }
+        if (req.headers['x-github-event'] === 'ping') { send(res, 200, { ok: true, pong: true }); return; }
+        if (isSlack && body.json && body.json.type === 'event_callback') { await handleSlackEvent(hit, body, req.headers, res); return; }
+        // Slack checks a slash command's address now and then with ssl_check=1; it only wants a 200.
+        if (isSlack && body.json && String(body.json.ssl_check || '') === '1' && !body.json.command) { send(res, 200, ''); return; }
+        if (isSlack && body.json && typeof body.json.command === 'string' && !body.json.type) { await handleSlackCommand(hit, body, res); return; }
+        const r = await fireTask(hit.task, 'webhook', describeEvent(hit.trg.source, req.headers, body));
+        if (!r.ok) { send(res, r.status, { ok: false, error: r.error }); return; }
+        send(res, 202, { ok: true, started: hit.task.id });
+      } catch (e) {
+        log('webhook failed', e && e.message);
+        send(res, 500, { ok: false, error: 'Webhook failed.' });
       }
-      const body = parseBody(raw, req.headers['content-type']);
-      if (body.json && body.json.type === 'url_verification' && body.json.challenge) { send(res, 200, { challenge: String(body.json.challenge) }); return; }
-      // Slack re-sends an event it got no quick 2xx for (Akron was asleep, offline or restarting). A retry of
-      // an event already handled is dropped; one whose event id was never seen is the first delivery that
-      // reached Akron, so it runs (dropping it lost "@Akron" mentions sent while the app was closed).
-      if (req.headers['x-slack-retry-num']) {
-        const j = body.json;
-        const firstReachedUs = isSlack && j && j.type === 'event_callback' && j.event_id && !slackSeenHas('e:' + j.event_id);
-        if (!firstReachedUs) { send(res, 200, { ok: true, ignored: 'slack retry' }); return; }
-      }
-      if (req.headers['x-github-event'] === 'ping') { send(res, 200, { ok: true, pong: true }); return; }
-      if (isSlack && body.json && body.json.type === 'event_callback') { await handleSlackEvent(hit, body, req.headers, res); return; }
-      // Slack checks a slash command's address now and then with ssl_check=1; it only wants a 200.
-      if (isSlack && body.json && String(body.json.ssl_check || '') === '1' && !body.json.command) { send(res, 200, ''); return; }
-      if (isSlack && body.json && typeof body.json.command === 'string' && !body.json.type) { await handleSlackCommand(hit, body, res); return; }
-      const r = await fireTask(hit.task, 'webhook', describeEvent(hit.trg.source, req.headers, body));
-      if (!r.ok) { send(res, r.status, { ok: false, error: r.error }); return; }
-      send(res, 202, { ok: true, started: hit.task.id });
     });
   }
 

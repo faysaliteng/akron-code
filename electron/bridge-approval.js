@@ -132,6 +132,19 @@ function createBridgeApprove({ getMode, cwd, convId, permGate, promptPermission,
     }
     const qn = 'mcp__akron__' + String(bridgeTool || '');
     const mode = (getMode && getMode()) || 'auto';
+    // Hunt 58: the user's deny rules come first in every branch, as approveCliTool does for cli: tools. Bypass,
+    // "Always allow" (autoApprove) and the remote_* auto path returned true before P.decide ever ran, so an
+    // explicit deny rule on a bridge tool was skipped. Plan mode's own read-only verdict is left to the plan
+    // branches below (a read-only remote tool still runs there).
+    let verdict = null;
+    try {
+      const P = require('./permissions');
+      verdict = P.decide((loadPermissions || P.loadPermissions)(cwd), qn, toolArgs || {}, { cwd, mode, userPrompt: '' });
+    } catch (_) { verdict = null; }
+    if (verdict && verdict.decision === 'deny' && !verdict.planMode) {
+      if (send) send({ type: 'notice', text: `Blocked: ${bridgeTool} — ${verdict.reason}` });
+      return false;
+    }
     if (mode === 'bypass') return true;
     // remote_* (remote-turn.js): the CLI's shell and file tools on the remote host,
     // under the same modes as Akron's own Bash / Write / Edit — Auto runs them,
@@ -156,15 +169,7 @@ function createBridgeApprove({ getMode, cwd, convId, permGate, promptPermission,
       if (send) send({ type: 'notice', text: `Blocked in plan mode: ${bridgeTool}` });
       return false;
     }
-    try {
-      const P = require('./permissions');
-      const verdict = P.decide((loadPermissions || P.loadPermissions)(cwd), qn, toolArgs || {}, { cwd, mode, userPrompt: '' });
-      if (verdict.decision === 'deny') {
-        if (send) send({ type: 'notice', text: `Blocked: ${bridgeTool} — ${verdict.reason}` });
-        return false;
-      }
-      if (verdict.decision === 'allow' && verdict.rule) return true;
-    } catch (_) {}
+    if (verdict && verdict.decision === 'allow' && verdict.rule) return true;
     if (permGate && permGate.checkConversationAllow(convId, qn, toolArgs || {}, cwd)) return true;
     return promptPermission(qn, toolArgs);
   };

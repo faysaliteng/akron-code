@@ -237,7 +237,7 @@ async function defaultReview({ trigger, payload, rootDir, log = () => {} }) {
     },
     onGitHubComment: async ({ body }) => {
       try {
-        const r = await require('./pr-review').postReview(rootDir, trigger.number, { event: 'COMMENT', body });
+        const r = await require('./pr-review').postReview(rootDir, trigger.number, { event: 'COMMENT', body, repo: trigger.repo });
         if (!r || r.ok === false) log('bugbot: posting the review failed', r && r.error);
       } catch (e) { log('bugbot: posting the review failed', e && e.message); }
     },

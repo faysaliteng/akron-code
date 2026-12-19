@@ -54,5 +54,5 @@ test('restarts the project\'s own server on the promised port, outliving the tur
     fs.rmSync(dir, { recursive: true, force: true });
     fs.rmSync(home, { recursive: true, force: true });
   }
-  assert.match(fs.readFileSync(path.join(__dirname, '..', 'electron', 'main.js'), 'utf8'), /require\('\.\/keep-server'\)\.afterTurn\(\{ cwd: runCwd, messages: finalMessages, send \}\)/);
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'electron', 'main.js'), 'utf8'), /require\('\.\/keep-server'\)\.afterTurn\(\{ cwd: runCwd, messages: finalMessages, send, mode: runEntry\.mode \|\| permissions \|\| 'auto', trusted: /);
 });

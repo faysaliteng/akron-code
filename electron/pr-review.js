@@ -57,16 +57,25 @@ function prNumber(number) {
 
 const hostError = (r, host) => (r && r.data && (r.data.message || r.data.error)) ? String(r.data.message || r.data.error) : `${host} answered ${(r && r.status) || 'nothing'}`;
 
-async function context(cwd, d) {
+// Hunt 58: `wantRepo` ("owner/repo") picks the remote whose URL is that repository. A BugBot review of
+// upstream PR #N used to post through `origin` (the user's fork), on the fork's PR #N or an unrelated one.
+async function context(cwd, d, wantRepo = '') {
   if (!validCwd(cwd)) return { error: 'Open a project folder first.' };
   const info = await d.remoteInfo(cwd);
   if (!info || !info.origin) return { error: 'This project has no remote yet.' };
-  const acct = d.accountFor(info.origin.host);
-  if (!acct) return { error: `Sign in to ${info.origin.host} (Settings → Git accounts) to review pull requests.` };
-  if (acct.kind !== 'github' && acct.kind !== 'gitlab') return { error: `Pull request review works with GitHub and GitLab; ${info.origin.host} is ${acct.kind}.` };
-  const repo = d.repoPathOf(info.origin.url);
+  let remote = info.origin;
+  const want = String(wantRepo || '').trim().replace(/\.git$/i, '').toLowerCase();
+  if (want) {
+    const list = Array.isArray(info.remotes) && info.remotes.length ? info.remotes : [info.origin];
+    remote = list.find((r) => r && String(d.repoPathOf(r.url) || '').replace(/\.git$/i, '').toLowerCase() === want) || null;
+    if (!remote) return { error: `No remote of this folder is ${wantRepo}; nothing was posted.` };
+  }
+  const acct = d.accountFor(remote.host);
+  if (!acct) return { error: `Sign in to ${remote.host} (Settings → Git accounts) to review pull requests.` };
+  if (acct.kind !== 'github' && acct.kind !== 'gitlab') return { error: `Pull request review works with GitHub and GitLab; ${remote.host} is ${acct.kind}.` };
+  const repo = d.repoPathOf(remote.url);
   if (!repo) return { error: 'Could not read the repository from the remote URL.' };
-  return { info, acct, repo, enc: encodeURIComponent(repo) };
+  return { info, remote, acct, repo, enc: encodeURIComponent(repo) };
 }
 
 function shapeGithubPr(p) {
@@ -155,8 +164,8 @@ function shapeFile({ relPath, oldPath, status, patch, added, removed }) {
 const GH_STATUS = { added: 'added', removed: 'deleted', modified: 'modified', renamed: 'renamed', copied: 'added', changed: 'modified', unchanged: 'modified' };
 
 /** The pull request's changed files with their patches, in the Review pane's shape. */
-async function prFiles(cwd, number, d = deps()) {
-  const c = await context(cwd, d);
+async function prFiles(cwd, number, d = deps(), { repo: wantRepo = '' } = {}) {
+  const c = await context(cwd, d, wantRepo);
   if (c.error) return { ok: false, error: c.error };
   const n = prNumber(number);
   if (!n) return { ok: false, error: 'Which pull request? (number missing)' };
@@ -316,9 +325,10 @@ async function postReview(cwd, number, review = {}, d = deps()) {
   const bad = validateReview({ event, body: review && review.body, comments });
   if (bad) return { ok: false, error: bad };
   const body = String((review && review.body) || '').trim();
-  const c = await context(cwd, d);
+  const wantRepo = String((review && review.repo) || '');
+  const c = await context(cwd, d, wantRepo);
   if (c.error) return { ok: false, error: c.error };
-  const filesRes = await prFiles(cwd, n, d);
+  const filesRes = await prFiles(cwd, n, d, { repo: wantRepo });
   if (!filesRes.ok) return filesRes;
   const checked = checkComments(comments, filesRes.files);
   if (checked.error) return { ok: false, error: checked.error };

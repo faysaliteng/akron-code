@@ -32,6 +32,8 @@ const WHAT = {
 /** Whether Tiny may replace `rulePlan` with its guess. Pure. */
 function mayChange(rulePlan, guess, { text = '', swarmOn = false } = {}) {
   if (!guess || !guess.plan || guess.plan === rulePlan) return false;
+  // Only a plan Akron knows how to run: anything else made advise() throw on PLAN_FIELDS[plan].tier.
+  if (!Object.prototype.hasOwnProperty.call(PLAN_FIELDS, guess.plan)) return false;
   const p = Number(guess.p) || 0;
   // The rules' own small-talk check (a greeting, a thank-you) is exact; a model for it changes nothing useful.
   if (rulePlan === 'solo-strong' || rulePlan === 'team' || rulePlan === 'chat') return false;

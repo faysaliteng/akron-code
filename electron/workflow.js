@@ -17,8 +17,8 @@
 // control flow — fan-out, barriers, loops, conditional branches — instead of
 // being limited to a fixed schema. That is the whole point of the tool.
 //
-// We evaluate the script in a `vm` context with exactly those globals and no
-// filesystem/process access, so a workflow cannot break out of the sandbox.
+// We evaluate the script in a fresh `vm` realm with exactly those globals (all built inside that
+// realm), no filesystem/process access and no eval, and read the meta literal without running it.
 // Every invocation persists its script + a per-call result cache; resuming a
 // run (`resumeFromRunId`) replays cached `agent()` results whose (prompt, opts)
 // are unchanged, so a failed tail does not re-spend the whole budget.
@@ -68,6 +68,129 @@ function normalizeScript(src) {
   return s;
 }
 
+// A strict reader for the meta literal: objects, arrays, strings (no `${}`), numbers, true/false/
+// null/undefined/NaN/Infinity, comments and trailing commas. Nothing is evaluated, so an identifier,
+// a call, a getter, a method or a computed key is an error instead of code run in the host.
+const LIT_IDENT = /^[A-Za-z_$][\w$]*/;
+const LIT_NUM = /^(?:0[xX][0-9a-fA-F_]+|0[oO][0-7_]+|0[bB][01_]+|(?:\d[\d_]*(?:\.[\d_]*)?|\.\d[\d_]*)(?:[eE][+-]?\d+)?)/;
+const LIT_WORDS = { true: true, false: false, null: null, undefined: undefined, NaN: NaN, Infinity: Infinity };
+function readLiteral(src, start) {
+  let i = start;
+  const fail = (msg) => { throw new Error(`${msg} (at character ${i - start} of the meta literal)`); };
+  const ws = () => {
+    for (;;) {
+      const c = src[i];
+      if (c === undefined) return;
+      if (/\s/.test(c) || c === '\ufeff') { i++; continue; }
+      if (c === '/' && src[i + 1] === '/') { while (i < src.length && src[i] !== '\n') i++; continue; }
+      if (c === '/' && src[i + 1] === '*') { const e = src.indexOf('*/', i + 2); if (e < 0) { i = src.length; fail('unclosed comment'); } i = e + 2; continue; }
+      return;
+    }
+  };
+  const hex = (n) => { const h = src.slice(i, i + n); if (h.length !== n || !/^[0-9a-fA-F]+$/.test(h)) fail('bad escape'); i += n; return parseInt(h, 16); };
+  const str = (q) => {
+    i++;
+    let out = '';
+    for (;;) {
+      if (i >= src.length) fail('meta literal is not closed — a string never ends');
+      const c = src[i];
+      if (c === q) { i++; return out; }
+      if (q === '`' && c === '$' && src[i + 1] === '{') fail('template substitutions are not allowed in meta');
+      if (q !== '`' && (c === '\n' || c === '\r')) fail('line break inside a string');
+      if (c !== '\\') { out += c; i++; continue; }
+      const n = src[i + 1];
+      i += 2;
+      if (n === undefined) fail('meta literal is not closed — a string never ends');
+      else if (n === 'n') out += '\n';
+      else if (n === 't') out += '\t';
+      else if (n === 'r') out += '\r';
+      else if (n === 'b') out += '\b';
+      else if (n === 'f') out += '\f';
+      else if (n === 'v') out += '\v';
+      else if (n === '0' && !/[0-9]/.test(src[i] || '')) out += '\0';
+      else if (n === 'x') out += String.fromCharCode(hex(2));
+      else if (n === 'u' && src[i] === '{') {
+        const e = src.indexOf('}', i);
+        const h = e > i ? src.slice(i + 1, e) : '';
+        if (!/^[0-9a-fA-F]{1,6}$/.test(h) || parseInt(h, 16) > 0x10ffff) fail('bad \\u{} escape');
+        out += String.fromCodePoint(parseInt(h, 16));
+        i = e + 1;
+      } else if (n === 'u') out += String.fromCharCode(hex(4));
+      else if (n === '\r') { if (src[i] === '\n') i++; } else if (n === '\n' || n === '\u2028' || n === '\u2029') { /* line continuation */ } else if (/[0-9]/.test(n)) fail('octal escapes are not allowed');
+      else out += n;
+    }
+  };
+  const key = () => {
+    const c = src[i];
+    if (c === '"' || c === "'") return str(c);
+    const m = LIT_IDENT.exec(src.slice(i, i + 256)) || /^\d+/.exec(src.slice(i, i + 64));
+    if (!m) fail(c === '[' ? 'computed keys are not allowed' : c === '.' ? 'spread is not allowed' : 'expected a property name');
+    i += m[0].length;
+    return m[0];
+  };
+  const value = (depth) => {
+    if (depth > 64) fail('meta is nested too deeply');
+    ws();
+    const c = src[i];
+    if (c === undefined) fail('meta literal is not closed — check the braces');
+    if (c === '{') {
+      i++;
+      const o = {};
+      for (;;) {
+        ws();
+        if (src[i] === '}') { i++; return o; }
+        if (src[i] === undefined) fail('meta literal is not closed — check the braces');
+        const k = key();
+        ws();
+        if (src[i] !== ':') fail(`"${k}" must be followed by ":" and a literal value (shorthand, methods and getters are not allowed)`);
+        i++;
+        const v = value(depth + 1);
+        // defineProperty, so a "__proto__" key is a plain own key, never a prototype swap.
+        Object.defineProperty(o, k, { value: v, enumerable: true, writable: true, configurable: true });
+        ws();
+        if (src[i] === ',') { i++; continue; }
+        if (src[i] === '}') { i++; return o; }
+        fail(src[i] === undefined ? 'meta literal is not closed — check the braces' : 'expected "," or "}"');
+      }
+    }
+    if (c === '[') {
+      i++;
+      const a = [];
+      for (;;) {
+        ws();
+        if (src[i] === ']') { i++; return a; }
+        if (src[i] === ',') fail('array holes are not allowed');
+        if (src[i] === undefined) fail('meta literal is not closed — check the brackets');
+        a.push(value(depth + 1));
+        ws();
+        if (src[i] === ',') { i++; continue; }
+        if (src[i] === ']') { i++; return a; }
+        fail(src[i] === undefined ? 'meta literal is not closed — check the brackets' : 'expected "," or "]"');
+      }
+    }
+    if (c === '"' || c === "'" || c === '`') return str(c);
+    let sign = 1;
+    if (c === '-' || c === '+') { if (c === '-') sign = -1; i++; ws(); }
+    const rest = src.slice(i, i + 400);
+    const id = LIT_IDENT.exec(rest);
+    if (id) {
+      if (!Object.prototype.hasOwnProperty.call(LIT_WORDS, id[0]) || (sign === -1 && typeof LIT_WORDS[id[0]] !== 'number')) {
+        fail(`\`${id[0]}\` is not a literal value — meta may not reference variables or call anything`);
+      }
+      i += id[0].length;
+      const w = LIT_WORDS[id[0]];
+      return typeof w === 'number' ? sign * w : w;
+    }
+    const m = LIT_NUM.exec(rest);
+    if (!m) fail(`unexpected "${c}" — meta must be a pure literal`);
+    i += m[0].length;
+    if (/[\w$]/.test(src[i] || '')) fail('malformed number');
+    return sign * Number(m[0].replace(/_/g, ''));
+  };
+  const v = value(0);
+  return { value: v, end: i };
+}
+
 // Validate the required meta literal before spending any model tokens.
 function parseMeta(src) {
   const norm = normalizeScript(src);
@@ -77,31 +200,11 @@ function parseMeta(src) {
   const startM = /const\s+meta\s*=\s*\{/.exec(norm);
   if (!startM) return { ok: false, error: 'Workflow script must begin with `export const meta = { name, description, phases }` (pure literal, no computed values) followed by the script body using agent()/parallel()/pipeline()/phase().' };
   const open = norm.indexOf('{', startM.index);
-  let depth = 0;
-  let i = open;
-  let inStr = null;
-  for (; i < norm.length; i++) {
-    const c = norm[i];
-    if (inStr) {
-      if (c === '\\') { i++; continue; }
-      if (c === inStr) inStr = null;
-      continue;
-    }
-    if (c === '"' || c === "'" || c === '`') { inStr = c; continue; }
-    if (c === '{' || c === '[') depth++;
-    else if (c === '}' || c === ']') {
-      depth--;
-      if (depth === 0) { i++; break; }
-    }
-  }
-  if (depth !== 0) return { ok: false, error: 'meta literal is not closed — check the braces.' };
-  const literal = norm.slice(open, i);
   let meta;
   try {
-    // The literal may not reference anything, so a bare eval of it is safe here
-    // and much more forgiving than a hand-rolled parser.
-    // eslint-disable-next-line no-new-func
-    meta = new Function('return (' + literal + ');')();
+    // Read the literal WITHOUT running it (hunt 58): the old `new Function('return (' + literal + ')')()`
+    // ran whatever the meta block held (a call, a getter, an IIFE) in the Electron main process.
+    meta = readLiteral(norm, open).value;
   } catch (e) {
     return { ok: false, error: 'meta must be a pure literal: ' + e.message };
   }
@@ -118,6 +221,258 @@ function parseMeta(src) {
     .map((p) => ({ title: String(p.title), detail: p.detail ? String(p.detail) : '', ...(p.model ? { model: String(p.model) } : {}) }));
   meta.phaseTitles = meta.phases.map((p) => p.title);
   return { ok: true, meta };
+}
+
+// ---- sandbox runtime ---------------------------------------------------------
+// The script runs in a worker thread (with an empty environment and a heap cap), inside a fresh vm realm
+// whose global is a null-prototype object, with string code generation off (no eval / Function).
+// Everything the script can touch is built HERE, inside that realm; the bridge to the worker is only
+// reachable through this closure and only exchanges strings and numbers (hunt 58). The worker sends a
+// heartbeat; when it falls silent for SLICE_MS (a `while (true) { await null }` loop, a CPU loop) or
+// the run is stopped, the worker is terminated, so a script can no longer starve the main process.
+// (A vm `timeout` alone covers only the synchronous start, and V8 cannot safely interrupt a microtask
+// loop in the main process: with async hooks on, that aborts the whole process.)
+const SLICE_MS = 60 * 1000;
+const WF_RUNTIME = `(function (host, initJson) {
+  'use strict';
+  const G = globalThis;
+  const P = Promise;
+  const E = Error;
+  const parse = JSON.parse;
+  const stringify = JSON.stringify;
+  const isArray = Array.isArray;
+  const allSettled = P.allSettled.bind(P);
+  const pAll = P.all.bind(P);
+  const pResolve = P.resolve.bind(P);
+  // A script-set Error.prepareStackTrace could read call sites of host frames; pin it.
+  try { Object.defineProperty(E, 'prepareStackTrace', { value: undefined, writable: false, configurable: false }); } catch (_) {}
+  const init = parse(initJson);
+  const ask = (name, payload) => new P((res, rej) => {
+    host.call(name, payload, (s) => res(s === undefined ? undefined : parse(s)), (m) => rej(new E(m)));
+  });
+  const say = (m) => { host.log(m == null ? '' : String(m)); };
+  const define = (k, v) => Object.defineProperty(G, k, { value: v, writable: true, configurable: true, enumerable: false });
+
+  define('meta', init.meta);
+  define('args', init.args);
+  define('phases', init.phases);
+  define('agent', async function agent(promptOrOpts, maybeOpts) {
+    return ask('agent', stringify({ a: promptOrOpts, b: maybeOpts }));
+  });
+  define('workflow', async function workflow(ref, childArgs) {
+    return ask('workflow', stringify({ ref, args: childArgs }));
+  });
+  // parallel(): a BARRIER. A thunk that throws resolves to null (the call itself never rejects),
+  // so scripts can .filter(Boolean) the results.
+  define('parallel', async function parallel(fns) {
+    if (!isArray(fns)) throw new E('parallel() requires an array of functions');
+    for (const f of fns) if (typeof f !== 'function') throw new E('each parallel() item must be a function, e.g. () => agent(...)');
+    const settled = await allSettled(fns.map((f) => pResolve().then(f)));
+    return settled.map((x) => (x.status === 'fulfilled' ? x.value : null));
+  });
+  // pipeline(): NO barrier between stages. Items advance independently, so a stage gets
+  // (prevResult, originalItem, index). A stage that throws drops that item to null.
+  define('pipeline', async function pipeline(items, ...stages) {
+    if (!isArray(items)) throw new E('pipeline() requires an array of items');
+    for (const st of stages) if (typeof st !== 'function') throw new E('each pipeline() stage must be a function');
+    const runItem = async (item, index) => {
+      let v = item;
+      for (const stage of stages) {
+        try { v = await stage(v, item, index); } catch (_) { return null; }
+      }
+      return v;
+    };
+    return pAll(items.map((item, i) => runItem(item, i)));
+  });
+  define('phase', function phase(name) { return String(host.phase(name ? String(name) : '')); });
+  define('log', function log(msg) { say(msg); });
+  define('console', { log: (...a) => say(a.map((x) => (typeof x === 'string' ? x : stringify(x))).join(' ')) });
+  define('budget', {
+    get total() { return host.budgetTotal(); },
+    spent() { return host.budgetSpent(); },
+    remaining() { return host.budgetRemaining(); },
+  });
+  // Determinism guards: a resumed run must replay cached results exactly, so a workflow may not
+  // read wall-clock time or entropy (Example's runtime throws on these too).
+  const WMath = Object.create(Math);
+  Object.defineProperty(WMath, 'random', {
+    value: function random() { throw new E('Math.random() is not available in a workflow — entropy breaks resume. Vary the agent prompt or label by index instead.'); },
+    writable: true, configurable: true,
+  });
+  define('Math', WMath);
+  const RealDate = Date;
+  function WorkflowDate(...a) {
+    if (!a.length) throw new E('new Date() with no arguments is not available in a workflow — wall-clock time breaks resume. Pass a timestamp in via args.');
+    return new RealDate(...a);
+  }
+  WorkflowDate.prototype = RealDate.prototype;
+  WorkflowDate.parse = RealDate.parse;
+  WorkflowDate.UTC = RealDate.UTC;
+  Object.defineProperty(WorkflowDate, 'now', {
+    value: function now() { throw new E('Date.now() is not available in a workflow — wall-clock time breaks resume. Pass a timestamp in via args.'); },
+    writable: true, configurable: true,
+  });
+  define('Date', WorkflowDate);
+
+  const message = (e) => {
+    try { return String(e && typeof e === 'object' && 'message' in e ? e.message : e); } catch (_) { return 'workflow script threw'; }
+  };
+  define('__wfStart', function (fn) {
+    delete G.__wfStart;
+    (async () => {
+      let out;
+      try {
+        const v = await fn();
+        let s;
+        try { s = stringify(v); } catch (e) { out = [false, undefined, 'the workflow result is not JSON-serializable: ' + message(e)]; }
+        if (!out) out = [true, s, ''];
+      } catch (e) {
+        out = [false, undefined, message(e)];
+      }
+      host.done(out[0], out[1], out[2]);
+    })();
+  });
+})`;
+// The worker: builds the realm, runs the script, and relays calls to the host. `budget` reads are
+// synchronous in the script API, so they block on a SharedArrayBuffer the host answers (Atomics).
+const WF_WORKER = `'use strict';
+const { parentPort, workerData } = require('worker_threads');
+const vm = require('vm');
+const d = workerData;
+const i32 = new Int32Array(d.sab, 0, 1);
+const f64 = new Float64Array(d.sab, 8, 1);
+let seen = 0;
+let nextId = 1;
+let current = d.firstPhase;
+const waiting = new Map();
+const post = (m) => { try { parentPort.postMessage(m); } catch (_) {} };
+parentPort.on('message', (m) => {
+  if (!m || m.t !== 'res') return;
+  seen += 1;
+  const w = waiting.get(m.id);
+  waiting.delete(m.id);
+  if (w) { try { if (m.ok) w.res(m.s); else w.rej(m.m); } catch (_) {} }
+  beatSoon();
+});
+// A beat is sent from a macrotask, after every microtask the last answer unblocked has run, so it reports
+// a settled state (the host reads "all answers seen, nothing pending, not done" as stuck).
+function beatSoon() { setImmediate(() => post({ t: 'hb', seen })); }
+setInterval(() => post({ t: 'hb', seen }), d.beatMs);
+const askBudget = (which) => {
+  Atomics.store(i32, 0, 0);
+  post({ t: 'budget', which });
+  Atomics.wait(i32, 0, 0, 10000);
+  return Atomics.load(i32, 0) === 1 ? f64[0] : null;
+};
+const host = {
+  call(name, payload, res, rej) {
+    const id = nextId++;
+    waiting.set(id, { res, rej });
+    post({ t: 'call', id, name: String(name), payload: String(payload) });
+  },
+  phase(n) { if (n) current = String(n); post({ t: 'phase', n: String(n || '') }); return current; },
+  log(m) { post({ t: 'log', m: String(m) }); },
+  budgetTotal: () => askBudget(0),
+  budgetSpent: () => askBudget(1),
+  budgetRemaining: () => askBudget(2),
+  done(ok, s, m) { post({ t: 'done', ok: Boolean(ok), s: s === undefined ? undefined : String(s), m: String(m || '') }); },
+};
+try {
+  const ctx = vm.createContext(Object.create(null), { name: 'workflow', codeGeneration: { strings: false, wasm: false } });
+  const boot = new vm.Script(d.runtime, { filename: 'workflow-runtime.js' }).runInContext(ctx, { timeout: d.sliceMs });
+  boot(host, d.init);
+  new vm.Script('__wfStart(async () => {\\n' + d.body + '\\n});', { filename: d.filename }).runInContext(ctx, { timeout: d.sliceMs });
+} catch (e) {
+  post({ t: 'done', ok: false, m: String((e && e.message) || e) });
+}
+beatSoon();
+`;
+
+function runSandboxed(body, init, bridge, o) {
+  const { Worker } = require('worker_threads');
+  return new Promise((resolve, reject) => {
+    const sliceMs = o.sliceMs;
+    const beatMs = Math.max(20, Math.min(250, Math.floor(sliceMs / 4)));
+    const sab = new SharedArrayBuffer(16);
+    const i32 = new Int32Array(sab, 0, 1);
+    const f64 = new Float64Array(sab, 8, 1);
+    let finished = false;
+    let pending = 0; // calls the script is waiting on
+    let sent = 0; // answers sent to the worker
+    let lastBeat = Date.now();
+    let worker = null;
+    let watch = null;
+    const tooLong = () => new Error(`Workflow script ran for more than ${sliceMs < 1000 ? sliceMs + ' ms' : Math.round(sliceMs / 1000) + ' s'} without waiting on an agent and was stopped (a busy loop blocks the app).`);
+    const onAbort = () => finish(new Error('Workflow stopped.'));
+    function finish(err, value) {
+      if (finished) return;
+      finished = true;
+      if (watch) clearInterval(watch);
+      if (o.signal && typeof o.signal.removeEventListener === 'function') o.signal.removeEventListener('abort', onAbort);
+      if (worker) { try { worker.terminate(); } catch (_) {} }
+      if (err) reject(err); else resolve(value);
+    }
+    if (o.signal && o.signal.aborted) { finish(new Error('Workflow stopped.')); return; }
+    const answer = (id, ok, payload) => {
+      pending -= 1;
+      if (finished) return;
+      sent += 1;
+      try { worker.postMessage(ok ? { t: 'res', id, ok: true, s: payload } : { t: 'res', id, ok: false, m: payload }); } catch (_) {}
+    };
+    const num = (fn) => { try { const v = fn(); return v == null ? null : Number(v); } catch (_) { return null; } };
+    try {
+      worker = new Worker(WF_WORKER, {
+        eval: true,
+        env: {}, // no API keys or tokens inside the worker
+        resourceLimits: { maxOldGenerationSizeMb: 1024 },
+        workerData: { sab, runtime: WF_RUNTIME, body, init: JSON.stringify(init), filename: o.filename, sliceMs, beatMs, firstPhase: o.firstPhase || 'Workflow' },
+      });
+    } catch (e) { finish(e); return; }
+    worker.on('message', (m) => {
+      if (!m || finished) return;
+      if (m.t === 'hb') {
+        lastBeat = Date.now();
+        // Every answer was read, nothing is outstanding and the script has not finished: it awaits
+        // something that can never settle (there are no timers in the sandbox).
+        if (m.seen === sent && pending === 0) finish(new Error('Workflow script is waiting on something that can never finish (no agent() call is pending).'));
+      } else if (m.t === 'call') {
+        pending += 1;
+        Promise.resolve()
+          .then(() => bridge.call(String(m.name), String(m.payload)))
+          .then((v) => {
+            let s;
+            try { s = v === undefined ? undefined : JSON.stringify(v); } catch (e) {
+              answer(m.id, false, 'the result could not be passed to the script: ' + String((e && e.message) || e));
+              return;
+            }
+            answer(m.id, true, s);
+          }, (e) => {
+            let msg;
+            try { msg = String(e && e.message ? e.message : e); } catch (_) { msg = 'workflow call failed'; }
+            answer(m.id, false, msg);
+          });
+      } else if (m.t === 'phase') {
+        try { bridge.phase(String(m.n || '')); } catch (_) {}
+      } else if (m.t === 'log') {
+        try { bridge.log(String(m.m)); } catch (_) {}
+      } else if (m.t === 'budget') {
+        const v = num([bridge.budgetTotal, bridge.budgetSpent, bridge.budgetRemaining][m.which] || (() => null));
+        if (v == null || Number.isNaN(v)) Atomics.store(i32, 0, 2);
+        else { f64[0] = v; Atomics.store(i32, 0, 1); }
+        Atomics.notify(i32, 0);
+      } else if (m.t === 'done') {
+        if (!m.ok) { finish(new Error(m.m || 'workflow failed')); return; }
+        let v;
+        try { v = m.s === undefined ? undefined : JSON.parse(m.s); } catch (e) { finish(e); return; }
+        finish(null, v);
+      }
+    });
+    worker.on('error', (e) => finish(e && e.code === 'ERR_WORKER_OUT_OF_MEMORY' ? new Error('Workflow script ran out of memory.') : e));
+    worker.on('exit', () => finish(new Error('The workflow worker stopped unexpectedly.')));
+    watch = setInterval(() => { if (Date.now() - lastBeat > sliceMs) finish(tooLong()); }, beatMs);
+    if (watch.unref) watch.unref();
+    if (o.signal && typeof o.signal.addEventListener === 'function') o.signal.addEventListener('abort', onAbort, { once: true });
+  });
 }
 
 /**
@@ -214,12 +569,16 @@ async function runWorkflow(opts = {}) {
   let cacheHits = 0;
   const output = [];
 
+  const runState = { done: false };
+  const stopped = () => runState.done || Boolean(opts.signal && opts.signal.aborted);
   const agent = async (promptOrOpts, maybeOpts) => {
     let o;
     if (typeof promptOrOpts === 'string') o = { prompt: promptOrOpts, ...(maybeOpts || {}) };
     else o = { ...(promptOrOpts || {}) };
     const prompt = String(o.prompt || o.task || o.description || '');
     if (!prompt) throw new Error('agent() requires a prompt');
+    // A stopped run (Stop button, abort signal, a script that was killed) starts no more agents (hunt 58).
+    if (stopped()) throw new Error('Workflow stopped — no further agents are started.');
     // opts.phase pins the progress group explicitly (used inside parallel()/
     // pipeline() stages so concurrent work does not race on global phase()).
     const callPhase = o.phase ? String(o.phase) : currentPhase;
@@ -255,6 +614,7 @@ async function runWorkflow(opts = {}) {
     emit({ type: 'workflow', phase: callPhase, status: 'agent', index, prompt: prompt.slice(0, 160), label: o.label || null, model: call.model, tier: call.tier });
     log({ type: 'agent', phase: callPhase, index, prompt: prompt.slice(0, 400), model: call.model, tier: call.tier });
     await acquire();
+    if (stopped()) { release(); throw new Error('Workflow stopped — no further agents are started.'); }
     let res;
     try {
       res = await runAgent({
@@ -280,34 +640,8 @@ async function runWorkflow(opts = {}) {
     return res;
   };
 
-  // parallel(): a BARRIER. A thunk that throws resolves to null (the call itself
-  // never rejects), so scripts can .filter(Boolean) the results.
-  const parallel = async (fns) => {
-    if (!Array.isArray(fns)) throw new Error('parallel() requires an array of functions');
-    for (const f of fns) if (typeof f !== 'function') throw new Error('each parallel() item must be a function, e.g. () => agent(...)');
-    const settled = await Promise.allSettled(fns.map((f) => Promise.resolve().then(f)));
-    return settled.map((s) => (s.status === 'fulfilled' ? s.value : null));
-  };
-
-  // pipeline(): NO barrier between stages. Items advance independently, so a
-  // stage gets (prevResult, originalItem, index). A stage that throws drops
-  // that item to null and skips its remaining stages.
-  const pipeline = async (items, ...stages) => {
-    if (!Array.isArray(items)) throw new Error('pipeline() requires an array of items');
-    for (const s of stages) if (typeof s !== 'function') throw new Error('each pipeline() stage must be a function');
-    const runItem = async (item, index) => {
-      let v = item;
-      for (const stage of stages) {
-        try {
-          v = await stage(v, item, index);
-        } catch (_) {
-          return null;
-        }
-      }
-      return v;
-    };
-    return Promise.all(items.map((item, i) => runItem(item, i)));
-  };
+  // parallel() and pipeline() are pure orchestration, so they live in the sandbox realm (WF_RUNTIME):
+  // a host function handed into the vm would let `.constructor.constructor` reach the host Function.
 
   const phase = (name) => {
     currentPhase = String(name || currentPhase);
@@ -323,30 +657,8 @@ async function runWorkflow(opts = {}) {
     log({ type: 'log', phase: currentPhase, message: text });
   };
 
-  // ---- determinism guards -------------------------------------------------
-  // Example's runtime throws on Math.random(), Date.now() and argless new Date():
-  // a resumed run must replay cached results exactly, so a workflow may not read
-  // wall-clock time or entropy. Shadow the two functions instead of handing the
-  // script the host objects, so the shim also cannot mutate host intrinsics.
-  const HostDate = Date;
-  const workflowMath = Object.create(Math);
-  Object.defineProperty(workflowMath, 'random', {
-    value: () => { throw new Error('Math.random() is not available in a workflow — entropy breaks resume. Vary the agent prompt or label by index instead.'); },
-    writable: true, configurable: true,
-  });
-  function WorkflowDate(...a) {
-    if (!a.length) {
-      throw new Error('new Date() with no arguments is not available in a workflow — wall-clock time breaks resume. Pass a timestamp in via args.');
-    }
-    return new HostDate(...a);
-  }
-  WorkflowDate.prototype = HostDate.prototype;
-  WorkflowDate.parse = HostDate.parse;
-  WorkflowDate.UTC = HostDate.UTC;
-  Object.defineProperty(WorkflowDate, 'now', {
-    value: () => { throw new Error('Date.now() is not available in a workflow — wall-clock time breaks resume. Pass a timestamp in via args.'); },
-    writable: true, configurable: true,
-  });
+  // The determinism guards (Math.random / Date.now / argless new Date) are built inside the sandbox
+  // realm too (WF_RUNTIME), for the same reason.
 
   // ---- nested workflow() --------------------------------------------------
   // Example allows ONE level of nesting; the child shares this run's concurrency
@@ -371,6 +683,7 @@ async function runWorkflow(opts = {}) {
         runAgent,
         emit: (e) => emit({ ...e, parentRunId: runId }),
         signal: opts.signal,
+        sliceTimeoutMs: opts.sliceTimeoutMs,
         budget: shared.budget,
         _shared: shared,
       });
@@ -383,28 +696,23 @@ async function runWorkflow(opts = {}) {
     }
   };
 
-  const sandbox = {
-    meta,
-    // `args` is passed VERBATIM — arrays/objects stay arrays/objects, exactly like
-    // Example (a JSON-encoded string would reach the script as one string and
-    // `args.map` would throw).
-    args: opts.args === undefined ? undefined : opts.args,
-    agent,
-    parallel,
-    pipeline,
-    phase,
-    log: logLine,
-    workflow: childWorkflow,
-    budget: shared.budget,
-    phases: PHASES.slice(),
-    console: { log: (...a) => logLine(a.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join(' ')) },
-    Math: workflowMath,
-    Date: WorkflowDate,
-    // Every other built-in (JSON, Array, Object, Promise, …) comes from the vm
-    // realm itself, so one run cannot mutate the host's intrinsics.
-    setTimeout: undefined, setInterval: undefined,
-    // Deliberately absent: require, process, fs, fetch — a workflow orchestrates
-    // agents; it does not touch the machine directly.
+  // ---- the sandbox --------------------------------------------------------
+  // Only primitives cross into the vm (hunt 58). The script sees context-realm wrappers built by
+  // WF_RUNTIME; they hand JSON strings to `bridge` and get JSON strings back, so no host object,
+  // function or promise is ever reachable from the script (no `agent.constructor.constructor`).
+  const num = (v) => (v == null ? null : Number(v));
+  const bridge = {
+    call(name, payload) {
+      const p = JSON.parse(payload);
+      if (name === 'agent') return agent(p.a, p.b);
+      if (name === 'workflow') return childWorkflow(p.ref, p.args);
+      throw new Error('unknown workflow call');
+    },
+    phase: (n) => phase(n),
+    log: (m) => { logLine(m); },
+    budgetTotal: () => num(shared.budget && shared.budget.total),
+    budgetSpent: () => num(shared.budget && typeof shared.budget.spent === 'function' ? shared.budget.spent() : null),
+    budgetRemaining: () => num(shared.budget && typeof shared.budget.remaining === 'function' ? shared.budget.remaining() : null),
   };
 
   const strippedComments = String(script || '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
@@ -418,19 +726,27 @@ async function runWorkflow(opts = {}) {
   if (hadExportDefault) {
     body += '\n; if (typeof __wfDefault === "function") return await __wfDefault(args); if (typeof __wfDefault !== "undefined") return __wfDefault;';
   }
-  // Top-level `return` is legal because the script runs inside an async closure.
-  const wrapped = `(async () => {\n${body}\n})()`;
 
   let result;
   let error = null;
   const startedAt = Date.now();
   try {
-    const ctx = vm.createContext(sandbox);
-    const scriptObj = new vm.Script(wrapped, { filename: `${runId}/script.js` });
-    result = await scriptObj.runInContext(ctx, { timeout: 30 * 60 * 1000 });
+    result = await runSandboxed(body, {
+      // `args` is passed as data — arrays/objects stay arrays/objects, exactly like Example (a
+      // JSON-encoded string would reach the script as one string and `args.map` would throw).
+      meta,
+      args: opts.args,
+      phases: PHASES.slice(),
+    }, bridge, {
+      filename: `${runId}/script.js`,
+      signal: opts.signal,
+      sliceMs: Number(opts.sliceTimeoutMs) > 0 ? Number(opts.sliceTimeoutMs) : SLICE_MS,
+      firstPhase: currentPhase,
+    });
   } catch (e) {
     error = e && e.message ? e.message : String(e);
   }
+  runState.done = true;
   const durationMs = Date.now() - startedAt;
 
   if (!error && agentCalls === 0 && cacheHits === 0 && result === undefined) {

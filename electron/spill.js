@@ -3,6 +3,8 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const crypto = require('crypto');
+const { noDotSegment } = require('./safe-path');
 
 const DEFAULT_SPILL_BYTES = 12 * 1024;
 const HEAD_BYTES = 4096;
@@ -11,9 +13,16 @@ const TAIL_BYTES = 3072;
 const TAIL_LINES = 45;
 const SPILL_ROOT = path.join((process.env.AUTOBOT_HOME || path.join(os.homedir(), '.autobot')), 'spills');
 
+// Hunt 58: '.' stayed allowed, so a convId of `..` made the spill folder spillRoot/.. (the data root itself) and
+// spill files landed there. A leading dot is now prefixed (safe-path's noDotSegment, as sessionlog does), and a
+// name the clean-up changed gets a short hash of the original, so `a/b` and `a_b` no longer share a folder.
 function sanitizeSegment(raw, fallback) {
-  const s = String(raw || '').replace(/[^A-Za-z0-9_.-]/g, '_').replace(/_{2,}/g, '_').slice(0, 80);
-  return s || fallback;
+  const orig = String(raw || '');
+  let s = orig.replace(/[^A-Za-z0-9_.-]/g, '_').replace(/_{2,}/g, '_').slice(0, 80);
+  if (!s) return fallback;
+  s = noDotSegment(s, fallback);
+  if (s !== orig) s = `${s.slice(0, 70)}-${crypto.createHash('sha256').update(orig).digest('hex').slice(0, 8)}`;
+  return s;
 }
 
 function sliceHead(text, maxBytes = HEAD_BYTES, maxLines = HEAD_LINES) {

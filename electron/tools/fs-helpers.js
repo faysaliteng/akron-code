@@ -16,13 +16,66 @@ const RASTER_IMAGE_MIME = {
   '.webp': 'image/webp',
 };
 
+/** JSON with comments (// and /* *\/) and trailing commas → plain JSON text; strings are left exactly as they are. */
+function stripJsonc(text) {
+  const src = String(text || '');
+  let out = '';
+  let i = 0;
+  while (i < src.length) {
+    const c = src[i];
+    if (c === '"') {
+      let j = i + 1;
+      while (j < src.length && src[j] !== '"') { if (src[j] === '\\') j++; j++; }
+      out += src.slice(i, j + 1);
+      i = j + 1;
+      continue;
+    }
+    if (c === '/' && src[i + 1] === '/') { while (i < src.length && src[i] !== '\n') i++; continue; }
+    if (c === '/' && src[i + 1] === '*') {
+      const end = src.indexOf('*/', i + 2);
+      const chunk = src.slice(i, end < 0 ? src.length : end + 2);
+      out += chunk.replace(/[^\n]/g, ' ');
+      i = end < 0 ? src.length : end + 2;
+      continue;
+    }
+    out += c;
+    i++;
+  }
+  // A comma right before a closing bracket (outside strings: those were copied whole above, so search again
+  // token by token).
+  let res = '';
+  for (let k = 0; k < out.length; k++) {
+    const ch = out[k];
+    if (ch === '"') {
+      let j = k + 1;
+      while (j < out.length && out[j] !== '"') { if (out[j] === '\\') j++; j++; }
+      res += out.slice(k, j + 1);
+      k = j;
+      continue;
+    }
+    if (ch === ',') {
+      let j = k + 1;
+      while (j < out.length && /\s/.test(out[j])) j++;
+      if (out[j] === '}' || out[j] === ']') continue;
+    }
+    res += ch;
+  }
+  return res;
+}
+
 function quickSyntaxDiagnostic(fp) {
   try {
     const ext = path.extname(fp).toLowerCase();
     if (!['.json', '.cjs', '.mjs', '.js', '.py'].includes(ext)) return '';
     try { if (fs.statSync(fp).size > 2 * 1024 * 1024) return ''; } catch (_) { return ''; } // too big to check without freezing the app
     if (ext === '.json') {
-      JSON.parse(fs.readFileSync(fp, 'utf8').replace(/^\uFEFF/, ''));
+      const text = fs.readFileSync(fp, 'utf8').replace(/^\uFEFF/, '');
+      try { JSON.parse(text); } catch (e) {
+        // Hunt 58: tsconfig.json, jsconfig.json, .vscode/*.json, devcontainer.json and the like are JSON with
+        // comments and trailing commas (their tools read them that way). A false "SYNTAX WARNING ... Fix
+        // immediately" made the agent "fix" valid files. Such a file counts as valid when it parses as JSONC.
+        try { JSON.parse(stripJsonc(text)); } catch (_) { throw e; }
+      }
       return '';
     }
     if (ext === '.js') {
@@ -37,7 +90,9 @@ function quickSyntaxDiagnostic(fp) {
         return '';
       }
       const vm = require('vm');
-      new vm.Script(src.replace(/^#!.*\r?\n/, '\n'), { filename: fp });
+      // Hunt 58: compiled as the CommonJS module body Node runs (a function with exports, require, module...), so a
+      // top-level `return` (an early exit in a script) is not reported as a syntax error.
+      vm.compileFunction(src.replace(/^#!.*/, ''), ['exports', 'require', 'module', '__filename', '__dirname'], { filename: fp });
       return '';
     }
     if (ext === '.mjs') {

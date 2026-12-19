@@ -383,31 +383,50 @@ function createCloudClient(deps = {}) {
     let r;
     try { r = await request('GET', `/v1/schedules/runs?since=${Number(s.runsSince) || 0}`); } catch (e) { return { ok: false, error: e.message, imported: 0 }; }
     let imported = 0;
+    // Hunt 58: the cursor moves past a run only once it is saved. A failed history or chat save (disk full, a
+    // locked database) used to be skipped while runsSince still moved to the server's "now": that run was lost.
+    // The chat is saved first and the history entry second, so a retry (deduplicated by run id) completes both.
+    let firstFailedAt = null;
     const local = new Map(scheduler().list().map((t) => [t.id, t]));
-    for (const run of (r && r.runs) || []) {
+    const runs = ((r && r.runs) || []).slice().sort((a, b) => (Number(a.completedAt) || 0) - (Number(b.completedAt) || 0));
+    for (const run of runs) {
       const t = local.get(run.taskId);
       if (!t) continue;
-      const res = scheduler().importRun(run.taskId, { ...run, runId: `srv_${run.runId}`, convId: `srvrun_${run.runId}` });
-      if (!res.ok || res.duplicate) continue;
-      imported++;
-      await upsertChat({
-        id: `srvrun_${run.runId}`,
-        title: `🕒 ${t.name || 'Automation'} (on your server)`,
-        createdAt: run.startedAt,
-        updatedAt: run.completedAt,
-        automationId: t.id,
-        automationName: t.name,
-        triggerReason: 'server',
-        messages: [
-          { id: `srvrun_${run.runId}_u`, role: 'user', content: t.prompt, ts: run.startedAt },
-          { id: `srvrun_${run.runId}_a`, role: 'assistant', content: run.status === 'failed' ? `The run on your server failed: ${run.error || 'unknown error'}` : (run.output || '(no output)'), model: run.model || undefined, ts: run.completedAt },
-        ],
-      });
+      const runId = `srv_${run.runId}`;
+      if ((t.runs || []).some((x) => x && x.runId === runId)) continue; // already imported (chat and history)
+      let saved;
+      try {
+        saved = await upsertChat({
+          id: `srvrun_${run.runId}`,
+          title: `🕒 ${t.name || 'Automation'} (on your server)`,
+          createdAt: run.startedAt,
+          updatedAt: run.completedAt,
+          automationId: t.id,
+          automationName: t.name,
+          triggerReason: 'server',
+          messages: [
+            { id: `srvrun_${run.runId}_u`, role: 'user', content: t.prompt, ts: run.startedAt },
+            { id: `srvrun_${run.runId}_a`, role: 'assistant', content: run.status === 'failed' ? `The run on your server failed: ${run.error || 'unknown error'}` : (run.output || '(no output)'), model: run.model || undefined, ts: run.completedAt },
+          ],
+        });
+      } catch (e) { saved = { ok: false, failed: true, error: e && e.message }; }
+      let res = null;
+      if (!(saved && saved.failed)) {
+        try { res = scheduler().importRun(run.taskId, { ...run, runId, convId: `srvrun_${run.runId}` }); } catch (e) { res = { ok: false, error: e && e.message }; }
+      }
+      if (!res || !res.ok) {
+        if (firstFailedAt == null) firstFailedAt = Number(run.completedAt) || 0;
+        continue;
+      }
+      if (!res.duplicate) imported++;
     }
     const s2 = load();
-    s2.runsSince = Number(r && r.now) || s2.runsSince;
+    const prev = Number(s2.runsSince) || 0;
+    // The server lists runs that completed after `since`: stop just before the first run that did not save.
+    if (firstFailedAt == null) s2.runsSince = Number(r && r.now) || prev;
+    else s2.runsSince = Math.max(prev, firstFailedAt - 1);
     save(s2);
-    return { ok: true, imported };
+    return firstFailedAt == null ? { ok: true, imported } : { ok: false, imported, error: 'Some server runs could not be saved here; they are tried again on the next check.' };
   }
 
   // ---------------- session sync ----------------
@@ -554,7 +573,14 @@ function createCloudClient(deps = {}) {
     };
   }
 
-  async function syncNow() {
+  // Hunt 58: one sync at a time. The background tick and a manual "Sync now" overlapped, and each saveState
+  // overwrote the other's sync.state (sent ids lost, items sent again). A second caller shares the running pass.
+  let syncInFlight = null;
+  function syncNow() {
+    if (!syncInFlight) syncInFlight = syncOnce().finally(() => { syncInFlight = null; });
+    return syncInFlight;
+  }
+  async function syncOnce() {
     const s = load();
     if (!s.server || !s.sync || !s.sync.enabled) return { ok: true, skipped: true };
     const keys = syncKeys();

@@ -31,7 +31,9 @@ function tokenize(text) {
 function writeAtomic(filePath, dataUint8) {
   fs.mkdirSync(path.dirname(filePath), { recursive: true, mode: 0o700 });
   const tmp = `${filePath}.tmp.${process.pid}.${Math.random().toString(36).slice(2, 6)}`;
-  fs.writeFileSync(tmp, Buffer.from(dataUint8));
+  // Owner-only (hunt 58): the index holds tool output and chat text; the default mode left it readable by others.
+  fs.writeFileSync(tmp, Buffer.from(dataUint8), { mode: 0o600 });
+  try { fs.chmodSync(tmp, 0o600); } catch (_) {}
   fs.renameSync(tmp, filePath);
 }
 
@@ -134,11 +136,26 @@ async function syncSessionIndex({ dbPath = DEFAULT_INDEX_PATH, sessionsRoot = nu
   const files = listAllSessionFiles(sessionsRoot);
   let indexedFilesCount = 0;
   let totalAnchorsAdded = 0;
+  let removedFilesCount = 0;
 
   db.exec('BEGIN TRANSACTION;');
   try {
     const chkStmt = db.prepare('SELECT mtime_ms FROM indexed_files WHERE file_path = ?');
-    const delStepsStmt = db.prepare('SELECT step_pk FROM session_steps WHERE conv_id = ? AND turn_id = ?');
+    const delStepsStmt = db.prepare('SELECT step_pk, text, step_id, title FROM session_steps WHERE conv_id = ? AND turn_id = ?');
+    // External-content FTS rows are removed with the 'delete' command and the row's own values.
+    const delFtsStmt = hasFts5
+      ? db.prepare("INSERT INTO session_steps_fts (session_steps_fts, rowid, text, conv_id, step_id, title) VALUES ('delete', ?, ?, ?, ?, ?)")
+      : null;
+    const dropTurn = (convId, turnId) => {
+      delStepsStmt.bind([convId, turnId]);
+      while (delStepsStmt.step()) {
+        const row = delStepsStmt.getAsObject();
+        delTokStmt.run([row.step_pk]);
+        if (delFtsStmt) { try { delFtsStmt.run([row.step_pk, row.text, convId, row.step_id, row.title]); } catch (_) {} }
+      }
+      delStepsStmt.reset();
+      rmStepsStmt.run([convId, turnId]);
+    };
     const delTokStmt = db.prepare('DELETE FROM session_step_tokens WHERE step_pk = ?');
     const rmStepsStmt = db.prepare('DELETE FROM session_steps WHERE conv_id = ? AND turn_id = ?');
     const insStepStmt = db.prepare(
@@ -157,13 +174,7 @@ async function syncSessionIndex({ dbPath = DEFAULT_INDEX_PATH, sessionsRoot = nu
       if (existingMtime != null && Math.abs(Number(existingMtime) - f.mtimeMs) < 1) continue;
 
       const turn = digest.extractTurnAnchors(f.filePath);
-      delStepsStmt.bind([f.convId, turn.turnId]);
-      while (delStepsStmt.step()) {
-        const pk = delStepsStmt.getAsObject().step_pk;
-        delTokStmt.run([pk]);
-      }
-      delStepsStmt.reset();
-      rmStepsStmt.run([f.convId, turn.turnId]);
+      dropTurn(f.convId, turn.turnId);
 
       for (const a of turn.anchors) {
         insStepStmt.run([f.convId, turn.turnId, a.stepId, a.anchorType, a.role, a.toolName, turn.title || f.convId, a.text, a.ts]);
@@ -180,6 +191,24 @@ async function syncSessionIndex({ dbPath = DEFAULT_INDEX_PATH, sessionsRoot = nu
       indexedFilesCount++;
     }
 
+    // Hunt 58: a deleted chat (or turn file) leaves the index too, so search and "ask across history" stop
+    // quoting chats the user deleted.
+    const live = new Set(files.map((f) => f.filePath));
+    const gone = [];
+    const allFilesStmt = db.prepare('SELECT file_path, conv_id FROM indexed_files');
+    while (allFilesStmt.step()) {
+      const row = allFilesStmt.getAsObject();
+      if (!live.has(row.file_path)) gone.push(row);
+    }
+    allFilesStmt.free();
+    const rmFileStmt = db.prepare('DELETE FROM indexed_files WHERE file_path = ?');
+    for (const g of gone) {
+      dropTurn(g.conv_id, path.basename(String(g.file_path), '.jsonl'));
+      rmFileStmt.run([g.file_path]);
+      removedFilesCount++;
+    }
+    rmFileStmt.free();
+
     chkStmt.free();
     delStepsStmt.free();
     delTokStmt.free();
@@ -188,14 +217,15 @@ async function syncSessionIndex({ dbPath = DEFAULT_INDEX_PATH, sessionsRoot = nu
     insTokStmt.free();
     insFileStmt.free();
     if (insFtsStmt) insFtsStmt.free();
+    if (delFtsStmt) delFtsStmt.free();
     db.exec('COMMIT;');
   } catch (e) {
     try { db.exec('ROLLBACK;'); } catch (_) {}
     throw e;
   }
 
-  if (indexedFilesCount > 0 || forceRebuild) persist();
-  return { ok: true, indexedFiles: indexedFilesCount, totalFiles: files.length, totalAnchorsAdded, hasFts5 };
+  if (indexedFilesCount > 0 || removedFilesCount > 0 || forceRebuild) persist();
+  return { ok: true, indexedFiles: indexedFilesCount, removedFiles: removedFilesCount, totalFiles: files.length, totalAnchorsAdded, hasFts5 };
 }
 
 async function searchHistory({ query, limit = 20, dbPath = DEFAULT_INDEX_PATH, sessionsRoot = null } = {}) {

@@ -1430,7 +1430,16 @@ ipcMain.handle('autobot:browserClearData', async (e, partition) => {
 
 // Dev-server detection for the browser pane ("Dev server found … [Run]").
 const devserver = require('../devserver');
-ipcMain.handle('autobot:devServerDetect', (e, cwd) => devserver.detect(cwd));
+// Hunt 58 (d2): only the app's own window may ask (detect reads the folder's package.json and the port owners;
+// start runs its npm script). Start also refuses a folder no conversation may work in (the home folder itself,
+// the top of the disk, system folders, key stores, Akron's data folder): workspace.refusedWorkspaceDir is that rule.
+// project-trust's isFolderTrusted was not used: it means "has an MCP server, hooks, permission rules or a dev
+// container approved", which a plain project never has, so it would refuse every ordinary Run click.
+const devServerCwd = (cwd) => (typeof cwd === 'string' ? cwd : '');
+ipcMain.handle('autobot:devServerDetect', (e, cwd) => {
+  if (!require('../window-security').isTrustedRendererEvent(e)) return { ok: false, error: 'Untrusted renderer origin' };
+  return devserver.detect(devServerCwd(cwd));
+});
 
 // ~/.autobot/SWARM.md — instructions for the Swarm supervisor and workers.
 ipcMain.handle('autobot:swarmRules', (_e, payload = {}) => {
@@ -1504,7 +1513,14 @@ ipcMain.handle('autobot:orchestratorAutoPick', async (e, payload = {}) => {
     return { ok: false, error: String((err && err.message) || err) };
   }
 });
-ipcMain.handle('autobot:devServerStart', (e, cwd) => devserver.start(cwd));
+ipcMain.handle('autobot:devServerStart', (e, cwd) => {
+  if (!require('../window-security').isTrustedRendererEvent(e)) return { ok: false, error: 'Untrusted renderer origin' };
+  const dir = devServerCwd(cwd);
+  let why = '';
+  try { why = dir ? require('../workspace').refusedWorkspaceDir(require('path').resolve(dir)) : ''; } catch (_) { why = 'a folder that could not be checked'; }
+  if (why) return { ok: false, error: `A dev server is not started in ${why}.` };
+  return devserver.start(dir);
+});
 
 ipcMain.handle('autobot:migrationScan', (e, payload = {}) => {
   try { const imp = require('../importer'); return imp.publicScan(imp.scanExternalConfigs({ cwd: cwdFor(payload.cwd) })); }

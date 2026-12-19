@@ -43,35 +43,107 @@ const callBridge = (method, args) => new Promise((resolve, reject) => {
   parentPort.postMessage({ type: 'call', id, method, args: args || {} });
 });
 
-const tools = {
-  read: (a) => callBridge('read', a),
-  glob: (a) => callBridge('glob', a),
-  grep: (a) => callBridge('grep', a),
-  codebaseSearch: (a) => callBridge('codebaseSearch', a),
-  write: (a) => callBridge('write', a),
-  edit: (a) => callBridge('edit', a),
-  multiEdit: (a) => callBridge('multiEdit', a),
+// The script runs in a fresh vm context that holds no object from the
+// worker's own realm. Every builtin it sees (Array, Function, Promise...) is
+// the context's own, so codeGeneration.strings=false really blocks
+// Array.constructor('return process')(). The host functions below never reach
+// script code: the setup function (compiled inside the context) captures them
+// in closures and they only ever exchange primitive strings, so no worker
+// realm object (and no worker realm Function constructor) leaks in.
+const hostBridge = (method, argsJson, onOk, onErr) => {
+  try {
+    if (typeof method !== 'string' || typeof onOk !== 'function' || typeof onErr !== 'function') return;
+    let args = {};
+    try { args = typeof argsJson === 'string' ? JSON.parse(argsJson) : {}; } catch { args = {}; }
+    callBridge(method, args).then((result) => {
+      let txt = null;
+      try { txt = result === undefined ? null : JSON.stringify(result); } catch { txt = null; }
+      try { onOk(typeof txt === 'string' ? txt : null); } catch {}
+    }, (err) => {
+      try { onErr(String((err && err.message) || err)); } catch {}
+    });
+  } catch {}
+};
+const hostLog = (prefix, line) => {
+  try { pushLog(typeof prefix === 'string' ? prefix : '', [typeof line === 'string' ? line : '']); } catch {}
+};
+let finished = false;
+const hostDone = (text) => {
+  if (finished) return;
+  finished = true;
+  parentPort.postMessage({ type: 'done', result: typeof text === 'string' ? text : null, logs: logs.join('\\n') });
+};
+const hostFail = (text) => {
+  if (finished) return;
+  finished = true;
+  parentPort.postMessage({ type: 'error', error: typeof text === 'string' ? text : 'Script failed.', logs: logs.join('\\n') });
 };
 
-const sandbox = {
-  tools,
-  console: {
-    log: (...a) => pushLog('', a),
-    warn: (...a) => pushLog('[warn]', a),
-    error: (...a) => pushLog('[err]', a),
-  },
-  JSON, Math, Date, Array, Object, String, Number, Boolean, RegExp, Promise, Map, Set,
-  parseInt, parseFloat, isNaN, isFinite,
-};
+function contextSetup(bridge, log, done, fail) {
+  'use strict';
+  const P = Promise;
+  const then = Promise.prototype.then;
+  const apply = Reflect.apply;
+  const parse = JSON.parse;
+  const stringify = JSON.stringify;
+  const Str = String;
+  const Err = Error;
+  const map = Array.prototype.map;
+  const join = Array.prototype.join;
+  const callBridge = (method, a) => {
+    let s = '{}';
+    try { s = stringify(a === undefined ? {} : a); } catch (e) { return P.reject(new Err('tool arguments must be JSON')); }
+    return new P((res, rej) => {
+      bridge(method, typeof s === 'string' ? s : '{}', (txt) => {
+        try { res(txt == null ? undefined : parse(txt)); } catch (e) { rej(e); }
+      }, (msg) => rej(new Err(Str(msg))));
+    });
+  };
+  const fmt = (args) => apply(join, apply(map, args, [(a) => {
+    if (typeof a === 'string') return a;
+    try { const j = stringify(a); return j === undefined ? Str(a) : j; } catch (e) { try { return Str(a); } catch (e2) { return '[unprintable]'; } }
+  }]), [' ']);
+  globalThis.tools = {
+    read: (a) => callBridge('read', a),
+    glob: (a) => callBridge('glob', a),
+    grep: (a) => callBridge('grep', a),
+    codebaseSearch: (a) => callBridge('codebaseSearch', a),
+    write: (a) => callBridge('write', a),
+    edit: (a) => callBridge('edit', a),
+    multiEdit: (a) => callBridge('multiEdit', a),
+  };
+  globalThis.console = {
+    log: (...a) => log('', fmt(a)),
+    warn: (...a) => log('[warn]', fmt(a)),
+    error: (...a) => log('[err]', fmt(a)),
+  };
+  return (p) => {
+    apply(then, p, [(v) => {
+      let out = null;
+      try {
+        if (v === undefined || v === null) out = null;
+        else if (typeof v === 'string') out = v;
+        else { const j = stringify(v, null, 2); out = typeof j === 'string' ? j : Str(v); }
+      } catch (e) { try { out = Str(v); } catch (e2) { out = '[unprintable result]'; } }
+      done(out);
+    }, (err) => {
+      let text = 'Script failed.';
+      try { text = Str((err && err.stack) ? err.stack : err); } catch (e) {}
+      fail(text);
+    }]);
+  };
+}
 
 (async () => {
   try {
     const wrapped = '(async () => {\\n' + workerData.code + '\\n})()';
-    const ctx = vm.createContext(sandbox, { codeGeneration: { strings: false, wasm: false } });
-    const ret = await vm.runInContext(wrapped, ctx, { timeout: workerData.timeoutMs || 15000 });
-    parentPort.postMessage({ type: 'done', result: ret === undefined ? null : ret, logs: logs.join('\\n') });
+    const ctx = vm.createContext({}, { codeGeneration: { strings: false, wasm: false } });
+    const setup = vm.runInContext('(' + contextSetup.toString() + ')', ctx);
+    const attach = setup(hostBridge, hostLog, hostDone, hostFail);
+    const ret = vm.runInContext(wrapped, ctx, { timeout: workerData.timeoutMs || 15000 });
+    attach(ret);
   } catch (err) {
-    parentPort.postMessage({ type: 'error', error: (err && err.stack) ? err.stack : String(err), logs: logs.join('\\n') });
+    hostFail((err && err.stack) ? String(err.stack) : String(err));
   }
 })();
 `;

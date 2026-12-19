@@ -28,8 +28,14 @@ function createQuitGuard({ app, dialog, runs, ideIpc, getWindow, now = Date.now,
     promptOpen = true;
     let win = null; try { win = getWindow && getWindow(); } catch (_) {}
     const opts = { type: 'question', buttons: ['Quit', 'Cancel'], defaultId: 1, cancelId: 1, message: promptText(d.count), noLink: true };
-    Promise.resolve(win ? dialog.showMessageBox(win, opts) : dialog.showMessageBox(opts))
-      .then((r) => r && r.response === 0, () => false)
+    // A destroyed window (macOS: closed while an agent still runs) makes showMessageBox throw synchronously;
+    // that throw must not skip the reset of promptOpen, or every later Quit is held until the run ends.
+    try { if (win && typeof win.isDestroyed === 'function' && win.isDestroyed()) win = null; } catch (_) { win = null; }
+    let p;
+    try { p = Promise.resolve(win ? dialog.showMessageBox(win, opts) : dialog.showMessageBox(opts)); } catch (err) {
+      try { p = Promise.resolve(dialog.showMessageBox(opts)); } catch (err2) { p = Promise.reject(err2); }
+    }
+    p.then((r) => r && r.response === 0, () => false)
       .then((ok) => { promptOpen = false; if (ok) { confirm(); setTimer(() => app.quit(), 0); } });
   }
   // Returns true when will-quit was held back to drain terminals (caller returns; the next will-quit runs the rest).

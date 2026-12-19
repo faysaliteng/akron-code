@@ -13,6 +13,8 @@ const API_PREFIX_RE = new RegExp(
     ['sk', 'ant'].join('-') + '|' +
     ['sk', 'proj'].join('-') + '|' +
     ['sk', 'live'].join('-') + '|' +
+    ['sk', 'test'].join('-') + '|' +
+    '(?:sk|rk)_(?:live|test)_' + '|' +
     ['gh', 'p_'].join('') + '|' +
     ['gh', 'o_'].join('') + '|' +
     ['A', 'Iza'].join('') +
@@ -23,7 +25,7 @@ const API_PREFIX_RE = new RegExp(
 const PRIVATE_KEY_RE = new RegExp('-----BEGIN [A-Z ]*PRIVATE KEY-----', 'i');
 
 function defaultState() {
-  return { enabled: false, autoCurate: false, entries: [], updatedAt: 0, lastAutoAt: 0, lastAuto: null };
+  return { enabled: false, autoCurate: false, entries: [], updatedAt: 0, lastAutoAt: 0, lastAuto: null, autoCursor: 0, autoSeen: {} };
 }
 
 function isGoodEntry(e) {
@@ -62,6 +64,8 @@ function loadState(storePath = DEFAULT_STORE) {
     updatedAt: Number(parsed.updatedAt) || 0,
     lastAutoAt: Number(parsed.lastAutoAt) || 0,
     lastAuto: parsed.lastAuto && typeof parsed.lastAuto === 'object' ? parsed.lastAuto : null,
+    autoCursor: Number(parsed.autoCursor) || 0,
+    autoSeen: parsed.autoSeen && typeof parsed.autoSeen === 'object' && !Array.isArray(parsed.autoSeen) ? parsed.autoSeen : {},
   };
 }
 
@@ -140,6 +144,9 @@ function isSensitiveContent(text) {
   const s = String(text || '');
   if (!s) return false;
   if (API_PREFIX_RE.test(s) || PRIVATE_KEY_RE.test(s)) return true;
+  // Hunt 58: the full token list shared with the skill extractor (AKIA…, xox?-, github_pat_, glpat-, npm_, hf_,
+  // JWTs, Stripe sk_live_…). A key the curator kept would be injected into every later prompt.
+  try { if (require('./skill-extractor').containsKeyToken(s)) return true; } catch (_) {}
   if (/\b\d{3}-\d{2}-\d{4}\b/.test(s)) return true; // SSN
   if (/\b(?:password|passwd|secret_key|private_key|api[_ ]?key|bearer\s+[a-z0-9._-]{10,}|credit\s*card|cvv)\b/i.test(s)) return true;
   if (/\b(?:diagnosed\s+with|prescription\s+for|medical\s+record|ssn)\b/i.test(s)) return true;
@@ -334,6 +341,7 @@ function formatCuratedPromptBlock(storePath = DEFAULT_STORE) {
 // most 20 chats), curate them like Curate Now (quote-checked, replacing what they obsolete), and
 // prune notes that were replaced more than 90 days ago.
 const AUTO_EVERY_MS = 6 * 3600 * 1000;
+const AUTO_BATCH = 20; // chats read per automatic run
 const FIRST_LOOKBACK_MS = 7 * 24 * 3600 * 1000;
 const PRUNE_AFTER_MS = 90 * 24 * 3600 * 1000;
 
@@ -346,15 +354,30 @@ async function runAutoCurate({ listConvs, getConv, provider = null, chatFn = nul
   const st = loadState(storePath);
   if (!st.autoCurate) return { ok: true, skipped: 'off' };
   if (!force && st.lastAutoAt && now - st.lastAutoAt < AUTO_EVERY_MS) return { ok: true, skipped: 'not due', nextAt: st.lastAutoAt + AUTO_EVERY_MS };
-  const since = st.lastAutoAt || now - FIRST_LOOKBACK_MS;
+  // Hunt 58: the read position is its own cursor, advanced only by a run that succeeded and only over the chats it
+  // actually read. `lastAutoAt` (when the last run happened) used to double as the cursor, so a failed run, or a
+  // run that read only 20 of more changed chats, skipped those messages for good.
+  const cursor = st.autoCursor || st.lastAutoAt || now - FIRST_LOOKBACK_MS;
+  const seen = { ...(st.autoSeen || {}) }; // chat id -> updated_at already read (a run that hit the batch cap)
+  const sinceFor = (id) => Math.max(cursor, Number(seen[id]) || 0);
   let res = { ok: true, added: 0, archived: 0, rejected: 0 };
   let used = 0;
+  const read = []; // [chat id, updated_at] of every chat this run read
+  let more = false;
+  let pendingMax = 0;
   try {
     const rows = (await listConvs({ limit: 300 })) || [];
-    const recent = rows.filter((r) => r && !r.archived && Number(r.updated_at) > since).slice(0, 20);
+    // Oldest change first, so a capped batch never jumps over an earlier chat.
+    const pending = rows.filter((r) => r && !r.archived && Number(r.updated_at) > sinceFor(r.id))
+      .sort((a, b) => Number(a.updated_at) - Number(b.updated_at));
+    pendingMax = pending.reduce((m, r) => Math.max(m, Number(r.updated_at) || 0), 0);
+    const batch = pending.slice(0, AUTO_BATCH);
+    more = pending.length > batch.length;
     const convs = [];
-    for (const r of recent) {
+    for (const r of batch) {
+      const since = sinceFor(r.id);
       const c = await getConv(r.id);
+      read.push([r.id, Number(r.updated_at) || 0]);
       if (!c || !Array.isArray(c.messages)) continue;
       const messages = c.messages.filter((m) => m && (!m.ts || Number(m.ts) > since));
       if (messages.some((m) => m.role === 'user')) convs.push({ ...c, messages });
@@ -365,12 +388,27 @@ async function runAutoCurate({ listConvs, getConv, provider = null, chatFn = nul
     res = { ok: false, error: String((e && e.message) || e) };
   }
   const st2 = loadState(storePath);
+  if (res.ok !== false) {
+    if (!more) {
+      st2.autoCursor = Math.max(cursor, pendingMax);
+      st2.autoSeen = {};
+    } else {
+      const next = { ...seen };
+      for (const [id, at] of read) next[id] = Math.max(Number(next[id]) || 0, at);
+      for (const k of Object.keys(next)) if (!(Number(next[k]) > cursor)) delete next[k];
+      st2.autoCursor = cursor;
+      st2.autoSeen = next;
+    }
+  } else {
+    st2.autoCursor = cursor; // stays where it was (and no longer falls back to lastAutoAt, set just below)
+    st2.autoSeen = seen;
+  }
   const before = st2.entries.length;
   st2.entries = st2.entries.filter((e) => !(e && e.archived && Number(e.updatedAt || e.ts || 0) < now - PRUNE_AFTER_MS));
   st2.lastAutoAt = now;
   st2.lastAuto = { at: now, chats: used, added: res.added || 0, archived: res.archived || 0, rejected: res.rejected || 0, pruned: before - st2.entries.length, error: res.ok === false ? clipErr(res.error) : '' };
   const saved = saveState(st2, storePath);
-  return { ...res, chats: used, pruned: st2.lastAuto.pruned, state: saved };
+  return { ...res, chats: used, more, pruned: st2.lastAuto.pruned, state: saved };
 }
 
 function clipErr(s) { const t = String(s || ''); return t.length > 200 ? t.slice(0, 199) + '…' : t; }

@@ -455,13 +455,29 @@ async function searchDuckDuckGoHtml(query, timeoutMs = 2500) {
   if (!res.ok || res.status === 202) return hits;
   const html = await res.text();
   if (/anomaly-modal|challenge-form|bot detection/i.test(html)) return hits;
-  const blockRe = /<a[^>]*class=["'][^"']*result__a[^"']*["'][^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>[\s\S]{0,1200}?(?:class=["'][^"']*result__snippet[^"']*["'][^>]*>([\s\S]*?)<\/(?:a|div)>)?/gi;
+  return parseDdgHtml(html);
+}
+
+// Hunt 58 (d5): the old single regex ended in a lazy `[\s\S]{0,1200}?` followed by an OPTIONAL snippet group, so it
+// always matched zero characters there and the snippet was never captured. Hits carried only a title, and the
+// keyword ranking (rankAndFilterHits) dropped most of them. Now each result link's own stretch of the page (up to
+// the next result link) is searched for its snippet.
+function parseDdgHtml(html) {
+  const hits = [];
+  const s = String(html || '');
+  const linkRe = /<a[^>]*class=["'][^"']*result__a[^"']*["'][^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
+  const links = [];
   let m;
-  while ((m = blockRe.exec(html)) && hits.length < 10) {
-    const url = unwrapDdgUrl(m[1]);
+  while ((m = linkRe.exec(s))) links.push({ href: m[1], titleHtml: m[2], start: m.index, end: linkRe.lastIndex });
+  for (let i = 0; i < links.length && hits.length < 10; i++) {
+    const l = links[i];
+    const url = unwrapDdgUrl(l.href);
     if (!url || !/^https?:\/\//i.test(url) || /duckduckgo\.com\/y\.js/i.test(url)) continue;
-    const title = stripTags(m[2]);
-    const snippet = stripTags(m[3] || '').slice(0, 260);
+    const title = stripTags(l.titleHtml);
+    const stop = i + 1 < links.length ? links[i + 1].start : s.length;
+    const seg = s.slice(l.end, Math.min(stop, l.end + 4000));
+    const sm = /class=["'][^"']*result__snippet[^"']*["'][^>]*>([\s\S]*?)<\/(?:a|div|td|span)>/i.exec(seg);
+    const snippet = stripTags(sm ? sm[1] : '').slice(0, 260);
     if (title) hits.push({ title, url, snippet, source: 'ddg-html' });
   }
   return hits;
@@ -743,6 +759,7 @@ module.exports = {
     scoreHit,
     rankAndFilterHits,
     stripTags,
+    parseDdgHtml,
     decodeBody,
     decodeEntities,
     requestWithSafeLookup,

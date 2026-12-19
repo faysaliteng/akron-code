@@ -1347,6 +1347,8 @@ function removeFilesFor(inst, cids) {
       }
     } catch (_) { legacyShared = true; }
     try { ca.removeChatFiles(cid, { legacyShared }); } catch (_) {}
+    // Hunt 58: the pictures saved for the CLI agents (attachments/<chat>) go with the chat too.
+    try { require('./cli-images').removeChat(cid); } catch (_) {}
     // Hunt 43: its file checkpoints (copies of the user's files) and its compaction archive (the full message
     // history) go too. A checkpoint folder another saved chat's id also maps to (`a:b` and `a__b`) is kept.
     try {

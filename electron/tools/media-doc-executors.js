@@ -252,26 +252,96 @@ const mediaDocToolDefinitions = [
   },
 ];
 
+// Hunt 58 (d3): these tools READ more files than their main `path`: a zip's `files` list and `source_dir`, a PDF's
+// `merge_paths`, a video's `extra_inputs`, `image_path` / `mask_path` / `audio_path`, an `.srt` path. None of them
+// went through the read check, so GenerateDocument {format:'zip', files:['~/.ssh/id_rsa'], source_dir:'~/.autobot'}
+// copied keys into a workspace zip that ReadDocument then previewed for the model. Every path-like argument, array
+// items included, now passes the same check as Read (credential stores, sandbox denyRead / allow-lists) first.
+// A folder to walk is refused when a credential store sits inside it.
+const READ_PATH_KEYS = ['path', 'file_path', 'filePath', 'input_path', 'image_path', 'mask_path', 'audio_path', 'video_path',
+  'reference_image', 'files', 'merge_paths', 'extra_inputs', 'inputs', 'images', 'image_paths'];
+
+function resolveArgPath(p, cwd) {
+  const s = String(p);
+  if (s === '~' || s.startsWith('~/') || s.startsWith('~\\')) return require('path').join(require('os').homedir(), s.slice(1));
+  return require('path').isAbsolute(s) ? s : require('path').resolve(cwd, s);
+}
+
+function isInsideOrSame(child, dir) {
+  const path = require('path');
+  const rel = path.relative(dir, child);
+  return rel === '' || (!!rel && rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel));
+}
+
+/** '' when every file/folder the call would read may be read; else the refusal text. */
+function readArgsProblem(args, execCtx) {
+  if (!args || typeof args !== 'object') return '';
+  const sandbox = require('../sandbox');
+  const cwd = String(args.cwd || (execCtx && execCtx.cwd) || process.cwd());
+  const values = [];
+  for (const k of READ_PATH_KEYS) {
+    const v = args[k];
+    for (const item of Array.isArray(v) ? v : [v]) {
+      if (typeof item === 'string' && item.trim()) values.push({ key: k, value: item });
+    }
+  }
+  // subtitles_srt is a file path unless it is the cue text itself.
+  if (typeof args.subtitles_srt === 'string' && args.subtitles_srt.trim() && !args.subtitles_srt.includes('-->') && !/[\r\n]/.test(args.subtitles_srt)) {
+    values.push({ key: 'subtitles_srt', value: args.subtitles_srt });
+  }
+  for (const { key, value } of values) {
+    let verdict;
+    try { verdict = sandbox.isReadAllowed(resolveArgPath(value, cwd)); } catch (_) { verdict = { reason: 'the read check failed' }; }
+    if (verdict !== true) return `Error: ${key} ${String(value).slice(0, 200)} cannot be read: ${(verdict && verdict.reason) || 'refused'}.`;
+  }
+  if (typeof args.source_dir === 'string' && args.source_dir.trim()) {
+    const dir = resolveArgPath(args.source_dir, cwd);
+    let verdict;
+    try { verdict = sandbox.isReadAllowed(dir); } catch (_) { verdict = { reason: 'the read check failed' }; }
+    if (verdict !== true) return `Error: source_dir ${String(args.source_dir).slice(0, 200)} cannot be read: ${(verdict && verdict.reason) || 'refused'}.`;
+    try {
+      const forms = (p) => [...new Set([require('path').resolve(p), sandbox.realpathOrResolved(p)])];
+      const t = sandbox.credentialTargets();
+      const targets = [...t.files, ...t.dirs, t.ssh].flatMap(forms).map((x) => sandbox.fold(x));
+      const dirs = forms(dir).map((x) => sandbox.fold(x));
+      if (targets.some((x) => dirs.some((d) => isInsideOrSame(x, d)))) {
+        return `Error: source_dir ${String(args.source_dir).slice(0, 200)} holds a credential store (keys, tokens); Akron Code will not pack it.`;
+      }
+    } catch (_) { return 'Error: source_dir could not be checked, so it was not read.'; }
+  }
+  return '';
+}
+
 const mediaDocExecutors = {
   async generate_image(args, execCtx) {
+    const bad = readArgsProblem(args, execCtx);
+    if (bad) return bad;
     const r = await mediaGen.generateImage(args, execCtx || {});
     return JSON.stringify(r, null, 2);
   },
   async edit_image(args, execCtx) {
+    const bad = readArgsProblem(args, execCtx);
+    if (bad) return bad;
     const r = await mediaGen.editImage(args, execCtx || {});
     return JSON.stringify(r, null, 2);
   },
   async generate_video(args, execCtx) {
+    const bad = readArgsProblem(args, execCtx);
+    if (bad) return bad;
     const r = await mediaGen.generateVideo(args, execCtx || {});
     return JSON.stringify(r, null, 2);
   },
   async edit_video(args, execCtx) {
+    const bad = readArgsProblem(args, execCtx);
+    if (bad) return bad;
     const r = await mediaGen.editVideo(args, execCtx || {});
     return JSON.stringify(r, null, 2);
   },
   async read_document(args, execCtx) {
     const fp = args.path || args.file_path;
     if (!fp) return 'Error: ReadDocument requires "path".';
+    const bad = readArgsProblem(args, execCtx);
+    if (bad) return bad;
     const r = await docStudio.readDocument(fp, {
       cwd: args.cwd || (execCtx && execCtx.cwd) || process.cwd(),
       pages: args.pages,
@@ -285,6 +355,8 @@ const mediaDocExecutors = {
     return r.markdown || r.text || JSON.stringify(r, null, 2);
   },
   async generate_document(args, execCtx) {
+    const bad = readArgsProblem(args, execCtx);
+    if (bad) return bad;
     const r = await docStudio.generateDocument(args, execCtx || {});
     return JSON.stringify(r, null, 2);
   },
@@ -306,6 +378,7 @@ const mediaDocExecutorsByTool = {
 };
 
 module.exports = {
+  readArgsProblem,
   mediaDocToolDefinitions,
   mediaDocExecutors,
   mediaDocExecutorsByTool,

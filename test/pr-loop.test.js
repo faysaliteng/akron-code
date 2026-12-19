@@ -112,7 +112,7 @@ test('auto-merge only when green, not a draft, mergeable and nobody asks for cha
 
 test('wired: IPC, preload, start-chat can send in this chat', () => {
   const read = (...p) => fs.readFileSync(path.join(__dirname, '..', ...p), 'utf8');
-  assert.match(read('electron', 'git-accounts.js'), /h\('git:prFeedback'/);
+  assert.match(read('electron', 'git-accounts.js'), /hc\('git:prFeedback'/); // hunt 58: own window only, real folder
   assert.match(read('electron', 'preload.js'), /gitPrFeedback: \(p\) => ipcRenderer\.invoke\('git:prFeedback', p\)/);
   const app = read('src', 'App.jsx');
   assert.match(app, /startChatRef\.current\(text, Boolean\(e\.detail\.here\)\)/);

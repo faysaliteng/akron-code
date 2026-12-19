@@ -51,7 +51,12 @@ function sanitizeLayout(raw) {
 
   let terminalSerialized = typeof raw.terminalSerialized === 'string' ? raw.terminalSerialized : '';
   if (Buffer.byteLength(terminalSerialized, 'utf8') > 65536) {
-    terminalSerialized = terminalSerialized.slice(-60000);
+    // Trim by bytes (60,000 characters of multibyte output can still be far over the 64 KB cap), never
+    // starting inside a character: skip UTF-8 continuation bytes at the cut.
+    const buf = Buffer.from(terminalSerialized, 'utf8');
+    let start = buf.length - 60000;
+    while (start < buf.length && (buf[start] & 0xc0) === 0x80) start++;
+    terminalSerialized = buf.subarray(start).toString('utf8');
   }
 
   const validLeftTabs = new Set(['explorer', 'search', 'git', 'changes']);

@@ -69,6 +69,10 @@ function getLauncher(state) {
 // current mode, so it takes the stricter of the two.
 const MODE_STRICTNESS = ['plan', 'ask', 'default', 'acceptEdits', 'auto', 'bypass', 'bypassPermissions'];
 function stricterPermissionMode(a, b) {
+  // A saved mode Akron does not know (`dontAsk`, a newer name) is not "no mode": it becomes Ask, so the
+  // resume can never take a more permissive known one (bypass) instead. Only a missing mode defers to the other.
+  const known = (m) => (m == null || m === '' || MODE_STRICTNESS.includes(String(m)) ? m : 'ask');
+  a = known(a); b = known(b);
   const rank = (m) => { const i = MODE_STRICTNESS.indexOf(String(m || '')); return i < 0 ? -1 : i; };
   const ra = rank(a); const rb = rank(b);
   if (ra < 0 && rb < 0) return 'ask'; // neither is a known mode: ask rather than guess

@@ -19,7 +19,17 @@ function matchPattern(urlStr, pattern) {
   } catch (_) {
     return String(urlStr || '').toLowerCase().includes(pat);
   }
-  const host = u.hostname.toLowerCase();
+  // `example.com.` (the fully qualified form) is the same site as `example.com`: a deny rule must still hold.
+  const host = u.hostname.toLowerCase().replace(/\.+$/, '');
+  const hostPort = u.port ? `${host}:${u.port}` : host;
+  // A pattern host with a port (`localhost:3000`) is compared with host:port, one without with the host alone.
+  const hostMatches = (pHostRaw, subdomains) => {
+    const pHost = String(pHostRaw || '').replace(/\.+(?=:\d+$)|\.+$/, '');
+    if (!pHost) return false;
+    const withPort = /:\d+$/.test(pHost) && !/\]$/.test(pHost);
+    const t = withPort ? hostPort : host;
+    return t === pHost || (subdomains && t.endsWith('.' + pHost));
+  };
 
   if (pat === '*') return true;
   if (pat.startsWith('http://') || pat.startsWith('https://')) {
@@ -33,24 +43,17 @@ function matchPattern(urlStr, pattern) {
     if (wild) pHost = pHost.slice(2);
     if (!pHost) return false;
     if (u.protocol !== m[1]) return false;
-    const hostPort = u.host.toLowerCase();
-    const hostOk = pHost.includes(':')
-      ? (hostPort === pHost || (wild && hostPort.endsWith('.' + pHost)))
-      : (host === pHost || (wild && host.endsWith('.' + pHost)));
-    if (!hostOk) return false;
+    if (!hostMatches(pHost, wild)) return false;
     return u.pathname.toLowerCase().startsWith(pPath || '');
   }
-  if (pat.startsWith('*.')) {
-    const apex = pat.slice(2);
-    return host === apex || host.endsWith('.' + apex);
-  }
+  if (pat.startsWith('*.')) return hostMatches(pat.slice(2), true);
   const slashIdx = pat.indexOf('/');
   if (slashIdx > 0) {
     const pHost = pat.slice(0, slashIdx);
     const pPath = pat.slice(slashIdx);
-    return (host === pHost || host.endsWith('.' + pHost)) && u.pathname.toLowerCase().startsWith(pPath);
+    return hostMatches(pHost, true) && u.pathname.toLowerCase().startsWith(pPath);
   }
-  return host === pat || host.endsWith('.' + pat);
+  return hostMatches(pat, true);
 }
 
 function evaluateBrowserUrlRule(url, rules = {}) {

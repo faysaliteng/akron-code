@@ -29,6 +29,7 @@ function defaults() {
 
 function flush(root, rec, deps) {
   rec.timer = null;
+  if (rec.stopped) return Promise.resolve();
   if (rec.running) { rec.again = true; return Promise.resolve(); }
   const batch = [...rec.pending].slice(0, MAX_BATCH);
   for (const f of batch) rec.pending.delete(f);
@@ -40,12 +41,17 @@ function flush(root, rec, deps) {
     .catch((e) => { rec.synced = false; rec.stats.errors += 1; rec.stats.lastError = String((e && e.message) || e).slice(0, 200); })
     .finally(() => {
       rec.running = false;
+      if (rec.stopped) return;
       if (rec.pending.size || rec.again) { rec.again = false; schedule(root, rec, deps); }
     });
 }
 
 function schedule(root, rec, deps) {
   if (rec.timer) clearTimeout(rec.timer);
+  rec.timer = null;
+  // Hunt 58: a flush still running when the project was stopped rescheduled itself from its finally, so a
+  // stopped root went on being re-indexed. A stopped record never schedules again.
+  if (rec.stopped) return;
   rec.timer = setTimeout(() => { rec.flushing = flush(root, rec, deps); }, rec.debounceMs);
   if (rec.timer.unref) rec.timer.unref();
 }
@@ -85,7 +91,11 @@ function stopLiveIndex(cwd) {
   const root = path.resolve(cwd || '');
   const rec = live.get(root);
   if (!rec) return false;
+  rec.stopped = true;
   if (rec.timer) clearTimeout(rec.timer);
+  rec.timer = null;
+  rec.pending.clear();
+  rec.again = false;
   try { if (rec.unsubscribe) rec.unsubscribe(); } catch (_) {}
   live.delete(root);
   return true;

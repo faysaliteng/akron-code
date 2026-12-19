@@ -15,11 +15,18 @@ const PROVIDERS = {
 const OUT_DIRS = ['dist', 'build', 'out', 'public', '_site', 'www'];
 
 /** The folder to publish: the one named, a build output with an index.html, or the project root. */
+const { isInsideOrSame } = require('./safe-path');
+
 function pickDir(cwd, dir) {
   if (dir) {
     const d = path.resolve(cwd, String(dir));
-    if (!d.startsWith(path.resolve(cwd))) return { error: 'The folder must be inside the project.' };
+    // Hunt 58: a bare startsWith(cwd) let a sibling folder (/proj-evil next to /proj) through. The check is now by
+    // path segment, and again through symlinks, so a link inside the project cannot point the deploy outside it.
+    const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return path.resolve(p); } };
+    if (!isInsideOrSame(cwd, d) || !isInsideOrSame(real(cwd), real(d))) return { error: 'The folder must be inside the project.' };
     if (!fs.existsSync(path.join(d, 'index.html'))) return { error: `${path.relative(cwd, d) || '.'} has no index.html to publish.` };
+    // The project root named as "." is published through the same copy as the default (no .git, no node_modules).
+    if (real(d) === real(cwd)) return { dir: d, stage: true };
     return { dir: d };
   }
   for (const name of OUT_DIRS) {

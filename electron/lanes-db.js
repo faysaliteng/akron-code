@@ -32,8 +32,10 @@ function setEnvVar(file, key, value) {
   let text = '';
   try { text = fs.readFileSync(file, 'utf8'); } catch (_) {}
   const line = `${key}=${value}`;
+  // Hunt 58: a function replacement, so `$$`, `$&` or `$1` in a password is written as is (a string replacement
+  // read them as patterns: pa$$x became pa$x and the lane's database login failed).
   const re = new RegExp(`^\\s*(?:export\\s+)?${key}\\s*=.*$`, 'm');
-  text = re.test(text) ? text.replace(re, line) : (text && !text.endsWith('\n') ? text + '\n' : text) + line + '\n';
+  text = re.test(text) ? text.replace(re, () => line) : (text && !text.endsWith('\n') ? text + '\n' : text) + line + '\n';
   fs.writeFileSync(file, text);
 }
 

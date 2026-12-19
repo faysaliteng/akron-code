@@ -42,6 +42,27 @@ function readLines(file) {
   return out;
 }
 
+// Hunt 58: the app's scan and import read a session line by line from a stream, giving the event loop a turn
+// every few hundred lines. readFileSync + JSON.parse of a 200 MB session froze the whole window for seconds.
+const YIELD_EVERY_LINES = 200;
+async function readLinesAsync(file) {
+  let st;
+  try { st = await fs.promises.stat(file); } catch (_) { return []; }
+  if (!st.isFile() || st.size > MAX_FILE_BYTES) return [];
+  const out = [];
+  const stream = fs.createReadStream(file, { encoding: 'utf8', highWaterMark: 256 * 1024 });
+  const rl = require('readline').createInterface({ input: stream, crlfDelay: Infinity });
+  let n = 0;
+  try {
+    for await (const line of rl) {
+      if (++n % YIELD_EVERY_LINES === 0) await new Promise((r) => setImmediate(r));
+      if (!line || line[0] !== '{') continue;
+      try { out.push(JSON.parse(line)); } catch (_) { /* a torn last line */ }
+    }
+  } catch (_) { /* a file that vanished mid-read: what was read so far */ } finally { rl.close(); stream.destroy(); }
+  return out;
+}
+
 const tsOf = (e) => { const t = Date.parse(e && e.timestamp); return Number.isFinite(t) ? t : 0; };
 
 function blocksOf(message) {
@@ -141,6 +162,12 @@ function userText(e) {
   return images ? (text ? text + '\n\n' : '') + `[${images} image${images === 1 ? '' : 's'} not imported]` : text;
 }
 
+/** The first user message that is the user's own words (a compacted-history summary only when nothing else is). */
+function firstRealUser(messages) {
+  const users = messages.filter((m) => m.role === 'user');
+  return users.find((m) => !/^\[Summary of earlier conversation\]/.test(String(m.content || ''))) || users[0];
+}
+
 function isToolResultOnly(e) {
   const blocks = blocksOf(e.message);
   return blocks.length > 0 && blocks.every((b) => b.type === 'tool_result');
@@ -148,7 +175,15 @@ function isToolResultOnly(e) {
 
 /** Turn one session file into an Akron conversation, or null if it has no turns. */
 function parseSession(file) {
-  const lines = readLines(file);
+  return buildSession(readLines(file), file);
+}
+
+/** parseSession without blocking the main process (streamed read). */
+async function parseSessionAsync(file) {
+  return buildSession(await readLinesAsync(file), file);
+}
+
+function buildSession(lines, file) {
   if (!lines.length) return null;
   let sessionId = '';
   let cwd = '';
@@ -230,6 +265,7 @@ function parseSession(file) {
     let cut = messages.slice(messages.length - MAX_MESSAGES);
     while (cut.length && cut[0].role !== 'user') cut = cut.slice(1); // start on a user turn
     const left = messages.length - cut.length;
+    if (!title) title = cleanTitle(firstRealUser(messages).content, cwd); // hunt 58: from the real first message, not the note below
     messages.splice(0, messages.length, { id: '', role: 'user', content: `[Imported from Claude Code: the ${left} earliest messages of this session were left out to keep the chat light. The full session stays in Claude Code.]`, ts: cut[0] && cut[0].ts }, ...cut);
   }
   // Over the budget: drop tool outputs from the oldest messages first (names
@@ -257,8 +293,7 @@ function parseSession(file) {
   }
   const id = convIdFor(sessionId);
   messages.forEach((m, i) => { m.id = `${id}_${i}`; });
-  const firstUser = messages.find((m) => m.role === 'user');
-  if (!title) title = cleanTitle(firstUser.content, cwd);
+  if (!title) title = cleanTitle(firstRealUser(messages).content, cwd);
   const firstTs = messages.find((m) => m.ts) ? messages.find((m) => m.ts).ts : 0;
   const lastTs = [...messages].reverse().find((m) => m.ts) ? [...messages].reverse().find((m) => m.ts).ts : firstTs;
   let mtimeMs = 0;
@@ -309,9 +344,17 @@ const scanCache = new Map(); // file -> { mtimeMs, sizeBytes, row } so unchanged
 const SCAN_CACHE_MAX = 2000;
 
 function scanRow(f, known) {
+  return scanRowFrom(f, known, (file) => parseSession(file));
+}
+async function scanRowAsync(f, known) {
+  const hit = scanCache.get(f.file);
+  const conv = !hit || hit.mtimeMs !== f.mtimeMs || hit.sizeBytes !== f.sizeBytes ? await parseSessionAsync(f.file) : undefined;
+  return scanRowFrom(f, known, () => conv);
+}
+function scanRowFrom(f, known, parse) {
   let hit = scanCache.get(f.file);
   if (!hit || hit.mtimeMs !== f.mtimeMs || hit.sizeBytes !== f.sizeBytes) {
-    const conv = parseSession(f.file);
+    const conv = parse(f.file);
     hit = { mtimeMs: f.mtimeMs, sizeBytes: f.sizeBytes, row: conv ? {
       id: conv.id,
       sessionId: conv.importedFrom.sessionId,
@@ -348,7 +391,7 @@ async function scanAsync({ home = claudeHome(), known = {} } = {}) {
   const rows = [];
   for (const f of findSessionFiles(home)) {
     await new Promise((r) => setImmediate(r));
-    const r = scanRow(f, known);
+    const r = await scanRowAsync(f, known);
     if (r) rows.push(r);
   }
   return rows;
@@ -380,8 +423,8 @@ function* importPlan({ home, ids, known, seen }) {
   if (want && [...want].some((w) => !matched.has(w))) for (const r of rest) yield { f: r.f, want, nameId: r.nameId };
 }
 
-function takeConv({ f, want }, known, out) {
-  const conv = parseSession(f.file);
+function takeConv({ f, want }, known, out, parsed) {
+  const conv = parsed !== undefined ? parsed : parseSession(f.file);
   if (!conv) return;
   if (want && !want.has(conv.id)) return;
   const had = Object.prototype.hasOwnProperty.call(known, conv.id) ? Number(known[conv.id]) || 0 : null;
@@ -399,7 +442,7 @@ async function importSessionsAsync({ home = claudeHome(), ids = null, known = {}
   const out = [];
   for (const step of importPlan({ home, ids, known, seen })) {
     await new Promise((r) => setImmediate(r));
-    takeConv(step, known, out);
+    takeConv(step, known, out, await parseSessionAsync(step.f.file));
   }
   return out;
 }
@@ -418,4 +461,4 @@ function pendingCount({ home = claudeHome(), known = {} } = {}) {
   return n;
 }
 
-module.exports = { claudeHome, convIdFor, parseSession, findSessionFiles, scan, scanAsync, importSessions, importSessionsAsync, pendingCount, cleanTitle, startedByAkron, ID_PREFIX };
+module.exports = { claudeHome, convIdFor, parseSession, parseSessionAsync, findSessionFiles, scan, scanAsync, importSessions, importSessionsAsync, pendingCount, cleanTitle, startedByAkron, ID_PREFIX };

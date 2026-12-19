@@ -93,7 +93,11 @@ test('environments: WSL kind is refused when absent, activates a listed distro, 
   assert.equal(ex.mapCwd(''), '~');
   const w = execEnv.wslWrapper('Ubuntu', { run: async (bin, args) => { ran.push([bin, args]); return { code: 0, stdout: 'hello\n', stderr: '' }; } });
   assert.equal(await w.runBash('echo hello', 'C:\\code'), 'hello');
-  assert.deepEqual(ran[0][1], ['-d', 'Ubuntu', '--cd', '/mnt/c/code', '--exec', 'sh', '-lc', 'echo hello']);
+  // Hunt 58: the command runs under a guest-side deadline and pid file (exec-env guestScript), so a Stop or a
+  // timeout kills it inside the distro, not only wsl.exe on the host.
+  assert.deepEqual(ran[0][1].slice(0, 7), ['-d', 'Ubuntu', '--cd', '/mnt/c/code', '--exec', 'sh', '-lc']);
+  assert.match(ran[0][1][7], /^akron_c='echo hello'; /);
+  assert.match(ran[0][1][7], /exec timeout -s KILL \d+ sh -c "\$akron_c"/);
 
   environments.setActive({ kind: 'local' });
   assert.equal(execEnv.active(), null);

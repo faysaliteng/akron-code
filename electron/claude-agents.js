@@ -51,15 +51,33 @@ function agentsPayload({ features = null, defs = null } = {}) {
 }
 
 const written = new Set();
+// The files live in a private folder of this process (mkdtemp, 0700), never under a predictable name in the
+// shared temp folder (where a planted symlink would be followed), and the folder goes when Akron exits.
+let privateDir = '';
+function ownDir() {
+  if (privateDir && fs.existsSync(privateDir)) return privateDir;
+  privateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'akron-agents-'));
+  try { fs.chmodSync(privateDir, 0o700); } catch (_) {}
+  const dir = privateDir;
+  process.once('exit', () => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) {} });
+  return privateDir;
+}
 /** Path of a file holding the payload (one file per distinct payload), or '' when none. */
 function agentsFile(opts = {}) {
   const payload = agentsPayload(opts);
   if (!payload) return '';
   const text = JSON.stringify(payload);
   const digest = require('node:crypto').createHash('sha1').update(text).digest('hex').slice(0, 10);
-  const target = path.join(opts.dir || os.tmpdir(), `akron-agents-${process.pid}-${digest}.json`);
   try {
-    if (!written.has(target) || !fs.existsSync(target)) { fs.writeFileSync(target, text, { mode: 0o600 }); written.add(target); }
+    const target = path.join(opts.dir || ownDir(), `akron-agents-${digest}.json`);
+    const isOwnFile = () => { try { return fs.lstatSync(target).isFile(); } catch (_) { return false; } }; // a link is not ours
+    if (!written.has(target) || !isOwnFile()) {
+      // Written new (`wx`: never through an existing file or link), then moved into place.
+      const tmp = `${target}.${process.pid}.${require('node:crypto').randomBytes(6).toString('hex')}.tmp`;
+      fs.writeFileSync(tmp, text, { mode: 0o600, flag: 'wx' });
+      fs.renameSync(tmp, target);
+      written.add(target);
+    }
     return target;
   } catch (_) { return ''; }
 }

@@ -53,7 +53,9 @@ function attachWindowHardening(win, { workspace } = {}) {
         if (!workspace.isAllowedPreviewUrl(src)) {
           // Only block clearly sensitive paths (e.g. ~/.ssh, ~/.autobot/secrets.json);
           // regular workspace / artifact file previews remain allowed.
-          const decoded = decodeURIComponent(src.replace(/^file:\/\//i, ''));
+          // A malformed escape ("…/.ssh/id_rsa?%") made decodeURIComponent throw, and the catch let the attach
+          // through (hunt 58): each valid %XX run is decoded on its own, the rest is kept as written.
+          const decoded = safeDecodeUri(src.replace(/^file:\/\//i, ''));
           if (/[/\\](?:\.ssh|\.gnupg|\.aws|\.autobot[/\\](?:secrets|oauth))/i.test(decoded)) {
             event.preventDefault();
           }
@@ -62,6 +64,19 @@ function attachWindowHardening(win, { workspace } = {}) {
     } catch (_) {
       webPreferences.nodeIntegration = false;
       webPreferences.contextIsolation = true;
+      try { event.preventDefault(); } catch (_) {} // a guest that could not be checked is not attached
+    }
+  });
+}
+
+/** decodeURIComponent that never throws: a malformed sequence stays as written, the valid ones around it decode. */
+function safeDecodeUri(s) {
+  const str = String(s == null ? '' : s);
+  try { return decodeURIComponent(str); } catch (_) {}
+  return str.replace(/(?:%[0-9a-f]{2})+/gi, (m) => {
+    try { return decodeURIComponent(m); } catch (_) {
+      // an invalid UTF-8 run: decode the ASCII escapes in it one by one
+      return m.replace(/%([0-7][0-9a-f])/gi, (_m, h) => String.fromCharCode(parseInt(h, 16)));
     }
   });
 }
@@ -307,6 +322,7 @@ module.exports = {
   installPopupBackstop,
   sameOrigin,
   attachWindowHardening,
+  safeDecodeUri,
   isBlockedCredentialTarget,
   installWebviewFileGuard,
   guardSessionFileLoads,

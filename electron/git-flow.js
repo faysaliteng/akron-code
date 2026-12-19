@@ -289,7 +289,10 @@ async function repoEvents(cwd, { kinds = [], since = 0 } = {}, d = deps()) {
       for (const i of (r.ok && r.data) || []) if (after(i.created_at)) out.push({ kind: 'issue_opened', id: `i${i.id}`, at: Date.parse(i.created_at), title: `Issue #${i.iid}: ${i.title || ''}`, url: i.web_url || '', author: (i.author && i.author.username) || '', body: clip(i.description, 2000), branch: '' });
     }
     if (want.has('pr_comment')) {
-      const r = await d.api(c.acct, 'GET', `/projects/${c.enc}/events?action=commented&after=${iso.slice(0, 10)}&per_page=50`);
+      // Hunt 58: GitLab's `after` is a date and excludes that day, so ask from the day before and keep only what is
+      // newer than `since` (after()). Comments made the same day as `since` were never reported.
+      const dayBefore = new Date(Date.parse(iso) - 24 * 3600 * 1000).toISOString().slice(0, 10);
+      const r = await d.api(c.acct, 'GET', `/projects/${c.enc}/events?action=commented&after=${dayBefore}&per_page=50`);
       for (const e of (r.ok && r.data) || []) {
         const n = e.note || {};
         if (n.noteable_type !== 'MergeRequest' || n.system || !after(e.created_at)) continue;

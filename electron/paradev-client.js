@@ -26,9 +26,23 @@ const SECRET_KEYS = {
   baseURL: 'paradev:baseURL',
 };
 
+// Hunt 58: the API key goes to the base URL on every call, so the URL may only be Paradev's / Superset's own
+// https hosts, or this computer (a local test server). A poisoned PARADEV_API_URL or stored URL used to send
+// the bearer key to any host, over plain http too.
+const TRUSTED_API_DOMAINS = ['paradev.com', 'superset.sh'];
+function isAllowedBaseUrl(u) {
+  let p;
+  try { p = new URL(String(u || '').trim()); } catch (_) { return false; }
+  if (p.username || p.password) return false;
+  const host = p.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (host === '127.0.0.1' || host === 'localhost' || host === '::1') return p.protocol === 'http:' || p.protocol === 'https:';
+  if (p.protocol !== 'https:') return false;
+  return TRUSTED_API_DOMAINS.some((d) => host === d || host.endsWith('.' + d));
+}
 function cleanBaseUrl(u) {
   const s = String(u || '').trim().replace(/\/+$/, '');
-  return s || DEFAULT_BASE_URL;
+  if (!s || !isAllowedBaseUrl(s)) return DEFAULT_BASE_URL;
+  return s;
 }
 
 function encodeSuperJson(value) {
@@ -154,6 +168,7 @@ function saveConfig({ apiKey, organizationId, baseURL } = {}, { secretstore = nu
   }
   if (baseURL !== undefined) {
     const cleanUrl = String(baseURL || '').trim();
+    if (cleanUrl && !isAllowedBaseUrl(cleanUrl)) throw new Error('The Paradev API address must be an https:// address on paradev.com or superset.sh (or this computer).');
     if (cleanUrl) ss.set(SECRET_KEYS.baseURL, cleanBaseUrl(cleanUrl));
     else if (typeof ss.del === 'function') ss.del(SECRET_KEYS.baseURL);
     else ss.set(SECRET_KEYS.baseURL, '');
@@ -547,8 +562,24 @@ function getMcpServerPresets({ explicit = null } = {}) {
   return list;
 }
 
-const _mcpAttempted = new Set();
-async function ensureParadevMcpConnected(mcpClient, { force = false, explicit = null } = {}) {
+// Hunt 58: serverId -> fingerprint of the url and auth headers it was connected (or tried) with. A failed attempt
+// is forgotten, so the next autoconnect tries again; a changed key or address reconnects instead of keeping the
+// old server (and its stale auth header). The fingerprint is a hash: the key itself is never kept here.
+const _mcpAttempted = new Map();
+const _mcpFailedAt = new Map();
+const MCP_RETRY_MS = 60 * 1000;
+function presetPrint(srv) {
+  return require('crypto').createHash('sha256').update(JSON.stringify([srv.url || '', srv.headers || {}])).digest('hex');
+}
+/** The live server still uses this preset's address and credentials. */
+function liveMatches(live, srv) {
+  if (!live) return false;
+  if (live.url && srv.url && live.url !== srv.url) return false;
+  const h1 = live.headers && typeof live.headers === 'object' ? live.headers : {};
+  const h2 = srv.headers || {};
+  return ['authorization', 'x-api-key', 'x-organization-id'].every((k) => String(h1[k] || '') === String(h2[k] || ''));
+}
+async function ensureParadevMcpConnected(mcpClient, { force = false, explicit = null, now = Date.now } = {}) {
   if (!mcpClient || typeof mcpClient.connect !== 'function' || !mcpClient.servers) return { connected: [] };
   const creds = resolveCredentials({ explicit });
   if (!creds.configured && !force) return { connected: [] };
@@ -556,15 +587,20 @@ async function ensureParadevMcpConnected(mcpClient, { force = false, explicit = 
   const connected = [];
   for (const srv of presets) {
     const sid = srv.serverId || srv.name;
-    if (!force && mcpClient.servers.has(sid)) { connected.push(sid); continue; }
-    if (!force && _mcpAttempted.has(sid)) continue;
-    _mcpAttempted.add(sid);
+    const print = presetPrint(srv);
+    const same = _mcpAttempted.get(sid) === print;
+    if (!force && liveMatches(mcpClient.servers.get(sid), srv)) { connected.push(sid); continue; }
+    if (!force && same && _mcpFailedAt.has(sid) && now() - _mcpFailedAt.get(sid) < MCP_RETRY_MS) continue;
+    _mcpAttempted.set(sid, print);
     try {
       const info = await mcpClient.connect(srv);
       const entry = mcpClient.servers.get(info.serverId);
       if (entry) entry.fullTools = info.tools || [];
+      _mcpFailedAt.delete(sid);
       connected.push(info.serverId || sid);
-    } catch (_) {}
+    } catch (_) {
+      _mcpFailedAt.set(sid, now());
+    }
   }
   return { connected };
 }
@@ -576,6 +612,7 @@ module.exports = {
   PARADEV_MCP_URL,
   SECRET_KEYS,
   cleanBaseUrl,
+  isAllowedBaseUrl,
   encodeSuperJson,
   decodeSuperJson,
   detectLocalInstall,

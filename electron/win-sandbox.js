@@ -20,7 +20,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
-const { execFileSync } = require('child_process');
+const { execFileSync, execFile } = require('child_process');
 
 const HELPER_SOURCE = String.raw`using System;
 using System.ComponentModel;
@@ -150,44 +150,72 @@ function isUnsafeToLabel(dir) {
 
 const labelled = new Set();
 /** Give the project folder a low integrity label so low processes may write in it. */
-function labelWorkspace(dir, { exec = execFileSync } = {}) {
+function labelWorkspace(dir, { exec = execFileSync, execAsync = null } = {}) {
   const abs = path.resolve(dir);
   if (labelled.has(abs.toLowerCase())) return true;
   if (isUnsafeToLabel(abs)) return false;
   try {
     exec('icacls', [abs, '/setintegritylevel', '(OI)(CI)L'], { timeout: 15000, stdio: 'ignore', windowsHide: true });
     labelled.add(abs.toLowerCase());
-    return true;
   } catch (_) {
     return false;
   }
+  // Hunt 58: the folder's label is inherited only by files made after it, so every file already in the project
+  // stayed Medium and the low process could not change it. The whole tree is labelled too (/T), in the background
+  // so a large project never holds up the main thread; /L labels links themselves, never what they point to
+  // outside the project; /C goes on past a locked file.
+  const runAsync = execAsync || (process.platform === 'win32' ? execFile : null);
+  if (runAsync) {
+    try {
+      const child = runAsync('icacls', [abs, '/setintegritylevel', '(OI)(CI)L', '/T', '/C', '/L', '/Q'], { timeout: 10 * 60 * 1000, windowsHide: true, maxBuffer: 1024 * 1024 }, () => {});
+      if (child && typeof child.unref === 'function') child.unref();
+    } catch (_) {}
+  }
+  return true;
 }
 
 // PowerShell's -EncodedCommand takes the script as base64 UTF-16LE, so nothing
 // in the command needs quoting inside the Windows command line.
-function encodedPowerShell(cmd) {
+// Hunt 58: base64 of UTF-16LE is about 2.7 times the script, so a command over about 12,000 characters made the
+// helper's command line pass the 32,767-character Windows limit and failed with exit 125. A long script goes in a
+// file in the sandbox's own temp folder instead, and a short encoded stub reads it, deletes it and runs it
+// (a script block, so the execution policy that applies to -File does not get in the way).
+const MAX_INLINE_COMMAND = 24000;
+function encodedPowerShell(cmd, { tmpDir = null, writeFile = fs.writeFileSync } = {}) {
   // Progress records would arrive on stderr as CLIXML noise when output is piped.
   const script = `$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; ${String(cmd)}`;
-  return `powershell.exe -NoLogo -NoProfile -NonInteractive -EncodedCommand ${Buffer.from(script, 'utf16le').toString('base64')}`;
+  const line = (s) => `powershell.exe -NoLogo -NoProfile -NonInteractive -EncodedCommand ${Buffer.from(s, 'utf16le').toString('base64')}`;
+  const inline = line(script);
+  if (inline.length <= MAX_INLINE_COMMAND) return inline;
+  const dir = tmpDir || lowTempDir();
+  const file = path.join(dir, `akron-cmd-${process.pid}-${Date.now().toString(36)}-${crypto.randomBytes(4).toString('hex')}.ps1`);
+  try {
+    try { fs.mkdirSync(dir, { recursive: true }); } catch (_) {}
+    writeFile(file, '\ufeff' + script, { encoding: 'utf8', mode: 0o600 });
+  } catch (_) {
+    return inline; // no temp file: the long line is tried as before
+  }
+  const q = file.replace(/'/g, "''");
+  return line(`$__akronScript = [IO.File]::ReadAllText('${q}'); Remove-Item -LiteralPath '${q}' -Force -ErrorAction SilentlyContinue; . ([scriptblock]::Create($__akronScript))`);
 }
 
 /**
  * Wrap a shell command to run at low integrity. Returns null when the helper is
  * not available (the caller falls back to running it unsandboxed, as before).
  */
-function wrap(cmd, { cwd = process.cwd(), profile = 'workspace-write', helper = helperPath(), exists = fs.existsSync, exec = execFileSync } = {}) {
+function wrap(cmd, { cwd = process.cwd(), profile = 'workspace-write', helper = helperPath(), exists = fs.existsSync, exec = execFileSync, execAsync = null, tmpDir = null } = {}) {
   if (!exists(helper)) return null;
   const absCwd = path.resolve(cwd);
   let writable = false;
-  if (profile !== 'read-only') writable = labelWorkspace(absCwd, { exec });
-  const tmp = lowTempDir();
+  if (profile !== 'read-only') writable = labelWorkspace(absCwd, { exec, execAsync });
+  const tmp = tmpDir || lowTempDir();
   try { fs.mkdirSync(tmp, { recursive: true }); } catch (_) {}
   const notes = [];
   if (profile !== 'read-only' && !writable) notes.push('the project folder could not be made writable for the sandbox (a drive root or the home folder is never labelled)');
   if (profile === 'strict-isolated') notes.push('network is not blocked by the Windows sandbox');
   return {
     file: helper,
-    args: [absCwd, encodedPowerShell(cmd)],
+    args: [absCwd, encodedPowerShell(cmd, { tmpDir: tmp })],
     env: { TEMP: tmp, TMP: tmp, npm_config_cache: path.join(path.dirname(tmp), 'npm-cache') },
     sandboxed: true,
     backend: 'windows-low-integrity',
@@ -196,4 +224,4 @@ function wrap(cmd, { cwd = process.cwd(), profile = 'workspace-write', helper = 
   };
 }
 
-module.exports = { HELPER_SOURCE, helperPath, lowTempDir, cscCandidates, ensureHelper, ensureHelperAsync, isUnsafeToLabel, labelWorkspace, encodedPowerShell, wrap };
+module.exports = { HELPER_SOURCE, helperPath, lowTempDir, cscCandidates, ensureHelper, ensureHelperAsync, isUnsafeToLabel, labelWorkspace, encodedPowerShell, wrap, MAX_INLINE_COMMAND };

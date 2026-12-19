@@ -197,7 +197,10 @@ async function measure(app, win, times, cfg) {
   out.reloadPaintMs = p2.fmp ? Math.round(p2.fmp - tReload) : null;
   await sleep(cfg.settleMs);
   memory.afterReload = memorySnapshot(app, win); // no budget: splits the turn's growth from the reload's
-  out.turn = await wc.executeJavaScript(turnScript({ ...cfg, timeoutMs: Math.max(10000, Math.round(cfg.timeoutMs / 2)) })) // a turn that never ends is reported, not the whole probe timing out.catch((e) => ({ error: String((e && e.message) || e) }));
+  // A turn that never ends (or a rejected executeJavaScript) is reported, not the whole probe timing out.
+  // Hunt 58: this comment sat mid-line and commented out the .catch below.
+  out.turn = await wc.executeJavaScript(turnScript({ ...cfg, timeoutMs: Math.max(10000, Math.round(cfg.timeoutMs / 2)) }))
+    .catch((e) => ({ error: String((e && e.message) || e) }));
   await sleep(500); // the turn's last writes (session log, usage) settle before the second snapshot
   memory.afterTurn = memorySnapshot(app, win);
   memory.afterTurnDetail = await memoryDetail(win);

@@ -5,8 +5,13 @@ const path = require('path');
 
 const APP_USER_MODEL_ID = 'com.akronbot.app';
 
+// Characters XML 1.0 does not allow at all (C0 controls other than tab/LF/CR, lone surrogates, U+FFFE/U+FFFF): one
+// of them in agent output made the whole Windows toast XML invalid and the notification was lost (hunt 58).
+const XML_INVALID = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+
 function escapeXml(str) {
   return String(str == null ? '' : str)
+    .replace(XML_INVALID, '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')

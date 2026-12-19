@@ -133,6 +133,22 @@ async function runInlineComplete(opts = {}) {
   return { ok: true, insertText, cached: false };
 }
 
+// Hunt 58 (d10): the staged diff went to the provider whole, so a staged .env or key file reached a cloud model.
+// FIM and next-edit already skip such files (secret-paths.js); a commit message never needs their contents either.
+// Each `diff --git` section of a sensitive file is replaced by one line naming it; the --stat / status lines
+// (names and counts only) stay.
+function stripSensitiveDiff(text) {
+  const { isSensitivePath } = require('./secret-paths');
+  const s = String(text || '');
+  const parts = s.split(/(?=^diff --git )/m);
+  return parts.map((part) => {
+    const m = /^diff --git (?:"?a\/(.+?)"?) (?:"?b\/(.+?)"?)\s*$/m.exec(part.split('\n')[0] || '');
+    if (!m || !part.startsWith('diff --git ')) return part;
+    if (!isSensitivePath(m[1]) && !isSensitivePath(m[2])) return part;
+    return `diff --git a/${m[1]} b/${m[2]}\n(contents of this sensitive file are not shown)\n`;
+  }).join('');
+}
+
 async function generateCommitMessage(opts = {}) {
   const { provider, orchestrator, cwd = process.cwd() } = opts;
   let diff = '';
@@ -143,7 +159,7 @@ async function generateCommitMessage(opts = {}) {
     }
     const patch = execFileSync('git', gitArgsFor(['diff', '--cached'], cwd), { cwd, encoding: 'utf8', windowsHide: true, timeout: 4000, maxBuffer: 512 * 1024, stdio: ['ignore', 'pipe', 'pipe'] }).trim()
       || execFileSync('git', gitArgsFor(['diff'], cwd), { cwd, encoding: 'utf8', windowsHide: true, timeout: 4000, maxBuffer: 512 * 1024, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-    if (patch) diff += '\n\n' + patch.slice(0, 6000);
+    if (patch) diff += '\n\n' + stripSensitiveDiff(patch).slice(0, 6000);
   } catch (e) {
     return { ok: false, error: e.message || String(e) };
   }
@@ -331,6 +347,7 @@ async function predictNextEdit(opts = {}) {
 }
 
 module.exports = {
+  stripSensitiveDiff,
   runInlineEdit,
   runInlineComplete,
   generateCommitMessage,

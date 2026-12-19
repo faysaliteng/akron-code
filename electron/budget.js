@@ -15,23 +15,21 @@ const state = {
   spent: 0,
 };
 
-// "+500k", "+1.5m", "+250000" — require an explicit '+' so "+880" style phone
-// numbers and "5 minutes" cannot be mistaken for a budget. A bare number needs to
-// be large enough to obviously be a token target (>= 1000) to count.
-const DIRECTIVE = /(?:^|\s)\+\s*(\d+(?:[.,]\d+)?)\s*([kmb])?(?![a-z0-9])/i;
+// "+500k", "+1.5m", "+1,500k" — an explicit '+' AND a k/m/b unit. A bare number is never a
+// budget: "+1500 lines" or "+2000 -300" in a diff summary set a hard 1,500-token ceiling, after
+// which agent() threw, and "+880…" phone numbers must not count either. In the number a comma
+// before exactly three digits groups thousands (1,500k = 1.5m); otherwise it is a decimal point (1,5k).
+const DIRECTIVE = /(?:^|\s)\+\s*(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:[.,]\d+)?)\s*([kmb])(?![a-z0-9])/i;
 
 function parseDirective(text) {
   const s = String(text == null ? '' : text);
   const m = DIRECTIVE.exec(s);
   if (!m) return null;
-  const n = Number(String(m[1]).replace(',', '.'));
+  const num = /^\d{1,3}(?:,\d{3})+(?:\.\d+)?$/.test(m[1]) ? m[1].replace(/,/g, '') : m[1].replace(',', '.');
+  const n = Number(num);
   if (!Number.isFinite(n) || n <= 0) return null;
-  const unit = (m[2] || '').toLowerCase();
-  const mult = unit === 'k' ? 1000 : unit === 'm' ? 1e6 : unit === 'b' ? 1e9 : 1;
-  // A bare number must be plausibly a token target: >= 1000 and not so huge it is
-  // obviously something else (a phone number like +8801234567 parses to 8.8e9).
-  // Unit-suffixed values are always honoured.
-  if (!unit && (n < 1000 || n > 100000000)) return null;
+  const unit = m[2].toLowerCase();
+  const mult = unit === 'k' ? 1000 : unit === 'm' ? 1e6 : 1e9;
   return Math.round(n * mult);
 }
 

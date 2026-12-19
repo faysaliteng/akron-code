@@ -126,6 +126,10 @@ function remember(args = {}) {
 }
 
 const MAX_RUNNING_WORKERS = 3;
+// Hunt 58: worker starts still between the cap check and the saved 'running' state (the worktree is made
+// in between, an await). Parallel teammate_worker calls in one turn all passed the check; each start now
+// holds a slot here from the check until its state is saved (or it fails).
+const pendingStarts = new Map(); // teammate id -> starts in flight
 const slug = (x, n) => String(x || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, n) || 'work';
 
 /**
@@ -146,10 +150,21 @@ async function worker(args = {}, deps = {}) {
   if (it.status === 'needs-you') return `Error: #${it.n} waits for the user's answer. Start the worker after the answer comes back.`;
   const task = String(a.task || a.prompt || '').trim();
   if (task.length < 10) return 'Error: give the worker its task: what to change, where, and how to check it (tests to run).';
-  const running = work.listItems(t.id, { includeDone: false }).reduce((k, i) => k + (i.workers || []).filter((w) => w.state === 'running').length, 0);
-  if (running >= MAX_RUNNING_WORKERS) return `Error: ${running} workers are already running for you. Wait for one to report back.`;
   const folder = String(t.folder || '').trim();
   if (!folder) return 'Error: you have no home folder, so there is nothing to work in. Ask the user to set one in your Instructions & memory tab.';
+  const running = work.listItems(t.id, { includeDone: false }).reduce((k, i) => k + (i.workers || []).filter((w) => w.state === 'running').length, 0)
+    + (pendingStarts.get(t.id) || 0);
+  if (running >= MAX_RUNNING_WORKERS) return `Error: ${running} workers are already running for you. Wait for one to report back.`;
+  pendingStarts.set(t.id, (pendingStarts.get(t.id) || 0) + 1); // reserved synchronously, before any await
+  try {
+    return await startWorker(t, it, a, task, folder, deps);
+  } finally {
+    const left = (pendingStarts.get(t.id) || 1) - 1;
+    if (left > 0) pendingStarts.set(t.id, left); else pendingStarts.delete(t.id);
+  }
+}
+
+async function startWorker(t, it, a, task, folder, deps) {
   const where = a.where === 'folder' ? 'folder' : 'worktree';
   let cwd = folder;
   let branch = '';

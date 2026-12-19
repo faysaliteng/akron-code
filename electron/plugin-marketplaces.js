@@ -366,7 +366,11 @@ function hasUpdate(m, p, rec) {
 }
 
 async function remoteHead(url, ref) {
-  const r = await git(['ls-remote', url, ref ? String(ref) : 'HEAD']);
+  // Hunt 58: the ref comes from marketplace JSON; one starting with "-" was read by git as an option. The same
+  // SAFE_REF check the install path uses, and `--` before the repository.
+  if (ref && !plugins().SAFE_REF.test(String(ref))) return '';
+  if (!url || String(url).startsWith('-')) return '';
+  const r = await git(['ls-remote', '--', String(url), ref ? String(ref) : 'HEAD']);
   if (!r.ok) return '';
   const want = ref ? String(ref) : 'HEAD';
   const rows = r.stdout.split('\n').map((l) => l.split('\t')).filter((x) => x.length === 2);
@@ -429,4 +433,4 @@ async function updateFromMarketplace(id, name) {
   return r && r.ok ? { ...r, updated: true } : r;
 }
 
-module.exports = { OFFICIAL, ORCA_CATALOGS, normalizeSpec, readMarketplaceFile, addMarketplace, listMarketplaces, refreshMarketplace, removeMarketplace, marketplacePlugins, installFromMarketplace, checkMarketplaceUpdates, updateFromMarketplace, root, stateFile };
+module.exports = { remoteHead, OFFICIAL, ORCA_CATALOGS, normalizeSpec, readMarketplaceFile, addMarketplace, listMarketplaces, refreshMarketplace, removeMarketplace, marketplacePlugins, installFromMarketplace, checkMarketplaceUpdates, updateFromMarketplace, root, stateFile };

@@ -2100,7 +2100,8 @@ const FILE_ARG_ALIASES = {
 // fills the canonical key from the same table, in the same order), the agent loop's checkpoint and its plan-mode
 // gate. The gate used to read `path || file_path || filePath || file` while the executor took `filename` first
 // and NotebookEdit `notebook_path`, so {file:'PLAN.md', filename:'src/a.js'} passed plan mode and wrote src/a.js.
-const PATH_ARG_KEYS = ['path', 'file_path', 'filePath', 'filename', 'file', 'input_path', 'notebook_path'];
+// The key list and pathArgValues live in path-args.js (hunt 58 d2), shared with auto-review.js.
+const { pathArgValues } = require('./path-args');
 const NOTEBOOK_TOOLS = new Set(['NotebookEdit', 'NotebookRead', 'notebook_edit', 'notebook_read']);
 /** The path the executor of `toolName` will use for `args` ('' when none): the canonical key, then its aliases. */
 function resolveTargetPath(toolName, args) {
@@ -2111,16 +2112,6 @@ function resolveTargetPath(toolName, args) {
     if (v !== undefined && v !== null && v !== '' && typeof v !== 'object') return String(v);
   }
   return '';
-}
-/** Every path-like argument value of the call (a gate refuses when any of them points somewhere else). */
-function pathArgValues(toolName, args) {
-  if (!args || typeof args !== 'object') return [];
-  const out = [];
-  for (const k of PATH_ARG_KEYS) {
-    const v = args[k];
-    if (v !== undefined && v !== null && v !== '' && typeof v !== 'object') out.push(String(v));
-  }
-  return out;
 }
 function normalizeFileArgs(args) {
   for (const [canonical, aliases] of Object.entries(FILE_ARG_ALIASES)) {

@@ -17,7 +17,8 @@ let bridgeToken = '';
 const bridgeHandlers = []; // { route, handler }
 const BRIDGE_BODY_MAX = 256 * 1024;
 
-// Each request must carry the bridge token (x-akron-token header or ?token=). Web pages are refused
+// Each request must carry the bridge token in the x-akron-token header. Hunt 58: never in ?token= any more, which
+// put the secret in proxy logs, browser history and request logs. Web pages are refused
 // (any Origin header, or a foreign Host from DNS rebinding): before, any site could POST text/plain here
 // and start a 40-step agent turn (re-hunt, 12 Dec 2026).
 function bridgeAllowed(req, url) {
@@ -25,7 +26,7 @@ function bridgeAllowed(req, url) {
   if (h.origin) return false;
   const host = String(h.host || '').toLowerCase();
   if (host && !/^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(host)) return false;
-  const given = String(h['x-akron-token'] || url.searchParams.get('token') || '');
+  const given = String(h['x-akron-token'] || '');
   if (!bridgeToken || given.length !== bridgeToken.length) return false;
   return crypto.timingSafeEqual(Buffer.from(given), Buffer.from(bridgeToken));
 }
@@ -38,29 +39,47 @@ function startBridge(port = 0) {
     let url;
     try { url = new URL(req.url, 'http://localhost'); } catch (_) { return deny(400, 'bad request'); }
     if (!bridgeAllowed(req, url)) { req.resume(); return deny(403, 'bridge token required'); }
-    let body = '';
+    // Raw chunks counted by bytes (hunt 58: string concatenation counted characters and copied the body each time).
+    const chunks = [];
+    let size = 0;
     let tooBig = false;
+    // Every reply goes through here: nothing is written after the socket closed or a reply was already sent.
+    const reply = (code, obj) => {
+      if (res.headersSent || res.writableEnded || res.destroyed) return;
+      try { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(obj)); } catch (_) {}
+    };
     req.setTimeout(30000, () => { try { req.destroy(); } catch (_) {} });
-    req.on('data', (c) => { if (tooBig) return; body += c; if (body.length > BRIDGE_BODY_MAX) { tooBig = true; deny(413, 'body too large'); try { req.destroy(); } catch (_) {} } });
-    req.on('end', async () => {
+    req.on('error', () => {});
+    req.on('data', (c) => {
       if (tooBig) return;
-      let parsed = null;
-      try { parsed = body ? JSON.parse(body) : {}; } catch (_) { parsed = { raw: body }; }
-      // match a handler by route (method + pathname)
-      for (const h of bridgeHandlers) {
-        if (h.method === req.method && h.route === url.pathname) {
-          try {
-            const out = await h.handler({ body: parsed, query: Object.fromEntries(url.searchParams), headers: req.headers });
-            res.writeHead(200, { 'content-type': 'application/json' });
-            return res.end(JSON.stringify({ ok: true, ...(out || {}) }));
-          } catch (e) {
-            res.writeHead(500, { 'content-type': 'application/json' });
-            return res.end(JSON.stringify({ ok: false, error: e.message }));
+      size += c.length;
+      if (size <= BRIDGE_BODY_MAX) { chunks.push(c); return; }
+      tooBig = true;
+      chunks.length = 0;
+      reply(413, { ok: false, error: 'body too large' });
+      setImmediate(() => { try { req.destroy(); } catch (_) {} });
+    });
+    req.on('end', async () => {
+      try {
+        if (tooBig) return;
+        const body = Buffer.concat(chunks).toString('utf8');
+        let parsed = null;
+        try { parsed = body ? JSON.parse(body) : {}; } catch (_) { parsed = { raw: body }; }
+        // match a handler by route (method + pathname)
+        for (const h of bridgeHandlers) {
+          if (h.method === req.method && h.route === url.pathname) {
+            try {
+              const out = await h.handler({ body: parsed, query: Object.fromEntries(url.searchParams), headers: req.headers });
+              return reply(200, { ok: true, ...(out || {}) });
+            } catch (e) {
+              return reply(500, { ok: false, error: String((e && e.message) || e) });
+            }
           }
         }
+        reply(404, { ok: false, error: 'no bridge route matched' });
+      } catch (e) {
+        reply(500, { ok: false, error: 'bridge error' });
       }
-      res.writeHead(404, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ ok: false, error: 'no bridge route matched' }));
     });
   });
   return new Promise((resolve) => {

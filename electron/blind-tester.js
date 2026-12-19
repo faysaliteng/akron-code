@@ -14,6 +14,25 @@ const { gitRun, prepareLane, releasePort } = require('./lanes');
 
 const SKIP = new Set(['.git', 'node_modules', '.venv', 'venv', 'dist', 'build', '.next', 'coverage', '.autobot']);
 
+/** `rel` joined under `root`, or '' when it would land outside it (an absolute path, `..`). */
+function sandboxPath(root, rel) {
+  const r = String(rel || '');
+  if (!r || path.isAbsolute(r) || r.includes('\0')) return '';
+  const dst = path.resolve(root, r);
+  const back = path.relative(path.resolve(root), dst);
+  if (!back || back.startsWith('..') || path.isAbsolute(back)) return '';
+  return dst;
+}
+/** True when `p` (an existing folder), with symlinks resolved, is `root` or inside it. */
+function insideReal(root, p) {
+  try {
+    const R = fs.realpathSync(root);
+    const P = fs.realpathSync(p);
+    const back = path.relative(R, P);
+    return back === '' || (!back.startsWith('..') && !path.isAbsolute(back));
+  } catch (_) { return false; }
+}
+
 /**
  * A runnable copy of the project as it is now, uncommitted changes included.
  * Git projects get a detached worktree plus the changed and new files; other
@@ -34,11 +53,19 @@ async function makeSandbox(cwd) {
       let rel = parts[i].slice(3);
       if (xy[0] === 'R' || xy[0] === 'C') i += 1; // renames carry the old path next
       const src = path.join(gitRoot, rel);
-      const dst = path.join(dir, rel);
-      if (xy.includes('D')) { try { fs.rmSync(dst, { force: true }); } catch (_) {} continue; }
+      // Hunt 58: every write stays inside the sandbox. A `..` path, or a directory that is a symlink in HEAD
+      // (checked out as a link in the worktree), would otherwise copy or delete a file outside it.
+      const dst = sandboxPath(dir, rel);
+      if (!dst) continue;
+      if (xy.includes('D')) { try { if (insideReal(dir, path.dirname(dst))) fs.rmSync(dst, { force: true }); } catch (_) {} continue; }
       changed.push({ rel, tracked: xy !== '??' });
       try {
-        if (fs.statSync(src).isFile()) { fs.mkdirSync(path.dirname(dst), { recursive: true }); fs.copyFileSync(src, dst); }
+        if (fs.statSync(src).isFile()) {
+          fs.mkdirSync(path.dirname(dst), { recursive: true });
+          if (!insideReal(dir, path.dirname(dst))) continue;
+          try { if (fs.lstatSync(dst).isSymbolicLink()) fs.unlinkSync(dst); } catch (_) {}
+          fs.copyFileSync(src, dst);
+        }
       } catch (_) {}
     }
     const lane = await prepareLane({ gitRoot, wtDir: dir, index: require('./lanes').nextLaneId(), runHooks: require('./git').runWorktreeHooks });
@@ -249,16 +276,46 @@ function mutate(line) {
   return null;
 }
 
-function runTests(dir, tc, timeoutMs, { spawnSync = require('child_process').spawnSync, platform = process.platform } = {}) {
-  const env = { ...process.env, CI: '1', FORCE_COLOR: '0' };
+// Hunt 58: the project's test scripts get the small allowlisted env (PATH, HOME, locale, proxy…), never the
+// app's API keys and tokens.
+function testEnv() {
+  return { ...require('./mcp-env').minimalEnv(process.env), CI: '1', FORCE_COLOR: '0' };
+}
+
+/**
+ * Run the project's tests once. Asynchronous (hunt 58): the old spawnSync blocked the main process for up to
+ * 13 runs of a minute each. The run is its own process group, killed as a whole on the timeout. Passing
+ * `spawnSync` (tests) keeps the synchronous form.
+ */
+function runTests(dir, tc, timeoutMs, { spawnSync = null, spawn = require('child_process').spawn, platform = process.platform } = {}) {
+  const env = testEnv();
   // Windows: npm.cmd cannot be spawned without a shell (EINVAL); buildSpawn quotes it for cmd.exe.
   let sp = { cmd: tc.cmd, args: tc.args, verbatim: false };
   try { const dm = require('./dep-manager'); sp = dm.buildSpawn(tc.cmd, tc.args, { platform, env, resolveNpmCli: () => dm.findNpmCli(env) }); } catch (_) {}
-  const r = spawnSync(sp.cmd, sp.args, { cwd: dir, encoding: 'utf8', timeout: timeoutMs, env, windowsVerbatimArguments: sp.verbatim, stdio: ['ignore', 'pipe', 'pipe'] });
-  const timedOut = Boolean(r.error && /ETIMEDOUT/.test(String(r.error.code || r.error.message)));
-  // A spawn failure (ENOENT, EINVAL, EACCES...) means the tests never ran: not a failing test, not a killed mutant.
-  const spawnError = Boolean(r.error) && !timedOut;
-  return { ok: r.status === 0 && !r.error, timedOut, spawnError };
+  if (typeof spawnSync === 'function') {
+    const r = spawnSync(sp.cmd, sp.args, { cwd: dir, encoding: 'utf8', timeout: timeoutMs, env, windowsVerbatimArguments: sp.verbatim, stdio: ['ignore', 'pipe', 'pipe'] });
+    const timedOut = Boolean(r.error && /ETIMEDOUT/.test(String(r.error.code || r.error.message)));
+    // A spawn failure (ENOENT, EINVAL, EACCES...) means the tests never ran: not a failing test, not a killed mutant.
+    const spawnError = Boolean(r.error) && !timedOut;
+    return { ok: r.status === 0 && !r.error, timedOut, spawnError };
+  }
+  return new Promise((resolve) => {
+    let done = false;
+    let timer = null;
+    const finish = (r) => { if (done) return; done = true; if (timer) clearTimeout(timer); resolve(r); };
+    let child;
+    try {
+      child = spawn(sp.cmd, sp.args, { cwd: dir, env, windowsVerbatimArguments: sp.verbatim, stdio: 'ignore', windowsHide: true, detached: platform !== 'win32' });
+    } catch (_) { finish({ ok: false, timedOut: false, spawnError: true }); return; }
+    timer = setTimeout(() => {
+      if (platform !== 'win32' && child.pid) { try { process.kill(-child.pid, 'SIGKILL'); } catch (_) {} }
+      try { require('./lifecycle').killTree(child, { signal: 'SIGKILL' }); } catch (_) { try { child.kill('SIGKILL'); } catch (_) {} }
+      finish({ ok: false, timedOut: true, spawnError: false });
+    }, timeoutMs);
+    if (timer.unref) timer.unref();
+    child.on('error', () => finish({ ok: false, timedOut: false, spawnError: true }));
+    child.on('close', (code) => finish({ ok: code === 0, timedOut: false, spawnError: false }));
+  });
 }
 
 async function mutationScore({ box, maxMutants = 12, timeoutMs = 60000, budgetMs = 4 * 60000 } = {}) {
@@ -275,7 +332,7 @@ async function mutationScore({ box, maxMutants = 12, timeoutMs = 60000, budgetMs
   }
   if (!candidates.length) return { skipped: 'no mutable changed lines' };
   const t0 = Date.now();
-  const base = runTests(box.dir, tc, timeoutMs);
+  const base = await runTests(box.dir, tc, timeoutMs);
   if (base.spawnError) return { skipped: 'the test command could not be started' };
   if (!base.ok) return { skipped: base.timedOut ? 'the tests took too long' : 'the tests already fail without any change' };
   // Spread over files and lines: every k-th candidate.
@@ -288,7 +345,7 @@ async function mutationScore({ box, maxMutants = 12, timeoutMs = 60000, budgetMs
     const arr = orig.split('\n'); arr[c.line - 1] = c.text;
     fs.writeFileSync(c.file, arr.join('\n'));
     try {
-      const r = runTests(box.dir, tc, timeoutMs);
+      const r = await runTests(box.dir, tc, timeoutMs);
       if (r.spawnError) continue; // could not run: neither killed nor survived
       total += 1;
       if (r.ok) survivors.push({ file: c.rel, line: c.line, from: c.from, to: c.to }); else killed += 1;
@@ -309,4 +366,4 @@ function falsifyPrompt(findings = [], mutation = null) {
   return `[falsify] An independent tester tried to prove your work wrong without seeing it, and found:\n${items.join('\n')}\nFix the real causes (do not weaken or delete tests to make them pass), add tests that would have caught each one, then run every "shown by" command again and show its output.`;
 }
 
-module.exports = { makeSandbox, runBlindTest, blindPrompt, lastJson, publicSurface, testCommand, changedLines, mutate, mutationScore, runTests, falsifyPrompt };
+module.exports = { makeSandbox, runBlindTest, blindPrompt, lastJson, publicSurface, testCommand, changedLines, mutate, mutationScore, runTests, falsifyPrompt, sandboxPath, insideReal, testEnv };

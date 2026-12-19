@@ -102,14 +102,21 @@ function status() {
   if (cache.st && t - cache.at < 15000) return cache.st;
   let st = null;
   try { st = lic.status(); } catch (_) { st = null; }
+  // Hunt 58: a licence file that cannot be read (corrupt, unreadable, a throw in the check) fails closed: the
+  // plan is Free while the gate applies. It used to come back null, and tier() read null as "a source build
+  // without the gate", so a broken licence file unlocked every Pro feature.
+  if (!st || typeof st !== 'object') st = { gate: gateOn(), tier: 'free', reason: 'status-unreadable', statusError: true };
   cache = { at: t, st };
   return st;
 }
 function invalidate() { cache = { at: 0, st: null }; }
+/** Whether the licence gate applies; when even that cannot be told, it does (fail closed). */
+function gateOn() { try { return Boolean(lic.gateEnabled()); } catch (_) { return true; } }
 
-/** The account's plan: trial · pro · lifetime · free · none. A source build without the gate is pro. */
+/** The account's plan: trial · pro · lifetime · free · none. Only a source build without the gate is pro. */
 function tier(st = status()) {
-  if (!st || !st.gate) return 'pro';
+  if (!st || typeof st !== 'object') return gateOn() ? 'free' : 'pro';
+  if (st.gate !== true) return 'pro';
   return st.tier || 'none';
 }
 

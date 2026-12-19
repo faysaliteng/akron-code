@@ -175,8 +175,15 @@ function sha1(s) {
   return crypto.createHash('sha1').update(String(s)).digest('hex');
 }
 
+// Hunt 58 (d11): a prefix regex with no end boundary counted http://localhost.evil.com and
+// http://127.0.0.1.evil.com as loopback, so such a provider needed no key and still got the open file when the cloud
+// budget ran out. The parsed host name must BE a loopback name.
 function isLoopback(u) {
-  return /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?/i.test(String(u || ''));
+  let url;
+  try { url = new URL(String(u || '')); } catch (_) { return false; }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
+  const h = url.hostname.toLowerCase().replace(/\.$/, '');
+  return h === 'localhost' || h === '127.0.0.1' || h === '[::1]' || h === '::1';
 }
 
 function originOf(u) {
@@ -924,6 +931,7 @@ function getSharedPipeline() {
 }
 
 module.exports = {
+  isLoopback,
   DEFAULTS,
   windowAround,
   completionMode,

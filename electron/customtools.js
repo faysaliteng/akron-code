@@ -22,6 +22,24 @@ const PROTECTED = new Set([
   'listcustomtools', 'askuserquestion', 'exitplanmode', 'kill_shell', 'killshell',
 ]);
 
+// Hunt 58: a custom tool may never take the name of an MCP tool (`mcp__server__tool`), which the
+// short PROTECTED list above did not cover, nor of any tool already registered (memory_add, web_fetch…):
+// mounting it replaced that tool's definition and executor, and Auto-Review judged the script by the
+// name it borrowed.
+function reservedName(name) {
+  const n = String(name || '').toLowerCase();
+  return PROTECTED.has(n) || /^mcp_/.test(n);
+}
+function isCustomMount(name, executorsByTool) {
+  return !!executorsByTool && executorsByTool[name] === 'custom_' + name;
+}
+function assertFreeName(name, registries) {
+  if (!registries) return;
+  const { toolDefinitions = [], executorsByTool = {} } = registries;
+  const taken = toolDefinitions.some((t) => t && t.name === name) || Object.prototype.hasOwnProperty.call(executorsByTool, name);
+  if (taken && !isCustomMount(name, executorsByTool)) throw new Error(`Cannot overwrite the existing tool "${name}".`);
+}
+
 function setRoot(dir) { ROOT = dir; }
 function getRoot() { return ROOT; }
 
@@ -67,7 +85,7 @@ function normalizeSpec(spec = {}) {
   if (!NAME_RE.test(name)) {
     throw new Error('Tool name must match ^[a-z][a-z0-9_]{2,48}$ (lowercase letters, digits, underscores).');
   }
-  if (PROTECTED.has(name.toLowerCase())) {
+  if (reservedName(name)) {
     throw new Error(`Cannot overwrite built-in tool "${name}".`);
   }
   const description = String(spec.description || '').trim();
@@ -98,11 +116,18 @@ function normalizeSpec(spec = {}) {
 // Simple top-level args also arrive as env vars (`$a` in bash, os.environ['a'],
 // process.env.a), the way a script author naturally reaches for them. Only
 // lowercase names, so an argument can never replace PATH, HOME or the like.
-function argEnv(args) {
+// Hunt 58: lowercase alone was not enough. Windows environment names ignore case (`path`, `comspec`,
+// `systemroot`, `temp` replaced the real ones), and some lowercase names are meaningful everywhere
+// (`http_proxy` reroutes curl). So a name that matches an existing variable in any case, or a known
+// lowercase variable, is skipped; every argument is still in TOOL_ARGS_JSON (and on stdin).
+const LOWERCASE_ENV = new Set(['http_proxy', 'https_proxy', 'ftp_proxy', 'all_proxy', 'no_proxy', 'rsync_proxy', 'socks_proxy', 'wss_proxy', 'ws_proxy']);
+function argEnv(args, baseEnv = process.env) {
   const out = {};
+  const taken = new Set(Object.keys(baseEnv || {}).map((k) => k.toLowerCase()));
   for (const [k, v] of Object.entries(args || {})) {
     if (!/^[a-z_][a-z0-9_]{0,40}$/.test(k)) continue;
     if (v == null || typeof v === 'object') continue;
+    if (taken.has(k) || LOWERCASE_ENV.has(k)) continue;
     out[k] = String(v);
   }
   return out;
@@ -218,13 +243,15 @@ function listTools() {
     if (!f.endsWith('.json')) continue;
     try {
       const s = JSON.parse(fs.readFileSync(path.join(ROOT, f), 'utf8'));
-      if (s && s.name && s.script) out.push(s);
+      if (s && s.name && s.script && NAME_RE.test(String(s.name)) && !reservedName(s.name)) out.push(s);
     } catch (_) {}
   }
   return out;
 }
 
 function mountInto(spec, toolDefinitions, executorsByTool, executors) {
+  if (!spec || !NAME_RE.test(String(spec.name || '')) || reservedName(spec.name)) throw new Error('reserved tool name');
+  assertFreeName(spec.name, { toolDefinitions, executorsByTool });
   const execKey = 'custom_' + spec.name;
   const def = { name: spec.name, description: spec.description, parameters: spec.parameters };
   const idx = toolDefinitions.findIndex((t) => t.name === spec.name);
@@ -244,6 +271,7 @@ function registerAll(toolDefinitions, executorsByTool, executors) {
 
 function saveTool(rawSpec, registries) {
   const spec = normalizeSpec(rawSpec);
+  assertFreeName(spec.name, registries); // before the file is written, so a refused name never persists
   writeAtomic(path.join(ROOT, spec.name + '.json'), spec);
   if (registries) {
     mountInto(spec, registries.toolDefinitions, registries.executorsByTool, registries.executors);
@@ -257,7 +285,7 @@ function deleteTool(name, registries) {
   const file = path.join(ROOT, clean + '.json');
   const existed = fs.existsSync(file);
   if (existed) try { fs.unlinkSync(file); } catch (_) {}
-  if (registries) {
+  if (registries && isCustomMount(clean, registries.executorsByTool)) { // never unmount a built-in or MCP tool of that name
     const { toolDefinitions, executorsByTool, executors } = registries;
     for (let i = toolDefinitions.length - 1; i >= 0; i--) {
       if (toolDefinitions[i].name === clean) toolDefinitions.splice(i, 1);

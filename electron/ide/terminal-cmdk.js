@@ -79,6 +79,13 @@ function cleanCommand(raw, shell) {
   const fence = /```[a-zA-Z0-9_-]*\n([\s\S]*?)```/.exec(s);
   if (fence) s = fence[1].trim();
   s = s.replace(/^`+|`+$/g, '').trim();
+  // Hunt 58: a reply that is one multi-line construct (a heredoc, a loop or if block, a line continued with a
+  // backslash or a pipe) is kept as written: joining its lines with ' && ' broke it (`cat <<EOF && hello && EOF`).
+  if (isMultiLineConstruct(s)) {
+    const block = s.split('\n').map((l) => l.replace(/\s+$/, ''));
+    block[0] = block[0].replace(/^(\$|>|PS [^>]*>|%)\s+/, '');
+    return block.join('\n').replace(/^\n+|\n+$/g, '').slice(0, 4000);
+  }
   const lines = s.split('\n').map((l) => l.trim()).filter(Boolean)
     .map((l) => l.replace(/^(\$|>|PS [^>]*>|%)\s+/, ''));
   if (!lines.length) return '';
@@ -88,6 +95,16 @@ function cleanCommand(raw, shell) {
   const fam = shellFamily(shell);
   const joiner = fam === 'powershell' || fam === 'fish' || fam === 'nu' ? '; ' : ' && ';
   return cmdLines.join(joiner).slice(0, 2000);
+}
+
+/** True when the lines only work together: a heredoc, a shell or PowerShell block, or a continued line. */
+function isMultiLineConstruct(text) {
+  const lines = String(text || '').split('\n').map((l) => l.trim()).filter(Boolean);
+  if (lines.length < 2) return false;
+  if (/<<-?\s*['"]?[A-Za-z_][A-Za-z0-9_]*['"]?/.test(text) || /@['"]\s*$/m.test(text)) return true; // heredoc / PowerShell here-string
+  const opens = /(\\|\||&&|\|\||\{|\(|\[|\bdo|\bthen|\belse|\bin|=)$/;
+  const closes = /^(do|done|then|fi|else|elif|esac|\}|\)|\]|;;)(\s|;|$)/;
+  return lines.some((l, i) => (i < lines.length - 1 && opens.test(l)) || (i > 0 && closes.test(l)));
 }
 
 // A command that can delete data, change the system or run downloaded code gets a warning.
@@ -118,7 +135,11 @@ function register(ipcMain, { resolveAuth, guard = () => null, humanize = (e) => 
   ipcMain.handle('ide:terminalSuggest', async (e, payload = {}) => {
     const blocked = guard(e);
     if (blocked) return blocked;
-    const id = String(payload.requestId || Date.now());
+    const id = String(payload.requestId || `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+    // Hunt 58: a repeated requestId replaced the running request's controller (its Cancel then stopped the wrong
+    // one) and the first to finish removed the other's entry. A duplicate id is refused; each request removes
+    // only its own entry.
+    if (running.has(id)) return { ok: false, error: 'A command suggestion with this id is already running.' };
     const ac = new AbortController();
     running.set(id, ac);
     try {
@@ -148,7 +169,7 @@ function register(ipcMain, { resolveAuth, guard = () => null, humanize = (e) => 
       if (ac.signal.aborted) return { ok: false, canceled: true };
       return { ok: false, error: humanize(err) };
     } finally {
-      running.delete(id);
+      if (running.get(id) === ac) running.delete(id);
     }
   });
   ipcMain.handle('ide:terminalSuggestCancel', (_e, id) => {
@@ -158,4 +179,4 @@ function register(ipcMain, { resolveAuth, guard = () => null, humanize = (e) => 
   });
 }
 
-module.exports = { register, buildMessages, cleanCommand, suggestCommand, shellFamily, scrubOutput, isRisky, looksSecret };
+module.exports = { register, buildMessages, cleanCommand, isMultiLineConstruct, suggestCommand, shellFamily, scrubOutput, isRisky, looksSecret };

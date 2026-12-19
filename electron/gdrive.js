@@ -30,6 +30,7 @@ const SKIP_DIRS = new Set(['.Trash', '.Trashes', '.git', 'node_modules', '.DS_St
 const TEXT_EXT_RE = /\.(txt|md|markdown|csv|tsv|json|js|mjs|cjs|ts|tsx|jsx|py|rb|go|rs|java|c|cpp|h|hpp|css|scss|html|htm|xml|yaml|yml|toml|ini|sh|sql|log|env|gdoc|gsheet|gslides|gform)$/i;
 
 const FETCH_TIMEOUT_MS = 30000;
+const MEDIA_TYPE_RE = /^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126}\/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]{0,126}$/;
 const MAX_READ_BYTES = 256 * 1024;
 const REFRESH_EXPIRED_MSG = 'Google Drive sign-in expired \u2014 reconnect';
 
@@ -472,15 +473,39 @@ async function validAccessToken(store = defaultSecretStore, fetchImpl = globalTh
   return refreshInFlight;
 }
 
-function walkLocalFiles(rootDir, query = '', limit = 50, maxDepth = 6) {
+/**
+ * Hunt 58: a Drive API call with the current token; a 401 (the token expired before the time Akron assumed, e.g.
+ * a pasted access token with only minutes left) refreshes once and retries. Before, calls failed with 401 until
+ * the assumed hour had passed.
+ */
+async function driveFetch(store, fetchImpl, url, init = {}) {
+  const token = await validAccessToken(store, fetchImpl);
+  const send = (t) => timedFetch(fetchImpl, url, { ...init, headers: { ...(init.headers || {}), authorization: `Bearer ${t}` } });
+  const res = await send(token);
+  if (!res || res.status !== 401) return res;
+  const tok = readSecretTokens(store);
+  if (!tok || !tok.refresh_token || !tok.client_id) return res;
+  if (!refreshInFlight) refreshInFlight = refreshAccessToken(tok, store, fetchImpl).finally(() => { refreshInFlight = null; });
+  return send(await refreshInFlight);
+}
+
+// Hunt 58: the search walks the Drive folder asynchronously, with a cap on entries looked at and a time budget.
+// A synchronous readdir of a large streamed Drive mount (each folder listing can wait on the network) froze
+// the main process.
+const WALK_MAX_ENTRIES = 20000;
+const WALK_BUDGET_MS = 4000;
+async function walkLocalFiles(rootDir, query = '', limit = 50, maxDepth = 6, { maxEntries = WALK_MAX_ENTRIES, budgetMs = WALK_BUDGET_MS } = {}) {
   const out = [];
   const q = String(query || '').trim().toLowerCase();
   const stack = [{ dir: rootDir, depth: 0 }];
-  while (stack.length && out.length < limit) {
+  const deadline = Date.now() + budgetMs;
+  let seen = 0;
+  while (stack.length && out.length < limit && seen < maxEntries && Date.now() < deadline) {
     const { dir, depth } = stack.pop();
     let entries;
-    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (_) { continue; }
+    try { entries = await fs.promises.readdir(dir, { withFileTypes: true }); } catch (_) { continue; }
     for (const ent of entries) {
+      if (++seen > maxEntries || Date.now() >= deadline) break;
       if (SKIP_DIRS.has(ent.name) || ent.name.startsWith('.')) continue;
       const full = path.join(dir, ent.name);
       const rel = path.relative(rootDir, full);
@@ -491,7 +516,7 @@ function walkLocalFiles(rootDir, query = '', limit = 50, maxDepth = 6) {
       if (!ent.isFile()) continue;
       if (q && !rel.toLowerCase().includes(q) && !ent.name.toLowerCase().includes(q)) continue;
       let st = null;
-      try { st = fs.statSync(full); } catch (_) {}
+      try { st = await fs.promises.stat(full); } catch (_) {}
       out.push({
         id: full,
         path: full,
@@ -514,7 +539,7 @@ async function searchFiles(query = '', opts = {}, mcpClient, fetchImpl = globalT
   if (!cfg.connected) throw new Error('Google Drive is not connected');
 
   if (cfg.mode === 'local') {
-    const files = walkLocalFiles(cfg.folderPath, query, limit);
+    const files = await walkLocalFiles(cfg.folderPath, query, limit);
     return { ok: true, mode: 'local', files };
   }
 
@@ -528,7 +553,6 @@ async function searchFiles(query = '', opts = {}, mcpClient, fetchImpl = globalT
     return { ok: true, mode: 'mcp', files: [{ id: String(query || 'search'), name: `${searchTool.name} result`, mimeType: 'text/plain', preview: raw }] };
   }
 
-  const token = await validAccessToken(store, fetchImpl);
   const base = driveApiBase(cfg);
   const escaped = String(query || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
   const qExpr = escaped
@@ -540,8 +564,8 @@ async function searchFiles(query = '', opts = {}, mcpClient, fetchImpl = globalT
   u.searchParams.set('orderBy', 'modifiedTime desc');
   u.searchParams.set('fields', 'files(id,name,mimeType,modifiedTime,size,webViewLink)');
 
-  const res = await timedFetch(fetchImpl, u.toString(), {
-    headers: { authorization: `Bearer ${token}`, accept: 'application/json' },
+  const res = await driveFetch(store, fetchImpl, u.toString(), {
+    headers: { accept: 'application/json' },
   });
   if (!res.ok) {
     const txt = await res.text().catch(() => '');
@@ -573,15 +597,14 @@ async function listFolder(folderId = 'root', opts = {}, mcpClient, fetchImpl = g
     return { ok: true, mode: 'local', files: items };
   }
 
-  const token = await validAccessToken(store, fetchImpl);
   const base = driveApiBase(cfg);
   const fid = String(folderId || 'root').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
   const u = new URL(`${base}/files`);
   u.searchParams.set('q', `'${fid}' in parents and trashed=false`);
   u.searchParams.set('pageSize', String(limit));
   u.searchParams.set('fields', 'files(id,name,mimeType,modifiedTime,size,webViewLink)');
-  const res = await timedFetch(fetchImpl, u.toString(), {
-    headers: { authorization: `Bearer ${token}`, accept: 'application/json' },
+  const res = await driveFetch(store, fetchImpl, u.toString(), {
+    headers: { accept: 'application/json' },
   });
   if (!res.ok) throw new Error(`Drive listFolder failed (${res.status})`);
   const data = await res.json();
@@ -639,10 +662,9 @@ async function readFile(idOrPath, mcpClient, fetchImpl = globalThis.fetch, store
     return { ok: true, id: target, name: path.basename(target), mimeType: 'text/plain', content };
   }
 
-  const token = await validAccessToken(store, fetchImpl);
   const base = driveApiBase(cfg);
-  const metaRes = await timedFetch(fetchImpl, `${base}/files/${encodeURIComponent(target)}?fields=id,name,mimeType,size,webViewLink`, {
-    headers: { authorization: `Bearer ${token}`, accept: 'application/json' },
+  const metaRes = await driveFetch(store, fetchImpl, `${base}/files/${encodeURIComponent(target)}?fields=id,name,mimeType,size,webViewLink`, {
+    headers: { accept: 'application/json' },
   });
   if (!metaRes.ok) throw new Error(`Drive metadata lookup failed (${metaRes.status})`);
   const meta = await metaRes.json();
@@ -661,8 +683,8 @@ async function readFile(idOrPath, mcpClient, fetchImpl = globalThis.fetch, store
   } else if (meta.mimeType === 'application/vnd.google-apps.spreadsheet') {
     fetchUrl = `${base}/files/${encodeURIComponent(target)}/export?mimeType=text/csv`;
   }
-  const bodyRes = await timedFetch(fetchImpl, fetchUrl, {
-    headers: { authorization: `Bearer ${token}`, range: `bytes=0-${MAX_READ_BYTES - 1}` },
+  const bodyRes = await driveFetch(store, fetchImpl, fetchUrl, {
+    headers: { range: `bytes=0-${MAX_READ_BYTES - 1}` },
   });
   if (!bodyRes.ok) throw new Error(`Drive file read failed (${bodyRes.status})`);
   const content = await readCappedText(bodyRes, MAX_READ_BYTES);
@@ -681,6 +703,10 @@ async function saveFile({ name, content, mimeType = 'text/plain', folderId } = {
   if (!cfg.connected) throw new Error('Google Drive is not connected');
   const fileName = String(name || 'akron-export.txt').replace(/[/\\]/g, '_');
   const bodyText = String(content == null ? '' : content);
+  // Hunt 58: the type goes into a multipart header line, so it must be a plain media type (a CR/LF in it added
+  // parts or headers to the upload).
+  mimeType = String(mimeType == null || mimeType === '' ? 'text/plain' : mimeType).trim();
+  if (!MEDIA_TYPE_RE.test(mimeType)) throw new Error(`Not a valid media type: ${JSON.stringify(mimeType.slice(0, 80))}`);
 
   if (cfg.mode === 'local') {
     const destDir = localFolder(cfg, folderId);
@@ -700,9 +726,10 @@ async function saveFile({ name, content, mimeType = 'text/plain', folderId } = {
     return { ok: true, name: fileName, mode: 'mcp', result: out };
   }
 
-  const token = await validAccessToken(store, fetchImpl);
   const uploadBase = driveUploadBase(cfg);
-  const boundary = 'akron_drive_' + Date.now().toString(16);
+  // A random boundary (never one the content contains): a predictable one let file content close the part early.
+  let boundary;
+  do { boundary = 'akron_drive_' + require('crypto').randomBytes(18).toString('hex'); } while (bodyText.includes(boundary) || fileName.includes(boundary));
   const metadata = { name: fileName, mimeType, ...(folderId ? { parents: [folderId] } : {}) };
   const multipart = [
     `--${boundary}`,
@@ -716,10 +743,9 @@ async function saveFile({ name, content, mimeType = 'text/plain', folderId } = {
     `--${boundary}--`,
   ].join('\r\n');
 
-  const res = await timedFetch(fetchImpl, `${uploadBase}/files?uploadType=multipart&fields=id,name,webViewLink`, {
+  const res = await driveFetch(store, fetchImpl, `${uploadBase}/files?uploadType=multipart&fields=id,name,webViewLink`, {
     method: 'POST',
     headers: {
-      authorization: `Bearer ${token}`,
       'content-type': `multipart/related; boundary=${boundary}`,
     },
     body: multipart,
@@ -819,6 +845,7 @@ module.exports = {
   connectMcp,
   disconnect,
   searchFiles,
+  walkLocalFiles,
   listFolder,
   readFile,
   saveFile,

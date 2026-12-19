@@ -29,6 +29,7 @@ import { RunOnServerButton } from './RunOnServerButton.jsx'; // Phase 7: Your se
 import { buildMentionItems, mentionMode } from './mentionList.mjs'; // @folders, @git, @chat, @web, @docs, @rule (Cursor parity)
 import { rememberMentionLabel, MENTION_ICONS } from '../../utils/mentionTokens.mjs';
 import { AddDocsDialog } from './AddDocsDialog.jsx';
+import { applyWorkspaceResult } from '../../utils/workspaceResult.js';
 
 // Start the likely CLI while the user is still typing, so it is loaded by the
 // time they press Enter. At most once a minute per folder.
@@ -1587,10 +1588,10 @@ export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, run
         />
         <span className="cwd" title={filesAreRemote(envState && envState.active) ? `${envState.active.cwd || '~'} on ${envState.active.label || 'the remote host'}` : (cwd || '~')}><Icon name="Folder" size={13} /><span className="cwd-text">{filesAreRemote(envState && envState.active) ? remoteTildePath(envState.active.cwd || '~') : (cwd ? tildePath(cwd) : '~')}</span></span>
         {!filesAreRemote(envState && envState.active) ? (
-          <><WorktreeChip cwd={cwd} streaming={!!streaming} onSwitch={(d) => { if (!d) return; setCwd(d); const id = loadJSON('autobot:activeId', null); if (id) window.autobot.setWorkspace(id, d).catch(() => {}); }} />
-          <button className="cwd-pick" onClick={async () => { const d = await window.autobot.pickFolder(); if (d) { setCwd(d); const id = loadJSON('autobot:activeId', null); if (id) window.autobot.setWorkspace(id, d).catch(() => {}); } }}>Change</button>
+          <><WorktreeChip cwd={cwd} streaming={!!streaming} onSwitch={(d) => { if (!d) return; setCwd(d); const id = loadJSON('autobot:activeId', null); if (id) window.autobot.setWorkspace(id, d).then((r) => applyWorkspaceResult(r, setCwd)).catch(() => {}); }} />
+          <button className="cwd-pick" onClick={async () => { const d = await window.autobot.pickFolder(); if (d) { setCwd(d); const id = loadJSON('autobot:activeId', null); if (id) window.autobot.setWorkspace(id, d).then((r) => applyWorkspaceResult(r, setCwd)).catch(() => {}); } }}>Change</button>
           <button className="cwd-pick" title="Clone a git repository (GitHub, GitLab, any host) and work in it" onClick={() => setCloneOpen(true)}>Clone…</button>
-          <CloneDialog open={cloneOpen} onClose={() => setCloneOpen(false)} onCloned={(d) => { setCwd(d); const id = loadJSON('autobot:activeId', null); if (id) window.autobot.setWorkspace(id, d).catch(() => {}); }} Icon={Icon} />
+          <CloneDialog open={cloneOpen} onClose={() => setCloneOpen(false)} onCloned={(d) => { setCwd(d); const id = loadJSON('autobot:activeId', null); if (id) window.autobot.setWorkspace(id, d).then((r) => applyWorkspaceResult(r, setCwd)).catch(() => {}); }} Icon={Icon} />
         <FigmaDialog open={figmaOpen} onClose={() => setFigmaOpen(false)} onInsert={insertFigmaPrompt} Icon={Icon} /></>
         ) : (
           <button className="cwd-pick" onClick={() => onSwitchEnvironment && onSwitchEnvironment({ kind: 'local' })}>Disconnect</button>

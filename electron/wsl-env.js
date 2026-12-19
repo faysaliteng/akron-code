@@ -10,7 +10,7 @@
  */
 const fs = require('fs');
 const path = require('path');
-const { execFileSync, spawn } = require('child_process');
+const { execFileSync, execFile, spawn } = require('child_process');
 
 /** %SystemRoot%\System32\wsl.exe */
 function wslExePath(env = process.env) {
@@ -125,21 +125,56 @@ function shellArgv(distro, linuxCwd) {
 
 let probe = null;
 let cache = { at: 0, list: null };
+// The process calls, replaceable in tests (they never run wsl.exe).
+const deps = { execFileSync, execFile, available: () => available() };
+const CACHE_MS = 30000;
+const SYNC_TIMEOUT_MS = 4000;
+const ASYNC_TIMEOUT_MS = 8000;
+const timedOut = (e) => Boolean(e && (e.code === 'ETIMEDOUT' || e.killed || e.signal));
+const quietRows = (out) => parseQuietList(out).map((name, i) => ({ name, state: '', version: 0, isDefault: i === 0 }));
 
-/** Distros, synchronously (for environments.getState). Cached 30 s; [] when WSL is not here. */
+/**
+ * Distros, synchronously (for environments.getState). Cached 30 s; [] when WSL is not here.
+ * Hunt 58: two blocking wsl.exe calls of up to 8 s each ran on the main thread on every cache miss, so a hung WSL
+ * froze the app for up to 16 s. Now a stale list is answered at once and refreshed in the background (list()),
+ * and only the very first look (or an explicit fresh one) blocks: one call of at most 4 s, with no second try when
+ * the first one hung.
+ */
 function listSync({ fresh = false } = {}) {
   if (probe && probe.listSync) return probe.listSync();
-  if (!available()) return [];
-  if (!fresh && cache.list && Date.now() - cache.at < 30000) return cache.list;
-  let list = [];
-  try {
-    const out = execFileSync(wslExePath(), ['-l', '-v'], { timeout: 8000, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
-    list = parseVerboseList(out);
-  } catch (_) {
-    try { list = parseQuietList(execFileSync(wslExePath(), ['-l', '-q'], { timeout: 8000, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })).map((name, i) => ({ name, state: '', version: 0, isDefault: i === 0 })); } catch (_) { list = []; }
+  if (!deps.available()) return [];
+  if (!fresh && cache.list) {
+    if (Date.now() - cache.at >= CACHE_MS) list().catch(() => {});
+    return cache.list;
   }
-  cache = { at: Date.now(), list };
-  return list;
+  let rows = [];
+  try {
+    rows = parseVerboseList(deps.execFileSync(wslExePath(), ['-l', '-v'], { timeout: SYNC_TIMEOUT_MS, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }));
+  } catch (e) {
+    if (!timedOut(e)) {
+      try { rows = quietRows(deps.execFileSync(wslExePath(), ['-l', '-q'], { timeout: SYNC_TIMEOUT_MS, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })); } catch (_) { rows = []; }
+    }
+  }
+  cache = { at: Date.now(), list: rows };
+  return rows;
+}
+
+let inflight = null;
+/** Distros without blocking the main thread (one refresh at a time). Resolves the list; [] when WSL is not here. */
+function list({ fresh = false } = {}) {
+  if (probe && probe.listSync) return Promise.resolve(probe.listSync());
+  if (!deps.available()) return Promise.resolve([]);
+  if (!fresh && cache.list && Date.now() - cache.at < CACHE_MS) return Promise.resolve(cache.list);
+  if (inflight) return inflight;
+  const run = (args) => new Promise((resolve, reject) => {
+    try {
+      deps.execFile(wslExePath(), args, { timeout: ASYNC_TIMEOUT_MS, windowsHide: true, encoding: 'buffer' }, (err, stdout) => (err ? reject(err) : resolve(stdout)));
+    } catch (e) { reject(e); }
+  });
+  inflight = run(['-l', '-v']).then(parseVerboseList, (e) => (timedOut(e) ? [] : run(['-l', '-q']).then(quietRows, () => [])))
+    .then((rows) => { cache = { at: Date.now(), list: rows }; return rows; })
+    .finally(() => { inflight = null; });
+  return inflight;
 }
 
 function isAvailable() { return probe && probe.available ? probe.available() : available(); }
@@ -147,7 +182,9 @@ function exePath() { return probe && probe.exePath ? probe.exePath() : wslExePat
 
 /** Run one command in a distro. Resolves { code, stdout, stderr, error }. */
 function runIn(distro, linuxCwd, command, { timeout = 120000, signal } = {}) {
-  if (probe && probe.run) return probe.run(distro, linuxCwd, command, { timeout });
+  if (probe && probe.run) return probe.run(distro, linuxCwd, command, { timeout, signal });
+  // Hunt 58: a signal that was already aborted never fires 'abort' again, so the command used to run to the end.
+  if (signal && signal.aborted) return Promise.resolve({ code: null, stdout: '', stderr: '', error: new Error('aborted') });
   return new Promise((resolve) => {
     let child;
     try { child = spawn(exePath(), commandArgv(distro, linuxCwd, command), { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }); } catch (e) { resolve({ code: null, stdout: '', stderr: '', error: e }); return; }
@@ -158,14 +195,16 @@ function runIn(distro, linuxCwd, command, { timeout = 120000, signal } = {}) {
     const timer = timeout > 0 ? setTimeout(() => { try { child.kill(); } catch (_) {} }, timeout) : null;
     const onAbort = () => { try { child.kill(); } catch (_) {} };
     if (signal) signal.addEventListener('abort', onAbort, { once: true });
-    child.on('error', (e) => { if (timer) clearTimeout(timer); resolve({ code: null, stdout, stderr, error: e }); });
+    child.on('error', (e) => { if (timer) clearTimeout(timer); if (signal) signal.removeEventListener('abort', onAbort); resolve({ code: null, stdout, stderr, error: e }); });
     child.on('close', (code) => { if (timer) clearTimeout(timer); if (signal) signal.removeEventListener('abort', onAbort); resolve({ code, stdout, stderr }); });
   });
 }
 
 function _setProbe(p) { probe = p; cache = { at: 0, list: null }; }
+/** Tests: replace execFileSync / execFile / available, or pass null to put the real ones back. */
+function _setDeps(d) { if (!d) { Object.assign(deps, { execFileSync, execFile, available: () => available() }); } else Object.assign(deps, d); cache = { at: 0, list: null }; inflight = null; }
 
 module.exports = {
   wslExePath, available, decodeWslOutput, parseQuietList, parseVerboseList, defaultDistro,
-  toLinuxPath, toWindowsPath, commandArgv, shellArgv, listSync, isAvailable, exePath, runIn, _setProbe,
+  toLinuxPath, toWindowsPath, commandArgv, shellArgv, listSync, list, isAvailable, exePath, runIn, _setProbe, _setDeps,
 };

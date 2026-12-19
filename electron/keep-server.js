@@ -85,13 +85,24 @@ function finalText(messages) {
   return '';
 }
 
+// Starting the project's own npm script is a shell command the agent did not run: only in a mode where the
+// agent's shell already runs without asking (Auto, Bypass). In Plan, Ask, Accept-edits or read-only, or when
+// the caller says the folder is not trusted (a cloned repo whose hooks/MCP still wait for approval), a reply
+// that merely quotes a localhost URL must never start the repo's scripts. No mode given means not allowed.
+const SHELL_FREE_MODES = new Set(['auto', 'bypass', 'bypassPermissions']);
+function mayStartServer({ mode, trusted } = {}) {
+  if (trusted === false) return false;
+  return SHELL_FREE_MODES.has(String(mode || ''));
+}
+
 /** Fire-and-forget hook for main.js: never throws, never delays the turn. */
-function afterTurn({ cwd, messages, send }) {
-  ensurePromisedServer({ cwd, text: finalText(messages) }).then((r) => {
+function afterTurn({ cwd, messages, send, mode, trusted, ensure = ensurePromisedServer } = {}) {
+  if (!mayStartServer({ mode, trusted })) return;
+  Promise.resolve().then(() => ensure({ cwd, text: finalText(messages) })).then((r) => {
     if (r && r.started && typeof send === 'function') {
       send({ type: 'notice', text: `The server from this answer had stopped when the turn ended, so Akron restarted it on ${r.url} (\`akron-bg logs ${r.name}\`).` });
     }
   }).catch(() => {});
 }
 
-module.exports = { promisedPorts, ensurePromisedServer, finalText, afterTurn, listening };
+module.exports = { promisedPorts, ensurePromisedServer, finalText, afterTurn, listening, mayStartServer };

@@ -73,11 +73,17 @@ function makeRunSubagentBody(env) {
     let def = null;
     const wantSubType = args.subagent_type || args.agent_type || args.type || (priorRun && priorRun.subagentType) || null;
     if (wantSubType) {
+      // Hunt 58: an unknown type fails closed. Falling back to general-purpose (full tools) turned a typo, or a
+      // project agent that was skipped, into a request for a read-only agent that ran with shell and edit tools.
+      let known = [];
       try {
         const agentdefs = require('./agentdefs');
         def = agentdefs.resolve(wantSubType, env.currentCwd);
-        if (!def) def = agentdefs.BUILTIN['general-purpose'];
-      } catch (_) {}
+        if (!def) known = agentdefs.discover(env.currentCwd).map((d) => d && d.name).filter(Boolean);
+      } catch (_) { def = null; }
+      if (!def) {
+        return `Error: there is no sub-agent type "${String(wantSubType).slice(0, 80)}".${known.length ? ` Available types: ${known.slice(0, 40).join(', ')}.` : ''} Use one of those, or leave subagent_type out for a general-purpose agent.`;
+      }
     }
     // Plan item 29: Settings → Sub-agent models, per type: fast / strong / inherit (the chat's own
     // model) / off. `off` makes the type unavailable instead of quietly running it.
@@ -114,6 +120,11 @@ function makeRunSubagentBody(env) {
     let tier = null;
     let role = null;
     let reservedModelKey = '';
+    // Hunt 58: released exactly once on every exit. The outer wrapper runs `cleanups` even when something between
+    // the reservation and the main try throws (promptFor, the worktree setup, an emit), which leaked it before.
+    let reservationReleased = false;
+    const releaseReservation = () => { if (reservationReleased) return; reservationReleased = true; releaseSubagentModel(reservedModelKey); };
+    cleanups.push(releaseReservation);
 
     const busyModels = new Set();
     if (parentProvider && parentProvider.model) busyModels.add(String(parentProvider.model).trim().toLowerCase());
@@ -254,7 +265,6 @@ function makeRunSubagentBody(env) {
       const ad = require('./agentdefs');
       toolAllow = ad.intersectToolAllow(parentAllow, def ? ad.allowedToolSet(def) : null);
     } catch (_) { toolAllow = parentAllow ? new Set() : null; }
-    const defPrompt = def && def.body ? require('./agentdefs').promptFor(def) : null;
     const teamName = args.team_name ? String(args.team_name).trim() : '';
     let liveUnreg = null;
     if (teamName) {
@@ -279,38 +289,41 @@ function makeRunSubagentBody(env) {
         }
       } catch (_) {}
     }
-    // Git worktree isolation (`isolation: 'worktree'`): spawn subagent in an
-    // isolated branch worktree; auto-prune if clean, preserve if modified.
     let subCwd = args.cwd || env.currentCwd;
     let worktreeInfo = null;
-    if (args.isolation === 'worktree' && subCwd) {
-      try {
-        // Asynchronous git (a hung git must not freeze the app), a prepared spare
-        // worktree when one is ready (worktree-pool.js), and a lane: linked
-        // dependencies, a private .env and database, its own port (lanes.js).
-        const lanes = require('./lanes');
-        const gitRoot = String(await lanes.gitRun(['rev-parse', '--show-toplevel'], { cwd: subCwd, encoding: 'utf8', timeout: 30000 })).trim();
-        const baseHead = String(await lanes.gitRun(['rev-parse', 'HEAD'], { cwd: gitRoot, encoding: 'utf8', timeout: 30000 })).trim();
-        const slug = name.replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 32) || 'sub';
-        const wtBranch = require('./branch-prefix').withBranchPrefix(`wt-${slug}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`, require('./branch-prefix').readPrefix(gitRoot));
-        const taken = await require('./worktree-pool').take({ gitRoot, branch: wtBranch, base: baseHead, dir: path.join(os.tmpdir(), `akron-${wtBranch.replace(/[\\/]+/g, '-')}`) });
-        const wtDir = taken.dir;
-        const relSub = path.relative(gitRoot, subCwd);
-        subCwd = relSub && !relSub.startsWith('..') ? path.join(wtDir, relSub) : wtDir;
-        worktreeInfo = { gitRoot, wtDir, wtBranch, baseHead, reused: taken.reused };
-        try { worktreeInfo.lane = await lanes.prepareLane({ gitRoot, wtDir, index: lanes.nextLaneId(), runHooks: require('./git').runWorktreeHooks }); } catch (_) { worktreeInfo.lane = null; }
-        env.emit({ type: 'notice', text: `${name}: own worktree${taken.reused ? ' (prepared in advance)' : ''}${worktreeInfo.lane && worktreeInfo.lane.port ? `, port ${worktreeInfo.lane.port}` : ''}.` });
-      } catch (_) { worktreeInfo = null; }
-    }
-    // Per-role parallelism cap (pool `maxConcurrent`): the N+1th coder waits
-    // for a slot instead of piling onto rate-limited free tiers.
-    const roleCap = role && env.orch ? router.roleLimit(env.orch, role) : 0;
     let releaseRole = null;
-    subagentControllers.set(name, { controller: ac, agentId, status: roleCap ? 'queued' : 'running', started: startedAt, model: subProvider && subProvider.model, tier, role, subagentType: def && def.name });
-    env.emit({ type: 'subagent', id: name, agentId, name, status: 'started', role: 'worker', jobRole: role, model: subProvider ? subProvider.model : null, tier, subagentType: def && def.name });
     let failed = null;
     const subToolsRun = [];
+    // Hunt 58: everything that can throw after the model reservation (the definition's prompt, the worktree,
+    // the start event) runs inside this try, so its finally releases the worktree and the reservation.
     try {
+      const defPrompt = def && def.body ? require('./agentdefs').promptFor(def) : null;
+      // Git worktree isolation (`isolation: 'worktree'`): spawn subagent in an
+      // isolated branch worktree; auto-prune if clean, preserve if modified.
+      if (args.isolation === 'worktree' && subCwd) {
+        try {
+          // Asynchronous git (a hung git must not freeze the app), a prepared spare
+          // worktree when one is ready (worktree-pool.js), and a lane: linked
+          // dependencies, a private .env and database, its own port (lanes.js).
+          const lanes = require('./lanes');
+          const gitRoot = String(await lanes.gitRun(['rev-parse', '--show-toplevel'], { cwd: subCwd, encoding: 'utf8', timeout: 30000 })).trim();
+          const baseHead = String(await lanes.gitRun(['rev-parse', 'HEAD'], { cwd: gitRoot, encoding: 'utf8', timeout: 30000 })).trim();
+          const slug = name.replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 32) || 'sub';
+          const wtBranch = require('./branch-prefix').withBranchPrefix(`wt-${slug}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`, require('./branch-prefix').readPrefix(gitRoot));
+          const taken = await require('./worktree-pool').take({ gitRoot, branch: wtBranch, base: baseHead, dir: path.join(os.tmpdir(), `akron-${wtBranch.replace(/[\\/]+/g, '-')}`) });
+          const wtDir = taken.dir;
+          const relSub = path.relative(gitRoot, subCwd);
+          subCwd = relSub && !relSub.startsWith('..') ? path.join(wtDir, relSub) : wtDir;
+          worktreeInfo = { gitRoot, wtDir, wtBranch, baseHead, reused: taken.reused };
+          try { worktreeInfo.lane = await lanes.prepareLane({ gitRoot, wtDir, index: lanes.nextLaneId(), runHooks: require('./git').runWorktreeHooks }); } catch (_) { worktreeInfo.lane = null; }
+          try { env.emit({ type: 'notice', text: `${name}: own worktree${taken.reused ? ' (prepared in advance)' : ''}${worktreeInfo.lane && worktreeInfo.lane.port ? `, port ${worktreeInfo.lane.port}` : ''}.` }); } catch (_) {}
+        } catch (_) {} // worktreeInfo is set only once the worktree exists, so the finally below always removes it
+      }
+      // Per-role parallelism cap (pool `maxConcurrent`): the N+1th coder waits
+      // for a slot instead of piling onto rate-limited free tiers.
+      const roleCap = role && env.orch ? router.roleLimit(env.orch, role) : 0;
+      subagentControllers.set(name, { controller: ac, agentId, status: roleCap ? 'queued' : 'running', started: startedAt, model: subProvider && subProvider.model, tier, role, subagentType: def && def.name });
+      env.emit({ type: 'subagent', id: name, agentId, name, status: 'started', role: 'worker', jobRole: role, model: subProvider ? subProvider.model : null, tier, subagentType: def && def.name });
       if (roleCap) {
         releaseRole = await gate.acquire({ gateKey: 'role|' + role, maxConcurrent: roleCap }, ac.signal);
         const rec = subagentControllers.get(name);
@@ -484,7 +497,7 @@ function makeRunSubagentBody(env) {
         try { require('./tasks').setMemberStatus(teamName, name, failed ? 'stopped' : 'idle'); } catch (_) {}
       }
       if (releaseRole) releaseRole();
-      releaseSubagentModel(reservedModelKey);
+      releaseReservation();
       subagentControllers.delete(name);
       env.emit({ type: 'subagent', id: name, agentId, name, status: failed || 'done', role: 'worker', jobRole: role, model: subProvider ? subProvider.model : null, tier, toolCount: subToolsRun.length, durationMs: Date.now() - startedAt });
       // A child that failed or was stopped never reaches its final-answer point: tell the hook, fire and forget.

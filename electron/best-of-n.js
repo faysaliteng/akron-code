@@ -99,6 +99,19 @@ function projectCheck(dir) {
   return null;
 }
 
+function checkEnv() {
+  return { ...require('./mcp-env').minimalEnv(process.env), CI: '1', FORCE_COLOR: '0' };
+}
+
+/** Kill a check and everything it started: the process group on POSIX, the tree on Windows. */
+function killGroup(child) {
+  if (!child) return;
+  const pid = child.pid;
+  if (!IS_WIN && pid) { try { process.kill(-pid, 'SIGKILL'); return; } catch (_) {} }
+  try { require('./lifecycle').killTree(child, { signal: 'SIGKILL' }); return; } catch (_) {}
+  try { child.kill('SIGKILL'); } catch (_) {}
+}
+
 /** Run the project's tests in one candidate's worktree; the result is evidence for the judge. */
 function runCheck(c, check, { timeoutMs = CHECK_TIMEOUT_MS, spawnImpl = spawn } = {}) {
   return new Promise((resolve) => {
@@ -121,11 +134,14 @@ function runCheck(c, check, { timeoutMs = CHECK_TIMEOUT_MS, spawnImpl = spawn } 
       resolve({ label: check.label, ok: code === 0 && !timedOut, code, timedOut, ms: Date.now() - started, tail });
     };
     let child;
-    try { child = spawnImpl(check.cmd, check.args, { cwd: c.path, env: { ...process.env, CI: '1', FORCE_COLOR: '0' }, windowsHide: true, shell: IS_WIN && /\.cmd$/i.test(check.cmd) }); } catch (e) { out = String((e && e.message) || e); return finish(-1); }
+    // Hunt 58: the test script is model-written code, so it gets the small allowlisted env (PATH, HOME, locale,
+    // proxy…), never the app's API keys and tokens, and runs as its own process group so the timeout kills
+    // npm's grandchildren too, not just npm.
+    try { child = spawnImpl(check.cmd, check.args, { cwd: c.path, env: checkEnv(), windowsHide: true, detached: !IS_WIN, shell: IS_WIN && /\.cmd$/i.test(check.cmd) }); } catch (e) { out = String((e && e.message) || e); return finish(-1); }
     const add = (d) => { out += d.toString(); if (out.length > 200000) out = out.slice(-100000); };
     if (child.stdout) child.stdout.on('data', add);
     if (child.stderr) child.stderr.on('data', add);
-    const timer = setTimeout(() => { try { child.kill('SIGKILL'); } catch (_) {} finish(-1, true); }, timeoutMs);
+    const timer = setTimeout(() => { killGroup(child); finish(-1, true); }, timeoutMs);
     if (timer.unref) timer.unref();
     child.on('error', (e) => { clearTimeout(timer); out += String((e && e.message) || e); finish(-1); });
     child.on('close', (code) => { clearTimeout(timer); finish(code == null ? -1 : code); });
@@ -302,6 +318,15 @@ async function applyCandidate(which, { base = {}, swarmModule = null, rec = null
   if (!c.branch) return { ok: false, preset: 'best-of-n', text: `Candidate ${c.id} made no changes; nothing to apply.` };
   if (r.applied) return { ok: false, preset: 'best-of-n', text: `Candidate ${r.applied} was already applied from this run.` };
   const recon = await sw.reconcileWorkerWorktrees([{ name: `candidate ${c.id}`, result: '', worktree: { branch: c.branch, path: c.path, gitRoot: c.gitRoot } }], base.cwd || r.cwd || c.gitRoot, base.emit, { autoCommit: false });
+  const merged = recon && recon.merged && recon.merged[0];
+  const conflict = recon && recon.conflicts && recon.conflicts[0];
+  // Hunt 58: nothing landed (a conflict, or no changes) — the run stays open and every other candidate's
+  // worktree stays, so the user can retry or pick another candidate.
+  if (!merged) {
+    const why = conflict ? `Candidate ${c.id} conflicts with the folder's current changes in ${(conflict.files || []).join(', ')}; its work stays on branch ${c.branch}.`
+      : `Candidate ${c.id} had no changes against the current HEAD.`;
+    return { ok: false, preset: 'best-of-n', text: `${why} Nothing was applied; the other candidates are untouched, so you can apply another one.` };
+  }
   const kept = [];
   for (const o of r.candidates) {
     if (o === c || !o.path) continue;
@@ -311,13 +336,9 @@ async function applyCandidate(which, { base = {}, swarmModule = null, rec = null
   }
   r.applied = c.id;
   remember(r);
-  const merged = recon.merged && recon.merged[0];
-  const conflict = recon.conflicts && recon.conflicts[0];
-  const text = merged
-    ? `Applied candidate ${c.id} (${c.model}): ${merged.files.length} file${merged.files.length === 1 ? '' : 's'} changed in the folder, not committed (${merged.files.slice(0, 12).join(', ')}).`
-    : conflict ? `Candidate ${c.id} conflicts with the folder's current changes in ${(conflict.files || []).join(', ')}; its work stays on branch ${c.branch}.`
-      : `Candidate ${c.id} had no changes against the current HEAD.`;
-  return { ok: Boolean(merged), preset: 'best-of-n', text: text + (kept.length ? ` The other candidates' worktrees are removed; their work stays on branches (${kept.join('; ')}).` : '') };
+  const files = Array.isArray(merged.files) ? merged.files : [];
+  const text = `Applied candidate ${c.id} (${c.model}): ${files.length} file${files.length === 1 ? '' : 's'} changed in the folder, not committed (${files.slice(0, 12).join(', ')}).`;
+  return { ok: true, preset: 'best-of-n', text: text + (kept.length ? ` The other candidates' worktrees are removed; their work stays on branches (${kept.join('; ')}).` : '') };
 }
 
-module.exports = { runBestOfN, applyCandidate, pickCandidates, pickJudge, judgePrompt, parseVerdict, candidateDiff, summary, lastRun, projectCheck, runCheck, checkLine, MAX_CANDIDATES, _runs: runs };
+module.exports = { runBestOfN, applyCandidate, pickCandidates, pickJudge, judgePrompt, parseVerdict, candidateDiff, summary, lastRun, projectCheck, runCheck, checkLine, checkEnv, MAX_CANDIDATES, _runs: runs };

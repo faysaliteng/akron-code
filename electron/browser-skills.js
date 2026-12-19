@@ -49,12 +49,13 @@ function serializeBrowserSkill(skill) {
 
 function parseBrowserSkill(raw, filePath = '') {
   const text = String(raw || '');
-  const fm = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(text);
+  // Hunt 58: a file saved with CRLF line ends (or a BOM) lost its name and description here.
+  const fm = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)([\s\S]*)$/.exec(text);
   const meta = {};
   let body = text;
   if (fm) {
     body = fm[2];
-    for (const line of fm[1].split('\n')) {
+    for (const line of fm[1].split(/\r?\n/)) {
       const m = /^([a-zA-Z0-9_]+):\s*(.*)$/.exec(line.trim());
       if (!m) continue;
       try { meta[m[1]] = JSON.parse(m[2]); } catch (_) { meta[m[1]] = m[2]; }
@@ -207,6 +208,10 @@ async function replaySkill(skill, driver, opts = {}) {
     await driver.navigate(skill.startUrl);
   }
 
+  // Hunt 58: heals of earlier steps are kept even when a later step fails or the driver throws.
+  let finished = false;
+  let saveError = null;
+  try {
   for (let i = 0; i < skill.steps.length; i++) {
     const step = skill.steps[i] || {};
     const action = String(step.action || '').toLowerCase();
@@ -238,7 +243,15 @@ async function replaySkill(skill, driver, opts = {}) {
       const snap = await driver.snapshot();
       let match = healStepTarget(step, (snap && snap.refs) || []);
       // A step that types text never moves to a page-chosen element by fuzzy name match: it fails instead.
-      if (match && (action === 'type' || action === 'fill') && /fuzzy/i.test(match.reason)) match = null;
+      // Hunt 58: nor does a click or select unless the accessible name is the same word for word (a
+      // "Place order" click healed onto "Place order later"). Only hover may heal on a partial match.
+      if (match && /fuzzy/i.test(match.reason) && action !== 'hover') {
+        const norm = (x) => String(x || '').toLowerCase().replace(/\s+/g, ' ').trim();
+        const fp = step.fingerprint || {};
+        const want = norm(fp.name || fp.text);
+        const got = norm(match.candidate && (match.candidate.name || match.candidate.text));
+        if (action === 'type' || action === 'fill' || !want || want !== got) match = null;
+      }
       if (match) {
         const retry = await execTarget(match.newSelector);
         if (retry && retry.found !== false && retry.ok !== false) {
@@ -265,10 +278,14 @@ async function replaySkill(skill, driver, opts = {}) {
     }
   }
 
-  if (mutated && persistHeals && skill.name) {
-    skill.healedCount = (Number(skill.healedCount) || 0) + healedCount;
-    saveSkill(skill, dir);
+  finished = true;
+  } finally {
+    if (mutated && persistHeals && skill.name) {
+      skill.healedCount = (Number(skill.healedCount) || 0) + healedCount;
+      try { saveSkill(skill, dir); } catch (e) { saveError = e; }
+    }
   }
+  if (finished && saveError) throw saveError;
 
   return {
     ok: true,

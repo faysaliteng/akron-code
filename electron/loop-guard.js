@@ -185,7 +185,12 @@ function createLoopGuard({ circuitBreakerThreshold = 8, windowSize = 24, windowB
  * Non-blocking read for named pipes (FIFOs) so attempting to Read an idle FIFO
  * never blocks Electron's thread indefinitely.
  */
-function readFifoNonBlocking(filePath, { timeoutMs = 20000, maxBytes = 256 * 1024 } = {}) {
+// Hunt 58: this used a ReadStream on the fd (autoClose) and then closed the fd again by hand; when another
+// open reused the number in between, an unrelated descriptor was closed. And a non-blocking read answers
+// EAGAIN at once when a writer is there but has not written yet, so the time cap never applied. Now the fd
+// is read by hand and closed in exactly one place, and EAGAIN with nothing read yet waits and tries again
+// until the cap.
+function readFifoNonBlocking(filePath, { timeoutMs = 20000, maxBytes = 256 * 1024, pollMs = 50 } = {}) {
   return new Promise((resolve) => {
     const flags = fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK || 0);
     let fd = null;
@@ -198,66 +203,44 @@ function readFifoNonBlocking(filePath, { timeoutMs = 20000, maxBytes = 256 * 102
       return resolve({ ok: false, error: `Error opening FIFO ${filePath}: ${err && err.message ? err.message : String(err)}` });
     }
 
-    let settled = false;
-    let total = 0;
+    const cap = Math.max(10, Number(timeoutMs) || 20000);
+    const deadline = Date.now() + cap;
     const chunks = [];
-    const stream = fs.createReadStream(filePath, { fd, autoClose: true, highWaterMark: 16384 });
-    const cleanup = () => {
-      try { stream.destroy(); } catch (_) {}
-      try { if (fd != null) fs.closeSync(fd); } catch (_) {}
+    let total = 0;
+    const finish = (r) => {
+      const f = fd;
       fd = null;
+      if (f != null) { try { fs.closeSync(f); } catch (_) {} } // the only close
+      resolve(r);
     };
-    const timer = setTimeout(() => {
-      if (settled) return;
-      settled = true;
-      cleanup();
-      const partial = Buffer.concat(chunks).toString('utf8');
-      resolve({
-        ok: false,
-        timedOut: true,
-        error: `Error: timed out after ${Math.round(timeoutMs / 1000)}s reading FIFO/named pipe ${filePath}${partial ? ` (partial ${total} bytes read)` : ''}.`,
+    const text = () => Buffer.concat(chunks).toString('utf8');
+    const buf = Buffer.alloc(16384);
+    const step = () => {
+      fs.read(fd, buf, 0, buf.length, null, (err, n) => {
+        if (err) {
+          if (err.code === 'EAGAIN' || err.code === 'EWOULDBLOCK') {
+            if (total > 0) return finish({ ok: true, truncated: false, content: text() }); // what the writer sent so far
+            if (Date.now() >= deadline) {
+              return finish({ ok: false, timedOut: true, error: `Error: timed out after ${Math.round(cap / 1000)}s reading FIFO/named pipe ${filePath}.` });
+            }
+            setTimeout(step, Math.min(pollMs, Math.max(1, deadline - Date.now())));
+            return undefined;
+          }
+          return finish({ ok: false, error: `Error reading FIFO ${filePath}: ${err && err.message ? err.message : String(err)}` });
+        }
+        if (!n) {
+          return finish(total === 0
+            ? { ok: false, error: `Error: ${filePath} is a FIFO/named pipe with no active writer (EOF).` }
+            : { ok: true, truncated: false, content: text() });
+        }
+        chunks.push(Buffer.from(buf.subarray(0, n)));
+        total += n;
+        if (total >= maxBytes) return finish({ ok: true, truncated: true, content: Buffer.concat(chunks).subarray(0, maxBytes).toString('utf8') });
+        step();
+        return undefined;
       });
-    }, Math.max(10, Number(timeoutMs) || 20000));
-    if (timer && typeof timer.unref === 'function') timer.unref();
-
-    stream.on('data', (chunk) => {
-      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
-      chunks.push(buf);
-      total += buf.length;
-      if (total >= maxBytes && !settled) {
-        settled = true;
-        clearTimeout(timer);
-        cleanup();
-        resolve({
-          ok: true,
-          truncated: true,
-          content: Buffer.concat(chunks).subarray(0, maxBytes).toString('utf8'),
-        });
-      }
-    });
-    stream.on('end', () => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      fd = null;
-      if (total === 0) {
-        return resolve({ ok: false, error: `Error: ${filePath} is a FIFO/named pipe with no active writer (EOF).` });
-      }
-      resolve({ ok: true, truncated: false, content: Buffer.concat(chunks).toString('utf8') });
-    });
-    stream.on('error', (err) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      cleanup();
-      if (err && (err.code === 'EAGAIN' || err.code === 'EWOULDBLOCK')) {
-        const partial = Buffer.concat(chunks).toString('utf8');
-        return resolve(partial
-          ? { ok: true, truncated: false, content: partial }
-          : { ok: false, error: `Error: FIFO/named pipe ${filePath} has no data ready (EAGAIN).` });
-      }
-      resolve({ ok: false, error: `Error reading FIFO ${filePath}: ${err && err.message ? err.message : String(err)}` });
-    });
+    };
+    step();
   });
 }
 

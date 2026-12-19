@@ -279,23 +279,61 @@ function collectSourceFilesRecursive(dir, limit = 250, { skipJson = false } = {}
   return out;
 }
 
+/**
+ * How to start npm/npx here. On Windows they are .cmd batch files, which Node (since the 2024 security fix) refuses
+ * to spawn without a shell (spawn EINVAL), so every check failed there (hunt 58). Only fixed argument words go
+ * through the shell; anything else is refused rather than quoted.
+ */
+function shadowExecSpec(file, args, platform = process.platform) {
+  const list = Array.isArray(args) ? args.map(String) : [];
+  if (platform === 'win32' && /\.(?:cmd|bat)$/i.test(String(file))) {
+    if (!list.every((a) => /^[\w:.-]+$/.test(a))) return null;
+    return { file: String(file), args: list, shell: true };
+  }
+  return { file: String(file), args: list, shell: false };
+}
+
 function execAsync(file, args, cwd, timeoutMs = 30000) {
   return new Promise((resolve) => {
-    const child = execFile(file, args, {
-      cwd,
-      timeout: timeoutMs,
-      maxBuffer: 256 * 1024,
-      windowsHide: true,
-    }, (err, stdout, stderr) => {
-      resolve({
-        ok: !err,
-        code: err && typeof err.code === 'number' ? err.code : (err ? 1 : 0),
-        output: [stdout, stderr].filter(Boolean).join('\n').trim(),
+    const spec = shadowExecSpec(file, args);
+    if (!spec) { resolve({ ok: false, code: 1, output: 'refused: unsupported argument for a Windows batch command' }); return; }
+    let child = null;
+    try {
+      child = execFile(spec.file, spec.args, {
+        cwd,
+        timeout: timeoutMs,
+        maxBuffer: 256 * 1024,
+        windowsHide: true,
+        shell: spec.shell,
+      }, (err, stdout, stderr) => {
+        resolve({
+          ok: !err,
+          code: err && typeof err.code === 'number' ? err.code : (err ? 1 : 0),
+          output: [stdout, stderr].filter(Boolean).join('\n').trim(),
+        });
       });
-    });
+    } catch (e) {
+      resolve({ ok: false, code: 1, output: `failed to spawn ${spec.file}: ${(e && e.message) || e}` });
+      return;
+    }
     if (!child) resolve({ ok: false, code: 1, output: 'failed to spawn command' });
   });
 }
+
+/**
+ * A folder's own package.json scripts (`npm run typecheck`, `npm run lint`) and its node_modules TypeScript run
+ * arbitrary commands from that folder. The automatic check after an agent edit runs them only for a folder the user
+ * trusted on the project-trust card (any approval for it: tool servers, hooks, permission rules, dev container,
+ * its language tools or its worktree scripts, which hash these same scripts); otherwise only the built-in syntax
+ * scan runs (hunt 58: a cloned repo's `lint` script ran on the first agent edit).
+ */
+function projectScriptsTrusted(dir) {
+  try {
+    const pt = require('../project-trust');
+    return Boolean(pt.isFolderTrusted(dir) || pt.isLspApproved(dir) || pt.areWorktreeScriptsApproved(dir));
+  } catch (_) { return false; }
+}
+const UNTRUSTED_SCRIPTS_NOTE = "Skipped this folder's own typecheck/lint scripts: it is not a trusted folder yet (approve it on the project-trust card to run them). Only the built-in syntax scan ran.";
 
 function isTempScratchRoot(dir) {
   const norm = path.resolve(String(dir || ''));
@@ -303,7 +341,7 @@ function isTempScratchRoot(dir) {
   return norm === '/tmp' || norm === '/private/tmp' || norm === osTmp;
 }
 
-async function runShadowCheck(cwd, { timeoutMs = 30000, path: targetPath, files: targetFiles } = {}) {
+async function runShadowCheck(cwd, { timeoutMs = 30000, path: targetPath, files: targetFiles, trustProjectScripts } = {}) {
   let dir = cwd ? path.resolve(cwd) : process.cwd();
   const explicitFiles = [];
   const resolveAgainstDir = (p) => (path.isAbsolute(p) ? path.resolve(p) : path.resolve(dir, p));
@@ -367,8 +405,16 @@ async function runShadowCheck(cwd, { timeoutMs = 30000, path: targetPath, files:
   const npmBin = process.platform === 'win32' ? 'npm.cmd' : 'npm';
   const npxBin = process.platform === 'win32' ? 'npx.cmd' : 'npx';
   let hasTypecheck = false;
+  let skippedScripts = false;
+  const hasProjectChecks = (() => {
+    if (!fs.existsSync(pkgPath)) return false;
+    if (fs.existsSync(path.join(dir, 'tsconfig.json'))) return true;
+    try { const sc = (JSON.parse(fs.readFileSync(pkgPath, 'utf8')) || {}).scripts || {}; return Boolean(sc.typecheck || sc.lint); } catch (_) { return false; }
+  })();
+  const scriptsAllowed = trustProjectScripts === true || (trustProjectScripts !== false && hasProjectChecks && projectScriptsTrusted(dir));
+  if (hasProjectChecks && !scriptsAllowed) skippedScripts = true;
 
-  if (fs.existsSync(pkgPath)) {
+  if (scriptsAllowed && fs.existsSync(pkgPath)) {
     let pkg = {};
     try { pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8')); } catch (_) {}
     const scripts = (pkg && pkg.scripts) || {};
@@ -408,10 +454,12 @@ async function runShadowCheck(cwd, { timeoutMs = 30000, path: targetPath, files:
 
   const failed = checks.filter((c) => !c.res.ok);
   const summaryLines = checks.map((c) => `${c.res.ok ? 'PASS' : 'FAIL'} [${c.name}]${c.res.output ? '\n' + c.res.output.slice(0, 1200) : ''}`);
+  if (skippedScripts) summaryLines.push(`NOTE ${UNTRUSTED_SCRIPTS_NOTE}`);
   return {
     ok: failed.length === 0,
     checks: checks.map((c) => ({ name: c.name, ok: c.res.ok, code: c.res.code, output: c.res.output })),
     summary: summaryLines.join('\n\n'),
+    ...(skippedScripts ? { skippedProjectScripts: true } : {}),
   };
 }
 
@@ -440,5 +488,7 @@ module.exports = {
   checkStaleRead,
   collectPostEditDiagnostics,
   runShadowCheck,
+  shadowExecSpec,
+  projectScriptsTrusted,
   withFileLock,
 };

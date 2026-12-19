@@ -239,7 +239,10 @@ function refreshCliUsage({ record, changed = null, now = Date.now(), force = fal
   const exec = run || runCli;
   const find = which || ((b) => require('./cli-runner').whichOnPath(b));
   const was = `${cliState.grok} ${cliState.gh}`;
-  cliState.running = (async () => {
+  // Hunt 58: `running` is cleared on the returned promise, after it is stored. With neither grok nor gh on
+  // PATH the body never awaits, so an inner `finally` ran BEFORE the assignment and left a settled promise in
+  // `running` for good, which blocked every later refresh (force too) until a restart.
+  const job = (async () => {
     let n = 0;
     try {
       const grok = askGrok ? find('grok') : '';
@@ -269,11 +272,13 @@ function refreshCliUsage({ record, changed = null, now = Date.now(), force = fal
       }
       return n;
     } catch (_) { return n; } finally {
-      cliState.running = null; saveCli();
+      saveCli();
       if (changed && `${cliState.grok} ${cliState.gh}` !== was) { try { changed(); } catch (_) {} } // 84 F12
     }
   })();
-  return cliState.running;
+  cliState.running = job;
+  job.then(() => { if (cliState.running === job) cliState.running = null; }, () => { if (cliState.running === job) cliState.running = null; });
+  return job;
 }
 
 // ---------- the keyed providers, asked every 10 minutes ----------
@@ -290,7 +295,7 @@ function refreshKeyed({ keys, record, now = Date.now(), force = false, fetchImpl
   const gap = state.failures ? AFTER_FAIL_MS : EVERY_MS;
   if (!force && now - state.readAt < gap) return null;
   state.readAt = now;
-  state.running = (async () => {
+  const job = (async () => {
     let ok = 0; let tried = 0;
     try {
       const list = (await keys()) || [];
@@ -309,9 +314,12 @@ function refreshKeyed({ keys, record, now = Date.now(), force = false, fetchImpl
       }
       state.failures = tried && !ok ? state.failures + 1 : 0;
       return ok;
-    } catch (_) { state.failures += 1; return 0; } finally { state.running = null; }
+    } catch (_) { state.failures += 1; return 0; }
   })();
-  return state.running;
+  // Cleared after it is stored (the refreshCliUsage bug, hunt 58), so a body that never awaits cannot wedge it.
+  state.running = job;
+  job.then(() => { if (state.running === job) state.running = null; }, () => { if (state.running === job) state.running = null; });
+  return job;
 }
 
 // ---------- every other provider: where its limits are ----------

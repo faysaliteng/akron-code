@@ -11,7 +11,7 @@ const fs = require('fs');
 const path = require('path');
 const net = require('net');
 const os = require('os');
-const { spawn, execFileSync } = require('child_process');
+const { spawn, execFile, execFileSync } = require('child_process');
 
 const CANDIDATES = [
   { port: 5173, framework: 'Vite' },
@@ -211,6 +211,19 @@ function listenersByOwner() {
   } catch (e) {
     if (e && typeof e.stdout === 'string' && e.stdout) out = e.stdout; else return null;
   }
+  const byPid = parseLsofListen(out);
+  if (!byPid.ports.size) return [];
+  let cwdOut = '';
+  try {
+    cwdOut = execFileSync('lsof', ['-a', '-p', [...byPid.ports.keys()].join(','), '-d', 'cwd', '-Fpn'], { encoding: 'utf8', timeout: 2000, stdio: ['ignore', 'pipe', 'ignore'] });
+  } catch (e) {
+    if (e && typeof e.stdout === 'string' && e.stdout) cwdOut = e.stdout; else return null;
+  }
+  return lsofRows(byPid, cwdOut);
+}
+
+/** `lsof -Fpcn` listeners -> { ports: Map(pid -> Set(port)), cmdOf: Map(pid -> command) }. */
+function parseLsofListen(out) {
   const byPid = new Map(); // pid -> Set(ports)
   const cmdOf = new Map();
   let pid = 0;
@@ -222,22 +235,55 @@ function listenersByOwner() {
       if (m) { if (!byPid.has(pid)) byPid.set(pid, new Set()); byPid.get(pid).add(Number(m[1])); }
     }
   }
-  if (!byPid.size) return [];
-  let cwdOut = '';
-  try {
-    cwdOut = execFileSync('lsof', ['-a', '-p', [...byPid.keys()].join(','), '-d', 'cwd', '-Fpn'], { encoding: 'utf8', timeout: 2000, stdio: ['ignore', 'pipe', 'ignore'] });
-  } catch (e) {
-    if (e && typeof e.stdout === 'string' && e.stdout) cwdOut = e.stdout; else return null;
-  }
+  return { ports: byPid, cmdOf };
+}
+
+/** Listener rows from parseLsofListen plus the `lsof -d cwd -Fpn` answer. */
+function lsofRows(parsed, cwdOut) {
   const cwdOf = new Map();
-  pid = 0;
-  for (const line of cwdOut.split('\n')) {
+  let pid = 0;
+  for (const line of String(cwdOut || '').split('\n')) {
     if (line[0] === 'p') pid = Number(line.slice(1)) || 0;
     else if (line[0] === 'n' && pid) cwdOf.set(pid, line.slice(1));
   }
   const rows = [];
-  for (const [p, ports] of byPid) for (const port of ports) rows.push({ pid: p, port, cwd: cwdOf.get(p) || '', command: cmdOf.get(p) || '' });
+  for (const [p, ports] of parsed.ports) for (const port of ports) rows.push({ pid: p, port, cwd: cwdOf.get(p) || '', command: parsed.cmdOf.get(p) || '' });
   return rows;
+}
+
+/** execFile -> stdout text, or null when it failed with no output (lsof exits 1 with a partial answer). */
+function execText(cmd, args, timeout) {
+  return new Promise((resolve) => {
+    try {
+      execFile(cmd, args, { encoding: 'utf8', timeout, windowsHide: true, maxBuffer: 8 * 1024 * 1024 }, (err, stdout) => {
+        const out = typeof stdout === 'string' ? stdout : '';
+        resolve(err ? (out ? out : null) : out);
+      });
+    } catch (_) { resolve(null); }
+  });
+}
+
+// Hunt 58 (d7): detect() ran listenersByOwner() (two `lsof` calls of up to 2 s each, netstat + PowerShell on Windows)
+// with execFileSync on the main thread, and start() calls detect() every 500 ms for 25 s: each call froze the window.
+// detect() now asks asynchronously, and one answer is shared for OWNER_CACHE_MS (parallel callers wait on the same one).
+const OWNER_CACHE_MS = 2000;
+let ownerCache = { at: 0, promise: null };
+async function listenersByOwnerAsync({ fresh = false } = {}) {
+  const now = Date.now();
+  if (!fresh && ownerCache.promise && now - ownerCache.at < OWNER_CACHE_MS) return ownerCache.promise;
+  const exec = deps.execText;
+  const promise = (async () => {
+    if (process.platform === 'win32') return windowsListeners(exec);
+    const out = await exec('lsof', ['-nP', '-iTCP', '-sTCP:LISTEN', '-Fpcn'], 2000);
+    if (out == null) return null;
+    const parsed = parseLsofListen(out);
+    if (!parsed.ports.size) return [];
+    const cwdOut = await exec('lsof', ['-a', '-p', [...parsed.ports.keys()].join(','), '-d', 'cwd', '-Fpn'], 2000);
+    if (cwdOut == null) return null;
+    return lsofRows(parsed, cwdOut);
+  })().catch(() => null);
+  ownerCache = { at: now, promise };
+  return promise;
 }
 
 // Agent CLIs (and Akron itself) also run inside the project folder and may hold
@@ -266,7 +312,7 @@ function insideProject(procCwd, projectCwd) {
 async function detect(cwd) {
   const pkg = readPackage(cwd);
   const script = pickScript(pkg);
-  const owners = cwd ? listenersByOwner() : null;
+  const owners = cwd ? await listenersByOwnerAsync() : null;
   let port = null;
   if (owners) {
     // 1. A server started from this project, on whatever port it chose.
@@ -327,32 +373,42 @@ async function previewTarget(absFile) {
 // One dev server per folder per app run; a second click reuses the live one.
 const started = new Map();
 
-// Test seam: the spawn function and platform can be replaced.
-const deps = { spawn, platform: () => process.platform };
+// Test seam: the spawn function, platform and command runner can be replaced.
+const deps = { spawn, platform: () => process.platform, execText };
 
-/** How to launch `npm run <script>`: Windows has only npm.cmd, which needs a shell (the script name is validated). */
+/** How to launch `npm run <script>`: Windows has only npm.cmd, which needs a shell (the script name is validated).
+ *  Hunt 58 (d8): on every platform a name that starts with "-" is refused: `npm run --script-shell=…` is an npm option. */
 function npmCommand(script, platform) {
+  const s = String(script == null ? '' : script);
+  if (!s || s.startsWith('-') || /[\0\r\n]/.test(s)) return null;
   if (platform === 'win32') {
-    if (!/^[\w:.-]+$/.test(script)) return null;
-    return { cmd: 'npm.cmd', args: ['run', script], shell: true };
+    if (!/^[\w:.-]+$/.test(s)) return null;
+    return { cmd: 'npm.cmd', args: ['run', s], shell: true };
   }
-  return { cmd: 'npm', args: ['run', script], shell: false };
+  return { cmd: 'npm', args: ['run', s], shell: false };
 }
 
 async function start(cwd, scriptName) {
   const pkg = readPackage(cwd);
   const script = scriptName || pickScript(pkg);
   if (!cwd || !script) return { ok: false, error: 'No dev script in package.json for this folder.' };
-  const before = await detect(cwd);
-  if (before.running) return { ok: true, already: true, url: before.url, port: before.port };
-  const key = cwd + '::' + script;
-  if (started.has(key)) return { ok: true, already: true, url: null, port: null };
+  // Hunt 58 (d8): only a script this folder's package.json really has (a renderer-supplied name ran anything npm accepts).
+  if (!pkg || !pkg.scripts || typeof pkg.scripts[script] !== 'string') return { ok: false, error: 'package.json has no script named ' + String(script).slice(0, 60) + '.' };
   const launch = npmCommand(script, deps.platform());
   if (!launch) return { ok: false, error: 'Unsupported script name for npm: ' + String(script).slice(0, 60) };
+  const key = cwd + '::' + script;
+  // Hunt 58 (d6): the key is taken BEFORE the first await. It used to be set only after detect() and spawn, so a
+  // double click passed the check twice and started two `npm run dev` (the second died on the port).
+  if (started.has(key)) return { ok: true, already: true, url: null, port: null };
+  started.set(key, 0);
+  let before;
+  try { before = await detect(cwd); } catch (_) { before = { running: false }; }
+  if (before.running) { started.delete(key); return { ok: true, already: true, url: before.url, port: before.port }; }
   let child;
   try {
     child = deps.spawn(launch.cmd, launch.args, { cwd, detached: true, stdio: 'ignore', shell: launch.shell, windowsHide: true });
   } catch (e) {
+    started.delete(key);
     return { ok: false, error: 'Could not start npm: ' + (e && e.message ? e.message : String(e)) };
   }
   let spawnError = null;
@@ -374,4 +430,4 @@ async function start(cwd, scriptName) {
   return { ok: true, url: null, port: null, pending: true };
 }
 
-module.exports = { _deps: deps, npmCommand, detect, start, probePort, previewTarget, CANDIDATES, parseWindowsListeners, parseNetstatListen, winProcsPs, windowsListeners, winProcCache, cmdlineInProject, listenersByOwner, insideProject, NOT_A_DEV_SERVER };
+module.exports = { _deps: deps, _resetOwnerCache: () => { ownerCache = { at: 0, promise: null }; }, listenersByOwnerAsync, parseLsofListen, npmCommand, detect, start, probePort, previewTarget, CANDIDATES, parseWindowsListeners, parseNetstatListen, winProcsPs, windowsListeners, winProcCache, cmdlineInProject, listenersByOwner, insideProject, NOT_A_DEV_SERVER };

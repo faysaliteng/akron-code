@@ -89,6 +89,7 @@ function unwatch(id) {
   watched.delete(Number(id));
   try { entry.wc.debugger.removeListener('message', entry.onMessage); } catch (_) {}
   try { entry.wc.debugger.removeListener('detach', entry.onDetach); } catch (_) {}
+  try { if (entry.onDestroyed) entry.wc.removeListener('destroyed', entry.onDestroyed); } catch (_) {}
   try { if (!entry.wc.isDestroyed() && entry.wc.debugger.isAttached()) entry.wc.debugger.detach(); } catch (_) {}
   return { ok: true, watching: false };
 }
@@ -127,11 +128,16 @@ async function watch({ webContents, sender, webContentsId, enable, onEvent, open
     if (method !== 'Network.responseReceived') requests.delete(params && params.requestId);
     if (evt) emit(evt);
   };
-  const onDetach = () => { watched.delete(id); };
+  // Hunt 58: a detach from outside (DevTools opened, the page crashed) only forgot the entry and left the 'message'
+  // and 'detach' listeners on, and every watch added one more 'destroyed' listener that was never taken off; a
+  // re-watch then sent each network event twice. Both paths now go through unwatch, which removes all three.
+  const own = () => { const e = watched.get(id); return Boolean(e && e.onMessage === onMessage); };
+  const onDetach = () => { if (own()) unwatch(id); };
+  const onDestroyed = () => { if (own()) unwatch(id); };
   wc.debugger.on('message', onMessage);
   wc.debugger.on('detach', onDetach);
-  watched.set(id, { wc, onMessage, onDetach, requests });
-  wc.once('destroyed', () => unwatch(id));
+  watched.set(id, { wc, onMessage, onDetach, onDestroyed, requests });
+  wc.once('destroyed', onDestroyed);
   try {
     await wc.debugger.sendCommand('Network.enable', { maxTotalBufferSize: 0, maxResourceBufferSize: 0 });
   } catch (e) {

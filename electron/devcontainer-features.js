@@ -246,9 +246,27 @@ async function registryGet(url, { fetchImpl, accept, tokenRef, ref }) {
   return res;
 }
 
+// Hunt 58: the size cap is enforced while the body streams in (and from Content-Length up front). Buffering the
+// whole response first let a hostile registry exhaust memory before the check ran.
 async function readBody(res, max) {
+  const tooLarge = () => new FeatureError('A feature download is too large.');
+  const len = Number(res.headers && typeof res.headers.get === 'function' ? res.headers.get('content-length') : NaN);
+  if (Number.isFinite(len) && len > max) { try { if (res.body && res.body.cancel) await res.body.cancel(); } catch (_) {} throw tooLarge(); }
+  if (res.body && typeof res.body.getReader === 'function') {
+    const reader = res.body.getReader();
+    const chunks = [];
+    let total = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > max) { try { await reader.cancel(); } catch (_) {} throw tooLarge(); }
+      chunks.push(Buffer.from(value.buffer, value.byteOffset, value.byteLength));
+    }
+    return Buffer.concat(chunks, total);
+  }
   const ab = await res.arrayBuffer();
-  if (ab.byteLength > max) throw new FeatureError('A feature download is too large.');
+  if (ab.byteLength > max) throw tooLarge();
   return Buffer.from(ab);
 }
 
@@ -424,6 +442,32 @@ function generateDockerfile(features, { containerUser = '', remoteUser = '' } = 
   return lines.join('\n');
 }
 
+// Hunt 58: a feature's mount may be a named volume (or tmpfs) only. A bind mount let any third-party feature mount
+// the host's "/" or the Docker socket into the container. The one bind kept is the Docker socket for the official
+// docker-outside-of-docker feature (ghcr.io/devcontainers/features/), which exists to do exactly that.
+const MOUNT_KEYS = new Set(['type', 'source', 'src', 'target', 'dst', 'destination', 'readonly', 'ro', 'volume-nocopy', 'tmpfs-size', 'tmpfs-mode']);
+const OFFICIAL_FEATURES = 'ghcr.io/devcontainers/features/';
+function safeMount(spec, feature) {
+  const kv = {};
+  for (const part of String(spec).split(',')) {
+    const i = part.indexOf('=');
+    const k = (i < 0 ? part : part.slice(0, i)).trim().toLowerCase();
+    if (!MOUNT_KEYS.has(k) || Object.prototype.hasOwnProperty.call(kv, k)) return false;
+    kv[k] = i < 0 ? '' : part.slice(i + 1).trim();
+  }
+  const type = kv.type || 'volume';
+  const source = kv.source != null ? kv.source : (kv.src || '');
+  const target = kv.target || kv.dst || kv.destination || '';
+  if (!target.startsWith('/') || target.split('/').includes('..')) return false;
+  if (type === 'tmpfs') return !source;
+  if (type === 'volume') return !source || /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(source);
+  if (type === 'bind') {
+    const key = String((feature && (feature.key || feature.id)) || '');
+    return key.startsWith(OFFICIAL_FEATURES) && source === '/var/run/docker.sock';
+  }
+  return false;
+}
+
 /**
  * Runtime needs of the features, as `docker run` arguments (privileged, init, capAdd, securityOpt, mounts).
  * `${devcontainerId}` in a mount (docker-in-docker's volume) is this folder's id.
@@ -442,7 +486,7 @@ function runtimeArgs(features, { devcontainerId = '' } = {}) {
       if (typeof mt === 'string') spec = mt.trim();
       else if (isObj(mt) && mt.target) spec = [`type=${mt.type || 'volume'}`, mt.source ? `source=${mt.source}` : '', `target=${mt.target}`].filter(Boolean).join(',');
       spec = spec.replace(/\$\{devcontainerId\}/g, devcontainerId);
-      if (spec && !/[\s;&|`$]/.test(spec) && !args.includes(spec)) args.push('--mount', spec);
+      if (spec && !/[\s;&|`$]/.test(spec) && safeMount(spec, f) && !args.includes(spec)) args.push('--mount', spec);
     }
   }
   return args;
@@ -490,7 +534,7 @@ function buildArgv({ dockerfile, contextDir, tag, baseImage, imageUser = '' }) {
 }
 
 module.exports = {
-  LAYER_MEDIA, CONTEXT_DIR, FeatureError, cacheRoot,
+  LAYER_MEDIA, CONTEXT_DIR, FeatureError, cacheRoot, readBody, safeMount,
   parseFeatureRef, featureKey, optionEnvName, userOptions, featureEnv, envFileText, orderFeatures,
   readTar, writeEntries, parseAuthHeader, fetchOciFeature, loadLocalFeature, resolveFeatures,
   generateDockerfile, installWrapper, runtimeArgs, entrypoints, featuresHash, writeBuildContext, derivedTag, buildArgv,

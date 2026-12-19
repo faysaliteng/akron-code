@@ -136,7 +136,7 @@ function apply(app) {
     } catch (_) {}
     if (!process.env.AKRON_GPU_RELAUNCHED) {
       process.env.AKRON_GPU_RELAUNCHED = '1';
-      try { app.relaunch(); app.exit(0); } catch (_) {}
+      relaunchGently(app);
     }
   });
   // The renderer asks once at start: with no GPU compositing (a VM's display-only adapter, a GPU
@@ -146,6 +146,37 @@ function apply(app) {
     require('electron').ipcMain.handle('autobot:softGfx', () => softGfx(verdict, safeFeatureStatus(app)));
   } catch (_) {}
   return verdict;
+}
+
+// Hunt 58: a GPU crash used to call app.relaunch() + app.exit(0) at once. exit() skips before-quit, so the quit
+// guard never asked and every running agent turn was killed mid-reply (Chromium restarts its GPU process by itself,
+// so the window comes back without a relaunch). The relaunch now waits until no agent turn runs (setBusyCheck,
+// registered by main with its runs map), then quits the normal way (before-quit / will-quit run, and the quit
+// guard still asks if a turn started meanwhile); app.relaunch() is only armed once the quit really goes ahead.
+let busyCheck = null;
+/** main.js: `setBusyCheck(() => runs.size > 0)` so a GPU-crash relaunch never stops a running turn. */
+function setBusyCheck(fn) { busyCheck = typeof fn === 'function' ? fn : null; }
+function isBusy() { try { return Boolean(busyCheck && busyCheck()); } catch (_) { return true; } }
+
+const RELAUNCH_POLL_MS = 5000;
+const RELAUNCH_GIVE_UP_MS = 10 * 60 * 1000;
+function relaunchGently(app, { busy = isBusy, pollMs = RELAUNCH_POLL_MS, giveUpMs = RELAUNCH_GIVE_UP_MS, setTimer = setTimeout } = {}) {
+  const started = Date.now();
+  const attempt = () => {
+    if (busy()) {
+      if (Date.now() - started >= giveUpMs) return; // still busy: the next start uses software rendering anyway
+      const t = setTimer(attempt, pollMs);
+      if (t && t.unref) t.unref();
+      return;
+    }
+    const onWillQuit = () => { try { app.relaunch(); } catch (_) {} };
+    try { app.once('will-quit', onWillQuit); } catch (_) {}
+    // A quit that something cancels (the quit guard, a "Save changes?" box) must not arm a relaunch for later.
+    const disarm = setTimer(() => { try { app.removeListener('will-quit', onWillQuit); } catch (_) {} }, 60000);
+    if (disarm && disarm.unref) disarm.unref();
+    try { app.quit(); } catch (_) {}
+  };
+  attempt();
 }
 
 function safeFeatureStatus(app) { try { return app.getGPUFeatureStatus(); } catch (_) { return null; } }
@@ -170,4 +201,4 @@ function crashStillCounts(flag, { version, now = Date.now() } = {}) {
   return Number.isFinite(at) && now - at < CRASH_TTL;
 }
 
-module.exports = { apply, softGfx, crashStillCounts, CRASH_TTL, decide, isVirtualAdapter, windowsAdapters, windowsAdaptersAsync, parseAdapters, cachedWindowsAdapters, refreshAdapterCache };
+module.exports = { apply, setBusyCheck, relaunchGently, softGfx, crashStillCounts, CRASH_TTL, decide, isVirtualAdapter, windowsAdapters, windowsAdaptersAsync, parseAdapters, cachedWindowsAdapters, refreshAdapterCache };

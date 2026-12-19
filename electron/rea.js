@@ -128,6 +128,8 @@ async function expandReaPrompt(mcpClient, promptName, argText, cwd) {
   ].join('\n\n');
 }
 let cachedNode = null;
+// The rea-agents release Akron installs and runs through npx (one pin for both).
+const REA_VERSION = '6.10.1';
 let cachedInstall = null;
 let inflightConnect = null;
 
@@ -194,7 +196,10 @@ function enrichProcessPath() {
     } catch (_) {}
   }
   if (add.length) {
-    process.env.PATH = add.concat(cur).join(path.delimiter);
+    // Hunt 58 (d19): appended, not prepended. This runs at app start for the WHOLE app, and putting ~/.local/bin,
+    // ~/.bun/bin, ~/.cargo/bin … first let any program there shadow the system's git, python3 or node for every
+    // later spawn. The PATH the app started with keeps priority; these folders only fill gaps.
+    process.env.PATH = cur.concat(add).join(path.delimiter);
   }
   return process.env.PATH || '';
 }
@@ -225,13 +230,22 @@ function freshCachedNode(opts) {
   return fs.existsSync(cachedNode.nodePath) || !path.isAbsolute(cachedNode.nodePath) ? cachedNode : null;
 }
 
+// Hunt 58 (d19): a failed search was not remembered, so with no supported Node every status() poll ran
+// `node -v` (up to 2.5 s each) for every candidate on the main thread. A miss is now kept for NODE_MISS_MS.
+const NODE_MISS_MS = 30000;
+let nodeMissAt = 0;
+const nodeSearch = { candidates: () => nodeCandidates(), probe: (c) => probeNodeBinary(c), probeAsync: (c) => probeNodeBinaryAsync(c) };
+function recentNodeMiss(opts) { return !opts.force && nodeMissAt && Date.now() - nodeMissAt < NODE_MISS_MS; }
+
 function resolveNodeRuntime(opts = {}) {
   const hit0 = freshCachedNode(opts);
   if (hit0) return hit0;
-  for (const cand of nodeCandidates()) {
-    const hit = probeNodeBinary(cand);
-    if (hit) { cachedNode = hit; return hit; }
+  if (recentNodeMiss(opts)) return null;
+  for (const cand of nodeSearch.candidates()) {
+    const hit = nodeSearch.probe(cand);
+    if (hit) { cachedNode = hit; nodeMissAt = 0; return hit; }
   }
+  nodeMissAt = Date.now();
   return null;
 }
 
@@ -244,10 +258,12 @@ function resolveNodeRuntime(opts = {}) {
 async function resolveNodeRuntimeAsync(opts = {}) {
   const hit0 = freshCachedNode(opts);
   if (hit0) return hit0;
-  for (const cand of nodeCandidates()) {
-    const hit = await probeNodeBinaryAsync(cand);
-    if (hit) { cachedNode = hit; return hit; }
+  if (recentNodeMiss(opts)) return null;
+  for (const cand of nodeSearch.candidates()) {
+    const hit = await nodeSearch.probeAsync(cand);
+    if (hit) { cachedNode = hit; nodeMissAt = 0; return hit; }
   }
+  nodeMissAt = Date.now();
   return null;
 }
 
@@ -393,7 +409,7 @@ function resolveReaInstallation(opts = {}) {
     ? path.join(path.dirname(nodeRt.nodePath), process.platform === 'win32' ? 'npx.cmd' : 'npx')
     : (process.platform === 'win32' ? 'npx.cmd' : 'npx');
   if (fs.existsSync(npxPath) || !path.isAbsolute(npxPath)) {
-    const npxInstall = { mode: 'npx', command: npxPath, argsPrefix: ['-y', 'rea-agents@6.10.1'], version: '6.10.1' };
+    const npxInstall = { mode: 'npx', command: npxPath, argsPrefix: ['-y', `rea-agents@${REA_VERSION}`], version: REA_VERSION };
     cachedInstall = npxInstall;
     return npxInstall;
   }
@@ -606,7 +622,8 @@ async function installOrUpdate({ userDataDir, mcpClient } = {}) {
   }
   const out = await new Promise((resolve) => {
     let buf = '';
-    const sp = winSpawn(npmBin, ['install', '--no-audit', '--no-fund', '--prefix', targetDir, 'rea-agents@latest'], env);
+    // d19: the version Akron is tested with (the npx fallback runs the same one), never whatever `latest` is today.
+    const sp = winSpawn(npmBin, ['install', '--no-audit', '--no-fund', '--prefix', targetDir, `rea-agents@${REA_VERSION}`], env);
     const proc = spawn(sp.cmd, sp.args, {
       env,
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -629,6 +646,7 @@ async function installOrUpdate({ userDataDir, mcpClient } = {}) {
 
 function resetCaches() {
   cachedNode = null;
+  nodeMissAt = 0;
   cachedInstall = null;
 }
 
@@ -677,4 +695,6 @@ module.exports = {
   doctor,
   installOrUpdate,
   resetCaches,
+  REA_VERSION,
+  _nodeSearch: nodeSearch,
 };

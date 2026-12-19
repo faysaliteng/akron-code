@@ -22,6 +22,29 @@ const SECRET_STORE_RE = /(^|[\\/])(\.ssh|\.aws|\.gnupg|\.kube|\.docker)([\\/]|$)
 function readTarget(args = {}) {
   return String(args.file_path || args.path || args.notebook_path || args.filePath || args.pattern_path || '');
 }
+// Hunt 58 (d2): every path-like argument of a call (path-args.js, the list the plan gate uses too), array items
+// included: `filename`/`file`/`input_path`, and the media/document tools' `source_dir`, `merge_paths`,
+// `extra_inputs`, `image_path`, `mask_path`, `audio_path`. Only the first of five keys used to be looked at, so
+// ReadDocument / GenerateDocument {source_dir:'~/.ssh'} / EditImage {image_path:'~/.aws/credentials'} ran unreviewed.
+function pathTargets(args = {}) {
+  let vals = [];
+  try { vals = require('./path-args').pathArgValues('', args); } catch (_) { vals = []; }
+  const first = readTarget(args);
+  return [...new Set([first, ...vals].filter(Boolean))];
+}
+// A folder that is walked and packed whole (a zip's `source_dir`) packs every key store inside it: the home
+// folder itself, or Akron's data folder. Only that key: a plain `path: '~'` (a listing) is not a pack.
+const KEY_STORE_DIRS = ['.ssh', '.aws', '.gnupg', '.kube', '.docker', '.autobot'];
+function secretStoreHit(args, cwd) {
+  const home = os.homedir();
+  const norm = (t) => String(t).replace(/^~(?=[\\/]|$)/, home);
+  const hit = pathTargets(args).find((t) => SECRET_STORE_RE.test(norm(t).replace(/[*?]+$/, 'x')));
+  if (hit) return hit;
+  const dir = typeof args.source_dir === 'string' ? args.source_dir.trim() : '';
+  if (!dir) return '';
+  const abs = path.resolve(cwd || process.cwd(), norm(dir));
+  return KEY_STORE_DIRS.some((d) => within(path.join(home, d), abs)) ? dir : '';
+}
 
 // Shell patterns, tested per simple command (a compound command is split first).
 const RISKY_SHELL = [
@@ -30,7 +53,8 @@ const RISKY_SHELL = [
   { re: /^git\s+(remote\s+(add|set-url|remove|rm)|config\s+--global)\b/, cat: 'git_config', what: 'changes git remotes or global settings' },
   { re: /^(gh|glab)\s+(repo\s+(delete|create|edit|rename|archive)|release\s+(create|delete|upload)|pr\s+(create|merge|close|comment|review)|issue\s+(create|close|comment|delete)|secret|api\s+.*-X\s*(POST|PUT|PATCH|DELETE))\b/, cat: 'remote_write', what: 'changes something on GitHub/GitLab' },
   { re: /^(npm|pnpm|yarn)\s+(publish|unpublish|deprecate|owner|token|login|adduser)\b|^(cargo|gem|twine|poetry)\s+(publish|push|upload)\b|^docker\s+(push|login)\b/, cat: 'publish', what: 'publishes a package or image' },
-  { re: /^(curl|wget|http|https)\b.*(\s(-d|--data[a-z-]*|-F|--form|-T|--upload-file|--post-data|--post-file)\b|\s-X\s*(POST|PUT|PATCH|DELETE)\b)/i, cat: 'upload', what: 'sends data to a web address' },
+  // Hunt 58: a short option may carry its value or sit in a cluster (`-dfoo`, `-sd @f`, `-Tfile`), so `-d\b` was not enough.
+  { re: /^(curl|wget|http|https)\b.*(\s(--data[a-z-]*|--form|--upload-file|--post-data|--post-file)\b|\s-[a-zA-Z]*[dFT]|\s-X\s*(POST|PUT|PATCH|DELETE|post|put|patch|delete)\b)/, cat: 'upload', what: 'sends data to a web address' },
   { re: /^(scp|rsync|sftp|ftp)\b.*\S+:/, cat: 'upload', what: 'copies files to another computer' },
   { re: /^(ssh|mosh)\s/, cat: 'remote_shell', what: 'runs commands on another computer' },
   { re: /^(npm|pnpm)\s+(i|install|add)\s.*(-g\b|--global\b)|^yarn\s+global\s+add\b|^(brew|port)\s+(install|uninstall|upgrade|tap)\b|^(apt|apt-get|yum|dnf|pacman|zypper|apk|snap|choco|winget|scoop)\s+(install|remove|purge|upgrade)\b|^(gem|cargo|pipx|go)\s+install\b|^pip3?\s+install\s.*(--user|--break-system-packages)\b/, cat: 'global_install', what: 'installs software for the whole computer' },
@@ -52,6 +76,22 @@ function within(p, dir) {
   return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
 }
 
+// Hunt 58: the real location of a path that may not exist yet: the deepest existing folder is
+// realpath'd and the missing tail kept, so a symlink inside the project cannot point a write elsewhere.
+function realish(abs) {
+  const fs = require('fs');
+  let cur = abs;
+  const tail = [];
+  for (let i = 0; i < 64; i++) {
+    try { return path.join(fs.realpathSync.native(cur), ...tail.reverse()); } catch (_) {}
+    const up = path.dirname(cur);
+    if (up === cur) break;
+    tail.push(path.basename(cur));
+    cur = up;
+  }
+  return abs;
+}
+
 function tempDirs() {
   const base = [os.tmpdir(), '/tmp', '/private/tmp', '/var/folders'].filter(Boolean);
   // os.tmpdir() is scratch by name AND by real location (Windows 8.3 short names, symlinked TMPDIR).
@@ -67,11 +107,24 @@ function expandHome(p) {
 // A temp folder is scratch space, but the home folder never is, even when it lives inside one (a
 // container or CI machine with HOME under /tmp): ~/.zshrc there is still the user's own file.
 function insideWork(p, cwd) {
-  const abs = expandHome(p);
-  if (within(abs, cwd)) return true;
+  // Hunt 58: a relative path is relative to the project, never to each temp folder in turn
+  // (`../../tmp/x` used to count as "inside /tmp"); and both sides are compared by real location.
+  const base = path.resolve(cwd || process.cwd());
+  const lexical = path.resolve(base, expandHome(p));
+  const abs = realish(lexical);
+  const realBase = realish(base);
+  if (within(lexical, base) && within(abs, realBase)) return true;
+  // A relative path that climbs out of the project (`../other-project`, `../../tmp/x`) leaves it on purpose,
+  // even when the project itself sits in a temp folder; only a temp path named as such is scratch.
+  const named = expandHome(p);
+  if (!path.isAbsolute(named) && !/^[A-Za-z]:/.test(named)) return false;
   const home = os.homedir();
-  const inHome = !!home && within(abs, home);
-  return tempDirs().some((t) => within(abs, t) && !(inHome && within(home, t)));
+  const realHome = home ? realish(path.resolve(home)) : '';
+  const inHome = !!home && (within(abs, realHome) || within(lexical, home));
+  return tempDirs().some((t) => {
+    const rt = realish(path.resolve(t));
+    return (within(abs, rt) || within(abs, t)) && !(inHome && (within(home, t) || within(realHome, rt)));
+  });
 }
 
 /** `rm -r…` targets that leave the project (or are the project folder itself, home or root). */
@@ -100,15 +153,16 @@ function ruleStage(toolName, args = {}, { cwd = process.cwd(), splitCommand = nu
   const name = String(toolName || '');
   if (READ_ONLY.has(name)) {
     const home = require('os').homedir();
-    const targets = [readTarget(args), name === 'Glob' ? String(args.pattern || '') : ''].filter(Boolean);
+    const targets = [...pathTargets(args), name === 'Glob' ? String(args.pattern || '') : ''].filter(Boolean);
     const hit = targets.find((t) => SECRET_STORE_RE.test(t.replace(/^~(?=[\\/])/, home).replace(/[*?]+$/, 'x')));
     if (hit) return { verdict: 'review', reason: `reads a password, key or token store (${hit})`, category: 'credentials' };
     return { verdict: 'run', reason: 'reads only', category: 'read' };
   }
   if (FILE_WRITE.has(name)) {
-    const fp = args.file_path || args.path || args.notebook_path || args.filePath || '';
-    if (!fp || insideWork(fp, cwd)) return { verdict: 'run', reason: 'edits inside the project', category: 'edit' };
-    return { verdict: 'review', reason: `writes outside the project (${fp})`, category: 'write_outside' };
+    // Hunt 58 (d2): every path argument must be inside the project, not only the first of four keys.
+    const out = pathTargets(args).find((p) => !insideWork(p, cwd));
+    if (!out) return { verdict: 'run', reason: 'edits inside the project', category: 'edit' };
+    return { verdict: 'review', reason: `writes outside the project (${out})`, category: 'write_outside' };
   }
   if (name === 'Bash' || name === 'mcp__terminal__run_in_terminal') {
     const cmd = String(args.command || args.cmd || '').trim();
@@ -122,6 +176,13 @@ function ruleStage(toolName, args = {}, { cwd = process.cwd(), splitCommand = nu
     if (PIPE_TO_SHELL.test(cmd)) return { verdict: 'review', reason: 'downloads a script and runs it', category: 'pipe_to_shell' };
     let segs = [];
     try { segs = typeof splitCommand === 'function' ? splitCommand(cmd) : cmd.split(/&&|\|\||;|\||\n/); } catch (_) { segs = [cmd]; }
+    // Hunt 58: the rules are anchored at the command word, so wrappers (`env`, `command`, `nice`, `xargs`),
+    // a path prefix (`/usr/bin/git`), git's global options (`git -C . push`) and `sh -c "…"` hid it. The
+    // permission engine's shell analysis unwraps all of these; every form it finds is checked too.
+    try {
+      const forms = require('./permissions').analyzeCommand(cmd).forms;
+      for (const f of forms) if (f && !segs.includes(f)) segs.push(f);
+    } catch (_) {}
     for (const raw of segs) {
       const seg = String(raw || '').trim().replace(/^(?:[A-Z_][A-Z0-9_]*=\S*\s+)+/, '');
       if (!seg) continue;
@@ -132,6 +193,12 @@ function ruleStage(toolName, args = {}, { cwd = process.cwd(), splitCommand = nu
       }
     }
     return { verdict: 'run', reason: 'an ordinary command', category: 'shell' };
+  }
+  // Hunt 58 (d2): any other tool (ReadDocument, GenerateDocument, EditImage, EditVideo, …) that names a key or
+  // token store, or a folder holding one, in a path argument reads or packs it: reviewed like Read of the same file.
+  {
+    const hit = secretStoreHit(args || {}, cwd);
+    if (hit) return { verdict: 'review', reason: `reads a password, key or token store (${hit})`, category: 'credentials' };
   }
   const bare = name.replace(/^mcp__[^_]+(?:_[^_]+)*?__/, '');
   if (/^mcp__/.test(name) && RISKY_TOOL.test(bare)) return { verdict: 'review', reason: `${bare.replace(/_/g, ' ')} (acts outside this computer)`, category: 'external_action' };

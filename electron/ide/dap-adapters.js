@@ -75,11 +75,24 @@ function runQuiet(bin, args, env) {
 }
 
 // ---- Python / debugpy ----
-function pythonCandidates(cwd, config) {
+// Hunt 58 (d1): a folder's own virtualenv interpreter (<cwd>/.venv/bin/python) is a program the repository ships.
+// Listing adapters (Run & Debug opening) ran it with `-c import debugpy` before the user asked to debug anything, so a
+// cloned repo's `.venv/bin/python` script ran with no prompt. A listing now uses it only when the folder was approved
+// (project trust: language tools or any other approval); starting a debug session, which the user asked for and
+// which runs the project's own code anyway, still prefers it.
+function workspaceInterpretersAllowed(cwd) {
+  if (!cwd) return false;
+  try {
+    const pt = require('../project-trust');
+    return Boolean(pt.isFolderTrusted(cwd) || pt.isLspApproved(cwd));
+  } catch (_) { return false; }
+}
+
+function pythonCandidates(cwd, config, { workspace = true } = {}) {
   const c = [];
   if (config && (config.python || config.pythonPath)) c.push(String(config.python || config.pythonPath));
   if (process.env.AKRON_PYTHON) c.push(process.env.AKRON_PYTHON);
-  if (cwd) {
+  if (cwd && workspace) {
     for (const venv of ['.venv', 'venv', 'env']) {
       c.push(IS_WIN ? path.join(cwd, venv, 'Scripts', 'python.exe') : path.join(cwd, venv, 'bin', 'python'));
     }
@@ -89,8 +102,8 @@ function pythonCandidates(cwd, config) {
   return [...new Set(c.filter((p) => p && isFile(p)))];
 }
 
-function detectDebugpy({ cwd, config } = {}) {
-  const pys = pythonCandidates(cwd, config);
+function detectDebugpy({ cwd, config, listOnly = false } = {}) {
+  const pys = pythonCandidates(cwd, config, { workspace: !listOnly || workspaceInterpretersAllowed(cwd) });
   if (!pys.length) {
     return { available: false, error: 'Python was not found. Install Python 3, then run: python3 -m pip install debugpy' };
   }
@@ -291,7 +304,7 @@ const detectCache = new Map();
 function detectAdapter(id, opts = {}) {
   const a = ADAPTERS[id];
   if (!a) return { id, available: false, error: `Unknown debug adapter: ${id}` };
-  const key = `${id}|${opts.cwd || ''}|${opts.config && (opts.config.python || opts.config.pythonPath) || ''}`;
+  const key = `${id}|${opts.cwd || ''}|${opts.config && (opts.config.python || opts.config.pythonPath) || ''}|${opts.listOnly ? 'list' : 'start'}`;
   const hit = detectCache.get(key);
   if (hit && Date.now() - hit.at < 30000 && !opts.fresh) return hit.value;
   let value;
@@ -304,7 +317,7 @@ function detectAdapter(id, opts = {}) {
 
 function listAdapters(opts = {}) {
   return Object.keys(ADAPTERS).map((id) => {
-    const d = detectAdapter(id, opts);
+    const d = detectAdapter(id, { ...opts, listOnly: true }); // a listing never runs the folder's own interpreter (d1)
     return { id, label: d.label, languages: d.languages, available: !!d.available, detail: d.detail || '', error: d.error || '' };
   });
 }

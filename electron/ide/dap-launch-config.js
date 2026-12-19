@@ -277,10 +277,25 @@ function listConfigs({ cwd, filePath } = {}) {
 
 const RISKY_FIELDS = ['akronPreLaunch', 'python', 'pythonPath', 'runtimeExecutable', 'runtimeArgs', 'env', 'envFile',
   'miDebuggerPath', 'debuggerPath', 'dlvToolPath', 'debugServer'];
+// Hunt 58 (d2): a denylist missed fields that run commands too: node-terminal `command`, CodeLLDB `initCommands` /
+// `preRunCommands` / `processCreateCommands` (`platform shell …`), delve `buildFlags` / `dlvFlags`, debugpy
+// `pythonArgs` / `debugAdapterPath`, java `vmArgs` / `javaExec`, and whatever an adapter adds next. Now every key
+// outside this allowlist (fields that only say WHAT to debug and how to show it) needs the user's yes as well.
+const SAFE_FIELDS = new Set([
+  'name', 'type', 'request', 'program', 'args', 'cwd', 'stopOnEntry', 'console', 'internalConsoleOptions',
+  'skipFiles', 'sourceMaps', 'outFiles', 'resolveSourceMapLocations', 'sourceMapPathOverrides', 'smartStep',
+  'showAsyncStacks', 'autoAttachChildProcesses', 'localRoot', 'remoteRoot', 'address', 'host', 'port', 'timeout',
+  'restart', 'presentation', 'preLaunchTask', 'postDebugTask', 'justMyCode', 'module', 'pathMappings', 'subProcess',
+  'redirectOutput', 'showReturnValue', 'django', 'jinja', 'mode', 'showGlobalVariables', 'substitutePath',
+  'mainClass', 'projectName', 'classPaths', 'modulePaths', 'sourceLanguages', 'processId', 'pid', 'outputCapture', 'attachSimplePort', 'showLog', 'logOutput', 'dlvLoadConfig',
+  'apiVersion', 'gevent', 'purpose', 'autoReload', 'logToFile', 'expressions', 'sourceFileMap', 'terminal', 'relativePathBase',
+  'hostName',
+]);
 function riskyLaunchFields(cfg) {
   const out = [];
   if (!cfg || typeof cfg !== 'object') return out;
-  for (const k of RISKY_FIELDS) {
+  const keys = [...RISKY_FIELDS, ...Object.keys(cfg).filter((k) => !SAFE_FIELDS.has(k) && !RISKY_FIELDS.includes(k))];
+  for (const k of keys) {
     const v = cfg[k];
     if (v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length) || (typeof v === 'object' && !Array.isArray(v) && !Object.keys(v).length)) continue;
     if (k === 'debugServer' && !/[\\/]|\.\w+$/.test(String(v)) && /^\d+$/.test(String(v))) continue; // a plain port number runs nothing

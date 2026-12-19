@@ -194,6 +194,10 @@ function buildAxCollectScript(options = {}) {
       }
       return parts.join(' > ');
     };
+    // Hunt 58 (d4): refs from an earlier snapshot (or a Set-of-Marks overlay, which numbers a different list) stay
+    // on their elements; querySelector('[data-akron-ref="@e5"]') then found the OLD @e5 first and the agent clicked
+    // the wrong thing. Every snapshot starts from a clean page.
+    try { document.querySelectorAll('[data-akron-ref]').forEach((n) => n.removeAttribute('data-akron-ref')); } catch (_) {}
     const candidates = Array.from(document.querySelectorAll(
       'a[href], button, input:not([type=hidden]), select, textarea, [role="button"], [role="link"], [role="textbox"], [role="combobox"], [role="checkbox"], [role="radio"], [role="tab"], [role="menuitem"], [tabindex]:not([tabindex="-1"]), canvas, svg[role], [contenteditable="true"]'
     )).filter(isVis).slice(0, MAX);
@@ -267,6 +271,7 @@ function buildSomOverlayScript(action = 'show') {
     const layer = document.createElement('div');
     layer.id = '__akron_som_layer__';
     layer.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2147483646;';
+    try { document.querySelectorAll('[data-akron-ref]').forEach((n) => n.removeAttribute('data-akron-ref')); } catch (_) {} // no stale refs (d4)
     const targets = Array.from(document.querySelectorAll('a[href], button, input:not([type=hidden]), select, textarea, [role="button"], canvas, [tabindex]:not([tabindex="-1"])'));
     const marks = [];
     let idx = 1;
@@ -694,9 +699,14 @@ function detectHumanGate({ url = '', title = '', text = '', selectors = [], fram
   return { gated: false, gateType: null, reason: '' };
 }
 
-function requestHumanHandoff({ pauseId, gateType = 'manual', reason = 'Waiting for human intervention', url = '', signal } = {}) {
+// Hunt 58 (d18): with no `signal`, a CAPTCHA / 2FA gate the user never resumed kept the tool call and its
+// pendingHandoffs entry waiting forever. A handoff now ends by itself after timeoutMs (default 15 minutes).
+const HANDOFF_TIMEOUT_MS = 15 * 60 * 1000;
+function requestHumanHandoff({ pauseId, gateType = 'manual', reason = 'Waiting for human intervention', url = '', signal, timeoutMs = HANDOFF_TIMEOUT_MS } = {}) {
   const id = String(pauseId || `handoff_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`);
   return new Promise((resolve) => {
+    let done = false;
+    let timer = null;
     const entry = {
       id,
       gateType,
@@ -704,11 +714,19 @@ function requestHumanHandoff({ pauseId, gateType = 'manual', reason = 'Waiting f
       url,
       createdAt: Date.now(),
       resolve: (outcome) => {
-        pendingHandoffs.delete(id);
+        if (done) return;
+        done = true;
+        if (timer) clearTimeout(timer);
+        if (pendingHandoffs.get(id) === entry) pendingHandoffs.delete(id);
         resolve(outcome);
       },
     };
     pendingHandoffs.set(id, entry);
+    const ms = Number(timeoutMs);
+    if (Number.isFinite(ms) && ms > 0) {
+      timer = setTimeout(() => entry.resolve({ ok: false, resumed: false, action: 'timeout', pauseId: id }), ms);
+      if (timer && typeof timer.unref === 'function') timer.unref();
+    }
     if (signal) {
       if (signal.aborted) {
         entry.resolve({ ok: false, resumed: false, action: 'aborted' });

@@ -561,7 +561,8 @@ function register({ ipcMain: rawIpcMain, normalizeProvider, hydrateProvider, hyd
   ipcMain.handle('ide:debugCommand', (e, payload) => guardDebugSession(e, payload) || debuggerMod.debugCommand(payload || {}));
 
   // ---- DAP debugger (js-debug, debugpy, delve, CodeLLDB; falls back to the above) ----
-  ipcMain.handle('ide:dapAdapters', (e, payload) => require('./dap-adapters').listAdapters({ cwd: payload && payload.cwd, fresh: !!(payload && payload.fresh) }));
+  // Hunt 58 (d2): the adapter list probes the folder (and may run its trust check); only the app's own window asks, like ide:dapConfigs.
+  ipcMain.handle('ide:dapAdapters', (e, payload) => untrusted(e) || require('./dap-adapters').listAdapters({ cwd: payload && payload.cwd, fresh: !!(payload && payload.fresh) }));
   // One-click debug adapter install (js-debug today), only when the user clicks Install.
   ipcMain.handle('ide:dapInstallAdapter', async (e, payload) => {
     if (!require('../window-security').isTrustedRendererEvent(e)) return { ok: false, error: 'Untrusted renderer origin' };

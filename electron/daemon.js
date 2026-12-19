@@ -55,9 +55,45 @@ function removeDaemonState(dataDir) {
   } catch (_) {}
 }
 
+/**
+ * When a process started, as an opaque string, or null when it cannot be read here. A pid file outlives a crash
+ * or a reboot and the OS reuses pids, so a pid that answers kill(pid, 0) is the daemon only when its start time
+ * is the one the daemon recorded (hunt 58). Linux: /proc/<pid>/stat field 22; macOS/BSD: `ps -o lstart=`;
+ * Windows: Get-Process StartTime.
+ */
+function pidStartId(pid, { platform = process.platform } = {}) {
+  const n = Number(pid);
+  if (!Number.isInteger(n) || n <= 0) return null;
+  try {
+    if (platform === 'linux') {
+      const stat = fs.readFileSync(`/proc/${n}/stat`, 'utf8');
+      const rest = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+      return rest[19] ? `linux:${rest[19]}` : null; // field 22 overall; fields after ")" start at 3
+    }
+    const { execFileSync } = require('child_process');
+    if (platform === 'win32') {
+      const out = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `(Get-Process -Id ${n} -ErrorAction Stop).StartTime.ToUniversalTime().Ticks`], { encoding: 'utf8', timeout: 8000, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+      return /^\d+$/.test(out) ? `win:${out}` : null;
+    }
+    const out = execFileSync('ps', ['-o', 'lstart=', '-p', String(n)], { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, LC_ALL: 'C', LANG: 'C' } }).replace(/\s+/g, ' ').trim();
+    return out ? `ps:${out}` : null;
+  } catch (_) { return null; }
+}
+
+/**
+ * True when the pid file's process is alive AND is still the daemon that wrote it. A file without a recorded start
+ * time (written by an older version) falls back to the liveness check; a start time that cannot be read now does too.
+ */
+function isDaemonProcess(state) {
+  if (!state || !schedulerLock.isPidAlive(state.pid)) return false;
+  if (!state.procStart) return true;
+  const now = pidStartId(state.pid);
+  return now == null ? true : now === state.procStart;
+}
+
 function daemonStatus({ dataDir = defaultDataDir() } = {}) {
   const state = readDaemonState(dataDir);
-  const alive = Boolean(state && schedulerLock.isPidAlive(state.pid));
+  const alive = isDaemonProcess(state);
   const lease = schedulerLock.readSchedulerLease(dataDir);
   const leaseAlive = Boolean(lease && schedulerLock.isPidAlive(lease.pid));
   return {
@@ -244,6 +280,7 @@ async function startDaemonForeground({
     cwd,
     token: activeToken,
     startedAt: Date.now(),
+    procStart: pidStartId(process.pid),
     schedulerAcquired: leaseCheck.acquired,
   });
 
@@ -293,7 +330,7 @@ function pairingInfo({ dataDir = defaultDataDir(), url = process.env.AKRON_SERVE
     address = `http://${host}:${(st && st.port) || Number(process.env.AKRON_SERVER_PORT) || 9478}`;
   }
   const pairing = 'akron-pair:1:' + b64url(JSON.stringify({ u: address, t: token, f: id.fingerprint.replace(/\s+/g, '') }));
-  return { ok: true, url: address, fingerprint: id.fingerprint, pairing, running: Boolean(st && schedulerLock.isPidAlive(st.pid)) };
+  return { ok: true, url: address, fingerprint: id.fingerprint, pairing, running: isDaemonProcess(st) };
 }
 
 /** Healthcheck: GET /v1/server/info on this machine with this server's own token. */
@@ -385,7 +422,8 @@ function stopDaemon({ dataDir = defaultDataDir(), timeoutMs = 4000 } = {}) {
   if (!state || !state.pid) {
     return { ok: true, stopped: false, reason: 'Daemon not running' };
   }
-  if (!schedulerLock.isPidAlive(state.pid)) {
+  // A pid the OS gave to another process since (the daemon crashed, the computer restarted) is never signalled.
+  if (!isDaemonProcess(state)) {
     removeDaemonState(dataDir);
     return { ok: true, stopped: false, reason: 'Stale pid file cleaned' };
   }
@@ -541,6 +579,8 @@ module.exports = {
   startDaemon,
   startDaemonForeground,
   stopDaemon,
+  pidStartId,
+  isDaemonProcess,
   serviceDescriptor,
   installDaemonService,
   uninstallDaemonService,

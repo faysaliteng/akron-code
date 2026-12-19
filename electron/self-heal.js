@@ -508,6 +508,30 @@ function createDoctor(opts = {}) {
     }
     return { dir, bad, files };
   }
+  // Rewrite one archive without its torn lines. Hunt 58: the app appends to these files while the fix runs, so
+  // the file is re-checked right before the rename and the rewrite starts over if anything was appended in
+  // between (that append was lost before). An unfinished last line written in the last few seconds is an
+  // append in progress, not a torn save, so that file is left for a later run.
+  function rewriteArchive(file, tries = 5) {
+    for (let attempt = 0; attempt < tries; attempt++) {
+      const st0 = fs.statSync(file);
+      const buf = fs.readFileSync(file);
+      if (buf.length !== st0.size) continue;
+      const text = buf.toString('utf8');
+      const parts = text.split('\n');
+      const tail = parts[parts.length - 1];
+      if (tail.trim() && Date.now() - st0.mtimeMs < 5000) { try { JSON.parse(tail); } catch (_) { return false; } }
+      const lines = parts.filter((l) => { if (!l.trim()) return false; try { JSON.parse(l); return true; } catch (_) { return false; } });
+      const tmp = file + '.tmp.' + process.pid + '.' + attempt;
+      fs.writeFileSync(tmp, lines.length ? lines.join('\n') + '\n' : '', { mode: 0o600 });
+      let st1 = null;
+      try { st1 = fs.statSync(file); } catch (_) {}
+      if (!st1 || st1.size !== st0.size || st1.mtimeMs !== st0.mtimeMs) { try { fs.unlinkSync(tmp); } catch (_) {} continue; }
+      fs.renameSync(tmp, file);
+      return true;
+    }
+    return false;
+  }
   const chatArchiveCheck = {
     id: 'chat-archive',
     title: 'Chat archive files',
@@ -525,11 +549,7 @@ function createDoctor(opts = {}) {
       for (const b of s.bad) {
         try {
           backupFile(b.file);
-          const lines = fs.readFileSync(b.file, 'utf8').split('\n').filter((l) => { if (!l.trim()) return false; try { JSON.parse(l); return true; } catch (_) { return false; } });
-          const tmp = b.file + '.tmp.' + process.pid;
-          fs.writeFileSync(tmp, lines.length ? lines.join('\n') + '\n' : '', { mode: 0o600 });
-          fs.renameSync(tmp, b.file);
-          fixed += 1;
+          if (rewriteArchive(b.file)) fixed += 1;
         } catch (_) {}
       }
       return { ok: fixed === s.bad.length, detail: 'Cleaned ' + fixed + ' archive file' + (fixed === 1 ? '' : 's') + '; no readable message was removed and the originals are in ' + path.join(backupsDir, stamp()) + '.' };
@@ -1051,6 +1071,7 @@ function createDoctor(opts = {}) {
     list: () => checks.map((c) => ({ id: c.id, title: c.title, auto: !!c.auto, os: c.os })),
     run, autoRun, onError, status, readLog,
     paths: { home, userData, doctorDir, backupsDir, lastGoodDir, logFile, stateFile },
+    _rewriteArchive: rewriteArchive, // tests
   };
 }
 

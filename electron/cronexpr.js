@@ -240,15 +240,65 @@ function validate(expr) {
   return { ok: true };
 }
 
+// Hunt 58: the description ignored day-of-month and month (`30 8 1 * *` read "08:30", as if daily) and
+// spelled every value of a wildcard or step field out (`*/15 * * * *` read "00,01,…,23:00,15,30,45").
+// Steps and wildcards are summarized, and day-of-month and month are part of the text.
+const DOW_LABEL = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const MON_LABEL = ['', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const sorted = (set) => [...set].sort((a, b) => a - b);
+const pad2 = (n) => String(n).padStart(2, '0');
+// 1: every value from lo to hi; k > 1: every k-th value from lo to the end; 0: no simple step.
+function stepOf(set, lo, hi) {
+  const v = sorted(set);
+  if (v.length < 2 || v[0] !== lo) return 0;
+  const k = v[1] - v[0];
+  for (let i = 1; i < v.length; i++) if (v[i] - v[i - 1] !== k) return 0;
+  return v[v.length - 1] + k > hi ? k : 0;
+}
+// Consecutive runs of three or more become "a–b".
+function runs(values, label) {
+  const out = [];
+  for (let i = 0; i < values.length;) {
+    let j = i;
+    while (j + 1 < values.length && values[j + 1] === values[j] + 1) j++;
+    if (j - i >= 2) out.push(`${label(values[i])}–${label(values[j])}`);
+    else for (let k = i; k <= j; k++) out.push(label(values[k]));
+    i = j + 1;
+  }
+  return out.join(', ');
+}
+
 function describe(expr) {
   const p = parse(expr);
   if (!p.ok) return expr;
   const s = p.spec;
-  const fmt = (set, fn) => [...set].sort((a, b) => a - b).map(fn).join(',');
-  const mins = fmt(s.minute, (m) => String(m).padStart(2, '0'));
-  const hrs = fmt(s.hour, (h) => String(h).padStart(2, '0'));
-  const days = s.dowStar ? '' : ' on ' + fmt(s.dow, (x) => ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][x]);
-  return `${hrs}:${mins}${days}${s.timeZone ? ` (${s.timeZone})` : ''}`;
+  const mins = sorted(s.minute);
+  const hrs = sorted(s.hour);
+  const ms = stepOf(s.minute, 0, 59);
+  const hs = stepOf(s.hour, 0, 23);
+  const hourList = hs > 1 ? `every ${hs} hours` : `hour${hrs.length > 1 ? 's' : ''} ${runs(hrs, pad2)}`;
+  let time;
+  if (ms === 1 && hs === 1) time = 'every minute';
+  else if (ms > 1 && hs === 1) time = `every ${ms} minutes`;
+  else if (hs === 1) time = `every hour at ${mins.map((m) => ':' + pad2(m)).join(', ')}`;
+  else if (ms === 1) time = `every minute in ${hourList}`;
+  else if (ms > 1) time = `every ${ms} minutes in ${hourList}`;
+  else if (hs > 1 && mins.length === 1) time = `every ${hs} hours at :${pad2(mins[0])}`;
+  else if (mins.length * hrs.length <= 8) time = 'at ' + hrs.flatMap((h) => mins.map((m) => `${pad2(h)}:${pad2(m)}`)).join(', ');
+  else time = `at minute${mins.length > 1 ? 's' : ''} ${mins.map(pad2).join(', ')} in ${hourList}`;
+
+  const dows = sorted(new Set([...s.dow].map((d) => d % 7)));
+  const doms = sorted(s.dom);
+  const months = sorted(s.month);
+  const ds = stepOf(s.dom, 1, 31);
+  const domText = ds === 1 ? '' : (ds > 1 ? `every ${ds} days of the month` : `on day${doms.length > 1 ? 's' : ''} ${runs(doms, String)} of the month`);
+  const dowText = dows.length >= 7 ? '' : `on ${runs(dows, (d) => DOW_LABEL[d])}`;
+  const parts = [];
+  if (domText && dowText) parts.push(`${domText} ${s.domStar || s.dowStar ? 'and' : 'or'} ${dowText}`);
+  else if (domText || dowText) parts.push(domText || dowText);
+  if (stepOf(s.month, 1, 12) !== 1) parts.push(`in ${runs(months, (m) => MON_LABEL[m])}`);
+  if (!parts.length && ms === 0 && hs === 0) parts.push('every day');
+  return `${time}${parts.length ? ' ' + parts.join(' ') : ''}${s.timeZone ? ` (${s.timeZone})` : ''}`;
 }
 
 module.exports = { parse, next, validate, describe, detectLocalTimezone, splitCronTz };

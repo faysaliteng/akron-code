@@ -18,10 +18,24 @@ function projects() {
   return cache.projects;
 }
 
-const inside = (dir, root) => {
+// Real paths (macOS /tmp is /private/tmp, a symlinked checkout), folded for case on the file systems that
+// ignore case by default (Windows, macOS), so `C:\\Users\\X\\app` and `c:\\users\\x\\app\\src` are one project.
+function canon(p, platform = process.platform) {
+  let r = path.resolve(String(p));
+  try { r = fs.realpathSync.native(r); } catch (_) {
+    // Not there (yet): resolve the deepest folder that is, and keep the rest as written.
+    let head = r; const tail = [];
+    while (path.dirname(head) !== head) {
+      tail.unshift(path.basename(head)); head = path.dirname(head);
+      try { r = path.join(fs.realpathSync.native(head), ...tail); break; } catch (_) {}
+    }
+  }
+  return platform === 'win32' || platform === 'darwin' ? r.toLowerCase() : r;
+}
+const inside = (dir, root, platform) => {
   if (!dir || !root) return false;
-  const d = path.resolve(dir);
-  const r = path.resolve(root);
+  const d = canon(dir, platform);
+  const r = canon(root, platform);
   return d === r || d.startsWith(r.endsWith(path.sep) ? r : r + path.sep);
 };
 
@@ -51,7 +65,13 @@ function envFor(dir, list) {
   return env;
 }
 
-const cleanPrefix = (raw) => String(raw || '').trim().replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '');
+// A prefix git accepts as the first part of a ref: no `..`, no leading or trailing dot, no `.lock` end
+// (`..`, `.`, `a..b` or `x.lock` made every Swarm and sub-agent worktree fail to create).
+function cleanPrefix(raw) {
+  let s = String(raw || '').trim().replace(/[^\w.-]+/g, '-').replace(/\.{2,}/g, '.');
+  for (let prev = null; prev !== s;) { prev = s; s = s.replace(/^[-.]+|[-.]+$/g, '').replace(/\.lock$/i, ''); }
+  return s;
+}
 
 /** The project's own branch prefix for work in `dir` ('' when it has none). */
 function prefixFor(dir, list) {
@@ -59,4 +79,4 @@ function prefixFor(dir, list) {
   return hit ? cleanPrefix(hit.project.settings && hit.project.settings.branchPrefix) : '';
 }
 
-module.exports = { projectFor, envFor, prefixFor, cleanPrefix, _reset: () => { cache = { mtime: -1, file: '', projects: [] }; } };
+module.exports = { projectFor, envFor, prefixFor, cleanPrefix, inside, _reset: () => { cache = { mtime: -1, file: '', projects: [] }; } };

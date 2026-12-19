@@ -9,6 +9,7 @@ import { PlanUsageCard } from './PlanUsageCard.jsx';
 import { RemoteControlRow } from './RemoteControlRow.jsx';
 import { setVisibleInterval, clearVisibleInterval } from '../../utils/visibilityTimers.js';
 import { teamUsage } from '../../utils/teamUsage.js';
+import { applyWorkspaceResult } from '../../utils/workspaceResult.js';
 import {
   contextWindowFor,
   resolveEffectiveContextWindow,
@@ -335,7 +336,7 @@ export function EnvPanel({
     setCwd(d);
     try {
       const id = loadJSON('autobot:activeId', null);
-      if (id) window.autobot.setWorkspace(id, d).catch(() => {});
+      if (id) window.autobot.setWorkspace(id, d).then((r) => applyWorkspaceResult(r, setCwd)).catch(() => {});
     } catch (_) {}
   };
 

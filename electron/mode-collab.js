@@ -234,7 +234,9 @@ function parseWorkerEnvelope(text) {
       }
     }
   }
-  const pathMatches = raw.match(/\b[\w.-]+\.(?:html?|css|js|jsx|mjs|cjs|tsx?|json|md|py|rs|go|sh)\b/gi) || [];
+  // Hunt 58: the folders are part of the path (`src/app.js`, not `app.js`): swarm-verify resolves these
+  // against the project root, so a bare name checked the wrong file or none.
+  const pathMatches = raw.match(/(?<![\w./\\-])(?:[\w.-]+[\\/])*[\w.-]+\.(?:html?|css|js|jsx|mjs|cjs|tsx?|json|md|py|rs|go|sh)\b/gi) || [];
   for (const p of pathMatches.slice(0, 12)) files.add(p);
 
   const checks = [];

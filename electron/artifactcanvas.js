@@ -44,18 +44,29 @@ const clampSize = (v, hi) => {
 };
 
 // ---------------------------------------------------------------- parsing ---
+// Hunt 58 (d12): the last fallback (first `[`/`{` to the last `]`/`}`) also matched a fragment of prose or HTML:
+// a deck whose text said "See ref [1]" parsed as the array [1] and rendered one slide reading "1", losing the real
+// content. A slice cut out of other text now counts only when it is clearly a board/deck: an object with
+// artboards / frames / slides / deck, or a non-empty array of objects. The whole text, or a fenced block, is taken as is.
+const DECKISH_KEYS = ['artboards', 'frames', 'slides', 'deck'];
+function looksLikeCanvasJson(v) {
+  if (Array.isArray(v)) return v.length > 0 && v.every((x) => x && typeof x === 'object' && !Array.isArray(x));
+  return Boolean(v && typeof v === 'object' && DECKISH_KEYS.some((k) => Array.isArray(v[k])));
+}
 function tryJson(raw) {
   const s = String(raw || '').trim();
-  const candidates = [s];
+  const candidates = [{ text: s, whole: true }];
   const fence = /```(?:json)?\s*([\s\S]*?)```/i.exec(s);
-  if (fence) candidates.push(fence[1].trim());
+  if (fence) candidates.push({ text: fence[1].trim(), whole: true });
   const first = s.indexOf('{');
   const firstArr = s.indexOf('[');
   const start = firstArr !== -1 && (first === -1 || firstArr < first) ? firstArr : first;
   const end = Math.max(s.lastIndexOf('}'), s.lastIndexOf(']'));
-  if (start !== -1 && end > start) candidates.push(s.slice(start, end + 1));
+  if (start !== -1 && end > start) candidates.push({ text: s.slice(start, end + 1), whole: false });
   for (const c of candidates) {
-    try { return JSON.parse(c); } catch (_) { /* next */ }
+    let v;
+    try { v = JSON.parse(c.text); } catch (_) { continue; }
+    if (c.whole || looksLikeCanvasJson(v)) return v;
   }
   return undefined;
 }
@@ -643,13 +654,24 @@ const CANVAS = {
   presentation: slidesHtml,
 };
 
+// Hunt 58 (d20): the type manifest (artifacttypes.js) also names artboards, wireframe, mockup, design-canvas,
+// presentations, ppt and deck-canvas. Such an artifact got the Design/Slides tab and styling but rendered as plain
+// code, because only the six names above opened the canvas. Any alias of the two types now routes here too.
+function builderFor(language) {
+  const lang = String(language || '').toLowerCase().trim();
+  if (!lang) return null;
+  if (Object.prototype.hasOwnProperty.call(CANVAS, lang)) return CANVAS[lang];
+  let key = null;
+  try { key = require('./artifacttypes').keyFor(lang); } catch (_) { key = null; }
+  return key && Object.prototype.hasOwnProperty.call(CANVAS, key) ? CANVAS[key] : null;
+}
+
 function isCanvas(language) {
-  return Object.prototype.hasOwnProperty.call(CANVAS, String(language || '').toLowerCase().trim());
+  return Boolean(builderFor(language));
 }
 
 function canvasHtml(language, name, content, edits, meta) {
-  const lang = String(language || '').toLowerCase().trim();
-  const build = CANVAS[lang];
+  const build = builderFor(language);
   if (!build) return null;
   return build(name, content, edits, meta);
 }

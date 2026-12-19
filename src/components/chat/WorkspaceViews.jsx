@@ -25,6 +25,8 @@ export { EnvPanel, ContextMeter };
 import { MindMapView } from '../../ide/lazyViews.jsx'; // markmap loads on first use
 import { StreamingMarkdown, MarkdownBlock } from './StreamingMarkdown.jsx';
 import { isComposingEvent } from '../../utils/imeGuard.js';
+import { applyWorkspaceResult } from '../../utils/workspaceResult.js';
+import { canvasKind } from '../../utils/canvasTypes.js';
 import { fmtTime, fmtDateTime, fmtNumber } from '../../utils/intl.js';
 import { shortcutLabels, platformKeys } from '../../ide/shortcuts';
 import {
@@ -1351,7 +1353,8 @@ export function ArtifactPreview({ block }) {
 
   // Design canvas / slide deck: both are built by the main process (one source of
   // truth with the artifact window and print-to-PDF) and rendered in a sandbox.
-  const isCanvas = ['design', 'canvas', 'artboard', 'slides', 'deck', 'presentation'].includes(lang);
+  const canvasType = canvasKind(lang); // the same names (type keys and aliases) the main process builds a canvas for
+  const isCanvas = !!canvasType;
   const [canvasDoc, setCanvasDoc] = useState('');
   const [canvasKey, setCanvasKey] = useState('');
   const [canvasTick, setCanvasTick] = useState(0);
@@ -1412,7 +1415,7 @@ export function ArtifactPreview({ block }) {
   }, [isCanvas, canvasKey]);
 
   if (isCanvas) {
-    if (!canvasDoc) return <div className="artifact-fallback muted">Building {lang === 'slides' || lang === 'deck' || lang === 'presentation' ? 'deck' : 'canvas'}…</div>;
+    if (!canvasDoc) return <div className="artifact-fallback muted">Building {canvasType === 'slides' ? 'deck' : 'canvas'}…</div>;
     return <iframe ref={canvasFrameRef} className="artifact-frame" title={lang + ' canvas'} sandbox="allow-scripts allow-modals allow-popups" srcDoc={canvasDoc} />;
   }
   if (lang === 'html' || lang === 'htm' || lang === 'xml') {
@@ -1788,7 +1791,7 @@ export function ArtifactsView({ blocks, tools = [], cwd = '', onPromptAction, on
       highlighted = block.lang && hljs.getLanguage(block.lang) ? hljs.highlight(block.code, { language: block.lang }).value : String(block.code || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     } catch {}
   }
-  const canPreview = block && ['html', 'htm', 'xml', 'svg', 'mermaid', 'react', 'jsx', 'js', 'markdown', 'md', 'text', 'txt', 'design', 'canvas', 'artboard', 'slides', 'deck', 'presentation'].includes((block.lang || 'text').toLowerCase().trim());
+  const canPreview = !!block && (['html', 'htm', 'xml', 'svg', 'mermaid', 'react', 'jsx', 'js', 'markdown', 'md', 'text', 'txt'].includes((block.lang || 'text').toLowerCase().trim()) || !!canvasKind(block.lang));
   return (
     <div className="panel artifacts">
       <h2>Artifacts</h2>
@@ -1909,7 +1912,7 @@ export function CodeView({ cwd, setCwd, permissions, setPermissions, T }) {
     if (dir) {
       setCwd(dir); refresh(dir);
       const id = loadJSON('autobot:activeId', null);
-      if (id) window.autobot.setWorkspace(id, dir).catch(() => {});
+      if (id) window.autobot.setWorkspace(id, dir).then((r) => applyWorkspaceResult(r, (k) => { setCwd(k); refresh(k); })).catch(() => {});
     }
   };
 

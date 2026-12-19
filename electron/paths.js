@@ -11,7 +11,7 @@ const path = require('path');
  * Expand a user-facing path string:
  *   ~            -> home
  *   ~/foo        -> home/foo
- *   ~user/foo    -> /Users/user/foo
+ *   ~user/foo    -> that user's home (only when it exists; see userHome)
  *   $HOME, ${VAR}-> env value
  * Returns the original string if it's not a path (e.g. glob pattern).
  */
@@ -25,7 +25,12 @@ function expandPath(p) {
   if (s.startsWith('~\\') && path.sep === '\\') return path.join(os.homedir(), s.slice(2));
   // `~username/...`
   const tildeUser = /^~([A-Za-z0-9._-]+)([\\/].*)?$/.exec(s); // not `~$doc.docx` (an Office lock file)
-  if (tildeUser) return path.join('/Users', tildeUser[1], tildeUser[2] ? tildeUser[2].slice(1) : '');
+  if (tildeUser) {
+    const home = userHome(tildeUser[1]);
+    // An unknown user stays as written: a relative folder named `~backup` or `~old` is just a folder.
+    if (home) return path.join(home, tildeUser[2] ? tildeUser[2].slice(1) : '');
+    return s;
+  }
   // env vars, both $VAR and ${VAR}
   s = s.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)/g, (m, a, b) => {
     const v = process.env[a || b];
@@ -34,6 +39,30 @@ function expandPath(p) {
     return v != null ? v : m;
   });
   return s;
+}
+
+/**
+ * The home folder of the user named in `~name`, or '' when there is none. The current user is os.homedir(); another
+ * user's home sits beside it (/Users/<name> on macOS, /home/<name> on Linux, C:\\Users\\<name> on Windows), and
+ * `~root` is /root on Linux. It used to be a hard-coded /Users/<name> on every OS (hunt 58).
+ */
+function userHome(name, { platform = process.platform, homedir = os.homedir(), username = null, exists = null } = {}) {
+  const n = String(name || '');
+  if (!/^[A-Za-z0-9._-]+$/.test(n) || n === '.' || n === '..') return '';
+  let me = username;
+  if (me == null) { try { me = os.userInfo().username; } catch (_) { me = process.env.USER || process.env.USERNAME || ''; } }
+  const same = platform === 'win32' || platform === 'darwin' ? String(me).toLowerCase() === n.toLowerCase() : String(me) === n;
+  if (me && same) return homedir;
+  const P = platform === 'win32' ? path.win32 : path.posix;
+  const isDir = exists || ((p) => { try { return require('fs').statSync(p).isDirectory(); } catch (_) { return false; } });
+  const candidates = [];
+  if (platform !== 'win32' && n === 'root') candidates.push(platform === 'darwin' ? '/var/root' : '/root');
+  candidates.push(P.join(P.dirname(homedir), n));
+  if (platform === 'darwin') candidates.push(P.join('/Users', n));
+  else if (platform === 'win32') candidates.push(P.join(process.env.SystemDrive || 'C:', '\\Users', n));
+  else candidates.push(P.join('/home', n));
+  for (const c of candidates) if (isDir(c)) return c;
+  return '';
 }
 
 /** Resolve a (possibly relative / tilde) path against a cwd. */
@@ -308,4 +337,4 @@ function ensureTools(env = process.env) {
   return out;
 }
 
-module.exports = { expandPath, resolvePath, ensureDir, defaultPosixShell, resolveNodeBinary, bundledNodeDir, appendBundledNode, bundledGitRoot, bundledGitEnv, systemGitUsable, ensureGit, bundledPythonDir, systemPythonUsable, ensurePython, ensureTools, appleShimRuns, homeDir: () => os.homedir() };
+module.exports = { expandPath, userHome, resolvePath, ensureDir, defaultPosixShell, resolveNodeBinary, bundledNodeDir, appendBundledNode, bundledGitRoot, bundledGitEnv, systemGitUsable, ensureGit, bundledPythonDir, systemPythonUsable, ensurePython, ensureTools, appleShimRuns, homeDir: () => os.homedir() };

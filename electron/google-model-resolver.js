@@ -60,20 +60,30 @@ async function listModels({ base, headers, fetchImpl = fetch, force = false }) {
   if (!force && hit && Date.now() - hit.at < TTL_MS) return hit.models;
   const models = [];
   let pageToken = '';
+  let complete = false;
   for (let page = 0; page < 10; page += 1) {
     const url = `${base}/models?pageSize=1000${pageToken ? '&pageToken=' + encodeURIComponent(pageToken) : ''}`;
     const h = {};
     for (const [k, v] of Object.entries(headers || {})) if (v && k.toLowerCase() !== 'content-type') h[k] = v;
-    const res = await fetchImpl(url, { headers: h, signal: AbortSignal.timeout(15000) });
-    if (!res.ok) break;
-    const j = await res.json();
-    for (const m of (j.models || [])) {
+    let j;
+    try {
+      const res = await fetchImpl(url, { headers: h, signal: AbortSignal.timeout(15000) });
+      if (!res.ok) break;
+      j = await res.json();
+    } catch (e) {
+      if (page === 0) throw e; // nothing read: the caller keeps the wanted model
+      break; // a later page failed: what was read is partial
+    }
+    for (const m of ((j && j.models) || [])) {
       models.push({ id: String(m.name || '').replace(/^models\//, ''), methods: m.supportedGenerationMethods || [] });
     }
-    pageToken = j.nextPageToken || '';
-    if (!pageToken) break;
+    pageToken = (j && j.nextPageToken) || '';
+    if (!pageToken) { complete = true; break; }
   }
-  if (models.length) cache.set(keyHash, { at: Date.now(), models });
+  // Only a list read to its last page is cached: a partial one (page 2 failed) would say for 6 hours that
+  // the key has no Veo or Imagen model, when those were only on the page that did not arrive.
+  if (models.length && complete) cache.set(keyHash, { at: Date.now(), models });
+  if (!complete) Object.defineProperty(models, 'partial', { value: true });
   return models;
 }
 
@@ -89,7 +99,7 @@ async function resolveGoogleModel({ base, headers, wanted, fetchImpl, force = fa
   try { models = await listModels({ base, headers, fetchImpl, force }); } catch (_) { return wanted; }
   const best = pickBest(models, family, wanted);
   if (best) return best;
-  if (models && models.length) {
+  if (models && models.length && !models.partial) {
     // The key works but Google lists no model of this family for it: say so plainly instead of a raw 404.
     const name = family === 'veo' ? 'Veo (video)' : (family === 'imagen' ? 'Imagen' : 'Gemini image');
     const err = new Error(`Your Gemini API key has no access to ${name} models — Google lists none for it (this usually needs a paid Gemini API plan). Pick "Gemini 2.5 Flash Image" or another model marked Verified.`);

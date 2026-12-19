@@ -200,8 +200,11 @@ function checkGrant(token, { keys, did, id, version, fileSha256, now = Date.now(
   const g = verifyToken(GRANT_DOMAIN, token, keys);
   if (!g || g.v !== 1) throw new Error('grant: signature check failed');
   if (g.did !== did) throw new Error('grant: issued for another computer');
-  if ((id && g.id !== id) || (version && g.version !== version)) throw new Error('grant: issued for another package');
-  if (fileSha256 && g.fileSha256 !== fileSha256) throw new Error('grant: issued for another package file');
+  // Hunt 58: the package checks were skipped when the caller left a field out, so a grant for one package
+  // opened any other. Every field is required now, on both sides.
+  if (!id || !version || !fileSha256) throw new Error('grant: the package id, version and file hash are required');
+  if (g.id !== id || g.version !== version) throw new Error('grant: issued for another package');
+  if (g.fileSha256 !== fileSha256) throw new Error('grant: issued for another package file');
   if (!(Number(g.exp) > now)) throw new Error('grant: expired');
   if (Number(g.iat) > now + 36 * 3600 * 1000) throw new Error('grant: issued in the future');
   return g;
@@ -219,7 +222,9 @@ function checkManifest(token, { keys, did, platform, arch, lastSeq = 0, now = Da
   if (m.did !== did) throw new Error('manifest: issued for another computer');
   if ((platform && m.platform !== platform) || (arch && m.arch !== arch)) throw new Error('manifest: for another platform');
   if (!(Number(m.exp) > now)) throw new Error('manifest: expired');
-  if (Number(m.seq) < Number(lastSeq || 0)) throw new Error('manifest: older than the one already installed');
+  // Hunt 58: a missing `seq` (NaN) compared false and slipped past the rollback check.
+  if (!Number.isSafeInteger(m.seq) || m.seq < 0) throw new Error('manifest: no valid sequence number');
+  if (m.seq < Number(lastSeq || 0)) throw new Error('manifest: older than the one already installed');
   if (!Array.isArray(m.packages)) throw new Error('manifest: no package list');
   const seen = new Set();
   for (const p of m.packages) {

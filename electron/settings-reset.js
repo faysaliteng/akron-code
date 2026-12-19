@@ -19,7 +19,9 @@ const KEEP_BACKUPS = 5;
 const BACKUP_DIRNAME = 'settings-backups';
 const ID_RE = /^settings-[0-9TZ-]{15,32}-[a-f0-9]{6}$/;
 // Never copied into a backup, whatever the caller hands over.
-const SECRET_KEY_RE = /(api[-_]?key|apikey|token|secret|password|passwd|cookie|credential|authorization)/i;
+// Hunt 58: `token` only as a word end (accessToken, authToken, token, github_token): it also matched counts such as
+// maxTokens or swarmBudgetTokens, which a backup then silently dropped and a restore deleted.
+const SECRET_KEY_RE = /(api[-_]?key|apikey|token(?![a-z])|secret|password|passwd|cookie|credential|authorization)/i;
 const NEVER_BACKED_UP = new Set(['provider', 'providerKeys', 'orchestrator', 'account', 'accounts', 'oauth']);
 // What a reset leaves alone: shown in the UI and asserted by the tests.
 const NEVER_RESET = Object.freeze([
@@ -100,10 +102,16 @@ function listBackups(home) {
   return out.sort((a, b) => (b.createdAt - a.createdAt) || (a.id < b.id ? 1 : -1));
 }
 
-function prune(home, keep = KEEP_BACKUPS) {
+function prune(home, keep = KEEP_BACKUPS, protect = []) {
   const all = listBackups(home);
   const removed = [];
-  for (const b of all.slice(keep)) {
+  // Hunt 58: a backup being restored is never pruned by the "before-restore" backup written just before it; the
+  // newest ones make room so the total stays at `keep`.
+  const guard = new Set((Array.isArray(protect) ? protect : [protect]).filter(Boolean).map(String));
+  const guarded = all.filter((b) => guard.has(b.id));
+  const others = all.filter((b) => !guard.has(b.id));
+  const keepOthers = Math.max(0, keep - guarded.length);
+  for (const b of others.slice(keepOthers)) {
     try { fs.unlinkSync(path.join(backupDir(home), b.id + '.json')); removed.push(b.id); } catch (_) {}
   }
   return removed;
@@ -113,7 +121,7 @@ function prune(home, keep = KEEP_BACKUPS) {
  * Write a backup of the current preferences. `settings` is the renderer's
  * persisted settings object; features come from the caller or from disk.
  */
-function createBackup({ home, reason = 'manual', section = '', settings = null, features = null, now = Date.now() } = {}) {
+function createBackup({ home, reason = 'manual', section = '', settings = null, features = null, now = Date.now(), protect = [] } = {}) {
   const disk = readJSON(settingsFile(home), {}) || {};
   const snapSettings = scrub((settings && typeof settings === 'object') ? settings : (disk.uiSettings || {})) || {};
   const snapFeatures = scrub((features && typeof features === 'object') ? features : readFeatures(home)) || {};
@@ -126,7 +134,7 @@ function createBackup({ home, reason = 'manual', section = '', settings = null, 
   } catch (e) {
     return { ok: false, error: String((e && e.message) || e) };
   }
-  prune(home);
+  prune(home, KEEP_BACKUPS, [id, ...(Array.isArray(protect) ? protect : [protect])]);
   return { ok: true, id, createdAt: now, dir: backupDir(home) };
 }
 
@@ -173,22 +181,45 @@ function currentSettings(home) {
  * can itself be undone. Only `uiSettings` and features.json are written; the
  * provider, keys and everything else in settings.json stay as they are.
  */
+/**
+ * The backup laid over the current values, keeping every key a backup never holds (secret-looking names and
+ * NEVER_BACKED_UP, at any depth) from the current values. A restore used to replace uiSettings and features.json
+ * wholesale with the scrubbed copy, so those keys were silently deleted.
+ */
+function mergeKept(backup, current, depth = 0) {
+  const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
+  if (!isObj(backup)) return backup;
+  const out = { ...backup };
+  if (!isObj(current) || depth > 8) return out;
+  for (const [k, v] of Object.entries(current)) {
+    if (SECRET_KEY_RE.test(k) || NEVER_BACKED_UP.has(k)) { out[k] = v; continue; }
+    if (isObj(out[k]) && isObj(v)) out[k] = mergeKept(out[k], v, depth + 1);
+  }
+  return out;
+}
+
 function restoreBackup({ home, id, current = null } = {}) {
   const b = readBackup(home, id);
   if (!b) return { ok: false, error: 'That backup no longer exists.' };
-  const pre = createBackup({ home, reason: 'before-restore', settings: current && current.settings, features: current && current.features });
+  const pre = createBackup({ home, reason: 'before-restore', settings: current && current.settings, features: current && current.features, protect: [id] });
   if (!pre.ok) return { ok: false, error: 'Could not back up the current settings first: ' + pre.error };
+  let features = b.features;
+  let settings = b.settings;
   try {
-    writeJSON(featuresFile(home), b.features);
+    features = mergeKept(b.features, readFeatures(home));
+    writeJSON(featuresFile(home), features);
     const disk = readJSON(settingsFile(home), null);
-    if (disk && typeof disk === 'object') writeJSON(settingsFile(home), { ...disk, uiSettings: { ...b.settings, _updatedAt: Date.now() } });
+    const curUi = (current && current.settings && typeof current.settings === 'object') ? current.settings : ((disk && disk.uiSettings) || {});
+    settings = mergeKept(b.settings, curUi);
+    delete settings._updatedAt;
+    if (disk && typeof disk === 'object') writeJSON(settingsFile(home), { ...disk, uiSettings: { ...mergeKept(b.settings, (disk.uiSettings && typeof disk.uiSettings === 'object') ? disk.uiSettings : {}), _updatedAt: Date.now() } });
   } catch (e) {
     return { ok: false, error: String((e && e.message) || e) };
   }
-  return { ok: true, id, settings: b.settings, features: b.features, createdAt: b.createdAt, undoId: pre.id };
+  return { ok: true, id, settings, features, createdAt: b.createdAt, undoId: pre.id };
 }
 
 module.exports = {
-  KEEP_BACKUPS, NEVER_RESET, dataDir, backupDir, defaults, scrub,
+  KEEP_BACKUPS, NEVER_RESET, SECRET_KEY_RE, dataDir, backupDir, defaults, scrub, mergeKept,
   createBackup, listBackups, readBackup, restoreBackup, resetFeatures, planReset, currentSettings, readFeatures, prune,
 };

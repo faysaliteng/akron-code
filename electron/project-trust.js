@@ -399,8 +399,27 @@ function approveLocked(cwd, items, opts) {
   const all = readStore();
   const rec = all[key] && typeof all[key] === 'object' ? all[key] : {};
   const want = Array.isArray(items) ? items : pendingProjectItems(cwd, opts);
-  const defs = projectMcpDefs(cwd, opts.claudeconfig);
   const approved = [];
+  // approveIfUnchanged passes the hashes it has just checked against disk (inside this same lock): those are
+  // written as they are, so a file that changes afterwards is never approved by a recomputed hash (hunt 58).
+  if (opts && opts.verifiedHashes) {
+    const SINGLE = ['hooks', 'permissions', 'devcontainer', 'lsp'];
+    for (const it of want) {
+      if (!it || typeof it.hash !== 'string' || !/^[0-9a-f]{64}$/.test(it.hash)) continue;
+      if (it.kind === 'mcp') { rec.mcp = { ...(rec.mcp || {}), [String(it.name)]: it.hash }; approved.push({ kind: 'mcp', name: String(it.name) }); }
+      else if (SINGLE.includes(it.kind)) { rec[it.kind] = it.hash; approved.push({ kind: it.kind, name: it.kind }); }
+      else if (it.kind === 'worktree') {
+        const wkey = folderKey(worktreeRoot(cwd));
+        const wrec = wkey === key ? rec : (all[wkey] && typeof all[wkey] === 'object' ? all[wkey] : {});
+        wrec.worktree = it.hash;
+        all[wkey] = wrec;
+        approved.push({ kind: 'worktree', name: 'worktree' });
+      }
+    }
+    if (approved.length) { if (Object.keys(rec).length) all[key] = rec; writeStore(all); }
+    return { approved };
+  }
+  const defs = projectMcpDefs(cwd, opts.claudeconfig);
   for (const it of want) {
     if (!it) continue;
     if (it.kind === 'mcp' && defs[it.name]) { rec.mcp = { ...(rec.mcp || {}), [it.name]: hashOf(defs[it.name]) }; approved.push({ kind: 'mcp', name: it.name }); }
@@ -430,6 +449,11 @@ function approveLocked(cwd, items, opts) {
  */
 function approveIfUnchanged(cwd, shown, opts = {}) {
   if (!cwd) return { approved: [], changed: [] };
+  // The check and the write happen under one store lock, and what is written is the hash that was checked:
+  // approve() would read the files again after waiting for the lock, and approve content the user never saw.
+  return withStoreLock(() => approveIfUnchangedLocked(cwd, shown, opts));
+}
+function approveIfUnchangedLocked(cwd, shown, opts) {
   const defs = projectMcpDefs(cwd, opts.claudeconfig);
   const block = projectHooksBlock(cwd);
   const pblock = projectPermissionsBlock(cwd);
@@ -442,10 +466,10 @@ function approveIfUnchanged(cwd, shown, opts = {}) {
     if (!it || typeof it !== 'object') continue;
     const hash = typeof it.hash === 'string' ? it.hash : '';
     const now = it.kind === 'mcp' ? (defs[it.name] ? hashOf(defs[it.name]) : '') : it.kind === 'hooks' ? (block ? hashOf(block) : '') : it.kind === 'permissions' ? (pblock ? hashOf(pblock) : '') : it.kind === 'devcontainer' ? (dblock ? hashOf(dblock) : '') : it.kind === 'lsp' ? (lblock ? hashOf(lblock) : '') : it.kind === 'worktree' ? (wblock ? hashOf(wblock) : '') : '';
-    if (hash && now && hash === now) ok.push({ kind: it.kind, name: it.kind === 'hooks' || it.kind === 'permissions' || it.kind === 'devcontainer' || it.kind === 'lsp' || it.kind === 'worktree' ? it.kind : String(it.name) });
+    if (hash && now && hash === now) ok.push({ kind: it.kind, name: it.kind === 'hooks' || it.kind === 'permissions' || it.kind === 'devcontainer' || it.kind === 'lsp' || it.kind === 'worktree' ? it.kind : String(it.name), hash: now });
     else changed.push({ kind: it.kind, name: String(it.name) });
   }
-  const r = ok.length ? approve(cwd, ok, opts) : { approved: [] };
+  const r = ok.length ? approveLocked(cwd, ok, { ...opts, verifiedHashes: true }) : { approved: [] };
   return { approved: r.approved, changed };
 }
 

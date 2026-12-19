@@ -22,8 +22,15 @@ function D() {
 
 /** The server key for a plugin of a marketplace, or '' when it cannot have one. */
 function reviewKey(marketplaceUrl, name) {
-  const u = String(marketplaceUrl || '').trim().replace(/^git\+/, '').replace(/^[a-z]+:\/\//i, '').replace(/^[^@/]+@/, '')
-    .replace(/:(?!\d)/, '/').replace(/\/+$/, '').replace(/\.git$/i, '').toLowerCase();
+  const raw = String(marketplaceUrl || '').trim().replace(/^git\+/, '');
+  const hasScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(raw);
+  let u = raw.replace(/^[a-z][a-z0-9+.-]*:\/\//i, '');
+  const hadUser = /^[^@/]+@/.test(u);
+  u = u.replace(/^[^@/]+@/, '');
+  // scp form `git@host:owner/repo` names the same repository as https://host/owner/repo, whatever the owner
+  // starts with (`git@github.com:1password/x`). With a scheme the colon is a port and stays.
+  if (!hasScheme) u = hadUser ? u.replace(/^([\w.-]+):\/?/, '$1/') : u.replace(/^([\w.-]+):(?!\d+(\/|$))\/?/, '$1/');
+  u = u.replace(/\/+$/, '').replace(/\.git$/i, '').toLowerCase();
   const n = String(name || '').trim().toLowerCase();
   if (!u || !n) return '';
   const key = `${u}#${n}`;

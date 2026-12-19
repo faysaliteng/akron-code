@@ -21,6 +21,8 @@ const MAX_FILE = 8 * 1024 * 1024;
 const KEEP_TURNS = 200;
 
 function setRoot(dir) { ROOT = dir; }
+/** The sessions folder now in use (setRoot moves it); session-digest.js reads the logs from here. */
+function root() { return ROOT; }
 // One path segment: `.`/`..`/a leading dot get a `_` in front (5 Dec 2026 audit: a chat id of `..` made the
 // folder ~/.autobot itself, and prune() then deleted audit-ledger.jsonl and other logs there).
 const safe = (s) => noDotSegment(String(s || 'scratch').replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, 120), 'scratch');
@@ -162,4 +164,4 @@ function read(convId, opts = {}) {
   return { turns };
 }
 
-module.exports = { open, read, setRoot, shape, safe, prune, removeConv, shapeArgs };
+module.exports = { open, read, setRoot, root, shape, safe, prune, removeConv, shapeArgs };

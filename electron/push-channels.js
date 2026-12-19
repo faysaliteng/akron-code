@@ -224,6 +224,17 @@ function handleInboundPushCommand(text, permGate) {
   return { ...res, shortId: cmd.shortId, fullId, allow: cmd.allow };
 }
 
+/**
+ * The ntfy Title header. A header value must be Latin-1 without control characters (fetch throws a ByteString
+ * TypeError otherwise), and run titles are often Hindi, Chinese or carry an emoji: those go as an RFC 2047
+ * encoded word, which ntfy decodes (hunt 58). Plain ASCII titles are sent as they are.
+ */
+function ntfyTitleHeader(title) {
+  const clean = String(title == null ? '' : title).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200);
+  if (/^[\x20-\x7e]*$/.test(clean)) return clean;
+  return `=?UTF-8?B?${Buffer.from(clean, 'utf8').toString('base64')}?=`;
+}
+
 async function defaultHttpPost(url, headers, bodyStr) {
   const res = await fetch(url, {
     method: 'POST',
@@ -273,7 +284,7 @@ async function sendPushAlert({
   const deliveries = [];
 
   if (cfg.ntfy && cfg.ntfy.enabled && cfg.ntfy.topicUrl) {
-    const headers = { Title: title, Priority: kind === 'permission' || kind === 'stuck' ? 'high' : 'default' };
+    const headers = { Title: ntfyTitleHeader(title), Priority: kind === 'permission' || kind === 'stuck' ? 'high' : 'default' };
     if (cfg.ntfy.token) headers.Authorization = `Bearer ${cfg.ntfy.token}`;
     try {
       const r = await transportFn(cfg.ntfy.topicUrl, headers, fullText);
@@ -328,4 +339,5 @@ module.exports = {
   parseInboundPushCommand,
   handleInboundPushCommand,
   sendPushAlert,
+  ntfyTitleHeader,
 };

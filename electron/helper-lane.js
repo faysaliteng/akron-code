@@ -179,6 +179,20 @@ function ledgerFile() {
 
 function emptyLedger() { return { since: new Date().toISOString(), byFeature: {} }; }
 
+// Hunt 58: the ledger was rewritten in place, so a crash mid-write left a truncated file, load() fell back to
+// an empty ledger and the next record wiped the cost history. Write a temp file and rename it over.
+function writeLedger(f, st) {
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  const tmp = `${f}.${process.pid}.${Math.random().toString(36).slice(2, 8)}.tmp`;
+  try {
+    fs.writeFileSync(tmp, JSON.stringify(st, null, 2));
+    fs.renameSync(tmp, f);
+  } catch (e) {
+    try { fs.unlinkSync(tmp); } catch (_) {}
+    throw e;
+  }
+}
+
 const ledger = {
   _state: null,
   _listeners: new Set(),
@@ -210,7 +224,7 @@ const ledger = {
     row.lastModel = String(model || '');
     row.lastAt = new Date().toISOString();
     const f = ledgerFile();
-    if (f) { try { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify(st, null, 2)); } catch (_) {} }
+    if (f) { try { writeLedger(f, st); } catch (_) {} }
     const entry = { feature: key, model: String(model || ''), prompt, completion, usd: cost, inTurn };
     for (const fn of this._listeners) { try { fn(entry); } catch (_) {} }
     return entry;
@@ -221,7 +235,7 @@ const ledger = {
     const total = rows.reduce((a, r) => ({ calls: a.calls + r.calls, prompt: a.prompt + r.prompt, completion: a.completion + r.completion, usd: Math.round((a.usd + r.usd) * 1e6) / 1e6 }), { calls: 0, prompt: 0, completion: 0, usd: 0 });
     return { since: st.since, rows, total };
   },
-  reset() { this._state = emptyLedger(); const f = ledgerFile(); if (f) { try { fs.writeFileSync(f, JSON.stringify(this._state, null, 2)); } catch (_) {} } return this._state; },
+  reset() { this._state = emptyLedger(); const f = ledgerFile(); if (f) { try { writeLedger(f, this._state); } catch (_) {} } return this._state; },
   onRecord(fn) { this._listeners.add(fn); return () => this._listeners.delete(fn); },
   _forget() { this._state = null; },
 };

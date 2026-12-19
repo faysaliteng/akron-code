@@ -14,7 +14,7 @@ function readPrefix(cwd) {
     const s = require('./store').getSettings() || {};
     const ui = s.uiSettings || {};
     const raw = ui.branchPrefix !== undefined ? ui.branchPrefix : s.branchPrefix;
-    return String(raw || '').trim().replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '');
+    return require('./project-lookup').cleanPrefix(raw); // the same git-safe cleaning as a project's own prefix
   } catch (_) {
     return '';
   }

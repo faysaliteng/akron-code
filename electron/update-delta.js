@@ -227,8 +227,26 @@ async function fetchBlockmap(url, { fetchImpl, headers = {}, timeoutMs = 20000 }
   try {
     const r = await fetchImpl(url, { headers: { 'User-Agent': 'Akron-Code-Updater/1.5', ...headers }, redirect: 'follow', signal: AbortSignal.timeout(timeoutMs) });
     if (!r || !r.ok) return null;
-    if (Number(r.headers && r.headers.get && r.headers.get('content-length')) > MAX_BLOCKMAP_BYTES) return null;
-    const buf = Buffer.from(await r.arrayBuffer());
+    if (Number(r.headers && r.headers.get && r.headers.get('content-length')) > MAX_BLOCKMAP_BYTES) { discard(r); return null; }
+    // Hunt 58: the body was read whole with arrayBuffer(), so a chunked answer with no length header was
+    // buffered without limit. It is streamed now and dropped as soon as it passes the cap.
+    let buf;
+    if (r.body && typeof r.body.getReader === 'function') {
+      const reader = r.body.getReader();
+      const parts = [];
+      let total = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.byteLength;
+        if (total > MAX_BLOCKMAP_BYTES) { try { await reader.cancel(); } catch (_) {} return null; }
+        parts.push(Buffer.from(value.buffer, value.byteOffset, value.byteLength));
+      }
+      buf = Buffer.concat(parts, total);
+    } else {
+      buf = Buffer.from(await r.arrayBuffer());
+      if (buf.length > MAX_BLOCKMAP_BYTES) return null;
+    }
     parseBlockmap(buf);
     return buf;
   } catch (_) {

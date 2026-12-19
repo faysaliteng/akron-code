@@ -20,7 +20,8 @@ function sha256Hex(text) {
 
 function detectLanguage(extOrPath = '') {
   const ext = String(extOrPath || '').toLowerCase();
-  const norm = ext.startsWith('.') ? ext : path.extname(ext);
+  // Hunt 58 (d16): only a bare extension (".py") is taken as is; "./src/a.py" or "../x/a.ts" is a path.
+  const norm = /^\.[a-z0-9+]+$/.test(ext) ? ext : path.extname(ext);
   if (/^\.(js|jsx|mjs|cjs)$/.test(norm)) return 'javascript';
   if (/^\.(ts|tsx)$/.test(norm)) return 'typescript';
   if (norm === '.py') return 'python';
@@ -367,12 +368,16 @@ function extractScopesIndent(rawLines, maskedLines, lang) {
         });
       }
     } else {
-      // Ruby
+      // Ruby. Hunt 58 (d17): every `end` popped the stack but only def/class/module pushed, so an `if … end` or
+      // `do … end` inside a method closed the method early (and the method's own `end` closed its class). Block
+      // openers are tracked too (as anonymous entries that never become symbols); a one-line `… end` and an
+      // endless `def x = …` open nothing.
+      const closesHere = /\bend\s*$/.test(masked.replace(/\s+$/, '')) || /;\s*end\b/.test(masked);
       const decl = matchDeclaration(masked, raw, lang, stack.some((s) => s.container));
       if (decl) {
-        const parent = [...stack].reverse().find((s) => s.container)?.name || '';
+        const parent = [...stack].reverse().find((s) => s.container && !s.block)?.name || '';
         const breadcrumb = parent ? `${parent} > ${decl.name}` : decl.name;
-        stack.push({
+        const entry = {
           name: decl.name,
           kind: decl.kind,
           line: lineNo,
@@ -382,22 +387,40 @@ function extractScopesIndent(rawLines, maskedLines, lang) {
           breadcrumb,
           container: decl.container,
           indent: lineIndent(raw),
-        });
+        };
+        const endless = /^\s*def\s+(?:self\.)?[A-Za-z_][\w?!]*(?:\([^)]*\))?\s*=(?!=|~)/.test(masked);
+        if (endless || closesHere) symbols.push(entry);
+        else stack.push(entry);
       } else if (/^\s*end\b/.test(masked) && stack.length) {
         const closed = stack.pop();
-        closed.endLine = lineNo;
-        symbols.push(closed);
+        if (!closed.block) {
+          closed.endLine = lineNo;
+          symbols.push(closed);
+        }
+      } else if (!closesHere && rubyOpensBlock(masked)) {
+        stack.push({ block: true, container: false, name: '', line: lineNo });
       }
     }
   }
 
   while (stack.length) {
     const closed = stack.pop();
+    if (closed.block) continue;
     closed.endLine = rawLines.length;
     symbols.push(closed);
   }
   symbols.sort((a, b) => a.line - b.line);
   return symbols;
+}
+
+/** A Ruby line that opens a block closed by `end` (not a modifier `x if y`, which needs none). */
+function rubyOpensBlock(masked) {
+  const t = String(masked || '');
+  if (/^\s*(?:if|unless|while|until|case|begin|for)\b/.test(t)) return true;
+  if (/^\s*class\s*<</.test(t)) return true;
+  if (/(?:=|\|\||&&|\(|,|return)\s*(?:if|unless|case|begin|while|until)\b/.test(t)) return true;
+  if (/\bdo\s*(?:\|[^|]*\|)?\s*$/.test(t.replace(/\s+$/, ''))) return true;
+  return false;
 }
 
 function extractScopesBrace(rawLines, maskedLines, lang) {

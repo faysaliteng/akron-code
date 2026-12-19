@@ -33,7 +33,15 @@ let events = [];
 let nextSeq = 1;
 const byId = new Map(); // id -> record (only records still in `events`)
 const openCalls = new Map(); // callKey -> record id
+// The permission mode each chat last reported. Bounded (hunt 58: one entry per conversation id was kept for the
+// life of the process); the least recently set or read chats are dropped first.
 const modeByConv = new Map();
+const MODE_BY_CONV_MAX = 500;
+function setConvMode(convId, mode) {
+  modeByConv.delete(convId);
+  modeByConv.set(convId, String(mode));
+  while (modeByConv.size > MODE_BY_CONV_MAX) modeByConv.delete(modeByConv.keys().next().value);
+}
 let mcpUrlResolver = null;
 
 // Patterns are built from pieces so this file never trips a secret scanner.
@@ -231,11 +239,11 @@ function observeRunEvent(evt, meta = {}) {
   const subagent = evt.subagent || null;
   switch (evt.type) {
     case 'permissionMode':
-      if (evt.mode) modeByConv.set(convId, String(evt.mode));
+      if (evt.mode) setConvMode(convId, evt.mode);
       return;
     case 'tool': {
       const name = String(evt.name || 'tool');
-      if (evt.mode) modeByConv.set(convId, String(evt.mode));
+      if (evt.mode) setConvMode(convId, evt.mode);
       const mode = evt.mode || modeByConv.get(convId) || 'unknown';
       const sum = summarizeArgs(name, evt.args);
       const mcpServer = (/^mcp__([A-Za-z0-9_]+?)__/.exec(name) || [])[1] || null;
@@ -360,4 +368,6 @@ module.exports = {
   clear,
   subscribe,
   setMcpUrlResolver,
+  _modeByConvSize: () => modeByConv.size,
+  MODE_BY_CONV_MAX,
 };

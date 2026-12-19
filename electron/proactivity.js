@@ -160,6 +160,10 @@ function upsertMatter({
     if (existing.status === 'dismissed' && unchanged) {
       return { suppressed: true, reason: 'dismissed_unchanged', matter: existing };
     }
+    // Hunt 58: "handled" sticks while nothing changed too; every scan used to flip it back to open.
+    if (existing.status === 'handled' && unchanged) {
+      return { suppressed: true, reason: 'handled_unchanged', matter: existing };
+    }
     if (existing.status === 'snoozed' && Number(existing.snoozeUntil) > nowMs && unchanged) {
       return { suppressed: true, reason: 'snoozed', matter: existing };
     }

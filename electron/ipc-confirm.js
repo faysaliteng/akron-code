@@ -343,7 +343,10 @@ function realish(p, depth = 0) {
 const norm = (p) => { const s = String(p).replace(/\\/g, '/'); return CASE_INSENSITIVE ? s.toLowerCase() : s; };
 
 const HOME_FILES = ['.zshrc', '.zshenv', '.zprofile', '.zlogin', '.zlogout', '.bashrc', '.bash_profile', '.bash_login', '.bash_logout', '.profile', '.cshrc', '.tcshrc', '.kshrc', '.config/fish/config.fish', '.claude.json', '.claude/settings.json', '.claude/settings.local.json',
-  '.gitconfig', '.config/git/config', '.config/git/attributes', '.config/git/ignore', '.bash_aliases', '.npmrc', '.pypirc', '.netrc', '.docker/config.json'];
+  '.gitconfig', '.config/git/config', '.config/git/attributes', '.config/git/ignore', '.bash_aliases', '.npmrc', '.pypirc', '.netrc', '.docker/config.json',
+  // Config files that name a program the tool runs (hunt 58): AWS credential_process, kubeconfig exec plugins,
+  // GitHub CLI aliases ("!" shell aliases) and its credential/host settings.
+  '.aws/config', '.aws/credentials', '.kube/config', '.config/gh/hosts.yml', '.config/gh/config.yml'];
 const HOME_DIRS = ['.config/fish/conf.d', '.config/fish/functions', 'Library/LaunchAgents', 'Library/LaunchDaemons', '.config/systemd', '.config/autostart', '.claude/hooks', '.ssh'];
 const ABS_DIRS = ['/Library/LaunchAgents', '/Library/LaunchDaemons', '/etc/systemd', '/etc/cron.d', '/etc/profile.d'];
 const AKRON_FILES = ['settings.json', 'settings.local.json', 'features.json', 'orchestrator.json', 'hooks.json', 'project-trust.json', 'managed-settings.json', 'mcp.json', 'mcp-servers.json', '.mcp.json', 'claude_desktop_config.json'];

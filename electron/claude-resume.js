@@ -38,8 +38,15 @@ function save(db) {
     for (const id of ids.slice(MAX_ENTRIES)) delete db.entries[id];
     const owned = Object.keys(db.owned).sort((a, b) => (db.owned[b] || 0) - (db.owned[a] || 0));
     for (const id of owned.slice(MAX_OWNED)) delete db.owned[id];
-    fs.mkdirSync(path.dirname(file()), { recursive: true });
-    fs.writeFileSync(file(), JSON.stringify(db), { mode: 0o600 });
+    const f = file();
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    // The app and `akron -p` both write this file: a reader must never see it half-written (load() would
+    // then return empty and forget every session), so write a temporary file and rename it into place.
+    const tmp = `${f}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
+    try {
+      fs.writeFileSync(tmp, JSON.stringify(db), { mode: 0o600 });
+      fs.renameSync(tmp, f);
+    } catch (e) { try { fs.rmSync(tmp, { force: true }); } catch (_) {} throw e; }
   } catch (_) {}
 }
 

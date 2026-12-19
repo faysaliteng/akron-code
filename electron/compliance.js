@@ -577,6 +577,19 @@ function snapshot(profile) {
 // only, capped on read.
 // ---------------------------------------------------------------------------
 const AUDIT_MAX_BYTES = 512 * 1024;
+// Rotated files kept (compliance-audit.jsonl.1 newest … .N oldest). Rotation used to rename over .1 every time,
+// so each rotation erased the one before it and the ledger kept only the last ~1 MB (hunt 58).
+const AUDIT_KEEP_FILES = 20;
+const rotatedAudit = (n) => `${auditFile()}.${n}`;
+
+function rotateAudit() {
+  const file = auditFile();
+  try { fs.rmSync(rotatedAudit(AUDIT_KEEP_FILES), { force: true }); } catch (_) {}
+  for (let n = AUDIT_KEEP_FILES - 1; n >= 1; n--) {
+    try { if (fs.existsSync(rotatedAudit(n))) fs.renameSync(rotatedAudit(n), rotatedAudit(n + 1)); } catch (_) {}
+  }
+  fs.renameSync(file, rotatedAudit(1));
+}
 
 function recordDeletion(entry) {
   const profile = getProfile();
@@ -595,7 +608,7 @@ function recordDeletion(entry) {
     // Rotate once past the cap rather than growing without bound.
     try {
       const stat = fs.statSync(file);
-      if (stat.size > AUDIT_MAX_BYTES) fs.renameSync(file, file + '.1');
+      if (stat.size > AUDIT_MAX_BYTES) rotateAudit();
     } catch (_) {}
     fs.appendFileSync(file, JSON.stringify(row) + '\n', 'utf8');
   } catch (_) {}
@@ -604,14 +617,19 @@ function recordDeletion(entry) {
 
 function readAudit(limit) {
   const max = Number.isFinite(limit) && limit > 0 ? Math.min(limit, 500) : 50;
-  let text = '';
-  try {
-    if (fs.existsSync(auditFile())) text = fs.readFileSync(auditFile(), 'utf8');
-  } catch (_) {}
-  const lines = text.split('\n').filter(Boolean);
   const out = [];
-  for (let i = lines.length - 1; i >= 0 && out.length < max; i--) {
-    try { out.push(JSON.parse(lines[i])); } catch (_) {}
+  // Newest first: the current file, then the rotated ones (.1 newest … .N oldest) until `max` rows are read.
+  for (let n = 0; n <= AUDIT_KEEP_FILES && out.length < max; n++) {
+    const fp = n === 0 ? auditFile() : rotatedAudit(n);
+    let text = '';
+    try {
+      if (!fs.existsSync(fp)) continue;
+      text = fs.readFileSync(fp, 'utf8');
+    } catch (_) { continue; }
+    const lines = text.split('\n').filter(Boolean);
+    for (let i = lines.length - 1; i >= 0 && out.length < max; i--) {
+      try { out.push(JSON.parse(lines[i])); } catch (_) {}
+    }
   }
   return out;
 }

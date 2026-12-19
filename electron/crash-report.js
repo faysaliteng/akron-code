@@ -197,14 +197,23 @@ function captureRenderer(err, { now = Date.now, flushDelayMs } = {}) {
     if (_seen.has(payload.signature)) return { queued: false, reason: 'duplicate' };
     if (enabled() && sentRecently(payload.signature, now())) { _seen.add(payload.signature); return { queued: false, reason: 'duplicate' }; }
     _rendererTimes = _rendererTimes.filter((t) => now() - t < HOUR);
-    if (_rendererTimes.length >= LIMITS.rendererPerHour) {
+    // The cap counts the last hour across restarts (crash-state.json `renderer`), as for rejections (hunt 58:
+    // window errors only counted this process, so every restart started a fresh allowance).
+    const persisted = enabled() ? (readState().renderer || []).filter((t) => now() - t < HOUR) : [];
+    if (Math.max(_rendererTimes.length, persisted.length) >= LIMITS.rendererPerHour) {
       _seen.add(payload.signature);
       try { dl.record('warn', 'crash', 'renderer-rate-limited', { signature: payload.signature }); } catch (_) {}
       return { queued: false, reason: 'rate-limited' };
     }
     const res = capture(payload, flushDelayMs == null ? undefined : { flushDelayMs });
     _seen.add(payload.signature);
-    if (res.queued) _rendererTimes.push(now());
+    if (res.queued) {
+      const t = now();
+      _rendererTimes.push(t);
+      const st = readState();
+      st.renderer = [...(st.renderer || []).filter((x) => t - x < HOUR), t];
+      writeState(st);
+    }
     return res;
   } catch (_) { return { queued: false }; }
 }
@@ -378,8 +387,14 @@ function flush({ now = Date.now } = {}) {
         break;
       }
     }
-    const latest = readState(); // a rejection queued while this flush ran recorded its time meanwhile
-    st.rejections = latest.rejections.filter((t) => now() - t < HOUR);
+    // A rejection or window error queued while this flush awaited the network recorded its time meanwhile: the
+    // hourly lists are taken from the file as it is now (only ever appended to, so a superset of what this flush
+    // read), never from the copy read before the await (hunt 58: `renderer` times were written back stale and erased).
+    const latest = readState();
+    const recent = (a) => (a || []).filter((t) => Number.isFinite(t) && now() - t < HOUR);
+    st.rejections = recent(latest.rejections);
+    st.renderer = recent(latest.renderer);
+    for (const [sig, at] of Object.entries(latest.sent || {})) if (!(sig in st.sent) && now() - at <= LIMITS.dedupeMs) st.sent[sig] = at;
     writeState(st);
     return out;
   })().finally(() => { _flushing = null; });

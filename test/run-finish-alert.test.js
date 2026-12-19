@@ -104,6 +104,9 @@ test('the alert names the chat, says finished or failed, and carries one short c
   assert.equal(fin.lastReplyText([{ role: 'assistant', content: 'A' }, { role: 'assistant', content: [{ type: 'tool_use' }] }]), 'A');
 });
 
+// The ntfy Title header carries non-ASCII titles as an RFC 2047 encoded word (hunt 58): decoded here.
+const ntfyTitle = (h) => { const m = /^=\?UTF-8\?B\?([A-Za-z0-9+/=]*)\?=$/.exec(String(h)); return m ? Buffer.from(m[1], 'base64').toString('utf8') : h; };
+
 test('a chat run: default long-runs-only keeps today\'s behaviour', async () => {
   const { deps, sent } = rig();
   const short = await fin.afterChatRun({ convId: 'a', title: 'Quick question', elapsedMs: 5000, outcome: { ok: true, messages: reply('Yes.') }, deps });
@@ -113,7 +116,7 @@ test('a chat run: default long-runs-only keeps today\'s behaviour', async () => 
   assert.equal(long.ok, true);
   assert.equal(sent.length, 2, 'ntfy and webhook');
   const ntfy = sent.find((s) => s.url.includes('ntfy'));
-  assert.equal(ntfy.headers.Title, 'Akron Code · Finished');
+  assert.equal(ntfyTitle(ntfy.headers.Title), 'Akron Code · Finished'); // hunt 58: non-ASCII goes RFC 2047-encoded
   assert.equal(ntfy.body, 'Chat “Big refactor” finished in 45s.\nRefactor complete; 12 files changed.');
   const hook = JSON.parse(sent.find((s) => s.url.includes('hooks')).body);
   assert.equal(hook.kind, 'finished');
@@ -136,7 +139,7 @@ test('a chat run: Every run, and a failure says so with the error line', async (
   await fin.afterChatRun({ convId: 'c', title: 'Deploy', elapsedMs: 2000, outcome: { ok: false, error: 'The model provider is unreachable.\nstack...' }, deps });
   assert.equal(sent.length, 2);
   const ntfy = sent.find((s) => s.url.includes('ntfy'));
-  assert.equal(ntfy.headers.Title, 'Akron Code · Failed');
+  assert.equal(ntfyTitle(ntfy.headers.Title), 'Akron Code · Failed'); // hunt 58: non-ASCII goes RFC 2047-encoded
   assert.equal(ntfy.body, 'Chat “Deploy” failed after 2s.\nThe model provider is unreachable.');
   assert.equal(JSON.parse(sent.find((s) => s.url.includes('hooks')).body).kind, 'failed');
   const none = await fin.afterChatRun({ convId: 'c', title: 'Deploy', elapsedMs: 2000, outcome: undefined, deps });

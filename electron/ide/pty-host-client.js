@@ -107,7 +107,22 @@ function connectTo(info, { timeoutMs = 1500 } = {}) {
       const conn = new HostConnection(sock);
       try {
         const hello = await conn.request('hello', { token: info.token }, timeoutMs);
-        if (hello.protocol !== PROTOCOL) { conn.close(); reject(new Error(`terminal host speaks protocol ${hello.protocol}, this app ${PROTOCOL}`)); return; }
+        if (hello.protocol !== PROTOCOL) {
+          // Hunt 58: a host from an older (or newer) app cannot be used, and the caller then removes
+          // host.json and starts a new host. Without this the old host and every shell it held were
+          // left running with no handle to end them. Ask it to shut down (it kills its sessions) and
+          // wait for it to drop the connection; if it will not, end its process.
+          const gone = new Promise((r) => { if (conn.closed) r(); else conn.once('close', r); });
+          let asked = false;
+          try { await conn.request('shutdown', {}, timeoutMs); asked = true; } catch (_) {}
+          if (asked) await Promise.race([gone, new Promise((r) => { const w = setTimeout(r, timeoutMs); if (w.unref) w.unref(); })]);
+          else if (Number.isInteger(hello.pid) && hello.pid > 0 && hello.pid !== process.pid) { try { process.kill(hello.pid, 'SIGTERM'); } catch (_) {} }
+          conn.close();
+          const err = new Error(`terminal host speaks protocol ${hello.protocol}, this app ${PROTOCOL}`);
+          err.code = 'PROTOCOL_MISMATCH';
+          reject(err);
+          return;
+        }
         conn.hostPid = hello.pid;
         resolve(conn);
       } catch (err) { conn.close(); reject(err); }

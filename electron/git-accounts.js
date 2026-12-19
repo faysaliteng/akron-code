@@ -389,7 +389,11 @@ async function init(cwd) {
 /** Create a repository on a signed-in host, add it as origin and push. */
 async function publish(cwd, { host, name, isPrivate = true, description = '' } = {}) {
   const accts = loadAccounts().filter((a) => a.kind !== 'git');
-  const a = accts.find((x) => x.host === normHost(host)) || accts[0];
+  // Hunt 58: a named host with no account is refused. Falling back to the first account created the
+  // repository (public, if asked) on another service than the one the user chose.
+  const want = host ? normHost(host) : '';
+  const a = want ? accts.find((x) => x.host === want) : accts[0];
+  if (!a && want) return { ok: false, error: `Not signed in to ${want}. Sign in to it first (Settings → Git accounts); nothing was published.` };
   if (!a) return { ok: false, error: 'Sign in to GitHub, GitLab or a Gitea host first.' };
   const info = await remoteInfo(cwd);
   if (info.origin) return push(cwd);
@@ -481,14 +485,17 @@ function register(ipcMain) {
   });
   // The same, plus a required absolute, existing folder in `cwd`.
   const hc = (name, fn) => ht(name, (p) => (validDir(p.cwd) ? fn(p) : { ok: false, error: 'Open a project folder first.' }));
+  // Hunt 58: signing in (gh token import, device flow) and every handler that runs git in a folder or uses the
+  // saved token answers only Akron's own window; a folder must be an absolute, existing directory (an
+  // undefined or relative cwd ran git in Electron's own working directory).
   h('gitacct:list', () => listAccounts());
   ht('gitacct:add', (p) => addAccount(p));
   ht('gitacct:remove', (p) => removeAccount(p.host));
-  h('gitacct:ghCli', () => signInWithGhCli());
-  h('gitacct:deviceStart', () => deviceStart());
-  h('gitacct:devicePoll', (p) => devicePoll(p.deviceCode));
+  ht('gitacct:ghCli', () => signInWithGhCli());
+  ht('gitacct:deviceStart', () => deviceStart());
+  ht('gitacct:devicePoll', (p) => devicePoll(p.deviceCode));
   h('gitacct:repos', () => listRepos());
-  h('git:remoteInfo', (p) => remoteInfo(p.cwd));
+  hc('git:remoteInfo', (p) => remoteInfo(p.cwd));
   hc('git:push', (p) => push(p.cwd));
   hc('git:pull', (p) => pull(p.cwd));
   hc('git:fetch', (p) => fetchRemote(p.cwd));
@@ -498,12 +505,12 @@ function register(ipcMain) {
   hc('git:publish', (p) => publish(p.cwd, p));
   hc('git:createPr', (p) => createPullRequest(p.cwd, p));
   // Item 36: issues, the branch's pull request with its CI checks, merge (git-flow.js).
-  h('git:issues', (p) => require('./git-flow').listIssues(p.cwd, p));
-  h('git:prStatus', (p) => require('./git-flow').prStatus(p.cwd));
+  hc('git:issues', (p) => require('./git-flow').listIssues(p.cwd, p));
+  hc('git:prStatus', (p) => require('./git-flow').prStatus(p.cwd));
   hc('git:mergePr', (p) => require('./git-flow').mergePr(p.cwd, p));
-  h('git:prFeedback', (p) => require('./git-flow').prFeedback(p.cwd, p)); // item 46b
+  hc('git:prFeedback', (p) => require('./git-flow').prFeedback(p.cwd, p)); // item 46b
   // Item 50: repository, worktree and branch of each chat folder (workspace-map.js).
-  h('git:workspaceMap', (p) => require('./workspace-map').map(p.cwds));
+  ht('git:workspaceMap', (p) => require('./workspace-map').map(p.cwds));
 }
 
 function accountForHost(host) { return loadAccounts().find((a) => a.host === host && a.kind !== 'git') || null; }

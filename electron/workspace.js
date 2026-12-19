@@ -344,15 +344,62 @@ function get(convId) {
   return null;
 }
 
+// Hunt 58 (d15): setDir takes a path from the renderer (autobot:setWorkspace) and used to create it and write
+// .autobot/MINDMAP.md into it, whatever it was: ~/.ssh, ~/Library/LaunchAgents, the home folder itself (whose
+// .autobot is Akron's own data folder), a system folder. Those are refused now (nothing is created or written,
+// the conversation keeps its folder), and the stub is written only into a folder created here or one that
+// already holds a project.
+const PROJECT_MARKERS = ['.git', 'package.json', 'pyproject.toml', 'requirements.txt', 'go.mod', 'Cargo.toml', 'pom.xml',
+  'build.gradle', 'Gemfile', 'composer.json', 'Makefile', 'CMakeLists.txt', 'README.md', '.autobot', 'MINDMAP.md'];
+
+function isInsideOrSame(child, dir) {
+  const rel = path.relative(dir, child);
+  return rel === '' || (!!rel && rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel));
+}
+
+/** Why `dir` can never be a conversation's folder ('' when it can). */
+function refusedWorkspaceDir(dir) {
+  const fold = (p) => (process.platform === 'win32' || process.platform === 'darwin' ? p.toLowerCase() : p);
+  let real = dir;
+  try { real = fs.realpathSync(dir); } catch (_) { real = dir; }
+  const forms = [...new Set([path.resolve(dir), path.resolve(real)])].map(fold);
+  const home = os.homedir();
+  const same = (a) => forms.includes(fold(path.resolve(a)));
+  const under = (a) => forms.some((f) => isInsideOrSame(f, fold(path.resolve(a))));
+  if (forms.some((f) => f === fold(path.parse(f).root))) return 'the top of the disk';
+  if (same(home)) return 'the home folder itself';
+  const dataDir = process.env.AUTOBOT_HOME || path.join(home, '.autobot');
+  // Conversation folders made in the fallback root (<data>/workspaces/…) are fine; the rest of the data folder is not.
+  if ((under(dataDir) || under(path.join(home, '.autobot'))) && !forms.some((f) => isInsideOrSame(f, fold(path.resolve(FALLBACK_ROOT))) && f !== fold(path.resolve(FALLBACK_ROOT)))) return "Akron Code's own data folder";
+  for (const d of ['.ssh', '.gnupg', '.aws', '.kube', '.docker', '.config/gh', '.config/akron-release', '.config/akron-backup',
+    'Library/LaunchAgents', 'Library/Keychains', '.config/autostart', 'AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Startup']) {
+    if (under(path.join(home, d))) return 'a folder that holds keys or start-up programs';
+  }
+  try { if (require('./sandbox').isProtectedCredentialPath(dir)) return 'a credential store'; } catch (_) { return 'a folder that could not be checked'; }
+  const sys = process.platform === 'win32'
+    ? [process.env.SystemRoot || 'C:\\Windows', process.env.ProgramFiles || 'C:\\Program Files', process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', process.env.ProgramData || 'C:\\ProgramData']
+    : ['/System', '/bin', '/sbin', '/etc', '/private/etc', '/usr/bin', '/usr/sbin', '/usr/lib', '/Library/LaunchAgents', '/Library/LaunchDaemons', '/Library/StartupItems', '/boot', '/proc', '/sys', '/dev'];
+  if (sys.some((s) => under(s))) return 'a system folder';
+  return '';
+}
+
 /** Point a conversation at an explicit directory (user-chosen). */
 function setDir(convId, dir) {
   const map = read();
   const id = convId || '__default';
   const resolved = path.resolve(expandPath(dir));
+  const why = refusedWorkspaceDir(resolved);
+  if (why) {
+    try { console.warn(`[workspace] refused ${resolved}: ${why}`); } catch (_) {}
+    const cur = map[id] && map[id].dir && fs.existsSync(map[id].dir) ? map[id] : null;
+    return { ...(cur || { dir: '', title: '' }), refused: true, error: `A conversation cannot work in ${why}.` };
+  }
+  const existed = fs.existsSync(resolved);
   fs.mkdirSync(resolved, { recursive: true });
   map[id] = { dir: resolved, title: path.basename(resolved), at: Date.now() };
   write(map);
-  try { mindmap.ensureStub(resolved, path.basename(resolved)); } catch (_) {}
+  const isProject = !existed || isInsideOrSame(resolved, path.resolve(ROOT)) || PROJECT_MARKERS.some((m) => { try { return fs.existsSync(path.join(resolved, m)); } catch (_) { return false; } });
+  if (isProject) { try { mindmap.ensureStub(resolved, path.basename(resolved)); } catch (_) {} }
   return map[id];
 }
 
@@ -485,4 +532,4 @@ function projectRootOf(paths, { home = os.homedir(), roots = [ROOT, FALLBACK_ROO
   return '';
 }
 
-module.exports = { isShelf, projectRootOf, folderNamedIn, ROOT, FALLBACK_ROOT, ensure, usable, isFallbackDir, onFallback, get, setDir, scratch, read, write, slugify, reconcile, isGenericDirName, migrateDir };
+module.exports = { refusedWorkspaceDir, isShelf, projectRootOf, folderNamedIn, ROOT, FALLBACK_ROOT, ensure, usable, isFallbackDir, onFallback, get, setDir, scratch, read, write, slugify, reconcile, isGenericDirName, migrateDir };

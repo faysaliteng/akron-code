@@ -134,7 +134,24 @@ class ShellManager {
   }
 
   // Run a command and wait for completion marker (for the Bash tool).
+  // Hunt 58: runs on one shell id are serialized. Two at once both reset entry.buffer (one run's
+  // output was lost) and their stdin writes interleaved; each now waits for the previous one.
   async run(id, command, opts = {}) {
+    const slot = this.shells.get(id);
+    if (!slot) throw new Error('shell not running');
+    const prev = slot.queue || Promise.resolve();
+    let release = () => {};
+    const mine = new Promise((r) => { release = r; });
+    slot.queue = prev.then(() => mine);
+    await prev.catch(() => {});
+    try {
+      return await this._runNow(id, command, opts);
+    } finally {
+      release();
+    }
+  }
+
+  async _runNow(id, command, opts = {}) {
     const { entry, restarted } = this._ensureAlive(id);
     // First run after a (re)start: wait (up to ~5 s) for the startup sentinel so rc banners do not leak in.
     if (entry.startup) {
@@ -211,7 +228,15 @@ class ShellManager {
         ? `\nWrite-Output ""\nWrite-Output ("${m1}" + "${m2}")\n`
         : `\nprintf '\\n%s%s\\n' '${m1}' '${m2}'\n`;
       // Trailing whitespace/newlines go; the marker sits on its own line so `cmd &`, `cmd # note` and heredocs work.
-      entry.proc.stdin.write(String(command).replace(/\s+$/, '') + tail);
+      // Hunt 58: a write that throws used to reject the promise with the timer and listener still armed; the
+      // timer then fired later and killed the children of a possibly reused pid. Clean up and report it.
+      try {
+        entry.proc.stdin.write(String(command).replace(/\s+$/, '') + tail);
+      } catch (e) {
+        cleanup();
+        resolve('[could not send the command to the shell: ' + String((e && e.message) || e) + ']');
+        return;
+      }
       poll = setInterval(() => {
         this._dropAbandoned(entry);
         if (entry.buffer.includes(marker)) {

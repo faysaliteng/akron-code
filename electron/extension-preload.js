@@ -139,10 +139,19 @@ function buildNamespace(ns) {
   return out;
 }
 
+// Messages posted before the host hands out the port id (the usual "connect, then post at once") wait here.
+const PORT_QUEUE_MAX = 100;
+
 function connect(info) {
   const portName = typeof info === 'string' ? info : (info && info.name) || '';
   const handlers = [];
+  const disconnectHandlers = []; // this port's own onDisconnect (it was the shared runtime.onDisconnect event)
   let portId = null;
+  let closed = false;
+  let pending = [];
+  const fireDisconnect = () => {
+    for (const fn of disconnectHandlers.slice()) { try { fn(port); } catch (_) {} }
+  };
   const port = {
     name: portName || 'port',
     onMessage: {
@@ -150,19 +159,38 @@ function connect(info) {
       removeListener(fn) { const i = handlers.indexOf(fn); if (i >= 0) handlers.splice(i, 1); },
       hasListener(fn) { return handlers.includes(fn); },
     },
-    onDisconnect: makeEvent('runtime', 'onDisconnect'),
+    onDisconnect: {
+      addListener(fn) { if (typeof fn === 'function') disconnectHandlers.push(fn); },
+      removeListener(fn) { const i = disconnectHandlers.indexOf(fn); if (i >= 0) disconnectHandlers.splice(i, 1); },
+      hasListener(fn) { return disconnectHandlers.includes(fn); },
+      hasListeners() { return disconnectHandlers.length > 0; },
+    },
     postMessage(message) {
-      if (!portId) return;
+      if (closed) throw new Error('Attempting to use a disconnected port object');
+      if (!portId) { if (pending.length < PORT_QUEUE_MAX) pending.push(message); return; }
       try { ipcRenderer.send(CH.portToContext, portId, message); } catch (_) {}
     },
     disconnect() {
+      // Chrome fires onDisconnect on the other end only, never on the port that called disconnect().
+      if (closed) return;
+      closed = true;
+      pending = [];
       if (portId) ports.delete(portId);
       portId = null;
     },
   };
   ipcRenderer.invoke(CH.portToHost, extensionId, port.name).then((res) => {
-    if (res && res.ok) { portId = String(res.portId); ports.set(portId, handlers); }
-  }).catch(() => {});
+    if (closed) return;
+    if (res && res.ok) {
+      portId = String(res.portId);
+      ports.set(portId, handlers);
+      const queued = pending; pending = [];
+      for (const m of queued) { try { ipcRenderer.send(CH.portToContext, portId, m); } catch (_) {} }
+      return;
+    }
+    // No receiving end: the port is dead, as in Chrome ("Could not establish connection").
+    closed = true; pending = []; fireDisconnect();
+  }).catch(() => { if (closed) return; closed = true; pending = []; fireDisconnect(); });
   return port;
 }
 

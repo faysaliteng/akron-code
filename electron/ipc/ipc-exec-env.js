@@ -75,9 +75,9 @@ module.exports = function registerExecEnvIpc({ ipcMain, BrowserWindow }) {
     return r;
   });
 
-  ipcMain.handle('autobot:wslList', () => {
+  ipcMain.handle('autobot:wslList', async () => {
     const w = require('../wsl-env');
     if (!w.isAvailable()) return { ok: true, available: false, distros: [] };
-    return { ok: true, available: true, distros: w.listSync({ fresh: true }) };
+    return { ok: true, available: true, distros: await w.list({ fresh: true }) };
   });
 };

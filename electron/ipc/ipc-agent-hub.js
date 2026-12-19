@@ -15,7 +15,7 @@ module.exports = function registerAgentHubIpc({ ipcMain }) {
     if (!trusted(e)) return { ok: false, error: 'Untrusted renderer origin' };
     return fn(e, ...args);
   });
-  ipcMain.handle('autobot:jumpPorts', wrap((_e, folders) => require('../jump-targets').listPorts(Array.isArray(folders) ? folders.map(String).slice(0, 200) : [])));
+  ipcMain.handle('autobot:jumpPorts', wrap(async (_e, folders) => await require('../jump-targets').listPorts(Array.isArray(folders) ? folders.map(String).slice(0, 200) : [])));
   ipcMain.handle('autobot:sessionSearch', wrap((_e, query, opts) => require('../session-search').searchSessions(String(query || ''), { limit: opts && opts.limit })));
   ipcMain.handle('autobot:sessionResume', wrap((_e, id) => require('../session-search').resumeSession(String(id || ''))));
   ipcMain.handle('autobot:worktreeCheck', wrap((_e, dir) => require('../worktree-safety').checkWorktree(String(dir || ''))));

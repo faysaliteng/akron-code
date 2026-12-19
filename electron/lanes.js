@@ -50,6 +50,12 @@ async function isIgnored(gitRoot, rel) {
   try { await gitRun(['check-ignore', '-q', '--', rel], { cwd: gitRoot, timeout: 15000 }); return true; } catch (_) { return false; }
 }
 
+// The exclude rule for one dependency link: rooted at the worktree top, forward slashes, glob characters escaped.
+function localExcludeRule(rel) {
+  const parts = String(rel || '').split(/[\\/]+/).filter(Boolean).map((seg) => seg.replace(/[\\*?[\]!# ]/g, (c) => '\\' + c));
+  return '/' + parts.join('/');
+}
+
 // A pattern in the repository's own, untracked exclude file (.git/info/exclude),
 // shared by its worktrees. Written once, in a marked block; never in .gitignore.
 async function addLocalExclude(gitRoot, name) {
@@ -59,12 +65,38 @@ async function addLocalExclude(gitRoot, name) {
     const file = path.join(common, 'info', 'exclude');
     let text = '';
     try { text = fs.readFileSync(file, 'utf8'); } catch (_) {}
-    const rule = name; // a bare name matches the link at any depth
-    if (text.split(/\r?\n/).includes(rule)) return;
+    // Hunt 58: the rule is anchored to the link's own place (`/node_modules`, `/web/vendor`). A bare name
+    // matched at any depth in the MAIN repository too (the exclude file is shared), hiding every nested
+    // vendor/ folder, including deliberately tracked Go or PHP vendor trees, from `git status` for good.
+    // That place is already ignored in the main checkout (prepareLane checks it first), so the anchored
+    // rule changes nothing there.
+    const rule = localExcludeRule(name);
     const marker = '# Akron lanes: dependency links in worker worktrees';
-    const add = (text.includes(marker) ? '' : (text && !text.endsWith('\n') ? '\n' : '') + marker + '\n') + rule + '\n';
+    let lines = text.split(/\r?\n/);
+    // Older versions wrote bare names in the block right under the marker: take those out.
+    const at = lines.indexOf(marker);
+    let migrated = false;
+    if (at >= 0) {
+      for (let i = at + 1; i < lines.length && lines[i] && !lines[i].startsWith('#');) {
+        if (DEP_DIRS.includes(lines[i])) { lines.splice(i, 1); migrated = true; } else i++;
+      }
+    }
+    if (lines.includes(rule) && !migrated) return;
+    if (!lines.includes(rule)) {
+      if (at >= 0) {
+        let end = at + 1;
+        while (end < lines.length && lines[end] && !lines[end].startsWith('#')) end++;
+        lines.splice(end, 0, rule);
+      } else {
+        while (lines.length && lines[lines.length - 1] === '') lines.pop();
+        lines.push(marker, rule);
+      }
+    }
+    while (lines.length && lines[lines.length - 1] === '') lines.pop();
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.appendFileSync(file, add);
+    const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2, 8)}.tmp`;
+    fs.writeFileSync(tmp, lines.join('\n') + '\n');
+    fs.renameSync(tmp, file);
   } catch (_) {}
 }
 
@@ -170,7 +202,7 @@ async function prepareLaneInner({ gitRoot, wtDir, index, runHooks, pgClient, lan
         // as a file: the worker's `git add -A` would commit it. Keep the link only
         // if git ignores it in the worktree, adding a local exclude rule if needed.
         const r = path.join(rel, dep);
-        if (!(await isIgnored(wtDir, r))) await addLocalExclude(gitRoot, dep);
+        if (!(await isIgnored(wtDir, r))) await addLocalExclude(gitRoot, r);
         if (await isIgnored(wtDir, r)) lane.linked.push(r);
         else fs.unlinkSync(dst);
       } catch (_) { try { if (fs.lstatSync(dst).isSymbolicLink()) fs.unlinkSync(dst); } catch (__) {} }
@@ -277,4 +309,4 @@ function laneNote(lane) {
   return parts.length ? `YOUR LANE: ${parts.join('; ')}.` : '';
 }
 
-module.exports = { gitRun, prepareLane, releaseLane, laneNote, lanePort, releasePort, nextLaneId, freePort, isIgnored, projectDirs };
+module.exports = { gitRun, prepareLane, releaseLane, laneNote, lanePort, releasePort, nextLaneId, freePort, isIgnored, projectDirs, addLocalExclude, localExcludeRule };

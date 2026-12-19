@@ -27,18 +27,31 @@ function pickJsDebugAsset(release) {
   return { name: a.name, url: a.browser_download_url, size: Number(a.size) || 0, sha256: m ? m[1].toLowerCase() : '', version: String(release.tag_name || '').replace(/^v/, '') };
 }
 
-async function installJsDebug({ fetchImpl = globalThis.fetch, onProgress } = {}) {
+// One install at a time in this process: two at once raced on removing and renaming js-debug/ and the second threw.
+let inFlight = null;
+function installJsDebug(opts = {}) {
+  if (inFlight) return inFlight;
+  inFlight = installJsDebugOnce(opts).catch((e) => ({ ok: false, error: `js-debug could not be installed: ${(e && e.message) || e}` }))
+    .finally(() => { inFlight = null; });
+  return inFlight;
+}
+
+async function installJsDebugOnce({ fetchImpl = globalThis.fetch, onProgress, lookupTimeoutMs = 30000, downloadTimeoutMs = 300000 } = {}) {
   if (typeof fetchImpl !== 'function') return { ok: false, error: 'No network access in this build.' };
   const say = (m) => { try { onProgress && onProgress(m); } catch (_) {} };
   say('Looking up the latest js-debug release…');
-  const rel = await fetchImpl(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: UA }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  // Every request has a deadline: a stalled connection used to keep the Install button spinning forever.
+  const rel = await fetchImpl(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: UA, signal: AbortSignal.timeout(lookupTimeoutMs) }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
   const asset = pickJsDebugAsset(rel);
   if (!asset) return { ok: false, error: 'Could not find the js-debug download on GitHub. Try again later.' };
   if (!asset.sha256) return { ok: false, error: 'GitHub did not publish a checksum for this js-debug release, so Akron will not install it automatically.' };
   say(`Downloading js-debug ${asset.version}…`);
-  const res = await fetchImpl(asset.url, { headers: { 'User-Agent': 'Akron-Code' }, redirect: 'follow' }).catch(() => null);
-  if (!res || !res.ok) return { ok: false, error: 'The js-debug download failed. Check your connection and try again.' };
-  const buf = Buffer.from(await res.arrayBuffer());
+  const failed = { ok: false, error: 'The js-debug download failed. Check your connection and try again.' };
+  const signal = AbortSignal.timeout(downloadTimeoutMs); // covers the body too, not only the headers
+  const res = await fetchImpl(asset.url, { headers: { 'User-Agent': 'Akron-Code' }, redirect: 'follow', signal }).catch(() => null);
+  if (!res || !res.ok) return failed;
+  let buf;
+  try { buf = Buffer.from(await res.arrayBuffer()); } catch (_) { return failed; }
   if (asset.size && buf.length !== asset.size) return { ok: false, error: 'The js-debug download was incomplete.' };
   const got = crypto.createHash('sha256').update(buf).digest('hex');
   if (got !== asset.sha256) return { ok: false, error: 'The js-debug download did not match its published checksum, so it was not installed.' };
@@ -61,7 +74,10 @@ async function installJsDebug({ fetchImpl = globalThis.fetch, onProgress } = {})
   }
   const dest = path.join(home, 'js-debug');
   try { fs.rmSync(dest, { recursive: true, force: true }); } catch (_) {}
-  fs.renameSync(inner, dest);
+  try { fs.renameSync(inner, dest); } catch (e) {
+    try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (_) {}
+    return { ok: false, error: `js-debug could not be put in place: ${(e && e.message) || e}` };
+  }
   try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (_) {}
   say(`js-debug ${asset.version} installed.`);
   return { ok: true, version: asset.version, path: dest };

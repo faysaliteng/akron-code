@@ -152,7 +152,7 @@ test('wired: sidebar asks for the map, App draws the status bar and the cards', 
   assert.match(side, /className="conv-model"/);
   assert.match(read('electron', 'preload.js'), /gitWorkspaceMap: \(p\) => ipcRenderer\.invoke\('git:workspaceMap', p\)/);
   assert.match(read('electron', 'preload.js'), /appMemory: \(\) => ipcRenderer\.invoke\('autobot:appMemory'\)/);
-  assert.match(read('electron', 'git-accounts.js'), /h\('git:workspaceMap', \(p\) => require\('\.\/workspace-map'\)\.map\(p\.cwds\)\)/);
+  assert.match(read('electron', 'git-accounts.js'), /ht\('git:workspaceMap', \(p\) => require\('\.\/workspace-map'\)\.map\(p\.cwds\)\)/);
   assert.match(read('electron', 'ipc', 'ipc-features-2.js'), /ipcMain\.handle\('autobot:appMemory'/);
   const app = read('src', 'App.jsx');
   assert.match(app, /<StatusBar\n/);

@@ -13,6 +13,8 @@ const KEY_TOKEN_RE = new RegExp(
     ['sk', 'proj'].join('-') + '|' +
     ['sk', 'live'].join('-') + '|' +
     ['sk', 'test'].join('-') + '|' +
+    // Hunt 58: Stripe keys use underscores (sk_live_…, sk_test_…, rk_live_…); only the dashed forms matched.
+    '(?:sk|rk)_(?:live|test)_' + '|' +
     ['gh', 'p_'].join('') + '|' +
     ['gh', 'o_'].join('') + '|' +
     ['gh', 'u_'].join('') + '|' +
@@ -34,7 +36,12 @@ const EXTRA_TOKEN_RE = new RegExp(
     '\\b' + ['hf', ''].join('_') + '[A-Za-z0-9]{30,}|' +
     '\\b' + ['ya', '29.'].join('') + '[A-Za-z0-9_.-]{20,}|' +
     '\\b' + ['xox', '[aser]-'].join('') + '[A-Za-z0-9-]{8,}|' +
-    '\\b(?:rk|pk)_(?:live|test)_[A-Za-z0-9]{8,}|' +
+    '\\b(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{8,}|' +
+    '\\b' + ['gh', '[pousr]_'].join('') + '[A-Za-z0-9]{16,}|' +
+    '\\b' + ['AK', 'IA'].join('') + '[0-9A-Z]{16}(?![0-9A-Z])|' +
+    '\\b' + ['xa', 'i-'].join('') + '[A-Za-z0-9_-]{16,}|' +
+    '\\b' + ['gs', 'k_'].join('') + '[A-Za-z0-9]{20,}|' +
+    '\\beyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}|' +
     '\\b' + ['wh', 'sec_'].join('') + '[A-Za-z0-9]{8,}' +
   ')',
   'g'
@@ -44,6 +51,22 @@ const PRIVATE_KEY_BLOCK_RE = new RegExp(
   '-----BEGIN [A-Z ]*PRIVATE KEY-----[\\s\\S]*?-----END [A-Z ]*PRIVATE KEY-----',
   'g'
 );
+
+/**
+ * True when `text` holds an API key or token in any shape these patterns know (the one shared list: the curated
+ * memory store uses it too, so a key pasted in chat is never saved there or written into a learned skill).
+ */
+function containsKeyToken(text) {
+  const s = String(text == null ? '' : text);
+  if (!s) return false;
+  for (const re of [KEY_TOKEN_RE, EXTRA_TOKEN_RE, PRIVATE_KEY_BLOCK_RE]) {
+    re.lastIndex = 0;
+    const hit = re.test(s);
+    re.lastIndex = 0;
+    if (hit) return true;
+  }
+  return /-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(s);
+}
 
 function escapeRegex(s) {
   return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -344,6 +367,7 @@ async function extractLearnedSkill({
 module.exports = {
   DEFAULT_SKILLS_DIR,
   scrubPii,
+  containsKeyToken,
   luhnOk,
   isCardNumber,
   redactToolArgs,

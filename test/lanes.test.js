@@ -76,7 +76,8 @@ test('a lane links dependencies, copies .env and the database, sets its own port
     // Nothing the lane added can be committed by the worker.
     assert.equal(sh(wt, 'status', '--porcelain'), '');
     // "node_modules/" only matches folders, so a local exclude rule covers the links; .gitignore is untouched.
-    assert.match(fs.readFileSync(path.join(repo, '.git', 'info', 'exclude'), 'utf8'), /# Akron lanes[^\n]*\nnode_modules\n/);
+    // Hunt 58: the rule is anchored to the link's place (a bare name hid every nested folder of that name in the main repo).
+    assert.match(fs.readFileSync(path.join(repo, '.git', 'info', 'exclude'), 'utf8'), /# Akron lanes[^\n]*\n\/node_modules\n/);
     assert.equal(fs.readFileSync(path.join(repo, '.gitignore'), 'utf8'), 'node_modules/\n.env\n*.db\n.lane-ready\n');
     assert.equal(sh(repo, 'status', '--porcelain'), '', 'the main checkout is unchanged');
 

@@ -81,6 +81,8 @@ async function getTargets() {
   }
 }
 
+const CDP_COMMAND_TIMEOUT_MS = 60000;
+
 // Connect to a page's WebSocket and run CDP commands.
 class CDP {
   constructor(wsUrl) {
@@ -89,20 +91,44 @@ class CDP {
     this.id = 0;
     this.pending = new Map();
     this.listeners = new Map();
+    // Hunt 58: a command waits at most this long for its reply (Runtime.evaluate with awaitPromise included).
+    this.timeoutMs = CDP_COMMAND_TIMEOUT_MS;
+  }
+
+  /** Reject every command still waiting (the tab or the browser closed, or the socket failed). */
+  failPending(reason) {
+    const err = new Error(reason);
+    for (const [id, p] of this.pending) {
+      this.pending.delete(id);
+      try { clearTimeout(p.timer); } catch (_) {}
+      try { p.reject(err); } catch (_) {}
+    }
   }
 
   connect() {
     return new Promise((resolve, reject) => {
       const ws = new WebSocket(this.wsUrl);
       this.ws = ws;
-      ws.on('open', () => resolve(this));
-      ws.on('error', (e) => reject(new Error('CDP ws error: ' + e.message)));
+      let opened = false;
+      ws.on('open', () => { opened = true; resolve(this); });
+      // Hunt 58: after the connect, a socket error or close (tab or browser closed mid-call) used to leave every
+      // awaiting send() — and so every evaluate() — hanging for good. Both now reject what is pending.
+      ws.on('error', (e) => {
+        const text = 'CDP ws error: ' + (e && e.message ? e.message : String(e));
+        if (!opened) reject(new Error(text));
+        this.failPending(text);
+      });
+      ws.on('close', () => {
+        if (!opened) reject(new Error('CDP connection closed before it opened'));
+        this.failPending('CDP connection closed (the tab or the browser went away)');
+      });
       ws.on('message', (raw) => {
         let msg;
         try { msg = JSON.parse(raw); } catch { return; }
         if (msg.id && this.pending.has(msg.id)) {
-          const { resolve: r, reject: j } = this.pending.get(msg.id);
+          const { resolve: r, reject: j, timer } = this.pending.get(msg.id);
           this.pending.delete(msg.id);
+          try { clearTimeout(timer); } catch (_) {}
           if (msg.error) j(new Error(msg.error.message || 'CDP error'));
           else r(msg.result);
         } else if (msg.method) {
@@ -113,12 +139,23 @@ class CDP {
     });
   }
 
-  send(method, params = {}) {
+  send(method, params = {}, { timeoutMs } = {}) {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return Promise.reject(new Error('Not connected'));
     const id = ++this.id;
+    const limit = Number(timeoutMs) > 0 ? Number(timeoutMs) : this.timeoutMs;
     return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject });
-      this.ws.send(JSON.stringify({ id, method, params }));
+      const timer = setTimeout(() => {
+        if (!this.pending.has(id)) return;
+        this.pending.delete(id);
+        reject(new Error(`CDP ${method} timed out after ${limit} ms`));
+      }, limit);
+      if (timer && typeof timer.unref === 'function') timer.unref();
+      this.pending.set(id, { resolve, reject, timer });
+      try { this.ws.send(JSON.stringify({ id, method, params })); } catch (e) {
+        this.pending.delete(id);
+        clearTimeout(timer);
+        reject(new Error('CDP send failed: ' + (e && e.message ? e.message : String(e))));
+      }
     });
   }
 

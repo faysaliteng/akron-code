@@ -97,19 +97,40 @@ function clip(text, max) {
 // The folder part of an absolute path (/…/, ~/…/, C:\…\) that starts a word; the file or last folder name stays.
 const ABS_PATH_DIRS = /(^|[\s("'`<[])(?:~|[A-Za-z]:)?[\\/](?:[^\s\\/]+[\\/])+(?=[^\s\\/"'`)\]>])/g;
 
-// First meaningful line of a reply or error, without markdown marks, code, links or folder paths.
+// Hunt 58: a failed run's error went to ntfy / Telegram / a webhook (possibly public) with only URLs and
+// paths stripped; provider errors quote the key ("Incorrect API key provided: sk-…") or a bearer token.
+// Known token shapes go through the audit stream's redactor, then anything key-like that is left:
+// a prefixed key even when masked (`sk-proj-****abcd`), and any long hex / base64 run.
+const KEYLIKE = [
+  /\b(?:sk|pk|rk|ghp|gho|ghs|ghu|ghr|github_pat|xox[a-z]|glpat|hf)[-_][^\s"'`,;)]{6,}/g,
+  /\b(?:Bearer|Basic)\s+[^\s"'`,;)]{8,}/gi,
+];
+// A long run of key characters that mixes letters and digits (hex, base64, a raw token); plain long words stay.
+const LONG_RUN = /[A-Za-z0-9+/_=-]{32,}/g;
+function redactKeys(text) {
+  let t = String(text || '');
+  try { t = require('./audit-stream').redactSecrets(t).text; } catch (_) {}
+  t = t.replace(/\[REDACTED:[a-z_]+\]/g, '[redacted]');
+  for (const re of KEYLIKE) t = t.replace(re, '[redacted]');
+  return t.replace(LONG_RUN, (m) => (/[0-9]/.test(m) && /[A-Za-z]/.test(m) ? '[redacted]' : m));
+}
+
+// First meaningful line of a reply or error, without markdown marks, code, links, folder paths or keys.
 function firstLine(text) {
   const src = String(text || '').replace(/```[\s\S]*?(```|$)/g, '\n');
   for (const raw of src.split(/\r?\n/)) {
-    const line = raw
+    const line0 = raw
       .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
       .replace(/https?:\/\/\S+/g, '')
       // A full path names the user's folders (and their account name) on a push service that may
       // be public; keep only the last part: "/Users/me/proj/src/app.js" → "app.js".
-      .replace(ABS_PATH_DIRS, '$1')
+      .replace(ABS_PATH_DIRS, '$1');
+    // Keys go before the markdown marks are dropped (`sk_live_…` loses its underscores after that).
+    const safe = redactKeys(line0)
       .replace(/^[\s>#*\-+|]+/, '')
       .replace(/[*_`~]/g, '')
       .trim();
+    const line = safe;
     if (line && /[\p{L}\p{N}]/u.test(line)) return clip(line, SUMMARY_MAX);
   }
   return '';

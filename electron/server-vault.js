@@ -69,6 +69,11 @@ function createVault({ dataDir, env = process.env, now = () => Date.now() } = {}
   function restKey() {
     if (atRestKey) return atRestKey;
     let k = parseKey(env.AKRON_SERVER_VAULT_KEY);
+    // Hunt 58: a key that is set but does not parse used to be ignored, and a vault.key was made
+    // beside the vault while the operator believed the key was external. Refuse it, as for _KEY_FILE.
+    if (!k && String(env.AKRON_SERVER_VAULT_KEY || '').trim()) {
+      throw new Error('AKRON_SERVER_VAULT_KEY does not hold a 32-byte key (64 hex characters or 32 bytes in base64)');
+    }
     if (!k && env.AKRON_SERVER_VAULT_KEY_FILE) {
       try { k = parseKey(fs.readFileSync(env.AKRON_SERVER_VAULT_KEY_FILE, 'utf8')); } catch (_) { k = null; }
       if (!k) throw new Error('AKRON_SERVER_VAULT_KEY_FILE does not hold a 32-byte key (64 hex characters)');

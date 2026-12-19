@@ -12,7 +12,29 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 
-const EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/jpg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp', 'image/bmp': 'bmp', 'image/svg+xml': 'svg' };
+const EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/jpg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp', 'image/bmp': 'bmp', 'image/svg+xml': 'svg', 'image/avif': 'avif', 'image/heic': 'heic', 'image/heif': 'heif', 'image/tiff': 'tiff' };
+const MAX_BYTES = 25 * 1024 * 1024; // a pasted picture larger than this is not written to disk
+
+/** The picture's real type from its first bytes ('' when unknown): the file's name must match what it holds. */
+function sniffExt(buf) {
+  if (!buf || buf.length < 4) return '';
+  const b = buf;
+  if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return 'png';
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'jpg';
+  if (b.slice(0, 4).toString('latin1') === 'GIF8') return 'gif';
+  if (b.length >= 12 && b.slice(0, 4).toString('latin1') === 'RIFF' && b.slice(8, 12).toString('latin1') === 'WEBP') return 'webp';
+  if (b[0] === 0x42 && b[1] === 0x4d) return 'bmp';
+  if ((b[0] === 0x49 && b[1] === 0x49 && b[2] === 0x2a && b[3] === 0) || (b[0] === 0x4d && b[1] === 0x4d && b[2] === 0 && b[3] === 0x2a)) return 'tiff';
+  if (b.length >= 12 && b.slice(4, 8).toString('latin1') === 'ftyp') {
+    const brand = b.slice(8, 12).toString('latin1');
+    if (/^avi[fs]$/.test(brand)) return 'avif';
+    if (/^(heic|heix|hevc|hevx|heim|heis)$/.test(brand)) return 'heic';
+    if (/^(mif1|msf1)$/.test(brand)) return 'heif';
+  }
+  const head = b.slice(0, 512).toString('utf8').trimStart();
+  if (/^(<\?xml[\s\S]*?)?<svg[\s>]/i.test(head) || /^<svg[\s>]/i.test(head)) return 'svg';
+  return '';
+}
 
 function baseDir() {
   // A test without its own AUTOBOT_HOME never writes into the real ~/.autobot.
@@ -32,9 +54,12 @@ function saveDataUrl(url, convId) {
   const m = /^data:(image\/[\w.+-]+);base64,([\s\S]+)$/i.exec(String(url || ''));
   if (!m) return '';
   try {
+    // Size first, from the text, before decoding: base64 is 4 characters for every 3 bytes.
+    if (Math.floor(m[2].replace(/\s+/g, '').length * 3 / 4) > MAX_BYTES + 3) return '';
     const buf = Buffer.from(m[2], 'base64');
-    if (!buf.length) return '';
-    const name = `img-${crypto.createHash('sha1').update(buf).digest('hex').slice(0, 16)}.${EXT[m[1].toLowerCase()] || 'png'}`;
+    if (!buf.length || buf.length > MAX_BYTES) return '';
+    const ext = sniffExt(buf) || EXT[m[1].toLowerCase()] || (m[1].toLowerCase().split('/')[1] || '').replace(/[^a-z0-9]/g, '').slice(0, 8) || 'img';
+    const name = `img-${crypto.createHash('sha1').update(buf).digest('hex').slice(0, 16)}.${ext}`;
     const dir = path.join(baseDir(), safeId(convId));
     const file = path.join(dir, name);
     if (!fs.existsSync(file)) {
@@ -45,6 +70,18 @@ function saveDataUrl(url, convId) {
   } catch (_) {
     return '';
   }
+}
+
+/** Removes a chat's saved pictures (call it when the chat is deleted). Returns true when a folder was removed. */
+function removeChat(convId) {
+  if (convId == null || convId === '') return false;
+  try {
+    const root = baseDir();
+    const dir = path.join(root, safeId(convId));
+    if (path.dirname(dir) !== root || !fs.existsSync(dir)) return false;
+    fs.rmSync(dir, { recursive: true, force: true });
+    return true;
+  } catch (_) { return false; }
 }
 
 /** The line that stands for a picture in the text a CLI gets (the same on every turn). */
@@ -93,4 +130,4 @@ function materializeImages(messages, convId) {
   return { messages: changed ? out : list, latestImages };
 }
 
-module.exports = { materializeImages, saveDataUrl, imageLine, baseDir, safeId };
+module.exports = { materializeImages, saveDataUrl, imageLine, baseDir, safeId, removeChat, sniffExt, MAX_BYTES };

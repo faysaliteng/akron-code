@@ -11,15 +11,22 @@ function configure(d = {}) { deps = { ...deps, ...d }; }
 function store() { return deps.secretstore || require('./secretstore'); }
 
 /** The key pairs, made once per computer. { x25519: {publicKey, privateKey}, ed25519: {...} } */
+// New keys are made ONLY when nothing is stored. A read that fails (a Keychain / DPAPI hiccup, a locked
+// login keychain, a record that cannot be decrypted right now) throws instead: overwriting would replace the
+// keys already registered with the server, and the device could then never unwrap its grants again.
 function getOrCreate() {
   const ss = store();
-  try {
-    const raw = ss.get(KEY_NAME);
-    if (raw) {
-      const k = JSON.parse(raw);
-      if (k && k.x25519 && k.x25519.privateKey && k.ed25519 && k.ed25519.privateKey) return k;
-    }
-  } catch (_) { /* unreadable: make new ones */ }
+  const raw = ss.get(KEY_NAME); // a throwing store throws to the caller
+  if (raw) {
+    let k = null;
+    try { k = JSON.parse(raw); } catch (_) { k = null; }
+    if (k && k.x25519 && k.x25519.privateKey && k.ed25519 && k.ed25519.privateKey) return k;
+    throw new Error('The device keys stored on this computer could not be read, so they were left as they are.');
+  }
+  // secretstore.get answers null both for "no record" and for "a record it could not decrypt": tell them apart.
+  let exists = false;
+  try { exists = typeof ss.has === 'function' ? Boolean(ss.has(KEY_NAME)) : false; } catch (_) { exists = true; }
+  if (exists) throw new Error('The device keys stored on this computer could not be read right now, so they were left as they are.');
   const k = { x25519: pc.generateKeyPair('x25519'), ed25519: pc.generateKeyPair('ed25519'), createdAt: Date.now() };
   ss.set(KEY_NAME, JSON.stringify(k));
   return k;

@@ -25,11 +25,25 @@ function jsonc(text) {
 function readJsonc(file) { return jsonc(fs.readFileSync(file, 'utf8')); }
 
 /** A path inside `root` for `rel` (relative to `from`), or '' when it escapes. */
+// Hunt 58: the check was a case-sensitive prefix test with no realpath, so a symlink inside the extension
+// folder led out of it, and on Windows a case difference rejected a file that was inside. Both the path and
+// the folder are now compared by real location, and case-folded on Windows.
+function under(p, r) {
+  const fold = (x) => (process.platform === 'win32' ? x.toLowerCase() : x);
+  const a = fold(p);
+  const b = fold(r);
+  return a === b || a.startsWith(b.endsWith(path.sep) ? b : b + path.sep);
+}
 function inside(root, from, rel) {
   if (typeof rel !== 'string' || !rel) return '';
   const p = path.resolve(from, rel);
   const r = path.resolve(root);
-  return p === r || p.startsWith(r + path.sep) ? p : '';
+  if (!under(p, r)) return '';
+  let realRoot = r;
+  try { realRoot = fs.realpathSync.native(r); } catch (_) {}
+  let real;
+  try { real = fs.realpathSync.native(p); } catch (_) { return p; } // not there: reading it fails anyway
+  return under(real, realRoot) ? p : '';
 }
 
 // ---- package.nls.json ------------------------------------------------------------
@@ -248,10 +262,29 @@ function readSettings(dir) {
 /** Set (or with value === undefined, reset) one setting. */
 function writeSetting(dir, key, value) {
   if (typeof key !== 'string' || !key || key.startsWith('__')) return { ok: false, error: 'Bad setting key.' };
-  const s = readSettings(dir);
+  // Hunt 58: a settings file that exists but cannot be read is never overwritten with {} plus one key
+  // (that wiped every other setting); and the write is a temp file renamed over, so a crash cannot truncate it.
+  let s = {};
+  const file = settingsFile(dir);
+  if (fs.existsSync(file)) {
+    let j;
+    try {
+      const text = fs.readFileSync(file, 'utf8');
+      j = text.trim() ? jsonc(text) : {};
+    } catch (_) { return { ok: false, error: 'The settings file cannot be read; fix or remove it first.' }; }
+    if (!j || typeof j !== 'object' || Array.isArray(j)) return { ok: false, error: 'The settings file is not a JSON object; fix or remove it first.' };
+    s = j;
+  }
   if (value === undefined) delete s[key]; else s[key] = value;
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(settingsFile(dir), JSON.stringify(s, null, 2) + '\n');
+  const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2, 8)}.tmp`;
+  try {
+    fs.writeFileSync(tmp, JSON.stringify(s, null, 2) + '\n');
+    fs.renameSync(tmp, file);
+  } catch (e) {
+    try { fs.unlinkSync(tmp); } catch (_) {}
+    return { ok: false, error: String((e && e.message) || e) };
+  }
   return { ok: true };
 }
 

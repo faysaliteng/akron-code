@@ -15,6 +15,7 @@ function loadNodePty() {
 
 const nodePty = loadNodePty();
 const sessions = new Map();
+const replaced = new WeakSet(); // ptys killed because a newer create reused their id
 const parentPort = process.parentPort || null;
 let shuttingDown = false;
 let shutdownTimer = null;
@@ -70,6 +71,15 @@ function handleMessage(msg) {
       safeSend({ type: 'created', id, ok: false, error: !nodePty ? 'node-pty unavailable' : 'shutting down' });
       return;
     }
+    // Hunt 58: a second create with an id still in use replaced the map entry without killing the earlier pty, so
+    // its shell lived on as an orphan, and its later exit removed (and reported as exited) the new session. The
+    // earlier one is killed first, and every handler below acts only while its pty is still the session's.
+    const prev = sessions.get(id);
+    if (prev) {
+      sessions.delete(id);
+      replaced.add(prev);
+      try { prev.kill(); } catch (_) {}
+    }
     try {
       const ptyProc = nodePty.spawn(msg.shellBin, Array.isArray(msg.shellArgs) ? msg.shellArgs : [], {
         name: 'xterm-256color',
@@ -81,10 +91,11 @@ function handleMessage(msg) {
       });
       sessions.set(id, ptyProc);
       ptyProc.onData((data) => {
-        if (!shuttingDown) safeSend({ type: 'data', id, data });
+        if (!shuttingDown && !replaced.has(ptyProc)) safeSend({ type: 'data', id, data });
       });
       ptyProc.onExit((e) => {
-        sessions.delete(id);
+        if (replaced.has(ptyProc)) return; // a newer session has this id: its exit is not this one's
+        if (sessions.get(id) === ptyProc) sessions.delete(id);
         if (!shuttingDown) {
           safeSend({ type: 'exit', id, exitCode: e && typeof e.exitCode === 'number' ? e.exitCode : 0 });
         } else if (sessions.size === 0) {

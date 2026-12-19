@@ -80,9 +80,14 @@ async function pickPort({ start = PORT_RANGE[0], end = PORT_RANGE[1], taken = []
   return 0;
 }
 
-/** Ports already given to workspaces that still exist (any project). */
+// Hunt 58 (d13): a port is held here from the moment createWorkspace picks it until the workspace is saved (or the
+// create fails). Two creates at once (or a create racing the "New workspace…" preview) both read projects.json before
+// either was saved and both got 3100.
+const reservedPorts = new Set();
+
+/** Ports already given to workspaces that still exist (any project), and ports a create in progress holds. */
 function takenPorts(projects) {
-  const out = [];
+  const out = [...reservedPorts];
   for (const p of projects || []) for (const w of (p && p.workspaces) || []) if (w && Number(w.port) > 0 && w.path && fs.existsSync(w.path)) out.push(Number(w.port));
   return out;
 }
@@ -237,9 +242,16 @@ async function createWorkspace(projectId, opts = {}, { runner = run, isFree = po
       try { const j = JSON.parse(v.stdout); title = String(j.title || ''); head = String(j.headRefName || ''); } catch (_) {}
       branch = branchNameFor({ kind, number: n }, settings.branchPrefix);
       source = { kind, number: n, title, head };
-      if (!(await localBranches(root)).includes(branch)) {
-        const f = await git(['fetch', 'origin', `pull/${n}/head:${branch}`], root, 300000);
-        if (!f.ok) return { ok: false, error: `Could not fetch pull request #${n}: ${firstError(f)}` };
+      // Hunt 58 (d14): an existing local pr-N branch used to skip the fetch, so a pull request with new commits opened
+      // as the old head. The head is fetched every time; git only fast-forwards the branch, so commits made on it
+      // locally are never thrown away (then the local branch is used and the result says it is not the newest head).
+      const busyNow = await checkedOut(root);
+      if (busyNow.has(branch)) return { ok: false, error: `"${branch}" is already checked out in ${busyNow.get(branch)}. Open a chat there instead.` };
+      const hadLocal = (await localBranches(root)).includes(branch);
+      const f = await git(['fetch', 'origin', `pull/${n}/head:${branch}`], root, 300000);
+      if (!f.ok) {
+        if (!hadLocal) return { ok: false, error: `Could not fetch pull request #${n}: ${firstError(f)}` };
+        source.stale = `The local branch ${branch} was kept: the pull request's newest head could not be fetched onto it (${firstError(f)}).`;
       }
       addArgs = (dir) => ['worktree', 'add', dir, branch];
     }
@@ -278,19 +290,35 @@ async function createWorkspace(projectId, opts = {}, { runner = run, isFree = po
   if (!add.ok) return { ok: false, error: `git worktree add failed: ${firstError(add)}` };
 
   const copied = copyEnvFiles(root, dir);
-  const port = await pickPort({ taken: takenPorts(store.list()), isFree });
-  if (port && copied.includes('.env')) { try { writePort(path.join(dir, '.env'), port); } catch (_) {} }
+  const port = await pickPortReserved({ takenNow: () => takenPorts(store.list()), isFree });
+  try {
+    if (port && copied.includes('.env')) { try { writePort(path.join(dir, '.env'), port); } catch (_) {} }
 
-  let setup = null;
-  if (String(settings.setupScript || '').trim()) {
-    const env = { ...(settings.env || {}), ...(port ? { PORT: String(port) } : {}), AKRON_ROOT_PATH: root, AKRON_WORKSPACE_PATH: dir };
-    setup = await runSetup(String(settings.setupScript), dir, env);
+    let setup = null;
+    if (String(settings.setupScript || '').trim()) {
+      const env = { ...(settings.env || {}), ...(port ? { PORT: String(port) } : {}), AKRON_ROOT_PATH: root, AKRON_WORKSPACE_PATH: dir };
+      setup = await runSetup(String(settings.setupScript), dir, env);
+    }
+
+    const workspace = { id: require('crypto').randomUUID(), path: dir, branch, port, source, createdAt: Date.now() };
+    const saved = store.addWorkspace(p.id, workspace);
+    if (!saved.ok) return { ok: false, error: saved.error };
+    return { ok: true, workspace, project: { id: p.id, name: p.name }, copied, port, setup };
+  } finally {
+    if (port) reservedPorts.delete(port); // saved on the project now (or the create failed)
   }
+}
 
-  const workspace = { id: require('crypto').randomUUID(), path: dir, branch, port, source, createdAt: Date.now() };
-  const saved = store.addWorkspace(p.id, workspace);
-  if (!saved.ok) return { ok: false, error: saved.error };
-  return { ok: true, workspace, project: { id: p.id, name: p.name }, copied, port, setup };
+/** pickPort, then hold the port (d13). The check and the hold run with no await between them, against the ports
+ *  taken NOW (another create may have saved, or reserved, the same port while this one was probing). */
+async function pickPortReserved({ takenNow = () => [], isFree = portFree } = {}) {
+  const skip = new Set();
+  for (;;) {
+    const port = await pickPort({ taken: [...skip, ...takenNow()], isFree });
+    if (!port) return 0;
+    if (!takenNow().map(Number).includes(port)) { reservedPorts.add(port); return port; }
+    skip.add(port);
+  }
 }
 
 module.exports = { sources, createWorkspace, ghStatus, pickPort, copyEnvFiles, branchNameFor, takenPorts, workspaceDir, PORT_RANGE, _resetGh: () => { ghCache = { at: 0, value: null }; } };

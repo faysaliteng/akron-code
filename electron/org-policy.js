@@ -54,7 +54,8 @@ function normalize(raw) {
   const p = {
     providers: strList(raw.providers, 20).filter((x) => PROVIDER_FAMILIES.includes(x)),
     local_only: raw.local_only === true,
-    blocked_hosts: strList(raw.blocked_hosts, 100, HOST_RE),
+    // A fully qualified name's trailing dot ("evil.com.") is the same host: folded away here and in hostOf (hunt 58).
+    blocked_hosts: strList((Array.isArray(raw.blocked_hosts) ? raw.blocked_hosts : []).map((x) => String(x).trim().replace(/\.+$/, '')), 100, HOST_RE),
     disabled_tools: strList(raw.disabled_tools, 10).filter((x) => TOOL_GROUPS[x]),
     connectors: ['any', 'none', 'list'].includes(raw.connectors) ? raw.connectors : 'any',
     connector_list: strList(raw.connector_list, 200, /^[a-z0-9][a-z0-9._-]{0,63}$/),
@@ -100,7 +101,7 @@ function blockedTool(name, args, pol = current()) {
 
 // ---------- hosts ----------
 function hostOf(url) {
-  try { return new URL(String(url)).hostname.toLowerCase().replace(/^\[|\]$/g, ''); } catch (_) { return ''; }
+  try { return new URL(String(url)).hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, ''); } catch (_) { return ''; }
 }
 /** Is this URL's host (or a parent domain) on the blocked list? */
 function hostBlocked(url, pol = current()) {
@@ -128,9 +129,15 @@ function familyOf(p) {
   if (!p || typeof p !== 'object') return 'custom';
   const host = hostOf(p.baseURL);
   if (host && LOOPBACK.test(host)) return 'local';
-  const id = String(p.oauthProvider || '').split(':')[0].toLowerCase() || String(p.transport || '').toLowerCase();
-  for (const [re, fam] of BY_ID) if (id && re.test(id)) return fam;
+  // Where the requests really go decides first: a row's id comes from the user's own (unsigned) settings, so
+  // {oauthProvider:'ollama', baseURL:'https://api.openai.com/v1'} is OpenAI, never 'local' (hunt 58).
   for (const [re, fam] of BY_HOST) if (host && re.test(host)) return fam;
+  const id = String(p.oauthProvider || '').split(':')[0].toLowerCase() || String(p.transport || '').toLowerCase();
+  for (const [re, fam] of BY_ID) {
+    if (!id || !re.test(id)) continue;
+    // A "local" id with a host that is not this computer sends the code off the machine: not local.
+    return fam === 'local' && host ? 'custom' : fam;
+  }
   return 'custom';
 }
 /** { ok, message } for one model row. (pure given pol; tested) */

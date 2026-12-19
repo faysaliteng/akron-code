@@ -147,21 +147,41 @@ function getDependenciesStatus({ lspRoot = DEFAULT_LSP_ROOT } = {}) {
   };
 }
 
-async function verifyNpmIntegrity(npmPkg) {
+// Hunt 58: the registry lookup has a deadline, and the install takes exactly the version it read (pkg@x.y.z), then
+// checks that the lock file recorded the same tarball integrity. Before, the install ran unpinned (`npm install
+// typescript-language-server`), so whatever was newest at that moment ran as a language server, unchecked.
+const REGISTRY_TIMEOUT_MS = 15000;
+const NPM_NAME_RE = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
+const EXACT_VERSION_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
+async function verifyNpmIntegrity(npmPkg, { fetchImpl = globalThis.fetch, timeoutMs = REGISTRY_TIMEOUT_MS } = {}) {
   try {
-    const res = await fetch(`https://registry.npmjs.org/${encodeURIComponent(npmPkg)}/latest`, {
-      headers: { Accept: 'application/json' },
-    });
+    if (!NPM_NAME_RE.test(String(npmPkg || ''))) return { ok: false, error: `Not an npm package name: ${npmPkg}` };
+    const name = String(npmPkg).replace('/', '%2f');
+    const init = { headers: { Accept: 'application/json' } };
+    if (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) init.signal = AbortSignal.timeout(timeoutMs);
+    const res = await fetchImpl(`https://registry.npmjs.org/${name}/latest`, init);
     if (!res.ok) return { ok: false, error: `npm registry HTTP ${res.status}` };
     const meta = await res.json();
-    return {
-      ok: true,
-      version: meta.version || '',
-      integrity: (meta.dist && meta.dist.integrity) || '',
-    };
+    const version = String((meta && meta.version) || '');
+    const integrity = String((meta && meta.dist && meta.dist.integrity) || '');
+    if (!EXACT_VERSION_RE.test(version)) return { ok: false, error: `npm registry gave no exact version for ${npmPkg}` };
+    if (!/^sha512-[A-Za-z0-9+/=]{20,}$/.test(integrity)) return { ok: false, error: `npm registry gave no sha512 integrity for ${npmPkg}` };
+    return { ok: true, version, integrity };
   } catch (e) {
     return { ok: false, error: e && e.message ? e.message : String(e) };
   }
+}
+
+/** What npm recorded for an installed package: { version, integrity } from the lock file (or package.json). */
+function installedRecord(pkg, lspRoot) {
+  const out = { version: '', integrity: '' };
+  try {
+    const lock = JSON.parse(fs.readFileSync(path.join(lspRoot, 'package-lock.json'), 'utf8'));
+    const e = lock && lock.packages && lock.packages[`node_modules/${pkg}`];
+    if (e) { out.version = String(e.version || ''); out.integrity = String(e.integrity || ''); }
+  } catch (_) {}
+  if (!out.version) out.version = readInstalledLspVersion(pkg, lspRoot);
+  return out;
 }
 
 // Windows: no shell:true (unquoted args broke on spaces and & ^ %). Run npm-cli.js with node when it
@@ -230,7 +250,7 @@ function runNpmInstall(args, cwd) {
   });
 }
 
-async function installLspServer(id, { lspRoot = DEFAULT_LSP_ROOT, onProgress } = {}) {
+async function installLspServer(id, { lspRoot = DEFAULT_LSP_ROOT, onProgress, fetchMeta = verifyNpmIntegrity, runInstall = runNpmInstall } = {}) {
   const spec = OPTIONAL_LSPS.find((x) => x.id === id);
   if (!spec) {
     if (lspRegistry().findServerById(id)) return installRegistryServer(id, { lspRoot, onProgress });
@@ -244,13 +264,28 @@ async function installLspServer(id, { lspRoot = DEFAULT_LSP_ROOT, onProgress } =
   }
 
   if (onProgress) onProgress({ id, phase: 'metadata', message: `Checking ${spec.npmPkg} integrity…` });
-  const meta = await verifyNpmIntegrity(spec.npmPkg);
+  const pkgs = spec.pkg.split(/\s+/).filter(Boolean);
+  const metas = {};
+  for (const p of pkgs) {
+    const m = await fetchMeta(p);
+    if (!m || !m.ok || !m.version || !m.integrity) return { ok: false, id, error: `Could not verify ${p} on the npm registry (${(m && m.error) || 'no version or integrity'}); nothing was installed.` };
+    metas[p] = m;
+  }
+  const meta = metas[spec.npmPkg] || metas[pkgs[0]];
 
   if (onProgress) onProgress({ id, phase: 'install', message: `Installing ${spec.pkg}${meta.version ? ' v' + meta.version : ''}…` });
-  const pkgs = spec.pkg.split(/\s+/).filter(Boolean);
-  const res = await runNpmInstall(['install', '--no-audit', '--no-fund', '--prefix', lspRoot, ...pkgs], lspRoot);
+  const res = await runInstall(['install', '--no-audit', '--no-fund', '--save-exact', '--prefix', lspRoot, ...pkgs.map((p) => `${p}@${metas[p].version}`)], lspRoot);
   if (!res.ok) {
     return { ok: false, id, error: (res.stderr || res.stdout || 'npm install failed').slice(-320) };
+  }
+  for (const p of pkgs) {
+    const got = installedRecord(p, lspRoot);
+    const bad = got.version !== metas[p].version ? `version ${got.version || 'missing'} instead of ${metas[p].version}`
+      : (got.integrity && got.integrity !== metas[p].integrity ? 'a tarball whose integrity differs from the registry\'s' : '');
+    if (bad) {
+      try { fs.rmSync(path.join(lspRoot, 'node_modules', ...p.split('/')), { recursive: true, force: true }); } catch (_) {}
+      return { ok: false, id, error: `${p}: npm installed ${bad}; it was removed again.` };
+    }
   }
   const binPath = findBin(spec.bin, lspRoot);
   if (onProgress) onProgress({ id, phase: 'done', message: binPath ? `Installed at ${binPath}` : 'Installed' });
@@ -432,6 +467,7 @@ module.exports = {
   readInstalledLspVersion,
   compareSemver,
   checkAndUpdateInstalledLsps,
+  verifyNpmIntegrity,
   buildSpawn,
   findNpmCli,
   quoteWinArg,

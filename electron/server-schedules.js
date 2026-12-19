@@ -144,7 +144,11 @@ function createServerSchedules({ dataDir, runner, now = () => Date.now(), leaseM
       }
     }
     out.sort((a, b) => (a.completedAt || 0) - (b.completedAt || 0));
-    return { runs: out.slice(-200), now: now() };
+    // Hunt 58: oldest first, at most 200; when more wait, the cursor stops at the last run handed out (never at
+    // `now`), so the client's next call picks up the rest instead of silently skipping them.
+    const page = out.slice(0, 200);
+    const more = out.length > page.length;
+    return { runs: page, now: more ? (page[page.length - 1].completedAt || 0) : now(), more };
   }
 
   async function runTask({ task, trigger }) {

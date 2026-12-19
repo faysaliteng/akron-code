@@ -46,6 +46,33 @@ function isCredentialTarget(url, winSec) {
   } catch (_) { return true; }
 }
 
+// Hunt 58 (d9): an http(s) target on a cloud metadata service (the link-local address, metadata.google.internal, …) holds
+// the machine's instance credentials; a picture of it went to a vision model. Refused like docs-index refuses it.
+// localhost and intranet pages stay allowed: checking the user's own dev server is what this tool is for.
+function metadataTarget(url, docsIndex) {
+  let u;
+  try { u = new URL(String(url || '')); } catch (_) { return false; }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
+  try { return (docsIndex || require('./docs-index')).metadataHost(u.hostname); } catch (_) { return true; }
+}
+
+// Old check folders are removed: every call left its screenshots in the temp folder, which grew without bound.
+const KEEP_DIR_MS = 60 * 60 * 1000;
+const KEEP_DIRS = 20;
+function pruneOldCaptureDirs({ root = os.tmpdir(), now = Date.now(), keepMs = KEEP_DIR_MS, keep = KEEP_DIRS } = {}) {
+  let removed = 0;
+  try {
+    const dirs = fs.readdirSync(root).filter((n) => n.startsWith('akron-verify-ui-')).map((n) => {
+      const full = path.join(root, n);
+      try { const st = fs.lstatSync(full); return st.isDirectory() ? { full, at: st.mtimeMs } : null; } catch (_) { return null; }
+    }).filter(Boolean).sort((a, b) => b.at - a.at);
+    dirs.forEach((d, i) => {
+      if (i >= keep || now - d.at > keepMs) { try { fs.rmSync(d.full, { recursive: true, force: true }); removed += 1; } catch (_) {} }
+    });
+  } catch (_) {}
+  return removed;
+}
+
 /** resolveTarget, but '' for a protected credential file. */
 function targetUrl(input, cwd) {
   const u = resolveTarget(input, cwd);
@@ -120,6 +147,7 @@ async function runSteps(wc, steps, baseUrl) {
  */
 async function capture({ url, sizes, waitMs = 900, timeoutMs = 20000, BrowserWindow, outDir, steps = [], winSec, net }) {
   const BW = BrowserWindow || require('electron').BrowserWindow;
+  if (!outDir) pruneOldCaptureDirs();
   const dir = outDir || fs.mkdtempSync(path.join(os.tmpdir(), 'akron-verify-ui-'));
   const shots = [];
   const consoleErrors = [];
@@ -144,8 +172,12 @@ async function capture({ url, sizes, waitMs = 900, timeoutMs = 20000, BrowserWin
     try {
       const wc = win.webContents;
       guardCaptureSession(wc.session, { winSec, net }); // before the first load
+      // d9: a checked page opens no windows of its own.
+      try { if (typeof wc.setWindowOpenHandler === 'function') wc.setWindowOpenHandler(() => ({ action: 'deny' })); } catch (_) {}
       try {
         const wr = wc.session && wc.session.webRequest;
+        // d9: no request of the page (a frame, a fetch, a `goto` step) reaches a cloud metadata address.
+        if (wr && wr.onBeforeRequest) wr.onBeforeRequest({ urls: ['<all_urls>'] }, (d, cb) => cb({ cancel: metadataTarget(d.url) }));
         const note = (d, what) => {
           const k = `${d.method} ${d.url} ${what}`;
           if (seen.has(k) || failedRequests.length >= 12 || /^(data|blob|devtools|chrome-extension):/.test(d.url) || /\/favicon\.ico(\?|$)/.test(d.url)) return;
@@ -306,6 +338,7 @@ async function verifyUi(args = {}, deps = {}) {
   const url = resolveTarget(args.url || args.path || args.file, deps.cwd || args.cwd);
   if (!url) return 'Error: url required (an http(s) address, localhost:PORT, or a file path).';
   if (isCredentialTarget(url, deps.winSec)) return 'Error: this file holds a key, a token or a password; Akron Code keeps it private and will not load or show it.';
+  if (metadataTarget(url)) return 'Error: this address is a cloud metadata service (it holds the machine\'s credentials); Akron Code will not load or show it.';
   const sizes = pickSizes(args.sizes || args.size);
   const cap = await (deps.captureFn || capture)({ url, sizes, waitMs: Number(args.waitMs) || undefined, BrowserWindow: deps.BrowserWindow, steps: args.steps });
   cap.failedRequests = cap.failedRequests || []; cap.steps = cap.steps || [];
@@ -397,4 +430,4 @@ const TOOL_DEF = {
   },
 };
 
-module.exports = { verifyUi, askModel, capture, cropFailure, normSteps, stepScript, runSteps, targetUrl, resolveTarget, isCredentialTarget, guardCaptureSession, pickSizes, visionProvider, visionCandidates, verdictPrompt, parseVerdict, report, TOOL_DEF, SIZES };
+module.exports = { metadataTarget, pruneOldCaptureDirs, verifyUi, askModel, capture, cropFailure, normSteps, stepScript, runSteps, targetUrl, resolveTarget, isCredentialTarget, guardCaptureSession, pickSizes, visionProvider, visionCandidates, verdictPrompt, parseVerdict, report, TOOL_DEF, SIZES };

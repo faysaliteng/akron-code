@@ -18,7 +18,7 @@
 
 const fs = require('fs');
 const path = require('path');
-const { execFile } = require('child_process');
+const { spawn } = require('child_process');
 const { gitRun } = require('./lanes');
 
 const SOURCE_EXT = new Set(['.js', '.jsx', '.mjs', '.cjs', '.ts', '.tsx', '.json']);
@@ -37,27 +37,62 @@ function classifyExecError(err) {
   return { timedOut, maxBuffer };
 }
 
-function run(file, args, { cwd, timeout, env } = {}) {
+// Hunt 58: execFile's `timeout` kills only the direct child, so the grandchildren (per-file node test
+// processes, jest / vitest workers) kept running past the cap and piled up across verifications. The
+// command now runs in its own process group (detached on POSIX) and the whole group is killed at the cap
+// or when the output passes MAX_BUFFER; on Windows `taskkill /T` ends the tree, as verify-tests.js does.
+function killGroup(child) {
+  if (!child || !child.pid) return;
+  if (process.platform === 'win32') {
+    try { const k = spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }); k.on('error', () => {}); } catch (_) {}
+    try { child.kill('SIGKILL'); } catch (_) {}
+    return;
+  }
+  try { process.kill(-child.pid, 'SIGKILL'); } catch (_) { try { child.kill('SIGKILL'); } catch (__) {} }
+}
+
+function run(file, args, { cwd, timeout, env } = {}, spawnImpl = spawn) {
   return new Promise((resolve) => {
     let child;
+    let sp = { cmd: file, args, verbatim: false };
+    try { const dm = require('./dep-manager'); sp = dm.buildSpawn(file, args, { env: env || process.env, resolveNpmCli: () => dm.findNpmCli(env || process.env) }); } catch (_) {}
     try {
-      let sp = { cmd: file, args, verbatim: false };
-      try { const dm = require('./dep-manager'); sp = dm.buildSpawn(file, args, { env: env || process.env, resolveNpmCli: () => dm.findNpmCli(env || process.env) }); } catch (_) {}
-      child = execFile(sp.cmd, sp.args, { cwd, timeout, killSignal: 'SIGKILL', maxBuffer: MAX_BUFFER, encoding: 'utf8', windowsHide: true, windowsVerbatimArguments: sp.verbatim, env: env || process.env },
-        (err, stdout, stderr) => {
-          const cls = classifyExecError(err);
-          const out = [stdout, stderr].filter(Boolean).join('\n').trim();
-          resolve({
-            ok: !err,
-            code: err ? (typeof err.code === 'number' ? err.code : 1) : 0,
-            timedOut: cls.timedOut,
-            maxBuffer: cls.maxBuffer || undefined,
-            output: cls.maxBuffer ? (out ? out + '\n' : '') + `[output over ${MAX_BUFFER / 1024 / 1024} MB: the process was stopped; this counts as a failure]` : out,
-            spawnError: err && err.code === 'ENOENT' ? true : undefined,
-          });
-        });
+      child = spawnImpl(sp.cmd, sp.args, { cwd, env: env || process.env, windowsHide: true, windowsVerbatimArguments: sp.verbatim, detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'] });
     } catch (e) { resolve({ ok: false, code: 1, output: String((e && e.message) || e), spawnError: true }); return; }
-    if (child && child.stdin) { try { child.stdin.end(); } catch (_) {} }
+    let stdout = '';
+    let stderr = '';
+    let bytes = 0;
+    let timedOut = false;
+    let over = false;
+    let settled = false;
+    const timer = timeout > 0 ? setTimeout(() => { timedOut = true; killGroup(child); }, timeout) : null;
+    const take = (which) => (d) => {
+      if (over) return;
+      const t = String(d);
+      bytes += Buffer.byteLength(t);
+      if (bytes > MAX_BUFFER) { over = true; killGroup(child); return; }
+      if (which === 1) stdout += t; else stderr += t;
+    };
+    const finish = (code, signal, spawnErr) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      const out = [stdout, stderr].filter(Boolean).join('\n').trim();
+      const failed = !!spawnErr || over || timedOut || code !== 0;
+      resolve({
+        ok: !failed,
+        code: failed ? (typeof code === 'number' && code !== 0 ? code : 1) : 0,
+        timedOut: timedOut && !over,
+        maxBuffer: over || undefined,
+        output: over ? (out ? out + '\n' : '') + `[output over ${MAX_BUFFER / 1024 / 1024} MB: the process was stopped; this counts as a failure]` : (spawnErr && !out ? String(spawnErr.message || spawnErr) : out),
+        spawnError: spawnErr && spawnErr.code === 'ENOENT' ? true : undefined,
+      });
+    };
+    if (child.stdout) { child.stdout.setEncoding('utf8'); child.stdout.on('data', take(1)); }
+    if (child.stderr) { child.stderr.setEncoding('utf8'); child.stderr.on('data', take(2)); }
+    child.on('error', (e) => finish(null, null, e));
+    child.on('close', (code, signal) => finish(code, signal, null));
+    if (child.stdin) { child.stdin.on('error', () => {}); try { child.stdin.end(); } catch (_) {} }
   });
 }
 
@@ -273,4 +308,4 @@ ${[...failed, ...unrun].map((c) => `### ${c.name}\n${String(c.output || '').slic
 Fix these failures now in the same folder (do not start over), run the failing check again yourself, and end with the REPORT footer as before.`;
 }
 
-module.exports = { localBin, pythonCandidates, classifyExecError, changedFiles, relatedTests, runTests, verifyWorker, fixRoundPrompt, TEST_RE };
+module.exports = { run, killGroup, localBin, pythonCandidates, classifyExecError, changedFiles, relatedTests, runTests, verifyWorker, fixRoundPrompt, TEST_RE };

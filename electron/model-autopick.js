@@ -107,7 +107,9 @@ const isSubscription = (x) => /^oauth\|/.test(String(x.account || ''));
 function familyOf(model) {
   const m = String(model || '').toLowerCase().replace(/-(low|medium|high|xhigh|max|fast)$/, '');
   const fam = m.replace(/[-.]?\d+([-.]\d+)*/g, '').replace(/-+$/, '');
-  const ver = (m.match(/\d+/g) || []).slice(0, 3).map(Number);
+  // A run of 6+ digits is a snapshot date (claude-haiku-4-5-20251001), not a version: counting it made
+  // every dated snapshot outrank a genuinely newer undated release (hunt 58).
+  const ver = (m.match(/\d+/g) || []).filter((d) => d.length < 6).slice(0, 3).map(Number);
   const v = ver.length ? ver[0] + (ver[1] || 0) / 10 + (ver[2] || 0) / 100 : 0;
   return { fam, v };
 }
@@ -237,7 +239,16 @@ async function autopick({ rows, preset = 'balanced', ping, ask, rank, askLabel =
   }
   if (typeof ask === 'function' && live.some((x) => x.ok)) {
     try {
-      const okList = live.filter((x) => x.ok).map((x) => ({ key: x.key, model: x.model, account: x.account.split('|')[1] || x.account, ms: x.ms, capability: x.capability }));
+      // Hunt 58: only anonymous account labels leave the computer. The real account of an API-key row ends
+      // in the key's last 6 characters, and the row key embeds it, so neither goes into the prompt.
+      const labels = new Map();
+      const keyOfId = new Map();
+      const okList = live.filter((x) => x.ok).map((x) => {
+        if (!labels.has(x.account)) labels.set(x.account, `${isSubscription(x) ? 'oauth' : 'api'}-A${labels.size + 1}`);
+        const id = `${labels.get(x.account)}#${x.model}`;
+        keyOfId.set(id, x.key);
+        return { key: id, model: x.model, account: labels.get(x.account), ms: x.ms, capability: x.capability };
+      });
       const prompt = `You assign models to roles for a multi-agent coding team. Preset: ${PRESETS[preset] ? PRESETS[preset].label : preset}.
 Every model below answered a live test just now (ms = reply time). Pick ONE supervisor (strongest planner/reviewer) and give each model a tier:
 critical = architecture, security, review; heavy = implementation; small = quick, cheap work. Spread each tier across different accounts when you can.
@@ -250,10 +261,10 @@ MODELS: ${JSON.stringify(okList)}`;
       const valid = new Set(okList.map((x) => x.key));
       if (j && valid.has(j.supervisor) && j.tiers && typeof j.tiers === 'object') {
         const t2 = {};
-        for (const [k, v] of Object.entries(j.tiers)) if (valid.has(k) && ['small', 'heavy', 'critical'].includes(v)) t2[k] = v;
+        for (const [k, v] of Object.entries(j.tiers)) if (valid.has(k) && ['small', 'heavy', 'critical'].includes(v)) t2[keyOfId.get(k)] = v;
         if (Object.keys(t2).length >= Math.ceil(valid.size / 2)) {
           // DeepSeek's choice, with the fixed rules applied on top.
-          ({ supervisorKey, tiers } = assign(live, preset, { supervisorKey: j.supervisor, tiers: t2 }));
+          ({ supervisorKey, tiers } = assign(live, preset, { supervisorKey: keyOfId.get(j.supervisor), tiers: t2 }));
           by = asker;
         } else note = `${asker} tiered too few models; built-in ranking used`;
       } else note = `${asker} gave no usable answer; built-in ranking used`;

@@ -22,6 +22,9 @@ const HARD_MAX_STEPS = 1000;
 const MAX_PROMPT = 100_000;
 const MAX_EVENTS_READ = 2000;
 const KEEP_TASKS = 300;
+// Repository clones (<workspace>/akron-tasks/<id>) of finished tasks kept on disk, newest first (hunt 58: they
+// were never deleted, so a server that took repo tasks filled its disk). AKRON_SERVER_KEEP_CLONES changes it.
+const KEEP_CLONES_DEFAULT = 20;
 const DONE = new Set(['succeeded', 'failed', 'cancelled', 'interrupted']);
 // Why a running task's AbortController fired: the user's Cancel, or the server shutting down.
 const ABORT_CANCEL = 'akron:cancel';
@@ -98,6 +101,7 @@ function createTaskRunner({
   push = null,
   gitClone = null,
   now = () => Date.now(),
+  keepClones: keepClonesOpt = null,
 } = {}) {
   if (!dataDir) throw new Error('createTaskRunner needs a dataDir');
   const root = path.join(dataDir, 'server-tasks');
@@ -111,6 +115,8 @@ function createTaskRunner({
   let stopped = false;
 
   const dirOf = (id) => path.join(root, id);
+  const cloneDirOf = (id) => path.join(wsRoot, 'akron-tasks', id);
+  const keepClones = clampInt(keepClonesOpt != null ? keepClonesOpt : process.env.AKRON_SERVER_KEEP_CLONES, 1, KEEP_TASKS, KEEP_CLONES_DEFAULT);
   const taskFile = (id) => path.join(dirOf(id), 'task.json');
   const eventsFile = (id) => path.join(dirOf(id), 'events.jsonl');
 
@@ -267,7 +273,7 @@ function createTaskRunner({
     try {
       let cwd = t.cwd || wsRoot;
       if (t.repo) {
-        const dest = path.join(wsRoot, 'akron-tasks', id);
+        const dest = cloneDirOf(id);
         fs.mkdirSync(path.dirname(dest), { recursive: true });
         appendEvent(id, { type: 'notice', text: `Cloning ${t.repo}${t.branch ? ` (${t.branch})` : ''}` }, secrets);
         await cloneImpl(t.repo, t.branch, dest);
@@ -376,13 +382,38 @@ function createTaskRunner({
     } catch (_) { return null; }
   }
 
+  /** A clone folder some queued or running task still works in (a follow-up can name it as its folder). */
+  function cloneInUse(dir, tasks) {
+    return tasks.some((t) => t && !DONE.has(t.status) && t.cwd && (path.resolve(t.cwd) === dir || path.resolve(t.cwd).startsWith(dir + path.sep)));
+  }
+  function removeClone(id, tasks) {
+    const dir = cloneDirOf(id);
+    try {
+      if (!fs.existsSync(dir) || cloneInUse(dir, tasks)) return false;
+      fs.rmSync(dir, { recursive: true, force: true });
+      return true;
+    } catch (_) { return false; }
+  }
   function prune() {
     try {
       const ids = fs.readdirSync(root).filter(validId).sort();
+      const tasks = ids.map((id) => read(id));
+      // Clones: only the newest `keepClones` finished tasks keep theirs.
+      let kept = 0;
+      for (let i = ids.length - 1; i >= 0; i--) {
+        const t = tasks[i];
+        if (!t || !t.repo || !DONE.has(t.status)) continue;
+        if (!fs.existsSync(cloneDirOf(ids[i]))) continue;
+        if (kept < keepClones) { kept++; continue; }
+        removeClone(ids[i], tasks);
+      }
       if (ids.length <= KEEP_TASKS) return;
-      for (const old of ids.slice(0, ids.length - KEEP_TASKS)) {
-        const t = read(old);
-        if (t && DONE.has(t.status) && t.collected) fs.rmSync(dirOf(old), { recursive: true, force: true });
+      for (let i = 0; i < ids.length - KEEP_TASKS; i++) {
+        const t = tasks[i];
+        if (t && DONE.has(t.status) && t.collected) {
+          removeClone(ids[i], tasks);
+          fs.rmSync(dirOf(ids[i]), { recursive: true, force: true });
+        }
       }
     } catch (_) {}
   }

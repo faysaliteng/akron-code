@@ -18,9 +18,14 @@ function safeConvDir(convId) {
 
 function readTurnFiles(convId, sessionsRoot = null) {
   if (!convId) return [];
-  const root = sessionsRoot || sessionlog.ROOT || path.join((process.env.AUTOBOT_HOME || path.join(os.homedir(), '.autobot')), 'sessions');
+  // Hunt 58: sessionlog never exported ROOT, so this was always undefined and a setRoot() move was ignored: the
+  // digest read the default folder while the logs were written elsewhere. sessionlog.root() is the live folder.
+  const live = typeof sessionlog.root === 'function' ? sessionlog.root() : '';
+  const root = sessionsRoot || live || path.join((process.env.AUTOBOT_HOME || path.join(os.homedir(), '.autobot')), 'sessions');
   const rawDir = path.join(root, String(convId));
-  const dir = fs.existsSync(rawDir) && isDirectChild(root, rawDir) ? rawDir : path.join(root, safeConvDir(convId));
+  const logDir = typeof sessionlog.safe === 'function' ? path.join(root, sessionlog.safe(convId)) : '';
+  const dir = fs.existsSync(rawDir) && isDirectChild(root, rawDir) ? rawDir
+    : (logDir && fs.existsSync(logDir) && isDirectChild(root, logDir) ? logDir : path.join(root, safeConvDir(convId)));
   if (!isDirectChild(root, dir) || !fs.existsSync(dir)) return []; // `..` never reads ~/.autobot's own logs
   try {
     return fs.readdirSync(dir)

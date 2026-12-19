@@ -53,8 +53,11 @@ function now() { return Date.now(); }
 
 // ---------------------------------------------------------------- teams ----
 
-function teamDir(team) { return path.join(TEAMS_DIR, safeName(team)); }
-function taskDir(team) { return path.join(TASKS_DIR, safeName(team || 'default')); }
+// Hunt 58: a name that sanitizes to nothing ('..', '.', '') is the default team, exactly as ensureTeam names it.
+// Before, teamDir('..') was TEAMS_DIR itself, so addMember and sendMessage wrote config.json and the inbox there.
+function teamKey(team) { return safeName(team) || 'default'; }
+function teamDir(team) { return path.join(TEAMS_DIR, teamKey(team)); }
+function taskDir(team) { return path.join(TASKS_DIR, teamKey(team)); }
 
 function getTeam(team) {
   const t = readJSON(path.join(teamDir(team), 'config.json'), null);
@@ -143,14 +146,29 @@ function listTeams() {
 
 // ------------------------------------------------------------ task board ----
 
+// Hunt 58: ids only ever go up. The highest id ever issued is kept in <taskDir>/.seq, so deleting the newest task
+// no longer hands its id to the next one (stale blockedBy links pointed at the new task).
+function seqFile(team) { return path.join(taskDir(team), '.seq'); }
+function readSeq(team) { try { return Number(String(fs.readFileSync(seqFile(team), 'utf8')).trim()) || 0; } catch (_) { return 0; } }
+function bumpSeq(team, id) {
+  const n = Number(id);
+  if (!Number.isInteger(n) || n <= readSeq(team)) return;
+  try { writeJSON(seqFile(team), n); } catch (_) {}
+}
 function nextTaskId(team) {
   const dir = taskDir(team);
-  if (!fs.existsSync(dir)) return '1';
+  const seq = readSeq(team);
+  if (!fs.existsSync(dir)) return String(seq + 1);
   const ids = fs.readdirSync(dir).filter((f) => /^\d+\.json$/.test(f)).map((f) => parseInt(f, 10));
-  return String((ids.length ? Math.max(...ids) : 0) + 1);
+  return String(Math.max(seq, ids.length ? Math.max(...ids) : 0) + 1);
 }
 
-function taskFile(team, id) { return path.join(taskDir(team), `${String(id).replace(/[^0-9A-Za-z_-]/g, '')}.json`); }
+// A task id is a number. Anything else ('statuses', '.seq', '../x') has no task file, so updateTask can no
+// longer read or delete statuses.json as if it were a task (hunt 58).
+function taskFile(team, id) {
+  const s = String(id == null ? '' : id).trim();
+  return /^\d{1,12}$/.test(s) ? path.join(taskDir(team), `${s}.json`) : '';
+}
 
 // Tracked tasks (plan item 29, study 02 §9.9, after Cursor's TrackedTaskView): links to an
 // agent, a PR, a document, a branch or a URL; a link with counts_for_completion is what proves
@@ -237,6 +255,7 @@ function createTask(input = {}) {
     try {
       const fd = fs.openSync(file, 'wx');
       try { fs.writeFileSync(fd, JSON.stringify(task, null, 2), 'utf8'); } finally { fs.closeSync(fd); }
+      bumpSeq(team, id);
       return { ok: true, task };
     } catch (e) {
       if (e && e.code === 'EEXIST') continue;
@@ -249,8 +268,9 @@ function createTask(input = {}) {
 function getTask(input = {}) {
   const team = safeName(input.team_name || input.team || 'default');
   const id = String(input.taskId || input.task_id || input.id || '');
-  const t = readJSON(taskFile(team, id), null);
-  if (!t) return { ok: false, error: `No task ${id} in team "${team}".` };
+  const file = taskFile(team, id);
+  const t = file ? readJSON(file, null) : null;
+  if (!t || typeof t !== 'object' || Array.isArray(t)) return { ok: false, error: `No task ${id} in team "${team}".` };
   return { ok: true, task: t };
 }
 
@@ -267,14 +287,15 @@ function updateTask(input = {}) {
   const team = safeName(input.team_name || input.team || 'default');
   const id = String(input.taskId || input.task_id || input.id || '');
   const file = taskFile(team, id);
-  const t = readJSON(file, null);
-  if (!t) return { ok: false, error: `No task ${id} in team "${team}".` };
+  const t = file ? readJSON(file, null) : null;
+  if (!t || typeof t !== 'object' || Array.isArray(t)) return { ok: false, error: `No task ${id} in team "${team}".` };
   if (input.subject != null) t.subject = String(input.subject);
   if (input.description != null) t.description = String(input.description);
   if (input.activeForm != null || input.active_form != null) t.activeForm = String(input.activeForm != null ? input.activeForm : input.active_form);
   if (input.status != null) {
     const s = String(input.status);
     if (s === 'deleted') {
+      bumpSeq(team, id); // a board from before .seq: its highest id is never issued again either
       try { fs.unlinkSync(file); } catch (_) {}
       return { ok: true, deleted: true, taskId: id };
     }
@@ -319,22 +340,24 @@ function updateTask(input = {}) {
   t.blockedBy = Array.isArray(t.blockedBy) ? t.blockedBy : [];
   for (const b of addBlocks) {
     if (!t.blocks.includes(b)) t.blocks.push(b);
-    const other = readJSON(taskFile(team, b), null);
-    if (other) {
+    const otherFile = taskFile(team, b);
+    const other = otherFile ? readJSON(otherFile, null) : null;
+    if (other && typeof other === 'object' && !Array.isArray(other)) {
       other.blockedBy = Array.isArray(other.blockedBy) ? other.blockedBy : [];
       if (!other.blockedBy.includes(String(id))) other.blockedBy.push(String(id));
       other.updatedAt = now();
-      writeJSON(taskFile(team, b), other);
+      writeJSON(otherFile, other);
     }
   }
   for (const b of addBlockedBy) {
     if (!t.blockedBy.includes(b)) t.blockedBy.push(b);
-    const other = readJSON(taskFile(team, b), null);
-    if (other) {
+    const otherFile = taskFile(team, b);
+    const other = otherFile ? readJSON(otherFile, null) : null;
+    if (other && typeof other === 'object' && !Array.isArray(other)) {
       other.blocks = Array.isArray(other.blocks) ? other.blocks : [];
       if (!other.blocks.includes(String(id))) other.blocks.push(String(id));
       other.updatedAt = now();
-      writeJSON(taskFile(team, b), other);
+      writeJSON(otherFile, other);
     }
   }
   t.updatedAt = now();

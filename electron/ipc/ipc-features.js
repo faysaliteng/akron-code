@@ -1826,9 +1826,18 @@ ipcMain.handle('autobot:inferWorkspace', (event, paths) => {
 });
 // `/cwd ~/project`: the window keeps the full path, never a "~" the IDE cannot open.
 ipcMain.handle('autobot:expandPath', (event, p) => { try { const x = require('../paths').expandPath(String(p || '')); return x ? require('path').resolve(x) : ''; } catch (_) { return String(p || ''); } });
+// Hunt 58 (d2): only the app's own window may point a conversation at a folder. setDir refuses the home folder
+// itself, system folders, key stores and Akron's data folder; that refusal used to be swallowed here (the handler
+// returned the old folder as if the change worked). A refused change now answers { ok:false, refused, error, dir }
+// (dir = the folder the conversation keeps) so the renderer can say why; a change that worked still answers the
+// folder string, as before. src/utils/workspaceResult.js reads both shapes.
 ipcMain.handle('autobot:setWorkspace', (event, convId, dir) => {
+  if (!require('../window-security').isTrustedRendererEvent(event)) return { ok: false, error: 'Untrusted renderer origin' };
+  if (typeof dir !== 'string' || !dir.trim()) return { ok: false, error: 'No folder was given.' };
   try { require('../debug-logger').record('info', 'workspace', 'set', { convId: String(convId || '').slice(0, 24), dir }); } catch (_) {}
-  const ws = workspace.setDir(convId, dir);
+  let ws;
+  try { ws = workspace.setDir(convId, dir); } catch (err) { return { ok: false, error: `The folder could not be used: ${String((err && err.message) || err).slice(0, 200)}` }; }
+  if (ws && ws.refused) return { ok: false, refused: true, error: ws.error || 'That folder cannot be a conversation folder.', dir: ws.dir || '' };
   return ws.dir;
 });
 ipcMain.handle('autobot:pickFolder', async (event) => {

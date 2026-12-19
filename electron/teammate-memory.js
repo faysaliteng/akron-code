@@ -241,9 +241,15 @@ function parseReply(text) {
 
 function writeAtomic(p, text) {
   fs.mkdirSync(path.dirname(p), { recursive: true });
-  const tmp = `${p}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, text);
-  fs.renameSync(tmp, p);
+  // Hunt 58: a unique temp name, removed when the write fails (a fixed `<pid>.tmp` was left behind).
+  const tmp = `${p}.${process.pid}.${Math.random().toString(36).slice(2, 8)}.tmp`;
+  try {
+    fs.writeFileSync(tmp, text);
+    fs.renameSync(tmp, p);
+  } catch (e) {
+    try { fs.unlinkSync(tmp); } catch (_) {}
+    throw e;
+  }
 }
 
 function logPath(t) { return path.join(t.dir, 'memory-log.json'); }

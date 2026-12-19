@@ -355,11 +355,17 @@ function apply(section, data, opts) {
     if (parts.length > COMMAND_CAP.depth + 1 || !parts.every((p) => NAME_RE.test(p)) || !/\.md$/i.test(rel) || typeof text !== 'string' || text.length > COMMAND_CAP.fileBytes) continue;
     const target = path.join(root, ...parts);
     if (!target.startsWith(root + path.sep)) continue;
+    // Hunt 58: an entry this computer cannot hold (a local file where the remote has a folder, or a folder where
+    // it has a file) is skipped. writeAtomic threw on it and aborted the whole sync, every section, every run.
     let linked = false;
-    for (let i = 1; i <= parts.length; i++) { const st = lstatSafe(path.join(root, ...parts.slice(0, i))); if (st && st.isSymbolicLink()) linked = true; }
-    if (linked || local[rel] === text) continue;
-    writeAtomic(target, text);
-    changed = true;
+    let blocked = false;
+    for (let i = 1; i <= parts.length; i++) {
+      const st = lstatSafe(path.join(root, ...parts.slice(0, i)));
+      if (st && st.isSymbolicLink()) linked = true;
+      else if (st && (i < parts.length ? !st.isDirectory() : !st.isFile())) blocked = true;
+    }
+    if (linked || blocked || local[rel] === text) continue;
+    try { writeAtomic(target, text); changed = true; } catch (_) { /* one bad entry never stops the rest */ }
   }
   return { changed, kept: Object.keys(local).filter((r) => !(r in files)) };
 }

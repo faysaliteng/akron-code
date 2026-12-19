@@ -53,12 +53,17 @@ function recentFiles(root, since, depth) {
   return out.sort((a, b) => b.mtimeMs - a.mtimeMs).slice(0, MAX_FILES);
 }
 
-/** Pick the session: the one the terminal resumed when it has new turns, else the newest in this folder. */
+/**
+ * Pick the session: the one the terminal resumed, by id only (hunt 58: falling back to the newest session in the
+ * folder let a chat adopt another chat's or another terminal's thread). A terminal that started a new session
+ * (no id) takes the one session in this folder with new turns; when there are several, it is not guessed.
+ */
 function pickSession(cands, sessionId, cwd) {
   const withTurns = cands.filter((c) => c && c.turns.length);
-  const own = withTurns.find((c) => sessionId && c.sessionId === sessionId);
-  if (own) return own;
-  return withTurns.find((c) => cwd && normDir(c.cwd) === normDir(cwd)) || null;
+  if (sessionId) return withTurns.find((c) => c.sessionId === sessionId) || null;
+  const here = withTurns.filter((c) => cwd && normDir(c.cwd) === normDir(cwd));
+  if (here.length > 1) return { ambiguous: true };
+  return here[0] || null;
 }
 
 function claudeSessions({ since, after = 0, env }) {
@@ -121,6 +126,7 @@ function terminalTurns({ agentId, sessionId = '', cwd = '', since = 0, after = 0
   const cands = agent === 'claude' ? claudeSessions({ since: from, after: last, env }) : codexSessions({ since: from, after: last, env });
   const s = pickSession(cands, String(sessionId || ''), cwd);
   if (!s) return { ok: false, reason: 'nothing_new' };
+  if (s.ambiguous) return { ok: false, reason: 'ambiguous', error: 'more than one session in this folder has new turns, so Akron cannot tell which one the terminal used. Reopen the terminal from this chat and try again.' };
   // Start on a user turn (a reply cut from its question would confuse the chat).
   let turns = s.turns;
   while (turns.length && turns[0].role !== 'user') turns = turns.slice(1);
@@ -158,7 +164,16 @@ function adoptSession(convId, { agentId, sessionId, history = [], now = Date.now
     const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim();
     const compact = flat.map((m) => { const t = norm(m.content); return { role: m.role, content: t.length <= 320 ? t : `${t.slice(0, 160)} ${t.slice(-160)}` }; });
     all[id] = { ...r, threadId: String(sessionId), at: now, history: compact };
-    try { fs.writeFileSync(file, JSON.stringify(all), { mode: 0o600 }); return true; } catch (_) { return false; }
+    // Hunt 58: written whole to a temp file and renamed in, so a reader or a crash never sees half a file.
+    const tmp = `${file}.${process.pid}.${Date.now().toString(36)}.${Math.random().toString(36).slice(2, 8)}.tmp`;
+    try {
+      fs.writeFileSync(tmp, JSON.stringify(all), { mode: 0o600 });
+      fs.renameSync(tmp, file);
+      return true;
+    } catch (_) {
+      try { fs.rmSync(tmp, { force: true }); } catch (__) {}
+      return false;
+    }
   }
   return false;
 }

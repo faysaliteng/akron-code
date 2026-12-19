@@ -23,8 +23,11 @@ function portsForFolders(rows, folders, { selfPid = process.pid } = {}) {
   return out.sort((a, b) => a.port - b.port).slice(0, 40);
 }
 
-function listPorts(folders) {
-  const rows = devserver.listenersByOwner();
+// Hunt 58 (d2): the blocking listenersByOwner() ran two `lsof` calls (netstat + PowerShell on Windows) of up to
+// 2 s each with execFileSync on the main thread every time the Cmd+J palette opened, freezing the window. The
+// async form (shared with devserver.detect, cached for 2 s) asks without blocking; autobot:jumpPorts awaits it.
+async function listPorts(folders) {
+  const rows = await devserver.listenersByOwnerAsync();
   if (!rows) return { ok: true, ports: [], note: 'Port owners cannot be read on this system.' };
   return { ok: true, ports: portsForFolders(rows, folders) };
 }
