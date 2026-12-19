@@ -73,6 +73,18 @@ function seekNear(lines, pattern, want, fuzz) {
   return -1;
 }
 
+// "\ No newline at end of file" names the side of the line just before it: after a `-` line the OLD file had no
+// final newline, after a `+` line the NEW file has none, after a context line both. Hunt 60: the marker was ignored
+// for updates, so a hunk that adds or removes the final newline changed nothing ("a\nb" + a line "c" came out as
+// "a\nb\nc", with no newline at the end), and in the V4A format the marker line was taken as context and the hunk
+// failed to apply.
+function markNoEol(chunk) {
+  const last = chunk.lines[chunk.lines.length - 1];
+  const op = last ? last.op : ' ';
+  if (op === '-' || op === ' ') chunk.oldNoEol = true;
+  if (op === '+' || op === ' ') chunk.newNoEol = true;
+}
+
 function parseChunks(lines, startIdx) {
   const chunks = [];
   let i = startIdx;
@@ -101,6 +113,8 @@ function parseChunks(lines, startIdx) {
       i++;
       continue;
     }
+    // Only the marker itself ("\ No newline…", a backslash and a space): a bare context line such as "\section{x}" stays text.
+    if (current && /^\\ \S/.test(ln)) { markNoEol(current); i++; continue; }
     if (!current) current = { contextHint: '', lines: [] };
     if (ln.startsWith('+') || ln.startsWith('-') || ln.startsWith(' ')) {
       current.lines.push({ op: ln[0], text: ln.slice(1) });
@@ -196,7 +210,7 @@ function parsePatch(patchText) {
         const ln = lines[i];
         const inCounted = cur && counted && (remOld > 0 || remNew > 0);
         // "\ No newline at end of file" follows the LAST line of a hunk, when its counts are already spent.
-        if (cur && ln.startsWith('\\')) { cur.noEol = true; i++; continue; }
+        if (cur && ln.startsWith('\\')) { cur.noEol = true; markNoEol(cur); i++; continue; }
         if (!inCounted && ln.startsWith('--- ') && i + 1 < lines.length && lines[i + 1].startsWith('+++ ')) break;
         if (!inCounted && ln.startsWith('@@')) {
           if (cur) chunks.push(cur);
@@ -253,6 +267,8 @@ function applyChunksToText(originalText, chunks, fileLabel) {
   const nLf = crs.filter((x) => x === false).length;
   const newCr = nCr > nLf;
 
+  // Whether the result ends with a newline: as the file did, unless a hunk's "\ No newline" marker says otherwise.
+  let endsWithNewline = hadTrailingNewline;
   let cursor = 0;
   let added = 0;
   let removed = 0;
@@ -269,6 +285,8 @@ function applyChunksToText(originalText, chunks, fileLabel) {
     // a zero-context hunk landed at the cursor (the top of the file for the first hunk) and a hunk whose
     // context repeats elsewhere matched the first copy after the cursor.
     const stated = Number.isInteger(ch.oldStart) && ch.oldStart >= 0;
+    if (ch.newNoEol) endsWithNewline = false;
+    else if (ch.oldNoEol) endsWithNewline = true;
 
     let searchStart = cursor;
     if (ch.contextHint) {
@@ -316,12 +334,12 @@ function applyChunksToText(originalText, chunks, fileLabel) {
   const last = lines.length - 1;
   let nextText = lines.map((l, i) => {
     let c = crs[i];
-    if (c === null) c = i === last ? false : newCr;
-    else if (i === last && !hadTrailingNewline) c = false;
+    if (c === null) c = i === last && !endsWithNewline ? false : newCr;
+    else if (i === last && !endsWithNewline) c = false;
     return l + (c ? '\r' : '');
   }).join('\n');
   if (lines.length === 0) return { ok: true, content: '', added, removed }; // every line removed: an empty file, not a lone newline (re-hunt 13)
-  if (hadTrailingNewline || (wasEmpty && lines.length)) nextText += '\n';
+  if (endsWithNewline || (wasEmpty && lines.length && !chunks.some((c) => c.newNoEol))) nextText += '\n';
   if (bom) nextText = '﻿' + nextText;
   return { ok: true, content: nextText, added, removed };
 }

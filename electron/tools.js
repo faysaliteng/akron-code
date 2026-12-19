@@ -833,7 +833,9 @@ const executors = {
     // An absolute pattern (`/repo/src/**/*.ts`): its literal leading segments
     // become the search root.
     if (path.isAbsolute(expandPath(pat))) {
-      const segs = expandPath(pat).split('/');
+      // Windows: expandPath joins `~/src/*.ts` onto the home folder with backslashes, so splitting on `/` gave one
+      // segment, the search root became `/` and the pattern a backslash path that matched nothing.
+      const segs = expandPath(pat).replace(/\\/g, '/').split('/');
       const lit = [];
       while (segs.length > 1 && !/[*?[\]{}]/.test(segs[0])) lit.push(segs.shift());
       base = lit.join('/') || '/';
@@ -2552,10 +2554,13 @@ async function runToolInner(name, args, ctx) {
   }
   if (name === 'KillShell') {
     const id = args.shell_id || args.task_id || args.id;
-    if (bg && id && bg.getJob(id)) {
-      const ok = bg.stopJob(id);
+    // Hunt 60 r22: only this chat's background jobs (or ones with no owner): another chat's id is not found here.
+    if (bg && id && bg.getJob(id, jobOwner(ctx).convId)) {
+      const ok = bg.stopJob(id, jobOwner(ctx).convId);
       return ok ? `Killed background shell ${id}.` : `Could not kill background shell ${id}.`;
     }
+    // A job id that belongs to another chat never falls through to the shell manager either.
+    if (bg && id && bg.getJob(id)) return `No shell with id "${id}".`;
     if (!shell) return 'Error: no shell manager.';
     return shell.kill(id) ? `Killed shell ${id}.` : `No shell with id "${id}".`;
   }
@@ -2580,8 +2585,8 @@ async function runToolInner(name, args, ctx) {
   }
   if (name === 'TaskStop' || name === 'StopTask') {
     const want = args.task_id || args.shell_id || args.id || args.name || args.description || '';
-    if (bg && want && bg.getJob(want)) {
-      const ok = bg.stopJob(want);
+    if (bg && want && bg.getJob(want, jobOwner(ctx).convId)) {
+      const ok = bg.stopJob(want, jobOwner(ctx).convId);
       return ok ? `Stopped background task ${want}.` : `Could not stop background task ${want}.`;
     }
     if (!stopTask) return 'Task stopping unavailable.';

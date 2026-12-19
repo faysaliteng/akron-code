@@ -1106,7 +1106,10 @@ function analyzeCommand(command) {
 
 const REDIRECT_EXEMPT = new Set(['/dev/null', '/dev/stdout', '/dev/stderr']);
 // Output redirections that write somewhere real (not /dev/null, not 2>&1).
-function writeRedirects(redirs) { return (redirs || []).filter((r) => r.write && !(!r.dyn && REDIRECT_EXEMPT.has(r.target))); }
+// Windows: PowerShell's `$null` and the NUL device are its /dev/null. `2>$null` read as a target only known at run
+// time, so every such command asked (or lost its allow rule) as soon as any file-write rule existed.
+const WIN_NULL_TARGET = /^(?:\$null|nul:?)$/i;
+function writeRedirects(redirs) { return (redirs || []).filter((r) => r.write && !(!r.dyn && REDIRECT_EXEMPT.has(r.target)) && !(CUR_PLATFORM === 'win32' && WIN_NULL_TARGET.test(String(r.target || '')))); }
 
 function redirectPath(target, cwd) {
   let t = String(target || '');
@@ -1261,7 +1264,10 @@ function escapeRe(s) { return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); 
 
 // Glob match for file paths: supports **, *, ?, and a leading ./ .
 function matchGlob(spec, value, ci = false) {
-  let s = String(spec || '').trim();
+  // Windows: the spec gets the same separators as the value. `~/x/**` expands to `C:\Users\me/x/**` and a spec
+  // written `C:\secret\**` holds backslashes, so neither ever matched the slash-normalized value (deny rules
+  // silently did nothing there).
+  let s = String(spec || '').trim().replace(/\\/g, '/');
   let v = String(value || '').replace(/\\/g, '/');
   if (ci) { s = s.toLowerCase(); v = v.toLowerCase(); }
   if (!s) return true;
@@ -1402,7 +1408,7 @@ function fileSpecMatches(specifier, value, cwd, allowIntent) {
     }
   } catch (_) { if (!allowIntent) candidates.push(String(value || '')); }
   let spec = specifier;
-  if (spec === '~' || spec.startsWith('~/')) spec = os.homedir() + spec.slice(1);
+  if (spec === '~' || spec.startsWith('~/') || (process.platform === 'win32' && spec.startsWith('~\\'))) spec = os.homedir() + spec.slice(1);
   else if (/^\/\/[^/]/.test(spec)) spec = spec.slice(1); // Claude Code's `//abs/path` form: an absolute path from the file-system root
   const ci = process.platform === 'darwin' || process.platform === 'win32'; // those file systems ignore case
   if (allowIntent) {
@@ -2363,7 +2369,8 @@ function decideInner(perms, toolName, args, { cwd = null, mode = 'auto', userPro
       const outside = redirWrites.some((rd) => {
         if (rd.dyn) return true;
         const abs = realpathDeep(redirectPath(rd.target, cwd));
-        return !roots.some((r0) => abs === r0 || abs.startsWith(r0 + path.sep)) || /(^|\/)\.[^/]+$/.test(abs) && (abs.startsWith(home) || abs.startsWith(os.homedir()));
+        // [\\/]: on Windows `abs` has backslashes, so a home dotfile (`> ~\.profile` with the project at home) passed.
+        return !roots.some((r0) => abs === r0 || abs.startsWith(r0 + path.sep)) || /(^|[\\/])\.[^\\/]+$/.test(abs) && (abs.startsWith(home) || abs.startsWith(os.homedir()));
       });
       if (outside) return { decision: 'ask', reason: 'an allowed command redirects output to a file outside the project', rule: 'redirect' };
     }

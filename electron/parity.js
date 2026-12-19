@@ -444,7 +444,8 @@ async function taskOutput(args, ctx) {
   // 0. live background job (shell / agent / monitor) — supports block+timeout
   const bg = getBg();
   if (bg) {
-    const job = bg.getJob(want);
+    // Hunt 60 r22: only this chat's jobs (or ones with no owner): another chat's output is not readable by id.
+    const job = bg.getJob(want, String((ctx && ctx.convId) || ''));
     if (job) {
       const block = args.block === true;
       const timeout = num(args.timeout, 30000, 0, 600000);

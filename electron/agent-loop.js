@@ -2587,6 +2587,8 @@ ${cliRunner.isCliProvider(provider)
         role: 'assistant',
         content: message.content || '',
         tool_calls: calls.map((tc) => ({ id: tc.id, type: 'function', function: { name: tc.function.name, arguments: tc.function.arguments } })),
+        // DeepSeek / Kimi thinking: the tool-call turn's reasoning goes back with it (sanitizeOpenAIWireMessages drops it for others).
+        ...(typeof message.reasoning_content === 'string' && message.reasoning_content ? { reasoning_content: message.reasoning_content } : {}),
         ...(Array.isArray(message._anthropicThinkingBlocks) && message._anthropicThinkingBlocks.length
           ? { _anthropicThinkingBlocks: message._anthropicThinkingBlocks }
           : {}),
@@ -2688,10 +2690,16 @@ ${cliRunner.isCliProvider(provider)
       get turnBudgetPool() { return turnBudgetPool; },
     });
 
+    // Only this chat's agents: the registry is shared by every chat running at once (hunt 60).
+    const ownAgents = () => [...subagentControllers.entries()].filter(([, s]) => String((s && s.owner) || '') === String(opts.convId || ''));
     const listAgents = () => {
-      const entries = [...subagentControllers.entries()];
+      const entries = ownAgents();
       let bgJobs = [];
-      try { bgJobs = require('./bg').listJobs() || []; } catch (_) {}
+      try {
+        const bgMod = require('./bg');
+        // Another chat's background shells and agents are not this chat's to list (or stop by id from the list).
+        bgJobs = (bgMod.listJobs() || []).filter((j) => { const raw = j && bgMod.getJob(j.id); const oc = raw && raw.meta ? String(raw.meta.ownerConvId || '') : ''; return !oc || oc === String(opts.convId || ''); });
+      } catch (_) {}
       const lines = entries.map(([n, s]) => `- ${n} (${s.agentId || n}) [${s.status}]${s.model ? ' · ' + s.model : ''}${s.role ? ' · ' + s.role : (s.tier ? ' · ' + s.tier : '')} (${Math.round((Date.now() - s.started) / 1000)}s)`);
       for (const j of bgJobs) {
         if (j && j.status === 'running') lines.push(`- ${j.label || j.id} (${j.id}) [bg:${j.kind || 'job'}]`);
@@ -2700,7 +2708,7 @@ ${cliRunner.isCliProvider(provider)
       return 'RUNNING AGENTS:\n' + lines.join('\n');
     };
     const stopTask = (name) => {
-      const all = [...subagentControllers.entries()];
+      const all = ownAgents();
       const want = String(name || '');
       // Exact name/id first; a substring counts only when exactly one agent matches (never "2" -> "reviewer-2" among many).
       const subs = want ? all.filter(([n]) => n.toLowerCase().includes(want.toLowerCase())) : [];

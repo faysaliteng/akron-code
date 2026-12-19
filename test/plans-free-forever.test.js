@@ -204,11 +204,12 @@ test('Pro (signed sk) uses the managed router: one request each to /api/app/rout
     assert.ok(fetch.calls.every((c) => c.auth === 'Bearer tok'), 'only the device token is sent');
   }, { fetch });
   await asAccount('proMonthly', async () => { assert.equal(lic.status().proPeriod, 'monthly'); });
-  // A Pro blob whose period lapsed (Free until the server signs again) does not call either.
+  // A Pro blob whose lease lapsed (Free until the server signs again) does not call either. Its paid period has
+  // not ended, so it is a Pro licence that cannot be confirmed (hunt 60 r22), not an upsell.
   await asAccount('proMonthly', async (f) => {
     assert.equal(lic.status().tier, 'free');
     assert.equal(lic.status().serverKey, false);
-    await assert.rejects(lic.route({ prompt: 'x', roster: {} }), (e) => e.code === 'router_paid_only');
+    await assert.rejects(lic.route({ prompt: 'x', roster: {} }), (e) => e.code === 'router_pro_unconfirmed');
     assert.equal(f.calls.length, 0);
   }, { signOpts: { iat: Date.now() - 40 * DAY, exp: Date.now() - 10 * DAY } });
 });

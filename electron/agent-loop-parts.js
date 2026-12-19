@@ -322,7 +322,8 @@ function makeRunSubagentBody(env) {
       // Per-role parallelism cap (pool `maxConcurrent`): the N+1th coder waits
       // for a slot instead of piling onto rate-limited free tiers.
       const roleCap = role && env.orch ? router.roleLimit(env.orch, role) : 0;
-      subagentControllers.set(name, { controller: ac, agentId, status: roleCap ? 'queued' : 'running', started: startedAt, model: subProvider && subProvider.model, tier, role, subagentType: def && def.name });
+      // owner: the chat that started it. ListAgents / TaskStop in another chat must not see or stop it (hunt 60).
+      subagentControllers.set(name, { controller: ac, agentId, status: roleCap ? 'queued' : 'running', started: startedAt, model: subProvider && subProvider.model, tier, role, subagentType: def && def.name, owner: String(env.opts.convId || '') });
       env.emit({ type: 'subagent', id: name, agentId, name, status: 'started', role: 'worker', jobRole: role, model: subProvider ? subProvider.model : null, tier, subagentType: def && def.name });
       if (roleCap) {
         releaseRole = await gate.acquire({ gateKey: 'role|' + role, maxConcurrent: roleCap }, ac.signal);

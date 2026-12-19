@@ -13,6 +13,6 @@ module.exports = function registerStatusBarIpc({ ipcMain, app }) {
   });
   // Quit runs the normal shutdown (agents, terminals and dev servers Akron started are ended), then opens again.
   ipcMain.handle('autobot:relaunchApp', () => {
-    try { app.relaunch(); setTimeout(() => app.quit(), 150); return { ok: true }; } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
+    try { app.relaunch(require('../app-system').relaunchOptions()); setTimeout(() => app.quit(), 150); return { ok: true }; } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
   });
 };

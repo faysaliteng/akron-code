@@ -1445,7 +1445,9 @@ export function SettingsModalBody({
                     </label>
                   </div>
                   <LinkOpenRow />
-                  <label className="check"><input type="checkbox" checked={!!settings.launchAtLogin} onChange={(e) => setSettings({ ...settings, launchAtLogin: e.target.checked })} /> Launch Akron Code at login</label>
+                  {window.autobot && window.autobot.storeCopy
+                    ? <p className="muted">To start Akron Code when you sign in, turn it on in Windows Settings › Apps › Startup.</p>
+                    : <label className="check"><input type="checkbox" checked={!!settings.launchAtLogin} onChange={(e) => setSettings({ ...settings, launchAtLogin: e.target.checked })} /> Launch Akron Code at login</label>}
                   <label className="check"><input type="checkbox" checked={!!features.quickEntry} onChange={(e) => saveFeat({ ...features, quickEntry: e.target.checked })} /> Quick Entry (global hotkey CmdOrCtrl+Shift+Space)</label>
                 </div>
                 <WorkStyleCard settings={settings} setSettings={setSettings} />

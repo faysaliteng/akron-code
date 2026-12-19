@@ -113,15 +113,26 @@ async function migrateLegacyFromKeychain(opts = {}) {
   return { migrated, remaining: Object.keys(now).filter((k) => now[k] && now[k].enc === 'safeStorage').length };
 }
 
-function decryptMockSafeStorage(b64) { return decryptChromiumV10(b64, 'peanuts'); }
+// Linux: Chromium's v10 records use the fixed password "peanuts" with ONE PBKDF2 iteration (macOS uses 1003),
+// and v11 records use the desktop keyring's password, which "peanuts" never opens. keychain-policy.js starts the
+// app with --password-store=basic on Linux, where safeStorage reports no encryption at all, so a v10 record left
+// by an older build could not be read by any path and the secret was lost. It is now opened here, in plain Node.
+function decryptMockSafeStorage(b64, platform = process.platform) {
+  if (platform === 'linux') {
+    let head = '';
+    try { head = Buffer.from(String(b64 || ''), 'base64').slice(0, 3).toString('latin1'); } catch (_) {}
+    return head === 'v10' ? decryptChromiumV10(b64, 'peanuts', 1) : null;
+  }
+  return decryptChromiumV10(b64, 'peanuts');
+}
 
-function decryptChromiumV10(b64, password) {
+function decryptChromiumV10(b64, password, iterations = 1003) {
   try {
     const buf = Buffer.from(b64, 'base64');
     const payload = buf.length > 3 && (buf.slice(0, 3).toString('utf8') === 'v10' || buf.slice(0, 3).toString('utf8') === 'v11')
       ? buf.slice(3)
       : buf;
-    const key = crypto.pbkdf2Sync(String(password), 'saltysalt', 1003, 16, 'sha1');
+    const key = crypto.pbkdf2Sync(String(password), 'saltysalt', iterations, 16, 'sha1');
     const iv = Buffer.alloc(16, 0x20);
     const d = crypto.createDecipheriv('aes-128-cbc', key, iv);
     const out = Buffer.concat([d.update(payload), d.final()]).toString('utf8');
@@ -516,6 +527,10 @@ function decrypt(rec) {
       const plain = decryptMockSafeStorage(rec.v);
       if (plain !== null) return plain;
       throw new Error('secret is still locked in the macOS keychain');
+    }
+    if (process.platform === 'linux') {
+      const plain = decryptMockSafeStorage(rec.v, 'linux');
+      if (plain !== null) return plain;
     }
     const ss = safeStorage();
     if (ss) {

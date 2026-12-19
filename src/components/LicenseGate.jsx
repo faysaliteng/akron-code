@@ -26,7 +26,8 @@ export function LicenseGate({ children }) {
     const s0 = await a.licenseStatus().catch(() => ({ allowed: true }));
     if (!gate.isLatest(n)) return;
     setSt(s0);
-    if (s0 && s0.gate && s0.email) {
+    // Hunt 60: also when account.json was unreadable but the device still holds its sign-in (stateUnreadable).
+    if (s0 && s0.gate && (s0.email || s0.stateUnreadable)) {
       const s1 = await a.licenseRefresh().catch(() => null);
       if (s1 && gate.isLatest(n)) setSt(s1);
     }
@@ -52,6 +53,8 @@ function UpdateLink() {
     try {
       const r = await api().updateCheck({});
       if (!r || !r.ok) setNote((r && r.error) || 'Could not check for updates.');
+      // Hunt 60 r22: a Microsoft Store copy says where its updates come from, not "is up to date".
+      else if (r.storeManaged && r.message) setNote(r.message);
       else if (!r.updateAvailable) setNote(`Akron Code v${r.currentVersion || ''} is up to date.`);
       else if (!r.asset) setNote(r.message || `v${r.latestVersion} has no build for this computer yet.`);
       else { setFound(r); setNote(`Akron Code v${r.latestVersion} is available.`); }
@@ -164,7 +167,7 @@ function SignInScreen({ st, onDone }) {
             <p className="muted">Signed in as <b>{st.email}</b>. {lic.status === 'suspended' || st.reason === 'suspended' ? 'Write to support@akroncode.dev and we will sort it out.' : 'Open your account to see your plan, then check again.'}</p>
             <div className="license-actions">
               <button type="button" className="license-primary" onClick={() => openUrl(st.accountUrl || st.billingUrl)}>Open your account</button>
-              <button type="button" onClick={async () => { const r = await api().licenseRefresh(); if (r) onDone(r); }}>I've paid — check again</button>
+              <button type="button" onClick={async () => { const r = await api().licenseRefresh(); if (r) onDone(r); }}>Check again</button>
               <button type="button" className="license-link" onClick={async () => onDone(await api().licenseSignOut())}>Use another account</button>
             </div>
           </>

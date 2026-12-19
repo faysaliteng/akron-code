@@ -604,14 +604,19 @@ async function listWorkspaceFilesQuickAsync(cwd, limit = SNAP_LIMIT, { fsp = fs.
 function parseGitCapture(dir, rawStatus, rawTop, rawLs, extra = {}) {
   const dirty = new Set();
   const top = String(rawTop || '').trim();
+  let unmapped = false; // git named a top folder the caller's folder could not be placed in
   if (top) {
     // git prints the real path (macOS /var -> /private/var); map it back onto the caller's spelling of cwd.
+    // Native first: on Windows git prints the final path (8.3 short names expanded, a `subst` drive resolved), which
+    // the JS realpath does not match; the step then recorded no dirty file and a rewind put back HEAD's bytes over
+    // the user's uncommitted edits.
     let real = dir;
-    try { real = fs.realpathSync(dir); } catch (_) {}
+    try { real = (fs.realpathSync.native || fs.realpathSync)(dir); } catch (_) { try { real = fs.realpathSync(dir); } catch (__) {} }
     const rel = path.relative(top, real);
     let logicalTop = null;
     if (rel === '') logicalTop = dir;
     else if (!rel.startsWith('..') && !path.isAbsolute(rel)) logicalTop = path.resolve(dir, ...rel.split(path.sep).map(() => '..'));
+    if (!logicalTop) unmapped = true;
     if (logicalTop) {
       for (const e of parsePorcelainZ(rawStatus)) {
         for (const r of [e.dest, e.orig]) {
@@ -652,7 +657,8 @@ function parseGitCapture(dir, rawStatus, rawTop, rawLs, extra = {}) {
       if (convAll || attrPaths.has(path.relative(dir, fp))) conv.add(fp);
     }
   }
-  const gitFailed = !!extra.failed;
+  // Unmapped: no dirty path could be read, so a clean-looking blob may be older than the file on disk.
+  const gitFailed = !!extra.failed || unmapped;
   if (gitFailed) blobs.clear(); // git could not tell us what is dirty: no blob may be written back over a file
   return { dirty, blobs, conv, gitFailed, execs };
 }

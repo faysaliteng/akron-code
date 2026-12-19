@@ -1117,7 +1117,7 @@ ipcMain.handle('autobot:checkPluginAndDepUpdates', async (e, opts = {}) => {
 // file, its checksum list and the folder all come from main's own check, and only the file main itself verified
 // (signed checksum list + matching SHA-256) can be applied.
 let lastUpdateCheck = null;
-let lastVerifiedUpdatePath = ''; let lastVerifiedUpdateSha = '';
+let lastVerifiedUpdatePath = ''; let lastVerifiedUpdateSha = ''; let lastVerifiedUpdateVersion = '';
 // Hunt 45: a caller that names no channel (Settings' Check, the sign-in screen) gets the saved release channel.
 const savedUpdateChannel = () => (String((store.getSettings() || {}).updateChannel || '').toLowerCase() === 'prerelease' ? 'prerelease' : 'stable');
 const pickUpdateChannel = (opts) => {
@@ -1127,7 +1127,13 @@ const pickUpdateChannel = (opts) => {
 ipcMain.handle('autobot:updateCheck', async (e, opts) => {
   const channel = pickUpdateChannel(opts);
   const r = await updater.checkForUpdates({ currentVersion: app.getVersion(), channel });
-  lastUpdateCheck = r && r.ok ? r : null; lastVerifiedUpdatePath = ''; lastVerifiedUpdateSha = '';
+  lastUpdateCheck = r && r.ok ? r : null;
+  // Hunt 60 r22: a re-check after the download keeps the verified file (Install used to fail with "Only an update
+  // this app downloaded and verified can be installed"); it is dropped only when the check names another version
+  // (or no update at all). A failed check (offline) says nothing about the file, so it stays too.
+  if (r && r.ok && (!r.updateAvailable || String(r.latestVersion || '') !== lastVerifiedUpdateVersion)) {
+    lastVerifiedUpdatePath = ''; lastVerifiedUpdateSha = ''; lastVerifiedUpdateVersion = '';
+  }
   return r;
 });
 // One download at a time: a second call while one runs gets the same promise (two writers would share one .part file).
@@ -1150,6 +1156,7 @@ ipcMain.handle('autobot:updateDownload', (e) => {
   });
   const good = r && r.ok && r.verified && r.signed;
   lastVerifiedUpdatePath = good ? r.path : ''; lastVerifiedUpdateSha = good ? r.sha256 : '';
+  lastVerifiedUpdateVersion = good ? String(chk.latestVersion || '') : '';
   return r;
   })();
   updateDownloadInFlight = p;
@@ -1169,7 +1176,7 @@ ipcMain.handle('autobot:updateApply', (e, stagedPath, applyOpts) => {
   const running = updater.countRunningWork();
   if (running > 0 && !force) return { ok: false, busy: true, running };
   const file = lastVerifiedUpdatePath; const sha = lastVerifiedUpdateSha;
-  lastVerifiedUpdatePath = ''; lastVerifiedUpdateSha = '';
+  lastVerifiedUpdatePath = ''; lastVerifiedUpdateSha = ''; lastVerifiedUpdateVersion = '';
   return updater.applyUpdate(file, {
     expectSha256: sha,
     appBundlePath: process.platform === 'darwin' ? path.resolve(process.execPath, '..', '..', '..') : undefined,
@@ -1622,7 +1629,9 @@ function serverKeyPaidOnly() {
     const lic = require('../license');
     if (!lic.routerAvailable()) return false;
     const st = lic.status();
-    return Boolean(lic.serverKeyRefused()) || (st.gate && st.serverKey !== true);
+    if (lic.serverKeyRefused()) return true;
+    // Hunt 60 r22: a Pro licence that cannot be confirmed right now is not shown the "part of Pro" upsell.
+    return Boolean(st.gate && st.serverKey !== true && !(typeof lic.proUnconfirmed === 'function' && lic.proUnconfirmed()));
   } catch (_) { return false; }
 }
 

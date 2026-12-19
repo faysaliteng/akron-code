@@ -847,6 +847,16 @@ function readAllStdin(stream = process.stdin) {
   });
 }
 
+// The packaged app: Electron says so, or this file is read from the installed app's app.asar (the app's own
+// binary run as Node). Plain Node from npm or a source checkout is neither.
+function runningAsPackagedApp() {
+  try {
+    const el = process.versions && process.versions.electron ? require('electron') : null;
+    if (el && typeof el === 'object' && el.app && el.app.isPackaged === true) return true;
+  } catch (_) {}
+  return /[\\/]app\.asar[\\/]/.test(__dirname);
+}
+
 async function main(argv = process.argv.slice(2), deps = {}) {
   const args = splitEqualsFlags([...argv]);
   let promptGiven = false; // -p had a value, even an empty one
@@ -979,6 +989,14 @@ async function main(argv = process.argv.slice(2), deps = {}) {
   if (cmd === 'update') {
     const updater = require('../updater');
     const pkg = require(path.join(__dirname, '..', '..', 'package.json'));
+    // Hunt 60 r22: an npm or source install is not the app. --apply swapped /Applications/Akron Code.app (maybe
+    // while it ran) or ran the Windows setup from a copy that never was that app: only the installed app applies.
+    if (args.includes('--apply') && !(deps.isPackagedApp != null ? deps.isPackagedApp : runningAsPackagedApp())) {
+      process.stderr.write('Update not applied: `akron update --apply` works only in the installed Akron Code app. '
+        + 'Open Akron Code and use Check for updates in Settings, or download the new version from the website. '
+        + 'A copy run from source updates with `git pull`. `akron update --check` and `--download` still work here.\n');
+      return 1;
+    }
     const checkRes = await updater.checkForUpdates({ currentVersion: pkg.version });
     const wantApply = args.includes('--apply') || args.includes('--download');
     if (wantApply && checkRes.ok && checkRes.updateAvailable && checkRes.asset) {
@@ -1080,4 +1098,4 @@ async function main(argv = process.argv.slice(2), deps = {}) {
   return 1;
 }
 
-module.exports = { main, runDoctor, runAgentCliTurn, runHeadlessPrompt, runReviewCli, runEvalCli, runRepl, _internal: { promptTtyApproval, createReplLineSource, setReplApprover: (f) => { const p = replApprover; replApprover = f; return p; } } };
+module.exports = { main, runDoctor, runAgentCliTurn, runHeadlessPrompt, runReviewCli, runEvalCli, runRepl, _internal: { runningAsPackagedApp, promptTtyApproval, createReplLineSource, setReplApprover: (f) => { const p = replApprover; replApprover = f; return p; } } };

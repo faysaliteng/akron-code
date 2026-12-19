@@ -22,6 +22,7 @@ contextBridge.exposeInMainWorld('autobot', {
   rendererReady: () => ipcRenderer.invoke('autobot:rendererReady'),
   takeMainNotices: (only) => { if (typeof only !== 'string') return mainNotices.splice(0); const i = mainNotices.indexOf(only); return i < 0 ? [] : mainNotices.splice(i, 1); }, // 46s: the app collects notices sent before it mounted
   homeDir: String(process.env.HOME || process.env.USERPROFILE || ''), // for ~ in paths shown (item 107)
+  storeCopy: Boolean(process.windowsStore || process.mas), // Microsoft Store copy: Windows owns startup and updates
   isTestEnv: Boolean(process.env.AKRON_NO_DIALOG === '1' || process.env.AKRON_COLD_BOOT_CHECK === '1' || process.env.NODE_ENV === 'test'),
   run: (payload) => ipcRenderer.invoke('autobot:run', payload),
   pause: (runId) => ipcRenderer.invoke('autobot:pause', runId),

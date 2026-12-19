@@ -759,6 +759,10 @@ ipcMain.handle('autobot:claudeImportRun', async (e, payload) => {
   const orgSync = (force = true) => require('../org-sync').sync(undefined, { force }).catch(() => null);
   const afterPlanChange = (res) => {
     try { require('../entitlements').invalidate(); } catch (_) {}
+    // Hunt 60: the IPC guard drops its 15 s licence cache when a licence call starts, but a call made while the
+    // sign-in, sign-out or refresh was still on the network cached the old answer again: after a sign-out the main
+    // process kept accepting every channel (and agent runs) for up to 15 s, after a sign-in it refused them.
+    try { require('../license-guard').invalidate(); } catch (_) {}
     try {
       // A changed organisation policy also ends running Claude Code sessions: they were started with the old
       // --disallowedTools / MCP set (cli-runner claudeDisallowedArg), and the next turn starts with the new one.
@@ -885,9 +889,19 @@ ipcMain.handle('autobot:setSettings', async (e, patch) => {
   }
   // Launch-at-login is an OS setting, not just a stored flag (Desktop parity:
   // its General pane toggles the login item directly).
+  let loginNote = null;
   if (patch && Object.prototype.hasOwnProperty.call(patch, 'launchAtLogin') && process.env.AKRON_COLD_BOOT_CHECK !== '1') {
     try {
-      app.setLoginItemSettings({ openAtLogin: !!patch.launchAtLogin, openAsHidden: false });
+      // Linux: an XDG autostart entry (setLoginItemSettings does nothing there).
+      const r = require('../app-system').setLaunchAtLogin(!!patch.launchAtLogin, { app });
+      // Microsoft Store copy: cannot start itself at login. The switch goes back off (stored and in every window)
+      // instead of showing a setting that never takes effect.
+      if (r && r.reason === 'store' && patch.launchAtLogin) {
+        const off = { launchAtLogin: false, uiSettings: { launchAtLogin: false } };
+        const saved = store.setSettings(storeMod.mergeSettingsPatch(store.getSettings() || {}, off)); if (next && typeof next === 'object') Object.assign(next, saved && typeof saved === 'object' ? saved : off);
+        loginNote = { launchAtLoginUnsupported: 'store', error: 'The Microsoft Store version cannot start at login by itself. Turn it on in Windows Settings > Apps > Startup.' };
+        try { for (const w of BrowserWindow.getAllWindows()) if (w && !w.isDestroyed()) w.webContents.send('autobot:event', { type: 'settings-saved', settings: off }); } catch (_) {}
+      }
     } catch (err) { console.error('login item update failed:', err.message); }
   }
   const hasSleep = patch && (Object.prototype.hasOwnProperty.call(patch, 'preventSleep') || (patch.uiSettings && Object.prototype.hasOwnProperty.call(patch.uiSettings, 'preventSleep')));
@@ -907,9 +921,9 @@ ipcMain.handle('autobot:setSettings', async (e, patch) => {
     }
   }
   if (forged.rejected.length) {
-    return { ...next, keyRejected: forged.rejected, error: 'A key typed after its mask (••••) was not saved. Clear the field and type the whole key.' };
+    return { ...next, ...(loginNote || {}), keyRejected: forged.rejected, error: 'A key typed after its mask (••••) was not saved. Clear the field and type the whole key.' };
   }
-  return next;
+  return loginNote ? { ...next, ...loginNote } : next;
 });
 
 // ── Example-parity config surface (commands / agents / memory / permissions / rewind) ──

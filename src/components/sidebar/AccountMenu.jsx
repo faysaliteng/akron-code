@@ -58,11 +58,22 @@ export function AccountMenu({ label, openSettingsAt, onOpenGuide, onOpenSetup })
     return () => window.removeEventListener('keydown', onKey);
   }, [openSettingsAt]);
 
+  // Hunt 60: Pro is bought on akroncode.dev, and the app only checked the licence at start and every 6 hours, so a
+  // new Pro account kept "Get Pro" and Auto without Akron's hosted decision maker for hours. After "Get Pro" or
+  // "Manage account & billing", coming back to this window checks the licence (LicenseGate's akron-license-check).
+  const planCheck = useRef(planReturnCheck());
+  useEffect(() => {
+    const onFocus = () => { if (planCheck.current.onFocus()) { try { window.dispatchEvent(new Event('akron-license-check')); } catch (_) {} } };
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
+  }, []);
+
   const go = (fn) => () => { setOpen(false); fn(); };
   const external = (url) => () => {
     setOpen(false);
     try { window.autobot && window.autobot.openExternal ? window.autobot.openExternal(url) : window.open(url, '_blank'); } catch (_) {}
   };
+  const billing = (url) => () => { planCheck.current.arm(); external(url)(); };
   const items = [
     { icon: 'Settings', label: 'Settings', keys: mod + ',', onClick: go(() => openSettingsAt('system')) },
     { icon: 'Keyboard', label: 'Keyboard shortcuts', keys: mod + '/', onClick: go(() => openSettingsAt('shortcuts')) },
@@ -80,10 +91,10 @@ export function AccountMenu({ label, openSettingsAt, onOpenGuide, onOpenSetup })
     ...(acct ? ['sep',
       // Owner, 2 Dec 22:27: a long address ran outside the menu → it truncates (full address on hover), the plan is a badge.
       { icon: 'User', label: acct.email, title: acct.email + (planLabel ? ' · ' + planLabel : ''), badge: planLabel || '', onClick: external(acct.accountUrl) },
-      ...(offerPro ? [{ icon: 'Sparkles', label: 'Get Pro: Akron’s hosted decision maker', title: PRO_PITCH, onClick: external(acct.pricingUrl || PRICING_URL) }] : []),
+      ...(offerPro ? [{ icon: 'Sparkles', label: 'Get Pro: Akron’s hosted decision maker', title: PRO_PITCH, onClick: billing(acct.pricingUrl || PRICING_URL) }] : []),
       // Hunt 53: the licence lease could not be renewed (server unreachable): the tier stays on for a few days, say so.
       ...(acct.notice ? [{ icon: 'Warning', label: 'Licence renewal pending', title: acct.notice, onClick: external(acct.accountUrl) }] : []),
-      { icon: 'CreditCard', label: 'Manage account & billing', onClick: external(acct.billingUrl) },
+      { icon: 'CreditCard', label: 'Manage account & billing', onClick: billing(acct.billingUrl) },
       { icon: 'Logout', label: 'Sign out of Akron', onClick: go(async () => { try { await window.autobot.licenseSignOut(); } catch (_) {} window.location.reload(); }) },
     ] : []),
   ];
@@ -113,6 +124,24 @@ export function AccountMenu({ label, openSettingsAt, onOpenGuide, onOpenSetup })
       )}
     </div>
   );
+}
+
+/**
+ * Hunt 60: after the billing pages were opened, each return to the window (focus) may check the licence: at most
+ * once a minute, for 30 minutes (paying can take a while). Pure apart from the clock; tested.
+ */
+export function planReturnCheck({ windowMs = 30 * 60 * 1000, gapMs = 60 * 1000, clock = () => Date.now() } = {}) {
+  let until = 0;
+  let last = 0;
+  return {
+    arm() { until = clock() + windowMs; last = 0; },
+    onFocus() {
+      const t = clock();
+      if (t > until || t - last < gapMs) return false;
+      last = t;
+      return true;
+    },
+  };
 }
 
 /**

@@ -272,7 +272,19 @@ function startMonitor({ command, description, timeoutMs = 300000, persistent = f
 }
 
 // ── Lookup / control ───────────────────────────────────────────────────────
-function getJob(id) { return jobs.get(String(id || '')) || null; }
+// Hunt 60 r22: pass the calling chat (its convId, or { convId }) and a job another chat started is not found: a
+// guessed or listed id from another chat could stop it (KillShell / TaskStop). Jobs with no owner stay reachable;
+// no second argument is the app's own lookup (task notices, waiting on a job it started).
+function ownerConvOf(owner) {
+  if (owner && typeof owner === 'object') return String(owner.convId || '');
+  return String(owner || '');
+}
+function getJob(id, owner) {
+  const job = jobs.get(String(id || '')) || null;
+  if (!job || owner === undefined) return job;
+  const oc = job.meta ? String(job.meta.ownerConvId || '') : '';
+  return !oc || oc === ownerConvOf(owner) ? job : null;
+}
 
 async function waitFor(id, { block = true, timeout = 30000 } = {}) {
   const job = getJob(id);
@@ -289,8 +301,8 @@ async function waitFor(id, { block = true, timeout = 30000 } = {}) {
   return job;
 }
 
-function stopJob(id) {
-  const job = getJob(id);
+function stopJob(id, owner) {
+  const job = getJob(id, owner);
   if (!job) return false;
   if (job.stop) { try { job.stop(); } catch (_) {} }
   if (job.status === 'running') finish(job, 'stopped');

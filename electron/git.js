@@ -86,9 +86,12 @@ function gitErr(e) {
 
 // Resolve a symlinked path (macOS /var -> /private/var) so it compares with
 // `git rev-parse --show-toplevel`, which always prints the real path.
+// Native first: Git for Windows prints the final path (8.3 short names expanded, a `subst` drive resolved to its
+// target), which only the native realpath matches; with the JS one every file there was "outside the repository".
 function realish(p) {
-  try { return fs.realpathSync(p); } catch (_) {}
-  try { return path.join(fs.realpathSync(path.dirname(p)), path.basename(p)); } catch (_) {}
+  const rp = (x) => { try { return (fs.realpathSync.native || fs.realpathSync)(x); } catch (_) { return fs.realpathSync(x); } };
+  try { return rp(p); } catch (_) {}
+  try { return path.join(rp(path.dirname(p)), path.basename(p)); } catch (_) {}
   return p;
 }
 

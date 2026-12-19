@@ -510,6 +510,13 @@ function jsonBodyError(label, data, text) {
   return err;
 }
 
+/** A 200 with no body at all is a silent gateway failure, not an empty answer: a transient 502, so retry and
+ * failover run as on the OpenAI-compatible path (re-hunt 43). Returning an empty "stop" ended the turn with
+ * no reply and no error (hunt 60). */
+function emptyReplyError(label) {
+  return Object.assign(new Error(`LLM 502: ${label} returned an empty reply (no body)`), { status: 502, transient: true });
+}
+
 /** The stream ended cleanly but never sent its closing event: a cut reply, continued by chatWithFailover (reply-cut.js). */
 function incompleteStreamError(label, message, startedAt, what) {
   return require('./reply-cut').cutError(new Error(`the stream ended without ${what || 'its closing event'}`), {
@@ -1262,7 +1269,7 @@ async function anthropicChat(provider, messages, tools, onDelta, signal, maxToke
   // Classify by the body, not only the header: some backends stream SSE with no
   // content-type. `openStream` peeks one chunk and replays it.
   const opened = await openStream(res, signal);
-  if (opened.empty) { message.finish_reason = 'stop'; return message; }
+  if (opened.empty) throw emptyReplyError('anthropic');
   if (!opened.isSse) {
     // A proxy collapsed the stream back to one JSON body.
     const text = await new Response(opened.stream).text().catch(() => '');
@@ -1539,7 +1546,7 @@ async function responsesChat(o) {
     return message;
   };
 
-  if (opened.empty) return finish();
+  if (opened.empty) throw emptyReplyError(label);
 
   if (!opened.isSse) {
     const rawText = await new Response(opened.stream).text().catch(() => '');
@@ -2200,7 +2207,7 @@ async function googleChat(provider, messages, tools, onDelta, signal, maxTokensO
     return message;
   };
   const opened = await openStream(res, signal);
-  if (opened.empty) return settle();
+  if (opened.empty) throw emptyReplyError('google');
   if (!opened.isSse) {
     const text = await new Response(opened.stream).text().catch(() => '');
     let data = null;
@@ -2423,7 +2430,7 @@ async function zaiChat(provider, messages, tools, onDelta, signal, maxTokensOver
     if (!message.finish_reason) message.finish_reason = message.tool_calls.length ? 'tool_calls' : 'stop';
     return message;
   };
-  if (opened.empty) return settle();
+  if (opened.empty) throw emptyReplyError('zai');
   if (!opened.isSse) {
     const text = await new Response(opened.stream).text().catch(() => '');
     let data = null;

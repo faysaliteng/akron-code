@@ -175,7 +175,12 @@ function orgAkronOk() { try { return require('./org-policy').akronHostedAllowed(
 
 let _managedRouter = null;
 let _paidPlanNoticeShown = false; // the "add your own key" notice, once per app session
-function _resetPaidPlanNotice() { _paidPlanNoticeShown = false; }
+// Hunt 60 r22: a Pro licence on file that cannot be confirmed now (license.js router_pro_unconfirmed) is told so,
+// at most every 30 minutes, without the "Add a key" upsell and without using up the once-per-session paid notice.
+const ROUTER_PRO_UNCONFIRMED_CODE = 'router_pro_unconfirmed';
+const PRO_UNCONFIRMED_NOTICE_MS = 30 * 60 * 1000;
+let _proUnconfirmedNoticeAt = 0;
+function _resetPaidPlanNotice() { _paidPlanNoticeShown = false; _proUnconfirmedNoticeAt = 0; }
 // Item 46p / 19 Dec 2026: Akron's hosted decision maker (DeepSeek through akroncode.dev) is Pro's one extra.
 // Without it (license.route() refuses locally, or the server answers router_paid_only / paid_plan_required)
 // Auto uses the user's own key, or Akron Tiny and the built-in rules below, and says so once with a one-click
@@ -1500,6 +1505,7 @@ async function classifyWithDeepSeek({
 
   const promptText = String(prompt || extractLatestUserPrompt(messages) || '').trim();
   let refusalNotice = '';
+  let refusalIsUpsell = true; // the "Add a key" action goes with the paid-only notice only
   const cfg = resolveAutoRouterConfig({ autoRouterConfig, autoSwitchConfig, env: {} });
 
   const viaChat = cfg.source === 'selected_model';
@@ -1583,7 +1589,13 @@ async function classifyWithDeepSeek({
       if (signal && signal.aborted) throw err;
       // Signed out, rate limited, offline -> built-in rules below. An account without Pro is told once per
       // app session that Akron Tiny and the rules decide (or a key of their own): the hosted one is Pro only.
-      if (err && ROUTER_PAID_ONLY_CODES.has(err.code) && !_paidPlanNoticeShown) {
+      if (err && err.code === ROUTER_PRO_UNCONFIRMED_CODE) {
+        if (Date.now() - _proUnconfirmedNoticeAt >= PRO_UNCONFIRMED_NOTICE_MS) {
+          _proUnconfirmedNoticeAt = Date.now();
+          refusalNotice = String(err.message || '').slice(0, 400);
+          refusalIsUpsell = false;
+        }
+      } else if (err && ROUTER_PAID_ONLY_CODES.has(err.code) && !_paidPlanNoticeShown) {
         _paidPlanNoticeShown = true;
         refusalNotice = String(err.message || ROUTER_PAID_ONLY_NOTICE).slice(0, 400);
       }
@@ -1604,7 +1616,7 @@ async function classifyWithDeepSeek({
     modelId: fallbackModel,
     via: 'heuristic',
     fallback: true,
-    ...(refusalNotice ? { notice: refusalNotice, noticeAction: { ...ROUTER_KEY_ACTION } } : {}),
+    ...(refusalNotice ? { notice: refusalNotice, ...(refusalIsUpsell ? { noticeAction: { ...ROUTER_KEY_ACTION } } : {}) } : {}),
   };
 }
 

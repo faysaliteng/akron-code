@@ -10,6 +10,7 @@ const secretstore = require('./secretstore'); try { require('./gpu-safe').apply(
 try { require('./paths').ensureTools(); } catch (_) {} // no usable Git / Python (Windows; a Mac without developer tools): the app's own stand in
 // Never the real keychain for Chromium (a new build's first start waited on macOS's keychain prompt: black window, 5 Dec); old keychain records move in the background (migrateLegacyFromKeychain).
 if (process.env.AKRON_USE_SAFE_STORAGE !== '1') { try { app.commandLine.appendSwitch('use-mock-keychain'); app.commandLine.appendSwitch('password-store', 'basic'); } catch (_) {} }
+try { require('./app-system').applyWaylandShortcutPortal(app); } catch (_) {} // Linux Wayland: the global Quick Entry shortcut goes through the desktop portal (no X11 key grab there)
 const path = require('path');
 const os = require('os');
 const fs = require('fs');
@@ -116,7 +117,7 @@ try { require('./gpu-safe').setBusyCheck(() => runs.size > 0); } catch (_) {} //
 // conversation index, provider accounts), so a second launch focuses the
 // running window instead. A `helio://` link that arrives while we are still
 // booting is parked and delivered once the window can receive it.
-if (process.platform === 'win32') {
+if (process.platform === 'win32' && !process.windowsStore) { // a Microsoft Store copy keeps its package identity (taskbar, toasts)
   try { app.setAppUserModelId(APP_USER_MODEL_ID); } catch (_) {}
 }
 
@@ -190,6 +191,8 @@ function registerProtocol() {
       for (const p of PROTOCOLS) app.setAsDefaultProtocolClient(p);
     }
   } catch (_) { /* unsupported platform / no permission: links still work via argv */ }
+  try { require('./app-system').registerAppImageProtocol({ protocols: PROTOCOLS }); } catch (_) {} // AppImage: no installed .desktop file, so a user-level handler entry
+
 }
 
 // macOS delivers links through `open-url`, sometimes before `ready`.
@@ -593,9 +596,10 @@ function createWindow() {
 // Menu-bar tray icon (macOS): show window, quick entry, new window, quit.
 function createTray() {
   if (tray) return tray;
-  // `…Template.png` is a macOS template image: black + alpha, auto-inverted by
-  // the system for light/dark menu bars. @2x is picked up automatically.
-  let img = nativeImage.createFromPath(path.join(__dirname, 'trayTemplate.png'));
+  // macOS: `…Template.png`, a black template image the menu bar recolours. Windows / Linux draw the image as is,
+  // so they get the emerald mark (see app-system trayImageFiles). @2x is picked up automatically.
+  let img = nativeImage.createEmpty();
+  for (const f of require('./app-system').trayImageFiles()) { img = nativeImage.createFromPath(path.join(__dirname, f)); if (!img.isEmpty()) break; }
   if (img.isEmpty()) {
     const legacy = nativeImage.createFromPath(path.join(__dirname, 'tray.png'));
     img = legacy.isEmpty() ? nativeImage.createEmpty() : legacy.resize({ width: 16, height: 16 });
@@ -1384,7 +1388,8 @@ app.whenReady().then(() => {
     console.error('ideIpc register failed:', e.message);
   }
   // Re-assert the login item on boot only when explicitly opted in on a packaged
-  // build so dev/cold-boot runs never trigger OS permission noise.
+  // build so dev/cold-boot runs never trigger OS permission noise. Linux: the XDG autostart entry is rewritten,
+  // so it follows a moved or renamed AppImage (setLoginItemSettings does nothing there).
   try {
     const s = store.getSettings() || {};
     const sysMod = require('./app-system');
@@ -1393,7 +1398,7 @@ app.whenReady().then(() => {
     if (keepTray) sysMod.setKeepInTray(true);
     if (keepAwake && process.env.AKRON_COLD_BOOT_CHECK !== '1') sysMod.setPreventSleep(true);
     if (app.isPackaged && process.env.AKRON_COLD_BOOT_CHECK !== '1' && s.launchAtLogin === true) {
-      app.setLoginItemSettings({ openAtLogin: true });
+      sysMod.setLaunchAtLogin(true, { app });
     }
   } catch (err) { console.error('startup system settings restore failed:', err.message); }
   buildMenu();

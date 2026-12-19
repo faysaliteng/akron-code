@@ -943,7 +943,13 @@ async function chatCompletion(provider, messages, tools, onDelta, signal, maxTok
         // Route inline <think>…</think> to the thinking channel; keep message.content clean.
         thinkSplit.push(delta.content, addClean);
       }
-      if (delta.reasoning_content) { sawReasoning = true; onDelta(delta.reasoning_content, true); } // e.g. DeepSeek-style
+      if (delta.reasoning_content) {
+        sawReasoning = true;
+        // Kept on the message: DeepSeek (V3.2+) and Kimi thinking models answer 400 ("Missing reasoning_content")
+        // when an assistant tool-call turn comes back without it on the next step of the same turn (hunt 60).
+        if (typeof delta.reasoning_content === 'string') message.reasoning_content = (message.reasoning_content || '') + delta.reasoning_content;
+        onDelta(delta.reasoning_content, true);
+      } // e.g. DeepSeek-style
       else if (typeof delta.reasoning === 'string' && delta.reasoning) { sawReasoning = true; onDelta(delta.reasoning, true); } // OpenRouter / Groq gpt-oss
       if (delta.tool_calls) {
         for (const tc of delta.tool_calls) {
@@ -1483,8 +1489,10 @@ function isRateLimitError(e) {
 function sleep(ms, signal) {
   return new Promise((resolve) => {
     if (signal && signal.aborted) return resolve();
-    const t = setTimeout(resolve, ms);
-    if (signal) signal.addEventListener('abort', () => { clearTimeout(t); resolve(); }, { once: true });
+    // Hunt 60 r22: the abort listener is removed when the timer ends normally (one leaked per backoff on a long run).
+    const onAbort = () => { clearTimeout(t); resolve(); };
+    const t = setTimeout(() => { if (signal) signal.removeEventListener('abort', onAbort); resolve(); }, ms);
+    if (signal) signal.addEventListener('abort', onAbort, { once: true });
   });
 }
 

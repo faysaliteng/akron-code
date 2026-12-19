@@ -236,12 +236,15 @@ function decide(state, now = Date.now(), keys = trustedKeys()) {
   // After a trial or a Pro period the app keeps working as Free: an account in good standing is never
   // locked out, and Free has every feature (only Akron's hosted decision maker is Pro).
   const forever = lic.status === 'lifetime' || lic.plan === 'lifetime';
+  // A Free licence (19 Dec 2026: act:true, st/pl/ti 'free', end 0) has nothing to renew or expire: it is Free
+  // until the server signs something else, and never "needs a check" (which would show a renewal notice).
+  // Hunt 60: checked before the clock test below. A computer whose clock reads before the signing time (a dead
+  // CMOS battery, a wrong time zone) turned a Free licence into 'needs-check': planNeedsCheck, and a licence
+  // request plus an account.json write every minute for ever (the fresh licence is signed "in the future" too).
+  if (!lic.active || lic.status === 'free' || sp.ti === 'free') return { allowed: true, reason: 'free', tier: 'free' };
   // Clock set back before the signing time. Hunt 45: a lifetime licence has no end date, so a wrong clock gains
   // it nothing; it is exempt (a dead CMOS battery dropped Lifetime owners to Free). Every other licence keeps the check.
   if (!forever && sp.iat > now + 36 * 3600 * 1000) return { allowed: true, reason: 'needs-check', tier: 'free' };
-  // A Free licence (19 Dec 2026: act:true, st/pl/ti 'free', end 0) has nothing to renew or expire: it is Free
-  // until the server signs something else, and never "needs a check" (which would show a renewal notice).
-  if (!lic.active || lic.status === 'free' || sp.ti === 'free') return { allowed: true, reason: 'free', tier: 'free' };
   const tier = tierOfPayload(sp);
   // Clock rollback: a licence whose period has ended must not come back to life by setting the date back
   // between its signing and its end. The latest time ever seen (state.hw, kept in the secret store, see
@@ -473,16 +476,57 @@ function serverKeyRefused() {
   return paidOnlyRefusal ? paidOnlyRefusal.message : '';
 }
 function clearServerKeyRefusal() { paidOnlyRefusal = null; }
+// Hunt 60 r22: a PAYING Pro user whose licence cannot be confirmed right now (clock more than 36 h behind, offline
+// past lease + grace, or account.json unreadable for a moment) was told "Akron's hosted decision maker is part of
+// Pro ($10/month…)": an upsell to someone who already pays. They get this instead, and the once-per-session paid
+// notice is not used up by it.
+const PRO_UNCONFIRMED_MESSAGE = "Couldn't confirm your Pro licence. Check the date and time and your connection, then try again.";
+const PRO_UNCONFIRMED_CODE = 'router_pro_unconfirmed';
+let lastConfirmedProAt = 0; // in memory: this app session saw a licence that includes the hosted decision maker
+/** The stored signed licence says Pro's hosted decision maker (signed `sk`, else a Pro period or tier). (pure) */
+function storedProOf(sp) {
+  if (!sp) return false;
+  if (typeof sp.sk === 'boolean') return sp.sk;
+  return Boolean(proPeriodOf(sp)) || tierOfPayload(sp) === 'pro';
+}
+/** Its paid period has not ended by this computer's clock (lifetime and an unknown end count as not ended). */
+function periodNotOver(sp, now) {
+  if (sp.st === 'lifetime' || sp.pl === 'lifetime') return true;
+  const end = Number(sp.end) || 0;
+  return end === 0 || end > now;
+}
+/** null when this device may use Akron's hosted decision maker, else { code, message } saying why not. */
+function hostedRouterBlock(now = Date.now()) {
+  if (!gateEnabled()) return null;
+  const paid = { code: 'router_paid_only', message: PAID_ONLY_MESSAGE };
+  const unconfirmed = { code: PRO_UNCONFIRMED_CODE, message: PRO_UNCONFIRMED_MESSAGE };
+  let s = null;
+  try { s = readState(); } catch (_) { s = null; }
+  try {
+    if (s && s.license) {
+      s.hw = noteTime();
+      const sp = verifySigned(s.license.signed);
+      const d = decide(s);
+      if (serverKeyOf(sp, d)) { lastConfirmedProAt = now; return null; }
+      if (d.allowed && d.reason === 'needs-check' && storedProOf(sp) && periodNotOver(sp, now)) return unconfirmed;
+      return paid;
+    }
+  } catch (_) { /* fall through: unreadable */ }
+  // account.json unreadable (or the check threw) after this session already saw Pro: not an upsell.
+  if ((!s || s._bad) && lastConfirmedProAt) return unconfirmed;
+  return paid;
+}
 /** Whether this device's signed licence includes Akron's hosted decision maker (Pro, `sk`). A source build
  *  without the licence gate leaves the answer to the server, as before. */
-function hostedRouterIncluded() {
-  if (!gateEnabled()) return true;
-  try {
-    const s = readState();
-    if (!s.license) return false;
-    s.hw = noteTime();
-    return serverKeyOf(verifySigned(s.license.signed), decide(s));
-  } catch (_) { return false; }
+function hostedRouterIncluded() { return !hostedRouterBlock(); }
+/** A Pro licence on file that cannot be confirmed right now (see hostedRouterBlock). */
+function proUnconfirmed() { const b = hostedRouterBlock(); return Boolean(b && b.code === PRO_UNCONFIRMED_CODE); }
+function _resetConfirmedPro() { lastConfirmedProAt = 0; }
+function blockedError(b) {
+  if (b.code !== PRO_UNCONFIRMED_CODE) return paidOnlyError(b.message);
+  const e = new Error(b.message);
+  e.code = PRO_UNCONFIRMED_CODE;
+  return e;
 }
 function paidOnlyError(message) {
   const e = new Error(String(message || PAID_ONLY_MESSAGE).slice(0, 400));
@@ -510,7 +554,8 @@ async function route({ prompt = '', roster = {} } = {}, timeoutMs = 3000) {
   const token = getToken();
   if (!token) return null;
   if (serverKeyRefused()) throw paidOnlyError(serverKeyRefused()); // no request: the server already said no
-  if (!hostedRouterIncluded()) throw paidOnlyError(PAID_ONLY_MESSAGE); // no request: Free never calls /api/app/route
+  const block = hostedRouterBlock();
+  if (block) throw blockedError(block); // no request: Free never calls /api/app/route
   // Hunt 47: the prompt leaves this computer, so keys, emails, home paths and phone numbers come out
   // first (tiny-dataset clean()). Fails closed: a scrubber that fails (or empties the text) sends
   // nothing and the caller routes with the local heuristic (null).
@@ -538,7 +583,8 @@ async function rank({ preset = 'balanced', models = [], rules = '' } = {}, timeo
   const token = getToken();
   if (!token) return null;
   if (serverKeyRefused()) throw paidOnlyError(serverKeyRefused());
-  if (!hostedRouterIncluded()) throw paidOnlyError(PAID_ONLY_MESSAGE); // no request: Free never calls /api/app/rank
+  const block = hostedRouterBlock();
+  if (block) throw blockedError(block); // no request: Free never calls /api/app/rank
   const r = await deps.fetch(apiBase() + '/api/app/rank', {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'user-agent': `AkronCode/${deps.version}`, authorization: 'Bearer ' + token },
@@ -584,7 +630,7 @@ function status() {
   const gate = gateEnabled();
   let serverKey = false;
   let proPeriod = '';
-  try { const sp = s.license ? verifySigned(s.license.signed) : null; serverKey = serverKeyOf(sp, d); proPeriod = d.tier === 'pro' ? proPeriodOf(sp) : ''; } catch (_) {}
+  try { const sp = s.license ? verifySigned(s.license.signed) : null; serverKey = serverKeyOf(sp, d); if (serverKey) lastConfirmedProAt = Date.now(); proPeriod = d.tier === 'pro' ? proPeriodOf(sp) : ''; } catch (_) {}
   let claims = null;
   try { claims = signedClaims(s); } catch (_) { claims = null; }
   return {
@@ -592,6 +638,11 @@ function status() {
     allowed: !gate || d.allowed,
     reason: d.reason,
     ...(tokenGone ? { message: `Akron Code is no longer signed in as ${s.email} on this computer. Sign in again to keep your plan.`, signInAgain: true } : {}),
+    // Hunt 60: account.json could not be read (damaged, or locked for a moment by antivirus or a sync tool) while
+    // this computer still holds its sign-in. The state looks signed out and has no email, so the sign-in screen
+    // never asked the server and a signed-in user had to sign in again; the renderer refreshes on this flag
+    // (refresh() rebuilds the file from the server's answer).
+    ...(s._bad && !s.email && getToken() ? { stateUnreadable: true } : {}),
     // A paid licence that only needs the server to confirm it (offline too long, or the clock looks wrong).
     planNeedsCheck: d.reason === 'needs-check' && Boolean(claims && claims.act),
     ...(notice ? { notice, leaseOverdue: true } : {}),
@@ -634,4 +685,4 @@ function orgCall(method, pathname, body, opts) {
 /** A call that works signed out too; signed in, the server also knows who asks (plugin reviews: "mine"). */
 function publicCall(method, pathname, body) { return call(method, pathname, body, getToken() || null); }
 
-module.exports = { onSignedIn, authedCall, orgCall, signedClaims, regionBase, signedIn, verifySigned, tierOfPayload, serverKeyOf, proPeriodOf, TIERS, routerAvailable, hostedRouterIncluded, route, rank, serverKeyRefused, clearServerKeyRefusal, PAID_ONLY_MESSAGE, configure, gateEnabled, decide, startEmail, verifyCode, signInPassword, startLink, pollLink, refresh, signOut, status, OFFLINE_GRACE_MS, LEGACY_LEASE_MS, LEASE_GRACE_MS, leaseEndOf, publicCall, noteTime, resetHighWater, readHighWater, CLOCK_ROLLBACK_TOLERANCE_MS, refreshSoon, NEEDS_CHECK_REFRESH_MS, TOKEN_STORE_FAILED };
+module.exports = { onSignedIn, authedCall, orgCall, signedClaims, regionBase, signedIn, verifySigned, tierOfPayload, serverKeyOf, proPeriodOf, TIERS, routerAvailable, hostedRouterIncluded, hostedRouterBlock, proUnconfirmed, storedProOf, PRO_UNCONFIRMED_MESSAGE, PRO_UNCONFIRMED_CODE, _resetConfirmedPro, route, rank, serverKeyRefused, clearServerKeyRefusal, PAID_ONLY_MESSAGE, configure, gateEnabled, decide, startEmail, verifyCode, signInPassword, startLink, pollLink, refresh, signOut, status, OFFLINE_GRACE_MS, LEGACY_LEASE_MS, LEASE_GRACE_MS, leaseEndOf, publicCall, noteTime, resetHighWater, readHighWater, CLOCK_ROLLBACK_TOLERANCE_MS, refreshSoon, NEEDS_CHECK_REFRESH_MS, TOKEN_STORE_FAILED };

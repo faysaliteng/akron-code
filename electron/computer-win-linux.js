@@ -520,6 +520,89 @@ const LINUX_EVDEV_CODES = {
   forwarddelete: 111, del: 111, super: 125, meta: 125, cmd: 125, command: 125, win: 125,
 };
 
+// Hunt 60 r22: Debian and Ubuntu ship ydotool 0.1.8, whose arguments differ from 1.x: `mousemove <x> <y>` is
+// already absolute (no --absolute / -x / -y), `click <1|2|3>` is a whole click (no 0xC0-style codes, no
+// --repeat, no press or release alone), `key ctrl+c` takes key names (not 29:1 codes) and there is no wheel.
+// Every 1.x call failed there. The version is read once from its own help text and the matching syntax is used.
+function ydotoolLegacyFromText(text) {
+  const t = String(text || '');
+  if (/mousemove_relative|\brecorder\b/.test(t)) return true;
+  if (/--absolute|\bbakers\b|0x[cC]0/.test(t)) return false;
+  if (/\bv?0\.1\.\d+/.test(t)) return true;
+  return false; // unknown: the 1.x syntax, as before
+}
+let _ydotoolLegacy = null;
+function ydotoolLegacy() {
+  if (_ydotoolLegacy != null) return _ydotoolLegacy;
+  let text = '';
+  for (const args of [['--version'], ['help'], ['mousemove', '--help']]) {
+    try {
+      const r = spawnSync('ydotool', args, { encoding: 'utf8', timeout: 3000 });
+      text += `\n${r.stdout || ''}\n${r.stderr || ''}`;
+    } catch (_) { /* not runnable */ }
+  }
+  _ydotoolLegacy = ydotoolLegacyFromText(text);
+  return _ydotoolLegacy;
+}
+function _setYdotoolLegacy(v) { _ydotoolLegacy = v == null ? null : Boolean(v); }
+
+/** The ydotool calls (one argument list each) for a mouse action, in 1.x or 0.1.x syntax. (pure; tested) */
+function buildYdotoolMouseSteps(kind, opts = {}, legacy = false) {
+  const x = Math.round(Number(opts.x) || 0);
+  const y = Math.round(Number(opts.y) || 0);
+  const x2 = Math.round(Number(opts.x2 != null ? opts.x2 : x));
+  const y2 = Math.round(Number(opts.y2 != null ? opts.y2 : y));
+  const rawBtn = opts.btn != null ? opts.btn : ({ left: 0, right: 1, middle: 2 }[opts.button] ?? 0);
+  const repeat = opts.triple ? 3 : (opts.double ? 2 : 1);
+  if (legacy) {
+    const move = (px, py) => ['mousemove', String(px), String(py)];
+    if (kind === 'move') return [move(x, y)];
+    if (kind === 'down' || kind === 'up' || kind === 'drag') {
+      throw new Error('ydotool 0.1.x cannot hold a mouse button down (press, release or drag). Install ydotool 1.x, or xdotool on an X11 session.');
+    }
+    const btn = rawBtn === 1 ? '2' : rawBtn === 2 ? '3' : '1'; // 0.1.x: 1 left, 2 right, 3 middle
+    const steps = [move(x, y)];
+    for (let i = 0; i < repeat; i += 1) steps.push(['click', btn]);
+    return steps;
+  }
+  const move = (px, py) => ['mousemove', '--absolute', '-x', String(px), '-y', String(py)];
+  const downBtn = rawBtn === 1 ? '0x41' : rawBtn === 2 ? '0x42' : '0x40';
+  const upBtn = rawBtn === 1 ? '0x81' : rawBtn === 2 ? '0x82' : '0x80';
+  const clickBtn = rawBtn === 1 ? '0xC1' : rawBtn === 2 ? '0xC2' : '0xC0';
+  if (kind === 'move') return [move(x, y)];
+  if (kind === 'down') return [move(x, y), ['click', downBtn]];
+  if (kind === 'up') return [move(x, y), ['click', upBtn]];
+  if (kind === 'drag') {
+    return [move(x, y), ['click', downBtn], ...computeGlidePoints(x, y, x2, y2, { maxSteps: 10 }).map((pt) => move(pt.x, pt.y)), ['click', upBtn]];
+  }
+  return [move(x, y), ['click', '--repeat', String(repeat), clickBtn]];
+}
+
+// ydotool 0.1.x key names, by evdev code: its lookup (libevdevPlus Table_ModifierKeys / Table_FunctionKeys) knows
+// CTRL ALT SHIFT SUPER, ESC ENTER TAB… F1-F12, and single characters for letters, digits and punctuation. Any
+// other word silently becomes its first letter ('leftctrl' would type 'l'), so only these names are used.
+const LINUX_EVDEV_NAMES = {
+  1: 'esc', 12: '-', 13: '=', 14: 'backspace', 15: 'tab', 26: '[', 27: ']', 28: 'enter', 29: 'ctrl', 39: ';',
+  40: "'", 41: '`', 42: 'shift', 43: '\\', 51: ',', 52: '.', 53: '/', 56: 'alt', 57: ' ', 58: 'capslock',
+  87: 'f11', 88: 'f12', 102: 'home', 103: 'up', 104: 'pageup', 105: 'left', 106: 'right', 107: 'end', 108: 'down',
+  109: 'pagedown', 111: 'delete', 125: 'super',
+};
+/** The ydotool calls for a key chord (codes from LINUX_EVDEV_CODES), held for holdMs on 1.x. (pure; tested) */
+function buildYdotoolKeySteps(parts, legacy = false, holdMs = 0) {
+  const codes = (parts || []).map((p) => LINUX_EVDEV_CODES[String(p).toLowerCase()]).filter((c) => c != null);
+  if (!codes.length) return [];
+  if (legacy) {
+    const name = (c) => LINUX_EVDEV_NAMES[c] || (c >= 59 && c <= 68 ? `f${c - 58}` : Object.keys(LINUX_EVDEV_CODES).find((k) => LINUX_EVDEV_CODES[k] === c && /^[a-z0-9]$/.test(k)) || '');
+    const names = codes.map(name);
+    if (names.some((n) => !n)) return [];
+    return [['key', names.join('+')]];
+  }
+  const down = codes.map((c) => `${c}:1`);
+  const up = [...codes].reverse().map((c) => `${c}:0`);
+  if (holdMs > 0) return [['key', ...down], { sleepMs: Math.round(holdMs) }, ['key', ...up]];
+  return [['key', ...down, ...up]];
+}
+
 function linuxMouse(kind, opts = {}) {
   const x = Math.round(Number(opts.x) || 0);
   const y = Math.round(Number(opts.y) || 0);
@@ -546,29 +629,7 @@ function linuxMouse(kind, opts = {}) {
     return { ok: true, backend: 'xdotool' };
   }
   if (linuxHas('ydotool')) {
-    const downBtn = rawBtn === 1 ? '0x41' : rawBtn === 2 ? '0x42' : '0x40';
-    const upBtn = rawBtn === 1 ? '0x81' : rawBtn === 2 ? '0x82' : '0x80';
-    const clickBtn = rawBtn === 1 ? '0xC1' : rawBtn === 2 ? '0xC2' : '0xC0';
-    if (kind === 'move') {
-      linuxExec('ydotool', ['mousemove', '--absolute', '-x', String(x), '-y', String(y)]);
-    } else if (kind === 'down') {
-      linuxExec('ydotool', ['mousemove', '--absolute', '-x', String(x), '-y', String(y)]);
-      linuxExec('ydotool', ['click', downBtn]);
-    } else if (kind === 'up') {
-      linuxExec('ydotool', ['mousemove', '--absolute', '-x', String(x), '-y', String(y)]);
-      linuxExec('ydotool', ['click', upBtn]);
-    } else if (kind === 'drag') {
-      linuxExec('ydotool', ['mousemove', '--absolute', '-x', String(x), '-y', String(y)]);
-      linuxExec('ydotool', ['click', downBtn]);
-      for (const pt of computeGlidePoints(x, y, x2, y2, { maxSteps: 10 })) {
-        linuxExec('ydotool', ['mousemove', '--absolute', '-x', String(pt.x), '-y', String(pt.y)]);
-      }
-      linuxExec('ydotool', ['click', upBtn]);
-    } else {
-      const repeat = opts.triple ? 3 : (opts.double ? 2 : 1);
-      linuxExec('ydotool', ['mousemove', '--absolute', '-x', String(x), '-y', String(y)]);
-      linuxExec('ydotool', ['click', '--repeat', String(repeat), clickBtn]);
-    }
+    for (const args of buildYdotoolMouseSteps(kind, opts, ydotoolLegacy())) linuxExec('ydotool', args);
     return { ok: true, backend: 'ydotool' };
   }
   if (linuxHas('xdotool')) {
@@ -599,6 +660,25 @@ function linuxType(text) {
   throw new Error('No Linux typing utility found (`xdotool`, `wtype`, or `ydotool`).');
 }
 
+/**
+ * wtype runs its arguments in order, so the hold (-s) must come while the keys are down: -P presses, -p releases.
+ * Hunt 60 r22: `-k` (press and release) came first and `-s` after the release, so nothing was held. (pure; tested)
+ */
+function buildWtypeKeyArgs(mods, normals, holdMs = 0) {
+  const keys = normals && normals.length ? normals : ['Return'];
+  const args = [];
+  for (const m of mods) args.push('-M', m);
+  if (holdMs > 0) {
+    for (const k of keys) args.push('-P', k);
+    args.push('-s', String(Math.round(holdMs)));
+    for (const k of [...keys].reverse()) args.push('-p', k);
+  } else {
+    for (const k of keys) args.push('-k', k);
+  }
+  for (const m of [...mods].reverse()) args.push('-m', m);
+  return args;
+}
+
 function linuxKey(keys, holdMs = 0) {
   const parts = String(keys || '').split('+').map((s) => s.trim()).filter(Boolean);
   if (!parts.length) throw new Error('keys is required');
@@ -623,19 +703,16 @@ function linuxKey(keys, holdMs = 0) {
       if (modMap[low]) mods.push(modMap[low]);
       else normals.push(linuxKeyToken(p));
     }
-    const args = [];
-    for (const m of mods) args.push('-M', m);
-    for (const k of (normals.length ? normals : ['Return'])) args.push('-k', k);
-    for (const m of [...mods].reverse()) args.push('-m', m);
-    if (holdMs > 0) args.push('-s', String(Math.round(holdMs)));
-    linuxExec('wtype', args);
+    linuxExec('wtype', buildWtypeKeyArgs(mods, normals, holdMs));
     return { ok: true, backend: 'wtype' };
   }
   if (linuxHas('ydotool')) {
-    const codes = parts.map((p) => LINUX_EVDEV_CODES[p.toLowerCase()]).filter((c) => c != null);
-    if (!codes.length) throw new Error(`ydotool could not map key chord: ${keys}`);
-    const args = ['key', ...codes.map((c) => `${c}:1`), ...[...codes].reverse().map((c) => `${c}:0`)];
-    linuxExec('ydotool', args);
+    const steps = buildYdotoolKeySteps(parts, ydotoolLegacy(), holdMs);
+    if (!steps.length) throw new Error(`ydotool could not map key chord: ${keys}`);
+    for (const st of steps) {
+      if (Array.isArray(st)) linuxExec('ydotool', st);
+      else spawnSync('sleep', [String(st.sleepMs / 1000)], { timeout: st.sleepMs + 2000 });
+    }
     return { ok: true, backend: 'ydotool' };
   }
   if (linuxHas('xdotool')) {
@@ -654,6 +731,7 @@ function linuxScroll(direction = 'down', amount = 3) {
     return { ok: true, backend: 'xdotool' };
   }
   if (linuxHas('ydotool')) {
+    if (ydotoolLegacy()) throw new Error('ydotool 0.1.x cannot scroll. Install ydotool 1.x, or xdotool on an X11 session.');
     const wy = direction === 'up' ? n : (direction === 'down' ? -n : 0);
     const wx = direction === 'right' ? n : (direction === 'left' ? -n : 0);
     linuxExec('ydotool', ['mousemove', '--wheel', '-x', String(wx), '-y', String(wy)]);
@@ -947,6 +1025,11 @@ module.exports = {
   buildLinuxMouseCommand,
   linuxKeyToken,
   linuxMouse,
+  ydotoolLegacyFromText,
+  buildYdotoolMouseSteps,
+  buildYdotoolKeySteps,
+  buildWtypeKeyArgs,
+  _setYdotoolLegacy,
   linuxType,
   linuxKey,
   linuxScroll,

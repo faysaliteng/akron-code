@@ -187,7 +187,7 @@ test('Install re-checks the file on a private copy and opens only that copy', ()
   assert.doesNotMatch(src, /ditto -x -k "\$\{stagedPath\}"/, 'no path is pasted into the shell text');
   const ipc = fs.readFileSync(path.join(ROOT, 'electron', 'ipc', 'ipc-features-2.js'), 'utf8');
   assert.match(ipc, /expectSha256: sha,/);
-  assert.match(ipc, /lastVerifiedUpdatePath = ''; lastVerifiedUpdateSha = '';\s*return updater\.applyUpdate/);
+  assert.match(ipc, /lastVerifiedUpdatePath = ''; lastVerifiedUpdateSha = ''; lastVerifiedUpdateVersion = '';\s*return updater\.applyUpdate/);
   // agent tools cannot write into the folder where downloads wait
   const sandbox = require('../electron/sandbox');
   const home = process.env.AUTOBOT_HOME || path.join(require('os').homedir(), '.autobot');

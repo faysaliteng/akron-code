@@ -99,14 +99,21 @@ function archMatchesAssetName(nameLower, platform, arch) {
 }
 
 // Linux install kind: 'appimage' (APPIMAGE set), 'deb' or 'rpm' (system package manager present), else 'other'.
-function detectLinuxInstallKind(env = process.env, exists = fs.existsSync) {
+// The .deb and .rpm install the app under /opt/<product>/. A tar.gz unpacked anywhere else (a home folder) on a
+// Debian or Fedora system is not a package install: offering it a .deb told the user to `sudo apt install` a second
+// copy instead of updating the one they run. With `execPath` given, only an app running from /opt counts.
+function detectLinuxInstallKind(env = process.env, exists = fs.existsSync, execPath) {
   if (env && env.APPIMAGE) return 'appimage';
+  if (typeof execPath === 'string' && execPath && !execPath.startsWith('/opt/')) return 'other';
   try {
     if (exists('/usr/bin/dpkg') || exists('/bin/dpkg')) return 'deb';
     if (exists('/usr/bin/rpm') || exists('/bin/rpm')) return 'rpm';
   } catch (_) { /* unknown */ }
   return 'other';
 }
+
+// A Windows portable copy (electron-builder's portable launcher sets PORTABLE_EXECUTABLE_FILE), on this machine.
+const isLiveWinPortable = (platform, env = process.env) => platform === 'win32' && process.platform === 'win32' && Boolean(env && env.PORTABLE_EXECUTABLE_FILE);
 
 // Any processor named in a file name. A name with none of these says nothing about the processor.
 const ARCH_TOKEN = /(arm64|aarch64|x64|x86_64|amd64|ia32|i386|armv7l|universal)/;
@@ -135,7 +142,13 @@ function selectAssetForPlatform(assets = [], platform = process.platform, arch =
         || findBy((x) => x.name.endsWith('.zip'));
     }
   } else if (platform === 'win32') {
-    installer = findBy((x) => x.name.endsWith('.exe') && x.name.includes('setup') && archMatchesAssetName(x.name, platform, arch))
+    // Hunt 60: a portable copy gets the portable build (the setup installed a second copy under AppData while the
+    // portable .exe the user starts stayed old and kept offering the same update).
+    installer = (opts.winPortable
+      ? (findBy((x) => x.name.endsWith('.exe') && x.name.includes('portable') && archMatchesAssetName(x.name, platform, arch))
+        || findBy((x) => x.name.endsWith('.exe') && x.name.includes('portable')))
+      : null)
+      || findBy((x) => x.name.endsWith('.exe') && x.name.includes('setup') && archMatchesAssetName(x.name, platform, arch))
       || findBy((x) => x.name.endsWith('.exe') && archMatchesAssetName(x.name, platform, arch) && !x.name.includes('portable'))
       || findBy((x) => x.name.endsWith('.exe') && x.name.includes('setup'))
       || findBy((x) => x.name.endsWith('.exe'));
@@ -149,6 +162,12 @@ function selectAssetForPlatform(assets = [], platform = process.platform, arch =
       || (hasAppImage
       ? (findBy((x) => x.name.endsWith('.appimage') && archMatchesAssetName(x.name, platform, arch))
         || findBy((x) => x.name.endsWith('.appimage')))
+      : null)
+      // Neither an AppImage nor a /opt package: the app was unpacked from the tar.gz, so the update is the tar.gz
+      // (an AppImage download could only be reported with a package-manager hint that does not apply to it).
+      || (!hasAppImage && opts.linuxPackage === 'other'
+      ? (findBy((x) => x.name.endsWith('.tar.gz') && archMatchesAssetName(x.name, platform, arch))
+        || findBy((x) => x.name.endsWith('.tar.gz')))
       : null)
       || findBy((x) => x.name.endsWith('.appimage') && archMatchesAssetName(x.name, platform, arch))
       || findBy((x) => x.name.endsWith('.tar.gz') && archMatchesAssetName(x.name, platform, arch))
@@ -288,12 +307,12 @@ async function checkViaWebFallback({
 
   const wantZip = typeof preferZip === 'boolean'
     ? preferZip
-    : (platform === 'darwin' && canWriteMacAppTarget('/Applications/Akron Code.app'));
+    : (platform === 'darwin' && canWriteMacAppTarget(runningMacBundle(platform)));
   let { installer, sumsAsset, archMismatch } = selectAssetForPlatform(
     syntheticAssets,
     platform,
     arch,
-    { preferZip: wantZip, linuxPackage: platform === 'linux' && platform === process.platform ? detectLinuxInstallKind() : '' }
+    { preferZip: wantZip, winPortable: isLiveWinPortable(platform), linuxPackage: platform === 'linux' && platform === process.platform ? detectLinuxInstallKind(process.env, fs.existsSync, process.execPath) : '' }
   );
   // Prefer existing asset by checking HEAD on the candidate URL
   if (installer) {
@@ -377,7 +396,16 @@ async function checkForUpdates({
       };
     }
 
-    const payload = await res.json();
+    // Hunt 60: a 200 answer that is not release JSON (a captive portal or proxy page, a cut-off body) ended the check
+    // with the parser's "Unexpected token '<'" text; it now goes to the web fallback like a failed request.
+    let payload = null;
+    try { payload = await res.json(); } catch (_) { payload = null; }
+    if (!payload || typeof payload !== 'object') {
+      const fb = await checkViaWebFallback({ currentVersion, platform, arch, channel, feedUrl, preferZip, headers, fetchImpl });
+      if (fb) return fb;
+      return { ok: false, status: res.status, currentVersion, channel: usePrerelease ? 'prerelease' : 'stable', updateAvailable: false,
+        error: 'The update server sent an answer that is not a release list. Try again later.' };
+    }
     let rel = payload;
     if (Array.isArray(payload)) {
       const candidates = usePrerelease ? payload : payload.filter((r) => !r.prerelease);
@@ -389,10 +417,11 @@ async function checkForUpdates({
       && (usePrerelease || (!rel.prerelease && !isPrereleaseVersion(latestVersion)));
     const wantZip = typeof preferZip === 'boolean'
       ? preferZip
-      : (platform === 'darwin' && canWriteMacAppTarget('/Applications/Akron Code.app'));
+      : (platform === 'darwin' && canWriteMacAppTarget(runningMacBundle(platform)));
     const { installer, sumsAsset, archMismatch } = selectAssetForPlatform(rel.assets || [], platform, arch, {
       preferZip: wantZip,
-      linuxPackage: platform === 'linux' && platform === process.platform ? detectLinuxInstallKind() : '',
+      winPortable: isLiveWinPortable(platform),
+      linuxPackage: platform === 'linux' && platform === process.platform ? detectLinuxInstallKind(process.env, fs.existsSync, process.execPath) : '',
     });
     return {
       ok: true,
@@ -820,6 +849,18 @@ function applyLinuxAppImageSwap(stagedPath, currentAppImagePath = process.env.AP
   return { ok: true, swapped: false, launched: stagedPath };
 }
 
+// Hunt 60: applyUpdate swaps the running bundle (ipc passes execPath/../../..), so the zip-or-dmg choice asks about
+// that bundle, not /Applications. A copy run from the mounted .dmg or a translocated (read-only) path while
+// /Applications was writable got the .zip, which applyUpdate could only reveal in Finder: unzipping it made a second
+// Akron Code.app beside the download and the copy in use stayed old. Such a copy now gets the .dmg (drag to Applications).
+function runningMacBundle(platform = process.platform, execPath = process.execPath, hostPlatform = process.platform) {
+  if (platform === 'darwin' && hostPlatform === 'darwin') {
+    const bundle = path.resolve(String(execPath || '/'), '..', '..', '..');
+    if (bundle.endsWith('.app')) return bundle;
+  }
+  return '/Applications/Akron Code.app';
+}
+
 function canWriteMacAppTarget(appPath) {
   try {
     if (!appPath || !appPath.endsWith('.app')) return false;
@@ -963,6 +1004,14 @@ function applyUpdate(stagedPath, opts = {}) {
       handedOff = true;
       return { ok: true, launched: stagedPath, strategy: 'mac-open' };
     } else if (platform === 'win32') {
+      // Hunt 60: the portable build is not an installer. Run from the temp copy it would start a second Akron and
+      // replace nothing (the running portable .exe is locked), so it is shown in Explorer to put in place by hand.
+      if (/portable/i.test(path.basename(verifiedOriginal))) {
+        dropCopy();
+        try { (typeof opts.spawn === 'function' ? opts.spawn : spawn)('explorer.exe', ['/select,' + verifiedOriginal], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref(); } catch (_) {}
+        return { ok: true, launched: verifiedOriginal, path: verifiedOriginal, strategy: 'win-portable', manualInstall: true, installed: false,
+          message: 'Downloaded ' + path.basename(verifiedOriginal) + '. This is the portable Akron Code: quit Akron, then use this file in place of the old portable .exe.' };
+      }
       return launchInstaller(stagedPath, opts, 'win-nsis', { windowsHide: false }).then((r) => { if (!r.ok) dropCopy(); return r; });
     } else {
       if (/\.tar\.gz$/i.test(stagedPath)) {
@@ -1151,6 +1200,7 @@ module.exports = {
   parseLatestYml,
   selectAssetForPlatform,
   detectLinuxInstallKind,
+  runningMacBundle,
   parseSha256Sums,
   checkViaWebFallback,
   checkForUpdates,
