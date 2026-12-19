@@ -4,6 +4,8 @@ import { useDismiss } from '../../utils/appHelpers.jsx';
 
 const RELEASES_URL = 'https://akroncode.dev/changelog';
 const DOCS_URL = 'https://akroncode.dev/readme';
+const PRICING_URL = 'https://akroncode.dev/pricing.html';
+const PRO_PITCH = 'Every feature of Akron Code is free. Pro ($10/month or $96/year) adds Akron’s hosted decision maker, which picks the model for each message on Akron’s server.';
 
 const isMac = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform || '');
 const mod = isMac ? '⌘' : 'Ctrl+';
@@ -34,9 +36,10 @@ export function AccountMenu({ label, openSettingsAt, onOpenGuide, onOpenSetup })
     if (api && api.licenseStatus) api.licenseStatus().then((s) => setAcct(s && s.gate && s.email ? s : null)).catch(() => {}).finally(() => setAcctChecked(true));
     else setAcctChecked(true);
   }, [open]);
-  // Plans v2 (item 46u, docs/PLANS-V2.md): Trial · Free · Pro · Lifetime.
+  // Plans (owner, 19 Dec 2026): every feature is free. Pro adds only Akron's hosted decision maker, so the
+  // "Get Pro" link shows only without it and names what it adds.
   const planLabel = planLabelFor(acct);
-  const canUpgrade = Boolean(acct && (acct.tier === 'free' || acct.tier === 'trial' || (acct.tier === 'lifetime' && !acct.serverKey)));
+  const offerPro = Boolean(acct && !acct.serverKey);
   // Item 103: the signed-in account's name, never the computer's login name while signed in (a shared
   // screenshot or recording showed the Mac's user name). The login name is only for a build without sign-in.
   const name = accountNameFor(acct, acctChecked ? who.name : '');
@@ -77,7 +80,7 @@ export function AccountMenu({ label, openSettingsAt, onOpenGuide, onOpenSetup })
     ...(acct ? ['sep',
       // Owner, 2 Dec 22:27: a long address ran outside the menu → it truncates (full address on hover), the plan is a badge.
       { icon: 'User', label: acct.email, title: acct.email + (planLabel ? ' · ' + planLabel : ''), badge: planLabel || '', onClick: external(acct.accountUrl) },
-      ...(canUpgrade ? [{ icon: 'Sparkles', label: acct.tier === 'lifetime' ? 'Add Akron’s routing key (Pro)' : 'Upgrade to Pro or Lifetime', onClick: external(acct.billingUrl) }] : []),
+      ...(offerPro ? [{ icon: 'Sparkles', label: 'Get Pro: Akron’s hosted decision maker', title: PRO_PITCH, onClick: external(acct.pricingUrl || PRICING_URL) }] : []),
       // Hunt 53: the licence lease could not be renewed (server unreachable): the tier stays on for a few days, say so.
       ...(acct.notice ? [{ icon: 'Warning', label: 'Licence renewal pending', title: acct.notice, onClick: external(acct.accountUrl) }] : []),
       { icon: 'CreditCard', label: 'Manage account & billing', onClick: external(acct.billingUrl) },
@@ -128,21 +131,23 @@ export function accountNameFor(acct, loginName) {
   return u ? cap(u) : 'Akron Code';
 }
 
-/** The plan badge in the account menu (Plans v2). */
+/**
+ * The plan badge in the account menu: Free · Pro (monthly) · Pro (yearly) · Lifetime (sold before 19 Dec 2026).
+ * A running trial from before then shows as Free (every feature is free now). The Pro period comes from the
+ * signed licence (`proPeriod`), else the cached licence's plan.
+ */
+const PERIOD_LABEL = { monthly: 'Pro (monthly)', quarterly: 'Pro (quarterly)', yearly: 'Pro (yearly)', org_monthly: 'Pro (monthly)' };
 export function planLabelFor(acct) {
   const l = acct && acct.license;
   if (!acct || !l) return '';
-  const days = l.days_left != null ? ` · ${l.days_left} day${l.days_left === 1 ? '' : 's'} left` : '';
-  const period = { monthly: 'monthly', quarterly: 'quarterly', yearly: 'yearly' }[l.plan] || '';
   switch (acct.tier) {
-    case 'trial': return `Trial${days}`;
+    case 'trial':
     case 'free': return 'Free';
     case 'lifetime': return acct.serverKey ? 'Lifetime + Pro' : 'Lifetime';
-    case 'pro': return l.plan === 'comp' || l.plan === 'org_comp' ? 'Pro (gift)' : `Pro${period ? ' ' + period : ''}${l.status === 'active' ? days : ''}`;
+    case 'pro': return l.plan === 'comp' || l.plan === 'org_comp' ? 'Pro (gift)' : (PERIOD_LABEL[acct.proPeriod] || PERIOD_LABEL[l.plan] || 'Pro');
     default: break;
   }
   if (l.status === 'lifetime' || l.plan === 'lifetime') return 'Lifetime';
-  if (l.status === 'trialing') return `Trial${days}`;
-  if (l.active) return `Pro${days}`;
+  if (l.status === 'active' && l.active) return PERIOD_LABEL[l.plan] || 'Pro';
   return 'Free';
 }

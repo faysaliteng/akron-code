@@ -2,7 +2,6 @@ import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon } from '../Icon.jsx';
 import '../../styles/ssh-vm.css';
-import { isUpgradeText, openBilling } from '../../utils/plans.js';
 
 const FRAME_INTERVAL_MS = 2000; // low frame rate: one frame every 2 s
 const VM_TOOL_RE = /(^|__)vm_(gui_input|exec|launch_app|windows|screenshot|file_transfer)$|akron[-_]desktop/i;
@@ -42,16 +41,16 @@ export function VmLiveView({ activeConv }) {
       setVms(list);
       setSel((cur) => cur || list.find((v) => v.port === (r && r.defaultPort)) || list[0] || { port: (r && r.defaultPort) || 59617, vmID: '' });
     }).catch((e) => {
-      // On Free the VM is locked (Plans v2): say so instead of "Checking…" for ever.
+      // Say why instead of "Checking…" for ever.
       const msg = String((e && e.message) || e || 'Could not look for VMs');
-      if (alive.current) setCap({ ok: false, error: msg, locked: isUpgradeText(msg) });
+      if (alive.current) setCap({ ok: false, error: msg });
     });
   }, [open, api]);
 
   useEffect(() => {
     if (!open || !sel || !api || !api.vmProbe) return;
     setCap(null); setFrame(null); setFrameErr('');
-    api.vmProbe({ port: sel.port, vmID: sel.vmID, fresh: true }).then((r) => { if (alive.current) setCap(r || null); }).catch((e) => { const msg = String((e && e.message) || e); if (alive.current) setCap({ ok: false, error: msg, locked: isUpgradeText(msg) }); });
+    api.vmProbe({ port: sel.port, vmID: sel.vmID, fresh: true }).then((r) => { if (alive.current) setCap(r || null); }).catch((e) => { const msg = String((e && e.message) || e); if (alive.current) setCap({ ok: false, error: msg }); });
   }, [open, sel, api]);
 
   useEffect(() => {
@@ -79,7 +78,7 @@ export function VmLiveView({ activeConv }) {
 
   if (!api || !api.vmProbe) return null;
   const live = cap && cap.capabilities && cap.capabilities.liveView;
-  const status = !open ? 'Off' : !cap ? 'Checking…' : live ? (paused ? 'Paused' : 'Live') : cap.locked ? 'Pro' : 'Unavailable';
+  const status = !open ? 'Off' : !cap ? 'Checking…' : live ? (paused ? 'Paused' : 'Live') : 'Unavailable';
 
   const view = (
     <div className={'vm-pip' + (floating ? ' floating' : '')} data-testid="vm-live-view">
@@ -113,7 +112,6 @@ export function VmLiveView({ activeConv }) {
           {cap && !live && (
             <div className="vm-unavail">
               {cap.error || 'Not available'}
-              {cap.locked && <button type="button" className="vm-pip-btn vm-upgrade" onClick={() => openBilling()}>Upgrade</button>}
             </div>
           )}
           {(live || !cap) && (floating && typeof document !== 'undefined' ? createPortal(view, document.body) : view)}

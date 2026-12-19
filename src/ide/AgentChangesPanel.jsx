@@ -1,5 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { onActivateKey } from '../utils/a11y.js';
+import { changeItems, ipcOk } from '../utils/r2-guards.js';
+import { tf } from '../i18n-dom.js';
 
 export function AgentChangesPanel({
   cwd,
@@ -14,78 +16,50 @@ export function AgentChangesPanel({
 }) {
   const [busy, setBusy] = useState(false);
 
-  const items = useMemo(() => {
-    const map = new Map();
-    const sep = cwd && cwd.includes('\\') ? '\\' : '/';
-    const base = String(cwd || '').replace(/[\\/]+$/, '');
-    const toAbs = (rel) => {
-      if (!rel) return base;
-      if (rel.startsWith('/') || /^[A-Za-z]:/.test(rel)) return rel;
-      return base ? `${base}${sep}${rel.replace(/[\\/]+/g, sep)}` : rel;
-    };
+  // Keyed by the absolute path; see changeItems (hunt 59).
+  const items = useMemo(() => changeItems(cwd, gitStatus, tabs), [cwd, gitStatus, tabs]);
+  const say = (m) => { if (onNotify) onNotify(m); };
+  const errText = (e) => (e && e.message) || String(e);
 
-    if (gitStatus && gitStatus.isRepo) {
-      for (const f of gitStatus.staged || []) {
-        map.set(f.relPath, { relPath: f.relPath, path: f.path || toAbs(f.relPath), status: f.status || 'M', staged: true, untracked: false, dirty: false });
-      }
-      for (const f of gitStatus.unstaged || []) {
-        const prev = map.get(f.relPath);
-        map.set(f.relPath, { relPath: f.relPath, path: f.path || toAbs(f.relPath), status: f.status || 'M', staged: !!(prev && prev.staged), untracked: false, dirty: false });
-      }
-      for (const f of gitStatus.untracked || []) {
-        if (!map.has(f.relPath)) {
-          map.set(f.relPath, { relPath: f.relPath, path: f.path || toAbs(f.relPath), status: 'U', staged: false, untracked: true, dirty: false });
-        }
-      }
-    }
-
-    for (const t of tabs) {
-      if (!t.dirty) continue;
-      const key = t.relPath || t.path;
-      const prev = map.get(key);
-      map.set(key, {
-        relPath: t.relPath || t.name,
-        path: t.path,
-        status: prev ? prev.status : 'M',
-        staged: !!(prev && prev.staged),
-        untracked: !!(prev && prev.untracked),
-        dirty: true,
-      });
-    }
-
-    return [...map.values()];
-  }, [cwd, gitStatus, tabs]);
-
+  // git runs at the repo root, so every git call gets absolute paths (relPath may be workspace-relative).
   const keepFile = async (it) => {
     setBusy(true);
     try {
       if (it.dirty && onSaveTab) await onSaveTab(it.path);
       if (gitStatus?.isRepo && window.autobot?.ideGitStage) {
-        await window.autobot.ideGitStage({ cwd, files: [it.relPath] });
+        ipcOk(await window.autobot.ideGitStage({ cwd, files: [it.path] }));
       }
-      onRefreshGit && onRefreshGit();
+    } catch (e) {
+      say(tf('Could not keep {name}: {error}', { name: it.relPath, error: errText(e) }));
     } finally {
+      onRefreshGit && onRefreshGit();
       setBusy(false);
     }
   };
 
-  // git runs at the repo root, so send absolute paths (relPath may be workspace-relative).
+  // Hunt 59: the list is every uncommitted change in the folder, not only the agent's, so a discard of a
+  // tracked file asks first too (it used to run at once and could throw away the user's own edits).
   const undoFile = async (it) => {
-    if (it.untracked && !window.confirm(`Move ${it.relPath} to the Trash?`)) return;
+    const ask = it.untracked
+      ? tf('Move {name} to the Trash?', { name: it.relPath })
+      : tf('Discard the changes to {name}? This may include edits you made yourself.', { name: it.relPath });
+    if (!window.confirm(ask)) return;
     setBusy(true);
     try {
       if (it.untracked && window.autobot?.ideDeleteEntry) {
-        await window.autobot.ideDeleteEntry({ path: it.path });
+        ipcOk(await window.autobot.ideDeleteEntry({ path: it.path }));
       } else if (gitStatus?.isRepo && window.autobot?.ideGitDiscard) {
         if (it.staged && window.autobot?.ideGitUnstage) {
-          await window.autobot.ideGitUnstage({ cwd, files: [it.path] });
+          ipcOk(await window.autobot.ideGitUnstage({ cwd, files: [it.path] }));
         }
-        await window.autobot.ideGitDiscard({ cwd, files: [it.path] });
+        ipcOk(await window.autobot.ideGitDiscard({ cwd, files: [it.path] }));
       }
       if (onReloadFile) await onReloadFile(it.path);
-      onRefreshGit && onRefreshGit();
-      onNotify && onNotify(`Reverted ${it.relPath}`);
+      say(tf('Reverted {name}', { name: it.relPath }));
+    } catch (e) {
+      say(tf('Could not undo {name}: {error}', { name: it.relPath, error: errText(e) }));
     } finally {
+      onRefreshGit && onRefreshGit();
       setBusy(false);
     }
   };
@@ -98,11 +72,13 @@ export function AgentChangesPanel({
         if (t.dirty && onSaveTab) await onSaveTab(t.path);
       }
       if (gitStatus?.isRepo && window.autobot?.ideGitStage) {
-        await window.autobot.ideGitStage({ cwd, files: items.map((i) => i.relPath) });
+        ipcOk(await window.autobot.ideGitStage({ cwd, files: items.map((i) => i.path) }));
       }
-      onRefreshGit && onRefreshGit();
-      onNotify && onNotify(`✅ Kept & staged ${items.length} file(s).`);
+      say(tf('Kept and staged {count} files.', { count: items.length }));
+    } catch (e) {
+      say(tf('Could not keep the changes: {error}', { error: errText(e) }));
     } finally {
+      onRefreshGit && onRefreshGit();
       setBusy(false);
     }
   };
@@ -110,23 +86,28 @@ export function AgentChangesPanel({
   const undoAll = async () => {
     if (!items.length) return;
     const untracked = items.filter((i) => i.untracked);
-    if (untracked.length && !window.confirm(`Move ${untracked.length === 1 ? untracked[0].relPath : `${untracked.length} new files`} to the Trash?`)) return;
+    const tracked = items.filter((i) => !i.untracked).map((i) => i.path);
+    const ask = tf('Undo all {count} changed files? Changes to {tracked} tracked files are discarded and {untracked} new files move to the Trash. This may include edits you made yourself, not only the agent\'s.', { count: items.length, tracked: tracked.length, untracked: untracked.length });
+    if (!window.confirm(ask)) return;
     setBusy(true);
+    const failed = [];
     try {
-      const tracked = items.filter((i) => !i.untracked).map((i) => i.path);
       if (gitStatus?.isRepo && tracked.length) {
-        await window.autobot?.ideGitUnstage?.({ cwd, files: tracked });
-        await window.autobot?.ideGitDiscard?.({ cwd, files: tracked });
+        if (window.autobot?.ideGitUnstage) ipcOk(await window.autobot.ideGitUnstage({ cwd, files: tracked }));
+        if (window.autobot?.ideGitDiscard) ipcOk(await window.autobot.ideGitDiscard({ cwd, files: tracked }));
       }
       for (const u of untracked) {
-        await window.autobot?.ideDeleteEntry?.({ path: u.path });
+        try { ipcOk(await window.autobot?.ideDeleteEntry?.({ path: u.path })); } catch (e) { failed.push(`${u.relPath}: ${errText(e)}`); }
       }
       for (const it of items) {
-        if (onReloadFile) await onReloadFile(it.path);
+        if (onReloadFile) { try { await onReloadFile(it.path); } catch (_) {} }
       }
-      onRefreshGit && onRefreshGit();
-      onNotify && onNotify(`Undid ${items.length} file change(s).`);
+      if (failed.length) throw new Error(failed.join('; '));
+      say(tf('Undid {count} file changes.', { count: items.length }));
+    } catch (e) {
+      say(tf('Could not undo the changes: {error}', { error: errText(e) }));
     } finally {
+      onRefreshGit && onRefreshGit();
       setBusy(false);
     }
   };
@@ -157,7 +138,7 @@ export function AgentChangesPanel({
         {items.length === 0 ? (
           <div className="ide-empty-note">No pending workspace or agent file changes.</div>
         ) : items.map((it) => (
-          <div key={it.relPath} className="ide-change-row" role="button" tabIndex={0} onKeyDown={onActivateKey(() => onOpenDiff && onOpenDiff(it.path, it.relPath))} onClick={() => onOpenDiff && onOpenDiff(it.path, it.relPath)}>
+          <div key={it.path} className="ide-change-row" role="button" tabIndex={0} onKeyDown={onActivateKey(() => onOpenDiff && onOpenDiff(it.path, it.relPath))} onClick={() => onOpenDiff && onOpenDiff(it.path, it.relPath)}>
             <span className={'ide-git-badge ' + (it.status || 'm').toLowerCase()}>{it.status}</span>
             <span className="ide-change-name" title={it.relPath}>{it.relPath}{it.dirty ? ' ●' : ''}</span>
             <div className="ide-change-btns" onClick={(e) => e.stopPropagation()}>

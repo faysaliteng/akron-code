@@ -35,6 +35,10 @@ const stopListeners = new Set();
 const activityListeners = new Set(); // window-modes.js: compact the app while the agent acts
 
 const IDLE_HIDE_MS = 4500;
+// Deepdive: while a run is live the HUD (and its Stop) stays up between labels: a long `type`, a settle or the
+// model thinking used to outlast the 4.5 s idle timer and take Stop and Esc away. In Background mode the
+// keyboard is the user's, so bare Escape is left to their apps and the stop key is Cmd/Ctrl+Shift+Esc only.
+let session = { active: false, bareEscape: true };
 const STOP_COOLDOWN_MS = 2500;
 
 function getElectron() {
@@ -322,12 +326,26 @@ function resolveDisplay(el, displayIndex = 0) {
 function registerEscapeShortcut(el) {
   if (escRegistered || !el || !el.globalShortcut) return;
   try {
-    const okPrimary = el.globalShortcut.register('Escape', () => triggerEmergencyStop('Escape key'));
-    try { el.globalShortcut.register('CommandOrControl+Shift+Escape', () => triggerEmergencyStop('Hotkey Stop')); } catch (_) {}
+    let okHotkey = false;
+    try { okHotkey = !!el.globalShortcut.register('CommandOrControl+Shift+Escape', () => triggerEmergencyStop('Hotkey Stop')); } catch (_) {}
+    const okPrimary = session.bareEscape ? el.globalShortcut.register('Escape', () => triggerEmergencyStop('Escape key')) : okHotkey;
     escRegistered = !!okPrimary;
   } catch (_) {
     escRegistered = false;
   }
+}
+
+/**
+ * Deepdive run lifetime: `{ active: true, bareEscape }` keeps the HUD up (no idle hide) until
+ * `{ active: false }`; `bareEscape: false` (Background mode) leaves Escape to the user's apps.
+ */
+function setSession({ active = false, bareEscape = true } = {}) {
+  const el = getElectron();
+  const wasRegistered = escRegistered;
+  session = { active: !!active, bareEscape: active ? bareEscape !== false : true };
+  if (wasRegistered && el) { unregisterEscapeShortcut(el); registerEscapeShortcut(el); }
+  if (hudVisible) resetIdleTimer();
+  return { ...session };
 }
 
 function unregisterEscapeShortcut(el) {
@@ -362,6 +380,8 @@ function applyClickThrough(win) {
 
 function resetIdleTimer() {
   if (idleTimer) clearTimeout(idleTimer);
+  idleTimer = null;
+  if (session.active) return; // a live Deepdive run keeps the HUD and its Stop
   idleTimer = setTimeout(() => hideHud(), IDLE_HIDE_MS);
 }
 
@@ -577,6 +597,7 @@ function status() {
     hudEnabled,
     hudVisible,
     escRegistered,
+    session: { ...session },
     stopped: isStopped(),
     stoppedUntilMs,
     stopReason,
@@ -596,6 +617,9 @@ module.exports = {
   showMarks,
   clearMarks,
   hideHud,
+  setSession,
+  // Tests: the shortcut and idle-timer internals the Deepdive session changes.
+  _test: { registerEscapeShortcut: (el) => registerEscapeShortcut(el), resetIdleTimer: () => resetIdleTimer(), idleArmed: () => !!idleTimer, setVisible: (v) => { hudVisible = !!v; } },
   withHiddenForCapture,
   withSuspendedShortcut,
   previewHud,

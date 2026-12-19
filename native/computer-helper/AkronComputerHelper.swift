@@ -587,6 +587,10 @@ func axTree(_ req: [String: Any]) throws -> [String: Any] {
     var head = 0
     var timedOut = false
     var truncated = false
+    // Round 21: every password field the walk meets is reported on its own, so the app masks it even when
+    // its element list is capped, and the focused control is described even when it lies outside the walk.
+    var secureFrames: [[String: Int]] = []
+    var focusSeen = false
     while head < els.count {
         if Date() > deadline { timedOut = true; break }
         if head >= maxNodes { truncated = true; break }
@@ -597,6 +601,10 @@ func axTree(_ req: [String: Any]) throws -> [String: Any] {
         let visible = n.frame.map { $0.width > 0 && $0.height > 0 } ?? false
         let acts = visible ? actionNames(el) : []
         let focused = focusedEl.map { CFEqual($0, el) } ?? false
+        if focused { focusSeen = true }
+        if (n.role == "AXSecureTextField" || n.subrole == "AXSecureTextField"), let fr = n.frame, fr.width > 0, fr.height > 0 {
+            secureFrames.append(["x": Int(fr.minX.rounded()), "y": Int(fr.minY.rounded()), "w": Int(fr.width.rounded()), "h": Int(fr.height.rounded())])
+        }
         nodes.append(snapNodeDict(n, index: head, parent: parent, depth: depth, focused: focused, actions: acts))
         for c in n.children.prefix(2000) { els.append(c); parents.append(head); depths.append(depth + 1) }
         head += 1
@@ -605,7 +613,18 @@ func axTree(_ req: [String: Any]) throws -> [String: Any] {
     var out: [String: Any] = [
         "ok": true, "snap": snap, "nodes": nodes, "inspected": head, "timedOut": timedOut, "truncated": truncated,
         "elapsedMs": Int(Date().timeIntervalSince(started) * 1000), "app": appInfo(ra),
+        "secureFrames": secureFrames, "focusKnown": focusedEl != nil,
     ]
+    if let fe = focusedEl {
+        let fn = readNode(fe)
+        var f: [String: Any] = ["role": fn.role, "subrole": fn.subrole, "inTree": focusSeen,
+                                "secure": fn.role == "AXSecureTextField" || fn.subrole == "AXSecureTextField"]
+        if !fn.title.isEmpty { f["title"] = String(fn.title.prefix(120)) }
+        if !fn.desc.isEmpty { f["desc"] = String(fn.desc.prefix(120)) }
+        if !fn.placeholder.isEmpty { f["placeholder"] = String(fn.placeholder.prefix(120)) }
+        if let fr = fn.frame { f["x"] = Int(fr.minX.rounded()); f["y"] = Int(fr.minY.rounded()); f["w"] = Int(fr.width.rounded()); f["h"] = Int(fr.height.rounded()) }
+        out["focus"] = f
+    }
     if let w = axAttr(app, kAXFocusedWindowAttribute) { out["focusedWindow"] = axString(axAttr(w as! AXUIElement, kAXTitleAttribute)) }
     return out
 }
@@ -673,6 +692,9 @@ func idleMs(_ t: CGEventType) -> Int {
     Int(CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: t) * 1000)
 }
 func activity(_ req: [String: Any]) -> [String: Any] {
+    // Round 21: a run starts (or resumes) from where the pointer is now. Without this a Computer Use click
+    // from minutes ago left `lastPostedPoint` behind and every later probe read "the user moved the mouse".
+    if (req["rebaseline"] as? Bool) == true { lastPostedPoint = nil }
     let sincePost = Int(Date().timeIntervalSince(lastPostAt) * 1000)
     let mouse = idleMs(.mouseMoved), key = idleMs(.keyDown), click = idleMs(.leftMouseDown), scroll = idleMs(.scrollWheel)
     let cursor = NSEvent.mouseLocation
@@ -685,7 +707,7 @@ func activity(_ req: [String: Any]) -> [String: Any] {
     // ...and recent: older than `windowMs` (default 1200) it is history, not an interrupt. Without the window the
     // very first probe of a session counted every keystroke the user ever typed as an interrupt (hand test, 19 Dec).
     let margin = 80
-    let windowMs = Int(num(req["windowMs"], 1200))
+    let windowMs = Int(min(120000, Swift.max(200, num(req["windowMs"], 1200))))
     let newest = min(mouse, min(key, min(click, scroll)))
     let userInput = newest < windowMs && (sincePost > margin) && (newest + margin < sincePost)
     return ["ok": true, "sincePostMs": sincePost, "mouseIdleMs": mouse, "keyIdleMs": key, "clickIdleMs": click, "scrollIdleMs": scroll,

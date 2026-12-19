@@ -27,11 +27,15 @@ export function DeepdivePanel({ settings = null, setNotice = null }) {
 
   const refresh = useCallback(async () => {
     const s = await call('status');
-    if (s && s.ok) { setStatus(s); setGrants(s.grants || []); }
+    // The push-to-talk box mirrors the main process: it stays registered across panel mounts.
+    if (s && s.ok) { setStatus(s); setGrants(s.grants || []); setPtt(!!(s.voice && s.voice.ptt)); }
   }, []);
   const loadAudit = useCallback(async () => { const r = await call('audit', { limit: 25 }); if (r && r.ok) setAudit((r.entries || []).slice().reverse()); }, []);
 
   useEffect(() => { refresh(); }, [refresh]);
+  // Leaving the panel lets go of the global push-to-talk key: a registered shortcut swallows that key in
+  // every app, and with no panel there is nothing that shows it is on.
+  useEffect(() => () => { call('voice', { action: 'ptt-off' }).catch(() => {}); }, []);
   useEffect(() => { if (showAudit) loadAudit(); }, [showAudit, loadAudit]);
 
   const voice = useVoiceDictation({
@@ -96,6 +100,7 @@ export function DeepdivePanel({ settings = null, setNotice = null }) {
       <textarea
         ref={taskRef}
         data-testid="deepdive-task"
+        aria-label="What should Deepdive do? For example: open Notes and write a note titled Groceries with milk and eggs"
         value={task}
         onChange={(e) => setTask(e.target.value)}
         placeholder="What should Deepdive do? For example: open Notes and write a note titled Groceries with milk and eggs"
@@ -139,15 +144,15 @@ export function DeepdivePanel({ settings = null, setNotice = null }) {
           {events.slice().reverse().map((e, i) => (
             <div key={i}>
               <span className="muted">{fmtTime(e.at)}</span>{' '}
-              {e.kind === 'started' && <span>{`run started: ${e.task}${e.app ? ` in ${e.app}` : ''} (${e.mode})`}</span>}
-              {e.kind === 'turn' && <span>{`turn ${e.turn}: ${e.elements} elements${e.app && e.app.name ? ` in ${e.app.name}` : ''}${e.imageHeld ? ' (image held: password field)' : ''}`}</span>}
-              {e.kind === 'action' && <span>{`${e.command} · ${e.ms} ms`}</span>}
-              {e.kind === 'confirm' && <span>{`asked you: ${e.command} — ${e.reason}`}</span>}
-              {e.kind === 'paused' && <span>{`paused: ${e.reason}`}</span>}
-              {e.kind === 'resumed' && <span>{`resumed after ${e.afterMs} ms`}</span>}
-              {e.kind === 'say' && <span>{`says: ${e.text}`}</span>}
-              {e.kind === 'view' && <span>{`view: ${e.elements} elements${e.app && e.app.name ? ` in ${e.app.name}` : ''}`}</span>}
-              {e.kind === 'ended' && <span>{`${e.status}: ${e.message} (${e.turns} turns, ${e.actions} actions, ${e.interrupts} interrupts)`}</span>}
+              {e.kind === 'started' && <span><span>run started:</span> <span data-no-i18n>{e.task}</span>{e.app ? <> <span>in</span> <span data-no-i18n>{e.app}</span></> : null} <span>{e.mode === 'drive' ? '(drive)' : '(background)'}</span></span>}
+              {e.kind === 'turn' && <span><span>turn</span> <span data-no-i18n>{e.turn}</span>: <span data-no-i18n>{e.elements}</span> <span>elements</span>{e.app && e.app.name ? <> <span>in</span> <span data-no-i18n>{e.app.name}</span></> : null}{e.imageHeld ? <> <span>(image held: password field)</span></> : null}</span>}
+              {e.kind === 'action' && <span><span data-no-i18n>{e.command}</span> · <span data-no-i18n>{e.ms}</span> ms</span>}
+              {e.kind === 'confirm' && <span><span>asked you:</span> <span data-no-i18n>{e.command}</span> — <span>{e.reason}</span></span>}
+              {e.kind === 'paused' && <span><span>paused:</span> <span>{e.reason}</span></span>}
+              {e.kind === 'resumed' && <span><span>resumed after</span> <span data-no-i18n>{e.afterMs}</span> ms</span>}
+              {e.kind === 'say' && <span><span>says:</span> <span data-no-i18n>{e.text}</span></span>}
+              {e.kind === 'view' && <span><span>view:</span> <span data-no-i18n>{e.elements}</span> <span>elements</span>{e.app && e.app.name ? <> <span>in</span> <span data-no-i18n>{e.app.name}</span></> : null}</span>}
+              {e.kind === 'ended' && <span><span>{e.status}</span>: <span>{e.message}</span> (<span data-no-i18n>{e.turns}</span> <span>turns</span>, <span data-no-i18n>{e.actions}</span> <span>actions</span>, <span data-no-i18n>{e.interrupts}</span> <span>interrupts</span>)</span>}
             </div>
           ))}
         </div>

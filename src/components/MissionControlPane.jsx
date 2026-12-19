@@ -6,6 +6,7 @@ import { LANES, buildBoard } from '../utils/sessionBoard.js';
 import { createHealthPoller } from '../utils/healthPoller.js';
 import { visibleTimers } from '../utils/visibilityTimers.js';
 import { EmptyState } from './common/States.jsx';
+import { tf } from '../i18n-dom.js';
 
 // Plan item 46a: Mission Control is the session board. Every chat, team and background agent in
 // lanes (Needs you · Working · Ready for review · Done · Idle, item 57a), with what each is doing, its cost so far,
@@ -51,7 +52,7 @@ function BoardCard({ card, health, onOpen, onReply, onUnstick, Icon }) {
   const stuck = health && (health.status === 'warn' || health.status === 'bad');
   const a = card.agents;
   const teamLine = a.total > 0
-    ? [a.running ? `${a.running} working` : '', a.done ? `${a.done} done` : '', a.failed ? `${a.failed} failed` : ''].filter(Boolean).join(' · ')
+    ? [a.running ? tf('{n} working', { n: a.running }) : '', a.done ? tf('{n} done', { n: a.done }) : '', a.failed ? tf('{n} failed', { n: a.failed }) : ''].filter(Boolean).join(' · ')
     : '';
   return (
     <div className={'sb-card sb-' + card.status + (stuck ? ' stuck' : '')} data-testid="mc-session-card">

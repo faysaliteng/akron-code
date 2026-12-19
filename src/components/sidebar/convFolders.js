@@ -39,11 +39,12 @@ export function renameFolder(saved, convs, from, to) {
   if (!a || !b || a === b) return { folders: saved, convs };
   const folders = [...new Set((saved || []).map((f) => (f === a ? b : f)))];
   if (!folders.includes(b)) folders.push(b);
-  return { folders, convs: (convs || []).map((c) => (c && c.folder === a ? { ...c, folder: b } : c)) };
+  // A chat's folder is compared cleaned, as folderList shows it ("Work  " is the folder "Work").
+  return { folders, convs: (convs || []).map((c) => (c && cleanFolderName(c.folder) === a ? { ...c, folder: b } : c)) };
 }
 
 /** Delete a folder: its conversations go back to their project groups. */
 export function deleteFolder(saved, convs, name) {
   const a = cleanFolderName(name);
-  return { folders: (saved || []).filter((f) => f !== a), convs: (convs || []).map((c) => (c && c.folder === a ? { ...c, folder: undefined } : c)) };
+  return { folders: (saved || []).filter((f) => cleanFolderName(f) !== a), convs: (convs || []).map((c) => (c && cleanFolderName(c.folder) === a ? { ...c, folder: undefined } : c)) };
 }

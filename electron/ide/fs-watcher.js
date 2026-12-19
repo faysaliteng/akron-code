@@ -489,7 +489,19 @@ function revealInOS(targetPath) {
   }
 }
 
+// Hunt 58: on macOS, @parcel/watcher's FSEvents stream and Node's own fs.watch (libuv, also FSEvents) running in one
+// process corrupt the heap: the process later dies with SIGTRAP in malloc (reproduced 4 of 48 runs with both, 0 of 48
+// with the native watcher alone). Akron uses fs.watch elsewhere (scheduler file triggers, this file's bootstrap), so
+// on macOS the one FSEvents client is Node's recursive fs.watch. Linux (no native recursive watch) and Windows keep
+// the native watcher. AKRON_PARCEL_WATCHER=1 forces it on for diagnosis.
+function parcelAllowed(platform = process.platform, env = process.env) {
+  if (env.AKRON_PARCEL_WATCHER === '1') return true;
+  if (env.AKRON_PARCEL_WATCHER === '0') return false;
+  return platform !== 'darwin';
+}
+
 function loadParcelWatcher() {
+  if (!parcelAllowed()) return null;
   try {
     return require('@parcel/watcher');
   } catch (_) {
@@ -521,6 +533,19 @@ function unwatchWorkspace(cwd, ownerId) {
   closeWatcher(key, rec);
 }
 
+// Native (@parcel/watcher) subscribes and unsubscribes still running. The process must not exit while one
+// is in flight: the native thread is torn down under it and the process dies with SIGTRAP (hunt 58).
+const inflight = new Set();
+function track(p) {
+  const t = Promise.resolve(p).catch(() => {}).finally(() => inflight.delete(t));
+  inflight.add(t);
+  return t;
+}
+/** Resolves once no native subscribe/unsubscribe is in flight. */
+async function settled() {
+  while (inflight.size) await Promise.all([...inflight]);
+}
+
 function closeWatcher(key, rec) {
   if (rec.timer) clearTimeout(rec.timer);
   try { if (rec.watcher) rec.watcher.close(); } catch (_) {}
@@ -528,12 +553,14 @@ function closeWatcher(key, rec) {
     try { bw.close(); } catch (_) {}
   }
   rec.bootstrapWatchers = [];
-  try { if (rec.sub && typeof rec.sub.unsubscribe === 'function') rec.sub.unsubscribe().catch(() => {}); } catch (_) {}
+  try { if (rec.sub && typeof rec.sub.unsubscribe === 'function') track(rec.sub.unsubscribe()); } catch (_) {}
+  rec.sub = null;
   watchers.delete(key);
 }
 
 function unwatchAll() {
   for (const [k, rec] of [...watchers.entries()]) closeWatcher(k, rec);
+  return settled();
 }
 
 function watchWorkspace(cwd, onChange, ownerId) {
@@ -605,7 +632,7 @@ function watchWorkspace(cwd, onChange, ownerId) {
         }
       } catch (_) {}
     }
-    parcelWatcher.subscribe(root, (err, events) => {
+    track(parcelWatcher.subscribe(root, (err, events) => {
       if (err || !Array.isArray(events)) return;
       for (const ev of events) {
         const rel = ev && ev.path ? path.relative(root, ev.path).replace(/\\/g, '/') : '';
@@ -618,8 +645,8 @@ function watchWorkspace(cwd, onChange, ownerId) {
       for (const bw of rec.bootstrapWatchers) { try { bw.close(); } catch (_) {} }
       rec.bootstrapWatchers = [];
       if (watchers.get(root) === rec) rec.sub = sub;
-      else sub.unsubscribe().catch(() => {});
-    }).catch(() => {});
+      else track(sub.unsubscribe());
+    }).catch(() => {}));
     return { ok: true, cwd: root, backend: 'parcel' };
   }
 
@@ -676,6 +703,8 @@ module.exports = {
   watchWorkspace,
   unwatchWorkspace,
   unwatchAll,
+  settled,
+  parcelAllowed,
   detectLanguage,
   watcherBackend,
 };

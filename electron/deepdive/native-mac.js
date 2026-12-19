@@ -23,7 +23,12 @@ function createMacNative({ helper } = {}) {
     key: ({ combo, pid, holdMs }) => h.call('key', compact({ combo, pid, holdMs })),
     scroll: ({ dx = 0, dy = 0, pid }) => h.call('scroll', compact({ dx, dy, pid })),
     move: ({ x, y }) => h.call('move', { x, y, noGlide: true }),
-    activity: () => h.call('activity', {}),
+    // `windowMs`: how far back user input still counts (the loop passes the time since its last check);
+    // `rebaseline`: forget where an earlier run or Computer Use left the pointer.
+    activity: (args = {}) => h.call('activity', compact({ windowMs: args.windowMs, rebaseline: args.rebaseline ? true : undefined })),
+    // Drive mode posts to the HID tap, i.e. into whatever is frontmost: the loop checks it is the granted app.
+    front: () => h.call('front', {}),
+    activate: (app) => h.call('activate', { app: String(app || '') }),
     signal: () => h.call('signal', {}),
   };
 }

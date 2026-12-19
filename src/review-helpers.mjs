@@ -76,6 +76,12 @@ export function shellDeletedPaths(command) {
   return out;
 }
 
+
+/** The last two parts of a path, "/" or "\\" separated ("C:\\proj\\src\\a.js" -> "src/a.js"). */
+export function tailRelPath(p) {
+  return String(p || '').replace(/\\/g, '/').split('/').filter(Boolean).slice(-2).join('/');
+}
+
 export function fallbackDiffsFromTools(tools = []) {
   const byPath = new Map();
   const asNewFile = (cur, content) => {
@@ -93,7 +99,7 @@ export function fallbackDiffsFromTools(tools = []) {
         const prev = byPath.get(p);
         if (prev && prev.status === 'added') { byPath.delete(p); continue; } // made and removed in one set: no change
         // Its old lines are not known here; Review fills them from git when git tracked the file.
-        byPath.set(p, { path: p, relPath: p.split('/').slice(-2).join('/'), status: 'deleted', added: 0, removed: 0, lines: [] });
+        byPath.set(p, { path: p, relPath: tailRelPath(p), status: 'deleted', added: 0, removed: 0, lines: [] });
       }
       continue;
     }
@@ -104,7 +110,7 @@ export function fallbackDiffsFromTools(tools = []) {
     const prev = byPath.get(p);
     const cur = prev || {
       path: p,
-      relPath: p.split('/').slice(-2).join('/'),
+      relPath: tailRelPath(p),
       status: nm === 'Write' && !Array.isArray(t.patch) && !t.lines ? 'added' : 'modified',
       added: 0,
       removed: 0,

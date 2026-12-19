@@ -109,7 +109,7 @@ test('IdeDebug permissions: read actions pass acceptEdits, control actions ask; 
   assert.equal(ad.isReadOnlyAction('continue'), false);
 });
 
-test('IdeDebug and IdeProcesses are normal tool definitions with handlers and entitlements', () => {
+test('IdeDebug and IdeProcesses are normal tool definitions with handlers, open on every plan', () => {
   const { toolDefinitions } = require('../electron/tools');
   const names = toolDefinitions.map((t) => t.name);
   assert.ok(names.includes('IdeDebug') && names.includes('IdeProcesses'));
@@ -118,9 +118,10 @@ test('IdeDebug and IdeProcesses are normal tool definitions with handlers and en
   const src = fs.readFileSync(path.join(__dirname, '..', 'electron', 'tools.js'), 'utf8');
   assert.match(src, /if \(name === 'IdeDebug'\)/);
   assert.match(src, /if \(name === 'IdeProcesses'\)/);
-  const ent = fs.readFileSync(path.join(__dirname, '..', 'electron', 'entitlements.js'), 'utf8');
-  assert.match(ent, /IdeDebug: 'ide_context'/);
-  assert.match(ent, /IdeProcesses: 'ide_context'/);
+  const ent = require('../electron/entitlements');
+  const free = { gate: true, tier: 'free', serverKey: false };
+  assert.equal(ent.lockedTool('IdeDebug', {}, free), '');
+  assert.equal(ent.lockedTool('IdeProcesses', {}, free), '');
 });
 
 test('IdeProcesses: ps parsing, process trees per terminal, helpers and the bare shell hidden', async () => {

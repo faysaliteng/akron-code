@@ -1,19 +1,38 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Icon } from '../Icon.jsx';
 import { normalizeEditorPrefs, normalizeTerminalPrefs } from '../../editorPrefs.js';
+import { isComposingEvent } from '../../utils/imeGuard.js';
 
 // Settings › Appearance: how the code editor and the terminal behave (settings.editorPrefs and
 // settings.terminalPrefs, src/editorPrefs.js). Import & Migrate fills these from VS Code.
 const linesOf = (text) => String(text || '').split('\n').map((s) => s.trim()).filter(Boolean);
 
+/**
+ * Hunt 59 (r1, item 14): a field that saves on blur loses its text when the Settings modal closes
+ * with Escape (unmounting fires no blur). Mark it dirty while typing and save the latest text on
+ * unmount; blur clears the mark after its own save.
+ */
+export function useUnmountCommit() {
+  const ref = useRef({ dirty: false, commit: null });
+  useEffect(() => () => {
+    const r = ref.current;
+    if (!r.dirty || typeof r.commit !== 'function') return;
+    r.dirty = false;
+    try { r.commit(); } catch (_) {}
+  }, []);
+  return ref;
+}
+
 function GlobList({ label, value, onCommit, sample }) {
   const [text, setText] = useState(value.join('\n'));
   useEffect(() => { setText(value.join('\n')); }, [value.join('\n')]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pending = useUnmountCommit();
+  pending.current.commit = () => onCommit(linesOf(text));
   return (
     <label style={{ display: 'block', marginTop: 8 }}>
       {label}
       <textarea rows={3} value={text} spellCheck={false} placeholder={sample} aria-label={label}
-        onChange={(e) => setText(e.target.value)} onBlur={() => onCommit(linesOf(text))}
+        onChange={(e) => { pending.current.dirty = true; setText(e.target.value); }} onBlur={() => { pending.current.dirty = false; onCommit(linesOf(text)); }}
         style={{ width: '100%', fontFamily: 'var(--font-mono, ui-monospace, monospace)', fontSize: 12 }} />
     </label>
   );
@@ -99,7 +118,7 @@ export function NumberDraftInput({ value, onCommit, min, max, integer = false, c
         save(numberDraftLive(raw, opts, !!ne && !ne.inputType));
       }}
       onBlur={(e) => { focused.current = false; commitFinal(e.target.value); }}
-      onKeyDown={(e) => { if (e.key === 'Enter') commitFinal(e.currentTarget.value); if (rest.onKeyDown) rest.onKeyDown(e); }}
+      onKeyDown={(e) => { if (!isComposingEvent(e)) { if (e.key === 'Enter') commitFinal(e.currentTarget.value); } if (rest.onKeyDown) rest.onKeyDown(e); }}
     />
   );
 }
@@ -107,10 +126,15 @@ export function NumberDraftInput({ value, onCommit, min, max, integer = false, c
 export function EditorBehaviourCard({ settings, setSettings }) {
   const ed = normalizeEditorPrefs(settings.editorPrefs);
   const term = normalizeTerminalPrefs(settings.terminalPrefs);
-  const patchEd = (p) => setSettings({ ...settings, editorPrefs: normalizeEditorPrefs({ ...ed, ...p }) });
-  const patchTerm = (p) => setSettings({ ...settings, terminalPrefs: normalizeTerminalPrefs({ ...term, ...p }) });
+  // Hunt 59 (r1, item 14): updaters read the newest settings, so several fields saved together on
+  // unmount (Escape) do not overwrite each other with the snapshot they were drawn from.
+  const patchEd = (p) => setSettings((s) => ({ ...s, editorPrefs: normalizeEditorPrefs({ ...normalizeEditorPrefs(s.editorPrefs), ...p }) }));
+  const patchTerm = (p) => setSettings((s) => ({ ...s, terminalPrefs: normalizeTerminalPrefs({ ...normalizeTerminalPrefs(s.terminalPrefs), ...p }) }));
   const [rulers, setRulers] = useState(ed.rulers.join(', '));
   useEffect(() => { setRulers(ed.rulers.join(', ')); }, [ed.rulers.join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
+  const rulersOf = (text) => text.split(/[,\s]+/).filter(Boolean).map(Number);
+  const rulersPending = useUnmountCommit();
+  rulersPending.current.commit = () => patchEd({ rulers: rulersOf(rulers) });
 
   return (
     <div className="settings-card" data-testid="editor-behaviour-card">
@@ -150,8 +174,8 @@ export function EditorBehaviourCard({ settings, setSettings }) {
         </label>
         <label>
           Rulers
-          <input value={rulers} onChange={(e) => setRulers(e.target.value)} placeholder="80, 120" aria-label="Rulers (columns)" style={{ width: 90 }}
-            onBlur={() => patchEd({ rulers: rulers.split(/[,\s]+/).filter(Boolean).map(Number) })} />
+          <input value={rulers} onChange={(e) => { rulersPending.current.dirty = true; setRulers(e.target.value); }} placeholder="80, 120" aria-label="Rulers (columns)" style={{ width: 90 }}
+            onBlur={() => { rulersPending.current.dirty = false; patchEd({ rulers: rulersOf(rulers) }); }} />
         </label>
       </div>
       <div className="typo-size-row" style={{ flexWrap: 'wrap', gap: 8, marginTop: 6 }}>

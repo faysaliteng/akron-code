@@ -62,7 +62,9 @@ async function runBrowserEval() {
       { fp: { role: 'button', name: 'Save', testId: 'save-btn' }, cand: { ref: '@e2', role: 'button', name: 'Save Changes', testId: 'save-btn', selector: '[data-testid="save-btn"]' } },
       { fp: { role: 'button', name: 'Submit', ariaLabel: 'Submit order' }, cand: { ref: '@e4', role: 'button', name: 'Complete Order', ariaLabel: 'Submit order', selector: 'button.new-cls' } },
       { fp: { role: 'textbox', name: 'Email', placeholder: 'Enter email' }, cand: { ref: '@e1', role: 'textbox', name: 'Email', placeholder: 'Enter email', selector: 'input.v2-email' } },
-      { fp: { role: 'button', name: 'Continue to Checkout' }, cand: { ref: '@e7', role: 'button', name: 'Continue Checkout Flow', selector: '.checkout-v3' } },
+      // Hunt 58: a click never heals onto a button whose name only partly matches ("Place order" onto "Place order
+      // later"): the replay stops instead, and the page's look-alike is never clicked.
+      { fp: { role: 'button', name: 'Continue to Checkout' }, cand: { ref: '@e7', role: 'button', name: 'Continue Checkout Flow', selector: '.checkout-v3' }, refuse: true },
     ];
 
     for (let i = 0; i < driftStrategies.length; i++) {
@@ -76,13 +78,20 @@ async function runBrowserEval() {
             steps: [{ action, selector: '#stale-legacy-id', fingerprint: st.fp, text: 'user@test.local' }],
           }, dir);
           const loaded = skills.loadSkill(`eval-skill-${i + 1}`, dir);
+          const clicked = [];
           const out = await skills.replaySkill(loaded, {
-            click: async (sel) => (sel === '#stale-legacy-id' ? { ok: true, found: false } : { ok: true, found: true }),
+            click: async (sel) => { clicked.push(sel); return sel === '#stale-legacy-id' ? { ok: true, found: false } : { ok: true, found: true }; },
             type: async (sel) => (sel === '#stale-legacy-id' ? { ok: true, found: false } : { ok: true, found: true }),
             snapshot: async () => ({ refs: [st.cand] }),
           }, { dir });
-          assert.strictEqual(out.ok, true);
-          assert.strictEqual(out.healedCount, 1);
+          if (st.refuse) {
+            assert.strictEqual(out.ok, false, 'a partial name match is refused, not clicked');
+            assert.strictEqual(out.healedCount, 0);
+            assert.ok(!clicked.includes(st.cand.selector), 'the look-alike button was never clicked');
+          } else {
+            assert.strictEqual(out.ok, true);
+            assert.strictEqual(out.healedCount, 1);
+          }
           assert.strictEqual(out.llmTokensUsed, 0);
         } finally {
           fs.rmSync(dir, { recursive: true, force: true });

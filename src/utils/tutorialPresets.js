@@ -164,8 +164,17 @@ function hydratePresetProvider(prevProv, prevOrch, modelId) {
   };
 }
 
+// A preset picks models and routing only. It never changes how much Akron may do without asking
+// (hunt 59 r4, item 1: three presets set the permission mode to Auto and nothing said so): the
+// mode the chat had comes back unchanged, and a missing or unknown one becomes the safest, 'ask'.
+const PRESET_KEEPS_MODES = ['plan', 'ask', 'acceptEdits', 'auto', 'bypass'];
+export function presetPermissions(current) {
+  return PRESET_KEEPS_MODES.includes(current) ? current : 'ask';
+}
+
 export function applyBeginnerPreset(presetId, state = {}) {
   const id = ['auto', 'orchestrator', 'swarm', 'direct'].includes(presetId) ? presetId : 'auto';
+  const permissions = presetPermissions(state && state.permissions);
   const prevProv = state.provider && typeof state.provider === 'object' ? state.provider : {};
   const prevOrch = state.orchestrator && typeof state.orchestrator === 'object'
     ? state.orchestrator
@@ -191,7 +200,7 @@ export function applyBeginnerPreset(presetId, state = {}) {
       orchestrator: { ...prevOrch, enabled: false },
       swarmEnabled: false,
       reasoningLevel: 'auto',
-      permissions: 'auto',
+      permissions,
       notice: 'Applied Smart Auto preset — picks Fast, Coder, or Frontier models automatically (Swarm OFF).',
     };
   }
@@ -214,7 +223,7 @@ export function applyBeginnerPreset(presetId, state = {}) {
       },
       swarmEnabled: true,
       reasoningLevel: 'auto',
-      permissions: 'auto',
+      permissions,
       notice: 'Applied Lead + Builder (Orchestrator + Swarm ON) — Supervisor plans with automatic backup failover.',
     };
   }
@@ -237,7 +246,7 @@ export function applyBeginnerPreset(presetId, state = {}) {
       },
       swarmEnabled: true,
       reasoningLevel: 'auto',
-      permissions: 'auto',
+      permissions,
       notice: 'Applied Full AI Team (Orchestrator + Swarm ON) — turn Swarm OFF later for quick everyday questions.',
     };
   }
@@ -254,7 +263,7 @@ export function applyBeginnerPreset(presetId, state = {}) {
     orchestrator: { ...prevOrch, enabled: false },
     swarmEnabled: false,
     reasoningLevel: state.reasoningLevel || resolvedProv.reasoningLevel || 'auto',
-    permissions: state.permissions || 'auto',
+    permissions,
     notice: `Applied Single Pinned Model (${pairedModel}) — Orchestrator & Swarm OFF.`,
   };
 }

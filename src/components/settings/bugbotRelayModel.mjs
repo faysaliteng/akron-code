@@ -1,12 +1,11 @@
 // Pure helpers for Settings › Git › BugBot (BugBotRelayCard.jsx); test/bugbot-relay.test.js checks them.
+import { localizedAgo } from '../../utils/r2-guards.js';
 
 const ago = (ms, now = Date.now()) => {
   if (!ms) return '';
   const s = Math.max(0, Math.round((now - ms) / 1000));
-  if (s < 60) return 'just now';
-  if (s < 3600) return `${Math.round(s / 60)} min ago`;
-  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
-  return `${Math.round(s / 86400)} d ago`;
+  const english = s < 60 ? 'just now' : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 86400 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} d ago`;
+  return localizedAgo(s * 1000, english); // in the UI's language (hunt 59)
 };
 
 /** The status row: { title, sub, pill } with pill 'done' (connected), 'waiting' (set up, offline) or 'idle'. */

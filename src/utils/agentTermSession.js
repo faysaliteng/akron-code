@@ -9,6 +9,8 @@
 //  - status: working / needs you / done / exited / failed, read from what the CLI draws (its
 //    "esc to interrupt" line, its approval questions) and from the shell's own command marks.
 
+import { parseShellIntegrationOsc } from '../ide/shellIntegration.js';
+
 /**
  * Which agent a chat's terminal opens: the one picked for this chat, else the agent the chat itself
  * runs on (an OpenCode chat opens OpenCode, 5 Dec: it opened Claude Code, the default agent), else
@@ -117,8 +119,12 @@ export function stripAnsi(s) { return String(s || '').replace(ANSI, ''); }
 const WORKING_RE = /esc to (?:interrupt|cancel|stop)|\(esc to cancel|ctrl\+c to (?:interrupt|cancel|stop)|\bWorking \(|\bThinking(?:…|\.\.\.)/i;
 // … and when they wait for the user's yes.
 const NEEDS_RE = /Do you want to (?:proceed|make this edit|create|run|allow|apply|overwrite)|\bAllow (?:once|always|this|command|execution|edit)|Yes, and don'?t ask again|\bApprove\b[^\n]{0,60}\?|\(y\/n\)|\[y\/N\]|\[Y\/n\]|Waiting for (?:your )?(?:approval|confirmation)|Permission required|needs your (?:approval|permission)/i;
+// A whole OSC 133 / 633 sequence (ended by BEL or ST). Its payload is checked by
+// parseShellIntegrationOsc against the terminal's shell-integration nonce.
 // eslint-disable-next-line no-control-regex
-const SHELL_MARK = /\x1b\](?:133|633);([CD])(?:;(-?\d+))?/g;
+const SHELL_MARK = /\x1b\]((?:133|633));([^\x07\x1b]*)(?:\x07|\x1b\\)/g;
+// eslint-disable-next-line no-control-regex
+const OPEN_MARK_TAIL = /\x1b(?:\](?:[^\x07\x1b]*)(?:\x1b)?)?$/;
 
 export const STATUS_TEXT = { starting: 'Starting', ready: 'Ready', working: 'Working', 'needs-you': 'Needs you', done: 'Done', exited: 'Exited', failed: 'Failed' };
 
@@ -128,24 +134,36 @@ export const STATUS_TEXT = { starting: 'Starting', ready: 'Ready', working: 'Wor
  * quietMs. "exited" / "failed": the agent's command ended (the shell's command marks carry the
  * exit code), so the terminal is back at a shell prompt.
  */
-export function createTermStatus({ quietMs = 2500 } = {}) {
+export function createTermStatus({ quietMs = 2500, nonce = '' } = {}) {
   let state = 'starting';
   let lastWork = 0;
   let running = false;
   let lastOut = 0; // when the starting screen last drew something
+  // The shell hook ends every genuine command mark with this terminal's secret nonce. Program output
+  // (an agent's `cat` of an untrusted file) cannot know it, so a forged "command failed" is ignored;
+  // with no nonce (no shell integration) the marks are not trusted at all.
+  let siNonce = typeof nonce === 'string' ? nonce : '';
+  let carry = ''; // a mark cut in two by the pty's chunking
   const api = {
     get state() { return state; },
+    /** The nonce the pty answered with, when it arrives after the tracker was made. */
+    setNonce(n) { siNonce = typeof n === 'string' ? n : ''; },
     feed(raw, now = Date.now()) {
-      const s = String(raw || '');
+      const chunk = String(raw || '');
+      const s = carry + chunk;
+      const tail = OPEN_MARK_TAIL.exec(s);
+      carry = tail && tail[0].length <= 512 ? tail[0] : '';
       SHELL_MARK.lastIndex = 0;
       let m;
       let ended = null;
       while ((m = SHELL_MARK.exec(s))) {
-        if (m[1] === 'C') { running = true; ended = null; state = 'starting'; lastOut = 0; }
-        else if (running) { running = false; ended = Number(m[2] || 0); }
+        const evt = parseShellIntegrationOsc(m[1], m[2], siNonce);
+        if (!evt) continue;
+        if (evt.type === 'executed') { running = true; ended = null; state = 'starting'; lastOut = 0; }
+        else if (evt.type === 'finished' && running) { running = false; ended = Number(evt.exitCode || 0); }
       }
       if (ended != null) { state = ended ? 'failed' : 'exited'; return state; }
-      const text = stripAnsi(s);
+      const text = stripAnsi(chunk);
       if (!text.trim()) return state;
       if (state === 'starting' || state === 'ready') lastOut = now;
       if (NEEDS_RE.test(text)) state = 'needs-you';

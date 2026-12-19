@@ -1,6 +1,7 @@
 // Item 69: the two bottom corners (status bar + sidebar foot). Pure helpers, no React, so the
 // node:test suites (test/status-corners*.test.js) check every state the segments draw.
 import { vendorOf, vendorName, orderWindows, liftText, memoryText } from '../../utils/statusBar.js';
+import { localizedAgo } from '../../utils/r2-guards.js';
 
 // ---------------------------------------------------------------- segments
 
@@ -75,10 +76,9 @@ export function pctText(used, display = 'used') {
 
 function agoText(ms) {
   const m = Math.max(1, Math.round(ms / 60000));
-  if (m < 60) return `${m} min ago`;
   const h = Math.round(m / 60);
-  if (h < 48) return `${h} h ago`;
-  return `${Math.round(h / 24)} days ago`;
+  const english = m < 60 ? `${m} min ago` : h < 48 ? `${h} h ago` : `${Math.round(h / 24)} days ago`;
+  return localizedAgo(Math.max(60000, ms), english); // in the UI's language (hunt 59)
 }
 
 /**

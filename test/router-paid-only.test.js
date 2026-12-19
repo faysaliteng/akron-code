@@ -1,8 +1,9 @@
 'use strict';
 require('./helpers/seal-home'); // sealed temp home (never the owner's real files)
-// Item 46p: Akron's DeepSeek key (akroncode.dev Auto routing and model ranking) is for paid plans only.
-// On router_paid_only the app routes and ranks with the user's own key, or its built-in rules, says so
-// once with a one-click "Add a key", never fails the turn, and ships no provider key of its own.
+// Item 46p / 19 Dec 2026: Akron's hosted decision maker (DeepSeek through akroncode.dev: Auto routing and model
+// ranking) is Pro's one extra. On router_paid_only the app routes and ranks with Akron Tiny and its built-in
+// rules, or the user's own key, says so once with a one-click "Add a key", never fails the turn, and ships no
+// provider key of its own. (A Free licence never even asks: test/plans-free-forever.test.js.)
 // Every network call here is a stand-in; nothing reaches akroncode.dev or a provider.
 const test = require('node:test');
 const assert = require('node:assert');
@@ -15,7 +16,7 @@ const lic = require('../electron/license');
 const tr = require('../electron/task-router');
 const autopick = require('../electron/model-autopick');
 
-const SERVER_MSG = "Akron's routing model comes with Pro (monthly, quarterly or yearly). On the trial, Free or Lifetime, Auto and model ranking use your own key: add a DeepSeek, OpenRouter or FreeLLMAPI key, or pick a model you are signed in to, in Settings → Orchestrator & Swarm → Auto-Switch Brain. With no key, Akron's built-in rules pick the model.";
+const SERVER_MSG = lic.PAID_ONLY_MESSAGE;
 
 function fakeServer(answer) {
   const calls = [];
@@ -33,7 +34,7 @@ test('license.route/rank: a 402 router_paid_only (or the older paid_plan_require
   lic.configure({ fetch: srv.fetchImpl, version: '1.7.46', secretstore: signedInStore });
   lic.clearServerKeyRefusal();
   try {
-    await assert.rejects(lic.route({ prompt: 'hi', roster: {} }), (e) => e.code === 'router_paid_only' && e.status === 402 && /comes with Pro/.test(e.message));
+    await assert.rejects(lic.route({ prompt: 'hi', roster: {} }), (e) => e.code === 'router_paid_only' && e.status === 402 && /part of Pro \(\$10\/month or \$96\/year\)/.test(e.message));
     assert.strictEqual(srv.calls.length, 1);
     assert.match(lic.serverKeyRefused(), /Auto-Switch Brain/);
     // Remembered: neither routing nor ranking asks the server again this session.
@@ -79,7 +80,7 @@ test('Auto with no key of its own: router_paid_only falls back to the built-in r
     const first = await ask();
     assert.strictEqual(first.via, 'heuristic');
     assert.ok(first.model, 'a model is still picked');
-    assert.match(first.notice, /comes with Pro[\s\S]*own key[\s\S]*Auto-Switch Brain/);
+    assert.match(first.notice, /part of Pro[\s\S]*Akron Tiny[\s\S]*own[\s\S]*Auto-Switch Brain/);
     assert.deepStrictEqual(first.noticeAction, { label: 'Add a key', section: 'orchestrator', focus: 'deepseek-router' });
     const second = await ask();
     assert.strictEqual(second.via, 'heuristic');
@@ -91,7 +92,8 @@ test('Auto with no key of its own: router_paid_only falls back to the built-in r
     tr._resetPaidPlanNotice();
     tr.setManagedRouter(async () => { const e = new Error(''); e.code = 'paid_plan_required'; throw e; });
     const legacy = await ask();
-    assert.match(legacy.notice, /comes with Pro[\s\S]*Auto-Switch Brain/, 'a fallback text when the server sends none');
+    assert.match(legacy.notice, /hosted decision maker is part of Pro \(\$10\/month or \$96\/year\)[\s\S]*Akron Tiny[\s\S]*Auto-Switch Brain/, 'a fallback text when the server sends none');
+    assert.strictEqual(legacy.notice, tr.ROUTER_PAID_ONLY_NOTICE);
   } finally {
     tr.setManagedRouter(null);
     tr._resetPaidPlanNotice();
@@ -133,7 +135,7 @@ test('Pick best models: router_paid_only gives the built-in ranking and an "Add 
   assert.strictEqual(refused.ok, true);
   assert.strictEqual(refused.by, 'built-in ranking');
   assert.strictEqual(refused.needsKey, true);
-  assert.match(refused.note, /comes with Pro[\s\S]*Auto-Switch Brain/);
+  assert.match(refused.note, /part of Pro \(\$10\/month or \$96\/year\)[\s\S]*Auto-Switch Brain/);
   assert.ok(refused.supervisorKey, 'a supervisor is still chosen');
 
   // Hunt 58: the prompt names models by anonymous keys (no account or API-key fragment), so the answer uses those.

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AUDIT_KINDS, filterEvents, summarize, fmtTime, exportFilename } from './securityAudit.js';
 import './security.css';
+import { tr, tfCount } from '../../utils/r1-i18n.js';
 
 function DecisionChip({ decision }) {
   if (!decision) return null;
@@ -56,7 +57,7 @@ function EventBody({ e }) {
     case 'redaction':
       return (
         <div className="sa-line">
-          <span>{e.total} secret{e.total === 1 ? '' : 's'} redacted</span>
+          <span>{tfCount(e.total, { one: '{n} secret redacted', other: '{n} secrets redacted' })}</span>
           {Object.entries(e.counts || {}).map(([k, n]) => <span key={k} className="sa-chip red">{n}× {k.replace(/_/g, ' ')}</span>)}
           <span className="sa-meta">
             {e.where === 'tool-output' ? 'seen in output of' : 'in args of'} {e.tool || 'tool'} · value never stored
@@ -150,7 +151,7 @@ export function SecurityAuditDrawer({ open, onClose, events = [], convId = null,
           <div className={'sa-stat' + (sum.denied ? ' warn' : '')}><b>{sum.denied}</b><span>denied</span></div>
           <div className="sa-stat"><b>{sum.domains.length}</b><span>{sum.domains.length === 1 ? 'domain' : 'domains'}</span></div>
           <div className={'sa-stat' + (sum.redacted ? ' warn' : '')}><b>{sum.redacted}</b><span>redacted</span></div>
-          <div className={'sa-stat' + (sum.suspicious ? ' bad' : '')}><b>{sum.byKind.quarantine || 0}</b><span>quarantined{sum.suspicious ? ` · ${sum.suspicious} flagged` : ''}</span></div>
+          <div className={'sa-stat' + (sum.suspicious ? ' bad' : '')}><b>{sum.byKind.quarantine || 0}</b><span>{sum.suspicious ? tr('quarantined · {n} flagged', { n: sum.suspicious }) : 'quarantined'}</span></div>
         </div>
 
         <div className="sa-controls">

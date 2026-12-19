@@ -10,6 +10,8 @@ export { shellDeletedPaths };
 import { setVisibleInterval, clearVisibleInterval } from '../utils/visibilityTimers.js';
 import { onActivateKey } from '../utils/a11y.js';
 import { rewindWarning } from '../utils/rewindResult.js';
+import { rewindFailureText } from '../utils/r0-hunt59.js';
+import { fmtNumber } from '../utils/intl.js';
 
 function fmtSecs(secs) {
   const s = Math.max(0, Math.round(Number(secs) || 0));
@@ -19,17 +21,22 @@ function fmtSecs(secs) {
   return rem ? `${m}m ${rem}s` : `${m}m`;
 }
 
+function fixed1(n) {
+  return fmtNumber(n, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+}
+
 function fmtBytesLabel(bytes) {
   const b = Number(bytes) || 0;
   if (!b) return '';
-  if (b >= 1024 * 1024) return (b / (1024 * 1024)).toFixed(1) + ' MB';
-  if (b >= 1024) return (b / 1024).toFixed(1) + ' KB';
-  return b + ' B';
+  // The decimal mark follows the UI language ("1,5 MB" in German), hunt 59.
+  if (b >= 1024 * 1024) return fixed1(b / (1024 * 1024)) + ' MB';
+  if (b >= 1024) return fixed1(b / 1024) + ' KB';
+  return fmtNumber(b) + ' B';
 }
 
 function fmtElapsedPrecise(ms) {
   const m = Math.max(0, Number(ms) || 0);
-  if (m < 60000) return (m / 1000).toFixed(1) + 's';
+  if (m < 60000) return fixed1(m / 1000) + 's';
   return fmtSecs(m / 1000);
 }
 
@@ -314,12 +321,13 @@ export function LiveChecklistCard({ tools = [], subAgents = [], swarmInfo = null
   const pct = total ? Math.round((done / total) * 100) : 0;
   const secs = durationMs ? Math.max(1, Math.round(durationMs / 1000)) : 0;
   const streamSuffix = streaming && streamingTool && streamingTool.name
-    ? ` · ${streamingTool.name}${streamingTool.bytes ? ` (${streamingTool.bytes >= 1024 ? (streamingTool.bytes / 1024).toFixed(1) + ' KB' : streamingTool.bytes + ' B'})` : ''}`
+    ? ` · ${streamingTool.name}${streamingTool.bytes ? ` (${fmtBytesLabel(streamingTool.bytes)})` : ''}`
     : '';
   const ratioLabel = (!streaming && done === 0 && plan.explicit) ? countOf(total, 'step') : `${done}/${total} ${total === 1 ? 'step' : 'steps'}`;
+  // The words are their own text nodes so the UI translator (whole-string catalog) can match them (hunt 59).
   const headText = streaming
-    ? `Progress · ${done}/${total} ${total === 1 ? 'step' : 'steps'}${streamSuffix}`
-    : `Worked for ${secs ? fmtSecs(secs) + ' · ' : ''}${ratioLabel}`;
+    ? <>{'Progress'}{` · ${done}/${total} `}{total === 1 ? 'step' : 'steps'}{streamSuffix}</>
+    : <>{'Worked for'}{` ${secs ? fmtSecs(secs) + ' · ' : ''}${ratioLabel}`}</>;
 
   return (
     <div className={'live-plan-card' + (streaming ? ' is-live' : '')}>
@@ -382,10 +390,15 @@ export function FilesChangedBar({
   const handleRewind = async (e) => {
     e.stopPropagation();
     if (!canRewind || rewinding) return;
+    // Rewind restores and deletes files in the working folder: one click must not do it (hunt 59).
+    const n = summary.files.length;
+    if (!window.confirm(n === 1 ? 'Rewind this turn? Its change to 1 file is undone in your working folder.' : `Rewind this turn? Its changes to ${n} files are undone in your working folder.`)) return;
     setRewinding(true);
     setRewindMsg('');
     try {
       const r = await window.autobot.rewind(convId, checkpointId);
+      const failed = rewindFailureText(r);
+      if (failed) { setRewindMsg(failed); return; }
       const rest = (r && r.restored) || 0;
       const rem = (r && r.removed) || 0;
       const warn = rewindWarning(r);

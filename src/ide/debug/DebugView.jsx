@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { VariableNode, ScopesTree } from './VariablesTree';
 import './debug.css';
+import { tf } from '../../i18n-dom.js';
 
 const ADAPTER_NAMES = {
   'js-debug': 'js-debug',
@@ -46,7 +47,7 @@ function Toolbar({ debugState, configs, configError, selectedConfigId, activeTab
           ))}
         </select>
         <span className="ide-debug-target">
-          {configError || (configs.length ? (activeTab?.name ? `Active file: ${activeTab.name}` : '') : 'Open a JS/TS, Python, Go, Rust or C/C++ file, or add .vscode/launch.json')}
+          {configError || (configs.length ? (activeTab?.name ? tf('Active file: {name}', { name: activeTab.name }) : '') : 'Open a JS/TS, Python, Go, Rust or C/C++ file, or add .vscode/launch.json')}
         </span>
       </div>
     );
@@ -54,7 +55,9 @@ function Toolbar({ debugState, configs, configError, selectedConfigId, activeTab
   const status = starting
     ? 'Starting…'
     : paused
-      ? `Paused${debugState.reason ? ` (${debugState.reason})` : ''} @ ${fileName(debugState.filePath)}:${debugState.pausedLine || '?'}`
+      ? (debugState.reason
+        ? tf('Paused ({reason}) @ {place}', { reason: debugState.reason, place: `${fileName(debugState.filePath)}:${debugState.pausedLine || '?'}` })
+        : tf('Paused @ {place}', { place: `${fileName(debugState.filePath)}:${debugState.pausedLine || '?'}` }))
       : 'Running';
   return (
     <div className="ide-debug-toolbar">
@@ -228,7 +231,7 @@ function MissingAdapter({ startError, adapters, onRefreshAdapters, onDismiss }) 
     setInstalling(id); setInstallMsg('Installing…');
     const r = await window.autobot.ideDapInstallAdapter({ id }).catch((e) => ({ ok: false, error: String(e && e.message || e) }));
     setInstalling('');
-    setInstallMsg(r && r.ok ? `Installed ${id} ${r.version || ''}. Press Start again.` : (r && r.error) || 'Install failed.');
+    setInstallMsg(r && r.ok ? tf('Installed {name} {version}. Press Start again.', { name: id, version: r.version || '' }) : (r && r.error) || tf('Install failed.'));
     onRefreshAdapters(true);
   };
   return (
@@ -243,7 +246,7 @@ function MissingAdapter({ startError, adapters, onRefreshAdapters, onDismiss }) 
           ))}
           {adapters.filter((a) => !a.available && a.id === 'js-debug').map((a) => (
             <button key={'install-' + a.id} type="button" className="ide-primary-btn ide-dap-install" disabled={!!installing} onClick={() => install(a.id)}>
-              {installing === a.id ? 'Installing…' : `Install ${a.label.replace(/ \(.*\)$/, '')} debugger`}
+              {installing === a.id ? 'Installing…' : tf('Install {name} debugger', { name: a.label.replace(/ \(.*\)$/, '') })}
             </button>
           ))}
           <button type="button" className="ide-dap-link" onClick={() => onRefreshAdapters(true)}>Check again</button>
@@ -275,7 +278,7 @@ export function DebugView(props) {
     if (!window.autobot || !window.autobot.ideDapInstallAdapter) return;
     setJsInstall({ busy: true, msg: 'Downloading js-debug from GitHub…' });
     const r = await window.autobot.ideDapInstallAdapter({ id: 'js-debug' }).catch((e) => ({ ok: false, error: String((e && e.message) || e) }));
-    setJsInstall({ busy: false, msg: r && r.ok ? `js-debug ${r.version || ''} installed — full Node and TypeScript debugging is on.` : (r && r.error) || 'Install failed.' });
+    setJsInstall({ busy: false, msg: r && r.ok ? tf('js-debug {version} installed — full Node and TypeScript debugging is on.', { version: r.version || '' }) : (r && r.error) || tf('Install failed.') });
     if (onRefreshAdapters) onRefreshAdapters(true);
   };
 

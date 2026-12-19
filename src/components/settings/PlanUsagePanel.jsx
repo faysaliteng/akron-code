@@ -2,6 +2,9 @@ import React, { useEffect, useState } from 'react';
 import { ModelLogo } from '../ModelLogo.jsx';
 import { VENDOR_MODEL, vendorOf, vendorName, liftText, orderWindows } from '../../utils/statusBar.js';
 import { setVisibleInterval, clearVisibleInterval } from '../../utils/visibilityTimers.js';
+import { localizedAgo } from '../../utils/r2-guards.js';
+import { fmtDateTime } from '../../utils/intl.js';
+import { tf } from '../../i18n-dom.js';
 
 // Item 84: every signed-in subscription's limits, as its own CLI reports them
 // (electron/plan-usage.js): each window (5-hour, weekly, monthly, per model), how
@@ -10,11 +13,9 @@ import { setVisibleInterval, clearVisibleInterval } from '../../utils/visibility
 
 function ago(at, now) {
   const m = Math.max(0, Math.round((now - at) / 60000));
-  if (m < 1) return 'just now';
-  if (m < 60) return `${m} min ago`;
   const h = Math.round(m / 60);
-  if (h < 48) return `${h} h ago`;
-  return `${Math.round(h / 24)} days ago`;
+  const english = m < 1 ? 'just now' : m < 60 ? `${m} min ago` : h < 48 ? `${h} h ago` : `${Math.round(h / 24)} days ago`;
+  return localizedAgo(now - at, english); // in the UI's language (hunt 59)
 }
 
 export function UsageWindowRow({ w, now }) {
@@ -56,7 +57,7 @@ export function PlanUsageRow({ row, now }) {
         <ModelLogo model={VENDOR_MODEL[v] || v} size={14} />
         <b>{vendorName(v)}</b>
         {f.plan && <span className="pu-plan">{f.plan}</span>}
-        <span className="pu-asof" title={new Date(row.at).toLocaleString()}>as of {ago(row.at, now)}</span>
+        <span className="pu-asof" title={fmtDateTime(row.at)}>{tf('as of {when}', { when: ago(row.at, now) })}</span>
       </div>
       <div className="pu-wins">{orderWindows(row.windows).map((w) => <UsageWindowRow key={w.key || w.name} w={w} now={now} />)}</div>
       {f.credits && <div className="pu-fact">Credits: {f.credits}</div>}

@@ -30,19 +30,17 @@ module.exports = function registerSelfHealIpc(ctx) {
       extBridgeState: () => {
         const eb = require('../extbridge');
         const s = eb._internal.state;
-        return { running: !!(s.running && s.server), shared: !!s.shared, port: s.port, locked: !!(eb.browserBotLocked && eb.browserBotLocked()) };
+        return { running: !!(s.running && s.server), shared: !!s.shared, port: s.port };
       },
       toolBridgeState: () => require('../tool-bridge')._state(),
       restartExtBridge: () => require('../extbridge').start({}),
       restartToolBridge: () => (typeof startRuntimes === 'function' ? startRuntimes() : null),
       extensionStatus: async () => {
         const st = await require('../extbridge').status();
-        return { running: !!st.running, connected: !!st.extensionConnected, version: st.extensionVersion || '', locked: !!st.locked };
+        return { running: !!st.running, connected: !!st.extensionConnected, version: st.extensionVersion || '' };
       },
       // The same path the app runs at startup and from Settings → Browser Extension.
       repairBrowserExtension: async () => {
-        const eb = require('../extbridge');
-        if (eb.browserBotLocked && eb.browserBotLocked()) return { ok: false, detail: require('../entitlements').upgradeMessage('browser_bot') }; // Free: never copy the extension out
         const installer = require('../browser-ext-installer');
         try { installer.installExternalExtension(); } catch (_) {}
         const res = installer.launchBrowserWithExtension({}) || {};

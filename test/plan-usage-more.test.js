@@ -109,6 +109,7 @@ test('every other provider with an account gets a row that says where its limits
 
 test('the screens: the status bar meters only rows with figures; the Environment card and Settings show every row', async () => {
   const sb = await esm('src', 'utils', 'statusBar.js');
+  (await esm('src', 'utils', 'intl.js')).setAppLocale('en-GB'); // liftText writes times the way the UI's language does (hunt 59 r4, item 13); these lines expect en-GB
   const now = 3_000_000;
   const rows = [
     { account: 'claude:cli', windows: [{ name: '5-hour', used: 0.2 }] },

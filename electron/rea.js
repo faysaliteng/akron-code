@@ -438,15 +438,8 @@ function buildSpawnSpec(opts = {}) {
   return { command: inst.command, argsPrefix: inst.argsPrefix || ['-y', 'rea-agents@6.10.1'], env, inst, nodeRt };
 }
 
-/** Plans v2: REA is part of Pro and Lifetime. On Free it never starts: the start-up warm-up,
- *  auto-connect, the plugin card, Connect, tool search and tool calls all come through here. */
-function reaLocked() {
-  try { return !require('./entitlements').entitled('rea'); } catch (_) { return false; }
-}
-
 async function ensureConnected(mcpClient, opts = {}) {
   if (!mcpClient) throw new Error('MCP client required');
-  if (reaLocked()) throw new (require('./entitlements').UpgradeRequiredError)('rea');
   const existing = mcpClient.servers && mcpClient.servers.get('rea');
   if (existing && !existing.exited && Array.isArray(existing.fullTools) && existing.fullTools.length > 0 && !opts.force) {
     return {
@@ -594,7 +587,6 @@ function status(mcpClient, opts = {}) {
     reaPath: (inst && (inst.dir || inst.reaMjsPath || inst.command)) || '',
     toolCount: entry && Array.isArray(entry.fullTools) ? entry.fullTools.length : 0,
     skillBundled: skillIsBundled(),
-    locked: reaLocked(),
   };
 }
 
@@ -650,25 +642,6 @@ function resetCaches() {
   cachedInstall = null;
 }
 
-/** Plans v2: after the plan changes to Free, stop every REA server already running (the built-in one and any
- *  server Akron treats as REA). Start-up may have used a cached Pro licence before the refresh. */
-function enforcePlan(mcpClient, opts = {}) {
-  if (!mcpClient || !mcpClient.servers) return [];
-  if (!reaLocked()) {
-    // Upgraded while running: start the built-in REA the way start-up would have.
-    if (opts.start && !mcpClient.servers.has('rea')) ensureConnected(mcpClient, opts).catch(() => {});
-    return [];
-  }
-  const stopped = [];
-  for (const [id, entry] of [...mcpClient.servers.entries()]) {
-    const raw = (entry && entry.rawConfig) || {};
-    if (id === 'rea' || isReaServerConfig(id, raw) || isReaServerConfig(entry && entry.name, raw)) {
-      try { mcpClient.disconnect(id); stopped.push(id); } catch (_) {}
-    }
-  }
-  return stopped;
-}
-
 function isReaServerConfig(name, def = {}) {
   const n = String(name || '').trim().toLowerCase();
   if (n === 'rea' || n === 'rea-agents') return true;
@@ -683,8 +656,6 @@ module.exports = {
   enrichProcessPath,
   isSupportedNodeVersion,
   isReaServerConfig,
-  reaLocked,
-  enforcePlan,
   resolveNodeRuntime,
   resolveReaInstallation,
   ensureConnected,

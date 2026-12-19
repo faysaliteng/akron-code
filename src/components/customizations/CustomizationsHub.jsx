@@ -8,6 +8,8 @@ import { OrcaPlugins } from './OrcaPlugins.jsx';
 import { DesktopRecorderPanel } from './DesktopRecorderPanel.jsx';
 import { onActivateKey } from '../../utils/a11y.js';
 import { EmptyState } from '../common/States.jsx';
+import { liveEntry } from '../../utils/r1-hunt59.js';
+import { tr } from '../../utils/r1-i18n.js';
 
 const SHELVES = [
   {
@@ -162,6 +164,8 @@ export function CustomizationsHub({
   const [query, setQuery] = useState('');
   const [catalog, setCatalog] = useState([]);
   const [busyId, setBusyId] = useState('');
+  // Hunt 59 (r1, item 4): detailEntry is only what was clicked; what the drawer shows and acts on
+  // is read from the live catalog (`detail` below), so Add/Remove follow a reload.
   const [detailEntry, setDetailEntry] = useState(null);
   // The details panel is drawn after every shelf, far below the card that opened it: bring it
   // into view when it opens (hand test 5 Dec: Details on the featured pack looked dead).
@@ -171,6 +175,9 @@ export function CustomizationsHub({
     try { detailRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (_) { detailRef.current.scrollIntoView(); }
   }, [detailEntry]);
   const [cfgKey, setCfgKey] = useState('');
+  // Hunt 59 (r1, item 3): a key typed for one integration never carries over to another (or to a reopen).
+  const detailPickId = detailEntry ? detailEntry.id : '';
+  useEffect(() => { setCfgKey(''); }, [detailPickId]);
   const [reaInfo, setReaInfo] = useState(null);
   const [localAgents, setLocalAgents] = useState([]);
   const [localStyles, setLocalStyles] = useState([]);
@@ -248,6 +255,7 @@ export function CustomizationsHub({
     for (const item of catalog) map.set(item.id, item);
     return map;
   }, [catalog]);
+  const detail = useMemo(() => liveEntry(detailEntry, catalogById), [detailEntry, catalogById]);
 
   const heroEntry = useMemo(() => {
     return catalogById.get('rea') || catalogById.get('gdocs') || catalog[0] || {
@@ -265,8 +273,10 @@ export function CustomizationsHub({
     setBusyId(item.id);
     try {
       if (item.installed) {
-        await window.autobot.uninstallPlugin(item.id);
-        setNotice && setNotice(`Removed ${item.name}`);
+        const r = await window.autobot.uninstallPlugin(item.id);
+        // Hunt 59 (r1): a refused removal says so instead of "Removed".
+        if (r && r.ok === false) setError && setError(r.error || tr('Could not remove {name}', { name: item.name }));
+        else setNotice && setNotice(`Removed ${item.name}`);
       } else {
         const r = await window.autobot.installPlugin(item.id);
         if (r && r.needsSetup === 'gdrive') {
@@ -298,13 +308,15 @@ export function CustomizationsHub({
     setBusyId('cfg:' + id);
     try {
       const r = await window.autobot.configurePlugin(id, { apiKey: cfgKey });
-      if (r && r.ok === false) {
-        setError && setError(r.error || 'Configuration failed');
+      if (!r || r.ok === false) {
+        setError && setError((r && r.error) || 'Configuration failed');
       } else {
         setNotice && setNotice('Saved plugin configuration');
         setCfgKey('');
         await reloadAll();
       }
+    } catch (e) {
+      setError && setError((e && e.message) || 'Configuration failed');
     } finally {
       setBusyId('');
     }
@@ -636,46 +648,46 @@ export function CustomizationsHub({
               </section>
             )}
 
-            {detailEntry && (
+            {detail && (
               <div className="cust-detail-drawer" ref={detailRef}>
                 <div className="cust-detail-head">
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <ConnectorLogo id={detailEntry.id} name={detailEntry.name} size={34} />
+                    <ConnectorLogo id={detail.id} name={detail.name} size={34} />
                     <div>
-                      <div className="cust-card-title">{detailEntry.name}</div>
-                      <div className="cust-card-desc">{detailEntry.category} · Auth: {detailEntry.auth || 'none'}</div>
+                      <div className="cust-card-title">{detail.name}</div>
+                      <div className="cust-card-desc">{detail.category} · Auth: {detail.auth || 'none'}</div>
                     </div>
                   </div>
-                  <button type="button" className="icon-btn" aria-label="Close" title="Close" onClick={() => setDetailEntry(null)}><Icon name="X" size={14} /></button>
+                  <button type="button" className="icon-btn" aria-label="Close" title="Close" onClick={() => { setCfgKey(''); setDetailEntry(null); }}><Icon name="X" size={14} /></button>
                 </div>
-                <p style={{ margin: '8px 0', fontSize: 13 }}>{detailEntry.description}</p>
-                {Array.isArray(detailEntry.tools) && detailEntry.tools.length > 0 && (
+                <p style={{ margin: '8px 0', fontSize: 13 }}>{detail.description}</p>
+                {Array.isArray(detail.tools) && detail.tools.length > 0 && (
                   <div className="cust-tool-chips">
-                    {detailEntry.tools.map((t) => <span key={t} className="cust-tool-chip">{t}</span>)}
+                    {detail.tools.map((t) => <span key={t} className="cust-tool-chip">{t}</span>)}
                   </div>
                 )}
-                {detailEntry.available === false && <p className="cust-unavailable-note">{detailEntry.unavailableReason || 'Not available yet — no official MCP server'}</p>}
+                {detail.available === false && <p className="cust-unavailable-note">{detail.unavailableReason || 'Not available yet — no official MCP server'}</p>}
                 <div className="cust-detail-actions">
-                  {(detailEntry.available !== false || detailEntry.installed) && (
-                    <button type="button" className="primary" onClick={() => togglePlugin(detailEntry)}>
-                      {detailEntry.installed ? 'Remove Integration' : '+ Add Integration'}
+                  {(detail.available !== false || detail.installed) && (
+                    <button type="button" className="primary" disabled={busyId === detail.id} onClick={() => togglePlugin(detail)}>
+                      {detail.installed ? 'Remove Integration' : '+ Add Integration'}
                     </button>
                   )}
-                  {detailEntry.available !== false && (detailEntry.auth === 'apikey' || detailEntry.secretLabel) && (
+                  {detail.available !== false && (detail.auth === 'apikey' || detail.secretLabel) && (
                     <div style={{ display: 'flex', gap: 6, flex: 1 }}>
                       <input aria-label="API key or token"
                         type="password"
                         className="cust-input"
-                        placeholder={detailEntry.secretLabel ? detailEntry.secretLabel + '...' : 'Paste API key / token...'}
+                        placeholder={detail.secretLabel ? detail.secretLabel + '...' : 'Paste API key / token...'}
                         value={cfgKey}
                         onChange={(e) => setCfgKey(e.target.value)}
                       />
-                      <button type="button" className="cust-ghost-btn" disabled={!cfgKey.trim()} onClick={() => savePluginConfig(detailEntry.id)}>
+                      <button type="button" className="cust-ghost-btn" disabled={!cfgKey.trim() || busyId === 'cfg:' + detail.id} onClick={() => savePluginConfig(detail.id)}>
                         Save Key
                       </button>
                     </div>
                   )}
-                  {['gdrive', 'gdocs', 'gsheets', 'gslides'].includes(detailEntry.id) && (
+                  {['gdrive', 'gdocs', 'gsheets', 'gslides'].includes(detail.id) && (
                     <button type="button" className="cust-ghost-btn" onClick={() => onOpenGdrive && onOpenGdrive()}>
                       Google Drive Setup
                     </button>

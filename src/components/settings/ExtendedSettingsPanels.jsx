@@ -8,6 +8,10 @@ import { surfaceFinishOf, bgPatternOf } from '../../utils/surfaceFinish.js';
 import { setVisibleInterval, clearVisibleInterval } from '../../utils/visibilityTimers.js';
 import { takeSettingsFocus } from '../../utils/settingsFocus.js';
 import { ErrorState, LoadingState } from '../common/States.jsx';
+import { isComposingEvent } from '../../utils/imeGuard.js';
+import { fmtDateTime, fmtNumber } from '../../utils/intl.js';
+import { tr, tfCount } from '../../utils/r1-i18n.js';
+import { copyText, settleConfig, clearBuiltInBrowser } from '../../utils/r1-hunt59.js';
 
 export const ACCENT_PRESETS = [
   { id: 'emerald', label: 'Emerald', hex: '#10b981' },
@@ -679,8 +683,8 @@ function routerRowLabel(row) {
     : (row.transport === 'cli' ? (row.cliKind || 'CLI') : (row.baseURL ? String(row.baseURL).replace(/^https?:\/\//, '').split('/')[0] : ''));
   return `${row.label || row.model}${via ? ` · ${via}` : ''}`;
 }
-// Akron Tiny: the small local model. Downloaded on demand; answers small talk and
-// reply recaps on this computer at zero token cost.
+// Akron Tiny: the small model on Akron's server (nothing downloaded here); answers small
+// talk and reply recaps at zero token cost from a scrubbed copy of the text.
 // Training data for Akron Tiny: a switch, the count, the folder, the export.
 function TinyDataBlock({ setNotice }) {
   const [d, setD] = useState(null);
@@ -755,14 +759,14 @@ function TinyDataBlock({ setNotice }) {
             </span>
           </label>
           {(d.share.share || d.share.sharedTotal > 0) && (
-            <p className="muted" style={{ margin: '6px 0 8px 24px', fontSize: 12 }} data-testid="akron-tiny-share-status">
+            <p className="muted" style={{ marginBlock: '6px 8px', marginInline: '24px 0', fontSize: 12 }} data-testid="akron-tiny-share-status">
               {d.share.sharedTotal} shared{d.share.share ? ` · ${d.share.pending} waiting to be sent` : ''}
-              {d.share.lastUploadAt ? ` · last sent ${new Date(d.share.lastUploadAt).toLocaleString()}` : ''}
+              {d.share.lastUploadAt ? ` · last sent ${fmtDateTime(d.share.lastUploadAt)}` : ''}
               {d.share.lastError ? ` · ${d.share.lastError}` : ''}
             </p>
           )}
           {(d.share.share || d.share.sharedTotal > 0) && (
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginLeft: 24 }}>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginInlineStart: 24 }}>
               {d.share.share && d.share.pending > 0 && <button type="button" className="btn-mini" data-testid="akron-tiny-share-now" onClick={() => act('share-now')}>Send now</button>}
               {confirmUnshare
                 ? <button type="button" className="btn-mini" data-testid="akron-tiny-share-delete-confirm" onClick={() => { setConfirmUnshare(false); act('share-delete'); }}>Really delete what I shared?</button>
@@ -926,7 +930,7 @@ export function AutoSwitchBrainSection({ settings, setSettings, provider, setPro
   const managed = Boolean(snapshot && snapshot.managed) && !hasKey;
   // Signed in: the source choices and key fields are folded away (owner: Settings looked cluttered).
   const showKeyUi = !managed || ownKeyOpen;
-  // Item 46p: signed in on the trial, Free or Lifetime with no key of their own: Akron's routing model is Pro only.
+  // Item 46p: signed in without Pro and with no key of their own: Akron's hosted decision maker is Pro only.
   const paidOnly = Boolean(snapshot && snapshot.paidOnly) && !hasKey && !managed;
   const readyLabel = isSelected
     ? `${(routerModel && (routerModel.label || routerModel.model)) || 'Selected model'} Ready`
@@ -1044,7 +1048,7 @@ export function AutoSwitchBrainSection({ settings, setSettings, provider, setPro
 
       {paidOnly && (
         <div className="deepseek-managed-note" data-testid="autoswitch-paid-only-note">
-          <p>Akron&apos;s routing model comes with Pro (monthly, quarterly or yearly). On your plan, Auto and Pick best models use a key of your own: choose DeepSeek, OpenRouter Free or FreeLLMAPI below and add its key, or pick a model you are signed in to. With no key, Akron&apos;s built-in rules pick the model.</p>
+          <p>Akron&apos;s hosted decision maker is part of Pro ($10/month or $96/year). On your plan, Akron Tiny and the built-in rules pick the model, or a key of your own: choose DeepSeek, OpenRouter Free or FreeLLMAPI below and add its key, or pick a model you are signed in to. Every other feature is free.</p>
         </div>
       )}
 
@@ -1103,7 +1107,7 @@ export function AutoSwitchBrainSection({ settings, setSettings, provider, setPro
       {!isSelected && <label>
         <span>
           {managed ? `Your own ${srcMeta.title} key (optional)` : `${srcMeta.title} Key`} {keyHint ? <span className="muted">(Saved: <code>{keyHint}</code>)</span> : null}
-          <span className="muted" style={{ marginLeft: 8 }}>Pinned model: <code>{srcMeta.pinnedModel}</code></span>
+          <span className="muted" style={{ marginInlineStart: 8 }}>Pinned model: <code>{srcMeta.pinnedModel}</code></span>
         </span>
         <div className="deepseek-key-row">
           <input
@@ -1287,8 +1291,9 @@ export function FreeLLMAPISection({ settings, setSettings, orchestrator, saveOrc
     const endpoint = (detectInfo && detectInfo.recommendedEndpoint) || 'http://127.0.0.1:31415/v1';
     const token = (detectInfo && detectInfo.unifiedKey) || '';
     const snippet = `Endpoint: ${endpoint}${token ? `\nUnified Key: ${token}` : ''}`;
-    try { await navigator.clipboard.writeText(snippet); } catch (_) {}
-    if (setNotice) setNotice(`Copied Unified Endpoint (${endpoint}) & Key`);
+    // Hunt 59 (r1, item 19): say "Copied" only when the clipboard took it.
+    const c = await copyText(snippet);
+    if (setNotice) setNotice(c.ok ? `Copied Unified Endpoint (${endpoint}) & Key` : tr('Could not copy: {error}', { error: c.error }));
   };
 
   const handleImport = async () => {
@@ -1297,7 +1302,7 @@ export function FreeLLMAPISection({ settings, setSettings, orchestrator, saveOrc
     try {
       const r = await window.autobot.freellmImportKeys();
       if (r && r.ok) {
-        if (setNotice) setNotice(`Imported keys for ${r.importedCount} platform(s)`);
+        if (setNotice) setNotice(tfCount(r.importedCount, { one: 'Imported keys for {n} platform', other: 'Imported keys for {n} platforms' }));
         await refresh();
       } else if (r && !r.canceled && r.error && setNotice) {
         setNotice(`Import error: ${r.error}`);
@@ -1342,7 +1347,12 @@ export function FreeLLMAPISection({ settings, setSettings, orchestrator, saveOrc
         setQuickKeyVal('');
         if (setNotice) setNotice(`Saved ${quickKeyPlat} key & updated FreeLLMAPI Unified Router`);
         await refresh();
+      } else if (setNotice) {
+        // Hunt 59 (r1, item 19): a refused key says why; the typed key stays so it can be fixed.
+        setNotice(tr('Could not save the {platform} key: {error}', { platform: quickKeyPlat, error: (r && r.error) || tr('no answer from Akron') }));
       }
+    } catch (e) {
+      if (setNotice) setNotice(tr('Could not save the {platform} key: {error}', { platform: quickKeyPlat, error: (e && e.message) || String(e) }));
     } finally { setBusy(false); }
   };
 
@@ -1363,10 +1373,10 @@ export function FreeLLMAPISection({ settings, setSettings, orchestrator, saveOrc
     <div className="settings-card freellm-hub-card" data-testid="freellmapi-catalog-hub">
       <div className="deepseek-card-head">
         <h3>🔓 FreeLLMAPI · Full Unlocked Cross-Platform Catalog</h3>
-        <span className="deepseek-status-pill ready">{Number(totals.totalModels || 0).toLocaleString()} Models · {Number(totals.totalPlatforms || 0)} Platforms</span>
+        <span className="deepseek-status-pill ready">{fmtNumber(totals.totalModels)} Models · {Number(totals.totalPlatforms || 0)} Platforms</span>
       </div>
       <p className="muted" style={{ marginTop: 0 }}>
-        Embedded across macOS, Windows &amp; Linux: <strong>{Number(totals.chatModels || 0).toLocaleString()}</strong> chat models ({Number(totals.chatPlatforms || 0)} platforms), <strong>{Number(totals.mediaModels || 0)}</strong> multimodal media/search/decision models (7 modalities), and <strong>{Number(totals.embeddingModels || 0)}</strong> embeddings ({Number(totals.embeddingPlatforms || 0)} platforms). Built-in router runs on <code>http://127.0.0.1:3001/v1</code> and compatibility port <code>:31415/v1</code>.
+        Embedded across macOS, Windows &amp; Linux: <strong>{fmtNumber(totals.chatModels)}</strong> chat models ({Number(totals.chatPlatforms || 0)} platforms), <strong>{Number(totals.mediaModels || 0)}</strong> multimodal media/search/decision models (7 modalities), and <strong>{Number(totals.embeddingModels || 0)}</strong> embeddings ({Number(totals.embeddingPlatforms || 0)} platforms). Built-in router runs on <code>http://127.0.0.1:3001/v1</code> and compatibility port <code>:31415/v1</code>.
       </p>
 
       <div className="freellm-detect-bar">
@@ -1595,6 +1605,15 @@ export function RemoteServerToggle({ features, saveFeat }) {
 export function BrowserSettingsSection({ settings, setSettings, setNotice }) {
   const [testUrl, setTestUrl] = useState('https://github.com/akronlogic/akron-code');
   const [testVerdict, setTestVerdict] = useState(null);
+  const [clearing, setClearing] = useState(false);
+  const clearBrowserData = async () => {
+    if (typeof window.confirm === 'function' && !window.confirm(tr('Clear the built-in browser\'s cookies, cache and site storage? Sites you signed in to there sign you out.'))) return;
+    setClearing(true);
+    try {
+      const r = await clearBuiltInBrowser(window.autobot);
+      if (setNotice) setNotice(r.ok ? tr('Built-in browser cookies, cache and storage cleared') : tr('Could not clear the browser data: {error}', { error: tr(r.error) }));
+    } finally { setClearing(false); }
+  };
 
   const runRuleTest = async () => {
     const allowList = settings.browserAllowUrls || '';
@@ -1609,27 +1628,10 @@ export function BrowserSettingsSection({ settings, setSettings, setNotice }) {
 
   return (
     <div className="settings-card" data-testid="browser-settings-section">
-      <h3><Icon name="LockShield" size={14} /> Built-In Browser · Links, Downloads &amp; Actuation Rules</h3>
-      <div className="row">
-        <label>
-          Default Link Handling
-          <select
-            value={settings.browserLinkMode || 'internal'}
-            onChange={(e) => setSettings({ ...settings, browserLinkMode: e.target.value })}
-          >
-            <option value="internal">Open in Built-in Browser Pane</option>
-            <option value="external">Open in System Browser</option>
-          </select>
-        </label>
-        <label>
-          Downloads Folder
-          <input
-            value={settings.browserDownloadsDir || '~/Downloads'}
-            onChange={(e) => setSettings({ ...settings, browserDownloadsDir: e.target.value })}
-            placeholder="~/Downloads"
-          />
-        </label>
-      </div>
+      <h3><Icon name="LockShield" size={14} /> Built-In Browser · URL Rules</h3>
+      {/* Hunt 59 (r1, item 9): "Default Link Handling" is gone: nothing read browserLinkMode (the main
+          process sends every web link to the preview pane), so "Open in System Browser" did nothing.
+          The "Downloads Folder" field went too: nothing saved downloads there (browserDownloadsDir had no reader). */}
       <div className="row">
         <label>
           Allow URL Patterns (one per line or comma)
@@ -1660,15 +1662,15 @@ export function BrowserSettingsSection({ settings, setSettings, setNotice }) {
           style={{ flex: 1 }}
         />
         <button type="button" className="btn-mini" onClick={runRuleTest}>Test URL Rule</button>
+        {/* Hunt 59 (r1, item 9): really clears the built-in browser's cookies, cache and storage (both
+            cookie jars), after a confirmation, and says so only when it worked. */}
         <button
           type="button"
           className="btn-mini"
-          onClick={() => {
-            setSettings({ ...settings, browserLastClearedAt: Date.now() });
-            if (setNotice) setNotice('Browser session cache & SoM markers cleared');
-          }}
+          disabled={clearing}
+          onClick={clearBrowserData}
         >
-          Clear Browser Data
+          {clearing ? 'Clearing…' : 'Clear Browser Data'}
         </button>
       </div>
       {testVerdict && (
@@ -1680,32 +1682,16 @@ export function BrowserSettingsSection({ settings, setSettings, setNotice }) {
   );
 }
 
-export function ModelsAndLimitsSection({ settings, setSettings }) {
+export function ModelsAndLimitsSection() {
   // Item 84: the "Usage Limit Rings" here were worked out from the number of chat
   // messages, not from any provider. They now show what each signed-in CLI reports.
   return (
     <div className="settings-card" data-testid="models-limits-section">
-      <h3><Icon name="Sparkles" size={14} /> Orchestrator and executor models · plan usage</h3>
-      <div className="row">
-        <label>
-          Orchestrator Model (Planning &amp; Verification)
-          <input
-            value={settings.orchestratorModel || 'claude-opus-4-6'}
-            onChange={(e) => setSettings({ ...settings, orchestratorModel: e.target.value })}
-            placeholder="claude-opus-4-6"
-          />
-        </label>
-        <label>
-          Executor Model (Fast Tool Edits &amp; Sub-Agents)
-          <input
-            value={settings.executorModel || 'claude-sonnet-4-6'}
-            onChange={(e) => setSettings({ ...settings, executorModel: e.target.value })}
-            placeholder="claude-sonnet-4-6"
-          />
-        </label>
-      </div>
+      <h3><Icon name="Sparkles" size={14} /> Plan usage</h3>
+      {/* Hunt 59: the "Orchestrator Model" / "Executor Model" fields are gone: nothing read the
+          orchestratorModel or executorModel settings (the Orchestrator's own executor model lives in its
+          pool settings), so typing a model here changed nothing. */}
       <div className="pu-section" data-testid="plan-usage-settings">
-        <div className="pu-section-title">Plan usage</div>
         <p className="muted" style={{ margin: '2px 0 8px' }}>Each signed-in subscription's limits as its own CLI reports them: how much is used and when each limit lifts.</p>
         <PlanUsageList empty={<p className="pu-empty">No limits reported yet. They show here after a turn on a subscription whose CLI reports them (Claude Code, Codex), and for Antigravity once agy is signed in. Grok, Gemini, Kimi, Copilot and Cursor show theirs only in their own CLI.</p>} />
       </div>
@@ -1741,16 +1727,30 @@ export function GiveFeedbackSection({ settings, provider, setNotice }) {
 
   useEffect(() => { loadDebugLog(); }, [loadDebugLog]);
 
+  // Hunt 59 (r1, item 19): the box flips at once, and flips back with the reason when the save fails,
+  // so the crash-report consent never shows a choice that was not stored.
   const updateDbgConfig = async (patch) => {
-    const next = { ...dbgConfig, ...patch };
-    setDbgConfig(next);
-    if (window.autobot && typeof window.autobot.debugLogSetConfig === 'function') {
-      try {
-        const res = await window.autobot.debugLogSetConfig(patch);
-        if (res && res.config) setDbgConfig(res.config);
-      } catch (_) {}
-    }
+    const before = dbgConfig;
+    setDbgConfig({ ...dbgConfig, ...patch });
+    let res = null;
+    try {
+      res = window.autobot && typeof window.autobot.debugLogSetConfig === 'function'
+        ? await window.autobot.debugLogSetConfig(patch)
+        : { ok: false, error: tr('Saving this setting is not available in this build.') };
+    } catch (e) { res = { ok: false, error: (e && e.message) || String(e) }; }
+    const settled = settleConfig(before, res);
+    setDbgConfig(settled.config);
+    if (settled.error && setNotice) setNotice(tr('Could not save the crash report setting: {error}', { error: tr(settled.error) }));
   };
+  // Hunt 59 (r1, item 14): the Collector URL saves on blur; closing Settings with Escape unmounts the
+  // field without a blur, so an edited URL is saved on unmount too.
+  const endpointDraft = useRef({ dirty: false, value: '' });
+  useEffect(() => () => {
+    const d = endpointDraft.current;
+    if (!d.dirty) return;
+    d.dirty = false;
+    try { if (window.autobot && typeof window.autobot.debugLogSetConfig === 'function') window.autobot.debugLogSetConfig({ endpointUrl: d.value }).catch(() => {}); } catch (_) {}
+  }, []);
 
   // Consent first (roadmap Phase 0.3): the report is uploaded only after the user agrees to exactly this list.
   const sendDebugReport = async () => {
@@ -1835,9 +1835,9 @@ export function GiveFeedbackSection({ settings, provider, setNotice }) {
             <button
               type="button"
               className="btn-mini"
-              onClick={() => {
-                try { navigator.clipboard.writeText(bundleJson); } catch (_) {}
-                if (setNotice) setNotice('Diagnostic JSON copied to clipboard');
+              onClick={async () => {
+                const c = await copyText(bundleJson);
+                if (setNotice) setNotice(c.ok ? 'Diagnostic JSON copied to clipboard' : tr('Could not copy: {error}', { error: c.error }));
               }}
             >
               <Icon name="Copy" size={12} /> Copy JSON
@@ -1875,8 +1875,8 @@ export function GiveFeedbackSection({ settings, provider, setNotice }) {
           <input
             type="url"
             value={dbgConfig.endpointUrl || ''}
-            onChange={(e) => setDbgConfig((c) => ({ ...c, endpointUrl: e.target.value }))}
-            onBlur={(e) => updateDbgConfig({ endpointUrl: e.target.value })}
+            onChange={(e) => { endpointDraft.current = { dirty: true, value: e.target.value }; setDbgConfig((c) => ({ ...c, endpointUrl: e.target.value })); }}
+            onBlur={(e) => { endpointDraft.current.dirty = false; updateDbgConfig({ endpointUrl: e.target.value }); }}
             placeholder="https://akroncode.dev/api/crash"
             data-testid="debug-endpoint-input"
           />
@@ -1886,9 +1886,9 @@ export function GiveFeedbackSection({ settings, provider, setNotice }) {
           <button
             type="button"
             className="btn-mini"
-            onClick={() => {
-              try { navigator.clipboard.writeText(dbgEntries.map((x) => JSON.stringify(x)).join('\n')); } catch (_) {}
-              if (setNotice) setNotice('Copied scrubbed debug log');
+            onClick={async () => {
+              const c = await copyText(dbgEntries.map((x) => JSON.stringify(x)).join('\n'));
+              if (setNotice) setNotice(c.ok ? 'Copied scrubbed debug log' : tr('Could not copy: {error}', { error: c.error }));
             }}
           >
             <Icon name="Copy" size={12} /> Copy Log
@@ -1897,9 +1897,12 @@ export function GiveFeedbackSection({ settings, provider, setNotice }) {
             type="button"
             className="btn-mini"
             onClick={async () => {
-              if (window.autobot && window.autobot.debugLogClear) await window.autobot.debugLogClear();
+              // Hunt 59 (r1): deleting the log asks first and reports a failed clear instead of "Cleared".
+              if (!window.autobot || !window.autobot.debugLogClear) return;
+              if (typeof window.confirm === 'function' && !window.confirm(tr('Delete the local debug log and its backups?'))) return;
+              const r = await window.autobot.debugLogClear().catch((e) => ({ ok: false, error: (e && e.message) || String(e) }));
               await loadDebugLog();
-              if (setNotice) setNotice('Cleared local debug log');
+              if (setNotice) setNotice(r && r.ok ? 'Cleared local debug log' : tr('Could not clear the debug log: {error}', { error: (r && r.error) || tr('no answer from Akron') }));
             }}
           >
             <Icon name="Trash" size={12} /> Clear
@@ -1925,6 +1928,7 @@ export function MediaStudioApiKeysSection({ focusKeyId = '', setNotice, onOpenBr
   const [drafts, setDrafts] = useState({});
   const [extraDrafts, setExtraDrafts] = useState({});
   const [savingId, setSavingId] = useState('');
+  const savingRef = useRef('');
   const [loading, setLoading] = useState(true);
   const inputRefs = React.useRef({});
   const cardRefs = React.useRef({});
@@ -1980,6 +1984,8 @@ export function MediaStudioApiKeysSection({ focusKeyId = '', setNotice, onOpenBr
       if (setNotice) setNotice(`Paste an API key for ${spec.label} first.`);
       return;
     }
+    if (savingRef.current) return; // Hunt 59 (r1, item 19): a second Enter while saving sends nothing
+    savingRef.current = spec.id;
     setSavingId(spec.id);
     try {
       const keys = {};
@@ -1991,14 +1997,22 @@ export function MediaStudioApiKeysSection({ focusKeyId = '', setNotice, onOpenBr
         setDrafts((prev) => ({ ...prev, [spec.id]: '' }));
         try { window.dispatchEvent(new CustomEvent('akron:media-keys-updated', { detail: res })); } catch (_) {}
         if (setNotice) setNotice(`Saved ${spec.envVar} — Image & Video Studio models unlocked!`);
+      } else if (setNotice) {
+        setNotice(tr('Could not save {name}: {error}', { name: spec.envVar, error: (res && res.error) || tr('no answer from Akron') }));
       }
+    } catch (e) {
+      if (setNotice) setNotice(tr('Could not save {name}: {error}', { name: spec.envVar, error: (e && e.message) || String(e) }));
     } finally {
+      savingRef.current = '';
       setSavingId('');
     }
   };
 
   const handleClear = async (spec) => {
     if (!window.autobot || typeof window.autobot.mediaKeysSave !== 'function') return;
+    if (savingRef.current) return;
+    if (typeof window.confirm === 'function' && !window.confirm(tr('Remove the saved {name} key? Models that need it stop working until you add it again.', { name: spec.envVar }))) return;
+    savingRef.current = spec.id;
     setSavingId(spec.id);
     try {
       const clearKeys = [spec.id];
@@ -2012,8 +2026,13 @@ export function MediaStudioApiKeysSection({ focusKeyId = '', setNotice, onOpenBr
         }
         try { window.dispatchEvent(new CustomEvent('akron:media-keys-updated', { detail: res })); } catch (_) {}
         if (setNotice) setNotice(`Removed saved ${spec.envVar} key.`);
+      } else if (setNotice) {
+        setNotice(tr('Could not remove {name}: {error}', { name: spec.envVar, error: (res && res.error) || tr('no answer from Akron') }));
       }
+    } catch (e) {
+      if (setNotice) setNotice(tr('Could not remove {name}: {error}', { name: spec.envVar, error: (e && e.message) || String(e) }));
     } finally {
+      savingRef.current = '';
       setSavingId('');
     }
   };
@@ -2072,7 +2091,7 @@ export function MediaStudioApiKeysSection({ focusKeyId = '', setNotice, onOpenBr
                   type="password"
                   value={drafts[spec.id] || ''}
                   onChange={(e) => setDrafts((prev) => ({ ...prev, [spec.id]: e.target.value }))}
-                  onKeyDown={(e) => { if (e.key === 'Enter') handleSave(spec); }}
+                  onKeyDown={(e) => { if (e.key === 'Enter' && !isComposingEvent(e)) handleSave(spec); }}
                   placeholder={spec.rawKeySet ? `Saved (${spec.keyHint}) — paste new key to replace…` : `Paste ${spec.envVar} (${spec.placeholder})`}
                   data-testid={`media-key-input-${spec.id}`}
                 />
@@ -2081,7 +2100,7 @@ export function MediaStudioApiKeysSection({ focusKeyId = '', setNotice, onOpenBr
                     type="text"
                     value={extraDrafts[extraId] || ''}
                     onChange={(e) => setExtraDrafts((prev) => ({ ...prev, [extraId]: e.target.value }))}
-                    onKeyDown={(e) => { if (e.key === 'Enter') handleSave(spec); }}
+                    onKeyDown={(e) => { if (e.key === 'Enter' && !isComposingEvent(e)) handleSave(spec); }}
                     placeholder={spec.extraField.placeholder || extraId}
                     data-testid={`media-key-extra-${extraId}`}
                   />

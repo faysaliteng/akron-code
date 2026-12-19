@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 
 export function ParadevIntegrationCard({ setNotice }) {
   const [status, setStatus] = useState(null);
@@ -10,6 +10,9 @@ export function ParadevIntegrationCard({ setNotice }) {
   const [workspaces, setWorkspaces] = useState(null);
   const [tasks, setTasks] = useState(null);
   const api = (typeof window !== 'undefined' && window.autobot) || {};
+  // Hunt 59: a status answer fills only the fields the user has not typed in, so the mount-time
+  // refresh no longer replaces an organisation id or URL that is being typed. Save clears the marks.
+  const touchedRef = useRef({ orgId: false, baseUrl: false });
 
   const refreshStatus = useCallback(async (probeNetwork = false) => {
     if (!api.paradevStatus) return null;
@@ -17,8 +20,8 @@ export function ParadevIntegrationCard({ setNotice }) {
       const r = await api.paradevStatus({ probeNetwork });
       if (r && r.ok) {
         setStatus(r);
-        if (r.organizationId) setOrgId(r.organizationId);
-        if (r.baseURL) setBaseUrl(r.baseURL);
+        if (r.organizationId && !touchedRef.current.orgId) setOrgId(r.organizationId);
+        if (r.baseURL && !touchedRef.current.baseUrl) setBaseUrl(r.baseURL);
       }
       return r;
     } catch (_) {
@@ -38,6 +41,11 @@ export function ParadevIntegrationCard({ setNotice }) {
         organizationId: orgId.trim(),
         baseURL: baseUrl.trim() || 'https://api.paradev.com',
       });
+      if (saved && saved.ok === false) {
+        setMsg(`❌ ${saved.error || 'Could not save the Paradev settings.'}`);
+        return;
+      }
+      touchedRef.current = { orgId: false, baseUrl: false };
       if (apiKey.trim()) setApiKey('');
       const st = await refreshStatus(true);
       if (st && st.network && st.network.reachable) {
@@ -50,6 +58,8 @@ export function ParadevIntegrationCard({ setNotice }) {
       } else {
         setMsg('Cleared Paradev API key.');
       }
+    } catch (e) {
+      setMsg(`❌ ${(e && e.message) || String(e)}`);
     } finally {
       setBusy('');
     }
@@ -67,6 +77,8 @@ export function ParadevIntegrationCard({ setNotice }) {
       } else {
         setMsg(`❌ ${(r && r.error) || 'Failed to register Paradev MCP'}`);
       }
+    } catch (e) {
+      setMsg(`❌ ${(e && e.message) || String(e)}`);
     } finally {
       setBusy('');
     }
@@ -82,6 +94,8 @@ export function ParadevIntegrationCard({ setNotice }) {
       if (!(wsRes && wsRes.ok) && !(tRes && tRes.ok)) {
         setMsg((wsRes && wsRes.error) || (tRes && tRes.error) || 'Could not load Paradev workspaces/tasks');
       }
+    } catch (e) {
+      setMsg(`❌ ${(e && e.message) || String(e)}`);
     } finally {
       setBusy('');
     }
@@ -127,7 +141,7 @@ export function ParadevIntegrationCard({ setNotice }) {
           <input
             value={orgId}
             placeholder="org UUID for cloud workspaces"
-            onChange={(e) => setOrgId(e.target.value)}
+            onChange={(e) => { touchedRef.current.orgId = true; setOrgId(e.target.value); }}
           />
         </label>
       </div>
@@ -137,7 +151,7 @@ export function ParadevIntegrationCard({ setNotice }) {
         <input
           value={baseUrl}
           placeholder="https://api.paradev.com"
-          onChange={(e) => setBaseUrl(e.target.value)}
+          onChange={(e) => { touchedRef.current.baseUrl = true; setBaseUrl(e.target.value); }}
         />
       </label>
 

@@ -1,10 +1,11 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { createLatestGate } from '../utils/r0-hunt59.js';
 import { Logo } from '../utils/appHelpers.jsx';
 import { LightSetupGate } from './LightSetup.jsx';
 
-// Sign-in gate: Akron Code needs an Akron account (akroncode.dev). New accounts get a
-// 30-day trial with every feature; after it the app keeps working as Free, or the account
-// buys Pro or Lifetime (docs/PLANS-V2.md). Only a suspended account is stopped here. The main process
+// Sign-in gate: Akron Code needs an Akron account (akroncode.dev). Akron Code is free, every
+// feature, for ever; Pro ($10/month or $96/year) only adds Akron's hosted decision maker. Only a
+// suspended or unverified account is stopped here. The main process
 // (electron/license.js) keeps the device token and a cached license so short
 // outages never lock anyone out.
 const api = () => (typeof window !== 'undefined' ? window.autobot : null) || {};
@@ -13,19 +14,30 @@ function openUrl(u) { try { (api().openExternal || window.open)(u); } catch (_) 
 
 export function LicenseGate({ children }) {
   const [st, setSt] = useState(null);
+  // Hunt 59: a status check that answers after a newer one, or after a sign-in finished, is dropped
+  // (a slow network refresh flipped the app back to "Check your Akron account" right after sign-in).
+  const gateRef = useRef(null);
+  if (!gateRef.current) gateRef.current = createLatestGate();
   const load = useCallback(async () => {
     const a = api();
+    const gate = gateRef.current;
+    const n = gate.next();
     if (!a.licenseStatus) { setSt({ allowed: true }); return; }
     const s0 = await a.licenseStatus().catch(() => ({ allowed: true }));
+    if (!gate.isLatest(n)) return;
     setSt(s0);
-    if (s0 && s0.gate && s0.email) { const s1 = await a.licenseRefresh().catch(() => null); if (s1) setSt(s1); }
+    if (s0 && s0.gate && s0.email) {
+      const s1 = await a.licenseRefresh().catch(() => null);
+      if (s1 && gate.isLatest(n)) setSt(s1);
+    }
   }, []);
+  const signedIn = useCallback((r) => { gateRef.current.bump(); setSt(r); }, []);
   useEffect(() => { load(); const t = setInterval(load, 6 * 3600 * 1000); return () => clearInterval(t); }, [load]);
   // Asked to check now (Remote Control's "Sign in" after the server dropped this computer).
   useEffect(() => { const f = () => load(); window.addEventListener('akron-license-check', f); return () => window.removeEventListener('akron-license-check', f); }, [load]);
   if (!st) return null;
   if (st.allowed) return <LightSetupGate>{children}</LightSetupGate>; // item 79d: light build only
-  return <SignInScreen st={st} onDone={setSt} />;
+  return <SignInScreen st={st} onDone={signedIn} />;
 }
 
 // Hunt 45: a signed-out app can still update itself (the fix for a sign-in problem may be the update). The main
@@ -159,7 +171,7 @@ function SignInScreen({ st, onDone }) {
         ) : (
           <>
             <h1>Sign in to Akron Code</h1>
-            <p className="muted">You stay signed in on this computer until you sign out. New here? <button type="button" className="license-link" onClick={() => openUrl(st.signupUrl)}>Create an account</button> — your first 30 days are free, no card needed.</p>
+            <p className="muted">You stay signed in on this computer until you sign out. New here? <button type="button" className="license-link" onClick={() => openUrl(st.signupUrl)}>Create an account</button> — Akron Code is free, no card needed.</p>
             {link && (
               <div className="license-link-box" role="status">
                 <p>Finish signing in with your browser, through your organisation's identity provider. Check that the browser shows this code:</p>

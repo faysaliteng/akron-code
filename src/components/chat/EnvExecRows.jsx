@@ -1,6 +1,7 @@
 import React from 'react';
 import { Icon } from '../Icon.jsx';
 import { containerChoices, wslChoices } from '../../utils/envSwitch.js';
+import { dirGlyph } from '../../utils/r1-hunt59.js';
 
 // The chat environment picker's Dev Containers and WSL rows (1.8.1). Each opens a flyout listing what
 // Settings › Environments set up (dev containers by project; WSL distros on Windows only). Picking one
@@ -55,7 +56,7 @@ export function EnvExecRows({ envState, openKind, onToggle, onPick, onOpenEnviro
           <span className="env-menu-row-title">{EXEC_ROW_TEXT.containers.title}</span>
           <span className="env-menu-row-sub">{containers.length ? EXEC_ROW_TEXT.containers.sub : EXEC_ROW_TEXT.containers.empty}</span>
         </div>
-        <span style={{ opacity: 0.65 }} aria-hidden="true">›</span>
+        <span style={{ opacity: 0.65 }} aria-hidden="true">{dirGlyph('next') /* hunt 59 (r1, item 18): mirrored in right-to-left */}</span>
       </button>
 
       {wslAvailable && (
@@ -71,7 +72,7 @@ export function EnvExecRows({ envState, openKind, onToggle, onPick, onOpenEnviro
             <span className="env-menu-row-title">{EXEC_ROW_TEXT.wsl.title}</span>
             <span className="env-menu-row-sub">{distros.length ? EXEC_ROW_TEXT.wsl.sub : EXEC_ROW_TEXT.wsl.empty}</span>
           </div>
-          <span style={{ opacity: 0.65 }} aria-hidden="true">›</span>
+          <span style={{ opacity: 0.65 }} aria-hidden="true">{dirGlyph('next') /* hunt 59 (r1, item 18): mirrored in right-to-left */}</span>
         </button>
       )}
 

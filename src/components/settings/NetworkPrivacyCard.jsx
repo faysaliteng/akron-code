@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import '../../styles/settings-wells.css'; // each group is a boxed sub-block (a carbon inset in Emerald Carbon)
 
 // Settings › Permissions & Privacy › Network & Privacy: every outbound connection
@@ -6,11 +6,30 @@ import '../../styles/settings-wells.css'; // each group is a boxed sub-block (a 
 // one and a Local-only master switch (electron/net-policy.js enforces them).
 export function NetworkPrivacyCard({ Icon }) {
   const [state, setState] = useState(null);
+  const [err, setErr] = useState('');
   const api = typeof window !== 'undefined' ? window.autobot : null;
-  const load = () => { if (api && api.netPolicyList) api.netPolicyList().then(setState).catch(() => {}); };
+  // Hunt 59: answers are numbered (two quick toggles could land out of order and show the older
+  // state), and a failed change says so and reloads the real state instead of failing silently.
+  const seqRef = useRef(0);
+  const load = () => {
+    const mine = ++seqRef.current;
+    if (api && api.netPolicyList) api.netPolicyList().then((s) => { if (mine === seqRef.current && s && typeof s === 'object') setState(s); }).catch(() => {});
+  };
   useEffect(load, []); // eslint-disable-line react-hooks/exhaustive-deps
   if (!state) return null;
-  const set = async (patch) => { if (api && api.netPolicySet) setState(await api.netPolicySet(patch)); };
+  const set = async (patch) => {
+    if (!api || !api.netPolicySet) return;
+    const mine = ++seqRef.current;
+    setErr('');
+    try {
+      const s = await api.netPolicySet(patch);
+      if (!s || s.ok === false || !Array.isArray(s.optional)) { setErr((s && s.error) || 'The change was not saved.'); load(); return; }
+      if (mine === seqRef.current) setState(s);
+    } catch (e) {
+      setErr((e && e.message) || String(e));
+      load();
+    }
+  };
   const groups = [];
   for (const c of state.optional) { if (!groups.includes(c.group)) groups.push(c.group); }
   return (
@@ -21,6 +40,7 @@ export function NetworkPrivacyCard({ Icon }) {
         <input type="checkbox" checked={!!state.localOnly} onChange={(e) => set({ localOnly: e.target.checked })} data-testid="net-local-only" />
         {' '}Local-only — turn off every optional connection (updates, model-list refresh, web search, link previews, keyless images, connector auto-connect, Remote Control, push alerts, crash and problem reports, settings sync, light-installer downloads)
       </label>
+      {err && <p className="muted" role="alert" style={{ margin: '6px 0 0' }}>{err}</p>}
       <div className="net-list" style={{ display: 'grid', gap: 10, marginTop: 10 }}>
         {groups.map((g) => (
           <div key={g} className="net-group">
@@ -39,7 +59,7 @@ export function NetworkPrivacyCard({ Icon }) {
         <div className="net-group">
           <div className="muted" style={{ fontSize: 11, letterSpacing: '0.06em', textTransform: 'uppercase', margin: '6px 0 4px' }}>Always / never</div>
           {state.always.map((c) => (
-            <div key={c.label} style={{ padding: '4px 0 4px 24px' }}>
+            <div key={c.label} style={{ paddingBlock: 4, paddingInlineStart: 24 }}>
               <b>{c.label}</b>
               <span className="muted" style={{ display: 'block', fontSize: 12 }}>{c.hosts.join(', ')} · {c.when} · sends: {c.sends}</span>
             </div>

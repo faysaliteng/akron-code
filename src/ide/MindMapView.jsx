@@ -1,9 +1,12 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { Transformer } from 'markmap-lib';
 import { Markmap } from 'markmap-view';
-import { isUpgradeText } from '../utils/plans.js';
+import DOMPurify from 'dompurify';
+import { safeMindmapTransform } from '../utils/r2-guards.js';
 
 const transformer = new Transformer();
+// Node text is file and model content (MINDMAP.md, folder names, todos): never let its HTML run.
+const sanitizeNode = (html) => DOMPurify.sanitize(String(html || ''), { USE_PROFILES: { html: true }, FORBID_TAGS: ['style', 'form', 'input', 'iframe', 'object', 'embed'] });
 
 const DARK_PALETTE = ['#10b981', '#34d399', '#38bdf8', '#a78bfa', '#f59e0b', '#f472b6'];
 const LIGHT_PALETTE = ['#059669', '#0d9488', '#0284c7', '#7c3aed', '#d97706', '#db2777'];
@@ -60,31 +63,38 @@ export function MindMapView({
   const [meta, setMeta] = useState({ exists: false, path: '' });
   const [collapsed, setCollapsed] = useState(false);
   const [loading, setLoading] = useState(false);
+  // Each load gets a number; an answer for an older folder or mode is dropped, so the previous
+  // project's map never shows under the new one (hunt 59).
+  const loadSeqRef = useRef(0);
+  useEffect(() => () => { loadSeqRef.current += 1; }, []);
 
   const loadFromWorkspace = useCallback(async (mode = sourceMode) => {
+    const mine = ++loadSeqRef.current;
+    const current = () => mine === loadSeqRef.current;
     if (propMarkdown) {
+      setLoading(false);
       setMarkdown(propMarkdown);
       return;
     }
+    setMeta({ exists: false, path: '' });
     if (!cwd || !window.autobot?.getMindmap) {
+      setLoading(false);
       setMarkdown('# Workspace\n## Waiting for workspace\n- Select or open a workspace folder to visualize it.');
       return;
     }
     setLoading(true);
     try {
       const r = await window.autobot.getMindmap(cwd, mode);
-      if (r && r.markdown) {
-        setMarkdown(r.markdown);
-        setMeta({ exists: !!r.exists, path: r.path || '' });
-      }
+      if (!current()) return;
+      setMarkdown(r && r.markdown ? r.markdown : '# Workspace\n- Empty');
+      setMeta({ exists: !!(r && r.exists), path: (r && r.path) || '' });
     } catch (e) {
-      // On Free the mind map is locked (Plans v2): draw the reason instead of a blank pane.
+      if (!current()) return;
+      // Draw the reason instead of a blank pane.
       const msg = String((e && e.message) || e || 'Could not build the mind map');
-      setMarkdown(isUpgradeText(msg)
-        ? `# Project mind map\n## ${msg}\n- Upgrade in your account: akroncode.dev → Billing\n- Project memory and the file explorer stay on Free`
-        : `# Project mind map\n## Could not build it\n- ${msg}`);
+      setMarkdown(`# Project mind map\n## Could not build it\n- ${msg}`);
     } finally {
-      setLoading(false);
+      if (current()) setLoading(false);
     }
   }, [cwd, propMarkdown, sourceMode]);
 
@@ -97,7 +107,7 @@ export function MindMapView({
     if (!svg) return undefined;
     const isLight = theme === 'light';
     const palette = isLight ? LIGHT_PALETTE : DARK_PALETTE;
-    const { root } = transformer.transform(markdown || '# Mind Map\n- Empty');
+    const { root } = safeMindmapTransform(transformer, markdown || '# Mind Map\n- Empty', sanitizeNode);
     rootDataRef.current = root;
 
     while (svg.firstChild) svg.removeChild(svg.firstChild);

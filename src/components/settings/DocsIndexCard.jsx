@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AddDocsDialog } from '../chat/AddDocsDialog.jsx';
+import { fmtDateTime } from '../../utils/intl.js';
 
 // Settings › Memory & Notebooks › Docs: the documentation sites indexed for @docs (electron/docs-index.js),
 // with their state, Re-index, Stop and Remove. While one is indexing the list refreshes every 1.5 s.
@@ -37,7 +38,7 @@ export function DocsIndexCard({ Icon, setNotice }) {
           <div style={{ minWidth: 0, flex: 1 }}>
             <div data-no-i18n=""><b>@docs:{s.name}</b> <span className="muted">· {s.url}</span></div>
             <div className="muted" style={{ fontSize: 12 }} data-no-i18n="">
-              {s.status}{s.pages ? ` · ${s.pages} pages · ${s.chunks} passages` : ''}{s.skipped ? ` · ${s.skipped} skipped` : ''}{s.indexedAt ? ` · ${new Date(s.indexedAt).toLocaleString()}` : ''}
+              {s.status}{s.pages ? ` · ${s.pages} pages · ${s.chunks} passages` : ''}{s.skipped ? ` · ${s.skipped} skipped` : ''}{s.indexedAt ? ` · ${fmtDateTime(s.indexedAt)}` : ''}
             </div>
             {s.error ? <div className="clone-err">{s.error}</div> : null}
           </div>

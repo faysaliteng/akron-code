@@ -24,7 +24,7 @@ export function VariableNode({ name, value, type, variablesReference, depth = 0,
     <div className="ide-dap-var">
       <div
         className={'ide-dap-var-row' + (expandable ? ' expandable' : '')}
-        style={{ paddingLeft: 6 + depth * 12 }}
+        style={{ paddingInlineStart: 6 + depth * 12 }}
         onClick={toggle}
         title={type ? `${name}: ${type}` : name}
         role={expandable ? 'button' : undefined}
@@ -40,8 +40,8 @@ export function VariableNode({ name, value, type, variablesReference, depth = 0,
       </div>
       {open && (
         <div>
-          {loading && <div className="ide-dap-var-note" style={{ paddingLeft: 18 + depth * 12 }}>Loading…</div>}
-          {error && <div className="ide-dap-var-note err" style={{ paddingLeft: 18 + depth * 12 }}>{error}</div>}
+          {loading && <div className="ide-dap-var-note" style={{ paddingInlineStart: 18 + depth * 12 }}>Loading…</div>}
+          {error && <div className="ide-dap-var-note err" style={{ paddingInlineStart: 18 + depth * 12 }}>{error}</div>}
           {(children || []).map((c, i) => (
             <VariableNode
               key={`${c.name}#${i}`}
@@ -53,7 +53,7 @@ export function VariableNode({ name, value, type, variablesReference, depth = 0,
               loadChildren={loadChildren}
             />
           ))}
-          {children && !children.length && !loading && !error && <div className="ide-dap-var-note" style={{ paddingLeft: 18 + depth * 12 }}>(empty)</div>}
+          {children && !children.length && !loading && !error && <div className="ide-dap-var-note" style={{ paddingInlineStart: 18 + depth * 12 }}>(empty)</div>}
         </div>
       )}
     </div>

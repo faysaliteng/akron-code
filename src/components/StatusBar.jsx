@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Icon } from './Icon.jsx';
 import { meterRows } from '../utils/statusBar.js';
+import { createLatestGate } from '../utils/r0-hunt59.js';
+import { tf } from '../i18n-dom.js';
 import { UsageSegment } from './statusbar/UsageSegment.jsx';
 import { KeepAwakeSegment, ResourcesSegment, PortsSegment, UpdatesSegment } from './statusbar/RightSegments.jsx';
 import { SegmentMenu } from './statusbar/SegmentMenu.jsx';
@@ -104,11 +106,18 @@ export function StatusBar({ running = 0, waiting = 0, refreshKey, onOpenUsage, o
   const projKey = projs.map((p) => p.cwd).join('\n');
   const [ports, setPorts] = useState({ groups: [], error: '' });
   const [stopping, setStopping] = useState(0);
+  // Hunt 59: a scan for the old project set that answers after a newer one is dropped (its "Stop"
+  // buttons would target pids from the stale list).
+  const portsGateRef = useRef(null);
+  if (!portsGateRef.current) portsGateRef.current = createLatestGate();
   const loadPorts = useCallback(async () => {
     if (!api || !api.statusPorts) return;
+    const gate = portsGateRef.current;
+    const n = gate.next();
     if (!projs.length) { setPorts({ groups: [], error: '' }); return; }
     try {
       const r = await api.statusPorts(projs);
+      if (!gate.isLatest(n)) return;
       setPorts({ groups: (r && r.groups) || [], error: r && !r.ok ? (r.error || 'Could not read the ports.') : '' });
     } catch (_) {}
   }, [api, projKey]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -207,12 +216,12 @@ export function StatusBar({ running = 0, waiting = 0, refreshKey, onOpenUsage, o
       <div className="sb-right">
         {waiting > 0 && (
           <button type="button" className="sb-item sb-waiting" onClick={onOpenWaiting} title="Agents waiting for your approval">
-            <Icon name="Notification" size={11} />{waiting} needs you
+            <Icon name="Notification" size={11} />{tf('{n} needs you', { n: waiting })}
           </button>
         )}
         {show('agents') && (
           <span className={'sb-item' + (running > 0 ? ' sb-running' : '')} title="Agents working now">
-            <span className={'sb-dot' + (running > 0 ? ' on' : '')} />{running > 0 ? `${running} working` : 'idle'}
+            <span className={'sb-dot' + (running > 0 ? ' on' : '')} />{running > 0 ? tf('{n} working', { n: running }) : 'idle'}
           </span>
         )}
         {show('keepAwake') && <KeepAwakeSegment mode={awakeMode} holding={holding} onChange={setAwake} />}

@@ -154,6 +154,7 @@ test("last week's copy of a subscription is hidden; a passed reset reads reset w
 
 test('meters: one per kind of window (the fullest), a compact line, names and lift times', async () => {
   const sb = await esm('src', 'utils', 'statusBar.js');
+  (await esm('src', 'utils', 'intl.js')).setAppLocale('en-GB'); // liftText writes times the way the UI's language does (hunt 59 r4, item 13); these lines expect en-GB
   const now = Date.parse('2026-12-04T10:00:00Z');
   const ag = pu.agyEntry(AGY, now);
   const groups = sb.windowGroups(ag.windows);

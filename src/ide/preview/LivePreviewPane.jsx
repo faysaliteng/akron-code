@@ -1,4 +1,7 @@
-import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { previewDragPct } from '../r3-previewLayout.js';
+import { tf } from '../../i18n-dom.js';
+import { pluralPick } from '../../utils/intl.js';
 import {
   PICK_PREFIX,
   NET_PREFIX,
@@ -14,6 +17,8 @@ import {
   elementOpenTag,
   prettySourcePath,
   buildPickerScript,
+  newPickNonce,
+  readPickMessage,
   PICKER_CLEANUP_SCRIPT,
   NET_FALLBACK_SCRIPT,
 } from './previewHelpers.js';
@@ -97,7 +102,14 @@ export function LivePreviewPane({ cwd, Icon, onSendToAgent, onOpenInBrowserPane,
   const inspectingRef = useRef(false);
   inspectingRef.current = inspecting;
   const dismissedRef = useRef(new Set());
-  const pickerScript = useMemo(() => buildPickerScript(), []);
+  // The current inspect session's nonce: only a pick message carrying it is the picker's own.
+  const pickNonceRef = useRef('');
+  const pickerScriptFor = () => {
+    if (!pickNonceRef.current) pickNonceRef.current = newPickNonce();
+    return buildPickerScript(pickNonceRef.current);
+  };
+  const pickerScriptForRef = useRef(pickerScriptFor);
+  pickerScriptForRef.current = pickerScriptFor;
 
   const notify = useCallback((m) => { if (setNotice) setNotice(m); }, [setNotice]);
 
@@ -122,6 +134,21 @@ export function LivePreviewPane({ cwd, Icon, onSendToAgent, onOpenInBrowserPane,
   }, [cwd]);
   const navigateRef = useRef(navigate);
   navigateRef.current = navigate;
+
+  // 0. Another workspace: the previous project's page, problems and pick do not belong to it, so
+  //    start over and let step 1 find this folder's dev server or saved URL.
+  const cwdSeen = useRef(cwd);
+  if (cwdSeen.current !== cwd) {
+    cwdSeen.current = cwd;
+    urlRef.current = '';
+  }
+  const firstCwdRun = useRef(true);
+  useEffect(() => {
+    if (firstCwdRun.current) { firstCwdRun.current = false; return; }
+    setUrl(''); setLaunch(''); setInput(''); setTitle(''); setLoadError(''); setProblems([]); setInputError('');
+    setPicked(null); setInspecting(false); setSuggestion(null); setPendingRemote(null);
+    pickNonceRef.current = '';
+  }, [cwd]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 1. First URL: a dev server already running for this folder, else the last
   //    URL used here; package.json only pre-fills the field (nothing runs yet).
@@ -178,9 +205,9 @@ export function LivePreviewPane({ cwd, Icon, onSendToAgent, onOpenInBrowserPane,
     });
   }, []);
 
-  const handlePick = useCallback((json) => {
-    let data = null;
-    try { data = JSON.parse(json); } catch (_) { return; }
+  // `data` is readPickMessage's answer: this session's nonce checked and the shape sanitized.
+  const handlePick = useCallback((data) => {
+    pickNonceRef.current = ''; // one pick (or cancel) per session; a replay of it is ignored
     setInspecting(false);
     if (!data || data.type !== 'pick') return;
     setPicked(data);
@@ -217,7 +244,11 @@ export function LivePreviewPane({ cwd, Icon, onSendToAgent, onOpenInBrowserPane,
       on('render-process-gone', () => { setLoading(false); setLoadError('The preview page crashed. Reload to try again.'); }),
       on('console-message', (e) => {
         const msg = String((e && e.message) || '');
-        if (msg.startsWith(PICK_PREFIX)) { handlePickRef.current(msg.slice(PICK_PREFIX.length)); return; }
+        if (msg.startsWith(PICK_PREFIX)) {
+          const data = readPickMessage(msg, pickNonceRef.current); // null: not this session's picker
+          if (data) handlePickRef.current(data);
+          return;
+        }
         if (msg.startsWith(NET_PREFIX)) {
           if (netModeRef.current === 'cdp') return;
           let d = null;
@@ -247,7 +278,7 @@ export function LivePreviewPane({ cwd, Icon, onSendToAgent, onOpenInBrowserPane,
           setNetMode(netModeRef.current);
         }
         if (netModeRef.current !== 'cdp') wv.executeJavaScript(NET_FALLBACK_SCRIPT).catch(() => {});
-        if (inspectingRef.current) wv.executeJavaScript(pickerScript).catch(() => setInspecting(false));
+        if (inspectingRef.current) wv.executeJavaScript(pickerScriptForRef.current()).catch(() => setInspecting(false));
       }),
     ];
     return () => {
@@ -259,7 +290,7 @@ export function LivePreviewPane({ cwd, Icon, onSendToAgent, onOpenInBrowserPane,
         window.autobot.ideLivePreviewNetWatch({ webContentsId: id, enable: false }).catch(() => {});
       }
     };
-  }, [hasWebview, pickerScript]);
+  }, [hasWebview]);
 
   const reload = () => {
     const wv = wvRef.current;
@@ -269,6 +300,7 @@ export function LivePreviewPane({ cwd, Icon, onSendToAgent, onOpenInBrowserPane,
   const stopInspect = useCallback(() => {
     const wv = wvRef.current;
     setInspecting(false);
+    pickNonceRef.current = '';
     if (wv && readyRef.current) wv.executeJavaScript(PICKER_CLEANUP_SCRIPT).catch(() => {});
   }, []);
 
@@ -277,9 +309,10 @@ export function LivePreviewPane({ cwd, Icon, onSendToAgent, onOpenInBrowserPane,
     if (inspecting) { stopInspect(); return; }
     if (!wv || !readyRef.current) { notify('Load a page in the Live Preview first.'); return; }
     setInspecting(true);
-    wv.executeJavaScript(pickerScript).catch((err) => {
+    pickNonceRef.current = newPickNonce();
+    wv.executeJavaScript(pickerScriptFor()).catch((err) => {
       setInspecting(false);
-      notify('Could not start the element picker: ' + ((err && err.message) || String(err)));
+      notify(tf('Could not start the element picker: {error}', { error: (err && err.message) || String(err) }));
     });
     try { wv.focus(); } catch (_) {}
   };
@@ -291,10 +324,11 @@ export function LivePreviewPane({ cwd, Icon, onSendToAgent, onOpenInBrowserPane,
     return () => window.removeEventListener('keydown', onKey);
   }, [inspecting, stopInspect]);
 
-  const send = (text, what) => {
+  // `sentNote` is the whole sentence shown after sending, so it translates as one string.
+  const send = (text, sentNote) => {
     if (!text || !onSendToAgent) return;
     onSendToAgent(text);
-    notify(`Sent ${what} to the agent.`);
+    notify(sentNote);
   };
   const copy = (text) => {
     try {
@@ -321,11 +355,13 @@ export function LivePreviewPane({ cwd, Icon, onSendToAgent, onOpenInBrowserPane,
     const area = paneRef.current && paneRef.current.parentElement;
     if (!area) return;
     const rect = area.getBoundingClientRect();
+    // In a right-to-left UI the pane sits at the left edge, so the drag measures from there.
+    let rtl = false;
+    try { rtl = window.getComputedStyle(area).direction === 'rtl'; } catch (_) {}
     setDragging(true);
     let last = widthPct;
     const move = (ev) => {
-      const pct = ((rect.right - ev.clientX) / rect.width) * 100;
-      last = Math.max(20, Math.min(80, Math.round(pct)));
+      last = previewDragPct(rect, ev.clientX, rtl);
       setWidthPct(last);
     };
     const up = () => {
@@ -437,7 +473,7 @@ export function LivePreviewPane({ cwd, Icon, onSendToAgent, onOpenInBrowserPane,
                   <button type="button" className="ide-mini-action" onClick={reload}>Retry</button>
                   {devHint && devHint.script && cwd && (
                     <button type="button" className="ide-mini-action accent" disabled={starting} onClick={startDevServer}>
-                      {starting ? 'Starting…' : `Start npm run ${devHint.script}`}
+                      {starting ? 'Starting…' : tf('Start npm run {script}', { script: devHint.script })}
                     </button>
                   )}
                 </div>
@@ -457,7 +493,7 @@ export function LivePreviewPane({ cwd, Icon, onSendToAgent, onOpenInBrowserPane,
                 )}
                 {cwd && devHint.script && (
                   <button type="button" className="ide-mini-action accent" disabled={starting} onClick={startDevServer}>
-                    {starting ? 'Starting…' : `Start npm run ${devHint.script}`}
+                    {starting ? 'Starting…' : tf('Start npm run {script}', { script: devHint.script })}
                   </button>
                 )}
                 <span className="lp-muted">{devHint.framework}{devHint.command ? ` · ${devHint.command}` : ''}</span>
@@ -492,10 +528,10 @@ export function LivePreviewPane({ cwd, Icon, onSendToAgent, onOpenInBrowserPane,
             onChange={(e) => setNote(e.target.value)}
             placeholder="What should the agent do with this element? (optional)"
             rows={2}
-            onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(formatElementForAgent(picked, note), 'the element'); } }}
+            onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(formatElementForAgent(picked, note), tf('Sent the element to the agent.')); } }}
           />
           <div className="lp-row">
-            <button type="button" className="ide-mini-action accent" onClick={() => send(formatElementForAgent(picked, note), 'the element')} disabled={!onSendToAgent}>
+            <button type="button" className="ide-mini-action accent" onClick={() => send(formatElementForAgent(picked, note), tf('Sent the element to the agent.'))} disabled={!onSendToAgent}>
               {I('Sparkles', 11)} Send to Agent
             </button>
             <button type="button" className="ide-mini-action" onClick={() => copy(formatElementForAgent(picked, note))}>{I('Copy', 11)} Copy</button>
@@ -510,7 +546,7 @@ export function LivePreviewPane({ cwd, Icon, onSendToAgent, onOpenInBrowserPane,
             <strong>Preview problems</strong>
             <span className="lp-muted">{errors} errors · {warnings} warnings{netMode === 'fallback' ? ' · basic network capture' : ''}</span>
             <span className="lp-spacer" />
-            <button type="button" className="ide-mini-action accent" disabled={!problems.length || !onSendToAgent} onClick={() => send(formatProblemsForAgent(problems, { url, title }), `${problems.length} problems`)}>
+            <button type="button" className="ide-mini-action accent" disabled={!problems.length || !onSendToAgent} onClick={() => send(formatProblemsForAgent(problems, { url, title }), tf(pluralPick(problems.length, { one: 'Sent {n} problem to the agent.', other: 'Sent {n} problems to the agent.' }), { n: problems.length }))}>
               {I('Sparkles', 11)} Send to Agent
             </button>
             <button type="button" className="ide-icon-btn" title="Clear" onClick={() => setProblems([])} disabled={!problems.length}>{I('Trash', 11)}</button>
@@ -525,7 +561,7 @@ export function LivePreviewPane({ cwd, Icon, onSendToAgent, onOpenInBrowserPane,
                   {p.kind === 'console' && p.source ? <em> {prettySourcePath(p.source)}{p.line ? ':' + p.line : ''}</em> : null}
                 </span>
                 {p.count > 1 && <span className="lp-count">×{p.count}</span>}
-                <button type="button" className="ide-icon-btn lp-send-one" title="Send this problem to the agent" onClick={() => send(formatProblemsForAgent([p], { url, title }), 'the problem')} disabled={!onSendToAgent}>
+                <button type="button" className="ide-icon-btn lp-send-one" title="Send this problem to the agent" onClick={() => send(formatProblemsForAgent([p], { url, title }), tf('Sent the problem to the agent.'))} disabled={!onSendToAgent}>
                   {I('Sparkles', 11)}
                 </button>
               </div>

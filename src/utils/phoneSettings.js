@@ -30,7 +30,9 @@ export function checkPhoneValue(entry, raw) {
       return { value: hit[0] };
     }
     case 'number': {
-      const n = typeof raw === 'number' ? raw : Number(raw);
+      // Only a number, or text that is one: Number('') / Number(null) are 0 and Number(true) is 1,
+      // which set a limit to its lowest value (0 = no limit) from a malformed message (hunt 59 r4, item 20).
+      const n = typeof raw === 'number' ? raw : (typeof raw === 'string' && raw.trim() ? Number(raw.trim()) : NaN);
       if (!Number.isFinite(n)) return { error: 'expected a number' };
       if (entry.min != null && n < entry.min) return { error: `the lowest is ${entry.min}` };
       if (entry.max != null && n > entry.max) return { error: `the highest is ${entry.max}` };

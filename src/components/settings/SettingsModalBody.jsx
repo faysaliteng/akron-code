@@ -40,7 +40,6 @@ import {
 import { LinkOpenRow } from './LinkOpenRow.jsx';
 import { StatusBarSegmentsCard } from '../statusbar/SegmentMenu.jsx'; // item 69
 import { WorktreeActions, SleepingWorktrees } from '../worktrees/WorktreeActions.jsx';
-import { openBilling } from '../../utils/plans.js';
 import { setVisibleInterval, clearVisibleInterval } from '../../utils/visibilityTimers.js';
 import { nextIndex } from '../../utils/a11y.js';
 import { SettingsSyncCard } from './SettingsSyncCard.jsx';
@@ -414,9 +413,9 @@ export function SettingsModalBody({
     if (id === 'mcp') return mcpServers.length > 0 ? `${mcpServers.length}` : '';
     if (id === 'memory') return memory.length > 0 ? `${memory.length}` : '';
     if (id === 'harness') return customTools.length ? `${customTools.length}` : '';
-    if (id === 'rea') return reaInfo && reaInfo.locked ? 'Pro' : reaInfo && reaInfo.connected ? `${reaInfo.toolCount}` : (reaInfo && reaInfo.available ? 'Ready' : '');
-    if (id === 'browser') return extStatus && extStatus.locked ? 'Pro' : extStatus && extStatus.extensionConnected ? 'Live' : extStatus && extStatus.shared ? 'Shared' : '8766';
-    if (id === 'server') return extStatus && extStatus.locked ? 'Off' : extStatus && extStatus.shared ? 'Shared' : '8766'; // Free: the gateway does not listen
+    if (id === 'rea') return reaInfo && reaInfo.connected ? `${reaInfo.toolCount}` : (reaInfo && reaInfo.available ? 'Ready' : '');
+    if (id === 'browser') return extStatus && extStatus.extensionConnected ? 'Live' : extStatus && extStatus.shared ? 'Shared' : '8766';
+    if (id === 'server') return extStatus && extStatus.shared ? 'Shared' : '8766';
     if (id === 'voice') return settings.voiceEngine === 'local' ? 'Whisper' : 'Auto';
     if (id === 'security') return permissions;
     if (id === 'appearance') return settings.theme || 'dark';
@@ -949,11 +948,9 @@ export function SettingsModalBody({
                   <h3><Icon name="Orbit" size={14} /> Built-In REA Engine (<code>morluto/rea</code>)</h3>
                   <div className="ext-card-status">
                     <div>
-                      <span className={'ext-dot' + (reaInfo && reaInfo.connected && !reaInfo.locked ? ' on' : '')} />
+                      <span className={'ext-dot' + (reaInfo && reaInfo.connected ? ' on' : '')} />
                       <b>
-                        {reaInfo && reaInfo.locked
-                          ? 'Part of Pro and Lifetime: REA does not start on Free'
-                          : reaInfo && reaInfo.connected
+                        {reaInfo && reaInfo.connected
                           ? `Connected (${reaInfo.toolCount} MCP tools active${reaInfo.version ? ' · v' + reaInfo.version : ''})`
                           : (reaInfo && reaInfo.available ? `Ready (${reaInfo.mode}${reaInfo.version ? ' · v' + reaInfo.version : ''})` : 'Node 22+ or rea-agents not found')}
                       </b>
@@ -963,12 +960,9 @@ export function SettingsModalBody({
                     </div>
                   </div>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 12 }}>
-                    {reaInfo && reaInfo.locked && (
-                      <button type="button" className="btn-mini primary" onClick={() => openBilling()}>Upgrade</button>
-                    )}
                     <button
                       type="button"
-                      className={'btn-mini' + (reaInfo && reaInfo.locked ? '' : ' primary')}
+                      className="btn-mini primary"
                       disabled={reaBusy}
                       onClick={async () => {
                         if (!window.autobot || !window.autobot.reaConnect) return;
@@ -1038,17 +1032,12 @@ export function SettingsModalBody({
                   <div className="ext-card-status">
                     <div>
                       <span className={'ext-dot' + (extStatus && extStatus.extensionConnected ? ' on' : '')} />
-                      <b>{extStatus && extStatus.locked ? 'Part of Pro and Lifetime: the Browser Bot does not run on Free' : (extStatus && extStatus.extensionConnected ? `Connected (v${extStatus.extensionVersion || '1.6.7'})` : extStatus && extStatus.shared ? `Port ${extStatus.port || 8766} is shared with another Akron Code window` : extStatus && extStatus.running === false ? 'The bridge is not running (account menu → Diagnose & repair restarts it)' : 'Listening for extension on ws://127.0.0.1:8766')}</b>
+                      <b>{(extStatus && extStatus.extensionConnected ? `Connected (v${extStatus.extensionVersion || '1.6.7'})` : extStatus && extStatus.shared ? `Port ${extStatus.port || 8766} is shared with another Akron Code window` : extStatus && extStatus.running === false ? 'The bridge is not running (account menu → Diagnose & repair restarts it)' : 'Listening for extension on ws://127.0.0.1:8766')}</b>
                       <p className="muted" style={{ margin: '4px 0 0' }}>
-                        {extStatus && extStatus.locked
-                          ? 'Upgrade to Pro or Lifetime to install the Browser Bot and share your models with it.'
-                          : <>All models configured in Akron Code Desktop are shared automatically at <code>http://127.0.0.1:8766/v1</code> — zero separate API keys required.</>}
+                        All models configured in Akron Code Desktop are shared automatically at <code>http://127.0.0.1:8766/v1</code> — zero separate API keys required.
                       </p>
                     </div>
                     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                      {extStatus && extStatus.locked && (
-                        <button type="button" className="btn-mini primary" onClick={() => openBilling()}>Upgrade</button>
-                      )}
                       <button type="button" className="btn-mini" onClick={refreshExtStatus}><Icon name="Refresh" size={12} /> Refresh</button>
                       <button type="button" className="btn-mini" onClick={() => window.autobot.extBridgeOpenFolder && window.autobot.extBridgeOpenFolder()}>
                         <Icon name="Folder" size={12} /> Open Standalone Extension Folder
@@ -1403,7 +1392,7 @@ export function SettingsModalBody({
                   <div className="oc-row">
                     <div className="oc-row-meta">
                       <div className="oc-row-title">Local Gateway API (Zero-Key Extension Bridge)</div>
-                      <div className="oc-row-sub"><code>{(serverMeta && serverMeta.url) || 'http://127.0.0.1:8766'}</code> · {!serverMeta ? 'Checking…' : serverMeta.locked ? 'Off on Free (part of Pro and Lifetime)' : serverMeta.shared ? 'Shared with another Akron Code window' : serverMeta.extensionConnected ? 'Akron Browser Bot connected' : serverMeta.running ? 'Ready for connections' : 'Not running'}</div>
+                      <div className="oc-row-sub"><code>{(serverMeta && serverMeta.url) || 'http://127.0.0.1:8766'}</code> · {!serverMeta ? 'Checking…' : serverMeta.shared ? 'Shared with another Akron Code window' : serverMeta.extensionConnected ? 'Akron Browser Bot connected' : serverMeta.running ? 'Ready for connections' : 'Not running'}</div>
                     </div>
                     <div className="oc-row-ctrl">
                       <button type="button" className="btn-mini" onClick={() => { navigator.clipboard?.writeText((serverMeta && serverMeta.url) || 'http://127.0.0.1:8766'); setError('✅ Copied server URL'); }}>Copy URL</button>
@@ -1413,7 +1402,7 @@ export function SettingsModalBody({
                   <div className="oc-row">
                     <div className="oc-row-meta">
                       <div className="oc-row-title">WebSocket Control Channel</div>
-                      <div className="oc-row-sub"><code>{(serverMeta && serverMeta.wsUrl) || 'ws://127.0.0.1:8766'}</code> · {!serverMeta ? 'Checking…' : serverMeta.locked ? 'Off on Free' : serverMeta.shared ? 'Shared with another Akron Code window' : `${serverMeta.connectedClients || 0} client(s)`}</div>
+                      <div className="oc-row-sub"><code>{(serverMeta && serverMeta.wsUrl) || 'ws://127.0.0.1:8766'}</code> · {!serverMeta ? 'Checking…' : serverMeta.shared ? 'Shared with another Akron Code window' : `${serverMeta.connectedClients || 0} client(s)`}</div>
                     </div>
                   </div>
                   <div className="oc-row">
@@ -1484,7 +1473,7 @@ export function SettingsModalBody({
             )}
 
             {section === 'migrate' && (
-              <MigrationWizard cwd={cwd} setNotice={setNotice} settings={settings} setSettings={setSettings} />
+              <MigrationWizard cwd={cwd} setNotice={setNotice} settings={settings} setSettings={setSettings} convs={convs} />
             )}
 
             {section === 'about' && (

@@ -10,6 +10,11 @@ import {
   conflictKindLabel,
 } from './merge-core.mjs';
 import './scm.css';
+import { tf } from '../../i18n-dom.js';
+import { pluralPick } from '../../utils/intl.js';
+
+/** "1 conflict left" / "3 conflicts left", in the UI's language with its own plural forms. */
+const conflictsLeft = (n) => tf(pluralPick(n, { one: '{n} conflict left', other: '{n} conflicts left' }), { n });
 
 function lineDecos(range, cls, gutter) {
   if (!range) return [];
@@ -47,6 +52,12 @@ export function MergeEditor({ cwd, view, theme, typography, onClose, onOpenFile,
   const [conflicts, setConflicts] = useState([]);
   const [active, setActive] = useState(0);
   const [busy, setBusy] = useState('');
+  // Read when the editors are built; later theme and font changes restyle them in place, so the
+  // Result model (and the user's unsaved resolutions in it) is never rebuilt for them.
+  const themeRef = useRef(theme);
+  themeRef.current = theme;
+  const typographyRef = useRef(typography);
+  typographyRef.current = typography;
 
   const load = useCallback(async () => {
     if (!window.autobot?.ideScmMergeSides) { setError('Merge editor is not available in this build.'); return; }
@@ -64,7 +75,7 @@ export function MergeEditor({ cwd, view, theme, typography, onClose, onOpenFile,
     if (!textMerge || !oursHost.current || !theirsHost.current || !resultHost.current) return undefined;
     ensureMonaco();
     const lang = sides.language || 'plaintext';
-    const common = { inlineSuggest: { enabled: false }, quickSuggestions: false, theme: resolveMonacoTheme(theme), automaticLayout: true, minimap: { enabled: false }, wordWrap: 'off', scrollBeyondLastLine: false, ...editorFontOptions(typography) };
+    const common = { inlineSuggest: { enabled: false }, quickSuggestions: false, theme: resolveMonacoTheme(themeRef.current), automaticLayout: true, minimap: { enabled: false }, wordWrap: 'off', scrollBeyondLastLine: false, ...editorFontOptions(typographyRef.current) };
     const mOurs = monaco.editor.createModel(sides.ours || '', lang);
     const mTheirs = monaco.editor.createModel(sides.theirs || '', lang);
     const mResult = monaco.editor.createModel(sides.result || '', lang);
@@ -88,7 +99,19 @@ export function MergeEditor({ cwd, view, theme, typography, onClose, onOpenFile,
       eds.current = {};
       decoIds.current = [];
     };
-  }, [sides, theme, textMerge]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [sides, textMerge]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Theme: Monaco themes are global, so this restyles all three editors without touching the models.
+  useEffect(() => {
+    if (!eds.current.result) return;
+    try { monaco.editor.setTheme(resolveMonacoTheme(theme)); } catch (_) {}
+  }, [theme]);
+
+  // Font changes apply to the open editors at once, again without rebuilding them.
+  useEffect(() => {
+    const opts = editorFontOptions(typography);
+    for (const ed of Object.values(eds.current)) { try { ed.updateOptions(opts); } catch (_) {} }
+  }, [typography]);
 
   const model = () => eds.current.result && eds.current.result.getModel();
 
@@ -128,7 +151,7 @@ export function MergeEditor({ cwd, view, theme, typography, onClose, onOpenFile,
     const prompt = buildAgentConflictPrompt({ relPath: (sides && sides.relPath) || view.relPath || view.path, text, index: c ? c.index : null });
     if (onSendToAgent) {
       onSendToAgent(prompt);
-      onNotify && onNotify('Sent the conflict to the agent. Press Reload here when it has edited the file.');
+      onNotify && onNotify(tf('Sent the conflict to the agent. Press Reload here when it has edited the file.'));
     }
   };
 
@@ -136,13 +159,13 @@ export function MergeEditor({ cwd, view, theme, typography, onClose, onOpenFile,
     const m = model();
     const content = opts.action ? undefined : (m ? m.getValue() : undefined);
     if (content != null && parseConflicts(content).conflicts.length) {
-      if (!window.confirm('This file still has conflict markers. Mark it as resolved anyway?')) return;
+      if (!window.confirm(tf('This file still has conflict markers. Mark it as resolved anyway?'))) return;
     }
     setBusy('resolve');
     try {
       const r = await window.autobot.ideScmMarkResolved({ cwd, path: view.path, content, action: opts.action });
       if (r && r.ok) {
-        onNotify && onNotify(`✅ Resolved ${r.relPath}${r.remaining ? ` · ${r.remaining} conflict${r.remaining === 1 ? '' : 's'} left` : ' · all conflicts resolved, ready to commit'}`);
+        onNotify && onNotify('✅ ' + tf('Resolved {file}', { file: r.relPath }) + ' · ' + (r.remaining ? conflictsLeft(r.remaining) : tf('all conflicts resolved, ready to commit')));
         onRefreshGit && onRefreshGit();
         onClose && onClose();
       } else onNotify && onNotify('❌ ' + ((r && r.error) || 'Could not mark as resolved'));
@@ -155,7 +178,7 @@ export function MergeEditor({ cwd, view, theme, typography, onClose, onOpenFile,
     <div className="scm-view">
       <div className="scm-head">
         <span className="scm-title" title={rel}>Merging {rel}</span>
-        <span className="scm-sub">{sides ? conflictKindLabel(sides.status) : ''}{textMerge ? ` · ${left ? `${left} conflict${left === 1 ? '' : 's'} left` : 'no conflicts left'}` : ''}</span>
+        <span className="scm-sub">{sides ? conflictKindLabel(sides.status) : ''}{textMerge ? ' · ' + (left ? conflictsLeft(left) : tf('no conflicts left')) : ''}</span>
         <span className="scm-spacer" />
         {textMerge && left > 0 && (
           <>

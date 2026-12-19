@@ -1368,11 +1368,11 @@ app.whenReady().then(() => {
       return extras;
     };
     extbridge.start({ getProvider: getHydratedProvider, getOrchestrator: getHydratedOrch, getExtraProviders }).then((r) => {
-      if (!r || (!r.ok && !r.locked)) console.error('akron-browser-bot bridge unavailable:', (r && r.error) || 'unknown');
+      if (!r || !r.ok) console.error('akron-browser-bot bridge unavailable:', (r && r.error) || 'unknown');
     }).catch(() => {});
     if (process.env.AKRON_COLD_BOOT_CHECK !== '1') {
       const tExt = setImmediate(() => {
-        try { if (!extbridge.browserBotLocked()) require('./browser-ext-installer').installExternalExtension(); } catch (_) {}
+        try { require('./browser-ext-installer').installExternalExtension(); } catch (_) {}
       });
       if (tExt && typeof tExt.unref === 'function') tExt.unref();
     }

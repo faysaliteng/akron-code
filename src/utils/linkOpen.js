@@ -4,6 +4,7 @@
 // (Ctrl-click on Windows and Linux) always does the other one.
 
 import { platformKeys } from '../ide/shortcuts.js';
+import { isComposingEvent } from './imeGuard.js';
 
 const KEY = 'autobot:linkOpen';
 
@@ -39,11 +40,38 @@ export function askLinkPreference() {
           <span><b>Open in Akron</b><small>Opens beside the chat. The agent can see and act on the page.</small></span></label>
         <label class="link-choice-opt"><input type="radio" name="link-open" value="browser">
           <span><b>Open in your browser</b><small>Opens outside the app, in your default browser.</small></span></label>
-        <p class="link-choice-hint">${platformKeys('⌘-click')} a link to open it the other way.</p>
+        <p class="link-choice-hint"><kbd>${platformKeys('⌘-click')}</kbd> a link to open it the other way.</p>
         <div class="link-choice-actions"><button type="button" data-act="cancel">Cancel</button><button type="button" data-act="done" class="primary">Done</button></div>
       </div>`;
-    const close = (v) => { back.remove(); document.removeEventListener('keydown', onKey, true); resolve(v); };
-    const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); close(''); } else if (e.key === 'Enter') { e.preventDefault(); done(); } };
+    // Hunt 59 r4, item 5: Enter on a focused button is that button (Cancel cancels), not Done; an
+    // IME's Enter picks a candidate; Tab stays inside the dialog; focus goes back where it was.
+    const opener = document.activeElement;
+    const close = (v) => {
+      back.remove();
+      document.removeEventListener('keydown', onKey, true);
+      try { if (opener && typeof opener.focus === 'function' && opener.isConnected !== false) opener.focus(); } catch (_) {}
+      resolve(v);
+    };
+    const focusables = () => [...back.querySelectorAll('input[name="link-open"]:checked, button')];
+    const onKey = (e) => {
+      if (isComposingEvent(e)) return;
+      if (e.key === 'Escape') { e.preventDefault(); close(''); return; }
+      if (e.key === 'Tab') {
+        const f = focusables();
+        if (!f.length) return;
+        const i = f.indexOf(document.activeElement);
+        const next = e.shiftKey ? (i <= 0 ? f.length - 1 : i - 1) : (i < 0 || i >= f.length - 1 ? 0 : i + 1);
+        e.preventDefault();
+        f[next].focus();
+        return;
+      }
+      if (e.key === 'Enter') {
+        const t = e.target;
+        if (t && t.tagName === 'BUTTON' && back.contains(t)) return; // the button's own click runs
+        e.preventDefault();
+        if (t && back.contains(t)) done(); // Enter from outside the dialog commits nothing
+      }
+    };
     const done = () => { const v = (back.querySelector('input[name="link-open"]:checked') || {}).value || 'app'; setLinkPreference(v); close(v); };
     back.addEventListener('click', (e) => {
       if (e.target === back) return close('');

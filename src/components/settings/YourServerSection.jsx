@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { PROFILE_OPTIONS, permissionSpec, taskStatusLabel, isTaskActive, shortDuration, looksLikePairing } from '../../utils/yourServer.js';
 import '../../styles/your-server.css';
+import { thisDeviceName } from '../../utils/r2-guards.js';
 import { EmptyState, ErrorState, LoadingState } from '../common/States.jsx';
 
 // Roadmap Phase 7: "Your server" (it replaces the old "Akron Cloud Runner" placeholder). Pair with
@@ -57,11 +58,11 @@ export function YourServerSection({ setNotice }) {
     if (!s) return;
     setSt(s);
     if (s && s.paired && s.online) {
-      const t = await a.cloudListTasks();
-      if (t && t.ok) setTasks(t.tasks || []);
+      // Hunt 59: a failed list read no longer throws into run(), which showed it as the error of an action
+      // that had worked.
+      try { const t = await a.cloudListTasks(); if (t && t.ok) setTasks(t.tasks || []); } catch (_) {}
       if (s.sync && s.sync.enabled) {
-        const d = await a.cloudListSyncDevices();
-        if (d && d.ok) setDevices(d.devices || []);
+        try { const d = await a.cloudListSyncDevices(); if (d && d.ok) setDevices(d.devices || []); } catch (_) {}
       }
     }
   }, [a]);
@@ -81,7 +82,7 @@ export function YourServerSection({ setNotice }) {
       const r = await fn();
       if (r && r.ok === false) setMsg(r.error || 'That did not work.');
       else if (ok) setMsg(typeof ok === 'function' ? ok(r) : ok);
-      await refresh();
+      try { await refresh(); } catch (_) {}
       return r;
     } catch (e) {
       setMsg(String((e && e.message) || e));
@@ -152,7 +153,7 @@ export function YourServerSection({ setNotice }) {
           </div>
 
           <h4>Keys on the server</h4>
-          <p className="muted">Keys are sealed to the server key above, so only your server can open them, and are stored encrypted there. Subscriptions (Claude, ChatGPT, Gemini sign-ins) stay on this Mac; only API keys can be sent.</p>
+          <p className="muted">Keys are sealed to the server key above, so only your server can open them, and are stored encrypted there. Subscriptions (Claude, ChatGPT, Gemini sign-ins) stay on this computer; only API keys can be sent.</p>
           {(st.keys || []).length > 0 && (
             <div className="env-prof-list">
               {st.keys.map((k) => (
@@ -169,7 +170,7 @@ export function YourServerSection({ setNotice }) {
             </div>
           )}
           {!sendable ? (
-            <button type="button" className="btn-mini" disabled={!st.online || !!busy} onClick={async () => setSendable(await a.cloudListSendable())}>Send keys…</button>
+            <button type="button" className="btn-mini" disabled={!st.online || !!busy} onClick={async () => { try { const r = await a.cloudListSendable(); if (r && r.ok === false) setMsg(r.error || 'Could not list the keys.'); else setSendable(r); } catch (e) { setMsg(String((e && e.message) || e)); } }}>Send keys…</button>
           ) : (
             <div className="your-server-pick">
               {(sendable.keys || []).length === 0 && <p className="muted">No API-key provider is set up in this app yet.</p>}
@@ -196,7 +197,7 @@ export function YourServerSection({ setNotice }) {
           )}
 
           <h4>Automations on the server</h4>
-          <p className="muted">Pushed automations run on the server while this Mac is off or asleep. While the app is open the Mac runs them; each time slot runs only once.</p>
+          <p className="muted">Pushed automations run on the server while this computer is off or asleep. While the app is open this computer runs them; each time slot runs only once.</p>
           {autos.length === 0 ? <p className="muted">No automations yet.</p> : (
             <div className="your-server-pick">
               {autos.map((t) => {
@@ -242,10 +243,10 @@ export function YourServerSection({ setNotice }) {
           )}
 
           <h4>Encrypted chat sync</h4>
-          <p className="muted">Off by default. When on, your chats sync between this Mac, your server and your other devices through an append-only log. Each device has its own key and the server only stores encrypted data it cannot read.</p>
+          <p className="muted">Off by default. When on, your chats sync between this computer, your server and your other devices through an append-only log. Each device has its own key and the server only stores encrypted data it cannot read.</p>
           <label className="your-server-check">
             <input type="checkbox" checked={!!(st.sync && st.sync.enabled)} disabled={!st.online || !!busy} onChange={(e) => (e.target.checked
-              ? run('sync', () => a.cloudEnableSync({ deviceName: 'Mac' }), 'Chat sync is on.')
+              ? run('sync', () => a.cloudEnableSync({ deviceName: thisDeviceName() }), 'Chat sync is on.')
               : run('sync', () => a.cloudDisableSync({ forget: false }), 'Chat sync is off.'))} />
             <span>Sync my chats, end-to-end encrypted</span>
           </label>
@@ -260,7 +261,7 @@ export function YourServerSection({ setNotice }) {
                   {devices.filter((d) => !d.revoked).map((d) => (
                     <div key={d.id} className="env-prof-row">
                       <div className="env-prof-meta">
-                        <span className="env-prof-title">{d.name}{st.sync.deviceId === d.id ? ' (this Mac)' : ''}</span>
+                        <span className="env-prof-title">{d.name}{st.sync.deviceId === d.id ? ' (this computer)' : ''}</span>
                         <span className="env-prof-sub"><code>{String(d.fingerprint || '').slice(0, 19)}</code></span>
                       </div>
                       <div className="env-prof-actions">
@@ -297,7 +298,7 @@ export function YourServerSection({ setNotice }) {
             <details className="your-server-join">
               <summary>Join sync from another device</summary>
               <div className="row-actions">
-                <button type="button" className="btn-mini" disabled={!!busy} onClick={async () => { const r = await a.cloudPrepareJoin(); if (r && r.ok) setJoinKey(r.publicKey); }}>Show this Mac's sync key</button>
+                <button type="button" className="btn-mini" disabled={!!busy} onClick={async () => { try { const r = await a.cloudPrepareJoin(); if (r && r.ok) setJoinKey(r.publicKey); else setMsg((r && r.error) || 'Could not make the sync key.'); } catch (e) { setMsg(String((e && e.message) || e)); } }}>Show this computer's sync key</button>
               </div>
               {joinKey && <code className="your-server-fp-code">{joinKey}</code>}
               <div className="row">

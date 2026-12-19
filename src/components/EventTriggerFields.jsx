@@ -5,6 +5,8 @@
 //    or failed CI and runs the automation when one appears (no public address needed).
 import React, { useEffect, useState } from 'react';
 import { Icon } from './Icon.jsx';
+import { fmtTime } from '../utils/intl.js';
+import { slackSaveAccepted } from '../utils/r0-hunt59.js';
 
 export const REPO_EVENT_KINDS = [
   { id: 'issue_opened', label: 'New issue' },
@@ -93,8 +95,9 @@ export function SlackReplyFields({ tr, onChange }) {
     setBusy(true); setMsg(''); setErr('');
     try {
       const r = await api.slackConfigSet({ botToken: token.trim(), signingSecret: secret.trim() });
+      // An error reply carries no token: loading it first emptied both fields (hunt 59). Keep what was typed.
+      if (!slackSaveAccepted(r)) { setErr((r && r.error) || 'Could not save.'); return; }
       load(r);
-      if (r.ok === false) { setErr(r.error || 'Could not save.'); return; }
       if (r.hasToken && api.slackTest) {
         const t = await api.slackTest();
         if (t.ok) setMsg(`Connected to ${t.team || 'Slack'} as @${t.user || 'bot'}.`);
@@ -154,7 +157,7 @@ export function GithubEventFields({ tr, status, onChange }) {
       </div>
       <span className="muted evt-note">
         Checks this automation’s project on GitHub or GitLab with your signed-in Git account. Only events after you save count.
-        {status && status.checkedAt ? ` Last checked ${new Date(status.checkedAt).toLocaleTimeString()}.` : ''}
+        {status && status.checkedAt ? <> <span>Last checked</span> {fmtTime(status.checkedAt, { hour: '2-digit', minute: '2-digit', second: '2-digit' })}.</> : ''}
       </span>
       {status && status.error ? <span className="evt-err">{status.error}</span> : null}
     </div>

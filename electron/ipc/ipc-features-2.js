@@ -821,7 +821,6 @@ ipcMain.handle('autobot:worktreeRemove', async (e, cwd, targetDir, opts) => {
 ipcMain.handle('autobot:serverInfo', async () => {
   const st = (await require('../extbridge').status()) || {}; // status() is async
   return {
-    locked: !!st.locked,
     running: !!st.running,
     shared: !!st.shared,
     port: st.port || 8766,
@@ -1494,7 +1493,7 @@ ipcMain.handle('autobot:orchestratorAutoPick', async (e, payload = {}) => {
     };
     // Item 46p: ranking uses a key of the user's own when there is one: the Auto-Switch Brain's source
     // (DeepSeek, OpenRouter Free, FreeLLMAPI or a connected model), else a DeepSeek key saved earlier.
-    // With none, akroncode.dev ranks (Pro only); a trial, Free or Lifetime account gets the built-in ranking.
+    // With none, akroncode.dev ranks (Pro only); any other account gets the built-in ranking.
     const tr = require('../task-router');
     const own = rankingAsk(tr, orch);
     const ask = own ? own.ask : null;
@@ -1868,10 +1867,14 @@ ipcMain.handle('autobot:orchPaidProviderSave', async (e, payload = {}) => {
   try {
     const orchRouter = require('../orch-router');
     const idRaw = String(payload.id || '').trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-|-$/g, '');
-    const id = idRaw || ('custom-' + Date.now().toString(36));
-    const preset = orchRouter.ORCH_PAID_API_PRESETS.find((p) => p.id === id);
     const settings = store.getSettings ? (store.getSettings() || {}) : {};
     const savedList = Array.isArray(settings.orchPaidProviders) ? settings.orchPaidProviders.slice() : [];
+    // A NEW custom provider (payload.custom) never takes a built-in preset's id or a saved one's: it
+    // would have replaced that provider's address and key. The clash is renamed, and savedId says how.
+    const id = payload.custom === true
+      ? orchRouter.customPaidProviderId(idRaw, savedList.map((p) => p && p.id))
+      : (idRaw || ('custom-' + Date.now().toString(36)));
+    const preset = orchRouter.ORCH_PAID_API_PRESETS.find((p) => p.id === id);
     const existingIdx = savedList.findIndex((p) => p && p.id === id);
     const existing = existingIdx >= 0 ? savedList[existingIdx] : null;
 

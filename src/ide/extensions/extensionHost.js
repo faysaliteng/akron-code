@@ -42,9 +42,20 @@ export function setPreferredIdeTheme(id, appTheme = 'dark') {
   emit();
 }
 
+/**
+ * Show a color theme in the editor without choosing it (hovering the Color Theme list): nothing is
+ * saved and no listener runs, so leaving the list restores the chosen one with applyPreferredTheme.
+ */
+export function previewIdeTheme(id, appTheme = 'dark') {
+  return applyIdeTheme(id, appTheme);
+}
+
 export function applyPreferredTheme(appTheme = 'dark') {
+  return applyIdeTheme(getPreferredIdeTheme(), appTheme);
+}
+
+function applyIdeTheme(id, appTheme) {
   ensureMonaco();
-  const id = getPreferredIdeTheme();
   const known = state.themes.some((t) => monacoThemeName(t.id) === monacoThemeName(id));
   if (id && known) { monaco.editor.setTheme(monacoThemeName(id)); return true; }
   monaco.editor.setTheme(appTheme === 'light' ? 'akron-light' : 'akron-dark');
@@ -200,12 +211,16 @@ function clearFonts() {
   icons.fontFaces = [];
 }
 
+// Each icon-theme load takes a number; an answer for an older pick is dropped when a newer one is out.
+let iconLoadGen = 0;
 async function loadIconTheme(id) {
   const a = window.autobot;
+  const gen = ++iconLoadGen;
   icons.images = new Map(); icons.pending = new Set(); clearFonts();
   icons.id = ''; icons.theme = null;
   if (id && a && a.ideExtIconTheme && state.iconThemes.some((t) => t.id === id)) {
     const r = await a.ideExtIconTheme(id);
+    if (gen !== iconLoadGen) return; // a newer pick (or reload) has taken over: its fonts and icons win
     if (r && r.ok && r.theme) {
       icons.id = id; icons.theme = r.theme;
       for (const f of r.theme.fonts || []) {
@@ -352,8 +367,18 @@ async function runCode(code, notify, errors) {
   }
 }
 
+// Loads run one after another: an overlapping reload would dispose the first one's registrations
+// while it is still adding to them, and both would register their providers (double completions).
+let extLoadChain = Promise.resolve();
+
 /** Load (or reload) all enabled extensions. Returns a short summary. */
-export async function loadIdeExtensions({ appTheme = 'dark', notify = () => {} } = {}) {
+export function loadIdeExtensions(opts) {
+  const run = extLoadChain.then(() => loadIdeExtensionsNow(opts));
+  extLoadChain = run.catch(() => {});
+  return run;
+}
+
+async function loadIdeExtensionsNow({ appTheme = 'dark', notify = () => {} } = {}) {
   ensureMonaco();
   for (const c of cleanups) { try { c(); } catch (_) {} }
   for (const d of disposables) { try { d.dispose(); } catch (_) {} }

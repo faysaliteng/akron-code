@@ -1,4 +1,6 @@
 import React from 'react';
+import { tf } from '../../i18n-dom.js';
+import { pluralPick } from '../../utils/intl.js';
 
 // Compact results bar for the active test file: counts, Run file, and 1-click "Fix Failing Test".
 export function TestGutterBar({ gutter, Icon }) {
@@ -15,7 +17,7 @@ export function TestGutterBar({ gutter, Icon }) {
           {summary.skipped ? <span className="muted">– {summary.skipped}</span> : null}
         </>
       ) : (
-        <span className="muted">{count} test{count === 1 ? '' : 's'}</span>
+        <span className="muted">{tf(pluralPick(count, { one: '{n} test', other: '{n} tests' }), { n: count })}</span>
       )}
       <button type="button" className="ide-mini-action" disabled={running} onClick={gutter.runFile} title="Run every test in this file">
         {running ? 'Running…' : 'Run file'}

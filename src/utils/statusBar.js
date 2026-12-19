@@ -1,5 +1,6 @@
 // Item 50: the status bar along the bottom of the window (Orca-style): plan
 // meters per account, running agents, memory. Pure helpers.
+import { fmtDate, fmtTime } from './intl.js';
 
 /** Time until a reset: '12m', '2h 48m', '4d 6h'; '' when unknown or passed. */
 export function untilText(resetAtMs, now = Date.now()) {
@@ -118,10 +119,11 @@ export function liftText(resetAtMs, now = Date.now()) {
   const t = Number(resetAtMs);
   if (!(t > now)) return '';
   const at = new Date(t);
-  const hm = `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
+  // The UI's language writes the day and time (hunt 59 r4, item 13: always en-GB before).
+  const hm = fmtTime(at);
   const days = (t - now) / 86400000;
   const when = at.toDateString() === new Date(now).toDateString() ? hm
-    : days < 6.5 ? `${at.toLocaleDateString('en-GB', { weekday: 'short' })} ${hm}`
-      : at.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+    : days < 6.5 ? `${fmtDate(at, { weekday: 'short' })} ${hm}`
+      : fmtDate(at, { day: 'numeric', month: 'short' });
   return `lifts ${when} · in ${untilText(t, now)}`;
 }

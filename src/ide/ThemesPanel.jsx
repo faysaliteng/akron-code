@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useDismiss } from '../utils/appHelpers.jsx';
-import { getIdeExtensionState, getPreferredIdeTheme, getPreferredIconTheme, onIdeExtensionsChanged, setPreferredIconTheme, setPreferredIdeTheme } from './extensions/extensionHost.js';
+import { applyPreferredTheme, getIdeExtensionState, getPreferredIdeTheme, getPreferredIconTheme, onIdeExtensionsChanged, previewIdeTheme, setPreferredIconTheme, setPreferredIdeTheme } from './extensions/extensionHost.js';
 
 /**
  * IDE › Themes: the editor's colour theme and file icon theme (Akron's built-in
@@ -14,6 +14,12 @@ export function ThemesPanel({ appTheme = 'dark' }) {
   const [open, setOpen] = useState('');
   const ref = useRef(null);
   useDismiss(Boolean(open), [ref], () => setOpen(''));
+  // The list closed while a theme was only being previewed (Esc, a click outside): show the chosen one again.
+  const wasColorOpen = useRef(false);
+  useEffect(() => {
+    if (wasColorOpen.current && open !== 'color') applyPreferredTheme(appTheme);
+    wasColorOpen.current = open === 'color';
+  }, [open, appTheme]);
   useEffect(() => onIdeExtensionsChanged((s) => { setState(s); setTheme(getPreferredIdeTheme()); setIconTheme(getPreferredIconTheme()); }), []);
   const themes = [{ id: '', label: 'Akron (follows app)' }, ...((state && state.themes) || [])];
   const icons = [{ id: '', label: 'Akron (default)' }, ...((state && state.iconThemes) || [])];
@@ -26,10 +32,10 @@ export function ThemesPanel({ appTheme = 'dark' }) {
           <span className="muted">Color Theme</span><b>{label(themes, theme)}</b><span className="ide-ext-caret">{open === 'color' ? '▴' : '▾'}</span>
         </button>
         {open === 'color' && (
-          <div className="ide-ext-theme-list" role="listbox" onMouseLeave={() => setPreferredIdeTheme(theme, appTheme)}>
+          <div className="ide-ext-theme-list" role="listbox" onMouseLeave={() => applyPreferredTheme(appTheme)}>
             {themes.map((t) => (
               <button key={t.id || 'akron'} type="button" role="option" aria-selected={t.id === theme} className={'ide-ext-theme-opt' + (t.id === theme ? ' on' : '')}
-                onMouseEnter={() => setPreferredIdeTheme(t.id, appTheme)} onClick={() => { setTheme(t.id); setPreferredIdeTheme(t.id, appTheme); setOpen(''); }}>
+                onMouseEnter={() => previewIdeTheme(t.id, appTheme)} onClick={() => { setTheme(t.id); setPreferredIdeTheme(t.id, appTheme); setOpen(''); }}>
                 <span>{t.label}</span>
               </button>
             ))}

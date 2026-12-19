@@ -67,9 +67,12 @@ test('gate: key combos that quit, delete or send ask; Return in a chat app asks'
   assert.strictEqual(gate.decide({ command: { cmd: 'type', text: 'hi\n' }, app: { name: 'Mail' }, focused: { kind: 'text area', label: 'Message body' } }).rule, 'newline-sends');
 });
 
-test('gate: a bare-coordinate click in a chat or terminal app asks, elsewhere it is allowed', () => {
+// Round 21 (hunt 59): a blind click asks in every app (it was allowed outside chat and terminal apps, so
+// `click 410 220` on "Place order" in Safari ran); a point on a known, harmless control is allowed.
+test('gate: a bare-coordinate click with no control under it asks in every app; on a known control the floor judges it', () => {
   assert.strictEqual(gate.decide({ command: { cmd: 'click', x: 10, y: 10 }, app: { name: 'Discord' } }).rule, 'blind-click');
-  assert.strictEqual(gate.decide({ command: { cmd: 'click', x: 10, y: 10 }, app: { name: 'Preview' } }).verdict, 'allow');
+  assert.strictEqual(gate.decide({ command: { cmd: 'click', x: 10, y: 10 }, app: { name: 'Preview' } }).rule, 'blind-click');
+  assert.strictEqual(gate.decide({ command: { cmd: 'click', x: 10, y: 10 }, app: { name: 'Preview' }, elements: [{ label: 'Zoom In', kind: 'button', frame: { x: 0, y: 0, w: 40, h: 20 } }] }).verdict, 'allow');
 });
 
 test('planner: one line → one command; prose, lists and fences are tolerated', () => {

@@ -2,9 +2,11 @@
 // Same grammar as electron/mention-tokens.js, which reads them in the main process and attaches the
 // context; test/mention-tokens.test.js keeps the two in step. See that file for the token list.
 
-const TOKEN_RE = /(^|\s)@(git:(?:diff|log|branch:[^\s@]+|[0-9a-fA-F]{7,40})|chat:[A-Za-z0-9_-]{3,80}|docs:[A-Za-z0-9._-]{1,60}|notepad:[A-Za-z0-9._-]{1,60}|rule:[^\s@]{1,160}|web(?=\s|$)|[^\s@]+)/g;
+const TOKEN_RE = /(^|\s)@(git:(?:diff|log|branch:[^\s@]+|[0-9a-fA-F]{7,40})|chat:[A-Za-z0-9_-]{3,80}|docs:[A-Za-z0-9._-]{1,60}|notepad:[A-Za-z0-9._-]{1,60}|rule:[^\s@]{1,160}|web(?=[,;:!?)\]}'".]*(?:\s|$))|[^\s@]+)/g;
 const TRAIL_PUNCT = /[,;:!?)\]}'"]+$/;
 
+// `@web` followed by punctuation ("look it up @web, then …", "search @web.") is still @web
+// (hunt 59 r4, item 4): the token stops before the punctuation, as it does for a file at a sentence end.
 function classify(body) {
   if (body === 'web') return { kind: 'web', value: '' };
   if (body.startsWith('git:')) {

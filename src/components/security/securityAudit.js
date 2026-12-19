@@ -1,5 +1,6 @@
 // Pure helpers for the Security & Audit drawer (kept out of the JSX so they
 // are easy to reason about and test).
+import { fmtTime as fmtClock } from '../../utils/intl.js';
 
 export const AUDIT_KINDS = [
   { id: 'tool', label: 'Tools' },
@@ -63,11 +64,9 @@ export function summarize(events) {
   return { byKind, denied, suspicious, redacted, domains: [...domains].sort() };
 }
 
+// Hunt 59 (r1, item 16): in the UI's language (Settings › Language), not the system's.
 export function fmtTime(ts) {
-  try {
-    const d = new Date(ts);
-    return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-  } catch (_) { return ''; }
+  return fmtClock(ts, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 }
 
 export function exportFilename(now = new Date()) {

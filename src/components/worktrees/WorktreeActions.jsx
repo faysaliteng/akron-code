@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Icon } from '../Icon.jsx';
 import '../../styles/agent-hub.css';
 
@@ -89,8 +89,15 @@ export function SleepingWorktrees({ root, onWoke, setMsg }) {
   const [list, setList] = useState([]);
   const [busy, setBusy] = useState('');
   const api = typeof window !== 'undefined' ? window.autobot : null;
-  const load = () => { if (api && api.worktreeSleeping && root) api.worktreeSleeping(root).then((r) => setList((r && r.list) || [])).catch(() => {}); };
-  useEffect(load, [root]);
+  // Hunt 59: answers are numbered; a late answer for the previous repository is dropped.
+  const seqRef = useRef(0);
+  useEffect(() => () => { seqRef.current += 1; }, []);
+  const load = () => {
+    const mine = ++seqRef.current;
+    if (!(api && api.worktreeSleeping && root)) { setList([]); return; }
+    api.worktreeSleeping(root).then((r) => { if (mine === seqRef.current) setList((r && r.list) || []); }).catch(() => {});
+  };
+  useEffect(() => { setList([]); load(); }, [root]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!list.length) return null;
   return (
     <div className="oc-group wt-sleeping" data-testid="wt-sleeping">

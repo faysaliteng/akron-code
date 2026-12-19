@@ -6,6 +6,7 @@
 // diagnostics squiggles. Installing a server is only ever a user action (palette command
 // "Language Server: Install for Current File", or Settings → Runtimes).
 import * as monaco from 'monaco-editor';
+import { tf } from '../i18n-dom.js';
 
 // Files Monaco's own workers already cover: LSP completion / outline / formatting would
 // duplicate them, so those three defer to the built-ins there (hover, definition,
@@ -242,14 +243,14 @@ export function registerLspFeatureProviders(getCtx) {
           // is installed the first time a file needs it: the user opened a Python file
           // to work on it, not to read instructions. Others still get the hint.
           if (res.missing.installable && res.missing.serverId && a.ideLspInstall) {
-            notify(ctx, `Setting up ${res.missing.name} for ${res.langId} files…`);
+            notify(ctx, tf('Setting up {name} for {lang} files…', { name: res.missing.name, lang: res.langId }));
             a.ideLspInstall({ serverId: res.missing.serverId }).then((r) => {
               missMap.clear();
-              if (r && r.ok) notify(ctx, `${res.missing.name} is ready for ${res.langId} files.`);
-              else { notifiedMissing.delete(res.langId); notify(ctx, `Could not set up ${res.missing.name}: ${(r && r.error) || 'unknown error'}. Try "Language Server: Install for Current File".`); }
+              if (r && r.ok) notify(ctx, tf('{name} is ready for {lang} files.', { name: res.missing.name, lang: res.langId }));
+              else { notifiedMissing.delete(res.langId); notify(ctx, tf('Could not set up {name}: {error}. Try "Language Server: Install for Current File".', { name: res.missing.name, error: (r && r.error) || tf('unknown error') })); }
             }).catch(() => { notifiedMissing.delete(res.langId); });
           } else {
-            notify(ctx, `No ${res.missing.name} found for ${res.langId} files. ${res.missing.install ? `Install it with: ${res.missing.install}` : 'Run "Language Server: Install for Current File" from the command palette.'}`);
+            notify(ctx, tf('No {name} found for {lang} files.', { name: res.missing.name, lang: res.langId }) + ' ' + (res.missing.install ? tf('Install it with: {command}', { command: res.missing.install }) : tf('Run "Language Server: Install for Current File" from the command palette.')));
           }
         }
         return null;
@@ -448,19 +449,19 @@ export function registerLspFeatureProviders(getCtx) {
         const a = api();
         const model = activeModel();
         const ctx = getCtx(model) || {};
-        if (!model || !ctx.cwd || !a.ideLspEnsure) return notify(ctx, 'Open a file first.');
+        if (!model || !ctx.cwd || !a.ideLspEnsure) return notify(ctx, tf('Open a file first.'));
         const file = filePathOf(ctx, model.uri);
         const st = await a.ideLspEnsure({ cwd: ctx.cwd, language: model.getLanguageId(), file });
-        if (st && st.available) return notify(ctx, `Language server already running for ${st.langId || model.getLanguageId()} (${st.serverId || st.binary || 'ready'}).`);
+        if (st && st.available) return notify(ctx, tf('Language server already running for {lang} ({server}).', { lang: st.langId || model.getLanguageId(), server: st.serverId || st.binary || 'ready' }));
         const miss = st && st.missing;
-        if (!miss) return notify(ctx, `No language server is registered for ${model.getLanguageId()} files.`);
+        if (!miss) return notify(ctx, tf('No language server is registered for {lang} files.', { lang: model.getLanguageId() }));
         if (!miss.installable) return notify(ctx, `${miss.name}: ${miss.install}${miss.url ? ' — ' + miss.url : ''}`);
-        if (!window.confirm(`Install ${miss.name}?\n\nAkron will run:\n${miss.install}`)) return undefined;
-        notify(ctx, `Installing ${miss.name}…`);
+        if (!window.confirm(tf('Install {name}?', { name: miss.name }) + '\n\n' + tf('Akron will run:') + '\n' + miss.install)) return undefined;
+        notify(ctx, tf('Installing {name}…', { name: miss.name }));
         const res = await a.ideLspInstall({ serverId: miss.serverId });
         missMap.clear();
         notifiedMissing.delete(st.langId);
-        return notify(ctx, res && res.ok ? `Installed ${miss.name} (${res.path || 'ready'}). It starts with the next request.` : `Install failed: ${(res && res.error) || 'unknown error'}`);
+        return notify(ctx, res && res.ok ? tf('Installed {name} ({path}). It starts with the next request.', { name: miss.name, path: res.path || 'ready' }) : tf('Install failed: {error}', { error: (res && res.error) || tf('unknown error') }));
       },
     },
     {
@@ -471,7 +472,7 @@ export function registerLspFeatureProviders(getCtx) {
         await api().ideLspRestart?.({});
         missMap.clear();
         syncedVersion.clear();
-        notify(ctx, 'Language servers restarted; they start again on the next request.');
+        notify(ctx, tf('Language servers restarted; they start again on the next request.'));
       },
     },
     {
@@ -483,8 +484,8 @@ export function registerLspFeatureProviders(getCtx) {
         const list = (r && r.servers) || [];
         const installed = list.filter((s) => s.installed);
         notify(ctx, installed.length
-          ? `Language servers: ${installed.map((s) => `${s.name}${s.running ? ' (running)' : ''}`).join(', ')}. ${list.length - installed.length} more available to install.`
-          : `No language servers installed yet (${list.length} available). Use "Language Server: Install for Current File".`);
+          ? tf('Language servers: {list}. {n} more available to install.', { list: installed.map((s) => `${s.name}${s.running ? ' ' + tf('(running)') : ''}`).join(', '), n: list.length - installed.length })
+          : tf('No language servers installed yet ({n} available). Use "Language Server: Install for Current File".', { n: list.length }));
       },
     },
   ];

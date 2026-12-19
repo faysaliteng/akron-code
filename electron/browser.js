@@ -790,7 +790,11 @@ const INSPECT_CLEANUP_SCRIPT = `(function () {
   }
 })()`;
 
+// Every message the overlay sends carries this inspect session's random secret
+// (`__AKRON_INSPECT__:<secret>:<json>`): a page that logs its own `__AKRON_INSPECT__:` line cannot
+// forge a picked element (its HTML and text go into the chat) or end Inspect mode.
 const INSPECT_INJECT_SCRIPT = `(function () {
+  const TAG = '__AKRON_INSPECT__:' + '__AKRON_INSPECT_SECRET__' + ':';
   if (typeof window.__AKRON_INSPECT_CLEANUP__ === 'function') {
     window.__AKRON_INSPECT_CLEANUP__();
   }
@@ -921,13 +925,13 @@ const INSPECT_INJECT_SCRIPT = `(function () {
       },
     };
     window.__AKRON_INSPECT_LAST__ = payload;
-    console.debug('__AKRON_INSPECT__:' + JSON.stringify(payload));
+    console.debug(TAG + JSON.stringify(payload));
   }
 
   function onKeyDown(e) {
     if (e.key === 'Escape') {
       blockEvent(e);
-      console.debug('__AKRON_INSPECT__:{"type":"exit"}');
+      console.debug(TAG + '{"type":"exit"}');
       if (typeof window.__AKRON_INSPECT_CLEANUP__ === 'function') window.__AKRON_INSPECT_CLEANUP__();
     }
   }
@@ -961,13 +965,33 @@ function resolveGuestById(webContentsId) {
   return getGuest();
 }
 
+// One secret per guest while Inspect mode is on (kept across a reload's re-injection, new next time).
+const inspectSecrets = new Map();
+function inspectSecretFor(wc, enabled) {
+  const key = wc && wc.id;
+  if (!enabled) { inspectSecrets.delete(key); return ''; }
+  let secret = inspectSecrets.get(key);
+  if (!secret) {
+    secret = require('crypto').randomBytes(16).toString('hex');
+    inspectSecrets.set(key, secret);
+    try { if (wc.once) wc.once('destroyed', () => inspectSecrets.delete(key)); } catch (_) {}
+  }
+  return secret;
+}
+function inspectInjectScript(secret) {
+  if (!/^[0-9a-f]{32}$/.test(String(secret || ''))) throw new Error('bad inspect secret');
+  return INSPECT_INJECT_SCRIPT.replace('__AKRON_INSPECT_SECRET__', secret);
+}
+
 async function setInspectMode(webContentsId, enabled) {
   const wc = resolveGuestById(webContentsId);
   if (!wc) return { ok: false, error: 'Browser pane is not open' };
   try {
-    const script = enabled ? INSPECT_INJECT_SCRIPT : INSPECT_CLEANUP_SCRIPT;
+    const secret = inspectSecretFor(wc, !!enabled);
+    const script = enabled ? inspectInjectScript(secret) : INSPECT_CLEANUP_SCRIPT;
     const res = await jsWithTimeout(wc, script, false, 5000);
-    return { ok: true, enabled: !!enabled, result: res };
+    // The pane accepts only overlay messages that carry this secret.
+    return { ok: true, enabled: !!enabled, result: res, ...(enabled ? { secret } : {}) };
   } catch (e) {
     return { ok: false, error: e && e.message ? e.message : String(e) };
   }
@@ -1016,7 +1040,7 @@ module.exports = {
   resolveAgentUrl, noteAgentWorkspace, localFileVerdict, fileLoadPolicy,
   _agentFiles: agentFiles,
   _nearestProjectRoot: nearestProjectRoot,
-  INSPECT_INJECT_SCRIPT, INSPECT_CLEANUP_SCRIPT,
+  INSPECT_INJECT_SCRIPT, INSPECT_CLEANUP_SCRIPT, inspectInjectScript,
   setInspectMode, captureElementRect, toggleDevTools,
   _setWebContentsForTests: (wc) => { webContents = wc; },
 };

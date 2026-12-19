@@ -10,6 +10,8 @@ const os = require('node:os');
 const path = require('node:path');
 const ci = require('../electron/ide/codebase-index');
 const rel = require('../electron/code-relations');
+// The file must not exit while a native watcher (un)subscribe is still running (SIGTRAP under load, hunt 58).
+test.after(() => require('../electron/ide/fs-watcher').settled());
 const live = require('../electron/code-index-live');
 const tr = require('../electron/turn-retrieval');
 

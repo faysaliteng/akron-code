@@ -227,11 +227,10 @@ function blockedMcpTool(name, pol = current()) {
   return '';
 }
 
-/** Refusal for calling mcp__<server>__<tool>: org policy plus plan lock, else ''. Shared by every MCP call path. */
+/** Refusal for calling mcp__<server>__<tool>: the organisation's policy, else ''. Shared by every MCP call path.
+ *  (Every feature is free since 19 Dec 2026, so no plan lock applies here.) */
 function mcpCallRefusal(name) {
-  const r = blockedMcpTool(name);
-  if (r) return r;
-  try { return require('./entitlements').lockedTool(name) || ''; } catch (_) { return ''; }
+  return blockedMcpTool(name) || '';
 }
 /** Disconnect every connected MCP server the current policy forbids; returns the ids dropped. */
 function enforceConnectedServers(mcp) {

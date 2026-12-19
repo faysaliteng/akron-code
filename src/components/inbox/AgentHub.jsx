@@ -4,6 +4,7 @@ import { JumpPalette } from '../palette/JumpPalette.jsx';
 import { matchesShortcut } from '../../ide/keybindings.js';
 import { addEvents, clearRead, dropMissing, eventsFrom, loadInbox, markAllRead, markConvRead, markRead, saveInbox } from './inboxModel.js';
 import { publishInboxUnread, unreadResultIds } from './inboxUnread.js';
+import { createDelayedDiffer } from '../../utils/r1-hunt59.js';
 
 // Item 57: one place in App for the agent features taken from Orca (ideas only, our own code):
 //   the activity inbox (57e), the Cmd+J jump palette (57f) and "Resume in a new chat" for a
@@ -24,16 +25,23 @@ export function AgentHub({ convs = [], activeId = null, streamingConvIds, waitin
 
   // Turns that end and chats that start waiting become inbox entries. The last message (and
   // its error) lands just after the run flag drops, so read the chats a moment later.
+  // Hunt 59 (r1, item 7): each change keeps its own delayed diff; a second change inside the 400 ms
+  // no longer cancels the first, so two agents finishing close together both reach the inbox.
   const stateRef = useRef({ running: asSet(streamingConvIds), waiting: asSet(waitingPermissionConvIds), questions: asSet(waitingQuestionConvIds) });
+  const differRef = useRef(null);
+  if (!differRef.current) {
+    differRef.current = createDelayedDiffer({
+      delay: 400,
+      diff: (prev, next) => eventsFrom(prev, next, convsRef.current),
+      emit: (events) => setInbox((list) => addEvents(list, events, { activeId: activeRef.current })),
+    });
+  }
+  useEffect(() => () => { if (differRef.current) differRef.current.dispose(); }, []);
   useEffect(() => {
     const next = { running: asSet(streamingConvIds), waiting: asSet(waitingPermissionConvIds), questions: asSet(waitingQuestionConvIds) };
     const prev = stateRef.current;
     stateRef.current = next;
-    const t = setTimeout(() => {
-      const events = eventsFrom(prev, next, convsRef.current);
-      if (events.length) setInbox((list) => addEvents(list, events, { activeId: activeRef.current }));
-    }, 400);
-    return () => clearTimeout(t);
+    differRef.current.push(prev, next);
   }, [streamingConvIds, waitingPermissionConvIds, waitingQuestionConvIds]);
 
   // Opening a chat reads its entries; deleted chats leave the inbox.

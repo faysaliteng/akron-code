@@ -1,7 +1,7 @@
 // Item 46e: the project part of the Memory page. Lists what Akron keeps for the open project
 // (electron/project-memory.js): preferences, work notes, remembered facts, AGENTS.md and CLAUDE.md.
 // Each file can be opened, edited and saved; a note line in it can be deleted on its own.
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Icon } from '../components/Icon.jsx';
 
 const baseName = (p) => String(p || '').split(/[\\/]/).filter(Boolean).pop() || p;
@@ -15,11 +15,18 @@ export function ProjectMemorySection({ cwd }) {
   const [draft, setDraft] = useState('');
   const [note, setNote] = useState('');
 
+  // Hunt 59: loads are numbered; a late answer for the previous project never shows (or seeds an
+  // edit draft) under the new one.
+  const seqRef = useRef(0);
+  useEffect(() => () => { seqRef.current += 1; }, []);
   const load = useCallback(async () => {
     if (!usable) return;
-    try { setData(await api.projectMemoryList(cwd)); } catch (e) { setData({ ok: false, error: String((e && e.message) || e), files: [] }); }
+    const mine = ++seqRef.current;
+    let next;
+    try { next = await api.projectMemoryList(cwd); } catch (e) { next = { ok: false, error: String((e && e.message) || e), files: [] }; }
+    if (mine === seqRef.current) setData(next);
   }, [usable, api, cwd]);
-  useEffect(() => { setOpen(''); setEditing(''); setNote(''); load(); }, [load]);
+  useEffect(() => { setData(null); setOpen(''); setEditing(''); setNote(''); load(); }, [load]);
 
   if (!usable) {
     return (
@@ -33,11 +40,13 @@ export function ProjectMemorySection({ cwd }) {
   const kept = files.filter((f) => f.exists);
 
   const save = async (f) => {
-    const r = await api.projectMemoryWrite(cwd, f.key, draft);
+    let r;
+    try { r = await api.projectMemoryWrite(cwd, f.key, draft); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
     if (r && r.ok) { setEditing(''); setNote(`${f.rel} saved.`); load(); } else setNote((r && r.error) || 'Not saved.');
   };
   const removeLine = async (f, b) => {
-    const r = await api.projectMemoryRemoveLine(cwd, f.key, b.line, b.text);
+    let r;
+    try { r = await api.projectMemoryRemoveLine(cwd, f.key, b.line, b.text); } catch (e) { r = { ok: false, error: String((e && e.message) || e) }; }
     setNote(r && r.ok ? `Deleted from ${f.rel}.` : (r && r.error) || 'Not deleted.');
     load();
   };

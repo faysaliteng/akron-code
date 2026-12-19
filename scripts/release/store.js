@@ -9,6 +9,7 @@
 //   AKRON_STORE_IDENTITY_NAME      Package/Identity/Name            e.g. AkronLogic.AkronCode
 //   AKRON_STORE_PUBLISHER          Package/Identity/Publisher       e.g. CN=12345678-90ab-cdef-1234-567890abcdef
 //   AKRON_STORE_PUBLISHER_DISPLAY  Package/Properties/PublisherDisplayName
+//   AKRON_STORE_DISPLAY_NAME       optional: the Store name reserved in Partner Center (default "Akron Code")
 // Without them a DEV package with a placeholder identity is built: it can be installed on a test machine after
 // signing it with a self-signed certificate (docs/SIGNING.md), but the Store will not take it.
 //
@@ -85,7 +86,9 @@ function storeBuildConfig(base, env = process.env) {
     publisher: id.publisher,
     publisherDisplayName: id.publisherDisplayName,
     applicationId: 'AkronCode',
-    displayName: 'Akron Code',
+    // Must equal a name reserved in Partner Center (the Store refuses the package otherwise). "Akron Code" was taken,
+    // so the listing is "Akron Code App" (19 Dec 2026); the app's own window title stays "Akron Code".
+    displayName: has(env, 'AKRON_STORE_DISPLAY_NAME') ? env.AKRON_STORE_DISPLAY_NAME.trim() : 'Akron Code',
     backgroundColor: '#0f1115',
     languages: ['en-US'],
     showNameOnTiles: true,

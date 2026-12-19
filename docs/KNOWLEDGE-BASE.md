@@ -11,7 +11,7 @@ Follow these steps in order the first time. Each step says what to press and wha
 ### Install and sign in
 
 1. **Install the app.** Open akroncode.dev/download. The page offers the build for your computer and lists every other one: macOS on Apple silicon (a .dmg), Windows 10 and 11 on x64 or ARM64 (an installer, or a portable x64 build), and Linux on x64 or ARM64 (an AppImage or a .tar.gz). On macOS, open the .dmg and drag Akron Code to Applications. On Windows, run the installer. On Linux, make the AppImage executable, then run it. Node.js, Git, Python and the core language servers ship inside the app, so a new computer needs nothing else. If your system warns you the first time you open it, see [Questions and answers](#questions-and-answers).
-2. **Create your account and sign in.** The first window is **Sign in to Akron Code**. If you are new, press **Create an account**: akroncode.dev opens, and when you confirm your email your 30-day trial with every feature starts, with no card. Back in the app, type your email and password and press **Sign in**, or press **Email me a code instead** and type the 6-digit code from the email. If your account uses two-factor sign-in, an **Authenticator code** box appears as well. You stay signed in on this computer until you sign out. What each plan includes after the trial is under [Plans](#plans-free-pro-and-lifetime).
+2. **Create your account and sign in.** The first window is **Sign in to Akron Code**. If you are new, press **Create an account**: akroncode.dev opens. The account is free and needs no card, and when you confirm your email it starts on Free, with every feature. Back in the app, type your email and password and press **Sign in**, or press **Email me a code instead** and type the 6-digit code from the email. If your account uses two-factor sign-in, an **Authenticator code** box appears as well. You stay signed in on this computer until you sign out. What Free and Pro include is under [Plans](#plans-free-and-pro).
 
 <a id="system-requirements"></a>
 
@@ -55,7 +55,7 @@ After you sign in, **Set up Akron** opens, with "1 of 5" at the top. Every step 
 14. **Read the Environment panel.** Press the panel button at the top right of the chat. **Now running** shows the model, the provider (for example "Claude subscription · Claude Code CLI"), the plan Akron chose for this message, tokens in and out, the cost at list price ("in your plan" on a subscription) and the time; when the turn ends it becomes **Last run**. The panel also has the context bar, the **Remote Control** switch and your plan usage. What each part means is in [the Environment panel](#see-what-is-happening-the-environment-panel).
 15. **Make a change and review it.** Switch back to **Build** and ask for a small change, for example "Add a --verbose flag to the command-line tool and a test for it, then run the tests." Depending on the permission mode, an Allow card may ask first: **1 Yes, allow this time**, **2 Yes, and always allow in this conversation**, **3 Yes, and always allow**, or **4 No** with a box to tell the agent what to do instead. When the reply has changed files, a bar under it reads, for example, "2 files changed +14 −1", with **Checkpoint**, **Rewind** and **Review**. **Review** (⇧⌘D) opens every change side by side: use **Add inline comment** on a line and type your note, then press **Send 2 notes to the agent** (the button counts your notes); every note goes to the agent in one message with its file and line. **Rewind** puts the files back as they were before that turn. Commits and pushes happen only when you ask for them.
 16. **Watch the terminal and run the tests.** The terminal button above the chat opens the chat's Terminal panel. **Agents** shows each agent's commands (`$ npm test`) and their output as they come; **Your terminal** is a terminal of your own in the chat's folder. Ask "Run the tests and summarize any failures": the agent runs the project's own test command and reports what passed and what failed. [Teams](#teams-swarm) describes the panel during a team run.
-17. **Open the IDE.** Press **IDE** at the top (⇧⌘E, or Ctrl+Shift+E on Windows and Linux). You see the project's files, the editor, the terminal (⌘J) and the agent docked at the side (⌘B); ⌘P opens a file by name. Press **Agent** to go back. Language servers, the debugger and editor AI are part of Pro and Lifetime (and the trial). More in [The IDE](#the-ide) and [Keyboard shortcuts](#keyboard-shortcuts-and-commands).
+17. **Open the IDE.** Press **IDE** at the top (⇧⌘E, or Ctrl+Shift+E on Windows and Linux). You see the project's files, the editor, the terminal (⌘J) and the agent docked at the side (⌘B); ⌘P opens a file by name. Press **Agent** to go back. Language servers, the debugger and editor AI are part of every plan. More in [The IDE](#the-ide) and [Keyboard shortcuts](#keyboard-shortcuts-and-commands).
 
 ### Take it further
 
@@ -77,9 +77,9 @@ For every message Akron picks one plan and shows it under "Now running → Plan"
 
 A page in a few named files stays with one coder however long the brief is: workers cannot wait for each other's class names. Asking for a team anyway works ("Use a team of parallel agents for this…").
 
-**Akron Tiny checks the plan.** After the rules choose, Akron Tiny may change the plan when it is sure. Tiny is a small router that learned from 200 checked requests, plus your own turns if you turned recording on. The chat line then says so, for example "Akron Tiny: requests like this one did best with a coding model (96% sure; the rules said a fast model)". It moves a request to a stronger plan only when it is at least 85% sure, and to a cheaper one at 90%. It never removes a team you asked for and never overrides the reasoning model for maths. Measured on 54 new requests: the rules alone chose right 27 times, the rules with Tiny 40 times. Tiny changed 13 plans and none was wrong. It trains on your computer in about a second, with no GPU and nothing sent anywhere. To turn it off, start Akron with `AKRON_TINY_ACT=0`.
+**Akron Tiny checks the plan.** After the rules choose, Akron Tiny may change the plan when it is sure. Tiny is a small router. Akron trains it on its own server from the examples people chose to share, and the app fetches the newest version every 6 hours. The chat line then says so, for example "Akron Tiny: requests like this one did best with a coding model (96% sure; the rules said a fast model)". It moves a request to a stronger plan only when it is at least 85% sure, and to a cheaper one at 90%. It never removes a team you asked for and never overrides the reasoning model for maths. Measured on 54 new requests: the rules alone chose right 27 times, the rules with Tiny 40 times. Tiny changed 13 plans and none was wrong. The router itself runs on your computer, so choosing a plan needs no round trip and works offline. Until the first version arrives, the app trains its own from 200 checked requests, plus your own turns if you turned recording on. To turn it off, start Akron with `AKRON_TINY_ACT=0`.
 
-**Who picks the model in Auto.** On Pro, Akron's own routing model (DeepSeek V4 Flash on akroncode.dev) reads the first 1,200 characters of your message and picks the model; nothing is stored. Akron's routing model is only for paid Pro plans (monthly, quarterly or yearly, and Lifetime with Pro time on top). During the trial and on Lifetime alone, Auto and **Pick best models** use a key of your own instead: add an OpenRouter or DeepSeek key, use FreeLLMAPI, or pick a model you are signed in to, in Settings → Orchestrator & Swarm → **Auto-Switch Brain**. Without one, Auto uses its built-in rules and says so once, with an **Add a key** button that opens that card; Pick best models uses its built-in ranking. The turn always goes ahead. On Free, Auto is locked: you pick the model yourself.
+**Who picks the model in Auto.** Auto works on every plan. On Free, Auto and **Pick best models** use a key of your own: add an OpenRouter or DeepSeek key, use FreeLLMAPI, or pick a model you are signed in to, in Settings → Orchestrator & Swarm → **Auto-Switch Brain**. Without one, Akron Tiny and the built-in rules choose, and Akron says so once, with an **Add a key** button that opens that card; Pick best models uses its built-in ranking. On Pro, with no key of your own, Akron's hosted decision maker (DeepSeek V4 Flash on akroncode.dev) reads the first 1,200 characters of your message and picks the model; nothing is stored. The hosted decision maker is the one thing Pro adds (Pro monthly or yearly, and Lifetime with Pro time on top). The turn always goes ahead.
 
 ### Choose a mode in the model menu
 
@@ -101,7 +101,7 @@ Press the model pill at the message box. The menu lists, from the top: **Orchest
 
 **Next to the model pill.** **Thinking** sets how much the model thinks (Auto, or a level from Minimal to XHigh where the model supports it; N/A where it does not). **Build / Plan** switches between making changes and read-only planning (⇧Tab). The permission menu picks **Auto**, **Manual** (ask before every change), **Accept edits** (edits run, commands ask), **Plan** or **Bypass permissions**; with the menu open, 1 to 5 picks one.
 
-**A routing key from the menu.** On the trial and on Lifetime without Pro time, the Auto section of the model menu shows **Use a routing key** until you have one. It opens Settings → Orchestrator & Swarm at the **Auto-Switch Brain** card. On Free the same place shows **Upgrade to Pro or Lifetime**.
+**A routing key from the menu.** Without Pro, the Auto section of the model menu shows **Use a routing key** until you have one. It opens Settings → Orchestrator & Swarm at the **Auto-Switch Brain** card.
 
 ### OpenCode in the chat
 
@@ -187,7 +187,7 @@ The same 3D website brief built by Akron Code, Claude Code, Google Antigravity a
 - "Almost out of room" on a long chat: since 1.7.19 the figure is the measured last call; compact with Context → Compact now if it really is high.
 - The side browser shows an old page: it reloads when files beside the page change; press reload in the pane to force it.
 - A provider fails mid-reply: the next healthy model continues from where the text stopped.
-- "Auto is using built-in rules": Akron's routing model is only for paid Pro plans. On the trial and Lifetime, Auto and **Pick best models** use your own DeepSeek, OpenRouter or FreeLLMAPI key, or a model you are signed in to. Without one the built-in rules pick, and Akron says so once with an **Add a key** button that opens Settings → Orchestrator & Swarm → **Auto-Switch Brain**. The turn always goes ahead.
+- "Auto is using built-in rules": Akron's hosted decision maker is only for Pro. Without Pro, Auto and **Pick best models** use your own DeepSeek, OpenRouter or FreeLLMAPI key, or a model you are signed in to. Without one, Akron Tiny and the built-in rules pick, and Akron says so once with an **Add a key** button that opens Settings → Orchestrator & Swarm → **Auto-Switch Brain**. The turn always goes ahead.
 - A notice a few seconds after start says your computer is below a minimum (memory, cores or free disk): Akron says it once and still runs, but may be slow. The minimums are under [System requirements](#system-requirements).
 - A long Claude Code turn stopped on a one-line status ("I'm writing up the result now"): Akron notices and asks Claude once, in the same session, to finish.
 - A second copy of Akron on the same computer (another profile, a demo copy) starts its own free-model router on the next free port and keeps its own Browser Bot files, so it never uses the first copy's router or changes your Browser Bot.
@@ -378,21 +378,23 @@ Automations run a prompt on a schedule (once, every few minutes, hourly, daily, 
 
 An automation runs with the permission mode it was made with (shown on its card); one made from a chat in Auto runs unattended. When a subscription agent (Claude Code, Codex…) creates, changes, runs or deletes an automation in Ask mode, Akron shows an Allow card first.
 
-## 23. Plans: Free, Pro and Lifetime
+## 23. Plans: Free and Pro
 
-From Akron Code 1.7.44 every account starts with a 30-day trial that has every feature. When the trial ends, the app stays open on **Free**; nothing stops working until you choose. Prices are on akroncode.dev/pricing and can change there.
+Akron Code is free forever, and every feature is free. You sign in with a free Akron account, with no card. There is no trial: a new account starts on Free, with everything. Prices are on akroncode.dev/pricing and can change there.
 
 | Plan | Price | What it adds |
 |---|---|---|
-| Free | free, for as long as you like | Everything rivals also give away: your subscriptions through the vendors' CLIs, API keys and local models, the terminal, editor, git, worktrees, Swarm when you ask, the in-app browser, computer use, Remote Control, skills, plugins and MCP connectors. The token diet, the safety checks and local-only mode are in every plan. |
-| Pro | $3 for 30 days · $8 for 90 days · $24 for 365 days | Every feature, plus Akron's routing key: Auto mode and "Pick best models" work without a key of yours. |
-| Lifetime | $49 once | Every feature, forever, with your own keys. Add Pro time on top to get the routing key. |
+| Free | free, forever | Every feature: Auto mode, model ranking ("Pick best models"), failover, the second-model review, Best-of-N, language servers, the debugger, editor AI, semantic search, the Browser Bot, REA, Swarm, Deepdive and the rest. Akron gives you no model except Akron Tiny, its small decision model, which helps decide. The models themselves come from your own keys, the subscriptions you are signed in to (CLIs), local models or free providers. |
+| Pro monthly | $10 a month | Everything in Free, plus Akron's hosted decision maker: it picks the model in Auto and ranks models in "Pick best models" without a key of yours. |
+| Pro yearly | $96 a year | The same as Pro monthly, for a year. |
 
-**What Free locks.** Auto mode, model ranking, failover in the middle of a reply, the second-model review, Best-of-N, language servers, the debugger, editor AI (Tab completion, next edit and ⌘K), semantic search, the Images & Video and document studios, the Browser Bot, Akron Desktop VM, lanes, the verification tools, preview deploys, the prompt enhancer, the Proactive tab, the REA pack, automatic Swarm retries, Workflow scripts, the mind map, the memory curator and the agent reading the IDE. Each one shows a lock or an "is part of Pro and Lifetime" notice with an **Upgrade** button that opens akroncode.dev → Billing. The full list, and why each is where it is, is in `docs/PLANS-V2.md`.
+**What Pro adds.** One thing: Akron's hosted decision maker, DeepSeek V4 Flash on akroncode.dev. It reads the first 1,200 characters of your message and stores nothing. Without Pro, a key of your own does the same job, or Akron Tiny and the built-in rules choose ([the brain](#how-akron-decides-who-does-the-work-the-brain)). Nothing is locked on Free, and features have no upgrade buttons.
 
-**Nothing renews by itself.** Each payment adds 30, 90 or 365 days on top of the time you have left; no card is stored. Akron emails you 7 days and 1 day before Pro ends, and 3 days of grace follow before the account moves to Free. Lifetime bought before 1.7.44 keeps Akron's routing key, as it was sold.
+**Nothing renews by itself.** Each payment adds 30 or 365 days on top of the time you have left; no card is stored. Akron emails you 7 days and 1 day before Pro ends, and 3 days of grace follow before the account goes back to Free, still with every feature.
 
-**Your account on this computer.** Akron Code needs an Akron account; you stay signed in until you press **Sign out of Akron** in the account menu (bottom left). The account row names you by the name on your Akron account (or the start of its email), not your computer's login name, so a screenshot you share does not show it. The same menu shows your email and plan, **Upgrade to Pro or Lifetime** and **Manage account & billing** (both open akroncode.dev). One account can be signed in on three computers at once: on a fourth, the sign-in screen offers **Sign out the oldest computer and continue**, and your dashboard lists your devices. Akron checks the licence at start, every 6 hours and when you sign in. It sends your email (at sign-in), a device ID and name and the app version, never prompts, code or files, and keeps the last answer on the computer, so a short outage does not lock you out.
+**Lifetime and earlier trials.** Lifetime is no longer sold. An account that bought Lifetime keeps it, with every feature; add Pro time on top to get the hosted decision maker, as before. A trial that is already running finishes normally.
+
+**Your account on this computer.** Akron Code needs an Akron account; you stay signed in until you press **Sign out of Akron** in the account menu (bottom left). The account row names you by the name on your Akron account (or the start of its email), not your computer's login name, so a screenshot you share does not show it. The same menu shows your email and plan (Free, Pro monthly, Pro yearly or Lifetime) and **Manage account & billing**, which opens akroncode.dev. Without Pro it also shows **Get Pro: Akron's hosted decision maker**, which opens akroncode.dev/pricing. One account can be signed in on three computers at once: on a fourth, the sign-in screen offers **Sign out the oldest computer and continue**, and your dashboard lists your devices. Akron checks the licence at start, every 6 hours and when you sign in. It sends your email (at sign-in), a device ID and name and the app version, never prompts, code or files, and keeps the last answer on the computer, so a short outage does not lock you out.
 
 ## 24. Updates and security
 
@@ -496,7 +498,7 @@ Open Settings with ⌘, (Ctrl+, on Windows and Linux), from the account menu, or
 | | Notifications | Which events send a desktop notification, and the sound for each |
 | | Shortcuts | The keyboard shortcut list, including the jump palette |
 | Models | Models & Accounts | Subscription sign-ins and their plan usage, API key presets, Ollama, the FreeLLMAPI router |
-| | Orchestrator & Swarm | Akron Tiny (download, on or off, and **Stop when unused for**), sub-agent models, the Auto-Switch Brain (the routing key for Auto), the Orchestrator's pool, the second-model review, the Swarm budget and role pools |
+| | Orchestrator & Swarm | Akron Tiny (on or off, collecting examples and **Share my examples to help train Akron Tiny**), sub-agent models, the Auto-Switch Brain (the routing key for Auto), the Orchestrator's pool, the second-model review, the Swarm budget and role pools |
 | | Images & Video APIs | Keys for image and video providers |
 | Agent | Memory & Notebooks | Saved facts and notebooks |
 | | AGENTS.md | The global and project instructions file, with a reset to the default |
@@ -521,7 +523,7 @@ Open Settings with ⌘, (Ctrl+, on Windows and Linux), from the account menu, or
 **Power and memory.** Akron does little while you are not using it. A hidden or minimized window stops all animation and pauses its background checks; decorative animations move only while something works or under the pointer. These need no setting. Three things you can choose:
 
 - **Keep awake**, from the status bar: **Off** (the computer sleeps as usual), **While agents work** (awake only while an agent is working) or **Always** (awake the whole time Akron is open, the same as the switch in Settings → General).
-- **Akron Tiny** starts the first time it is needed and stops after 10 minutes unused, which frees up to about 2 GB of memory. Change the time in Settings → Orchestrator & Swarm → Akron Tiny → **Stop when unused for** (2 to 60 minutes).
+- **Akron Tiny** runs on Akron's server, so nothing is downloaded or started on your computer and it uses no memory here. Only its small router runs on the computer.
 - **Memory and terminals**, in the status bar, shows how much memory all of Akron uses and lists terminal sessions; end one, or press **End stray terminals** for those no open terminal shows.
 
 ## 27. Keyboard shortcuts and commands
@@ -546,7 +548,7 @@ Open Settings with ⌘, (Ctrl+, on Windows and Linux), from the account menu, or
 
 **In the message box.** Enter sends; Shift+Enter adds a line. While the agent works, Enter queues your message for after this turn and ⌘Enter (Ctrl+Enter) tells the running agent now. ⇧Tab switches Build and Plan. `/` opens slash commands and skills; `@` mentions a file or an agent. With the permission menu open, 1 to 5 picks a mode.
 
-**In the IDE.** ⌘P opens a file by name, ⇧⌘P the command palette and ⇧⌘O a symbol; ⌃G (Ctrl+G) goes to a line. ⌘J shows or hides the terminal and ⌘B the agent. ⌘K in the editor is inline AI edit (Pro and Lifetime). ⌘S saves, ⌥⌘S (Ctrl+Alt+S) saves all, ⌘W closes a tab, ⇧⌘T reopens it and ⌃Tab (Ctrl+Tab) moves to the next one.
+**In the IDE.** ⌘P opens a file by name, ⇧⌘P the command palette and ⇧⌘O a symbol; ⌃G (Ctrl+G) goes to a line. ⌘J shows or hides the terminal and ⌘B the agent. ⌘K in the editor is inline AI edit. ⌘S saves, ⌥⌘S (Ctrl+Alt+S) saves all, ⌘W closes a tab, ⇧⌘T reopens it and ⌃Tab (Ctrl+Tab) moves to the next one.
 
 **In the jump palette (⌘J).** Type to filter; start with `pr`, `branch`, `port` or `chat` to see only that kind, `:5173` for a port and `#12` for a pull request. ↑ and ↓ move, Enter opens, Shift+Enter resumes a past session in a new chat, Escape closes.
 
@@ -633,37 +635,40 @@ The bar along the bottom of the window shows, from left to right:
 ### Plans and buying
 
 **Do I need an account?**
-Yes. Akron Code asks you to sign in with an Akron account from akroncode.dev. Creating one costs nothing, and the first 30 days include every feature.
+Yes. Akron Code asks you to sign in with an Akron account from akroncode.dev. Creating one costs nothing and needs no card, and the account starts on Free, with every feature.
 
-**How does the trial work?**
-It starts when you confirm your email and lasts 30 days, with every feature and no card. There is one trial per person. During the trial, Auto picks models with a routing key of your own ([the brain](#how-akron-decides-who-does-the-work-the-brain)).
+**Is it really free?**
+Yes, forever, and every feature is free: Auto, model ranking, failover, Swarm, the IDE tools, the Browser Bot and the rest. There is no trial and no card. Akron gives you no model except Akron Tiny, its small decision model; the models come from your own keys, your subscriptions or free providers ([the brain](#how-akron-decides-who-does-the-work-the-brain)).
 
-**What happens when the trial ends?**
-Nothing is charged and nothing stops working. The account moves to Free, with your chats, settings and projects as they were. Features that belong to Pro and Lifetime show a lock and an **Upgrade** button; the list is under [Plans](#plans-free-pro-and-lifetime).
+**What does Pro add?**
+One thing: Akron's hosted decision maker. It picks the model in Auto and ranks models in **Pick best models** without a key of yours. Everything else is the same on Free. More under [Plans](#plans-free-and-pro).
+
+**I started a trial before. What happens when it ends?**
+It finishes normally. Nothing is charged, and the account moves to Free, with every feature and your chats, settings and projects as they were.
 
 **What do the plans cost?**
-Free costs nothing. Pro is $3 for 30 days, $8 for 90 days or $24 for 365 days. Lifetime is $49 once. akroncode.dev/pricing always has the current prices.
+Free costs nothing. Pro is $10 a month or $96 a year. akroncode.dev/pricing always has the current prices.
 
 **Does Pro renew by itself?**
-No. Each payment adds its days to the ones you have left, and no card is kept. You get an email 7 days and 1 day before Pro ends, then 3 days of grace; after that the account is on Free until you pay again.
+No. Each payment adds 30 or 365 days to the ones you have left, and no card is kept. You get an email 7 days and 1 day before Pro ends, then 3 days of grace; after that the account is on Free, still with every feature, until you pay again.
 
-**Pro or Lifetime: which should I buy?**
-Both unlock every feature. Pro also includes Akron's routing key, so Auto works without a key of yours. Lifetime is paid once and Auto uses your own key; you can add Pro time to a Lifetime account later to get the routing key.
+**Which plan should I buy?**
+There is one paid plan, Pro, monthly or yearly. Buy it only if you want Akron's hosted decision maker; every feature is already free. Lifetime is no longer sold. An account that has it keeps it, and Pro time on top adds the hosted decision maker.
 
 **Is model usage part of the price?**
-No. You pay Akronlogic for the app only. Your Claude, ChatGPT, Gemini and other plans keep their own limits, and each API provider bills you for what you use through its key.
+No. Pro pays Akronlogic for the hosted decision maker only. Your Claude, ChatGPT, Gemini and other plans keep their own limits, and each API provider bills you for what you use through its key.
 
 **How do I pay?**
-From your dashboard on akroncode.dev: in the app, account menu → **Upgrade to Pro or Lifetime** or **Manage account & billing**. Payment goes through Akron Logic's secure checkout by card, mobile wallet or internet banking. Prices are set in US dollars and charged in Bangladeshi taka, and every payment gets an invoice in both. Enter a coupon code on the billing page before you pay.
+From your dashboard on akroncode.dev: in the app, account menu → **Get Pro: Akron's hosted decision maker** or **Manage account & billing**. Payment goes through Akron Logic's secure checkout by card, mobile wallet or internet banking. Prices are set in US dollars and charged in Bangladeshi taka, and every payment gets an invoice in both. Enter a coupon code on the billing page before you pay.
 
 **Can I get a refund?**
-Lifetime: a full refund if you ask within 14 days of buying, after which the licence ends. Pro: unused days are not refunded, and nothing renews, so there is nothing to cancel. How to ask is on akroncode.dev/refund.
+Pro: unused days are not refunded, and nothing renews, so there is nothing to cancel. How to ask is on akroncode.dev/refund.
 
 **How many computers can I use?**
 Three at once with one account. On a fourth, the sign-in screen offers **Sign out the oldest computer and continue**. Your dashboard lists your devices, and **Sign out of Akron** in the account menu frees the computer you are on.
 
 **Can I buy for a team?**
-Yes. Create an organisation from your dashboard and buy a seat for each member at the personal prices ($3 per Pro seat for 30 days, $49 per Lifetime seat). One invoice covers every seat; the pricing page lists what organisations add.
+Yes. Create an organisation from your dashboard and buy a seat for each member at the personal price ($10 a month or $96 a year per seat). One invoice covers every seat; the pricing page lists what organisations add.
 
 ### Models and subscriptions
 
@@ -689,13 +694,13 @@ With a local model (Ollama, LM Studio or another server on your computer), your 
 Start with Auto. Pick one model when you want exactly that model on every turn, the Orchestrator for changes across many files, and Swarm for a large build with independent parts. The table is in [Choose a mode](#how-akron-decides-who-does-the-work-the-brain).
 
 **What happens when my plan hits its limit?**
-On Pro, Lifetime and the trial, the next healthy model you allowed finishes the same reply. When every model in the turn is at its limit, a bar offers **Continue at** the reset time, and Akron then continues the chat by itself; **Not now** lets you pick another model instead. On Free, failover in the middle of a reply is locked, so you switch models yourself.
+On every plan, the next healthy model you allowed finishes the same reply. When every model in the turn is at its limit, a bar offers **Continue at** the reset time, and Akron then continues the chat by itself; **Not now** lets you pick another model instead.
 
 **Can I use OpenCode in Akron's chat?**
 Yes. Connect a provider in OpenCode (`opencode auth login`), press **Sync CLIs** in the model menu and pick a model from the **CLI · OpenCode** rows, or **OpenCode default model**. Follow-ups continue the same OpenCode session; Plan mode uses OpenCode's read-only plan agent ([OpenCode in the chat](#how-akron-decides-who-does-the-work-the-brain)).
 
-**Is Akron's routing model part of Lifetime or the trial?**
-No. It is only for paid Pro plans (and Lifetime with Pro time on top). On the trial and Lifetime, Auto and **Pick best models** use your own DeepSeek, OpenRouter or FreeLLMAPI key, or a model you are signed in to. Without one, the built-in rules pick and Akron says so once, with an **Add a key** button.
+**Is Akron's hosted decision maker part of Free?**
+No. It is the one thing Pro adds (and Lifetime with Pro time on top). Without Pro, Auto and **Pick best models** use your own DeepSeek, OpenRouter or FreeLLMAPI key, or a model you are signed in to. Without one, Akron Tiny and the built-in rules pick and Akron says so once, with an **Add a key** button.
 
 **What is the little clock beside the context ring?**
 The prompt-cache timer. On Claude and OpenAI models the start of the chat stays cached for about five minutes after each call. Send your next message before it reaches 0:00 and that part costs a fraction of the normal price.
@@ -706,7 +711,7 @@ Look at the usage chips at the left of the status bar (click one for every limit
 ### Privacy and your data
 
 **What leaves my computer?**
-Your prompts, the files you attach and the files the agent reads go to the model providers you set up, and to no one else. For the licence, akroncode.dev gets your email at sign-in, a device ID and name and the app version; an update check sends only the app version. On Pro, in Auto with no routing key of your own, akroncode.dev receives the first 1,200 characters of the message and the names of your connected models to pick a model, and does not keep the text. Akron collects no usage telemetry; crash reports are sent only if you turn them on (Settings → Give Feedback), and Help → Report a Problem uploads its scrubbed report only when you click Send. Settings → Permissions & Privacy → **Network & Privacy** lists every connection, with what it sends and when.
+Your prompts, the files you attach and the files the agent reads go to the model providers you set up, and to no one else, apart from the short texts Akron Tiny gets (below). For the licence, akroncode.dev gets your email at sign-in, a device ID and name and the app version; an update check sends only the app version. On Pro, in Auto with no routing key of your own, akroncode.dev receives the first 1,200 characters of the message and the names of your connected models to pick a model, and does not keep the text. Unless you switch it off, Akron Tiny on Akron's server gets a scrubbed copy (keys, emails, home folders and phone numbers removed) of short texts: a small-talk message with the last few chat lines, or the end of a reply for its recap. Akron does not keep that text either, and a chat on a model on your computer is not sent. Switched off (Settings → Orchestrator & Swarm → Akron Tiny, or Network & Privacy), signed out or offline, small talk gets the built-in reply and your selected model writes the recap. Akron collects no usage telemetry; crash reports are sent only if you turn them on (Settings → Give Feedback), and Help → Report a Problem uploads its scrubbed report only when you click Send. Settings → Permissions & Privacy → **Network & Privacy** lists every connection, with what it sends and when.
 
 **Can I turn off every optional connection?**
 Yes. **Local-only** in Network & Privacy turns off update checks, model-list refresh, web search, link previews, the keyless image fallback and connector auto-connect at once. Each also has a switch of its own.
@@ -741,7 +746,7 @@ The Windows app no longer bundles the agent CLIs, which makes it about 1.9 GB li
 Akron still runs. A few seconds after it opens it shows one notice saying what is low (memory, processor cores or free disk), and it may be slow. The minimums are 8 GB of memory, 4 cores and 6 GB of free disk.
 
 **Does Akron use power or memory when I am not using it?**
-Very little. A hidden or minimized window stops all animation and pauses its background checks. Akron Tiny stops after 10 minutes unused and frees up to about 2 GB; change that in Settings → Orchestrator & Swarm → Akron Tiny → **Stop when unused for**.
+Very little. A hidden or minimized window stops all animation and pauses its background checks. Akron Tiny runs on Akron's server, so it uses no memory on your computer.
 
 **How do I keep my computer awake while agents work?**
 Click **Keep awake** in the status bar and pick **While agents work**. **Always** keeps it awake the whole time Akron is open; **Off** lets it sleep as usual.
@@ -819,10 +824,10 @@ Yes, their data parts. Add Orca's catalog under **Plugin marketplaces** in Custo
 Open Settings → Models & Accounts and press **Sign in** (or **Reconnect**) on that provider, then finish on the vendor's page; if the page shows a code, paste it into the box in Akron. If the browser does not open, use **Open Login Link** or **Copy Terminal Command** in the sign-in box. Then press **Sync CLIs** at the bottom of the model menu. `/doctor` in a chat checks models, connectors and permissions, and the account menu's **Diagnose & repair** checks the app.
 
 **The Browser Bot does not connect.**
-Check four things. The Browser Bot runs on Pro, Lifetime and the trial, not on Free. Akron Code has to be open. In Settings → Browser Extension, "Listening for extension" means the browser has not connected yet: make sure the extension is turned on in the browser's extensions page, reload it there, then press **Refresh** on the card. "Shared with another Akron Code window" means a second copy of Akron holds the connection: close it. "The bridge is not running" is fixed by the account menu → **Diagnose & repair**.
+The Browser Bot runs on every plan, so check three things. Akron Code has to be open. In Settings → Browser Extension, "Listening for extension" means the browser has not connected yet: make sure the extension is turned on in the browser's extensions page, reload it there, then press **Refresh** on the card. "Shared with another Akron Code window" means a second copy of Akron holds the connection: close it. "The bridge is not running" is fixed by the account menu → **Diagnose & repair**.
 
 **Auto says it is using built-in rules.**
-Auto has no routing model to ask. On Pro, make sure you are signed in. During the trial and on Lifetime, add a key in Settings → Orchestrator & Swarm → **Auto-Switch Brain**: an OpenRouter or DeepSeek key, FreeLLMAPI, or any model you are signed in to.
+Auto has no decision maker to ask, so Akron Tiny and the built-in rules choose. On Pro, make sure you are signed in. Without Pro, add a key in Settings → Orchestrator & Swarm → **Auto-Switch Brain**: an OpenRouter or DeepSeek key, FreeLLMAPI, or any model you are signed in to.
 
 **How do I report a problem?**
 Use **Help → Report a Problem…** in the menu bar, **Help** → **Send feedback** in the row above your account, or the account menu → **Send feedback** (Settings → Give Feedback), which removes secrets and personal data from the report before it is sent.

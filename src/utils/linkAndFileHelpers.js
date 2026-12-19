@@ -30,8 +30,9 @@ export function parseFileToken(raw) {
 
   const lineMatch = FILE_EXT_RE.exec(s);
   if (!lineMatch) return null;
-  const line = lineMatch[1] ? Number(lineMatch[1]) : null;
-  const cleanPath = line ? s.slice(0, -lineMatch[1].length - 1) : s;
+  // `!= null`, not truthiness: "a.js:0" has a line part too (hunt 59 r4, item 15).
+  const line = lineMatch[1] != null ? Number(lineMatch[1]) : null;
+  const cleanPath = line != null ? s.slice(0, -lineMatch[1].length - 1) : s;
   if (!cleanPath || /^\.\.?$/.test(cleanPath)) return null;
   return { path: cleanPath, line };
 }
@@ -97,8 +98,9 @@ function linkifyPlainSegment(seg) {
 export function linkifyBareDomains(md) {
   const src = String(md || '');
   if (!src) return '';
-  // Split out fenced code blocks first so we never rewrite code examples.
-  const fenceParts = src.split(/(```[\s\S]*?```|~~~[\s\S]*?~~~)/g);
+  // Split out fenced code blocks first so we never rewrite code examples. A fence still being
+  // streamed (no closing fence yet) is code too (hunt 59 r4, item 15), as in protectMath.
+  const fenceParts = src.split(/(```[\s\S]*?(?:```|$)|~~~[\s\S]*?(?:~~~|$))/g);
   return fenceParts.map((part, idx) => {
     if (idx % 2 === 1) return part;
     // Protect inline code spans, markdown links `[label](url)`, and HTML tags `<...>`.

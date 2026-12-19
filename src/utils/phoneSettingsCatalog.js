@@ -28,7 +28,6 @@ export const PHONE_SECTIONS = [
   { id: 'models', title: 'Models & routing', sub: 'Thinking, tools, Auto, Orchestrator, Akron Tiny' },
   { id: 'agents', title: 'Agents & tools', sub: 'Profile, review, Swarm limits, sub-agents' },
   { id: 'security', title: 'Security & privacy', sub: 'Permissions, computer use, connections' },
-  { id: 'browser', title: 'Browser', sub: 'Links and downloads' },
   { id: 'voice', title: 'Voice', sub: 'Dictation engine and language' },
   { id: 'memory', title: 'Memory', sub: 'Long-term memory' },
   { id: 'skills', title: 'Skills', sub: 'Turn skills on or off' },
@@ -42,6 +41,7 @@ const NET_AT_COMPUTER = 'Turn this on at the computer: it opens a connection to 
 const SEND_AT_COMPUTER = 'Turn this on at the computer: it sends data off this computer.';
 const OPEN_AT_COMPUTER = 'Turn this on at the computer: it opens this computer to other devices.';
 const PROTECT_AT_COMPUTER = 'Turn this off at the computer: it protects you.';
+const VOICE_AT_COMPUTER = 'Sending your voice off this computer is chosen at the computer.';
 
 const S = (ctx) => ctx.settings || {};
 const F = (ctx) => ctx.features || {};
@@ -69,6 +69,18 @@ const NOTIF_DEFAULTS = { agent: true, permissions: true, questions: true, errors
 const SOUND_DEFAULTS = { agent: 'staplebops-01', permissions: 'staplebops-02', questions: 'staplebops-05', errors: 'none' };
 const SUBAGENTS = [['Explore', 'Explore'], ['Plan', 'Plan'], ['Bash', 'Bash'], ['verifier', 'Verifier'], ['code-reviewer', 'Code reviewer']];
 const PERMS = [['ask', 'Ask first'], ['auto', 'Auto'], ['acceptEdits', 'Edits only'], ['plan', 'Plan']];
+// How much each mode lets Akron do without asking; the same order as App.jsx and the main process.
+const PERM_RANK = { plan: 0, ask: 1, acceptEdits: 2, auto: 3, bypass: 4 };
+const permRank = (m) => (Object.prototype.hasOwnProperty.call(PERM_RANK, m) ? PERM_RANK[m] : 4);
+const LOOSER_AT_COMPUTER = 'Modes that ask less are chosen at the computer.';
+// Hunt 59 r4, item 2: the phone may make Akron ask more, never less. It is offered only the
+// current mode and the stricter ones, and `set` refuses a looser one even if one is sent.
+export function phonePermissionChoices(current) {
+  const cur = String(current || 'ask');
+  const out = PERMS.filter(([v]) => permRank(v) <= permRank(cur));
+  if (cur === 'bypass') out.push(['bypass', 'Full access (set at the computer)']);
+  return out;
+}
 
 export function buildPhoneEntries(ctx) {
   const E = [];
@@ -217,8 +229,10 @@ export function buildPhoneEntries(ctx) {
   // ---------- Security & privacy ----------
   const perm = String(ctx.permissions || 'ask');
   E.push({ id: 'security.permissions', section: 'security', group: 'Permissions', label: 'When Akron wants to act', type: 'choice',
-    choices: perm === 'bypass' ? [...PERMS, ['bypass', 'Full access (set at the computer)']] : PERMS,
-    get: (c) => String(c.permissions || 'ask'), set: (c, v) => c.setPermissions(v) });
+    ...(perm !== 'plan' && perm !== 'bypass' ? { sub: LOOSER_AT_COMPUTER } : {}),
+    choices: phonePermissionChoices(perm),
+    get: (c) => String(c.permissions || 'ask'),
+    set: (c, v) => (permRank(v) > permRank(String(c.permissions || 'ask')) ? { error: LOOSER_AT_COMPUTER } : c.setPermissions(v)) });
   for (const [key, label, deflt] of [['trustedFolders', 'Trusted folders run commands without asking', false], ['computerUse', 'Computer use (screen, mouse, keyboard)', true], ['autoApproveAgentTools', 'Always allow everything', false], ['computerUseTeach', 'Computer use: teach and record', false], ['chrome', 'Chrome control', false], ['bridges', 'Bot bridges (webhook server)', false]]) {
     E.push({ id: `security.${key}`, section: 'security', group: 'What Akron may do', label, type: 'toggle', ...onAtComputer(key === 'bridges' ? OPEN_AT_COMPUTER : ON_AT_COMPUTER),
       get: (c) => (deflt ? F(c)[key] !== false : Boolean(F(c)[key])), set: (c, v) => c.saveFeat({ ...F(c), [key]: v }) });
@@ -239,10 +253,13 @@ export function buildPhoneEntries(ctx) {
     }
   }
 
-  // ---------- Browser, voice, memory, skills, git, updates, system ----------
-  E.push(st('browser.links', 'browser', 'Open links', 'choice', 'browserLinkMode', { choices: [['internal', 'In Akron\'s browser'], ['external', 'In your web browser']], get: (c) => S(c).browserLinkMode || 'internal' }));
-  E.push(st('browser.downloads', 'browser', 'Downloads folder', 'text', 'browserDownloadsDir', { placeholder: '~/Downloads', maxLength: 300, get: (c) => S(c).browserDownloadsDir || '' }));
-  E.push(st('voice.engine', 'voice', 'Recognition', 'choice', 'voiceEngine', { choices: [['auto', 'Auto'], ['local', 'On this computer'], ['gateway', 'Akron gateway']], get: (c) => S(c).voiceEngine || 'auto' }));
+  // ---------- Voice, memory, skills, git, updates, system ----------
+  // Hunt 59: the Browser section ("Open links", "Downloads folder") is gone with its desktop controls:
+  // nothing read browserLinkMode or browserDownloadsDir, so changing them from the phone did nothing.
+  // 'auto' tries the gateway first, so only 'local' keeps the recording on this computer: once it
+  // is chosen, sending voice out again is chosen at the computer (hunt 59 r4, item 2).
+  E.push(st('voice.engine', 'voice', 'Recognition', 'choice', 'voiceEngine', { choices: [['auto', 'Auto'], ['local', 'On this computer'], ['gateway', 'Akron gateway']], get: (c) => S(c).voiceEngine || 'auto',
+    locked: (_c, v) => (v === 'local' ? VOICE_AT_COMPUTER : ''), safe: (v) => v === 'local' }));
   E.push(st('voice.lang', 'voice', 'Dictation language', 'choice', 'voiceLang', { choices: [['en-US', 'English (US)'], ['en-GB', 'English (UK)'], ['pl-PL', 'Polski'], ['de-DE', 'Deutsch'], ['es-ES', 'Español'], ['fr-FR', 'Français'], ['ja-JP', '日本語'], ['zh-CN', '中文']], get: (c) => S(c).voiceLang || 'en-US' }));
   E.push(st('memory.use', 'memory', 'Use long-term memory in prompts', 'toggle', 'useMemory', { get: (c) => S(c).useMemory !== false }));
   E.push({ id: 'memory.autoCurate', section: 'memory', label: 'Learn from my messages', sub: 'Keeps notes from what you tell Akron', type: 'toggle',

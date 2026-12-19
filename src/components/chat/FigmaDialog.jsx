@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { isComposingEvent } from '../../utils/imeGuard.js';
 
 // + → Figma design. Connects Figma if it isn't already (a personal access token, or the
 // MCP server built into the Figma desktop app), takes the frame link, and drops a ready
@@ -74,7 +75,7 @@ export function FigmaDialog({ open, onClose, onInsert, Icon }) {
         <div className="figma-body">
           <label className="figma-field">Figma frame or file link
             <input type="url" autoFocus value={url} placeholder="https://www.figma.com/design/…?node-id=…"
-              onChange={(e) => setUrl(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') run(); }} />
+              onChange={(e) => setUrl(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !isComposingEvent(e)) run(); }} />
           </label>
           <p className="figma-hint">In Figma, right-click a frame → <b>Copy link to selection</b>.</p>
 

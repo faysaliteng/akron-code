@@ -9,6 +9,7 @@ import { feedAgentTerminal, feedAgentStatus, toolArgText } from '../utils/agentT
 import { noticeOpts } from '../utils/settingsFocus.js';
 import { parseDeepLink } from '../utils/deepLink.js';
 import { appendThinking, pendingTextAdd, pendingTextDrain } from '../utils/imageAttach.js';
+import { keepLocalChat } from '../utils/r2-guards.js';
 
 /**
  * Which pending permission/question cards a finished run takes with it. An item goes only when it
@@ -882,7 +883,9 @@ export function useAutobotEventStream({
             }
             setConvs((cs) => {
               const list = Array.isArray(cs) ? cs : [];
-              const kept = list.map((c) => (incoming.has(c.id) ? { ...c, ...incoming.get(c.id), pinned: c.pinned, archived: c.archived } : c));
+              // The open copy wins when the user continued the chat here (more, newer or Akron-made
+              // messages, some maybe not saved yet): the import never replaces that history.
+              const kept = list.map((c) => (incoming.has(c.id) && !keepLocalChat(c, incoming.get(c.id)) ? { ...c, ...incoming.get(c.id), pinned: c.pinned, archived: c.archived } : c));
               const fresh = [...incoming.values()].filter((c) => !list.some((x) => x.id === c.id));
               return [...fresh, ...kept];
             });

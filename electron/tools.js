@@ -2320,13 +2320,6 @@ async function gateToolCall(name, args, ctx) {
       || (SHELL_ALIASES.has(name) && args && args.command ? denyReason(await ctx.checkDeny('Bash', { command: String(args.command) })) : '');
     if (why) { const result = { content: `Blocked: ${name} — ${why}.`, isError: true, denied: true }; return { ok: false, result, reason: result.content }; }
   }
-  // Plans v2 (item 46u): on Free, tools only Akron has answer with the upgrade message, so the
-  // model tells the user and carries on with ordinary tools.
-  {
-    let locked = '';
-    try { locked = require('./entitlements').lockedTool(name, args); } catch (_) { locked = ''; }
-    if (locked) { const result = { content: locked, isError: true, upgrade: true }; return { ok: false, result, reason: result.content }; }
-  }
   // Phase 10: tool groups the organisation switched off (signed licence, electron/org-policy.js).
   {
     let blocked = '';

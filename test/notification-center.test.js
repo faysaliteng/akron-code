@@ -27,8 +27,7 @@ function loadNotificationExports() {
     useMemo: (fn) => fn(),
   };
   const fn = new Function('require', 'module', 'exports', out.code);
-  const plansStub = { isUpgradeText: (t) => /is part of Pro and Lifetime/.test(String(t || '')), openBilling: () => {} };
-  fn((id) => (id === 'react' ? reactStub : id === '../utils/plans.js' ? plansStub : id === '../utils/settingsFocus.js' ? require(path.join(ROOT, 'src', 'utils', 'settingsFocus.js')) : id === '../utils/a11y.js' ? { onActivateKey: (f) => f, isActivationKey: () => false } : require(id)), mod, mod.exports);
+  fn((id) => (id === 'react' ? reactStub : id === '../utils/settingsFocus.js' ? require(path.join(ROOT, 'src', 'utils', 'settingsFocus.js')) : id === '../utils/a11y.js' ? { onActivateKey: (f) => f, isActivationKey: () => false } : require(id)), mod, mod.exports);
   return mod.exports;
 }
 

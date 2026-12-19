@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Icon, ModelLogo } from './Icon.jsx';
 import { installingLine, runtimeIdForProvider } from '../utils/runtimeRows.js';
+import { isComposingEvent } from '../utils/imeGuard.js';
 
 function cleanLine(v) {
   return String(v == null ? '' : v).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 240);
@@ -355,7 +356,7 @@ export function CliLoginModal({ controller }) {
                 value={codeInput}
                 disabled={busy || flow.sentCode}
                 onChange={(e) => setCodeInput(e.target.value)}
-                onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); submitCode(); } }}
+                onKeyDown={(e) => { if (e.key === 'Enter' && !isComposingEvent(e)) { e.preventDefault(); submitCode(); } }}
               />
               <button
                 type="button"
@@ -407,7 +408,7 @@ export function CliLoginModal({ controller }) {
               Retry
             </button>
           )}
-          <button type="button" className="btn-mini" data-testid="cli-login-cancel" onClick={cancel} style={{ marginLeft: 'auto' }}>
+          <button type="button" className="btn-mini" data-testid="cli-login-cancel" onClick={cancel} style={{ marginInlineStart: 'auto' }}>
             {isDone ? 'Close' : 'Cancel'}
           </button>
         </div>

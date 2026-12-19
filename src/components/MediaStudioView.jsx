@@ -3,6 +3,8 @@ import { Icon } from './Icon.jsx';
 import { tildePath } from '../utils/homePath.js';
 import { MediaDocCard, MediaModelPicker } from './MediaDocCard.jsx';
 import { EmptyState, ErrorState, LoadingState } from './common/States.jsx';
+import { mediaDeleteTarget } from '../utils/r0-hunt59.js';
+import { tf } from '../i18n-dom.js';
 
 const STYLE_PRESETS = [
   { id: '', label: 'Auto' },
@@ -173,12 +175,20 @@ export function MediaStudioView({ cwd = '', provider = null, focusPath = '', onO
     }
   };
 
-  const handleDeleteItem = async (item) => {
+  // Hunt 59: the card passes the file it shows (an edit after Remove BG / Upscale / AI edit); the original was
+  // removed instead. The library entry leaves the list only when the main process says it was removed.
+  const handleDeleteItem = async (item, shownPath) => {
     if (!window.autobot || typeof window.autobot.mediaStudioDelete !== 'function') return;
+    const target = mediaDeleteTarget(item, shownPath);
+    if (!target.path && !target.id) return;
+    if (!window.confirm(tf('Remove this file from the media library?'))) return;
     try {
-      await window.autobot.mediaStudioDelete({ id: item.id, path: item.path });
-      setLibrary((prev) => prev.filter((x) => x.path !== item.path));
-    } catch (_) {}
+      const res = await window.autobot.mediaStudioDelete(target);
+      if (!res || res.ok === false) { if (setError) setError((res && res.error) || 'Could not remove it from the library.'); return; }
+      setLibrary((prev) => prev.filter((x) => x.path !== target.path && !(target.id && x.id === target.id)));
+    } catch (e) {
+      if (setError) setError((e && e.message) || 'Could not remove it from the library.');
+    }
   };
 
   const filteredLibrary = useMemo(() => {
@@ -444,7 +454,7 @@ export function MediaStudioView({ cwd = '', provider = null, focusPath = '', onO
                 setVidSourceImage(fp);
                 setMode('video');
               }}
-              onDelete={() => handleDeleteItem(item)}
+              onDelete={(shownPath) => handleDeleteItem(item, shownPath)}
             />
           ))}
         </div>

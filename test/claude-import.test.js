@@ -208,8 +208,10 @@ test('an imported chat works in its Claude Code folder; "Last run" never shows a
 test('Settings > Migration has the same import, for when the banner was hidden', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'src/components/settings/MigrationWizard.jsx'), 'utf8');
   assert.match(src, /data-testid="cc-import-settings"/);
-  assert.match(src, /window\.autobot\.claudeImportRun\(\{ known: \{\} \}\)/);
-  assert.match(src, /<ClaudeConversationsRow setNotice=\{setNotice\} \/>/);
+  // Hunt 59: it imports with the chats already here (`known`), never `known: {}` (that re-imported every
+  // session and replaced chats continued in Akron).
+  assert.match(src, /window\.autobot\.claudeImportRun\(\{ known \}\)/);
+  assert.match(src, /<ClaudeConversationsRow setNotice=\{setNotice\} convs=\{convs\} \/>/);
 });
 
 // Owner's screenshot, 3 Dec 12:03: a second profile (empty resume registry) offered and

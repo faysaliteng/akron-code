@@ -143,8 +143,10 @@ export function AgentTerminal({ cwd, agentId, convId = null, settings = null, ta
     const n = statusNotice(prev, next, labelRef.current);
     if (n) sendDesktopNotification(n.kind, n.title, n.body, settingsRef.current, { convId });
   }, [convId]);
-  const onStartTab = useCallback((id) => {
-    live.current = { pty: id, tracker: createTermStatus(), startedAt: Date.now(), lastOut: 0, sawOut: false, paste: (launchRef.current && launchRef.current.paste) || '', broughtTo: 0 };
+  // siNonce: the tab's shell-integration nonce; without it the tracker ignores the command marks
+  // and the terminal could never read "Exited" / "Failed".
+  const onStartTab = useCallback((id, siNonce = '') => {
+    live.current = { pty: id, tracker: createTermStatus({ nonce: typeof siNonce === 'string' ? siNonce : '' }), startedAt: Date.now(), lastOut: 0, sawOut: false, paste: (launchRef.current && launchRef.current.paste) || '', broughtTo: 0 };
     setBackNote('');
     statusRef.current = 'starting';
     setStatus('starting');

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { orcaPluginsChanged } from '../../orcaPlugins.js';
 import { orcaAddedSummary } from './ClaudeMarketplaces.jsx';
+import { isComposingEvent } from '../../utils/imeGuard.js';
 
 // Item 53: Orca plugins installed in Akron (electron/orca-plugins.js). Install one
 // straight from a GitHub repository, see what it added and what is not supported
@@ -72,9 +73,9 @@ export function OrcaPlugins({ query = '', setNotice, setError }) {
       </div>
       <div className="mkt-add">
         <input className="mkt-input" value={spec} placeholder="owner/name or a git URL" aria-label="Orca plugin repository" disabled={busy === 'install'}
-          onChange={(e) => setSpec(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') install(); }} />
+          onChange={(e) => setSpec(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !isComposingEvent(e)) install(); }} />
         <input className="mkt-input" value={subdir} placeholder="folder (optional)" aria-label="Folder in the repository" disabled={busy === 'install'} style={{ maxWidth: 180 }}
-          onChange={(e) => setSubdir(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') install(); }} />
+          onChange={(e) => setSubdir(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !isComposingEvent(e)) install(); }} />
         <button type="button" className="primary" disabled={busy === 'install' || !spec.trim()} onClick={install}>{busy === 'install' ? 'Installing…' : 'Install from repository'}</button>
       </div>
       {!shown.length && <div className="mkt-empty">No Orca plugin installed.</div>}

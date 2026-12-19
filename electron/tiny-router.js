@@ -5,8 +5,10 @@
 // Owner, 3 Dec 11:30: "train akron tiny with 200 cases". It is trained on the 200
 // hand-checked requests in tiny-cases.jsonl, plus the turns this computer recorded
 // (when recording is on), in a few milliseconds on the computer itself: softmax
-// regression over words, word pairs, letter triples and a few shape signals. No GPU,
-// no network, nothing leaves the computer.
+// regression over words, word pairs, letter triples and a few shape signals. No GPU.
+// Since 9 Dec 2026 the weights Akron trains centrally (from examples users chose to
+// share) are fetched every 6 hours and replace the local fit; the router still runs
+// here, so choosing a plan needs no round trip and works offline.
 //
 // It never acts alone: tiny-advice.js lets it change the rules' plan only when it is
 // at least as sure as the gate measured by cross-validation (scripts/tiny/eval-cases.js).

@@ -79,7 +79,8 @@ test('loop: see → plan → press by id in Background mode posts to the app\'s 
   assert.strictEqual(r.actions, 1);
   const node = h.native.calls.find((c) => c[0] === 'node');
   assert.ok(node, 'the press went through the AX action');
-  assert.deepStrictEqual(h.audit.map((a) => a.action + ':' + a.decision), ['run:started', 'grant:granted', 'run:done']);
+  // Round 21 (hunt 59): every executed action is in the ledger before it runs (allowed actions left none).
+  assert.deepStrictEqual(h.audit.map((a) => a.action + ':' + a.decision), ['run:started', 'grant:granted', 'press e1:allowed', 'run:done']);
   assert.ok(h.events.some((e) => e.kind === 'turn'));
   assert.ok(h.events.some((e) => e.kind === 'action' && /press e1/.test(e.command)));
 });
@@ -182,7 +183,11 @@ test('voice: the push-to-talk hotkey toggles listening and broadcasts; a taken k
   const sent = [];
   const gs = { register: (acc, cb) => { if (acc === 'Taken') return false; reg.set(acc, cb); return true; }, unregister: (acc) => reg.delete(acc) };
   const v = createVoice({ globalShortcut: gs, broadcast: (e) => sent.push(e) });
-  assert.deepStrictEqual(v.enablePtt('Taken'), { ok: false, error: 'Taken is taken by another app' });
+  // Round 21 (hunt 59): only a modifier chord can be the global key (a bare key was swallowed system-wide).
+  assert.deepStrictEqual(v.enablePtt('Control+Alt+K'), { ok: true, accelerator: 'Control+Alt+K' });
+  gs.register = ((orig) => (acc, cb) => (acc === 'Control+Shift+K' ? false : orig(acc, cb)))(gs.register);
+  assert.deepStrictEqual(v.enablePtt('Control+Shift+K'), { ok: false, error: 'Control+Shift+K is taken by another app' });
+  assert.strictEqual(v.enablePtt('Escape').ok, false);
   assert.deepStrictEqual(v.enablePtt(), { ok: true, accelerator: 'Control+Space' });
   reg.get('Control+Space')();
   assert.deepStrictEqual(sent[0], { type: 'deepdive-ptt', listening: true, accelerator: 'Control+Space' });
@@ -205,5 +210,10 @@ test('loop: the target app is pinned, so a card or another window in front never
   assert.strictEqual(r.status, 'done');
   assert.ok(seen.length >= 3);
   assert.ok(seen.every((a) => a === 'Fake' || a === 'com.fake'), `every look named the target: ${JSON.stringify(seen)}`);
-  assert.ok(seen.slice(1).every((a) => a === 'com.fake'), 'after the first view the pin is the bundle id');
+  // The first view may look more than once before it settles (how many depends on what earlier views left cached),
+  // all by the named app; from the first look by bundle id on, every look stays pinned to it.
+  const firstPinned = seen.indexOf('com.fake');
+  assert.ok(firstPinned >= 1, `the run pinned the bundle id after its first view: ${JSON.stringify(seen)}`);
+  assert.ok(seen.slice(0, firstPinned).every((a) => a === 'Fake'), 'before the pin, looks name the app the run asked for');
+  assert.ok(seen.slice(firstPinned).every((a) => a === 'com.fake'), 'after the first view the pin is the bundle id');
 });

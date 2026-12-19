@@ -1,9 +1,12 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { orcaPluginsChanged } from '../../orcaPlugins.js';
 import { updatesLine } from './marketplaceText.js';
 import { RatingBadge, PluginReviews } from './PluginReviews.jsx';
 import { reviewKey } from '../../utils/reviewKey.js';
 import { EmptyState, ErrorState, LoadingState } from '../common/States.jsx';
+import { isComposingEvent } from '../../utils/imeGuard.js';
+import { tr as tf, tfCount } from '../../utils/r1-i18n.js'; // lazy i18n-dom: this panel is bundled in Node tests
+import { createRequestSeq, validOpenId, dataFor } from '../../utils/r1-hunt59.js';
 
 // Item 52: Claude Code plugin marketplaces (electron/plugin-marketplaces.js).
 // Add a marketplace repository, browse and search its plugins, install one.
@@ -16,8 +19,18 @@ const ORCA_KINDS = { themes: 'look', terminalThemes: 'terminal theme', fonts: 'f
 /** "2 looks, 1 font" from an installed Orca plugin record. */
 export function orcaAddedSummary(p) {
   if (!p) return '';
-  const n = (k, one) => { const c = (p[k] || []).length; return c ? `${c} ${one}${c === 1 ? '' : 's'}` : ''; };
-  return [n('looks', 'look'), n('terminalThemes', 'terminal theme'), n('fonts', 'font'), n('syntaxes', 'syntax'), n('iconThemes', 'icon theme'), n('mcp', 'MCP server (off until you enable it)'), p.editorThemes ? `${p.editorThemes} editor theme${p.editorThemes === 1 ? '' : 's'}` : ''].filter(Boolean).join(', ');
+  // Hunt 59 (r1, item 17): each count is one translatable template with its plural form.
+  const n = (c, one, other) => (c ? tfCount(c, { one, other }) : '');
+  const len = (k) => (p[k] || []).length;
+  return [
+    n(len('looks'), '{n} look', '{n} looks'),
+    n(len('terminalThemes'), '{n} terminal theme', '{n} terminal themes'),
+    n(len('fonts'), '{n} font', '{n} fonts'),
+    n(len('syntaxes'), '{n} syntax', '{n} syntaxes'),
+    n(len('iconThemes'), '{n} icon theme', '{n} icon themes'),
+    n(len('mcp'), '{n} MCP server (off until you enable it)', '{n} MCP servers (off until you enable them)'),
+    n(Number(p.editorThemes) || 0, '{n} editor theme', '{n} editor themes'),
+  ].filter(Boolean).join(', ');
 }
 /** Where to find what an Orca plugin added (hand test 5 Dec: a terminal colour pack said "Pick its
  *  look in Settings → Appearance" although it adds no look). */
@@ -36,6 +49,7 @@ export function orcaWhereHint(p) {
   return t[0].toUpperCase() + t.slice(1) + '.';
 }
 const PAGE = 48;
+const I18N = { tf, tfCount }; // hunt 59 (r1): the reviews panel's sentences, translated
 
 
 export function ClaudeMarketplaces({ query = '', setNotice, setError, onChanged }) {
@@ -46,7 +60,7 @@ export function ClaudeMarketplaces({ query = '', setNotice, setError, onChanged 
   const [spec, setSpec] = useState('');
   const [busy, setBusy] = useState('');
   const [openId, setOpenId] = useState('');
-  const [data, setData] = useState(null);
+  const [rawData, setData] = useState(null);
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('');
   const [limit, setLimit] = useState(PAGE);
@@ -57,6 +71,8 @@ export function ClaudeMarketplaces({ query = '', setNotice, setError, onChanged 
   const [listLoaded, setListLoaded] = useState(false);
   const [listError, setListError] = useState('');
   const [pluginsError, setPluginsError] = useState('');
+  // Hunt 59 (r1, item 2): only the open tab's own plugin list is ever drawn or acted on.
+  const data = dataFor(rawData, openId);
 
   const load = useCallback(async () => {
     if (!api || !api.marketplaces) { setListLoaded(true); return; }
@@ -69,17 +85,24 @@ export function ClaudeMarketplaces({ query = '', setNotice, setError, onChanged 
   }, [api]);
   useEffect(() => { load(); }, [load]);
 
+  // Hunt 59 (r1, item 2): the answer is tagged with its marketplace and a stale one (an earlier tab,
+  // an earlier read of this tab) is dropped, so Install never pairs tab B with a card from tab A.
+  const pluginsSeq = useRef(null);
+  if (!pluginsSeq.current) pluginsSeq.current = createRequestSeq();
   const loadPlugins = useCallback(async (id) => {
     if (!api || !id) return;
+    const req = pluginsSeq.current.next();
     setPluginsError('');
     try {
       const r = await api.marketplacePlugins(id, {});
-      setData(r && r.ok ? r : null);
+      if (!pluginsSeq.current.isCurrent(req)) return;
+      setData(r && r.ok ? { ...r, id } : null);
       if (r && !r.ok) { setPluginsError(r.error || 'Could not read this marketplace.'); if (setError) setError(r.error); }
-    } catch (e) { setPluginsError((e && e.message) || 'Could not read this marketplace.'); }
+    } catch (e) { if (pluginsSeq.current.isCurrent(req)) setPluginsError((e && e.message) || 'Could not read this marketplace.'); }
   }, [api, setError]);
-  useEffect(() => { if (openId) loadPlugins(openId); else setData(null); setSearch(''); setCategory(''); setLimit(PAGE); setOpenReviews(''); }, [openId, loadPlugins]);
-  useEffect(() => { if (!openId && list.length) setOpenId(list[0].id); }, [list, openId]);
+  useEffect(() => { setData(null); if (openId) loadPlugins(openId); else pluginsSeq.current.cancel(); setSearch(''); setCategory(''); setLimit(PAGE); setOpenReviews(''); }, [openId, loadPlugins]);
+  // Hunt 59 (r1, item 1): an open id that is not in the list (the tab was just removed) moves to the first tab.
+  useEffect(() => { const next = validOpenId(list, openId); if (next !== openId) setOpenId(next); }, [list, openId]);
 
   const add = async (value) => {
     const v = String(value || '').trim();
@@ -89,7 +112,7 @@ export function ClaudeMarketplaces({ query = '', setNotice, setError, onChanged 
       const r = await api.marketplaceAdd(v);
       if (!r || !r.ok) { if (setError) setError((r && r.error) || 'Could not add the marketplace'); return; }
       setSpec('');
-      if (setNotice) setNotice(`Added ${r.marketplace.name}: ${r.marketplace.count} plugins. Nothing is installed until you pick one.`);
+      if (setNotice) setNotice(tfCount(r.marketplace.count, { one: 'Added {name}: {n} plugin. Nothing is installed until you pick one.', other: 'Added {name}: {n} plugins. Nothing is installed until you pick one.' }, { name: r.marketplace.name }));
       await load();
       setOpenId(r.marketplace.id);
     } finally { setBusy(''); }
@@ -102,8 +125,8 @@ export function ClaudeMarketplaces({ query = '', setNotice, setError, onChanged 
       // Item 52: Refresh also looks for newer versions of the plugins installed from it (nothing changes until Update).
       let c = null;
       try { if (api.marketplaceCheckUpdates) c = await api.marketplaceCheckUpdates(m.id); } catch (_) {}
-      if (setNotice) setNotice(`${r.marketplace.name}: ${r.marketplace.count} plugins.${updatesLine(c)}`);
-      await load(); await loadPlugins(m.id);
+      if (setNotice) setNotice(tfCount(r.marketplace.count, { one: '{name}: {n} plugin.', other: '{name}: {n} plugins.' }, { name: r.marketplace.name }) + updatesLine(c, { tf, tfCount }));
+      await load(); if (m.id === openId) await loadPlugins(m.id); // another tab's refresh leaves this tab's cards alone
     } finally { setBusy(''); }
   };
   const remove = async (m) => {
@@ -112,6 +135,8 @@ export function ClaudeMarketplaces({ query = '', setNotice, setError, onChanged 
     try {
       const r = await api.marketplaceRemove(m.id);
       if (!r || !r.ok) { if (setError) setError((r && r.error) || 'Could not remove'); return; }
+      // Hunt 59 (r1, item 1): drop it from the list now, so the tab effect never re-opens the removed id.
+      setList((l) => l.filter((x) => x.id !== m.id));
       if (openId === m.id) setOpenId('');
       await load();
     } finally { setBusy(''); }
@@ -126,13 +151,14 @@ export function ClaudeMarketplaces({ query = '', setNotice, setError, onChanged 
       if (p.format === 'orca') {
         const added = orcaAddedSummary(r.plugin);
         const warn = r.plugin && r.plugin.warnings && r.plugin.warnings.length ? ` Skipped: ${r.plugin.warnings.join(' ')}` : '';
-        if (setNotice) { const where = orcaWhereHint(r.plugin); setNotice(`Installed ${p.title || p.name}${added ? `: ${added}` : ''}.${where ? ` ${where}` : ''}${warn}`); }
+        if (setNotice) { const where = orcaWhereHint(r.plugin); setNotice((added ? tf('Installed {name}: {added}.', { name: p.title || p.name, added }) : tf('Installed {name}.', { name: p.title || p.name })) + (where ? ` ${where}` : '') + warn); }
         await orcaPluginsChanged();
         try { window.dispatchEvent(new CustomEvent('akron:orca-plugins-changed')); } catch (_) {}
       } else {
         const c = (r.pack && r.pack.counts) || {};
-        const parts = ['skills', 'agents', 'commands'].filter((k) => c[k]).map((k) => `${c[k]} ${k}`);
-        if (setNotice) setNotice(`Installed ${p.name}${parts.length ? `: ${parts.join(', ')}` : ''}.`);
+        const KINDS = { skills: ['{n} skill', '{n} skills'], agents: ['{n} agent', '{n} agents'], commands: ['{n} command', '{n} commands'] };
+        const parts = ['skills', 'agents', 'commands'].filter((k) => c[k]).map((k) => tfCount(c[k], { one: KINDS[k][0], other: KINDS[k][1] }));
+        if (setNotice) setNotice(parts.length ? tf('Installed {name}: {added}.', { name: p.name, added: parts.join(', ') }) : tf('Installed {name}.', { name: p.name }));
       }
       await loadPlugins(openId);
       if (onChanged) { try { await onChanged(); } catch (_) {} }
@@ -160,7 +186,7 @@ export function ClaudeMarketplaces({ query = '', setNotice, setError, onChanged 
     }
     setBusy('');
     if (failed.length && setError) setError(`Could not update ${failed.join(', ')}.`);
-    else if (setNotice) setNotice(`Updated ${list.length} plugin${list.length === 1 ? '' : 's'}.`);
+    else if (setNotice) setNotice(tfCount(list.length, { one: 'Updated {n} plugin.', other: 'Updated {n} plugins.' }));
     await loadPlugins(openId);
     if (onChanged) { try { await onChanged(); } catch (_) {} }
   };
@@ -215,7 +241,7 @@ export function ClaudeMarketplaces({ query = '', setNotice, setError, onChanged 
       </div>
       <div className="mkt-add">
         <input className="mkt-input" value={spec} placeholder="owner/name or a git URL" aria-label="Marketplace repository" disabled={busy === 'add'}
-          onChange={(e) => setSpec(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') add(spec); }} />
+          onChange={(e) => setSpec(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !isComposingEvent(e)) add(spec); }} />
         <button type="button" className="primary" disabled={busy === 'add' || !spec.trim()} onClick={() => add(spec)}>{busy === 'add' ? 'Adding…' : 'Add marketplace'}</button>
         {official && !hasOfficial && (
           <button type="button" className="cust-ghost-btn" disabled={busy === 'add'} onClick={() => add(official.spec)}>Add {official.label}</button>
@@ -282,7 +308,7 @@ export function ClaudeMarketplaces({ query = '', setNotice, setError, onChanged 
                       </div>
                       <div className="cust-pack-desc">{p.description || 'No description.'}</div>
                       {!ratingsOff && keyOf(p) && api.reviewsSummary && (
-                        <RatingBadge summary={ratings[keyOf(p)]} open={openReviews === keyOf(p)} onOpen={() => setOpenReviews((k) => (k === keyOf(p) ? '' : keyOf(p)))} />
+                        <RatingBadge summary={ratings[keyOf(p)]} t={I18N} open={openReviews === keyOf(p)} onOpen={() => setOpenReviews((k) => (k === keyOf(p) ? '' : keyOf(p)))} />
                       )}
                     </div>
                     {p.installed && p.update && !removing && (
@@ -302,7 +328,7 @@ export function ClaudeMarketplaces({ query = '', setNotice, setError, onChanged 
                     </div>
                   )}
                   {!ratingsOff && openReviews && openReviews === keyOf(p) && (
-                    <PluginReviews api={api} kind="plugin" itemKey={openReviews} title={p.title || p.name} onChanged={(k) => fetchRatings([k])} />
+                    <PluginReviews api={api} kind="plugin" itemKey={openReviews} t={I18N} title={p.title || p.name} onChanged={(k) => fetchRatings([k])} />
                   )}
                 </div>
               );

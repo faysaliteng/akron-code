@@ -1,5 +1,6 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import { useDismiss } from '../../utils/appHelpers.jsx';
+import { popoverPosition } from '../../utils/r2-guards.js';
 
 // Item 69: one small panel above a status-bar segment (or beside a sidebar-foot button). The bar
 // clips its overflow, so the panel is fixed to the window and placed from its anchor's box.
@@ -10,21 +11,23 @@ export function Popover({ open, anchorRef, onClose, align = 'left', place = 'abo
   useDismiss(open, [ref, anchorRef], onClose);
   useLayoutEffect(() => {
     if (!open) { setPos(null); return; }
-    const a = anchorRef && anchorRef.current;
-    if (!a) return;
-    const r = a.getBoundingClientRect();
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-    const p = place === 'right'
-      ? { left: Math.round(r.right + 6), bottom: Math.max(8, Math.round(vh - r.bottom)) }
-      : { bottom: Math.round(vh - r.top + 6), ...(align === 'right' ? { right: Math.max(8, Math.round(vw - r.right)) } : { left: Math.max(8, Math.round(r.left)) }) };
-    setPos(p);
+    // Hunt 59: the panel is measured and kept inside the window on both sides (a 320-360 px panel ran off
+    // a narrow window), `align` and `place` mirror in a right-to-left UI, and a resize places it again.
+    const measure = () => {
+      const a = anchorRef && anchorRef.current;
+      if (!a) return;
+      const box = ref.current ? ref.current.getBoundingClientRect() : { width: 0, height: 0 };
+      const rtl = (document.documentElement && document.documentElement.dir === 'rtl') || (typeof getComputedStyle === 'function' && getComputedStyle(a).direction === 'rtl');
+      setPos(popoverPosition({ rect: a.getBoundingClientRect(), vw: window.innerWidth, vh: window.innerHeight, width: box.width, height: box.height, align, place, rtl }));
+    };
+    measure();
+    window.addEventListener('resize', measure);
     // Keyboard: the first control in the panel takes focus.
     const t = setTimeout(() => {
       const el = ref.current && ref.current.querySelector('button:not([disabled]), [href], input, [tabindex]:not([tabindex="-1"])');
       if (el) try { el.focus({ preventScroll: true }); } catch (_) {}
     }, 0);
-    return () => clearTimeout(t);
+    return () => { clearTimeout(t); window.removeEventListener('resize', measure); };
   }, [open, align, place, anchorRef]);
   if (!open) return null;
   return (

@@ -218,15 +218,31 @@ the rest of the turn's id-based commands with a note, so ids from an old view ar
 **The user has priority.** Before every action and after every look the loop asks the helper's `activity`
 probe: an input event newer than our own last post (and younger than 1.2 s) or a pointer that moved means
 the user is at the keyboard. The run pauses at once (the pill says why), an audit entry is written, and in
-Background mode it resumes by itself after two idle seconds; Drive mode waits for Resume. Esc, the Stop pill
-and the panel's Stop end the run.
+Background mode it resumes by itself after two idle seconds; Drive mode waits for Resume. The Stop pill and
+the panel's Stop end the run, and so does **Cmd/Ctrl+Shift+Esc** in both modes. Bare Esc stops a run only in
+Drive mode: in Background mode the keyboard is the user's, so Esc is left to their apps. While a run is live
+the pill (and its Stop) stays up between steps instead of hiding after 4.5 idle seconds.
+In **Drive mode** every input goes to the frontmost app, so before each input command the loop checks that
+the granted (judged) app is in front; if it is not, the run pauses, brings the app forward, and skips the
+command unless that app is then frontmost.
 
 **Safety is code, not prompt.** `gate.js` gives every command a verdict before it runs: *handover* for a
 password field, a CAPTCHA or a one-time code on screen; *deny* for shell lines that pipe the network into a
 shell, wipe disks or disable protections; *confirm* for every line typed into a terminal, for ⌘Q / ⌘⌫ / ⌘↩ /
 Return in a chat app, and through the lexical floor whenever the control's own words say send, post,
 publish, pay, buy, transfer, delete, remove, empty trash, sign in, password, card, quit or log out (the same
-families the browser bot asks about). Confirmations are the existing approval card (`ipc-confirm`) with a
+families the browser bot asks about). Further rules from the hand-test rounds and hunt 59:
+
+- `open` names an installed app by name (or bundle id) only: a path, a file or `file:` URL, a link or a URL
+  scheme (`smb:`, `vscode:` …) is denied, since `/usr/bin/open` would run or mount it.
+- A click at a bare coordinate with no known control under it asks, in every app (a coordinate on a control
+  is judged by that control's words, like a press).
+- Return or Enter in a browser asks (it can submit a form, send or pay) unless the focus is a search or
+  address field; in a chat app or a terminal it always asks.
+- `type` refuses more than 2,000 characters in one command (the model is told to type in parts), and typing
+  with no idea which field has focus asks first.
+- Typed text is never stored: the audit ledger and the journal record a `type` as its target and its length
+  (`type e7 (12 chars)`); only the approval card shows the text itself, so the owner approves the real text. Confirmations are the existing approval card (`ipc-confirm`) with a
 Deepdive wording in all eight UI languages; before the first action in an app the same card asks "Let
 Deepdive work in <app>?" and the grant lasts the session (or is remembered). Every run, grant, approval,
 decline, handover and pause goes to the hash-chained audit ledger (`actor: deepdive`) and to the journal.

@@ -91,6 +91,7 @@ it goes to Partner Center, not to the website).
 | `AKRON_STORE_IDENTITY_NAME` | `Package/Identity/Name` (e.g. `AkronLogic.AkronCode`) |
 | `AKRON_STORE_PUBLISHER` | `Package/Identity/Publisher`, the whole `CN=…` value |
 | `AKRON_STORE_PUBLISHER_DISPLAY` | `Package/Properties/PublisherDisplayName` |
+| `AKRON_STORE_DISPLAY_NAME` | optional: the reserved Store name, when it is not "Akron Code" (the listing is **Akron Code App**: "Akron Code" was taken) |
 
 Without all three a **dev** package with the placeholder identity `AkronLogic.AkronCodeDev` is built, with a
 loud warning. With `AKRON_STORE_REQUIRE_IDENTITY=1` (the release runner's Store step sets it) an incomplete
@@ -102,7 +103,7 @@ Owner's steps, once:
 1. Register at <https://developer.microsoft.com/store/register> (free for individuals since September 2025
    and for companies since May 2026; identity verification with an ID). If the page asks for a fee, it is the
    legacy flow: start from the Store marketing page instead.
-2. Reserve the name **Akron Code**, create it as an **MSIX/PWA app** (not EXE/MSI), copy the three identity
+2. Reserve the name (**Akron Code App**, Store ID 9PHLPQRTBXDP, reserved 19 Dec 2026; "Akron Code" was taken), create it as an **MSIX/PWA app** (not EXE/MSI), copy the three identity
    values into the runner repository's secrets.
 3. Per release: download the `microsoft-store-<tag>` artifact and upload the two `.appx` files in a new
    submission. Certification takes about one to three days; the Store then signs and publishes.

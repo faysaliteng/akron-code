@@ -7,6 +7,8 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Icon } from '../Icon.jsx';
 import { tildePath } from '../../utils/homePath.js';
 import { useDismiss } from '../../utils/appHelpers.jsx';
+import { createRequestSeq } from '../../utils/r1-hunt59.js';
+import { tr as tf, tfCount } from '../../utils/r1-i18n.js';
 
 const norm = (p) => String(p || '').replace(/\\/g, '/').replace(/\/+$/, '');
 
@@ -23,13 +25,18 @@ export function currentWorktree(worktrees, cwd) {
   return best;
 }
 
-/** One line for the Merge row, from a merge preview. */
-export function mergeSummary(p) {
-  if (!p) return 'Checking…';
-  if (!p.ok) return p.error || 'Cannot merge from here.';
+/** One line for the Merge row, from a merge preview. Hunt 59 (r1, item 17): whole templates, so the
+ *  chip passes tf()/tfCount() and each language keeps its own sentence; without them, English. */
+export function mergeSummary(p, t) {
+  const fill = (tpl, v) => String(tpl).replace(/\{(\w+)\}/g, (m, k) => (v && v[k] != null ? String(v[k]) : m));
+  const tr = (t && t.tf) || fill;
+  const count = (t && t.tfCount) || ((n, forms, v) => fill(Number(n) === 1 ? forms.one : forms.other, { ...(v || {}), n }));
+  if (!p) return tr('Checking…');
+  if (!p.ok) return p.error || tr('Cannot merge from here.');
   if (p.blockers && p.blockers.length) return p.blockers[0];
-  if (p.upToDate) return `Nothing to merge: ${p.into} already has every commit of ${p.branch}.`;
-  return `${p.ahead} commit${p.ahead === 1 ? '' : 's'} from ${p.branch} into ${p.into}${p.behind ? ` (${p.into} is ${p.behind} ahead; a merge commit joins them)` : ''}`;
+  if (p.upToDate) return tr('Nothing to merge: {into} already has every commit of {branch}.', { into: p.into, branch: p.branch });
+  const head = count(p.ahead, { one: '{n} commit from {branch} into {into}', other: '{n} commits from {branch} into {into}' }, { branch: p.branch, into: p.into });
+  return head + (p.behind ? ' ' + tr('({into} is {behind} ahead; a merge commit joins them)', { into: p.into, behind: p.behind }) : '');
 }
 
 export function WorktreeChip({ cwd, onSwitch, streaming = false }) {
@@ -43,11 +50,21 @@ export function WorktreeChip({ cwd, onSwitch, streaming = false }) {
   const [newOpen, setNewOpen] = useState(false);
   const [newName, setNewName] = useState('');
   const wrapRef = useRef(null);
+  // Hunt 59 (r1, item 20): reads for an earlier folder (or an earlier preview) are dropped.
+  const listSeq = useRef(null);
+  if (!listSeq.current) listSeq.current = createRequestSeq();
+  const previewSeq = useRef(null);
+  if (!previewSeq.current) previewSeq.current = createRequestSeq();
   useDismiss(open, [wrapRef], () => { setOpen(false); setConfirm(false); setNewOpen(false); });
 
   const load = useCallback(async () => {
+    const req = listSeq.current.next();
     if (!api || !api.worktreeList || !cwd) { setList(null); return null; }
-    try { const r = await api.worktreeList(cwd); setList(r || null); return r; } catch (_) { setList(null); return null; }
+    try {
+      const r = await api.worktreeList(cwd);
+      if (!listSeq.current.isCurrent(req)) return null;
+      setList(r || null); return r;
+    } catch (_) { if (listSeq.current.isCurrent(req)) setList(null); return null; }
   }, [api, cwd]);
   // Read again when a turn ends (the agent may have run `git init` or added a worktree)
   // and when the window gets focus (the user may have done it in a terminal).
@@ -63,9 +80,13 @@ export function WorktreeChip({ cwd, onSwitch, streaming = false }) {
   const mainWt = worktrees.find((w) => w.main) || null;
 
   const refreshPreview = useCallback(async (dir) => {
+    const req = previewSeq.current.next();
     setPreview(null);
     if (!api || !api.worktreeMergePreview || !dir) return;
-    try { setPreview(await api.worktreeMergePreview(dir)); } catch (e) { setPreview({ ok: false, error: String((e && e.message) || e) }); }
+    try {
+      const p = await api.worktreeMergePreview(dir);
+      if (previewSeq.current.isCurrent(req)) setPreview(p);
+    } catch (e) { if (previewSeq.current.isCurrent(req)) setPreview({ ok: false, error: String((e && e.message) || e) }); }
   }, [api]);
 
   const toggle = async () => {
@@ -75,7 +96,7 @@ export function WorktreeChip({ cwd, onSwitch, streaming = false }) {
       setResult(null);
       const r = await load();
       const c = currentWorktree((r && r.worktrees) || [], cwd);
-      if (c && !c.main) refreshPreview(c.path); else setPreview(null);
+      if (c && !c.main) refreshPreview(c.path); else { previewSeq.current.cancel(); setPreview(null); }
     }
   };
 
@@ -84,8 +105,8 @@ export function WorktreeChip({ cwd, onSwitch, streaming = false }) {
     setBusy(true);
     try {
       const r = await api.worktreeMerge(cur.path);
-      if (r && r.ok && r.upToDate) setResult({ ok: true, text: `Nothing to merge: ${r.into} already has every commit of ${r.branch}.` });
-      else if (r && r.ok) setResult({ ok: true, text: `Merged ${r.commits} commit${r.commits === 1 ? '' : 's'} from ${r.branch} into ${r.into}${r.commit ? ` (${r.commit})` : ''}. Nothing was pushed; this worktree and its branch are kept.` });
+      if (r && r.ok && r.upToDate) setResult({ ok: true, text: tf('Nothing to merge: {into} already has every commit of {branch}.', { into: r.into, branch: r.branch }) });
+      else if (r && r.ok) setResult({ ok: true, text: tfCount(r.commits, { one: 'Merged {n} commit from {branch} into {into}{commit}. Nothing was pushed; this worktree and its branch are kept.', other: 'Merged {n} commits from {branch} into {into}{commit}. Nothing was pushed; this worktree and its branch are kept.' }, { branch: r.branch, into: r.into, commit: r.commit ? ` (${r.commit})` : '' }) });
       else setResult({ ok: false, text: (r && r.error) || 'The merge did not run.', files: (r && r.files) || [] });
     } catch (e) {
       setResult({ ok: false, text: String((e && e.message) || e) });
@@ -169,7 +190,7 @@ export function WorktreeChip({ cwd, onSwitch, streaming = false }) {
                   <Icon name="GitMerge" size={14} />
                   <div className="env-menu-row-meta">
                     <span className="env-menu-row-title">Merge into {(preview && preview.into) || (mainWt && mainWt.branch) || 'main'}</span>
-                    <span className="env-menu-row-sub wt-wrap">{mergeSummary(preview)}</span>
+                    <span className="env-menu-row-sub wt-wrap">{mergeSummary(preview, { tf, tfCount })}</span>
                   </div>
                 </button>
               )}

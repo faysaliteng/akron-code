@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../Icon.jsx';
 import { buildJumpItems, rankJump, prLookupTops, emptyNote, asksForKind, KIND_LABEL } from './jumpRank.js';
 import '../../styles/agent-hub.css';
+import { fmtDate } from '../../utils/intl.js';
+import { isComposingEvent } from '../../utils/imeGuard.js';
 
 // Item 57f + 57g: Cmd+J. Jump to any chat, branch, open pull request or local port; below them,
 // a full-text search of every saved session (also ones no longer loaded) with "Resume in a new
@@ -9,7 +11,7 @@ import '../../styles/agent-hub.css';
 const KIND_ICON = { chat: 'Chat', branch: 'GitBranch', pr: 'GitPullRequest', port: 'Globe', session: 'History' };
 
 const folderOf = (p) => String(p || '').replace(/[\\/]+$/, '').split(/[\\/]/).pop() || '';
-const day = (ms) => { try { return ms ? new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : ''; } catch (_) { return ''; } };
+const day = (ms) => (ms ? fmtDate(ms, { month: 'short', day: 'numeric' }) : ''); // in the UI's language (hunt 59, r1 item 16)
 
 export function JumpPalette({ convs = [], onClose, onOpenConv, onNewChat, onOpenUrl, onResume }) {
   const [q, setQ] = useState('');
@@ -94,11 +96,16 @@ export function JumpPalette({ convs = [], onClose, onOpenConv, onNewChat, onOpen
     else if (it.kind === 'pr' || it.kind === 'port') { if (it.url) onOpenUrl(it.url); }
   };
 
+  // Hunt 59 (r1, item 20): the keys work wherever focus is inside the palette (a clicked or tabbed-to
+  // row button too), not only in the search box. Enter on a focused button is that button's own
+  // click; the arrows move the selection and give the search box its focus back.
   const onKeyDown = (e) => {
+    if (isComposingEvent(e)) return;
+    const onInput = e.target === inputRef.current;
     if (e.key === 'Escape') { e.preventDefault(); onClose(); }
-    else if (e.key === 'ArrowDown') { e.preventDefault(); setSel((s) => Math.min(s + 1, rows.length - 1)); }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); setSel((s) => Math.max(s - 1, 0)); }
-    else if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229 && rows[sel]) { e.preventDefault(); go(rows[sel], { resume: e.shiftKey }); }
+    else if (e.key === 'ArrowDown') { e.preventDefault(); setSel((s) => Math.min(s + 1, rows.length - 1)); if (!onInput && inputRef.current) inputRef.current.focus(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setSel((s) => Math.max(s - 1, 0)); if (!onInput && inputRef.current) inputRef.current.focus(); }
+    else if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229 && onInput && rows[sel]) { e.preventDefault(); go(rows[sel], { resume: e.shiftKey }); }
   };
 
   const hint = (it) => (it.kind === 'session' ? (it.loaded ? 'Open' : 'Resume') : it.kind === 'branch' && !it.convId ? 'New chat here' : it.kind === 'pr' || it.kind === 'port' ? 'Open' : '');
@@ -122,7 +129,7 @@ export function JumpPalette({ convs = [], onClose, onOpenConv, onNewChat, onOpen
 
   return (
     <div className="modal-overlay jump-overlay" onClick={onClose}>
-      <div className="modal palette-modal jump-modal" role="dialog" aria-modal="true" aria-label="Jump to" onClick={(e) => e.stopPropagation()} data-testid="jump-palette">
+      <div className="modal palette-modal jump-modal" role="dialog" aria-modal="true" aria-label="Jump to" onClick={(e) => e.stopPropagation()} onKeyDown={onKeyDown} data-testid="jump-palette">
         <div className="search-box">
           <Icon name="Search" size={16} />
           <input
@@ -130,7 +137,6 @@ export function JumpPalette({ convs = [], onClose, onOpenConv, onNewChat, onOpen
             placeholder="Jump to a chat, branch, PR or port… (pr 12, :5173, branch fix)"
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            onKeyDown={onKeyDown}
             aria-label="Jump to"
           />
         </div>

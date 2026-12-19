@@ -223,7 +223,8 @@ test('a turn that starts a new project in a subfolder moves the IDE into it', as
 test('a missing language server Akron can install is installed on first use, not reported as an error', () => {
   const lsp = read('src', 'ide', 'lspClient.js');
   assert.match(lsp, /if \(res\.missing\.installable && res\.missing\.serverId && a\.ideLspInstall\) \{/);
-  assert.match(lsp, /Setting up \$\{res\.missing\.name\} for \$\{res\.langId\} files…/);
+  // Round 21 r3: the notice is a translatable tf() template now.
+  assert.match(lsp, /tf\('Setting up \{name\} for \{lang\} files…', \{ name: res\.missing\.name, lang: res\.langId \}\)/);
 });
 
 test('switching conversations never shows the previous conversation\'s summary', () => {

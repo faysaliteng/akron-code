@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { copyTextToClipboard } from '../utils/appHelpers.jsx';
 import akronMark3d from '../assets/akron-mark-3d.webp';
 
 const FALLBACK_LICENSE = `# Akron Code Source-Available & Open Ecosystem License
@@ -76,7 +77,7 @@ export function AboutSection({ theme, setNotice }) {
     } catch (_) {}
   };
 
-  const copyDiagnostics = () => {
+  const copyDiagnostics = async () => {
     const lines = [
       `Akron Code v${appVersion} (by AkronLogic / akronlogic.com)`,
       `Electron: ${(ver && ver.electron) || 'n/a'}`,
@@ -85,18 +86,15 @@ export function AboutSection({ theme, setNotice }) {
       `Platform: ${(ver && ver.platform) || 'desktop'} (${(ver && ver.arch) || 'unknown'})`,
       `Brand Seal: ${brand && brand.ok ? `Verified (${brand.checkedFiles} assets, ${String(brand.sealDigest || '').slice(0, 12)})` : 'Unavailable'}`,
     ].join('\n');
-    try {
-      navigator.clipboard?.writeText(lines);
-      if (setNotice) setNotice('System diagnostics copied');
-    } catch (_) {}
+    // Hunt 59: the notice waits for the clipboard write and says so when it failed.
+    const ok = await copyTextToClipboard(lines).catch(() => false);
+    if (setNotice) setNotice(ok ? 'System diagnostics copied' : 'Copy failed');
   };
 
   const activeText = activeDoc === 'trademarks' ? docs.trademarks : docs.license;
-  const copyLegalText = () => {
-    try {
-      navigator.clipboard?.writeText(activeText);
-      if (setNotice) setNotice(activeDoc === 'trademarks' ? 'TRADEMARKS.md copied' : 'LICENSE.md copied');
-    } catch (_) {}
+  const copyLegalText = async () => {
+    const ok = await copyTextToClipboard(activeText).catch(() => false);
+    if (setNotice) setNotice(!ok ? 'Copy failed' : (activeDoc === 'trademarks' ? 'TRADEMARKS.md copied' : 'LICENSE.md copied'));
   };
 
   const wordStart = isLight ? '#334155' : '#f8fafc';

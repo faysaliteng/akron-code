@@ -57,19 +57,11 @@ function licensed() {
 }
 function invalidate() { cache = { at: 0, ok: false }; }
 
-// Plans v2 (item 46u): on Free, channels that start a feature only Akron has refuse with an upgrade
-// message (or answer null when the renderer calls them in the background). entitlements.js holds the
-// list; loaded lazily so the protected build's self-test, which has only this pair, still runs.
-let ent = null;
-function entitlementsModule() {
-  if (ent) return ent;
-  try { ent = require('./entitlements'); } catch (_) { ent = null; }
-  return ent;
-}
-function lockedFor(channel) {
-  const m = entitlementsModule();
-  if (!m) return null;
-  try { return m.lockedChannel(channel); } catch (_) { return null; }
+// Plans (owner, 19 Dec 2026): every feature is free, so no channel is locked by the plan; only the sign-in and
+// licence check above apply. entitlements.js keeps a short status cache, dropped after a licence call; loaded
+// lazily so the protected build's self-test, which has only this pair, still runs.
+function invalidatePlanCache() {
+  try { require('./entitlements').invalidate(); } catch (_) {}
 }
 
 class LicenseRequiredError extends Error {
@@ -93,10 +85,8 @@ function install(ipcMain, app = null) {
     return handle(channel, function guardedInvoke() {
       // 46v: a subframe or remote page never reaches a handler, whatever the channel.
       if (!senderAllowed(arguments[0])) return Promise.reject(new Error('Untrusted IPC sender'));
-      if (String(channel).startsWith('autobot:license')) { invalidate(); const m = entitlementsModule(); if (m) m.invalidate(); }
+      if (String(channel).startsWith('autobot:license')) { invalidate(); invalidatePlanCache(); }
       if (!OPEN.has(channel) && !licensed()) return Promise.reject(new LicenseRequiredError());
-      const lock = lockedFor(channel);
-      if (lock) return lock.quiet ? Promise.resolve(null) : Promise.reject(new (entitlementsModule().UpgradeRequiredError)(lock.feature));
       return fn.apply(this, arguments);
     });
   };
@@ -104,7 +94,6 @@ function install(ipcMain, app = null) {
     return on(channel, function guardedListener() {
       if (!senderAllowed(arguments[0])) return undefined;
       if (!OPEN.has(channel) && !licensed()) return undefined;
-      if (lockedFor(channel)) return undefined;
       return fn.apply(this, arguments);
     });
   };

@@ -58,7 +58,8 @@ export function IdeStatusBar({
   const checkoutBranch = async (b) => {
     setBranchMenuOpen(false);
     if (!cwd || !b || !window.autobot?.ideGitCheckout) return;
-    const r = await window.autobot.ideGitCheckout({ cwd, branch: b });
+    let r;
+    try { r = await window.autobot.ideGitCheckout({ cwd, branch: b }); } catch (e) { r = { ok: false, error: (e && e.message) || String(e) }; }
     if (r && r.ok) {
       onRefreshGit && onRefreshGit();
       onNotify && onNotify(`✅ Switched branch to ${b}`);

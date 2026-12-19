@@ -16,14 +16,10 @@ const mcpSchema = require('./mcp-schema');
 const gate = require('./provider-gate');
 const router = require('./orch-router');
 const taskRouter = require('./task-router');
-// Plans v2 (item 46u): Auto routing and failover between models are Pro and Lifetime features.
-let freeAutoNoticeShown = false;
-const autoEntitled = () => { try { return require('./entitlements').entitled('auto'); } catch (_) { return true; } };
-const failoverEntitled = () => { try { return require('./entitlements').entitled('failover'); } catch (_) { return true; } };
-// Used for external MCP tool calls (they skip runTool): the plan lock, then the organisation's
-// policy (Phase 10, electron/org-policy.js: connectors and the MCP tool group).
-const lockedToolFor = (name, args) => {
-  try { const l = require('./entitlements').lockedTool(name, args); if (l) return l; } catch (_) {}
+// Used for external MCP tool calls (they skip runTool): the organisation's policy (Phase 10,
+// electron/org-policy.js: connectors and the MCP tool group). Every feature is free (owner, 19 Dec 2026),
+// so no plan lock applies: Auto, failover and every tool work on every plan.
+const lockedToolFor = (name) => {
   try { return require('./org-policy').blockedMcpTool(name); } catch (_) { return ''; }
 };
 const spill = require('./spill');
@@ -118,7 +114,6 @@ async function runAgentInner(opts) {
   let activeIndex = 0;
   let poolMode = false;
   let effectiveOrch = orch;
-  let freeSolo = false; // Plans v2: Free runs Auto turns on one fixed model
   let autoRoutedMeta = opts.autoRouted || null;
   const collab = modeCollab.resolveCollaborationMode({
     provider: rawProv,
@@ -178,25 +173,6 @@ async function runAgentInner(opts) {
     activeIndex = 0;
     poolMode = Boolean(orch && router.poolsConfig(orch) && router.poolsActive(orch, supervisor));
     effectiveOrch = { ...(orch || {}), enabled: true, providers: providerList, activeIndex: 0 };
-  } else if (routingMode === 'auto' && opts._chunked !== true && !autoEntitled()) {
-    // Plans v2 (item 46u): on Free, Auto does not pick a model per message (only Akron has that).
-    // The turn runs on one coding model from the user's own list, without a failover chain, and
-    // the user is told once per app session.
-    const sel = await taskRouter.selectModelForTier({
-      classification: { role: 'coder', tier: 'heavy', complexity: 3, reason: 'Free plan: one model for every message', via: 'free' },
-      provider: rawProv, orchestrator: orch, oauthAccounts: opts.oauthAccounts, ollamaModels: opts.ollamaModels,
-      hydrateProvider: opts.hydrateProvider, gate, store: opts.store,
-    });
-    const head = normalizeProvider({ ...sel.chosen, routingMode: '' });
-    providerList = [head];
-    activeIndex = 0;
-    effectiveOrch = null;
-    freeSolo = true;
-    if (!freeAutoNoticeShown) {
-      freeAutoNoticeShown = true;
-      emit({ type: 'notice', upgrade: 'auto', text: `${require('./entitlements').upgradeMessage('auto')} This chat runs on ${head.model || 'your first model'}; pick another from the model menu.` });
-    }
-    emit({ type: 'model', model: head.model });
   } else if (routingMode === 'auto' && opts._chunked !== true) {
     // The plan the dispatcher will show (rules, then Akron Tiny) is the model's floor: a turn
     // planned for "one coding model" or "one strong reasoning model" never runs on a fast model.
@@ -248,7 +224,7 @@ async function runAgentInner(opts) {
     providerList = [head, ...tail];
     activeIndex = 0;
     autoRoutedMeta = autoRes.classification || null;
-    // A trial or free account: Auto routes with the user's own key (the server's key is for paid plans).
+    // Without Pro: Auto routes with Akron Tiny, the rules or the user's own key (the hosted decision maker is Pro).
     // Item 46p: the notice carries a one-click "Add a key" (Settings → Orchestrator & Swarm → Auto-Switch Brain).
     if (autoRoutedMeta && autoRoutedMeta.notice) emit({ type: 'notice', text: autoRoutedMeta.notice, ...(autoRoutedMeta.noticeAction ? { action: autoRoutedMeta.noticeAction } : {}) });
     effectiveOrch = providerList.length > 1 ? { ...(orch || {}), enabled: true, providers: providerList, activeIndex: 0 } : null;
@@ -797,11 +773,8 @@ async function runAgentInner(opts) {
       if (!opts.bestOfN && String(opts.permissionMode || opts.permissions || 'auto') !== 'plan') {
         try { dispatchPlan = require('./tiny-advice').advise(dispatchPlan, requestText, { swarmOn: opts.swarm === true && !continued }); } catch (_) {}
       }
-      // On Free the plan never changes the model: say which one answers instead of "a fast model".
-      const planText = freeSolo && ['solo-small', 'solo', 'solo-strong'].includes(dispatchPlan.plan)
-        ? `One model for every message (Free plan): ${(providerList[0] && providerList[0].model) || 'your first model'}.`
-        : dsp.describe(dispatchPlan);
-      emit({ type: 'dispatch', plan: dispatchPlan.plan, thinking: dispatchPlan.thinking, text: planText, ...(dispatchPlan.tiny && !freeSolo ? { tiny: dispatchPlan.tiny } : {}) });
+      const planText = dsp.describe(dispatchPlan);
+      emit({ type: 'dispatch', plan: dispatchPlan.plan, thinking: dispatchPlan.thinking, text: planText, ...(dispatchPlan.tiny ? { tiny: dispatchPlan.tiny } : {}) });
       try { require('./debug-logger').record('info', 'dispatch', dispatchPlan.plan, dispatchPlan.reason); } catch (_) {}
     } catch (_) { dispatchPlan = null; }
   }
@@ -1947,16 +1920,14 @@ ${cliRunner.isCliProvider(provider)
       // chosen by hand, that model answers (still with the lean prompt).
       const leanReroute = leanTurn && (String(provider.routingMode || '') === 'auto' || String(provider.routingMode || '') === 'orchestrator' || Boolean(orch && orch.enabled));
       const leanPool = leanReroute ? leanProviderOrder([...providerList, ...rescueRows]) : null;
-      // Free: no failover to another model in the middle of a reply; the chosen row retries on its own.
-      const soloRow = !leanPool && !failoverEntitled() && providerList.length ? [providerList[Math.max(0, Math.min(getIndex(), providerList.length - 1))]] : null;
       return chatWithFailover({
-        list: leanPool || soloRow || providerList,
-        rescue: leanPool || soloRow ? [] : rescueRows,
+        list: leanPool || providerList,
+        rescue: leanPool ? [] : rescueRows,
         beforeCliRow: teamOnCliGoal && step === 0 && !hostSwarmCallId ? () => true : undefined, // item 81 S1
 
-        getIndex: leanPool || soloRow ? () => 0 : getIndex,
-        getHome: leanPool || soloRow ? () => 0 : () => homeIndex,
-        setIndex: leanPool || soloRow ? () => {} : setIndex,
+        getIndex: leanPool ? () => 0 : getIndex,
+        getHome: leanPool ? () => 0 : () => homeIndex,
+        setIndex: leanPool ? () => {} : setIndex,
         messages: wireMessages,
         tools: withTools && !leanTurn ? tools : undefined,
         leanTurn,
@@ -3106,9 +3077,9 @@ ${cliRunner.isCliProvider(provider)
       try {
         if (name === 'find_mcp_tools' && extraToolsDeferred) {
           result = runFindMcpTools(args);
-        } else if (name.startsWith('mcp__') && !localToolNames.has(name) && lockedToolFor(name, args)) {
-          // Plans v2: external MCP calls skip runTool, so the plan lock is checked here too.
-          result = lockedToolFor(name, args);
+        } else if (name.startsWith('mcp__') && !localToolNames.has(name) && lockedToolFor(name)) {
+          // Phase 10: external MCP calls skip runTool, so the organisation's policy is checked here too.
+          result = lockedToolFor(name);
           isError = true;
         } else if (name.startsWith('mcp__') && !localToolNames.has(name)) {
           if (args && args._parse_error) {

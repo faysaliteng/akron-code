@@ -67,37 +67,64 @@ const workerWaiters = new Map();
 let progressSub = null;
 let seq = 0;
 
-function getWhisperWorker(onProgress) {
+// How long the built-in model may stay silent (no progress, no answer) before the dictation gives
+// up. Progress messages (the first model download) restart the clock.
+export const WHISPER_IDLE_MS = 120000;
+
+// A worker that failed (its script or model did not load, an error with no id, or silence past
+// WHISPER_IDLE_MS) is dropped and every waiting dictation fails, so the next one starts a fresh
+// worker. Before hunt 59 (r4, item 3) the dead worker was kept and every later dictation sat on
+// "Transcribing…" until the window was reloaded.
+function resetWhisperWorker(message) {
+  const w = sharedWorker;
+  sharedWorker = null;
+  for (const [, p] of workerWaiters) { clearTimeout(p.timer); p.reject(new Error(message)); }
+  workerWaiters.clear();
+  if (w) { try { w.terminate(); } catch (_) {} }
+}
+
+function armWaiter(p, idleMs) {
+  clearTimeout(p.timer);
+  p.timer = setTimeout(() => resetWhisperWorker('Speech recognition did not answer. Try again.'), idleMs);
+}
+
+function getWhisperWorker(onProgress, idleMs) {
   progressSub = onProgress || null;
   if (sharedWorker) return sharedWorker;
   const w = new Worker('./whisper/whisper-worker.js', { type: 'module' });
   w.onmessage = (e) => {
+    if (sharedWorker !== w) return;
     const d = e.data || {};
     if (d.type === 'progress') {
+      for (const [, p] of workerWaiters) armWaiter(p, idleMs);
       if (progressSub) progressSub(String(d.text || 'Preparing speech model…'));
       return;
     }
     if (d.id && workerWaiters.has(d.id)) {
       const p = workerWaiters.get(d.id);
       workerWaiters.delete(d.id);
+      clearTimeout(p.timer);
       if (d.type === 'error') p.reject(new Error(d.error || 'Speech recognition failed'));
       else p.resolve(String(d.text || '').trim());
+      return;
     }
+    if (d.type === 'error') resetWhisperWorker(String(d.error || 'Speech recognition failed'));
   };
-  w.onerror = (err) => {
-    for (const [, p] of workerWaiters) p.reject(new Error(err?.message || 'Whisper worker error'));
-    workerWaiters.clear();
-  };
+  w.onerror = (err) => { if (sharedWorker === w) resetWhisperWorker((err && err.message) || 'Whisper worker error'); };
+  w.onmessageerror = () => { if (sharedWorker === w) resetWhisperWorker('Whisper worker error'); };
   sharedWorker = w;
   return w;
 }
 
-function runLocalWhisper(samples, lang, onProgress) {
+export function runLocalWhisper(samples, lang, onProgress, { idleMs = WHISPER_IDLE_MS } = {}) {
   return new Promise((resolve, reject) => {
     const id = ++seq;
-    const worker = getWhisperWorker(onProgress);
-    workerWaiters.set(id, { resolve, reject });
-    worker.postMessage({ id, samples, lang: lang || 'en-US' });
+    let worker;
+    try { worker = getWhisperWorker(onProgress, idleMs); } catch (err) { reject(err); return; }
+    const p = { resolve, reject, timer: null };
+    workerWaiters.set(id, p);
+    armWaiter(p, idleMs);
+    try { worker.postMessage({ id, samples, lang: lang || 'en-US' }); } catch (err) { resetWhisperWorker((err && err.message) || 'Whisper worker error'); }
   });
 }
 

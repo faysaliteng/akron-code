@@ -77,6 +77,10 @@ export function InlineEditWidget({
     editIdRef.current = editId;
     setStreaming(true);
     setErr('');
+    // Hunt 59: a refinement starts from the proposal on screen; if it fails or is stopped, that proposal
+    // comes back instead of being lost (the next try then started from the original selection).
+    const before = { proposed, hasProposal };
+    const restore = () => { if (editIdRef.current === editId) { setProposed(before.proposed); setHasProposal(before.hasProposal); } };
     setProposed('');
     setHasProposal(false);
     try {
@@ -95,9 +99,13 @@ export function InlineEditWidget({
         setProposed(r.text != null ? r.text : '');
         setHasProposal(true);
         setInstruction('');
-      } else if (!r?.aborted) {
-        setErr(r?.error || 'Inline edit failed');
+      } else {
+        restore();
+        if (!r?.aborted) setErr(r?.error || 'Inline edit failed');
       }
+    } catch (err2) {
+      restore();
+      setErr((err2 && err2.message) || 'Inline edit failed');
     } finally {
       setStreaming(false);
     }

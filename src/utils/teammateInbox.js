@@ -1,6 +1,7 @@
 // Item 66: what reaches a teammate's chat without you asking: its check-in results (from the inbox
 // electron/teammate-checkins.js keeps) and the "Memory updated" line after a turn where it changed
 // its own MEMORY.md (electron/teammate-memory.js). Pure helpers; App.jsx wires them.
+import { fmtDate, fmtTime } from './intl.js';
 
 /** A check-in result as a message in the teammate's chat. */
 export function checkinMessage(entry, id) {
@@ -96,8 +97,8 @@ function shortAgo(t, now) {
   return `${Math.round(s / 86400)}d ago`;
 }
 
-const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const hhmm = (d) => `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
+// Day names, dates and clock times in the UI's language (hunt 59 r4, item 13).
+const hhmm = (d) => fmtTime(d, { hour: 'numeric', minute: '2-digit' });
 
 /** "today 9:00", "tomorrow 9:00", "Mon 9:00". */
 export function whenNext(at, now = Date.now()) {
@@ -108,8 +109,8 @@ export function whenNext(at, now = Date.now()) {
   const diff = Math.floor((new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() - day0) / 86400000);
   if (diff <= 0) return `today ${hhmm(d)}`;
   if (diff === 1) return `tomorrow ${hhmm(d)}`;
-  if (diff < 7) return `${DAYS[d.getDay()]} ${hhmm(d)}`;
-  return `${d.getDate()}/${d.getMonth() + 1} ${hhmm(d)}`;
+  if (diff < 7) return `${fmtDate(d, { weekday: 'short' })} ${hhmm(d)}`;
+  return `${fmtDate(d, { day: 'numeric', month: 'numeric' })} ${hhmm(d)}`;
 }
 
 /**

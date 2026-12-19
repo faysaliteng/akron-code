@@ -102,6 +102,7 @@ test('usage chips: cap, order kept; a narrow bar keeps the chips at 80% or more'
 
 test('usage panel: every window in reading order with its reset time; account and plan; note for no data', async () => {
   const c = await load();
+  (await import(path.join(__dirname, '..', 'src', 'utils', 'intl.js'))).setAppLocale('en-GB'); // liftText writes times the way the UI's language does (hunt 59 r4, item 13); these lines expect en-GB
   const rows = [
     row('claude:you_example.com', [{ name: 'weekly', used: 0.5, resetAtMs: NOW + 50 * H }, { name: '5-hour', used: 0.85, resetAtMs: NOW + 2 * H }, { name: 'weekly (Opus)', status: 'reset' }], { facts: { plan: 'max' } }),
     { account: 'copilot:info', info: true, note: 'Copilot shows its limits only in its own window.', windows: [], at: NOW },

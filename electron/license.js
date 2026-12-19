@@ -1,8 +1,9 @@
 'use strict';
 // Akron Code account & license (akroncode.dev). Every user signs in with an Akron
-// account; the app asks the account server which plan it has (30-day trial, then Free,
-// Pro or Lifetime: docs/PLANS-V2.md). The device token lives in the secret store; the last
-// good answer is cached so a short network outage never locks anyone out (7 days).
+// account; the app asks the account server which plan it has. Every app feature is free (owner,
+// 19 Dec 2026); Pro ($10/month or $96/year) adds only Akron's hosted decision maker (route()/rank()
+// below, signed flag `sk`). Lifetime and trials sold before keep working as they were. The device
+// token lives in the secret store; the last good answer is cached so a short network outage never locks anyone out (7 days).
 //
 // Server API (website/app): POST /api/app/auth/start {email} → code by email;
 // POST /api/app/auth/verify {email, code, device_name, device_id} → {token, user, license};
@@ -176,9 +177,9 @@ function verifySigned(signed, keys = trustedKeys()) {
 
 const TIERS = ['trial', 'pro', 'lifetime', 'free'];
 /**
- * Plans v2 (item 46u, docs/PLANS-V2.md): the tier a signed licence grants. Newer licences carry it (ti);
- * older ones are read from their status and plan. Trial, Pro and Lifetime have every feature; Free has
- * the features rivals also give away. (tested)
+ * The tier a signed licence names. Newer licences carry it (ti); older ones are read from their status and
+ * plan. Every tier has every feature (19 Dec 2026); the tier only labels the plan. Whether Akron's hosted
+ * decision maker is included is the separate signed flag `sk` (serverKeyOf). (tested)
  */
 function tierOfPayload(sp) {
   if (!sp) return 'none';
@@ -187,6 +188,27 @@ function tierOfPayload(sp) {
   if (sp.st === 'lifetime') return sp.pl === 'comp' || sp.pl === 'org_comp' ? 'pro' : 'lifetime';
   if (sp.st === 'active') return 'pro';
   return sp.act ? 'pro' : 'free';
+}
+
+/**
+ * Pro's one extra: may this signed licence use Akron's hosted decision maker (license.route()/rank())? The
+ * signed `sk` flag says so; a payload from before `sk` existed falls back to "a Pro tier". Only while the
+ * licence decision still grants a paid tier (a lapsed or unconfirmed licence is Free here). (pure; tested)
+ */
+function serverKeyOf(sp, d) {
+  if (!sp || !d || !d.allowed || d.tier === 'free' || d.tier === 'none') return false;
+  return typeof sp.sk === 'boolean' ? sp.sk : d.tier === 'pro';
+}
+
+/** The Pro period a signed licence names ('monthly', 'quarterly', 'yearly'), else ''. Shown in the account menu. */
+const PRO_PERIODS = ['monthly', 'quarterly', 'yearly'];
+function proPeriodOf(sp) {
+  if (!sp) return '';
+  const pl = String(sp.pl || '');
+  if (PRO_PERIODS.includes(pl)) return pl;
+  if (pl === 'org_monthly') return 'monthly';
+  if (pl === 'org_yearly') return 'yearly';
+  return '';
 }
 
 /**
@@ -211,13 +233,15 @@ function decide(state, now = Date.now(), keys = trustedKeys()) {
   // Fields below come from the signed payload, never from the editable cache.
   const lic = { active: sp.act, status: sp.st, plan: sp.pl, end: sp.end };
   if (lic.status === 'suspended' || lic.status === 'unverified') return { allowed: false, reason: lic.status === 'suspended' ? 'suspended' : 'signed-out', tier: 'none' };
-  // After the trial or a Pro period the app keeps working as Free (Plans v2): an account in good
-  // standing is never locked out, it only loses the features only Akron has.
+  // After a trial or a Pro period the app keeps working as Free: an account in good standing is never
+  // locked out, and Free has every feature (only Akron's hosted decision maker is Pro).
   const forever = lic.status === 'lifetime' || lic.plan === 'lifetime';
   // Clock set back before the signing time. Hunt 45: a lifetime licence has no end date, so a wrong clock gains
   // it nothing; it is exempt (a dead CMOS battery dropped Lifetime owners to Free). Every other licence keeps the check.
   if (!forever && sp.iat > now + 36 * 3600 * 1000) return { allowed: true, reason: 'needs-check', tier: 'free' };
-  if (!lic.active) return { allowed: true, reason: 'free', tier: 'free' };
+  // A Free licence (19 Dec 2026: act:true, st/pl/ti 'free', end 0) has nothing to renew or expire: it is Free
+  // until the server signs something else, and never "needs a check" (which would show a renewal notice).
+  if (!lic.active || lic.status === 'free' || sp.ti === 'free') return { allowed: true, reason: 'free', tier: 'free' };
   const tier = tierOfPayload(sp);
   // Clock rollback: a licence whose period has ended must not come back to life by setting the date back
   // between its signing and its end. The latest time ever seen (state.hw, kept in the secret store, see
@@ -435,12 +459,13 @@ async function signOut() {
 function routerAvailable() { return Boolean(getToken()) && Boolean(readState().email); }
 
 /**
- * Item 46p: the server's key is for paid plans only. A trial, Free or Lifetime account hears 402
- * router_paid_only (1.7.43-1.7.45 servers said paid_plan_required). The refusal is remembered so the
- * app stops asking on every turn: until a sign-in, sign-out or licence refresh, or 30 minutes.
+ * Item 46p / 19 Dec 2026: the server's key (Akron's hosted decision maker) is Pro's one extra. The app does not
+ * even ask akroncode.dev unless the signed licence includes it (`sk`, hostedRouterIncluded()); a server that
+ * still answers 402 router_paid_only (1.7.43-1.7.45 servers said paid_plan_required) is remembered so the app
+ * stops asking on every turn: until a sign-in, sign-out or licence refresh, or 30 minutes.
  */
 const PAID_ONLY_CODES = new Set(['router_paid_only', 'paid_plan_required']);
-const PAID_ONLY_MESSAGE = "Akron's routing model comes with Pro (monthly, quarterly or yearly). On the trial, Free or Lifetime, Auto and model ranking use your own key: add a DeepSeek, OpenRouter or FreeLLMAPI key, or pick a model you are signed in to, in Settings → Orchestrator & Swarm → Auto-Switch Brain. With no key, Akron's built-in rules pick the model.";
+const PAID_ONLY_MESSAGE = "Akron's hosted decision maker is part of Pro ($10/month or $96/year). Meanwhile Akron Tiny and the built-in rules decide, or a key of your own: add a DeepSeek, OpenRouter or FreeLLMAPI key, or pick a model you are signed in to, in Settings → Orchestrator & Swarm → Auto-Switch Brain. Every other feature is free.";
 const PAID_ONLY_MEMO_MS = 30 * 60 * 1000;
 let paidOnlyRefusal = null; // { message, at }
 function serverKeyRefused() {
@@ -448,6 +473,17 @@ function serverKeyRefused() {
   return paidOnlyRefusal ? paidOnlyRefusal.message : '';
 }
 function clearServerKeyRefusal() { paidOnlyRefusal = null; }
+/** Whether this device's signed licence includes Akron's hosted decision maker (Pro, `sk`). A source build
+ *  without the licence gate leaves the answer to the server, as before. */
+function hostedRouterIncluded() {
+  if (!gateEnabled()) return true;
+  try {
+    const s = readState();
+    if (!s.license) return false;
+    s.hw = noteTime();
+    return serverKeyOf(verifySigned(s.license.signed), decide(s));
+  } catch (_) { return false; }
+}
 function paidOnlyError(message) {
   const e = new Error(String(message || PAID_ONLY_MESSAGE).slice(0, 400));
   e.status = 402;
@@ -474,6 +510,7 @@ async function route({ prompt = '', roster = {} } = {}, timeoutMs = 3000) {
   const token = getToken();
   if (!token) return null;
   if (serverKeyRefused()) throw paidOnlyError(serverKeyRefused()); // no request: the server already said no
+  if (!hostedRouterIncluded()) throw paidOnlyError(PAID_ONLY_MESSAGE); // no request: Free never calls /api/app/route
   // Hunt 47: the prompt leaves this computer, so keys, emails, home paths and phone numbers come out
   // first (tiny-dataset clean()). Fails closed: a scrubber that fails (or empties the text) sends
   // nothing and the caller routes with the local heuristic (null).
@@ -501,6 +538,7 @@ async function rank({ preset = 'balanced', models = [], rules = '' } = {}, timeo
   const token = getToken();
   if (!token) return null;
   if (serverKeyRefused()) throw paidOnlyError(serverKeyRefused());
+  if (!hostedRouterIncluded()) throw paidOnlyError(PAID_ONLY_MESSAGE); // no request: Free never calls /api/app/rank
   const r = await deps.fetch(apiBase() + '/api/app/rank', {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'user-agent': `AkronCode/${deps.version}`, authorization: 'Bearer ' + token },
@@ -541,11 +579,12 @@ function status() {
   // Hunt 53: past the lease, still on the tier for a few days: say so (the renderer shows `notice`).
   const graceDays = d.reason === 'lease-grace' ? Math.max(1, Math.ceil((d.leaseEnd + LEASE_GRACE_MS - Date.now()) / 86400000)) : 0;
   const notice = graceDays
-    ? `Akron Code could not reach the licence server (akroncode.dev) to renew your ${d.tier === 'lifetime' ? 'Lifetime' : d.tier === 'pro' ? 'Pro' : 'trial'} licence. It stays on for ${graceDays} more day${graceDays === 1 ? '' : 's'}; after that Akron works as Free until it can check again. Check your internet connection, firewall and this computer's date and time.`
+    ? `Akron Code could not reach the licence server (akroncode.dev) to renew your ${d.tier === 'lifetime' ? 'Lifetime ' : d.tier === 'pro' ? 'Pro ' : ''}licence. It stays on for ${graceDays} more day${graceDays === 1 ? '' : 's'}; after that Akron works as Free (every feature stays) until it can check again. Check your internet connection, firewall and this computer's date and time.`
     : '';
   const gate = gateEnabled();
   let serverKey = false;
-  try { const sp = s.license ? verifySigned(s.license.signed) : null; serverKey = sp && typeof sp.sk === 'boolean' ? sp.sk : d.tier === 'pro'; } catch (_) {}
+  let proPeriod = '';
+  try { const sp = s.license ? verifySigned(s.license.signed) : null; serverKey = serverKeyOf(sp, d); proPeriod = d.tier === 'pro' ? proPeriodOf(sp) : ''; } catch (_) {}
   let claims = null;
   try { claims = signedClaims(s); } catch (_) { claims = null; }
   return {
@@ -553,14 +592,14 @@ function status() {
     allowed: !gate || d.allowed,
     reason: d.reason,
     ...(tokenGone ? { message: `Akron Code is no longer signed in as ${s.email} on this computer. Sign in again to keep your plan.`, signInAgain: true } : {}),
-    // A paid or trial licence that only needs the server to confirm it (offline too long, or the clock looks
-    // wrong): entitlements.js then says so instead of "your trial has ended".
+    // A paid licence that only needs the server to confirm it (offline too long, or the clock looks wrong).
     planNeedsCheck: d.reason === 'needs-check' && Boolean(claims && claims.act),
     ...(notice ? { notice, leaseOverdue: true } : {}),
-    // Plans v2: trial · pro · lifetime · free (none when signed out). A source build without the
-    // gate has every feature.
+    // trial · pro · lifetime · free (none when signed out): a label only, every tier has every feature.
+    // serverKey: Pro's hosted decision maker (signed `sk`); proPeriod: monthly · quarterly · yearly for Pro.
     tier: gate ? (d.tier || 'none') : 'pro',
     serverKey: Boolean(serverKey),
+    proPeriod,
     // Phase 10: CyberHunt shows only for a seat in a verified company (signed claim `cy`); the
     // server checks the verification again on every CyberHunt call.
     cyber: Boolean(claims && claims.cy === true && d.allowed),
@@ -572,6 +611,7 @@ function status() {
     accountUrl: apiBase() + '/app',
     signupUrl: apiBase() + '/signup',
     billingUrl: apiBase() + '/app/billing',
+    pricingUrl: apiBase() + '/pricing.html',
   };
 }
 
@@ -594,4 +634,4 @@ function orgCall(method, pathname, body, opts) {
 /** A call that works signed out too; signed in, the server also knows who asks (plugin reviews: "mine"). */
 function publicCall(method, pathname, body) { return call(method, pathname, body, getToken() || null); }
 
-module.exports = { onSignedIn, authedCall, orgCall, signedClaims, regionBase, signedIn, verifySigned, tierOfPayload, TIERS, routerAvailable, route, rank, serverKeyRefused, clearServerKeyRefusal, PAID_ONLY_MESSAGE, configure, gateEnabled, decide, startEmail, verifyCode, signInPassword, startLink, pollLink, refresh, signOut, status, OFFLINE_GRACE_MS, LEGACY_LEASE_MS, LEASE_GRACE_MS, leaseEndOf, publicCall, noteTime, resetHighWater, readHighWater, CLOCK_ROLLBACK_TOLERANCE_MS, refreshSoon, NEEDS_CHECK_REFRESH_MS, TOKEN_STORE_FAILED };
+module.exports = { onSignedIn, authedCall, orgCall, signedClaims, regionBase, signedIn, verifySigned, tierOfPayload, serverKeyOf, proPeriodOf, TIERS, routerAvailable, hostedRouterIncluded, route, rank, serverKeyRefused, clearServerKeyRefusal, PAID_ONLY_MESSAGE, configure, gateEnabled, decide, startEmail, verifyCode, signInPassword, startLink, pollLink, refresh, signOut, status, OFFLINE_GRACE_MS, LEGACY_LEASE_MS, LEASE_GRACE_MS, leaseEndOf, publicCall, noteTime, resetHighWater, readHighWater, CLOCK_ROLLBACK_TOLERANCE_MS, refreshSoon, NEEDS_CHECK_REFRESH_MS, TOKEN_STORE_FAILED };

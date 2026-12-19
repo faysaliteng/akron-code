@@ -17,7 +17,6 @@ import {
   fmtContextWindowBadge,
 } from '../../utils/modelPickerPrefs.js';
 import { collapseFamilies, variantFor, activeVariant, isMostExpensive } from '../../utils/modelFamilies.js';
-import { openBilling } from '../../utils/plans.js';
 import { isComposingEvent } from '../../utils/imeGuard.js';
 import { isDefaultChoice, defaultLabel, defaultChoiceFor } from '../firstrun/firstRun.js';
 
@@ -44,7 +43,6 @@ export function ModelPickerPopover({
   onOpenTutorial,
   hasDeepSeekKey,
   managedRouter = false,
-  planFree = false,
   selectAutoMode,
   orchExpanded,
   setOrchExpanded,
@@ -640,31 +638,22 @@ export function ModelPickerPopover({
           </div>
 
           <div className={'routing-mode-wrap' + (effectiveRoutingMode === 'auto' ? ' on' : '')}>
-            <button type="button" data-testid="routing-mode-auto" className={'model-opt routing-mode-card' + (effectiveRoutingMode === 'auto' ? ' on' : '') + (planFree ? ' plan-locked' : '')}
-              onClick={planFree ? () => { setModelMenuOpen(false); window.dispatchEvent(new CustomEvent('akron:notice', { detail: { text: 'Auto mode (a model picked for each message) is part of Pro and Lifetime. Your 30-day trial has ended, so this account is on Free: pick a model below.' } })); } : selectAutoMode}>
+            <button type="button" data-testid="routing-mode-auto" className={'model-opt routing-mode-card' + (effectiveRoutingMode === 'auto' ? ' on' : '')}
+              onClick={selectAutoMode}>
               <ModelLogo model="deepseek" size={18} className="routing-mode-logo" />
               <div className="routing-mode-main">
-                <span className="model-opt-name">Auto{planFree && <span className="plan-lock-tag" title="Pro and Lifetime"><Icon name="Lock" size={10} /> Pro</span>}</span>
+                <span className="model-opt-name">Auto</span>
                 <span className="routing-mode-sub">
-                  {planFree
-                    ? 'Picks the right model for each message. Part of Pro and Lifetime; on Free, pick a model below.'
-                    : managedRouter
+                  {managedRouter
                     ? 'Picks the right model for each message. Routing by Akron (DeepSeek V4.1 Flash).'
                     : hasDeepSeekKey
                       ? 'Picks the right model for each message. Routing by DeepSeek V4.1 Flash.'
-                      : 'Picks the right model for each message using built-in rules.'}
+                      : 'Picks the right model for each message with Akron Tiny and built-in rules.'}
                 </span>
               </div>
               {effectiveRoutingMode === 'auto' && <Icon name="Check" size={13} className="model-check" />}
             </button>
-            {planFree && (
-              <div className="routing-mode-config-bar">
-                <button type="button" className="configure-deepseek-pill" onClick={() => { setModelMenuOpen(false); openBilling(); }}>
-                  Upgrade to Pro or Lifetime
-                </button>
-              </div>
-            )}
-            {!planFree && !hasDeepSeekKey && !managedRouter && (
+            {!hasDeepSeekKey && !managedRouter && (
               <div className="routing-mode-config-bar">
                 <button type="button" data-testid="configure-deepseek-key-btn" className="configure-deepseek-pill" onClick={() => { setModelMenuOpen(false); openSettings({ section: 'orchestrator', focus: 'deepseek-router' }); }}>
                   Use a routing key

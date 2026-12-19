@@ -2,6 +2,11 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Icon } from './Icon.jsx';
 import { onActivateKey } from '../utils/a11y.js';
 import { pathToFileUrl } from './mediaFileUrl.mjs';
+import { isComposingEvent } from '../utils/imeGuard.js';
+import { fmtNumber } from '../utils/intl.js';
+import { createLatestGate } from '../utils/r0-hunt59.js';
+
+const secs1 = (n) => `${fmtNumber(Number(n) || 0, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}s`;
 
 const MEDIA_DOC_FILE_RE = /(?:^|[\s"'`(])([^\s"'`()<>]+\.(?:png|jpe?g|webp|gif|svg|mp4|webm|mov|mp3|wav|ogg|m4a|pdf|docx|xlsx|xls|csv|pptx|zip|tar\.gz|tgz))(?=$|[\s"'`),.;!?])/gi;
 const STUDIO_TOOLS = new Set([
@@ -298,9 +303,16 @@ export function MediaDocCard({ target, cwd, onPromptAction, onOpenInIde, onOpenM
   const fileName = String(activePath || '').split(/[\\/]/).pop() || activePath;
   const isSvg = /\.svg$/i.test(String(activePath || ''));
 
+  // Hunt 59: an edit, a Revert or a quick change starts a new inspect while the last one runs; only the
+  // newest answer may set the card (an older one showed the previous file's pixels under the new name).
+  const inspectGateRef = useRef(null);
+  if (!inspectGateRef.current) inspectGateRef.current = createLatestGate();
   const inspect = (p = activePath, cp = activeCachePath) => {
     if (!window.autobot || typeof window.autobot.studioInspect !== 'function') return;
+    const gate = inspectGateRef.current;
+    const n = gate.next();
     window.autobot.studioInspect({ path: p, cachePath: cp, cwd }).then((r) => {
+      if (!gate.isLatest(n)) return;
       if (r && r.ok) { setInfo(r); setMissing(false); }
       else if (r && /File not found/i.test(String(r.error || '')) && !activePreview) setMissing(true);
     }).catch(() => {});
@@ -395,7 +407,7 @@ export function MediaDocCard({ target, cwd, onPromptAction, onOpenInIde, onOpenM
   };
 
   const extLabel = (fileName.split('.').pop() || kind).toUpperCase();
-  const sizeLabel = info && info.size ? `${Math.round(info.size / 1024) || 1} KB` : (typeof target === 'object' && target.size ? `${Math.round(target.size / 1024) || 1} KB` : '');
+  const sizeLabel = info && info.size ? `${fmtNumber(Math.round(info.size / 1024) || 1)} KB` : (typeof target === 'object' && target.size ? `${fmtNumber(Math.round(target.size / 1024) || 1)} KB` : '');
   const dimsLabel = (info && info.width && info.height)
     ? `${info.width}×${info.height} · `
     : (typeof target === 'object' && target.width && target.height ? `${target.width}×${target.height} · ` : '');
@@ -416,7 +428,7 @@ export function MediaDocCard({ target, cwd, onPromptAction, onOpenInIde, onOpenM
           {dimsLabel}
           {info && info.pageCount ? `${info.pageCount}p · ` : ''}
           {info && info.slideCount ? `${info.slideCount} slides · ` : ''}
-          {info && info.duration ? `${info.duration.toFixed(1)}s · ` : ''}
+          {info && info.duration ? `${secs1(info.duration)} · ` : ''}
           {sizeLabel}
         </span>
       </div>
@@ -440,7 +452,7 @@ export function MediaDocCard({ target, cwd, onPromptAction, onOpenInIde, onOpenM
           />
           {videoDur > 0 && (
             <div className="media-doc-scrubber">
-              <span>{videoTime.toFixed(1)}s</span>
+              <span>{secs1(videoTime)}</span>
               <input aria-label="Video position"
                 type="range"
                 min={0}
@@ -453,7 +465,7 @@ export function MediaDocCard({ target, cwd, onPromptAction, onOpenInIde, onOpenM
                   if (videoRef.current) videoRef.current.currentTime = t;
                 }}
               />
-              <span>{videoDur.toFixed(1)}s</span>
+              <span>{secs1(videoDur)}</span>
             </div>
           )}
         </>
@@ -552,7 +564,7 @@ export function MediaDocCard({ target, cwd, onPromptAction, onOpenInIde, onOpenM
             onChange={(e) => setAiEditPrompt(e.target.value)}
             placeholder="Describe AI edit (e.g. Change lighting to emerald cyberpunk neon)…"
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && aiEditPrompt.trim()) {
+              if (e.key === 'Enter' && !isComposingEvent(e) && aiEditPrompt.trim()) {
                 runAction('ai_edit', { instruction: aiEditPrompt.trim(), model: aiEditModel });
               }
             }}
