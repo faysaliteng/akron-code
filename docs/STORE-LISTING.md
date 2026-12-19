@@ -67,3 +67,15 @@ coding agent; AI coding; code assistant; IDE; developer tools; automation; agent
 ## Screenshots
 
 1920×1080 PNG/JPG of the Windows build (Store minimum 1366×768). Keep them free of plan locks or old prices.
+
+## Store logos (Partner Center › Store listing › Store logos)
+
+Always upload all three; they come from `build/icon.svg`:
+
+| Field | File |
+|---|---|
+| 1:1 app tile icon (300x300) | `build/store-listing/app-tile-300.png` |
+| 1:1 box art (2160x2160) | `build/store-listing/box-art-2160.png` |
+| 2:3 poster art (1440x2160, also 720x1080) | `build/store-listing/poster-1440x2160.png` |
+
+The package itself carries the tiles in `build/appx/` (Start menu, taskbar, splash).
