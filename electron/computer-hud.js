@@ -118,6 +118,24 @@ function buildOverlayHtml() {
     0%, 100% { opacity: 0.78; }
     50% { opacity: 1; }
   }
+  #marks { position: fixed; inset: 0; pointer-events: none; }
+  .mk {
+    position: absolute; pointer-events: none;
+    border: 1.5px solid rgba(16, 185, 129, 0.85);
+    border-radius: 4px;
+    box-shadow: 0 0 0 1px rgba(6, 40, 30, 0.45);
+  }
+  .mk > b {
+    position: absolute; left: -1px; top: -16px;
+    font: 700 10px/14px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    color: #06281e; background: #a7f3d0; border: 1px solid #10b981;
+    border-radius: 3px; padding: 0 3px; white-space: nowrap;
+  }
+  .mk.focus { border-color: #fbbf24; }
+  .mk.focus > b { background: #fde68a; border-color: #fbbf24; }
+  .mk.secure { border-style: dashed; border-color: #f87171; }
+  .mk.secure > b { background: #fecaca; border-color: #f87171; }
+  .mk.hit { border-width: 3px; border-color: #34d399; }
   #cursor-wrap {
     position: fixed; left: 0; top: 0; pointer-events: none;
     transform: translate3d(-999px, -999px, 0);
@@ -168,6 +186,7 @@ function buildOverlayHtml() {
 </head>
 <body>
   <div id="glow"></div>
+  <div id="marks"></div>
   <div id="ripple"></div>
   <div id="cursor-wrap">
     <svg id="pointer" viewBox="0 0 24 24" aria-hidden="true">
@@ -176,6 +195,21 @@ function buildOverlayHtml() {
     <div id="tag"><span class="dot"></span><span>Akron</span><span class="act" id="act">Working</span></div>
   </div>
   <script>
+    // Deepdive element marks: [{ id, x, y, w, h, focused, secure }] in overlay-local points.
+    window.__akronSetMarks = (marks, hitId) => {
+      const box = document.getElementById('marks');
+      if (!box) return;
+      box.textContent = '';
+      for (const m of (Array.isArray(marks) ? marks : [])) {
+        if (!m || !Number.isFinite(m.x) || !Number.isFinite(m.y)) continue;
+        const d = document.createElement('div');
+        d.className = 'mk' + (m.focused ? ' focus' : '') + (m.secure ? ' secure' : '') + (hitId && m.id === hitId ? ' hit' : '');
+        d.style.left = Math.round(m.x) + 'px'; d.style.top = Math.round(m.y) + 'px';
+        d.style.width = Math.max(4, Math.round(m.w || 0)) + 'px'; d.style.height = Math.max(4, Math.round(m.h || 0)) + 'px';
+        const b = document.createElement('b'); b.textContent = String(m.id || ''); d.appendChild(b);
+        box.appendChild(d);
+      }
+    };
     window.__akronMoveCursor = (x, y, label, ripple) => {
       const wrap = document.getElementById('cursor-wrap');
       const act = document.getElementById('act');
@@ -466,6 +500,7 @@ function hideHud() {
   unregisterEscapeShortcut(el);
   hudVisible = false;
   if (overlayWin && !overlayWin.isDestroyed()) {
+    clearMarks();
     try { overlayWin.hide(); } catch (_) {}
   }
   if (pillWin && !pillWin.isDestroyed()) {
@@ -509,6 +544,34 @@ async function previewHud(durationMs = 1800) {
   return { ok: true, previewed: true };
 }
 
+/**
+ * Deepdive: draw numbered element marks on the overlay (screen points → overlay-local).
+ * `hitId` highlights the element about to be acted on. Shows the HUD if needed.
+ */
+async function showMarks({ displayIndex = 0, marks = [], hitId = null, label = 'Deepdive' } = {}) {
+  if (!hudEnabled || isStopped() || isHeadlessOrTest()) return false;
+  const el = getElectron();
+  if (!el) return false;
+  const ok = await ensureWindows(displayIndex);
+  if (!ok || !overlayWin || overlayWin.isDestroyed()) return false;
+  const disp = resolveDisplay(el, displayIndex);
+  const b = disp.bounds || { x: 0, y: 0 };
+  const local = (Array.isArray(marks) ? marks : []).slice(0, 400).map((m) => ({
+    id: String(m.id || ''), x: Number(m.x) - b.x, y: Number(m.y) - b.y, w: Number(m.w) || 0, h: Number(m.h) || 0, focused: !!m.focused, secure: !!m.secure,
+  }));
+  try {
+    await overlayWin.webContents.executeJavaScript(`window.__akronSetMarks && window.__akronSetMarks(${JSON.stringify(local)}, ${JSON.stringify(hitId)});`);
+  } catch (_) { return false; }
+  await showAction({ displayIndex, label }).catch(() => {});
+  return true;
+}
+
+function clearMarks() {
+  if (overlayWin && !overlayWin.isDestroyed()) {
+    try { overlayWin.webContents.executeJavaScript('window.__akronSetMarks && window.__akronSetMarks([], null);').catch(() => {}); } catch (_) {}
+  }
+}
+
 function status() {
   return {
     hudEnabled,
@@ -530,6 +593,8 @@ module.exports = {
   clearStop,
   triggerEmergencyStop,
   showAction,
+  showMarks,
+  clearMarks,
   hideHud,
   withHiddenForCapture,
   withSuspendedShortcut,

@@ -562,6 +562,7 @@ contextBridge.exposeInMainWorld('autobot', {
   // skills: list|load|preview|save|delete|run|stopRun).
   desktopRec: (op, payload) => ipcRenderer.invoke('autobot:desktopRec', op, payload || {}),
   desktopSkills: (op, payload) => ipcRenderer.invoke('autobot:desktopSkills', op, payload || {}),
+  deepdive: (op, payload) => ipcRenderer.invoke('autobot:deepdive', op, payload || {}), // Deepdive prototype (feature flag `deepdive`)
   onDesktopRecorder: (cb) => {
     const handler = (event, evt) => { if (evt && (evt.type === 'desktopRecorder' || evt.type === 'desktopReplay')) cb(evt); };
     ipcRenderer.on('autobot:event', handler);

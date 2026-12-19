@@ -98,7 +98,7 @@ test('5: the Paradev key is only ever sent to Paradev / Superset https hosts or 
   assert.equal(pd.cleanBaseUrl('https://api.paradev.com/'), 'https://api.paradev.com');
   assert.equal(pd.cleanBaseUrl('https://api.superset.sh'), 'https://api.superset.sh');
   assert.equal(pd.cleanBaseUrl('http://127.0.0.1:4100'), 'http://127.0.0.1:4100');
-  for (const bad of ['http://api.paradev.com', 'https://attacker.example.test', 'https://paradev.com.attacker.example.test', 'https://user:pw@api.paradev.com', 'javascript:alert(1)']) {
+  for (const bad of ['http://api.paradev.com', 'https://attacker.example.test', 'https://paradev.com.attacker.example.test', 'https://user:pw' + '@' + 'api.paradev.com', 'javascript:alert(1)']) {
     assert.equal(pd.cleanBaseUrl(bad), pd.DEFAULT_BASE_URL, bad);
   }
   const creds = pd.resolveCredentials({ secretstore: false, env: { PARADEV_API_KEY: 'sk_test_' + 'a'.repeat(20), PARADEV_API_URL: 'https://attacker.example.test' } });

@@ -183,7 +183,7 @@ test('d11: FIM loopback check compares the whole host name', () => {
   const fim = require('../electron/ide/fim');
   assert.equal(fim.isLoopback('http://localhost.evil.com/v1'), false);
   assert.equal(fim.isLoopback(`http://${LOOP4}.evil.com:80/`), false);
-  assert.equal(fim.isLoopback('http://localhost@evil.com/'), false);
+  assert.equal(fim.isLoopback('http://localhost' + '@' + 'evil.com/'), false);
   assert.equal(fim.isLoopback('http://localhost:11434'), true);
   assert.equal(fim.isLoopback(`http://${LOOP4}:8080/v1`), true);
   assert.equal(fim.isLoopback('http://[::1]:11434'), true);

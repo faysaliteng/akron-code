@@ -781,6 +781,7 @@ const DEFAULT_FEATURES = Object.freeze({
   quickEntry: true,         // menu-bar Quick Entry window + global hotkey
   trustedFolders: false,    // trusted-folder pre-approval for shell exec / Remote-Control file access
   autoApproveAgentTools: false, // Computer Use + Akron's self-made tools run without a prompt (like Bypass)
+  deepdive: false,          // Deepdive (phase 1 prototype): accessibility views with element ids, docs/DEEPDIVE.md
   autoReview: true,         // Auto mode: risky actions (push, credentials, uploads, deletes outside the project…) are reviewed first (auto-review.js)
 });
 

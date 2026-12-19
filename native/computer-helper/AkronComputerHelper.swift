@@ -25,7 +25,7 @@ import ApplicationServices
 import Carbon.HIToolbox
 import Foundation
 
-let HELPER_VERSION = "1.0.0"
+let HELPER_VERSION = "1.2.0"
 
 // MARK: - Output
 
@@ -50,6 +50,16 @@ func text(_ v: Any?) -> String { (v as? String) ?? (v.map { "\($0)" } ?? "") }
 
 let src = CGEventSource(stateID: .hidSystemState)
 
+// Deepdive: Background mode posts events to one process (CGEventPostToPid) so the user's pointer
+// is never moved; Drive mode posts to the HID tap as before. `targetPid` is set per request.
+var targetPid: pid_t? = nil
+var lastPostAt = Date(timeIntervalSince1970: 0)
+var lastPostedPoint: CGPoint? = nil
+func postEvent(_ e: CGEvent) {
+    lastPostAt = Date()
+    if let pid = targetPid { e.postToPid(pid) } else { e.post(tap: .cghidEventTap) }
+}
+
 func mouseButton(_ s: String) -> CGMouseButton {
     switch s.lowercased() { case "right", "2": return .right; case "middle", "3": return .center; default: return .left }
 }
@@ -61,10 +71,11 @@ func mouseTypes(_ b: CGMouseButton) -> (down: CGEventType, up: CGEventType, drag
     }
 }
 func postMouse(_ type: CGEventType, _ p: CGPoint, _ b: CGMouseButton, clicks: Int64 = 0) {
+    if targetPid == nil { lastPostedPoint = p }
     guard let e = CGEvent(mouseEventSource: src, mouseType: type, mouseCursorPosition: p, mouseButton: b) else { return }
     e.flags = [] // never inherit a latched Shift/Cmd: that would be a Shift-click
     if clicks > 0 { e.setIntegerValueField(.mouseEventClickState, value: clicks) }
-    e.post(tap: .cghidEventTap)
+    postEvent(e)
 }
 func glide(_ req: [String: Any]) {
     guard let path = req["path"] as? [[Any]] else { return }
@@ -164,7 +175,7 @@ func postKey(_ code: CGKeyCode, down: Bool, flags: CGEventFlags, unicode: String
         var utf16 = Array(u.utf16)
         e.keyboardSetUnicodeString(stringLength: utf16.count, unicodeString: &utf16)
     }
-    e.post(tap: .cghidEventTap)
+    postEvent(e)
 }
 let MOD_CODES: [(CGEventFlags, CGKeyCode)] = [(.maskCommand, 55), (.maskShift, 56), (.maskAlternate, 58), (.maskControl, 59)]
 func releaseModifiers(_ flags: CGEventFlags) {
@@ -497,11 +508,199 @@ func signal(_ req: [String: Any]) -> [String: Any] {
     return out
 }
 
+// MARK: - Deepdive: whole-tree snapshots with element handles (phase 1)
+//
+// `ax_tree` reads one app's accessibility tree (every window, breadth-first, time
+// budget) and keeps the AXUIElement handles under a snapshot id, so the app can
+// give the model short element ids ("e12") and later act on that very element
+// with `ax_node` (press, focus, set value...) without finding it by name again.
+// Only the newest MAX_SNAPSHOTS snapshots are held; an older id answers snap_gone.
+
+let MAX_SNAPSHOTS = 4
+var snapshots: [String: [AXUIElement]] = [:]
+var snapshotOrder: [String] = []
+var snapshotCounter = 0
+
+func storeSnapshot(_ els: [AXUIElement]) -> String {
+    snapshotCounter += 1
+    let id = "s\(snapshotCounter)"
+    snapshots[id] = els
+    snapshotOrder.append(id)
+    while snapshotOrder.count > MAX_SNAPSHOTS { snapshots.removeValue(forKey: snapshotOrder.removeFirst()) }
+    return id
+}
+
+func actionNames(_ el: AXUIElement) -> [String] {
+    var names: CFArray?
+    if AXUIElementCopyActionNames(el, &names) == .success, let list = names as? [String] { return list }
+    return []
+}
+
+/// One node of a snapshot as the app receives it; empty fields are left out to keep the lines short.
+func snapNodeDict(_ n: AXNode, index: Int, parent: Int, depth: Int, focused: Bool, actions: [String]) -> [String: Any] {
+    var d: [String: Any] = ["i": index, "p": parent, "d": depth, "role": n.role]
+    if let fr = n.frame {
+        d["x"] = Int(fr.minX.rounded()); d["y"] = Int(fr.minY.rounded())
+        d["w"] = Int(fr.width.rounded()); d["h"] = Int(fr.height.rounded())
+    }
+    if !n.subrole.isEmpty { d["subrole"] = n.subrole }
+    if !n.title.isEmpty { d["title"] = String(n.title.prefix(120)) }
+    if !n.desc.isEmpty { d["desc"] = String(n.desc.prefix(120)) }
+    if !n.value.isEmpty { d["value"] = String(n.value.prefix(120)) }
+    if !n.ident.isEmpty { d["ident"] = n.ident }
+    if !n.placeholder.isEmpty { d["placeholder"] = n.placeholder }
+    if !n.enabled { d["enabled"] = false }
+    if focused { d["focused"] = true }
+    if !actions.isEmpty { d["actions"] = actions.map { $0.hasPrefix("AX") ? String($0.dropFirst(2)) : $0 } }
+    return d
+}
+
+func axTree(_ req: [String: Any]) throws -> [String: Any] {
+    try requireTrust()
+    let started = Date()
+    let name = text(req["app"])
+    let ra: NSRunningApplication
+    if name.isEmpty {
+        guard let f = NSWorkspace.shared.frontmostApplication else { throw bad("no_front", "no frontmost app") }
+        ra = f
+    } else {
+        ra = try targetApp(req)
+    }
+    let budget = min(15000, Swift.max(200, num(req["budgetMs"], 2500)))
+    let maxNodes = Int(min(20000, Swift.max(50, num(req["maxNodes"], 3000))))
+    let includeMenus = (req["includeMenus"] as? Bool) ?? false
+    let focusedWindowOnly = (req["focusedWindowOnly"] as? Bool) ?? false
+    let deadline = Date().addingTimeInterval(budget / 1000)
+    let app = axApp(ra)
+    var focusedEl: AXUIElement? = nil
+    if let f = axAttr(app, kAXFocusedUIElementAttribute) { focusedEl = (f as! AXUIElement) }
+    var roots: [AXUIElement] = []
+    if focusedWindowOnly, let w = axAttr(app, kAXFocusedWindowAttribute) { roots.append(w as! AXUIElement) }
+    else if let wins = axAttr(app, kAXWindowsAttribute) as? [AXUIElement] { roots.append(contentsOf: wins) }
+    if includeMenus, let mb = axAttr(app, kAXMenuBarAttribute) { roots.append(mb as! AXUIElement) }
+    if roots.isEmpty { roots.append(contentsOf: (axAttr(app, kAXChildrenAttribute) as? [AXUIElement]) ?? []) }
+    var els: [AXUIElement] = []
+    var parents: [Int] = []
+    var depths: [Int] = []
+    for r in roots { els.append(r); parents.append(-1); depths.append(0) }
+    var nodes: [[String: Any]] = []
+    var head = 0
+    var timedOut = false
+    var truncated = false
+    while head < els.count {
+        if Date() > deadline { timedOut = true; break }
+        if head >= maxNodes { truncated = true; break }
+        let el = els[head]
+        let n = readNode(el)
+        let parent = parents[head], depth = depths[head]
+        if !includeMenus && (n.role == "AXMenuBar" || n.role == "AXMenu") { head += 1; continue }
+        let visible = n.frame.map { $0.width > 0 && $0.height > 0 } ?? false
+        let acts = visible ? actionNames(el) : []
+        let focused = focusedEl.map { CFEqual($0, el) } ?? false
+        nodes.append(snapNodeDict(n, index: head, parent: parent, depth: depth, focused: focused, actions: acts))
+        for c in n.children.prefix(2000) { els.append(c); parents.append(head); depths.append(depth + 1) }
+        head += 1
+    }
+    let snap = storeSnapshot(els)
+    var out: [String: Any] = [
+        "ok": true, "snap": snap, "nodes": nodes, "inspected": head, "timedOut": timedOut, "truncated": truncated,
+        "elapsedMs": Int(Date().timeIntervalSince(started) * 1000), "app": appInfo(ra),
+    ]
+    if let w = axAttr(app, kAXFocusedWindowAttribute) { out["focusedWindow"] = axString(axAttr(w as! AXUIElement, kAXTitleAttribute)) }
+    return out
+}
+
+let NODE_ACTIONS: [String: String] = [
+    "press": "AXPress", "confirm": "AXConfirm", "pick": "AXPick", "open": "AXOpen", "showMenu": "AXShowMenu",
+    "raise": "AXRaise", "increment": "AXIncrement", "decrement": "AXDecrement", "cancel": "AXCancel",
+]
+
+/// Act on one element of a held snapshot. `refresh` only re-reads it (the app checks it is still the same control).
+func axNode(_ req: [String: Any]) throws -> [String: Any] {
+    try requireTrust()
+    let snap = text(req["snap"])
+    guard let els = snapshots[snap] else { throw bad("snap_gone", "snapshot \(snap) is no longer held (take a new one)") }
+    let idx = Int(num(req["index"], -1))
+    guard idx >= 0 && idx < els.count else { throw bad("bad_index", "no element \(idx) in snapshot \(snap)") }
+    let el = els[idx]
+    let n = readNode(el)
+    let acts = actionNames(el)
+    // A node with no role and no frame any more was destroyed by its app: say so instead of acting on a ghost.
+    if n.role.isEmpty && n.frame == nil { throw bad("stale", "element \(idx) of \(snap) is gone") }
+    let action = text(req["action"]).isEmpty ? "press" : text(req["action"])
+    var out: [String: Any] = ["ok": true, "snap": snap, "index": idx,
+                              "node": snapNodeDict(n, index: idx, parent: -1, depth: 0, focused: false, actions: acts)]
+    switch action {
+    case "refresh":
+        return out
+    case "focus":
+        let err = AXUIElementSetAttributeValue(el, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+        if err != .success { throw bad("ax_error", "could not focus the element (AXError \(err.rawValue))") }
+        out["via"] = "ax-focus"
+        return out
+    case "setValue":
+        let v = text(req["value"])
+        let err = AXUIElementSetAttributeValue(el, kAXValueAttribute as CFString, v as CFTypeRef)
+        if err != .success { throw bad("ax_error", "could not set the value (AXError \(err.rawValue))") }
+        out["via"] = "ax-set-value"
+        out["valueLen"] = v.count
+        return out
+    default:
+        guard let wanted = NODE_ACTIONS[action] else { throw bad("bad_action", "unknown node action: \(action)") }
+        var chosen = wanted
+        if !acts.contains(wanted) {
+            // Menu items confirm, pop-ups pick, rows open: for "press" take the first press-like action offered.
+            guard action == "press", let alt = PRESS_ACTIONS.first(where: { acts.contains($0) }) else {
+                throw bad("no_action", "the element offers no \(wanted) (actions: \(acts.joined(separator: ", ")))")
+            }
+            chosen = alt
+        }
+        let err = AXUIElementPerformAction(el, chosen as CFString)
+        if err != .success { throw bad("ax_error", "\(chosen) failed (AXError \(err.rawValue))") }
+        out["via"] = "ax-action"
+        out["action"] = chosen
+        return out
+    }
+}
+
+// MARK: - Deepdive: user-priority interrupt
+//
+// `activity` answers "has the user touched the mouse or keyboard since the helper last posted an
+// event?" without an event tap: the HID source's idle times (seconds since the last event of a
+// kind) are compared with the moment of our own last post, and the pointer's real position is
+// compared with where we last put it. Any real user input pauses Deepdive at once.
+func idleMs(_ t: CGEventType) -> Int {
+    Int(CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: t) * 1000)
+}
+func activity(_ req: [String: Any]) -> [String: Any] {
+    let sincePost = Int(Date().timeIntervalSince(lastPostAt) * 1000)
+    let mouse = idleMs(.mouseMoved), key = idleMs(.keyDown), click = idleMs(.leftMouseDown), scroll = idleMs(.scrollWheel)
+    let cursor = NSEvent.mouseLocation
+    // NSEvent.mouseLocation is bottom-left based; CGEvents are top-left based on the main display.
+    let mainH = NSScreen.screens.first?.frame.height ?? 0
+    let cur = CGPoint(x: cursor.x, y: mainH - cursor.y)
+    var pointerMoved = false
+    if let p = lastPostedPoint { pointerMoved = hypot(cur.x - p.x, cur.y - p.y) > 8 }
+    // A user event is one that happened at least 80 ms after our own last post (our posts count as events too).
+    // ...and recent: older than `windowMs` (default 1200) it is history, not an interrupt. Without the window the
+    // very first probe of a session counted every keystroke the user ever typed as an interrupt (hand test, 19 Dec).
+    let margin = 80
+    let windowMs = Int(num(req["windowMs"], 1200))
+    let newest = min(mouse, min(key, min(click, scroll)))
+    let userInput = newest < windowMs && (sincePost > margin) && (newest + margin < sincePost)
+    return ["ok": true, "sincePostMs": sincePost, "mouseIdleMs": mouse, "keyIdleMs": key, "clickIdleMs": click, "scrollIdleMs": scroll,
+            "cursor": ["x": Int(cur.x.rounded()), "y": Int(cur.y.rounded())], "pointerMoved": pointerMoved, "userInput": userInput || (pointerMoved && sincePost > margin)]
+}
+
 // MARK: - Dispatch
 
 func handle(_ req: [String: Any]) throws -> [String: Any] {
     let cmd = text(req["cmd"])
+    // Background mode: a request that names a pid has its events delivered to that process only.
+    if let n = req["pid"] as? NSNumber, n.intValue > 0 { targetPid = pid_t(n.intValue) } else { targetPid = nil }
     switch cmd {
+    case "activity":
+        return activity(req)
     case "ping":
         refreshLayout()
         return ["ok": true, "version": HELPER_VERSION, "trusted": AXIsProcessTrusted(), "layout": layoutId, "pid": Int(getpid())]
@@ -555,7 +754,7 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
         guard let e = CGEvent(scrollWheelEvent2Source: src, units: .line, wheelCount: 2,
                               wheel1: Int32(num(req["dy"])), wheel2: Int32(num(req["dx"])), wheel3: 0) else { throw bad("event", "could not create scroll event") }
         e.flags = []
-        e.post(tap: .cghidEventTap)
+        postEvent(e)
         return ["ok": true]
     case "type":
         return typeText(text(req["text"]), keyDelay: min(200, Swift.max(0, num(req["keyDelayMs"], 30))))
@@ -588,6 +787,10 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
         return try axFind(req)
     case "ax_press":
         return try axPress(req)
+    case "ax_tree":
+        return try axTree(req)
+    case "ax_node":
+        return try axNode(req)
     case "signal":
         return signal(req)
     default:

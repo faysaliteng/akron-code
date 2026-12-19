@@ -1,0 +1,188 @@
+'use strict';
+/**
+ * Deepdive phase 1: a snapshot of one app's accessibility tree with short element ids.
+ *
+ * The native layer (macOS: the Swift helper's `ax_tree`; later Windows UIA and Linux
+ * AT-SPI) answers a flat list of nodes `{i, p, d, role, title, desc, value, ident,
+ * placeholder, x, y, w, h, enabled, focused, actions}` plus a snapshot handle. This
+ * module is pure JavaScript (no Electron, no native calls) so it is unit-tested with
+ * fixtures and shared by every OS adapter:
+ *
+ *   - picks the elements worth showing the model (controls, fields, links, rows, text
+ *     with words) and gives each a short id `e1`, `e2`, … in reading order;
+ *   - renders them as compact lines (`[e12] button "Save" (410,220 120×30)`), the
+ *     text twin of a set-of-marks overlay, and lists the marks for the HUD to draw;
+ *   - fingerprints every element so a later snapshot can say whether `e12` is still
+ *     the same control (grounding.js re-matches when the app redrew);
+ *   - diffs two snapshots ("did anything change after the click?").
+ */
+
+const INTERACTIVE_ROLES = new Set([
+  'AXButton', 'AXPopUpButton', 'AXMenuButton', 'AXCheckBox', 'AXRadioButton', 'AXTextField', 'AXTextArea',
+  'AXSecureTextField', 'AXComboBox', 'AXLink', 'AXSlider', 'AXIncrementor', 'AXDisclosureTriangle', 'AXMenuItem',
+  'AXMenuBarItem', 'AXTab', 'AXSwitch', 'AXToggle', 'AXColorWell', 'AXCell', 'AXRow', 'AXOutlineRow', 'AXSearchField',
+  'AXDateField', 'AXTimeField', 'AXStepper', 'AXRadioGroup', 'AXTabGroup', 'AXSegmentedControl',
+]);
+const TEXT_ROLES = new Set(['AXStaticText', 'AXHeading', 'AXTextField', 'AXTextArea', 'AXValueIndicator']);
+const PRESS_LIKE = new Set(['Press', 'Confirm', 'Pick', 'Open', 'ShowMenu', 'Increment', 'Decrement']);
+const SECURE_ROLES = new Set(['AXSecureTextField']);
+
+/** `AXPopUpButton` → `pop-up button`; `AXStaticText` → `text`. */
+function roleWord(role, subrole) {
+  const r = String(subrole || role || '').replace(/^AX/, '');
+  const map = { StaticText: 'text', TextField: 'field', TextArea: 'text area', PopUpButton: 'pop-up', MenuButton: 'menu button', MenuItem: 'menu item', MenuBarItem: 'menu', CheckBox: 'checkbox', RadioButton: 'radio', DisclosureTriangle: 'disclosure', SecureTextField: 'password field', SearchField: 'search field', OutlineRow: 'row', ComboBox: 'combo box', Image: 'image', Heading: 'heading', Link: 'link', Button: 'button', Tab: 'tab', Row: 'row', Cell: 'cell', Slider: 'slider', Switch: 'switch', Toggle: 'toggle' };
+  if (map[r]) return map[r];
+  return r.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase() || 'element';
+}
+
+function clip(s, n) { s = String(s == null ? '' : s).replace(/\s+/g, ' ').trim(); return s.length > n ? `${s.slice(0, n - 1)}…` : s; }
+/** An identifier is a label only when a person wrote it: `_NS:122`-style auto ids are not words. */
+function usefulIdent(id) { const s = String(id || '').trim(); return s && !/^_NS:|^_?[A-Z]{2,}:\d|^\d+$/.test(s) ? s : ''; }
+function labelOf(n) { return clip(n.title || n.desc || n.placeholder || usefulIdent(n.ident) || '', 60); }
+function hasFrame(n) { return Number(n.w) > 0 && Number(n.h) > 0; }
+function isPressable(n) { return Array.isArray(n.actions) && n.actions.some((a) => PRESS_LIKE.has(a)); }
+
+/** What the model may want to see: a control, a field, or text that says something. */
+function isMarkable(n) {
+  if (!hasFrame(n)) return false;
+  if (n.role === 'AXWindow' || n.role === 'AXGroup' || n.role === 'AXScrollArea' || n.role === 'AXSplitGroup' || n.role === 'AXToolbar') return false;
+  if (INTERACTIVE_ROLES.has(n.role) || isPressable(n)) return true;
+  if (TEXT_ROLES.has(n.role)) return Boolean(clip(n.value || n.title || n.desc, 200));
+  return false;
+}
+
+/** Stable identity of a control across snapshots: role plus its own words, not its position. */
+function fingerprint(n) {
+  return [n.role || '', n.subrole || '', n.ident || '', n.title || '', n.desc || '', n.placeholder || ''].map((s) => String(s).trim().toLowerCase()).join('|');
+}
+
+function center(n) { return { x: Math.round(Number(n.x) + Number(n.w) / 2), y: Math.round(Number(n.y) + Number(n.h) / 2) }; }
+
+/** Reading order: top to bottom in bands of ~24 px, left to right inside a band. */
+function readingOrder(a, b) {
+  const ba = Math.floor(Number(a.y) / 24), bb = Math.floor(Number(b.y) / 24);
+  return ba !== bb ? ba - bb : Number(a.x) - Number(b.x);
+}
+
+/**
+ * Build a snapshot from a native answer.
+ * @param {object} raw   `{snap, nodes, app, focusedWindow, inspected, timedOut, truncated, elapsedMs}`
+ * @param {object} [o]   `{maxElements=150, now=Date.now()}`
+ */
+function buildSnapshot(raw, o = {}) {
+  const maxElements = Math.max(10, Math.min(600, Number(o.maxElements) || 150));
+  const at = Number.isFinite(o.now) ? o.now : Date.now();
+  const nodes = Array.isArray(raw && raw.nodes) ? raw.nodes : [];
+  const byIndex = new Map(nodes.map((n) => [n.i, n]));
+  // Each window root gets a number so a line can say which window a control is in.
+  const windows = nodes.filter((n) => n.role === 'AXWindow');
+  const windowOf = (n) => { let cur = n; let guard = 0; while (cur && cur.p >= 0 && guard++ < 200) { cur = byIndex.get(cur.p); if (cur && cur.role === 'AXWindow') return cur; } return cur && cur.role === 'AXWindow' ? cur : null; };
+  // Reading order inside a window; the focused window's elements come first, then the others in order.
+  const focusedWin = windows.find((w) => w.title && w.title === String((raw && raw.focusedWindow) || '')) || windows[0] || null;
+  const winRank = (n) => { const w = windowOf(n); if (!w) return windows.length + 1; return w === focusedWin ? 0 : windows.indexOf(w) + 1; };
+  const picked = nodes.filter(isMarkable).sort((a, b) => (winRank(a) - winRank(b)) || readingOrder(a, b));
+  const seen = new Set();
+  const elements = [];
+  for (const n of picked) {
+    // Two nodes with the same words at the same spot (a row and its own text) show once; the
+    // first in reading order (the container) keeps the id. Unlabelled nodes are never merged.
+    const words = clip(n.title || n.desc || n.value || n.placeholder || '', 200).toLowerCase();
+    const key = words ? `${words}@${Math.round(n.x / 4)},${Math.round(n.y / 4)}` : '';
+    if (key && seen.has(key)) continue;
+    if (key) seen.add(key);
+    if (elements.length >= maxElements) break;
+    const win = windowOf(n);
+    elements.push({
+      id: `e${elements.length + 1}`,
+      index: n.i,
+      role: n.role,
+      subrole: n.subrole || '',
+      kind: roleWord(n.role, n.subrole),
+      label: labelOf(n),
+      value: clip(n.value || '', 80),
+      placeholder: n.placeholder || '',
+      ident: n.ident || '',
+      frame: { x: Number(n.x), y: Number(n.y), w: Number(n.w), h: Number(n.h) },
+      center: center(n),
+      enabled: n.enabled !== false,
+      focused: n.focused === true,
+      secure: SECURE_ROLES.has(n.role) || /password|secure/i.test(String(n.subrole || '')),
+      actions: Array.isArray(n.actions) ? n.actions.slice() : [],
+      pressable: isPressable(n),
+      windowIndex: win ? windows.indexOf(win) + 1 : 0,
+      fp: fingerprint(n),
+    });
+  }
+  const byId = new Map(elements.map((e) => [e.id, e]));
+  const app = raw && raw.app && typeof raw.app === 'object' ? raw.app : {};
+  return {
+    snap: String((raw && raw.snap) || ''),
+    at,
+    app: { name: String(app.name || app.localizedName || ''), bundleId: String(app.bundleId || app.bundle || ''), pid: Number(app.pid) || 0 },
+    focusedWindow: String((raw && raw.focusedWindow) || ''),
+    windows: windows.map((w, i) => ({ n: i + 1, title: clip(w.title || '', 80), frame: { x: Number(w.x), y: Number(w.y), w: Number(w.w), h: Number(w.h) } })),
+    elements,
+    stats: { nodes: nodes.length, inspected: Number(raw && raw.inspected) || nodes.length, timedOut: Boolean(raw && raw.timedOut), truncated: Boolean(raw && raw.truncated) || picked.length > elements.length, elapsedMs: Number(raw && raw.elapsedMs) || 0 },
+    resolve(id) { return byId.get(String(id || '').trim().toLowerCase()) || null; },
+    marks() { return elements.map((e) => ({ id: e.id, x: e.frame.x, y: e.frame.y, w: e.frame.w, h: e.frame.h, label: e.label })); },
+    render(opts) { return renderSnapshot(this, opts); },
+  };
+}
+
+/** One line per element, the model-facing twin of the marks overlay. */
+function renderSnapshot(snapshot, { maxLines = 150, coordinates = true } = {}) {
+  const out = [];
+  const head = [snapshot.app.name || 'App'];
+  if (snapshot.focusedWindow) head.push(`window "${clip(snapshot.focusedWindow, 60)}"`);
+  if (snapshot.windows.length > 1) head.push(`${snapshot.windows.length} windows`);
+  out.push(head.join(' · '));
+  let lines = 0;
+  for (const e of snapshot.elements) {
+    if (lines >= maxLines) { out.push(`… ${snapshot.elements.length - lines} more elements (ask for a narrower view)`); break; }
+    const bits = [`[${e.id}]`, e.kind];
+    if (e.label) bits.push(`"${e.label}"`);
+    if (e.value && e.value !== e.label) bits.push(`= "${clip(e.value, 40)}"`);
+    if (e.placeholder && e.placeholder !== e.label) bits.push(`placeholder "${clip(e.placeholder, 30)}"`);
+    if (coordinates) bits.push(`(${e.frame.x},${e.frame.y} ${e.frame.w}×${e.frame.h})`);
+    if (snapshot.windows.length > 1 && e.windowIndex) bits.push(`w${e.windowIndex}`);
+    if (e.focused) bits.push('focused');
+    if (!e.enabled) bits.push('disabled');
+    if (e.secure) bits.push('secure');
+    out.push(bits.join(' '));
+    lines++;
+  }
+  if (snapshot.stats.timedOut) out.push('(the tree was read within its time budget; deeper parts may be missing)');
+  else if (snapshot.stats.truncated) out.push('(more elements exist; narrow the view or scroll)');
+  return out.join('\n');
+}
+
+/**
+ * Find the element of `next` that is `el` (from an older snapshot): same fingerprint,
+ * nearest frame. Returns null when none shares its fingerprint.
+ */
+function rematch(el, next) {
+  if (!el || !next) return null;
+  const same = next.elements.filter((e) => e.fp === el.fp);
+  if (!same.length) return null;
+  same.sort((a, b) => dist(a.center, el.center) - dist(b.center, el.center));
+  return same[0];
+}
+function dist(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
+
+/** What changed between two snapshots, by fingerprint (ids are per snapshot). */
+function diffSnapshots(prev, next) {
+  // Twins (two "Back" buttons) get an ordinal, so a second one appearing counts as added.
+  const keyed = (els) => { const m = new Map(), seen = new Map(); for (const e of els) { const base = `${e.fp}#${e.windowIndex}`; const k = (seen.get(base) || 0) + 1; seen.set(base, k); m.set(`${base}#${k}`, e); } return m; };
+  const pf = keyed(prev ? prev.elements : []), nf = keyed(next ? next.elements : []);
+  const added = [], removed = [], changed = [];
+  for (const [k, e] of nf) {
+    const p = pf.get(k);
+    if (!p) added.push(e);
+    else if (p.value !== e.value || p.focused !== e.focused || p.enabled !== e.enabled) changed.push({ before: p, after: e });
+  }
+  for (const [k, e] of pf) if (!nf.has(k)) removed.push(e);
+  const focusMoved = (prev && prev.focusedWindow) !== (next && next.focusedWindow);
+  return { added, removed, changed, focusMoved, any: Boolean(added.length || removed.length || changed.length || focusMoved) };
+}
+
+module.exports = { buildSnapshot, renderSnapshot, rematch, diffSnapshots, fingerprint, isMarkable, roleWord, INTERACTIVE_ROLES, PRESS_LIKE };

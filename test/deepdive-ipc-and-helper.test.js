@@ -1,0 +1,194 @@
+'use strict';
+require('./helpers/seal-home');
+// Deepdive phase 1 wiring: the Swift helper gained ax_tree / ax_node, the JSON-lines client
+// knows their timeouts and that ax_node moves things, the macOS adapter speaks to a fake
+// helper process, and the IPC sits behind the `deepdive` feature flag. No real screen.
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawn } = require('child_process');
+
+const ROOT = path.join(__dirname, '..');
+const H = require('../electron/computer-helper');
+const { createMacNative } = require('../electron/deepdive/native-mac');
+
+const FAKE = `
+const rl = require('readline').createInterface({ input: process.stdin });
+const out = (o) => process.stdout.write(JSON.stringify(o) + '\\n');
+const held = new Set();
+rl.on('line', (line) => {
+  const req = JSON.parse(line);
+  if (req.cmd === 'ping') return out({ id: req.id, ok: true, version: '1.2.0', trusted: true, layout: 'test' });
+  if (req.cmd === 'ax_tree') { held.add('s1'); return out({ id: req.id, ok: true, snap: 's1', app: { name: req.app || 'Front', pid: 9 }, focusedWindow: 'Main', inspected: 2, elapsedMs: 3,
+    nodes: [ { i: 0, p: -1, d: 0, role: 'AXWindow', title: 'Main', x: 0, y: 0, w: 500, h: 500 }, { i: 1, p: 0, d: 1, role: 'AXButton', title: 'OK', x: 10, y: 10, w: 60, h: 24, actions: ['Press'] } ] }); }
+  if (req.cmd === 'ax_node') { if (!held.has(req.snap)) return out({ id: req.id, ok: false, code: 'snap_gone', error: 'gone' }); return out({ id: req.id, ok: true, via: 'ax-action', action: 'AXPress', node: { i: 1, role: 'AXButton', title: 'OK', x: 10, y: 10, w: 60, h: 24, actions: ['Press'] } }); }
+  if (req.cmd === 'click') return out({ id: req.id, ok: true, echo: req });
+  out({ id: req.id, ok: false, code: 'unknown_cmd', error: req.cmd });
+});
+`;
+
+function fakeHelper() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'deepdive-fake-helper-'));
+  const bin = path.join(dir, 'fake-helper.js');
+  fs.writeFileSync(bin, FAKE);
+  const client = H.createHelperClient({ platform: 'darwin', binPath: bin, spawnFn: (b, args, opts) => spawn(process.execPath, [b, ...args], opts) });
+  return { client, cleanup: () => { client.stop(); fs.rmSync(dir, { recursive: true, force: true }); } };
+}
+
+test('the Swift helper source has the Deepdive commands and a bumped version', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'native/computer-helper/AkronComputerHelper.swift'), 'utf8');
+  assert.match(src, /case "ax_tree":\s*return try axTree\(req\)/);
+  assert.match(src, /case "ax_node":\s*return try axNode\(req\)/);
+  assert.match(src, /let HELPER_VERSION = "1\.2\.0"/);
+  // 1.2.0: Background mode (per-process posting) and the user-activity probe for the interrupt.
+  assert.match(src, /case "activity"/);
+  assert.match(src, /postToPid\(pid\)/);
+  // Drive mode still reaches the HID tap: 1.2.0's first build had postEvent call itself (stack overflow,
+  // SIGSEGV on every move / click / scroll / key; hand test 19 Dec 09:33).
+  assert.match(src, /else \{ e\.post\(tap: \.cghidEventTap\) \}/);
+  assert.strictEqual((src.match(/e\.post\(tap: \.cghidEventTap\)/g) || []).length, 1, 'exactly one HID post, inside postEvent');
+  assert.match(src, /secondsSinceLastEventType/);
+  assert.match(src, /req\["pid"\]/);
+  assert.match(src, /let MAX_SNAPSHOTS = 4/, 'only a few snapshots are held');
+  assert.match(src, /throw bad\("snap_gone"/, 'an evicted snapshot answers snap_gone so the app re-reads');
+  assert.match(src, /AXUIElementSetMessagingTimeout/, 'a hung app cannot hang the helper');
+});
+
+test('the helper client treats ax_node as input and gives ax_tree a budget-scaled timeout', () => {
+  assert.ok(H.INPUT_CMDS.has('ax_node'));
+  assert.ok(!H.INPUT_CMDS.has('ax_tree'), 'a tree read falls back silently when the helper dies');
+  assert.strictEqual(H.timeoutFor('ax_tree', { budgetMs: 4000 }), 9000);
+  assert.strictEqual(H.timeoutFor('ax_tree'), 7500);
+  assert.strictEqual(H.timeoutFor('ax_node'), 6000);
+});
+
+test('the macOS adapter drives ax_tree / ax_node / click through the JSON-lines client', async () => {
+  const { client, cleanup } = fakeHelper();
+  try {
+    const native = createMacNative({ helper: client });
+    const { createDeepdive } = require('../electron/deepdive/grounding');
+    const dd = createDeepdive({ native, now: () => 1 });
+    const v = await dd.see({ app: 'Notes' });
+    assert.match(v.text, /^Notes · window "Main"\n\[e1\] button "OK" \(10,10 60×24\)$/);
+    const r = await dd.act('e1');
+    assert.strictEqual(r.via, 'ax-action');
+    const c = await native.clickAt({ x: 5, y: 6 });
+    assert.deepStrictEqual([c.echo.x, c.echo.y, c.echo.button, c.echo.clicks], [5, 6, 'left', 1]);
+    await assert.rejects(native.node({ snap: 's9', index: 1, action: 'refresh' }), (e) => e.code === 'snap_gone');
+  } finally { cleanup(); }
+});
+
+test('store: the deepdive flag exists and is off by default; preload and desktop-skills IPC carry the channel', () => {
+  const store = require('../electron/store');
+  assert.strictEqual(store.DEFAULT_FEATURES.deepdive, false);
+  assert.strictEqual(store.getFeatures().deepdive, false);
+  const preload = fs.readFileSync(path.join(ROOT, 'electron/preload.js'), 'utf8');
+  assert.match(preload, /deepdive: \(op, payload\) => ipcRenderer\.invoke\('autobot:deepdive', op, payload \|\| \{\}\)/);
+  const ds = fs.readFileSync(path.join(ROOT, 'electron/ipc/ipc-desktop-skills.js'), 'utf8');
+  assert.match(ds, /require\('\.\/ipc-deepdive'\)\.register\(/);
+  const main = fs.readFileSync(path.join(ROOT, 'electron/main.js'), 'utf8');
+  assert.ok(!/deepdive/i.test(main), 'main.js is untouched');
+});
+
+test('IPC: off by default, macOS only, see/act/journal when on, grants asked per op', async () => {
+  const handlers = new Map();
+  const ipcMain = { handle: (ch, fn) => handlers.set(ch, fn) };
+  let flag = false;
+  const store = { getFeatures: () => ({ deepdive: flag, autoApproveAgentTools: false }) };
+  const native = {
+    status: () => ({ available: true }),
+    tree: async (a) => ({ snap: 's1', app: { name: a.app || 'Front' }, focusedWindow: 'W', nodes: [{ i: 0, p: -1, d: 0, role: 'AXWindow', title: 'W', x: 0, y: 0, w: 100, h: 100 }, { i: 1, p: 0, d: 1, role: 'AXButton', title: 'Go', x: 1, y: 1, w: 10, h: 10, actions: ['Press'] }] }),
+    node: async () => ({ ok: true, via: 'ax-action', action: 'AXPress' }),
+    clickAt: async () => ({ ok: true }),
+  };
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'deepdive-ipc-'));
+  const { register } = require('../electron/ipc/ipc-deepdive');
+  register({ ipcMain, store, broadcast: () => {}, createNative: () => native, journalDir: dir, platform: 'darwin' });
+  const call = (op, p) => handlers.get('autobot:deepdive')({}, op, p);
+  let s = await call('status');
+  assert.deepStrictEqual([s.ok, s.enabled, s.supported, s.engine], [true, false, true, null]);
+  let r = await call('see', {});
+  assert.deepStrictEqual([r.ok, r.code], [false, 'off']);
+  flag = true;
+  r = await call('see', { app: 'Mail' });
+  assert.strictEqual(r.ok, true);
+  assert.match(r.text, /\[e1\] button "Go"/);
+  assert.strictEqual(r.elements[0].id, 'e1');
+  assert.strictEqual(r.marks.length, 1);
+  assert.ok(typeof r.snapshot === 'undefined', 'the snapshot object with functions never crosses IPC');
+  const a = await call('act', { id: 'e1' });
+  assert.deepStrictEqual([a.ok, a.via], [true, 'ax-action']);
+  const bad = await call('act', { id: 'e7' });
+  assert.deepStrictEqual([bad.ok, bad.code], [false, 'unknown_id']);
+  const j = await call('journal', { limit: 10 });
+  assert.strictEqual(j.entries.length, 2);
+  assert.ok(j.file.startsWith(dir));
+  const other = new Map();
+  register({ ipcMain: { handle: (ch, fn) => other.set(ch, fn) }, store, broadcast: () => {}, createNative: () => native, journalDir: dir, platform: 'win32' });
+  const w = await other.get('autobot:deepdive')({}, 'see', {});
+  assert.deepStrictEqual([w.ok, w.code], [false, 'platform']);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('IPC: run / stop / grants / voice / audit ops drive the loop with injected model, card and ledger', async () => {
+  const handlers = new Map();
+  const ipcMain = { handle: (ch, fn) => handlers.set(ch, fn) };
+  const store = { getFeatures: () => ({ deepdive: true, autoApproveAgentTools: false }), getSettings: () => ({}) };
+  const native = {
+    status: () => ({ available: true }),
+    tree: async () => ({ snap: 's1', app: { name: 'Front', bundleId: 'com.x.front', pid: 7 }, focusedWindow: 'W', nodes: [{ i: 0, p: -1, d: 0, role: 'AXWindow', title: 'W', x: 0, y: 0, w: 100, h: 100 }, { i: 1, p: 0, d: 1, role: 'AXButton', title: 'Delete', x: 1, y: 1, w: 10, h: 10, actions: ['Press'], enabled: true }] }),
+    node: async () => ({ ok: true, via: 'ax-action', action: 'AXPress' }),
+    clickAt: async () => ({ ok: true }), type: async () => ({ ok: true }), key: async () => ({ ok: true }), scroll: async () => ({ ok: true }),
+    activity: async () => ({ userInput: false, mouseIdleMs: 9999, keyIdleMs: 9999, clickIdleMs: 9999 }),
+  };
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'deepdive-ipc2-'));
+  const ledger = [];
+  const cards = [];
+  const events = [];
+  const shortcuts = new Map();
+  let turn = 0;
+  const { register } = require('../electron/ipc/ipc-deepdive');
+  register({
+    ipcMain, store, broadcast: (e) => events.push(e), createNative: () => native, journalDir: dir, grantsFile: path.join(dir, 'grants.json'), platform: 'darwin',
+    electron: { globalShortcut: { register: (acc, cb) => { shortcuts.set(acc, cb); return true; }, unregister: (acc) => shortcuts.delete(acc) } },
+    hud: { showAction: async () => {}, showMarks: async () => {}, clearMarks: () => {}, onStop: () => {} },
+    confirm: async (o) => { cards.push(o); return true; },
+    audit: (e) => ledger.push({ seq: ledger.length + 1, ts: new Date().toISOString(), event: e }),
+    listAudit: () => ledger.slice(),
+    model: { plan: async ({ onDelta }) => { const r = turn++ === 0 ? 'press e1\n' : 'done "cleared"\n'; onDelta(r); return r; } },
+    capture: null, openApp: null,
+  });
+  const call = (op, p) => handlers.get('autobot:deepdive')({}, op, p);
+  const started = await call('run', { task: 'clear the list', mode: 'background' });
+  assert.strictEqual(started.ok, true);
+  assert.ok(started.runId);
+  for (let i = 0; i < 50 && (await call('status')).loop.running; i++) await new Promise((r) => setTimeout(r, 10));
+  const st = await call('status');
+  assert.strictEqual(st.loop.running, false);
+  assert.strictEqual(st.loop.status, 'done');
+  // Two cards: the per-app grant and the "Delete" approval (lexical floor).
+  assert.strictEqual(cards.length, 2);
+  assert.match(cards[0].lines[0], /Let Deepdive work in Front/);
+  assert.match(cards[1].lines.join('\n'), /press e1[\s\S]*Delete/);
+  const g = await call('grants', { action: 'list' });
+  assert.strictEqual(g.grants.length, 1);
+  assert.strictEqual(g.grants[0].key, 'com.x.front');
+  const audit = await call('audit', { limit: 10 });
+  assert.deepStrictEqual(audit.entries.map((r) => r.event.action + ':' + r.event.decision), ['run:started', 'grant:granted', 'press e1:allowed', 'run:done']);
+  assert.ok(events.some((e) => e.type === 'deepdive' && e.kind === 'confirm' && e.category === 'delete'));
+  assert.ok(events.some((e) => e.type === 'deepdive' && e.kind === 'ended' && e.status === 'done'));
+  const rv = await call('grants', { action: 'revoke', app: 'com.x.front' });
+  assert.strictEqual(rv.grants.length, 0);
+  const v = await call('voice', { action: 'ptt-on' });
+  assert.deepStrictEqual([v.ok, v.accelerator], [true, 'Control+Space']);
+  shortcuts.get('Control+Space')();
+  assert.ok(events.some((e) => e.type === 'deepdive-ptt' && e.listening === true));
+  const off = await call('voice', { action: 'ptt-off' });
+  assert.strictEqual(off.ptt, false);
+  assert.strictEqual(shortcuts.size, 0);
+  const stop = await call('stop', {});
+  assert.strictEqual(stop.stopped, false, 'nothing was running');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
