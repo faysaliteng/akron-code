@@ -53,7 +53,15 @@ test('the store config file and the npm script exist and load', () => {
   assert.match(cjs, /storeBuildConfig\(require\('\.\.\/package\.json'\)\.build, process\.env\)/);
   const pkg = require('../package.json');
   assert.match(pkg.scripts['dist:store'], /electron-builder --win --config build\/electron-builder\.store\.cjs --publish never/);
-  const cfg = require('../build/electron-builder.store.cjs');
+  // Loading the config must work wherever the suite runs (a build server included): the identity gate is the
+  // Store step's own AKRON_STORE_REQUIRE_IDENTITY=1, so the file is loaded without it here.
+  const saved = process.env.AKRON_STORE_REQUIRE_IDENTITY;
+  delete process.env.AKRON_STORE_REQUIRE_IDENTITY;
+  process.env.GITHUB_ACTIONS = process.env.GITHUB_ACTIONS || 'true';
+  let cfg;
+  try { cfg = require('../build/electron-builder.store.cjs'); } finally {
+    if (saved === undefined) delete process.env.AKRON_STORE_REQUIRE_IDENTITY; else process.env.AKRON_STORE_REQUIRE_IDENTITY = saved;
+  }
   assert.equal(cfg.win.target[0].target, 'appx');
 });
 

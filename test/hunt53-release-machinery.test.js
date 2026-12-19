@@ -144,10 +144,10 @@ test('4. dist:store runs the same Windows vendor steps as dist:win before buildi
 
 // ---------------------------------------------------------------- 5. a build server never ships the dev identity
 
-test('5. store identity: GITHUB_ACTIONS or AKRON_STORE_REQUIRE_IDENTITY=1 fails an incomplete identity; local builds keep the loud dev fallback', () => {
+test('5. store identity: AKRON_STORE_REQUIRE_IDENTITY=1 fails an incomplete identity; GITHUB_ACTIONS alone (tests, the public CI) and local builds keep the loud dev fallback', () => {
   const store = require('../scripts/release/store');
   const full = { AKRON_STORE_IDENTITY_NAME: 'AkronLogic.AkronCode', AKRON_STORE_PUBLISHER: 'CN=abc', AKRON_STORE_PUBLISHER_DISPLAY: 'AkronLogic' };
-  for (const env of [{ GITHUB_ACTIONS: 'true' }, { AKRON_STORE_REQUIRE_IDENTITY: '1' }, { GITHUB_ACTIONS: 'true', AKRON_STORE_IDENTITY_NAME: 'AkronLogic.AkronCode' }]) {
+  for (const env of [{ AKRON_STORE_REQUIRE_IDENTITY: '1' }, { GITHUB_ACTIONS: 'true', AKRON_STORE_REQUIRE_IDENTITY: '1', AKRON_STORE_IDENTITY_NAME: 'AkronLogic.AkronCode' }]) {
     assert.throws(() => store.storeIdentity(env), /Microsoft Store identity incomplete: .*not set\. A Store package with the dev placeholder identity \(AkronLogic\.AkronCodeDev\) is never built on a build server/);
     assert.throws(() => store.storeBuildConfig({ win: {} }, env), /identity incomplete/);
     assert.throws(() => store.describeStorePlan(env), /identity incomplete/);
@@ -159,7 +159,9 @@ test('5. store identity: GITHUB_ACTIONS or AKRON_STORE_REQUIRE_IDENTITY=1 fails 
   assert.match(dev.warnings[0], /^DEV BUILD: /);
   assert.match(store.describeStorePlan({}).join('\n'), /NOT for Partner Center[\s\S]*WARNING: DEV BUILD/);
   assert.equal(store.identityRequired({}), false);
-  assert.equal(store.identityRequired({ GITHUB_ACTIONS: 'true' }), true);
+  assert.equal(store.identityRequired({ GITHUB_ACTIONS: 'true' }), false, 'a test run on a build server is not a Store build');
+  assert.equal(store.storeIdentity({ GITHUB_ACTIONS: 'true' }).ready, false);
+  assert.equal(store.identityRequired({ AKRON_STORE_REQUIRE_IDENTITY: '1' }), true);
 });
 
 test('5. the release runner sets AKRON_STORE_REQUIRE_IDENTITY in the Store step', { skip: !hasRunner && 'runner workflow copy not on this machine' }, () => {

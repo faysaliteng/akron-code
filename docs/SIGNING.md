@@ -93,9 +93,9 @@ it goes to Partner Center, not to the website).
 | `AKRON_STORE_PUBLISHER_DISPLAY` | `Package/Properties/PublisherDisplayName` |
 
 Without all three a **dev** package with the placeholder identity `AkronLogic.AkronCodeDev` is built, with a
-loud warning: only on a local machine. On a build server (`GITHUB_ACTIONS`) or with
-`AKRON_STORE_REQUIRE_IDENTITY=1` (the release runner sets it) an incomplete identity fails the build instead,
-so an unset secret can never ship the placeholder to Partner Center.
+loud warning. With `AKRON_STORE_REQUIRE_IDENTITY=1` (the release runner's Store step sets it) an incomplete
+identity fails the build instead, so an unset secret can never ship the placeholder to Partner Center. The gate is
+that explicit variable, not "running on a build server": the config file is also loaded by the test suite.
 
 Owner's steps, once:
 

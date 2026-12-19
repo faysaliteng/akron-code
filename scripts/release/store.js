@@ -26,11 +26,13 @@ const STORE_ARTIFACT = 'AkronCode-${version}-store-${arch}.${ext}'; // eslint-di
 const has = (env, k) => typeof env[k] === 'string' && env[k].trim() !== '';
 
 /**
- * Hunt 53: on a build server (GITHUB_ACTIONS) or with AKRON_STORE_REQUIRE_IDENTITY=1 the identity must be complete;
- * a pipeline with one unset secret used to build and upload a package named AkronLogic.AkronCodeDev with only a
- * warning in the log. The dev fallback stays for local builds, where it says so loudly.
+ * Hunt 53: with AKRON_STORE_REQUIRE_IDENTITY=1 (the release runner's Store step sets it) the identity must be
+ * complete; a pipeline with one unset secret used to build and upload a package named AkronLogic.AkronCodeDev with
+ * only a warning in the log. The gate is the build step's explicit opt-in, not GITHUB_ACTIONS: the config module is
+ * also loaded by the test suite, and the public CI (which never builds the Store package) failed 1.8.49's build on it.
+ * The dev fallback stays for every other build, where it says so loudly.
  */
-const identityRequired = (env) => has(env, 'GITHUB_ACTIONS') || env.AKRON_STORE_REQUIRE_IDENTITY === '1';
+const identityRequired = (env) => env.AKRON_STORE_REQUIRE_IDENTITY === '1';
 
 /** The package identity for this build: the Partner Center values, or the dev placeholder with a warning. */
 function storeIdentity(env = process.env) {
