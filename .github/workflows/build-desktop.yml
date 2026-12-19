@@ -489,6 +489,7 @@ jobs:
       # The key can only run the server's release receiver, which verifies every checksum,
       # refuses older versions and keeps only the latest release.
       - name: Publish to akroncode.dev
+        id: publish
         shell: bash
         env:
           KEY: ${{ secrets.AKRON_RELEASE_SSH_KEY }}
@@ -497,8 +498,8 @@ jobs:
           AKRONCODE_RELEASE_HOST: ${{ secrets.AKRONCODE_RELEASE_HOST }}
         run: |
           set -euo pipefail
-          # Without the secret this step skips; scripts/release/publish-from-runner.sh publishes from the Mac instead.
-          [ -n "$AKRONCODE_RELEASE_HOST" ] || { echo "::notice::AKRONCODE_RELEASE_HOST secret not set: upload skipped (publish with scripts/release/publish-from-runner.sh)"; exit 0; }
+          # Without the secret this step skips; the maintainers publish from their own machine.
+          [ -n "$AKRONCODE_RELEASE_HOST" ] || { echo "::notice::AKRONCODE_RELEASE_HOST secret not set: upload skipped: the maintainers publish from their own machine"; exit 0; }
           install -d -m 700 ~/.ssh
           printf '%s\n' "$KEY" > ~/.ssh/release_key && chmod 600 ~/.ssh/release_key
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
@@ -517,12 +518,17 @@ jobs:
           done
           [ -n "$ok" ] || { echo "akroncode.dev does not serve ${GITHUB_REF_NAME} after 3 minutes"; exit 1; }
           echo "akroncode.dev now serves ${GITHUB_REF_NAME}"
+          echo "published=true" >> "$GITHUB_OUTPUT"
       # GitHub Releases on this public repository are filled by mirror-latest.yml from what akroncode.dev
       # serves (installers included), so copies of Akron Code before 1.7.6 can update. 19 Dec 2026: this job
       # used to create the GitHub release here with only the small files (no installers); the mirror then saw
       # the tag as "already mirrored" and older installs were pointed at installers that were not there.
       # So this job never creates a GitHub release; it triggers the mirror once akroncode.dev serves the tag.
       - name: Mirror the published release onto GitHub Releases
+        # Hunt 53: only after THIS run put the tag on akroncode.dev. Without the publish secret the step above
+        # exits early and the Mac publishes later; a mirror started now would copy the previous tag and skip
+        # this one as "already mirrored". the Mac-side publish script starts the mirror itself in that case.
+        if: steps.publish.outputs.published == 'true'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}

@@ -177,7 +177,15 @@ test('a release is green when akroncode.dev serves it; GitHub Releases come only
   const pub = wf.indexOf('"$AKRONCODE_RELEASE_HOST" "publish ${GITHUB_REF_NAME}"');
   assert.ok(pub > 0 && pub < at, 'akroncode.dev is published first');
   assert.match(wf, /AKRONCODE_RELEASE_HOST: \$\{\{ secrets\.AKRONCODE_RELEASE_HOST \}\}/);
-  assert.match(wf.slice(wf.indexOf('  release:')), /actions: write/);
+  // Hunt 53: only the release job's own permissions block counts, not any later text.
+  const relAt = wf.indexOf('\n  release:\n');
+  assert.ok(relAt > 0, 'there is a release job');
+  const relBody = wf.slice(relAt + 1);
+  const nextJob = relBody.slice(1).search(/\n  [a-z-]+:\n/);
+  const releaseJob = nextJob >= 0 ? relBody.slice(0, nextJob + 1) : relBody;
+  const perms = /\n    permissions:\n((?:      [^\n]*\n)+)/.exec(releaseJob);
+  assert.ok(perms, 'the release job has its own permissions block');
+  assert.match(perms[1], /^\s+actions: write\b/m);
 });
 
 test('Linux packaging frees disk first (v1.7.23 ran out of space compressing the tar.gz)', () => {

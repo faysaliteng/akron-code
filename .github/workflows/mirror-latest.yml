@@ -1,6 +1,11 @@
 # Copies the release akroncode.dev serves onto this repository's GitHub Releases, so copies
 # of Akron Code installed before 1.7.6 (which check this repository for updates) can update.
 # From 1.7.6 on, the app updates from akroncode.dev directly.
+#
+# Hunt 53 (19 Dec 2026): a release counts as mirrored only when it is published (not a draft)
+# and carries every installer the feed lists. The release is created as a draft, the assets
+# are checked, and only then is it published, so a failed upload can never leave a half
+# release that every later run skips as "already mirrored".
 name: Mirror latest release from akroncode.dev
 on:
   workflow_dispatch:
@@ -23,15 +28,34 @@ jobs:
           set -euo pipefail
           json=$(curl -fsS https://akroncode.dev/api/releases/latest)
           tag=$(echo "$json" | jq -r .tag_name)
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.]+)?$ ]] || { echo "unexpected tag: $tag"; exit 1; }
           echo "akroncode.dev serves $tag"
-          if gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo "already mirrored"; exit 0; fi
+          # What older updaters need: mac zip/dmg, Windows setup, Linux AppImage, their blockmaps,
+          # update manifests and the checksum list.
+          re='(\.zip|\.dmg|-win-setup-(x64|arm64)\.exe|\.AppImage|\.blockmap|^latest.*\.yml|^SHA256SUMS\.txt)$'
+          echo "$json" | jq -r --arg re "$re" '.assets[] | select(.name | test($re)) | .name' | sort > want.txt
+          [ -s want.txt ] || { echo "the feed lists no installers"; exit 1; }
+          echo "assets to mirror:"; cat want.txt
+          if gh release view "$tag" -R "$GITHUB_REPOSITORY" --json isDraft,assets > existing.json 2>/dev/null; then
+            draft=$(jq -r .isDraft existing.json)
+            jq -r '.assets[].name' existing.json | sort > have.txt
+            if [ "$draft" = "false" ] && cmp -s want.txt have.txt; then echo "already mirrored"; exit 0; fi
+            echo "release $tag exists but is a draft or misses assets: it is made again"
+            # The release only; never --cleanup-tag (the git tag stays).
+            gh release delete "$tag" -R "$GITHUB_REPOSITORY" --yes
+          fi
           mkdir -p dl && cd dl
-          # What older updaters need: mac zip/dmg, Windows setup, Linux AppImage, update manifests, checksums.
-          echo "$json" | jq -r '.assets[] | select(.name | test("(\\.zip|\\.dmg|-win-setup-(x64|arm64)\\.exe|\\.AppImage|^latest.*\\.yml|^SHA256SUMS\\.txt)$")) | .browser_download_url' > urls.txt
-          cat urls.txt
+          echo "$json" | jq -r --arg re "$re" '.assets[] | select(.name | test($re)) | .browser_download_url' > urls.txt
           while read -r u; do curl -fsSL --retry 3 -o "$(basename "$u")" "$u"; done < urls.txt
           rm urls.txt
+          while read -r f; do [ -f "$f" ] || { echo "missing after download: $f"; exit 1; }; done < ../want.txt
           sha256sum --ignore-missing -c SHA256SUMS.txt
+          # Every wanted file (except the list itself) must have been covered by the checksum list.
+          while read -r f; do [ "$f" = SHA256SUMS.txt ] || grep -qF " $f" SHA256SUMS.txt || grep -qF "*$f" SHA256SUMS.txt || { echo "$f is not in SHA256SUMS.txt"; exit 1; }; done < ../want.txt
           notes=$(echo "$json" | jq -r .body)
           printf '%s\n\nDownloads and updates: https://akroncode.dev/download\n' "$notes" > ../notes.md
-          gh release create "$tag" -R "$GITHUB_REPOSITORY" --title "Akron Code ${tag#v}" --notes-file ../notes.md --latest ./*
+          gh release create "$tag" -R "$GITHUB_REPOSITORY" --draft --title "Akron Code ${tag#v}" --notes-file ../notes.md ./*
+          gh release view "$tag" -R "$GITHUB_REPOSITORY" --json assets -q '.assets[].name' | sort > ../have.txt
+          cmp -s ../want.txt ../have.txt || { echo "uploaded assets differ from the feed:"; diff ../want.txt ../have.txt || true; exit 1; }
+          if [[ "$tag" == *-* ]]; then gh release edit "$tag" -R "$GITHUB_REPOSITORY" --draft=false --prerelease; else gh release edit "$tag" -R "$GITHUB_REPOSITORY" --draft=false --latest; fi
+          echo "mirrored $tag"
