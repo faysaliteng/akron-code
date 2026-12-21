@@ -23,9 +23,12 @@
 import AppKit
 import ApplicationServices
 import Carbon.HIToolbox
+import CoreMedia
+import CoreVideo
 import Foundation
+import ScreenCaptureKit
 
-let HELPER_VERSION = "1.2.0"
+let HELPER_VERSION = "1.3.0"
 
 // MARK: - Output
 
@@ -55,7 +58,16 @@ let src = CGEventSource(stateID: .hidSystemState)
 var targetPid: pid_t? = nil
 var lastPostAt = Date(timeIntervalSince1970: 0)
 var lastPostedPoint: CGPoint? = nil
+// Every event this helper posts carries this mark in its user-data field, so the input monitor
+// (`--monitor`, a second helper process with a listen-only event tap) can tell our events from the
+// user's and never pauses Deepdive for its own clicks.
+let AKRON_MARK: Int64 = 0x414B524E // "AKRN"
+// The mark is a property of the event *source*: every event created from `src` carries it in
+// kCGEventSourceUserData all the way through the HID and session taps (a field set on the event
+// itself is dropped on the way, as the first build showed).
+let _markSet: Void = { src?.userData = AKRON_MARK }()
 func postEvent(_ e: CGEvent) {
+    _ = _markSet
     lastPostAt = Date()
     if let pid = targetPid { e.postToPid(pid) } else { e.post(tap: .cghidEventTap) }
 }
@@ -714,6 +726,240 @@ func activity(_ req: [String: Any]) -> [String: Any] {
             "cursor": ["x": Int(cur.x.rounded()), "y": Int(cur.y.rounded())], "pointerMoved": pointerMoved, "userInput": userInput || (pointerMoved && sincePost > margin)]
 }
 
+
+// MARK: - Live perception (ScreenCaptureKit)
+//
+// `watch_start` opens one ScreenCaptureKit stream of the main display (or of one app's windows when a
+// pid is given), downscaled, a few frames per second. Each frame is reduced to a 32×18 mean-luma grid;
+// the number of cells that moved against the previous frame is the change signal ("is the screen still
+// moving?") and costs no process spawn and no PNG. The latest frame stays in memory only (never on
+// disk) and is handed out by `frame` as a JPEG when the planner wants to see pixels. `watch_status`
+// reports the change clock; `watch_stop` ends the stream.
+final class WatchState {
+    let lock = NSLock()
+    var frames = 0
+    var grid: [UInt8] = []
+    var changedCells = 0
+    var lastChangeAt = Date()
+    var lastFrameAt = Date(timeIntervalSince1970: 0)
+    var width = 0, height = 0
+    var bgra: [UInt8] = []       // latest frame, BGRA, kept only in memory
+    var pointsW = 0.0, pointsH = 0.0
+    var fps = 0.0
+    var error = ""
+}
+let watch = WatchState()
+var watchStream: AnyObject? = nil
+var watchOutput: AnyObject? = nil
+
+func lumaGrid(_ base: UnsafePointer<UInt8>, _ w: Int, _ h: Int, _ stride: Int) -> [UInt8] {
+    let gw = 32, gh = 18
+    var sums = [Double](repeating: 0, count: gw * gh)
+    var counts = [Int](repeating: 0, count: gw * gh)
+    let step = Swift.max(1, Swift.min(w / gw, h / gh) / 6)
+    var y = 0
+    while y < h {
+        let gy = Swift.min(gh - 1, y * gh / h)
+        var x = 0
+        while x < w {
+            let gx = Swift.min(gw - 1, x * gw / w)
+            let i = y * stride + x * 4
+            let l = 0.114 * Double(base[i]) + 0.587 * Double(base[i + 1]) + 0.299 * Double(base[i + 2])
+            sums[gy * gw + gx] += l; counts[gy * gw + gx] += 1
+            x += step
+        }
+        y += step
+    }
+    return (0..<(gw * gh)).map { counts[$0] > 0 ? UInt8(Swift.min(255, Int(sums[$0] / Double(counts[$0])))) : 0 }
+}
+
+@available(macOS 12.3, *)
+final class WatchOutput: NSObject, SCStreamOutput, SCStreamDelegate {
+    func stream(_ stream: SCStream, didOutputSampleBuffer sb: CMSampleBuffer, of type: SCStreamOutputType) {
+        guard type == .screen, let pb = CMSampleBufferGetImageBuffer(sb) else { return }
+        // A frame whose status is not "complete" (idle screen) carries no new pixels.
+        if let atts = CMSampleBufferGetSampleAttachmentsArray(sb, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]],
+           let st = atts.first?[.status] as? Int, st != SCFrameStatus.complete.rawValue { return }
+        CVPixelBufferLockBaseAddress(pb, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(pb, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddress(pb) else { return }
+        let w = CVPixelBufferGetWidth(pb), h = CVPixelBufferGetHeight(pb), stride = CVPixelBufferGetBytesPerRow(pb)
+        let p = base.assumingMemoryBound(to: UInt8.self)
+        let g = lumaGrid(p, w, h, stride)
+        watch.lock.lock(); defer { watch.lock.unlock() }
+        var changed = 0
+        if watch.grid.count == g.count { for i in 0..<g.count where abs(Int(watch.grid[i]) - Int(g[i])) > 10 { changed += 1 } } else { changed = g.count }
+        watch.grid = g
+        watch.frames += 1
+        watch.lastFrameAt = Date()
+        watch.changedCells = changed
+        if changed > 0 {
+            watch.lastChangeAt = Date()
+            // Keep the pixels only when they changed (one copy; the previous one is released).
+            var copy = [UInt8](repeating: 0, count: w * h * 4)
+            copy.withUnsafeMutableBytes { dst in
+                for row in 0..<h { memcpy(dst.baseAddress! + row * w * 4, p + row * stride, w * 4) }
+            }
+            watch.bgra = copy; watch.width = w; watch.height = h
+        }
+    }
+    func stream(_ stream: SCStream, didStopWithError error: Error) {
+        watch.lock.lock(); watch.error = "\(error)"; watch.lock.unlock()
+    }
+}
+
+func watchStart(_ req: [String: Any]) throws -> [String: Any] {
+    guard #available(macOS 12.3, *) else { throw bad("unsupported", "ScreenCaptureKit needs macOS 12.3") }
+    if watchStream != nil { return ["ok": true, "already": true] }
+    let fps = Swift.max(1, Swift.min(15, num(req["fps"], 4)))
+    let scale = Swift.max(0.1, Swift.min(1, num(req["scale"], 0.25)))
+    let pid = Int(num(req["pid"], 0))
+    let excludeBundle = text(req["excludeBundle"])
+    let sem = DispatchSemaphore(value: 0)
+    var content: SCShareableContent? = nil
+    var err: Error? = nil
+    SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: true) { c, e in content = c; err = e; sem.signal() }
+    if sem.wait(timeout: .now() + 5) == .timedOut { throw bad("timeout", "ScreenCaptureKit did not answer (Screen Recording permission?)") }
+    if let e = err { throw bad("sck", "\(e)") }
+    guard let c = content, let display = c.displays.first else { throw bad("no_display", "no display to capture") }
+    let filter: SCContentFilter
+    if pid > 0, let app = c.applications.first(where: { Int($0.processID) == pid }) {
+        filter = SCContentFilter(display: display, including: [app], exceptingWindows: [])
+    } else {
+        // Never capture Akron's own overlay (the HUD) into the frame the model sees.
+        let excluded = c.windows.filter { w in !excludeBundle.isEmpty && w.owningApplication?.bundleIdentifier == excludeBundle }
+        filter = SCContentFilter(display: display, excludingWindows: excluded)
+    }
+    let cfg = SCStreamConfiguration()
+    cfg.width = Int(Double(display.width) * scale); cfg.height = Int(Double(display.height) * scale)
+    cfg.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(fps))
+    cfg.pixelFormat = kCVPixelFormatType_32BGRA
+    cfg.showsCursor = false
+    cfg.queueDepth = 3
+    let out = WatchOutput()
+    let stream = SCStream(filter: filter, configuration: cfg, delegate: out)
+    try stream.addStreamOutput(out, type: .screen, sampleHandlerQueue: DispatchQueue(label: "akron.watch"))
+    let sem2 = DispatchSemaphore(value: 0)
+    var startErr: Error? = nil
+    stream.startCapture { e in startErr = e; sem2.signal() }
+    if sem2.wait(timeout: .now() + 5) == .timedOut { throw bad("timeout", "the screen stream did not start") }
+    if let e = startErr { throw bad("sck", "\(e)") }
+    watch.lock.lock()
+    watch.frames = 0; watch.grid = []; watch.changedCells = 0; watch.lastChangeAt = Date(); watch.bgra = []; watch.error = ""
+    watch.pointsW = Double(display.width); watch.pointsH = Double(display.height); watch.fps = fps
+    watch.lock.unlock()
+    watchStream = stream; watchOutput = out
+    return ["ok": true, "fps": fps, "width": cfg.width, "height": cfg.height, "pointsWidth": display.width, "pointsHeight": display.height, "scope": pid > 0 ? "app" : "display"]
+}
+func watchStop() -> [String: Any] {
+    guard #available(macOS 12.3, *) else { return ["ok": true, "stopped": false] }
+    guard let s = watchStream as? SCStream else { return ["ok": true, "stopped": false] }
+    let sem = DispatchSemaphore(value: 0)
+    s.stopCapture { _ in sem.signal() }
+    _ = sem.wait(timeout: .now() + 3)
+    watchStream = nil; watchOutput = nil
+    watch.lock.lock(); watch.bgra = []; watch.grid = []; watch.lock.unlock()
+    return ["ok": true, "stopped": true]
+}
+func watchStatus() -> [String: Any] {
+    watch.lock.lock(); defer { watch.lock.unlock() }
+    let now = Date()
+    return ["ok": true, "watching": watchStream != nil, "frames": watch.frames, "changedCells": watch.changedCells,
+            "stillMs": Int(now.timeIntervalSince(watch.lastChangeAt) * 1000), "frameAgeMs": watch.frames > 0 ? Int(now.timeIntervalSince(watch.lastFrameAt) * 1000) : -1,
+            "fps": watch.fps, "width": watch.width, "height": watch.height, "pointsWidth": watch.pointsW, "pointsHeight": watch.pointsH, "error": watch.error]
+}
+/// The latest changed frame as a JPEG (base64), scaled to the stream size. Nothing is written to disk.
+func watchFrame(_ req: [String: Any]) throws -> [String: Any] {
+    watch.lock.lock()
+    let w = watch.width, h = watch.height, bytes = watch.bgra
+    let pw = watch.pointsW, ph = watch.pointsH
+    watch.lock.unlock()
+    guard w > 0, h > 0, bytes.count == w * h * 4 else { throw bad("no_frame", "no frame yet") }
+    guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: w, pixelsHigh: h, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: w * 4, bitsPerPixel: 32),
+          let dst = rep.bitmapData else { throw bad("encode", "could not make a bitmap") }
+    // BGRA → RGBA
+    bytes.withUnsafeBufferPointer { src in
+        var i = 0
+        while i < w * h * 4 { dst[i] = src[i + 2]; dst[i + 1] = src[i + 1]; dst[i + 2] = src[i]; dst[i + 3] = 255; i += 4 }
+    }
+    // Masks in screen points: `mask` rectangles are blacked out (password fields), and with `keep` everything
+    // outside those rectangles is blacked out too (other apps' windows). Applied here, before any pixel leaves.
+    let sx = pw > 0 ? Double(w) / pw : 1, sy = ph > 0 ? Double(h) / ph : 1
+    func rects(_ v: Any?) -> [(Int, Int, Int, Int)] {
+        ((v as? [[String: Any]]) ?? []).compactMap { r in
+            let x = num(r["x"]), y = num(r["y"]), rw = num(r["w"]), rh = num(r["h"])
+            if rw <= 0 || rh <= 0 { return nil }
+            return (Swift.max(0, Int(x * sx) - 1), Swift.max(0, Int(y * sy) - 1), Swift.min(w, Int((x + rw) * sx) + 1), Swift.min(h, Int((y + rh) * sy) + 1))
+        }
+    }
+    func black(_ x: Int, _ y: Int) { let i = (y * w + x) * 4; dst[i] = 0; dst[i + 1] = 0; dst[i + 2] = 0 }
+    let keep = rects(req["keep"])
+    if !keep.isEmpty {
+        for y in 0..<h { for x in 0..<w where !keep.contains(where: { x >= $0.0 && x < $0.2 && y >= $0.1 && y < $0.3 }) { black(x, y) } }
+    }
+    for m in rects(req["mask"]) { for y in m.1..<Swift.max(m.1, m.3) { for x in m.0..<Swift.max(m.0, m.2) { black(x, y) } } }
+    let q = Swift.max(0.3, Swift.min(0.95, num(req["quality"], 0.6)))
+    guard let jpeg = rep.representation(using: .jpeg, properties: [.compressionFactor: q]) else { throw bad("encode", "could not encode JPEG") }
+    return ["ok": true, "jpeg": jpeg.base64EncodedString(), "width": w, "height": h, "pointsWidth": pw, "pointsHeight": ph, "scale": pw > 0 ? Double(w) / pw : 1]
+}
+
+// MARK: - Input monitor (`--monitor`)
+//
+// A second, separate helper process whose only job is to watch the user's own input through a
+// listen-only session event tap and report it at once on stdout, one JSON line per event:
+//   {"evt":"input","kind":"key|mouse|click|scroll","t":<ms>}      the user touched the keyboard or mouse
+//   {"evt":"stop","why":"esc2","t":<ms>}                           Escape twice within a second
+// Events posted by the helper itself carry AKRON_MARK and are ignored, so Deepdive's own clicks and
+// keystrokes never read as a takeover. The process exits when stdin closes or the tap is lost.
+// The tap callback is a C function pointer, so its state lives in globals.
+var monLastEsc = Date(timeIntervalSince1970: 0)
+var monLastMoveLine = Date(timeIntervalSince1970: 0)
+func runMonitor() -> Never {
+    setvbuf(stdout, nil, _IOLBF, 0)
+    let mask: CGEventMask = (1 << CGEventType.keyDown.rawValue) | (1 << CGEventType.mouseMoved.rawValue) | (1 << CGEventType.leftMouseDown.rawValue)
+        | (1 << CGEventType.rightMouseDown.rawValue) | (1 << CGEventType.scrollWheel.rawValue) | (1 << CGEventType.leftMouseDragged.rawValue) | (1 << CGEventType.flagsChanged.rawValue)
+    let cb: CGEventTapCallBack = { _, type, event, _ in
+        if event.getIntegerValueField(.eventSourceUserData) == AKRON_MARK { return Unmanaged.passUnretained(event) }
+        let now = Date()
+        let t = Int(now.timeIntervalSince1970 * 1000)
+        var kind = "mouse"
+        switch type {
+        case .keyDown:
+            kind = "key"
+            if event.getIntegerValueField(.keyboardEventKeycode) == 53 { // Escape
+                if now.timeIntervalSince(monLastEsc) < 1.0 { send(["evt": "stop", "why": "esc2", "t": t]); monLastEsc = Date(timeIntervalSince1970: 0) } else { monLastEsc = now }
+            }
+        case .flagsChanged: kind = "key"
+        case .leftMouseDown, .rightMouseDown: kind = "click"
+        case .scrollWheel: kind = "scroll"
+        case .mouseMoved, .leftMouseDragged:
+            // Pointer motion comes at 60+ Hz: one line per 50 ms is enough to pause within a step.
+            if now.timeIntervalSince(monLastMoveLine) < 0.05 { return Unmanaged.passUnretained(event) }
+            monLastMoveLine = now
+        default: break
+        }
+        send(["evt": "input", "kind": kind, "t": t])
+        return Unmanaged.passUnretained(event)
+    }
+    guard let tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .listenOnly, eventsOfInterest: mask, callback: cb, userInfo: nil) else {
+        send(["evt": "error", "code": "no_tap", "error": "could not create the event tap (Accessibility permission?)"])
+        exit(2)
+    }
+    let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
+    CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+    CGEvent.tapEnable(tap: tap, enable: true)
+    send(["evt": "ready", "version": HELPER_VERSION, "pid": Int(getpid())])
+    // Exit with the parent: stdin closes when Akron stops the monitor (or dies).
+    DispatchQueue.global().async {
+        while readLine(strippingNewline: true) != nil {}
+        exit(0)
+    }
+    // A tap that macOS disabled (timeout) is turned on again.
+    Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in if !CGEvent.tapIsEnabled(tap: tap) { CGEvent.tapEnable(tap: tap, enable: true) } }
+    CFRunLoopRun()
+    exit(0)
+}
+
 // MARK: - Dispatch
 
 func handle(_ req: [String: Any]) throws -> [String: Any] {
@@ -813,6 +1059,14 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
         return try axTree(req)
     case "ax_node":
         return try axNode(req)
+    case "watch_start":
+        return try watchStart(req)
+    case "watch_stop":
+        return watchStop()
+    case "watch_status":
+        return watchStatus()
+    case "frame":
+        return try watchFrame(req)
     case "signal":
         return signal(req)
     default:
@@ -823,6 +1077,7 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
 // MARK: - Main loop
 
 if CommandLine.arguments.contains("--version") { print(HELPER_VERSION); exit(0) }
+if CommandLine.arguments.contains("--monitor") { runMonitor() }
 setvbuf(stdout, nil, _IOLBF, 0)
 while let line = readLine(strippingNewline: true) {
     if line.trimmingCharacters(in: .whitespaces).isEmpty { continue }

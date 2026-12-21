@@ -117,24 +117,43 @@ function keepRects(snapshot) {
  * @param {number} [o.changeCells=6] cells that must differ for the screen to count as "moving"
  * @param {function} [o.now]
  */
-function createPerceiver({ engine, capture = null, changeCells = 6, now = Date.now, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+/**
+ * @param {object} [o.watcher] electron/deepdive/watch.js: when it is on, settle waits on the stream's change clock
+ *   and the image is the stream's latest frame (masked in the helper), with no `screencapture` spawn
+ * @param {object} [o.web]     electron/deepdive/web.js: the Browser pane as a surface (`see` with `surface: 'web'`)
+ */
+function createPerceiver({ engine, capture = null, watcher = null, web = null, changeCells = 6, now = Date.now, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
   if (!engine) throw new Error('createPerceiver needs the grounding engine');
   let lastGrid = null;
   let lastSnap = null;
-  const stats = { looks: 0, captures: 0, held: 0, masked: 0 };
+  const stats = { looks: 0, captures: 0, held: 0, masked: 0, frames: 0, watcherSettles: 0 };
 
   /**
    * One look. `withImage` asks for a screenshot too (masked; withheld while a password
    * field has focus). Returns `{ snapshot, text, marks, diff, image, imageHeld, changed }`.
    */
-  async function look({ withImage = false, see = {} } = {}) {
+  async function look({ withImage = false, see = {}, surface = 'native' } = {}) {
     stats.looks++;
+    const t0 = now();
+    // The web surface: the page's DOM snapshot, never pixels.
+    if (surface === 'web' && web) {
+      const w = await web.see(see);
+      lastSnap = w.snapshot;
+      return { ...w, image: null, imageHeld: false, pixelDelta: null, changed: !!(w.diff && w.diff.any), at: now(), lookMs: now() - t0, surface: 'web' };
+    }
     const r = await engine.see(see);
     const snapshot = r.snapshot;
     let image = null;
     let imageHeld = false;
     let pixelDelta = null;
-    if (withImage && capture) {
+    if (withImage && watcher && watcher.isOn()) {
+      // The stream's latest frame, masked in the helper (password fields black, other apps' windows black).
+      if (focusedSecure(snapshot) || (snapshot.stats && snapshot.stats.treeIncomplete)) { imageHeld = true; stats.held++; }
+      else {
+        const fr = await watcher.frame({ mask: secureRects(snapshot), keep: keepRects(snapshot) });
+        if (fr && fr.jpeg) { stats.frames++; image = { dataUrl: 'data:image/jpeg;base64,' + fr.jpeg, width: fr.pointsWidth, height: fr.pointsHeight, masked: secureRects(snapshot).length, cropped: keepRects(snapshot).length > 0, stream: true }; }
+      }
+    } else if (withImage && capture) {
       // Held: a password field has focus, or the tree walk stopped early (a password field may be in the
       // part that was not read, so it could not be masked).
       if (focusedSecure(snapshot) || (snapshot.stats && snapshot.stats.treeIncomplete)) { imageHeld = true; stats.held++; }
@@ -159,19 +178,37 @@ function createPerceiver({ engine, capture = null, changeCells = 6, now = Date.n
     const diff = r.diff;
     const changed = !!(diff && diff.any) || (pixelDelta != null && pixelDelta > changeCells) || !lastSnap;
     lastSnap = snapshot;
-    return { snapshot, text: r.text, marks: r.marks, diff, image, imageHeld, pixelDelta, changed, at: now() };
+    return { snapshot, text: r.text, marks: r.marks, diff, image, imageHeld, pixelDelta, changed, at: now(), lookMs: now() - t0, surface: 'native' };
   }
 
   /**
-   * After an action: poll the (cheap) AX view until two consecutive looks agree or the
-   * budget is spent. Returns the final look plus `{ settledMs, polls, moved }`.
+   * After an action: wait for the screen to be still, then look once. With the frame watcher on, the
+   * stream's change clock says when the screen stopped moving (`quietMs` of no changed cells), and the
+   * AX view is read once at the end; without it, the (cheap) AX view is polled until two consecutive
+   * looks agree or the budget is spent. Returns the final look plus `{ settledMs, polls, moved }`.
    */
-  async function settle({ budgetMs = 1500, intervalMs = 120, minWaitMs = 80, see = {} } = {}) {
+  async function settle({ budgetMs = 1500, intervalMs = 120, minWaitMs = 80, quietMs = 200, see = {}, surface = 'native' } = {}) {
     const t0 = now();
     if (minWaitMs) await sleep(minWaitMs);
     let polls = 0;
     let moved = false;
     let last = null;
+    if (surface === 'web' && web) {
+      // A page settles on its own clock: one look after the pause, a second when it still changed.
+      last = await look({ see, surface });
+      polls = 1;
+      if (last.diff && last.diff.any) { await sleep(intervalMs); last = await look({ see, surface }); polls++; moved = true; }
+      return { ...last, settledMs: now() - t0, polls, moved };
+    }
+    if (watcher && watcher.isOn()) {
+      const w = await watcher.settle({ quietMs, budgetMs: Math.max(0, budgetMs - (now() - t0)), intervalMs: Math.min(intervalMs, 60), sleep });
+      if (w.settled !== null) {
+        stats.watcherSettles++;
+        last = await look({ withImage: false, see });
+        if (last.diff && last.diff.any) moved = true;
+        return { ...last, settledMs: now() - t0, polls: w.polls + 1, moved, stillMs: w.stillMs, screenSettled: w.settled };
+      }
+    }
     while (true) {
       const l = await look({ withImage: false, see });
       polls++;

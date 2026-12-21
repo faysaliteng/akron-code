@@ -30,6 +30,13 @@ function createMacNative({ helper } = {}) {
     front: () => h.call('front', {}),
     activate: (app) => h.call('activate', { app: String(app || '') }),
     signal: () => h.call('signal', {}),
+    // Live perception (helper 1.3.0): a ScreenCaptureKit stream with a change clock and masked frames.
+    watchStart: (a = {}) => h.call('watch_start', compact({ fps: a.fps, scale: a.scale, pid: a.pid, excludeBundle: a.excludeBundle })),
+    watchStop: () => h.call('watch_stop', {}),
+    watchStatus: () => h.call('watch_status', {}),
+    frame: (a = {}) => h.call('frame', compact({ quality: a.quality, mask: a.mask && a.mask.length ? a.mask : undefined, keep: a.keep && a.keep.length ? a.keep : undefined })),
+    // The input monitor is a second process of the same binary (`--monitor`): electron/deepdive/monitor.js.
+    monitorBin: () => { try { return require('../computer-helper').locateHelper(); } catch (_) { return null; } },
   };
 }
 

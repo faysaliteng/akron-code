@@ -555,6 +555,27 @@ export async function runSlashCommandImpl(raw, opts = {}, ctx = {}) {
       send(task, undefined, undefined, { bestOfN: { goal: task, ...(nm ? { n: Number(nm[1]) } : {}) } });
       break;
     }
+    case 'deepdive': {
+      // Deepdive from the chat: `/deepdive <task>` starts a run (flags: --fast | --deliberate | --drive | --web);
+      // `/deepdive` alone, or with Deepdive switched off, opens its panel in Settings → Features.
+      const dd = window.autobot && window.autobot.deepdive;
+      const words = argText.split(/\s+/).filter(Boolean);
+      const flags = new Set(words.filter((w) => /^--/.test(w)).map((w) => w.slice(2).toLowerCase()));
+      const taskText = words.filter((w) => !/^--/.test(w)).join(' ').trim();
+      if (!dd || !(features && features.deepdive) || !taskText) {
+        if (dd && !(features && features.deepdive)) note('Deepdive is switched off. Turn it on under Settings → Features → Deepdive, then try `/deepdive <task>`.');
+        else if (!taskText) note('Tell Deepdive what to do: `/deepdive open Calculator and compute 12 times 7` (add `--fast`, `--deliberate`, `--drive` or `--web`).');
+        openSettingsAt('security');
+        break;
+      }
+      const speed = flags.has('fast') ? 'fast' : flags.has('deliberate') ? 'deliberate' : 'balanced';
+      try {
+        const r = await dd('run', { task: taskText, mode: flags.has('drive') ? 'drive' : 'background', speed, surface: flags.has('web') ? 'web' : 'native' });
+        if (r && r.ok) note(`**Deepdive** started (${speed}, ${flags.has('drive') ? 'drive' : 'background'}${flags.has('web') ? ', web' : ''}): ${taskText}\n\nIt pauses when you move the mouse or type, and stops on Escape twice. Progress and the audit trail are in Settings → Features → Deepdive.`);
+        else note('⚠️ Deepdive could not start: ' + ((r && r.error) || 'unknown error'));
+      } catch (e) { note('⚠️ Deepdive could not start: ' + (e && e.message || e)); }
+      break;
+    }
     case 'subagents': {
       showSessionPane('subagents');
       break;

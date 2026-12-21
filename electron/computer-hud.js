@@ -140,6 +140,22 @@ function buildOverlayHtml() {
   .mk.secure { border-style: dashed; border-color: #f87171; }
   .mk.secure > b { background: #fecaca; border-color: #f87171; }
   .mk.hit { border-width: 3px; border-color: #34d399; }
+  /* Deepdive guide: circles, arrows and a step card drawn over the screen (Background mode shows where
+     the agent acts while the real pointer stays the user's). */
+  #guide { position: fixed; inset: 0; pointer-events: none; }
+  #guide svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+  #guide .gc { fill: rgba(16, 185, 129, 0.10); stroke: #10b981; stroke-width: 2.5; }
+  #guide .ga { stroke: #10b981; stroke-width: 2.5; fill: none; stroke-linecap: round; }
+  #guide .gl { font: 600 11px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; fill: #06281e; }
+  #guide .glbg { fill: #a7f3d0; stroke: #10b981; stroke-width: 1; rx: 3; }
+  #card {
+    position: fixed; left: 50%; bottom: 72px; transform: translateX(-50%);
+    max-width: 440px; padding: 8px 12px; border-radius: 10px;
+    background: rgba(11, 20, 17, 0.94); border: 1px solid rgba(16, 185, 129, 0.65); color: #ecfdf5;
+    font-size: 12px; line-height: 1.35; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4); display: none; pointer-events: none;
+  }
+  #card b { color: #a7f3d0; font-weight: 700; }
+  #card .step { display: inline-block; margin-right: 8px; padding: 0 6px; border-radius: 999px; background: #10b981; color: #06281e; font-weight: 700; font-size: 11px; }
   #cursor-wrap {
     position: fixed; left: 0; top: 0; pointer-events: none;
     transform: translate3d(-999px, -999px, 0);
@@ -191,6 +207,8 @@ function buildOverlayHtml() {
 <body>
   <div id="glow"></div>
   <div id="marks"></div>
+  <div id="guide"><svg xmlns="http://www.w3.org/2000/svg"><defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#10b981"/></marker></defs><g id="gg"></g></svg></div>
+  <div id="card"></div>
   <div id="ripple"></div>
   <div id="cursor-wrap">
     <svg id="pointer" viewBox="0 0 24 24" aria-hidden="true">
@@ -213,6 +231,21 @@ function buildOverlayHtml() {
         const b = document.createElement('b'); b.textContent = String(m.id || ''); d.appendChild(b);
         box.appendChild(d);
       }
+    };
+    // Deepdive guide: { circles: [{x,y,r,label}], arrows: [{x1,y1,x2,y2,label}], card: {step, of, title, text} } in overlay-local points.
+    window.__akronSetGuide = (g) => {
+      const gg = document.getElementById('gg');
+      const card = document.getElementById('card');
+      if (!gg || !card) return;
+      gg.textContent = '';
+      const NS = 'http://www.w3.org/2000/svg';
+      const mk = (tag, attrs) => { const el = document.createElementNS(NS, tag); for (const k of Object.keys(attrs || {})) el.setAttribute(k, String(attrs[k])); return el; };
+      const label = (x, y, text) => { if (!text) return; const t = String(text).slice(0, 40); const w = t.length * 6.4 + 8; gg.appendChild(mk('rect', { class: 'glbg', x: x - w / 2, y: y - 7, width: w, height: 15 })); const tx = mk('text', { class: 'gl', x: x, y: y + 4, 'text-anchor': 'middle' }); tx.textContent = t; gg.appendChild(tx); };
+      for (const c of (g && Array.isArray(g.circles) ? g.circles : [])) { if (!Number.isFinite(c.x) || !Number.isFinite(c.y)) continue; const r = Math.max(10, Number(c.r) || 22); gg.appendChild(mk('circle', { class: 'gc', cx: c.x, cy: c.y, r })); label(c.x, c.y - r - 10, c.label); }
+      for (const a of (g && Array.isArray(g.arrows) ? g.arrows : [])) { if (![a.x1, a.y1, a.x2, a.y2].every(Number.isFinite)) continue; gg.appendChild(mk('path', { class: 'ga', d: 'M' + a.x1 + ',' + a.y1 + ' L' + a.x2 + ',' + a.y2, 'marker-end': 'url(#ah)' })); label((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2 - 10, a.label); }
+      const k = g && g.card;
+      if (k && (k.title || k.text)) { card.textContent = ''; if (k.step) { const st = document.createElement('span'); st.className = 'step'; st.textContent = k.of ? (k.step + ' / ' + k.of) : String(k.step); card.appendChild(st); } if (k.title) { const b = document.createElement('b'); b.textContent = String(k.title).slice(0, 80); card.appendChild(b); } if (k.text) { const t = document.createElement('div'); t.textContent = String(k.text).slice(0, 240); card.appendChild(t); } card.style.display = 'block'; }
+      else card.style.display = 'none';
     };
     window.__akronMoveCursor = (x, y, label, ripple) => {
       const wrap = document.getElementById('cursor-wrap');
@@ -588,8 +621,31 @@ async function showMarks({ displayIndex = 0, marks = [], hitId = null, label = '
 
 function clearMarks() {
   if (overlayWin && !overlayWin.isDestroyed()) {
-    try { overlayWin.webContents.executeJavaScript('window.__akronSetMarks && window.__akronSetMarks([], null);').catch(() => {}); } catch (_) {}
+    try { overlayWin.webContents.executeJavaScript('window.__akronSetMarks && window.__akronSetMarks([], null); window.__akronSetGuide && window.__akronSetGuide(null);').catch(() => {}); } catch (_) {}
   }
+}
+
+/**
+ * Deepdive guide drawings: circles around targets, arrows between points and one step card, in screen
+ * points (converted to the overlay's display). `{ circles: [{x,y,r,label}], arrows: [{x1,y1,x2,y2,label}], card: {step, of, title, text} }`.
+ */
+async function showGuide({ displayIndex = 0, circles = [], arrows = [], card = null } = {}) {
+  if (!hudEnabled || isStopped() || isHeadlessOrTest()) return false;
+  const el = getElectron();
+  if (!el) return false;
+  const ok = await ensureWindows(displayIndex);
+  if (!ok || !overlayWin || overlayWin.isDestroyed()) return false;
+  const b = (resolveDisplay(el, displayIndex).bounds) || { x: 0, y: 0 };
+  const g = {
+    circles: (Array.isArray(circles) ? circles : []).slice(0, 40).map((c) => ({ x: Number(c.x) - b.x, y: Number(c.y) - b.y, r: Number(c.r) || 22, label: c.label ? String(c.label).slice(0, 40) : '' })),
+    arrows: (Array.isArray(arrows) ? arrows : []).slice(0, 40).map((a) => ({ x1: Number(a.x1) - b.x, y1: Number(a.y1) - b.y, x2: Number(a.x2) - b.x, y2: Number(a.y2) - b.y, label: a.label ? String(a.label).slice(0, 40) : '' })),
+    card: card && typeof card === 'object' ? { step: card.step, of: card.of, title: card.title ? String(card.title).slice(0, 80) : '', text: card.text ? String(card.text).slice(0, 240) : '' } : null,
+  };
+  try { await overlayWin.webContents.executeJavaScript(`window.__akronSetGuide && window.__akronSetGuide(${JSON.stringify(g)});`); } catch (_) { return false; }
+  return true;
+}
+function clearGuide() {
+  if (overlayWin && !overlayWin.isDestroyed()) { try { overlayWin.webContents.executeJavaScript('window.__akronSetGuide && window.__akronSetGuide(null);').catch(() => {}); } catch (_) {} }
 }
 
 function status() {
@@ -605,6 +661,7 @@ function status() {
 }
 
 module.exports = {
+  showGuide, clearGuide,
   onActivity,
   setHudEnabled,
   isHudEnabled,

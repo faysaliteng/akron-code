@@ -55,6 +55,9 @@ function timeoutFor(cmd, args = {}) {
  */
 function createHelperClient(o = {}) {
   const platform = o.platform || process.platform;
+  // The macOS binary by default; Deepdive's Windows (UIA) and Linux (AT-SPI) helpers speak the same
+  // protocol and pass their own `platforms` plus a `spawnFn` that starts the interpreter.
+  const platforms = Array.isArray(o.platforms) && o.platforms.length ? o.platforms : ['darwin'];
   const spawnFn = o.spawnFn || spawn;
   const isTestDouble = typeof o.spawnFn === 'function';
   let binPath = o.binPath !== undefined ? o.binPath : undefined;
@@ -74,7 +77,7 @@ function createHelperClient(o = {}) {
   }
 
   function available() {
-    if (disabled || platform !== 'darwin') return false;
+    if (disabled || !platforms.includes(platform)) return false;
     // Unit tests never drive (or read) the real screen through the real helper.
     if (!isTestDouble && process.env.NODE_TEST_CONTEXT && process.env.AKRON_TEST_REAL_INPUT !== '1') return false;
     return !!bin();

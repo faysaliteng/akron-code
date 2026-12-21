@@ -41,7 +41,14 @@ test('the Swift helper source has the Deepdive commands and a bumped version', (
   const src = fs.readFileSync(path.join(ROOT, 'native/computer-helper/AkronComputerHelper.swift'), 'utf8');
   assert.match(src, /case "ax_tree":\s*return try axTree\(req\)/);
   assert.match(src, /case "ax_node":\s*return try axNode\(req\)/);
-  assert.match(src, /let HELPER_VERSION = "1\.2\.0"/);
+  assert.match(src, /let HELPER_VERSION = "1\.3\.0"/);
+  // Phase 4: the live stream, the masked frame, the input monitor and the mark on the event source.
+  for (const cmd of ['watch_start', 'watch_stop', 'watch_status', 'frame']) assert.match(src, new RegExp(`case "${cmd}":`), cmd);
+  assert.match(src, /contains\("--monitor"\) \{ runMonitor\(\) \}/);
+  assert.match(src, /src\?\.userData = AKRON_MARK/, 'the mark is set on the event source (a field on the event is dropped by the taps)');
+  assert.match(src, /getIntegerValueField\(\.eventSourceUserData\) == AKRON_MARK/, 'the monitor ignores the helper\'s own events');
+  assert.match(src, /options: \.listenOnly/, 'the monitor tap is listen-only');
+  assert.match(src, /weak_framework -Xlinker ScreenCaptureKit/.test(fs.readFileSync(path.join(ROOT, 'scripts', 'build-computer-helper.sh'), 'utf8')) ? /./ : /NEVER/, 'ScreenCaptureKit is weak-linked');
   // 1.2.0: Background mode (per-process posting) and the user-activity probe for the interrupt.
   assert.match(src, /case "activity"/);
   assert.match(src, /postToPid\(pid\)/);
@@ -129,7 +136,7 @@ test('IPC: off by default, macOS only, see/act/journal when on, grants asked per
   assert.strictEqual(j.entries.length, 2);
   assert.ok(j.file.startsWith(dir));
   const other = new Map();
-  register({ ipcMain: { handle: (ch, fn) => other.set(ch, fn) }, store, broadcast: () => {}, createNative: () => native, journalDir: dir, platform: 'win32' });
+  register({ ipcMain: { handle: (ch, fn) => other.set(ch, fn) }, store, broadcast: () => {}, createNative: () => native, journalDir: dir, platform: 'sunos' });
   const w = await other.get('autobot:deepdive')({}, 'see', {});
   assert.deepStrictEqual([w.ok, w.code], [false, 'platform']);
   fs.rmSync(dir, { recursive: true, force: true });

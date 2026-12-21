@@ -12,6 +12,10 @@
  *   grants { action }            list | grant { app, tier, remember } | revoke { app } | clearSession
  *   voice { action }             ptt-on { accelerator } | ptt-off | listening { on } | speak { text }
  *   audit { limit }              Deepdive's entries in the hash-chained audit ledger
+ *   steer { text }               what the user says while a run is live (voice or the steer box): stop / hold / note
+ *   interrupt { why }            barge-in: pause before the next action (the renderer's voice detector calls it)
+ *   live { action: status }      whether a realtime stream (OpenAI Realtime / Gemini Live) is available
+ *   run also takes { speed: deliberate|balanced|fast, surface: native|web, speak: bool, live: bool }
  *
  * Consent stays what Computer Use already asks: every look needs the *access* grant and every
  * action the *full control* grant (bridge-approval.ensureComputerGrant: `computer_deepdive_run` /
@@ -32,9 +36,40 @@ const gate = require('../deepdive/gate');
 const { createLoop } = require('../deepdive/loop');
 const { createModel } = require('../deepdive/model');
 const { createVoice } = require('../deepdive/voice');
+const { createMonitor } = require('../deepdive/monitor');
+const { createWatcher } = require('../deepdive/watch');
+const { createWebSurface } = require('../deepdive/web');
+const { createJudge } = require('../deepdive/judge');
+const { createLive } = require('../deepdive/live');
+const { NAMES: SPEEDS, normalizeSpeed } = require('../deepdive/speed');
+
+// Where a native layer exists: macOS (AX), Windows (UIA) and Linux (AT-SPI), electron/deepdive/native.js.
+const SUPPORTED_PLATFORMS = new Set(require('../deepdive/native').SUPPORTED);
+
+/**
+ * Keys for a realtime stream, read from the saved providers (never logged, never stored elsewhere): an OpenAI
+ * key for api.openai.com, a Gemini key for generativelanguage.googleapis.com. Nothing else qualifies.
+ */
+function liveKeysFromSettings(settings) {
+  const out = {};
+  const seen = [];
+  const push = (p) => { if (p && typeof p === 'object') seen.push(p); };
+  push(settings && settings.provider);
+  const list = settings && settings.providers;
+  if (Array.isArray(list)) list.forEach(push); else if (list && typeof list === 'object') Object.values(list).forEach(push);
+  for (const p of seen) {
+    const base = String(p.baseURL || p.baseUrl || '').toLowerCase();
+    const key = String(p.apiKey || '').trim();
+    if (!key) continue;
+    if (/api\.openai\.com/.test(base) && !out.openai) out.openai = key;
+    if (/generativelanguage\.googleapis\.com/.test(base) && !out.gemini) out.gemini = key;
+  }
+  return out;
+}
 
 function register({ ipcMain, electron = null, computer, computeruse, pendingComputerUseRef, broadcast, store, createNative, journalDir, grantsFile, platform = process.platform,
-  hud = null, confirm = null, audit = null, listAudit = null, model = null, capture = undefined, openApp = undefined, speaker = null } = {}) {
+  hud = null, confirm = null, audit = null, listAudit = null, model = null, capture = undefined, openApp = undefined, speaker = null,
+  monitor: monitorDep = undefined, watcher: watcherDep = undefined, web: webDep = undefined, judge: judgeDep = undefined, live: liveDep = undefined, tiny = undefined } = {}) {
   const send = (evt) => { try { broadcast && broadcast(evt); } catch (_) {} };
   const flagOn = () => { try { return !!store.getFeatures().deepdive; } catch (_) { return false; } };
   const autoApprove = () => { try { return !!store.getFeatures().autoApproveAgentTools; } catch (_) { return false; } };
@@ -53,9 +88,16 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
   let dd = null;
   let native = null;
   let loop = null;
+  let monitor = null;
+  let watcher = null;
+  let webSurface = null;
+  let judge = null;
+  let liveSession = null;
+  let speakReplies = false;
+  const theLive = liveDep !== undefined ? liveDep : createLive({ getKeys: () => { try { return liveKeysFromSettings(store && typeof store.getSettings === 'function' ? store.getSettings() : {}); } catch (_) { return {}; } }, instructions: require('../deepdive/planner').SYSTEM });
   function engine() {
     if (dd) return dd;
-    native = typeof createNative === 'function' ? createNative() : require('../deepdive/native-mac').createMacNative();
+    native = typeof createNative === 'function' ? createNative() : require('../deepdive/native').createNativeFor({ platform });
     dd = createDeepdive({ native, journal });
     return dd;
   }
@@ -91,19 +133,34 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
   function getLoop() {
     if (loop) return loop;
     const eng = engine();
-    const perceiver = createPerceiver({ engine: eng, capture: theCapture() });
-    const mdl = model || createModel({ getProvider });
+    // Phase 4 pieces: the frame watcher and the input monitor (both the helper), the web surface (the Browser
+    // pane), the two-tier judge behind the gate (Tiny for the fast tier, the main model for the reasoning tier).
+    watcher = watcherDep !== undefined ? watcherDep : (native && typeof native.watchStart === 'function' ? createWatcher({ native }) : null);
+    monitor = monitorDep !== undefined ? monitorDep : (platform === 'darwin' ? createMonitor({ binPath: native && native.monitorBin ? native.monitorBin() : null }) : null);
+    webSurface = webDep !== undefined ? webDep : createWebSurface({});
+    const mdl = model || createModel({ getProvider, tiny: tiny === undefined ? null : tiny });
+    const tn = tiny !== undefined ? tiny : (() => { try { return require('../akron-tiny'); } catch (_) { return null; } })();
+    judge = judgeDep !== undefined ? judgeDep : createJudge({
+      gate,
+      fast: tn && typeof tn.complete === 'function' ? (q) => (typeof tn.isReady !== 'function' || tn.isReady() ? tn.complete({ ...q, maxTokens: 80, timeoutMs: 1500 }) : Promise.reject(Object.assign(new Error('Tiny is not ready'), { code: 'tiny_off' }))) : null,
+      reason: (q) => mdl.decide({ ...q, maxTokens: 160, tier: 'main' }),
+    });
+    const perceiver = createPerceiver({ engine: eng, capture: theCapture(), watcher, web: webSurface });
     loop = createLoop({
-      engine: eng, perceiver, native, plan: mdl.plan, gate, grants, enabled: flagOn,
+      engine: eng, perceiver, native, plan: mdl.plan, gate, grants, enabled: flagOn, judge, monitor, web: webSurface, watcher,
+      speak: (t) => { if (speakReplies) voice.speak(t).catch(() => {}); },
       confirm: (o) => theConfirm({ ...o, title: 'Deepdive asks' }),
       requestGrant: ({ app, tier, signal }) => theConfirm({ title: 'Deepdive', signal, lines: grantLines(app, tier) }),
       hud: {
         label: (t) => { if (theHud && theHud.showAction) theHud.showAction({ label: String(t || 'Deepdive').slice(0, 60) }).catch(() => {}); },
         marks: (m, hit) => { if (theHud && theHud.showMarks) theHud.showMarks({ marks: m, hitId: hit }).catch(() => {}); },
-        clear: () => { if (theHud && theHud.clearMarks) theHud.clearMarks(); },
+        cursor: ({ x, y, label, ripple }) => { if (theHud && theHud.showAction) theHud.showAction({ x, y, label: String(label || 'Deepdive').slice(0, 60), ripple: !!ripple }).catch(() => {}); },
+        guide: (g) => { if (theHud && theHud.showGuide) theHud.showGuide(g || {}).catch(() => {}); },
+        clear: () => { if (theHud && theHud.clearMarks) theHud.clearMarks(); if (theHud && theHud.clearGuide) theHud.clearGuide(); },
       },
       audit: theAudit, journal, openApp: theOpenApp(), emit: send,
     });
+    loop._model = mdl;
     if (theHud && typeof theHud.onStop === 'function') theHud.onStop(() => { try { loop.stop('hud'); } catch (_) {} });
     return loop;
   }
@@ -117,6 +174,8 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
     let stopped = false;
     try { if (loop && loop.status().running) stopped = loop.stop(reason); } catch (_) {}
     try { if (voice.status().ptt) voice.disablePtt(); } catch (_) {}
+    try { if (monitor) monitor.stop(); } catch (_) {}
+    try { if (liveSession) { liveSession.close(); liveSession = null; } } catch (_) {}
     return stopped;
   }
   const grant = (tool, args) => {
@@ -133,7 +192,11 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
         if (!flagOn()) windDown('switched off');
         let helper = null;
         try { helper = dd && native && native.status ? native.status() : null; } catch (_) {}
-        return { ok: true, enabled: flagOn(), platform, supported: platform === 'darwin', helper, engine: dd ? dd.status() : null, loop: loop ? loop.status() : { running: false }, voice: voice.status(), grants: grants.list(), journal: journal.file };
+        let liveAvail = { any: false };
+        try { liveAvail = theLive ? theLive.available() : { any: false }; } catch (_) {}
+        return { ok: true, enabled: flagOn(), platform, supported: SUPPORTED_PLATFORMS.has(platform), helper, engine: dd ? dd.status() : null, loop: loop ? loop.status() : { running: false }, voice: voice.status(), grants: grants.list(), journal: journal.file,
+          speeds: SPEEDS, monitor: monitor ? monitor.status() : null, watcher: watcher ? { on: watcher.isOn(), info: watcher.info() } : null, web: webSurface ? { available: webSurface.available(), page: webSurface.page() } : null,
+          fastTier: !!(loop && loop._model && loop._model.hasFast && loop._model.hasFast()), live: { ...liveAvail, open: !!liveSession, provider: liveSession ? liveSession.provider : '' }, judge: judge ? judge.stats() : null };
       }
       // Stop always works, also after the flag was switched off mid-run.
       if (op === 'stop') {
@@ -165,12 +228,27 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
         if (p.action === 'clearSession') { grants.clearSession(); auditSoft({ actor: 'deepdive', action: 'grant', decision: 'cleared', detail: { scope: 'session' } }); return { ok: true, grants: grants.list() }; }
         return { ok: false, code: 'unknown_op', error: `Unknown grants action "${p.action}".` };
       }
+      if (op === 'steer') {
+        const lp = loop;
+        if (!lp || !lp.status().running) return { ok: false, code: 'no_run', error: 'Deepdive is not running.' };
+        return { ok: true, ...lp.steer(String(p.text || '')) };
+      }
+      if (op === 'interrupt') {
+        const lp = loop;
+        if (!lp || !lp.status().running) return { ok: false, code: 'no_run', error: 'Deepdive is not running.' };
+        return { ok: true, interrupted: lp.interrupt(String(p.why || 'you spoke')) };
+      }
+      if (op === 'live') {
+        let avail = { any: false };
+        try { avail = theLive ? theLive.available() : { any: false }; } catch (_) {}
+        return { ok: true, ...avail, open: !!liveSession, provider: liveSession ? liveSession.provider : '' };
+      }
       if (op === 'audit') {
         const limit = Math.min(500, Number(p.limit) || 50);
         const all = theListAudit(Math.max(limit * 40, 2000));
         return { ok: true, entries: all.filter((r) => r && r.event && r.event.actor === 'deepdive').slice(-limit) };
       }
-      if (platform !== 'darwin') return { ok: false, code: 'platform', error: 'Deepdive runs on macOS in this phase (Windows UIA and Linux AT-SPI are the next phase).' };
+      if (!SUPPORTED_PLATFORMS.has(platform)) return { ok: false, code: 'platform', error: 'Deepdive runs on macOS, Windows and Linux; this platform has no native layer.' };
       const busy = () => !!(loop && loop.status().running);
       if (op === 'see') {
         if (busy()) return { ok: false, code: 'busy', error: 'Deepdive is running. Stop it first.' };
@@ -222,13 +300,24 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
         const claim = computer && typeof computer.claimInput === 'function' ? computer.claimInput('deepdive') : { ok: true };
         if (!claim.ok) return { ok: false, code: 'busy', error: claim.error || 'Computer Use is busy.' };
         const mode = p.mode === 'drive' ? 'drive' : 'background';
-        // The HUD (and its Stop) stays up for the whole run; in Background mode bare Escape stays the user's.
+        const saved = store && typeof store.getSettings === 'function' ? (store.getSettings() || {}) : {};
+        const speed = normalizeSpeed(p.speed || saved.deepdiveSpeed);
+        speakReplies = !!p.speak;
+        // The HUD (and its Stop) stays up for the whole run; in Background mode bare Escape stays the user's
+        // (Escape twice within a second stops in both modes, through the input monitor).
         try { if (theHud && typeof theHud.setSession === 'function') theHud.setSession({ active: true, bareEscape: mode === 'drive' }); } catch (_) {}
+        // The live stream, when asked for and available: the run's planner is the realtime session.
+        let planOverride = null;
+        if (p.live && theLive) {
+          try { liveSession = await theLive.open({}); planOverride = liveSession.plan; } catch (e) { liveSession = null; send({ type: 'deepdive', kind: 'live', ok: false, error: String(e && e.message || e) }); }
+        }
         // The run outlives this IPC call: the renderer follows `deepdive` events and `status`.
-        const started = lp.run({ task, app: typeof p.app === 'string' ? p.app : '', mode, maxTurns: Math.min(60, Number(p.maxTurns) || 20), withImage: !!p.withImage });
+        const started = lp.run({ task, app: typeof p.app === 'string' ? p.app : '', mode, maxTurns: Math.min(60, Number(p.maxTurns) || 20), withImage: p.withImage === true ? true : (p.withImage === false ? false : null), speed, surface: p.surface === 'web' ? 'web' : 'native', plan: planOverride });
         started.catch(() => {}).finally(() => {
           try { if (computer && typeof computer.releaseInput === 'function') computer.releaseInput('deepdive'); } catch (_) {}
           try { if (theHud && typeof theHud.setSession === 'function') theHud.setSession({ active: false }); } catch (_) {}
+          try { if (monitor) monitor.stop(); } catch (_) {}
+          try { if (liveSession) { liveSession.close(); liveSession = null; } } catch (_) {}
         });
         await new Promise((r) => setTimeout(r, 30));
         return { ok: true, ...lp.status() };
@@ -238,7 +327,7 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
     } catch (e) { return err(e); }
   });
 
-  return { engine, journal, grants, voice, getLoop };
+  return { engine, journal, grants, voice, getLoop, _monitor: () => monitor, _watcher: () => watcher, _judge: () => judge };
 }
 
-module.exports = { register };
+module.exports = { register, liveKeysFromSettings };

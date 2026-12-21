@@ -16,14 +16,26 @@
  * Modes. `background` (default): input events are posted to the target app's process, the
  * pointer stays the user's. `drive`: events go to the HID tap like the rest of Computer Use.
  * In both, the user has priority: their own mouse or key activity pauses the run at once
- * (the helper's `activity` tells our posts from theirs); background mode resumes by itself
- * once they have been idle for `resumeAfterMs`, drive mode waits for an explicit resume.
+ * (the input monitor pushes it; the helper's `activity` probe is the fallback); background mode
+ * resumes by itself once they have been idle for `resumeAfterMs`, drive mode waits for an explicit resume.
+ *
+ * Phase 4 (docs/DEEPDIVE.md §12): one run can act on native apps (AX) and on web pages in Akron's
+ * Browser pane (DOM) in the same plan; speed profiles decide the batch size, the settle budget and
+ * the model tier; a settled view is reused as the next turn's view and an unchanged view is not
+ * resent; the two-tier judge sits behind the gate; the user can talk to the run (`steer`) and barge
+ * in (`interrupt`); Escape twice stops it; every turn's look / plan / action / settle times are kept.
  */
 const { parseLine, createLineReader, buildMessages, MAX_COMMANDS_PER_TURN } = require('./planner');
 const { rematch } = require('./ax-snapshot');
+const { profile: speedProfile, isRoutineTurn } = require('./speed');
 
 const ID_CMDS = new Set(['press', 'click', 'double', 'right', 'type', 'scroll']);
 const INPUT_CMDS = new Set(['press', 'click', 'double', 'right', 'type', 'key', 'scroll']);
+const WEB_CMDS = new Set(['press', 'click', 'double', 'type', 'key', 'scroll', 'goto']);
+// What the user may say while the agent works (voice or the steer box): a stop word ends the run, a
+// hold word pauses it (barge-in), anything else goes to the planner as "The user says".
+const STOP_WORDS = /^\s*(stop|cancel|abort|halt|quit|enough|that's enough|stop it)\b/i;
+const HOLD_WORDS = /^\s*(wait|pause|hold on|hang on|one moment|not yet|no\b|don't)/i;
 // A `type` line is typed in small pieces with a stop check between them (Esc / Stop work mid-text), and a
 // line longer than this is refused: at the helper's pace 5,000 characters took minutes nobody could stop.
 const MAX_TYPE_CHARS = 2000;
@@ -68,6 +80,7 @@ function describe(c) {
     case 'key': return `key ${c.combo}`;
     case 'scroll': return `scroll ${c.id ? c.id + ' ' : ''}${c.direction} ${c.amount}`;
     case 'open': return `open ${JSON.stringify(c.app)}`;
+    case 'goto': return `goto ${JSON.stringify(String(c.url || '').slice(0, 120))}`;
     case 'wait': return `wait ${c.ms}`;
     case 'say': case 'ask': case 'done': return `${c.cmd} ${JSON.stringify(String(c.text || '').slice(0, 80))}`;
     default: return `${c.cmd}${c.id ? ' ' + c.id : ''}`;
@@ -98,10 +111,18 @@ function createLoop(deps = {}) {
     engine, perceiver, native, plan, gate, grants, confirm, requestGrant, hud = {}, audit = () => {}, journal = null,
     openApp = null, emit = () => {}, now = Date.now, sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
     pollMs = 60, resumeAfterMs = 2000, pauseGraceMs = 250, enabled = null,
+    // Phase 4: the two-tier judge (wraps the gate), the input monitor (push takeover), the web surface
+    // (the Browser pane), the frame watcher (started per run), the default speed profile and the spoken reply.
+    judge = null, monitor = null, web = null, watcher = null, speed: defaultSpeed = 'balanced', speak = null,
   } = deps;
   for (const k of ['engine', 'perceiver', 'native', 'plan', 'gate', 'grants', 'confirm']) if (!deps[k]) throw new Error(`createLoop needs ${k}`);
   const label = (t) => { try { hud.label && hud.label(t); } catch (_) {} };
   const marks = (m, hit) => { try { hud.marks && hud.marks(m, hit); } catch (_) {} };
+  // The drawn cursor: in Background mode the real pointer never moves, so the overlay's own cursor shows where
+  // the agent is acting (and a ripple on a click), as a step card would in a guided walkthrough.
+  const cursor = (x, y, text, ripple) => { try { hud.cursor && hud.cursor({ x, y, label: text, ripple }); } catch (_) {} };
+  const guide = (g) => { try { hud.guide && hud.guide(g); } catch (_) {} };
+  const monitorReady = () => !!(monitor && monitor.status && monitor.status().ready);
   const log = (e) => { try { journal && journal.append({ at: now(), ...e }); } catch (_) {} };
   // The ledger: `auditSoft` for records of things that did not happen (a refusal, a pause), `audit` itself
   // (throws) before anything runs, so an action is never taken without its ledger entry (fail closed).
@@ -112,7 +133,35 @@ function createLoop(deps = {}) {
   function status() {
     // A run that is stopping is still busy: it may be unwinding from an approval card or a helper call,
     // and a second run started then would share the helper and the engine's view with it.
-    return current ? { running: current.status === 'running' || current.status === 'stopping', stopping: current.status === 'stopping', runId: current.runId, status: current.status, paused: current.paused, turns: current.turns, actions: current.actions, mode: current.mode, app: current.app } : { running: false };
+    return current ? { running: current.status === 'running' || current.status === 'stopping', stopping: current.status === 'stopping', runId: current.runId, status: current.status, paused: current.paused, turns: current.turns, actions: current.actions, mode: current.mode, app: current.app, speed: current.speed, surface: current.surface, steered: current.steerCount || 0, timing: current.timing ? summarizeTiming(current.timing) : null } : { running: false };
+  }
+  /**
+   * What the user says while the run is live (voice, or the panel's steer box). A stop word ends the run, a
+   * hold word pauses it at once (barge-in: the next action waits), anything else is handed to the planner on
+   * its next turn as "The user says". Returns what was done.
+   */
+  function steer(text) {
+    const t = String(text || '').trim();
+    if (!current || current.status !== 'running' || !t) return { ok: false, reason: 'no run' };
+    current.steerCount = (current.steerCount || 0) + 1;
+    log({ kind: 'steer', chars: t.length });
+    if (STOP_WORDS.test(t)) { stop('voice'); emit({ type: 'deepdive', kind: 'steer', runId: current.runId, action: 'stop' }); return { ok: true, action: 'stop' }; }
+    current.steer.push(t);
+    if (HOLD_WORDS.test(t)) { current.holdRequested = 'you asked me to wait'; emit({ type: 'deepdive', kind: 'steer', runId: current.runId, action: 'hold' }); return { ok: true, action: 'hold' }; }
+    // Anything else said during a hold ("go on", or the next instruction) lets the run continue with it.
+    if (current.paused && current.holdSticky) { current.resumeRequested = true; emit({ type: 'deepdive', kind: 'steer', runId: current.runId, action: 'resume' }); return { ok: true, action: 'resume' }; }
+    emit({ type: 'deepdive', kind: 'steer', runId: current.runId, action: 'note' });
+    return { ok: true, action: 'note' };
+  }
+  /** Barge-in from the renderer (the user started speaking) or any caller: pause before the next action. */
+  function interrupt(why = 'you spoke') {
+    if (!current || current.status !== 'running' || current.paused) return false;
+    current.holdRequested = String(why || 'you spoke');
+    return true;
+  }
+  function summarizeTiming(t) {
+    const avg = (a) => (a.length ? Math.round(a.reduce((x, y) => x + y, 0) / a.length) : null);
+    return { looks: t.look.length, lookMs: avg(t.look), planMs: avg(t.plan), firstLineMs: avg(t.firstLine), actionMs: avg(t.action), settleMs: avg(t.settle), judgeMs: avg(t.judge), actions: t.action.length, fastTurns: t.fastTurns, escalations: t.escalations, unchangedViews: t.unchanged, reusedViews: t.reused };
   }
   function stop(reason = 'user') {
     if (!current || current.status !== 'running') return false;
@@ -137,6 +186,19 @@ function createLoop(deps = {}) {
 
   /** The user-priority interrupt: pause while the user is active. Returns false when the run must end. */
   async function checkUser(run) {
+    if (stopping(run)) return false;
+    // A hold asked for by the user's voice or the steer box: pause now, before the next action.
+    if (run.holdRequested) { const why = run.holdRequested; run.holdRequested = ''; return pauseFor(run, why, /asked|spoke|said/.test(why)); }
+    // The input monitor is push: anything it reported since the last check is the user's hand on the input.
+    if (monitorReady()) {
+      if (monitor.inputSince(run.lastCheckAt - 1)) {
+        const k = monitor.status().lastKind;
+        run.lastCheckAt = now();
+        return pauseFor(run, k === 'key' ? 'you typed' : k === 'scroll' ? 'you scrolled' : 'you moved the mouse');
+      }
+      run.lastCheckAt = now();
+      return !stopping(run);
+    }
     let a = null;
     try { a = await probeActivity(run); } catch (_) { return !stopping(run); }
     if (!a || !a.userInput) return !stopping(run);
@@ -145,8 +207,10 @@ function createLoop(deps = {}) {
   }
 
   /** Pause until the user resumes (Drive) or is idle again (Background). Returns false when the run must end. */
-  async function pauseFor(run, why) {
+  /** `sticky`: a hold the user asked for in words waits for their word (or Resume), never for idle time. */
+  async function pauseFor(run, why, sticky = false) {
     run.paused = true;
+    run.holdSticky = !!sticky;
     run.interrupts++;
     label(`Paused: ${why}`);
     emit({ type: 'deepdive', kind: 'paused', runId: run.runId, reason: why });
@@ -156,7 +220,12 @@ function createLoop(deps = {}) {
     while (!stopping(run)) {
       await sleep(Math.max(pollMs, 100));
       if (run.resumeRequested) break;
-      if (run.mode === 'background') {
+      if (run.mode === 'background' && !sticky) {
+        if (monitorReady()) {
+          const idle = now() - (monitor.lastInputAt() || 0);
+          if (idle >= resumeAfterMs && now() - t0 >= pauseGraceMs) break;
+          continue;
+        }
         let b = null;
         try { b = await native.activity({ windowMs: 1200 }); } catch (_) { break; }
         const idle = Math.min(b && b.mouseIdleMs != null ? b.mouseIdleMs : Infinity, b && b.keyIdleMs != null ? b.keyIdleMs : Infinity, b && b.clickIdleMs != null ? b.clickIdleMs : Infinity);
@@ -168,6 +237,7 @@ function createLoop(deps = {}) {
     try { await native.activity({ windowMs: 1200, rebaseline: true }); } catch (_) {}
     run.lastCheckAt = now();
     run.paused = false;
+    run.holdSticky = false;
     run.resumeRequested = false;
     label('Deepdive');
     emit({ type: 'deepdive', kind: 'resumed', runId: run.runId, afterMs: now() - t0 });
@@ -202,15 +272,22 @@ function createLoop(deps = {}) {
   async function execute(run, c, view) {
     const snapshot = view.snapshot;
     const app = snapshot && snapshot.app;
-    const pid = run.mode === 'background' && app && app.pid > 0 ? app.pid : undefined;
+    const onWeb = view.surface === 'web' || (app && app.kind === 'web');
+    const pid = !onWeb && run.mode === 'background' && app && app.pid > 0 ? app.pid : undefined;
     const el = c.id ? snapshot.resolve(c.id) : null;
     if (c.id && !el) return `${describe(c)}: unknown id ${c.id} in the current view`;
+    if (onWeb && INPUT_CMDS.has(c.cmd) && !WEB_CMDS.has(c.cmd)) return `${describe(c)}: not available on a web page`;
+    if (c.cmd === 'goto' && !(web && web.available())) return `${describe(c)}: the Browser pane is not available`;
     // The focused control even when it is past the element cap (the helper reports it on its own).
     const focused = snapshot ? (snapshot.elements.find((e) => e.focused) || (snapshot.focus ? { ...snapshot.focus } : null)) : null;
     const safe = describeSafe(c);
 
-    // The gate rules first. Nothing below runs without its verdict.
-    const verdict = gate.decide({ command: c, element: el, app, focused, request: run.task, screenText: view.text, elements: snapshot ? snapshot.elements : [], focusKnown: snapshot ? snapshot.focusKnown : null });
+    // The gate rules first (and, behind them, the two-tier judge). Nothing below runs without its verdict.
+    const tj = now();
+    const input = { command: c, element: el, app, focused, request: run.task, screenText: view.text, elements: snapshot ? snapshot.elements : [], focusKnown: snapshot ? snapshot.focusKnown : null };
+    const verdict = judge ? await judge.judge(input) : { ...gate.decide(input), tier: 'rules' };
+    run.timing.judge.push(now() - tj);
+    if (verdict.tier && verdict.tier !== 'rules') { log({ kind: 'judged', cmd: safe, tier: verdict.tier, verdict: verdict.verdict, ms: verdict.ms }); emit({ type: 'deepdive', kind: 'judged', runId: run.runId, command: safe, tier: verdict.tier, verdict: verdict.verdict, reason: verdict.reason }); }
     if (verdict.verdict === 'deny') {
       auditSoft({ actor: 'deepdive', runId: run.runId, action: safe, decision: 'denied', detail: { rule: verdict.rule, category: verdict.category } });
       log({ kind: 'deny', cmd: safe, rule: verdict.rule });
@@ -223,11 +300,11 @@ function createLoop(deps = {}) {
       return `${describe(c)}: handed over to the user (${verdict.rule})`;
     }
     // Background mode posts to the app's process; without a pid it would silently fall back to the HID tap
-    // (whatever is in front). Say so instead.
-    if (INPUT_CMDS.has(c.cmd) && run.mode === 'background' && !pid) return `${describe(c)}: not run: the app's process is unknown, so background mode cannot post to it (use Drive mode)`;
-    // Per-app grant for anything that touches the app; `open` needs the grant of the app it opens.
-    const grantApp = c.cmd === 'open' ? { name: c.app, bundleId: /^[a-z0-9-]+(\.[a-z0-9-]+){2,}$/i.test(String(c.app || '')) ? String(c.app) : '' } : app;
-    if (INPUT_CMDS.has(c.cmd) || c.cmd === 'open') {
+    // (whatever is in front). Say so instead. (A web page is driven through the DOM: no pid needed.)
+    if (!onWeb && INPUT_CMDS.has(c.cmd) && run.mode === 'background' && !pid) return `${describe(c)}: not run: the app's process is unknown, so background mode cannot post to it (use Drive mode)`;
+    // Per-app grant for anything that touches the app; `open` needs the grant of the app it opens, `goto` the browser's.
+    const grantApp = c.cmd === 'open' ? { name: c.app, bundleId: /^[a-z0-9-]+(\.[a-z0-9-]+){2,}$/i.test(String(c.app || '')) ? String(c.app) : '' } : c.cmd === 'goto' ? (web ? web.APP : { name: 'Akron Browser', bundleId: 'akron.browser' }) : app;
+    if (INPUT_CMDS.has(c.cmd) || c.cmd === 'open' || c.cmd === 'goto') {
       if (!(await ensureGrant(run, grantApp))) {
         if (stopping(run)) return `${describe(c)}: stopped`;
         run.endWith = { status: 'denied', message: `No grant for ${grantApp && grantApp.name ? grantApp.name : 'this app'}.` };
@@ -252,7 +329,7 @@ function createLoop(deps = {}) {
     if (!(await checkUser(run))) return `${describe(c)}: stopped`;
 
     // Drive mode: the HID tap types into whatever is in front. Only into the app that was judged and granted.
-    if (INPUT_CMDS.has(c.cmd) && !pid) {
+    if (!onWeb && INPUT_CMDS.has(c.cmd) && !pid) {
       if (!(await frontIsTarget(run, app))) {
         if (!(await pauseFor(run, `${(app && app.name) || 'the app'} is not in front`))) return `${describe(c)}: stopped`;
         if (typeof native.activate === 'function') { try { await native.activate((app && (app.bundleId || app.name)) || ''); } catch (_) {} }
@@ -271,8 +348,17 @@ function createLoop(deps = {}) {
 
     marks(view.marks, c.id || null);
     label(safe.slice(0, 48));
+    if (el && el.center && !onWeb) cursor(el.center.x, el.center.y, safe.slice(0, 40), c.cmd !== 'type' && c.cmd !== 'scroll');
     const t0 = now();
     try {
+      // The web surface: the page's DOM does the work (click / type / press / scroll / goto), never the mouse.
+      if (onWeb || c.cmd === 'goto') {
+        if (!web || !web.available()) return `${describe(c)}: the Browser pane is not available`;
+        if (c.cmd === 'type' && String(c.text || '').length > MAX_TYPE_CHARS) return `${describe(c)}: refused: longer than ${MAX_TYPE_CHARS} characters; type it in parts`;
+        const r = await web.act(c, el);
+        if (c.cmd === 'goto') { run.surface = 'web'; run.app = 'Akron Browser'; run.pin = { name: 'Akron Browser', bundleId: 'akron.browser' }; await sleep(300); }
+        return `${describe(c)}: ok via ${r.via || 'dom'}${el ? ` on ${el.kind} "${el.label}"` : ''}`;
+      }
       switch (c.cmd) {
         case 'press': case 'double': case 'right': case 'click': {
           if (c.id) {
@@ -308,6 +394,7 @@ function createLoop(deps = {}) {
           if (!openApp) return `${describe(c)}: opening apps is not available`;
           await openApp(c.app);
           run.app = c.app;
+          run.surface = 'native';
           run.pin = { name: grantApp.bundleId ? '' : c.app, bundleId: grantApp.bundleId }; // the planner chose a new target: look there from now on
           await sleep(400);
           return `${describe(c)}: ok`;
@@ -321,18 +408,27 @@ function createLoop(deps = {}) {
       return `${describe(c)}: failed (${code}: ${String(e && e.message || e).slice(0, 160)})`;
     } finally {
       run.actions++;
-      log({ kind: 'action', cmd: safe, ms: now() - t0 });
-      emit({ type: 'deepdive', kind: 'action', runId: run.runId, command: safe, ms: now() - t0 });
+      run.timing.action.push(now() - t0);
+      log({ kind: 'action', cmd: safe, ms: now() - t0, surface: onWeb ? 'web' : 'native' });
+      emit({ type: 'deepdive', kind: 'action', runId: run.runId, command: safe, ms: now() - t0, surface: onWeb ? 'web' : 'native' });
     }
   }
 
   /**
-   * @param {object} o `{ task, app='', mode='background', maxTurns=20, withImage=false, seeOpts={} }`
+   * @param {object} o `{ task, app='', mode='background', maxTurns=20, withImage=false, seeOpts={}, speed='balanced', surface='native' }`
+   *   `speed`: deliberate | balanced | fast (electron/deepdive/speed.js); `surface: 'web'` starts on the Browser pane.
    */
-  async function run({ task, app = '', mode = 'background', maxTurns = 20, withImage = false, seeOpts = {} } = {}) {
+  async function run({ task, app = '', mode = 'background', maxTurns = 20, withImage = null, seeOpts = {}, speed = defaultSpeed, surface = 'native', plan: planOverride = null } = {}) {
+    const planFn = typeof planOverride === 'function' ? planOverride : plan;
     if (!task || !String(task).trim()) throw Object.assign(new Error('Deepdive needs a task'), { code: 'no_task' });
     if (current && (current.status === 'running' || current.status === 'stopping')) throw Object.assign(new Error('Deepdive is already running'), { code: 'busy' });
-    const r = { runId: makeRunId(now), task: String(task).trim(), app, pin: null, mode: mode === 'drive' ? 'drive' : 'background', status: 'running', stopReason: '', paused: false, resumeRequested: false, abort: new AbortController(), turns: 0, actions: 0, interrupts: 0, endWith: null, startedAt: now(), lastCheckAt: now() };
+    const prof = speedProfile(speed);
+    // Pixels: the profile decides unless the caller said; "auto" sends them only when the tree is thin.
+    const wantImage = withImage === true || withImage === false ? withImage : (prof.withImage === true);
+    const autoImage = withImage == null && prof.withImage === 'auto';
+    const r = { runId: makeRunId(now), task: String(task).trim(), app, pin: null, mode: mode === 'drive' ? 'drive' : 'background', status: 'running', stopReason: '', paused: false, resumeRequested: false, abort: new AbortController(), turns: 0, actions: 0, interrupts: 0, endWith: null, startedAt: now(), lastCheckAt: now(),
+      speed: prof.name, profile: prof, surface: surface === 'web' && web && web.available() ? 'web' : 'native', steer: [], steerCount: 0, holdRequested: '', live: !!planOverride,
+      timing: { look: [], plan: [], firstLine: [], action: [], settle: [], judge: [], fastTurns: 0, escalations: 0, unchanged: 0, reused: 0 } };
     current = r;
     // No ledger, no run.
     try { audit({ actor: 'deepdive', runId: r.runId, action: 'run', decision: 'started', detail: { task: r.task.slice(0, 200), app, mode: r.mode } }); } catch (e) {
@@ -341,57 +437,108 @@ function createLoop(deps = {}) {
       emit({ type: 'deepdive', kind: 'ended', ...summary });
       return summary;
     }
-    log({ kind: 'run_start', runId: r.runId, task: r.task.slice(0, 200), app, mode: r.mode });
-    emit({ type: 'deepdive', kind: 'started', runId: r.runId, task: r.task, app, mode: r.mode });
+    log({ kind: 'run_start', runId: r.runId, task: r.task.slice(0, 200), app, mode: r.mode, speed: r.speed, surface: r.surface });
+    emit({ type: 'deepdive', kind: 'started', runId: r.runId, task: r.task, app, mode: r.mode, speed: r.speed, surface: r.surface });
     perceiver.reset && perceiver.reset();
     // The pointer baseline starts now: where an earlier run or Computer Use left it is not the user moving it.
     try { await native.activity({ windowMs: 1200, rebaseline: true }); } catch (_) {}
     r.lastCheckAt = now();
+    // The input monitor: Escape twice stops the run outright; any other input pauses it at the next check
+    // (and a `type` in flight between two chunks, through `stopping`/`holdRequested`).
+    let unsub = null;
+    if (monitor) {
+      try { monitor.start(); } catch (_) {}
+      unsub = monitor.on((e) => {
+        if (r.status !== 'running') return;
+        if (e.type === 'stop') { r.stopReason = 'esc2'; stop('esc2'); return; }
+        if (e.type === 'input' && !r.paused && e.at >= r.lastCheckAt) r.holdRequested = e.kind === 'key' ? 'you typed' : e.kind === 'scroll' ? 'you scrolled' : 'you moved the mouse';
+      });
+    }
+    // The frame watcher runs for the whole run (change clock for settle, frames when pixels are wanted).
+    if (watcher && (wantImage || autoImage || prof.settleQuietMs)) { try { await watcher.start({ fps: 4, scale: 0.25 }); } catch (_) {} }
     const history = [];
     let feedback = [];
     let result = null;
+    let carried = null; // a settled view fresh enough to be the next turn's view (no second tree read)
+    let lastViewText = '';
+    let lastViewApp = '';
     try {
       if (app && openApp) {
         label(`Opening ${app}`);
         if (gate.isSafeAppTarget && !gate.isSafeAppTarget(app)) feedback.push(`open ${JSON.stringify(app)}: refused (apps are opened by name only)`);
         else { try { await openApp(app); await sleep(500); } catch (e) { feedback.push(`open ${JSON.stringify(app)}: failed (${String(e && e.message || e).slice(0, 120)})`); } }
       }
+      const maxCommands = Math.max(1, Math.min(20, Number(prof.maxCommands) || MAX_COMMANDS_PER_TURN));
       while (r.status === 'running') {
         // Deepdive switched off in Settings while running: stop here.
         if (typeof enabled === 'function' && !enabled()) { r.stopReason = r.stopReason || 'switched off'; r.status = 'stopping'; break; }
         if (r.turns >= maxTurns) { result = { status: 'max_turns', message: `Stopped after ${maxTurns} turns without finishing.` }; break; }
         r.turns++;
         label('Looking');
-        const view = await perceiver.look({ withImage, see: { ...seeOpts, app: seeOpts.app || pinnedApp(r) } });
+        const see = { ...seeOpts, app: seeOpts.app || pinnedApp(r) };
+        let view;
+        // A settled view from the last action is fresh enough: no second tree read (Balanced / Fast).
+        if (carried && prof.reuseViewMs > 0 && now() - carried.at <= prof.reuseViewMs && !carried.image && !(wantImage || (autoImage && carried.snapshot.elements.length < 3))) { view = carried; r.timing.reused++; r.timing.look.push(0); }
+        else {
+          const tl = now();
+          view = await perceiver.look({ withImage: wantImage || (autoImage && !!(carried && carried.snapshot.elements.length < 3)), see, surface: r.surface });
+          r.timing.look.push(now() - tl);
+        }
+        carried = null;
         pinApp(r, view.snapshot);
         marks(view.marks, null);
-        emit({ type: 'deepdive', kind: 'turn', runId: r.runId, turn: r.turns, app: view.snapshot.app, elements: view.snapshot.elements.length, imageHeld: view.imageHeld });
+        emit({ type: 'deepdive', kind: 'turn', runId: r.runId, turn: r.turns, app: view.snapshot.app, elements: view.snapshot.elements.length, imageHeld: view.imageHeld, surface: view.surface || r.surface });
         if (!(await checkUser(r))) break;
         label('Thinking');
-        const messages = buildMessages({ task: r.task, view: view.text, feedback, history, image: view.image ? view.image.dataUrl : null, app: view.snapshot.app && view.snapshot.app.name, mode: r.mode });
+        // The cached view: identical text in the same app means the ids still hold, so the lines are not resent.
+        const appKey = String((view.snapshot.app && (view.snapshot.app.bundleId || view.snapshot.app.name)) || '');
+        const unchanged = !!lastViewText && view.text === lastViewText && appKey === lastViewApp && !view.image;
+        if (unchanged) r.timing.unchanged++;
+        lastViewText = view.text; lastViewApp = appKey;
+        const steer = r.steer.splice(0);
+        const messages = buildMessages({ task: r.task, view: view.text, feedback, history, image: view.image ? view.image.dataUrl : null, app: view.surface === 'web' ? `${view.snapshot.app.title || ''} ${view.snapshot.app.url || ''}`.trim() : (view.snapshot.app && view.snapshot.app.name), mode: r.mode, maxCommands, chain: !!prof.chain, unchanged, surface: view.surface || r.surface, steer });
+        // The model tier: Fast asks the small model first for every step, Balanced for routine continuation
+        // steps; a tier that yields nothing usable is escalated to the main model in the same turn.
+        const routine = prof.fastTier === 'always' || (prof.fastTier === 'routine' && isRoutineTurn({ turn: r.turns, feedback, sameApp: appKey === (r.lastAppKey || appKey), interrupted: r.interrupts > (r.lastInterrupts || 0) }));
+        r.lastAppKey = appKey; r.lastInterrupts = r.interrupts;
+        const lastFeedback = feedback;
         feedback = [];
-        const reader = createLineReader();
-        const queue = [];
-        let lineCount = 0;
-        let full = '';
-        const turnAbort = new AbortController();
-        const onStop = () => turnAbort.abort();
-        r.abort.signal.addEventListener('abort', onStop, { once: true });
+        let queue = [];
         let planText = '';
-        try {
-          const take = (l) => { if (lineCount >= MAX_COMMANDS_PER_TURN) return; const c = parseLine(l); if (c) { lineCount++; queue.push(c); if (lineCount >= MAX_COMMANDS_PER_TURN) turnAbort.abort(); } };
-          planText = await plan({ messages, signal: turnAbort.signal, onDelta: (d) => { full += String(d || ''); for (const l of reader.push(d)) take(l); } });
-        } catch (e) {
-          if (r.status !== 'running') break;
-          if (!turnAbort.signal.aborted) { result = { status: 'failed', message: `The model call failed: ${String(e && e.message || e).slice(0, 200)}` }; break; }
-        } finally { r.abort.signal.removeEventListener('abort', onStop); }
-        for (const l of reader.flush()) { const c = parseLine(l); if (c && lineCount < MAX_COMMANDS_PER_TURN) { lineCount++; queue.push(c); } }
-        // A provider that returns the whole answer at once (no deltas) still gets parsed.
-        if (!queue.length && !full && planText) for (const l of String(planText).split('\n')) { const c = parseLine(l); if (c && lineCount < MAX_COMMANDS_PER_TURN) { lineCount++; queue.push(c); } }
-        history.push({ role: 'user', content: `View ${r.turns} (${view.snapshot.elements.length} elements${view.snapshot.app && view.snapshot.app.name ? ' in ' + view.snapshot.app.name : ''})` });
+        let full = '';
+        const planOnce = async (tier) => {
+          const reader = createLineReader();
+          const q = [];
+          let lineCount = 0;
+          let text = '';
+          let fl = null;
+          const tp = now();
+          const turnAbort = new AbortController();
+          const onStop = () => turnAbort.abort();
+          r.abort.signal.addEventListener('abort', onStop, { once: true });
+          try {
+            const take = (l) => { if (lineCount >= maxCommands) return; const c = parseLine(l); if (c) { if (fl == null) fl = now() - tp; lineCount++; q.push(c); if (lineCount >= maxCommands) turnAbort.abort(); } };
+            text = await planFn({ messages, signal: turnAbort.signal, tier, maxTokens: prof.maxTokens, onDelta: (d) => { full += String(d || ''); for (const l of reader.push(d)) take(l); } });
+          } catch (e) {
+            if (r.status !== 'running') return { q, text, failed: null };
+            if (!turnAbort.signal.aborted) return { q, text, failed: e };
+          } finally { r.abort.signal.removeEventListener('abort', onStop); }
+          for (const l of reader.flush()) { const c = parseLine(l); if (c && lineCount < maxCommands) { lineCount++; q.push(c); } }
+          // A provider that returns the whole answer at once (no deltas) still gets parsed.
+          if (!q.length && !full && text) for (const l of String(text).split('\n')) { const c = parseLine(l); if (c && lineCount < maxCommands) { lineCount++; q.push(c); } }
+          r.timing.plan.push(now() - tp);
+          if (fl != null) r.timing.firstLine.push(fl);
+          return { q, text, failed: null };
+        };
+        let pr = await planOnce(routine ? 'fast' : 'main');
+        if (routine) { r.timing.fastTurns++; if (r.status === 'running' && !pr.failed && !pr.q.length) { r.timing.escalations++; log({ kind: 'escalate', turn: r.turns }); full = ''; pr = await planOnce('main'); } }
+        if (r.status !== 'running') break;
+        if (pr.failed) { result = { status: 'failed', message: `The model call failed: ${String(pr.failed && pr.failed.message || pr.failed).slice(0, 200)}` }; break; }
+        queue = pr.q; planText = pr.text;
+        history.push({ role: 'user', content: `View ${r.turns} (${view.snapshot.elements.length} elements${view.snapshot.app && view.snapshot.app.name ? ' in ' + view.snapshot.app.name : ''})${lastFeedback.length ? ' · results: ' + lastFeedback.map((f) => String(f).slice(0, 60)).join('; ').slice(0, 300) : ''}` });
         history.push({ role: 'assistant', content: queue.map(describe).join('\n') || (planText || full).slice(0, 400) || '(no commands)' });
         while (history.length > 12) history.splice(0, 2);
-        log({ kind: 'plan', turn: r.turns, commands: queue.map(describeSafe) });
+        log({ kind: 'plan', turn: r.turns, commands: queue.map(describeSafe), tier: routine ? 'fast' : 'main' });
         // Ids are per view: remember which control each one named, so a later settle can tell whether the
         // id still means that control (ids are renumbered in reading order on every look).
         for (const q of queue) if (q.id) q.planEl = view.snapshot.resolve(q.id) || null;
@@ -402,17 +549,20 @@ function createLoop(deps = {}) {
           const c = queue[i];
           if (c.cmd === 'done') { result = { status: 'done', message: c.text || 'Done.' }; break; }
           if (c.cmd === 'ask') { result = { status: 'asked', message: c.text || 'Deepdive has a question.' }; break; }
-          if (c.cmd === 'say') { emit({ type: 'deepdive', kind: 'say', runId: r.runId, text: c.text }); label(String(c.text || '').slice(0, 48)); feedback.push(`say: shown`); continue; }
-          if (c.cmd === 'see') { feedback.push('see: here is a fresh view'); break; }
+          if (c.cmd === 'say') { emit({ type: 'deepdive', kind: 'say', runId: r.runId, text: c.text }); label(String(c.text || '').slice(0, 48)); if (speak) { try { speak(String(c.text || '')); } catch (_) {} } feedback.push(`say: shown`); continue; }
+          if (c.cmd === 'see') { feedback.push('see: here is a fresh view'); carried = null; break; }
           const fb = await execute(r, c, curView);
           feedback.push(fb);
           if (r.endWith) { result = r.endWith; break; }
           if (r.status !== 'running') break;
-          if (['press', 'click', 'double', 'right', 'type', 'key', 'scroll', 'open'].includes(c.cmd)) {
+          if (['press', 'click', 'double', 'right', 'type', 'key', 'scroll', 'open', 'goto'].includes(c.cmd)) {
             label('Settling');
-            const settled = await perceiver.settle({ see: { app: pinnedApp(r) } });
+            const ts = now();
+            const settled = await perceiver.settle({ see: { app: pinnedApp(r) }, surface: r.surface, budgetMs: prof.settleBudgetMs, intervalMs: prof.settleIntervalMs, minWaitMs: prof.settleMinWaitMs, quietMs: prof.settleQuietMs });
+            r.timing.settle.push(now() - ts);
             pinApp(r, settled.snapshot);
             curView = settled;
+            carried = settled;
             // Every queued id is re-resolved by the control it named (fingerprint), not by its number: after a
             // sheet opened above, `e7` is another control. Matched again → renumbered; gone → not run.
             const rest = queue.slice(i + 1).filter((q) => ID_CMDS.has(q.cmd) && q.id);
@@ -425,15 +575,19 @@ function createLoop(deps = {}) {
             }
             if (stale.length) { feedback.push(`the view changed after ${describe(c)}; ${stale.map(describe).join(', ')} not run — re-plan from the fresh view`); break; }
           }
+          // A hold from the user's voice between two commands of one turn: pause now, not at the next look.
+          if (r.holdRequested && !(await checkUser(r))) break;
         }
         if (result) break;
       }
     } catch (e) {
       result = { status: 'failed', message: String(e && e.message || e).slice(0, 300) };
     }
+    if (unsub) { try { unsub(); } catch (_) {} }
+    if (watcher) { try { await watcher.stop(); } catch (_) {} }
     if (!result) result = r.status === 'stopping' || r.stopReason ? { status: 'stopped', message: `Stopped (${r.stopReason || 'user'}).` } : { status: 'stopped', message: 'Stopped.' };
     r.status = result.status;
-    const summary = { ...result, runId: r.runId, turns: r.turns, actions: r.actions, interrupts: r.interrupts, ms: now() - r.startedAt };
+    const summary = { ...result, runId: r.runId, turns: r.turns, actions: r.actions, interrupts: r.interrupts, ms: now() - r.startedAt, speed: r.speed, surface: r.surface, timing: summarizeTiming(r.timing) };
     auditSoft({ actor: 'deepdive', runId: r.runId, action: 'run', decision: result.status, detail: { message: String(result.message || '').slice(0, 200), turns: r.turns, actions: r.actions, interrupts: r.interrupts } });
     log({ kind: 'run_end', ...summary });
     emit({ type: 'deepdive', kind: 'ended', ...summary });
@@ -441,7 +595,7 @@ function createLoop(deps = {}) {
     return summary;
   }
 
-  return { run, stop, resume, status, _describe: describe };
+  return { run, stop, resume, steer, interrupt, status, _describe: describe };
 }
 
 module.exports = { createLoop, describe, describeSafe, describeCard, chunksOf, MAX_TYPE_CHARS };

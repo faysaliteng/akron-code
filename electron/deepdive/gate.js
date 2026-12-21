@@ -61,7 +61,7 @@ function localRe(words) {
   return new RegExp(parts.join('|'), 'iu');
 }
 const LOCAL_FLOOR_RE = Object.fromEntries(Object.entries(LOCAL_FLOOR).map(([k, v]) => [k, localRe(v)]));
-const BROWSER_APPS = /\b(safari|chrome|chromium|firefox|edge|brave|arc|opera|vivaldi|orion|zen|webkit)\b/i;
+const BROWSER_APPS = /\b(safari|chrome|chromium|firefox|edge|brave|arc|opera|vivaldi|orion|zen|webkit|akron browser)\b/i;
 
 const HANDOVER = /\b(captcha|i'?m not a robot|verification code|one-time code|enter the code|authenticator|touch id|face id)\b/i;
 const DANGEROUS_SHELL = [
@@ -77,7 +77,12 @@ const DANGEROUS_SHELL = [
 function wordsOf(el) { return el ? [el.label, el.value, el.placeholder, el.kind, el.role].filter(Boolean).join(' ') : ''; }
 function isTerminal(app) { return TERMINAL_APPS.test(String((app && (app.name || app.bundleId)) || app || '')); }
 function isChatApp(app) { return CHAT_APPS.test(String((app && (app.name || app.bundleId)) || app || '')); }
-function isBrowser(app) { return BROWSER_APPS.test(String((app && (app.name || app.bundleId)) || app || '')); }
+function isBrowser(app) { return !!(app && app.kind === 'web') || BROWSER_APPS.test(String((app && (app.name || app.bundleId)) || app || '')); }
+/** The web surface's page: a checkout page (URL or title) asks before anything is typed or pressed on it. */
+function isCheckoutPage(app) {
+  if (!app || app.kind !== 'web') return false;
+  try { return require('../browser-bot-v2').looksLikeCheckoutUrl(String(app.url || ''), String(app.title || '')); } catch (_) { return /checkout|payment|billing|\/pay\b/i.test(`${app.url || ''} ${app.title || ''}`); }
+}
 function floorCategory(text) {
   for (const [cat, re] of FLOOR) if (re.test(text)) return cat;
   const t = String(text || '');
@@ -129,6 +134,12 @@ function decide({ command, element = null, app = null, focused = null, request =
 
   if (['see', 'wait', 'say', 'done', 'ask', 'scroll', 'move'].includes(cmd)) return out('allow', 'read-only', 'looks, waits and words never ask');
 
+  // 0a. `goto` opens a web page in Akron's own browser: http(s) only, and the Browser pane's own URL rules apply there.
+  if (cmd === 'goto') {
+    if (!/^https?:\/\/[^\s"'<>]+$/i.test(String(c.url || ''))) return out('deny', 'goto-target', 'goto takes an http(s) address only.', 'open');
+    return out('allow', 'goto-page', '', 'open');
+  }
+
   // 0. `open` names an app, nothing else (the loop then asks for that app's grant).
   if (cmd === 'open') {
     if (!isSafeAppTarget(c.app)) return out('deny', 'open-target', 'Deepdive opens apps by name only, never a file, a folder or a link.', 'open');
@@ -165,6 +176,11 @@ function decide({ command, element = null, app = null, focused = null, request =
       return out('confirm', 'browser-return', 'Press Return in this page? That can submit a form, send or pay.', 'send');
     }
   }
+  // 3a. A web page that is a checkout (URL or title says so): every press and every typed field asks (the
+  // browser bot's checkout guard, kept for the web surface).
+  if (isCheckoutPage(app) && ['press', 'click', 'double', 'type'].includes(cmd)) return out('confirm', 'checkout-page', 'This page looks like a checkout. Continue here?', 'pay');
+  // 3b2. The page's own human gate (login wall, CAPTCHA, 2FA) from the browser bot's detector: hand over.
+  if (app && app.kind === 'web' && app.gate && (app.gate.captcha || app.gate.twoFactor || app.gate.kind === 'captcha' || app.gate.kind === '2fa') && ['press', 'click', 'type', 'key'].includes(cmd)) return out('handover', 'page-gate', 'The page asks for a CAPTCHA or a code. Deepdive stops here for you to answer it.', 'credential');
   // 3c. Typing with no idea where the focus is: ask (the text could land in a password or send field).
   if ((cmd === 'type' && !element && !focused && focusKnown === false)) return out('confirm', 'focus-unknown', 'Deepdive cannot tell which field has focus. Type there anyway?', '');
 
@@ -191,4 +207,4 @@ function decide({ command, element = null, app = null, focused = null, request =
   return out('allow', 'default', '');
 }
 
-module.exports = { decide, floorCategory, isTerminal, isChatApp, isBrowser, isSafeAppTarget, elementAt, FLOOR, LOCAL_FLOOR, DANGEROUS_SHELL, HANDOVER };
+module.exports = { decide, floorCategory, isTerminal, isChatApp, isBrowser, isCheckoutPage, isSafeAppTarget, elementAt, FLOOR, LOCAL_FLOOR, DANGEROUS_SHELL, HANDOVER };
