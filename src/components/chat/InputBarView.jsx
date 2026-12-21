@@ -2,6 +2,7 @@ import { AKRON_ATTACHMENT_MIME, attachmentForPaste } from '../../utils/attachmen
 import { WandIcon } from './WandIcon.jsx';
 import { isSlashCommandText } from '../../utils/imageAttach.js';
 import { tildePath, remoteTildePath } from '../../utils/homePath.js';
+import { keepInViewport } from '../../utils/keepInViewport.js';
 import { PluginsMenu, usePluginsAttention } from './PluginsMenu.jsx';
 import { CloneDialog } from '../../ide/CloneDialog.jsx';
 import { FigmaDialog } from './FigmaDialog.jsx';
@@ -1053,6 +1054,13 @@ export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, run
   useEffect(() => {
     if (!modelMenuOpen || !modelMenuRef.current) return;
     modelMenuRef.current.scrollTop = 0;
+  }, [modelMenuOpen]);
+
+  // The picker hangs off the model chip's right edge; in a narrow window (the
+  // "Using your computer" panel) that pushed its left part off-screen. Slide it back in.
+  useEffect(() => {
+    if (!modelMenuOpen || !modelMenuRef.current) return;
+    return keepInViewport(modelMenuRef.current);
   }, [modelMenuOpen]);
 
   // Permissions dropdown: outside-click dismiss + 1..5 shortcut selection (Example parity)
