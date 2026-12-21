@@ -61,3 +61,4 @@ perf-report/
 
 # Microsoft Store build output (npm run dist:store)
 release-store/
+__pycache__/

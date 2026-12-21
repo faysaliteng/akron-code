@@ -411,6 +411,135 @@ zoom buttons and "Show Sidebar" frames the helper reported; the window was visib
 - A physical microphone round by the owner, and a round on a second display (marks use the display's
   bounds; tested on the built-in display only).
 
+## 12. Phase 4 (21 Dec 2026): one agent for apps and pages, speed, live perception, voice, takeover, judge, overlay, Windows and Linux
+
+Owner's brief for this phase: match Skydive's *capabilities* with Akron's own design and code (nothing
+decompiled or copied; public material and the structural notes of §2 only). Commit `4e9abd1` holds the
+build, the follow-up commit the fixes the hand rounds below found.
+
+### 12.1 What was built
+
+- **One agent, two surfaces.** `electron/deepdive/web.js` turns Akron's Browser pane into a Deepdive
+  surface: `snapshotAx` (the page's DOM, interactive elements with `@eN` refs plus the page's readable
+  text, capped) is the view, `click`/`type`/`press`/`scroll`/`goto` are DOM actions, never screenshots or
+  the mouse. The loop keeps one plan and one run across surfaces: `goto` moves the run to the web surface,
+  `open` back to a native app; the gate adds `goto` (http(s) only), checkout pages (`confirm`, category
+  `pay`) and page gates (CAPTCHA, two-factor → `handover`). `run` takes `surface: 'web' | 'native'`.
+- **Speed profiles** (`speed.js`): Deliberate (one tree read per step, main model only), Balanced (a
+  settled view is reused as the next view, unchanged views are not resent, routine steps go to the fast
+  tier, up to six commands per model call) and Fast (the fast tier first for every step, up to eight
+  commands, shorter settles). `model.js` has a fast tier: a configured small provider, else Akron Tiny's
+  chat; an empty, failed or timed-out fast answer escalates to the main model in the same turn.
+- **Live perception** (`watch.js`, helper 1.3.0): a ScreenCaptureKit stream (weak-linked) at a few frames
+  per second, a 32×18 luma grid decides whether the screen changed, frames stay in memory, password
+  fields are masked inside the helper before the JPEG is made; the perceiver settles on "the screen is
+  still" instead of polling the tree. `live.js`: an optional realtime stream (OpenAI Realtime / Gemini
+  Live) when the user has those providers, with the frame path as fallback — unit-tested with a fake
+  socket only (no such keys on this Mac).
+- **Full-duplex voice.** `src/hooks/useDeepdiveListen.js`: the microphone stays open while Deepdive
+  works; speech start pauses the run before its next action (barge-in, and it stops Akron's own speech),
+  the utterance goes through the on-device Whisper path and lands as a steer: stop words stop, hold words
+  hold (sticky: no idle auto-resume), anything else is a note for the next plan, and a word while held
+  resumes. `say` lines are spoken when "Speak replies" is on. Text steer box in the panel for the same
+  path without a microphone.
+- **Takeover** (`monitor.js`, helper `--monitor`): a second, listen-only event tap in its own process
+  reports the user's mouse, key and scroll events (the helper's own events carry a source mark and are
+  filtered out) and Esc×2; the loop pauses before the next action on any of them and stops on Esc×2, in
+  the middle of a chain too.
+- **Two-tier judge** (`judge.js`): rules (gate) → fast probe (Tiny, ~1.5 s cap) → reasoning tier (main
+  model, 8 s cap) for the medium cases, synchronous before every risky action; `pay`, `send` and
+  permanent-delete categories always stop at a card. Every verdict names its tier in the ledger.
+- **Overlay guide** (`computer-hud.js`): a drawn cursor with ripple, a circle round the target, an arrow
+  from the previous target, a step card ("1 / 6 · press e12 · button All Clear"); numbered marks as
+  before. Content-protected like the rest of the HUD.
+- **Windows and Linux** (`native.js`): a Windows UIA helper in PowerShell 5.1
+  (`native/computer-helper-win/AkronUiaHelper.ps1`: UIA tree, `SendInput`, `PostMessage` to a window
+  for background posting, `GetLastInputInfo`) and a Linux AT-SPI helper (`native/computer-helper-linux/
+  akron_atspi.py`: AT-SPI tree, `generate_mouse_event`/`generate_keyboard_event`, no background posting)
+  speaking the same JSON-lines protocol; role maps to the AX names the snapshot builder knows; the IPC
+  picks the adapter by platform.
+- **Chat entry**: `/deepdive <task> [--fast|--deliberate|--drive|--web]` (and `/deepdive` alone opens the
+  panel) in `electron/commands.js` and `src/hooks/slashCommands.jsx`; `src/App.jsx` untouched.
+- **Nothing stored but the journal**: no frames, no audio, no page text (the journal holds command
+  shapes, ids, timings and verdicts).
+- Tests: `test/deepdive-phase4.test.js` (17) with fakes for the monitor, the watcher, the browser, the
+  realtime socket and the Windows/Linux clients; the Deepdive suites total 94 tests.
+
+### 12.2 Hand-test log (21 Dec 2026, 13:22–13:53 CET, this Mac)
+
+Setup as in §10: an isolated dev run (own `AUTOBOT_HOME`, own user-data dir, deleted afterwards), the
+planner on the Claude account a chat turn would use (through its CLI), Akron Tiny as the fast tier, the
+task given through the panel's IPC or the chat composer, one `screencapture -V` recording per round
+(kept outside the repo), the approval and grant cards pressed through a real `AXPress` on the real card,
+takeover events from an unmarked CGEvent poster (a hand on the keyboard). **The owner was using this Mac
+during the rounds** (typing, scrolling, moving the mouse): the "paused" entries below are Deepdive
+yielding to that real input, which is the takeover feature working, and they are subtracted as *paused*
+time in the table.
+
+| # | Time | Feature | What happened | Result |
+|---|---|---|---|---|
+| 0 | 13:22 | first run | The saved OpenAI-compatible provider answered 404: the chat path normalises its provider (trailing slash on the base URL) before a request and Deepdive did not → `…/v1chat/completions`. Fixed in `ipc-deepdive.js`. A second run with that small saved model pressed "Mode" twice and then said it could not read the element ids: on an "unchanged" turn the planner was told the view was unchanged while the history held only a one-line summary of it. Fixed: the last full view stays in the history. | fixed, rerun |
+| 1 | 13:30:26 | Balanced, Background | "compute 12 times 7" in Calculator. Grant card at +12 s, allowed. 2 turns; the second model call chained six presses (5–63 ms each, AX actions, pointer untouched); `done "12 × 7 = 84"`. 31.9 s end to end of which 16.4 s paused for the owner's own typing, scrolling and mouse. | pass |
+| 2 | 13:31:55 | Fast | "All Clear, then 45 plus 55". 2 turns, both on the fast tier (Tiny), seven presses in one chain, `100`. 19.1 s (2.4 s paused). | pass |
+| 3 | 13:33:22 | Deliberate | "All Clear, then 9 times 8". 3 turns, 5 presses, `72`. 35.7 s (13.9 s paused). | pass |
+| 4 | 13:36:06 | Esc×2 stop mid-chain + overlay | Long product; Esc Esc from the unmarked poster while the chain ran: the first Esc paused the run ("you typed") 50 ms after the fifth press, the second ended it 219 ms later (`Stopped (esc2)`); the two remaining presses never ran. Overlay DOM at that moment: 30 marks, the drawn cursor at the target. | pass |
+| 5 | 13:37:09 | judge → card → Cancel | "Press the Delete button once." Card "Deepdive asks · Delete or remove this?" at +7.1 s, Cancel pressed; ledger `press e11 → declined (floor-delete)`, nothing pressed. **Bug:** the model had chained `done "Pressed the Delete button once."` behind the press and the loop ran it, so the run reported success. Fixed: a command that did not run ends its chain and the planner re-plans from the result (test `#2` of hunt 59 updated for the new rule). | fixed |
+| 6 | 13:42:47 | steer: stop by words | "stop" through the steer path while the model was still thinking: the run ended 15 ms later (`Stopped (voice)`). The first attempt found that a fast-tier timeout failed the whole run; now it escalates to the main model. | pass (after fix) |
+| 6b | 13:44:27 | steer: hold, resume, note | "wait, hold on" 249 ms after the first press: paused 21 ms later ("you asked me to wait"), **between two commands of one chain**; held 5.1 s with no idle auto-resume; "ok, go on" resumed 27 ms later; 12 presses, `987654 × 321 = 317,036,934`. 28.0 s (5.1 s held). | pass |
+| 7 | 13:46:00 | listen while working | Panel: "Listen while working" on; the microphone opened without a prompt; a phrase from the speakers put the panel into "Understanding…" (speech detected, Whisper ran) but yielded no words — the window's echo cancellation removes the Mac's own speaker output, as found in §10 round 4; the run went on (13 presses, `335,129,720`, 23.6 s). The text path of the same steer function is round 6/6b. A human voice is the owner's round. | chain works, owner round pending |
+| 8 | 13:47:31 | web surface | "Open https://example.com and tell me the main heading." The run started on the web surface with no Browser pane: the first look opened the pane (5.7 s), grant card "Let Deepdive work in Akron Browser?", `goto` through the DOM in 1.8 s, the page's title read. The view listed only the page's one link, so the heading came from the title: the web view now carries the page's readable text (capped). 31.5 s. | pass; view improved |
+| 8c | 13:59:18 | web surface, page text | Same task after the fix: the view now carries `Page text: …` (1,033 characters for example.com, inside the untrusted fence); `goto` 1.1 s; answer "Example Domain". 50.3 s end to end of which 32.1 s paused for the owner's typing, mouse and scrolling. | pass |
+| 9 | 13:48:56 | `/deepdive` in the chat | `/deepdive --fast In Calculator, press All Clear, then compute 6 times 7…` typed into the composer, Enter: Fast run, 5 presses, `42`, 12.3 s end to end (first plan 4.2 s). | pass |
+| 10 | 13:52:48 | overlay guide | Read from the overlay's DOM right after the first press: one circle labelled `e12`, one arrow, the step card "1 / 6 · press e12 · button \"All Clear\"", the cursor moved; `3 + 4 = 7`. 22.9 s (1.8 s paused). | pass |
+
+Checks after the rounds: full suite `GITHUB_ACTIONS=true CI=true npm test` 5,910 tests, 5,852 pass, 6 fail — three `mobile/test` suites (esbuild cannot resolve the Capacitor packages, not installed in this worktree), two that need a built `dist/` (`cross-platform-audit`, `extbridge-review-voice`; green after `vite build`), and `slash-commands` (the new `/deepdive` case had to be listed as an Akron-only extra; fixed). Typecheck 1,734 files OK, brand seal OK, evals 70/70.
+
+Not run here: the Windows helper (no PowerShell on this Mac; the Windows 11 VM in Akron Desktop was not
+running and this session found no way to start it without the owner), the Linux helper beyond a smoke test
+on this Mac (`ping`/`front` answer; AT-SPI needs a Linux desktop), the realtime stream against a real
+server (no OpenAI or Gemini key here), a physical microphone round.
+
+### 12.3 Measured times (this Mac, Calculator, Claude account through its CLI as the main model, Akron Tiny as the fast tier)
+
+| Round | Speed | Turns | Actions | End to end | Paused (user input) | Working | Per action | Plan, main | Plan, fast | Look | Action | Settle |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | Balanced | 2 | 6 | 31.9 s | 16.4 s | 15.5 s | 2.6 s | 5.7 s | – | 60 ms | 21 ms | 73 ms |
+| 2 | Fast | 2 | 7 | 19.1 s | 2.4 s | 16.7 s | 2.4 s | – | 7.3 s | 24 ms | 14 ms | 108 ms |
+| 3 | Deliberate | 3 | 5 | 35.7 s | 13.9 s | 21.8 s | 4.4 s | 6.6 s | – | 29 ms | 18 ms | 152 ms |
+| 6b | Balanced | 3 | 12 | 28.0 s | 5.1 s | 22.7 s | 1.9 s | 4.1 s | 5.9 s | 30 ms | 15 ms | 117 ms |
+| 7 | Balanced | 3 | 13 | 23.5 s | 0 | 23.5 s | 1.8 s | 6.9 s | 6.9 s | 15 ms | 12 ms | 119 ms |
+| 9 | Fast (chat) | 2 | 5 | 12.3 s | 0 | 12.3 s | 2.5 s | – | 5.8 s | 17 ms | 13 ms | 109 ms |
+| 10 | Fast | 2 | 5 | 22.9 s | 1.8 s | 21.1 s | 4.2 s | – | 7.9 s | 20 ms | 18 ms | 110 ms |
+
+Reading: an AX action costs 5–60 ms and a settle about 0.1 s; a look 15–60 ms (cached tree, no screenshot).
+The model call is the whole cost: 4–12 s per turn whichever tier answers, because Akron Tiny's server
+round trip measured 5.8–12 s here (its design target is about a second) and the Claude CLI 4–7 s.
+`scripts/deepdive-bench.js [journal]` prints this table from any journal.
+
+Against Skydive's public numbers (§2: OSWorld-Verified tasks in about 2 minutes against about 11 for the
+earlier agent; "17×" and "26×" faster responses): Deepdive's actions and perception are in the same
+class (tens of milliseconds, several actions per model call), its end-to-end time is bounded by the
+model it is given. With a ~1 s fast tier the rounds above would run in 6–10 s working time; with the
+tiers measured here they run in 12–24 s.
+
+### 12.4 Gap table against Skydive (honest)
+
+| Capability | Skydive (public) | Deepdive now | Status |
+|---|---|---|---|
+| Native apps by accessibility + screen | yes | AX tree, marks, AX actions, per-process events | **matches** |
+| Web pages in the same agent | yes (its browser view) | Akron's Browser pane through the DOM, page text in the view, one plan across both | **matches** (own technique); other browsers not driven |
+| Works in the background while you use the Mac | yes | `CGEventPostToPid` + AX actions, pointer untouched; pauses on your input | **matches** |
+| Speed: several actions per model call, cached perception | yes | chains of up to 8, reused/unchanged views, change-gated frames | **matches** in mechanism |
+| Speed: model latency | OpenAI's own streaming computer-use model | the user's provider + Akron Tiny; 4–12 s per turn measured | **short**: not Akron's to fix without a purpose-trained fast model; a ~1 s fast provider closes most of it |
+| Live perception | screen stream to the model | SCK frames, change-gated, masked, memory-only; optional realtime stream (unit-tested) | **matches** in structure; realtime stream unverified against a server |
+| Talk while it works, barge-in | yes (realtime audio) | mic open while working, barge-in pause, on-device Whisper, hold/resume/stop by words, spoken replies | **matches** in capability; a realtime audio model is not used (STT round trip ~1 s) |
+| Takeover: mouse, keyboard, Esc×2 | yes | pause in 20–200 ms, Esc×2 stop in ~220 ms, mid-chain | **matches** |
+| Safety before each action | yes (details unpublished) | rules → fast probe → reasoning tier, cards for pay/send/delete, hash-chained ledger, per-app grants | **matches or better** (ledger, grants) |
+| Overlay: cursor, circles, arrows, step cards | yes | yes (content-protected: not on recordings) | **matches** |
+| Windows, Linux | Windows: announced; Linux: no | helpers written, protocol-conformance tests; Windows not executed here, Linux smoke only | **unverified** |
+| Stores nothing but a log | unknown | journal only; no frames, audio or page text | **matches or better** |
+| OCR for empty trees, hit-test by point | likely | not yet | **short** |
+
 ## 8. Decisions for the owner
 
 1. **Ship shape**: part of Akron Code behind a flag (recommended, §5.3) or a companion menu-bar app.

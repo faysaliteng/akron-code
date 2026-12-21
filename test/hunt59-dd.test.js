@@ -108,10 +108,12 @@ test('#2 open: paths, file URLs and schemes are refused and never reach openApp;
     gate, grants: createGrants({ file: path.join(tmp('dd59-2-'), 'g.json') }), confirm: async () => true, requestGrant: async (o) => { grantsAsked.push(o.app.name); return true; },
     openApp: async (n) => { opened.push(n); }, audit: (e) => h.ledger.push(e), sleep: async () => {}, pollMs: 1 });
   await lp.run({ task: 't' });
-  assert.deepStrictEqual(opened, ['Notes']);
-  assert.deepStrictEqual(grantsAsked, ['Notes']);
+  // Phase 4: a command that did not run ends its chain, so the `open "Notes"` queued behind the refused
+  // ones is not run either (the planner re-plans from the result).
+  assert.deepStrictEqual(opened, []);
+  assert.deepStrictEqual(grantsAsked, []);
   assert.ok(h.ledger.some((e) => e.decision === 'denied' && e.detail.rule === 'open-target'));
-  assert.ok(h.ledger.some((e) => e.action === 'open "Notes"' && e.decision === 'allowed'));
+  assert.ok(!h.ledger.some((e) => e.action === 'open "Notes"'), 'nothing behind a refused command runs');
   // The IPC adapter refuses a path too, whatever the loop does.
   const src = fs.readFileSync(path.join(ROOT, 'electron/ipc/ipc-deepdive.js'), 'utf8');
   assert.match(src, /if \(!gate\.isSafeAppTarget\(name\)\) throw/);

@@ -13,6 +13,7 @@
  */
 
 const APP = { name: 'Akron Browser', bundleId: 'akron.browser', pid: 0, kind: 'web' };
+const MAX_PAGE_TEXT = 1500;
 const CLICKABLE = new Set(['button', 'link', 'a', 'checkbox', 'radio', 'menuitem', 'tab', 'option', 'switch', 'img', 'summary', 'submit']);
 
 function kindOf(fp) {
@@ -42,6 +43,9 @@ function buildWebSnapshot(compact, { now = Date.now, maxElements = 150 } = {}) {
   }
   const byId = new Map(elements.map((e) => [e.id, e]));
   const url = String((compact && compact.url) || ''), title = String((compact && compact.title) || '');
+  // The page's readable text (headings, paragraphs), so a reading task is answered from the page and not from
+  // its controls alone. Capped; it sits inside the planner's untrusted screen fence like everything else.
+  const pageText = String((compact && (compact.text || compact.textSummary)) || '').replace(/\s+/g, ' ').trim().slice(0, MAX_PAGE_TEXT);
   const snapshot = {
     snap: 'web-' + Math.random().toString(36).slice(2, 8), at: now(), surface: 'web',
     app: { ...APP, url, title }, focusedWindow: title, windows: [{ n: 1, title, frame: { x: 0, y: 0, w: 0, h: 0 } }],
@@ -53,7 +57,7 @@ function buildWebSnapshot(compact, { now = Date.now, maxElements = 150 } = {}) {
     render() {
       const head = `Web page: ${JSON.stringify(title || '(untitled)')} ${url}`;
       const lines = elements.map((e) => `[${e.id}] ${e.kind}${e.label ? ' ' + JSON.stringify(e.label) : ''}${e.value ? ' val=' + JSON.stringify(e.value) : ''}${e.secure ? ' (password: never typed by Deepdive)' : ''}${typeof e.checked === 'boolean' ? (e.checked ? ' checked' : ' unchecked') : ''}${!e.enabled ? ' disabled' : ''}${e.href ? ' → ' + e.href.slice(0, 60) : ''}`);
-      return [head, ...lines].join('\n');
+      return [head, ...lines, ...(pageText ? [`Page text: ${pageText}`] : [])].join('\n');
     },
   };
   return snapshot;
@@ -79,7 +83,7 @@ function createWebSurface({ browser = null, now = Date.now, cwd = '' } = {}) {
   function hasPage() { try { return !!(b && b.hasGuest && b.hasGuest()); } catch (_) { return false; } }
   async function see({ maxItems = 150 } = {}) {
     if (!available()) throw Object.assign(new Error('The Browser pane is not available.'), { code: 'no_browser' });
-    const compact = await b.snapshotAx({ maxItems, somFallback: false });
+    const compact = await b.snapshotAx({ maxItems, somFallback: false, includeText: true }); // the page's readable text too (capped in buildWebSnapshot)
     if (!compact || compact.ok === false) throw Object.assign(new Error((compact && compact.error) || 'The page could not be read.'), { code: 'web_snapshot' });
     const snapshot = buildWebSnapshot(compact, { now });
     const diff = diffWeb(last, snapshot);

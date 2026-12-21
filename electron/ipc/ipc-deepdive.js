@@ -91,6 +91,8 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
   let monitor = null;
   let watcher = null;
   let webSurface = null;
+  /** The web surface (Akron's Browser pane through its DOM), shared by the loop and the `see` op. */
+  function theWebSurface() { if (!webSurface) webSurface = webDep !== undefined ? webDep : createWebSurface({}); return webSurface; }
   let judge = null;
   let liveSession = null;
   let speakReplies = false;
@@ -106,7 +108,11 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
   async function getProvider() {
     try {
       const rt = await require('../provider-hydrate').resolveRuntimeForTurn({});
-      return rt && rt.provider && require('../provider-hydrate').isUsableProviderNode(rt.provider) ? rt.provider : null;
+      if (!(rt && rt.provider && require('../provider-hydrate').isUsableProviderNode(rt.provider))) return null;
+      // Hunt 61: the chat path normalises its provider before the request (trailing slash on the base URL, model and
+      // temperature defaults); a saved base URL without the slash made Deepdive's request `…/v1chat/completions` (404).
+      const llm = require('../llm');
+      return typeof llm.normalizeProvider === 'function' ? { ...rt.provider, ...llm.normalizeProvider(rt.provider) } : rt.provider;
     } catch (_) { return null; }
   }
   function theCapture() {
@@ -137,7 +143,7 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
     // pane), the two-tier judge behind the gate (Tiny for the fast tier, the main model for the reasoning tier).
     watcher = watcherDep !== undefined ? watcherDep : (native && typeof native.watchStart === 'function' ? createWatcher({ native }) : null);
     monitor = monitorDep !== undefined ? monitorDep : (platform === 'darwin' ? createMonitor({ binPath: native && native.monitorBin ? native.monitorBin() : null }) : null);
-    webSurface = webDep !== undefined ? webDep : createWebSurface({});
+    webSurface = theWebSurface();
     const mdl = model || createModel({ getProvider, tiny: tiny === undefined ? null : tiny });
     const tn = tiny !== undefined ? tiny : (() => { try { return require('../akron-tiny'); } catch (_) { return null; } })();
     judge = judgeDep !== undefined ? judgeDep : createJudge({
@@ -253,7 +259,8 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
       if (op === 'see') {
         if (busy()) return { ok: false, code: 'busy', error: 'Deepdive is running. Stop it first.' };
         if (!(await grant('computer_ax_find', p))) return { ok: false, code: 'denied', error: 'Deepdive needs Computer Use access. You did not allow it.' };
-        const r = await engine().see(p);
+        // `surface: 'web'`: the page in Akron's Browser pane through its DOM (no accessibility read of the front app).
+        const r = p.surface === 'web' ? await theWebSurface().see() : await engine().see(p);
         const s = r.snapshot;
         if (p.marks !== false && theHud && theHud.showMarks) theHud.showMarks({ marks: r.marks, label: 'Deepdive view' }).catch(() => {});
         return { ok: true, snap: s.snap, app: s.app, focusedWindow: s.focusedWindow, windows: s.windows, text: r.text, marks: r.marks, stats: s.stats,

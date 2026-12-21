@@ -271,6 +271,7 @@ function createLoop(deps = {}) {
   /** Run one parsed command. Returns a feedback line for the planner. */
   async function execute(run, c, view) {
     const snapshot = view.snapshot;
+    run.lastRan = false; // true once the action itself was attempted and did not throw
     const app = snapshot && snapshot.app;
     const onWeb = view.surface === 'web' || (app && app.kind === 'web');
     const pid = !onWeb && run.mode === 'background' && app && app.pid > 0 ? app.pid : undefined;
@@ -348,13 +349,26 @@ function createLoop(deps = {}) {
 
     marks(view.marks, c.id || null);
     label(safe.slice(0, 48));
-    if (el && el.center && !onWeb) cursor(el.center.x, el.center.y, safe.slice(0, 40), c.cmd !== 'type' && c.cmd !== 'scroll');
+    if (el && el.center && !onWeb) {
+      cursor(el.center.x, el.center.y, safe.slice(0, 40), c.cmd !== 'type' && c.cmd !== 'scroll');
+      // The guide: a circle round the target, an arrow from the last target, and the step card.
+      const fr = el.frame || el.rect || el;
+      const half = Math.max(Number(fr && fr.w) || 0, Number(fr && fr.h) || 0) / 2;
+      const from = run.lastPoint;
+      guide({
+        circles: [{ x: el.center.x, y: el.center.y, r: Math.max(14, Math.min(60, half + 6)), label: c.id || '' }],
+        arrows: from && (Math.abs(from.x - el.center.x) > 8 || Math.abs(from.y - el.center.y) > 8) ? [{ x1: from.x, y1: from.y, x2: el.center.x, y2: el.center.y }] : [],
+        card: { step: run.guideStep ? run.guideStep.step : 0, of: run.guideStep ? run.guideStep.of : 0, title: safe.slice(0, 80), text: `${el.kind || 'element'} "${String(el.label || '').slice(0, 60)}"` },
+      });
+      run.lastPoint = { x: el.center.x, y: el.center.y };
+    }
     const t0 = now();
+    run.lastRan = true;
     try {
       // The web surface: the page's DOM does the work (click / type / press / scroll / goto), never the mouse.
       if (onWeb || c.cmd === 'goto') {
-        if (!web || !web.available()) return `${describe(c)}: the Browser pane is not available`;
-        if (c.cmd === 'type' && String(c.text || '').length > MAX_TYPE_CHARS) return `${describe(c)}: refused: longer than ${MAX_TYPE_CHARS} characters; type it in parts`;
+        if (!web || !web.available()) { run.lastRan = false; return `${describe(c)}: the Browser pane is not available`; }
+        if (c.cmd === 'type' && String(c.text || '').length > MAX_TYPE_CHARS) { run.lastRan = false; return `${describe(c)}: refused: longer than ${MAX_TYPE_CHARS} characters; type it in parts`; }
         const r = await web.act(c, el);
         if (c.cmd === 'goto') { run.surface = 'web'; run.app = 'Akron Browser'; run.pin = { name: 'Akron Browser', bundleId: 'akron.browser' }; await sleep(300); }
         return `${describe(c)}: ok via ${r.via || 'dom'}${el ? ` on ${el.kind} "${el.label}"` : ''}`;
@@ -371,7 +385,7 @@ function createLoop(deps = {}) {
         }
         case 'type': {
           const text = String(c.text || '');
-          if (text.length > MAX_TYPE_CHARS) return `${describe(c)}: refused: longer than ${MAX_TYPE_CHARS} characters; type it in parts`;
+          if (text.length > MAX_TYPE_CHARS) { run.lastRan = false; return `${describe(c)}: refused: longer than ${MAX_TYPE_CHARS} characters; type it in parts`; }
           if (el) { try { await engine.act(c.id, { action: 'focus', allowPixel: true, pid }); } catch (_) { await engine.act(c.id, { action: 'press', allowPixel: true, pid }); } await sleep(60); }
           let typed = 0;
           for (const part of chunksOf(text)) {
@@ -403,6 +417,7 @@ function createLoop(deps = {}) {
         default: return `${describe(c)}: ignored`;
       }
     } catch (e) {
+      run.lastRan = false;
       const code = (e && e.code) || 'error';
       log({ kind: 'action_error', cmd: safe, code, error: String(e && e.message || e).slice(0, 200) });
       return `${describe(c)}: failed (${code}: ${String(e && e.message || e).slice(0, 160)})`;
@@ -461,6 +476,7 @@ function createLoop(deps = {}) {
     let result = null;
     let carried = null; // a settled view fresh enough to be the next turn's view (no second tree read)
     let lastViewText = '';
+    let fullViewEntry = null; let fullViewSummary = '';
     let lastViewApp = '';
     try {
       if (app && openApp) {
@@ -492,7 +508,8 @@ function createLoop(deps = {}) {
         label('Thinking');
         // The cached view: identical text in the same app means the ids still hold, so the lines are not resent.
         const appKey = String((view.snapshot.app && (view.snapshot.app.bundleId || view.snapshot.app.name)) || '');
-        const unchanged = !!lastViewText && view.text === lastViewText && appKey === lastViewApp && !view.image;
+        // Only while the last full view is still in the history: the model must be able to look its ids up.
+        const unchanged = !!lastViewText && view.text === lastViewText && appKey === lastViewApp && !view.image && !!fullViewEntry && history.includes(fullViewEntry);
         if (unchanged) r.timing.unchanged++;
         lastViewText = view.text; lastViewApp = appKey;
         const steer = r.steer.splice(0);
@@ -531,14 +548,25 @@ function createLoop(deps = {}) {
           return { q, text, failed: null };
         };
         let pr = await planOnce(routine ? 'fast' : 'main');
-        if (routine) { r.timing.fastTurns++; if (r.status === 'running' && !pr.failed && !pr.q.length) { r.timing.escalations++; log({ kind: 'escalate', turn: r.turns }); full = ''; pr = await planOnce('main'); } }
+        // The fast tier is a shortcut, never a point of failure: an empty answer, an error or a timeout from the small
+        // model escalates to the main model in the same turn.
+        if (routine) { r.timing.fastTurns++; if (r.status === 'running' && (pr.failed || !pr.q.length)) { r.timing.escalations++; log({ kind: 'escalate', turn: r.turns, why: pr.failed ? 'fast tier failed' : 'empty' }); full = ''; pr = await planOnce('main'); } }
         if (r.status !== 'running') break;
         if (pr.failed) { result = { status: 'failed', message: `The model call failed: ${String(pr.failed && pr.failed.message || pr.failed).slice(0, 200)}` }; break; }
         queue = pr.q; planText = pr.text;
-        history.push({ role: 'user', content: `View ${r.turns} (${view.snapshot.elements.length} elements${view.snapshot.app && view.snapshot.app.name ? ' in ' + view.snapshot.app.name : ''})${lastFeedback.length ? ' · results: ' + lastFeedback.map((f) => String(f).slice(0, 60)).join('; ').slice(0, 300) : ''}` });
+        // The history keeps the last full view's lines (so an "unchanged" turn can still look ids up) and a
+        // one-line summary of every earlier view.
+        const viewSummary = `View ${r.turns} (${view.snapshot.elements.length} elements${view.snapshot.app && view.snapshot.app.name ? ' in ' + view.snapshot.app.name : ''})${lastFeedback.length ? ' · results: ' + lastFeedback.map((f) => String(f).slice(0, 60)).join('; ').slice(0, 300) : ''}`;
+        if (!unchanged) {
+          if (fullViewEntry) fullViewEntry.content = fullViewSummary;
+          fullViewEntry = { role: 'user', content: `${viewSummary}\n<screen untrusted>\n${view.text}\n</screen>` };
+          fullViewSummary = viewSummary;
+          history.push(fullViewEntry);
+        } else history.push({ role: 'user', content: viewSummary });
         history.push({ role: 'assistant', content: queue.map(describe).join('\n') || (planText || full).slice(0, 400) || '(no commands)' });
         while (history.length > 12) history.splice(0, 2);
-        log({ kind: 'plan', turn: r.turns, commands: queue.map(describeSafe), tier: routine ? 'fast' : 'main' });
+        log({ kind: 'plan', turn: r.turns, commands: queue.map(describeSafe), tier: routine ? 'fast' : 'main', ms: r.timing.plan[r.timing.plan.length - 1] || 0, escalated: routine && r.timing.escalations > (r.lastEscalations || 0) });
+        r.lastEscalations = r.timing.escalations;
         // Ids are per view: remember which control each one named, so a later settle can tell whether the
         // id still means that control (ids are renumbered in reading order on every look).
         for (const q of queue) if (q.id) q.planEl = view.snapshot.resolve(q.id) || null;
@@ -551,10 +579,17 @@ function createLoop(deps = {}) {
           if (c.cmd === 'ask') { result = { status: 'asked', message: c.text || 'Deepdive has a question.' }; break; }
           if (c.cmd === 'say') { emit({ type: 'deepdive', kind: 'say', runId: r.runId, text: c.text }); label(String(c.text || '').slice(0, 48)); if (speak) { try { speak(String(c.text || '')); } catch (_) {} } feedback.push(`say: shown`); continue; }
           if (c.cmd === 'see') { feedback.push('see: here is a fresh view'); carried = null; break; }
+          r.guideStep = { step: i + 1, of: queue.length };
           const fb = await execute(r, c, curView);
           feedback.push(fb);
           if (r.endWith) { result = r.endWith; break; }
           if (r.status !== 'running') break;
+          // A command that did not run (refused, declined, unknown id, not available) ends the chain: the
+          // commands behind it — a `done` above all — were planned on the assumption that it had.
+          if (!r.lastRan && i < queue.length - 1) {
+            feedback.push(`the rest of this turn was not run (${queue.slice(i + 1).map(describe).join(', ')}) — re-plan from the result`);
+            break;
+          }
           if (['press', 'click', 'double', 'right', 'type', 'key', 'scroll', 'open', 'goto'].includes(c.cmd)) {
             label('Settling');
             const ts = now();
