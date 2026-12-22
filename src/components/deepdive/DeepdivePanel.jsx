@@ -3,7 +3,7 @@ import { useVoiceDictation } from '../../voice';
 import { useDeepdiveListen } from '../../hooks/useDeepdiveListen';
 
 /**
- * Deepdive: Akron's own computer-use agent (macOS and Windows). Lives in Settings → Features under
+ * Deepdive: Akron's own computer-use agent (macOS and Windows). Lives in Settings → Permissions & Privacy under
  * the Deepdive toggle, and is the owner's hands-on console: a task (typed or spoken through
  * Akron's voice path), background or drive mode, Run / Stop / Resume, the live event log,
  * per-app grants and the audit trail. Deepdive has one way of working: it streams the screen to a

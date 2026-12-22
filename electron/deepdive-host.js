@@ -138,7 +138,7 @@ function realtimeFor({ settings = {}, keychain = keychainKey, WebSocketImpl = nu
 function withKeyHint(end, has = {}) {
   if (!end || end.status !== 'failed' || !/\bcredits?\b|\bquota\b|\bbilling\b/i.test(String(end.message || ''))) return end;
   const other = /gemini|google/i.test(`${end.backend || ''} ${end.message}`) ? (has.openai ? 'OpenAI' : '') : (has.gemini ? 'Gemini' : '');
-  return other ? { ...end, message: `${end.message} You also have a ${other} key: choose ${other} as the live model in Settings → Features → Deepdive.` } : end;
+  return other ? { ...end, message: `${end.message} You also have a ${other} key: choose ${other} as the live model in Settings → Permissions & Privacy → Deepdive.` } : end;
 }
 /** The one-line explanation when no realtime key exists (the panel and the CLI show it). */
 const NO_LIVE_HINT = process.platform === 'darwin'

@@ -297,6 +297,17 @@ Akron can work any app on your Mac: it looks at the screen, clicks, types and ch
 
 Each click is a step with a look at the screen, so computer use is slow and costs more than an API or a command for the same job. Use it for apps that have no other way in.
 
+### Deepdive: a live agent for the whole computer
+
+Deepdive is Akron's own computer agent, on macOS and Windows. It sees your whole screen live and works in any app or browser with the real mouse and keyboard. One job can go from a browser to a document to a calculator.
+
+- **What it needs:** an OpenAI or a Gemini key (Settings → Models & Accounts). It is on by default and does nothing without a key. The pictures of your screen go to that company while a job runs, and only then. With both keys, choose the **Live model** in the Deepdive panel.
+- **Start it from a chat:** "Use my computer to open Notes and write a shopping list with milk and eggs." The chat hands the job over and gets the result back; Stop in the chat stops it. You can also type `/deepdive` and the job, or use the panel in Settings → Permissions & Privacy.
+- **Your task is the permission.** It does not ask at every step. It waits three seconds before it sends, deletes or signs in, and asks before a payment you did not ask for. It never types into password fields.
+- **You stay in charge.** A small sign at the top of the screen shows that it is working, and its own wave pointer shows every click. Move the mouse or type and it pauses; press Escape twice and it stops.
+- **On a Mac,** allow Akron Code under System Settings → Privacy & Security → Accessibility and Screen Recording. **On Windows,** a program that runs as administrator does not take clicks from Akron.
+- Windows support is new: it was tested on Windows Server 2022 and 2025. Watch the first jobs, and stay at the screen when something matters.
+
 ## 19. Mission Control
 
 **The Workspace menu** (top of the sidebar) shows two entries: the ones you open most, with recent use counting more, plus the one that is open now. **More** shows the rest (Automations, Customizations, Search, Mission, Projects, Teammates, Artifacts, Images & Video, Guide & Tutorial) and closes after you choose one. Hover an entry and click its pin to keep it in the short menu; click the pin again to let it move. A new install starts with Projects and Customizations. Search is also the magnifier at the very top (⌘⇧F).

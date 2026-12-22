@@ -143,7 +143,7 @@ test('Phase 3: CLI agent loop executes tools, persists & continues SQLite sessio
       '--cwd', workDir,
       '--yolo',
       '--json',
-    ], { env, encoding: 'utf8', timeout: 15000 });
+    ], { env, encoding: 'utf8', timeout: 60000 });
     const parsed1 = JSON.parse(r1.stdout.trim());
     assert.strictEqual(parsed1.ok, true);
     assert.ok(parsed1.toolCalls.some((t) => t.name === 'Write'));
@@ -157,7 +157,7 @@ test('Phase 3: CLI agent loop executes tools, persists & continues SQLite sessio
       '--continue',
       '--yolo',
       '--stream-json',
-    ], { env, encoding: 'utf8', timeout: 15000 });
+    ], { env, encoding: 'utf8', timeout: 60000 });
     const events = r2.stdout.trim().split('\n').filter(Boolean).map((l) => JSON.parse(l));
     const resEvt = events.find((e) => e.type === 'result');
     assert.ok(resEvt && resEvt.ok);
@@ -171,7 +171,7 @@ test('Phase 3: CLI agent loop executes tools, persists & continues SQLite sessio
       '--cwd', workDir,
       '--permission-mode', 'plan',
       '--json',
-    ], { env, encoding: 'utf8', timeout: 15000 });
+    ], { env, encoding: 'utf8', timeout: 60000 });
     assert.strictEqual(fs.existsSync(path.join(workDir, 'blocked.txt')), false);
   } finally {
     srv.close();

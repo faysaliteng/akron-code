@@ -223,7 +223,7 @@ const SKILL_PROMPTS = {
     body: [
       'Drive the user\'s Chrome browser to accomplish the task.',
       '',
-      'Chrome control must be enabled: Settings → Features → Chrome control (CDP), pointed at a Chrome started with `--remote-debugging-port=9222`.',
+      'Chrome control must be enabled: Settings → Permissions & Privacy → Chrome control (CDP), pointed at a Chrome started with `--remote-debugging-port=9222`.',
       'Available operations: list tabs, open a tab, navigate, read page text/DOM, click an element, type into a field, capture a screenshot, and read console logs.',
       'Work step by step: observe the page, act, then re-observe to confirm the effect. Never submit a form or complete a purchase without confirming with the user first.',
       '',

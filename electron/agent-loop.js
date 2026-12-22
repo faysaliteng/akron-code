@@ -493,7 +493,7 @@ async function runAgentInner(opts) {
     // Settings → Permissions & Security → "Chrome control (CDP)" off: the
     // external-Chrome tools are not offered (the in-app browser_* tools stay).
     if (name.startsWith('mcp__chrome__') && chromeControlOff()) return false;
-    // Deepdive: only while it is switched on (Settings → Features) and can run on this computer.
+    // Deepdive: only while it is switched on (Settings → Permissions & Privacy) and can run on this computer.
     if (name === 'mcp__computer__deepdive' && !require('./deepdive-tool').offered()) return false;
     // Delegation depth guard: a sub-agent at the limit does the work itself.
     if ((name === 'Task' || name === 'Agent' || name === 'Swarm') && depth >= MAX_AGENT_DEPTH) return false;

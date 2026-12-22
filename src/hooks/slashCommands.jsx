@@ -566,13 +566,13 @@ export async function runSlashCommandImpl(raw, opts = {}, ctx = {}) {
     }
     case 'deepdive': {
       // Deepdive from the chat: `/deepdive <task>` starts a run (real mouse and keyboard; --background keeps the pointer yours);
-      // `/deepdive` alone, or with Deepdive switched off, opens its panel in Settings → Features.
+      // `/deepdive` alone, or with Deepdive switched off, opens its panel in Settings → Permissions & Privacy.
       const dd = window.autobot && window.autobot.deepdive;
       const words = argText.split(/\s+/).filter(Boolean);
       const flags = new Set(words.filter((w) => /^--/.test(w)).map((w) => w.slice(2).toLowerCase()));
       const taskText = words.filter((w) => !/^--/.test(w)).join(' ').trim();
       if (!dd || !(features && features.deepdive) || !taskText) {
-        if (dd && !(features && features.deepdive)) note('Deepdive is switched off. Turn it on under Settings → Features → Deepdive, then try `/deepdive <task>`.');
+        if (dd && !(features && features.deepdive)) note('Deepdive is switched off. Turn it on under Settings → Permissions & Privacy → Deepdive, then try `/deepdive <task>`.');
         else if (!taskText) note('Tell Deepdive what to do: `/deepdive open Calculator and compute 12 times 7` (add `--background` to keep the pointer yours).');
         openSettingsAt('security');
         break;
@@ -580,7 +580,7 @@ export async function runSlashCommandImpl(raw, opts = {}, ctx = {}) {
       const mode = flags.has('background') ? 'background' : 'drive';
       try {
         const r = await dd('run', { task: taskText, mode });
-        if (r && r.ok) note(`**Deepdive** started (${mode}): ${taskText}\n\nIt pauses when you move the mouse or type, and stops on Escape twice. Progress and the audit trail are in Settings → Features → Deepdive.`);
+        if (r && r.ok) note(`**Deepdive** started (${mode}): ${taskText}\n\nIt pauses when you move the mouse or type, and stops on Escape twice. Progress and the audit trail are in Settings → Permissions & Privacy → Deepdive.`);
         else note('⚠️ Deepdive could not start: ' + ((r && r.error) || 'unknown error'));
       } catch (e) { note('⚠️ Deepdive could not start: ' + (e && e.message || e)); }
       break;
@@ -842,7 +842,7 @@ export async function runSlashCommandImpl(raw, opts = {}, ctx = {}) {
       const r = await window.autobot.setFeatures(next);
       if (r && r.declined) { note('Nothing was changed.'); break; }
       setFeatures(next);
-      note('Remote control is now **' + (on ? 'ON' : 'OFF') + '** (Settings → Features). Akron Code has no cloud workspace, so remote sessions run against this machine.');
+      note('Remote control is now **' + (on ? 'ON' : 'OFF') + '** (Settings → Capabilities & Tools). Akron Code has no cloud workspace, so remote sessions run against this machine.');
       break;
     }
     case 'setup-bedrock': {

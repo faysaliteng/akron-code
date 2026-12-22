@@ -232,7 +232,7 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
     ready: canRun,
     start: async ({ task, app, words, maxMs, signal }) => {
       try {
-        if (!flagOn()) return { ok: false, code: 'off', error: 'Deepdive is switched off (Settings → Features → Deepdive).' };
+        if (!flagOn()) return { ok: false, code: 'off', error: 'Deepdive is switched off (Settings → Permissions & Privacy → Deepdive).' };
         if (signal && signal.aborted) return { ok: false, code: 'stopped', error: 'Stopped.' };
         const r = await startRun({ task, app, words, maxMs, granted: true });
         if (!r.ok) return r;
@@ -261,7 +261,7 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
         const wound = !flagOn() && windDown('switched off');
         return agent ? { ok: true, stopped: wound || agent.stop(p.reason || 'user'), ...agent.status() } : { ok: true, stopped: false, running: false };
       }
-      if (!flagOn()) { windDown('switched off'); return { ok: false, code: 'off', error: 'Deepdive is switched off (Settings → Features → Deepdive).' }; }
+      if (!flagOn()) { windDown('switched off'); return { ok: false, code: 'off', error: 'Deepdive is switched off (Settings → Permissions & Privacy → Deepdive).' }; }
       if (op === 'voice') {
         if (p.action === 'ptt-on') return { ok: true, ...voice.enablePtt(p.accelerator) };
         if (p.action === 'ptt-off') { voice.disablePtt(); return { ok: true, ...voice.status() }; }

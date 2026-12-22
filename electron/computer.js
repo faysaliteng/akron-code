@@ -32,7 +32,7 @@ let lastCaptureMeta = null;
 function setEnabled(v) { enabled = !!v; return enabled; }
 function isEnabled() { return enabled; }
 function gate() {
-  if (!enabled) throw new Error('Computer control is disabled. Enable it in Settings → Features.');
+  if (!enabled) throw new Error('Computer control is disabled. Enable it in Settings → Permissions & Privacy.');
   hud.assertNotStopped();
 }
 hud.onStop(() => { try { releaseLock(); } catch (_) {} });

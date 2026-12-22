@@ -441,7 +441,7 @@ module.exports = function buildBrowserAndCuExecutors({ truncate }) {
   async computer_record({ seconds, x, y, w, h }) {
     // The recorder existed but nothing could reach it: the teach & watch/record
     // toggle only flipped a grant. This is the tool that toggle switches on.
-    if (!computer.isEnabled()) throw new Error('Computer control is disabled. Enable it in Settings → Features.');
+    if (!computer.isEnabled()) throw new Error('Computer control is disabled. Enable it in Settings → Permissions & Privacy.');
     computer.hud.assertNotStopped();
     if (!require('../store').getFeatures().computerUseTeach) {
       throw new Error('Screen recording is off. Turn on Settings › Permissions & Privacy › "Computer Use — teach & watch/record", then retry.');
