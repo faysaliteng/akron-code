@@ -109,6 +109,7 @@ function createLiveLoop(deps = {}) {
   } = deps;
   for (const k of ['native', 'watcher', 'gate', 'grants', 'confirm']) if (!deps[k]) throw new Error(`createLiveLoop needs ${k}`);
   const label = (t) => { try { hud.label && hud.label(t); } catch (_) {} };
+  const pulse = () => { try { hud.pulse && hud.pulse(); } catch (_) {} };
   const cursor = (x, y, text, ripple, ms) => { try { hud.cursor && hud.cursor({ x, y, label: text, ripple, ms }); } catch (_) {} };
   const log = (e) => { try { journal && journal.append({ at: now(), ...e }); } catch (_) {} };
   const auditSoft = (e) => { try { audit(e); } catch (_) {} };
@@ -485,6 +486,7 @@ function createLiveLoop(deps = {}) {
       // Input: the point, the element under it (evidence), judge, grant, audit, act.
       const aims = ['click', 'drag', 'scroll'].includes(call.name);
       const pt = aims ? toPoint(a.x, a.y, fr.meta) : null; const to = call.name === 'drag' ? toPoint(a.x2, a.y2, fr.meta) : null;
+      if (pt && !call.chained && !r.paused) cursor(pt.x, pt.y, '', false); // on its way while the step is checked
       if ((aims && !pt) || (call.name === 'drag' && !to)) return finish({ ok: false, reason: 'that point is outside the picture' });
       // Aim twice: a click on the whole picture only chooses where to look closer; the click in the enlarged part runs.
       if (call.name === 'click' && r.session.closer && !fr.closer) {
@@ -600,11 +602,12 @@ function createLiveLoop(deps = {}) {
           for (const part of chunksOf(text)) {
             const why = !stillGood() ? 'stopped' : r.paused ? 'the user took over' : typed && !(await keepFront(appInfo)) ? 'another app came to the front' : '';
             if (why) return finish({ ok: false, typed, reason: `${why} after ${typed} characters` });
+            pulse();
             await native.type({ text: part, pid, keyDelayMs: text.length > 80 && !gate.isTerminal(appInfo) ? Math.min(keyDelayMs, longTextDelayMs) : keyDelayMs });
             typed += part.length;
           }
           return finish({ ok: true, typed }); }
-        if (call.name === 'key') { await native.key({ combo: cmd.combo, pid }); return finish({ ok: true }); }
+        if (call.name === 'key') { pulse(); await native.key({ combo: cmd.combo, pid }); return finish({ ok: true }); }
         if (call.name === 'scroll') { if (native.move) { try { await native.move(pt); } catch (_) {} } const n = cmd.amount; await native.scroll({ dx: cmd.direction === 'left' ? -n : cmd.direction === 'right' ? n : 0, dy: cmd.direction === 'up' ? n : cmd.direction === 'down' ? -n : 0, pid }); return finish({ ok: true, under }); }
         return finish({ ok: false, reason: `unknown command ${call.name}` });
       } catch (e) {
@@ -636,6 +639,9 @@ function createLiveLoop(deps = {}) {
         if (!stillGood() || r.endWith) return res;
         if (res.ok === false) return { ...res, ...until(k, res.reason || 'refused') };
         if (action === 'open') opened = true;
+        // The pointer is on its way to the next point while that step is being checked.
+        const next = !opened && list[k + 1]; const there = next && ['click', 'drag', 'scroll'].includes(next.action) ? toPoint(next.x, next.y, base ? base.meta : frameMeta) : null;
+        if (there) cursor(there.x, there.y, '', false);
         if (k + 1 < list.length) { await sleep(30); id = ++r.seq; r.frames.set(id, { asOf: now(), meta: base ? base.meta : frameMeta }); }
       }
       if (expect && !r.paused && r.lastUserInputAt === began) return execute({ id: call.id, name: 'done', at: call.at, chained: true, args: { text: expect, expect } });

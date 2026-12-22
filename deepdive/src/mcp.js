@@ -64,8 +64,8 @@ function createDeepdiveTools({ createAgent, confirm = askWithDialog, badge = cre
     journal: { file: '', append() {}, tail: () => [], expire() {} }, // nothing on disk
     keyDelayMs: 20, approvals,
     // The sign on the user's screen for as long as a job runs, with what it is waiting for.
-    hud: { label: (t) => { badge.show(/approval/i.test(t) ? 'Waiting for your approval' : /^About to /.test(t) ? t.slice(0, 60) : BADGE_NOTE); if (badge.pointer) badge.pointer(); }, cursor: (c) => (c.ripple === false && badge.move ? badge.move(c.x, c.y, c.ms) : badge.click(c.x, c.y)), clear: () => (endedWell && badge.done ? badge.done() : badge.hide()), pid: () => badge.pid() },
-    emit: (e) => { if (e.kind === 'ended') endedWell = e.status === 'done'; else if (e.kind === 'paused') { badge.show('Paused while you use the mouse or keyboard'); badge.click(); } else if (e.kind === 'resumed') { badge.show(BADGE_NOTE); if (badge.pointer) badge.pointer(); } },
+    hud: { label: (t) => { badge.show(/approval/i.test(t) ? 'Waiting for your approval' : /^About to /.test(t) ? t.slice(0, 60) : BADGE_NOTE); if (badge.pointer) badge.pointer(); }, cursor: (c) => (c.ripple === false && badge.move ? badge.move(c.x, c.y, c.ms) : badge.click(c.x, c.y)), pulse: () => { if (badge.pulse) badge.pulse(); }, clear: () => (endedWell && badge.done ? badge.done() : badge.hide()), pid: () => badge.pid() },
+    emit: (e) => { if (e.kind === 'ended') endedWell = e.status === 'done'; else if (e.kind === 'paused') { badge.show('Paused while you use the mouse or keyboard'); if (badge.dim) badge.dim(); else badge.click(); } else if (e.kind === 'resumed') { badge.show(BADGE_NOTE); if (badge.pointer) badge.pointer(); } },
     excludeBundle: TERMINAL_HOST.test(hostBundle) ? '' : hostBundle, ...agentOptions,
   }));
   const say = (text, isError = false, frame = null) => ({ content: [{ type: 'text', text }, ...(frame && frame.jpeg ? [{ type: 'image', data: frame.jpeg, mimeType: 'image/jpeg' }] : [])], ...(isError ? { isError: true } : {}) });

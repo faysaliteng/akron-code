@@ -20,7 +20,7 @@ function setup({ approvals = 'ask', confirm = async () => true, stepMs = 3000, i
     frame: async (o) => { s.frames = (s.frames || 0) + 1; watcher.last = o; return { ok: true, jpeg: 'QUJD', width: 200, height: 100, scale: 0.5, pointsWidth: 400, pointsHeight: 200, originX, frameId: id }; } };
   const engine = { see: async ({ app } = {}) => { const a = app ? APPS[app] : front; if (!a) throw new Error('not running'); return { text: s.shown, snapshot: { snap: 's', app: a, windowFrame: { x: 100, y: 50, w: 400, h: 200 }, focus, elements: [] } }; }, last: () => null };
   const monitor = { start() {}, stop() {}, on: (f) => { userInput = f; return () => {}; } };
-  const signs = []; const badge = { pointer: () => { s.rested = (s.rested || 0) + 1; }, move: (x, y) => { s.moved = [x, y]; }, show: (t) => { if (signs[signs.length - 1] !== t) signs.push(t); }, hide: () => { if (signs[signs.length - 1] !== 'off') signs.push('off'); }, click: (x, y) => { if (x !== undefined) s.halo = [x, y]; else s.halo = null; }, pid: async () => 777 };
+  const signs = []; const badge = { pointer: () => { s.rested = (s.rested || 0) + 1; }, move: (x, y) => { s.moved = [x, y]; if (s.seen) s.seen.push(['move', x, y]); }, pulse: () => { if (s.seen) s.seen.push(['pulse']); }, show: (t) => { if (signs[signs.length - 1] !== t) signs.push(t); }, hide: () => { if (signs[signs.length - 1] !== 'off') signs.push('off'); }, dim: () => { s.dimmed = true; }, click: (x, y) => { if (s.seen) s.seen.push(['click', x, y]); if (x !== undefined) s.halo = [x, y]; else s.halo = null; }, pid: async () => 777 };
   const tools = createDeepdiveTools({ createAgent: dd.createAgent, badge, stepMs, idleMs, hostBundle: 'com.example.host', approvals, confirm: async (c) => { cards.push(c.lines.join(' | ')); return confirm(c); },
     agentOptions: { platform: 'darwin', native, watcher, engine, monitor, openApp: async (n) => { front = APPS[n] || front; }, openTerminal: async () => { front = APPS.Terminal; } } });
   return Object.assign(s, { tools, did, cards, started, watcher, signs, input: (e) => userInput(e), move: () => { originX += 50; } });
@@ -151,7 +151,7 @@ test('mcp: a sign is on the screen for as long as a job runs, says what it waits
   const n = setup(); await n.tools.call('deepdive_start', { task: 'x' });
   assert.strictEqual(n.started[0].excludePid, 777, 'the whole screen without the sign');
   n.input({ type: 'input', kind: 'key', at: Date.now() });
-  assert.strictEqual(n.signs[n.signs.length - 1], 'Paused while you use the mouse or keyboard');
+  assert.strictEqual(n.signs[n.signs.length - 1], 'Paused while you use the mouse or keyboard'); assert.ok(n.dimmed, 'the pointer turns pale');
   await n.tools.call('deepdive_stop'); assert.strictEqual(n.signs[n.signs.length - 1], 'off'); await n.tools.close();
   await s.tools.call('deepdive_step', { action: 'type', text: 'ls' });
   await s.tools.call('deepdive_finish', { result: 'typed' }); assert.strictEqual(s.signs[s.signs.length - 1], 'off'); await s.tools.close();
@@ -251,4 +251,11 @@ test('mcp: a click on something a step before has just opened is done when it ca
     const r = await s.tools.call('deepdive_steps', { steps: [{ action: 'click', x: 10, y: 10, target: 'Insert' }, { action: 'click', x: 10, y: 80, target }] });
     assert.strictEqual(s.did.length, done ? 2 : 1, text(r)); assert.strictEqual(!!r.isError, !done); await s.tools.close();
   }
+});
+
+test('mcp: the pointer sets out for the next point of a group before that step, and pulses while typing', async () => {
+  const s = setup({ approvals: 'task' }); await s.tools.call('deepdive_start', { task: 'x', app: 'Calculator' }); s.seen = [];
+  await s.tools.call('deepdive_steps', { steps: [{ action: 'click', x: 10, y: 10, target: 'a' }, { action: 'click', x: 40, y: 10, target: 'b' }, { action: 'type', text: 'hello' }] });
+  assert.deepStrictEqual(s.seen.map((x) => x[0]), ['move', 'click', 'move', 'click', 'pulse']);
+  assert.deepStrictEqual(s.seen[2].slice(1), s.seen[3].slice(1), 'to where the click lands'); await s.tools.close();
 });
