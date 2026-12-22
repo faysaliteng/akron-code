@@ -33,10 +33,28 @@ function parseVerdict(r) {
   return ['allow', 'confirm', 'deny'].includes(verdict) ? { verdict, reason: String(v.reason || '').slice(0, 200) } : null;
 }
 function wordsOf(el) { return el ? [el.kind, el.label, el.value, el.placeholder].filter(Boolean).join(' ').slice(0, 160) : ''; }
+const GREY_WORDS = /\b(send|post|publish|share|submit|pay|buy|order|checkout|purchase|transfer|donate|subscribe|delete|remove|erase|trash|discard|clear all|reset|format|empty|wipe|quit|log ?out|sign ?out|unsubscribe|accept|agree|confirm|ok|yes|continue|install|update|upgrade|grant|allow|password|card|account|amount|recipient|to:|message|compose|reply|forward|invite|approve|reject|cancel|undo|revert|overwrite|replace|save|export|upload|download|run|execute|sudo|rm )\b/i;
+const PLAIN_KEY = /^(shift\+)?([a-z0-9]|f[0-9]{1,2}|return|enter|tab|escape|esc|space|backspace|delete|up|down|left|right|home|end|pageup|pagedown|cmd\+(c|v|a|z|f|l|t|n|w|[0-9]|left|right|up|down)|ctrl\+(c|v|a|z|f|l|t|n|w|[0-9]))$/;
+/**
+ * Does this allowed action deserve a model's second look? Yes when the context is risky (a chat / mail client, a
+ * terminal, a browser page), the control has no words or words from the watch list, the keystroke combo is not a
+ * plain one, or text is typed somewhere whose words suggest a message, a recipient or an amount.
+ */
+function greyZone(gate, c, el, app) {
+  const cmd = String(c.cmd || '');
+  if (cmd === 'goto') return true;
+  if ((gate.isChatApp && gate.isChatApp(app)) || (gate.isTerminal && gate.isTerminal(app)) || (gate.isBrowser && gate.isBrowser(app))) return true;
+  const words = wordsOf(el);
+  if (cmd === 'key') { const k = String(c.combo || '').toLowerCase().replace(/\s+/g, ''); return !PLAIN_KEY.test(k) || GREY_WORDS.test(words); }
+  if (cmd === 'type') { const t = String(c.text || ''); return GREY_WORDS.test(words) || /\n/.test(t) && GREY_WORDS.test(words) || /@|https?:\/\/|\$|€|£|\b\d{4,}\b/.test(t) && !/^[\d\s.,+\-*/=%()^]+$/.test(t); }
+  if (!words.trim() || /^(button|image|group|cell|row|unknown|generic|link)$/i.test(words.trim())) return true; // an unlabelled control
+  if (gate.floorCategory && gate.floorCategory(words)) return true;
+  return GREY_WORDS.test(words);
+}
 
 /**
  * @param {object} o
- * @param {object} o.gate       electron/deepdive/gate (decide)
+ * @param {object} o.gate       deepdive/src/gate (decide)
  * @param {function} [o.fast]   async ({ system, user, schema }) → object (Tiny; null = tier 1 off)
  * @param {function} [o.reason] async ({ system, user, schema }) → object (main model; null = tier 2 off)
  * @param {object} [o.enabled]  `{ tier1: true, tier2: true }`
@@ -53,6 +71,10 @@ function createJudge({ gate, fast = null, reason = null, enabled = { tier1: true
     if (rules.verdict !== 'allow' || !RISKY_CMDS.has(String(c.cmd))) return { ...rules, tier: 'rules', ms: now() - t0 };
     // Looks, waits, scrolls and words never reach a model; neither does an action with no model configured.
     const el = input.element || input.focused || null;
+    // The models are for the grey zone only. A plain, labelled control in an ordinary app (a digit, "Mode", "OK")
+    // that the rules let through is decided by the rules: a model's second look on every press is what made a
+    // Calculator step take half a minute on a slow server.
+    if (!greyZone(gate, c, el, input.app)) return { ...rules, tier: 'rules', ms: now() - t0 };
     const summary = { task: String(input.request || '').slice(0, 300), app: String((input.app && (input.app.name || input.app.bundleId)) || ''), command: c.cmd, text: c.cmd === 'type' ? `(${String(c.text || '').length} chars)` : (c.combo || c.url || ''), control: wordsOf(el) };
     let t1 = null;
     if (fast && enabled.tier1 !== false) {
@@ -76,4 +98,4 @@ function createJudge({ gate, fast = null, reason = null, enabled = { tier1: true
   return { judge, stats: () => ({ ...stats }) };
 }
 
-module.exports = { createJudge, parseRisk, parseVerdict, TIER1_SYSTEM, TIER2_SYSTEM, RISKY_CMDS };
+module.exports = { greyZone, createJudge, parseRisk, parseVerdict, TIER1_SYSTEM, TIER2_SYSTEM, RISKY_CMDS };

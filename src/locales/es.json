@@ -4783,4 +4783,22 @@
 "Stream the view to a realtime model (OpenAI Realtime or Gemini Live, whichever key you have) instead of the turn-by-turn model. Falls back to the normal planner when the stream cannot open.":"Transmitir la vista a un modelo en tiempo real (OpenAI Realtime o Gemini Live, según la clave que tengas) en lugar del modelo turno a turno. Vuelve al planificador normal si la transmisión no se abre.",
 "Start on the page open in Akron's browser. Pages are driven through the page itself (links, fields, buttons), never through pixels; the agent can still open native apps from there.":"Empezar en la página abierta en el navegador de Akron. Las páginas se manejan a través de la propia página (enlaces, campos, botones), nunca por píxeles; el agente aún puede abrir apps nativas desde allí.",
 "Keep the microphone open while Deepdive works: speaking pauses it at once; 'stop' ends the run, 'wait' holds it, anything else steers the next step. Transcribed on this machine; nothing is recorded.":"Mantener el micrófono abierto mientras Deepdive trabaja: hablar lo pausa al instante; «para» termina la ejecución, «espera» la detiene, cualquier otra cosa orienta el siguiente paso. Transcrito en este equipo; no se graba nada."
-}
+,
+"(Esc twice to stop)":"(Esc dos veces para detener)",
+"(first view ready)":"(primera vista lista)",
+"(you acted after that frame)":"(actuaste después de esa imagen)",
+"Deepdive needs a live-video model. Add an OpenAI or Gemini key to use it.":"Deepdive necesita un modelo de vídeo en directo. Añade una clave de OpenAI o Gemini para usarlo.",
+"Needs a live-video model":"Necesita un modelo de vídeo en directo",
+"Your screen is being streamed to the realtime model for this task only":"Tu pantalla se transmite al modelo en tiempo real solo para esta tarea",
+"about to:":"a punto de:",
+"latency per step:":"latencia por paso:",
+"live mode unavailable:":"modo en directo no disponible:",
+"live stream closed":"transmisión en directo cerrada",
+"live stream open:":"transmisión en directo abierta:",
+"ms ·":"ms ·",
+"observation → command: from the frame or view the command was based on to its arrival":"observación → orden: desde la imagen o vista en la que se basó la orden hasta su llegada",
+"queue wait: from arrival to the start of execution":"espera en cola: desde la llegada hasta el inicio de la ejecución",
+"refused a stale command:":"orden obsoleta rechazada:",
+"see→cmd":"ver→orden",
+"warmed in":"preparado en",
+"● streaming screen":"● transmitiendo la pantalla"}

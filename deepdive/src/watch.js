@@ -14,10 +14,11 @@ function createWatcher({ native, now = Date.now } = {}) {
   let info = null;
   let lastError = '';
 
-  async function start({ fps = 4, scale = 0.25, pid, excludeBundle } = {}) {
+  /** `pid`: capture that app's windows only; `crop` `{x,y,w,h}` in screen points: the frame is that rectangle (the target's front window). */
+  async function start({ fps = 4, scale = 0.25, pid, excludeBundle, crop, maxSide } = {}) {
     if (typeof native.watchStart !== 'function') { lastError = 'no watcher in this native layer'; return { ok: false, error: lastError }; }
     try {
-      const r = await native.watchStart({ fps, scale, pid, excludeBundle });
+      const r = await native.watchStart({ fps, scale, pid, excludeBundle, maxSide, crop: crop && crop.w > 0 && crop.h > 0 ? { x: Math.round(crop.x), y: Math.round(crop.y), w: Math.round(crop.w), h: Math.round(crop.h) } : undefined });
       on = !!(r && r.ok);
       info = r;
       if (!on) lastError = String((r && r.error) || 'watch_start failed');
@@ -34,10 +35,10 @@ function createWatcher({ native, now = Date.now } = {}) {
     if (!on) return null;
     try { const r = await native.watchStatus(); return r && r.ok ? r : null; } catch (e) { lastError = String(e && e.message || e); return null; }
   }
-  /** Latest changed frame as `{ jpeg (base64), width, height, scale, pointsWidth, pointsHeight }`; `mask` / `keep` rectangles in screen points. */
-  async function frame({ quality = 0.6, mask = [], keep = [] } = {}) {
+  /** Latest changed frame as `{ jpeg (base64), width, height, scale, pointsWidth, pointsHeight, originX, originY, frameId, capturedAt }`; `mask` / `keep` rectangles in screen points; `shortSide` resizes, `grid` draws labelled coordinates on it; `region` (screen points) cuts out one part. */
+  async function frame({ quality = 0.6, mask = [], keep = [], shortSide, grid, gridUnit, region } = {}) {
     if (!on) return null;
-    try { const r = await native.frame({ quality, mask, keep }); return r && r.ok ? r : null; } catch (_) { return null; }
+    try { const r = await native.frame({ quality, mask, keep, shortSide, grid, gridUnit, region }); return r && r.ok ? r : null; } catch (_) { return null; }
   }
   /**
    * Wait until the screen has been still for `quietMs`, or `budgetMs` is spent. Resolves

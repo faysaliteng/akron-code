@@ -11,10 +11,10 @@
 // Accessibility: the process that starts this script (your terminal app) must be trusted in
 // System Settings › Privacy & Security › Accessibility, otherwise the helper answers not_trusted.
 // Looks and actions are journaled to ~/.autobot/deepdive/journal.jsonl (no typed text).
-const { createMacNative } = require('../electron/deepdive/native-mac');
-const { createDeepdive } = require('../electron/deepdive/grounding');
-const { createJournal } = require('../electron/deepdive/journal');
-const { diffSnapshots } = require('../electron/deepdive/ax-snapshot');
+const { createMacNative } = require('../deepdive/src/native-mac');
+const { createDeepdive } = require('../deepdive/src/grounding');
+const { createJournal } = require('../deepdive/src/journal');
+const { diffSnapshots } = require('../deepdive/src/ax-snapshot');
 
 function arg(name, def) { const i = process.argv.indexOf(`--${name}`); return i >= 0 ? (process.argv[i + 1] && !process.argv[i + 1].startsWith('--') ? process.argv[i + 1] : true) : def; }
 const cmd = process.argv[2] || 'see';

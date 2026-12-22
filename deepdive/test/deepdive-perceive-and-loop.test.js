@@ -1,18 +1,18 @@
 'use strict';
-require('./helpers/seal-home');
+require('./helpers/seal');
 // Deepdive perception (change gating, password masking and frame hold) and the agent loop
 // (see → plan → act → settle, the approval card, per-app grants, the user-priority interrupt,
 // Background mode's per-process posting and the audit trail). Everything native is a fake.
 const test = require('node:test');
 const assert = require('node:assert');
 const { PNG } = require('pngjs');
-const { createPerceiver, lumaGrid, gridDelta, maskPng } = require('../electron/deepdive/perceive');
-const { createDeepdive } = require('../electron/deepdive/grounding');
-const { createLoop } = require('../electron/deepdive/loop');
-const gate = require('../electron/deepdive/gate');
-const { createGrants } = require('../electron/deepdive/grants');
-const { createModel } = require('../electron/deepdive/model');
-const { createVoice } = require('../electron/deepdive/voice');
+const { createPerceiver, lumaGrid, gridDelta, maskPng } = require('../src/perceive');
+const { createDeepdive } = require('../src/grounding');
+const { createLoop } = require('../src/loop');
+const gate = require('../src/gate');
+const { createGrants } = require('../src/grants');
+const { createModel } = require('../src/model');
+const { createVoice } = require('../src/voice');
 
 function png(w, h, fill, patch = null) {
   const p = new PNG({ width: w, height: h });
@@ -164,18 +164,21 @@ test('loop: stop() ends a run that is waiting on the model; ids from a stale vie
   if (release) release();
 });
 
-test('model: the planner streams through chatCompletion with the hydrated provider; no provider is a clear error', async () => {
+test('model: the planner streams through the provider interface; no provider is a clear error; decide asks the fast provider first', async () => {
   const seen = [];
-  const m = createModel({ getProvider: async () => ({ id: 'p1' }), chatCompletion: async (provider, messages, tools, onDelta) => { seen.push({ provider, n: messages.length }); onDelta('press ', false); onDelta('e1\n', false); onDelta('thinking', true); return { content: 'press e1\n' }; }, tiny: { isReady: () => false } });
+  const provider = { id: 'p1', complete: async ({ messages, onDelta }) => { seen.push({ n: messages.length }); onDelta('press '); onDelta('e1\n'); return { text: 'press e1\n', toolCalls: [] }; } };
+  const m = createModel({ provider });
   let got = '';
   const full = await m.plan({ messages: [{ role: 'user', content: 'x' }], onDelta: (d) => { got += d; } });
   assert.strictEqual(got, 'press e1\n');
   assert.strictEqual(full, 'press e1\n');
-  assert.strictEqual(seen[0].provider.id, 'p1');
-  const none = createModel({ getProvider: async () => null, chatCompletion: async () => '' });
-  await assert.rejects(() => none.plan({ messages: [] }), /No model is configured/);
-  const t = createModel({ getProvider: async () => null, chatCompletion: async () => '', tiny: { isReady: () => true, complete: async ({ user }) => ({ ok: true, user }) } });
-  assert.deepStrictEqual(await t.decide({ system: 's', user: 'u' }), { ok: true, user: 'u' });
+  assert.strictEqual(seen[0].n, 1);
+  assert.throws(() => createModel({ provider: null }), /No model is configured/);
+  const fast = { id: 'tiny', complete: async () => ({ text: '{"risk":"low"}', toolCalls: [] }), decide: async ({ user }) => ({ ok: true, user }) };
+  const t = createModel({ provider, fastProvider: fast });
+  assert.deepStrictEqual(await t.decide({ system: 's', user: 'u' }), { ok: true, user: 'u' }, 'the fast provider\'s own decide answers');
+  const t2 = createModel({ provider: { id: 'p', complete: async () => ({ text: '```json\n{"verdict":"allow"}\n```', toolCalls: [] }) } });
+  assert.deepStrictEqual(await t2.decide({ system: 's', user: 'u' }), { verdict: 'allow' }, 'fenced JSON from the main model is parsed');
 });
 
 test('voice: the push-to-talk hotkey toggles listening and broadcasts; a taken key is reported', () => {
@@ -216,4 +219,34 @@ test('loop: the target app is pinned, so a card or another window in front never
   assert.ok(firstPinned >= 1, `the run pinned the bundle id after its first view: ${JSON.stringify(seen)}`);
   assert.ok(seen.slice(0, firstPinned).every((a) => a === 'Fake'), 'before the pin, looks name the app the run asked for');
   assert.ok(seen.slice(firstPinned).every((a) => a === 'com.fake'), 'after the first view the pin is the bundle id');
+});
+
+test('labels: press "Label" resolves to the element and goes through the gate; twins are reported back; an unknown label is feedback', async () => {
+  const { createLoop } = require('../src/loop');
+  const { createDeepdive } = require('../src/grounding');
+  const { createPerceiver } = require('../src/perceive');
+  const gate = require('../src/gate');
+  const { createGrants } = require('../src/grants');
+  const fs = require('fs'); const os = require('os'); const path = require('path');
+  const nodes = [{ i: 0, p: -1, d: 0, role: 'AXWindow', title: 'W', x: 0, y: 0, w: 300, h: 300 },
+    { i: 1, p: 0, d: 1, role: 'AXButton', title: '9', x: 10, y: 10, w: 20, h: 20, actions: ['AXPress'] },
+    { i: 2, p: 0, d: 1, role: 'AXButton', title: 'Delete', x: 40, y: 10, w: 20, h: 20, actions: ['AXPress'] },
+    { i: 3, p: 0, d: 1, role: 'AXButton', title: 'Twin', x: 70, y: 10, w: 20, h: 20, actions: ['AXPress'] },
+    { i: 4, p: 0, d: 1, role: 'AXButton', title: 'Twin', x: 100, y: 10, w: 20, h: 20, actions: ['AXPress'] }];
+  const pressed = [];
+  const native = { tree: async () => ({ ok: true, snap: 's1', app: { name: 'Calc', bundleId: 'com.calc', pid: 5 }, focusedWindow: 'W', nodes }), node: async (o) => { if (o.action === 'press') pressed.push(o.index); return { ok: true, via: 'ax-action' }; }, clickAt: async () => ({ ok: true }), activity: async () => ({ userInput: false, mouseIdleMs: 9999, keyIdleMs: 9999, clickIdleMs: 9999 }) };
+  const engine = createDeepdive({ native, staleMs: 0 });
+  // Turn 1: the digit by label, then twins (feedback ends the chain, so "Nope" waits for turn 2's feedback test below).
+  const replies = ['press "9"\npress "Twin"\npress "Nope"\n', 'press "Nope"\npress "Delete"\n', 'done "x"\n'];
+  let t = 0; const cards = []; const feedback = [];
+  const loop = createLoop({ engine, perceiver: createPerceiver({ engine, sleep: async () => {} }), native, plan: async ({ messages, onDelta }) => { const u = messages[messages.length - 1]; if (t > 0) feedback.push(String(u.content)); const r = replies[Math.min(t++, 2)]; onDelta(r); return r; },
+    gate, grants: createGrants({ file: path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'dd-lbl-')), 'g.json') }), confirm: async (o) => { cards.push(o); return false; }, requestGrant: async () => true,
+    audit: () => {}, journal: { append: () => {} }, emit: () => {}, sleep: async () => {}, pollMs: 1 });
+  const out = await loop.run({ task: 'press nine', speed: 'deliberate' });
+  assert.strictEqual(out.status, 'done');
+  assert.deepStrictEqual(pressed, [1], 'only "9" was pressed; the Delete press waited for the card and was declined');
+  const fb = feedback.join('\n');
+  assert.match(fb, /2 controls are called "Twin" \(e3, e4\)/);
+  assert.match(fb, /no control called "Nope"/);
+  assert.strictEqual(cards.length, 0, 'the unknown label ended turn 2\'s chain before the Delete press');
 });

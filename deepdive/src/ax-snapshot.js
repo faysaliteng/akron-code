@@ -144,12 +144,30 @@ function buildSnapshot(raw, o = {}) {
     app: { name: String(app.name || app.localizedName || ''), bundleId: String(app.bundleId || app.bundle || ''), pid: Number(app.pid) || 0 },
     focusedWindow: String((raw && raw.focusedWindow) || ''),
     windows: windows.map((w, i) => ({ n: i + 1, title: clip(w.title || '', 80), frame: { x: Number(w.x), y: Number(w.y), w: Number(w.w), h: Number(w.h) } })),
+    // The front window's rectangle in screen points (the live capture is cropped to it when a target app is named).
+    windowFrame: focusedWin && Number(focusedWin.w) > 0 ? { x: Number(focusedWin.x), y: Number(focusedWin.y), w: Number(focusedWin.w), h: Number(focusedWin.h) } : null,
     elements,
     secureFrames,
     focus,
     focusKnown,
     stats: { nodes: nodes.length, inspected: Number(raw && raw.inspected) || nodes.length, timedOut: Boolean(raw && raw.timedOut), truncated: Boolean(raw && raw.truncated) || picked.length > elements.length, treeIncomplete: Boolean(raw && (raw.timedOut || raw.truncated)), elapsedMs: Number(raw && raw.elapsedMs) || 0 },
     resolve(id) { return byId.get(String(id || '').trim().toLowerCase()) || null; },
+    /**
+     * The one element whose own label (else value) is exactly `label`, case-insensitively; a `kind` narrows twins
+     * ("9" the button, not "9" the display). Several left → `{ ambiguous: [...] }`; none → null. Press by label lets a
+     * small model name a keypad key or a list entry without reading ids off a long view.
+     */
+    resolveLabel(label, { kind = '' } = {}) {
+      const want = String(label == null ? '' : label).trim().toLowerCase();
+      if (!want) return null;
+      const norm = (v) => String(v == null ? '' : v).trim().toLowerCase();
+      let hits = elements.filter((e) => e.enabled !== false && (norm(e.label) === want || (!e.label && norm(e.value) === want)));
+      if (!hits.length) hits = elements.filter((e) => e.enabled !== false && norm(e.value) === want);
+      if (kind && hits.length > 1) { const k = hits.filter((e) => e.kind === kind); if (k.length) hits = k; }
+      if (hits.length > 1) { const pressable = hits.filter((e) => PRESS_LIKE.has(e.role) || e.kind === 'button'); if (pressable.length === 1) hits = pressable; }
+      if (hits.length === 1) return hits[0];
+      return hits.length ? { ambiguous: hits } : null;
+    },
     marks() { return elements.map((e) => ({ id: e.id, x: e.frame.x, y: e.frame.y, w: e.frame.w, h: e.frame.h, label: e.label, focused: e.focused, secure: e.secure })); },
     render(opts) { return renderSnapshot(this, opts); },
   };

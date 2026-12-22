@@ -1,5 +1,5 @@
 'use strict';
-require('./helpers/seal-home');
+require('./helpers/seal');
 // Deepdive phase 4 (docs/DEEPDIVE.md §12): one agent for apps and web pages, speed profiles and the fast
 // tier, live perception, full-duplex steering and barge-in, the push input monitor with Escape twice,
 // the two-tier judge, the overlay guide, Windows / Linux native layers and the chat entry. Everything
@@ -16,22 +16,22 @@ const ROOT = path.join(__dirname, '..');
 const tmp = (p) => fs.mkdtempSync(path.join(os.tmpdir(), p));
 const read = (...p) => fs.readFileSync(path.join(ROOT, ...p), 'utf8');
 
-const speed = require('../electron/deepdive/speed');
-const { createMonitor } = require('../electron/deepdive/monitor');
-const { createWatcher } = require('../electron/deepdive/watch');
-const web = require('../electron/deepdive/web');
-const judgeMod = require('../electron/deepdive/judge');
-const live = require('../electron/deepdive/live');
-const planner = require('../electron/deepdive/planner');
-const { createModel } = require('../electron/deepdive/model');
-const gate = require('../electron/deepdive/gate');
-const { createPerceiver } = require('../electron/deepdive/perceive');
-const { createDeepdive } = require('../electron/deepdive/grounding');
-const { createLoop } = require('../electron/deepdive/loop');
-const { createGrants } = require('../electron/deepdive/grants');
-const S = require('../electron/deepdive/ax-snapshot');
-const nativeMod = require('../electron/deepdive/native');
-const H = require('../electron/computer-helper');
+const speed = require('../src/speed');
+const { createMonitor } = require('../src/monitor');
+const { createWatcher } = require('../src/watch');
+const web = require('../src/web');
+const judgeMod = require('../src/judge');
+const { createRealtime } = require('../providers/realtime');
+const planner = require('../src/planner');
+const { createModel } = require('../src/model');
+const gate = require('../src/gate');
+const { createPerceiver } = require('../src/perceive');
+const { createDeepdive } = require('../src/grounding');
+const { createLoop } = require('../src/loop');
+const { createGrants } = require('../src/grants');
+const S = require('../src/ax-snapshot');
+const nativeMod = require('../src/native');
+const H = require('../src/helper-client');
 
 // ---- shared fakes (the hunt-59 harness shape)
 function fakeTree(nodes, app = { name: 'Fake', bundleId: 'com.fake', pid: 42 }, extra = {}) {
@@ -266,38 +266,44 @@ test('judge: rules first and final when not allow; tier 1 low allows, high confi
 });
 
 // ---- 7. the realtime stream
-test('live: availability follows the keys; OpenAI and Gemini messages are well formed; a fake socket drives a plan turn and the abort cancels', async () => {
-  const none = live.createLive({ getKeys: () => ({}), WebSocketImpl: class {} });
-  assert.deepStrictEqual(none.available(), { openai: false, gemini: false, any: false });
+test('realtime transport: no key means unavailable; the session is ready once the server took the tools; one answer at a time; old pictures leave; a failed answer and a refused session are errors', async () => {
+  const none = createRealtime({ backend: 'openai', apiKey: '', WebSocketImpl: class {} });
+  assert.strictEqual(none.available(), false);
   await assert.rejects(none.open({}), (e) => e.code === 'no_live');
-  const o = live.openaiMessages({ instructions: 'be brief' });
-  assert.match(typeof o.url === 'function' ? o.url('k') : o.url, /^wss:\/\/api\.openai\.com\//);
-  assert.ok(/Bearer k/.test(JSON.stringify(o.headers('k'))));
-  assert.strictEqual(o.setup().type, 'session.update');
-  assert.strictEqual(o.frame('AAA').type, 'conversation.item.create');
-  assert.deepStrictEqual(o.parse({ type: 'response.output_text.delta', delta: 'hi' }), { kind: 'delta', text: 'hi' });
-  const g = live.geminiMessages({ instructions: 'be brief' });
-  assert.match(g.url('k'), /^wss:\/\/generativelanguage\.googleapis\.com\//);
-  assert.ok(g.setup().setup, 'Gemini opens with a setup message');
-  assert.deepStrictEqual(g.parse({ setupComplete: {} }), { kind: 'ready' });
-  // A fake socket: open → ready, then one planned turn streamed back, then an aborted turn.
-  const sent = [];
+  // A fake socket with the server's order: session.created on connect, session.updated after our session.update.
+  const sent = []; let sock = null; let refuse = false;
   class FakeWS extends EventEmitter {
-    constructor(url, opts) { super(); this.url = url; this.opts = opts; setImmediate(() => { this.emit('open'); setImmediate(() => this.emit('message', JSON.stringify({ type: 'session.created' }))); }); }
-    send(s) { const m = JSON.parse(s); sent.push(m); if (m.type === 'response.create') setImmediate(() => { this.emit('message', JSON.stringify({ type: 'response.output_text.delta', delta: 'press e1\n' })); this.emit('message', JSON.stringify({ type: 'response.done' })); }); }
+    constructor(url, opts) { super(); this.opts = opts; sock = this; setImmediate(() => { this.emit('open'); this.say({ type: 'session.created' }); }); }
+    say(m) { this.emit('message', JSON.stringify(m)); }
+    send(raw) { const m = JSON.parse(raw); sent.push(m); if (m.type === 'session.update') setImmediate(() => this.say(refuse ? { type: 'error', error: { message: 'bad tools' } } : { type: 'session.updated' })); }
     close() { this.closed = true; }
   }
-  const L = live.createLive({ getKeys: () => ({ openai: 'sk-test' }), WebSocketImpl: FakeWS, instructions: 'x' });
-  assert.deepStrictEqual(L.available(), { openai: true, gemini: false, any: true });
-  const s = await L.open({ openTimeoutMs: 1000 });
-  assert.strictEqual(s.provider, 'openai');
-  const deltas = [];
-  const text = await s.plan({ messages: [{ role: 'system', content: 'x' }, { role: 'user', content: [{ type: 'text', text: 'View' }, { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,QUJD' } }] }], onDelta: (d) => deltas.push(d) });
-  assert.strictEqual(text, 'press e1\n');
-  assert.deepStrictEqual(deltas, ['press e1\n']);
-  assert.ok(sent.some((m) => m.type === 'conversation.item.create' && JSON.stringify(m).includes('QUJD')), 'the JPEG frame went out');
-  assert.ok(!JSON.stringify(sent).includes('sk-test'), 'the key is only in the headers, never in a message');
+  const L = createRealtime({ backend: 'openai', apiKey: 'test-key', WebSocketImpl: FakeWS });
+  const events = [];
+  const s = await L.open({ instructions: 'x', tools: [{ name: 'click' }], onEvent: (e) => events.push(e), openTimeoutMs: 1000 });
+  assert.strictEqual(sent[0].session.tools[0].name, 'click');
+  for (let i = 1; i <= 5; i++) s.sendFrame('QUJD', { frameId: i });
+  assert.deepStrictEqual(sent.filter((m) => m.type === 'conversation.item.delete').map((m) => m.item_id), ['frame_1', 'frame_2'], 'only the last three pictures stay');
+  s.respond(); s.respond();
+  const asks = () => sent.filter((m) => m.type === 'response.create').length;
+  assert.strictEqual(asks(), 1, 'the second waits for the first');
+  sock.say({ type: 'response.function_call_arguments.done', call_id: 'c1', name: 'click', arguments: '{"x":1}' });
+  sock.say({ type: 'response.done', response: { status: 'completed' } });
+  assert.strictEqual(asks(), 2);
+  assert.deepStrictEqual(events.find((e) => e.kind === 'toolCall'), { kind: 'toolCall', id: 'c1', name: 'click', args: { x: 1 } });
+  sock.say({ type: 'error', error: { code: 'response_cancel_not_active', message: 'nothing to cancel' } });
+  assert.ok(!events.some((e) => e.kind === 'error'), 'a harmless race is not a failure');
+  const before = asks();
+  sock.say({ type: 'response.done', response: { status: 'failed', status_details: { error: { code: 'rate_limit_exceeded', message: 'Rate limit reached. Please try again in 20ms.' } } } });
+  await new Promise((r) => setTimeout(r, 400));
+  assert.strictEqual(asks(), before + 1, 'a rate limit is waited out and the answer asked for again');
+  assert.ok(!events.some((e) => e.kind === 'error'));
+  sock.say({ type: 'response.done', response: { status: 'failed', status_details: { error: { message: 'quota' } } } });
+  assert.strictEqual(events.find((e) => e.kind === 'error').error, 'quota');
+  assert.ok(!JSON.stringify(sent).includes('test-key'), 'the key is only in the headers, never in a message');
   s.close();
+  refuse = true;
+  await assert.rejects(L.open({ openTimeoutMs: 1000 }), /bad tools/);
 });
 
 // ---- 8. the planner's phase-4 lines
@@ -322,28 +328,30 @@ test('planner: goto parses http(s) only; the system prompt follows the profile; 
 });
 
 // ---- 9. the model's fast tier
-test('model: the fast tier uses the fast provider, else Tiny whole, else the main model (counted as a fallback)', async () => {
+test('model: the fast tier uses the fast provider when it is ready, else the main model (counted as a fallback); warm hits both', async () => {
   const calls = [];
-  const chatCompletion = async (prov, messages, _tools, onDelta) => { calls.push(['chat', prov.id]); onDelta('press e1\n', false); return 'press e1\n'; };
+  const mk = (id, text) => ({ id, complete: async ({ onDelta }) => { calls.push(id); onDelta(text); return { text, toolCalls: [] }; }, warm: async () => { calls.push('warm:' + id); return { ms: 1 }; } });
   let tinyReady = true;
-  const tiny = { isReady: () => tinyReady, chat: async () => { calls.push(['tiny']); return { content: 'see\n' }; } };
-  const m = createModel({ getProvider: async () => ({ id: 'main', baseURL: 'https://x', model: 'm' }), chatCompletion, tiny });
+  const tiny = { ...mk('tiny', 'see\n'), isReady: () => tinyReady };
+  const m = createModel({ provider: mk('main', 'press e1\n'), fastProvider: tiny });
   assert.strictEqual(m.hasFast(), true);
   const got = [];
   let t = await m.plan({ messages: [{ role: 'user', content: 'x' }], tier: 'fast', onDelta: (d) => got.push(d) });
-  assert.deepStrictEqual([t, got], ['see\n', ['see\n']], 'Tiny answers whole and is delivered through onDelta');
+  assert.deepStrictEqual([t, got], ['see\n', ['see\n']], 'the fast provider answers and is delivered through onDelta');
   tinyReady = false;
   t = await m.plan({ messages: [{ role: 'user', content: 'x' }], tier: 'fast', onDelta: () => {} });
   assert.strictEqual(t, 'press e1\n');
-  assert.strictEqual(m.stats().fastFallbacks, 1, 'Tiny off: the main model stood in, counted');
-  const m2 = createModel({ getProvider: async () => ({ id: 'main', baseURL: 'https://x', model: 'm' }), getFastProvider: async () => ({ id: 'small', baseURL: 'https://y', model: 's' }), chatCompletion, tiny: null });
+  assert.strictEqual(m.stats().fastFallbacks, 1, 'fast provider not ready: the main model stood in, counted');
+  tinyReady = true;
+  const w = await m.warm();
+  assert.ok(w.main.ok && w.fast.ok && calls.includes('warm:main') && calls.includes('warm:tiny'), 'both providers were warmed');
+  const m2 = createModel({ provider: mk('main', 'a\n'), fastProvider: mk('small', 'b\n') });
   await m2.plan({ messages: [{ role: 'user', content: 'x' }], tier: 'fast', onDelta: () => {} });
-  assert.deepStrictEqual(calls[calls.length - 1], ['chat', 'small']);
+  assert.strictEqual(calls[calls.length - 1], 'small');
   await m2.plan({ messages: [{ role: 'user', content: 'x' }], tier: 'main', onDelta: () => {} });
-  assert.deepStrictEqual(calls[calls.length - 1], ['chat', 'main']);
+  assert.strictEqual(calls[calls.length - 1], 'main');
 });
 
-// ---- 10. the loop: one run across a native app and a web page
 test('loop: goto switches the run to the web surface (DOM actions, no mouse), open switches back to the app', async () => {
   const b = fakeBrowser([PAGE1]);
   const h = harness({ nodes: [{ role: 'AXButton', title: 'Start', x: 10, y: 10, w: 40, h: 20 }], replies: ['press e1\ngoto "https://shop.example/"\n', 'type e2 "milk"\npress e3\n', 'done "ordered"\n'], browser: b, speedName: 'deliberate' });
@@ -551,72 +559,4 @@ test('native: Windows and Linux helpers speak the protocol, trees are normalised
   assert.strictEqual(lines[0].platform, 'linux');
   assert.strictEqual(lines[0].id, 1);
   assert.strictEqual(lines[1].ok, false);
-});
-
-// ---- 16. the overlay guide, the IPC ops and the chat entry
-test('hud + ipc + chat: the guide layer draws circles, arrows and a step card; steer / interrupt / live ops exist; /deepdive is a slash command without App.jsx', async () => {
-  const hud = read('electron/computer-hud.js');
-  assert.ok(/window\.__akronSetGuide = \(g\) =>/.test(hud));
-  assert.ok(/id="guide"/.test(hud) && /id="card"/.test(hud) && /marker-end/.test(hud));
-  assert.ok(/async function showGuide\(/.test(hud) && /function clearGuide\(\)/.test(hud));
-  assert.ok(/showGuide, clearGuide,/.test(hud), 'exported');
-  assert.ok(/__akronSetGuide && window\.__akronSetGuide\(null\)/.test(hud), 'clearMarks clears the guide too');
-  const ipc = require('../electron/ipc/ipc-deepdive');
-  assert.deepStrictEqual(ipc.liveKeysFromSettings({ provider: { baseURL: 'https://api.openai.com/v1', apiKey: 'sk-a' }, providers: [{ baseURL: 'https://generativelanguage.googleapis.com/', apiKey: 'g-b' }, { baseURL: 'https://my.qwen.example/v1', apiKey: 'q' }] }), { openai: 'sk-a', gemini: 'g-b' });
-  assert.deepStrictEqual(ipc.liveKeysFromSettings({ provider: { baseURL: 'https://my.qwen.example/v1', apiKey: 'q' } }), {}, 'a custom endpoint is not a realtime provider');
-  const handlers = new Map();
-  const dir = tmp('dd4-ipc-');
-  const events = [];
-  let releasePlan;
-  const mon = fakeMonitor();
-  ipc.register({
-    ipcMain: { handle: (c, f) => handlers.set(c, f) }, store: { getFeatures: () => ({ deepdive: true }), getSettings: () => ({ deepdiveSpeed: 'fast' }) }, broadcast: (e) => events.push(e),
-    createNative: () => ({ status: () => ({}), tree: async () => fakeTree([{ role: 'AXButton', title: 'OK', x: 1, y: 1, w: 9, h: 9 }]), node: async () => ({ ok: true }), activity: async () => IDLE }),
-    journalDir: dir, grantsFile: path.join(dir, 'g.json'), platform: 'darwin', hud: { onStop: () => {} }, confirm: async () => true, audit: () => {}, listAudit: () => [],
-    model: { plan: ({ signal }) => new Promise((res) => { releasePlan = () => res('done "x"\n'); signal.addEventListener('abort', () => res('')); }), decide: async () => ({ verdict: 'allow' }), hasFast: () => false, stats: () => ({}) },
-    monitor: mon, watcher: null, web: null, judge: null, live: { available: () => ({ openai: false, gemini: false, any: false }), open: async () => { throw Object.assign(new Error('no'), { code: 'no_live' }); } }, tiny: null,
-  });
-  const call = (op, p) => handlers.get('autobot:deepdive')({}, op, p || {});
-  let st = await call('status');
-  assert.deepStrictEqual(st.speeds, ['deliberate', 'balanced', 'fast']);
-  assert.strictEqual(st.live.any, false);
-  assert.strictEqual((await call('steer', { text: 'wait' })).code, 'no_run');
-  assert.strictEqual((await call('interrupt', {})).code, 'no_run');
-  assert.strictEqual((await call('live', {})).ok, true);
-  const r = await call('run', { task: 'x', speed: 'deliberate', live: true });
-  assert.strictEqual(r.ok, true);
-  for (let i = 0; i < 50 && !(await call('status')).loop.running; i++) await new Promise((rr) => setTimeout(rr, 2));
-  st = await call('status');
-  assert.strictEqual(st.loop.speed, 'deliberate', 'the run took the asked speed over the saved one');
-  assert.ok(events.some((e) => e.type === 'deepdive' && e.kind === 'live' && e.ok === false), 'no live provider: said so, the normal planner ran');
-  assert.deepStrictEqual(await call('interrupt', { why: 'you spoke' }), { ok: true, interrupted: true });
-  assert.deepStrictEqual((await call('steer', { text: 'carry on' })).action, 'note');
-  await call('stop', {});
-  if (releasePlan) releasePlan();
-  for (let i = 0; i < 100 && (await call('status')).loop.running; i++) await new Promise((rr) => setTimeout(rr, 5));
-  assert.strictEqual(mon.started, 1, 'the monitor ran for the run');
-  assert.ok(mon.stopped >= 1, 'and was stopped after it');
-  const r2 = await call('run', { task: 'y' });
-  assert.strictEqual(r2.ok, true);
-  for (let i = 0; i < 50 && !(await call('status')).loop.running; i++) await new Promise((rr) => setTimeout(rr, 2));
-  assert.strictEqual((await call('status')).loop.speed, 'fast', 'no speed asked: the saved setting');
-  await call('stop', {});
-  if (releasePlan) releasePlan();
-  for (let i = 0; i < 100 && (await call('status')).loop.running; i++) await new Promise((rr) => setTimeout(rr, 5));
-  fs.rmSync(dir, { recursive: true, force: true });
-  // The chat entry.
-  const cmds = require('../electron/commands');
-  const entry = (cmds.BUILTIN || []).find((c) => c.name === 'deepdive');
-  assert.ok(entry && /Deepdive/.test(entry.description));
-  const listed = cmds.listSlashActions({ cwd: ROOT }).find((c) => c.name === 'deepdive');
-  assert.ok(listed && listed.takesArgs === true, 'listed for the slash menu with arguments');
-  const slash = read('src/hooks/slashCommands.jsx');
-  assert.ok(/case 'deepdive': \{/.test(slash));
-  assert.ok(/dd\('run', \{ task: taskText, mode: flags\.has\('drive'\)/.test(slash));
-  assert.ok(!(require('child_process').execSync('git -C ' + JSON.stringify(ROOT) + ' status --porcelain -- src/App.jsx', { encoding: 'utf8' }).trim()), 'src/App.jsx is untouched');
-  const panel = read('src/components/deepdive/DeepdivePanel.jsx');
-  for (const s of ['data-testid="deepdive-speed"', 'data-testid="deepdive-listen"', 'data-testid="deepdive-steer"', 'Realtime stream', 'Speak replies', 'Start on the web page']) assert.ok(panel.includes(s), s);
-  const hook = read('src/hooks/useDeepdiveListen.js');
-  assert.ok(/BARGE_IN_OPTS/.test(hook) && /onInterrupt/.test(hook) && /transcribeSamples/.test(hook));
-  assert.ok(!/MediaRecorder|fs\.|writeFile/.test(hook), 'nothing is recorded to disk');
 });

@@ -20,6 +20,8 @@
  * and what the user asked for.
  */
 
+// A checkout, payment or billing page (URL or title): the lexical floor asks before anything is pressed there.
+const CHECKOUT_RE = /checkout|payment|billing|\/pay\b|\bpay\b|purchase|order\/confirm|cart\/review|subscribe|wallet|invoice/i;
 const TERMINAL_APPS = /\b(terminal|iterm|iterm2|warp|ghostty|kitty|alacritty|hyper|wezterm|tabby|rio)\b/i;
 const CHAT_APPS = /\b(mail|messages|slack|discord|telegram|whatsapp|signal|teams|zoom|outlook|spark|airmail|mimestream|skype|wechat|line|messenger|x|twitter|mastodon|bluesky|linkedin)\b/i;
 
@@ -74,14 +76,16 @@ const DANGEROUS_SHELL = [
   /:\(\)\s*\{\s*:\|:&\s*\};:/,
 ];
 
-function wordsOf(el) { return el ? [el.label, el.value, el.placeholder, el.kind, el.role].filter(Boolean).join(' ') : ''; }
+// What stands inside a text box is content, not what the control is for (a terminal's "Last login" is no sign-in).
+const HOLDS_TEXT = /text ?(area|field|view)|AXText(Area|Field)|web ?area/i;
+function wordsOf(el) { return el ? [el.label, HOLDS_TEXT.test(`${el.kind || ''} ${el.role || ''}`) ? '' : el.value, el.placeholder, el.kind, el.role].filter(Boolean).join(' ') : ''; }
 function isTerminal(app) { return TERMINAL_APPS.test(String((app && (app.name || app.bundleId)) || app || '')); }
 function isChatApp(app) { return CHAT_APPS.test(String((app && (app.name || app.bundleId)) || app || '')); }
 function isBrowser(app) { return !!(app && app.kind === 'web') || BROWSER_APPS.test(String((app && (app.name || app.bundleId)) || app || '')); }
 /** The web surface's page: a checkout page (URL or title) asks before anything is typed or pressed on it. */
 function isCheckoutPage(app) {
   if (!app || app.kind !== 'web') return false;
-  try { return require('../browser-bot-v2').looksLikeCheckoutUrl(String(app.url || ''), String(app.title || '')); } catch (_) { return /checkout|payment|billing|\/pay\b/i.test(`${app.url || ''} ${app.title || ''}`); }
+  return CHECKOUT_RE.test(`${app.url || ''}\n${app.title || ''}`.toLowerCase());
 }
 function floorCategory(text) {
   for (const [cat, re] of FLOOR) if (re.test(text)) return cat;

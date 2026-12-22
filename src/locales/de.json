@@ -4783,4 +4783,22 @@
 "Stream the view to a realtime model (OpenAI Realtime or Gemini Live, whichever key you have) instead of the turn-by-turn model. Falls back to the normal planner when the stream cannot open.":"Die Ansicht an ein Echtzeitmodell streamen (OpenAI Realtime oder Gemini Live, je nach Schlüssel) statt an das Zug-um-Zug-Modell. Fällt auf den normalen Planer zurück, wenn der Stream nicht öffnet.",
 "Start on the page open in Akron's browser. Pages are driven through the page itself (links, fields, buttons), never through pixels; the agent can still open native apps from there.":"Auf der in Akrons Browser geöffneten Seite beginnen. Seiten werden über die Seite selbst gesteuert (Links, Felder, Schaltflächen), nie über Pixel; der Agent kann von dort weiterhin native Apps öffnen.",
 "Keep the microphone open while Deepdive works: speaking pauses it at once; 'stop' ends the run, 'wait' holds it, anything else steers the next step. Transcribed on this machine; nothing is recorded.":"Das Mikrofon offen halten, während Deepdive arbeitet: Sprechen pausiert es sofort; „stopp“ beendet den Lauf, „warte“ hält ihn an, alles andere lenkt den nächsten Schritt. Auf diesem Gerät transkribiert; nichts wird aufgezeichnet."
-}
+,
+"(Esc twice to stop)":"(zweimal Esc zum Stoppen)",
+"(first view ready)":"(erste Ansicht bereit)",
+"(you acted after that frame)":"(du hast nach diesem Bild selbst gehandelt)",
+"Deepdive needs a live-video model. Add an OpenAI or Gemini key to use it.":"Deepdive braucht ein Live-Video-Modell. Füge einen OpenAI- oder Gemini-Schlüssel hinzu, um es zu nutzen.",
+"Needs a live-video model":"Braucht ein Live-Video-Modell",
+"Your screen is being streamed to the realtime model for this task only":"Dein Bildschirm wird nur für diese Aufgabe an das Echtzeitmodell übertragen",
+"about to:":"gleich:",
+"latency per step:":"Latenz pro Schritt:",
+"live mode unavailable:":"Live-Modus nicht verfügbar:",
+"live stream closed":"Live-Übertragung beendet",
+"live stream open:":"Live-Übertragung läuft:",
+"ms ·":"ms ·",
+"observation → command: from the frame or view the command was based on to its arrival":"Beobachtung → Befehl: vom Bild oder der Ansicht, auf die sich der Befehl stützt, bis zu seinem Eintreffen",
+"queue wait: from arrival to the start of execution":"Wartezeit: vom Eintreffen bis zum Beginn der Ausführung",
+"refused a stale command:":"veralteten Befehl abgelehnt:",
+"see→cmd":"Bild→Befehl",
+"warmed in":"vorgewärmt in",
+"● streaming screen":"● Bildschirm wird übertragen"}

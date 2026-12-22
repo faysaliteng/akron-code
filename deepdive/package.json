@@ -1,0 +1,18 @@
+{
+  "name": "akron-deepdive",
+  "version": "0.4.0",
+  "description": "A model-agnostic computer-use agent for desktop apps and web pages: accessibility-tree grounding, a live screen mode, a code-level safety gate, takeover, full-duplex voice. Any API key works.",
+  "license": "SEE LICENSE IN ../LICENSE",
+  "main": "index.js",
+  "bin": { "deepdive": "bin/deepdive.js" },
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "build:helper": "bash ../scripts/build-computer-helper.sh"
+  },
+  "dependencies": {
+    "pngjs": "^7.0.0",
+    "ws": "^8.23.0"
+  },
+  "files": ["index.js", "src", "providers", "native", "bin", "README.md"]
+}

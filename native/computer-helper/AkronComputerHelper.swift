@@ -28,7 +28,7 @@ import CoreVideo
 import Foundation
 import ScreenCaptureKit
 
-let HELPER_VERSION = "1.3.0"
+let HELPER_VERSION = "1.5.0"
 
 // MARK: - Output
 
@@ -271,7 +271,7 @@ func pressCombo(_ combo: String, holdMs: Double) throws -> [String: Any] {
 
 func runningApp(_ q: String) -> NSRunningApplication? {
     let want = q.trimmingCharacters(in: .whitespaces)
-    if want.isEmpty { return NSWorkspace.shared.frontmostApplication }
+    if want.isEmpty { return frontApp() }
     if let pid = Int32(want), let ra = NSRunningApplication(processIdentifier: pid) { return ra }
     let apps = NSWorkspace.shared.runningApplications.filter { !$0.isTerminated }
     let lower = want.lowercased().replacingOccurrences(of: ".app", with: "")
@@ -280,6 +280,20 @@ func runningApp(_ q: String) -> NSRunningApplication? {
     if let hit = regular.first(where: { ($0.localizedName ?? "").lowercased() == lower }) { return hit }
     if let hit = apps.first(where: { ($0.localizedName ?? "").lowercased() == lower }) { return hit }
     return regular.first(where: { ($0.localizedName ?? "").lowercased().contains(lower) })
+}
+/// The app in front right now. NSWorkspace learns of app switches through the main run loop, which this helper (it
+/// blocks on stdin) does not run by itself: without a turn of it here the answer stays the app that was in front
+/// when the helper started. Accessibility's focused app is asked first; it needs no run loop.
+func frontApp() -> NSRunningApplication? {
+    if Thread.isMainThread { for _ in 0..<8 where CFRunLoopRunInMode(.defaultMode, 0.002, true) != .handledSource { break } }
+    let sys = AXUIElementCreateSystemWide()
+    AXUIElementSetMessagingTimeout(sys, 0.3)
+    var v: CFTypeRef? = nil
+    if AXUIElementCopyAttributeValue(sys, kAXFocusedApplicationAttribute as CFString, &v) == .success, let el = v, CFGetTypeID(el) == AXUIElementGetTypeID() {
+        var pid: pid_t = 0
+        if AXUIElementGetPid(el as! AXUIElement, &pid) == .success, let ra = NSRunningApplication(processIdentifier: pid) { return ra }
+    }
+    return NSWorkspace.shared.frontmostApplication
 }
 func appInfo(_ ra: NSRunningApplication?) -> [String: Any] {
     guard let ra = ra else { return [:] }
@@ -479,7 +493,7 @@ func axPress(_ req: [String: Any]) throws -> [String: Any] {
         throw bad("no_action", "The control offers no press action (actions: \(actions.joined(separator: ", ")))")
     }
     guard let fr = n.frame, fr.width > 0, fr.height > 0 else { throw bad("no_frame", "The control has no on-screen frame to click.") }
-    if NSWorkspace.shared.frontmostApplication?.processIdentifier != ra.processIdentifier {
+    if frontApp()?.processIdentifier != ra.processIdentifier {
         ra.activate(options: [.activateAllWindows]); sleepMs(300)
     }
     clickAt(CGPoint(x: fr.midX.rounded(), y: fr.midY.rounded()), button: .left, clicks: wantDouble ? 2 : 1)
@@ -495,7 +509,7 @@ func fnv(_ s: String) -> String {
 
 /** A cheap "did anything change?" signal for see → act → check: focus, window, field value. */
 func signal(_ req: [String: Any]) -> [String: Any] {
-    let front = NSWorkspace.shared.frontmostApplication
+    let front = frontApp()
     var out: [String: Any] = ["ok": true, "front": appInfo(front)]
     guard AXIsProcessTrusted() else { out["trusted"] = false; return out }
     let ra = text(req["app"]).isEmpty ? front : runningApp(text(req["app"]))
@@ -573,7 +587,7 @@ func axTree(_ req: [String: Any]) throws -> [String: Any] {
     let name = text(req["app"])
     let ra: NSRunningApplication
     if name.isEmpty {
-        guard let f = NSWorkspace.shared.frontmostApplication else { throw bad("no_front", "no frontmost app") }
+        guard let f = frontApp() else { throw bad("no_front", "no frontmost app") }
         ra = f
     } else {
         ra = try targetApp(req)
@@ -664,6 +678,13 @@ func axNode(_ req: [String: Any]) throws -> [String: Any] {
     switch action {
     case "refresh":
         return out
+    case "text":
+        // The whole text of one element (its last 20,000 characters), to check a result against the screen. Never a password field.
+        if n.role == "AXSecureTextField" || n.subrole == "AXSecureTextField" { throw bad("secure", "a password field is never read") }
+        var v: CFTypeRef? = nil
+        AXUIElementCopyAttributeValue(el, kAXValueAttribute as CFString, &v)
+        out["text"] = String(((v as? String) ?? "").suffix(20000))
+        return out
     case "focus":
         let err = AXUIElementSetAttributeValue(el, kAXFocusedAttribute as CFString, kCFBooleanTrue)
         if err != .success { throw bad("ax_error", "could not focus the element (AXError \(err.rawValue))") }
@@ -744,7 +765,11 @@ final class WatchState {
     var lastFrameAt = Date(timeIntervalSince1970: 0)
     var width = 0, height = 0
     var bgra: [UInt8] = []       // latest frame, BGRA, kept only in memory
+    var changeFrame = 0          // the last frame with a change the luma grid sees (a blinking caret is not one)
+    var keptFrame = 0            // the id (frame count) of the kept pixels, so a command can say which picture it was based on
+    var keptAt = Date(timeIntervalSince1970: 0)
     var pointsW = 0.0, pointsH = 0.0
+    var originX = 0.0, originY = 0.0   // 1.5.0: a cropped capture's top-left in screen points
     var fps = 0.0
     var error = ""
 }
@@ -793,14 +818,16 @@ final class WatchOutput: NSObject, SCStreamOutput, SCStreamDelegate {
         watch.frames += 1
         watch.lastFrameAt = Date()
         watch.changedCells = changed
-        if changed > 0 {
-            watch.lastChangeAt = Date()
-            // Keep the pixels only when they changed (one copy; the previous one is released).
+        if changed > 0 { watch.lastChangeAt = Date(); watch.changeFrame = watch.frames }
+        // Every new picture is kept (one copy; the previous one is released): a single typed digit is too small for
+        // the luma grid, and a picture that lacked it would show the model an old result.
+        do {
             var copy = [UInt8](repeating: 0, count: w * h * 4)
             copy.withUnsafeMutableBytes { dst in
                 for row in 0..<h { memcpy(dst.baseAddress! + row * w * 4, p + row * stride, w * 4) }
             }
             watch.bgra = copy; watch.width = w; watch.height = h
+            watch.keptFrame = watch.frames; watch.keptAt = watch.lastFrameAt
         }
     }
     func stream(_ stream: SCStream, didStopWithError error: Error) {
@@ -811,7 +838,7 @@ final class WatchOutput: NSObject, SCStreamOutput, SCStreamDelegate {
 func watchStart(_ req: [String: Any]) throws -> [String: Any] {
     guard #available(macOS 12.3, *) else { throw bad("unsupported", "ScreenCaptureKit needs macOS 12.3") }
     if watchStream != nil { return ["ok": true, "already": true] }
-    let fps = Swift.max(1, Swift.min(15, num(req["fps"], 4)))
+    let fps = Swift.max(1, Swift.min(30, num(req["fps"], 4)))
     let scale = Swift.max(0.1, Swift.min(1, num(req["scale"], 0.25)))
     let pid = Int(num(req["pid"], 0))
     let excludeBundle = text(req["excludeBundle"])
@@ -831,7 +858,19 @@ func watchStart(_ req: [String: Any]) throws -> [String: Any] {
         filter = SCContentFilter(display: display, excludingWindows: excluded)
     }
     let cfg = SCStreamConfiguration()
-    cfg.width = Int(Double(display.width) * scale); cfg.height = Int(Double(display.height) * scale)
+    // 1.5.0: `crop` {x,y,w,h} in screen points scopes the frames to one rectangle (the target's front window), so
+    // the model sees only that app and nothing beside it; frames then carry the crop's origin.
+    var ox = 0.0, oy = 0.0, cw = Double(display.width), ch = Double(display.height)
+    if let crop = req["crop"] as? [String: Any], num(crop["w"]) >= 40, num(crop["h"]) >= 40 {
+        let x = Swift.max(0, Swift.min(Double(display.width) - 40, num(crop["x"]))), y = Swift.max(0, Swift.min(Double(display.height) - 40, num(crop["y"])))
+        cw = Swift.min(Double(display.width) - x, num(crop["w"])); ch = Swift.min(Double(display.height) - y, num(crop["h"]))
+        ox = x; oy = y
+        cfg.sourceRect = CGRect(x: x, y: y, width: cw, height: ch)
+    }
+    // `maxSide`: the picture's long side in pixels (up to the Retina 2x), so a small window stays readable.
+    let maxSide = num(req["maxSide"])
+    let outScale = maxSide > 0 ? Swift.max(0.1, Swift.min(2, maxSide / Swift.max(cw, ch))) : scale
+    cfg.width = Int(cw * outScale); cfg.height = Int(ch * outScale)
     cfg.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(fps))
     cfg.pixelFormat = kCVPixelFormatType_32BGRA
     cfg.showsCursor = false
@@ -839,17 +878,25 @@ func watchStart(_ req: [String: Any]) throws -> [String: Any] {
     let out = WatchOutput()
     let stream = SCStream(filter: filter, configuration: cfg, delegate: out)
     try stream.addStreamOutput(out, type: .screen, sampleHandlerQueue: DispatchQueue(label: "akron.watch"))
+    // Cleared before the stream starts: a still screen sends one frame only, and it must not be thrown away.
+    watch.lock.lock()
+    watch.frames = 0; watch.changeFrame = 0; watch.keptFrame = 0; watch.width = 0; watch.height = 0; watch.grid = []; watch.changedCells = 0; watch.lastChangeAt = Date(); watch.bgra = []; watch.error = ""
+    watch.pointsW = cw; watch.pointsH = ch; watch.originX = ox; watch.originY = oy; watch.fps = fps
+    watch.lock.unlock()
     let sem2 = DispatchSemaphore(value: 0)
     var startErr: Error? = nil
     stream.startCapture { e in startErr = e; sem2.signal() }
-    if sem2.wait(timeout: .now() + 5) == .timedOut { throw bad("timeout", "the screen stream did not start") }
+    // On a loaded Mac the "started" callback can come late or never while the frames already flow: a frame counts too.
+    let giveUp = Date().addingTimeInterval(8)
+    var started = false
+    while !started {
+        if sem2.wait(timeout: .now() + 0.05) == .success { started = true; break }
+        watch.lock.lock(); started = watch.frames > 0; watch.lock.unlock()
+        if !started && Date() > giveUp { stream.stopCapture { _ in }; throw bad("timeout", "the screen stream did not start") }
+    }
     if let e = startErr { throw bad("sck", "\(e)") }
-    watch.lock.lock()
-    watch.frames = 0; watch.grid = []; watch.changedCells = 0; watch.lastChangeAt = Date(); watch.bgra = []; watch.error = ""
-    watch.pointsW = Double(display.width); watch.pointsH = Double(display.height); watch.fps = fps
-    watch.lock.unlock()
     watchStream = stream; watchOutput = out
-    return ["ok": true, "fps": fps, "width": cfg.width, "height": cfg.height, "pointsWidth": display.width, "pointsHeight": display.height, "scope": pid > 0 ? "app" : "display"]
+    return ["ok": true, "fps": fps, "width": cfg.width, "height": cfg.height, "pointsWidth": cw, "pointsHeight": ch, "originX": ox, "originY": oy, "scope": ox > 0 || oy > 0 || cw < Double(display.width) || ch < Double(display.height) ? "window" : pid > 0 ? "app" : "display"]
 }
 func watchStop() -> [String: Any] {
     guard #available(macOS 12.3, *) else { return ["ok": true, "stopped": false] }
@@ -866,13 +913,74 @@ func watchStatus() -> [String: Any] {
     let now = Date()
     return ["ok": true, "watching": watchStream != nil, "frames": watch.frames, "changedCells": watch.changedCells,
             "stillMs": Int(now.timeIntervalSince(watch.lastChangeAt) * 1000), "frameAgeMs": watch.frames > 0 ? Int(now.timeIntervalSince(watch.lastFrameAt) * 1000) : -1,
-            "fps": watch.fps, "width": watch.width, "height": watch.height, "pointsWidth": watch.pointsW, "pointsHeight": watch.pointsH, "error": watch.error]
+            "fps": watch.fps, "width": watch.width, "height": watch.height, "pointsWidth": watch.pointsW, "pointsHeight": watch.pointsH, "originX": watch.originX, "originY": watch.originY, "error": watch.error,
+            "changeId": watch.changeFrame, "frameId": watch.keptFrame, "capturedAt": Int(watch.keptAt.timeIntervalSince1970 * 1000)]
+}
+
+// MARK: - Hit test (the live mode's grounding)
+// `hit` {x, y[, pid]}: the accessibility element under a screen point, read once, held as a one-element
+// snapshot so `ax_node` can press it by its own action. The live planner names pixels of a frame; this
+// snaps the pixel to the control under it when there is one (the one place Deepdive can be more exact
+// than a pixel click).
+func axHit(_ req: [String: Any]) throws -> [String: Any] {
+    try requireTrust()
+    let x = Float(num(req["x"])), y = Float(num(req["y"]))
+    let pid = Int(num(req["pid"], 0))
+    let root: AXUIElement = pid > 0 ? AXUIElementCreateApplication(pid_t(pid)) : AXUIElementCreateSystemWide()
+    AXUIElementSetMessagingTimeout(root, 1.0)
+    var hitEl: AXUIElement? = nil
+    let err = AXUIElementCopyElementAtPosition(root, x, y, &hitEl)
+    guard err == .success, let el = hitEl else {
+        // Nothing under the point: still say which app is in front, so the caller's grant and gate have a name.
+        var miss: [String: Any] = ["ok": true, "hit": false, "code": "\(err.rawValue)"]
+        if let fa = frontApp() { miss["app"] = appInfo(fa); miss["pid"] = Int(fa.processIdentifier) }
+        return miss
+    }
+    let n = readNode(el)
+    var owner: pid_t = 0
+    AXUIElementGetPid(el, &owner)
+    let acts = actionNames(el)
+    let snap = storeSnapshot([el])
+    var node = snapNodeDict(n, index: 0, parent: -1, depth: 0, focused: false, actions: acts)
+    node["snap"] = snap
+    var out: [String: Any] = ["ok": true, "hit": true, "snap": snap, "node": node, "pid": Int(owner)]
+    if owner > 0, let ra = NSRunningApplication(processIdentifier: owner) { out["app"] = appInfo(ra) }
+    return out
+}
+/// `rep` redrawn at the given size with a coordinate grid: thin lines every `grid` pixels, each crossing labelled "x,y".
+func gridPicture(_ rep: NSBitmapImageRep, width: Int, height: Int, grid: Double, k1000: Bool) throws -> NSBitmapImageRep {
+    guard let img = rep.cgImage,
+          let out = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+          let g = NSGraphicsContext(bitmapImageRep: out) else { throw bad("encode", "could not resize the picture") }
+    let W = Double(width), H = Double(height)
+    NSGraphicsContext.saveGraphicsState()
+    defer { NSGraphicsContext.restoreGraphicsState() }
+    NSGraphicsContext.current = g
+    g.cgContext.interpolationQuality = .high
+    g.cgContext.draw(img, in: CGRect(x: 0, y: 0, width: W, height: H))
+    if grid >= 20 {
+        let cyan = NSColor(srgbRed: 0, green: 1, blue: 1, alpha: 1)
+        cyan.withAlphaComponent(0.45).setFill()
+        for x in stride(from: grid, to: W, by: grid) { CGRect(x: x, y: 0, width: 1, height: H).fill(using: .sourceOver) }
+        for y in stride(from: grid, to: H, by: grid) { CGRect(x: 0, y: H - y, width: W, height: 1).fill(using: .sourceOver) }
+        let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: cyan]
+        for x in stride(from: grid, to: W, by: grid) { for y in stride(from: grid, to: H, by: grid) {
+            let label = NSAttributedString(string: k1000 ? "\(Int((x / W * 1000).rounded())),\(Int((y / H * 1000).rounded()))" : "\(Int(x)),\(Int(y))", attributes: attrs)
+            let box = label.size()
+            NSColor.black.withAlphaComponent(0.6).setFill()
+            CGRect(x: x + 1, y: H - y - box.height - 1, width: box.width + 4, height: box.height).fill(using: .sourceOver)
+            label.draw(at: CGPoint(x: x + 3, y: H - y - box.height - 1))
+        } }
+    }
+    g.flushGraphics()
+    return out
 }
 /// The latest changed frame as a JPEG (base64), scaled to the stream size. Nothing is written to disk.
 func watchFrame(_ req: [String: Any]) throws -> [String: Any] {
     watch.lock.lock()
     let w = watch.width, h = watch.height, bytes = watch.bgra
-    let pw = watch.pointsW, ph = watch.pointsH
+    let pw = watch.pointsW, ph = watch.pointsH, ox = watch.originX, oy = watch.originY
+    let frameId = watch.keptFrame, keptAt = watch.keptAt
     watch.lock.unlock()
     guard w > 0, h > 0, bytes.count == w * h * 4 else { throw bad("no_frame", "no frame yet") }
     guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: w, pixelsHigh: h, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: w * 4, bitsPerPixel: 32),
@@ -884,10 +992,11 @@ func watchFrame(_ req: [String: Any]) throws -> [String: Any] {
     }
     // Masks in screen points: `mask` rectangles are blacked out (password fields), and with `keep` everything
     // outside those rectangles is blacked out too (other apps' windows). Applied here, before any pixel leaves.
+    // A cropped capture's rectangles are shifted by the crop's origin first.
     let sx = pw > 0 ? Double(w) / pw : 1, sy = ph > 0 ? Double(h) / ph : 1
     func rects(_ v: Any?) -> [(Int, Int, Int, Int)] {
         ((v as? [[String: Any]]) ?? []).compactMap { r in
-            let x = num(r["x"]), y = num(r["y"]), rw = num(r["w"]), rh = num(r["h"])
+            let x = num(r["x"]) - ox, y = num(r["y"]) - oy, rw = num(r["w"]), rh = num(r["h"])
             if rw <= 0 || rh <= 0 { return nil }
             return (Swift.max(0, Int(x * sx) - 1), Swift.max(0, Int(y * sy) - 1), Swift.min(w, Int((x + rw) * sx) + 1), Swift.min(h, Int((y + rh) * sy) + 1))
         }
@@ -899,8 +1008,29 @@ func watchFrame(_ req: [String: Any]) throws -> [String: Any] {
     }
     for m in rects(req["mask"]) { for y in m.1..<Swift.max(m.1, m.3) { for x in m.0..<Swift.max(m.0, m.2) { black(x, y) } } }
     let q = Swift.max(0.3, Swift.min(0.95, num(req["quality"], 0.6)))
-    guard let jpeg = rep.representation(using: .jpeg, properties: [.compressionFactor: q]) else { throw bad("encode", "could not encode JPEG") }
-    return ["ok": true, "jpeg": jpeg.base64EncodedString(), "width": w, "height": h, "pointsWidth": pw, "pointsHeight": ph, "scale": pw > 0 ? Double(w) / pw : 1]
+    // 1.5.0: `shortSide` resizes the picture (its short side in pixels, the long one at most 2048), and `grid` draws
+    // a labelled coordinate grid on it (`gridUnit` "k1000": labels on a 0–1000 scale), so the model can read off
+    // where a point is. Drawn on the outgoing picture only, after the masks; never on the screen.
+    var picture = rep
+    // `region` {x,y,w,h} in screen points: only that part of the (already masked) picture, for a closer look at a spot.
+    var rw = pw, rh = ph, rx = ox, ry = oy
+    if let g = req["region"] as? [String: Any], num(g["w"]) >= 8, num(g["h"]) >= 8, pw > 0, ph > 0 {
+        let x0 = Swift.max(0, Swift.min(w - 8, Int(((num(g["x"]) - ox) * sx).rounded()))), y0 = Swift.max(0, Swift.min(h - 8, Int(((num(g["y"]) - oy) * sy).rounded())))
+        let cw = Swift.min(w - x0, Int((num(g["w"]) * sx).rounded())), ch = Swift.min(h - y0, Int((num(g["h"]) * sy).rounded()))
+        guard let part = rep.cgImage?.cropping(to: CGRect(x: x0, y: y0, width: cw, height: ch)) else { throw bad("encode", "could not cut the region") }
+        picture = NSBitmapImageRep(cgImage: part)
+        rx = ox + Double(x0) / sx; ry = oy + Double(y0) / sy; rw = Double(cw) / sx; rh = Double(ch) / sy
+    }
+    let short = num(req["shortSide"]), grid = num(req["grid"])
+    if short >= 200 || grid >= 20 {
+        let fw = picture.pixelsWide, fh = picture.pixelsHigh
+        let f = short >= 200 ? Swift.min(short / Double(Swift.min(fw, fh)), 2048 / Double(Swift.max(fw, fh))) : 1
+        picture = try gridPicture(picture, width: Int(Double(fw) * f), height: Int(Double(fh) * f), grid: grid, k1000: text(req["gridUnit"]) == "k1000")
+    }
+    let outW = picture.pixelsWide, outH = picture.pixelsHigh
+    guard let jpeg = picture.representation(using: .jpeg, properties: [.compressionFactor: q]) else { throw bad("encode", "could not encode JPEG") }
+    return ["ok": true, "jpeg": jpeg.base64EncodedString(), "width": outW, "height": outH, "pointsWidth": rw, "pointsHeight": rh, "originX": rx, "originY": ry, "scale": rw > 0 ? Double(outW) / rw : 1,
+            "frameId": frameId, "capturedAt": Int(keptAt.timeIntervalSince1970 * 1000)]
 }
 
 // MARK: - Input monitor (`--monitor`)
@@ -975,18 +1105,18 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
     case "trusted":
         return ["ok": true, "trusted": AXIsProcessTrusted()]
     case "front":
-        return ["ok": true, "front": appInfo(NSWorkspace.shared.frontmostApplication)]
+        return ["ok": true, "front": appInfo(frontApp()), "secureInput": IsSecureEventInputEnabled()]
     case "activate":
         guard let ra = runningApp(text(req["app"])), !text(req["app"]).isEmpty else { throw bad("not_running", "app not running: \(text(req["app"]))") }
-        if NSWorkspace.shared.frontmostApplication?.processIdentifier != ra.processIdentifier {
+        if frontApp()?.processIdentifier != ra.processIdentifier {
             ra.unhide()
             ra.activate(options: [.activateAllWindows])
             // macOS may refuse activation from a background process; report it so
             // the app can fall back to LaunchServices (`open -b`).
             var waited = 0.0
-            while waited < 600 && NSWorkspace.shared.frontmostApplication?.processIdentifier != ra.processIdentifier { sleepMs(50); waited += 50 }
+            while waited < 600 && frontApp()?.processIdentifier != ra.processIdentifier { sleepMs(50); waited += 50 }
         }
-        let isFront = NSWorkspace.shared.frontmostApplication?.processIdentifier == ra.processIdentifier
+        let isFront = frontApp()?.processIdentifier == ra.processIdentifier
         if !isFront { throw bad("not_front", "\(ra.localizedName ?? "The app") did not come to the front") }
         return ["ok": true, "front": appInfo(ra)]
     case "move":
@@ -1059,6 +1189,8 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
         return try axTree(req)
     case "ax_node":
         return try axNode(req)
+    case "hit":
+        return try axHit(req)
     case "watch_start":
         return try watchStart(req)
     case "watch_stop":

@@ -2,20 +2,25 @@
 /**
  * Deepdive IPC: Akron's own computer-use agent, behind the `deepdive` feature flag
  * (features.json, off by default); macOS in this phase (Windows UIA / Linux AT-SPI documented
- * as the next phase in docs/DEEPDIVE.md).
+ * as the next phase in docs/DEEPDIVE.md). Deepdive has one mode: the screen streamed as pictures
+ * to a realtime model (OpenAI Realtime by default, Gemini Live by setting), its commands run as they
+ * arrive with real clicks and keystrokes. Without a realtime key a run says it needs a live-video model.
+ * The helper starts with Akron when the flag is on and stays resident; it exits with the app.
  *
  * Channel `autobot:deepdive`, ops:
- *   status                       flag, platform, helper, engine, loop, voice, journal path
- *   see / act / journal          phase-1 primitives (a view with element ids; one action on an id)
- *   run { task, app, mode }      the agent loop (electron/deepdive/loop.js); events `{type:'deepdive',…}`
+ *   status                       flag, platform, helper, engine, loop, voice, journal path, live backend
+ *   see / act / journal          the panel's overlay primitives (a view with element ids; one action on an id)
+ *   run { task, app, mode }      the live loop (deepdive/src/live-loop.js); events `{type:'deepdive',…}`
  *   stop / resume                user control; Esc and the HUD Stop pill stop a run too
  *   grants { action }            list | grant { app, tier, remember } | revoke { app } | clearSession
  *   voice { action }             ptt-on { accelerator } | ptt-off | listening { on } | speak { text }
  *   audit { limit }              Deepdive's entries in the hash-chained audit ledger
  *   steer { text }               what the user says while a run is live (voice or the steer box): stop / hold / note
  *   interrupt { why }            barge-in: pause before the next action (the renderer's voice detector calls it)
- *   live { action: status }      whether a realtime stream (OpenAI Realtime / Gemini Live) is available
- *   run also takes { speed: deliberate|balanced|fast, surface: native|web, speak: bool, live: bool }
+ *   live                         which realtime backend is available, and whether one is streaming
+ *   warm { app }                 pre-warm while the user types: the helper, the first view and the live session (no picture sent)
+ *   audio { pcm16 }              microphone audio for a live run
+ *   run also takes { mode: drive|background, speed, speak: bool }
  *
  * Consent stays what Computer Use already asks: every look needs the *access* grant and every
  * action the *full control* grant (bridge-approval.ensureComputerGrant: `computer_deepdive_run` /
@@ -28,56 +33,47 @@
  * resolve against); `stop` works with the flag off, and switching the flag off stops a run and the
  * push-to-talk key. The ledger write is fail-closed: an action whose entry cannot be written does not run.
  */
-const { createDeepdive } = require('../deepdive/grounding');
-const { createJournal } = require('../deepdive/journal');
-const { createPerceiver } = require('../deepdive/perceive');
-const { createGrants } = require('../deepdive/grants');
-const gate = require('../deepdive/gate');
-const { createLoop } = require('../deepdive/loop');
-const { createModel } = require('../deepdive/model');
-const { createVoice } = require('../deepdive/voice');
-const { createMonitor } = require('../deepdive/monitor');
-const { createWatcher } = require('../deepdive/watch');
-const { createWebSurface } = require('../deepdive/web');
-const { createJudge } = require('../deepdive/judge');
-const { createLive } = require('../deepdive/live');
-const { NAMES: SPEEDS, normalizeSpeed } = require('../deepdive/speed');
+const deepdive = require('../../deepdive');
+const { createVoice } = require('../../deepdive/src/voice');
+const { NAMES: SPEEDS, normalizeSpeed } = require('../../deepdive/src/speed');
+const host = require('../deepdive-host');
+const { gate } = deepdive;
 
-// Where a native layer exists: macOS (AX), Windows (UIA) and Linux (AT-SPI), electron/deepdive/native.js.
-const SUPPORTED_PLATFORMS = new Set(require('../deepdive/native').SUPPORTED);
+// Where a native layer exists: macOS (AX), Windows (UIA) and Linux (AT-SPI), deepdive/src/native.js.
+const SUPPORTED_PLATFORMS = new Set(deepdive.SUPPORTED_PLATFORMS);
+const { liveKeysFromSettings } = host;
 
-/**
- * Keys for a realtime stream, read from the saved providers (never logged, never stored elsewhere): an OpenAI
- * key for api.openai.com, a Gemini key for generativelanguage.googleapis.com. Nothing else qualifies.
- */
-function liveKeysFromSettings(settings) {
-  const out = {};
-  const seen = [];
-  const push = (p) => { if (p && typeof p === 'object') seen.push(p); };
-  push(settings && settings.provider);
-  const list = settings && settings.providers;
-  if (Array.isArray(list)) list.forEach(push); else if (list && typeof list === 'object') Object.values(list).forEach(push);
-  for (const p of seen) {
-    const base = String(p.baseURL || p.baseUrl || '').toLowerCase();
-    const key = String(p.apiKey || '').trim();
-    if (!key) continue;
-    if (/api\.openai\.com/.test(base) && !out.openai) out.openai = key;
-    if (/generativelanguage\.googleapis\.com/.test(base) && !out.gemini) out.gemini = key;
+/** A test's old-shape live stub (`available() → { any }`, `open()`) as a realtime factory. */
+function adaptLive(dep) {
+  if (!dep) return null;
+  if (typeof dep.available === 'function' && typeof dep.open === 'function') {
+    return { backend: dep.backend || '', available: () => { const a = dep.available(); return typeof a === 'object' && a ? !!a.any : !!a; }, open: (o) => dep.open(o) };
   }
-  return out;
+  return null;
+}
+
+/** Akron's own window (the small one while Deepdive works, always on top), as the card's parent: a box without one can open behind the app being driven. */
+function cardWindow() {
+  try {
+    const wins = require('electron').BrowserWindow.getAllWindows().filter((w) => !w.isDestroyed() && w.isVisible() && w.isFocusable() && !w.getParentWindow());
+    const w = wins.find((x) => x.isAlwaysOnTop()) || wins[0];
+    return w ? { sender: w.webContents } : null;
+  } catch (_) { return null; }
 }
 
 function register({ ipcMain, electron = null, computer, computeruse, pendingComputerUseRef, broadcast, store, createNative, journalDir, grantsFile, platform = process.platform,
-  hud = null, confirm = null, audit = null, listAudit = null, model = null, capture = undefined, openApp = undefined, speaker = null,
-  monitor: monitorDep = undefined, watcher: watcherDep = undefined, web: webDep = undefined, judge: judgeDep = undefined, live: liveDep = undefined, tiny = undefined } = {}) {
+  hud = null, confirm = null, audit = null, listAudit = null, model = null, openApp = undefined, speaker = null,
+  monitor: monitorDep = undefined, watcher: watcherDep = undefined, web: webDep = undefined, judge: judgeDep = undefined, live: liveDep = undefined, tiny = undefined, helperDir = '', warmOnStart = undefined } = {}) {
   const send = (evt) => { try { broadcast && broadcast(evt); } catch (_) {} };
   const flagOn = () => { try { return !!store.getFeatures().deepdive; } catch (_) { return false; } };
   const autoApprove = () => { try { return !!store.getFeatures().autoApproveAgentTools; } catch (_) { return false; } };
-  const journal = createJournal(journalDir ? { dir: journalDir } : {});
-  const grants = createGrants(grantsFile ? { file: grantsFile } : {});
+  const settings = () => { try { return (store && typeof store.getSettings === 'function' && store.getSettings()) || {}; } catch (_) { return {}; } };
+  // The journal rests under the data folder, its lines encrypted with the OS keychain where Electron offers it, expiring after 7 days.
+  const journal = deepdive.createJournal({ ...(journalDir ? { dir: journalDir } : {}), cipher: journalDir ? null : host.journalCipher() });
+  const grants = deepdive.createGrants(grantsFile ? { file: grantsFile } : {});
   const theHud = hud || (() => { try { return require('../computer-hud'); } catch (_) { return null; } })();
   // The signal closes the card when the run stops (a late answer from a stopped run is ignored by the loop).
-  const theConfirm = confirm || (async ({ lines, signal }) => { try { return await require('../ipc-confirm').confirm(null, { kind: 'deepdive', lines, signal: signal || null }); } catch (_) { return false; } });
+  const theConfirm = confirm || (async ({ lines, signal }) => { try { return await require('../ipc-confirm').confirm(cardWindow(), { kind: 'deepdive', lines, signal: signal || null }); } catch (_) { return false; } });
   // Throws when the ledger cannot be written: the loop then refuses the action (fail closed).
   const theAudit = audit || ((event) => require('../audit-ledger').appendAuditEntry(event));
   const auditSoft = (event) => { try { theAudit(event); } catch (_) {} };
@@ -85,46 +81,34 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
   const theListAudit = listAudit || ((limit) => { try { return require('../audit-ledger').listAuditEntries({ limit }); } catch (_) { return []; } });
   const voice = createVoice({ globalShortcut: electron && electron.globalShortcut ? electron.globalShortcut : null, broadcast: send, speaker });
 
-  let dd = null;
+  let agent = null;    // the package's agent (deepdive/index.js createAgent), built on first use
   let native = null;
-  let loop = null;
-  let monitor = null;
-  let watcher = null;
-  let webSurface = null;
-  /** The web surface (Akron's Browser pane through its DOM), shared by the loop and the `see` op. */
-  function theWebSurface() { if (!webSurface) webSurface = webDep !== undefined ? webDep : createWebSurface({}); return webSurface; }
-  let judge = null;
-  let liveSession = null;
+  let dd = null;       // its perception engine (also used by `see` / `act` before a run)
   let speakReplies = false;
-  const theLive = liveDep !== undefined ? liveDep : createLive({ getKeys: () => { try { return liveKeysFromSettings(store && typeof store.getSettings === 'function' ? store.getSettings() : {}); } catch (_) { return {}; } }, instructions: require('../deepdive/planner').SYSTEM });
+  // The realtime session factory: a test's stub, else a Gemini / OpenAI key from the saved providers or the Keychain, read per run.
+  const realtime = liveDep !== undefined ? () => adaptLive(liveDep) : () => { try { return host.realtimeFor({ settings: settings() }); } catch (_) { return null; } };
+  const liveInfo = () => { const rt = realtime(); let any = false; try { any = !!(rt && rt.available()); } catch (_) {} return { any, backend: any ? rt.backend || '' : '', model: any ? rt.model || '' : '', streaming: !!(agent && agent.status().live), warm: !!(agent && agent.status().warmSession), hint: any ? '' : host.NO_LIVE_HINT }; };
+
+  function theNative() {
+    if (native) return native;
+    native = typeof createNative === 'function' ? createNative() : deepdive.createNativeFor({ platform, helperDir });
+    return native;
+  }
+  // Warm start: with the flag on, the helper is up as soon as Akron is (a ping spawns it); it stays resident and exits
+  // with the app (its stdin closes). Nothing is captured and nothing leaves the machine until a run starts.
+  let helperWarmedAt = 0;
+  function warmHelper() {
+    if (!SUPPORTED_PLATFORMS.has(platform) || !flagOn() || Date.now() - helperWarmedAt < 30000) return;
+    helperWarmedAt = Date.now();
+    try { const n = theNative(); if (n && typeof n.ping === 'function') Promise.resolve(n.ping()).catch(() => {}); } catch (_) {}
+  }
+  if (warmOnStart !== false) { const t = setTimeout(warmHelper, 1500); if (t.unref) t.unref(); }
+  /** Perception before a run (`see` / `act`): the agent's engine when it exists, else a bare one on the same journal. */
   function engine() {
+    if (agent) return agent.engine;
     if (dd) return dd;
-    native = typeof createNative === 'function' ? createNative() : require('../deepdive/native').createNativeFor({ platform });
-    dd = createDeepdive({ native, journal });
+    dd = deepdive.createDeepdive({ native: theNative(), journal });
     return dd;
-  }
-  // The same provider a chat turn, the CLI and the daemon use (saved provider, else the first
-  // signed-in account or local model), with its keys resolved. Nothing Deepdive-specific to set up.
-  async function getProvider() {
-    try {
-      const rt = await require('../provider-hydrate').resolveRuntimeForTurn({});
-      if (!(rt && rt.provider && require('../provider-hydrate').isUsableProviderNode(rt.provider))) return null;
-      // Hunt 61: the chat path normalises its provider before the request (trailing slash on the base URL, model and
-      // temperature defaults); a saved base URL without the slash made Deepdive's request `…/v1chat/completions` (404).
-      const llm = require('../llm');
-      return typeof llm.normalizeProvider === 'function' ? { ...rt.provider, ...llm.normalizeProvider(rt.provider) } : rt.provider;
-    } catch (_) { return null; }
-  }
-  function theCapture() {
-    if (capture === null) return null;
-    if (typeof capture === 'function') return capture;
-    if (!computer || typeof computer.screenshot !== 'function') return null;
-    return async () => {
-      const shot = await computer.screenshot({});
-      // width/height are the display in points; the PNG is normalized to points (`scale` 1). The display's
-      // `nativeScale` is NOT the PNG's scale: passing it put every password mask at twice its coordinates.
-      return { png: Buffer.from(shot.b64, 'base64'), width: shot.width, height: shot.height, originX: shot.originX, originY: shot.originY, scale: shot.scale || 1 };
-    };
   }
   function theOpenApp() {
     if (openApp === null) return null;
@@ -136,24 +120,33 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
       return inner(String(name).trim());
     };
   }
-  function getLoop() {
-    if (loop) return loop;
+  /** The model layer: an injected one (tests), else Akron's provider adapter with Tiny / a saved fast model as the fast tier. */
+  let fastProviderPromise = null;
+  function theModel() {
+    if (model) return model;
+    const main = host.createAkronProvider();
+    const tn = tiny !== undefined ? tiny : undefined;
+    // The fast tier is resolved once, lazily (Tiny's readiness and the saved fast model can change between runs).
+    let fast = null;
+    const fastProxy = {
+      get isReady() { return () => !!fast && (typeof fast.isReady !== 'function' || fast.isReady()); },
+      complete: (o) => (fast ? fast.complete(o) : Promise.reject(Object.assign(new Error('no fast model'), { code: 'no_fast' }))),
+      decide: undefined,
+      warm: () => (fast && typeof fast.warm === 'function' ? fast.warm() : Promise.resolve(null)),
+    };
+    fastProviderPromise = host.fastProviderFor({ settings: settings(), mainProvider: main, tiny: tn }).then((f) => { fast = f; if (f && typeof f.decide === 'function') fastProxy.decide = (q) => f.decide(q); return f; }).catch(() => null);
+    return deepdive.createModel({ provider: main, fastProvider: fastProxy });
+  }
+  function getAgent() {
+    if (agent) return agent;
     const eng = engine();
-    // Phase 4 pieces: the frame watcher and the input monitor (both the helper), the web surface (the Browser
-    // pane), the two-tier judge behind the gate (Tiny for the fast tier, the main model for the reasoning tier).
-    watcher = watcherDep !== undefined ? watcherDep : (native && typeof native.watchStart === 'function' ? createWatcher({ native }) : null);
-    monitor = monitorDep !== undefined ? monitorDep : (platform === 'darwin' ? createMonitor({ binPath: native && native.monitorBin ? native.monitorBin() : null }) : null);
-    webSurface = theWebSurface();
-    const mdl = model || createModel({ getProvider, tiny: tiny === undefined ? null : tiny });
-    const tn = tiny !== undefined ? tiny : (() => { try { return require('../akron-tiny'); } catch (_) { return null; } })();
-    judge = judgeDep !== undefined ? judgeDep : createJudge({
-      gate,
-      fast: tn && typeof tn.complete === 'function' ? (q) => (typeof tn.isReady !== 'function' || tn.isReady() ? tn.complete({ ...q, maxTokens: 80, timeoutMs: 1500 }) : Promise.reject(Object.assign(new Error('Tiny is not ready'), { code: 'tiny_off' }))) : null,
-      reason: (q) => mdl.decide({ ...q, maxTokens: 160, tier: 'main' }),
-    });
-    const perceiver = createPerceiver({ engine: eng, capture: theCapture(), watcher, web: webSurface });
-    loop = createLoop({
-      engine: eng, perceiver, native, plan: mdl.plan, gate, grants, enabled: flagOn, judge, monitor, web: webSurface, watcher,
+    const nat = theNative();
+    agent = deepdive.createAgent({
+      platform, native: nat, engine: eng, model: theModel(), journal, grants, enabled: flagOn,
+      monitor: monitorDep !== undefined ? monitorDep : (platform === 'darwin' ? deepdive.createMonitor({ binPath: nat && nat.monitorBin ? nat.monitorBin() : null }) : null),
+      watcher: watcherDep, judge: judgeDep, realtime,
+      web: webDep !== undefined ? webDep : deepdive.createWebSurface({ browser: (() => { try { return require('../browser'); } catch (_) { return null; } })() }),
+      openApp: theOpenApp(), excludeBundle: 'com.autobot.app', ownPid: process.pid,
       speak: (t) => { if (speakReplies) voice.speak(t).catch(() => {}); },
       confirm: (o) => theConfirm({ ...o, title: 'Deepdive asks' }),
       requestGrant: ({ app, tier, signal }) => theConfirm({ title: 'Deepdive', signal, lines: grantLines(app, tier) }),
@@ -164,12 +157,12 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
         guide: (g) => { if (theHud && theHud.showGuide) theHud.showGuide(g || {}).catch(() => {}); },
         clear: () => { if (theHud && theHud.clearMarks) theHud.clearMarks(); if (theHud && theHud.clearGuide) theHud.clearGuide(); },
       },
-      audit: theAudit, journal, openApp: theOpenApp(), emit: send,
+      audit: theAudit, emit: send,
     });
-    loop._model = mdl;
-    if (theHud && typeof theHud.onStop === 'function') theHud.onStop(() => { try { loop.stop('hud'); } catch (_) {} });
-    return loop;
+    if (theHud && typeof theHud.onStop === 'function') theHud.onStop(() => { try { agent.stop('hud'); } catch (_) {} });
+    return agent;
   }
+  const loopStatus = () => (agent ? agent.status() : { running: false });
   function grantLines(app, tier, remember = false) {
     const name = (app && (app.name || app.bundleId)) || (typeof app === 'string' ? app : '') || 'this app';
     return [`Let Deepdive work in ${name}?`, `It will click and type in that app only (${tier === 'full' ? 'full control' : 'read only'}), with the pointer left to you in background mode.`, remember ? 'This grant is remembered on this computer until you revoke it.' : 'This grant lasts for this session.'];
@@ -178,10 +171,9 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
   /** Flag off: nothing may keep running in the background, and the push-to-talk key is let go. */
   function windDown(reason) {
     let stopped = false;
-    try { if (loop && loop.status().running) stopped = loop.stop(reason); } catch (_) {}
+    try { if (agent && agent.status().running) stopped = agent.stop(reason); } catch (_) {}
     try { if (voice.status().ptt) voice.disablePtt(); } catch (_) {}
-    try { if (monitor) monitor.stop(); } catch (_) {}
-    try { if (liveSession) { liveSession.close(); liveSession = null; } } catch (_) {}
+    try { if (agent && agent.monitor) agent.monitor.stop(); } catch (_) {}
     return stopped;
   }
   const grant = (tool, args) => {
@@ -195,20 +187,18 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
     if (!trustedSender(e)) return { ok: false, code: 'untrusted', error: 'Deepdive answers only Akron Code\'s own window.' };
     try {
       if (op === 'status') {
-        if (!flagOn()) windDown('switched off');
+        if (!flagOn()) windDown('switched off'); else warmHelper();
         let helper = null;
-        try { helper = dd && native && native.status ? native.status() : null; } catch (_) {}
-        let liveAvail = { any: false };
-        try { liveAvail = theLive ? theLive.available() : { any: false }; } catch (_) {}
-        return { ok: true, enabled: flagOn(), platform, supported: SUPPORTED_PLATFORMS.has(platform), helper, engine: dd ? dd.status() : null, loop: loop ? loop.status() : { running: false }, voice: voice.status(), grants: grants.list(), journal: journal.file,
-          speeds: SPEEDS, monitor: monitor ? monitor.status() : null, watcher: watcher ? { on: watcher.isOn(), info: watcher.info() } : null, web: webSurface ? { available: webSurface.available(), page: webSurface.page() } : null,
-          fastTier: !!(loop && loop._model && loop._model.hasFast && loop._model.hasFast()), live: { ...liveAvail, open: !!liveSession, provider: liveSession ? liveSession.provider : '' }, judge: judge ? judge.stats() : null };
+        try { helper = native && native.status ? native.status() : null; } catch (_) {}
+        const a = agent;
+        return { ok: true, enabled: flagOn(), platform, supported: SUPPORTED_PLATFORMS.has(platform), helper, engine: dd ? dd.status() : null, loop: loopStatus(), voice: voice.status(), grants: grants.list(), journal: journal.file,
+          speeds: SPEEDS, monitor: a && a.monitor ? a.monitor.status() : null, watcher: a && a.watcher ? { on: a.watcher.isOn(), info: a.watcher.info() } : null, web: a && a.web ? { available: a.web.available(), page: a.web.page() } : null,
+          fastTier: !!(a && a.model && a.model.hasFast && a.model.hasFast()), live: liveInfo(), judge: a && a.judge ? a.judge.stats() : null, warmed: !!(a && a.status().warmed) };
       }
       // Stop always works, also after the flag was switched off mid-run.
       if (op === 'stop') {
         const wound = !flagOn() && windDown('switched off');
-        const lp = loop;
-        return lp ? { ok: true, stopped: wound || lp.stop(p.reason || 'user'), ...lp.status() } : { ok: true, stopped: false, running: false };
+        return agent ? { ok: true, stopped: wound || agent.stop(p.reason || 'user'), ...agent.status() } : { ok: true, stopped: false, running: false };
       }
       if (!flagOn()) { windDown('switched off'); return { ok: false, code: 'off', error: 'Deepdive is switched off (Settings → Features → Deepdive).' }; }
       if (op === 'voice') {
@@ -235,19 +225,22 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
         return { ok: false, code: 'unknown_op', error: `Unknown grants action "${p.action}".` };
       }
       if (op === 'steer') {
-        const lp = loop;
-        if (!lp || !lp.status().running) return { ok: false, code: 'no_run', error: 'Deepdive is not running.' };
-        return { ok: true, ...lp.steer(String(p.text || '')) };
+        if (!agent || !agent.status().running) return { ok: false, code: 'no_run', error: 'Deepdive is not running.' };
+        return { ok: true, ...agent.steer(String(p.text || '')) };
       }
       if (op === 'interrupt') {
-        const lp = loop;
-        if (!lp || !lp.status().running) return { ok: false, code: 'no_run', error: 'Deepdive is not running.' };
-        return { ok: true, interrupted: lp.interrupt(String(p.why || 'you spoke')) };
+        if (!agent || !agent.status().running) return { ok: false, code: 'no_run', error: 'Deepdive is not running.' };
+        return { ok: true, interrupted: agent.interrupt(String(p.why || 'you spoke')) };
       }
-      if (op === 'live') {
-        let avail = { any: false };
-        try { avail = theLive ? theLive.available() : { any: false }; } catch (_) {}
-        return { ok: true, ...avail, open: !!liveSession, provider: liveSession ? liveSession.provider : '' };
+      if (op === 'live') return { ok: true, ...liveInfo() };
+      // Microphone audio for a live run (PCM16 base64 chunks from the renderer).
+      if (op === 'audio') return { ok: true, sent: !!(agent && agent.audio(p.pcm16)) };
+      // Pre-warm while the user types: the helper, the first view of the target app and the live session (no picture is sent).
+      if (op === 'warm') {
+        if (!SUPPORTED_PLATFORMS.has(platform)) return { ok: false, code: 'platform', error: 'No native layer on this platform.' };
+        if (agent && agent.status().running) return { ok: true, skipped: 'running' };
+        const a = getAgent();
+        return { ok: true, ...(await a.warm({ app: typeof p.app === 'string' ? p.app : '' })) };
       }
       if (op === 'audit') {
         const limit = Math.min(500, Number(p.limit) || 50);
@@ -255,12 +248,12 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
         return { ok: true, entries: all.filter((r) => r && r.event && r.event.actor === 'deepdive').slice(-limit) };
       }
       if (!SUPPORTED_PLATFORMS.has(platform)) return { ok: false, code: 'platform', error: 'Deepdive runs on macOS, Windows and Linux; this platform has no native layer.' };
-      const busy = () => !!(loop && loop.status().running);
+      const busy = () => !!(agent && agent.status().running);
       if (op === 'see') {
         if (busy()) return { ok: false, code: 'busy', error: 'Deepdive is running. Stop it first.' };
         if (!(await grant('computer_ax_find', p))) return { ok: false, code: 'denied', error: 'Deepdive needs Computer Use access. You did not allow it.' };
         // `surface: 'web'`: the page in Akron's Browser pane through its DOM (no accessibility read of the front app).
-        const r = p.surface === 'web' ? await theWebSurface().see() : await engine().see(p);
+        const r = p.surface === 'web' ? await getAgent().see({ surface: 'web' }) : await engine().see(p);
         const s = r.snapshot;
         if (p.marks !== false && theHud && theHud.showMarks) theHud.showMarks({ marks: r.marks, label: 'Deepdive view' }).catch(() => {});
         return { ok: true, snap: s.snap, app: s.app, focusedWindow: s.focusedWindow, windows: s.windows, text: r.text, marks: r.marks, stats: s.stats,
@@ -299,42 +292,39 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
       if (op === 'run') {
         const task = typeof p.task === 'string' ? p.task.trim() : '';
         if (!task) return { ok: false, code: 'no_task', error: 'Tell Deepdive what to do first.' };
-        if (loop && loop.status().running) return { ok: false, code: 'busy', error: 'Deepdive is already running. Stop it first.' };
+        if (busy()) return { ok: false, code: 'busy', error: 'Deepdive is already running. Stop it first.' };
         if (!(await grant('computer_deepdive_run', {}))) return { ok: false, code: 'denied', error: 'Deepdive needs Computer Use full control. You did not allow it.' };
-        const lp = getLoop();
-        if (lp.status().running) return { ok: false, code: 'busy', error: 'Deepdive is already running. Stop it first.' };
+        const a = getAgent();
+        if (a.status().running) return { ok: false, code: 'busy', error: 'Deepdive is already running. Stop it first.' };
         // One agent on the mouse and keyboard at a time: Computer Use in a chat turn waits while this runs.
         const claim = computer && typeof computer.claimInput === 'function' ? computer.claimInput('deepdive') : { ok: true };
         if (!claim.ok) return { ok: false, code: 'busy', error: claim.error || 'Computer Use is busy.' };
-        const mode = p.mode === 'drive' ? 'drive' : 'background';
-        const saved = store && typeof store.getSettings === 'function' ? (store.getSettings() || {}) : {};
+        // Drive (real HID input, the pointer moves) is how Deepdive works; Background keeps the pointer with the user.
+        const mode = p.mode === 'background' ? 'background' : 'drive';
+        const saved = settings();
         const speed = normalizeSpeed(p.speed || saved.deepdiveSpeed);
         speakReplies = !!p.speak;
+        // No realtime key: say what is needed instead of running anything else.
+        if (!a.liveAvailable()) { try { if (computer && typeof computer.releaseInput === 'function') computer.releaseInput('deepdive'); } catch (_) {} return { ok: false, code: 'no_live', error: a.liveInfo().reason === deepdive.NO_LIVE ? host.NO_LIVE_HINT : a.liveInfo().reason }; }
         // The HUD (and its Stop) stays up for the whole run; in Background mode bare Escape stays the user's
         // (Escape twice within a second stops in both modes, through the input monitor).
         try { if (theHud && typeof theHud.setSession === 'function') theHud.setSession({ active: true, bareEscape: mode === 'drive' }); } catch (_) {}
-        // The live stream, when asked for and available: the run's planner is the realtime session.
-        let planOverride = null;
-        if (p.live && theLive) {
-          try { liveSession = await theLive.open({}); planOverride = liveSession.plan; } catch (e) { liveSession = null; send({ type: 'deepdive', kind: 'live', ok: false, error: String(e && e.message || e) }); }
-        }
         // The run outlives this IPC call: the renderer follows `deepdive` events and `status`.
-        const started = lp.run({ task, app: typeof p.app === 'string' ? p.app : '', mode, maxTurns: Math.min(60, Number(p.maxTurns) || 20), withImage: p.withImage === true ? true : (p.withImage === false ? false : null), speed, surface: p.surface === 'web' ? 'web' : 'native', plan: planOverride });
+        const started = a.run({ task, app: typeof p.app === 'string' ? p.app : '', mode, maxMs: Math.min(600000, Math.max(30000, Number(p.maxMs) || 300000)), speed });
         started.catch(() => {}).finally(() => {
           try { if (computer && typeof computer.releaseInput === 'function') computer.releaseInput('deepdive'); } catch (_) {}
           try { if (theHud && typeof theHud.setSession === 'function') theHud.setSession({ active: false }); } catch (_) {}
-          try { if (monitor) monitor.stop(); } catch (_) {}
-          try { if (liveSession) { liveSession.close(); liveSession = null; } } catch (_) {}
+          try { if (a.monitor) a.monitor.stop(); } catch (_) {}
         });
         await new Promise((r) => setTimeout(r, 30));
-        return { ok: true, ...lp.status() };
+        return { ok: true, ...a.status() };
       }
-      if (op === 'resume') { const lp = getLoop(); return { ok: true, resumed: lp.resume(), ...lp.status() }; }
+      if (op === 'resume') { const a = getAgent(); return { ok: true, resumed: a.resume(), ...a.status() }; }
       return { ok: false, code: 'unknown_op', error: `Unknown Deepdive action "${op}".` };
     } catch (e) { return err(e); }
   });
 
-  return { engine, journal, grants, voice, getLoop, _monitor: () => monitor, _watcher: () => watcher, _judge: () => judge };
+  return { engine, journal, grants, voice, getAgent, getLoop: () => getAgent().loop, _monitor: () => (agent ? agent.monitor : null), _watcher: () => (agent ? agent.watcher : null), _judge: () => (agent ? agent.judge : null) };
 }
 
 module.exports = { register, liveKeysFromSettings };

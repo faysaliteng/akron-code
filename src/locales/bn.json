@@ -4783,4 +4783,22 @@
 "Stream the view to a realtime model (OpenAI Realtime or Gemini Live, whichever key you have) instead of the turn-by-turn model. Falls back to the normal planner when the stream cannot open.":"পালা-ভিত্তিক মডেলের বদলে দৃশ্যটি একটি রিয়েলটাইম মডেলে স্ট্রিম করুন (OpenAI Realtime বা Gemini Live, যে কী আছে)। স্ট্রিম না খুললে সাধারণ পরিকল্পকে ফিরে যায়।",
 "Start on the page open in Akron's browser. Pages are driven through the page itself (links, fields, buttons), never through pixels; the agent can still open native apps from there.":"Akron-এর ব্রাউজারে খোলা পেজ থেকে শুরু করুন। পেজগুলো পেজের মাধ্যমেই চালানো হয় (লিংক, ফিল্ড, বোতাম), কখনও পিক্সেলে নয়; এজেন্ট সেখান থেকে নেটিভ অ্যাপও খুলতে পারে।",
 "Keep the microphone open while Deepdive works: speaking pauses it at once; 'stop' ends the run, 'wait' holds it, anything else steers the next step. Transcribed on this machine; nothing is recorded.":"Deepdive কাজ করার সময় মাইক্রোফোন খোলা রাখুন: কথা বললে সঙ্গে সঙ্গে থামে; 'থামো' রান শেষ করে, 'অপেক্ষা করো' ধরে রাখে, অন্য কিছু পরের ধাপ নির্দেশ করে। এই কম্পিউটারেই প্রতিলিপি হয়; কিছুই রেকর্ড হয় না।"
-}
+,
+"(Esc twice to stop)":"(থামাতে দুবার Esc)",
+"(first view ready)":"(প্রথম দৃশ্য প্রস্তুত)",
+"(you acted after that frame)":"(সেই ফ্রেমের পরে আপনি কিছু করেছেন)",
+"Deepdive needs a live-video model. Add an OpenAI or Gemini key to use it.":"Deepdive-এর একটি লাইভ-ভিডিও মডেল দরকার। ব্যবহার করতে একটি OpenAI বা Gemini কী যোগ করুন।",
+"Needs a live-video model":"লাইভ-ভিডিও মডেল দরকার",
+"Your screen is being streamed to the realtime model for this task only":"শুধু এই কাজের জন্য আপনার স্ক্রিন রিয়েলটাইম মডেলে পাঠানো হচ্ছে",
+"about to:":"এখন করতে যাচ্ছে:",
+"latency per step:":"প্রতি ধাপে বিলম্ব:",
+"live mode unavailable:":"লাইভ মোড পাওয়া যাচ্ছে না:",
+"live stream closed":"লাইভ স্ট্রিম বন্ধ",
+"live stream open:":"লাইভ স্ট্রিম চালু:",
+"ms ·":"ms ·",
+"observation → command: from the frame or view the command was based on to its arrival":"পর্যবেক্ষণ → কমান্ড: যে ফ্রেম বা দৃশ্যের ওপর কমান্ডটি ভিত্তি করে, সেখান থেকে তার পৌঁছানো পর্যন্ত",
+"queue wait: from arrival to the start of execution":"সারিতে অপেক্ষা: পৌঁছানো থেকে চালু হওয়া পর্যন্ত",
+"refused a stale command:":"পুরোনো কমান্ড প্রত্যাখ্যাত:",
+"see→cmd":"দেখা→কমান্ড",
+"warmed in":"প্রস্তুত হতে লেগেছে",
+"● streaming screen":"● স্ক্রিন স্ট্রিম হচ্ছে"}

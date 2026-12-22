@@ -50,7 +50,7 @@ module.exports = { collectTests, TEST_EXTS };
 if (require.main === module) {
   const files = process.argv.slice(2).length
     ? process.argv.slice(2)
-    : collectTests(path.join(__dirname, '..', 'test'), 'test').concat(collectTests(path.join(__dirname, '..', 'mobile', 'test'), path.join('mobile', 'test')));
+    : collectTests(path.join(__dirname, '..', 'test'), 'test').concat(collectTests(path.join(__dirname, '..', 'deepdive', 'test'), path.join('deepdive', 'test'))).concat(collectTests(path.join(__dirname, '..', 'mobile', 'test'), path.join('mobile', 'test')));
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'akron-test-')));
   const r = spawnSync(process.execPath, ['--test', '--test-concurrency=4', ...files], {
     cwd: path.join(__dirname, '..'),

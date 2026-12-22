@@ -1,5 +1,5 @@
 'use strict';
-require('./helpers/seal-home');
+require('./helpers/seal');
 // Deepdive's pure modules: the safety gate (code-level rules the model cannot talk past), the
 // one-command-per-line planner protocol, and per-app grants. No screen, no model, no Electron.
 const test = require('node:test');
@@ -7,9 +7,9 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const gate = require('../electron/deepdive/gate');
-const planner = require('../electron/deepdive/planner');
-const { createGrants } = require('../electron/deepdive/grants');
+const gate = require('../src/gate');
+const planner = require('../src/planner');
+const { createGrants } = require('../src/grants');
 
 const btn = (label, extra = {}) => ({ id: 'e1', kind: 'button', role: 'AXButton', label, ...extra });
 
@@ -142,4 +142,11 @@ test('grants: session grants stay in memory, remembered ones go to a 0600 file, 
   assert.throws(() => g.grant('', 'full'));
   assert.throws(() => g.grant('x', 'root'));
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('gate: what stands inside a text box is content: a terminal showing "Last login" is no sign-in, a Log in button is', () => {
+  const g = require('../src/gate'); const app = { name: 'Terminal', bundleId: 'com.apple.Terminal' };
+  const c = (element) => g.decide({ command: { cmd: 'click', x: 1, y: 1 }, app, element, request: 'run sw_vers' });
+  assert.notStrictEqual(c({ kind: 'text area', role: 'AXTextArea', label: 'shell', value: 'Last login: Tue Dec 22' }).category, 'credential');
+  assert.strictEqual(c({ kind: 'button', role: 'AXButton', label: 'Log in', value: '' }).category, 'credential');
 });

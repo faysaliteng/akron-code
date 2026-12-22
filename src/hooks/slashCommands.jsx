@@ -556,7 +556,7 @@ export async function runSlashCommandImpl(raw, opts = {}, ctx = {}) {
       break;
     }
     case 'deepdive': {
-      // Deepdive from the chat: `/deepdive <task>` starts a run (flags: --fast | --deliberate | --drive | --web);
+      // Deepdive from the chat: `/deepdive <task>` starts a run (real mouse and keyboard; --background keeps the pointer yours);
       // `/deepdive` alone, or with Deepdive switched off, opens its panel in Settings → Features.
       const dd = window.autobot && window.autobot.deepdive;
       const words = argText.split(/\s+/).filter(Boolean);
@@ -564,14 +564,14 @@ export async function runSlashCommandImpl(raw, opts = {}, ctx = {}) {
       const taskText = words.filter((w) => !/^--/.test(w)).join(' ').trim();
       if (!dd || !(features && features.deepdive) || !taskText) {
         if (dd && !(features && features.deepdive)) note('Deepdive is switched off. Turn it on under Settings → Features → Deepdive, then try `/deepdive <task>`.');
-        else if (!taskText) note('Tell Deepdive what to do: `/deepdive open Calculator and compute 12 times 7` (add `--fast`, `--deliberate`, `--drive` or `--web`).');
+        else if (!taskText) note('Tell Deepdive what to do: `/deepdive open Calculator and compute 12 times 7` (add `--background` to keep the pointer yours).');
         openSettingsAt('security');
         break;
       }
-      const speed = flags.has('fast') ? 'fast' : flags.has('deliberate') ? 'deliberate' : 'balanced';
+      const mode = flags.has('background') ? 'background' : 'drive';
       try {
-        const r = await dd('run', { task: taskText, mode: flags.has('drive') ? 'drive' : 'background', speed, surface: flags.has('web') ? 'web' : 'native' });
-        if (r && r.ok) note(`**Deepdive** started (${speed}, ${flags.has('drive') ? 'drive' : 'background'}${flags.has('web') ? ', web' : ''}): ${taskText}\n\nIt pauses when you move the mouse or type, and stops on Escape twice. Progress and the audit trail are in Settings → Features → Deepdive.`);
+        const r = await dd('run', { task: taskText, mode });
+        if (r && r.ok) note(`**Deepdive** started (${mode}): ${taskText}\n\nIt pauses when you move the mouse or type, and stops on Escape twice. Progress and the audit trail are in Settings → Features → Deepdive.`);
         else note('⚠️ Deepdive could not start: ' + ((r && r.error) || 'unknown error'));
       } catch (e) { note('⚠️ Deepdive could not start: ' + (e && e.message || e)); }
       break;

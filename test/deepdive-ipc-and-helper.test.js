@@ -10,9 +10,10 @@ const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
 
+const { fakeLive, fakeWatcher } = require('./helpers/fake-live');
 const ROOT = path.join(__dirname, '..');
 const H = require('../electron/computer-helper');
-const { createMacNative } = require('../electron/deepdive/native-mac');
+const { createMacNative } = require('../deepdive/src/native-mac');
 
 const FAKE = `
 const rl = require('readline').createInterface({ input: process.stdin });
@@ -41,7 +42,7 @@ test('the Swift helper source has the Deepdive commands and a bumped version', (
   const src = fs.readFileSync(path.join(ROOT, 'native/computer-helper/AkronComputerHelper.swift'), 'utf8');
   assert.match(src, /case "ax_tree":\s*return try axTree\(req\)/);
   assert.match(src, /case "ax_node":\s*return try axNode\(req\)/);
-  assert.match(src, /let HELPER_VERSION = "1\.3\.0"/);
+  assert.match(src, /let HELPER_VERSION = "1\.5\.0"/);
   // Phase 4: the live stream, the masked frame, the input monitor and the mark on the event source.
   for (const cmd of ['watch_start', 'watch_stop', 'watch_status', 'frame']) assert.match(src, new RegExp(`case "${cmd}":`), cmd);
   assert.match(src, /contains\("--monitor"\) \{ runMonitor\(\) \}/);
@@ -75,7 +76,7 @@ test('the macOS adapter drives ax_tree / ax_node / click through the JSON-lines 
   const { client, cleanup } = fakeHelper();
   try {
     const native = createMacNative({ helper: client });
-    const { createDeepdive } = require('../electron/deepdive/grounding');
+    const { createDeepdive } = require('../deepdive/src/grounding');
     const dd = createDeepdive({ native, now: () => 1 });
     const v = await dd.see({ app: 'Notes' });
     assert.match(v.text, /^Notes · window "Main"\n\[e1\] button "OK" \(10,10 60×24\)$/);
@@ -152,13 +153,13 @@ test('IPC: run / stop / grants / voice / audit ops drive the loop with injected 
     node: async () => ({ ok: true, via: 'ax-action', action: 'AXPress' }),
     clickAt: async () => ({ ok: true }), type: async () => ({ ok: true }), key: async () => ({ ok: true }), scroll: async () => ({ ok: true }),
     activity: async () => ({ userInput: false, mouseIdleMs: 9999, keyIdleMs: 9999, clickIdleMs: 9999 }),
+    hit: async () => ({ ok: true, hit: true, pid: 7, app: { name: 'Front', bundleId: 'com.x.front', pid: 7 }, node: { role: 'AXButton', title: 'Delete', x: 10, y: 10, w: 20, h: 10 } }),
   };
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'deepdive-ipc2-'));
   const ledger = [];
   const cards = [];
   const events = [];
   const shortcuts = new Map();
-  let turn = 0;
   const { register } = require('../electron/ipc/ipc-deepdive');
   register({
     ipcMain, store, broadcast: (e) => events.push(e), createNative: () => native, journalDir: dir, grantsFile: path.join(dir, 'grants.json'), platform: 'darwin',
@@ -167,26 +168,26 @@ test('IPC: run / stop / grants / voice / audit ops drive the loop with injected 
     confirm: async (o) => { cards.push(o); return true; },
     audit: (e) => ledger.push({ seq: ledger.length + 1, ts: new Date().toISOString(), event: e }),
     listAudit: () => ledger.slice(),
-    model: { plan: async ({ onDelta }) => { const r = turn++ === 0 ? 'press e1\n' : 'done "cleared"\n'; onDelta(r); return r; } },
-    capture: null, openApp: null,
+    model: {}, judge: null, monitor: null, watcher: fakeWatcher(), openApp: null,
+    live: fakeLive([['click', { x: 12, y: 12 }], ['done', { text: 'cleared' }], ['done', { text: 'cleared' }]]),
   });
   const call = (op, p) => handlers.get('autobot:deepdive')({}, op, p);
   const started = await call('run', { task: 'clear the list', mode: 'background' });
   assert.strictEqual(started.ok, true);
   assert.ok(started.runId);
-  for (let i = 0; i < 50 && (await call('status')).loop.running; i++) await new Promise((r) => setTimeout(r, 10));
+  for (let i = 0; i < 300 && (await call('status')).loop.running; i++) await new Promise((r) => setTimeout(r, 10));
   const st = await call('status');
   assert.strictEqual(st.loop.running, false);
   assert.strictEqual(st.loop.status, 'done');
   // Two cards: the per-app grant and the "Delete" approval (lexical floor).
   assert.strictEqual(cards.length, 2);
   assert.match(cards[0].lines[0], /Let Deepdive work in Front/);
-  assert.match(cards[1].lines.join('\n'), /press e1[\s\S]*Delete/);
+  assert.match(cards[1].lines.join('\n'), /click 12 12[\s\S]*Delete/);
   const g = await call('grants', { action: 'list' });
   assert.strictEqual(g.grants.length, 1);
   assert.strictEqual(g.grants[0].key, 'com.x.front');
   const audit = await call('audit', { limit: 10 });
-  assert.deepStrictEqual(audit.entries.map((r) => r.event.action + ':' + r.event.decision), ['run:started', 'grant:granted', 'press e1:allowed', 'run:done']);
+  assert.deepStrictEqual(audit.entries.map((r) => r.event.action + ':' + r.event.decision), ['run:started', 'grant:granted', 'click 12 12:allowed', 'run:done']);
   assert.ok(events.some((e) => e.type === 'deepdive' && e.kind === 'confirm' && e.category === 'delete'));
   assert.ok(events.some((e) => e.type === 'deepdive' && e.kind === 'ended' && e.status === 'done'));
   const rv = await call('grants', { action: 'revoke', app: 'com.x.front' });

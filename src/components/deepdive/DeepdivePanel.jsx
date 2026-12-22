@@ -6,8 +6,9 @@ import { useDeepdiveListen } from '../../hooks/useDeepdiveListen';
  * Deepdive: Akron's own computer-use agent (macOS first). Lives in Settings → Features under
  * the Deepdive toggle, and is the owner's hands-on console: a task (typed or spoken through
  * Akron's voice path), background or drive mode, Run / Stop / Resume, the live event log,
- * per-app grants and the audit trail. The agent itself runs in the main process
- * (electron/deepdive/*); this panel only talks to it over `window.autobot.deepdive`.
+ * per-app grants and the audit trail. Deepdive has one way of working: it streams the screen to a
+ * realtime model and runs its commands as they arrive; without such a key it says so. The agent itself runs in the main process
+ * (the deepdive/ package); this panel only talks to it over `window.autobot.deepdive`.
  */
 const call = (op, payload) => (window.autobot && window.autobot.deepdive ? window.autobot.deepdive(op, payload || {}) : Promise.resolve({ ok: false, error: 'Deepdive is not available in this window.' }));
 
@@ -16,23 +17,22 @@ function fmtTime(ms) { try { return new Date(ms).toLocaleTimeString(); } catch (
 export function DeepdivePanel({ settings = null, setNotice = null }) {
   const [task, setTask] = useState('');
   const [app, setApp] = useState('');
-  const [mode, setMode] = useState('background');
-  const [withImage, setWithImage] = useState(false);
+  const [mode, setMode] = useState('drive');
   const [status, setStatus] = useState(null);
   const [events, setEvents] = useState([]);
   const [grants, setGrants] = useState([]);
   const [audit, setAudit] = useState([]);
   const [showAudit, setShowAudit] = useState(false);
   const [ptt, setPtt] = useState(false);
-  // Phase 4: the speed profile, the surface, the live stream, speaking replies, listening while working and the steer box.
-  const [speed, setSpeed] = useState((settings && settings.deepdiveSpeed) || 'balanced');
-  const [web, setWeb] = useState(false);
-  const [live, setLive] = useState(false);
+  const warmedAt = useRef(0);
   const [speak, setSpeak] = useState(false);
   const [listenOn, setListenOn] = useState(false);
   const [steerText, setSteerText] = useState('');
   const [speaking, setSpeaking] = useState(false);
   const taskRef = useRef(null);
+  const running = !!(status && status.loop && status.loop.running);
+  const paused = !!(status && status.loop && status.loop.paused);
+  const canLive = !!(status && status.live && status.live.any);
 
   const refresh = useCallback(async () => {
     const s = await call('status');
@@ -42,6 +42,15 @@ export function DeepdivePanel({ settings = null, setNotice = null }) {
   const loadAudit = useCallback(async () => { const r = await call('audit', { limit: 25 }); if (r && r.ok) setAudit((r.entries || []).slice().reverse()); }, []);
 
   useEffect(() => { refresh(); }, [refresh]);
+  // Pre-warm while the user is still typing or speaking: the helper, the first look and the live session (at most once every 20 s; no picture is sent).
+  const warm = useCallback(() => {
+    if (!status || !status.enabled || !status.supported || running) return;
+    if (Date.now() - warmedAt.current < 20000) return;
+    warmedAt.current = Date.now();
+    call('warm', { app: app.trim() }).catch(() => {});
+  }, [status, running, app]);
+  useEffect(() => { if (status && status.enabled) warm(); }, [status && status.enabled]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (task.trim()) warm(); }, [task]); // eslint-disable-line react-hooks/exhaustive-deps
   // Leaving the panel lets go of the global push-to-talk key: a registered shortcut swallows that key in
   // every app, and with no panel there is nothing that shows it is on.
   useEffect(() => () => { call('voice', { action: 'ptt-off' }).catch(() => {}); }, []);
@@ -57,10 +66,23 @@ export function DeepdivePanel({ settings = null, setNotice = null }) {
   voiceRef.current = voice;
 
   // Listening while the agent works (full duplex): speech pauses the run at once, the words steer it.
+  // While the screen is streamed to a realtime model, the microphone goes into the same session (PCM16, 16 kHz).
+  const streamingRef = useRef(false);
+  streamingRef.current = !!(status && status.live && status.live.streaming);
+  const onAudio = useCallback((frame, rate) => {
+    if (!streamingRef.current) return;
+    const step = rate / 16000;
+    const n = Math.floor(frame.length / step);
+    const out = new Int16Array(n);
+    for (let i = 0; i < n; i++) { const v = Math.max(-1, Math.min(1, frame[Math.floor(i * step)])); out[i] = v < 0 ? v * 32768 : v * 32767; }
+    let bin = ''; const bytes = new Uint8Array(out.buffer);
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    call('audio', { pcm16: btoa(bin) }).catch(() => {});
+  }, []);
   const listen = useDeepdiveListen({
     engine: (settings && settings.voiceEngine) || 'auto',
     lang: (settings && settings.voiceLang) || 'en-US',
-    speaking,
+    speaking, onAudio,
     onInterrupt: () => { call('interrupt', { why: 'you spoke' }).catch(() => {}); try { window.autobot && window.autobot.stopSpeak && window.autobot.stopSpeak(); } catch (_) {} },
     onUtterance: (t) => { call('steer', { text: t }).then((r) => { setEvents((l) => [...l.slice(-79), { at: Date.now(), type: 'deepdive', kind: 'heard', text: t, action: r && r.action }]); }).catch(() => {}); },
     onError: (m) => { if (setNotice) setNotice(m); },
@@ -75,8 +97,8 @@ export function DeepdivePanel({ settings = null, setNotice = null }) {
     return window.autobot.onEvent((evt) => {
       if (!evt) return;
       if (evt.type === 'deepdive') {
-        setEvents((list) => [...list.slice(-79), { at: Date.now(), ...evt }]);
-        if (evt.kind === 'ended' || evt.kind === 'started' || evt.kind === 'paused' || evt.kind === 'resumed') refresh();
+        if (!['frame', 'model_text', 'warm_closed'].includes(evt.kind)) setEvents((list) => [...list.slice(-79), { at: Date.now(), ...evt }]); // these have no line of their own
+        if (evt.kind === 'ended' || evt.kind === 'action' || evt.kind === 'started' || evt.kind === 'paused' || evt.kind === 'resumed') refresh();
         if (evt.kind === 'ended' && showAudit) loadAudit();
         if (evt.kind === 'ended') { setListenOn(false); setSpeaking(false); }
         if (evt.kind === 'say') { setSpeaking(true); setTimeout(() => setSpeaking(false), Math.min(12000, 1500 + String(evt.text || '').length * 60)); }
@@ -87,12 +109,10 @@ export function DeepdivePanel({ settings = null, setNotice = null }) {
     });
   }, [refresh, loadAudit, showAudit]);
 
-  const running = !!(status && status.loop && status.loop.running);
-  const paused = !!(status && status.loop && status.loop.paused);
 
   const run = async () => {
     if (!task.trim()) { if (setNotice) setNotice('Tell Deepdive what to do first.'); return; }
-    const r = await call('run', { task: task.trim(), app: app.trim(), mode, withImage: withImage ? true : undefined, speed, surface: web ? 'web' : 'native', live, speak });
+    const r = await call('run', { task: task.trim(), app: app.trim(), mode, speak });
     if (!r || !r.ok) { if (setNotice) setNotice((r && r.error) || 'Deepdive could not start.'); }
     refresh();
   };
@@ -118,16 +138,19 @@ export function DeepdivePanel({ settings = null, setNotice = null }) {
   const helperOk = status && status.helper ? status.helper.available !== false : null;
 
   return (
-    <div className="deepdive-panel" data-testid="deepdive-panel" style={{ border: '1px solid var(--border, #2a3a35)', borderRadius: 8, padding: '10px 12px', margin: '6px 0 10px' }}>
+    <div className="deepdive-panel" data-testid="deepdive-panel" data-running={running ? '1' : undefined} style={{ border: '1px solid var(--border, #2a3a35)', borderRadius: 8, padding: '10px 12px', margin: '6px 0 10px' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
         <strong>Deepdive</strong>
         <span className="muted" data-testid="deepdive-state">
-          {!status ? 'Checking…' : !status.supported ? 'macOS only in this phase' : running ? (paused ? 'Paused: your turn' : 'Working') : 'Ready'}
-          {status && status.loop && status.loop.runId ? ` · ${status.loop.turns || 0} turns · ${status.loop.actions || 0} actions` : ''}
+          {!status ? 'Checking…' : !status.supported ? 'macOS only in this phase' : running ? (paused ? 'Paused: your turn' : 'Working') : canLive ? 'Ready' : 'Needs a live-video model'}
+          {status && status.loop && status.loop.runId ? ` · ${status.loop.frames || 0} frames · ${status.loop.actions || 0} actions` : ''}
         </span>
+        {running && status && status.live && status.live.streaming && <span data-testid="deepdive-streaming" title="Your screen is being streamed to the realtime model for this task only" style={{ color: 'var(--danger, #e5484d)', fontWeight: 600 }}>● streaming screen</span>}
+        {canLive && <span className="muted" data-no-i18n>{status.live.backend}{status.live.model ? ` · ${status.live.model}` : ''}</span>}
         {helperOk === false && <span className="muted">The native helper is not available.</span>}
       </div>
-      <p className="muted" style={{ margin: '6px 0' }}>Deepdive reads the front app&apos;s controls as numbered elements, plans one command per line with your model, and acts on the elements. In background mode the pointer stays yours; moving the mouse or typing pauses it at once. Sending, paying, deleting, signing in and terminal lines ask you first.</p>
+      {status && status.enabled && !canLive && <p data-testid="deepdive-needs-key" style={{ margin: '6px 0' }}>Deepdive needs a live-video model. Add an OpenAI or Gemini key to use it.</p>}
+      <p className="muted" style={{ margin: '6px 0' }}>While a task runs, Deepdive sends pictures of your screen to the realtime model and acts with the real mouse and keyboard. Name an app and only that app&apos;s window is sent. Moving the mouse or typing pauses it; Escape twice stops it. Sending, paying, deleting, signing in and terminal lines ask you first.</p>
       <textarea
         ref={taskRef}
         data-testid="deepdive-task"
@@ -143,22 +166,13 @@ export function DeepdivePanel({ settings = null, setNotice = null }) {
         <label>App (optional)<input value={app} onChange={(e) => setApp(e.target.value)} placeholder="Notes" disabled={running} style={{ marginLeft: 6, width: 120 }} /></label>
         <label>Mode
           <select value={mode} onChange={(e) => setMode(e.target.value)} disabled={running} style={{ marginLeft: 6 }}>
-            <option value="background">Background: pointer stays yours</option>
             <option value="drive">Drive: moves the pointer</option>
+            <option value="background">Background: pointer stays yours</option>
           </select>
         </label>
-        <label>Speed
-          <select value={speed} onChange={(e) => setSpeed(e.target.value)} disabled={running} style={{ marginLeft: 6 }} data-testid="deepdive-speed" title="Deliberate: one look per step, the main model every time. Balanced: several steps per turn, the small model for routine steps. Fast: the small model first, the largest batches, the shortest waits.">
-            <option value="deliberate">Deliberate</option>
-            <option value="balanced">Balanced</option>
-            <option value="fast">Fast</option>
-          </select>
-        </label>
-        <label className="check" title="Start on the page open in Akron's browser. Pages are driven through the page itself (links, fields, buttons), never through pixels; the agent can still open native apps from there."><input type="checkbox" checked={web} onChange={(e) => setWeb(e.target.checked)} disabled={running} /> Start on the web page</label>
-        <label className="check" title="Also send a masked screenshot with every view. Password fields are blacked out; while one has focus no image is sent."><input type="checkbox" checked={withImage} onChange={(e) => setWithImage(e.target.checked)} disabled={running} /> Send screenshots too</label>
       </div>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-        {!running && <button type="button" className="btn-mini" data-testid="deepdive-run" onClick={run}>Run Deepdive</button>}
+        {!running && <button type="button" className="btn-mini" data-testid="deepdive-run" onClick={run} disabled={!canLive}>Run Deepdive</button>}
         {running && <button type="button" className="btn-mini" data-testid="deepdive-stop" onClick={stop}>Stop Deepdive</button>}
         {running && paused && mode === 'drive' && <button type="button" className="btn-mini" onClick={resume}>Resume</button>}
         <button type="button" className="btn-mini" data-testid="deepdive-see" onClick={see} disabled={running}>Show element overlay</button>
@@ -179,16 +193,11 @@ export function DeepdivePanel({ settings = null, setNotice = null }) {
         <label className="check" title="Control+Space anywhere: press to start listening, press again to stop"><input type="checkbox" checked={ptt} onChange={togglePtt} /> Push-to-talk key (⌃Space)</label>
         <label className="check" title="Keep the microphone open while Deepdive works: speaking pauses it at once; 'stop' ends the run, 'wait' holds it, anything else steers the next step. Transcribed on this machine; nothing is recorded." data-testid="deepdive-listen"><input type="checkbox" checked={listenOn} onChange={(e) => setListenOn(e.target.checked)} /> {listen.state === 'hearing' ? 'Hearing you…' : listen.state === 'transcribing' ? 'Understanding…' : 'Listen while working'}</label>
         <label className="check" title="Read Deepdive's short replies aloud (on-device voice)."><input type="checkbox" checked={speak} onChange={(e) => setSpeak(e.target.checked)} disabled={running} /> Speak replies</label>
-        {status && status.live && status.live.any && (
-          <label className="check" title="Stream the view to a realtime model (OpenAI Realtime or Gemini Live, whichever key you have) instead of the turn-by-turn model. Falls back to the normal planner when the stream cannot open."><input type="checkbox" checked={live} onChange={(e) => setLive(e.target.checked)} disabled={running} /> Realtime stream</label>
-        )}
       </div>
       {running && (
         <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 6 }} data-testid="deepdive-steer">
           <input value={steerText} onChange={(e) => setSteerText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') steer(); }} placeholder="Tell it something while it works: 'wait', 'stop', or 'use the second result'" style={{ flex: 1 }} aria-label="Tell Deepdive something while it works" />
           <button type="button" className="btn-mini" onClick={steer}>Send</button>
-          {status && status.loop && status.loop.surface === 'web' && <span className="muted">on a web page</span>}
-          {status && status.loop && status.loop.speed && <span className="muted" data-no-i18n>{status.loop.speed}</span>}
         </div>
       )}
       {events.length > 0 && (
@@ -196,9 +205,14 @@ export function DeepdivePanel({ settings = null, setNotice = null }) {
           {events.slice().reverse().map((e, i) => (
             <div key={i}>
               <span className="muted">{fmtTime(e.at)}</span>{' '}
-              {e.kind === 'started' && <span><span>run started:</span> <span data-no-i18n>{e.task}</span>{e.app ? <> <span>in</span> <span data-no-i18n>{e.app}</span></> : null} <span>{e.mode === 'drive' ? '(drive)' : '(background)'}</span></span>}
+              {e.kind === 'started' && <span><span>run started:</span> <span data-no-i18n>{e.task}</span>{e.app ? <> <span>in</span> <span data-no-i18n>{e.app}</span></> : null} <span>{e.background ? '(background)' : '(drive)'}</span></span>}
               {e.kind === 'turn' && <span><span>turn</span> <span data-no-i18n>{e.turn}</span>: <span data-no-i18n>{e.elements}</span> <span>elements</span>{e.app && e.app.name ? <> <span>in</span> <span data-no-i18n>{e.app.name}</span></> : null}{e.imageHeld ? <> <span>(image held: password field)</span></> : null}</span>}
-              {e.kind === 'action' && <span><span data-no-i18n>{e.command}</span> · <span data-no-i18n>{e.ms}</span> ms</span>}
+              {e.kind === 'action' && <span><span data-no-i18n>{e.command}</span> · <span data-no-i18n>{e.ms}</span> ms{e.obsToCmdMs != null ? <> · <span title="observation → command: from the frame or view the command was based on to its arrival">see→cmd</span> <span data-no-i18n>{e.obsToCmdMs}</span> ms</> : null}{e.queueMs != null ? <> · <span title="queue wait: from arrival to the start of execution">wait</span> <span data-no-i18n>{e.queueMs}</span> ms</> : null}{e.under ? <> · <span data-no-i18n>{e.under}</span></> : null}</span>}
+              {e.kind === 'nack' && <span><span>refused a stale command:</span> <span data-no-i18n>{e.command}</span> <span>(you acted after that frame)</span></span>}
+              {e.kind === 'confirm_pill' && <span><span>about to:</span> <span data-no-i18n>{e.reason}</span> <span>(Esc twice to stop)</span></span>}
+              {e.kind === 'warm' && <span><span>warmed in</span> <span data-no-i18n>{e.ms}</span> ms{e.view ? <> <span>(first view ready)</span></> : null}</span>}
+              {e.kind === 'live' && e.ok && e.streaming === true && <span><span>live stream open:</span> <span data-no-i18n>{e.backend}</span></span>}
+              {e.kind === 'live' && e.ok && e.streaming === false && <span>live stream closed</span>}
               {e.kind === 'confirm' && <span><span>asked you:</span> <span data-no-i18n>{e.command}</span> — <span>{e.reason}</span></span>}
               {e.kind === 'paused' && <span><span>paused:</span> <span>{e.reason}</span></span>}
               {e.kind === 'resumed' && <span><span>resumed after</span> <span data-no-i18n>{e.afterMs}</span> ms</span>}
@@ -207,9 +221,9 @@ export function DeepdivePanel({ settings = null, setNotice = null }) {
               {e.kind === 'judged' && <span><span>safety check</span> (<span data-no-i18n>{e.tier}</span>): <span data-no-i18n>{e.command}</span> → <span data-no-i18n>{e.verdict}</span>{e.reason ? <> — <span data-no-i18n>{e.reason}</span></> : null}</span>}
               {e.kind === 'steer' && e.action === 'stop' && <span>stopping at your word</span>}
               {e.kind === 'steer' && e.action === 'hold' && <span>holding at your word</span>}
-              {e.kind === 'live' && !e.ok && <span><span>realtime stream unavailable, using the normal planner:</span> <span data-no-i18n>{e.error}</span></span>}
+              {e.kind === 'live' && !e.ok && <span><span>live mode unavailable:</span> <span data-no-i18n>{e.error}</span></span>}
               {e.kind === 'view' && <span><span>view:</span> <span data-no-i18n>{e.elements}</span> <span>elements</span>{e.app && e.app.name ? <> <span>in</span> <span data-no-i18n>{e.app.name}</span></> : null}</span>}
-              {e.kind === 'ended' && <span><span>{e.status}</span>: <span>{e.message}</span> (<span data-no-i18n>{e.turns}</span> <span>turns</span>, <span data-no-i18n>{e.actions}</span> <span>actions</span>, <span data-no-i18n>{e.interrupts}</span> <span>interrupts</span>)</span>}
+              {e.kind === 'ended' && <span><span>{e.status}</span>: <span>{e.message}</span> (<span data-no-i18n>{e.frames || 0}</span> <span>frames</span>, <span data-no-i18n>{e.actions || 0}</span> <span>actions</span>, <span data-no-i18n>{((e.ms || 0) / 1000).toFixed(1)}</span> s){e.timing && (e.timing.obsToCmdMs != null || e.timing.execMs != null) ? <span className="muted"> · <span>latency per step:</span> <span>see→cmd</span> <span data-no-i18n>{e.timing.obsToCmdMs == null ? '–' : e.timing.obsToCmdMs}</span> ms · <span>wait</span> <span data-no-i18n>{e.timing.queueMs == null ? '–' : e.timing.queueMs}</span> ms · <span>run</span> <span data-no-i18n>{e.timing.execMs == null ? '–' : e.timing.execMs}</span> ms</span> : null}</span>}
             </div>
           ))}
         </div>

@@ -74,10 +74,11 @@ function diffWeb(prev, next) {
 }
 
 /**
- * @param {object} o.browser electron/browser.js (snapshotAx, click, type, press, scroll, loadURL, getURL, getTitle, hasGuest)
+ * @param {object} o.browser the host's browser adapter: { snapshotAx(opts), click, type, press, scroll, loadURL(url, cwd, opts), getURL, getTitle, hasGuest }
+ *   (Akron passes its Browser pane, electron/browser.js). Without one the web surface reports `available() === false`.
  */
 function createWebSurface({ browser = null, now = Date.now, cwd = '' } = {}) {
-  const b = browser || (() => { try { return require('../browser'); } catch (_) { return null; } })();
+  const b = browser || null;
   let last = null;
   function available() { return !!(b && typeof b.snapshotAx === 'function'); }
   function hasPage() { try { return !!(b && b.hasGuest && b.hasGuest()); } catch (_) { return false; } }

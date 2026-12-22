@@ -2,10 +2,10 @@
 /**
  * Deepdive's native layer, one per platform, all speaking the macOS helper's JSON-lines protocol:
  *   darwin  native/computer-helper (Swift: AX + CGEvent, ScreenCaptureKit, the input monitor)
- *   win32   native/computer-helper-win/AkronUiaHelper.ps1 (UI Automation + SendInput / PostMessage)
- *   linux   native/computer-helper-linux/akron_atspi.py (AT-SPI2; input through AT-SPI's device events)
+ *   win32   deepdive/native/computer-helper-win/AkronUiaHelper.ps1 (UI Automation + SendInput / PostMessage)
+ *   linux   deepdive/native/computer-helper-linux/akron_atspi.py (AT-SPI2; input through AT-SPI's device events)
  * The Windows and Linux trees are normalised here to the AX role names the snapshot builder knows
- * (electron/deepdive/ax-snapshot.js), so everything above the native layer is the same on all three.
+ * (deepdive/src/ax-snapshot.js), so everything above the native layer is the same on all three.
  */
 const path = require('path');
 
@@ -74,19 +74,19 @@ function adapter(h, { platform, mapRole, backgroundPosting }) {
   };
 }
 
-const WIN_SCRIPT = path.join(__dirname, '..', '..', 'native', 'computer-helper-win', 'AkronUiaHelper.ps1');
-const LINUX_SCRIPT = path.join(__dirname, '..', '..', 'native', 'computer-helper-linux', 'akron_atspi.py');
+const WIN_SCRIPT = path.join(__dirname, '..', 'native', 'computer-helper-win', 'AkronUiaHelper.ps1');
+const LINUX_SCRIPT = path.join(__dirname, '..', 'native', 'computer-helper-linux', 'akron_atspi.py');
 
-/** Where the scripts live in a packaged app (resources) or in the repo. */
+/** Where the scripts live: a packaged app's resources, else the package's own `native/` folder. */
 function scriptPath(rel, { resourcesPath = process.resourcesPath, exists = require('fs').existsSync } = {}) {
   const cands = [];
   if (resourcesPath) cands.push(path.join(resourcesPath, rel));
-  cands.push(path.join(__dirname, '..', '..', rel));
+  cands.push(path.join(__dirname, '..', rel));
   return cands.find((p) => { try { return exists(p); } catch (_) { return false; } }) || cands[cands.length - 1];
 }
 
 function createWinNative({ helper, spawnFn, scriptPath: sp } = {}) {
-  const { createHelperClient } = require('../computer-helper');
+  const { createHelperClient } = require('./helper-client');
   const script = sp || scriptPath(path.join('native', 'computer-helper-win', 'AkronUiaHelper.ps1'));
   const h = helper || createHelperClient({
     platform: 'win32', platforms: ['win32'], binPath: script,
@@ -96,7 +96,7 @@ function createWinNative({ helper, spawnFn, scriptPath: sp } = {}) {
 }
 
 function createLinuxNative({ helper, spawnFn, scriptPath: sp } = {}) {
-  const { createHelperClient } = require('../computer-helper');
+  const { createHelperClient } = require('./helper-client');
   const script = sp || scriptPath(path.join('native', 'computer-helper-linux', 'akron_atspi.py'));
   const h = helper || createHelperClient({
     platform: 'linux', platforms: ['linux'], binPath: script,
@@ -106,8 +106,8 @@ function createLinuxNative({ helper, spawnFn, scriptPath: sp } = {}) {
 }
 
 /** The native layer for this platform, or null where Deepdive has none. */
-function createNativeFor({ platform = process.platform } = {}) {
-  if (platform === 'darwin') return require('./native-mac').createMacNative();
+function createNativeFor({ platform = process.platform, helperDir = '' } = {}) {
+  if (platform === 'darwin') return require('./native-mac').createMacNative({ helperDir });
   if (platform === 'win32') return createWinNative();
   if (platform === 'linux') return createLinuxNative();
   return null;

@@ -9,8 +9,9 @@
  */
 function compact(o) { const out = {}; for (const k of Object.keys(o || {})) if (o[k] !== undefined && o[k] !== null && o[k] !== '') out[k] = o[k]; return out; }
 
-function createMacNative({ helper } = {}) {
-  const h = helper || require('../computer-helper').getHelper();
+function createMacNative({ helper, helperDir = '' } = {}) {
+  const hc = require('./helper-client');
+  const h = helper || (helperDir ? hc.createHelperClient({ platform: 'darwin', binPath: hc.locateHelper({ helperDir }) }) : hc.getHelper());
   return {
     platform: 'darwin',
     available: () => h.available(),
@@ -28,15 +29,19 @@ function createMacNative({ helper } = {}) {
     activity: (args = {}) => h.call('activity', compact({ windowMs: args.windowMs, rebaseline: args.rebaseline ? true : undefined })),
     // Drive mode posts to the HID tap, i.e. into whatever is frontmost: the loop checks it is the granted app.
     front: () => h.call('front', {}),
+    // Helper 1.4.0: the accessibility element under a screen point (the live mode snaps a pixel to the control there).
+    hit: ({ x, y, pid }) => h.call('hit', compact({ x, y, pid })),
     activate: (app) => h.call('activate', { app: String(app || '') }),
     signal: () => h.call('signal', {}),
-    // Live perception (helper 1.3.0): a ScreenCaptureKit stream with a change clock and masked frames.
-    watchStart: (a = {}) => h.call('watch_start', compact({ fps: a.fps, scale: a.scale, pid: a.pid, excludeBundle: a.excludeBundle })),
+    // Live perception (helper 1.3.0+): a ScreenCaptureKit stream with a change clock and masked frames; 1.4.0 stamps
+    // each frame with its id and capture time.
+    // 1.5.0: `crop` {x,y,w,h} in points scopes the capture to one window's rectangle (frames carry originX/originY).
+    watchStart: (a = {}) => h.call('watch_start', compact({ fps: a.fps, scale: a.scale, pid: a.pid, excludeBundle: a.excludeBundle, crop: a.crop, maxSide: a.maxSide })),
     watchStop: () => h.call('watch_stop', {}),
     watchStatus: () => h.call('watch_status', {}),
-    frame: (a = {}) => h.call('frame', compact({ quality: a.quality, mask: a.mask && a.mask.length ? a.mask : undefined, keep: a.keep && a.keep.length ? a.keep : undefined })),
-    // The input monitor is a second process of the same binary (`--monitor`): electron/deepdive/monitor.js.
-    monitorBin: () => { try { return require('../computer-helper').locateHelper(); } catch (_) { return null; } },
+    frame: (a = {}) => h.call('frame', compact({ quality: a.quality, mask: a.mask && a.mask.length ? a.mask : undefined, keep: a.keep && a.keep.length ? a.keep : undefined, shortSide: a.shortSide, grid: a.grid, gridUnit: a.gridUnit, region: a.region })),
+    // The input monitor is a second process of the same binary (`--monitor`): deepdive/src/monitor.js.
+    monitorBin: () => { try { return hc.locateHelper({ helperDir }); } catch (_) { return null; } },
   };
 }
 

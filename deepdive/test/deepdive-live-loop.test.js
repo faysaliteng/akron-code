@@ -1,0 +1,510 @@
+'use strict';
+require('./helpers/seal');
+const test = require('node:test');
+const assert = require('node:assert');
+const { createLiveLoop, TOOLS, instructions, startText } = require('../src/live-loop');
+const gate = require('../src/gate');
+const { createGrants } = require('../src/grants');
+const fs = require('fs'); const os = require('os'); const path = require('path');
+
+const tmp = (p) => fs.mkdtempSync(path.join(os.tmpdir(), p));
+const tick = () => new Promise((r) => setImmediate(r));
+
+/** A fake screen stream: a new frame id on demand (`bump()`), frames stamped with a capture time. */
+function fakeWatcher(now) {
+  let id = 0; let capturedAt = 0;
+  const w = { started: null, stopped: 0, frames: 0,
+    bump() { id++; capturedAt = now(); },
+    start: async (o) => { w.started = o; w.bump(); return { ok: true, width: 200, height: 100 }; },
+    stop: async () => { w.stopped++; return { ok: true }; },
+    status: async () => ({ ok: true, watching: true, frameId: id, capturedAt, width: 200, height: 100, stillMs: 500 }),
+    frame: async ({ mask }) => { w.frames++; w.lastMask = mask; return { ok: true, jpeg: 'QUJD', width: 200, height: 100, scale: 0.5, pointsWidth: 400, pointsHeight: 200, frameId: id, capturedAt }; },
+    settle: async () => ({ settled: true, waitedMs: 0 }),
+    lastError: () => '' };
+  return w;
+}
+/** A fake native layer: `hit` finds a button at (10..40, 10..30 points) that can be pressed, else nothing. */
+function fakeNative(buttonTitle = 'OK') {
+  const n = { calls: [],
+    hit: async ({ x, y }) => { n.calls.push(['hit', x, y]); if (x >= 10 && x <= 40 && y >= 10 && y <= 30) return { ok: true, hit: true, snap: 's9', pid: 7, app: { name: 'Fake', bundleId: 'com.fake', pid: 7 }, node: { i: 0, role: 'AXButton', title: buttonTitle, x: 10, y: 10, w: 30, h: 20, actions: ['AXPress'], snap: 's9' } }; return { ok: true, hit: false, app: { name: 'Fake', bundleId: 'com.fake', pid: 7 } }; },
+    node: async (o) => { n.calls.push(['node', o.action]); return { ok: true }; },
+    clickAt: async (o) => { n.calls.push(['clickAt', o.x, o.y, o.button]); return { ok: true }; },
+    type: async (o) => { n.calls.push(['type', o.text]); return { ok: true }; },
+    key: async (o) => { n.calls.push(['key', o.combo]); return { ok: true }; },
+    scroll: async (o) => { n.calls.push(['scroll', o.dx, o.dy]); return { ok: true }; },
+    move: async (o) => { n.calls.push(['move', o.x, o.y]); return { ok: true }; } };
+  return n;
+}
+/** A fake realtime session factory: the test drives `emit` to send tool calls; records what the loop sends. */
+function fakeSession() {
+  const s = { sent: [], results: [], texts: [], closed: 0, onEvent: null, frames: [],
+    open: async ({ instructions: ins, tools, onEvent }) => { s.instructions = ins; s.tools = tools; s.onEvent = onEvent; return { backend: 'fake', sendFrame: (jpeg, meta) => s.frames.push(meta), sendText: (t) => s.texts.push(t), sendToolResult: (r) => s.results.push(r), sendAudio: () => {}, close: () => { s.closed++; } }; },
+    call: (name, args, id) => s.onEvent({ kind: 'toolCall', id: id || `c${s.sent.length + 1}`, name, args }) };
+  return s;
+}
+function harness({ buttonTitle = 'OK', confirm = async () => true, monitor = null, judge = null } = {}) {
+  let t = 1000;
+  const now = () => t;
+  const advance = (ms) => { t += ms; };
+  const watcher = fakeWatcher(now);
+  const native = fakeNative(buttonTitle);
+  // Every input changes the screen: the stream has a new frame after it.
+  for (const k of ['node', 'clickAt', 'type', 'key', 'scroll']) { const inner = native[k]; native[k] = async (o) => { const r = await inner(o); watcher.bump(); return r; }; }
+  const events = []; const ledger = []; const journal = [];
+  const loop = createLiveLoop({ native, watcher, gate, grants: createGrants({ file: path.join(tmp('ddl-'), 'g.json') }), confirm, requestGrant: async () => true, monitor, judge,
+    // The fake clock advances with every sleep except the frame loop's own interval (fps 1 → exactly 1000 ms), so a
+    // command's observation → command time is what the test set, not the frame loop's ticks.
+    audit: (e) => ledger.push(e), journal: { append: (e) => journal.push(e) }, emit: (e) => events.push(e), now, sleep: async (ms) => { if (ms !== 1000) advance(ms); await tick(); }, fps: 1, keyframeMs: 1e9 });
+  return { loop, watcher, native, events, ledger, journal, now, advance };
+}
+const settle = async (n = 30) => { for (let i = 0; i < n; i++) await tick(); };
+
+test('live: frames stream in with ids, a click is a real click at the screen point of the pixel, with the element under it as evidence only, each result carries the three latencies', async () => {
+  const h = harness();
+  const s = fakeSession();
+  const run = h.loop.run({ task: 'press OK', openSession: s.open });
+  await settle();
+  assert.ok(s.instructions.includes('frame_id'));
+  assert.strictEqual(s.tools.length, TOOLS.length);
+  assert.ok(s.frames.length >= 1, 'a first frame went out before the task text');
+  assert.match(s.texts[0], /^Task: press OK/);
+  assert.ok(s.texts[0].includes('200×100'), 'the model is told the frame size');
+  const fid = s.frames[0].frameId;
+  assert.ok(h.watcher.started.excludeBundle === '' || h.watcher.started.excludeBundle === undefined);
+  // The model clicks at frame pixel (50, 40) → screen point (100, 80) with scale 0.5... outside the button: a real click.
+  h.advance(120);
+  s.call('click', { x: 50, y: 40, frame_id: fid });
+  await settle();
+  assert.deepStrictEqual(h.native.calls.filter((c) => c[0] === 'clickAt')[0], ['clickAt', 100, 80, 'left']);
+  const r1 = s.results[0];
+  assert.strictEqual(r1.name, 'click');
+  assert.strictEqual(r1.result.ok, true);
+  assert.strictEqual(r1.result.via, 'click');
+  assert.strictEqual(r1.result.obsToCmdMs, 120, 'observation → command: from the frame capture to the call');
+  assert.ok(r1.result.queueMs >= 0 && r1.result.ms >= 0);
+  const act = h.events.find((e) => e.kind === 'action');
+  assert.deepStrictEqual([act.command, act.obsToCmdMs, act.frameId, act.live], ['click 50 40', 120, fid, true]);
+  // After the action a fresh frame went out (the fence), then a click inside the button (frame px 10,10 → pt 20,20) is the same real click; the button is only named in the result.
+  const fid2 = s.frames[s.frames.length - 1].frameId;
+  assert.ok(fid2 > fid, 'a new frame after the action');
+  s.call('click', { x: 10, y: 10, frame_id: fid2 });
+  await settle();
+  assert.deepStrictEqual(h.native.calls.filter((c) => c[0] === 'clickAt')[1], ['clickAt', 20, 20, 'left']);
+  assert.ok(!h.native.calls.some((c) => c[0] === 'node'), 'never through an accessibility action');
+  assert.strictEqual(s.results[1].result.via, 'click');
+  assert.match(s.results[1].result.under, /button "OK"/);
+  // The ledger has the run start, the app grant and both actions.
+  assert.deepStrictEqual(h.ledger.map((e) => `${e.action}:${e.decision}`).slice(0, 4), ['run:started', 'grant:granted', 'click 50 40:allowed', 'click 10 10:allowed']);
+  assert.strictEqual(h.ledger[2].detail.mode, 'live');
+  s.call('done', { text: 'Pressed OK.' });
+  await settle();
+  assert.strictEqual(s.results[2].result.check, true, 'the first done is checked against a fresh frame');
+  s.call('done', { text: 'Pressed OK, the dialog closed.' });
+  const out = await run;
+  assert.strictEqual(out.status, 'done');
+  assert.strictEqual(out.live, true);
+  assert.strictEqual(out.actions, 2);
+  assert.ok(out.timing.obsToCmdMs != null && out.timing.queueMs != null && out.timing.execMs != null);
+  assert.strictEqual(s.closed, 1);
+  assert.strictEqual(h.watcher.stopped, 1);
+  const live = h.events.filter((e) => e.kind === 'live');
+  assert.deepStrictEqual(live.map((e) => e.streaming), [true, false], 'the streaming indicator went on, then off');
+});
+
+test('live: a command based on a frame older than the user\'s own input is refused (nack) and answered with a fresh frame; the user\'s hand pauses, idle resumes', async () => {
+  const sub = [];
+  const monitor = { start: () => {}, stop: () => {}, on: (fn) => { sub.push(fn); return () => {}; }, status: () => ({}) };
+  const h = harness({ monitor });
+  const s = fakeSession();
+  const run = h.loop.run({ task: 'type', openSession: s.open });
+  await settle();
+  const fid = s.frames[0].frameId;
+  // The user types at t+50; a command based on the frame before that is stale.
+  h.advance(50);
+  sub[0]({ type: 'input', kind: 'key', at: h.now() });
+  h.advance(5);
+  h.watcher.bump(); // what they typed is on the screen, captured after the keystroke
+  h.advance(10);
+  s.call('type', { text: 'hello', frame_id: fid });
+  await settle();
+  assert.strictEqual(s.results[0].result.stale, true);
+  assert.match(s.results[0].result.reason, /the user acted/);
+  assert.ok(!h.native.calls.some((c) => c[0] === 'type'), 'nothing was typed');
+  assert.ok(h.events.some((e) => e.kind === 'nack'));
+  assert.ok(h.events.some((e) => e.kind === 'paused' && /typed/.test(e.reason)));
+  // Idle for resumeAfterMs: the loop resumes with a fresh frame and tells the model.
+  await settle(60);
+  assert.ok(h.events.some((e) => e.kind === 'resumed'));
+  assert.ok(s.texts.some((t) => /touched the mouse or keyboard/.test(t)));
+  const fid2 = s.frames[s.frames.length - 1].frameId;
+  assert.ok(fid2 > fid);
+  s.call('type', { text: 'hello\n', frame_id: fid2 });
+  await settle();
+  assert.deepStrictEqual(h.native.calls.filter((c) => c[0] === 'type'), [['type', 'hello\n']]);
+  // Escape twice stops.
+  sub[0]({ type: 'stop' });
+  const out = await run;
+  assert.strictEqual(out.status, 'stopped');
+  assert.match(out.message, /esc2/);
+  assert.strictEqual(out.timing.nacks, 1);
+});
+
+test('live: the gate holds a Delete press for the card, a decline is a refusal the model hears, the model\'s confirm is a timed pill; a frame is held while a password field has focus', async () => {
+  const cards = [];
+  let answer = false;
+  const h = harness({ buttonTitle: 'Delete', confirm: async (o) => { cards.push(o); return answer; } });
+  const s = fakeSession();
+  const run = h.loop.run({ task: 'clear the list', openSession: s.open });
+  await settle();
+  const fid = s.frames[0].frameId;
+  s.call('confirm', { reason: 'delete the selected item', frame_id: fid });
+  await settle(40);
+  assert.ok(h.events.some((e) => e.kind === 'confirm_pill' && /delete the selected item/.test(e.reason)));
+  assert.strictEqual(s.results[0].result.ok, true);
+  const fid2 = s.frames[s.frames.length - 1].frameId;
+  s.call('click', { x: 10, y: 10, frame_id: fid2 });
+  await settle();
+  assert.strictEqual(cards.length, 1, 'the approval card (the per-app grant is auto-granted in this harness)');
+  assert.match(cards[0].lines.join('\n'), /click 10 10[\s\S]*Delete/);
+  assert.strictEqual(s.results[1].result.declined, true);
+  assert.ok(!h.native.calls.some((c) => c[0] === 'node' || c[0] === 'clickAt'), 'nothing was pressed');
+  assert.ok(h.ledger.some((e) => e.decision === 'declined'));
+  assert.ok(h.events.some((e) => e.kind === 'confirm' && e.category === 'delete'));
+  answer = true;
+  s.call('click', { x: 10, y: 10, frame_id: s.frames[s.frames.length - 1].frameId });
+  await settle();
+  assert.strictEqual(s.results[2].result.via, 'click');
+  assert.deepStrictEqual(h.native.calls.filter((c) => c[0] === 'clickAt'), [['clickAt', 20, 20, 'left']]);
+  assert.ok(h.ledger.some((e) => e.decision === 'allowed' && e.detail.approved === true));
+  s.call('done', { text: 'deleted' });
+  await settle();
+  s.call('done', { text: 'deleted' });
+  await run;
+});
+
+test('live: a type into a focused password field is a handover; the run ends and says why', async () => {
+  const h = harness();
+  // The focus moves to a secure field after the frame the model saw.
+  let focus = { id: 'e2', kind: 'text field', label: 'Name', secure: false };
+  const see = async () => ({ snapshot: { app: { name: 'Fake', bundleId: 'com.fake', pid: 7 }, focus, secureFrames: [{ x: 1, y: 1, w: 5, h: 5 }] }, text: '' });
+  const engine = { see, last: () => null };
+  const loop = createLiveLoop({ native: h.native, watcher: h.watcher, gate, grants: createGrants({ file: path.join(tmp('ddl2-'), 'g.json') }), confirm: async () => true, requestGrant: async () => true, engine,
+    audit: (e) => h.ledger.push(e), journal: { append: () => {} }, emit: (e) => h.events.push(e), now: h.now, sleep: async (ms) => { if (ms !== 1000) h.advance(ms); await tick(); }, fps: 1, keyframeMs: 1e9 });
+  const s = fakeSession();
+  const run = loop.run({ task: 'log in', openSession: s.open });
+  await settle();
+  assert.deepStrictEqual(h.watcher.lastMask, [{ x: 1, y: 1, w: 5, h: 5 }], 'password fields are masked in the frame');
+  focus = { id: 'e3', kind: 'secure text field', secure: true, label: 'Password', enabled: true };
+  s.call('type', { text: 'hunter2', frame_id: s.frames[0].frameId });
+  const out = await run;
+  assert.strictEqual(out.status, 'handover');
+  assert.ok(!h.native.calls.some((c) => c[0] === 'type'));
+  assert.ok(h.ledger.some((e) => e.decision === 'handover'));
+});
+
+test('live: the instructions carry the frame contract and the first message the task; TOOLS carry frame_id where it matters', () => {
+  const ins = instructions();
+  const first = startText({ task: 'add 2 and 3', app: 'Calculator', width: 640, height: 400 });
+  assert.match(first, /Target app: Calculator/);
+  assert.match(first, /640×400/);
+  assert.match(instructions({ coords: 'k1000' }), /0–1000/);
+  assert.match(ins, /Never type passwords/);
+  for (const n of ['click', 'type', 'key', 'scroll']) assert.ok(TOOLS.find((t) => t.name === n).parameters.required.includes('frame_id'), n);
+  assert.ok(TOOLS.find((t) => t.name === 'done'));
+});
+
+/** A loop on fakes with an engine that says which window is in front; extra native methods and deps on top. */
+function rig({ native: extra = {}, deps = {}, snapshot = {}, hitTitle } = {}) {
+  const h = harness();
+  const native = Object.assign(fakeNative(hitTitle), extra);
+  const state = { snap: { app: { name: 'Fake', bundleId: 'com.fake', pid: 7 }, focus: { id: 'e1', kind: 'text field', label: 'Body' }, secureFrames: [], windowFrame: { x: 100, y: 50, w: 400, h: 200 }, ...snapshot } };
+  const engine = { see: async () => ({ snapshot: state.snap, text: 'view' }), last: () => state.snap };
+  const loop = createLiveLoop({ native, watcher: h.watcher, gate, engine, grants: createGrants({ file: path.join(tmp('ddl3-'), 'g.json') }), confirm: async () => true, requestGrant: async () => true,
+    audit: (e) => h.ledger.push(e), emit: (e) => h.events.push(e), now: h.now, sleep: async (ms) => { if (ms !== 1000) h.advance(ms); await tick(); }, fps: 1, ...deps });
+  return { ...h, loop, native, state };
+}
+const last = (s) => s.frames[s.frames.length - 1].frameId;
+
+test('live: an action that changes nothing on screen does not make the next command stale; a command from before the action is', async () => {
+  const h = rig();
+  const s = fakeSession();
+  const run = h.loop.run({ task: 't', openSession: s.open });
+  await settle();
+  const first = last(s);
+  s.call('key', { combo: 'cmd+c', frame_id: first });
+  await settle();
+  assert.strictEqual(s.results[0].result.ok, true);
+  assert.ok(last(s) > first, 'a fresh frame went out although nothing changed');
+  s.call('key', { combo: 'cmd+v', frame_id: last(s) });
+  await settle();
+  assert.strictEqual(s.results[1].result.ok, true);
+  s.call('key', { combo: 'cmd+v', frame_id: first });
+  await settle();
+  assert.strictEqual(s.results[2].result.stale, true);
+  h.loop.stop();
+  await run;
+});
+
+test('live: a point is mapped with the frame it was read from, also after the window moved; a point outside the picture is refused', async () => {
+  const h = rig();
+  h.watcher.frame = async () => ({ ok: true, jpeg: 'QUJD', width: 200, height: 100, scale: 0.5, originX: h.watcher.started.crop.x, originY: h.watcher.started.crop.y, frameId: 1, capturedAt: 1 });
+  const s = fakeSession();
+  const run = h.loop.run({ task: 't', app: 'Fake', openSession: s.open });
+  await settle();
+  assert.deepStrictEqual(h.watcher.started.crop, { x: 100, y: 50, w: 400, h: 200 }, 'only the target window is captured');
+  const before = last(s);
+  h.state.snap = { ...h.state.snap, windowFrame: { x: 300, y: 50, w: 400, h: 200 } };
+  h.watcher.bump();
+  await settle(60);
+  assert.strictEqual(h.watcher.started.crop.x, 300, 'the capture followed the window');
+  assert.strictEqual(h.watcher.stopped, 1, 'the old stream was stopped first (the helper keeps one)');
+  assert.ok(last(s) > before);
+  s.call('click', { x: 50, y: 40, frame_id: last(s) });
+  await settle();
+  assert.deepStrictEqual(h.native.calls.find((c) => c[0] === 'clickAt'), ['clickAt', 400, 130, 'left']);
+  s.call('click', { x: 900, y: 40, frame_id: last(s) });
+  await settle();
+  assert.match(s.results[1].result.reason, /outside the picture/);
+  h.loop.stop();
+  await run;
+});
+
+test('live: keys go only into the judged app: another app in front is brought back or the step is refused; Akron\'s own window is never a target', async () => {
+  let front = 99; const activated = [];
+  const h = rig({ native: { front: async () => ({ front: { pid: front } }), activate: async (n) => { activated.push(n); } }, deps: { ownPid: 50 } });
+  const s = fakeSession();
+  const run = h.loop.run({ task: 't', openSession: s.open });
+  await settle();
+  s.call('type', { text: 'hi', frame_id: last(s) });
+  await settle(60);
+  assert.deepStrictEqual(activated, ['com.fake']);
+  assert.match(s.results[0].result.reason, /not in front/);
+  assert.ok(!h.native.calls.some((c) => c[0] === 'type'));
+  front = 7;
+  s.call('type', { text: 'hi', frame_id: last(s) });
+  await settle(60);
+  assert.strictEqual(s.results[1].result.ok, true);
+  h.state.snap = { ...h.state.snap, app: { name: 'Akron', bundleId: 'x', pid: 50 } };
+  h.watcher.bump();
+  await settle(60);
+  s.call('type', { text: 'hi', frame_id: last(s) });
+  await settle(60);
+  assert.match(s.results[2].result.reason, /open the target app first/);
+  assert.strictEqual(h.native.calls.filter((c) => c[0] === 'type').length, 1);
+  h.loop.stop();
+  await run;
+});
+
+test('live: typing stops between parts when the user takes over; Terminal is typed into only in the window Deepdive opened', async () => {
+  const sub = [];
+  const monitor = { start: () => {}, stop: () => {}, on: (fn) => { sub.push(fn); return () => {}; } };
+  const typed = [];
+  let opened = 0;
+  const h = rig({ snapshot: { app: { name: 'Terminal', bundleId: 'com.apple.Terminal', pid: 7 } }, deps: { monitor, openTerminal: async () => { opened++; } },
+    native: { type: async (o) => { typed.push(o); if (typed.length === 2) sub[0]({ type: 'input', kind: 'move', at: h.now() }); } } });
+  const s = fakeSession();
+  const run = h.loop.run({ task: 't', openSession: s.open });
+  await settle();
+  s.call('type', { text: 'ls\n', frame_id: last(s) });
+  await settle();
+  assert.match(s.results[0].result.reason, /window of its own/);
+  s.call('open', { app: 'Terminal' });
+  await settle(60);
+  assert.strictEqual(opened, 1);
+  s.call('type', { text: 'x'.repeat(240), frame_id: last(s) });
+  await settle(60);
+  assert.strictEqual(typed.length, 2, 'stopped after the second part');
+  assert.strictEqual(typed[0].keyDelayMs, 60);
+  assert.match(s.results[2].result.reason, /the user took over after/);
+  h.state.snap = { ...h.state.snap, windowFrame: { x: 5, y: 5, w: 400, h: 200 } };
+  h.advance(5000);
+  await settle(60);
+  s.call('type', { text: 'ls\n', frame_id: last(s) });
+  await settle(60);
+  assert.match(s.results[3].result.reason, /another Terminal window/);
+  h.loop.stop();
+  await run;
+});
+
+test('live: a silent model or a lost connection ends the run as failed, and the time limit holds', async () => {
+  const lost = rig(); const s1 = fakeSession();
+  const r1 = lost.loop.run({ task: 't', openSession: s1.open });
+  await settle();
+  s1.onEvent({ kind: 'closed', code: 1006 });
+  const o1 = await r1;
+  assert.deepStrictEqual([o1.status, /1006/.test(o1.message)], ['failed', true]);
+  const slow = rig(); const s2 = fakeSession();
+  const r2 = slow.loop.run({ task: 't', maxMs: 5000, openSession: s2.open });
+  await settle();
+  slow.advance(6000);
+  assert.strictEqual((await r2).status, 'max_turns');
+  const mute = rig({ deps: { maxNudges: 1 } }); const s3 = fakeSession();
+  const r3 = mute.loop.run({ task: 't', openSession: s3.open });
+  await settle();
+  s3.onEvent({ kind: 'turnDone' });
+  mute.advance(5000);
+  await settle();
+  s3.onEvent({ kind: 'turnDone' });
+  mute.advance(5000);
+  assert.match((await r3).message, /stopped giving commands/);
+});
+
+test('live: a session that aims twice gets an enlarged part first; only the click in that part reaches the screen, at the part\'s own coordinates', async () => {
+  const h = harness();
+  const plain = h.watcher.frame; const asked = [];
+  h.watcher.frame = async (o) => { asked.push(o.region); const f = await plain(o); return o.region ? { ...f, width: 768, height: 768, scale: 768 / o.region.w, pointsWidth: o.region.w, pointsHeight: o.region.h, originX: o.region.x, originY: o.region.y } : f; };
+  const s = fakeSession(); const inner = s.open;
+  const run = h.loop.run({ task: 'press OK', openSession: async (o) => ({ ...(await inner(o)), closer: true }) });
+  await settle();
+  s.call('click', { x: 195, y: 95, frame_id: s.frames[0].frameId }); // points 390, 190: near the corner of a 400×200 picture
+  await settle();
+  assert.ok(!h.native.calls.some((c) => c[0] === 'clickAt'), 'nothing is clicked on the first look');
+  assert.strictEqual(s.results[0].result.closer, undefined);
+  assert.match(s.results[0].result.reason, /Not clicked yet/);
+  const region = asked[asked.length - 1];
+  assert.deepStrictEqual(region, { x: 280, y: 80, w: 120, h: 120 }, 'the enlarged part stays inside the picture');
+  const fid = s.frames[s.frames.length - 1].frameId;
+  h.advance(50);
+  s.call('click', { x: 384, y: 384, frame_id: fid });
+  await settle();
+  assert.deepStrictEqual(h.native.calls.filter((c) => c[0] === 'clickAt'), [['clickAt', 340, 140, 'left']], 'the middle of the part');
+  assert.ok(h.events.some((e) => e.kind === 'action' && /^aim 195 95$/.test(e.command)));
+  assert.strictEqual(asked[asked.length - 1], undefined, 'after the click the whole picture is back');
+  h.loop.stop(); const out = await run;
+  assert.strictEqual(out.actions, 1, 'aiming is not an action');
+});
+
+test('live: the grid and the second look are told to a pixel model only, not to one with its own 0–1000 coordinates', () => {
+  assert.match(instructions(), /cyan grid/); assert.match(instructions(), /enlarged part/);
+  assert.doesNotMatch(instructions({ coords: 'k1000' }), /cyan grid|enlarged part/);
+});
+
+test('live: the mouse still moving after Allow does not void the approved action; a key press does take over', async () => {
+  let cb = null; const monitor = { start() {}, on: (f) => { cb = f; return () => {}; } };
+  const h = harness({ buttonTitle: 'Send', monitor, confirm: async () => true });
+  const s = fakeSession();
+  const run = h.loop.run({ task: 'press the button', openSession: s.open });
+  await settle();
+  const clickAt = h.native.hit; let hits = 0;
+  h.native.hit = async (o) => { if (++hits === 2) cb({ type: 'input', kind: 'mouse', at: h.now() }); return clickAt(o); }; // the re-check right after the card
+  h.advance(10);
+  s.call('click', { x: 10, y: 10, frame_id: s.frames[0].frameId });
+  await settle();
+  assert.strictEqual(hits, 2, 'the control is checked again after the card');
+  assert.strictEqual(h.native.calls.filter((c) => c[0] === 'clickAt').length, 1, 'the approved click ran');
+  assert.ok(!h.events.some((e) => e.kind === 'paused'));
+  cb({ type: 'input', kind: 'key', at: h.now() });
+  assert.ok(h.events.some((e) => e.kind === 'paused'), 'a key press takes over at once');
+  h.loop.stop(); await run;
+});
+
+test('live: a picture-first session gets the new picture before the command\'s result, which names it, and no extra prompt', async () => {
+  const h = harness(); const s = fakeSession(); const inner = s.open; const order = [];
+  const run = h.loop.run({ task: 'press OK', openSession: async (o) => { const x = await inner(o); return { ...x, pictureFirst: true, sendFrame: (j, m) => { order.push(`frame ${m.frameId}`); x.sendFrame(j, m); }, sendToolResults: (l) => { for (const y of l) { order.push(`result ${y.result.newest_frame}`); s.results.push(y); } }, respond: () => order.push('prompt') }; } });
+  await settle();
+  h.advance(20);
+  s.call('click', { x: 10, y: 10, frame_id: 1 });
+  await settle();
+  assert.deepStrictEqual(order, ['frame 1', 'frame 2', 'result 2']);
+  assert.match(s.texts[0], /frame 1/);
+  h.loop.stop(); await run;
+});
+
+test('live: a model that never answers after its command is nudged with a fresh frame instead of waiting for the time limit', async () => {
+  const h = harness(); const s = fakeSession();
+  const run = h.loop.run({ task: 'press OK', openSession: s.open });
+  await settle();
+  s.call('click', { x: 10, y: 10, frame_id: 1 });
+  await settle();
+  const before = s.texts.length;
+  h.advance(9000); // no turnDone, no words
+  await settle(60);
+  assert.ok(s.texts.slice(before).some((t) => /Continue with the task/.test(t)));
+  h.loop.stop(); await run;
+});
+
+test('live: a number that is not on the screen is not accepted as the result; one that never appears is reported as not confirmed', async () => {
+  const h = harness(); let text = 'Calculator\n[e4] text "Edit field" = "12 × 34" (408,241 88×36)';
+  const engine = { see: async () => ({ text, snapshot: null }), last: () => null };
+  const mk = () => createLiveLoop({ native: h.native, watcher: h.watcher, gate, engine, grants: createGrants({ file: path.join(tmp('ddl-'), 'g.json') }), confirm: async () => true, requestGrant: async () => true, now: h.now, sleep: async (ms) => { if (ms !== 1000) h.advance(ms); await tick(); }, fps: 1 });
+  const s = fakeSession(); let run = mk().run({ task: 'compute 12*34', openSession: s.open });
+  await settle();
+  s.call('done', { text: '408' }); await settle();
+  s.call('done', { text: '408' }); await settle();
+  assert.strictEqual(s.results[1].result.ok, false, 'the frame rectangle (408,241 …) is not screen text');
+  assert.match(s.results[1].result.reason, /"408" is nowhere/);
+  text = text.replace('12 × 34', '408'); s.call('done', { text: 'It shows 408.' });
+  const ok = await run;
+  assert.deepStrictEqual([ok.status, ok.message, ok.unconfirmed], ['done', 'It shows 408.', undefined]);
+  text = 'nothing here'; const s2 = fakeSession(); run = mk().run({ task: 'compute 12*34', openSession: s2.open });
+  await settle();
+  for (let i = 0; i < 4; i++) { s2.call('done', { text: '408' }); await settle(); }
+  const no = await run;
+  assert.match(no.message, /not confirmed: 408/); assert.deepStrictEqual(no.unconfirmed, ['408']);
+});
+
+test('live: a Return written as the two characters \\ and n at the end is a real Return; elsewhere the text stays as sent', async () => {
+  const h = harness(); const s = fakeSession();
+  const run = h.loop.run({ task: 'type', openSession: s.open });
+  await settle();
+  s.call('type', { text: '12*34\\n', frame_id: 1 }); await settle();
+  s.call('type', { text: 'C:\\new', frame_id: s.frames[s.frames.length - 1].frameId }); await settle();
+  assert.strictEqual(h.native.calls.filter((c) => c[0] === 'type').map((c) => c[1]).join('|'), '12*34\n|C:\\new');
+  h.loop.stop(); await run;
+});
+
+test('live: the card for typing shows the whole text, with line ends and hidden characters made visible', async () => {
+  const cards = []; const h = harness({ confirm: async (c) => { cards.push(c.lines); return true; } });
+  h.native.hit = async () => ({ ok: true, hit: false });
+  const s = fakeSession(); const term = { name: 'Terminal', bundleId: 'com.apple.Terminal', pid: 9 };
+  const loop = createLiveLoop({ native: h.native, watcher: h.watcher, gate, engine: { see: async () => ({ text: '', snapshot: { app: term } }), last: () => null }, grants: createGrants({ file: path.join(tmp('ddl-'), 'g.json') }), confirm: async (c) => { cards.push(c.lines); return true; }, requestGrant: async () => true, now: h.now, sleep: async (ms) => { if (ms !== 1000) h.advance(ms); await tick(); }, fps: 1 });
+  const run = loop.run({ task: 'show the version', openSession: s.open });
+  await settle();
+  s.call('type', { text: 'sw_vers\u202e\n', frame_id: 1 }); await settle();
+  assert.ok(cards[0].includes('Text: sw_vers� ⏎'), JSON.stringify(cards[0]));
+  loop.stop(); await run;
+});
+
+test('live: a card nobody answers does not hold the run: Stop ends it at once, and the wait does not eat the time limit', async () => {
+  let shown = 0; const h = harness({ buttonTitle: 'Send', confirm: () => { shown++; return new Promise(() => {}); } });
+  const s = fakeSession(); const run = h.loop.run({ task: 'press the button', openSession: s.open, maxMs: 30000 });
+  await settle();
+  s.call('click', { x: 10, y: 10, frame_id: 1 }); await settle();
+  assert.strictEqual(shown, 1);
+  h.advance(60000); await settle(60);
+  assert.strictEqual(h.loop.status().running, true, 'still waiting for the user');
+  h.loop.stop(); const out = await run;
+  assert.strictEqual(out.status, 'stopped');
+  assert.ok(!h.native.calls.some((c) => c[0] === 'clickAt'));
+});
+
+test('live: Terminal typing goes only to the window that opened after the ones that were there', async () => {
+  const old = { x: 10, y: 10, w: 400, h: 300 }, mine = { x: 40, y: 40, w: 400, h: 300 }; let front = old; let opened = 0; let polls = 0;
+  const h = harness(); h.native.hit = async () => ({ ok: true, hit: false });
+  const app = { name: 'Terminal', bundleId: 'com.apple.Terminal', pid: 9 };
+  const engine = { see: async () => { if (opened && ++polls === 3) front = mine; return { text: 'x', snapshot: { app, windowFrame: front } }; }, last: () => null };
+  const loop = createLiveLoop({ native: h.native, watcher: h.watcher, gate, engine, openTerminal: async () => { opened++; }, openApp: async () => {}, grants: createGrants({ file: path.join(tmp('ddl-'), 'g.json') }), confirm: async () => true, requestGrant: async () => true, now: h.now, sleep: async (ms) => { if (ms !== 1000) h.advance(ms); await tick(); }, fps: 1 });
+  const s = fakeSession(); const run = loop.run({ task: 'show the version', app: 'Terminal', openSession: s.open });
+  await settle(80);
+  const newest = () => s.frames[s.frames.length - 1].frameId;
+  s.call('type', { text: 'sw_vers\n', frame_id: newest() }); await settle(60);
+  assert.deepStrictEqual(h.native.calls.filter((c) => c[0] === 'type').map((c) => c[1]), ['sw_vers\n']);
+  front = old; s.call('type', { text: 'ls\n', frame_id: newest() }); await settle(60);
+  assert.match(s.results[s.results.length - 1].result.reason, /another Terminal window/);
+  loop.stop(); await run;
+});
+
+test('live: a long text is read whole before a result counts as missing, only in the front window and never in a password field', async () => {
+  const h = harness(); const read = [];
+  const full = { 3: 'ProductVersion:\t27.2.1', 4: 'other window 15.0', 5: 'secret 15.0' };
+  h.native.node = async (o) => { assert.strictEqual(o.action, 'text'); read.push(o.index); return { ok: true, text: full[o.index] }; };
+  const A = { x: 0, y: 0, w: 100, h: 100 }, B = { x: 50, y: 50, w: 100, h: 100 };
+  const snapshot = { snap: 's1', app: { name: 'Notes', pid: 9 }, windowFrame: A, windows: [{ frame: A }, { frame: B }], elements: [{ kind: 'text area', index: 3, windowIndex: 1 }, { kind: 'text area', index: 4, windowIndex: 2 }, { kind: 'text field', index: 5, windowIndex: 1, secure: true }] };
+  const loop = createLiveLoop({ native: h.native, watcher: h.watcher, gate, engine: { see: async () => ({ text: 'Last login…', snapshot }), last: () => null }, grants: createGrants({ file: path.join(tmp('ddl-'), 'g.json') }), confirm: async () => true, requestGrant: async () => true, now: h.now, sleep: async (ms) => { if (ms !== 1000) h.advance(ms); await tick(); }, fps: 1 });
+  const s = fakeSession(); const run = loop.run({ task: 'show the version', openSession: s.open }); await settle();
+  s.call('done', { text: '15.0' }); await settle(); s.call('done', { text: '15.0' }); await settle();
+  assert.strictEqual(s.results[1].result.ok, false);
+  s.call('done', { text: 'ProductVersion 27.2.1' });
+  assert.strictEqual((await run).message, 'ProductVersion 27.2.1');
+  assert.ok(read.every((i) => i === 3), String(read));
+});

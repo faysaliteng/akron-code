@@ -1,6 +1,6 @@
 'use strict';
-require('./helpers/seal-home');
-// Deepdive phase 1: grounding (electron/deepdive/grounding.js) against a fake native layer.
+require('./helpers/seal');
+// Deepdive phase 1: grounding (deepdive/src/grounding.js) against a fake native layer.
 // Stale ids are re-checked, rebuilt controls re-matched by fingerprint, and a control
 // with no accessibility action gets a pixel click at its centre. No real screen here.
 const test = require('node:test');
@@ -8,8 +8,8 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { createDeepdive } = require('../electron/deepdive/grounding');
-const { createJournal } = require('../electron/deepdive/journal');
+const { createDeepdive } = require('../src/grounding');
+const { createJournal } = require('../src/journal');
 
 function nodes(over = {}) {
   return [
@@ -142,7 +142,7 @@ test('the journal records looks and actions under AUTOBOT_HOME, never typed text
   assert.strictEqual(entries[1].valueLen, 16);
   assert.ok(!fs.readFileSync(journal.file, 'utf8').includes('Quarterly'), 'typed text is not journaled');
   assert.strictEqual((fs.statSync(journal.file).mode & 0o777), 0o600);
-  const { defaultDir } = require('../electron/deepdive/journal');
+  const { defaultDir } = require('../src/journal');
   assert.ok(defaultDir().startsWith(process.env.AUTOBOT_HOME), 'the default journal lives in the sealed AUTOBOT_HOME under tests');
   fs.rmSync(dir, { recursive: true, force: true });
 });

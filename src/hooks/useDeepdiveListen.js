@@ -12,15 +12,15 @@ import { downsampleFloat32, transcribeSamples } from '../voice';
  * While Akron speaks, the stricter barge-in detector is used so the speaker's own sound does not
  * count as the user talking.
  */
-export function useDeepdiveListen({ engine = 'auto', lang = 'en-US', onInterrupt, onUtterance, onError, speaking = false } = {}) {
+export function useDeepdiveListen({ engine = 'auto', lang = 'en-US', onInterrupt, onUtterance, onError, speaking = false, onAudio = null } = {}) {
   const [state, setState] = useState('off'); // off | starting | listening | hearing | transcribing
   const stateRef = useRef('off');
   const audioRef = useRef(null);
   const detRef = useRef(null);
   const capRef = useRef({ frames: [], preroll: [] });
   const floorRef = useRef(LISTEN_OPTS.minLevel / LISTEN_OPTS.ratio);
-  const cbs = useRef({ onInterrupt, onUtterance, onError, engine, lang, speaking });
-  cbs.current = { onInterrupt, onUtterance, onError, engine, lang, speaking };
+  const cbs = useRef({ onInterrupt, onUtterance, onError, engine, lang, speaking, onAudio });
+  cbs.current = { onInterrupt, onUtterance, onError, engine, lang, speaking, onAudio };
 
   const set = useCallback((s) => { stateRef.current = s; setState(s); }, []);
 
@@ -53,6 +53,8 @@ export function useDeepdiveListen({ engine = 'auto', lang = 'en-US', onInterrupt
     const s = stateRef.current;
     const det = detRef.current;
     if (!det || s === 'off' || s === 'starting' || s === 'transcribing') return;
+    // Full duplex with a live run: the raw microphone frames (16 kHz float) also go to the realtime session.
+    if (cbs.current.onAudio) { try { cbs.current.onAudio(frame, (audioRef.current && audioRef.current.rate) || 16000); } catch (_) {} }
     const cap = capRef.current;
     const level = frameLevel(frame);
     if (s === 'listening') {

@@ -4783,4 +4783,22 @@
 "Stream the view to a realtime model (OpenAI Realtime or Gemini Live, whichever key you have) instead of the turn-by-turn model. Falls back to the normal planner when the stream cannot open.":"بث العرض إلى نموذج فوري (OpenAI Realtime أو Gemini Live حسب المفتاح المتوفر لديك) بدلًا من النموذج دورًا بدور. يعود إلى المخطط العادي إذا تعذر فتح البث.",
 "Start on the page open in Akron's browser. Pages are driven through the page itself (links, fields, buttons), never through pixels; the agent can still open native apps from there.":"البدء من الصفحة المفتوحة في متصفح Akron. تُدار الصفحات عبر الصفحة نفسها (الروابط والحقول والأزرار)، وليس عبر البكسلات؛ ويمكن للوكيل فتح التطبيقات الأصلية من هناك.",
 "Keep the microphone open while Deepdive works: speaking pauses it at once; 'stop' ends the run, 'wait' holds it, anything else steers the next step. Transcribed on this machine; nothing is recorded.":"إبقاء الميكروفون مفتوحًا أثناء عمل Deepdive: الكلام يوقفه مؤقتًا فورًا؛ «توقف» ينهي التشغيل، و«انتظر» يُبقيه متوقفًا، وأي شيء آخر يوجه الخطوة التالية. يُفرَّغ النص على هذا الجهاز؛ ولا يُسجَّل شيء."
-}
+,
+"(Esc twice to stop)":"(اضغط Esc مرتين للإيقاف)",
+"(first view ready)":"(العرض الأول جاهز)",
+"(you acted after that frame)":"(لقد تصرفت بعد ذلك الإطار)",
+"Deepdive needs a live-video model. Add an OpenAI or Gemini key to use it.":"يحتاج Deepdive إلى نموذج فيديو مباشر. أضف مفتاح OpenAI أو Gemini لاستخدامه.",
+"Needs a live-video model":"يحتاج إلى نموذج فيديو مباشر",
+"Your screen is being streamed to the realtime model for this task only":"تُبث شاشتك إلى النموذج الفوري لهذه المهمة فقط",
+"about to:":"على وشك:",
+"latency per step:":"زمن الاستجابة لكل خطوة:",
+"live mode unavailable:":"الوضع المباشر غير متاح:",
+"live stream closed":"أُغلق البث المباشر",
+"live stream open:":"البث المباشر مفتوح:",
+"ms ·":"ms ·",
+"observation → command: from the frame or view the command was based on to its arrival":"الملاحظة ← الأمر: من الإطار أو العرض الذي استند إليه الأمر حتى وصوله",
+"queue wait: from arrival to the start of execution":"الانتظار في الطابور: من الوصول حتى بدء التنفيذ",
+"refused a stale command:":"رُفض أمر قديم:",
+"see→cmd":"رؤية←أمر",
+"warmed in":"اكتمل التجهيز في",
+"● streaming screen":"● يتم بث الشاشة"}

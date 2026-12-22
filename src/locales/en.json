@@ -4783,4 +4783,22 @@
 "you said:",
 "Start on the page open in Akron's browser. Pages are driven through the page itself (links, fields, buttons), never through pixels; the agent can still open native apps from there.",
 "Keep the microphone open while Deepdive works: speaking pauses it at once; 'stop' ends the run, 'wait' holds it, anything else steers the next step. Transcribed on this machine; nothing is recorded."
-]
+,
+"(Esc twice to stop)",
+"(first view ready)",
+"(you acted after that frame)",
+"Deepdive needs a live-video model. Add an OpenAI or Gemini key to use it.",
+"Needs a live-video model",
+"Your screen is being streamed to the realtime model for this task only",
+"about to:",
+"latency per step:",
+"live mode unavailable:",
+"live stream closed",
+"live stream open:",
+"ms ·",
+"observation → command: from the frame or view the command was based on to its arrival",
+"queue wait: from arrival to the start of execution",
+"refused a stale command:",
+"see→cmd",
+"warmed in",
+"● streaming screen"]

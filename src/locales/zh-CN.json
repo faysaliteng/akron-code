@@ -4783,4 +4783,22 @@
 "Stream the view to a realtime model (OpenAI Realtime or Gemini Live, whichever key you have) instead of the turn-by-turn model. Falls back to the normal planner when the stream cannot open.":"把画面流式发送给实时模型（OpenAI Realtime 或 Gemini Live，取决于你的密钥），而不是逐轮模型。流无法打开时回退到常规规划器。",
 "Start on the page open in Akron's browser. Pages are driven through the page itself (links, fields, buttons), never through pixels; the agent can still open native apps from there.":"从 Akron 浏览器中打开的页面开始。页面通过页面本身操作（链接、字段、按钮），从不通过像素；代理仍可从那里打开原生应用。",
 "Keep the microphone open while Deepdive works: speaking pauses it at once; 'stop' ends the run, 'wait' holds it, anything else steers the next step. Transcribed on this machine; nothing is recorded.":"Deepdive 工作时保持麦克风开启：一开口它就立即暂停；“停”结束运行，“等等”让它保持暂停，其他话语引导下一步。在本机转写；不录制任何内容。"
-}
+,
+"(Esc twice to stop)":"（按两次 Esc 停止）",
+"(first view ready)":"（首个视图已就绪）",
+"(you acted after that frame)":"（你在该帧之后进行了操作）",
+"Deepdive needs a live-video model. Add an OpenAI or Gemini key to use it.":"Deepdive 需要实时视频模型。请添加 OpenAI 或 Gemini 密钥以使用。",
+"Needs a live-video model":"需要实时视频模型",
+"Your screen is being streamed to the realtime model for this task only":"你的屏幕仅为此任务传输给实时模型",
+"about to:":"即将执行：",
+"latency per step:":"每步延迟：",
+"live mode unavailable:":"实时模式不可用：",
+"live stream closed":"实时流已关闭",
+"live stream open:":"实时流已打开：",
+"ms ·":"ms ·",
+"observation → command: from the frame or view the command was based on to its arrival":"观察 → 命令：从命令所依据的帧或视图到命令到达",
+"queue wait: from arrival to the start of execution":"排队等待：从到达到开始执行",
+"refused a stale command:":"已拒绝过期命令：",
+"see→cmd":"看→命令",
+"warmed in":"预热用时",
+"● streaming screen":"● 正在传输屏幕"}

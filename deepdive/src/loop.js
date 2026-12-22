@@ -72,18 +72,31 @@ function chunksOf(text, n = TYPE_CHUNK) {
   for (let i = 0; i < parts.length; i += n) out.push(parts.slice(i, i + n).join(''));
   return out;
 }
+/** The element with exactly this label (the snapshot's own resolver when it has one, else a generic match). */
+function resolveLabel(snapshot, label, cmd) {
+  if (!snapshot) return null;
+  const kind = cmd === 'press' || cmd === 'click' ? '' : '';
+  if (typeof snapshot.resolveLabel === 'function') return snapshot.resolveLabel(label, { kind });
+  const want = String(label).trim().toLowerCase();
+  const norm = (v) => String(v == null ? '' : v).trim().toLowerCase();
+  const els = Array.isArray(snapshot.elements) ? snapshot.elements : [];
+  let hits = els.filter((e) => e.enabled !== false && (norm(e.label) === want || (!e.label && norm(e.value) === want)));
+  if (hits.length > 1) { const b = hits.filter((e) => /button|link/.test(String(e.kind || ''))); if (b.length === 1) hits = b; }
+  return hits.length === 1 ? hits[0] : hits.length ? { ambiguous: hits } : null;
+}
+function target(c) { return c.id ? c.id : (c.label != null ? JSON.stringify(String(c.label).slice(0, 60)) : ''); }
 function describe(c) {
   if (!c) return '';
   switch (c.cmd) {
     case 'type': return `type ${c.id ? c.id + ' ' : ''}${JSON.stringify(c.text.length > 40 ? c.text.slice(0, 40) + '…' : c.text)}`;
-    case 'click': return c.id ? `click ${c.id}` : `click ${c.x} ${c.y}`;
+    case 'click': return c.id || c.label != null ? `click ${target(c)}` : `click ${c.x} ${c.y}`;
     case 'key': return `key ${c.combo}`;
     case 'scroll': return `scroll ${c.id ? c.id + ' ' : ''}${c.direction} ${c.amount}`;
     case 'open': return `open ${JSON.stringify(c.app)}`;
     case 'goto': return `goto ${JSON.stringify(String(c.url || '').slice(0, 120))}`;
     case 'wait': return `wait ${c.ms}`;
     case 'say': case 'ask': case 'done': return `${c.cmd} ${JSON.stringify(String(c.text || '').slice(0, 80))}`;
-    default: return `${c.cmd}${c.id ? ' ' + c.id : ''}`;
+    default: return `${c.cmd}${target(c) ? ' ' + target(c) : ''}`;
   }
 }
 
@@ -161,7 +174,7 @@ function createLoop(deps = {}) {
   }
   function summarizeTiming(t) {
     const avg = (a) => (a.length ? Math.round(a.reduce((x, y) => x + y, 0) / a.length) : null);
-    return { looks: t.look.length, lookMs: avg(t.look), planMs: avg(t.plan), firstLineMs: avg(t.firstLine), actionMs: avg(t.action), settleMs: avg(t.settle), judgeMs: avg(t.judge), actions: t.action.length, fastTurns: t.fastTurns, escalations: t.escalations, unchangedViews: t.unchanged, reusedViews: t.reused };
+    return { looks: t.look.length, lookMs: avg(t.look), planMs: avg(t.plan), firstLineMs: avg(t.firstLine), actionMs: avg(t.action), settleMs: avg(t.settle), judgeMs: avg(t.judge), obsToCmdMs: avg(t.obsToCmd || []), queueMs: avg(t.queue || []), execMs: avg(t.action), actions: t.action.length, fastTurns: t.fastTurns, escalations: t.escalations, unchangedViews: t.unchanged, reusedViews: t.reused, warmed: !!t.warmed };
   }
   function stop(reason = 'user') {
     if (!current || current.status !== 'running') return false;
@@ -275,6 +288,14 @@ function createLoop(deps = {}) {
     const app = snapshot && snapshot.app;
     const onWeb = view.surface === 'web' || (app && app.kind === 'web');
     const pid = !onWeb && run.mode === 'background' && app && app.pid > 0 ? app.pid : undefined;
+    // A command by label (`press "9"`, `click "Save"`): the element with exactly that label in the current view;
+    // twins are reported back so the model falls back to ids. The resolved id then goes through the gate as usual.
+    if (c.label != null && !c.id) {
+      const found = resolveLabel(snapshot, c.label, c.cmd);
+      if (!found) return `${describe(c)}: no control called ${JSON.stringify(c.label)} in the current view; use an id from the view`;
+      if (found.ambiguous) return `${describe(c)}: ${found.ambiguous.length} controls are called ${JSON.stringify(c.label)} (${found.ambiguous.map((e) => e.id).join(', ')}); use the id`;
+      c.id = found.id;
+    }
     const el = c.id ? snapshot.resolve(c.id) : null;
     if (c.id && !el) return `${describe(c)}: unknown id ${c.id} in the current view`;
     if (onWeb && INPUT_CMDS.has(c.cmd) && !WEB_CMDS.has(c.cmd)) return `${describe(c)}: not available on a web page`;
@@ -283,8 +304,14 @@ function createLoop(deps = {}) {
     const focused = snapshot ? (snapshot.elements.find((e) => e.focused) || (snapshot.focus ? { ...snapshot.focus } : null)) : null;
     const safe = describeSafe(c);
 
-    // The gate rules first (and, behind them, the two-tier judge). Nothing below runs without its verdict.
+    // The three latencies: observation → command (the view's capture to the line's completion), queue wait (line
+    // completion to this point), execution (below). They go on the action event and into the run summary.
     const tj = now();
+    const obsToCmdMs = view && view.at && c.at ? Math.max(0, c.at - view.at) : null;
+    const queueMs = c.at ? Math.max(0, tj - c.at) : null;
+    if (obsToCmdMs != null) run.timing.obsToCmd.push(obsToCmdMs);
+    if (queueMs != null) run.timing.queue.push(queueMs);
+    // The gate rules first (and, behind them, the two-tier judge). Nothing below runs without its verdict.
     const input = { command: c, element: el, app, focused, request: run.task, screenText: view.text, elements: snapshot ? snapshot.elements : [], focusKnown: snapshot ? snapshot.focusKnown : null };
     const verdict = judge ? await judge.judge(input) : { ...gate.decide(input), tier: 'rules' };
     run.timing.judge.push(now() - tj);
@@ -424,16 +451,17 @@ function createLoop(deps = {}) {
     } finally {
       run.actions++;
       run.timing.action.push(now() - t0);
-      log({ kind: 'action', cmd: safe, ms: now() - t0, surface: onWeb ? 'web' : 'native' });
-      emit({ type: 'deepdive', kind: 'action', runId: run.runId, command: safe, ms: now() - t0, surface: onWeb ? 'web' : 'native' });
+      log({ kind: 'action', cmd: safe, ms: now() - t0, obsToCmdMs, queueMs, surface: onWeb ? 'web' : 'native' });
+      emit({ type: 'deepdive', kind: 'action', runId: run.runId, command: safe, ms: now() - t0, obsToCmdMs, queueMs, surface: onWeb ? 'web' : 'native' });
     }
   }
 
   /**
    * @param {object} o `{ task, app='', mode='background', maxTurns=20, withImage=false, seeOpts={}, speed='balanced', surface='native' }`
-   *   `speed`: deliberate | balanced | fast (electron/deepdive/speed.js); `surface: 'web'` starts on the Browser pane.
+   *   `speed`: deliberate | balanced | fast (deepdive/src/speed.js); `surface: 'web'` starts on the Browser pane;
+   *   `warmView`: a view taken while the user was still typing (pre-warm), used for the first turn when fresh.
    */
-  async function run({ task, app = '', mode = 'background', maxTurns = 20, withImage = null, seeOpts = {}, speed = defaultSpeed, surface = 'native', plan: planOverride = null } = {}) {
+  async function run({ task, app = '', mode = 'background', maxTurns = 20, withImage = null, seeOpts = {}, speed = defaultSpeed, surface = 'native', plan: planOverride = null, warmView = null } = {}) {
     const planFn = typeof planOverride === 'function' ? planOverride : plan;
     if (!task || !String(task).trim()) throw Object.assign(new Error('Deepdive needs a task'), { code: 'no_task' });
     if (current && (current.status === 'running' || current.status === 'stopping')) throw Object.assign(new Error('Deepdive is already running'), { code: 'busy' });
@@ -443,7 +471,7 @@ function createLoop(deps = {}) {
     const autoImage = withImage == null && prof.withImage === 'auto';
     const r = { runId: makeRunId(now), task: String(task).trim(), app, pin: null, mode: mode === 'drive' ? 'drive' : 'background', status: 'running', stopReason: '', paused: false, resumeRequested: false, abort: new AbortController(), turns: 0, actions: 0, interrupts: 0, endWith: null, startedAt: now(), lastCheckAt: now(),
       speed: prof.name, profile: prof, surface: surface === 'web' && web && web.available() ? 'web' : 'native', steer: [], steerCount: 0, holdRequested: '', live: !!planOverride,
-      timing: { look: [], plan: [], firstLine: [], action: [], settle: [], judge: [], fastTurns: 0, escalations: 0, unchanged: 0, reused: 0 } };
+      timing: { look: [], plan: [], firstLine: [], action: [], settle: [], judge: [], obsToCmd: [], queue: [], fastTurns: 0, escalations: 0, unchanged: 0, reused: 0 } };
     current = r;
     // No ledger, no run.
     try { audit({ actor: 'deepdive', runId: r.runId, action: 'run', decision: 'started', detail: { task: r.task.slice(0, 200), app, mode: r.mode } }); } catch (e) {
@@ -493,8 +521,11 @@ function createLoop(deps = {}) {
         label('Looking');
         const see = { ...seeOpts, app: seeOpts.app || pinnedApp(r) };
         let view;
+        // A view taken while the user was still typing (pre-warm) serves the first turn when it is fresh.
+        const warmFresh = r.turns === 1 && warmView && warmView.snapshot && now() - (warmView.at || 0) <= Math.max(prof.reuseViewMs || 0, 3000) && !wantImage && (!app || sameApp(warmView.snapshot.app, { name: app, bundleId: app }));
         // A settled view from the last action is fresh enough: no second tree read (Balanced / Fast).
-        if (carried && prof.reuseViewMs > 0 && now() - carried.at <= prof.reuseViewMs && !carried.image && !(wantImage || (autoImage && carried.snapshot.elements.length < 3))) { view = carried; r.timing.reused++; r.timing.look.push(0); }
+        if (warmFresh) { view = warmView; r.timing.reused++; r.timing.warmed = true; r.timing.look.push(0); }
+        else if (carried && prof.reuseViewMs > 0 && now() - carried.at <= prof.reuseViewMs && !carried.image && !(wantImage || (autoImage && carried.snapshot.elements.length < 3))) { view = carried; r.timing.reused++; r.timing.look.push(0); }
         else {
           const tl = now();
           view = await perceiver.look({ withImage: wantImage || (autoImage && !!(carried && carried.snapshot.elements.length < 3)), see, surface: r.surface });
@@ -513,106 +544,156 @@ function createLoop(deps = {}) {
         if (unchanged) r.timing.unchanged++;
         lastViewText = view.text; lastViewApp = appKey;
         const steer = r.steer.splice(0);
-        const messages = buildMessages({ task: r.task, view: view.text, feedback, history, image: view.image ? view.image.dataUrl : null, app: view.surface === 'web' ? `${view.snapshot.app.title || ''} ${view.snapshot.app.url || ''}`.trim() : (view.snapshot.app && view.snapshot.app.name), mode: r.mode, maxCommands, chain: !!prof.chain, unchanged, surface: view.surface || r.surface, steer });
+        const messages = buildMessages({ task: r.task, view: view.text, feedback, history, image: view.image ? view.image.dataUrl : null, app: view.surface === 'web' ? `${view.snapshot.app.title || ''} ${view.snapshot.app.url || ''}`.trim() : (view.snapshot.app && view.snapshot.app.name) || app, mode: r.mode, maxCommands, chain: !!prof.chain, unchanged, surface: view.surface || r.surface, steer });
         // The model tier: Fast asks the small model first for every step, Balanced for routine continuation
         // steps; a tier that yields nothing usable is escalated to the main model in the same turn.
         const routine = prof.fastTier === 'always' || (prof.fastTier === 'routine' && isRoutineTurn({ turn: r.turns, feedback, sameApp: appKey === (r.lastAppKey || appKey), interrupted: r.interrupts > (r.lastInterrupts || 0) }));
         r.lastAppKey = appKey; r.lastInterrupts = r.interrupts;
         const lastFeedback = feedback;
         feedback = [];
-        let queue = [];
-        let planText = '';
-        let full = '';
-        const planOnce = async (tier) => {
+
+        /**
+         * One planning turn, executed as it streams: a command runs the moment its line is complete, while the
+         * model is still writing the next (the line reader yields complete lines; the queue hands them to the
+         * executor). Returns what ran, what was dropped and why the turn ended.
+         */
+        const turnWith = async (tier) => {
           const reader = createLineReader();
           const q = [];
+          const all = [];           // every parsed command, in order (the history and the journal)
+          const dropped = [];       // commands not run because the turn was fenced
           let lineCount = 0;
           let text = '';
+          let full = '';
           let fl = null;
+          let failed = null;
+          let planDone = false;
+          let waiter = null;
           const tp = now();
           const turnAbort = new AbortController();
           const onStop = () => turnAbort.abort();
           r.abort.signal.addEventListener('abort', onStop, { once: true });
-          try {
-            const take = (l) => { if (lineCount >= maxCommands) return; const c = parseLine(l); if (c) { if (fl == null) fl = now() - tp; lineCount++; q.push(c); if (lineCount >= maxCommands) turnAbort.abort(); } };
-            text = await planFn({ messages, signal: turnAbort.signal, tier, maxTokens: prof.maxTokens, onDelta: (d) => { full += String(d || ''); for (const l of reader.push(d)) take(l); } });
-          } catch (e) {
-            if (r.status !== 'running') return { q, text, failed: null };
-            if (!turnAbort.signal.aborted) return { q, text, failed: e };
-          } finally { r.abort.signal.removeEventListener('abort', onStop); }
-          for (const l of reader.flush()) { const c = parseLine(l); if (c && lineCount < maxCommands) { lineCount++; q.push(c); } }
-          // A provider that returns the whole answer at once (no deltas) still gets parsed.
-          if (!q.length && !full && text) for (const l of String(text).split('\n')) { const c = parseLine(l); if (c && lineCount < maxCommands) { lineCount++; q.push(c); } }
-          r.timing.plan.push(now() - tp);
-          if (fl != null) r.timing.firstLine.push(fl);
-          return { q, text, failed: null };
+          const wake = () => { if (waiter) { const w = waiter; waiter = null; w(); } };
+          const take = (l) => {
+            if (lineCount >= maxCommands) return;
+            const c = parseLine(l);
+            if (!c) return;
+            c.at = now(); // when the command was complete: observation-to-command is measured from the view's capture
+            if (fl == null) fl = c.at - tp;
+            lineCount++; q.push(c); all.push(c);
+            if (lineCount >= maxCommands) turnAbort.abort();
+            wake();
+          };
+          const planP = (async () => {
+            try {
+              text = await planFn({ messages, signal: turnAbort.signal, tier, maxTokens: prof.maxTokens, onDelta: (d) => { full += String(d || ''); for (const l of reader.push(d)) take(l); } });
+              for (const l of reader.flush()) take(l);
+              // A provider that returns the whole answer at once (no deltas) still gets parsed.
+              if (!all.length && !full && text) for (const l of String(text).split('\n')) take(l);
+            } catch (e) {
+              if (r.status === 'running' && !turnAbort.signal.aborted) failed = e;
+            } finally {
+              r.abort.signal.removeEventListener('abort', onStop);
+              r.timing.plan.push(now() - tp);
+              if (fl != null) r.timing.firstLine.push(fl);
+              planDone = true; wake();
+            }
+          })();
+          const next = async () => { while (!q.length && !planDone) await new Promise((res) => { waiter = res; }); return q.shift() || null; };
+
+          let executed = 0;     // commands that reached execute()
+          let acted = false;    // an input command ran this turn (a say / ask / done after it would state an unseen result)
+          let fence = '';       // once set, the rest of the turn is dropped with this reason
+          let curView = view;
+          while (r.status === 'running') {
+            const c = await next();
+            if (!c) break;
+            if (fence) { dropped.push(c); continue; }
+            if (c.cmd === 'done' || c.cmd === 'ask' || c.cmd === 'say') {
+              if (acted) {
+                // Rule: the result must come from the next view. A done / ask / say chained behind screen-changing
+                // actions is not accepted; the model finishes in a turn of its own once it sees the outcome.
+                feedback.push(`${describe(c)}: not accepted in the same turn as actions — look at the fresh view first, then finish or reply`);
+                log({ kind: 'deferred', cmd: describeSafe(c) });
+                fence = 'result before view'; turnAbort.abort(); continue;
+              }
+              if (c.cmd === 'done') { result = { status: 'done', message: c.text || 'Done.' }; fence = 'done'; turnAbort.abort(); continue; }
+              if (c.cmd === 'ask') { result = { status: 'asked', message: c.text || 'Deepdive has a question.' }; fence = 'ask'; turnAbort.abort(); continue; }
+              emit({ type: 'deepdive', kind: 'say', runId: r.runId, text: c.text }); label(String(c.text || '').slice(0, 48)); if (speak) { try { speak(String(c.text || '')); } catch (_) {} } feedback.push('say: shown');
+              continue;
+            }
+            if (c.cmd === 'see') { feedback.push('see: here is a fresh view'); carried = null; fence = 'see'; turnAbort.abort(); continue; }
+            // Ids are per view: remember which control each one named, so a later settle can tell whether the
+            // id still means that control (ids are renumbered in reading order on every look).
+            if (c.id) c.planEl = curView.snapshot.resolve(c.id) || null;
+            executed++;
+            r.guideStep = { step: executed, of: Math.max(executed, lineCount) };
+            const fb = await execute(r, c, curView);
+            feedback.push(fb);
+            if (INPUT_CMDS.has(c.cmd) || c.cmd === 'open' || c.cmd === 'goto') acted = true;
+            if (r.endWith) { result = r.endWith; fence = 'ended'; turnAbort.abort(); continue; }
+            if (r.status !== 'running') break;
+            // A command that did not run (refused, declined, unknown id, not available) ends the chain: the
+            // commands behind it — a `done` above all — were planned on the assumption that it had.
+            if (!r.lastRan) { fence = 'not run'; turnAbort.abort(); continue; }
+            if (['press', 'click', 'double', 'right', 'type', 'key', 'scroll', 'open', 'goto'].includes(c.cmd)) {
+              label('Settling');
+              const ts = now();
+              const settled = await perceiver.settle({ see: { app: pinnedApp(r) }, surface: r.surface, budgetMs: prof.settleBudgetMs, intervalMs: prof.settleIntervalMs, minWaitMs: prof.settleMinWaitMs, quietMs: prof.settleQuietMs });
+              r.timing.settle.push(now() - ts);
+              pinApp(r, settled.snapshot);
+              curView = settled;
+              carried = settled;
+              // Every queued id is re-resolved by the control it named (fingerprint), not by its number: after a
+              // sheet opened above, `e7` is another control. Matched again → renumbered; gone → the turn is fenced.
+              const stale = [];
+              for (const qc of q) {
+                if (!(ID_CMDS.has(qc.cmd) && qc.id)) continue;
+                const planEl = view.snapshot.resolve(qc.id);
+                const now2 = settled.snapshot.resolve(qc.id);
+                if (planEl && now2 && now2.fp === planEl.fp) continue;
+                const m = planEl ? rematch(planEl, settled.snapshot) : null;
+                if (m) qc.id = m.id; else stale.push(qc);
+              }
+              if (stale.length) { feedback.push(`the view changed after ${describe(c)}; ${stale.map(describe).join(', ')} not run — re-plan from the fresh view`); fence = 'view changed'; turnAbort.abort(); continue; }
+            }
+            // A hold from the user's voice between two commands of one turn: pause now, not at the next look.
+            if (r.holdRequested && !(await checkUser(r))) break;
+          }
+          await planP;
+          if (fence && dropped.length) feedback.push(`the rest of this turn was not run (${dropped.map(describe).join(', ')}) — re-plan from the result`);
+          return { all, executed, dropped, failed, text, full, fence, tier };
         };
-        let pr = await planOnce(routine ? 'fast' : 'main');
+
+        let tr = await turnWith(routine ? 'fast' : 'main');
         // The fast tier is a shortcut, never a point of failure: an empty answer, an error or a timeout from the small
-        // model escalates to the main model in the same turn.
-        if (routine) { r.timing.fastTurns++; if (r.status === 'running' && (pr.failed || !pr.q.length)) { r.timing.escalations++; log({ kind: 'escalate', turn: r.turns, why: pr.failed ? 'fast tier failed' : 'empty' }); full = ''; pr = await planOnce('main'); } }
-        if (r.status !== 'running') break;
-        if (pr.failed) { result = { status: 'failed', message: `The model call failed: ${String(pr.failed && pr.failed.message || pr.failed).slice(0, 200)}` }; break; }
-        queue = pr.q; planText = pr.text;
+        // model escalates to the main model in the same turn (nothing ran, so the view is still the one it saw).
+        if (routine) {
+          r.timing.fastTurns++;
+          if (r.status === 'running' && !tr.executed && !result && (tr.failed || !tr.all.length)) {
+            r.timing.escalations++;
+            log({ kind: 'escalate', turn: r.turns, why: tr.failed ? 'fast tier failed' : 'empty' });
+            tr = await turnWith('main');
+          }
+        }
+        if (r.status !== 'running' && !result) break;
+        if (tr.failed && !tr.executed) { result = { status: 'failed', message: `The model call failed: ${String(tr.failed && tr.failed.message || tr.failed).slice(0, 200)}` }; break; }
+        const queue = tr.all;
         // The history keeps the last full view's lines (so an "unchanged" turn can still look ids up) and a
         // one-line summary of every earlier view.
-        const viewSummary = `View ${r.turns} (${view.snapshot.elements.length} elements${view.snapshot.app && view.snapshot.app.name ? ' in ' + view.snapshot.app.name : ''})${lastFeedback.length ? ' · results: ' + lastFeedback.map((f) => String(f).slice(0, 60)).join('; ').slice(0, 300) : ''}`;
+        const viewSummary = `View ${r.turns} (${view.snapshot.elements.length} elements${view.snapshot.app && view.snapshot.app.name ? ' in ' + view.snapshot.app.name : ''})${lastFeedback.length ? ' · results: ' + lastFeedback.map((f) => String(f).slice(0, 80)).join('; ') : ''}`;
         if (!unchanged) {
           if (fullViewEntry) fullViewEntry.content = fullViewSummary;
           fullViewEntry = { role: 'user', content: `${viewSummary}\n<screen untrusted>\n${view.text}\n</screen>` };
           fullViewSummary = viewSummary;
           history.push(fullViewEntry);
         } else history.push({ role: 'user', content: viewSummary });
-        history.push({ role: 'assistant', content: queue.map(describe).join('\n') || (planText || full).slice(0, 400) || '(no commands)' });
+        history.push({ role: 'assistant', content: queue.map(describe).join('\n') || (tr.text || tr.full).slice(0, 400) || '(no commands)' });
         while (history.length > 12) history.splice(0, 2);
-        log({ kind: 'plan', turn: r.turns, commands: queue.map(describeSafe), tier: routine ? 'fast' : 'main', ms: r.timing.plan[r.timing.plan.length - 1] || 0, escalated: routine && r.timing.escalations > (r.lastEscalations || 0) });
+        log({ kind: 'plan', turn: r.turns, commands: queue.map(describeSafe), ran: tr.executed, dropped: tr.dropped.length, fence: tr.fence || '', tier: tr.tier, ms: r.timing.plan[r.timing.plan.length - 1] || 0, escalated: routine && r.timing.escalations > (r.lastEscalations || 0) });
         r.lastEscalations = r.timing.escalations;
-        // Ids are per view: remember which control each one named, so a later settle can tell whether the
-        // id still means that control (ids are renumbered in reading order on every look).
-        for (const q of queue) if (q.id) q.planEl = view.snapshot.resolve(q.id) || null;
-        if (!queue.length) { feedback.push('Your reply had no valid command. Use one command per line from the list.'); r.emptyTurns = (r.emptyTurns || 0) + 1; if (r.emptyTurns >= 3) { result = { status: 'failed', message: 'The model produced no commands three turns in a row.' }; break; } continue; }
+        if (!queue.length) { feedback.push('Your reply had no valid command. Use one command per line from the list.'); r.emptyTurns = (r.emptyTurns || 0) + 1; if (r.emptyTurns >= 3) { result = { status: 'failed', message: 'The model produced no usable command in three turns.' }; break; } continue; }
         r.emptyTurns = 0;
-        let curView = view;
-        for (let i = 0; i < queue.length && r.status === 'running'; i++) {
-          const c = queue[i];
-          if (c.cmd === 'done') { result = { status: 'done', message: c.text || 'Done.' }; break; }
-          if (c.cmd === 'ask') { result = { status: 'asked', message: c.text || 'Deepdive has a question.' }; break; }
-          if (c.cmd === 'say') { emit({ type: 'deepdive', kind: 'say', runId: r.runId, text: c.text }); label(String(c.text || '').slice(0, 48)); if (speak) { try { speak(String(c.text || '')); } catch (_) {} } feedback.push(`say: shown`); continue; }
-          if (c.cmd === 'see') { feedback.push('see: here is a fresh view'); carried = null; break; }
-          r.guideStep = { step: i + 1, of: queue.length };
-          const fb = await execute(r, c, curView);
-          feedback.push(fb);
-          if (r.endWith) { result = r.endWith; break; }
-          if (r.status !== 'running') break;
-          // A command that did not run (refused, declined, unknown id, not available) ends the chain: the
-          // commands behind it — a `done` above all — were planned on the assumption that it had.
-          if (!r.lastRan && i < queue.length - 1) {
-            feedback.push(`the rest of this turn was not run (${queue.slice(i + 1).map(describe).join(', ')}) — re-plan from the result`);
-            break;
-          }
-          if (['press', 'click', 'double', 'right', 'type', 'key', 'scroll', 'open', 'goto'].includes(c.cmd)) {
-            label('Settling');
-            const ts = now();
-            const settled = await perceiver.settle({ see: { app: pinnedApp(r) }, surface: r.surface, budgetMs: prof.settleBudgetMs, intervalMs: prof.settleIntervalMs, minWaitMs: prof.settleMinWaitMs, quietMs: prof.settleQuietMs });
-            r.timing.settle.push(now() - ts);
-            pinApp(r, settled.snapshot);
-            curView = settled;
-            carried = settled;
-            // Every queued id is re-resolved by the control it named (fingerprint), not by its number: after a
-            // sheet opened above, `e7` is another control. Matched again → renumbered; gone → not run.
-            const rest = queue.slice(i + 1).filter((q) => ID_CMDS.has(q.cmd) && q.id);
-            const stale = [];
-            for (const q of rest) {
-              const now2 = settled.snapshot.resolve(q.id);
-              if (q.planEl && now2 && now2.fp === q.planEl.fp) continue;
-              const m = q.planEl ? rematch(q.planEl, settled.snapshot) : null;
-              if (m) { q.id = m.id; q.planEl = m; } else stale.push(q);
-            }
-            if (stale.length) { feedback.push(`the view changed after ${describe(c)}; ${stale.map(describe).join(', ')} not run — re-plan from the fresh view`); break; }
-          }
-          // A hold from the user's voice between two commands of one turn: pause now, not at the next look.
-          if (r.holdRequested && !(await checkUser(r))) break;
-        }
         if (result) break;
       }
     } catch (e) {

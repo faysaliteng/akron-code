@@ -1,10 +1,10 @@
 'use strict';
-require('./helpers/seal-home');
-// Deepdive phase 1: the accessibility snapshot (electron/deepdive/ax-snapshot.js) is pure
+require('./helpers/seal');
+// Deepdive phase 1: the accessibility snapshot (deepdive/src/ax-snapshot.js) is pure
 // JavaScript over a fixture tree; nothing here touches the screen or the native helper.
 const test = require('node:test');
 const assert = require('node:assert');
-const S = require('../electron/deepdive/ax-snapshot');
+const S = require('../src/ax-snapshot');
 
 // A small Finder-like window: toolbar button, search field (focused), a list with a row whose
 // text repeats the row's own title, a disabled button, a password field, a hidden button, text.

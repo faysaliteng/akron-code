@@ -39,6 +39,7 @@ const IDLE_HIDE_MS = 4500;
 // model thinking used to outlast the 4.5 s idle timer and take Stop and Esc away. In Background mode the
 // keyboard is the user's, so bare Escape is left to their apps and the stop key is Cmd/Ctrl+Shift+Esc only.
 let session = { active: false, bareEscape: true };
+let sessionBeat = null; // while a run is live the "Using your computer" badge is kept up between actions
 const STOP_COOLDOWN_MS = 2500;
 
 function getElectron() {
@@ -377,6 +378,11 @@ function setSession({ active = false, bareEscape = true } = {}) {
   const wasRegistered = escRegistered;
   session = { active: !!active, bareEscape: active ? bareEscape !== false : true };
   if (wasRegistered && el) { unregisterEscapeShortcut(el); registerEscapeShortcut(el); }
+  if (sessionBeat) { clearInterval(sessionBeat); sessionBeat = null; }
+  if (session.active) {
+    sessionBeat = setInterval(() => { for (const fn of activityListeners) { try { fn(lastLabel); } catch (_) {} } }, 1000);
+    if (sessionBeat.unref) sessionBeat.unref();
+  }
   if (hudVisible) resetIdleTimer();
   return { ...session };
 }

@@ -8,15 +8,16 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { PNG } = require('pngjs');
-const { createPerceiver, maskPng } = require('../electron/deepdive/perceive');
-const { createDeepdive } = require('../electron/deepdive/grounding');
-const { createLoop, describeSafe, chunksOf } = require('../electron/deepdive/loop');
-const gate = require('../electron/deepdive/gate');
-const { createGrants } = require('../electron/deepdive/grants');
-const { createVoice, validAccelerator } = require('../electron/deepdive/voice');
-const planner = require('../electron/deepdive/planner');
-const S = require('../electron/deepdive/ax-snapshot');
+const { createPerceiver, maskPng } = require('../deepdive/src/perceive');
+const { createDeepdive } = require('../deepdive/src/grounding');
+const { createLoop, describeSafe, chunksOf } = require('../deepdive/src/loop');
+const gate = require('../deepdive/src/gate');
+const { createGrants } = require('../deepdive/src/grants');
+const { createVoice, validAccelerator } = require('../deepdive/src/voice');
+const planner = require('../deepdive/src/planner');
+const S = require('../deepdive/src/ax-snapshot');
 
+const { fakeLive, fakeWatcher } = require('./helpers/fake-live');
 const ROOT = path.join(__dirname, '..');
 const tmp = (p) => fs.mkdtempSync(path.join(os.tmpdir(), p));
 
@@ -67,31 +68,16 @@ function harness({ nodes, app, replies, confirm = async () => true, requestGrant
 }
 
 // 1
-test('#1 masking: a Retina capture normalized to points is masked at the field, not at twice its coordinates (IPC capture shape)', async () => {
+test('#1 masking: a Retina capture normalized to points is masked at the field, not at twice its coordinates (the shape computer.screenshot returns)', async () => {
   // computer.screenshot on a 2x display: PNG in points (100 px for 100 pt), scale 1, nativeScale 2.
   const shot = { b64: png(100, 50, 200).toString('base64'), width: 100, height: 50, originX: 0, originY: 0, scale: 1, nativeScale: 2 };
-  const handlers = new Map();
-  const dir = tmp('dd59-1-');
-  let sent = null;
-  const native = { status: () => ({}), tree: async () => fakeTree([{ role: 'AXSecureTextField', title: 'Password', x: 30, y: 10, w: 20, h: 10, actions: [] }], { name: 'Fake', bundleId: 'com.fake', pid: 4 }),
-    node: async () => ({ ok: true }), clickAt: async () => ({}), type: async () => ({}), key: async () => ({}), scroll: async () => ({}), activity: async () => IDLE };
-  require('../electron/ipc/ipc-deepdive').register({
-    ipcMain: { handle: (c, f) => handlers.set(c, f) }, store: { getFeatures: () => ({ deepdive: true }) }, broadcast: () => {}, createNative: () => native, journalDir: dir, grantsFile: path.join(dir, 'g.json'), platform: 'darwin',
-    computer: { screenshot: async () => shot }, hud: { onStop: () => {} }, confirm: async () => true, audit: () => {}, listAudit: () => [], openApp: null,
-    model: { plan: async ({ messages, onDelta }) => { const u = messages[messages.length - 1].content; if (Array.isArray(u)) sent = u[1].image_url.url; onDelta('done "x"\n'); return 'done "x"\n'; } },
-  });
-  const call = (op, p) => handlers.get('autobot:deepdive')({}, op, p);
-  await call('run', { task: 'look', withImage: true });
-  for (let i = 0; i < 100 && (await call('status')).loop.running; i++) await new Promise((r) => setTimeout(r, 5));
-  assert.ok(sent, 'an image was sent');
-  const img = fromDataUrl(sent);
+  const img = maskPng(Buffer.from(shot.b64, 'base64'), [{ x: 30, y: 10, w: 20, h: 10 }], { pointsWidth: shot.width, scale: shot.scale });
   assert.strictEqual(pixel(img, 35, 14), 0, 'the password field (x=30..50) is black');
   assert.strictEqual(pixel(img, 75, 14), 200, 'x=60..100 (where 2x scaling put the box) is not');
   // A capture whose normalization failed (still 2 px per point) is masked by its own width, not a guess.
   const big = maskPng(png(200, 100, 200), [{ x: 30, y: 10, w: 20, h: 10 }], { pointsWidth: 100 });
   assert.strictEqual(pixel(big, 70, 28), 0);
   assert.strictEqual(pixel(big, 20, 28), 200);
-  fs.rmSync(dir, { recursive: true, force: true });
 });
 
 // 2
@@ -217,12 +203,11 @@ test('#7 IPC: a foreign sender is refused; a grant needs the native card and is 
   const dir = tmp('dd59-7-');
   const ledger = [];
   let allow = false;
-  let releasePlan;
   require('../electron/ipc/ipc-deepdive').register({
     ipcMain: { handle: (c, f) => handlers.set(c, f) }, store: { getFeatures: () => ({ deepdive: true }) }, broadcast: () => {},
     createNative: () => ({ status: () => ({}), tree: async () => fakeTree([{ role: 'AXButton', title: 'OK', x: 1, y: 1, w: 9, h: 9 }]), node: async () => ({ ok: true }), activity: async () => IDLE }),
     journalDir: dir, grantsFile: path.join(dir, 'g.json'), platform: 'darwin', hud: { onStop: () => {} }, confirm: async () => allow, audit: (e) => ledger.push(e), listAudit: () => [],
-    model: { plan: ({ signal }) => new Promise((res) => { releasePlan = () => res('done "x"\n'); signal.addEventListener('abort', () => res('')); }) },
+    model: {}, judge: null, monitor: null, watcher: fakeWatcher(), live: fakeLive(),
   });
   const h = handlers.get('autobot:deepdive');
   const evil = { sender: { getURL: () => 'https://attacker.example/x' }, senderFrame: { url: 'https://attacker.example/x', parent: null } };
@@ -238,7 +223,6 @@ test('#7 IPC: a foreign sender is refused; a grant needs the native card and is 
   assert.strictEqual((await h({}, 'see', {})).code, 'busy');
   assert.strictEqual((await h({}, 'act', { id: 'e1', action: 'setValue', value: 'x' })).code, 'busy');
   await h({}, 'stop', {});
-  if (releasePlan) releasePlan();
   for (let i = 0; i < 100 && (await h({}, 'status')).loop.running; i++) await new Promise((r) => setTimeout(r, 5));
   await h({}, 'see', {});
   assert.strictEqual((await h({}, 'act', { id: 'e1', action: 'setValue', value: 'x' })).code, 'bad_action', 'no setValue (typing past the gate)');
@@ -274,13 +258,12 @@ test('#8 stop: one run at a time while stopping, Stop closes the card and a late
   // Stop with the flag off.
   const handlers = new Map();
   let flag = true;
-  let releasePlan;
   const dir = tmp('dd59-8-');
   require('../electron/ipc/ipc-deepdive').register({
     ipcMain: { handle: (c, f) => handlers.set(c, f) }, store: { getFeatures: () => ({ deepdive: flag }) }, broadcast: () => {},
     createNative: () => ({ status: () => ({}), tree: async () => fakeTree([]), activity: async () => IDLE }), journalDir: dir, grantsFile: path.join(dir, 'g.json'), platform: 'darwin',
     hud: { onStop: () => {} }, confirm: async () => true, audit: () => {},
-    model: { plan: ({ signal }) => new Promise((res, rej) => { releasePlan = res; signal.addEventListener('abort', () => rej(new Error('aborted'))); }) },
+    model: {}, judge: null, monitor: null, watcher: fakeWatcher(), live: fakeLive(),
   });
   const call = (op, p) => handlers.get('autobot:deepdive')({}, op, p);
   await call('run', { task: 'x' });
@@ -289,7 +272,6 @@ test('#8 stop: one run at a time while stopping, Stop closes the card and a late
   assert.strictEqual(st.stopped, true);
   for (let i = 0; i < 100 && (await call('status')).loop.running; i++) await new Promise((r) => setTimeout(r, 5));
   assert.strictEqual((await call('status')).loop.running, false);
-  if (releasePlan) releasePlan('');
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -324,7 +306,7 @@ test('#10 interrupt: user input since the last check counts (not only the last 1
   assert.ok(acts.some((a) => a.windowMs >= 6000), `a 6 s model call is covered: ${JSON.stringify(acts)}`);
   const src = fs.readFileSync(path.join(ROOT, 'native/computer-helper/AkronComputerHelper.swift'), 'utf8');
   assert.match(src, /if \(req\["rebaseline"\] as\? Bool\) == true \{ lastPostedPoint = nil \}/);
-  const nm = fs.readFileSync(path.join(ROOT, 'electron/deepdive/native-mac.js'), 'utf8');
+  const nm = fs.readFileSync(path.join(ROOT, 'deepdive/src/native-mac.js'), 'utf8');
   assert.match(nm, /activity: \(args = \{\}\) => h\.call\('activity', compact\(\{ windowMs: args\.windowMs/);
 });
 
@@ -465,6 +447,6 @@ test('#19 a password field\'s value never leaves the snapshot; marks carry focus
 test('#20 i18n: the panel log is built from static, translatable fragments and every new string has its translations', () => {
   const panel = fs.readFileSync(path.join(ROOT, 'src/components/deepdive/DeepdivePanel.jsx'), 'utf8');
   assert.ok(!/\{`run started: \$\{/.test(panel), 'no interpolated template line the catalog cannot match');
-  for (const frag of ['run started:', 'asked you:', 'paused:', 'resumed after', 'elements', 'interrupts']) assert.ok(panel.includes(`<span>${frag}</span>`), frag);
+  for (const frag of ['run started:', 'asked you:', 'paused:', 'resumed after', 'frames', 'actions']) assert.ok(panel.includes(`<span>${frag}</span>`), frag);
   assert.match(panel, /data-no-i18n>\{e\.task\}/, 'the task the user typed is never translated');
 });

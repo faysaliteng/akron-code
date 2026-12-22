@@ -27,7 +27,7 @@ function createMonitor({ binPath = null, spawnFn = spawn, now = Date.now, locate
   const emit = (e) => { for (const fn of listeners) { try { fn(e); } catch (_) {} } };
   function bin() {
     if (binPath) return binPath;
-    try { return (locate || require('../computer-helper').locateHelper)(); } catch (_) { return null; }
+    try { return (locate || require('./helper-client').locateHelper)(); } catch (_) { return null; }
   }
   function onLine(line) {
     let msg;
