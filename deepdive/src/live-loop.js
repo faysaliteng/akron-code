@@ -465,7 +465,8 @@ function createLiveLoop(deps = {}) {
           const claim = String(a.text || r.claim || 'Done.');
           const missing = await notOnScreen(claim);
           // A number worked out in the model's head is not a result: it has to stand on the screen.
-          if (missing.length && r.unseen++ < 2) { log({ kind: 'verify', claim: claim.slice(0, 200), missing }); return finish({ ok: false, check: true, reason: `Not accepted: ${missing.map((x) => `"${x}"`).join(', ')} is nowhere in the app's text, so the task is not finished on the screen. Look at the frame, finish the task there, and report only what it shows.` }); }
+          // Asked once when the model has seen the last picture: some apps (DaVinci Resolve) tell little of their text.
+          if (missing.length && r.unseen++ < (r.session.looked ? 1 : 2)) { log({ kind: 'verify', claim: claim.slice(0, 200), missing }); return finish({ ok: false, check: true, reason: `Not accepted: ${missing.map((x) => `"${x}"`).join(', ')} is nowhere in the app's text, so the task is not finished on the screen. Look at the frame, finish the task there, and report only what it shows.` }); }
           r.endWith = missing.length ? { status: 'done', message: `${claim} (not confirmed: ${missing.join(', ')} was not found on the screen)`, unconfirmed: missing } : { status: 'done', message: claim };
           return finish({ ok: true });
         }
