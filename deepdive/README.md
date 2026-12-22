@@ -35,6 +35,25 @@ terminal. On macOS the helper binary is needed (`npm run build:helper` inside Ak
 `AKRON_COMPUTER_HELPER` at a built one) and the terminal must be allowed under *Privacy & Security →
 Accessibility* and *Screen Recording*.
 
+## Use it from Claude (MCP)
+
+`deepdive mcp` is an MCP server on stdin/stdout. Claude looks at each picture and gives the next step itself, so no
+API key is needed. This is one picture per step, not the live stream described above.
+
+```bash
+claude mcp add deepdive -- node /path/to/deepdive/bin/deepdive.js mcp
+```
+
+- **Tools:** `deepdive_start`, `deepdive_step` (click, type, key, scroll, open, wait, look), `deepdive_steps` (several
+  at once, each with the same checks), `deepdive_finish`, `deepdive_stop`. One job at a time; a job can move between browsers and apps with `open`.
+- **What Claude sees:** the window of the app it named, or the whole screen when it names none. The host app's own
+  windows are left out. The pictures become part of the conversation with Claude.
+- **Approvals** are macOS dialogs on the user's screen (No is the default); the tools cannot answer them. Each app asks
+  once per server start; Terminal text, sending, paying and deleting ask every time.
+- There is no second model to review unclear steps here, so text ending in Return asks in a web page unless the
+  address or search field has the focus.
+- Nothing is written to disk and no port is opened. The host app needs macOS Accessibility and Screen Recording.
+
 ## The provider interface
 
 A provider is a plain object; six adapters ship in `providers/`, and a host can hand in its own.

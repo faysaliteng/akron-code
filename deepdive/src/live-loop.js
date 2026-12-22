@@ -203,14 +203,14 @@ function createLiveLoop(deps = {}) {
       if (snap && r.scope) { const again = await scopeTo(snap); if (again) st = (await watcher.status()) || st; }
       const mask = snap ? snap.secureFrames || [] : [];
       const asOf = now();
-      const fr = await watcher.frame({ quality: 0.7, mask, shortSide, grid: coords === 'k1000' ? undefined : grid, region: region || undefined });
+      const fr = await watcher.frame({ quality: 0.7, mask, shortSide, grid: coords === 'k1000' || r.session.grid === false ? undefined : grid, region: region || undefined });
       if (!fr || !fr.jpeg || !stillGood()) return 0;
       const id = ++r.seq;
       const meta = { width: fr.width, height: fr.height, scale: fr.scale || (fr.pointsWidth ? fr.width / fr.pointsWidth : 1), pointsWidth: Number(fr.pointsWidth) || 0, pointsHeight: Number(fr.pointsHeight) || 0, originX: Number(fr.originX) || 0, originY: Number(fr.originY) || 0 };
       if (!region) frameMeta = meta;
       r.frames.set(id, { asOf, meta, closer: !!region });
       if (r.frames.size > 60) r.frames.delete(r.frames.keys().next().value);
-      r.session.sendFrame(fr.jpeg, { frameId: id, capturedAt: fr.capturedAt });
+      r.session.sendFrame(fr.jpeg, { frameId: id, capturedAt: fr.capturedAt, width: meta.width, height: meta.height, originX: meta.originX, originY: meta.originY });
       lastSentFrame = id; lastSentAt = now(); lastSeen = seen(st); r.framesSent++; r.timing.frames++;
       emit({ type: 'deepdive', kind: 'frame', runId: r.runId, frameId: id, masked: mask.length });
       if (region) { try { r.session.sendText(`Frame ${id} is the enlarged part (${meta.width}×${meta.height} pixels, its own coordinates).`, { respond: false }); } catch (_) {} }
@@ -225,7 +225,8 @@ function createLiveLoop(deps = {}) {
         try {
           const quiet = !r.busy && !r.paused && !queue.length && !r.endWith && now() > r.closerUntil;
           // Asked, and not a word back for a while (an interrupted answer): count it as idle, so the nudge below comes.
-          if (quiet && !r.idle && now() - Math.max(r.heardAt, lastSentAt) > idleNudgeMs * 2) { r.idle = true; r.idleSince = now() - idleNudgeMs; }
+          // A patient session (a person's chat behind it) takes the time it takes.
+          if (quiet && !r.idle && !r.session.patient && now() - Math.max(r.heardAt, lastSentAt) > idleNudgeMs * 2) { r.idle = true; r.idleSince = now() - idleNudgeMs; }
           const idle = quiet && r.idle;
           const sent = quiet ? await sendFrame(false, { respond: idle }) : 0;
           if (sent && idle) r.idle = false;

@@ -764,3 +764,20 @@ Commands waited 0–1 ms in the queue, with two exceptions (26 and 56 ms).
 | moving video and voice in one stream | no: still pictures when something changes and after each action |
 | speed in browsers and terminals | slower, because of the safety review |
 | Windows | no: the screen stream exists only in the macOS helper |
+
+## 15. Deepdive as an MCP server for Claude (22 Dec 2026)
+
+Asked for by the owner. `deepdive mcp` (`deepdive/src/mcp.js`, `caller-session.js`, `dialog.js`) lets Claude drive the
+same live loop: Claude is the session's model, looks at each picture and gives the next step. It needs no API key.
+
+- It is **one picture per step**, not a live stream, so it sits beside §14's live-only mode and does not replace it.
+- The loop's checks all stay: stale pictures, the gate, per-app access, takeover, Terminal in its own window. Approvals
+  are macOS dialogs that the tools cannot answer. Stdin/stdout only, no port, nothing written to disk.
+- No second model reviews unclear steps, so text ending in Return asks in a web page outside address and search fields.
+- With an app named, only its window is captured; without one, the whole screen (without the host app's windows).
+- `deepdive_steps` runs up to 20 steps in one call, each with its own checks.
+- Also fixed while testing: an app that was closed when a run began was worked in before it was known, so the access and
+  Terminal cards were skipped and the whole display was captured (commit 6e15f49).
+
+Known limits: one job at a time and it takes the real mouse and keyboard; typing runs at 60 ms per character; a number
+read in an earlier app is refused in the final answer, because only the app in front is checked; macOS only.

@@ -6,6 +6,7 @@
  *   deepdive see [--app Calculator]                      the current view as the agent reads it (element lines)
  *   deepdive run "add 2 and 3" [--app Calculator] [--mode drive|background] [--backend openai|gemini] [--allow-grants]
  *   deepdive warm [--app Calculator]                     helper, first look and live session opened ahead (no picture sent)
+ *   deepdive mcp                                         an MCP server on stdin/stdout: Claude gives the steps, no key needed
  *   deepdive help
  *
  * The live-video model comes from the environment: OPENAI_API_KEY (OpenAI Realtime, the default backend) or
@@ -75,7 +76,12 @@ function printEvent(e) {
 }
 
 async function main() {
-  if (cmd === 'help' || cmd === '--help') { console.error(require('fs').readFileSync(__filename, 'utf8').split('\n').slice(2, 17).map((l) => l.replace(/^ \* ?/, '')).join('\n')); return; }
+  if (cmd === 'help' || cmd === '--help') { console.error(require('fs').readFileSync(__filename, 'utf8').split('\n').slice(2, 18).map((l) => l.replace(/^ \* ?/, '')).join('\n')); return; }
+  if (cmd === 'mcp') {
+    const { createDeepdiveTools, serve } = require('../src/mcp');
+    await serve({ tools: createDeepdiveTools({ createAgent: dd.createAgent }), version: require('../package.json').version });
+    process.exit(0);
+  }
   const p = provider();
   const rt = realtime();
   if (cmd === 'models') { if (!p || !p.listModels) return console.log('(no chat provider with a model list; the live backend is ' + (rt ? `${rt.backend} ${rt.model}` : 'not configured') + ')'); for (const m of await p.listModels()) console.log(m); return; }
