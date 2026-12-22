@@ -16,11 +16,15 @@ function createCallerSession() {
     if (waiter) { const w = waiter; waiter = null; const r = ready; ready = null; w(r); }
   };
   const session = {
-    backend: 'caller', model: '', coords: 'px', grid: false, patient: true, pictureFirst: true, closer: false,
+    backend: 'caller', model: '', coords: 'px', grid: false, patient: true, looked: true, pictureFirst: true, closer: false,
     isOpen: () => open, inFlight: () => false, setHandler: (f) => { onEvent = f; },
     sendFrame: (jpeg, meta = {}) => { latest = { ...meta, jpeg }; },
     sendText: (t, { respond = true } = {}) => { if (!/^Task: /.test(t)) notes.push(String(t)); if (respond) deliver(); },
-    sendToolResults: (list, { respond = true } = {}) => { results.push(...list); if (respond) deliver(); },
+    sendToolResults: (list, { respond = true } = {}) => {
+      results.push(...list); if (respond) deliver();
+      const r = list.length ? list[list.length - 1].result : null;
+      if (r && r.unseen) shown = r.newest_frame; // a planned step without a picture of its own
+    },
     sendToolResult: (x, o) => session.sendToolResults([x], o),
     respond: deliver, sendAudio: () => {}, commitAudio: () => {}, interrupt: () => {}, close: () => { open = false; },
   };
@@ -32,6 +36,8 @@ function createCallerSession() {
     pending: () => pending || !!ready,
     /** The picture the next command will be based on. */
     view: () => seen,
+    /** The newest picture, asked for or not. */
+    newest: () => latest,
     /** Hand the loop one command, based on the picture the caller was last shown. */
     command(name, args = {}) {
       if (!onEvent || !open) return false;

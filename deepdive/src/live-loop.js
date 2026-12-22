@@ -145,7 +145,7 @@ function createLiveLoop(deps = {}) {
     /** The target app's snapshot (pid, name, password-field masks, front window) — cheap, read before a frame goes out. */
     async function appSnapshot() {
       if (!engine) return null;
-      try { const v = await engine.see({ app: r.app || undefined }); return v.snapshot; } catch (_) { return null; }
+      try { const v = await engine.see({ app: r.app || undefined }); r.lastView = { v, at: now(), actions: r.actions }; return v.snapshot; } catch (_) { return null; }
     }
     const noteApp = (snap) => {
       if (!snap || !snap.app) return;
@@ -165,7 +165,7 @@ function createLiveLoop(deps = {}) {
         if (snap && snap.app && (snap.windowFrame || k >= 10)) break;
         await sleep(200);
       }
-      if (snap && snap.app) { noteApp(snap); return true; }
+      if (snap && snap.app) { noteApp(snap); r.justRead = { snap, at: now() }; return true; }
       r.appInfo = null; r.pid = 0; // never the app before it: that one's grant does not count here
       return false;
     };
@@ -305,7 +305,12 @@ function createLiveLoop(deps = {}) {
       else if (openApp) await openApp(n);
       else if (native.activate) await native.activate(n);
       r.frontChangedAt = now();
-      await sleep(switchSettleMs);
+      // On as soon as it is in front; typing still waits out the rest of the settle time (see execute).
+      for (const t1 = now(); now() - t1 < switchSettleMs && stillGood();) {
+        const f = term ? null : await frontNow();
+        if (f && f.app && String(f.app.name || '').toLowerCase() === n.toLowerCase()) break;
+        await sleep(Math.min(30, switchSettleMs));
+      }
       if (r.app) r.app = n; // a named target follows the app Deepdive moved to; so does the capture
       if (term && !r.ownWindow) {
         // The new window can take a moment: it is ours once it is not the one that was there before, and stands still.
@@ -338,15 +343,16 @@ function createLiveLoop(deps = {}) {
     const INPUT = new Set(['click', 'type', 'key', 'scroll', 'open']);
 
     /** The numbers of a claim that the target app's on-screen text does not contain ([] when there is no text to compare with). */
-    const notOnScreen = async (claim) => {
-      if (!engine) return [];
+    const notOnScreen = async (claim, expected = '', known = null) => {
+      const unknown = expected ? [expected] : []; // no text to compare with: a claim passes, an expected text does not
+      if (!engine) return unknown;
       let text = ''; let snap = null;
-      try { const v = await engine.see({ app: r.app || undefined }); text = String(v.text || ''); snap = v.snapshot; } catch (_) { return []; }
-      const plain = (x) => String(x).replace(/[\s.,'\u2019\u00a0\u202f]/g, '');
+      try { const v = known || await engine.see({ app: r.app || undefined }); if (!known) r.lastView = { v, at: now(), actions: r.actions }; text = String(v.text || ''); snap = v.snapshot; } catch (_) { return unknown; }
+      const plain = (x) => String(x).replace(/[\s.,'\u2019\u00a0\u202f\u200b-\u200f\u2066-\u2069]/g, '').toLowerCase();
       // Element ids and frames of the listing are not screen text.
       const seen = plain(text.replace(/^\s*\[e\d+\]/gm, ' ').replace(/\(-?\d+,-?\d+ \d+×\d+\)/g, ' '));
-      if (!seen) return [];
-      let missing = [...new Set((String(claim).match(/\d[\d.,]*\d|\d/g) || []))].filter((n) => !seen.includes(plain(n)));
+      if (!seen || (expected && !plain(expected))) return unknown;
+      let missing = (expected ? [expected] : [...new Set((String(claim).match(/\d[\d.,]*\d|\d/g) || []))]).filter((n) => !seen.includes(plain(n)));
       // The listing shortens long values: read the text of the front window's own text elements whole before saying no. It stays on this Mac.
       const front = snap && snap.windowFrame ? (snap.windows || []).findIndex((x) => sameRect(x.frame, snap.windowFrame)) + 1 : 0;
       if (missing.length && native.node && front) for (const e of snap.elements.filter((x) => /text/.test(x.kind) && !x.secure && x.windowIndex === front).slice(0, 40)) {
@@ -399,8 +405,21 @@ function createLiveLoop(deps = {}) {
         case 'say': { emit({ type: 'deepdive', kind: 'say', runId: r.runId, text: String(a.text || '') }); label(String(a.text || '').slice(0, 48)); if (speak) { try { speak(String(a.text || '')); } catch (_) {} } return finish({ ok: true }); }
         case 'ask': { r.endWith = { status: 'asked', message: String(a.text || 'Deepdive has a question.') }; return finish({ ok: true }); }
         case 'done': {
-          // Checked once: the claim goes back with a fresh frame; the second `done` ends the run.
-          if (!r.verified) { r.verified = true; r.claim = String(a.text || 'Done.'); log({ kind: 'verify', claim: r.claim.slice(0, 200) }); return finish({ ok: true, check: true, reason: 'Final check: read the fresh frame that follows and compare it with the task word by word: the same numbers, names and address as asked (for a calculation, the expression shown must be the one asked for). If anything differs, put it right and continue. If it all matches, call done again quoting exactly what you read there.' }); }
+          // Steps that were to end with a given text on the screen: the run ends when it is there, else it stays open.
+          if (a.expect) {
+            const want = String(a.expect); let gone = [want];
+            // What was read for the picture after the last action counts; only when the text is not in it is the app read again.
+            let known = r.lastView && r.lastView.actions === r.actions && now() - r.lastView.at < 1000 ? r.lastView.v : null;
+            for (const t1 = now(); stillGood() && !r.paused;) { gone = await notOnScreen('', want, known); known = null; if (!gone.length || now() - t1 > 3000) break; await sleep(150); }
+            log({ kind: 'verify', claim: want.slice(0, 200), missing: gone });
+            if (gone.length) return finish({ ok: true, check: true, reason: `"${want}" is not on the screen, so the job is still open.` });
+            await sendFrame(false); // a new picture only when something changed since the last one
+            r.endWith = { status: 'done', message: `"${want}" is on the screen.` };
+            return finish({ ok: true });
+          }
+          // Checked once: the claim goes back with a fresh frame; the second `done` ends the run. A session whose every
+          // command answers a picture (`looked`) has already seen the one after the last action.
+          if (!r.verified && !(r.session.looked && fr && fid >= r.minFrame && fr.asOf > r.lastUserInputAt)) { r.verified = true; r.claim = String(a.text || 'Done.'); log({ kind: 'verify', claim: r.claim.slice(0, 200) }); return finish({ ok: true, check: true, reason: 'Final check: read the fresh frame that follows and compare it with the task word by word: the same numbers, names and address as asked (for a calculation, the expression shown must be the one asked for). If anything differs, put it right and continue. If it all matches, call done again quoting exactly what you read there.' }); }
           const claim = String(a.text || r.claim || 'Done.');
           const missing = await notOnScreen(claim);
           // A number worked out in the model's head is not a result: it has to stand on the screen.
@@ -435,6 +454,9 @@ function createLiveLoop(deps = {}) {
       const hit = pt ? await elementAt(pt) : null;
       const el = elFromHit(hit);
       const under = el ? `${el.kind} "${el.label}"` : '';
+      // Several clicks planned on one picture: what lies under each point is noted before the first, and has to be there still.
+      if (Array.isArray(a.ahead)) { r.plan = []; for (const p of a.ahead.slice(0, 20)) { const at = p ? toPoint(p.x, p.y, fr.meta) : null; const e = at ? elFromHit(await elementAt(at)) : null; r.plan.push(e ? `${e.kind} "${e.label}"` : ''); } }
+      if (pt && a.planned != null && r.plan && r.plan[a.planned] !== under) return finish({ ok: false, stale: true, reason: `the control at that point changed (${r.plan[a.planned] || 'nothing known'}, now ${under || 'nothing known'})` });
       // A web page's elements belong to the browser's helper process: judge them as the browser they are shown in.
       const inPage = hit && hit.app && /^com\.apple\.WebKit/i.test(String(hit.app.bundleId || ''));
       const appInfo = (hit && hit.app && hit.app.name && !inPage) ? hit.app : r.appInfo;
@@ -541,7 +563,7 @@ function createLiveLoop(deps = {}) {
     try {
       if (app) { label(`Opening ${app}`); try { await bringFront(app); } catch (_) {} }
       // The target app first (its pid and front window scope the capture), then the stream, then the session.
-      const snap0 = await appSnapshot();
+      const snap0 = r.justRead && now() - r.justRead.at < 250 ? r.justRead.snap : await appSnapshot();
       noteApp(snap0);
       const w = await scopeTo(snap0);
       if (!stillGood()) throw Object.assign(new Error('stopped'), { code: 'stopped' });
@@ -601,6 +623,16 @@ function createLiveLoop(deps = {}) {
           if (!sent && r.session.respond) { try { r.session.respond(); } catch (_) {} }
         } else if (acted) {
           // The next picture the model sees was taken after the action (a fence): settle briefly, then send, then ask.
+          // Between two planned clicks on known controls nobody looks at a picture, so none is taken: the next click checks
+          // its own target and the app under it. Its id only says that it was planned to follow this action.
+          if (call.args && call.args.quick && res.ok && res.under && r.session.looked) {
+            await sleep(30);
+            const id = ++r.seq; r.frames.set(id, { asOf: now(), meta: frameMeta });
+            results[results.length - 1].result = { ...res, newest_frame: id, unseen: true };
+            reply(results, true);
+            r.busy = false;
+            continue;
+          }
           try { await watcher.settle({ quietMs: 150, budgetMs: prof.settleBudgetMs || 500, intervalMs: 50, sleep }); } catch (_) {}
           if (r.session.pictureFirst) {
             const id = await sendFrame(true);
@@ -623,7 +655,7 @@ function createLiveLoop(deps = {}) {
     if (unsub) { try { unsub(); } catch (_) {} }
     // The last frame's id and the target app's on-screen text, so the report rests on the screen and not on the model's word.
     let evidence = null;
-    try { if (engine && result && (result.status === 'done' || result.status === 'asked')) { const v = await engine.see({ app: r.app || undefined }); evidence = { frameId: lastSentFrame, app: v.snapshot && v.snapshot.app ? v.snapshot.app.name : '', text: String(v.text || '').slice(0, 600) }; } } catch (_) {}
+    try { if (engine && result && (result.status === 'done' || result.status === 'asked')) { const v = r.lastView && r.lastView.actions === r.actions && now() - r.lastView.at < 1000 ? r.lastView.v : await engine.see({ app: r.app || undefined }); evidence = { frameId: lastSentFrame, app: v.snapshot && v.snapshot.app ? v.snapshot.app.name : '', text: String(v.text || '').slice(0, 600) }; } } catch (_) {}
     // A pre-opened session belongs to its owner (it is kept warm for the next run); one opened here is closed.
     try { if (r.session && r.session !== given) r.session.close(); else if (given && given.setHandler) given.setHandler(null); } catch (_) {}
     try { await watcher.stop(); } catch (_) {}

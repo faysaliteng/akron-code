@@ -775,9 +775,17 @@ same live loop: Claude is the session's model, looks at each picture and gives t
   are macOS dialogs that the tools cannot answer. Stdin/stdout only, no port, nothing written to disk.
 - No second model reviews unclear steps, so text ending in Return asks in a web page outside address and search fields.
 - With an app named, only its window is captured; without one, the whole screen (without the host app's windows).
-- `deepdive_steps` runs up to 20 steps in one call, each with its own checks.
+- `deepdive_steps` runs up to 20 steps in one call, each with its own checks. Between planned clicks no picture is taken
+  and the app is not read again; instead each click first checks that the control under its point is still the one noted
+  before the first click, and stops if not.
+- `deepdive_start` can carry keyboard steps, and `expect` ends the job by itself once that text is on the screen. Otherwise
+  `deepdive_finish` ends it in one call, because the picture after the last step has been seen; a number that is not on the
+  screen is still refused.
+- Speed, 7 Calculator clicks, time in tools only, Mac at a load of about 150: 4 calls and 6.0 to 12.8 s before, 2 calls and
+  3.9 to 4.4 s after. Claude's own computer use took 7.5 s for the same clicks at that load (one run), and 2.8 s earlier on
+  a calmer Mac. The rest of a job is Claude's thinking, 1.3 to 2 s per call, which a live-stream model does not have.
 - Also fixed while testing: an app that was closed when a run began was worked in before it was known, so the access and
   Terminal cards were skipped and the whole display was captured (commit 6e15f49).
 
-Known limits: one job at a time and it takes the real mouse and keyboard; typing runs at 60 ms per character; a number
+Known limits: one job at a time and it takes the real mouse and keyboard; typing pauses 20 ms between characters (60 ms in Akron), tried in Calculator, 3 of 3 right; a number
 read in an earlier app is refused in the final answer, because only the app in front is checked; macOS only.

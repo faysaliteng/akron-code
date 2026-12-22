@@ -4,7 +4,7 @@
  * that watches the user's own keyboard and mouse through a listen-only event tap and reports every
  * event the moment it happens. The loop no longer has to poll `activity` to learn that the user
  * moved the mouse: the event arrives on its own, a `type` in flight stops between two chunks, and
- * Escape pressed twice within a second stops the run outright (as Skydive's hotkey does).
+ * Escape pressed twice within a second stops the run outright.
  *
  * Events the helper posts itself carry a mark on their event source and are filtered out in the
  * helper, so Deepdive's own clicks never count as a takeover. Background-mode events go straight to

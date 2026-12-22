@@ -13,12 +13,12 @@ const APPS = { Calculator: { name: 'Calculator', bundleId: 'com.apple.calculator
 /** The real agent and live loop on a fake screen; `confirm` is the person at the dialog. */
 function setup({ confirm = async () => true, stepMs = 3000, idleMs, focus = null } = {}) {
   let id = 0; let front = APPS.Calculator; const did = []; const cards = []; const started = []; let userInput = null;
-  let originX = 0; const s = {};
+  let originX = 0; const s = { label: () => '7', shown: 'display 408' };
   const act = (k) => async (o) => { did.push([k, o]); id++; if (s.onDid) s.onDid(did.length); return { ok: true }; };
-  const native = { hit: async () => ({ ok: true, hit: true, app: front, node: { role: 'AXButton', title: '7', x: 0, y: 0, w: 50, h: 50 } }), clickAt: act('click'), type: act('type'), key: act('key'), scroll: act('scroll'), move: async () => ({ ok: true }), front: async () => ({ front }), activate: async () => ({ ok: true }), stop() {} };
-  const watcher = { start: async (o) => { started.push(o); id++; return { ok: true, scope: o.crop ? 'window' : 'display' }; }, stop: async () => ({ ok: true }), status: async () => ({ ok: true, frameId: id, stillMs: 500 }), settle: async () => ({}), lastError: () => '',
-    frame: async (o) => { watcher.last = o; return { ok: true, jpeg: 'QUJD', width: 200, height: 100, scale: 0.5, pointsWidth: 400, pointsHeight: 200, originX, frameId: id }; } };
-  const engine = { see: async ({ app } = {}) => { const a = app ? APPS[app] : front; if (!a) throw new Error('not running'); return { text: 'display 408', snapshot: { snap: 's', app: a, windowFrame: { x: 100, y: 50, w: 400, h: 200 }, focus, elements: [] } }; }, last: () => null };
+  const native = { hit: async (p) => ({ ok: true, hit: true, app: front, node: { role: 'AXButton', title: s.label(p), x: 0, y: 0, w: 50, h: 50 } }), clickAt: act('click'), type: act('type'), key: act('key'), scroll: act('scroll'), move: async () => ({ ok: true }), front: async () => ({ front }), activate: async () => ({ ok: true }), stop() {} };
+  const watcher = { start: async (o) => { started.push(o); id++; return { ok: true, scope: o.crop ? 'window' : 'display' }; }, stop: async () => ({ ok: true }), status: async () => ({ ok: true, frameId: id, stillMs: 500 }), settle: async () => { s.settles = (s.settles || 0) + 1; return {}; }, lastError: () => '',
+    frame: async (o) => { s.frames = (s.frames || 0) + 1; watcher.last = o; return { ok: true, jpeg: 'QUJD', width: 200, height: 100, scale: 0.5, pointsWidth: 400, pointsHeight: 200, originX, frameId: id }; } };
+  const engine = { see: async ({ app } = {}) => { const a = app ? APPS[app] : front; if (!a) throw new Error('not running'); return { text: s.shown, snapshot: { snap: 's', app: a, windowFrame: { x: 100, y: 50, w: 400, h: 200 }, focus, elements: [] } }; }, last: () => null };
   const monitor = { start() {}, stop() {}, on: (f) => { userInput = f; return () => {}; } };
   const tools = createDeepdiveTools({ createAgent: dd.createAgent, stepMs, idleMs, hostBundle: 'com.example.host', confirm: async (c) => { cards.push(c.lines.join(' | ')); return confirm(c); },
     agentOptions: { platform: 'darwin', native, watcher, engine, monitor, openApp: async (n) => { front = APPS[n] || front; }, openTerminal: async () => { front = APPS.Terminal; } } });
@@ -26,7 +26,7 @@ function setup({ confirm = async () => true, stepMs = 3000, idleMs, focus = null
 }
 const text = (r) => r.content[0].text; const picture = (r) => r.content.find((c) => c.type === 'image');
 
-test('mcp: a whole job: picture, a click at the picture\'s own pixels, the result checked once, end', async () => {
+test('mcp: a whole job: picture, a click at the picture\'s own pixels, a result that is not on the screen refused, end', async () => {
   const s = setup();
   const a = await s.tools.call('deepdive_start', { task: 'press 7', app: 'Calculator' });
   assert.match(text(a), /Picture 1, 200×100/); assert.strictEqual(picture(a).mimeType, 'image/jpeg');
@@ -36,7 +36,8 @@ test('mcp: a whole job: picture, a click at the picture\'s own pixels, the resul
   assert.match(text(b), /^Done\. Under the point: button "7"/); assert.ok(picture(b));
   assert.deepStrictEqual([s.did[0][0], s.did[0][1].x, s.did[0][1].y], ['click', 100, 80]);
   assert.strictEqual(s.cards.length, 1); assert.match(s.cards[0], /Calculator/);
-  assert.ok(picture(await s.tools.call('deepdive_finish', { result: '408' })), 'the first finish is a check');
+  const no = await s.tools.call('deepdive_finish', { result: 'it says 512' });
+  assert.strictEqual(no.isError, true); assert.match(text(no), /"512" is nowhere/); assert.ok(picture(no));
   assert.match(text(await s.tools.call('deepdive_finish', { result: '408' })), /^Job ended \(done\): 408/);
   assert.match(text(await s.tools.call('deepdive_step', { action: 'look' })), /No job is running/);
   await s.tools.close();
@@ -95,14 +96,14 @@ test('mcp: several steps in one call: each runs in order with its own check; a r
   await s.tools.call('deepdive_start', { task: 'x', app: 'Calculator' });
   const click = (x) => ({ action: 'click', x, y: 40, target: 'key' });
   const a = await s.tools.call('deepdive_steps', { steps: [click(10), click(20), click(30)] });
-  assert.match(text(a), /^3 steps\. Done/); assert.ok(picture(a));
+  assert.match(text(a), /^3 steps done\. Done/); assert.ok(picture(a));
   assert.deepStrictEqual(s.did.map((d) => d[1].x), [20, 40, 60]);
   s.onDid = (n) => { if (n === 5) s.input({ type: 'input', kind: 'key', at: Date.now() }); };
   const b = await s.tools.call('deepdive_steps', { steps: [click(10), click(20), click(30), click(40)] });
   assert.strictEqual(b.isError, true); assert.match(text(b), /later ones were not done/); assert.strictEqual(s.did.length, 5);
   s.onDid = (n) => { if (n === 6) s.move(); };
   await s.tools.call('deepdive_step', { action: 'look' });
-  const c = await s.tools.call('deepdive_steps', { steps: [click(10), click(20)] });
+  const c = await s.tools.call('deepdive_steps', { steps: [{ action: 'key', combo: 'tab' }, click(20)] });
   assert.match(text(c), /Step 2 of 2 and later were not done: the window moved/); assert.strictEqual(s.did.length, 6);
   await s.tools.close();
   const n = setup({ confirm: async (c2) => !/Text:/.test(c2.lines.join(' ')) });
@@ -110,6 +111,35 @@ test('mcp: several steps in one call: each runs in order with its own check; a r
   const d = await n.tools.call('deepdive_steps', { steps: [{ action: 'type', text: 'ls\n' }, { action: 'type', text: 'pwd\n' }] });
   assert.match(text(d), /^Step 1 of 2 \(later ones were not done\).*declined/); assert.strictEqual(n.cards.length, 2); assert.strictEqual(n.did.length, 0);
   await n.tools.close();
+});
+
+test('mcp: planned clicks do not wait in between, and stop when the control under a point is no longer the one that was there', async () => {
+  const s = setup(); s.label = (p) => `at ${p.x}`;
+  await s.tools.call('deepdive_start', { task: 'x', app: 'Calculator' });
+  const click = (x) => ({ action: 'click', x, y: 40, target: 'key' }); s.settles = 0;
+  assert.match(text(await s.tools.call('deepdive_steps', { steps: [click(10), click(20), click(30)] })), /^3 steps done/);
+  assert.strictEqual(s.settles, 1, 'only after the last one');
+  assert.strictEqual(s.frames, 2, 'one picture at the start, one at the end');
+  s.onDid = (n) => { if (n === 4) s.label = () => 'Delete everything'; };
+  const r = await s.tools.call('deepdive_steps', { steps: [click(10), click(20), click(30)] });
+  assert.strictEqual(r.isError, true); assert.match(text(r), /^Step 2 of 3 \(later ones were not done\).*changed \(button "at 40", now button "Delete everything"\)/);
+  assert.strictEqual(s.did.length, 4); assert.ok(picture(r));
+  await s.tools.close();
+});
+
+test('mcp: a whole job in one call: steps with the start, and it ends by itself only when the expected text is on the screen', async () => {
+  const s = setup({ stepMs: 8000 }); s.shown = 'display 0'; s.onDid = () => { setTimeout(() => { s.shown = 'display \u200e12\u00d734 408'; }, 250); };
+  const r = await s.tools.call('deepdive_start', { task: 'x', app: 'Calculator', steps: [{ action: 'type', text: '12*34\n' }], expect: '12 \u00d7 34' });
+  assert.match(text(r), /^1 step done\. Job ended \(done\)/); assert.ok(picture(r), 'with the last picture'); assert.strictEqual(s.cards.length, 1);
+  s.shown = 'display 0'; s.onDid = null;
+  const open = await s.tools.call('deepdive_start', { task: 'x', app: 'Calculator', steps: [{ action: 'type', text: '1' }], expect: 'Total' });
+  assert.match(text(open), /"Total" is not on the screen, so the job is still open/); assert.ok(picture(open));
+  assert.match(text(await s.tools.call('deepdive_stop')), /Stopped/);
+  assert.match(text(await s.tools.call('deepdive_start', { task: 'x', app: 'Calculator', steps: [{ action: 'click', x: 1, y: 1 }] })), /a point needs a picture first/);
+  assert.strictEqual(s.did.length, 2); await s.tools.close();
+  const no = setup({ confirm: async () => false });
+  const d = await no.tools.call('deepdive_start', { task: 'x', app: 'Calculator', steps: [{ action: 'type', text: '1' }], expect: '408' });
+  assert.match(text(d), /ended \(denied\)/); assert.strictEqual(no.did.length, 0); await no.tools.close();
 });
 
 test('mcp: stop ends the job, and one nobody goes on with ends by itself', async () => {

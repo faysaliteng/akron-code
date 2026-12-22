@@ -74,6 +74,7 @@ function defaultOpenTerminal(platform) {
  * @param {function} [o.openApp] [o.openTerminal] [o.speak] [o.enabled]
  * @param {string}   [o.excludeBundle] the host's own bundle id, kept out of the capture
  * @param {number}   [o.ownPid]        the host app's process id: its windows are never clicked or typed into
+ * @param {number}   [o.keyDelayMs]    pause between typed characters (default 60 ms)
  * @param {number}   [o.warmTtlMs]     how long a pre-opened live session is kept for the next run (default 5 min)
  */
 function createAgent(o = {}) {
@@ -105,7 +106,7 @@ function createAgent(o = {}) {
   });
   const common = { engine, native, gate, grants, confirm, requestGrant, hud, audit, journal, openApp, openTerminal, emit, speak: o.speak || null, enabled: o.enabled || null, judge, monitor, watcher };
   // The live loop is Deepdive. Without the screen stream (no helper, another platform) a run fails with a clear reason.
-  const live = watcher ? createLiveLoop({ ...common, excludeBundle: o.excludeBundle || '', ownPid: o.ownPid || 0 }) : null;
+  const live = watcher ? createLiveLoop({ ...common, excludeBundle: o.excludeBundle || '', ownPid: o.ownPid || 0, ...(o.keyDelayMs > 0 ? { keyDelayMs: o.keyDelayMs } : {}) }) : null;
 
   let warmed = null;      // { at, view, ms }
   let liveSession = null; // a pre-opened realtime session, kept warm for the next run (no picture goes through it until a run starts)

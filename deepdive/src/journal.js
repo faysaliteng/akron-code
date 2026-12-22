@@ -5,7 +5,7 @@
  * what was done (element, how, where), never typed text or screen pixels. 0700 folder, 0600 file,
  * rotated once at `maxBytes`.
  *
- * Privacy (the opposite of what the Skydive study found): entries expire — anything older than `ttlDays`
+ * Privacy: entries expire — anything older than `ttlDays`
  * is dropped the first time the journal is touched in a process — and a host may pass a `cipher`
  * (`{ encrypt(text) → text, decrypt(text) → text }`, e.g. the OS keychain-backed string encryption) so the
  * lines rest encrypted on disk. Without a cipher the lines are plain JSON.
