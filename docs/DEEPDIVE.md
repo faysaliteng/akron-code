@@ -820,7 +820,7 @@ the exported file: 1920x1080, 24.0 s, sound, a dissolve on all five cuts). Gemin
 
 **Open:** Gemini Live with clicks only. In a picture of the whole screen it names round points (550/500, 500/550) that lie in
 the Calculator window but miss the keys; it then types instead (18.2 s, right result). The scale is right, the aim is rough.
-The closer second look that OpenAI sessions get (`closer`) would be the fix; not built for Gemini yet.
+Since 23 Dec such a click gets an enlarged second look (`closer: 'miss'`); a click on the control it named still runs at once.
 
 ## 15. Deepdive as an MCP server for Claude (22 Dec 2026)
 

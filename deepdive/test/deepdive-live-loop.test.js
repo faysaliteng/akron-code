@@ -374,9 +374,38 @@ test('live: a session that aims twice gets an enlarged part first; only the clic
   assert.strictEqual(out.actions, 1, 'aiming is not an action');
 });
 
+test('live: `closer: miss` clicks at once on the control it named, and looks closer only when something else is under the point', async () => {
+  const h = harness();
+  const plain = h.watcher.frame; const asked = [];
+  h.watcher.frame = async (o) => { asked.push(o.region); const f = await plain(o); return o.region ? { ...f, width: 768, height: 768, scale: 768 / o.region.w, pointsWidth: o.region.w, pointsHeight: o.region.h, originX: o.region.x, originY: o.region.y } : f; };
+  const s = fakeSession(); const inner = s.open;
+  const run = h.loop.run({ task: 'press OK', openSession: async (o) => ({ ...(await inner(o)), closer: 'miss', pictureFirst: true, looked: true }) });
+  await settle();
+  const clicks = () => h.native.calls.filter((c) => c[0] === 'clickAt').length;
+  s.call('click', { target: 'the "OK" button', x: 10, y: 10, frame_id: s.frames[0].frameId });
+  await settle();
+  assert.strictEqual(clicks(), 1, 'on the named button: no second look');
+  assert.ok(!asked.some(Boolean));
+  const texts = s.texts.length;
+  h.advance(50);
+  s.call('click', { target: 'OK', x: 195, y: 95, frame_id: s.results[0].result.newest_frame });
+  await settle();
+  assert.strictEqual(clicks(), 1, 'not on it: nothing is clicked');
+  const r2 = s.results[1].result;
+  assert.match(r2.reason, /Not clicked yet\. The newest frame is the enlarged part/);
+  assert.strictEqual(r2.closer, undefined);
+  assert.strictEqual(r2.newest_frame, s.frames[s.frames.length - 1].frameId);
+  assert.strictEqual(s.texts.length, texts, 'no text beside the picture: it would interrupt the answer');
+  h.advance(50);
+  s.call('do', { frame_id: r2.newest_frame, steps: [{ action: 'click', target: 'OK', x: 384, y: 384 }, { action: 'wait', ms: 10 }] });
+  await settle(60);
+  assert.strictEqual(clicks(), 2, 'the click in the enlarged part runs, also as part of a do');
+  h.loop.stop(); await run;
+});
+
 test('live: the grid and the second look are told to a pixel model only, not to one with its own 0–1000 coordinates', () => {
   assert.match(instructions(), /cyan grid/); assert.match(instructions(), /enlarged part/);
-  assert.doesNotMatch(instructions({ coords: 'k1000' }), /cyan grid|enlarged part/);
+  assert.doesNotMatch(instructions({ coords: 'k1000' }), /cyan grid|not carried out yet/);
 });
 
 test('live: the mouse still moving after Allow does not void the approved action; a key press does take over', async () => {

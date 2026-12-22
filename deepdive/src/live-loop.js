@@ -21,8 +21,9 @@
  *             Each picture is sent with its short side at 768 pixels and a labelled coordinate grid drawn on it:
  *             measured on the realtime model, that is what makes its pixel positions usable at all.
  *             A session that says `closer` (OpenAI) aims twice: the click on the whole picture is answered with an
- *             enlarged cut-out around it, and the click in the cut-out is the one that runs. Gemini places points
- *             within a few pixels by itself: no grid, no second look.
+ *             enlarged cut-out around it, and the click in the cut-out is the one that runs. Gemini (`closer: 'miss'`)
+ *             needs no grid: its click runs at once when the control under the point carries the name it gave, and
+ *             gets the enlarged look when it does not (its first guess in a picture of the whole screen can be rough).
  *   keyboard  first: keypads and fields are typed (`type "7*8"`, `key return`), 20 ms between keys and a
  *             300 ms pause after an app came to the front (dropped letters otherwise); Terminal work goes
  *             to a window Deepdive opened, never the user's tabs.
@@ -75,7 +76,7 @@ function instructions({ coords = 'px' } = {}) {
     'Every picture is announced as "frame N"; pass the id of the frame you looked at as frame_id. A command based on an old frame is refused; then look again.',
     'Answer with a function call only, no commentary: every word before it is delay the user waits through.',
 'Be fast: every answer costs the user a second. Put all steps that are already clear into one do, with expect when you know what the finished screen will show. A calculation, whole: do {"frame_id":1,"steps":[{"action":"type","text":"7*8"},{"action":"key","combo":"return"}],"expect":"56"}. The step that submits belongs in the same list.',
-    coords === 'k1000' ? 'Clicks on controls you can see in the frame may go into one do together (the keys of a keypad, for example).' : 'Clicks are never part of do: send each as a click of its own.',
+    coords === 'k1000' ? 'Clicks on controls you can see in the frame may go into one do together (the keys of a keypad, for example). Name each target exactly as it is written on the control. When a click missed, you get an enlarged part of the screen and are told so: click there, with that frame\'s id.' : 'Clicks are never part of do: send each as a click of its own.',
     'After a command a fresh frame arrives by itself, so decide what comes next from it; use wait only for something that is still loading. Never state a result you have not read in a frame.',
     'Keyboard first: type whole expressions and field contents (type "7*8" then key return) rather than clicking keys one by one; end a calculation with return or =, never both; use shortcuts (cmd+l for an address bar). Click only where there is no keyboard way.',
     'In Terminal, work only in the window Deepdive opened for you; never type into another tab. End a command with \\n so it runs in one step.',
@@ -241,7 +242,7 @@ function createLiveLoop(deps = {}) {
       r.session.sendFrame(fr.jpeg, { frameId: id, capturedAt: fr.capturedAt, width: meta.width, height: meta.height, originX: meta.originX, originY: meta.originY });
       lastSentFrame = id; lastSentAt = now(); lastSeen = seen(st); r.framesSent++; r.timing.frames++;
       emit({ type: 'deepdive', kind: 'frame', runId: r.runId, frameId: id, masked: mask.length });
-      if (region) { try { r.session.sendText(`Frame ${id} is the enlarged part (${meta.width}×${meta.height} pixels, its own coordinates).`, { respond: false }); } catch (_) {} }
+      if (region && !r.session.pictureFirst) { try { r.session.sendText(`Frame ${id} is the enlarged part (${meta.width}×${meta.height} pixels, its own coordinates).`, { respond: false }); } catch (_) {} }
       if (respond && r.session.respond) { try { r.session.respond({ frameId: id }); } catch (_) {} }
       return id;
     }
@@ -490,11 +491,12 @@ function createLiveLoop(deps = {}) {
       if (pt && !call.chained && !r.paused) cursor(pt.x, pt.y, '', false); // on its way while the step is checked
       if ((aims && !pt) || (call.name === 'drag' && !to)) return finish({ ok: false, reason: 'that point is outside the picture' });
       // Aim twice: a click on the whole picture only chooses where to look closer; the click in the enlarged part runs.
-      if (call.name === 'click' && r.session.closer && !fr.closer) {
+      const aimed = call.name === 'click' && !fr.closer && r.session.closer === 'miss' ? elFromHit(await elementAt(pt)) : null;
+      if (call.name === 'click' && r.session.closer && !fr.closer && !(aimed && bears(aimed, a.target))) {
         if (++r.closerInARow > 4) { r.closerInARow = 0; return finish({ ok: false, reason: 'that target could not be placed; use the keyboard, or another way' }); }
         r.closerUntil = now() + 6000;
         safe = `aim ${Math.round(a.x)} ${Math.round(a.y)}`;
-        return finish({ ok: true, closer: closerRegion(pt, fr.meta), reason: 'Not clicked yet. The next frame is the enlarged part around that point: click the middle of the same target there, with that frame\'s id.' });
+        return finish({ ok: true, closer: closerRegion(pt, fr.meta), reason: `Not clicked yet. ${r.session.pictureFirst ? 'The newest frame' : 'The next frame'} is the enlarged part around that point: click the middle of the same target there, with that frame's id.` });
       }
       r.closerInARow = 0; r.closerUntil = 0;
       const hit = pt ? await elementAt(pt) : null;
@@ -635,16 +637,17 @@ function createLiveLoop(deps = {}) {
         if (!CHAIN.has(action)) return until(k, `"${action}" cannot be part of do`);
         const aims = ['click', 'drag', 'scroll'].includes(action);
         if (aims && opened) return until(k, 'another app came to the front; look at the new frame first');
-        if (action === 'click' && r.session.closer) return until(k, 'send a click as a command of its own');
+        if (action === 'click' && r.session.closer === true) return until(k, 'send a click as a command of its own');
         if (k && (r.paused || r.lastUserInputAt !== began)) return { ...until(k, 'the user took over'), stale: true };
         res = await execute({ id: call.id, name: action, at: call.at, chained: k > 0, args: { ...rest, frame_id: id, ahead: k === first ? clicks : undefined, planned: action === 'click' ? k : undefined, quick: undefined, known: action === 'click' && k > 0 } });
         if (!stillGood() || r.endWith) return res;
         if (res.ok === false) return { ...res, ...until(k, res.reason || 'refused') };
+        if (res.closer) return { ...res, reason: `${k ? `Steps 1 to ${k} are done, step ${k + 1} is not. ` : ''}${res.reason} The other steps can go into one do on that frame.` };
         if (action === 'open') opened = true;
         // The pointer is on its way to the next point while that step is being checked.
         const next = !opened && list[k + 1]; const there = next && ['click', 'drag', 'scroll'].includes(next.action) ? toPoint(next.x, next.y, base ? base.meta : frameMeta) : null;
         if (there) cursor(there.x, there.y, '', false);
-        if (k + 1 < list.length) { await sleep(30); id = ++r.seq; r.frames.set(id, { asOf: now(), meta: base ? base.meta : frameMeta }); }
+        if (k + 1 < list.length) { await sleep(30); id = ++r.seq; r.frames.set(id, { asOf: now(), meta: base ? base.meta : frameMeta, closer: !!(base && base.closer) }); }
       }
       if (expect && !r.paused && r.lastUserInputAt === began) return execute({ id: call.id, name: 'done', at: call.at, chained: true, args: { text: expect, expect } });
       return { ok: true, done: list.length, under: res && res.under };
@@ -730,7 +733,12 @@ function createLiveLoop(deps = {}) {
         const results = [{ id: call.id, name: call.name, result: res }];
         for (const c of rest) { r.timing.nacks++; log({ kind: 'nack', cmd: describeCall(c), why: 'superseded' }); results.push({ id: c.id, name: c.name, result: { ok: false, superseded: true, reason: 'one step at a time: look at the frame after your last action before the next command' } }); }
         if (r.endWith) { reply(results); result = r.endWith; break; }
-        if (res.closer) {
+        if (res.closer && r.session.pictureFirst) { // a text beside the picture would interrupt this model: the result says it all
+          const id = await sendFrame(true, { region: res.closer });
+          if (!id && r.held) { result = { status: 'handover', message: HELD }; reply(results.map((x) => ({ ...x, result: { ...x.result, closer: undefined } }))); break; }
+          results[0].result = { ...res, closer: undefined, newest_frame: id || lastSentFrame };
+          reply(results, true);
+        } else if (res.closer) {
           reply(results.map((x) => ({ ...x, result: { ...x.result, closer: undefined } })));
           const sent = await sendFrame(true, { respond: true, region: res.closer });
           if (!sent && r.held) { result = { status: 'handover', message: HELD }; break; }
@@ -796,6 +804,15 @@ function isNamed(el, target) {
   const plain = (t) => String(t || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   const name = plain(el && el.label);
   return name.length >= 2 && name === plain(target) && !/text|web ?area/i.test(String(el.kind || ''));
+}
+
+/** Does the control under the point have the name the model gave its target ("the 7 key", "Save button")? Only says that no closer look is needed. */
+const SIGNS = { '×': 'multiply', '*': 'multiply', '÷': 'divide', '/': 'divide', '+': 'add', '−': 'subtract', '-': 'subtract', '=': 'equals' };
+function bears(el, target) {
+  if (!el || !/button|menu item|menu bar item|link|check ?box|radio|tab|pop ?up|field|combo/i.test(el.kind)) return false;
+  const plain = (t) => { const v = String(t || '').trim().replace(/["'“”‘’]/g, '').toLowerCase().replace(/^the\s+/, '').replace(/\s+(key|button|link|icon|menu item|item|tab|field|box|checkbox|sign)$/, '').trim(); return SIGNS[v] || v.replace(/[^\p{L}\p{N}]+/gu, ' ').trim(); };
+  const name = plain(el.label);
+  return !!name && name === plain(target);
 }
 
 function describeCall(c) {

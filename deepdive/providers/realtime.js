@@ -164,7 +164,7 @@ function createRealtime({ backend, apiKey, model = '', WebSocketImpl = null, now
     await ready;
     return {
       backend, model: theModel, openedAt: now(), audioRate: S.audioRate, coords: S.coords, pictureFirst: !!S.autoTurn, // the next picture goes out before a command's result, which names it (`newest_frame`)
-      closer: backend === 'openai', // needs a second, enlarged look to place a click
+      closer: backend === 'openai' ? true : 'miss', // a second, enlarged look to place a click: always, or when the first one is not on the named control
       isOpen: () => open_,
       inFlight: () => inFlight,
       setHandler: (fn) => { handler = typeof fn === 'function' ? fn : () => {}; },
