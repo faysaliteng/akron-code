@@ -2,6 +2,20 @@
 
 All notable changes to **Akron Code** are documented here.
 
+## [1.8.52] - 2026-12-23
+
+Deepdive on Windows and in every chat, and a review of the whole app: more than 170 fixes, each area with tests.
+
+- Deepdive works on Windows as well as macOS, with its own helper for the live screen, clicks, typing and the sign at the top. New on Windows: tested on Windows Server 2022 and 2025, not yet on many PCs.
+- Ask for it in any chat ("use my computer to …"): the chat hands the job to Deepdive and gets the result back. Stop in the chat stops it.
+- Deepdive sees the whole screen, takes your prompt as the permission, waits three seconds before it sends, deletes or signs in, and asks before a payment you did not ask for. A small sign stays on top while it works, and its own wave pointer shows every click.
+- It is on by default and does nothing until you add an OpenAI or Gemini key. With both keys you choose the live model in its panel.
+- Agent and providers: Claude Opus 5.6 and the newer Claude models work without errors about temperature; prices for cached tokens follow the official list; a wait time given in seconds is read as seconds.
+- Chat and panels: the model picker stays inside narrow windows; many small faults in the chat, settings, plugins, review and terminal panels are fixed.
+- Documents: PDF files print every script, also Bengali, Hindi, Arabic and Chinese.
+- Automations, sync and the phone page: a pull-request review stops when the commit is missing instead of reviewing the wrong code; fewer lost or doubled runs.
+- Akron Browser Bot 1.6.20.
+
 ## [1.8.51] - 2026-12-19
 
 Hunt 60: 51 fixes for Windows, Linux, the Microsoft Store copy, plans, updates and the agent, each with a test.

@@ -1907,7 +1907,7 @@ ${cliRunner.isCliProvider(provider)
       const followUpOnWork = isFollowUpOnWork(maskedMessages, lastUserFastText);
       const tinyTrivial = Boolean(dispatchPlan && dispatchPlan.plan === 'chat' && dispatchPlan.tiny && dispatchPlan.tiny.acted) && !followUpOnWork;
       const quickTurn = !isLeanEligible(maskedMessages, trivialTurn || tinyTrivial) && Boolean(dispatchPlan && dispatchPlan.plan === 'solo-small')
-        && !followUpOnWork && !deskTurn && QUICK_QUESTION_RE.test(lastUserFastText) && !QUICK_TOOL_INTENT_RE.test(lastUserFastText) && !(opts.attachments && opts.attachments.length) && process.env.AKRON_DISABLE_LEAN_TURNS !== '1';
+        && !followUpOnWork && QUICK_QUESTION_RE.test(lastUserFastText) && !deskTurn && !QUICK_TOOL_INTENT_RE.test(lastUserFastText) && !(opts.attachments && opts.attachments.length) && process.env.AKRON_DISABLE_LEAN_TURNS !== '1';
       // opts.leanTurn: a health ping ("Reply with the single word: ok") needs no instructions or tools.
       // Item 115: small talk later in a chat (rules, Tiny, or the dispatcher's "chat" plan) is a lean
       // turn with only the last few plain messages: Tiny, else the cheapest fast row; never the session.

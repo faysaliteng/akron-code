@@ -31,6 +31,7 @@ test('the deny list names only tools that exist (no stale entries)', () => {
 test('bridged = defined minus denied; shell and file tools never are', () => {
   for (const d of toolDefinitions) {
     if (d.name === 'Swarm') continue; // turn-gated, below
+    if (d.name === 'mcp__computer__deepdive') continue; // only where Deepdive can run (test/deepdive-chat-tool.test.js)
     assert.equal(bridge.ALLOW(d.name), !bridge.isDenied(d.name), d.name);
   }
   for (const n of ['Bash', 'Read', 'Write', 'Edit', 'MultiEdit', 'ApplyPatch', 'NotebookEdit', 'Glob', 'Grep', 'Task', 'mcp__workspace__bash', 'mcp__chrome__evaluate', 'CronCreate']) {

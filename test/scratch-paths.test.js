@@ -41,5 +41,9 @@ test('Outputs and Changes skip the same files', () => {
 
 test('a scratch folder is never offered as a project', () => {
   const app = fs.readFileSync(path.join(__dirname, '..', 'src', 'App.jsx'), 'utf8');
-  assert.match(app, /if \(!d \|\| !d\.startsWith\('\/'\) \|\| isScratchPath\(d \+ '\/'\)\) continue;/);
+  const m = app.match(/if \(!(\/\S+\/)\.test\(d\) \|\| isScratchPath\(d \+ '\/'\)\) continue;/);
+  assert.ok(m, 'a folder must be absolute and no scratch folder');
+  const absolute = new RegExp(m[1].slice(1, -1));
+  for (const d of ['/srv/app', 'C:\\work\\app', 'D:/work', '\\\\server\\share']) assert.ok(absolute.test(d), d);
+  for (const d of ['', 'app', './app', '~/app', 'https://x.test/a']) assert.ok(!absolute.test(d), d);
 });

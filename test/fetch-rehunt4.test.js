@@ -15,9 +15,9 @@ test('stripTags is linear on adversarial 5 MB input', () => {
   const pats = ['<!--', '<a ', '<script>', '<style>', '<', '>', '<>', '&#', '&a', '<a title=">">', '<pre>', '</div  ', '<br', '<!-->'];
   for (const p of pats) {
     const s = p.repeat(Math.ceil(FIVE_MB / p.length));
-    const t0 = Date.now();
+    const t0 = process.cpuUsage(); // this process's own processor time: a busy machine does not count
     stripTags(s);
-    const ms = Date.now() - t0;
+    const ms = Math.round(process.cpuUsage(t0).user / 1000);
     assert.ok(ms < 2000, `${JSON.stringify(p)} took ${ms} ms`); // a quadratic scan of 5 MB takes minutes; slow CI machines take ~450 ms
   }
 });

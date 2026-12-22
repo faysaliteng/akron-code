@@ -166,17 +166,17 @@ export function DeepdivePanel({ settings = null, setNotice = null }) {
         style={{ width: '100%', boxSizing: 'border-box', resize: 'vertical' }}
         disabled={running}
       />
-      <div className="row" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', margin: '6px 0' }}>
-        <label>App (optional)<input value={app} onChange={(e) => setApp(e.target.value)} placeholder="Notes" disabled={running} style={{ marginLeft: 6, width: 120 }} /></label>
-        <label>Mode
-          <select value={mode} onChange={(e) => setMode(e.target.value)} disabled={running} style={{ marginLeft: 6 }}>
+      <div className="row" style={{ display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap', margin: '6px 0' }}>
+        <label style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: '1 1 180px', minWidth: 0 }}>App (optional)<input value={app} onChange={(e) => setApp(e.target.value)} placeholder="Notes" disabled={running} style={{ width: '100%', margin: 0, boxSizing: 'border-box' }} /></label>
+        <label style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: '1 1 180px', minWidth: 0 }}>Mode
+          <select value={mode} onChange={(e) => setMode(e.target.value)} disabled={running} style={{ width: '100%', margin: 0 }}>
             <option value="drive">Drive: moves the pointer</option>
             <option value="background">Background: pointer stays yours</option>
           </select>
         </label>
         {status && status.live && status.live.has && status.live.has.openai && status.live.has.gemini && (
-          <label title="Which of your two keys Deepdive uses. The pictures of your screen go to that company while a task runs.">Live model
-            <select data-testid="deepdive-backend" value={status.live.backend === 'gemini' ? 'gemini' : 'openai'} onChange={(e) => pickBackend(e.target.value)} disabled={running} style={{ marginLeft: 6 }}>
+          <label title="Which of your two keys Deepdive uses. The pictures of your screen go to that company while a task runs." style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: '1 1 180px', minWidth: 0 }}>Live model
+            <select data-testid="deepdive-backend" value={status.live.backend === 'gemini' ? 'gemini' : 'openai'} onChange={(e) => pickBackend(e.target.value)} disabled={running} style={{ width: '100%', margin: 0 }}>
               <option value="openai" data-no-i18n>OpenAI</option>
               <option value="gemini" data-no-i18n>Gemini</option>
             </select>

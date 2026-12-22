@@ -5,7 +5,7 @@ Owner's brief: *"Skydive is the best in the class for computer use … we need t
 Standing rule applied throughout: **own design, never copies**. Skydive and Freefall were studied for
 architecture and behaviour only; no code, prompt, model, key or asset of either is reused.
 
-**Current state: §14 (22 Dec 2026).** Where earlier sections describe the text planner, clicks snapped to
+**Current state: §14 (22 Dec 2026) and §16 (23 Dec: Windows, chats, on by default).** Where earlier sections describe the text planner, clicks snapped to
 accessibility elements or Gemini as the first choice, §14 replaces them.
 
 ## 1. In one page
@@ -763,7 +763,7 @@ Commands waited 0–1 ms in the queue, with two exceptions (26 and 56 ms).
 | real pixel clicks | same mechanism; accurate with Gemini, not reliable with OpenAI |
 | moving video and voice in one stream | no: still pictures when something changes and after each action |
 | speed in browsers and terminals | the safety review no longer holds steps up (§14.6); not timed since |
-| Windows | no: the screen stream exists only in the macOS helper |
+| Windows | yes since 23 Dec (§16); scripted checks on Windows Server only, not yet on a Windows 10 or 11 PC |
 
 ### 14.5 Several steps per answer (22 Dec 2026)
 
@@ -848,4 +848,29 @@ same live loop: Claude is the session's model, looks at each picture and gives t
   focus, are left out of Claude's pictures and are gone when the job ends. Colours: #1ACCB8 to #082E6B.
 
 Known limits: one job at a time and it takes the real mouse and keyboard; typing pauses 20 ms between characters, tried in Calculator, 3 of 3 right; a number
-read in an earlier app is refused in the final answer, because only the app in front is checked; macOS only.
+read in an earlier app is refused in the final answer, because only the app in front is checked.
+
+## 16. Windows, chats, and on by default (23 Dec 2026)
+
+**Windows.** `deepdive/native/computer-helper-win/AkronWinHelper.cs` is a helper of its own: pictures of the screen, real
+clicks and typing (`SendInput`), windows and controls (UI Automation), the sign and the wave pointer, the user's own input,
+and the approval window. Windows' own PowerShell compiles it when Deepdive starts, so nothing is installed.
+
+- Checked on GitHub's Windows Server 2022 and 2025 machines: 22 of 22 scripted checks in real apps on both, plus the unit tests.
+- **Not checked:** a Windows 10 or 11 PC, and a live model driving Windows. A program that runs as administrator does not take
+  clicks from Akron unless Akron does too.
+- Linux still has only the unfinished helper; Deepdive is not offered there.
+
+**In every chat.** The chat tool `mcp__computer__deepdive` (`electron/deepdive-tool.js`) hands a whole job to Deepdive and
+returns what came of it. It is offered only where Deepdive can run: a supported system and a live-model key. Stop in the chat
+stops the run. It pays without asking only when the user's own message asks for that; words from a model, a file or a page do
+not count. A request that needs the screen ("use my computer", "in Calculator") keeps the full set of tools: before, a short
+one ran in the light mode, which has none for the screen.
+
+**On by default** (`deepdive: true` in `electron/store.js`), and idle without a key: no helper is started and no tool is sent.
+With both keys saved, the panel lets the user choose OpenAI or Gemini. If the chosen account is out of credit, Deepdive says
+so and names the other key; it never switches by itself, because the pictures would go to another company.
+
+**Tried in the app** (23 Dec, macOS): a chat message led to Deepdive working out 63 × 27 in Calculator with Gemini Live, right,
+2 actions, 5.3 s from start to answer. The chat model in that test was a stand-in that always calls the tool. The same job with
+OpenAI could not be run: that account had no credit left.

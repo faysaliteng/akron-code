@@ -243,8 +243,7 @@ export default function App() {
     featRef.current = next;
     setFeatures(next);
     saveJSON('autobot:features', next);
-    // Main asks before some switches; after a no it keeps the old values, and so does this window.
-    try { Promise.resolve(window.autobot.setFeatures(next)).then((r) => { if (r && r.declined && featRef.current === next) { const { declined, ...kept } = r; featRef.current = kept; setFeatures(kept); saveJSON('autobot:features', kept); } }).catch(() => {}); } catch (_) { /* main may be older */ }
+    try { Promise.resolve(window.autobot.setFeatures(next)).then((r) => { if (r && r.declined && featRef.current === next) { const { declined, ...kept } = r; featRef.current = kept; setFeatures(kept); saveJSON('autobot:features', kept); } }).catch(() => {}); /* main asks before some switches; after a no both keep the old values */ } catch (_) { /* main may be older */ }
   }, []);
   const adoptFeaturesFromMain = useCallback((next) => {
     if (!next || typeof next !== 'object') return;
