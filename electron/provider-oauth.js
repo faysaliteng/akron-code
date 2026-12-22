@@ -48,6 +48,7 @@ const PROVIDERS = {
       { id: 'claude-fable-5-2', label: 'Fable 5.2', contextWindow: 1000000, thinking: true },
       { id: 'claude-haiku-5-5', label: 'Haiku 5.5', contextWindow: 1000000, thinking: true },
       { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5', contextWindow: 1000000, thinking: true },
+      { id: 'claude-opus-5-6', label: 'Opus 5.6', contextWindow: 1000000, thinking: true },
       { id: 'claude-opus-5-5', label: 'Opus 5.5', contextWindow: 1000000, thinking: true },
       { id: 'claude-fable-5-1', label: 'Fable 5.1', contextWindow: 1000000, thinking: true },
       { id: 'claude-opus-5', label: 'Opus 5', contextWindow: 1000000, thinking: true },

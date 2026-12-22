@@ -250,4 +250,12 @@ ok('snapshot() exposes registered catalogs only', () => {
   cat.clear();
 });
 
+ok('the Claude subscription offers Opus 5.6: listed once, 1M window, default model unchanged', () => {
+  const { PROVIDERS } = require('../electron/provider-oauth');
+  const rows = PROVIDERS.claude.models.filter((m) => m.id === 'claude-opus-5-6');
+  assert.deepStrictEqual(rows, [{ id: 'claude-opus-5-6', label: 'Opus 5.6', contextWindow: 1000000, thinking: true }]);
+  assert.strictEqual(PROVIDERS.claude.models[0].id, 'claude-fable-5-2', 'the default for a new sign-in is unchanged');
+  assert.strictEqual(cat.contextWindowFor('claude-opus-5-6'), 1000000);
+});
+
 console.log('\n' + pass + ' assertions groups passed' + (process.exitCode ? ' (with failures)' : ''));

@@ -50,9 +50,9 @@ test('context breakdown: what the sent prompt is made of, by kind', () => {
   assert.match(fs.readFileSync(path.join(__dirname, '..', 'src/hooks/useAutobotEventStream.js'), 'utf8'), /case 'prompt-breakdown':/);
 });
 
-test('Claude list prices follow the model version (Opus 5.5 $4/$20, Sonnet 5.5 $2/$10, Haiku 5.5 $0.10/$0.50, Fable 5.2 $8/$40)', () => {
-  const want = { 'claude-opus-5-5': [4, 20], 'claude-opus-4-8': [5, 25], 'claude-opus-4-1': [15, 75], 'claude-sonnet-5-5': [2, 10], 'claude-sonnet-4-6': [3, 15], 'claude-haiku-5-5': [0.1, 0.5], 'claude-haiku-4-5': [1, 5], 'claude-fable-5-2': [8, 40], 'claude-fable-5-1': [10, 50] };
+test('Claude list prices follow the model version (Opus 5.6 and 5.5 $4/$20, Sonnet 5.5 $2/$10, Haiku 5.5 $0.10/$0.50, Fable 5.2 $8/$40)', () => {
+  const want = { 'claude-opus-5-6': [4, 20], 'claude-opus-5-5': [4, 20], 'claude-opus-5': [5, 25], 'claude-opus-4-8': [5, 25], 'claude-opus-4-1': [15, 75], 'claude-sonnet-5-5': [2, 10], 'claude-sonnet-4-6': [3, 15], 'claude-haiku-5-5': [0.1, 0.5], 'claude-haiku-4-5': [1, 5], 'claude-fable-5-2': [8, 40], 'claude-fable-5-1': [10, 50] };
   for (const [m, [i, o]] of Object.entries(want)) assert.deepEqual(ue.priceFor(m), { in: i, out: o }, m);
   const helpers = fs.readFileSync(path.join(__dirname, '..', 'src/utils/appHelpers.jsx'), 'utf8');
-  assert.ok(helpers.includes("{ re: /opus-5-5/i, in: 4, out: 20 }"), 'the renderer table matches');
+  assert.ok(helpers.includes("{ re: /opus-5-[56]/i, in: 4, out: 20 }"), 'the renderer table matches');
 });

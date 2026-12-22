@@ -689,7 +689,7 @@ export const PRICES = [
   // Claude list prices per million tokens (Anthropic API, Nov 2026); newest versions first, older ids fall through.
   { re: /fable-5-2|mythos-5-2/i, in: 8, out: 40 },
   { re: /fable|mythos/i, in: 10, out: 50 },
-  { re: /opus-5-5/i, in: 4, out: 20 },
+  { re: /opus-5-[56]/i, in: 4, out: 20 },
   { re: /opus-(5|4-[6-8])/i, in: 5, out: 25 },
   { re: /opus/i, in: 15, out: 75 },
   { re: /sonnet-5/i, in: 2, out: 10 },
