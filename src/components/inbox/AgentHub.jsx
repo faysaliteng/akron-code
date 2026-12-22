@@ -5,6 +5,7 @@ import { matchesShortcut } from '../../ide/keybindings.js';
 import { addEvents, clearRead, dropMissing, eventsFrom, loadInbox, markAllRead, markConvRead, markRead, saveInbox } from './inboxModel.js';
 import { publishInboxUnread, unreadResultIds } from './inboxUnread.js';
 import { createDelayedDiffer } from '../../utils/r1-hunt59.js';
+import { inHiddenWorkbench } from '../KeepAlive.jsx';
 
 // Item 57: one place in App for the agent features taken from Orca (ideas only, our own code):
 //   the activity inbox (57e), the Cmd+J jump palette (57f) and "Resume in a new chat" for a
@@ -52,7 +53,10 @@ export function AgentHub({ convs = [], activeId = null, streamingConvIds, waitin
   useEffect(() => {
     const onKey = (e) => {
       if (!matchesShortcut(e, 'jumpTo')) return;
-      if (typeof document !== 'undefined' && document.querySelector('.ide-workbench')) return;
+      // Only while the IDE is on screen: it stays mounted, hidden, once it was opened (KeepAlive), and Cmd+J then
+      // did nothing in the Agent view until a restart (hunt 61).
+      const ide = typeof document !== 'undefined' ? document.querySelector('.ide-workbench') : null;
+      if (ide && !inHiddenWorkbench(ide)) return;
       if (e.target && e.target.closest && e.target.closest('.monaco-editor')) return;
       e.preventDefault();
       setJumpOpen((v) => !v);

@@ -507,9 +507,15 @@ function createLinearAgent(opts = {}) {
         if (s.userId !== cfg.akronUserId) s.assigned = {};
         for (const i of list) if (!s.assigned[i.id]) s.assigned[i.id] = { identifier: i.identifier, title: i.title, url: i.url, status: 'baseline', startedAt: t };
         s.baselineDone = true;
+        s.wholeList = true;
         s.userId = cfg.akronUserId;
         writeState(s);
         return { baseline: list.length };
+      }
+      if (!s.wholeList) {
+        // A baseline of an older version held only the 50 newest issues: the others are old, not new assignments.
+        for (const i of list.slice(50)) if (!s.assigned[i.id]) s.assigned[i.id] = { identifier: i.identifier, title: i.title, url: i.url, status: 'baseline', startedAt: t };
+        s.wholeList = true;
       }
       const ids = new Set(list.map((i) => i.id));
       for (const [id, e] of Object.entries(s.assigned)) if (!ids.has(id) && !active.has(id) && e.status !== 'running') delete s.assigned[id];

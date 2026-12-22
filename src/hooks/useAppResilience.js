@@ -149,7 +149,7 @@ export function interruptedReplies(saved, aliveRunIds, convs, buildMessage) {
     if ((conv.messages || []).some((m) => m && m.recoveredRunId === snap.runId)) continue;
     const msg = buildMessage({ ...snap, active: true, subAgents: [] }, 'Akron was closed or restarted while this reply was being written. What it wrote so far is kept above; press Retry to run it again.');
     // No segments were saved, so the message renders from its content (the text written so far + the note).
-    if (msg) out.push({ convId, runId: snap.runId, msg: { ...msg, content: String(msg.content || '').replace('⚠️ **This reply failed:**', '⏸ **Interrupted:**'), segments: undefined, interrupted: true, recoveredRunId: snap.runId, ts: snap.savedAt || msg.ts } });
+    if (msg) out.push({ convId, runId: snap.runId, msg: { ...msg, content: String(msg.content || '').replace('⚠️ **This reply failed:**', '⏸ **Interrupted:**'), segments: undefined, interrupted: true, recoveredRunId: snap.runId, ts: snap.savedAt || msg.ts, ...(snap.savedAt ? { completedAt: snap.savedAt, durationMs: snap.startedAt ? Math.max(0, snap.savedAt - snap.startedAt) : 0 } : {}) } });
   }
   return out;
 }
@@ -164,7 +164,20 @@ function putMine(mine) {
   writeLiveRuns({ ...all, ...mine });
 }
 
+/** "Keep computer awake" (a chat's menu) follows the chat's run, also while another chat is on screen (pure; exported for tests). */
+export function awakeSteps(before, now, wants) {
+  return [...before.filter((id) => !now.includes(id)).map((id) => [id, false]), ...now.filter((id) => !before.includes(id) && wants(id)).map((id) => [id, true])];
+}
+
 export function usePersistLiveRuns(runsByConv) {
+  const awakeRef = useRef([]);
+  const runningIds = Object.keys(runsByConv || {}).filter((id) => runsByConv[id] && runsByConv[id].active).sort();
+  useEffect(() => {
+    const api = window.autobot;
+    const steps = awakeSteps(awakeRef.current, runningIds, (id) => { try { return localStorage.getItem('autobot:keepAwake:' + id) === '1'; } catch (_) { return false; } });
+    awakeRef.current = runningIds;
+    if (api && api.keepAwakeFor) for (const [id, on] of steps) api.keepAwakeFor(id, on).catch(() => {});
+  }, [runningIds.join('\n')]); // eslint-disable-line react-hooks/exhaustive-deps
   const timerRef = useRef(null);
   const latestRef = useRef(runsByConv);
   latestRef.current = runsByConv;

@@ -359,8 +359,14 @@ async function loadURL(url, cwd, opts = {}) {
   const verdict = ruleVerdict(u);
   if (verdict) return { ok: false, error: verdict.reason || 'Blocked by Browser URL rules' };
   const loaded = waitForLoad(g);
-  try { await g.loadURL(u); } catch (e) { /* aborted navigations reject */ }
+  let failed = '';
+  try { await g.loadURL(u); } catch (e) {
+    // An aborted navigation rejects too (a download, a page that redirects at once): that is not a failure.
+    const why = String((e && (e.code || e.message)) || '');
+    if (/^ERR_/.test(why) && !/^ERR_(ABORTED|FAILED)$/.test(why)) failed = why;
+  }
   await loaded;
+  if (failed) return { ok: false, error: `${u} could not be loaded (${failed}).` };
   let finalUrl = u;
   try { finalUrl = g.getURL() || u; } catch (e) {}
   return { ok: true, url: finalUrl };
@@ -591,8 +597,23 @@ async function press(key) {
   try {
     await jsWithTimeout(g, `(function () {
       const el = document.activeElement || document.body;
-      el.dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(key)}, bubbles: true }));
-      el.dispatchEvent(new KeyboardEvent('keyup', { key: ${JSON.stringify(key)}, bubbles: true }));
+      const key = ${JSON.stringify(key)};
+      const enter = /^(enter|return|numpadenter)$/i.test(key);
+      const ev = (type) => new KeyboardEvent(type, enter ? { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true } : { key, bubbles: true, cancelable: true });
+      let go = el.dispatchEvent(ev('keydown'));
+      if (enter) {
+        go = go && el.dispatchEvent(ev('keypress'));
+        // A script's key event does not do what the real key does: submit the form, or press the focused button or link.
+        const tag = String(el.tagName || '').toUpperCase();
+        const type = String(el.type || '').toLowerCase();
+        if (go && (tag === 'BUTTON' || tag === 'A' || (tag === 'INPUT' && /^(submit|button|image|reset)$/.test(type)))) el.click();
+        else if (go && tag === 'INPUT' && el.form) {
+          const submit = Array.from(el.form.elements || []).find((x) => x.type === 'submit');
+          if (!submit) el.form.requestSubmit();
+          else if (!submit.disabled) submit.click();
+        }
+      }
+      el.dispatchEvent(ev('keyup'));
     })()`, true);
     return { ok: true };
   } catch (e) {
@@ -659,13 +680,14 @@ async function select(selector, value) {
 async function scroll(direction, amount, selector) {
   const g = await ensureGuest();
   if (!g) return { ok: false, error: 'Browser pane is not open' };
+  const resolved = selector ? resolveRefSelector(selector) : '';
   const dir = String(direction || 'down').toLowerCase();
   const amt = Number(amount) || 600;
   const dx = dir === 'left' ? -amt : dir === 'right' ? amt : 0;
   const dy = dir === 'up' ? -amt : dir === 'down' ? amt : 0;
   try {
     const r = await jsWithTimeout(g, `(function () {
-      const target = ${selector ? `document.querySelector(${JSON.stringify(selector)})` : 'null'};
+      const target = ${resolved ? `document.querySelector(${JSON.stringify(resolved)})` : 'null'};
       const el = target || window;
       if (target) {
         target.scrollBy({ top: ${dy}, left: ${dx}, behavior: 'instant' });
@@ -688,7 +710,7 @@ async function waitFor(selector, timeoutMs) {
   const start = Date.now();
   while (Date.now() - start < limit) {
     try {
-      const found = await jsWithTimeout(g, `!!document.querySelector(${JSON.stringify(selector)})`, false);
+      const found = await jsWithTimeout(g, `!!document.querySelector(${JSON.stringify(resolveRefSelector(selector))})`, false);
       if (found) return { ok: true, found: true, waited: Date.now() - start };
     } catch (e) { /* page may be navigating */ }
     await new Promise((r) => setTimeout(r, 150));
@@ -733,16 +755,20 @@ async function screenshot(fullPage, webContentsId, sender) {
           const width = g.getOwnerBrowserWindow() ? g.getOwnerBrowserWindow().getContentSize()[0] : 1280;
           const dev = await jsWithTimeout(g, 'window.devicePixelRatio || 1', false);
           await g.setVisualZoomLevelLimits(1, 1).catch(() => {});
-          await g.enableDeviceEmulation({
-            screenPosition: 'desktop',
-            screenSize: { width, height: Math.min(h, 20000) },
-            viewSize: { width, height: Math.min(h, 20000) },
-            deviceScaleFactor: dev || 1,
-            viewPosition: { x: 0, y: 0 },
-          }).catch(() => {});
-          await new Promise((r) => setTimeout(r, 250));
-          const img = await g.capturePage();
-          await g.disableDeviceEmulation().catch(() => {});
+          let img;
+          // Both calls return nothing (no promise to catch); the emulation must end whatever happens, or the
+          // pane keeps showing the page at this size.
+          try {
+            g.enableDeviceEmulation({
+              screenPosition: 'desktop',
+              screenSize: { width, height: Math.min(h, 20000) },
+              viewSize: { width, height: Math.min(h, 20000) },
+              deviceScaleFactor: dev || 1,
+              viewPosition: { x: 0, y: 0 },
+            });
+            await new Promise((r) => setTimeout(r, 250));
+            img = await g.capturePage();
+          } finally { try { g.disableDeviceEmulation(); } catch (_) {} }
           const file = path.join(os.tmpdir(), 'akronbot-shot-' + Date.now() + '.png');
           fs.writeFileSync(file, img.toPNG());
           const sz = img.getSize();

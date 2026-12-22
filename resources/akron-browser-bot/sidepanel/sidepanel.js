@@ -2169,6 +2169,8 @@ inputEl.addEventListener("input", () => {
   renderSlashMenu();
 });
 inputEl.addEventListener("keydown", (e) => {
+  // Enter that picks a word in an input method (Japanese, Chinese, Korean) is not Send.
+  if (e.isComposing || e.keyCode === 229) return;
   if (e.key === "Enter" && !e.shiftKey) {
     e.preventDefault();
     hideSlashMenu();

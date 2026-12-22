@@ -135,10 +135,24 @@ export async function getConversation() {
   return readConversationKey(CONVERSATION_KEY);
 }
 
+const STORED_MESSAGES = 60;
+
+/**
+ * The end of a long chat. A chat must start with what the user asked: cut in the middle of a task it started with
+ * the model's own tool call, which Gemini and Anthropic refuse, so after the worker restarted every new message in
+ * that chat failed, and the task itself was forgotten (hunt 61). The request before the cut is kept in front.
+ */
+function lastMessages(messages) {
+  const start = Math.max(0, messages.length - STORED_MESSAGES);
+  const kept = messages.slice(start);
+  if (!start || kept[0]?.role === "user") return kept;
+  const asked = messages.slice(0, start).findLast((m) => m?.role === "user" && (!m.auto || m.task));
+  return asked ? [asked, ...kept.slice(1)] : kept;
+}
+
 // Images are large; don't persist them across service-worker restarts.
 function stripForStorage(messages) {
-  const trimmed = messages.slice(-60);
-  return trimmed.map((m) => {
+  return lastMessages(messages).map((m) => {
     if (!m || typeof m !== "object") return m;
     const copy = { ...m };
     delete copy.image;

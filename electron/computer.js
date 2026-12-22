@@ -650,8 +650,14 @@ async function type(text, platform = process.platform, opts = {}) {
   return macCgType(s);
 }
 
+// "ctrl++" (zoom in) splits at every `+` and lost its key: only Ctrl was pressed. The plus key is `=` (hunt 61).
+function plusKey(keys) {
+  return String(keys || '').trim().replace(/^\+$/, 'shift+=').replace(/\+\s*\+$/, '+=');
+}
+
 async function key(keys, platform = process.platform) {
   gate();
+  keys = plusKey(keys);
   await assertCanPostInput(platform);
   await hud.showAction({ displayIndex: activeDisplayIndex, x: lastCursorPos?.x, y: lastCursorPos?.y, label: `Key ${keys}` }).catch(() => {});
   const sendKey = async () => {
@@ -673,6 +679,7 @@ async function key(keys, platform = process.platform) {
 
 async function holdKey(keys, durationMs = 500) {
   gate();
+  keys = plusKey(keys);
   await assertCanPostInput();
   const ms = Math.min(Math.max(50, Number(durationMs) || 500), 10000);
   await hud.showAction({ displayIndex: activeDisplayIndex, x: lastCursorPos?.x, y: lastCursorPos?.y, label: `Hold ${keys}` }).catch(() => {});
@@ -868,15 +875,15 @@ async function clipboardWrite(text) {
   }
   if (process.platform === 'linux') {
     if (process.env.WAYLAND_DISPLAY && winLinux.linuxHas('wl-copy')) {
-      winLinux.linuxExec('wl-copy', [], { input: str });
+      winLinux.linuxExec('wl-copy', [], { input: str, noOutput: true });
       return { ok: true };
     }
     if (winLinux.linuxHas('xclip')) {
-      winLinux.linuxExec('xclip', ['-i', '-selection', 'clipboard'], { input: str });
+      winLinux.linuxExec('xclip', ['-i', '-selection', 'clipboard'], { input: str, noOutput: true });
       return { ok: true };
     }
     if (winLinux.linuxHas('xsel')) {
-      winLinux.linuxExec('xsel', ['--clipboard', '--input'], { input: str });
+      winLinux.linuxExec('xsel', ['--clipboard', '--input'], { input: str, noOutput: true });
       return { ok: true };
     }
   }
@@ -1712,7 +1719,7 @@ async function previewHud(durationMs = 1800) {
 module.exports = {
   setEnabled, isEnabled, acquireLock, releaseLock, claimInput, releaseInput, inputClaimedBy,
   screenshot, lastScreenshot, screenSize, screenPointsSync, switchDisplay, zoom, appScreenshot,
-  click, move, drag, mouseDown, mouseUp, cursorPosition, scroll, type, key, holdKey, wait,
+  click, move, drag, mouseDown, mouseUp, cursorPosition, scroll, type, key, holdKey, plusKey, wait,
   macTypeScript, US_KEYS, assertCanPostInput, axFindPage, helperSignal, helper, _setHelper: (h) => { helperOverride = h || null; }, _setAxTrust: (ok) => { axTrustCache = { at: Date.now(), ok: !!ok }; }, assertCanCaptureScreen, _setScreenTrust: (status) => { screenTrustCache = status == null ? { at: 0, status: 'granted', forced: false } : { at: Date.now(), status: String(status), forced: true }; }, openApp, openAppArgs, activateApp, frontmostApp, frontmostBundleId, pointInAppWindow, parseLsappinfoName, pickAxMatch, axClick, listWindows, listWindowsStructured, axFind, appMenu, batch,
   clipboardRead, clipboardWrite, permission, doctor, previewHud, hud,
   jxa, // read-only accessibility reads for the desktop recorder (item 46j); guardRealInput still applies

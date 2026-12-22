@@ -114,15 +114,12 @@ function expandImports(text, baseDir, depth = 0, seen = new Set(), budget = { by
 function len(s) { return Buffer.byteLength(String(s || ''), 'utf8'); }
 
 // Ancestor directories from filesystem root down to cwd (inclusive).
-function ancestorDirs(cwd) {
-  const abs = path.resolve(cwd || process.cwd());
-  const parts = abs.split(path.sep).filter(Boolean);
+// Hunt 61: built by walking up from cwd. Joining the parts onto a leading separator gave `\\C:\\Users\\...` on Windows,
+// a path that does not exist, so no project's AGENTS.md or CLAUDE.md was ever read there.
+function ancestorDirs(cwd, p = path) {
   const dirs = [];
-  let acc = path.sep;
-  for (const p of parts) {
-    acc = path.join(acc, p);
-    dirs.push(acc);
-  }
+  let dir = p.resolve(cwd || process.cwd());
+  for (let up = p.dirname(dir); up !== dir; dir = up, up = p.dirname(dir)) dirs.unshift(dir);
   return dirs;
 }
 

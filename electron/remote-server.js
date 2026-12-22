@@ -158,7 +158,10 @@ async function runIsolatedWebhookReview({ payload, event, rootDir, githubToken, 
       try {
         execFileSync('git', require('./git-safe').safeGitArgs(['-C', rootDir, 'rev-parse', '--verify', `${sha}^{commit}`], { cwd: rootDir }), { stdio: 'ignore' });
         ref = sha;
-      } catch (_) {}
+      } catch (_) {
+        // Without the pull request's own commit the review would be of whatever this folder has checked out, posted as a review of the pull request.
+        if (payload.pull_request && sha !== 'HEAD') return { ok: false, event, worktreeIsolated: false, workDir: rootDir, summary: `The commit of pull request #${payload.pull_request.number || '?'} is not in this folder: fetch it (git fetch), then ask again.`, commentPosted: false };
+      }
       execFileSync('git', require('./git-safe').safeGitArgs(['-C', rootDir, 'worktree', 'add', '--detach', tmpWt, ref], { cwd: rootDir }), { stdio: 'ignore' });
       workDir = tmpWt;
       worktreeCreated = true;

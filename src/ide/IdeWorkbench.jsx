@@ -190,6 +190,8 @@ export function IdeWorkbench({
 
   const openFile = useCallback(async (filePath, line = null, col = null, opts = {}) => {
     if (!filePath || !window.autobot?.ideReadFile) return;
+    // The file opens in the editor: a Source Control diff or the mind map still over it hid the file (hunt 61).
+    if (!opts.silent) { setScmView(null); setShowMindMap(false); }
     const existing = tabsRef.current.find((t) => normPath(t.path) === normPath(filePath));
     if (existing) {
       if (!opts.silent) setActiveTabPath(existing.path);
@@ -198,6 +200,7 @@ export function IdeWorkbench({
       return;
     }
     const r = await window.autobot.ideReadFile({ path: filePath });
+    if (opts.stale && opts.stale()) return; // the workspace changed meanwhile: not a tab of the new one
     if (!r || !r.ok) {
       const missing = /ENOENT|no such file/i.test(String((r && r.error) || ''));
       if (missing) { if (!opts.silent) setNotice && setNotice(`${String(filePath).split(/[\\/]/).pop()} was moved or deleted, so it can't be opened.`); }
@@ -291,7 +294,7 @@ export function IdeWorkbench({
           if (Array.isArray(ly.openTabs) && ly.openTabs.length) {
             for (const ot of ly.openTabs) {
               if (cancelled) break;
-              await openFile(ot.path, null, null, { silent: true, pinned: !!ot.pinned });
+              await openFile(ot.path, null, null, { silent: true, pinned: !!ot.pinned, stale: () => cancelled });
             }
             if (!cancelled) {
               // Never leave a restored tab showing the welcome page: fall back to the last tab
@@ -758,6 +761,11 @@ export function IdeWorkbench({
       } else if (is('saveAll')) {
         e.preventDefault();
         saveAll();
+      } else if (is('save') && focusInIde && curTab && !e.defaultPrevented) {
+        // The code editor saves by itself and stops the key there. The diff view, a notebook and the
+        // Markdown preview had no save key, though the button beside them shows it (hunt 61).
+        e.preventDefault();
+        saveTab(curTab.path);
       } else if (is('goToLine')) {
         e.preventDefault();
         openGoToLine();
@@ -788,7 +796,7 @@ export function IdeWorkbench({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [activeTabPath, closeTab, saveAll, openFile]);
+  }, [activeTabPath, closeTab, saveAll, saveTab, openFile]);
 
   // LSP diagnostics also land on open models as 'lsp' markers, so drop the duplicates.
   const allProblems = dedupeProblems([...monacoMarkers, ...lspMarkers]);
@@ -1150,6 +1158,7 @@ export function IdeWorkbench({
                 tab && tab.path && tab.path.toLowerCase().endsWith('.ipynb') && !diffState
                   ? (
                     <NotebookPane
+                      key={tab.path} // a cell that ends after a switch to another notebook wrote that one's cells into this file (hunt 61)
                       tab={tab}
                       cwd={cwd}
                       onChangeContent={changeTabContent}
@@ -1211,7 +1220,8 @@ export function IdeWorkbench({
                   theme={theme}
                   typography={typography}
                   initialBuffer={initialTermBuffer}
-                  onSerializeChange={(s) => {
+                  onSerializeChange={(s, from) => {
+                    if (from !== undefined && from !== cwd) return; // the last text of the previous workspace's terminal
                     termSerializedRef.current = s || '';
                   }}
                   onSendToAgent={(snippet, opts) => {

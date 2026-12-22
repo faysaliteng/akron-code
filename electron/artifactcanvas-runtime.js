@@ -193,6 +193,7 @@ function designRuntime(p) {
       var src = BOARDS[i];
       if (!src) return;
       BOARDS.splice(i + 1, 0, { name: src.name + ' copy', html: src.html, width: src.width, height: src.height, notes: src.notes });
+      PINS.forEach(function (c) { if (c.i > i) c.i += 1; });
       render(); push(); say('Duplicated.');
     }
     else if (act === 'del') {

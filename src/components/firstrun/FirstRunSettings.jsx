@@ -1,6 +1,7 @@
 import React from 'react';
 import { SURFACES, NEW_CHAT_STARTS, defaultLabel, newChatStartsFrom } from './firstRun.js';
 import { LookLayoutCard } from '../settings/LookLayoutCard.jsx';
+import { linkedAppearance } from '../settings/ExtendedSettingsPanels.jsx';
 import { useOrcaAppearance } from '../../orcaPlugins.js';
 
 // Items 62, 63, 65: every first-run choice also lives in Settings.
@@ -18,7 +19,10 @@ export function PluginAppearanceCard({ settings, setSettings }) {
   const { terminalThemes, fonts } = useOrcaAppearance();
   if (!terminalThemes.length && !fonts.length) return null;
   const typo = s.typography || {};
-  const useFont = (family, which) => setSettings({ ...s, typography: { ...typo, ...(which === 'ui' ? { uiPreset: 'custom', uiCustomFont: family } : { monoPreset: 'custom', monoCustomFont: family }) } });
+  const useFont = (family, which) => {
+    const next = { ...typo, ...(which === 'ui' ? { uiPreset: 'custom', uiCustomFont: family } : { monoPreset: 'custom', monoCustomFont: family }) };
+    setSettings({ ...s, ...linkedAppearance(typo, next), typography: next });
+  };
   return (
     <div className="settings-card" data-testid="settings-plugin-appearance">
       <h3>From Orca plugins</h3>

@@ -105,6 +105,7 @@ export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, run
   const [wandBusy, setWandBusy] = useState(false);
   const [wandUndo, setWandUndo] = useState(null);
   const [wandMsg, setWandMsg] = useState(null); // { text, error }
+  useEffect(() => { setWandUndo(null); }, [convId]); // Undo belongs to the chat it was used in (hunt 61)
   const flashWand = (text, error = false) => { setWandMsg({ text, error }); setTimeout(() => setWandMsg((m) => (m && m.text === text ? null : m)), 5000); };
   const setComposerText = (txt) => {
     const el = inputRef && inputRef.current;
@@ -122,6 +123,8 @@ export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, run
     setWandBusy(true);
     try {
       const res = await window.autobot.enhancePrompt({ text, provider });
+      // Typed on, or another chat opened, while it was rewriting: the box holds newer text, which stays (hunt 61).
+      if (String(el.value || '') !== text) { flashWand('Could not improve the prompt', true); return; }
       if (res && res.ok && res.text) {
         setWandUndo(text);
         setComposerText(res.text);
@@ -364,7 +367,7 @@ export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, run
         listing = '\nFiles:\n' + files.slice(0, 30).map((f) => `- ${f.path}`).join('\n');
       }
     } catch (_) {}
-    const folderName = dir.split('/').filter(Boolean).pop() || dir;
+    const folderName = dir.split(/[\\/]/).filter(Boolean).pop() || dir;
     addHere((a) => [...a, {
       name: `📁 ${folderName}`,
       path: dir,
@@ -1112,10 +1115,11 @@ export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, run
         const meta = JSON.parse(akronFileRaw);
         if (meta && meta.path) {
           const addHere = bindAttachments ? bindAttachments() : setAttachments; // the chat the drop started in
-          let content = '';
+          let content = null; let size = 0;
           if (window.autobot?.ideReadFile) {
             const r = await window.autobot.ideReadFile({ path: meta.path }).catch(() => null);
             if (r && r.ok && !r.binary && !r.tooLarge) content = r.content || '';
+            size = (r && r.size) || 0;
           }
           addHere((a) => [...a, {
             id: uid(),
@@ -1124,7 +1128,9 @@ export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, run
             path: meta.path,
             // Bytes, measured in the renderer: Buffer does not exist here (no
             // Node integration), and referencing it made this drop throw.
-            size: new TextEncoder().encode(content).length,
+            size: content == null ? size : new TextEncoder().encode(content).length,
+            // Without isText the send drops the content and tells the model the file is binary (hunt 61).
+            isText: content != null,
             content,
           }]);
           return;

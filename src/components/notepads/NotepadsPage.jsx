@@ -46,7 +46,8 @@ export function NotepadsPage({ cwd = '', setNotice }) {
     let alive = true;
     const t = setTimeout(() => { api.notepadsList(cwd, q).then((r) => { if (alive) setFound((r && r.notepads) || []); }).catch(() => {}); }, 200);
     return () => { alive = false; clearTimeout(t); };
-  }, [api, cwd, query]);
+    // `list`: after a rename, delete or save the results are read again (a deleted notepad stayed in them, hunt 61).
+  }, [api, cwd, query, list]);
 
   const flush = useCallback(async () => {
     if (saveTimer.current) { clearTimeout(saveTimer.current); saveTimer.current = null; }

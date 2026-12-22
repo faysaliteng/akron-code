@@ -243,7 +243,8 @@ export default function App() {
     featRef.current = next;
     setFeatures(next);
     saveJSON('autobot:features', next);
-    try { window.autobot.setFeatures(next); } catch (_) { /* main may be older */ }
+    // Main asks before some switches; after a no it keeps the old values, and so does this window.
+    try { Promise.resolve(window.autobot.setFeatures(next)).then((r) => { if (r && r.declined && featRef.current === next) { const { declined, ...kept } = r; featRef.current = kept; setFeatures(kept); saveJSON('autobot:features', kept); } }).catch(() => {}); } catch (_) { /* main may be older */ }
   }, []);
   const adoptFeaturesFromMain = useCallback((next) => {
     if (!next || typeof next !== 'object') return;
@@ -1161,7 +1162,7 @@ export default function App() {
         id: uid(),
         role: 'user',
         content: text || (atts.length ? '📎 ' + atts.map((a) => a.name).join(', ') : ''),
-        attachments: atts.map((a) => ({ name: a.name, size: a.size, isText: a.isText, content: a.content, isImage: a.isImage, dataUrl: a.dataUrl })), ...(text.includes('@') ? { mentions: mentionsForText(text) } : {}), // mentions: chips with the labels picked in the @ list
+        attachments: atts.map((a) => ({ name: a.name, size: a.size, isText: a.isText, content: a.content, isImage: a.isImage, dataUrl: a.dataUrl, ...(a.error ? { error: a.error } : {}) })), ...(text.includes('@') ? { mentions: mentionsForText(text) } : {}), // mentions: chips with the labels picked in the @ list
         ts: Date.now(),
         createdAt: Date.now(),
       };
@@ -1190,7 +1191,7 @@ export default function App() {
           messages: [...(historyReplaced && Array.isArray(currentMessages) ? currentMessages : c.messages), userMsg],
         } : c)));
       }
-      if (!Array.isArray(attsOverride)) setAttachments([]);
+      if (!Array.isArray(attsOverride)) setAttachments((cur) => cur.filter((a) => !atts.includes(a))); // only what was sent: a file added while the chat was being shortened stays
 
       failRunId = runId;
       startSessionRun(convId, runId, {
@@ -1527,8 +1528,8 @@ export default function App() {
   const chatFolders = useMemo(() => {
     const m = new Map();
     for (const c of sidebarConvs) {
-      const d = c && typeof c.cwd === 'string' ? c.cwd.replace(/\/+$/, '') : '';
-      if (!d || !d.startsWith('/') || isScratchPath(d + '/')) continue; // a CLI's scratch folder is never a project
+      const d = c && typeof c.cwd === 'string' ? c.cwd.replace(/[\\/]+$/, '') : '';
+      if (!/^(?:\/|[A-Za-z]:[\\/]|\\\\)/.test(d) || isScratchPath(d + '/')) continue; // a CLI's scratch folder is never a project
       const e = m.get(d) || { path: d, count: 0, last: 0 };
       e.count += 1; e.last = Math.max(e.last, Number(c.updatedAt || c.createdAt || 0));
       m.set(d, e);
@@ -2208,7 +2209,7 @@ export default function App() {
   // its GUI surface, or documented as GUI-EQ / N-A — never silently "unknown".
   const runSlashCommand = (raw, opts = {}) => runSlashCommandImpl(raw, opts, {
     active, activeCwd, activeId, activeProvider, activeSwarmEnabled, appendAssistant,
-    clearActiveConversation, clearMemory, compactConversation, compliance, convs, customStyles,
+    clearActiveConversation, clearMemory, cloneSessionConfig, compactConversation, compliance, convs, customStyles,
     cwd, exportConv, features, goal, inputRef, lastUsage, learnCurrentSession, liveForActive,
     messages, openReview, openSettingsAt, openTutorial, permissions, reasoningLevel, send,
     setAccount, setActiveId, setActiveSkillPill, setConvs, setError, setFeatures,

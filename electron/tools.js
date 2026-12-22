@@ -847,7 +847,13 @@ const executors = {
     if (gs !== true) return 'Error: ' + gs.reason;
     if (!fs.existsSync(base)) return `Error: path does not exist: ${base}`;
     let res;
-    try { res = expandBraces(pat).map(globToRegExp); } catch { return 'Error: invalid pattern'; }
+    // Hunt 61: `app/[id]/page.tsx` names a real folder in Next.js and SvelteKit projects, but `[id]` was only read as
+    // "one letter, i or d": the file was reported as not there. Brackets are now also tried as plain characters.
+    const literalBrackets = (p) => new RegExp(globToRegExp(p.replace(/\[/g, '\uE000').replace(/\]/g, '\uE001')).source.replace(/\uE000/g, '\\[').replace(/\uE001/g, '\\]'));
+    try {
+      const pats = expandBraces(pat);
+      res = pats.map(globToRegExp).concat(pats.filter((p) => p.includes('[')).map(literalBrackets));
+    } catch { return 'Error: invalid pattern'; }
     // Skip node_modules/.git unless the pattern names them; only descend into
     // other dot-dirs when the pattern targets dot paths.
     const wantsDot = /(^|\/)\./.test(pat);
@@ -929,7 +935,7 @@ const executors = {
       let err = '';
       let child;
       try {
-        child = spawn('rg', args, { cwd: searchCwd, stdio: ['ignore', 'pipe', 'pipe'] });
+        child = spawn('rg', args, { cwd: searchCwd, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
       } catch (_) { resolve(null); return; }
       let killed = '';
       const kill = (why) => { if (killed) return; killed = why; try { child.kill('SIGKILL'); } catch (_) {} };
@@ -1202,6 +1208,8 @@ const executors = {
   async teammate_remember(args = {}) { return require('./teammate-tools').remember(args); },
   async teammate_worker(args = {}) { return require('./teammate-tools').worker(args); },
   // Item 46j: replay a recorded desktop workflow (gated as Computer Use by its computer_ name).
+  // A whole job on the screen by the live computer agent (gated as Computer Use, full control, by its computer_ name).
+  async computer_deepdive_run(args = {}, execCtx = {}) { return require('./deepdive-tool').execute(args, execCtx); },
   async computer_replay_desktop_skill(args = {}, execCtx = {}) { return require('./desktop-skill-tools').execute(args, execCtx); },
 
   // ---- Skills ----
@@ -1694,6 +1702,8 @@ function runCode(lang, code, cwd, timeoutMs) {
       if (stdout) out += stdout;
       if (stderr) out += (out ? '\n[stderr]\n' : '') + stderr;
       if (err && !out) out = 'Error: ' + err.message;
+      // A failed or cut-off run that printed something looked like a success (hunt 61).
+      else if (err) out += err.killed ? `\n[stopped after ${Math.round(t / 1000)}s: timed out or too much output]` : (Number.isInteger(err.code) ? `\n[exit code ${err.code}]` : `\n[${err.message}]`);
       resolve(truncate(out || '(no output)'));
     });
   });
@@ -1738,6 +1748,7 @@ const toolDefinitions = [
   { name: 'memory_delete', description: 'Delete a memory entry by its index.', parameters: { type: 'object', properties: { index: { type: 'number' } }, required: ['index'] } },
   ...require('./teammate-tools').DEFS,
   ...require('./desktop-skill-tools').DEFS,
+  ...require('./deepdive-tool').DEFS,
   { name: 'list_skills', description: 'List available skills.', parameters: { type: 'object', properties: {} } },
   { name: 'list_notebooks', description: 'List available notebooks.', parameters: { type: 'object', properties: {} } },
   { name: 'list_slash_commands', description: 'List available slash commands.', parameters: { type: 'object', properties: {} } },
@@ -2027,6 +2038,7 @@ const executorsByTool = {
   mcp__computer__record: 'computer_record',
   mcp__computer__batch: 'computer_batch',
   mcp__computer__replay_desktop_skill: 'computer_replay_desktop_skill',
+  mcp__computer__deepdive: 'computer_deepdive_run',
   mcp__chrome__list_tabs: 'chrome_list_tabs',
   mcp__chrome__navigate: 'chrome_navigate',
   mcp__chrome__evaluate: 'chrome_evaluate',
@@ -2140,6 +2152,7 @@ const LONG_RUNNING = new Set([
   // Monitor blocks up to an hour, TaskOutput waits on a background task, and a
   // REPL evaluation can take 10 minutes.
   'Workflow', 'Monitor', 'TaskOutput', 'REPL', 'RemoteTrigger',
+  'mcp__computer__deepdive', // works until the job has ended (10 minutes at most)
   'mcp__computer__replay_desktop_skill', // waits while the user types a secret step themselves (item 46j)
 ]);
 function toolTimeoutMs(name, args) {
@@ -2229,13 +2242,14 @@ const MUTATING = new Set([
   'GenerateImage', 'create_image', 'EditImage', 'edit_image', 'GenerateVideo', 'generate_video', 'EditVideo', 'edit_video', 'GenerateDocument', 'generate_document',
   'Artifact', 'KillShell', 'Jira', 'Linear', 'ParadevWorkspaces', 'ParadevTasks', 'POST', 'CreateCustomTool', 'DeleteCustomTool', 'RunCustomTool',
   'mcp__workspace__write_file', 'mcp__workspace__edit_file',
+  'mcp__workspace__bash', // the Bash executor under a second name: it ran in every mode without a prompt (hunt 61)
   'mcp__terminal__run_in_terminal', 'mcp__terminal__open_terminal_tab',
   'teammate_worker', // opens a worker chat that changes code: asked like a write (item 66)
   // Re-hunt 41: these run shell commands or schedule work too, and used to run with no prompt.
   'PowerShell', 'Monitor', 'CronCreate', 'CronDelete', 'RemoteTrigger',
 ]);
 // Tools that run a shell command: the Bash deny rules apply to their command too (re-hunt 41).
-const SHELL_ALIASES = new Set(['PowerShell', 'Monitor']);
+const SHELL_ALIASES = new Set(['PowerShell', 'Monitor', 'mcp__workspace__bash', 'mcp__terminal__run_in_terminal']);
 // Any MCP tool whose name implies a state change is gated too, and every
 // Computer Use tool is gated regardless of whether it mutates: a screenshot
 // reads the user's screen, so read-only is not the same as harmless. The
@@ -2909,6 +2923,9 @@ async function runToolInner(name, args, ctx) {
           const savedPath = mergedArgs.path
             ? resolvePath(mergedArgs.path, ctx.cwd)
             : path.join((process.env.AUTOBOT_HOME || path.join(os.homedir(), '.autobot')), 'media-cache', `ext-screenshot-${Date.now()}.${ext}`);
+          // The same check as Write: `path` could name any file, the credential stores included (hunt 61).
+          const we = sandbox.isWriteAllowed(savedPath);
+          if (we !== true) return { content: 'Error: ' + we.reason, isError: true };
           fs.mkdirSync(path.dirname(savedPath), { recursive: true });
           fs.writeFileSync(savedPath, buf);
           let width = (out && typeof out === 'object' && Number(out.width)) || 0;
@@ -3063,7 +3080,7 @@ async function runToolInner(name, args, ctx) {
         // Dev container / WSL (exec-env.js): files stay local, the shell runs inside.
         const execEnv = execName === 'bash' ? require('./exec-env').active() : null;
         if (execEnv) {
-          const out = await withTimeout(execEnv.runBash(String(finalArgs.command || ''), finalArgs.cwd || ctx.cwd, { timeout: Number(finalArgs.timeout) || 120000, signal: ctx.signal }), toolTimeoutMs(name, finalArgs), name, ctx.signal, ctx._toolAbort);
+          const out = await withTimeout(execEnv.runBash(String(finalArgs.command || ''), finalArgs.cwd || ctx.cwd, { timeout: clampBashTimeout(finalArgs.timeout), signal: ctx.signal }), toolTimeoutMs(name, finalArgs), name, ctx.signal, ctx._toolAbort);
           return { content: String(out == null ? '' : out) };
         }
       } catch (remErr) {

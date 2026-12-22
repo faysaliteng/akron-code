@@ -961,6 +961,17 @@ function stripBenignCliStderr(rawStderr) {
   return kept.join('\n').trim();
 }
 
+// The thinking level picked in the composer, as Claude Code and Codex take it (Hunt 61: both ran at their
+// default whatever was picked). Quick turns keep their own low effort.
+function pickedEffort(provider, allowed) {
+  if (!provider || provider._disableThinking) return '';
+  const rl = String(provider.reasoningLevel || '').toLowerCase();
+  if (allowed.includes(rl)) return rl;
+  return rl === 'max' && allowed.includes('xhigh') ? 'xhigh' : '';
+}
+const CLAUDE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+const CODEX_EFFORTS = ['low', 'medium', 'high', 'xhigh'];
+
 function buildCliInvocation(kind, provider, prompt, systemPrompt, opts = {}) {
   const model = String((provider && provider.model) || '').trim();
   const cwd = opts.cwd || process.cwd();
@@ -970,6 +981,8 @@ function buildCliInvocation(kind, provider, prompt, systemPrompt, opts = {}) {
   if (kind === 'claude') {
     const args = ['-p', prompt, '--output-format', 'stream-json', '--verbose', '--include-partial-messages'];
     if (model && !opts.omitModel) args.push('--model', model);
+    const effort = !isSingleTurn && !opts.fastTurn && !opts.leanTurn && !opts.omitModel ? pickedEffort(provider, CLAUDE_EFFORTS) : '';
+    if (effort) args.push('--effort', effort);
     if (isSingleTurn) args.push('--max-turns', '1');
     // A cap on tool rounds (the team planner). Before 2 Dec 2026 the planner's
     // "8 steps" never reached the CLI, so planning a small notes app could run
@@ -1014,6 +1027,8 @@ function buildCliInvocation(kind, provider, prompt, systemPrompt, opts = {}) {
     const tb = require('./tool-bridge');
     const args = ['exec', '--json', '--skip-git-repo-check', '-C', cwd, ...tb.codexMcpArgs(undefined, undefined, tb.optInGroupsFor(prompt), opts.convId)];
     if (model && !opts.omitModel) args.push('-m', model);
+    const effort = !isSingleTurn && !opts.fastTurn && !opts.leanTurn && !opts.omitModel ? pickedEffort(provider, CODEX_EFFORTS) : '';
+    if (effort) args.push('-c', `model_reasoning_effort=${effort}`);
     const sb = mapPermissionMode('codex', opts.permissions);
     if (sb === 'danger-full-access') args.push('--dangerously-bypass-approvals-and-sandbox');
     else args.push('-s', sb);
@@ -1640,7 +1655,9 @@ function parseNdjsonEvent(ev, state, emitEvt, onDelta, onToolDelta) {
   if (t === 'turn.completed' && ev.usage) {
     const inTok = Number(ev.usage.input_tokens) || 0;
     const outTok = Number(ev.usage.output_tokens) || 0;
-    state.usage = { input_tokens: inTok, output_tokens: outTok, total_tokens: inTok + outTok };
+    // Hunt 61: the cached part (inside input_tokens) is kept apart, or it was priced as new input.
+    const cached = Math.min(inTok, Number(ev.usage.cached_input_tokens) || 0);
+    state.usage = { input_tokens: inTok - cached, output_tokens: outTok, ...(cached ? { cache_read_input_tokens: cached } : {}), total_tokens: inTok + outTok };
     return;
   }
 
@@ -1881,7 +1898,8 @@ function buildCliRuntimeEnv(kind, binBase, provider = {}) {
   return env;
 }
 
-function warmPoolKey(kind, bin, cwd, model, permissions, cred = '') {
+// `level`: a warm process is started with its thinking level, so one started at another level is not reused (Hunt 61).
+function warmPoolKey(kind, bin, cwd, model, permissions, cred = '', level = '') {
   return [
     String(kind || ''),
     String(bin || ''),
@@ -1889,6 +1907,7 @@ function warmPoolKey(kind, bin, cwd, model, permissions, cred = '') {
     String(model || ''),
     String(permissions || 'auto').toLowerCase(),
     String(cred || ''),
+    ...(level && level !== 'auto' ? [String(level)] : []),
   ].join('|');
 }
 
@@ -1938,6 +1957,8 @@ function warmSpecForKind(kind, binToRun, provider, { cwd, permissions, mcpConfig
   if (kind === 'claude') {
     const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages'];
     if (model) args.push('--model', model);
+    const effort = pickedEffort(provider, CLAUDE_EFFORTS);
+    if (effort) args.push('--effort', effort);
     const pm = mapPermissionMode('claude', perm);
     if (pm === 'bypassPermissions') args.push('--permission-mode', 'bypassPermissions', '--allow-dangerously-skip-permissions');
     else if (pm) args.push('--permission-mode', pm);
@@ -2009,7 +2030,7 @@ async function warmCliWorker(provider, opts = {}) {
     ensureGeminiTrustedFolder(cwd);
   }
   const model = String((provider && provider.model) || '').trim();
-  const k = warmPoolKey(kind, resolved.bin, cwd, model, permissions, credTag(provider));
+  const k = warmPoolKey(kind, resolved.bin, cwd, model, permissions, credTag(provider), provider.reasoningLevel);
   const existing = _warmPool.get(k);
   if (existing && existing.child && existing.child.exitCode == null && !existing.child.killed) {
     return existing;
@@ -2159,8 +2180,8 @@ async function warmCliWorker(provider, opts = {}) {
   return task;
 }
 
-function acquireWarmWorker(kind, binToRun, cwd, model, permissions, cred = '') {
-  const k = warmPoolKey(kind, binToRun, cwd, model, permissions, cred);
+function acquireWarmWorker(kind, binToRun, cwd, model, permissions, cred = '', level = '') {
+  const k = warmPoolKey(kind, binToRun, cwd, model, permissions, cred, level);
   const entry = _warmPool.get(k);
   if (!entry) return null;
   _warmPool.delete(k);
@@ -2387,7 +2408,7 @@ async function openCliSessionTurn(convId, o) {
   let pre = '';
   const emptyMcp = o.kind !== 'claude' || o.mcpCfg === writeIsolatedMcpConfigFile({ includeInternalRea: false, prompt: '' });
   if (emptyMcp && o.allowWarm && !resume && !o.variant) {
-    const warm = acquireWarmWorker(o.kind, o.bin, o.cwd, String((o.provider && o.provider.model) || '').trim(), o.permissions, credTag(o.provider));
+    const warm = acquireWarmWorker(o.kind, o.bin, o.cwd, String((o.provider && o.provider.model) || '').trim(), o.permissions, credTag(o.provider), o.provider && o.provider.reasoningLevel);
     if (warm && warm.protocol === spec.protocol) { child = warm.child; pre = warm.preBufferedStdout || ''; }
     else if (warm && warm.child) killChildTree(warm.child);
   }
@@ -2603,7 +2624,7 @@ async function runCliTurn({
     // Hunt 44: a warm Codex process was started with no chat in its bridge address (warmSpecForKind), so
     // its Akron tool calls could not be bound to this chat: a chat's Codex turn starts its own process.
     const warmUnbound = Boolean(conversationId) && (resolved.kind === 'codex' || resolved.kind === 'chatgpt');
-    let warm = sess || warmUnbound ? null : (wantWarm ? acquireWarmWorker(resolved.kind, binToRun, cwd, modelStr, permissions, credTag(provider)) : null);
+    let warm = sess || warmUnbound ? null : (wantWarm ? acquireWarmWorker(resolved.kind, binToRun, cwd, modelStr, permissions, credTag(provider), provider && provider.reasoningLevel) : null);
     let acpSessionId = '';
     if (warm && warm.protocol === 'copilot-acp') {
       acpSessionId = warm.acpSessionId || (warm.acpReadyPromise

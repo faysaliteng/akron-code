@@ -133,7 +133,6 @@ export function ProjectsSidebar({
   const endSelecting = () => { setSelecting(false); setSelected(new Set()); setConfirmBulk(false); };
   // Deleting every chat (or more than ten when that is all of them) asks for the number to be typed.
   const [typedCount, setTypedCount] = useState('');
-  const allSelected = selected.size > 10 && selected.size >= (convs || []).filter(Boolean).length;
   const [undo, setUndo] = useState(null); // { ids, n } for 10 s after a bulk delete
   useEffect(() => {
     if (!undo) return undefined;
@@ -400,6 +399,9 @@ export function ProjectsSidebar({
       return when(b) - when(a);
     });
   }, [shownConvs, projects, pinnedSet, folders, wsMap, view, runningSet, waitingPermissionConvIds, hiddenProjectPaths]);
+  // "All" means the chats this list shows: archived and filtered-out ones were ticked, and deleted, unseen (hunt 61).
+  const listedIds = [...new Set(groups.flatMap((g) => g.convs.map((c) => c.id)))];
+  const allSelected = selected.size > 10 && selected.size >= listedIds.length;
 
   // Item 69: "Show current chat" (sidebar foot) asks for a row: unfold its project, branch card and
   // parent chat, scroll it into view and flash it. detail.found tells the button it was there.
@@ -791,7 +793,7 @@ export function ProjectsSidebar({
       {selecting && (
         <div className="conv-bulk-bar" role="toolbar" aria-label="Selected conversations">
           <span className="conv-bulk-count">{selected.size} selected</span>
-          <button type="button" className="btn-mini" onClick={() => { setConfirmBulk(false); setSelected(new Set((convs || []).map((c) => c && c.id).filter(Boolean))); }}>All</button>
+          <button type="button" className="btn-mini" onClick={() => { setConfirmBulk(false); setSelected(new Set(listedIds)); }}>All</button>
           {confirmBulk && allSelected && !bulkBusy && (
             <input className="conv-bulk-typed" data-testid="conv-bulk-typed" aria-label={`Type ${selected.size} to delete every chat`} placeholder={`Type ${selected.size}`} value={typedCount} onChange={(e) => setTypedCount(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') deleteSelected(); }} autoFocus />
           )}

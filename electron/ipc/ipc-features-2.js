@@ -46,6 +46,21 @@ function modelsProbeHeaders(baseURL, apiKey, { anthropicStyle = false } = {}) {
 }
 
 
+/** The cookies of a Netscape cookies.txt. "#HttpOnly_" before the domain marks an HttpOnly cookie (most sign-ins), not a comment. */
+function parseCookiesTxt(text) {
+  const out = [];
+  for (const raw of String(text || '').split(/\r?\n/)) {
+    const httpOnly = raw.startsWith('#HttpOnly_');
+    const line = httpOnly ? raw.slice('#HttpOnly_'.length) : raw;
+    if (!line || line.startsWith('#')) continue;
+    const f = line.split('\t');
+    if (f.length < 7) continue;
+    const [domain, , cpath, secure, expires, name, value] = f;
+    out.push({ domain, cpath: cpath || '/', secure: secure === 'TRUE', httpOnly, expires, name, value });
+  }
+  return out;
+}
+
 module.exports = function registerFeaturesIpc2(ctx) {
   const {
     runs,
@@ -1000,6 +1015,7 @@ ipcMain.handle('autobot:repoPackUninstall', (_e, id) => pluginsDir.uninstallGitP
   };
   const W = () => require('../teammate-work');
   try { require('../teammate-events').bind((evt) => { try { broadcast(evt); } catch (_) {} }); } catch (_) {}
+  try { W().stopLeftoverWorkers(); } catch (_) {} // workers cut off when the app last closed (hunt 61)
   // The panel and sidebar row read counts and the last line; the chat carries the open items too.
   // Item 66: the next check-in comes from the automation itself (its next run time).
   const nextCheckinAt = (t) => {
@@ -1368,7 +1384,7 @@ ipcMain.handle('autobot:browserOpenExternal', async (e, url, profile) => {
 ipcMain.handle('autobot:browserSaveScreenshot', async (e, suggestedName) => {
   const shot = await browser.screenshot(false);
   if (!shot || !shot.ok) return shot || { ok: false, error: 'Could not capture the page' };
-  const win = BrowserWindow.getFocusedWindow() || windows[0];
+  const win = BrowserWindow.getFocusedWindow() || [...windows][0];
   const res = await dialog.showSaveDialog(win, {
     title: 'Save screenshot',
     defaultPath: path.join(app.getPath('desktop'), (suggestedName || 'screenshot') + '.png'),
@@ -1380,7 +1396,7 @@ ipcMain.handle('autobot:browserSaveScreenshot', async (e, suggestedName) => {
 });
 
 ipcMain.handle('autobot:browserOpenFile', async () => {
-  const win = BrowserWindow.getFocusedWindow() || windows[0];
+  const win = BrowserWindow.getFocusedWindow() || [...windows][0];
   const res = await dialog.showOpenDialog(win, {
     title: 'Open HTML file',
     properties: ['openFile'],
@@ -1393,7 +1409,7 @@ ipcMain.handle('autobot:browserOpenFile', async () => {
 
 // Netscape cookies.txt → Chromium cookie store for the browser partition.
 ipcMain.handle('autobot:browserImportCookies', async (e, partition) => {
-  const win = BrowserWindow.getFocusedWindow() || windows[0];
+  const win = BrowserWindow.getFocusedWindow() || [...windows][0];
   const res = await dialog.showOpenDialog(win, {
     title: 'Import cookies (Netscape cookies.txt)',
     properties: ['openFile'],
@@ -1404,19 +1420,15 @@ ipcMain.handle('autobot:browserImportCookies', async (e, partition) => {
   try { text = fs.readFileSync(res.filePaths[0], 'utf8'); } catch (err) { return { ok: false, error: String(err && err.message || err) }; }
   const ses = session.fromPartition(partition || 'persist:autobot');
   let added = 0, failed = 0;
-  for (const line of text.split(/\r?\n/)) {
-    if (!line || line.startsWith('#')) continue;
-    const f = line.split('\t');
-    if (f.length < 7) continue;
-    const [domain, flag, cpath, secure, expires, name, value] = f;
-    const url = (secure === 'TRUE' ? 'https://' : 'http://') + String(domain).replace(/^\./, '') + (cpath || '/');
+  for (const { domain, cpath, secure, httpOnly, expires, name, value } of parseCookiesTxt(text)) {
+    const url = (secure ? 'https://' : 'http://') + domain.replace(/^\./, '') + cpath;
     try {
       await ses.cookies.set({
         url, name, value,
         domain: domain.startsWith('.') ? domain : undefined,
-        path: cpath || '/',
-        secure: secure === 'TRUE',
-        httpOnly: String(flag).toUpperCase().includes('HTTPONLY'),
+        path: cpath,
+        secure,
+        httpOnly,
         expirationDate: Number(expires) > 0 ? Number(expires) : undefined,
       });
       added += 1;
@@ -2049,7 +2061,7 @@ async function probeProviderModelsEndpoint(baseURL, apiKey, timeoutMs = 8000) {
   const rawArr = Array.isArray(data && data.data) ? data.data : (Array.isArray(data && data.models) ? data.models : []);
   const inferTier = (mid) => {
     const s = String(mid || '').toLowerCase();
-    if (/(haiku|flash|mini|nano|8b|7b|air|instant|lite)/.test(s)) return 'small';
+    if (/(haiku|flash|(?<!ge)mini|nano|8b|7b|air|instant|lite)/.test(s)) return 'small'; // not every "gemini" is a "mini"
     if (/(opus|reasoner|thinking|kimi-k2\.5|r1\b|o[134]\b|pro|ultra|480b|glm-5|gpt-5|grok-4|large)/.test(s)) return 'critical';
     return 'heavy';
   };
@@ -2231,4 +2243,5 @@ return { broadcastEnvChanged };
 // Pure helpers, exported for tests (hunt 42).
 module.exports.modelsProbeHeaders = modelsProbeHeaders;
 module.exports.localFileUrl = localFileUrl;
+module.exports.parseCookiesTxt = parseCookiesTxt;
 module.exports.imageMime = imageMime;

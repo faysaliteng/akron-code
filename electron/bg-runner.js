@@ -64,7 +64,9 @@ clean() {
   c=$(printf '%s' "$1" | tr -c 'A-Za-z0-9._-' '-' | cut -c1-48)
   if [ "$c" = "$1" ]; then printf '%s' "$c"; else printf '%s-%s' "$(printf '%s' "$c" | cut -c1-40)" "$(printf '%s' "$1" | cksum | cut -d' ' -f1)"; fi
 }
-started_at() { ps -o lstart= -p "$1" 2>/dev/null | sed 's/^ *//;s/ *$//'; }
+# LC_ALL and TZ fixed (hunt 61): ps prints the date in the caller's language and time zone, so a server started from
+# a shell with another LANG than the app's counted as "another process": it was forgotten and never stopped.
+started_at() { LC_ALL=C TZ=UTC0 ps -o lstart= -p "$1" 2>/dev/null | sed 's/^ *//;s/ *$//'; }
 # alive <pid> [<start time>]: the process exists and, when the record has a start time, it is the same one.
 alive() {
   [ -n "$1" ] && kill -0 "$1" 2>/dev/null || return 1
@@ -179,7 +181,7 @@ function ensureHelper() {
 /** The start time `ps` reports for a pid ('' when it is gone). */
 function startedAt(pid) {
   try {
-    return String(execFileSync('ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8', timeout: 3000, stdio: ['ignore', 'pipe', 'ignore'] })).trim();
+    return String(execFileSync('ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8', timeout: 3000, stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, LC_ALL: 'C', TZ: 'UTC0' } })).trim(); // the same fixed form as started_at above
   } catch (_) {
     return '';
   }

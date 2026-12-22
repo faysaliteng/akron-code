@@ -531,6 +531,8 @@ async function windowCapture(match, opts = {}) {
 }
 
 async function recordCapture(opts = {}, deps = {}) {
+  // It uses the Mac's own recorder. Elsewhere the call failed with "grant Screen Recording", a switch that does not exist there (hunt 61).
+  if ((deps.platform || process.platform) !== 'darwin') return { ok: false, error: 'Screen recording works only on macOS for now. Take screenshots instead.' };
   // Without the grant, screencapture -v records the bare desktop and exits 0,
   // so the recording would "succeed" with nothing of the task in it.
   const screen = screenRecordingStatus(deps);

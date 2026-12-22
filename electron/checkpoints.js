@@ -355,10 +355,12 @@ function restore(conv, id) {
   // left alone and reported, never overwritten. Judged on the NEWEST record of each path (the agent's last write).
   const changedSince = new Set();
   const newestSeen = new Set();
+  const newestPost = new Map(); // path -> folder of the checkpoint whose post state is compared
   for (let i = all.length - 1; i >= targetIdx; i--) {
     for (const f of all[i].files || []) {
       if (!f || !f.path || newestSeen.has(f.path)) continue;
       newestSeen.add(f.path);
+      if (f.post) newestPost.set(f.path, all[i].dir);
       if (f.post && !matchesPost(f.post, f.path)) changedSince.add(f.path);
     }
   }
@@ -393,6 +395,18 @@ function restore(conv, id) {
         errors.push(`${f.path}: ${e.message}`);
       }
     }
+  }
+  // Hunt 61: what rewind itself wrote is not a user edit. Without this, rewinding one more turn back skipped every
+  // file the first rewind had restored as 'changed since'.
+  const rewritten = new Map();
+  for (const p of restoredSet) if (newestPost.has(p)) rewritten.set(newestPost.get(p), [...(rewritten.get(newestPost.get(p)) || []), p]);
+  for (const [dir, paths] of rewritten) {
+    try {
+      const metaFile = path.join(dir, 'meta.json');
+      const meta = JSON.parse(fs.readFileSync(metaFile, 'utf8'));
+      for (const f of meta.files || []) if (f && paths.includes(f.path)) f.post = { sha256: sha256File(f.path) };
+      writeMetaAtomic(metaFile, meta);
+    } catch (_) {}
   }
   return { restored: [...restoredSet], removed: [...removedSet], skipped: [...skippedSet], skippedReasons, errors };
 }

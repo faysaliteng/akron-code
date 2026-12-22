@@ -118,6 +118,10 @@ export function OrchPaidProvidersPanel({ orchestrator, saveOrch, onProvidersLoad
     setDraftBase(selected.baseURL || '');
   }, [creatingCustom, selected?.id, selected?.name, selected?.baseURL]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Hunt 61: the id a new custom provider got from "Fetch Live /models", so Save keeps using it.
+  const fetchedCustomRef = useRef('');
+  useEffect(() => { fetchedCustomRef.current = ''; }, [creatingCustom, draftName]);
+  const newCustomId = () => fetchedCustomRef.current || uniqueCustomProviderId(draftName, providers.map((p) => p && p.id));
   // The selection as it is now (read after an await: the user may have picked another provider).
   const selNowRef = useRef({ selectedId, creatingCustom });
   selNowRef.current = { selectedId, creatingCustom };
@@ -130,18 +134,20 @@ export function OrchPaidProvidersPanel({ orchestrator, saveOrch, onProvidersLoad
     try {
       // A new custom provider never takes a built-in provider's id (it replaced that preset's address and key).
       const id = creatingCustom
-        ? uniqueCustomProviderId(draftName, providers.map((p) => p && p.id))
+        ? newCustomId()
         : (selected && selected.id);
       if (!id) {
         setErrMsg('Select or name a provider first.');
         return;
       }
+      const fetchedModels = (creatingCustom && fetchedCustomRef.current && (providers.find((p) => p && p.id === id) || {}).models) || [];
       const modelsList = creatingCustom
-        ? (newModelId.trim() ? [{ id: newModelId.trim(), label: newModelId.trim(), tier: newModelTier }] : [])
+        ? [...(newModelId.trim() ? [{ id: newModelId.trim(), label: newModelId.trim(), tier: newModelTier }] : []), ...fetchedModels.filter((m) => m && m.id !== newModelId.trim())]
         : ((selected && selected.models) || []);
       const res = await window.autobot.orchPaidProviderSave({
         id,
         ...(creatingCustom ? { custom: true } : {}),
+        ...(creatingCustom && fetchedCustomRef.current ? { custom: false } : {}), // a fetched one is saved already: update it
         name: draftName.trim() || (selected && selected.name) || id,
         baseURL: draftBase.trim(),
         apiKey: draftKey.trim(),
@@ -241,7 +247,7 @@ export function OrchPaidProvidersPanel({ orchestrator, saveOrch, onProvidersLoad
     setStatusMsg('');
     try {
       const id = creatingCustom
-        ? ((draftName || 'custom').toLowerCase().replace(/[^a-z0-9_-]+/g, '-') || 'custom')
+        ? newCustomId() // never a built-in provider's id: "DeepSeek" here replaced that preset's address
         : selected.id;
       const res = await window.autobot.orchPaidProviderFetchModels({
         id,
@@ -257,6 +263,7 @@ export function OrchPaidProvidersPanel({ orchestrator, saveOrch, onProvidersLoad
         setProviders(res.providers);
         if (onProvidersLoaded) onProvidersLoaded(res.providers);
       }
+      if (creatingCustom) fetchedCustomRef.current = id;
       setStatusMsg(`Fetched ${res.fetchedCount || (res.models && res.models.length) || 0} live models from endpoint.`);
     } catch (e) {
       setErrMsg(String((e && e.message) || e));

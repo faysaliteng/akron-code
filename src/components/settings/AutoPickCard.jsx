@@ -42,8 +42,9 @@ export function AutoPickCard({ orchestrator, saveOrch, onApplied, setNotice }) {
   };
   const saveRules = async (reset = false) => {
     if (!api().pickerRules) return;
-    const r = await api().pickerRules(reset ? 'reset' : 'set', reset ? {} : { text: rules ? rules.text : '' }).catch(() => null);
+    const r = await api().pickerRules(reset ? 'reset' : 'set', reset ? {} : { text: rules ? rules.text : '' }).catch((e) => ({ ok: false, error: (e && e.message) || String(e) }));
     if (r && r.ok) { setRules(r); setRulesSaved(reset ? 'Restored the default instructions.' : 'Saved. The next Test & pick uses them.'); }
+    else setRulesSaved(r && r.error ? tf('Not saved: {error}', { error: r.error }) : 'Not saved.'); // hunt 61: a failed save showed nothing
   };
 
   useEffect(() => {

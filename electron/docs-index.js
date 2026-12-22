@@ -617,7 +617,7 @@ const STOP = new Set(['the', 'and', 'for', 'with', 'from', 'that', 'this', 'what
 
 function queryTerms(q) {
   const out = [];
-  for (const t of String(q || '').toLowerCase().match(/[a-z0-9_]{2,}/g) || []) {
+  for (const t of String(q || '').toLowerCase().match(/[\p{L}\p{M}\p{N}_]{2,}/gu) || []) {
     if (STOP.has(t) || out.includes(t)) continue;
     out.push(t);
     if (out.length >= 16) break;
@@ -635,7 +635,9 @@ function search(name, query, { k = 6 } = {}) {
   if (terms.length) {
     const match = terms.map((t) => `"${t}"`).join(' OR ');
     rows = d.prepare('SELECT rowid AS id, url, title, heading, body, bm25(chunks, 0, 0, 3.0, 2.0, 1.0) AS rank FROM chunks WHERE chunks MATCH ? AND source = ? ORDER BY rank LIMIT 40').all(match, src.name);
-  } else {
+  }
+  // Nothing to search for, or a question in another script than the docs: the first pages, not nothing.
+  if (!terms.length || (!rows.length && !terms.some((t) => /[a-z0-9]/.test(t)))) {
     rows = d.prepare('SELECT rowid AS id, url, title, heading, body, 0 AS rank FROM chunks WHERE source = ? ORDER BY rowid LIMIT ?').all(src.name, k);
   }
   if (!rows.length) return { ok: true, source: src, hits: [] };

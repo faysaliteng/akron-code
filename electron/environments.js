@@ -14,6 +14,7 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { URL } = require('url');
+const { StringDecoder } = require('string_decoder');
 const secretstore = require('./secretstore');
 const sshHosts = require('./ssh-hosts');
 const { detectLanguage } = require('./ide/fs-watcher');
@@ -543,8 +544,11 @@ function execOnConn(conn, command, timeoutMs, signal = null) {
       // Stopped (or timed out) before the channel opened: kill what just started.
       if (finished) { killStream(stream); return; }
       streamRef = stream;
-      stream.on('data', (d) => { if (stdout.length < 4 * 1024 * 1024) stdout += d.toString('utf8'); });
-      stream.stderr.on('data', (d) => { if (stderr.length < 1024 * 1024) stderr += d.toString('utf8'); });
+      // A character may arrive in two packets: decode across them, not packet by packet.
+      const outText = new StringDecoder('utf8');
+      const errText = new StringDecoder('utf8');
+      stream.on('data', (d) => { if (stdout.length < 4 * 1024 * 1024) stdout += outText.write(d); });
+      stream.stderr.on('data', (d) => { if (stderr.length < 1024 * 1024) stderr += errText.write(d); });
       stream.on('close', (code, sig) => {
         if (finished) return;
         // No exit code means the command was killed by a signal or the connection
@@ -1277,18 +1281,35 @@ async function dispatchIde(group, op, payload = {}) {
     if (group === 'git') return sshGitOp(prof, op, effective);
     if (group === 'search') {
       const py = `
-import os, sys, json, re, base64
+import os, sys, json, re, base64, fnmatch
 arg = json.loads(base64.b64decode(sys.argv[1]).decode('utf-8'))
 root = os.path.abspath(os.path.expanduser(arg.get('cwd') or '~'))
 q = arg.get('query') or ''
 flags = 0 if arg.get('caseSensitive') else re.I
-rx = re.compile(q if arg.get('isRegex') else re.escape(q), flags)
+try:
+    rx = re.compile(q if arg.get('isRegex') else re.escape(q), flags)
+except re.error as e:
+    print(json.dumps({'ok': False, 'error': 'bad regular expression: ' + str(e), 'matches': []}))
+    sys.exit(0)
+def globs(g):
+    m = re.search(r'\\{([^{}]*)\\}', g)
+    if not m: return [g]
+    return [x for part in m.group(1).split(',') for x in globs(g[:m.start()] + part + g[m.end():])]
+pats = [g[3:] if g.startswith('**/') else g for g in globs(arg.get('glob') or '') if g]
+def wanted(fp):
+    rel = os.path.relpath(fp, root).replace(os.sep, '/')
+    return not pats or any(fnmatch.fnmatch(rel if '/' in g else os.path.basename(fp), g) for g in pats)
+one = os.path.isfile(root)
+walk = [(os.path.dirname(root), [], [os.path.basename(root)])] if one else os.walk(root)
+if one:
+    root = os.path.dirname(root)
 matches = []
 IGNORE = {'.git','node_modules','dist','release','build'}
-for dp, dn, fn in os.walk(root):
+for dp, dn, fn in walk:
     dn[:] = [d for d in dn if d not in IGNORE]
     for f in fn:
         fp = os.path.join(dp, f)
+        if not wanted(fp): continue
         try:
             raw = open(fp, 'rb').read(1024*1024)
             if b'\\x00' in raw[:4096]: continue
@@ -1317,6 +1338,13 @@ function editBlockReason(r) {
 }
 
 // `signal` (hunt 44): Stop or the tool deadline aborts the remote request / kills the SSH command.
+/** The Bash tool's timeout is in milliseconds, but models often send seconds: under 1000 is read as seconds, as in the local Bash. */
+function remoteTimeoutMs(t) {
+  const n = Number(t);
+  if (!Number.isFinite(n) || n <= 0) return 120000;
+  return Math.min(Math.max(Math.round(n < 1000 ? n * 1000 : n), 1000), 600000);
+}
+
 async function runActiveTool(name, args = {}, { signal = null } = {}) {
   if (signal && signal.aborted) throw new Error('aborted');
   const act = getActive();
@@ -1334,7 +1362,7 @@ async function runActiveTool(name, args = {}, { signal = null } = {}) {
     if (!prof) return 'Error: SSH profile not found.';
     const cwd = args.cwd || act.cwd || prof.remoteCwd || '~';
     if (name === 'bash') {
-      const r = await execSsh(prof, `${remoteCd(cwd)} && { ${args.command}\n}`, { timeoutMs: args.timeout || 120000, signal });
+      const r = await execSsh(prof, `${remoteCd(cwd)} && { ${args.command}\n}`, { timeoutMs: remoteTimeoutMs(args.timeout), signal });
       if (r && r.aborted) throw new Error('aborted');
       const out = (r.stdout + (r.stderr ? '\n' + r.stderr : '')).trim();
       // The exit code is part of the answer: "tests failed" was only visible when
@@ -1346,8 +1374,10 @@ async function runActiveTool(name, args = {}, { signal = null } = {}) {
       const target = path.posix.isAbsolute(p) || p.startsWith('~') ? p : path.posix.join(cwd, p);
       const r = await sshFsOp(prof, 'readFile', { path: target });
       if (!r.ok) return 'Error: ' + r.error;
-      const lines = String(r.content || '').split('\n');
-      return lines.map((l, i) => `${i + 1}\t${l}`).join('\n');
+      // Not an empty file: said so, or the model takes it for one and writes over it.
+      if (r.tooLarge) return `Error: ${r.path} is ${r.size} bytes, too large to read whole; read a part with bash (sed -n '1,200p').`;
+      if (r.binary) return `Error: ${r.path} is a binary file (${r.size} bytes).`;
+      return require('./tools/fs-helpers').formatNumbered(r.content, r.path, args.offset, args.limit, '(empty file)');
     }
     if (name === 'write_file') {
       const p = args.path || args.file_path || '';
@@ -1365,16 +1395,24 @@ async function runActiveTool(name, args = {}, { signal = null } = {}) {
       if (!String(args.old_string || '')) return 'Error: old_string must not be empty';
       const raw = String(cur.content || '');
       if (!raw.includes(String(args.old_string || ''))) return 'Error: old_string not found in remote file';
-      const next = args.replace_all
-        ? raw.split(String(args.old_string)).join(String(args.new_string || ''))
-        : raw.replace(String(args.old_string), String(args.new_string || ''));
+      const hits = raw.split(String(args.old_string)).length - 1;
+      if (hits > 1 && !args.replace_all) return `Error: old_string occurs ${hits} times in the remote file; include more of the surrounding lines, or set replace_all (nothing was changed)`;
+      const next = raw.split(String(args.old_string)).join(String(args.new_string || '')); // never String.replace: "$&" or "$$" in the new text is text
       const w = await sshFsOp(prof, 'writeFile', { path: target, content: next });
       return w.ok ? `Edited ${w.path} (SSH)` : 'Error: ' + w.error;
     }
     if (name === 'grep') {
-      const r = await dispatchIde('search', 'search', { cwd, query: args.pattern });
+      // The pattern is a regular expression, as in the local Grep; `path` may be a folder or one file.
+      const p = String(args.path || args.file_path || '');
+      const where = !p ? cwd : (path.posix.isAbsolute(p) || p.startsWith('~') ? p : path.posix.join(cwd, p));
+      const r = await dispatchIde('search', 'search', { cwd: where, query: args.pattern, isRegex: true, caseSensitive: !(args['-i'] || args.case_insensitive || args.ignoreCase), glob: args.glob ? String(args.glob) : '' });
       if (!r.ok) return 'Error: ' + r.error;
-      return (r.matches || []).map((m) => `${m.relPath}:${m.line}:${m.text}`).join('\n') || '(no matches)';
+      const found = r.matches || [];
+      const files = [...new Set(found.map((m) => m.relPath))];
+      let lines = found.map((m) => `${m.relPath}:${m.line}:${m.text}`);
+      if (args.output_mode === 'files_with_matches') lines = files;
+      else if (args.output_mode === 'count') lines = files.map((f) => `${f}:${found.filter((m) => m.relPath === f).length}`);
+      return lines.join('\n') + (r.truncated ? `\n…[only the first ${found.length} matches: narrow the pattern, path or glob]` : '') || '(no matches)';
     }
     if (name === 'multi_edit') {
       const p = args.path || args.file_path || '';
@@ -1388,7 +1426,9 @@ async function runActiveTool(name, args = {}, { signal = null } = {}) {
         const from = String((ed && ed.old_string) || '');
         if (!from) return `Error: edit ${i + 1}: old_string must not be empty (no changes written)`;
         if (!next.includes(from)) return `Error: edit ${i + 1}: old_string not found in remote file (no changes written)`;
-        next = ed.replace_all ? next.split(from).join(String(ed.new_string || '')) : next.replace(from, String(ed.new_string || ''));
+        const hits = next.split(from).length - 1;
+        if (hits > 1 && !ed.replace_all) return `Error: edit ${i + 1}: old_string occurs ${hits} times in the remote file; include more of the surrounding lines, or set replace_all (no changes written)`;
+        next = next.split(from).join(String(ed.new_string || ''));
       }
       const w = await sshFsOp(prof, 'writeFile', { path: target, content: next });
       return w.ok ? `Edited ${w.path} (SSH, ${(args.edits || []).length} edits)` : 'Error: ' + w.error;
@@ -1476,6 +1516,7 @@ function getHostServerToken() {
 }
 
 module.exports = {
+  _remoteTimeoutMs: remoteTimeoutMs,
   getState,
   getActive,
   setActive,

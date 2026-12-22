@@ -17,9 +17,30 @@ function EntryIcon({ node, isOpen }) {
   return <AkronFileIcon name={node.name} isDir={!!node.isDir} isOpen={isOpen} />;
 }
 
+/** relPath in the workspace -> git status. git names files from the repository's root, so in a workspace that is
+ *  a folder of the repository no file had its badge, or a file of the same name elsewhere gave it one (hunt 61). */
+export function treeStatusMap(cwd, gitStatus) {
+  const m = new Map();
+  if (!gitStatus) return m;
+  const norm = (p) => { const s = String(p || '').replace(/\\/g, '/').replace(/\/+$/, ''); return /^[a-z]:/i.test(s) ? s.toLowerCase() : s; };
+  const slash = (p) => String(p || '').replace(/\\/g, '/');
+  const base = norm(cwd);
+  const root = norm(gitStatus.root);
+  const sub = base && root && base !== root && base.startsWith(root + '/') ? slash(cwd).replace(/\/+$/, '').slice(root.length + 1) + '/' : '';
+  const put = (f, status) => {
+    const rel = slash(f.relPath);
+    if (!sub) m.set(rel, status);
+    else if (rel.startsWith(sub)) m.set(rel.slice(sub.length), status);
+  };
+  for (const f of gitStatus.untracked || []) put(f, 'U');
+  for (const f of gitStatus.staged || []) put(f, f.status || 'M');
+  for (const f of gitStatus.unstaged || []) put(f, f.status || 'M');
+  return m;
+}
+
 function badgeForRel(relPath, statusMap) {
   if (!relPath || !statusMap) return null;
-  return statusMap.get(relPath) || null;
+  return statusMap.get(String(relPath).replace(/\\/g, '/')) || null;
 }
 
 function TreeNode({
@@ -128,14 +149,7 @@ export function FileTree({
   useDismiss(!!ctxMenu, [ctxMenuRef], () => setCtxMenu(null));
   const [modalPrompt, setModalPrompt] = useState(null); // { kind: 'newFile'|'newFolder'|'rename', targetPath, parentDir, value }
 
-  const statusMap = useMemo(() => {
-    const m = new Map();
-    if (!gitStatus) return m;
-    for (const f of gitStatus.untracked || []) m.set(f.relPath, 'U');
-    for (const f of gitStatus.staged || []) m.set(f.relPath, f.status || 'M');
-    for (const f of gitStatus.unstaged || []) m.set(f.relPath, f.status || 'M');
-    return m;
-  }, [gitStatus]);
+  const statusMap = useMemo(() => treeStatusMap(cwd, gitStatus), [cwd, gitStatus]);
 
   const toggleDir = (p) => setExpanded((prev) => ({ ...prev, [p]: !prev[p] }));
 
@@ -288,7 +302,7 @@ export function FileTree({
             <>
               <div className="ide-ctx-sep" />
               <button type="button" onClick={() => { const n = ctxMenu.node; setCtxMenu(null); setModalPrompt({ kind: 'rename', targetPath: n.path, value: n.name }); }}>Rename…</button>
-              <button type="button" onClick={async () => { const p = ctxMenu.node.path; setCtxMenu(null); await window.autobot.ideDuplicateEntry({ path: p }); onRefresh && onRefresh(); }}>Duplicate</button>
+              <button type="button" onClick={async () => { const p = ctxMenu.node.path; setCtxMenu(null); const r = await window.autobot.ideDuplicateEntry({ path: p }); if (r && r.ok === false && onNotify) onNotify('❌ ' + (r.error || 'Create failed')); onRefresh && onRefresh(); }}>Duplicate</button>
               <button type="button" className="danger" onClick={async () => { const p = ctxMenu.node.path; const nm = ctxMenu.node.name; setCtxMenu(null); if (!window.confirm(`Move ${nm} to the Trash?`)) return; const r = await window.autobot.ideDeleteEntry({ path: p }); if (r && r.ok !== false) { onEntryDeleted && onEntryDeleted(p); onRefresh && onRefresh(); } }}>Delete</button>
               <div className="ide-ctx-sep" />
               <button type="button" onClick={() => { navigator.clipboard?.writeText(ctxMenu.node.path).catch(() => {}); setCtxMenu(null); }}>Copy Path</button>

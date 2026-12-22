@@ -99,13 +99,16 @@ function quickSyntaxDiagnostic(fp) {
       return '';
     }
     if (ext === '.py') {
-      execFileSync('python3', ['-c', 'import ast,sys; ast.parse(open(sys.argv[1],"rb").read(), sys.argv[1])', fp], { timeout: 2000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+      execFileSync('python3', ['-c', 'import ast,sys; ast.parse(open(sys.argv[1],"rb").read(), sys.argv[1])', fp], { timeout: 2000, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
       return '';
     }
     return '';
   } catch (e) {
     if (e && (e.code === 'ENOENT' || e.code === 'ETIMEDOUT')) return '';
     const rawErr = String((e && (e.stderr || e.message)) || e || '').trim();
+    // Hunt 61: a computer without Python still has a `python3` that starts and fails (the Microsoft Store stub on
+    // Windows, Apple's developer-tools shim on a Mac). Its message is not a syntax error in the file.
+    if (/\.py$/i.test(fp) && !/\b(?:SyntaxError|IndentationError|TabError|ValueError)\b/.test(rawErr)) return '';
     const lines = rawErr.split('\n').filter((l) => !/^Node\.js v\d+/i.test(l.trim())).join('\n').trim();
     const errText = (lines || rawErr).slice(0, 400);
     if (!errText) return '';

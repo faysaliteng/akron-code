@@ -3,6 +3,7 @@ import { Icon } from '../Icon.jsx';
 import '../../styles/desktop-recorder.css';
 import { isComposingEvent } from '../../utils/imeGuard.js';
 import { tr } from '../../utils/r1-i18n.js';
+import { NumberDraftInput } from '../settings/EditorBehaviourCard.jsx';
 
 // Plan item 46j: Record & Replay on the desktop. Show a workflow in any Mac app once
 // (a shortcut at each step), review it, save it as a skill, and replay it.
@@ -64,7 +65,7 @@ function StepEditor({ step, index, total, words, onChange, onDelete, onMove }) {
             <select className="cust-input dskr-param" value={step.direction || 'down'} onChange={(e) => set({ direction: e.target.value })} aria-label={`Scroll direction for step ${index + 1}`}>
               {['down', 'up', 'left', 'right'].map((d) => <option key={d} value={d}>{d}</option>)}
             </select>
-            <input className="cust-input dskr-num-input" type="number" min={1} max={30} value={step.amount || 3} onChange={(e) => set({ amount: Number(e.target.value) || 3 })} aria-label={`Scroll amount for step ${index + 1}`} />
+            <NumberDraftInput className="cust-input dskr-num-input" min={1} max={30} integer value={step.amount || 3} onCommit={(n) => set({ amount: n })} aria-label={`Scroll amount for step ${index + 1}`} />
           </div>
         )}
       </div>

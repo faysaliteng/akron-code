@@ -291,11 +291,14 @@ class MCPClient {
     // Headers the user configured (cfg.headers, apiKey). These alone may be written to a CLI's MCP config.
     const headers = { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...(cfg.headers || {}) };
     // Optional per-connector API key pasted in settings.
-    if (!headers.authorization && cfg.apiKey) headers.authorization = 'Bearer ' + cfg.apiKey;
+    // Header names ignore case: a configured `Authorization` next to a second `authorization` was sent as one header
+    // with both values, which every server refuses (hunt 61).
+    const hasAuth = Object.keys(headers).some((k) => k.toLowerCase() === 'authorization' && headers[k]);
+    if (!hasAuth && cfg.apiKey) headers.authorization = 'Bearer ' + cfg.apiKey;
     const staticHeaders = { ...headers };
     // An OAuth bearer comes from authProvider on every request (it caches and refreshes), and is never kept
     // in rawConfig: that map is written to disk for CLI turns, and a live token must not land there.
-    const useProvider = !headers.authorization && typeof this.authProvider === 'function';
+    const useProvider = !hasAuth && !headers.authorization && typeof this.authProvider === 'function';
     const provider = this.authProvider;
     const entry = {
       type: 'http', url, headers, nextId: 1, tools: [], fullTools: [], prompts: [], name: cfg.name || url,
@@ -424,6 +427,7 @@ class MCPClient {
         cwd: cwd || undefined,
         env: childEnv,
         stdio: ['pipe', 'pipe', 'pipe'],
+        windowsHide: true, // or every server keeps a console window open on Windows (hunt 61)
         windowsVerbatimArguments: !!sp.verbatim,
       });
       if (proc && proc.stdin) proc.stdin.on('error', () => {}); // EPIPE if the server dies mid-write
@@ -720,6 +724,8 @@ class MCPClient {
     const result = await this._request(serverId, 'tools/call', { name, arguments: args || {} }, timeoutMs, opts && opts.signal);
     const content = Array.isArray(result && result.content) ? result.content : [];
     let firstImageDataUrl = null;
+    // A tool may answer with structuredContent alone; the model got an empty result then (hunt 61).
+    if (!content.length && result && result.structuredContent != null) content.push({ type: 'text', text: JSON.stringify(result.structuredContent) });
     const text = content
       .map((c) => {
         if (c == null) return '';

@@ -9,11 +9,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 const ue = require('../electron/usage-estimator');
 
-test('cache reads cost a tenth of the input rate, cache writes 1.25x, fresh input and output their list prices', () => {
+test('cache reads cost a tenth of the input rate (a twentieth on Opus 5.5 and 5.6), cache writes 1.25x, fresh input and output their list prices', () => {
   const p = ue.priceFor('claude-opus-5-5');
   const full = ue.estimateCostUsd('claude-opus-5-5', { prompt_tokens: 145700, completion_tokens: 523 });
   const honest = ue.estimateCostUsd('claude-opus-5-5', { prompt_tokens: 145700, completion_tokens: 523, cache_read_input_tokens: 120000, cache_creation_input_tokens: 5000 });
-  const want = ((145700 - 125000 + 120000 * 0.1 + 5000 * 1.25) / 1e6) * p.in + (523 / 1e6) * p.out;
+  const want = ((145700 - 125000 + 120000 * 0.05 + 5000 * 1.25) / 1e6) * p.in + (523 / 1e6) * p.out;
   assert.ok(Math.abs(honest - want) < 1e-9);
   assert.ok(honest < full / 3, `${honest} vs ${full}`);
 });
@@ -22,7 +22,7 @@ test('the renderer prices the same way and the panel shows a labelled cost line'
   const read = (p) => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
   const helpers = read('src/utils/appHelpers.jsx');
   assert.match(helpers, /export const estimateCost = \(model, prompt, completion, cacheRead = 0, cacheWrite = 0\) =>/);
-  assert.match(helpers, /\(fresh \+ cr \* 0\.1 \+ cw \* 1\.25\) \/ 1e6\) \* p\.in/);
+  assert.match(helpers, /\(fresh \+ cr \* cacheReadFactor\(model\) \+ cw \* 1\.25\) \/ 1e6\) \* p\.in/);
   const llm = require('./helpers/split-src').readSplit('electron/llm.js');
   assert.match(llm, /usageTotals\.cache_read_tokens = \(usageTotals\.cache_read_tokens \|\| 0\) \+ pcr;/);
   assert.match(llm, /row\.cacheRead = \(row\.cacheRead \|\| 0\) \+ \(Number\(normU\.cache_read_input_tokens\) \|\| 0\);/);

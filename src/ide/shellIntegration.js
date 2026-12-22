@@ -143,9 +143,10 @@ export function createCommandTracker(options = {}) {
 export function formatDuration(ms) {
   const n = Number(ms) || 0;
   if (n < 1000) return `${Math.max(0, Math.round(n))}ms`;
-  if (n < 60000) return `${(n / 1000).toFixed(n < 10000 ? 1 : 0)}s`;
-  const m = Math.floor(n / 60000);
-  const s = Math.round((n % 60000) / 1000);
+  if (n < 59500) return `${(n / 1000).toFixed(n < 10000 ? 1 : 0)}s`;
+  const total = Math.round(n / 1000); // rounded first: 119.6 s was "1m 60s" (hunt 61)
+  const m = Math.floor(total / 60);
+  const s = total % 60;
   return `${m}m${s ? ` ${s}s` : ''}`;
 }
 

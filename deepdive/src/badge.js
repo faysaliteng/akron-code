@@ -1,18 +1,22 @@
 'use strict';
 /**
  * What the user sees while Claude works through Deepdive: a small sign at the top of the screen and a pointer that makes
- * waves where Deepdive clicks (the helper's `--badge` process). Clicks go through both, and they are left out of the pictures. Without a helper there is no sign, and the job goes on.
+ * waves where Deepdive clicks (the helper's `--badge` process, on macOS and Windows). Clicks go through both, and they are left out of the pictures. Without a helper there is no sign, and the job goes on.
  */
 const { spawn } = require('child_process');
 
-function createBadge({ binPath = null, spawnFn = spawn, readyMs = 1500 } = {}) {
+function createBadge({ binPath = null, spawnFn = spawn, readyMs = 1500, platform = process.platform } = {}) {
+  const win = platform === 'win32';
   let child = null; let ready = null; let text = ''; let ending = null;
   function start() {
     // Unit tests never put anything on the real screen.
     if (spawnFn === spawn && process.env.NODE_TEST_CONTEXT) return false;
-    const bin = binPath || require('./helper-client').locateHelper();
-    if (!bin || (spawnFn === spawn && process.platform !== 'darwin')) return false;
-    let c; try { c = spawnFn(bin, ['--badge'], { stdio: ['pipe', 'pipe', 'ignore'] }); } catch (_) { return false; }
+    if (!win && platform !== 'darwin' && spawnFn === spawn) return false;
+    const w = win ? require('./win-helper') : null;
+    const bin = binPath || (win ? w.scriptPath() : require('./helper-client').locateHelper());
+    if (!bin) return false;
+    const io = { stdio: ['pipe', 'pipe', 'ignore'] };
+    let c; try { c = win && spawnFn === spawn ? w.spawnWin(bin, ['--badge'], io) : spawnFn(bin, ['--badge'], io); } catch (_) { return false; }
     child = c; text = '';
     ready = new Promise((res) => {
       const t = setTimeout(() => res(0), readyMs); let buf = '';
@@ -41,9 +45,9 @@ function createBadge({ binPath = null, spawnFn = spawn, readyMs = 1500 } = {}) {
     dim() { tell({ dim: true }); },
     /** The task is done: the sign says so for a moment. A task that goes on in a next job keeps the same sign. */
     done(ms = 2500) { if (!child || ending) return; tell({ text: '', title: 'Deepdive is done' }); tell({ cursor: false }); ending = setTimeout(() => this.hide(), ms); if (ending.unref) ending.unref(); },
-    hide() { clearTimeout(ending); ending = null; const c = child; child = null; ready = null; if (c) { try { c.stdin.end(); } catch (_) {} try { c.kill('SIGTERM'); } catch (_) {} } },
+    hide() { clearTimeout(ending); ending = null; const c = child; child = null; ready = null; if (c) { try { c.stdin.end(); } catch (_) {} const kill = () => { try { c.kill('SIGTERM'); } catch (_) {} }; if (win) { const t = setTimeout(kill, 3000); if (t.unref) t.unref(); } else kill(); } }, // on Windows it first gives the user their own pointer back
     /** Its process id once it is on the screen; 0 when there is none. */
-    pid: async () => (ready ? ready : 0),
+    pid: async () => (ready && !win ? ready : 0), // on Windows the sign keeps itself out of every picture
   };
 }
 module.exports = { createBadge };

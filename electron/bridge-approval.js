@@ -15,7 +15,7 @@ function computerTierFor(toolName, args) {
     || (cuName === 'computer_click' && a.button === 'right')
     || cuName === 'computer_replay_desktop_skill' // a recorded workflow brings apps forward and presses shortcuts (item 46j)
     // Deepdive's run and act type, press shortcuts and open apps: full control, never the look-only tier.
-    || cuName === 'computer_deepdive_run' || cuName === 'computer_deepdive_act';
+    || cuName === 'computer_deepdive' || cuName === 'computer_deepdive_run' || cuName === 'computer_deepdive_act';
   return { cuName, sensitive, tier: sensitive ? 'full_control' : 'access' };
 }
 

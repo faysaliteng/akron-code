@@ -16,7 +16,7 @@ import { resetConfirmText, fenceFor, mdInlineText } from '../utils/r2-guards.js'
 
 export const SLASH_CTX_KEYS = [
   'active', 'activeCwd', 'activeId', 'activeProvider', 'activeSwarmEnabled', 'appendAssistant',
-  'clearActiveConversation', 'clearMemory', 'compactConversation', 'compliance', 'convs',
+  'clearActiveConversation', 'clearMemory', 'cloneSessionConfig', 'compactConversation', 'compliance', 'convs',
   'customStyles', 'cwd', 'exportConv', 'features', 'goal', 'inputRef', 'lastUsage',
   'learnCurrentSession', 'liveForActive', 'messages', 'openReview', 'openSettingsAt',
   'openTutorial', 'permissions', 'reasoningLevel', 'send', 'setAccount', 'setActiveId',
@@ -30,7 +30,7 @@ export const SLASH_CTX_KEYS = [
 export async function runSlashCommandImpl(raw, opts = {}, ctx = {}) {
   const {
     active, activeCwd, activeId, activeProvider, activeSwarmEnabled, appendAssistant,
-    clearActiveConversation, clearMemory, compactConversation, compliance, convs, customStyles,
+    clearActiveConversation, clearMemory, cloneSessionConfig, compactConversation, compliance, convs, customStyles,
     cwd, exportConv, features, goal, inputRef, lastUsage, learnCurrentSession, liveForActive,
     messages, openReview, openSettingsAt, openTutorial, permissions, reasoningLevel, send,
     setAccount, setActiveId, setActiveSkillPill, setConvs, setError, setFeatures,
@@ -40,7 +40,7 @@ export async function runSlashCommandImpl(raw, opts = {}, ctx = {}) {
     startVoiceMode, stop, stopVoiceMode, streaming, styleId, voiceMode,
   } = ctx;
   const body = String(raw || '').replace(/^\//, '');
-  const [head, ...rest] = body.trim().split(/\s+/);
+  const [head] = body.trim().split(/\s+/);
   const rawCmd = (head || '').toLowerCase();
   // Claude Code 2.1.x aliases → canonical command (matches the real registry's
   // aliases[] fields exactly; undocumented ones are noted inline).
@@ -56,7 +56,8 @@ export async function runSlashCommandImpl(raw, opts = {}, ctx = {}) {
     schedule: 'schedule', loops: 'schedule', loop: 'schedule',
   };
   const cmd = ALIAS[rawCmd] || rawCmd;
-  const argText = rest.join(' ');
+  // As typed: joining the words with one space flattened pasted code and lists (hunt 61).
+  const argText = body.trim().slice((head || '').length).trim();
   const model = activeProvider.model || '';
   // Cached prompt tokens at their own rates (a read at 0.1x input, a write at
   // 1.25x), as the token chip prices them since 1.7.21.
@@ -343,7 +344,7 @@ export async function runSlashCommandImpl(raw, opts = {}, ctx = {}) {
       try { v = await window.autobot.getVersion(); } catch (_) {}
       checks.push((v ? '✅' : '❌') + ' App runtime' + (v ? ' (' + v.app + ')' : ''));
       checks.push((activeProvider.baseURL && activeProvider.model ? '✅' : '❌') + ' Provider configured (' + (activeProvider.model || 'none') + ')');
-      checks.push((activeProvider.apiKey || activeProvider.baseURL) ? '✅' : '⚠️' + ' Credentials');
+      checks.push((activeProvider.apiKey || activeProvider.baseURL ? '✅' : '⚠️') + ' Credentials');
       let gi = null;
       try { gi = await window.autobot.gitInfo(activeCwd); } catch (_) {}
       checks.push((gi && gi.isRepo ? '✅' : '⚠️') + ' Git repo ' + (gi && gi.isRepo ? gi.root : 'not detected'));
@@ -385,6 +386,12 @@ export async function runSlashCommandImpl(raw, opts = {}, ctx = {}) {
       break;
     }
     case 'init': {
+      // An existing CLAUDE.md is the user's own text: never replaced by this template (hunt 61).
+      let mem = null;
+      try { mem = await window.autobot.getProjectMemory(cwd); } catch (_) {}
+      const slashed = (p) => String(p || '').replace(/\\/g, '/').replace(/\/+$/, '');
+      const mine = ((mem && mem.files) || []).find((f) => cwd && slashed(f.file).toLowerCase() === (slashed(cwd) + '/CLAUDE.md').toLowerCase());
+      if (mine) { note('`CLAUDE.md` already exists at `' + mine.file + '`. It was left as it is.'); break; }
       const content = [
         '# Project guide',
         '',
@@ -477,7 +484,8 @@ export async function runSlashCommandImpl(raw, opts = {}, ctx = {}) {
       const want = String(argText || '').trim();
       if (want) {
         const hit = convs.find((c) => c.id === want || (c.title || '').toLowerCase().includes(want.toLowerCase()));
-        if (hit) { setActiveId(hit.id); note('Resumed **' + mdInlineText(hit.title || hit.id) + '**.'); break; }
+        // A notice, not a message: a message would still land in the chat being left (hunt 61).
+        if (hit) { setActiveId(hit.id); setNotice('Resumed ' + (hit.title || hit.id) + '.'); break; }
       }
       const rows = convs.slice(0, 25).map((c) => '- `' + c.id + '` — ' + mdInlineText(c.title || 'Untitled') + ' (' + (c.messages || []).length + ' msgs)' + (c.id === activeId ? '  ← current' : ''));
       note('**Conversations**\n' + (rows.length ? rows.join('\n') : '_(none yet)_') + '\n\nUse `/resume <id-or-title>`.');
@@ -491,10 +499,11 @@ export async function runSlashCommandImpl(raw, opts = {}, ctx = {}) {
     case 'fork': {
       const conv = convs.find((c) => c.id === activeId);
       if (!conv) { note('No active conversation to fork.'); break; }
-      const copy = { ...conv, id: uid(), title: (conv.title || 'Untitled') + ' (fork)', messages: (conv.messages || []).map((m) => ({ ...m, id: uid() })), ts: Date.now() };
+      const copy = { ...conv, id: uid(), pinned: false, title: (conv.title || 'Untitled') + ' (fork)', messages: (conv.messages || []).map((m) => ({ ...m, id: uid() })), ts: Date.now() };
       setConvs((cs) => [copy, ...cs]);
+      if (cloneSessionConfig) cloneSessionConfig(activeId, copy.id); // the fork goes on with the same model and folder
       setActiveId(copy.id);
-      note('Forked into **' + copy.title + '**.');
+      setNotice('Forked into ' + copy.title + '.');
       break;
     }
     case 'goal': {
@@ -728,8 +737,9 @@ export async function runSlashCommandImpl(raw, opts = {}, ctx = {}) {
     // ---------- remaining Claude Code 2.1.x commands implemented in the GUI ----------
     case 'rename': {
       if (!argText) { note('Usage: `/rename <new title>` (alias: `/name`).'); break; }
-      setConvs((cs) => cs.map((c) => (c.id === activeId ? { ...c, title: argText } : c)));
-      note('Renamed this conversation to **' + mdInlineText(argText) + '**.');
+      const title = argText.replace(/\s+/g, ' ');
+      setConvs((cs) => cs.map((c) => (c.id === activeId ? { ...c, title } : c)));
+      note('Renamed this conversation to **' + mdInlineText(title) + '**.');
       break;
     }
     case 'toggle-memory': {
@@ -810,8 +820,9 @@ export async function runSlashCommandImpl(raw, opts = {}, ctx = {}) {
     case 'chrome': {
       const on = !features.chrome;
       const next = { ...features, chrome: on };
+      const r = await window.autobot.setFeatures(next); // main may ask first; after a no nothing changes
+      if (r && r.declined) { note('Nothing was changed.'); break; }
       setFeatures(next);
-      window.autobot.setFeatures(next);
       note('Chrome control (CDP) is now **' + (on ? 'ON' : 'OFF') + '**. Point it at a running Chrome with `--remote-debugging-port=9222` (Settings → Chrome host/port).');
       break;
     }
@@ -828,8 +839,9 @@ export async function runSlashCommandImpl(raw, opts = {}, ctx = {}) {
     case 'remote-env': {
       const on = !features.remoteControl;
       const next = { ...features, remoteControl: on };
+      const r = await window.autobot.setFeatures(next);
+      if (r && r.declined) { note('Nothing was changed.'); break; }
       setFeatures(next);
-      window.autobot.setFeatures(next);
       note('Remote control is now **' + (on ? 'ON' : 'OFF') + '** (Settings → Features). Akron Code has no cloud workspace, so remote sessions run against this machine.');
       break;
     }
@@ -882,7 +894,7 @@ export async function runSlashCommandImpl(raw, opts = {}, ctx = {}) {
     }
     case 'release-notes': {
       let v = '';
-      try { v = (await window.autobot.getVersion()) || ''; } catch (_) {}
+      try { v = ((await window.autobot.getVersion()) || {}).app || ''; } catch (_) {}
       note('**Akron Code** ' + (v ? 'v' + v : '') + ' — no changelog feed is bundled; release notes ship with each build at akronlogic.com.');
       break;
     }
@@ -944,7 +956,8 @@ export async function runSlashCommandImpl(raw, opts = {}, ctx = {}) {
     default: {
       // MCP Prompt / REA guided workflow: `/mcp:<serverId>:<promptName> [args]`
       if (/^mcp:[^:\s]+:[^:\s]+$/i.test(cmd)) {
-        const [, serverId, ...restParts] = cmd.split(':');
+        // The names as typed: server ids and prompt names keep their capitals (hunt 61).
+        const [, serverId, ...restParts] = head.split(':');
         const promptName = restParts.join(':');
         try {
           const expanded = await window.autobot.expandMcpPrompt({ serverId, name: promptName, argText, cwd });

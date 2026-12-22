@@ -53,9 +53,12 @@ export function RunOnServerButton({ convId, inputRef, streaming }) {
     try {
       const r = await a.cloudSubmitTask({ chatId: convId || '', prompt: text, cwd: folder.trim(), permissions: permissionSpec(profile, commands) });
       if (r && r.ok) {
-        const setter = el && Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value');
-        if (setter && setter.set) setter.set.call(el, ''); else if (el) el.value = '';
-        if (el) el.dispatchEvent(new Event('input', { bubbles: true }));
+        // Only the message that was sent: text typed meanwhile, or another chat's draft, stays (hunt 61).
+        if (el && String(el.value || '').trim() === text) {
+          const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value');
+          if (setter && setter.set) setter.set.call(el, ''); else el.value = '';
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+        }
         setOpen(false);
         flash('Running on your server. You can close the lid.');
       } else flash((r && r.error) || 'The server did not take the task', true);

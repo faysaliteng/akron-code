@@ -214,6 +214,25 @@ function workerUpdate(id, n, { workerId, state, branch = '', cwd = '', convId = 
   });
 }
 
+/**
+ * At app start nothing runs yet, so a worker still marked running was cut off when Akron closed or crashed. Its end
+ * was never recorded: it counted as running for good, and after three of them the teammate could start no worker
+ * any more ("3 workers are already running for you"; hunt 61). Returns how many were marked stopped.
+ */
+function stopLeftoverWorkers() {
+  let ids = [];
+  try { ids = fs.readdirSync(teammatesRoot()).filter(exists); } catch (_) { return 0; }
+  let n = 0;
+  for (const id of ids) {
+    for (const it of readWork(id).items) {
+      for (const w of Array.isArray(it.workers) ? it.workers : []) {
+        if (w && w.state === 'running' && workerUpdate(id, it.n, { workerId: w.id, state: 'stopped', branch: w.branch || '' }).ok) n += 1;
+      }
+    }
+  }
+  return n;
+}
+
 /** Log how long a turn of the teammate worked (shown as an activity line). */
 function worked(id, { ms, convId = '' } = {}) {
   if (!exists(id)) return fail('No such teammate.');
@@ -295,6 +314,6 @@ function briefFor(id, { max = 12 } = {}) {
 
 module.exports = {
   STATUSES, STATUS_LABEL, LINK_KINDS,
-  addItem, moveItem, ask, answer, comment, link, workerUpdate, worked,
+  addItem, moveItem, ask, answer, comment, link, workerUpdate, stopLeftoverWorkers, worked,
   listItems, getItem, activity, summary, describe, briefFor, fmtMs,
 };

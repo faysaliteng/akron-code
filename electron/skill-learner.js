@@ -144,7 +144,10 @@ function addStructuredMemory({
   const mdBullet = clean.startsWith('[') ? clean : `[${cat}] ${clean}`;
 
   const memPath = memoryFile || path.join(store.DATA_DIR || path.join((process.env.AUTOBOT_HOME || path.join(os.homedir(), '.autobot'))), 'memory.json');
-  const data = memoryFile ? readJsonSafe(memPath, { entries: [] }) : store.getMemory();
+  // Strict (hunt 61): when memory.json exists but cannot be read just now (locked by an antivirus scan), the plain
+  // read gave an empty list and this save replaced every remembered note with the new one.
+  let data;
+  try { data = memoryFile ? readJsonSafe(memPath, { entries: [] }) : store.getMemory(true); } catch (e) { return { ok: false, error: String((e && e.message) || e) }; }
   const entries = Array.isArray(data.entries) ? data.entries : [];
 
   const targetNorm = normText(clean);

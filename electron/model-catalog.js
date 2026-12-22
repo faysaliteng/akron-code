@@ -268,7 +268,7 @@ function thinkingCapabilitiesFor(model, providerId) {
   // Heuristic fallback before live catalog warms or for API-key endpoints
   const nonThinking = /\b(gpt-4o(?:-mini)?|gpt-4-turbo|gpt-3\.5|claude-3-(?:haiku|sonnet|opus)|claude-2|llama-?3\.[0-3]?|mistral-7b)\b/i;
   if (nonThinking.test(id)) return { supported: false, levels: [], variants: null, discrete: false };
-  const hasXHigh = /\b(gpt-5\.[1-9]|codex|claude-opus-5|gemini-4-neon|gemini-4-hydrogen|gemini-4-orchestrator|gemini-pro-orchestrator)\b|-xhigh$/i.test(id);
+  const hasXHigh = /\b(gpt-5\.[1-9]|codex|claude-(?:opus|sonnet|haiku|fable|mythos)-5|gemini-4-neon|gemini-4-hydrogen|gemini-4-orchestrator|gemini-pro-orchestrator)\b|-xhigh$/i.test(id);
   const discreteSuffix = /-(minimal|low|medium|high|xhigh)$/i.exec(id);
   if (discreteSuffix) {
     return {

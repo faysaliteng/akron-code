@@ -79,6 +79,15 @@ export function addToolCard(base, evt, fallbackId, now = Date.now()) {
   };
 }
 
+/** A sub-agent's activity rows with this result closed: that call's row; without an id, the oldest open one of that name (hunt 61; as liveStatus.js reduceProgress). */
+export function closeToolRow(rows, evt) {
+  const log = (rows || []).slice();
+  let at = evt.id ? log.findIndex((e) => e.id === evt.id) : -1;
+  if (at < 0) at = log.findIndex((e) => !e.done && e.name === evt.name && !(evt.id && e.id));
+  if (at >= 0) log[at] = { ...log[at], done: true, isError: !!evt.isError };
+  return log;
+}
+
 /** `toolResult` reducer over the tool list: closes the newest open card for the id (pure; exported for tests). */
 export function closeToolCard(tools, evt) {
   const list = Array.isArray(tools) ? tools : [];
@@ -212,14 +221,7 @@ export function useAutobotEventStream({
                   return { ...a, progress: { ...p, tools: p.tools + 1, currentTool: { name: evt.name, arg: shortArg }, log } }; // no "using X" placeholder in last: the worker's next words ran on from it ("using run_commandThe files")
                 }
                 case 'toolResult': {
-                  const log = (p.log || []).slice();
-                  for (let j = log.length - 1; j >= 0; j--) {
-                    if ((evt.id && log[j].id === evt.id) || log[j].name === evt.name) {
-                      log[j] = { ...log[j], done: true, isError: !!evt.isError };
-                      break;
-                    }
-                  }
-                  return { ...a, progress: { ...p, log } };
+                  return { ...a, progress: { ...p, log: closeToolRow(p.log, evt) } };
                 }
                 case 'orchestrator':
                   return {
@@ -410,7 +412,7 @@ export function useAutobotEventStream({
           setPermError('');
           setPermissionQueue((q) => dropRunItems(q, evt, targetConv));
           setQuestionQueue((q) => dropRunItems(q, evt, targetConv));
-          commitSessionLive(targetConv, evt.runId);
+          commitSessionLive(targetConv, evt.runId, '', { stopped: Boolean(evt.immediate) }); // a real cancel (from the phone, say) reads "Stopped by you" too; a dropped connection does not
           reportTurnEnd({ convId: targetConv, runId: evt.runId, status: 'cancelled', toolCount: 0, text: '' });
           break;
         case 'error':

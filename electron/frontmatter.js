@@ -92,11 +92,11 @@ function parseFrontmatter(text) {
       const r = readBlockScalar(val, lines, i);
       val = r.value;
       i = r.next;
-    } else if (val === '' && i + 1 < lines.length && /^\s+-\s/.test(lines[i + 1])) {
+    } else if (val === '' && i + 1 < lines.length && /^\s*-\s/.test(lines[i + 1])) { // YAML also allows the dashes at the key's own column
       const items = [];
-      while (i + 1 < lines.length && (/^\s+-\s/.test(lines[i + 1]) || lines[i + 1].trim() === '')) {
+      while (i + 1 < lines.length && (/^\s*-\s/.test(lines[i + 1]) || lines[i + 1].trim() === '')) {
         i++;
-        const m = /^\s+-\s+(.*)$/.exec(lines[i]);
+        const m = /^\s*-\s+(.*)$/.exec(lines[i]);
         if (m) items.push(unquote(m[1].trim()));
       }
       val = items;

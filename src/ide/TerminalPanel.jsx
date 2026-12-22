@@ -107,6 +107,7 @@ function XtermInstance({
   openFileRef.current = onOpenFile;
   const termRef = useRef(null);
   const fitRef = useRef(null);
+  const doFitRef = useRef(null); // fits the screen to its box and tells the shell the new size
   const searchRef = useRef(null);
   const serializeRef = useRef(null);
   const onSerializeRef = useRef(onSerialize);
@@ -307,6 +308,7 @@ function XtermInstance({
         sizeTimer = setTimeout(sendSize, sizeSent ? 90 : 0);
       } catch (_) {}
     };
+    doFitRef.current = doFit;
     requestAnimationFrame(doFit);
 
     const onDataDisp = term.onData((data) => {
@@ -325,7 +327,7 @@ function XtermInstance({
       if (serTimer) clearTimeout(serTimer);
       serTimer = setTimeout(() => {
         serTimer = null;
-        try { onSerializeRef.current && onSerializeRef.current(serializeAddon.serialize({ scrollback: 250 })); } catch (_) {}
+        try { onSerializeRef.current && onSerializeRef.current(serializeAddon.serialize({ scrollback: 250 }), cwd); } catch (_) {}
       }, 900);
     };
     const flushWrites = () => {
@@ -386,7 +388,7 @@ function XtermInstance({
       if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; }
       if (serTimer) { clearTimeout(serTimer); serTimer = null; }
       if (sizeTimer) { clearTimeout(sizeTimer); sizeTimer = null; }
-      try { if (onSerializeRef.current && serializeRef.current) onSerializeRef.current(serializeRef.current.serialize({ scrollback: 250 })); } catch (_) {}
+      try { if (onSerializeRef.current && serializeRef.current) onSerializeRef.current(serializeRef.current.serialize({ scrollback: 250 }), cwd); } catch (_) {}
       try { ro.disconnect(); } catch (_) {}
       try { offPtyData(); } catch (_) {}
       try { onDataDisp.dispose(); } catch (_) {}
@@ -397,6 +399,7 @@ function XtermInstance({
       try { term.dispose(); } catch (_) {}
       termRef.current = null;
       fitRef.current = null;
+      doFitRef.current = null;
       searchRef.current = null;
       serializeRef.current = null;
     };
@@ -437,7 +440,8 @@ function XtermInstance({
     term.options.fontSize = xo.fontSize;
     term.options.cursorStyle = xo.cursorStyle;
     term.options.cursorBlink = xo.cursorBlink;
-    try { if (fitRef.current) fitRef.current.fit(); } catch (_) {}
+    // Another font size is another number of columns: the shell is told too, or its lines wrap at the old width (hunt 61).
+    if (doFitRef.current) doFitRef.current();
   }, [typography, terminalPrefs]);
 
   return <div ref={hostRef} className="ide-xterm-host" role="region" aria-label={shell ? tf('Terminal {name}', { name: shell.split(/[\\/]/).pop() }) : 'Terminal'} style={{ display: visible ? undefined : 'none', order, '--ide-term-bg': (palette && palette.background) || (theme === 'light' ? '#fafafa' : '#0e0e11') }}><div ref={fitBoxRef} className="ide-xterm-fit" /></div>;

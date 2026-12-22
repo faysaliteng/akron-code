@@ -530,13 +530,20 @@ async function connectNativeHost() {
         });
       }
       if (message?.type === "call_tool") {
-        const result = await executeTool(message.name, message.input || {}, {
-          tabId: message.tabId,
-          settings: await getSettings(),
-          emit() {},
-          confirm: async () => false,
-        });
-        nativePort.postMessage({ id: message.id, kind: "result", result });
+        // A tool that fails is answered too: without an answer the caller waited for ever (hunt 61).
+        let reply;
+        try {
+          const result = await executeTool(message.name, message.input || {}, {
+            tabId: message.tabId ?? coerceTabId(message.input?.tabId),
+            settings: await getSettings(),
+            emit() {},
+            confirm: async () => false,
+          });
+          reply = { result };
+        } catch (e) {
+          reply = { error: String(e?.message || e) };
+        }
+        nativePort.postMessage({ id: message.id, kind: "result", ...reply });
       }
     });
     nativePort.onDisconnect.addListener(() => {

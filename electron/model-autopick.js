@@ -25,7 +25,7 @@ const RULES = [
   [/fable|opus(?!.*-low)|gpt-?6|\bo3\b|gpt-?5\.[4-9](?!.*mini)|gemini-4-(carbon|argon)-(high|xhigh)|gemini-pro-orchestrator|kimi-k3\.1-pro|glm-5\.[3-9](?!-flash)|grok-4\.[5-9]|deepseek-(reasoner|v4(\.\d)?-pro)/i, 92],
   [/opus.*-low|sonnet-5|gpt-?5(?!.*(mini|nano))|gemini-4-(carbon|argon|neon)|kimi-k3|glm-5|grok-4|deepseek-(chat|v4)|qwen3(\.\d)?-coder|codex/i, 80],
   [/sonnet|gemini-3|kimi-k2|glm-4\.[6-9]|grok|qwen3|nemotron.*ultra|gpt-oss-120b|mistral-large|llama-4/i, 68],
-  [/haiku|flash|mini|nano|lite|small|-low\b|glm-.*flash|gemma|phi|\b[1-9]b\b/i, 45],
+  [/haiku|flash|(?<!ge)mini|nano|lite|small|-low\b|glm-.*flash|gemma|phi|\b[1-9]b\b/i, 45],
 ];
 function capability(model) {
   const m = String(model || '');
@@ -50,10 +50,8 @@ function accountOf(r) {
   const base = String(r.baseURL || '').replace(/\/+$/, '');
   return base ? base + '|' + String(r.apiKey || '').slice(-6) : String(r.model || '');
 }
-function isFree(r) {
-  const base = String(r.baseURL || '');
-  return /:(3001|31415|11434)\b|localhost|127\.0\.0\.1/.test(base) || /:free\b/.test(String(r.model || ''));
-}
+// Hunt 61: the same rule as the rescue order; a paid gateway on port 3001 of another host is not free.
+const isFree = (r) => require('./rescue-order').isFreeRow(r);
 const keyOf = (r) => accountOf(r) + '#' + String(r.model || '');
 
 // Strongest few per account are worth a live ping; probing all 70+ rows would

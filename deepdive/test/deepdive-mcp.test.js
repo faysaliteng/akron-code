@@ -160,7 +160,7 @@ test('mcp: a sign is on the screen for as long as a job runs, says what it waits
 test('badge: one process per job, its lines as JSON, gone with hide; none on the real screen in tests', async () => {
   const { createBadge } = require('../src/badge'); const made = [];
   const spawnFn = (bin, args) => { const c = new EventEmitter(); c.stdin = new PassThrough(); c.stdout = new PassThrough(); c.kill = () => { c.killed = true; c.emit('exit', 0); }; made.push({ bin, args, c }); return c; };
-  const b = createBadge({ binPath: '/x/helper', spawnFn });
+  const b = createBadge({ binPath: '/x/helper', spawnFn, platform: 'darwin' });
   b.show('one'); b.show('one'); b.show('two "x"');
   made[0].c.stdout.write('{"evt":"ready","pid":42}\n');
   assert.strictEqual(await b.pid(), 42); assert.strictEqual(made.length, 1); assert.deepStrictEqual(made[0].args, ['--badge']);
@@ -237,7 +237,7 @@ test('mcp: drag works alone and in a group, and the pointer is there from the st
 test('mcp: the sign stays when a task goes on in a next job, says when it is done, and then goes', async () => {
   const { createBadge } = require('../src/badge'); const made = [];
   const spawnFn = () => { const c = new (require('events'))(); c.stdout = new (require('events'))(); c.said = []; c.stdin = { on() {}, end() {}, write: (l) => c.said.push(JSON.parse(l)) }; c.kill = () => { c.dead = true; }; made.push(c); return c; };
-  const b = createBadge({ binPath: '/x/helper', spawnFn }); const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const b = createBadge({ binPath: '/x/helper', spawnFn, platform: 'darwin' }); const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   b.show('one'); b.pointer(); b.done(60); b.show('one'); b.pointer(); await wait(90);
   assert.strictEqual(made.length, 1); assert.ok(!made[0].dead, 'the same sign goes on');
   assert.deepStrictEqual(made[0].said, [{ text: 'one' }, { cursor: true }, { text: '', title: 'Deepdive is done' }, { cursor: false }, { text: 'one' }, { cursor: true }]);

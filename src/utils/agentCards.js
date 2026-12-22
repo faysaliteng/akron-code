@@ -49,7 +49,7 @@ export function newCards(prev, next, convs, activeId, now = Date.now()) {
     const c = byId.get(id);
     if (!c) continue;
     const last = lastOf(c);
-    if (last && last.interrupted) continue; // stopped by the user
+    if (last && (last.interrupted || last.stopped)) continue; // stopped by the user
     out.push(cardFor(last && last.error ? 'failed' : 'done', c, now));
   }
   for (const id of nw) {

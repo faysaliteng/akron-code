@@ -502,8 +502,17 @@ async function startPythonDebugger({ sessionId, cwd, filePath, args = [], breakp
     const alt = /\((\d+)\):/.exec(String(txt || ''));
     return alt ? Number(alt[1]) || 0 : 0;
   };
+  // pdb starts the script again from line 1 when it is over. That is the end of this session, not a pause:
+  // the next "continue" would run the whole script a second time.
+  const PDB_OVER = /The program finished and will be restarted|The program exited via sys\.exit\(\)|Post mortem debugger finished\./;
   const emitPausedFromPdb = async (rawBlock = '') => {
     if (stopped) return;
+    if (PDB_OVER.test(String(rawBlock))) {
+      try { proc.stdin.write('q\n'); } catch (_) {}
+      const t = setTimeout(() => { if (!stopped) killDebuggee(proc); }, 1500);
+      if (t.unref) t.unref();
+      return;
+    }
     let line = lineFromPdb(rawBlock);
     if (!line) {
       const wOut = await sendPdb('w', T.cmd);

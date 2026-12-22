@@ -88,10 +88,10 @@ test('the macOS adapter drives ax_tree / ax_node / click through the JSON-lines 
   } finally { cleanup(); }
 });
 
-test('store: the deepdive flag exists and is off by default; preload and desktop-skills IPC carry the channel', () => {
+test('store: the deepdive flag exists and is on by default; preload and desktop-skills IPC carry the channel', () => {
   const store = require('../electron/store');
-  assert.strictEqual(store.DEFAULT_FEATURES.deepdive, false);
-  assert.strictEqual(store.getFeatures().deepdive, false);
+  assert.strictEqual(store.DEFAULT_FEATURES.deepdive, true);
+  assert.strictEqual(store.getFeatures().deepdive, true);
   const preload = fs.readFileSync(path.join(ROOT, 'electron/preload.js'), 'utf8');
   assert.match(preload, /deepdive: \(op, payload\) => ipcRenderer\.invoke\('autobot:deepdive', op, payload \|\| \{\}\)/);
   const ds = fs.readFileSync(path.join(ROOT, 'electron/ipc/ipc-desktop-skills.js'), 'utf8');
@@ -100,7 +100,7 @@ test('store: the deepdive flag exists and is off by default; preload and desktop
   assert.ok(!/deepdive/i.test(main), 'main.js is untouched');
 });
 
-test('IPC: off by default, macOS only, see/act/journal when on, grants asked per op', async () => {
+test('IPC: nothing while it is off, no native layer on other platforms, see/act/journal when on, grants asked per op', async () => {
   const handlers = new Map();
   const ipcMain = { handle: (ch, fn) => handlers.set(ch, fn) };
   let flag = false;

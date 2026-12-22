@@ -12,7 +12,7 @@ import { YourServerSection } from './YourServerSection.jsx'; // Phase 7: replace
 import { EmptyState, ErrorState, LoadingState } from '../common/States.jsx';
 import { DevContainerCard, WslCard } from './ExecEnvCards.jsx'; // dev containers + WSL environments (Cursor parity)
 import { isMaskedKey } from '../../utils/providerKeyMask.js'; // the gateway key field re-mounts on main's new mask
-import { NumberDraftInput } from './EditorBehaviourCard.jsx'; // hunt 50: number fields keep a draft while typing
+import { NumberDraftInput, TrimDraftInput } from './EditorBehaviourCard.jsx'; // hunt 50: number fields keep a draft while typing
 
 export function humanText(v) {
   return String(v == null ? '' : v).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 220);
@@ -994,6 +994,8 @@ export function DependenciesAndUpdaterSection({ setNotice, updateSettings = null
       const chosen = updateSettings && updateSettings.props && updateSettings.props.settings ? updateSettings.props.settings.updateChannel : '';
       const r = await api.updateCheck(chosen ? { channel: chosen === 'prerelease' ? 'prerelease' : 'stable' } : {});
       setUpd(r);
+      // Hunt 61: a newer version than the downloaded one: offer its download ("Install v<new>" installed the old file).
+      if (r && r.ok && r.updateAvailable) setStaged((s) => (s && s.version !== r.latestVersion ? null : s));
       if (r && r.ok && r.storeManaged) {
         // A Microsoft Store copy: the Store delivers updates, the in-app updater only says so.
         setNotice && setNotice(r.message || 'Updates for this copy come from the Microsoft Store.');
@@ -1012,7 +1014,7 @@ export function DependenciesAndUpdaterSection({ setNotice, updateSettings = null
     try {
       const r = await api.updateDownload({ asset: upd.asset, sumsUrl: upd.sumsUrl });
       if (r && r.ok) {
-        setStaged(r);
+        setStaged({ ...r, version: upd.latestVersion });
         // Item 80 (d): say when only the changed part came over the network.
         const mb = (n) => Math.max(1, Math.round(Number(n || 0) / 1048576));
         setNotice && setNotice(r.delta
@@ -1066,7 +1068,7 @@ export function DependenciesAndUpdaterSection({ setNotice, updateSettings = null
             )}
             {staged && (
               <button type="button" className="btn-mini primary" onClick={installStagedUpdate}>
-                Install v{upd?.latestVersion || ''}
+                Install v{staged.version || ''}
               </button>
             )}
           </div>
@@ -1868,7 +1870,7 @@ export function EnvironmentsSection({ envState, refreshEnvState, onSwitchEnviron
           </div>
           <div className="row">
             <label>Username<input value={sshDraft.username} onChange={(e) => setSshDraft({ ...sshDraft, username: e.target.value })} placeholder="ubuntu" /></label>
-            <label>Port<input type="number" value={sshDraft.port} onChange={(e) => setSshDraft({ ...sshDraft, port: Number(e.target.value) || 22 })} /></label>
+            <label>Port<NumberDraftInput min={1} max={65535} integer emptyValue={22} value={sshDraft.port} onCommit={(n) => setSshDraft((d) => ({ ...d, port: n }))} /></label>
           </div>
           <div className="row">
             <label>Auth
@@ -2038,6 +2040,10 @@ export function PermissionRulesSection({ cwd, setNotice }) {
 
   useEffect(() => { loadRules(); }, [loadRules]);
 
+  // Hunt 61: a rule that could not be written (unreadable settings file, "no" in the native question)
+  // says so; the button used to do nothing.
+  const ruleFailed = (res) => { if (setNotice) setNotice((res && res.error) || 'Not saved.'); };
+
   const handleAdd = async () => {
     const clean = ruleInput.trim();
     if (!clean || !window.autobot?.addPermissionRule) return;
@@ -2048,7 +2054,7 @@ export function PermissionRulesSection({ cwd, setNotice }) {
         setRuleInput('');
         await loadRules();
         setNotice && setNotice(`Saved permission rule: ${clean}`);
-      }
+      } else ruleFailed(res);
     } finally {
       setBusy(false);
     }
@@ -2058,11 +2064,19 @@ export function PermissionRulesSection({ cwd, setNotice }) {
     if (!window.autobot?.removePermissionRule) return;
     setBusy(true);
     try {
-      await window.autobot.removePermissionRule({ rule, list });
+      const res = await window.autobot.removePermissionRule({ rule, list });
+      if (!res || !res.ok) ruleFailed(res);
       await loadRules();
     } finally {
       setBusy(false);
     }
+  };
+
+  const handleRemoveCustom = async (cr) => {
+    if (!window.autobot?.deleteCustomRule) return;
+    const res = await window.autobot.deleteCustomRule({ id: cr.id, pattern: cr.pattern });
+    if (res && res.ok === false) ruleFailed(res);
+    await loadRules();
   };
 
   const handleSaveCustom = async () => {
@@ -2091,7 +2105,7 @@ export function PermissionRulesSection({ cwd, setNotice }) {
       if (r && r.ok) {
         await loadRules();
         setNotice && setNotice(`Installed ${r.installed} Safe Starter Pack rules`);
-      }
+      } else ruleFailed(r);
     } finally { setBusy(false); }
   };
 
@@ -2163,7 +2177,7 @@ export function PermissionRulesSection({ cwd, setNotice }) {
               <button
                 type="button"
                 className="perm-rule-del"
-                onClick={() => window.autobot?.deleteCustomRule && window.autobot.deleteCustomRule({ id: cr.id, pattern: cr.pattern }).then(loadRules)}
+                onClick={() => handleRemoveCustom(cr)}
                 title="Remove custom rule"
               >
                 ×
@@ -2266,10 +2280,11 @@ export function QuietHoursSection({ setNotice }) {
     setQh(next);
     try {
       if (window.autobot && window.autobot.setQuietHours) {
-        await window.autobot.setQuietHours(next);
+        const r = await window.autobot.setQuietHours(next);
+        if (r && r.ok === false) throw new Error(r.error || 'Not saved.'); // hunt 61: the switch showed a choice that was not stored
         setNotice && setNotice(`Quiet hours ${next.enabled ? 'enabled' : 'disabled'}`);
       }
-    } catch (_) {}
+    } catch (e) { setQh(qh); setNotice && setNotice((e && e.message) || String(e)); }
   };
   return (
     <div>
@@ -2331,10 +2346,11 @@ export function MobilePushSection({ setNotice }) {
     try {
       if (window.autobot && window.autobot.pushSaveConfig) {
         const r = await window.autobot.pushSaveConfig(patch);
+        if (r && r.ok === false) throw new Error(r.error || 'Not saved.');
         if (r && r.config) setCfg(r.config);
         setNotice && setNotice('Updated mobile push settings');
       }
-    } catch (_) {}
+    } catch (e) { setCfg(cfg); setNotice && setNotice((e && e.message) || String(e)); }
   };
 
   const genPairing = async () => {
@@ -2434,6 +2450,8 @@ export function OutboundRelaySection({ setNotice }) {
   const toggleKill = async () => {
     if (!window.autobot || !window.autobot.remoteKillSwitch) return;
     const r = await window.autobot.remoteKillSwitch(!st.killSwitchActive);
+    // Hunt 61: a kill switch that could not be engaged was reported as "cleared".
+    if (!r || r.ok === false) { setNotice && setNotice((r && r.error) || 'Not saved.'); refresh(); return; }
     setSt((prev) => ({ ...prev, killSwitchActive: Boolean(r && r.active), connected: r && r.active ? false : prev.connected }));
     setNotice && setNotice(r && r.active ? 'Kill switch engaged (~/.autobot/remote.OFF)' : 'Kill switch cleared');
   };
@@ -2526,10 +2544,9 @@ export function TypographySettingsSection({ typography, onChange, setNotice }) {
           {cfg.uiPreset === 'custom' && (
             <label>
               Custom UI Font Name
-              <input
-                type="text"
+              <TrimDraftInput
                 value={cfg.uiCustomFont}
-                onChange={(e) => patch({ uiCustomFont: e.target.value })}
+                onCommit={(v) => patch({ uiCustomFont: v })}
                 placeholder="e.g. Plus Jakarta Sans, Helvetica Neue"
               />
             </label>
@@ -2576,10 +2593,9 @@ export function TypographySettingsSection({ typography, onChange, setNotice }) {
           {cfg.monoPreset === 'custom' && (
             <label>
               Custom Monospace Font Name
-              <input
-                type="text"
+              <TrimDraftInput
                 value={cfg.monoCustomFont}
-                onChange={(e) => patch({ monoCustomFont: e.target.value })}
+                onCommit={(v) => patch({ monoCustomFont: v })}
                 placeholder="e.g. Berkeley Mono, Victor Mono"
               />
             </label>

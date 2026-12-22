@@ -13,6 +13,21 @@ export function multiStepAnswer(picked, typed) {
   return arr;
 }
 
+/** Hunt 61: a step answered before (Back, then Next) already holds its typed text: keep the ticks and today's text, once each. */
+export function onceEach(val, labels, typed) {
+  const t = String(typed || '').trim();
+  return Array.isArray(val) ? [...new Set(val)].filter((x) => labels.includes(x) || x === t) : val;
+}
+
+/** Enter on a focused button of the card that is not an option (Skip, Back, Send, a step) presses that button (hunt 61). */
+export function enterIsForButton(active, dockEl) {
+  if (!active || !dockEl || !dockEl.contains(active)) return false;
+  return String(active.tagName || '').toUpperCase() === 'BUTTON' && !active.classList.contains('question-opt');
+}
+
+// A step pill or Back clicked with the mouse gives the focus back, so Enter then answers the shown question.
+const releaseFocus = (e) => { if (e.detail) e.currentTarget.blur(); };
+
 export default function QuestionDock({ queue = [], onAnswer }) {
   const item = queue && queue.length ? queue[0] : null;
   const isPlan = item && item.type === 'plan';
@@ -50,6 +65,7 @@ export default function QuestionDock({ queue = [], onAnswer }) {
   const curOpts = (curQ && curQ.options) || [];
   const isMulti = Boolean(curQ && (curQ.isMultiSelect || curQ.multiSelect));
   const customVal = customByStep[curId] || '';
+  const optLabel = (o) => o.cleanLabel || o.label || String(o);
 
   const submitAll = (nextMap) => {
     if (!item || !onAnswer) return;
@@ -63,7 +79,7 @@ export default function QuestionDock({ queue = [], onAnswer }) {
   };
 
   const commitStepAnswer = (val) => {
-    const next = { ...answers, [curId]: val };
+    const next = { ...answers, [curId]: onceEach(val, curOpts.map(optLabel), customVal) };
     setAnswers(next);
     if (stepIdx + 1 < questions.length) {
       setStepIdx(stepIdx + 1);
@@ -126,6 +142,7 @@ export default function QuestionDock({ queue = [], onAnswer }) {
         e.preventDefault();
         setSelectedOpt((s) => (s - 1 + curOpts.length) % curOpts.length);
       } else if (e.key === 'Enter' && !isMulti && curOpts[selectedOpt]) {
+        if (enterIsForButton(document.activeElement, dockRef.current)) return;
         if (!claimDockKey(e)) return;
         e.preventDefault();
         commitStepAnswer(curOpts[selectedOpt].cleanLabel || curOpts[selectedOpt].label);
@@ -206,7 +223,7 @@ export default function QuestionDock({ queue = [], onAnswer }) {
                     key={q.id}
                     type="button"
                     className={'question-step-pill' + (idx === stepIdx ? ' active' : '') + (answered ? ' answered' : '')}
-                    onClick={() => { setStepIdx(idx); setSelectedOpt(0); }}
+                    onClick={(e) => { setStepIdx(idx); setSelectedOpt(0); releaseFocus(e); }}
                   >
                     {idx + 1}. {q.header || `Q${idx + 1}`}{answered ? ' ✓' : ''}
                   </button>
@@ -220,7 +237,7 @@ export default function QuestionDock({ queue = [], onAnswer }) {
           {curOpts.length > 0 && (
             <div className="question-dock-options">
               {curOpts.map((o, idx) => {
-                const label = o.cleanLabel || o.label || String(o);
+                const label = optLabel(o);
                 const checked = isMulti
                   ? (Array.isArray(answers[curId]) && answers[curId].includes(label))
                   : (answers[curId] === label || idx === selectedOpt);
@@ -229,6 +246,7 @@ export default function QuestionDock({ queue = [], onAnswer }) {
                     key={idx}
                     type="button"
                     className={'question-opt' + (checked ? ' selected' : '')}
+                    onFocus={() => setSelectedOpt(idx)}
                     onClick={() => (isMulti ? toggleMultiOption(label) : commitStepAnswer(label))}
                   >
                     <span className="question-opt-num">{isMulti ? (checked ? '✓' : ' ') : idx + 1}</span>
@@ -250,7 +268,7 @@ export default function QuestionDock({ queue = [], onAnswer }) {
               <button
                 type="button"
                 className="media-doc-btn"
-                onClick={() => { setStepIdx((s) => Math.max(0, s - 1)); setSelectedOpt(0); }}
+                onClick={(e) => { setStepIdx((s) => Math.max(0, s - 1)); setSelectedOpt(0); releaseFocus(e); }}
               >
                 Back
               </button>

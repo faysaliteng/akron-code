@@ -372,7 +372,7 @@ function normalizeProvider(p) {
     // Reasoning / thinking level: 'auto' (provider default) | 'low' | 'medium'
     // | 'high'. Only mapped to the OpenAI-style `reasoning_effort` request param
     // when NOT 'auto', so providers that reject it are never sent an unknown field.
-    reasoningLevel: ['low', 'medium', 'high'].includes(p.reasoningLevel) ? p.reasoningLevel : 'auto',
+    reasoningLevel: ['low', 'medium', 'high', 'xhigh', 'max'].includes(p.reasoningLevel) ? p.reasoningLevel : 'auto',
     // Akron CyberHunt calls Akron's tools (1.8): a row saved while it was text-only still gets them.
     supportsTools: p.transport === 'cyberhunt' ? true : p.supportsTools !== false,
     // Official CLI subprocess mode (`claude`, `codex`, `grok`, `gemini`/`agy`)
@@ -507,6 +507,16 @@ const learnedReqShape = new Map();
 const LEARNED_REQ_TTL_MS = 30 * 60 * 1000;
 function learnedReqKey(p) { return String((p && p.baseURL) || '') + '|' + String((p && p.model) || ''); }
 
+// Room for the thinking that a model counts towards its reply limit.
+function withThinkingRoom(maxTokens) {
+  const n = Number(maxTokens) || 0;
+  return n > 0 ? Math.max(n, Math.min(n + 4096, 8192)) : maxTokens;
+}
+function useCompletionTokens(req) {
+  if (req.max_tokens) req.max_completion_tokens = withThinkingRoom(req.max_tokens);
+  delete req.max_tokens;
+}
+
 async function chatCompletion(provider, messages, tools, onDelta, signal, maxTokensOverride, onToolDelta, extraOpts) {
   // Organisation policy (signed licence): the last check before any chat request leaves this computer.
   require('./org-policy').assertProviderAllowed(provider);
@@ -559,6 +569,11 @@ async function chatCompletion(provider, messages, tools, onDelta, signal, maxTok
     // on OpenAI-compatible gateways; dropped below if an endpoint rejects it.
     stream_options: { include_usage: true },
   };
+  // Hunt 61: Claude 4.7+ and 5.x answer 400 to a temperature, and 5.x thinks inside max_tokens, so a
+  // 32-token helper call came back empty.
+  const claudeGen = providertransport.claudeGeneration(provider.model);
+  if (claudeGen.adaptive) delete body.temperature;
+  if (claudeGen.thinksByDefault) body.max_tokens = withThinkingRoom(body.max_tokens);
   if (tools && tools.length) body.tools = tools;
   // Reasoning effort — OpenAI-style. Only send when the user picked a level; keep
   // 'auto' out of the payload so every provider behaves as before by default.
@@ -616,7 +631,11 @@ async function chatCompletion(provider, messages, tools, onDelta, signal, maxTok
   if (learnedShape && Date.now() - learnedShape.at < LEARNED_REQ_TTL_MS) {
     if (learnedShape.maxTokens && req.max_tokens && Number(req.max_tokens) > learnedShape.maxTokens) req.max_tokens = learnedShape.maxTokens;
     if (learnedShape.noReasoning) delete req.reasoning_effort;
+    if (learnedShape.noTemperature) delete req.temperature;
+    if (learnedShape.completionTokens) useCompletionTokens(req);
   }
+  const startTemperature = req.temperature !== undefined;
+  const startCompletionTokens = req.max_completion_tokens !== undefined;
   // Hunt 44: what this request starts with AFTER the learned shape is applied. Only a step-down from here is new
   // knowledge; re-sending what was already learned used to refresh `at` on every call, so the 30-minute TTL never
   // ran out while the endpoint was in use (a transient 400 capped output for the whole session after all).
@@ -644,7 +663,15 @@ async function chatCompletion(provider, messages, tools, onDelta, signal, maxTok
     if (isContextOverflow({ message: rejectedText })) break;
     if (/(image_url|input_image|image content|multimodal|does not support images)/i.test(rejectedText)) break;
     let changed = false;
-    if (req.stream_options && /stream_options|include_usage/i.test(rejectedText)) {
+    if (req.max_tokens && /max_completion_tokens/i.test(rejectedText) && /unsupported|not supported|instead/i.test(rejectedText)) {
+      // Hunt 61: OpenAI's reasoning models (o3, gpt-5) take the reply size under this name only. Halving
+      // max_tokens four times ended every turn on them with the 400.
+      useCompletionTokens(req);
+      changed = true;
+    } else if (req.temperature !== undefined && /\btemperature\b/i.test(rejectedText)) {
+      delete req.temperature;
+      changed = true;
+    } else if (req.stream_options && /stream_options|include_usage/i.test(rejectedText)) {
       delete req.stream_options;
       changed = true;
     } else if (/reasoning_content/i.test(rejectedText) && Array.isArray(req.messages) && req.messages.some((m) => m && 'reasoning_content' in m)) {
@@ -677,10 +704,12 @@ async function chatCompletion(provider, messages, tools, onDelta, signal, maxTok
     const lk = learnedReqKey(provider);
     const prev0 = learnedReqShape.get(lk);
     const prev = prev0 && Date.now() - prev0.at < LEARNED_REQ_TTL_MS ? prev0 : {}; // an expired shape is not carried on
-    const next = { at: Date.now(), maxTokens: prev.maxTokens, noReasoning: prev.noReasoning };
+    const next = { at: Date.now(), maxTokens: prev.maxTokens, noReasoning: prev.noReasoning, noTemperature: prev.noTemperature, completionTokens: prev.completionTokens };
     let learned = false;
     if (startReasoning && !req.reasoning_effort) { next.noReasoning = true; learned = true; }
     if (req.max_tokens && startMax && Number(req.max_tokens) < startMax) { next.maxTokens = Number(req.max_tokens); learned = true; }
+    if (startTemperature && req.temperature === undefined) { next.noTemperature = true; learned = true; }
+    if (!startCompletionTokens && req.max_completion_tokens !== undefined) { next.completionTokens = true; learned = true; }
     if (learned) learnedReqShape.set(lk, next);
     else if (prev0 && prev0 !== prev) learnedReqShape.delete(lk);
   }
@@ -1272,7 +1301,7 @@ function leanProviderOrder(rows) {
     if (!cli && (p.apiKey || p.oauthProvider)) return 1;
     return /^claude\b/i.test(String(p.oauthProvider || p.transport || '')) || /^claude/i.test(String(p.model || '')) ? 2 : 3;
   };
-  const fast = (p) => (/flash|haiku|mini|lite|fast|instant|small|8b|nano/i.test(String((p && p.model) || '')) ? 0 : 1);
+  const fast = (p) => (/flash|haiku|(?<!ge)mini|lite|fast|instant|small|8b|nano/i.test(String((p && p.model) || '')) ? 0 : 1);
   return (Array.isArray(rows) ? rows : [])
     .filter((p) => { if (!p) return false; const k = gate.keyFor(p); if (seen.has(k)) return false; seen.add(k); return true; })
     .map((p, i) => ({ p, i }))

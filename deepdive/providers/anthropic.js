@@ -26,7 +26,17 @@ function toMessages(rest) {
   return out;
 }
 
-function createAnthropic({ apiKey, model = 'claude-sonnet-5-5', baseUrl = 'https://api.anthropic.com', version = '2023-06-01', fetch: fetchImpl = null, headers = {}, timeoutMs = 60000, now = Date.now } = {}) {
+/**
+ * Claude 4.7 and later, and every 5.x, refuse `temperature` (a 400) and most of them always think first: the
+ * thinking counts against max_tokens, so a small limit would end before the answer. Low effort keeps it quick.
+ */
+function newer(model) {
+  const m = /claude-(?:opus|sonnet|haiku|fable|mythos)-(\d+)(?:-(\d{1,2}))?(?!\d)/.exec(String(model || ''));
+  return !!m && (Number(m[1]) > 4 || (Number(m[1]) === 4 && Number(m[2] || 0) >= 7));
+}
+const THINK_ROOM = 2048;
+
+function createAnthropic({ apiKey, model = 'claude-sonnet-5-6', baseUrl = 'https://api.anthropic.com', version = '2023-06-01', fetch: fetchImpl = null, headers = {}, timeoutMs = 60000, now = Date.now } = {}) {
   if (!apiKey) throw new ProviderError('Anthropic needs an API key', { code: 'config' });
   const base = String(baseUrl).replace(/\/+$/, '');
   const hdrs = () => ({ 'x-api-key': apiKey, 'anthropic-version': version, ...headers });
@@ -34,7 +44,9 @@ function createAnthropic({ apiKey, model = 'claude-sonnet-5-5', baseUrl = 'https
   async function complete({ messages, tools = null, maxTokens = 400, temperature = 0, signal = null, onDelta = null, stream = true } = {}) {
     const t0 = now();
     const { system, rest } = splitSystem(messages);
-    const body = { model, max_tokens: maxTokens, temperature, messages: toMessages(rest), stream };
+    const body = newer(model)
+      ? { model, max_tokens: maxTokens + THINK_ROOM, output_config: { effort: 'low' }, messages: toMessages(rest), stream }
+      : { model, max_tokens: maxTokens, temperature, messages: toMessages(rest), stream };
     if (system) body.system = system;
     if (Array.isArray(tools) && tools.length) body.tools = tools.map((t) => ({ name: t.name, description: t.description || '', input_schema: t.parameters || { type: 'object', properties: {} } }));
     const { res, done } = await postJson(`${base}/v1/messages`, { headers: hdrs(), body, signal, fetchImpl, timeoutMs });
@@ -72,4 +84,4 @@ function createAnthropic({ apiKey, model = 'claude-sonnet-5-5', baseUrl = 'https
   return { id: `anthropic:${model}`, kind: 'anthropic', model, baseUrl: base, complete, warm, streams: true, supportsTools: true, supportsImages: true };
 }
 
-module.exports = { createAnthropic, toMessages };
+module.exports = { createAnthropic, toMessages, newer };

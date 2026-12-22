@@ -94,7 +94,7 @@ test('hud + ipc + chat: the guide layer draws circles, arrows and a step card; s
   const slash = read('src/hooks/slashCommands.jsx');
   assert.ok(/case 'deepdive': \{/.test(slash));
   assert.ok(/dd\('run', \{ task: taskText, mode \}/.test(slash));
-  assert.ok(!(require('child_process').execSync('git -C ' + JSON.stringify(ROOT) + ' status --porcelain -- src/App.jsx', { encoding: 'utf8' }).trim()), 'src/App.jsx is untouched');
+  assert.ok(!/deepdive/i.test(read('src/App.jsx')), 'App.jsx knows nothing about it');
   const panel = read('src/components/deepdive/DeepdivePanel.jsx');
   for (const s of ['data-testid="deepdive-needs-key"', 'data-testid="deepdive-listen"', 'data-testid="deepdive-steer"', 'Speak replies']) assert.ok(panel.includes(s), s);
   const hook = read('src/hooks/useDeepdiveListen.js');

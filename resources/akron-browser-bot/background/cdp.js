@@ -219,19 +219,62 @@ const SPECIAL_KEYS = {
   pagedown: { key: "PageDown", code: "PageDown", vk: 34 },
 };
 
+// Punctuation on a US keyboard: [code, virtual key code]. The character's own code is another key: "." is 46,
+// which is Delete, "#" is 35 (End) and "'" is 39 (right arrow), so those keys deleted text or moved the
+// cursor instead of typing (hunt 61).
+const PUNCTUATION = {
+  ";": ["Semicolon", 186], ":": ["Semicolon", 186], "=": ["Equal", 187], "+": ["Equal", 187],
+  ",": ["Comma", 188], "<": ["Comma", 188], "-": ["Minus", 189], _: ["Minus", 189],
+  ".": ["Period", 190], ">": ["Period", 190], "/": ["Slash", 191], "?": ["Slash", 191],
+  "`": ["Backquote", 192], "~": ["Backquote", 192], "[": ["BracketLeft", 219], "{": ["BracketLeft", 219],
+  "\\": ["Backslash", 220], "|": ["Backslash", 220], "]": ["BracketRight", 221], "}": ["BracketRight", 221],
+  "'": ["Quote", 222], '"': ["Quote", 222],
+  "!": ["Digit1", 49], "@": ["Digit2", 50], "#": ["Digit3", 51], $: ["Digit4", 52], "%": ["Digit5", 53],
+  "^": ["Digit6", 54], "&": ["Digit7", 55], "*": ["Digit8", 56], "(": ["Digit9", 57], ")": ["Digit0", 48],
+};
+
+// On a Mac the system's menus turn these chords into edits, not the page, so a key event alone does nothing:
+// "ctrl+a, Backspace" removed one character instead of everything (hunt 61). Chrome takes the edit by name.
+const MAC_EDIT_COMMANDS = { a: "selectAll", c: "copy", x: "cut", v: "paste", z: "undo", y: "redo" };
+let onMac = null;
+async function isMac() {
+  if (onMac === null) {
+    try {
+      onMac = (await chrome.runtime.getPlatformInfo())?.os === "mac";
+    } catch {
+      return false;
+    }
+  }
+  return onMac;
+}
+
+function macEditCommand(key, modifiers) {
+  const command = MAC_EDIT_COMMANDS[String(key).toLowerCase()];
+  const chord = modifiers & ~MODIFIERS.shift;
+  if (!command || (chord !== MODIFIERS.meta && chord !== MODIFIERS.ctrl)) return "";
+  if (modifiers & MODIFIERS.shift) return command === "undo" ? "redo" : "";
+  return command;
+}
+
 function parseCombo(combo) {
+  // "+" itself, alone or at the end of a chord ("ctrl++"), is a key and not a separator.
+  const plus = /(^|\+)\s*\+\s*$/.test(String(combo));
   const parts = String(combo)
     .split("+")
     .map((p) => p.trim())
     .filter(Boolean);
   let modifiers = 0;
-  let main = parts.pop() || "";
+  const main = plus ? "+" : parts.pop() || "";
   for (const p of parts) {
     const bit = MODIFIERS[p.toLowerCase()];
     if (bit) modifiers |= bit;
   }
   const lower = main.toLowerCase();
   if (SPECIAL_KEYS[lower]) return { ...SPECIAL_KEYS[lower], modifiers };
+  if (PUNCTUATION[main]) {
+    const [code, vk] = PUNCTUATION[main];
+    return { key: main, code, vk, text: main, modifiers };
+  }
   if (main.length === 1) {
     const ch = main;
     const upper = ch.toUpperCase();
@@ -255,10 +298,12 @@ export async function keyCombo(tabId, combo) {
     windowsVirtualKeyCode: k.vk,
     nativeVirtualKeyCode: k.vk,
   };
+  const command = macEditCommand(k.key, k.modifiers);
   await send(tabId, "Input.dispatchKeyEvent", {
     type: k.text ? "keyDown" : "rawKeyDown",
     ...base,
     ...(k.text ? { text: k.text, unmodifiedText: k.text } : {}),
+    ...(command && (await isMac()) ? { commands: [command] } : {}),
   });
   await send(tabId, "Input.dispatchKeyEvent", { type: "keyUp", ...base });
 }

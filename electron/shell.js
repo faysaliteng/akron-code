@@ -85,6 +85,8 @@ class ShellManager {
       } catch (_) { /* ignore */ }
     }
 
+    // One decoder per stream: a multibyte character split across two pipe chunks became U+FFFD (hunt 61).
+    try { proc.stdout.setEncoding('utf8'); proc.stderr.setEncoding('utf8'); } catch (_) { /* a stub without streams */ }
     const feed = (d) => {
       if (entry.proc !== proc) return; // output of a replaced shell
       entry.buffer += d.toString();

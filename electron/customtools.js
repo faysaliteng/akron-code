@@ -176,6 +176,7 @@ function makeExecutor(spec) {
       child = spawn(cmd, argv, {
         cwd,
         detached: process.platform !== 'win32',
+        windowsHide: true, // no console window flashing up from the app on Windows
         env: { ...process.env, ...argEnv(args), TOOL_ARGS_JSON: payload },
         stdio: ['pipe', 'pipe', 'pipe'],
       });
@@ -223,6 +224,8 @@ function makeExecutor(spec) {
     const timer = setTimeout(() => { timedOut = true; killTree(); setTimeout(() => done(1, 'SIGKILL'), 200); }, spec.timeoutMs);
     if (timer.unref) timer.unref();
 
+    child.stdout.setEncoding('utf8'); // a character split over two chunks stays whole (hunt 61)
+    child.stderr.setEncoding('utf8');
     child.stdout.on('data', (d) => { if (out.length < MAX_OUT * 2) out += d.toString(); });
     child.stderr.on('data', (d) => { if (err.length < MAX_OUT * 2) err += d.toString(); });
     child.on('error', (e) => { err += '\n' + e.message; done(1, null); });

@@ -2,7 +2,7 @@
 /**
  * Deepdive's native layer, one per platform, all speaking the macOS helper's JSON-lines protocol:
  *   darwin  native/computer-helper (Swift: AX + CGEvent, ScreenCaptureKit, the input monitor)
- *   win32   deepdive/native/computer-helper-win/AkronUiaHelper.ps1 (UI Automation + SendInput / PostMessage)
+ *   win32   deepdive/native/computer-helper-win (C#: UI Automation, SendInput / PostMessage, the screen stream, the input monitor)
  *   linux   deepdive/native/computer-helper-linux/akron_atspi.py (AT-SPI2; input through AT-SPI's device events)
  * The Windows and Linux trees are normalised here to the AX role names the snapshot builder knows
  * (deepdive/src/ax-snapshot.js), so everything above the native layer is the same on all three.
@@ -75,25 +75,28 @@ function adapter(h, { platform, mapRole, backgroundPosting }) {
   };
 }
 
-const WIN_SCRIPT = path.join(__dirname, '..', 'native', 'computer-helper-win', 'AkronUiaHelper.ps1');
+const { scriptPath, spawnWin, REL: WIN_REL } = require('./win-helper');
+const WIN_SCRIPT = path.join(__dirname, '..', WIN_REL);
 const LINUX_SCRIPT = path.join(__dirname, '..', 'native', 'computer-helper-linux', 'akron_atspi.py');
-
-/** Where the scripts live: a packaged app's resources, else the package's own `native/` folder. */
-function scriptPath(rel, { resourcesPath = process.resourcesPath, exists = require('fs').existsSync } = {}) {
-  const cands = [];
-  if (resourcesPath) cands.push(path.join(resourcesPath, rel));
-  cands.push(path.join(__dirname, '..', rel));
-  return cands.find((p) => { try { return exists(p); } catch (_) { return false; } }) || cands[cands.length - 1];
-}
 
 function createWinNative({ helper, spawnFn, scriptPath: sp } = {}) {
   const { createHelperClient } = require('./helper-client');
-  const script = sp || scriptPath(path.join('native', 'computer-helper-win', 'AkronUiaHelper.ps1'));
-  const h = helper || createHelperClient({
-    platform: 'win32', platforms: ['win32'], binPath: script,
-    spawnFn: spawnFn || ((bin, args, opts) => require('child_process').spawn('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', bin, ...args], { ...opts, windowsHide: true })),
-  });
-  return adapter(h, { platform: 'win32', mapRole: winRole, backgroundPosting: true });
+  const script = sp || scriptPath(WIN_REL);
+  const start = spawnFn || spawnWin;
+  // Windows compiles the helper when it starts: the first request may take that much longer.
+  const h = helper || createHelperClient({ platform: 'win32', platforms: ['win32'], binPath: script, startMs: 20000, spawnFn: start });
+  return {
+    ...adapter(h, { platform: 'win32', mapRole: winRole, backgroundPosting: true }),
+    hit: async ({ x, y, pid }) => { const r = await h.call('hit', compact({ x, y, pid })); if (r && r.node) normalizeTree({ nodes: [r.node] }, winRole); return r; },
+    /** Start an app by its Start-menu name, or bring the running one to the front; `fresh`: a window of its own in any case. */
+    open: (app, { fresh = false } = {}) => h.call('open', compact({ app: String(app || ''), fresh: fresh || undefined })),
+    watchStart: (a = {}) => h.call('watch_start', compact({ fps: a.fps, scale: a.scale, pid: a.pid, crop: a.crop, maxSide: a.maxSide })),
+    watchStop: () => h.call('watch_stop', {}),
+    watchStatus: () => h.call('watch_status', {}),
+    frame: (a = {}) => h.call('frame', compact({ quality: a.quality, mask: a.mask && a.mask.length ? a.mask : undefined, keep: a.keep && a.keep.length ? a.keep : undefined, shortSide: a.shortSide, grid: a.grid, gridUnit: a.gridUnit, region: a.region })),
+    // The input monitor is a second process of the same helper: createMonitor({ binPath: monitorBin(), spawnFn: monitorSpawn }).
+    monitorBin: () => script, monitorSpawn: start,
+  };
 }
 
 function createLinuxNative({ helper, spawnFn, scriptPath: sp } = {}) {

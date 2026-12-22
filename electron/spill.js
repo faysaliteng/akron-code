@@ -32,11 +32,14 @@ function sliceHead(text, maxBytes = HEAD_BYTES, maxLines = HEAD_LINES) {
   for (let i = 0; i < lines.length && i < maxLines; i++) {
     const ln = lines[i];
     const b = Buffer.byteLength(ln + '\n', 'utf8');
-    if (bytes > 0 && bytes + b > maxBytes) break;
+    // Hunt 61: the first line was always taken whole, so a one-line output (minified JSON, a data URI) came back in
+    // full as the head and again as the tail: twice the size the spill was meant to save.
+    if (bytes + b > maxBytes) break;
     out.push(ln);
     bytes += b;
   }
-  if (!out.length && text) return Buffer.from(text, 'utf8').subarray(0, maxBytes).toString('utf8');
+  // Only blank lines fitted: a piece of the long line instead (without the half character at the cut).
+  if (!out.some(Boolean) && text) return Buffer.from(text, 'utf8').subarray(0, maxBytes).toString('utf8').replace(/\uFFFD+$/, '');
   return out.join('\n');
 }
 
@@ -47,13 +50,13 @@ function sliceTail(text, maxBytes = TAIL_BYTES, maxLines = TAIL_LINES) {
   for (let i = lines.length - 1; i >= 0 && out.length < maxLines; i--) {
     const ln = lines[i];
     const b = Buffer.byteLength(ln + '\n', 'utf8');
-    if (bytes > 0 && bytes + b > maxBytes) break;
+    if (bytes + b > maxBytes) break;
     out.unshift(ln);
     bytes += b;
   }
-  if (!out.length && text) {
+  if (!out.some(Boolean) && text) {
     const buf = Buffer.from(text, 'utf8');
-    return buf.subarray(Math.max(0, buf.length - maxBytes)).toString('utf8');
+    return buf.subarray(Math.max(0, buf.length - maxBytes)).toString('utf8').replace(/^\uFFFD+/, '');
   }
   return out.join('\n');
 }

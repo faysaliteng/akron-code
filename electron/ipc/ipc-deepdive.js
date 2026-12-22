@@ -1,11 +1,13 @@
 'use strict';
 /**
  * Deepdive IPC: Akron's own computer-use agent, behind the `deepdive` feature flag
- * (features.json, off by default); macOS in this phase (Windows UIA / Linux AT-SPI documented
- * as the next phase in docs/DEEPDIVE.md). Deepdive has one mode: the screen streamed as pictures
+ * (features.json, on by default; idle until a key for the live model is saved); macOS and Windows,
+ * Linux without the screen stream. Deepdive has one mode: the screen streamed as pictures
  * to a realtime model (OpenAI Realtime by default, Gemini Live by setting), its commands run as they
  * arrive with real clicks and keystrokes. Without a realtime key a run says it needs a live-video model.
  * The helper starts with Akron when the flag is on and stays resident; it exits with the app.
+ *
+ * The chat agent starts it with its own tool (deepdive-tool.js, `mcp__computer__deepdive`).
  *
  * Channel `autobot:deepdive`, ops:
  *   status                       flag, platform, helper, engine, loop, voice, journal path, live backend
@@ -64,7 +66,8 @@ function cardWindow() {
 function register({ ipcMain, electron = null, computer, computeruse, pendingComputerUseRef, broadcast, store, createNative, journalDir, grantsFile, platform = process.platform,
   hud = null, confirm = null, audit = null, listAudit = null, model = null, openApp = undefined, speaker = null,
   monitor: monitorDep = undefined, watcher: watcherDep = undefined, web: webDep = undefined, judge: judgeDep = undefined, live: liveDep = undefined, tiny = undefined, helperDir = '', warmOnStart = undefined } = {}) {
-  const send = (evt) => { try { broadcast && broadcast(evt); } catch (_) {} };
+  const keysHeld = () => { try { const rt = realtime(); return (rt && rt.has) || {}; } catch (_) { return {}; } };
+  const send = (evt) => { try { broadcast && broadcast(evt && evt.kind === 'ended' && evt.type === 'deepdive' ? host.withKeyHint(evt, keysHeld()) : evt); } catch (_) {} };
   const flagOn = () => { try { return !!store.getFeatures().deepdive; } catch (_) { return false; } };
   const autoApprove = () => { try { return !!store.getFeatures().autoApproveAgentTools; } catch (_) { return false; } };
   const settings = () => { try { return (store && typeof store.getSettings === 'function' && store.getSettings()) || {}; } catch (_) { return {}; } };
@@ -87,7 +90,10 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
   let speakReplies = false;
   // The realtime session factory: a test's stub, else a Gemini / OpenAI key from the saved providers or the Keychain, read per run.
   const realtime = liveDep !== undefined ? () => adaptLive(liveDep) : () => { try { return host.realtimeFor({ settings: settings() }); } catch (_) { return null; } };
-  const liveInfo = () => { const rt = realtime(); let any = false; try { any = !!(rt && rt.available()); } catch (_) {} return { any, backend: any ? rt.backend || '' : '', model: any ? rt.model || '' : '', streaming: !!(agent && agent.status().live), warm: !!(agent && agent.status().warmSession), hint: any ? '' : host.NO_LIVE_HINT }; };
+  const liveInfo = () => { const rt = realtime(); let any = false; try { any = !!(rt && rt.available()); } catch (_) {} return { any, has: (rt && rt.has) || {}, backend: any ? rt.backend || '' : '', model: any ? rt.model || '' : '', streaming: !!(agent && agent.status().live), warm: !!(agent && agent.status().warmSession), hint: any ? '' : host.NO_LIVE_HINT }; };
+
+  /** Switched on, on a platform with a helper, with a key for the live model: else nothing starts and no chat is offered the tool. */
+  const canRun = () => flagOn() && SUPPORTED_PLATFORMS.has(platform) && !!liveInfo().any;
 
   function theNative() {
     if (native) return native;
@@ -98,7 +104,7 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
   // with the app (its stdin closes). Nothing is captured and nothing leaves the machine until a run starts.
   let helperWarmedAt = 0;
   function warmHelper() {
-    if (!SUPPORTED_PLATFORMS.has(platform) || !flagOn() || Date.now() - helperWarmedAt < 30000) return;
+    if (!canRun() || Date.now() - helperWarmedAt < 30000) return;
     helperWarmedAt = Date.now();
     try { const n = theNative(); if (n && typeof n.ping === 'function') Promise.resolve(n.ping()).catch(() => {}); } catch (_) {}
   }
@@ -112,7 +118,8 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
   }
   function theOpenApp() {
     if (openApp === null) return null;
-    const inner = typeof openApp === 'function' ? openApp : (computer && typeof computer.openApp === 'function' ? (name) => computer.openApp(name) : null);
+    const nat = platform === 'win32' ? theNative() : null; // Windows: the helper looks the name up in the Start menu
+    const inner = typeof openApp === 'function' ? openApp : nat && nat.open ? (name) => nat.open(name) : (computer && typeof computer.openApp === 'function' ? (name) => computer.openApp(name) : null);
     if (!inner) return null;
     // Only an app name or bundle id ever reaches /usr/bin/open (never a path, file URL or scheme).
     return async (name) => {
@@ -143,7 +150,7 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
     const nat = theNative();
     agent = deepdive.createAgent({
       platform, native: nat, engine: eng, model: theModel(), journal, grants, enabled: flagOn,
-      monitor: monitorDep !== undefined ? monitorDep : (platform === 'darwin' ? deepdive.createMonitor({ binPath: nat && nat.monitorBin ? nat.monitorBin() : null }) : null),
+      monitor: monitorDep !== undefined ? monitorDep : (nat && nat.monitorBin ? deepdive.createMonitor({ binPath: nat.monitorBin(), ...(nat.monitorSpawn ? { spawnFn: nat.monitorSpawn } : {}) }) : null),
       watcher: watcherDep, judge: judgeDep, realtime,
       web: webDep !== undefined ? webDep : deepdive.createWebSurface({ browser: (() => { try { return require('../browser'); } catch (_) { return null; } })() }),
       openApp: theOpenApp(), excludeBundle: 'com.autobot.app', ownPid: process.pid,
@@ -153,7 +160,7 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
       hud: {
         label: (t) => { if (theHud && theHud.showAction) theHud.showAction({ label: String(t || 'Deepdive').slice(0, 60) }).catch(() => {}); },
         marks: (m, hit) => { if (theHud && theHud.showMarks) theHud.showMarks({ marks: m, hitId: hit }).catch(() => {}); },
-        cursor: ({ x, y, label, ripple }) => { if (theHud && theHud.showAction) theHud.showAction({ x, y, label: String(label || 'Deepdive').slice(0, 60), ripple: !!ripple }).catch(() => {}); },
+        cursor: ({ x: px, y: py, label, ripple }) => { const { x, y } = overlayPoint(px, py); if (theHud && theHud.showAction) theHud.showAction({ x, y, label: String(label || 'Deepdive').slice(0, 60), ripple: !!ripple }).catch(() => {}); },
         guide: (g) => { if (theHud && theHud.showGuide) theHud.showGuide(g || {}).catch(() => {}); },
         clear: () => { if (theHud && theHud.clearMarks) theHud.clearMarks(); if (theHud && theHud.clearGuide) theHud.clearGuide(); },
       },
@@ -161,6 +168,11 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
     });
     if (theHud && typeof theHud.onStop === 'function') theHud.onStop(() => { try { agent.stop('hud'); } catch (_) {} });
     return agent;
+  }
+  /** Windows: the helper counts real pixels, the overlay window counts scaled ones. */
+  function overlayPoint(x, y) {
+    if (platform === 'win32' && Number.isFinite(x) && Number.isFinite(y)) { try { return require('electron').screen.screenToDipPoint({ x: Math.round(x), y: Math.round(y) }); } catch (_) {} }
+    return { x, y };
   }
   const loopStatus = () => (agent ? agent.status() : { running: false });
   function grantLines(app, tier, remember = false) {
@@ -181,6 +193,55 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
     return require('../bridge-approval').ensureComputerGrant({ computeruse, computer, pendingComputerUseRef, send, autoApprove }, tool, args || {});
   };
   const err = (e) => ({ ok: false, code: (e && e.code) || 'error', error: String((e && e.message) || e) });
+
+  const busy = () => !!(agent && agent.status().running);
+  /** Start a run (the panel, `/deepdive`, or the chat agent's tool). `granted`: the tool's own gate has asked already. `ended` resolves with how it ended. */
+  async function startRun(p) {
+    if (!SUPPORTED_PLATFORMS.has(platform)) return { ok: false, code: 'platform', error: 'Deepdive runs on macOS, Windows and Linux; this platform has no native layer.' };
+    const task = typeof p.task === 'string' ? p.task.trim() : '';
+    if (!task) return { ok: false, code: 'no_task', error: 'Tell Deepdive what to do first.' };
+    if (busy()) return { ok: false, code: 'busy', error: 'Deepdive is already running. Stop it first.' };
+    if (!p.granted && !(await grant('computer_deepdive_run', {}))) return { ok: false, code: 'denied', error: 'Deepdive needs Computer Use full control. You did not allow it.' };
+    const a = getAgent();
+    if (a.status().running) return { ok: false, code: 'busy', error: 'Deepdive is already running. Stop it first.' };
+    // One agent on the mouse and keyboard at a time: Computer Use in a chat turn waits while this runs.
+    const claim = computer && typeof computer.claimInput === 'function' ? computer.claimInput('deepdive') : { ok: true };
+    if (!claim.ok) return { ok: false, code: 'busy', error: claim.error || 'Computer Use is busy.' };
+    // Drive (real HID input, the pointer moves) is how Deepdive works; Background keeps the pointer with the user.
+    const mode = p.mode === 'background' ? 'background' : 'drive';
+    const saved = settings();
+    const speed = normalizeSpeed(p.speed || saved.deepdiveSpeed);
+    speakReplies = !!p.speak;
+    // No realtime key: say what is needed instead of running anything else.
+    if (!a.liveAvailable()) { try { if (computer && typeof computer.releaseInput === 'function') computer.releaseInput('deepdive'); } catch (_) {} return { ok: false, code: 'no_live', error: a.liveInfo().reason === deepdive.NO_LIVE ? host.NO_LIVE_HINT : a.liveInfo().reason }; }
+    // The HUD (and its Stop) stays up for the whole run; in Background mode bare Escape stays the user's
+    // (Escape twice within a second stops in both modes, through the input monitor).
+    try { if (theHud && typeof theHud.setSession === 'function') theHud.setSession({ active: true, bareEscape: mode === 'drive' }); } catch (_) {}
+    // The run outlives this IPC call: the renderer follows `deepdive` events and `status`.
+    const started = a.run({ task, app: typeof p.app === 'string' ? p.app : '', mode, maxMs: Math.min(600000, Math.max(30000, Number(p.maxMs) || 300000)), speed, ...(typeof p.words === 'string' ? { words: p.words } : {}) });
+    started.catch(() => {}).finally(() => {
+      try { if (computer && typeof computer.releaseInput === 'function') computer.releaseInput('deepdive'); } catch (_) {}
+      try { if (theHud && typeof theHud.setSession === 'function') theHud.setSession({ active: false }); } catch (_) {}
+      try { if (a.monitor) a.monitor.stop(); } catch (_) {}
+    });
+    await new Promise((r) => setTimeout(r, 30));
+    return { ok: true, ended: started, ...a.status() };
+  }
+  // The chat agent's tool (deepdive-tool.js): offered while the flag is on. Its Stop button (signal) stops the run.
+  require('../deepdive-tool').setService({
+    ready: canRun,
+    start: async ({ task, app, words, maxMs, signal }) => {
+      try {
+        if (!flagOn()) return { ok: false, code: 'off', error: 'Deepdive is switched off (Settings → Features → Deepdive).' };
+        if (signal && signal.aborted) return { ok: false, code: 'stopped', error: 'Stopped.' };
+        const r = await startRun({ task, app, words, maxMs, granted: true });
+        if (!r.ok) return r;
+        const stop = () => { try { agent.stop('user'); } catch (_) {} };
+        if (signal) { if (signal.aborted) stop(); else signal.addEventListener('abort', stop, { once: true }); }
+        return { ok: true, ended: r.ended.then((x) => host.withKeyHint(x, keysHeld())).catch((e) => ({ status: 'failed', message: String((e && e.message) || e) })).finally(() => { if (signal) signal.removeEventListener('abort', stop); }) };
+      } catch (e) { return err(e); }
+    },
+  });
 
   ipcMain.handle('autobot:deepdive', async (e, op, payload) => {
     const p = payload && typeof payload === 'object' ? payload : {};
@@ -248,7 +309,6 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
         return { ok: true, entries: all.filter((r) => r && r.event && r.event.actor === 'deepdive').slice(-limit) };
       }
       if (!SUPPORTED_PLATFORMS.has(platform)) return { ok: false, code: 'platform', error: 'Deepdive runs on macOS, Windows and Linux; this platform has no native layer.' };
-      const busy = () => !!(agent && agent.status().running);
       if (op === 'see') {
         if (busy()) return { ok: false, code: 'busy', error: 'Deepdive is running. Stop it first.' };
         if (!(await grant('computer_ax_find', p))) return { ok: false, code: 'denied', error: 'Deepdive needs Computer Use access. You did not allow it.' };
@@ -289,36 +349,7 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
         return await eng.act(el.id, { action, double: !!p.double, button: p.button === 'right' ? 'right' : 'left', allowPixel: true, pid: snap.app && snap.app.pid > 0 ? snap.app.pid : undefined });
       }
       if (op === 'journal') return { ok: true, file: journal.file, entries: journal.tail(Math.min(500, Number(p.limit) || 100)) };
-      if (op === 'run') {
-        const task = typeof p.task === 'string' ? p.task.trim() : '';
-        if (!task) return { ok: false, code: 'no_task', error: 'Tell Deepdive what to do first.' };
-        if (busy()) return { ok: false, code: 'busy', error: 'Deepdive is already running. Stop it first.' };
-        if (!(await grant('computer_deepdive_run', {}))) return { ok: false, code: 'denied', error: 'Deepdive needs Computer Use full control. You did not allow it.' };
-        const a = getAgent();
-        if (a.status().running) return { ok: false, code: 'busy', error: 'Deepdive is already running. Stop it first.' };
-        // One agent on the mouse and keyboard at a time: Computer Use in a chat turn waits while this runs.
-        const claim = computer && typeof computer.claimInput === 'function' ? computer.claimInput('deepdive') : { ok: true };
-        if (!claim.ok) return { ok: false, code: 'busy', error: claim.error || 'Computer Use is busy.' };
-        // Drive (real HID input, the pointer moves) is how Deepdive works; Background keeps the pointer with the user.
-        const mode = p.mode === 'background' ? 'background' : 'drive';
-        const saved = settings();
-        const speed = normalizeSpeed(p.speed || saved.deepdiveSpeed);
-        speakReplies = !!p.speak;
-        // No realtime key: say what is needed instead of running anything else.
-        if (!a.liveAvailable()) { try { if (computer && typeof computer.releaseInput === 'function') computer.releaseInput('deepdive'); } catch (_) {} return { ok: false, code: 'no_live', error: a.liveInfo().reason === deepdive.NO_LIVE ? host.NO_LIVE_HINT : a.liveInfo().reason }; }
-        // The HUD (and its Stop) stays up for the whole run; in Background mode bare Escape stays the user's
-        // (Escape twice within a second stops in both modes, through the input monitor).
-        try { if (theHud && typeof theHud.setSession === 'function') theHud.setSession({ active: true, bareEscape: mode === 'drive' }); } catch (_) {}
-        // The run outlives this IPC call: the renderer follows `deepdive` events and `status`.
-        const started = a.run({ task, app: typeof p.app === 'string' ? p.app : '', mode, maxMs: Math.min(600000, Math.max(30000, Number(p.maxMs) || 300000)), speed });
-        started.catch(() => {}).finally(() => {
-          try { if (computer && typeof computer.releaseInput === 'function') computer.releaseInput('deepdive'); } catch (_) {}
-          try { if (theHud && typeof theHud.setSession === 'function') theHud.setSession({ active: false }); } catch (_) {}
-          try { if (a.monitor) a.monitor.stop(); } catch (_) {}
-        });
-        await new Promise((r) => setTimeout(r, 30));
-        return { ok: true, ...a.status() };
-      }
+      if (op === 'run') { const { ended: _wait, ...r } = await startRun({ ...p, granted: false, words: undefined }); return r; }
       if (op === 'resume') { const a = getAgent(); return { ok: true, resumed: a.resume(), ...a.status() }; }
       return { ok: false, code: 'unknown_op', error: `Unknown Deepdive action "${op}".` };
     } catch (e) { return err(e); }

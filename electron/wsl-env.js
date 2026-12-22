@@ -190,8 +190,11 @@ function runIn(distro, linuxCwd, command, { timeout = 120000, signal } = {}) {
     try { child = spawn(exePath(), commandArgv(distro, linuxCwd, command), { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }); } catch (e) { resolve({ code: null, stdout: '', stderr: '', error: e }); return; }
     let stdout = '';
     let stderr = '';
-    child.stdout.on('data', (b) => { stdout += b.toString('utf8'); if (stdout.length > 2e6) stdout = stdout.slice(-2e6); });
-    child.stderr.on('data', (b) => { stderr += b.toString('utf8'); if (stderr.length > 2e6) stderr = stderr.slice(-2e6); });
+    // Decoded as one stream: a character split over two chunks stays whole.
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+    child.stdout.on('data', (b) => { stdout += b; if (stdout.length > 2e6) stdout = stdout.slice(-2e6); });
+    child.stderr.on('data', (b) => { stderr += b; if (stderr.length > 2e6) stderr = stderr.slice(-2e6); });
     const timer = timeout > 0 ? setTimeout(() => { try { child.kill(); } catch (_) {} }, timeout) : null;
     const onAbort = () => { try { child.kill(); } catch (_) {} };
     if (signal) signal.addEventListener('abort', onAbort, { once: true });

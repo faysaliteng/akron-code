@@ -246,7 +246,7 @@ function createTask(input = {}) {
       status: 'pending',
       owner: input.owner || null,
       blocks: Array.isArray(input.blocks) ? input.blocks.map(String) : [],
-      blockedBy: Array.isArray(input.blockedBy || input.blocked_by) ? input.blockedBy.map(String) : [],
+      blockedBy: Array.isArray(input.blockedBy || input.blocked_by) ? (input.blockedBy || input.blocked_by).map(String) : [],
       metadata: input.metadata && typeof input.metadata === 'object' ? { ...input.metadata } : {},
       links: mergeLinks([], input.links),
       createdAt: now(),

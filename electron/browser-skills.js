@@ -13,9 +13,11 @@ const path = require('path');
 const DEFAULT_DIR = path.join((process.env.AUTOBOT_HOME || path.join(os.homedir(), '.autobot')), 'browser-skills');
 
 function safeSlug(name) {
+  // Letters of every script count: a name in Japanese or Arabic used to become plain "skill", the same file for all.
   return String(name || 'skill')
+    .normalize('NFC')
     .toLowerCase()
-    .replace(/[^a-z0-9_-]+/g, '-')
+    .replace(/[^\p{L}\p{M}\p{N}_-]+/gu, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 64) || 'skill';
 }
@@ -102,7 +104,8 @@ function saveSkill(skill, dir = DEFAULT_DIR) {
 function loadSkill(nameOrSlug, dir = DEFAULT_DIR) {
   const slug = safeSlug(nameOrSlug);
   const filePath = path.join(dir, `${slug}.md`);
-  if (!fs.existsSync(filePath)) return null;
+  // A file whose own name differs (older versions left letters such as "é" out) is found by the name inside it.
+  if (!fs.existsSync(filePath)) return listSkills(dir).find((s) => s.name === String(nameOrSlug || '')) || null;
   return parseBrowserSkill(fs.readFileSync(filePath, 'utf8'), filePath);
 }
 
@@ -205,7 +208,9 @@ async function replaySkill(skill, driver, opts = {}) {
   let mutated = false;
 
   if (skill.startUrl && typeof driver.navigate === 'function' && !opts.skipStartUrl) {
-    await driver.navigate(skill.startUrl);
+    const r = await driver.navigate(skill.startUrl);
+    // Blocked or not loaded: the steps would act on whatever page is open now.
+    if (r && r.ok === false) return { ok: false, failedAtStep: -1, error: r.error || `${skill.startUrl} could not be opened.`, stepsRun: 0, healedCount: 0, llmTokensUsed: 0, results };
   }
 
   // Hunt 58: heals of earlier steps are kept even when a later step fails or the driver throws.
@@ -218,11 +223,13 @@ async function replaySkill(skill, driver, opts = {}) {
     if (action === 'navigate' && step.url) {
       const r = await driver.navigate(step.url);
       results.push({ step: i, action, ok: r?.ok !== false, healed: false });
+      if (r?.ok === false) return { ok: false, failedAtStep: i, error: r.error, stepsRun: i + 1, healedCount, llmTokensUsed: 0, results };
       continue;
     }
     if (action === 'press' && step.key) {
       const r = await driver.press(step.key);
       results.push({ step: i, action, ok: r?.ok !== false, healed: false });
+      if (r?.ok === false) return { ok: false, failedAtStep: i, error: r.error, stepsRun: i + 1, healedCount, llmTokensUsed: 0, results };
       continue;
     }
 

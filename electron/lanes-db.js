@@ -54,6 +54,21 @@ function postgresFromEnv(vars) {
   return null;
 }
 
+/** [key, url] for every other variable that points at the same local database as `pg`, moved to database `name`. */
+function sameDatabaseVars(vars, pg, name) {
+  const at = (u) => `${LOCAL_HOSTS.test(u.hostname) ? 'local' : u.hostname}:${u.port || 5432}${u.pathname}`;
+  const own = at(new URL(pg.url));
+  const out = [];
+  for (const [key, v] of Object.entries(vars)) {
+    if (key === pg.key || !/^postgres(ql)?:\/\//i.test(String(v))) continue;
+    let u; try { u = new URL(v); } catch (_) { continue; }
+    if (at(u) !== own) continue;
+    u.pathname = '/' + name;
+    out.push([key, u.toString()]);
+  }
+  return out;
+}
+
 const defaultClient = (url) => { const { Client } = require('pg'); return new Client({ connectionString: url, connectionTimeoutMillis: 4000, statement_timeout: 60000 }); };
 const adminUrlFor = (url) => { const u = new URL(url); u.pathname = '/postgres'; u.search = ''; return u.toString(); };
 
@@ -132,4 +147,4 @@ function impactText(worker, impact) {
   return `Database impact of ${String(worker).replace(/[-_]+$/, '')}'s changes: ${parts.join('; ')}. Read ${one ? 'it' : 'them'} before running ${one ? 'it' : 'them'} against your database.`;
 }
 
-module.exports = { readEnvVars, setEnvVar, postgresFromEnv, clonePostgres, dropPostgres, redisForLane, releaseRedisDb, dbImpact, impactText, hidePassword };
+module.exports = { readEnvVars, setEnvVar, postgresFromEnv, sameDatabaseVars, clonePostgres, dropPostgres, redisForLane, releaseRedisDb, dbImpact, impactText, hidePassword };

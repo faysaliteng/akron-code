@@ -16,7 +16,7 @@ import { DeepdivePanel } from '../deepdive/DeepdivePanel.jsx'; // Deepdive: Akro
 const SETTINGS_GROUP_LABELS = { general: 'General', models: 'Models', agent: 'Agent', code: 'Code', integrations: 'Integrations', system: 'System' };
 import { MigrationWizard } from './MigrationWizard.jsx';
 import { PhoneLinkCard } from './PhoneLinkCard.jsx';
-import { AkronTinyCard, ApplicationSettingsSection, AppUpdateSettingsSection, RemoteServerToggle, AppearanceStudioSection, BrowserSettingsSection, ModelsAndLimitsSection, GiveFeedbackSection, MediaStudioApiKeysSection, AutoSwitchBrainSection, FreeLLMAPISection } from './ExtendedSettingsPanels.jsx';
+import { AkronTinyCard, ApplicationSettingsSection, AppUpdateSettingsSection, RemoteServerToggle, AppearanceStudioSection, BrowserSettingsSection, ModelsAndLimitsSection, GiveFeedbackSection, MediaStudioApiKeysSection, AutoSwitchBrainSection, FreeLLMAPISection, linkedAppearance } from './ExtendedSettingsPanels.jsx';
 import { syncProviderForOrchestratorToggle } from '../../utils/settingsPersistence.js';
 import { hasConfiguredOrchestratorModels, ORCH_SETUP_NOTICE } from '../../utils/tutorialPresets.js';
 import { OrchPaidProvidersPanel } from './OrchPaidProvidersPanel.jsx';
@@ -246,7 +246,12 @@ export function SettingsModalBody({
       const first = r && r.ok && r.models && r.models[0];
       if (first) {
         const base = r.base || 'http://localhost:11434/v1';
-        setProvider((v) => ({ ...v, baseURL: base, model: first.name, apiKey: '', supportsTools: true }));
+        // Hunt 61: drop the subscription account too (as applyOllamaModel does), or the next turn still
+        // goes to it. A model of this server that is already in use stays in use.
+        setProvider((v) => {
+          const keep = !v.oauthProvider && normBase(v.baseURL) === normBase(base) && r.models.some((m) => m.name === v.model);
+          return { ...v, baseURL: base, model: keep ? v.model : first.name, apiKey: '', supportsTools: true, oauthProvider: '', transport: '', accessToken: '', oauth: false };
+        });
         setKeyForEntry(base, '');
       }
       return r;
@@ -350,7 +355,7 @@ export function SettingsModalBody({
   const testVoice = useVoiceDictation({
     engine: settings.voiceEngine || 'auto',
     lang: settings.voiceLang || 'en-US',
-    onTranscript: (t) => setVoiceTestOut(t),
+    onTranscript: (t) => { setVoiceTestErr(''); setVoiceTestOut(t); },
     onError: (e) => setVoiceTestErr(e),
   });
 
@@ -647,7 +652,7 @@ export function SettingsModalBody({
                 <div className="settings-card">
                   <TypographySettingsSection
                     typography={settings.typography}
-                    onChange={(nextTypo) => setSettings({ ...settings, typography: nextTypo })}
+                    onChange={(nextTypo) => setSettings({ ...settings, ...linkedAppearance(settings.typography, nextTypo), typography: nextTypo })}
                     setNotice={setNotice}
                   />
                 </div>
@@ -898,7 +903,10 @@ export function SettingsModalBody({
                       onClick={async () => {
                         setCtMsg('');
                         try {
-                          await window.autobot.customToolSave(ctDraft);
+                          // Hunt 61: "no" in the native question comes back as { ok: false }, not as an error; the
+                          // draft was wiped with "Saved" for a tool that was never saved.
+                          const r = await window.autobot.customToolSave(ctDraft);
+                          if (r && r.ok === false) { setCtMsg(r.error || 'Not saved.'); return; }
                           setCtMsg(`Saved tool "${ctDraft.name}".`);
                           setCtDraft({ name: '', description: '', runtime: 'node', script: 'const args = JSON.parse(process.env.TOOL_ARGS_JSON || "{}");\nconsole.log("ok", args);' });
                           refreshCustomTools();
@@ -1232,7 +1240,7 @@ export function SettingsModalBody({
                       Check 3-OS Driver Status
                     </button>
                   </div>
-                  <label className="check" data-testid="deepdive-toggle" title="Akron's own computer-use agent: it reads the front app's controls as numbered elements, plans one command per line with your model and acts on the elements. Background mode leaves the pointer to you; any move or keystroke of yours pauses it. macOS first."><input type="checkbox" checked={!!features.deepdive} onChange={(e) => saveFeat({ ...features, deepdive: e.target.checked })} /> Deepdive — Akron&apos;s own computer-use agent (element overlay, background mode, voice)</label>
+                  <label className="check" data-testid="deepdive-toggle" title="Akron's own computer-use agent: it watches your whole screen live and does a job you give it with the real mouse and keyboard, in any app and any browser. Start it from a chat (just ask, or /deepdive) or from the panel below. Moving the mouse or typing pauses it; Escape twice stops it. It needs an OpenAI or Gemini key. Works on macOS and Windows."><input type="checkbox" checked={!!features.deepdive} onChange={(e) => saveFeat({ ...features, deepdive: e.target.checked })} /> Deepdive — Akron&apos;s own live computer agent (any app, any browser, voice)</label>
                   {features.deepdive && <DeepdivePanel settings={settings} setNotice={setNotice} />}
                   <label className="check"><input type="checkbox" checked={!!features.chrome} onChange={(e) => saveFeat({ ...features, chrome: e.target.checked })} /> Chrome control (CDP)</label>
                   {features.chrome && (

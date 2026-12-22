@@ -131,7 +131,7 @@ test('grants: session grants stay in memory, remembered ones go to a 0600 file, 
   assert.strictEqual(fs.existsSync(file), false, 'a session grant is not written');
   g.grant({ name: 'Notes', bundleId: 'com.apple.Notes' }, 'read', { remember: true });
   assert.strictEqual(fs.existsSync(file), true);
-  assert.strictEqual(fs.statSync(file).mode & 0o777, 0o600);
+  if (process.platform !== 'win32') assert.strictEqual(fs.statSync(file).mode & 0o777, 0o600); // Windows: the folder of the user is private by itself
   assert.strictEqual(g.allows('com.apple.notes', 'full'), false, 'read does not satisfy full');
   assert.strictEqual(g.allows('com.apple.notes', 'read'), true);
   const g2 = createGrants({ file });

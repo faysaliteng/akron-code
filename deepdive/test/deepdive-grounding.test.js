@@ -141,7 +141,7 @@ test('the journal records looks and actions under AUTOBOT_HOME, never typed text
   assert.strictEqual(entries[1].kind, 'act');
   assert.strictEqual(entries[1].valueLen, 16);
   assert.ok(!fs.readFileSync(journal.file, 'utf8').includes('Quarterly'), 'typed text is not journaled');
-  assert.strictEqual((fs.statSync(journal.file).mode & 0o777), 0o600);
+  if (process.platform !== 'win32') assert.strictEqual((fs.statSync(journal.file).mode & 0o777), 0o600);
   const { defaultDir } = require('../src/journal');
   assert.ok(defaultDir().startsWith(process.env.AUTOBOT_HOME), 'the default journal lives in the sealed AUTOBOT_HOME under tests');
   fs.rmSync(dir, { recursive: true, force: true });

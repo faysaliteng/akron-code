@@ -130,6 +130,7 @@ const ALLOW = (name, defs = null) => {
   if (!n || isDenied(n)) return false;
   if (remoteTurn().isRemoteTool(n)) return Boolean(remoteTurn().active());
   if (n === 'Swarm' && !swarmAllowed()) return false;
+  if (n === 'mcp__computer__deepdive' && !require('./deepdive-tool').offered()) return false; // only where Deepdive can run
   // An explicitly grouped name (incl. aliases such as codebase_search), or any other defined tool.
   return Boolean(explicitGroupsOf(n)) || knownTool(n, defs) || isRegisteredCustomTool(n);
 };
@@ -297,6 +298,7 @@ function bridgeTools(defs, groups = null, { headless = false } = {}) {
 
 function indicatorFor(name) {
   if (name === 'ext_browser') return 'Using your browser (Akron Browser Bot)';
+  if (name === 'mcp__computer__deepdive') return 'Deepdive is using your computer';
   if (name.startsWith('mcp__computer__')) return 'Using your computer (Computer Use)';
   if (name.startsWith('browser_')) return 'Using the in-app browser';
   if (name === 'CreateCustomTool' || name === 'create_skill' || name === 'ExtractSkill') return 'Creating a reusable tool/skill';
@@ -496,6 +498,7 @@ function promptWantsBridge(text) {
   const s = String(text || '').replace(/(?<![\w:/~.])(?:~|\.{1,2})?\/[^\s'"`)]+/g, ' ');
   // Browser / computer / in-app-browser work.
   if (/\b(browser|brave|chrome|edge|tab|tabs|web ?page|website|site|url|https?:\/\/|click|screenshot|screen|desktop|computer|ext_browser|browser ?bot|akron)\b/i.test(s)) return true;
+  if (require('./deepdive-tool').wantsComputer(s)) return true;
   // Akron's code index (codebase_search), when the request asks for it.
   if (/\b(codebase_?search|semantic (code )?search|search the (code ?base|code|project|repo)|code index|ranked by relevance)\b/i.test(s)) return true;
   // UI work: verify_ui (a cheap vision check) is reached through the bridge.
@@ -805,7 +808,7 @@ function bridgeGroupsFor(text) {
   if (/\b(browser|brave|chrome|edge|tab|tabs|web ?page|url|https?:\/\/|click|ext_browser|browser ?bot)\b/i.test(s)) g.add('browser');
   if (/\b(website|site|ui|layout|frontend|front-end|landing page|html|css|responsive|verify_ui|screenshot)\b/i.test(s)) g.add('ui');
   if (/\b(deploy|deployment|preview (?:url|link)|publish (?:it|the site|this)|netlify|vercel|preview_deploy)\b/i.test(s)) g.add('deploy');
-  if (/\b(screen|desktop|computer)\b/i.test(s)) g.add('computer');
+  if (/\b(screen|desktop|computer)\b/i.test(s) || require('./deepdive-tool').wantsComputer(s)) g.add('computer');
   if (/\b(codebase_?search|semantic (code )?search|search the (code ?base|code|project|repo)|code index|ranked by relevance)\b/i.test(s)) g.add('code');
   if (/\b(video|videos|image|images|picture|photo|illustration|clip|animation|generateimage|generatevideo)\b/i.test(s) && /\b(generate|create|make|render|draw|edit|animate|produce)\b/i.test(s)) g.add('media');
   const teammateChat = /<teammate name="|\[Teammate: /.test(String(text || ''));

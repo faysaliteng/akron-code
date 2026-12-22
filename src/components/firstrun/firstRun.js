@@ -281,6 +281,25 @@ export function normalizeFirstRun(v) {
   return { version: Number(s.version) || 0, step, done: Boolean(s.done), skipped: Boolean(s.skipped), choices: s.choices && typeof s.choices === 'object' ? s.choices : {} };
 }
 
+/**
+ * What the setup starts with: `base` is what the app uses now. Only an unfinished setup brings its own picks back.
+ * A finished or skipped one used to as well, so "Change…" next to the default agent, then Finish, put back the look,
+ * layout, permissions and sounds of the first setup over everything changed in Settings since (hunt 61).
+ */
+export function setupChoices(base = {}, saved = null) {
+  const sv = normalizeFirstRun(saved);
+  const picks = sv.done || sv.skipped ? {} : sv.choices;
+  return { ...base, ...picks, notify: { ...(base.notify || {}), ...(picks.notify || {}) } };
+}
+
+/** The settings Finish writes for the look. Looks from Orca plugins count too; opened again with the look left as it
+ *  was, nothing is written, so the user's own accent and finish stay (hunt 61). */
+export function finishedLook(lookId, lookBefore, saved = null) {
+  const sv = normalizeFirstRun(saved);
+  if ((sv.done || sv.skipped) && lookId === (lookBefore || 'akron')) return {};
+  return lookSettings(lookId);
+}
+
 /** Open on its own only once per setup version, never under tests or ?nosetup. */
 export function shouldOpenFirstRun({ state, isTestEnv, webdriver, search } = {}) {
   const s = normalizeFirstRun(state);

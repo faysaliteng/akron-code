@@ -30,3 +30,17 @@ test('live provider: one planner turn per model answers with parseable commands 
     console.log(`[live] ${model}: ${ms} ms, ${parsed.length} command(s): ${parsed.map((c) => c.cmd + (c.label ? ` "${c.label}"` : c.id ? ` ${c.id}` : '')).join(' | ')}`);
   }
 });
+
+test('a session opened ahead of the task is kept for the same model and closed when the user chose the other one', async () => {
+  const { createAgent } = require('../index.js');
+  const seen = [];
+  const make = (backend) => ({ backend, model: backend + '-m', available: () => true, open: async () => { let open = true; seen.push('open ' + backend); return { backend, model: backend + '-m', isOpen: () => open, close: () => { if (open) seen.push('close ' + backend); open = false; } }; } });
+  let now = make('openai');
+  const agent = createAgent({ platform: 'darwin', native: { tree: async () => ({ nodes: [] }), node: async () => ({}), clickAt: async () => ({}) }, watcher: { isOn: () => false, stop: async () => {} }, monitor: null, judge: null, journal: { append() {}, tail: () => [] }, realtime: () => now });
+  await agent.warm(); await agent.warm();
+  assert.deepStrictEqual(seen, ['open openai']);
+  now = make('gemini');
+  await agent.warm();
+  assert.deepStrictEqual(seen, ['open openai', 'close openai', 'open gemini']);
+  await agent.close();
+});

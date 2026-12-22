@@ -565,6 +565,9 @@ Write/Edit/MultiEdit, and produce the complete verified answer for the user. Rul
 - State exact created file paths, how to start/test it, and verified test output.
 - Write the final answer the way a strong Claude or Gemini reply reads: a direct two-or-three-sentence summary first; then short headed sections for the distinct parts (what was built or found, how to run or reproduce it, what you verified); bullets with a **bold lead-in** for each finding, check or result; exact numbers, file paths and commands in backticks; math in LaTeX ($…$ inline, $$…$$ on its own line); a **Sources** list with links when the team used the web or papers. Thorough for research and big builds, short for small jobs. No banners, no emoji, no tables of agents, nothing about the team itself.
 - End with one or two lines: what was skipped or not checked, and any risk the user must know.
+
+USER GOAL:
+{GOAL}
 {FILES}
 SUBTASK RESULTS:
 {RESULTS}`;
@@ -781,7 +784,8 @@ function boardTools(board, me, opts = {}) {
     (a = {}) => {
       const msg = board.post({ from: me, channel: a.channel || opts.channel || 'general', text: a.text, to: a.to });
       board.setMember(me, { state: 'posted', posts: ((board.member(me) || {}).posts || 0) + 1, lastSeq: msg.seq });
-      lastSeq = Math.max(lastSeq, msg.seq);
+      // Only when nothing else came in since the last read: a colleague's message posted in between is still unread.
+      if (msg.seq === lastSeq + 1) lastSeq = msg.seq;
       return `posted #${msg.seq} (${msg.channel}${msg.to ? ' → ' + msg.to : ''})`;
     });
 
@@ -920,9 +924,9 @@ async function decompose(opts) {
   const snap = folderSnapshot(opts.cwd);
   const prompt = SUPERVISOR_PLAN_PROMPT
     .replace('{MAX}', String(maxTasks))
-    .replace('{ROSTER}', opts.rosterText || rosterSummary(roster))
-    .replace('{MCP}', mcpServersNote(opts.mcpTools))
-    .replace('{GOAL}', goal)
+    .replace('{ROSTER}', () => opts.rosterText || rosterSummary(roster))
+    .replace('{MCP}', () => mcpServersNote(opts.mcpTools))
+    .replace('{GOAL}', () => goal) // a function: "$&" or "$$" in the goal is text
     + '\n\nPROJECT FOLDER (what is there now):\n' + snap.text
     + (snap.empty
       ? '\nThe folder is empty or nearly empty: plan from the goal alone. You have no tools on this turn.'
@@ -2831,9 +2835,10 @@ async function swarm(goal, opts = {}) {
           messages: [{
             role: 'user',
             content: reviewTemplate
-              .replace('{FILES}', files)
-              .replace('{RESULTS}', report + boardBlock)
-              .replace('{GOAL}', String(goal)) + (plan.synthesis ? `\n\nMERGE INSTRUCTION FROM THE PLAN: ${plan.synthesis}` : '')
+              // Functions: "$$", "$&" or "$'" in a report (LaTeX, shell) is text, not a replacement pattern.
+              .replace('{FILES}', () => files)
+              .replace('{RESULTS}', () => report + boardBlock)
+              .replace('{GOAL}', () => String(goal)) + (plan.synthesis ? `\n\nMERGE INSTRUCTION FROM THE PLAN: ${plan.synthesis}` : '')
               + (userNotes.length ? `\n\nTHE USER SAID WHILE THE TEAM WORKED (newest last; follow it):\n${userNotes.map((n) => '- ' + n).join('\n')}` : '')
               + (wrapUpAsked ? '\n\nThe user asked to stop now. Do not start new work or long checks: write the best complete answer from the finished and partial results above, say clearly what was not finished, and stop.' : ''),
           }],
@@ -2919,8 +2924,16 @@ async function swarm(goal, opts = {}) {
 
 // "stop", "enough", "give me what you have", "wrap it up"…: the user wants the
 // answer now, not more work.
+// Only a part of the message that is itself the request counts: "the Stop button must be red" or "cancel the
+// request on timeout" is a note about the work, and must not end the whole team.
+const STOP_LEAD = /^(?:(?:ok(?:ay)?|hey|well|so|please|pls|now|just|no|but|i said|i say|i want (?:you|them|it|this) to|(?:you|we) (?:can|must|should|need to|have to)|can (?:you|we)|could you|let'?s|tell them to|everyone|everybody|all of you|guys|team)[\s:]+)+/;
+const STOP_WHAT = String.raw`(?:it|them|this|that|now|here|please|pls|all|already|everything|everyone|everybody|working|work|immediately|right|at once|for now|today|(?:all |the |this |your )+(?:whole |entire )?(?:team|swarm|run|work|agents?|workers?|job|task|thing|process))`;
+const STOP_WHY = String.raw`(?:\s+(?:because|since|cause|before|i|i'?ll|i'?m|we|you|it'?s)\b.*)?`;
+const STOP_CLAUSE = new RegExp(String.raw`^(?:(?:stop|halt|cancel|abort)(?:\s+${STOP_WHAT})*${STOP_WHY}|(?:that'?s |this is |it'?s )?enough(?:\s+(?:now|already|for now|work|is enough))*${STOP_WHY}|wrap (?:it |this |things )?up(?:\s+(?:now|here|please|already))*|finish (?:now|up|it)(?:\s+(?:now|here|please))*|no more(?:\s+(?:work|changes|please|now))*)$`);
 function isUserStop(text) {
-  return /\b(stop|halt|enough|cancel|abort|wrap (?:it )?up|finish (?:now|up|it)|give (?:me |e )?what (?:you|u) (?:have|got|found)|that'?s enough|no more)\b/i.test(String(text || ''));
+  const s = String(text || '').toLowerCase().replace(/[‘’]/g, "'");
+  if (/\bgive (?:me |us |e )?what(?:ever)? (?:you|u)(?:'ve)? (?:have|got|found)\b/.test(s)) return true;
+  return s.split(/[.,;!?\n()–—]+|\s-\s|\b(?:and|then)\b/).some((c) => STOP_CLAUSE.test(c.trim().replace(STOP_LEAD, '').trim()));
 }
 
 /** { tokens, minutes, usd } from settings / tool args; 0 = no limit (pure; tested). */

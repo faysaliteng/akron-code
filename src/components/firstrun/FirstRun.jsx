@@ -7,8 +7,8 @@ import { useClaudeReconnect, ClaudeReconnectPanel } from '../settings/SettingsSe
 import { setVisibleInterval, clearVisibleInterval } from '../../utils/visibilityTimers.js';
 import {
   FIRST_RUN_KEY, FIRST_RUN_VERSION, STEPS, SURFACES, AGENTS, STATE_TEXT, PERMISSION_CHOICES,
-  LOOKS, NOTIFY_CHOICES, lookSettings, modeSettings, agentTileState, agentModel, currentAgentId, normalizeFirstRun, providersFromStatus,
-  defaultChoiceFor, skipMessage,
+  NOTIFY_CHOICES, lookSettings, modeSettings, agentTileState, agentModel, currentAgentId, normalizeFirstRun, providersFromStatus,
+  defaultChoiceFor, skipMessage, setupChoices, finishedLook,
 } from './firstRun.js';
 import { ColorModePicker, LookGrid, LayoutGrid, colorModeIsLight } from './LookPicker.jsx';
 
@@ -74,7 +74,7 @@ export function FirstRun({ open, startStep = null, onClose, T, settings, setSett
       notify: { agent: true, permissions: true, questions: true, errors: false, ...(s.notifications || {}) },
     };
     const sv = saved || normalizeFirstRun(null);
-    setChoices({ ...base, ...(sv.choices || {}), notify: { ...base.notify, ...((sv.choices || {}).notify || {}) } });
+    setChoices(setupChoices(base, sv));
     setStep(Number.isInteger(startStep) && startStep >= 0 && startStep < STEPS.length ? startStep : (sv.done || sv.skipped ? 0 : sv.step));
     setConfirmSkip(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -136,12 +136,11 @@ export function FirstRun({ open, startStep = null, onClose, T, settings, setSett
 
   const finish = (tour = false) => {
     const c = choices;
-    const look = LOOKS.find((l) => l.id === c.look) || LOOKS[0];
     if (setSettings) {
       setSettings((s) => ({
         ...s,
         theme: c.colorMode,
-        ...lookSettings(look.id),
+        ...finishedLook(c.look, before.current && before.current.look, saved),
         layout: c.layout,
         defaultSurface: c.surface,
         defaultAgent: c.agent || '',

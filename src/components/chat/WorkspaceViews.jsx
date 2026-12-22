@@ -20,6 +20,8 @@ import { ProjectsView, McpView } from '../../features/WorkspacePanels.jsx';
 import { EnvPanel, ContextMeter } from './EnvPanelView.jsx';
 import { shortModel } from '../sidebar/workspaceTree.js';
 import { rewindWarning } from '../../utils/rewindResult.js';
+import { rewindFailureText } from '../../utils/r0-hunt59.js';
+import { tf } from '../../i18n-dom.js';
 import { Avatar } from '../teammates/TeammateHome.jsx';
 export { EnvPanel, ContextMeter };
 import { MindMapView } from '../../ide/lazyViews.jsx'; // markmap loads on first use
@@ -501,9 +503,14 @@ export function RunLogPanel({ convId }) {
   const visible = events.slice(0, Math.max(1, step));
   const doRewind = async (id) => {
     if (!window.autobot || !window.autobot.rewind) return;
+    // Asks first, like the chat's own Rewind: it also undoes every newer checkpoint (hunt 61).
+    const n = new Set(checkpoints.slice(0, checkpoints.findIndex((c) => c.id === id) + 1).flatMap((c) => (c.files || []).map((f) => f.path))).size;
+    if (!window.confirm(tf('Rewind this turn? Its changes to {n} file(s) are undone in your working folder.', { n }))) return;
     setRewindMsg('');
     try {
       const r = await window.autobot.rewind(convId, id);
+      const failed = rewindFailureText(r);
+      if (failed) { setRewindMsg(failed); return; }
       const rest = Array.isArray(r && r.restored) ? r.restored.length : (Number(r && r.restored) || 0);
       const rem = Array.isArray(r && r.removed) ? r.removed.length : (Number(r && r.removed) || 0);
       const warn = rewindWarning(r);
@@ -696,12 +703,12 @@ function ChatViewInner({ MessageComponent, provider = null, renderLiveSegments, 
   const awakeKey = 'autobot:keepAwake:' + (convId || '');
   const [keepAwake, setKeepAwake] = useState(() => { try { return localStorage.getItem(awakeKey) === '1'; } catch (_) { return false; } });
   useEffect(() => { try { setKeepAwake(localStorage.getItem(awakeKey) === '1'); } catch (_) { setKeepAwake(false); } }, [awakeKey]);
+  const running = Boolean(live);
   useEffect(() => {
-    if (!convId || !window.autobot || !window.autobot.keepAwakeFor) return undefined;
-    const on = Boolean(keepAwake && live);
-    window.autobot.keepAwakeFor(convId, on).catch(() => {});
-    return () => { if (on) window.autobot.keepAwakeFor(convId, false).catch(() => {}); };
-  }, [convId, keepAwake, live]);
+    if (!convId || !window.autobot || !window.autobot.keepAwakeFor) return;
+    // Not let go when another chat is opened: this one still runs. usePersistLiveRuns lets go when its run ends (hunt 61).
+    window.autobot.keepAwakeFor(convId, keepAwake && running).catch(() => {});
+  }, [convId, keepAwake, running]);
   const toggleKeepAwake = () => setKeepAwake((v) => { const n = !v; try { localStorage.setItem(awakeKey, n ? '1' : '0'); } catch (_) {} return n; });
   const inSplit = typeof document !== 'undefined' && /akron-split-(left|right)/.test(document.documentElement.className);
   // Claude-style single keys while the ⋮ menu is open.
@@ -1618,7 +1625,7 @@ export function SearchView({ convs, cwd, initialTab = 'search', provider = null,
   useEffect(() => { inputRef.current && inputRef.current.focus(); }, [tab]);
   useEffect(() => {
     setConvHits(searchConversations(convs, q));
-    if (!q.trim()) { setDiskHits([]); setPastHits([]); return; }
+    if (!q.trim()) { setDiskHits([]); setPastHits([]); setBusy(false); setSearchErr(''); return; } // a cancelled search never ends its own spinner
     let alive = true;
     setBusy(true);
     const t = setTimeout(async () => {

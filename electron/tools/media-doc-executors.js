@@ -273,6 +273,32 @@ function isInsideOrSame(child, dir) {
   return rel === '' || (!!rel && rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel));
 }
 
+// Hunt 61: the document and media code resolves a path against the project as written, so `~/Desktop/report.csv`
+// was saved as `<project>/~/Desktop/report.csv`, ReadDocument did not find `~/x.csv` and a zip of `~/notes` came out
+// empty with "ok". The home folder is expanded here, for every path argument. A nested `spec` (GenerateDocument also
+// takes its fields there) is merged first: its `files` and `source_dir` used to skip the read check below.
+const HOME_KEYS = [...READ_PATH_KEYS, 'source_dir', 'output_path', 'subtitles_srt'];
+function normalizeArgs(raw) {
+  let args = raw && typeof raw === 'object' ? { ...raw } : {};
+  if (args.spec && typeof args.spec === 'object' && !Array.isArray(args.spec)) { args = { ...args.spec, ...args }; delete args.spec; }
+  const { expandPath } = require('../paths');
+  const one = (v) => (typeof v === 'string' && /^\s*~/.test(v) && !/[\r\n]/.test(v) ? expandPath(v) : v);
+  for (const k of HOME_KEYS) {
+    if (Array.isArray(args[k])) args[k] = args[k].map(one);
+    else if (args[k] !== undefined) args[k] = one(args[k]);
+  }
+  return args;
+}
+
+/** '' when the output file may be written there (the same check as Write: sandbox policy, credential stores); else why not. */
+function writeArgsProblem(args, execCtx, out = args.output_path) {
+  if (typeof out !== 'string' || !out.trim()) return '';
+  const cwd = String(args.cwd || (execCtx && execCtx.cwd) || process.cwd());
+  let verdict;
+  try { verdict = require('../sandbox').isWriteAllowed(resolveArgPath(out, cwd)); } catch (_) { verdict = { reason: 'the write check failed' }; }
+  return verdict === true ? '' : `Error: ${out.slice(0, 200)} cannot be written: ${(verdict && verdict.reason) || 'refused'}.`;
+}
+
 /** '' when every file/folder the call would read may be read; else the refusal text. */
 function readArgsProblem(args, execCtx) {
   if (!args || typeof args !== 'object') return '';
@@ -314,30 +340,35 @@ function readArgsProblem(args, execCtx) {
 
 const mediaDocExecutors = {
   async generate_image(args, execCtx) {
-    const bad = readArgsProblem(args, execCtx);
+    args = normalizeArgs(args);
+    const bad = readArgsProblem(args, execCtx) || writeArgsProblem(args, execCtx);
     if (bad) return bad;
     const r = await mediaGen.generateImage(args, execCtx || {});
     return JSON.stringify(r, null, 2);
   },
   async edit_image(args, execCtx) {
-    const bad = readArgsProblem(args, execCtx);
+    args = normalizeArgs(args);
+    const bad = readArgsProblem(args, execCtx) || writeArgsProblem(args, execCtx);
     if (bad) return bad;
     const r = await mediaGen.editImage(args, execCtx || {});
     return JSON.stringify(r, null, 2);
   },
   async generate_video(args, execCtx) {
-    const bad = readArgsProblem(args, execCtx);
+    args = normalizeArgs(args);
+    const bad = readArgsProblem(args, execCtx) || writeArgsProblem(args, execCtx);
     if (bad) return bad;
     const r = await mediaGen.generateVideo(args, execCtx || {});
     return JSON.stringify(r, null, 2);
   },
   async edit_video(args, execCtx) {
-    const bad = readArgsProblem(args, execCtx);
+    args = normalizeArgs(args);
+    const bad = readArgsProblem(args, execCtx) || writeArgsProblem(args, execCtx);
     if (bad) return bad;
     const r = await mediaGen.editVideo(args, execCtx || {});
     return JSON.stringify(r, null, 2);
   },
   async read_document(args, execCtx) {
+    args = normalizeArgs(args);
     const fp = args.path || args.file_path;
     if (!fp) return 'Error: ReadDocument requires "path".';
     const bad = readArgsProblem(args, execCtx);
@@ -355,7 +386,8 @@ const mediaDocExecutors = {
     return r.markdown || r.text || JSON.stringify(r, null, 2);
   },
   async generate_document(args, execCtx) {
-    const bad = readArgsProblem(args, execCtx);
+    args = normalizeArgs(args);
+    const bad = readArgsProblem(args, execCtx) || writeArgsProblem(args, execCtx, args.output_path || args.path);
     if (bad) return bad;
     const r = await docStudio.generateDocument(args, execCtx || {});
     return JSON.stringify(r, null, 2);

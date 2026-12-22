@@ -120,7 +120,7 @@ test('gemini: systemInstruction, inlineData, functionDeclarations; streamed part
 test('providerFromEnv picks by kind, by base URL, by key prefix; ollama is an OpenAI-compatible local server; akron-tiny wraps a host client', async () => {
   assert.strictEqual(P.providerFromEnv({}), null);
   const a = P.providerFromEnv({ DEEPDIVE_PROVIDER: 'anthropic', DEEPDIVE_API_KEY: 'k' });
-  assert.deepStrictEqual([a.kind, a.model], ['anthropic', 'claude-sonnet-5-5']);
+  assert.deepStrictEqual([a.kind, a.model], ['anthropic', 'claude-sonnet-5-6']);
   const o = P.providerFromEnv({ DEEPDIVE_BASE_URL: 'https://example.test/v1', DEEPDIVE_API_KEY: 'k', DEEPDIVE_MODEL: 'm' });
   assert.deepStrictEqual([o.kind, o.model, o.baseUrl], ['openai-compatible', 'm', 'https://example.test/v1/']);
   const s = P.providerFromEnv({ DEEPDIVE_API_KEY: 'sk-ant-abc' });
@@ -205,4 +205,22 @@ test('createModel over providers: fast tier when ready, fallback to main, warm b
   const w = await m.warm();
   assert.ok(w && w.main && w.fast, 'both warmed');
   assert.throws(() => createModel({}), (e) => e.code === 'no_provider' && /No model is configured/.test(e.message));
+});
+
+test('anthropic: the newer Claude models get no temperature, low effort and room to think; older ones stay as they were', async () => {
+  const body = async (model) => {
+    const fetch = fakeFetch(() => ({ json: { content: [{ type: 'text', text: 'ok' }] } }));
+    await P.createProvider({ kind: 'anthropic', apiKey: 'k', model, fetch }).complete({ messages: [{ role: 'user', content: 'x' }], maxTokens: 120, stream: false });
+    return fetch.calls[0].body;
+  };
+  for (const m of ['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-haiku-5-5', 'claude-fable-5-2', 'claude-opus-5', 'claude-opus-4-7']) {
+    const b = await body(m);
+    assert.ok(!('temperature' in b), m);
+    assert.deepStrictEqual(b.output_config, { effort: 'low' });
+    assert.ok(b.max_tokens >= 2000, `${m}: thinking must not use up the answer`);
+  }
+  for (const m of ['claude-haiku-4-5', 'claude-sonnet-4-5-20250929', 'claude-3-5-sonnet-20241022', 'claude-opus-4-20250514']) {
+    const b = await body(m);
+    assert.deepStrictEqual([b.temperature, b.max_tokens, b.output_config], [0, 120, undefined], m);
+  }
 });

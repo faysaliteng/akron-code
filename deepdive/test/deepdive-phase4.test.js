@@ -506,17 +506,22 @@ test('perceive: without a watcher settle polls the tree; the web surface look ne
 
 // ---- 15. Windows and Linux native layers
 test('native: Windows and Linux helpers speak the protocol, trees are normalised to AX roles, the snapshot builder reads them', async () => {
+  const cs = read('native/computer-helper-win/AkronWinHelper.cs');
   const ps = read('native/computer-helper-win/AkronUiaHelper.ps1');
   const py = read('native/computer-helper-linux/akron_atspi.py');
+  for (const cmd of ['hit', 'drag', 'open', 'watch_start', 'watch_stop', 'watch_status', 'frame', 'signal']) assert.ok(cs.includes(`case "${cmd}":`), `win: ${cmd}`);
   for (const cmd of ['ping', 'front', 'ax_tree', 'ax_node', 'click', 'move', 'type', 'key', 'scroll', 'activity', 'activate']) {
-    assert.ok(new RegExp(`'${cmd}'`).test(ps), `win: ${cmd}`);
+    assert.ok(cs.includes(`case "${cmd}":`), `win: ${cmd}`);
     assert.ok(new RegExp(`cmd == '${cmd}'`).test(py), `linux: ${cmd}`);
   }
-  assert.ok(/PostMessage/.test(ps) && /SendInput/.test(ps), 'Windows posts to a pid or sends input');
-  assert.ok(/IsPassword/.test(ps), 'Windows masks password fields');
+  assert.ok(/PostMessage/.test(cs) && /SendInput/.test(cs), 'Windows posts to a pid or sends input');
+  assert.ok(/if \(!hush\) \{\s+s = Cached\(e, AutomationElement\.NameProperty\)/.test(cs), 'the name of a plain password box is what was typed: it is not passed on');
+  assert.ok(/IsPassword/.test(cs), 'Windows masks password fields');
   assert.ok(/generate_mouse_event/.test(py) && /generate_keyboard_event/.test(py), 'Linux drives through AT-SPI device events');
   assert.ok(/password text/.test(py));
   assert.ok(!/Set-ExecutionPolicy|Invoke-Expression|iex /.test(ps), 'no shell evaluation in the helper');
+  assert.ok(!/cmd\.exe \/c|HttpClient|WebRequest|Sockets/.test(cs), 'no command lines and no network in the helper');
+  assert.ok(!/[^\x00-\x7f]/.test(cs + ps), 'plain ASCII: the compiler of Windows reads other files by the code page of the PC');
   // Role maps.
   assert.strictEqual(nativeMod.winRole('Edit'), 'AXTextField');
   assert.strictEqual(nativeMod.winRole('Hyperlink'), 'AXLink');

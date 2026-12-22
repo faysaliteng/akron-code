@@ -37,18 +37,20 @@ const helperClient = require('./src/helper-client');
 
 const NO_LIVE = 'Deepdive needs a live-video model: give it an OpenAI Realtime or Gemini Live key (a provider with a realtime session).';
 
-/** The default app opener: by name or bundle id only (the gate checks the name), through the OS. */
-function defaultOpenApp(platform) {
+/** The default app opener: by name or bundle id only (the gate checks the name), through the OS (Windows: the helper looks the name up in the Start menu). */
+function defaultOpenApp(platform, native) {
   return async (name) => {
     const n = String(name || '').trim();
     if (!gate.isSafeAppTarget(n)) throw Object.assign(new Error('apps are opened by name only'), { code: 'bad_target' });
+    if (platform === 'win32' && native && native.open) { await native.open(n); return; }
     const { execFile } = require('child_process');
-    const args = platform === 'darwin' ? ['/usr/bin/open', /^[a-z0-9-]+(\.[a-z0-9-]+){2,}$/i.test(n) ? ['-b', n] : ['-a', n]] : platform === 'win32' ? ['cmd.exe', ['/c', 'start', '', n]] : ['xdg-open', [n]];
+    const args = platform === 'darwin' ? ['/usr/bin/open', /^[a-z0-9-]+(\.[a-z0-9-]+){2,}$/i.test(n) ? ['-b', n] : ['-a', n]] : ['xdg-open', [n]];
     await new Promise((res, rej) => execFile(args[0], args[1], { timeout: 8000 }, (e) => (e ? rej(e) : res())));
   };
 }
-/** Terminal work happens in a window of Deepdive's own, never in the user's tabs (macOS: opening a folder with Terminal makes a new window in front, with no Automation permission). */
-function defaultOpenTerminal(platform) {
+/** Terminal work happens in a window of Deepdive's own, never in the user's tabs (macOS: opening a folder with Terminal makes a new window in front, with no Automation permission; Windows: a console window beside the user's own). */
+function defaultOpenTerminal(platform, native) {
+  if (platform === 'win32' && native && native.open) return async (name) => { await native.open(name || 'Terminal', { fresh: true }); };
   if (platform !== 'darwin') return null;
   return async () => {
     const { execFile } = require('child_process');
@@ -89,13 +91,13 @@ function createAgent(o = {}) {
   const requestGrant = o.requestGrant || (async ({ app, tier }) => confirm({ title: 'Deepdive', lines: [`Let Deepdive work in ${(app && app.name) || 'this app'}?`, `Tier: ${tier}`] }));
   const emit = o.emit || (() => {});
   const hud = o.hud || {};
-  const openApp = o.openApp === null ? null : (o.openApp || defaultOpenApp(platform));
-  const openTerminal = o.openTerminal === null ? null : (o.openTerminal || defaultOpenTerminal(platform));
   const native = o.native || createNativeFor({ platform, helperDir: o.helperDir });
   if (!native) throw Object.assign(new Error('no native layer'), { code: 'platform' });
+  const openApp = o.openApp === null ? null : (o.openApp || defaultOpenApp(platform, native));
+  const openTerminal = o.openTerminal === null ? null : (o.openTerminal || defaultOpenTerminal(platform, native));
   const engine = o.engine || createDeepdive({ native, journal });
   const watcher = o.watcher !== undefined ? o.watcher : (typeof native.watchStart === 'function' ? createWatcher({ native }) : null);
-  const monitor = o.monitor !== undefined ? o.monitor : (platform === 'darwin' && typeof native.monitorBin === 'function' ? createMonitor({ binPath: native.monitorBin() }) : null);
+  const monitor = o.monitor !== undefined ? o.monitor : (typeof native.monitorBin === 'function' ? createMonitor({ binPath: native.monitorBin(), ...(native.monitorSpawn ? { spawnFn: native.monitorSpawn } : {}) }) : null);
   const web = o.web !== undefined ? o.web : (o.browser ? createWebSurface({ browser: o.browser }) : null);
   const hasFast = () => !!(model && typeof model.hasFast === 'function' && model.hasFast());
   const canDecide = !!(model && typeof model.decide === 'function');
@@ -121,12 +123,17 @@ function createAgent(o = {}) {
     return rt && typeof rt.available === 'function' && rt.available() ? rt : null;
   };
   function liveAvailable() { return !!(live && realtime()); }
-  function liveInfo() { const rt = realtime(); return { any: !!rt, backend: rt ? rt.backend || '' : '', model: rt ? rt.model || '' : '', usable: liveAvailable(), streaming: active, warm: !!(liveSession && liveSession.isOpen && liveSession.isOpen()), reason: live ? (rt ? '' : NO_LIVE) : 'the screen stream needs the macOS helper' };
+  function liveInfo() { const rt = realtime(); return { any: !!rt, backend: rt ? rt.backend || '' : '', model: rt ? rt.model || '' : '', usable: liveAvailable(), streaming: active, warm: !!(liveSession && liveSession.isOpen && liveSession.isOpen()), reason: live ? (rt ? '' : NO_LIVE) : 'the screen stream needs the macOS or Windows helper' };
   }
   function dropSession(why) {
     if (liveTimer) { clearTimeout(liveTimer); liveTimer = null; }
     const s = liveSession; liveSession = null;
     if (s) { try { s.close(); } catch (_) {} emit({ type: 'deepdive', kind: 'warm_closed', why }); }
+  }
+  /** The waiting session, if it is still open and of the model that is chosen now (the user may have switched since). */
+  function waiting(rt) {
+    const s = liveSession && liveSession.isOpen && liveSession.isOpen() ? liveSession : null;
+    return s && (!s.backend || !rt.backend || (s.backend === rt.backend && (s.model || '') === (rt.model || ''))) ? s : null;
   }
   /** Open the realtime session ahead of the task (setup only: no frame, no text), so a run's first command is not a cold start. One at a time. */
   let opening = null;
@@ -134,7 +141,7 @@ function createAgent(o = {}) {
   async function openOne() {
     const rt = realtime();
     if (!rt || !live) return null;
-    if (liveSession && liveSession.isOpen && liveSession.isOpen()) return { session: liveSession, ms: 0 };
+    if (waiting(rt)) return { session: liveSession, ms: 0 };
     dropSession('reopen');
     const t0 = Date.now();
     const s = await rt.open({ instructions: liveInstructions({ coords: rt.coords || 'px' }), tools: LIVE_TOOLS, onEvent: (ev) => { if (ev.kind === 'closed' || ev.kind === 'error') { if (liveSession === s) { liveSession = null; if (liveTimer) { clearTimeout(liveTimer); liveTimer = null; } } } }, openTimeoutMs: 10000 });
@@ -165,13 +172,14 @@ function createAgent(o = {}) {
   /** Run a task on the live screen. Options: task, app, mode ('drive' | 'background'), speed, maxMs. */
   async function run(opts = {}) {
     const { live: _ignored, surface: _s, maxTurns, withImage: _w, ...rest } = opts;
-    if (!live) { const out = { status: 'failed', code: 'no_stream', message: 'Deepdive needs the macOS helper for the screen stream.', live: true }; emit({ type: 'deepdive', kind: 'ended', ...out }); return out; }
+    if (!live) { const out = { status: 'failed', code: 'no_stream', message: 'Deepdive needs its macOS or Windows helper for the screen stream.', live: true }; emit({ type: 'deepdive', kind: 'ended', ...out }); return out; }
     const rt = realtime();
     if (!rt) { const out = { status: 'failed', code: 'no_live', message: NO_LIVE, live: true }; emit({ type: 'deepdive', kind: 'live', ok: false, error: NO_LIVE }); emit({ type: 'deepdive', kind: 'ended', ...out }); return out; }
     if (live.status().running) throw Object.assign(new Error('Deepdive is already running'), { code: 'busy' });
     active = true;
     if (opening) { try { await opening; } catch (_) {} }
-    const pre = liveSession && liveSession.isOpen && liveSession.isOpen() ? liveSession : null;
+    const pre = waiting(rt);
+    if (!pre) dropSession('switched');
     if (liveTimer) { clearTimeout(liveTimer); liveTimer = null; }
     try {
       return await live.run({ ...rest, maxMs: rest.maxMs || (maxTurns ? Math.min(600000, maxTurns * 30000) : undefined), session: pre, openSession: (sess) => rt.open({ ...sess, instructions: liveInstructions({ coords: rt.coords || 'px' }), openTimeoutMs: 10000 }) });

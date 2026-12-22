@@ -53,43 +53,22 @@ function detectLanguage(filePath) {
   return EXT_LANG[ext] || 'plaintext';
 }
 
+// The same .gitignore reading as the code index: "/build" is the root folder only, "logs/" a folder only, and
+// "!.env.example" shows a file again.
 function parseGitignore(cwd) {
-  const rules = [];
+  const { compileIgnoreLine } = require('./codebase-index');
   try {
-    const gi = path.join(cwd, '.gitignore');
-    if (!fs.existsSync(gi)) return rules;
-    const raw = fs.readFileSync(gi, 'utf8');
-    for (const line of raw.split(/\r?\n/)) {
-      const s = line.trim();
-      if (!s || s.startsWith('#') || s.startsWith('!')) continue;
-      const clean = s.replace(/^\/+/, '').replace(/\/+$/, '');
-      if (!clean) continue;
-      // Convert simple glob into regex anchored on name or relPath
-      const esc = clean.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.');
-      try {
-        rules.push({
-          raw: clean,
-          hasSlash: clean.includes('/'),
-          re: new RegExp(`^${esc}$`, 'i'),
-        });
-      } catch (_) {}
-    }
-  } catch (_) {}
-  return rules;
+    return fs.readFileSync(path.join(cwd, '.gitignore'), 'utf8').split('\n').map((line) => compileIgnoreLine(line)).filter(Boolean);
+  } catch (_) { return []; }
 }
 
-function isIgnored(name, relPath, rules) {
+function isIgnored(name, relPath, rules, isDir) {
   if (DEFAULT_IGNORE_FILES.has(name) || DEFAULT_IGNORE_DIRS.has(name)) return true;
   const relSlash = relPath.replace(/\\/g, '/');
   if (DEFAULT_IGNORE_ROOT_DIRS.has(name) && !relSlash.includes('/')) return true;
-  for (const r of rules) {
-    if (r.hasSlash) {
-      if (r.re.test(relSlash)) return true;
-    } else if (r.re.test(name)) {
-      return true;
-    }
-  }
-  return false;
+  let ignored = false;
+  for (const r of rules) if ((isDir || !r.dirOnly) && r.re.test(relSlash)) ignored = !r.negate;
+  return ignored;
 }
 
 function readTree(cwd, opts = {}) {
@@ -120,7 +99,7 @@ function readTree(cwd, opts = {}) {
       if (count >= maxEntries) { truncated = true; break; }
       const full = path.join(dir, d.name);
       const rel = path.relative(root, full).replace(/\\/g, '/');
-      if (!includeIgnored && isIgnored(d.name, rel, rules)) continue;
+      if (!includeIgnored && isIgnored(d.name, rel, rules, d.isDirectory())) continue;
       if (excluded && excluded(rel)) continue;
       count++;
       const isDir = d.isDirectory();

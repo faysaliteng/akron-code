@@ -3,7 +3,7 @@ import { useVoiceDictation } from '../../voice';
 import { useDeepdiveListen } from '../../hooks/useDeepdiveListen';
 
 /**
- * Deepdive: Akron's own computer-use agent (macOS first). Lives in Settings → Features under
+ * Deepdive: Akron's own computer-use agent (macOS and Windows). Lives in Settings → Features under
  * the Deepdive toggle, and is the owner's hands-on console: a task (typed or spoken through
  * Akron's voice path), background or drive mode, Run / Stop / Resume, the live event log,
  * per-app grants and the audit trail. Deepdive has one way of working: it streams the screen to a
@@ -123,6 +123,10 @@ export function DeepdivePanel({ settings = null, setNotice = null }) {
     const r = await call('steer', { text: t });
     setEvents((l) => [...l.slice(-79), { at: Date.now(), type: 'deepdive', kind: 'heard', text: t, action: r && r.action }]);
   };
+  const pickBackend = async (v) => {
+    try { await window.autobot.setSettings({ deepdiveLiveBackend: v }); } catch (e) { if (setNotice) setNotice(String((e && e.message) || e)); }
+    refresh();
+  };
   const stop = async () => { await call('stop', { reason: 'user' }); refresh(); };
   const resume = async () => { await call('resume'); refresh(); };
   const see = async () => { const r = await call('see', {}); if (r && r.ok) { setEvents((l) => [...l.slice(-79), { at: Date.now(), type: 'deepdive', kind: 'view', elements: r.elements.length, app: r.app }]); } else if (setNotice) setNotice((r && r.error) || 'Could not read the screen.'); };
@@ -142,7 +146,7 @@ export function DeepdivePanel({ settings = null, setNotice = null }) {
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
         <strong>Deepdive</strong>
         <span className="muted" data-testid="deepdive-state">
-          {!status ? 'Checking…' : !status.supported ? 'macOS only in this phase' : running ? (paused ? 'Paused: your turn' : 'Working') : canLive ? 'Ready' : 'Needs a live-video model'}
+          {!status ? 'Checking…' : !status.supported ? 'Works on macOS and Windows' : running ? (paused ? 'Paused: your turn' : 'Working') : canLive ? 'Ready' : 'Needs a live-video model'}
           {status && status.loop && status.loop.runId ? ` · ${status.loop.frames || 0} frames · ${status.loop.actions || 0} actions` : ''}
         </span>
         {running && status && status.live && status.live.streaming && <span data-testid="deepdive-streaming" title="Your screen is being streamed to the realtime model for this task only" style={{ color: 'var(--danger, #e5484d)', fontWeight: 600 }}>● streaming screen</span>}
@@ -150,7 +154,7 @@ export function DeepdivePanel({ settings = null, setNotice = null }) {
         {helperOk === false && <span className="muted">The native helper is not available.</span>}
       </div>
       {status && status.enabled && !canLive && <p data-testid="deepdive-needs-key" style={{ margin: '6px 0' }}>Deepdive needs a live-video model. Add an OpenAI or Gemini key to use it.</p>}
-      <p className="muted" style={{ margin: '6px 0' }}>While a task runs, Deepdive sends pictures of your screen to the realtime model and acts with the real mouse and keyboard. Name an app and only that app&apos;s window is sent. Moving the mouse or typing pauses it; Escape twice stops it. Sending, paying, deleting, signing in and terminal lines ask you first.</p>
+      <p className="muted" style={{ margin: '6px 0' }}>While a task runs, Deepdive sees your whole screen, sends its pictures to the realtime model and works with the real mouse and keyboard in any app or browser. Your task is the permission: it does not ask at each step, waits 3 seconds before it sends, deletes or signs in, and asks before a payment you did not ask for. Moving the mouse or typing pauses it; Escape twice stops it.</p>
       <textarea
         ref={taskRef}
         data-testid="deepdive-task"
@@ -170,6 +174,14 @@ export function DeepdivePanel({ settings = null, setNotice = null }) {
             <option value="background">Background: pointer stays yours</option>
           </select>
         </label>
+        {status && status.live && status.live.has && status.live.has.openai && status.live.has.gemini && (
+          <label title="Which of your two keys Deepdive uses. The pictures of your screen go to that company while a task runs.">Live model
+            <select data-testid="deepdive-backend" value={status.live.backend === 'gemini' ? 'gemini' : 'openai'} onChange={(e) => pickBackend(e.target.value)} disabled={running} style={{ marginLeft: 6 }}>
+              <option value="openai" data-no-i18n>OpenAI</option>
+              <option value="gemini" data-no-i18n>Gemini</option>
+            </select>
+          </label>
+        )}
       </div>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
         {!running && <button type="button" className="btn-mini" data-testid="deepdive-run" onClick={run} disabled={!canLive}>Run Deepdive</button>}

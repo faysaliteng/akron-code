@@ -176,6 +176,7 @@ function runBin(bin, args, opts = {}) {
       else reject(new Error(`${path.basename(bin)} exited ${code}: ${stderr.slice(-500)}`));
     });
     if (opts.inputBuffer) {
+      proc.stdin.on('error', () => {}); // Hunt 61: the program ended early (EPIPE); 'close' has the reason. Unhandled, it took the app down.
       proc.stdin.end(opts.inputBuffer);
     }
   });
@@ -783,7 +784,8 @@ function encodeLosslessWebpVP8L(width, height, rgba) {
     pushBits(15, 4); // 19 code lengths
     for (let i = 0; i < 19; i++) pushBits(i === 11 ? 1 : 0, 3);
     pushBits(0, 1); // all 256 symbols
-    for (let s = 0; s < 256; s++) pushBits(0, 1); // '0' -> sym 8 -> len 8
+    // Hunt 61: a code with one symbol takes no bits, so the 256 lengths (all 8) need none. The bits written
+    // here before made every such WebP unreadable.
   };
   const writeGreen280Tree = () => {
     pushBits(0, 1);
@@ -938,6 +940,50 @@ function cropBottomStrip(src, stripPx = 44) {
   };
 }
 
+// Hunt 61: a phone stores a portrait photo on its side and says so in EXIF. The edited copy carries no EXIF, so
+// it came out lying on its side unless the pixels are turned here. 1 = upright (also when nothing is said).
+function jpegOrientation(buf) {
+  try {
+    let off = 2;
+    while (off + 4 <= buf.length && buf[off] === 0xff) {
+      const marker = buf[off + 1];
+      const len = buf.readUInt16BE(off + 2);
+      if (marker === 0xda || len < 2) return 1;
+      if (marker === 0xe1 && buf.toString('latin1', off + 4, off + 10) === 'Exif\0\0') {
+        const t = buf.subarray(off + 10, off + 2 + len);
+        const le = t.toString('latin1', 0, 2) === 'II';
+        const u16 = (o) => (le ? t.readUInt16LE(o) : t.readUInt16BE(o));
+        const ifd = le ? t.readUInt32LE(4) : t.readUInt32BE(4);
+        for (let i = 0; i < u16(ifd); i++) {
+          const e = ifd + 2 + i * 12;
+          if (u16(e) === 0x0112) { const v = u16(e + 8); return v >= 1 && v <= 8 ? v : 1; }
+        }
+        return 1;
+      }
+      off += 2 + len;
+    }
+  } catch (_) {}
+  return 1;
+}
+function turnUpright(img, orientation) {
+  if (!(orientation > 1)) return img;
+  const { width: w, height: h, data } = img;
+  const swap = orientation >= 5;
+  const W = swap ? h : w;
+  const H = swap ? w : h;
+  const out = Buffer.alloc(data.length);
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      let sx = swap ? y : x;
+      let sy = swap ? x : y;
+      if ([2, 3, 7, 8].includes(orientation)) sx = w - 1 - sx;
+      if ([3, 4, 6, 7].includes(orientation)) sy = h - 1 - sy;
+      data.copy(out, (y * W + x) * 4, (sy * w + sx) * 4, (sy * w + sx) * 4 + 4);
+    }
+  }
+  return { width: W, height: H, data: out };
+}
+
 async function decodeBufferToRgba(buf, hintPath = '') {
   if (!Buffer.isBuffer(buf) || buf.length === 0) {
     throw new Error('Cannot decode empty image buffer');
@@ -951,7 +997,7 @@ async function decodeBufferToRgba(buf, hintPath = '') {
   // 1. Check magic bytes FIRST (prevents JPEG bytes in a .png filename from failing pngjs)
   if (isJpgMagic) {
     const dec = jpeg.decode(buf, { useTArray: true, formatAsRGBA: true });
-    return { width: dec.width, height: dec.height, data: Buffer.from(dec.data), rawTextMeta: '' };
+    return { ...turnUpright({ width: dec.width, height: dec.height, data: Buffer.from(dec.data) }, jpegOrientation(buf)), rawTextMeta: '' };
   }
   if (isPngMagic) {
     const trimmed = trimPngToIend(buf);
@@ -1632,6 +1678,8 @@ async function editImage(args = {}, ctx = {}) {
 
   let img = { width: decoded.width, height: decoded.height, data: Buffer.from(decoded.data) };
   let targetFormat = String(args.format || (args.output_path ? path.extname(args.output_path).slice(1) : '') || path.extname(inputPath).slice(1) || 'png').toLowerCase();
+  // Hunt 61: pixels cannot be written back as SVG or HEIC; without a wish for the format the edit is saved as PNG.
+  if (!args.format && !args.output_path && /^(svg|heic|heif)$/.test(targetFormat)) targetFormat = 'png';
 
   if (op === 'resize') {
     let w = Number(args.width) || 0;
@@ -1711,27 +1759,28 @@ async function editImage(args = {}, ctx = {}) {
       let lastEditErr = null;
       const editFailures = [];
       for (const cand of cands) {
+        // Hunt 61: the others only make new pictures from words; their picture, which has nothing to do with
+        // the user's, was saved as the edited one.
+        if (!cand.subscription && cand.backend !== 'gemini-flash-image') {
+          lastEditErr = new Error(`${cand.model} makes new pictures only; it cannot change an existing one`);
+          editFailures.push(lastEditErr.message);
+          continue;
+        }
         try {
-          const editPrompt = cand.backend === 'gemini-flash-image'
-            ? String(args.instruction).trim()
-            : `${String(args.instruction).trim()}, high detail studio quality, refined from ${path.basename(inputPath).replace(/\.[^.]+$/, '')}`;
           let editAc = null;
           const buf = cand.subscription
             ? await withDeadline((ctx.trySubscriptionImage || trySubscriptionImage)(cand, { prompt: String(args.instruction).trim(), inputImagePath: inputPath }), SUBSCRIPTION_IMAGE_MS, cand.model)
             : await withDeadline(tryRemoteImageGenerate(cand, {
-            prompt: editPrompt,
+            prompt: String(args.instruction).trim(),
             aspect_ratio: aspectGuess,
             style: args.style,
             dims: { width: img.width, height: img.height },
-            inputImageBase64: cand.backend === 'gemini-flash-image' ? inputB64 : '',
+            inputImageBase64: inputB64,
             inputMimeType: inputMime,
             signal: (editAc = new AbortController()).signal,
           }), IMAGE_CANDIDATE_MS, cand.model, editAc);
           if (buf) {
-            let dec = await decodeBufferToRgba(buf, inputPath);
-            if (cand.backend === 'pollinations-flux' && dec.height > 180) {
-              dec = cropBottomStrip(dec, Math.min(44, Math.floor(dec.height * 0.08)));
-            }
+            const dec = await decodeBufferToRgba(buf, inputPath);
             img = resizeRgbaBilinear(dec, img.width, img.height);
             aiEditedOk = true;
             aiEditModel = cand.model || cand.backend;
@@ -2377,9 +2426,9 @@ async function generateVideo(args = {}, ctx = {}) {
 }
 
 function parseSrtTime(ts) {
-  const m = /(\d{1,2}):(\d{2}):(\d{2})[,.](\d{3})/.exec(String(ts || ''));
+  const m = /(?:(\d{1,2}):)?(\d{2}):(\d{2})[,.](\d{3})/.exec(String(ts || '')); // WebVTT may leave the hours out
   if (!m) return 0;
-  return Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]) + Number(m[4]) / 1000;
+  return Number(m[1] || 0) * 3600 + Number(m[2]) * 60 + Number(m[3]) + Number(m[4]) / 1000;
 }
 
 function parseSrtCues(srtInput, cwd) {
@@ -2432,16 +2481,66 @@ async function probeVideo(inputPath) {
     const [n, d] = vStream.r_frame_rate.split('/').map(Number);
     if (d) fps = Math.round((n / d) * 100) / 100;
   }
+  // Hunt 61: a phone's portrait video is stored on its side with a rotation; ffmpeg turns it while decoding,
+  // so the size of what is seen (and of the decoded frames) has width and height the other way round.
+  const turn = Number((vStream.side_data_list || []).map((d) => d && d.rotation).find((x) => x != null) || (vStream.tags && vStream.tags.rotate) || 0);
+  const onSide = Math.abs(turn) % 180 === 90;
   return {
     duration: Number((info.format && info.format.duration) || vStream.duration || 0),
-    width: Number(vStream.width || 0),
-    height: Number(vStream.height || 0),
+    width: Number((onSide ? vStream.height : vStream.width) || 0),
+    height: Number((onSide ? vStream.width : vStream.height) || 0),
     fps,
     videoCodec: vStream.codec_name || '',
     audioCodec: aStream ? aStream.codec_name : null,
     hasAudio: !!aStream,
     size: Number((info.format && info.format.size) || fs.statSync(inputPath).size),
   };
+}
+
+/** Decode with one ffmpeg, let `draw(frame, index)` change each raw frame, encode with another; one frame in memory at a time. */
+async function pipeFrames(ff, decodeArgs, encodeArgs, frameBytes, draw) {
+  const dec = spawn(ff, decodeArgs, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const enc = spawn(ff, encodeArgs, { windowsHide: true, stdio: ['pipe', 'ignore', 'pipe'] });
+  const ended = (proc) => new Promise((resolve) => {
+    let err = '';
+    proc.stderr.on('data', (d) => { err = (err + d).slice(-2000); });
+    proc.on('error', (e) => resolve(String((e && e.message) || e)));
+    proc.on('close', (code) => resolve(code === 0 ? '' : `${path.basename(ff)} exited ${code}: ${err.slice(-500)}`));
+  });
+  let encGone = false;
+  enc.stdin.on('error', () => { encGone = true; });
+  const decEnd = ended(dec);
+  const encEnd = ended(enc).then((e) => { encGone = true; return e; });
+  let frame = Buffer.allocUnsafe(frameBytes);
+  let at = 0;
+  let n = 0;
+  for await (const chunk of dec.stdout) {
+    for (let off = 0; off < chunk.length && !encGone;) {
+      const take = Math.min(frameBytes - at, chunk.length - off);
+      chunk.copy(frame, at, off, off + take);
+      at += take; off += take;
+      if (at < frameBytes) continue;
+      draw(frame, n++);
+      if (!enc.stdin.write(frame)) await Promise.race([new Promise((r) => enc.stdin.once('drain', r)), encEnd]);
+      frame = Buffer.allocUnsafe(frameBytes);
+      at = 0;
+    }
+    if (encGone) break;
+  }
+  enc.stdin.end();
+  const encErr = await encEnd;
+  const decErr = await decEnd;
+  if (encErr || decErr) throw new Error(encErr || decErr);
+}
+
+// Hunt 61: the encoder that fits the output file. A .webm takes no H.264 or AAC (every edit of a screen
+// recording failed), and H.264 takes no odd width or height. `filter`: the edit's own video filter.
+function videoEncodeArgs(ext, { filter = '', x264 = ['-preset', 'ultrafast'] } = {}) {
+  const e = String(ext || '').toLowerCase();
+  const vf = (f) => (f ? ['-vf', f] : []);
+  if (e === 'gif') return vf(filter);
+  if (e === 'webm') return [...vf(filter), '-c:v', 'libvpx', '-b:v', '1400k', '-pix_fmt', 'yuv420p'];
+  return [...vf([filter, 'scale=trunc(iw/2)*2:trunc(ih/2)*2'].filter(Boolean).join(',')), '-c:v', 'libx264', ...x264, '-pix_fmt', 'yuv420p'];
 }
 
 async function editVideo(args = {}, ctx = {}) {
@@ -2534,8 +2633,8 @@ async function editVideo(args = {}, ctx = {}) {
   if (op === 'trim') {
     const start = Number(args.start_sec) || 0;
     const end = args.end_sec != null ? Number(args.end_sec) : Math.max(0.5, meta.duration || 1);
-    const ffArgs = ['-y', '-ss', String(start), '-to', String(end), '-i', inputPath, '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p'];
-    if (meta.hasAudio) ffArgs.push('-c:a', 'aac');
+    const ffArgs = ['-y', '-ss', String(start), '-to', String(end), '-i', inputPath, ...videoEncodeArgs(outExt)];
+    if (meta.hasAudio && !/^(webm|gif)$/i.test(outExt)) ffArgs.push('-c:a', 'aac');
     ffArgs.push(outFile);
     await runBin(ff, ffArgs);
   } else if (op === 'concat') {
@@ -2543,45 +2642,55 @@ async function editVideo(args = {}, ctx = {}) {
     const listFile = path.join(os.tmpdir(), `akron-concat-${crypto.randomBytes(4).toString('hex')}.txt`);
     fs.writeFileSync(listFile, list.map((p) => `file '${p.replace(/'/g, "'\\''")}'`).join('\n'), 'utf8');
     try {
-      await runBin(ff, ['-y', '-f', 'concat', '-safe', '0', '-i', listFile, '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', outFile]);
+      await runBin(ff, ['-y', '-f', 'concat', '-safe', '0', '-i', listFile, ...videoEncodeArgs(outExt), outFile]);
     } finally {
       try { fs.unlinkSync(listFile); } catch (_) {}
     }
   } else if (op === 'resize') {
-    const w = Math.max(2, Math.round((Number(args.width) || meta.width || 640) / 2) * 2);
-    const h = Math.max(2, Math.round((Number(args.height) || meta.height || 360) / 2) * 2);
-    await runBin(ff, ['-y', '-i', inputPath, '-vf', `scale=${w}:${h}`, '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', outFile]);
+    // Hunt 61: one side given keeps the picture's shape (as EditImage does); before, the other side stayed and the video was squeezed.
+    const mw = meta.width || 640; const mh = meta.height || 360;
+    const wantW = Number(args.width) || 0; const wantH = Number(args.height) || 0;
+    const w = Math.max(2, Math.round((wantW || (wantH ? (mw * wantH) / mh : mw)) / 2) * 2);
+    const h = Math.max(2, Math.round((wantH || (wantW ? (mh * wantW) / mw : mh)) / 2) * 2);
+    await runBin(ff, ['-y', '-i', inputPath, ...videoEncodeArgs(outExt, { filter: `scale=${w}:${h}` }), outFile]);
   } else if (op === 'speed') {
     const factor = Math.max(0.25, Math.min(4, Number(args.speed_factor) || 1.5));
-    await runBin(ff, ['-y', '-i', inputPath, '-filter:v', `setpts=${(1 / factor).toFixed(4)}*PTS`, '-an', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', outFile]);
+    // Hunt 61: the sound keeps pace with the picture (it was dropped without a word). atempo takes 0.5 to 2 per step.
+    const tempo = [];
+    let f = factor;
+    while (f > 2) { tempo.push('atempo=2'); f /= 2; }
+    while (f < 0.5) { tempo.push('atempo=0.5'); f /= 0.5; }
+    tempo.push(`atempo=${f.toFixed(4)}`);
+    const sound = meta.hasAudio && !/^gif$/i.test(outExt) ? ['-af', tempo.join(',')] : ['-an'];
+    await runBin(ff, ['-y', '-i', inputPath, ...videoEncodeArgs(outExt, { filter: `setpts=${(1 / factor).toFixed(4)}*PTS` }), ...sound, outFile]);
   } else if (op === 'compress') {
-    await runBin(ff, ['-y', '-i', inputPath, '-c:v', 'libx264', '-crf', '28', '-preset', 'veryfast', '-pix_fmt', 'yuv420p', outFile]);
+    await runBin(ff, ['-y', '-i', inputPath, ...videoEncodeArgs(outExt, { x264: ['-crf', '28', '-preset', 'veryfast'] }), outFile]);
   } else if (op === 'add_audio') {
     const audioRaw = (args.extra_inputs && args.extra_inputs[0]) || args.audio_path || '';
     if (!audioRaw) throw new Error('EditVideo operation "add_audio" requires extra_inputs[0] or audio_path.');
     const audioPath = path.isAbsolute(audioRaw) ? audioRaw : path.resolve(cwd, audioRaw);
-    await runBin(ff, ['-y', '-i', inputPath, '-i', audioPath, '-c:v', 'copy', '-c:a', 'aac', '-shortest', outFile]);
+    const webm = /^webm$/i.test(outExt);
+    // Hunt 61: the new sound is named (-map): a video with sound of its own kept that one and the new one was left out.
+    const sameBox = webm === /^\.webm$/i.test(path.extname(inputPath)); // the picture is copied only into a file that can hold it
+    await runBin(ff, ['-y', '-i', inputPath, '-i', audioPath, '-map', '0:v:0', '-map', '1:a:0', ...(sameBox ? ['-c:v', 'copy'] : videoEncodeArgs(outExt)), ...(webm ? [] : ['-c:a', 'aac']), '-shortest', outFile]);
   } else if (op === 'add_subtitles') {
     const cues = parseSrtCues(args.subtitles_srt, cwd);
     const fpsOut = meta.fps > 0 ? Math.min(30, Math.round(meta.fps)) : 24;
     // resample to fpsOut so frame i is at i/fpsOut seconds whatever the source rate (a 60 fps source played at half speed before)
-    const rawRes = await runBin(ff, ['-i', inputPath, '-vf', `fps=${fpsOut}`, '-f', 'rawvideo', '-pix_fmt', 'rgba', '-']);
-    const frameBytes = (meta.width || 640) * (meta.height || 360) * 4;
     const w = meta.width || 640;
     const h = meta.height || 360;
-    const nFrames = Math.floor(rawRes.stdout.length / frameBytes);
-    const outBuf = Buffer.from(rawRes.stdout.slice(0, nFrames * frameBytes));
-    for (let i = 0; i < nFrames; i++) {
-      const tSec = i / fpsOut;
-      const cue = cues.find((c) => tSec >= c.startSec && tSec <= c.endSec) || (cues.length === 1 && cues[0]);
-      if (cue && cue.text) {
-        const subView = outBuf.subarray(i * frameBytes, (i + 1) * frameBytes);
+    // Hunt 61: frame by frame. All decoded frames were held in memory (about 15 GB for a minute of full HD).
+    await pipeFrames(ff,
+      ['-v', 'error', '-i', inputPath, '-vf', `fps=${fpsOut}`, '-f', 'rawvideo', '-pix_fmt', 'rgba', '-'],
+      ['-v', 'error', '-y', '-f', 'rawvideo', '-pixel_format', 'rgba', '-video_size', `${w}x${h}`, '-framerate', String(fpsOut), '-i', 'pipe:0', '-i', inputPath, '-map', '0:v', '-map', '1:a?', ...videoEncodeArgs(outExt), ...(/^(webm|gif)$/i.test(outExt) ? [] : ['-c:a', 'aac']), outFile],
+      w * h * 4, (frame, i) => {
+        const tSec = i / fpsOut;
+        const cue = cues.find((c) => tSec >= c.startSec && tSec <= c.endSec) || (cues.length === 1 && cues[0]);
+        if (!cue || !cue.text) return;
         const text = cue.text.slice(0, 44);
         const x0 = Math.max(12, Math.round((w - text.length * 12) / 2));
-        drawBitmapText(subView, w, h, text, x0, Math.max(12, h - 42), 2, [255, 255, 255, 255], [0, 0, 0, 200]);
-      }
-    }
-    await runBin(ff, ['-y', '-f', 'rawvideo', '-pixel_format', 'rgba', '-video_size', `${w}x${h}`, '-framerate', String(fpsOut), '-i', 'pipe:0', '-i', inputPath, '-map', '0:v', '-map', '1:a?', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', outFile], { inputBuffer: outBuf });
+        drawBitmapText(frame, w, h, text, x0, Math.max(12, h - 42), 2, [255, 255, 255, 255], [0, 0, 0, 200]);
+      });
   } else {
     throw new Error(`Unsupported EditVideo operation: ${op}`);
   }
@@ -2633,4 +2742,5 @@ module.exports = {
   sanitizeSvgForRender, wrapRenderHtml, renderWindowOptions, RENDER_CSP,
   fetchMediaUrl, readBodyCapped, isBlockedMediaHost, isPrivateAddress, MEDIA_DOWNLOAD_MAX_BYTES,
   libraryPreview, THUMB_PX, THUMB_MAX_BYTES, _setNativeImage,
+  encodeLosslessWebpVP8L, // Hunt 61
 };

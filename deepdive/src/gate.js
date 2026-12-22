@@ -22,7 +22,7 @@
 
 // A checkout, payment or billing page (URL or title): the lexical floor asks before anything is pressed there.
 const CHECKOUT_RE = /checkout|payment|billing|\/pay\b|\bpay\b|purchase|order\/confirm|cart\/review|subscribe|wallet|invoice/i;
-const TERMINAL_APPS = /\b(terminal|iterm|iterm2|warp|ghostty|kitty|alacritty|hyper|wezterm|tabby|rio)\b/i;
+const TERMINAL_APPS = /\b(terminal|iterm|iterm2|warp|ghostty|kitty|alacritty|hyper|wezterm|tabby|rio|powershell|pwsh|command prompt|windows command processor|cmd|conhost|console window host|git bash|mintty|putty|mobaxterm)\b/i;
 const CHAT_APPS = /\b(mail|messages|slack|discord|telegram|whatsapp|signal|teams|zoom|outlook|spark|airmail|mimestream|skype|wechat|line|messenger|x|twitter|mastodon|bluesky|linkedin)\b/i;
 
 // The lexical floor: a control whose own label says one of these always asks.
@@ -74,6 +74,10 @@ const DANGEROUS_SHELL = [
   /powershell[^\n]*\s-(enc|encodedcommand)\b/i,
   /\b(chmod|chown)\s+-R\s+[0-7]*\s+\//i,
   /:\(\)\s*\{\s*:\|:&\s*\};:/,
+  // Windows: whole drives and profiles, remote code, the shields.
+  /\b(remove-item|ri|del|erase|rd|rmdir)\b(?=[^\n]*\s[-/](recurse|r|s)\b)[^\n]*\s["']?([a-z]:\\?(\*|users\b|windows\b)?|~|\$home|\$env:userprofile|%userprofile%|\*)["']?(\s|$)/i,
+  /\b(irm|iwr|curl|wget|invoke-(restmethod|webrequest)|downloadstring)\b[^\n]*\|\s*(iex|invoke-expression)\b|\b(iex|invoke-expression)\b[^\n]*\b(irm|iwr|invoke-(restmethod|webrequest)|downloadstring)\b/i,
+  /\bset-mppreference\b[^\n]*-disable|\bvssadmin\s+delete\b|\bbcdedit\s+\/(set|delete)\b|\breg\s+delete\s+hk(lm|ey_local_machine)\b|\bdiskpart\b|\bcipher\s+\/w\b|\b(clear-disk|format-volume)\b|netsh\s+advfirewall\s+set\s+\w+\s+state\s+off/i,
 ];
 
 // What stands inside a text box is content, not what the control is for (a terminal's "Last login" is no sign-in).
@@ -164,11 +168,11 @@ function decide({ command, element = null, app = null, focused = null, request =
   // 3. Always-confirm combos.
   if (cmd === 'key' && c.combo) {
     const k = String(c.combo).toLowerCase().replace(/\s+/g, '');
-    if (/^(cmd|command|meta)\+q$/.test(k)) return out('confirm', 'quit-combo', 'Quit the app?', 'quit');
-    if (/^(cmd|command|meta)\+(shift\+)?(delete|backspace)$/.test(k) || /^shift\+(delete|backspace)$/.test(k)) return out('confirm', 'delete-combo', 'Delete with a keyboard shortcut?', 'delete');
-    if (/^(cmd|command|meta)\+(return|enter)$/.test(k) && (isChatApp(app) || floorCategory(words) === 'send')) return out('confirm', 'send-combo', 'Send with ⌘↩?', 'send');
+    if (/^(cmd|command|meta|ctrl|control)\+q$|^alt\+f4$/.test(k)) return out('confirm', 'quit-combo', 'Quit the app?', 'quit');
+    if (/^(cmd|command|meta)\+(shift\+)?(delete|backspace)$/.test(k) || /^((ctrl|control)\+)?shift\+(delete|backspace)$/.test(k) || (/^(ctrl\+d|del|delete)$/.test(k) && /^(file|windows) explorer$/i.test(String((app && app.name) || '')))) return out('confirm', 'delete-combo', 'Delete with a keyboard shortcut?', 'delete');
+    if (/^(cmd|command|meta|ctrl|control)\+(return|enter)$/.test(k) && (isChatApp(app) || floorCategory(words) === 'send')) return out('confirm', 'send-combo', 'Send with ⌘↩?', 'send');
     if (/^(return|enter)$/.test(k) && (isChatApp(app) || isTerminal(app))) return out('confirm', 'return-sends', isTerminal(app) ? 'Run this line in the terminal?' : 'Press Return here? In this app that sends.', isTerminal(app) ? 'shell' : 'send');
-    if (/^(cmd|command|meta)\+shift\+q$/.test(k) || /^(ctrl|control)\+(cmd|command)\+q$/.test(k)) return out('confirm', 'logout-combo', 'Log out or lock the screen?', 'quit');
+    if (/^(cmd|command|meta)\+shift\+q$/.test(k) || /^(ctrl|control)\+(cmd|command)\+q$/.test(k) || /^(win|windows|super|meta)\+l$/.test(k)) return out('confirm', 'logout-combo', 'Log out or lock the screen?', 'quit');
   }
 
   // 3b. Return, Enter or Space act on the focused control: its own words decide, as for a press. In a

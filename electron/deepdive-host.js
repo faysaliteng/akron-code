@@ -125,14 +125,25 @@ function realtimeFor({ settings = {}, keychain = keychainKey, WebSocketImpl = nu
   const want = String((settings && settings.deepdiveLiveBackend) || 'openai').toLowerCase();
   const oai = saved.openai || keychain('openai');
   const gem = saved.gemini || keychain('gemini');
-  const model = String((settings && settings.deepdiveLiveModel) || '');
-  if (want !== 'gemini' && oai) return providers.createRealtime({ backend: 'openai', apiKey: oai, model, WebSocketImpl });
-  if (gem) return providers.createRealtime({ backend: 'gemini', apiKey: gem, model, WebSocketImpl });
-  if (oai) return providers.createRealtime({ backend: 'openai', apiKey: oai, model, WebSocketImpl });
+  const id = String((settings && settings.deepdiveLiveModel) || '');
+  // A saved model id belongs to one of the two: the other one runs its own default.
+  const model = (backend) => (/gemini/i.test(id) === (backend === 'gemini') ? id : '');
+  const make = (backend, apiKey) => Object.assign(providers.createRealtime({ backend, apiKey, model: model(backend), WebSocketImpl }), { has: { openai: !!oai, gemini: !!gem } });
+  if (want !== 'gemini' && oai) return make('openai', oai);
+  if (gem) return make('gemini', gem);
+  if (oai) return make('openai', oai);
   return null;
 }
+/** A run that ended because the key's account is empty: how to go on with the other saved key (never switched by itself: the pictures of the screen would go to another company). */
+function withKeyHint(end, has = {}) {
+  if (!end || end.status !== 'failed' || !/\bcredits?\b|\bquota\b|\bbilling\b/i.test(String(end.message || ''))) return end;
+  const other = /gemini|google/i.test(`${end.backend || ''} ${end.message}`) ? (has.openai ? 'OpenAI' : '') : (has.gemini ? 'Gemini' : '');
+  return other ? { ...end, message: `${end.message} You also have a ${other} key: choose ${other} as the live model in Settings → Features → Deepdive.` } : end;
+}
 /** The one-line explanation when no realtime key exists (the panel and the CLI show it). */
-const NO_LIVE_HINT = 'Deepdive needs a live-video model. Add an OpenAI key (Keychain service "openai", account "api-key") or a Gemini key (service "gemini"), or a saved OpenAI / Gemini provider in Settings → Models.';
+const NO_LIVE_HINT = process.platform === 'darwin'
+  ? 'Deepdive needs a live-video model. Add an OpenAI key (Keychain service "openai", account "api-key") or a Gemini key (service "gemini"), or a saved OpenAI / Gemini provider in Settings → Models.'
+  : 'Deepdive needs a live-video model. Save an OpenAI or Gemini provider with an API key in Settings → Models.';
 
 /** Electron's safeStorage as the journal's cipher; null when it is not available (tests, Linux without a keyring). */
 function journalCipher() {
@@ -143,4 +154,4 @@ function journalCipher() {
   } catch (_) { return null; }
 }
 
-module.exports = { createAkronProvider, fastProviderFor, realtimeFor, journalCipher, liveKeysFromSettings, keychainKey, NO_LIVE_HINT };
+module.exports = { createAkronProvider, fastProviderFor, realtimeFor, withKeyHint, journalCipher, liveKeysFromSettings, keychainKey, NO_LIVE_HINT };

@@ -159,6 +159,12 @@ export function parseCodeInfo(infostring) {
   if (colon) return { lang: colon[1] || '', file: colon[2].trim() };
   const parts = raw.split(/\s+/);
   const lang = parts[0] || '';
+  // ```jsx title="src/App.jsx": the value is the file, not the whole attribute (hunt 61).
+  const attr = raw.match(/\s(?:title|file|filename|path|name)=(?:"([^"]+)"|'([^']+)'|(\S+))/i);
+  if (attr) {
+    const v = (attr[1] || attr[2] || attr[3]).trim();
+    return { lang, file: /\.[A-Za-z0-9]{1,8}$/.test(v) || /^\S*[\/\\]\S*$/.test(v) ? v : '' };
+  }
   for (const tok of parts.slice(1)) {
     if (/[\/\\]/.test(tok) || /\.[A-Za-z0-9]{1,8}$/.test(tok)) return { lang, file: tok };
   }
@@ -673,7 +679,7 @@ export const thinkingCapabilitiesForUi = (model) => {
   if (/\b(gpt-4o(?:-mini)?|gpt-4-turbo|gpt-3\.5|claude-3-(?:haiku|sonnet|opus)|claude-2|llama-?3\.[0-3]?|mistral-7b)\b/i.test(m)) {
     return { supported: false, levels: [], variants: null };
   }
-  const hasXHigh = /\b(gpt-5\.[1-9]|codex|claude-opus-5|gemini-4-neon|gemini-4-hydrogen)\b|-xhigh$/i.test(m);
+  const hasXHigh = /\b(gpt-5\.[1-9]|codex|claude-(?:opus|sonnet|haiku|fable|mythos)-5|gemini-4-neon|gemini-4-hydrogen)\b|-xhigh$/i.test(m);
   return {
     supported: true,
     levels: hasXHigh ? ['auto', 'low', 'medium', 'high', 'xhigh'] : ['auto', 'low', 'medium', 'high'],
@@ -690,7 +696,7 @@ export const PRICES = [
   { re: /fable-5-2|mythos-5-2/i, in: 8, out: 40 },
   { re: /fable|mythos/i, in: 10, out: 50 },
   { re: /opus-5-[56]/i, in: 4, out: 20 },
-  { re: /opus-(5|4-[6-8])/i, in: 5, out: 25 },
+  { re: /opus-(5|4-[5-8])/i, in: 5, out: 25 },
   { re: /opus/i, in: 15, out: 75 },
   { re: /sonnet-5/i, in: 2, out: 10 },
   { re: /sonnet-4-6/i, in: 3, out: 15 },
@@ -713,7 +719,7 @@ export const PRICES = [
   { re: /llama/i, in: 0.2, out: 0.6 },
 ];
 export const priceFor = (model) => {
-  const m = PRICES.find((p) => p.re.test(String(model || '')));
+  const m = PRICES.find((p) => p.re.test(String(model || '').replace(/(claude-[a-z]+-\d)\.(\d)/i, '$1-$2'))); // gateways write claude-opus-5.6
   return m ? { in: m.in, out: m.out } : { in: 3, out: 15 };
 };
 export const fmtTokens = (n) => {
@@ -725,6 +731,12 @@ export const fmtTokens = (n) => {
 // Grouped exact count — used where the real number matters (context meter); grouped the way the
 // UI's language groups digits ("1,234" in English, "1.234" in German).
 export const fmtInt = (n) => fmtWhole(n, appLocale());
+// Mirrors cacheReadFactor in electron/usage-estimator.js: the newest Claude models read their cache cheaper still.
+export const cacheReadFactor = (model) => {
+  const m = String(model || '').replace(/(\d)\.(\d)/g, '$1-$2');
+  if (/(fable|mythos)-5-[12]/i.test(m)) return 0.025;
+  return /(opus|sonnet)-5-[56]/i.test(m) ? 0.05 : 0.1;
+};
 // List price; cached prompt tokens at their own rates (a read is a tenth of the
 // input price, a write 1.25x), as electron/usage-estimator.js prices them.
 export const estimateCost = (model, prompt, completion, cacheRead = 0, cacheWrite = 0) => {
@@ -732,7 +744,7 @@ export const estimateCost = (model, prompt, completion, cacheRead = 0, cacheWrit
   const cr = Number(cacheRead) || 0;
   const cw = Number(cacheWrite) || 0;
   const fresh = Math.max(0, (Number(prompt) || 0) - cr - cw);
-  return ((fresh + cr * 0.1 + cw * 1.25) / 1e6) * p.in + ((Number(completion) || 0) / 1e6) * p.out;
+  return ((fresh + cr * cacheReadFactor(model) + cw * 1.25) / 1e6) * p.in + ((Number(completion) || 0) / 1e6) * p.out;
 };
 // Item 61: a model served on this computer (the free-model router, Ollama, LM Studio) costs nothing.
 // Mirrors isLocalProvider in electron/usage-estimator.js; takes a URL, a bare host or "local".
@@ -1760,7 +1772,7 @@ export function describeTool(name, args) {
     case 'Grep': case 'Search': return { verb: 'Searching', target: String(a.pattern || a.query || '').slice(0, 60), icon: 'Search' };
     case 'WebFetch': case 'WebSearch': case 'browser_open': case 'browser_navigate': return { verb: 'Browsing', target: String(a.url || a.query || '').slice(0, 70), icon: 'Globe' };
     case 'TodoWrite': {
-      const todos = a.todos || [];
+      const todos = Array.isArray(a.todos) ? a.todos : []; // a model may send the list as text
       const done = todos.filter((t) => (t && t.status) === 'completed').length;
       return { verb: 'Updating plan', target: todos.length ? `${done}/${todos.length} done` : '', icon: 'Check' };
     }
@@ -1998,7 +2010,7 @@ h1{font-size:22px;margin:0 0 4px} .meta{color:#888;font-size:12px;margin-bottom:
 export function clipTitle(text, max = 48) {
   const one = String(text || '').replace(/\s+/g, ' ').trim();
   if (one.length <= max) return one;
-  const cut = one.slice(0, max);
+  const cut = one.slice(0, max).replace(/[\uD800-\uDBFF]$/, ''); // never half an emoji
   const sp = cut.lastIndexOf(' ');
   return (sp >= max * 0.6 ? cut.slice(0, sp) : cut).replace(/[\s,.;:!?-]+$/, '') + '…';
 }

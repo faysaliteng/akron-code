@@ -262,6 +262,8 @@ function startMonitor({ command, description, timeoutMs = 300000, persistent = f
   job.done = new Promise((resolve) => {
     child.on('close', () => {
       if (timer) clearTimeout(timer);
+      // The last line may come without a newline (`printf done`): it is an event too (hunt 61).
+      if (buf.trim()) { const line = buf; buf = ''; try { if (onLine) onLine(line, job); } catch (_) {} }
       if (job.status === 'running') finish(job, 'completed');
       notifyExit();
       resolve();

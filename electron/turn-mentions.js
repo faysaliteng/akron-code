@@ -113,7 +113,8 @@ function folderContext(cwd, rel, maxChars = CAPS.folder) {
 
 // ---------- @git ----------
 
-const BRANCH_OK = /^[A-Za-z0-9._\/+-]{1,200}$/;
+// Every name git allows (gitPicker lists them as git does: "fix#12", "feature/größe"); no revision syntax.
+const BRANCH_OK = /^[^\s\x00-\x1f\x7f~^:?*[\\]{1,200}$/;
 
 async function gitContext(cwd, m, maxChars = CAPS.gitDiff) {
   const scm = require('./ide/scm');
@@ -146,9 +147,16 @@ async function gitContext(cwd, m, maxChars = CAPS.gitDiff) {
     return { ok: true, text: clip(`${head1}\n\n${f.diff.trim()}${f.truncated ? '\n(the diff was cut to fit)' : ''}${f.omitted.length ? `\n(credential-like files left out: ${f.omitted.join(', ')})` : ''}`, maxChars) };
   }
   if (m.sub === 'branch') {
-    const name = String(m.value || '');
-    if (!BRANCH_OK.test(name) || name.startsWith('-') || name.includes('..')) return { ok: false, text: `"${name}" is not a branch name.` };
-    if (!(await git(['rev-parse', '--verify', '--quiet', `${name}^{commit}`]))) return { ok: false, text: `Branch ${name} was not found.` };
+    let name = String(m.value || '');
+    const valid = (n) => BRANCH_OK.test(n) && !n.startsWith('-') && !n.includes('..') && !n.includes('@{');
+    const exists = async (n) => valid(n) && !!(await git(['rev-parse', '--verify', '--quiet', `${n}^{commit}`]));
+    let found = await exists(name);
+    if (!found) { // "compare with @git:branch:main, please": the punctuation belongs to the sentence
+      const bare = name.replace(/[.,;:!?)\]}'"]+$/, '');
+      if (bare && bare !== name) { name = bare; found = await exists(name); }
+    }
+    if (!valid(name)) return { ok: false, text: `"${name}" is not a branch name.` };
+    if (!found) return { ok: false, text: `Branch ${name} was not found.` };
     const log = (await git(['log', '-n', '20', '--date=short', '--format=%h %ad %an: %s', `HEAD..${name}`]) || '').trim();
     const stat = (await git(['diff', '--stat', '--no-color', `HEAD...${name}`]) || '').trim();
     const raw = (await git(['diff', '--no-color', '--no-ext-diff', '-U3', `HEAD...${name}`, '--', '.', ...scm.GIT_EXCLUDES])) || '';

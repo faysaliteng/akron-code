@@ -63,6 +63,8 @@ export async function imageToDataUrl(file) {
     const u = blob && await blobToDataUrl(blob);
     if (u) return { dataUrl: u };
   } catch (_) { /* fall through to the original */ }
+  // A picture this browser cannot decode (TIFF, a broken file) would be refused by the model on every later turn (hunt 61).
+  if (!/^image\/(jpe?g|png|gif|webp)$/i.test(type)) return { error: `${file.name || 'image'}: could not be read` };
   if (size > 8 * 1024 * 1024) return { error: `${file.name || 'image'}: could not be resized` };
   const u = await blobToDataUrl(file);
   return u ? { dataUrl: u } : { error: `${file.name || 'image'}: could not be read` };

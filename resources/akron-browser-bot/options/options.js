@@ -377,7 +377,9 @@ function parseKeys(raw) {
 function collectProvider() {
   const models = parseModels($("f-models").value);
   const id = $("f-id").value || makeId("prov");
-  const presetKey = $("preset-select").value;
+  // The "add a provider" list has nothing to do with a provider being edited: that one keeps its own preset.
+  const edited = providers.find((p) => p.id === $("f-id").value);
+  const presetKey = edited ? edited.presetKey : $("preset-select").value;
   const apiKeys = parseKeys($("f-apikeys").value);
   const primary = $("f-apikey").value.trim();
   const apiKey = primary || apiKeys[0] || "";
@@ -389,7 +391,7 @@ function collectProvider() {
     apiKey,
     apiKeys: apiKeys.filter((key) => key !== apiKey),
     requiresKey:
-      (providers.find((p) => p.id === $("f-id").value)?.requiresKey) ||
+      edited?.requiresKey ||
       presetByKey(presetKey)?.requiresKey === true,
     models,
     defaultModel: $("f-default-model").value.trim() || models[0] || "",

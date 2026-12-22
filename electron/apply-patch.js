@@ -276,7 +276,19 @@ function applyChunksToText(originalText, chunks, fileLabel) {
 
   for (let cIdx = 0; cIdx < chunks.length; cIdx++) {
     const ch = chunks[cIdx];
-    const oldSeq = ch.lines.filter((x) => x.op === ' ' || x.op === '-').map((x) => x.text);
+    // Hunt 61: `@@ class B` directly followed by `@@ def run():` means the run() inside B. The first hint was dropped,
+    // so the run() of whatever class came first was edited.
+    const prev = chunks[cIdx - 1];
+    const findHint = () => {
+      const from = prev && prev.contextHint && !prev.lines.length ? cursor : 0;
+      return seekSequence(lines, [ch.contextHint], from);
+    };
+    if (ch.contextHint && !ch.lines.length) {
+      const at = findHint();
+      if (at >= 0) cursor = at + 1;
+      continue;
+    }
+    let oldSeq = ch.lines.filter((x) => x.op === ' ' || x.op === '-').map((x) => x.text);
     const newSeq = ch.lines.filter((x) => x.op === ' ' || x.op === '+').map((x) => x.text);
     added += ch.lines.filter((x) => x.op === '+').length;
     removed += ch.lines.filter((x) => x.op === '-').length;
@@ -290,7 +302,7 @@ function applyChunksToText(originalText, chunks, fileLabel) {
 
     let searchStart = cursor;
     if (ch.contextHint) {
-      const hintPos = seekSequence(lines, [ch.contextHint], 0);
+      const hintPos = findHint();
       if (hintPos >= 0) searchStart = hintPos;
     }
     if (ch.eof && oldSeq.length) {
@@ -299,6 +311,13 @@ function applyChunksToText(originalText, chunks, fileLabel) {
 
     if (!oldSeq.length) {
       let insertAt = ch.eof ? lines.length : cursor;
+      // Hunt 61: `@@ class Bar:` with only added lines goes below that line. The hint was ignored, so the lines
+      // landed at the top of the file and the patch was reported as applied.
+      if (ch.contextHint && !stated && !ch.eof) {
+        const at = findHint();
+        if (at < 0) return { ok: false, error: `Patch failed in ${fileLabel}: could not locate ${JSON.stringify(ch.contextHint)} for hunk #${cIdx + 1}` };
+        insertAt = at + 1;
+      }
       if (stated && !ch.eof) insertAt = Math.max(0, Math.min(lines.length, ch.oldStart + delta));
       lines.splice(insertAt, 0, ...newSeq);
       crs.splice(insertAt, 0, ...newSeq.map(() => newCr));
@@ -310,6 +329,16 @@ function applyChunksToText(originalText, chunks, fileLabel) {
     let pos = -1;
     if (stated) pos = seekNear(lines, oldSeq, ch.oldStart - 1 + delta, POSITION_FUZZ);
     if (pos < 0) pos = seekSequence(lines, oldSeq, searchStart);
+    // Hunt 61: an empty line before `*** End Patch` or the next section reads as a blank context line. When the hunk
+    // is found only without it, it was layout, not text.
+    let hunkLines = ch.lines;
+    while (pos < 0 && !stated && hunkLines.length > 1) {
+      const tail = hunkLines[hunkLines.length - 1];
+      if (tail.op !== ' ' || tail.text !== '' || !hunkLines.slice(0, -1).some((x) => x.op !== '+')) break;
+      hunkLines = hunkLines.slice(0, -1);
+      oldSeq = oldSeq.slice(0, -1);
+      pos = seekSequence(lines, oldSeq, ch.eof ? Math.max(0, lines.length - oldSeq.length) : searchStart);
+    }
     if (pos < 0) {
       return {
         ok: false,
@@ -320,7 +349,7 @@ function applyChunksToText(originalText, chunks, fileLabel) {
     const repLines = [];
     const repCrs = [];
     let k = pos;
-    for (const x of ch.lines) {
+    for (const x of hunkLines) {
       if (x.op === ' ') { repLines.push(lines[k]); repCrs.push(crs[k]); k++; }
       else if (x.op === '-') k++;
       else { repLines.push(x.text); repCrs.push(newCr); }

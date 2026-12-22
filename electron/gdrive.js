@@ -449,6 +449,8 @@ async function refreshAccessToken(tok, store, fetchImpl) {
     throw new Error(REFRESH_EXPIRED_MSG);
   }
   const next = await res.json().catch(() => null);
+  // Google busy or in trouble (429, 5xx), or a page that is not its answer: the sign-in is still good, so keep it.
+  if (res.status === 429 || res.status >= 500 || (res.ok && !next)) throw new Error(`Google did not renew the Drive sign-in just now (HTTP ${res.status}). Try again in a moment.`);
   if (!res.ok || !next || !next.access_token) {
     markSignedOut();
     throw new Error(REFRESH_EXPIRED_MSG);
@@ -653,7 +655,7 @@ async function readFile(idOrPath, mcpClient, fetchImpl = globalThis.fetch, store
     if (!TEXT_EXT_RE.test(name) && head.includes(0)) {
       return { ok: true, id: resolved, name, mimeType: 'application/octet-stream', content: `[Binary Drive file: ${name}]` };
     }
-    return { ok: true, id: resolved, name, mimeType: 'text/plain', content: head.toString('utf8') };
+    return { ok: true, id: resolved, name, mimeType: 'text/plain', content: head.toString('utf8'), ...(fs.statSync(resolved).size > MAX_READ_BYTES ? { truncated: true } : {}) };
   }
 
   if (cfg.mode === 'mcp') {
@@ -695,6 +697,7 @@ async function readFile(idOrPath, mcpClient, fetchImpl = globalThis.fetch, store
     mimeType: meta.mimeType || 'text/plain',
     webViewLink: meta.webViewLink || '',
     content,
+    ...(Number(meta.size) > MAX_READ_BYTES || Buffer.byteLength(content, 'utf8') > MAX_READ_BYTES - 4 ? { truncated: true } : {}),
   };
 }
 
@@ -827,7 +830,7 @@ async function callTool(toolName, args = {}, mcpClient) {
   }
   if (toolName === 'read_file') {
     const r = await readFile(args.fileId || args.id || args.path, mcpClient);
-    return `# ${r.name} (${r.mimeType})\n\n${r.content}`;
+    return `# ${r.name} (${r.mimeType})\n\n${r.content}${r.truncated ? `\n\n[Cut here: only the first ${MAX_READ_BYTES / 1024} KB of this file were read.]` : ''}`;
   }
   if (toolName === 'create_file') {
     const r = await saveFile(args, mcpClient);

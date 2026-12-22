@@ -266,7 +266,7 @@ function normalizeConfig(raw, { folder, configPath, env = process.env } = {}) {
     throw new DevcontainerError('BAD_CONFIG', 'devcontainer.json uses dockerComposeFile but names no "service".');
   }
   const workspaceFolder = typeof raw.workspaceFolder === 'string' && raw.workspaceFolder.trim()
-    ? raw.workspaceFolder.trim()
+    ? substitute(raw.workspaceFolder.trim(), { localWorkspaceFolder: hostFolder, localWorkspaceFolderBasename: base, containerWorkspaceFolder: '' }, env)
     : (source === 'compose' ? '/' : `/workspaces/${base}`);
   const vars = { localWorkspaceFolder: hostFolder, localWorkspaceFolderBasename: base, containerWorkspaceFolder: workspaceFolder };
   const sub = (v) => substitute(v, vars, env);
@@ -611,9 +611,11 @@ function defaultRun(cmd, args, { timeout = 0, onData, cwd, verbatim = false } = 
     let stdout = '';
     let stderr = '';
     let timer = null;
+    child.stdout.setEncoding('utf8'); // a character split over two chunks stays whole
+    child.stderr.setEncoding('utf8');
     const cap = (s) => (s.length > 400000 ? s.slice(-400000) : s);
-    child.stdout.on('data', (b) => { const s = b.toString('utf8'); stdout = cap(stdout + s); if (onData) onData(s); });
-    child.stderr.on('data', (b) => { const s = b.toString('utf8'); stderr = cap(stderr + s); if (onData) onData(s); });
+    child.stdout.on('data', (b) => { stdout = cap(stdout + b); if (onData) onData(b); });
+    child.stderr.on('data', (b) => { stderr = cap(stderr + b); if (onData) onData(b); });
     child.on('error', (e) => { if (timer) clearTimeout(timer); resolve({ code: null, stdout, stderr, error: e }); });
     child.on('close', (code) => { if (timer) clearTimeout(timer); resolve({ code, stdout, stderr }); });
     if (timeout > 0) timer = setTimeout(() => { try { child.kill('SIGKILL'); } catch (_) {} }, timeout);

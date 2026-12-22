@@ -23,6 +23,18 @@ export function modelText(x) {
   return m ? m.getValue(0, true) : '';
 }
 
+// Does the model show this file text already? A file with mixed line endings (or old Mac ones) is held with
+// one kind, so it can never be equal letter by letter: comparing it like that set the text again and marked
+// the file as edited as soon as it was opened (hunt 61).
+export function modelHasText(model, content) {
+  const now = modelText(model);
+  const want = String(content || '');
+  if (now === want) return true;
+  const mixed = /\r(?!\n)/.test(want) || (/\r\n/.test(want) && /(^|[^\r])\n/.test(want));
+  const lf = (s) => s.replace(/\r\n?/g, '\n');
+  return mixed && lf(now) === lf(want);
+}
+
 // Save with format on save (editor.formatOnSave): format through the language's formatter when
 // it has one, then save exactly what the editor shows.
 async function saveWithFormat(ed, path, r) {
@@ -126,6 +138,45 @@ function locateBlock(lines, block, hint) {
   return best;
 }
 const splitLines = (t) => { const a = String(t || '').split('\n'); if (a.length && a[a.length - 1] === '') a.pop(); return a; };
+
+/**
+ * The patch that stages one hunk, against the index text. git compares bytes, so the lines keep the index's
+ * own line endings (a CRLF file could not be staged by hunk), and a last line without a newline is marked
+ * as one, on both sides (hunt 61). oldStart: the first removed line, or the line an insertion follows.
+ * atEnd: the hunk reaches the editor's last line; modOpenEnd: that file does not end with a newline. The
+ * empty last line an editor shows after a final newline is not a line for git.
+ */
+export function buildHunkPatch({ rel, indexText = '', oldStart = 0, origLines = [], newStart = 0, modLines = [], atEnd = false, modOpenEnd = false }) {
+  const raw = splitLines(indexText);
+  const cr = /\r\n/.test(indexText) ? '\r' : '';
+  const openEnd = raw.length > 0 && !String(indexText).endsWith('\n');
+  const last = raw.length ? raw[raw.length - 1] : '';
+  const mark = '\\ No newline at end of file';
+  let from = oldStart;
+  let to = newStart;
+  let olds = origLines.map((l, i) => raw[from - 1 + i]).filter((l) => l !== undefined);
+  if (origLines.length && !olds.length) from = Math.max(0, from - 1);
+  let news = (atEnd && !modOpenEnd ? modLines.slice(0, -1) : modLines).map((l) => l + cr);
+  let newMark = atEnd && modOpenEnd && news.length > 0;
+  if (newMark) news[news.length - 1] = modLines[modLines.length - 1];
+  if (!olds.length && raw.length && from === raw.length && openEnd) { // text (or just a newline) added after a last line without one
+    olds = [last];
+    news = [last + cr, ...news];
+    to = from;
+  } else if (!olds.length && !news.length && raw.length && modOpenEnd) { // only the final newline was removed
+    olds = [last];
+    news = [last.replace(/\r$/, '')];
+    newMark = true;
+    from = raw.length;
+    to = from;
+  }
+  const oldMark = openEnd && olds.length > 0 && from - 1 + olds.length === raw.length;
+  return [
+    `diff --git a/${rel} b/${rel}`, `--- a/${rel}`, `+++ b/${rel}`, `@@ -${from},${olds.length} +${to},${news.length} @@`,
+    ...olds.map((l) => '-' + l), ...(oldMark ? [mark] : []),
+    ...news.map((l) => '+' + l), ...(newMark ? [mark] : []), '',
+  ].join('\n');
+}
 
 export function MonacoPane({
   cwd,
@@ -246,6 +297,10 @@ export function MonacoPane({
   }, []);
 
   const latestRef = useRef({});
+  // While the text from disk is put into a model: that text itself, so the change event reports it as it is on
+  // disk and not with Monaco's one kind of line ending, which marked the file as edited (hunt 61).
+  const syncTextRef = useRef(null);
+  const putText = (m, text) => { syncTextRef.current = text || ''; try { m.setValue(text || ''); } finally { syncTextRef.current = null; } };
   latestRef.current = {
     tabs,
     viewStates,
@@ -433,7 +488,7 @@ export function MonacoPane({
       const r = latestRef.current;
       const m = ed.getModel();
       const targetPath = (m && tabPathForUri(r.tabs, m.uri)) || r.activeTabPath;
-      const newVal = modelText(ed);
+      const newVal = syncTextRef.current ?? modelText(ed);
       if (targetPath && r.onChangeTabContent) {
         r.onChangeTabContent(targetPath, newVal);
       }
@@ -582,18 +637,35 @@ export function MonacoPane({
     if (model.getLanguageId() !== (activeTab.language || 'plaintext')) {
       monaco.editor.setModelLanguage(model, activeTab.language || 'plaintext');
     }
-    if (modelText(model) !== activeTab.content) {
+    if (!modelHasText(model, activeTab.content)) {
       const ed = editorRef.current;
       const prevSel = ed && ed.getModel() === model ? ed.getSelection() : null;
-      model.setValue(activeTab.content || '');
+      putText(model, activeTab.content);
       if (ed && prevSel) {
         try { ed.setSelection(prevSel); } catch (_) {}
       }
     }
   }, [activeTab?.content, activeTab?.language]);
 
-  // Dispose per-file Monaco models when their tabs close
+  // A rename (language server) edits the other open files too. Their models are not in an editor, so nothing
+  // told their tabs, and the next look at such a tab put the old text back (hunt 61).
   const openTabsKey = tabs.map((t) => t.path).join('|');
+  useEffect(() => {
+    const subs = [];
+    for (const t of tabs) {
+      const m = monaco.editor.getModel(monaco.Uri.file(t.path));
+      if (!m) continue;
+      subs.push(m.onDidChangeContent(() => {
+        if (editorRef.current?.getModel() === m || splitEditorRef.current?.getModel() === m) return; // that editor tells
+        const r = latestRef.current;
+        const cur = (r.tabs || []).find((x) => x.path === t.path);
+        if (cur && !modelHasText(m, cur.content) && r.onChangeTabContent) r.onChangeTabContent(t.path, modelText(m));
+      }));
+    }
+    return () => { for (const s of subs) { try { s.dispose(); } catch (_) {} } };
+  }, [openTabsKey, activeTabPath, splitTabPath, hasMonacoHost, diffMode]);
+
+  // Dispose per-file Monaco models when their tabs close
   useEffect(() => {
     const openUris = new Set(tabs.map((t) => monaco.Uri.file(t.path).toString()));
     try {
@@ -685,7 +757,7 @@ export function MonacoPane({
       try { ed.dispose(); } catch (_) {}
       splitEditorRef.current = null;
     };
-  }, [splitTab?.path, diffMode]);
+  }, [splitTab?.path, diffMode, hasMonacoHost]); // hasMonacoHost: the Markdown preview or a notebook takes the split's box away (hunt 61)
 
   // Diff Editor (Git HEAD or Agent Change Review with per-hunk accept/reject!)
   useEffect(() => {
@@ -717,7 +789,7 @@ export function MonacoPane({
       try { setLineChanges(ded.getLineChanges() || []); } catch (_) {}
     });
     const dMod = modModel.onDidChangeContent(() => {
-      onChangeTabContent && onChangeTabContent(activeTab.path, modelText(modModel));
+      onChangeTabContent && onChangeTabContent(activeTab.path, syncTextRef.current ?? modelText(modModel));
     });
     return () => {
       try { dDiff.dispose(); } catch (_) {}
@@ -729,6 +801,13 @@ export function MonacoPane({
       setLineChanges([]);
     };
   }, [diffMode, activeTab?.path, diffOriginal]);
+
+  // The file changed on disk while its diff is open (the agent wrote it): show that text. The diff kept the old
+  // one, and the next edit or Reject Hunk there wrote the old text over the agent's (hunt 61).
+  useEffect(() => {
+    const mod = diffMode && diffEditorRef.current ? diffEditorRef.current.getModifiedEditor().getModel() : null;
+    if (mod && activeTab && !modelHasText(mod, activeTab.content)) putText(mod, activeTab.content);
+  }, [diffMode, activeTab?.content]);
 
   const navigateHunk = (dir) => {
     const ded = diffEditorRef.current;
@@ -790,7 +869,7 @@ export function MonacoPane({
       const idx = await window.autobot.ideGitFileAtIndex({ cwd, path: activeTab.path }).catch(() => null);
       if (!idx || !idx.ok || idx.existsInIndex === false) return fail('file is not tracked in the index; stage the file first');
       // The patch must be relative to the INDEX (the apply target), not HEAD.
-      const idxLines = splitLines(idx.content);
+      const idxLines = splitLines(idx.content).map((l) => l.replace(/\r$/, ''));
       const oS = h2.originalStartLineNumber || 0;
       const oC = h2.originalEndLineNumber >= oS && h2.originalEndLineNumber > 0 && oS > 0 ? (h2.originalEndLineNumber - oS + 1) : 0;
       const mS = h2.modifiedStartLineNumber || 0;
@@ -802,10 +881,11 @@ export function MonacoPane({
       else if (oS > 0) { const at = locateBlock(idxLines, [orig.getLineContent(oS)], oS); oldStart = at < 0 ? -1 : at; }
       else oldStart = 0;
       if (oldStart < 0) return fail('the staged version differs from this diff; refresh and try again');
-      const oLines = origLines.map((l) => '-' + l);
-      const mLines = mC ? Array.from({ length: mC }, (_, i) => '+' + mod.getLineContent(mS + i)) : [];
-      const newStart = mC ? mS : Math.max(0, mS);
-      const patch = [`diff --git a/${rel} b/${rel}`, `--- a/${rel}`, `+++ b/${rel}`, `@@ -${oldStart},${oC} +${newStart},${mC} @@`, ...oLines, ...mLines, ''].join('\n');
+      const modLines = mC ? Array.from({ length: mC }, (_, i) => mod.getLineContent(mS + i)) : [];
+      const patch = buildHunkPatch({
+        rel, indexText: idx.content, oldStart, origLines, newStart: Math.max(0, mS), modLines,
+        atEnd: mC > 0 && mS + mC - 1 === mod.getLineCount(), modOpenEnd: mod.getLineContent(mod.getLineCount()) !== '',
+      });
       const r = await window.autobot.ideGitStagePatch({ cwd, patch }).catch((e) => ({ ok: false, error: String((e && e.message) || e) }));
       if (!r || !r.ok) return fail((r && r.error) || 'git apply failed');
       // Re-base the diff on the new index so the next hunk's patch applies cleanly.

@@ -436,8 +436,8 @@ function makeRunSubagentBody(env) {
       if (worktreeInfo) {
         let dirtyOrCommitted = false;
         try {
-          const st = execFileSync('git', gitArgsFor(['status', '--porcelain'], worktreeInfo.wtDir), { cwd: worktreeInfo.wtDir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-          const headCount = Number(execFileSync('git', gitArgsFor(['rev-list', '--count', `${worktreeInfo.baseHead}..HEAD`], worktreeInfo.wtDir), { cwd: worktreeInfo.wtDir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()) || 0;
+          const st = execFileSync('git', gitArgsFor(['status', '--porcelain'], worktreeInfo.wtDir), { cwd: worktreeInfo.wtDir, windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+          const headCount = Number(execFileSync('git', gitArgsFor(['rev-list', '--count', `${worktreeInfo.baseHead}..HEAD`], worktreeInfo.wtDir), { cwd: worktreeInfo.wtDir, windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()) || 0;
           dirtyOrCommitted = Boolean(st) || headCount > 0;
         } catch (_) { dirtyOrCommitted = true; }
         if (dirtyOrCommitted) {
@@ -480,18 +480,18 @@ function makeRunSubagentBody(env) {
       if (worktreeInfo) {
         let dirtyOrCommitted = false;
         try {
-          const st = execFileSync('git', gitArgsFor(['status', '--porcelain'], worktreeInfo.wtDir), { cwd: worktreeInfo.wtDir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-          const headCount = Number(execFileSync('git', gitArgsFor(['rev-list', '--count', `${worktreeInfo.baseHead}..HEAD`], worktreeInfo.wtDir), { cwd: worktreeInfo.wtDir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()) || 0;
+          const st = execFileSync('git', gitArgsFor(['status', '--porcelain'], worktreeInfo.wtDir), { cwd: worktreeInfo.wtDir, windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+          const headCount = Number(execFileSync('git', gitArgsFor(['rev-list', '--count', `${worktreeInfo.baseHead}..HEAD`], worktreeInfo.wtDir), { cwd: worktreeInfo.wtDir, windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()) || 0;
           dirtyOrCommitted = Boolean(st) || headCount > 0;
         } catch (_) { dirtyOrCommitted = true; } // a check that could not run keeps the worktree and branch
         // Release the lane (port, Redis db, proxy route, Postgres copy) even when the worktree is
         // preserved: a kept folder does not need live services. releaseLane never touches the folder.
         try { if (worktreeInfo.lane) Promise.resolve(require('./lanes').releaseLane(worktreeInfo.lane)).catch(() => {}); } catch (_) {}
         if (!dirtyOrCommitted) {
-          try { execFileSync('git', gitArgsFor(['worktree', 'remove', '--force', worktreeInfo.wtDir], worktreeInfo.gitRoot), { cwd: worktreeInfo.gitRoot, stdio: ['ignore', 'pipe', 'pipe'] }); } catch (_) {}
+          try { execFileSync('git', gitArgsFor(['worktree', 'remove', '--force', worktreeInfo.wtDir], worktreeInfo.gitRoot), { cwd: worktreeInfo.gitRoot, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }); } catch (_) {}
           try { fs.rmSync(worktreeInfo.wtDir, { recursive: true, force: true }); } catch (_) {}
-          try { execFileSync('git', gitArgsFor(['worktree', 'prune'], worktreeInfo.gitRoot), { cwd: worktreeInfo.gitRoot, stdio: ['ignore', 'pipe', 'pipe'] }); } catch (_) {}
-          try { execFileSync('git', gitArgsFor(['branch', '-D', worktreeInfo.wtBranch], worktreeInfo.gitRoot), { cwd: worktreeInfo.gitRoot, stdio: ['ignore', 'pipe', 'pipe'] }); } catch (_) {}
+          try { execFileSync('git', gitArgsFor(['worktree', 'prune'], worktreeInfo.gitRoot), { cwd: worktreeInfo.gitRoot, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }); } catch (_) {}
+          try { execFileSync('git', gitArgsFor(['branch', '-D', worktreeInfo.wtBranch], worktreeInfo.gitRoot), { cwd: worktreeInfo.gitRoot, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }); } catch (_) {}
         }
       }
       if (teamName) {

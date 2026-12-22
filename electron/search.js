@@ -17,17 +17,13 @@ const sandbox = require('./sandbox');
 const { expandPath } = require('./paths');
 const sessionDb = require('./session-db');
 
-const RG = 'rg';
-
 function runRg(args, cwd) {
   return new Promise((resolve) => {
-    execFile(RG, args, { cwd, maxBuffer: 8 * 1024 * 1024, timeout: 15000 }, (err, stdout) => {
+    execFile(require('./ide/search').resolveRipgrep() || 'rg', args, { cwd, maxBuffer: 8 * 1024 * 1024, timeout: 15000 }, (err, stdout) => {
       resolve(err && !stdout ? '' : String(stdout || ''));
     });
   });
 }
-
-function esc(s) { return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
 
 /** Search files under a folder. Returns [{file, line, text, kind:'file'}]. */
 async function searchFiles({ query, cwd, glob, limit = 80 }) {
@@ -36,7 +32,7 @@ async function searchFiles({ query, cwd, glob, limit = 80 }) {
   const chk = sandbox.isReadAllowed(root);
   if (chk !== true) return [];
   if (!fs.existsSync(root)) return [];
-  const args = ['--json', '--hidden', '-i', '-m', '3', '-g', '!node_modules', '-g', '!.git', '--', String(query), '.'];
+  const args = ['--json', '--hidden', '-F', '-i', '-m', '3', '-g', '!node_modules', '-g', '!.git', '--', String(query), '.'];
   if (glob) args.splice(1, 0, '-g', glob);
   const out = await runRg(args, root);
   const hits = [];

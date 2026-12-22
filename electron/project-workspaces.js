@@ -259,13 +259,16 @@ async function createWorkspace(projectId, opts = {}, { runner = run, isFree = po
     branch = branchNameFor({ kind, name: opts.name }, settings.branchPrefix);
     if (!branch) return { ok: false, error: 'Name the new branch.' };
   } else {
-    const want = cleanBranch(opts.branch);
-    if (!want) return { ok: false, error: 'Choose a branch.' };
+    const raw = String(opts.branch || '').trim();
     const locals = await localBranches(root);
+    const remotes = locals.includes(raw) ? [] : await remoteBranches(root);
+    // The name as git lists it ("fix#12", "feature/größe"); the cleaned form is for new names only.
+    const want = locals.includes(raw) || remotes.includes(raw) ? raw : cleanBranch(raw);
+    if (!want) return { ok: false, error: 'Choose a branch.' };
     if (locals.includes(want)) {
       branch = want;
       addArgs = (dir) => ['worktree', 'add', dir, branch];
-    } else if ((await remoteBranches(root)).includes(want)) {
+    } else if (remotes.includes(want)) {
       branch = want.slice(want.indexOf('/') + 1);
       if (locals.includes(branch)) addArgs = (dir) => ['worktree', 'add', dir, branch];
       else addArgs = (dir) => ['worktree', 'add', '--track', '-b', branch, dir, want];

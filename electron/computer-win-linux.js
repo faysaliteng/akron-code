@@ -168,6 +168,9 @@ function winKeyCodeFor(token) {
     '.': 0xBE, period: 0xBE, '/': 0xBF, slash: 0xBF, '`': 0xC0, grave: 0xC0,
     '[': 0xDB, bracketleft: 0xDB, '\\': 0xDC, backslash: 0xDC, ']': 0xDD, bracketright: 0xDD,
     "'": 0xDE, quote: 0xDE,
+    insert: 0x2D, ins: 0x2D, pgup: 0x21, pgdn: 0x22, pgdown: 0x22, capslock: 0x14, numlock: 0x90, scrolllock: 0x91,
+    printscreen: 0x2C, prtsc: 0x2C, pause: 0x13, menu: 0x5D, apps: 0x5D,
+    arrowleft: 0x25, arrowup: 0x26, arrowright: 0x27, arrowdown: 0x28,
   };
   if (map[t] != null) return map[t];
   if (/^[a-z0-9]$/.test(t)) return t.toUpperCase().charCodeAt(0);
@@ -225,8 +228,9 @@ function buildWinUnicodeTypePs() {
 
 function buildWinKeyPs(keys, holdMs = 0) {
   const parts = String(keys || '').toLowerCase().split('+').map((s) => s.trim()).filter(Boolean);
-  const vks = parts.map(winKeyCodeFor).filter((n) => n != null);
-  if (!vks.length) throw new Error(`Unsupported Windows key chord: ${keys}`);
+  const vks = parts.map(winKeyCodeFor);
+  // Hunt 61: an unknown key was left out, so "shift+insert" pressed Shift alone and was reported as done.
+  if (!vks.length || vks.some((n) => n == null)) throw new Error(`Unsupported Windows key chord: ${keys}`);
   const downs = vks.map((k) => `[AkronWin32]::keybd_event(${k}, 0, 0, [UIntPtr]::Zero)`).join('\n');
   const ups = [...vks].reverse().map((k) => `[AkronWin32]::keybd_event(${k}, 0, 2, [UIntPtr]::Zero)`).join('\n');
   const hold = holdMs > 0 ? `Start-Sleep -Milliseconds ${Math.min(Math.max(50, Math.round(holdMs)), 10000)}` : 'Start-Sleep -Milliseconds 25';
@@ -467,7 +471,9 @@ function linuxHas(cmd) {
 }
 
 function linuxExec(cmd, args, opts = {}) {
-  const r = spawnSync(cmd, args, { encoding: 'utf8', timeout: opts.timeout || 15000, input: opts.input });
+  // `noOutput`: xclip, xsel and wl-copy stay behind to serve the clipboard and keep our output pipes open, so waiting
+  // for those pipes ran into the 15 s limit and a copy that had worked was reported as failed (hunt 61).
+  const r = spawnSync(cmd, args, { encoding: 'utf8', timeout: opts.timeout || 15000, input: opts.input, ...(opts.noOutput ? { stdio: ['pipe', 'ignore', 'ignore'] } : {}) });
   if (r.error) throw r.error;
   if (r.status !== 0) throw new Error((r.stderr || r.stdout || `${cmd} exited ${r.status}`).trim());
   return String(r.stdout || '').trim();
@@ -504,6 +510,10 @@ function linuxKeyToken(tok) {
     backspace: 'BackSpace', delete: 'BackSpace', forwarddelete: 'Delete', del: 'Delete',
     esc: 'Escape', escape: 'Escape', left: 'Left', right: 'Right', up: 'Up', down: 'Down',
     home: 'Home', end: 'End', pageup: 'Page_Up', pagedown: 'Page_Down',
+    arrowleft: 'Left', arrowright: 'Right', arrowup: 'Up', arrowdown: 'Down',
+    // X11 names its punctuation keys: xdotool ignores `,` ("No such key name"), so ctrl+, pressed Ctrl alone (hunt 61).
+    ',': 'comma', '.': 'period', '/': 'slash', ';': 'semicolon', "'": 'apostrophe', quote: 'apostrophe', '`': 'grave',
+    '[': 'bracketleft', ']': 'bracketright', '\\': 'backslash', '-': 'minus', '=': 'equal', _: 'underscore',
   };
   return map[t] || t;
 }
@@ -517,6 +527,9 @@ const LINUX_EVDEV_CODES = {
   alt: 56, option: 56, space: 57, capslock: 58,
   f1: 59, f2: 60, f3: 61, f4: 62, f5: 63, f6: 64, f7: 65, f8: 66, f9: 67, f10: 68, f11: 87, f12: 88,
   home: 102, up: 103, pageup: 104, left: 105, right: 106, end: 107, down: 108, pagedown: 109,
+  insert: 110, ins: 110, pgup: 104, pgdn: 109, pgdown: 109, arrowleft: 105, arrowright: 106, arrowup: 103, arrowdown: 108,
+  minus: 12, equal: 13, plus: 13, comma: 51, period: 52, slash: 53, semicolon: 39, quote: 40, grave: 41, backslash: 43,
+  bracketleft: 26, bracketright: 27,
   forwarddelete: 111, del: 111, super: 125, meta: 125, cmd: 125, command: 125, win: 125,
 };
 
@@ -589,8 +602,8 @@ const LINUX_EVDEV_NAMES = {
 };
 /** The ydotool calls for a key chord (codes from LINUX_EVDEV_CODES), held for holdMs on 1.x. (pure; tested) */
 function buildYdotoolKeySteps(parts, legacy = false, holdMs = 0) {
-  const codes = (parts || []).map((p) => LINUX_EVDEV_CODES[String(p).toLowerCase()]).filter((c) => c != null);
-  if (!codes.length) return [];
+  const codes = (parts || []).map((p) => LINUX_EVDEV_CODES[String(p).toLowerCase()]);
+  if (!codes.length || codes.some((c) => c == null)) return []; // never press the rest of a chord without its key (hunt 61)
   if (legacy) {
     const name = (c) => LINUX_EVDEV_NAMES[c] || (c >= 59 && c <= 68 ? `f${c - 58}` : Object.keys(LINUX_EVDEV_CODES).find((k) => LINUX_EVDEV_CODES[k] === c && /^[a-z0-9]$/.test(k)) || '');
     const names = codes.map(name);

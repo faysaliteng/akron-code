@@ -754,6 +754,8 @@ function toAnthropicBody(provider, messages, tools, maxTokens) {
     attachBlocks.add(fb);
     return sp.typed.trim() ? [fb, { type: 'text', text: sp.typed }] : [fb];
   };
+  // Hunt 61: Claude 4.7+ and 5.x take another request shape (claudeGeneration below).
+  const gen = claudeGeneration(provider && provider.model);
   const systemParts = [];
   const rawMsgs = [];
   const rawToCleanId = new Map();
@@ -800,7 +802,10 @@ function toAnthropicBody(provider, messages, tools, maxTokens) {
     }
     if (role === 'assistant') {
       const blocks = [];
-      const canReplayThinking = Array.isArray(m._anthropicThinkingBlocks) && m._anthropicThinkingBlocks.length > 0;
+      // Claude 4.7+/5.x: a thinking block is bound to the exact conversation before it, and Akron rewrites
+      // the newest user message on every request (turn context), so a replayed block is a 400. Leaving
+      // all of them out is valid there.
+      const canReplayThinking = !gen.adaptive && Array.isArray(m._anthropicThinkingBlocks) && m._anthropicThinkingBlocks.length > 0;
       if (canReplayThinking) {
         for (const tb of m._anthropicThinkingBlocks) {
           if (!tb || typeof tb !== 'object') continue;
@@ -895,7 +900,7 @@ function toAnthropicBody(provider, messages, tools, maxTokens) {
 
   const wantMax = Number(maxTokens) > 0 ? Number(maxTokens) : 32000;
   const rLevel = String((provider && provider.reasoningLevel) || '').toLowerCase();
-  const thinkingBudgets = { low: 2048, medium: 8192, high: 16384 };
+  const thinkingBudgets = { low: 2048, medium: 8192, high: 16384, xhigh: 16384, max: 16384 };
   const supportsThinking = anthropicSupportsThinking(provider && provider.model);
   // Only enable Anthropic extended thinking when all prior assistant tool-use turns either don't exist
   // or carry signed thinking blocks; otherwise Anthropic rejects unsigned prior turns with 400.
@@ -903,7 +908,7 @@ function toAnthropicBody(provider, messages, tools, maxTokens) {
     && Array.isArray(bm.content)
     && bm.content.some((b) => b && b.type === 'tool_use')
     && !bm.content.some((b) => b && (b.type === 'thinking' || b.type === 'redacted_thinking')));
-  const budgetTokens0 = (!provider._disableThinking && supportsThinking && thinkingBudgets[rLevel] && !hasUnsignedToolTurn)
+  const budgetTokens0 = (!gen.adaptive && !provider._disableThinking && supportsThinking && thinkingBudgets[rLevel] && !hasUnsignedToolTurn)
     ? thinkingBudgets[rLevel]
     : 0;
   const outCap = anthropicOutputCap(provider.model);
@@ -915,6 +920,8 @@ function toAnthropicBody(provider, messages, tools, maxTokens) {
     maxTok = outCap;
     budgetTokens = outCap - 4096 >= 1024 ? Math.min(budgetTokens, outCap - 4096) : 0;
   }
+  const shape = gen.adaptive ? adaptiveThinkingShape(gen, provider, rLevel, wantMax) : null;
+  if (shape) maxTok = outCap ? Math.min(shape.maxTokens, outCap) : shape.maxTokens;
   const body = {
     model: provider.model,
     max_tokens: maxTok,
@@ -924,6 +931,8 @@ function toAnthropicBody(provider, messages, tools, maxTokens) {
   if (budgetTokens) {
     body.thinking = { type: 'enabled', budget_tokens: budgetTokens };
   }
+  if (shape && shape.thinking) body.thinking = shape.thinking;
+  if (shape && shape.effort) body.output_config = { effort: shape.effort };
   if (systemParts.length) body.system = systemParts;
   if (tools && tools.length) {
     body.tools = tools.map((t) => {
@@ -1022,10 +1031,49 @@ function normalizeClaudeId(model) {
     .replace(/-v\d+(?::\d+)?$/, '');
 }
 
+/**
+ * Which request shape a Claude id takes (Hunt 61, Anthropic's docs).
+ *   adaptive:  Claude 4.7+ and 5.x. `thinking: {type:'enabled', budget_tokens}` and temperature/top_p/top_k
+ *              are a 400; depth is `thinking: {type:'adaptive'}` with `output_config.effort`.
+ *   thinksByDefault: 5.x thinks when the request says nothing, and thinking counts towards max_tokens.
+ *   canDisable: `thinking: {type:'disabled'}` is accepted (Opus 5, Sonnet 5, Haiku 5.x; a 400 on
+ *              Opus/Sonnet 5.5+ and every Fable/Mythos, where low effort is the least thinking there is).
+ * Reads first-party, Bedrock, Vertex and gateway (`anthropic/claude-opus-5.6`) spellings.
+ */
+function claudeGeneration(model) {
+  const m = normalizeClaudeId(String(model || '').replace(/^.*\//, '')).replace(/(\d)\.(?=\d)/g, '$1-');
+  const v = /^claude-(opus|sonnet|haiku|fable|mythos)-(\d{1,2})(?!\d)(?:-(\d{1,2})(?!\d))?/.exec(m);
+  if (!v) return { adaptive: false, thinksByDefault: false, canDisable: false };
+  const major = Number(v[2]);
+  const minor = Number(v[3] || 0);
+  const five = major >= 5;
+  return {
+    adaptive: five || (major === 4 && minor >= 7),
+    thinksByDefault: five,
+    canDisable: five && (v[1] === 'haiku' || ((v[1] === 'opus' || v[1] === 'sonnet') && major === 5 && minor < 5)),
+  };
+}
+
+// Thinking, effort and max_tokens for a Claude 4.7+/5.x request. A picked level becomes the effort. A call
+// that wants no thinking (`_disableThinking`), or a short helper call (a 32-token classifier, a 300-token
+// commit message), must not have its few tokens eaten by thinking: the reply came back empty.
+function adaptiveThinkingShape(gen, provider, level, wantMax) {
+  const room = { low: 2048, medium: 8192, high: 16384, xhigh: 32768, max: 32768 };
+  const picked = room[level] ? level : '';
+  const quiet = Boolean(provider._disableThinking) || (!picked && wantMax < 2048);
+  if (quiet) {
+    if (!gen.thinksByDefault) return { maxTokens: wantMax };
+    if (gen.canDisable) return { thinking: { type: 'disabled' }, maxTokens: wantMax };
+    return { effort: 'low', maxTokens: Math.max(wantMax, Math.min(wantMax + 4096, 8192)) };
+  }
+  if (picked) return { thinking: { type: 'adaptive', display: 'summarized' }, effort: picked, maxTokens: Math.max(wantMax, room[picked] + 4096) };
+  return { maxTokens: gen.thinksByDefault ? Math.max(wantMax, 8192) : wantMax };
+}
+
 // Extended thinking: Claude 3.7 Sonnet and the 4+ families. Not 3.5 Sonnet, not any claude-3 haiku/opus.
 function anthropicSupportsThinking(model) {
   const m = normalizeClaudeId(model);
-  return /^claude-(?:opus|sonnet|haiku|fable)-(?:[4-9]|\d{2,})(?!\d)|^claude-3-7-sonnet(?![a-z0-9])/.test(m);
+  return /^claude-(?:opus|sonnet|haiku|fable|mythos)-(?:[4-9]|\d{2,})(?!\d)|^claude-3-7-sonnet(?![a-z0-9])/.test(m);
 }
 
 // Caps learned from a 400 that stated the real limit; keyed by normalised model id.
@@ -1138,7 +1186,7 @@ async function anthropicChat(provider, messages, tools, onDelta, signal, maxToke
       // Context overflow: the prompt plus max_tokens does not fit. Size the reply to what is left.
       const next = Math.max(1024, Number(ctx[3]) - Number(ctx[1]) - 256);
       if (next < body.max_tokens) { body.max_tokens = next; fixThinking(next); changed = true; }
-    } else if (body.max_tokens > 256 && body.thinking && /budget_tokens/i.test(peek) && /max_tokens/i.test(peek) && /greater|less|must be/i.test(peek)) {
+    } else if (body.max_tokens > 256 && body.thinking && body.thinking.budget_tokens && /budget_tokens/i.test(peek) && /max_tokens/i.test(peek) && /greater|less|must be/i.test(peek)) {
       // Thinking budget not below max_tokens: lower the budget, never the reply size.
       const nb = Math.min(Number(body.thinking.budget_tokens) || 0, body.max_tokens - 1024);
       if (nb >= 1024) body.thinking = { ...body.thinking, budget_tokens: nb };
@@ -1156,9 +1204,14 @@ async function anthropicChat(provider, messages, tools, onDelta, signal, maxToke
         if (learnKey) stepLearn = { key: learnKey, next };
       }
     }
-    if (!changed && body.thinking && /thinking|signature|budget_tokens|redacted_thinking/i.test(peek)) {
+    const hasThinkBlock = (bm) => bm.role === 'assistant' && Array.isArray(bm.content) && bm.content.some((b) => b && /^(?:redacted_)?thinking$/.test(b.type));
+    if (!changed && (body.thinking || body.output_config || body.messages.some(hasThinkBlock)) && /thinking|signature|budget_tokens|redacted_thinking|output_config|\beffort\b/i.test(peek)) {
+      if (body.thinking && body.thinking.type !== 'disabled') thinkingDropped = true;
       delete body.thinking;
-      thinkingDropped = true;
+      delete body.output_config;
+      // Hunt 61: a refused signature is refused with thinking off too: the old blocks go as well.
+      for (const bm of body.messages) if (hasThinkBlock(bm)) bm.content = bm.content.filter((b) => !(b && /^(?:redacted_)?thinking$/.test(b.type)));
+      body.messages = body.messages.filter((bm) => !Array.isArray(bm.content) || bm.content.length);
       changed = true;
     }
     let peekMsg = '';
@@ -1363,7 +1416,8 @@ async function anthropicChat(provider, messages, tools, onDelta, signal, maxToke
   if (rawUsage) {
     message.usage = usageEstimator.normalizeCallUsage(rawUsage) || rawUsage;
   }
-  if (thinkBlocks.size) {
+  // Not kept for Claude 4.7+/5.x: they are never sent back (toAnthropicBody).
+  if (thinkBlocks.size && !claudeGeneration(model).adaptive) {
     message._anthropicThinkingBlocks = [...thinkBlocks.values()].filter((tb) => (tb.type === 'thinking' && tb.thinking && tb.signature) || (tb.type === 'redacted_thinking' && tb.data));
   }
   if (!message.finish_reason) message.finish_reason = message.tool_calls.length ? 'tool_calls' : 'stop';
@@ -1468,6 +1522,7 @@ function toCodexTools(tools) {
 
 function codexReasoning(level) {
   if (level === 'low' || level === 'medium' || level === 'high' || level === 'xhigh') return { effort: level, summary: 'auto' };
+  if (level === 'max') return { effort: 'xhigh', summary: 'auto' };
   return { effort: 'medium', summary: 'auto' };
 }
 
@@ -2083,7 +2138,7 @@ async function googleChat(provider, messages, tools, onDelta, signal, maxTokensO
   const generationConfig = { maxOutputTokens: want };
   const rLevel = String((provider && provider.reasoningLevel) || '').toLowerCase();
   const modelStr = String((provider && provider.model) || '');
-  const geminiThinkingBudgets = { low: 2048, medium: 8192, high: 24576 };
+  const geminiThinkingBudgets = { low: 2048, medium: 8192, high: 24576, xhigh: 24576, max: 24576 };
   const isGeminiThinkingCapable = /^gemini-(?:2\.5|[3-9])/i.test(modelStr) && !/-(?:low|medium|high|xhigh)$/i.test(modelStr);
   if (!provider._disableThinking && isGeminiThinkingCapable && geminiThinkingBudgets[rLevel]) {
     generationConfig.thinkingConfig = { includeThoughts: true, thinkingBudget: geminiThinkingBudgets[rLevel] };
@@ -2254,7 +2309,7 @@ function grokChat(provider, messages, tools, onDelta, signal, maxTokensOverride,
     body.parallel_tool_calls = true;
   }
   if (provider.reasoningLevel && provider.reasoningLevel !== 'auto') {
-    body.reasoning = { effort: provider.reasoningLevel, summary: 'auto' };
+    body.reasoning = { effort: /^(?:xhigh|max)$/.test(provider.reasoningLevel) ? 'high' : provider.reasoningLevel, summary: 'auto' }; // Grok stops at high
   }
   const maxOut = Number(maxTokensOverride || provider.maxTokens) > 0
     ? Number(maxTokensOverride || provider.maxTokens) : 0;
@@ -2387,7 +2442,7 @@ async function zaiChat(provider, messages, tools, onDelta, signal, maxTokensOver
       });
       b.tool_choice = 'auto';
     }
-    if (allowThinking && /^glm-5/i.test(modelId) && ['low', 'medium', 'high'].includes(rLevel)) {
+    if (allowThinking && /^glm-5/i.test(modelId) && ['low', 'medium', 'high', 'xhigh', 'max'].includes(rLevel)) {
       b.thinking = { type: 'enabled' };
     }
     return b;
@@ -2749,7 +2804,7 @@ async function listModels(provider, signal) {
 module.exports = { sseEvents, fetchNoKeyLeak,
   chatCompletion,
   openStream, sseChunkCarriesData, sniffBodyKind,
-  needsTransport,
+  needsTransport, claudeGeneration,
   listModels,
   setClientVersions,
   undiciMatchesRuntime,

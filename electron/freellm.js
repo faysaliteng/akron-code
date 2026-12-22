@@ -789,11 +789,12 @@ async function discover(provider, cfg, timeoutMs) {
   const cached = discoveryCache.get(provider);
   if (cached && Date.now() - cached.at < 10 * 60 * 1000) return cached.models;
   if (spec.models && !p.apiKey) return spec.models.slice();
-  const base = p.modelsURL || providerBase(provider, cfg);
+  const base = providerBase(provider, cfg);
   if (!base) return (spec.models || []).slice();
   const headers = { accept: 'application/json', 'user-agent': 'AkronBot-FreeLLMAPI/1.0' };
   if (p.apiKey) headers.authorization = 'Bearer ' + p.apiKey;
-  const url = String(base).replace(/\/+$/, '') + '/models';
+  // Hunt 61: Cohere's own list address (PROVIDERS.modelsURL) was never asked, so only its default model showed.
+  const url = spec.modelsURL && base === spec.baseURL ? spec.modelsURL : base + '/models';
   try {
     const up = await fetchUpstream(url, { method: 'GET', headers }, timeoutMs || 5000);
     if (!up.ok) return (spec.models || []).slice();
@@ -801,7 +802,7 @@ async function discover(provider, cfg, timeoutMs) {
     const data = JSON.parse(text);
     let ids = [];
     if (Array.isArray(data.data)) ids = data.data.map((m) => m && (m.id || m.name)).filter(Boolean);
-    else if (Array.isArray(data.models)) ids = data.models.map((m) => m && (m.name || m.id)).filter(Boolean);
+    else if (Array.isArray(data.models)) ids = data.models.filter((m) => !(m && Array.isArray(m.endpoints)) || m.endpoints.includes('chat')).map((m) => m && (m.name || m.id)).filter(Boolean);
     ids = [...new Set(ids.map(String))];
     if (ids.length) {
       discoveryCache.set(provider, { at: Date.now(), models: ids });
@@ -882,9 +883,10 @@ function readBody(req, limit) {
     req.on('data', (c) => {
       size += c.length;
       if (size > (limit || 8 * 1024 * 1024)) {
-        clearTimeout(timer);
+        // Hunt 61: the rest is read and dropped (the timer above bounds it). Closing the socket here lost the
+        // answer: a chat with a few screenshots ended as "fetch failed" instead of "too large".
+        chunks.length = 0;
         reject(httpError(413, 'request body too large'));
-        try { req.destroy(); } catch (_) {}
         return;
       }
       chunks.push(c);

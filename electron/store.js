@@ -547,7 +547,19 @@ function addCustomSkill(name, content) {
   ensureDir(SKILLS_DIR);
   const fm = parseSkillFrontmatter(content);
   const displayName = (fm && fm.name) || String(name || '').replace(/\.md$/i, '').trim() || slugifySkill(name);
-  const slug = slugifySkill(displayName);
+  let slug = slugifySkill(displayName);
+  // Hunt 61: two names can give one file name ("C++" and "C#" are both `c`): the second skill replaced the first
+  // without a word. The same name still updates its own file.
+  const nameIn = (f) => {
+    try { const have = parseSkillFrontmatter(fs.readFileSync(f, 'utf8')); return String((have && have.name) || path.basename(f, '.md')); } catch (_) { return null; }
+  };
+  const same = (s) => String(s).toLowerCase().replace(/[\s_-]+/g, '-'); // "PR review" and pr-review are one skill
+  const wanted = same(displayName);
+  for (let n = 2, base = slug; n < 1000; n++) {
+    const have = nameIn(path.join(SKILLS_DIR, slug + '.md'));
+    if (have === null || same(have) === wanted) break;
+    slug = `${base}-${n}`;
+  }
   // If the file already has a name in frontmatter we keep the original text.
   // Otherwise prepend a minimal frontmatter so the skill is discoverable with a
   // proper name + description.
@@ -781,7 +793,7 @@ const DEFAULT_FEATURES = Object.freeze({
   quickEntry: true,         // menu-bar Quick Entry window + global hotkey
   trustedFolders: false,    // trusted-folder pre-approval for shell exec / Remote-Control file access
   autoApproveAgentTools: false, // Computer Use + Akron's self-made tools run without a prompt (like Bypass)
-  deepdive: false,          // Deepdive (phase 1 prototype): accessibility views with element ids, docs/DEEPDIVE.md
+  deepdive: true,           // Deepdive: the live computer agent (docs/DEEPDIVE.md). Idle until an OpenAI or Gemini key for the live model is saved
   autoReview: true,         // Auto mode: risky actions (push, credentials, uploads, deletes outside the project…) are reviewed first (auto-review.js)
 });
 

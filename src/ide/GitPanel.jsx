@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { GitAccountsPanel, useGitAccounts } from '../components/GitAccounts.jsx';
 import { useScmConflicts, MergeChangesSection, PrComposer } from './scm/ScmPanelParts.jsx';
 import { onActivateKey } from '../utils/a11y.js';
@@ -33,16 +33,23 @@ export function GitPanel({
   const [prOpen, setPrOpen] = useState(false);
   const scmConflicts = useScmConflicts(gitStatus && gitStatus.isRepo ? cwd : null, gitStatus);
 
+  // Only the answer for the folder that is open now may land (hunt 61: the last project's branches and remote stayed).
+  const metaSeqRef = useRef(0);
   const loadMeta = useCallback(async () => {
+    const mine = ++metaSeqRef.current;
     if (!cwd) return;
     try {
       const [br, wt] = await Promise.all([
         window.autobot.ideGitBranches({ cwd }),
         window.autobot.worktreeList(cwd),
       ]);
+      if (mine !== metaSeqRef.current) return;
       if (br && br.branches) setBranches(br.branches);
       if (wt && wt.worktrees) setWorktrees(wt.worktrees);
-      if (window.autobot.gitRemoteInfo) setRemote(await window.autobot.gitRemoteInfo({ cwd }));
+      if (window.autobot.gitRemoteInfo) {
+        const info = await window.autobot.gitRemoteInfo({ cwd });
+        if (mine === metaSeqRef.current) setRemote(info);
+      }
     } catch (_) {}
   }, [cwd]);
 
@@ -85,10 +92,12 @@ export function GitPanel({
     );
   }
 
+  // A refused git call says why (hunt 61: a locked index or a denied file looked like a dead button).
+  const said = (r, what) => { if (r && r.ok === false && onNotify) onNotify('❌ ' + (r.error || what)); };
   const stage = async (files) => {
     setBusy('stage');
     try {
-      await window.autobot.ideGitStage({ cwd, files });
+      said(await window.autobot.ideGitStage({ cwd, files }), 'Git failed');
       onRefreshGit && onRefreshGit();
     } finally { setBusy(''); }
   };
@@ -96,7 +105,7 @@ export function GitPanel({
   const unstage = async (files) => {
     setBusy('unstage');
     try {
-      await window.autobot.ideGitUnstage({ cwd, files });
+      said(await window.autobot.ideGitUnstage({ cwd, files }), 'Git failed');
       onRefreshGit && onRefreshGit();
     } finally { setBusy(''); }
   };
@@ -108,7 +117,7 @@ export function GitPanel({
     const files = [f.path];
     setBusy('discard');
     try {
-      await window.autobot.ideGitDiscard({ cwd, files });
+      said(await window.autobot.ideGitDiscard({ cwd, files }), 'Git failed');
       onRefreshGit && onRefreshGit();
     } finally { setBusy(''); }
   };
@@ -198,12 +207,13 @@ export function GitPanel({
           title="Switch Git branch"
         >
           {branches.map((b) => <option key={b.name} value={b.name}>{b.name}</option>)}
-          {!branches.length && <option value={gitStatus.branch}>{gitStatus.branch}</option>}
+          {/* A detached HEAD (or a branch made a moment ago) is not in the list: without its own entry the first branch looked checked out. */}
+          {!branches.some((b) => b.name === gitStatus.branch) && <option value={gitStatus.branch || ''}>{gitStatus.branch}</option>}
         </select>
         {worktrees.length > 1 && (
           <select
             className="ide-git-select"
-            value={cwd}
+            value={(worktrees.find((w) => w.path === cwd || w.path === gitStatus.root) || { path: cwd }).path}
             onChange={(e) => onSwitchWorkspace && onSwitchWorkspace(e.target.value)}
             title="Switch Worktree"
           >

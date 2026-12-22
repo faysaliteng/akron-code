@@ -101,7 +101,7 @@ function createTwin({ port = 0, host = '127.0.0.1', fetchImpl = globalThis.fetch
   }
 
   const json = (res, code, obj, headers = {}) => { res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers }); res.end(JSON.stringify(obj)); };
-  const readBody = (req) => new Promise((resolve) => { let raw = ''; req.on('data', (c) => { raw += c; if (raw.length > 1e6) req.destroy(); }); req.on('end', () => resolve(raw)); });
+  const readBody = (req) => new Promise((resolve) => { let raw = ''; req.setEncoding('utf8'); req.on('data', (c) => { raw += c; if (raw.length > 1e6) req.destroy(); }); req.on('end', () => resolve(raw)); });
   const parseBody = (raw, type) => {
     if (/json/.test(type || '')) { try { return JSON.parse(raw || '{}'); } catch (_) { return {}; } }
     return Object.fromEntries(new URLSearchParams(raw));
@@ -187,7 +187,13 @@ function createTwin({ port = 0, host = '127.0.0.1', fetchImpl = globalThis.fetch
     advance(ms) { offsetMs += Math.max(0, Number(ms) || 0); return new Date(now()).toISOString(); },
     reset() { outbox.length = 0; deliveries.length = 0; codes.clear(); tokens.clear(); offsetMs = 0; },
     outbox, deliveries,
-    start() { return new Promise((resolve) => server.listen(port, host, () => { base = `http://${host}:${server.address().port}`; resolve(base); })); },
+    start() {
+      return new Promise((resolve, reject) => {
+        const fail = (e) => reject(e && e.code === 'EADDRINUSE' ? new Error(`Port ${port} is in use: choose another one.`) : e);
+        server.once('error', fail);
+        server.listen(port, host, () => { server.removeListener('error', fail); base = `http://${host}:${server.address().port}`; resolve(base); });
+      });
+    },
     stop() { return new Promise((resolve) => server.close(() => resolve())); },
   };
 }

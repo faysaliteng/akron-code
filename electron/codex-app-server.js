@@ -254,7 +254,7 @@ function compactBetweenTurns(sess, { contextTokens, contextWindow, model }) {
 async function runTurn({ convId, bin, env, cwd, provider = {}, permissions = 'auto', systemPrompt = '', prompt = '', messages = [], images = [], emit = () => {}, onDelta = () => {}, signal = null, timeoutMs = 0, spawnImpl = null }) {
   const id = String(convId || '');
   const model = String(provider.model || '').trim();
-  const effort = String(provider.reasoningLevel || '').toLowerCase();
+  const effort = String(provider.reasoningLevel || '').toLowerCase().replace(/^max$/, 'xhigh');
   const key = keyOf({ bin, cwd, model, permissions, effort });
   const incoming = flattenConvo(messages);
   let s;
@@ -425,7 +425,19 @@ async function runTurn({ convId, bin, env, cwd, provider = {}, permissions = 'au
         const u = p.tokenUsage.last;
         state.ctx = Number(u.totalTokens) || ((Number(u.inputTokens) || 0) + (Number(u.outputTokens) || 0));
         state.window = Number(p.tokenUsage.modelContextWindow) || state.window;
-        state.usage = { input_tokens: Number(u.inputTokens) || 0, output_tokens: Number(u.outputTokens) || 0, cache_read_input_tokens: Number(u.cachedInputTokens) || 0, total_tokens: Number(u.totalTokens) || 0 };
+        // Hunt 61: `last` is one model call; a turn is many (one per tool step), so a long turn was saved with
+        // only its final call's tokens. `total` counts the whole thread: the turn is `total` minus what stood
+        // before its first call. Codex counts the cached part inside inputTokens; Akron adds the two (Claude's
+        // way), so the cached part is taken out here (it was counted twice).
+        const n = (o, k) => Number(o && o[k]) || 0;
+        const total = n(p.tokenUsage.total, 'totalTokens') >= n(u, 'totalTokens') ? p.tokenUsage.total : null;
+        if (!state.usageBase || state.usageTurn !== p.turnId) {
+          state.usageTurn = p.turnId;
+          state.usageBase = Object.fromEntries(['inputTokens', 'cachedInputTokens', 'outputTokens', 'totalTokens'].map((k) => [k, Math.max(0, n(total, k) - n(u, k))]));
+        }
+        const spent = (k) => (total ? Math.max(n(u, k), n(total, k) - state.usageBase[k]) : n(u, k));
+        const cached = Math.min(spent('cachedInputTokens'), spent('inputTokens'));
+        state.usage = { input_tokens: spent('inputTokens') - cached, output_tokens: spent('outputTokens'), cache_read_input_tokens: cached, total_tokens: spent('totalTokens'), context_tokens: n(u, 'inputTokens') };
       } else if (method === 'account/rateLimits/updated') {
         try { require('./plan-usage').recordCodexSnapshot(p); } catch (_) {} // item 84: the plan's own figures
       } else if (method === 'error' && p.error && !p.willRetry) {

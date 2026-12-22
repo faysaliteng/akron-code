@@ -465,7 +465,8 @@ export function CodeReviewPane({ convId, cwd, target, allTools = [], provider = 
                 >
                   <span>Collapse all files</span>
                 </button>
-                {target?.checkpointId && (
+                {/* Only with the turn on screen: on All Changes the button did nothing (hunt 61). */}
+                {scope === 'turn' && target?.checkpointId && (
                   <button type="button" className="rv-pop-item" onClick={() => { setMenuOpen(false); handleRewind(); }}>
                     <Icon name="ArrowCounterClockwise" size={13} />
                     <span>Rewind this turn</span>

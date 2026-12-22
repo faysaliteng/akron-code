@@ -52,6 +52,13 @@ function lastIndexOfSynthetic(messages, ref) {
   return -1;
 }
 
+/** Does a tool's text say that it failed ("Error: …", "Error fetching URL: …", "Browser error: …")? Hunt 61: any text that
+ *  began with the letters "error" counted, so a Glob that found `error.tsx` or a search hit in `errors.js` was shown as
+ *  a failed step, ran the failure hooks and counted as an error for the loop guard. */
+function saysFailed(text) {
+  return /^(?:tool |browser )?error(?:\s[^\n:]{0,60})?:/i.test(String(text == null ? '' : text).trim());
+}
+
 async function runAgentInner(opts) {
   require('./license-guard').assertLicensed();
   // A stopped Swarm resumed from the board (swarm-resume.js): the message it queued in this chat starts this
@@ -486,6 +493,8 @@ async function runAgentInner(opts) {
     // Settings → Permissions & Security → "Chrome control (CDP)" off: the
     // external-Chrome tools are not offered (the in-app browser_* tools stay).
     if (name.startsWith('mcp__chrome__') && chromeControlOff()) return false;
+    // Deepdive: only while it is switched on (Settings → Features) and can run on this computer.
+    if (name === 'mcp__computer__deepdive' && !require('./deepdive-tool').offered()) return false;
     // Delegation depth guard: a sub-agent at the limit does the work itself.
     if ((name === 'Task' || name === 'Agent' || name === 'Swarm') && depth >= MAX_AGENT_DEPTH) return false;
     if (!toolAllow) return true;
@@ -580,19 +589,24 @@ async function runAgentInner(opts) {
   //   core     — everything else (1.7.38): coding core + delegation + discovery; the rest named in <deferred_tools>
   //   (the profile itself is picked above, before the MCP surface)
   let deferredToolsText = '';
+  // A request that needs the screen carries Deepdive's tool from the first step (no ToolSearch round trip).
+  const rowText = (c) => (typeof c === 'string' ? c : (Array.isArray(c) ? c.map((p) => (p && typeof p.text === 'string' ? p.text : '')).filter(Boolean).join(' ') : ''));
+  const ownWords = require('./user-words').userWordsOnly(rowText(lastUserRow && lastUserRow.content)); // without the note of the last turn's tools, which a model wrote
+  const deskTurn = depth === 0 && require('./deepdive-tool').wantsComputer(ownWords);
+  const deskTool = (nm) => deskTurn && nm === 'mcp__computer__deepdive';
   // Item 66: a teammate's chat always carries its own three tools (items, questions, memory).
   const mateToolsChat = (Array.isArray(messages) ? messages : []).some((m) => m && m.role === 'system' && typeof m.content === 'string' && m.content.includes('<teammate name="'));
   const teammateTool = (nm) => mateToolsChat && /^teammate_(item|ask|remember|worker)$/.test(String(nm || ''));
   if (profile === 'core') {
     const userMcp = new Set(extra.map((t) => t && t.name).filter(Boolean));
-    tools = tools.filter((t) => surface.keepOnCore(t.function && t.function.name, { isLocal, toolAllow, userMcp, swarmOn: opts.swarm === true }) || teammateTool(t.function && t.function.name));
+    tools = tools.filter((t) => surface.keepOnCore(t.function && t.function.name, { isLocal, toolAllow, userMcp, swarmOn: opts.swarm === true }) || teammateTool(t.function && t.function.name) || deskTool(t.function && t.function.name));
     deferredToolsText = surface.deferredBlock([...allAllowedDefs.keys()], tools.map((t) => t.function && t.function.name), userMcp);
   }
   if (profile === 'lean' || profile === 'standard') {
     const keep = profile === 'lean' ? LEAN_TOOLS : STANDARD_TOOLS;
     tools = tools.filter((t) => {
       const nm = t.function && t.function.name;
-      return keep.has(nm) || isLocal(nm) || (toolAllow && toolAllow.has(nm)) || teammateTool(nm);
+      return keep.has(nm) || isLocal(nm) || (toolAllow && toolAllow.has(nm)) || teammateTool(nm) || deskTool(nm);
     });
   }
 
@@ -802,7 +816,7 @@ async function runAgentInner(opts) {
     && !!String(provider.baseURL || '').trim()
     && opts.swarm !== true;
   const soloTurn = Boolean(dispatchPlan && (dispatchPlan.plan === 'solo' || dispatchPlan.plan === 'solo-small') && !reasonerTurn && depth === 0
-    && (cliRunner.isCliProvider(provider) || plainApiRow) && !SOLO_SKIP_RE.test(lastUserFastText) && !(continuedRequestText && SOLO_SKIP_RE.test(continuedRequestText))
+    && (cliRunner.isCliProvider(provider) || plainApiRow) && !SOLO_SKIP_RE.test(lastUserFastText) && !deskTurn && !(continuedRequestText && SOLO_SKIP_RE.test(continuedRequestText))
     && !(opts.attachments && opts.attachments.length)
     && String(opts.permissionMode || opts.permissions || 'auto') !== 'plan'
     && process.env.AKRON_FULL_SOLO_PROMPT !== '1');
@@ -1633,7 +1647,9 @@ async function runAgentInner(opts) {
     const vals = pathArgValues(name, args);
     if (!vals.length || !resolveTargetPath(name, args)) return false;
     try {
-      return vals.every((p) => path.resolve(currentCwd, String(p)) === planAbsPath());
+      // The executor resolves the path against the call's own `cwd` when it has one: a plan file elsewhere is not ours (hunt 61).
+      const own = args && typeof args.cwd === 'string' && args.cwd.trim() ? path.resolve(currentCwd, require('./paths').expandPath(args.cwd)) : currentCwd;
+      return vals.every((p) => path.resolve(own, String(p)) === planAbsPath());
     } catch (_) { return false; }
   };
   // Returns null when the call is allowed, or a directive message when it is not.
@@ -1891,7 +1907,7 @@ ${cliRunner.isCliProvider(provider)
       const followUpOnWork = isFollowUpOnWork(maskedMessages, lastUserFastText);
       const tinyTrivial = Boolean(dispatchPlan && dispatchPlan.plan === 'chat' && dispatchPlan.tiny && dispatchPlan.tiny.acted) && !followUpOnWork;
       const quickTurn = !isLeanEligible(maskedMessages, trivialTurn || tinyTrivial) && Boolean(dispatchPlan && dispatchPlan.plan === 'solo-small')
-        && !followUpOnWork && QUICK_QUESTION_RE.test(lastUserFastText) && !QUICK_TOOL_INTENT_RE.test(lastUserFastText) && !(opts.attachments && opts.attachments.length) && process.env.AKRON_DISABLE_LEAN_TURNS !== '1';
+        && !followUpOnWork && !deskTurn && QUICK_QUESTION_RE.test(lastUserFastText) && !QUICK_TOOL_INTENT_RE.test(lastUserFastText) && !(opts.attachments && opts.attachments.length) && process.env.AKRON_DISABLE_LEAN_TURNS !== '1';
       // opts.leanTurn: a health ping ("Reply with the single word: ok") needs no instructions or tools.
       // Item 115: small talk later in a chat (rules, Tiny, or the dispatcher's "chat" plan) is a lean
       // turn with only the last few plain messages: Tiny, else the cheapest fast row; never the session.
@@ -2753,6 +2769,8 @@ ${cliRunner.isCliProvider(provider)
       // agents, Bash) — before this the ctx carried no signal at all.
       signal: opts.signal,
       depth,
+      // What the user typed themselves (never a sub-agent's prompt, which a model wrote): Deepdive pays without a card only if they asked for it.
+      userWords: depth === 0 ? ownWords : '',
       activateTools,
       allowedToolNames: knownToolNames, // hunt 53: ToolSearch searches only these
       // settings.json `permissions.deny` applies to EVERY tool (e.g.
@@ -2983,7 +3001,7 @@ ${cliRunner.isCliProvider(provider)
         const imageDataUrl = (r && typeof r === 'object' && r.imageDataUrl) ? r.imageDataUrl : null;
         const content = maybeSpillResult(p.name, pre.args, p.tc && p.tc.id, String(rawContent), !!imageDataUrl);
         const isErr = (typeof r === 'object' && Boolean(r.isError))
-          || /^(Error|Tool error)/i.test(String(content).trim());
+          || saysFailed(content);
         return { content: await afterTool(p.name, pre.args, String(content), isErr), isError: isErr, imageDataUrl };
       } catch (e) {
         if (opts.signal && opts.signal.aborted) throw e;
@@ -3160,11 +3178,11 @@ ${cliRunner.isCliProvider(provider)
         isError = true;
       }
       let resultStr = String(result);
-      if (!isError && /^(Error|Tool error)/i.test(resultStr.trim())) isError = true;
+      if (!isError && saysFailed(resultStr)) isError = true;
       resultStr = maybeSpillResult(name, args, tc.id, resultStr, !!imageDataUrl);
       result = resultStr;
       if (name === 'ShadowCheck') checkedSinceLastEdit = true;
-      if (WRITE_TOOLS.has(name) && !/^(Error|Tool error)/i.test(resultStr.trim())) {
+      if (WRITE_TOOLS.has(name) && !saysFailed(resultStr)) {
         wroteSomething = true;
         { const wp = args.path || args.file_path || args.filePath || args.filename; if (wp) { turnWriteSeq++; turnEditedFiles.add(path.isAbsolute(String(wp)) ? String(wp) : path.resolve(currentCwd || process.cwd(), String(wp))); checkedSinceLastEdit = false; } }
         // Surface the deliverable the moment it lands on disk: the browser pane
@@ -3346,4 +3364,4 @@ ${cliRunner.isCliProvider(provider)
   return messages;
 }
 
-module.exports = { runAgentInner, lastIndexOfSynthetic };
+module.exports = { runAgentInner, lastIndexOfSynthetic, saysFailed };

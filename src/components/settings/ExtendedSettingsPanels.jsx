@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Icon, ModelLogo } from '../Icon.jsx';
 import { PlanUsageList } from './PlanUsagePanel.jsx';
-import { DEFAULT_TYPOGRAPHY } from '../../typography.js';
+import { DEFAULT_TYPOGRAPHY, normalizeTypography } from '../../typography.js';
 import { LOOK_ACCENTS } from '../firstrun/firstRun.js';
 import { SIDEBAR_MIN, SIDEBAR_MAX, clampSidebar } from '../../utils/sidebarWidth.js';
 import { surfaceFinishOf, bgPatternOf } from '../../utils/surfaceFinish.js';
@@ -189,7 +189,9 @@ export function computeAppearanceVars(settings = {}, systemPrefersLight = false)
       '--fs-body': `${chatFs}px`,
       '--fs-code': `${codeFs}px`,
       '--ui-line-height': String(lineH),
-      '--sans': fontMap[settings.uiFontFamily || 'inter'] || fontMap.inter,
+      // Hunt 61: only a picked family is set here. This style sits on the app's root element, so the
+      // default ('inter') used to hide the Typography & Fonts family from every heading.
+      ...(settings.uiFontFamily && settings.uiFontFamily !== 'inter' && fontMap[settings.uiFontFamily] ? { '--sans': fontMap[settings.uiFontFamily] } : {}),
       '--sidebar-w': `${sidebarW}px`,
       '--ui-action-btn-gap': btnScale.gap,
       '--ui-action-btn-pad': btnScale.pad,
@@ -198,6 +200,27 @@ export function computeAppearanceVars(settings = {}, systemPrefersLight = false)
     },
   };
 }
+
+/**
+ * Hunt 61: the Typography & Fonts card and the Design Studio set the same things in two places. The
+ * studio's values sit on the app's root element and always won, so "UI & Chat Size", "Code & Editor
+ * Size" and the font family of the card changed neither messages nor code blocks. A change in the
+ * card now moves the studio's value with it: the settings to save besides `typography`.
+ */
+export function linkedAppearance(prevTypo, nextTypo) {
+  const next = normalizeTypography(nextTypo);
+  if (Object.keys(DEFAULT_TYPOGRAPHY).every((k) => (nextTypo || {})[k] === DEFAULT_TYPOGRAPHY[k])) {
+    return { chatFontSize: DEFAULT_APPEARANCE_SETTINGS.chatFontSize, codeFontSize: DEFAULT_APPEARANCE_SETTINGS.codeFontSize, uiFontFamily: 'inter' };
+  }
+  const prev = normalizeTypography(prevTypo);
+  const out = {};
+  if (next.uiSize !== prev.uiSize) out.chatFontSize = Math.min(18, next.uiSize);
+  if (next.monoSize !== prev.monoSize) out.codeFontSize = Math.min(16, next.monoSize);
+  if (next.uiPreset !== prev.uiPreset || next.uiCustomFont !== prev.uiCustomFont) out.uiFontFamily = 'inter';
+  return out;
+}
+
+const STUDIO_FONTS = { inter: { uiPreset: 'system' }, jakarta: { uiPreset: 'custom', uiCustomFont: 'Plus Jakarta Sans' }, mono: { uiPreset: 'custom', uiCustomFont: 'JetBrains Mono' } };
 
 export function AppearanceStudioSection({ settings, setSettings, setNotice }) {
   const patch = (next) => {
@@ -432,7 +455,7 @@ export function AppearanceStudioSection({ settings, setSettings, setNotice }) {
           </label>
           <label>
             UI Font Family
-            <select value={settings.uiFontFamily || 'inter'} onChange={(e) => patch({ uiFontFamily: e.target.value })}>
+            <select value={settings.uiFontFamily || 'inter'} onChange={(e) => patch({ uiFontFamily: e.target.value, typography: normalizeTypography({ ...settings.typography, ...STUDIO_FONTS[e.target.value] }) })}>
               <option value="inter">Inter / System Sans</option>
               <option value="jakarta">Plus Jakarta Sans</option>
               <option value="mono">JetBrains Mono</option>
@@ -977,6 +1000,7 @@ export function AutoSwitchBrainSection({ settings, setSettings, provider, setPro
     try {
       if (window.autobot && typeof window.autobot.autoRouterClear === 'function') {
         const res = await window.autobot.autoRouterClear({ source });
+        if (res && res.ok === false) { setTestResult({ ok: false, error: res.error }); return; }
         applySnapshot(res);
       }
       setApiKeyInput('');
@@ -1315,7 +1339,9 @@ export function FreeLLMAPISection({ settings, setSettings, orchestrator, saveOrc
     setBusy(true);
     try {
       const r = await window.autobot.freellmExportKeys();
-      if (r && r.ok && setNotice) setNotice(r.savedPath ? `Exported keys to ${r.savedPath}` : 'Exported freellmapi-keys.json');
+      // Hunt 61: no savedPath means the save dialog was cancelled (nothing was written); a failure says so.
+      if (r && r.ok && r.savedPath && setNotice) setNotice(`Exported keys to ${r.savedPath}`);
+      else if (r && r.ok === false && setNotice) setNotice(r.error || 'Not saved.');
     } finally { setBusy(false); }
   };
 

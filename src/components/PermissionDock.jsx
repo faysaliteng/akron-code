@@ -348,6 +348,7 @@ export default function PermissionDock({
           className={`perm-dock-opt ${selected === 1 ? 'selected' : ''}`}
           disabled={submitting}
           onMouseEnter={() => setSelected(1)}
+          onFocus={() => setSelected(1)}
           onClick={() => choose(1, true, 'once')}
         >
           <span className="perm-dock-num">1</span>
@@ -359,6 +360,7 @@ export default function PermissionDock({
           className={`perm-dock-opt ${selected === 2 ? 'selected' : ''}`}
           disabled={submitting}
           onMouseEnter={() => setSelected(2)}
+          onFocus={() => setSelected(2)}
           onClick={() => choose(2, true, 'conversation')}
         >
           <span className="perm-dock-num">2</span>
@@ -375,6 +377,7 @@ export default function PermissionDock({
           className={`perm-dock-opt ${selected === 3 ? 'selected' : ''}`}
           disabled={submitting}
           onMouseEnter={() => setSelected(3)}
+          onFocus={() => setSelected(3)}
           onClick={() => choose(3, true, 'always')}
         >
           <span className="perm-dock-num">3</span>

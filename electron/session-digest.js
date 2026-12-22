@@ -41,6 +41,7 @@ function extractTurnAnchors(filePath) {
   const turnId = path.basename(filePath, '.jsonl');
   let title = '';
   let ts = 0;
+  let base = 0; // the turn's start; the log's own t counts milliseconds from it
   const anchors = [];
   let lines = [];
   try {
@@ -54,7 +55,9 @@ function extractTurnAnchors(filePath) {
     try { ev = JSON.parse(lines[idx]); } catch (_) { continue; }
     if (!ev || typeof ev !== 'object') continue;
     const stepId = `${turnId}:s${idx}`;
-    if (ev.t && !ts) ts = ev.t;
+    if (ev.type === 'turn' && Number(ev.startedAt) > 0) base = Number(ev.startedAt);
+    const at = base ? base + (Number(ev.t) || 0) : (ev.t || Date.now());
+    if (!ts && (base || ev.t)) ts = at;
     if (ev.title && !title) title = String(ev.title);
 
     if (ev.type === 'turn') {
@@ -67,7 +70,7 @@ function extractTurnAnchors(filePath) {
           role: 'user',
           toolName: '',
           text: uTxt,
-          ts: ev.t || Date.now(),
+          ts: at,
         });
       }
     } else if (ev.type === 'tool') {
@@ -79,7 +82,7 @@ function extractTurnAnchors(filePath) {
         role: 'tool',
         toolName: String(ev.name || 'tool'),
         text: `${ev.name || 'tool'}(${argStr})`,
-        ts: ev.t || Date.now(),
+        ts: at,
       });
     } else if (ev.type === 'toolResult' && ev.isError) {
       anchors.push({
@@ -89,7 +92,7 @@ function extractTurnAnchors(filePath) {
         role: 'toolError',
         toolName: String(ev.name || 'tool'),
         text: `ERR ${clip(ev.result || ev.output || '', 220)}`,
-        ts: ev.t || Date.now(),
+        ts: at,
       });
     } else if (ev.type === 'text' && ev.text) {
       const summary = clip(ev.text, 260);
@@ -101,7 +104,7 @@ function extractTurnAnchors(filePath) {
           role: 'assistant',
           toolName: '',
           text: summary,
-          ts: ev.t || Date.now(),
+          ts: at,
         });
       }
     }

@@ -120,6 +120,8 @@ function needsApprovalTool(name) {
 
 // While the REPL runs it owns the one readline on stdin; approvals go through it so the typed answer is read once.
 let replApprover = null;
+// Stops the turn that is running now (saves it, then exits), or null between turns.
+let stopRunningTurn = null;
 
 /**
  * One reader for the REPL: lines go to the next waiting ask() first, else to the prompt loop.
@@ -135,6 +137,9 @@ function createReplLineSource(rl, errOut) {
     if (pendingAnswer) { const p = pendingAnswer; pendingAnswer = null; p(line); return; }
     queue.push(line); wake();
   });
+  // Hunt 61: the REPL's readline takes Ctrl+C before the process sees it. Without this it only closed the
+  // prompt: the running turn went on to its end, and then the REPL quit.
+  rl.on('SIGINT', () => { if (stopRunningTurn) stopRunningTurn('SIGINT'); else rl.close(); });
   rl.on('close', () => {
     closed = true;
     if (pendingAnswer) { const p = pendingAnswer; pendingAnswer = null; p(''); }
@@ -447,6 +452,7 @@ async function runAgentCliTurn({
   };
   process.on('SIGINT', onStopSignal);
   process.on('SIGTERM', onStopSignal);
+  stopRunningTurn = onStopSignal;
 
   try {
     if (!hasUsableBackend) {
@@ -559,6 +565,7 @@ async function runAgentCliTurn({
   } finally {
     process.off('SIGINT', onStopSignal);
     process.off('SIGTERM', onStopSignal);
+    stopRunningTurn = null;
     require('./cli-bridge').stopCliBridge(cliBridge);
   }
   // Stopped: the signal handler saved the turn and exits (an injected exit in tests returns here).
@@ -658,8 +665,9 @@ async function runReviewCli({ cwd = process.cwd(), adversarial = false, withMode
     reviewError = 'no provider is configured (add an account or API key, or pass --with)';
   }
 
-  if (ci && bundle.files.length && !reviewResult) {
-    process.stderr.write(`akron review --ci: no review ran, so nothing was checked: ${reviewError || 'the review returned no result'}\n`);
+  // Hunt 61: a reviewer that refused or hit its limit comes back as { ok: false }; CI passed on it.
+  if (ci && bundle.files.length && (!reviewResult || reviewResult.ok === false)) {
+    process.stderr.write(`akron review --ci: no review ran, so nothing was checked: ${reviewError || (reviewResult && reviewResult.summary) || 'the review returned no result'}\n`);
     return 1;
   }
 

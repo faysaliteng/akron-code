@@ -216,7 +216,7 @@ module.exports = [
   // ---- scheduling ----
   {
     name: 'CronCreate',
-    description: 'Schedule a recurring prompt with a 5-field cron expression in local time (e.g. "0 9 * * 1-5"). Tasks auto-expire after 7 days unless durable.',
+    description: 'Schedule a recurring prompt with a 5-field cron expression in local time (e.g. "0 9 * * 1-5"). A task repeats until it is deleted (CronDelete) or switched off.',
     parameters: S({
       cron: { type: 'string', description: '5-field cron: minute hour day-of-month month day-of-week' },
       prompt: { type: 'string', description: 'What to run at each fire' },

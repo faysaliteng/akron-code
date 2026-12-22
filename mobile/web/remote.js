@@ -526,6 +526,8 @@ async function openChat(convId, { afterTurn = 0 } = {}) {
   try {
     const c = await request('open', { convId });
     if (c && c.error) throw new Error(c.error);
+    // Another chat (or the list) was opened while this one was on its way: it must not be drawn over it.
+    if (state.view !== 'chat' || state.convId !== convId) return;
     if (afterTurn && movedOn()) return;
     if (afterTurn && afterTurn <= ANSWER_WAITS.length && !answerKept(c)) {
       setTimeout(() => openChat(convId, { afterTurn: afterTurn + 1 }), ANSWER_WAITS[afterTurn - 1]);
@@ -546,7 +548,7 @@ async function openChat(convId, { afterTurn = 0 } = {}) {
     for (const p of state.perms.values()) if (p.convId === convId) showPerm(p);
     for (const q of state.asks.values()) if (q.convId === convId) showAsk(q);
     scrollDown();
-  } catch (e) { toast(e.message); return; }
+  } catch (e) { if (state.convId === convId) toast(e.message); return; }
   if (!afterTurn) syncPending(convId); // hunt 46: and any the computer still waits on that this page never heard of
 }
 
@@ -905,9 +907,11 @@ async function setOne(field, value, patch) {
 let confirmTimers = [];
 function confirmSettings() {
   confirmTimers.forEach(clearTimeout);
+  const convId = state.convId;
   confirmTimers = [700, 2500].map((ms) => setTimeout(async () => {
     try {
-      const st = await request('state', { convId: state.convId });
+      const st = await request('state', { convId });
+      if (state.convId !== convId) return; // another chat is open now: these are not its settings
       state.settings = st; showSetting(st); redrawSettings();
     } catch (_) {}
   }, ms));
@@ -1149,17 +1153,20 @@ $('sheetBack').onclick = closeSheet;
 $('composer').onsubmit = async (ev) => {
   ev.preventDefault();
   const text = $('input').value.trim();
-  if (!text || !state.convId) return;
+  const convId = state.convId;
+  if (!text || !convId) return;
   if (text.length > MESSAGE_MAX) { toast(TOO_LONG); return; } // hunt 53 (2): refused here, with the counter saying by how much
   $('sendBtn').disabled = true;
   state.ownSend = { text, at: Date.now() }; // the computer's word that the turn started does not draw it twice
   try {
     await request('send', { convId: state.convId, text, rid: sendRid(state.convId, text, $('input')) });
     state.sendTry = null;
-    state.live = null;
-    $('msgs').insertBefore(renderMsg({ role: 'user', text }), document.querySelector('.working'));
-    $('input').value = ''; autoGrow();
-    setRunning(true); scrollDown();
+    if ($('input').value.trim() === text) { $('input').value = ''; autoGrow(); }
+    if (state.convId === convId) { // another chat may have been opened while this was on its way
+      state.live = null;
+      $('msgs').insertBefore(renderMsg({ role: 'user', text }), document.querySelector('.working'));
+      setRunning(true); scrollDown();
+    }
   } catch (e) { toast(e.message); }
   $('sendBtn').disabled = showCount().over;
 };

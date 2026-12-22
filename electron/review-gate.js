@@ -33,8 +33,9 @@ function diffFor(cwd, files) {
   const rel = files.map((f) => path.relative(cwd, f)).filter((f) => f && !f.startsWith('..'));
   const chunks = [];
   try {
-    execFileSync('git', gitArgs(['-C', cwd, 'rev-parse', '--is-inside-work-tree'], cwd), { stdio: 'ignore', timeout: 5000 });
-    const tracked = execFileSync('git', gitArgs(['-C', cwd, 'diff', '--no-color', '-U3', 'HEAD', '--', ...rel], cwd), { encoding: 'utf8', timeout: 15000, maxBuffer: 8 * 1024 * 1024 });
+    if (!rel.length) throw new Error('nothing inside this folder'); // `git diff --` without a path is the whole project
+    execFileSync('git', gitArgs(['-C', cwd, 'rev-parse', '--is-inside-work-tree'], cwd), { stdio: 'ignore', timeout: 5000, windowsHide: true });
+    const tracked = execFileSync('git', gitArgs(['-C', cwd, 'diff', '--no-color', '-U3', 'HEAD', '--', ...rel], cwd), { encoding: 'utf8', timeout: 15000, windowsHide: true, maxBuffer: 8 * 1024 * 1024 });
     const starts = [];
     const re = /^diff --git .*$/gm;
     let m;
@@ -44,8 +45,8 @@ function diffFor(cwd, files) {
       const body = tracked.slice(starts[i], i + 1 < starts.length ? starts[i + 1] : tracked.length);
       chunks.push({ header: body.split('\n', 1)[0], body });
     }
-    const untracked = execFileSync('git', gitArgs(['-C', cwd, 'ls-files', '--others', '--exclude-standard', '--', ...rel], cwd), { encoding: 'utf8', timeout: 5000 }).split('\n').filter(Boolean);
-    for (const f of untracked) {
+    const untracked = execFileSync('git', gitArgs(['-C', cwd, 'ls-files', '-z', '--others', '--exclude-standard', '--', ...rel], cwd), { encoding: 'utf8', timeout: 5000, windowsHide: true }).split('\0').filter(Boolean);
+    for (const f of untracked) { // -z: git quotes a name such as `prüfung.js` otherwise, and the new file was left out (hunt 61)
       try {
         const header = `\n--- /dev/null\n+++ b/${f} (new file)`;
         chunks.push({ header, body: header + '\n' + fs.readFileSync(path.join(cwd, f), 'utf8').split('\n').map((l) => '+' + l).join('\n') });

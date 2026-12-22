@@ -23,6 +23,10 @@ const SAFE_GIT_SETTINGS = [
   'protocol.ext.allow=never',
   'gc.auto=0',
   'maintenance.auto=false',
+  // Akron reads "a/… b/…" in every diff: with the user's own diff.noprefix or diff.mnemonicPrefix the paths came out
+  // wrong in Review, and the credential-file filter no longer knew the file (hunt 61).
+  'diff.noprefix=false',
+  'diff.mnemonicPrefix=false',
   'core.alternateRefsCommand=', // runs a program when git looks at alternates (checked: empty means none)
 ];
 const HOOKS_OFF = 'core.hooksPath=' + NULL_DEVICE;
