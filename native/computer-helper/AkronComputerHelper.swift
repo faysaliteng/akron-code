@@ -285,6 +285,8 @@ func runningApp(_ q: String) -> NSRunningApplication? {
     let regular = apps.filter { $0.activationPolicy == .regular }
     if let hit = regular.first(where: { ($0.localizedName ?? "").lowercased() == lower }) { return hit }
     if let hit = apps.first(where: { ($0.localizedName ?? "").lowercased() == lower }) { return hit }
+    // The name in the Applications folder can be another one than the app gives itself: "Visual Studio Code" runs as "Code".
+    if let hit = regular.first(where: { ($0.bundleURL?.deletingPathExtension().lastPathComponent ?? "").lowercased() == lower }) { return hit }
     return regular.first(where: { ($0.localizedName ?? "").lowercased().contains(lower) })
 }
 /// The app in front right now. NSWorkspace learns of app switches through the main run loop, which this helper (it

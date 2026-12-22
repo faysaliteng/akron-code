@@ -810,6 +810,18 @@ no permission per app, only "a few seconds" of pause before actions such as send
 - **The sign** is on the topmost level, in every space and beside full-screen apps, and comes back on top when another app
   comes to the front. It stays when Claude goes on with the same task in a next job, and ends with "Deepdive is done".
 
+- **Open and Save dialogs** belong to a process of macOS's own; a click in one now counts as a click in the app that shows it.
+- **An app's name in the Applications folder** is enough to open it ("Visual Studio Code" runs as "Code").
+
+Measured the same evening through Claude Opus 5.6 (low effort), load 100 to 290, each job once: 20 targets 3.3 s of clicking
+(11.5 s in all); shop 16.3 s; tip calculator written in VS Code and tried in Safari 82 s; a long report finished in Writer
+127 s; a photo graded in DaVinci Resolve 99 s; a 24 s trailer cut, titled, graded and exported in Resolve 250 s (checked in
+the exported file: 1920x1080, 24.0 s, sound, a dissolve on all five cuts). Gemini Live, Calculator by typing: 2.2 s.
+
+**Open:** Gemini Live with clicks only. In a picture of the whole screen it names round points (550/500, 500/550) that lie in
+the Calculator window but miss the keys; it then types instead (18.2 s, right result). The scale is right, the aim is rough.
+The closer second look that OpenAI sessions get (`closer`) would be the fix; not built for Gemini yet.
+
 ## 15. Deepdive as an MCP server for Claude (22 Dec 2026)
 
 Asked for by the owner. `deepdive mcp` (`deepdive/src/mcp.js`, `caller-session.js`, `dialog.js`) lets Claude drive the
