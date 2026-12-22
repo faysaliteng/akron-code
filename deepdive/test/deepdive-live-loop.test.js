@@ -682,3 +682,10 @@ test('live: a drag goes from point to point of the picture; dropping on the Tras
   assert.ok(h.events.some((e) => e.kind === 'confirm_pill' && /delete/.test(e.reason)), JSON.stringify(drags)); assert.strictEqual(drags.length, 2);
   h.loop.stop(); await run;
 });
+
+test('live: a click in an open or save dialog counts as a click in the app that shows it', async () => {
+  const h = rig({ native: { front: async () => ({ app: { name: 'Fake', bundleId: 'com.x.fake', pid: 42 } }), hit: async () => ({ ok: true, hit: true, app: { name: 'Open and Save Panel Service (Fake)', bundleId: 'com.apple.appkit.xpc.openAndSavePanelService', pid: 77 }, node: { role: 'AXButton', title: 'Open', x: 0, y: 0, w: 9, h: 9 } }) }, deps: { approvals: 'task' } });
+  const s = fakeSession(); const run = h.loop.run({ task: 'import the clip', openSession: s.open }); await settle();
+  s.call('click', { target: 'Open', x: 10, y: 10, frame_id: last(s) }); await settle(80);
+  assert.strictEqual(s.results[0].result.ok, true, JSON.stringify(s.results)); h.loop.stop(); await run;
+});

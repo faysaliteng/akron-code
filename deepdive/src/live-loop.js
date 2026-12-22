@@ -504,8 +504,9 @@ function createLiveLoop(deps = {}) {
       // After other steps nobody has looked again: a point with nothing known under it is not clicked blind.
       if (pt && a.known && !under) return finish({ ok: false, stale: true, reason: 'no known control under that point; look at the new frame first' });
       if (pt && a.planned != null && r.plan && r.plan[a.planned] !== under && !isNamed(el, a.target)) return finish({ ok: false, stale: true, reason: `the control at that point changed (${r.plan[a.planned] || 'nothing known'}, now ${under || 'nothing known'})` });
-      // A web page's elements belong to the browser's helper process: judge them as the browser they are shown in.
-      const inPage = hit && hit.app && /^com\.apple\.WebKit/i.test(String(hit.app.bundleId || ''));
+      // A web page's elements belong to the browser's helper process, those of an open or save dialog to macOS's panel
+      // service: judge them as the app they are shown in, the one in front.
+      const inPage = hit && hit.app && (/^com\.apple\.(WebKit|appkit\.xpc\.openAndSavePanel)/i.test(String(hit.app.bundleId || '')) || /^Open and Save Panel Service/.test(String(hit.app.name || '')));
       const appInfo = (hit && hit.app && hit.app.name && !inPage) ? hit.app : r.appInfo;
       // Unknown app: no grant, no Terminal or browser rule could apply, so nothing is clicked or typed.
       if (call.name !== 'open' && !appInfo && (engine || typeof native.front === 'function')) { log({ kind: 'deny', cmd: safe, rule: 'unknown-app' }); auditSoft({ actor: 'deepdive', runId: r.runId, action: safe, decision: 'denied', detail: { rule: 'unknown-app' } }); return finish({ ok: false, reason: 'Deepdive cannot tell which app is in front; open the target app first' }); }
