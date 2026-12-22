@@ -765,6 +765,20 @@ Commands waited 0–1 ms in the queue, with two exceptions (26 and 56 ms).
 | speed in browsers and terminals | slower, because of the safety review |
 | Windows | no: the screen stream exists only in the macOS helper |
 
+### 14.5 Several steps per answer (22 Dec 2026)
+
+The logs of §14.3 show where the time went: the model was asked again after every small step (open, type, Return, done,
+and done once more), 0.7 to 1.6 s each. The live loop now also takes `do`: a list of up to 20 steps and, when the model
+knows it, the text that will stand on the screen once the task is done (`expect`).
+
+- Every step still goes through the same gate, cards, grants and takeover checks as a command of its own. The first step
+  that is not done ends the list, and the model gets the reason with a fresh picture.
+- A planned click needs the control that was under its point when the list began, and is never made on a point with
+  nothing known under it or after another app came to the front. With OpenAI clicks stay single, because it aims twice.
+- With `expect` the run ends only when that text is on the screen, so a wrong sum no longer counts as done.
+- Typing pauses 20 ms between characters instead of 60.
+- The realtime connection waits 2.5 s per address. Node's default of 250 ms made a slow network look like "no live session".
+
 ## 15. Deepdive as an MCP server for Claude (22 Dec 2026)
 
 Asked for by the owner. `deepdive mcp` (`deepdive/src/mcp.js`, `caller-session.js`, `dialog.js`) lets Claude drive the
@@ -786,6 +800,10 @@ same live loop: Claude is the session's model, looks at each picture and gives t
   a calmer Mac. The rest of a job is Claude's thinking, 1.3 to 2 s per call, which a live-stream model does not have.
 - Also fixed while testing: an app that was closed when a run began was worked in before it was known, so the access and
   Terminal cards were skipped and the whole display was captured (commit 6e15f49).
+- **What the user sees while Claude works:** a small sign under the menu bar ("Deepdive is using this Mac", what it waits
+  for, Esc twice to stop) and a pointer of Deepdive's own, an arrow with a wave through it, which makes waves where it
+  clicks. Both come from the helper's `--badge` process (`deepdive/src/badge.js`), let clicks through, never take the
+  focus, are left out of Claude's pictures and are gone when the job ends. Colours: #1ACCB8 to #082E6B.
 
-Known limits: one job at a time and it takes the real mouse and keyboard; typing pauses 20 ms between characters (60 ms in Akron), tried in Calculator, 3 of 3 right; a number
+Known limits: one job at a time and it takes the real mouse and keyboard; typing pauses 20 ms between characters, tried in Calculator, 3 of 3 right; a number
 read in an earlier app is refused in the final answer, because only the app in front is checked; macOS only.

@@ -20,9 +20,10 @@ function setup({ confirm = async () => true, stepMs = 3000, idleMs, focus = null
     frame: async (o) => { s.frames = (s.frames || 0) + 1; watcher.last = o; return { ok: true, jpeg: 'QUJD', width: 200, height: 100, scale: 0.5, pointsWidth: 400, pointsHeight: 200, originX, frameId: id }; } };
   const engine = { see: async ({ app } = {}) => { const a = app ? APPS[app] : front; if (!a) throw new Error('not running'); return { text: s.shown, snapshot: { snap: 's', app: a, windowFrame: { x: 100, y: 50, w: 400, h: 200 }, focus, elements: [] } }; }, last: () => null };
   const monitor = { start() {}, stop() {}, on: (f) => { userInput = f; return () => {}; } };
-  const tools = createDeepdiveTools({ createAgent: dd.createAgent, stepMs, idleMs, hostBundle: 'com.example.host', confirm: async (c) => { cards.push(c.lines.join(' | ')); return confirm(c); },
+  const signs = []; const badge = { show: (t) => { if (signs[signs.length - 1] !== t) signs.push(t); }, hide: () => { if (signs[signs.length - 1] !== 'off') signs.push('off'); }, click: (x, y) => { if (x !== undefined) s.halo = [x, y]; else s.halo = null; }, pid: async () => 777 };
+  const tools = createDeepdiveTools({ createAgent: dd.createAgent, badge, stepMs, idleMs, hostBundle: 'com.example.host', confirm: async (c) => { cards.push(c.lines.join(' | ')); return confirm(c); },
     agentOptions: { platform: 'darwin', native, watcher, engine, monitor, openApp: async (n) => { front = APPS[n] || front; }, openTerminal: async () => { front = APPS.Terminal; } } });
-  return Object.assign(s, { tools, did, cards, started, watcher, input: (e) => userInput(e), move: () => { originX += 50; } });
+  return Object.assign(s, { tools, did, cards, started, watcher, signs, input: (e) => userInput(e), move: () => { originX += 50; } });
 }
 const text = (r) => r.content[0].text; const picture = (r) => r.content.find((c) => c.type === 'image');
 
@@ -35,6 +36,7 @@ test('mcp: a whole job: picture, a click at the picture\'s own pixels, a result 
   const b = await s.tools.call('deepdive_step', { action: 'click', x: 50, y: 40, target: '7' });
   assert.match(text(b), /^Done\. Under the point: button "7"/); assert.ok(picture(b));
   assert.deepStrictEqual([s.did[0][0], s.did[0][1].x, s.did[0][1].y], ['click', 100, 80]);
+  assert.deepStrictEqual(s.halo, [100, 80], 'the user sees where it clicks');
   assert.strictEqual(s.cards.length, 1); assert.match(s.cards[0], /Calculator/);
   const no = await s.tools.call('deepdive_finish', { result: 'it says 512' });
   assert.strictEqual(no.isError, true); assert.match(text(no), /"512" is nowhere/); assert.ok(picture(no));
@@ -140,6 +142,32 @@ test('mcp: a whole job in one call: steps with the start, and it ends by itself 
   const no = setup({ confirm: async () => false });
   const d = await no.tools.call('deepdive_start', { task: 'x', app: 'Calculator', steps: [{ action: 'type', text: '1' }], expect: '408' });
   assert.match(text(d), /ended \(denied\)/); assert.strictEqual(no.did.length, 0); await no.tools.close();
+});
+
+test('mcp: a sign is on the screen for as long as a job runs, says what it waits for, and stays out of the pictures', async () => {
+  const s = setup({ confirm: async () => { assert.strictEqual(s.signs[s.signs.length - 1], 'Waiting for your approval'); return true; } });
+  await s.tools.call('deepdive_start', { task: 'x', app: 'Terminal' });
+  assert.deepStrictEqual(s.signs, ['Press Esc twice to stop']); assert.strictEqual(s.started[0].excludePid, undefined, 'one app only: nothing to leave out');
+  const n = setup(); await n.tools.call('deepdive_start', { task: 'x' });
+  assert.strictEqual(n.started[0].excludePid, 777, 'the whole screen without the sign');
+  n.input({ type: 'input', kind: 'key', at: Date.now() });
+  assert.strictEqual(n.signs[n.signs.length - 1], 'Paused while you use the mouse or keyboard');
+  await n.tools.call('deepdive_stop'); assert.strictEqual(n.signs[n.signs.length - 1], 'off'); await n.tools.close();
+  await s.tools.call('deepdive_step', { action: 'type', text: 'ls' });
+  await s.tools.call('deepdive_finish', { result: 'typed' }); assert.strictEqual(s.signs[s.signs.length - 1], 'off'); await s.tools.close();
+});
+
+test('badge: one process per job, its lines as JSON, gone with hide; none on the real screen in tests', async () => {
+  const { createBadge } = require('../src/badge'); const made = [];
+  const spawnFn = (bin, args) => { const c = new EventEmitter(); c.stdin = new PassThrough(); c.stdout = new PassThrough(); c.kill = () => { c.killed = true; c.emit('exit', 0); }; made.push({ bin, args, c }); return c; };
+  const b = createBadge({ binPath: '/x/helper', spawnFn });
+  b.show('one'); b.show('one'); b.show('two "x"');
+  made[0].c.stdout.write('{"evt":"ready","pid":42}\n');
+  assert.strictEqual(await b.pid(), 42); assert.strictEqual(made.length, 1); assert.deepStrictEqual(made[0].args, ['--badge']);
+  assert.strictEqual(String(made[0].c.stdin.read()), '{"text":"one"}\n{"text":"two \\"x\\""}\n');
+  b.click(5, 6); b.click(); assert.strictEqual(String(made[0].c.stdin.read()), '{"click":[5,6]}\n{"cursor":false}\n');
+  b.hide(); assert.ok(made[0].c.killed); assert.strictEqual(await b.pid(), 0);
+  const real = createBadge(); real.show('x'); assert.strictEqual(await real.pid(), 0);
 });
 
 test('mcp: stop ends the job, and one nobody goes on with ends by itself', async () => {

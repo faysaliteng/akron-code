@@ -6,8 +6,8 @@ A computer-use agent for desktop apps that works from live pictures of the scree
 - **Live only.** The screen goes to a realtime model as pictures (a fresh one after every action, and whenever
   something changes); its function calls run the moment they arrive. It needs an **OpenAI Realtime** key (default,
   `gpt-realtime-2.1`) or a **Gemini Live** key. Without one it says so; there is no text-planner fallback.
-- **One command vocabulary** as function calls: click, type, key, scroll, open, look, wait, say, ask, done. Each
-  carries the id of the picture it was based on; a command based on a stale picture is refused.
+- **One command vocabulary** as function calls: click, type, key, scroll, open, look, wait, say, ask, done, and
+  `do` for several steps in one answer. Each carries the id of the picture it was based on; a command based on a stale picture is refused.
 - **Pixel clicks.** A click goes to the picture's pixel position as a real mouse event. It is never moved to an
   accessibility element. With OpenAI, a click first gets an enlarged, gridded cut-out for a second, finer aim.
 - **Accessibility is evidence, not aim.** It tells the safety gate what lies under the point, protects password
@@ -52,6 +52,8 @@ claude mcp add deepdive -- node /path/to/deepdive/bin/deepdive.js mcp
   once per server start; Terminal text, sending, paying and deleting ask every time.
 - There is no second model to review unclear steps here, so text ending in Return asks in a web page unless the
   address or search field has the focus.
+- **On the screen** while Claude works: a small sign at the top ("Deepdive is using this Mac") and Deepdive's own pointer,
+  which makes waves where it clicks. Neither is in Claude's pictures, and clicks go through both.
 - Nothing is written to disk and no port is opened. The host app needs macOS Accessibility and Screen Recording.
 
 ## The provider interface

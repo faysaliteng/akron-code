@@ -9,9 +9,11 @@ const { createCallerSession } = require('./caller-session');
 const { createGrants } = require('./grants');
 const { createJudge } = require('./judge');
 const { askWithDialog } = require('./dialog');
+const { createBadge } = require('./badge');
 const gate = require('./gate');
 
 const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
+const BADGE_NOTE = 'Press Esc twice to stop';
 const TERMINAL_HOST = /terminal|iterm|warp|ghostty|kitty|alacritty|hyper|wezterm|tabby/i;
 const INSTRUCTIONS = [
   'Deepdive works in the apps and browsers of this Mac with the real mouse and keyboard, one job at a time.',
@@ -54,13 +56,16 @@ function strictGate(base = gate) {
 }
 
 /** @param {object} o `{ createAgent, confirm?, hostBundle?, stepMs?, idleMs?, maxMs?, agentOptions? }` */
-function createDeepdiveTools({ createAgent, confirm = askWithDialog, hostBundle = process.env.__CFBundleIdentifier || '', stepMs = 45000, idleMs = 180000, maxMs = 900000, agentOptions = {} } = {}) {
+function createDeepdiveTools({ createAgent, confirm = askWithDialog, badge = createBadge(), hostBundle = process.env.__CFBundleIdentifier || '', stepMs = 45000, idleMs = 180000, maxMs = 900000, agentOptions = {} } = {}) {
   const caller = createCallerSession();
   let agent = null; let job = null; let idle = null;
   const theAgent = () => agent || (agent = createAgent({
     realtime: caller.realtime, confirm, grants: createGrants({ file: require('os').devNull }), judge: createJudge({ gate: strictGate() }),
     journal: { file: '', append() {}, tail: () => [], expire() {} }, // nothing on disk
     keyDelayMs: 20,
+    // The sign on the user's screen for as long as a job runs, with what it is waiting for.
+    hud: { label: (t) => badge.show(/approval/i.test(t) ? 'Waiting for your approval' : BADGE_NOTE), cursor: (c) => badge.click(c.x, c.y), clear: () => badge.hide(), pid: () => badge.pid() },
+    emit: (e) => { if (e.kind === 'paused') { badge.show('Paused while you use the mouse or keyboard'); badge.click(); } else if (e.kind === 'resumed') badge.show(BADGE_NOTE); },
     excludeBundle: TERMINAL_HOST.test(hostBundle) ? '' : hostBundle, ...agentOptions,
   }));
   const say = (text, isError = false, frame = null) => ({ content: [{ type: 'text', text }, ...(frame && frame.jpeg ? [{ type: 'image', data: frame.jpeg, mimeType: 'image/jpeg' }] : [])], ...(isError ? { isError: true } : {}) });
@@ -127,7 +132,7 @@ function createDeepdiveTools({ createAgent, confirm = askWithDialog, hostBundle 
     if (name === 'deepdive_stop') { if (!job) return say('No job is running.'); agent.stop('stopped by the client'); const e = await job.ended; job = null; clearTimeout(idle); return say(`Stopped after ${e.actions || 0} actions.`); }
     return null;
   }
-  return { call, stop: (why) => { if (agent && job) agent.stop(why); }, close: async () => { clearTimeout(idle); if (agent) await agent.close(); } };
+  return { call, stop: (why) => { if (agent && job) agent.stop(why); }, close: async () => { clearTimeout(idle); badge.hide(); if (agent) await agent.close(); } };
 }
 
 /** Newline-delimited JSON-RPC. `input`/`output` are streams; resolves when the client goes away. */

@@ -1,0 +1,39 @@
+'use strict';
+/**
+ * What the user sees while Claude works through Deepdive: a small sign at the top of the screen and a pointer that makes
+ * waves where Deepdive clicks (the helper's `--badge` process). Clicks go through both, and they are left out of the pictures. Without a helper there is no sign, and the job goes on.
+ */
+const { spawn } = require('child_process');
+
+function createBadge({ binPath = null, spawnFn = spawn, readyMs = 1500 } = {}) {
+  let child = null; let ready = null; let text = '';
+  function start() {
+    // Unit tests never put anything on the real screen.
+    if (spawnFn === spawn && process.env.NODE_TEST_CONTEXT) return false;
+    const bin = binPath || require('./helper-client').locateHelper();
+    if (!bin || (spawnFn === spawn && process.platform !== 'darwin')) return false;
+    let c; try { c = spawnFn(bin, ['--badge'], { stdio: ['pipe', 'pipe', 'ignore'] }); } catch (_) { return false; }
+    child = c; text = '';
+    ready = new Promise((res) => {
+      const t = setTimeout(() => res(0), readyMs); let buf = '';
+      const done = (pid) => { clearTimeout(t); res(pid); };
+      c.stdout.on('data', (d) => { buf += String(d); const m = /"pid":\s*(\d+)/.exec(buf); if (m && /"ready"/.test(buf)) done(Number(m[1])); });
+      const gone = () => { done(0); if (child === c) { child = null; ready = null; } };
+      c.on('error', gone); c.on('exit', gone);
+    });
+    c.stdin.on('error', () => {});
+    for (const s of [c, c.stdin, c.stdout]) { try { if (s.unref) s.unref(); } catch (_) {} }
+    return true;
+  }
+  const tell = (o) => { if (child) try { child.stdin.write(`${JSON.stringify(o)}\n`); } catch (_) {} };
+  return {
+    /** Show the sign, with `note` after its name. */
+    show(note = '') { if (!child && !start()) return; if (note === text) return; text = note; tell({ text: note }); },
+    /** The pointer clicks at a point of the screen; without a point it goes. */
+    click(x, y) { tell(Number.isFinite(x) && Number.isFinite(y) ? { click: [x, y] } : { cursor: false }); },
+    hide() { const c = child; child = null; ready = null; if (c) { try { c.stdin.end(); } catch (_) {} try { c.kill('SIGTERM'); } catch (_) {} } },
+    /** Its process id once it is on the screen; 0 when there is none. */
+    pid: async () => (ready ? ready : 0),
+  };
+}
+module.exports = { createBadge };

@@ -15,10 +15,10 @@ function createWatcher({ native, now = Date.now } = {}) {
   let lastError = '';
 
   /** `pid`: capture that app's windows only; `crop` `{x,y,w,h}` in screen points: the frame is that rectangle (the target's front window). */
-  async function start({ fps = 4, scale = 0.25, pid, excludeBundle, crop, maxSide } = {}) {
+  async function start({ fps = 4, scale = 0.25, pid, excludeBundle, excludePid, crop, maxSide } = {}) {
     if (typeof native.watchStart !== 'function') { lastError = 'no watcher in this native layer'; return { ok: false, error: lastError }; }
     try {
-      const r = await native.watchStart({ fps, scale, pid, excludeBundle, maxSide, crop: crop && crop.w > 0 && crop.h > 0 ? { x: Math.round(crop.x), y: Math.round(crop.y), w: Math.round(crop.w), h: Math.round(crop.h) } : undefined });
+      const r = await native.watchStart({ fps, scale, pid, excludeBundle, excludePid, maxSide, crop: crop && crop.w > 0 && crop.h > 0 ? { x: Math.round(crop.x), y: Math.round(crop.y), w: Math.round(crop.w), h: Math.round(crop.h) } : undefined });
       on = !!(r && r.ok);
       info = r;
       if (!on) lastError = String((r && r.error) || 'watch_start failed');

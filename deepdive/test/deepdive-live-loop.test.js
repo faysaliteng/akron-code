@@ -218,7 +218,7 @@ function rig({ native: extra = {}, deps = {}, snapshot = {}, hitTitle } = {}) {
   const h = harness();
   const native = Object.assign(fakeNative(hitTitle), extra);
   const state = { snap: { app: { name: 'Fake', bundleId: 'com.fake', pid: 7 }, focus: { id: 'e1', kind: 'text field', label: 'Body' }, secureFrames: [], windowFrame: { x: 100, y: 50, w: 400, h: 200 }, ...snapshot } };
-  const engine = { see: async () => ({ snapshot: state.snap, text: 'view' }), last: () => state.snap };
+  const engine = { see: async () => ({ snapshot: state.snap, text: state.text ? state.text() : 'view' }), last: () => state.snap };
   const loop = createLiveLoop({ native, watcher: h.watcher, gate, engine, grants: createGrants({ file: path.join(tmp('ddl3-'), 'g.json') }), confirm: async () => true, requestGrant: async () => true,
     audit: (e) => h.ledger.push(e), emit: (e) => h.events.push(e), now: h.now, sleep: async (ms) => { if (ms !== 1000) h.advance(ms); await tick(); }, fps: 1, ...deps });
   return { ...h, loop, native, state };
@@ -314,7 +314,7 @@ test('live: typing stops between parts when the user takes over; Terminal is typ
   s.call('type', { text: 'x'.repeat(240), frame_id: last(s) });
   await settle(60);
   assert.strictEqual(typed.length, 2, 'stopped after the second part');
-  assert.strictEqual(typed[0].keyDelayMs, 60);
+  assert.strictEqual(typed[0].keyDelayMs, 20);
   assert.match(s.results[2].result.reason, /the user took over after/);
   h.state.snap = { ...h.state.snap, windowFrame: { x: 5, y: 5, w: 400, h: 200 } };
   h.advance(5000);
@@ -550,5 +550,41 @@ test('live: when the app the model opened is not there, nothing is typed on the 
   s.call('type', { text: 'ls\n', frame_id: s.frames[s.frames.length - 1].frameId }); await settle(60);
   assert.match(s.results[2].result.reason, /cannot tell which app/);
   assert.deepStrictEqual(h.native.calls.filter((c) => c[0] === 'type').map((c) => c[1]), ['1']);
+  h.loop.stop(); await run;
+});
+
+test('live: do runs several steps from one answer without asking again, and ends the run itself when the expected text is on the screen', async () => {
+  let shown = '0';
+  const h = rig({ native: { type: async (o) => { shown = /56/.test(shown) ? shown : o.text === '7*8\n' ? '7×8 56' : o.text; } }, deps: {} });
+  h.state.text = () => shown;
+  const s = fakeSession();
+  const run = h.loop.run({ task: 'compute 7*8', openSession: s.open });
+  await settle();
+  const frames = s.frames.length;
+  s.call('do', { frame_id: last(s), steps: [{ action: 'key', combo: 'escape' }, { action: 'type', text: '7*8\n' }], expect: '56' });
+  await settle(80);
+  const o = await run;
+  assert.strictEqual(o.status, 'done'); assert.match(o.message, /56/);
+  assert.strictEqual(o.actions, 2);
+  assert.ok(s.frames.length - frames <= 1, 'no picture between the steps');
+});
+
+test('live: do stops at the first step that is not done, and never clicks blind or after another app came to the front', async () => {
+  const h = harness(); const s = fakeSession();
+  const run = h.loop.run({ task: 't', openSession: s.open });
+  await settle();
+  const fid = () => s.frames[s.frames.length - 1].frameId;
+  // (10,10) is the OK button, (90,45) is nothing known: the second click is not made, the third never tried.
+  s.call('do', { frame_id: fid(), steps: [{ action: 'click', x: 10, y: 10 }, { action: 'click', x: 90, y: 45 }, { action: 'click', x: 10, y: 10 }] });
+  await settle(80);
+  assert.strictEqual(h.native.calls.filter((c) => c[0] === 'clickAt').length, 1);
+  assert.match(JSON.stringify(s.results[s.results.length - 1]), /step 2 of 3 was not done, nor the ones after it/);
+  s.call('do', { frame_id: 9999, steps: [{ action: 'type', text: 'x' }] });
+  await settle(60);
+  assert.match(JSON.stringify(s.results[s.results.length - 1]), /step 1 of 1 was not done/);
+  s.call('do', { frame_id: fid(), steps: [{ action: 'done' }] });
+  await settle(60);
+  assert.match(JSON.stringify(s.results[s.results.length - 1]), /cannot be part of do/);
+  assert.strictEqual(h.native.calls.filter((c) => c[0] === 'type').length, 0);
   h.loop.stop(); await run;
 });

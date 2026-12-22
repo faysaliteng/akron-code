@@ -123,7 +123,8 @@ function createRealtime({ backend, apiKey, model = '', WebSocketImpl = null, now
   async function open({ instructions = '', tools = [], onEvent = () => {}, openTimeoutMs = 8000 } = {}) {
     if (!available()) throw Object.assign(new Error(`no realtime backend: ${!apiKey ? 'no key' : !WS ? 'no websocket' : 'unknown backend'}`), { code: 'no_live' });
     const S = shapesFor({ instructions, tools });
-    const ws = new WS(S.url(), { headers: S.headers(apiKey) });
+    // Node gives each address of a host 250 ms to answer; on a slow network that fails although the host is there.
+    const ws = new WS(S.url(), { headers: S.headers(apiKey), autoSelectFamilyAttemptTimeout: 2500 });
     let open_ = false;
     let handler = onEvent;
     const stats = { sentFrames: 0, sentAudio: 0, sentText: 0, toolCalls: 0, texts: 0, bytesOut: 0, responses: 0 };

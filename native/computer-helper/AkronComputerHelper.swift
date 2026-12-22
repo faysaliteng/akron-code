@@ -28,7 +28,7 @@ import CoreVideo
 import Foundation
 import ScreenCaptureKit
 
-let HELPER_VERSION = "1.5.0"
+let HELPER_VERSION = "1.6.0" // 1.6.0: `--badge`, `excludePid`
 
 // MARK: - Output
 
@@ -860,7 +860,11 @@ func watchStart(_ req: [String: Any]) throws -> [String: Any] {
         filter = SCContentFilter(display: display, including: [app], exceptingWindows: [])
     } else {
         // Never capture Akron's own overlay (the HUD) into the frame the model sees.
-        let excluded = c.windows.filter { w in !excludeBundle.isEmpty && w.owningApplication?.bundleIdentifier == excludeBundle }
+        // `excludePid`: the same for Deepdive's own badge (`--badge`), a process without a bundle.
+        let excludePid = Int(num(req["excludePid"], 0))
+        let excluded = c.windows.filter { w in
+            (!excludeBundle.isEmpty && w.owningApplication?.bundleIdentifier == excludeBundle) || (excludePid > 0 && Int(w.owningApplication?.processID ?? 0) == excludePid)
+        }
         filter = SCContentFilter(display: display, excludingWindows: excluded)
     }
     let cfg = SCStreamConfiguration()
@@ -1212,10 +1216,183 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
     }
 }
 
+// MARK: - Badge (`--badge`)
+// While Deepdive has the mouse and keyboard: a small sign at the very top of the screen, and a pointer of its own that
+// makes waves where it clicks. Its own process: it needs a run loop of its own, and it is gone with its parent. Clicks
+// go through both, they never take the focus, and they have no accessibility element, so nothing can hit them.
+// stdin, one JSON object per line: {"text": "what it is doing"}, {"click": [x, y]} (screen points), {"cursor": false}.
+
+let DEEPDIVE_TEAL = NSColor(srgbRed: 0.10, green: 0.80, blue: 0.72, alpha: 1)   // #1ACCB8
+let DEEPDIVE_DEEP = NSColor(srgbRed: 0.03, green: 0.18, blue: 0.42, alpha: 1)   // #082E6B
+
+final class BadgeMark: NSView {
+    // A waterline and an arrow diving under it, on deep water.
+    override func draw(_ dirty: NSRect) {
+        let r = bounds.insetBy(dx: 1, dy: 1)
+        NSGradient(starting: DEEPDIVE_TEAL, ending: DEEPDIVE_DEEP)?.draw(in: NSBezierPath(ovalIn: r), angle: -90)
+        func at(_ x: CGFloat, _ y: CGFloat) -> NSPoint { NSPoint(x: r.minX + r.width * x, y: r.minY + r.height * y) }
+        NSColor.white.setStroke()
+        let water = NSBezierPath()
+        water.move(to: at(0.20, 0.71))
+        water.curve(to: at(0.50, 0.71), controlPoint1: at(0.30, 0.81), controlPoint2: at(0.40, 0.81))
+        water.curve(to: at(0.80, 0.71), controlPoint1: at(0.60, 0.61), controlPoint2: at(0.70, 0.61))
+        let dive = NSBezierPath()
+        dive.move(to: at(0.50, 0.56)); dive.line(to: at(0.50, 0.22))
+        dive.move(to: at(0.35, 0.37)); dive.line(to: at(0.50, 0.22)); dive.line(to: at(0.65, 0.37))
+        for p in [water, dive] { p.lineWidth = r.width * 0.075; p.lineCapStyle = .round; p.lineJoinStyle = .round; p.stroke() }
+    }
+}
+
+func overlayPanel(_ frame: NSRect, level: NSWindow.Level) -> NSPanel {
+    let win = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+    win.level = level
+    win.isOpaque = false; win.backgroundColor = .clear; win.hasShadow = false
+    win.ignoresMouseEvents = true; win.hidesOnDeactivate = false
+    win.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+    win.setAccessibilityElement(false); win.setAccessibilityHidden(true)
+    return win
+}
+
+/// Hides the system's arrow while Deepdive's own is shown. macOS lets only the app in front do that unless the process
+/// asks for it; where that is not possible both are seen. The system's arrow is back at once when this process ends.
+final class SystemArrow {
+    var hidden = false
+    let may: Bool = {
+        typealias Conn = @convention(c) () -> Int32
+        typealias SetP = @convention(c) (Int32, Int32, CFString, CFTypeRef) -> Int32
+        let all = UnsafeMutableRawPointer(bitPattern: -2) // RTLD_DEFAULT
+        guard let a = dlsym(all, "_CGSDefaultConnection"), let b = dlsym(all, "CGSSetConnectionProperty") else { return false }
+        let c = unsafeBitCast(a, to: Conn.self)()
+        return unsafeBitCast(b, to: SetP.self)(c, c, "SetsCursorInBackground" as CFString, kCFBooleanTrue) == 0
+    }()
+    func hide(_ on: Bool) {
+        if !may || on == hidden { return }
+        if (on ? CGDisplayHideCursor(CGMainDisplayID()) : CGDisplayShowCursor(CGMainDisplayID())) == .success { hidden = on }
+    }
+}
+
+/// Deepdive's pointer: an arrow of deep water with a wave through it, about as big as the system's.
+/// `click` glides it to the point and sends waves out from its tip.
+final class DivePointer {
+    let side: CGFloat = 80
+    let system = SystemArrow()
+    let win: NSPanel
+    let arrow = CALayer()
+    let calm = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    var shown = false
+    init() {
+        win = overlayPanel(NSRect(x: -300, y: -300, width: side, height: side), level: .floating)
+        let v = NSView(frame: NSRect(x: 0, y: 0, width: side, height: side)); v.wantsLayer = true
+        win.contentView = v
+        let all = CGRect(x: 0, y: 0, width: side, height: side), c = side / 2
+        // The arrow, tip first, y up.
+        let shape = CGMutablePath()
+        let pts: [(CGFloat, CGFloat)] = [(0, 0), (0, -20.5), (4.8, -16), (8, -23.8), (11.6, -22.3), (8.4, -14.8), (14.8, -14.8)]
+        shape.addLines(between: pts.map { CGPoint(x: c + $0.0, y: c + $0.1) }); shape.closeSubpath()
+        let edge = CAShapeLayer(); edge.frame = all; edge.path = shape
+        edge.fillColor = NSColor.white.cgColor; edge.strokeColor = NSColor.white.cgColor; edge.lineWidth = 3; edge.lineJoin = .round
+        edge.shadowColor = NSColor.black.cgColor; edge.shadowOpacity = 0.45; edge.shadowRadius = 2; edge.shadowOffset = CGSize(width: 0, height: -1.5)
+        let water = CAGradientLayer(); water.frame = all
+        water.colors = [DEEPDIVE_TEAL.cgColor, DEEPDIVE_DEEP.cgColor]
+        water.startPoint = CGPoint(x: 0.5, y: c / side); water.endPoint = CGPoint(x: 0.5, y: (c - 21) / side)
+        let cut = CAShapeLayer(); cut.frame = all; cut.path = shape; cut.strokeColor = NSColor.black.cgColor; cut.lineWidth = 0.4; cut.lineJoin = .round
+        water.mask = cut
+        let crest = CAShapeLayer(); crest.frame = all
+        let w = CGMutablePath()
+        w.move(to: CGPoint(x: c - 3, y: c - 11.5))
+        for k in 0..<3 { let x = c - 3 + CGFloat(k) * 7; w.addCurve(to: CGPoint(x: x + 7, y: c - 11.5), control1: CGPoint(x: x + 2.3, y: c - 8.3), control2: CGPoint(x: x + 4.7, y: c - 14.7)) }
+        crest.path = w; crest.strokeColor = NSColor(white: 1, alpha: 0.9).cgColor; crest.fillColor = nil; crest.lineWidth = 1.4
+        water.addSublayer(crest)
+        arrow.frame = all; arrow.addSublayer(edge); arrow.addSublayer(water); arrow.opacity = 0
+        v.layer?.addSublayer(arrow)
+    }
+    /// A ring that swings in and out like a wave, around the tip.
+    func waveRing(_ r: CGFloat) -> CGPath {
+        let p = CGMutablePath(), c = side / 2
+        for k in 0...120 {
+            let a = CGFloat(k) / 120 * 2 * .pi, q = r + 0.9 * sin(a * 9)
+            let pt = CGPoint(x: c + cos(a) * q, y: c + sin(a) * q)
+            if k == 0 { p.move(to: pt) } else { p.addLine(to: pt) }
+        }
+        p.closeSubpath()
+        return p
+    }
+    func click(_ x: Double, _ y: Double) {
+        guard let s = NSScreen.screens.first else { return }
+        let to = NSPoint(x: CGFloat(x) - side / 2, y: s.frame.maxY - CGFloat(y) - side / 2)
+        CATransaction.begin(); CATransaction.setDisableActions(true); arrow.opacity = 1; CATransaction.commit()
+        system.hide(true)
+        if calm || !shown { win.setFrameOrigin(to) }
+        else { NSAnimationContext.runAnimationGroup { c in c.duration = 0.09; win.animator().setFrameOrigin(to) } }
+        shown = true
+        if calm { return }
+        for k in 0..<2 {
+            let ring = CAShapeLayer(); ring.frame = CGRect(x: 0, y: 0, width: side, height: side)
+            ring.path = waveRing(12); ring.fillColor = nil; ring.strokeColor = DEEPDIVE_TEAL.cgColor; ring.lineWidth = 1.6; ring.opacity = 0
+            win.contentView?.layer?.insertSublayer(ring, below: arrow)
+            let grow = CABasicAnimation(keyPath: "transform.scale"); grow.fromValue = 0.25; grow.toValue = 2.5
+            let fade = CABasicAnimation(keyPath: "opacity"); fade.fromValue = 1; fade.toValue = 0
+            let g = CAAnimationGroup(); g.animations = [grow, fade]; g.duration = 0.6
+            g.beginTime = CACurrentMediaTime() + 0.09 + 0.14 * Double(k); g.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            ring.add(g, forKey: nil)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { ring.removeFromSuperlayer() }
+        }
+    }
+    func hide() { arrow.opacity = 0; shown = false; system.hide(false) }
+}
+
+func runBadge() -> Never {
+    // Never an app that can be in front: as an accessory app it took the focus when it started, and keys went to it.
+    NSApplication.shared.setActivationPolicy(.prohibited)
+    let h: CGFloat = 30
+    let win = overlayPanel(NSRect(x: 0, y: 0, width: 200, height: h), level: .floating) // above the apps, below an approval dialog
+    win.hasShadow = true
+    let back = NSView(frame: NSRect(x: 0, y: 0, width: 200, height: h))
+    back.wantsLayer = true
+    back.layer?.cornerRadius = h / 2
+    back.layer?.backgroundColor = NSColor(srgbRed: 0.03, green: 0.07, blue: 0.14, alpha: 0.92).cgColor
+    back.layer?.borderWidth = 1; back.layer?.borderColor = DEEPDIVE_TEAL.withAlphaComponent(0.55).cgColor
+    back.addSubview(BadgeMark(frame: NSRect(x: 4, y: 4, width: 22, height: 22)))
+    let words = NSTextField(labelWithString: "")
+    back.addSubview(words)
+    win.contentView = back
+    func show(_ note: String) {
+        let t = NSMutableAttributedString(string: "Deepdive is using this Mac", attributes: [.font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: NSColor.white])
+        if !note.isEmpty { t.append(NSAttributedString(string: "   " + note, attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor(white: 1, alpha: 0.70)])) }
+        words.attributedStringValue = t
+        words.sizeToFit()
+        let w = ceil(words.frame.width) + 33 + 14
+        words.setFrameOrigin(NSPoint(x: 33, y: (h - words.frame.height) / 2))
+        guard let s = NSScreen.screens.first else { return }
+        // Right under the menu bar: in the middle of the bar itself is the camera on many Macs.
+        win.setFrame(NSRect(x: (s.frame.midX - w / 2).rounded(), y: s.visibleFrame.maxY - h - 3, width: w, height: h), display: true)
+        back.frame = NSRect(x: 0, y: 0, width: w, height: h)
+    }
+    show("")
+    let pointer = DivePointer()
+    pointer.win.orderFrontRegardless() // from the start, so that a capture that leaves this process out knows the window
+    win.orderFrontRegardless()
+    DispatchQueue.global().async {
+        while let l = readLine() {
+            guard let d = l.data(using: .utf8), let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] else { continue }
+            DispatchQueue.main.async {
+                if let t = o["text"] as? String { show(String(t.prefix(60))) }
+                if let c = o["click"] as? [Any], c.count == 2 { pointer.click(num(c[0]), num(c[1])) }
+                if o["cursor"] as? Bool == false { pointer.hide() }
+            }
+        }
+        exit(0) // the parent closed it, or is gone
+    }
+    setvbuf(stdout, nil, _IOLBF, 0)
+    DispatchQueue.main.async { send(["evt": "ready", "pid": Int(getpid())]) }
+    while true { RunLoop.main.run(mode: .default, before: .distantFuture) } // not app.run(): that activates
+}
+
 // MARK: - Main loop
 
 if CommandLine.arguments.contains("--version") { print(HELPER_VERSION); exit(0) }
 if CommandLine.arguments.contains("--monitor") { runMonitor() }
+if CommandLine.arguments.contains("--badge") { runBadge() }
 setvbuf(stdout, nil, _IOLBF, 0)
 while let line = readLine(strippingNewline: true) {
     if line.trimmingCharacters(in: .whitespaces).isEmpty { continue }
