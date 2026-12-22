@@ -508,3 +508,47 @@ test('live: a long text is read whole before a result counts as missing, only in
   assert.strictEqual((await run).message, 'ProductVersion 27.2.1');
   assert.ok(read.every((i) => i === 3), String(read));
 });
+
+/** A loop on a named app whose accessibility tree is there only when `there()` says so. */
+function coldHarness({ there }) {
+  const h = harness(); h.native.hit = async () => ({ ok: true, hit: false });
+  const seen = { grants: [], cards: [] };
+  const starts = []; const start0 = h.watcher.start; h.watcher.start = async (o) => { starts.push(o); return start0(o); };
+  const engine = { see: async ({ app } = {}) => { const a = there(app); if (!a) throw new Error('no such app'); return { text: 'x', snapshot: { app: a, windowFrame: { x: 1, y: 1, w: 400, h: 300 } } }; }, last: () => null };
+  const loop = createLiveLoop({ native: h.native, watcher: h.watcher, gate, engine, openTerminal: async () => {}, openApp: async () => {}, grants: createGrants({ file: path.join(tmp('ddl-'), 'g.json') }),
+    confirm: async ({ lines }) => { seen.cards.push(lines.join(' ')); return true; }, requestGrant: async ({ app }) => { seen.grants.push(app.name); return true; }, now: h.now, sleep: async (ms) => { if (ms !== 1000) h.advance(ms); await tick(); }, fps: 1 });
+  return { ...h, loop, seen, starts };
+}
+const TERM = { name: 'Terminal', bundleId: 'com.apple.Terminal', pid: 9 };
+
+test('live: an app that has to start first is waited for: its grant and the terminal card come before anything is typed, and only its window is captured', async () => {
+  let looks = 0;
+  const h = coldHarness({ there: () => (++looks > 15 ? TERM : null) });
+  const s = fakeSession(); const run = h.loop.run({ task: 'show the version', app: 'Terminal', openSession: s.open }); await settle(200);
+  assert.ok(h.starts.length && h.starts.every((o) => o.pid === 9 && o.crop), JSON.stringify(h.starts));
+  s.call('type', { text: 'sw_vers\n', frame_id: s.frames[s.frames.length - 1].frameId }); await settle(60);
+  assert.deepStrictEqual(h.seen.grants, ['Terminal']);
+  assert.match(h.seen.cards[0], /Type this into the terminal/);
+  assert.ok(h.native.calls.some((c) => c[0] === 'type'));
+  h.loop.stop(); await run;
+});
+
+test('live: a named app that never opens ends the run without a picture', async () => {
+  const h = coldHarness({ there: () => null });
+  const s = fakeSession(); const out = await h.loop.run({ task: 'x', app: 'Terminal', openSession: s.open });
+  assert.strictEqual(out.status, 'failed'); assert.match(out.message, /Terminal did not open/);
+  assert.strictEqual(h.starts.length, 0); assert.strictEqual(s.frames.length, 0);
+});
+
+test('live: when the app the model opened is not there, nothing is typed on the grant of the app before it', async () => {
+  const calc = { name: 'Calculator', bundleId: 'com.apple.calculator', pid: 5 };
+  const h = coldHarness({ there: (name) => (/calc/i.test(String(name)) ? calc : null) });
+  const s = fakeSession(); const run = h.loop.run({ task: 'x', app: 'Calculator', openSession: s.open }); await settle(80);
+  s.call('type', { text: '1', frame_id: s.frames[s.frames.length - 1].frameId }); await settle(60);
+  s.call('open', { app: 'Terminal' }); await settle(300);
+  assert.match(s.results[1].result.reason, /Terminal did not open/);
+  s.call('type', { text: 'ls\n', frame_id: s.frames[s.frames.length - 1].frameId }); await settle(60);
+  assert.match(s.results[2].result.reason, /cannot tell which app/);
+  assert.deepStrictEqual(h.native.calls.filter((c) => c[0] === 'type').map((c) => c[1]), ['1']);
+  h.loop.stop(); await run;
+});

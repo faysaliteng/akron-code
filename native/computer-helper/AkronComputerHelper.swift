@@ -269,10 +269,16 @@ func pressCombo(_ combo: String, holdMs: Double) throws -> [String: Any] {
 
 // MARK: - Apps
 
+/// NSWorkspace learns of started, ended and switched apps through the main run loop, which this helper does not run by itself.
+func turnRunLoop() {
+    if Thread.isMainThread { for _ in 0..<8 where CFRunLoopRunInMode(.defaultMode, 0.002, true) != .handledSource { break } }
+}
+
 func runningApp(_ q: String) -> NSRunningApplication? {
     let want = q.trimmingCharacters(in: .whitespaces)
     if want.isEmpty { return frontApp() }
     if let pid = Int32(want), let ra = NSRunningApplication(processIdentifier: pid) { return ra }
+    turnRunLoop() // an app started after this helper is not in the list before that
     let apps = NSWorkspace.shared.runningApplications.filter { !$0.isTerminated }
     let lower = want.lowercased().replacingOccurrences(of: ".app", with: "")
     if let hit = apps.first(where: { $0.bundleIdentifier?.lowercased() == want.lowercased() }) { return hit }
@@ -285,7 +291,7 @@ func runningApp(_ q: String) -> NSRunningApplication? {
 /// blocks on stdin) does not run by itself: without a turn of it here the answer stays the app that was in front
 /// when the helper started. Accessibility's focused app is asked first; it needs no run loop.
 func frontApp() -> NSRunningApplication? {
-    if Thread.isMainThread { for _ in 0..<8 where CFRunLoopRunInMode(.defaultMode, 0.002, true) != .handledSource { break } }
+    turnRunLoop()
     let sys = AXUIElementCreateSystemWide()
     AXUIElementSetMessagingTimeout(sys, 0.3)
     var v: CFTypeRef? = nil

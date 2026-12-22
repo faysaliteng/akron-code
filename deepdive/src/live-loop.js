@@ -153,9 +153,27 @@ function createLiveLoop(deps = {}) {
       if (r.appInfo && r.appInfo.pid !== pid) r.frontChangedAt = now();
       r.appInfo = snap.app; r.pid = pid;
     };
+    /**
+     * An app that had to start first is not there at once. Wait until it is known (and, briefly, has a window): without
+     * its name there is no grant, no Terminal rule and no window to limit the picture to. False when it never came.
+     */
+    const awaitApp = async () => {
+      if (!engine || !r.app) return true;
+      let snap = null;
+      for (let k = 0; k < 40 && stillGood(); k++) {
+        snap = await appSnapshot();
+        if (snap && snap.app && (snap.windowFrame || k >= 10)) break;
+        await sleep(200);
+      }
+      if (snap && snap.app) { noteApp(snap); return true; }
+      r.appInfo = null; r.pid = 0; // never the app before it: that one's grant does not count here
+      return false;
+    };
     const sameRect = (a, b) => (!a && !b) || !!(a && b && ['x', 'y', 'w', 'h'].every((k) => Math.abs(a[k] - b[k]) <= 2));
     /** Point the capture at the target app's front window (the whole display when no app was named). Follows a moved, resized or new window. */
     async function scopeTo(snap) {
+      // A named app that is not there: no picture at all, rather than one of the whole screen.
+      if (r.app && engine && !r.pid) throw Object.assign(new Error(`${r.app} did not open, so there is nothing to look at`), { code: 'no_app' });
       const crop = r.app && snap && snap.windowFrame ? snap.windowFrame : null;
       const pid = r.app && r.pid ? r.pid : undefined;
       if (r.scope && r.scope.pid === pid && (sameRect(r.scope.crop, crop) || (!crop && r.app))) return null;
@@ -299,6 +317,7 @@ function createLiveLoop(deps = {}) {
         r.ownWindow = own || last || {};
         r.frontChangedAt = now();
       }
+      return awaitApp();
     };
     /** The app that is in front right now, and whether macOS reports secure keyboard entry; null when the layer cannot say. */
     const frontNow = async () => { if (typeof native.front !== 'function') return null; try { const f = await native.front(); return f ? { app: f.front || f, secureInput: !!f.secureInput } : null; } catch (_) { return null; } };
@@ -418,6 +437,8 @@ function createLiveLoop(deps = {}) {
       // A web page's elements belong to the browser's helper process: judge them as the browser they are shown in.
       const inPage = hit && hit.app && /^com\.apple\.WebKit/i.test(String(hit.app.bundleId || ''));
       const appInfo = (hit && hit.app && hit.app.name && !inPage) ? hit.app : r.appInfo;
+      // Unknown app: no grant, no Terminal or browser rule could apply, so nothing is clicked or typed.
+      if (call.name !== 'open' && !appInfo && (engine || typeof native.front === 'function')) { log({ kind: 'deny', cmd: safe, rule: 'unknown-app' }); auditSoft({ actor: 'deepdive', runId: r.runId, action: safe, decision: 'denied', detail: { rule: 'unknown-app' } }); return finish({ ok: false, reason: 'Deepdive cannot tell which app is in front; open the target app first' }); }
       const own = (x) => !!x && ((ownPid && x.pid === ownPid) || (excludeBundle && x.bundleId === excludeBundle));
       if (call.name !== 'open' && own(appInfo)) return finish({ ok: false, reason: pt ? 'Akron\'s own window covers that point; use the keyboard or another place' : 'Akron itself is in front; open the target app first' });
       if (pt && hit && hit.hit && r.app && r.pid && !inPage && appInfo && appInfo.pid > 0 && appInfo.pid !== r.pid) return finish({ ok: false, reason: `${appInfo.name} covers that point; open the target app first` });
@@ -469,7 +490,7 @@ function createLiveLoop(deps = {}) {
       catch (_) { r.endWith = { status: 'failed', message: 'The audit ledger could not be written, so Deepdive stopped before acting.' }; return finish({ ok: false, reason: 'audit' }); }
       const pid = r.mode === 'background' && appInfo && appInfo.pid > 0 ? appInfo.pid : undefined;
       try {
-        if (call.name === 'open') { await bringFront(cmd.app); return finish({ ok: true, via: 'open' }); }
+        if (call.name === 'open') { return finish((await bringFront(cmd.app)) ? { ok: true, via: 'open' } : { ok: false, reason: `${cmd.app} did not open` }); }
         // Typing right after an app came to the front loses letters: wait the rest of the settle time first.
         if ((call.name === 'type' || call.name === 'key') && r.frontChangedAt && now() - r.frontChangedAt < switchSettleMs) await sleep(switchSettleMs - (now() - r.frontChangedAt));
         if (call.name === 'click') {
