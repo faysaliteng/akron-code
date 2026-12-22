@@ -797,6 +797,16 @@ no permission per app, only "a few seconds" of pause before actions such as send
 - **`approvals: 'ask'`** (`deepdive mcp --ask`) is the old way.
 - What this gives up: text on a web page that misleads the model now meets a 3 s pause where it used to meet a question.
 
+### 14.7 Dragging, long text and the pointer (22 Dec 2026)
+
+- **`drag`** (from one point of the picture to another): sliders, trim handles, selecting, moving things. Found missing when
+  a video could not be trimmed: 70 s of arrow keys, not finished. It passes the same gate as a click at both ends, so
+  letting something go on the Trash pauses first. The helper holds still for 40 ms before it lets go.
+- **Long text** (over 80 characters, not in terminals) is typed with 5 ms between characters instead of 20.
+- **The pointer** is there from the start of a job, also while Deepdive only types, and stays above menus. Before, it came
+  with the first click and hid behind the menu it clicked in.
+- **The sign** stays when Claude goes on with the same task in a next job, and ends with "Deepdive is done".
+
 ## 15. Deepdive as an MCP server for Claude (22 Dec 2026)
 
 Asked for by the owner. `deepdive mcp` (`deepdive/src/mcp.js`, `caller-session.js`, `dialog.js`) lets Claude drive the

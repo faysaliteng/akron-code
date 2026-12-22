@@ -1156,6 +1156,7 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
             postMouse(t.drag, CGPoint(x: (p1.x + (p2.x - p1.x) * k).rounded(), y: (p1.y + (p2.y - p1.y) * k).rounded()), b, clicks: 1)
             sleepMs(12)
         }
+        sleepMs(40) // the app has to see the end point before the button comes up
         postMouse(t.up, p2, b, clicks: 1)
         return ["ok": true]
     case "scroll":
@@ -1283,7 +1284,7 @@ final class DivePointer {
     var shown = false
     init() {
         let screen = NSScreen.screens.first?.frame ?? NSRect(x: 0, y: 0, width: side, height: side)
-        win = overlayPanel(screen, level: .floating)
+        win = overlayPanel(screen, level: .screenSaver) // above menus and lists too, or it vanishes behind the menu it clicks in
         let v = NSView(frame: NSRect(origin: .zero, size: screen.size)); v.wantsLayer = true
         win.contentView = v
         let all = CGRect(x: 0, y: 0, width: side, height: side), c = side / 2
@@ -1320,14 +1321,22 @@ final class DivePointer {
         p.closeSubpath()
         return p
     }
-    func click(_ x: Double, _ y: Double) {
+    /// Where the mouse is now, from the start of a job on: the pointer is there also while Deepdive only types.
+    func rest() {
+        if shown { return }
+        guard let main = NSScreen.screens.first else { return }
+        let m = NSEvent.mouseLocation
+        go(Double(m.x), Double(main.frame.maxY - m.y), wave: false)
+    }
+    /// Moves to a point (with a wave where it clicks); `over`: how long the way takes.
+    func go(_ x: Double, _ y: Double, wave: Bool, over: Double = 0.07) {
         guard let main = NSScreen.screens.first else { return }
         let global = NSPoint(x: CGFloat(x), y: main.frame.maxY - CGFloat(y))
         if let on = NSScreen.screens.first(where: { NSMouseInRect(global, $0.frame, false) }), on.frame != win.frame {
             win.setFrame(on.frame, display: false); shown = false // a click on another display
         }
         let to = CGPoint(x: global.x - win.frame.minX, y: global.y - win.frame.minY)
-        let glide = calm || !shown ? 0 : 0.07
+        let glide = calm || !shown ? 0 : over
         CATransaction.begin(); CATransaction.setDisableActions(true)
         if glide > 0 {
             let move = CABasicAnimation(keyPath: "position")
@@ -1339,7 +1348,7 @@ final class DivePointer {
         CATransaction.commit()
         system.hide(true)
         shown = true
-        if calm { return }
+        if calm || !wave { return }
         let ring = CAShapeLayer(); ring.bounds = CGRect(x: 0, y: 0, width: side, height: side); ring.position = to; ring.contentsScale = 2
         ring.path = waveRing(12); ring.fillColor = nil; ring.strokeColor = DEEPDIVE_TEAL.cgColor; ring.lineWidth = 1.8; ring.opacity = 0
         CATransaction.begin(); CATransaction.setDisableActions(true)
@@ -1370,8 +1379,8 @@ func runBadge() -> Never {
     let words = NSTextField(labelWithString: "")
     back.addSubview(words)
     win.contentView = back
-    func show(_ note: String) {
-        let t = NSMutableAttributedString(string: "Deepdive is using this Mac", attributes: [.font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: NSColor.white])
+    func show(_ note: String, title: String = "Deepdive is using this Mac") {
+        let t = NSMutableAttributedString(string: title, attributes: [.font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: NSColor.white])
         if !note.isEmpty { t.append(NSAttributedString(string: "   " + note, attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor(white: 1, alpha: 0.70)])) }
         words.attributedStringValue = t
         words.sizeToFit()
@@ -1390,8 +1399,10 @@ func runBadge() -> Never {
         while let l = readLine() {
             guard let d = l.data(using: .utf8), let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] else { continue }
             DispatchQueue.main.async {
-                if let t = o["text"] as? String { show(String(t.prefix(60))) }
-                if let c = o["click"] as? [Any], c.count == 2 { pointer.click(num(c[0]), num(c[1])) }
+                if let t = o["text"] as? String { show(String(t.prefix(60)), title: String(((o["title"] as? String) ?? "Deepdive is using this Mac").prefix(40))) }
+                if let c = o["click"] as? [Any], c.count == 2 { pointer.go(num(c[0]), num(c[1]), wave: true) }
+                if let c = o["move"] as? [Any], c.count == 2 { pointer.go(num(c[0]), num(c[1]), wave: false, over: Swift.min(1, num(o["ms"], 70) / 1000)) }
+                if o["cursor"] as? Bool == true { pointer.rest() }
                 if o["cursor"] as? Bool == false { pointer.hide() }
             }
         }

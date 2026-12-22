@@ -62,6 +62,7 @@ function adapter(h, { platform, mapRole, backgroundPosting }) {
     ping: () => h.ping(),
     tree, node,
     clickAt: ({ x, y, button = 'left', clicks = 1, pid }) => h.call('click', compact({ x, y, button, clicks, pid })),
+    drag: ({ x, y, x2, y2, button = 'left', pid }) => h.call('drag', compact({ x, y, x2, y2, button, pid })),
     type: ({ text, pid, keyDelayMs }) => h.call('type', compact({ text, pid, keyDelayMs })),
     key: ({ combo, pid, holdMs }) => h.call('key', compact({ combo, pid, holdMs })),
     scroll: ({ dx = 0, dy = 0, pid }) => h.call('scroll', compact({ dx, dy, pid })),

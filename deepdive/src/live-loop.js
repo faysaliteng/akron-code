@@ -47,8 +47,9 @@ const { floorCategory } = require('./gate');
 
 const POINT = { x: { type: 'number' }, y: { type: 'number' }, frame_id: { type: 'number' } };
 const TOOLS = [
-  { name: 'do', description: 'Several steps in one go, in order: the fast way, use it whenever the next steps are already clear. Steps: open (app), type (text, \\n at the end presses Return), key (combo), wait (ms), scroll (x, y, dx, dy), click (x, y, target; only if you were told clicks may be in it). expect: a short text that stands on the screen only when the whole task is done (the result, a heading, a file name); when it is there the task ends by itself, without done. Leave expect out when you cannot know that text yet.', parameters: { type: 'object', properties: { frame_id: { type: 'number' }, steps: { type: 'array', items: { type: 'object', properties: { action: { type: 'string', enum: ['open', 'type', 'key', 'wait', 'scroll', 'click'] }, app: { type: 'string' }, text: { type: 'string' }, combo: { type: 'string' }, ms: { type: 'number' }, x: { type: 'number' }, y: { type: 'number' }, dx: { type: 'number' }, dy: { type: 'number' }, target: { type: 'string' } }, required: ['action'] } }, expect: { type: 'string' } }, required: ['frame_id', 'steps'] } },
+  { name: 'do', description: 'Several steps in one go, in order: the fast way, use it whenever the next steps are already clear. Steps: open (app), type (text, \\n at the end presses Return), key (combo), wait (ms), scroll (x, y, dx, dy), drag (x, y, x2, y2), click (x, y, target; only if you were told clicks may be in it). expect: a short text that stands on the screen only when the whole task is done (the result, a heading, a file name); when it is there the task ends by itself, without done. Leave expect out when you cannot know that text yet.', parameters: { type: 'object', properties: { frame_id: { type: 'number' }, steps: { type: 'array', items: { type: 'object', properties: { action: { type: 'string', enum: ['open', 'type', 'key', 'wait', 'scroll', 'drag', 'click'] }, x2: { type: 'number' }, y2: { type: 'number' }, app: { type: 'string' }, text: { type: 'string' }, combo: { type: 'string' }, ms: { type: 'number' }, x: { type: 'number' }, y: { type: 'number' }, dx: { type: 'number' }, dy: { type: 'number' }, target: { type: 'string' } }, required: ['action'] } }, expect: { type: 'string' } }, required: ['frame_id', 'steps'] } },
   { name: 'click', description: 'Click at a point of the latest frame. target: the control you mean, in a few words (the "4" key, the Save button). button: left|right; clicks: 1 or 2.', parameters: { type: 'object', properties: { target: { type: 'string' }, ...POINT, button: { type: 'string' }, clicks: { type: 'number' } }, required: ['target', 'x', 'y', 'frame_id'] } },
+  { name: 'drag', description: 'Press at x, y, move to x2, y2 and let go: sliders, trim handles, selecting text, moving things. target: what you take hold of.', parameters: { type: 'object', properties: { target: { type: 'string' }, ...POINT, x2: { type: 'number' }, y2: { type: 'number' } }, required: ['target', 'x', 'y', 'x2', 'y2', 'frame_id'] } },
   { name: 'type', description: 'Type text into the focused control (keyboard first: type an expression or a whole field instead of clicking keys). End with \\n to press Return in the same step. Never type passwords or codes; ask instead.', parameters: { type: 'object', properties: { text: { type: 'string' }, frame_id: { type: 'number' } }, required: ['text', 'frame_id'] } },
   { name: 'key', description: 'Press a key or shortcut, e.g. cmd+l, return, escape, tab.', parameters: { type: 'object', properties: { combo: { type: 'string' }, frame_id: { type: 'number' } }, required: ['combo', 'frame_id'] } },
   { name: 'scroll', description: 'Scroll at a point of the frame. dy > 0 scrolls down, dx > 0 right (wheel ticks).', parameters: { type: 'object', properties: { ...POINT, dx: { type: 'number' }, dy: { type: 'number' } }, required: ['x', 'y', 'frame_id'] } },
@@ -104,11 +105,11 @@ function createLiveLoop(deps = {}) {
   const {
     native, watcher, gate, grants, confirm, requestGrant, engine = null, judge = null, monitor = null, hud = {}, audit = () => {}, journal = null,
     emit = () => {}, speak = null, now = Date.now, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), openApp = null, openTerminal = null,
-    fps = 2, scale = 0.5, captureSide = 2048, shortSide = 768, grid = 100, resumeAfterMs = 1500, excludeBundle = '', ownPid = 0, keyDelayMs = 20, switchSettleMs = 300, idleNudgeMs = 4000, maxNudges = 6, graceMs = 1500, cardMs = 120000, approvals = 'task', pauseMs = 3000,
+    fps = 2, scale = 0.5, captureSide = 2048, shortSide = 768, grid = 100, resumeAfterMs = 1500, excludeBundle = '', ownPid = 0, keyDelayMs = 20, longTextDelayMs = 5, switchSettleMs = 300, idleNudgeMs = 4000, maxNudges = 6, graceMs = 1500, cardMs = 120000, approvals = 'task', pauseMs = 3000,
   } = deps;
   for (const k of ['native', 'watcher', 'gate', 'grants', 'confirm']) if (!deps[k]) throw new Error(`createLiveLoop needs ${k}`);
   const label = (t) => { try { hud.label && hud.label(t); } catch (_) {} };
-  const cursor = (x, y, text, ripple) => { try { hud.cursor && hud.cursor({ x, y, label: text, ripple }); } catch (_) {} };
+  const cursor = (x, y, text, ripple, ms) => { try { hud.cursor && hud.cursor({ x, y, label: text, ripple, ms }); } catch (_) {} };
   const log = (e) => { try { journal && journal.append({ at: now(), ...e }); } catch (_) {} };
   const auditSoft = (e) => { try { audit(e); } catch (_) {} };
   let current = null;
@@ -371,7 +372,7 @@ function createLiveLoop(deps = {}) {
       return false;
     };
     let asked = false; // a card was shown during this command
-    const INPUT = new Set(['click', 'type', 'key', 'scroll', 'open']);
+    const INPUT = new Set(['click', 'drag', 'type', 'key', 'scroll', 'open']);
     const CHAIN = new Set([...INPUT, 'wait']);
 
     /** The numbers of a claim that the target app's on-screen text does not contain ([] when there is no text to compare with). */
@@ -423,7 +424,7 @@ function createLiveLoop(deps = {}) {
         emit({ type: 'deepdive', kind: 'action', runId: r.runId, command: safe, ms: execMs, obsToCmdMs, queueMs, frameId: fid, live: true, ok: res.ok !== false, under: res.under, via: res.via, ...(res.ok === false && res.reason ? { why: String(res.reason).slice(0, 160) } : {}) });
         return { ...res, ms: execMs, obsToCmdMs, queueMs };
       };
-      const needsFrame = ['click', 'type', 'key', 'scroll', 'confirm'].includes(call.name);
+      const needsFrame = ['click', 'drag', 'type', 'key', 'scroll', 'confirm'].includes(call.name);
       // Stale: the frame the command was based on is older than the user's last own input, or than Deepdive's own last action.
       if (needsFrame && (!fr || fr.asOf <= r.lastUserInputAt || fid < r.minFrame)) {
         r.timing.nacks++;
@@ -482,8 +483,9 @@ function createLiveLoop(deps = {}) {
       if (!INPUT.has(call.name)) return finish({ ok: false, reason: `unknown command ${call.name}` });
       if (a.proof) await noteExpected(String(a.proof));
       // Input: the point, the element under it (evidence), judge, grant, audit, act.
-      const pt = call.name === 'click' || call.name === 'scroll' ? toPoint(a.x, a.y, fr.meta) : null;
-      if ((call.name === 'click' || call.name === 'scroll') && !pt) return finish({ ok: false, reason: 'that point is outside the picture' });
+      const aims = ['click', 'drag', 'scroll'].includes(call.name);
+      const pt = aims ? toPoint(a.x, a.y, fr.meta) : null; const to = call.name === 'drag' ? toPoint(a.x2, a.y2, fr.meta) : null;
+      if ((aims && !pt) || (call.name === 'drag' && !to)) return finish({ ok: false, reason: 'that point is outside the picture' });
       // Aim twice: a click on the whole picture only chooses where to look closer; the click in the enlarged part runs.
       if (call.name === 'click' && r.session.closer && !fr.closer) {
         if (++r.closerInARow > 4) { r.closerInARow = 0; return finish({ ok: false, reason: 'that target could not be placed; use the keyboard, or another way' }); }
@@ -499,7 +501,7 @@ function createLiveLoop(deps = {}) {
       if (Array.isArray(a.ahead)) { r.plan = []; for (const p of a.ahead.slice(0, 20)) { const at = p ? toPoint(p.x, p.y, fr.meta) : null; const e = at ? elFromHit(await elementAt(at)) : null; r.plan.push(e ? `${e.kind} "${e.label}"` : ''); } }
       // After other steps nobody has looked again: a point with nothing known under it is not clicked blind.
       if (pt && a.known && !under) return finish({ ok: false, stale: true, reason: 'no known control under that point; look at the new frame first' });
-      if (pt && a.planned != null && r.plan && r.plan[a.planned] !== under) return finish({ ok: false, stale: true, reason: `the control at that point changed (${r.plan[a.planned] || 'nothing known'}, now ${under || 'nothing known'})` });
+      if (pt && a.planned != null && r.plan && r.plan[a.planned] !== under && !isNamed(el, a.target)) return finish({ ok: false, stale: true, reason: `the control at that point changed (${r.plan[a.planned] || 'nothing known'}, now ${under || 'nothing known'})` });
       // A web page's elements belong to the browser's helper process: judge them as the browser they are shown in.
       const inPage = hit && hit.app && /^com\.apple\.WebKit/i.test(String(hit.app.bundleId || ''));
       const appInfo = (hit && hit.app && hit.app.name && !inPage) ? hit.app : r.appInfo;
@@ -509,10 +511,11 @@ function createLiveLoop(deps = {}) {
       if (call.name !== 'open' && own(appInfo)) return finish({ ok: false, reason: pt ? 'Akron\'s own window covers that point; use the keyboard or another place' : 'Akron itself is in front; open the target app first' });
       if (pt && hit && hit.hit && !wide && r.app && r.pid && !inPage && appInfo && appInfo.pid > 0 && appInfo.pid !== r.pid) return finish({ ok: false, reason: `${appInfo.name} covers that point; open the target app first` });
       const cmd = call.name === 'click' ? { cmd: a.clicks === 2 ? 'double' : a.button === 'right' ? 'right' : 'click', x: pt.x, y: pt.y, id: el ? 'under' : undefined }
+        : call.name === 'drag' ? { cmd: 'click', x: pt.x, y: pt.y, id: el ? 'under' : undefined } // judged as a press where it starts, and where it ends below
         : call.name === 'type' ? { cmd: 'type', text: String(a.text || '') }
         : call.name === 'key' ? { cmd: 'key', combo: String(a.combo || '').toLowerCase() }
         : call.name === 'open' ? { cmd: 'open', app: String(a.app || '').trim() }
-        : { cmd: 'scroll', direction: Number(a.dy) < 0 ? 'up' : Number(a.dy) > 0 ? 'down' : Number(a.dx) > 0 ? 'right' : 'left', amount: Math.min(20, Math.max(1, Math.abs(Number(a.dy) || Number(a.dx) || 3))) };
+        : { cmd: 'scroll', direction: Number(a.dy) < 0 ? 'up' : Number(a.dy) > 0 ? 'down' : Number(a.dx) > 0 ? 'right' : 'left', amount: Math.min(200, Math.max(1, Math.abs(Number(a.dy) || Number(a.dx) || 3))) };
       // Read the focus with the judged app in front, not whatever took over since the last frame.
       if (call.name === 'type' && !(await keepFront(appInfo))) return finish({ ok: false, reason: `${(appInfo && appInfo.name) || 'the app'} is not in front` });
       let focused = null; let view = null;
@@ -530,6 +533,7 @@ function createLiveLoop(deps = {}) {
       const tj = now();
       const input = { command: cmd, element: el, app: appInfo, focused, request: r.task, screenText: '', elements: [], focusKnown: focused ? true : view && view.focusKnown === false ? false : null };
       let verdict = judge && approvals !== 'task' ? await judge.judge(input) : { ...gate.decide(input), tier: 'rules' };
+      if (to && verdict.verdict === 'allow') { const end = elFromHit(await elementAt(to)); if (end) verdict = { ...gate.decide({ ...input, command: { ...cmd, x: to.x, y: to.y, id: 'under' }, element: end }), tier: 'rules' }; }
       if (approvals === 'task') {
         if (verdict.verdict === 'confirm') verdict = { ...verdict, verdict: needs(verdict, cmd, r.task) };
         // The reviewer's look costs seconds: it runs alongside, and a refusal stops the run.
@@ -584,13 +588,19 @@ function createLiveLoop(deps = {}) {
           await native.clickAt({ x: pt.x, y: pt.y, button: cmd.cmd === 'right' ? 'right' : 'left', clicks: cmd.cmd === 'double' ? 2 : 1, pid });
           return finish({ ok: true, via: 'click', under });
         }
+        if (call.name === 'drag') {
+          if (!native.drag) return finish({ ok: false, reason: 'dragging is not possible here' });
+          cursor(pt.x, pt.y, safe.slice(0, 40), true);
+          const going = native.drag({ x: pt.x, y: pt.y, x2: to.x, y2: to.y, pid }); cursor(to.x, to.y, safe.slice(0, 40), false, 200); await going;
+          return finish({ ok: true, via: 'drag', under });
+        }
         if (call.name === 'type') { const text = cmd.text; if (text.length > 2000) return finish({ ok: false, reason: 'longer than 2000 characters; type it in parts' }); 
           // In short parts, so Stop, the user's hand or another app coming to the front ends the typing at once.
           let typed = 0;
           for (const part of chunksOf(text)) {
             const why = !stillGood() ? 'stopped' : r.paused ? 'the user took over' : typed && !(await keepFront(appInfo)) ? 'another app came to the front' : '';
             if (why) return finish({ ok: false, typed, reason: `${why} after ${typed} characters` });
-            await native.type({ text: part, pid, keyDelayMs });
+            await native.type({ text: part, pid, keyDelayMs: text.length > 80 && !gate.isTerminal(appInfo) ? Math.min(keyDelayMs, longTextDelayMs) : keyDelayMs });
             typed += part.length;
           }
           return finish({ ok: true, typed }); }
@@ -618,7 +628,7 @@ function createLiveLoop(deps = {}) {
       for (let k = 0; k < list.length; k++) {
         const { action, ...rest } = list[k] || {};
         if (!CHAIN.has(action)) return until(k, `"${action}" cannot be part of do`);
-        const aims = action === 'click' || action === 'scroll';
+        const aims = ['click', 'drag', 'scroll'].includes(action);
         if (aims && opened) return until(k, 'another app came to the front; look at the new frame first');
         if (action === 'click' && r.session.closer) return until(k, 'send a click as a command of its own');
         if (k && (r.paused || r.lastUserInputAt !== began)) return { ...until(k, 'the user took over'), stale: true };
@@ -773,10 +783,18 @@ function createLiveLoop(deps = {}) {
 /** What is about to be typed, whole and with its line ends visible: nobody can approve a line they cannot read. */
 function cardText(t) { const s = String(t || ''); const v = s.replace(/\r?\n/g, ' ⏎ ').replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, '�').trim(); return v.length > 600 ? `${v.slice(0, 400)} … ${v.slice(-180)} (${s.length} characters)` : v; }
 
+/** The control under the point carries the very name the model gave its target: a menu item of a menu this group has just opened. */
+function isNamed(el, target) {
+  const plain = (t) => String(t || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  const name = plain(el && el.label);
+  return name.length >= 2 && name === plain(target) && !/text|web ?area/i.test(String(el.kind || ''));
+}
+
 function describeCall(c) {
   const a = c.args || {};
   switch (c.name) {
     case 'click': return `${a.clicks === 2 ? 'double' : a.button === 'right' ? 'right' : 'click'} ${Math.round(a.x)} ${Math.round(a.y)}`;
+    case 'drag': return `drag ${Math.round(a.x)} ${Math.round(a.y)} to ${Math.round(a.x2)} ${Math.round(a.y2)}`;
     case 'do': return `do ${Array.isArray(a.steps) ? a.steps.length : 0} steps`;
     case 'type': return `type (${String(a.text || '').length} chars)`;
     case 'key': return `key ${String(a.combo || '')}`;

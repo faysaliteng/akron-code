@@ -669,3 +669,16 @@ test('live: paying still asks when the prompt did not speak of it, and only paus
   s.call('key', { combo: 'cmd+c', frame_id: last(s) }); await settle(80);
   const o = await run; assert.strictEqual(o.status, 'handover'); assert.match(o.message, /not part of the task/);
 });
+
+test('live: a drag goes from point to point of the picture; dropping on the Trash stands still first, and a point outside is refused', async () => {
+  const drags = [];
+  const h = rig({ native: { drag: async (o) => { drags.push([o.x, o.y, o.x2, o.y2]); return { ok: true }; }, hit: async ({ x }) => ({ ok: true, hit: true, app: { name: 'Fake', bundleId: 'com.x.fake', pid: 42 }, node: { role: 'AXButton', title: x > 150 ? 'Trash' : 'Clip', x: 0, y: 0, w: 9, h: 9 } }) }, deps: { approvals: 'task', confirm: async () => false } });
+  const s = fakeSession(); const run = h.loop.run({ task: 'trim the clip', openSession: s.open }); await settle();
+  s.call('drag', { target: 'handle', x: 10, y: 10, x2: 40, y2: 10, frame_id: last(s) }); await settle(80);
+  assert.strictEqual(drags.length, 1, JSON.stringify(s.results)); assert.ok(drags[0][2] > drags[0][0]); assert.ok(!h.events.some((e) => e.kind === 'confirm_pill'));
+  s.call('drag', { target: 'clip', x: 10, y: 10, x2: 5000, y2: 10, frame_id: last(s) }); await settle(80);
+  assert.match(s.results[s.results.length - 1].result.reason, /outside the picture/); assert.strictEqual(drags.length, 1);
+  s.call('drag', { target: 'clip', x: 10, y: 10, x2: 95, y2: 10, frame_id: last(s) }); await settle(200);
+  assert.ok(h.events.some((e) => e.kind === 'confirm_pill' && /delete/.test(e.reason)), JSON.stringify(drags)); assert.strictEqual(drags.length, 2);
+  h.loop.stop(); await run;
+});

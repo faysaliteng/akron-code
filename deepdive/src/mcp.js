@@ -26,13 +26,13 @@ const INSTRUCTIONS = [
 ].join('\n');
 const STR = { type: 'string' }; const NUM = { type: 'number' };
 const ACTS = { title: 'Deepdive', readOnlyHint: false, destructiveHint: true, openWorldHint: true };
-const STEP = { type: 'object', properties: { action: { type: 'string', enum: ['click', 'type', 'key', 'scroll', 'open', 'wait', 'look'] }, x: NUM, y: NUM, target: { ...STR, description: 'For click: the control you mean.' }, button: { type: 'string', enum: ['left', 'right'] }, clicks: NUM, text: STR, combo: STR, dx: NUM, dy: NUM, app: STR, ms: NUM }, required: ['action'] };
+const STEP = { type: 'object', properties: { action: { type: 'string', enum: ['click', 'drag', 'type', 'key', 'scroll', 'open', 'wait', 'look'] }, x: NUM, y: NUM, x2: NUM, y2: NUM, target: { ...STR, description: 'For click and drag: the control you mean.' }, button: { type: 'string', enum: ['left', 'right'] }, clicks: NUM, text: STR, combo: STR, dx: NUM, dy: NUM, app: STR, ms: NUM }, required: ['action'] };
 const STEPS = { type: 'array', minItems: 1, maxItems: 20, items: STEP };
 const EXPECT = { ...STR, description: 'Text that stands on the screen only once the task is done: the result, a heading, a name. Not what you type or click on the way (for a sum: its result, not the sum). If it is there after the steps, the job ends by itself and you get the last picture; if not, the job stays open.' };
 const TOOLS = [
   { name: 'deepdive_start', description: 'Start a job on this Mac: opens the app and returns a picture. When the keyboard is enough, give the steps (type, key, open, wait) and expect right here: the whole job is then one call.', annotations: ACTS,
     inputSchema: { type: 'object', properties: { task: { ...STR, description: 'What the user asked for, in one sentence. Shown to them on approval dialogs.' }, app: { ...STR, description: 'App to open first (Safari, Calculator). The picture shows the whole screen either way.' }, steps: STEPS, expect: EXPECT }, required: ['task'] } },
-  { name: 'deepdive_step', description: 'Do one step from the newest picture and get the picture after it. click: x, y (button, clicks). type: text (\\n at the end presses Return). key: combo, like cmd+l. scroll: x, y, dy (down > 0), dx. open: app. wait: ms. look: just a fresh picture.', annotations: ACTS,
+  { name: 'deepdive_step', description: 'Do one step from the newest picture and get the picture after it. click: x, y (button, clicks). drag: from x, y to x2, y2 (sliders, trim handles, selecting, moving things). type: text (\\n at the end presses Return). key: combo, like cmd+l. scroll: x, y, dy (down > 0), dx. open: app. wait: ms. look: just a fresh picture.', annotations: ACTS,
     inputSchema: STEP },
   { name: 'deepdive_steps', description: 'Several steps in one call, much faster: use it whenever the next steps are already clear from the newest picture (keys of a keypad, a shortcut and then text). Same fields as deepdive_step, in order. It stops at the first step that is not done, and before a click once the window moved or the control at that point changed. Returns the picture after the last step.', annotations: ACTS,
     inputSchema: { type: 'object', properties: { steps: STEPS, expect: EXPECT }, required: ['steps'] } },
@@ -40,7 +40,7 @@ const TOOLS = [
     inputSchema: { type: 'object', properties: { result: STR }, required: ['result'] } },
   { name: 'deepdive_stop', description: 'Stop the job at once.', annotations: { ...ACTS, destructiveHint: false }, inputSchema: { type: 'object', properties: {} } },
 ];
-const NEEDS = { click: ['x', 'y'], scroll: ['x', 'y'], type: ['text'], key: ['combo'], open: ['app'] };
+const NEEDS = { click: ['x', 'y'], drag: ['x', 'y', 'x2', 'y2'], scroll: ['x', 'y'], type: ['text'], key: ['combo'], open: ['app'] };
 
 /**
  * No model reviews the grey zone here, so the rules are one notch stricter: a Return at the end of typed text counts
@@ -58,14 +58,14 @@ function strictGate(base = gate) {
 /** @param {object} o `{ createAgent, confirm?, hostBundle?, stepMs?, idleMs?, maxMs?, agentOptions? }` */
 function createDeepdiveTools({ createAgent, confirm = askWithDialog, badge = createBadge(), hostBundle = process.env.__CFBundleIdentifier || '', stepMs = 45000, idleMs = 180000, maxMs = 900000, approvals = 'task', agentOptions = {} } = {}) {
   const caller = createCallerSession();
-  let agent = null; let job = null; let idle = null;
+  let agent = null; let job = null; let idle = null; let endedWell = false;
   const theAgent = () => agent || (agent = createAgent({
     realtime: caller.realtime, confirm, grants: createGrants({ file: require('os').devNull }), judge: createJudge({ gate: strictGate() }),
     journal: { file: '', append() {}, tail: () => [], expire() {} }, // nothing on disk
     keyDelayMs: 20, approvals,
     // The sign on the user's screen for as long as a job runs, with what it is waiting for.
-    hud: { label: (t) => badge.show(/approval/i.test(t) ? 'Waiting for your approval' : /^About to /.test(t) ? t.slice(0, 60) : BADGE_NOTE), cursor: (c) => badge.click(c.x, c.y), clear: () => badge.hide(), pid: () => badge.pid() },
-    emit: (e) => { if (e.kind === 'paused') { badge.show('Paused while you use the mouse or keyboard'); badge.click(); } else if (e.kind === 'resumed') badge.show(BADGE_NOTE); },
+    hud: { label: (t) => { badge.show(/approval/i.test(t) ? 'Waiting for your approval' : /^About to /.test(t) ? t.slice(0, 60) : BADGE_NOTE); if (badge.pointer) badge.pointer(); }, cursor: (c) => (c.ripple === false && badge.move ? badge.move(c.x, c.y, c.ms) : badge.click(c.x, c.y)), clear: () => (endedWell && badge.done ? badge.done() : badge.hide()), pid: () => badge.pid() },
+    emit: (e) => { if (e.kind === 'ended') endedWell = e.status === 'done'; else if (e.kind === 'paused') { badge.show('Paused while you use the mouse or keyboard'); badge.click(); } else if (e.kind === 'resumed') { badge.show(BADGE_NOTE); if (badge.pointer) badge.pointer(); } },
     excludeBundle: TERMINAL_HOST.test(hostBundle) ? '' : hostBundle, ...agentOptions,
   }));
   const say = (text, isError = false, frame = null) => ({ content: [{ type: 'text', text }, ...(frame && frame.jpeg ? [{ type: 'image', data: frame.jpeg, mimeType: 'image/jpeg' }] : [])], ...(isError ? { isError: true } : {}) });
@@ -106,7 +106,7 @@ function createDeepdiveTools({ createAgent, confirm = askWithDialog, badge = cre
     const clicks = list.map((s) => (s && s.action === 'click' ? { x: s.x, y: s.y } : null));
     for (let i = 0; i < list.length; i++) {
       const at = `Step ${i + 1} of ${list.length}`; const s = list[i] || {}; const v = caller.view();
-      if (i && ['click', 'scroll'].includes(s.action) && ['width', 'height', 'originX', 'originY'].some((k) => (v || {})[k] !== (from || {})[k])) { r.content[0].text = `${at} and later were not done: the window moved or changed since your picture. ${r.content[0].text}`; r.isError = true; return r; }
+      if (i && ['click', 'drag', 'scroll'].includes(s.action) && ['width', 'height', 'originX', 'originY'].some((k) => (v || {})[k] !== (from || {})[k])) { r.content[0].text = `${at} and later were not done: the window moved or changed since your picture. ${r.content[0].text}`; r.isError = true; return r; }
       r = await step(s, { ...(i ? {} : { ahead: clicks, ...(String(expect || '').trim() ? { proof: String(expect) } : {}) }), ...(clicks[i] ? { planned: i, quick: !!clicks[i + 1] } : {}) });
       if (r.isError || r.waiting || !job) { r.content[0].text = `${at}${i + 1 < list.length ? ' (later ones were not done)' : ''}: ${r.content[0].text}`; return r; }
     }
