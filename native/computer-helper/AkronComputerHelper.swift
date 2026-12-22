@@ -1272,7 +1272,8 @@ final class SystemArrow {
 }
 
 /// Deepdive's pointer: an arrow of deep water with a wave through it, about as big as the system's.
-/// `click` glides it to the point and sends waves out from its tip.
+/// `click` glides it to the point and sends a small wave out from its tip. The window covers the screen and stands still:
+/// the pointer moves inside it (moving the window instead was ignored by macOS after the first time).
 final class DivePointer {
     let side: CGFloat = 80
     let system = SystemArrow()
@@ -1281,8 +1282,9 @@ final class DivePointer {
     let calm = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     var shown = false
     init() {
-        win = overlayPanel(NSRect(x: -300, y: -300, width: side, height: side), level: .floating)
-        let v = NSView(frame: NSRect(x: 0, y: 0, width: side, height: side)); v.wantsLayer = true
+        let screen = NSScreen.screens.first?.frame ?? NSRect(x: 0, y: 0, width: side, height: side)
+        win = overlayPanel(screen, level: .floating)
+        let v = NSView(frame: NSRect(origin: .zero, size: screen.size)); v.wantsLayer = true
         win.contentView = v
         let all = CGRect(x: 0, y: 0, width: side, height: side), c = side / 2
         // The arrow, tip first, y up.
@@ -1303,6 +1305,7 @@ final class DivePointer {
         for k in 0..<3 { let x = c - 3 + CGFloat(k) * 7; w.addCurve(to: CGPoint(x: x + 7, y: c - 11.5), control1: CGPoint(x: x + 2.3, y: c - 8.3), control2: CGPoint(x: x + 4.7, y: c - 14.7)) }
         crest.path = w; crest.strokeColor = NSColor(white: 1, alpha: 0.9).cgColor; crest.fillColor = nil; crest.lineWidth = 1.4
         water.addSublayer(crest)
+        for l in [edge, water, cut, crest] as [CALayer] { l.contentsScale = 2 }
         arrow.frame = all; arrow.addSublayer(edge); arrow.addSublayer(water); arrow.opacity = 0
         v.layer?.addSublayer(arrow)
     }
@@ -1318,25 +1321,36 @@ final class DivePointer {
         return p
     }
     func click(_ x: Double, _ y: Double) {
-        guard let s = NSScreen.screens.first else { return }
-        let to = NSPoint(x: CGFloat(x) - side / 2, y: s.frame.maxY - CGFloat(y) - side / 2)
-        CATransaction.begin(); CATransaction.setDisableActions(true); arrow.opacity = 1; CATransaction.commit()
+        guard let main = NSScreen.screens.first else { return }
+        let global = NSPoint(x: CGFloat(x), y: main.frame.maxY - CGFloat(y))
+        if let on = NSScreen.screens.first(where: { NSMouseInRect(global, $0.frame, false) }), on.frame != win.frame {
+            win.setFrame(on.frame, display: false); shown = false // a click on another display
+        }
+        let to = CGPoint(x: global.x - win.frame.minX, y: global.y - win.frame.minY)
+        let glide = calm || !shown ? 0 : 0.07
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        if glide > 0 {
+            let move = CABasicAnimation(keyPath: "position")
+            move.fromValue = arrow.presentation()?.position ?? arrow.position; move.toValue = to
+            move.duration = glide; move.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            arrow.add(move, forKey: "position")
+        }
+        arrow.position = to; arrow.opacity = 1
+        CATransaction.commit()
         system.hide(true)
-        if calm || !shown { win.setFrameOrigin(to) }
-        else { NSAnimationContext.runAnimationGroup { c in c.duration = 0.09; win.animator().setFrameOrigin(to) } }
         shown = true
         if calm { return }
-        for k in 0..<2 {
-            let ring = CAShapeLayer(); ring.frame = CGRect(x: 0, y: 0, width: side, height: side)
-            ring.path = waveRing(12); ring.fillColor = nil; ring.strokeColor = DEEPDIVE_TEAL.cgColor; ring.lineWidth = 1.6; ring.opacity = 0
-            win.contentView?.layer?.insertSublayer(ring, below: arrow)
-            let grow = CABasicAnimation(keyPath: "transform.scale"); grow.fromValue = 0.25; grow.toValue = 2.5
-            let fade = CABasicAnimation(keyPath: "opacity"); fade.fromValue = 1; fade.toValue = 0
-            let g = CAAnimationGroup(); g.animations = [grow, fade]; g.duration = 0.6
-            g.beginTime = CACurrentMediaTime() + 0.09 + 0.14 * Double(k); g.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            ring.add(g, forKey: nil)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { ring.removeFromSuperlayer() }
-        }
+        let ring = CAShapeLayer(); ring.bounds = CGRect(x: 0, y: 0, width: side, height: side); ring.position = to; ring.contentsScale = 2
+        ring.path = waveRing(12); ring.fillColor = nil; ring.strokeColor = DEEPDIVE_TEAL.cgColor; ring.lineWidth = 1.8; ring.opacity = 0
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        win.contentView?.layer?.insertSublayer(ring, below: arrow)
+        let grow = CABasicAnimation(keyPath: "transform.scale"); grow.fromValue = 0.3; grow.toValue = 1.15
+        let fade = CABasicAnimation(keyPath: "opacity"); fade.fromValue = 1; fade.toValue = 0
+        let g = CAAnimationGroup(); g.animations = [grow, fade]; g.duration = 0.4
+        g.beginTime = CACurrentMediaTime() + glide; g.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        ring.add(g, forKey: nil)
+        CATransaction.commit()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { ring.removeFromSuperlayer() }
     }
     func hide() { arrow.opacity = 0; shown = false; system.hide(false) }
 }

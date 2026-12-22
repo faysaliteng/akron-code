@@ -175,21 +175,19 @@ test('IPC: run / stop / grants / voice / audit ops drive the loop with injected 
   const started = await call('run', { task: 'clear the list', mode: 'background' });
   assert.strictEqual(started.ok, true);
   assert.ok(started.runId);
-  for (let i = 0; i < 300 && (await call('status')).loop.running; i++) await new Promise((r) => setTimeout(r, 10));
+  for (let i = 0; i < 1000 && (await call('status')).loop.running; i++) await new Promise((r) => setTimeout(r, 10));
   const st = await call('status');
   assert.strictEqual(st.loop.running, false);
   assert.strictEqual(st.loop.status, 'done');
-  // Two cards: the per-app grant and the "Delete" approval (lexical floor).
-  assert.strictEqual(cards.length, 2);
-  assert.match(cards[0].lines[0], /Let Deepdive work in Front/);
-  assert.match(cards[1].lines.join('\n'), /click 12 12[\s\S]*Delete/);
-  const g = await call('grants', { action: 'list' });
-  assert.strictEqual(g.grants.length, 1);
-  assert.strictEqual(g.grants[0].key, 'com.x.front');
+  // The prompt is the permission: no card, neither for the app nor for "Delete"; the run says what comes and stands still first.
+  assert.strictEqual(cards.length, 0);
+  const pill = events.find((e) => e.type === 'deepdive' && e.kind === 'confirm_pill');
+  assert.ok(pill && /delete/.test(pill.reason) && pill.ms === 3000, JSON.stringify(pill));
+  assert.strictEqual((await call('grants', { action: 'list' })).grants.length, 0);
   const audit = await call('audit', { limit: 10 });
-  assert.deepStrictEqual(audit.entries.map((r) => r.event.action + ':' + r.event.decision), ['run:started', 'grant:granted', 'click 12 12:allowed', 'run:done']);
-  assert.ok(events.some((e) => e.type === 'deepdive' && e.kind === 'confirm' && e.category === 'delete'));
+  assert.deepStrictEqual(audit.entries.map((r) => r.event.action + ':' + r.event.decision), ['run:started', 'click 12 12:allowed', 'run:done']);
   assert.ok(events.some((e) => e.type === 'deepdive' && e.kind === 'ended' && e.status === 'done'));
+  await call('grants', { action: 'grant', app: 'com.x.front', tier: 'full' });
   const rv = await call('grants', { action: 'revoke', app: 'com.x.front' });
   assert.strictEqual(rv.grants.length, 0);
   const v = await call('voice', { action: 'ptt-on' });

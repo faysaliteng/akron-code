@@ -79,7 +79,7 @@ async function main() {
   if (cmd === 'help' || cmd === '--help') { console.error(require('fs').readFileSync(__filename, 'utf8').split('\n').slice(2, 18).map((l) => l.replace(/^ \* ?/, '')).join('\n')); return; }
   if (cmd === 'mcp') {
     const { createDeepdiveTools, serve } = require('../src/mcp');
-    await serve({ tools: createDeepdiveTools({ createAgent: dd.createAgent }), version: require('../package.json').version });
+    await serve({ tools: createDeepdiveTools({ createAgent: dd.createAgent, ...(process.argv.includes('--ask') ? { approvals: 'ask' } : {}) }), version: require('../package.json').version });
     process.exit(0);
   }
   const p = provider();

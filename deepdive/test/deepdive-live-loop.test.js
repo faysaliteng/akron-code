@@ -51,7 +51,7 @@ function harness({ buttonTitle = 'OK', confirm = async () => true, monitor = nul
   // Every input changes the screen: the stream has a new frame after it.
   for (const k of ['node', 'clickAt', 'type', 'key', 'scroll']) { const inner = native[k]; native[k] = async (o) => { const r = await inner(o); watcher.bump(); return r; }; }
   const events = []; const ledger = []; const journal = [];
-  const loop = createLiveLoop({ native, watcher, gate, grants: createGrants({ file: path.join(tmp('ddl-'), 'g.json') }), confirm, requestGrant: async () => true, monitor, judge,
+  const loop = createLiveLoop({ approvals: 'ask', native, watcher, gate, grants: createGrants({ file: path.join(tmp('ddl-'), 'g.json') }), confirm, requestGrant: async () => true, monitor, judge,
     // The fake clock advances with every sleep except the frame loop's own interval (fps 1 → exactly 1000 ms), so a
     // command's observation → command time is what the test set, not the frame loop's ticks.
     audit: (e) => ledger.push(e), journal: { append: (e) => journal.push(e) }, emit: (e) => events.push(e), now, sleep: async (ms) => { if (ms !== 1000) advance(ms); await tick(); }, fps: 1, keyframeMs: 1e9 });
@@ -188,7 +188,7 @@ test('live: a type into a focused password field is a handover; the run ends and
   let focus = { id: 'e2', kind: 'text field', label: 'Name', secure: false };
   const see = async () => ({ snapshot: { app: { name: 'Fake', bundleId: 'com.fake', pid: 7 }, focus, secureFrames: [{ x: 1, y: 1, w: 5, h: 5 }] }, text: '' });
   const engine = { see, last: () => null };
-  const loop = createLiveLoop({ native: h.native, watcher: h.watcher, gate, grants: createGrants({ file: path.join(tmp('ddl2-'), 'g.json') }), confirm: async () => true, requestGrant: async () => true, engine,
+  const loop = createLiveLoop({ approvals: 'ask', native: h.native, watcher: h.watcher, gate, grants: createGrants({ file: path.join(tmp('ddl2-'), 'g.json') }), confirm: async () => true, requestGrant: async () => true, engine,
     audit: (e) => h.ledger.push(e), journal: { append: () => {} }, emit: (e) => h.events.push(e), now: h.now, sleep: async (ms) => { if (ms !== 1000) h.advance(ms); await tick(); }, fps: 1, keyframeMs: 1e9 });
   const s = fakeSession();
   const run = loop.run({ task: 'log in', openSession: s.open });
@@ -219,7 +219,7 @@ function rig({ native: extra = {}, deps = {}, snapshot = {}, hitTitle } = {}) {
   const native = Object.assign(fakeNative(hitTitle), extra);
   const state = { snap: { app: { name: 'Fake', bundleId: 'com.fake', pid: 7 }, focus: { id: 'e1', kind: 'text field', label: 'Body' }, secureFrames: [], windowFrame: { x: 100, y: 50, w: 400, h: 200 }, ...snapshot } };
   const engine = { see: async () => ({ snapshot: state.snap, text: state.text ? state.text() : 'view' }), last: () => state.snap };
-  const loop = createLiveLoop({ native, watcher: h.watcher, gate, engine, grants: createGrants({ file: path.join(tmp('ddl3-'), 'g.json') }), confirm: async () => true, requestGrant: async () => true,
+  const loop = createLiveLoop({ approvals: 'ask', native, watcher: h.watcher, gate, engine, grants: createGrants({ file: path.join(tmp('ddl3-'), 'g.json') }), confirm: async () => true, requestGrant: async () => true,
     audit: (e) => h.ledger.push(e), emit: (e) => h.events.push(e), now: h.now, sleep: async (ms) => { if (ms !== 1000) h.advance(ms); await tick(); }, fps: 1, ...deps });
   return { ...h, loop, native, state };
 }
@@ -249,7 +249,7 @@ test('live: a point is mapped with the frame it was read from, also after the wi
   const h = rig();
   h.watcher.frame = async () => ({ ok: true, jpeg: 'QUJD', width: 200, height: 100, scale: 0.5, originX: h.watcher.started.crop.x, originY: h.watcher.started.crop.y, frameId: 1, capturedAt: 1 });
   const s = fakeSession();
-  const run = h.loop.run({ task: 't', app: 'Fake', openSession: s.open });
+  const run = h.loop.run({ task: 't', app: 'Fake', view: 'app', openSession: s.open });
   await settle();
   assert.deepStrictEqual(h.watcher.started.crop, { x: 100, y: 50, w: 400, h: 200 }, 'only the target window is captured');
   const before = last(s);
@@ -426,7 +426,7 @@ test('live: a model that never answers after its command is nudged with a fresh 
 test('live: a number that is not on the screen is not accepted as the result; one that never appears is reported as not confirmed', async () => {
   const h = harness(); let text = 'Calculator\n[e4] text "Edit field" = "12 × 34" (408,241 88×36)';
   const engine = { see: async () => ({ text, snapshot: null }), last: () => null };
-  const mk = () => createLiveLoop({ native: h.native, watcher: h.watcher, gate, engine, grants: createGrants({ file: path.join(tmp('ddl-'), 'g.json') }), confirm: async () => true, requestGrant: async () => true, now: h.now, sleep: async (ms) => { if (ms !== 1000) h.advance(ms); await tick(); }, fps: 1 });
+  const mk = () => createLiveLoop({ approvals: 'ask', native: h.native, watcher: h.watcher, gate, engine, grants: createGrants({ file: path.join(tmp('ddl-'), 'g.json') }), confirm: async () => true, requestGrant: async () => true, now: h.now, sleep: async (ms) => { if (ms !== 1000) h.advance(ms); await tick(); }, fps: 1 });
   const s = fakeSession(); let run = mk().run({ task: 'compute 12*34', openSession: s.open });
   await settle();
   s.call('done', { text: '408' }); await settle();
@@ -457,7 +457,7 @@ test('live: the card for typing shows the whole text, with line ends and hidden 
   const cards = []; const h = harness({ confirm: async (c) => { cards.push(c.lines); return true; } });
   h.native.hit = async () => ({ ok: true, hit: false });
   const s = fakeSession(); const term = { name: 'Terminal', bundleId: 'com.apple.Terminal', pid: 9 };
-  const loop = createLiveLoop({ native: h.native, watcher: h.watcher, gate, engine: { see: async () => ({ text: '', snapshot: { app: term } }), last: () => null }, grants: createGrants({ file: path.join(tmp('ddl-'), 'g.json') }), confirm: async (c) => { cards.push(c.lines); return true; }, requestGrant: async () => true, now: h.now, sleep: async (ms) => { if (ms !== 1000) h.advance(ms); await tick(); }, fps: 1 });
+  const loop = createLiveLoop({ approvals: 'ask', native: h.native, watcher: h.watcher, gate, engine: { see: async () => ({ text: '', snapshot: { app: term } }), last: () => null }, grants: createGrants({ file: path.join(tmp('ddl-'), 'g.json') }), confirm: async (c) => { cards.push(c.lines); return true; }, requestGrant: async () => true, now: h.now, sleep: async (ms) => { if (ms !== 1000) h.advance(ms); await tick(); }, fps: 1 });
   const run = loop.run({ task: 'show the version', openSession: s.open });
   await settle();
   s.call('type', { text: 'sw_vers\u202e\n', frame_id: 1 }); await settle();
@@ -483,7 +483,7 @@ test('live: Terminal typing goes only to the window that opened after the ones t
   const h = harness(); h.native.hit = async () => ({ ok: true, hit: false });
   const app = { name: 'Terminal', bundleId: 'com.apple.Terminal', pid: 9 };
   const engine = { see: async () => { if (opened && ++polls === 3) front = mine; return { text: 'x', snapshot: { app, windowFrame: front } }; }, last: () => null };
-  const loop = createLiveLoop({ native: h.native, watcher: h.watcher, gate, engine, openTerminal: async () => { opened++; }, openApp: async () => {}, grants: createGrants({ file: path.join(tmp('ddl-'), 'g.json') }), confirm: async () => true, requestGrant: async () => true, now: h.now, sleep: async (ms) => { if (ms !== 1000) h.advance(ms); await tick(); }, fps: 1 });
+  const loop = createLiveLoop({ approvals: 'ask', native: h.native, watcher: h.watcher, gate, engine, openTerminal: async () => { opened++; }, openApp: async () => {}, grants: createGrants({ file: path.join(tmp('ddl-'), 'g.json') }), confirm: async () => true, requestGrant: async () => true, now: h.now, sleep: async (ms) => { if (ms !== 1000) h.advance(ms); await tick(); }, fps: 1 });
   const s = fakeSession(); const run = loop.run({ task: 'show the version', app: 'Terminal', openSession: s.open });
   await settle(80);
   const newest = () => s.frames[s.frames.length - 1].frameId;
@@ -500,7 +500,7 @@ test('live: a long text is read whole before a result counts as missing, only in
   h.native.node = async (o) => { assert.strictEqual(o.action, 'text'); read.push(o.index); return { ok: true, text: full[o.index] }; };
   const A = { x: 0, y: 0, w: 100, h: 100 }, B = { x: 50, y: 50, w: 100, h: 100 };
   const snapshot = { snap: 's1', app: { name: 'Notes', pid: 9 }, windowFrame: A, windows: [{ frame: A }, { frame: B }], elements: [{ kind: 'text area', index: 3, windowIndex: 1 }, { kind: 'text area', index: 4, windowIndex: 2 }, { kind: 'text field', index: 5, windowIndex: 1, secure: true }] };
-  const loop = createLiveLoop({ native: h.native, watcher: h.watcher, gate, engine: { see: async () => ({ text: 'Last login…', snapshot }), last: () => null }, grants: createGrants({ file: path.join(tmp('ddl-'), 'g.json') }), confirm: async () => true, requestGrant: async () => true, now: h.now, sleep: async (ms) => { if (ms !== 1000) h.advance(ms); await tick(); }, fps: 1 });
+  const loop = createLiveLoop({ approvals: 'ask', native: h.native, watcher: h.watcher, gate, engine: { see: async () => ({ text: 'Last login…', snapshot }), last: () => null }, grants: createGrants({ file: path.join(tmp('ddl-'), 'g.json') }), confirm: async () => true, requestGrant: async () => true, now: h.now, sleep: async (ms) => { if (ms !== 1000) h.advance(ms); await tick(); }, fps: 1 });
   const s = fakeSession(); const run = loop.run({ task: 'show the version', openSession: s.open }); await settle();
   s.call('done', { text: '15.0' }); await settle(); s.call('done', { text: '15.0' }); await settle();
   assert.strictEqual(s.results[1].result.ok, false);
@@ -515,7 +515,7 @@ function coldHarness({ there }) {
   const seen = { grants: [], cards: [] };
   const starts = []; const start0 = h.watcher.start; h.watcher.start = async (o) => { starts.push(o); return start0(o); };
   const engine = { see: async ({ app } = {}) => { const a = there(app); if (!a) throw new Error('no such app'); return { text: 'x', snapshot: { app: a, windowFrame: { x: 1, y: 1, w: 400, h: 300 } } }; }, last: () => null };
-  const loop = createLiveLoop({ native: h.native, watcher: h.watcher, gate, engine, openTerminal: async () => {}, openApp: async () => {}, grants: createGrants({ file: path.join(tmp('ddl-'), 'g.json') }),
+  const loop = createLiveLoop({ approvals: 'ask', native: h.native, watcher: h.watcher, gate, engine, openTerminal: async () => {}, openApp: async () => {}, grants: createGrants({ file: path.join(tmp('ddl-'), 'g.json') }),
     confirm: async ({ lines }) => { seen.cards.push(lines.join(' ')); return true; }, requestGrant: async ({ app }) => { seen.grants.push(app.name); return true; }, now: h.now, sleep: async (ms) => { if (ms !== 1000) h.advance(ms); await tick(); }, fps: 1 });
   return { ...h, loop, seen, starts };
 }
@@ -524,7 +524,7 @@ const TERM = { name: 'Terminal', bundleId: 'com.apple.Terminal', pid: 9 };
 test('live: an app that has to start first is waited for: its grant and the terminal card come before anything is typed, and only its window is captured', async () => {
   let looks = 0;
   const h = coldHarness({ there: () => (++looks > 15 ? TERM : null) });
-  const s = fakeSession(); const run = h.loop.run({ task: 'show the version', app: 'Terminal', openSession: s.open }); await settle(200);
+  const s = fakeSession(); const run = h.loop.run({ task: 'show the version', app: 'Terminal', view: 'app', openSession: s.open }); await settle(200);
   assert.ok(h.starts.length && h.starts.every((o) => o.pid === 9 && o.crop), JSON.stringify(h.starts));
   s.call('type', { text: 'sw_vers\n', frame_id: s.frames[s.frames.length - 1].frameId }); await settle(60);
   assert.deepStrictEqual(h.seen.grants, ['Terminal']);
@@ -587,4 +587,85 @@ test('live: do stops at the first step that is not done, and never clicks blind 
   assert.match(JSON.stringify(s.results[s.results.length - 1]), /cannot be part of do/);
   assert.strictEqual(h.native.calls.filter((c) => c[0] === 'type').length, 0);
   h.loop.stop(); await run;
+});
+
+test('live: a step missing from a do is sent alone and the run then ends by itself; text that was there before proves nothing', async () => {
+  let shown = '0';
+  const h = rig({ native: { type: async (o) => { shown = o.text; }, key: async () => { if (/7/.test(shown)) shown = '7×8 56'; } } });
+  h.state.text = () => shown;
+  const s = fakeSession();
+  const run = h.loop.run({ task: 'compute 7*8', openSession: s.open });
+  await settle();
+  s.call('do', { frame_id: last(s), steps: [{ action: 'type', text: '7*8' }], expect: '56' });
+  await settle(120);
+  assert.match(JSON.stringify(s.results[s.results.length - 1]), /still open/);
+  s.call('key', { combo: 'return', frame_id: last(s) });
+  await settle(120);
+  assert.strictEqual((await run).status, 'done');
+
+  shown = '7×8 56';
+  const s2 = fakeSession();
+  const run2 = h.loop.run({ task: 'compute 7*8', openSession: s2.open });
+  await settle();
+  s2.call('do', { frame_id: last(s2), steps: [{ action: 'key', combo: 'escape' }], expect: '56' });
+  await settle(120);
+  assert.match(JSON.stringify(s2.results[s2.results.length - 1]), /proves nothing/);
+  h.loop.stop(); await run2;
+});
+
+test('live: a model that only keeps looking is told to act', async () => {
+  const h = harness(); const s = fakeSession();
+  const run = h.loop.run({ task: 't', openSession: s.open });
+  await settle();
+  for (let i = 0; i < 3; i++) { s.call('look', {}); await settle(40); }
+  assert.ok(!s.results[1].result.reason); assert.match(s.results[2].result.reason, /Do the next step now/);
+  h.loop.stop(); await run;
+});
+
+test('live: the prompt is the permission: no grant and no card for apps, Terminal and typing; the whole screen is captured', async () => {
+  const cards = []; const typed = [];
+  const h = rig({ snapshot: { app: { name: 'Terminal', bundleId: 'com.apple.Terminal', pid: 7 } }, native: { type: async (o) => { typed.push(o.text); } },
+    deps: { approvals: 'task', openTerminal: async () => {}, confirm: async (c) => { cards.push(c); return false; }, requestGrant: async (g) => { cards.push(g); return false; } } });
+  const s = fakeSession();
+  const run = h.loop.run({ task: 'show the version', app: 'Terminal', openSession: s.open });
+  await settle(200);
+  assert.ok(!h.watcher.started.crop && !h.watcher.started.pid, 'whole screen');
+  s.call('type', { text: 'sw_vers\n', frame_id: last(s) }); await settle(80);
+  assert.deepStrictEqual([typed, cards.length], [['sw_vers\n'], 0]);
+  assert.ok(!h.events.some((e) => e.kind === 'confirm_pill'));
+  const t0 = h.now();
+  s.call('type', { text: 'rm old.txt\n', frame_id: last(s) }); await settle(200);
+  assert.ok(h.events.some((e) => e.kind === 'confirm_pill' && /run this command/.test(e.reason))); assert.ok(h.now() - t0 >= 3000);
+  assert.strictEqual(typed.length, 2);
+  s.call('type', { text: 'rm -rf ~\n', frame_id: last(s) }); await settle(80);
+  assert.strictEqual(s.results[s.results.length - 1].result.refused, true); assert.strictEqual(typed.length, 2);
+  h.loop.stop(); await run;
+});
+
+test('live: before a Delete nobody is asked but the run stands still, and Stop in that time means it is not pressed', async () => {
+  for (const stop of [false, true]) {
+    const cards = [];
+    const h = rig({ hitTitle: 'Delete', deps: { approvals: 'task', confirm: async (c) => { cards.push(c); return false; }, emit: (e) => { if (stop && e.kind === 'confirm_pill') h.loop.stop('esc2'); } } });
+    const s = fakeSession();
+    const run = h.loop.run({ task: 'tidy up', openSession: s.open });
+    await settle();
+    s.call('click', { x: 10, y: 10, frame_id: last(s) }); await settle(200);
+    assert.strictEqual(h.native.calls.filter((c) => c[0] === 'clickAt').length, stop ? 0 : 1); assert.strictEqual(cards.length, 0);
+    h.loop.stop(); await run;
+  }
+});
+
+test('live: paying still asks when the prompt did not speak of it, and only pauses when it did; a reviewer runs alongside and its refusal stops the run', async () => {
+  for (const [task, asks] of [['read the news', 1], ['buy the blue mask', 0]]) {
+    const cards = [];
+    const h = rig({ hitTitle: 'Pay now', deps: { approvals: 'task', confirm: async (c) => { cards.push(c); return false; } } });
+    const s = fakeSession(); const run = h.loop.run({ task, openSession: s.open }); await settle();
+    s.call('click', { x: 10, y: 10, frame_id: last(s) }); await settle(200);
+    assert.strictEqual(cards.length, asks); assert.strictEqual(h.native.calls.filter((c) => c[0] === 'clickAt').length, asks ? 0 : 1);
+    h.loop.stop(); await run;
+  }
+  const h = rig({ deps: { approvals: 'task', judge: { judge: async () => ({ verdict: 'deny', tier: 'reason', rule: 'judge', reason: 'not part of the task' }) } } });
+  const s = fakeSession(); const run = h.loop.run({ task: 't', openSession: s.open }); await settle();
+  s.call('key', { combo: 'cmd+c', frame_id: last(s) }); await settle(80);
+  const o = await run; assert.strictEqual(o.status, 'handover'); assert.match(o.message, /not part of the task/);
 });

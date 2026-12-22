@@ -228,16 +228,15 @@ export function DeepdivePanel({ settings = null, setNotice = null }) {
           ))}
         </div>
       )}
-      <div style={{ marginTop: 8, display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'baseline' }}>
+      {grants.length > 0 && <div style={{ marginTop: 8, display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'baseline' }}>
         <span className="muted">App grants this session:</span>
-        {grants.length === 0 && <span className="muted">none yet (Deepdive asks before its first action in an app)</span>}
         {grants.map((g) => (
           <span key={g.key} style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
             <code>{g.name || g.key}</code> <span className="muted">{`${g.tier}${g.remembered ? ' · remembered' : ''}`}</span>
             <button type="button" className="btn-mini" onClick={() => revoke(g)}>Revoke</button>
           </span>
         ))}
-      </div>
+      </div>}
       <div style={{ marginTop: 6 }}>
         <button type="button" className="btn-mini" data-testid="deepdive-audit-btn" onClick={() => setShowAudit((v) => !v)}>{showAudit ? 'Hide audit trail' : 'Show audit trail'}</button>
         {showAudit && (

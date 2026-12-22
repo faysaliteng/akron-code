@@ -704,8 +704,8 @@ text planner as a fallback, about snapping clicks to accessibility elements and 
 - **Backends.** OpenAI Realtime `gpt-realtime-2.1` is the default. Gemini Live is optional
   (`settings.deepdiveLiveBackend: 'gemini'`).
 - **Kept different from Skydive:** stored data is encrypted, there are no listening network sockets, and the safety
-  gate and approval cards stay.
-- **Terminal.** Deepdive opens its own window and types only there. The line to be typed is shown in full on the card.
+  gate stays. Its cards were replaced the same evening, see §14.6.
+- **Terminal.** Deepdive opens its own window and types only there.
 - **Honest endings.** A number in the final answer must be in the app's on-screen text. After two refusals the
   answer is passed on marked "(not confirmed: … was not found on the screen)". Words are not checked this way.
 - **Waiting for the user.** Time spent on an approval card does not count against the time limit, Stop ends the wait
@@ -762,7 +762,7 @@ Commands waited 0–1 ms in the queue, with two exceptions (26 and 56 ms).
 | live pictures in, commands out, run on arrival | same |
 | real pixel clicks | same mechanism; accurate with Gemini, not reliable with OpenAI |
 | moving video and voice in one stream | no: still pictures when something changes and after each action |
-| speed in browsers and terminals | slower, because of the safety review |
+| speed in browsers and terminals | the safety review no longer holds steps up (§14.6); not timed since |
 | Windows | no: the screen stream exists only in the macOS helper |
 
 ### 14.5 Several steps per answer (22 Dec 2026)
@@ -771,7 +771,7 @@ The logs of §14.3 show where the time went: the model was asked again after eve
 and done once more), 0.7 to 1.6 s each. The live loop now also takes `do`: a list of up to 20 steps and, when the model
 knows it, the text that will stand on the screen once the task is done (`expect`).
 
-- Every step still goes through the same gate, cards, grants and takeover checks as a command of its own. The first step
+- Every step still goes through the same gate and takeover checks as a command of its own. The first step
   that is not done ends the list, and the model gets the reason with a fresh picture.
 - A planned click needs the control that was under its point when the list began, and is never made on a point with
   nothing known under it or after another app came to the front. With OpenAI clicks stay single, because it aims twice.
@@ -779,16 +779,33 @@ knows it, the text that will stand on the screen once the task is done (`expect`
 - Typing pauses 20 ms between characters instead of 60.
 - The realtime connection waits 2.5 s per address. Node's default of 250 ms made a slow network look like "no live session".
 
+### 14.6 The whole screen, and the prompt as the permission (22 Dec 2026)
+
+Two decisions by the owner, both to work the way Skydive does: it sees "the entire desktop", and OpenAI's pages describe
+no permission per app, only "a few seconds" of pause before actions such as sending a message or deleting files for good.
+
+- **Whole screen.** A named app is opened first, but the pictures always show the whole display, without the host app's
+  windows and Deepdive's own sign. `view: 'app'` keeps the old crop to one window. A run with `mode: 'background'` still
+  sees only its own app. The cost: small controls are smaller in the picture, and everything visible goes to the model.
+- **`approvals: 'task'` (default).** No card per app, per Terminal line, per Return in a page or per click. What the gate
+  used to ask about now gets one of three answers: nothing (ordinary Terminal lines, Return in a page), a 3 s pause that
+  says what comes next (send, delete, quit, sign in, `rm`, `sudo`, `kill`, `git push` and the like), or still a question
+  (paying, when the task has no word for it).
+- **Unchanged:** password fields, CAPTCHAs and codes go to the user, destructive or remote-script shell lines are refused,
+  the user's own input pauses the run, Escape twice stops, and every action is in the ledger.
+- **The judge runs alongside** instead of before the step. It can stop a run, but not a step that was already made.
+- **`approvals: 'ask'`** (`deepdive mcp --ask`) is the old way.
+- What this gives up: text on a web page that misleads the model now meets a 3 s pause where it used to meet a question.
+
 ## 15. Deepdive as an MCP server for Claude (22 Dec 2026)
 
 Asked for by the owner. `deepdive mcp` (`deepdive/src/mcp.js`, `caller-session.js`, `dialog.js`) lets Claude drive the
 same live loop: Claude is the session's model, looks at each picture and gives the next step. It needs no API key.
 
 - It is **one picture per step**, not a live stream, so it sits beside §14's live-only mode and does not replace it.
-- The loop's checks all stay: stale pictures, the gate, per-app access, takeover, Terminal in its own window. Approvals
-  are macOS dialogs that the tools cannot answer. Stdin/stdout only, no port, nothing written to disk.
-- No second model reviews unclear steps, so text ending in Return asks in a web page outside address and search fields.
-- With an app named, only its window is captured; without one, the whole screen (without the host app's windows).
+- The loop's checks all stay: stale pictures, the gate, takeover, Terminal in its own window. The prompt is the permission
+  and the whole screen is captured (§14.6); a question that remains is a macOS dialog that the tools cannot answer.
+  Stdin/stdout only, no port, nothing written to disk.
 - `deepdive_steps` runs up to 20 steps in one call, each with its own checks. Between planned clicks no picture is taken
   and the app is not read again; instead each click first checks that the control under its point is still the one noted
   before the first click, and stops if not.

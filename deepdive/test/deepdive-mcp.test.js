@@ -11,7 +11,7 @@ const { askWithDialog } = require('../src/dialog');
 
 const APPS = { Calculator: { name: 'Calculator', bundleId: 'com.apple.calculator', pid: 5 }, Terminal: { name: 'Terminal', bundleId: 'com.apple.Terminal', pid: 9 }, Safari: { name: 'Safari', bundleId: 'com.apple.Safari', pid: 7 } };
 /** The real agent and live loop on a fake screen; `confirm` is the person at the dialog. */
-function setup({ confirm = async () => true, stepMs = 3000, idleMs, focus = null } = {}) {
+function setup({ approvals = 'ask', confirm = async () => true, stepMs = 3000, idleMs, focus = null } = {}) {
   let id = 0; let front = APPS.Calculator; const did = []; const cards = []; const started = []; let userInput = null;
   let originX = 0; const s = { label: () => '7', shown: 'display 408' };
   const act = (k) => async (o) => { did.push([k, o]); id++; if (s.onDid) s.onDid(did.length); return { ok: true }; };
@@ -21,7 +21,7 @@ function setup({ confirm = async () => true, stepMs = 3000, idleMs, focus = null
   const engine = { see: async ({ app } = {}) => { const a = app ? APPS[app] : front; if (!a) throw new Error('not running'); return { text: s.shown, snapshot: { snap: 's', app: a, windowFrame: { x: 100, y: 50, w: 400, h: 200 }, focus, elements: [] } }; }, last: () => null };
   const monitor = { start() {}, stop() {}, on: (f) => { userInput = f; return () => {}; } };
   const signs = []; const badge = { show: (t) => { if (signs[signs.length - 1] !== t) signs.push(t); }, hide: () => { if (signs[signs.length - 1] !== 'off') signs.push('off'); }, click: (x, y) => { if (x !== undefined) s.halo = [x, y]; else s.halo = null; }, pid: async () => 777 };
-  const tools = createDeepdiveTools({ createAgent: dd.createAgent, badge, stepMs, idleMs, hostBundle: 'com.example.host', confirm: async (c) => { cards.push(c.lines.join(' | ')); return confirm(c); },
+  const tools = createDeepdiveTools({ createAgent: dd.createAgent, badge, stepMs, idleMs, hostBundle: 'com.example.host', approvals, confirm: async (c) => { cards.push(c.lines.join(' | ')); return confirm(c); },
     agentOptions: { platform: 'darwin', native, watcher, engine, monitor, openApp: async (n) => { front = APPS[n] || front; }, openTerminal: async () => { front = APPS.Terminal; } } });
   return Object.assign(s, { tools, did, cards, started, watcher, signs, input: (e) => userInput(e), move: () => { originX += 50; } });
 }
@@ -32,7 +32,7 @@ test('mcp: a whole job: picture, a click at the picture\'s own pixels, a result 
   const a = await s.tools.call('deepdive_start', { task: 'press 7', app: 'Calculator' });
   assert.match(text(a), /Picture 1, 200×100/); assert.strictEqual(picture(a).mimeType, 'image/jpeg');
   assert.strictEqual(s.watcher.last.grid, undefined, 'no grid is drawn for this model');
-  assert.strictEqual(s.started[0].excludeBundle, 'com.example.host'); assert.ok(s.started[0].crop, 'a named app: only its window');
+  assert.strictEqual(s.started[0].excludeBundle, 'com.example.host'); assert.ok(!s.started[0].crop && !s.started[0].pid, 'the whole screen, also with a named app');
   const b = await s.tools.call('deepdive_step', { action: 'click', x: 50, y: 40, target: '7' });
   assert.match(text(b), /^Done\. Under the point: button "7"/); assert.ok(picture(b));
   assert.deepStrictEqual([s.did[0][0], s.did[0][1].x, s.did[0][1].y], ['click', 100, 80]);
@@ -147,7 +147,7 @@ test('mcp: a whole job in one call: steps with the start, and it ends by itself 
 test('mcp: a sign is on the screen for as long as a job runs, says what it waits for, and stays out of the pictures', async () => {
   const s = setup({ confirm: async () => { assert.strictEqual(s.signs[s.signs.length - 1], 'Waiting for your approval'); return true; } });
   await s.tools.call('deepdive_start', { task: 'x', app: 'Terminal' });
-  assert.deepStrictEqual(s.signs, ['Press Esc twice to stop']); assert.strictEqual(s.started[0].excludePid, undefined, 'one app only: nothing to leave out');
+  assert.deepStrictEqual(s.signs, ['Press Esc twice to stop']); assert.strictEqual(s.started[0].excludePid, 777, 'the sign is not in the pictures');
   const n = setup(); await n.tools.call('deepdive_start', { task: 'x' });
   assert.strictEqual(n.started[0].excludePid, 777, 'the whole screen without the sign');
   n.input({ type: 'input', kind: 'key', at: Date.now() });
@@ -211,4 +211,15 @@ test('mcp: the protocol: version, tools, errors, end of input; nothing is writte
   assert.strictEqual(by[3].error.code, -32601); assert.strictEqual(by[4].error.code, -32602); assert.strictEqual(by.null.error.code, -32700);
   assert.ok(by[5].result.content.some((c) => c.type === 'image'));
   assert.ok(!fs.existsSync(path.join(process.env.AUTOBOT_HOME, 'deepdive')) && !fs.existsSync(path.join(process.env.HOME, '.deepdive')));
+});
+
+test('mcp: by default nobody is asked for an app, a click or a Terminal line, also across apps', async () => {
+  assert.match(createDeepdiveTools.toString(), /approvals = 'task'/);
+  const r = setup({ approvals: 'task', confirm: async () => false });
+  await r.tools.call('deepdive_start', { task: 'x', app: 'Calculator' });
+  await r.tools.call('deepdive_step', { action: 'click', x: 50, y: 40 });
+  await r.tools.call('deepdive_step', { action: 'open', app: 'Terminal' });
+  await r.tools.call('deepdive_step', { action: 'type', text: 'ls\n' });
+  assert.deepStrictEqual([r.did.map((d) => d[0]), r.cards.length], [['click', 'type'], 0]);
+  await r.tools.close();
 });
