@@ -315,8 +315,11 @@ export function SettingsModalBody({
       const res = await window.autobot.extBridgeInstallBrowser(browserId ? { browserId } : {});
       if (res && res.ok) {
         const targets = (res.registeredTargets || []).map((t) => t.name).join(', ');
+        const byHand = (res.manualTargets || []).map((t) => t.name).join(' and ');
         setExtActionMsg(
-          targets
+          byHand
+            ? `${targets ? `✅ Added Akron Browser Bot to: ${targets}. ` : ''}${byHand} only take extensions from their own store or by hand: open the Extensions page of the browser, turn on Developer mode, click "Load unpacked" and pick this folder (it is open now): ${res.extensionDir}`
+            : targets
             ? `✅ Added Akron Browser Bot (${res.extensionId}) to: ${targets}. Folder synced at ${res.extensionDir}`
             : `✅ Synced standalone CRX3 & unpacked folder at ${res.extensionDir} (${res.extensionId}). Click "Launch Browser with Extension Pre-Loaded" or load unpacked in chrome://extensions.`
         );

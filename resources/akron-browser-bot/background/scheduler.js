@@ -6,10 +6,25 @@ import { getSchedules, saveSchedules, getSettings } from "./storage.js";
 import { runTask } from "./run-task.js";
 import { assertBrandIntact } from "./brand-guard.js";
 import { playChime } from "./offscreen-host.js";
-import { nextRun } from "../shared/schedules.js";
+import { nextRun, onceAt } from "../shared/schedules.js";
 
 const ALARM_PREFIX = "autobot_sched_";
 const MIN_PERIOD_MIN = 1;
+// A one-time task that came due while the browser was closed still runs when it opens within this time; later it is
+// reported as missed, so nothing surprising happens days afterwards.
+const LATE_MS = 12 * 60 * 60 * 1000;
+// An alarm that fires starts this worker and is gone from the list by then: wait before calling its task missed.
+const SETTLE_MS = 5000;
+const running = new Set(); // ids that run right now
+const MISSED = { enabled: false, lastStatus: "missed", lastResult: "Not run: the browser was closed at that time, or the time had already passed." };
+
+async function noteMissed(list) {
+  for (const [id, due] of list) {
+    const s = (await getSchedules()).find((item) => item.id === id);
+    if (!s || !s.enabled || running.has(id) || onceAt(s) !== due || (s.lastRunAt || 0) >= due) continue;
+    await recordRun(id, MISSED);
+  }
+}
 
 // Runs on every service-worker start. Re-creating an alarm restarts its
 // countdown, so an alarm that already matches its schedule is left alone;
@@ -21,6 +36,7 @@ export async function syncAlarms() {
   );
   const schedules = await getSchedules();
   const wanted = new Set();
+  const missed = [];
 
   for (const s of schedules) {
     if (!s.enabled) continue;
@@ -29,7 +45,14 @@ export async function syncAlarms() {
     const repeat = s.repeatType || "interval";
     if (repeat !== "interval") {
       const when = nextRun(s, Date.now());
-      if (!when) continue;
+      if (!when) {
+        // Its alarm may be waiting to fire (the browser was closed at that moment): it used to be cleared here and the
+        // task never ran, without a word.
+        const due = onceAt(s);
+        if (current) wanted.add(name);
+        else if (due !== null && !running.has(s.id) && (s.lastRunAt || 0) < due) missed.push([s.id, due]);
+        continue;
+      }
       wanted.add(name);
       if (!current || current.periodInMinutes || current.scheduledTime !== when) {
         chrome.alarms.create(name, { when });
@@ -46,6 +69,7 @@ export async function syncAlarms() {
   for (const name of armed.keys()) {
     if (!wanted.has(name)) await chrome.alarms.clear(name);
   }
+  if (missed.length) setTimeout(() => noteMissed(missed), SETTLE_MS);
   return schedules;
 }
 
@@ -64,6 +88,15 @@ export async function runScheduledTask(id, { manual = false } = {}) {
   const s = (await getSchedules()).find((item) => item.id === id);
   if (!s || (!s.enabled && !manual)) return null;
 
+  const due = manual ? null : onceAt(s);
+  if (due !== null && Date.now() - due > LATE_MS) return recordRun(id, MISSED);
+  if (running.has(id)) return null; // one run of a task at a time
+  running.add(id);
+  try { return await runNow(s); } finally { running.delete(id); }
+}
+
+async function runNow(s) {
+  const id = s.id;
   let tabId = null;
   let createdTab = false;
   let result = null;

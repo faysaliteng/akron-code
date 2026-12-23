@@ -2,9 +2,18 @@
 
 All notable changes to **Akron Code** are documented here.
 
+## [1.8.55] - 2026-12-23
+
+The first public build of the changes listed under 1.8.52 to 1.8.54, with fixes found by installing the finished app on Windows.
+
+- Windows: Edge no longer opens with "Extensions that are not supported are turned off" after Akron Code is installed. Chrome and Edge accept extensions from their own stores only, so the app no longer registers the Browser Bot there and takes its old entries back. If you loaded the extension by hand, it stays.
+- Settings → Browser Extension says how to add the Browser Bot to Chrome and Edge by hand, and opens its folder.
+- Akron Browser Bot 1.6.21: a one-time task that came due while the browser was closed runs if the browser opens within 12 hours. After that it is shown as missed. Before, it vanished without a word.
+- Removing a permission rule that comes from another settings file says which file it is in. Before, it said "removed" and the rule stayed.
+
 ## [1.8.54] - 2026-12-23
 
-The first public build of the 1.8.52 changes below, with fixes found while trying the installed app.
+Fixes found while trying the installed app.
 
 - Deepdive is now also on for people who update: a settings file from an older version did not name it, and that counted as off. If your settings already say off, it stays off; the switch is in Settings → Permissions & Privacy.
 - `/deepdive` opens Settings right at the Deepdive card, and the settings search finds it.

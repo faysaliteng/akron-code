@@ -721,6 +721,32 @@ const WIN_REG_BASES = [
   { id: 'edge', name: 'Microsoft Edge', regBase: 'HKCU\\Software\\Microsoft\\Edge\\Extensions' },
 ];
 
+/**
+ * On Windows and macOS, Chrome and Edge take extensions from their own stores only. A local .crx named in the registry
+ * or in "External Extensions" is not installed; Edge instead greets the user with "Extensions that are not supported
+ * are turned off … may have been added without your knowledge" (seen on Windows Server 2022 and 2025, 23 Dec 2026).
+ * There the user loads the folder by hand (Developer mode › Load unpacked), and nothing is registered. Linux allows it.
+ */
+const STORE_ONLY = new Set(['chrome', 'edge']);
+const takesLocalCrx = (platform, browserId) => !((platform === 'win32' || platform === 'darwin') && STORE_ONLY.has(browserId));
+
+/** Take back an entry an earlier version of the app wrote there; anything that does not name our own package stays. */
+function removeOwnEntry({ platform, target, extensionId, fsMod, execSyncImpl }) {
+  try {
+    if (platform === 'win32') {
+      const key = `${target.regBase}\\${extensionId}`;
+      const now = String(execSyncImpl(`reg.exe query "${key}" /v path`, { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] }) || '');
+      if (!/akron-browser-bot\.crx/i.test(now)) return false;
+      execSyncImpl(`reg.exe delete "${key}" /f`, { stdio: 'ignore', timeout: 5000 });
+      return true;
+    }
+    const file = path.join(target.dir, `${extensionId}.json`);
+    if (!/akron-browser-bot\.crx$/i.test(String(JSON.parse(fsMod.readFileSync(file, 'utf8')).external_crx || ''))) return false;
+    fsMod.rmSync(file, { force: true });
+    return true;
+  } catch (_) { return false; } // nothing there
+}
+
 function installExternalExtension(opts = {}) {
   const platform = opts.platform || process.platform;
   const homeDir = opts.homeDir || os.homedir();
@@ -738,9 +764,15 @@ function installExternalExtension(opts = {}) {
   }, null, 2) + '\n';
 
   const registeredTargets = [];
+  const manualTargets = []; // installed browsers that only take the folder by hand
   if (platform === 'darwin' || platform === 'linux') {
     const candidates = externalExtensionDirsFor(platform, homeDir, opts.browserId || '');
     for (const target of candidates) {
+      if (!takesLocalCrx(platform, target.id)) {
+        removeOwnEntry({ platform, target, extensionId: sync.extensionId, fsMod, execSyncImpl });
+        if (installedIds.has(target.id)) manualTargets.push({ id: target.id, name: target.name });
+        continue;
+      }
       // Register for installed browsers OR when explicitly requested (or testing all targets)
       const parentExists = fsMod.existsSync(path.dirname(target.dir));
       if (!opts.browserId && !opts.allTargets && !installedIds.has(target.id) && !parentExists) continue;
@@ -754,6 +786,11 @@ function installExternalExtension(opts = {}) {
   } else if (platform === 'win32') {
     for (const target of WIN_REG_BASES) {
       if (opts.browserId && opts.browserId !== target.id) continue;
+      if (!takesLocalCrx(platform, target.id)) {
+        removeOwnEntry({ platform, target, extensionId: sync.extensionId, fsMod, execSyncImpl });
+        if (installedIds.has(target.id)) manualTargets.push({ id: target.id, name: target.name });
+        continue;
+      }
       const regKey = `${target.regBase}\\${sync.extensionId}`;
       try {
         execSyncImpl(`reg.exe add "${regKey}" /v path /t REG_SZ /d "${sync.crxPath}" /f`, { stdio: 'ignore' });
@@ -770,6 +807,7 @@ function installExternalExtension(opts = {}) {
     extensionDir: sync.extensionDir,
     crxPath: sync.crxPath,
     registeredTargets,
+    manualTargets,
     defaultBrowser: browsers.defaultBrowser,
     preferredChromiumBrowser: browsers.preferredChromiumBrowser,
     installedBrowsers: browsers.installedBrowsers,

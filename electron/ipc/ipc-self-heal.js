@@ -48,8 +48,8 @@ module.exports = function registerSelfHealIpc(ctx) {
         return {
           ok: res.ok !== false,
           detail: res.launched
-            ? 'Re-registered the extension and reopened ' + (res.browser || 'your browser') + ' with it. Give it a few seconds to connect.'
-            : (res.error || 'Re-registered the extension. Open your browser so it can connect; the extension folder was opened in case you load it by hand.'),
+            ? 'Updated the extension folder and reopened ' + ((res.browser && res.browser.name) || 'your browser') + ' with it. Give it a few seconds to connect.'
+            : (res.error || 'Updated the extension folder and opened it. Open your browser so the extension can connect; if it is not there, load this folder on the browser\'s Extensions page (Developer mode, Load unpacked).'),
         };
       },
       mcpServers: () => [...mcp.servers.entries()].map(([id, e]) => ({ id, name: (e && e.name) || id, exited: !!(e && e.exited) })),

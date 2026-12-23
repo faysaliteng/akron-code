@@ -1581,7 +1581,10 @@ ipcMain.handle('autobot:extBridgeOpenFolder', () => {
 ipcMain.handle('autobot:extBridgeInstallBrowser', (_e, opts) => {
   try {
     const installer = require('../browser-ext-installer');
-    return installer.installExternalExtension(opts || {});
+    const res = installer.installExternalExtension(opts || {});
+    // Chrome and Edge take the folder by hand only: show it, the page says what to do with it.
+    if (res && res.ok && res.manualTargets && res.manualTargets.length && res.extensionDir) { try { shell.openPath(res.extensionDir); } catch (_) {} }
+    return res;
   } catch (e) { return { ok: false, error: oneLine(e) }; }
 });
 ipcMain.handle('autobot:extBridgeLaunchBrowser', (_e, opts) => {
