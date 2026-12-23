@@ -50,4 +50,25 @@ function createBadge({ binPath = null, spawnFn = spawn, readyMs = 1500, platform
     pid: async () => (ready && !win ? ready : 0), // on Windows the sign keeps itself out of every picture
   };
 }
-module.exports = { createBadge };
+
+/** The sign and the pointer as an agent's `hud` and `emit`: up for the whole job, saying what it waits for, "done" only when it is. */
+const NOTE = 'Press Esc twice to stop';
+function createSign(badge, onEvent = () => {}) {
+  let endedWell = false;
+  const working = () => { badge.show(NOTE); if (badge.pointer) badge.pointer(); };
+  return {
+    hud: {
+      label: (t) => { badge.show(/approval/i.test(t) ? 'Waiting for your approval' : /^About to /.test(t) ? t.slice(0, 60) : NOTE); if (badge.pointer) badge.pointer(); },
+      cursor: (c) => (c.ripple === false && badge.move ? badge.move(c.x, c.y, c.ms) : badge.click(c.x, c.y)),
+      pulse: () => { if (badge.pulse) badge.pulse(); },
+      clear: () => (endedWell && badge.done ? badge.done() : badge.hide()),
+      pid: () => badge.pid(),
+    },
+    emit: (e) => {
+      if (e.kind === 'ended') endedWell = e.status === 'done';
+      else if (e.kind === 'paused') { badge.show('Paused while you use the mouse or keyboard'); if (badge.dim) badge.dim(); else badge.click(); } else if (e.kind === 'resumed') working();
+      onEvent(e);
+    },
+  };
+}
+module.exports = { createBadge, createSign, NOTE };

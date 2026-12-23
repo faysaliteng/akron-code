@@ -160,14 +160,26 @@ test('mcp: a sign is on the screen for as long as a job runs, says what it waits
 test('badge: one process per job, its lines as JSON, gone with hide; none on the real screen in tests', async () => {
   const { createBadge } = require('../src/badge'); const made = [];
   const spawnFn = (bin, args) => { const c = new EventEmitter(); c.stdin = new PassThrough(); c.stdout = new PassThrough(); c.kill = () => { c.killed = true; c.emit('exit', 0); }; made.push({ bin, args, c }); return c; };
+  const sent = () => { let t = ''; for (let x; (x = made[0].c.stdin.read()) !== null;) t += x; return t; }; // newer Node versions hand over one line at a time
   const b = createBadge({ binPath: '/x/helper', spawnFn, platform: 'darwin' });
   b.show('one'); b.show('one'); b.show('two "x"');
   made[0].c.stdout.write('{"evt":"ready","pid":42}\n');
   assert.strictEqual(await b.pid(), 42); assert.strictEqual(made.length, 1); assert.deepStrictEqual(made[0].args, ['--badge']);
-  assert.strictEqual(String(made[0].c.stdin.read()), '{"text":"one"}\n{"text":"two \\"x\\""}\n');
-  b.click(5, 6); b.click(); assert.strictEqual(String(made[0].c.stdin.read()), '{"click":[5,6]}\n{"cursor":false}\n');
+  assert.strictEqual(sent(), '{"text":"one"}\n{"text":"two \\"x\\""}\n');
+  b.click(5, 6); b.click(); assert.strictEqual(sent(), '{"click":[5,6]}\n{"cursor":false}\n');
   b.hide(); assert.ok(made[0].c.killed); assert.strictEqual(await b.pid(), 0);
   const real = createBadge(); real.show('x'); assert.strictEqual(await real.pid(), 0);
+});
+
+test('mcp: keys, text and waits of a group need no picture in between; a click after them gets one', async () => {
+  const s = setup(); await s.tools.call('deepdive_start', { task: 'x', app: 'Calculator' });
+  let f = s.frames;
+  assert.match(text(await s.tools.call('deepdive_steps', { steps: [{ action: 'key', combo: 'cmd+a' }, { action: 'wait', ms: 60 }, { action: 'type', text: 'abc' }, { action: 'key', combo: 'tab' }] })), /^4 steps done/);
+  assert.strictEqual(s.frames - f, 1, 'only the last picture');
+  f = s.frames;
+  assert.match(text(await s.tools.call('deepdive_steps', { steps: [{ action: 'type', text: 'abc' }, { action: 'click', x: 10, y: 40, target: 'key' }] })), /^2 steps done/);
+  assert.strictEqual(s.frames - f, 2);
+  await s.tools.close();
 });
 
 test('mcp: stop ends the job, and one nobody goes on with ends by itself', async () => {

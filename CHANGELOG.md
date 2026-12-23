@@ -2,9 +2,18 @@
 
 All notable changes to **Akron Code** are documented here.
 
-## [1.8.58] - 2026-12-23
+## [1.8.59] - 2026-12-23
 
-The first public build of the changes listed under 1.8.52 to 1.8.57.
+The first public build of the changes listed under 1.8.52 to 1.8.58. New here, found by whole jobs on Windows machines:
+
+- Deepdive finds a button or field by the name the model gave, also when the model placed its click roughly.
+- Deepdive no longer takes the model's word for "done": a file the task names has to exist, the words have to stand on the screen, an open "Save as" window is not the end, and a value the model made up is caught.
+- Deepdive stops a model that only looks and never acts, and turns line breaks a model wrote out as `\n` into real ones.
+- Deepdive draws faster: several drags run in one go, and Paint renaming its canvas no longer stops a drawing.
+- Deepdive works faster in large apps: typing and shortcuts in one group run without a new picture in between, and apps that are slow to list their controls (LibreOffice on Windows) are read in short.
+- The macOS helper also builds with older Swift versions.
+
+## [1.8.58] - 2026-12-23
 
 - Linux: on Ubuntu 26.04, two starts of the same background server at the same moment could give two servers. Now it is one.
 

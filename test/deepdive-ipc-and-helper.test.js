@@ -169,7 +169,7 @@ test('IPC: run / stop / grants / voice / audit ops drive the loop with injected 
     audit: (e) => ledger.push({ seq: ledger.length + 1, ts: new Date().toISOString(), event: e }),
     listAudit: () => ledger.slice(),
     model: {}, judge: null, monitor: null, watcher: fakeWatcher(), openApp: null,
-    live: fakeLive([['click', { x: 12, y: 12 }], ['done', { text: 'cleared' }], ['done', { text: 'cleared' }]]),
+    live: fakeLive([['click', { x: 12, y: 12 }], ['done', { text: 'cleared' }], ['done', { text: 'cleared' }], /* not on the screen: asked once more */ ['done', { text: 'cleared' }]]),
   });
   const call = (op, p) => handlers.get('autobot:deepdive')({}, op, p);
   const started = await call('run', { task: 'clear the list', mode: 'background' });

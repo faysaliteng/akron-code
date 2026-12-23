@@ -980,8 +980,9 @@ func gridPicture(_ rep: NSBitmapImageRep, width: Int, height: Int, grid: Double,
             let label = NSAttributedString(string: k1000 ? "\(Int((x / W * 1000).rounded())),\(Int((y / H * 1000).rounded()))" : "\(Int(x)),\(Int(y))", attributes: attrs)
             let box = label.size()
             NSColor.black.withAlphaComponent(0.6).setFill()
-            CGRect(x: x + 1, y: H - y - box.height - 1, width: box.width + 4, height: box.height).fill(using: .sourceOver)
-            label.draw(at: CGPoint(x: x + 3, y: H - y - box.height - 1))
+            let top: CGFloat = H - y; let low: CGFloat = top - box.height - 1 // in two steps: an older Swift finds the sum ambiguous
+            CGRect(x: x + 1, y: low, width: box.width + 4, height: box.height).fill(using: .sourceOver)
+            label.draw(at: CGPoint(x: x + 3, y: low))
         } }
     }
     g.flushGraphics()

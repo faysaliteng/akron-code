@@ -1,7 +1,7 @@
 {
   "name": "akron-deepdive",
-  "version": "0.4.0",
-  "description": "A model-agnostic computer-use agent for desktop apps and web pages: accessibility-tree grounding, a live screen mode, a code-level safety gate, takeover, full-duplex voice. Any API key works.",
+  "version": "0.6.0",
+  "description": "A computer-use agent for macOS and Windows that works in apps and browsers from pictures of the screen: an MCP server for Claude, or on its own with an OpenAI Realtime or Gemini Live key.",
   "license": "SEE LICENSE IN ../LICENSE",
   "main": "index.js",
   "bin": { "deepdive": "bin/deepdive.js" },

@@ -13,8 +13,11 @@ const path = require('path');
 const installer = require('../electron/browser-ext-installer');
 const localRt = require('../electron/local-runtime');
 
+const homes = [];
+test.after(() => { for (const h of homes) fs.rmSync(h, { recursive: true, force: true }); }); // 50 MB each: the sync copies the whole extension
 function legacyHome() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'akron-protected-'));
+  homes.push(home);
   const legacy = path.join(home, 'Documents', 'AkronBrowserBot');
   fs.mkdirSync(legacy, { recursive: true });
   const manifest = JSON.stringify({ manifest_version: 3, name: '__MSG_appName__', version: '1.0.0', default_locale: 'en', background: { service_worker: 'background/service-worker.js', type: 'module' } });
