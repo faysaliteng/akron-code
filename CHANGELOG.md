@@ -2,9 +2,13 @@
 
 All notable changes to **Akron Code** are documented here.
 
-## [1.8.57] - 2026-12-23
+## [1.8.58] - 2026-12-23
 
-The first public build of the changes listed under 1.8.52 to 1.8.56.
+The first public build of the changes listed under 1.8.52 to 1.8.57.
+
+- Linux: on Ubuntu 26.04, two starts of the same background server at the same moment could give two servers. Now it is one.
+
+## [1.8.57] - 2026-12-23
 
 - Settings → Browser Extension: newer macOS versions let no app write into a browser's folder. The page now names the browser and says how to add the Browser Bot by hand. Before, it left the browser out and named others that are not installed.
 - Deepdive: when it cannot start, the message is shown as a warning. Before, it had a green tick.

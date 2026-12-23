@@ -98,8 +98,10 @@ case "$cmd" in
     [ $# -gt 0 ] || usage
     pidf="$PDIR/$name.pid"; logf="$PDIR/$name.log"; lock="$PDIR/$name.lock"
     # One starter at a time: check + start under an exclusive lock (a lock older than a minute is a crash's).
+    # Perl's mkdir is the system call itself. The mkdir command is no lock everywhere: Ubuntu 26.04's looks first, then
+    # makes the folder, and calls it a success when another process was faster (23 Dec: two servers of one name).
     i=0
-    while ! mkdir "$lock" 2>/dev/null; do
+    while ! perl -e 'exit(mkdir($ARGV[0]) ? 0 : 1)' "$lock" 2>/dev/null; do
       if [ -n "$(find "$lock" -maxdepth 0 -mmin +1 2>/dev/null)" ]; then rmdir "$lock" 2>/dev/null; continue; fi
       i=$((i+1)); [ $i -gt 40 ] && { echo "already starting: $name (another akron-bg start holds the lock)"; exit 0; }
       sleep 0.2
