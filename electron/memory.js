@@ -32,7 +32,7 @@ These standing instructions apply across your Akron Code sessions unless overrid
 ## 2. Built-In Akron Code Capabilities
 - **Parallel Orchestration:** Use \`Swarm\` or \`Task\`/\`Agent\` when work splits cleanly across independent modules, files, or research angles.
 - **Live Browser Control (\`:8766\` Bridge):** Use \`ext_browser\` (\`list_tabs\`, \`open_tab\`, \`close_tab\`, \`navigate\`, \`read_page\`, \`click\`, \`type\`, \`execute_javascript\`, \`screenshot\`) to automate the user's connected Chrome, Brave, or Edge tabs.
-- **Deepdive (computer use):** \`mcp__computer__deepdive\` \`{ task, app }\` does a whole job on the user's screen with the real mouse and keyboard, in any app. It is the only computer use. The user stops it with \`Esc\` or Stop; do not start it again then.
+- **Deepdive (computer use):** \`mcp__computer__deepdive\` \`{ task, app }\` does a whole job on the user's screen with a pointer of its own, in any app. It is the only computer use. The user stops it with \`Esc\` or Stop; do not start it again then.
 - **Diagnostics & Reverse Engineering:** Use \`ShadowCheck\`, \`REPL\`, and \`rea\` when verifying scripts, binaries, or packaged Electron bundles.
 
 ## 3. Workspace & Security Hygiene

@@ -173,7 +173,7 @@ export function DeepdivePanel({ settings = null, setNotice = null }) {
         {helperOk === false && <span className="muted">The native helper is not available.</span>}
       </div>
       {status && status.enabled && !canLive && <p data-testid="deepdive-needs-key" style={{ margin: '6px 0' }}>Deepdive needs a live-video model. Add an OpenAI or Gemini key to use it.</p>}
-      <p className="muted" style={{ margin: '6px 0' }}>While a task runs, Deepdive sees your whole screen, sends its pictures to the realtime model and works with the real mouse and keyboard in any app or browser. Your task is the permission: it does not ask at each step, waits 3 seconds before it sends, deletes or signs in, and asks before a payment you did not ask for. Moving the mouse or typing pauses it; Escape twice stops it.</p>
+      <p className="muted" style={{ margin: '6px 0' }}>While a task runs, Deepdive sees your whole screen, sends its pictures to the realtime model and works with a pointer of its own in any app or browser. Your task is the permission: it does not ask at each step, waits 3 seconds before it sends, deletes or signs in, and asks before a payment you did not ask for. On a Mac you can go on working in other apps; clicking or typing in the app it works in pauses it. On Windows any click or key of yours pauses it. Escape twice stops it.</p>
       <textarea
         ref={taskRef}
         data-testid="deepdive-task"
@@ -189,8 +189,8 @@ export function DeepdivePanel({ settings = null, setNotice = null }) {
         <label style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: '1 1 180px', minWidth: 0 }}>App (optional)<input value={app} onChange={(e) => setApp(e.target.value)} placeholder="Notes" disabled={running} style={{ width: '100%', margin: 0, boxSizing: 'border-box' }} /></label>
         <label style={{ display: 'flex', flexDirection: 'column', gap: 4, flex: '1 1 180px', minWidth: 0 }}>Mode
           <select value={mode} onChange={(e) => setMode(e.target.value)} disabled={running} style={{ width: '100%', margin: 0 }}>
-            <option value="drive">Drive: moves the pointer</option>
-            <option value="background">Background: pointer stays yours</option>
+            <option value="drive">Drive: clicks and types</option>
+            <option value="background">Background: only the app's own controls</option>
           </select>
         </label>
         {status && status.live && status.live.has && status.live.has.openai && status.live.has.gemini && (
@@ -246,6 +246,7 @@ export function DeepdivePanel({ settings = null, setNotice = null }) {
               {e.kind === 'live' && e.ok && e.streaming === false && <span>live stream closed</span>}
               {e.kind === 'confirm' && <span><span>asked you:</span> <span data-no-i18n>{e.command}</span> — <span>{e.reason}</span></span>}
               {e.kind === 'paused' && <span><span>paused:</span> <span>{e.reason}</span></span>}
+              {e.kind === 'your_turn' && <span><span>your turn:</span> <span data-no-i18n>{e.what}</span></span>}
               {e.kind === 'resumed' && <span><span>resumed after</span> <span data-no-i18n>{e.afterMs}</span> ms</span>}
               {e.kind === 'say' && <span><span>says:</span> <span data-no-i18n>{e.text}</span></span>}
               {e.kind === 'heard' && <span><span>you said:</span> <span data-no-i18n>{e.text}</span>{e.action ? <> → <span>{e.action === 'stop' ? 'stopping' : e.action === 'hold' ? 'holding' : 'noted for the next step'}</span></> : null}</span>}

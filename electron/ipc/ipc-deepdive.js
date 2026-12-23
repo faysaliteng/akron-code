@@ -124,12 +124,13 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
   }
   function theOpenApp() {
     if (openApp === null) return null;
-    const nat = platform === 'win32' ? theNative() : null; // Windows: the helper looks the name up in the Start menu
-    const inner = typeof openApp === 'function' ? openApp : nat && nat.open ? (name) => nat.open(name) : (computer && typeof computer.openApp === 'function' ? (name) => computer.openApp(name) : null);
+    // The engine's own way: on Windows the helper looks the name up in the Start menu, on a Mac the app opens behind the person's window.
+    const inner = typeof openApp === 'function' ? openApp : deepdive.defaultOpenApp(platform, theNative());
     if (!inner) return null;
     // Only an app name or bundle id ever reaches /usr/bin/open (never a path, file URL or scheme).
     return async (name) => {
       if (!gate.isSafeAppTarget(name)) throw Object.assign(new Error('Deepdive opens apps by name only.'), { code: 'bad_target' });
+      if (typeof openApp !== 'function' && process.env.NODE_TEST_CONTEXT && process.env.AKRON_TEST_REAL_INPUT !== '1') throw new Error('Real apps are not opened under tests.');
       return inner(String(name).trim());
     };
   }
@@ -174,11 +175,12 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
       monitor: monitorDep !== undefined ? monitorDep : (nat && nat.monitorBin ? deepdive.createMonitor({ binPath: nat.monitorBin(), ...(nat.monitorSpawn ? { spawnFn: nat.monitorSpawn } : {}) }) : null),
       watcher: watcherDep, judge: judgeDep, realtime,
       web: webDep !== undefined ? webDep : deepdive.createWebSurface({ browser: (() => { try { return require('../browser'); } catch (_) { return null; } })() }),
-      openApp: theOpenApp(), excludeBundle: 'com.akronbot.app', ownPid: process.pid,
+      openApp: theOpenApp(), excludeBundle: 'com.akronbot.app', ownPid: process.pid, ownName: 'Akron',
       speak: (t) => { if (speakReplies) voice.speak(t).catch(() => {}); },
       confirm: (o) => theConfirm({ ...o, title: 'Deepdive asks' }),
       requestGrant: ({ app, tier, signal }) => theConfirm({ title: 'Deepdive', signal, lines: grantLines(app, tier) }),
       hud: hudHooks,
+      handoverMs: 180000, // a password, a code, "I'm not a robot": the person does it, then the run goes on by itself
       audit: theAudit, emit: sign.emit,
     });
     return agent;
@@ -275,7 +277,7 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
       createAgent: (o) => {
         const nat = theNative();
         const a = (createStepAgent || deepdive.createAgent)({
-          ...o, platform, native: nat, enabled: flagOn, openApp: theOpenApp(), excludeBundle: 'com.akronbot.app', ownPid: process.pid, hud: hudHooks, audit: theAudit, emit: sign.emit,
+          ...o, platform, native: nat, enabled: flagOn, openApp: theOpenApp(), excludeBundle: 'com.akronbot.app', ownPid: process.pid, ownName: 'Akron', hud: hudHooks, audit: theAudit, emit: sign.emit,
           ...(monitorDep !== undefined ? { monitor: monitorDep } : {}), ...(watcherDep !== undefined ? { watcher: watcherDep } : {}),
         });
         return { ...a, run: (r) => {

@@ -20,7 +20,7 @@ let service = null;
 const DEFS = [
   {
     name: NAME,
-    description: '[computer] Turn on Deepdive, Akron\'s computer use, for one job on the user\'s screen: it sees the whole screen and uses the real mouse and keyboard in any app and any browser, switching between them as needed. It is the only way to use the screen, so call it yourself whenever a request needs a desktop app or something only the screen shows; for files, code, commands and web pages your other tools are quicker. Give the complete task with every value it needs, the app to start in, and what the screen shows when it is finished. It works alone until the job has ended (9 minutes at most) and answers with how it ended; check the result before you say that it is done. Never put passwords, codes or card numbers in the task.',
+    description: '[computer] Turn on Deepdive, Akron\'s computer use, for one job on the user\'s screen: it sees the whole screen and works with a pointer of its own in any app and any browser, switching between them as needed. It is the only way to use the screen, so call it yourself whenever a request needs a desktop app or something only the screen shows; for files, code, commands and web pages your other tools are quicker. Give the complete task with every value it needs, the app to start in, and what the screen shows when it is finished. It works alone until the job has ended (9 minutes at most) and answers with how it ended; check the result before you say that it is done. Never put passwords, codes or card numbers in the task.',
     parameters: {
       type: 'object',
       properties: {

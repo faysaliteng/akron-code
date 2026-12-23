@@ -40,7 +40,7 @@ test('mcp: a whole job: picture, a click at the picture\'s own pixels, a result 
   assert.strictEqual(s.cards.length, 1); assert.match(s.cards[0], /Calculator/);
   const no = await s.tools.call('deepdive_finish', { result: 'it says 512' });
   assert.strictEqual(no.isError, true); assert.match(text(no), /"512" is nowhere/); assert.ok(picture(no));
-  assert.match(text(await s.tools.call('deepdive_finish', { result: '408' })), /^Job ended \(done\): 408/);
+  assert.match(text(await s.tools.call('deepdive_finish', { result: '408, in 13 pt' })), /^Job ended \(done\): 408, in 13 pt(?! \(not confirmed)/, 'the size of a font is a setting, nobody writes it on the screen');
   assert.match(text(await s.tools.call('deepdive_step', { action: 'look' })), /No job is running/);
   await s.tools.close();
 });
@@ -129,6 +129,18 @@ test('mcp: planned clicks do not wait in between, and stop when the control unde
   await s.tools.close();
 });
 
+test('mcp: a result that stood there from before is proof only when it went away in between', async () => {
+  const run = async (clears) => { const s = setup({ stepMs: 8000 }); s.shown = 'display 1701'; let n = 0; s.onDid = () => { n++; s.shown = n === 1 && clears ? 'display 0' : 'display 1701'; };
+    const r = text(await s.tools.call('deepdive_start', { task: 'x', app: 'Calculator', steps: [{ action: 'key', combo: 'escape' }, { action: 'type', text: '63*27' }, { action: 'key', combo: 'return' }], expect: '1701' })); await s.tools.close(); return r; };
+  assert.match(await run(true), /Job ended \(done\): "1701" is on the screen/); assert.match(await run(false), /was on the screen before these steps already/);
+});
+
+test('mcp: words on the screen do not prove a format that a shortcut switches on or off', async () => {
+  const s = setup({ stepMs: 8000 });
+  s.shown = 'Eiffel Tower'; const bold = await s.tools.call('deepdive_start', { task: 'x', app: 'Calculator', steps: [{ action: 'key', combo: 'cmd+b' }, { action: 'type', text: 'Eiffel Tower' }], expect: 'Eiffel Tower' });
+  assert.match(text(bold), /^2 steps done\. A shortcut like cmd\+b switches a format on or off/, 'the words prove nothing about bold'); assert.ok(bold.look && picture(bold)); await s.tools.call('deepdive_stop');
+});
+
 test('mcp: a whole job in one call: steps with the start, and it ends by itself only when the expected text is on the screen', async () => {
   const s = setup({ stepMs: 8000 }); s.shown = 'display 0'; s.onDid = () => { setTimeout(() => { s.shown = 'display \u200e12\u00d734 408'; }, 250); };
   const r = await s.tools.call('deepdive_start', { task: 'x', app: 'Calculator', steps: [{ action: 'type', text: '12*34\n' }], expect: '12 \u00d7 34' });
@@ -137,7 +149,7 @@ test('mcp: a whole job in one call: steps with the start, and it ends by itself 
   const open = await s.tools.call('deepdive_start', { task: 'x', app: 'Calculator', steps: [{ action: 'type', text: '1' }], expect: 'Total' });
   assert.match(text(open), /"Total" is not on the screen, so the job is still open/); assert.ok(picture(open));
   assert.match(text(await s.tools.call('deepdive_stop')), /Stopped/);
-  assert.match(text(await s.tools.call('deepdive_start', { task: 'x', app: 'Calculator', steps: [{ action: 'click', x: 1, y: 1 }] })), /a point needs a picture first/);
+  const early = await s.tools.call('deepdive_start', { task: 'x', app: 'Calculator', steps: [{ action: 'click', x: 1, y: 1 }] }); assert.ok(!early.isError); assert.match(text(early), /Step 1 of the 1 and later were not done: a point needs a picture/); await s.tools.call('deepdive_stop');
   assert.strictEqual(s.did.length, 2); await s.tools.close();
   const no = setup({ confirm: async () => false });
   const d = await no.tools.call('deepdive_start', { task: 'x', app: 'Calculator', steps: [{ action: 'type', text: '1' }], expect: '408' });
@@ -238,10 +250,10 @@ test('mcp: by default nobody is asked for an app, a click or a Terminal line, al
 
 test('mcp: drag works alone and in a group, and the pointer is there from the start of a job, before any click', async () => {
   const s = setup({ approvals: 'task' }); 
-  await s.tools.call('deepdive_start', { task: 'x', app: 'Calculator' }); assert.ok(s.rested > 0, 'the pointer is shown without a click');
+  await s.tools.call('deepdive_start', { task: 'x', app: 'Calculator' }); assert.ok(s.rested > 0, 'the pointer is shown without a click'); s.seen = [];
   const r = await s.tools.call('deepdive_steps', { steps: [{ action: 'drag', x: 10, y: 10, x2: 60, y2: 10, target: 'handle' }, { action: 'key', combo: 'return' }] });
   assert.ok(!r.isError, text(r)); assert.deepStrictEqual(s.did.map((d) => d[0]), ['drag', 'key']);
-  assert.deepStrictEqual([s.did[0][1].x2 - s.did[0][1].x, s.moved], [100, [s.did[0][1].x2, s.did[0][1].y2]]);
+  const end = [s.did[0][1].x2, s.did[0][1].y2]; assert.strictEqual(end[0] - s.did[0][1].x, 100); assert.ok(s.seen.some((x) => x[0] === 'move' && x[1] === end[0] && x[2] === end[1]), 'the pointer goes along with the drag');
   assert.strictEqual((await s.tools.call('deepdive_step', { action: 'drag', x: 1, y: 1 })).isError, true, 'an end point is needed');
   await s.tools.close();
 });
@@ -256,6 +268,18 @@ test('mcp: the sign stays when a task goes on in a next job, says when it is don
   b.done(30); await wait(80); assert.ok(made[0].dead);
 });
 
+test('mcp: the sign says what is about to happen and when it is the person\'s turn', () => {
+  const { createSign, NOTE } = require('../src/badge'); const said = []; const { hud } = createSign({ show: (t) => said.push(t), pointer: () => said.push('pointer'), dim: () => said.push('pale') });
+  for (const t of ['Your turn: type your password', 'Deepdive is watching your screen', 'About to send (Esc twice to stop)', 'About to: empty the bin', 'Waiting for your approval']) hud.label(t);
+  assert.deepStrictEqual(said, ['Your turn: type your password', 'pale', NOTE, 'pointer', 'About to send (Esc twice to stop)', 'pointer', 'About to: empty the bin', 'pointer', 'Waiting for your approval', 'pointer']);
+});
+
+test('mcp: also a job that is stopped leaves its sign for a moment, saying so', () => {
+  const { createSign } = require('../src/badge'); const said = []; const sign = createSign({ show() {}, done: (ms, title) => said.push([ms >= 3000, title]), hide: () => said.push('gone at once') });
+  sign.emit({ kind: 'ended', status: 'stopped' }); sign.hud.clear(); sign.emit({ kind: 'ended', status: 'done' }); sign.hud.clear();
+  assert.deepStrictEqual(said, [[true, 'Deepdive has stopped'], [true, 'Deepdive is done']]);
+});
+
 test('mcp: a click on something a step before has just opened is done when it carries the very name that was meant', async () => {
   for (const [target, done] of [['Page Number…', true], ['Delete page', false]]) {
     const s = setup({ approvals: 'task' }); await s.tools.call('deepdive_start', { task: 'x', app: 'Calculator' });
@@ -268,6 +292,34 @@ test('mcp: a click on something a step before has just opened is done when it ca
 test('mcp: the pointer sets out for the next point of a group before that step, and pulses while typing', async () => {
   const s = setup({ approvals: 'task' }); await s.tools.call('deepdive_start', { task: 'x', app: 'Calculator' }); s.seen = [];
   await s.tools.call('deepdive_steps', { steps: [{ action: 'click', x: 10, y: 10, target: 'a' }, { action: 'click', x: 40, y: 10, target: 'b' }, { action: 'type', text: 'hello' }] });
-  assert.deepStrictEqual(s.seen.map((x) => x[0]), ['move', 'click', 'move', 'click', 'pulse']);
+  assert.deepStrictEqual(s.seen.map((x) => x[0]), ['move', 'click', 'move', 'click', 'move', 'pulse'], 'typing is seen where the text goes');
   assert.deepStrictEqual(s.seen[2].slice(1), s.seen[3].slice(1), 'to where the click lands'); await s.tools.close();
+});
+
+test('the first rule: no click without the pointer, whoever asks for it; one that is gone is started again', async () => {
+  const { createBadge, withPointer } = require('../src/badge'); const log = []; let on = true;
+  const w = withPointer({ clickAt: async (a) => { log.push(['click', a.x]); return { ok: true }; }, drag: async (a) => { log.push(['drag', a.x]); }, tree: () => 7 }, { cursor: (c) => log.push([c.ripple === false ? 'move' : 'wave', c.x]), ready: async () => on });
+  await w.native.clickAt({ x: 1, y: 1 }); w.hud.cursor({ x: 2, y: 2, ripple: false }); await w.native.clickAt({ x: 2, y: 2 }); w.hud.cursor({ x: 3, y: 3, ripple: true }); await w.native.clickAt({ x: 3, y: 3 }); await w.native.drag({ x: 4, y: 4, x2: 9, y2: 9 });
+  assert.deepStrictEqual(log, [['wave', 1], ['click', 1], ['move', 2], ['wave', 2], ['click', 2], ['wave', 3], ['click', 3], ['wave', 4], ['drag', 4]], 'shown once, and before the click'); assert.strictEqual(w.native.tree(), 7);
+  on = false; log.length = 0; await assert.rejects(w.native.clickAt({ x: 1, y: 1 }), { code: 'no_pointer' }); assert.deepStrictEqual(log, [], 'not clicked');
+  const made = []; const spawnFn = () => { const c = new EventEmitter(); c.stdin = new PassThrough(); c.stdout = new PassThrough(); c.kill = () => c.emit('exit', 0); made.push(c); if (made.length < 3) setTimeout(() => c.stdout.write('{"evt":"ready","pid":5}\n{"evt":"click","x":1,"y":2}\n'), 5); else setTimeout(() => c.emit('exit', 1), 5); return c; };
+  const b = createBadge({ binPath: '/x', spawnFn, platform: 'darwin' }); b.show('n'); assert.strictEqual(await b.ready(), true); made[0].emit('exit', 1); assert.strictEqual(await b.ready(), true, 'started again'); assert.strictEqual(made.length, 2);
+  assert.strictEqual(String(made[1].stdin.read()), '{"text":"n"}\n{"cursor":true}\n', 'with its words'); assert.deepStrictEqual(b.seen(), [[1, 2], [1, 2]]);
+  made[1].emit('exit', 1); assert.strictEqual(await b.ready(), false, 'it cannot be shown'); assert.strictEqual(made.length, 4);
+  assert.strictEqual(await createBadge().ready(), true, 'none on the real screen in tests');
+});
+
+test('mcp: a job that ended by its expected text goes on with the next step; a finished or a stopped one does not', async () => {
+  const s = setup({ approvals: 'task' }); const { tools } = s; s.shown = 'display 1'; s.onDid = (n) => { s.shown = `display ${n > 1 ? 99 : 1}`; };
+  assert.match(text(await tools.call('deepdive_start', { task: 'sum', app: 'Calculator', steps: [{ action: 'type', text: '9' }, { action: 'type', text: '9' }], expect: '99' })), /Job ended \(done\)/);
+  assert.match(text(await tools.call('deepdive_step', { action: 'look' })), /No job is running/);
+  assert.match(text(await tools.call('deepdive_step', { action: 'key', combo: 'escape' })), /1 step done\. Done\./); assert.strictEqual(s.did.length, 3);
+  assert.match(text(await tools.call('deepdive_start', { app: 'Calculator', steps: [{ action: 'type', text: '5' }] })), /1 step done/, 'a second start while it runs goes on in it'); assert.match(text(await tools.call('deepdive_start', { task: 'other' })), /already running/);
+  await tools.call('deepdive_finish', { result: '99' }); assert.match(text(await tools.call('deepdive_step', { action: 'type', text: '1' })), /No job is running/); assert.match(text(await tools.call('deepdive_start', { app: 'Calculator' })), /task is missing/);
+  await tools.call('deepdive_start', { task: 'x', app: 'Calculator' }); await tools.call('deepdive_stop', {}); assert.match(text(await tools.call('deepdive_step', { action: 'type', text: '1' })), /No job is running/); await tools.close();
+});
+
+test('mcp: the helper is started when the client connects, looks at nothing, and ends with the client', async () => {
+  const did = []; const tools = createDeepdiveTools({ badge: { hide() {} }, createAgent: () => ({ native: { ping: async () => { did.push('ping'); }, tree: async () => { did.push('tree'); }, stop: () => did.push('stop') }, close: async () => { did.push('close'); } }) });
+  const input = new PassThrough(); const output = new PassThrough(); output.resume(); const end = serve({ tools, input, output }); input.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} })}\n`); await new Promise((r) => setTimeout(r, 30)); input.end(); await end; assert.deepStrictEqual(did, ['ping', 'close']);
 });

@@ -95,8 +95,8 @@ export function DeepdivePill({ convId, openSettings, onChange }) {
         className={'swarm-pill deepdive-pill' + (on || busy ? ' active' : '') + (on && missing.length ? ' blocked' : '')}
         data-testid="deepdive-pill"
         title={busy ? 'The agent is using your computer with Deepdive. Click to stop it.' : on
-          ? 'Deepdive ON: this chat works only by using your computer, with your mouse and keyboard. Click to get the normal tools back.'
-          : 'Deepdive OFF. Turn it on and this chat works only by using your computer: it sees your whole screen and uses your mouse and keyboard. Off, the agent still turns it on by itself for a job that needs the screen.'}
+          ? 'Deepdive ON: this chat works only by using your computer, with a pointer of its own. Click to get the normal tools back.'
+          : 'Deepdive OFF. Turn it on and this chat works only by using your computer: it sees your whole screen and works with a pointer of its own. Off, the agent still turns it on by itself for a job that needs the screen.'}
         aria-pressed={on}
         aria-label={'Deepdive ' + (busy ? 'working' : on ? 'on' : 'off')}
         onClick={toggle}

@@ -684,13 +684,14 @@ test('live: before a Delete nobody is asked but the run stands still, and Stop i
   }
 });
 
-test('live: paying still asks when the prompt did not speak of it, and only pauses when it did; a reviewer runs alongside and its refusal stops the run', async () => {
-  for (const [task, asks] of [['read the news', 1], ['buy the blue mask', 0]]) {
+test('live: nobody is asked about paying: it is refused when the prompt did not speak of it, and pauses when it did; a reviewer runs alongside and its refusal stops the run', async () => {
+  for (const [task, refused] of [['read the news', 1], ['sort the order list', 1], ['buy the blue mask', 0]]) {
     const cards = [];
     const h = rig({ hitTitle: 'Pay now', deps: { approvals: 'task', confirm: async (c) => { cards.push(c); return false; } } });
     const s = fakeSession(); const run = h.loop.run({ task, openSession: s.open }); await settle();
     s.call('click', { x: 10, y: 10, frame_id: last(s) }); await settle(200);
-    assert.strictEqual(cards.length, asks); assert.strictEqual(h.native.calls.filter((c) => c[0] === 'clickAt').length, asks ? 0 : 1);
+    assert.strictEqual(cards.length, 0); assert.strictEqual(h.native.calls.filter((c) => c[0] === 'clickAt').length, refused ? 0 : 1, task);
+    if (refused) assert.match(s.results[0].result.reason, /to be paid for/);
     h.loop.stop(); await run;
   }
   const h = rig({ deps: { approvals: 'task', judge: { judge: async () => ({ verdict: 'deny', tier: 'reason', rule: 'judge', reason: 'not part of the task' }) } } });

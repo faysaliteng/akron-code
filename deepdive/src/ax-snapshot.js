@@ -81,7 +81,8 @@ function buildSnapshot(raw, o = {}) {
   // Reading order inside a window; the focused window's elements come first, then the others in order.
   const focusedWin = windows.find((w) => w.title && w.title === String((raw && raw.focusedWindow) || '')) || windows[0] || null;
   const winRank = (n) => { const w = windowOf(n); if (!w) return windows.length + 1; return w === focusedWin ? 0 : windows.indexOf(w) + 1; };
-  const picked = nodes.filter(isMarkable).sort((a, b) => (winRank(a) - winRank(b)) || readingOrder(a, b));
+  // What a page has scrolled away comes last: the list is short, and nobody can click it now.
+  const picked = nodes.filter(isMarkable).sort((a, b) => (winRank(a) - winRank(b)) || (a.off ? 1 : 0) - (b.off ? 1 : 0) || readingOrder(a, b));
   const seen = new Set();
   const elements = [];
   for (const n of picked) {
@@ -148,6 +149,7 @@ function buildSnapshot(raw, o = {}) {
     windowFrame: focusedWin && Number(focusedWin.w) > 0 ? { x: Number(focusedWin.x), y: Number(focusedWin.y), w: Number(focusedWin.w), h: Number(focusedWin.h) } : null,
     elements,
     secureFrames,
+    webSoon: Number(raw && raw.webSoon) || 0, // ms until this browser shows what is on its pages
     focus,
     focusKnown,
     stats: { nodes: nodes.length, inspected: Number(raw && raw.inspected) || nodes.length, timedOut: Boolean(raw && raw.timedOut), truncated: Boolean(raw && raw.truncated) || picked.length > elements.length, treeIncomplete: Boolean(raw && (raw.timedOut || raw.truncated)), elapsedMs: Number(raw && raw.elapsedMs) || 0 },

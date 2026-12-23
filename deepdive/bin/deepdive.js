@@ -4,12 +4,13 @@
  * deepdive — the standalone demo / CLI of the akron-deepdive package (no Akron needed).
  *
  *   deepdive see [--app Calculator]                      the current view as the agent reads it (element lines)
- *   deepdive run "add 2 and 3" [--app Calculator] [--mode drive|background] [--backend openai|gemini] [--allow-grants]
+ *   deepdive run "add 2 and 3" [--app Calculator] [--mode drive|background] [--backend claude|openai|gemini] [--allow-grants]
  *   deepdive warm [--app Calculator]                     helper, first look and live session opened ahead (no picture sent)
  *   deepdive mcp                                         an MCP server on stdin/stdout: Claude gives the steps, no key needed
  *   deepdive help
  *
- * The live-video model comes from the environment: OPENAI_API_KEY (OpenAI Realtime, the default backend) or
+ * Without a key, or with --backend claude, Claude Code does the job when it is installed and signed in (--model haiku|sonnet|opus,
+ * --effort low|medium|high). A live-video model comes from the environment: OPENAI_API_KEY (OpenAI Realtime) or
  * GEMINI_API_KEY (--backend gemini); --model overrides the model id (default gpt-realtime-2.1 / gemini-4-live).
  * DEEPDIVE_PROVIDER / DEEPDIVE_API_KEY (+ DEEPDIVE_MODEL, DEEPDIVE_BASE_URL) optionally name a chat model for the
  * safety judge's reasoning tier. Keys are read from the environment and kept nowhere. Approval cards become
@@ -76,11 +77,22 @@ function printEvent(e) {
 }
 
 async function main() {
-  if (cmd === 'help' || cmd === '--help') { console.error(require('fs').readFileSync(__filename, 'utf8').split('\n').slice(2, 18).map((l) => l.replace(/^ \* ?/, '')).join('\n')); return; }
+  if (cmd === 'help' || cmd === '--help') { console.error(require('fs').readFileSync(__filename, 'utf8').split('\n').slice(3, 18).map((l) => l.replace(/^ \* ?/, '')).join('\n')); return; }
   if (cmd === 'mcp') {
     const { createDeepdiveTools, serve } = require('../src/mcp');
     await serve({ tools: createDeepdiveTools({ createAgent: dd.createAgent, ...(process.argv.includes('--ask') ? { approvals: 'ask' } : {}) }), version: require('../package.json').version });
     process.exit(0);
+  }
+  const wanted = String(flag('backend', process.env.DEEPDIVE_LIVE_BACKEND || '')).toLowerCase();
+  if (cmd === 'run' && (wanted === 'claude' || (!wanted && !process.env.OPENAI_API_KEY && !process.env.GEMINI_API_KEY))) {
+    const model = flag('model', ''); const effort = flag('effort', ''); const claude = dd.createClaudeDriver({ entry: { command: process.execPath, args: [__filename, 'mcp'] }, ...(model ? { model: String(model) } : {}), ...(effort ? { effort: String(effort) } : {}), maxMs: Number(flag('max-ms', 900000)) });
+    if (claude.installed() || wanted === 'claude') {
+      if (!positional[0]) { console.error('run needs a task in quotes'); process.exit(2); }
+      process.on('SIGINT', () => { claude.stop(); setTimeout(() => process.exit(130), 1500); });
+      const t0 = Date.now(); const out = await claude.run({ task: positional[0], onEvent: (e) => { if (e.kind === 'action') console.error(`${((Date.now() - t0) / 1000).toFixed(1).padStart(6)} s  ${e.ok ? '' : 'not done: '}${e.command}`); } });
+      if (flag('json', false)) console.log(JSON.stringify(out, null, 2)); else { console.log(out.message); console.error(`${out.status}: ${out.actions} actions, ${(out.ms / 1000).toFixed(1)} s`); }
+      claude.close(); setTimeout(() => process.exit(out.status === 'done' ? 0 : 1), 1600); return;
+    }
   }
   const p = provider();
   const rt = realtime();
@@ -102,7 +114,7 @@ async function main() {
       const task = positional[0];
       if (!task) { console.error('run needs a task in quotes'); process.exit(2); }
       const w = await agent.warm({ app }).catch(() => null);
-      if (w && !w.live) { console.error(`${dd.NO_LIVE} Set OPENAI_API_KEY (default backend) or GEMINI_API_KEY (--backend gemini).`); process.exitCode = 2; return; }
+      if (w && !w.live) { console.error(`${dd.NO_LIVE} Install Claude Code and sign in, or set OPENAI_API_KEY or GEMINI_API_KEY (--backend gemini).`); process.exitCode = 2; return; }
       const out = await agent.run({ task, app, speed: String(flag('speed', 'balanced')), mode: String(flag('mode', 'drive')), maxMs: Number(flag('max-ms', 300000)) });
       if (out.evidence && out.evidence.text) console.error(`      on screen (${out.evidence.app || 'app'}): ${out.evidence.text.replace(/\s+/g, ' ').slice(0, 300)}`);
       if (out.timing && Array.isArray(out.timing.steps)) for (const st of out.timing.steps) console.error(`      step ${st.cmd}: see→cmd ${fmt(st.obsToCmdMs)} · wait ${fmt(st.queueMs)} · run ${fmt(st.execMs)}${st.under ? ` · under ${st.under}` : ''}`);

@@ -145,6 +145,7 @@ function createHelperClient(o = {}) {
       if (!inflight) continue;
       const f = inflight; inflight = null;
       clearTimeout(f.timer);
+      if (f.renew && msg.stopped) renew();
       f.resolve(msg);
       pump();
     }
@@ -160,6 +161,7 @@ function createHelperClient(o = {}) {
       resolve: job.resolve,
       reject: job.reject,
       cmd: job.cmd,
+      renew: job.renew,
       timer: setTimeout(() => {
         noteFailure(`${job.cmd} timed out after ${job.timeoutMs} ms`);
         teardown(`helper timed out on ${job.cmd} after ${job.timeoutMs} ms`);
@@ -175,14 +177,24 @@ function createHelperClient(o = {}) {
     }
   }
 
+  /**
+   * A new process in place of this one, between two requests. macOS stops answering the second of two processes of the same
+   * app that have recorded the screen, for as long as the other one lives: so a helper goes when its stream has ended.
+   */
+  function renew() {
+    const c = child; child = null; buf = '';
+    if (c) { try { c.stdin.end(); } catch (_) {} const t = setTimeout(() => { try { c.kill('SIGKILL'); } catch (_) {} }, 1000); if (t.unref) t.unref(); }
+    try { start(); } catch (_) {} // ready before it is asked for
+  }
+
   /** Raw call: resolves the helper's JSON answer (ok true or false); rejects HelperUnavailable. */
-  function request(cmd, args = {}, { timeoutMs } = {}) {
+  function request(cmd, args = {}, { timeoutMs, renew: fresh } = {}) {
     if (!available()) return Promise.reject(new HelperUnavailable(disabled ? `helper disabled after repeated failures (${lastError})` : 'helper not available'));
     if (INPUT_CMDS.has(cmd) && !isTestDouble && process.env.NODE_TEST_CONTEXT && process.env.AKRON_TEST_REAL_INPUT !== '1') {
       return Promise.reject(new Error('Real input is blocked under tests (set AKRON_TEST_REAL_INPUT=1 to allow).'));
     }
     return new Promise((resolve, reject) => {
-      queue.push({ cmd, args, resolve, reject, timeoutMs: Math.max(500, Number(timeoutMs) || timeoutFor(cmd, args)) });
+      queue.push({ cmd, args, resolve, reject, renew: !!fresh, timeoutMs: Math.max(500, Number(timeoutMs) || timeoutFor(cmd, args)) });
       pump();
     });
   }

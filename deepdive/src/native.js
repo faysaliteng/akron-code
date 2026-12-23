@@ -63,11 +63,13 @@ function adapter(h, { platform, mapRole, backgroundPosting }) {
     tree, node,
     clickAt: ({ x, y, button = 'left', clicks = 1, pid }) => h.call('click', compact({ x, y, button, clicks, pid })),
     drag: ({ x, y, x2, y2, button = 'left', pid }) => h.call('drag', compact({ x, y, x2, y2, button, pid })),
-    type: ({ text, pid, keyDelayMs }) => h.call('type', compact({ text, pid, keyDelayMs })),
+    type: ({ text, pid, keyDelayMs, chunks }) => h.call('type', compact({ text, pid, keyDelayMs, chunks: chunks && !pid && platform === 'win32' ? true : undefined })),
     key: ({ combo, pid, holdMs }) => h.call('key', compact({ combo, pid, holdMs })),
-    scroll: ({ dx = 0, dy = 0, pid }) => h.call('scroll', compact({ dx, dy, pid })),
+    scroll: ({ dx = 0, dy = 0, pid, x, y }) => h.call('scroll', compact({ dx, dy, pid, ...(platform === 'win32' ? { x, y } : {}) })),
     move: ({ x, y }) => h.call('move', { x, y }),
     activity: (args = {}) => h.call('activity', compact({ windowMs: args.windowMs, rebaseline: args.rebaseline ? true : undefined })),
+    /** The person's default browser: { name }. */
+    browser: () => h.call('browser', {}),
     front: () => h.call('front', {}),
     activate: (app) => h.call('activate', { app: String(app || '') }),
     signal: () => h.call('signal', {}),
@@ -85,14 +87,24 @@ function createWinNative({ helper, spawnFn, scriptPath: sp } = {}) {
   const start = spawnFn || spawnWin;
   // Windows compiles the helper when it starts: the first request may take that much longer.
   const h = helper || createHelperClient({ platform: 'win32', platforms: ['win32'], binPath: script, startMs: 20000, spawnFn: start });
+  const base = adapter(h, { platform: 'win32', mapRole: winRole, backgroundPosting: true });
+  // The controls that `settle` read along the way answer the next question for them, once, when it is the same question asked right after.
+  let last = null; let ahead = null;
   return {
-    ...adapter(h, { platform: 'win32', mapRole: winRole, backgroundPosting: true }),
+    ...base,
+    /** The mouse stays the person's: Deepdive borrows it for the moment of a click and has a pointer of its own. The app it works in is in front, so their keys and clicks do pause it. */
+    beside: (on) => h.call('beside', { on: !!on }).catch(() => null),
+    caret: () => h.call('caret', {}),
+    tree: async (args) => { const key = JSON.stringify(compact(args)); const a = ahead; ahead = null; last = { key, args: compact(args) }; return a && a.key === key && Date.now() - a.at < 80 ? a.tree : base.tree(args); },
+    /** Wait for an action's effect inside the helper, picture by picture; see `createWatcher().settle`. */
+    settle: async ({ tree: wanted, ...a } = {}) => { ahead = null; const q = wanted && last; const r = await h.call('settle', compact({ ...a, tree: q ? q.args : undefined })); if (r && r.tree) { ahead = { key: q.key, at: Date.now(), tree: normalizeTree(r.tree, winRole) }; delete r.tree; } return r; },
     hit: async ({ x, y, pid }) => { const r = await h.call('hit', compact({ x, y, pid })); if (r && r.node) normalizeTree({ nodes: [r.node] }, winRole); return r; },
     /** Start an app by its Start-menu name, or bring the running one to the front; `fresh`: a window of its own in any case. */
     open: (app, { fresh = false } = {}) => h.call('open', compact({ app: String(app || ''), fresh: fresh || undefined })),
     watchStart: (a = {}) => h.call('watch_start', compact({ fps: a.fps, scale: a.scale, pid: a.pid, crop: a.crop, maxSide: a.maxSide })),
+    patch: (a = {}) => h.call('patch', a),
     watchStop: () => h.call('watch_stop', {}),
-    watchStatus: () => h.call('watch_status', {}),
+    watchStatus: ({ maxAge } = {}) => h.call('watch_status', compact({ maxAge })),
     frame: (a = {}) => h.call('frame', compact({ quality: a.quality, mask: a.mask && a.mask.length ? a.mask : undefined, keep: a.keep && a.keep.length ? a.keep : undefined, shortSide: a.shortSide, grid: a.grid, gridUnit: a.gridUnit, region: a.region })),
     // The input monitor is a second process of the same helper: createMonitor({ binPath: monitorBin(), spawnFn: monitorSpawn }).
     monitorBin: () => script, monitorSpawn: start,

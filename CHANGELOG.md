@@ -2,6 +2,31 @@
 
 All notable changes to **Akron Code** are documented here.
 
+## [1.8.61] - 2026-12-23
+
+**Deepdive has its own pointer now, so you can go on working, and it does not ask in the middle of a job.** Times are without the model's own thinking time.
+
+- **Its own pointer.** Your mouse stays yours. On a Mac you can go to another window at any time: Deepdive carries on behind it, waits only while you click or type in the very app it works in, and comes back to the front when you have not clicked or typed for ten seconds. On Windows it borrows the mouse for about 0.03 s per click and puts it back; there the app it works in has to be in front, so your click or key pauses it.
+- **You see what it does.** The app it works in comes to the front. The pointer goes to every place it clicks, presses the buttons of a calculator one by one and runs along with the text it writes. The sign stays at the top of the screen.
+- A click with the picture after it takes about 0.24 s on a MacBook Air (before 0.35 s) and 0.16 to 0.22 s on GitHub's Windows servers. Six clicks in one go take 0.5 to 0.6 s, and 495 typed characters 1.3 s (before 10.5 s).
+- Web pages in Chrome, Brave, Edge and similar browsers are read by the names of their buttons, links and fields on a Mac too.
+- It waits until something it started is finished, such as a build on a web page, instead of ending the job at once.
+- "Done" is checked against the screen, also when the same result stood there before, and bold or italic is looked at, not assumed.
+- Only one Deepdive works at a time on a computer; a second one says so and does not take over.
+- Menus, pop-up lists and switches are found by their names, and a switch that is already on is not switched off again.
+- Clicks by name: the model can say "click Save" without looking first. Deepdive waits for the button to appear and lists similar names when it is not there.
+- It waits for a text to appear or to go, and can enlarge a part of the screen to read small print.
+- No question cards during a job. Before it sends a message or deletes something for good there is a pause of 3 seconds in which Esc twice stops it. It pays only when your own words ask for that.
+- Passwords, one-time codes and "I'm not a robot" checks are yours: the sign says "Your turn: …", and the job goes on by itself when you have done them.
+- "Open the browser" opens your default browser. An address goes where it was meant to: what the browser adds from its history is taken away before Return.
+- Menus are shown while Deepdive chooses in them, and a check mark counts only when the app has had the time to set it.
+- "Show me how": ask to be shown something and Deepdive only points and explains, step by step. You do the clicks; it cannot click or type in such a job.
+- The sign stays for four seconds after every job, also a stopped one, so you can always see that it was Deepdive.
+- A step that changed nothing twice is not repeated a third time; the model is told to try another way.
+- Apps that tell nothing about their text (some games and drawing apps) are read from the picture, on your Mac.
+- Windows: a browser that does not start at the first try is started again. A small window is read in one question, long texts arrive in larger pieces, and shortcuts work with keyboard layouts that are not Latin.
+- More commands that can destroy files count as dangerous, in every spelling we know, and the guard reads more languages.
+
 ## [1.8.60] - 2026-12-23
 
 **Deepdive is now Akron's only computer use, with a button at the message box.** Turn it on and the chat works only by using your computer: it sees the whole screen and uses the mouse and keyboard. Leave it off, and the agent starts Deepdive by itself when a job needs the screen; the button lights up while it works.

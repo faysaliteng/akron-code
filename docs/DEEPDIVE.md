@@ -909,3 +909,42 @@ A button beside Swarm at the message box, per chat. On, the chat works through D
 Scientific view through the menu, sine of 30° by clicking keys, back to Basic view with Opus 5.6, 29.5 s; the first job again in
 the app's own window with Opus 5.6, 8 s. Asked for `ls`, the chat said that it has no shell. **Not tried:** the button on
 Windows, and a GPT, Gemini or Grok model as the driver.
+
+## 18. Faster steps, no questions (1.8.61, 23 Dec 2026)
+
+Measured without a model, median: on a MacBook Air (macOS 27, with the own pointer) a click at a point with the picture after it 237 ms,
+by name 258 ms, six clicks in one call 529 ms, one key 213 ms; before 1.8.61 a click took 351 ms, and 495 characters in TextEdit
+10.5 s instead of 1.3 s. On GitHub's Windows Server 2022 / 2025 machines a click at a point takes 160 / 224 ms, by name 226 / 273 ms,
+six clicks 509 / 644 ms, and 32 scripted checks in real apps pass on both.
+
+**Its own pointer (`native.beside`).** macOS: events go to the target window by process (`SLEventPostToPid`, a key record for the keyboard),
+menus and pop-up lists through Accessibility, so the real mouse and the keyboard focus of another window are never touched. The app it works
+in comes to the front (`comeForward`) unless the person is clicking or typing in another one; whoever goes to another window during a job
+keeps it until they have not clicked or typed for ten seconds, and the job goes on behind it. The person pauses it only with a click or key in the same app (`person` in the helper). Apps are opened with `open -g`; an app on another desktop or in
+full screen is brought to the front. Windows: keys reach only the window in front, so only the mouse is shared: the helper borrows it
+(`Borrow`), clicks, and gives it back at once while the person is moving it, otherwise at their first move or at the end (`Follow`).
+The wave pointer is drawn wherever Deepdive works; `ownPointer: false` switches back to the real mouse.
+
+**Typing is seen too.** `src/keypad.js`: what is typed into a calculator is clicked on its buttons, one every 0.1 s, unless it holds a sign without a
+button. Other text is typed with the pointer at the caret (`caret` in both helpers), which moves along with it.
+
+**Menus on a Mac are never opened in the app itself.** `AXPress` on a menu bar item starts a loop in that app which can outlive the menu, and then the
+app takes no click any more. `ownMenu` in the helper keeps the open menu for Deepdive alone, the sign's process draws it (`DiveMenu`), and the choice is
+made through Accessibility. An app sets a check mark about one second after a change, so `on: true/false` waits 1.3 s after the last step.
+
+**Addresses.** After `cmd+l`, `cmd+t` or with a text that is an address, a forward delete goes before Return in a browser (`r.bar` in `src/live-loop.js`):
+the browser's own completion would otherwise lead to an old page.
+
+- `settle({ since })` waits for the action's own effect (150 ms at most for the first change), then for 60 ms of stillness.
+- `click` with `name`; `wait` with `text` or `gone` (15 s at most); `look` with a point enlarges that part.
+- `patch` in both helpers compares a spot with the picture the model saw; a click on a spot that has changed is sent back once.
+- `ocr` (macOS Vision, on the device, asynchronous) is the last resort for an app without readable text.
+- **Risk:** send and delete pause for 3 s, pay pauses only when the task speaks of it and is refused otherwise. A password field,
+  a one-time code or a human check is handed to the person (`handoverMs`, event `your_turn`); a chat's model is told after 40 s.
+- `isBrowserWord` and the helpers' `browser` command turn "browser", in 16 spellings, into the default browser.
+- Web content in Chromium browsers is read through Accessibility on a Mac too; `on` in a click's answer tells the state of a switch.
+- `src/one-at-a-time.js`: one Deepdive per computer, whichever program started it.
+- An expected text that stood there before counts only when it went away in between. A format switched by a shortcut is looked at.
+- `show` / `point`: a job in which Deepdive only points and explains.
+- `src/claude-driver.js`, `src/chat-driver.js` and `src/screen-words.js` belong to the Deepdive app of its own and are not used in Akron Code, whose chats drive with their own model.
+- **Not done:** solving "I'm not a robot" checks, answering the system's own permission windows, storing cards or passwords.

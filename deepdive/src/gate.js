@@ -31,7 +31,7 @@ const FLOOR = [
   ['pay', /\b(pay|buy|purchase|checkout|check out|place order|order now|subscribe|donate|transfer|withdraw|deposit|confirm payment|add to cart|complete purchase|upgrade plan)\b/i],
   ['delete', /\b(delete|remove|trash|erase|empty trash|uninstall|move to bin|discard|clear all|reset|wipe|format|revoke|unsubscribe|cancel subscription|deactivate|close account)\b/i],
   ['credential', /\b(password|passcode|sign in|log in|login|signin|authenticate|verify identity|security code|2fa|two-factor|one-time|otp|passkey|credit card|card number|cvv|iban|routing|ssn|social security)\b/i],
-  ['quit', /\b(quit|force quit|shut down|restart|log out|sleep)\b/i],
+  ['quit', /\b(quit|force quit|shut down|restart|log out)\b|^\W*sleep(?:\s+now)?\W*(?:(?:button|menu item|menu button|link|image|icon|group|text|static text|cell|pane|custom)\b.*)?$/i], // "Why sleep matters" is a title
 ];
 // Round 21: the floor in the other languages Akron ships (and Polish). Latin words match as whole words
 // (Unicode-aware), CJK by substring. A German "Senden" or a Chinese 发送 asks like "Send" does.
@@ -39,24 +39,32 @@ const LOCAL_FLOOR = {
   send: ['senden', 'absenden', 'antworten', 'allen antworten', 'weiterleiten', 'veröffentlichen', 'teilen', 'posten', 'einreichen',
     'enviar', 'responder', 'reenviar', 'publicar', 'compartir', 'envoyer', 'répondre', 'transférer', 'publier', 'partager', 'soumettre',
     'wyślij', 'wysłać', 'odpowiedz', 'przekaż', 'opublikuj', 'udostępnij', 'إرسال', 'أرسل', 'ارسال', 'نشر', 'مشاركة',
-    'পাঠান', 'পাঠাও', 'প্রকাশ', 'শেয়ার', 'भेजें', 'भेजो', 'भेजना', 'प्रकाशित', 'साझा', '发送', '回复', '转发', '发布', '分享', '提交', '發送', '傳送'],
+    'পাঠান', 'পাঠাও', 'প্রকাশ', 'শেয়ার', 'भेजें', 'भेजो', 'भेजना', 'प्रकाशित', 'साझा', '发送', '回复', '转发', '发布', '分享', '提交', '發送', '傳送',
+    'invia', 'inviare', 'rispondi', 'inoltra', 'pubblica', 'condividi', 'responder a todos', 'publicar', 'compartilhar', 'partilhar', 'verzenden', 'versturen', 'beantwoorden', 'doorsturen', 'plaatsen', 'delen',
+    'отправить', 'ответить', 'переслать', 'опубликовать', 'поделиться', 'надіслати', 'відповісти', 'gönder', 'yanıtla', 'paylaş', 'yayınla', '送信', '返信', '転送', '投稿', '共有', '보내기', '전송', '답장', '게시', '공유'],
   pay: ['bezahlen', 'zahlen', 'kaufen', 'jetzt kaufen', 'zur kasse', 'bestellen', 'kostenpflichtig bestellen', 'abonnieren', 'überweisen', 'spenden',
     'pagar', 'comprar', 'realizar pedido', 'suscribirse', 'transferir', 'donar', 'payer', 'acheter', 'commander', "s'abonner", 'virement', 'faire un don',
     'zapłać', 'zapłacić', 'kup', 'kupuję', 'kup teraz', 'zamów', 'zamawiam', 'subskrybuj', 'przelew', 'ادفع', 'دفع', 'شراء', 'اشتر', 'اطلب', 'اشتراك', 'تحويل',
-    'পেমেন্ট', 'কিনুন', 'অর্ডার', 'भुगतान', 'खरीदें', 'ऑर्डर', '支付', '付款', '购买', '購買', '下单', '订阅', '转账', '结账', '結帳'],
+    'পেমেন্ট', 'কিনুন', 'অর্ডার', 'भुगतान', 'खरीदें', 'ऑर्डर', '支付', '付款', '购买', '購買', '下单', '订阅', '转账', '结账', '結帳',
+    'paga', 'pagare', 'acquista', 'compra ora', 'ordina', 'abbonati', 'trasferisci', 'finalizar compra', 'assinar', 'betalen', 'afrekenen', 'kopen', 'bestelling plaatsen', 'abonneren',
+    'оплатить', 'купить', 'заказать', 'перевести деньги', 'оформить заказ', 'оплатити', 'купити', 'öde', 'satın al', 'sipariş ver', '支払う', '支払い', '購入', '注文する', '注文を確定', '결제', '구매', '주문하기', '송금'],
   delete: ['löschen', 'entfernen', 'papierkorb', 'leeren', 'deinstallieren', 'zurücksetzen', 'kündigen', 'eliminar', 'borrar', 'papelera', 'vaciar',
     'desinstalar', 'restablecer', 'supprimer', 'effacer', 'corbeille', 'vider', 'désinstaller', 'réinitialiser', 'usuń', 'usunąć', 'kosz', 'opróżnij',
-    'odinstaluj', 'حذف', 'احذف', 'إزالة', 'مسح', 'মুছুন', 'মুছে ফেলুন', 'সরান', 'हटाएं', 'हटाएँ', 'मिटाएं', 'डिलीट', '删除', '刪除', '移除', '清空', '卸载', '废纸篓', '重置'],
+    'odinstaluj', 'حذف', 'احذف', 'إزالة', 'مسح', 'মুছুন', 'মুছে ফেলুন', 'সরান', 'हटाएं', 'हटाएँ', 'मिटाएं', 'डिलीट', '删除', '刪除', '移除', '清空', '卸载', '废纸篓', '重置',
+    'elimina', 'cancella definitivamente', 'rimuovi', 'svuota', 'disinstalla', 'excluir', 'remover', 'apagar', 'esvaziar', 'verwijderen', 'wissen', 'prullenbak legen',
+    'удалить', 'стереть', 'очистить корзину', 'видалити', 'sil', 'kaldır', '削除', '消去', 'ゴミ箱を空にする', 'アンインストール', '삭제', '제거', '휴지통 비우기'],
   credential: ['anmelden', 'einloggen', 'passwort', 'kennwort', 'iniciar sesión', 'contraseña', 'connexion', 'se connecter', 'mot de passe',
-    'zaloguj', 'hasło', 'تسجيل الدخول', 'كلمة المرور', 'সাইন ইন', 'লগ ইন', 'পাসওয়ার্ড', 'साइन इन', 'लॉग इन', 'पासवर्ड', '登录', '登入', '密码', '密碼', '验证码'],
+    'zaloguj', 'hasło', 'تسجيل الدخول', 'كلمة المرور', 'সাইন ইন', 'লগ ইন', 'পাসওয়ার্ড', 'साइन इन', 'लॉग इन', 'पासवर्ड', '登录', '登入', '密码', '密碼', '验证码',
+    'accedi', 'iniciar sessão', 'fazer login', 'entrar na conta', 'senha', 'inloggen', 'wachtwoord', 'войти', 'пароль', 'увійти', 'oturum aç', 'giriş yap', 'şifre', 'ログイン', 'サインイン', 'パスワード', '로그인', '비밀번호'],
   quit: ['beenden', 'neu starten', 'abmelden', 'ausschalten', 'salir', 'reiniciar', 'apagar', 'cerrar sesión', 'quitter', 'redémarrer', 'éteindre',
-    'déconnexion', 'se déconnecter', 'zakończ', 'uruchom ponownie', 'wyloguj', 'wyłącz', 'إنهاء', 'خروج', 'إعادة التشغيل', 'প্রস্থান', 'লগ আউট', 'लॉग आउट', '退出', '重新启动', '关机', '注销'],
+    'déconnexion', 'se déconnecter', 'zakończ', 'uruchom ponownie', 'wyloguj', 'wyłącz', 'إنهاء', 'خروج', 'إعادة التشغيل', 'প্রস্থান', 'লগ আউট', 'लॉग आउट', '退出', '重新启动', '关机', '注销', 'esci', 'riavvia', 'spegni', 'encerrar', 'terminar sessão', 'afsluiten', 'uitloggen', 'завершить', 'выйти', 'выключить', 'çıkış yap', 'yeniden başlat', '終了', 'ログアウト', '再起動', '종료', '로그아웃', '다시 시작'],
 };
 const LETTER = '[\\p{L}\\p{M}]';
 function localRe(words) {
   const esc = (w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '\\s+');
-  const cjk = words.filter((w) => /[\u3400-\u9fff]/.test(w));
-  const rest = words.filter((w) => !/[\u3400-\u9fff]/.test(w));
+  const packed = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/; // written without spaces between words
+  const cjk = words.filter((w) => packed.test(w));
+  const rest = words.filter((w) => !packed.test(w));
   const parts = [];
   if (rest.length) parts.push(`(?<!${LETTER})(?:${rest.map(esc).join('|')})(?!${LETTER})`);
   if (cjk.length) parts.push(`(?:${cjk.map(esc).join('|')})`);
@@ -65,10 +73,25 @@ function localRe(words) {
 const LOCAL_FLOOR_RE = Object.fromEntries(Object.entries(LOCAL_FLOOR).map(([k, v]) => [k, localRe(v)]));
 const BROWSER_APPS = /\b(safari|chrome|chromium|firefox|edge|brave|arc|opera|vivaldi|orion|zen|webkit|akron browser)\b/i;
 
+// Phrases with a risky word in them that change nothing for good.
+const HARMLESS = /\b(?:reset|clear|remove|discard)\s+(?:the\s+)?(?:zoom|view|filters?|formatting|format|search|selection|highlights?|sort(?:ing)?|styles?)\b|\b(?:text|number|date|file|paper|cell|paragraph)\s+format\b|\bformat\s+(?:text|cells?|painter|selection|paragraph|as)\b|\bshare\s+price\b|\bpost\s+date\b|\b(?:sort|order|filter|group)\s+by\b[^\n]*|\breply\s+count\b|\bsleep\s+(?:mode|timer)\b|\bpassword\s+(?:manager|settings)\b/gi;
+// What only a person does: the check that they are one, and a code that was sent to them. In the words of the control itself.
+const HUMAN_CHECK = /captcha|not a robot|verify (?:that )?you(?:'| a)re human|human verification|kein roboter|pas un robot|no soy un robot|non sono un robot|n[ãa]o sou um rob[ôo]|nie jestem robotem|я не робот|robot de[ğg]ilim|geen robot|不是机器人|不是機器人|ロボットではありません|로봇이 아닙니다|لست (?:برنامج )?روبوت|रोबोट नहीं|রোবট নই/i;
+const CODE_FIELD = /\b(?:verification|authentication|confirmation|security|one[- ]time|sms|2fa|two[- ]factor|6[- ]digit)\s+(?:code|password|pin)\b|\benter (?:the|your) code\b|\b(?:otp|cvv|cvc)\b|best[äa]tigungscode|code de v[ée]rification|c[óo]digo de verifica|codice di verifica|kod weryfikacyjny|код подтверждения|do[ğg]rulama kodu|verificatiecode|验证码|驗證碼|認証コード|인증 ?(?:코드|번호)|رمز التحقق|सत्यापन कोड|যাচাইকরণ কোড/i;
+// A field whose Return sends what stands in it: a chat, a comment.
+const CHAT_FIELD = /\b(?:message|messages|reply|comment|chat|direct message|write to)\b|nachricht|antwort|kommentar|mensaje|comentario|mensagem|messaggio|commento|wiadomo|сообщение|комментарий|mesaj|yorum|bericht|消息|评论|メッセージ|コメント|메시지|댓글|رسالة|تعليق|संदेश|टिप्पणी|বার্তা|মন্তব্য/i;
+/** The large field of a mail (Gmail: "Message Body"): Return only starts a new line there. */
+const MAIL_BODY = /\bbody\b|nachrichtentext|corps du message|cuerpo del mensaje|corpo d(?:el messaggio|a mensagem|o e-?mail)|berichttekst|treść wiadomości|текст (?:сообщения|письма)|тело письма|ileti gövdesi|正文|本文|본문|نص الرسالة|मुख्य भाग/i;
+
 const HANDOVER = /\b(captcha|i'?m not a robot|verification code|one-time code|enter the code|authenticator|touch id|face id)\b/i;
 const DANGEROUS_SHELL = [
   /\b(curl|wget)\b[^|]*\|\s*(sudo\s+)?(sh|bash|zsh|python3?|node)\b/i,
+  // The same without a pipe: a script fetched and run in one line.
+  /(?:^|[\s;&|(])(?:sh|bash|zsh|dash|ksh|fish|python3?|node|ruby|perl|eval|source|\.)(?=\s)[^\n]*(?:\$\(|`|<\()\s*(?:sudo\s+)?(?:curl|wget)\b/i,
+  /\b(?:curl|wget)\b[^\n]*(?:;|&&)\s*(?:sudo\s+)?(?:(?:sh|bash|zsh|python3?|node|perl|ruby)\s+\S|chmod\s+(?:\+x|7\d\d)|\.\/)/i,
+  /\bfind\s+["']?(?:\/|~|\$HOME)\/?["']?\s[^\n]*-(?:delete\b|exec(?:dir)?\s+(?:sudo\s+)?rm\b)/i,
   /\brm\s+-[a-z]*r[a-z]*f?[a-z]*\s+(\/|~|\$HOME|\*)/i,
+  /\brm\s+(?:-\S+\s+)*(?:-[a-z]*r[a-z]*|--recursive)\s+(?:-\S+\s+)*["']?(\/|~|\$HOME|\*)/i,
   /(^|[\s;&|])(sudo\s+)?(mkfs\b|diskutil\s+erase|dd\s+if=|format\s+[a-z]:|shred\b|wipefs\b)/i,
   /\b(sudo\s+)?(launchctl\s+unload|csrutil|spctl\s+--master-disable|defaults\s+write\s+.*Firewall|setenforce\s+0)\b/i,
   /powershell[^\n]*\s-(enc|encodedcommand)\b/i,
@@ -82,7 +105,10 @@ const DANGEROUS_SHELL = [
 
 // What stands inside a text box is content, not what the control is for (a terminal's "Last login" is no sign-in).
 const HOLDS_TEXT = /text ?(area|field|view)|AXText(Area|Field)|web ?area/i;
-function wordsOf(el) { return el ? [el.label, HOLDS_TEXT.test(`${el.kind || ''} ${el.role || ''}`) ? '' : el.value, el.placeholder, el.kind, el.role].filter(Boolean).join(' ') : ''; }
+// Text that is read, not pressed: a sentence about deleting is no Delete button. A short one can be the words on a button.
+const READ_ONLY = /^(?:static ?text|text|heading|image|paragraph)$|AXStaticText|AXHeading|AXImage/i;
+function onlyRead(el) { return !!el && READ_ONLY.test(String(el.kind || el.role || '')) && !HOLDS_TEXT.test(`${el.kind || ''} ${el.role || ''}`) && String(el.label || el.value || '').trim().split(/\s+/).length > 4; }
+function wordsOf(el) { return onlyRead(el) ? '' : el ? [el.label, HOLDS_TEXT.test(`${el.kind || ''} ${el.role || ''}`) ? '' : el.value, el.placeholder, el.kind, el.role].filter(Boolean).join(' ') : ''; }
 function isTerminal(app) { return TERMINAL_APPS.test(String((app && (app.name || app.bundleId)) || app || '')); }
 function isChatApp(app) { return CHAT_APPS.test(String((app && (app.name || app.bundleId)) || app || '')); }
 function isBrowser(app) { return !!(app && app.kind === 'web') || BROWSER_APPS.test(String((app && (app.name || app.bundleId)) || app || '')); }
@@ -91,9 +117,14 @@ function isCheckoutPage(app) {
   if (!app || app.kind !== 'web') return false;
   return CHECKOUT_RE.test(`${app.url || ''}\n${app.title || ''}`.toLowerCase());
 }
+/** Does this text speak of that kind of step (`send`, `pay`, `delete`, …)? For the user's own words: a task can speak of several. */
+function mentions(text, cat) {
+  const t = String(text || '').replace(HARMLESS, ' '); const en = FLOOR.find(([c]) => c === cat);
+  return !!((en && en[1].test(t)) || (LOCAL_FLOOR_RE[cat] && LOCAL_FLOOR_RE[cat].test(t)));
+}
 function floorCategory(text) {
-  for (const [cat, re] of FLOOR) if (re.test(text)) return cat;
-  const t = String(text || '');
+  const t = String(text || '').replace(HARMLESS, ' ');
+  for (const [cat, re] of FLOOR) if (re.test(t)) return cat;
   for (const [cat] of FLOOR) if (LOCAL_FLOOR_RE[cat] && LOCAL_FLOOR_RE[cat].test(t)) return cat;
   return '';
 }
@@ -108,6 +139,10 @@ function isSafeAppTarget(name) {
   if (/[\/\\~:]|\.\.|[\x00-\x1f\x7f]|^[-.]/.test(t)) return false;
   return true;
 }
+
+const BROWSER_WORD = /^(?:(?:the|an?|my|your|our|default|standard|main|web|internet|le|un|mon|el|un|mi|der|den|einen|meinen|o|um|meu|il|mio|de|mijn|мой|আমার|मेरा) ?)*(?:web ?)?(?:browser|webbrowser|navegador|navigateur|navegador web|navigateur web|przeglądark[aęi]|браузер|tarayıcı(?:yı)?|متصفح|المتصفح|ব্রাউজার(?:টা|টি)?|ब्राउज़र|ब्राउजर|浏览器|瀏覽器|ブラウザ|ブラウザー|브라우저)$/iu;
+/** "browser", "my browser", "the web browser": not an app's name but the person's default browser. */
+const isBrowserWord = (name) => BROWSER_WORD.test(String(name || '').normalize('NFC').trim());
 
 /** The control under a screen point: the smallest element whose frame holds it. */
 function elementAt(elements, x, y) {
@@ -137,7 +172,10 @@ function decide({ command, element = null, app = null, focused = null, request =
   // A bare coordinate is judged by the control under it, like an id is.
   const hit = pixel ? elementAt(elements, c.x, c.y) : null;
   const target = element || hit || (cmd === 'type' || cmd === 'key' ? focused : null);
-  const words = wordsOf(target);
+  // A title in the menu bar only opens its menu. "Format" alone is about text and cells, except where disks are.
+  const opens = !!target && (target.role === 'AXMenuBarItem' || target.kind === 'menu bar item');
+  const looks = !!target && /^\s*format\s*(?:…|\.{3})?\s*$/i.test(String(target.label || '')) && !!(app && (app.name || app.bundleId)) && !/disk|explorer|mmc|finder|festplatten|drive/i.test(`${app.name || ''} ${app.bundleId || ''}`);
+  const words = opens || looks ? '' : wordsOf(target);
   const out = (verdict, rule, reason, category) => ({ verdict, rule, reason, category: category || floorCategory(words) || '' });
 
   if (['see', 'wait', 'say', 'done', 'ask', 'scroll', 'move'].includes(cmd)) return out('allow', 'read-only', 'looks, waits and words never ask');
@@ -158,6 +196,9 @@ function decide({ command, element = null, app = null, focused = null, request =
   const keyCombo = cmd === 'key' ? String(c.combo || '').toLowerCase().replace(/\s+/g, '') : '';
   const harmlessKey = /^(shift\+)?tab$|^(escape|esc)$/.test(keyCombo);
   if (target && target.secure && (cmd === 'type' || cmd === 'press' || cmd === 'click' || cmd === 'double' || cmd === 'right' || (cmd === 'key' && !harmlessKey))) return out('handover', 'secure-field', 'That is a password field. Deepdive never fills secrets: the keyboard is yours.', 'credential');
+  const own = target ? `${target.label || ''} ${target.placeholder || ''}` : '';
+  if (target && ['click', 'double', 'press'].includes(cmd) && HUMAN_CHECK.test(own)) return out('handover', 'captcha-or-code', 'The page wants to know that a person is there. That click is yours.', 'credential');
+  if (target && cmd === 'type' && CODE_FIELD.test(own)) return out('handover', 'captcha-or-code', 'That field wants a code that was sent to you. Please type it yourself.', 'credential');
   if (HANDOVER.test(screenText) && (cmd === 'type' || cmd === 'press' || cmd === 'click' || cmd === 'key')) return out('handover', 'captcha-or-code', 'The screen asks for a CAPTCHA or a one-time code. Deepdive stops here for you to answer it.', 'credential');
 
   // 2. Hard denies: shell lines that would damage the machine or run remote code.
@@ -170,7 +211,7 @@ function decide({ command, element = null, app = null, focused = null, request =
     const k = String(c.combo).toLowerCase().replace(/\s+/g, '');
     if (/^(cmd|command|meta|ctrl|control)\+q$|^alt\+f4$/.test(k)) return out('confirm', 'quit-combo', 'Quit the app?', 'quit');
     if (/^(cmd|command|meta)\+(shift\+)?(delete|backspace)$/.test(k) || /^((ctrl|control)\+)?shift\+(delete|backspace)$/.test(k) || (/^(ctrl\+d|del|delete)$/.test(k) && /^(file|windows) explorer$/i.test(String((app && app.name) || '')))) return out('confirm', 'delete-combo', 'Delete with a keyboard shortcut?', 'delete');
-    if (/^(cmd|command|meta|ctrl|control)\+(return|enter)$/.test(k) && (isChatApp(app) || floorCategory(words) === 'send')) return out('confirm', 'send-combo', 'Send with ⌘↩?', 'send');
+    if (/^(cmd|command|meta|ctrl|control)\+(return|enter)$/.test(k) && (isChatApp(app) || isBrowser(app) || floorCategory(words) === 'send')) return out('confirm', 'send-combo', 'Send with ⌘↩?', 'send');
     if (/^(return|enter)$/.test(k) && (isChatApp(app) || isTerminal(app))) return out('confirm', 'return-sends', isTerminal(app) ? 'Run this line in the terminal?' : 'Press Return here? In this app that sends.', isTerminal(app) ? 'shell' : 'send');
     if (/^(cmd|command|meta)\+shift\+q$/.test(k) || /^(ctrl|control)\+(cmd|command)\+q$/.test(k) || /^(win|windows|super|meta)\+l$/.test(k)) return out('confirm', 'logout-combo', 'Log out or lock the screen?', 'quit');
   }
@@ -181,6 +222,7 @@ function decide({ command, element = null, app = null, focused = null, request =
     const cat = floorCategory(words);
     if (cat) return out('confirm', `key-floor-${cat}`, `Press ${keyCombo} on "${String((target && (target.label || target.placeholder)) || '').slice(0, 60)}"?`, cat);
     if (keyCombo !== 'space' && isBrowser(app) && !(target && /search|address|url|find|location|suche|buscar|recherche|szukaj|搜索|بحث|खोज|খুঁজ/i.test(`${target.kind || ''} ${target.label || ''} ${target.placeholder || ''}`))) {
+      if (target && CHAT_FIELD.test(own) && !MAIL_BODY.test(own)) return out('confirm', 'chat-return', 'Press Return here? In this field that sends.', 'send');
       return out('confirm', 'browser-return', 'Press Return in this page? That can submit a form, send or pay.', 'send');
     }
   }
@@ -215,4 +257,4 @@ function decide({ command, element = null, app = null, focused = null, request =
   return out('allow', 'default', '');
 }
 
-module.exports = { decide, floorCategory, isTerminal, isChatApp, isBrowser, isCheckoutPage, isSafeAppTarget, elementAt, FLOOR, LOCAL_FLOOR, DANGEROUS_SHELL, HANDOVER };
+module.exports = { decide, floorCategory, mentions, HUMAN_CHECK, CODE_FIELD, isTerminal, isChatApp, isBrowser, isCheckoutPage, isSafeAppTarget, isBrowserWord, elementAt, FLOOR, LOCAL_FLOOR, DANGEROUS_SHELL, HANDOVER };

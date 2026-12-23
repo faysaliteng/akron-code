@@ -19,6 +19,7 @@
  */
 const providers = require('./providers');
 const { createDeepdive } = require('./src/grounding');
+const { takeTurn } = require('./src/one-at-a-time');
 const { createJournal } = require('./src/journal');
 const { createGrants } = require('./src/grants');
 const gate = require('./src/gate');
@@ -27,6 +28,7 @@ const { createLiveLoop, TOOLS: LIVE_TOOLS, instructions: liveInstructions } = re
 const { createModel } = require('./src/model');
 const { createMonitor } = require('./src/monitor');
 const { createWatcher } = require('./src/watch');
+const { createBadge, createSign, withPointer } = require('./src/badge');
 const { createWebSurface } = require('./src/web');
 const { createJudge } = require('./src/judge');
 const { createNativeFor, SUPPORTED } = require('./src/native');
@@ -42,10 +44,19 @@ function defaultOpenApp(platform, native) {
   return async (name) => {
     const n = String(name || '').trim();
     if (!gate.isSafeAppTarget(n)) throw Object.assign(new Error('apps are opened by name only'), { code: 'bad_target' });
-    if (platform === 'win32' && native && native.open) { await native.open(n); return; }
+    if (platform === 'win32' && native && native.open) return native.open(n); // { front, was, app }
     const { execFile } = require('child_process');
-    const args = platform === 'darwin' ? ['/usr/bin/open', /^[a-z0-9-]+(\.[a-z0-9-]+){2,}$/i.test(n) ? ['-b', n] : ['-a', n]] : ['xdg-open', [n]];
+    // Beside the person: a window that is there already is worked in where it lies; what has to start does so behind theirs.
+    const beside = !!(native && native.isBeside && native.isBeside()); let there = null;
+    if (beside) { try { there = await native.activate(n, { waitMs: 60 }); } catch (_) {} if (there && there.ok !== false) return { front: true, was: true }; }
+    const args = platform === 'darwin' ? ['/usr/bin/open', [...(beside ? ['-g'] : []), ...(/^[a-z0-9-]+(\.[a-z0-9-]+){2,}$/i.test(n) ? ['-b', n] : ['-a', n])]] : ['xdg-open', [n]];
     await new Promise((res, rej) => execFile(args[0], args[1], { timeout: 8000 }, (e) => (e ? rej(e) : res())));
+    if (beside) for (let t0 = Date.now(), plain = false; Date.now() - t0 < 9000;) {
+      try { await native.activate(n, { waitMs: 1000 }); return { front: true, was: false }; } catch (_) { await new Promise((r) => setTimeout(r, 60)); }
+      // Its only window may be on another desktop or fill a screen of its own: then there is no way but going there.
+      if (!plain && Date.now() - t0 > 4000) { plain = true; await new Promise((res) => execFile(args[0], args[1].slice(1), { timeout: 8000 }, () => res())); }
+    }
+    return null;
   };
 }
 /** Terminal work happens in a window of Deepdive's own, never in the user's tabs (macOS: opening a folder with Terminal makes a new window in front, with no Automation permission; Windows: a console window beside the user's own). */
@@ -54,7 +65,9 @@ function defaultOpenTerminal(platform, native) {
   if (platform !== 'darwin') return null;
   return async () => {
     const { execFile } = require('child_process');
-    await new Promise((res, rej) => execFile('/usr/bin/open', ['-a', 'Terminal', require('os').homedir()], { timeout: 8000 }, (e) => (e ? rej(e) : res())));
+    const beside = !!(native && native.isBeside && native.isBeside());
+    await new Promise((res, rej) => execFile('/usr/bin/open', [...(beside ? ['-g'] : []), '-a', 'Terminal', require('os').homedir()], { timeout: 8000 }, (e) => (e ? rej(e) : res())));
+    if (beside) { try { await native.activate('Terminal', { waitMs: 5000 }); } catch (_) {} }
   };
 }
 
@@ -72,7 +85,7 @@ function defaultOpenTerminal(platform, native) {
  * @param {function} [o.confirm]       async ({ title, lines, category, runId, signal }) → bool (the approval card). Default: refuse.
  * @param {function} [o.requestGrant]  async ({ app, tier, runId, signal }) → bool (the per-app grant card). Default: confirm.
  * @param {function} [o.audit]         (event) → void; throws to refuse (fail closed). Default: the journal.
- * @param {object}   [o.hud]           { label, marks, cursor, guide, clear }
+ * @param {object}   [o.hud]           { label, marks, cursor, guide, clear, ready }; left out: Deepdive's own sign and pointer
  * @param {function} [o.emit]          (event) → void: every run event ({ type: 'deepdive', kind, … })
  * @param {function} [o.openApp] [o.openTerminal] [o.speak] [o.enabled]
  * @param {string}   [o.excludeBundle] the host's own bundle id, kept out of the capture
@@ -89,10 +102,12 @@ function createAgent(o = {}) {
   const audit = o.audit || ((event) => journal.append({ at: Date.now(), kind: 'audit', ...event }));
   const confirm = o.confirm || (async () => false);
   const requestGrant = o.requestGrant || (async ({ app, tier }) => confirm({ title: 'Deepdive', lines: [`Let Deepdive work in ${(app && app.name) || 'this app'}?`, `Tier: ${tier}`] }));
-  const emit = o.emit || (() => {});
-  const hud = o.hud || {};
-  const native = o.native || createNativeFor({ platform, helperDir: o.helperDir });
-  if (!native) throw Object.assign(new Error('no native layer'), { code: 'platform' });
+  const bare = o.native || createNativeFor({ platform, helperDir: o.helperDir });
+  if (!bare) throw Object.assign(new Error('no native layer'), { code: 'platform' });
+  // Whoever starts an agent without a sign of their own gets Deepdive's: no click without its pointer.
+  const badge = o.hud === undefined ? createBadge({ platform }) : null; const sign = badge && createSign(badge, o.emit);
+  const emit = (sign && sign.emit) || o.emit || (() => {});
+  const { native, hud } = withPointer(bare, (sign && sign.hud) || o.hud || {});
   const openApp = o.openApp === null ? null : (o.openApp || defaultOpenApp(platform, native));
   const openTerminal = o.openTerminal === null ? null : (o.openTerminal || defaultOpenTerminal(platform, native));
   const engine = o.engine || createDeepdive({ native, journal });
@@ -109,12 +124,13 @@ function createAgent(o = {}) {
   });
   const common = { engine, native, gate, grants, confirm, requestGrant, hud, audit, journal, openApp, openTerminal, emit, speak: o.speak || null, enabled: o.enabled || null, judge, monitor, watcher };
   // The live loop is Deepdive. Without the screen stream (no helper, another platform) a run fails with a clear reason.
-  const live = watcher ? createLiveLoop({ ...common, excludeBundle: o.excludeBundle || '', ownPid: o.ownPid || 0, ...(o.keyDelayMs > 0 ? { keyDelayMs: o.keyDelayMs } : {}), ...(o.approvals ? { approvals: o.approvals } : {}) }) : null;
+  const live = watcher ? createLiveLoop({ ...common, excludeBundle: o.excludeBundle || '', ownPid: o.ownPid || 0, ...(o.ownName ? { ownName: o.ownName } : {}), ...(o.ownPointer === false ? { ownPointer: false } : {}), ...(o.keyDelayMs > 0 ? { keyDelayMs: o.keyDelayMs } : {}), ...(o.approvals ? { approvals: o.approvals } : {}), ...(o.handoverMs > 0 ? { handoverMs: o.handoverMs } : {}) }) : null;
 
   let warmed = null;      // { at, view, ms }
   let liveSession = null; // a pre-opened realtime session, kept warm for the next run (no picture goes through it until a run starts)
   let liveTimer = null;
   let active = false;
+  const turn = o.turn !== undefined ? o.turn : (o.native ? null : takeTurn); // a made-up computer has no other user
   const warmTtlMs = o.warmTtlMs == null ? 300000 : o.warmTtlMs;
 
   // The realtime session factory: given, or a function returning one (read per run, so a key added later counts).
@@ -155,6 +171,7 @@ function createAgent(o = {}) {
    * (or frontmost) app and the live session. Idempotent. No picture of the screen leaves the machine here.
    */
   async function warm({ app = '' } = {}) {
+    if (native && typeof native.loadReader === 'function') Promise.resolve(native.loadReader()).catch(() => {});
     const t0 = Date.now();
     const jobs = [
       typeof native.ping === 'function' ? Promise.resolve().then(() => native.ping()).catch(() => null) : Promise.resolve(null),
@@ -177,6 +194,9 @@ function createAgent(o = {}) {
     if (!rt) { const out = { status: 'failed', code: 'no_live', message: NO_LIVE, live: true }; emit({ type: 'deepdive', kind: 'live', ok: false, error: NO_LIVE }); emit({ type: 'deepdive', kind: 'ended', ...out }); return out; }
     if (live.status().running) throw Object.assign(new Error('Deepdive is already running'), { code: 'busy' });
     active = true;
+    // One mouse, one job: also when the other Deepdive is another program.
+    const giveBack = turn ? await turn({ holdMs: (Number(rest.maxMs) || 900000) + 60000 }) : () => {};
+    if (!giveBack) { active = false; const out = { status: 'failed', code: 'taken', message: 'Another Deepdive is working on this computer right now. Wait until it is done, or press Esc twice to stop it.', actions: 0, ms: 0, live: true }; emit({ type: 'deepdive', kind: 'ended', ...out }); return out; }
     if (opening) { try { await opening; } catch (_) {} }
     const pre = waiting(rt);
     if (!pre) dropSession('switched');
@@ -184,13 +204,14 @@ function createAgent(o = {}) {
     try {
       return await live.run({ ...rest, maxMs: rest.maxMs || (maxTurns ? Math.min(600000, maxTurns * 30000) : undefined), session: pre, openSession: (sess) => rt.open({ ...sess, instructions: liveInstructions({ coords: rt.coords || 'px' }), openTimeoutMs: 10000 }) });
     } finally {
-      active = false; warmed = null;
+      active = false; warmed = null; giveBack();
       // The pre-opened session served this run; the next run opens its own (a session that carried pictures is not kept).
       if (pre) dropSession('used');
     }
   }
   async function close() {
     try { if (live) live.stop('close'); } catch (_) {}
+    if (badge) badge.hide();
     dropSession('close');
     try { if (monitor) monitor.stop(); } catch (_) {}
     try { if (watcher) await watcher.stop(); } catch (_) {}
@@ -212,7 +233,9 @@ function createAgent(o = {}) {
 }
 
 module.exports = {
-  createAgent, createRealtime: providers.createRealtime, createProvider: providers.createProvider, providerFromEnv: providers.providerFromEnv, providers,
+  ...require('./src/chat-driver'), // createChatDriver, listModels, baseOf: jobs by any AI service with the OpenAI chat format
+  createClaudeDriver: require('./src/claude-driver').createClaudeDriver, // createClaudeDriver, findClaude: jobs without a key, through the Claude Code of this computer
+  createAgent, defaultOpenApp, createRealtime: providers.createRealtime, createProvider: providers.createProvider, providerFromEnv: providers.providerFromEnv, providers,
   gate, planner, speed, LIVE_TOOLS, SUPPORTED_PLATFORMS: SUPPORTED, helperClient, NO_LIVE,
   createDeepdive, createJournal, createPerceiver, createGrants, createLoop, createLiveLoop, createModel, createMonitor, createWatcher, createWebSurface, createJudge, createNativeFor,
 };
