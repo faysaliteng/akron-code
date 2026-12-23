@@ -417,7 +417,7 @@ const BUILTIN = [
   { name: 'swarm', description: 'Toggle or launch multi-agent Swarm orchestration' },
   { name: 'best-of-n', description: 'Two to four models each try the task in their own worktree; Akron runs the tests in each and a judge picks one. /best-of-n apply winner|c1…c4 brings one in' },
   { name: 'subagents', description: 'Open Subagents inspector pane' },
-  { name: 'deepdive', description: 'Deepdive: Akron\'s own computer-use agent. /deepdive <task> runs it on your apps and web pages (--background keeps the pointer yours); /deepdive alone opens its panel' },
+  { name: 'deepdive', description: 'Deepdive: Akron\'s computer use. /deepdive <task> turns it on for this chat and does the task on your screen; /deepdive alone opens its settings' },
   { name: 'mission', description: 'Open Mission Control live session health board', guiEquivalent: true },
   { name: 'ask-history', description: 'Ask natural-language questions across past coding sessions', guiEquivalent: true },
   { name: 'customizations', description: 'Open Customizations Hub (Marketplace, Skills, Agents, Outputs, MCP)', guiEquivalent: true },

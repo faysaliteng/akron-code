@@ -1,18 +1,17 @@
 ---
 name: akron-desktop-computer
-description: "Control and inspect the native desktop GUI (`mcp__computer__screenshot`, `zoom`, `app_screenshot`, mouse/keyboard, `ax_find`), integrated terminal tabs (`mcp__terminal__*`), scheduled automations (`CronCreate`, `ScheduleWakeup`, `Monitor`), and built-in REA reverse engineering (`rea`)."
+description: "Use the desktop through Deepdive (`mcp__computer__deepdive`), integrated terminal tabs (`mcp__terminal__*`), scheduled automations (`CronCreate`, `ScheduleWakeup`, `Monitor`), and built-in REA reverse engineering (`rea`)."
 ---
 
-# Desktop Computer Use, Integrated Terminals, Automations & REA
+# The Computer (Deepdive), Integrated Terminals, Automations & REA
 
-## 1. Computer Use 2.0 (`mcp__computer__*`)
-- **Screen capture:**
-  - `mcp__computer__screenshot`: Saves a 1x logical-resolution PNG whose coordinates match `click(x, y)` **1:1**, and visually attaches it to the conversation.
-  - `mcp__computer__zoom`: Captures a high-DPI crop `{ x1, y1, x2, y2 }` for reading small UI text or icons cleanly.
-  - `mcp__computer__app_screenshot`: Captures a specific application window (`app`, `windowId`, `title`) cleanly without taking over the whole screen.
-- **Input & UI Tree:**
-  - `mcp__computer__click`, `move`, `drag`, `mouse_down`, `mouse_up`, `type`, `key`, `scroll`, `wait`, `batch`.
-  - `mcp__computer__ax_find` / desktop accessibility tools inspect native macOS Accessibility elements. If `-25211` (*not allowed assistive access*) appears on macOS, instruct the user to grant Accessibility permission to **Akron Code** under **System Settings → Privacy & Security → Accessibility** (never bypass TCC/OS permission prompts).
+## 1. The computer: Deepdive (`mcp__computer__deepdive`)
+Deepdive is Akron's only way to use the user's screen, mouse and keyboard. There are no single screenshot, click or type tools.
+- Call `mcp__computer__deepdive` `{ "task": "...", "app": "..." }` yourself when a request needs a desktop app or something only the screen shows. Put the whole job in one task: what to do, every value it needs, and what the screen shows when it is finished. Never put passwords, codes or card numbers in it.
+- It works alone until the job has ended (9 minutes at most) and answers with what the screen shows. Report only that. After the user stopped it (`Esc` or Stop), do not start it again unless they ask.
+- For files, code, commands and web pages your other tools are quicker (`browser_*` for the built-in browser, `ext_browser` for the user's own).
+- The **Deepdive** button at the message box makes a chat work through Deepdive alone.
+- macOS has to allow Akron Code two things: **Screen & System Audio Recording** and **Accessibility** (macOS 26 and later: *Device Control and Data Access*). The card at the Deepdive button opens both pages; only the user can turn the switches on.
 
 ## 2. Integrated Terminal Tabs (`mcp__terminal__*`) vs `Bash`
 - Use **`Bash`** (or `Bash(run_in_background: true)` + `TaskOutput` + `KillShell`) for standard agent shell commands, builds, tests, and git.

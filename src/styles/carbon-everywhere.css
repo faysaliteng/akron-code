@@ -217,6 +217,7 @@
 :where(:root[data-surface="emerald-carbon"]) .model-menu,
 :where(:root[data-surface="emerald-carbon"]) .tools-menu,
 :where(:root[data-surface="emerald-carbon"]) .style-menu,
+:where(:root[data-surface="emerald-carbon"]) .deepdive-card,
 :where(:root[data-surface="emerald-carbon"]) .conv-menu-pop,
 :where(:root[data-surface="emerald-carbon"]) .conv-popover,
 :where(:root[data-surface="emerald-carbon"]) .account-menu-pop,

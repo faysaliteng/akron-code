@@ -33,9 +33,10 @@ test('a run without the macOS permissions says what to switch on, and never shri
   try {
     const r = await h.run();
     assert.equal(r.ok, false); assert.equal(r.code, 'no_permission');
-    assert.match(r.error, /Screen Recording and Accessibility/);
-    assert.match(r.error, /Screen & System Audio Recording and Accessibility/);
-    assert.match(r.error, /quit and reopen Akron Code/);
+    assert.match(r.error, /two switches/);
+    assert.match(r.error, /Screen & System Audio Recording/);
+    assert.match(r.error, /after an update it can look on and still not count/);
+    assert.match(r.error, /\*\*Deepdive\*\* button/);
     assert.deepEqual(h.sessions, [], 'no session, so the window keeps its size');
     assert.deepEqual(h.claims, [], 'the mouse and keyboard were not claimed');
     assert.deepEqual(h.asked.sort(), ['ax:true', 'screen'], 'macOS is made to ask');
@@ -58,7 +59,7 @@ test('the page with the switch is one click away; only those two pages, and only
 
 test('only what is missing is named, and an unknown answer never blocks', async () => {
   const a = register({ screen: 'granted', trusted: false });
-  try { const r = await a.run(); assert.equal(r.code, 'no_permission'); assert.match(r.error, /needs Accessibility for/); assert.doesNotMatch(r.error, /Screen/); assert.deepEqual(a.asked, ['ax:true']); } finally { a.done(); }
+  try { const r = await a.run(); assert.equal(r.code, 'no_permission'); assert.match(r.error, /needs one switch in macOS for Akron Code: \*\*(Accessibility|Device Control and Data Access)\*\*/); assert.doesNotMatch(r.error, /Screen/); assert.deepEqual(a.asked, ['ax:true']); } finally { a.done(); }
   const b = register({ screen: 'unknown', trusted: true });
   try { const r = await b.run(); assert.notEqual(r.code, 'no_permission'); assert.deepEqual(b.asked, []); } finally { b.done(); }
   const c = register({ screen: 'denied', trusted: false, platform: 'win32' });

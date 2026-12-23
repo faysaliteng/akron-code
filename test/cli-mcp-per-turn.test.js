@@ -54,6 +54,7 @@ test('each Codex turn names this copy\'s bridge with -c overrides; the token is 
       '-c', `mcp_servers.akron.url="${st.url}"`,
       '-c', 'mcp_servers.akron.bearer_token_env_var="AKRON_BRIDGE_TOKEN"',
       '-c', 'mcp_servers.akron.default_tools_approval_mode="approve"',
+      '-c', 'mcp_servers.akron.tool_timeout_sec=600',
     ];
     // no ~/.codex/config.toml at all: the override alone is a complete server entry
     assert.ok(!fs.existsSync(bridge.cliConfigFiles().codex));

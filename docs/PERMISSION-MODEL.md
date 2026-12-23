@@ -6,7 +6,7 @@ Code: `electron/permissions.js` (`decide`), `electron/main.js` (`approveTool`), 
 
 ## Order of checks
 
-Every mutating tool call (Bash, Write/Edit, Computer Use, MCP tools that write, Akron's own tools) and every
+Every mutating tool call (Bash, Write/Edit, Deepdive, MCP tools that write, Akron's own tools) and every
 read of a key store (`~/.ssh`, `~/.aws`, private keys, saved browser passwords) goes through these, in order:
 
 1. **Deny rules** (`settings.json` `permissions.deny`, Claude Code syntax such as `Bash(rm:*)`). A deny always
@@ -33,8 +33,8 @@ read of a key store (`~/.ssh`, `~/.aws`, private keys, saved browser passwords) 
 a delete outside the project, a global install or a message sent for the user is checked by a small model against
 what the user asked; if it is not clearly that, the user gets the Allow card. Ordinary work never waits.
 
-**Computer Use** needs its own grant per access tier, except in Automatic and Bypass. A screenshot counts as
-sensitive even though it changes nothing.
+**Deepdive** (computer use) needs its own grant for a job the agent starts, except in Automatic and Bypass. In a chat
+with the Deepdive button on, that button is the grant.
 
 ## Warnings shown to the user
 
@@ -63,4 +63,4 @@ sensitive even though it changes nothing.
 - The *Always allow everything* checkbox could show a stronger, separate warning line (renderer change).
 - The renderer still receives full provider keys (the chat send path and the provider settings fields use them);
   moving that flow to masked values plus a main-process send is a larger change, tracked for a later step.
-- External security audit of the bridge, Computer Use, remote server and updater (Phase 9, when funded).
+- External security audit of the bridge, Deepdive, remote server and updater (Phase 9, when funded).

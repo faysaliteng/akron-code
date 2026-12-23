@@ -495,6 +495,8 @@ async function runAgentInner(opts) {
     if (name.startsWith('mcp__chrome__') && chromeControlOff()) return false;
     // Deepdive: only while it is switched on (Settings → Permissions & Privacy) and can run on this computer.
     if (name === 'mcp__computer__deepdive' && !require('./deepdive-tool').offered()) return false;
+    // Its single steps: only in a chat with the Deepdive button on, which names them (deepdive-chat.js).
+    if (require('./deepdive-tool').isStep(name) && opts.workerTurn !== 'deepdive') return false;
     // Delegation depth guard: a sub-agent at the limit does the work itself.
     if ((name === 'Task' || name === 'Agent' || name === 'Swarm') && depth >= MAX_AGENT_DEPTH) return false;
     if (!toolAllow) return true;
@@ -1918,8 +1920,8 @@ ${cliRunner.isCliProvider(provider)
       // 'planner' (the Supervisor planning) or true (a worker / the review step).
       // Team workers and the planner, and a maths/research turn the dispatcher gave
       // to one strong reasoning model: short instructions instead of the full set.
-      const wantWorker = (opts.workerTurn === true || opts.workerTurn === 'planner') ? opts.workerTurn : (reasonerTurn ? 'reasoner' : (soloTurn ? 'solo' : false));
-      const workerTurn = !leanTurn && wantWorker && process.env.AKRON_FULL_WORKER_PROMPT !== '1' ? wantWorker : false;
+      const wantWorker = (opts.workerTurn === true || opts.workerTurn === 'planner' || opts.workerTurn === 'deepdive') ? opts.workerTurn : (reasonerTurn ? 'reasoner' : (soloTurn ? 'solo' : false));
+      const workerTurn = !leanTurn && wantWorker && (process.env.AKRON_FULL_WORKER_PROMPT !== '1' || wantWorker === 'deepdive') ? wantWorker : false;
       const wireMessages = leanTurn ? leanMessages(midChatTalk ? smallTalkMessages(maskedMessages) : maskedMessages, quickTurn) : (workerTurn ? workerMessages(maskedMessages, currentCwd, workerTurn === true ? 'worker' : (workerTurn === 'solo' && soloRead ? 'solo-read' : workerTurn)) : maskedMessages);
       // What this step's context is made of, for the Environment panel's
       // breakdown (Cursor shows the same): sizes only, about 4 characters a token.
@@ -1960,7 +1962,7 @@ ${cliRunner.isCliProvider(provider)
         timeoutMs: opts.timeoutMs,
         // Only the top-level chat owns the conversation's CLI process; sub-agents
         // and swarm workers run one-shot so they never rewrite its history.
-        conversationId: depth === 0 && !opts._chunked && opts.convId ? String(opts.convId) : '',
+        conversationId: (depth === 0 || opts.workerTurn === 'deepdive') && !opts._chunked && opts.convId ? String(opts.convId) : '', // a Deepdive job's steps are bound to its own id
         onDelta: (text, thinking) => {
           if (thinking) turnThink += text.length; else turnChars += text.length;
           emit({ type: thinking ? 'thinking' : 'delta', text });

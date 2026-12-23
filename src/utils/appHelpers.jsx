@@ -1752,6 +1752,14 @@ function askedQuestions(a) {
   return qs.map((q) => String((q && (q.question || q.header)) || '').replace(/\s+/g, ' ').trim()).filter(Boolean).join(' · ');
 }
 
+// What a Deepdive call does on the screen, in a few words: the job, or its steps ("click View menu · type 63*27").
+function deepdiveStep(a) {
+  if (a.task) return String(a.task).slice(0, 90);
+  if (a.result) return String(a.result).slice(0, 90);
+  const list = Array.isArray(a.steps) ? a.steps : [a];
+  return list.map((s) => (s && s.action ? [s.action, String(s.target || s.text || s.combo || s.app || '').replace(/\s+/g, ' ').trim()].filter(Boolean).join(' ') : '')).filter(Boolean).join(' · ').slice(0, 90);
+}
+
 export function describeTool(name, args) {
   const a = args || {};
   const base = (p) => String(p || '').replace(/\\/g, '/').split('/').filter(Boolean).pop() || '';
@@ -1794,6 +1802,9 @@ export function describeTool(name, args) {
     case 'ToolSearch': return { verb: 'Loading tools', target: String(a.query || '').replace(/^select:/, '').replace(/mcp__akron__/g, '').replace(/\bext_browser\b/g, 'Browser Bot').replace(/,/g, ', ').slice(0, 60), icon: 'Wrench' };
     default: {
       const nStr = String(name || '');
+      const comp = /^(?:mcp__akron__)?mcp__computer__(.+)$/.exec(nStr);
+      if (comp && comp[1].startsWith('deepdive')) return { verb: 'Deepdive', target: deepdiveStep(a), icon: 'Deepdive' };
+      if (comp) return { verb: 'Computer', target: comp[1].replace(/_/g, ' '), icon: 'Wrench' }; // chats from before 1.8.60
       if (nStr.startsWith('mcp__rea__')) {
         return { verb: 'REA · ' + nStr.replace(/^mcp__rea__/, ''), target: shortPath(a.path || a.binary_path || a.target || a.query || ''), icon: 'Orbit' };
       }

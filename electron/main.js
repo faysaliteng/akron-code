@@ -659,9 +659,6 @@ function applyFeatures(features) {
     if (features.bridges) cw.startBridge().catch(() => {}); else cw.stopBridge();
   } catch (_) {}
   try {
-    if (features.computerUseTeach && computeruse.grant) { computeruse.grant('teach_access', { remember: false }); applyFeatures.teachGranted = true; } else if (applyFeatures.teachGranted && computeruse.revoke) { computeruse.revoke('teach_access'); applyFeatures.teachGranted = false; } // teach access lasts while the toggle is on
-  } catch (_) {}
-  try {
     if (features.extensions && extHost && extHost.scan) extHost.scan();
   } catch (_) {}
 }
@@ -942,7 +939,7 @@ ipcMain.handle('autobot:run', async (event, payload) => {
     if (mode === 'acceptEdits' && EDIT_TOOLS.has(toolName)) return true;
     return await promptPermission(toolName, toolArgs);
   };
-  const unbindBridgeApprover = (() => { try { return require('./tool-bridge').bindApprover(runId, require('./bridge-approval').createBridgeApprove({ getMode: () => runEntry.mode || permissions || 'auto', cwd: runCwd, convId, permGate, promptPermission, send, computerGrant, autoApprove: autoApproveAgentTools, askQuestion: (q) => questionGate.askStructured({ raw: q, runId, convId, signal: ac.signal, emit: send }), review: store.getFeatures().autoReview !== false ? (t, a) => require('./auto-review').reviewInAutoMode({ toolName: t, toolArgs: a, cwd: runCwd, messages, provider, orchestrator: store.getOrchestrator(), signal: ac.signal, convId, send }) : null }), runCwd, { convId, shell: shells, emit, signal: ac.signal, swarm: swarm === true, permissionMode: permissions || 'auto', provider, runAgent: (o) => runAgent({ provider, cwd: runCwd, emit, signal: ac.signal, shell: shells, permissionMode: permissions || 'auto', depth: 1, ...o }) }); } catch (_) { return () => {}; } })(); // bridge tools from a headless CLI get Akron's Allow card (bridge-turn.js: the chat's terminal, artifacts, Swarm); remote commands in Auto get Auto-Review
+  const unbindBridgeApprover = (() => { try { return require('./tool-bridge').bindApprover(runId, require('./bridge-approval').createBridgeApprove({ getMode: () => runEntry.mode || permissions || 'auto', cwd: runCwd, convId, permGate, promptPermission, send, computerGrant, autoApprove: autoApproveAgentTools, askQuestion: (q) => questionGate.askStructured({ raw: q, runId, convId, signal: ac.signal, emit: send }), review: store.getFeatures().autoReview !== false ? (t, a) => require('./auto-review').reviewInAutoMode({ toolName: t, toolArgs: a, cwd: runCwd, messages, provider, orchestrator: store.getOrchestrator(), signal: ac.signal, convId, send }) : null }), runCwd, { convId, shell: shells, emit, signal: ac.signal, swarm: swarm === true, permissionMode: permissions || 'auto', provider, messages, runAgent: (o) => runAgent({ provider, hydrateProvider, cwd: runCwd, emit, signal: ac.signal, shell: shells, permissionMode: permissions || 'auto', depth: 1, ...o }) }); } catch (_) { return () => {}; } })(); // bridge tools from a headless CLI get Akron's Allow card (bridge-turn.js: the chat's terminal, artifacts, Swarm); remote commands in Auto get Auto-Review
   // Bring up any `.mcp.json` / `~/.claude.json` servers declared for this
   // project before the turn starts, and expose their tools to the model.
   try {

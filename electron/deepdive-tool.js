@@ -1,12 +1,15 @@
 'use strict';
 /**
- * The chat agent's way to use Deepdive: `mcp__computer__deepdive { task, app }` hands a whole job on the screen
- * (any app, any browser, several of them) to the live agent and answers when it has ended.
+ * Deepdive is Akron's only computer use. The chat agent's way to it: `mcp__computer__deepdive { task, app }` hands over a
+ * whole job on the screen (any app, any browser, several of them) and answers when it has ended. The chat's own model
+ * drives it, or the best signed-in one that can (deepdive-chat.js runJob); the live model only when none of them can.
  *
  * It resolves to the executor `computer_deepdive_run`, so tools.js gates it like every other Computer Use tool
  * (settings rules, plan mode, the "Allow Computer Use?" card at the full-control tier where the chat's mode asks).
  * The task text is written by the chat model, not by the user: paying is only taken as asked for when the user's
  * own message says so (`userWords`), else Deepdive's own card asks first.
+ *
+ * With the Deepdive button on, a chat's own model drives instead, step by step (`STEP_DEFS`, the package's MCP tools).
  *
  * ipc/ipc-deepdive.js registers the running service here (one per app); without it (the headless CLI) the tool
  * is not offered and says so when called.
@@ -17,18 +20,45 @@ let service = null;
 const DEFS = [
   {
     name: NAME,
-    description: '[computer] Hand a whole job on the user\'s screen to Deepdive, Akron\'s fast live computer agent: it watches the screen as it changes and uses the real mouse and keyboard in any app and any browser, switching between them as needed. Prefer it to single click/type calls when a job takes more than two or three steps in desktop apps. Give the complete task with every value it needs, the app to start in, and what the screen shows when it is finished. It works alone until the job has ended (up to 10 minutes) and answers with how it ended; check the result before you say that it is done. Never put passwords, codes or card numbers in the task.',
+    description: '[computer] Turn on Deepdive, Akron\'s computer use, for one job on the user\'s screen: it sees the whole screen and uses the real mouse and keyboard in any app and any browser, switching between them as needed. It is the only way to use the screen, so call it yourself whenever a request needs a desktop app or something only the screen shows; for files, code, commands and web pages your other tools are quicker. Give the complete task with every value it needs, the app to start in, and what the screen shows when it is finished. It works alone until the job has ended (9 minutes at most) and answers with how it ended; check the result before you say that it is done. Never put passwords, codes or card numbers in the task.',
     parameters: {
       type: 'object',
       properties: {
         task: { type: 'string', description: 'The complete job in plain words, e.g. "In Numbers, open Budget, add a row Hosting 40 under Software, save it. Done when the total shows 1,240."' },
         app: { type: 'string', description: 'The app to start in, by its name, e.g. "Numbers". Leave out to start from what is in front.' },
-        maxMinutes: { type: 'number', description: 'Stop after this many minutes (1 to 10, default 5)' },
+        maxMinutes: { type: 'number', description: 'Stop after this many minutes (1 to 9, default 9)' },
       },
       required: ['task'],
     },
   },
 ];
+
+// The steps themselves, for a chat with the Deepdive button on (deepdive-chat.js): its own model drives.
+const STEP_PREFIX = 'mcp__computer__';
+const STEP_DEFS = require('../deepdive/src/mcp').TOOLS.map((t) => ({ name: STEP_PREFIX + t.name, description: `[computer] ${t.description}`, parameters: t.inputSchema }));
+const STEP_NAMES = STEP_DEFS.map((d) => d.name);
+const isStep = (name) => STEP_NAMES.includes(String(name || ''));
+// Akron's older single tools (screenshot, click, type …) are gone since 1.8.60; a chat, skill or CLI may still name one.
+const isRetired = (name) => /^(?:mcp__computer__|computer_)(?!deepdive|replay_desktop_skill|desktop_record)/.test(String(name || ''));
+const RETIRED_NOTE = 'That tool is gone: Akron uses the computer through Deepdive only. Call mcp__computer__deepdive with the whole job: { "task": "what to do, and what the screen shows when it is finished" }.';
+/** Why no step can be done now, in words for the person, or ''. */
+function stepsUnavailable() { try { return service && service.stepsUnavailable ? service.stepsUnavailable() : 'Deepdive needs the Akron Code window; it is not available here.'; } catch (e) { return String((e && e.message) || e); } }
+// The chat whose job is on the screen. Another chat neither steps in it nor ends it.
+let owner = null;
+async function endSteps(conv = '') { if (owner !== String(conv || '')) return; owner = null; try { if (service && service.endSteps) await service.endSteps(); } catch (_) {} }
+/** One step call: `{ content, imageDataUrl }`, the picture being what the screen shows after it. */
+async function executeStep(name, args = {}, ctx = {}) {
+  const chat = require('./deepdive-chat');
+  const who = String(ctx.convId || ctx.deepdiveFor || '');
+  if (who && !chat.allows(who)) return { content: 'Deepdive is not switched on for this chat (the button at the message box).', isError: true };
+  if (!service || !service.step) return { content: stepsUnavailable(), isError: true };
+  if (owner !== null && owner !== who && service.busy && service.busy()) return { content: 'Deepdive is working on another chat\'s job, and there is only one mouse. Tell the user to wait for that job or stop it.', isError: true };
+  if (/_start$/.test(name) || owner === null) owner = who;
+  const r = await service.step(name.slice(STEP_PREFIX.length), args, { signal: ctx.signal || null, words: chat.userWords(who) });
+  const text = (r.content || []).filter((c) => c.type === 'text').map((c) => c.text).join('\n');
+  const pic = (r.content || []).find((c) => c.type === 'image');
+  return { content: text || 'Done.', ...(r.isError ? { isError: true } : {}), ...(pic ? { imageDataUrl: `data:${pic.mimeType};base64,${pic.data}` } : {}) };
+}
 
 // A request that needs the screen: "use my computer", "in Calculator", "open DaVinci Resolve", in Akron's eight languages.
 // Such a turn keeps Akron's full set of tools (a short request otherwise runs with a coding model's few), and this one is sent with it.
@@ -53,6 +83,11 @@ async function execute(args = {}, ctx = {}) {
   if (!service) return no('Deepdive needs the Akron app window; it is not available here.');
   const task = String(args.task || '').trim();
   if (!task) return no('Deepdive needs a task: say what to do and what the screen shows when it is finished.');
+  const by = ctx.deepdiveTurn && typeof ctx.deepdiveTurn.runAgent === 'function' ? ctx.deepdiveTurn : typeof ctx.runAgent === 'function' ? ctx : null;
+  if (by) {
+    const r = await require('./deepdive-chat').runJob({ task, app: typeof args.app === 'string' ? args.app.trim() : '', words: String(ctx.userWords || ''), cwd: ctx.cwd, signal: ctx.signal || null, runAgent: by.runAgent, provider: by.provider, orchestrator: by.poolOrchestrator || by.orchestrator, convId: ctx.convId || ctx.deepdiveFor || '', maxMinutes: args.maxMinutes });
+    if (!r.noModel || !(service.live && service.live())) return r.ok ? r.text : no(r.text);
+  }
   const minutes = Number(args.maxMinutes);
   const started = await service.start({ task, app: typeof args.app === 'string' ? args.app.trim() : '', words: String(ctx.userWords || ''), maxMs: (Number.isFinite(minutes) && minutes > 0 ? Math.min(10, Math.max(1, minutes)) : 5) * 60000, signal: ctx.signal || null });
   if (!started.ok) return no(started.error || 'Deepdive could not start.');
@@ -62,4 +97,8 @@ async function execute(args = {}, ctx = {}) {
   return no(`${text}${e.status === 'stopped' ? ' The user stopped it: do not start it again unless they ask.' : ''}`);
 }
 
-module.exports = { NAME, DEFS, wantsComputer, setService, offered, execute };
+/** The window's button shows it while an agent's own job runs. */
+function announce(evt) { try { if (service && service.announce) service.announce(evt); } catch (_) {} }
+const busy = () => { try { return !!(service && service.busy && service.busy()); } catch (_) { return false; } };
+
+module.exports = { isRetired, RETIRED_NOTE, announce, busy, NAME, DEFS, STEP_DEFS, STEP_NAMES, isStep, stepsUnavailable, endSteps, executeStep, wantsComputer, setService, offered, execute };

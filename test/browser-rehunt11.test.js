@@ -7,10 +7,9 @@ const path = require('node:path');
 
 const v2 = require('../electron/browser-bot-v2');
 const browser = require('../electron/browser');
-const computer = require('../electron/computer');
 const skills = require('../electron/browser-skills');
 const buildExec = require('../electron/tools/browser-executors');
-const { checkoutGuard, extBrowserPreflight, runExtBatch, desktopPaneGuard, PAY_APPROVE } = buildExec;
+const { checkoutGuard, extBrowserPreflight, runExtBatch, PAY_APPROVE } = buildExec;
 const tools = require('../electron/tools');
 const ROOT = path.join(__dirname, '..');
 const ex = buildExec({ truncate: (x) => x });
@@ -291,40 +290,6 @@ test('timeouts are sized for the prompts: ext batch grows with its steps, js cov
   assert.ok(t('browser_js') >= 2 * 2 * 60 * 1000 + 60 * 1000);
   assert.ok(t('browser_replay_skill', { name: 'nope' }) <= 30 * 60 * 1000);
   assert.match(fs.readFileSync(path.join(ROOT, 'electron', 'tools.js'), 'utf8'), /toolTimeoutMs\(name, args\), name, ctx\.signal, ctx\._toolAbort/);
-});
-
-/* ---------- 7. desktop tools aimed at the in-app pane ---------- */
-test('desktop click/key/type/batch go through the checkout gate while Akron is in front and the pane holds a payment page', async () => {
-  reset();
-  const deps = (over = {}) => ({ hasGuest: () => true, frontBundleId: async () => 'com.akronbot.app', executeJS: async () => ({ ok: true, result: page() }), getURL: () => ORIGIN + '/checkout', getTitle: () => 'Checkout', ...over });
-  let ask = counter(NO);
-  assert.match(String(await desktopPaneGuard('click', { label: 'x' }, { askUser: ask }, deps())), /BLOCKED/);
-  assert.equal(ask.n, 1);
-  ask = counter(NO);
-  assert.equal(await desktopPaneGuard('click', {}, { askUser: ask }, deps({ hasGuest: () => false })), null); // no pane
-  assert.equal(await desktopPaneGuard('click', {}, { askUser: ask }, deps({ frontBundleId: async () => 'com.apple.finder' })), null); // another app
-  assert.equal(await desktopPaneGuard('click', {}, { askUser: ask }, deps({ executeJS: async () => ({ ok: true, result: page({ url: 'https://news.example.test/', title: 'N', hasCardField: false, text: 'x' }) }) })), null);
-  assert.match(String(await desktopPaneGuard('click', { app: 'Akron Code' }, { askUser: ask }, deps({ frontBundleId: async () => 'com.apple.finder' }))), /BLOCKED/); // names Akron
-  assert.equal(ask.n, 1);
-  // executors
-  let clicks = 0; let keys = 0; let batches = 0;
-  const saved = { click: computer.click, key: computer.key, batch: computer.batch, fb: computer.frontmostBundleId };
-  computer.click = async () => { clicks++; return {}; };
-  computer.key = async () => { keys++; return {}; };
-  computer.batch = async (o) => { batches++; return { executed: ['1:' + (o.actions[0] && o.actions[0].action)], screenshot: null }; };
-  computer.frontmostBundleId = async () => 'com.akronbot.app';
-  try {
-    await stubBrowser({ hasGuest: () => true, executeJS: async () => ({ ok: true, result: page() }), getURL: () => ORIGIN + '/checkout', getTitle: () => 'Checkout' }, async () => {
-      const no = counter(NO);
-      assert.match(String(await ex.computer_click({ x: 5, y: 5 }, { askUser: no })), /BLOCKED/);
-      assert.match(String(await ex.computer_key({ keys: 'Return' }, { askUser: no })), /BLOCKED/);
-      assert.equal(clicks + keys, 0);
-      const bt = await ex.computer_batch({ actions: [{ action: 'wait', ms: 1 }, { action: 'click', x: 1, y: 2 }] }, { askUser: no });
-      assert.match(String(bt), /step 2 stopped/);
-      assert.equal(batches, 1); // the harmless first step ran, the click did not
-      assert.equal(no.n, 3);
-    });
-  } finally { computer.click = saved.click; computer.key = saved.key; computer.batch = saved.batch; computer.frontmostBundleId = saved.fb; }
 });
 
 /* ---------- 8. exports ---------- */

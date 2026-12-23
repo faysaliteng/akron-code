@@ -340,7 +340,7 @@ export function DesktopRecorderPanel({ setNotice, setError, onSaved }) {
               <input className="cust-input" type="password" autoComplete="off" value={runFor.secrets[s.id] || ''} onChange={(e) => setRunFor({ ...runFor, secrets: { ...runFor.secrets, [s.id]: e.target.value } })} />
             </label>
           ) : null))}
-          <p className="dskr-note">Akron asks for Computer Use full control first, then brings each app forward and finds every control by its accessibility name. It stops at the first step it cannot find. Secrets are typed once and never saved.</p>
+          <p className="dskr-note">Akron asks for full control of the computer first, then brings each app forward and finds every control by its accessibility name. It stops at the first step it cannot find. Secrets are typed once and never saved.</p>
           {progress && <div className="dskr-status" role="status">Step {progress.index + 1} of {progress.total}: {progress.words}</div>}
           {runMsg && <div className="dskr-status" role="status">{runMsg}</div>}
           <div className="cust-editor-foot">

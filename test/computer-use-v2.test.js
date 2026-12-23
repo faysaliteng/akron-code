@@ -11,7 +11,6 @@ process.env.USERPROFILE = TMP;
 
 const computer = require('../electron/computer');
 const winLinux = require('../electron/computer-win-linux');
-const { toolDefinitions, executorsByTool, runTool } = require('../electron/tools');
 
 let pass = 0;
 async function check(name, fn) {
@@ -53,28 +52,6 @@ async function check(name, fn) {
     const c = computer.acquireLock('session-B', 15000);
     assert.strictEqual(c.ok, true);
     computer.releaseLock('session-B');
-  });
-
-  await check('all 25 Computer Use 2.0 tools are registered and permission-gated', async () => {
-    const expected = [
-      'mcp__computer__screenshot', 'mcp__computer__zoom', 'mcp__computer__app_screenshot',
-      'mcp__computer__click', 'mcp__computer__move', 'mcp__computer__drag',
-      'mcp__computer__mouse_down', 'mcp__computer__mouse_up', 'mcp__computer__cursor_position',
-      'mcp__computer__scroll', 'mcp__computer__type', 'mcp__computer__key', 'mcp__computer__hold_key',
-      'mcp__computer__wait', 'mcp__computer__screen_size', 'mcp__computer__switch_display',
-      'mcp__computer__open_app', 'mcp__computer__activate_app', 'mcp__computer__list_windows',
-      'mcp__computer__ax_find', 'mcp__computer__app_menu', 'mcp__computer__clipboard_read',
-      'mcp__computer__clipboard_write', 'mcp__computer__batch', 'mcp__computer__record',
-    ];
-    const defs = new Set(toolDefinitions.map((d) => d.name));
-    for (const nm of expected) {
-      assert.ok(defs.has(nm), `missing toolDefinition ${nm}`);
-      assert.ok(/^computer_/.test(executorsByTool[nm] || ''), `missing computer_* executor for ${nm}`);
-    }
-    const denied = await runTool('mcp__computer__ax_find', { query: 'Save' }, {
-      approveTool: async () => false,
-    });
-    assert.strictEqual(denied.denied, true);
   });
 
   await check('switch_display refuses a display that does not exist instead of claiming ok', async () => {
@@ -144,17 +121,6 @@ async function check(name, fn) {
     } finally {
       computer._setScreenTrust(null);
     }
-  });
-
-  await check('wait & batch tools execute cleanly with consent', async () => {
-    const res = await runTool('mcp__computer__batch', {
-      actions: [{ action: 'wait', ms: 15 }, { action: 'wait', ms: 15 }],
-      screenshotAfter: false,
-    }, {
-      approveTool: async () => true,
-    });
-    assert.strictEqual(!!res.isError, false, res.content);
-    assert.ok(/Executed 2 actions/.test(res.content), res.content);
   });
 
   try { fs.rmSync(TMP, { recursive: true, force: true }); } catch (_) {}

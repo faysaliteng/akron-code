@@ -98,6 +98,7 @@ const GROUP_OF = {
   NotebookRead: ['notebooks'], list_notebooks: ['notebooks'], ReadDocument: ['docs'], GenerateDocument: ['docs'], PushNotification: ['notify'],
 };
 const GROUP_PATTERNS = [
+  [/^mcp__computer__deepdive_[a-z]+$/, ['deepdive']], // the single steps: only for a chat with the Deepdive button on
   [/^browser_[a-z_]+$/, ['ui', 'browser']],
   [/^mcp__computer__[a-z_]+$/, ['computer']],
   [/^mcp__terminal__[a-z_]+$/, ['ide']], // the user's Akron IDE terminal tabs
@@ -131,6 +132,7 @@ const ALLOW = (name, defs = null) => {
   if (remoteTurn().isRemoteTool(n)) return Boolean(remoteTurn().active());
   if (n === 'Swarm' && !swarmAllowed()) return false;
   if (n === 'mcp__computer__deepdive' && !require('./deepdive-tool').offered()) return false; // only where Deepdive can run
+  if (require('./deepdive-tool').isStep(n) && require('./deepdive-tool').stepsUnavailable()) return false;
   // An explicitly grouped name (incl. aliases such as codebase_search), or any other defined tool.
   return Boolean(explicitGroupsOf(n)) || knownTool(n, defs) || isRegisteredCustomTool(n);
 };
@@ -287,7 +289,7 @@ function bridgeTools(defs, groups = null, { headless = false } = {}) {
   const every = Boolean(want && want.has('all'));
   // No groups (or the `core` pseudo-group): the core set; opt-in groups only when named.
   const inScope = (g) => (want ? want.has(g) || (want.has('core') && CORE_GROUPS.has(g)) : CORE_GROUPS.has(g));
-  const tools = all.filter((d) => d && d.name && ALLOW(d.name, all) && !(headless && needsAppWindow(d.name, d)) && (every || groupsOf(d.name).some(inScope))).map((d) => ({
+  const tools = all.filter((d) => d && d.name && ALLOW(d.name, all) && !(headless && needsAppWindow(d.name, d)) && ((every && groupsOf(d.name)[0] !== 'deepdive') || groupsOf(d.name).some(inScope) || (d.name === 'mcp__computer__deepdive' && [...want].some((g) => g !== 'approve' && g !== 'deepdive')))).map((d) => ({
     name: d.name,
     description: d.description || d.name,
     inputSchema: d.parameters && typeof d.parameters === 'object' ? d.parameters : { type: 'object', properties: {} },
@@ -299,7 +301,8 @@ function bridgeTools(defs, groups = null, { headless = false } = {}) {
 function indicatorFor(name) {
   if (name === 'ext_browser') return 'Using your browser (Akron Browser Bot)';
   if (name === 'mcp__computer__deepdive') return 'Deepdive is using your computer';
-  if (name.startsWith('mcp__computer__')) return 'Using your computer (Computer Use)';
+  if (require('./deepdive-tool').isStep(name)) return ''; // its own sign is on the screen, and there are many of them
+  if (name.startsWith('mcp__computer__')) return 'Using your computer';
   if (name.startsWith('browser_')) return 'Using the in-app browser';
   if (name === 'CreateCustomTool' || name === 'create_skill' || name === 'ExtractSkill') return 'Creating a reusable tool/skill';
   if (name === 'RunCustomTool') return 'Running a custom tool';
@@ -331,6 +334,7 @@ async function handleRpc(msg, deps) {
     const name = String((params && params.name) || '');
     const args = (params && params.arguments && typeof params.arguments === 'object') ? params.arguments : {};
     if (name === APPROVE_TOOL) return reply(await approveToolUse(args, deps));
+    if (require('./deepdive-tool').isRetired(name)) return reply({ content: [{ type: 'text', text: require('./deepdive-tool').RETIRED_NOTE }], isError: true });
     if (!ALLOW(name, deps.toolDefinitions)) return fail(-32602, `tool not available through the Akron bridge: ${name}`);
     if (deps.headless && needsAppWindow(name, (deps.toolDefinitions || []).find((d) => d && d.name === name))) {
       return reply({ content: [{ type: 'text', text: appWindowRefusal(name) }], isError: true });
@@ -339,10 +343,14 @@ async function handleRpc(msg, deps) {
     // for. Without an existing grant the bridge refuses instead of acting.
     // Without a grant yet, the running Akron chat shows its "Allow Computer Use?"
     // card (Allow for this session, or Remember on this PC) instead of refusing.
+    // Deepdive's single steps belong to a chat with its button on, and need no card there: that button is the permission.
+    const stepOf = require('./deepdive-tool').isStep(name) ? (bindingFor(deps) || {}).convId : null;
+    if (stepOf !== null && !require('./deepdive-chat').allows(stepOf)) return reply({ content: [{ type: 'text', text: 'Deepdive is not switched on for this chat (the button at the message box in Akron).' }], isError: true });
+    if (stepOf) markApproved(args);
     if (!deps.approve && ambiguousCaller(deps) && (name.startsWith('mcp__computer__') || needsApproval(name, args))) {
       return reply({ content: [{ type: 'text', text: AMBIGUOUS_NOTE(name) }], isError: true });
     }
-    if (name.startsWith('mcp__computer__') && !(deps.allowComputer && deps.allowComputer(name, args))) {
+    if (!stepOf && name.startsWith('mcp__computer__') && !(deps.allowComputer && deps.allowComputer(name, args))) {
       const approve = deps.approve || activeApprover(deps);
       let ok = false;
       if (approve) { try { const v = await approve(name, args); ok = typeof v === 'boolean' ? v : Boolean(v && (v.allow ?? v.approved)); } catch (_) { ok = false; } }
@@ -431,6 +439,14 @@ async function start({ home, runTool, toolDefinitions, notify, version, cwd, all
       if (Array.isArray(msg)) {
         const out = (await Promise.all(msg.map((m) => handleRpc(m, reqDeps)))).filter(Boolean);
         return out.length ? send(200, out) : send(202);
+      }
+      // A Deepdive job may take minutes, and a client gives up on an answer that has not begun: begin it, then keep the line warm.
+      if (msg && msg.method === 'tools/call' && msg.params && msg.params.name === 'mcp__computer__deepdive' && /text\/event-stream/.test(String(req.headers.accept || ''))) {
+        res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
+        res.write(': working\n\n');
+        const beat = setInterval(() => { try { res.write(': working\n\n'); } catch (_) {} }, 15000);
+        try { res.end(`event: message\ndata: ${JSON.stringify(await handleRpc(msg, reqDeps))}\n\n`); } finally { clearInterval(beat); }
+        return undefined;
       }
       const out = await handleRpc(msg, reqDeps);
       return out ? send(200, out) : send(202);
@@ -694,6 +710,7 @@ function codexMcpArgs(file = cliConfigFiles().codex, s = state, groups = null, c
       '-c', `mcp_servers.akron.url=${JSON.stringify(url)}`,
       '-c', 'mcp_servers.akron.bearer_token_env_var="AKRON_BRIDGE_TOKEN"',
       '-c', 'mcp_servers.akron.default_tools_approval_mode="approve"',
+      '-c', 'mcp_servers.akron.tool_timeout_sec=600', // Codex gives a tool one minute; a Deepdive job or a video takes longer
     ];
   }
   if (!entryUrl('codex', file)) return [];

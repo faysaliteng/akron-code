@@ -1213,43 +1213,10 @@ export function SettingsModalBody({
                   </div>
                   <p className="muted">{T('code.permissions.hint')}</p>
                   <label className="check"><input type="checkbox" checked={!!features.trustedFolders} onChange={(e) => saveFeat({ ...features, trustedFolders: e.target.checked })} /> Trusted folders (pre-approve shell exec in these dirs)</label>
-                  <label className="check"><input type="checkbox" checked={!!features.computerUse} onChange={(e) => saveFeat({ ...features, computerUse: e.target.checked })} /> Computer Use (3-OS screen + mouse glide + keyboard + emerald HUD)</label>
                   <label className="check" data-testid="auto-review-toggle" title="Ordinary work runs at once. A push, a password or key, an upload, a delete outside the project, a global install or a message sent for you is checked first by a small fast model against what you asked; if it is not clearly what you asked for, you get the Allow card."><input type="checkbox" checked={features.autoReview !== false} onChange={(e) => saveFeat({ ...features, autoReview: e.target.checked })} /> Auto-Review in Auto mode: risky actions are checked against what you asked before they run</label>
-                  <label className="check"><input type="checkbox" checked={!!features.autoApproveAgentTools} onChange={(e) => saveFeat({ ...features, autoApproveAgentTools: e.target.checked })} /> Always allow everything: commands, Computer Use and Akron&apos;s own tools (never asks, like Bypass)</label>
-                  <label className="check"><input type="checkbox" checked={!!features.computerUseTeach} onChange={(e) => saveFeat({ ...features, computerUseTeach: e.target.checked })} /> Computer Use — teach &amp; watch/record</label>
-                  <label className="check" data-testid="cu-verify-toggle" title="After each click, typed text, key, ax_click or drag, Akron compares the screen and the focused control before and after; if nothing changed it retries once and tells the agent."><input type="checkbox" checked={features.computerUseVerify !== false} onChange={(e) => saveFeat({ ...features, computerUseVerify: e.target.checked })} /> Computer Use — check every action for a visible change (retry once)</label>
-                  <div style={{ display: 'flex', gap: 8, margin: '6px 0 10px', flexWrap: 'wrap' }}>
-                    <button
-                      type="button"
-                      className="btn-mini"
-                      data-testid="cu-preview-hud-btn"
-                      onClick={async () => {
-                        try {
-                          const r = await window.autobot?.computerUsePreviewHud?.();
-                          if (setNotice) setNotice(r && r.previewed ? 'Previewing Computer Use HUD + Stop pill…' : 'HUD preview ready (macOS/Win11/Linux desktop).');
-                        } catch (_) {}
-                      }}
-                    >
-                      Preview Emerald Screen HUD
-                    </button>
-                    <button
-                      type="button"
-                      className="btn-mini"
-                      data-testid="cu-doctor-btn"
-                      onClick={async () => {
-                        try {
-                          const d = await window.autobot?.computerUseDoctor?.();
-                          if (setNotice && d) setNotice(d.ready
-                            ? `Computer Use (${d.platform}): Ready · ${d.screen?.width || 0}x${d.screen?.height || 0}`
-                            : `Computer Use (${d.platform}): missing ${(d.missing && d.missing.length ? d.missing.join(' + ') : 'OS permissions')} — ${d.hint || 'open System Settings › Privacy & Security and enable it for Akron Code.'}`);
-                        } catch (_) {}
-                      }}
-                    >
-                      Check 3-OS Driver Status
-                    </button>
-                  </div>
-                  <DeepdiveAnchor /><label className="check" data-testid="deepdive-toggle" title="Akron's own computer-use agent: it watches your whole screen live and does a job you give it with the real mouse and keyboard, in any app and any browser. Start it from a chat (just ask, or /deepdive) or from the panel below. Moving the mouse or typing pauses it; Escape twice stops it. It needs an OpenAI or Gemini key. Works on macOS and Windows."><input type="checkbox" checked={!!features.deepdive} onChange={(e) => saveFeat({ ...features, deepdive: e.target.checked })} /> Deepdive — Akron&apos;s own live computer agent (any app, any browser, voice)</label>
-                  {features.deepdive && <DeepdivePanel settings={settings} setNotice={setNotice} />}
+                  <label className="check"><input type="checkbox" checked={!!features.autoApproveAgentTools} onChange={(e) => saveFeat({ ...features, autoApproveAgentTools: e.target.checked })} /> Always allow everything: commands, Deepdive and Akron&apos;s own tools (never asks, like Bypass)</label>
+                  <DeepdiveAnchor /><label className="check" data-testid="deepdive-toggle" title="Akron uses your computer through Deepdive only: it sees your whole screen and does a job with the real mouse and keyboard, in any app and any browser. Turn it on for a chat with the button at the message box, or just ask: the agent starts it when a job needs the screen. The chat's own model drives it. Escape or Stop ends it. Works on macOS and Windows."><input type="checkbox" checked={!!features.deepdive && features.computerUse !== false} onChange={(e) => saveFeat({ ...features, deepdive: e.target.checked, computerUse: e.target.checked })} /> Deepdive — Akron&apos;s computer use (any app, any browser)</label>
+                  {features.deepdive && features.computerUse !== false && <DeepdivePanel settings={settings} setNotice={setNotice} />}
                   <label className="check"><input type="checkbox" checked={!!features.chrome} onChange={(e) => saveFeat({ ...features, chrome: e.target.checked })} /> Chrome control (CDP)</label>
                   {features.chrome && (
                     <div className="row">

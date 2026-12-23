@@ -37,6 +37,7 @@
  */
 const deepdive = require('../../deepdive');
 const { createVoice } = require('../../deepdive/src/voice');
+const { createBadge, createSign } = require('../../deepdive/src/badge');
 const { NAMES: SPEEDS, normalizeSpeed } = require('../../deepdive/src/speed');
 const host = require('../deepdive-host');
 const { gate } = deepdive;
@@ -65,10 +66,11 @@ function cardWindow() {
 
 function register({ ipcMain, electron = null, computer, computeruse, pendingComputerUseRef, broadcast, store, createNative, journalDir, grantsFile, platform = process.platform,
   hud = null, confirm = null, audit = null, listAudit = null, model = null, openApp = undefined, speaker = null,
-  monitor: monitorDep = undefined, watcher: watcherDep = undefined, web: webDep = undefined, judge: judgeDep = undefined, live: liveDep = undefined, tiny = undefined, helperDir = '', warmOnStart = undefined } = {}) {
+  monitor: monitorDep = undefined, watcher: watcherDep = undefined, web: webDep = undefined, judge: judgeDep = undefined, live: liveDep = undefined, tiny = undefined, helperDir = '', warmOnStart = undefined, createStepAgent = null, execFile = null, badge: badgeDep = undefined } = {}) {
   const keysHeld = () => { try { const rt = realtime(); return (rt && rt.has) || {}; } catch (_) { return {}; } };
   const send = (evt) => { try { broadcast && broadcast(evt && evt.kind === 'ended' && evt.type === 'deepdive' ? host.withKeyHint(evt, keysHeld()) : evt); } catch (_) {} };
-  const flagOn = () => { try { return !!store.getFeatures().deepdive; } catch (_) { return false; } };
+  // One switch in Settings; whoever had turned the older Computer Use off keeps it off.
+  const flagOn = () => { try { const f = store.getFeatures(); return !!f.deepdive && f.computerUse !== false; } catch (_) { return false; } };
   const autoApprove = () => { try { return !!store.getFeatures().autoApproveAgentTools; } catch (_) { return false; } };
   const settings = () => { try { return (store && typeof store.getSettings === 'function' && store.getSettings()) || {}; } catch (_) { return {}; } };
   // The journal rests under the data folder, its lines encrypted with the OS keychain where Electron offers it, expiring after 7 days.
@@ -97,14 +99,18 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
 
   function theNative() {
     if (native) return native;
-    native = typeof createNative === 'function' ? createNative() : deepdive.createNativeFor({ platform, helperDir });
+    const n = typeof createNative === 'function' ? createNative() : deepdive.createNativeFor({ platform, helperDir });
+    // Escape is also the user's stop key while Deepdive works. An Escape that Deepdive presses itself has to reach the
+    // app and must not stop the run, so that shortcut is set aside for the moment of the press.
+    native = n && typeof n.key === 'function' && theHud && typeof theHud.withSuspendedShortcut === 'function'
+      ? Object.assign(Object.create(n), { key: (a) => (/(^|\+)(escape|esc)$/i.test(String((a && a.combo) || '')) ? theHud.withSuspendedShortcut(() => n.key(a)) : n.key(a)) }) : n;
     return native;
   }
   // Warm start: with the flag on, the helper is up as soon as Akron is (a ping spawns it); it stays resident and exits
   // with the app (its stdin closes). Nothing is captured and nothing leaves the machine until a run starts.
   let helperWarmedAt = 0;
-  function warmHelper() {
-    if (!canRun() || Date.now() - helperWarmedAt < 30000) return;
+  function warmHelper(wanted = false) {
+    if (!(wanted || canRun()) || Date.now() - helperWarmedAt < 30000) return;
     helperWarmedAt = Date.now();
     try { const n = theNative(); if (n && typeof n.ping === 'function') Promise.resolve(n.ping()).catch(() => {}); } catch (_) {}
   }
@@ -144,6 +150,21 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
     fastProviderPromise = host.fastProviderFor({ settings: settings(), mainProvider: main, tiny: tn }).then((f) => { fast = f; if (f && typeof f.decide === 'function') fastProxy.decide = (q) => f.decide(q); return f; }).catch(() => null);
     return deepdive.createModel({ provider: main, fastProvider: fastProxy });
   }
+  // What the person sees while either agent works: the sign, the pointer, and a Stop that reaches both.
+  // On macOS and Windows that is Deepdive's own sign ("Deepdive is using this Mac") and its wave pointer, as in the
+  // Deepdive package; Linux has no such helper and keeps Akron's overlay.
+  const ownSign = platform !== 'linux';
+  const theBadge = badgeDep !== undefined ? badgeDep : ownSign ? createBadge({ platform, binPath: platform === 'darwin' ? require('../../deepdive/src/helper-client').locateHelper({ helperDir }) : null }) : null;
+  const sign = theBadge ? createSign(theBadge, send) : { hud: null, emit: send };
+  const hudHooks = {
+    ...(sign.hud || {}),
+    label: (t) => { if (sign.hud) sign.hud.label(String(t || '')); if (theHud && theHud.showAction) theHud.showAction({ label: String(t || 'Deepdive').slice(0, 60) }).catch(() => {}); },
+    marks: (m, hit) => { if (theHud && theHud.showMarks) theHud.showMarks({ marks: m, hitId: hit }).catch(() => {}); },
+    cursor: ({ x: px, y: py, label, ripple, ms }) => { if (sign.hud) sign.hud.cursor({ x: px, y: py, label, ripple, ms }); const { x, y } = overlayPoint(px, py); if (theHud && theHud.showAction) theHud.showAction({ x, y, label: String(label || 'Deepdive').slice(0, 60), ripple: !!ripple }).catch(() => {}); },
+    guide: (g) => { if (theHud && theHud.showGuide) theHud.showGuide(g || {}).catch(() => {}); },
+    clear: () => { if (sign.hud) sign.hud.clear(); if (theHud && theHud.clearMarks) theHud.clearMarks(); if (theHud && theHud.clearGuide) theHud.clearGuide(); },
+  };
+  if (theHud && typeof theHud.onStop === 'function') theHud.onStop(() => { try { if (agent) agent.stop('hud'); } catch (_) {} try { if (steps) steps.stop('hud'); } catch (_) {} });
   function getAgent() {
     if (agent) return agent;
     const eng = engine();
@@ -153,20 +174,13 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
       monitor: monitorDep !== undefined ? monitorDep : (nat && nat.monitorBin ? deepdive.createMonitor({ binPath: nat.monitorBin(), ...(nat.monitorSpawn ? { spawnFn: nat.monitorSpawn } : {}) }) : null),
       watcher: watcherDep, judge: judgeDep, realtime,
       web: webDep !== undefined ? webDep : deepdive.createWebSurface({ browser: (() => { try { return require('../browser'); } catch (_) { return null; } })() }),
-      openApp: theOpenApp(), excludeBundle: 'com.autobot.app', ownPid: process.pid,
+      openApp: theOpenApp(), excludeBundle: 'com.akronbot.app', ownPid: process.pid,
       speak: (t) => { if (speakReplies) voice.speak(t).catch(() => {}); },
       confirm: (o) => theConfirm({ ...o, title: 'Deepdive asks' }),
       requestGrant: ({ app, tier, signal }) => theConfirm({ title: 'Deepdive', signal, lines: grantLines(app, tier) }),
-      hud: {
-        label: (t) => { if (theHud && theHud.showAction) theHud.showAction({ label: String(t || 'Deepdive').slice(0, 60) }).catch(() => {}); },
-        marks: (m, hit) => { if (theHud && theHud.showMarks) theHud.showMarks({ marks: m, hitId: hit }).catch(() => {}); },
-        cursor: ({ x: px, y: py, label, ripple }) => { const { x, y } = overlayPoint(px, py); if (theHud && theHud.showAction) theHud.showAction({ x, y, label: String(label || 'Deepdive').slice(0, 60), ripple: !!ripple }).catch(() => {}); },
-        guide: (g) => { if (theHud && theHud.showGuide) theHud.showGuide(g || {}).catch(() => {}); },
-        clear: () => { if (theHud && theHud.clearMarks) theHud.clearMarks(); if (theHud && theHud.clearGuide) theHud.clearGuide(); },
-      },
-      audit: theAudit, emit: send,
+      hud: hudHooks,
+      audit: theAudit, emit: sign.emit,
     });
-    if (theHud && typeof theHud.onStop === 'function') theHud.onStop(() => { try { agent.stop('hud'); } catch (_) {} });
     return agent;
   }
   /** Windows: the helper counts real pixels, the overlay window counts scaled ones. */
@@ -184,6 +198,7 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
   function windDown(reason) {
     let stopped = false;
     try { if (agent && agent.status().running) stopped = agent.stop(reason); } catch (_) {}
+    try { if (stepping) { steps.stop(reason); stopped = true; } } catch (_) {}
     try { if (voice.status().ptt) voice.disablePtt(); } catch (_) {}
     try { if (agent && agent.monitor) agent.monitor.stop(); } catch (_) {}
     return stopped;
@@ -194,31 +209,117 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
   };
   const err = (e) => ({ ok: false, code: (e && e.code) || 'error', error: String((e && e.message) || e) });
 
-  const busy = () => !!(agent && agent.status().running);
+  const busy = () => !!(agent && agent.status().running) || stepping;
   /**
    * What macOS still withholds from Akron Code, in words, or '' when nothing. Asked before a run starts: without Screen
    * Recording there is no picture and without Accessibility every click is dropped, and the run would only end in
    * macOS's own error text. The first time, macOS is made to ask (only the user can answer that).
    */
   let askedMacos = false; let withheldPane = '';
-  function missingMacPermissions() {
-    if (platform !== 'darwin' || !computeruse || typeof computeruse.probePermissions !== 'function') return '';
-    const missing = [];
+  /** The macOS switches that are not on for this build of Akron Code: 'screen', 'accessibility'. */
+  function withheld() {
+    if (platform !== 'darwin' || !computeruse || typeof computeruse.probePermissions !== 'function') return [];
     try {
-      const deps = { platform };
+      const deps = { platform }; const out = [];
+      if (!computeruse.accessibilityTrusted(deps)) out.push('accessibility');
       const screen = computeruse.screenRecordingStatus(deps);
-      if (screen !== 'granted' && screen !== 'unknown') missing.push('Screen Recording');
-      if (!computeruse.accessibilityTrusted(deps)) missing.push('Accessibility');
-    } catch (_) { return ''; }
-    if (!missing.length) return '';
-    withheldPane = missing[0] === 'Accessibility' ? 'accessibility' : 'screen';
-    if (!askedMacos && electron) {
-      askedMacos = true;
-      try { if (missing.includes('Accessibility')) electron.systemPreferences.isTrustedAccessibilityClient(true); } catch (_) {}
-      try { if (missing.includes('Screen Recording')) Promise.resolve(electron.desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 1, height: 1 } })).catch(() => {}); } catch (_) {}
-    }
-    return `Deepdive needs ${missing.join(' and ')} for Akron Code, and macOS has not allowed ${missing.length > 1 ? 'them' : 'it'} yet (it asks again after an update). Open System Settings › Privacy & Security, turn Akron Code on under ${missing.map((m) => (m === 'Screen Recording' ? 'Screen & System Audio Recording' : m)).join(' and ')} (if it is already listed, remove it with − and add it again), then quit and reopen Akron Code.`;
+      if (screen !== 'granted' && screen !== 'unknown') out.push('screen');
+      return out;
+    } catch (_) { return []; }
   }
+  // macOS 26 gave Accessibility a new name in System Settings.
+  const PANE_NAME = { screen: 'Screen & System Audio Recording', accessibility: osMajor() >= 26 ? 'Device Control and Data Access' : 'Accessibility' };
+  function osMajor() { try { return Number(String(process.getSystemVersion ? process.getSystemVersion() : '').split('.')[0]) || 0; } catch (_) { return 0; } }
+  /** Make macOS ask, so that Akron Code stands in its list. Only the user can answer. */
+  function askMacos(which) {
+    if (!electron) return;
+    try { if (which === 'accessibility') electron.systemPreferences.isTrustedAccessibilityClient(true); } catch (_) {}
+    try { if (which === 'screen') Promise.resolve(electron.desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 1, height: 1 } })).catch(() => {}); } catch (_) {}
+  }
+  function missingMacPermissions() {
+    const missing = withheld();
+    if (!missing.length) return '';
+    withheldPane = missing[0];
+    send({ type: 'deepdive', kind: 'needs_permission', missing }); // the message box opens its two-switch card
+    if (!askedMacos) { askedMacos = true; missing.forEach(askMacos); }
+    return `Deepdive needs ${missing.length > 1 ? 'two switches' : 'one switch'} in macOS for Akron Code: ${missing.map((m) => `**${PANE_NAME[m]}**`).join(' and ')}. macOS ties a switch to the exact version of the app, so after an update it can look on and still not count. Press the **Deepdive** button at the message box: its card clears the old entry and opens the right page, and you turn the switch on.`;
+  }
+  /**
+   * The card's button for one switch. The entry of an older build stays in macOS's list, looks on and does nothing;
+   * macOS's own tool removes it (for Akron Code only, never for another app), macOS asks again, and the page opens.
+   * Once per switch while Akron runs: a second press must not take away what the user has just turned on.
+   */
+  const cleared = new Set();
+  async function allowOne(which) {
+    if (platform !== 'darwin' || !['screen', 'accessibility'].includes(which)) return { ok: false, code: 'bad_pane', error: 'There is no such page in System Settings.' };
+    if (!withheld().includes(which)) return { ok: true, missing: withheld() };
+    const app = electron && electron.app;
+    if (!cleared.has(which) && app && app.isPackaged) {
+      cleared.add(which);
+      await new Promise((res) => (execFile || require('child_process').execFile)('/usr/bin/tccutil', ['reset', which === 'screen' ? 'ScreenCapture' : 'Accessibility', 'com.akronbot.app'], { timeout: 8000 }, () => res()));
+      auditSoft({ actor: 'user', action: 'macos-permission', decision: 'cleared', detail: { which } });
+    }
+    askMacos(which);
+    if (electron && electron.shell) await electron.shell.openExternal(`x-apple.systempreferences:com.apple.preference.security?${which === 'screen' ? 'Privacy_ScreenCapture' : 'Privacy_Accessibility'}`);
+    return { ok: true, missing: withheld(), cleared: cleared.has(which) };
+  }
+
+  // ---- The Deepdive button: the chat's own model drives, step by step (deepdive-chat.js). No key for a live model. ----
+  let steps = null; let stepping = false; let stepWords = ''; let begun = false;
+  const { createDeepdiveTools } = require('../../deepdive/src/mcp');
+  const noSign = { show() {}, hide() {}, click() {}, pid: async () => 0 }; // the sign is wired above, for both agents
+  function stepTools() {
+    if (steps) return steps;
+    steps = createDeepdiveTools({
+      badge: noSign, confirm: (o) => theConfirm({ ...o, title: 'Deepdive asks' }),
+      createAgent: (o) => {
+        const nat = theNative();
+        const a = (createStepAgent || deepdive.createAgent)({
+          ...o, platform, native: nat, enabled: flagOn, openApp: theOpenApp(), excludeBundle: 'com.akronbot.app', ownPid: process.pid, hud: hudHooks, audit: theAudit, emit: sign.emit,
+          ...(monitorDep !== undefined ? { monitor: monitorDep } : {}), ...(watcherDep !== undefined ? { watcher: watcherDep } : {}),
+        });
+        return { ...a, run: (r) => {
+          stepping = true; begun = true;
+          try { if (theHud && typeof theHud.setSession === 'function') theHud.setSession({ active: true, bareEscape: !ownSign, ownSign }); } catch (_) {}
+          return Promise.resolve().then(() => a.run({ ...r, words: stepWords })).finally(() => {
+            stepping = false;
+            try { if (computer && typeof computer.releaseInput === 'function') computer.releaseInput('deepdive'); } catch (_) {}
+            try { if (theHud && typeof theHud.setSession === 'function') theHud.setSession({ active: false }); } catch (_) {}
+          });
+        } };
+      },
+    });
+    return steps;
+  }
+  function stepsUnavailable() {
+    if (!flagOn()) return 'Deepdive is switched off (Settings → Permissions & Privacy → Deepdive).';
+    if (!SUPPORTED_PLATFORMS.has(platform)) return 'Deepdive runs on macOS, Windows and Linux; this platform has no native layer.';
+    return withheld().length ? missingMacPermissions() : '';
+  }
+  async function step(name, args, { signal = null, words = '' } = {}) {
+    const no = (text) => ({ content: [{ type: 'text', text }], isError: true });
+    if (signal && signal.aborted) return no('Stopped.');
+    if (name === 'deepdive_start' && !stepping) {
+      const why = stepsUnavailable();
+      if (why) return no(why);
+      if (busy()) return no('Deepdive is already working on another job. Ask the user to stop that one first.');
+      const claim = computer && typeof computer.claimInput === 'function' ? computer.claimInput('deepdive') : { ok: true };
+      if (!claim.ok) return no(claim.error || 'Computer Use is busy.');
+      stepWords = String(words || ''); begun = false;
+    }
+    const tools = stepTools();
+    const stop = () => tools.stop('user');
+    if (signal) signal.addEventListener('abort', stop, { once: true });
+    try {
+      const r = await tools.call(name, args);
+      if (!begun && !stepping && name === 'deepdive_start' && computer && typeof computer.releaseInput === 'function') computer.releaseInput('deepdive'); // nothing began
+      if (r && r.isError && /^Job ended \(stopped\)/.test(r.content[0].text)) r.content[0].text += ' The user stopped it: do not start it again unless they ask.';
+      return r || no(`Unknown step "${name}".`);
+    } finally { if (signal) signal.removeEventListener('abort', stop); }
+  }
+  /** The turn is over: a job the model left open ends, and the sign goes. */
+  async function endSteps() { if (steps) await steps.call('deepdive_stop').catch(() => {}); }
+
   /** Start a run (the panel, `/deepdive`, or the chat agent's tool). `granted`: the tool's own gate has asked already. `ended` resolves with how it ended. */
   async function startRun(p) {
     if (!SUPPORTED_PLATFORMS.has(platform)) return { ok: false, code: 'platform', error: 'Deepdive runs on macOS, Windows and Linux; this platform has no native layer.' };
@@ -226,8 +327,8 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
     if (!task) return { ok: false, code: 'no_task', error: 'Tell Deepdive what to do first.' };
     if (busy()) return { ok: false, code: 'busy', error: 'Deepdive is already running. Stop it first.' };
     if (!p.granted && !(await grant('computer_deepdive_run', {}))) return { ok: false, code: 'denied', error: 'Deepdive needs Computer Use full control. You did not allow it.' };
-    const withheld = missingMacPermissions();
-    if (withheld) return { ok: false, code: 'no_permission', pane: withheldPane, error: withheld };
+    const why = missingMacPermissions();
+    if (why) return { ok: false, code: 'no_permission', pane: withheldPane, error: why };
     const a = getAgent();
     if (a.status().running) return { ok: false, code: 'busy', error: 'Deepdive is already running. Stop it first.' };
     // One agent on the mouse and keyboard at a time: Computer Use in a chat turn waits while this runs.
@@ -240,9 +341,8 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
     speakReplies = !!p.speak;
     // No realtime key: say what is needed instead of running anything else.
     if (!a.liveAvailable()) { try { if (computer && typeof computer.releaseInput === 'function') computer.releaseInput('deepdive'); } catch (_) {} return { ok: false, code: 'no_live', error: a.liveInfo().reason === deepdive.NO_LIVE ? host.NO_LIVE_HINT : a.liveInfo().reason }; }
-    // The HUD (and its Stop) stays up for the whole run; in Background mode bare Escape stays the user's
-    // (Escape twice within a second stops in both modes, through the input monitor).
-    try { if (theHud && typeof theHud.setSession === 'function') theHud.setSession({ active: true, bareEscape: mode === 'drive' }); } catch (_) {}
+    // The sign stays up for the whole run. Escape twice within a second stops it, through the input monitor.
+    try { if (theHud && typeof theHud.setSession === 'function') theHud.setSession({ active: true, bareEscape: !ownSign && mode === 'drive', ownSign }); } catch (_) {}
     // The run outlives this IPC call: the renderer follows `deepdive` events and `status`.
     const started = a.run({ task, app: typeof p.app === 'string' ? p.app : '', mode, maxMs: Math.min(600000, Math.max(30000, Number(p.maxMs) || 300000)), speed, ...(typeof p.words === 'string' ? { words: p.words } : {}) });
     started.catch(() => {}).finally(() => {
@@ -255,7 +355,8 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
   }
   // The chat agent's tool (deepdive-tool.js): offered while the flag is on. Its Stop button (signal) stops the run.
   require('../deepdive-tool').setService({
-    ready: canRun,
+    ready: () => flagOn() && SUPPORTED_PLATFORMS.has(platform), live: canRun, busy, stepsUnavailable, step, endSteps,
+    announce: (e) => send({ type: 'deepdive', ...e }),
     start: async ({ task, app, words, maxMs, signal }) => {
       try {
         if (!flagOn()) return { ok: false, code: 'off', error: 'Deepdive is switched off (Settings → Permissions & Privacy → Deepdive).' };
@@ -282,9 +383,17 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
           speeds: SPEEDS, monitor: a && a.monitor ? a.monitor.status() : null, watcher: a && a.watcher ? { on: a.watcher.isOn(), info: a.watcher.info() } : null, web: a && a.web ? { available: a.web.available(), page: a.web.page() } : null,
           fastTier: !!(a && a.model && a.model.hasFast && a.model.hasFast()), live: liveInfo(), judge: a && a.judge ? a.judge.stats() : null, warmed: !!(a && a.status().warmed) };
       }
+      // The button at the message box. `only`: this chat works through Deepdive and nothing else, or not any more.
+      if (op === 'only') {
+        const chat = require('../deepdive-chat');
+        if (typeof p.on === 'boolean' && p.convId) { chat.set(p.convId, p.on); if (p.on && flagOn() && SUPPORTED_PLATFORMS.has(platform) && !withheld().length) warmHelper(true); if (p.on === false) await require('../deepdive-tool').endSteps(p.convId); }
+        return { ok: true, on: chat.isOn(p.convId), enabled: flagOn(), supported: SUPPORTED_PLATFORMS.has(platform), missing: flagOn() ? withheld() : [] };
+      }
+      if (op === 'allow') return await allowOne(p.which);
       // Stop always works, also after the flag was switched off mid-run.
       if (op === 'stop') {
         const wound = !flagOn() && windDown('switched off');
+        if (stepping) { steps.stop(p.reason || 'user'); return { ok: true, stopped: true, running: false }; }
         return agent ? { ok: true, stopped: wound || agent.stop(p.reason || 'user'), ...agent.status() } : { ok: true, stopped: false, running: false };
       }
       if (!flagOn()) { windDown('switched off'); return { ok: false, code: 'off', error: 'Deepdive is switched off (Settings → Permissions & Privacy → Deepdive).' }; }

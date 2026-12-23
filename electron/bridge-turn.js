@@ -130,6 +130,10 @@ function toolContext(turn, cwd, { approve = null } = {}) {
     if (t.orchestrator) ctx.orchestrator = t.orchestrator;
     ctx.depth = 1;
   }
+  // Deepdive started by the CLI's model: it runs on this chat's runner, and the user's own words decide about a payment.
+  if (t.convId) ctx.deepdiveFor = String(t.convId);
+  if (typeof t.runAgent === 'function') ctx.deepdiveTurn = { runAgent: t.runAgent, provider: t.provider || null, orchestrator: t.orchestrator || null };
+  if (Array.isArray(t.messages)) ctx.userWords = require('./deepdive-chat').lastUser(t.messages);
   if (t.permissionMode) ctx.permissionMode = t.permissionMode;
   return ctx;
 }

@@ -64,8 +64,8 @@ export function ComputerUseModal({ consent, answer }) {
   const info = CU_TIERS[consent.tier] || CU_TIERS.access;
   return (
     <div className="modal-overlay">
-      <div className="modal" role="dialog" aria-modal="true" aria-label="Allow Computer Use?">
-        <h2>Allow Computer Use?</h2>
+      <div className="modal" role="dialog" aria-modal="true" aria-label="Let Akron use your computer?">
+        <h2>Let Akron use your computer?</h2>
         <div className="perm-tool">{info.label}</div>
         <p style={{ opacity: 0.82, margin: '8px 0 4px' }}>{info.blurb}</p>
         {consent.tool && (

@@ -1210,6 +1210,7 @@ const executors = {
   // Item 46j: replay a recorded desktop workflow (gated as Computer Use by its computer_ name).
   // A whole job on the screen by the live computer agent (gated as Computer Use, full control, by its computer_ name).
   async computer_deepdive_run(args = {}, execCtx = {}) { return require('./deepdive-tool').execute(args, execCtx); },
+  ...Object.fromEntries(require('./deepdive-tool').STEP_NAMES.map((n) => [n.replace('mcp__computer__', 'computer_'), (args = {}, execCtx = {}) => require('./deepdive-tool').executeStep(n, args, execCtx)])),
   async computer_replay_desktop_skill(args = {}, execCtx = {}) { return require('./desktop-skill-tools').execute(args, execCtx); },
 
   // ---- Skills ----
@@ -1748,7 +1749,7 @@ const toolDefinitions = [
   { name: 'memory_delete', description: 'Delete a memory entry by its index.', parameters: { type: 'object', properties: { index: { type: 'number' } }, required: ['index'] } },
   ...require('./teammate-tools').DEFS,
   ...require('./desktop-skill-tools').DEFS,
-  ...require('./deepdive-tool').DEFS,
+  ...require('./deepdive-tool').DEFS, ...require('./deepdive-tool').STEP_DEFS, // the steps: only in a chat with the Deepdive button on
   { name: 'list_skills', description: 'List available skills.', parameters: { type: 'object', properties: {} } },
   { name: 'list_notebooks', description: 'List available notebooks.', parameters: { type: 'object', properties: {} } },
   { name: 'list_slash_commands', description: 'List available slash commands.', parameters: { type: 'object', properties: {} } },
@@ -1801,34 +1802,6 @@ const toolDefinitions = [
 
   // ---- Visualize (charts) ----
   { name: 'mcp__visualize__visualize', description: '[visualize] Render a chart (bar/line/pie/scatter/area) from data as an SVG artifact.', parameters: { type: 'object', properties: { type: { type: 'string', description: 'bar | line | pie | scatter | area' }, title: { type: 'string' }, labels: { type: 'array', items: { type: 'string' } }, data: { type: 'array', items: { type: 'number' } } } } },
-
-  // ---- Computer Use 2.0 (3-OS Screen + Zoom + App-Scoped + AX + Batch) ----
-  { name: 'mcp__computer__screenshot', description: '[computer] Capture the screen to a 1x logical-resolution PNG and attach it visually so (x,y) pixel coords match click(x,y) 1:1.', parameters: { type: 'object', properties: { dir: { type: 'string' }, displayIndex: { type: 'number', description: 'Optional 0-based monitor index' } } } },
-  { name: 'mcp__computer__zoom', description: '[computer] Capture a full-resolution cropped screenshot of rectangle [x1,y1,x2,y2] for inspecting small UI text or controls.', parameters: { type: 'object', properties: { x1: { type: 'number' }, y1: { type: 'number' }, x2: { type: 'number' }, y2: { type: 'number' }, dir: { type: 'string' } }, required: ['x1', 'y1', 'x2', 'y2'] } },
-  { name: 'mcp__computer__app_screenshot', description: '[computer] Capture a specific application window without taking over the whole screen.', parameters: { type: 'object', properties: { app: { type: 'string' }, windowId: { type: 'number' }, title: { type: 'string' }, dir: { type: 'string' } } } },
-  { name: 'mcp__computer__click', description: '[computer] Click at logical screen coordinates (x, y). button: left|right|middle.', parameters: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' }, button: { type: 'string' }, double: { type: 'boolean' }, triple: { type: 'boolean' } }, required: ['x', 'y'] } },
-  { name: 'mcp__computer__move', description: '[computer] Move the mouse to (x, y).', parameters: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' } }, required: ['x', 'y'] } },
-  { name: 'mcp__computer__drag', description: '[computer] Drag from (x1,y1) to (x2,y2).', parameters: { type: 'object', properties: { x1: { type: 'number' }, y1: { type: 'number' }, x2: { type: 'number' }, y2: { type: 'number' }, button: { type: 'string' } }, required: ['x1', 'y1', 'x2', 'y2'] } },
-  { name: 'mcp__computer__mouse_down', description: '[computer] Press and hold mouse button at (x, y).', parameters: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' }, button: { type: 'string' } }, required: ['x', 'y'] } },
-  { name: 'mcp__computer__mouse_up', description: '[computer] Release mouse button at (x, y).', parameters: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' }, button: { type: 'string' } }, required: ['x', 'y'] } },
-  { name: 'mcp__computer__cursor_position', description: '[computer] Get current cursor (x, y) position.', parameters: { type: 'object', properties: {} } },
-  { name: 'mcp__computer__scroll', description: '[computer] Scroll (direction: up|down|left|right), optionally moving cursor to (x,y) first.', parameters: { type: 'object', properties: { direction: { type: 'string' }, amount: { type: 'number' }, x: { type: 'number' }, y: { type: 'number' } } } },
-  { name: 'mcp__computer__type', description: '[computer] Type text via keystroke (supports Unicode).', parameters: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] } },
-  { name: 'mcp__computer__key', description: '[computer] Press a key chord (e.g. "cmd+c", "ctrl+v", "enter").', parameters: { type: 'object', properties: { keys: { type: 'string' } }, required: ['keys'] } },
-  { name: 'mcp__computer__hold_key', description: '[computer] Hold a key down for durationMs.', parameters: { type: 'object', properties: { keys: { type: 'string' }, durationMs: { type: 'number' } }, required: ['keys'] } },
-  { name: 'mcp__computer__wait', description: '[computer] Wait ms (10-30000) for UI animation or load.', parameters: { type: 'object', properties: { ms: { type: 'number' } } } },
-  { name: 'mcp__computer__screen_size', description: '[computer] Get the logical screen dimensions and scale.', parameters: { type: 'object', properties: {} } },
-  { name: 'mcp__computer__switch_display', description: '[computer] Switch target monitor index (0-based).', parameters: { type: 'object', properties: { displayIndex: { type: 'number' } }, required: ['displayIndex'] } },
-  { name: 'mcp__computer__open_app', description: '[computer] Launch or open an application by name or path.', parameters: { type: 'object', properties: { app: { type: 'string' } }, required: ['app'] } },
-  { name: 'mcp__computer__activate_app', description: '[computer] Focus/activate a running application or window.', parameters: { type: 'object', properties: { app: { type: 'string' } }, required: ['app'] } },
-  { name: 'mcp__computer__list_windows', description: '[computer] List all visible desktop windows with windowId, app, title, pos, and size.', parameters: { type: 'object', properties: {} } },
-  { name: 'mcp__computer__ax_click', description: '[computer] Click a control by its NAME instead of pixel coordinates — preferred for buttons, menu items, checkboxes and fields: finds it in the app\'s live accessibility tree (exact name first), brings the app forward and PRESSES it through Accessibility (macOS AXPress, Windows UI Automation, Linux AT-SPI); only a control with no press action gets a pixel click at its centre. The result says which path ran and whether the screen changed. Examples: { app: "Calculator", query: "Equals" }, { app: "TextEdit", query: "Save", role: "button" }. nth picks among equal matches (0 = first).', parameters: { type: 'object', properties: { app: { type: 'string' }, query: { type: 'string', description: 'The control\'s name, title, value or identifier' }, role: { type: 'string', description: 'Optional: button, checkbox, textfield, menuitem…' }, nth: { type: 'number' }, double: { type: 'boolean' } } } },
-  { name: 'mcp__computer__ax_find', description: '[computer] Query native OS Accessibility tree UI elements ({ role, title, x, y, width, height, centerX, centerY }) across all of the app\'s windows. Results are paged: when more exist the reply says so — call again with offset (and a larger budgetMs for a very big tree).', parameters: { type: 'object', properties: { app: { type: 'string' }, query: { type: 'string' }, role: { type: 'string' }, maxResults: { type: 'number' }, offset: { type: 'number', description: 'Skip this many matches (paging)' }, budgetMs: { type: 'number', description: 'Time budget for the walk, 200–15000 ms (default 3000)' } } } },
-  { name: 'mcp__computer__app_menu', description: '[computer] Trigger a native application menu bar item by path (e.g. ["File", "Save"]).', parameters: { type: 'object', properties: { app: { type: 'string' }, menuPath: { type: 'array', items: { type: 'string' } } }, required: ['menuPath'] } },
-  { name: 'mcp__computer__clipboard_read', description: '[computer] Read system clipboard text.', parameters: { type: 'object', properties: {} } },
-  { name: 'mcp__computer__clipboard_write', description: '[computer] Write text to the system clipboard.', parameters: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] } },
-  { name: 'mcp__computer__record', description: '[computer] Record the screen (or the rectangle x,y,w,h) to a .mov for `seconds` (1-120). Needs Settings › Permissions & Privacy › "Computer Use — teach & watch/record" and macOS Screen Recording.', parameters: { type: 'object', properties: { seconds: { type: 'number' }, x: { type: 'number' }, y: { type: 'number' }, w: { type: 'number' }, h: { type: 'number' } } } },
-  { name: 'mcp__computer__batch', description: '[computer] Execute a sequence of mouse/key/type/wait actions in one atomic batch, optionally taking a screenshotAfter.', parameters: { type: 'object', properties: { actions: { type: 'array', items: { type: 'object' } }, screenshotAfter: { type: 'boolean' }, dir: { type: 'string' } }, required: ['actions'] } },
 
   // ---- Chrome (CDP) ----
   { name: 'mcp__chrome__list_tabs', description: '[chrome] List open Chrome tabs (requires Chrome started with --remote-debugging-port=9222).', parameters: { type: 'object', properties: {} } },
@@ -2010,35 +1983,10 @@ const executorsByTool = {
   mcp__skills__list_skills: 'list_skills',
   mcp__skills__load_skill: 'load_skill',
 
-  // ---- Computer Use 2.0 / Chrome ----
-  mcp__computer__screenshot: 'computer_screenshot',
-  mcp__computer__zoom: 'computer_zoom',
-  mcp__computer__app_screenshot: 'computer_app_screenshot',
-  mcp__computer__click: 'computer_click',
-  mcp__computer__move: 'computer_move',
-  mcp__computer__drag: 'computer_drag',
-  mcp__computer__mouse_down: 'computer_mouse_down',
-  mcp__computer__mouse_up: 'computer_mouse_up',
-  mcp__computer__cursor_position: 'computer_cursor_position',
-  mcp__computer__scroll: 'computer_scroll',
-  mcp__computer__type: 'computer_type',
-  mcp__computer__key: 'computer_key',
-  mcp__computer__hold_key: 'computer_hold_key',
-  mcp__computer__wait: 'computer_wait',
-  mcp__computer__screen_size: 'computer_screen_size',
-  mcp__computer__switch_display: 'computer_switch_display',
-  mcp__computer__open_app: 'computer_open_app',
-  mcp__computer__activate_app: 'computer_activate_app',
-  mcp__computer__list_windows: 'computer_list_windows',
-  mcp__computer__ax_find: 'computer_ax_find',
-  mcp__computer__ax_click: 'computer_ax_click',
-  mcp__computer__app_menu: 'computer_app_menu',
-  mcp__computer__clipboard_read: 'computer_clipboard_read',
-  mcp__computer__clipboard_write: 'computer_clipboard_write',
-  mcp__computer__record: 'computer_record',
-  mcp__computer__batch: 'computer_batch',
+  // ---- Deepdive (Akron's only computer use) / Chrome ----
   mcp__computer__replay_desktop_skill: 'computer_replay_desktop_skill',
   mcp__computer__deepdive: 'computer_deepdive_run',
+  ...Object.fromEntries(require('./deepdive-tool').STEP_NAMES.map((n) => [n, n.replace('mcp__computer__', 'computer_')])),
   mcp__chrome__list_tabs: 'chrome_list_tabs',
   mcp__chrome__navigate: 'chrome_navigate',
   mcp__chrome__evaluate: 'chrome_evaluate',
@@ -2152,6 +2100,7 @@ const LONG_RUNNING = new Set([
   // Monitor blocks up to an hour, TaskOutput waits on a background task, and a
   // REPL evaluation can take 10 minutes.
   'Workflow', 'Monitor', 'TaskOutput', 'REPL', 'RemoteTrigger',
+  ...require('./deepdive-tool').STEP_NAMES, // a group of steps on a slow app
   'mcp__computer__deepdive', // works until the job has ended (10 minutes at most)
   'mcp__computer__replay_desktop_skill', // waits while the user types a secret step themselves (item 46j)
 ]);
@@ -2375,6 +2324,7 @@ async function runToolInner(name, args, ctx) {
       isError: true,
     };
   }
+  if (require('./deepdive-tool').isRetired(name)) return { content: require('./deepdive-tool').RETIRED_NOTE, isError: true };
   const { shell, askUser, runSubagent, exitPlanMode, mcpListResources, mcpReadResource, setCwd, listAgents, stopTask, sendUserMessage, setGoal, createArtifact, requestSecret, approveTool } = ctx;
 
   {
@@ -3088,7 +3038,9 @@ async function runToolInner(name, args, ctx) {
         return { content: 'Remote environment error: ' + (remErr && remErr.message ? remErr.message : String(remErr)), isError: true };
       }
     }
-    const content = await withTimeout(fn(finalArgs, { signal: ctx.signal, workspaceCwd: ctx.cwd, cwd: finalArgs.cwd, emit: ctx.emit, currentToolId: ctx.currentToolId, provider: ctx.provider, orchestrator: ctx.orchestrator, askUser: ctx.askUser, interactive: ctx.interactive, nonInteractive: ctx.nonInteractive, scheduled: ctx.scheduled, headless: ctx.headless, convId: ctx.convId, runId: ctx.runId }), toolTimeoutMs(name, finalArgs), name, ctx.signal, ctx._toolAbort);
+    const content = await withTimeout(fn(finalArgs, { signal: ctx.signal, workspaceCwd: ctx.cwd, cwd: finalArgs.cwd, emit: ctx.emit, currentToolId: ctx.currentToolId, provider: ctx.provider, orchestrator: ctx.orchestrator, askUser: ctx.askUser, interactive: ctx.interactive, nonInteractive: ctx.nonInteractive, scheduled: ctx.scheduled, headless: ctx.headless, convId: ctx.convId, runId: ctx.runId,
+      // Deepdive runs on this chat's own runner and model, belongs to this chat, and goes by the user's own words.
+      ...(name.startsWith('mcp__computer__deepdive') ? { runAgent: ctx.runAgent, deepdiveFor: ctx.deepdiveFor, deepdiveTurn: ctx.deepdiveTurn, userWords: ctx.userWords, permissionMode: ctx.permissionMode } : {}) }), toolTimeoutMs(name, finalArgs), name, ctx.signal, ctx._toolAbort);
     if (content && typeof content === 'object' && (content.isError || typeof content.content === 'string')) {
       if (content.isError) {
         try { require('./debug-logger').record('error', 'tool', name, String(content.content || '').slice(0, 600)); } catch (_) {}

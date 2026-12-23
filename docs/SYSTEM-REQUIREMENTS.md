@@ -6,7 +6,7 @@ Item 46s. These numbers come from measuring Akron Code on a real computer, not f
 
 | | Minimum | Recommended |
 |---|---|---|
-| **Memory (RAM)** | 8 GB | 16 GB or more (Swarm teams, the IDE with language servers, Computer Use) |
+| **Memory (RAM)** | 8 GB | 16 GB or more (Swarm teams, the IDE with language servers, Deepdive) |
 | **Free disk** | 6 GB to install (the app is about 1.3 GB, and the agent CLIs you use install on first use: all eight took 2.4 GB), then keep at least 2 GB free | 10 GB or more |
 | **Processor** | 64-bit, 4 cores | 8 cores or more |
 | **macOS** | macOS 12 Monterey or later, Apple silicon (M1 or later) | the latest macOS |
@@ -65,7 +65,7 @@ Since 1.7.50 the Mac and Linux builds no longer carry the agent CLIs: each one d
 
 ## How the minimums were chosen
 
-- **Memory, 8 GB minimum.** A working window measured about 1.2 GB, and about 1.6 GB with two agent CLIs. The operating system and a browser take 3 to 4 GB on top. 8 GB leaves room for that; below it the system starts swapping. **16 GB recommended**, because each extra Swarm worker or agent CLI adds roughly 150 to 250 MB (measured above), and the IDE's language servers and Computer Use add more. The startup check allows half a gigabyte of slack, because an 8 GB computer reports a little under 8 GiB to the system.
+- **Memory, 8 GB minimum.** A working window measured about 1.2 GB, and about 1.6 GB with two agent CLIs. The operating system and a browser take 3 to 4 GB on top. 8 GB leaves room for that; below it the system starts swapping. **16 GB recommended**, because each extra Swarm worker or agent CLI adds roughly 150 to 250 MB (measured above), and the IDE's language servers and Deepdive add more. The startup check allows half a gigabyte of slack, because an 8 GB computer reports a little under 8 GiB to the system.
 - **Disk.** The installed app measured 3.1 to 3.3 GB up to 1.7.49; from 1.7.50 it is 1.3 GB, plus 50 to 610 MB for each agent CLI on first use (2.4 GB for all eight), so the total is about the same. An update downloads the new version next to the old one, and chats, logs and checkpoints grow over time. 6 GB free to install; the startup check warns when the drive that holds Akron's data has less than 2 GB free.
 - **Processor, 4 cores.** Measured use was about a third of one core on average while working, with short peaks near half a core, so the processor is rarely the limit. 4 cores keep the window responsive while agents, git and a language server run at the same time; 8 is recommended for Swarm and the IDE.
 - **macOS 12 or later, Apple silicon only.** Read from the shipped bundle: `LSMinimumSystemVersion` 12.0 (Electron 43) and an `arm64`-only binary. The mac build (`npm run dist:mac`) builds for the host's architecture, and there is no Intel build. The older pages said macOS 11; that was wrong for the current Electron and has been corrected.

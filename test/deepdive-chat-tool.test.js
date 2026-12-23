@@ -11,11 +11,11 @@ const path = require('path');
 const tool = require('../electron/deepdive-tool');
 const T = require('../electron/tools');
 
-function register({ flag = true, key = true, run = async () => ({ status: 'done', message: 'Saved.', actions: 3, ms: 1200 }), platform = 'darwin' } = {}) {
+function register({ computerUse = true, flag = true, key = true, run = async () => ({ status: 'done', message: 'Saved.', actions: 3, ms: 1200 }), platform = 'darwin' } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dd-chat-'));
   const cards = []; const claims = [];
   const api = require('../electron/ipc/ipc-deepdive').register({
-    ipcMain: { handle() {} }, store: { getFeatures: () => ({ deepdive: flag }), getSettings: () => ({}) }, broadcast: () => {}, journalDir: dir, grantsFile: path.join(dir, 'g.json'), platform,
+    ipcMain: { handle() {} }, store: { getFeatures: () => ({ deepdive: flag, computerUse }), getSettings: () => ({}) }, broadcast: () => {}, journalDir: dir, grantsFile: path.join(dir, 'g.json'), platform,
     computer: { setEnabled() {}, claimInput: (o) => { claims.push('+' + o); return { ok: true }; }, releaseInput: (o) => { claims.push('-' + o); return { ok: true }; } },
     computeruse: { status: () => ({ grant: 'none' }), satisfies: () => { cards.push('grant'); return false; } }, pendingComputerUseRef: { waiters: new Map() },
     createNative: () => ({ status: () => ({}), ping: async () => ({}), watchStart: async () => ({}), tree: async () => ({ nodes: [] }), node: async () => ({}), clickAt: async () => ({}) }), hud: { onStop() {}, setSession() {} }, confirm: async () => false, audit: () => {},
@@ -37,12 +37,12 @@ test('one definition, wired to the gated executor, at the full-control tier', ()
   assert.equal(computerTierFor(tool.NAME, {}).tier, 'full_control');
 });
 
-test('offered to a model and to a CLI only while it is on, with a key, on a platform with a helper', () => {
+test('offered to a model and to a CLI only while it is on, on a platform with a helper, with or without a live key', () => {
   const bridge = require('../electron/tool-bridge');
   const listed = () => bridge.bridgeTools(T.toolDefinitions, ['computer']).some((d) => d.name === tool.NAME);
   tool.setService(null);
   assert.deepEqual([tool.offered(), listed()], [false, false], 'no app: no tool');
-  for (const [o, want] of [[{}, true], [{ flag: false }, false], [{ key: false }, false], [{ platform: 'sunos' }, false]]) {
+  for (const [o, want] of [[{}, true], [{ flag: false }, false], [{ key: false }, true], [{ computerUse: false }, false], [{ platform: 'sunos' }, false]]) {
     let h; try { h = register(o); } catch (e) { if (o.platform) { tool.setService(null); continue; } throw e; }
     assert.deepEqual([tool.offered(), listed()], [want, want], JSON.stringify(o));
     h.done();

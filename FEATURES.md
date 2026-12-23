@@ -336,25 +336,17 @@ Claude Desktop's sidebar now maps 1:1 onto working local features — not stubs.
 - Files: `electron/provider-oauth.js`, `electron/providertransport.js`; suites
   `test/provideroauth.test.js` (180) and `test/providertransport.test.js` (108).
 
-### Computer Use — see and drive the desktop, with consent
+### Deepdive — the only computer use
 
-- **A real consent gate, not a checkbox.** Nothing reads the screen or moves
-  the mouse until you grant a tier: `Access` (screenshot, click, type, scroll)
-  or `Full control` (launching apps, global shortcuts, right-click). A grant
-  can be session-only or remembered across restarts; session grants are never
-  written to disk.
-- **Floating live panel** (`electron/computer-panel.html`) — the model's-eye
-  view, always-on-top, with drag-to-mask, pin/unpin and a Stop button.
-- **Masks** hide regions of the screen from the model (≤32 rectangles,
-  degenerate ones dropped). **Protected content** (video call sharing, Netflix,
-  Hulu, Apple TV, Spotify…) is detected and withheld automatically.
-- **Read-only is not harmless**: every Computer Use tool is gated, including
-  `screenshot` — it reads your whole screen.
-- **Shared with the browser tools**: the same turn can drive the built-in
-  browser pane *and* the desktop.
-- Files: `electron/computeruse.js`, `electron/computer-panel.html`,
-  `electron/tools.js` (`isMutatingTool`), `electron/main.js` (`approveTool`);
-  suites `test/computeruse.test.js` (67), `test/computergate.test.js` (6).
+- **One button at the message box.** On, the chat works only through Deepdive: it sees the whole screen and uses
+  the real mouse and keyboard. Off, the agent starts it by itself for a job that needs the screen.
+- **The chat's own model drives** (Claude with a subscription or a key; GPT, Gemini or Grok with a key). In a chat
+  whose model cannot, such as Codex, the best signed-in one that can takes the job.
+- **Your message is the permission** in Auto; Ask first shows one card per job. Payments, passwords and other sensitive
+  steps stay guarded. Esc or Stop ends a job.
+- The older single tools (screenshot, click, type and the rest) are gone since 1.8.60.
+- Files: `electron/deepdive-chat.js`, `electron/deepdive-tool.js`, `electron/ipc/ipc-deepdive.js`, `deepdive/`;
+  design and test log in `docs/DEEPDIVE.md`.
 
 ### Desktop lifecycle — geometry, deep links, launch at login
 
@@ -382,8 +374,7 @@ Claude Desktop's sidebar now maps 1:1 onto working local features — not stubs.
 - **IPC** — `getDefaultCwd`, `getWorkspace`, `setWorkspace`, `pickFolder`; `autobot:run`
   defaults to the conversation workspace. The composer "Change" button and Code-panel picker
   rebind the working directory and persist it per conversation.
-- **Computer Use ON by default** — screen capture + mouse/keyboard/application control
-  gated on, with a one-line Accessibility prompt when the permission hasn't been granted yet.
+- **Deepdive (computer use) ON by default**; macOS asks for Screen Recording and Accessibility once per version.
 
 ### Cross-model continuity — per-project mindmap (2026-11-25)
 

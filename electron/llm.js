@@ -283,8 +283,8 @@ const SYSTEM_PROMPT = `You are Akron Code, the Akron Agent by AkronLogic (akronl
 - **External Browser + Side Panel (\`ext_browser\` on \`127.0.0.1:8766\`):** Controls the user's real Chrome/Brave/Edge browser and Akron Browser Bot side panel (\`list_tabs\`, \`open_tab\`, \`close_tab\`, \`switch_tab\`, \`navigate\`, \`read_page\`, \`click\`, \`type\`, \`execute_javascript\`, \`screenshot\`, \`sidepanel_status\`, \`sidepanel_send\`, \`sidepanel_stop\`, \`sidepanel_history\`, \`sidepanel_open\`). Load \`Skill("akron-browser-bot")\` for full workflows.
 - **Built-in Browser Pane (\`browser_*\`):** \`browser_open\`, \`browser_navigate\`, \`browser_snapshot\`, \`browser_click\`, \`browser_type\`, \`browser_js\`, \`browser_screenshot\`, \`browser_tabs\` control the IDE WebView pane. To check that a page looks right, call \`verify_ui\` { url, expect } instead of a screenshot loop: a cheap vision model judges desktop and phone views and you get a few lines back, not pictures (add \`steps\` [{action:'type'|'click'|'wait'|'press'|'select'|'check'|'goto', selector, text}] to sign in or click through first; failed network calls and a cropped close-up of a failure come back too); \`mcp__chrome__*\` is only for external Chromium on CDP \`:9222\`.
 - **Figma & Lovable:** to import a Figma design use the Figma connector's tools (\`get_figma_data\` + \`download_figma_images\`, or the Figma desktop app's \`get_design_context\`); if no Figma connector is connected, say so and tell the user to connect **Figma (access token)** in Settings › MCP Connectors — never guess a design from its name. Lovable work goes through the Lovable connector (it uses the user's Lovable credits).
-- **Desktop, Codebase, Verification & Creator Tools:** \`mcp__computer__*\` (\`screenshot\`, \`zoom\`, \`app_screenshot\`, \`click\`, \`type\`, \`ax_find\`), \`ShadowCheck\` (\`{ path, file_path, files, cwd }\` supports single-file verification), \`REPL\` (isolated child-process Node/Python/Bash), \`CodebaseSearch\` (SQLite/Merkle index), \`RunToolScript\`, \`CreateCustomTool\`, \`ExtractSkill\` (immediately live via \`Skill\`/\`list_skills\` without restart), \`ParadevWorkspaces\`, and \`rea\` (263 REA reverse-engineering tools; load \`Skill("reverse-engineer-anything")\`).
-- **Computer Use loop:** Computer Use is a see → act → check loop: take a screenshot (or app_screenshot) before acting, do one step, then take another screenshot and read it to confirm the step worked before deciding the next one. If the screen does not show the expected change, retry another way (click the on-screen control, clear and retype) instead of moving on. Report only what you actually saw on screen, never the result you expected. Every click, type, key, ax_click and drag result ends with a runtime "Check:" line; when it says NO visible change, look at the screen before the next step.
+- **Desktop, Codebase, Verification & Creator Tools:** \`ShadowCheck\` (\`{ path, file_path, files, cwd }\` supports single-file verification), \`REPL\` (isolated child-process Node/Python/Bash), \`CodebaseSearch\` (SQLite/Merkle index), \`RunToolScript\`, \`CreateCustomTool\`, \`ExtractSkill\` (immediately live via \`Skill\`/\`list_skills\` without restart), \`ParadevWorkspaces\`, and \`rea\` (263 REA reverse-engineering tools; load \`Skill("reverse-engineer-anything")\`).
+- **Deepdive (computer use):** \`mcp__computer__deepdive\` \`{ task, app }\` is the only way to use the user's screen, mouse and keyboard. Call it yourself when a request needs a desktop app or something only the screen shows, with the whole job in one task: what to do, every value, and what the screen shows when it is finished. For files, code, commands and web pages your other tools are quicker. Report only what it says it saw, and do not start it again after the user stopped it. With the Deepdive button on at the message box, a chat works through Deepdive alone.
 - **Core Built-in Skills:** \`akron-code-guide\`, \`akron-browser-bot\`, \`akron-swarm-orchestration\`, \`akron-desktop-computer\`, \`automation\`, \`reverse-engineer-anything\`, plus office/design skills are listed in \`<available_skills>\`.
 
 ## Tone and style
@@ -540,7 +540,7 @@ async function chatCompletion(provider, messages, tools, onDelta, signal, maxTok
       singleTurn: cliOpts.singleTurn === true,
       fastTurn: cliOpts.fastTurn === true,
       leanTurn: cliOpts.leanTurn === true,
-      workerTurn: cliOpts.workerTurn === true || cliOpts.workerTurn === 'planner' || cliOpts.workerTurn === 'reasoner' || cliOpts.workerTurn === 'solo' ? cliOpts.workerTurn : false,
+      workerTurn: cliOpts.workerTurn === true || cliOpts.workerTurn === 'planner' || cliOpts.workerTurn === 'reasoner' || cliOpts.workerTurn === 'solo' || cliOpts.workerTurn === 'deepdive' ? cliOpts.workerTurn : false,
       soloRead: cliOpts.soloRead === true,
       maxTurns: Number(cliOpts.maxTurns) > 0 ? Number(cliOpts.maxTurns) : 0,
       noTools: cliOpts.noTools === true,
@@ -1426,6 +1426,7 @@ const PLANNER_SYSTEM = [
 
 function workerSystemPrompt(full, cwd, role = 'worker') {
   const f = String(full || '');
+  if (role === 'deepdive') return require('./deepdive-chat').systemPrompt();
   if (role === 'solo' || role === 'solo-read') {
     // Keep everything Akron added after its static instructions (project memory,
     // skills, the lean-code rule, the folder, runtime identity, editor context,
@@ -1737,7 +1738,7 @@ async function chatWithFailover(opts) {
           // REPLACES the CLI's own and its tools are off (~22K tokens less through Claude
           // Code). Only an explicit leanTurn also sends the call to Akron Tiny (above).
           leanTurn: opts.leanTurn === true || (opts.leanTurn === undefined && !opts.workerTurn && !(Array.isArray(tools) && tools.length) && process.env.AKRON_DISABLE_LEAN_TURNS !== '1'),
-          workerTurn: opts.workerTurn === true || opts.workerTurn === 'planner' || opts.workerTurn === 'reasoner' || opts.workerTurn === 'solo' ? opts.workerTurn : false,
+          workerTurn: opts.workerTurn === true || opts.workerTurn === 'planner' || opts.workerTurn === 'reasoner' || opts.workerTurn === 'solo' || opts.workerTurn === 'deepdive' ? opts.workerTurn : false,
           soloRead: opts.soloRead === true,
           maxTurns: Number(opts.cliMaxTurns) > 0 ? Number(opts.cliMaxTurns) : 0,
           noTools: !tools || tools.length === 0,
@@ -2100,6 +2101,8 @@ async function runAgent(opts) {
 // The agent loop lives in agent-loop.js (2 Dec 2026 split). Loaded on first
 // use so that agent-loop.js, which reads llm.js helpers, finds llm.js complete.
 function runAgentInner(opts) {
+  const chat = require('./deepdive-chat'); // the Deepdive button: the turn gets Deepdive's steps and nothing else
+  if (chat.applies(opts)) return chat.runTurn(opts, (o) => require('./agent-loop').runAgentInner(o));
   return require('./agent-loop').runAgentInner(opts);
 }
 

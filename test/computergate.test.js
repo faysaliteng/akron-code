@@ -1,9 +1,7 @@
 'use strict';
 require('./helpers/seal-home'); // sealed temp home (never the owner's real files)
-// Computer Use permission gate: every Computer Use tool must reach approveTool —
-// the model calls them as `mcp__computer__*`, and even the read-only ones read
-// the user's screen, so "read-only" is not "harmless". A denial must stop the
-// call before any OS interaction happens.
+// Deepdive is the only computer use, and it must reach approveTool: a denial stops the call before anything
+// happens on the screen. The older single tools are gone and say where to go.
 const path = require('path');
 const assert = require('assert');
 const os = require('os');
@@ -13,7 +11,7 @@ const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'hb-cugate-'));
 process.env.HOME = TMP;
 process.env.USERPROFILE = TMP;
 
-const { runTool, executorsByTool } = require(path.join(__dirname, '..', 'electron', 'tools.js'));
+const { runTool, executorsByTool, toolDefinitions } = require(path.join(__dirname, '..', 'electron', 'tools.js'));
 
 let pass = 0;
 async function t(label, fn) {
@@ -24,36 +22,29 @@ async function t(label, fn) {
 (async () => {
   console.log('Computer Use approval gate');
 
-  await t('mcp__computer__screenshot maps to computer_screenshot', async () => {
-    assert.strictEqual(executorsByTool.mcp__computer__screenshot, 'computer_screenshot');
+  const deepdive = require(path.join(__dirname, '..', 'electron', 'deepdive-tool.js'));
+  const ran = [];
+  deepdive.setService({ ready: () => true, stepsUnavailable: () => '', start: async (o) => { ran.push(o.task); return { ok: true, ended: Promise.resolve({ status: 'done', message: 'ok' }) }; } });
+
+  await t('Deepdive is the only computer use: no other tool is defined or can run (a workflow the user recorded can be replayed)', async () => {
+    const names = toolDefinitions.map((d) => d.name).filter((n) => /^(mcp__computer__|computer_)/.test(n));
+    assert.deepStrictEqual(names.filter((n) => !/^mcp__computer__(deepdive(_[a-z]+)?|replay_desktop_skill)$/.test(n)), []);
+    assert.deepStrictEqual(Object.keys(executorsByTool).filter((n) => /^mcp__computer__(?!deepdive|replay_desktop_skill)/.test(n)), []);
+    for (const old of ['mcp__computer__screenshot', 'mcp__computer__click', 'mcp__computer__type', 'mcp__computer__batch', 'computer_click', 'computer_screenshot']) {
+      const asked = [];
+      const res = await runTool(old, { x: 1, y: 1 }, { approveTool: async (n) => { asked.push(n); return true; } });
+      assert.strictEqual(res.isError, true, old);
+      assert.match(res.content, /mcp__computer__deepdive/, old);
+      assert.deepStrictEqual(asked, [], old);
+    }
   });
 
-  await t('screenshot asks for approval and is blocked on deny', async () => {
+  await t('Deepdive asks for approval and is blocked on deny', async () => {
     const calls = [];
-    const res = await runTool('mcp__computer__screenshot', {}, {
-      approveTool: async (name, args) => { calls.push({ name, args }); return false; },
-    });
-    assert.deepStrictEqual(calls.map((c) => c.name), ['mcp__computer__screenshot']);
-    assert.strictEqual(res.isError, true);
+    const res = await runTool(deepdive.NAME, { task: 'x' }, { approveTool: async (name) => { calls.push(name); return false; } });
+    assert.deepStrictEqual(calls, [deepdive.NAME]);
     assert.strictEqual(res.denied, true);
-  });
-
-  await t('click is gated too', async () => {
-    const calls = [];
-    const res = await runTool('mcp__computer__click', { x: 1, y: 1 }, {
-      approveTool: async (name) => { calls.push(name); return false; },
-    });
-    assert.deepStrictEqual(calls, ['mcp__computer__click']);
-    assert.strictEqual(res.denied, true);
-  });
-
-  await t('screen_size is gated (read-only is still screen access)', async () => {
-    const calls = [];
-    const res = await runTool('mcp__computer__screen_size', {}, {
-      approveTool: async (name) => { calls.push(name); return false; },
-    });
-    assert.deepStrictEqual(calls, ['mcp__computer__screen_size']);
-    assert.strictEqual(res.denied, true);
+    assert.deepStrictEqual(ran, []);
   });
 
   await t('read-only Read does not prompt', async () => {
@@ -66,12 +57,9 @@ async function t(label, fn) {
   });
 
   await t('an allow verdict lets the tool proceed', async () => {
-    const calls = [];
-    const res = await runTool('mcp__computer__screen_size', {}, {
-      approveTool: async (name) => { calls.push(name); return true; },
-    });
-    assert.deepStrictEqual(calls, ['mcp__computer__screen_size']);
+    const res = await runTool(deepdive.NAME, { task: 'x' }, { approveTool: async () => true });
     assert.strictEqual(!!res.denied, false);
+    assert.deepStrictEqual(ran, ['x']);
   });
 
   try { fs.rmSync(TMP, { recursive: true, force: true }); } catch (_) {}

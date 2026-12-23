@@ -994,7 +994,7 @@ function buildCliInvocation(kind, provider, prompt, systemPrompt, opts = {}) {
       // the defaults, 656 like this.
       if (systemPrompt) args.push('--system-prompt', systemPrompt);
       args.push('--tools', '');
-    } else if (systemPrompt && opts.workerTurn && process.env.AKRON_FULL_WORKER_PROMPT !== '1') {
+    } else if (systemPrompt && opts.workerTurn && (process.env.AKRON_FULL_WORKER_PROMPT !== '1' || opts.workerTurn === 'deepdive')) {
       // A team worker or the planner: Akron's short instructions REPLACE Claude
       // Code's own (its file and shell tools stay). Measured on 2 Dec 2026 with
       // the same isolated setup: about 5.6K tokens a step instead of 11K, 35%
@@ -1011,6 +1011,8 @@ function buildCliInvocation(kind, provider, prompt, systemPrompt, opts = {}) {
     // A remote environment (remote-turn.js): none of Claude Code's own tools, which
     // act on this computer; the remote_* bridge tools work on the remote host.
     if (opts.remote && !opts.leanTurn) args.push('--tools', '');
+    // A chat with the Deepdive button on: none of them either, only a look at a picture the user attached.
+    else if (opts.workerTurn === 'deepdive' && !opts.leanTurn) args.push('--tools', opts.hasPictures ? 'Read' : '');
     else if (opts.workerTurn && !opts.leanTurn) args.push('--tools', isSingleTurn && opts.noTools ? '' : opts.workerTurn === 'planner' ? CLAUDE_PLANNER_TOOLS : opts.workerTurn === 'reasoner' ? CLAUDE_REASONER_TOOLS : opts.workerTurn === 'solo' ? (opts.soloRead ? CLAUDE_READ_TOOLS : CLAUDE_SOLO_TOOLS) : CLAUDE_WORKER_TOOLS);
     const pm = mapPermissionMode('claude', opts.permissions);
     if (pm === 'bypassPermissions') {
@@ -1976,7 +1978,7 @@ function warmSpecForKind(kind, binToRun, provider, { cwd, permissions, mcpConfig
     if (resumeSessionId) args.push('--resume', String(resumeSessionId));
     args.push(claudeDisallowedArg(), CLAUDE_CLI_ALLOW_AKRON_BRIDGE);
     // Akron's typed sub-agents and Settings → Sub-agent models (claude-agents.js, plan item 29).
-    try { const af = require('./claude-agents').agentsFile(); if (af) args.push('--agents', af); } catch (_) {}
+    try { const af = workerTurn === 'deepdive' ? '' : require('./claude-agents').agentsFile(); if (af) args.push('--agents', af); } catch (_) {}
     return { protocol: 'claude-stream-json', args };
   }
 
@@ -2527,6 +2529,8 @@ async function runCliTurn({
     .join('\n');
   // Item 66: a teammate's chat always gets its own tools (items, questions, memory) through the
   // bridge; its instructions are in the system prompt, which the tool choice below does not read.
+  // A chat with the Deepdive button on gets Deepdive's steps from the bridge and no other server.
+  const deepdiveServers = (asks) => ({ mcpServers: { akron: require('./tool-bridge').claudeMcpEntry(['deepdive', ...(asks ? ['approve'] : [])], conversationId) } });
   const bridgePrompt = /<teammate name="/.test(String(systemPrompt || '')) ? `${userText}\n[Teammate: chat]` : userText;
   const effectiveSpawn = winSafeSpawn(spawnImpl || spawn); // Windows .cmd shims (hunt 44)
   if (!leanTurn && !noTools && (!workerTurn || workerTurn === 'solo')) {
@@ -2569,7 +2573,7 @@ async function runCliTurn({
       try {
         // A lean turn attaches no MCP servers: connectors and Akron's own bridge
         // tools were about 20,000 tokens of definitions on a greeting.
-        turnMcpCfg = leanTurn ? writeIsolatedMcpConfigFile({ mcpServers: {} }) : writeIsolatedMcpConfigFile({ includeRea: reaWanted(userText), prompt: bridgePrompt, remote: Boolean(remote), askPermission: claudeAsksAkron(mapPermissionMode('claude', permissions)), convId: conversationId });
+        turnMcpCfg = leanTurn ? writeIsolatedMcpConfigFile({ mcpServers: {} }) : workerTurn === 'deepdive' ? writeIsolatedMcpConfigFile(deepdiveServers(claudeAsksAkron(mapPermissionMode('claude', permissions)))) : writeIsolatedMcpConfigFile({ includeRea: reaWanted(userText), prompt: bridgePrompt, remote: Boolean(remote), askPermission: claudeAsksAkron(mapPermissionMode('claude', permissions)), convId: conversationId });
         const sel = JSON.parse(fs.readFileSync(turnMcpCfg, 'utf8'));
         turnNeedsMcp = Object.keys((sel && sel.mcpServers) || {}).length > 0;
       } catch (_) {}
@@ -2698,6 +2702,7 @@ async function runCliTurn({
         resumeSessionId: ocResume ? ocResume.sessionId : '',
         leanTurn,
         workerTurn,
+        hasPictures: latestImages.length > 0,
         soloRead,
         maxTurns,
         noTools,
@@ -2712,10 +2717,10 @@ async function runCliTurn({
       // Organisation policy with connectors restricted: only Akron's bridge (its tools are checked), never the user's own Claude MCP setup.
       let orgIsolate = false;
       try { orgIsolate = resolved.kind === 'claude' && require('./org-policy').cliPolicy('claude').isolateMcp; } catch (_) { orgIsolate = false; }
-      if (resolved.kind === 'claude' && (inheritGlobalClaudePlugins !== true || remote || orgIsolate)) {
+      if (resolved.kind === 'claude' && (inheritGlobalClaudePlugins !== true || remote || orgIsolate || workerTurn === 'deepdive')) {
         const needsRea = reaWanted(userText);
         const asksAkron = !leanTurn && claudeAsksAkron(mapPermissionMode('claude', permissions));
-        const mcpCfg = leanTurn ? writeIsolatedMcpConfigFile({ mcpServers: {} }) : writeIsolatedMcpConfigFile({ includeRea: needsRea, prompt: bridgePrompt, remote: Boolean(remote), askPermission: asksAkron, convId: conversationId });
+        const mcpCfg = leanTurn ? writeIsolatedMcpConfigFile({ mcpServers: {} }) : workerTurn === 'deepdive' ? writeIsolatedMcpConfigFile(deepdiveServers(asksAkron)) : writeIsolatedMcpConfigFile({ includeRea: needsRea, prompt: bridgePrompt, remote: Boolean(remote), askPermission: asksAkron, convId: conversationId });
         if (!args.includes('--setting-sources')) args.push('--setting-sources', '');
         if (!args.includes('--strict-mcp-config')) args.push('--strict-mcp-config', '--mcp-config', mcpCfg);
         if (asksAkron && !args.includes('--permission-prompt-tool')) args.push('--permission-prompt-tool', CLAUDE_PERMISSION_PROMPT_TOOL);

@@ -233,7 +233,7 @@ export function buildPhoneEntries(ctx) {
     choices: phonePermissionChoices(perm),
     get: (c) => String(c.permissions || 'ask'),
     set: (c, v) => (permRank(v) > permRank(String(c.permissions || 'ask')) ? { error: LOOSER_AT_COMPUTER } : c.setPermissions(v)) });
-  for (const [key, label, deflt] of [['trustedFolders', 'Trusted folders run commands without asking', false], ['computerUse', 'Computer use (screen, mouse, keyboard)', true], ['autoApproveAgentTools', 'Always allow everything', false], ['computerUseTeach', 'Computer use: teach and record', false], ['chrome', 'Chrome control', false], ['bridges', 'Bot bridges (webhook server)', false]]) {
+  for (const [key, label, deflt] of [['trustedFolders', 'Trusted folders run commands without asking', false], ['computerUse', 'Deepdive: computer use (screen, mouse, keyboard)', true], ['autoApproveAgentTools', 'Always allow everything', false], ['chrome', 'Chrome control', false], ['bridges', 'Bot bridges (webhook server)', false]]) {
     E.push({ id: `security.${key}`, section: 'security', group: 'What Akron may do', label, type: 'toggle', ...onAtComputer(key === 'bridges' ? OPEN_AT_COMPUTER : ON_AT_COMPUTER),
       get: (c) => (deflt ? F(c)[key] !== false : Boolean(F(c)[key])), set: (c, v) => c.saveFeat({ ...F(c), [key]: v }) });
   }

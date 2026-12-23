@@ -874,3 +874,38 @@ so and names the other key; it never switches by itself, because the pictures wo
 **Tried in the app** (23 Dec, macOS): a chat message led to Deepdive working out 63 × 27 in Calculator with Gemini Live, right,
 2 actions, 5.3 s from start to answer. The chat model in that test was a stand-in that always calls the tool. The same job with
 OpenAI could not be run: that account had no credit left.
+
+## 17. The Deepdive button (23 Dec 2026)
+
+A button beside Swarm at the message box, per chat. On, the chat works through Deepdive and nothing else.
+
+- **Who drives:** the chat's own model, through the package's step tools (section 15: `deepdive_start`, `_step`, `_steps`,
+  `_finish`, `_stop`), as `mcp__computer__deepdive_*`. No live-model key is needed. `/deepdive <task>` turns the button on and
+  sends the task; `/deepdive --live <task>` and the panel in Settings start the live agent.
+- **The agent starts it by itself** (button off): `mcp__computer__deepdive { task, app }` runs a turn of its own (`runJob` in
+  `deepdive-chat.js`) with the step tools alone, on the chat's model, or on the best signed-in one where that cannot drive
+  (Codex, a text-only model). The live model is used only when no such model is signed in. It ends after 9 minutes at most,
+  since a command-line agent waits 10 for one tool; the bridge begins its answer at once so that the caller keeps waiting.
+  The button shows "Working"; a click on it stops the job.
+- **The only computer use.** `mcp__computer__screenshot`, `_click` and the other single tools were removed in 1.8.60. A call to
+  one answers with the way to Deepdive. `replay_desktop_skill` stays: it plays back what the user recorded.
+- **One job at a time, and it has an owner:** another chat can neither step in it nor end it.
+- **Nothing else:** `electron/deepdive-chat.js` wraps the turn (`llm.js runAgentInner`): only the step tools are allowed, no
+  Swarm, no light mode, a system prompt of its own. Claude Code runs with `--tools ""` and one MCP server, Akron's, with the
+  group `deepdive`. Other command-line agents keep a shell of their own that cannot be switched off, so they are refused with
+  a message. Auto takes the best model that can drive and falls back to the next one.
+- **The button is the permission** for the steps of that chat. The bridge runs them only for a chat whose button is on. The
+  state is in the main process's memory only; the window tells it again when the chat is opened.
+- **The user's own words** still decide about payments, as in section 16.
+- **macOS permissions:** `allow` clears Akron Code's own entry with `tccutil reset <service> com.akronbot.app`, once per
+  service while the app runs and only in the packaged app, makes macOS ask and opens the page. The user turns the switch on.
+  An ad-hoc signed app loses its grants with every build; a fixed signing certificate would end that.
+- **The sign and the pointer** are the package's own (`deepdive/src/badge.js`), for the button, for a job the agent starts and
+  for the live agent: "Deepdive is using this Mac" (or "this PC") at the top middle for the whole job, "Deepdive is done" at the
+  end, and the pointer that makes a wave where it clicks. Up to 1.8.59 Akron showed its older "Akron is working" pill.
+- **Esc twice** stops a job (the package's input monitor); one Esc reaches the app, like any key. Akron no longer takes Esc for itself.
+
+**Tried** (23 Dec, this Mac, real mouse and keyboard): 63 × 27 in Calculator with Sonnet 5.6, 6.5 s from message to answer;
+Scientific view through the menu, sine of 30° by clicking keys, back to Basic view with Opus 5.6, 29.5 s; the first job again in
+the app's own window with Opus 5.6, 8 s. Asked for `ls`, the chat said that it has no shell. **Not tried:** the button on
+Windows, and a GPT, Gemini or Grok model as the driver.

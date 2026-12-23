@@ -379,13 +379,14 @@ function registerEscapeShortcut(el) {
 
 /**
  * Deepdive run lifetime: `{ active: true, bareEscape }` keeps the HUD up (no idle hide) until
- * `{ active: false }`; `bareEscape: false` (Background mode) leaves Escape to the user's apps.
+ * `{ active: false }`; `bareEscape: false` leaves Escape to the user's apps. `ownSign`: Deepdive shows its own
+ * sign and pointer (deepdive/src/badge.js), so the pill and the overlay stay away; the window still hears of the activity.
  */
-function setSession({ active = false, bareEscape = true } = {}) {
+function setSession({ active = false, bareEscape = true, ownSign = false } = {}) {
   const el = getElectron();
   const wasRegistered = escRegistered;
   const wasActive = !!session.active;
-  session = { active: !!active, bareEscape: active ? bareEscape !== false : true };
+  session = { active: !!active, bareEscape: active ? bareEscape !== false : true, ownSign: !!active && !!ownSign };
   if (wasRegistered && el) { unregisterEscapeShortcut(el); registerEscapeShortcut(el); }
   if (sessionBeat) { clearInterval(sessionBeat); sessionBeat = null; }
   if (session.active) {
@@ -528,6 +529,7 @@ async function ensureWindows(displayIndex = 0) {
 
 async function showAction({ displayIndex = 0, x = null, y = null, label = 'Computer Use', ripple = false } = {}) {
   lastLabel = label || 'Computer Use';
+  if (session.ownSign) { for (const fn of activityListeners) { try { fn(lastLabel); } catch (_) {} } return true; }
   if (isHeadlessOrTest()) return false;
   const ok = await ensureWindows(displayIndex);
   if (!ok) return false;

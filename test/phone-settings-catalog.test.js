@@ -65,7 +65,7 @@ test('keys, tokens and endpoint addresses never reach the phone', async () => {
 
 test('anything that lets Akron do more is turned on only at the computer, and off from the phone', async () => {
   const lib = await load();
-  for (const id of ['security.trustedFolders', 'security.autoApproveAgentTools', 'security.chrome', 'security.bridges', 'security.computerUseTeach', 'agents.extensions', 'agents.developer', 'agents.remote', 'models.tinyShare']) {
+  for (const id of ['security.trustedFolders', 'security.autoApproveAgentTools', 'security.chrome', 'security.bridges', 'agents.extensions', 'agents.developer', 'agents.remote', 'models.tinyShare']) {
     const ctx = makeCtx();
     const r = await apply(lib, ctx, id, true);
     assert.ok(r.error && /at the computer/.test(r.error), `${id} refused: ${JSON.stringify(r)}`);

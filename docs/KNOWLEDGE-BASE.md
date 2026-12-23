@@ -21,7 +21,7 @@ We measured these on a Mac with Apple M4 on 5 December 2026. A working Akron win
 
 | | Minimum | Recommended |
 |---|---|---|
-| Memory | 8 GB | 16 GB or more, for teams, the IDE and Computer Use |
+| Memory | 8 GB | 16 GB or more, for teams, the IDE and Deepdive |
 | Free disk | 6 GB to install, then keep 2 GB free | 10 GB or more |
 | Processor | 64-bit, 4 cores | 8 cores or more |
 | macOS | macOS 12 or later on Apple silicon (M1 or later) | the latest macOS |
@@ -289,7 +289,9 @@ Cost tip: a connector's tool definitions are part of every step that uses it, an
 
 ## 18. Computer use
 
-Akron can work any app on your Mac: it looks at the screen, clicks, types and checks the result after each step. Turn it on in Settings → Permissions & Privacy (Computer Use); while it works, Akron shrinks to a narrow strip with a "Using your computer" badge so it does not cover the app.
+Akron uses your computer through Deepdive, on macOS and Windows: it sees the whole screen and works any app with the real mouse and keyboard. Turn on the Deepdive button at the message box and the chat works that way only, or just ask: the agent starts Deepdive when a job needs the screen. A small sign at the top of the screen shows it is working; Esc or Stop ends it.
+
+The times below were measured with the older tools, before 1.8.60.
 
 | Prompt | What Akron did | Time | Tokens |
 |---|---|---|---|
@@ -525,7 +527,7 @@ Open Settings with ⌘, (Ctrl+, on Windows and Linux), from the account menu, or
 | | Server & Pairing | The local server, the bridge's health and the phone pairing QR code |
 | | Voice & Dictation | Speech-to-text with the built-in offline Whisper model |
 | | Reverse Engineering | The built-in REA tools |
-| System | Permissions & Privacy | Rules that always allow, ask or deny a tool, Auto-Review, Computer Use, and **Network & Privacy** with Local-only |
+| System | Permissions & Privacy | Rules that always allow, ask or deny a tool, Auto-Review, Deepdive, and **Network & Privacy** with Local-only |
 | | Storage | Disk space by folder (chats, CLI runtimes, browser data, caches), with a safe clean-up for caches |
 | | Runtimes & Updates | App Updates, the update channel, the agent CLIs (on Windows each installs on first use, or with **Install**) and language servers |
 | | About & License | The version, licence and trademarks, and diagnostics |

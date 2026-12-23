@@ -189,7 +189,7 @@ If your computer is below a minimum, Akron says so once, a few seconds after it 
   ```bash
   xattr -cr "/Applications/Akron Code.app"
   ```
-  Akron Code does **not** ask for your login password on launch: builds without an Apple Team ID keep their secrets in Akron's own encrypted key file instead of the keychain (the keychain cannot remember an unsigned app across updates). Grant **Screen Recording** and **Accessibility** once in System Settings if you use Computer Use.
+  Akron Code does **not** ask for your login password on launch: builds without an Apple Team ID keep their secrets in Akron's own encrypted key file instead of the keychain (the keychain cannot remember an unsigned app across updates). Grant **Screen Recording** and **Accessibility** once in System Settings if you use Deepdive.
 - **Windows:** on the SmartScreen prompt choose **More info → Run anyway**.
 - **Linux:** `chmod +x AkronCode-*.AppImage && ./AkronCode-*.AppImage` (or extract the `.tar.gz` and run `akronbot`). No keyring prompt is needed.
   If the AppImage says `error loading libfuse.so.2` (Kali, Ubuntu 22.04+ ship without it), either install it (`sudo apt install libfuse2`, or `libfuse2t64` on Ubuntu 24.04), run it with `--appimage-extract-and-run`, or use the `.tar.gz`, which needs no FUSE.
@@ -289,7 +289,7 @@ flowchart TB
   CLIs["Official CLIs: Claude Code, Codex, Gemini, Grok, Kimi, Cursor (app data runtimes folder)"]
   APIs["Direct provider APIs (Anthropic, OpenAI-compatible, DeepSeek, Z.ai and more)"]
   Swarm["Swarm orchestrator (swarm.js, isolated git worktrees, checkpoints)"]
-  Tools["Tool runtime: 140+ tools, OS sandbox, loop guard, Computer Use, Browser Bot"]
+  Tools["Tool runtime: 140+ tools, OS sandbox, loop guard, Deepdive, Browser Bot"]
   MCP["MCP clients and connectors (stdio, SSE, Streamable HTTP, OAuth 2.1, Docker)"]
   Git["Git accounts: GitHub, GitLab, Gitea, any host (push, pull, clone, PRs)"]
   Heal["Self-heal and settings reset (checks, repairs, per-section reset)"]

@@ -50,7 +50,7 @@ test('1a: execOnConn — Stop kills the remote command (KILL + close) and resolv
   fake.handler = (cmd, stream) => { st = stream; }; // never finishes
   const ac = new AbortController();
   const p = environments._internal.execOnConn(conn, 'sleep 99', 60000, ac.signal);
-  await new Promise((r) => setTimeout(r, 20));
+  for (let i = 0; i < 400 && !st; i++) await new Promise((r) => setTimeout(r, 5)); // open first: on a busy machine that takes longer than any fixed wait
   ac.abort();
   const r = await p;
   assert.equal(r.ok, false);

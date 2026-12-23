@@ -9,6 +9,7 @@ import { STYLES, uid, usedTokens, resolveEffectiveContextWindow, effectiveUsageF
 import { formatDoctorReport } from '../utils/doctorReport.js';
 import { startGoal, goalPrompt, goalLabel } from '../utils/goals.js';
 import { platformKeys } from '../ide/shortcuts.js';
+import { DEEPDIVE_ON_EVENT } from '../utils/deepdiveChat.js';
 import { requestSettingsFocus } from '../utils/settingsFocus.js';
 import { rewindSkippedLines } from '../utils/rewindResult.js';
 import { tf } from '../i18n-dom.js';
@@ -566,7 +567,8 @@ export async function runSlashCommandImpl(raw, opts = {}, ctx = {}) {
       break;
     }
     case 'deepdive': {
-      // Deepdive from the chat: `/deepdive <task>` starts a run (real mouse and keyboard; --background keeps the pointer yours);
+      // Deepdive from the chat: `/deepdive <task>` turns the button at the message box on and sends the task, so the chat's own
+      // model drives; `--live` or `--background` starts the live agent instead (it needs an OpenAI or Gemini key).
       // `/deepdive` alone, or with Deepdive switched off, opens its panel in Settings → Permissions & Privacy.
       const dd = window.autobot && window.autobot.deepdive;
       const words = argText.split(/\s+/).filter(Boolean);
@@ -574,9 +576,15 @@ export async function runSlashCommandImpl(raw, opts = {}, ctx = {}) {
       const taskText = words.filter((w) => !/^--/.test(w)).join(' ').trim();
       if (!dd || !(features && features.deepdive) || !taskText) {
         if (dd && !(features && features.deepdive)) note('Deepdive is switched off. Turn it on under Settings → Permissions & Privacy → Deepdive, then try `/deepdive <task>`.');
-        else if (!taskText) note('Tell Deepdive what to do: `/deepdive open Calculator and compute 12 times 7` (add `--background` to keep the pointer yours).');
+        else if (!taskText) note('Tell Deepdive what to do: `/deepdive open Calculator and compute 12 times 7`.');
         requestSettingsFocus('deepdive');
         openSettingsAt('security');
+        break;
+      }
+      if (!flags.has('live') && !flags.has('background')) {
+        if (streaming) { note('Wait for the current run to finish, then send `/deepdive <task>` again.'); break; }
+        window.dispatchEvent(new CustomEvent(DEEPDIVE_ON_EVENT)); // DeepdivePill turns itself on in the same tick
+        send(taskText);
         break;
       }
       const mode = flags.has('background') ? 'background' : 'drive';

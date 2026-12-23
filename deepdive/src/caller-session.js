@@ -50,6 +50,7 @@ function createCallerSession() {
       if (ready) { const r = ready; ready = null; return Promise.resolve(r); }
       return new Promise((res) => {
         const t = setTimeout(() => { if (waiter === w) waiter = null; res(null); }, ms);
+        if (t.unref) t.unref(); // a job that has ended leaves this wait behind
         const w = (r) => { clearTimeout(t); res(r); };
         waiter = w;
       });

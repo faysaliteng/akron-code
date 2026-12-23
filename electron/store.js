@@ -308,7 +308,7 @@ const BUNDLED_SKILLS = [
   { name: 'akron-code-guide', description: 'Authoritative reference for Akron Code\'s built-in capabilities, routing modes (Smart Auto, Orchestrator, Swarm, Single Model), coding & verification tools (ShadowCheck, CodebaseSearch, RunToolScript, REPL), Creator Mode (CreateCustomTool, ExtractSkill), live Artifacts/charts, media/office generation, Paradev sandboxes, and parallel sessions.' },
   { name: 'akron-browser-bot', description: 'Control the user\'s real Chrome, Brave, or Edge browser and Akron Browser Bot side panel via `ext_browser` over the local 127.0.0.1:8766 bridge (also aliased as `akron-web-bot`), or use built-in `browser_*` tools for the in-app WebView pane.' },
   { name: 'akron-swarm-orchestration', description: 'Orchestrate parallel multi-agent work in Akron Code using frontier `Swarm` teams (with explicit tasks, Git worktrees, and live message boards), `Task`/`Agent` subagent personas, durable `TeamCreate`/`TaskCreate` boards, and repeatable `Workflow` pipelines.' },
-  { name: 'akron-desktop-computer', description: 'Control and inspect the native desktop GUI (`mcp__computer__screenshot`, `zoom`, `app_screenshot`, mouse/keyboard, `ax_find`), integrated terminal tabs (`mcp__terminal__*`), scheduled automations (`CronCreate`, `ScheduleWakeup`, `Monitor`), and built-in REA reverse engineering (`rea`).' },
+  { name: 'akron-desktop-computer', description: 'Use the desktop through Deepdive (`mcp__computer__deepdive`), integrated terminal tabs (`mcp__terminal__*`), scheduled automations (`CronCreate`, `ScheduleWakeup`, `Monitor`), and built-in REA reverse engineering (`rea`).' },
   { name: 'automation', description: 'Guide the user interactively through designing, scheduling, and testing an automated recurring or event-driven task.' },
   { name: 'reverse-engineer-anything', description: 'Reverse engineer native, managed, Electron/JavaScript, packaged, firmware, and browser targets with built-in REA (263 MCP tools & CLI), audit release exposure, decompile code, and build AgentEnv bundles.' },
   { name: 'docx', description: 'Use this skill whenever the user wants to create, read, edit, or manipulate Word documents (.docx) or Word templates (.dotx). Triggers include: any mention of Microsoft Word Documents, such as "Word doc", ".docx", ".dotx", "microsoft doc". Also use when extracting or reorganizing content from .docx/.dotx files, inserting/replacing images, find-and-replace, tracked changes/comments, or converting content into a polished Word document. Do NOT use for PDFs, spreadsheets, Google Docs, or unrelated coding.' },
@@ -778,7 +778,7 @@ function migrateSecrets() {
 // ---- Feature toggles (computer use / chrome / bridges / developer / buddy) ----
 // Single source of truth for feature-toggle defaults (also used by Reset settings).
 const DEFAULT_FEATURES = Object.freeze({
-  computerUse: true,         // Computer Use (screen + mouse + keyboard) — ON by default, Claude Desktop parity
+  computerUse: true,         // using the computer at all: Deepdive needs this and `deepdive` (Settings turns both)
   chrome: false,
   bridges: false,
   chromeHost: '127.0.0.1',
@@ -788,8 +788,6 @@ const DEFAULT_FEATURES = Object.freeze({
   developerMode: false,     // developer-only toggles (local-exec consent, debug overlays)
   buddy: false,             // Buddy / Hardware Buddy device control
   remoteControl: false,     // Remote Control trust-folders + pairing
-  computerUseTeach: false,  // Computer Use teach / watch-record
-  computerUseVerify: true,  // see → act → check: every click/type/key is checked for a visible change (computer-verify.js)
   quickEntry: true,         // menu-bar Quick Entry window + global hotkey
   trustedFolders: false,    // trusted-folder pre-approval for shell exec / Remote-Control file access
   autoApproveAgentTools: false, // Computer Use + Akron's self-made tools run without a prompt (like Bypass)

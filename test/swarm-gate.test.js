@@ -95,7 +95,7 @@ const toolNames = (body) => (body.tools || []).map((t) => t.function.name);
     try { chromeOff = require('../electron/store').getFeatures().chrome === false; } catch (_) {}
     // The default diet (llm.dietTools) stops advertising low-value duplicates; they stay callable by name.
     // Deepdive's tool is offered only where it can run (a key and the app), never here.
-    const base = toolDefinitions.filter((t) => !(chromeOff && t.name.startsWith('mcp__chrome__')) && t.name !== 'mcp__computer__deepdive');
+    const base = toolDefinitions.filter((t) => !(chromeOff && t.name.startsWith('mcp__chrome__')) && !/^mcp__computer__deepdive/.test(t.name));
     return require('../electron/llm').dietTools(base.map((t) => ({ type: 'function', function: t }))).tools.length;
   };
   await ok('swarm off => other built-ins untouched', () => {

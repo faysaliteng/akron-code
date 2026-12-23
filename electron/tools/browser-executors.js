@@ -1,9 +1,7 @@
 'use strict';
-const computer = require('../computer');
 const chrome = require('../chrome');
 const browser = require('../browser');
 const untrusted = require('../untrusted');
-const verify = require('../computer-verify');
 
 // Hunt 42: the project folder that bounds which local files the agent may open in a browser. The run's own folder
 // (execCtx.workspaceCwd) is used whenever the tool runner passes it, even when empty: the `cwd` argument can be set
@@ -13,16 +11,6 @@ function agentWorkspace(cwd, execCtx) {
   if (Object.prototype.hasOwnProperty.call(c, 'workspaceCwd')) return c.workspaceCwd || null;
   return cwd || null;
 }
-
-// See → act → check (computer-verify.js): the check's line follows the action's own text.
-const withNote = (text, note) => (note ? `${text}\n${note}` : text);
-const pointOf = (r) => (r && Number.isFinite(Number(r.x)) && Number.isFinite(Number(r.y)) ? { x: Number(r.x), y: Number(r.y) } : null);
-const AX_VIA_TEXT = {
-  'ax-press': 'Accessibility',
-  'uia-invoke': 'UI Automation', 'uia-toggle': 'UI Automation', 'uia-select': 'UI Automation', 'uia-expand': 'UI Automation',
-  'atspi-action': 'AT-SPI',
-};
-
 
 // ---- Checkout enforcement (re-hunt 9, hardened in re-hunt 10) ----
 // On a checkout / payment page the final pay action never runs on the model's say-so. The executor asks the
@@ -251,37 +239,6 @@ async function vaultScriptGuard(code, execCtx, deps = {}) {
   const verdict = await askScriptApproval(code, url, execCtx);
   return verdict.ok ? null : scriptBlockedMessage(verdict.why);
 }
-/**
- * Desktop tools (computer_click / computer_key / computer_type / computer_ax_click / computer_batch) act on the OS
- * screen. The in-app browser pane is a <webview> inside Akron's own window, so a click or key aimed at Akron's window
- * CAN land on it, and a screen point cannot be mapped to a page element from here. So the same checkout gate applies,
- * page-wide: while the pane holds a payment page and Akron may be the target (it is the front app, or the call names
- * it), every click, Enter/Space and line-break typing asks. With no pane open, or another app in front, nothing asks.
- */
-async function desktopPaneGuard(kind, args, execCtx, deps = {}) {
-  let has = false;
-  try { has = !!(deps.hasGuest ? deps.hasGuest() : browser.hasGuest()); } catch (_) { has = false; }
-  if (!has) return null;
-  let front = '';
-  try { front = String((deps.frontBundleId ? await deps.frontBundleId() : await computer.frontmostBundleId()) || ''); } catch (_) { front = ''; }
-  const namedAkron = !!(args && args.app && /akron/i.test(String(args.app)));
-  if (front && !/^com\.akronbot\./i.test(front) && !namedAkron) return null;
-  return checkoutGuard(kind, { ...(args || {}), pageOnly: true, unknownTarget: true }, execCtx, deps);
-}
-// A desktop key string ("Return", "cmd+Return", "Tab Return") that contains Enter or Space.
-function desktopKeyHit(keys) {
-  const v2 = require('../browser-bot-v2');
-  const toks = (Array.isArray(keys) ? keys.map(String) : String(keys == null ? '' : keys).split(/\s+/)).filter(Boolean);
-  for (const t of toks) { const k = keyParts(t); if (v2.isEnterKey(k) || isSpaceKey(k) || /^space$/i.test(k)) return k; }
-  return /^\s+$/.test(String(keys == null ? '' : keys)) ? ' ' : null;
-}
-async function desktopStepGuard(a, execCtx, deps) {
-  const act = String((a && (a.action || a.type)) || '').toLowerCase();
-  if (/^(click|left_click|double_click|triple_click|right_click|middle_click|mouse_down|mouse_up|left_mouse_down|left_mouse_up|drag|left_click_drag)$/.test(act)) return desktopPaneGuard('click', { label: 'a screen position' }, execCtx, deps);
-  if (act === 'key' || act === 'hold_key') { const k = desktopKeyHit(a.keys || a.key); return k == null ? null : desktopPaneGuard('press', { key: k }, execCtx, deps); }
-  if (act === 'type') return /[\r\n]/.test(String(a.text == null ? '' : a.text)) ? desktopPaneGuard('type', { text: a.text }, execCtx, deps) : null;
-  return null;
-}
 // Anything an in-app browser tool returns passes through here: a vault-filled login or card detail (or its
 // encoded forms) is replaced by "[vault value hidden]" in every returned text, not only in browser_js (re-hunt 11).
 function scrubOut(v) {
@@ -312,174 +269,6 @@ const VAULT_URL_MESSAGE = 'Blocked: this URL contains a value the vault filled i
 
 module.exports = function buildBrowserAndCuExecutors({ truncate }) {
   const built = {
-  // ---- Computer Use 2.0 (Multimodal vision + 3-OS + App-scoped + AX + Batch) ----
-  async computer_screenshot({ dir, displayIndex, cwd }) {
-    const resolvedDir = dir && cwd && !require('path').isAbsolute(dir) ? require('path').resolve(cwd, dir) : dir;
-    const r = await computer.screenshot({ dir: resolvedDir, displayIndex });
-    return {
-      content: `Screenshot saved: ${r.path} (${r.width}x${r.height} logical pts, scale=1, nativeScale=${r.nativeScale || 1}, ${r.size} bytes). Use (x, y) coordinates directly in [0..${r.width}] x [0..${r.height}].`,
-      imageDataUrl: `data:image/png;base64,${r.b64}`,
-    };
-  },
-  async computer_zoom({ x1, y1, x2, y2, dir, cwd }) {
-    const resolvedDir = dir && cwd && !require('path').isAbsolute(dir) ? require('path').resolve(cwd, dir) : dir;
-    const r = await computer.zoom({ x1, y1, x2, y2, dir: resolvedDir });
-    return {
-      content: `Zoom crop saved: ${r.path} (region x=${r.region.x}, y=${r.region.y}, ${r.region.width}x${r.region.height}, ${r.size} bytes).`,
-      imageDataUrl: `data:image/png;base64,${r.b64}`,
-    };
-  },
-  async computer_app_screenshot({ app, windowId, title, dir, cwd }) {
-    const resolvedDir = dir && cwd && !require('path').isAbsolute(dir) ? require('path').resolve(cwd, dir) : dir;
-    const r = await computer.appScreenshot({ app, windowId, title, dir: resolvedDir });
-    return {
-      content: `App window screenshot (${r.window.app} | ${r.window.title}): ${r.path} (${r.window.width}x${r.window.height} at pos=${r.window.x},${r.window.y}, ${r.size} bytes).`,
-      imageDataUrl: `data:image/png;base64,${r.b64}`,
-    };
-  },
-  async computer_click({ x, y, button, double, triple }, execCtx = {}) {
-    const blockedPane = await desktopPaneGuard('click', { label: `(${x}, ${y})` }, execCtx);
-    if (blockedPane) return blockedPane;
-    const { note } = await verify.checked(computer, 'click', () => computer.click(Number(x), Number(y), button, !!double, { triple: !!triple }), { point: pointOf });
-    const kind = triple ? 'Triple-clicked' : double ? 'Double-clicked' : 'Clicked';
-    return withNote(`${kind} (${button || 'left'}) at (${x}, ${y}).`, note);
-  },
-  async computer_move({ x, y }) {
-    await computer.move(Number(x), Number(y));
-    return `Moved mouse to (${x}, ${y}).`;
-  },
-  async computer_drag({ x1, y1, x2, y2, button }) {
-    const { note } = await verify.checked(computer, 'drag', () => computer.drag(Number(x1), Number(y1), Number(x2), Number(y2), button || 'left'), { point: pointOf({ x: x2, y: y2 }) });
-    return withNote(`Dragged from (${x1},${y1}) to (${x2},${y2}).`, note);
-  },
-  async computer_mouse_down({ x, y, button }) {
-    await computer.mouseDown(Number(x), Number(y), button || 'left');
-    return `Mouse down (${button || 'left'}) at (${x}, ${y}).`;
-  },
-  async computer_mouse_up({ x, y, button }) {
-    await computer.mouseUp(Number(x), Number(y), button || 'left');
-    return `Mouse up (${button || 'left'}) at (${x}, ${y}).`;
-  },
-  async computer_cursor_position() {
-    const p = await computer.cursorPosition();
-    return JSON.stringify(p);
-  },
-  async computer_scroll({ direction, amount, x, y }) {
-    await computer.scroll(direction, amount, { x, y });
-    return `Scrolled ${direction || 'down'} (${amount || 3}).`;
-  },
-  async computer_type({ text }, execCtx = {}) {
-    if (/[\r\n]/.test(String(text == null ? '' : text))) { const blockedPane = await desktopPaneGuard('type', { text }, execCtx); if (blockedPane) return blockedPane; }
-    const { note } = await verify.checked(computer, 'type', () => computer.type(text));
-    return withNote('Typed.', note);
-  },
-  async computer_key({ keys }, execCtx = {}) {
-    const hit = desktopKeyHit(keys);
-    if (hit != null) { const blockedPane = await desktopPaneGuard('press', { key: hit }, execCtx); if (blockedPane) return blockedPane; }
-    const { note } = await verify.checked(computer, 'key', () => computer.key(keys));
-    return withNote(`Key pressed (${keys}).`, note);
-  },
-  async computer_hold_key({ keys, durationMs }) {
-    const r = await computer.holdKey(keys, durationMs);
-    return `Held "${r.keys}" for ${r.durationMs}ms.`;
-  },
-  async computer_wait({ ms }) {
-    const r = await computer.wait(ms);
-    return `Waited ${r.waitedMs}ms.`;
-  },
-  async computer_screen_size() {
-    const s = await computer.screenSize();
-    return `Screen: ${s.width}x${s.height} (nativeScale=${s.scale || 1}, display=${s.displayIndex || 0})`;
-  },
-  async computer_switch_display({ displayIndex }) {
-    const r = await computer.switchDisplay(displayIndex);
-    return JSON.stringify(r);
-  },
-  async computer_open_app({ app }) {
-    const r = await computer.openApp(app);
-    return `Opened app: ${r.opened}`;
-  },
-  async computer_activate_app({ app }) {
-    return String(await computer.activateApp(app));
-  },
-  async computer_list_windows() {
-    return String(await computer.listWindows());
-  },
-  async computer_ax_click({ app, query, role, nth, double }, execCtx = {}) {
-    const blockedPane = await desktopPaneGuard('click', { app, label: String(query || 'an element') }, execCtx);
-    if (blockedPane) return blockedPane;
-    const { result: r, note } = await verify.checked(computer, 'ax_click', () => computer.axClick({ app, query, role, nth, double }), {
-      app,
-      point: (res) => pointOf(res && res.pressed),
-    });
-    const t = r.pressed;
-    const name = `${t.role || 'control'} "${t.title || t.value || query}"`;
-    const how = AX_VIA_TEXT[r.via]
-      ? `Pressed ${name} through ${AX_VIA_TEXT[r.via]} (${r.action || r.via}), no pixel click`
-      : `Clicked ${name} at (${t.x}, ${t.y}) — it offers no press action, so a pixel click`;
-    const many = r.matches > 1 ? ` — ${r.matches} candidates, picked the best match` : '';
-    return withNote(`${how}${many}.`, note || 'Take a screenshot or read the app to check the result.');
-  },
-  async computer_ax_find({ app, query, role, maxResults, offset, budgetMs }) {
-    const page = await computer.axFindPage({ app, query, role, maxResults, offset, budgetMs });
-    const more = page.truncated
-      ? `\n(More matching controls exist${page.timedOut ? ' — the time budget ran out first' : ''}: call ax_find again with offset: ${page.nextOffset}${page.timedOut ? ' or a larger budgetMs' : ''}.)`
-      : '';
-    return JSON.stringify(page.items, null, 2) + more;
-  },
-  async computer_app_menu({ app, menuPath }) {
-    await computer.appMenu({ app, menuPath });
-    return `Triggered menu: ${Array.isArray(menuPath) ? menuPath.join(' -> ') : menuPath}`;
-  },
-  async computer_clipboard_read() {
-    return String(await computer.clipboardRead());
-  },
-  async computer_clipboard_write({ text }) {
-    await computer.clipboardWrite(text);
-    return 'Clipboard updated.';
-  },
-  async computer_record({ seconds, x, y, w, h }) {
-    // The recorder existed but nothing could reach it: the teach & watch/record
-    // toggle only flipped a grant. This is the tool that toggle switches on.
-    if (!computer.isEnabled()) throw new Error('Computer control is disabled. Enable it in Settings → Permissions & Privacy.');
-    computer.hud.assertNotStopped();
-    if (!require('../store').getFeatures().computerUseTeach) {
-      throw new Error('Screen recording is off. Turn on Settings › Permissions & Privacy › "Computer Use — teach & watch/record", then retry.');
-    }
-    const rect = [x, y, w, h].every((n) => typeof n === 'number' && Number.isFinite(n)) ? { x, y, w, h } : null;
-    const r = await require('../computeruse').recordCapture({ seconds, rect });
-    if (!r.ok) throw new Error(r.error || 'Screen recording failed.');
-    return `Recorded ${r.seconds}s of the screen${rect ? ` (region ${rect.x},${rect.y} ${rect.w}x${rect.h})` : ''}: ${r.path} (${r.bytes} bytes).`;
-  },
-  async computer_batch({ actions, screenshotAfter, dir, cwd }, execCtx = {}) {
-    const resolvedDir = dir && cwd && !require('path').isAbsolute(dir) ? require('path').resolve(cwd, dir) : dir;
-    let r;
-    let paneOpen = false;
-    try { paneOpen = !!browser.hasGuest(); } catch (_) {}
-    if (paneOpen && Array.isArray(actions) && actions.length) {
-      // With the in-app pane open each step is checked right before it runs, against the page as it is then.
-      const executed = [];
-      for (let i = 0; i < Math.min(actions.length, 30); i++) {
-        const blockedPane = await desktopStepGuard(actions[i] || {}, execCtx);
-        if (blockedPane) return `Ran ${executed.length} of ${actions.length} actions (${executed.join(', ')}); step ${i + 1} stopped.\n${blockedPane}`;
-        if (isStopped(execCtx)) return STOPPED_MESSAGE;
-        const one = await computer.batch({ actions: [actions[i]], screenshotAfter: false, dir: resolvedDir });
-        executed.push(`${i + 1}:${String((one.executed && one.executed[0]) || '').replace(/^\d+:/, '')}`);
-      }
-      r = { executed, screenshot: screenshotAfter ? await computer.screenshot({ dir: resolvedDir }) : null };
-    } else {
-      r = await computer.batch({ actions, screenshotAfter: !!screenshotAfter, dir: resolvedDir });
-    }
-    const summary = `Executed ${r.executed.length} actions: ${r.executed.join(', ')}`;
-    if (r.screenshot && r.screenshot.b64) {
-      return {
-        content: `${summary}\nPost-batch screenshot: ${r.screenshot.path} (${r.screenshot.width}x${r.screenshot.height})`,
-        imageDataUrl: `data:image/png;base64,${r.screenshot.b64}`,
-      };
-    }
-    return summary;
-  },
-
   // ---- Chrome (CDP -> :8766 Extension Bridge -> Built-in Browser graceful fallback) ----
   async chrome_list_tabs() {
     try {
@@ -999,7 +788,6 @@ async function runExtBatch(args, tabId, execCtx, deps = {}) {
 }
 module.exports.runExtBatch = runExtBatch;
 module.exports.jsSensitivity = jsSensitivity;
-module.exports.desktopPaneGuard = desktopPaneGuard;
 module.exports.scrubOut = scrubOut;
 module.exports.forgetPages = forgetPages;
 module.exports.isStopped = isStopped;

@@ -52,7 +52,7 @@ test('1: notification settings named "permissions" need no owner confirm; real s
       assert.equal(res.ok, true, settingId);
     }
     assert.equal(asked.length, 0, 'none of them asked at the computer');
-    const security = ['security.trustedFolders', 'security.computerUse', 'security.autoApproveAgentTools', 'security.computerUseTeach', 'security.chrome', 'security.bridges',
+    const security = ['security.trustedFolders', 'security.computerUse', 'security.autoApproveAgentTools', 'security.chrome', 'security.bridges',
       'security.autoReview', 'security.localOnly', 'security.net.github', 'agents.extensions', 'agents.developer', 'agents.remote', 'models.tinyShare'];
     for (const settingId of security) {
       const res = await r.call({ op: 'setting', settingId, value: true });

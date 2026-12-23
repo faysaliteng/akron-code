@@ -2,6 +2,23 @@
 
 All notable changes to **Akron Code** are documented here.
 
+## [1.8.60] - 2026-12-23
+
+**Deepdive is now Akron's only computer use, with a button at the message box.** Turn it on and the chat works only by using your computer: it sees the whole screen and uses the mouse and keyboard. Leave it off, and the agent starts Deepdive by itself when a job needs the screen; the button lights up while it works.
+
+- The older tools (screenshot, click, type and the rest) are gone. Workflows you recorded yourself can still be replayed. Linux has no computer use for now.
+- Settings has one switch for it, Deepdive, in place of four.
+- `/deepdive <task>` turns the button on and does the task with the chat's own model.
+- The chat's own model drives, for example your Claude subscription. No OpenAI or Gemini live key is needed.
+- While it is on, the chat has no file, shell, web or Swarm tools, and nothing asks for approval at each step: your message is the permission. Payments, passwords and other sensitive steps stay guarded as before.
+- Models that can drive: Claude (subscription or key), and models that see pictures with an API key (GPT, Gemini, Grok and others). Command-line agents other than Claude Code cannot be held to Deepdive alone, so the chat says so and asks for another model.
+- macOS: after an update the switches for Akron Code could look on and still not count, because macOS ties them to the exact version. The Deepdive button now shows what is missing, clears the old entry, opens the right page in System Settings, and can reopen the app.
+- While it works, a small sign at the top of the screen says "Deepdive is using this Mac" (or "this PC"), over every app, and Deepdive has its own pointer that makes a wave where it clicks. Press Esc twice to stop.
+- Fixed: Deepdive pressing Esc in an app stopped its own job.
+- Fixed: opening another chat, or another chat finishing its answer, could end a job that was still running.
+- Fixed: a long Deepdive job or video started by a Codex or Claude chat could be given up after a minute.
+- The chat shows what each Deepdive step does, in words.
+
 ## [1.8.59] - 2026-12-23
 
 The first public build of the changes listed under 1.8.52 to 1.8.58. New here, found by whole jobs on Windows machines:
