@@ -289,7 +289,7 @@ Cost tip: a connector's tool definitions are part of every step that uses it, an
 
 ## 18. Computer use
 
-Akron uses your computer through Deepdive, on macOS and Windows: it sees the whole screen and works any app with the real mouse and keyboard. Turn on the Deepdive button at the message box and the chat works that way only, or just ask: the agent starts Deepdive when a job needs the screen. A small sign at the top of the screen shows it is working; Esc or Stop ends it.
+Akron uses your computer through Deepdive, on macOS and Windows: it sees the whole screen and works in any app with its own pointer and the keyboard. Turn on the Deepdive button at the message box and the chat works that way only, or just ask: the agent starts Deepdive when a job needs the screen. A small sign at the top of the screen shows it is working; Esc twice or Stop ends it.
 
 The times below were measured with the older tools, before 1.8.60.
 
@@ -297,16 +297,16 @@ The times below were measured with the older tools, before 1.8.60.
 |---|---|---|---|
 | "Use computer use: open the Calculator app, work out 1234 × 5678 by clicking its buttons, and tell me the result shown on its screen." (1.7.40, Claude Opus 5.5) | opened Calculator, saw an old calculation and pressed AC, pressed 1 2 3 4 × 5 6 7 8 = one step at a time, read "7.006.652" (this Mac groups thousands with a dot) and answered 7,006,652, checked by hand | 1 min 41 s | 294.3K in (274.6K cached), 2.1K out, ≈ $0.66 in your plan |
 
-Each click is a step with a look at the screen, so computer use is slow and costs more than an API or a command for the same job. Use it for apps that have no other way in.
+Since 1.8.60 many clicks go into one step, so the same job needs far fewer steps. It still costs more than an API or a command for the same job. Use it for apps that have no other way in.
 
 ### Deepdive: a live agent for the whole computer
 
-Deepdive is Akron's own computer agent, on macOS and Windows. It sees your whole screen live and works in any app or browser with the real mouse and keyboard. One job can go from a browser to a document to a calculator.
+Deepdive is Akron's own computer agent, on macOS and Windows. It sees your whole screen live and works in any app or browser. One job can go from a browser to a document to a calculator.
 
-- **What it needs:** an OpenAI or a Gemini key (Settings → Models & Accounts). It is on by default and does nothing without a key. The pictures of your screen go to that company while a job runs, and only then. With both keys, choose the **Live model** in the Deepdive panel.
-- **Start it from a chat:** "Use my computer to open Notes and write a shopping list with milk and eggs." The chat hands the job over and gets the result back; Stop in the chat stops it. You can also type `/deepdive` and the job, or use the panel in Settings → Permissions & Privacy.
-- **Your task is the permission.** It does not ask at every step. It waits three seconds before it sends, deletes or signs in, and asks before a payment you did not ask for. It never types into password fields.
-- **You stay in charge.** A small sign at the top of the screen shows that it is working, and its own wave pointer shows every click. Move the mouse or type and it pauses; press Escape twice and it stops.
+- **What it needs:** in a chat, the chat's own model drives: Claude (subscription or key), or a model with an API key that sees pictures, such as GPT, Gemini or Grok. What is on your screen goes to that company while a job runs, and only then. Command-line agents other than Claude Code cannot be held to Deepdive alone; the chat says so and asks for another model.
+- **Start it from a chat:** "Use my computer to open Notes and write a shopping list with milk and eggs." The chat hands the job over and gets the result back; Stop in the chat stops it. You can also turn on the Deepdive button at the message box, or type `/deepdive` and the job.
+- **Your task is the permission.** It does not ask during a job. It waits three seconds before it sends something or deletes it for good, and pays only when your own words ask for that. Passwords, one-time codes and "I'm not a robot" checks are yours; the job goes on by itself when you have done them.
+- **You stay in charge.** A small sign at the top of the screen shows that it is working, and its own pointer shows every click and moves along with the text it types. Your mouse stays yours: on a Mac you can go to another window and it carries on behind it, on Windows it borrows the mouse for a moment per click. Press Escape twice and it stops.
 - **On a Mac,** allow Akron Code under System Settings → Privacy & Security → Accessibility and Screen Recording. **On Windows,** a program that runs as administrator does not take clicks from Akron.
 - Windows support is new: it was tested on Windows Server 2022 and 2025. Watch the first jobs, and stay at the screen when something matters.
 
