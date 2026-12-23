@@ -2629,6 +2629,8 @@ function writeJsonSettings(filePath, data) {
   fs.renameSync(tmp, filePath);
 }
 
+const tildePath = (f) => { const h = require('os').homedir(); return h && String(f).startsWith(h + path.sep) ? `~${String(f).slice(h.length)}` : String(f); };
+
 function savePermissionRule({ rule, list = 'allow', settingsPath = null } = {}) {
   const clean = String(rule || '').trim();
   const targetList = (list === 'deny' || list === 'ask') ? list : 'allow';
@@ -2646,7 +2648,12 @@ function savePermissionRule({ rule, list = 'allow', settingsPath = null } = {}) 
   return { ok: true, rule: clean, list: targetList, settingsPath: filePath, rules: arr };
 }
 
-function removePermissionRule({ rule, list = 'allow', settingsPath = null } = {}) {
+/** The settings files (`sources` of loadPermissions) whose `list` holds this rule, besides `except`. */
+function filesWithRule(rule, list, sources, except = '') {
+  return [...new Set(asArray(sources))].filter((f) => f && f !== except && asArray(((readJsonSettings(f).permissions || {})[list])).includes(rule));
+}
+
+function removePermissionRule({ rule, list = 'allow', settingsPath = null, cwd = null } = {}) {
   const clean = String(rule || '').trim();
   const targetList = (list === 'deny' || list === 'ask') ? list : 'allow';
   if (!clean) return { ok: false, error: 'empty rule' };
@@ -2657,10 +2664,18 @@ function removePermissionRule({ rule, list = 'allow', settingsPath = null } = {}
   const perms = (data.permissions && typeof data.permissions === 'object') ? { ...data.permissions } : {};
   const prev = asArray(perms[targetList]);
   const next = prev.filter((r) => r !== clean);
+  if (next.length === prev.length) {
+    // The page lists the rules of every settings file; this one is in another (the project's, or Claude Code's). It
+    // used to answer "ok" and the rule stayed in the list without a word.
+    let from = [];
+    try { from = filesWithRule(clean, targetList, loadPermissions(cwd || undefined).sources, filePath); } catch (_) {}
+    if (from.length) return { ok: false, removed: false, rule: clean, list: targetList, files: from, error: `This rule comes from ${from.map(tildePath).join(' and ')}. Remove it there: Akron Code changes only its own settings file.` };
+    return { ok: true, removed: false, rule: clean, list: targetList, settingsPath: filePath, rules: prev };
+  }
   perms[targetList] = next;
   data.permissions = perms;
   writeJsonSettings(filePath, data);
-  return { ok: true, removed: prev.length !== next.length, rule: clean, list: targetList, settingsPath: filePath, rules: next };
+  return { ok: true, removed: true, rule: clean, list: targetList, settingsPath: filePath, rules: next };
 }
 
 const CUSTOM_MODES = [

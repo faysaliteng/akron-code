@@ -718,3 +718,11 @@ test('live: a click in an open or save dialog counts as a click in the app that 
   s.call('click', { target: 'Open', x: 10, y: 10, frame_id: last(s) }); await settle(80);
   assert.strictEqual(s.results[0].result.ok, true, JSON.stringify(s.results)); h.loop.stop(); await run;
 });
+
+test('a missing macOS screen permission is said in words; every other reason is passed on', () => {
+  const { streamError } = require('../src/live-loop');
+  const e = streamError('Error Domain=com.apple.ScreenCaptureKit.SCStreamErrorDomain Code=-3801 "The user declined TCCs for application, window, display capture"');
+  assert.equal(e.code, 'no_permission'); assert.match(e.message, /Screen & System Audio Recording/); assert.doesNotMatch(e.message, /TCC|SCStream/);
+  const o = streamError('no display found');
+  assert.equal(o.code, 'no_stream'); assert.match(o.message, /no display found/);
+});

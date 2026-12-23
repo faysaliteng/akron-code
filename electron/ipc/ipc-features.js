@@ -1216,7 +1216,7 @@ ipcMain.handle('autobot:removePermissionRule', async (e, payload) => {
     const p = payload || {};
     if ((p.list === 'deny' || p.list === 'ask') && String(p.rule || '').trim() && !(await require('../ipc-confirm').confirm(e, { lines: [`permissions.${p.list}: no longer blocks ${String(p.rule).trim().replace(/\s+/g, ' ').slice(0, 300)}`] }))) return { ok: false, declined: true, error: 'Declined' };
   } catch (_) { return { ok: false, error: 'Declined' }; }
-  try { return require('../permissions').removePermissionRule({ ...(payload || {}), settingsPath: null }); } catch (err) { return { ok: false, error: err.message }; }
+  try { return require('../permissions').removePermissionRule({ ...(payload || {}), settingsPath: null, cwd: cwdFor(payload && payload.cwd) }); } catch (err) { return { ok: false, error: err.message }; }
 });
 ipcMain.handle('autobot:installStarterRules', async (e) => {
   // Re-hunt 8: the starter pack only asks or hands off today; if an entry ever runs without asking, that loosens.

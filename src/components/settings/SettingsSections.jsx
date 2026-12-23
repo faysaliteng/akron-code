@@ -2064,7 +2064,7 @@ export function PermissionRulesSection({ cwd, setNotice }) {
     if (!window.autobot?.removePermissionRule) return;
     setBusy(true);
     try {
-      const res = await window.autobot.removePermissionRule({ rule, list });
+      const res = await window.autobot.removePermissionRule({ rule, list, cwd });
       if (!res || !res.ok) ruleFailed(res);
       await loadRules();
     } finally {
