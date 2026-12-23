@@ -75,7 +75,7 @@ export function DeepdivePanel({ settings = null, setNotice = null }) {
     engine: (settings && settings.voiceEngine) || 'auto',
     lang: (settings && settings.voiceLang) || 'en-US',
     onTranscript: (t) => { setTask((prev) => (prev ? prev + ' ' + t : t)); call('voice', { action: 'listening', on: false }); },
-    onError: (m) => { if (setNotice) setNotice(m); call('voice', { action: 'listening', on: false }); },
+    onError: (m) => { if (setNotice) setNotice(m, { kind: 'warning' }); call('voice', { action: 'listening', on: false }); },
   });
   const voiceRef = useRef(voice);
   voiceRef.current = voice;
@@ -100,7 +100,7 @@ export function DeepdivePanel({ settings = null, setNotice = null }) {
     speaking, onAudio,
     onInterrupt: () => { call('interrupt', { why: 'you spoke' }).catch(() => {}); try { window.autobot && window.autobot.stopSpeak && window.autobot.stopSpeak(); } catch (_) {} },
     onUtterance: (t) => { call('steer', { text: t }).then((r) => { setEvents((l) => [...l.slice(-79), { at: Date.now(), type: 'deepdive', kind: 'heard', text: t, action: r && r.action }]); }).catch(() => {}); },
-    onError: (m) => { if (setNotice) setNotice(m); },
+    onError: (m) => { if (setNotice) setNotice(m, { kind: 'warning' }); },
   });
   const listenRef = useRef(listen);
   listenRef.current = listen;
@@ -130,7 +130,7 @@ export function DeepdivePanel({ settings = null, setNotice = null }) {
     const r = await call('run', { task: task.trim(), app: app.trim(), mode, speak });
     if (!r || !r.ok) {
       const why = (r && r.error) || 'Deepdive could not start.';
-      if (setNotice) setNotice(why);
+      if (setNotice) setNotice(why, { kind: 'warning' }); // without a kind it showed a green tick
       setEvents((l) => [...l.slice(-79), { at: Date.now(), type: 'deepdive', kind: 'ended', status: 'failed', message: why, pane: (r && r.pane) || '' }]); // it stays readable after the notice is gone
     }
     refresh();
@@ -143,7 +143,7 @@ export function DeepdivePanel({ settings = null, setNotice = null }) {
     setEvents((l) => [...l.slice(-79), { at: Date.now(), type: 'deepdive', kind: 'heard', text: t, action: r && r.action }]);
   };
   const pickBackend = async (v) => {
-    try { await window.autobot.setSettings({ deepdiveLiveBackend: v }); } catch (e) { if (setNotice) setNotice(String((e && e.message) || e)); }
+    try { await window.autobot.setSettings({ deepdiveLiveBackend: v }); } catch (e) { if (setNotice) setNotice(String((e && e.message) || e), { kind: 'warning' }); }
     refresh();
   };
   const stop = async () => { await call('stop', { reason: 'user' }); refresh(); };

@@ -95,3 +95,8 @@ test('the badge tells when a run ends: once per run, and not when none was on', 
   const hud = require('../electron/computer-hud'); let n = 0; const off = hud.onSessionEnd(() => { n++; });
   try { hud.setSession({ active: false }); assert.equal(n, 0); hud.setSession({ active: true }); assert.equal(n, 0); hud.setSession({ active: false }); hud.setSession({ active: false }); assert.equal(n, 1); } finally { off(); }
 });
+
+test('a Deepdive that cannot start is a warning, not a green tick', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src/components/deepdive/DeepdivePanel.jsx'), 'utf8');
+  assert.match(src, /setNotice\(why, \{ kind: 'warning' \}\)/);
+});

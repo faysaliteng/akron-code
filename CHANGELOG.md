@@ -2,12 +2,19 @@
 
 All notable changes to **Akron Code** are documented here.
 
+## [1.8.57] - 2026-12-23
+
+The first public build of the changes listed under 1.8.52 to 1.8.56.
+
+- Settings → Browser Extension: newer macOS versions let no app write into a browser's folder. The page now names the browser and says how to add the Browser Bot by hand. Before, it left the browser out and named others that are not installed.
+- Deepdive: when it cannot start, the message is shown as a warning. Before, it had a green tick.
+
 ## [1.8.56] - 2026-12-23
 
-The first public build of the changes listed under 1.8.52 to 1.8.55, with fixes found by using the installed app.
+Fixes found by using the installed app.
 
 - macOS: the app quits also while macOS is still asking whether it may read the Documents folder. Before, the window closed but the app stayed in memory, and an update could not finish. If anything else ever holds the app up when it quits, it ends after 15 seconds.
-- Test and demo copies of the app no longer register the Browser Bot in your browsers, and Akron Code clears the dead entries they left.
+- Test and demo copies of the app no longer register the Browser Bot in your browsers, and Akron Code clears the dead entries they left where macOS lets it.
 - Windows: Deepdive no longer sees an app as empty when that app answers slowly the first time.
 - Deepdive: when a macOS permission is missing, a button opens the page in System Settings where you turn it on.
 - Settings search opens the page right at the words you searched for. Enter opens the first result.

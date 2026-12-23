@@ -319,7 +319,7 @@ export function SettingsModalBody({
         const byHand = (res.manualTargets || []).map((t) => t.name).join(' and ');
         setExtActionMsg(
           byHand
-            ? `${targets ? `✅ Added Akron Browser Bot to: ${targets}. ` : ''}${byHand} only take extensions from their own store or by hand: open the Extensions page of the browser, turn on Developer mode, click "Load unpacked" and pick this folder (it is open now): ${res.extensionDir}`
+            ? `${targets ? `✅ Added Akron Browser Bot to: ${targets}. ` : ''}Add it to ${byHand} by hand: open the Extensions page of the browser, turn on Developer mode, click "Load unpacked" and pick this folder (it is open now): ${res.extensionDir}`
             : targets
             ? `✅ Added Akron Browser Bot (${res.extensionId}) to: ${targets}. Folder synced at ${res.extensionDir}`
             : `✅ Synced standalone CRX3 & unpacked folder at ${res.extensionDir} (${res.extensionId}). Click "Launch Browser with Extension Pre-Loaded" or load unpacked in chrome://extensions.`

@@ -798,14 +798,18 @@ function installExternalExtension(opts = {}) {
         continue;
       }
       // Register for installed browsers OR when explicitly requested (or testing all targets)
-      const parentExists = fsMod.existsSync(path.dirname(target.dir));
+      // (a folder that holds only our own entry is not a browser: older versions made it).
+      let parentExists = false; try { const names = fsMod.readdirSync(path.dirname(target.dir)); parentExists = !(names.length === 1 && names[0] === path.basename(target.dir)); } catch (_) {}
       if (!opts.browserId && !opts.allTargets && !installedIds.has(target.id) && !parentExists) continue;
       try {
         fsMod.mkdirSync(target.dir, { recursive: true });
         const jsonPath = path.join(target.dir, `${sync.extensionId}.json`);
         fsMod.writeFileSync(jsonPath, payload, 'utf8');
         registeredTargets.push({ id: target.id, name: target.name, path: jsonPath });
-      } catch (_) {}
+      } catch (_) {
+        // macOS 27 lets no app write into another app's folder (23 Dec, Brave): say so instead of leaving it out.
+        if (installedIds.has(target.id)) manualTargets.push({ id: target.id, name: target.name });
+      }
     }
   } else if (platform === 'win32') {
     for (const target of WIN_REG_BASES) {

@@ -56,6 +56,19 @@ test('macOS: the old Chrome entry goes, a foreign file stays', (t) => {
   assert.ok(!res.registeredTargets.some((x) => x.id === 'chrome' || x.id === 'edge'));
 });
 
+test('a browser whose folder macOS protects is named for adding by hand, and a folder only we made is no browser', (t) => {
+  const { home, keyPath } = setup(t);
+  const sup = path.join(home, 'Library', 'Application Support');
+  fs.mkdirSync(path.join(sup, 'BraveSoftware', 'Brave-Browser', 'Default'), { recursive: true });
+  fs.mkdirSync(path.join(sup, 'Vivaldi', 'External Extensions'), { recursive: true });
+  const apps = path.join(home, 'Applications', 'Brave Browser.app', 'Contents', 'MacOS'); fs.mkdirSync(apps, { recursive: true }); fs.writeFileSync(path.join(apps, 'Brave Browser'), '');
+  const locked = new Proxy(fs, { get: (o, k) => (k === 'writeFileSync' ? (f, ...a) => { if (/Brave-Browser.External Extensions/.test(String(f))) throw Object.assign(new Error('EPERM'), { code: 'EPERM' }); return o.writeFileSync(f, ...a); } : o[k]) });
+  const res = installer.installExternalExtension({ platform: 'darwin', homeDir: home, keyPath, execSyncImpl: () => '', env: {}, fsMod: locked });
+  assert.ok(res.installedBrowsers.some((b) => b.id === 'brave'));
+  assert.ok(res.manualTargets.some((x) => x.id === 'brave'));
+  assert.deepStrictEqual(res.registeredTargets.map((x) => x.id), []);
+});
+
 test('Linux still registers Chrome', (t) => {
   const { home, keyPath } = setup(t);
   fs.mkdirSync(path.join(home, '.config', 'google-chrome'), { recursive: true });
@@ -65,7 +78,7 @@ test('Linux still registers Chrome', (t) => {
 
 test('entries of deleted copies go, live ones and other extensions stay', (t) => {
   const { tmp, home, keyPath } = setup(t);
-  const dir = path.join(home, '.config', 'google-chrome', 'External Extensions'); fs.mkdirSync(dir, { recursive: true });
+  const dir = path.join(home, '.config', 'google-chrome', 'External Extensions'); fs.mkdirSync(dir, { recursive: true }); fs.mkdirSync(path.join(dir, '..', 'Default'));
   const live = path.join(tmp, 'akron-browser-bot.crx'); fs.writeFileSync(live, 'x');
   const put = (c, crx) => fs.writeFileSync(path.join(dir, `${c.repeat(32)}.json`), JSON.stringify({ external_crx: crx }));
   put('a', '/tmp/gone/browser-bot-extension/akron-browser-bot.crx'); put('b', live); put('c', '/tmp/gone/other.crx');
