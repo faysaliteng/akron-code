@@ -398,16 +398,23 @@ function isAkronExtensionManifest(rawText, parsedManifest) {
 
 // Once per process: wait for macOS's answer off the main thread (fs.promises runs in the libuv
 // pool), then sync the protected legacy folders; a refusal just skips them.
+// It must be a real read: access() is answered from the permission bits, so macOS asked nothing there and
+// showed its question at the first synchronous open that followed, which froze the whole app until it was
+// answered (23 Dec, installed 1.8.52). With no old folder there, nothing more is touched.
 let protectedSyncScheduled = false;
-function syncProtectedLegacyLater(opts) {
+function readProtectedLegacy(homeDir) {
+  const docs = path.join(homeDir, 'Documents');
+  return Promise.allSettled(['AkronBrowserBot', EXTENSION_FOLDER_NAME].map((name) => fs.promises.readFile(path.join(docs, name, 'manifest.json'))))
+    .then((read) => read.some((r) => r.status === 'fulfilled'));
+}
+function syncProtectedLegacyLater(opts, delayMs = 15000) {
   if (protectedSyncScheduled) return;
   protectedSyncScheduled = true;
   const t = setTimeout(() => {
-    const docs = path.join(opts.homeDir, 'Documents');
-    fs.promises.access(docs, fs.constants.R_OK)
-      .then(() => { try { syncStandaloneExtension({ ...opts, allowProtected: true }); } catch (_) {} })
+    readProtectedLegacy(opts.homeDir)
+      .then((found) => { if (found) syncStandaloneExtension({ ...opts, allowProtected: true }); })
       .catch(() => {});
-  }, 15000);
+  }, delayMs);
   if (t && typeof t.unref === 'function') t.unref();
 }
 
@@ -834,6 +841,7 @@ module.exports = {
   buildCrx3Package,
   verifyCrx3Package,
   syncStandaloneExtension,
+  syncProtectedLegacyLater,
   detectBrowsers,
   installExternalExtension,
   launchBrowserWithExtension,

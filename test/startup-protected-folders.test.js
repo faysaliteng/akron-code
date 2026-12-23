@@ -39,6 +39,39 @@ test('the background pass (allowProtected) still brings the old Documents folder
   assert.notStrictEqual(JSON.parse(fs.readFileSync(path.join(legacy, 'manifest.json'), 'utf8')).version, '1.0.0');
 });
 
+// 23 Dec, installed 1.8.52: the background pass asked with access(), which macOS answers without its question, and
+// then read the folder on the main thread: the app hung until "access files in your Documents folder" was answered.
+// A named pipe blocks whoever opens it, exactly like that question.
+const { spawn, execFileSync } = require('child_process');
+function runLater(home, keep) {
+  const code = `const i = require(${JSON.stringify(path.join(__dirname, '..', 'electron', 'browser-ext-installer'))});
+    i.syncProtectedLegacyLater({ homeDir: ${JSON.stringify(home)}, platform: 'darwin', keyPath: ${JSON.stringify(path.join(home, 'k.pem'))} }, 1);
+    let n = 0; setInterval(() => { n += 1; if (n === 5) console.log('alive'); }, ${keep});`;
+  return spawn(process.execPath, ['-e', code], { stdio: ['ignore', 'pipe', 'inherit'] });
+}
+
+test('macOS: while the question about Documents is open, the app keeps running', { skip: process.platform === 'win32' }, async () => {
+  const { home, legacy } = legacyHome();
+  fs.rmSync(path.join(legacy, 'manifest.json'));
+  execFileSync('mkfifo', [path.join(legacy, 'manifest.json')]);
+  const child = runLater(home, 100);
+  const alive = await new Promise((resolve) => {
+    const t = setTimeout(() => resolve(false), 15000);
+    child.stdout.on('data', () => { clearTimeout(t); resolve(true); });
+  });
+  child.kill('SIGKILL');
+  assert.equal(alive, true, 'the main thread was held by the open');
+});
+
+test('macOS: once Documents may be read, the old folder is brought up to date in the background', async () => {
+  const { home, legacy } = legacyHome();
+  const child = runLater(home, 1000);
+  const version = () => { try { return JSON.parse(fs.readFileSync(path.join(legacy, 'manifest.json'), 'utf8')).version; } catch (_) { return '1.0.0'; } };
+  for (let i = 0; i < 200 && version() === '1.0.0'; i += 1) await new Promise((r) => setTimeout(r, 100));
+  child.kill('SIGKILL');
+  assert.notStrictEqual(version(), '1.0.0');
+});
+
 test('macOS: the FreeLLMAPI check does not look in ~/Downloads', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'akron-dl-'));
   fs.mkdirSync(path.join(home, 'Downloads'));

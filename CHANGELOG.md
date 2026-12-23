@@ -2,6 +2,12 @@
 
 All notable changes to **Akron Code** are documented here.
 
+## [1.8.53] - 2026-12-23
+
+The first public build of the 1.8.52 changes below, with one fix found while trying the installed app.
+
+- macOS: after an update the app no longer stops responding while macOS asks whether Akron Code may read the Documents folder. It keeps working, and a refusal only skips the old Browser Bot folder there.
+
 ## [1.8.52] - 2026-12-23
 
 Deepdive on Windows and in every chat, and a review of the whole app: more than 170 fixes, each area with tests.
