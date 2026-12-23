@@ -60,7 +60,25 @@ test('macOS: while the question about Documents is open, the app keeps running',
     child.stdout.on('data', () => { clearTimeout(t); resolve(true); });
   });
   child.kill('SIGKILL');
+  try { fs.closeSync(fs.openSync(path.join(legacy, 'manifest.json'), fs.constants.O_WRONLY | fs.constants.O_NONBLOCK)); } catch (_) {} // lets the helper end
   assert.equal(alive, true, 'the main thread was held by the open');
+});
+
+// 23 Dec, installed 1.8.53: with the question still open, Quit closed the window and the process stayed for good, because
+// it waits for its file threads; an update could not be installed either.
+test('macOS: while the question about Documents is open, the app can still quit', { skip: process.platform === 'win32' }, async () => {
+  const { home, legacy } = legacyHome();
+  fs.rmSync(path.join(legacy, 'manifest.json'));
+  execFileSync('mkfifo', [path.join(legacy, 'manifest.json')]);
+  const code = `const i = require(${JSON.stringify(path.join(__dirname, '..', 'electron', 'browser-ext-installer'))});
+    i.syncProtectedLegacyLater({ homeDir: ${JSON.stringify(home)}, platform: 'darwin', keyPath: ${JSON.stringify(path.join(home, 'k.pem'))} }, 1);
+    setTimeout(() => process.exit(0), 800);`;
+  const child = spawn(process.execPath, ['-e', code], { stdio: 'ignore' });
+  const left = await new Promise((resolve) => { const t = setTimeout(() => resolve(false), 12000); child.on('exit', () => { clearTimeout(t); resolve(true); }); });
+  if (!left) child.kill('SIGKILL');
+  assert.equal(left, true, 'the process never ended');
+  const still = execFileSync('ps', ['-axo', 'command'], { encoding: 'utf8' }).split('\n').filter((l) => l.includes(home));
+  assert.deepStrictEqual(still, [], 'the helper process stayed behind');
 });
 
 test('macOS: once Documents may be read, the old folder is brought up to date in the background', async () => {

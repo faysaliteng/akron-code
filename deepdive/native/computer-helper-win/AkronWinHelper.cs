@@ -438,7 +438,7 @@ public static class Helper {
     IntPtr top = WindowOf(name.Length > 0 ? name : pidAsked > 0 ? ((int)pidAsked).ToString() : "");
     if (top == IntPtr.Zero) throw new HelperError("no_app", name.Length > 0 ? "no running app named \"" + name + "\"" : "no window is in front");
     Dictionary<string, object> app = AppOf(top); uint pid = (uint)(int)app["pid"];
-    long deadline = t0 + (long)Clamp(Num(r, "budgetMs", 2500), 200, 15000); int maxNodes = (int)Clamp(Num(r, "maxNodes", 3000), 50, 20000);
+    long budget = (long)Clamp(Num(r, "budgetMs", 2500), 200, 15000), deadline = long.MaxValue; int maxNodes = (int)Clamp(Num(r, "maxNodes", 3000), 50, 20000);
     // The app's windows, the one in front first: menus and lists that hang over it are windows of their own.
     List<IntPtr> wins = new List<IntPtr>(); IntPtr fg = Native.GetForegroundWindow();
     if (fg != IntPtr.Zero && RealPid(fg) == pid) wins.Add(fg);
@@ -470,6 +470,8 @@ public static class Helper {
         AutomationElementCollection ch = e.CachedChildren; int m = 0;
         if (ch != null) foreach (AutomationElement c in ch) { if (m++ >= 2000) break; els.Add(c); parents.Add(head); depths.Add(depths[head] + 1); }
       } catch (Exception) { }
+      // The budget is for reading: an app's very first answer can take seconds on a slow PC, and must not leave the list empty.
+      if (head == 0) deadline = clock.ElapsedMilliseconds + budget;
     }
     Dictionary<string, object> res = D("ok", true, "snap", Keep(els), "nodes", nodes, "inspected", head, "timedOut", timedOut, "truncated", truncated, "elapsedMs", (int)(clock.ElapsedMilliseconds - t0),
       "app", app, "secureFrames", secure, "focusKnown", fe != null, "focusedWindow", focusedWindow);

@@ -11,6 +11,7 @@ import { useVoiceDictation } from '../../voice';
 import { PRESETS, PRESET_KEYS, DEFAULT_PROVIDER, useDismiss, SOUND_PRESETS, playUiSound, sendDesktopNotification, HARNESS_PROFILES } from '../../utils/appHelpers.jsx';
 import { isMaskedKey, typedKeyValue } from '../../utils/providerKeyMask.js';
 import { ProjectSettingsPanel } from './ProjectSettingsPanel.jsx';
+import { showMatch } from '../../utils/showMatch.js';
 import { DeepdivePanel, DeepdiveAnchor } from '../deepdive/DeepdivePanel.jsx'; // Deepdive: Akron's own computer-use agent
 
 const SETTINGS_GROUP_LABELS = { general: 'General', models: 'Models', agent: 'Agent', code: 'Code', integrations: 'Integrations', system: 'System' };
@@ -447,6 +448,7 @@ export function SettingsModalBody({
             <input aria-label="Search settings…"
               value={navFilter}
               onChange={(e) => setNavFilter(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && q && visibleSections[0]) { setSection(visibleSections[0].id); showMatch(() => bodyRef.current, q); } }}
               placeholder="Search settings…"
             />
           </div>
@@ -476,7 +478,7 @@ export function SettingsModalBody({
                     className={'settings-nav-btn' + (section === s.id ? ' on' : '')}
                     data-section={s.id}
                     aria-current={section === s.id ? 'page' : undefined}
-                    onClick={() => setSection(s.id)}
+                    onClick={() => { setSection(s.id); if (q) showMatch(() => bodyRef.current, q); }}
                   >
                     <Icon name={s.icon} size={15} />
                     <span>{s.label}</span>

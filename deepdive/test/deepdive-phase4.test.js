@@ -517,6 +517,7 @@ test('native: Windows and Linux helpers speak the protocol, trees are normalised
   assert.ok(/PostMessage/.test(cs) && /SendInput/.test(cs), 'Windows posts to a pid or sends input');
   assert.ok(/if \(!hush\) \{\s+s = Cached\(e, AutomationElement\.NameProperty\)/.test(cs), 'the name of a plain password box is what was typed: it is not passed on');
   assert.ok(/IsPassword/.test(cs), 'Windows masks password fields');
+  assert.ok(/deadline = long\.MaxValue;/.test(cs) && /if \(head == 0\) deadline = clock\.ElapsedMilliseconds \+ budget;/.test(cs), 'a slow first answer does not use up the time for reading');
   assert.ok(/generate_mouse_event/.test(py) && /generate_keyboard_event/.test(py), 'Linux drives through AT-SPI device events');
   assert.ok(/password text/.test(py));
   assert.ok(!/Set-ExecutionPolicy|Invoke-Expression|iex /.test(ps), 'no shell evaluation in the helper');

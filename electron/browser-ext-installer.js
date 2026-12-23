@@ -396,18 +396,29 @@ function isAkronExtensionManifest(rawText, parsedManifest) {
   return parsedManifest.name === '__MSG_appName__' && sw === 'background/service-worker.js' && parsedManifest.default_locale === 'en';
 }
 
-// Once per process: wait for macOS's answer off the main thread (fs.promises runs in the libuv
-// pool), then sync the protected legacy folders; a refusal just skips them.
+// Once per process: wait for macOS's answer in a small helper process, then sync the protected legacy folders; a
+// refusal just skips them.
 // It must be a real read: access() is answered from the permission bits, so macOS asked nothing there and
 // showed its question at the first synchronous open that followed, which froze the whole app until it was
-// answered (23 Dec, installed 1.8.52). With no old folder there, nothing more is touched.
+// answered (23 Dec, installed 1.8.52). It must not be a read of our own either: Node waits for its file threads when it
+// ends, so with the question open the app could not quit (1.8.53). The helper is ended with the app. With no old folder
+// there, nothing more is touched.
 let protectedSyncScheduled = false;
 async function readProtectedLegacy(homeDir) {
-  // One after the other: while macOS waits for the answer, only one of the few file threads is held.
-  for (const name of ['AkronBrowserBot', EXTENSION_FOLDER_NAME]) {
-    try { await fs.promises.readFile(path.join(homeDir, 'Documents', name, 'manifest.json')); return true; } catch (_) {}
-  }
-  return false;
+  const files = ['AkronBrowserBot', EXTENSION_FOLDER_NAME].map((name) => path.join(homeDir, 'Documents', name, 'manifest.json'));
+  if (process.platform === 'win32') return files.some((f) => fs.existsSync(f)); // nothing is asked there
+  return new Promise((resolve) => {
+    let found = false;
+    const child = spawn('/bin/cat', files, { stdio: ['ignore', 'pipe', 'ignore'] });
+    child.stdout.on('data', () => { found = true; });
+    child.on('error', () => resolve(false));
+    const end = () => { try { child.kill('SIGKILL'); } catch (_) {} };
+    process.once('exit', end);
+    child.on('close', () => { process.removeListener('exit', end); resolve(found); });
+    require('./lifecycle').track(child, 'documents-question');
+    child.unref();
+    if (child.stdout.unref) child.stdout.unref();
+  });
 }
 function syncProtectedLegacyLater(opts, delayMs = 15000) {
   if (protectedSyncScheduled) return;
@@ -731,20 +742,30 @@ const STORE_ONLY = new Set(['chrome', 'edge']);
 const takesLocalCrx = (platform, browserId) => !((platform === 'win32' || platform === 'darwin') && STORE_ONLY.has(browserId));
 
 /** Take back an entry an earlier version of the app wrote there; anything that does not name our own package stays. */
-function removeOwnEntry({ platform, target, extensionId, fsMod, execSyncImpl }) {
+function removeOwnKey({ regBase, extensionId, execSyncImpl }) {
+  const key = `${regBase}\\${extensionId}`;
   try {
-    if (platform === 'win32') {
-      const key = `${target.regBase}\\${extensionId}`;
-      const now = String(execSyncImpl(`reg.exe query "${key}" /v path`, { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] }) || '');
-      if (!/akron-browser-bot\.crx/i.test(now)) return false;
-      execSyncImpl(`reg.exe delete "${key}" /f`, { stdio: 'ignore', timeout: 5000 });
-      return true;
-    }
-    const file = path.join(target.dir, `${extensionId}.json`);
-    if (!/akron-browser-bot\.crx$/i.test(String(JSON.parse(fsMod.readFileSync(file, 'utf8')).external_crx || ''))) return false;
-    fsMod.rmSync(file, { force: true });
-    return true;
-  } catch (_) { return false; } // nothing there
+    const now = String(execSyncImpl(`reg.exe query "${key}" /v path`, { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] }) || '');
+    if (/akron-browser-bot\.crx/i.test(now)) execSyncImpl(`reg.exe delete "${key}" /f`, { stdio: 'ignore', timeout: 5000 });
+  } catch (_) {} // nothing there
+}
+
+/**
+ * The same for the "External Extensions" folders. Copies of the app with their own data folder (tests, demos) used to
+ * write themselves in there too, each with its own ID, and never left (23 Dec 2026: 60 entries per browser, 44 of them
+ * for deleted temp folders). `all`: every entry of ours goes; otherwise only those whose package is gone.
+ */
+function sweepOwnEntries(dir, { all, keepId, fsMod }) {
+  let names = []; try { names = fsMod.readdirSync(dir); } catch (_) { return; }
+  for (const name of names) {
+    if (!/^[a-p]{32}\.json$/.test(name) || (!all && name === `${keepId}.json`)) continue;
+    const file = path.join(dir, name);
+    try {
+      const crx = String(JSON.parse(fsMod.readFileSync(file, 'utf8')).external_crx || '');
+      if (!/[\\/]akron-browser-bot\.crx$/i.test(crx) || (!all && fsMod.existsSync(crx))) continue;
+      fsMod.rmSync(file, { force: true });
+    } catch (_) {}
+  }
 }
 
 function installExternalExtension(opts = {}) {
@@ -765,11 +786,14 @@ function installExternalExtension(opts = {}) {
 
   const registeredTargets = [];
   const manualTargets = []; // installed browsers that only take the folder by hand
-  if (platform === 'darwin' || platform === 'linux') {
+  if (profileExtensionDir({ env, homeDir })) {
+    // A copy with its own data folder stays out of the user's browsers; "Launch Browser with Extension" still works for it.
+  } else if (platform === 'darwin' || platform === 'linux') {
     const candidates = externalExtensionDirsFor(platform, homeDir, opts.browserId || '');
     for (const target of candidates) {
-      if (!takesLocalCrx(platform, target.id)) {
-        removeOwnEntry({ platform, target, extensionId: sync.extensionId, fsMod, execSyncImpl });
+      const storeOnly = !takesLocalCrx(platform, target.id);
+      sweepOwnEntries(target.dir, { all: storeOnly, keepId: sync.extensionId, fsMod });
+      if (storeOnly) {
         if (installedIds.has(target.id)) manualTargets.push({ id: target.id, name: target.name });
         continue;
       }
@@ -787,7 +811,7 @@ function installExternalExtension(opts = {}) {
     for (const target of WIN_REG_BASES) {
       if (opts.browserId && opts.browserId !== target.id) continue;
       if (!takesLocalCrx(platform, target.id)) {
-        removeOwnEntry({ platform, target, extensionId: sync.extensionId, fsMod, execSyncImpl });
+        removeOwnKey({ regBase: target.regBase, extensionId: sync.extensionId, execSyncImpl });
         if (installedIds.has(target.id)) manualTargets.push({ id: target.id, name: target.name });
         continue;
       }

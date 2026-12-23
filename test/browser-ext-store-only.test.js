@@ -62,3 +62,27 @@ test('Linux still registers Chrome', (t) => {
   const res = installer.installExternalExtension({ platform: 'linux', homeDir: home, keyPath, execSyncImpl: () => '', env: {} });
   assert.ok(res.registeredTargets.some((x) => x.id === 'chrome'));
 });
+
+test('entries of deleted copies go, live ones and other extensions stay', (t) => {
+  const { tmp, home, keyPath } = setup(t);
+  const dir = path.join(home, '.config', 'google-chrome', 'External Extensions'); fs.mkdirSync(dir, { recursive: true });
+  const live = path.join(tmp, 'akron-browser-bot.crx'); fs.writeFileSync(live, 'x');
+  const put = (c, crx) => fs.writeFileSync(path.join(dir, `${c.repeat(32)}.json`), JSON.stringify({ external_crx: crx }));
+  put('a', '/tmp/gone/browser-bot-extension/akron-browser-bot.crx'); put('b', live); put('c', '/tmp/gone/other.crx');
+  const res = installer.installExternalExtension({ platform: 'linux', homeDir: home, keyPath, execSyncImpl: () => '', env: {} });
+  assert.deepStrictEqual(fs.readdirSync(dir).sort(), [`${'b'.repeat(32)}.json`, `${'c'.repeat(32)}.json`, `${res.extensionId}.json`].sort());
+});
+
+test('a copy with its own data folder writes nothing into the browsers', (t) => {
+  const { tmp } = setup(t);
+  const real = os.userInfo().homedir; const touched = []; const calls = [];
+  const inBrowser = (p) => typeof p === 'string' && /External Extensions/.test(p);
+  const spy = new Proxy(fs, { get: (o, k) => (typeof o[k] === 'function' ? (...a) => { if (inBrowser(a[0])) { touched.push(`${String(k)} ${a[0]}`); return undefined; } return o[k](...a); } : o[k]) });
+  for (const platform of ['darwin', 'linux', 'win32']) {
+    const res = installer.installExternalExtension({ platform, homeDir: real, keyPath: path.join(tmp, 'k.pem'), fsMod: spy, execSyncImpl: (c) => { calls.push(c); return ''; }, env: { AUTOBOT_HOME: path.join(tmp, 'own') } });
+    assert.strictEqual(res.ok, true);
+    assert.deepStrictEqual(res.registeredTargets, []);
+  }
+  assert.deepStrictEqual(touched, []);
+  assert.deepStrictEqual(calls.filter((c) => /reg\.exe (add|delete)/.test(c)), []);
+});

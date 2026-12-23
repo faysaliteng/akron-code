@@ -200,7 +200,7 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
    * Recording there is no picture and without Accessibility every click is dropped, and the run would only end in
    * macOS's own error text. The first time, macOS is made to ask (only the user can answer that).
    */
-  let askedMacos = false;
+  let askedMacos = false; let withheldPane = '';
   function missingMacPermissions() {
     if (platform !== 'darwin' || !computeruse || typeof computeruse.probePermissions !== 'function') return '';
     const missing = [];
@@ -211,6 +211,7 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
       if (!computeruse.accessibilityTrusted(deps)) missing.push('Accessibility');
     } catch (_) { return ''; }
     if (!missing.length) return '';
+    withheldPane = missing[0] === 'Accessibility' ? 'accessibility' : 'screen';
     if (!askedMacos && electron) {
       askedMacos = true;
       try { if (missing.includes('Accessibility')) electron.systemPreferences.isTrustedAccessibilityClient(true); } catch (_) {}
@@ -226,7 +227,7 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
     if (busy()) return { ok: false, code: 'busy', error: 'Deepdive is already running. Stop it first.' };
     if (!p.granted && !(await grant('computer_deepdive_run', {}))) return { ok: false, code: 'denied', error: 'Deepdive needs Computer Use full control. You did not allow it.' };
     const withheld = missingMacPermissions();
-    if (withheld) return { ok: false, code: 'no_permission', error: withheld };
+    if (withheld) return { ok: false, code: 'no_permission', pane: withheldPane, error: withheld };
     const a = getAgent();
     if (a.status().running) return { ok: false, code: 'busy', error: 'Deepdive is already running. Stop it first.' };
     // One agent on the mouse and keyboard at a time: Computer Use in a chat turn waits while this runs.
@@ -372,6 +373,13 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
         }
         try { theAudit({ actor: 'deepdive', action: what, decision: 'allowed', detail: { rule: verdict.rule, category: verdict.category, app: appName(snap.app), via: 'panel' } }); } catch (_) { return { ok: false, code: 'audit', error: 'The audit ledger could not be written, so nothing was done.' }; }
         return await eng.act(el.id, { action, double: !!p.double, button: p.button === 'right' ? 'right' : 'left', allowPixel: true, pid: snap.app && snap.app.pid > 0 ? snap.app.pid : undefined });
+      }
+      // The two switches only the user can turn: the page they are on is one click away. Fixed addresses, macOS only.
+      if (op === 'privacy') {
+        const pane = p.pane === 'screen' ? 'Privacy_ScreenCapture' : p.pane === 'accessibility' ? 'Privacy_Accessibility' : '';
+        if (platform !== 'darwin' || !pane || !electron || !electron.shell) return { ok: false, code: 'bad_pane', error: 'There is no such page in System Settings.' };
+        await electron.shell.openExternal(`x-apple.systempreferences:com.apple.preference.security?${pane}`);
+        return { ok: true };
       }
       if (op === 'journal') return { ok: true, file: journal.file, entries: journal.tail(Math.min(500, Number(p.limit) || 100)) };
       if (op === 'run') { const { ended: _wait, ...r } = await startRun({ ...p, granted: false, words: undefined }); return r; }

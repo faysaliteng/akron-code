@@ -16,6 +16,21 @@ function decideQuit({ confirmed, runCount, promptOpen }) {
 
 function promptText(n) { return `An agent is still working in ${n} chat${n === 1 ? '' : 's'}. Quit anyway? The current turn will stop.`; }
 
+// Node waits for its file threads before the process ends, without a limit: one file that never answers (a macOS question,
+// a dead network drive) kept Akron alive without a window, and an update waiting for it (23 Dec, installed 1.8.53).
+// A small shell looks after it from outside: still there after the time, and still the same process → it is ended.
+const STUCK_SECONDS = 15;
+const STUCK_SCRIPT = 's=$(ps -o lstart= -p "$1"); n=0; while [ $n -lt "$2" ]; do sleep 1; kill -0 "$1" 2>/dev/null || exit 0; n=$((n+1)); done; [ -n "$s" ] && [ "$(ps -o lstart= -p "$1")" = "$s" ] && kill -9 "$1"';
+function endIfStuck(pid, { seconds = STUCK_SECONDS, platform = process.platform, spawnImpl } = {}) {
+  if (platform === 'win32') return null; // no shell there, and no such question
+  try {
+    const child = (spawnImpl || require('child_process').spawn)('/bin/sh', ['-c', STUCK_SCRIPT, 'sh', String(pid), String(seconds)], { detached: true, stdio: 'ignore' });
+    child.on('error', () => {});
+    child.unref();
+    return child;
+  } catch (_) { return null; }
+}
+
 function createQuitGuard({ app, dialog, runs, ideIpc, getWindow, now = Date.now, setTimer = setTimeout }) {
   let confirmedAt = 0; let promptOpen = false; let ptyDrained = false;
   const confirmed = () => confirmedAt > 0 && now() - confirmedAt < CONFIRM_TTL_MS;
@@ -72,7 +87,9 @@ function createQuitGuard({ app, dialog, runs, ideIpc, getWindow, now = Date.now,
     try { app.whenReady().then(() => { try { electron.powerMonitor.on('shutdown', confirm); } catch (_) {} }); } catch (_) {}
     try { app.on('browser-window-created', (_e, w) => { try { w.on('session-end', confirm); } catch (_) {} }); } catch (_) {} // Windows
   }
+  // The last event of a quit: everything is saved and closed by now.
+  try { app.on('quit', () => { endIfStuck(process.pid); }); } catch (_) {}
   return { beforeQuit, drainPtys, confirm, wrapUpdater, watchSystemEnd };
 }
 
-module.exports = { createQuitGuard, decideQuit, activeRunCount, promptText, CONFIRM_TTL_MS };
+module.exports = { createQuitGuard, endIfStuck, STUCK_SECONDS, decideQuit, activeRunCount, promptText, CONFIRM_TTL_MS };

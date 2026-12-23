@@ -10,7 +10,7 @@ const path = require('path');
 const { fakeLive } = require('./helpers/fake-live');
 
 function register({ screen, trusted, platform = 'darwin' }) {
-  const handlers = new Map(); const asked = []; const sessions = [];
+  const handlers = new Map(); const asked = []; const opened = []; const sessions = [];
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dd-perm-'));
   const ws = require('../electron/window-security');
   const keep = [ws.isTrustedRendererEvent, ws.isAllowedIpcSender];
@@ -18,13 +18,13 @@ function register({ screen, trusted, platform = 'darwin' }) {
   const claims = [];
   require('../electron/ipc/ipc-deepdive').register({
     ipcMain: { handle: (c, fn) => handlers.set(c, fn) }, platform, journalDir: dir, grantsFile: path.join(dir, 'g.json'), warmOnStart: false,
-    electron: { systemPreferences: { isTrustedAccessibilityClient: (p) => { asked.push(`ax:${p}`); return false; } }, desktopCapturer: { getSources: async () => { asked.push('screen'); return []; } } },
+    electron: { systemPreferences: { isTrustedAccessibilityClient: (p) => { asked.push(`ax:${p}`); return false; } }, desktopCapturer: { getSources: async () => { asked.push('screen'); return []; } }, shell: { openExternal: async (u) => { opened.push(u); } } },
     computer: { claimInput: () => { claims.push(1); return { ok: true }; }, releaseInput: () => {}, setEnabled: () => {} },
     computeruse: { status: () => ({ grant: 'full' }), satisfies: () => true, probePermissions: () => ({}), screenRecordingStatus: () => screen, accessibilityTrusted: () => trusted },
     pendingComputerUseRef: { waiters: new Map() }, broadcast: () => {}, store: { getFeatures: () => ({ deepdive: true, autoApproveAgentTools: true }), getSettings: () => ({}) },
     hud: { setSession: (s) => sessions.push(s), onStop: () => () => {} }, live: fakeLive ? fakeLive([]) : undefined, createNative: () => ({ ping: async () => ({ ok: true }) }),
   });
-  return { run: () => handlers.get('autobot:deepdive')({}, 'run', { task: 'open Calculator' }), asked, sessions, claims,
+  return { run: () => handlers.get('autobot:deepdive')({}, 'run', { task: 'open Calculator' }), privacy: (pane) => handlers.get('autobot:deepdive')({}, 'privacy', { pane }), opened, asked, sessions, claims,
     done: () => { [ws.isTrustedRendererEvent, ws.isAllowedIpcSender] = keep; fs.rmSync(dir, { recursive: true, force: true }); } };
 }
 
@@ -42,6 +42,18 @@ test('a run without the macOS permissions says what to switch on, and never shri
     await h.run();
     assert.equal(h.asked.length, 2, 'once per start of the app, not at every try');
   } finally { h.done(); }
+});
+
+test('the page with the switch is one click away; only those two pages, and only on macOS', async () => {
+  const h = register({ screen: 'granted', trusted: false });
+  try {
+    assert.equal((await h.run()).pane, 'accessibility');
+    assert.equal((await h.privacy('accessibility')).ok, true); assert.equal((await h.privacy('screen')).ok, true);
+    for (const bad of ['https://example.com', '__proto__', '', undefined]) assert.equal((await h.privacy(bad)).ok, false);
+    assert.deepEqual(h.opened.map((u) => u.split('?')[1]), ['Privacy_Accessibility', 'Privacy_ScreenCapture']);
+  } finally { h.done(); }
+  const w = register({ screen: 'granted', trusted: true, platform: 'win32' });
+  try { assert.equal((await w.privacy('screen')).ok, false); assert.deepEqual(w.opened, []); } finally { w.done(); }
 });
 
 test('only what is missing is named, and an unknown answer never blocks', async () => {

@@ -131,7 +131,7 @@ export function DeepdivePanel({ settings = null, setNotice = null }) {
     if (!r || !r.ok) {
       const why = (r && r.error) || 'Deepdive could not start.';
       if (setNotice) setNotice(why);
-      setEvents((l) => [...l.slice(-79), { at: Date.now(), type: 'deepdive', kind: 'ended', status: 'failed', message: why }]); // it stays readable after the notice is gone
+      setEvents((l) => [...l.slice(-79), { at: Date.now(), type: 'deepdive', kind: 'ended', status: 'failed', message: why, pane: (r && r.pane) || '' }]); // it stays readable after the notice is gone
     }
     refresh();
   };
@@ -258,6 +258,9 @@ export function DeepdivePanel({ settings = null, setNotice = null }) {
             </div>
           ))}
         </div>
+      )}
+      {events.length > 0 && events[events.length - 1].pane && (
+        <button type="button" className="btn-mini" style={{ marginTop: 6 }} data-testid="deepdive-privacy" onClick={() => call('privacy', { pane: events[events.length - 1].pane })}>Open System Settings</button>
       )}
       {grants.length > 0 && <div style={{ marginTop: 8, display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'baseline' }}>
         <span className="muted">App grants this session:</span>

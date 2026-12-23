@@ -2,9 +2,19 @@
 
 All notable changes to **Akron Code** are documented here.
 
+## [1.8.56] - 2026-12-23
+
+The first public build of the changes listed under 1.8.52 to 1.8.55, with fixes found by using the installed app.
+
+- macOS: the app quits also while macOS is still asking whether it may read the Documents folder. Before, the window closed but the app stayed in memory, and an update could not finish. If anything else ever holds the app up when it quits, it ends after 15 seconds.
+- Test and demo copies of the app no longer register the Browser Bot in your browsers, and Akron Code clears the dead entries they left.
+- Windows: Deepdive no longer sees an app as empty when that app answers slowly the first time.
+- Deepdive: when a macOS permission is missing, a button opens the page in System Settings where you turn it on.
+- Settings search opens the page right at the words you searched for. Enter opens the first result.
+
 ## [1.8.55] - 2026-12-23
 
-The first public build of the changes listed under 1.8.52 to 1.8.54, with fixes found by installing the finished app on Windows.
+Fixes found by installing the finished app on Windows.
 
 - Windows: Edge no longer opens with "Extensions that are not supported are turned off" after Akron Code is installed. Chrome and Edge accept extensions from their own stores only, so the app no longer registers the Browser Bot there and takes its old entries back. If you loaded the extension by hand, it stays.
 - Settings → Browser Extension says how to add the Browser Bot to Chrome and Edge by hand, and opens its folder.

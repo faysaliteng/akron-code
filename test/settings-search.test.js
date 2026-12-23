@@ -44,3 +44,19 @@ test('single words still match as before, and a word nowhere matches nothing', (
 test('Deepdive is found by its name and by what it is', () => {
   for (const q of ['deepdive', 'Deepdive', 'live agent', 'whole screen']) assert.deepEqual(search(q), ['security'], q);
 });
+
+test('a result opens its page at the place that holds the words, not at the top', async () => {
+  const { findMatch, showMatch } = await import('../src/utils/showMatch.js');
+  const text = (t) => ({ nodeType: 3, nodeValue: t });
+  const el = (...kids) => ({ nodeType: 1, childNodes: kids, seen: 0, scrollIntoView() { this.seen += 1; } });
+  const card = el(text('Deepdive: live agent'));
+  const page = el(el(text('Network & Privacy')), el(el(text('Updates')), card), el(text('deepdive again')));
+  assert.equal(findMatch(page, ' deepdive '), card);
+  assert.equal(findMatch(page, 'zzqx'), null);
+  assert.equal(findMatch(page, ''), null);
+  const timers = []; let root = el();
+  showMatch(() => root, 'deepdive', { setTimer: (f) => timers.push(f) });
+  timers[0](); root = page; timers[1](); // the card came with the second look
+  assert.equal(card.seen, 1);
+  assert.equal((body.match(/showMatch\(\(\) => bodyRef\.current, q\)/g) || []).length, 2, 'click and Enter both go there');
+});
