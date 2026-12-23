@@ -281,7 +281,8 @@ test('#9 audit: every executed action is in the ledger first, a failed ledger wr
   await h.loop.run({ task: 't' });
   assert.deepStrictEqual(h.ledger.filter((e) => e.decision === 'allowed').map((e) => e.action), ['type e1 (19 chars)', 'key cmd+s']);
   const blob = JSON.stringify([h.ledger, h.journal, h.events]);
-  assert.ok(!/4111/.test(blob), 'the typed number is in no ledger, journal or event');
+  // Not just "4111": a run id holds the time of day, and at 03:41:11 that reads "034111".
+  assert.ok(!/4111 ?1111|1111 ?1111/.test(blob), 'the typed number is in no ledger, journal or event');
   assert.strictEqual(describeSafe({ cmd: 'type', text: 'secret' }), 'type (6 chars)');
   let n = 0;
   const failing = harness({ nodes: [{ role: 'AXButton', title: 'OK', x: 1, y: 1, w: 9, h: 9 }], replies: ['press e1\n', 'done "x"\n'],
