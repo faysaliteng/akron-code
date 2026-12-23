@@ -32,6 +32,7 @@ let lastLabel = 'Computer Use';
 let hudHtmlPath = '';
 let pillHtmlPath = '';
 const stopListeners = new Set();
+const sessionEndListeners = new Set(); // window-modes.js: a finished run gives the window back soon
 const activityListeners = new Set(); // window-modes.js: compact the app while the agent acts
 
 const IDLE_HIDE_MS = 4500;
@@ -73,6 +74,13 @@ function onStop(fn) {
   if (typeof fn !== 'function') return () => {};
   stopListeners.add(fn);
   return () => stopListeners.delete(fn);
+}
+
+/** `fn` runs when a Deepdive run ends (its session goes from live to over). */
+function onSessionEnd(fn) {
+  if (typeof fn !== 'function') return () => {};
+  sessionEndListeners.add(fn);
+  return () => sessionEndListeners.delete(fn);
 }
 
 function isStopped() {
@@ -376,6 +384,7 @@ function registerEscapeShortcut(el) {
 function setSession({ active = false, bareEscape = true } = {}) {
   const el = getElectron();
   const wasRegistered = escRegistered;
+  const wasActive = !!session.active;
   session = { active: !!active, bareEscape: active ? bareEscape !== false : true };
   if (wasRegistered && el) { unregisterEscapeShortcut(el); registerEscapeShortcut(el); }
   if (sessionBeat) { clearInterval(sessionBeat); sessionBeat = null; }
@@ -384,6 +393,7 @@ function setSession({ active = false, bareEscape = true } = {}) {
     if (sessionBeat.unref) sessionBeat.unref();
   }
   if (hudVisible) resetIdleTimer();
+  if (wasActive && !session.active) for (const fn of sessionEndListeners) { try { fn(); } catch (_) {} }
   return { ...session };
 }
 
@@ -672,6 +682,7 @@ module.exports = {
   setHudEnabled,
   isHudEnabled,
   onStop,
+  onSessionEnd,
   isStopped,
   assertNotStopped,
   clearStop,

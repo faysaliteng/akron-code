@@ -2,9 +2,16 @@
 
 All notable changes to **Akron Code** are documented here.
 
-## [1.8.53] - 2026-12-23
+## [1.8.54] - 2026-12-23
 
-The first public build of the 1.8.52 changes below, with one fix found while trying the installed app.
+The first public build of the 1.8.52 changes below, with fixes found while trying the installed app.
+
+- Deepdive is now also on for people who update: a settings file from an older version did not name it, and that counted as off. If your settings already say off, it stays off; the switch is in Settings → Permissions & Privacy.
+- `/deepdive` opens Settings right at the Deepdive card, and the settings search finds it.
+- macOS: when Screen Recording or Accessibility is missing, Deepdive says so before it starts, names the switches to turn on and has macOS ask. Before, it ended with macOS's own error text.
+- The window comes back to its size four seconds after a Deepdive run ends, with the result in view. Before, it stayed small for a minute.
+
+## [1.8.53] - 2026-12-23
 
 - macOS: after an update the app no longer stops responding while macOS asks whether Akron Code may read the Documents folder. It keeps working, and a refusal only skips the old Browser Bot folder there.
 

@@ -103,6 +103,13 @@ function needs(v, cmd, task) {
   return PAUSE_WORDS[v.category] ? 'pause' : 'allow';
 }
 
+/** Why there is no picture. macOS's own words for a missing permission (-3801, "declined TCCs") tell a person nothing, so say what to switch on. */
+function streamError(raw) {
+  const t = String(raw || 'no reason given');
+  if (/-3801|declined TCC|screen_recording_denied/i.test(t)) return Object.assign(new Error('macOS does not let Deepdive see the screen. Turn on Screen & System Audio Recording for the app that runs it in System Settings › Privacy & Security, then quit and reopen that app.'), { code: 'no_permission' });
+  return Object.assign(new Error(`the screen stream did not start: ${t}`), { code: 'no_stream' });
+}
+
 function createLiveLoop(deps = {}) {
   const {
     native, watcher, gate, grants, confirm, requestGrant, engine = null, judge = null, monitor = null, hud = {}, audit = () => {}, journal = null,
@@ -210,7 +217,7 @@ function createLiveLoop(deps = {}) {
       // A picture of the whole screen leaves out the host's badge; one of a single app has nothing else in it anyway.
       const excludePid = !pid && hud.pid ? await hud.pid() : 0;
       const w = await watcher.start({ fps: 15, scale, maxSide: captureSide, excludeBundle, ...(excludePid ? { excludePid } : {}), pid, crop: crop || undefined });
-      if (!w || w.ok === false) throw Object.assign(new Error(`the screen stream did not start: ${(w && w.error) || watcher.lastError()}`), { code: 'no_stream' });
+      if (!w || w.ok === false) throw streamError((w && w.error) || watcher.lastError());
       r.scope = { pid, crop };
       lastSeen = -1;
       for (let k = 0; k < 40 && stillGood(); k++) { const st = await watcher.status(); if (st && st.frameId) break; await sleep(25); }
@@ -833,4 +840,4 @@ function describeCall(c) {
   }
 }
 
-module.exports = { createLiveLoop, TOOLS, instructions, startText, describeCall };
+module.exports = { createLiveLoop, TOOLS, instructions, startText, describeCall, streamError };

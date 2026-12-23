@@ -9,6 +9,7 @@ import { STYLES, uid, usedTokens, resolveEffectiveContextWindow, effectiveUsageF
 import { formatDoctorReport } from '../utils/doctorReport.js';
 import { startGoal, goalPrompt, goalLabel } from '../utils/goals.js';
 import { platformKeys } from '../ide/shortcuts.js';
+import { requestSettingsFocus } from '../utils/settingsFocus.js';
 import { rewindSkippedLines } from '../utils/rewindResult.js';
 import { tf } from '../i18n-dom.js';
 import { fmtNumber } from '../utils/intl.js';
@@ -574,6 +575,7 @@ export async function runSlashCommandImpl(raw, opts = {}, ctx = {}) {
       if (!dd || !(features && features.deepdive) || !taskText) {
         if (dd && !(features && features.deepdive)) note('Deepdive is switched off. Turn it on under Settings → Permissions & Privacy → Deepdive, then try `/deepdive <task>`.');
         else if (!taskText) note('Tell Deepdive what to do: `/deepdive open Calculator and compute 12 times 7` (add `--background` to keep the pointer yours).');
+        requestSettingsFocus('deepdive');
         openSettingsAt('security');
         break;
       }

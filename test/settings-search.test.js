@@ -23,6 +23,7 @@ function search(q) {
   // The same three lines the component runs (read from its source, so this test follows any change there).
   const qq = q.trim().toLowerCase();
   const qWords = eval(body.match(/const qWords = ([^;]+);/)[1].replace(/\bq\b/, 'qq')); // eslint-disable-line no-eval
+  const MORE_SEARCH_WORDS = eval('(' + body.match(/const MORE_SEARCH_WORDS = (\{[^;]+\});/)[1] + ')'); // eslint-disable-line no-eval, no-unused-vars
   const hayExpr = body.match(/const hay = ([^;]+);/)[1];
   return sections().filter((s) => { const hay = eval(hayExpr); return qWords.every((w) => hay.includes(w)); }).map((s) => s.id); // eslint-disable-line no-eval
 }
@@ -38,4 +39,8 @@ test('single words still match as before, and a word nowhere matches nothing', (
   assert.ok(search('memory').includes('memory'));
   assert.ok(search('provider').includes('providers'));
   assert.deepEqual(search('zzqx'), []);
+});
+
+test('Deepdive is found by its name and by what it is', () => {
+  for (const q of ['deepdive', 'Deepdive', 'live agent', 'whole screen']) assert.deepEqual(search(q), ['security'], q);
 });

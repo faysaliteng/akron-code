@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useVoiceDictation } from '../../voice';
 import { useDeepdiveListen } from '../../hooks/useDeepdiveListen';
+import { takeSettingsFocus } from '../../utils/settingsFocus.js';
 
 /**
  * Deepdive: Akron's own computer-use agent (macOS and Windows). Lives in Settings → Permissions & Privacy under
@@ -13,6 +14,20 @@ import { useDeepdiveListen } from '../../hooks/useDeepdiveListen';
 const call = (op, payload) => (window.autobot && window.autobot.deepdive ? window.autobot.deepdive(op, payload || {}) : Promise.resolve({ ok: false, error: 'Deepdive is not available in this window.' }));
 
 function fmtTime(ms) { try { return new Date(ms).toLocaleTimeString(); } catch (_) { return ''; } }
+
+/** Sits right above the Deepdive switch: `/deepdive` opens Settings here, not at the top of a very long page. */
+export function DeepdiveAnchor() {
+  const ref = useRef(null);
+  useEffect(() => {
+    const timers = [];
+    // Twice: the cards above it load their lists after the page is drawn and push it down.
+    const go = () => { if (takeSettingsFocus('deepdive')) for (const ms of [60, 700]) timers.push(setTimeout(() => { if (ref.current) ref.current.scrollIntoView({ block: 'start' }); }, ms)); };
+    go();
+    window.addEventListener('akron:settings-focus', go);
+    return () => { window.removeEventListener('akron:settings-focus', go); timers.forEach(clearTimeout); };
+  }, []);
+  return <span ref={ref} data-testid="deepdive-anchor" aria-hidden="true" />;
+}
 
 export function DeepdivePanel({ settings = null, setNotice = null }) {
   const [task, setTask] = useState('');
@@ -113,7 +128,11 @@ export function DeepdivePanel({ settings = null, setNotice = null }) {
   const run = async () => {
     if (!task.trim()) { if (setNotice) setNotice('Tell Deepdive what to do first.'); return; }
     const r = await call('run', { task: task.trim(), app: app.trim(), mode, speak });
-    if (!r || !r.ok) { if (setNotice) setNotice((r && r.error) || 'Deepdive could not start.'); }
+    if (!r || !r.ok) {
+      const why = (r && r.error) || 'Deepdive could not start.';
+      if (setNotice) setNotice(why);
+      setEvents((l) => [...l.slice(-79), { at: Date.now(), type: 'deepdive', kind: 'ended', status: 'failed', message: why }]); // it stays readable after the notice is gone
+    }
     refresh();
   };
   const steer = async () => {

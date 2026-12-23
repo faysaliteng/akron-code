@@ -195,6 +195,29 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
   const err = (e) => ({ ok: false, code: (e && e.code) || 'error', error: String((e && e.message) || e) });
 
   const busy = () => !!(agent && agent.status().running);
+  /**
+   * What macOS still withholds from Akron Code, in words, or '' when nothing. Asked before a run starts: without Screen
+   * Recording there is no picture and without Accessibility every click is dropped, and the run would only end in
+   * macOS's own error text. The first time, macOS is made to ask (only the user can answer that).
+   */
+  let askedMacos = false;
+  function missingMacPermissions() {
+    if (platform !== 'darwin' || !computeruse || typeof computeruse.probePermissions !== 'function') return '';
+    const missing = [];
+    try {
+      const deps = { platform };
+      const screen = computeruse.screenRecordingStatus(deps);
+      if (screen !== 'granted' && screen !== 'unknown') missing.push('Screen Recording');
+      if (!computeruse.accessibilityTrusted(deps)) missing.push('Accessibility');
+    } catch (_) { return ''; }
+    if (!missing.length) return '';
+    if (!askedMacos && electron) {
+      askedMacos = true;
+      try { if (missing.includes('Accessibility')) electron.systemPreferences.isTrustedAccessibilityClient(true); } catch (_) {}
+      try { if (missing.includes('Screen Recording')) Promise.resolve(electron.desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 1, height: 1 } })).catch(() => {}); } catch (_) {}
+    }
+    return `Deepdive needs ${missing.join(' and ')} for Akron Code, and macOS has not allowed ${missing.length > 1 ? 'them' : 'it'} yet (it asks again after an update). Open System Settings › Privacy & Security, turn Akron Code on under ${missing.map((m) => (m === 'Screen Recording' ? 'Screen & System Audio Recording' : m)).join(' and ')} (if it is already listed, remove it with − and add it again), then quit and reopen Akron Code.`;
+  }
   /** Start a run (the panel, `/deepdive`, or the chat agent's tool). `granted`: the tool's own gate has asked already. `ended` resolves with how it ended. */
   async function startRun(p) {
     if (!SUPPORTED_PLATFORMS.has(platform)) return { ok: false, code: 'platform', error: 'Deepdive runs on macOS, Windows and Linux; this platform has no native layer.' };
@@ -202,6 +225,8 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
     if (!task) return { ok: false, code: 'no_task', error: 'Tell Deepdive what to do first.' };
     if (busy()) return { ok: false, code: 'busy', error: 'Deepdive is already running. Stop it first.' };
     if (!p.granted && !(await grant('computer_deepdive_run', {}))) return { ok: false, code: 'denied', error: 'Deepdive needs Computer Use full control. You did not allow it.' };
+    const withheld = missingMacPermissions();
+    if (withheld) return { ok: false, code: 'no_permission', error: withheld };
     const a = getAgent();
     if (a.status().running) return { ok: false, code: 'busy', error: 'Deepdive is already running. Stop it first.' };
     // One agent on the mouse and keyboard at a time: Computer Use in a chat turn waits while this runs.

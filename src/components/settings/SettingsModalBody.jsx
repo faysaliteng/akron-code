@@ -11,7 +11,7 @@ import { useVoiceDictation } from '../../voice';
 import { PRESETS, PRESET_KEYS, DEFAULT_PROVIDER, useDismiss, SOUND_PRESETS, playUiSound, sendDesktopNotification, HARNESS_PROFILES } from '../../utils/appHelpers.jsx';
 import { isMaskedKey, typedKeyValue } from '../../utils/providerKeyMask.js';
 import { ProjectSettingsPanel } from './ProjectSettingsPanel.jsx';
-import { DeepdivePanel } from '../deepdive/DeepdivePanel.jsx'; // Deepdive: Akron's own computer-use agent
+import { DeepdivePanel, DeepdiveAnchor } from '../deepdive/DeepdivePanel.jsx'; // Deepdive: Akron's own computer-use agent
 
 const SETTINGS_GROUP_LABELS = { general: 'General', models: 'Models', agent: 'Agent', code: 'Code', integrations: 'Integrations', system: 'System' };
 import { MigrationWizard } from './MigrationWizard.jsx';
@@ -45,6 +45,9 @@ import { nextIndex } from '../../utils/a11y.js';
 import { SettingsSyncCard } from './SettingsSyncCard.jsx';
 import { EditorBehaviourCard, NumberDraftInput } from './EditorBehaviourCard.jsx';
 import { ShortcutsEditor } from './ShortcutsEditor.jsx';
+
+// Words the settings search also knows for a section, next to the list in App.jsx.
+const MORE_SEARCH_WORDS = { security: 'deepdive live agent mouse keyboard whole screen' };
 
 // Round 40: a text field that saves on blur / Enter / close, not per keystroke. Typed per
 // keystroke, a base URL being retyped was saved empty (and half-typed) to disk each time.
@@ -401,7 +404,7 @@ export function SettingsModalBody({
   const qWords = q.replace(/-/g, ' ').split(/\s+/).filter(Boolean);
   const visibleSections = q
     ? SETTINGS_SECTIONS.filter((s) => {
-      const hay = `${s.label} ${s.keys} ${s.sub}`.toLowerCase().replace(/-/g, ' ');
+      const hay = `${s.label} ${s.keys} ${s.sub} ${MORE_SEARCH_WORDS[s.id] || ''}`.toLowerCase().replace(/-/g, ' ');
       return qWords.every((w) => hay.includes(w));
     })
     : SETTINGS_SECTIONS;
@@ -1240,7 +1243,7 @@ export function SettingsModalBody({
                       Check 3-OS Driver Status
                     </button>
                   </div>
-                  <label className="check" data-testid="deepdive-toggle" title="Akron's own computer-use agent: it watches your whole screen live and does a job you give it with the real mouse and keyboard, in any app and any browser. Start it from a chat (just ask, or /deepdive) or from the panel below. Moving the mouse or typing pauses it; Escape twice stops it. It needs an OpenAI or Gemini key. Works on macOS and Windows."><input type="checkbox" checked={!!features.deepdive} onChange={(e) => saveFeat({ ...features, deepdive: e.target.checked })} /> Deepdive — Akron&apos;s own live computer agent (any app, any browser, voice)</label>
+                  <DeepdiveAnchor /><label className="check" data-testid="deepdive-toggle" title="Akron's own computer-use agent: it watches your whole screen live and does a job you give it with the real mouse and keyboard, in any app and any browser. Start it from a chat (just ask, or /deepdive) or from the panel below. Moving the mouse or typing pauses it; Escape twice stops it. It needs an OpenAI or Gemini key. Works on macOS and Windows."><input type="checkbox" checked={!!features.deepdive} onChange={(e) => saveFeat({ ...features, deepdive: e.target.checked })} /> Deepdive — Akron&apos;s own live computer agent (any app, any browser, voice)</label>
                   {features.deepdive && <DeepdivePanel settings={settings} setNotice={setNotice} />}
                   <label className="check"><input type="checkbox" checked={!!features.chrome} onChange={(e) => saveFeat({ ...features, chrome: e.target.checked })} /> Chrome control (CDP)</label>
                   {features.chrome && (

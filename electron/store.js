@@ -806,6 +806,9 @@ function getFeatures(strict) {
   // A key with no default (net_*, localOnly, remoteServerEnabled) keeps its hand-written value as before, so the
   // next save never drops it (round 15).
   for (const k of Object.keys(raw && typeof raw === 'object' ? raw : {})) if (!(k in f) && raw[k] != null) f[k] = k in DEFAULT_FEATURES ? DEFAULT_FEATURES[k] : raw[k];
+  // A file saved before Deepdive existed does not name it: that is its default (on), not off (23 Dec: it was off for
+  // everyone who had ever changed a switch). A saved false stays off.
+  if (f.deepdive == null) f.deepdive = DEFAULT_FEATURES.deepdive;
   return f;
 }
 

@@ -402,10 +402,12 @@ function isAkronExtensionManifest(rawText, parsedManifest) {
 // showed its question at the first synchronous open that followed, which froze the whole app until it was
 // answered (23 Dec, installed 1.8.52). With no old folder there, nothing more is touched.
 let protectedSyncScheduled = false;
-function readProtectedLegacy(homeDir) {
-  const docs = path.join(homeDir, 'Documents');
-  return Promise.allSettled(['AkronBrowserBot', EXTENSION_FOLDER_NAME].map((name) => fs.promises.readFile(path.join(docs, name, 'manifest.json'))))
-    .then((read) => read.some((r) => r.status === 'fulfilled'));
+async function readProtectedLegacy(homeDir) {
+  // One after the other: while macOS waits for the answer, only one of the few file threads is held.
+  for (const name of ['AkronBrowserBot', EXTENSION_FOLDER_NAME]) {
+    try { await fs.promises.readFile(path.join(homeDir, 'Documents', name, 'manifest.json')); return true; } catch (_) {}
+  }
+  return false;
 }
 function syncProtectedLegacyLater(opts, delayMs = 15000) {
   if (protectedSyncScheduled) return;
