@@ -134,6 +134,9 @@ export function SwoopDivePill({ convId, openSettings, onChange }) {
                 </div>
               ))}
               {missing.includes('screen') && asked.includes('screen') && (
+                <p data-testid="swoopdive-plus">The switch is in the <b>upper</b> list, “Screen &amp; System Audio Recording”. Akron Code is not there? Press <b>+</b> under that list, choose Applications, then Akron Code, then Open. The lower list, “System Audio Recording Only”, is not enough.</p>
+              )}
+              {missing.includes('screen') && asked.includes('screen') && (
                 <div className="swoopdive-need">
                   <span><small>Turned it on? macOS counts it after Akron Code has been opened again.</small></span>
                   <button type="button" className="btn-mini" data-testid="swoopdive-reopen" onClick={() => { const a = window.autobot; if (a && a.relaunchApp) a.relaunchApp(); }}>Reopen Akron Code</button>
