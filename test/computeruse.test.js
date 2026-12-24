@@ -205,6 +205,12 @@ console.log('\ncomputeruse — dispatcher contract');
   eq('no Electron: CoreGraphics preflight false', cu.screenRecordingStatus(preflight('{"granted":false}')), 'denied');
   eq('a probe that cannot run is unknown, not denied', cu.screenRecordingStatus(preflight('', 1)), 'unknown');
   ok('accessibility from systemPreferences', cu.accessibilityTrusted(mac('granted', true)) === true);
+  // Both questions really asked, on a Mac: a function that JXA does not know ends in an error, and the answer was "unknown" or "no" whatever the truth.
+  if (process.platform === 'darwin') {
+    const real = (ask) => { let r = null; ask({ platform: 'darwin', systemPreferences: null, sh: (cmd, args, o) => { const p = require('child_process').spawnSync(cmd, args, { encoding: 'utf8', timeout: o.timeout }); r = { code: p.status, out: p.stdout }; return r; } }); return r; };
+    const screen = real(cu.screenRecordingStatus); ok('no Electron: macOS answers for the screen', screen.code === 0 && typeof JSON.parse(screen.out).granted === 'boolean', screen);
+    const ax = real(cu.accessibilityTrusted); ok('no Electron: macOS answers for the controls', ax.code === 0 && typeof JSON.parse(ax.out).trusted === 'boolean', ax);
+  }
   ok('accessibility denied', cu.accessibilityTrusted(mac('granted', false)) === false);
   pp = cu.probePermissions(mac('denied', true));
   ok('probe: denied Screen Recording is missing', pp.ok === false && pp.missing.join() === 'Screen Recording', pp);
