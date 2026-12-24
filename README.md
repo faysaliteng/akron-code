@@ -157,13 +157,12 @@ Where Claude Code is still ahead: it keeps one long-lived process per session, w
 
 ### 1. Download
 
-Get the build for your OS from [**Releases**](https://akroncode.dev/download) and check it against `SHA256SUMS.txt`:
+On Windows, get Akron Code from the [**Microsoft Store**](https://apps.microsoft.com/detail/9PHLPQRTBXDP). For macOS and Linux, get the build from the [**download page**](https://akroncode.dev/download) and check it against `SHA256SUMS.txt`:
 
 | OS | File |
 |---|---|
 | macOS (Apple Silicon) | `AkronCode-<version>-arm64.dmg` or `.zip` |
-| Windows 10 / 11 (x64, also runs on Windows on ARM) | `AkronCode-<version>-win-setup-x64.exe` · portable `AkronCode-<version>-win-portable-x64.exe` |
-| Windows on ARM (native) | `AkronCode-<version>-win-setup-arm64.exe` |
+| Windows 10 / 11 (x64 and ARM64) | [Get it from Microsoft Store](https://apps.microsoft.com/detail/9PHLPQRTBXDP) |
 | Linux x64 | `AkronCode-<version>-linux-x86_64.AppImage` · `AkronCode-<version>-linux-x64.tar.gz` |
 | Linux ARM64 | `AkronCode-<version>-linux-arm64.AppImage` · `AkronCode-<version>-linux-arm64.tar.gz` |
 
@@ -190,7 +189,7 @@ If your computer is below a minimum, Akron says so once, a few seconds after it 
   xattr -cr "/Applications/Akron Code.app"
   ```
   Akron Code does **not** ask for your login password on launch: builds without an Apple Team ID keep their secrets in Akron's own encrypted key file instead of the keychain (the keychain cannot remember an unsigned app across updates). Grant **Screen Recording** and **Accessibility** once in System Settings if you use SwoopDive.
-- **Windows:** on the SmartScreen prompt choose **More info → Run anyway**.
+- **Windows:** nothing to do. The Microsoft Store version is signed by Microsoft and updates through the Store.
 - **Linux:** `chmod +x AkronCode-*.AppImage && ./AkronCode-*.AppImage` (or extract the `.tar.gz` and run `akronbot`). No keyring prompt is needed.
   If the AppImage says `error loading libfuse.so.2` (Kali, Ubuntu 22.04+ ship without it), either install it (`sudo apt install libfuse2`, or `libfuse2t64` on Ubuntu 24.04), run it with `--appimage-extract-and-run`, or use the `.tar.gz`, which needs no FUSE.
 

@@ -1,5 +1,7 @@
 # Akron Code `v1.6.9` on Windows 11 & 10 (`x64` & `ARM64`)
 
+> **Install:** get Akron Code from the [Microsoft Store](https://apps.microsoft.com/detail/9PHLPQRTBXDP). Since 24 December 2026 no `.exe` is offered for download any more; what follows describes the Windows build itself.
+
 Akron Code ships native **NSIS Setup installers** (`AkronCode-1.6.9-win-setup-x64.exe` and `AkronCode-1.6.9-win-setup-arm64.exe`) and a **Portable executable** (`AkronCode-1.6.9-win-portable-x64.exe`), plus zero-`node-gyp` PowerShell/C# Per-Monitor DPI v2 `user32.dll` + `SendInput` Unicode + `UIAutomationClient` Windows Computer Use 2.0 with live Emerald HUD & `Stop (Esc)` pill.
 
 ---

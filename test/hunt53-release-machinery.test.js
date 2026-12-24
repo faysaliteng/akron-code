@@ -122,7 +122,13 @@ test('3. verify-sums.js: a throwaway Ed25519 pair signs a folder; the wrong key,
 test('3. mirror-latest.yml: downloads and mirrors the .sig, runs verify-sums.js with the pinned key, and no longer matches names as substrings', () => {
   assert.match(mirror, /sparse-checkout: \|\n\s+scripts\/release\/verify-sums\.js\n\s+electron\/release-key\.js/);
   assert.match(mirror, /persist-credentials: false/);
-  assert.match(mirror, /\^SHA256SUMS\\\.txt\|\^SHA256SUMS\\\.txt\\\.sig\)\$'/);
+  // The names it takes: the checksum list and its signature by their exact names, the macOS and Linux builds, and
+  // nothing for Windows (owner, 24 Dec 2026: Windows comes from the Microsoft Store, no exe is handed out).
+  const re = new RegExp(/\bre='([^']+)'/.exec(mirror)[1]);
+  for (const name of ['SHA256SUMS.txt', 'SHA256SUMS.txt.sig', 'AkronCode-1.8.64-arm64.dmg', 'AkronCode-1.8.64-arm64.zip', 'AkronCode-1.8.64-arm64.dmg.blockmap',
+    'AkronCode-1.8.64-linux-x86_64.AppImage', 'latest-mac.yml', 'latest-linux.yml', 'latest-linux-arm64.yml']) assert.ok(re.test(name), name);
+  for (const name of ['AkronCode-1.8.64-win-setup-x64.exe', 'AkronCode-1.8.64-win-setup-arm64.exe', 'AkronCode-1.8.64-win-portable-x64.exe',
+    'AkronCode-1.8.64-win-setup-x64.exe.blockmap', 'latest.yml', 'old-SHA256SUMS.txt', 'SHA256SUMS.txt.bak']) assert.ok(!re.test(name), name);
   assert.match(mirror, /grep -qx 'SHA256SUMS\.txt' want\.txt && grep -qx 'SHA256SUMS\.txt\.sig' want\.txt \|\|/);
   assert.match(mirror, /node "\$GITHUB_WORKSPACE\/scripts\/release\/verify-sums\.js" \./);
   assert.doesNotMatch(mirror, /grep -qF " \$f"|sha256sum --ignore-missing/);
