@@ -511,7 +511,7 @@ async function snapshotAx(options = {}) {
       frames: hints.frames, inputs: hints.inputs,
       hasTotp: options.hasTotp != null ? !!options.hasTotp : v2.vaultHasTotp(snap.url),
     });
-    // The page's readable text (innerText, capped in the collector) rides along for readers such as Deepdive's web view.
+    // The page's readable text (innerText, capped in the collector) rides along for readers such as SwoopDive's web view.
     return { ...snap, som, gate, text: (raw && raw.textSummary) || '' };
   } catch (e) {
     return { ok: false, error: e.message };

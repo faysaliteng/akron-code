@@ -755,7 +755,7 @@ ipcMain.handle('autobot:run', async (event, payload) => {
     if (quietTap) quietTap.see(evt);
     if (runEntry.busy) runEntry.busy.see(evt);
     if (evt && evt.type === 'permissionMode' && evt.mode && !(evt.depth > 0)) runEntry.mode = evt.mode; // plan approval switches it mid-run
-    if (runEntry.cancelled && evt && evt.type !== 'cancelled') return;
+    if (runEntry.cancelled && evt && evt.type !== 'cancelled') { if (evt.type === 'usage') usageTap.see(evt); return; } // a stopped turn has cost something too
     if (owner && !owner.isDestroyed()) owner.webContents.send('autobot:event', { runId, convId, ...evt });
     try { phoneLink.forward(convId, evt); } catch (_) {}
     slog.append(evt); usageTap.see(evt);

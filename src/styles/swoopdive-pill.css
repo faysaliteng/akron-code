@@ -1,0 +1,21 @@
+/* The SwoopDive button beside Swarm, and its card for macOS's two switches. */
+.swoopdive-pill-wrap { position: relative; display: inline-flex; align-items: center; gap: 4px; flex: none; }
+/* Small on purpose: its sign alone while it is off, and a word beside it only while it is on. */
+.swarm-pill.swoopdive-pill { padding: 0 6px; min-width: 26px; justify-content: center; }
+.swoopdive-pill.active { color: #0f9f90; background: color-mix(in srgb, #1accb8 16%, transparent); }
+.swoopdive-pill.active .swarm-state { background: #0f8f82; color: #fff; }
+.swoopdive-pill.blocked .swarm-state { background: var(--warning, #d97706); color: #fff; }
+.swarm-pill.unused { opacity: .45; }
+.swoopdive-card {
+  position: absolute; bottom: calc(100% + 10px); inset-inline-start: 0; z-index: 60;
+  width: min(360px, 80vw); padding: 12px 14px; border-radius: 12px;
+  background: var(--bg-000); color: var(--text-100); border: 1px solid var(--border);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .22); font-size: 12.5px; line-height: 1.45; text-align: start;
+}
+.swoopdive-card p { margin: 4px 0 8px; color: var(--text-300); }
+.swoopdive-need { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 0; border-top: 1px solid var(--border); }
+.swoopdive-need span { display: flex; flex-direction: column; min-width: 0; }
+.swoopdive-need small { color: var(--text-400); }
+.swoopdive-need button { flex: none; }
+/* "On" and "Working" stay readable in a narrow window too, where Swarm shows only its icon. */
+.composer-topbar .swoopdive-pill .swarm-state { display: inline; }

@@ -106,8 +106,8 @@ function register({ ipcMain, electron, computer, computeruse, pendingComputerUse
     } catch (e) { return err(e); }
   });
 
-  // Deepdive, the live computer agent (Settings → Permissions & Privacy).
-  try { require('./ipc-deepdive').register({ ipcMain, electron, computer, computeruse, pendingComputerUseRef, broadcast, store }); } catch (e) { console.error('deepdive ipc failed:', e && e.message); }
+  // SwoopDive, the live computer agent (Settings → Permissions & Privacy).
+  try { require('./ipc-swoopdive').register({ ipcMain, electron, computer, computeruse, pendingComputerUseRef, broadcast, store }); } catch (e) { console.error('swoopdive ipc failed:', e && e.message); }
 
   return { recorder };
 }

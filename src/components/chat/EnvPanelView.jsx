@@ -297,7 +297,7 @@ export function EnvPanel({
     },
     {
       serverId: 'builtin:computer-use',
-      name: 'Deepdive',
+      name: 'SwoopDive',
       active: Boolean(!features || (features.deepdive && features.computerUse !== false)),
       count: 1,
       meta: features && !(features.deepdive && features.computerUse !== false) ? 'Off' : 'On',

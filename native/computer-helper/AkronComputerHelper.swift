@@ -29,7 +29,7 @@ import Foundation
 import ScreenCaptureKit
 import Vision
 
-let HELPER_VERSION = "1.8.0" // 1.8.0: `menus`, `ocr` with `find`, the word reader is loaded ahead; 1.6.0: `--badge`, `excludePid`; 1.7.0: `patch`, `ocr`, `type` with `chunks`, the display with the window in front
+let HELPER_VERSION = "1.13.2" // 1.13.2: `shapes` with `page` and `stays` says when that page is gone; 1.13.1: also while it waits; 1.13.0: a reflex ends before its next click when the page it began on is gone (`react_start` with `page`); 1.12.0: `type` with `holdMs`; 1.11.0: the words are read along while the screen changes (`ocr` with `live`), a quick reader until the accurate one is ready; 1.10.0: `ocr` reads again only what changed, `react_start`/`react_status`/`react_stop`, `shapes`, `turn`; 1.9.0: `hold`, `through`, `ax_node` with `show`; 1.8.0: `menus`, `ocr` with `find`, the word reader is loaded ahead; 1.6.0: `--badge`, `excludePid`; 1.7.0: `patch`, `ocr`, `type` with `chunks`, the display with the window in front
 
 // MARK: - Output
 
@@ -54,19 +54,31 @@ func text(_ v: Any?) -> String { (v as? String) ?? (v.map { "\($0)" } ?? "") }
 
 let src = CGEventSource(stateID: .hidSystemState)
 
-// Deepdive: Background mode posts events to one process (CGEventPostToPid) so the user's pointer
+// SwoopDive: Background mode posts events to one process (CGEventPostToPid) so the user's pointer
 // is never moved; Drive mode posts to the HID tap as before. `targetPid` is set per request.
 var targetPid: pid_t? = nil
 var lastPostAt = Date(timeIntervalSince1970: 0)
 var lastPostedPoint: CGPoint? = nil
 // Every event this helper posts carries this mark in its user-data field, so the input monitor
 // (`--monitor`, a second helper process with a listen-only event tap) can tell our events from the
-// user's and never pauses Deepdive for its own clicks.
+// user's and never pauses SwoopDive for its own clicks.
 let AKRON_MARK: Int64 = 0x414B524E // "AKRN"
 // The mark is a property of the event *source*: every event created from `src` carries it in
 // kCGEventSourceUserData all the way through the HID and session taps (a field set on the event
 // itself is dropped on the way, as the first build showed).
-let _markSet: Void = { src?.userData = AKRON_MARK }()
+let _markSet: Void = {
+    src?.userData = AKRON_MARK
+    src?.localEventsSuppressionInterval = 0 // otherwise the person's own mouse stands still for a quarter of a second after each of our events
+}()
+/// Keys held down during a click or a drag (`hold`: "cmd+shift"): several things are selected, a copy is dragged.
+var held: CGEventFlags = []
+func holdKeys(_ s: String) -> CGEventFlags {
+    var f: CGEventFlags = []
+    for k in s.lowercased().split(separator: "+") {
+        switch k { case "cmd": f.insert(.maskCommand); case "shift": f.insert(.maskShift); case "alt": f.insert(.maskAlternate); case "ctrl": f.insert(.maskControl); default: break }
+    }
+    return f
+}
 func postEvent(_ e: CGEvent) {
     _ = _markSet
     lastPostAt = Date()
@@ -87,7 +99,7 @@ func postMouse(_ type: CGEventType, _ p: CGPoint, _ b: CGMouseButton, clicks: In
     if beside, let w = aimed { postOwn(type, p, b, clicks: clicks, to: w); return }
     if targetPid == nil { lastPostedPoint = p }
     guard let e = CGEvent(mouseEventSource: src, mouseType: type, mouseCursorPosition: p, mouseButton: b) else { return }
-    e.flags = [] // never inherit a latched Shift/Cmd: that would be a Shift-click
+    e.flags = held // never inherit a latched Shift/Cmd: that would be a Shift-click nobody asked for
     if clicks > 0 { e.setIntegerValueField(.mouseEventClickState, value: clicks) }
     postEvent(e)
 }
@@ -228,7 +240,7 @@ func typeChunks(_ s: String) -> [String: Any] {
     return ["ok": true, "typed": s.count, "chunks": true, "layout": layoutId]
 }
 
-func typeText(_ s: String, keyDelay: Double) -> [String: Any] {
+func typeText(_ s: String, keyDelay: Double, hold: Double = 12) -> [String: Any] {
     refreshLayout()
     var mapped = 0, unicodeOnly = 0
     var used: CGEventFlags = []
@@ -239,13 +251,13 @@ func typeText(_ s: String, keyDelay: Double) -> [String: Any] {
             used.formUnion(k.flags)
             let u: String? = (str == "\n" || str == "\r") ? "\r" : str
             postKey(k.code, down: true, flags: k.flags, unicode: u)
-            sleepMs(12) // a real key is held briefly; instant down/up pairs were dropped
+            sleepMs(hold) // a real key is held briefly; instant down/up pairs were dropped by some apps
             postKey(k.code, down: false, flags: k.flags, unicode: u)
         } else {
             // No key on this layout (emoji, CJK, a dead-key accent): send the text itself.
             unicodeOnly += 1
             postKey(0, down: true, flags: [], unicode: str)
-            sleepMs(12)
+            sleepMs(hold)
             postKey(0, down: false, flags: [], unicode: str)
         }
         sleepMs(keyDelay) // human pace: at 6 ms apart Calculator lost random keys
@@ -356,13 +368,13 @@ func appInfo(_ ra: NSRunningApplication?) -> [String: Any] {
 
 // MARK: - Beside the person
 
-/// Deepdive works with a pointer of its own: its clicks and keys go to the window it works in, wherever that lies on the screen.
+/// SwoopDive works with a pointer of its own: its clicks and keys go to the window it works in, wherever that lies on the screen.
 /// The person's mouse, their keyboard and the app they have in front stay theirs. `ownApp` is what "the app in front" means for
-/// Deepdive then, and the picture shows the screen as if that app's window lay on top.
+/// SwoopDive then, and the picture shows the screen as if that app's window lay on top.
 var beside = false
 var ownApp: pid_t = 0
 var aimed: ScreenWindow? = nil // where the mouse events of this request go
-var signPid: pid_t = 0         // Deepdive's own sign and pointer
+var signPid: pid_t = 0         // SwoopDive's own sign and pointer
 struct ScreenWindow { let id: Int; let pid: pid_t; let layer: Int; let box: CGRect }
 
 func realFront() -> NSRunningApplication? { let b = beside; beside = false; defer { beside = b }; return frontApp() }
@@ -376,6 +388,14 @@ func windowsNow() -> [ScreenWindow] {
         return ScreenWindow(id: id, pid: pid_t(pid), layer: (w[kCGWindowLayer as String] as? Int) ?? 0, box: box)
     }
 }
+/// Is a small window of the app open right below or above this field, as Safari's list of accounts is?
+func listAt(_ field: CGRect, pid: pid_t) -> Bool {
+    windowsNow().contains { w in
+        guard w.pid == pid || !isApp(w.pid), w.box.width >= 40, w.box.width < 700, w.box.height >= 12, w.box.height < 460 else { return false }
+        guard abs(w.box.minX - field.minX) <= 40 || (w.box.minX < field.maxX && w.box.maxX > field.maxX - 40) else { return false }
+        return (w.box.minY > field.maxY - 10 && w.box.minY < field.maxY + 26) || (w.box.maxY < field.minY + 10 && w.box.maxY > field.minY - 26)
+    }
+}
 /// Has it an icon in the Dock? What has none works for another app, as the service does that draws the dialog for saving.
 var apps: [pid_t: Bool] = [:]
 let appsLock = NSLock()
@@ -386,7 +406,7 @@ func isApp(_ pid: pid_t) -> Bool {
     apps[pid] = is_
     return is_
 }
-/// The app Deepdive was started from is not in the pictures, so nothing is clicked in it either.
+/// The app SwoopDive was started from is not in the pictures, so nothing is clicked in it either.
 func isHidden(_ pid: pid_t) -> Bool { !watchBundle.isEmpty && pid != ownApp && NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == watchBundle }
 /// The windows of others that lie over the front window of `ownApp`: left out of the picture, and out of the way of a click.
 /// With them goes what they hide from the person now: no picture shows more of their other windows than they see themselves.
@@ -508,7 +528,8 @@ func caretPlace() -> [String: Any] {
     }
     guard ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"].contains(axString(axAttr(f, kAXRoleAttribute))), let p = axAttr(f, kAXPositionAttribute), let s = axAttr(f, kAXSizeAttribute) else { return ["ok": true] }
     var o = CGPoint.zero, z = CGSize.zero; AXValueGetValue(p as! AXValue, .cgPoint, &o); AXValueGetValue(s as! AXValue, .cgSize, &z)
-    return ["ok": true, "caret": false, "x": Double(o.x), "y": Double(o.y), "w": Double(z.width), "h": Double(z.height)]
+    guard let b = sane(CGRect(origin: o, size: z)) else { return ["ok": true] }
+    return ["ok": true, "caret": false, "x": Double(b.origin.x), "y": Double(b.origin.y), "w": Double(b.width), "h": Double(b.height)]
 }
 /// A list has the keyboard, and a name field is about to open in it (a new folder in the Finder, F2 in a table): what is
 /// typed before it stands there is lost. A word meant for the list itself is typed after the same moment.
@@ -526,7 +547,7 @@ func postOwn(_ type: CGEventType, _ p: CGPoint, _ b: CGMouseButton, clicks: Int6
     let kinds: [CGEventType: NSEvent.EventType] = [.mouseMoved: .mouseMoved, .leftMouseDown: .leftMouseDown, .leftMouseUp: .leftMouseUp, .leftMouseDragged: .leftMouseDragged, .rightMouseDown: .rightMouseDown, .rightMouseUp: .rightMouseUp, .rightMouseDragged: .rightMouseDragged, .otherMouseDown: .otherMouseDown, .otherMouseUp: .otherMouseUp, .otherMouseDragged: .otherMouseDragged]
     let down = [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(type)
     if down { ownEvents += 1 }
-    guard let kind = kinds[type], let e = NSEvent.mouseEvent(with: kind, location: NSPoint(x: p.x - w.box.minX, y: w.box.maxY - p.y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.id, context: nil, eventNumber: ownEvents, clickCount: type == .mouseMoved ? 0 : Int(Swift.max(1, clicks)), pressure: down ? 1 : 0)?.cgEvent else { return }
+    guard let kind = kinds[type], let e = NSEvent.mouseEvent(with: kind, location: NSPoint(x: p.x - w.box.minX, y: w.box.maxY - p.y), modifierFlags: NSEvent.ModifierFlags(rawValue: UInt(held.rawValue)), timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.id, context: nil, eventNumber: ownEvents, clickCount: type == .mouseMoved ? 0 : Int(Swift.max(1, clicks)), pressure: down ? 1 : 0)?.cgEvent else { return }
     e.location = p
     e.setIntegerValueField(.mouseEventSubtype, value: 3)
     e.setIntegerValueField(.mouseEventButtonNumber, value: Int64(b.rawValue))
@@ -536,7 +557,7 @@ func postOwn(_ type: CGEventType, _ p: CGPoint, _ b: CGMouseButton, clicks: Int6
     lastPostAt = Date()
     if let post = postToPid { post(w.pid, e) } else { e.postToPid(w.pid) }
 }
-/// Before a mouse event of Deepdive's own: which window it goes to. That one's app is the one Deepdive works in from here on.
+/// Before a mouse event of SwoopDive's own: which window it goes to. That one's app is the one SwoopDive works in from here on.
 func aim(_ p: CGPoint) throws {
     guard let w = windowAt(p) else { throw bad("no_window", "there is no window at that point") }
     let ra = NSRunningApplication(processIdentifier: w.pid)
@@ -573,12 +594,25 @@ func guardFront(_ was: pid_t) {
 }
 var guards = 0
 
-/// Where Deepdive works is to be seen: its app comes to the front, unless the person is busy in another one at that moment. Whoever
+/// Where SwoopDive works is to be seen: its app comes to the front, unless the person is busy in another one at that moment. Whoever
 /// goes to another window during the job is left there until they have not clicked or typed for a while; the work goes on behind it.
 var raised: pid_t = 0, away = false
+/// Its app counts as the one in front, and still a window of another app can lie on top of it: a panel that was put there without
+/// its app coming forward. Then the window is raised, once for each window that covers it.
+var lifted = Set<Int>()
+func lift() {
+    let now = windowsNow().filter { $0.layer == 0 }
+    guard let k = now.firstIndex(where: { $0.pid == ownApp && $0.box.width > 200 && $0.box.height > 120 }) else { return }
+    let w = now[k]
+    let over = now[..<k].filter { let i = $0.box.intersection(w.box); return $0.pid != ownApp && !lifted.contains($0.id) && !i.isNull && i.width * i.height > w.box.width * w.box.height / 4 }
+    if over.isEmpty { return }
+    for o in over { lifted.insert(o.id) }
+    let el = AXUIElementCreateApplication(ownApp); AXUIElementSetMessagingTimeout(el, 0.5)
+    for x in (axAttr(el, kAXWindowsAttribute) as? [AXUIElement]) ?? [] { var id: UInt32 = 0; if windowOfElement?(x, &id) == 0, Int(id) == w.id { AXUIElementPerformAction(x, kAXRaiseAction as CFString); break } }
+}
 func comeForward() {
     if !beside || ownApp <= 0 { return }
-    if isRealFront(ownApp) { raised = ownApp; away = false; return }
+    if isRealFront(ownApp) { raised = ownApp; away = false; lift(); return }
     if raised == ownApp { away = true }
     let idle = [CGEventType.keyDown, .leftMouseDown, .rightMouseDown, .scrollWheel].map { CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: $0) }.min() ?? 0
     if idle < (away ? 10 : raised == 0 ? 1 : 3) { return }
@@ -593,11 +627,11 @@ func comeForward() {
 // MARK: - Accessibility
 
 /// Chrome, Edge, Brave and the like show what is on a page only after the switch that VoiceOver uses, and about two seconds after it.
-/// It is on only while Deepdive works in that browser. A small process of its own (`--web`) turns it off again, because this one may
+/// It is on only while SwoopDive works in that browser. A small process of its own (`--web`) turns it off again, because this one may
 /// be ended at any moment; one that somebody else had turned on stays on.
 var chromium: [pid_t: Bool] = [:]
 var webAsked: [pid_t: Date] = [:]
-let WEB_USED = Notification.Name("com.akronlogic.deepdive.web")
+let WEB_USED = Notification.Name("com.akronlogic.swoopdive.web")
 let WEB_SWITCH = "AXEnhancedUserInterface" as CFString
 func isChromium(_ ra: NSRunningApplication) -> Bool {
     if let known = chromium[ra.processIdentifier] { return known }
@@ -628,7 +662,7 @@ var webSince: [pid_t: Date] = [:]
 /// How long until this browser shows its pages, in ms; 0 when it does, or is no such browser.
 func webSoon(_ ra: NSRunningApplication) -> Int { webSince[ra.processIdentifier].map { Swift.max(0, Int(2300 + $0.timeIntervalSinceNow * 1000)) } ?? 0 }
 func tellWeb(_ pid: pid_t) { DistributedNotificationCenter.default().postNotificationName(WEB_USED, object: String(pid), userInfo: nil, deliverImmediately: true) }
-/// `--web <pid>`: turns the switch off when Deepdive has not read this browser for a while.
+/// `--web <pid>`: turns the switch off when SwoopDive has not read this browser for a while.
 func runWebGuard(_ pid: pid_t) -> Never {
     let el = AXUIElementCreateApplication(pid)
     AXUIElementSetMessagingTimeout(el, 1.5)
@@ -692,10 +726,10 @@ func readNode(_ el: AXUIElement) -> AXNode {
         var p = CGPoint.zero, s = CGSize.zero
         AXValueGetValue(pv as! AXValue, .cgPoint, &p)
         AXValueGetValue(sv as! AXValue, .cgSize, &s)
-        frame = CGRect(origin: p, size: s)
+        frame = sane(CGRect(origin: p, size: s))
     }
     return AXNode(el: el, role: axString(vals[0]), subrole: axString(vals[1]), title: axString(vals[2]), desc: axString(vals[3]),
-                  value: String(axString(vals[4]).prefix(200)), ident: axString(vals[5]), help: axString(vals[6]),
+                  value: String(axString(vals[4]).prefix(600)), ident: axString(vals[5]), help: axString(vals[6]),
                   placeholder: axString(vals[7]), frame: frame, enabled: (vals[11] as? Bool) ?? true,
                   children: (vals[10] as? [AXUIElement]) ?? [])
 }
@@ -874,7 +908,7 @@ func signal(_ req: [String: Any]) -> [String: Any] {
     return out
 }
 
-// MARK: - Deepdive: whole-tree snapshots with element handles (phase 1)
+// MARK: - SwoopDive: whole-tree snapshots with element handles (phase 1)
 //
 // `ax_tree` reads one app's accessibility tree (every window, breadth-first, time
 // budget) and keeps the AXUIElement handles under a snapshot id, so the app can
@@ -903,6 +937,12 @@ func actionNames(_ el: AXUIElement) -> [String] {
 }
 
 /// One node of a snapshot as the app receives it; empty fields are left out to keep the lines short.
+/// Some apps report a place or a size without end (infinite, or no number at all). Such an element has no place; rounding it would end the helper.
+func sane(_ r: CGRect) -> CGRect? {
+    for v in [r.origin.x, r.origin.y, r.size.width, r.size.height] where !v.isFinite || abs(v) > 10_000_000 { return nil }
+    return r
+}
+
 func snapNodeDict(_ n: AXNode, index: Int, parent: Int, depth: Int, focused: Bool, actions: [String]) -> [String: Any] {
     var d: [String: Any] = ["i": index, "p": parent, "d": depth, "role": n.role]
     if let fr = n.frame {
@@ -910,9 +950,13 @@ func snapNodeDict(_ n: AXNode, index: Int, parent: Int, depth: Int, focused: Boo
         d["w"] = Int(fr.width.rounded()); d["h"] = Int(fr.height.rounded())
     }
     if !n.subrole.isEmpty { d["subrole"] = n.subrole }
-    if !n.title.isEmpty { d["title"] = String(n.title.prefix(120)) }
+    if !n.title.isEmpty { d["title"] = String(n.title.prefix(n.role == "AXHeading" ? 600 : 120)) }
     if !n.desc.isEmpty { d["desc"] = String(n.desc.prefix(120)) }
-    if !n.value.isEmpty { d["value"] = String(n.value.prefix(120)) }
+    if !n.value.isEmpty { d["value"] = String(n.value.prefix(n.role == "AXStaticText" ? 600 : 120)) } // what a page says is told whole: often it is the very instruction
+    // How far a slider goes: without it nobody knows where on it a value lies.
+    if n.role == "AXSlider" || n.role == "AXIncrementor" {
+        for (k, a) in [("min", kAXMinValueAttribute), ("max", kAXMaxValueAttribute)] { if let v = axAttr(n.el, a) as? NSNumber, v.doubleValue.isFinite { d[k] = v.doubleValue } }
+    }
     if !n.ident.isEmpty { d["ident"] = n.ident }
     if !n.placeholder.isEmpty { d["placeholder"] = n.placeholder }
     if !n.enabled { d["enabled"] = false }
@@ -952,9 +996,11 @@ func axTree(_ req: [String: Any]) throws -> [String: Any] {
     let includeMenus = (req["includeMenus"] as? Bool) ?? false
     let focusedWindowOnly = (req["focusedWindowOnly"] as? Bool) ?? false
     let deadline = Date().addingTimeInterval(budget / 1000)
-    let app = axApp(ra)
-    var focusedEl: AXUIElement? = nil
-    if let f = axAttr(app, kAXFocusedUIElementAttribute) { focusedEl = (f as! AXUIElement) }
+    let asked = Date(); let app = axApp(ra)
+    var focusedEl: AXUIElement? = nil, v: AnyObject? = nil
+    // An app without accessibility says "cannot complete" at once; one that hangs says it when the time is up.
+    if AXUIElementCopyAttributeValue(app, kAXFocusedUIElementAttribute as CFString, &v) == .cannotComplete, Date().timeIntervalSince(asked) > 1.2 { throw bad("app_hangs", "\(ra.localizedName ?? "The app") does not answer right now") }
+    if let f = v { focusedEl = (f as! AXUIElement) }
     var roots: [AXUIElement] = []
     if focusedWindowOnly, let w = axAttr(app, kAXFocusedWindowAttribute) { roots.append(w as! AXUIElement) }
     else if let wins = axAttr(app, kAXWindowsAttribute) as? [AXUIElement] { roots.append(contentsOf: wins) }
@@ -1003,6 +1049,8 @@ func axTree(_ req: [String: Any]) throws -> [String: Any] {
         if inPage[head], let f = n.frame, let v = view, f.width > 1, f.height > 1 { off = !f.intersects(v) }
         var d = snapNodeDict(n, index: head, parent: parent, depth: depth, focused: focused, actions: acts)
         if off { d["off"] = true }
+        // Where a page comes from, by the browser's own word: a saved password is typed only there. Never the rest of its address.
+        if n.role == "AXWebArea", let u = axAttr(el, "AXURL") as? URL, let host = u.host { d["url"] = "\(u.scheme ?? "")://\(host.contains(":") ? "[\(host)]" : host)\(u.port.map { ":\($0)" } ?? "")" }
         nodes.append(d)
         for c in n.children.prefix(2000) {
             if off { later.append((c, head, depth + 1, view)); continue }
@@ -1054,6 +1102,18 @@ func axNode(_ req: [String: Any]) throws -> [String: Any] {
     switch action {
     case "refresh":
         return out
+    case "show":
+        // Scrolled out of view: its app brings it there. Nothing is pressed.
+        var at: AXUIElement? = el, did = false
+        for _ in 0..<4 { // the words of a row, or the row they stand in
+            guard let e = at, axString(axAttr(e, kAXRoleAttribute)) != "AXWindow" else { break }
+            var names: CFArray? = nil; AXUIElementCopyActionNames(e, &names)
+            if ((names as? [String]) ?? []).contains("AXScrollToVisible"), AXUIElementPerformAction(e, "AXScrollToVisible" as CFString) == .success { did = true; break }
+            at = axAttr(e, kAXParentAttribute).map { $0 as! AXUIElement }
+        }
+        if !did { throw bad("no_action", "the element cannot be scrolled to") }
+        sleepMs(60)
+        out["node"] = snapNodeDict(readNode(el), index: idx, parent: -1, depth: 0, focused: false, actions: acts); return out
     case "text":
         // The whole text of one element (its last 20,000 characters), to check a result against the screen. Never a password field.
         if n.role == "AXSecureTextField" || n.subrole == "AXSecureTextField" { throw bad("secure", "a password field is never read") }
@@ -1091,12 +1151,12 @@ func axNode(_ req: [String: Any]) throws -> [String: Any] {
     }
 }
 
-// MARK: - Deepdive: user-priority interrupt
+// MARK: - SwoopDive: user-priority interrupt
 //
 // `activity` answers "has the user touched the mouse or keyboard since the helper last posted an
 // event?" without an event tap: the HID source's idle times (seconds since the last event of a
 // kind) are compared with the moment of our own last post, and the pointer's real position is
-// compared with where we last put it. Any real user input pauses Deepdive at once.
+// compared with where we last put it. Any real user input pauses SwoopDive at once.
 func idleMs(_ t: CGEventType) -> Int {
     Int(CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: t) * 1000)
 }
@@ -1148,6 +1208,7 @@ final class WatchState {
     var originX = 0.0, originY = 0.0   // 1.5.0: a cropped capture's top-left in screen points
     var fps = 0.0
     var error = ""
+    var given: [(id: Int, bgra: [UInt8], w: Int, h: Int)] = [] // the last two pictures handed out, in color (`react_start`)
     var looks: [(id: Int, luma: [UInt8], w: Int, h: Int)] = [] // what the last pictures handed out looked like, small and grey (`patch`)
 }
 let watch = WatchState()
@@ -1187,8 +1248,10 @@ final class WatchOutput: NSObject, SCStreamOutput, SCStreamDelegate {
         guard let base = CVPixelBufferGetBaseAddress(pb) else { return }
         let w = CVPixelBufferGetWidth(pb), h = CVPixelBufferGetHeight(pb), stride = CVPixelBufferGetBytesPerRow(pb)
         let p = base.assumingMemoryBound(to: UInt8.self)
+        if reflex.on { reflex.see(p, w, h, stride, shown: ((CMSampleBufferGetSampleAttachmentsArray(sb, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]])?.first?[.displayTime] as? UInt64) ?? mach_absolute_time()) }
         let g = lumaGrid(p, w, h, stride)
         watch.lock.lock(); defer { watch.lock.unlock() }
+        if diary.on { diary.see(p, w, h, stride, before: watch.width == w && watch.height == h ? watch.bgra : []) }
         var changed = 0
         if watch.grid.count == g.count { for i in 0..<g.count where abs(Int(watch.grid[i]) - Int(g[i])) > 10 { changed += 1 } } else { changed = g.count }
         watch.grid = g
@@ -1212,6 +1275,354 @@ final class WatchOutput: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 }
 
+// MARK: - The diary
+//
+// Between two looks of the AI the screen goes on: a light goes on and off, a number shows for a second, a message comes and is gone.
+// The eyes see every picture of the stream. Each small cell of the screen remembers when it changed last, so when something changes it is
+// known how long that which stood there had stood, and a small picture of it is kept. `diary` tells what came and went since the last
+// screen that was told, oldest first. All of it is in memory only, and for a moment only.
+final class Diary {
+    struct Event { let x0: Int, y0: Int, x1: Int, y1: Int; let began: Date, ended: Date; let color: (Int, Int, Int); var crop: [UInt8]; let w: Int, h: Int, told: Bool }
+    var on = false, cells: [UInt8] = [], last: [Date] = [], gw = 0, gh = 0, cell = 0, events: [Event] = [], since = Date(), home = CGRect.zero // home: the window it is about
+    static let short = 0.12 // what stands for less than that is a movement, nothing that came and went
+
+    func clear(_ t: Date = Date()) { events = []; since = t; last = [Date](repeating: t, count: last.count) }
+    /// What most of a box looks like.
+    static func ground(_ p: UnsafePointer<UInt8>, _ stride: Int, _ x0: Int, _ y0: Int, _ x1: Int, _ y1: Int) -> (Int, Int, Int) {
+        var many: [Int: (n: Int, r: Int, g: Int, b: Int)] = [:]; let sx = Swift.max(1, (x1 - x0) / 24), sy = Swift.max(1, (y1 - y0) / 16)
+        var y = y0; while y <= y1 { var x = x0; while x <= x1 { let i = y * stride + x * 4, r = Int(p[i + 2]), g = Int(p[i + 1]), b = Int(p[i]); let k = (r >> 5) << 6 | (g >> 5) << 3 | b >> 5; let m = many[k] ?? (0, 0, 0, 0); many[k] = (m.n + 1, m.r + r, m.g + g, m.b + b); x += sx }; y += sy }
+        guard let t = many.max(by: { $0.value.n < $1.value.n })?.value else { return (0, 0, 0) }; return (t.r / t.n, t.g / t.n, t.b / t.n)
+    }
+    /// One picture of the stream; `before` is the one it replaces. Called with the lock of the pictures held.
+    func see(_ p: UnsafePointer<UInt8>, _ w: Int, _ h: Int, _ stride: Int, before: [UInt8]) {
+        let c = Swift.max(8, w / 120), nw = w / c, nh = h / c; if nw < 4 || nh < 4 { return }
+        var now = [UInt8](repeating: 0, count: nw * nh * 3); let q = Swift.max(1, c / 4), t = Date()
+        now.withUnsafeMutableBufferPointer { m in
+            for gy in 0..<nh { for gx in 0..<nw {
+                var r = 0, g = 0, b = 0, n = 0, y = gy * c + q / 2
+                while y < (gy + 1) * c { var i = y * stride + (gx * c + q / 2) * 4; let e = y * stride + (gx + 1) * c * 4; while i < e { b += Int(p[i]); g += Int(p[i + 1]); r += Int(p[i + 2]); n += 1; i += q * 4 }; y += q }
+                let k = (gy * nw + gx) * 3; m[k] = UInt8(r / n); m[k + 1] = UInt8(g / n); m[k + 2] = UInt8(b / n)
+            } }
+        }
+        let same = gw == nw && gh == nh && cells.count == now.count && before.count == w * h * 4; let old = cells; cells = now; gw = nw; gh = nh; cell = c
+        guard same else { last = [Date](repeating: t, count: nw * nh); clear(t); return }
+        var mark = [Bool](repeating: false, count: nw * nh), some = 0
+        for k in 0..<(nw * nh) { var d = 0; for j in (k * 3)..<(k * 3 + 3) { let a = Int(old[j]), b = Int(now[j]); d += a > b ? a - b : b - a }; if d > 24 { mark[k] = true; some += 1 } }
+        if some == 0 { return }
+        var there = 0, room = 0; if home.width > 0 { let gx0 = Swift.max(0, Int(home.minX) / c), gx1 = Swift.min(nw, Int(home.maxX) / c), gy0 = Swift.max(0, Int(home.minY) / c), gy1 = Swift.min(nh, Int(home.maxY) / c); if gx1 > gx0, gy1 > gy0 { for gy in gy0..<gy1 { for gx in gx0..<gx1 { room += 1; if mark[gy * nw + gx] { there += 1 } } } } }
+        if some * 3 > nw * nh || (room > 0 && there * 5 > room * 2) { clear(t); return } // another page: what was before belongs to that one
+        var todo: [Int] = [], found = 0
+        for k in 0..<(nw * nh) where mark[k] {
+            var x0 = nw, x1 = 0, y0 = nh, y1 = 0, mine: [Int] = []; mark[k] = false; todo.append(k)
+            while let i = todo.popLast() {
+                mine.append(i); let x = i % nw, y = i / nw; x0 = Swift.min(x0, x); x1 = Swift.max(x1, x); y0 = Swift.min(y0, y); y1 = Swift.max(y1, y)
+                for dy in -1...1 { for dx in -2...2 { let a = x + dx, b = y + dy; if a >= 0, b >= 0, a < nw, b < nh, mark[b * nw + a] { mark[b * nw + a] = false; todo.append(b * nw + a) } } }
+            }
+            let stood = mine.map { last[$0] }.sorted()[mine.count / 2]; for i in mine { last[i] = t }; found += 1
+            if found <= 60, t.timeIntervalSince(stood) >= Diary.short { before.withUnsafeBufferPointer { b in note(p, stride, b.baseAddress!, w, h, Swift.max(0, x0 * c - 2), Swift.max(0, y0 * c - 2), Swift.min(w - 1, (x1 + 1) * c + 1), Swift.min(h - 1, (y1 + 1) * c + 1), stood, t) } }
+        }
+    }
+    private func note(_ p: UnsafePointer<UInt8>, _ stride: Int, _ old: UnsafePointer<UInt8>, _ w: Int, _ h: Int, _ a0: Int, _ b0: Int, _ a1: Int, _ b1: Int, _ began: Date, _ t: Date) {
+        let told = began < since; if told, t.timeIntervalSince(began) > 5 { return } // it stood on the screen that was told: only of use where one light follows the other
+        // Exactly where it changed. The caret that blinks in a field is thinner than any sign.
+        var x0 = a1, x1 = a0, y0 = b1, y1 = b0; let s = (a1 - a0) * (b1 - b0) > 60000 ? 3 : 1
+        var y = b0; while y <= b1 { var x = a0; while x <= a1 { let i = y * stride + x * 4, j = (y * w + x) * 4; if abs(Int(p[i]) - Int(old[j])) + abs(Int(p[i + 1]) - Int(old[j + 1])) + abs(Int(p[i + 2]) - Int(old[j + 2])) > 60 { x0 = Swift.min(x0, x); x1 = Swift.max(x1, x); y0 = Swift.min(y0, y); y1 = Swift.max(y1, y) }; x += s }; y += s }
+        if x1 - x0 < 5 || y1 - y0 < 5 { return }
+        var crop: [UInt8] = [], cw = 0, ch = 0
+        if x1 - x0 <= 520, y1 - y0 <= 240 { // small enough for a word: what it said can be read when it is asked for
+            let l = Swift.max(0, x0 - 8), m = Swift.max(0, y0 - 8); cw = Swift.min(w - 1, x1 + 8) - l + 1; ch = Swift.min(h - 1, y1 + 8) - m + 1; crop = [UInt8](repeating: 0, count: cw * ch * 4)
+            crop.withUnsafeMutableBytes { d in for r in 0..<ch { memcpy(d.baseAddress! + r * cw * 4, old + ((m + r) * w + l) * 4, cw * 4) } }
+        }
+        events.append(Event(x0: x0, y0: y0, x1: x1, y1: y1, began: began, ended: t, color: Diary.ground(old, w * 4, x0, y0, x1, y1), crop: crop, w: cw, h: ch, told: told))
+        if events.count > 200 { events.removeFirst(events.count - 200) }; var size = 0; for i in events.indices.reversed() { size += events[i].crop.count; if size > 24_000_000 { events[i].crop = [] } }
+    }
+    /// The words of something that stood there, or nothing when it is only a color.
+    static func words(_ g: Event) -> String {
+        if g.crop.isEmpty { return "" }; var ink = 0, n = 0, i = 0
+        while i < g.crop.count { if abs(Int(g.crop[i + 2]) - g.color.0) + abs(Int(g.crop[i + 1]) - g.color.1) + abs(Int(g.crop[i]) - g.color.2) > 150 { ink += 1 }; n += 1; i += 8 }
+        if ink * 100 < n || ink * 2 > n { return "" }
+        let k = g.h < 60 ? 2 : 1, w = Swift.max(240, g.w * k + 60), h = Swift.max(100, g.h * k + 40)
+        guard let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue), let data = CGDataProvider(data: Data(g.crop) as CFData),
+              let img = CGImage(width: g.w, height: g.h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: g.w * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue), provider: data, decode: nil, shouldInterpolate: true, intent: .defaultIntent) else { return "" }
+        c.setFillColor(CGColor(red: Double(g.color.0) / 255, green: Double(g.color.1) / 255, blue: Double(g.color.2) / 255, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: w, height: h)); c.draw(img, in: CGRect(x: (w - g.w * k) / 2, y: (h - g.h * k) / 2, width: g.w * k, height: g.h * k))
+        guard let all = c.makeImage() else { return "" }; let ask = VNRecognizeTextRequest(); ask.recognitionLevel = .accurate; ask.usesLanguageCorrection = false; try? VNImageRequestHandler(cgImage: all, options: [:]).perform([ask])
+        return (ask.results ?? []).compactMap { $0.topCandidates(1).first }.filter { $0.confidence >= 0.3 }.map { $0.string }.joined(separator: " ")
+    }
+    /// `mark`: this screen is told now; what comes and goes from here on belongs to the next one. `ago`: so many ms ago its reading began.
+    func tell(_ req: [String: Any]) -> [String: Any] {
+        watch.lock.lock(); let was = events, w = watch.width, h = watch.height, pw = watch.pointsW, ph = watch.pointsH, ox = watch.originX, oy = watch.originY, now = watch.bgra, t = Date()
+        let kx = w > 0 ? pw / Double(w) : 1, ky = h > 0 ? ph / Double(h) : 1, area = (req["area"] as? [String: Any]).map { CGRect(x: num($0["x"]), y: num($0["y"]), width: num($0["w"]), height: num($0["h"])) }
+        if let a = area, kx > 0, ky > 0 { home = CGRect(x: (a.minX - ox) / kx, y: (a.minY - oy) / ky, width: a.width / kx, height: a.height / ky) }
+        if !on { on = true; clear(t) } else if (req["mark"] as? Bool) == true { events = []; since = t.addingTimeInterval(-Swift.max(0, Swift.min(3000, num(req["ago"]))) / 1000) }
+        watch.lock.unlock(); guard w > 0, h > 0, now.count == w * h * 4 else { return ["ok": true, "events": []] }
+        let masks = ((req["mask"] as? [[String: Any]]) ?? []).map { CGRect(x: num($0["x"]), y: num($0["y"]), width: num($0["w"]), height: num($0["h"])) }
+        let some = was.filter { q in let r = CGRect(x: ox + Double(q.x0) * kx, y: oy + Double(q.y0) * ky, width: Double(q.x1 - q.x0) * kx, height: Double(q.y1 - q.y0) * ky); return !masks.contains { $0.intersects(r) } && (area == nil || area!.contains(CGPoint(x: r.midX, y: r.midY))) }.suffix(80)
+        if some.isEmpty { return ["ok": true, "events": []] }; let list = Array(some); var said = [String](repeating: "", count: list.count); let lock = NSLock(), from = Swift.max(0, list.count - 48)
+        if readerReady { DispatchQueue.concurrentPerform(iterations: list.count - from) { n in let v = Diary.words(list[from + n]); lock.lock(); said[from + n] = v; lock.unlock() } }
+        let out: [[String: Any]] = list.enumerated().map { i, q in
+            let c = now.withUnsafeBufferPointer { Diary.ground($0.baseAddress!, w * 4, q.x0, q.y0, Swift.min(w - 1, q.x1), Swift.min(h - 1, q.y1)) }
+            var d: [String: Any] = ["x": Int(ox + Double(q.x0) * kx), "y": Int(oy + Double(q.y0) * ky), "w": Int(Double(q.x1 - q.x0) * kx), "h": Int(Double(q.y1 - q.y0) * ky), "ms": Int(q.ended.timeIntervalSince(q.began) * 1000), "ago": Int(t.timeIntervalSince(q.ended) * 1000), "color": [q.color.0, q.color.1, q.color.2], "now": [c.0, c.1, c.2]]
+            if q.told { d["told"] = true }
+            if !said[i].isEmpty { d["text"] = String(said[i].prefix(200)) }; return d
+        }
+        return ["ok": true, "events": out]
+    }
+}
+let diary = Diary()
+
+// MARK: - Reflexes
+//
+// `react_start`: SwoopDive acts by itself the moment something happens on the screen, without a question to the AI. The rule comes from
+// the AI and has passed the same checks as a click: `like` clicks each thing that looks like the one at a given point as soon as it
+// appears, `change` clicks a point or presses a key as soon as a place looks different (or has a given color). It ends after `times`,
+// after `ms`, when another app comes to the front, or with `react_stop` (the person's hand).
+final class Reflex {
+    struct Blob { var x0: Int, y0: Int, x1: Int, y1: Int, n: Int; var cx: Int { (x0 + x1) / 2 }; var cy: Int { (y0 + y1) / 2 } }
+    let lock = NSLock(), hand = DispatchQueue(label: "swoopdive.reflex", qos: .userInteractive)
+    private(set) var on = false
+    var busy = false, kind = "", until = Date(), left = 0, done = 0, why = "", pid: pid_t = 0, combo = "", color: (Int, Int, Int)? = nil, base: (Int, Int, Int)? = nil
+    var like: Blob? = nil, x0 = 0, y0 = 0, x1 = 0, y1 = 0, spot = (0, 0), then: CGPoint? = nil, spent: [(b: Blob, at: Date)] = [], lags: [Double] = [], spots: [[Int]] = [], began = Date(), never: NSRegularExpression? = nil, mine: ScreenWindow? = nil
+    var was: [Blob] = [], wasAt: UInt64 = 0, pace = (x: 0.0, y: 0.0), movers = false, lead = 28.0 // where the things were one picture ago, and how fast the chosen one goes (points per ms)
+    /// When the clicks on things that roll went out of which nothing has been seen yet; how fast the things usually go.
+    var checks: [UInt64] = [], paces: [Double] = [], opening = false, struck = 0, missed = 0, again = 0
+    static let tick: Double = { var t = mach_timebase_info_data_t(); mach_timebase_info(&t); return Double(t.numer) / Double(t.denom) / 1e6 }()
+    static let grain = 700 // about so many points are looked at across a picture
+
+    var page: AXUIElement? = nil // the page it began on
+    func end(_ reason: String) { lock.lock(); if on { on = false; why = reason; speed(false) }; lock.unlock() }
+    /// The page at a point of an app, or nothing where there is none.
+    static func pageAt(_ pid: pid_t, _ p: CGPoint) -> AXUIElement? {
+        let app = AXUIElementCreateApplication(pid); AXUIElementSetMessagingTimeout(app, 0.2); var hit: AXUIElement? = nil
+        guard AXUIElementCopyElementAtPosition(app, Float(p.x), Float(p.y), &hit) == .success else { return nil }
+        var page: AXUIElement? = nil // the outermost: a frame in it may change by itself
+        for _ in 0..<60 {
+            guard let e = hit else { break }; AXUIElementSetMessagingTimeout(e, 0.05); if axString(axAttr(e, kAXRoleAttribute)) == "AXWebArea" { page = e }
+            guard let up = axAttr(e, kAXParentAttribute), CFGetTypeID(up) == AXUIElementGetTypeID() else { break }; hit = (up as! AXUIElement)
+        }
+        return page
+    }
+    /// A browser that has gone on to another page no longer knows the old one. That it is busy and does not answer means nothing.
+    static func isGone(_ page: AXUIElement) -> Bool { var v: AnyObject? = nil; return AXUIElementCopyAttributeValue(page, kAXRoleAttribute as CFString, &v) == .invalidUIElement }
+    /// Twice as many pictures while a reflex waits.
+    func speed(_ fast: Bool) {
+        guard #available(macOS 12.3, *), let s = watchStream as? SCStream, let c = watchConfig as? SCStreamConfiguration else { return }
+        c.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(fast ? 60 : Swift.max(1, watch.fps))); s.updateConfiguration(c) { _ in }
+    }
+    static func off(_ a: (Int, Int, Int), _ b: (Int, Int, Int)) -> Int { abs(a.0 - b.0) + abs(a.1 - b.1) + abs(a.2 - b.2) }
+    static func mean(_ p: UnsafePointer<UInt8>, _ w: Int, _ h: Int, _ stride: Int, _ x: Int, _ y: Int, _ r: Int) -> (Int, Int, Int) {
+        var s = (0, 0, 0), n = 0
+        for yy in Swift.max(0, y - r)...Swift.max(0, Swift.min(h - 1, y + r)) { for xx in Swift.max(0, x - r)...Swift.max(0, Swift.min(w - 1, x + r)) { let i = yy * stride + xx * 4; s.0 += Int(p[i + 2]); s.1 += Int(p[i + 1]); s.2 += Int(p[i]); n += 1 } }
+        return (s.0 / Swift.max(1, n), s.1 / Swift.max(1, n), s.2 / Swift.max(1, n))
+    }
+    /// The things of one color between two corners, as boxes; `n`: how many looked-at points they have.
+    static func things(_ p: UnsafePointer<UInt8>, _ w: Int, _ h: Int, _ stride: Int, _ c: (Int, Int, Int), _ x0: Int, _ y0: Int, _ x1: Int, _ y1: Int, near: Int = 66) -> [Blob] {
+        let s = Swift.max(1, w / grain), gw = (x1 - x0) / s, gh = (y1 - y0) / s
+        if gw < 1 || gh < 1 { return [] }
+        var mask = [UInt8](repeating: 0, count: gw * gh)
+        mask.withUnsafeMutableBufferPointer { m in
+            for gy in 0..<gh { var i = (y0 + gy * s) * stride + x0 * 4; let row = gy * gw
+                for gx in 0..<gw { let d = abs(Int(p[i + 2]) - c.0) + abs(Int(p[i + 1]) - c.1) + abs(Int(p[i]) - c.2); if d <= near { m[row + gx] = 1 }; i += s * 4 } }
+        }
+        var out: [Blob] = [], todo: [Int] = []
+        for k in 0..<(gw * gh) where mask[k] == 1 {
+            var b = Blob(x0: k % gw, y0: k / gw, x1: k % gw, y1: k / gw, n: 0); mask[k] = 2; todo.append(k)
+            while let q = todo.popLast() {
+                let x = q % gw, y = q / gw; b.n += 1; b.x0 = Swift.min(b.x0, x); b.x1 = Swift.max(b.x1, x); b.y0 = Swift.min(b.y0, y); b.y1 = Swift.max(b.y1, y)
+                if x > 0, mask[q - 1] == 1 { mask[q - 1] = 2; todo.append(q - 1) }; if x + 1 < gw, mask[q + 1] == 1 { mask[q + 1] = 2; todo.append(q + 1) }
+                if y > 0, mask[q - gw] == 1 { mask[q - gw] = 2; todo.append(q - gw) }; if y + 1 < gh, mask[q + gw] == 1 { mask[q + gw] = 2; todo.append(q + gw) }
+            }
+            if b.n >= 4 { out.append(Blob(x0: x0 + b.x0 * s, y0: y0 + b.y0 * s, x1: x0 + b.x1 * s, y1: y0 + b.y1 * s, n: b.n)) }
+        }
+        return out
+    }
+    /// One picture of the stream, on its way in.
+    func see(_ p: UnsafePointer<UInt8>, _ w: Int, _ h: Int, _ stride: Int, shown: UInt64) {
+        guard lock.try() else { return }; defer { lock.unlock() }
+        if !on || busy { return }
+        if Date() > until { on = false; why = "time"; speed(false); return }
+        var at: CGPoint? = nil
+        let toScreen = { (x: Int, y: Int) in CGPoint(x: watch.originX + Double(x) * watch.pointsW / Double(w), y: watch.originY + Double(y) * watch.pointsH / Double(h)) }
+        if kind == "change" {
+            let c = Reflex.mean(p, w, h, stride, spot.0, spot.1, 4)
+            guard let b = base else { base = c; return }
+            if let want = color { if Reflex.off(c, want) > 130 || Reflex.off(b, want) <= 130 { base = c; return } } else if Reflex.off(c, b) <= 60 { return }
+            base = c; at = then ?? toScreen(spot.0, spot.1)
+        } else {
+            guard let c = color else { return }
+            let all = Reflex.things(p, w, h, stride, c, x0, y0, x1, y1), now = Date()
+            let clicked = spent
+            spent.removeAll { s in !all.contains { $0.cx >= s.b.x0 && $0.cx <= s.b.x1 && $0.cy >= s.b.y0 && $0.cy <= s.b.y1 } || now.timeIntervalSince(s.at) > 0.9 }
+            let s = Swift.max(1, w / Reflex.grain), pt = Double(w) / Swift.max(1, watch.pointsW)
+            let fits = { (b: Blob) -> Bool in
+                if let l = self.like { let bw = Double(b.x1 - b.x0 + s), bh = Double(b.y1 - b.y0 + s), lw = Double(l.x1 - l.x0 + s), lh = Double(l.y1 - l.y0 + s); return Double(b.n) > Double(l.n) * 0.3 && Double(b.n) < Double(l.n) * 3.2 && bw > lw * 0.45 && bw < lw * 2.2 && bh > lh * 0.45 && bh < lh * 2.2 }
+                let bw = Double(b.x1 - b.x0) / pt, bh = Double(b.y1 - b.y0) / pt; return bw >= 8 && bh >= 8 && bw < 400 && bh < 400
+            }
+            let mine = all.filter(fits), before = was, dt = shown > wasAt ? Double(shown - wasAt) * Reflex.tick : 0; was = mine; wasAt = shown
+            // Whoever hits a rolling ball sees it leave its way: it goes, or stands somewhere else. One that just rolls on was missed. That does not count,
+            // and it is clicked once more: as long as others showed that a hit is seen here.
+            if dt > 0 {
+                let usual = paces.isEmpty ? 0.6 : paces.sorted()[paces.count / 2], reach = Swift.max(10, usual * dt * 1.6 + 6) * pt
+                let gap = { (a: Blob, l: [Blob]) -> Double in l.map { hypot(Double($0.cx - a.cx), Double($0.cy - a.cy)) }.min() ?? .infinity }
+                for b in mine { let far = gap(b, before) / pt / dt; if far < 2.5 { paces.append(far); if paces.count > 25 { paces.removeFirst() } } }
+                var left = Swift.max(mine.filter { gap($0, before) > reach }.count, before.filter { gap($0, mine) > reach }.count)
+                checks.removeAll { k in
+                    let age = shown > k ? Double(shown - k) * Reflex.tick : 0
+                    if left > 0, age > 5, age < 220 { left -= 1; struck += 1; return true }
+                    if age >= 220 { if movers { missed += 1 }; return true }
+                    return false
+                }
+            }
+            if missed > again, struck > again { let n = Swift.min(missed, struck) - again; again += n; left += n; done -= n }
+            if left <= 0 { if checks.isEmpty || !movers { on = false; why = "done"; speed(false) }; return }
+            guard let b = mine.first(where: { b in !spent.contains { b.cx >= $0.b.x0 && b.cx <= $0.b.x1 && b.cy >= $0.b.y0 && b.cy <= $0.b.y1 } }) else { return }
+            // A thing that moves is clicked where it will be: its way since the last picture says how fast it goes.
+            pace = (0, 0); var known = false
+            if dt >= 4, dt <= 80, then == nil, let o = before.min(by: { hypot(Double($0.cx - b.cx), Double($0.cy - b.cy)) < hypot(Double($1.cx - b.cx), Double($1.cy - b.cy)) }) {
+                let dx = Double(b.cx - o.cx), dy = Double(b.cy - o.cy), far = hypot(dx, dy)
+                // What was just clicked and stands close by now has jumped, it does not roll; and nothing rolls faster than 2500 points in a second.
+                let hit = clicked.contains { o.cx >= $0.b.x0 && o.cx <= $0.b.x1 && o.cy >= $0.b.y0 && o.cy <= $0.b.y1 }
+                if !hit, far < Swift.max(40 * pt, Double(b.x1 - b.x0) * 2.5), far / pt / dt < 2.5, Swift.abs(o.n - b.n) * 3 < b.n { known = true; if far > Double(s) { pace = (dx / pt / dt, dy / pt / dt); movers = true } }
+            }
+            if movers || opening, !known, then == nil {
+                opening = false
+                // The things here move, or nobody knows yet whether they do: one picture more tells where this one is going. When none comes, it stands still.
+                let p = toScreen(b.cx, b.cy)
+                hand.asyncAfter(deadline: .now() + 0.055) { [self] in lock.lock(); let still = on && !busy && wasAt == shown; if still { spent.append((b, Date())) }; lock.unlock(); if still { go(p, shown) } }
+                return
+            }
+            spent.append((b, now)); at = combo.isEmpty ? then ?? toScreen(b.cx, b.cy) : toScreen(b.cx, b.cy)
+        }
+        guard let point = at else { return }
+        busy = true
+        hand.async { [self] in go(point, shown) }
+    }
+    func go(_ point: CGPoint, _ shown: UInt64) {
+        lock.lock(); busy = true; let v = pace; lock.unlock()
+        acting.lock(); let stop = act(point, shown, v); acting.unlock()
+        lock.lock(); busy = false; if on, !stop.isEmpty || (left <= 0 && (checks.isEmpty || !movers)) { on = false; why = stop.isEmpty ? "done" : stop; speed(false) }; let look = on && left <= 0; lock.unlock()
+        // The last one is looked after for a moment. No new picture means that nothing rolls any more.
+        if look { hand.asyncAfter(deadline: .now() + 0.28) { [self] in lock.lock(); if on, left <= 0 { on = false; why = "done"; speed(false) }; lock.unlock() } }
+    }
+    /// The click or the key; what stood in the way, or nothing.
+    func act(_ seen: CGPoint, _ shown: UInt64, _ v: (x: Double, y: Double)) -> String {
+        lock.lock(); let home = page; lock.unlock(); if let p = home, Reflex.isGone(p) { return "another page came up" }
+        let since = { () -> Double in let now = mach_absolute_time(); return now > shown ? Double(now - shown) * Reflex.tick : 0 }
+        let ahead = { () -> CGPoint in v.x == 0 && v.y == 0 ? seen : CGPoint(x: seen.x + v.x * (since() + self.lead), y: seen.y + v.y * (since() + self.lead)) } // lead: until the app has the click, and what it has drawn by then
+        let point = ahead()
+        if beside, combo.isEmpty {
+            // Beside the person: to the window that lies there, as long as it is still the one it began with.
+            guard let w = windowAt(point) else { return "there is no window at that point" }
+            if let m = mine, m.id == w.id || m.pid == w.pid { aimed = m.id == w.id ? m : w } else if mine != nil { return "another window lies over that place" } else { do { try aim(point) } catch { return (error as? HelperError)?.message ?? "there is no way to click there" } }
+            mine = aimed
+        } else if beside { let w = keyWindow(); targetPid = keyPid(w); wake(ownApp, w) }
+        else { aimed = nil; targetPid = nil; if pid > 0, let f = frontApp(), f.processIdentifier != pid { return "another app came to the front" } }
+        if combo.isEmpty, let n = never { let t = nameAt(point); if !t.isEmpty, n.firstMatch(in: t, range: NSRange(t.startIndex..., in: t)) != nil { return "there is \"\(t.prefix(60))\" at that place now" } }
+        lock.lock(); if !on { lock.unlock(); return "" }; done += 1; left -= 1; lock.unlock()
+        let lag = since() // 0: a picture can be handed over a moment before it is shown
+        if combo.isEmpty { quickClick(ahead()) } else { _ = try? pressCombo(combo, holdMs: 0) }
+        if combo.isEmpty, then == nil { lock.lock(); checks.append(mach_absolute_time()); lock.unlock() }
+        lock.lock(); lags.append(lag); spots.append([Int(point.x), Int(point.y), Int(Date().timeIntervalSince(began) * 1000)]); lock.unlock()
+        return ""
+    }
+    func start(_ req: [String: Any]) throws -> [String: Any] {
+        watch.lock.lock(); let w = watch.width, h = watch.height, pw = watch.pointsW, ph = watch.pointsH, ox = watch.originX, oy = watch.originY, now = watch.bgra; let asked = Int(num(req["frame"], -1)); let old = watch.given.last { $0.id == asked }; watch.lock.unlock()
+        guard w > 0, h > 0, pw > 0, now.count == w * h * 4 else { throw bad("no_frame", "no frame yet") }
+        lock.lock(); defer { lock.unlock() }
+        let px = { (v: Any?, o: Double, k: Double, most: Int) in Swift.max(0, Swift.min(most - 1, Int((num(v) - o) * k))) }, kx = Double(w) / pw, ky = Double(h) / ph
+        kind = text(req["to"]) == "change" ? "change" : "like"; combo = text(req["combo"]); pid = pid_t(Int(num(req["pid"], 0)))
+        spot = (px(req["x"], ox, kx, w), px(req["y"], oy, ky, h)); then = req["x2"] != nil && req["y2"] != nil ? CGPoint(x: num(req["x2"]), y: num(req["y2"])) : nil
+        let given = (req["color"] as? [Any]).flatMap { $0.count >= 3 ? (Int(num($0[0])), Int(num($0[1])), Int(num($0[2]))) : nil }
+        x0 = 0; y0 = 0; x1 = w; y1 = h
+        if let r = req["area"] as? [String: Any], num(r["w"]) >= 20, num(r["h"]) >= 20 { x0 = px(r["x"], ox, kx, w); y0 = px(r["y"], oy, ky, h); x1 = Swift.min(w, Int((num(r["x"]) + num(r["w"]) - ox) * kx)); y1 = Swift.min(h, Int((num(r["y"]) + num(r["h"]) - oy) * ky)) }
+        color = given; like = nil; base = nil
+        if kind == "like", given == nil || req["x"] != nil {
+            // How the thing looks: as in the picture the AI saw, or as it is now.
+            let from = old != nil && old!.w == w && old!.h == h ? old!.bgra : now
+            try from.withUnsafeBufferPointer { b in
+                let p = b.baseAddress!, c = given ?? Reflex.mean(p, w, h, w * 4, spot.0, spot.1, 2)
+                let all = Reflex.things(p, w, h, w * 4, c, x0, y0, x1, y1), s = Swift.max(1, w / Reflex.grain)
+                guard let b = all.first(where: { spot.0 >= $0.x0 - s && spot.0 <= $0.x1 + s && spot.1 >= $0.y0 - s && spot.1 <= $0.y1 + s }) else { throw bad("no_thing", "nothing of one color stands at that point") }
+                if (b.x1 - b.x0) * (b.y1 - b.y0) > (x1 - x0) * (y1 - y0) / 6 { throw bad("no_thing", "at that point is the background, not a thing of its own") }
+                color = c; like = b
+            }
+        }
+        do { never = text(req["never"]).isEmpty ? nil : try NSRegularExpression(pattern: text(req["never"]), options: [.caseInsensitive]) } catch { throw bad("bad_never", "the words to stay away from could not be read") }
+        left = Swift.max(1, Swift.min(500, Int(num(req["times"], 1)))); done = 0; why = ""; busy = false; spent = []; was = []; wasAt = 0; movers = false; lead = num(req["lead"], 28); lags = []; spots = []; mine = nil; checks = []; paces = []; opening = kind == "like"; struck = 0; missed = 0; again = 0; began = Date()
+        until = Date().addingTimeInterval(Swift.max(0.2, Swift.min(120, num(req["ms"], 10000) / 1000))); on = true; speed(true)
+        page = nil
+        if let q = req["page"] as? [String: Any], num(q["pid"]) > 0 { let who = pid_t(Int(num(q["pid"]))), mid = CGPoint(x: num(q["x"]), y: num(q["y"])); let mine = began; hand.async { [self] in let p = Reflex.pageAt(who, mid); lock.lock(); if began == mine { page = p }; lock.unlock() } } // `hand`: known before the first click
+        // A still screen sends no new picture: what stands there now counts as the first one. But where something moves, the kept picture can be old: the next one tells.
+        let kept = began, first = { [self] in now.withUnsafeBufferPointer { b in see(b.baseAddress!, w, h, w * 4, shown: mach_absolute_time()) } }
+        if kind == "change" { lock.unlock(); first(); lock.lock() }
+        else { hand.asyncAfter(deadline: .now() + 0.055) { [self] in lock.lock(); let none = on && wasAt == 0 && began == kept; if none { opening = false }; lock.unlock(); if none { first() } } }
+        return ["ok": true, "kind": kind, "color": [color?.0 ?? 0, color?.1 ?? 0, color?.2 ?? 0]]
+    }
+    var asked = Date.distantPast // when the page was asked last whether it is still there
+    func status() -> [String: Any] {
+        // Also while nothing is clicked: whoever waits for a light does not wait on when its page has gone.
+        lock.lock(); let known = on ? page : nil; lock.unlock()
+        if let p = known, Date().timeIntervalSince(asked) > 0.1 { asked = Date(); if Reflex.isGone(p) { lock.lock(); if on, page === p { on = false; why = "another page came up"; speed(false) }; lock.unlock() } }
+        lock.lock(); defer { lock.unlock() }
+        if on && Date() > until { on = false; why = "time"; speed(false) }
+        let l = lags.sorted(); let from = Swift.max(0, spots.count - 40)
+        return ["ok": true, "on": on, "done": done, "why": why, "page": page != nil, "missed": missed, "lagMs": l.isEmpty ? 0 : Int(l[l.count / 2].rounded()), "lagMax": Int((l.last ?? 0).rounded()), "spots": Array(spots[from...])]
+    }
+}
+let reflex = Reflex()
+let acting = NSLock() // one hand: a reflex and a command of the loop never act at the same time
+/// `shapes`: what stands on the picture as an area of one color, for a model that cannot see: a ball, a tile, a piece on a board.
+/// Each with its box in screen points, its color and how much of the box it fills. Nothing leaves this process but these numbers.
+var steeredPage: AXUIElement? = nil // the page on which something is being steered
+func shapesNow(_ all: Bool = false) throws -> [String: Any] {
+    watch.lock.lock(); let w = watch.width, h = watch.height, bytes = watch.bgra, pw = watch.pointsW, ph = watch.pointsH, ox = watch.originX, oy = watch.originY, id = watch.keptFrame; watch.lock.unlock()
+    guard w > 0, h > 0, pw > 0, bytes.count == w * h * 4 else { throw bad("no_frame", "no frame yet") }
+    let s = Swift.max(1, w / 1100), gw = w / s, gh = h / s, kx = pw / Double(w), ky = ph / Double(h)
+    var c = [Int32](repeating: 0, count: gw * gh), out: [(n: Int, line: [String: Any])] = []
+    bytes.withUnsafeBufferPointer { b in for y in 0..<gh { for x in 0..<gw { let i = (y * s * w + x * s) * 4; c[y * gw + x] = Int32(b[i + 2]) << 16 | Int32(b[i + 1]) << 8 | Int32(b[i]) } } }
+    c.withUnsafeMutableBufferPointer { m in
+        var todo: [Int] = []; todo.reserveCapacity(4096)
+        for k in 0..<(gw * gh) where m[k] >= 0 {
+            let seed = m[k], r = seed >> 16, g = (seed >> 8) & 255, bl = seed & 255
+            var x0 = k % gw, x1 = x0, y0 = k / gw, y1 = y0, n = 0; m[k] = -1; todo.append(k)
+            while let q = todo.popLast() {
+                let x = q % gw, y = q / gw; n += 1; if x < x0 { x0 = x }; if x > x1 { x1 = x }; if y < y0 { y0 = y }; if y > y1 { y1 = y }
+                for (o, fits) in [(q - 1, x > 0), (q + 1, x + 1 < gw), (q - gw, y > 0), (q + gw, y + 1 < gh)] where fits { let v = m[o]; if v >= 0 && abs((v >> 16) - r) + abs(((v >> 8) & 255) - g) + abs((v & 255) - bl) <= 48 { m[o] = -1; todo.append(o) } }
+            }
+            let bw = Double((x1 - x0 + 1) * s) * kx, bh = Double((y1 - y0 + 1) * s) * ky, fill = Double(n) / Double((x1 - x0 + 1) * (y1 - y0 + 1))
+            if n < 24 || bw < 9 || bh < 9 || fill < 0.4 || (!all && n > gw * gh / 5) { continue } // all: also the ground that things stand on
+            out.append((n, ["x": Int(ox + Double(x0 * s) * kx), "y": Int(oy + Double(y0 * s) * ky), "w": Int(bw), "h": Int(bh), "fill": (fill * 100).rounded() / 100, "color": [Int(r), Int(g), Int(bl)]]))
+        }
+    }
+    return ["ok": true, "frameId": id, "shapes": out.sorted { $0.n > $1.n }.prefix(700).map { $0.line }]
+}
+/// The name of the control at a point, quickly or not at all.
+func nameAt(_ p: CGPoint) -> String {
+    let sys = AXUIElementCreateSystemWide(); AXUIElementSetMessagingTimeout(sys, 0.04)
+    var e: AXUIElement? = nil
+    guard AXUIElementCopyElementAtPosition(sys, Float(p.x), Float(p.y), &e) == .success, let el = e else { return "" }
+    AXUIElementSetMessagingTimeout(el, 0.04)
+    return [kAXTitleAttribute, kAXDescriptionAttribute].compactMap { axAttr(el, $0) as? String }.filter { !$0.isEmpty }.joined(separator: " ")
+}
+/// A click as short as a page that draws 60 pictures a second still sees.
+func quickClick(_ p: CGPoint) {
+    postMouse(.mouseMoved, p, .left); sleepMs(3)
+    postMouse(.leftMouseDown, p, .left, clicks: 1); sleepMs(17)
+    postMouse(.leftMouseUp, p, .left, clicks: 1)
+}
+/// `turn` {dx, dy, ms}: the mouse moves without a place, as a 3D game wants it that holds the pointer.
+func turnMouse(_ req: [String: Any]) {
+    let dx = num(req["dx"]), dy = num(req["dy"]), ms = Swift.max(0, Swift.min(5000, num(req["ms"], 0)))
+    let n = Swift.max(1, Swift.min(400, Int(Swift.max(ms / 8, Swift.max(abs(dx), abs(dy)) / 30).rounded(.up)))), at = CGEvent(source: nil)?.location ?? .zero
+    var was = (0, 0)
+    for i in 1...n {
+        let to = (Int((dx * Double(i) / Double(n)).rounded()), Int((dy * Double(i) / Double(n)).rounded()))
+        if let e = CGEvent(mouseEventSource: src, mouseType: .mouseMoved, mouseCursorPosition: at, mouseButton: .left) {
+            e.flags = held; e.setIntegerValueField(.mouseEventDeltaX, value: Int64(to.0 - was.0)); e.setIntegerValueField(.mouseEventDeltaY, value: Int64(to.1 - was.1)); postEvent(e)
+        }
+        was = to; if i < n { sleepMs(8) }
+    }
+    if targetPid == nil { lastPostedPoint = CGEvent(source: nil)?.location ?? at }
+}
 /// The display to show: the one with the crop or the window in front in it, else the main one.
 @available(macOS 12.3, *)
 func displayNow(_ c: SCShareableContent, _ req: [String: Any]) -> SCDisplay? {
@@ -1223,7 +1634,7 @@ func displayNow(_ c: SCShareableContent, _ req: [String: Any]) -> SCDisplay? {
     guard let p = at else { return main }
     return c.displays.first { $0.frame.contains(p) } ?? main
 }
-/// Beside the person their windows move while Deepdive works: what lies over its own is taken out of the picture again and again.
+/// Beside the person their windows move while SwoopDive works: what lies over its own is taken out of the picture again and again.
 var coveredBy: Set<Int> = []
 var watchDisplay: CGDirectDisplayID = 0
 var watchBundle = ""
@@ -1248,6 +1659,7 @@ func followWindows() {
     following = true
     Thread.detachNewThread { while watchStream != nil { usleep(150000); recover() }; following = false }
 }
+var watchConfig: AnyObject? = nil
 var watchRetries = 0 // how often a second start was needed
 func watchStart(_ req: [String: Any]) throws -> [String: Any] {
     guard #available(macOS 12.3, *) else { throw bad("unsupported", "ScreenCaptureKit needs macOS 12.3") }
@@ -1269,7 +1681,7 @@ func watchStart(_ req: [String: Any]) throws -> [String: Any] {
         filter = SCContentFilter(display: display, including: [app], exceptingWindows: [])
     } else {
         // Never capture Akron's own overlay (the HUD) into the frame the model sees.
-        // `excludePid`: the same for Deepdive's own badge (`--badge`), a process without a bundle.
+        // `excludePid`: the same for SwoopDive's own badge (`--badge`), a process without a bundle.
         let excludePid = Int(num(req["excludePid"], 0))
         signPid = pid_t(excludePid)
         let over = covering(windowsNow()); coveredBy = over
@@ -1304,8 +1716,8 @@ func watchStart(_ req: [String: Any]) throws -> [String: Any] {
         let stream = SCStream(filter: filter, configuration: cfg, delegate: out)
         try stream.addStreamOutput(out, type: .screen, sampleHandlerQueue: DispatchQueue(label: "akron.watch"))
         // Cleared before the stream starts: a still screen sends one frame only, and it must not be thrown away.
-        watch.lock.lock()
-        watch.frames = 0; watch.changeFrame = 0; watch.keptFrame = 0; watch.width = 0; watch.height = 0; watch.grid = []; watch.changedCells = 0; watch.lastChangeAt = Date(); watch.bgra = []; watch.error = ""; watch.looks = []
+        watch.lock.lock(); watchRuns += 1
+        watch.frames = 0; watch.changeFrame = 0; watch.keptFrame = 0; watch.width = 0; watch.height = 0; watch.grid = []; watch.changedCells = 0; watch.lastChangeAt = Date(); watch.bgra = []; watch.error = ""; watch.looks = []; watch.given = []
         watch.pointsW = cw; watch.pointsH = ch; watch.originX = ox; watch.originY = oy; watch.fps = fps
         watch.lock.unlock()
         let answered = DispatchSemaphore(value: 0)
@@ -1320,7 +1732,7 @@ func watchStart(_ req: [String: Any]) throws -> [String: Any] {
         }
         if !started { stream.stopCapture { _ in }; watchRetries += 1; continue }
         if let e = startErr { throw bad("sck", "\(e)") }
-        watchStream = stream; watchOutput = out
+        watchStream = stream; watchOutput = out; watchConfig = cfg
         watchDisplay = display.displayID; watchBundle = excludeBundle
         if beside && pid <= 0 { followWindows() }
         loadReader()
@@ -1331,11 +1743,12 @@ func watchStart(_ req: [String: Any]) throws -> [String: Any] {
 func watchStop() -> [String: Any] {
     guard #available(macOS 12.3, *) else { return ["ok": true, "stopped": false] }
     guard let s = watchStream as? SCStream else { return ["ok": true, "stopped": false] }
+    if let a = awake { sleepAgain(a.pid, a.win); awake = nil } // this process ends with its stream; the next one knows nothing of that window
     let sem = DispatchSemaphore(value: 0)
     s.stopCapture { _ in sem.signal() }
     _ = sem.wait(timeout: .now() + 3)
-    watchStream = nil; watchOutput = nil
-    watch.lock.lock(); watch.bgra = []; watch.grid = []; watch.looks = []; watch.lock.unlock()
+    watchStream = nil; watchOutput = nil; reflex.end("the job ended"); reading.lock.lock(); reading.liveUntil = .distantPast; reading.lock.unlock()
+    watch.lock.lock(); watchRuns += 1; watch.bgra = []; watch.grid = []; watch.looks = []; watch.given = []; watch.lock.unlock()
     return ["ok": true, "stopped": true]
 }
 /// One pixel in grey. In small steps with types: older Swift compilers give up on it as one expression.
@@ -1368,23 +1781,38 @@ func watchPatch(_ req: [String: Any]) -> [String: Any] {
     } } }
     return n == 0 ? ["ok": true, "known": false] : ["ok": true, "known": true, "diff": Double(off) / Double(n), "frameId": watch.keptFrame]
 }
-/// `ocr`: the words in the newest picture, read by macOS on this Mac, for an app that tells nothing of its text. Reading
-/// takes a moment (the first time many seconds, while macOS loads what it needs), so it goes on beside the other
-/// commands: the answer is `pending` until the words are there, then once the words.
-final class Reading { let lock = NSLock(); var busy = false; var done: [String: Any]? = nil }
+/// `ocr`: the words in the newest picture, read by macOS on this Mac, for an app that tells nothing of its text. Reading goes on
+/// beside the other commands: the answer is `pending` until the words are there, then once the words. `fresh`: of the picture
+/// as it is now, not of an older one. `live` (ms): for that long the words are read along while the screen changes, so that
+/// they are there already when they are asked for the next time; it takes no more than half of the time.
+final class Reading { let lock = NSCondition(); var busy = false; var want = false; var req: [String: Any] = [:]; var done: [String: Any]? = nil; var liveUntil = Date.distantPast }
 let reading = Reading()
+let readQueue = DispatchQueue(label: "swoopdive.read", qos: .userInitiated)
 func watchText(_ req: [String: Any]) throws -> [String: Any] {
-    reading.lock.lock(); defer { reading.lock.unlock() }
-    if (req["fresh"] as? Bool) == true { reading.done = nil }
+    let l = reading.lock; l.lock(); defer { l.unlock() }
+    if let live = req["live"] { reading.liveUntil = Date().addingTimeInterval(Swift.min(30, Swift.max(0, num(live) / 1000))) }
+    if (req["fresh"] as? Bool) == true { reading.done = nil; reading.want = true; reading.req = req } else if reading.done == nil && !reading.want && !reading.busy { reading.want = true; reading.req = req }
+    if reading.want { if reading.busy { l.broadcast() } else { reading.busy = true; readQueue.async { readAlong() } } }
+    // Mostly the words are known already, or only a few have changed: a moment here saves the way there and back.
+    let until = Date().addingTimeInterval(0.012); while reading.done == nil && l.wait(until: until) {}
     if let d = reading.done { reading.done = nil; return d }
-    if reading.busy { return ["ok": true, "pending": true] }
-    reading.busy = true
-    DispatchQueue.global(qos: .userInitiated).async {
-        let r: [String: Any]
-        do { r = try readWords(req) } catch { r = ["ok": true, "lines": [[String: Any]](), "error": "\(error)"] }
-        reading.lock.lock(); reading.busy = false; reading.done = r; reading.lock.unlock()
-    }
     return ["ok": true, "pending": true]
+}
+/// What was asked for first; then, for a while, what has changed on the screen.
+func readAlong() {
+    let l = reading.lock; var rest = 0.0, seen = (run: -1, id: -1, quick: false)
+    while true {
+        l.lock()
+        if !reading.want && Date() < reading.liveUntil { _ = l.wait(until: Date().addingTimeInterval(Swift.max(0.015, rest))) }
+        let asked = reading.want, req = reading.req; reading.want = false
+        if !asked && Date() >= reading.liveUntil { reading.busy = false; l.unlock(); return }
+        l.unlock()
+        if !asked { watch.lock.lock(); let id = watch.keptFrame, run = watchRuns; watch.lock.unlock(); if id == 0 || (seen.id == id && seen.run == run && (!seen.quick || !readerReady)) { rest = 0; continue } }
+        let t = Date(); var r: [String: Any] = [:]
+        autoreleasepool { do { r = try readWords(asked ? req : [:]) } catch { r = ["ok": true, "lines": [[String: Any]](), "error": "\(error)"] } }
+        rest = Swift.min(0.25, Date().timeIntervalSince(t)); seen = (Int(num(r["run"], -1)), Int(num(r["frameId"], -1)), r["quick"] as? Bool ?? false)
+        if asked { l.lock(); if !reading.want { reading.done = r }; l.broadcast(); l.unlock() }
+    }
 }
 /// Where `find` stands in `line`: any case, accents do not count, and never inside a longer word.
 func wordsRange(_ line: String, _ find: String) -> Range<String.Index>? {
@@ -1396,25 +1824,45 @@ func wordsRange(_ line: String, _ find: String) -> Range<String.Index>? {
     }
     return nil
 }
-/// macOS prepares its word reader for a computer at the first use, and that can take half a minute: once, ahead, in the background.
+/// macOS prepares its accurate word reader at the first use after an installation, and that takes about a minute; for some scripts it
+/// prepares another one, again half a minute, and meanwhile every reading of that process waits. So a process of its own prepares them
+/// all (`--reader`); until it says so the quick reader reads: it needs no preparation, and may take a letter for another.
 var readerLoaded = false
+var readerReady = false // the accurate one, for Latin letters
+var readerAll = false   // and for every other script
+func readSample(_ words: String, all: Bool) {
+    let w = 640, h = 416
+    guard let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
+    c.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: w, height: h))
+    c.textPosition = CGPoint(x: 40, y: 200); CTLineDraw(CTLineCreateWithAttributedString(NSAttributedString(string: words, attributes: [.font: NSFont.systemFont(ofSize: 28), .foregroundColor: NSColor.black])), c)
+    guard let img = c.makeImage() else { return }
+    let ask = VNRecognizeTextRequest(); ask.recognitionLevel = .accurate; ask.usesLanguageCorrection = false
+    if all, #available(macOS 13.0, *) { ask.automaticallyDetectsLanguage = true }
+    try? VNImageRequestHandler(cgImage: img, options: [:]).perform([ask])
+}
+let readerScripts = ["SwoopDive reads this 1969", "你好世界 设置", "こんにちは世界", "안녕하세요 세계", "Привет мир", "مرحبا بالعالم", "नमस्ते दुनिया", "สวัสดีชาวโลก"]
+func runReader() -> Never {
+    setvbuf(stdout, nil, _IOLBF, 0); alarm(600)
+    readSample(readerScripts[0], all: false); print("latin")
+    for w in readerScripts { autoreleasepool { readSample(w, all: true) } }; print("all"); exit(0)
+}
 func loadReader() {
     if readerLoaded { return }
     readerLoaded = true
-    DispatchQueue.global(qos: .utility).async {
-        let w = 640, h = 416
-        guard let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
-        c.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1)); c.fill(CGRect(x: 0, y: 0, width: w, height: h))
-        let words = NSAttributedString(string: "Deepdive reads this 1969", attributes: [.font: NSFont.systemFont(ofSize: 28), .foregroundColor: NSColor.black])
-        c.textPosition = CGPoint(x: 40, y: 200); CTLineDraw(CTLineCreateWithAttributedString(words), c)
-        guard let img = c.makeImage() else { return }
-        let ask = VNRecognizeTextRequest(); ask.recognitionLevel = .accurate; ask.usesLanguageCorrection = false
-        if #available(macOS 13.0, *) { ask.automaticallyDetectsLanguage = true }
-        try? VNImageRequestHandler(cgImage: img, options: [:]).perform([ask])
+    DispatchQueue.global(qos: .userInitiated).async {
+        let p = Process(), out = Pipe(); p.executableURL = Bundle.main.executableURL ?? URL(fileURLWithPath: CommandLine.arguments[0]); p.arguments = ["--reader"]; p.standardOutput = out; p.standardInput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
+        do { try p.run() } catch { readSample(readerScripts[0], all: false); readerReady = true; return }
+        var text = ""
+        while true {
+            let d = out.fileHandleForReading.availableData; if d.isEmpty { break }; text += String(decoding: d, as: UTF8.self)
+            if !readerReady, text.contains("latin") { readSample(readerScripts[0], all: false); readerReady = true }
+            if text.contains("all") { readerAll = true; break }
+        }
+        if !readerReady { readSample(readerScripts[0], all: false); readerReady = true } // the other process could not: then here
     }
 }
 /// `menus`: the titles in the menu bar of the app and, when one is open, its items (and those of an open submenu), each with its place.
-/// The menus of the app Deepdive works in are opened for Deepdive alone, whether that app is in front or not: each entry has the place
+/// The menus of the app SwoopDive works in are opened for SwoopDive alone, whether that app is in front or not: each entry has the place
 /// where it would be, the overlay shows them there with the pointer on the chosen one, and the choice is made through accessibility.
 /// Never open the app's own menu from outside: its loop can outlive the menu, and then the app takes no click any more until it is quit.
 struct MenuPlace { let el: AXUIElement; let title: String; let enabled: Bool; let box: CGRect; let bar: Bool; let more: Bool; let mark: Bool }
@@ -1483,35 +1931,125 @@ func menuItems(_ req: [String: Any]) throws -> [String: Any] {
     } }
     return ["ok": true, "items": items, "app": appInfo(ra)]
 }
+/// What was read last, and the picture it was read from: the next time only what looks different has to be read again. In memory only.
+struct ReadLine { let word: VNRecognizedText; let box: CGRect; let part: CGRect } // both in pixels of the whole picture; `part`: the piece it was read in
+struct PageRead { let run: Int; let id: Int; let bgra: [UInt8]; let w: Int; let h: Int; var lines: [ReadLine]; var sought: String }
+var lastRead: PageRead? = nil
+var watchRuns = 0
+/// The places (pixels) where two pictures of the same size differ, close ones together; nil when it is so much that all is read again.
+func changedPlaces(_ a: [UInt8], _ b: [UInt8], _ w: Int, _ h: Int) -> [CGRect]? {
+    let tw = 64, th = 16, cols = (w + tw - 1) / tw
+    var places: [CGRect] = []
+    a.withUnsafeBytes { pa in b.withUnsafeBytes { pb in
+        var y = 0
+        while y < h {
+            let end = Swift.min(h, y + th); var dirty = [Bool](repeating: false, count: cols), some = false
+            for row in y..<end {
+                let at = row * w * 4
+                if memcmp(pa.baseAddress! + at, pb.baseAddress! + at, w * 4) == 0 { continue }
+                for c in 0..<cols where !dirty[c] {
+                    let x = c * tw, n = (Swift.min(w, x + tw) - x) * 4
+                    if memcmp(pa.baseAddress! + at + x * 4, pb.baseAddress! + at + x * 4, n) != 0 { dirty[c] = true; some = true }
+                }
+            }
+            if some {
+                var c = 0
+                while c < cols {
+                    if !dirty[c] { c += 1; continue }
+                    var e = c; while e + 1 < cols && (dirty[e + 1] || (e + 2 < cols && dirty[e + 2])) { e += 1 }
+                    places.append(CGRect(x: c * tw, y: y, width: Swift.min(w, (e + 1) * tw) - c * tw, height: end - y)); c = e + 1
+                }
+            }
+            y = end
+        }
+    } }
+    return joined(places, w, h)
+}
+/// Places that touch or nearly touch become one; at most five are left.
+func joined(_ all: [CGRect], _ w: Int, _ h: Int) -> [CGRect]? {
+    var out: [CGRect] = []
+    for r in all {
+        var one = r; var again = true
+        while again { again = false; for (i, o) in out.enumerated() where o.insetBy(dx: -96, dy: -18).intersects(one) { one = one.union(o); out.remove(at: i); again = true; break } }
+        out.append(one)
+    }
+    while out.count > 5 {
+        var best = (i: 0, j: 1, more: CGFloat.infinity)
+        for i in 0..<out.count { for j in (i + 1)..<Swift.max(i + 1, out.count) { let u = out[i].union(out[j]); let more = u.width * u.height - out[i].width * out[i].height - out[j].width * out[j].height; if more < best.more { best = (i, j, more) } } }
+        let u = out[best.i].union(out[best.j]); out.remove(at: best.j); out.remove(at: best.i); out.append(u)
+    }
+    let area = out.reduce(CGFloat(0)) { $0 + $1.width * $1.height }
+    return area > CGFloat(w * h) * 0.45 ? nil : out
+}
+func readPart(_ img: CGImage, _ part: CGRect, find: String, quick: Bool = false) throws -> [ReadLine] {
+    guard let piece = part.width >= CGFloat(img.width) && part.height >= CGFloat(img.height) ? img : img.cropping(to: part) else { return [] }
+    let ask = VNRecognizeTextRequest()
+    ask.recognitionLevel = quick ? .fast : .accurate; ask.usesLanguageCorrection = false
+    if !quick, readerAll, #available(macOS 13.0, *) { ask.automaticallyDetectsLanguage = true }
+    if !find.isEmpty { ask.customWords = [find] }
+    try VNImageRequestHandler(cgImage: piece, options: [:]).perform([ask])
+    return (ask.results ?? []).prefix(400).compactMap { o in
+        guard let t = o.topCandidates(1).first, t.confidence >= 0.3 else { return nil }
+        let b = o.boundingBox
+        return ReadLine(word: t, box: CGRect(x: part.minX + b.minX * part.width, y: part.minY + (1 - b.maxY) * part.height, width: b.width * part.width, height: b.height * part.height), part: part)
+    }
+}
 func readWords(_ req: [String: Any]) throws -> [String: Any] {
     watch.lock.lock()
-    let w = watch.width, h = watch.height, bytes = watch.bgra, pw = watch.pointsW, ph = watch.pointsH, ox = watch.originX, oy = watch.originY, id = watch.keptFrame
+    let w = watch.width, h = watch.height, bytes = watch.bgra, pw = watch.pointsW, ph = watch.pointsH, ox = watch.originX, oy = watch.originY, id = watch.keptFrame, run = watchRuns
     watch.lock.unlock()
     guard w > 0, h > 0, bytes.count == w * h * 4, let data = CGDataProvider(data: Data(bytes) as CFData),
           let img = CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
                             bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue), provider: data, decode: nil, shouldInterpolate: false, intent: .defaultIntent) else { throw bad("no_frame", "no frame yet") }
-    let ask = VNRecognizeTextRequest()
-    ask.recognitionLevel = .accurate; ask.usesLanguageCorrection = false
-    if #available(macOS 13.0, *) { ask.automaticallyDetectsLanguage = true }
     // Password fields stay out of it, as they stay out of the pictures.
     let masks = ((req["mask"] as? [[String: Any]]) ?? []).map { CGRect(x: num($0["x"]), y: num($0["y"]), width: num($0["w"]), height: num($0["h"])) }
     // `find`: where exactly these words stand inside a line, as words of their own.
     let find = text(req["find"]).trimmingCharacters(in: .whitespacesAndNewlines)
-    if !find.isEmpty { ask.customWords = [find] }
-    try VNImageRequestHandler(cgImage: img, options: [:]).perform([ask])
-    let lines: [[String: Any]] = (ask.results ?? []).prefix(400).compactMap { o in
-        guard let t = o.topCandidates(1).first, t.confidence >= 0.3 else { return nil }
-        let b = o.boundingBox
-        let r = CGRect(x: ox + b.minX * pw, y: oy + (1 - b.maxY) * ph, width: b.width * pw, height: b.height * ph)
+    let all = CGRect(x: 0, y: 0, width: w, height: h), quick = !readerReady || (req["quick"] as? Bool) == true; if quick { loadReader() }
+    var lines: [ReadLine]? = nil, parts = -1, sought = ""
+    if !quick, (req["whole"] as? Bool) != true, let old = lastRead, old.run == run, old.w == w, old.h == h, let changed = changedPlaces(old.bgra, bytes, w, h) {
+        // A line that is touched is read again as a whole, with a little air around it.
+        var places = changed.map { $0.insetBy(dx: -24, dy: -10) }
+        for _ in 0..<3 { places = places.map { p in old.lines.reduce(p) { $1.box.intersects(p) ? $0.union($1.box.insetBy(dx: -8, dy: -6)) : $0 } } }
+        places = places.map { p in var q = p; if q.height < 64 { q = q.insetBy(dx: 0, dy: (q.height - 64) / 2) }; if q.width < 200 { q = q.insetBy(dx: (q.width - 200) / 2, dy: 0) }; return q.intersection(all).integral }
+        if let last = joined(places, w, h) {
+            var now = old.lines.filter { l in !last.contains { $0.intersects(l.box) } }
+            for p in last { now += try readPart(img, p.intersection(all), find: "") }
+            lines = now.sorted { abs($0.box.midY - $1.box.midY) > 8 ? $0.box.midY < $1.box.midY : $0.box.minX < $1.box.minX }; parts = last.count; sought = last.isEmpty ? old.sought : ""
+        }
+    }
+    // A name that the first look did not give is looked for once more with that name in mind.
+    if let l = lines, !find.isEmpty, sought != find, !l.contains(where: { wordsRange($0.word.string, find) != nil }) { lines = nil }
+    let got = try lines ?? readPart(img, all, find: find, quick: quick); if lines == nil { sought = find }
+    if !quick { lastRead = PageRead(run: run, id: id, bgra: bytes, w: w, h: h, lines: got, sought: sought) }
+    let kx = pw / Double(w), ky = ph / Double(h)
+    let told: [[String: Any]] = got.prefix(400).compactMap { l in
+        let r = CGRect(x: ox + l.box.minX * kx, y: oy + l.box.minY * ky, width: l.box.width * kx, height: l.box.height * ky), t = l.word
         if masks.contains(where: { $0.intersects(r) }) { return nil }
         var line: [String: Any] = ["text": t.string, "x": Int(r.minX), "y": Int(r.minY), "w": Int(r.width), "h": Int(r.height)]
         if !find.isEmpty, let at = wordsRange(t.string, find), let box = try? t.boundingBox(for: at)?.boundingBox {
-            line["mx"] = Int(ox + box.minX * pw); line["my"] = Int(oy + (1 - box.maxY) * ph); line["mw"] = Swift.max(1, Int(box.width * pw)); line["mh"] = Swift.max(1, Int(box.height * ph))
+            line["mx"] = Int(ox + (l.part.minX + box.minX * l.part.width) * kx); line["my"] = Int(oy + (l.part.minY + (1 - box.maxY) * l.part.height) * ky)
+            line["mw"] = Swift.max(1, Int(box.width * l.part.width * kx)); line["mh"] = Swift.max(1, Int(box.height * l.part.height * ky))
             line["whole"] = t.string.filter { $0.isLetter || $0.isNumber }.count == find.filter { $0.isLetter || $0.isNumber }.count
         }
+        if let c = inkOf(bytes, w, h, l.box) { line["ink"] = c }
         return line
     }
-    return ["ok": true, "lines": lines, "frameId": id]
+    return ["ok": true, "lines": told, "frameId": id, "run": run, "parts": parts, "quick": quick]
+}
+/// The color a line is painted in, when it is a color: the ground is what most of the line's box looks like, the ink what differs from it
+/// most. Black, white and gray words, and those that nobody could call colored, say nothing.
+func inkOf(_ px: [UInt8], _ w: Int, _ h: Int, _ box: CGRect) -> [Int]? {
+    let r = box.integral.intersection(CGRect(x: 0, y: 0, width: w, height: h)); guard r.width >= 6, r.height >= 6 else { return nil }
+    let x0 = Int(r.minX), y0 = Int(r.minY), bw = Int(r.width), bh = Int(r.height), sx = Swift.max(1, bw / 90), sy = Swift.max(1, bh / 24)
+    var dots: [(Int, Int, Int)] = []; dots.reserveCapacity(2400); var many: [Int: Int] = [:]
+    for y in stride(from: y0, to: y0 + bh, by: sy) { for x in stride(from: x0, to: x0 + bw, by: sx) {
+        let k = (y * w + x) * 4, c = (Int(px[k + 2]), Int(px[k + 1]), Int(px[k])); dots.append(c); many[(c.0 >> 4) << 8 | (c.1 >> 4) << 4 | c.2 >> 4, default: 0] += 1
+    } }
+    guard let top = many.max(by: { $0.value < $1.value })?.key else { return nil }; let g = ((top >> 8) * 16 + 8, (top >> 4 & 15) * 16 + 8, (top & 15) * 16 + 8)
+    let far = dots.map { abs($0.0 - g.0) + abs($0.1 - g.1) + abs($0.2 - g.2) }; guard let most = far.max(), most > 90 else { return nil }
+    var a = 0, b = 0, c = 0, n = 0; for (i, d) in far.enumerated() where d * 5 >= most * 4 { a += dots[i].0; b += dots[i].1; c += dots[i].2; n += 1 }
+    guard n > 0 else { return nil }; let ink = [a / n, b / n, c / n]; return ink.max()! - ink.min()! >= 60 ? ink : nil
 }
 func watchStatus() -> [String: Any] {
     watch.lock.lock(); defer { watch.lock.unlock() }
@@ -1525,8 +2063,24 @@ func watchStatus() -> [String: Any] {
 // MARK: - Hit test (the live mode's grounding)
 // `hit` {x, y[, pid]}: the accessibility element under a screen point, read once, held as a one-element
 // snapshot so `ax_node` can press it by its own action. The live planner names pixels of a frame; this
-// snaps the pixel to the control under it when there is one (the one place Deepdive can be more exact
+// snaps the pixel to the control under it when there is one (the one place SwoopDive can be more exact
 // than a pixel click).
+/// An app asked about its own Open or Save window answers with the outer frame: another process draws what is inside. The system
+/// knows the button; where another window covers it on the person's screen, the way down through the children does.
+func insideFrame(_ el: AXUIElement, _ p: CGPoint, _ pid: pid_t) -> AXUIElement {
+    let frames: Set<String> = ["AXWindow", "AXSheet", "AXSplitGroup"]
+    guard frames.contains(axString(axAttr(el, kAXRoleAttribute))) else { return el }
+    let all = AXUIElementCreateSystemWide(); AXUIElementSetMessagingTimeout(all, 0.5)
+    var hit: AXUIElement? = nil, owner: pid_t = 0
+    if AXUIElementCopyElementAtPosition(all, Float(p.x), Float(p.y), &hit) == .success, let e = hit, AXUIElementGetPid(e, &owner) == .success, owner == pid, !frames.contains(axString(axAttr(e, kAXRoleAttribute))) { return e }
+    var at = el; let from = Date()
+    for _ in 0..<16 where -from.timeIntervalSinceNow < 0.25 {
+        let under = ((axAttr(at, kAXChildrenAttribute) as? [AXUIElement]) ?? []).prefix(80).filter { readNode($0).frame?.contains(p) == true }
+        guard let next = under.last else { break }
+        at = next
+    }
+    return at
+}
 func axHit(_ req: [String: Any]) throws -> [String: Any] {
     try requireTrust()
     let x = Float(num(req["x"])), y = Float(num(req["y"]))
@@ -1535,12 +2089,13 @@ func axHit(_ req: [String: Any]) throws -> [String: Any] {
     AXUIElementSetMessagingTimeout(root, 1.0)
     var hitEl: AXUIElement? = nil
     let err = AXUIElementCopyElementAtPosition(root, x, y, &hitEl)
-    guard err == .success, let el = hitEl else {
+    guard err == .success, let found = hitEl else {
         // Nothing under the point: still say which app is in front, so the caller's grant and gate have a name.
         var miss: [String: Any] = ["ok": true, "hit": false, "code": "\(err.rawValue)"]
         if let fa = frontApp() { miss["app"] = appInfo(fa); miss["pid"] = Int(fa.processIdentifier) }
         return miss
     }
+    let el = pid > 0 ? insideFrame(found, point(req), pid_t(pid)) : found
     let n = readNode(el)
     var owner: pid_t = 0
     AXUIElementGetPid(el, &owner)
@@ -1591,7 +2146,7 @@ func watchFrame(_ req: [String: Any]) throws -> [String: Any] {
     guard w > 0, h > 0, bytes.count == w * h * 4 else { throw bad("no_frame", "no frame yet") }
     if watch.looks.last?.id != frameId {
         let grey = smallGrey(bytes, w, h)
-        watch.lock.lock(); watch.looks.append((id: frameId, luma: grey, w: w / 2, h: h / 2)); if watch.looks.count > 6 { watch.looks.removeFirst() }; watch.lock.unlock()
+        watch.lock.lock(); watch.looks.append((id: frameId, luma: grey, w: w / 2, h: h / 2)); if watch.looks.count > 6 { watch.looks.removeFirst() }; watch.given.append((id: frameId, bgra: bytes, w: w, h: h)); if watch.given.count > 2 { watch.given.removeFirst() }; watch.lock.unlock()
     }
     guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: w, pixelsHigh: h, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: w * 4, bitsPerPixel: 32),
           let dst = rep.bitmapData else { throw bad("encode", "could not make a bitmap") }
@@ -1649,7 +2204,7 @@ func watchFrame(_ req: [String: Any]) throws -> [String: Any] {
 // listen-only session event tap and report it at once on stdout, one JSON line per event:
 //   {"evt":"input","kind":"key|mouse|click|scroll","t":<ms>}      the user touched the keyboard or mouse
 //   {"evt":"stop","why":"esc2","t":<ms>}                           Escape twice within a second
-// Events posted by the helper itself carry AKRON_MARK and are ignored, so Deepdive's own clicks and
+// Events posted by the helper itself carry AKRON_MARK and are ignored, so SwoopDive's own clicks and
 // keystrokes never read as a takeover. The process exits when stdin closes or the tap is lost.
 // The tap callback is a C function pointer, so its state lives in globals.
 var monLastEsc = Date(timeIntervalSince1970: 0)
@@ -1706,11 +2261,11 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
     let cmd = text(req["cmd"])
     // Background mode: a request that names a pid has its events delivered to that process only.
     if let n = req["pid"] as? NSNumber, n.intValue > 0 { targetPid = pid_t(n.intValue) } else { targetPid = nil }
-    // `beside`: the app Deepdive worked in, for a helper that has just taken over from another; 0 is the one in front.
+    // `beside`: the app SwoopDive worked in, for a helper that has just taken over from another; 0 is the one in front.
     aimed = nil
     if let b = req["beside"] as? NSNumber { if !beside { beside = true; ownApp = pid_t(b.intValue) } } else if beside, cmd != "ping" { if let a = awake { sleepAgain(a.pid, a.win); awake = nil }; beside = false; ownApp = 0; raised = 0; away = false }
     if beside, ownApp <= 0 || NSRunningApplication(processIdentifier: ownApp)?.isTerminated ?? true { ownApp = realFront()?.processIdentifier ?? 0 }
-    var onBar = false // a click at a point of the menu bar, while that is the one of Deepdive's app
+    var onBar = false // a click at a point of the menu bar, while that is the one of SwoopDive's app
     if beside, targetPid == nil, ["click", "down", "up", "drag", "scroll", "move", "type", "key"].contains(cmd) {
         comeForward()
         let was = isRealFront(ownApp) ? ownApp : realFront()?.processIdentifier ?? 0
@@ -1721,7 +2276,7 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
         guardFront(was)
     }
     switch cmd {
-    case "person": // the app the person has in front, whatever Deepdive works in
+    case "person": // the app the person has in front, whatever SwoopDive works in
         return ["ok": true, "front": appInfo(realFront())]
     case "activity":
         return activity(req)
@@ -1735,6 +2290,8 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
         return ["ok": true, "name": url.deletingPathExtension().lastPathComponent, "bundleId": Bundle(url: url)?.bundleIdentifier ?? ""]
     case "caret":
         return caretPlace()
+    case "list_at":
+        return ["ok": true, "open": listAt(CGRect(x: num(req["x"]), y: num(req["y"]), width: num(req["w"]), height: num(req["h"])), pid: pid_t(num(req["pid"])))]
     case "front":
         return ["ok": true, "front": appInfo(frontApp()), "secureInput": IsSecureEventInputEnabled()]
     case "activate":
@@ -1774,16 +2331,32 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
             let cfg = NSWorkspace.OpenConfiguration(); cfg.activates = false
             let sem = DispatchSemaphore(value: 0); var ra: NSRunningApplication? = nil
             NSWorkspace.shared.openApplication(at: url, configuration: cfg) { a, _ in ra = a; sem.signal() }
-            _ = sem.wait(timeout: .now() + 8)
+            _ = sem.wait(timeout: .now() + 4)
+            if ra == nil { turnRunLoop(); ra = NSWorkspace.shared.runningApplications.first { $0.bundleURL?.standardizedFileURL == url.standardizedFileURL } }
             if let a = ra { ownApp = a.processIdentifier; recover(); comeForward() }
             return ["ok": true, "opened": appInfo(ra)]
         }
         glide(req)
+        held = holdKeys(text(req["hold"])); defer { held = [] }
         let menus = openMenuWindows(), onMenu = menus.contains { $0.box.contains(point(req)) }
         clickAt(point(req), button: mouseButton(text(req["button"])), clicks: Int(num(req["clicks"], 1)))
         // A menu blinks and fades after a choice, and until it is gone it swallows the next click. A submenu opening is the end of the wait too.
         if onMenu { for _ in 0..<35 { let now = openMenuWindows(); if now.isEmpty || now.count > menus.count { break }; sleepMs(16) } }
         return ["ok": true]
+    case "shapes":
+        if let q = req["page"] as? [String: Any] { steeredPage = num(q["pid"]) > 0 ? Reflex.pageAt(pid_t(Int(num(q["pid"]))), CGPoint(x: num(q["x"]), y: num(q["y"]))) : nil }
+        var seen = try shapesNow((req["all"] as? Bool) == true)
+        if req["page"] != nil { seen["page"] = steeredPage != nil } // false: the browser did not say; it can be asked again
+        if (req["stays"] as? Bool) == true, let p = steeredPage, Reflex.isGone(p) { seen["gone"] = true }
+        return seen
+    case "react_start":
+        try requireTrust()
+        return try reflex.start(req)
+    case "turn":
+        try requireTrust()
+        // A game that holds the pointer reads the mouse itself: with its window in front the movement goes the same way as a person's.
+        if beside, !isRealFront(ownApp) { let w = keyWindow(); targetPid = keyPid(w); wake(ownApp, w) } else { targetPid = nil }
+        turnMouse(req); return ["ok": true]
     case "down", "up":
         let b = mouseButton(text(req["button"]))
         let t = mouseTypes(b)
@@ -1793,12 +2366,23 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
         let b = mouseButton(text(req["button"]))
         let t = mouseTypes(b)
         let p1 = point(req), p2 = point(req, "x2", "y2")
+        // `through`: the points of a line that is drawn, in order; without them it is one straight pull.
+        let through = ((req["through"] as? [[Any]]) ?? []).prefix(80).filter { $0.count >= 2 }.map { CGPoint(x: num($0[0]).rounded(), y: num($0[1]).rounded()) }
         glide(req)
+        held = holdKeys(text(req["hold"])); defer { held = [] }
         postMouse(.mouseMoved, p1, .left)
         postMouse(t.down, p1, b, clicks: 1)
         sleepMs(25)
-        let steps = 12
-        for i in 1...steps {
+        if !through.isEmpty {
+            let way = [p1] + through + [p2]
+            let long = zip(way, way.dropFirst()).map { hypot($1.x - $0.x, $1.y - $0.y) }.reduce(0, +), step = max(10, long / 400)
+            for (a, b2) in zip(way, way.dropFirst()) {
+                let n = max(1, Int((hypot(b2.x - a.x, b2.y - a.y) / step).rounded(.up)))
+                for i in 1...n { let k = CGFloat(i) / CGFloat(n); postMouse(t.drag, CGPoint(x: (a.x + (b2.x - a.x) * k).rounded(), y: (a.y + (b2.y - a.y) * k).rounded()), b, clicks: 1); sleepMs(8) }
+            }
+        }
+        let steps = through.isEmpty ? 12 : 0
+        for i in stride(from: 1, through: steps, by: 1) {
             let k = 1 - pow(1 - Double(i) / Double(steps), 3) // ease-out like a hand
             postMouse(t.drag, CGPoint(x: (p1.x + (p2.x - p1.x) * k).rounded(), y: (p1.y + (p2.y - p1.y) * k).rounded()), b, clicks: 1)
             sleepMs(12)
@@ -1820,7 +2404,7 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
     case "type":
         fieldOpens(targetPid ?? NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0, text(req["text"]))
         if (req["chunks"] as? Bool) == true { return typeChunks(text(req["text"])) }
-        return typeText(text(req["text"]), keyDelay: min(200, Swift.max(0, num(req["keyDelayMs"], 30))))
+        return typeText(text(req["text"]), keyDelay: min(200, Swift.max(0, num(req["keyDelayMs"], 30))), hold: min(200, Swift.max(0, num(req["holdMs"], 12))))
     case "key":
         let tab = beside && targetPid == ownApp && !isRealFront(ownApp) && text(req["combo"]).lowercased().range(of: "^(cmd|command|meta)\\+[tn]$", options: .regularExpression) != nil && NSRunningApplication(processIdentifier: ownApp).map(isChromium) == true
         let title = tab ? frontTitle(ownApp) : ""
@@ -1873,6 +2457,8 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
         return watchStop()
     case "watch_status":
         return watchStatus()
+    case "diary":
+        return diary.tell(req)
     case "patch":
         return watchPatch(req)
     case "ocr":
@@ -1891,19 +2477,19 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
 }
 
 // MARK: - Badge (`--badge`)
-// While Deepdive has the mouse and keyboard: a small sign at the very top of the screen, and a pointer of its own that
+// While SwoopDive has the mouse and keyboard: a small sign at the very top of the screen, and a pointer of its own that
 // makes waves where it clicks. Its own process: it needs a run loop of its own, and it is gone with its parent. Clicks
 // go through both, they never take the focus, and they have no accessibility element, so nothing can hit them.
 // stdin, one JSON object per line: {"text": "what it is doing"}, {"click": [x, y]} (screen points), {"cursor": false}.
 
-let DEEPDIVE_TEAL = NSColor(srgbRed: 0.10, green: 0.80, blue: 0.72, alpha: 1)   // #1ACCB8
-let DEEPDIVE_DEEP = NSColor(srgbRed: 0.03, green: 0.18, blue: 0.42, alpha: 1)   // #082E6B
+let SWOOPDIVE_TEAL = NSColor(srgbRed: 0.10, green: 0.80, blue: 0.72, alpha: 1)   // #1ACCB8
+let SWOOPDIVE_DEEP = NSColor(srgbRed: 0.03, green: 0.18, blue: 0.42, alpha: 1)   // #082E6B
 
 final class BadgeMark: NSView {
     // A waterline and an arrow diving under it, on deep water.
     override func draw(_ dirty: NSRect) {
         let r = bounds.insetBy(dx: 1, dy: 1)
-        NSGradient(starting: DEEPDIVE_TEAL, ending: DEEPDIVE_DEEP)?.draw(in: NSBezierPath(ovalIn: r), angle: -90)
+        NSGradient(starting: SWOOPDIVE_TEAL, ending: SWOOPDIVE_DEEP)?.draw(in: NSBezierPath(ovalIn: r), angle: -90)
         func at(_ x: CGFloat, _ y: CGFloat) -> NSPoint { NSPoint(x: r.minX + r.width * x, y: r.minY + r.height * y) }
         NSColor.white.setStroke()
         let water = NSBezierPath()
@@ -1927,7 +2513,7 @@ func overlayPanel(_ frame: NSRect, level: NSWindow.Level) -> NSPanel {
     return win
 }
 
-/// Hides the system's arrow while Deepdive's own is shown. macOS lets only the app in front do that unless the process
+/// Hides the system's arrow while SwoopDive's own is shown. macOS lets only the app in front do that unless the process
 /// asks for it; where that is not possible both are seen. The system's arrow is back at once when this process ends.
 final class SystemArrow {
     var hidden = false
@@ -1945,10 +2531,10 @@ final class SystemArrow {
     }
 }
 
-/// Deepdive's pointer: an arrow of deep water with a wave through it, about as big as the system's.
+/// SwoopDive's pointer: an arrow of deep water with a wave through it, about as big as the system's.
 /// `click` glides it to the point and sends a small wave out from its tip. The window covers the screen and stands still:
 /// the pointer moves inside it (moving the window instead was ignored by macOS after the first time).
-/// The menu that is open for Deepdive, drawn at the place of its entries. The chosen one lights up, then it goes.
+/// The menu that is open for SwoopDive, drawn at the place of its entries. The chosen one lights up, then it goes.
 final class DiveMenu {
     let win: NSPanel, root = NSView()
     var rows: [(box: CGRect, view: NSView)] = [], closing = 0
@@ -1965,7 +2551,7 @@ final class DiveMenu {
             let all = column.map(place).reduce(CGRect.null) { $0.union($1) }.insetBy(dx: -2, dy: -5)
             let back = NSView(frame: NSRect(x: all.minX, y: high - all.maxY, width: all.width, height: all.height)); back.wantsLayer = true
             back.layer?.cornerRadius = 9; back.layer?.backgroundColor = NSColor(srgbRed: 0.05, green: 0.09, blue: 0.15, alpha: 0.95).cgColor
-            back.layer?.borderWidth = 1; back.layer?.borderColor = DEEPDIVE_TEAL.withAlphaComponent(0.55).cgColor
+            back.layer?.borderWidth = 1; back.layer?.borderColor = SWOOPDIVE_TEAL.withAlphaComponent(0.55).cgColor
             for i in column {
                 let b = place(i), on = i["enabled"] as? Bool != false
                 let row = NSView(frame: NSRect(x: b.minX - all.minX + 3, y: all.maxY - b.maxY, width: b.width - 6, height: b.height)); row.wantsLayer = true; row.layer?.cornerRadius = 5
@@ -1981,7 +2567,7 @@ final class DiveMenu {
     /// The pointer clicked there.
     func chose(_ p: CGPoint) {
         guard let hit = rows.last(where: { $0.box.contains(p) }) else { return }
-        hit.view.layer?.backgroundColor = DEEPDIVE_DEEP.cgColor; leave(0.28)
+        hit.view.layer?.backgroundColor = SWOOPDIVE_DEEP.cgColor; leave(0.28)
     }
     func leave(_ after: Double) { closing += 1; let mine = closing; DispatchQueue.main.asyncAfter(deadline: .now() + after) { [weak self] in if let s = self, s.closing == mine { s.show([]) } } }
 }
@@ -2008,7 +2594,7 @@ final class DivePointer {
         edge.fillColor = NSColor.white.cgColor; edge.strokeColor = NSColor.white.cgColor; edge.lineWidth = 3; edge.lineJoin = .round
         edge.shadowColor = NSColor.black.cgColor; edge.shadowOpacity = 0.45; edge.shadowRadius = 2; edge.shadowOffset = CGSize(width: 0, height: -1.5)
         let water = CAGradientLayer(); water.frame = all
-        water.colors = [DEEPDIVE_TEAL.cgColor, DEEPDIVE_DEEP.cgColor]
+        water.colors = [SWOOPDIVE_TEAL.cgColor, SWOOPDIVE_DEEP.cgColor]
         water.startPoint = CGPoint(x: 0.5, y: c / side); water.endPoint = CGPoint(x: 0.5, y: (c - 21) / side)
         let cut = CAShapeLayer(); cut.frame = all; cut.path = shape; cut.strokeColor = NSColor.black.cgColor; cut.lineWidth = 0.4; cut.lineJoin = .round
         water.mask = cut
@@ -2033,7 +2619,7 @@ final class DivePointer {
         p.closeSubpath()
         return p
     }
-    /// Where the mouse is now, from the start of a job on: the pointer is there also while Deepdive only types.
+    /// Where the mouse is now, from the start of a job on: the pointer is there also while SwoopDive only types.
     func rest() {
         if shown { return }
         guard let main = NSScreen.screens.first else { return }
@@ -2071,11 +2657,11 @@ final class DivePointer {
     }
     /// Typing: a small wave from where the pointer stands.
     func pulse() { if shown && !calm { ripple(arrow.position, after: 0) } }
-    /// The user has the mouse: their arrow is back, and Deepdive's stays, pale, where it was.
+    /// The user has the mouse: their arrow is back, and SwoopDive's stays, pale, where it was.
     func dim() { if shown { CATransaction.begin(); CATransaction.setDisableActions(true); arrow.opacity = 0.4; CATransaction.commit(); system.hide(false); shown = false } }
     func ripple(_ to: CGPoint, after glide: Double) {
         let ring = CAShapeLayer(); ring.bounds = CGRect(x: 0, y: 0, width: side, height: side); ring.position = to; ring.contentsScale = 2
-        ring.path = waveRing(12); ring.fillColor = nil; ring.strokeColor = DEEPDIVE_TEAL.cgColor; ring.lineWidth = 1.8; ring.opacity = 0
+        ring.path = waveRing(12); ring.fillColor = nil; ring.strokeColor = SWOOPDIVE_TEAL.cgColor; ring.lineWidth = 1.8; ring.opacity = 0
         CATransaction.begin(); CATransaction.setDisableActions(true)
         win.contentView?.layer?.insertSublayer(ring, below: arrow)
         let grow = CABasicAnimation(keyPath: "transform.scale"); grow.fromValue = calm ? 1 : 0.3; grow.toValue = calm ? 1 : 1.15
@@ -2099,12 +2685,12 @@ func runBadge() -> Never {
     back.wantsLayer = true
     back.layer?.cornerRadius = h / 2
     back.layer?.backgroundColor = NSColor(srgbRed: 0.03, green: 0.07, blue: 0.14, alpha: 0.92).cgColor
-    back.layer?.borderWidth = 1; back.layer?.borderColor = DEEPDIVE_TEAL.withAlphaComponent(0.55).cgColor
+    back.layer?.borderWidth = 1; back.layer?.borderColor = SWOOPDIVE_TEAL.withAlphaComponent(0.55).cgColor
     back.addSubview(BadgeMark(frame: NSRect(x: 4, y: 4, width: 22, height: 22)))
     let words = NSTextField(labelWithString: "")
     back.addSubview(words)
     win.contentView = back
-    func show(_ note: String, title: String = "Deepdive is using this Mac") {
+    func show(_ note: String, title: String = "SwoopDive is using this Mac") {
         let t = NSMutableAttributedString(string: title, attributes: [.font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: NSColor.white])
         if !note.isEmpty { t.append(NSAttributedString(string: "   " + note, attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor(white: 1, alpha: 0.70)])) }
         words.attributedStringValue = t
@@ -2125,7 +2711,7 @@ func runBadge() -> Never {
         while let l = readLine() {
             guard let d = l.data(using: .utf8), let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] else { continue }
             DispatchQueue.main.async {
-                if let t = o["text"] as? String { show(String(t.prefix(60)), title: String(((o["title"] as? String) ?? "Deepdive is using this Mac").prefix(40))) }
+                if let t = o["text"] as? String { show(String(t.prefix(60)), title: String(((o["title"] as? String) ?? "SwoopDive is using this Mac").prefix(40))) }
                 if let c = o["click"] as? [Any], c.count == 2 { pointer.go(num(c[0]), num(c[1]), wave: true); menu.chose(CGPoint(x: num(c[0]), y: num(c[1]))); send(["evt": "click", "x": num(c[0]), "y": num(c[1])]) } // said back, so that a test can count them
                 if let c = o["move"] as? [Any], c.count == 2 { pointer.go(num(c[0]), num(c[1]), wave: false, over: Swift.min(1, num(o["ms"], 0) / 1000)) }
                 if let m = o["menu"] as? [[String: Any]] { if m.isEmpty { if !menu.rows.isEmpty { menu.leave(0.28) } } else { menu.show(m); pointer.win.orderFrontRegardless() } }
@@ -2152,6 +2738,7 @@ func runBadge() -> Never {
 if CommandLine.arguments.contains("--version") { print(HELPER_VERSION); exit(0) }
 if CommandLine.arguments.contains("--monitor") { runMonitor() }
 if CommandLine.arguments.contains("--badge") { runBadge() }
+if CommandLine.arguments.contains("--reader") { runReader() }
 if let i = CommandLine.arguments.firstIndex(of: "--web") { if i + 1 < CommandLine.arguments.count, let pid = pid_t(CommandLine.arguments[i + 1]) { runWebGuard(pid) }; exit(2) }
 setvbuf(stdout, nil, _IOLBF, 0)
 while let line = readLine(strippingNewline: true) {
@@ -2163,7 +2750,9 @@ while let line = readLine(strippingNewline: true) {
     }
     var res: [String: Any]
     do {
-        res = try autoreleasepool { try handle(req) }
+        let own = text(req["cmd"]).hasPrefix("react_st") && text(req["cmd"]) != "react_start"
+        if !own { acting.lock() }; defer { if !own { acting.unlock() } }
+        res = try autoreleasepool { own ? (text(req["cmd"]) == "react_stop" ? { reflex.end("stopped"); return reflex.status() }() : reflex.status()) : try handle(req) }
     } catch let e as HelperError {
         res = ["ok": false, "code": e.code, "error": e.message]
     } catch {

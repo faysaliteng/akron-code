@@ -21,7 +21,7 @@ We measured these on a Mac with Apple M4 on 5 December 2026. A working Akron win
 
 | | Minimum | Recommended |
 |---|---|---|
-| Memory | 8 GB | 16 GB or more, for teams, the IDE and Deepdive |
+| Memory | 8 GB | 16 GB or more, for teams, the IDE and SwoopDive |
 | Free disk | 6 GB to install, then keep 2 GB free | 10 GB or more |
 | Processor | 64-bit, 4 cores | 8 cores or more |
 | macOS | macOS 12 or later on Apple silicon (M1 or later) | the latest macOS |
@@ -289,9 +289,9 @@ Cost tip: a connector's tool definitions are part of every step that uses it, an
 
 ## 18. Computer use
 
-Akron uses your computer through Deepdive, on macOS and Windows: it sees the whole screen and works in any app with its own pointer and the keyboard. Turn on the Deepdive button at the message box and the chat works that way only, or just ask: the agent starts Deepdive when a job needs the screen. A small sign at the top of the screen shows it is working; Esc twice or Stop ends it.
+Akron uses your computer through SwoopDive, on macOS and Windows: it sees the whole screen and works in any app with its own pointer and the keyboard. Turn on the small SwoopDive button (a wave and an arrow) at the message box and the chat works that way only, or just ask: the agent starts SwoopDive when a job needs the screen. A small sign at the top of the screen shows it is working; Esc twice or Stop ends it.
 
-The times below were measured with the older tools, before 1.8.60.
+The times in the table were measured with the older tools, before 1.8.60.
 
 | Prompt | What Akron did | Time | Tokens |
 |---|---|---|---|
@@ -299,13 +299,15 @@ The times below were measured with the older tools, before 1.8.60.
 
 Since 1.8.60 many clicks go into one step, so the same job needs far fewer steps. It still costs more than an API or a command for the same job. Use it for apps that have no other way in.
 
-### Deepdive: a live agent for the whole computer
+### SwoopDive: a live agent for the whole computer
 
-Deepdive is Akron's own computer agent, on macOS and Windows. It sees your whole screen live and works in any app or browser. One job can go from a browser to a document to a calculator.
+SwoopDive is Akron's own computer agent, on macOS and Windows. It sees your whole screen live and works in any app or browser. One job can go from a browser to a document to a calculator.
 
-- **What it needs:** in a chat, the chat's own model drives: Claude (subscription or key), or a model with an API key that sees pictures, such as GPT, Gemini or Grok. What is on your screen goes to that company while a job runs, and only then. Command-line agents other than Claude Code cannot be held to Deepdive alone; the chat says so and asks for another model.
-- **Start it from a chat:** "Use my computer to open Notes and write a shopping list with milk and eggs." The chat hands the job over and gets the result back; Stop in the chat stops it. You can also turn on the Deepdive button at the message box, or type `/deepdive` and the job.
-- **Your task is the permission.** It does not ask during a job. It waits three seconds before it sends something or deletes it for good, and pays only when your own words ask for that. Passwords, one-time codes and "I'm not a robot" checks are yours; the job goes on by itself when you have done them.
+- **What it needs:** in a chat, the chat's own model drives: Claude (subscription or key), or any model with an API key, such as GPT, Gemini, Grok or DeepSeek (one that cannot see gets the screen in words). What is on your screen goes to that company while a job runs, and only then. Command-line agents other than Claude Code cannot be held to SwoopDive alone; the chat says so and asks for another model.
+- **Start it from a chat:** "Use my computer to open Notes and write a shopping list with milk and eggs." The chat hands the job over and gets the result back; Stop in the chat stops it. You can also turn on the SwoopDive button at the message box, or type `/swoopdive` and the job.
+- **It works in one flow.** Since 1.8.62 the model writes one line for each action, and each line is carried out while the next one is being written, so it no longer stops after every step.
+- **Your task is the permission.** It does not ask during a job. It waits three seconds before it deletes for good something you never spoke of, once per job, and pays only when your own words ask for that.
+- **Passwords and checks.** Since 1.8.62 it fills in password fields itself: with a password you gave it, one the browser suggests, or a new one it makes and keeps in your Mac's Keychain (on Windows, sealed for your user). It also types one-time codes and works on "I'm not a robot" checks; how often it gets past one has not been measured, and many sites do not allow programs to answer them, so you decide where you use this. Card numbers stay yours.
 - **You stay in charge.** A small sign at the top of the screen shows that it is working, and its own pointer shows every click and moves along with the text it types. Your mouse stays yours: on a Mac you can go to another window and it carries on behind it, on Windows it borrows the mouse for a moment per click. Press Escape twice and it stops.
 - **On a Mac,** allow Akron Code under System Settings → Privacy & Security → Accessibility and Screen Recording. **On Windows,** a program that runs as administrator does not take clicks from Akron.
 - Windows support is new: it was tested on Windows Server 2022 and 2025. Watch the first jobs, and stay at the screen when something matters.
@@ -397,7 +399,7 @@ Akron Code is free forever, and every feature is free. You sign in with a free A
 
 | Plan | Price | What it adds |
 |---|---|---|
-| Free | free, forever | Every feature: Auto mode, model ranking ("Pick best models"), failover, the second-model review, Best-of-N, language servers, the debugger, editor AI, semantic search, the Browser Bot, REA, Swarm, Deepdive and the rest. Akron gives you no model except Akron Tiny, its small decision model, which helps decide. The models themselves come from your own keys, the subscriptions you are signed in to (CLIs), local models or free providers. |
+| Free | free, forever | Every feature: Auto mode, model ranking ("Pick best models"), failover, the second-model review, Best-of-N, language servers, the debugger, editor AI, semantic search, the Browser Bot, REA, Swarm, SwoopDive and the rest. Akron gives you no model except Akron Tiny, its small decision model, which helps decide. The models themselves come from your own keys, the subscriptions you are signed in to (CLIs), local models or free providers. |
 | Pro monthly | $10 a month | Everything in Free, plus Akron's hosted decision maker: it picks the model in Auto and ranks models in "Pick best models" without a key of yours. |
 | Pro yearly | $96 a year | The same as Pro monthly, for a year. |
 
@@ -527,7 +529,7 @@ Open Settings with ⌘, (Ctrl+, on Windows and Linux), from the account menu, or
 | | Server & Pairing | The local server, the bridge's health and the phone pairing QR code |
 | | Voice & Dictation | Speech-to-text with the built-in offline Whisper model |
 | | Reverse Engineering | The built-in REA tools |
-| System | Permissions & Privacy | Rules that always allow, ask or deny a tool, Auto-Review, Deepdive, and **Network & Privacy** with Local-only |
+| System | Permissions & Privacy | Rules that always allow, ask or deny a tool, Auto-Review, SwoopDive, and **Network & Privacy** with Local-only |
 | | Storage | Disk space by folder (chats, CLI runtimes, browser data, caches), with a safe clean-up for caches |
 | | Runtimes & Updates | App Updates, the update channel, the agent CLIs (on Windows each installs on first use, or with **Install**) and language servers |
 | | About & License | The version, licence and trademarks, and diagnostics |

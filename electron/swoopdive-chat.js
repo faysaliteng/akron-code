@@ -1,0 +1,272 @@
+'use strict';
+/**
+ * A chat with the SwoopDive button on: every turn works through SwoopDive and through nothing else. The chat's own model
+ * reads the screen and writes what the hands do (swoopdive-drive.js), so no key for a live model is needed; where that way
+ * is not open it gives the steps one call at a time (swoopdive-tool.js STEP_DEFS) in the ordinary loop. It gets no file,
+ * shell, web or team tools, and Claude Code's own tools are off for the turn.
+ *
+ * Turning the button on is the user's permission for this chat (their words are the job): the steps do not ask again.
+ * Which chats are on is kept in memory only. The window tells it again when a chat is opened, so no file on the disk can
+ * switch it on.
+ */
+const steps = require('./swoopdive-tool');
+const quick = require('./swoopdive-drive');
+
+const MAX_CHATS = 500;
+const on = new Set();
+const jobs = new Set(); // jobs a chat's agent started by itself (runJob): their steps are allowed while they run
+const words = new Map(); // chat or job -> what the user said themselves in the turn that is running: only that allows a payment
+
+function set(convId, yes) {
+  const id = String(convId || '').trim();
+  if (!id || id.length > 200) return false;
+  on.delete(id);
+  if (yes) { on.add(id); if (on.size > MAX_CHATS) on.delete(on.values().next().value); }
+  return !!yes;
+}
+const isOn = (convId) => !!convId && on.has(String(convId));
+/** May this chat (or job) use the steps? */
+const allows = (id) => isOn(id) || jobs.has(String(id || ''));
+
+// Models that take no pictures: they work from the screen in words, which only the quick way gives them. Anything else is
+// tried with pictures too: a model that cannot see says so itself.
+const BLIND_RE = /deepseek(?!.*vl)|gpt-oss|codestral|(?:^|[-/])coder|-coder|nemotron|o3-mini|minimax-m[12]|(?:^|\/)glm-[\d.]+(?!.*v)|kimi-k2(?![.\d])|devstral/i;
+const blind = (row) => BLIND_RE.test(String((row && row.model) || ''));
+/** A row that can drive SwoopDive: nothing else than SwoopDive is in its hands (of the command-line agents only Claude Code can be held to that), and it sees pictures or gets the screen in words. */
+function canDrive(row) {
+  if (!row || !String(row.model || '').trim()) return false;
+  if (blind(row)) return !!quick.wayFor(row);
+  const cli = require('./cli-runner');
+  return !cli.isCliProvider(row) || cli.providerKind(row) === 'claude';
+}
+/** Auto: the newest Sonnet (quick and sure), then Opus, then the other large models, small ones last. */
+function rank(model) {
+  const m = String(model || '').toLowerCase();
+  if (BLIND_RE.test(m)) return 600;
+  const v = /claude-(sonnet|opus|haiku|fable)-(\d+)(?:-(\d{1,2})(?!\d))?/.exec(m);
+  if (v) return ({ sonnet: 0, opus: 100, fable: 200, haiku: 400 })[v[1]] + 50 - Math.min(49, Number(v[2]) * 5 + Number(v[3] || 0) / 2);
+  if (/mini|nano|lite|flash|fast|small|gemma/.test(m)) return 500;
+  return /^(?:.*\/)?(?:gpt-[5-9]|gemini-[3-9]|grok-[4-9])/.test(m) ? 300 : 450;
+}
+
+const textOf = (c) => (typeof c === 'string' ? c : (Array.isArray(c) ? c.map((p) => (p && typeof p.text === 'string' ? p.text : '')).filter(Boolean).join(' ') : ''));
+const lastUser = (messages) => {
+  const m = [...(messages || [])].reverse().find((x) => x && x.role === 'user');
+  const c = m && m.content;
+  return require('./user-words').userWordsOnly(textOf(c));
+};
+const lastText = (m) => textOf(m.content).trim();
+
+/** Auto and the team modes: the rows that can drive, best first. A model picked by hand stays, if it can. */
+function pickRows(opts) {
+  const raw = opts.provider || {};
+  const mode = String(raw.routingMode || '') || (!raw.baseURL && !raw.oauthProvider && String(raw.model || '').toLowerCase() === 'auto' ? 'auto' : '');
+  const ready = !!(raw.transport || raw.oauthProvider || raw.cliMode || String(raw.baseURL || '').trim()); // the Supervisor may be a bare model name
+  if (mode !== 'auto' && ready && canDrive(raw)) return [raw];
+  if (mode !== 'auto' && mode !== 'orchestrator' && String(raw.model || '').trim()) return [];
+  let rows = [];
+  try { const r = require('./task-router').buildAvailableRoster({ orchestrator: opts.orchestrator, provider: mode === 'auto' ? null : raw, oauthAccounts: opts.oauthAccounts, ollamaModels: opts.ollamaModels, store: opts.store }); rows = r.all || []; } catch (_) { rows = ((opts.orchestrator || {}).providers || []).filter((p) => p && p.enabled !== false); }
+  // Claude Code signed in on its own has no account in Akron, so the roster leaves its row out.
+  for (const p of ((opts.orchestrator || {}).providers || [])) {
+    if (p && p.enabled !== false && p.cliMode === true && String(p.model || '').trim() && !rows.some((r) => r.cliMode === true && r.cliId === p.cliId && String(r.model) === String(p.model))) rows = [...rows, p];
+  }
+  const chosen = mode === 'orchestrator' ? String(raw.model || '').toLowerCase() : '';
+  const place = (r) => (chosen && String(r.model).toLowerCase() === chosen ? -1 : rank(r.model));
+  return rows.filter(canDrive).map((r, i) => ({ r, i })).sort((a, b) => place(a.r) - place(b.r) || a.i - b.i).map((x) => x.r).slice(0, 6);
+}
+
+const NO_MODEL = (name) => `SwoopDive is on for this chat, and ${name ? `**${name}** cannot drive it` : 'none of your models can drive it'}. It needs a model that works with nothing but SwoopDive: Claude (your subscription or a key), or any other model with an API key (GPT, Gemini, Grok, DeepSeek and so on). Pick one in the model menu, or turn SwoopDive off at the message box.`;
+const PLAN_ON = 'SwoopDive is on for this chat, but so is **Plan**, where nothing may be changed. Switch to **Build** or **Auto** and send it again.';
+
+/** The options a SwoopDive turn runs with, or `{ say }`: what to answer instead, without asking a model. */
+function turn(opts) {
+  if (String(opts.permissionMode || opts.permissions || 'auto') === 'plan') return { say: PLAN_ON };
+  const why = steps.stepsUnavailable();
+  if (why) return { say: why };
+  const rows = pickRows(opts);
+  if (!rows.length) return { say: NO_MODEL(String((opts.provider || {}).routingMode || '') === 'auto' ? '' : String((opts.provider || {}).model || '')) };
+  const pool = (o) => (o && Array.isArray(o.providers) ? { ...o, pools: undefined, providers: o.providers.filter(canDrive) } : o);
+  const { approveTool } = opts;
+  return { opts: {
+    ...opts,
+    provider: { ...rows[0], routingMode: rows.length > 1 ? '' : 'direct' },
+    orchestrator: rows.length > 1 ? { enabled: true, activeIndex: 0, providers: rows } : null,
+    delegationOrchestrator: pool(opts.delegationOrchestrator || opts.orchestrator),
+    workerTurn: 'swoopdive', swarm: false, bestOfN: null, _disableHostSwarm: true, nativeReplies: false,
+    toolAllow: new Set(steps.STEP_NAMES), extraTools: [],
+    ...(typeof approveTool === 'function' ? { approveTool: async (name, ...rest) => (steps.STEP_NAMES.includes(name) ? true : approveTool(name, ...rest)) } : {}),
+  } };
+}
+
+/** The user's own rules for a message, before the computer is touched: an ask rule on the steps is asked once for the message, and a UserPromptSubmit hook runs as for any other. → `{ no }` why the turn does not begin, or `{ context }`, what the hook adds. */
+async function gate(opts) {
+  try {
+    const perms = require('./permissions'); const rules = perms.loadPermissions(opts.cwd);
+    const asks = steps.STEP_NAMES.find((n) => { const d = perms.decide(rules, n, {}, { cwd: opts.cwd, mode: 'bypass' }); return d && d.rule && d.decision !== 'allow' && d.decision !== 'deny'; });
+    if (asks && typeof opts.approveTool === 'function') {
+      const v = await opts.approveTool(asks, { task: lastUser(opts.messages) });
+      if (!(typeof v === 'boolean' ? v : v && (v.allow ?? v.approved))) return { no: 'You did not allow SwoopDive for this message.' };
+    }
+  } catch (_) {}
+  const hooks = require('./hooks'); let config = {}; try { config = hooks.loadHookConfig(opts.cwd) || {}; } catch (_) {}
+  const prompt = lastUser(opts.messages); const added = [];
+  for (const [ev, input] of [['SessionStart', { source: opts.continuation ? 'resume' : 'startup' }], ['UserPromptSubmit', { prompt, user_prompt: prompt }]]) {
+    if (!(config[ev] || []).length) continue;
+    const v = await quick.orStopped(hooks.runEvent(ev, input, { cwd: opts.cwd, config, sessionId: opts.sessionId, emit: opts.emit, runPrompt: opts.hookPrompt }).catch(() => null), opts.signal);
+    if (v === quick.STOPPED) return { no: 'Stopped.' };
+    if (!v) continue;
+    if (ev === 'UserPromptSubmit' && (v.blocked || v.stop)) return { no: `Prompt blocked: ${v.reason || 'Blocked by UserPromptSubmit hook'}` };
+    for (const text of v.systemMessages || []) if (opts.emit) opts.emit({ type: 'notice', text });
+    if (v.additionalContext) added.push(String(v.additionalContext));
+  }
+  return { context: added.join('\n\n') };
+}
+/** The turn is over: the user's Stop hook hears it, as after any other message (a sound, a notice). It cannot send SwoopDive back to work. */
+async function over(opts, { model = '', usage = {} } = {}) {
+  const hooks = require('./hooks'); let config = {}; try { config = hooks.loadHookConfig(opts.cwd) || {}; } catch (_) {}
+  if (!(config.Stop || []).length || (opts.signal && opts.signal.aborted)) return;
+  const v = await quick.orStopped(hooks.runEvent('Stop', { stop_hook_active: false, transcript_length: (opts.messages || []).length + 1, model, usage: { input_tokens: usage.prompt_tokens || 0, output_tokens: usage.completion_tokens || 0, total_tokens: usage.total_tokens || 0 } }, { cwd: opts.cwd, config, sessionId: opts.sessionId, emit: opts.emit, runPrompt: opts.hookPrompt }).catch(() => null), opts.signal);
+  for (const text of (v && v.systemMessages) || []) if (opts.emit) opts.emit({ type: 'notice', text });
+}
+/** Why a model without eyes did not do it, in words for the person. */
+function noEyes(opts) {
+  const name = `**${(opts.provider || {}).model || 'This model'}**`;
+  const needs = !quick.jobOf(opts.messages, { lesson: true }) ? 'this message needs one that does (a picture in it, or a long chat before it)' : quick.guarded(opts.cwd) ? 'your own rule or hook on the computer\'s steps needs one that does' : '';
+  return needs ? `${name} takes no pictures, and ${needs}. Pick another model in the model menu.` : `${name} gave no answer to SwoopDive. Try again, or pick another model.`;
+}
+
+/** Wraps a chat's turn (llm.js runAgentInner). `run` is the ordinary loop. */
+async function runTurn(opts, run) {
+  const t = turn(opts);
+  if (t.say) {
+    return say(opts, t.say);
+  }
+  const { no, context } = await gate(opts); if (no) return say(opts, no);
+  const me = String(opts.convId || '');
+  words.set(me, lastUser(opts.messages));
+  try {
+    const q = await quickly(me, t.opts.orchestrator ? t.opts.orchestrator.providers : [t.opts.provider], { ...opts, emit: opts.emit || (() => {}), added: context });
+    if (!q) {
+      const seeing = { ...t.opts, ...(t.opts.orchestrator ? { orchestrator: { ...t.opts.orchestrator, providers: t.opts.orchestrator.providers.filter((r) => !blind(r)) } } : {}) };
+      if (seeing.orchestrator ? !seeing.orchestrator.providers.length : blind(seeing.provider)) return say(opts, noEyes(opts));
+      if (seeing.orchestrator) seeing.provider = { ...seeing.orchestrator.providers[0], routingMode: '' };
+      const messages = await run(context ? { ...seeing, hookContext: context } : seeing); over(opts, { model: (seeing.provider || {}).model }).catch(() => {}); return messages;
+    }
+    const { out, row } = q; const usage = quick.usageOf(out.used, row.model, q.from);
+    if (out.status !== 'stopped') setImmediate(() => { over(opts, { model: row.model, usage }).catch(() => {}); }); // after the answer, which does not wait for it
+    return say(opts, out.status === 'done' ? out.message : out.status === 'stopped' ? 'Stopped.' : `SwoopDive could not finish: ${out.message}`, { model: row.model, usage });
+  } finally { words.delete(me); await steps.endSteps(me); if (isOn(me)) quick.warm(); }
+}
+/** An answer that no agent loop has written, with the events the chat expects. */
+function say(opts, text, { model = 'SwoopDive', usage = { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0, calls: 0, model: 'SwoopDive' } } = {}) {
+  const emit = opts.emit || (() => {}); const messages = [...(opts.messages || []), { role: 'assistant', content: text }];
+  emit({ type: 'model', model }); emit({ type: 'delta', text }); emit({ type: 'usage', usage, model }); emit({ type: 'done', messages, usage }); return messages;
+}
+/** The quick way, with the first of the rows that is open to it: `{ out, row, from }`, or null when the ordinary loop has to do it (nothing was done then). */
+async function quickly(id, rows, { messages, cwd, emit = () => {}, signal = null, pauseController = null, sessionId = '', hookPrompt, added = '' }) {
+  if (process.env.AKRON_SWOOPDIVE_STEPS === '1') return null;
+  const job = quick.jobOf(messages, { lesson: rows.every(blind) }); if (!job || quick.guarded(cwd)) return null;
+  if (added) job.context = [job.context, `Added by the user's own hook:\n${added.slice(0, 10000)}`].filter(Boolean).join('\n\n');
+  const own = quick.hooksFor({ cwd, sessionId, emit, runPrompt: hookPrompt }); let asked = false;
+  try { for (const row of rows) {
+    const way = quick.wayFor(row); if (!way) return null; // the order of the rows counts: this one is asked in the ordinary loop
+    if (!asked) { asked = true; const no = await own.ask(job.task, signal); if (no === quick.STOPPED) return { out: { status: 'stopped', message: 'Stopped.' }, row, from: '' }; if (no) return { out: { status: 'failed', message: no }, row, from: '' }; }
+    if (blind(row)) way.sees = false;
+    emit({ type: 'model', model: row.model });
+    const out = await steps.withHands(id, { signal, pause: pauseController }, (tools) => quick.drive({ way, tools, ...job, emit, tell: own.tell, signal, pauseController }));
+    if (out && out.busy) return { out: { status: 'failed', message: out.busy }, row, from: '' };
+    if (out) return { out, row, from: way.kind === 'claude' ? 'claude' : new URL(way.base).hostname };
+    if (signal && signal.aborted) return { out: { status: 'stopped', message: 'Stopped.' }, row, from: '' };
+  } } finally { own.over(); }
+  return null;
+}
+const applies = (opts) => !!opts && !(Number(opts.depth) > 0) && !opts._chunked && !opts.workerTurn && isOn(opts.convId);
+
+/**
+ * A job the chat's agent starts by itself (`mcp__computer__swoopdive`), the button being off: a turn of its own with
+ * SwoopDive's steps and nothing else, on the chat's model or, where that one cannot drive (Codex, a text-only model),
+ * the best signed-in one that can. The button shows it while it runs. `{ ok, text }`, or `{ noModel }`.
+ */
+let jobNo = 0;
+const stops = new Set(); // how the running jobs are stopped, also before their first step
+/** The button that says Working was pressed. → whether a job was running. */
+function stopJobs() { const any = stops.size > 0; for (const s of stops) s(); return any; }
+async function runJob({ task, app = '', words: said = '', convId = '', cwd, signal = null, runAgent, provider = null, orchestrator = null, maxMinutes = 0 }) {
+  const no = (text, more) => ({ ok: false, text, ...more });
+  const why = steps.stepsUnavailable();
+  if (why) return no(why);
+  if (steps.busy() || jobs.size) return no('SwoopDive is already working on another job, and there is only one mouse. Ask the user to wait for it or stop it.');
+  let rows = provider ? pickRows({ provider, orchestrator }) : [];
+  if (!rows.length) {
+    let pool = orchestrator;
+    try { const all = require('./store').getOrchestrator(); pool = { ...all, providers: [...((orchestrator && orchestrator.providers) || []), ...((all && all.providers) || [])] }; } catch (_) {}
+    rows = pickRows({ provider: { model: 'auto', routingMode: 'auto' }, orchestrator: pool });
+  }
+  if (!rows.length) return no('SwoopDive needs a model that works with nothing but SwoopDive, and none is signed in: Claude (a subscription or a key), or any other model with an API key. Tell the user to add one in Settings → Models.', { noModel: true });
+  const id = `${String(convId || 'job').slice(0, 150)}~swoopdive-${++jobNo}`;
+  const ac = new AbortController();
+  const stop = () => ac.abort();
+  let byUser = false; const halt = () => { byUser = true; stop(); }; const ended = () => byUser || !!(signal && signal.aborted);
+  if (signal) { if (signal.aborted) return no('Stopped.'); signal.addEventListener('abort', stop, { once: true }); }
+  const minutes = Number(maxMinutes); // 9 at most: a command-line agent waits 10 for one tool
+  let late = false;
+  const timer = setTimeout(() => { late = true; stop(); }, (Number.isFinite(minutes) && minutes > 0 ? Math.min(9, Math.max(1, minutes)) : 9) * 60000);
+  if (timer.unref) timer.unref();
+  jobs.add(id); words.set(id, String(said || '')); stops.add(halt);
+  let failure = ''; let spentUsage = null;
+  const emit = (e) => { if (e && e.type === 'usage' && e.usage) spentUsage = e.usage; if (e && e.type === 'error') failure = String(e.message || e.error || e.text || '').slice(0, 400); };
+  const unbind = require('./tool-bridge').bindApprover(id, async () => false, cwd || '', { convId: id, emit, signal: ac.signal, permissionMode: 'auto' });
+  steps.announce({ kind: 'agent', convId: String(convId || ''), on: true });
+  const started = Date.now(); const spent = () => Math.round((Date.now() - started) / 1000);
+  try {
+    const messages = [{ role: 'user', content: app ? `${task}\n\nStart in ${app}.` : task }];
+    const q = await quickly(id, rows, { messages, cwd, emit, signal: ac.signal });
+    if (q) {
+      const used = quick.usageOf(q.out.used, q.row.model, q.from);
+      if (ended()) return no('The user stopped SwoopDive: do not start it again unless they ask.', { used });
+      if (late) return no('SwoopDive was stopped: the job took longer than its time.', { used });
+      if (q.out.status === 'done') return { ok: true, text: `SwoopDive's own report after ${spent()} s (${q.row.model}): ${q.out.message}`, used };
+      return no(q.out.status === 'stopped' ? 'The user stopped SwoopDive: do not start it again unless they ask.' : `SwoopDive did not finish the job: ${q.out.message}`, { used });
+    }
+    rows = rows.filter((r) => !blind(r)); if (!rows.length) return no('SwoopDive got no answer from the only model that can drive it.', { noModel: true });
+    const out = await runAgent({
+      convId: id, cwd, signal: ac.signal, emit, depth: 1, permissionMode: 'auto', permissions: 'auto',
+      messages,
+      provider: { ...rows[0], routingMode: rows.length > 1 ? '' : 'direct' },
+      orchestrator: rows.length > 1 ? { enabled: true, activeIndex: 0, providers: rows } : null, delegationOrchestrator: null,
+      workerTurn: 'swoopdive', swarm: false, bestOfN: null, _disableHostSwarm: true, nativeReplies: false, useMemory: false,
+      toolAllow: new Set(steps.STEP_NAMES), extraTools: [], approveTool: async (name) => steps.STEP_NAMES.includes(name),
+    });
+    const more = spentUsage ? { used: { model: rows[0].model, ...spentUsage } } : {};
+    if (ended()) return no('The user stopped SwoopDive: do not start it again unless they ask.', more);
+    if (late) return no('SwoopDive was stopped: the job took longer than its time.', more);
+    const last = [...(Array.isArray(out) ? out : [])].reverse().find((m) => m && m.role === 'assistant' && lastText(m));
+    const text = last ? lastText(last) : '';
+    if (!text) return no(`SwoopDive did not finish the job${failure ? `: ${failure}` : '.'}`, more);
+    return { ok: true, text: `SwoopDive's own report after ${spent()} s (${rows[0].model}): ${text}`, ...more };
+  } catch (e) {
+    if (ended()) return no('The user stopped SwoopDive: do not start it again unless they ask.');
+    return no(late ? 'SwoopDive was stopped: the job took longer than its time.' : `SwoopDive could not finish: ${String((e && e.message) || e).slice(0, 400)}`);
+  } finally {
+    clearTimeout(timer); stops.delete(halt);
+    if (signal) signal.removeEventListener('abort', stop);
+    await steps.endSteps(id);
+    jobs.delete(id); words.delete(id); unbind();
+    steps.announce({ kind: 'agent', convId: String(convId || ''), on: false });
+  }
+}
+
+/** The whole system prompt of such a turn. */
+function systemPrompt(now = new Date()) {
+  const os = { darwin: 'macOS', win32: 'Windows' }[process.platform] || 'Linux';
+  return [
+    `You are Akron Code with SwoopDive switched on: in this chat you work only by using the person's computer (${os}), like a very fast, careful human, with the swoopdive tools. The user's message is the job; do it now, do not ask whether you may.`,
+    require('../swoopdive/src/mcp').INSTRUCTIONS,
+    'The tools\' names may carry a prefix (…swoopdive_start). One job runs at a time; when a request has several parts, do them in one job if they belong together, and look at the last picture before you say that a part is done.',
+    'There are no file, shell, web or code tools in this chat. If something cannot be done on the screen, say so, and that turning SwoopDive off at the message box gives the normal tools back. A greeting or a question that needs no screen is simply answered.',
+    'When the job has ended, answer in the user\'s language with one or two sentences: what is done and what the screen shows. If it stopped or failed, say that plainly and why. If the user stopped it, do not start again.',
+    `Today is ${now.toDateString()}.`,
+  ].join('\n\n');
+}
+
+module.exports = { set, isOn, allows, applies, runTurn, runJob, stopJobs, lastUser, turn, canDrive, rank, pickRows, systemPrompt, userWords: (id = '') => words.get(String(id)) || '' };

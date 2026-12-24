@@ -1,6 +1,6 @@
 'use strict';
 require('./helpers/seal-home'); // sealed temp home (never the owner's real files)
-// Deepdive is the only computer use, and it must reach approveTool: a denial stops the call before anything
+// SwoopDive is the only computer use, and it must reach approveTool: a denial stops the call before anything
 // happens on the screen. The older single tools are gone and say where to go.
 const path = require('path');
 const assert = require('assert');
@@ -22,27 +22,27 @@ async function t(label, fn) {
 (async () => {
   console.log('Computer Use approval gate');
 
-  const deepdive = require(path.join(__dirname, '..', 'electron', 'deepdive-tool.js'));
+  const swoopdive = require(path.join(__dirname, '..', 'electron', 'swoopdive-tool.js'));
   const ran = [];
-  deepdive.setService({ ready: () => true, stepsUnavailable: () => '', start: async (o) => { ran.push(o.task); return { ok: true, ended: Promise.resolve({ status: 'done', message: 'ok' }) }; } });
+  swoopdive.setService({ ready: () => true, stepsUnavailable: () => '', start: async (o) => { ran.push(o.task); return { ok: true, ended: Promise.resolve({ status: 'done', message: 'ok' }) }; } });
 
-  await t('Deepdive is the only computer use: no other tool is defined or can run (a workflow the user recorded can be replayed)', async () => {
+  await t('SwoopDive is the only computer use: no other tool is defined or can run (a workflow the user recorded can be replayed)', async () => {
     const names = toolDefinitions.map((d) => d.name).filter((n) => /^(mcp__computer__|computer_)/.test(n));
-    assert.deepStrictEqual(names.filter((n) => !/^mcp__computer__(deepdive(_[a-z]+)?|replay_desktop_skill)$/.test(n)), []);
-    assert.deepStrictEqual(Object.keys(executorsByTool).filter((n) => /^mcp__computer__(?!deepdive|replay_desktop_skill)/.test(n)), []);
+    assert.deepStrictEqual(names.filter((n) => !/^mcp__computer__(swoopdive(_[a-z]+)?|replay_desktop_skill)$/.test(n)), []);
+    assert.deepStrictEqual(Object.keys(executorsByTool).filter((n) => /^mcp__computer__(?!swoopdive|replay_desktop_skill)/.test(n)), []);
     for (const old of ['mcp__computer__screenshot', 'mcp__computer__click', 'mcp__computer__type', 'mcp__computer__batch', 'computer_click', 'computer_screenshot']) {
       const asked = [];
       const res = await runTool(old, { x: 1, y: 1 }, { approveTool: async (n) => { asked.push(n); return true; } });
       assert.strictEqual(res.isError, true, old);
-      assert.match(res.content, /mcp__computer__deepdive/, old);
+      assert.match(res.content, /mcp__computer__swoopdive/, old);
       assert.deepStrictEqual(asked, [], old);
     }
   });
 
-  await t('Deepdive asks for approval and is blocked on deny', async () => {
+  await t('SwoopDive asks for approval and is blocked on deny', async () => {
     const calls = [];
-    const res = await runTool(deepdive.NAME, { task: 'x' }, { approveTool: async (name) => { calls.push(name); return false; } });
-    assert.deepStrictEqual(calls, [deepdive.NAME]);
+    const res = await runTool(swoopdive.NAME, { task: 'x' }, { approveTool: async (name) => { calls.push(name); return false; } });
+    assert.deepStrictEqual(calls, [swoopdive.NAME]);
     assert.strictEqual(res.denied, true);
     assert.deepStrictEqual(ran, []);
   });
@@ -57,7 +57,7 @@ async function t(label, fn) {
   });
 
   await t('an allow verdict lets the tool proceed', async () => {
-    const res = await runTool(deepdive.NAME, { task: 'x' }, { approveTool: async () => true });
+    const res = await runTool(swoopdive.NAME, { task: 'x' }, { approveTool: async () => true });
     assert.strictEqual(!!res.denied, false);
     assert.deepStrictEqual(ran, ['x']);
   });

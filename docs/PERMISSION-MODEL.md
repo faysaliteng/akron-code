@@ -6,7 +6,7 @@ Code: `electron/permissions.js` (`decide`), `electron/main.js` (`approveTool`), 
 
 ## Order of checks
 
-Every mutating tool call (Bash, Write/Edit, Deepdive, MCP tools that write, Akron's own tools) and every
+Every mutating tool call (Bash, Write/Edit, SwoopDive, MCP tools that write, Akron's own tools) and every
 read of a key store (`~/.ssh`, `~/.aws`, private keys, saved browser passwords) goes through these, in order:
 
 1. **Deny rules** (`settings.json` `permissions.deny`, Claude Code syntax such as `Bash(rm:*)`). A deny always
@@ -33,8 +33,11 @@ read of a key store (`~/.ssh`, `~/.aws`, private keys, saved browser passwords) 
 a delete outside the project, a global install or a message sent for the user is checked by a small model against
 what the user asked; if it is not clearly that, the user gets the Allow card. Ordinary work never waits.
 
-**Deepdive** (computer use) needs its own grant for a job the agent starts, except in Automatic and Bypass. In a chat
-with the Deepdive button on, that button is the grant.
+**SwoopDive** (computer use) needs its own grant for a job the agent starts, except in Automatic and Bypass. In a chat
+with the SwoopDive button on, that button is the grant, and there is no card per step. Your own rules still count there: a deny
+rule covering the steps (also a wildcard such as `mcp__*`) blocks them, an ask rule asks once for the message, PreToolUse and
+PostToolUse hooks run at every step, also when the chat's model is Claude Code or Codex, and an organisation policy that switches
+computer use off or forbids the model's service is final.
 
 ## Warnings shown to the user
 
@@ -63,4 +66,4 @@ with the Deepdive button on, that button is the grant.
 - The *Always allow everything* checkbox could show a stronger, separate warning line (renderer change).
 - The renderer still receives full provider keys (the chat send path and the provider settings fields use them);
   moving that flow to masked values plus a main-process send is a larger change, tracked for a later step.
-- External security audit of the bridge, Deepdive, remote server and updater (Phase 9, when funded).
+- External security audit of the bridge, SwoopDive, remote server and updater (Phase 9, when funded).

@@ -872,17 +872,17 @@ function createDoctor(opts = {}) {
   }
   const macPermissionsCheck = {
     id: 'mac-permissions',
-    title: 'macOS permissions for Deepdive',
+    title: 'macOS permissions for SwoopDive',
     os: ['darwin'],
     auto: false,
     async check() {
       const feats = typeof deps.features === 'function' ? (deps.features() || {}) : {};
-      if (feats.computerUse === false || feats.deepdive === false) return { ok: true, detail: 'Deepdive is off, so no permission is needed.' };
+      if (feats.computerUse === false || feats.deepdive === false) return { ok: true, detail: 'SwoopDive is off, so no permission is needed.' };
       const missing = await macMissing();
       if (!missing) return { ok: true, skipped: true, detail: 'Permission status not available in this process.' };
       if (!missing.length) return { ok: true, detail: 'Screen Recording and Accessibility are granted.' };
       const names = missing.map((m) => (m === 'screen' ? 'Screen Recording' : 'Accessibility'));
-      return { ok: false, level: 'warn', manual: true, action: 'Open System Settings', detail: names.join(' and ') + ' not granted. Deepdive cannot ' + (missing.includes('screen') ? 'see the screen' : 'click or type') + ' until you allow Akron Code in System Settings → Privacy & Security.' };
+      return { ok: false, level: 'warn', manual: true, action: 'Open System Settings', detail: names.join(' and ') + ' not granted. SwoopDive cannot ' + (missing.includes('screen') ? 'see the screen' : 'click or type') + ' until you allow Akron Code in System Settings → Privacy & Security.' };
     },
     async fix() {
       const missing = (await macMissing()) || [];

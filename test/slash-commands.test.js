@@ -96,7 +96,7 @@ const EXTRA_CASES = new Set([
   'swarm', 'subagents', 'gdrive', 'note', 'worktrees', 'best-of-n', 'bestofn',
   'mission', 'ask-history', 'learn', 'customizations', 'automation', 'automations',
   'tutorial', 'guide', 'onboarding', 'how-to', 'tour',
-  'deepdive', // Akron's own computer-use agent (electron/commands.js BUILTIN; not a Claude Code command)
+  'swoopdive', // Akron's own computer-use agent (electron/commands.js BUILTIN; not a Claude Code command)
 ]);
 const registryNames = new Set(registry.map((r) => r.name.toLowerCase()));
 const unknownCases = [...caseLabels]

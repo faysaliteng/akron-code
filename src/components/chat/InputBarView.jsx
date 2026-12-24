@@ -25,7 +25,7 @@ import { platformKeys } from '../../ide/shortcuts.js';
 import { CacheTimerChip } from './CacheTimerChip.jsx'; // item 57l
 import { WorktreeChip } from './WorktreeChip.jsx'; // item 46k
 import { FinishAlertBell } from './FinishAlertBell.jsx'; // item 46f
-import { DeepdivePill } from './DeepdivePill.jsx'; // this chat works only through Deepdive
+import { SwoopDivePill } from './SwoopDivePill.jsx'; // this chat works only through SwoopDive
 import { RunOnServerButton } from './RunOnServerButton.jsx'; // Phase 7: Your server
 import { buildMentionItems, mentionMode } from './mentionList.mjs'; // @folders, @git, @chat, @web, @docs, @rule (Cursor parity)
 import { rememberMentionLabel, MENTION_ICONS } from '../../utils/mentionTokens.mjs';
@@ -98,7 +98,7 @@ export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, run
   const isPlan = permissions === 'plan';
   const togglePlan = (toPlan) => setPermissions(toPlan ? 'plan' : (lastBuildModeRef.current || 'auto'));
   const [cloneOpen, setCloneOpen] = useState(false);
-  const [deepdiveOnly, setDeepdiveOnly] = useState(false);
+  const [swoopdiveOnly, setSwoopDiveOnly] = useState(false);
   const [figmaOpen, setFigmaOpen] = useState(false);
   const attachFilesRef = useRef(null);
   const [addCtxView, setAddCtxView] = useState('main'); // 'main' | 'plugins' inside the + menu
@@ -1698,8 +1698,8 @@ export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, run
                 Labelled on purpose: an icon-only toggle was invisible. */}
             <button
               type="button"
-              className={'swarm-pill' + (swarmEnabled ? ' active' : '') + (swarmSingleModel ? ' single' : '') + (deepdiveOnly ? ' unused' : '')}
-              title={deepdiveOnly ? 'Swarm is not used while Deepdive is on' : swarmSingleModel
+              className={'swarm-pill' + (swarmEnabled ? ' active' : '') + (swarmSingleModel ? ' single' : '') + (swoopdiveOnly ? ' unused' : '')}
+              title={swoopdiveOnly ? 'Swarm is not used while SwoopDive is on' : swarmSingleModel
                 ? `Swarm ON in Single Model mode: every agent uses ${modelLabel}. Use your Orchestrator team to spread agents across your models.`
                 : swarmEnabled
                   ? 'Swarm ON — Planner coordinates parallel role-pooled workers across a shared message board with automatic failover'
@@ -1722,7 +1722,7 @@ export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, run
                 Use team
               </button>
             )}
-            <DeepdivePill convId={convId} openSettings={openSettings} onChange={setDeepdiveOnly} />
+            <SwoopDivePill convId={convId} openSettings={openSettings} onChange={setSwoopDiveOnly} />
 
             {/* Secondary answer tools live behind one button, exactly like the
                 `+` menu in the Claude app. Nine inline controls could not fit a
@@ -1920,7 +1920,7 @@ export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, run
         <textarea aria-label="Message"
           ref={inputRef}
           rows={1}
-          placeholder={streaming ? 'Akron is working. Enter queues this for when it finishes; Cmd/Ctrl+Enter tells it now.' : deepdiveOnly ? 'Tell Deepdive what to do on your computer' : T('composer.placeholder')}
+          placeholder={streaming ? 'Akron is working. Enter queues this for when it finishes; Cmd/Ctrl+Enter tells it now.' : swoopdiveOnly ? 'Tell SwoopDive what to do on your computer' : T('composer.placeholder')}
           onFocus={() => refreshSlashActions()}
           onKeyDown={onKey}
           onInput={(e) => { syncInputState(e.target.value); if (e.target.value) prewarmCli(cwd, permissions); }}

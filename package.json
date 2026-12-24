@@ -1,7 +1,7 @@
 {
   "name": "akronbot",
   "productName": "Akron Code",
-  "version": "1.8.61",
+  "version": "1.8.62",
   "description": "Akron Code — multi-agent desktop coding IDE by Akronlogic.com",
   "main": "electron/main.js",
   "bin": {
@@ -133,9 +133,9 @@
     "files": [
       "dist/**/*",
       "electron/**/*",
-      "deepdive/**/*",
-      "!deepdive/test/**/*",
-      "!deepdive/native/**/*",
+      "swoopdive/**/*",
+      "!swoopdive/test/**/*",
+      "!swoopdive/native/**/*",
       "!electron/license.js",
       "!electron/license-guard.js",
       {
@@ -269,7 +269,7 @@
       "artifactName": "AkronCode-${version}-win-${arch}.${ext}",
       "extraResources": [
         {
-          "from": "deepdive/native/computer-helper-win",
+          "from": "swoopdive/native/computer-helper-win",
           "to": "native/computer-helper-win"
         },
         {
@@ -315,7 +315,7 @@
       "artifactName": "AkronCode-${version}-linux-${arch}.${ext}",
       "extraResources": [
         {
-          "from": "deepdive/native/computer-helper-linux",
+          "from": "swoopdive/native/computer-helper-linux",
           "to": "native/computer-helper-linux"
         },
         {

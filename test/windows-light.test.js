@@ -27,8 +27,8 @@ test('Windows package: only node, git and python from vendor/runtimes, plus the 
   const b = JSON.parse(read('package.json')).build;
   assert.ok(!b.extraResources.some((e) => e && e.from === 'vendor/runtimes'), 'not in the shared list (platform lists are added to it, never subtracted)');
   // Each system gets its own computer-use helper (macOS: a native binary, scripts/build-computer-helper.sh; Windows and
-  // Linux: Deepdive's scripts); apart from it the lists are the same.
-  const helperOf = { mac: 'build/computer-helper', win: 'deepdive/native/computer-helper-win', linux: 'deepdive/native/computer-helper-linux' };
+  // Linux: SwoopDive's scripts); apart from it the lists are the same.
+  const helperOf = { mac: 'build/computer-helper', win: 'swoopdive/native/computer-helper-win', linux: 'swoopdive/native/computer-helper-linux' };
   const shared = (list) => list.filter((e) => !(e && Object.values(helperOf).includes(e.from)));
   for (const plat of Object.keys(helperOf)) assert.deepStrictEqual(b[plat].extraResources.filter((e) => e && Object.values(helperOf).includes(e.from)).map((e) => e.from), [helperOf[plat]], `${plat} packs its own helper and no other`);
   for (const plat of ['mac', 'linux']) {

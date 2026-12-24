@@ -40,4 +40,4 @@ Akron Code supports 4 instant switching modes (and **parallel non-blocking sessi
 ## 6. Related Core Skills (Load via `Skill` When Needed)
 - `akron-browser-bot` (`akron-web-bot`): Drive Chrome/Brave/Edge + Side Panel via `ext_browser` (`:8766`) or the in-app browser via `browser_*`.
 - `akron-swarm-orchestration`: Run frontier `Swarm` teams, `Task`/`Agent` subagents, `TeamCreate`, and `Workflow` pipelines.
-- `akron-desktop-computer`: Use desktop apps through Deepdive (`mcp__computer__deepdive`), IDE terminals (`mcp__terminal__*`), cron automations, and `rea`.
+- `akron-desktop-computer`: Use desktop apps through SwoopDive (`mcp__computer__swoopdive`), IDE terminals (`mcp__terminal__*`), cron automations, and `rea`.

@@ -35,7 +35,7 @@ A desktop coding agent for the models you already use. Free forever with every f
 
 ## What's new in this version
 
-Free forever with every feature. Pro now adds only Akron's hosted decision maker. Plus about 130 fixes.
+New: SwoopDive. Your model can use the mouse and keyboard of your computer. A small button beside the message box turns it on, and pressing Esc twice stops it. Plus many fixes, also for Windows.
 
 ## Product features (one per line, up to 20)
 

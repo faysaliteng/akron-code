@@ -1,0 +1,41 @@
+{
+  "name": "swoopdive",
+  "version": "0.9.1",
+  "description": "A computer-use agent for macOS and Windows that works in apps and browsers from pictures of the screen: an MCP server for Claude, or on its own with Claude Code, an OpenAI or Gemini key, or any service with the OpenAI chat format.",
+  "license": "SEE LICENSE IN LICENSE.md",
+  "main": "index.js",
+  "bin": {
+    "swoopdive": "bin/swoopdive.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "speed": "node scripts/speed.js",
+    "bench": "node bench/run.js",
+    "build:helper": "bash scripts/build-helper.sh",
+    "app": "npm install --prefix app --no-audit --no-fund && npm start --prefix app"
+  },
+  "dependencies": {
+    "pngjs": "^7.0.0",
+    "ws": "^8.23.0"
+  },
+  "files": [
+    "index.js",
+    "src",
+    "providers",
+    "native",
+    "bin",
+    "README.md",
+    "scripts",
+    "bench",
+    "LICENSE.md",
+    "TRADEMARKS.md"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/faysaliteng/swoopdive.git"
+  },
+  "private": true
+}

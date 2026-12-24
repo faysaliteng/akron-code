@@ -190,8 +190,8 @@ test('8. Inspect: overlay lines carry a per-session secret; the pane accepts onl
   assert.match(srcText, /const body = inspectMessageBody\(msg, inspectSecretsRef\.current\[wid\]\);\s*if \(body == null\) return;/);
 });
 
-test('9. DEEPDIVE.md states the new gate rules', () => {
-  const doc = read('docs/DEEPDIVE.md');
+test('9. SWOOPDIVE.md states the new gate rules', () => {
+  const doc = read('docs/SWOOPDIVE.md');
   for (const re of [/by name \(or bundle id\) only/, /no known control under it asks, in every app/, /Return or Enter in a browser asks[\s\S]{0,120}search or\s+address field/, /granted \(judged\) app is in front/, /more than 2,000 characters/, /Cmd\/Ctrl\+Shift\+Esc/, /record a `type` as its target and its length/]) {
     assert.match(doc, re);
   }

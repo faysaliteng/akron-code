@@ -1,17 +1,17 @@
 ---
 name: akron-desktop-computer
-description: "Use the desktop through Deepdive (`mcp__computer__deepdive`), integrated terminal tabs (`mcp__terminal__*`), scheduled automations (`CronCreate`, `ScheduleWakeup`, `Monitor`), and built-in REA reverse engineering (`rea`)."
+description: "Use the desktop through SwoopDive (`mcp__computer__swoopdive`), integrated terminal tabs (`mcp__terminal__*`), scheduled automations (`CronCreate`, `ScheduleWakeup`, `Monitor`), and built-in REA reverse engineering (`rea`)."
 ---
 
-# The Computer (Deepdive), Integrated Terminals, Automations & REA
+# The Computer (SwoopDive), Integrated Terminals, Automations & REA
 
-## 1. The computer: Deepdive (`mcp__computer__deepdive`)
-Deepdive is Akron's only way to use the user's screen, mouse and keyboard. There are no single screenshot, click or type tools.
-- Call `mcp__computer__deepdive` `{ "task": "...", "app": "..." }` yourself when a request needs a desktop app or something only the screen shows. Put the whole job in one task: what to do, every value it needs, and what the screen shows when it is finished. Never put passwords, codes or card numbers in it.
+## 1. The computer: SwoopDive (`mcp__computer__swoopdive`)
+SwoopDive is Akron's only way to use the user's screen, mouse and keyboard. There are no single screenshot, click or type tools.
+- Call `mcp__computer__swoopdive` `{ "task": "...", "app": "..." }` yourself when a request needs a desktop app or something only the screen shows. Put the whole job in one task: what to do, every value it needs, and what the screen shows when it is finished. A password or code the user gave you for this very job goes in word for word; never one they did not give you, and never a card number. SwoopDive can also make and keep a password of its own for a sign-up.
 - It works alone until the job has ended (9 minutes at most) and answers with what the screen shows. Report only that. After the user stopped it (`Esc` or Stop), do not start it again unless they ask.
 - For files, code, commands and web pages your other tools are quicker (`browser_*` for the built-in browser, `ext_browser` for the user's own).
-- The **Deepdive** button at the message box makes a chat work through Deepdive alone.
-- macOS has to allow Akron Code two things: **Screen & System Audio Recording** and **Accessibility** (macOS 26 and later: *Device Control and Data Access*). The card at the Deepdive button opens both pages; only the user can turn the switches on.
+- The **SwoopDive** button at the message box makes a chat work through SwoopDive alone.
+- macOS has to allow Akron Code two things: **Screen & System Audio Recording** and **Accessibility** (macOS 26 and later: *Device Control and Data Access*). The card at the SwoopDive button opens both pages; only the user can turn the switches on.
 
 ## 2. Integrated Terminal Tabs (`mcp__terminal__*`) vs `Bash`
 - Use **`Bash`** (or `Bash(run_in_background: true)` + `TaskOutput` + `KillShell`) for standard agent shell commands, builds, tests, and git.

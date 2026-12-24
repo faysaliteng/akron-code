@@ -1237,7 +1237,7 @@ ipcMain.handle('autobot:saveCustomRule', async (e, payload) => {
     const pat = String(p.pattern || '').trim();
     const newMode = Object.prototype.hasOwnProperty.call(rank, p.mode) ? p.mode : 'ask';
     const cur = perms.loadCustomRules();
-    const old = (Array.isArray(cur) ? cur : []).find((r) => r && ((p.id && r.id === p.id) || r.pattern === pat));
+    const old = (Array.isArray(cur) ? cur : []).find((r) => r && ((p.id && r.id === p.id) || perms.renamedRule(r.pattern) === perms.renamedRule(pat)));
     const oldMode = old ? (Object.prototype.hasOwnProperty.call(rank, old.mode) ? old.mode : 'ask') : null;
     if ((p.mode === 'auto' || newMode === 'auto' || (oldMode && rank[newMode] < rank[oldMode])) && !(await require('../ipc-confirm').confirm(e, { lines: [`custom rule: ${pat.replace(/\s+/g, ' ').slice(0, 300)} ${newMode === 'auto' ? 'runs without asking' : `is loosened from "${oldMode}" to "${newMode}"`}`] }))) return { ok: false, declined: true, error: 'Declined' };
   } catch (_) { return { ok: false, error: 'Declined' }; }
@@ -1250,7 +1250,7 @@ ipcMain.handle('autobot:deleteCustomRule', async (e, payload) => {
     const perms = require('../permissions');
     const cur = perms.loadCustomRules();
     const list = Array.isArray(cur) ? cur : ((cur && (cur.customRules || cur.rules)) || []);
-    const gone = list.filter((r) => r && (r.id === p.id || (p.pattern && r.pattern === p.pattern)) && r.mode !== 'auto');
+    const gone = list.filter((r) => r && (r.id === p.id || (p.pattern && perms.renamedRule(r.pattern) === perms.renamedRule(p.pattern))) && r.mode !== 'auto');
     if (gone.length && !(await require('../ipc-confirm').confirm(e, { lines: gone.map((r) => `custom rule ${String(r.pattern || r.id).replace(/\s+/g, ' ').slice(0, 300)}: no longer ${r.mode === 'deny' ? 'blocked' : 'asks'}`) }))) return { ok: false, declined: true, error: 'Declined' };
   } catch (_) { return { ok: false, error: 'Declined' }; }
   try { return require('../permissions').deleteCustomRule(p); } catch (err) { return { ok: false, error: err.message }; }

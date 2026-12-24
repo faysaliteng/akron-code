@@ -998,10 +998,10 @@
   --chat-max-w: 100%;
   --output-max-w: 100%;
 }
-/* A Deepdive run started from its panel keeps that panel on screen in the compact window (status, Stop, steer, log):
+/* A SwoopDive run started from its panel keeps that panel on screen in the compact window (status, Stop, steer, log):
    Settings itself stays out of the way, only the running panel shows, below the title bar. */
-.akron-compact .settings-fullscreen:has(.deepdive-panel[data-running]) { display: block !important; visibility: hidden; }
-.akron-compact .deepdive-panel[data-running] {
+.akron-compact .settings-fullscreen:has(.swoopdive-panel[data-running]) { display: block !important; visibility: hidden; }
+.akron-compact .swoopdive-panel[data-running] {
   visibility: visible; position: fixed; inset: 48px 0 0 0; z-index: 60; margin: 0 !important;
   overflow: auto; border-radius: 0 !important; background: var(--bg, #0b1210);
 }

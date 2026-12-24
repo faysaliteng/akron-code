@@ -48,8 +48,8 @@ test('solo applies to one-coding-model jobs through a CLI or a plain OpenAI-comp
   const re = eval(/const SOLO_SKIP_RE = (\/.*\/i);/.exec(src)[1]); // eslint-disable-line no-eval
   for (const t of ['Write fib.py that prints the first 20 Fibonacci numbers and run it.', 'Fix the failing test in src/parse.js', 'Build a landing page for a coffee shop with a menu and a contact form', 'Add a dark mode toggle to the settings page']) assert.equal(re.test(t), false, t);
   for (const t of ['Open the browser and check the login page', 'take a screenshot of the app', 'generate an image of a cat', 'make slides about our roadmap', 'remember that I use pnpm', 'schedule this every morning', 'use a team of agents', 'deploy it to the server']) assert.equal(re.test(t), true, t);
-  assert.match(src, /workerTurn: opts\.workerTurn === true \|\| opts\.workerTurn === 'planner' \|\| opts\.workerTurn === 'reasoner' \|\| opts\.workerTurn === 'solo' \|\| opts\.workerTurn === 'deepdive' \? opts\.workerTurn : false,/);
-  assert.match(src, /workerTurn: cliOpts\.workerTurn === true \|\| cliOpts\.workerTurn === 'planner' \|\| cliOpts\.workerTurn === 'reasoner' \|\| cliOpts\.workerTurn === 'solo' \|\| cliOpts\.workerTurn === 'deepdive' \? cliOpts\.workerTurn : false,/);
+  assert.match(src, /workerTurn: opts\.workerTurn === true \|\| opts\.workerTurn === 'planner' \|\| opts\.workerTurn === 'reasoner' \|\| opts\.workerTurn === 'solo' \|\| opts\.workerTurn === 'swoopdive' \? opts\.workerTurn : false,/);
+  assert.match(src, /workerTurn: cliOpts\.workerTurn === true \|\| cliOpts\.workerTurn === 'planner' \|\| cliOpts\.workerTurn === 'reasoner' \|\| cliOpts\.workerTurn === 'solo' \|\| cliOpts\.workerTurn === 'swoopdive' \? cliOpts\.workerTurn : false,/);
 });
 
 test('the solo prompt drops blocks a solo turn cannot use (roster, skills, team note, lean-code rule) and keeps the rest', () => {

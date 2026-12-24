@@ -70,14 +70,14 @@ function acquireLock(ownerId = 'default', ttlMs = 15000) {
   }
 }
 
-// Deepdive and a chat turn's Computer Use share one helper and both post input: each would read the
-// other's events as the user's, and both would type into the same app. A Deepdive run claims the input for
+// SwoopDive and a chat turn's Computer Use share one helper and both post input: each would read the
+// other's events as the user's, and both would type into the same app. A SwoopDive run claims the input for
 // its whole length; Computer Use input refuses meanwhile, and a run does not start while Computer Use has
 // posted input in the last few seconds or holds the batch lock.
 let inputClaim = null; // { owner, at }
 let lastCuInputAt = 0;
 const CU_RECENT_MS = 4000;
-function claimInput(owner = 'deepdive') {
+function claimInput(owner = 'swoopdive') {
   if (inputClaim && inputClaim.owner !== owner) return { ok: false, holder: inputClaim.owner, error: `${inputClaim.owner} is using the mouse and keyboard.` };
   if (Date.now() - lastCuInputAt < CU_RECENT_MS) return { ok: false, holder: 'computer-use', error: 'Computer Use is acting in a chat right now. Wait for it to finish, or stop it first.' };
   const lk = acquireLock(owner);
@@ -85,7 +85,7 @@ function claimInput(owner = 'deepdive') {
   inputClaim = { owner, at: Date.now() };
   return { ok: true };
 }
-function releaseInput(owner = 'deepdive') {
+function releaseInput(owner = 'swoopdive') {
   if (inputClaim && inputClaim.owner === owner) { inputClaim = null; releaseLock(owner); }
   return { ok: true };
 }
@@ -291,7 +291,7 @@ function resolveZoomBox({ x1 = 0, y1 = 0, x2 = 400, y2 = 300 } = {}, meta = last
 // A dev build signed without a Team ID loses this grant on every reinstall.
 let axTrustCache = { at: 0, ok: true };
 async function assertCanPostInput(platform = process.platform) {
-  if (inputClaim) throw new Error(`Computer Use input is paused: ${inputClaim.owner === 'deepdive' ? 'Deepdive' : inputClaim.owner} is using the mouse and keyboard. Stop it first, or wait for it to finish.`);
+  if (inputClaim) throw new Error(`Computer Use input is paused: ${inputClaim.owner === 'swoopdive' ? 'SwoopDive' : inputClaim.owner} is using the mouse and keyboard. Stop it first, or wait for it to finish.`);
   lastCuInputAt = Date.now();
   if (platform !== 'darwin' || process.env.NODE_TEST_CONTEXT) return;
   if (Date.now() - axTrustCache.at > 5000) {

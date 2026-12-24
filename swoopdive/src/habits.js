@@ -1,0 +1,49 @@
+'use strict';
+/**
+ * Muscle memory: how a job went well the last time, for the next one like it. The model gets the steps as a tried way,
+ * with its first question, and can give the whole job in one call instead of finding the way again; what differs this
+ * time it fills in itself. Nothing is repeated blindly: the model decides, and every step is checked as always.
+ * Only smooth jobs whose steps have names are kept. Text that was typed is kept only as far as the user's own request
+ * said it; passwords never. Where it is kept is the caller's business (the app: in its sealed history, or nowhere).
+ */
+const plain = (t) => String(t || '').toLowerCase().normalize('NFKC');
+const wordsOf = (t) => new Set((plain(t).match(/[\p{L}]{2,}|[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu) || []));
+const KEEP = ['action', 'app', 'name', 'combo', 'on', 'hold', 'clicks', 'button', 'text', 'if', 'unless', 'until', 'ms', 'gone'];
+const MOST = 12; const LIKE = 0.6;
+
+/** The steps of a job as something to go by, or null when they say nothing without the picture they were made on. */
+function wayOf(steps, task) {
+  const said = plain(task); const out = [];
+  for (const s of steps || []) {
+    if (!s || s.action === 'look' || s.action === 'point') continue; if (s.password || s.given || ['mail', 'react', 'turn', 'drag'].includes(s.action)) return null;
+    const x = {}; for (const k of KEEP) if (s[k] !== undefined && s[k] !== '') x[k] = s[k];
+    if (['click', 'scroll'].includes(s.action) && !x.name) { if (s.action === 'scroll') continue; if (!s.target) return null; x.name = String(s.target); }
+    if (x.name) x.name = String(x.name).slice(0, 80);
+    if (s.action === 'type') { const end = /\n$/.test(String(s.text)) ? '\n' : ''; const t = String(s.text || '').replace(/\n$/, ''); x.text = (t && said.includes(plain(t)) ? t.slice(0, 120) : '…') + end; }
+    out.push(x);
+  }
+  return out.length && out.length <= MOST ? out : null;
+}
+
+/** The kept job that is most like this one: the same words but for names and numbers. */
+function likeIt(task, kept) {
+  const a = wordsOf(task); let best = null; let most = 0; if (!a.size) return null;
+  for (const k of kept || []) { if (!k || !Array.isArray(k.way) || !k.way.length) continue; const b = wordsOf(k.task); let both = 0; for (const w of a) if (b.has(w)) both++; const like = both / (a.size + b.size - both); if (like >= LIKE && like > most) { most = like; best = k; } }
+  return best;
+}
+/** What the model is told of it. */
+const asHint = (k) => (k ? `(A job like this one went well before: ${JSON.stringify(String(k.task).slice(0, 300))}${k.app ? ` in ${k.app}` : ''}, with these steps: ${JSON.stringify(k.way)}. If that way fits this job too, give all its steps in your first call, with the words and numbers of this job; "…" stands for text that was typed then. If it does not fit, leave it.)` : '');
+/** The same way in the hand language, one action per line; a field that was filled in is one line. */
+function asLines(way) {
+  const out = []; const sure = (t) => String(t).replace(/\n/g, '\\n');
+  for (let i = 0; i < way.length; i++) {
+    const s = way[i]; const next = way[i + 1]; const last = way[i + 2]; const when = s.if ? `if ${s.if}: ` : s.unless ? `unless ${s.unless}: ` : s.until ? `until ${s.until}: ` : '';
+    if (s.action === 'click' && s.name && next && next.action === 'key' && /^(cmd|ctrl)\+a$/.test(next.combo || '') && last && last.action === 'type' && !/\n/.test(last.text || '')) { out.push(`${when}fill ${s.name} = ${last.text}`); i += 2; continue; }
+    if (s.action === 'open') out.push(`${when}open ${s.app}`); else if (s.action === 'click') out.push(`${when}${s.on === true ? 'on' : s.on === false ? 'off' : s.button === 'right' ? 'right' : s.clicks === 2 ? 'double' : 'click'} ${s.name}`);
+    else if (s.action === 'key') out.push(`${when}key ${s.combo}`); else if (s.action === 'type') out.push(`${when}type ${sure(s.text)}`); else if (s.action === 'wait' && s.text) out.push(`${when}${s.gone ? 'gone' : 'wait'} ${s.text}`);
+  }
+  return out;
+}
+/** For the hand language: what is told of it. */
+const asWay = (k) => { const l = k ? asLines(k.way) : []; return l.length ? `(A job like this one went well before: ${JSON.stringify(String(k.task).slice(0, 300))}${k.app ? ` in ${k.app}` : ''}, with these lines:\n${l.join('\n')}\nIf that way fits this job too, write all its lines at once, with what is different this time; … stands for words you have to put in. If the screen looks different, find your own way.)` : ''; };
+module.exports = { wayOf, likeIt, asHint, asLines, asWay };

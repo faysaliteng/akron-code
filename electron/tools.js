@@ -1209,8 +1209,8 @@ const executors = {
   async teammate_worker(args = {}) { return require('./teammate-tools').worker(args); },
   // Item 46j: replay a recorded desktop workflow (gated as Computer Use by its computer_ name).
   // A whole job on the screen by the live computer agent (gated as Computer Use, full control, by its computer_ name).
-  async computer_deepdive_run(args = {}, execCtx = {}) { return require('./deepdive-tool').execute(args, execCtx); },
-  ...Object.fromEntries(require('./deepdive-tool').STEP_NAMES.map((n) => [n.replace('mcp__computer__', 'computer_'), (args = {}, execCtx = {}) => require('./deepdive-tool').executeStep(n, args, execCtx)])),
+  async computer_swoopdive_run(args = {}, execCtx = {}) { return require('./swoopdive-tool').execute(args, execCtx); },
+  ...Object.fromEntries(require('./swoopdive-tool').STEP_NAMES.map((n) => [n.replace('mcp__computer__', 'computer_'), (args = {}, execCtx = {}) => require('./swoopdive-tool').executeStep(n, args, execCtx)])),
   async computer_replay_desktop_skill(args = {}, execCtx = {}) { return require('./desktop-skill-tools').execute(args, execCtx); },
 
   // ---- Skills ----
@@ -1749,7 +1749,7 @@ const toolDefinitions = [
   { name: 'memory_delete', description: 'Delete a memory entry by its index.', parameters: { type: 'object', properties: { index: { type: 'number' } }, required: ['index'] } },
   ...require('./teammate-tools').DEFS,
   ...require('./desktop-skill-tools').DEFS,
-  ...require('./deepdive-tool').DEFS, ...require('./deepdive-tool').STEP_DEFS, // the steps: only in a chat with the Deepdive button on
+  ...require('./swoopdive-tool').DEFS, ...require('./swoopdive-tool').STEP_DEFS, // the steps: only in a chat with the SwoopDive button on
   { name: 'list_skills', description: 'List available skills.', parameters: { type: 'object', properties: {} } },
   { name: 'list_notebooks', description: 'List available notebooks.', parameters: { type: 'object', properties: {} } },
   { name: 'list_slash_commands', description: 'List available slash commands.', parameters: { type: 'object', properties: {} } },
@@ -1983,10 +1983,10 @@ const executorsByTool = {
   mcp__skills__list_skills: 'list_skills',
   mcp__skills__load_skill: 'load_skill',
 
-  // ---- Deepdive (Akron's only computer use) / Chrome ----
+  // ---- SwoopDive (Akron's only computer use) / Chrome ----
   mcp__computer__replay_desktop_skill: 'computer_replay_desktop_skill',
-  mcp__computer__deepdive: 'computer_deepdive_run',
-  ...Object.fromEntries(require('./deepdive-tool').STEP_NAMES.map((n) => [n, n.replace('mcp__computer__', 'computer_')])),
+  mcp__computer__swoopdive: 'computer_swoopdive_run',
+  ...Object.fromEntries(require('./swoopdive-tool').STEP_NAMES.map((n) => [n, n.replace('mcp__computer__', 'computer_')])),
   mcp__chrome__list_tabs: 'chrome_list_tabs',
   mcp__chrome__navigate: 'chrome_navigate',
   mcp__chrome__evaluate: 'chrome_evaluate',
@@ -2100,8 +2100,8 @@ const LONG_RUNNING = new Set([
   // Monitor blocks up to an hour, TaskOutput waits on a background task, and a
   // REPL evaluation can take 10 minutes.
   'Workflow', 'Monitor', 'TaskOutput', 'REPL', 'RemoteTrigger',
-  ...require('./deepdive-tool').STEP_NAMES, // a group of steps on a slow app
-  'mcp__computer__deepdive', // works until the job has ended (10 minutes at most)
+  ...require('./swoopdive-tool').STEP_NAMES, // a group of steps on a slow app
+  'mcp__computer__swoopdive', // works until the job has ended (10 minutes at most)
   'mcp__computer__replay_desktop_skill', // waits while the user types a secret step themselves (item 46j)
 ]);
 function toolTimeoutMs(name, args) {
@@ -2324,7 +2324,7 @@ async function runToolInner(name, args, ctx) {
       isError: true,
     };
   }
-  if (require('./deepdive-tool').isRetired(name)) return { content: require('./deepdive-tool').RETIRED_NOTE, isError: true };
+  if (require('./swoopdive-tool').isRetired(name)) return { content: require('./swoopdive-tool').RETIRED_NOTE, isError: true };
   const { shell, askUser, runSubagent, exitPlanMode, mcpListResources, mcpReadResource, setCwd, listAgents, stopTask, sendUserMessage, setGoal, createArtifact, requestSecret, approveTool } = ctx;
 
   {
@@ -3039,8 +3039,8 @@ async function runToolInner(name, args, ctx) {
       }
     }
     const content = await withTimeout(fn(finalArgs, { signal: ctx.signal, workspaceCwd: ctx.cwd, cwd: finalArgs.cwd, emit: ctx.emit, currentToolId: ctx.currentToolId, provider: ctx.provider, orchestrator: ctx.orchestrator, askUser: ctx.askUser, interactive: ctx.interactive, nonInteractive: ctx.nonInteractive, scheduled: ctx.scheduled, headless: ctx.headless, convId: ctx.convId, runId: ctx.runId,
-      // Deepdive runs on this chat's own runner and model, belongs to this chat, and goes by the user's own words.
-      ...(name.startsWith('mcp__computer__deepdive') ? { runAgent: ctx.runAgent, deepdiveFor: ctx.deepdiveFor, deepdiveTurn: ctx.deepdiveTurn, userWords: ctx.userWords, permissionMode: ctx.permissionMode } : {}) }), toolTimeoutMs(name, finalArgs), name, ctx.signal, ctx._toolAbort);
+      // SwoopDive runs on this chat's own runner and model, belongs to this chat, and goes by the user's own words.
+      ...(name.startsWith('mcp__computer__swoopdive') ? { runAgent: ctx.runAgent, swoopdiveFor: ctx.swoopdiveFor, swoopdiveTurn: ctx.swoopdiveTurn, userWords: ctx.userWords, permissionMode: ctx.permissionMode } : {}) }), toolTimeoutMs(name, finalArgs), name, ctx.signal, ctx._toolAbort);
     if (content && typeof content === 'object' && (content.isError || typeof content.content === 'string')) {
       if (content.isError) {
         try { require('./debug-logger').record('error', 'tool', name, String(content.content || '').slice(0, 600)); } catch (_) {}

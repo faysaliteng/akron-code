@@ -1479,7 +1479,8 @@ function ruleMatches(rule, toolName, args, cwd, { any = false, allow = false } =
   if (toolName.startsWith('mcp__')) {
     const named = tool === toolName
       || (tool.startsWith('mcp__') && (tool === 'mcp' || toolName.startsWith(tool + '__') || tool === 'mcp__*'))
-      || (tool.startsWith('mcp__') && tool.endsWith('*') && toolName.startsWith(tool.slice(0, -1)));
+      || (tool.startsWith('mcp__') && tool.endsWith('*') && toolName.startsWith(tool.slice(0, -1)))
+      || (!allow && tool === 'mcp__computer__swoopdive' && toolName.startsWith(tool + '_')); // denied or asked by its bare name: its steps are meant as well
     if (named) {
       if (specifier == null) return true;
       // A specifier narrows the rule to the call's path-like arguments; with none, an allow cannot be
@@ -1573,6 +1574,8 @@ function loadPermissions(cwd) {
       }
     }
   }
+  allow = asArray(allow).map(renamedRule); deny = asArray(deny).map(renamedRule); ask = asArray(ask).map(renamedRule);
+  customRules = customRules.map((cr) => (cr && typeof cr.pattern === 'string' ? { ...cr, pattern: renamedRule(cr.pattern) } : cr));
   p.allow = allow; p.deny = deny; p.ask = ask; p.customRules = customRules; p.additionalDirectories = additionalDirectories;
   if (defaultMode !== undefined) p.defaultMode = defaultMode;
   return {
@@ -2648,9 +2651,12 @@ function savePermissionRule({ rule, list = 'allow', settingsPath = null } = {}) 
   return { ok: true, rule: clean, list: targetList, settingsPath: filePath, rules: arr };
 }
 
+/** SwoopDive was called Deepdive before 1.8.62: a rule that names it by the old name goes on counting, under the new one. */
+const renamedRule = (r) => (typeof r === 'string' ? r.replace(/^(\s*mcp__computer__)deepdive/, '$1swoopdive') : r);
+
 /** The settings files (`sources` of loadPermissions) whose `list` holds this rule, besides `except`. */
 function filesWithRule(rule, list, sources, except = '') {
-  return [...new Set(asArray(sources))].filter((f) => f && f !== except && asArray(((readJsonSettings(f).permissions || {})[list])).includes(rule));
+  return [...new Set(asArray(sources))].filter((f) => f && f !== except && asArray(((readJsonSettings(f).permissions || {})[list])).map(renamedRule).includes(renamedRule(rule)));
 }
 
 function removePermissionRule({ rule, list = 'allow', settingsPath = null, cwd = null } = {}) {
@@ -2663,7 +2669,7 @@ function removePermissionRule({ rule, list = 'allow', settingsPath = null, cwd =
   const data = readJsonSettings(filePath);
   const perms = (data.permissions && typeof data.permissions === 'object') ? { ...data.permissions } : {};
   const prev = asArray(perms[targetList]);
-  const next = prev.filter((r) => r !== clean);
+  const next = prev.filter((r) => renamedRule(r) !== renamedRule(clean));
   if (next.length === prev.length) {
     // The page lists the rules of every settings file; this one is in another (the project's, or Claude Code's). It
     // used to answer "ok" and the rule stayed in the list without a word.
@@ -2739,7 +2745,7 @@ function saveCustomRule({ id = null, label = '', pattern, mode = 'ask', keywords
     enabled: true,
     updatedAt: Date.now(),
   };
-  const idx = list.findIndex((r) => r.id === rid || r.pattern === cleanPat);
+  const idx = list.findIndex((r) => r.id === rid || renamedRule(r.pattern) === renamedRule(cleanPat));
   if (idx >= 0) list[idx] = { ...list[idx], ...entry, id: list[idx].id };
   else list.push(entry);
   perms.customRules = list;
@@ -2755,7 +2761,7 @@ function deleteCustomRule({ id, pattern = null, settingsPath = null } = {}) {
   const data = readJsonSettings(filePath);
   const perms = (data.permissions && typeof data.permissions === 'object') ? { ...data.permissions } : {};
   const list = Array.isArray(perms.customRules) ? perms.customRules : [];
-  const next = list.filter((r) => r.id !== id && (!pattern || r.pattern !== pattern));
+  const next = list.filter((r) => r.id !== id && (!pattern || renamedRule(r.pattern) !== renamedRule(pattern)));
   perms.customRules = next;
   data.permissions = perms;
   writeJsonSettings(filePath, data);
@@ -2783,6 +2789,7 @@ module.exports = { isReadOnlyCall,
   loadPermissions,
   loadCustomRules,
   saveCustomRule,
+  renamedRule,
   deleteCustomRule,
   installSafeStarterPack,
   isSafeAllowRule,

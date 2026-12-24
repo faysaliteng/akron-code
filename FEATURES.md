@@ -336,17 +336,20 @@ Claude Desktop's sidebar now maps 1:1 onto working local features — not stubs.
 - Files: `electron/provider-oauth.js`, `electron/providertransport.js`; suites
   `test/provideroauth.test.js` (180) and `test/providertransport.test.js` (108).
 
-### Deepdive — the only computer use
+### SwoopDive — the only computer use
 
-- **One button at the message box.** On, the chat works only through Deepdive: it sees the whole screen and uses
-  the real mouse and keyboard. Off, the agent starts it by itself for a job that needs the screen.
-- **The chat's own model drives** (Claude with a subscription or a key; GPT, Gemini or Grok with a key). In a chat
-  whose model cannot, such as Codex, the best signed-in one that can takes the job.
-- **Your message is the permission** in Auto; Ask first shows one card per job. Payments, passwords and other sensitive
-  steps stay guarded. Esc or Stop ends a job.
+- **One small button at the message box.** On, the chat works only through SwoopDive: it sees the whole screen and works
+  with a pointer of its own. Off, the agent starts it by itself for a job that needs the screen.
+- **One flow, not stop and go.** The model writes one line for each action, and each line is carried out while the next is
+  being written.
+- **The chat's own model drives**: Claude with a subscription or a key, or any model with an API key (GPT, Gemini, Grok,
+  DeepSeek and others, also without eyes). In a chat whose model cannot, such as Codex, the best signed-in one that can
+  takes the job.
+- **Your message is the permission** in Auto; Ask first shows one card per job. It pays only when your words speak of it.
+  It fills in passwords itself. Esc twice or Stop ends a job.
 - The older single tools (screenshot, click, type and the rest) are gone since 1.8.60.
-- Files: `electron/deepdive-chat.js`, `electron/deepdive-tool.js`, `electron/ipc/ipc-deepdive.js`, `deepdive/`;
-  design and test log in `docs/DEEPDIVE.md`.
+- Files: `electron/swoopdive-chat.js`, `electron/swoopdive-drive.js`, `electron/swoopdive-tool.js`, `electron/ipc/ipc-swoopdive.js`, `swoopdive/`;
+  design and test log in `docs/SWOOPDIVE.md`.
 
 ### Desktop lifecycle — geometry, deep links, launch at login
 
@@ -374,7 +377,7 @@ Claude Desktop's sidebar now maps 1:1 onto working local features — not stubs.
 - **IPC** — `getDefaultCwd`, `getWorkspace`, `setWorkspace`, `pickFolder`; `autobot:run`
   defaults to the conversation workspace. The composer "Change" button and Code-panel picker
   rebind the working directory and persist it per conversation.
-- **Deepdive (computer use) ON by default**; macOS asks for Screen Recording and Accessibility once per version.
+- **SwoopDive (computer use) ON by default**; macOS asks for Screen Recording and Accessibility once per version.
 
 ### Cross-model continuity — per-project mindmap (2026-11-25)
 

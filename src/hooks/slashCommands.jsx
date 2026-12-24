@@ -9,7 +9,7 @@ import { STYLES, uid, usedTokens, resolveEffectiveContextWindow, effectiveUsageF
 import { formatDoctorReport } from '../utils/doctorReport.js';
 import { startGoal, goalPrompt, goalLabel } from '../utils/goals.js';
 import { platformKeys } from '../ide/shortcuts.js';
-import { DEEPDIVE_ON_EVENT } from '../utils/deepdiveChat.js';
+import { SWOOPDIVE_ON_EVENT } from '../utils/swoopdiveChat.js';
 import { requestSettingsFocus } from '../utils/settingsFocus.js';
 import { rewindSkippedLines } from '../utils/rewindResult.js';
 import { tf } from '../i18n-dom.js';
@@ -55,6 +55,7 @@ export async function runSlashCommandImpl(raw, opts = {}, ctx = {}) {
     branch: 'fork', fork: 'fork',
     name: 'rename',
     'code-review': 'review',
+    deepdive: 'swoopdive', // its name before 1.8.62
     schedule: 'schedule', loops: 'schedule', loop: 'schedule',
   };
   const cmd = ALIAS[rawCmd] || rawCmd;
@@ -566,33 +567,33 @@ export async function runSlashCommandImpl(raw, opts = {}, ctx = {}) {
       send(task, undefined, undefined, { bestOfN: { goal: task, ...(nm ? { n: Number(nm[1]) } : {}) } });
       break;
     }
-    case 'deepdive': {
-      // Deepdive from the chat: `/deepdive <task>` turns the button at the message box on and sends the task, so the chat's own
+    case 'swoopdive': {
+      // SwoopDive from the chat: `/swoopdive <task>` turns the button at the message box on and sends the task, so the chat's own
       // model drives; `--live` or `--background` starts the live agent instead (it needs an OpenAI or Gemini key).
-      // `/deepdive` alone, or with Deepdive switched off, opens its panel in Settings → Permissions & Privacy.
-      const dd = window.autobot && window.autobot.deepdive;
+      // `/swoopdive` alone, or with SwoopDive switched off, opens its panel in Settings → Permissions & Privacy.
+      const dd = window.autobot && window.autobot.swoopdive;
       const words = argText.split(/\s+/).filter(Boolean);
       const flags = new Set(words.filter((w) => /^--/.test(w)).map((w) => w.slice(2).toLowerCase()));
       const taskText = words.filter((w) => !/^--/.test(w)).join(' ').trim();
       if (!dd || !(features && features.deepdive) || !taskText) {
-        if (dd && !(features && features.deepdive)) note('Deepdive is switched off. Turn it on under Settings → Permissions & Privacy → Deepdive, then try `/deepdive <task>`.');
-        else if (!taskText) note('Tell Deepdive what to do: `/deepdive open Calculator and compute 12 times 7`.');
-        requestSettingsFocus('deepdive');
+        if (dd && !(features && features.deepdive)) note('SwoopDive is switched off. Turn it on under Settings → Permissions & Privacy → SwoopDive, then try `/swoopdive <task>`.');
+        else if (!taskText) note('Tell SwoopDive what to do: `/swoopdive open Calculator and compute 12 times 7`.');
+        requestSettingsFocus('swoopdive');
         openSettingsAt('security');
         break;
       }
       if (!flags.has('live') && !flags.has('background')) {
-        if (streaming) { note('Wait for the current run to finish, then send `/deepdive <task>` again.'); break; }
-        window.dispatchEvent(new CustomEvent(DEEPDIVE_ON_EVENT)); // DeepdivePill turns itself on in the same tick
+        if (streaming) { note('Wait for the current run to finish, then send `/swoopdive <task>` again.'); break; }
+        window.dispatchEvent(new CustomEvent(SWOOPDIVE_ON_EVENT, { detail: { convId: activeId || null } })); // SwoopDivePill turns itself on in the same tick
         send(taskText);
         break;
       }
       const mode = flags.has('background') ? 'background' : 'drive';
       try {
         const r = await dd('run', { task: taskText, mode });
-        if (r && r.ok) note(`**Deepdive** started (${mode}): ${taskText}\n\nIt pauses when you move the mouse or type, and stops on Escape twice. Progress and the audit trail are in Settings → Permissions & Privacy → Deepdive.`);
-        else note('⚠️ Deepdive could not start: ' + ((r && r.error) || 'unknown error'));
-      } catch (e) { note('⚠️ Deepdive could not start: ' + (e && e.message || e)); }
+        if (r && r.ok) note(`**SwoopDive** started (${mode}): ${taskText}\n\nIt pauses when you move the mouse or type, and stops on Escape twice. Progress and the audit trail are in Settings → Permissions & Privacy → SwoopDive.`);
+        else note('⚠️ SwoopDive could not start: ' + ((r && r.error) || 'unknown error'));
+      } catch (e) { note('⚠️ SwoopDive could not start: ' + (e && e.message || e)); }
       break;
     }
     case 'subagents': {

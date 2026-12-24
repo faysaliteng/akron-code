@@ -1,0 +1,22 @@
+<!doctype html><meta charset="utf-8"><title>SwoopDive hands</title>
+<!-- What a hand does on a page: rows picked with a key held down, a line drawn in one stroke, a button far down. Read by test/windows-live.js. -->
+<style>body{font:16px sans-serif;margin:16px}button,li{user-select:none}#rows{list-style:none;padding:0;width:300px}#rows li{padding:8px;border:1px solid #999;margin:2px 0}#rows li.on{background:#1ACCB8}canvas{border:2px solid #082E6B;touch-action:none}#far button{display:block;margin:6px 0;width:200px;height:32px}</style>
+<h1 id="said">Ready</h1>
+<ul id="rows"><li>Apple row</li><li>Berry row</li><li>Cherry row</li><li>Date row</li></ul>
+<canvas id="c" width="600" height="220" aria-label="Drawing area" role="img"></canvas>
+<div id="far"></div>
+<script>
+const said = (t) => { document.getElementById('said').textContent = t; document.title = `${t} - SwoopDive hands`; };
+const rows = [...document.querySelectorAll('#rows li')]; let last = 0;
+rows.forEach((li, i) => li.addEventListener('click', (e) => {
+  if (e.shiftKey) rows.forEach((r, k) => r.classList.toggle('on', k >= Math.min(last, i) && k <= Math.max(last, i)));
+  else if (e.metaKey || (e.ctrlKey && !/Mac/.test(navigator.platform))) li.classList.toggle('on');
+  else rows.forEach((r) => r.classList.toggle('on', r === li));
+  last = i; said(`Picked ${rows.filter((r) => r.classList.contains('on')).map((r) => r.textContent.split(' ')[0]).join(' and ') || 'nothing'}`);
+}));
+const c = document.getElementById('c'); const g = c.getContext('2d'); let way = null; g.lineWidth = 4; g.strokeStyle = '#082E6B';
+c.addEventListener('pointerdown', (e) => { way = [[e.offsetX, e.offsetY]]; c.setPointerCapture(e.pointerId); });
+c.addEventListener('pointermove', (e) => { if (!way) return; const [x, y] = way[way.length - 1]; way.push([e.offsetX, e.offsetY]); g.beginPath(); g.moveTo(x, y); g.lineTo(e.offsetX, e.offsetY); g.stroke(); });
+c.addEventListener('pointerup', () => { const ys = way.map((p) => p[1]); const first = way[0], end = way[way.length - 1]; const up = Math.round(first[1] - Math.min(...ys)); said(`Drawn ${up > 60 && Math.abs(end[1] - first[1]) < 12 && end[0] - first[0] > 150 ? 'a hill' : 'something else'}`); c.dataset.way = JSON.stringify(way); way = null; });
+for (let i = 1; i <= 60; i++) { const b = document.createElement('button'); b.textContent = `Shelf ${i}`; b.onclick = () => said(`Opened shelf ${i}`); document.getElementById('far').append(b); }
+</script>

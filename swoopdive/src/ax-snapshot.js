@@ -1,0 +1,257 @@
+'use strict';
+const { siteOf } = require('./vault');
+/**
+ * SwoopDive phase 1: a snapshot of one app's accessibility tree with short element ids.
+ *
+ * The native layer (macOS: the Swift helper's `ax_tree`; later Windows UIA and Linux
+ * AT-SPI) answers a flat list of nodes `{i, p, d, role, title, desc, value, ident,
+ * placeholder, x, y, w, h, enabled, focused, actions}` plus a snapshot handle. This
+ * module is pure JavaScript (no Electron, no native calls) so it is unit-tested with
+ * fixtures and shared by every OS adapter:
+ *
+ *   - picks the elements worth showing the model (controls, fields, links, rows, text
+ *     with words) and gives each a short id `e1`, `e2`, … in reading order;
+ *   - renders them as compact lines (`[e12] button "Save" (410,220 120×30)`), the
+ *     text twin of a set-of-marks overlay, and lists the marks for the HUD to draw;
+ *   - fingerprints every element so a later snapshot can say whether `e12` is still
+ *     the same control (grounding.js re-matches when the app redrew);
+ *   - diffs two snapshots ("did anything change after the click?").
+ */
+
+const INTERACTIVE_ROLES = new Set([
+  'AXButton', 'AXPopUpButton', 'AXMenuButton', 'AXCheckBox', 'AXRadioButton', 'AXTextField', 'AXTextArea',
+  'AXSecureTextField', 'AXComboBox', 'AXLink', 'AXSlider', 'AXIncrementor', 'AXDisclosureTriangle', 'AXMenuItem',
+  'AXMenuBarItem', 'AXTab', 'AXSwitch', 'AXToggle', 'AXColorWell', 'AXCell', 'AXRow', 'AXOutlineRow', 'AXSearchField',
+  'AXDateField', 'AXTimeField', 'AXStepper', 'AXRadioGroup', 'AXTabGroup', 'AXSegmentedControl',
+]);
+const TEXT_ROLES = new Set(['AXStaticText', 'AXHeading', 'AXTextField', 'AXTextArea', 'AXValueIndicator']);
+const PRESS_LIKE = new Set(['Press', 'Confirm', 'Pick', 'Open', 'ShowMenu', 'Increment', 'Decrement']);
+const SECURE_ROLES = new Set(['AXSecureTextField']);
+
+/** `AXPopUpButton` → `pop-up button`; `AXStaticText` → `text`. */
+function roleWord(role, subrole) {
+  const r = String(subrole || role || '').replace(/^AX/, '');
+  const map = { StaticText: 'text', TextField: 'field', TextArea: 'text area', PopUpButton: 'pop-up', MenuButton: 'menu button', MenuItem: 'menu item', MenuBarItem: 'menu', CheckBox: 'checkbox', RadioButton: 'radio', DisclosureTriangle: 'disclosure', SecureTextField: 'password field', SearchField: 'search field', OutlineRow: 'row', ComboBox: 'combo box', Image: 'image', Heading: 'heading', Link: 'link', Button: 'button', Tab: 'tab', Row: 'row', Cell: 'cell', Slider: 'slider', Switch: 'switch', Toggle: 'toggle' };
+  if (map[r]) return map[r];
+  return r.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase() || 'element';
+}
+
+function clip(s, n) { s = String(s == null ? '' : s).replace(/\s+/g, ' ').trim(); return s.length > n ? `${s.slice(0, n - 1)}…` : s; }
+/** An identifier is a label only when a person wrote it: `_NS:122`-style auto ids are not words. */
+function usefulIdent(id) { const s = String(id || '').trim(); return s && !/^_NS:|^_?[A-Z]{2,}:\d|^\d+$/.test(s) ? s : ''; }
+/** A sentence that is longer than a name: told whole. The value of a heading is only its level. */
+function wholeOf(n, secure) { const t = String((n.role === 'AXHeading' ? n.title || n.desc : n.value || n.title) || ''); return TEXT_ROLES.has(n.role) && !secure && t.length > 60 ? { whole: t.slice(0, 600) } : {}; }
+function labelOf(n) { return clip(n.title || n.desc || n.placeholder || usefulIdent(n.ident) || '', 60); }
+/** Is there anything in this password field? Only yes or no: never the text, never its length. */
+function isFilled(n) { return isSecureNode(n) && (n.filled === true || String(n.value || '').length > 0); }
+function isSecureNode(n) { return !!n && (SECURE_ROLES.has(n.role) || SECURE_ROLES.has(n.subrole) || /password|secure/i.test(String(n.subrole || ''))); }
+function hasFrame(n) { return Number(n.w) > 0 && Number(n.h) > 0; }
+function isPressable(n) { return Array.isArray(n.actions) && n.actions.some((a) => PRESS_LIKE.has(a)); }
+
+/** What the model may want to see: a control, a field, or text that says something. */
+function isMarkable(n) {
+  if (!hasFrame(n)) return false;
+  if (n.role === 'AXWindow' || n.role === 'AXGroup' || n.role === 'AXScrollArea' || n.role === 'AXSplitGroup' || n.role === 'AXToolbar') return false;
+  if (INTERACTIVE_ROLES.has(n.role) || isPressable(n)) return true;
+  if (TEXT_ROLES.has(n.role)) return Boolean(clip(n.value || n.title || n.desc, 200));
+  return false;
+}
+
+/** Stable identity of a control across snapshots: role plus its own words, not its position. */
+function fingerprint(n) {
+  return [n.role || '', n.subrole || '', n.ident || '', n.title || '', n.desc || '', n.placeholder || ''].map((s) => String(s).trim().toLowerCase()).join('|');
+}
+
+function center(n) { return { x: Math.round(Number(n.x) + Number(n.w) / 2), y: Math.round(Number(n.y) + Number(n.h) / 2) }; }
+
+/** Reading order: top to bottom in bands of ~24 px, left to right inside a band. */
+function readingOrder(a, b) {
+  const ba = Math.floor(Number(a.y) / 24), bb = Math.floor(Number(b.y) / 24);
+  return ba !== bb ? ba - bb : Number(a.x) - Number(b.x);
+}
+
+/**
+ * Build a snapshot from a native answer.
+ * @param {object} raw   `{snap, nodes, app, focusedWindow, inspected, timedOut, truncated, elapsedMs}`
+ * @param {object} [o]   `{maxElements=150, now=Date.now()}`
+ */
+function buildSnapshot(raw, o = {}) {
+  const maxElements = Math.max(10, Math.min(600, Number(o.maxElements) || 150));
+  const at = Number.isFinite(o.now) ? o.now : Date.now();
+  const nodes = Array.isArray(raw && raw.nodes) ? raw.nodes : [];
+  const byIndex = new Map(nodes.map((n) => [n.i, n]));
+  // Each window root gets a number so a line can say which window a control is in.
+  const windows = nodes.filter((n) => n.role === 'AXWindow');
+  const windowOf = (n) => { let cur = n; let guard = 0; while (cur && cur.p >= 0 && guard++ < 200) { cur = byIndex.get(cur.p); if (cur && cur.role === 'AXWindow') return cur; } return cur && cur.role === 'AXWindow' ? cur : null; };
+  // Reading order inside a window; the focused window's elements come first, then the others in order.
+  const focusedWin = windows.find((w) => w.title && w.title === String((raw && raw.focusedWindow) || '')) || windows[0] || null;
+  const winRank = (n) => { const w = windowOf(n); if (!w) return windows.length + 1; return w === focusedWin ? 0 : windows.indexOf(w) + 1; };
+  // What a page has scrolled away comes last: the list is short, and nobody can click it now.
+  const picked = nodes.filter(isMarkable).sort((a, b) => (winRank(a) - winRank(b)) || (a.off ? 1 : 0) - (b.off ? 1 : 0) || readingOrder(a, b));
+  const rowOf = (n) => { for (let q = n, k = 0; q && k < 12; q = byIndex.get(q.p), k++) if (/^AX(Row|OutlineRow)$/.test(q.role)) return q.i; return -1; }; // the cells of one row belong together
+  // Controls that are there, but scrolled out of view: nobody can click them now, but their app can bring them into view.
+  const outside = (n) => { if (n.off || !hasFrame(n)) return true; const w = windowOf(n); const c = center(n); return !!w && hasFrame(w) && (c.x < w.x || c.y < w.y || c.x > w.x + w.w || c.y > w.y + w.h); };
+  const away = nodes.filter((n) => n.role !== 'AXWindow' && (INTERACTIVE_ROLES.has(n.role) || TEXT_ROLES.has(n.role) || isPressable(n)) && !isSecureNode(n) && (labelOf(n) || n.value) && outside(n)).slice(0, 600).map((n) => { const w = windowOf(n); return { index: n.i, kind: TEXT_ROLES.has(n.role) ? 'text' : roleWord(n.role, n.subrole), label: labelOf(n) || clip(n.value, 60), windowIndex: w ? windows.indexOf(w) + 1 : 0, center: hasFrame(n) ? center(n) : null, row: rowOf(n) }; });
+  const seen = new Set();
+  const elements = [];
+  for (const n of picked) {
+    // Two nodes with the same words at the same spot (a row and its own text) show once; the
+    // first in reading order (the container) keeps the id. Unlabelled nodes are never merged.
+    const words = clip(n.title || n.desc || n.value || n.placeholder || '', 200).toLowerCase();
+    const key = words ? `${words}@${Math.round(n.x / 4)},${Math.round(n.y / 4)}` : '';
+    if (key && seen.has(key)) continue;
+    if (key) seen.add(key);
+    if (elements.length >= maxElements) break;
+    const win = windowOf(n);
+    const secure = isSecureNode(n);
+    elements.push({
+      id: `e${elements.length + 1}`,
+      index: n.i,
+      role: n.role,
+      subrole: n.subrole || '',
+      kind: roleWord(n.role, n.subrole),
+      label: labelOf(n), ...wholeOf(n, secure),
+      // A password field's value never leaves this module: AppKit gives bullets (a length leak), a
+      // "show password" toggle or a custom field gives the secret itself.
+      value: secure ? '' : clip(n.value || '', 80), ...(Number.isFinite(n.min) && Number.isFinite(n.max) && n.max > n.min ? { min: n.min, max: n.max } : {}),
+      placeholder: n.placeholder || '',
+      ident: n.ident || '',
+      frame: { x: Number(n.x), y: Number(n.y), w: Number(n.w), h: Number(n.h) },
+      center: center(n),
+      enabled: n.enabled !== false,
+      focused: n.focused === true,
+      secure,
+      ...(secure ? { filled: isFilled(n) } : {}),
+      actions: Array.isArray(n.actions) ? n.actions.slice() : [],
+      pressable: isPressable(n),
+      windowIndex: win ? windows.indexOf(win) + 1 : 0,
+      ...(rowOf(n) >= 0 ? { row: rowOf(n) } : {}),
+      fp: fingerprint(n),
+    });
+  }
+  // Which site a password field belongs to: that of the page (or the frame in it) around the field, as the browser tells it.
+  const siteAround = (n) => { for (let q = n, k = 0; q && k < 200; q = byIndex.get(q.p), k++) if (q.role === 'AXWebArea' || q.url) return { page: true, site: siteOf(q.url) }; return { page: false, site: '' }; };
+  for (const e of elements) if (e.secure) Object.assign(e, siteAround(byIndex.get(e.index)));
+  const byId = new Map(elements.map((e) => [e.id, e]));
+  const app = raw && raw.app && typeof raw.app === 'object' ? raw.app : {};
+  // Every password field in the walked tree, not only the ones that made the capped element list (the helper
+  // reports them on their own; older helpers do not, then the nodes themselves are scanned).
+  const secureFrames = [];
+  const addFrame = (f) => { if (f && Number(f.w) > 0 && Number(f.h) > 0) { const r = { x: Number(f.x), y: Number(f.y), w: Number(f.w), h: Number(f.h) }; if (!secureFrames.some((q) => q.x === r.x && q.y === r.y && q.w === r.w && q.h === r.h)) secureFrames.push(r); } };
+  for (const n of nodes) if (isSecureNode(n)) addFrame(n);
+  if (raw && Array.isArray(raw.secureFrames)) for (const f of raw.secureFrames) addFrame(f);
+  // The focused control, even when it is past the element cap or outside the walk (helper `focus`).
+  const focusedEl = elements.find((e) => e.focused) || null;
+  const focusedNode = nodes.find((n) => n.focused === true) || null;
+  const rf = raw && raw.focus && typeof raw.focus === 'object' ? raw.focus : null;
+  let focus = null;
+  if (focusedEl) focus = { inView: true, id: focusedEl.id, role: focusedEl.role, subrole: focusedEl.subrole, kind: focusedEl.kind, label: focusedEl.label, placeholder: focusedEl.placeholder, secure: focusedEl.secure, page: siteAround(byIndex.get(focusedEl.index)).page, ...(focusedEl.secure ? { filled: focusedEl.filled, site: focusedEl.site } : {}), frame: focusedEl.frame };
+  else if (focusedNode || rf) {
+    const fn = focusedNode || rf;
+    focus = { inView: false, id: '', role: String(fn.role || ''), subrole: String(fn.subrole || ''), kind: roleWord(fn.role, fn.subrole), label: labelOf(fn), placeholder: String(fn.placeholder || ''), secure: isSecureNode(fn) || !!(rf && rf.secure), ...(focusedNode ? { page: siteAround(focusedNode).page } : {}), ...(isFilled(fn) ? { filled: true } : {}), frame: hasFrame(fn) ? { x: Number(fn.x), y: Number(fn.y), w: Number(fn.w), h: Number(fn.h) } : null };
+  }
+  if (focus && focus.secure && focus.frame) addFrame(focus.frame);
+  // A question of the app itself over its front window, as Safari's "Do you want to save this password?" is.
+  const asking = nodes.find((n) => n.role === 'AXSheet' && windowOf(n) === focusedWin) || null; let sheet = null;
+  if (asking) {
+    const inside = nodes.filter((n) => { for (let q = byIndex.get(n.p), k = 0; q && k < 40; q = byIndex.get(q.p), k++) if (q === asking) return true; return false; });
+    sheet = { words: clip(inside.filter((n) => n.role === 'AXStaticText').map((n) => String(n.value || n.title || n.desc || '')).join(' ').trim(), 300), buttons: inside.filter((n) => n.role === 'AXButton').map((n) => labelOf(n)).filter(Boolean),
+      secure: inside.some(isSecureNode), frame: hasFrame(asking) ? { x: Number(asking.x), y: Number(asking.y), w: Number(asking.w), h: Number(asking.h) } : null };
+  }
+  // `true`/`false` from a helper that reports it; null when the helper is older and cannot say.
+  const focusKnown = raw && typeof raw.focusKnown === 'boolean' ? (raw.focusKnown || !!focus) : (focus ? true : null);
+  return {
+    snap: String((raw && raw.snap) || ''),
+    at,
+    app: { name: String(app.name || app.localizedName || ''), bundleId: String(app.bundleId || app.bundle || ''), pid: Number(app.pid) || 0 },
+    focusedWindow: String((raw && raw.focusedWindow) || ''),
+    windows: windows.map((w, i) => ({ n: i + 1, title: clip(w.title || '', 80), frame: { x: Number(w.x), y: Number(w.y), w: Number(w.w), h: Number(w.h) } })),
+    // The front window's rectangle in screen points (the live capture is cropped to it when a target app is named).
+    windowFrame: focusedWin && Number(focusedWin.w) > 0 ? { x: Number(focusedWin.x), y: Number(focusedWin.y), w: Number(focusedWin.w), h: Number(focusedWin.h) } : null,
+    elements,
+    away,
+    secureFrames,
+    webSoon: Number(raw && raw.webSoon) || 0, // ms until this browser shows what is on its pages
+    focus,
+    sheet,
+    focusKnown,
+    stats: { nodes: nodes.length, inspected: Number(raw && raw.inspected) || nodes.length, timedOut: Boolean(raw && raw.timedOut), truncated: Boolean(raw && raw.truncated) || picked.length > elements.length, treeIncomplete: Boolean(raw && (raw.timedOut || raw.truncated)), elapsedMs: Number(raw && raw.elapsedMs) || 0 },
+    resolve(id) { return byId.get(String(id || '').trim().toLowerCase()) || null; },
+    /**
+     * The one element whose own label (else value) is exactly `label`, case-insensitively; a `kind` narrows twins
+     * ("9" the button, not "9" the display). Several left → `{ ambiguous: [...] }`; none → null. Press by label lets a
+     * small model name a keypad key or a list entry without reading ids off a long view.
+     */
+    resolveLabel(label, { kind = '' } = {}) {
+      const want = String(label == null ? '' : label).trim().toLowerCase();
+      if (!want) return null;
+      const norm = (v) => String(v == null ? '' : v).trim().toLowerCase();
+      let hits = elements.filter((e) => e.enabled !== false && (norm(e.label) === want || (!e.label && norm(e.value) === want)));
+      if (!hits.length) hits = elements.filter((e) => e.enabled !== false && norm(e.value) === want);
+      if (kind && hits.length > 1) { const k = hits.filter((e) => e.kind === kind); if (k.length) hits = k; }
+      if (hits.length > 1) { const pressable = hits.filter((e) => PRESS_LIKE.has(e.role) || e.kind === 'button'); if (pressable.length === 1) hits = pressable; }
+      if (hits.length === 1) return hits[0];
+      return hits.length ? { ambiguous: hits } : null;
+    },
+    marks() { return elements.map((e) => ({ id: e.id, x: e.frame.x, y: e.frame.y, w: e.frame.w, h: e.frame.h, label: e.label, focused: e.focused, secure: e.secure })); },
+    render(opts) { return renderSnapshot(this, opts); },
+  };
+}
+
+/** One line per element, the model-facing twin of the marks overlay. */
+function renderSnapshot(snapshot, { maxLines = 150, coordinates = true } = {}) {
+  const out = [];
+  const head = [snapshot.app.name || 'App'];
+  if (snapshot.focusedWindow) head.push(`window "${clip(snapshot.focusedWindow, 60)}"`);
+  if (snapshot.windows.length > 1) head.push(`${snapshot.windows.length} windows`);
+  out.push(head.join(' · '));
+  let lines = 0;
+  for (const e of snapshot.elements) {
+    if (lines >= maxLines) { out.push(`… ${snapshot.elements.length - lines} more elements (ask for a narrower view)`); break; }
+    const bits = [`[${e.id}]`, e.kind];
+    if (e.label) bits.push(`"${e.label}"`);
+    if (e.value && e.value !== e.label) bits.push(`= "${clip(e.value, 40)}"`);
+    if (e.placeholder && e.placeholder !== e.label) bits.push(`placeholder "${clip(e.placeholder, 30)}"`);
+    if (coordinates) bits.push(`(${e.frame.x},${e.frame.y} ${e.frame.w}×${e.frame.h})`);
+    if (snapshot.windows.length > 1 && e.windowIndex) bits.push(`w${e.windowIndex}`);
+    if (e.focused) bits.push('focused');
+    if (!e.enabled) bits.push('disabled');
+    if (e.secure) bits.push(e.filled ? 'secure, filled in' : 'secure');
+    out.push(bits.join(' '));
+    lines++;
+  }
+  if (snapshot.stats.timedOut) out.push('(the tree was read within its time budget; deeper parts may be missing)');
+  else if (snapshot.stats.truncated) out.push('(more elements exist; narrow the view or scroll)');
+  return out.join('\n');
+}
+
+/**
+ * Find the element of `next` that is `el` (from an older snapshot): same fingerprint,
+ * nearest frame. Returns null when none shares its fingerprint.
+ */
+function rematch(el, next) {
+  if (!el || !next) return null;
+  const same = next.elements.filter((e) => e.fp === el.fp);
+  if (!same.length) return null;
+  same.sort((a, b) => dist(a.center, el.center) - dist(b.center, el.center));
+  return same[0];
+}
+function dist(a, b) { return Math.hypot(a.x - b.x, a.y - b.y); }
+
+/** What changed between two snapshots, by fingerprint (ids are per snapshot). */
+function diffSnapshots(prev, next) {
+  // Twins (two "Back" buttons) get an ordinal, so a second one appearing counts as added.
+  const keyed = (els) => { const m = new Map(), seen = new Map(); for (const e of els) { const base = `${e.fp}#${e.windowIndex}`; const k = (seen.get(base) || 0) + 1; seen.set(base, k); m.set(`${base}#${k}`, e); } return m; };
+  const pf = keyed(prev ? prev.elements : []), nf = keyed(next ? next.elements : []);
+  const added = [], removed = [], changed = [];
+  for (const [k, e] of nf) {
+    const p = pf.get(k);
+    if (!p) added.push(e);
+    else if (p.value !== e.value || p.focused !== e.focused || p.enabled !== e.enabled) changed.push({ before: p, after: e });
+  }
+  for (const [k, e] of pf) if (!nf.has(k)) removed.push(e);
+  const focusMoved = (prev && prev.focusedWindow) !== (next && next.focusedWindow);
+  return { added, removed, changed, focusMoved, any: Boolean(added.length || removed.length || changed.length || focusMoved) };
+}
+
+module.exports = { buildSnapshot, renderSnapshot, rematch, diffSnapshots, fingerprint, isMarkable, roleWord, INTERACTIVE_ROLES, PRESS_LIKE };

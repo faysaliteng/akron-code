@@ -36,7 +36,7 @@ const sessionEndListeners = new Set(); // window-modes.js: a finished run gives 
 const activityListeners = new Set(); // window-modes.js: compact the app while the agent acts
 
 const IDLE_HIDE_MS = 4500;
-// Deepdive: while a run is live the HUD (and its Stop) stays up between labels: a long `type`, a settle or the
+// SwoopDive: while a run is live the HUD (and its Stop) stays up between labels: a long `type`, a settle or the
 // model thinking used to outlast the 4.5 s idle timer and take Stop and Esc away. In Background mode the
 // keyboard is the user's, so bare Escape is left to their apps and the stop key is Cmd/Ctrl+Shift+Esc only.
 let session = { active: false, bareEscape: true };
@@ -76,7 +76,7 @@ function onStop(fn) {
   return () => stopListeners.delete(fn);
 }
 
-/** `fn` runs when a Deepdive run ends (its session goes from live to over). */
+/** `fn` runs when a SwoopDive run ends (its session goes from live to over). */
 function onSessionEnd(fn) {
   if (typeof fn !== 'function') return () => {};
   sessionEndListeners.add(fn);
@@ -149,7 +149,7 @@ function buildOverlayHtml() {
   .mk.secure { border-style: dashed; border-color: #f87171; }
   .mk.secure > b { background: #fecaca; border-color: #f87171; }
   .mk.hit { border-width: 3px; border-color: #34d399; }
-  /* Deepdive guide: circles, arrows and a step card drawn over the screen (Background mode shows where
+  /* SwoopDive guide: circles, arrows and a step card drawn over the screen (Background mode shows where
      the agent acts while the real pointer stays the user's). */
   #guide { position: fixed; inset: 0; pointer-events: none; }
   #guide svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
@@ -226,7 +226,7 @@ function buildOverlayHtml() {
     <div id="tag"><span class="dot"></span><span>Akron</span><span class="act" id="act">Working</span></div>
   </div>
   <script>
-    // Deepdive element marks: [{ id, x, y, w, h, focused, secure }] in overlay-local points.
+    // SwoopDive element marks: [{ id, x, y, w, h, focused, secure }] in overlay-local points.
     window.__akronSetMarks = (marks, hitId) => {
       const box = document.getElementById('marks');
       if (!box) return;
@@ -241,7 +241,7 @@ function buildOverlayHtml() {
         box.appendChild(d);
       }
     };
-    // Deepdive guide: { circles: [{x,y,r,label}], arrows: [{x1,y1,x2,y2,label}], card: {step, of, title, text} } in overlay-local points.
+    // SwoopDive guide: { circles: [{x,y,r,label}], arrows: [{x1,y1,x2,y2,label}], card: {step, of, title, text} } in overlay-local points.
     window.__akronSetGuide = (g) => {
       const gg = document.getElementById('gg');
       const card = document.getElementById('card');
@@ -378,9 +378,9 @@ function registerEscapeShortcut(el) {
 }
 
 /**
- * Deepdive run lifetime: `{ active: true, bareEscape }` keeps the HUD up (no idle hide) until
- * `{ active: false }`; `bareEscape: false` leaves Escape to the user's apps. `ownSign`: Deepdive shows its own
- * sign and pointer (deepdive/src/badge.js), so the pill and the overlay stay away; the window still hears of the activity.
+ * SwoopDive run lifetime: `{ active: true, bareEscape }` keeps the HUD up (no idle hide) until
+ * `{ active: false }`; `bareEscape: false` leaves Escape to the user's apps. `ownSign`: SwoopDive shows its own
+ * sign and pointer (swoopdive/src/badge.js), so the pill and the overlay stay away; the window still hears of the activity.
  */
 function setSession({ active = false, bareEscape = true, ownSign = false } = {}) {
   const el = getElectron();
@@ -431,7 +431,7 @@ function applyClickThrough(win) {
 function resetIdleTimer() {
   if (idleTimer) clearTimeout(idleTimer);
   idleTimer = null;
-  if (session.active) return; // a live Deepdive run keeps the HUD and its Stop
+  if (session.active) return; // a live SwoopDive run keeps the HUD and its Stop
   idleTimer = setTimeout(() => hideHud(), IDLE_HIDE_MS);
 }
 
@@ -616,10 +616,10 @@ async function previewHud(durationMs = 1800) {
 }
 
 /**
- * Deepdive: draw numbered element marks on the overlay (screen points → overlay-local).
+ * SwoopDive: draw numbered element marks on the overlay (screen points → overlay-local).
  * `hitId` highlights the element about to be acted on. Shows the HUD if needed.
  */
-async function showMarks({ displayIndex = 0, marks = [], hitId = null, label = 'Deepdive' } = {}) {
+async function showMarks({ displayIndex = 0, marks = [], hitId = null, label = 'SwoopDive' } = {}) {
   if (!hudEnabled || isStopped() || isHeadlessOrTest()) return false;
   const el = getElectron();
   if (!el) return false;
@@ -644,7 +644,7 @@ function clearMarks() {
 }
 
 /**
- * Deepdive guide drawings: circles around targets, arrows between points and one step card, in screen
+ * SwoopDive guide drawings: circles around targets, arrows between points and one step card, in screen
  * points (converted to the overlay's display). `{ circles: [{x,y,r,label}], arrows: [{x1,y1,x2,y2,label}], card: {step, of, title, text} }`.
  */
 async function showGuide({ displayIndex = 0, circles = [], arrows = [], card = null } = {}) {
@@ -694,7 +694,7 @@ module.exports = {
   clearMarks,
   hideHud,
   setSession,
-  // Tests: the shortcut and idle-timer internals the Deepdive session changes.
+  // Tests: the shortcut and idle-timer internals the SwoopDive session changes.
   _test: { registerEscapeShortcut: (el) => registerEscapeShortcut(el), resetIdleTimer: () => resetIdleTimer(), idleArmed: () => !!idleTimer, setVisible: (v) => { hudVisible = !!v; } },
   withHiddenForCapture,
   withSuspendedShortcut,

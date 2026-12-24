@@ -493,10 +493,10 @@ async function runAgentInner(opts) {
     // Settings → Permissions & Security → "Chrome control (CDP)" off: the
     // external-Chrome tools are not offered (the in-app browser_* tools stay).
     if (name.startsWith('mcp__chrome__') && chromeControlOff()) return false;
-    // Deepdive: only while it is switched on (Settings → Permissions & Privacy) and can run on this computer.
-    if (name === 'mcp__computer__deepdive' && !require('./deepdive-tool').offered()) return false;
-    // Its single steps: only in a chat with the Deepdive button on, which names them (deepdive-chat.js).
-    if (require('./deepdive-tool').isStep(name) && opts.workerTurn !== 'deepdive') return false;
+    // SwoopDive: only while it is switched on (Settings → Permissions & Privacy) and can run on this computer.
+    if (name === 'mcp__computer__swoopdive' && !require('./swoopdive-tool').offered()) return false;
+    // Its single steps: only in a chat with the SwoopDive button on, which names them (swoopdive-chat.js).
+    if (require('./swoopdive-tool').isStep(name) && opts.workerTurn !== 'swoopdive') return false;
     // Delegation depth guard: a sub-agent at the limit does the work itself.
     if ((name === 'Task' || name === 'Agent' || name === 'Swarm') && depth >= MAX_AGENT_DEPTH) return false;
     if (!toolAllow) return true;
@@ -591,11 +591,11 @@ async function runAgentInner(opts) {
   //   core     — everything else (1.7.38): coding core + delegation + discovery; the rest named in <deferred_tools>
   //   (the profile itself is picked above, before the MCP surface)
   let deferredToolsText = '';
-  // A request that needs the screen carries Deepdive's tool from the first step (no ToolSearch round trip).
+  // A request that needs the screen carries SwoopDive's tool from the first step (no ToolSearch round trip).
   const rowText = (c) => (typeof c === 'string' ? c : (Array.isArray(c) ? c.map((p) => (p && typeof p.text === 'string' ? p.text : '')).filter(Boolean).join(' ') : ''));
   const ownWords = require('./user-words').userWordsOnly(rowText(lastUserRow && lastUserRow.content)); // without the note of the last turn's tools, which a model wrote
-  const deskTurn = depth === 0 && require('./deepdive-tool').wantsComputer(ownWords);
-  const deskTool = (nm) => deskTurn && nm === 'mcp__computer__deepdive';
+  const deskTurn = depth === 0 && require('./swoopdive-tool').wantsComputer(ownWords);
+  const deskTool = (nm) => deskTurn && nm === 'mcp__computer__swoopdive';
   // Item 66: a teammate's chat always carries its own three tools (items, questions, memory).
   const mateToolsChat = (Array.isArray(messages) ? messages : []).some((m) => m && m.role === 'system' && typeof m.content === 'string' && m.content.includes('<teammate name="'));
   const teammateTool = (nm) => mateToolsChat && /^teammate_(item|ask|remember|worker)$/.test(String(nm || ''));
@@ -1002,6 +1002,8 @@ async function runAgentInner(opts) {
       for (const m of v.systemMessages || []) emit({ type: 'notice', text: m });
     }
   }
+
+  if (opts.hookContext && messages[0]) messages[0].content += `\n\n<hook_context>\n${opts.hookContext}\n</hook_context>`; // a SwoopDive turn runs these two hooks itself
 
   // ── Token budget pool (Example's workflow `budget` global) ────────────────
   // A top-level turn (the main IPC handler sets `turnStart`) owns the pool: it
@@ -1920,8 +1922,8 @@ ${cliRunner.isCliProvider(provider)
       // 'planner' (the Supervisor planning) or true (a worker / the review step).
       // Team workers and the planner, and a maths/research turn the dispatcher gave
       // to one strong reasoning model: short instructions instead of the full set.
-      const wantWorker = (opts.workerTurn === true || opts.workerTurn === 'planner' || opts.workerTurn === 'deepdive') ? opts.workerTurn : (reasonerTurn ? 'reasoner' : (soloTurn ? 'solo' : false));
-      const workerTurn = !leanTurn && wantWorker && (process.env.AKRON_FULL_WORKER_PROMPT !== '1' || wantWorker === 'deepdive') ? wantWorker : false;
+      const wantWorker = (opts.workerTurn === true || opts.workerTurn === 'planner' || opts.workerTurn === 'swoopdive') ? opts.workerTurn : (reasonerTurn ? 'reasoner' : (soloTurn ? 'solo' : false));
+      const workerTurn = !leanTurn && wantWorker && (process.env.AKRON_FULL_WORKER_PROMPT !== '1' || wantWorker === 'swoopdive') ? wantWorker : false;
       const wireMessages = leanTurn ? leanMessages(midChatTalk ? smallTalkMessages(maskedMessages) : maskedMessages, quickTurn) : (workerTurn ? workerMessages(maskedMessages, currentCwd, workerTurn === true ? 'worker' : (workerTurn === 'solo' && soloRead ? 'solo-read' : workerTurn)) : maskedMessages);
       // What this step's context is made of, for the Environment panel's
       // breakdown (Cursor shows the same): sizes only, about 4 characters a token.
@@ -1962,7 +1964,7 @@ ${cliRunner.isCliProvider(provider)
         timeoutMs: opts.timeoutMs,
         // Only the top-level chat owns the conversation's CLI process; sub-agents
         // and swarm workers run one-shot so they never rewrite its history.
-        conversationId: (depth === 0 || opts.workerTurn === 'deepdive') && !opts._chunked && opts.convId ? String(opts.convId) : '', // a Deepdive job's steps are bound to its own id
+        conversationId: (depth === 0 || opts.workerTurn === 'swoopdive') && !opts._chunked && opts.convId ? String(opts.convId) : '', // a SwoopDive job's steps are bound to its own id
         onDelta: (text, thinking) => {
           if (thinking) turnThink += text.length; else turnChars += text.length;
           emit({ type: thinking ? 'thinking' : 'delta', text });
@@ -2771,7 +2773,7 @@ ${cliRunner.isCliProvider(provider)
       // agents, Bash) — before this the ctx carried no signal at all.
       signal: opts.signal,
       depth,
-      // What the user typed themselves (never a sub-agent's prompt, which a model wrote): Deepdive pays without a card only if they asked for it.
+      // What the user typed themselves (never a sub-agent's prompt, which a model wrote): SwoopDive pays without a card only if they asked for it.
       userWords: depth === 0 ? ownWords : '',
       activateTools,
       allowedToolNames: knownToolNames, // hunt 53: ToolSearch searches only these

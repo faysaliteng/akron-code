@@ -496,7 +496,7 @@ export function useAutobotEventStream({
           break;
         case 'computerUseConsent':
           setCuConsent({ id: evt.id, tier: evt.tier || 'access', tool: evt.tool || '', sensitive: !!evt.sensitive });
-          sendDesktopNotification('permissions', 'Deepdive approval needed', `Allow ${evt.tier || 'access'} for ${evt.tool || 'desktop action'}?`, settingsRef.current, { convId: targetConv });
+          sendDesktopNotification('permissions', 'SwoopDive approval needed', `Allow ${evt.tier || 'access'} for ${evt.tool || 'desktop action'}?`, settingsRef.current, { convId: targetConv });
           break;
         case 'permissionMode':
           // A background chat's or a sub-agent's mode change must not move the picker on screen.

@@ -1,5 +1,5 @@
 'use strict';
-// A scripted realtime session and screen stream for the Deepdive tests on Akron's side: no network, no screen.
+// A scripted realtime session and screen stream for the SwoopDive tests on Akron's side: no network, no screen.
 // `script` is a list of [name, args] commands, one per answer the loop asks for; frame_id is filled with the
 // newest frame's. With no command left the "model" stays silent, so the run lasts until it is stopped.
 function fakeLive(script = [], { any = true } = {}) {

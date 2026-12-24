@@ -128,6 +128,10 @@ function matches(matcher, toolName) {
   const m = String(matcher || '').trim();
   if (!m || m === '*' || m === '.*') return true;
   if (!toolName) return true;
+  // SwoopDive's tools were called deepdive before 1.8.62: a hook on the old name goes on running.
+  if (/^mcp__computer__swoopdive/.test(toolName) && /deepdive/.test(m)) return matches(m.replace(/deepdive/g, 'swoopdive'), toolName);
+  // The bare name stands for all of SwoopDive: with the button on there are only its steps (…swoopdive_steps and so on).
+  if (/^mcp__computer__swoopdive_/.test(toolName) && matches(m, 'mcp__computer__swoopdive')) return true;
   try { return new RegExp('^(?:' + m + ')$').test(toolName); } catch (_) {
     return m === toolName;
   }

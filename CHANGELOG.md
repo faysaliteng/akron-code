@@ -2,6 +2,27 @@
 
 All notable changes to **Akron Code** are documented here.
 
+## [1.8.62] - 2026-12-24
+
+**Deepdive is now called SwoopDive, and it works in one flow instead of stop and go.**
+
+- **One flow.** The chat's model reads the screen as a text that goes on and writes one line for each action. Each line is carried out while the next one is still being written, so SwoopDive no longer stands still after every step. Moving targets, the right moment and simple board games it does by itself after one line.
+- **Less thinking.** It always uses the lowest effort of the model.
+- **Measured with the same engine in its own app** (Mac, Claude plan, 24 December): Sonnet 5.6 26 of 26 random pages in 148 s, Opus 5.6 26 in 174 s and 25 in 271 s, Haiku 5.5 26 in 280 s and 25 in 415 s; the missing two are the sliding puzzle, out of time. **Through Akron Code itself**, Opus 5.6: 26 of 26 in 173 and 181 s, no wrong click; an office page with seven tasks 7 of 7 in 44 s.
+- **A small button.** The SwoopDive button at the message box is only its sign now, a wave with an arrow; "On" or "Working" stands beside it when it is. `/swoopdive <task>` does the same, and `/deepdive` still works.
+- **More models.** Any model with an API key can drive it, also one that cannot see pictures, such as DeepSeek: it gets the screen in words.
+- **It fills in passwords itself**: one you gave it, one the browser suggests, or a new one that it makes and keeps in your Mac's Keychain (on Windows, sealed for your user). It also types one-time codes and works on "I'm not a robot" checks. How often it gets past one has not been measured, and many sites do not allow programs to answer them; you decide where you use it. Card numbers stay yours.
+- The pause of 3 seconds before deleting something you never spoke of comes once per job, not at every single thing. Sending has no pause any more. It still pays only when your own words ask for it, after such a pause.
+- What you write while it works goes into the job, a paused chat sends no step to the screen, and Stop ends it at once, also while the model is still thinking.
+- Your permission rules and hooks on the computer's steps are still checked, also those that use the old name, those with a wildcard, and when the chat's model is Claude Code. A rule, or a hook that has a say before each step, makes SwoopDive take the older, slower way. A hook that only wants to be told, such as one that plays a sound or sends a notice, no longer slows it down: it is told of the job. A rule for SwoopDive as a whole covers every one of its steps, what a hook adds at the start or to your message reaches it, and your Stop hook runs after its answer. An organisation's policy counts here too.
+- When the connection to the model breaks in the middle of a job, nothing is done a second time: the chat says how far it came.
+- The switch-off holds everywhere: turned off in Settings, on the phone or at the button, a running job ends at once.
+- The temporary mailbox SwoopDive can use for a sign-up has its own switch in Settings › Network & Privacy and is off in Local-only mode.
+- Akron Server's Docker image starts again: it was missing the SwoopDive folder.
+- The chat shows what the hands did, and the usage meter counts the tokens of the job.
+- Your settings, the switch and the chats with the button on are taken along from Deepdive.
+- The engine has its own repository: [github.com/faysaliteng/swoopdive](https://github.com/faysaliteng/swoopdive).
+
 ## [1.8.61] - 2026-12-23
 
 **Deepdive has its own pointer now, so you can go on working, and it does not ask in the middle of a job.** Times are without the model's own thinking time.

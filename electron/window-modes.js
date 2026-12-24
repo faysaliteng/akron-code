@@ -19,7 +19,7 @@ const COMPACT_MARGIN = 12;
 // Long enough to cover a model thinking between steps: restoring mid-run pulled
 // Akron forward and the next click only re-activated the target app.
 const COMPACT_RESTORE_MS = 60000;
-// A Deepdive run says when it is over, so there is nothing to wait for: its result is in the window it made small.
+// A SwoopDive run says when it is over, so there is nothing to wait for: its result is in the window it made small.
 const COMPACT_AFTER_RUN_MS = 4000;
 const SPLIT_MIN = { width: 480, height: 500 };
 // Hunt 57: the most windows "Open in new window" may have open at once, and the keep-awake key limits.

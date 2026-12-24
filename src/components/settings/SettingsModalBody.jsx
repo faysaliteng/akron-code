@@ -12,7 +12,7 @@ import { PRESETS, PRESET_KEYS, DEFAULT_PROVIDER, useDismiss, SOUND_PRESETS, play
 import { isMaskedKey, typedKeyValue } from '../../utils/providerKeyMask.js';
 import { ProjectSettingsPanel } from './ProjectSettingsPanel.jsx';
 import { showMatch } from '../../utils/showMatch.js';
-import { DeepdivePanel, DeepdiveAnchor } from '../deepdive/DeepdivePanel.jsx'; // Deepdive: Akron's own computer-use agent
+import { SwoopDivePanel, SwoopDiveAnchor } from '../swoopdive/SwoopDivePanel.jsx'; // SwoopDive: Akron's own computer-use agent
 
 const SETTINGS_GROUP_LABELS = { general: 'General', models: 'Models', agent: 'Agent', code: 'Code', integrations: 'Integrations', system: 'System' };
 import { MigrationWizard } from './MigrationWizard.jsx';
@@ -48,7 +48,7 @@ import { EditorBehaviourCard, NumberDraftInput } from './EditorBehaviourCard.jsx
 import { ShortcutsEditor } from './ShortcutsEditor.jsx';
 
 // Words the settings search also knows for a section, next to the list in App.jsx.
-const MORE_SEARCH_WORDS = { security: 'deepdive live agent mouse keyboard whole screen' };
+const MORE_SEARCH_WORDS = { security: 'swoopdive live agent mouse keyboard whole screen' };
 
 // Round 40: a text field that saves on blur / Enter / close, not per keystroke. Typed per
 // keystroke, a base URL being retyped was saved empty (and half-typed) to disk each time.
@@ -1214,9 +1214,9 @@ export function SettingsModalBody({
                   <p className="muted">{T('code.permissions.hint')}</p>
                   <label className="check"><input type="checkbox" checked={!!features.trustedFolders} onChange={(e) => saveFeat({ ...features, trustedFolders: e.target.checked })} /> Trusted folders (pre-approve shell exec in these dirs)</label>
                   <label className="check" data-testid="auto-review-toggle" title="Ordinary work runs at once. A push, a password or key, an upload, a delete outside the project, a global install or a message sent for you is checked first by a small fast model against what you asked; if it is not clearly what you asked for, you get the Allow card."><input type="checkbox" checked={features.autoReview !== false} onChange={(e) => saveFeat({ ...features, autoReview: e.target.checked })} /> Auto-Review in Auto mode: risky actions are checked against what you asked before they run</label>
-                  <label className="check"><input type="checkbox" checked={!!features.autoApproveAgentTools} onChange={(e) => saveFeat({ ...features, autoApproveAgentTools: e.target.checked })} /> Always allow everything: commands, Deepdive and Akron&apos;s own tools (never asks, like Bypass)</label>
-                  <DeepdiveAnchor /><label className="check" data-testid="deepdive-toggle" title="Akron uses your computer through Deepdive only: it sees your whole screen and does a job with a pointer of its own, in any app and any browser. Turn it on for a chat with the button at the message box, or just ask: the agent starts it when a job needs the screen. The chat's own model drives it. Escape or Stop ends it. Works on macOS and Windows."><input type="checkbox" checked={!!features.deepdive && features.computerUse !== false} onChange={(e) => saveFeat({ ...features, deepdive: e.target.checked, computerUse: e.target.checked })} /> Deepdive — Akron&apos;s computer use (any app, any browser)</label>
-                  {features.deepdive && features.computerUse !== false && <DeepdivePanel settings={settings} setNotice={setNotice} />}
+                  <label className="check"><input type="checkbox" checked={!!features.autoApproveAgentTools} onChange={(e) => saveFeat({ ...features, autoApproveAgentTools: e.target.checked })} /> Always allow everything: commands, SwoopDive and Akron&apos;s own tools (never asks, like Bypass)</label>
+                  <SwoopDiveAnchor /><label className="check" data-testid="swoopdive-toggle" title="Akron uses your computer through SwoopDive only: it sees your whole screen and does a job with a pointer of its own, in any app and any browser. Turn it on for a chat with the button at the message box, or just ask: the agent starts it when a job needs the screen. The chat's own model drives it. Escape or Stop ends it. Works on macOS and Windows."><input type="checkbox" checked={!!features.deepdive && features.computerUse !== false} onChange={(e) => saveFeat({ ...features, deepdive: e.target.checked, computerUse: e.target.checked })} /> SwoopDive — Akron&apos;s computer use (any app, any browser)</label>
+                  {features.deepdive && features.computerUse !== false && <SwoopDivePanel settings={settings} setNotice={setNotice} />}
                   <label className="check"><input type="checkbox" checked={!!features.chrome} onChange={(e) => saveFeat({ ...features, chrome: e.target.checked })} /> Chrome control (CDP)</label>
                   {features.chrome && (
                     <div className="row">
