@@ -874,7 +874,7 @@ async function main() {
     const script = path.join(tmpHome, 'check.js');
     fs.writeFileSync(script, code);
     const outRaw = execFileSync(process.execPath, [script], {
-      env: { ...process.env, HOME: tmpHome },
+      env: { ...process.env, HOME: tmpHome, AUTOBOT_HOME: path.join(tmpHome, 'data') }, // the runner's data folder is shared by all test files at once: another one's task was counted here
       encoding: 'utf8',
       timeout: 60000,
     });
