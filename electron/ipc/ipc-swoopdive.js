@@ -239,6 +239,9 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
     try { if (which === 'accessibility') electron.systemPreferences.isTrustedAccessibilityClient(true); } catch (_) {}
     try { if (which === 'screen') Promise.resolve(electron.desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 1, height: 1 } })).catch(() => {}); } catch (_) {}
   }
+  const run1 = (file, args) => new Promise((res) => (execFile || require('child_process').execFile)(file, args, { timeout: 8000 }, () => res()));
+  /** Taking a picture alone does not always put an app in the list "Screen & System Audio Recording"; this call of macOS is made for it. A tool that Akron Code starts asks in Akron Code's name. */
+  const enlist = () => run1('/usr/bin/osascript', ['-l', 'JavaScript', '-e', "ObjC.import('CoreGraphics');ObjC.bindFunction('CGRequestScreenCaptureAccess',['bool',[]]);$.CGRequestScreenCaptureAccess();"]);
   function missingMacPermissions() {
     const missing = withheld();
     if (!missing.length) return '';
@@ -259,10 +262,11 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
     const app = electron && electron.app;
     if (!cleared.has(which) && app && app.isPackaged) {
       cleared.add(which);
-      await new Promise((res) => (execFile || require('child_process').execFile)('/usr/bin/tccutil', ['reset', which === 'screen' ? 'ScreenCapture' : 'Accessibility', 'com.akronbot.app'], { timeout: 8000 }, () => res()));
+      await run1('/usr/bin/tccutil', ['reset', which === 'screen' ? 'ScreenCapture' : 'Accessibility', 'com.akronbot.app']);
       auditSoft({ actor: 'user', action: 'macos-permission', decision: 'cleared', detail: { which } });
     }
     askMacos(which);
+    if (which === 'screen' && app && app.isPackaged) await enlist(); // before its page opens, so that Akron Code already stands there
     if (electron && electron.shell) await electron.shell.openExternal(`x-apple.systempreferences:com.apple.preference.security?${which === 'screen' ? 'Privacy_ScreenCapture' : 'Privacy_Accessibility'}`);
     return { ok: true, missing: withheld(), cleared: cleared.has(which) };
   }

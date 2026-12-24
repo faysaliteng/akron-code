@@ -111,10 +111,12 @@ test('Allow clears the old entry of Akron Code once, makes macOS ask, and opens 
     assert.deepEqual(h.log, [], 'a switch that counts is left alone');
     await h.op('allow', { which: 'screen' });
     assert.equal(h.log[0], '/usr/bin/tccutil reset ScreenCapture com.akronbot.app');
+    const ask = h.log.findIndex((l) => /^\/usr\/bin\/osascript .*bindFunction\('CGRequestScreenCaptureAccess'.*\$\.CGRequestScreenCaptureAccess\(\)/.test(l)); const page = h.log.findIndex((l) => /open Privacy_ScreenCapture/.test(l));
+    assert.ok(ask > 0 && page > ask, `macOS is asked to put the app into its list before the page opens: ${h.log.join(' | ')}`);
     for (const which of ['All', '__proto__', '', undefined, 'accessibility; ls']) assert.equal((await h.op('allow', { which })).ok, false);
   } finally { await h.done(); }
-  const dev = app({ trusted: false, packaged: false });
-  try { await dev.op('allow', { which: 'accessibility' }); assert.ok(!dev.log.some((l) => /tccutil/.test(l)), 'a build that is not packaged is not Akron Code\'s entry'); } finally { await dev.done(); }
+  const dev = app({ screen: 'denied', trusted: false, packaged: false });
+  try { await dev.op('allow', { which: 'accessibility' }); await dev.op('allow', { which: 'screen' }); assert.ok(!dev.log.some((l) => /tccutil|osascript/.test(l)), 'a build that is not packaged is not Akron Code\'s entry'); } finally { await dev.done(); }
   const win = app({ trusted: false, platform: 'win32' });
   try { assert.equal((await win.op('allow', { which: 'accessibility' })).ok, false); assert.deepEqual((await win.op('only', {})).missing, []); } finally { await win.done(); }
 });
