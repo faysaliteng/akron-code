@@ -2,6 +2,18 @@
 
 All notable changes to **Akron Code** are documented here.
 
+## [1.8.63] - 2026-12-24
+
+**The SwoopDive button is easy to find now, and SwoopDive works better with the AIs of other companies.** It brings SwoopDive 0.9.2.
+
+- **The button at the message box has its name and its color.** It stands right of Swarm. Before, it was only a small gray sign while it was off, and easy to miss. In a narrow window the sign stands alone, in color.
+- **Less thinking with every model.** GPT, Gemini, Grok and other models over an API key are asked for little thinking too, as Claude already was. A model or service that does not know this setting still works.
+- **"New" is no longer taken for the browser's "New Tab".** The control with exactly the name that was said comes first, and so does an entry of the list that is open.
+- **A link that goes on in the next line can be clicked.** SwoopDive takes the link's own words now, not the middle of the box around both lines.
+- A stray line-break mark that some services put behind an answer no longer spoils a step.
+- Microsoft Store: the German and Chinese texts say "you" the same way all through.
+- SwoopDive itself is open source under the MIT licence now: [github.com/faysaliteng/swoopdive](https://github.com/faysaliteng/swoopdive). Akron Code keeps its own licence.
+
 ## [1.8.62] - 2026-12-24
 
 **Deepdive is now called SwoopDive, and it works in one flow instead of stop and go.**

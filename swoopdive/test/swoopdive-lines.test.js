@@ -6,6 +6,11 @@ const assert = require('node:assert');
 const { readLine, createLineReader } = require('../src/hand-lines'); const { LINES, spoken, plain } = require('../src/line-driver'); const { RULES } = require('../src/claude-driver'); const { createChatDriver } = require('../src/chat-driver');
 const MOD = process.platform === 'darwin' ? 'cmd' : 'ctrl'; const one = (l) => { const x = readLine(l); return x && x.steps ? x.steps.map(({ fill, ...s }) => s) : x; };
 
+test('lines: the sign of a web page for a new line does not become part of a name', () => {
+  for (const l of ['click Send</br>', 'click Send<br>', 'click Send <br/>', 'click Send</BR> ']) assert.deepStrictEqual(one(l), [{ action: 'click', name: 'Send' }], l);
+  assert.deepStrictEqual(one('</br>'), []); assert.deepStrictEqual(one('type Good morning</br>'), [{ action: 'type', text: 'Good morning' }]);
+  assert.deepStrictEqual(one('type one<br>'), [{ action: 'type', text: 'one<br>' }], 'somebody may be writing a web page'); assert.strictEqual(one('fill Text = a<br>').pop().text, 'a<br>'); assert.strictEqual(one('if Ready: type a<br>').pop().text, 'a<br>');
+});
 test('lines: a place without its word is a click there', () => { const r = createLineReader(); r.feed(' 302 267\nclick 869 267\n', true); assert.deepStrictEqual(r.steps.map((x) => [x.action, x.x, x.y]), [['click', 302, 267], ['click', 869, 267]]); assert.equal(r.odd.length, 0); });
 test('lines: every verb means what the list says', () => {
   for (const [l, want] of [

@@ -40,6 +40,17 @@ test('live: a click by name finds its control, waits for a menu that is opening,
   assert.strictEqual(pc.clicks(), 2); await pc.end();
 });
 
+test('live: a name means the control called so: "New Tab" is not "New", and the entry of an open list comes first', async () => {
+  const go = async (controls, name) => { const pc = computer({ controls }); await pc.begin('do it'); const r = await pc.do('click', { name }); const at = pc.calls.filter((c) => c[0] === 'click').map((c) => [c[1].x, c[1].y])[0]; await pc.end(); return r.ok ? at : r.reason; };
+  const entry = (label, x, y) => ({ kind: 'menu item', role: 'AXMenuItem', label, x, y, windowIndex: 0 }); const tab = button('New Tab', 700, 30);
+  assert.deepStrictEqual(await go([tab, entry('New', 300, 200), entry('Paid', 300, 220)], 'New'), [300, 200]);
+  assert.match(String(await go([tab], 'New')), /there is: "New Tab"/, 'the browser gets no new tab for it'); assert.deepStrictEqual(await go([tab], 'new tab'), [700, 30]);
+  assert.deepStrictEqual(await go([button('Copy', 100, 100), entry('Copy', 300, 200)], 'Copy'), [300, 200], 'the open list lies on top');
+  assert.deepStrictEqual(await go([button('Save button', 100, 100), button('Save', 200, 100)], 'Save'), [200, 100], 'called exactly so');
+  assert.deepStrictEqual(await go([button('Save button', 100, 100)], 'Save'), [100, 100]); assert.deepStrictEqual(await go([{ kind: 'tab', role: 'AXRadioButton', label: 'Photos tab', x: 100, y: 100 }], 'Photos'), [100, 100]);
+  assert.match(String(await go([button('Copy', 100, 100), button('Copy', 100, 200)], 'Copy')), /2 times/, 'two that are alike are still for the AI to place');
+});
+
 test('live: open, click by name and type fit into one answer', async () => {
   const pc = computer({ controls: [button('New', 100, 100)], deps: { openApp: async () => {} } });
   await pc.begin('write a note'); const r = await pc.do('do', { steps: [{ action: 'open', app: 'Fake' }, { action: 'click', name: 'New' }, { action: 'type', text: 'hello' }] });

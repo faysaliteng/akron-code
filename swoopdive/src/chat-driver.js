@@ -138,21 +138,27 @@ function createChatDriver({ baseUrl, apiKey, model, format = 'openai', sees = tr
     warm() { if (!live) fetchFn(`${base}/models`, { headers: f.headers(apiKey, base), redirect: 'error', signal: AbortSignal.timeout(8000), ...(fetchFn === plainFetch && steadyLine() ? { dispatcher: steadyLine() } : {}) }).then((r) => r.arrayBuffer()).catch(() => {}); },
     busy: () => !!live,
     /**
-     * Does it answer, does it call functions, does it take pictures? One tiny question about a red square; nothing of the
-     * user's screen. A model of the user's own is also asked whether it can keep all of SwoopDive's rules in mind.
+     * Does it answer, does it take pictures? One tiny question about a red square; nothing of the user's screen. A model
+     * that calls no functions, or a service that takes none, is asked again in words: a job needs only text. A model of
+     * the user's own is also asked whether it can keep all of SwoopDive's rules in mind.
      */
     async test(picture = RED) {
       const t0 = now(); const wait = () => AbortSignal.timeout(own ? 300000 : 45000);
       const answer = (key, what) => [{ name: 'answer', description: 'Your answer', inputSchema: { type: 'object', properties: { [key]: { type: 'string', description: what } }, required: [key] } }];
-      const said = async (key, what, o, more = []) => { const m = await ask(f.talk(o), wait(), [...more, ...answer(key, what)]); const c = m.calls.find((x) => x.name === 'answer'); return { called: !!m.calls.length, value: String((c && formats.object(c.args) || {})[key] || '') }; };
-      let seen = false; let first = null;
-      try { first = await said('color', 'the color of the picture, one English word', { text: 'Which color is this picture? Answer with the function.', picture }); seen = /\bred\b|crimson|scarlet/i.test(first.value); } catch (e) { if (![400, 404, 415, 422, 500].includes(e.status) || e.door || !/image|vision|visual|multi-?modal|picture|content|type/i.test(e.message)) throw e; }
-      if (!seen && !(first && first.called)) { first = await said('word', 'the capital of France, one word', { text: 'What is the capital of France? Answer with the function.' }); if (!first.called) throw new Error('This model does not call functions, so it cannot work a computer.'); if (!/paris/i.test(first.value)) throw new Error('This model did not get through a tiny test, so it cannot work a computer.'); }
+      let plain = false; let called = false; // plain: no functions here, the answer comes in words
+      const said = async (key, what, { text, ...o }, more = []) => {
+        const m = await ask(f.talk({ ...o, text: `${text} ${plain ? 'Answer with that one word only.' : 'Answer with the function named answer.'}` }), wait(), plain ? [] : [...more, ...answer(key, what)]).catch((e) => { if (plain || ![400, 404, 422].includes(e.status) || !/\b(?:tools?|functions?)\b/i.test(e.message)) throw e; return null; });
+        if (!m) { plain = true; return said(key, what, { text, ...o }); }
+        const c = m.calls.find((x) => x.name === 'answer'); if (m.calls.length) called = true; else plain = true; return String(m.calls.length ? (c && formats.object(c.args) || {})[key] || '' : m.text).slice(0, 200);
+      };
+      let seen = false;
+      try { seen = /\bred\b|crimson|scarlet/i.test(await said('color', 'the color of the picture, one English word', { text: 'Which color is this picture?', picture })); } catch (e) { if (![400, 404, 415, 422, 500].includes(e.status) || e.door || !/image|vision|visual|multi-?modal|picture|content|type/i.test(e.message)) throw e; }
+      if (!seen && !called && !/paris/i.test(await said('word', 'the capital of France, one word', { text: 'What is the capital of France?' }))) throw new Error('This model did not get through a tiny test, so it cannot work a computer.');
       if (own) { // a local server cuts off what is too long without a word
-        const w = `${['blue', 'green', 'quiet', 'early'][now() % 4]}${['harbor', 'lantern', 'meadow', 'anchor'][now() % 3]}`; const r = await said('word', 'the pass word', { system: `${RULES}\nThe pass word is "${w}".${READING}`, text: 'Which pass word stands in the middle of your rules? Answer with the function named answer.' }, list);
-        if (!r.value.toLowerCase().replace(/[^a-z]/g, '').includes(w)) throw new Error('This model loses parts of the rules: they do not fit in, or it is too small for this work. Give it a context length of 32,000 or more in the program it runs in, or take a larger model.');
+        const w = `${['blue', 'green', 'quiet', 'early'][now() % 4]}${['harbor', 'lantern', 'meadow', 'anchor'][now() % 3]}`; const r = await said('word', 'the pass word', { system: `${RULES}\nThe pass word is "${w}".${READING}`, text: 'Which pass word stands in the middle of your rules?' }, list);
+        if (!r.toLowerCase().replace(/[^a-z]/g, '').includes(w)) throw new Error('This model loses parts of the rules: they do not fit in, or it is too small for this work. Give it a context length of 32,000 or more in the program it runs in, or take a larger model.');
       }
-      return { ok: true, model, format, base, sees: seen, ms: now() - t0 };
+      return { ok: true, model, format, base, sees: seen, calls: !plain, ms: now() - t0 };
     },
     /** @returns {Promise<{ status: 'done'|'stopped'|'failed', message: string, actions: number, ms: number, code?: string }>} */
     async run({ task, context = '', onEvent = () => {}, before = null } = {}) {
@@ -244,7 +250,7 @@ async function findDoor({ baseUrl, apiKey = '', model, ...rest }) {
   throw best.door ? new Error('No AI service answers at this address, neither in the OpenAI nor in the Anthropic format. Look at the address again.') : best;
 }
 
-/** The models of the service that call functions, the seeing ones first, as far as it says so; with `detail` as { id, name, sees: true, false or null }. Both formats keep their list at the same place. */
+/** The models of the service that write text, the seeing ones first, as far as it says so; with `detail` as { id, name, sees: true, false or null }. Both formats keep their list at the same place. */
 async function listModels({ baseUrl, apiKey = '', detail = false, fetchFn = (...a) => fetch(...a) }) {
   let last = null; const seen = new Set(); const hide = (t) => String(t || '').split(apiKey || '\u0000').join('(key)').replace(/\s+/g, ' ').slice(0, 200);
   for (const d of doors(baseUrl, apiKey)) {
@@ -253,7 +259,7 @@ async function listModels({ baseUrl, apiKey = '', detail = false, fetchFn = (...
       const r = await fetchFn(`${d.base}/models${d.format === 'anthropic' ? '?limit=200' : ''}`, { headers: f.headers(apiKey, d.base), redirect: 'error', signal: AbortSignal.timeout(15000) }); if (!r.ok) throw new Error(`${r.status} ${hide(await r.text().catch(() => ''))}`);
       const j = await r.json(); const all = (Array.isArray(j) ? j : Array.isArray(j.data) ? j.data : Array.isArray(j.models) ? j.models : []).filter((m) => m && typeof m.id === 'string'); if (!all.length && d !== doors(baseUrl, apiKey).pop()) { last = new Error('The service lists no models.'); continue; }
       const eyes = (m) => { const i = m.input_modalities || (m.architecture && m.architecture.input_modalities); if (Array.isArray(i)) return i.includes('image'); const c = m.capabilities; const v = c && (c.image_input ? c.image_input.supported : c.vision); return typeof v === 'boolean' ? v : null; };
-      const works = (m) => { const o = m.output_modalities || (m.architecture && m.architecture.output_modalities); const p = m.supported_parameters; return !/embed|whisper|tts|rerank|moderation|guard/i.test(m.id) && !(Array.isArray(o) && !o.includes('text')) && !(Array.isArray(p) && !p.includes('tools')); };
+      const works = (m) => { const o = m.output_modalities || (m.architecture && m.architecture.output_modalities); return !/embed|whisper|tts|rerank|moderation|guard/i.test(m.id) && !(Array.isArray(o) && !o.includes('text')); };
       const ok = all.filter(works); return [...ok.filter((m) => eyes(m) !== false), ...ok.filter((m) => eyes(m) === false)].slice(0, 1000).map((m) => { const id = m.id.slice(0, 120); return detail ? { id, name: String(m.name || m.display_name || '').replace(/\s+/g, ' ').trim().slice(0, 120), sees: eyes(m) } : id; });
     } catch (e) { last = e.cause ? new Error(e.cause.code || e.cause.message) : e; if (e.cause) break; }
   }

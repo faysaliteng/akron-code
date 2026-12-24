@@ -72,10 +72,10 @@ async function findLocal({ fetchFn = (...a) => fetch(...a), ms = 1500, services 
   const all = await Promise.all(services.map(async (s) => {
     try {
       const j = await ask(`${s.url}/models`); let models = (Array.isArray(j.data) ? j.data : []).map((m) => m && m.id).filter((x) => typeof x === 'string' && !/embed/i.test(x)).slice(0, 60);
-      // Ollama says what each model can do: those that call functions, and of them the seeing ones first.
+      // Ollama says what each model can do: the seeing ones first, and of them those that call functions (a job needs only text, learning by watching needs functions).
       if (s.id === 'ollama') {
         const can = new Map(await Promise.all(models.map(async (m) => { try { const i = await ask(s.url.replace(/\/v1$/, '/api/show'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: m }) }); return [m, i.capabilities]; } catch (_) { return [m, null]; } })));
-        const has = (m, c) => { const x = can.get(m); return !Array.isArray(x) || x.includes(c); }; models = models.filter((m) => has(m, 'tools')); models = [...models.filter((m) => has(m, 'vision')), ...models.filter((m) => !has(m, 'vision'))];
+        const has = (m, c) => { const x = can.get(m); return !Array.isArray(x) || x.includes(c); }; const worth = (m) => (has(m, 'vision') ? 2 : 0) + (has(m, 'tools') ? 1 : 0); models = models.filter((m) => has(m, 'completion')).sort((a, b) => worth(b) - worth(a));
       }
       return { id: s.id, name: s.name, url: s.url, models };
     } catch (_) { return null; }

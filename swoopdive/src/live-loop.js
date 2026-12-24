@@ -597,7 +597,7 @@ function createLiveLoop(deps = {}) {
       const snap = r.lastView && r.lastView.v && r.lastView.v.snapshot;
       if (!snap || !String(target || '').trim()) return null;
       const front = frontWindow(snap);
-      const own = (snap.elements || []).filter((e) => (!front || e.windowIndex === front) && e.enabled !== false && !e.secure && bears(e, target));
+      const own = closest((snap.elements || []).filter((e) => (!front || e.windowIndex === front) && e.enabled !== false && !e.secure && bears(e, target)), target);
       if (own.length !== 1) return null; // none, or several rows with the same button: the model has to place it
       const c = own[0].center; const el = elFromHit(await elementAt(c));
       return bears(el, target) ? { pt: { x: c.x, y: c.y }, el } : null;
@@ -656,7 +656,7 @@ function createLiveLoop(deps = {}) {
         const front = frontWindow(snap);
         const all = ((snap && snap.elements) || []).filter((e) => (!front || !e.windowIndex || e.windowIndex === front) && e.enabled !== false && e.label && e.center);
         const away = ((snap && snap.away) || []).filter((e) => (!front || !e.windowIndex || e.windowIndex === front) && (bears(e, name) || isNamed(e, name) || (e.kind === 'text' && same(e.label, name)))); const out = new Set(away.map((e) => e.index));
-        const own = all.filter((e) => (bears(e, name) || isNamed(e, name)) && !out.has(e.index));
+        const own = closest(all.filter((e) => (bears(e, name) || isNamed(e, name)) && !out.has(e.index)), name);
         many = own.length;
         // It is there but greyed out: something is still going on, or still missing. A person waits a moment, and does not press it for nothing.
         const gray = own.length ? [] : ((snap && snap.elements) || []).filter((e) => e.enabled === false && e.label && e.center && (!front || !e.windowIndex || e.windowIndex === front) && (bears(e, name) || isNamed(e, name)));
@@ -664,6 +664,10 @@ function createLiveLoop(deps = {}) {
         if (own.length === 1) {
           const c = own[0].center; const hit = await elementAt(c); const el = elFromHit(hit);
           if (!hit || !hit.hit || bears(el, name) || isNamed(el, name) || sameRect(el.frame, own[0].frame) || caption(el, own[0])) return { pt: { x: Math.round(c.x), y: Math.round(c.y) }, el, state: /segment|check|radio|switch|toggle/.test(own[0].kind) && /^[01]$/.test(String(own[0].value)) ? own[0].value === '1' : null };
+          // A link that goes on in the next line has a box around both, and the middle of that box can be the words beside it: its own words are the place then, if they lie on top.
+          const box = own[0].frame; const inIt = (f) => !!(f && box && f.x >= box.x - 2 && f.y >= box.y - 2 && f.x + f.w <= box.x + box.w + 2 && f.y + f.h <= box.y + box.h + 2); const low = (t) => String(t || '').replace(/\s+/g, ' ').trim().toLowerCase();
+          const words = ((snap && snap.elements) || []).filter((e) => e.kind === 'text' && e.center && e.windowIndex === own[0].windowIndex && low(e.value || e.label).length > 1 && low(own[0].label).includes(low(e.value || e.label)) && inIt(e.frame)).sort((m, n) => low(n.value || n.label).length - low(m.value || m.label).length)[0];
+          if (words) { const w = words.center; const h = elFromHit(await elementAt(w)); if (h && (bears(h, name) || isNamed(h, name) || low(h.value || h.label) === low(words.value || words.label))) return { pt: { x: Math.round(w.x), y: Math.round(w.y) }, el: h, state: null }; }
           if (covers && now() - t1 > 500) break;
           covers = { what: el && el.label && !/web area|window/.test(el.kind) ? `"${String(el.label).slice(0, 60)}"` : '' };
         } else covers = null;
@@ -1540,6 +1544,12 @@ const CLOSES = /^(cmd|ctrl|command|control|meta)\+(shift\+|alt\+|option\+)*[wq]$
 const CLOSING = /\b(clos(e|es|ed|ing)|quit|exit|end|shut|leave|kill|tabs?|clean up|tidy)\b|schlie(ß|ss)|beend|ferme|quitte|cerrar|cierra|salir|chiud|esci|fecha|sair|বন্ধ|закр|выйд|выйт|关闭|關閉|退出|閉じ|終了|닫|종료|إغلاق|أغلق|बंद|kapat|çık|zamkn|sluit/i;
 /** Keys under the names other programs give them: ArrowDown, down arrow, spacebar, PgDn. */
 const keyName = (c) => c.split('+').map((k) => { const n = k.trim().replace(/[\s_-]+/g, ''); const a = /^(?:arrow|key)?(up|down|left|right)(?:arrow|key)?$/.exec(n); return a ? a[1] : { spacebar: 'space', pgdn: 'pagedown', pgup: 'pageup', pagedn: 'pagedown', del: 'delete', esc: 'escape' }[n] || (n.length > 1 && n !== k.trim() && !/^f\d/.test(n) ? n : k.trim()); }).join('+');
+/** Of several controls that fit a name: the entry of a list that has just opened (it lies on top, outside the window), then those called exactly so, then all. */
+function closest(own, name) {
+  if (own.length < 2) return own;
+  const listed = own.filter((e) => e.kind === 'menu item' && !e.windowIndex); if (listed.length === 1) return listed;
+  const same = own.filter((e) => String(e.label).trim().toLowerCase() === String(name).trim().toLowerCase()); return same.length ? same : own;
+}
 function isNamed(el, target) {
   const plain = (t) => String(t || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   const name = plain(el && el.label);
@@ -1553,7 +1563,9 @@ function bears(el, target) {
   const words = (t) => SIGNS[t] || t.replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   const raw = (t) => String(t || '').trim().replace(/["'“”‘’]/g, '').toLowerCase().replace(/^the\s+/, '');
   const plain = (t) => words(raw(t).replace(/\s+(key|button|link|icon|menu item|item|tab|field|box|checkbox|sign)$/, '').trim());
-  const name = plain(el.label);
+  // "Save button" may be called "Save", but the button "New Tab" is not "New": only a word that says what the control is may be left out of its name.
+  const last = /\s(key|button|link|icon|item|tab|field|box|checkbox|sign)$/.exec(raw(el.label)); const its = !last || /key|button|icon|sign/.test(last[1]) || el.kind.replace(/\s/g, '').includes(last[1]);
+  const name = its ? plain(el.label) : words(raw(el.label));
   if (!name) return false;
   // What kind of control it is may be said with more words in the target ("Article drop-down list"), never left out of the control's own name.
   const kindless = words(raw(target).replace(/(\s+(key|button|link|icon|item|tab|text|input|entry|number|field|combo|box|check|checkbox|sign|drop-?down|down|drop|select|list|menu|spinner))+$/, '').trim());

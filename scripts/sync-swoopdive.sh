@@ -6,7 +6,7 @@ set -euo pipefail
 FROM="${1:?the folder of the swoopdive repository}"; TO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/swoopdive"
 [ -f "$FROM/src/live-loop.js" ] || { echo "no SwoopDive in $FROM" >&2; exit 1; }
 for part in src providers bin native/computer-helper-win native/computer-helper-linux test/helpers; do mkdir -p "$TO/$part"; rsync -a --delete "$FROM/$part/" "$TO/$part/"; done
-cp "$FROM/index.js" "$FROM/package.json" "$TO/"
+cp "$FROM/index.js" "$FROM/package.json" "$FROM/LICENSE.md" "$TO/" # its MIT licence stays with it
 # The engine's tests; those of SwoopDive's own app, its scripts and its papers stay there.
 rsync -a --delete --include='swoopdive-*.test.js' --include='windows-live.js' --include='hands.html' --include='helpers/***' --exclude='*' "$FROM/test/" "$TO/test/"
 rm -f "$TO/test/swoopdive-name.test.js"

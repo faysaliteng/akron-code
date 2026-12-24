@@ -114,7 +114,8 @@ export function SwoopDivePill({ convId, openSettings, onChange }) {
         aria-label={'SwoopDive ' + (busy ? 'working' : on ? 'on' : 'off')}
         onClick={toggle}
       >
-        <Icon name="SwoopDive" size={15} />
+        <Icon name="SwoopDive" size={17} />
+        <span className="swarm-label">SwoopDive</span>
         {(busy || on) && <span className="swarm-state">{busy ? 'Working' : 'On'}</span>}
       </button>
       {on && missing.length > 0 && !card && (

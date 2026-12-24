@@ -1,7 +1,8 @@
 /* The SwoopDive button beside Swarm, and its card for macOS's two switches. */
 .swoopdive-pill-wrap { position: relative; display: inline-flex; align-items: center; gap: 4px; flex: none; }
-/* Small on purpose: its sign alone while it is off, and a word beside it only while it is on. */
-.swarm-pill.swoopdive-pill { padding: 0 6px; min-width: 26px; justify-content: center; }
+/* Its sign in its own color and its name, as Thinking and Swarm have theirs: a gray sign alone was not found. In a narrow window the names go. */
+.swarm-pill.swoopdive-pill { padding: 0 8px; min-width: 28px; justify-content: center; color: var(--text-200); }
+.swoopdive-pill svg { color: #14b8a6; }
 .swoopdive-pill.active { color: #0f9f90; background: color-mix(in srgb, #1accb8 16%, transparent); }
 .swoopdive-pill.active .swarm-state { background: #0f8f82; color: #fff; }
 .swoopdive-pill.blocked .swarm-state { background: var(--warning, #d97706); color: #fff; }

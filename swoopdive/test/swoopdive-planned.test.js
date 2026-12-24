@@ -21,6 +21,14 @@ test('something lies over it: that is said, not that there is no such thing', as
   const r = await pc.do('click', { name: 'Seats' }); assert.equal(r.ok, false); assert.match(r.reason, /"Seats" is there, but something lies over it: "Our newsletter"/); assert.equal(pc.clicks(), 0); await pc.end();
 });
 
+test('a link that goes on in the next line: its own words are clicked, not the middle of the box around both lines', async () => {
+  const link = { kind: 'link', role: 'AXLink', label: 'browse your files.', x: 300, y: 110, w: 380, h: 40, windowIndex: 1 }; const words = { kind: 'text', role: 'AXStaticText', label: '', value: ' browse your files.', x: 170, y: 120, w: 116, h: 20, windowIndex: 1 };
+  const over = (what) => async ({ x, y }) => ({ ok: true, hit: true, pid: 7, app: { name: 'Fake', bundleId: 'com.fake', pid: 7 }, node: !what && Math.abs(x - 170) < 58 && Math.abs(y - 120) < 10 ? { role: 'AXStaticText', value: ' browse your files.', x: 112, y: 110, w: 116, h: 20 } : { role: 'AXStaticText', value: what || 'Drag your packages here, or', x: 110, y: 90, w: 380, h: 20 } });
+  const go = async (what) => { const pc = computer({ controls: [link, words], native: { hit: over(what) } }); await pc.begin('Pick a file'); const r = await pc.do('click', { name: 'browse your files.' }); const at = pc.calls.filter((c) => c[0] === 'click').map((c) => [c[1].x, c[1].y]); await pc.end(); return { r, at }; };
+  let v = await go(''); assert.ok(v.r.ok, v.r.reason); assert.deepEqual(v.at, [[170, 120]]);
+  v = await go('We use cookies'); assert.equal(v.r.ok, false, 'when something does lie over all of it, it is not clicked'); assert.match(v.r.reason, /something lies over it/); assert.deepEqual(v.at, []);
+});
+
 test('a planned place that is lit in another way now: the same name there is what was meant, another name is not', async () => {
   const one = async (label, thing, diff = 0.6) => { const pc = computer({ controls: [button(label, 100, 100)], ...patched(diff) }); await pc.begin('Go on'); const seen = pc.frames[pc.frames.length - 1].frameId; const r = await pc.do('click', { x: 100, y: 100, seen, ...(thing ? { thing } : {}) }); const n = pc.clicks(); await pc.end(); return { r, n }; };
   let v = await one('Seats', { label: 'Seats', kind: 'button' }); assert.ok(v.r.ok, v.r.reason); assert.equal(v.n, 1);

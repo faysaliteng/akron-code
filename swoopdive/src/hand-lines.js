@@ -62,7 +62,10 @@ function fromJson(a) {
 let fills = 0; const plainQuotes = (v) => { const q = /^"(.*)"$/.exec(v.trim()); return q && !q[1].includes('"') ? q[1] : v; };
 /** One line → { steps } or { end } or null when it is no action. */
 function readLine(line) {
-  let s = String(line).replace(/\r$/, ''); const lead = /^\s*(?:[-*•]\s+|\d{1,2}[.)]\s+)?/.exec(s)[0]; s = s.slice(lead.length); if (!s.trim() || /^```/.test(s)) return { steps: [] };
+  let s = String(line).replace(/\r$/, ''); const lead = /^\s*(?:[-*•]\s+|\d{1,2}[.)]\s+)?/.exec(s)[0]; s = s.slice(lead.length);
+  // Some services end a line with the sign of a web page for it. In what is to be typed, <br> may be meant; </br> is never.
+  s = s.replace(/\s*<\/br\s*>\s*$/i, ''); if (!/^(?:(?:if|unless|until|each)\b.*?:\s+)?(?:type|fill|set)\b/i.test(s)) s = s.replace(/\s*<br\s*\/?\s*>\s*$/i, '');
+  if (!s.trim() || /^```/.test(s)) return { steps: [] };
   if (s[0] === '{') { try { return fromJson(JSON.parse(s.replace(/,\s*$/, ''))); } catch (_) { return null; } }
   const cond = /^(if|unless|until)\s+(.+?):\s+(\S.*)$/i.exec(s); if (cond) { const x = readLine(cond[3]); return x && x.steps && x.steps.length ? { steps: x.steps.map((a) => ({ ...a, [cond[1].toLowerCase()]: bare(cond[2]) })) } : null; }
   const every = /^each\s+(-?\d+)[ ,]+(-?\d+)(?:\s*(?:x|×|times)\s*(\d+))?\s*:\s+(\S.*)$/i.exec(s); if (every) { const x = readLine(every[4]); return x && x.steps && x.steps.length === 1 ? { steps: [{ ...x.steps[0], each: [+every[1], +every[2]], times: every[3] ? +every[3] : 1 }] } : null; }

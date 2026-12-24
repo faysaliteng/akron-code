@@ -61,10 +61,10 @@ test('chat: a busy service is asked again, one that does not know a wish is aske
   const m = made([{ status: 429, body: 'no credit left' }], []); assert.match((await m.run('x')).message, /429 no credit/); assert.strictEqual(m.asked.length, 1, 'an empty account is not asked again'); const q = made([{ hang: true }], [], { silentMs: 20 }); assert.match((await q.run('x')).message, /did not open in time/);
 });
 
-test('chat: the address is encrypted or on this computer; its test needs eyes and hands; its models are listed', async () => {
+test('chat: the address is encrypted or on this computer; its test says whether it sees; its models are listed', async () => {
   assert.strictEqual(baseOf(' https://ai.example/v1/chat/completions '), 'https://ai.example/v1'); assert.strictEqual(baseOf('http://localhost:11434/v1/'), 'http://localhost:11434/v1'); for (const u of ['', 'ai.example', 'http://ai.example/v1', 'http://localhost.evil.example/v1', 'file:///etc/passwd', `https://u:p${'@'}ai.example/v1`]) assert.throws(() => baseOf(u));
   const ok = made([{ calls: [['answer', { color: 'Red' }]] }], []); assert.strictEqual((await ok.driver.test()).ok, true); assert.match(ok.asked[0].messages[0].content[1].image_url.url, /^data:image\/png;base64,iVBOR/); assert.deepStrictEqual(ok.asked[0].tools.map((t) => t.function.name), ['answer']);
-  assert.strictEqual((await made([{ calls: [['answer', { color: 'unknown' }]] }], []).driver.test()).sees, false, 'it works from the words then'); await assert.rejects(made([{ text: 'Red' }], []).driver.test(), /does not call functions/);
+  assert.strictEqual((await made([{ calls: [['answer', { color: 'unknown' }]] }], []).driver.test()).sees, false, 'it works from the words then');
   const l = service([]); l.models = [{ id: 'a', input_modalities: ['text'] }, { id: 'b', input_modalities: ['text', 'image'] }, { id: 'c' }, { id: 'd', architecture: { input_modalities: ['text'] } }, {}]; assert.deepStrictEqual(await listModels({ baseUrl: 'https://ai.example/v1', apiKey: KEY, fetchFn: l.fetch }), ['b', 'c', 'a', 'd'], 'the seeing ones first'); l.status = 401; await assert.rejects(listModels({ baseUrl: 'https://ai.example/v1', apiKey: KEY, fetchFn: l.fetch }), /401/);
 });
 
@@ -92,4 +92,21 @@ test('chat: a request that hangs before any answer is sent once more; a second o
   const h = made([{ hang: true }, { text: 'Yes.' }], [], { firstMs: 20 }); assert.strictEqual((await h.run('are you there?')).message, 'Yes.'); assert.strictEqual(h.asked.length, 2); assert.deepStrictEqual(h.asked[0], h.asked[1]);
   const t = made([{ hang: true }], [], { firstMs: 10, silentMs: 30 }); assert.match((await t.run('x')).message, /did not open in time/); assert.strictEqual(t.asked.length, 2);
   const own = made([{ hang: true }], [], { firstMs: 10, silentMs: 40, baseUrl: 'http://localhost:11434/v1' }); assert.match((await own.run('x')).message, /did not open in time/); assert.strictEqual(own.asked.length, 1);
+});
+
+test('chat: every AI that can think less is asked to, and one that refuses the wish is asked without it', async () => {
+  const wish = async (model, format) => { const x = made([{ text: 'Yes.' }], [], { model, ...(format ? { format } : {}) }); await x.run('are you there?').catch(() => {}); return x.asked[0]; };
+  for (const m of ['gpt-6.1-sol', 'openai/gpt-6.1-terra', 'gpt-5.5-mini', 'openai/gpt-oss-120b', 'o4-mini', 'google/gemini-3-flash-preview', 'gemini-2.5-pro', 'x-ai/grok-4.5', 'anthropic/claude-sonnet-5.6', 'claude-opus-5-6']) assert.strictEqual((await wish(m)).reasoning_effort, 'low', m);
+  for (const m of ['deepseek/deepseek-v4.1-flash', 'qwen3.6-plus']) { const q = await wish(m); assert.deepStrictEqual([q.thinking, q.reasoning_effort], [{ type: 'disabled' }, undefined], m); }
+  for (const m of ['gpt-4o', 'gemini-2.0-flash', 'claude-haiku-4.5', 'llama-4', 'seeing-1', 'my-gpt-5-copy']) assert.ok(!('reasoning_effort' in await wish(m)), m);
+  const no = made([{ status: 400, body: 'Unsupported parameter: reasoning_effort' }, { text: 'Yes.' }, { text: 'Yes.' }], [], { model: 'x-ai/grok-4' }); assert.strictEqual((await no.run('are you there?')).message, 'Yes.'); await no.run('and now?'); assert.deepStrictEqual(no.asked.map((a) => 'reasoning_effort' in a), [true, false, false]);
+});
+
+test('chat: an AI without functions passes the check in words, one that answers nonsense does not', async () => {
+  const REFUSED = 'Function tools are not supported with this model in /v1/chat/completions. Please use /v1/responses instead.';
+  const sol = made([{ status: 400, body: REFUSED }, { status: 400, body: REFUSED }, { text: 'Red.' }], [], { model: 'gpt-6.1-sol' }); const r = await sol.driver.test(); assert.deepStrictEqual([r.ok, r.sees, r.calls], [true, true, false]);
+  const last = sol.asked[sol.asked.length - 1]; assert.ok(!('tools' in last)); assert.doesNotMatch(JSON.stringify(last.messages), /function/i, 'it is not told of a function it does not have');
+  const words = await made([{ text: 'Red' }], []).driver.test(); assert.deepStrictEqual([words.ok, words.sees, words.calls], [true, true, false]);
+  const blind = await made([{ text: 'I cannot see pictures.' }, { text: 'Paris' }], []).driver.test(); assert.deepStrictEqual([blind.ok, blind.sees], [true, false]);
+  await assert.rejects(made([{ text: 'Hello! How can I help you?' }], []).driver.test(), /did not get through a tiny test/); assert.strictEqual((await made([{ calls: [['answer', { color: 'Red' }]] }], []).driver.test()).calls, true);
 });

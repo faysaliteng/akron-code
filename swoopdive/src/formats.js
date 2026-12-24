@@ -31,6 +31,9 @@ const TOO_LONG = /too (?:long|large)|context[ _](?:window|length|size|limit)|max
 const tokens = (t) => { const s = String(t || ''); const wide = (s.match(/[\u0e00-\u0eff\u1100-\u11ff\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/g) || []).length; return (s.length - wide) / 3.5 + wide; };
 const object = (t) => { try { const a = JSON.parse(t || '{}'); return a && typeof a === 'object' && !Array.isArray(a) ? a : null; } catch (_) { return null; } };
 
+/** Models that think before they answer and take a word on how much. Left alone they think at "medium" or more, and the hands wait. */
+const EFFORT = /(?:^|[/:~])(?:gpt-(?:[5-9]|oss)|o[1-9](?:-|$)|gemini-(?:2\.5|[3-9])|grok-|claude-[a-z]+-[5-9])/i;
+
 const openai = {
   path: '/chat/completions',
   headers: (key, base) => (key ? { authorization: `Bearer ${key}`, ...(/\.azure\.com$/.test(new URL(base).hostname) ? { 'api-key': key } : {}) } : {}),
@@ -70,7 +73,7 @@ const openai = {
     messages: bend.between ? talk.messages.flatMap((m, i, all) => (m.role === 'user' && i && all[i - 1].role === 'tool' ? [{ role: 'assistant', content: 'I see.' }, m] : [m])) : talk.messages,
   }),
   /** A step on a screen needs a quick look, not a long thought. */
-  wish: (model) => (/deepseek|glm|kimi|qwen|hy\d/i.test(model) ? { thinking: { type: 'disabled' } } : {}),
+  wish: (model, hard = false) => (EFFORT.test(model) ? { reasoning_effort: hard ? 'high' : 'low' } : /deepseek|glm|kimi|qwen|hy\d/i.test(model) ? { thinking: { type: 'disabled' } } : {}),
   read(m) {
     m.first = () => m.calls[0] || null; // the call that is being written, as far as it is there
     return (j) => {
@@ -131,7 +134,7 @@ const anthropic = {
       messages: talk.messages.map((m, i) => (i === last && m.role === 'user' ? { ...m, content: m.content.map((b, k) => (k === m.content.length - 1 ? { ...b, ...mark } : b)) } : m)),
     };
   },
-  wish: (model, hard = false) => (/claude/i.test(model) ? { output_config: { effort: hard ? 'high' : 'low' } } : openai.wish(model)),
+  wish: (model, hard = false) => (/claude/i.test(model) || EFFORT.test(model) ? { output_config: { effort: hard ? 'high' : 'low' } } : openai.wish(model)),
   read(m) {
     m.blocks = []; const parts = []; m.first = () => { const i = m.blocks.findIndex((b) => b && b.type === 'tool_use'); return i < 0 ? null : { id: m.blocks[i].id, name: m.blocks[i].name, args: parts[i] || '' }; };
     const close = (i) => { const b = m.blocks[i]; if (!b || b.type !== 'tool_use' || b.closed) return; const raw = parts[i] || ''; b.closed = true; const c = { id: b.id, name: b.name, args: raw || JSON.stringify(b.input || {}) }; b.input = object(c.args) || {}; m.calls.push(c); };

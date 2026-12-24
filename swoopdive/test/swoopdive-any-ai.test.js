@@ -97,7 +97,7 @@ test('any AI: a model on this computer: no key, no encryption, and it must be ab
   const good = host({ '/v1/chat/completions': chat() }); const r = await find(good, 'http://localhost:11434', { apiKey: '' }); assert.deepStrictEqual([r.base, r.name], ['http://localhost:11434/v1', 'Ollama']); assert.deepStrictEqual(good.seen[0].slice(1), ['', '']);
   await assert.rejects(find(host({ '/v1/chat/completions': chat((b) => ('word' in red(b) ? { word: 'none' } : red(b))) }), 'http://localhost:11434', { apiKey: '' }), /context length of 32,000/);
   const f = host({ '/v1/models': () => json({ data: [{ id: 'gemma:4b' }, { id: 'qwen-vl' }, { id: 'nomic-embed-text' }, { id: 'llama3' }] }), '/api/show': (b) => json({ capabilities: { 'gemma:4b': ['completion', 'vision'], 'qwen-vl': ['completion', 'vision', 'tools'], llama3: ['completion', 'tools'] }[b.model] }) });
-  assert.deepStrictEqual(await findLocal({ fetchFn: (u, q) => (u.includes(':11434') ? f.fetch(u, q) : Promise.reject(new TypeError('no'))) }), [{ id: 'ollama', name: 'Ollama', url: 'http://localhost:11434/v1', models: ['qwen-vl', 'llama3'] }]);
+  assert.deepStrictEqual(await findLocal({ fetchFn: (u, q) => (u.includes(':11434') ? f.fetch(u, q) : Promise.reject(new TypeError('no'))) }), [{ id: 'ollama', name: 'Ollama', url: 'http://localhost:11434/v1', models: ['qwen-vl', 'gemma:4b', 'llama3'] }]);
 });
 
 test('any AI: keys and addresses: whose they are, and what is not taken', () => {
@@ -108,7 +108,7 @@ test('any AI: keys and addresses: whose they are, and what is not taken', () => 
 
 test('any AI: the models are listed in both formats, those that see first, those that cannot work a computer not at all', async () => {
   const a = host({ '/v1/models': () => json({ data: [{ id: 'claude-text', capabilities: { image_input: { supported: false } } }, { id: 'claude-sees', capabilities: { image_input: { supported: true } } }] }) }); assert.deepStrictEqual(await listModels({ baseUrl: 'https://api.anthropic.com/v1', apiKey: KEY, fetchFn: a.fetch }), ['claude-sees', 'claude-text']); assert.strictEqual(a.seen[0][1], KEY);
-  const b = host({ '/v1/models': () => json({ data: [{ id: 'text-embedding-3' }, { id: 'draws', architecture: { output_modalities: ['image'], input_modalities: ['text'] } }, { id: 'mute', supported_parameters: ['temperature'] }, { id: 'works', supported_parameters: ['tools'] }] }) }); assert.deepStrictEqual(await listModels({ baseUrl: 'https://ai.example', apiKey: KEY, fetchFn: b.fetch }), ['works']);
+  const b = host({ '/v1/models': () => json({ data: [{ id: 'text-embedding-3' }, { id: 'draws', architecture: { output_modalities: ['image'], input_modalities: ['text'] } }, { id: 'only-text', supported_parameters: ['temperature'] }, { id: 'works', supported_parameters: ['tools'] }] }) }); assert.deepStrictEqual(await listModels({ baseUrl: 'https://ai.example', apiKey: KEY, fetchFn: b.fetch }), ['only-text', 'works']);
 });
 
 test('any AI: the command line takes a name or an address, lists models, and needs no key for a server on this computer', async () => {
