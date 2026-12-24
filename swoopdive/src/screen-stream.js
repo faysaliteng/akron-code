@@ -11,11 +11,11 @@
  *   > "Next" button 500,600             it is somewhere else now
  *   - "Cancel" button                   it is gone
  */
-const HOW = `The screen comes as a text that goes on. "Screen 1, all of it" is the whole view. After that you are told only what is different from the screen before: + is new, ~ says something else now ("before" is what the same thing said until then), > is at another place now, - is gone. The place after "was at" or "at" is the one told before: it says which one is meant when there are several of a name. Everything that is not mentioned is still there, exactly where it was told last. A new "all of it" replaces everything before it. "(covered)": something lies over it, a notice or a question; deal with that first. "Meanwhile at x,y" tells what stood at a place in between and has left again; "from its beginning" repeats what was told of that place before, with the rest of it. So what shows itself only for a moment does not need an answer of its own each time: do several such looks in one answer, with a wait in between as long as each of them stays, and read afterwards what each showed.`;
+const HOW = `The screen comes as a text that goes on. "Screen 1, all of it" is the whole view. After that you are told only what is different from the screen before: + is new, ~ says something else now ("before" is what the same thing said until then), > is at another place now, - is gone. The place after "was at" or "at" is the one told before: it says which one is meant when there are several of a name. Everything that is not mentioned is still there, exactly where it was told last. A new "all of it" replaces everything before it. "(covered)": something lies over it, a notice or a question; deal with that first. "(looks like ...?)" after a thing without a name is SwoopDive's own guess from its picture, not its name: click it at its x,y and see whether it did what you expected. "Meanwhile at x,y" tells what stood at a place in between and has left again; "from its beginning" repeats what was told of that place before, with the rest of it. So what shows itself only for a moment does not need an answer of its own each time: do several such looks in one answer, with a wait in between as long as each of them stays, and read afterwards what each showed.`;
 const ROUNDS = 12; const NEAR = 6;
 
 const far = (a, b) => Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]));
-const fresh = (i, kind) => ({ id: i.id, kind, line: i.line, end: i.end || '', p: i.p });
+const fresh = (i, kind) => ({ id: i.id, kind, line: i.line, end: i.end || '', p: i.p, left: i.left, knows: i.knows });
 
 function createScreenStream() {
   let n = 0; let known = []; let away = []; let front = ''; let bar = ''; let notes = {}; let since = 0; let told = 0; let whole = 0;
@@ -56,9 +56,11 @@ function createScreenStream() {
     const out = []; let moved = 0; let last = ''; const list = []; const news = []; const shown = new Set(); for (const p of things) { const cap = new Set(p.items); for (const i of p.full || p.items) { const x = fresh(i, p.kind); news.push(x); if (cap.has(i)) shown.add(x); } }
     const say = (sign, i, more = '') => { if (i.kind !== 'controls' && i.kind !== last) out.push(i.kind === 'menu' ? 'Open menu:' : i.kind === 'shapes' ? 'Shapes:' : 'Text:'); last = i.kind; out.push(`${sign} ${i.line} ${i.p.join(',')}${i.end}${more}`); };
     const { was, used } = paired(known, news); const { before, taken } = inPlace(known, news.filter((i) => shown.has(i)), was, used);
-    for (const o of known) if (!used.has(o) && !taken.has(o)) out.push(`- ${o.line} at ${o.p.join(',')}`);
+    // Of a list that is cut another part may be told now: a word that stands there as a control and as text by turns has neither come nor gone.
+    const half = (c) => (/^row: /.test(c.line) ? 1e6 : c.left == null ? 0 : c.p[0] - c.left); const twin = (x, l) => x.kind === 'text' && !!(count.controls || notes.controls) && l.some((c) => c.kind === 'controls' && Math.abs(c.p[1] - x.p[1]) <= 40 && Math.abs(c.p[0] - x.p[0]) <= 40 + half(c) && (c.knows || []).includes(x.id.slice(2))); const stays = known.filter((o) => used.has(o));
+    for (const o of known) if (!used.has(o) && !taken.has(o) && !twin(o, news)) out.push(`- ${o.line} at ${o.p.join(',')}`);
     for (const i of news) {
-      const o = was.get(i); if (before.has(i)) { say('~', i, ` (before: "${before.get(i)}")`); list.push(i); continue; } if (!o) { if (shown.has(i)) { say('+', i); list.push(i); } continue; } // what never was told and is too much now is only counted
+      const o = was.get(i); if (before.has(i)) { say('~', i, ` (before: "${before.get(i)}")`); list.push(i); continue; } if (!o) { if (shown.has(i)) { if (!twin(i, stays)) say('+', i); list.push(i); } continue; } // what never was told and is too much now is only counted
       list.push(i); const far1 = far(o.p, i.p) > NEAR; const from = far1 ? `, was at ${o.p.join(',')}` : '';
       if (o.line !== i.line || o.end !== i.end) say('~', i, from); else if (far1) { moved++; say('>', i, from); } else i.p = o.p;
     }

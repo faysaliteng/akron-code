@@ -134,7 +134,7 @@ export function SwoopDivePill({ convId, openSettings, onChange }) {
                 </div>
               ))}
               {missing.includes('screen') && asked.includes('screen') && (
-                <p data-testid="swoopdive-plus">The switch is in the <b>upper</b> list, “Screen &amp; System Audio Recording”. Akron Code is not there? Press <b>+</b> under that list, choose Applications, then Akron Code, then Open. The lower list, “System Audio Recording Only”, is not enough.</p>
+                <p data-testid="swoopdive-plus">The switch is in the upper list, “Screen &amp; System Audio Recording”. Akron Code is not there? Press + under that list, choose Applications, then Akron Code, then Open. The lower list, “System Audio Recording Only”, is not enough.</p>
               )}
               {missing.includes('screen') && asked.includes('screen') && (
                 <div className="swoopdive-need">

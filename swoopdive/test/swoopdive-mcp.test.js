@@ -88,7 +88,7 @@ test('mcp: a step based on a picture from before the user\'s own input is not do
   await s.tools.call('swoopdive_start', { task: 'x', app: 'Calculator' });
   s.input({ type: 'input', kind: 'key', at: Date.now() });
   const r = await s.tools.call('swoopdive_step', { action: 'type', text: '1' });
-  assert.match(text(r), /Not done: the user acted/); assert.ok(picture(r)); assert.strictEqual(s.did.length, 0);
+  assert.match(text(r), /Not done yet: the user used the mouse/); assert.ok(picture(r)); assert.strictEqual(s.did.length, 0);
   assert.match(text(await s.tools.call('swoopdive_step', { action: 'type', text: '1' })), /^Done/);
   await s.tools.close();
 });
@@ -102,7 +102,7 @@ test('mcp: several steps in one call: each runs in order with its own check; a r
   assert.deepStrictEqual(s.did.map((d) => d[1].x), [20, 40, 60]);
   s.onDid = (n) => { if (n === 5) s.input({ type: 'input', kind: 'key', at: Date.now() }); };
   const b = await s.tools.call('swoopdive_steps', { steps: [click(10), click(20), click(30), click(40)] });
-  assert.strictEqual(b.isError, true); assert.match(text(b), /later ones were not done/); assert.strictEqual(s.did.length, 5);
+  assert.ok(!b.isError, 'their hand is no failure'); assert.match(text(b), /later ones were not done/); assert.match(text(b), /go on with the job/); assert.strictEqual(s.did.length, 5);
   s.onDid = (n) => { if (n === 6) s.move(); };
   await s.tools.call('swoopdive_step', { action: 'look' });
   const c = await s.tools.call('swoopdive_steps', { steps: [{ action: 'key', combo: 'tab' }, click(20)] });
@@ -163,7 +163,7 @@ test('mcp: a sign is on the screen for as long as a job runs, says what it waits
   const n = setup(); await n.tools.call('swoopdive_start', { task: 'x' });
   assert.strictEqual(n.started[0].excludePid, 777, 'the whole screen without the sign');
   n.input({ type: 'input', kind: 'key', at: Date.now() });
-  assert.strictEqual(n.signs[n.signs.length - 1], 'Paused while you use the mouse or keyboard'); assert.ok(n.dimmed, 'the pointer turns pale');
+  assert.strictEqual(n.signs[n.signs.length - 1], 'Paused. Let go of mouse and keyboard, and I go on'); assert.ok(n.dimmed, 'the pointer turns pale');
   await n.tools.call('swoopdive_stop'); assert.strictEqual(n.signs[n.signs.length - 1], 'off'); await n.tools.close();
   await s.tools.call('swoopdive_step', { action: 'type', text: 'ls' });
   await s.tools.call('swoopdive_finish', { result: 'typed' }); assert.strictEqual(s.signs[s.signs.length - 1], 'off'); await s.tools.close();
@@ -194,14 +194,14 @@ test('mcp: keys, text and waits of a group need no picture in between; a click a
   await s.tools.close();
 });
 
-test('mcp: stop ends the job, and one nobody goes on with ends by itself', async () => {
+test('mcp: stop ends the job; one nobody goes on with rests, and goes on with the next step', async () => {
   const s = setup({ idleMs: 120 });
   await s.tools.call('swoopdive_start', { task: 'x', app: 'Calculator' });
   assert.match(text(await s.tools.call('swoopdive_start', { task: 'y' })), /already running/);
   assert.match(text(await s.tools.call('swoopdive_stop')), /Stopped/);
   await s.tools.call('swoopdive_start', { task: 'x', app: 'Calculator' });
   await new Promise((r) => setTimeout(r, 400));
-  assert.match(text(await s.tools.call('swoopdive_step', { action: 'look' })), /Job ended \(stopped\)/);
+  assert.strictEqual(s.signs[s.signs.length - 1], 'off', 'nothing of it is on the screen meanwhile'); const on = await s.tools.call('swoopdive_step', { action: 'look' }); assert.ok(!on.isError && picture(on), text(on));
   await s.tools.close();
 });
 

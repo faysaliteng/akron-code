@@ -70,7 +70,7 @@ function lasting(s = {}) {
     case 'open': case 'wait': case 'look': case 'scroll': case 'point': case 'turn': return false;
     case 'type': return !!s.password || (s.given != null && s.given !== false) || /[\r\n\u2028\u2029]|\\[nr]|^\s+$|\t\s*$/.test(String(s.text == null ? '' : s.text));
     case 'key': return !FREE_KEYS.test(String(s.combo || '').replace(/\s+/g, ''));
-    case 'click': return !!floorCategory(`${s.name || ''} ${s.target || ''}`) || MORE.test(String(s.name || s.target || '').normalize('NFC').trim()) || s.button === 'right' || !(s.name || s.target);
+    case 'click': return s.hover ? false : !!floorCategory(`${s.name || ''} ${s.target || ''}`) || MORE.test(String(s.name || s.target || '').normalize('NFC').trim()) || s.button === 'right' || !(s.name || s.target);
     default: return true;
   }
 }

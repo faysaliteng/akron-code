@@ -9,7 +9,7 @@ for part in src providers bin native/computer-helper-win native/computer-helper-
 cp "$FROM/index.js" "$FROM/package.json" "$FROM/LICENSE.md" "$TO/" # its MIT licence stays with it
 # The engine's tests; those of SwoopDive's own app, its scripts and its papers stay there.
 rsync -a --delete --include='swoopdive-*.test.js' --include='windows-live.js' --include='hands.html' --include='helpers/***' --exclude='*' "$FROM/test/" "$TO/test/"
-rm -f "$TO/test/swoopdive-name.test.js"
+rm -f "$TO/test/swoopdive-name.test.js" "$TO/test/swoopdive-package.test.js" # its own name, and its npm package
 for t in "$TO"/test/swoopdive-*.test.js; do if grep -q "require('\.\./\(app\|bench\)/" "$t"; then rm -f "$t"; fi; done # these need its own app
 cp "$FROM/native/computer-helper-mac/AkronComputerHelper.swift" "$TO/../native/computer-helper/AkronComputerHelper.swift"
 echo "SwoopDive $(node -p "require('$FROM/package.json').version") ($(git -C "$FROM" rev-parse --short HEAD)) is in $TO"

@@ -82,6 +82,7 @@ function defaultOpenTerminal(platform, native) {
  * @param {object} [o.native]          a native layer (default: the platform's helper)
  * @param {string} [o.helperDir]       folder of the macOS helper binary (default: env AKRON_COMPUTER_HELPER, the app's resources, the repo build)
  * @param {string} [o.journalDir] [o.grantsFile] [o.cipher]   storage (the host's data folder; optional line cipher)
+ * @param {boolean}  [o.humanChecks]   true: the user allows SwoopDive to answer "I am not a robot" itself; without it that step is theirs
  * @param {string}   [o.approvals]     'task' (default): the prompt is the permission, a 3 s pause before sending or deleting; 'ask': a card per app and per risky step
  * @param {function} [o.confirm]       async ({ title, lines, category, runId, signal }) → bool (the approval card). Default: refuse.
  * @param {function} [o.requestGrant]  async ({ app, tier, runId, signal }) → bool (the per-app grant card). Default: confirm.
@@ -124,9 +125,9 @@ function createAgent(o = {}) {
     fast: useTiers && canDecide ? (q) => model.decide({ ...q, maxTokens: 80, tier: 'fast', timeoutMs: 1500 }) : null,
     reason: canDecide ? (q) => model.decide({ ...q, maxTokens: 160, tier: 'main' }) : null,
   });
-  const common = { engine, native, gate, grants, confirm, requestGrant, hud, audit, journal, openApp, openTerminal, emit, speak: o.speak || null, enabled: o.enabled || null, judge, monitor, watcher };
+  const common = { engine, native, gate, grants, confirm, requestGrant, hud, audit, journal, openApp, openTerminal, emit, speak: o.speak || null, enabled: o.enabled || null, judge, monitor, watcher, humanChecks: o.humanChecks === true };
   // The live loop is SwoopDive. Without the screen stream (no helper, another platform) a run fails with a clear reason.
-  const live = watcher ? createLiveLoop({ ...common, excludeBundle: o.excludeBundle || '', ownPid: o.ownPid || 0, ...(o.mail ? { mail: o.mail } : {}), ...(o.ownName ? { ownName: o.ownName } : {}), ...(o.ownPointer === false ? { ownPointer: false } : {}), ...(o.keyDelayMs > 0 ? { keyDelayMs: o.keyDelayMs } : {}), ...(o.approvals ? { approvals: o.approvals } : {}), ...(o.handoverMs > 0 ? { handoverMs: o.handoverMs } : {}), ...(o.trustGiven ? { trustGiven: true } : {}), vault: o.vault === undefined ? createVault({ platform }) : o.vault }) : null;
+  const live = watcher ? createLiveLoop({ ...common, excludeBundle: o.excludeBundle || '', ownPid: o.ownPid || 0, ...(o.mail ? { mail: o.mail } : {}), ...(o.ownName ? { ownName: o.ownName } : {}), ...(o.ownPointer === false ? { ownPointer: false } : {}), ...(o.keyDelayMs > 0 ? { keyDelayMs: o.keyDelayMs } : {}), ...(o.approvals ? { approvals: o.approvals } : {}), ...(o.handoverMs > 0 ? { handoverMs: o.handoverMs } : {}), ...(o.resumeAfterMs > 0 ? { resumeAfterMs: o.resumeAfterMs } : {}), ...(o.trustGiven ? { trustGiven: true } : {}), vault: o.vault === undefined ? createVault({ platform }) : o.vault }) : null;
 
   let warmed = null;      // { at, view, ms }
   let liveSession = null; // a pre-opened realtime session, kept warm for the next run (no picture goes through it until a run starts)

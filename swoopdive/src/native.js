@@ -61,8 +61,9 @@ function adapter(h, { platform, mapRole, backgroundPosting }) {
     status: () => h.status(),
     ping: () => h.ping(),
     tree, node,
-    clickAt: ({ x, y, button = 'left', clicks = 1, pid, hold }) => h.call('click', compact({ x, y, button, clicks, pid, hold: hold || undefined })),
-    drag: ({ x, y, x2, y2, button = 'left', pid, through, hold }) => h.call('drag', compact({ x, y, x2, y2, button, pid, through: through && through.length ? through : undefined, hold: hold || undefined })),
+    clickAt: ({ x, y, button = 'left', clicks = 1, pid, pressMs, hold }) => h.call('click', compact({ x, y, button, clicks, pid, pressMs, hold: hold || undefined })),
+    drag: ({ x, y, x2, y2, button = 'left', pid, through, restMs, hold }) => h.call('drag', compact({ x, y, x2, y2, button, pid, restMs, through: through && through.length ? through : undefined, hold: hold || undefined })),
+    letGo: () => (h.letGo ? h.letGo() : false),
     type: ({ text, pid, keyDelayMs, chunks }) => h.call('type', compact({ text, pid, keyDelayMs, chunks: chunks && !pid && platform === 'win32' ? true : undefined })),
     key: ({ combo, pid, holdMs }) => h.call('key', compact({ combo, pid, holdMs })),
     scroll: ({ dx = 0, dy = 0, pid, x, y }) => h.call('scroll', compact({ dx, dy, pid, ...(platform === 'win32' ? { x, y } : {}) })),
@@ -107,7 +108,8 @@ function createWinNative({ helper, spawnFn, scriptPath: sp } = {}) {
     react: { start: (a = {}) => h.call('react_start', compact(a)), status: () => h.call('react_status', {}), stop: () => h.call('react_stop', {}) },
     turn: ({ dx, dy, ms }) => h.call('turn', compact({ dx, dy, ms })),
     /** What stands on the picture as an area of one color, for a model that cannot see. */
-    shapes: (a = {}) => h.call('shapes', a.boxes ? { boxes: a.boxes } : a.all ? { all: true } : {}),
+    // 2.2.0: `marks`, small drawings that stand alone; `cuts`, small parts of the picture for the recogniser of icons in this process.
+    shapes: (a = {}) => h.call('shapes', a.boxes ? { boxes: a.boxes } : a.cuts ? { cuts: a.cuts } : a.all ? { all: true } : a.marks ? { marks: true } : {}),
     watchStop: () => h.call('watch_stop', {}),
     watchStatus: ({ maxAge } = {}) => h.call('watch_status', compact({ maxAge })),
     frame: (a = {}) => h.call('frame', compact({ quality: a.quality, mask: a.mask && a.mask.length ? a.mask : undefined, keep: a.keep && a.keep.length ? a.keep : undefined, shortSide: a.shortSide, grid: a.grid, gridUnit: a.gridUnit, region: a.region })),

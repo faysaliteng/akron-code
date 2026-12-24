@@ -65,3 +65,10 @@ test('stop ends it at once, and a word in between reaches it with the next look'
 test('who wants to be shown how it is done is served the other way', async () => {
   const f = fake([(c, say) => setImmediate(() => say({ type: 'result', subtype: 'success', result: 'Look here.' }))]); const d = make(f, desk(['"Next" button 5,5'])); let here = null; await d.run({ task: 'show me how to print', onEvent: (e) => { if (e.kind === 'started') here = d.here(); } }); assert.equal(here, false); assert.ok(f.made[0].args.includes('--allowedTools'));
 });
+
+test('a step in the terminal says why it was not done', () => {
+  const { told } = require('../src/claude-driver');
+  assert.equal(told({ ok: true, command: 'press win+r' }, 7040), '   7.0 s  press win+r');
+  assert.equal(told({ ok: false, command: 'press win+r', why: 'the window\n in front belongs to the lock screen' }, 7040), '   7.0 s  not done: press win+r (the window in front belongs to the lock screen)');
+  assert.equal(told({ ok: false, command: 'click OK' }, 100), '   0.1 s  not done: click OK');
+});

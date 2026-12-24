@@ -9,7 +9,7 @@
  */
 function compact(o) { const out = {}; for (const k of Object.keys(o || {})) if (o[k] !== undefined && o[k] !== null && o[k] !== '') out[k] = o[k]; return out; }
 
-function createMacNative({ helper, helperDir = '' } = {}) {
+function createMacNative({ helper, helperDir = '', side = null } = {}) {
   const hc = require('./helper-client');
   const base = helper || (helperDir ? hc.createHelperClient({ platform: 'darwin', binPath: hc.locateHelper({ helperDir }) }) : hc.getHelper());
   // Beside the person: every request says so, and which app SwoopDive works in (a fresh helper has to be told); every answer says which it is now.
@@ -20,15 +20,16 @@ function createMacNative({ helper, helperDir = '' } = {}) {
     /** Work with a pointer of its own beside the person (`on`), or with theirs. */
     beside: (on) => { const was = own != null; own = on ? (was ? own : 0) : null; if (was && !on) return base.call('person', {}).catch(() => null); return null; },
     isBeside: () => own != null,
-    /** The app the person has in front. */
-    person: () => h.call('person', {}),
+    /** The app the person has in front. While a button is held the helper answers nothing else, so then a second one is asked: their hand has to end a long press at once. */
+    person: () => (base.holds && base.holds() ? (side = side || hc.createHelperClient({ platform: 'darwin', binPath: hc.locateHelper(helperDir ? { helperDir } : undefined) })) : h).call('person', {}),
     available: () => h.available(),
     status: () => h.status(),
     ping: () => h.ping(),
     tree: (args) => h.call('ax_tree', compact(args)),
     node: (args) => h.call('ax_node', compact(args)),
-    clickAt: ({ x, y, button = 'left', clicks = 1, pid, menu, hold }) => h.call('click', compact({ x, y, button, clicks, pid, hold: hold || undefined, menu: menu || undefined, noGlide: pid ? true : undefined })),
-    drag: ({ x, y, x2, y2, button = 'left', pid, through, hold }) => h.call('drag', compact({ x, y, x2, y2, button, pid, through: through && through.length ? through : undefined, hold: hold || undefined })),
+    clickAt: ({ x, y, button = 'left', clicks = 1, pid, menu, pressMs, hold }) => h.call('click', compact({ x, y, button, clicks, pid, pressMs, hold: hold || undefined, menu: menu || undefined, noGlide: pid ? true : undefined })),
+    drag: ({ x, y, x2, y2, button = 'left', pid, through, restMs, hold }) => h.call('drag', compact({ x, y, x2, y2, button, pid, restMs, through: through && through.length ? through : undefined, hold: hold || undefined })),
+    letGo: () => (h.letGo ? h.letGo() : false),
     type: ({ text, pid, keyDelayMs, holdMs, chunks }) => h.call('type', compact({ text, pid, keyDelayMs, holdMs, chunks: chunks && !pid ? true : undefined })),
     key: ({ combo, pid, holdMs }) => h.call('key', compact({ combo, pid, holdMs })),
     scroll: ({ dx = 0, dy = 0, pid, x, y }) => h.call('scroll', compact({ dx, dy, pid, x, y })),
@@ -60,7 +61,8 @@ function createMacNative({ helper, helperDir = '' } = {}) {
     turn: ({ dx, dy, ms }) => h.call('turn', compact({ dx, dy, ms })),
     /** What stands on the picture as an area of one color, for a model that cannot see. */
     // 1.13.2: `page` names the page it begins on, `stays` asks whether that one is still there.
-    shapes: (a = {}) => h.call('shapes', a.boxes ? { boxes: a.boxes } : a.all ? { all: true, ...(a.page !== undefined ? { page: a.page || {} } : {}), ...(a.stays ? { stays: true } : {}) } : {}),
+    // 1.15.0: `marks`, small drawings that stand alone; `cuts`, small parts of the picture for the recogniser of icons in this process.
+    shapes: (a = {}) => h.call('shapes', a.boxes ? { boxes: a.boxes } : a.cuts ? { cuts: a.cuts } : a.all ? { all: true, ...(a.page !== undefined ? { page: a.page || {} } : {}), ...(a.stays ? { stays: true } : {}) } : a.marks ? { marks: true } : {}),
     ocr: (a = {}) => h.call('ocr', compact({ fresh: a.fresh || undefined, live: a.live || undefined, quick: a.quick || undefined, whole: a.whole || undefined, find: a.find || undefined, mask: a.mask && a.mask.length ? a.mask : undefined })),
     // 1.8.0: the menu bar and the open menu; the word reader is loaded ahead, once.
     menus: (a = {}) => h.call('menus', compact({ app: a.app })),

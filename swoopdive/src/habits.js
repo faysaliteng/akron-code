@@ -7,19 +7,20 @@
  * said it; passwords never. Where it is kept is the caller's business (the app: in its sealed history, or nowhere).
  */
 const plain = (t) => String(t || '').toLowerCase().normalize('NFKC');
-const wordsOf = (t) => new Set((plain(t).match(/[\p{L}]{2,}|[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu) || []));
-const KEEP = ['action', 'app', 'name', 'combo', 'on', 'hold', 'clicks', 'button', 'text', 'if', 'unless', 'until', 'ms', 'gone'];
+const wordsOf = (t) => new Set((plain(t).match(/\p{L}[\p{L}\p{M}]+|[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu) || []));
+const KEEP = ['action', 'app', 'name', 'combo', 'on', 'hold', 'clicks', 'button', 'hover', 'press', 'text', 'if', 'unless', 'until', 'ms', 'gone'];
 const MOST = 12; const LIKE = 0.6;
+const upTo = (t, n) => t.slice(0, n).replace(/[\uD800-\uDBFF]$/, ''); // never half an emoji: the services refuse the whole request because of it
 
 /** The steps of a job as something to go by, or null when they say nothing without the picture they were made on. */
 function wayOf(steps, task) {
   const said = plain(task); const out = [];
   for (const s of steps || []) {
-    if (!s || s.action === 'look' || s.action === 'point') continue; if (s.password || s.given || ['mail', 'react', 'turn', 'drag'].includes(s.action)) return null;
+    if (!s || s.action === 'look' || s.action === 'point') continue; if (s.password || s.given || s.each || ['mail', 'react', 'turn', 'drag'].includes(s.action)) return null;
     const x = {}; for (const k of KEEP) if (s[k] !== undefined && s[k] !== '') x[k] = s[k];
     if (['click', 'scroll'].includes(s.action) && !x.name) { if (s.action === 'scroll') continue; if (!s.target) return null; x.name = String(s.target); }
-    if (x.name) x.name = String(x.name).slice(0, 80);
-    if (s.action === 'type') { const end = /\n$/.test(String(s.text)) ? '\n' : ''; const t = String(s.text || '').replace(/\n$/, ''); x.text = (t && said.includes(plain(t)) ? t.slice(0, 120) : '…') + end; }
+    if (x.name) x.name = upTo(String(x.name), 80);
+    if (s.action === 'type') { const end = /\n$/.test(String(s.text)) ? '\n' : ''; const t = String(s.text || '').replace(/\n$/, ''); x.text = (t && said.includes(plain(t)) ? (t.length > 120 ? `${upTo(t, 120)}…` : t) : '…') + end; }
     out.push(x);
   }
   return out.length && out.length <= MOST ? out : null;
@@ -39,7 +40,8 @@ function asLines(way) {
   for (let i = 0; i < way.length; i++) {
     const s = way[i]; const next = way[i + 1]; const last = way[i + 2]; const when = s.if ? `if ${s.if}: ` : s.unless ? `unless ${s.unless}: ` : s.until ? `until ${s.until}: ` : '';
     if (s.action === 'click' && s.name && next && next.action === 'key' && /^(cmd|ctrl)\+a$/.test(next.combo || '') && last && last.action === 'type' && !/\n/.test(last.text || '')) { out.push(`${when}fill ${s.name} = ${last.text}`); i += 2; continue; }
-    if (s.action === 'open') out.push(`${when}open ${s.app}`); else if (s.action === 'click') out.push(`${when}${s.on === true ? 'on' : s.on === false ? 'off' : s.button === 'right' ? 'right' : s.clicks === 2 ? 'double' : 'click'} ${s.name}`);
+    if (s.hold) { out.push(JSON.stringify(s)); continue; } // the short lines have no word for it, and without the held key it is another click
+    if (s.action === 'open') out.push(`${when}open ${s.app}`); else if (s.action === 'click') out.push(`${when}${s.on === true ? 'on' : s.on === false ? 'off' : s.button === 'right' ? 'right' : s.clicks === 2 ? 'double' : s.hover ? 'hover' : s.press ? 'press' : 'click'} ${s.name}${s.press ? ` = ${s.press}${s.press < 200 ? ' ms' : ''}` : ''}`);
     else if (s.action === 'key') out.push(`${when}key ${s.combo}`); else if (s.action === 'type') out.push(`${when}type ${sure(s.text)}`); else if (s.action === 'wait' && s.text) out.push(`${when}${s.gone ? 'gone' : 'wait'} ${s.text}`);
   }
   return out;

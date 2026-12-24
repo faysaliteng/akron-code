@@ -334,7 +334,7 @@ test('the sign is SwoopDive\'s own, with its wave pointer, for the whole job; Ak
       assert.equal(await hud.pid(), 77, 'left out of the pictures');
       emit({ type: 'swoopdive', kind: 'ended', status: 'done' }); hud.clear();
       h.end({ status: 'done', message: 'ok' }); await p;
-      assert.deepEqual(said, ['sign Press Esc twice to stop', 'pointer', 'wave 10,20', 'sign Paused while you use the mouse or keyboard', 'pale', 'sign Press Esc twice to stop', 'pointer', 'done']);
+      assert.deepEqual(said, ['sign Press Esc twice to stop', 'pointer', 'wave 10,20', 'sign Paused. Let go of mouse and keyboard, and I go on', 'pale', 'sign Press Esc twice to stop', 'pointer', 'done']);
       assert.ok(h.events.some((e) => e && e.kind === 'paused'), 'the window hears it too');
     } finally { await h.done(); }
   }

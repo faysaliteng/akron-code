@@ -57,6 +57,10 @@ public static class Native {
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr h);
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int n);
+  [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr h, int n);
+  [DllImport("user32.dll")] public static extern bool IsHungAppWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern IntPtr HungWindowFromGhostWindow(IntPtr h);
+  [DllImport("user32.dll", SetLastError = true, EntryPoint = "SendMessageTimeoutW")] public static extern IntPtr Nudge(IntPtr h, uint msg, IntPtr w, IntPtr l, uint flags, uint ms, out IntPtr res);
   [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint a, uint b, bool attach);
@@ -106,6 +110,7 @@ public static class Native {
   [DllImport("user32.dll")] public static extern IntPtr LoadCursor(IntPtr inst, IntPtr id);
   [DllImport("user32.dll")] public static extern IntPtr CreateIconIndirect(ref ICONINFO i);
   [DllImport("user32.dll")] public static extern IntPtr CopyIcon(IntPtr i);
+  [DllImport("user32.dll")] public static extern bool DestroyIcon(IntPtr i);
   [DllImport("user32.dll")] public static extern bool SystemParametersInfo(uint a, uint b, IntPtr c, uint d);
   [DllImport("gdi32.dll")] public static extern IntPtr CreateCompatibleDC(IntPtr dc);
   [DllImport("gdi32.dll")] public static extern IntPtr CreateDIBSection(IntPtr dc, ref BITMAPINFOHEADER i, uint usage, out IntPtr bits, IntPtr sec, uint off);
@@ -132,7 +137,7 @@ public static class Native {
 }
 
 public static class Helper {
-  public const string VERSION = "2.1.0";
+  public const string VERSION = "2.2.0";
   // Every event SwoopDive sends carries this mark, so that its own monitor never takes it for the user.
   static readonly IntPtr MARK = new IntPtr(0x414B524E);
   static readonly object outLock = new object();
@@ -217,7 +222,7 @@ public static class Helper {
       case "beside": return Beside(Yes(r, "on"));
       case "move": lock (hand) { Borrow(); MoveTo((int)Math.Round(Num(r, "x", 0)), (int)Math.Round(Num(r, "y", 0))); Native.GetCursorPos(out seen); Mark(); } return D("ok", true); // it stays there: what opens under it needs it
       case "scroll": return Scroll(r);
-      case "shapes": return r.ContainsKey("boxes") ? Inks(r) : Shapes(Is(Get(r, "all")));
+      case "shapes": return r.ContainsKey("boxes") ? Inks(r) : r.ContainsKey("cuts") ? Cuts(r) : Shapes(Is(Get(r, "all")), Is(Get(r, "marks")));
       case "react_start": return ReactStart(r);
       case "react_status": return ReactStatus();
       case "react_stop": return ReactStop();
@@ -245,10 +250,23 @@ public static class Helper {
   static Native.RECT RectOf(IntPtr h) { Native.RECT r; try { if (Native.DwmGetWindowRect(h, 9, out r, 16) == 0 && r.R > r.L) return r; } catch (Exception) { } Native.GetWindowRect(h, out r); return r; }
   /// A Store app's window belongs to Windows' frame host; the app itself is the process of the window inside.
   static uint RealPid(IntPtr h) {
+    // Over a window that hangs Windows lays a picture of it, which belongs to Windows itself: what counts is the window beneath.
+    if (ClassOf(h) == "Ghost") { try { IntPtr under = Native.HungWindowFromGhostWindow(h); if (under != IntPtr.Zero) h = under; } catch (Exception) { } }
     uint outer = PidOf(h), found = 0;
     if (ClassOf(h) != "ApplicationFrameWindow") return outer;
     Native.EnumChildWindows(h, delegate (IntPtr c, IntPtr l) { uint p = PidOf(c); if (p != outer && ClassOf(c) == "Windows.UI.Core.CoreWindow") { found = p; return false; } return true; }, IntPtr.Zero);
     return found != 0 ? found : outer;
+  }
+  static readonly Dictionary<uint, long> mute = new Dictionary<uint, long>();
+  /// Does the program behind this window answer nobody? Then nothing may wait for it: UI Automation would, for as long as it hangs.
+  static bool Mute(IntPtr h) {
+    if (h == IntPtr.Zero) return false;
+    if (Native.IsHungAppWindow(h)) return true;
+    uint pid, thread = Native.GetWindowThreadProcessId(h, out pid); if (thread == 0 || thread == Native.GetCurrentThreadId()) return false;
+    long until; lock (mute) if (mute.TryGetValue(thread, out until)) { if (clock.ElapsedMilliseconds < until) return true; mute.Remove(thread); }
+    IntPtr res; if (Native.Nudge(h, 0, IntPtr.Zero, IntPtr.Zero, 2, 2500, out res) != IntPtr.Zero || Marshal.GetLastWin32Error() != 1460) return false; // 1460: no answer in time
+    lock (mute) { if (mute.Count > 200) mute.Clear(); mute[thread] = clock.ElapsedMilliseconds + 3000; }
+    return true;
   }
   static readonly Dictionary<uint, string[]> procs = new Dictionary<uint, string[]>();
   /// { the program's own name for itself, its file name }
@@ -324,13 +342,14 @@ public static class Helper {
     return f == h || Native.GetAncestor(f, 3) == h; // 3: the owner's root, so an app's dialog counts as the app
   }
   static bool Raise(IntPtr h) {
-    if (Native.IsIconic(h)) Native.ShowWindow(h, 9);
-    for (int k = 0; k < 4 && !Front(h); k++) {
+    bool silent = Mute(h); if (Native.IsIconic(h)) { if (silent) Native.ShowWindowAsync(h, 9); else Native.ShowWindow(h, 9); }
+    for (int k = 0; k < (silent ? 2 : 4) && !Front(h); k++) {
       if (k == 0) Native.SetForegroundWindow(h);
       else if (k == 1) { Mouse(0, 0, 0, 0); Native.SetForegroundWindow(h); } // Windows lets the process that made the last input do this
       else {
         uint other = 0, mine = Native.GetCurrentThreadId(), p; IntPtr f = Native.GetForegroundWindow();
         if (f != IntPtr.Zero) other = Native.GetWindowThreadProcessId(f, out p);
+        if (Mute(f)) other = 0; // tied to a program that hangs, this one would hang with it
         if (other != 0 && other != mine) Native.AttachThreadInput(mine, other, true);
         Native.BringWindowToTop(h); Native.ShowWindow(h, 5); Native.SetForegroundWindow(h);
         if (other != 0 && other != mine) Native.AttachThreadInput(mine, other, false);
@@ -525,6 +544,13 @@ public static class Helper {
   /// How many elements a window had when it was last read, element by element. A small one is asked for whole the next time:
   /// one question instead of hundreds. A large one never is, since such a question cannot be broken off.
   static readonly Dictionary<IntPtr, int> sizes = new Dictionary<IntPtr, int>();
+  /// An open menu or list is a window of its own over the one it belongs to, without a title bar.
+  static bool Hangs(IntPtr h, IntPtr front) {
+    if (h == front || h == IntPtr.Zero) return false; string c = ClassOf(h); if (c == "#32768" || c == "ComboLBox") return true;
+    if (c.StartsWith("tooltips_class") || (Native.GetWindowLong(h, -16) & 0xC00000) == 0xC00000) return false;
+    IntPtr o = h; for (int i = 0; i < 6 && (o = Native.GetWindow(o, 4)) != IntPtr.Zero; i++) if (o == front) return true; // 4: the window it belongs to
+    return false;
+  }
   static Dictionary<string, object> Tree(Dictionary<string, object> r) {
     long t0 = clock.ElapsedMilliseconds;
     string name = Str(r, "app"); double pidAsked = Num(r, "pid", 0);
@@ -543,26 +569,30 @@ public static class Helper {
       wins.Add(h); return true;
     }, IntPtr.Zero);
     AutomationElement fe = null; int[] fid = null; Dictionary<string, object> focus = null; CacheRequest one = Ask(TreeScope.Element), kids = Ask(TreeScope.Element | TreeScope.Children), all = null;
-    try { fe = AutomationElement.FocusedElement; if (fe != null) { fe = fe.GetUpdatedCache(one); fid = Cached(fe, AutomationElement.RuntimeIdProperty) as int[]; } } catch (Exception) { fe = null; }
+    HashSet<IntPtr> silent = new HashSet<IntPtr>(); foreach (IntPtr h in wins) if (Mute(h)) silent.Add(h);
+    if (!Mute(fg)) try { fe = AutomationElement.FocusedElement; if (fe != null) { fe = fe.GetUpdatedCache(one); fid = Cached(fe, AutomationElement.RuntimeIdProperty) as int[]; } } catch (Exception) { fe = null; }
     List<AutomationElement> els = new List<AutomationElement>(); List<int> parents = new List<int>(), depths = new List<int>();
     List<bool> whole = new List<bool>(); List<int> roots = new List<int>(); bool plain = Yes(r, "plain"); if (sizes.Count > 200) sizes.Clear();
     List<IntPtr> there = new List<IntPtr>(); // a window that closed in between is left out, so the lists stay in step
-    foreach (IntPtr h in wins) { try { els.Add(AutomationElement.FromHandle(h)); parents.Add(-1); depths.Add(0); whole.Add(false); roots.Add(els.Count - 1); there.Add(h); } catch (Exception) { } }
+    foreach (IntPtr h in wins) { try { els.Add(silent.Contains(h) ? null : AutomationElement.FromHandle(h)); parents.Add(-1); depths.Add(0); whole.Add(false); roots.Add(els.Count - 1); there.Add(h); } catch (Exception) { } }
     if (there.Count > 0) wins = there;
     int[] count = new int[els.Count];
     List<object> nodes = new List<object>(), secure = new List<object>();
     int head = 0; bool timedOut = false, truncated = false, inTree = false; string focusedWindow = TextOf(wins[0]);
     for (; head < els.Count; head++) {
-      if (clock.ElapsedMilliseconds > deadline) { timedOut = true; break; }
+      if (clock.ElapsedMilliseconds > deadline) { timedOut = true; if (!whole[head] && !(parents[head] < 0 && Hangs(wins[head], fg))) continue; } // an open menu is always read to its end: it is small, and it is what matters now
       if (head >= maxNodes) { truncated = true; break; }
+      if (els[head] == null) { // a window of a program that hangs: its name and its place, from Windows
+        Native.RECT w = RectOf(wins[head]); nodes.Add(D("i", head, "p", -1, "d", 0, "role", "Window", "title", Clip(TextOf(wins[head]), 120), "x", w.L, "y", w.T, "w", w.R - w.L, "h", w.B - w.T)); if (head == 0) deadline = clock.ElapsedMilliseconds + budget; continue;
+      }
       try {
         AutomationElement e = els[head]; int known;
-        if (parents[head] < 0 && !plain && sizes.TryGetValue(wins[head], out known) && known <= 400) { if (all == null) all = Ask(TreeScope.Subtree); e = e.GetUpdatedCache(all); whole[head] = true; }
+        if (parents[head] < 0 && !plain && (sizes.TryGetValue(wins[head], out known) ? known <= 400 : head > 0 && Hangs(wins[head], fg))) { if (all == null) all = Ask(TreeScope.Subtree); e = e.GetUpdatedCache(all); whole[head] = true; }
         else if (!whole[head]) e = e.GetUpdatedCache(kids);
         els[head] = e; count[roots[head]]++;
         Dictionary<string, object> n = Node(e, head, parents[head], depths[head], fid);
         if (parents[head] < 0) {
-          n["role"] = "Window"; int k = 0; foreach (IntPtr h in wins) if (k++ == head) { Native.RECT w = RectOf(h); n["x"] = w.L; n["y"] = w.T; n["w"] = w.R - w.L; n["h"] = w.B - w.T; }
+          n["role"] = "Window"; int k = 0; foreach (IntPtr h in wins) if (k++ == head) { if (Hangs(h, fg)) n["popup"] = true; Native.RECT w = RectOf(h); n["x"] = w.L; n["y"] = w.T; n["w"] = w.R - w.L; n["h"] = w.B - w.T; }
         }
         if (n.ContainsKey("focused")) inTree = true;
         if (Secure(n) && n.ContainsKey("x")) secure.Add(D("x", n["x"], "y", n["y"], "w", n["w"], "h", n["h"]));
@@ -576,6 +606,7 @@ public static class Helper {
     if (!timedOut && !truncated) for (int k = 0; k < count.Length && k < wins.Count; k++) if (count[k] > 0) sizes[wins[k]] = count[k];
     Dictionary<string, object> res = D("ok", true, "snap", Keep(els), "nodes", nodes, "inspected", head, "timedOut", timedOut, "truncated", truncated, "elapsedMs", (int)(clock.ElapsedMilliseconds - t0),
       "app", app, "secureFrames", secure, "focusKnown", fe != null, "focusedWindow", focusedWindow);
+    if (silent.Contains(wins[0])) res["silent"] = true;
     if (fe != null) {
       focus = Node(fe, -1, -1, 0, null); focus["inTree"] = inTree; focus["secure"] = Secure(focus); foreach (string k in new string[] { "i", "p", "d", "actions", "value" }) focus.Remove(k);
       if (!focus.ContainsKey("subrole")) focus["subrole"] = "";
@@ -583,11 +614,35 @@ public static class Helper {
     }
     return res;
   }
+  static readonly System.Text.RegularExpressions.Regex ISLAND = new System.Text.RegularExpressions.Regex("SiteBridge|ContentBridge|InputSite|WindowedPopup|PopupHost"), HOLLOW = new System.Text.RegularExpressions.Regex("^(Pane|Group|Custom|Image|Text|Separator)$"),
+    WHOLE = new System.Text.RegularExpressions.Regex("^(Button|SplitButton|Edit|CheckBox|RadioButton|ComboBox|Hyperlink|ListItem|MenuItem|TabItem|TreeItem|DataItem)$");
+  /// What lies at a point. In the newer apps of Windows 11 (File Explorer's bars among them) a part of the window is an island of its own, and Windows names
+  /// only the empty frame around it ("PopupHost" for an open menu): so it is looked for inside, from the topmost child down.
+  static AutomationElement At(int x, int y) {
+    AutomationElement e = AutomationElement.FromPoint(new System.Windows.Point(x, y)); if (e == null) return null; e = e.GetUpdatedCache(Ask(TreeScope.Element));
+    try { string role = RoleOf(e); if ((role != "Pane" && role != "Window") || !(ISLAND.IsMatch(e.Current.ClassName ?? "") || ISLAND.IsMatch(e.Current.Name ?? ""))) return e; int asks = 60; AutomationElement d = Inside(e, x, y, ref asks); if (d != null) return d; } catch (Exception) { return e; }
+    // The frame that a point gives may know nothing of what is in it; the same window, asked for by its handle, does: that is how the menu was read.
+    try { Native.POINT p; p.X = x; p.Y = y; IntPtr h = Native.WindowFromPoint(p), root = h == IntPtr.Zero ? h : Native.GetAncestor(h, 2);
+      foreach (IntPtr w in new IntPtr[] { h, root }) { if (w == IntPtr.Zero) continue; int asks = 90; AutomationElement d = Inside(AutomationElement.FromHandle(w), x, y, ref asks); if (d != null) return d; if (h == root) break; }
+    } catch (Exception) { }
+    return e;
+  }
+  static AutomationElement Inside(AutomationElement e, int x, int y, ref int asks) {
+    if (asks-- <= 0) return null; AutomationElementCollection ch = e.GetUpdatedCache(Ask(TreeScope.Element | TreeScope.Children)).CachedChildren; if (ch == null) return null;
+    for (int i = ch.Count - 1; i >= 0; i--) {
+      AutomationElement c = ch[i]; object v = Cached(c, AutomationElement.BoundingRectangleProperty); string role = RoleOf(c); if (!HOLLOW.IsMatch(role) && role != "Window" && Is(Cached(c, AutomationElement.IsOffscreenProperty))) continue; // the frames themselves may say they are not on the screen
+      System.Windows.Rect b = v is System.Windows.Rect ? (System.Windows.Rect)v : System.Windows.Rect.Empty; bool none = b.IsEmpty || b.Width <= 0 || b.Height <= 0; if (!none && !b.Contains(x, y)) continue;
+      AutomationElement d = Inside(c, x, y, ref asks);
+      if (d != null) return WHOLE.IsMatch(role) && HOLLOW.IsMatch(RoleOf(d)) ? c : d; // the words on a button are the button
+      if (!none && (!HOLLOW.IsMatch(role) || !string.IsNullOrEmpty(Cached(c, AutomationElement.NameProperty) as string))) return c;
+    }
+    return null;
+  }
   static Dictionary<string, object> Hit(Dictionary<string, object> r) {
     Native.POINT p; p.X = (int)Num(r, "x", 0); p.Y = (int)Num(r, "y", 0);
     IntPtr h = Native.WindowFromPoint(p), root = h == IntPtr.Zero ? h : Native.GetAncestor(h, 2);
     AutomationElement e = null;
-    try { e = AutomationElement.FromPoint(new System.Windows.Point(p.X, p.Y)); if (e != null) e = e.GetUpdatedCache(Ask(TreeScope.Element)); } catch (Exception) { e = null; }
+    if (!Mute(root)) try { e = At(p.X, p.Y); } catch (Exception) { e = null; }
     Dictionary<string, object> app = AppOf(root != IntPtr.Zero ? root : Native.GetForegroundWindow());
     if (e == null) return D("ok", true, "hit", false, "app", app, "pid", app["pid"]);
     List<AutomationElement> one = new List<AutomationElement>(); one.Add(e); string snap = Keep(one);
@@ -599,7 +654,7 @@ public static class Helper {
     string snap = Str(r, "snap"); List<AutomationElement> els; int i = (int)Num(r, "index", -1);
     if (!snaps.TryGetValue(snap, out els)) throw new HelperError("snap_gone", "snapshot " + snap + " is no longer held (take a new one)");
     if (i < 0 || i >= els.Count) throw new HelperError("bad_index", "no element " + i + " in snapshot " + snap);
-    AutomationElement e;
+    AutomationElement e; if (els[i] == null) throw new HelperError("busy", "the program does not answer");
     try { e = els[i].GetUpdatedCache(Ask(TreeScope.Element)); } catch (Exception) { throw new HelperError("stale", "element " + i + " of " + snap + " is gone"); }
     Dictionary<string, object> n = Node(e, i, -1, 0, null), res = D("ok", true, "snap", snap, "index", i, "node", n);
     string action = Str(r, "action"); object p;
@@ -720,25 +775,35 @@ public static class Helper {
     for (int i = 0; i < keys.Length; i++) a[i] = KeyInput(keys[up ? keys.Length - 1 - i : i], up);
     Press(a); Thread.Sleep(15);
   }
+  [DllImport("kernel32.dll")] static extern IntPtr GetStdHandle(int n);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern bool PeekNamedPipe(IntPtr h, IntPtr b, uint n, IntPtr read, out uint there, IntPtr left);
+  /// Something came in (the user has stopped it), or the program that started this one is gone.
+  static bool Called() { uint n; IntPtr h = GetStdHandle(-10); if (PeekNamedPipe(h, IntPtr.Zero, 0, IntPtr.Zero, out n, IntPtr.Zero)) return n > 0; int e = Marshal.GetLastWin32Error(); return e == 109 || e == 233; }
+  /// The wait of a long press or a rest: the mouse stays where it is, also when the person's hand moves it, and it ends early when it is called off.
+  static void Stay(int x, int y, int ms, bool hold) {
+    for (long end = clock.ElapsedMilliseconds + ms, left; (left = end - clock.ElapsedMilliseconds) > 0 && !Called();) {
+      Thread.Sleep((int)Math.Min(12, left)); Native.POINT q; if (hold && beside && Native.GetCursorPos(out q) && (q.X != x || q.Y != y)) { movedAt = clock.ElapsedMilliseconds; MoveTo(x, y); }
+    }
+  }
   static Dictionary<string, object> Click(Dictionary<string, object> r) {
-    int x = (int)Math.Round(Num(r, "x", 0)), y = (int)Math.Round(Num(r, "y", 0)), clicks = (int)Clamp(Num(r, "clicks", 1), 1, 3), pid = (int)Num(r, "pid", 0);
+    int x = (int)Math.Round(Num(r, "x", 0)), y = (int)Math.Round(Num(r, "y", 0)), clicks = (int)Clamp(Num(r, "clicks", 1), 1, 3), pid = (int)Num(r, "pid", 0), press = (int)Clamp(Num(r, "pressMs", 0), 0, 10000);
     bool right = Str(r, "button") == "right", middle = Str(r, "button") == "middle";
     if (pid > 0) {
       IntPtr h = Target(x, y, pid); Native.POINT c; c.X = x; c.Y = y; Native.ScreenToClient(h, ref c); IntPtr lp = LParam(c.X, c.Y);
       uint d = right ? 0x204u : middle ? 0x207u : 0x201u;
       Native.PostMessage(h, 0x200, IntPtr.Zero, lp);
-      for (int k = 0; k < clicks; k++) { Native.PostMessage(h, k == 1 ? d + 2 : d, new IntPtr(right ? 2 : middle ? 16 : 1), lp); Native.PostMessage(h, d + 1, IntPtr.Zero, lp); }
+      for (int k = 0; k < clicks; k++) { Native.PostMessage(h, k == 1 ? d + 2 : d, new IntPtr(right ? 2 : middle ? 16 : 1), lp); if (press > 0 && k == clicks - 1) Stay(x, y, press, false); Native.PostMessage(h, d + 1, IntPtr.Zero, lp); }
       Mark(); return D("ok", true, "via", "post-message", "pid", pid);
     }
     Stopwatch sw = Stopwatch.StartNew(); List<object> took = new List<object>(); Reachable(RootAt(x, y)); took.Add(sw.ElapsedMilliseconds);
     uint down = middle ? 0x20u : right != (Native.GetSystemMetrics(23) != 0) ? 0x08u : 0x02u; // 23: the user has swapped the buttons
     int[] keys = HoldKeys(Str(r, "hold"));
     lock (hand) {
-      Borrow(); MoveTo(x, y); took.Add(sw.ElapsedMilliseconds); Thread.Sleep(8); took.Add(sw.ElapsedMilliseconds); Hold(keys, false);
+      Borrow(); MoveTo(x, y); took.Add(sw.ElapsedMilliseconds); Thread.Sleep(8); took.Add(sw.ElapsedMilliseconds); Hold(keys, false); if (keys.Length > 0) Thread.Sleep(25); // a busy window has to have the key before the button, and the button before the key is let go
       try { for (int k = 0; k < clicks; k++) {
         if (k > 0) Thread.Sleep(50); if (beside) { Native.POINT c; if (Native.GetCursorPos(out c) && (c.X != x || c.Y != y)) { movedAt = clock.ElapsedMilliseconds; MoveTo(x, y); } } // their hand is moving it this very moment
-        Mouse(down, 0, 0, 0); took.Add(sw.ElapsedMilliseconds); Thread.Sleep(12); took.Add(sw.ElapsedMilliseconds); Mouse(down * 2, 0, 0, 0); took.Add(sw.ElapsedMilliseconds);
-      } } finally { Hold(keys, true); }
+        Mouse(down, 0, 0, 0); took.Add(sw.ElapsedMilliseconds); try { if (k == clicks - 1 && press > 12) Stay(x, y, press, true); else Thread.Sleep(12); } finally { took.Add(sw.ElapsedMilliseconds); Mouse(down * 2, 0, 0, 0); took.Add(sw.ElapsedMilliseconds); }
+      } if (keys.Length > 0) Thread.Sleep(40); } finally { Hold(keys, true); }
       Used(); Mark();
     }
     return D("ok", true, "via", "send-input", "took", took);
@@ -755,14 +820,14 @@ public static class Helper {
     way.Add(new double[] { x2, y2 }); double length = 0; for (int i = 1; i < way.Count; i++) length += Far(way[i - 1], way[i]);
     double pace = Math.Max(10, length / 300); int[] keys = HoldKeys(Str(r, "hold"));
     lock (hand) {
-      Borrow(); MoveTo(x, y); Thread.Sleep(20); Hold(keys, false);
+      Borrow(); MoveTo(x, y); Thread.Sleep(20); Hold(keys, false); if (keys.Length > 0) Thread.Sleep(25);
       try {
         Mouse(down, 0, 0, 0); Thread.Sleep(40);
         try {
           if (way.Count == 2) for (int k = 1; k <= n; k++) { MoveTo(x + (x2 - x) * k / n, y + (y2 - y) * k / n); Thread.Sleep(10); }
-          else for (int i = 1; i < way.Count; i++) { int m = Math.Max(1, (int)Math.Ceiling(Far(way[i - 1], way[i]) / pace)); for (int k = 1; k <= m; k++) { MoveTo((int)Math.Round(way[i - 1][0] + (way[i][0] - way[i - 1][0]) * k / m), (int)Math.Round(way[i - 1][1] + (way[i][1] - way[i - 1][1]) * k / m)); Thread.Sleep(8); } }
-          Thread.Sleep(40);
-        } finally { Mouse(down * 2, 0, 0, 0); }
+          else { bool off = false; for (int i = 1; i < way.Count && !off; i++) { int m = Math.Max(1, (int)Math.Ceiling(Far(way[i - 1], way[i]) / pace)); for (int k = 1; k <= m && !(off = Called()); k++) { MoveTo((int)Math.Round(way[i - 1][0] + (way[i][0] - way[i - 1][0]) * k / m), (int)Math.Round(way[i - 1][1] + (way[i][1] - way[i - 1][1]) * k / m)); Thread.Sleep(8); } } } // called off, the line ends where it is
+          int rest = (int)Clamp(Num(r, "restMs", 0), 0, 10000); if (rest > 40) Stay(x2, y2, rest, true); else Thread.Sleep(40);
+        } finally { Mouse(down * 2, 0, 0, 0); if (keys.Length > 0) Thread.Sleep(40); }
       } finally { Hold(keys, true); Used(); Mark(); }
     }
     return D("ok", true, "via", "send-input");
@@ -792,7 +857,7 @@ public static class Helper {
   }
   static void Press(params Native.INPUT[] a) { if (Native.SendInput((uint)a.Length, a, INPUT_SIZE) != a.Length) throw new HelperError("blocked", "Windows did not take the keys (is the screen locked, or an administrator window in front?)"); }
   static IntPtr Focused(int pid) {
-    try { AutomationElement fe = AutomationElement.FocusedElement; if (fe != null) { IntPtr h = new IntPtr(fe.Current.NativeWindowHandle); if (h != IntPtr.Zero && PidOf(h) == pid) return h; } } catch (Exception) { }
+    if (!Mute(Native.GetForegroundWindow())) try { AutomationElement fe = AutomationElement.FocusedElement; if (fe != null) { IntPtr h = new IntPtr(fe.Current.NativeWindowHandle); if (h != IntPtr.Zero && PidOf(h) == pid) return h; } } catch (Exception) { }
     IntPtr fg = Native.GetForegroundWindow(); if (fg != IntPtr.Zero && RealPid(fg) == pid) return fg;
     throw new HelperError("not_target", "the focused window is not process " + pid);
   }
@@ -862,6 +927,8 @@ public static class Helper {
       string p = parts[i].Trim(), sign; int v; if (SIGNS.TryGetValue(p, out sign)) p = sign;
       if (MODS.TryGetValue(p, out v)) { if (i == parts.Count - 1 && v == 0x5B && parts.Count == 1) key = v; else if (!mods.Contains(v)) mods.Add(v); continue; }
       if (key != 0) throw new HelperError("bad_key", "more than one key in \"" + combo + "\"");
+      // The key of a digit is the same everywhere; on French or Czech keyboards the layout would add the Shift that types it, and Ctrl+Shift+1 is another shortcut than Ctrl+1.
+      if (mods.Count > 0 && p.Length == 1 && p[0] >= '0' && p[0] <= '9') { key = p[0]; continue; }
       if (VK.TryGetValue(p, out v)) key = v;
       else if (p.Length > 1 && p[0] == 'f' && int.TryParse(p.Substring(1), out v) && v >= 1 && v <= 24) key = 0x6F + v;
       else if (p == "plus" || p == "minus" || p.Length == 1) {
@@ -877,12 +944,13 @@ public static class Helper {
     List<int> mods = new List<int>(); int key, pid = (int)Num(r, "pid", 0), hold = (int)Clamp(Num(r, "holdMs", 0), 0, 10000); Combo(Str(r, "combo"), mods, out key);
     if (pid > 0) {
       if (mods.Count > 0) throw new HelperError("bg_modifier", "a shortcut cannot be posted to a background window on Windows");
-      IntPtr h = Focused(pid); Native.PostMessage(h, 0x100, new IntPtr(key), IntPtr.Zero); if (hold > 0) Thread.Sleep(hold); Native.PostMessage(h, 0x101, new IntPtr(key), IntPtr.Zero);
+      IntPtr h = Focused(pid); Native.PostMessage(h, 0x100, new IntPtr(key), IntPtr.Zero); if (hold > 30) Stay(0, 0, hold, false); else if (hold > 0) Thread.Sleep(hold); Native.PostMessage(h, 0x101, new IntPtr(key), IntPtr.Zero);
       Mark(); return D("ok", true, "via", "post-message");
     }
     Reachable(Native.GetForegroundWindow());
     foreach (int m in mods) Press(KeyInput(m, false));
-    try { Press(KeyInput(key, false)); Thread.Sleep(Math.Max(8, hold)); Press(KeyInput(key, true)); }
+    // Held for long it comes up as soon as it is called off. Not a tap: a reflex presses its keys from a thread of its own, while the next request may be there already.
+    try { Press(KeyInput(key, false)); if (hold > 30) Stay(0, 0, hold, false); else Thread.Sleep(Math.Max(8, hold)); Press(KeyInput(key, true)); }
     finally { mods.Reverse(); foreach (int m in mods) { try { Press(KeyInput(m, true)); } catch (HelperError) { } } Mark(); }
     return D("ok", true, "via", "send-input");
   }
@@ -1053,25 +1121,104 @@ public static class Helper {
     }
     return D("ok", true, "inks", res.ToArray());
   }
-  static unsafe Dictionary<string, object> Shapes(bool all) { // all: also the ground that things stand on
+  static unsafe Dictionary<string, object> Shapes(bool all, bool marks) { // all: also the ground that things stand on; marks: also small drawings that stand alone
     lock (watch) {
       if (!watching) throw new HelperError("no_frame", "no frame yet"); Grab(16); if (frames == 0 || watchError.Length > 0) throw new HelperError("no_frame", watchError.Length > 0 ? watchError : "no frame yet");
       int w = area.Width, h = area.Height, s = Math.Max(1, w / 1100), gw = w / s, gh = h / s; byte* p = (byte*)bits; int[] m = new int[gw * gh];
       for (int y = 0; y < gh; y++) for (int x = 0; x < gw; x++) { byte* c = p + ((long)y * s * w + x * s) * 4; m[y * gw + x] = c[2] << 16 | c[1] << 8 | c[0]; }
-      List<KeyValuePair<int, object>> found = new List<KeyValuePair<int, object>>(); Stack<int> todo = new Stack<int>(4096); int[] to = new int[4];
+      List<KeyValuePair<int, object>> found = new List<KeyValuePair<int, object>>(); Stack<int> todo = new Stack<int>(4096); int[] to = new int[4]; List<int> sizes = new List<int>(); // how large each area is; what was seen carries the number of its area, below zero
       for (int k = 0; k < m.Length; k++) {
-        if (m[k] < 0) continue; int r = m[k] >> 16, g = (m[k] >> 8) & 255, b = m[k] & 255, x0 = k % gw, x1 = x0, y0 = k / gw, y1 = y0, n = 0; m[k] = -1; todo.Push(k);
+        if (m[k] < 0) continue; int r = m[k] >> 16, g = (m[k] >> 8) & 255, b = m[k] & 255, x0 = k % gw, x1 = x0, y0 = k / gw, y1 = y0, n = 0, part = -1 - sizes.Count; m[k] = part; todo.Push(k);
         while (todo.Count > 0) {
           int q = todo.Pop(), x = q % gw, y = q / gw; n++; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
           to[0] = x > 0 ? q - 1 : -1; to[1] = x + 1 < gw ? q + 1 : -1; to[2] = y > 0 ? q - gw : -1; to[3] = y + 1 < gh ? q + gw : -1;
-          for (int i = 0; i < 4; i++) { int o = to[i]; if (o < 0) continue; int v = m[o]; if (v >= 0 && Math.Abs((v >> 16) - r) + Math.Abs(((v >> 8) & 255) - g) + Math.Abs((v & 255) - b) <= 48) { m[o] = -1; todo.Push(o); } }
+          for (int i = 0; i < 4; i++) { int o = to[i]; if (o < 0) continue; int v = m[o]; if (v >= 0 && Math.Abs((v >> 16) - r) + Math.Abs(((v >> 8) & 255) - g) + Math.Abs((v & 255) - b) <= 48) { m[o] = part; todo.Push(o); } }
         }
+        sizes.Add(n);
         int bw = (x1 - x0 + 1) * s, bh = (y1 - y0 + 1) * s; double fill = (double)n / ((x1 - x0 + 1) * (y1 - y0 + 1)); if (n < 24 || bw < 9 || bh < 9 || fill < 0.4 || (!all && n > m.Length / 5)) continue;
         found.Add(new KeyValuePair<int, object>(n, D("x", area.X + x0 * s, "y", area.Y + y0 * s, "w", bw, "h", bh, "fill", Math.Round(fill, 2), "color", new int[] { r, g, b })));
       }
       found.Sort(delegate (KeyValuePair<int, object> one, KeyValuePair<int, object> other) { return other.Key.CompareTo(one.Key); }); List<object> res = new List<object>(); for (int i = 0; i < found.Count && i < 700; i++) res.Add(found[i].Value);
-      return D("ok", true, "frameId", frames, "shapes", res.ToArray());
+      Dictionary<string, object> said = D("ok", true, "frameId", frames, "shapes", res.ToArray()); if (!marks) return said;
+      List<object> alone = new List<object>(); foreach (Thing b in MarksOn(m, sizes, gw, gh, Dots() / s)) alone.Add(D("x", area.X + b.x0 * s, "y", area.Y + b.y0 * s, "w", (b.x1 - b.x0 + 1) * s, "h", (b.y1 - b.y0 + 1) * s)); said["marks"] = alone.ToArray(); return said;
     }
+  }
+  /// `marks` of `shapes`: small drawings that stand alone, an icon of thin lines for example. Whatever is no large even ground is drawn
+  /// on it, and what lies close together is one drawing. A word is none: its letters follow each other closely.
+  /// `m`: for each point the number of its area, below zero. `unit`: how many points of this grid make one point of the screen at 100 %.
+  static List<Thing> MarksOn(int[] m, List<int> sizes, int gw, int gh, double unit) {
+    int ground = (int)(500 * unit * unit), r = Math.Max(1, (int)Math.Round(1.6 * unit, MidpointRounding.AwayFromZero)); List<Thing> all = new List<Thing>(), res = new List<Thing>(); Stack<int> todo = new Stack<int>(4096);
+    for (int k = 0; k < m.Length; k++) m[k] = m[k] < 0 && sizes[-1 - m[k]] < ground ? 1 : 0;
+    for (int k = 0; k < m.Length; k++) {
+      if (m[k] != 1) continue; Thing b = new Thing(); b.x0 = b.x1 = k % gw; b.y0 = b.y1 = k / gw; m[k] = 2; todo.Push(k);
+      while (todo.Count > 0) {
+        int q = todo.Pop(), x = q % gw, y = q / gw; b.n++; b.x0 = Math.Min(b.x0, x); b.x1 = Math.Max(b.x1, x); b.y0 = Math.Min(b.y0, y); b.y1 = Math.Max(b.y1, y);
+        for (int yy = Math.Max(0, y - r); yy <= Math.Min(gh - 1, y + r); yy++) for (int xx = Math.Max(0, x - r); xx <= Math.Min(gw - 1, x + r); xx++) { int o = yy * gw + xx; if (m[o] == 1) { m[o] = 2; todo.Push(o); } }
+      }
+      if (b.n >= 3) all.Add(b);
+    }
+    // Sorted from left to right, so that each one is compared only with what can be near it.
+    all.Sort(delegate (Thing p, Thing q) { return p.x0 != q.x0 ? p.x0.CompareTo(q.x0) : p.y0.CompareTo(q.y0); }); double most = 48 * unit; List<Thing> wide = all.FindAll(delegate (Thing b) { return b.x1 - b.x0 + 1 > most; }), part = all.FindAll(delegate (Thing b) { return b.x1 - b.x0 + 1 <= most; }), free = new List<Thing>();
+    foreach (Thing b in part) {
+      if (b.y1 - b.y0 + 1 > most) continue; bool word = false; foreach (Thing o in wide) if (Letters(b, o, unit)) { word = true; break; }
+      for (int k = From(part, b.x0 - most - 5 * unit); !word && k < part.Count && part[k].x0 <= b.x1 + 5 * unit; k++) word = Letters(b, part[k], unit); if (!word) free.Add(b);
+    }
+    Dictionary<Thing, bool> used = new Dictionary<Thing, bool>();
+    foreach (Thing a in free) {
+      if (used.ContainsKey(a)) continue; Thing u = new Thing(); u.x0 = a.x0; u.y0 = a.y0; u.x1 = a.x1; u.y1 = a.y1; u.n = a.n; List<Thing> mine = new List<Thing>(); mine.Add(a);
+      for (bool more = true; more;) {
+        more = false; int to = u.x1; for (int k = From(free, u.x0 - most - 4 * unit); k < free.Count && free[k].x0 <= to + 4 * unit; k++) {
+          Thing o = free[k]; if (used.ContainsKey(o) || mine.Contains(o) || Math.Max(o.x0 - u.x1, u.x0 - o.x1) - 1 >= 3.5 * unit || Math.Max(o.y0 - u.y1, u.y0 - o.y1) - 1 >= 3.5 * unit) continue;
+          int x0 = Math.Min(u.x0, o.x0), y0 = Math.Min(u.y0, o.y0), x1 = Math.Max(u.x1, o.x1), y1 = Math.Max(u.y1, o.y1); if (Math.Max(x1 - x0, y1 - y0) + 1 > 32 * unit) continue; u.x0 = x0; u.y0 = y0; u.x1 = x1; u.y1 = y1; u.n += o.n; mine.Add(o); more = true;
+        }
+      }
+      if (Fits(u, unit)) { res.Add(u); foreach (Thing o in mine) used[o] = true; } else foreach (Thing o in mine) if (Fits(o, unit)) { res.Add(o); used[o] = true; }
+    }
+    // Three small dots of one size in a row are one drawing as well.
+    List<Thing> tiny = all.FindAll(delegate (Thing b) { int bw = b.x1 - b.x0 + 1, bh = b.y1 - b.y0 + 1; return Math.Max(bw, bh) <= 6 * unit && Math.Abs(bw - bh) <= 2 && !used.ContainsKey(b); });
+    for (int down = 0; down < 2; down++) foreach (Thing a in tiny) {
+      if (Beside(tiny, a, down == 1, -1, unit) != null) continue; Thing b = Beside(tiny, a, down == 1, 1, unit); if (b == null) continue; Thing c = Beside(tiny, b, down == 1, 1, unit); if (c == null || Beside(tiny, c, down == 1, 1, unit) != null) continue;
+      if (Math.Abs(down == 1 ? c.y0 - 2 * b.y0 + a.y0 : c.x0 - 2 * b.x0 + a.x0) > 1) continue;
+      if (Beside(tiny, b, down == 0, -1, unit) != null || Beside(tiny, b, down == 0, 1, unit) != null) continue; // two rows of dots are a handle to drag by, not "more"
+      Thing d = new Thing(); d.x0 = Math.Min(a.x0, c.x0); d.y0 = Math.Min(a.y0, c.y0); d.x1 = Math.Max(a.x1, c.x1); d.y1 = Math.Max(a.y1, c.y1); d.n = 3; res.Add(d);
+    }
+    if (res.Count > 200) res.RemoveRange(200, res.Count - 200); return res;
+  }
+  static bool Fits(Thing b, double unit) { double bw = b.x1 - b.x0 + 1, bh = b.y1 - b.y0 + 1, along = Math.Max(bw, bh); return along >= 9 * unit && along <= 48 * unit && Math.Min(bw, bh) >= along * 0.42; }
+  /// Do these two follow each other as letters do? What lies one above the other, or one in the other, is no word but one drawing: an arrow over a tray; so is a dot before a line, the picture of a list.
+  static bool Letters(Thing b, Thing o, double unit) {
+    double oh = o.y1 - o.y0 + 1, bh = b.y1 - b.y0 + 1; return o != b && oh >= bh * 0.35 && oh <= bh * 2 && Math.Max(oh, bh) >= 5 * unit && Math.Min(o.y1, b.y1) - Math.Max(o.y0, b.y0) + 1 > Math.Min(oh, bh) * 0.5 && Math.Max(o.x0 - b.x1, b.x0 - o.x1) - 1 < 4.5 * unit && Math.Min(o.x1, b.x1) - Math.Max(o.x0, b.x0) + 1 <= Math.Min(o.x1 - o.x0 + 1, b.x1 - b.x0 + 1) * 0.3;
+  }
+  /// The first one that begins at `x` or to the right of it.
+  static int From(List<Thing> list, double x) { int a = 0, b = list.Count; while (a < b) { int c = (a + b) / 2; if (list[c].x0 < x) a = c + 1; else b = c; } return a; }
+  /// The nearest dot of the same size in the same row, or, going down, in the same column.
+  static Thing Beside(List<Thing> tiny, Thing a, bool down, int way, double unit) {
+    Thing best = null; int least = int.MaxValue;
+    foreach (Thing o in tiny) {
+      int d = ((down ? o.y0 : o.x0) - (down ? a.y0 : a.x0)) * way; if (d <= 0 || d > 9 * unit || d >= least) continue;
+      if (Math.Abs((down ? o.x0 : o.y0) - (down ? a.x0 : a.y0)) > 1 || Math.Abs((o.x1 - o.x0) - (a.x1 - a.x0)) > 1 || Math.Abs((o.y1 - o.y0) - (a.y1 - a.y0)) > 1) continue; least = d; best = o;
+    }
+    return best;
+  }
+  /// `cuts` of `shapes`: small parts of the picture, each at most 64 pixels on a side, for the recogniser of icons in SwoopDive's own
+  /// process on this computer. Red, green, blue; with the place that was really cut out.
+  static unsafe Dictionary<string, object> Cuts(Dictionary<string, object> r) {
+    List<object> res = new List<object>(); IEnumerable boxes = r["cuts"] as IEnumerable; if (boxes == null) return D("ok", true, "cuts", res.ToArray());
+    lock (watch) {
+      if (!watching) throw new HelperError("no_frame", "no frame yet"); Grab(300); /* the picture the drawings were found on, not a new one */ if (frames == 0 || watchError.Length > 0) throw new HelperError("no_frame", watchError.Length > 0 ? watchError : "no frame yet");
+      int w = area.Width, h = area.Height; byte* p = (byte*)bits;
+      foreach (object one in boxes) {
+        if (res.Count >= 64) break; Dictionary<string, object> b = one as Dictionary<string, object>; if (b == null) { res.Add(null); continue; }
+        Rectangle q = Rectangle.Intersect(new Rectangle((int)Num(b, "x", 0) - area.X, (int)Num(b, "y", 0) - area.Y, (int)Num(b, "w", 0), (int)Num(b, "h", 0)), new Rectangle(0, 0, w, h)); if (q.Width < 8 || q.Height < 8) { res.Add(null); continue; }
+        int s = (Math.Max(q.Width, q.Height) + 63) / 64, cw = q.Width / s, ch = q.Height / s, n = s * s; if (cw < 4 || ch < 4) { res.Add(null); continue; } byte[] px = new byte[cw * ch * 3];
+        for (int y = 0; y < ch; y++) for (int x = 0; x < cw; x++) {
+          int c0 = 0, c1 = 0, c2 = 0, i = (y * cw + x) * 3; for (int yy = 0; yy < s; yy++) for (int xx = 0; xx < s; xx++) { byte* c = p + ((long)(q.Y + y * s + yy) * w + q.X + x * s + xx) * 4; c0 += c[2]; c1 += c[1]; c2 += c[0]; }
+          px[i] = (byte)((c0 + n / 2) / n); px[i + 1] = (byte)((c1 + n / 2) / n); px[i + 2] = (byte)((c2 + n / 2) / n);
+        }
+        res.Add(D("x", area.X + q.X, "y", area.Y + q.Y, "w", cw * s, "h", ch * s, "pw", cw, "ph", ch, "px", Convert.ToBase64String(px)));
+      }
+    }
+    return D("ok", true, "cuts", res.ToArray());
   }
   /// One place of the screen, copied again and again onto a surface of its own: the pictures for the AI stay as they are, a small
   /// place takes less time than the whole screen, and `react_stop` never waits for a picture.
@@ -1098,7 +1245,7 @@ public static class Helper {
     Thread t = new Thread(delegate () {
       Dpi();
       try {
-        AutomationElement e = AutomationElement.FromPoint(new System.Windows.Point(x, y)); if (e == null) return;
+        AutomationElement e = At(x, y); if (e == null) return;
         CacheRequest q = new CacheRequest(); q.TreeFilter = Automation.RawViewCondition; q.Add(AutomationElement.NameProperty); q.Add(AutomationElement.HelpTextProperty); q.Add(AutomationElement.IsPasswordProperty); e = e.GetUpdatedCache(q);
         // A plain password box can give what was typed as its name (see `Node`): it is told by what it is.
         got[0] = Is(Cached(e, AutomationElement.IsPasswordProperty)) ? "password" : ((Cached(e, AutomationElement.NameProperty) as string ?? "") + " " + (Cached(e, AutomationElement.HelpTextProperty) as string ?? "")).Trim();
@@ -1246,7 +1393,7 @@ public static class Helper {
     Reachable(Native.GetForegroundWindow());
     lock (hand) {
       lent = false; // `Follow` would take these moves for the person's hand and put the mouse back, and the game would see that as a jerk. A game that holds the pointer leaves no place to bring it back to
-      for (int i = 1; i <= n; i++) { int x = (int)Math.Round(dx * i / n), y = (int)Math.Round(dy * i / n); Mouse(0x0001, x - ax, y - ay, 0); ax = x; ay = y; if (i < n) Thread.Sleep(8); }
+      for (int i = 1; i <= n && (i == 1 || !Called()); i++) { int x = (int)Math.Round(dx * i / n), y = (int)Math.Round(dy * i / n); Mouse(0x0001, x - ax, y - ay, 0); ax = x; ay = y; if (i < n) Thread.Sleep(8); }
       Native.GetCursorPos(out seen); Mark();
     }
     return D("ok", true);
@@ -1493,7 +1640,7 @@ public static class Helper {
       IntPtr c = b.GetHbitmap(Color.FromArgb(0)), m; using (Bitmap mono = new Bitmap(side, side, PixelFormat.Format1bppIndexed)) m = mono.GetHbitmap();
       Native.ICONINFO i = new Native.ICONINFO(); i.fIcon = false; i.xHotspot = i.yHotspot = tip; i.hbmColor = c; i.hbmMask = m;
       IntPtr cur = Native.CreateIconIndirect(ref i); Native.DeleteObject(c); Native.DeleteObject(m);
-      if (cur != IntPtr.Zero) foreach (uint id in SHAPES) Native.SetSystemCursor(Native.CopyIcon(cur), id); // each call takes its copy
+      if (cur != IntPtr.Zero) { foreach (uint id in SHAPES) Native.SetSystemCursor(Native.CopyIcon(cur), id); Native.DestroyIcon(cur); } // each call takes its copy; this one is ours to free, beside the person there is a new one with every click
     }
   }
   static void Badge() {
@@ -1517,15 +1664,16 @@ public static class Helper {
     bool two = false; long hereSince = -1; // two pointers: the person's own arrow, and this one, which stays where SwoopDive works
     Action<Overlay> clear = delegate (Overlay o) { using (Bitmap e = new Bitmap(1, 1, PixelFormat.Format32bppPArgb)) o.Paint(e, 0, 0, 0); };
     System.Windows.Forms.Timer tick = new System.Windows.Forms.Timer(); tick.Interval = 15; int beat = 0;
+    // Where the arrow is on its way at that moment.
+    Func<long, double[]> way = delegate (long when) { double k = glideAt >= 0 && when - glideAt < glide ? (when - glideAt) / (double)glide : 1; k = k * k * (3 - 2 * k); return new double[] { from[0] + (to[0] - from[0]) * k, from[1] + (to[1] - from[1]) * k }; };
     Action draw = delegate {
-      if (resting) return; long now = clock.ElapsedMilliseconds; bool gliding = glideAt >= 0 && now - glideAt < glide, moving = gliding;
-      double k = gliding ? (now - glideAt) / (double)glide : 1; k = k * k * (3 - 2 * k); int[] want = null;
+      if (resting) return; long now = clock.ElapsedMilliseconds; bool gliding = glideAt >= 0 && now - glideAt < glide, moving = gliding; int[] want = null;
       if (two) {
         // The mouse is lying where this pointer is, untouched: then they are one. When the person has it, both are seen.
         Native.POINT m; bool here = placed && !gliding && Native.GetCursorPos(out m) && Math.Abs(m.X - to[0]) + Math.Abs(m.Y - to[1]) <= 3; if (!here) hereSince = -1; else if (hereSince < 0) hereSince = now;
         bool one = here && now - hereSince >= 150; if (one != arrowIsOurs) OurArrow(one);
       }
-      if (gliding) want = new int[] { (int)Math.Round(from[0] + (to[0] - from[0]) * k), (int)Math.Round(from[1] + (to[1] - from[1]) * k), strong ? 255 : 150 };
+      if (gliding) { double[] w = way(now); want = new int[] { (int)Math.Round(w[0]), (int)Math.Round(w[1]), strong ? 255 : 150 }; }
       else if (arrowIsOurs) {
         Native.CURSORINFO c = new Native.CURSORINFO(); c.cbSize = Marshal.SizeOf(typeof(Native.CURSORINFO)); bool got = Native.GetCursorInfo(ref c);
         // A click without the mouse has its arrow where it clicks. An app with a pointer of its own, or none, gets ours drawn over it.
@@ -1558,7 +1706,7 @@ public static class Helper {
     Action<double[], long> ripples = delegate (double[] at2, long when) { int r = next; next = (next + 1) % rings.Length; ringTo[r] = at2; ringAt[r] = when; told[r] = false; };
     Action<double, double, bool, double> go = delegate (double x, double y, bool click, double over) {
       long now = clock.ElapsedMilliseconds; bool same = placed && Math.Abs(to[0] - x) < 1 && Math.Abs(to[1] - y) < 1; strong = click;
-      if (!same) { Native.POINT c; Native.GetCursorPos(out c); from = placed ? new double[] { to[0], to[1] } : new double[] { c.X, c.Y }; to = new double[] { x, y }; glide = calm ? 0 : (int)(over > 0 ? over : click ? 40 : Math.Min(240, 90 + Math.Sqrt(Math.Pow(x - from[0], 2) + Math.Pow(y - from[1], 2)) / 5)); glideAt = now; placed = true; }
+      if (!same) { Native.POINT c; Native.GetCursorPos(out c); double[] here = way(now); from = placed ? here : new double[] { c.X, c.Y }; to = new double[] { x, y }; glide = calm ? 0 : (int)(over > 0 ? over : click ? 40 : Math.Min(240, 90 + Math.Sqrt(Math.Pow(x - from[0], 2) + Math.Pow(y - from[1], 2)) / 5)); glideAt = now; placed = true; }
       if (click) { clickAt = now; ripples(new double[] { x, y, 1 }, Math.Max(now, glideAt + glide)); } else clickAt = -1; // three numbers: a click, and it is reported
       if (!two) OurArrow(true); tick.Interval = 15; draw();
     };

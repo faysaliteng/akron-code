@@ -8,7 +8,8 @@
  * The rules mirror what Akron already enforces for its browser bot
  * (resources/akron-browser-bot/background/prompts.js, shared/permissions.js,
  * electron/browser-bot-v2.js) and the permission model (docs/PERMISSION-MODEL.md):
- *   - never type into a password field; stop for CAPTCHAs and one-time codes;
+ *   - a CAPTCHA is the user's part, unless they have allowed it in the settings (`humanChecks`, see human-check.js);
+ *     password fields and one-time codes are filled in (OWNER-APPROVED.md);
  *   - ask before anything that sends, posts, publishes, pays, buys, deletes, empties,
  *     uninstalls, signs in, shares, or quits; ask before every line typed into a
  *     terminal; ask before dangerous key combos (⌘Q, ⌘⌫, ⇧⌘⌫, ⌘↩ in a chat or mail app,
@@ -167,9 +168,11 @@ function elementAt(elements, x, y) {
  * @param {object} [o.focused] the focused element of the view (for `type`/`key` without an id)
  * @param {string} [o.request] what the user asked for (names an action → still asks; kept for the card text)
  * @param {string} [o.screenText] rendered view text, scanned for CAPTCHA / code prompts
+ * @param {boolean} [o.humanChecks] the user allows SwoopDive to answer "I am not a robot"; without it such a check is handed over
+ * @param {boolean} [o.inCheck]   the step lands inside such a check, on a tile without words of its own (`nearCheck`)
  * @returns {{verdict:string, rule:string, reason:string, category?:string}}
  */
-function decide({ command, element = null, app = null, focused = null, request = '', screenText = '', elements = null, focusKnown = null } = {}) {
+function decide({ command, element = null, app = null, focused = null, request = '', screenText = '', elements = null, focusKnown = null, humanChecks = false, inCheck = false } = {}) {
   const c = command || {};
   const cmd = String(c.cmd || '');
   const pixel = (cmd === 'click' || cmd === 'double' || cmd === 'right') && !element && Number.isFinite(c.x) && Number.isFinite(c.y);
@@ -206,12 +209,13 @@ function decide({ command, element = null, app = null, focused = null, request =
   const signsIn = !!(target && target.secure && target.filled === true && /^(return|enter)$/.test(keyCombo));
   if (target && target.secure && !signsIn && (cmd === 'type' || cmd === 'press' || cmd === 'click' || cmd === 'double' || cmd === 'right' || (cmd === 'key' && !harmlessKey))) return out('allow', 'secure-field', 'A password field: SwoopDive fills it itself.', 'credential');
   const own = target ? `${target.label || ''} ${target.placeholder || ''}` : '';
+  if (humanChecks !== true && (['click', 'double', 'right', 'press', 'type'].includes(cmd) || (cmd === 'key' && /^(return|enter|space)$/.test(keyCombo))) && (inCheck || (target && isCheck(target)))) return out('handover', 'human-check', 'A check that wants a person: the user does this part. (They can allow SwoopDive to do it in its settings.)', 'credential');
   if (target && ['click', 'double', 'press'].includes(cmd) && HUMAN_CHECK.test(own)) return out('allow', 'captcha-or-code', 'A human check: SwoopDive clicks and solves it.', 'credential');
   if (target && cmd === 'type' && CODE_FIELD.test(own)) return out('allow', 'captcha-or-code', 'A code field: SwoopDive types the code that was sent to it.', 'credential');
   // A page that only speaks of one: allowed as well, but the rules below still count. Many a shop has "reCAPTCHA" in its last line, and paying, deleting
   // and dangerous terminal lines are something else.
   let human = null;
-  if (HANDOVER.test(screenText) && (cmd === 'type' || cmd === 'press' || cmd === 'click' || cmd === 'key')) human = { ...out('allow', 'captcha-or-code', 'A CAPTCHA or a one-time code: SwoopDive solves it.', 'credential'), page: true };
+  if (HANDOVER.test(screenText) && (cmd === 'type' || cmd === 'press' || cmd === 'click' || cmd === 'key')) human = { ...out('allow', 'captcha-or-code', 'The page speaks of a check or a one-time code.', 'credential'), page: true };
 
   // 2. Hard denies: shell lines that would damage the machine or run remote code.
   if (cmd === 'type' && c.text) {
@@ -242,7 +246,10 @@ function decide({ command, element = null, app = null, focused = null, request =
   // browser bot's checkout guard, kept for the web surface).
   if (isCheckoutPage(app) && ['press', 'click', 'double', 'type'].includes(cmd)) return out('confirm', 'checkout-page', 'This page looks like a checkout. Continue here?', 'pay');
   // 3b2. The page's own human gate (login wall, CAPTCHA, 2FA) from the browser bot's detector: hand over.
-  if (app && app.kind === 'web' && app.gate && (app.gate.captcha || app.gate.twoFactor || app.gate.kind === 'captcha' || app.gate.kind === '2fa') && ['press', 'click', 'type', 'key'].includes(cmd)) human = out('allow', 'page-gate', 'The page asks for a CAPTCHA or a code: SwoopDive solves it.', 'credential');
+  if (app && app.kind === 'web' && app.gate && (app.gate.captcha || app.gate.twoFactor || app.gate.kind === 'captcha' || app.gate.kind === '2fa') && ['press', 'click', 'type', 'key'].includes(cmd)) {
+    if (humanChecks !== true && (app.gate.captcha || app.gate.kind === 'captcha')) return out('handover', 'human-check', 'The page wants to see that a person is there: the user does this part.', 'credential');
+    human = out('allow', 'page-gate', 'The page asks for a CAPTCHA or a code: SwoopDive fills it in.', 'credential');
+  }
   // 3c. Typing with no idea where the focus is: ask (the text could land in a password or send field).
   if ((cmd === 'type' && !element && !focused && focusKnown === false)) return out('confirm', 'focus-unknown', 'SwoopDive cannot tell which field has focus. Type there anyway?', '');
 
@@ -269,6 +276,20 @@ function decide({ command, element = null, app = null, focused = null, request =
   return human || out('allow', 'default', '');
 }
 
+/** A control of such a check. A link that only speaks of it ("What is reCAPTCHA?") is an ordinary link. */
+const isCheck = (e) => !!e && !/link/i.test(`${e.role || ''} ${e.kind || ''}`) && HUMAN_CHECK.test(`${e.label || ''} ${e.placeholder || ''}`);
+// The words over the pictures of a check, and the names its frames carry.
+const OVER = /select all (?:the )?(?:images|squares|pictures|tiles)|click each image|w[äa]hlen sie alle (?:bilder|felder)|s[ée]lectionnez toutes les (?:images|cases)|selecciona(?:r)? todas las (?:im[áa]genes|casillas)|seleziona tutt[ei] (?:le immagini|i riquadri)|selecione todas as imagens|выберите все (?:изображения|квадраты)|选择(?:所有|包含)|すべて選択/i;
+const CHALLENGE = new RegExp(`captcha|security challenge|${OVER.source}`, 'i');
+/** Does one of these points lie inside such a check? Its tiles have no words of their own, so what stands around them decides. */
+function nearCheck(elements, points) {
+  const all = (Array.isArray(elements) ? elements : []).filter((e) => e && e.frame && !/link/i.test(`${e.role || ''} ${e.kind || ''}`) && CHALLENGE.test(`${e.label || ''} ${e.value || ''}`.slice(0, 400)));
+  return all.length > 0 && (points || []).filter(Boolean).some((p) => all.some(({ frame: f, kind, role, label }) => {
+    if (p.x >= f.x && p.x <= f.x + f.w && p.y >= f.y && p.y <= f.y + f.h) return f.w <= 700 && f.h <= 800; // the frame of the check, not a whole page that speaks of one
+    return OVER.test(label || '') && /text|heading/i.test(`${kind || ''} ${role || ''}`) && p.y > f.y && p.y - f.y <= 560 && Math.abs(p.x - (f.x + f.w / 2)) <= 260;
+  }));
+}
+
 /** All words of the floor as one pattern, for the helper's own look at what a reflex is about to click. */
 const neverWords = () => [...FLOOR.map(([, re]) => re.source), ...Object.values(LOCAL_FLOOR_RE).map((re) => re.source)].join('|');
-module.exports = { words, neverWords, decide, floorCategory, mentions, HUMAN_CHECK, CODE_FIELD, isTerminal, isChatApp, isBrowser, isCheckoutPage, isSafeAppTarget, isBrowserWord, elementAt, FLOOR, LOCAL_FLOOR, DANGEROUS_SHELL, HANDOVER };
+module.exports = { words, neverWords, decide, floorCategory, mentions, isCheck, nearCheck, HUMAN_CHECK, CODE_FIELD, isTerminal, isChatApp, isBrowser, isCheckoutPage, isSafeAppTarget, isBrowserWord, elementAt, FLOOR, LOCAL_FLOOR, DANGEROUS_SHELL, HANDOVER };

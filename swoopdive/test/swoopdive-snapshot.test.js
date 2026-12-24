@@ -132,3 +132,10 @@ test('roleWord turns AX roles into plain words', () => {
   assert.strictEqual(S.roleWord('AXSomethingNew'), 'something new');
   assert.strictEqual(S.roleWord(''), 'element');
 });
+
+test('a program that hangs is named as such to the AI, with its window and nothing invented in it', () => {
+  const { screenWords } = require('../src/screen-words'); const raw = { snap: 'w1', silent: true, focusKnown: false, focusedWindow: 'Books', app: { name: 'Books', pid: 7 }, nodes: [{ i: 0, p: -1, d: 0, role: 'AXWindow', title: 'Books', x: 10, y: 10, w: 400, h: 300 }] };
+  const s = S.buildSnapshot(raw, {}); assert.equal(s.silent, true); assert.match(S.renderSnapshot(s), /Books.*it does not answer: it hangs/);
+  assert.match(screenWords({ snapshot: s, frame: { width: 800, height: 600, scale: 1 } }).text, /In front: Books, window "Books", from 10,10 to 410,310\. It does not answer: this program hangs\./);
+  const well = S.buildSnapshot({ ...raw, silent: undefined }, {}); assert.ok(!('silent' in well)); assert.doesNotMatch(S.renderSnapshot(well), /hangs/);
+});

@@ -274,7 +274,9 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
   // ---- The SwoopDive button: the chat's own model drives, step by step (swoopdive-chat.js). No key for a live model. ----
   let steps = null; let stepping = false; let stepWords = ''; let begun = false;
   let quick = null; // the same tools for the package's own drivers (swoopdive-drive.js): the screen comes as words
-  const { createSwoopDiveTools } = require('../../swoopdive/src/mcp');
+  const { createSwoopDiveTools, createMarks } = require('../../swoopdive/src/mcp');
+  // What is dealt with already in jobs over many things: every chat's jobs share it, so none of them does a thing twice. It rests encrypted where the keychain is there.
+  const marks = createMarks({ file: require('path').join(journalDir || require('../../swoopdive/src/home').folder(), 'marks.json'), cipher: journalDir ? null : host.journalCipher() });
   /** A temporary address for a sign-up, unless the user (or Local-only mode) has switched that connection off. */
   let mail = null;
   function theMail() {
@@ -287,14 +289,16 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
   const stopSteps = (why) => { for (const t of [steps, quick]) { try { if (t) t.stop(why); } catch (_) {} } try { require('../swoopdive-drive').stop(); } catch (_) {} };
   const stepTools = () => steps || (steps = makeTools());
   const quickTools = () => quick || (quick = makeTools({ inWords: true }));
+  let handMs = 0; let handAt = 0; // the time a job waited because the user had the mouse or keyboard
+  const hand = (e) => { if (!e) return; if (e.kind === 'paused') { if (!handAt) handAt = Date.now(); } else if (handAt && ['resumed', 'ended', 'started'].includes(e.kind)) { handMs += Date.now() - handAt; handAt = 0; } };
   function makeTools(more = {}) {
     return createSwoopDiveTools({
-      ...more, idleMs: 4 * 3600000, badge: noSign, confirm: (o) => theConfirm({ ...o, title: 'SwoopDive asks' }),
+      ...more, marks, idleMs: 4 * 3600000, badge: noSign, confirm: (o) => theConfirm({ ...o, title: 'SwoopDive asks' }),
       createAgent: (o) => {
         const nat = theNative();
         const a = (createStepAgent || swoopdive.createAgent)({
           ...o, platform, native: nat, enabled: flagOn, openApp: theOpenApp(), excludeBundle: 'com.akronbot.app', ownPid: process.pid, ownName: 'Akron', hud: hudHooks, audit: theAudit, mail: theMail(),
-          emit: (e) => { sign.emit(e); if (e && e.kind === 'ended' && e.status === 'stopped') { try { require('../swoopdive-drive').stop(); } catch (_) {} } }, // Esc twice: the AI is not waited for
+          emit: (e) => { hand(e); sign.emit(e); if (e && e.kind === 'ended' && e.status === 'stopped') { try { require('../swoopdive-drive').stop(); } catch (_) {} } }, // Esc twice: the AI is not waited for
           ...(monitorDep !== undefined ? { monitor: monitorDep } : {}), ...(watcherDep !== undefined ? { watcher: watcherDep } : {}),
         });
         return { ...a, run: (r) => {
@@ -364,7 +368,7 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
     try {
       const r = await tools.call(name, args);
       if (name === 'swoopdive_start') giveBack();
-      if (r && r.isError && /Job ended \(stopped\)/.test(r.content[0].text)) r.content[0].text += ' The user stopped it: do not start it again unless they ask.';
+      if (r && r.isError && /Job ended \(stopped\)(?!: Stopped \(no step came\))/.test(r.content[0].text)) r.content[0].text += ' The user stopped it: do not start it again unless they ask.';
       return r || no(`Unknown step "${name}".`);
     } finally { if (signal) signal.removeEventListener('abort', stop); }
   }
@@ -408,7 +412,7 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
   }
   // The chat agent's tool (swoopdive-tool.js): offered while the flag is on. Its Stop button (signal) stops the run.
   require('../swoopdive-tool').setService({
-    ready: () => flagOn() && SUPPORTED_PLATFORMS.has(platform), live: canRun, busy, stepsUnavailable, step, endSteps, hands,
+    ready: () => flagOn() && SUPPORTED_PLATFORMS.has(platform), live: canRun, busy, stepsUnavailable, step, endSteps, hands, handTime: () => handMs + (handAt ? Date.now() - handAt : 0),
     announce: (e) => send({ type: 'swoopdive', ...e }),
     start: async ({ task, app, words, maxMs, signal }) => {
       try {
@@ -545,6 +549,7 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
         await electron.shell.openExternal(`x-apple.systempreferences:com.apple.preference.security?${pane}`);
         return { ok: true };
       }
+      if (op === 'marks') { if (p.action === 'clear') { marks.clear(); auditSoft({ actor: 'user', action: 'swoopdive-marks', decision: 'cleared' }); } return { ok: true, list: marks.list() }; }
       if (op === 'journal') return { ok: true, file: journal.file, entries: journal.tail(Math.min(500, Number(p.limit) || 100)) };
       if (op === 'run') { const { ended: _wait, ...r } = await startRun({ ...p, granted: false, words: undefined }); return r; }
       if (op === 'resume') { const a = getAgent(); return { ok: true, resumed: a.resume(), ...a.status() }; }
@@ -552,7 +557,7 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
     } catch (e) { return err(e); }
   });
 
-  return { engine, journal, grants, voice, getAgent, getLoop: () => getAgent().loop, _monitor: () => (agent ? agent.monitor : null), _watcher: () => (agent ? agent.watcher : null), _judge: () => (agent ? agent.judge : null) };
+  return { engine, journal, grants, marks, voice, getAgent, getLoop: () => getAgent().loop, _monitor: () => (agent ? agent.monitor : null), _watcher: () => (agent ? agent.watcher : null), _judge: () => (agent ? agent.judge : null) };
 }
 
 module.exports = { register, liveKeysFromSettings };

@@ -67,9 +67,11 @@ function buildWebSnapshot(compact, { now = Date.now, maxElements = 150 } = {}) {
 function diffWeb(prev, next) {
   if (!prev || !next) return { any: !prev !== !next, added: [], removed: [], changed: [], focusMoved: false, navigated: false };
   const navigated = prev.app.url !== next.app.url;
-  const a = new Map(prev.elements.map((e) => [e.fp, e])), b = new Map(next.elements.map((e) => [e.fp, e]));
-  const added = next.elements.filter((e) => !a.has(e.fp)), removed = prev.elements.filter((e) => !b.has(e.fp));
-  const changed = next.elements.filter((e) => a.has(e.fp) && a.get(e.fp).value !== e.value);
+  // Twins (two fields without a name) are counted, or each look would find the value of the one changed into that of the other.
+  const keyed = (els) => { const m = new Map(); for (const e of els) { let k = 1; while (m.has(`${e.fp}#${k}`)) k++; m.set(`${e.fp}#${k}`, e); } return m; };
+  const a = keyed(prev.elements), b = keyed(next.elements);
+  const added = [...b].filter(([k]) => !a.has(k)).map(([, e]) => e), removed = [...a].filter(([k]) => !b.has(k)).map(([, e]) => e);
+  const changed = [...b].filter(([k, e]) => a.has(k) && ['value', 'checked', 'enabled'].some((x) => a.get(k)[x] !== e[x])).map(([, e]) => e);
   return { any: navigated || added.length > 0 || removed.length > 0 || changed.length > 0, added, removed, changed, focusMoved: false, navigated };
 }
 

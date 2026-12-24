@@ -16,10 +16,16 @@ function signOf(label) {
   const s = SIGNS.find(([, re]) => re.test(l)); return s ? s[0] : '';
 }
 const isCalculator = (app) => !!app && (/^(com\.apple\.calculator|(win32calc|calc|calculator|calculatorapp)\.exe)$/i.test(app.bundleId || '') || /^(windows[ -])?(calculator|calc|rechner|taschenrechner|calculadora|calculatrice|calculette)$/i.test(String(app.name || '').trim()));
-/** The signs of a text as the calculator has them, or null when there is anything else in it. */
-function signsIn(text) {
+/** Of the points and commas in a number only the one before the decimals has a button; the others part its thousands. "1,250" can be both: then it counts what the button is called. */
+function ungrouped(n, comma) {
+  const marks = n.match(/[.,]/g) || []; const end = marks[marks.length - 1]; const alone = marks.filter((m) => m === end).length === 1;
+  if (!alone || (marks.length === 1 && end === ',' && !comma && /^[1-9]\d{0,2},\d{3}$/.test(n))) return n.replace(/[.,]/g, '');
+  const at = n.lastIndexOf(end); return n.slice(0, at).replace(/[.,]/g, '') + n.slice(at);
+}
+/** The signs of a text as the calculator has them, or null when there is anything else in it. `point` is the name of its button for the decimals. */
+function signsIn(text, point = '') {
   const t = String(text || ''); if (!t.trim() || t.length > 60 || !/^[\d+\-−*×x/÷=.,%\s]+$/i.test(t)) return null;
-  return [...t.replace(/[ \t\r]/g, '')].map((c) => ({ '\n': '=', '−': '-', '×': '*', x: '*', X: '*', '÷': '/', ',': '.' }[c] || c));
+  return [...t.replace(/[ \t\r]/g, '').replace(/\d[\d.,]*[.,][\d.,]*/g, (n) => ungrouped(n, /^(?:,|komma|dezimaltrennzeichen|coma|separador decimal|virgule|séparateur décimal)$/i.test(String(point).trim())))].map((c) => ({ '\n': '=', '−': '-', '×': '*', x: '*', X: '*', '÷': '/', ',': '.' }[c] || c));
 }
 /** sign → where its button is, in the window that is in front. */
 function padOf(snapshot, front) {

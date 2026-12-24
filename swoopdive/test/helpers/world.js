@@ -5,7 +5,7 @@ module.exports = () => {
   const { EventEmitter } = require('node:events'); 
   const dd = require(ROOT); const { createSwoopDiveTools } = require(ROOT + '/src/mcp'); const { createClaudeDriver } = require(ROOT + '/src/claude-driver'); const { createChatDriver } = require(ROOT + '/src/chat-driver');
   const APP = { name: 'Shop', bundleId: 'com.example.shop', pid: 5 };
-  function screen(items) {
+  function screen(items, more = {}) {
     const w = { items, id: 1, changed: Date.now() - 5000, did: [], onDid: null };
     w.set = (it) => { w.items = it; w.id++; w.changed = Date.now(); };
     w.touch = () => { w.id++; w.changed = Date.now(); };
@@ -19,10 +19,10 @@ module.exports = () => {
       frame: async () => ({ ok: true, jpeg: 'QUJD', width: 800, height: 500, scale: 1, pointsWidth: 800, pointsHeight: 500, originX: 0, originY: 0, frameId: w.id }) };
     const snap = () => ({ snap: 's', app: APP, focusedWindow: 'Shop', windowFrame: { x: 0, y: 0, w: 800, h: 500 }, windows: [{ frame: { x: 0, y: 0, w: 800, h: 500 } }], secureFrames: [], focus: w.focus || null, stats: {}, away: [], elements: w.items.map((c, i) => ({ index: i, id: `e${i}`, enabled: true, windowIndex: 1, value: '', ...c, frame: { x: c.x - 40, y: c.y - 12, w: 80, h: 24 }, center: { x: c.x, y: c.y } })) });
     const engine = { see: async () => { const s = snap(); return { snapshot: s, text: s.elements.map((e) => `${e.kind} "${e.label}" ${e.value}`).join('\n') }; }, last: snap };
-    const monitor = { start() {}, stop() {}, on: () => () => {} };
-    const badge = { pointer() {}, move() {}, pulse() {}, show() {}, hide() {}, dim() {}, click() {}, pid: async () => 777 };
+    let input = null; const monitor = { start() {}, stop() {}, on: (f) => { input = f; return () => { input = null; }; } }; w.hand = (kind = 'click') => { if (input) input({ type: 'input', kind }); }; w.esc = () => { if (input) input({ type: 'stop' }); }; // what the person does
+    w.signs = []; const badge = { pointer() {}, move() {}, pulse() {}, show: (t) => { w.signs.push(t); }, hide() {}, dim() {}, click() {}, pid: async () => 777 };
     w.parts = { platform: 'darwin', native, watcher, engine, monitor, openApp: async () => {} }; // for a host that makes the tools itself
-    const tools = createSwoopDiveTools({ createAgent: dd.createAgent, badge, inWords: true, hostBundle: 'com.example.host', confirm: async () => true, vault: null, agentOptions: w.parts });
+    const tools = createSwoopDiveTools({ createAgent: dd.createAgent, badge, inWords: true, hostBundle: 'com.example.host', confirm: async () => true, vault: null, agentOptions: w.parts, ...more });
     // log of news waits by the driver
     w.waits = []; const news = tools.news; tools.news = (o = {}) => { const t0 = Date.now(); const r = news(o); if (o.ms) r.done.then((x) => w.waits.push([o.ms, Date.now() - t0, !!x])); return r; };
     w.calls = []; const call = tools.call; tools.call = async (n, a) => { const r = await call(n, a); w.calls.push([n, a, r && r.content && r.content[0].text, r && r.screen]); return r; };

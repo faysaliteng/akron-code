@@ -29,15 +29,15 @@ test('gate: the lexical floor asks on send / pay / delete / credential / quit co
   assert.strictEqual(gate.decide({ command: { cmd: 'press', id: 'e1' }, element: btn('Save') }).verdict, 'allow');
 });
 
-test('gate: password fields, CAPTCHA and code screens are allowed for SwoopDive to fill', () => {
+test('gate: password fields and code screens are allowed for SwoopDive to fill; a CAPTCHA only when the user has allowed it', () => {
   const v = gate.decide({ command: { cmd: 'type', id: 'e1', text: 'hunter2' }, element: { id: 'e1', kind: 'secure field', label: 'Password', secure: true } });
   assert.strictEqual(v.verdict, 'allow');
   assert.strictEqual(v.rule, 'secure-field');
   const w = gate.decide({ command: { cmd: 'type', text: '1234' }, focused: { id: 'e2', kind: 'field', label: 'Code' }, screenText: '[e1] text "Enter the code we sent you"' });
   assert.strictEqual(w.verdict, 'allow');
   assert.strictEqual(w.rule, 'captcha-or-code');
-  const c = gate.decide({ command: { cmd: 'press', id: 'e3' }, element: btn("I'm not a robot"), screenText: '[e3] checkbox "I\'m not a robot"' });
-  assert.strictEqual(c.verdict, 'allow');
+  const c = { command: { cmd: 'press', id: 'e3' }, element: btn("I'm not a robot"), screenText: '[e3] checkbox "I\'m not a robot"' };
+  assert.deepStrictEqual([gate.decide(c).verdict, gate.decide(c).rule], ['handover', 'human-check']); assert.strictEqual(gate.decide({ ...c, humanChecks: true }).verdict, 'allow');
 });
 
 test('gate: dangerous shell lines are refused outright, other terminal lines ask', () => {

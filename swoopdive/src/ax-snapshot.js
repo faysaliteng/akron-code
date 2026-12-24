@@ -27,6 +27,8 @@ const INTERACTIVE_ROLES = new Set([
 const TEXT_ROLES = new Set(['AXStaticText', 'AXHeading', 'AXTextField', 'AXTextArea', 'AXValueIndicator']);
 const PRESS_LIKE = new Set(['Press', 'Confirm', 'Pick', 'Open', 'ShowMenu', 'Increment', 'Decrement']);
 const SECURE_ROLES = new Set(['AXSecureTextField']);
+const CLICKED = /^AX(?:Link|Button|PopUpButton|MenuButton|CheckBox|RadioButton|DisclosureTriangle)$/; // what a click by name is meant for
+const OVER = /\bAX(?:Sheet|Popover|Menu|Dialog|SystemDialog|ApplicationDialog|ApplicationAlertDialog)\b/; // these lie on top of the rest
 
 /** `AXPopUpButton` → `pop-up button`; `AXStaticText` → `text`. */
 function roleWord(role, subrole) {
@@ -36,11 +38,13 @@ function roleWord(role, subrole) {
   return r.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase() || 'element';
 }
 
-function clip(s, n) { s = String(s == null ? '' : s).replace(/\s+/g, ' ').trim(); return s.length > n ? `${s.slice(0, n - 1)}…` : s; }
+const HALF = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g; // an emoji cut in two: the services refuse the whole request because of it
+// Names of files often come with loose accents (u and two dots), what an AI writes has them in one sign.
+function clip(s, n) { s = String(s == null ? '' : s).normalize('NFC').replace(/\s+/g, ' ').trim(); return (s.length > n ? `${s.slice(0, n - 1)}…` : s).replace(HALF, ''); }
 /** An identifier is a label only when a person wrote it: `_NS:122`-style auto ids are not words. */
 function usefulIdent(id) { const s = String(id || '').trim(); return s && !/^_NS:|^_?[A-Z]{2,}:\d|^\d+$/.test(s) ? s : ''; }
 /** A sentence that is longer than a name: told whole. The value of a heading is only its level. */
-function wholeOf(n, secure) { const t = String((n.role === 'AXHeading' ? n.title || n.desc : n.value || n.title) || ''); return TEXT_ROLES.has(n.role) && !secure && t.length > 60 ? { whole: t.slice(0, 600) } : {}; }
+function wholeOf(n, secure) { const t = String((n.role === 'AXHeading' ? n.title || n.desc : n.value || n.title) || '').normalize('NFC'); return TEXT_ROLES.has(n.role) && !secure && t.length > 60 ? { whole: t.slice(0, 600).replace(HALF, '') } : {}; }
 function labelOf(n) { return clip(n.title || n.desc || n.placeholder || usefulIdent(n.ident) || '', 60); }
 /** Is there anything in this password field? Only yes or no: never the text, never its length. */
 function isFilled(n) { return isSecureNode(n) && (n.filled === true || String(n.value || '').length > 0); }
@@ -82,26 +86,51 @@ function buildSnapshot(raw, o = {}) {
   const byIndex = new Map(nodes.map((n) => [n.i, n]));
   // Each window root gets a number so a line can say which window a control is in.
   const windows = nodes.filter((n) => n.role === 'AXWindow');
-  const windowOf = (n) => { let cur = n; let guard = 0; while (cur && cur.p >= 0 && guard++ < 200) { cur = byIndex.get(cur.p); if (cur && cur.role === 'AXWindow') return cur; } return cur && cur.role === 'AXWindow' ? cur : null; };
+  // A window inside a window is a part of it: a Store app of Windows stands whole in one. Not so where it is told as a window of its own as well, as a dialog is that also stands under its owner (there with its invisible border).
+  const within = (n, r) => { for (let q = n, k = 0; q && k < 200; q = q.p >= 0 ? byIndex.get(q.p) : null, k++) if (q === r) return true; return false; }; const close = (a, b) => ['x', 'y', 'w', 'h'].every((k) => Math.abs(a[k] - b[k]) <= 34);
+  const apart = new Set(windows.filter((w) => w.p >= 0 && windows.some((r) => !(r.p >= 0) && (r.title || '') === (w.title || '') && close(r, w) && !within(w, r))));
+  const windowOf = (n) => { let found = null; for (let q = n.p >= 0 ? byIndex.get(n.p) : n, k = 0; q && k < 200; q = q.p >= 0 ? byIndex.get(q.p) : null, k++) if (q.role === 'AXWindow') { found = q; if (apart.has(q)) break; } return found; };
+  // An open menu that is a window of its own (Windows); its items can stand in one more window inside it.
+  const hangs = (w) => { for (let q = w, k = 0; q && k < 200; q = q.p >= 0 ? byIndex.get(q.p) : null, k++) if (q.popup === true) return true; return false; };
   // Reading order inside a window; the focused window's elements come first, then the others in order.
   const focusedWin = windows.find((w) => w.title && w.title === String((raw && raw.focusedWindow) || '')) || windows[0] || null;
   const winRank = (n) => { const w = windowOf(n); if (!w) return windows.length + 1; return w === focusedWin ? 0 : windows.indexOf(w) + 1; };
   // What a page has scrolled away comes last: the list is short, and nobody can click it now.
-  const picked = nodes.filter(isMarkable).sort((a, b) => (winRank(a) - winRank(b)) || (a.off ? 1 : 0) - (b.off ? 1 : 0) || readingOrder(a, b));
+  // A heading or a cell that only holds a link or a button of the same name is not told beside it: its middle can lie in the empty space next to the link, where a click does nothing.
+  const said = (n) => clip(n.title || n.desc || n.value || '', 200).toLowerCase(); const doubled = new Set();
+  for (const n of nodes) if (n.p >= 0 && CLICKED.test(n.role) && n.enabled !== false && said(n)) for (let q = byIndex.get(n.p), k = 0; q && k < 6 && q.role !== 'AXWindow'; q = byIndex.get(q.p), k++) if (/^AX(?:Heading|Cell)$/.test(q.role) && said(q) === said(n) && q.focused !== true && ((hasFrame(n) && !n.off) || !hasFrame(q) || q.off)) doubled.add(q); // the cell that has the keyboard is told, and what can be seen when its link cannot
+  const picked = nodes.filter((n) => isMarkable(n) && !doubled.has(n)).sort((a, b) => (winRank(a) - winRank(b)) || (a.off ? 1 : 0) - (b.off ? 1 : 0) || readingOrder(a, b));
+  const inPage = (n) => { for (let q = n, k = 0; q && k < 200; q = byIndex.get(q.p), k++) if (q.role === 'AXWebArea' || q.url || q.nativeRole === 'Document') return true; return false; }; // of the page, not of the browser around it
   const rowOf = (n) => { for (let q = n, k = 0; q && k < 12; q = byIndex.get(q.p), k++) if (/^AX(Row|OutlineRow)$/.test(q.role)) return q.i; return -1; }; // the cells of one row belong together
   // Controls that are there, but scrolled out of view: nobody can click them now, but their app can bring them into view.
-  const outside = (n) => { if (n.off || !hasFrame(n)) return true; const w = windowOf(n); const c = center(n); return !!w && hasFrame(w) && (c.x < w.x || c.y < w.y || c.x > w.x + w.w || c.y > w.y + w.h); };
-  const away = nodes.filter((n) => n.role !== 'AXWindow' && (INTERACTIVE_ROLES.has(n.role) || TEXT_ROLES.has(n.role) || isPressable(n)) && !isSecureNode(n) && (labelOf(n) || n.value) && outside(n)).slice(0, 600).map((n) => { const w = windowOf(n); return { index: n.i, kind: TEXT_ROLES.has(n.role) ? 'text' : roleWord(n.role, n.subrole), label: labelOf(n) || clip(n.value, 60), windowIndex: w ? windows.indexOf(w) + 1 : 0, center: hasFrame(n) ? center(n) : null, row: rowOf(n) }; });
-  const seen = new Set();
+  // What can be seen of something: the part inside every list or page that scrolls round it, and inside its window. A sheet or a popover may be larger than the window it hangs on.
+  const seenParts = new Map(); const seenOf = (n) => { if (seenParts.has(n)) return seenParts.get(n); const r = { x: Number(n.x), y: Number(n.y), x2: Number(n.x) + Number(n.w), y2: Number(n.y) + Number(n.h), all: true }; const c = center(n);
+    for (let q = byIndex.get(n.p), k = 0; q && k < 200; q = byIndex.get(q.p), k++) {
+      if ((q.role === 'AXMenu' && !inPage(q)) || q.nativeRole === 'ComboBox') break; // an open menu lies over everything, and so does the open list of a combo box (Windows: what of it is not open has no place there)
+      const f = q.role === 'AXWindow' ? windowOf(n) : q; const last = /^AX(?:Window|Sheet|Popover)$/.test(q.role) || (q.role === 'AXScrollArea' && (byIndex.get(q.p) || {}).role === 'AXComboBox');
+      if ((last || q.role === 'AXScrollArea') && hasFrame(f)) { if (c.x < f.x || c.y < f.y || c.x > f.x + f.w || c.y > f.y + f.h) r.all = false; r.x = Math.max(r.x, f.x); r.y = Math.max(r.y, f.y); r.x2 = Math.min(r.x2, f.x + f.w); r.y2 = Math.min(r.y2, f.y + f.h); }
+      if (last) break;
+    } seenParts.set(n, r); return r; };
+  // The middle of a long text or a large picture can lie far below its window: then the middle of what is seen of it is its place.
+  const partly = (n) => { const r = seenOf(n); return !r.all && r.x2 - r.x >= 40 && r.y2 - r.y >= 40 ? { x: Math.round((r.x + r.x2) / 2), y: Math.round((r.y + r.y2) / 2) } : null; };
+  const outside = (n) => n.off || !hasFrame(n) || (!seenOf(n).all && !partly(n));
+  const away = nodes.filter((n) => n.role !== 'AXWindow' && !doubled.has(n) && (INTERACTIVE_ROLES.has(n.role) || TEXT_ROLES.has(n.role) || isPressable(n)) && !isSecureNode(n) && (labelOf(n) || n.value) && outside(n)).slice(0, 600).map((n) => { const w = windowOf(n); return { index: n.i, kind: TEXT_ROLES.has(n.role) ? 'text' : roleWord(n.role, n.subrole), label: labelOf(n) || clip(n.value, 60), windowIndex: w ? windows.indexOf(w) + 1 : 0, center: hasFrame(n) ? center(n) : null, row: rowOf(n) }; });
+  // What lies on top (a sheet, a dialog of the page, an open list) and what has the keyboard is never what is left out when there is too much.
+  const over = new Map(); const onTop = (n) => { if (!n) return false; if (over.has(n.i)) return over.get(n.i); over.set(n.i, false); const is = n.popup === true || (n.role !== 'AXWindow' && OVER.test(`${n.role} ${n.subrole || ''}`)) || (n.p >= 0 && onTop(byIndex.get(n.p))); over.set(n.i, is); return is; };
+  let must = picked.length > maxElements ? picked.filter((n) => n.focused === true || onTop(n)).slice(0, maxElements) : []; const keep = new Set(must); must = must.length;
+  // Areas that say nothing of what is in them: a photo, a map, a drawing.
+  const box = focusedWin && hasFrame(focusedWin) ? focusedWin : null; const pictures = box ? nodes.filter((n) => /^AX(?:Image|Canvas|LayoutArea)$/.test(n.role) && hasFrame(n) && !n.off && n.w * n.h >= box.w * box.h * 0.2 && !outside(n)).slice(0, 4).map((n) => ({ x: Number(n.x), y: Number(n.y), w: Number(n.w), h: Number(n.h), ...(labelOf(n) ? { name: labelOf(n) } : {}) })) : [];
+  const seen = new Set(); let more = false; // left out for lack of room; what is only merged is not missing
   const elements = [];
   for (const n of picked) {
+    const kept = keep.has(n); if (kept) must--; else if (keep.size && elements.length >= maxElements - must) { more = true; continue; }
     // Two nodes with the same words at the same spot (a row and its own text) show once; the
     // first in reading order (the container) keeps the id. Unlabelled nodes are never merged.
     const words = clip(n.title || n.desc || n.value || n.placeholder || '', 200).toLowerCase();
-    const key = words ? `${words}@${Math.round(n.x / 4)},${Math.round(n.y / 4)}` : '';
+    const key = words ? `${outside(n) ? 'off ' : ''}${words}@${Math.round(n.x / 4)},${Math.round(n.y / 4)}` : ''; // what is out of view in one window can be seen in the list that hangs over it
     if (key && seen.has(key)) continue;
     if (key) seen.add(key);
-    if (elements.length >= maxElements) break;
+    if (elements.length >= maxElements) { more = true; break; }
     const win = windowOf(n);
     const secure = isSecureNode(n);
     elements.push({
@@ -117,9 +146,9 @@ function buildSnapshot(raw, o = {}) {
       placeholder: n.placeholder || '',
       ident: n.ident || '',
       frame: { x: Number(n.x), y: Number(n.y), w: Number(n.w), h: Number(n.h) },
-      center: center(n),
+      center: partly(n) || center(n), ...(outside(n) ? { off: true } : {}),
       enabled: n.enabled !== false,
-      focused: n.focused === true,
+      focused: n.focused === true, ...(onTop(n) ? { over: true } : {}), ...(inPage(n) ? { page: true } : {}),
       secure,
       ...(secure ? { filled: isFilled(n) } : {}),
       actions: Array.isArray(n.actions) ? n.actions.slice() : [],
@@ -165,17 +194,19 @@ function buildSnapshot(raw, o = {}) {
     at,
     app: { name: String(app.name || app.localizedName || ''), bundleId: String(app.bundleId || app.bundle || ''), pid: Number(app.pid) || 0 },
     focusedWindow: String((raw && raw.focusedWindow) || ''),
-    windows: windows.map((w, i) => ({ n: i + 1, title: clip(w.title || '', 80), frame: { x: Number(w.x), y: Number(w.y), w: Number(w.w), h: Number(w.h) } })),
+    ...(raw && raw.silent ? { silent: true } : {}), // the program in front answers nobody: it hangs
+    windows: windows.map((w, i) => ({ n: i + 1, title: clip(w.title || '', 80), frame: { x: Number(w.x), y: Number(w.y), w: Number(w.w), h: Number(w.h) }, ...(hangs(w) ? { popup: true } : {}) })),
     // The front window's rectangle in screen points (the live capture is cropped to it when a target app is named).
     windowFrame: focusedWin && Number(focusedWin.w) > 0 ? { x: Number(focusedWin.x), y: Number(focusedWin.y), w: Number(focusedWin.w), h: Number(focusedWin.h) } : null,
     elements,
+    ...(pictures.length ? { pictures } : {}),
     away,
     secureFrames,
     webSoon: Number(raw && raw.webSoon) || 0, // ms until this browser shows what is on its pages
     focus,
     sheet,
     focusKnown,
-    stats: { nodes: nodes.length, inspected: Number(raw && raw.inspected) || nodes.length, timedOut: Boolean(raw && raw.timedOut), truncated: Boolean(raw && raw.truncated) || picked.length > elements.length, treeIncomplete: Boolean(raw && (raw.timedOut || raw.truncated)), elapsedMs: Number(raw && raw.elapsedMs) || 0 },
+    stats: { nodes: nodes.length, inspected: Number(raw && raw.inspected) || nodes.length, timedOut: Boolean(raw && raw.timedOut), truncated: Boolean(raw && raw.truncated) || more, treeIncomplete: Boolean(raw && (raw.timedOut || raw.truncated)), elapsedMs: Number(raw && raw.elapsedMs) || 0 },
     resolve(id) { return byId.get(String(id || '').trim().toLowerCase()) || null; },
     /**
      * The one element whose own label (else value) is exactly `label`, case-insensitively; a `kind` narrows twins
@@ -204,6 +235,7 @@ function renderSnapshot(snapshot, { maxLines = 150, coordinates = true } = {}) {
   const head = [snapshot.app.name || 'App'];
   if (snapshot.focusedWindow) head.push(`window "${clip(snapshot.focusedWindow, 60)}"`);
   if (snapshot.windows.length > 1) head.push(`${snapshot.windows.length} windows`);
+  if (snapshot.silent) head.push('it does not answer: it hangs');
   out.push(head.join(' · '));
   let lines = 0;
   for (const e of snapshot.elements) {

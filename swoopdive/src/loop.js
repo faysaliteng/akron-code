@@ -128,7 +128,7 @@ function createLoop(deps = {}) {
     pollMs = 60, resumeAfterMs = 2000, pauseGraceMs = 250, enabled = null,
     // Phase 4: the two-tier judge (wraps the gate), the input monitor (push takeover), the web surface
     // (the Browser pane), the frame watcher (started per run), the default speed profile and the spoken reply.
-    judge = null, monitor = null, web = null, watcher = null, speed: defaultSpeed = 'balanced', speak = null, mail = null,
+    judge = null, monitor = null, web = null, watcher = null, speed: defaultSpeed = 'balanced', speak = null, mail = null, humanChecks = false,
   } = deps;
   for (const k of ['engine', 'perceiver', 'native', 'plan', 'gate', 'grants', 'confirm']) if (!deps[k]) throw new Error(`createLoop needs ${k}`);
   const label = (t) => { try { hud.label && hud.label(t); } catch (_) {} };
@@ -315,7 +315,7 @@ function createLoop(deps = {}) {
     if (obsToCmdMs != null) run.timing.obsToCmd.push(obsToCmdMs);
     if (queueMs != null) run.timing.queue.push(queueMs);
     // The gate rules first (and, behind them, the two-tier judge). Nothing below runs without its verdict.
-    const input = { command: c, element: el, app, focused, request: run.task, screenText: view.text, elements: snapshot ? snapshot.elements : [], focusKnown: snapshot ? snapshot.focusKnown : null };
+    const input = { command: c, element: el, app, focused, request: run.task, screenText: view.text, elements: snapshot ? snapshot.elements : [], focusKnown: snapshot ? snapshot.focusKnown : null, humanChecks };
     const verdict = judge ? await judge.judge(input) : { ...gate.decide(input), tier: 'rules' };
     if (c.cmd === 'type' && !verdict.page && /^(secure-field|captcha-or-code)$/.test(verdict.rule)) c.secret = true; // typed, and written down nowhere
     run.timing.judge.push(now() - tj);
@@ -560,7 +560,7 @@ function createLoop(deps = {}) {
         if (unchanged) r.timing.unchanged++;
         lastViewText = view.text; lastViewApp = appKey;
         const steer = r.steer.splice(0);
-        const messages = buildMessages({ task: r.task, view: view.text, feedback, history, image: view.image ? view.image.dataUrl : null, app: view.surface === 'web' ? `${view.snapshot.app.title || ''} ${view.snapshot.app.url || ''}`.trim() : (view.snapshot.app && view.snapshot.app.name) || app, mode: r.mode, maxCommands, chain: !!prof.chain, unchanged, surface: view.surface || r.surface, steer });
+        const messages = buildMessages({ humanChecks, task: r.task, view: view.text, feedback, history, image: view.image ? view.image.dataUrl : null, app: view.surface === 'web' ? `${view.snapshot.app.title || ''} ${view.snapshot.app.url || ''}`.trim() : (view.snapshot.app && view.snapshot.app.name) || app, mode: r.mode, maxCommands, chain: !!prof.chain, unchanged, surface: view.surface || r.surface, steer });
         // The model tier: Fast asks the small model first for every step, Balanced for routine continuation
         // steps; a tier that yields nothing usable is escalated to the main model in the same turn.
         const routine = prof.fastTier === 'always' || (prof.fastTier === 'routine' && isRoutineTurn({ turn: r.turns, feedback, sameApp: appKey === (r.lastAppKey || appKey), interrupted: r.interrupts > (r.lastInterrupts || 0) }));

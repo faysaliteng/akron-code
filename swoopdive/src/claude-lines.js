@@ -5,10 +5,12 @@
  * out by this program while the lines are still being written.
  */
 const { spawn } = require('node:child_process'); const fs = require('node:fs'); const os = require('node:os'); const path = require('node:path');
-const { lineJob, LINES } = require('./line-driver'); const { wayOf, likeIt, asWay } = require('./habits'); const { envFor, plain } = require('./claude-driver'); const { createUsed, fromClaude } = require('./used');
+const { lineJob, LINES } = require('./line-driver'); const { wayOf, likeIt, asWay } = require('./habits'); const { envFor, plain } = require('./claude-driver'); const { createUsed, fromClaude } = require('./used'); const { readLine } = require('./hand-lines'); const { checksFor } = require('./human-check');
 
 const LONG = 240000; // characters of a talk; after that it goes on in a new process, from the last whole screen on
 const FULL = 'The talk before this was closed because it had become long.';
+/** What the AI wanted to keep: somebody new to the job has to know it. */
+const kept1 = (talk) => (talk.notes && talk.notes.length ? ` Your notes:\n${talk.notes.join('\n')}\n` : '');
 
 /**
  * @param {object} o
@@ -19,11 +21,11 @@ const FULL = 'The talk before this was closed because it had become long.';
  * @param {string} [o.harder]   how hard it thinks once it wanted to give up, until another page is there
  * @param {number} [o.slowMs]   nothing at all for so long: another process is asked as well (sooner, once it is known how fast this model begins)
  */
-function createClaudeLines({ command, tools, model = 'sonnet', effort = 'low', harder = 'high', warmMs = 300000, maxMs = 4 * 3600000, silentMs = 90000, slowMs = 15000, maxRounds = 2000, long = LONG, freeMs = 3000, spawnFn = spawn, env = process.env, tmp = os.tmpdir(), now = Date.now }) {
+function createClaudeLines({ command, tools, humanChecks = false, model = 'sonnet', effort = 'low', harder = 'high', warmMs = 300000, maxMs = 4 * 3600000, silentMs = 90000, slowMs = 15000, maxRounds = 2000, long = LONG, freeMs = 3000, spawnFn = spawn, env = process.env, tmp = os.tmpdir(), now = Date.now }) {
   let ready = null; let live = null; let kept = [];
 
   function start() {
-    const dir = fs.mkdtempSync(path.join(tmp, 'swoopdive-claude-')); const rules = path.join(dir, 'rules.txt'); fs.writeFileSync(rules, LINES, { mode: 0o600 }); const none = path.join(dir, 'mcp.json'); fs.writeFileSync(none, '{"mcpServers":{}}', { mode: 0o600 });
+    const dir = fs.mkdtempSync(path.join(tmp, 'swoopdive-claude-')); const rules = path.join(dir, 'rules.txt'); fs.writeFileSync(rules, checksFor(LINES, humanChecks), { mode: 0o600 }); const none = path.join(dir, 'mcp.json'); fs.writeFileSync(none, '{"mcpServers":{}}', { mode: 0o600 });
     const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--strict-mcp-config', '--mcp-config', none, '--tools', '', '--setting-sources', '', '--disable-slash-commands', '--no-session-persistence', '--model', model, '--effort', effort, '--system-prompt-file', rules];
     const cmd = /\.cmd$/i.test(command); const q = (a) => `"${a}"`; // a .cmd only starts through the shell; nothing the user said is in these
     const c = spawnFn(cmd ? q(command) : command, cmd ? args.map(q) : args, { cwd: dir, env: envFor(env, command), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, ...(cmd ? { shell: true } : {}) });
@@ -62,11 +64,11 @@ function createClaudeLines({ command, tools, model = 'sonnet', effort = 'low', h
   /** The talk of one job. The process keeps what has been said; here stands only what goes out next. */
   const form = {
     talk({ text }) {
-      const empty = () => ({ head: '', said: [], screens: [], words: [], pic: null, whole: false }); let next = { ...empty(), head: text, whole: true }; const did = []; let seen = [];
+      const empty = () => ({ head: '', said: [], screens: [], words: [], pic: null, whole: false }); let next = { ...empty(), head: text, whole: true }; const did = []; let seen = []; const notes = [];
       return {
-        did, text, seen: () => seen.join('\n\n'), take() { const n = next; next = empty(); return n; },
+        did, text, notes, seen: () => seen.join('\n\n'), take() { const n = next; next = empty(); return n; },
         told(r, pic, words) { if (r.said) next.said.push(r.said); if (r.screen) { if (r.whole) { next.screens = []; next.whole = true; seen = []; } next.screens.push(r.screen); seen.push(r.screen); } if (pic) next.pic = pic; if (words && words.length) next.words.push(...words); },
-        user(words) { next.words.push(...words); }, answer(m) { if (m.counts) m.counts(); if (m.text.trim()) { did.push(m.text.trim().slice(0, 400)); if (did.length > 30) did.shift(); } },
+        user(words) { next.words.push(...words); }, answer(m) { if (m.counts) m.counts(); if (m.text.trim()) { for (const l of m.text.split('\n')) { const n = /note/i.test(l) && (readLine(l) || {}).note; if (n && !notes.includes(n)) { notes.push(n); if (notes.length > 400) notes.shift(); } } did.push(m.text.trim().slice(0, 400)); if (did.length > 30) did.shift(); } },
       };
     },
   };
@@ -87,12 +89,12 @@ function createClaudeLines({ command, tools, model = 'sonnet', effort = 'low', h
         let stuck = false; if (me.free) { let t1 = null; let off = null; await Promise.race([me.free, new Promise((r) => { t1 = setTimeout(() => { stuck = true; r(); }, freeMs); off = r; signal.addEventListener('abort', off, { once: true }); })]); clearTimeout(t1); signal.removeEventListener('abort', off); }
         if (signal.aborted) throw signal.reason || new Error('broken off'); const n = talk.take(); let head = n.head; if (me.size > long * 0.7 && !spare) spare = start(); // ready before it is needed
         if (me.gone && falls++ > 1) throw new Error(plain(me.err) || `Claude Code ${me.why}.`);
-        if (stuck || me.gone || (me.size > long && n.whole)) { const old = me; me = spare && !spare.gone ? spare : start(); spare = null; end(old); if (!n.whole) n.screens = [talk.seen()]; if (!head) head = `${talk.text}\n\n(The job is going on. ${FULL} The lines you wrote last:\n${talk.did.slice(-12).join('\n')})`; }
+        if (stuck || me.gone || (me.size > long && n.whole)) { const old = me; me = spare && !spare.gone ? spare : start(); spare = null; end(old); if (!n.whole) n.screens = [talk.seen()]; if (!head) head = `${talk.text}\n\n(The job is going on. ${FULL}${kept1(talk)} The lines you wrote last:\n${talk.did.slice(-12).join('\n')})`; }
         // It remembers what it wrote, so it has to be told when nothing came of it.
         const unused = me.unused ? '(The screen had become another one by the time your last answer was there: not one line of it was carried out. This is new:)' : ''; me.unused = false;
         const words = [head, unused, ...n.said, ...n.screens, n.words.length ? `The user says now: ${n.words.join('\n')}` : ''].filter(Boolean).join('\n\n') || 'Go on.'; const pic = n.pic && n.pic.data ? [{ type: 'image', source: { type: 'base64', media_type: n.pic.mimeType || 'image/jpeg', data: n.pic.data } }] : [];
         const content = [...pic, { type: 'text', text: words }];
-        const everything = () => [...pic, { type: 'text', text: [`${talk.text}\n\n(The job is going on.${talk.did.length ? ` The lines you wrote last:\n${talk.did.slice(-12).join('\n')}` : ''})`, ...n.said, talk.seen(), n.words.length ? `The user says now: ${n.words.join('\n')}` : ''].filter(Boolean).join('\n\n') }]; // what somebody who knows nothing of the job yet needs
+        const everything = () => [...pic, { type: 'text', text: [`${talk.text}\n\n(The job is going on.${kept1(talk)}${talk.did.length ? ` The lines you wrote last:\n${talk.did.slice(-12).join('\n')}` : ''})`, ...n.said, talk.seen(), n.words.length ? `The user says now: ${n.words.join('\n')}` : ''].filter(Boolean).join('\n\n') }]; // what somebody who knows nothing of the job yet needs
         // Not even a beginning of an answer for unusually long: another process gets the same question as well, and whoever answers first goes on with the job.
         return new Promise((yes, no) => {
           const on = []; const t1 = now(); let won = null; let tries = 0; let soon = null; let late = null; const quiet = () => { clearTimeout(soon); clearTimeout(late); };
@@ -112,7 +114,7 @@ function createClaudeLines({ command, tools, model = 'sonnet', effort = 'low', h
       };
       onEvent({ kind: 'started', task: text });
       try {
-        return await lineJob({ ask, f: form, t, text, context, mine, sees: true, hint: asWay(likeIt(text, before ? before() : kept)), did: (steps, bad) => { went.push(...steps); if (bad) smooth = false; const o = !where && steps.find((s) => s && s.action === 'open' && s.app); if (o) where = String(o.app); }, maxRounds, now, onEvent: (e) => { if (e.kind === 'action' && e.ok) actions++; onEvent(e); }, end: finish, clean });
+        return await lineJob({ ask, f: form, t, text, context, mine, humanChecks, sees: true, hint: asWay(likeIt(text, before ? before() : kept)), did: (steps, bad) => { went.push(...steps); if (bad) smooth = false; const o = !where && steps.find((s) => s && s.action === 'open' && s.app); if (o) where = String(o.app); }, maxRounds, now, onEvent: (e) => { if (e.kind === 'action' && e.ok) actions++; onEvent(e); }, end: finish, clean });
       } catch (e) { return mine.stopped ? finish('stopped', 'You stopped it.') : mine.late ? finish('failed', `The job took longer than ${Math.round(maxMs / 60000)} minutes.`) : finish('failed', clean(e && e.message) || 'Claude did not answer.', 'live_error'); }
     },
     steer(x) { const s = String(x || '').trim(); if (!live || !s) return { ok: false }; live.words.push(s); return { ok: true }; },

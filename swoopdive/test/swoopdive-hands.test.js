@@ -40,3 +40,33 @@ test('hands: both helpers know the new words, hold no key longer than the click,
   assert.match(mac, /localEventsSuppressionInterval = 0/); assert.strictEqual((mac.match(/held = holdKeys\(text\(req\["hold"\]\)\); defer \{ held = \[\] \}/g) || []).length, 2); assert.match(mac, /case "show":/); assert.match(win, /case "show":/); assert.strictEqual((win.match(/finally \{ Hold\(keys, true\);/g) || []).length, 2);
   for (const f of ['native-mac.js', 'native.js']) { const s = fs.readFileSync(path.join(__dirname, '../src', f), 'utf8'); assert.match(s, /clickAt: \(\{[^)]*hold \}\)/, f); assert.match(s, /through: through && through\.length \? through : undefined/, f); }
 });
+
+test('hands: an open menu that is a window of its own (Windows 11) is found by name, before the window it hangs over', async () => {
+  const W = { x: 0, y: 0, w: 800, h: 600 }; const M = { x: 300, y: 200, w: 160, h: 190 }; const n = (i, p, role, title, x, y) => ({ i, p, d: 1, role, title, x, y, w: 80, h: 20, actions: ['Press'] });
+  const raw = (popup) => ({ snap: 's', app: {}, focusedWindow: 'Home', nodes: [{ i: 0, p: -1, d: 0, role: 'AXWindow', title: 'Home', ...W }, { i: 1, p: -1, d: 0, role: 'AXWindow', title: 'PopupHost', ...(popup ? { popup } : {}), ...M }, { i: 2, p: 1, d: 1, role: 'AXWindow', title: 'Popup', ...M }, ...Array.from({ length: 30 }, (_, k) => n(10 + k, 0, 'AXButton', `File ${k}`, 20, 30 + k * 18)), n(50, 2, 'AXMenuItem', 'Show', 320, 340)] });
+  const v = buildSnapshot(raw(true), { maxElements: 12 }); assert.deepStrictEqual(v.windows.map((w) => w.popup === true), [false, true, true]); assert.strictEqual(v.windows[v.elements.find((e) => e.label === 'Show').windowIndex - 1].popup, true, 'the item belongs to the window inside the window'); assert.ok(v.elements.some((e) => e.label === 'Show' && e.over), 'it is not what is left out when there is too much'); assert.ok(!buildSnapshot(raw(false), { maxElements: 12 }).elements.some((e) => e.label === 'Show'));
+  const run = async (popup, name, controls) => { const pc = computer({ controls }); pc.window = W; pc.popups = [{ n: 2, title: 'PopupHost', frame: M, ...(popup ? { popup } : {}) }]; await pc.begin('show the endings'); const r = await pc.do('click', { name }); const c = pc.calls.filter((x) => x[0] === 'click').pop(); await pc.end(); return [r.ok, c ? [c[1].x, c[1].y] : null]; };
+  const show = button('Show', 360, 350, { windowIndex: 2, kind: 'menu item' }); const details = [button('Details', 700, 100), button('Details', 360, 300, { windowIndex: 2, kind: 'menu item' })];
+  assert.deepStrictEqual(await run(true, 'Show', [show]), [true, [360, 350]]); assert.deepStrictEqual(await run(true, 'Details', details), [true, [360, 300]], 'the menu lies on top');
+  assert.deepStrictEqual(await run(false, 'Show', [show]), [false, null], 'another window is not in front');
+});
+
+test('hands: when Windows names only the frame of an open menu for a point in it, the entry is clicked all the same; a real cover still counts', async () => {
+  const M = { x: 300, y: 200, w: 160, h: 190 }; const run = async (title, popup) => {
+    const pc = computer({ controls: [button('Show', 360, 350, { windowIndex: 2, kind: 'menu item' })], native: { hit: async () => ({ ok: true, hit: true, pid: 7, app: { name: 'Fake', bundleId: 'com.fake', pid: 7 }, node: { role: 'AXGroup', title, ...M } }) } });
+    pc.window = { x: 0, y: 0, w: 800, h: 600 }; pc.popups = [{ n: 2, title: 'PopupHost', frame: M, popup }]; await pc.begin('show the endings'); const r = await pc.do('click', { name: 'Show' }); const n = pc.clicks(); await pc.end(); return [r.ok, n]; };
+  assert.deepStrictEqual(await run('PopupHost', true), [true, 1]); assert.deepStrictEqual(await run('Please wait', true), [false, 0]);
+  // The File Explorer of Windows 11 tells its open menu twice: as a window of its own, and once more inside its own window. The entry is the menu's in both.
+  const W = { x: 0, y: 0, w: 800, h: 600 }; const at = (i, p, role, title, f) => ({ i, p, d: 1, role, title, ...f, actions: ['Press'] }); const SHOW = { x: 320, y: 340, w: 80, h: 20 };
+  const twice = buildSnapshot({ snap: 's', app: {}, focusedWindow: 'Home', nodes: [{ i: 0, p: -1, d: 0, role: 'AXWindow', title: 'Home', ...W }, at(3, 0, 'AXWindow', 'Popup', M), at(4, 3, 'AXMenu', '', M), at(5, 4, 'AXMenuItem', 'Show', SHOW), at(6, 0, 'AXButton', 'Sort', { x: 20, y: 60, w: 60, h: 20 }),
+    { i: 1, p: -1, d: 0, role: 'AXWindow', title: 'PopupHost', popup: true, ...M }, at(7, 1, 'AXWindow', 'Popup', M), at(8, 7, 'AXMenu', '', M), at(9, 8, 'AXMenuItem', 'Show', SHOW)] }, {});
+  const front = async (name) => { const pc = computer({ controls: twice.elements.map((e) => ({ ...e, x: e.center.x, y: e.center.y })), native: { hit: async () => ({ ok: true, hit: true, pid: 7, app: { name: 'Fake', bundleId: 'com.fake', pid: 7 }, node: { role: 'AXGroup', title: 'PopupHost', ...M } }) } });
+    pc.window = W; pc.popups = twice.windows.slice(1); await pc.begin('show the endings'); const r = await pc.do('click', { name }); const n = pc.clicks(); await pc.end(); return [r.ok, n]; };
+  assert.deepStrictEqual(await front('Show'), [true, 1]); assert.deepStrictEqual(await front('Sort'), [false, 0], 'for what is not in the menu it is a cover');
+});
+
+test('hands: a window that is slow to tell its controls is read to its end once, before a name in it is given up', async () => {
+  const pc = computer({ controls: [button('Top', 100, 100), button('Show', 300, 300)] }); pc.slow = ['Show']; await pc.begin('show the endings'); assert.strictEqual((await pc.do('click', { name: 'Top' })).ok, true); pc.reads = [];
+  assert.strictEqual((await pc.do('click', { name: 'Show' })).ok, true); assert.ok(pc.reads[0] > 0 && pc.reads.includes(0), 'in short first, then whole'); pc.reads = [];
+  assert.strictEqual((await pc.do('click', { name: 'Nowhere' })).ok, false); assert.strictEqual(pc.reads.filter((x) => x === 0).length, 1, 'once, not over and over'); await pc.end();
+});

@@ -77,7 +77,8 @@ const openai = {
   read(m) {
     m.first = () => m.calls[0] || null; // the call that is being written, as far as it is there
     return (j) => {
-      if (j.usage) m.used = fromOpenAI(m.used, j.usage); const c = Array.isArray(j.choices) ? j.choices[0] : null; if (!Array.isArray(j.choices)) return; m.heard = true; if (!c) return; if (c.finish_reason) m.stop = c.finish_reason; const d = c.delta || c.message; if (!d) return;
+      if (j.usage) m.used = fromOpenAI(m.used, j.usage); const c = Array.isArray(j.choices) ? j.choices[0] : null; if (!Array.isArray(j.choices)) return; m.heard = true; if (!c) return; if (c.finish_reason) m.stop = c.finish_reason; else if (c.finish_reason === null) m.open = true; const d = c.delta || c.message; if (!d) return;
+      if (!c.delta && (m.text || m.calls.length) && String(d.content || '').startsWith(m.text) && (d.tool_calls || []).length === m.calls.length) { m.text = d.content || ''; return; } // some send the whole answer once more at the end
       if (typeof d.content === 'string') m.text += d.content; if (typeof d.reasoning_content === 'string') m.thought = (m.thought || '') + d.reasoning_content; if (Array.isArray(d.reasoning_details)) m.details = [...(m.details || []), ...d.reasoning_details];
       for (const [i, x] of (d.tool_calls || []).entries()) {
         const at = Number.isInteger(x.index) ? x.index : i; const y = m.calls[at] || (m.calls[at] = { id: '', name: '', args: '' });
@@ -142,7 +143,7 @@ const anthropic = {
     const take = (j) => {
       if (/^message/.test(j.type)) m.used = fromClaude(m.used, j.type === 'message' ? { message: j } : j);
       if (j.type === 'message') { m.heard = true; m.stop = j.stop_reason; for (const b of j.content || []) { m.blocks.push({ ...b }); if (b.type === 'text') m.text += b.text; } return; }
-      if (j.type === 'message_start') { m.heard = true; return; }
+      if (j.type === 'message_start') { m.heard = true; m.open = true; return; } if (j.type === 'message_stop') { m.open = false; return; }
       if (j.type === 'content_block_start') { m.heard = true; m.blocks[j.index] = { ...j.content_block }; if (j.content_block.type === 'text') m.text += j.content_block.text || ''; return; }
       if (j.type === 'content_block_stop') { close(j.index); return; }
       if (j.type === 'message_delta') { if (j.delta && j.delta.stop_reason) m.stop = j.delta.stop_reason; return; }

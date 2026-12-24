@@ -19,7 +19,7 @@ async function takeTurn({ file = FILE(), waitMs = 6000, holdMs = 1000000, stop =
     try { fs.writeFileSync(file, mine, { flag: 'wx', mode: 0o600 }); return () => { try { if (fs.readFileSync(file, 'utf8') === mine) fs.unlinkSync(file); } catch (_) {} }; } catch (e) {
       if (e.code !== 'EEXIST') return () => {}; // no place for the file: better to work than to refuse
       const t = read(file); let old = false; if (!t) { try { old = now() - fs.statSync(file).mtimeMs > 2000; } catch (_) {} } // just being written, or broken
-      if (old || (t && (!alive(t.pid) || now() > Number(t.until)))) { try { if (fs.readFileSync(file, 'utf8') === (t ? JSON.stringify(t) : fs.readFileSync(file, 'utf8'))) fs.unlinkSync(file); } catch (_) {} continue; }
+      if (old || (t && (!alive(t.pid) || now() > Number(t.until)))) { try { if (fs.readFileSync(file, 'utf8') === (t ? JSON.stringify(t) : fs.readFileSync(file, 'utf8'))) fs.unlinkSync(file); continue; } catch (x) { if (x.code === 'ENOENT') continue; if (now() - t0 >= waitMs) return () => {}; } } // it cannot be taken away (locked for a moment, or for good), and nobody is at work
     }
     if (now() - t0 >= waitMs || stop()) return null;
     await sleep(150);

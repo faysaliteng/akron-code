@@ -65,6 +65,14 @@ const person = (name) => ps(`Add-Type -AssemblyName System.Windows.Forms,System.
     const t = Date.now(); for (const re of [/^(7|seven)$/i, /^multiply( by)?$|^\*$/i, /^(8|eight)$/i, /^equals$|^=$/i]) { const p = key(re); const h = await native.hit(p); must(h.hit && re.test(h.node.title), `${re} -> ${JSON.stringify(h.node || h)}`); await native.clickAt(p); }
     const ms = Date.now() - t; await until(async () => /\b56\b/.test(words(await view('Calculator'))), 3000, 'no 56'); return `4 clicks in ${ms} ms`; });
 
+  await check('a long press holds the button, a drag can rest before it lets go, and the button is up again', async () => {
+    const up = async (why) => { const r = await ps(`Add-Type -Namespace K -Name S -MemberDefinition '[DllImport("user32.dll")] public static extern short GetAsyncKeyState(int k);'; [K.S]::GetAsyncKeyState(1) -band 0x8000`); must(/^\s*0\s*$/.test(r), `${why}: the button is still down (${r})`); };
+    await native.open('Calculator'); await native.key({ combo: 'escape' }); const s = await view('Calculator'); const seven = s.elements.find((x) => x.kind === 'button' && /^(7|seven)$/i.test(x.label)); must(seven, 'no key 7');
+    let t = Date.now(); await native.clickAt({ ...seven.center, pressMs: 900 }); const press = Date.now() - t; must(press >= 900 && press < 2500, `the press took ${press} ms`); await up('after the press');
+    await native.type({ text: '*9=', keyDelayMs: 25 }); await until(async () => /\b63\b/.test(words(await view('Calculator'))), 3000, 'no 63: the long press did not press the key once');
+    await native.open('Notepad'); await sleep(300); const a = (await view('Notepad')).windowFrame; const x = a.x + Math.round(a.w * 0.45), y = a.y + 14;
+    t = Date.now(); await native.drag({ x, y, x2: x - 40, y2: y + 30, restMs: 700 }); const drag = Date.now() - t; must(drag >= 700 && drag < 5000, `the drag took ${drag} ms`); await up('after the drag'); await sleep(400);
+    const b = (await view('Notepad')).windowFrame; must(Math.abs(b.x - a.x + 40) <= 12 && Math.abs(b.y - a.y - 30) <= 12, `${JSON.stringify(a)} -> ${JSON.stringify(b)}`); return `press ${press} ms, drag ${drag} ms`; });
   await check('the default browser is known', async () => { const b = await native.browser(); must(/^[\w .-]+$/.test(b.name), JSON.stringify(b)); return b.name; });
   await check('a small window is read in one question, with the same result', async () => {
     const list = (t) => t.nodes.map((n) => [n.role, n.title, n.ident, n.d, n.x, n.y, n.w, n.h].join('|')).join('\n'); const a = await native.tree({ app: 'Calculator', plain: true }); const b = await native.tree({ app: 'Calculator' }); const c = await native.tree({ app: 'Calculator' });
@@ -180,6 +188,37 @@ const person = (name) => ps(`Add-Type -AssemblyName System.Windows.Forms,System.
     for (const k of ['5', '4', '5']) { await sleep(400); list = []; t0 = performance.now(); await own.call('swoopdive_step', { action: 'click', name: names[k] }); lines.push(`${Math.round(performance.now() - t0)} ms: ${list.map((e) => `${e[0]}@${Math.round(e[1])}+${Math.round(e[2] || 0)}`).join(' ')}`); }
     await own.call('swoopdive_stop', {}); await sleep(400); list = []; t0 = performance.now(); await own.call('swoopdive_start', { task: 'compute 125*8', app: 'Calculator', steps: [{ action: 'key', combo: 'escape' }, { action: 'type', text: '125*8=' }], expect: '1000' }); must(list.filter((e) => /^clickAt/.test(e[0])).length === 6, `the sum was not clicked on its six buttons: ${list.map((e) => e[0]).join(' ')}`); lines.push(`a sum, ${Math.round(performance.now() - t0)} ms: ${list.map((e) => `${e[0]}@${Math.round(e[1])}+${Math.round(e[2] || 0)}`).join(' ')}`);
     await own.close(); inner.stop(); return `\n  ${lines.join('\n  ')}`; });
+  // The bars of File Explorer are an island of their own in Windows 11: Windows says only "a frame" for every point in it. All by name, and Windows itself says whether it came true.
+  await check('job: File Explorer shows the endings of file names, all by name', async () => {
+    const KEY = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced'; const hidden = async () => String(await ps(`(Get-ItemProperty '${KEY}').HideFileExt`)).trim(); await ps(`Set-ItemProperty '${KEY}' HideFileExt 1`);
+    const helper = createWinNative(); const list = async () => buildSnapshot(await helper.tree({}), {}).elements.filter((e) => e.label).sort((a, b) => (b.over ? 1 : 0) - (a.over ? 1 : 0)).map((e) => `${e.kind} "${String(e.label).slice(0, 30)}"`).slice(0, 70).join(', '); const click = async (name) => { const r = await tools.call('swoopdive_step', { action: 'click', name }); must(!r.isError, `${name}: ${say(r)}\n  ${await list()}`); await sleep(500); return r; };
+    try {
+      const r = await tools.call('swoopdive_start', { task: 'show the endings of file names in File Explorer', app: 'File Explorer' }); must(!r.isError, say(r)); const t = Date.now();
+      const s = buildSnapshot(await helper.tree({}), {}); const v = s.elements.find((e) => e.label === 'View'); must(v, await list()); const h = await helper.hit({ x: Math.round(v.center.x), y: Math.round(v.center.y) }); const n = h.node || {}; must(/view/i.test(`${n.title || ''} ${n.desc || ''}`), `at the button "View" stands ${JSON.stringify(n).slice(0, 300)}`); const ms = Date.now() - t;
+      pic('job-explorer', await click('View')); if (!/File name extensions/i.test(await list())) await click('Show'); pic('job-explorer-menu', await click('File name extensions')); await until(async () => (await hidden()) === '0', 6000, `the endings are still hidden: ${await hidden()}`); return `read and asked in ${ms} ms, done after ${Date.now() - t} ms`;
+    } finally { await tools.call('swoopdive_stop', {}); helper.stop(); } });
+  // The shortcuts of Windows itself, from an empty desktop, as somebody who repairs a PC uses them. A refusal has to say why.
+  await check('job: the Run box opens with win+r and starts a program by its name', async () => {
+    await ps("Get-Process charmap -ErrorAction SilentlyContinue | Stop-Process; (New-Object -ComObject Shell.Application).MinimizeAll()"); await sleep(800); const t = Date.now();
+    try {
+      const r = await tools.call('swoopdive_start', { task: 'start charmap with the Run box' }); must(!r.isError, say(r)); const step = async (a) => { const x = await tools.call('swoopdive_step', a); must(!x.isError && !/not done|failed/i.test(say(x).split('\n')[0]), `${JSON.stringify(a)}: ${say(x).slice(0, 500)}`); return x; };
+      pic('job-run', await step({ action: 'key', combo: 'win+r' })); await sleep(700); await step({ action: 'type', text: 'charmap' }); await step({ action: 'key', combo: 'enter' });
+      await until(async () => /charmap/i.test(await ps('(Get-Process charmap -ErrorAction SilentlyContinue).ProcessName')), 8000, 'the program did not start'); return `${Date.now() - t} ms`;
+    } finally { await tools.call('swoopdive_stop', {}); await ps('Get-Process charmap -ErrorAction SilentlyContinue | Stop-Process'); } });
+  await check('a program that hangs is looked at and worked around, not waited for', async () => {
+    const exe = path.join(OUT, 'hanging.exe'); const cs = `${exe}.cs`; fs.writeFileSync(cs, 'using System; using System.Drawing; using System.Threading; using System.Windows.Forms; static class P { [STAThread] static void Main() { var f = new Form { Text = "Hanging Program", ClientSize = new Size(420, 220) }; f.Controls.Add(new Button { Text = "Entry", Location = new Point(28, 90) }); var t = new System.Windows.Forms.Timer { Interval = 1200 }; t.Tick += delegate { Thread.Sleep(Timeout.Infinite); }; t.Start(); Application.Run(f); } }');
+    const built = require('child_process').spawnSync('C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe', ['/nologo', '/target:winexe', `/out:${exe}`, '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll', cs], { encoding: 'utf8' }); must(fs.existsSync(exe), built.stdout);
+    const p = spawn(exe, [], { stdio: 'ignore' }); const helper = createWinNative(); const took = []; const time = async (what, limit, fn) => { const t = Date.now(); const r = await fn(); const ms = Date.now() - t; took.push(`${what} ${ms}`); must(ms < limit, `${what} took ${ms} ms`); return r; };
+    try {
+      await until(async () => { try { return (await helper.open('Hanging Program')).front; } catch (_) { return false; } }, 10000, 'its window did not come'); await sleep(2500);
+      const s = await time('first look', 4500, () => helper.tree({ app: 'Hanging Program' })); must(s.silent && s.nodes.length === 1 && s.nodes[0].title === 'Hanging Program', JSON.stringify(s).slice(0, 400));
+      const w = s.nodes[0]; await time('click', 5000, () => helper.clickAt({ x: Math.round(w.x + w.w / 2), y: Math.round(w.y + w.h / 2) })); await sleep(5500); // now Windows itself calls it hanging
+      const v = await time('second look', 1500, () => helper.tree({})); must(v.silent || /Not Responding/i.test(JSON.stringify(v)), JSON.stringify(v).slice(0, 400)); must(!/Window Manager/i.test(v.app.name), `the wrong program: ${JSON.stringify(v.app)}`);
+      await time('point', 4500, () => helper.hit({ x: Math.round(w.x + 40), y: Math.round(w.y + 110) })); await helper.watchStart({}); save('hanging', await helper.frame({ quality: 0.7 }));
+      const n = await time('another program', 9000, () => helper.open('Notepad')); must(n.front && /notepad/i.test(n.app.name), JSON.stringify(n));
+      await helper.key({ combo: 'ctrl+shift+escape' }); await until(async () => /task manager/i.test(JSON.stringify((await helper.front()).front)), 8000, 'the Task Manager did not come'); save('hanging-tasks', await helper.frame({ quality: 0.7 }));
+      return took.map((x) => `${x} ms`).join(', ');
+    } finally { try { p.kill(); } catch (_) {} await ps('Stop-Process -Name Taskmgr -Force -ErrorAction SilentlyContinue'); helper.stop(); } });
   await tools.close();
   native.stop();
   const bad = results.filter((r) => !r[0]); console.log(`\n${results.length - bad.length} of ${results.length} checks passed${bad.length ? `; failed: ${bad.map((r) => r[1]).join('; ')}` : ''}`);

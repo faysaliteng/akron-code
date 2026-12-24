@@ -36,6 +36,7 @@ export function SwoopDivePanel({ settings = null, setNotice = null }) {
   const [status, setStatus] = useState(null);
   const [events, setEvents] = useState([]);
   const [grants, setGrants] = useState([]);
+  const [marks, setMarks] = useState([]); // what is dealt with already in jobs over many things
   const [audit, setAudit] = useState([]);
   const [showAudit, setShowAudit] = useState(false);
   const [ptt, setPtt] = useState(false);
@@ -53,6 +54,7 @@ export function SwoopDivePanel({ settings = null, setNotice = null }) {
     const s = await call('status');
     // The push-to-talk box mirrors the main process: it stays registered across panel mounts.
     if (s && s.ok) { setStatus(s); setGrants(s.grants || []); setPtt(!!(s.voice && s.voice.ptt)); }
+    const m = await call('marks'); if (m && m.ok) setMarks(m.list || []);
   }, []);
   const loadAudit = useCallback(async () => { const r = await call('audit', { limit: 25 }); if (r && r.ok) setAudit((r.entries || []).slice().reverse()); }, []);
 
@@ -112,7 +114,7 @@ export function SwoopDivePanel({ settings = null, setNotice = null }) {
     return window.autobot.onEvent((evt) => {
       if (!evt) return;
       if (evt.type === 'swoopdive') {
-        if (!['frame', 'model_text', 'warm_closed'].includes(evt.kind)) setEvents((list) => [...list.slice(-79), { at: Date.now(), ...evt }]); // these have no line of their own
+        if (!['frame', 'model_text', 'warm_closed'].includes(evt.kind) && !(evt.kind === 'paused' && evt.still)) setEvents((list) => [...list.slice(-79), { at: Date.now(), ...evt }]); // these have no line of their own
         if (evt.kind === 'ended' || evt.kind === 'action' || evt.kind === 'started' || evt.kind === 'paused' || evt.kind === 'resumed') refresh();
         if (evt.kind === 'ended' && showAudit) loadAudit();
         if (evt.kind === 'ended') { setListenOn(false); setSpeaking(false); }
@@ -156,6 +158,7 @@ export function SwoopDivePanel({ settings = null, setNotice = null }) {
   };
   const holdStart = () => { if (voice.state === 'idle') { call('voice', { action: 'listening', on: true }); voice.start(); } };
   const holdEnd = () => { if (voice.state === 'recording') voice.stop(); };
+  const forgetMarks = async () => { const r = await call('marks', { action: 'clear' }); if (r && r.ok) setMarks(r.list || []); };
   const revoke = async (g) => { const r = await call('grants', { action: 'revoke', app: g.bundleId || g.name || g.key }); if (r && r.ok) setGrants(r.grants || []); };
 
   const helperOk = status && status.helper ? status.helper.available !== false : null;
@@ -165,7 +168,7 @@ export function SwoopDivePanel({ settings = null, setNotice = null }) {
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
         <strong>SwoopDive</strong>
         <span className="muted" data-testid="swoopdive-state">
-          {!status ? 'Checking…' : !status.supported ? 'Works on macOS and Windows' : running ? (paused ? 'Paused: your turn' : 'Working') : canLive ? 'Ready' : 'Needs a live-video model'}
+          {!status ? 'Checking…' : !status.supported ? 'Works on macOS and Windows' : running ? (paused ? 'Paused: let go of the mouse and it goes on' : 'Working') : canLive ? 'Ready' : 'Needs a live-video model'}
           {status && status.loop && status.loop.runId ? ` · ${status.loop.frames || 0} frames · ${status.loop.actions || 0} actions` : ''}
         </span>
         {running && status && status.live && status.live.streaming && <span data-testid="swoopdive-streaming" title="Your screen is being streamed to the realtime model for this task only" style={{ color: 'var(--danger, #e5484d)', fontWeight: 600 }}>● streaming screen</span>}
@@ -263,6 +266,13 @@ export function SwoopDivePanel({ settings = null, setNotice = null }) {
       {events.length > 0 && events[events.length - 1].pane && (
         <button type="button" className="btn-mini" style={{ marginTop: 6 }} data-testid="swoopdive-privacy" onClick={() => call('privacy', { pane: events[events.length - 1].pane })}>Open System Settings</button>
       )}
+      {marks.length > 0 && <details style={{ marginTop: 8 }} data-testid="swoopdive-marks">
+        <summary><span className="muted">Already dealt with, so the next job skips it</span> <span className="muted" data-no-i18n>({marks.length})</span></summary>
+        <div data-no-i18n style={{ maxHeight: 160, overflow: 'auto', fontSize: 12 }}>
+          {marks.map((m) => <div key={m.item}>{m.state === 'done' ? '✓' : m.state === 'later' ? '…' : '–'} {m.item}{m.why ? <span className="muted"> · {m.why}</span> : null}</div>)}
+        </div>
+        <button type="button" className="btn-mini" style={{ marginTop: 4 }} onClick={forgetMarks}>Clear this list</button>
+      </details>}
       {grants.length > 0 && <div style={{ marginTop: 8, display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'baseline' }}>
         <span className="muted">App grants this session:</span>
         {grants.map((g) => (

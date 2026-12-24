@@ -2,6 +2,19 @@
 
 All notable changes to **Akron Code** are documented here.
 
+## [1.8.64] - 2026-12-24
+
+**SwoopDive goes on until the job is done, and skips what is done already.** It brings SwoopDive 0.10.0.
+
+- **It knows what is done.** In a job over many things, such as places to post to, mails or files, SwoopDive marks each one as soon as it is through: done, skipped or for later, with the reason. Every chat shares that list, so the next job skips those and takes the next one at once. You find it in Settings → Permissions & Privacy → SwoopDive, and can clear it there. It stays on your computer, encrypted where the system offers it, for 90 days.
+- **One closed door does not end the job.** What costs money you did not offer, takes no entries from AI agents, or needs something only you have is skipped, and SwoopDive says so at the end. When you ask for a number, it goes on until that many are done or there really are no more.
+- **Your hand on the mouse is no stop.** SwoopDive waits until you let go, however long that takes, and goes on by itself. That time does not count for the job. Only Escape twice or the Stop button ends it.
+- **Quicker in real apps.** Waits end as soon as a window can be used, the pointer goes the whole way to each place, and things can be dragged by name, also in Finder and File Explorer.
+- **Long lists.** An entry that lies past the edge of the screen is brought into view before it is chosen.
+- **67 faults repaired** in the engine, each with a test. The menus of Windows 11's File Explorer and the controls of Store apps are read now, and a job that ran out of time is no longer reported as done.
+- **The permissions of macOS.** The card names the right list, and its button makes macOS put Akron Code into it.
+- The button at the message box keeps its name in a narrower chat.
+
 ## [1.8.63] - 2026-12-24
 
 **The SwoopDive button is easy to find now, and SwoopDive works better with the AIs of other companies.** It brings SwoopDive 0.9.2.

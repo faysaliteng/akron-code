@@ -56,6 +56,20 @@ test('a turn with the button on: the chat\'s model writes lines, the hands follo
   } finally { await h.done(); }
 });
 
+test('jobs over many things: what one chat has done, the next chat skips; the list can be seen and cleared, and a sub-step that marks touches nothing', async () => {
+  const w = shop(); const ai = world.claude(['click Next\nmark done Uneed\nmark skip SaaSHub | takes no entries from AI agents\n', 'done Step 1 of 2 | One is done, one was skipped.\n', 'done | Nothing is left.\n']); const h = app(w, ai);
+  try {
+    const r = await turn({ provider: CLAUDE, messages: user('publish the shop in the directories') }); assert.equal(r.text, 'One is done, one was skipped.');
+    assert.match(JSON.stringify(r.seen), /mark skipped/, 'the chat shows it');
+    await turn({ convId: 'q2', provider: CLAUDE, messages: user('go on with the directories for the shop') });
+    const last = ai.asked[ai.asked.length - 1]; assert.match(last, /Done already: \\?"Uneed/); assert.match(last, /Could not be done: \\?"SaaSHub/); assert.match(last, /takes no entries from AI agents/);
+    const did = w.did.length; const m = await tool.executeStep('mcp__computer__swoopdive_mark', { item: 'Fazier', state: 'later', why: 'waits for a mail' }, {}); assert.match(JSON.stringify(m), /Fazier is for later/); assert.equal(w.did.length, did);
+    assert.deepEqual((await h.op('marks')).list.map((x) => [x.item, x.state]).sort(), [['Fazier', 'later'], ['SaaSHub', 'skipped'], ['Uneed', 'done']]);
+    assert.deepEqual((await h.op('marks', { action: 'clear' })).list, []); assert.deepEqual((await h.op('marks')).list, []);
+    assert.match(chat.systemPrompt(), /call swoopdive_mark with it/); assert.match(chat.systemPrompt(), /go on with the first thing that is left/);
+  } finally { await h.done(); }
+});
+
 test('what it cost is told in the words of the meter', () => {
   const u = drive.usageOf({ in: 1000, cached: 900, written: 50, out: 40, asks: 3 }, 'claude-opus-5-6', 'claude');
   assert.deepEqual([u.prompt_tokens, u.completion_tokens, u.total_tokens, u.calls], [1000, 40, 1040, 3]);

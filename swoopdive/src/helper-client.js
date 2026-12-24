@@ -26,16 +26,17 @@ class HelperUnavailable extends Error {
   constructor(msg, { sent = false } = {}) { super(msg); this.name = 'HelperUnavailable'; this.transport = true; this.sent = sent; }
 }
 
-/** Where the helper binary lives: env override, the packaged app, a host-named folder, then the repo build. */
-function locateHelper({ env = process.env, resourcesPath = process.resourcesPath, exists = fs.existsSync, helperDir = '' } = {}) {
+/** Where the helper binary lives: env override, the packaged app, a host-named folder, then the repo build. Installed by npm, only the one that came in the package. */
+function locateHelper({ env = process.env, resourcesPath = process.resourcesPath, exists = fs.existsSync, helperDir = '', here = path.join(__dirname, '..') } = {}) {
   const override = String(env.AKRON_COMPUTER_HELPER || '').trim();
   if (/^(0|off|false|none|jxa)$/i.test(override)) return null;
   const candidates = [];
   if (override) candidates.push(override);
   if (resourcesPath) candidates.push(path.join(resourcesPath, 'computer-helper', BIN_NAME));
   if (helperDir) candidates.push(path.join(helperDir, BIN_NAME));
-  candidates.push(path.join(__dirname, '..', '..', 'build', 'computer-helper', BIN_NAME));
-  candidates.push(path.join(__dirname, '..', 'build', 'computer-helper', BIN_NAME)); // the package built on its own
+  // SwoopDive as a folder of Akron Code. In node_modules the same path would be another package, the one called "build".
+  if (path.basename(path.join(here, '..')) !== 'node_modules') candidates.push(path.join(here, '..', 'build', 'computer-helper', BIN_NAME));
+  candidates.push(path.join(here, 'build', 'computer-helper', BIN_NAME)); // the package's own: shipped with it, or built in a clone
   return candidates.find((p) => { try { return exists(p); } catch (_) { return false; } }) || null;
 }
 
@@ -46,8 +47,8 @@ function timeoutFor(cmd, args = {}) {
   if (cmd === 'ax_find' || cmd === 'ax_press') return 5000 + Math.min(15000, Number(args.budgetMs) || 4000);
   if (cmd === 'ax_tree') return 5000 + Math.min(15000, Number(args.budgetMs) || 2500); // SwoopDive: a whole-tree read
   if (cmd === 'ax_node' || cmd === 'hit') return 6000;
-  if (cmd === 'drag') return 10000;
-  if (cmd === 'click' || cmd === 'move') return 6000;
+  if (cmd === 'drag') return 10000 + Math.min(10000, Number(args.restMs) || 0);
+  if (cmd === 'click' || cmd === 'move') return 6000 + Math.min(10000, Number(args.pressMs) || 0);
   if (cmd === 'activate') return 5000 + Math.min(8000, Number(args.waitMs) || 0) * 1.5;
   if (cmd === 'open') return 40000; // starts an app and waits for its window
   if (cmd === 'watch_start') return 14000; // the helper itself gives up after 5 s (window list) + 8 s (first frame)
@@ -192,6 +193,11 @@ function createHelperClient(o = {}) {
     try { start(); } catch (_) {} // ready before it is asked for
   }
 
+  /** Is a click, a drag, a key or a turn of the mouse going on just now? Until it is over nothing else is answered. */
+  const holds = () => !!inflight && /^(?:click|drag|key|turn)$/.test(inflight.cmd);
+  /** Ends a long press, a rest, a held key, a long line or turn that is going on: the helper lets go as soon as anything comes in. An empty line is no request. */
+  function letGo() { if (child && holds()) { try { child.stdin.write('\n'); return true; } catch (_) {} } return false; }
+
   /** Raw call: resolves the helper's JSON answer (ok true or false); rejects HelperUnavailable. */
   function request(cmd, args = {}, { timeoutMs, renew: fresh } = {}) {
     if (!available()) return Promise.reject(new HelperUnavailable(disabled ? `helper disabled after repeated failures (${lastError})` : 'helper not available'));
@@ -243,7 +249,7 @@ function createHelperClient(o = {}) {
 
   function stop() { teardown('stopped'); }
 
-  return { available, request, call, tryCall, ping, status, stop, _reset: () => { disabled = false; failures = []; lastError = ''; } };
+  return { available, request, call, tryCall, ping, status, stop, letGo, holds, _reset: () => { disabled = false; failures = []; lastError = ''; } };
 }
 
 let shared = null;

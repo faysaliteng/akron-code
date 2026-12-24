@@ -188,6 +188,7 @@ const applies = (opts) => !!opts && !(Number(opts.depth) > 0) && !opts._chunked 
  * the best signed-in one that can. The button shows it while it runs. `{ ok, text }`, or `{ noModel }`.
  */
 let jobNo = 0;
+let MINUTE = 60000;
 const stops = new Set(); // how the running jobs are stopped, also before their first step
 /** The button that says Working was pressed. → whether a job was running. */
 function stopJobs() { const any = stops.size > 0; for (const s of stops) s(); return any; }
@@ -209,22 +210,25 @@ async function runJob({ task, app = '', words: said = '', convId = '', cwd, sign
   let byUser = false; const halt = () => { byUser = true; stop(); }; const ended = () => byUser || !!(signal && signal.aborted);
   if (signal) { if (signal.aborted) return no('Stopped.'); signal.addEventListener('abort', stop, { once: true }); }
   const minutes = Number(maxMinutes); // 9 at most: a command-line agent waits 10 for one tool
-  let late = false;
-  const timer = setTimeout(() => { late = true; stop(); }, (Number.isFinite(minutes) && minutes > 0 ? Math.min(9, Math.max(1, minutes)) : 9) * 60000);
-  if (timer.unref) timer.unref();
+  let late = false; let timer = null; const started = Date.now(); const handBefore = steps.handTime(); const theirs = () => Math.max(0, steps.handTime() - handBefore);
+  // The time the user has the mouse for is not the job's: SwoopDive waits for them. One call never lasts longer than a command-line agent waits for its answer.
+  const limit = (Number.isFinite(minutes) && minutes > 0 ? Math.min(9, Math.max(1, minutes)) : 9) * MINUTE;
+  const watch = () => { const ms = Math.min(limit + theirs(), 9 * MINUTE) - (Date.now() - started); if (ms > 0) { timer = setTimeout(watch, ms); if (timer.unref) timer.unref(); } else { late = true; stop(); } };
+  watch();
+  const tooLate = () => (theirs() > 5000 || !(minutes > 0) ? `This call has reached its time, and the job is not finished${theirs() > 5000 ? `; the user had the mouse or keyboard for ${Math.round(theirs() / 1000)} s of it` : ''}. Nobody stopped it and nothing is wrong: call swoopdive again now with what is still left to do.` : 'SwoopDive was stopped: the job took longer than its time.');
   jobs.add(id); words.set(id, String(said || '')); stops.add(halt);
   let failure = ''; let spentUsage = null;
   const emit = (e) => { if (e && e.type === 'usage' && e.usage) spentUsage = e.usage; if (e && e.type === 'error') failure = String(e.message || e.error || e.text || '').slice(0, 400); };
   const unbind = require('./tool-bridge').bindApprover(id, async () => false, cwd || '', { convId: id, emit, signal: ac.signal, permissionMode: 'auto' });
   steps.announce({ kind: 'agent', convId: String(convId || ''), on: true });
-  const started = Date.now(); const spent = () => Math.round((Date.now() - started) / 1000);
+  const spent = () => Math.round((Date.now() - started) / 1000);
   try {
     const messages = [{ role: 'user', content: app ? `${task}\n\nStart in ${app}.` : task }];
     const q = await quickly(id, rows, { messages, cwd, emit, signal: ac.signal });
     if (q) {
       const used = quick.usageOf(q.out.used, q.row.model, q.from);
       if (ended()) return no('The user stopped SwoopDive: do not start it again unless they ask.', { used });
-      if (late) return no('SwoopDive was stopped: the job took longer than its time.', { used });
+      if (late) return no(tooLate(), { used });
       if (q.out.status === 'done') return { ok: true, text: `SwoopDive's own report after ${spent()} s (${q.row.model}): ${q.out.message}`, used };
       return no(q.out.status === 'stopped' ? 'The user stopped SwoopDive: do not start it again unless they ask.' : `SwoopDive did not finish the job: ${q.out.message}`, { used });
     }
@@ -239,14 +243,14 @@ async function runJob({ task, app = '', words: said = '', convId = '', cwd, sign
     });
     const more = spentUsage ? { used: { model: rows[0].model, ...spentUsage } } : {};
     if (ended()) return no('The user stopped SwoopDive: do not start it again unless they ask.', more);
-    if (late) return no('SwoopDive was stopped: the job took longer than its time.', more);
+    if (late) return no(tooLate(), more);
     const last = [...(Array.isArray(out) ? out : [])].reverse().find((m) => m && m.role === 'assistant' && lastText(m));
     const text = last ? lastText(last) : '';
     if (!text) return no(`SwoopDive did not finish the job${failure ? `: ${failure}` : '.'}`, more);
     return { ok: true, text: `SwoopDive's own report after ${spent()} s (${rows[0].model}): ${text}`, ...more };
   } catch (e) {
     if (ended()) return no('The user stopped SwoopDive: do not start it again unless they ask.');
-    return no(late ? 'SwoopDive was stopped: the job took longer than its time.' : `SwoopDive could not finish: ${String((e && e.message) || e).slice(0, 400)}`);
+    return no(late ? tooLate() : `SwoopDive could not finish: ${String((e && e.message) || e).slice(0, 400)}`);
   } finally {
     clearTimeout(timer); stops.delete(halt);
     if (signal) signal.removeEventListener('abort', stop);
@@ -264,9 +268,11 @@ function systemPrompt(now = new Date()) {
     require('../swoopdive/src/mcp').INSTRUCTIONS,
     'The tools\' names may carry a prefix (…swoopdive_start). One job runs at a time; when a request has several parts, do them in one job if they belong together, and look at the last picture before you say that a part is done.',
     'There are no file, shell, web or code tools in this chat. If something cannot be done on the screen, say so, and that turning SwoopDive off at the message box gives the normal tools back. A greeting or a question that needs no screen is simply answered.',
-    'When the job has ended, answer in the user\'s language with one or two sentences: what is done and what the screen shows. If it stopped or failed, say that plainly and why. If the user stopped it, do not start again.',
+    'When the job has ended, answer in the user\'s language with one or two sentences: what is done and what the screen shows. If it stopped or failed, say that plainly and why. If the user stopped it (Esc twice or the Stop button), do not start again.',
+    'The user reaching for the mouse or keyboard is no stop. SwoopDive waits until they let go, however long that takes, and goes on by itself; so do you: never end the job, give up or ask whether to go on because of it. If it takes long, ask them in a few words to let go of the mouse, and wait on with swoopdive_step and "look".',
+    'This chat may have done part of the job before. What the messages above, the list from earlier jobs or the screen show as done is done: do not open it again, go on with the first thing that is left, and tell the user at the end what you skipped and why.',
     `Today is ${now.toDateString()}.`,
   ].join('\n\n');
 }
 
-module.exports = { set, isOn, allows, applies, runTurn, runJob, stopJobs, lastUser, turn, canDrive, rank, pickRows, systemPrompt, userWords: (id = '') => words.get(String(id)) || '' };
+module.exports = { set, isOn, allows, applies, runTurn, runJob, stopJobs, lastUser, turn, canDrive, rank, pickRows, systemPrompt, userWords: (id = '') => words.get(String(id)) || '', _minute: (ms) => { MINUTE = ms; } };
