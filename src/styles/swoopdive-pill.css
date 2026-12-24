@@ -1,6 +1,9 @@
 /* The SwoopDive button beside Swarm, and its card for macOS's two switches. */
 .swoopdive-pill-wrap { position: relative; display: inline-flex; align-items: center; gap: 4px; flex: none; }
-/* Its sign in its own color and its name, as Thinking and Swarm have theirs: a gray sign alone was not found. In a narrow window the names go. */
+/* Its sign in its own color and its name, as Thinking and Swarm have theirs: a gray sign alone was not found. In a narrow window
+   the names of Thinking and Swarm go first; this one stays as long as the row has room for it (app-2-chat.css hides them all
+   from 640px down). Not beside "Allow in macOS": that button needs the room itself. */
+@container (min-width: 550px) { .composer-topbar .swoopdive-pill:not(.blocked) .swarm-label { display: inline; } }
 .swarm-pill.swoopdive-pill { padding: 0 8px; min-width: 28px; justify-content: center; color: var(--text-200); }
 .swoopdive-pill svg { color: #14b8a6; }
 .swoopdive-pill.active { color: #0f9f90; background: color-mix(in srgb, #1accb8 16%, transparent); }
