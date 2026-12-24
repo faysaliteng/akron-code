@@ -36,14 +36,14 @@ function createCallReader() {
   return r;
 }
 
-/** The list the tools work through while it is still growing. */
-function createLiveList(head = {}) {
+/** The list the tools work through while it is still growing. `ahead(steps)` hears what is written already and not begun yet. */
+function createLiveList(head = {}, ahead = null) {
   const items = []; let ended = false; let waiting = []; const tell = () => { const w = waiting; waiting = []; for (const f of w) f(); };
   const until = async (f) => { while (!f()) await new Promise((res) => waiting.push(res)); };
   const list = {
     live: true, args: head, broken: false, begun: 0,
-    start(i) { list.begun = Math.max(list.begun, i + 1); },
-    push(s) { items.push(s); tell(); },
+    start(i) { list.begun = Math.max(list.begun, i + 1); if (ahead) ahead(items.slice(list.begun)); },
+    push(s) { items.push(s); tell(); if (ahead) ahead(items.slice(list.begun)); },
     /** The answer is there as a whole: `args` are the other arguments as they turned out. */
     end(args) { if (args) list.args = args; ended = true; tell(); },
     /** The answer broke off or cannot be read: nothing more is done. */

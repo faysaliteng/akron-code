@@ -76,7 +76,7 @@ function createSwoopDiveTools({ createAgent, confirm = askWithDialog, badge = cr
   const caller = createCallerSession();
   let prior = null; // the job before: what it was and how it ended
   let agent = null; let job = null; let idle = null; const elsewhere = new Set(); const lights = { page: '', list: [] }; const stream = createScreenStream(); let read = '';
-  const sign = createSign(badge, onEvent); if (makeWay) sign.hud.makeWay = makeWay; // the host hears of every step, and moves a floating window of its own aside
+  const sign = createSign(badge, onEvent); if (makeWay) sign.hud.makeWay = makeWay; // the host hears of every step, and lets a floating window of its own be seen through where SwoopDive works underneath
   const theAgent = () => agent || (agent = createAgent({
     realtime: caller.realtime, confirm, grants: createGrants({ file: require('os').devNull }), judge: createJudge({ gate: strictGate() }),
     journal: { file: '', append() {}, tail: () => [], expire() {} }, // nothing on disk
@@ -369,7 +369,8 @@ function createSwoopDiveTools({ createAgent, confirm = askWithDialog, badge = cr
    * turned out, or `drop` when the answer broke off. `end` and `drop` give the result, like `call`.
    */
   function begin(name, head = {}) {
-    const list = createLiveList(head); const t0 = Date.now(); const done = call(name, { ...head, steps: list }); done.catch(() => {});
+    // Who watches the job sees the next moves too; described, never with the text that is typed.
+    const list = createLiveList(head, (l) => { try { onEvent({ kind: 'next', commands: l.slice(0, 5).map(require('./claude-driver').describe) }); } catch (_) {} }); const t0 = Date.now(); const done = call(name, { ...head, steps: list }); done.catch(() => {});
     return { push: list.push, begun: () => list.begun, t0, end: (args) => { list.end(args); return done; }, drop: () => { list.drop(); return done; } };
   }
   /** Started when the client connects, so that the first job does not wait for it. Nothing is looked at; one that gets no job in ten minutes ends again and comes back with the first. */
@@ -389,7 +390,7 @@ function createSwoopDiveTools({ createAgent, confirm = askWithDialog, badge = cr
   };
   /** The next screen is told as a whole. */
   const anew = () => stream.reset();
-  return { marks, marked: (task) => marks.told(task), mark: (m, task) => marks.add({ ...m, job: task || (prior && prior.task) || '' }), humanChecks: humanChecks === true, call, begin, news, anew, shows, where, warm, stop: (why) => { if (agent && job) agent.stop(why); }, close: async () => { clearTimeout(idle); clearTimeout(ahead); badge.hide(); if (agent) await agent.close(); } };
+  return { marks, marked: (task) => marks.told(task), mark: (m, task) => marks.add({ ...m, job: task || (prior && prior.task) || '' }), humanChecks: humanChecks === true, call, begin, news, anew, shows, where, warm, hold: (on, why) => (agent && typeof agent.hold === 'function' ? agent.hold(on, why) : Promise.resolve(false)), stop: (why) => { if (agent && job) agent.stop(why); }, close: async () => { clearTimeout(idle); clearTimeout(ahead); badge.hide(); if (agent) await agent.close(); } };
 }
 
 /** Newline-delimited JSON-RPC. `input`/`output` are streams; resolves when the client goes away. */

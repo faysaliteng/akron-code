@@ -67,4 +67,17 @@ function stepsFor(m, at, { platform = process.platform, apps = null } = {}) {
   if (m.type) return at.typing ? [{ action: 'type', text: m.type }] : null;
   return null;
 }
-module.exports = { meant, stepsFor, installed };
+
+const WITH = "(?:in|with|using|use|open|start|launch|via|into|to|through|im|mit|[oö]ffne|nutze|dans|avec|ouvre|en|con|abre|usa|usando|no|com)";
+const NAMED = [[/^(?:apple )?safari$/i, ['Safari']], [/^(?:google )?chrome$/i, ['Google Chrome', 'Chrome']], [/^chromium$/i, ['Chromium']], [/^(?:mozilla )?firefox$/i, ['Firefox', 'Mozilla Firefox']], [/^(?:microsoft )?edge$/i, ['Microsoft Edge']], [/^brave/i, ['Brave Browser', 'Brave']], [/^vivaldi$/i, ['Vivaldi']], [/^opera$/i, ['Opera', 'Opera Browser']], [/^arc$/i, ['Arc']], [/^zen/i, ['Zen', 'Zen Browser']], [/^orion$/i, ['Orion']]];
+/** The browser a task asks for ("… in Safari"), by the name it is opened by, when it names one alone and that is on this computer; '' else. "Open browser" then means that one, not the user's usual one. */
+function browserIn(task, apps = null) {
+  const text = String(task || '').normalize('NFC'); const found = new Set(); const all = apps || installed();
+  const re = new RegExp(`(?<![\\p{L}\\p{N}])${WITH}\\s+(?:the\\s+|den\\s+|le\\s+|el\\s+)?((?:Apple |Google |Mozilla |Microsoft )?(?:Safari|Chrome|Chromium|Firefox|Edge|Brave|Vivaldi|Opera|Arc|Zen|Orion)|safari|(?:google )?chrome|chromium|firefox|microsoft edge|vivaldi)(?![\\p{L}\\p{N}])`, 'gu');
+  for (const m of text.matchAll(re)) {
+    if (/(?<!\p{L})(?:not|never|without|instead of|nicht|statt|pas|sans|sin|n[aã]o)(?!\p{L})|n['’]t\s/iu.test(text.slice(0, m.index).split(/[.,;:!?\n]/).pop())) continue; // "do not open it in Safari"
+    const k = NAMED.find(([r]) => r.test(m[1])); const n = k && k[1].find((x) => all.has(x.toLowerCase())); found.add(n || `?${m[1].toLowerCase()}`);
+  }
+  const [one] = found; return found.size === 1 && !one.startsWith('?') ? all.get(one.toLowerCase()) : '';
+}
+module.exports = { meant, stepsFor, installed, browserIn };

@@ -176,6 +176,14 @@ test('live: "browser" opens the person\'s default browser, an app\'s own name st
   const old = []; const without = computer({ controls: [], deps: { openApp: async (n) => { old.push(n); } } }); await without.begin('x'); await without.do('open', { app: 'browser' }); await without.end(); assert.deepStrictEqual(old, ['browser'], 'a helper that cannot say leaves the name');
 });
 
+test('live: a job that names its browser gets that one, also when the AI only says "open browser"', async () => {
+  const { browserIn } = require('../src/simple'); const apps = new Map([['safari', 'Safari'], ['google chrome', 'Google Chrome'], ['brave browser', 'Brave Browser'], ['microsoft edge', 'Microsoft Edge']]);
+  const asks = { 'Open http://127.0.0.1/a in Safari. Book it.': 'Safari', 'look it up in google chrome': 'Google Chrome', 'use Edge to read it': 'Microsoft Edge', 'öffne es in Safari': 'Safari', 'with Safari, and later in Safari again': 'Safari', 'Do not use Chrome. Open it in Safari': 'Safari', 'search for safari tours in Kenya': '', 'compare it in Safari and in Chrome': '', "don't open it in Safari": '', 'Do not open it in Safari, take the browser': '', 'in Firefox, which is not here': '', 'stand on the edge in brave new world': '', '': '' };
+  for (const [t, n] of Object.entries(asks)) assert.strictEqual(browserIn(t, apps), n, t);
+  for (const [task, want] of [['open the calendar in Safari', 'Safari'], ['open the calendar', 'Firefox']]) { const opened = []; const pc = computer({ controls: [button('New', 100, 100)], native: { browser: async () => ({ ok: true, name: 'Firefox' }) }, deps: { apps: () => apps, openApp: async (n) => { opened.push(n); } } }); await pc.begin(task); await pc.do('open', { app: 'browser' }); await pc.end(); assert.deepStrictEqual(opened, [want]); }
+  for (const [front, want] of [['Safari', 'Safari'], ['Notes', 'Firefox']]) { const opened = []; const pc = computer({ controls: [button('New', 100, 100)], front: { name: front, bundleId: 'x.y', pid: 77 }, native: { browser: async () => ({ ok: true, name: 'Firefox' }) }, deps: { apps: () => apps, openApp: async (n) => { opened.push(n); } } }); await pc.begin('book the dentist'); await pc.do('open', { app: 'browser' }); await pc.end(); assert.deepStrictEqual(opened, [want], `${front} is in front`); }
+});
+
 test('live: showing how: SwoopDive points and waits for the user\'s hand, and touches nothing itself', async () => {
   let tell = null; const marks = []; const said = [];
   const monitor = { start() {}, stop() {}, on: (f) => { tell = f; return () => {}; } };

@@ -37,6 +37,7 @@
     "bench": "node bench/run.js",
     "build:helper": "bash scripts/build-helper.sh",
     "app": "npm install --prefix app --no-audit --no-fund && npm start --prefix app",
+    "site": "node scripts/site.js",
     "prepack": "node scripts/prepack.js"
   },
   "dependencies": {

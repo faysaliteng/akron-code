@@ -223,11 +223,11 @@ function createAgent(o = {}) {
     try { if (watcher) await watcher.stop(); } catch (_) {}
     try { if (native && typeof native.stop === 'function') native.stop(); } catch (_) {}
   }
-  const L = () => live || { stop: () => false, resume: () => false, steer: () => ({ ok: false, reason: 'no live loop' }), interrupt: () => false, status: () => ({ running: false, live: true }), sendAudio: () => false };
+  const L = () => live || { stop: () => false, resume: () => false, steer: () => ({ ok: false, reason: 'no live loop' }), interrupt: () => false, hold: async () => false, status: () => ({ running: false, live: true }), sendAudio: () => false };
 
   return {
     run, warm, close,
-    stop, resume: () => L().resume(), steer: (t) => L().steer(t), interrupt: (w) => L().interrupt(w),
+    stop, resume: () => L().resume(), steer: (t) => L().steer(t), interrupt: (w) => L().interrupt(w), hold: (on, why) => (typeof L().hold === 'function' ? L().hold(on, why) : Promise.resolve(false)),
     status: () => ({ ...L().status(), live: active, liveAvailable: liveAvailable(), warmed: !!warmed, warmSession: !!(liveSession && liveSession.isOpen && liveSession.isOpen()), platform }),
     liveInfo, liveAvailable,
     /** Microphone audio for the live session (PCM16 base64) — forwarded while a run is on. */

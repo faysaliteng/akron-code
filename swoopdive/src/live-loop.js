@@ -42,7 +42,7 @@
  * Everything with a side effect is injected (tests run with a fake session, a fake native layer and fakes
  * for the watcher and the monitor); nothing is stored except the journal.
  */
-const { profile: speedProfile } = require('./speed');
+const { browserIn } = require('./simple'); const { profile: speedProfile } = require('./speed');
 const { chunksOf } = require('./loop');
 const { signsIn, padOf, isCalculator } = require('./keypad');
 const { floorCategory, mentions, neverWords, words, nearCheck } = require('./gate'); const { LEFT, checksFor } = require('./human-check'); const { colorOf } = require('./colors'); const { createSteer } = require('./steer'); const rows = require('./rows');
@@ -155,7 +155,7 @@ function streamError(raw) {
 function createLiveLoop(deps = {}) {
   const {
     native, watcher, gate, grants, confirm, requestGrant, engine = null, judge = null, monitor = null, hud = {}, audit = () => {}, journal = null,
-    emit = () => {}, speak = null, now = Date.now, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), openApp = null, openTerminal = null,
+    emit = () => {}, speak = null, now = Date.now, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), openApp = null, openTerminal = null, apps = null,
     fps = 2, scale = 0.5, captureSide = 2048, shortSide = 768, grid = 100, resumeAfterMs = 1500, excludeBundle = '', ownPid = 0, keyDelayMs = 20, swift = true, longTextDelayMs = 5, switchSettleMs = 300, listMs = 250, saveMs = 600, askMs = 15000, tabMs = 900, followMs = 400, idleNudgeMs = 4000, maxNudges = 6, graceMs = 1500, cardMs = 120000, tellMs = 15000, approvals = 'task', humanChecks = false, pauseMs = 3000, handoverMs = 0, trustGiven = false, vault = null, ownPointer = true, ownName = 'SwoopDive', platform = process.platform, fileState = fileThere, mail = null,
   } = deps;
   for (const k of ['native', 'watcher', 'gate', 'grants', 'confirm']) if (!deps[k]) throw new Error(`createLiveLoop needs ${k}`);
@@ -163,7 +163,7 @@ function createLiveLoop(deps = {}) {
   const label = (t) => { if (current && current.paused && !/^(your turn|waiting for your)/i.test(t)) { unsaid = t; return; } unsaid = null; try { hud.label && hud.label(t); } catch (_) {} };
   let menuUp = false; const menuOn = (items) => { if (!items.length && !menuUp) return; menuUp = items.length > 0; try { hud.menu && hud.menu(items); } catch (_) {} };
   const pulse = () => { try { hud.pulse && hud.pulse(); } catch (_) {} };
-  /** A window of the host that floats over the screen goes out of the way of these points. */
+  /** A window of the host that floats over the screen stays where it is; it hears of these points, so that it can be seen through there. */
   const makeWay = async (points) => { try { if (hud.makeWay) await hud.makeWay(points.filter(Boolean)); } catch (_) {} };
   let seenAt = null; let thereAt = 0; let ways = 0; // where SwoopDive's pointer is, or is going, and when it will be there
   /** The way of the pointer in ms: long enough to be followed with the eye, short enough not to be waited for. */
@@ -484,7 +484,11 @@ function createLiveLoop(deps = {}) {
     /** Bring an app to the front: Terminal gets a window of SwoopDive's own; the gate checks the name. */
     const bringFront = async (name) => {
       let n = String(name || '').trim();
-      if (gate.isBrowserWord && gate.isBrowserWord(n) && typeof native.browser === 'function') { try { n = String((await native.browser()).name || '').trim() || n; } catch (_) {} }
+      if (gate.isBrowserWord && gate.isBrowserWord(n)) { // the one the job names ("in Safari"), else the one that is in front already, else the user's usual one
+        let theirs = browserIn(r.task, apps && apps());
+        if (!theirs) { let at = r.appInfo; if (!(at && at.name) && typeof native.front === 'function') { try { const f = await native.front(); at = (f && (f.front || f)) || null; } catch (_) {} } if (at && at.name && gate.isBrowser(String(at.name))) theirs = String(at.name); }
+        if (theirs) n = theirs; else if (typeof native.browser === 'function') { try { n = String((await native.browser()).name || '').trim() || n; } catch (_) {} }
+      }
       if (!gate.isSafeAppTarget(n)) throw Object.assign(new Error('apps are opened by name only'), { code: 'bad_target' });
       const term = TERMINALS.test(n);
       const windowOf = async () => { try { const v = await engine.see({ app: n }); return (v.snapshot && v.snapshot.windowFrame) || null; } catch (_) { return null; } };
@@ -1433,6 +1437,7 @@ function createLiveLoop(deps = {}) {
       emit({ type: 'swoopdive', kind: 'nack', runId: r.runId, command: safe, frameId: fid, why: 'user input since' });
       reply([{ id: c.id, name: c.name, result: { ok: false, stale: true, hand: true, reason: 'the user acted after that frame; wait for the next one' } }]);
     };
+    r.yieldTo = (reason, kind) => { if (r.paused) return; r.paused = true; seenAt = null; emit({ type: 'swoopdive', kind: 'paused', runId: r.runId, reason, ...(r.writes ? { writing: true } : {}) }); log({ kind: 'pause', reason: kind }); for (const c of queue.splice(0, queue.length)) refuse(c); if (r.wakeUp) r.wakeUp(); };
     const reply = (results, respond = false) => { try { if (r.session.sendToolResults) r.session.sendToolResults(results, { respond }); else for (const x of results) r.session.sendToolResult(x, { respond }); } catch (_) {} };
     let said = ''; // the model's words, told once per answer
     const onEvent = (ev) => {
@@ -1478,7 +1483,7 @@ function createLiveLoop(deps = {}) {
           if (e.type === 'input' && !r.asking && !fromCard) {
             r.lastUserInputAt = e.at || now();
             // Yield: what is queued was planned on frames older than this input; drop it (the nack path answers each).
-            if (!r.paused) { r.paused = true; seenAt = null; emit({ type: 'swoopdive', kind: 'paused', runId: r.runId, reason: e.kind === 'key' ? 'you typed' : e.kind === 'scroll' ? 'you scrolled' : e.kind === 'click' ? 'you clicked' : 'you moved the mouse' }); log({ kind: 'pause', reason: e.kind }); for (const c of queue.splice(0, queue.length)) refuse(c); r.wakeUp(); }
+            r.yieldTo(e.kind === 'key' ? 'you typed' : e.kind === 'scroll' ? 'you scrolled' : e.kind === 'click' ? 'you clicked' : 'you moved the mouse', e.kind);
           }
         };
         unsub = monitor.on(hand);
@@ -1494,7 +1499,7 @@ function createLiveLoop(deps = {}) {
         if (r.paused) {
           const t0 = now();
           // However long it takes: a hand on the mouse never ends a job. Now and then they are told what it waits for.
-          for (let told = t0; stillGood() && now() - r.lastUserInputAt < resumeAfterMs;) { await sleep(100); if (now() - told >= tellMs) { told = now(); emit({ type: 'swoopdive', kind: 'paused', runId: r.runId, still: true, reason: 'you are using the mouse or keyboard' }); } }
+          for (let told = t0; stillGood() && (r.writes || now() - r.lastUserInputAt < resumeAfterMs);) { await sleep(r.writes ? 40 : 100); if (r.writes) told = now(); if (now() - told >= tellMs) { told = now(); emit({ type: 'swoopdive', kind: 'paused', runId: r.runId, still: true, reason: 'you are using the mouse or keyboard' }); } }
           if (!stillGood()) break;
           r.paused = false; r.timing.pausedMs += now() - t0;
           r.minFrame = r.seq + 1;
@@ -1600,7 +1605,13 @@ function createLiveLoop(deps = {}) {
   }
   /** Microphone audio (PCM16 base64) into the open session; false when no live run is on. */
   function sendAudio(pcm16) { if (!current || current.status !== 'running' || !current.session) return false; try { current.session.sendAudio(String(pcm16 || '')); return true; } catch (_) { return false; } }
-  return { run, stop, steer, status, sendAudio, resume: () => false, interrupt: () => { if (current && current.status === 'running') { current.lastUserInputAt = now(); current.paused = true; current.wakeUp && current.wakeUp(); return true; } return false; } };
+  /** The person writes to SwoopDive itself, in a window of the host: the hands rest until `hold(false)`, whatever app is in front. Resolves when nothing is under way any more. */
+  async function hold(on, why = 'you are writing') {
+    const r = current; if (!r || r.status !== 'running') return false; if (!on) { if (r.writes) { r.writes = false; r.lastUserInputAt = 0; } return true; }
+    r.writes = true; if (r.yieldTo) r.yieldTo(why, 'writing'); for (let i = 0; i < 50 && r.busy && r.status === 'running'; i++) await sleep(20); return true;
+  }
+
+  return { run, stop, steer, hold, status, sendAudio, resume: () => false, interrupt: () => { if (current && current.status === 'running') { current.lastUserInputAt = now(); current.paused = true; current.wakeUp && current.wakeUp(); return true; } return false; } };
 }
 
 /** One step written so that the same step again reads the same: without its frame and what else goes with it on the way, and with a click's place to within a few pixels. */

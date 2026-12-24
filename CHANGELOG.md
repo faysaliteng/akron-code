@@ -10,6 +10,7 @@ All notable changes to **Akron Code** are documented here.
 - **One closed door does not end the job.** What costs money you did not offer, takes no entries from AI agents, or needs something only you have is skipped, and SwoopDive says so at the end. When you ask for a number, it goes on until that many are done or there really are no more.
 - **Your hand on the mouse is no stop.** SwoopDive waits until you let go, however long that takes, and goes on by itself. That time does not count for the job. Only Escape twice or the Stop button ends it.
 - **Quicker in real apps.** Waits end as soon as a window can be used, the pointer goes the whole way to each place, and things can be dragged by name, also in Finder and File Explorer.
+- **It stays in the browser you are in.** When you name a browser, that one is used; without a name it is the one in front, and only then your usual one.
 - **Long lists.** An entry that lies past the edge of the screen is brought into view before it is chosen.
 - **67 faults repaired** in the engine, each with a test. The menus of Windows 11's File Explorer and the controls of Store apps are read now, and a job that ran out of time is no longer reported as done.
 - **The permissions of macOS.** The card names the right list, and its button makes macOS put Akron Code into it.
