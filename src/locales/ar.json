@@ -4903,4 +4903,6 @@
 "No match":"لا توجد نتيجة",
 "1 result in 1 file":"نتيجة واحدة في ملف واحد",
 "{n} results in 1 file":"{n} نتيجة في ملف واحد",
-"{n} results in {files} files":"{n} نتيجة في {files} ملفات"}
+"{n} results in {files} files":"{n} نتيجة في {files} ملفات",
+"Sign in again to keep your plan.":"سجّل الدخول مجددًا للاحتفاظ بخطتك.",
+"Akron Code is no longer signed in as {email} on this computer. Sign in again to keep your plan.":"لم يعد Akron Code مسجّل الدخول باسم {email} على هذا الكمبيوتر. سجّل الدخول مجددًا للاحتفاظ بخطتك."}

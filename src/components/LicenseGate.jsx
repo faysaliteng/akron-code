@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createLatestGate } from '../utils/r0-hunt59.js';
 import { Logo } from '../utils/appHelpers.jsx';
 import { LightSetupGate } from './LightSetup.jsx';
+import { tf } from '../i18n-dom.js';
 
 // Sign-in gate: Akron Code needs an Akron account (akroncode.dev). Akron Code is free, every
 // feature, for ever; Pro ($10/month or $96/year) only adds Akron's hosted decision maker. Only a
@@ -89,7 +90,9 @@ function SignInScreen({ st, onDone }) {
   const [code, setCode] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState(st.reason === 'needs-sign-in' ? (st.message || 'Sign in again to keep your plan.') : '');
+  const [msg, setMsg] = useState(st.reason !== 'needs-sign-in' ? '' : st.signInAgain && st.email
+    ? tf('Akron Code is no longer signed in as {email} on this computer. Sign in again to keep your plan.', { email: st.email })
+    : (st.message || 'Sign in again to keep your plan.'));
   const [deviceLimit, setDeviceLimit] = useState(false);
   const [linkLimit, setLinkLimit] = useState(false); // browser sign-in hit the device limit (hunt 45)
   const [needTotp, setNeedTotp] = useState(false); // account has 2FA: ask for the authenticator code

@@ -4903,4 +4903,6 @@
 "No match",
 "1 result in 1 file",
 "{n} results in 1 file",
-"{n} results in {files} files"]
+"{n} results in {files} files",
+"Sign in again to keep your plan.",
+"Akron Code is no longer signed in as {email} on this computer. Sign in again to keep your plan."]

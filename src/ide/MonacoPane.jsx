@@ -1000,8 +1000,8 @@ export function MonacoPane({
             </button>
           )}
           {activeTab && activeTab.dirty && (
-            <button type="button" className="ide-primary-btn" onClick={() => onSaveTab && onSaveTab(activeTab.path)}>
-              Save {sc.save}
+            <button type="button" className="ide-primary-btn" title={sc.save} onClick={() => onSaveTab && onSaveTab(activeTab.path)}>
+              Save <kbd className="ide-save-key">{sc.save}</kbd>
             </button>
           )}
         </div>

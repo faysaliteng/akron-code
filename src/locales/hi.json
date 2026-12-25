@@ -4903,4 +4903,6 @@
 "No match":"कोई मेल नहीं",
 "1 result in 1 file":"1 फ़ाइल में 1 परिणाम",
 "{n} results in 1 file":"1 फ़ाइल में {n} परिणाम",
-"{n} results in {files} files":"{files} फ़ाइलों में {n} परिणाम"}
+"{n} results in {files} files":"{files} फ़ाइलों में {n} परिणाम",
+"Sign in again to keep your plan.":"अपना प्लान बनाए रखने के लिए फिर से साइन इन करें।",
+"Akron Code is no longer signed in as {email} on this computer. Sign in again to keep your plan.":"इस कंप्यूटर पर Akron Code अब {email} के रूप में साइन इन नहीं है। अपना प्लान बनाए रखने के लिए फिर से साइन इन करें।"}
