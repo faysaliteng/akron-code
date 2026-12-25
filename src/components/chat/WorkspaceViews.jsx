@@ -5,7 +5,7 @@ import { Icon, ModelLogo } from '../Icon.jsx';
 import { providerName } from './TokenUsageChip.jsx';
 import ConnectorLogo from '../../ConnectorLogo.jsx';
 import { ctxToastState } from '../../ctx-toast.mjs';
-import { LiveChecklistCard, LiveToolActivityCard, FilesChangedBar, summarizeChangedFiles, countLines, toolDelta } from '../LiveProgress.jsx';
+import { LiveToolActivityCard, FilesChangedBar, summarizeChangedFiles, countLines, toolDelta } from '../LiveProgress.jsx';
 import { PromptSuggestions } from './PromptSuggestions.jsx';
 import { ArchivedHistory } from './ArchivedHistory.jsx';
 import { CodeReviewPane } from '../CodeReviewPane.jsx';
@@ -40,12 +40,16 @@ import {
 import { swarmHeadline, describeNow } from '../../utils/liveStatus.js';
 import { teamPaneShouldOpen } from '../../utils/teamPane.js';
 import { declinedResult } from '../../utils/agentTerminals.js';
+import { lineDiff } from '../../review-helpers.mjs';
 import { BLOCKED_RE, isBlockedRow, groupKind, describeGroup, backgroundTaskCount, tidySegments, foldThoughts } from '../../utils/toolGroup.js';
 import { stripEchoedTrace } from '../../utils/traceSummary.js';
-import { toolResultDisplay, isHelperCall, isHandbackCall, foldHandbacks } from '../../utils/toolResultText.js';
+import { toolResultDisplay, isHelperCall, isHandbackCall, isListCall, foldHandbacks, liveLineCall } from '../../utils/toolResultText.js';
 import { useWorkbenchHiddenRef } from '../KeepAlive.jsx';
+import { visibleMatch } from '../../utils/visibleMatch.js';
+import { shownMessage } from '../../hooks/useJumpToMessage.js';
 import { onActivateKey } from '../../utils/a11y.js';
 import { EmptyState, ErrorState } from '../common/States.jsx';
+import { ErrorBoundary } from '../common/ErrorBoundary.jsx';
 import { EnvExecRows } from './EnvExecRows.jsx'; // dev containers + WSL in the environment picker (1.8.1)
 import { envIcon } from '../../utils/envSwitch.js';
 
@@ -53,11 +57,11 @@ export function RunActivity({ live, thinking, startedAt, swarmInfo = null, subAg
   const now = useTicker(Boolean(live), 500);
   const tools = (live && live.tools) || [];
   const segments = (live && live.segments) || [];
-  const running = tools.find((t) => t.status === 'running');
-  const stTool = live && live.streamingTool;
-  // Plan/approval tools are bookkeeping — the banner says "Working 5 steps"
-  // forever if we let TodoWrite win. Prefer real work, then the current phase.
-  const work = tools.filter((t) => t.name !== 'TodoWrite' && t.name !== 'exitPlanMode');
+  // The agent's own to-do list is no work to show (owner, 24 Dec 2026: natural output, no steps).
+  const running = tools.find((t) => t.status === 'running' && !isListCall(t.name));
+  const stTool = live && live.streamingTool && !isListCall(live.streamingTool.name) ? live.streamingTool : null;
+  // Plan/approval tools are bookkeeping: prefer real work, then the current phase.
+  const work = tools.filter((t) => !isListCall(t.name) && t.name !== 'exitPlanMode');
   const last = running || work[work.length - 1] || null;
   const lastSeg = segments[segments.length - 1];
   // LiveToolActivityCard below the stream renders detailed target/bytes/timer
@@ -84,11 +88,8 @@ export function RunActivity({ live, thinking, startedAt, swarmInfo = null, subAg
     target = w.untilMs && left > 0 ? w.text.replace(/waiting \d+s before retrying/, `retrying in ${left}s`) : w.untilMs ? w.text.replace(/ — waiting \d+s before retrying/, ' — retrying now') : w.text;
     target = target.replace(/\s+/g, ' ').trim().slice(0, 120);
   } else if (liveCardVisible) {
-    // Owner, 7 Dec 2026: "Running tool… 7m 4s" said nothing. Name the step: "Running · huggingface-cli download …".
-    const cur = running || stTool;
-    const d = cur ? describeTool(cur.name, cur.args) : null;
-    label = (d && d.verb ? d.verb : 'Working') + '…';
-    target = (d && d.target) || (stTool && stTool.target) || '';
+    // The line below names the call, with its time ("Running… npm test 6 s"); saying it here too showed every command twice.
+    label = 'Working…';
   } else if (lastSeg && lastSeg.type === 'text' && live && live.content) {
     label = 'Writing…';
   } else if (last) {
@@ -122,7 +123,7 @@ export function RunActivity({ live, thinking, startedAt, swarmInfo = null, subAg
 // (the window comes from the model in the usage record, not from a hardcoded
 // table). It never prints provider token-limit wording: it reports pressure and
 // offers the same action the Environment pane does.
-export function ContextLimitToast({ lastUsage, model, T }) {
+export function ContextLimitToast({ lastUsage, model, T, workbench = '' }) {
   const win = contextWindowFor(model);
   const used = usedTokens(lastUsage);
   // Dismissal is keyed to the tone, so hiding the 70 % warning does not
@@ -139,7 +140,7 @@ export function ContextLimitToast({ lastUsage, model, T }) {
   useEffect(() => {
     if (!visible) return;
     const measure = () => {
-      const box = document.querySelector('.composer');
+      const box = visibleMatch('.composer'); // not the hidden workbench's copy: that one has no size
       if (!box) { setLift(0); return; }
       const r = box.getBoundingClientRect();
       // Distance from the composer's top edge to the bottom of the window,
@@ -149,14 +150,14 @@ export function ContextLimitToast({ lastUsage, model, T }) {
     };
     measure();
     window.addEventListener('resize', measure);
-    const box = document.querySelector('.composer');
+    const box = visibleMatch('.composer');
     const ro = box && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
     if (ro) ro.observe(box);
     return () => {
       window.removeEventListener('resize', measure);
       if (ro) ro.disconnect();
     };
-  }, [visible]);
+  }, [visible, workbench]); // Agent and IDE each have their own composer
   if (!visible) return null;
   const label = String(model || '').split('/').pop();
   return (
@@ -617,8 +618,9 @@ export function RunLogPanel({ convId }) {
   );
 }
 
-export function SegmentView({ segments, tools: raw, streaming }) {
+export function SegmentView({ segments, tools: raw, streaming, liveLine = false }) {
   const tools = foldHandbacks(raw); // item 93 F3: a helper's hand-back joins its Delegated row
+  const below = liveLine ? liveLineCall(tools) : null; // the live line under the reply shows it
   const tidy = tidySegments(segments); // item 97: an empty thinking block does not split a run of calls
   // A finished reply in the normal view: all its thinking is one "Thought" line at the top (owner, 13 Dec).
   const list = streaming || transcriptView() !== 'normal' ? tidy : foldThoughts(tidy);
@@ -630,7 +632,7 @@ export function SegmentView({ segments, tools: raw, streaming }) {
       return <ThinkBlock key={'seg-th-' + i} text={txt} streaming={streaming && i === lastIdx} />;
     }
     if (s.type === 'tools') {
-      const rows = (s.ids || []).map((id) => (tools || []).find((t) => t.id === id)).filter(Boolean);
+      const rows = (s.ids || []).map((id) => (tools || []).find((t) => t.id === id)).filter((t) => t && t !== below);
       if (!rows.length) return null;
       return <div className="tools" key={'seg-t-' + i}><ToolGroup rows={rows} streaming={streaming} /></div>;
     }
@@ -655,7 +657,7 @@ function TurnOutline({ messages }) {
   if (turns.length < 3) return null;
   const jump = (id) => {
     setOpen(false);
-    const el = document.getElementById('msg-' + id);
+    const el = shownMessage(id);
     if (el) el.scrollIntoView({ block: 'start', behavior: 'smooth' });
   };
   return (
@@ -1045,19 +1047,19 @@ function ChatViewInner({ MessageComponent, provider = null, renderLiveSegments, 
         </div>
       )}
       {MessageComponent && conv && <ArchivedHistory conv={conv} MessageComponent={MessageComponent} onRestore={onRestoreArchive} messageProps={{ convId, cwd, uiSettings, copyMessage, editMessage, deleteMessage, retryMessage, forkFromMessage, shareFromMessage, onOpenReview, onPromptAction, onOpenInIde, onOpenMediaStudio, onConfigureMediaKey }} />}
-      {MessageComponent && messages.map((m, i) => <MessageComponent key={m.id} m={m} convId={convId} cwd={cwd} idx={i} turnLabel={turnPrompts[i]} subAgentCount={Array.isArray(m.subAgents) ? m.subAgents.length : 0} taskCount={i === lastAssistantIdx && !live ? bgTasksCount : 0} uiSettings={uiSettings} copyMessage={copyMessage} editMessage={editMessage} deleteMessage={deleteMessage} retryMessage={retryMessage} forkFromMessage={forkFromMessage} shareFromMessage={shareFromMessage} onOpenReview={onOpenReview} onOpenSubagents={() => onTogglePane && onTogglePane('subagents')} onOpenRunLog={onToggleRunLog} onPromptAction={onPromptAction} onOpenInIde={onOpenInIde} onOpenMediaStudio={onOpenMediaStudio} onConfigureMediaKey={onConfigureMediaKey} />)}
+      {MessageComponent && messages.map((m, i) => <ErrorBoundary key={m.id} scope="message"><MessageComponent m={m} convId={convId} cwd={cwd} idx={i} turnLabel={turnPrompts[i]} subAgentCount={Array.isArray(m.subAgents) ? m.subAgents.length : 0} taskCount={i === lastAssistantIdx && !live ? bgTasksCount : 0} uiSettings={uiSettings} copyMessage={copyMessage} editMessage={editMessage} deleteMessage={deleteMessage} retryMessage={retryMessage} forkFromMessage={forkFromMessage} shareFromMessage={shareFromMessage} onOpenReview={onOpenReview} onOpenSubagents={() => onTogglePane && onTogglePane('subagents')} onOpenRunLog={onToggleRunLog} onPromptAction={onPromptAction} onOpenInIde={onOpenInIde} onOpenMediaStudio={onOpenMediaStudio} onConfigureMediaKey={onConfigureMediaKey} /></ErrorBoundary>)}
       {live && <div className="msg assistant">
         {(!uiSettings || uiSettings.showAvatars !== false) && <div className="avatar avatar-assistant"><Logo size={20} /></div>}
         <div className="body">
           <RunActivity live={live} thinking={thinking} startedAt={runStartedAt} swarmInfo={swarmInfo} subAgents={subAgents} waitingOk={waitingOk} />
           {Boolean((subAgents && subAgents.length > 0) || swarmInfo) && <TeamNotes swarmInfo={swarmInfo} subAgents={subAgents} onOpen={() => onTogglePane && onTogglePane('env')} />}
           {live.segments && live.segments.length > 0 ? (
-            <SegmentView segments={live.segments} tools={live.tools} streaming />
+            <SegmentView segments={live.segments} tools={live.tools} streaming liveLine />
           ) : (
             <>
               {live.tools.length > 0 && (
                 <div className="tools">
-                  <ToolGroup rows={live.tools} streaming />
+                  <ToolGroup rows={live.tools.filter((t) => t !== liveLineCall(live.tools))} streaming />
                 </div>
               )}
               {live.content ? <StreamingMarkdown text={live.content} /> : null}
@@ -1066,8 +1068,6 @@ function ChatViewInner({ MessageComponent, provider = null, renderLiveSegments, 
           <LiveToolActivityCard tools={live.tools} streamingTool={live.streamingTool} paused={paused} waitingOk={waitingOk} describeTool={describeTool} Icon={Icon} />
           <FilesChangedBar tools={live.tools} checkpoints={live.checkpoints} checkpointId={live.checkpointId} turnLabel={liveTurnLabel} convId={convId} subAgentCount={subCount} taskCount={bgTasksCount} onOpenReview={onOpenReview} onOpenSubagents={() => onTogglePane && onTogglePane('subagents')} onOpenRunLog={onToggleRunLog} streaming Icon={Icon} />
           {live.content === '' && live.tools.length === 0 && !thinking && <span className="cursor">▍</span>}
-          {/* Last and sticky: the reply streams in above while progress stays in view (Claude-style). */}
-          <LiveChecklistCard tools={live.tools} subAgents={subAgents} swarmInfo={swarmInfo} streamingTool={live.streamingTool} streaming Icon={Icon} />
         </div>
       </div>}
       <PromptSuggestions provider={provider} messages={messages} enabled={Boolean(uiSettings && (uiSettings.promptSuggestions || uiSettings.summaryNextSteps))} withSummary={Boolean(uiSettings && uiSettings.summaryNextSteps)} busy={Boolean(live)} onPick={onPromptAction} />
@@ -1126,25 +1126,6 @@ export function ExportMenu({ conv, exportConv, T }) {
   );
 }
 
-// Example renders the agent's todo list as a live checklist; a raw
-// "Planning — 5 steps" row made it look like a step *limit*. Show the items.
-export function TodoList({ todos }) {
-  return (
-    <div className="todolist">
-      {todos.map((t, i) => {
-        const s = (t && (t.status || t.state)) || 'pending';
-        const label = (t && (t.content || t.text || t.title || t.activeForm)) || String(t || '');
-        return (
-          <div className={'todo ' + s} key={i}>
-            <span className="todo-mark">{s === 'completed' ? '✓' : s === 'in_progress' ? '▸' : '○'}</span>
-            <span className="todo-text">{label}</span>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
 // ── Change accounting ──────────────────────────────────────────────────────
 // Example summarises a run inline — "Ran 6 commands, read and edited
 // opencode.json, 1 blocked +2 −2" — instead of dumping a column of tool JSON.
@@ -1177,18 +1158,20 @@ const clipText = (s, n) => {
 // and "I can see what it did".
 export function DiffBlock({ oldText, newText, file }) {
   const MAX = 260;
-  const del = oldText ? String(oldText).split('\n') : [];
-  const add = newText ? String(newText).split('\n') : [];
+  // Line by line, like the "+2 −1" on the row and the Review pane: lines that stay are not shown as removed and
+  // added again. Of the unchanged lines, two stay on each side of a change.
+  const ops = useMemo(() => lineDiff(oldText, newText), [oldText, newText]);
+  const near = (i) => ops.slice(Math.max(0, i - 2), i + 3).some((o) => o.type !== 'ctx');
+  const rows = [];
+  ops.forEach((o, i) => { if (o.type !== 'ctx' || near(i)) rows.push({ ...o, i }); else if (rows.length && rows[rows.length - 1].type !== 'gap') rows.push({ type: 'gap', text: '⋯', i }); });
+  if (rows.length && rows[rows.length - 1].type === 'gap') rows.pop();
   return (
     <div className="td-diff">
       {file ? <div className="td-file">{shortPath(file)}</div> : null}
-      {del.slice(0, MAX).map((l, i) => (
-        <div key={'d' + i} className="td-line del"><span className="td-sign">−</span><span className="td-code">{l || ' '}</span></div>
+      {rows.slice(0, MAX).map((o) => (
+        <div key={o.i} className={'td-line ' + o.type}><span className="td-sign">{o.type === 'del' ? '−' : o.type === 'add' ? '+' : ' '}</span><span className="td-code">{o.text || ' '}</span></div>
       ))}
-      {add.slice(0, MAX).map((l, i) => (
-        <div key={'a' + i} className="td-line add"><span className="td-sign">+</span><span className="td-code">{l || ' '}</span></div>
-      ))}
-      {(del.length > MAX || add.length > MAX) ? <div className="td-more">truncated for display — full text is in the file</div> : null}
+      {rows.length > MAX ? <div className="td-more">truncated for display — full text is in the file</div> : null}
     </div>
   );
 }
@@ -1247,8 +1230,7 @@ export function ToolDetail({ t }) {
 }
 
 function ToolCardInner({ t }) {
-  const todos = t.name === 'TodoWrite' && t.args && Array.isArray(t.args.todos) ? t.args.todos : null;
-  const [open, setOpen] = useState(Boolean(todos && todos.length));
+  const [open, setOpen] = useState(false);
   const d = describeTool(t.name, t.args);
   const delta = toolDelta(t);
   const blocked = isBlockedRow(t);
@@ -1269,8 +1251,7 @@ function ToolCardInner({ t }) {
         </span>
         <span className="caret"><Icon name={open ? 'CaretUp' : 'CaretRight'} size={11} /></span>
       </div>
-      {open && todos && todos.length > 0 && <TodoList todos={todos} />}
-      {open && !(todos && todos.length) && <ToolDetail t={t} />}
+      {open && <ToolDetail t={t} />}
     </div>
   );
 }
@@ -1288,6 +1269,7 @@ function ToolGroupInner({ rows: raw, streaming }) {
   const cur = live && streaming ? [...rows].reverse().find((t) => t.status === 'running') : null;
   const curD = cur ? describeTool(cur.name, cur.args) : null;
   const headText = curD ? `${curD.verb}${curD.target ? ' ' + curD.target : ''}…` : info.text;
+  if (!rows.length) return null; // nothing but its own list
   const onlyOne = rows.length === 1;
   // A single call is its own row — no summary header needed.
   if (onlyOne) return <ToolCard t={rows[0]} />;
@@ -1893,7 +1875,7 @@ export function useArtifactTypes(langs) {
 export { SKILL_SOURCE_LABELS, SKILL_SOURCE_ORDER, SkillsViewBody, PluginsViewBody, ExtensionsView, TerminalView } from './LibraryViews.jsx'; // moved out on 2 Dec 2026
 export { AutomationsView as ScheduledViewBody, CADENCES } from '../AutomationsView.jsx';
 // ---------- Claude Code (repo-aware) ----------
-export function CodeView({ cwd, setCwd, permissions, setPermissions, T }) {
+export function CodeView({ cwd, setCwd, permissions, setPermissions, T, convId }) {
   const [info, setInfo] = useState(null);
   const [loading, setLoading] = useState(false);
   const [diffOld, setDiffOld] = useState('');
@@ -1915,11 +1897,11 @@ export function CodeView({ cwd, setCwd, permissions, setPermissions, T }) {
   useEffect(() => { refresh(); }, [refresh]);
 
   const pickFolder = async () => {
+    const id = convId !== undefined ? convId : loadJSON('autobot:activeId', null); // that key is shared by all windows
     const dir = await window.autobot.pickFolder();
     if (dir) {
-      setCwd(dir); refresh(dir);
-      const id = loadJSON('autobot:activeId', null);
-      if (id) window.autobot.setWorkspace(id, dir).then((r) => applyWorkspaceResult(r, (k) => { setCwd(k); refresh(k); })).catch(() => {});
+      setCwd(dir, id || undefined); refresh(dir);
+      if (id) window.autobot.setWorkspace(id, dir).then((r) => applyWorkspaceResult(r, (k) => { setCwd(k, id); refresh(k); })).catch(() => {});
     }
   };
 
@@ -2091,6 +2073,8 @@ export function SessionPane({ icon, title, activeType, openTabs = [], onSelectTa
     e.stopPropagation();
     startX.current = vertical ? e.clientY : e.clientX;
     startW.current = vertical ? paneH : width;
+    // Its inner edge is on the other side when docked left, and once more when the page runs right to left.
+    const mirrored = (layout.dock === 'left') !== (getComputedStyle(e.currentTarget).direction === 'rtl');
     const onMove = (ev) => {
       if (vertical) {
         const dy = ev.clientY - startX.current;
@@ -2099,8 +2083,8 @@ export function SessionPane({ icon, title, activeType, openTabs = [], onSelectTa
         try { localStorage.setItem('autobot:paneHeight', String(Math.round(h))); } catch (_) {}
         return;
       }
-      const dx = startX.current - ev.clientX; // drag left widens, right narrows (mirrored when docked left)
-      onWidth(Math.max(320, Math.min(900, startW.current + (layout.dock === 'left' ? -dx : dx))));
+      const dx = startX.current - ev.clientX; // drag left widens, right narrows
+      onWidth(Math.max(320, Math.min(900, startW.current + (mirrored ? -dx : dx))));
     };
     const onUp = () => {
       window.removeEventListener('mousemove', onMove);
@@ -2193,7 +2177,7 @@ export function SessionPane({ icon, title, activeType, openTabs = [], onSelectTa
         <PaneControls layout={layout} paneType={activeType} />
         <button type="button" className="icon-btn session-pane-hide" onClick={(e) => { e.stopPropagation(); onHide && onHide(); }} title={'Close ' + title} aria-label={'Close ' + title}><Icon name="X" size={15} /></button>
       </div>
-      <div className="session-pane-body">{children}</div>
+      <div className="session-pane-body"><ErrorBoundary key={activeType || title}>{children}</ErrorBoundary></div>
     </div>
   );
 }
@@ -2472,7 +2456,7 @@ export function EnvironmentPicker({ envState, onSwitchEnvironment, onOpenEnviron
         <span className={'env-status-dot' + (nonLocal ? ' on' : '')} />
         <Icon name={envIcon(active.kind)} size={12} />
         <span>{active.label || 'This Computer'}</span>
-        <span style={{ fontSize: 9, opacity: 0.7 }}>▾</span>
+        <Icon name="CaretDown" size={10} className="env-caret" />
       </button>
 
       {open && (

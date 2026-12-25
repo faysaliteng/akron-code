@@ -27,6 +27,8 @@ function setup({ approvals = 'ask', confirm = async () => true, stepMs = 3000, i
 }
 const text = (r) => r.content[0].text; const picture = (r) => r.content.find((c) => c.type === 'image');
 
+/** All that was written, in one text: Node 26 hands out one piece with each read. */
+const whole = (s) => { let t = null; for (let c = s.read(); c !== null; c = s.read()) t = (t || '') + c; return t; };
 test('mcp: a whole job: picture, a click at the picture\'s own pixels, a result that is not on the screen refused, end', async () => {
   const s = setup();
   const a = await s.tools.call('swoopdive_start', { task: 'press 7', app: 'Calculator' });
@@ -172,7 +174,7 @@ test('mcp: a sign is on the screen for as long as a job runs, says what it waits
 test('badge: one process per job, its lines as JSON, gone with hide; none on the real screen in tests', async () => {
   const { createBadge } = require('../src/badge'); const made = [];
   const spawnFn = (bin, args) => { const c = new EventEmitter(); c.stdin = new PassThrough(); c.stdout = new PassThrough(); c.kill = () => { c.killed = true; c.emit('exit', 0); }; made.push({ bin, args, c }); return c; };
-  const sent = () => { let t = ''; for (let x; (x = made[0].c.stdin.read()) !== null;) t += x; return t; }; // newer Node versions hand over one line at a time
+  const sent = () => { let t = ''; for (let x; (x = whole(made[0].c.stdin)) !== null;) t += x; return t; }; // newer Node versions hand over one line at a time
   const b = createBadge({ binPath: '/x/helper', spawnFn, platform: 'darwin' });
   b.show('one'); b.show('one'); b.show('two "x"');
   made[0].c.stdout.write('{"evt":"ready","pid":42}\n');
@@ -304,7 +306,7 @@ test('the first rule: no click without the pointer, whoever asks for it; one tha
   on = false; log.length = 0; await assert.rejects(w.native.clickAt({ x: 1, y: 1 }), { code: 'no_pointer' }); assert.deepStrictEqual(log, [], 'not clicked');
   const made = []; const spawnFn = () => { const c = new EventEmitter(); c.stdin = new PassThrough(); c.stdout = new PassThrough(); c.kill = () => c.emit('exit', 0); made.push(c); if (made.length < 3) setTimeout(() => c.stdout.write('{"evt":"ready","pid":5}\n{"evt":"click","x":1,"y":2}\n'), 5); else setTimeout(() => c.emit('exit', 1), 5); return c; };
   const b = createBadge({ binPath: '/x', spawnFn, platform: 'darwin' }); b.show('n'); assert.strictEqual(await b.ready(), true); made[0].emit('exit', 1); assert.strictEqual(await b.ready(), true, 'started again'); assert.strictEqual(made.length, 2);
-  assert.strictEqual(String(made[1].stdin.read()), '{"text":"n"}\n{"cursor":true}\n', 'with its words'); assert.deepStrictEqual(b.seen(), [[1, 2], [1, 2]]);
+  assert.strictEqual(String(whole(made[1].stdin)), '{"text":"n"}\n{"cursor":true}\n', 'with its words'); assert.deepStrictEqual(b.seen(), [[1, 2], [1, 2]]);
   made[1].emit('exit', 1); assert.strictEqual(await b.ready(), false, 'it cannot be shown'); assert.strictEqual(made.length, 4);
   assert.strictEqual(await createBadge().ready(), true, 'none on the real screen in tests');
 });

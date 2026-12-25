@@ -48,6 +48,8 @@ function wholeOf(n, secure) { const t = String((n.role === 'AXHeading' ? n.title
 function labelOf(n) { return clip(n.title || n.desc || n.placeholder || usefulIdent(n.ident) || '', 60); }
 /** Is there anything in this password field? Only yes or no: never the text, never its length. */
 function isFilled(n) { return isSecureNode(n) && (n.filled === true || String(n.value || '').length > 0); }
+/** How many dots a password field shows, where the system tells: never what it holds. */
+function dotsOf(n) { const v = String(n.value || ''); return /^[•●∙*\u2022\u25cf]+$/.test(v) ? { dots: v.length } : {}; }
 function isSecureNode(n) { return !!n && (SECURE_ROLES.has(n.role) || SECURE_ROLES.has(n.subrole) || /password|secure/i.test(String(n.subrole || ''))); }
 function hasFrame(n) { return Number(n.w) > 0 && Number(n.h) > 0; }
 function isPressable(n) { return Array.isArray(n.actions) && n.actions.some((a) => PRESS_LIKE.has(a)); }
@@ -102,7 +104,7 @@ function buildSnapshot(raw, o = {}) {
   const picked = nodes.filter((n) => isMarkable(n) && !doubled.has(n)).sort((a, b) => (winRank(a) - winRank(b)) || (a.off ? 1 : 0) - (b.off ? 1 : 0) || readingOrder(a, b));
   const inPage = (n) => { for (let q = n, k = 0; q && k < 200; q = byIndex.get(q.p), k++) if (q.role === 'AXWebArea' || q.url || q.nativeRole === 'Document') return true; return false; }; // of the page, not of the browser around it
   const rowOf = (n) => { for (let q = n, k = 0; q && k < 12; q = byIndex.get(q.p), k++) if (/^AX(Row|OutlineRow)$/.test(q.role)) return q.i; return -1; }; // the cells of one row belong together
-  // Controls that are there, but scrolled out of view: nobody can click them now, but their app can bring them into view.
+  // Controls that are there, but scrolled out of view: nobody can click them now, but their app can bring them into view. Of a password field its name is told, never what is in it. A field is called a field, or nobody could tell it from the caption beside it.
   // What can be seen of something: the part inside every list or page that scrolls round it, and inside its window. A sheet or a popover may be larger than the window it hangs on.
   const seenParts = new Map(); const seenOf = (n) => { if (seenParts.has(n)) return seenParts.get(n); const r = { x: Number(n.x), y: Number(n.y), x2: Number(n.x) + Number(n.w), y2: Number(n.y) + Number(n.h), all: true }; const c = center(n);
     for (let q = byIndex.get(n.p), k = 0; q && k < 200; q = byIndex.get(q.p), k++) {
@@ -114,7 +116,7 @@ function buildSnapshot(raw, o = {}) {
   // The middle of a long text or a large picture can lie far below its window: then the middle of what is seen of it is its place.
   const partly = (n) => { const r = seenOf(n); return !r.all && r.x2 - r.x >= 40 && r.y2 - r.y >= 40 ? { x: Math.round((r.x + r.x2) / 2), y: Math.round((r.y + r.y2) / 2) } : null; };
   const outside = (n) => n.off || !hasFrame(n) || (!seenOf(n).all && !partly(n));
-  const away = nodes.filter((n) => n.role !== 'AXWindow' && !doubled.has(n) && (INTERACTIVE_ROLES.has(n.role) || TEXT_ROLES.has(n.role) || isPressable(n)) && !isSecureNode(n) && (labelOf(n) || n.value) && outside(n)).slice(0, 600).map((n) => { const w = windowOf(n); return { index: n.i, kind: TEXT_ROLES.has(n.role) ? 'text' : roleWord(n.role, n.subrole), label: labelOf(n) || clip(n.value, 60), windowIndex: w ? windows.indexOf(w) + 1 : 0, center: hasFrame(n) ? center(n) : null, row: rowOf(n) }; });
+  const away = nodes.filter((n) => n.role !== 'AXWindow' && !doubled.has(n) && (INTERACTIVE_ROLES.has(n.role) || TEXT_ROLES.has(n.role) || isPressable(n)) && (labelOf(n) || (n.value && !isSecureNode(n))) && outside(n)).slice(0, 600).map((n) => { const w = windowOf(n); return { index: n.i, kind: TEXT_ROLES.has(n.role) && !/^AXText(?:Field|Area)$/.test(n.role) ? 'text' : roleWord(n.role, n.subrole), label: labelOf(n) || (isSecureNode(n) ? '' : clip(n.value, 60)), windowIndex: w ? windows.indexOf(w) + 1 : 0, center: hasFrame(n) ? center(n) : null, row: rowOf(n) }; });
   // What lies on top (a sheet, a dialog of the page, an open list) and what has the keyboard is never what is left out when there is too much.
   const over = new Map(); const onTop = (n) => { if (!n) return false; if (over.has(n.i)) return over.get(n.i); over.set(n.i, false); const is = n.popup === true || (n.role !== 'AXWindow' && OVER.test(`${n.role} ${n.subrole || ''}`)) || (n.p >= 0 && onTop(byIndex.get(n.p))); over.set(n.i, is); return is; };
   let must = picked.length > maxElements ? picked.filter((n) => n.focused === true || onTop(n)).slice(0, maxElements) : []; const keep = new Set(must); must = must.length;
@@ -150,7 +152,7 @@ function buildSnapshot(raw, o = {}) {
       enabled: n.enabled !== false,
       focused: n.focused === true, ...(onTop(n) ? { over: true } : {}), ...(inPage(n) ? { page: true } : {}),
       secure,
-      ...(secure ? { filled: isFilled(n) } : {}),
+      ...(secure ? { filled: isFilled(n), ...dotsOf(n) } : {}),
       actions: Array.isArray(n.actions) ? n.actions.slice() : [],
       pressable: isPressable(n),
       windowIndex: win ? windows.indexOf(win) + 1 : 0,
@@ -174,10 +176,10 @@ function buildSnapshot(raw, o = {}) {
   const focusedNode = nodes.find((n) => n.focused === true) || null;
   const rf = raw && raw.focus && typeof raw.focus === 'object' ? raw.focus : null;
   let focus = null;
-  if (focusedEl) focus = { inView: true, id: focusedEl.id, role: focusedEl.role, subrole: focusedEl.subrole, kind: focusedEl.kind, label: focusedEl.label, placeholder: focusedEl.placeholder, secure: focusedEl.secure, page: siteAround(byIndex.get(focusedEl.index)).page, ...(focusedEl.secure ? { filled: focusedEl.filled, site: focusedEl.site } : {}), frame: focusedEl.frame };
+  if (focusedEl) focus = { inView: true, id: focusedEl.id, role: focusedEl.role, subrole: focusedEl.subrole, kind: focusedEl.kind, label: focusedEl.label, placeholder: focusedEl.placeholder, secure: focusedEl.secure, ...(!focusedEl.secure && focusedEl.value.trim() ? { holds: true } : {}), page: siteAround(byIndex.get(focusedEl.index)).page, ...(focusedEl.secure ? { filled: focusedEl.filled, site: focusedEl.site } : {}), frame: focusedEl.frame };
   else if (focusedNode || rf) {
     const fn = focusedNode || rf;
-    focus = { inView: false, id: '', role: String(fn.role || ''), subrole: String(fn.subrole || ''), kind: roleWord(fn.role, fn.subrole), label: labelOf(fn), placeholder: String(fn.placeholder || ''), secure: isSecureNode(fn) || !!(rf && rf.secure), ...(focusedNode ? { page: siteAround(focusedNode).page } : {}), ...(isFilled(fn) ? { filled: true } : {}), frame: hasFrame(fn) ? { x: Number(fn.x), y: Number(fn.y), w: Number(fn.w), h: Number(fn.h) } : null };
+    focus = { inView: false, id: '', role: String(fn.role || ''), subrole: String(fn.subrole || ''), kind: roleWord(fn.role, fn.subrole), label: labelOf(fn), placeholder: String(fn.placeholder || ''), secure: isSecureNode(fn) || !!(rf && rf.secure), ...(!isSecureNode(fn) && !(rf && rf.secure) && String(fn.value || '').trim() ? { holds: true } : {}), ...(focusedNode ? { page: siteAround(focusedNode).page } : {}), ...(isFilled(fn) ? { filled: true } : {}), frame: hasFrame(fn) ? { x: Number(fn.x), y: Number(fn.y), w: Number(fn.w), h: Number(fn.h) } : null };
   }
   if (focus && focus.secure && focus.frame) addFrame(focus.frame);
   // A question of the app itself over its front window, as Safari's "Do you want to save this password?" is.

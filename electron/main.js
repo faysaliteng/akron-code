@@ -1,5 +1,5 @@
 'use strict'; require('./win-hide-console').install(); try { require('./env-hygiene').stripInheritedClaudeSession(process.env); } catch (_) {} // Windows: no console window per child process; started from a Claude Code session: its private variables stay out of every CLI and terminal
-const { app, BrowserWindow, ipcMain, shell, dialog, Menu, Tray, globalShortcut, nativeImage, protocol, session, screen, clipboard } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, dialog, Menu, Tray, globalShortcut, nativeImage, protocol, session, screen, clipboard, nativeTheme } = require('electron');
 const winSec = require('./window-security'); winSec.guardShellOpenExternal(shell); winSec.installPopupBackstop(app, shell); winSec.installWebviewFileGuard(app, { session, net: require('electron').net }); // 46v: one guard on the system opener (file:, smb: and custom schemes can run programs); no pop-up becomes a bare window
 require('./license-guard').install(ipcMain, app); // license enforcement for every IPC channel (see license-guard.js)
 require('./key-boundary').install(ipcMain); // provider keys reach the window masked only; masked keys sent back are resolved in main
@@ -313,8 +313,13 @@ const phoneLink = require('./ipc/ipc-phone')({ ipcMain, app, permGate, questionG
 // can be outstanding at a time, so a boolean-once resolver is enough.
 let pendingComputerUse = null;
 
+// Theme Auto (System): the page follows the computer's light or dark look, so what main paints has to as well.
+function isLightTheme(theme) {
+  return theme === 'light' || (theme === 'auto' && !nativeTheme.shouldUseDarkColors);
+}
+
 function winTitleBarOverlay(theme) {
-  const isLight = theme === 'light';
+  const isLight = isLightTheme(theme);
   return {
     color: isLight ? '#f8f8fa' : '#18181c',
     symbolColor: isLight ? '#1f1f24' : '#e4e4ea',
@@ -479,11 +484,11 @@ function createWindow() {
     width: bounds.width,
     height: bounds.height,
     ...(bounds.x !== undefined ? { x: bounds.x, y: bounds.y } : {}),
-    minWidth: 940,
+    minWidth: 360, // below 880 and 760 the page keeps to one column (src/styles/narrow-window.css)
     minHeight: 600,
     title: 'Akron Code',
     ...windowIconProps(),
-    backgroundColor: initTheme === 'light' ? '#ffffff' : '#131316',
+    backgroundColor: isLightTheme(initTheme) ? '#ffffff' : '#131316',
     ...(isMac
       ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 12 } }
       : isWin
@@ -749,19 +754,19 @@ ipcMain.handle('autobot:run', async (event, payload) => {
   const turnId = 't' + Date.now();
   const runStartedMs = Date.now();
   const slog = sessionlog.open(convId || 'scratch', turnId, { title }); const usageTap = require('./usage-history').tap({ convId, kind: 'turn' }); // item 46g: one saved usage record per turn and sub-agent
-  const runEntry = { ac, pauseCtrl, send: null, convId, cancelled: false, usageTap };
+  const runEntry = { ac, pauseCtrl, send: null, convId, cancelled: false, usageTap, owner };
   let quietTap = null; // item 119: a CLI chat's quiet shell command gets a live line too (quiet-tap.js)
   const send = (evt) => {
     if (quietTap) quietTap.see(evt);
     if (runEntry.busy) runEntry.busy.see(evt);
     if (evt && evt.type === 'permissionMode' && evt.mode && !(evt.depth > 0)) runEntry.mode = evt.mode; // plan approval switches it mid-run
     if (runEntry.cancelled && evt && evt.type !== 'cancelled') { if (evt.type === 'usage') usageTap.see(evt); return; } // a stopped turn has cost something too
-    if (owner && !owner.isDestroyed()) owner.webContents.send('autobot:event', { runId, convId, ...evt });
+    { const to = runEntry.owner; if (to && !to.isDestroyed()) to.webContents.send('autobot:event', { runId, convId, ...evt }); }
     try { phoneLink.forward(convId, evt); } catch (_) {}
     slog.append(evt); usageTap.see(evt);
   };
   runEntry.send = send;
-  try { runEntry.busy = require('./busy-reply').createBusyReply({ emit: (e) => send(e), provider: () => provider }); } catch (_) { runEntry.busy = null; } // a note sent during a long step gets an answer at once
+  try { runEntry.busy = require('./busy-reply').createBusyReply({ emit: (e) => send(e), provider: () => provider, run: runEntry }); } catch (_) { runEntry.busy = null; } // a note sent during a long step gets an answer at once
   try { quietTap = require('./quiet-tap').createQuietTap({ emit: (e) => send(e), cwd: () => { try { return runCwd || cwdFor(cwd); } catch (_) { return cwdFor(cwd); } } }); } catch (_) { quietTap = null; }
   runEntry.slog = slog; // flushed on quit so a cut-off turn keeps its text in the session log
   runs.set(runId, runEntry); if (earlyCancels.delete(runId)) { runEntry.cancelled = true; ac.abort(); }
@@ -1041,6 +1046,7 @@ ipcMain.handle('autobot:run', async (event, payload) => {
     try { require('./run-finish-alert').afterChatRun({ convId, title, elapsedMs: Date.now() - runStartedMs, outcome: runEntry.finished, cancelled: Boolean(runEntry.cancelled) }); } catch (_) {}
     try { unbindBridgeApprover(); } catch (_) {}
     permGate.clearRun(runId, 'run_ended'); questionGate.clearRun(runId, send);
+    const owner = runEntry.owner; // the window that has the run now
     try { const left = pauseCtrl.drainSteering(); if (left.length && owner && !owner.isDestroyed()) owner.webContents.send('autobot:event', { runId, convId, type: 'steer-unread', notes: left, cancelled: Boolean(runEntry.cancelled) }); } catch (_) {} // item 59: never lost
     runs.delete(runId);
     try { if (quietTap) quietTap.stop(); } catch (_) {}
@@ -1247,6 +1253,12 @@ app.whenReady().then(() => {
   app.on('browser-window-focus', (_e, win) => {
     notificationService.clearAttention(win);
   });
+  // Windows switched between light and dark: with theme Auto the strip behind the window buttons follows.
+  if (process.platform === 'win32') nativeTheme.on('updated', () => {
+    if ((store.getSettings() || {}).theme !== 'auto') return;
+    const overlay = winTitleBarOverlay('auto');
+    for (const w of windows) { try { if (w && !w.isDestroyed()) w.setTitleBarOverlay(overlay); } catch (_) {} }
+  });
   // The background update check lives in ipc/ipc-features-2.js only (hunt 45: two schedulers announced twice).
   // Repair any project folder split left by the old auto-create logic (files in
   // `project/` while the conversation points at a titled-but-empty folder).
@@ -1373,7 +1385,7 @@ app.whenReady().then(() => {
     }).catch(() => {});
     if (process.env.AKRON_COLD_BOOT_CHECK !== '1') {
       const tExt = setImmediate(() => {
-        try { require('./browser-ext-installer').installExternalExtension(); } catch (_) {}
+        try { require('./browser-ext-installer').installExternalExtensionBeside().catch(() => {}); } catch (_) {}
       });
       if (tExt && typeof tExt.unref === 'function') tExt.unref();
     }

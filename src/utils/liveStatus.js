@@ -10,7 +10,7 @@ const VERBS = [
   [/^(bash|run_command|shell|exec|execute|terminal|run_terminal_cmd|local_shell)/i, 'Running'],
   [/^(grep|glob|search|find|list_dir|ls|codebase_search|file_search|find_by_name|grep_search)/i, 'Searching'],
   [/^(webfetch|websearch|web_search|fetch|browser_|ext_browser|read_url)/i, 'Browsing'],
-  [/^(todowrite|update_plan|updateplan|task_boundary)/i, 'Updating the plan'],
+  [/^(todowrite|update_plan|updateplan|task_boundary)/i, 'Working'], // its own list: nothing to tell (owner, 24 Dec 2026: no steps)
   [/^(task|agent|swarm)$/i, 'Delegating'],
 ];
 
@@ -20,7 +20,7 @@ export function toolPhrase(name, arg) {
   const hit = VERBS.find(([re]) => re.test(n));
   const verb = hit ? hit[1] : n;
   if (!verb) return '';
-  if (hit && hit[1] === 'Updating the plan') return verb;
+  if (hit && hit[1] === 'Working') return verb;
   // A path is clearer as its last two parts; a command as its first words.
   const short = /[\\/]/.test(a) && !/\s/.test(a) ? a.split(/[\\/]/).filter(Boolean).slice(-2).join('/') : a.slice(0, 70);
   if (short) return `${verb} ${short}`;

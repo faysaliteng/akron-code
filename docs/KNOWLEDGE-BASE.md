@@ -303,13 +303,18 @@ Since 1.8.60 many clicks go into one step, so the same job needs far fewer steps
 
 SwoopDive is Akron's own computer agent, on macOS and Windows. It sees your whole screen live and works in any app or browser. One job can go from a browser to a document to a calculator.
 
-- **What it needs:** in a chat, the chat's own model drives: Claude (subscription or key), or any model with an API key, such as GPT, Gemini, Grok or DeepSeek (one that cannot see gets the screen in words). What is on your screen goes to that company while a job runs, and only then. Command-line agents other than Claude Code cannot be held to SwoopDive alone; the chat says so and asks for another model.
+- **What it needs:** in a chat, the chat's own model drives: Claude (subscription or key), or any model with an API key, such as GPT, Gemini, Grok or DeepSeek (one that cannot see gets the screen in words). What is on your screen goes to that company while a job runs, and only then. Codex, Grok, OpenCode, GitHub Copilot, Cursor and Kimi Code drive with the plan you have there: Akron Code starts the maker's own program and turns its tools off or refuses them. Codex, Grok and OpenCode are tested; the other three are not yet. A Google Antigravity plan does not drive SwoopDive, because Google does not allow that use; pick another model or add a Gemini API key. ZCode cannot drive it.
 - **Start it from a chat:** "Use my computer to open Notes and write a shopping list with milk and eggs." The chat hands the job over and gets the result back; Stop in the chat stops it. You can also turn on the SwoopDive button at the message box, or type `/swoopdive` and the job.
 - **It works in one flow.** Since 1.8.62 the model writes one line for each action, and each line is carried out while the next one is being written, so it no longer stops after every step.
 - **It goes on until the job is done.** Since 1.8.64 your hand on the mouse is no stop: it waits until you let go and goes on by itself. Only Escape twice or Stop ends a job.
 - **Done is done.** In a job over many things, such as mails to answer or places to post to, each one is marked as soon as it is through: done, skipped or for later, with the reason. All chats share that list, so the next job skips those and takes the next one. What cannot be done (it costs money you did not offer, takes no entries from AI agents, or needs something only you have) is skipped, and you hear so at the end. The list stays on your computer for 90 days: Settings → Permissions & Privacy → SwoopDive shows it, and **Clear this list** empties it.
 - **Your task is the permission.** It does not ask during a job. It waits three seconds before it deletes for good something you never spoke of, once per job, and pays only when your own words ask for that.
-- **Passwords and codes.** Since 1.8.62 it fills in password fields itself: with a password you gave it, one the browser suggests, or a new one it makes and keeps in your Mac's Keychain (on Windows, sealed for your user). It also types one-time codes. Card numbers stay yours.
+- **Passwords and codes.** Since 1.8.62 it fills in password fields itself: with a password you gave it, one the browser suggests, or a new one it makes and keeps in your Mac's Keychain (on Windows, sealed for your user). It also types one-time codes. Card details it types only when you gave them for that purchase, on the payment page of that shop. In the steps and answers of the chat they show as dots; your own message stays as you wrote it.
+- **Auto or Ask first.** Since 1.8.65 a small switch beside the SwoopDive button decides what happens before something goes out or costs money. **Auto** does the job in one go: what you ask it to send, post or buy also goes out. **Ask first** prepares everything, stops before that button and tells you what is ready. Click the button above the message box, or answer yes in your own language, and it goes on. Write what to change instead, and it changes that and asks again.
+- **It remembers.** "Remember that my sister is called Anna", "forget that …" and "what do you remember?" work in a chat with the button on. It also keeps what it finds out about your apps and the ways that worked. Settings → Permissions & Privacy → SwoopDive shows all of it, with a button to delete each entry and one to clear the memory. It never keeps passwords, codes or card numbers. Turn Memory off in Settings and SwoopDive neither adds nor uses anything.
+- **Talk to it while it works.** What you write goes to the running job at once. **Pause** beside the button keeps its hands still, **Go on** or a new message lets it continue. A chat with the button on can work on one job for up to 12 hours, such as a long game.
+- **A narrow window shows only the talk.** While SwoopDive works, or when you make the window small, the editor, the terminal and the list of chats are put away. The button at the top left brings the list of chats. In a wide window everything is back where it was.
+- **In a call it keeps quiet.** After it has called somebody for you, voice mode reads nothing aloud and reacts only to "SwoopDive" or "Akron", until you speak to it.
 - **You stay in charge.** A small sign at the top of the screen shows that it is working, and its own pointer shows every click and moves along with the text it types. Your mouse stays yours: on a Mac you can go to another window and it carries on behind it, on Windows it borrows the mouse for a moment per click. Press Escape twice and it stops.
 - **On a Mac,** allow Akron Code under System Settings → Privacy & Security → Accessibility and Screen Recording. **On Windows,** a program that runs as administrator does not take clicks from Akron.
 - Windows support is new: it was tested on Windows Server 2022 and 2025. Watch the first jobs, and stay at the screen when something matters.
@@ -378,7 +383,7 @@ The chats run here, with your models, folders and plans, exactly as if you had t
 
 **The Akron Remote app** (Android and iPhone, the same app as akroncode.dev/remote) does more than chat:
 
-- **Chat settings**, from the button at the left of the message box: who answers (Auto, Orchestrator or one model, picked from the models you are signed in to, each with its maker's logo; the button then shows that logo too), Swarm, permissions (Ask first, Auto, Edits only, Plan) and effort. A change shows on the phone at once and in the desktop's composer a moment later.
+- **Chat settings**, from the button at the left of the message box: who answers (Auto, Orchestrator or one model, picked from the models you are signed in to, each with a small icon; the button then shows that icon too), Swarm, permissions (Ask first, Auto, Edits only, Plan) and effort. A change shows on the phone at once and in the desktop's composer a moment later.
 - **+ New chat**: pick the project folder and, if you like, a model, then type the first message.
 - **Settings**: the computer's Settings in sections: Appearance, Chat view, Notifications, Models & routing, Agents & tools, Security & privacy, Browser, Voice, Memory, Skills, Worktrees, Updates and System. Each change is the same as making it in Akron Code's Settings.
 - **Notifications when the app is closed**: when a run finishes, or Akron needs an approval or an answer, the phone shows "Akron finished" or "Akron needs your answer", even with the app closed. The notification says only that: the chat itself never goes through it, it stays end-to-end encrypted. With the app open on screen there is no notification, since the chat shows it. Allow notifications when the app asks after pairing; *Forget this computer* stops them.
@@ -696,7 +701,7 @@ Claude through Claude Code, ChatGPT through Codex, Gemini through Antigravity's 
 No. Akron downloads each CLI when you first need it and keeps it up to date; the setup shows **Installing…** while it does. Node.js, Git and Python also ship inside the app.
 
 **Does Akron see my subscription password or sign-in?**
-No. You sign in on the vendor's own page and the vendor's CLI keeps that sign-in; Akron starts the CLI and works with what it answers. API keys you paste are stored encrypted on your computer and go only to that provider.
+No. You sign in on the vendor's own page and the vendor's CLI keeps that sign-in; Akron starts the CLI and works with what it answers. [Your plans, and the makers' rules](#your-plans-and-the-makers-rules) says it in full. API keys you paste are stored encrypted on your computer and go only to that provider.
 
 **Can I use API keys or local models instead of a subscription?**
 Yes. Press an entry under **Unconfigured API Presets** in the model menu (OpenAI, DeepSeek, OpenRouter, Groq, Mistral and others) and **Save key & use**. Ollama and LM Studio run on your computer, and **Custom** takes any OpenAI-compatible server. Steps 9 and 10 of [the tutorial](#your-first-hour-with-akron-code) show where.
@@ -724,6 +729,20 @@ The prompt-cache timer. On Claude and OpenAI models the start of the chat stays 
 
 **How do I see how much of my plan is left?**
 Look at the usage chips at the left of the status bar (click one for every limit and when it lifts), the Environment panel, or Settings → Models & Accounts under each account. They show each subscription's limits as its own CLI reports them: how much is used and when it lifts. [Mission Control](#mission-control) explains where each figure comes from.
+
+<a id="your-plans-and-the-makers-rules"></a>
+
+### Your plans, and the makers' rules
+
+When you use a plan such as Claude, ChatGPT or Kimi, Akron Code starts that maker's own official command-line program. You sign in through the maker's own sign-in, with your own account, and what you use counts against your plan there.
+
+Akron Code does not use the sign-in that program has saved for calls of its own, and does not send it to us or anyone else. It opens it only to delete it: when you sign out in Akron Code, it runs the program's own sign-out and removes that saved sign-in from your computer. If you give Akron Code a GitHub token for Copilot, it is stored encrypted and handed to GitHub's own Copilot program.
+
+SwoopDive does not run on a Google Antigravity plan, because Google's rules do not allow that use. It works with a Gemini API key or another model.
+
+Each maker sets its own rules, can change them, and decides about your account. This is what the makers publish about using their programs with other apps: [Claude](https://code.claude.com/docs/en/legal-and-compliance), [Codex](https://developers.openai.com/siwc/token-sharing-open-source/codex-app-server), [Antigravity](https://antigravity.google/docs/faq), [Copilot](https://docs.github.com/en/copilot/reference/copilot-cli-reference/acp-server), [Cursor](https://cursor.com/docs/cli/acp), [Kimi](https://www.kimi.com/code/docs/en/).
+
+Akron Code is made independently and is not affiliated with these companies.
 
 ### Privacy and your data
 

@@ -818,6 +818,7 @@ function maybeSyncAndHotReloadExtension(connectedVersion, ws) {
     state.reloadAttemptedForVersion = `${curVer}->${bundledVer}`;
     let synced = null;
     try { synced = require('./browser-ext-installer').syncStandaloneExtension({ force: true }); } catch (_) {}
+    forgetBrowserFacts();
     // Every folder just rewritten (the standalone one and any legacy folder the browser may load from) gets the key.
     try { provisionBridgeKey(synced && synced.extensionDir ? [synced.extensionDir, ...(synced.syncedExtraDirs || [])] : undefined); } catch (_) {}
     if (ws && ws.readyState === 1 && compareSemver(curVer, '1.6.13') >= 0) {
@@ -1085,6 +1086,29 @@ async function callTool(tool, args = {}, tabId) {
   }
 }
 
+// The slow half of status(): the extension folder (checked and written again) and the installed browsers (a reg or plutil
+// process). Hunt 65: Settings asks every 3 s, and each time the window stood still for it. Kept for five minutes; an
+// older answer is given once more while it is read again, and an install or launch forgets it.
+const BROWSER_FACTS_MS = 5 * 60 * 1000;
+let browserFacts = { at: 0, value: null, pending: null };
+function forgetBrowserFacts() { browserFacts = { at: 0, value: null, pending: null }; }
+async function readBrowserFacts() {
+  const facts = { ext: {}, browsers: {} };
+  try {
+    const installer = require('./browser-ext-installer');
+    facts.ext = await installer.syncStandaloneExtensionBeside() || {};
+    facts.browsers = await installer.detectBrowsersAsync() || {};
+  } catch (_) {}
+  return facts;
+}
+async function getBrowserFacts() {
+  const mine = browserFacts; // a forget while this runs puts a new object in place, so an old answer is never kept
+  if (!mine.pending && (!mine.value || Date.now() - mine.at >= BROWSER_FACTS_MS)) {
+    mine.pending = readBrowserFacts().then((facts) => Object.assign(mine, { at: Date.now(), value: facts, pending: null }).value);
+  }
+  return mine.value || mine.pending;
+}
+
 async function status() {
   let tabs = state.lastTabs;
   let connected = !!(state.activeSocket && state.activeSocket.readyState === 1);
@@ -1100,13 +1124,7 @@ async function status() {
       }
     } catch (_) {}
   }
-  let extMeta = {};
-  let browserMeta = {};
-  try {
-    const installer = require('./browser-ext-installer');
-    extMeta = installer.syncStandaloneExtension() || {};
-    browserMeta = installer.detectBrowsers() || {};
-  } catch (_) {}
+  const { ext: extMeta, browsers: browserMeta } = await getBrowserFacts();
   return {
     running: state.running || Boolean(state.shared),
     shared: Boolean(state.shared),
@@ -1303,7 +1321,10 @@ function start(opts = {}) {
           if (state.pingTimer.unref) state.pingTimer.unref();
         }
         // Hunt 53, bug 1: the extension folder on disk gets the key the socket handshake needs (off the listen path).
-        const prov = setTimeout(() => { try { provisionBridgeKey(); } catch (_) {} }, 10);
+        const prov = setTimeout(() => {
+          Promise.resolve().then(() => require('./browser-ext-installer').syncStandaloneExtensionBeside())
+            .then((r) => provisionBridgeKey(r && r.extensionDir ? [r.extensionDir, ...(r.syncedExtraDirs || [])] : [])).catch(() => {});
+        }, 10);
         if (prov.unref) prov.unref();
         resListen(state.port);
       };
@@ -1453,5 +1474,6 @@ module.exports = {
   bridgeSecret,
   bridgeSecretFile,
   provisionBridgeKey,
+  forgetBrowserFacts,
   _internal: { gatherBackends, resolveCandidateList, normalizeOpenAIMessages, inferModelTransport, ensureConnectedOrShared, maybeSyncAndHotReloadExtension, state, attachSocket, extensionOriginAllowed, shippedExtensionIds, sendExtensionRequest, pinnedChromeExtensionOrigin, corsOriginFor, bridgeSecretMatches, serverProof, clientProof, httpRequestAuthenticated, MAX_BRIDGE_CLIENTS, MAX_UNAUTH_CLIENTS, MAX_PAYLOAD_BYTES, AUTH_TIMEOUT_MS, DISCONNECTED_MESSAGE, BRIDGE_KEY_FILE },
 };

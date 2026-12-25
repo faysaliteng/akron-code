@@ -119,6 +119,38 @@ function parsePorcelainZ(raw) {
   return out;
 }
 
+/**
+ * `git status --porcelain=v2 --branch -z` -> { entries (the shape parsePorcelainZ gives), branch, ahead, behind }.
+ * v2 writes "." where v1 writes " "; a rename's old path is the next NUL field; "u" records are unmerged files.
+ */
+function parseStatusV2(raw) {
+  const st = { entries: [], branch: '', ahead: 0, behind: 0 };
+  const tokens = String(raw || '').split('\0');
+  let oid = '';
+  let unmerged = false;
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i];
+    if (t.startsWith('# ')) {
+      const [, key, val] = /^# (\S+) (.*)$/.exec(t) || [];
+      if (key === 'branch.oid') oid = val;
+      else if (key === 'branch.head') st.branch = val;
+      else if (key === 'branch.ab') { const m = /^\+(\d+) -(\d+)$/.exec(val); if (m) { st.ahead = Number(m[1]); st.behind = Number(m[2]); } } // "+? -?": not counted
+    } else if (t.startsWith('? ')) st.entries.push({ xy: '??', rel: t.slice(2), dest: t.slice(2), orig: '' });
+    else {
+      const m = /^(?:1(?: \S+){7}|2(?: \S+){8}|u(?: \S+){9}) ([\s\S]+)$/.exec(t);
+      if (!m) continue;
+      const orig = t[0] === '2' ? tokens[++i] || '' : '';
+      if (t[0] === 'u') unmerged = true;
+      st.entries.push({ xy: t.slice(2, 4).replace(/\./g, ' '), rel: orig || m[1], dest: m[1], orig });
+    }
+  }
+  // v2 lists unmerged files after the others; the list stays in path order, untracked files last.
+  const last = (e) => (e.xy === '??' ? 1 : 0);
+  if (unmerged) st.entries.sort((a, b) => last(a) - last(b) || (a.dest < b.dest ? -1 : 1));
+  if (st.branch === '(detached)' && /^[0-9a-f]{7}/.test(oid)) st.branch = `(detached at ${oid.slice(0, 7)})`;
+  return st;
+}
+
 async function pathStatus(root, rel, extra = []) {
   try {
     const raw = await gitExec(['--literal-pathspecs', 'status', '--porcelain=v1', '-z', ...extra, '--', rel], { cwd: root, timeout: GIT_TIMEOUTS.status });
@@ -740,17 +772,24 @@ async function removeWorktree(cwd, targetDir, opts = {}) {
 async function gitStatusDetailed(cwd) {
   const root = await findRoot(cwd || process.cwd());
   if (!root) return { isRepo: false, root: null, branch: '', ahead: 0, behind: 0, staged: [], unstaged: [], untracked: [] };
-  let raw = '';
+  // Hunt 65: one git process gives the files, the branch and ahead/behind. It was a status plus the whole of gitInfo:
+  // nine starts per refresh, six in one tick, and on Windows each start blocks the main thread.
+  let info;
   try {
-    raw = await gitExec(['status', '--porcelain=v1', '-z'], { cwd: root, timeout: GIT_TIMEOUTS.status });
-  } catch (_) { raw = ''; }
+    info = parseStatusV2(await gitExec(['status', '--porcelain=v2', '--branch', '-z'], { cwd: root, timeout: GIT_TIMEOUTS.status }));
+  } catch (e) {
+    // A git from before 2.11 does not know v2; a status that timed out still shows the branch.
+    let raw = '';
+    if (!(e && e.killed)) { try { raw = await gitExec(['status', '--porcelain=v1', '-z'], { cwd: root, timeout: GIT_TIMEOUTS.status }); } catch (_) {} }
+    info = { ...(await gitInfo(root)), entries: parsePorcelainZ(raw) };
+  }
   const staged = [];
   const unstaged = [];
   const untracked = [];
   // Hunt 53: a rename is listed under its NEW path (`dest`); `rel` is the old name, which no longer exists, so
   // Source Control showed a ghost file and unstage reset the old path, leaving the new one staged as an add.
   // The old path travels as `from` so the UI can say "old -> new".
-  for (const { xy, dest: relPath, orig } of parsePorcelainZ(raw)) {
+  for (const { xy, dest: relPath, orig } of info.entries) {
     const x = xy[0];
     const y = xy[1];
     const full = path.join(root, relPath);
@@ -762,7 +801,6 @@ async function gitStatusDetailed(cwd) {
     if (x !== ' ') staged.push(from ? { relPath, path: full, status: x, from } : { relPath, path: full, status: x });
     if (y !== ' ') unstaged.push(from ? { relPath, path: full, status: y, from } : { relPath, path: full, status: y });
   }
-  const info = await gitInfo(root);
   return {
     isRepo: true,
     root,
@@ -1056,4 +1094,5 @@ module.exports = {
   checkoutBranch,
   fileAtHead,
   parsePorcelainZ,
+  parseStatusV2,
 };

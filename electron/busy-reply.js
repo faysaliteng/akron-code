@@ -36,7 +36,7 @@ const hasArgs = (a) => Boolean(a && typeof a === 'object' && Object.keys(a).leng
 
 // createBusyReply({ emit, now, provider, cliHint }) → { see(evt), reply(note, { queued }) → text }
 // provider() → the run's model row; cliHint() (tests) → true for a CLI model, false for Akron's own loop, null when unknown.
-function createBusyReply({ emit, now = () => Date.now(), provider = null, cliHint = null } = {}) {
+function createBusyReply({ emit, now = () => Date.now(), provider = null, cliHint = null, run = null } = {}) {
   // Before the first step, the run's model says which loop runs it (a CLI model or Akron's own).
   const isCli = cliHint || (() => { try { return provider ? require('./cli-runner').isCliProvider(provider()) : null; } catch (_) { return null; } });
   const startedAt = now();
@@ -98,8 +98,11 @@ function createBusyReply({ emit, now = () => Date.now(), provider = null, cliHin
 
   // answerOnly: a status question sent with a plain Enter is answered here and never reaches the agent,
   // so the answer does not say when the agent reads it (hand test of 1.7.71, 7 Dec).
-  const reply = (note, { queued = false, answerOnly = false } = {}) => {
+  const reply = (note, { queued = false, answerOnly = false, member = false } = {}) => {
     if (ended) return '';
+    // SwoopDive is at work in this turn and listens (swoopdive-drive.js): the note is in its job at once, whichever model runs the turn.
+    const heard = !queued && !member && (() => { try { return run.pauseCtrl.heardNow() === true; } catch (_) { return false; } })();
+    if (heard && !answerOnly && !isStatusQuestion(note)) { const text = 'Got it. SwoopDive takes this into the job now.'; try { emit({ type: 'busyReply', text }); } catch (_) {} return text; }
     const t = now();
     const parts = [];
     const steps = [...running.values()].sort((x, y) => x.at - y.at);
@@ -124,7 +127,8 @@ function createBusyReply({ emit, now = () => Date.now(), provider = null, cliHin
     if (done) parts.push(`${done} step${done === 1 ? '' : 's'} done so far.`);
     // When the agent itself reads the note.
     let when;
-    if (swarm) when = 'The team hears your note now; the Supervisor takes it at its next step.';
+    if (heard) when = 'SwoopDive hears you while it works.';
+    else if (swarm) when = 'The team hears your note now; the Supervisor takes it at its next step.';
     else if (!ownLoop && !cliTools && (() => { try { return isCli() === false; } catch (_) { return false; } })()) when = 'The agent reads your note at its next step.'; // no step yet: the run's model says which loop it is
     else if (ownLoop && !cliTools) when = cur && t - cur.at > 20000 ? 'The agent reads your note when this step ends; press Stop if it should stop and answer now.' : 'The agent reads your note at its next step.';
     else when = 'This model runs the whole job in one go, so it reads your note when the job ends; press Stop if it should stop and answer now.';

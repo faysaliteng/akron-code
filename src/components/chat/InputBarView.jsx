@@ -25,12 +25,14 @@ import { platformKeys } from '../../ide/shortcuts.js';
 import { CacheTimerChip } from './CacheTimerChip.jsx'; // item 57l
 import { WorktreeChip } from './WorktreeChip.jsx'; // item 46k
 import { FinishAlertBell } from './FinishAlertBell.jsx'; // item 46f
-import { SwoopDivePill } from './SwoopDivePill.jsx'; // this chat works only through SwoopDive
+import { useWindowShape } from '../../hooks/useWindowShape.js';
+import { SwoopDivePill, SwoopDiveSends, SwoopDiveYes, useSwoopDiveState } from './SwoopDivePill.jsx'; // this chat works only through SwoopDive
 import { RunOnServerButton } from './RunOnServerButton.jsx'; // Phase 7: Your server
 import { buildMentionItems, mentionMode } from './mentionList.mjs'; // @folders, @git, @chat, @web, @docs, @rule (Cursor parity)
 import { rememberMentionLabel, MENTION_ICONS } from '../../utils/mentionTokens.mjs';
 import { AddDocsDialog } from './AddDocsDialog.jsx';
 import { applyWorkspaceResult } from '../../utils/workspaceResult.js';
+import { loadSlashActions, slashNames } from './slashList.js'; // read when a message begins with "/", shared by both composers
 
 // Start the likely CLI while the user is still typing, so it is loaded by the
 // time they press Enter. At most once a minute per folder.
@@ -99,6 +101,9 @@ export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, run
   const togglePlan = (toPlan) => setPermissions(toPlan ? 'plan' : (lastBuildModeRef.current || 'auto'));
   const [cloneOpen, setCloneOpen] = useState(false);
   const [swoopdiveOnly, setSwoopDiveOnly] = useState(false);
+  const swoopdiveWorks = useSwoopDiveState(convId).working; // the agent has started it by itself
+  const toSwoopDive = streaming && (swoopdiveOnly || swoopdiveWorks); // what is written now goes to the job on the screen
+  const { narrow, compact } = useWindowShape(); // a narrow window: fewer words in the box, one row under it
   const [figmaOpen, setFigmaOpen] = useState(false);
   const attachFilesRef = useRef(null);
   const [addCtxView, setAddCtxView] = useState('main'); // 'main' | 'plugins' inside the + menu
@@ -160,6 +165,7 @@ export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, run
   const [addDocsOpen, setAddDocsOpen] = useState(false);
   const addCtxWrapRef = useRef(null);
   const slashPaletteRef = useRef(null);
+  const sendBtnRef = useRef(null);
   const mentionPaletteRef = useRef(null);
   useDismiss(addCtxOpen, [addCtxWrapRef], () => { setAddCtxOpen(false); setAddCtxView('main'); });
   // ⌘U / Ctrl+U adds files or photos (the paperclip moved into the + menu).
@@ -182,15 +188,29 @@ export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, run
   useDismiss(reasonOpen, [reasonWrapRef], () => setReasonOpen(false));
   useDismiss(toolsOpen, [toolsWrapRef], () => setToolsOpen(false));
 
-  const refreshSlashActions = useCallback(async () => {
-    try {
-      if (window.autobot && window.autobot.listSlashActions) {
-        const list = await window.autobot.listSlashActions(cwd);
-        if (Array.isArray(list)) setSlashActions(list);
-      }
-    } catch (_) {}
-  }, [cwd]);
-  useEffect(() => { refreshSlashActions(); }, [refreshSlashActions]);
+  const cwdNowRef = useRef(cwd);
+  cwdNowRef.current = cwd;
+  const slashActionsRef = useRef({ cwd: null, list: [] }); // the list as it came, before the next render
+  const refreshSlashActions = useCallback(() => loadSlashActions(cwd).then((list) => {
+    if (cwdNowRef.current !== cwd) return;
+    slashActionsRef.current = { cwd, list };
+    setSlashActions(list);
+  }), [cwd]);
+  const beginsWithSlash = /^\s*\//.test(inputText); // typed, pasted, dictated or restored
+  useEffect(() => { if (beginsWithSlash) refreshSlashActions(); }, [beginsWithSlash, refreshSlashActions]);
+  // "/dev x" and "/home" are commands only where one of that name is installed, which only the list can tell. Sent
+  // while the list is still on its way, such a text waits for it, and `again` presses the same key or button.
+  const slashWaitRef = useRef(false);
+  const waitForSlashList = (typed, again) => {
+    if (slashActionsRef.current.cwd === cwd || isSlashCommandText(typed) || !isSlashCommandText(typed, [typed.split(/\s/)[0]])) return false;
+    if (slashWaitRef.current) return true;
+    slashWaitRef.current = true;
+    refreshSlashActions().then(() => {
+      slashWaitRef.current = false;
+      if (slashActionsRef.current.cwd === cwdNowRef.current && inputRef.current && inputRef.current.value.trim() === typed) again();
+    });
+    return true;
+  };
 
   // Slash token detection: active whenever text starts with `/<token>` (no spaces/newlines yet),
   // regardless of whether attachments are present in the composer (Antigravity Screenshot 2 parity).
@@ -237,19 +257,23 @@ export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, run
     else if (api.mentionRules) take(api.mentionRules(cwd), (r) => setMentionRules((r && r.rules) || []));
     return () => { cancelled = true; };
   }, [mentionActive, mentionModeKey, cwd]);
-  // Past chats are searched as you type; files, folders and agents follow the query.
+  // Past chats are searched as you type; files and folders follow the query.
   useEffect(() => {
     if (!mentionActive || ['git', 'docs', 'rule', 'notepad'].includes(mentionModeKey)) return;
     let cancelled = false;
     const api = window.autobot || {};
     const take = (p, fn) => Promise.resolve(p).then((r) => { if (!cancelled) fn(r); }).catch(() => {});
     if (mentionModeKey === 'chat') { if (api.mentionChats) take(api.mentionChats(mentionRest, { excludeId: convId || '' }), (r) => setMentionChats((r && r.results) || [])); }
-    else {
-      if (api.listWorkspaceFiles) take(api.listWorkspaceFiles(cwd, mentionQuery, { dirs: true }), (list) => { if (Array.isArray(list)) setMentionFiles(list); });
-      if (api.listAgentDefs) take(api.listAgentDefs(cwd), (defs) => { if (Array.isArray(defs)) setFetchedAgents(defs); });
-    }
+    else if (api.listWorkspaceFiles) take(api.listWorkspaceFiles(cwd, mentionQuery, { dirs: true }), (list) => { if (Array.isArray(list)) setMentionFiles(list); });
     return () => { cancelled = true; };
   }, [mentionActive, mentionQuery, mentionModeKey, mentionRest, cwd, convId]);
+  // Agents are read once when the list opens: every agent file is read from disk (0.2 s with many), which was done for each letter.
+  useEffect(() => {
+    if (!mentionActive || ['git', 'docs', 'rule', 'notepad', 'chat'].includes(mentionModeKey) || !window.autobot?.listAgentDefs) return undefined;
+    let cancelled = false;
+    Promise.resolve(window.autobot.listAgentDefs(cwd)).then((defs) => { if (!cancelled && Array.isArray(defs)) setFetchedAgents(defs); }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [mentionActive, mentionModeKey, cwd]);
 
   const mentionItems = useMemo(() => {
     if (mentionQuery === null) return [];
@@ -293,6 +317,7 @@ export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, run
   useEffect(() => {
     if (typeof window === 'undefined') return undefined;
     const onClipImage = (ev) => {
+      if (wbHiddenRef.current) return; // the hidden workbench's composer hears it too: the picture came twice
       const detail = ev && ev.detail;
       if (!detail || !detail.hasImage || !detail.dataUrl) return;
       const addHere = bindAttachments ? bindAttachments() : setAttachments;
@@ -1271,8 +1296,10 @@ export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, run
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       const text = (inputRef.current?.value || '').trim();
+      const { metaKey, ctrlKey } = e;
+      if (waitForSlashList(text, () => inputRef.current.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', metaKey, ctrlKey, bubbles: true, cancelable: true })))) return;
       // hunt 46: registered commands named like a root folder (/dev, /home) still run
-      if (isSlashCommandText(text, (slashActions || []).flatMap((x) => [x && x.name, ...((x && x.aliases) || [])]))) {
+      if (isSlashCommandText(text, slashNames(slashActionsRef.current.list))) {
         inputRef.current.value = '';
         syncInputState('');
         runSlashCommand(text.slice(1));
@@ -1287,8 +1314,8 @@ export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, run
         // the running agent now.
         // An example for Akron Tiny (saved only when collecting is on): a queued
         // message was a separate task for later, not a change to the running one.
-        try { if (streaming && !(e.metaKey || e.ctrlKey) && text && window.autobot?.tinySample) window.autobot.tinySample({ kind: 'triage', action: 'queue', convId: loadJSON('autobot:activeId', null), message: text }).catch(() => {}); } catch (_) {}
-        if (streaming && (e.metaKey || e.ctrlKey)) send(undefined, undefined, undefined, { steer: true });
+        try { if (streaming && !toSwoopDive && !(e.metaKey || e.ctrlKey) && text && window.autobot?.tinySample) window.autobot.tinySample({ kind: 'triage', action: 'queue', convId: convId || null, message: text }).catch(() => {}); } catch (_) {}
+        if (toSwoopDive || (streaming && (e.metaKey || e.ctrlKey))) send(undefined, undefined, undefined, { steer: true });
         else send();
         syncInputState('');
       }
@@ -1510,7 +1537,7 @@ export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, run
   // The chosen model could not run and the chat continued on another account (modelRescue.js).
   const [, setRescueTick] = useState(0);
   useEffect(() => { const on = () => setRescueTick((n) => n + 1); window.addEventListener('akron:rescue', on); return () => window.removeEventListener('akron:rescue', on); }, []);
-  const rescue = effectiveRoutingMode === 'direct' ? rescueFor(loadJSON('autobot:activeId', null), provider.model) : null;
+  const rescue = effectiveRoutingMode === 'direct' ? rescueFor(convId || null, provider.model) : null;
   const pillDisplayLabel = effectiveRoutingMode === 'auto'
     ? (lastRoutedModel ? `Auto → ${lastRoutedModel}` : 'Auto')
     : (effectiveRoutingMode === 'orchestrator' ? `Orch · ${modelLabel}` : (rescue ? `${modelLabel} → ${String(rescue.to).split('/').pop()}` : modelLabel));
@@ -1596,10 +1623,11 @@ export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, run
         />
         <span className="cwd" title={filesAreRemote(envState && envState.active) ? `${envState.active.cwd || '~'} on ${envState.active.label || 'the remote host'}` : (cwd || '~')}><Icon name="Folder" size={13} /><span className="cwd-text">{filesAreRemote(envState && envState.active) ? remoteTildePath(envState.active.cwd || '~') : (cwd ? tildePath(cwd) : '~')}</span></span>
         {!filesAreRemote(envState && envState.active) ? (
-          <><WorktreeChip cwd={cwd} streaming={!!streaming} onSwitch={(d) => { if (!d) return; setCwd(d); const id = loadJSON('autobot:activeId', null); if (id) window.autobot.setWorkspace(id, d).then((r) => applyWorkspaceResult(r, setCwd)).catch(() => {}); }} />
-          <button className="cwd-pick" onClick={async () => { const d = await window.autobot.pickFolder(); if (d) { setCwd(d); const id = loadJSON('autobot:activeId', null); if (id) window.autobot.setWorkspace(id, d).then((r) => applyWorkspaceResult(r, setCwd)).catch(() => {}); } }}>Change</button>
+          <>{/* The folder goes to the chat this composer belongs to (convId): localStorage's active chat is shared by all windows. */}
+          <WorktreeChip cwd={cwd} streaming={!!streaming} onSwitch={(d) => { if (!d) return; setCwd(d, convId || undefined); const id = convId; if (id) window.autobot.setWorkspace(id, d).then((r) => applyWorkspaceResult(r, (dir) => setCwd(dir, id))).catch(() => {}); }} />
+          <button className="cwd-pick" onClick={async () => { const id = convId; const d = await window.autobot.pickFolder(); if (d) { setCwd(d, id || undefined); if (id) window.autobot.setWorkspace(id, d).then((r) => applyWorkspaceResult(r, (dir) => setCwd(dir, id))).catch(() => {}); } }}>Change</button>
           <button className="cwd-pick" title="Clone a git repository (GitHub, GitLab, any host) and work in it" onClick={() => setCloneOpen(true)}>Clone…</button>
-          <CloneDialog open={cloneOpen} onClose={() => setCloneOpen(false)} onCloned={(d) => { setCwd(d); const id = loadJSON('autobot:activeId', null); if (id) window.autobot.setWorkspace(id, d).then((r) => applyWorkspaceResult(r, setCwd)).catch(() => {}); }} Icon={Icon} />
+          <CloneDialog open={cloneOpen} onClose={() => setCloneOpen(false)} onCloned={(d) => { const id = convId; setCwd(d, id || undefined); if (id) window.autobot.setWorkspace(id, d).then((r) => applyWorkspaceResult(r, (dir) => setCwd(dir, id))).catch(() => {}); }} Icon={Icon} />
         <FigmaDialog open={figmaOpen} onClose={() => setFigmaOpen(false)} onInsert={insertFigmaPrompt} Icon={Icon} /></>
         ) : (
           <button className="cwd-pick" onClick={() => onSwitchEnvironment && onSwitchEnvironment({ kind: 'local' })}>Disconnect</button>
@@ -1618,6 +1646,7 @@ export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, run
         onUpdateItemText={onUpdateQueueItemText}
         onSendNow={sendQueuedNow}
         onDeleteItem={unqueue}
+        hidden={wbHiddenRef.current}
       />
 
       {/* Settings row — outside the composer box, above it (Claude-style).
@@ -1665,7 +1694,7 @@ export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, run
                     <Icon name="ExtendedThinking" size={16} />
                     <span className="reason-label">Thinking</span>
                     <span className="reason-val">{!tCaps.supported ? 'N/A' : (REASON_LABELS[displayedLevel] || 'Auto')}</span>
-                    {tCaps.supported && <span className="reason-caret" aria-hidden="true">▾</span>}
+                    {tCaps.supported && <Icon name="CaretDown" size={10} className="reason-caret" />}
                   </button>
                   {tCaps.supported && reasonOpen && (
                     <div className="style-menu reason-menu" role="listbox">
@@ -1722,7 +1751,7 @@ export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, run
                 Use team
               </button>
             )}
-            <SwoopDivePill convId={convId} openSettings={openSettings} onChange={setSwoopDiveOnly} />
+            <SwoopDivePill convId={convId} openSettings={openSettings} onChange={setSwoopDiveOnly} streaming={streaming} />
 
             {/* Secondary answer tools live behind one button, exactly like the
                 `+` menu in the Claude app. Nine inline controls could not fit a
@@ -1829,6 +1858,7 @@ export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, run
                 className={'slash-row' + (idx === slashIdx ? ' sel' : '')}
                 onMouseEnter={() => setSlashIdx(idx)}
                 onMouseDown={(e) => { e.preventDefault(); applySlashItem(item, 'enter'); }}
+                ref={idx === slashIdx ? (el) => { if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' }); } : undefined}
               >
                 <span className="slash-ico">
                   <Icon
@@ -1917,11 +1947,12 @@ export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, run
             ))}
           </div>
         )}
+        {!streaming && <SwoopDiveYes convId={convId} send={send} />}
         <textarea aria-label="Message"
           ref={inputRef}
           rows={1}
-          placeholder={streaming ? 'Akron is working. Enter queues this for when it finishes; Cmd/Ctrl+Enter tells it now.' : swoopdiveOnly ? 'Tell SwoopDive what to do on your computer' : T('composer.placeholder')}
-          onFocus={() => refreshSlashActions()}
+          placeholder={narrow && toSwoopDive ? 'Tell SwoopDive what to change' : narrow && streaming ? 'Write what comes next' : narrow && swoopdiveOnly ? 'What should SwoopDive do?' : toSwoopDive ? 'SwoopDive is working. What you write goes to the job at once.' : streaming ? 'Akron is working. Enter queues this for when it finishes; Cmd/Ctrl+Enter tells it now.' : swoopdiveOnly ? 'Tell SwoopDive what to do on your computer' : T('composer.placeholder')}
+          onFocus={() => { if (beginsWithSlash) refreshSlashActions(); }}
           onKeyDown={onKey}
           onInput={(e) => { syncInputState(e.target.value); if (e.target.value) prewarmCli(cwd, permissions); }}
           onPaste={onPasteFiles}
@@ -2090,6 +2121,7 @@ export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, run
               )}
             </div>
 
+            {(compact || swoopdiveOnly || swoopdiveWorks) && <SwoopDiveSends convId={convId} />}
             {voiceMode && (
               <span className={'voice-live ' + voiceMode} role="status" aria-live="polite" title="Voice conversation is on: talk, and the answer is read aloud. Talk over it to interrupt.">
                 <span className="voice-live-dot" aria-hidden="true" />
@@ -2118,6 +2150,7 @@ export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, run
             {streaming && <button className="send stop" onClick={stop} title="Stop"><Icon name="Stop" size={16} /></button>}
             {(!streaming || hasText || Boolean(activeSkillPill)) && (
               <button
+                ref={sendBtnRef}
                 className={'send' + (streaming ? ' queued' : '')}
                 onClick={() => {
                   const text = (inputRef.current?.value || '').trim();
@@ -2130,16 +2163,17 @@ export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, run
                   }
                   // A slash command goes to its handler, as with Enter (the button used to send
                   // "/goal …" or "/best-of-n …" to the model as plain text; found 3 Dec).
-                  if (isSlashCommandText(text, (slashActions || []).flatMap((x) => [x && x.name, ...((x && x.aliases) || [])]))) {
+                  if (waitForSlashList(text, () => sendBtnRef.current && sendBtnRef.current.click())) return;
+                  if (isSlashCommandText(text, slashNames(slashActionsRef.current.list))) {
                     if (inputRef.current) inputRef.current.value = '';
                     syncInputState('');
                     runSlashCommand(text.slice(1));
                     return;
                   }
-                  send();
+                  if (toSwoopDive) send(undefined, undefined, undefined, { steer: true }); else send();
                   syncInputState('');
                 }}
-                title={streaming ? 'Queue for when this turn ends (Cmd/Ctrl+Enter tells the running agent now)' : 'Send'}
+                title={toSwoopDive ? 'Tell SwoopDive now' : streaming ? 'Queue for when this turn ends (Cmd/Ctrl+Enter tells the running agent now)' : 'Send'}
               >
                 <Icon name="ArrowUp" size={16} />
               </button>

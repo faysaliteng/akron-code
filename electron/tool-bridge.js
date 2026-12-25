@@ -528,13 +528,13 @@ function bridgeEnv() {
 
 /** Does this prompt need Akron's browser / computer tools? */
 const SCHEDULE_RE = /\b(automations?|schedul(e|ed|ing)|scheduled-tasks|cron|recurring|remind(er)? me|reminders?|daily|weekly|hourly|weekdays?|every (day|morning|evening|night|hour|week|weekday|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\d+\s*(min|mins|minutes|hours?|days?))|each (day|morning|week)|in \d+\s*(min|mins|minutes|hours?)|at \d{1,2}(:\d{2})?\s*(am|pm))\b/i;
-function promptWantsBridge(text) {
+function promptWantsBridge(text, convId = '') {
   // File paths are not requests: "~/akron-showcase/panel-test" matched \bakron\b
   // and attached all of Akron's tools (about 16K tokens a step) to a two-line job.
   const s = String(text || '').replace(/(?<![\w:/~.])(?:~|\.{1,2})?\/[^\s'"`)]+/g, ' ');
   // Browser / computer / in-app-browser work.
   if (/\b(browser|brave|chrome|edge|tab|tabs|web ?page|website|site|url|https?:\/\/|click|screenshot|screen|desktop|computer|ext_browser|browser ?bot|akron)\b/i.test(s)) return true;
-  if (require('./swoopdive-tool').wantsComputer(s)) return true;
+  if (require('./swoopdive-tool').wantsComputer(s, convId)) return true;
   // Akron's code index (codebase_search), when the request asks for it.
   if (/\b(codebase_?search|semantic (code )?search|search the (code ?base|code|project|repo)|code index|ranked by relevance)\b/i.test(s)) return true;
   // UI work: verify_ui (a cheap vision check) is reached through the bridge.
@@ -690,7 +690,7 @@ function writeAgyEntry(file, s = state) {
 }
 
 /** Point the CLI's "akron" entry at this copy's bridge if it points elsewhere. kind: 'agy' | 'codex'. */
-function ensureRegistered(kind, bin, { execFile = require('child_process').execFile, files = cliConfigFiles() } = {}) {
+function ensureRegistered(kind, bin, { execFile = require('./runtimes').execFileOffThread, files = cliConfigFiles() } = {}) {
   if (!state || !bin || !files[kind]) return Promise.resolve(false);
   if (entryPointsHere(kind, files[kind])) return Promise.resolve(true);
   if (!primary()) return Promise.resolve(false); // a demo / test copy never rewrites the global entry
@@ -759,8 +759,8 @@ function agyBridgeSettingsArgs(file = cliConfigFiles().agy) {
  * Returns the env vars to add ({} when the bridge is not running or the request needs none).
  */
 function opencodeBridgeEnv(text, env = process.env, s = state, convId = '') {
-  if (!s || !s.url || !promptWantsBridge(text)) return {};
-  const groups = bridgeGroupsFor(text);
+  if (!s || !s.url || !promptWantsBridge(text, convId)) return {};
+  const groups = bridgeGroupsFor(text, convId);
   const url = withConv(groups.length ? `${s.url}?groups=${[...new Set(groups)].join(',')}` : s.url, convId);
   let base = {};
   try { const j = JSON.parse(String((env && env.OPENCODE_CONFIG_CONTENT) || '')); if (j && typeof j === 'object' && !Array.isArray(j)) base = j; } catch (_) {}
@@ -830,7 +830,7 @@ async function registerPersistent({ execFile, agyBin, codexBin, files = cliConfi
 }
 
 /** Remove the global Codex "akron" entry when it names a local Akron bridge (never someone else's server). */
-async function unregisterCodex(bin, { execFile = require('child_process').execFile, files = cliConfigFiles() } = {}) {
+async function unregisterCodex(bin, { execFile = require('./runtimes').execFileOffThread, files = cliConfigFiles() } = {}) {
   const url = entryUrl('codex', files.codex);
   if (!url || !/^http:\/\/127\.0\.0\.1:\d+\/mcp$/.test(url)) return false;
   await new Promise((resolve) => execFile(bin, ['mcp', 'remove', 'akron'], { timeout: 20000, windowsHide: true }, () => resolve()));
@@ -838,14 +838,14 @@ async function unregisterCodex(bin, { execFile = require('child_process').execFi
 }
 
 /** The bridge tool groups a request needs (empty: none). Same patterns as promptWantsBridge. */
-function bridgeGroupsFor(text) {
+function bridgeGroupsFor(text, convId = '') {
   // A teammate's instructions and memory travel in the prompt; the groups follow the user's own words.
   const s = String(text || '').replace(/<teammate name="[^"]*">[\s\S]*?<\/teammate>/g, ' ').replace(/(?<![\w:/~.])(?:~|\.{1,2})?\/[^\s'"`)]+/g, ' ');
   const g = new Set();
   if (/\b(browser|brave|chrome|edge|tab|tabs|web ?page|url|https?:\/\/|click|ext_browser|browser ?bot)\b/i.test(s)) g.add('browser');
   if (/\b(website|site|ui|layout|frontend|front-end|landing page|html|css|responsive|verify_ui|screenshot)\b/i.test(s)) g.add('ui');
   if (/\b(deploy|deployment|preview (?:url|link)|publish (?:it|the site|this)|netlify|vercel|preview_deploy)\b/i.test(s)) g.add('deploy');
-  if (/\b(screen|desktop|computer)\b/i.test(s) || require('./swoopdive-tool').wantsComputer(s)) g.add('computer');
+  if (/\b(screen|desktop|computer)\b/i.test(s) || require('./swoopdive-tool').wantsComputer(s, convId)) g.add('computer');
   if (/\b(codebase_?search|semantic (code )?search|search the (code ?base|code|project|repo)|code index|ranked by relevance)\b/i.test(s)) g.add('code');
   if (/\b(video|videos|image|images|picture|photo|illustration|clip|animation|generateimage|generatevideo)\b/i.test(s) && /\b(generate|create|make|render|draw|edit|animate|produce)\b/i.test(s)) g.add('media');
   const teammateChat = /<teammate name="|\[Teammate: /.test(String(text || ''));

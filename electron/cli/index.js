@@ -513,7 +513,7 @@ async function runAgentCliTurn({
             const rec = { id: evt.id, name: evt.name, args: evt.args, status: 'running' };
             toolTraces.push(rec);
             emitNdjson({ type: 'tool_start', name: evt.name, args: evt.args });
-            if (!isQuietStdout) {
+            if (!isQuietStdout && !/^(?:mcp__akron__)?(?:todo_?(?:write|read)|update_?plan)$/i.test(String(evt.name || ''))) { // its own list of what is left: no line (owner, 24 Dec 2026)
               const target = evt.args && (evt.args.path || evt.args.file_path || evt.args.command || evt.args.query || '');
               process.stderr.write(paint(process.stderr, ANSI.cyan, `● ${evt.name}`) + (target ? paint(process.stderr, ANSI.dim, ` ${String(target).slice(0, 72)}`) : '') + '\n');
             }

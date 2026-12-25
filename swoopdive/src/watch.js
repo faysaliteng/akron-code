@@ -22,7 +22,8 @@ function createWatcher({ native, now = Date.now } = {}) {
     try {
       const wanted = { fps, scale, pid, excludeBundle, excludePid, maxSide, near: near || undefined, crop: crop && crop.w > 0 && crop.h > 0 ? { x: Math.round(crop.x), y: Math.round(crop.y), w: Math.round(crop.w), h: Math.round(crop.h) } : undefined };
       // Now and then macOS stops answering a process that records the screen, for good. A fresh one gets its answer.
-      const r = await native.watchStart(wanted).catch(async (e) => { if (!e || e.code !== 'timeout' || typeof native.restart !== 'function') throw e; restarts++; native.restart(); await new Promise((next) => setTimeout(next, 1000)); return native.watchStart({ ...wanted, patient: true }); }); // it needs a moment to see that the old one is gone
+      const begin = async () => { for (let i = 0; ; i++) try { return await native.watchStart(wanted); } catch (e) { if (!(e && e.transport && !e.sent && /disabled after/.test(e.message)) || i >= 16) throw e; await new Promise((next) => setTimeout(next, 500)); } }; // it rests for a moment because it was too slow before: this job waits for it
+      const r = await begin().catch(async (e) => { if (!e || e.code !== 'timeout' || typeof native.restart !== 'function') throw e; restarts++; native.restart(); await new Promise((next) => setTimeout(next, 1000)); return native.watchStart({ ...wanted, patient: true }); }); // it needs a moment to see that the old one is gone
       on = !!(r && r.ok); last = wanted;
       info = r;
       if (!on) lastError = String((r && r.error) || 'watch_start failed');

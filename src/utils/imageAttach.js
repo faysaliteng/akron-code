@@ -140,13 +140,14 @@ export function makeChatSetter(setByChat, k) {
 // Composer attachments kept per chat: a draft survives switching away and back. The chat key is
 // captured when the setter is CALLED (not when React runs the updater), so clearing after a send
 // in a new chat empties the 'draft' bucket. bindChat() returns a setter fixed to the current chat
-// for slow drops/pastes that finish after the user switched chats.
+// for slow drops/pastes that finish after the user switched chats; bindChat(id) one for chat `id`, for a
+// chat that was opened in the same moment and is not the current one yet (a new sub-chat).
 export function useChatAttachments(activeId) {
   const key = activeId || 'draft';
   const keyRef = useRef(key); keyRef.current = key;
   const [byChat, setByChat] = useState({});
   const set = useCallback((upd) => { const k = keyRef.current; setByChat((m) => applyChatAttachmentUpdate(m, k, upd)); }, []);
-  const bindChat = useCallback(() => makeChatSetter(setByChat, keyRef.current), []);
+  const bindChat = useCallback((id) => makeChatSetter(setByChat, id || keyRef.current), []);
   const clear = useCallback((id) => setByChat((m) => dropChatBucket(m, id)), []);
   return [byChat[key] || EMPTY, set, bindChat, clear];
 }

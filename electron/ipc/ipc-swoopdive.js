@@ -181,7 +181,8 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
       requestGrant: ({ app, tier, signal }) => theConfirm({ title: 'SwoopDive', signal, lines: grantLines(app, tier) }),
       hud: hudHooks,
       handoverMs: 180000, // a password, a code, "I'm not a robot": the person does it, then the run goes on by itself
-      audit: theAudit, emit: sign.emit, mail: theMail(),
+      audit: theAudit, emit: (e) => { minded(e); sign.emit(e); }, mail: theMail(),
+      asksFirst: (goes) => abilities.asksFirst(goes), saidBefore: () => abilities.saidBefore(),
     });
     return agent;
   }
@@ -285,6 +286,12 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
     const open = (f) => async (...a) => { if (!net.allowed('tempMail')) throw new Error(net.offMessage('tempMail')); return f(...a); };
     return (mail = { address: () => box.address(), create: open(box.create), ensure: open(box.ensure), inbox: open(box.inbox), read: open(box.read), wait: open(box.wait) });
   }
+  // The memory rests beside the marks, sealed the same way. Whether SwoopDive asks before something goes out is the user's setting (`deepdiveSends`).
+  const memoryFile = require('path').join(journalDir || require('../../swoopdive/src/home').folder(), 'memory.json');
+  const resting = (on) => Promise.all([steps, quick, agent].map((t) => (t && typeof t.hold === 'function' ? Promise.resolve(t.hold(!!on, 'you paused it')).catch(() => false) : false))).then((l) => l.some(Boolean));
+  const abilities = require('../swoopdive-abilities').use(require('../swoopdive-abilities').createAbilities({ settings, file: memoryFile, cipher: journalDir ? null : host.journalCipher(), onScreen: () => require('../swoopdive-tool').onScreen(), tell: (e) => send({ type: 'swoopdive', ...e }), hold: resting }));
+  /** A button that lets something go out was held back; a job that the user paused before it began rests from its first step on. */
+  const minded = (e) => { if (!e) return; if (e.kind === 'asks_first') abilities.held(e.goes); if (e.kind === 'started' && abilities.resting()) resting(true); };
   const noSign = { show() {}, hide() {}, click() {}, pid: async () => 0 }; // the sign is wired above, for both agents
   const stopSteps = (why) => { for (const t of [steps, quick]) { try { if (t) t.stop(why); } catch (_) {} } try { require('../swoopdive-drive').stop(); } catch (_) {} };
   const stepTools = () => steps || (steps = makeTools());
@@ -298,7 +305,8 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
         const nat = theNative();
         const a = (createStepAgent || swoopdive.createAgent)({
           ...o, platform, native: nat, enabled: flagOn, openApp: theOpenApp(), excludeBundle: 'com.akronbot.app', ownPid: process.pid, ownName: 'Akron', hud: hudHooks, audit: theAudit, mail: theMail(),
-          emit: (e) => { hand(e); sign.emit(e); if (e && e.kind === 'ended' && e.status === 'stopped') { try { require('../swoopdive-drive').stop(); } catch (_) {} } }, // Esc twice: the AI is not waited for
+          asksFirst: abilities.asksFirst, saidBefore: abilities.saidBefore,
+          emit: (e) => { hand(e); minded(e); sign.emit(e); if (e && e.kind === 'ended' && e.status === 'stopped') { try { require('../swoopdive-drive').stop(); } catch (_) {} } }, // Esc twice: the AI is not waited for
           ...(monitorDep !== undefined ? { monitor: monitorDep } : {}), ...(watcherDep !== undefined ? { watcher: watcherDep } : {}),
         });
         return { ...a, run: (r) => {
@@ -399,7 +407,10 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
     // The sign stays up for the whole run. Escape twice within a second stops it, through the input monitor.
     try { if (theHud && typeof theHud.setSession === 'function') theHud.setSession({ active: true, bareEscape: !ownSign && mode === 'drive', ownSign }); } catch (_) {}
     // The run outlives this IPC call: the renderer follows `swoopdive` events and `status`.
-    const started = a.run({ task, app: typeof p.app === 'string' ? p.app : '', mode, maxMs: Math.min(600000, Math.max(30000, Number(p.maxMs) || 300000)), speed, ...(typeof p.words === 'string' ? { words: p.words } : {}) });
+    const said = typeof p.words === 'string' ? p.words : task; if (!p.granted) abilities.turn('live'); // from the panel each run is a message of the user; a chat's agent may start several for one
+    const mine = abilities.begin({ id: 'live', task, words: said, agent: !!p.granted }); const extra = abilities.asking() ? abilities.context(mine, { lines: false }) : '';
+    const started = a.run({ task: extra ? `${task}\n\n(${extra})` : task, app: typeof p.app === 'string' ? p.app : '', mode, maxMs: Math.min(600000, Math.max(30000, Number(p.maxMs) || 300000)), speed, ...(typeof p.words === 'string' || extra ? { words: said } : {}) });
+    started.then((x) => abilities.finish(mine, x), () => abilities.finish(mine, { status: 'failed' }));
     const look = setInterval(() => { if (!flagOn()) windDown('switched off'); }, 250); if (look.unref) look.unref();
     started.catch(() => {}).finally(() => {
       clearInterval(look);
@@ -444,9 +455,18 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
       if (op === 'only') {
         const chat = require('../swoopdive-chat');
         if (typeof p.on === 'boolean' && p.convId) { chat.set(p.convId, p.on); if (p.on && flagOn() && SUPPORTED_PLATFORMS.has(platform) && !withheld().length) warmHelper(true); if (p.on === false) await require('../swoopdive-tool').endSteps(p.convId); }
-        return { ok: true, on: chat.isOn(p.convId), enabled: flagOn(), supported: SUPPORTED_PLATFORMS.has(platform), missing: flagOn() ? withheld() : [] };
+        return { ok: true, on: chat.isOn(p.convId), sends: abilities.mode(), ...abilities.chat(p.convId), enabled: flagOn(), supported: SUPPORTED_PLATFORMS.has(platform), missing: flagOn() ? withheld() : [] };
       }
       if (op === 'allow') return await allowOne(p.which);
+      // "Before something goes out or costs money": ask first, or do it in one go.
+      if (op === 'sends') {
+        if (p.value === 'ask' || p.value === 'auto') {
+          const was = abilities.mode(); store.setSettings({ deepdiveSends: p.value });
+          if (abilities.mode() !== was) { auditSoft({ actor: 'user', action: 'swoopdive-sends', decision: p.value }); require('../swoopdive-drive').steer(abilities.TOLD[p.value]); send({ type: 'swoopdive', kind: 'sends', sends: abilities.mode() }); }
+        }
+        return { ok: true, sends: abilities.mode() };
+      }
+      if (op === 'rest') return { ok: abilities.rests(p.on !== false) }; // the job waits, or goes on
       // Stop always works, also after the flag was switched off mid-run.
       if (op === 'stop') {
         const wound = !flagOn() && windDown('switched off');
@@ -550,6 +570,11 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
         return { ok: true };
       }
       if (op === 'marks') { if (p.action === 'clear') { marks.clear(); auditSoft({ actor: 'user', action: 'swoopdive-marks', decision: 'cleared' }); } return { ok: true, list: marks.list() }; }
+      if (op === 'memory') {
+        if (p.action === 'drop') { const ok = abilities.memory.drop(p.id); if (ok) auditSoft({ actor: 'user', action: 'swoopdive-memory', decision: 'dropped' }); }
+        if (p.action === 'clear') { abilities.memory.clear(); auditSoft({ actor: 'user', action: 'swoopdive-memory', decision: 'cleared' }); }
+        return { ok: true, off: settings().useMemory === false, ...abilities.memory.list() };
+      }
       if (op === 'journal') return { ok: true, file: journal.file, entries: journal.tail(Math.min(500, Number(p.limit) || 100)) };
       if (op === 'run') { const { ended: _wait, ...r } = await startRun({ ...p, granted: false, words: undefined }); return r; }
       if (op === 'resume') { const a = getAgent(); return { ok: true, resumed: a.resume(), ...a.status() }; }
@@ -557,7 +582,7 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
     } catch (e) { return err(e); }
   });
 
-  return { engine, journal, grants, marks, voice, getAgent, getLoop: () => getAgent().loop, _monitor: () => (agent ? agent.monitor : null), _watcher: () => (agent ? agent.watcher : null), _judge: () => (agent ? agent.judge : null) };
+  return { engine, journal, grants, marks, abilities, voice, getAgent, getLoop: () => getAgent().loop, _monitor: () => (agent ? agent.monitor : null), _watcher: () => (agent ? agent.watcher : null), _judge: () => (agent ? agent.judge : null) };
 }
 
 module.exports = { register, liveKeysFromSettings };

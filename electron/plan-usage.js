@@ -247,13 +247,13 @@ let agyTurnSeen = false;
 function noteAntigravityTurn() { agyTurnSeen = true; }
 
 function runAgyUsage(bin, { timeoutMs = 20000 } = {}) {
-  const { execFile } = require('child_process');
+  const { execFileOffThread } = require('./runtimes'); // on Windows the start of a program holds the thread that asks for it
   const env = { ...process.env };
   // An API key turns agy into API mode, where `usage` refuses (exit 2): the subscription is wanted here.
   delete env.GEMINI_API_KEY; delete env.GOOGLE_API_KEY;
   for (const k of Object.keys(env)) if (k.startsWith('CLAUDE')) delete env[k];
   return new Promise((resolve) => {
-    execFile(bin, ['usage', '--json'], { env, timeout: timeoutMs, maxBuffer: 1024 * 1024, windowsHide: true }, (err, stdout) => {
+    execFileOffThread(bin, ['usage', '--json'], { env, timeout: timeoutMs, maxBuffer: 1024 * 1024, windowsHide: true }, (err, stdout) => {
       if (err) return resolve(null);
       try { resolve(JSON.parse(String(stdout || ''))); } catch (_) { resolve(null); }
     });

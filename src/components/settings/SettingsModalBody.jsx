@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { ErrorBoundary } from '../common/ErrorBoundary.jsx';
 import { LookLayoutCard, WorkStyleCard, PluginAppearanceCard } from '../firstrun/FirstRunSettings.jsx';
 import { NetworkPrivacyCard } from './NetworkPrivacyCard.jsx';
 import { DocsIndexCard } from './DocsIndexCard.jsx'; // @docs index (Cursor parity)
@@ -12,6 +13,7 @@ import { PRESETS, PRESET_KEYS, DEFAULT_PROVIDER, useDismiss, SOUND_PRESETS, play
 import { isMaskedKey, typedKeyValue } from '../../utils/providerKeyMask.js';
 import { ProjectSettingsPanel } from './ProjectSettingsPanel.jsx';
 import { showMatch } from '../../utils/showMatch.js';
+import { tf } from '../../i18n-dom.js';
 import { SwoopDivePanel, SwoopDiveAnchor } from '../swoopdive/SwoopDivePanel.jsx'; // SwoopDive: Akron's own computer-use agent
 
 const SETTINGS_GROUP_LABELS = { general: 'General', models: 'Models', agent: 'Agent', code: 'Code', integrations: 'Integrations', system: 'System' };
@@ -48,7 +50,7 @@ import { EditorBehaviourCard, NumberDraftInput } from './EditorBehaviourCard.jsx
 import { ShortcutsEditor } from './ShortcutsEditor.jsx';
 
 // Words the settings search also knows for a section, next to the list in App.jsx.
-const MORE_SEARCH_WORDS = { security: 'swoopdive live agent mouse keyboard whole screen' };
+const MORE_SEARCH_WORDS = { security: 'swoopdive live agent mouse keyboard whole screen ask before sending memory remembers' };
 
 // Round 40: a text field that saves on blur / Enter / close, not per keystroke. Typed per
 // keystroke, a base URL being retyped was saved empty (and half-typed) to disk each time.
@@ -143,7 +145,7 @@ export function SettingsModalBody({
   mcpServers = [], mcpForm, setMcpForm, connectMcp, disconnectMcp,
   memory = [], addMemory, clearMemory, refreshMemory, convs = [], setConvs = null, onJumpToMessage,
   notebooks = [], activeNotebook, notebookCells = [], setNotebookCells, openNotebook, newNotebook, saveActiveNotebook, deleteActiveNotebook,
-  cwd, setCwd, activeId, projects = [], setProjects, activeProject = null, setActiveProject,
+  cwd, setCwd, projectCwd = '', projectId = '', activeId, projects = [], setProjects, activeProject = null, setActiveProject,
   onOpenGdrive, gdriveState,
   envState, refreshEnvState, onSwitchEnvironment, setError, setNotice, onOpenBrowserUrl,
 }) {
@@ -408,7 +410,7 @@ export function SettingsModalBody({
   const qWords = q.replace(/-/g, ' ').split(/\s+/).filter(Boolean);
   const visibleSections = q
     ? SETTINGS_SECTIONS.filter((s) => {
-      const hay = `${s.label} ${s.keys} ${s.sub} ${MORE_SEARCH_WORDS[s.id] || ''}`.toLowerCase().replace(/-/g, ' ');
+      const hay = `${s.label} ${tf(s.label)} ${s.keys} ${s.sub} ${tf(s.sub)} ${MORE_SEARCH_WORDS[s.id] || ''}`.toLowerCase().replace(/-/g, ' ');
       return qWords.every((w) => hay.includes(w));
     })
     : SETTINGS_SECTIONS;
@@ -515,6 +517,7 @@ export function SettingsModalBody({
 
           <div className="settings-body" ref={bodyRef}>
             <div className="settings-body-inner">
+            <ErrorBoundary key={section}>
             {section === 'providers' && (
               <>
                 {stage && (
@@ -1444,12 +1447,11 @@ export function SettingsModalBody({
             )}
 
             {section === 'project' && (
-              <ProjectSettingsPanel
-                cwd={cwd}
-                setCwd={setCwd}
+              <ProjectSettingsPanel // opened from a project's gear: that project, not the open chat's folder
+                cwd={projectCwd || cwd}
                 projects={projects}
                 setProjects={setProjects}
-                activeProject={activeProject}
+                activeProject={projects.some((p) => p.id === projectId) ? projectId : activeProject}
                 setActiveProject={setActiveProject}
                 skills={skills}
                 mcpServers={mcpServers}
@@ -1470,6 +1472,7 @@ export function SettingsModalBody({
             )}
 
             <ResetSectionFooter key={section} section={section} label={activeMeta.label} settings={settings} setSettings={setSettings} features={features} saveFeat={saveFeat} setNotice={setNotice} />
+            </ErrorBoundary>
             </div>
           </div>
 

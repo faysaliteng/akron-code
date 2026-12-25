@@ -1,13 +1,14 @@
 // Akron Bot — connector / plugin card artwork.
 //
 // <ConnectorLogo> paints, in order of preference:
-//   1. the service's own icon (apple-touch-icon, then favicon), lazily loaded,
+//   1. the service's own icon (apple-touch-icon, then favicon), except where its
+//      maker asks for permission first: those get a glyph of ours or the monogram,
 //   2. a monogram tile derived from the name,
 //   3. for role plugins, a stroked glyph tile.
 // The monogram is always painted underneath, so there is never a flash of an
 // empty box and never a broken-image icon.
 import { useState, useMemo } from 'react';
-import { domainFor, logoSources, monogram, glyphFor, isRoleCard, iconOverride } from './logos.js';
+import { domainFor, logoSources, monogram, glyphFor, isRoleCard, serviceGlyph } from './logos.js';
 
 const GLYPHS = {
   search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14Zm9 17-4.35-4.35',
@@ -15,6 +16,8 @@ const GLYPHS = {
   layout: 'M3 4h18v16H3zM3 9h18M9 9v11',
   doc: 'M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6',
   slides: 'M3 4h18v12H3zM8 20h8M12 16v4',
+  folder: 'M3 6h6l2 3h10v10H3z',
+  cloud: 'M7 18a4 4 0 0 1-.5-8 6 6 0 0 1 11.5 1.5A3.3 3.3 0 0 1 17.5 18z',
   grid: 'M3 3h18v18H3zM3 9h18M3 15h18M9 3v18M15 3v18',
   code: 'm9 7-5 5 5 5M15 7l5 5-5 5',
   shield: 'M12 3 4 6v6c0 5 8 9 8 9s8-4 8-9V6z',
@@ -77,16 +80,13 @@ export function GlyphTile({ glyph, seed, size = 34 }) {
 export default function ConnectorLogo({ id, name, url, type, size = 34 }) {
   const role = isRoleCard(id, type);
   const domain = useMemo(() => (role ? '' : domainFor(id, name, url)), [id, name, url, role]);
-  const srcs = useMemo(() => {
-    const exact = iconOverride(id);
-    const list = logoSources(domain);
-    return exact ? [exact, ...list] : list;
-  }, [id, domain]);
+  const srcs = useMemo(() => logoSources(domain), [domain]);
   const [stage, setStage] = useState(0);
   const [loaded, setLoaded] = useState(false);
   const mono = useMemo(() => monogram(name), [name]);
 
-  if (role) return <GlyphTile glyph={glyphFor(id, name)} seed={name || id} size={size} />;
+  const glyph = role ? glyphFor(id, name) : serviceGlyph(id);
+  if (glyph) return <GlyphTile glyph={glyph} seed={name || id} size={size} />;
 
   const src = srcs[stage];
 

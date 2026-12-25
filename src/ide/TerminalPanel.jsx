@@ -8,6 +8,7 @@ import { SerializeAddon } from '@xterm/addon-serialize';
 import '@xterm/xterm/css/xterm.css';
 import { shortcutLabels } from './shortcuts';
 import { matchesShortcut, shortcutLabel } from './keybindings.js';
+import { afterPaint } from './refreshGate.js';
 import { TerminalCmdK } from './TerminalCmdK.jsx';
 import { showPtys, hidePtys } from '../components/statusbar/ptyShown.js';
 import { normalizeTypography, resolveMonoFontStack } from '../typography.js';
@@ -619,9 +620,14 @@ export function TerminalPanel({ cwd, theme, typography = null, terminalPrefs = n
   }, []);
 
   useEffect(() => {
-    if (initStartedRef.current || tabs.length > 0) return;
-    initStartedRef.current = true;
-    restoreTabs().then((done) => { if (!done) createTab(false, '', { seed: true }).then(runStart); });
+    if (initStartedRef.current || tabs.length > 0) return undefined;
+    // After the first paint: the shell host's start used to compete with the tree, git and the editor for the
+    // same moment, the first click on IDE.
+    return afterPaint(() => {
+      if (initStartedRef.current) return;
+      initStartedRef.current = true;
+      restoreTabs().then((done) => { if (!done) createTab(false, '', { seed: true }).then(runStart); });
+    });
   }, [createTab, tabs.length, runStart, restoreTabs]);
 
   // Reset and kill obsolete PTYs when workspace cwd changes

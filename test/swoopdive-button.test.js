@@ -16,6 +16,7 @@ const T = require('../electron/tools');
 
 const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
 const CLAUDE = { transport: 'anthropic', oauthProvider: 'claude:1', model: 'claude-sonnet-5-6' };
+const ZCODE = { transport: 'cli', cliMode: true, cliId: 'zcode', model: 'glm-5.3' };
 const CODEX = { transport: 'codex', oauthProvider: 'chatgpt:1', model: 'gpt-5.5' };
 const KEYED = { baseURL: 'https://api.openai.com/v1', model: 'gpt-5.5' };
 
@@ -65,7 +66,7 @@ test('the turn has SwoopDive\'s steps and nothing else', async () => {
     assert.ok(t.opts, t.say);
     assert.deepEqual([...t.opts.toolAllow].sort(), [...tool.STEP_NAMES].sort());
     assert.deepEqual([t.opts.swarm, t.opts.bestOfN, t.opts.extraTools, t.opts.workerTurn, t.opts.nativeReplies], [false, null, [], 'swoopdive', false]);
-    assert.deepEqual(t.opts.delegationOrchestrator.providers, [CLAUDE], 'a rescue model has no other hands either');
+    assert.deepEqual(t.opts.delegationOrchestrator.providers, [CLAUDE], 'a rescue model has no other hands either: Codex would have its shell in this loop');
     assert.equal(await t.opts.approveTool(tool.STEP_NAMES[0]), true, 'the button is the permission');
     assert.equal(await t.opts.approveTool('run_shell'), false, 'and for nothing else');
     assert.match(chat.turn({ provider: CLAUDE, permissionMode: 'plan' }).say, /Plan/);
@@ -77,7 +78,9 @@ test('the model: a picked one stays if it can drive, Auto takes the best that ca
   try {
     assert.equal(chat.turn({ provider: CLAUDE }).opts.provider.model, 'claude-sonnet-5-6');
     assert.equal(chat.turn({ provider: KEYED }).opts.provider.model, 'gpt-5.5');
-    assert.match(chat.turn({ provider: CODEX }).say, /gpt-5\.5.*cannot drive it/, 'the Codex command line keeps its own shell');
+    assert.equal(chat.turn({ provider: CODEX }).opts.provider.model, 'gpt-5.5', 'Codex drives over its interface for programs, its own shell off');
+    assert.match(chat.turn({ provider: { transport: 'cli', cliMode: true, cliId: 'zcode', model: 'glm-5.3' } }).say, /glm-5\.3.*cannot drive it/, 'an agent that cannot be held to SwoopDive alone');
+    assert.match(chat.turn({ provider: { cliMode: true, transport: 'cli', oauthProvider: 'antigravity', cliId: 'antigravity-cli', model: 'gemini-3.8-flash' } }).say, /Google does not allow/);
     assert.equal(chat.turn({ provider: { baseURL: 'https://api.deepseek.com', model: 'deepseek-chat', apiKey: 'k' } }).opts.provider.model, 'deepseek-chat', 'a model without eyes gets the screen in words');
     assert.equal(chat.canDrive({ baseURL: 'x', model: 'moonshotai/kimi-k2.5' }), true);
     const order = ['gpt-5-mini', 'claude-haiku-5-5', 'gpt-5.5', 'claude-opus-5-6', 'claude-sonnet-5-5', 'claude-sonnet-5-6'].sort((a, b) => chat.rank(a) - chat.rank(b));
@@ -189,10 +192,10 @@ test('an agent\'s job: another model takes it where the chat\'s cannot, a stop i
   try {
     const seen = []; const say = (text) => async (o) => { seen.push(o.provider.model); return [{ role: 'assistant', content: text }]; };
     const pool = { enabled: true, providers: [{ baseURL: 'https://api.anthropic.com/v1', apiKey: 'test-key', model: 'claude-sonnet-5-6', enabled: true }] };
-    assert.match(await tool.execute({ task: 'x' }, { runAgent: say('Saved.'), provider: CODEX, orchestrator: pool }), /Saved\./);
-    assert.deepEqual(seen, ['claude-sonnet-5-6'], 'Codex cannot be held to SwoopDive');
+    assert.match(await tool.execute({ task: 'x' }, { runAgent: say('Saved.'), provider: ZCODE, orchestrator: pool }), /Saved\./);
+    assert.deepEqual(seen, ['claude-sonnet-5-6'], 'ZCode cannot be held to SwoopDive');
     const cli = { enabled: true, providers: [{ enabled: true, transport: 'anthropic', cliId: 'claude-code', cliKind: 'claude', cliMode: true, model: 'claude-opus-5-6' }] };
-    assert.match(await tool.execute({ task: 'x' }, { runAgent: say('Done.'), provider: CODEX, orchestrator: cli }), /Done\./);
+    assert.match(await tool.execute({ task: 'x' }, { runAgent: say('Done.'), provider: ZCODE, orchestrator: cli }), /Done\./);
     assert.equal(seen.pop(), 'claude-opus-5-6', 'Claude Code without an account in Akron counts too');
     // The whole way, as the bridge calls it: runTool hands on the chat, its runner and the user's words.
     let job; const T = require('../electron/tools');

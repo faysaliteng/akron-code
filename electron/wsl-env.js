@@ -134,7 +134,7 @@ const timedOut = (e) => Boolean(e && (e.code === 'ETIMEDOUT' || e.killed || e.si
 const quietRows = (out) => parseQuietList(out).map((name, i) => ({ name, state: '', version: 0, isDefault: i === 0 }));
 
 /**
- * Distros, synchronously (for environments.getState). Cached 30 s; [] when WSL is not here.
+ * Distros, synchronously (for environments.resolveProfile: the user picked one). Cached 30 s; [] when WSL is not here.
  * Hunt 58: two blocking wsl.exe calls of up to 8 s each ran on the main thread on every cache miss, so a hung WSL
  * froze the app for up to 16 s. Now a stale list is answered at once and refreshed in the background (list()),
  * and only the very first look (or an explicit fresh one) blocks: one call of at most 4 s, with no second try when
@@ -157,6 +157,17 @@ function listSync({ fresh = false } = {}) {
   }
   cache = { at: Date.now(), list: rows };
   return rows;
+}
+
+/**
+ * What is known now, without waiting (for environments.getState): the last list, or [] before the first one. An old or
+ * missing list is read in the background. Hunt 65: the app's first question at start blocked the window for up to 4 s.
+ */
+function listKnown() {
+  if (probe && probe.listSync) return probe.listSync();
+  if (!deps.available()) return [];
+  if (!cache.list || Date.now() - cache.at >= CACHE_MS) list().catch(() => {});
+  return cache.list || [];
 }
 
 let inflight = null;
@@ -209,5 +220,5 @@ function _setDeps(d) { if (!d) { Object.assign(deps, { execFileSync, execFile, a
 
 module.exports = {
   wslExePath, available, decodeWslOutput, parseQuietList, parseVerboseList, defaultDistro,
-  toLinuxPath, toWindowsPath, commandArgv, shellArgv, listSync, list, isAvailable, exePath, runIn, _setProbe, _setDeps,
+  toLinuxPath, toWindowsPath, commandArgv, shellArgv, listSync, listKnown, list, isAvailable, exePath, runIn, _setProbe, _setDeps,
 };

@@ -263,5 +263,5 @@ test('20 slash notes: diff fences hold backticks; titles are shown as text', asy
   assert.equal(fenceFor('a ``` b'), '````');
   assert.equal(fenceFor('plain'), '```');
   assert.equal(mdInlineText('**x** [y]'), '\\*\\*x\\*\\* \\[y\\]');
-  assert.match(read('src/hooks/useSessionRuns.js'), /convId === activeIdRef\.current/);
+  assert.doesNotMatch(read('src/hooks/useSessionRuns.js'), /setScrolledAway/, 'the end of a turn moves no reader, in any chat (1.8.65)');
 });

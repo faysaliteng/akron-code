@@ -63,19 +63,37 @@ function stripJsonc(text) {
   return res;
 }
 
+// Files whose own tools read them as JSON with comments and trailing commas, and files that must be plain JSON.
+const JSONC_NAME_RE = /^(?:[tj]sconfig(?:[.-].*)?|tslint|deno|devcontainer|\.devcontainer|\.eslintrc|\.babelrc|babel\.config|api-extractor|typedoc)\.json$/i;
+const JSONC_DIR_RE = /(?:^|[\\/])\.(?:vscode|devcontainer)[\\/]/i;
+const STRICT_JSON_RE = /^(?:package|package-lock|npm-shrinkwrap|composer)\.json$/i;
+
+/**
+ * The parse error of a .json file's text, or null when the text is fine. JSON with comments counts as fine for
+ * tsconfig, .vscode/ and the like, and where the file really has comments; a stray comma in package.json stays an error.
+ */
+function jsonSyntaxError(fp, raw) {
+  const text = String(raw == null ? '' : raw).replace(/^\uFEFF/, '');
+  try { JSON.parse(text); return null; } catch (e) {
+    const name = path.basename(String(fp || ''));
+    if (STRICT_JSON_RE.test(name)) return e;
+    const commented = () => /\/[/*]/.test(text.replace(/"[^"\\]*(?:\\[^][^"\\]*)*"/g, '""'));
+    if (!JSONC_NAME_RE.test(name) && !JSONC_DIR_RE.test(String(fp || '')) && !commented()) return e;
+    try { JSON.parse(stripJsonc(text)); return null; } catch (_) { return e; }
+  }
+}
+
 function quickSyntaxDiagnostic(fp) {
   try {
     const ext = path.extname(fp).toLowerCase();
     if (!['.json', '.cjs', '.mjs', '.js', '.py'].includes(ext)) return '';
     try { if (fs.statSync(fp).size > 2 * 1024 * 1024) return ''; } catch (_) { return ''; } // too big to check without freezing the app
     if (ext === '.json') {
-      const text = fs.readFileSync(fp, 'utf8').replace(/^\uFEFF/, '');
-      try { JSON.parse(text); } catch (e) {
-        // Hunt 58: tsconfig.json, jsconfig.json, .vscode/*.json, devcontainer.json and the like are JSON with
-        // comments and trailing commas (their tools read them that way). A false "SYNTAX WARNING ... Fix
-        // immediately" made the agent "fix" valid files. Such a file counts as valid when it parses as JSONC.
-        try { JSON.parse(stripJsonc(text)); } catch (_) { throw e; }
-      }
+      // Hunt 58: tsconfig.json, jsconfig.json, .vscode/*.json, devcontainer.json and the like are JSON with
+      // comments and trailing commas (their tools read them that way). A false "SYNTAX WARNING ... Fix
+      // immediately" made the agent "fix" valid files. edit-guard.js asks the same function.
+      const bad = jsonSyntaxError(fp, fs.readFileSync(fp, 'utf8'));
+      if (bad) throw bad;
       return '';
     }
     if (ext === '.js') {
@@ -114,12 +132,6 @@ function quickSyntaxDiagnostic(fp) {
     if (!errText) return '';
     return `\n\n[SYNTAX WARNING in ${path.basename(fp)}]\n${errText}\nFix this syntax error immediately with Edit before running commands or finishing.`;
   }
-}
-
-function isBinaryBuffer(buf) {
-  const n = Math.min(buf.length, 8192);
-  for (let i = 0; i < n; i++) if (buf[i] === 0) return true;
-  return false;
 }
 
 // Jupyter notebooks: show cells + text outputs instead of raw JSON.
@@ -182,5 +194,5 @@ function formatNumbered(raw, fp, offset, limit, emptyMsg) {
 
 module.exports = {
   READ_DEFAULT_LINES, READ_MAX_LINE, READ_MAX_CHARS, IMAGE_EXT, RASTER_IMAGE_MIME,
-  quickSyntaxDiagnostic, isBinaryBuffer, renderNotebook, formatNumbered,
+  quickSyntaxDiagnostic, jsonSyntaxError, renderNotebook, formatNumbered,
 };

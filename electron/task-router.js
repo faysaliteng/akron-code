@@ -261,6 +261,7 @@ const TIER_PREFERENCES = {
     'cursor-composer-2.5-fast',
   ],
   coder: [
+    'claude-sonnet-5-6',
     'claude-sonnet-5-5',
     'claude-sonnet-5-5-medium',
     'claude-sonnet-5-5-high',
@@ -282,6 +283,7 @@ const TIER_PREFERENCES = {
     'cursor-composer-2.5',
   ],
   planner: [
+    'claude-opus-5-6',
     'claude-opus-5-5',
     'claude-opus-5-5-high',
     'claude-opus-5-5-medium',
@@ -300,11 +302,13 @@ const TIER_PREFERENCES = {
     'gpt-5.6-luna',
   ],
   vision: [
+    'claude-sonnet-5-6',
     'claude-sonnet-5-5',
     'claude-sonnet-5-5-medium',
     'gemini-4-carbon-medium',
     'gemini-4-neon-high',
     'gpt-5.6-terra',
+    'claude-opus-5-6',
     'claude-opus-5-5',
     'qwen3.8-flash',
     'glm-4.6v-flash',
@@ -316,7 +320,9 @@ const TIER_PREFERENCES = {
     'kimi-k3.1-pro',
     'kimi-k3',
     'glm-5.4',
+    'claude-opus-5-6',
     'claude-opus-5-5',
+    'claude-sonnet-5-6',
     'claude-sonnet-5-5',
     'gpt-5.6-luna',
     'qwen3.8-flash',
@@ -326,7 +332,9 @@ const TIER_PREFERENCES = {
 const VENDOR_MODELS_BY_PROVIDER = {
   claude: [
     'claude-haiku-5-5',
+    'claude-sonnet-5-6',
     'claude-sonnet-5-5',
+    'claude-opus-5-6',
     'claude-opus-5-5',
     'claude-fable-5-2',
     'claude-opus-4-6',

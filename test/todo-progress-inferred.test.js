@@ -35,7 +35,7 @@ test('failed or running writes do not count; the model\'s own statuses win; no f
   assert.deepStrictEqual(_filesIn('Write test/store.test.js + test/api.test.js'), ['test/store.test.js', 'test/api.test.js']);
 });
 
-test('the live card uses it for the TodoWrite checklist', () => {
-  const src = fs.readFileSync(path.join(ROOT, 'src', 'components', 'LiveProgress.jsx'), 'utf8');
-  assert.match(src, /items: inferTodoProgress\(t\.args\.todos, tools\.slice\(i \+ 1\)\)/);
+test('/todos ticks what was done after the list was written', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'src', 'hooks', 'slashCommands.jsx'), 'utf8');
+  assert.match(src, /inferTodoProgress\(all\[at\]\.args\.todos, all\.slice\(at \+ 1\)\)/);
 });

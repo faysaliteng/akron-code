@@ -666,7 +666,7 @@ test('live: the prompt is the permission: no grant and no card for apps, Termina
   assert.ok(!h.events.some((e) => e.kind === 'confirm_pill'));
   const t0 = h.now();
   s.call('type', { text: 'rm old.txt\n', frame_id: last(s) }); await settle(200);
-  assert.ok(h.events.some((e) => e.kind === 'confirm_pill' && /run this command/.test(e.reason))); assert.ok(h.now() - t0 >= 3000);
+  assert.ok(h.events.some((e) => e.kind === 'confirm_pill' && /^About to run this command[^"]*$/.test(e.reason)), 'said in words for people'); assert.ok(h.now() - t0 >= 3000);
   assert.strictEqual(typed.length, 2);
   s.call('type', { text: 'rm -rf ~\n', frame_id: last(s) }); await settle(80);
   assert.strictEqual(s.results[s.results.length - 1].result.refused, true); assert.strictEqual(typed.length, 2);

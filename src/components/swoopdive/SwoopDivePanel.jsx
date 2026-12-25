@@ -37,6 +37,8 @@ export function SwoopDivePanel({ settings = null, setNotice = null }) {
   const [events, setEvents] = useState([]);
   const [grants, setGrants] = useState([]);
   const [marks, setMarks] = useState([]); // what is dealt with already in jobs over many things
+  const [memory, setMemory] = useState({ facts: [], ways: [], off: false }); // what it keeps for later jobs
+  const [sends, setSends] = useState('auto'); // 'ask': before something goes out or costs money, it waits for a yes
   const [audit, setAudit] = useState([]);
   const [showAudit, setShowAudit] = useState(false);
   const [ptt, setPtt] = useState(false);
@@ -55,6 +57,8 @@ export function SwoopDivePanel({ settings = null, setNotice = null }) {
     // The push-to-talk box mirrors the main process: it stays registered across panel mounts.
     if (s && s.ok) { setStatus(s); setGrants(s.grants || []); setPtt(!!(s.voice && s.voice.ptt)); }
     const m = await call('marks'); if (m && m.ok) setMarks(m.list || []);
+    const k = await call('memory'); if (k && k.ok) setMemory({ facts: k.facts || [], ways: k.ways || [], off: !!k.off });
+    const g = await call('sends'); if (g && g.ok) setSends(g.sends);
   }, []);
   const loadAudit = useCallback(async () => { const r = await call('audit', { limit: 25 }); if (r && r.ok) setAudit((r.entries || []).slice().reverse()); }, []);
 
@@ -113,6 +117,8 @@ export function SwoopDivePanel({ settings = null, setNotice = null }) {
     if (!window.autobot || !window.autobot.onEvent) return undefined;
     return window.autobot.onEvent((evt) => {
       if (!evt) return;
+      if (evt.type === 'swoopdive' && evt.kind === 'sends') { setSends(evt.sends); return; }
+      if (evt.type === 'swoopdive' && ['waits', 'quiet', 'rests', 'agent', 'asks_first'].includes(evt.kind)) return; // for the chats
       if (evt.type === 'swoopdive') {
         if (!['frame', 'model_text', 'warm_closed'].includes(evt.kind) && !(evt.kind === 'paused' && evt.still)) setEvents((list) => [...list.slice(-79), { at: Date.now(), ...evt }]); // these have no line of their own
         if (evt.kind === 'ended' || evt.kind === 'action' || evt.kind === 'started' || evt.kind === 'paused' || evt.kind === 'resumed') refresh();
@@ -158,6 +164,8 @@ export function SwoopDivePanel({ settings = null, setNotice = null }) {
   };
   const holdStart = () => { if (voice.state === 'idle') { call('voice', { action: 'listening', on: true }); voice.start(); } };
   const holdEnd = () => { if (voice.state === 'recording') voice.stop(); };
+  const pickSends = async (value) => { const r = await call('sends', { value }); if (r && r.ok) setSends(r.sends); else if (setNotice) setNotice((r && r.error) || 'That could not be saved.', { kind: 'warning' }); };
+  const forget = async (payload) => { const r = await call('memory', payload); if (r && r.ok) setMemory({ facts: r.facts || [], ways: r.ways || [], off: !!r.off }); };
   const forgetMarks = async () => { const r = await call('marks', { action: 'clear' }); if (r && r.ok) setMarks(r.list || []); };
   const revoke = async (g) => { const r = await call('grants', { action: 'revoke', app: g.bundleId || g.name || g.key }); if (r && r.ok) setGrants(r.grants || []); };
 
@@ -176,7 +184,13 @@ export function SwoopDivePanel({ settings = null, setNotice = null }) {
         {helperOk === false && <span className="muted">The native helper is not available.</span>}
       </div>
       {status && status.enabled && !canLive && <p data-testid="swoopdive-needs-key" style={{ margin: '6px 0' }}>SwoopDive needs a live-video model. Add an OpenAI or Gemini key to use it.</p>}
-      <p className="muted" style={{ margin: '6px 0' }}>While a task runs, SwoopDive sees your whole screen, sends its pictures to the realtime model and works with a pointer of its own in any app or browser. Your task is the permission: it does not ask at each step, waits 3 seconds before it sends, deletes or signs in, and asks before a payment you did not ask for. On a Mac you can go on working in other apps; clicking or typing in the app it works in pauses it. On Windows any click or key of yours pauses it. Escape twice stops it.</p>
+      <p className="muted" style={{ margin: '6px 0' }}>While a task runs, SwoopDive sees your whole screen, sends its pictures to the realtime model and works with a pointer of its own in any app or browser. Your task is the permission: it does not ask at each step, waits 3 seconds before it pays or deletes for good something you did not name, and pays only when your own words ask for that. On a Mac you can go on working in other apps; clicking or typing in the app it works in pauses it. On Windows any click or key of yours pauses it. Escape twice stops it.</p>
+      <label style={{ display: 'flex', flexDirection: 'column', gap: 4, margin: '8px 0' }}>Before something goes out or costs money
+        <select data-testid="swoopdive-sends-setting" value={sends} onChange={(e) => pickSends(e.target.value)} style={{ width: '100%', margin: 0 }}>
+          <option value="auto">Auto: what you ask for is also sent, posted or bought</option>
+          <option value="ask">Ask first: it stops, tells you what is ready, and waits for your yes</option>
+        </select>
+      </label>
       <textarea
         ref={taskRef}
         data-testid="swoopdive-task"
@@ -266,6 +280,17 @@ export function SwoopDivePanel({ settings = null, setNotice = null }) {
       {events.length > 0 && events[events.length - 1].pane && (
         <button type="button" className="btn-mini" style={{ marginTop: 6 }} data-testid="swoopdive-privacy" onClick={() => call('privacy', { pane: events[events.length - 1].pane })}>Open System Settings</button>
       )}
+      <details style={{ marginTop: 8 }} data-testid="swoopdive-memory">
+        <summary><span className="muted">What it remembers for later jobs</span> <span className="muted" data-no-i18n>({memory.facts.length + memory.ways.length})</span></summary>
+        <p className="muted" style={{ margin: '4px 0' }}>Things you told it, what it found out about your apps, and ways that worked. Passwords, codes and card numbers are never kept. It stays on this computer. What fits a job goes to the AI that does it.</p>
+        {memory.off && <p className="muted" style={{ margin: '4px 0' }}>Memory is turned off in Settings → Memory, so nothing is added or used now.</p>}
+        {memory.facts.length + memory.ways.length === 0 && <p className="muted" style={{ margin: '4px 0' }}>Nothing yet. In a chat with SwoopDive on, write “remember that …”.</p>}
+        <div style={{ maxHeight: 200, overflow: 'auto', fontSize: 12 }}>
+          {memory.facts.map((f) => <div key={f.id} className="swoopdive-kept"><span data-no-i18n>{f.app ? <b>{f.app}: </b> : null}{f.text}</span><button type="button" className="btn-mini" aria-label="Forget this" title="Forget this" onClick={() => forget({ action: 'drop', id: f.id })}>×</button></div>)}
+          {memory.ways.map((w) => <div key={w.id} className="swoopdive-kept"><span><span className="muted">Knows the way:</span> <span data-no-i18n>{w.task}</span></span><button type="button" className="btn-mini" aria-label="Forget this" title="Forget this" onClick={() => forget({ action: 'drop', id: w.id })}>×</button></div>)}
+        </div>
+        {memory.facts.length + memory.ways.length > 0 && <button type="button" className="btn-mini" style={{ marginTop: 4 }} data-testid="swoopdive-memory-clear" onClick={() => forget({ action: 'clear' })}>Clear its memory</button>}
+      </details>
       {marks.length > 0 && <details style={{ marginTop: 8 }} data-testid="swoopdive-marks">
         <summary><span className="muted">Already dealt with, so the next job skips it</span> <span className="muted" data-no-i18n>({marks.length})</span></summary>
         <div data-no-i18n style={{ maxHeight: 160, overflow: 'auto', fontSize: 12 }}>

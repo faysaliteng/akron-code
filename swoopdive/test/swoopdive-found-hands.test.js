@@ -44,6 +44,13 @@ test('found: fill never writes into the field that had the keyboard before', asy
   const never = await form(Infinity, fill); assert.strictEqual(never.Name, 'Kim'); assert.ok(never.error); assert.match(never.said, /did not go to the field/); assert.strictEqual((await form(Infinity, empty)).Name, 'Kim'); assert.strictEqual((await form(40, empty)).City, '');
 });
 
+test('found: a click on a field and then keys, given one by one, never write into what had the keyboard before', async () => {
+  const one = [{ action: 'click', name: 'City' }, { action: 'key', combo: 'cmd+a' }, { action: 'type', text: 'Lisbon' }];
+  for (const lag of [0, 80, 400]) { const f = await form(lag, one); assert.strictEqual(`${f.Name}/${f.City}`, 'Kim/Lisbon', `after ${lag} ms: ${f.said}`); }
+  const never = await form(Infinity, one); assert.strictEqual(never.Name, 'Kim'); assert.ok(never.error); assert.match(never.said, /did not go to the field/);
+  assert.strictEqual((await form(Infinity, [{ action: 'click', name: 'Name' }, { action: 'key', combo: 'cmd+a' }, { action: 'type', text: 'Ann' }])).Name, 'Ann', 'a field that had the keyboard already');
+});
+
 const wizard = async (lag, call) => { let page = 1; const pressed = []; const s = await start(ui({ controls: () => [{ role: 'AXHeading', title: page > 3 ? 'Finished' : `Page ${page}`, x: 100, y: 50, w: 300, h: 30 }, ...(page < 3 ? [B('Continue', 100, 400)] : page === 3 ? [B('Finish', 100, 400)] : [])], onClick: (c) => { if (!c || !/Continue|Finish/.test(c.title)) return; pressed.push(page); const p = page; setTimeout(() => { if (page === p) { page = p + 1; s.changed(); } }, lag); } }), 'go through the wizard'); await s.tools.call('swoopdive_steps', call); await s.tools.close(); return pressed.join(); };
 test('found: the same button on the next page is pressed when the next page is there', async () => {
   const c = (name) => ({ action: 'click', name }); for (const lag of [5, 200, 700]) assert.strictEqual(await wizard(lag, { steps: [c('Continue'), c('Continue'), c('Finish')] }), '1,2,3', `${lag} ms`); assert.strictEqual(await wizard(700, { steps: [{ action: 'click', name: 'Continue', until: 'Page 3' }] }), '1,2');
@@ -82,4 +89,24 @@ test('found: a field that puts a number into its own form has taken it; one that
   const phone = (v) => { const d = v.replace(/\D/g, '').slice(0, 10); return d.length > 6 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}` : d; }; let v = ''; let saved = 0; const app = { name: 'Google Chrome', bundleId: 'com.google.Chrome', pid: 9 };
   let s = await start(ui({ app, controls: () => [{ role: 'AXTextField', title: 'Phone', value: v, x: 100, y: 100, w: 200, h: 24, focused: true }, B('Save', 100, 300, 80, 24)], onType: (t) => { v = phone(v + t); s.changed(); }, onClick: (c) => { if (c && c.title === 'Save') { saved++; s.changed(); } } }), 'fill in the form and save it'); await s.tools.call('swoopdive_steps', { steps: [{ action: 'type', text: '5551234567' }, { action: 'click', name: 'Save' }] }); assert.strictEqual(v, '(555) 123-4567'); assert.strictEqual(saved, 1); assert.strictEqual(s.did.filter((d) => d[0] === 'type').length, 1); await s.tools.close();
   const sent = []; v = ''; const out = () => { sent.push(v); v = ''; }; s = await start(ui({ app, controls: () => [{ role: 'AXTextField', title: 'To do', value: v, x: 100, y: 100, w: 200, h: 24, focused: true }], onType: (t) => { for (const c of t) if (c === '\n') out(); else v += c; s.changed(); }, onKey: (k) => { if (k === 'return') out(); s.changed(); } }), 'write milk and bread on the list'); await s.tools.call('swoopdive_steps', { steps: [{ action: 'type', text: 'milk\n' }, { action: 'type', text: 'bread\n' }] }); assert.deepStrictEqual(sent, ['milk', 'bread']); await s.tools.close();
+});
+
+test('found: what comes to the front with an opened app may be an old document: nothing is typed or deleted in it that was meant for a new page', async () => {
+  const app = { name: 'TextEdit', bundleId: 'com.apple.TextEdit', pid: 12 };
+  // The program brings back a document of the last time; cmd+n brings a new page after `late` ms, or never.
+  const play = async (steps, { late = Infinity, old = 'my own list', begin = 'old list.txt', role = 'AXTextArea', inWords = false } = {}) => {
+    const docs = { 'old list.txt': old, Untitled: '' }; let on = begin; let s = null;
+    s = ui({ app, inWords, title: () => on, controls: () => [B('New', 300, 20), { role, title: '', value: docs[on], x: 50, y: 100, w: 700, h: 500, focused: true }], agentOptions: { openApp: async () => null }, onType: (t) => { docs[on] += t; s.changed(); },
+      onClick: (c) => { if (c && c.title === 'New') setTimeout(() => { on = 'Untitled'; s.changed(); }, 50); }, onKey: (k) => { if (k === 'cmd+n' && late < Infinity) setTimeout(() => { on = 'Untitled'; s.changed(); }, late); if (k === 'delete') { docs[on] = ''; s.changed(); } } });
+    await start(s, 'write a letter to Lena'); const r = await s.tools.call('swoopdive_steps', { steps }); await s.tools.close(); return { ...docs, error: !!r.isError, said: text(r) };
+  };
+  const open = { action: 'open', app: 'TextEdit' }; const fresh = { action: 'key', combo: 'cmd+n' }; const write = { action: 'type', text: 'Dear Lena' };
+  let r = await play([open, write]); assert.deepStrictEqual([r['old list.txt'], r.error], ['my own list', true]); assert.match(r.said, /"old list\.txt" is in front with text in it that you have not seen/);
+  r = await play([open, fresh, write], { late: 700 }); assert.deepStrictEqual([r['old list.txt'], r.Untitled, r.error], ['my own list', 'Dear Lena', false], 'the new page comes late: it is waited for');
+  r = await play([open, fresh, write]); assert.deepStrictEqual([r['old list.txt'], r.error], ['my own list', true], 'and when it never comes, nothing is typed');
+  r = await play([open, { action: 'key', combo: 'cmd+a' }, { action: 'key', combo: 'delete' }]); assert.deepStrictEqual([r['old list.txt'], r.error], ['my own list', true], 'nor deleted');
+  r = await play([open, { action: 'click', name: 'New' }, write]); assert.deepStrictEqual([r['old list.txt'], r.Untitled], ['my own list', 'Dear Lena']);
+  r = await play([open, write], { begin: 'Untitled' }); assert.deepStrictEqual([r.Untitled, r.error], ['Dear Lena', false], 'an empty page is what it was opened for');
+  r = await play([write]); assert.deepStrictEqual([r['old list.txt'], r.error], ['my own listDear Lena', false], 'the page that was in front when the AI answered is one it has seen');
+  r = await play([open, write], { role: 'AXTextField', old: 'https://a.example' }); assert.strictEqual(r.error, false, 'an address field is no document');
 });

@@ -4,6 +4,7 @@ import {
   createUtteranceDetector, frameLevel, joinFrames, speechTextFromMarkdown, nextReplyToSpeak, heardIds,
   PREROLL_FRAMES, LISTEN_OPTS, BARGE_IN_OPTS,
 } from '../voice-loop.mjs';
+import { callsSwoopDive, swoopdiveState } from '../utils/swoopdiveChat.js';
 
 /**
  * Hunt 53 item 6: stop everything one audio graph holds; each part may be missing (the graph
@@ -40,7 +41,7 @@ export function useVoiceConversation({ send, messages, streaming, settings, conv
 
   const latest = useRef({});
   latest.current = {
-    send, messages, onError,
+    send, messages, onError, convId,
     opts: { engine: (settings && settings.voiceEngine) || 'auto', lang: (settings && settings.voiceLang) || 'en-US' },
   };
   const tell = (msg) => { if (msg && latest.current.onError) latest.current.onError(msg); };
@@ -70,7 +71,7 @@ export function useVoiceConversation({ send, messages, streaming, settings, conv
       tell((e && e.message) || 'Voice mode could not understand that recording.');
     }
     if (!phaseRef.current) return; // turned off meanwhile
-    if (!text) { listen(); return; }
+    if (!text || (swoopdiveState.of(latest.current.convId).quiet && !callsSwoopDive(text))) { listen(); return; } // the user talks with somebody else
     sawStreamRef.current = false;
     setPhase('thinking');
     try { await latest.current.send(text); } catch (_) {}
@@ -123,7 +124,7 @@ export function useVoiceConversation({ send, messages, streaming, settings, conv
     if (phaseRef.current !== 'thinking') return;
     if (streaming) { sawStreamRef.current = true; return; }
     const reply = nextReplyToSpeak(messages, spokenRef.current);
-    if (reply) { spokenRef.current.add(reply.id); speakReply(reply.text); return; }
+    if (reply) { spokenRef.current.add(reply.id); if (swoopdiveState.of(latest.current.convId).quiet) listen(); else speakReply(reply.text); return; } // nothing is read aloud into a call
     if (sawStreamRef.current) { sawStreamRef.current = false; listen(); } // the turn ended with no answer (stopped or failed)
   }, [messages, streaming, speakReply, listen]);
 

@@ -57,9 +57,9 @@ test('wired: the run\'s end sends unread notes back; App queues them and a refus
   const app = read('src', 'App.jsx');
   assert.match(app, /else if \(evt && evt\.type === 'steer-unread'\) setQueued\(\(q\) => addUnreadSteerNotes\(q, evt, uid\)\);/);
   assert.match(app, /if \(steerRefused\(await window\.autobot\.resume\(targetRun\.runId, text\)\)\) setQueued\(/);
-  // Enter queues while it works; Cmd/Ctrl+Enter tells the running agent now.
+  // Enter queues while it works; Cmd/Ctrl+Enter tells the running agent now, and so does Enter while SwoopDive has the screen.
   const bar = read('src', 'components', 'chat', 'InputBarView.jsx');
-  assert.match(bar, /if \(streaming && \(e\.metaKey \|\| e\.ctrlKey\)\) send\(undefined, undefined, undefined, \{ steer: true \}\);\s+else send\(\);/);
+  assert.match(bar, /if \(toSwoopDive \|\| \(streaming && \(e\.metaKey \|\| e\.ctrlKey\)\)\) send\(undefined, undefined, undefined, \{ steer: true \}\);\s+else send\(\);/);
   assert.match(app, /if \(!forceImmediate && \(\(targetRun && targetRun\.streaming\) \|\| \(targetConvId && sendingLocksRef\.current\.has\(targetConvId\)\)\)\) \{[\s\S]{0,400}setQueued\(\(q\) => \[\.\.\.q, \{ id: uid\(\), text, atts, convId: targetConvId, paused: false \}\]\);/);
   // The steered note is answered first.
   assert.match(read('electron', 'llm.js'), /const STEER_PREFIX = '\[The user wrote this while you were working\. Reply to it first/);

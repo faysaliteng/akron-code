@@ -145,7 +145,7 @@ function makeExecutor(spec) {
     if (spec.runtime === 'bash') {
       if (process.platform === 'win32') {
         cmd = 'powershell.exe';
-        argv = ['-NoLogo', '-NoProfile', '-Command', spec.script];
+        argv = ['-NoLogo', '-NoProfile', '-Command', require('./win-sandbox').psUtf8(spec.script)];
       } else {
         cmd = require('./paths').defaultPosixShell();
         argv = ['-c', spec.script];

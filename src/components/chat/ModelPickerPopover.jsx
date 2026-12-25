@@ -289,23 +289,36 @@ export function ModelPickerPopover({
     return false;
   }, [effectiveRoutingMode, provider.oauthProvider, provider.model, provider.baseURL]);
 
+  // The models a section draws. The arrow keys walk through the same ones: Enter could choose a model that was not on the screen.
+  const isGroupCollapsed = (sg) => !!collapsedProviders[sg.id] && !query && prefs.layout !== 'compact' && prefs.layout !== 'grid';
+  const cardLimitOf = (sg) => ((query || expandedCards[sg.id]) ? sg.models.length : (sg.id === 'antigravity' ? 28 : 14));
+  const shownModels = (sg) => (prefs.layout === 'compact' ? sg.models
+    : prefs.layout === 'grid' ? sg.models.slice(0, query ? 24 : 6)
+      : isGroupCollapsed(sg) ? [] : sg.models.slice(0, cardLimitOf(sg)));
+  const shownConfigured = visibleConfigured.slice(0, query ? 80 : 24);
+
   // Flat list for keyboard arrow navigation
   const flatNavItems = useMemo(() => {
     const flat = [];
     for (const p of pinnedItems) flat.push(p);
-    for (const sg of visibleSubscriptions) {
-      if (!collapsedProviders[sg.id]) {
-        for (const m of sg.models) flat.push(m);
-      }
-    }
-    for (const c of visibleConfigured) flat.push(c);
+    for (const sg of visibleSubscriptions) flat.push(...shownModels(sg));
+    for (const c of shownConfigured) flat.push(c);
     for (const u of visibleUnconfigured) flat.push(u);
     return flat;
-  }, [pinnedItems, visibleSubscriptions, visibleConfigured, visibleUnconfigured, collapsedProviders]);
+  }, [pinnedItems, visibleSubscriptions, visibleConfigured, visibleUnconfigured, collapsedProviders, expandedCards, query, prefs.layout]);
 
   useEffect(() => {
     setKbIdx((i) => (flatNavItems.length ? Math.min(i, flatNavItems.length - 1) : 0));
   }, [flatNavItems.length]);
+
+  // The list goes along with the arrow keys; opening the picker or typing leaves it where it is.
+  const arrowMovedRef = useRef(false);
+  useEffect(() => {
+    if (!arrowMovedRef.current) return;
+    arrowMovedRef.current = false;
+    const el = modelMenuRef.current && modelMenuRef.current.querySelector('.kb-focus');
+    if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
+  }, [kbIdx]);
 
   const onSearchKeyDown = (e) => {
     if (isComposingEvent(e)) return; // an IME is composing: Enter picks a candidate, not a model
@@ -319,9 +332,11 @@ export function ModelPickerPopover({
     if (!flatNavItems.length) return;
     if (e.key === 'ArrowDown') {
       e.preventDefault();
+      arrowMovedRef.current = flatNavItems.length > 1;
       setKbIdx((i) => (i + 1) % flatNavItems.length);
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
+      arrowMovedRef.current = flatNavItems.length > 1;
       setKbIdx((i) => (i - 1 + flatNavItems.length) % flatNavItems.length);
     } else if (e.key === 'Enter') {
       e.preventDefault();
@@ -720,7 +735,7 @@ export function ModelPickerPopover({
                     <button
                       key={'pinpill:' + item.pinKey}
                       type="button"
-                      className={'mp-pin-pill' + (active ? ' on' : '')}
+                      className={'mp-pin-pill' + (active ? ' on' : '') + (flatNavItems[kbIdx] === item ? ' kb-focus' : '')}
                       onClick={() => selectItem(item)}
                     >
                       <ModelLogo model={item.id} provider={item.providerKey} size={13} />
@@ -773,7 +788,7 @@ export function ModelPickerPopover({
                         {sg.connected ? 'Reconnect' : 'Sign in'}
                       </button>
                     </div>
-                    {sg.models.map((m) => renderModelItem(m, `cmp:${sg.id}:${m.id}`, m))}
+                    {shownModels(sg).map((m) => renderModelItem(m, `cmp:${sg.id}:${m.id}`, m))}
                   </React.Fragment>
                 ))}
               </div>
@@ -793,14 +808,14 @@ export function ModelPickerPopover({
                   ))}
                 </div>
                 <div className="mp-grid">
-                  {visibleSubscriptions.flatMap((sg) => sg.models.slice(0, query ? 24 : 6).map((m) => renderModelItem(m, `grd:${sg.id}:${m.id}`, m)))}
+                  {visibleSubscriptions.flatMap((sg) => shownModels(sg).map((m) => renderModelItem(m, `grd:${sg.id}:${m.id}`, m)))}
                 </div>
               </div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
                 {visibleSubscriptions.map((sg) => {
-                  const isCollapsed = !!collapsedProviders[sg.id] && !query;
-                  const cardLimit = (query || expandedCards[sg.id]) ? sg.models.length : (sg.id === 'antigravity' ? 28 : 14);
+                  const isCollapsed = isGroupCollapsed(sg);
+                  const cardLimit = cardLimitOf(sg);
                   return (
                     <div key={sg.id} className={'mp-sub-card' + (sg.connected ? ' connected' : '')} data-testid={`sub-card-${sg.id}`}>
                       <div className="mp-sub-head">
@@ -849,7 +864,7 @@ export function ModelPickerPopover({
 
                       {!isCollapsed && (
                         <div>
-                          {sg.models.slice(0, cardLimit).map((m) => renderModelItem(m, `crd:${sg.id}:${m.id}`, m))}
+                          {shownModels(sg).map((m) => renderModelItem(m, `crd:${sg.id}:${m.id}`, m))}
                           {sg.models.length > cardLimit && (
                             <button
                               type="button"
@@ -885,7 +900,7 @@ export function ModelPickerPopover({
               </button>
             )}
             <div className={prefs.layout === 'grid' ? 'mp-grid' : ''}>
-              {visibleConfigured.slice(0, query ? 80 : 24).map((item) => renderModelItem(item, item.row.key, item))}
+              {shownConfigured.map((item) => renderModelItem(item, item.row.key, item))}
             </div>
           </div>
         )}

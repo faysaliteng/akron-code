@@ -50,6 +50,16 @@ function keychainKey(service, { platform = process.platform, execFileSync = null
 
 function parseArgs(a) { if (a && typeof a === 'object') return a; try { return JSON.parse(String(a || '{}')); } catch (_) { return { _raw: String(a || '') }; } }
 
+const isCli = (p) => { try { return require('./cli-runner').isCliProvider(p); } catch (_) { return false; } };
+/**
+ * SwoopDive has a loop of its own and asks the model for one answer after the other. Google does not allow its Antigravity
+ * plan to be used like that ("repurposing the Antigravity harness as a raw model proxy for an external agent loop",
+ * antigravity.google/docs/faq, read 24 Dec 2026) and may close the user's access. A Gemini API key is fine, and so are chats
+ * and teams with Antigravity: there Google's own program does the work.
+ */
+const onGooglePlan = (p) => { if (!isCli(p)) return false; try { return /^(?:antigravity|agy|google|gemini)$/.test(require('./cli-runner').providerKind(p)); } catch (_) { return false; } };
+const NO_GOOGLE_PLAN = 'SwoopDive cannot use your Google Antigravity plan: Google does not allow that use and could close your access. Choose another model for this chat, or add a Gemini API key in Settings → Models.';
+
 /**
  * The main provider over Akron's layer. The runtime is resolved per call (the saved provider may change
  * between runs), normalised like a chat turn's; CLI-backed accounts work because llm.chatCompletion routes them.
@@ -70,10 +80,10 @@ function createAkronProvider({ resolve = null, llm = null, now = Date.now, env =
     if (!(rt && rt.provider && ph.isUsableProviderNode(rt.provider))) throw Object.assign(new Error('No model is configured. Pick a provider in Settings → Models first.'), { code: 'no_provider' });
     const L = theLlm();
     const p = typeof L.normalizeProvider === 'function' ? { ...rt.provider, ...L.normalizeProvider(rt.provider) } : rt.provider;
+    if (onGooglePlan(p)) throw Object.assign(new Error(NO_GOOGLE_PLAN), { code: 'google_plan' });
     last = p;
     return p;
   }
-  const isCli = (p) => { try { return require('./cli-runner').isCliProvider(p); } catch (_) { return false; } };
   async function complete({ messages, tools = null, maxTokens = 400, signal = null, onDelta = null } = {}) {
     const t0 = now();
     const p = await hydrated();
@@ -154,4 +164,4 @@ function journalCipher() {
   } catch (_) { return null; }
 }
 
-module.exports = { createAkronProvider, fastProviderFor, realtimeFor, withKeyHint, journalCipher, liveKeysFromSettings, keychainKey, NO_LIVE_HINT };
+module.exports = { createAkronProvider, onGooglePlan, NO_GOOGLE_PLAN, fastProviderFor, realtimeFor, withKeyHint, journalCipher, liveKeysFromSettings, keychainKey, NO_LIVE_HINT };

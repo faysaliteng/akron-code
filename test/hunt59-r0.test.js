@@ -204,7 +204,7 @@ test('15. counted labels are translatable (tf() templates or whole text nodes); 
   assert.match(src('components', 'CodeReviewPane.jsx'), /tf\('\{i\} of \{n\}'/);
   assert.match(src('components', 'AutomationsView.jsx'), /tf\('Runs in \{path\}', \{ path: taskCwd \}\)/);
   assert.match(src('components', 'MissionControlPane.jsx'), /tf\('\{n\} done', \{ n: a\.done \}\)/);
-  assert.match(src('components', 'LiveProgress.jsx'), /<>\{'Worked for'\}/);
+  assert.match(src('App.jsx'), /<span className="rmeta-long">Worked for /);
   const nc = loadNotificationCenterRelTime();
   const realDoc = global.document;
   try {

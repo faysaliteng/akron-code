@@ -329,6 +329,7 @@
 :where(:root[data-surface="emerald-carbon"]) .seg-control,
 :where(:root[data-surface="emerald-carbon"]) .routing-mode-wrap,
 :where(:root[data-surface="emerald-carbon"]) .mode-toggle,
+:where(:root[data-surface="emerald-carbon"]) .swoopdive-switch,
 :where(:root[data-surface="emerald-carbon"]) .cust-seg-toggle,
 :where(:root[data-surface="emerald-carbon"]) .rl-tab,
 :where(:root[data-surface="emerald-carbon"]) .rl-scrubber,

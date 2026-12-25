@@ -425,7 +425,7 @@ test('live updates: each agent and the whole run are described in plain words', 
   assert.equal(toolPhrase('read_file', '/Users/x/akron-queue/src/lib/time.js'), 'Reading lib/time.js');
   assert.equal(toolPhrase('run_command', 'npm test'), 'Running npm test');
   assert.equal(toolPhrase('Edit', 'public/js/staff.js'), 'Editing js/staff.js');
-  assert.equal(toolPhrase('TodoWrite', ''), 'Updating the plan');
+  assert.equal(toolPhrase('TodoWrite', ''), 'Working'); // its own list is nothing to tell (24 Dec 2026)
   assert.equal(toolPhrase('Bash', ''), 'Running a command');
   // The tail of a JSON plan is not a sentence to show.
   assert.equal(lastSentence('the check you ran.","owns":["/tmp/t/fib.txt"]}],"synthesis":"Confirm both files exist'), '');
@@ -549,7 +549,7 @@ test('queue by default, inject on request: Enter while a run works queues; Cmd/C
   // turn). Paused runs, Cmd/Ctrl+Enter (opts.steer) and Send now go into the running turn.
   assert.match(app, /targetRun\.streaming && \(targetRun\.paused \|\| \(!forceImmediate && opts && opts\.steer && !atts\.length\)\) && text && targetRun\.runId/);
   const bar = fs.readFileSync(path.join(__dirname, '..', 'src', 'components', 'chat', 'InputBarView.jsx'), 'utf8');
-  assert.match(bar, /if \(streaming && \(e\.metaKey \|\| e\.ctrlKey\)\) send\(undefined, undefined, undefined, \{ steer: true \}\);/);
+  assert.match(bar, /if \(toSwoopDive \|\| \(streaming && \(e\.metaKey \|\| e\.ctrlKey\)\)\) send\(undefined, undefined, undefined, \{ steer: true \}\);/);
   const stream = fs.readFileSync(path.join(__dirname, '..', 'src', 'hooks', 'useAutobotEventStream.js'), 'utf8');
   assert.match(stream, /\*\*You, while it was working:\*\*/);
 

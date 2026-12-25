@@ -90,7 +90,7 @@ export function StorageSection({ setNotice }) {
     if ((!r || !r.ok) && setNotice) setNotice('Could not open the folder' + (r && r.error ? ': ' + r.error : '.'));
   };
 
-  const groups = data ? data.groups.filter((g) => g.bytes > 0 || g.id !== 'other') : [];
+  const groups = data && Array.isArray(data.groups) ? data.groups.filter((g) => g.bytes > 0 || g.id !== 'other') : [];
   const total = data ? data.total : 0;
 
   return (

@@ -72,9 +72,7 @@ export function buildCommittedAssistantMessage(run, errorText = '', opts = {}) {
  * Manages concurrent per-conversation run states (`runsByConv`) so multiple sessions
  * can stream simultaneously while `+ New chat` and other idle tabs remain usable.
  */
-export function useSessionRuns({ activeId, setConvs, setPermissionQueue, setQuestionQueue, setPermError, setScrolledAway }) {
-  const activeIdRef = useRef(activeId);
-  activeIdRef.current = activeId;
+export function useSessionRuns({ activeId, setConvs, setPermissionQueue, setQuestionQueue, setPermError }) {
   const [runsByConv, setRunsByConv] = useState({});
   const runsByConvRef = useRef({});
   const convByRunIdRef = useRef(new Map());
@@ -150,8 +148,7 @@ export function useSessionRuns({ activeId, setConvs, setPermissionQueue, setQues
     });
 
     if (setPermError) setPermError('');
-    // The open chat as it is now: a listener may hold an older copy of this function (hunt 59).
-    if (setScrolledAway && convId === activeIdRef.current) setScrolledAway(false);
+    // The end of a turn, or Stop, never moves the reader: one who scrolled up stays there (a message they send brings them down).
     if (setPermissionQueue && finishedRunId) {
       setPermissionQueue((q) => q.filter((p) => !p.runId || p.runId !== finishedRunId));
     }
@@ -173,7 +170,7 @@ export function useSessionRuns({ activeId, setConvs, setPermissionQueue, setQues
       } : c)));
     }
     return committedRun;
-  }, [setConvs, setPermissionQueue, setQuestionQueue, setPermError, setScrolledAway, setRunsSync]);
+  }, [setConvs, setPermissionQueue, setQuestionQueue, setPermError, setRunsSync]);
 
   const activeRun = activeId ? (runsByConv[activeId] || null) : null;
   const streaming = Boolean(activeRun && activeRun.streaming);

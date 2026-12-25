@@ -1,11 +1,16 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 
 export function filterQueueForConv(queue, convId) {
   if (!Array.isArray(queue) || !convId) return [];
   return queue.filter((item) => item && item.convId === convId);
 }
 
-export function pickNextRunnableQueued(queue, pausedByConv = {}, streamingConvIds = null) {
+// Ids of queued messages open in an edit field. The queue used to send such a message with its old text when the
+// turn ended: the field vanished with the changes in it. Shared by every tray of the window, because App picks the
+// next message without knowing about the trays' own state.
+export const EDITED_IDS = new Set();
+
+export function pickNextRunnableQueued(queue, pausedByConv = {}, streamingConvIds = null, heldIds = EDITED_IDS) {
   if (!Array.isArray(queue) || queue.length === 0) {
     return { next: null, rest: [] };
   }
@@ -13,8 +18,11 @@ export function pickNextRunnableQueued(queue, pausedByConv = {}, streamingConvId
   const busySet = streamingConvIds instanceof Set
     ? streamingConvIds
     : (Array.isArray(streamingConvIds) ? new Set(streamingConvIds) : null);
+  const waiting = new Set(); // chats whose message is being edited: the later ones wait too, so the order stays
   const idx = queue.findIndex((item) => {
     if (!item || item.paused) return false;
+    if (heldIds && heldIds.has(item.id)) waiting.add(item.convId || '__new__');
+    if (waiting.has(item.convId || '__new__')) return false;
     if (item.convId && map[item.convId]) return false;
     if (busySet && busySet.has(item.convId || '__new__')) return false;
     return true;
@@ -96,11 +104,29 @@ export default function MessageQueueTray({
   onUpdateItemText,
   onSendNow,
   onDeleteItem,
+  hidden = false, // in a workbench that is mounted but not on screen
 }) {
   const [dragId, setDragId] = useState(null);
   const [dragOverId, setDragOverId] = useState(null);
   const [editingId, setEditingId] = useState(null);
   const [editDraft, setEditDraft] = useState('');
+
+  // Held only while the field is on screen: a closed tray, another chat or the other workbench never blocks the queue.
+  const edited = editingId ? (items || []).find((x) => x.id === editingId) : null;
+  const heldId = edited && !hidden ? editingId : null;
+  const latestRef = useRef(null);
+  latestRef.current = { items: items || [], update: onUpdateItemText };
+  useEffect(() => {
+    if (!heldId) return undefined;
+    EDITED_IDS.add(heldId);
+    const before = edited;
+    return () => {
+      EDITED_IDS.delete(heldId);
+      // The queue is looked at only when it changes, and its turn may have come meanwhile: the same text again wakes it.
+      const { items: now, update } = latestRef.current;
+      if (update) update(heldId, (now.find((x) => x.id === heldId) || before).text || ''); // `before`: another chat's queue is shown now
+    };
+  }, [heldId]);
 
   if (!items || items.length === 0) return null;
 

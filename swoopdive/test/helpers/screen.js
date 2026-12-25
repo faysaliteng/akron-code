@@ -4,12 +4,13 @@ require('./seal');
 const dd = require('../..'); const { createSwoopDiveTools } = require('../../src/mcp'); const { buildSnapshot, renderSnapshot } = require('../../src/ax-snapshot'); const { createWatcher } = require('../../src/watch');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /** controls(): [{role,title,value,x,y,w,h,focused,secure,enabled}] in screen points */
-function ui({ app = { name: 'Safari', bundleId: 'com.apple.Safari', pid: 7 }, controls, onClick = () => {}, onType = () => {}, onKey = () => {}, ocr = null, W = 1200, H = 800, picScale = 1, inWords = false, jpeg = 'QUJD', agentOptions = {}, patch = null, stepMs = 45000, lines = null }) {
+function ui({ app = { name: 'Safari', bundleId: 'com.apple.Safari', pid: 7 }, controls, onClick = () => {}, onType = () => {}, onKey = () => {}, ocr = null, W = 1200, H = 800, picScale = 1, inWords = false, jpeg = 'QUJD', agentOptions = {}, patch = null, stepMs = 45000, lines = null, title = 'Page' }) {
   let frame = 1; let changedAt = Date.now() - 5000; const u = { did: [], log: [] };
   u.changed = () => { frame++; changedAt = Date.now(); };
   const all = () => (typeof controls === 'function' ? controls() : controls);
-  const nodes = () => { const out = [{ i: 0, p: -1, role: 'AXWindow', title: 'Page', x: 0, y: 0, w: W, h: H }]; for (const c of all()) out.push({ i: out.length, p: 0, enabled: true, actions: /Button|Link|MenuItem|CheckBox/.test(c.role) ? ['Press'] : [], ...c }); return out; };
-  const see = () => { const s = buildSnapshot({ snap: 's' + frame, nodes: nodes(), app, focusedWindow: 'Page', focusKnown: true }, { maxElements: 500 }); return { snapshot: s, text: renderSnapshot(s) }; };
+  const named = () => (typeof title === 'function' ? title() : title);
+  const nodes = () => { const out = [{ i: 0, p: -1, role: 'AXWindow', title: named(), x: 0, y: 0, w: W, h: H }]; for (const c of all()) out.push({ i: out.length, p: 0, enabled: true, actions: /Button|Link|MenuItem|CheckBox/.test(c.role) ? ['Press'] : [], ...c }); return out; };
+  const see = () => { const s = buildSnapshot({ snap: 's' + frame, nodes: nodes(), app, focusedWindow: named(), focusKnown: true }, { maxElements: 500 }); return { snapshot: s, text: renderSnapshot(s) }; };
   const at = (x, y) => { const l = all().filter((c) => x >= c.x && x < c.x + c.w && y >= c.y && y < c.y + c.h).sort((a, b) => a.w * a.h - b.w * b.h); return l[0] || null; };
   const native = {
     hit: async ({ x, y }) => { const c = at(x, y); return { ok: true, hit: true, app, pid: app.pid, node: c ? { role: c.role, title: c.title || '', value: c.value || '', x: c.x, y: c.y, w: c.w, h: c.h, subrole: c.subrole } : { role: 'AXWebArea', title: 'Page', x: 0, y: 0, w: W, h: H } }; },

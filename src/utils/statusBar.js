@@ -85,7 +85,7 @@ export function infoLine(row, now = Date.now()) {
     return ['at its limit', lift].filter(Boolean).join(' · ');
   }
   if (r.facts && !(r.windows || []).length && (r.facts.useShort || r.facts.use || r.facts.credits)) return r.facts.useShort || r.facts.use || r.facts.credits;
-  return r.info ? (r.short || 'in its own window') : '';
+  return r.info ? (r.short || 'shown only in its own app') : '';
 }
 /** Rows the status bar draws a meter for: those with windows (a limit Akron saw counts as one). */
 export function meterRows(rows) {
@@ -103,7 +103,7 @@ export function memoryText(bytes) {
 // Item 84: every signed-in subscription, not only Claude. A row's account starts with
 // Akron's provider id ("claude:…", "chatgpt:codex-cli", "antigravity:…").
 export const VENDOR_MODEL = { claude: 'claude', codex: 'gpt-5', chatgpt: 'gpt-5', openai: 'gpt-5', antigravity: 'gemini', gemini: 'gemini', grok: 'grok', kimi: 'kimi', copilot: 'copilot', cursor: 'cursor-auto', zai: 'glm-coding-plan' };
-const VENDOR_NAMES = { claude: 'Claude', codex: 'Codex', chatgpt: 'Codex', openai: 'Codex', antigravity: 'Antigravity', gemini: 'Gemini', grok: 'Grok', kimi: 'Kimi', copilot: 'Copilot', cursor: 'Cursor', zai: 'Z.ai' };
+const VENDOR_NAMES = { claude: 'Claude', codex: 'Codex', chatgpt: 'Codex', openai: 'Codex', antigravity: 'Antigravity', gemini: 'Gemini', grok: 'Grok', kimi: 'Kimi', copilot: 'Copilot', cursor: 'Cursor', opencode: 'OpenCode', zai: 'Z.ai' };
 
 export function vendorOf(row) {
   const k = String((row && (row.account || row.label)) || '').split(':')[0].toLowerCase();

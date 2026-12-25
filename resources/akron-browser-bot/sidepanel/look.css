@@ -56,8 +56,6 @@ html, body {
   -webkit-font-smoothing: antialiased;
 }
 
-#plan { display: none !important; }
-
 /* ---------- Header / Topbar ---------- */
 .topbar {
   background: var(--bg-2);
@@ -278,100 +276,6 @@ html[data-theme="dark"] .msg.assistant .bubble,
   cursor: pointer; font-family: var(--font);
 }
 .msg-action-btn:hover { color: var(--text); border-color: var(--accent); }
-
-/* ---------- Inline Akron Code Checklist / Plan Card ---------- */
-.live-plan-card {
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--bg-2);
-  overflow: hidden;
-  width: 100%;
-  margin: 2px 0;
-}
-.live-plan-card.is-live {
-  border-color: rgba(16, 185, 129, 0.38);
-  background: rgba(16, 185, 129, 0.06);
-}
-.live-plan-card.is-done {
-  border-color: var(--line);
-}
-.live-plan-head {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 10px;
-  border: 0;
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
-  text-align: left;
-}
-.live-plan-head:hover { background: var(--accent-soft); }
-
-.live-plan-ico {
-  width: 15px; height: 15px; flex: 0 0 auto;
-  display: inline-flex; align-items: center; justify-content: center;
-  color: var(--accent);
-}
-.live-plan-ico svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.plan-spin-ring {
-  width: 13px; height: 13px; border-radius: 50%;
-  border: 2px solid rgba(16, 185, 129, 0.25);
-  border-top-color: var(--accent);
-  animation: spin 0.75s linear infinite;
-}
-
-.live-plan-title {
-  flex: 1 1 auto; min-width: 0;
-  font-weight: 600; color: var(--text);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.live-plan-bar {
-  width: 48px; height: 4px; border-radius: 999px;
-  background: var(--bg-3); overflow: hidden; flex: 0 0 auto;
-}
-.live-plan-fill {
-  display: block; height: 100%; width: 0%;
-  border-radius: 999px; background: var(--accent);
-  transition: width 0.25s ease;
-}
-.live-plan-ratio {
-  font-size: 11px; color: var(--muted); font-family: var(--mono); flex: 0 0 auto;
-}
-.live-plan-caret { font-size: 11px; color: var(--muted); flex: 0 0 auto; }
-
-.live-plan-list {
-  display: flex; flex-direction: column; gap: 5px;
-  padding: 7px 10px 9px;
-  border-top: 1px solid var(--line);
-}
-.live-plan-list[hidden] { display: none; }
-
-.live-plan-row {
-  display: flex; align-items: flex-start; gap: 8px;
-  font-size: 12px; line-height: 1.42; color: var(--text);
-}
-.live-plan-row.completed { color: var(--muted); }
-.live-plan-row.pending { color: var(--muted); }
-
-.live-plan-mark {
-  width: 16px; min-height: 17px; flex: 0 0 auto;
-  display: inline-flex; align-items: center; justify-content: center;
-  margin-top: 1px;
-}
-.live-plan-row.completed .live-plan-mark svg {
-  width: 13px; height: 13px; stroke: var(--accent); fill: none; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round;
-}
-.live-plan-circle {
-  width: 15px; height: 15px; border-radius: 50%;
-  border: 1px solid var(--line-strong);
-  color: var(--muted); font-size: 9.5px; font-weight: 600;
-  display: inline-flex; align-items: center; justify-content: center;
-}
-.live-plan-text { flex: 1 1 auto; min-width: 0; word-break: break-word; }
 
 /* Antigravity / Akron Code 4-dot wave */
 .live-dots-loader {

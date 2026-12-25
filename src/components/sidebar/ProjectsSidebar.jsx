@@ -1,7 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { countOf } from '../../utils/plural.js';
 import { Icon } from '../Icon.jsx';
-import { childrenByParent } from '../../utils/subchats.js';
+import { nestedRows } from '../../utils/subchats.js';
 import { askText } from '../TextPromptDialog.jsx';
 import { loadFolders, saveFolders, folderList, renameFolder, deleteFolder, cleanFolderName } from './convFolders.js';
 import { ModelLogo, resolveModelBrand } from '../ModelLogo.jsx';
@@ -101,8 +101,6 @@ export function ProjectsSidebar({
   const [projDropOn, setProjDropOn] = useState('');
   const [menuConvId, setMenuConvId] = useState(null);
   // Sub-chats sit under their parent (folded state per parent; open by default).
-  const kids = useMemo(() => childrenByParent(convs), [convs]);
-  const convIds = useMemo(() => new Set((convs || []).map((c) => c && c.id)), [convs]);
   const [foldedKids, setFoldedKids] = useState({});
   const [renamingConvId, setRenamingConvId] = useState(null);
   const [renameDraft, setRenameDraft] = useState('');
@@ -417,8 +415,9 @@ export function ProjectsSidebar({
       const card = cards && cards.find((cd) => cd.convs.some((c) => c && c.id === id));
       if (card) open['wt:' + card.key] = false;
       setCollapsedGroups((m) => ({ ...m, ...open }));
-      const conv = (convs || []).find((c) => c && c.id === id);
-      if (conv && conv.parentId) setFoldedKids((m) => ({ ...m, [conv.parentId]: false }));
+      const above = {}; // every parent over it, at any depth
+      for (let c = (convs || []).find((x) => x && x.id === id); c && c.parentId && !(c.parentId in above); c = (convs || []).find((x) => x && x.id === c.parentId)) above[c.parentId] = false;
+      setFoldedKids((m) => ({ ...m, ...above }));
       setTimeout(() => {
         const root = treeRef.current || document;
         const row = root.querySelector(`[data-conv-id="${String(id).replace(/["\\]/g, '\\$&')}"]`);
@@ -435,9 +434,7 @@ export function ProjectsSidebar({
   }, [groups, wsMap, convs]);
 
   // One agent row (also used inside the branch cards).
-  const renderConv = (c, grp) => {
-              const isSub = Boolean(c.parentId && convIds.has(c.parentId));
-              const subCount = (kids.get(c.id) || []).length;
+  const renderConv = ({ c, sub: isSub, subCount }, grp) => {
               const isWorking = !!(
                 (streamingConvIds && typeof streamingConvIds.has === 'function' && streamingConvIds.has(c.id))
                 || (streaming && (streamingConvId === c.id || (!streamingConvId && c.id === activeId)))
@@ -931,10 +928,7 @@ export function ProjectsSidebar({
               <div className="muted folder-empty">Empty. Drag chats here, or use ⋮ → Move to section.</div>
             )}
             {showRows && (() => {
-              const rowsOf = (list) => list
-                .filter((c) => !(c.parentId && convIds.has(c.parentId)))
-                .flatMap((top) => [top, ...(foldedKids[top.id] ? [] : (kids.get(top.id) || []))])
-                .map((c) => renderConv(c, grp));
+              const rowsOf = (list) => nestedRows(list, foldedKids).map((row) => renderConv(row, grp));
               // Item 50 (Orca-style): a git project shows one card per worktree,
               // the branch on top, its agents inside.
               const cards = !grp.userFolder && !grp.flat && !collapsed ? worktreesOf(grp.convs, wsMap) : null;

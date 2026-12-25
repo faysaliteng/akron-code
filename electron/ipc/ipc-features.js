@@ -50,11 +50,17 @@ module.exports = function registerFeaturesIpc(ctx) {
 // Runs still going in the main process. A window reload wipes the renderer's
 // run state while the run keeps working; the renderer re-attaches to these so
 // the reply still lands (and the queue does not start a second run on top).
-ipcMain.handle('autobot:activeRuns', () => {
+// Hunt 65: a run's events go to one window, its owner (runEntry.owner in main.js). Every window gets the whole list, so
+// it knows which runs are alive, but only the owner's are `mine`: another window that attached to a run never heard its
+// end and stayed "working" for good. A run whose window is gone goes to the window that asks (closed and reopened on macOS).
+ipcMain.handle('autobot:activeRuns', (event) => {
   const out = [];
+  const win = event && event.sender ? BrowserWindow.fromWebContents(event.sender) : null;
   if (runs && typeof runs.entries === 'function') {
     for (const [runId, entry] of runs.entries()) {
-      if (entry && !entry.cancelled && entry.convId) out.push({ runId, convId: entry.convId });
+      if (!entry || entry.cancelled || !entry.convId) continue;
+      if ('owner' in entry && win && (!entry.owner || entry.owner.isDestroyed())) entry.owner = win;
+      out.push({ runId, convId: entry.convId, mine: !('owner' in entry) || entry.owner === win });
     }
   }
   return out;
@@ -1572,6 +1578,7 @@ ipcMain.handle('autobot:extBridgeOpenFolder', () => {
   try {
     const installer = require('../browser-ext-installer');
     const synced = installer.syncStandaloneExtension();
+    require('../extbridge').forgetBrowserFacts();
     const dir = (synced && synced.extensionDir) || require('../extbridge').extensionDir();
     if (!fs.existsSync(dir)) return { ok: false, error: 'Extension folder not found' };
     shell.openPath(dir);
@@ -1582,6 +1589,7 @@ ipcMain.handle('autobot:extBridgeInstallBrowser', (_e, opts) => {
   try {
     const installer = require('../browser-ext-installer');
     const res = installer.installExternalExtension(opts || {});
+    require('../extbridge').forgetBrowserFacts(); // the next status looks again
     // Chrome and Edge take the folder by hand only: show it, the page says what to do with it.
     if (res && res.ok && res.manualTargets && res.manualTargets.length && res.extensionDir) { try { shell.openPath(res.extensionDir); } catch (_) {} }
     return res;
@@ -1591,13 +1599,15 @@ ipcMain.handle('autobot:extBridgeLaunchBrowser', (_e, opts) => {
   try {
     const installer = require('../browser-ext-installer');
     const res = installer.launchBrowserWithExtension(opts || {});
+    require('../extbridge').forgetBrowserFacts();
     if (res && res.ok && !res.launched && res.extensionDir) {
       try { shell.openPath(res.extensionDir); } catch (_) {}
     }
     return res;
   } catch (e) { return { ok: false, error: oneLine(e) }; }
 });
-ipcMain.handle('autobot:reaStatus', () => {
+ipcMain.handle('autobot:reaStatus', async () => {
+  try { await rea.resolveNodeRuntimeAsync(); } catch (_) {} // the page asks at the start: `node -v` held the window for 218 ms
   try { return rea.status(mcp, { userDataDir: app.getPath('userData') }); } catch (e) { return { ok: false, available: false, connected: false, error: e.message }; }
 });
 ipcMain.handle('autobot:reaConnect', async () => {

@@ -31,6 +31,7 @@ function app(w, ai) {
   const cli = require('../electron/cli-runner'); const real = cli.resolveCliBinary; cli.resolveCliBinary = async () => ({ bin: '/x/bin/claude', source: 'test' });
   const undo = drive._with({
     claude: (o) => { made.push(o); return require('../swoopdive/src/claude-lines').createClaudeLines({ ...o, spawnFn: ai.spawnFn }); },
+    cli: (o) => { made.push(o); return require('../swoopdive/src/cli-lines').createCliLines({ ...o, spawnFn: ai.spawnFn }); },
     service: (o) => { made.push(o); return require('../swoopdive/src/chat-driver').createChatDriver({ ...o, fetchFn: ai.fetchFn, retryMs: 1 }); },
   });
   const op = (name, p) => handlers.get('autobot:swoopdive')({}, name, p);
@@ -38,8 +39,8 @@ function app(w, ai) {
 }
 const shop = () => { const w = world.screen([B('Next', 100, 100), B('Save', 220, 100), T('Welcome', 300, 50)]); w.onDid = () => w.set([B('Next', 100, 100), B('Save', 220, 100), T(`Step ${w.did.length} of 2`, 300, 50)]); return w; };
 const never = async () => { throw new Error('the ordinary loop was asked'); };
-/** One turn of a chat with the button on. */
-async function turn(o, run = never) { const seen = []; const id = o.convId || 'q1'; chat.set(id, true); try { const messages = await chat.runTurn({ convId: id, cwd: os.tmpdir(), emit: (e) => seen.push(e), ...o }, run); return { messages, seen, text: messages[messages.length - 1].content }; } finally { chat.set(id, false); } }
+/** One turn of a chat with the button on; accounts that other test files keep in the common test home are not looked at. */
+async function turn(o, run = never) { const seen = []; const id = o.convId || 'q1'; chat.set(id, true); try { const messages = await chat.runTurn({ convId: id, cwd: os.tmpdir(), oauthAccounts: [], ollamaModels: [], emit: (e) => seen.push(e), ...o }, run); return { messages, seen, text: messages[messages.length - 1].content }; } finally { chat.set(id, false); } }
 
 test('a turn with the button on: the chat\'s model writes lines, the hands follow, and the chat shows what they did', async () => {
   const w = shop(); const ai = world.claude(['click Next\nclick Save\n', 'done Step 2 of 2 | Both are pressed.\n']); const h = app(w, ai);
@@ -85,7 +86,7 @@ test('which way a model is reached: Claude Code, a key at its own company, any a
   assert.deepEqual(way({ transport: 'google', apiKey: 'k', model: 'gemini-3-flash' }), ['service', 'openai', 'https://generativelanguage.googleapis.com/v1beta/openai']);
   assert.deepEqual(way(KEYED), ['service', 'openai', 'https://ai.example/v1']);
   assert.deepEqual(way({ baseURL: 'http://127.0.0.1:11434/v1', model: 'qwen3' }), ['service', 'openai', 'http://127.0.0.1:11434/v1'], 'a model on this computer needs no key');
-  for (const r of [null, {}, { baseURL: 'https://ai.example/v1' }, { baseURL: 'http://ai.example/v1', apiKey: 'k', model: 'm' }, { baseURL: 'nonsense', apiKey: 'k', model: 'm' }, { transport: 'codex', oauthProvider: 'chatgpt:1', model: 'gpt-5.5' }, { transport: 'google', oauthProvider: 'antigravity:1', accessToken: 't', model: 'gemini-3' }, { transport: 'kiro', apiKey: 'k', model: 'm' }]) assert.equal(way(r), null, JSON.stringify(r));
+  for (const r of [null, {}, { baseURL: 'https://ai.example/v1' }, { baseURL: 'http://ai.example/v1', apiKey: 'k', model: 'm' }, { baseURL: 'nonsense', apiKey: 'k', model: 'm' }, { transport: 'google', oauthProvider: 'antigravity:1', accessToken: 't', model: 'gemini-3' }, { transport: 'kiro', apiKey: 'k', model: 'm' }]) assert.equal(way(r), null, JSON.stringify(r));
   assert.equal(chat.canDrive({ baseURL: 'https://api.deepseek.com', apiKey: 'k', model: 'deepseek-chat' }), true, 'no eyes, but the screen comes in words');
   assert.equal(chat.canDrive({ baseURL: 'http://api.deepseek.com', apiKey: 'k', model: 'deepseek-chat' }), false);
 });
@@ -134,10 +135,10 @@ test('Stop in the chat ends the job at once, also while the AI is still thinking
 });
 
 test('what the user writes while it works goes into the job', async () => {
-  const w = shop(); const notes = []; const ai = world.claude([async () => { notes.push('press Save instead'); await sleep(600); return 'click Next\n'; }, 'click Save\n', 'done Step 2 of 2 | Saved.\n']); const h = app(w, ai);
+  const w = shop(); const notes = []; let during; const pause = { drainSteering: () => notes.splice(0), isPaused: () => false, waitIfPaused: async () => {} }; const ai = world.claude([async () => { notes.push('press Save instead'); during = pause.heardNow && pause.heardNow(); await sleep(600); return 'click Next\n'; }, 'click Save\n', 'done Step 2 of 2 | Saved.\n']); const h = app(w, ai);
   try {
-    const pause = { drainSteering: () => notes.splice(0), isPaused: () => false, waitIfPaused: async () => {} };
     const r = await turn({ provider: CLAUDE, messages: user('press Next'), pauseController: pause });
+    assert.equal(during, true, 'the chat may say that it hears'); assert.equal(pause.heardNow, undefined, 'and no longer when it is done');
     assert.ok(ai.asked.some((q) => /press Save instead/.test(q)), 'the AI was told'); assert.ok(r.seen.some((e) => e.type === 'notice' && /press Save instead/.test(e.text))); assert.equal(r.text, 'Saved.');
   } finally { await h.done(); }
 });
@@ -300,7 +301,7 @@ test('the user\'s hooks, more of them: each is told although another kind finds 
     const ran = []; H.loadHookConfig = () => ({ UserPromptSubmit: hook, SessionStart: hook, Stop: hook }); H.runEvent = async (e, input) => { ran.push([e, input]); return e === 'UserPromptSubmit' ? { additionalContext: 'Never press the red one.', systemMessages: ['House rules added.'] } : { blocked: true, systemMessages: [`${e} was here`] }; };
     w = shop(); ai = world.claude(['click Next\n', 'done Step 1 of 2 | Pressed.\n']); h = app(w, ai);
     try { const r = await turn({ provider: CLAUDE, messages: user('press Next') }); await until(() => ran.length > 2 && r.seen.some((e) => /Stop was here/.test(e.text || ''))); assert.match(r.text, /Pressed/); assert.match(JSON.stringify(ai.asked), /Never press the red one/); assert.deepEqual(ran.map((x) => x[0]), ['SessionStart', 'UserPromptSubmit', 'Stop']); assert.equal(ran[2][1].model, CLAUDE.model); for (const t of ['House rules added.', 'SessionStart was here', 'Stop was here']) assert.ok(r.seen.some((e) => e.type === 'notice' && e.text === t), t); } finally { await h.done(); }
-    let given = null; H.loadHookConfig = () => ({ UserPromptSubmit: hook, PreToolUse: hook }); H.runEvent = async () => ({ additionalContext: 'Never press the red one.' }); w = shop(); h = app(w, world.claude([])); try { await turn({ provider: CLAUDE, messages: user('press Next') }, async (o) => { given = o.hookContext; return [{ role: 'assistant', content: 'x' }]; }); } finally { await h.done(); } assert.equal(given, 'Never press the red one.', 'the ordinary loop gets it as well');
+    let given = null; H.loadHookConfig = () => ({ UserPromptSubmit: hook, PreToolUse: hook }); H.runEvent = async () => ({ additionalContext: 'Never press the red one.' }); w = shop(); h = app(w, world.claude([])); try { await turn({ provider: CLAUDE, messages: user('press Next') }, async (o) => { given = o.hookContext; return [{ role: 'assistant', content: 'x' }]; }); } finally { await h.done(); } assert.match(given, /^Never press the red one\.\n\n/, 'the ordinary loop gets it as well');
     assert.match(require('../electron/llm').workerMessages([{ role: 'system', content: 'old text\n\n<hook_context>\nNever press the red one.\n</hook_context>' }], '/', 'swoopdive')[0].content, /switched on[\s\S]*Never press the red one/);
     // Stop while a hook still thinks.
     for (const ev of ['PermissionRequest', 'UserPromptSubmit']) {
@@ -343,4 +344,61 @@ test('the window: every message box of a chat shows the same, other chats are le
   w.see({ type: 'swoopdive', kind: 'agent', convId: 'a', on: true }); w.see({ type: 'swoopdive', kind: 'step', convId: 'b' }); assert.deepEqual([w.list, told], [['a'], 1]); w.see({ type: 'swoopdive', kind: 'agent', convId: 'a', on: false }); assert.deepEqual(w.list, []);
   const at = (convId) => ({ detail: { convId } }); assert.equal(u.forThisChat(at('a'), 'a'), true); assert.equal(u.forThisChat(at('a'), 'b'), false); assert.equal(u.forThisChat(at(null), ''), true); assert.equal(u.forThisChat({}, 'a'), false);
   assert.match(fs.readFileSync(path.join(__dirname, '../src/hooks/slashCommands.jsx'), 'utf8'), /SWOOPDIVE_ON_EVENT, \{ detail: \{ convId: activeId/);
+});
+
+// ---- the other command-line agents (24 Dec 2026: "why gpt cannot do it? all cli should work right?")
+const CODEX = { transport: 'codex', oauthProvider: 'chatgpt:1', model: 'gpt-6-luna' };
+const cliRow = (cliId, model, more) => ({ transport: 'cli', cliMode: true, cliId, model, ...more });
+/** A made-up Codex: `answers` one after the other, or { fail: 'what it says is wrong' }. */
+function codexAi(answers) {
+  const { EventEmitter } = require('events'); const heard = []; let n = 0;
+  return { heard, spawnFn: () => {
+    const c = new EventEmitter(); c.stdout = new EventEmitter(); c.stderr = new EventEmitter(); c.stdout.setEncoding = c.stderr.setEncoding = () => {}; const out = (o) => c.stdout.emit('data', `${JSON.stringify(o)}\n`); const tell = (method, params) => out({ method, params: { threadId: 't', ...params } });
+    c.kill = () => setImmediate(() => c.emit('close', 0));
+    c.stdin = { on() {}, end: c.kill, write: (l) => { const m = JSON.parse(l); heard.push(m); if (m.id === undefined) return; const a = m.method === 'turn/start' ? answers[n++] : null;
+      setImmediate(() => { out({ id: m.id, result: m.method === 'thread/start' ? { thread: { id: 't' } } : { turn: { id: 'u' } } }); if (a == null) return; tell('turn/started', { turn: { id: 'u' } }); if (typeof a === 'string') tell('item/agentMessage/delta', { delta: a }); tell('turn/completed', { turn: { id: 'u', ...(typeof a === 'string' ? { status: 'completed' } : { status: 'failed', error: { message: a.fail } }) } }); }); } };
+    return c;
+  } };
+}
+
+test('GPT on a ChatGPT plan drives SwoopDive through Codex\'s own interface, and nothing else is in its hands', async () => {
+  const w = shop(); const ai = codexAi(['click Next\nclick Save\n', 'done Step 2 of 2 | Both are pressed.\n']); const h = app(w, ai);
+  try {
+    const r = await turn({ provider: CODEX, messages: user('press Next, then Save') });
+    assert.equal(r.text, 'Both are pressed.'); assert.deepEqual(w.did.filter((d) => d[0] === 'click').map((d) => d[1]), ['Next', 'Save']);
+    assert.deepEqual([h.made[0].kind, h.made[0].model, h.made[0].effort], ['codex', 'gpt-6-luna', 'low']); assert.equal(h.made[0].env.AKRON_BRIDGE_TOKEN, undefined, 'Akron\'s own tools are not handed over');
+    const s = ai.heard.find((m) => m.method === 'thread/start').params; assert.deepEqual([s.sandbox, s.approvalPolicy, s.config.features.shell_tool], ['read-only', 'never', false]);
+  } finally { await h.done(); }
+});
+
+test('which command-line agents can drive, and under which model name', () => {
+  const way = (row) => { const x = drive.wayFor(row); return x && [x.kind, x.cli, x.model]; };
+  assert.deepEqual(way(CODEX), ['cli', 'codex', 'gpt-6-luna']); assert.deepEqual(way(cliRow('grok', 'grok-4.7')), ['cli', 'grok', 'grok-4.7']);
+  assert.equal(way(cliRow('github-copilot', 'copilot-gpt-5.5'))[1], 'copilot'); assert.equal(way(cliRow('cursor-agent', 'cursor-auto'))[1], 'cursor'); assert.equal(way(cliRow('kimi-code', 'kimi-k3'))[2], 'kimi-code/k3');
+  assert.deepEqual(way(cliRow('opencode', 'opencode/nvidia/z-ai/glm-5.3-flash')), ['cli', 'opencode', 'nvidia/z-ai/glm-5.3-flash']);
+  assert.equal(way(cliRow('opencode', 'opencode/anthropic/claude-opus-5-6')), null, 'a Claude plan is for Claude Code'); assert.equal(way(cliRow('opencode', 'opencode/google/antigravity-gemini-3-pro')), null);
+  for (const row of [cliRow('antigravity-cli', 'gemini-3.8-flash', { oauthProvider: 'antigravity' }), cliRow('gemini-cli', 'gemini-3.8-flash'), cliRow('zcode', 'glm-5.3')]) { assert.equal(way(row), null); assert.equal(chat.canDrive(row), false); }
+  for (const row of [CODEX, cliRow('grok', 'grok-4.7')]) assert.equal(chat.canDrive(row), true);
+});
+
+test('Codex is not signed in: the chat says so in plain words and the ordinary loop, where it has a shell, is not asked; in Auto the next model takes the job', async () => {
+  const w = shop(); const ai = codexAi([{ fail: 'Your refresh token was revoked. Please log out and sign in again. (401 Unauthorized)' }]); const h = app(w, ai);
+  try { const r = await turn({ provider: CODEX, messages: user('press Next') }); assert.match(r.text, /could not finish: Codex is not signed in on this computer/); assert.equal(w.did.length, 0); } finally { await h.done(); }
+  const w2 = shop(); const gpt = codexAi([{ fail: 'You\'ve hit your usage limit.' }]); const claude = world.claude(['click Next\n', 'done Step 1 of 2 | Pressed.\n']); let first = true; const h2 = app(w2, { spawnFn: (...a) => { if (first) { first = false; return gpt.spawnFn(...a); } return claude.spawnFn(...a); } });
+  try { const r = await turn({ provider: { model: 'gpt-6-luna', routingMode: 'orchestrator' }, orchestrator: { enabled: true, providers: [cliRow('codex', 'gpt-6-luna'), cliRow('claude-code', 'claude-haiku-5-5', { transport: 'anthropic', cliKind: 'claude' })] }, messages: user('press Next') }); assert.equal(r.text, 'Pressed.'); assert.deepEqual(h2.made.map((m) => m.kind || 'claude'), ['codex', 'claude']); } finally { await h2.done(); }
+});
+
+test('a program that is signed out or hangs is asked once, not again for each of its models', async () => {
+  const w = shop(); const gpt = codexAi([{ fail: 'Your refresh token was revoked. Please log out and sign in again. (401 Unauthorized)' }]); const claude = world.claude(['click Next\n', 'done Step 1 of 2 | Pressed.\n']); let first = true; const h = app(w, { spawnFn: (...a) => { if (first) { first = false; return gpt.spawnFn(...a); } return claude.spawnFn(...a); } });
+  try { const r = await turn({ provider: { model: 'gpt-6-luna', routingMode: 'orchestrator' }, orchestrator: { enabled: true, providers: [cliRow('codex', 'gpt-6-luna'), cliRow('codex', 'gpt-6.2-sol'), cliRow('claude-code', 'claude-haiku-5-5', { transport: 'anthropic', cliKind: 'claude' })] }, messages: user('press Next') }); assert.equal(r.text, 'Pressed.'); assert.deepEqual(h.made.map((m) => m.kind || 'claude'), ['codex', 'claude']); } finally { await h.done(); }
+});
+
+test('Local-only mode and the organisation\'s policy hold for Codex as well, in their own words', async () => {
+  const w = shop(); const ai = codexAi([]); const h = app(w, ai);
+  try { await policyOf({ local_only: true }, async (op) => { const why = op.rowAllowed(CODEX); assert.equal(why.ok, false); const r = await turn({ provider: CODEX, messages: user('press Next') }); assert.equal(r.text, why.message); }); assert.equal(ai.heard.length, 0); } finally { await h.done(); }
+});
+
+test('what the quick way cannot take is said for Codex too: it never reaches the loop where it has a shell', async () => {
+  const w = shop(); const ai = codexAi([]); const h = app(w, ai);
+  try { const r = await turn({ provider: CODEX, messages: [{ role: 'user', content: [{ type: 'text', text: 'press this' }, { type: 'image_url', image_url: { url: 'data:image/png;base64,AA' } }] }] }); assert.match(r.text, /gpt-6-luna.*through Codex.*Claude or a model with an API key \(a picture in it/); assert.equal(ai.heard.length, 0); } finally { await h.done(); }
 });

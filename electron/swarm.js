@@ -196,7 +196,7 @@ function rosterSourcePriority(p) {
   return 3;
 }
 
-const CLAUDE_WORKER_MODEL = 'claude-sonnet-5-5';
+const CLAUDE_WORKER_MODEL = 'claude-sonnet-5-6';
 function addSameAccountWorkers(roster, add) {
   if (roster.some((r) => r.tier === 'heavy')) return; // heavy work already has a model of its own
   const claudeRows = roster.filter((r) => /^claude:/i.test(String(r.oauthProvider || '')));

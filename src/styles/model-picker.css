@@ -304,7 +304,7 @@
   font-weight: 500;
   max-width: 100%;
 }
-.mp-pin-pill:hover { border-color: var(--border-strong); background: var(--bg-300); }
+.mp-pin-pill:hover, .mp-pin-pill.kb-focus { border-color: var(--border-strong); background: var(--bg-300); }
 .mp-pin-pill.on { border-color: var(--accent); background: var(--accent-soft); color: var(--text-000); }
 
 /* Badges: Tier / Plan / Context Window */

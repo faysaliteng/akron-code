@@ -139,6 +139,12 @@ function resolveBinaryUncached(installerPkg, names = [], opts = {}) {
   for (const c of candidates) {
     try { if (fs.existsSync(c)) return c; } catch (_) {}
   }
+  // Windows: the folders of PATH are read here. Starting `where` for it held the app's start by 95 ms before there was a window.
+  if ((opts.platform || process.platform) === 'win32' && !opts.execFileSync) {
+    const dirs = String(opts.path !== undefined ? opts.path : process.env.PATH || '').split(';').map((d) => d.trim().replace(/^"(.*)"$/, '$1')).filter(Boolean);
+    for (const n of names) for (const d of dirs) { try { const f = path.join(d, n); if (path.isAbsolute(d) && fs.statSync(f).isFile()) return f; } catch (_) {} }
+    return '';
+  }
   for (const n of names) {
     try {
       const cmd = process.platform === 'win32' ? 'where' : 'which';

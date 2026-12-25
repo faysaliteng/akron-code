@@ -58,6 +58,7 @@ const ONLY_WHILE_WORKING = {
   '.sb-pulse': 'Mission Control card state, rendered only for working cards',
   '.sbc-spin .icon': 'status bar refresh button, the class is set only while a usage read runs (UsageSegment.jsx)',
   '.env-now-dot': 'rendered only while streaming (EnvPanelView.jsx)',
+  '.computer-now-dot': 'the line under the title while SwoopDive works, rendered only then (chat/ComputerBar.jsx)',
   '.env-spin': 'environment panel, while a step runs',
   '.tmh-spin': 'teammates, rendered only while a worker runs',
   '.wt-ring': 'workspace tree, rendered only when running > 0',

@@ -12,7 +12,7 @@
  *
  * A step that has more to it may be written as JSON, with the fields of swoopdive_step.
  */
-const { readMark } = require('./marks');
+const { readMark } = require('./marks'); const { readKeep } = require('./memory'); const { covered } = require('./addresses');
 const MOD = process.platform === 'darwin' ? 'cmd' : 'ctrl';
 
 const HANDS = `You write only lines like these, one action per line, no other words, no markdown:
@@ -40,6 +40,8 @@ wait gone Loading          until they have left (wait: until something changes, 
 look                       you get a picture of the screen (look 300 400: that place enlarged)
 note Shop A 12.50          keeps something you will need later: in a long job what you read before is no longer there
 mark done Uneed            in a job over many things: this one is through (mark skip SaaSHub | takes no entries from AI agents   it cannot be done, and why; mark later Fazier | waits for a mail)
+tell Shield or sword? I take the sword now.   a sentence to the user while you go on: rarely, for what they want to know at once, or for a choice that is theirs; say what you do until they answer, and do it
+quiet                      before done, when the user now talks with somebody or listens to something that you opened (a call, a meeting, a lesson): you say nothing and hear only your name until they call you
 done Order 77 | It is ordered.   every part of the job is done, and it is over when the words before | stand on the screen; the sentence after it is read aloud to the user
 stop It is sold out.       it cannot be done`;
 
@@ -87,7 +89,7 @@ function fromJson(a) {
   const c = Object.fromEntries(['if', 'unless', 'until'].filter((k) => a[k]).map((k) => [k, a[k]])); const text = a.value != null ? a.value : a.text;
   if (/^fill$/i.test(a.action) && text != null && (a.name != null || a.x != null)) { const x = fillIn(a.x != null ? { x: a.x, y: a.y } : { name: String(a.name) }, real(text)); return { steps: under(x.steps, c) }; }
   if (/^mark$/i.test(a.action)) return readLine(`mark ${a.state || 'done'} ${a.item || a.name || a.text || ''}${a.why ? ` | ${a.why}` : ''}`);
-  const more = a.name != null && (a.value != null || a.text != null) ? `${a.name} = ${a.value != null ? a.value : a.text}` : a.name != null ? a.name : a.x != null ? `${a.x} ${a.y}` : a.text != null ? a.text : a.app != null ? a.app : ''; const x = readLine(`${a.action} ${/^(?:note|done|stop)$/i.test(a.action) ? String(more).replace(/\s*\n\s*/g, '; ') : more}`.trim()); return x && x.steps && x.steps.length ? { steps: under(x.steps, c) } : x && (x.end || x.note) ? x : null;
+  const more = a.name != null && (a.value != null || a.text != null) ? `${a.name} = ${a.value != null ? a.value : a.text}` : a.name != null ? a.name : a.x != null ? `${a.x} ${a.y}` : a.text != null ? a.text : a.app != null ? a.app : ''; const x = readLine(`${a.action} ${/^(?:note|done|stop)$/i.test(a.action) ? String(more).replace(/\s*\n\s*/g, '; ') : more}`.trim()); return x && x.steps && x.steps.length ? { steps: under(x.steps, c) } : x && (x.end || x.note || x.keep) ? x : null;
 }
 const plainQuotes = (v) => { const q = /^"(.*)"$/.exec(v.trim()); return q && !q[1].includes('"') ? q[1] : v; };
 /** One line → { steps } or { end } or null when it is no action. */
@@ -128,8 +130,13 @@ function readLine(line) {
     case 'react': { const m2 = /^(?:(change)\s+)?(?:(-?\d+)[ ,]+(-?\d+)|([a-z]+(?: [a-z]+)?))?(?:\s*(?:x|×|times)\s*(\d+))?(?:\s+key\s+(\S+))?$/i.exec(t); if (!m2 || (!m2[2] && !m2[4])) return null; const times = m2[5] ? +m2[5] : 1; return step({ action: 'react', ...(m2[2] ? { x: +m2[2], y: +m2[3] } : { color: m2[4].toLowerCase() }), times, ms: Math.min(120000, 20000 + times * 2000), ...(m2[1] ? { when: 'change' } : {}), ...(m2[6] ? { combo: m2[6] } : {}) }); }
     case 'steer': { const q = /^(-?\d+)[ ,]+(-?\d+)\s*(?:->|→|>|\bto\b)\s*(-?\d+)[ ,]+(-?\d+)(?:\s*(?:x|×|times)\s*(\d+))?(?:\s+keys?\s+(\w+))?$/i.exec(t); if (!q) return null; const n = q[5] ? +q[5] : 1; const w = /^wasd$/i.test(q[6] || ''); return step({ action: 'react', when: 'steer', x: +q[1], y: +q[2], x2: +q[3], y2: +q[4], combo: w ? 'w' : 'up', times: n, ms: Math.min(120000, 30000 + n * 10000), ...(w ? { keys: 'wasd' } : {}) }); }
     case 'mark': { const k = readMark(t); return k ? { steps: [], mark: k } : null; }
+    case 'remember': case 'forget': case 'learn': { const k = readKeep(verb, t); return k ? { steps: [], keep: k } : null; }
+    case 'tell': return t && !/^(?:\S+\s+)?=/.test(t) ? { steps: [], tell: bare(t).slice(0, 400) } : null;
+    case 'quiet': return t ? null : { steps: [], quiet: true };
+    case 'ask': { const k = /^(send|buy)\W*$/i.exec(t); return k ? { steps: [], asks: k[1].toLowerCase() === 'buy' ? 'pay' : 'send' } : null; }
+    case 'yes': { const k = /^(send|buy)\b[\s:|,;.–—-]*(\S[^\n]*)$/iu.exec(t); return k ? { steps: [], yes: { what: k[1].toLowerCase() === 'buy' ? 'pay' : 'send', words: bare(k[2]) } } : null; }
     case 'note': { const n = t.replace(/^:\s*/, ''); return n ? { steps: [], note: n.slice(0, 300) } : null; }
-    case 'done': { const d = rest.replace(/^\s*\|(?=[^|]*[^|\s][^|]*\|)/, ''); const i = d.indexOf('|'); return { end: { how: 'done', proof: bare(i < 0 ? d.trim() : d.slice(0, i)), say: i < 0 ? '' : d.slice(i + 1).trim() } }; } // "done | words | sentence" as well
+    case 'done': { const d = rest.replace(/^\s*\|(?=[^|]*[^|\s][^|]*\|)/, ''); const i = d.indexOf('|'); return { end: { how: 'done', proof: bare(i < 0 ? d.trim() : d.slice(0, i)), say: i < 0 ? '' : d.slice(i + 1).trim().replace(/^([^|]{1,40})\s\|\s+(?=\S+\s+\S+\s+\S)/, (all, x) => (x.trim().split(/\s+/).length <= 4 ? '' : all)) } }; } // "done | words | sentence" as well
     case 'stop': return { end: { how: 'stop', say: t } };
     default: return null;
   }
@@ -137,18 +144,26 @@ function readLine(line) {
 
 /** What later lines count on: when such a line cannot be read, they are not done either. Written small, as the lines are: a sentence begins with a capital. */
 const COUNTS = /^\s*(?:[-*•]\s+|\d{1,2}[.)]\s+)?(?:(?:if|unless|until)\b.*?:\s+)?(?:fill|pick|set|drag)\s/;
-/** `feed(all, over)` with everything written so far; over: the answer is complete, so the last line is too. steps: what the finished lines say, from: the line each came from; end: how the job shall end; odd: lines that are no action; stuck: the last of them was one that the others count on; notes: what it wants to keep. */
-function createLineReader() {
-  let from = 0; let bar = false; const r = { steps: [], from: [], end: null, odd: [], stuck: false, notes: [], marks: [], feed };
+/** `feed(all, over)` with everything written so far; over: the answer is complete, so the last line is too. steps: what the finished lines say, from: the line each came from; end: how the job shall end; odd: lines that are no action; stuck: the last of them was one that the others count on; notes: what it wants to keep; wild: it goes round in circles or writes without end, and what came from there on (`upTo`) is not taken: whoever asked breaks the answer off. */
+const ROUND = 60; const ENDLESS = 600;
+/** `held(step)`: why this step is not to be done, or ''. The line counts as not done, and so does everything after it. */
+function createLineReader({ held = null } = {}) {
+  let from = 0; let bar = false; let lines = 0; let looks = 0; const r = { steps: [], from: [], end: null, odd: [], stuck: false, notes: [], marks: [], keeps: [], quiet: false, asks: '', yes: null, tells: [], wild: false, held: '', upTo: 0, feed };
+  const round = () => r.from.length >= ROUND && new Set(r.from.slice(-ROUND)).size <= 3;
   function feed(all, over = false) {
     const text = String(all || '');
-    for (;;) {
+    while (!r.wild) {
       let i = text.indexOf('\n', from); if (i < 0) { if (!over || from >= text.length) break; i = text.length; }
-      const line = text.slice(from, i); from = i + 1; const x = readLine(line);
+      const line = text.slice(from, i); from = i + 1; const x = readLine(line); if (line.trim()) lines++; if (lines > ENDLESS) { r.wild = true; r.upTo = i - line.length; break; }
       // An answer of several lines: what comes after the sentence belongs to it. Action lines after the end are no answer and are not carried out.
-      if (r.end) { if ((r.end.say || bar) && line.trim() && (!x || x.note || /^\s*(?:[-*•`]|\d|\p{Lu}|hover\b)/u.test(line)) && !/^\s*(?:done|stop)\b/.test(line)) r.end.say += `${r.end.say ? '\n' : ''}${line.trim()}`; continue; }
-      if (r.stuck && !(x && x.note)) continue; // a mark behind a line that was not done says nothing
-      if (!x) { r.odd.push(line.trim()); r.stuck = COUNTS.test(line); } else if (x.end) { r.end = x.end; bar = x.end.how === 'stop' || /\|\s*$/.test(line); } else if (x.note) r.notes.push(x.note); else if (x.mark) r.marks.push({ ...x.mark, after: r.steps.length }); else for (const s of x.steps) { r.steps.push(s); r.from.push(line.trim()); }
+      if (x && x.tell && !r.end) { r.tells.push(x.tell); continue; } if (x && (x.quiet || x.asks || x.yes)) { r.quiet = r.quiet || !!x.quiet; r.asks = x.asks || r.asks; r.yes = x.yes || r.yes; continue; } if (r.end) { if (x && x.keep) { r.keeps.push(x.keep); continue; } if ((r.end.say || bar) && line.trim() && (!x || x.note || /^\s*(?:[-*•`]|\d|\p{Lu}|hover\b)/u.test(line)) && !/^\s*(?:done|stop)\b/.test(line)) r.end.say += `${r.end.say ? '\n' : ''}${line.trim()}`; continue; }
+      if (r.stuck && !(x && (x.note || x.keep))) continue; // a mark behind a line that was not done says nothing
+      if (!x) { r.odd.push(line.trim()); r.stuck = COUNTS.test(line); } else if (x.end) { r.end = x.end; bar = x.end.how === 'stop' || /\|\s*$/.test(line); } else if (x.note) r.notes.push(x.note); else if (x.mark) r.marks.push({ ...x.mark, after: r.steps.length }); else if (x.keep) r.keeps.push(x.keep); else {
+        const l = line.trim(); // one look after another, with nothing in between, is one look
+        if (/^look$/i.test(l) && /^look$/i.test(r.from[r.from.length - 1] || '')) { if (++looks > 5) { r.wild = true; r.upTo = i; } continue; } looks = 0;
+        const why = held ? x.steps.map(held).find(Boolean) : ''; if (why) { r.held = `${covered(l.slice(0, 200))} (${why})`; r.stuck = true; continue; }
+        for (const s of x.steps) { r.steps.push(s); r.from.push(l); } if (round()) { r.wild = true; r.upTo = i; }
+      }
     }
     return r;
   }

@@ -4,7 +4,7 @@
  * swoopdive — the standalone demo / CLI of the swoopdive package (no Akron needed).
  *
  *   swoopdive see [--app Calculator]                      the current view as the agent reads it (element lines)
- *   swoopdive run "add 2 and 3" [--app Calculator] [--mode drive|background] [--backend claude|openai|gemini] [--allow-grants]
+ *   swoopdive run "add 2 and 3" [--app Calculator] [--mode drive|background] [--backend claude|codex|grok|…|openai|gemini] [--allow-grants]
  *   swoopdive warm [--app Calculator]                     helper, first look and live session opened ahead (no picture sent)
  *   swoopdive run "…" --ai openrouter --model x/y          any AI service: its name or its address (key in SWOOPDIVE_AI_KEY)
  *   swoopdive services                                    the names --ai knows, and the AI servers running on this computer
@@ -18,7 +18,8 @@
  * SWOOPDIVE_AI_MODEL are the same from the environment. A server on this computer (ollama, lmstudio, …) needs no key.
  *
  * Without a key, or with --backend claude, Claude Code does the job when it is installed and signed in (--model haiku|sonnet|opus,
- * --effort low|medium|high). A live-video model comes from the environment: OPENAI_API_KEY (OpenAI Realtime) or
+ * --effort low|medium|high). --backend codex|grok|copilot|cursor|kimi|opencode uses that program and your plan there instead (--model
+ * NAME; swoopdive models --backend codex lists them). A live-video model comes from the environment: OPENAI_API_KEY (OpenAI Realtime) or
  * GEMINI_API_KEY (--backend gemini); --model overrides the model id (default gpt-realtime-2.1 / gemini-4-live).
  * SWOOPDIVE_PROVIDER / SWOOPDIVE_API_KEY (+ SWOOPDIVE_MODEL, SWOOPDIVE_BASE_URL) optionally name a chat model for the
  * safety judge's reasoning tier. Keys are read from the environment and kept nowhere. Approval cards become
@@ -124,6 +125,13 @@ async function main() {
     await drive(dd.createChatDriver({ baseUrl: door.base, apiKey, model, format: door.format, sees: door.sees !== false && !flag('blind', false), hands: flag('calls', false) ? 'calls' : 'lines', humanChecks: CAPTCHA, tools: () => tools }), tools); return;
   }
   const wanted = String(flag('backend', process.env.SWOOPDIVE_LIVE_BACKEND || '')).toLowerCase();
+  if (dd.AGENTS[wanted] && ['run', 'models'].includes(cmd)) {
+    const command = dd.findAgent(wanted); if (!command) { console.error(`${dd.AGENTS[wanted]} is not on this computer.`); process.exit(2); }
+    if (cmd === 'models') { for (const m of await dd.agentModels({ kind: wanted, command })) console.log(`${m.id}${m.own ? '   (its own choice)' : ''}${m.sees ? '' : '   (takes no pictures)'}`); return; }
+    if (!positional[0]) { console.error('run needs a task in quotes'); process.exit(2); }
+    const model = flag('model', ''); const effort = flag('effort', ''); const tools = require('../src/mcp').createSwoopDiveTools({ createAgent: dd.createAgent, inWords: true, humanChecks: CAPTCHA, marks: marks(), ...(process.argv.includes('--ask') ? { approvals: 'ask' } : {}) });
+    await drive(dd.createCliLines({ kind: wanted, command, humanChecks: CAPTCHA, tools: () => tools, sees: !flag('blind', false), ...(model && model !== true ? { model: String(model) } : {}), ...(effort && effort !== true ? { effort: String(effort) } : {}), maxMs: Number(flag('max-ms', 900000)) }), tools); return;
+  }
   if (cmd === 'run' && (wanted === 'claude' || (!wanted && !process.env.OPENAI_API_KEY && !process.env.GEMINI_API_KEY))) {
     const model = flag('model', ''); const effort = flag('effort', ''); const tools = flag('calls', false) ? null : require('../src/mcp').createSwoopDiveTools({ createAgent: dd.createAgent, inWords: true, humanChecks: CAPTCHA, marks: marks(), ...(process.argv.includes('--ask') ? { approvals: 'ask' } : {}) }); const claude = dd.createClaudeDriver({ humanChecks: CAPTCHA, entry: { command: process.execPath, args: [__filename, 'mcp', ...(CAPTCHA ? ['--allow-captcha'] : [])] }, ...(tools ? { tools: () => tools, hands: 'lines' } : {}), ...(model ? { model: String(model) } : {}), ...(effort ? { effort: String(effort) } : {}), maxMs: Number(flag('max-ms', 900000)) });
     if (claude.installed() || wanted === 'claude') {

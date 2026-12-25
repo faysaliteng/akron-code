@@ -185,11 +185,11 @@ function grokEntry(body, at = Date.now()) {
 
 /** Run an official CLI with its own sign-in (no CLAUDE_* env); resolves { ok, stdout, stderr }. */
 function runCli(bin, args, { timeoutMs = 20000 } = {}) {
-  const { execFile } = require('child_process');
+  const { execFileOffThread } = require('./runtimes'); // on Windows the start of a program holds the thread that asks for it
   const env = { ...process.env };
   for (const k of Object.keys(env)) if (k.startsWith('CLAUDE')) delete env[k];
   return new Promise((resolve) => {
-    execFile(bin, args, { env, timeout: timeoutMs, maxBuffer: 2 * 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => {
+    execFileOffThread(bin, args, { env, timeout: timeoutMs, maxBuffer: 2 * 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => {
       resolve({ ok: !err, stdout: String(stdout || ''), stderr: String(stderr || '') });
     });
   });
@@ -344,17 +344,20 @@ function noteFor(id) {
 }
 function shortFor(id) {
   loadCli();
-  if (id === 'copilot' && cliState.gh === 'scope') return 'gh auth refresh -s user';
+  if (id === 'copilot' && cliState.gh === 'scope') return 'after one more GitHub sign-in';
   return WHERE_SHORT[id];
 }
 
 /** The same, short, for the narrow Environment panel. */
 const WHERE_SHORT = {
-  grok: '/usage in grok',
+  claude: 'after your next message',
+  chatgpt: 'after your next message',
+  antigravity: 'being asked for',
+  grok: 'type /usage in Grok',
   cursor: "in Cursor's app",
   copilot: 'on github.com',
-  kimi: '/usage in kimi',
-  gemini: '/stats in gemini',
+  kimi: 'type /usage in Kimi',
+  gemini: 'type /stats in Gemini',
   zai: 'add a Z.ai key',
 };
 
@@ -387,7 +390,7 @@ function infoRows({ providers = [], rows = [], ledger = [], now = Date.now() } =
       label: p.id,
       info: true,
       note: noteFor(p.id) || `${p.label || p.id} shows its limits only in its own window.`,
-      short: shortFor(p.id) || 'in its own window',
+      short: shortFor(p.id) || 'shown only in its own app',
       windows: limit ? [{ name: 'limit', key: 'ledger', used: 1, status: 'rejected', resetAtMs: limit.resetAtMs }] : [],
       ...(limit ? { limit } : {}),
       at: now,

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Icon } from '../Icon.jsx';
-import { SWOOPDIVE_CHANGED_EVENT, SWOOPDIVE_ON_EVENT, SWOOPDIVE_WORKING_EVENT, createSwoopDiveDraft, createSwoopDiveWorking, forThisChat, swoopdiveOnFor, rememberSwoopDive, wireSwoopDiveDraft } from '../../utils/swoopdiveChat.js';
+import { SWOOPDIVE_CHANGED_EVENT, SWOOPDIVE_ON_EVENT, SWOOPDIVE_STATE_EVENT, SWOOPDIVE_WORKING_EVENT, swoopdiveState, createSwoopDiveDraft, createSwoopDiveWorking, forThisChat, swoopdiveOnFor, rememberSwoopDive, wireSwoopDiveDraft } from '../../utils/swoopdiveChat.js';
 import { NEW_CHAT_EVENT } from '../../utils/finishAlert.js';
 import '../../styles/swoopdive-pill.css';
 
@@ -18,14 +18,50 @@ const save = (convId, on) => { rememberSwoopDive(ls(), convId, on); tell(convId,
 const draft = createSwoopDiveDraft();
 if (typeof window !== 'undefined') wireSwoopDiveDraft(window, draft, save);
 const atWork = createSwoopDiveWorking(typeof window !== 'undefined' ? window : null);
-if (typeof window !== 'undefined' && window.autobot && window.autobot.onEvent) window.autobot.onEvent((evt) => atWork.see(evt));
+if (typeof window !== 'undefined' && window.autobot && window.autobot.onEvent) window.autobot.onEvent((evt) => { atWork.see(evt); swoopdiveState.see(evt); });
+
+/** What this chat's box shows about SwoopDive, and whether it asks before something goes out. */
+export function useSwoopDiveState(convId) {
+  const [now, setNow] = useState(() => ({ ...swoopdiveState.of(convId), sends: swoopdiveState.sends }));
+  useEffect(() => {
+    const follow = () => setNow({ ...swoopdiveState.of(convId), sends: swoopdiveState.sends }); follow();
+    window.addEventListener(SWOOPDIVE_STATE_EVENT, follow);
+    return () => window.removeEventListener(SWOOPDIVE_STATE_EVENT, follow);
+  }, [convId]);
+  return now;
+}
+
+/** The mail is written, the basket is full: one click says yes, in the language of the question. Any yes in the message box does the same. */
+export function SwoopDiveYes({ convId, send }) {
+  const { waits, yes } = useSwoopDiveState(convId);
+  if (!waits || !yes) return null;
+  return (
+    <div className="swoopdive-yes" data-testid="swoopdive-yes">
+      <button type="button" className="btn-mini" onClick={() => send(yes)}><Icon name="SwoopDive" size={14} /> <span data-no-i18n>{yes}</span></button>
+      <span>or write what to change</span>
+    </div>
+  );
+}
+
+/** Ask first | Auto, both in sight: the narrow window's row under the words has it (the wide one has it beside the button). */
+export function SwoopDiveSends({ convId }) {
+  const { sends } = useSwoopDiveState(convId);
+  const pick = (value) => { if (value !== sends) call('sends', { value }).catch(() => {}); };
+  return (
+    <span className="swoopdive-switch" role="radiogroup" aria-label="Before something goes out or costs money" data-testid="swoopdive-switch">
+      <button type="button" role="radio" aria-checked={sends === 'ask'} className={sends === 'ask' ? 'on' : ''} title="Ask first: it stops, tells you what is ready, and waits for your yes" onClick={() => pick('ask')}>Ask first</button>
+      <button type="button" role="radio" aria-checked={sends !== 'ask'} className={sends !== 'ask' ? 'on' : ''} title="Auto: what you ask for is also sent, posted or bought" onClick={() => pick('auto')}>Auto</button>
+    </span>
+  );
+}
 
 const NEEDS = {
   accessibility: { title: 'Mouse and keyboard', page: 'Accessibility (macOS 26 and later: Device Control and Data Access)' },
   screen: { title: 'Seeing the screen', page: 'Screen & System Audio Recording' },
 };
 
-export function SwoopDivePill({ convId, openSettings, onChange }) {
+export function SwoopDivePill({ convId, openSettings, onChange, streaming = false }) {
+  const { sends, rests } = useSwoopDiveState(convId);
   const [on, setOn] = useState(false);
   const [info, setInfo] = useState({ supported: false, enabled: true, missing: [] });
   const [card, setCard] = useState(false);
@@ -42,7 +78,7 @@ export function SwoopDivePill({ convId, openSettings, onChange }) {
     prevId.current = convId;
     const want = convId ? swoopdiveOnFor(ls(), convId) : draft.on;
     show(want); setCard(false);
-    call('only', convId ? { convId, on: want } : {}).then((r) => { if (live) take(r); }).catch(() => {});
+    call('only', convId ? { convId, on: want } : {}).then((r) => { swoopdiveState.take(convId, r); if (live) take(r); }).catch(() => {});
     return () => { live = false; };
   }, [convId, show, take]);
   useEffect(() => {
@@ -118,6 +154,21 @@ export function SwoopDivePill({ convId, openSettings, onChange }) {
         <span className="swarm-label">SwoopDive</span>
         {(busy || on) && <span className="swarm-state">{busy ? 'Working' : 'On'}</span>}
       </button>
+      {(on || busy) && (
+        <button
+          type="button"
+          className={'swarm-pill swoopdive-sends' + (sends === 'ask' ? ' ask' : '')}
+          data-testid="swoopdive-sends"
+          title={sends === 'ask'
+            ? 'Before something is sent, posted, ordered or paid for, SwoopDive stops, tells you what is ready and waits for your yes. Click to let it do a job in one go.'
+            : 'SwoopDive does a job in one go: what you tell it to send, post or buy also goes out. Click to be asked first.'}
+          aria-label={sends === 'ask' ? 'SwoopDive asks first' : 'SwoopDive works in one go'}
+          onClick={() => { call('sends', { value: sends === 'ask' ? 'auto' : 'ask' }).catch(() => {}); }}
+        >{sends === 'ask' ? 'Ask first' : 'Auto'}</button>
+      )}
+      {(busy || (on && streaming)) && (
+        <button type="button" className="swarm-pill swoopdive-rest" data-testid="swoopdive-rest" title={rests ? 'SwoopDive goes on where it stopped' : 'SwoopDive keeps its hands still until you let it go on'} onClick={() => { call('rest', { on: !rests }).catch(() => {}); }}>{rests ? 'Go on' : 'Pause'}</button>
+      )}
       {on && missing.length > 0 && !card && (
         <button type="button" className="swarm-team-btn" data-testid="swoopdive-fix" onClick={() => setCard(true)}>Allow in macOS</button>
       )}

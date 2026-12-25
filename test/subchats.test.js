@@ -28,7 +28,7 @@ test('sidebar nests sub-chats with a fold toggle and offers New sub-chat; App wi
   const side = fs.readFileSync(path.join(__dirname, '..', 'src', 'components', 'sidebar', 'ProjectsSidebar.jsx'), 'utf8');
   assert.match(side, /New sub-chat/);
   assert.match(side, /conv-sub-toggle/);
-  assert.match(side, /filter\(\(c\) => !\(c\.parentId && convIds\.has\(c\.parentId\)\)\)/);
+  assert.match(side, /nestedRows\(list, foldedKids\)\.map\(\(row\) => renderConv\(row, grp\)\)/); // 1.8.65: nested per drawn list (test/fix65-parts-chat.test.js)
   const app = fs.readFileSync(path.join(__dirname, '..', 'src', 'App.jsx'), 'utf8');
   assert.match(app, /onNewSubchat=\{newSubchat\}/);
   assert.match(app, /orphanChildren\(cs\.filter/);

@@ -33,6 +33,37 @@ export function createSwoopDiveWorking(target) {
     if (target && typeof target.dispatchEvent === 'function') target.dispatchEvent(new CustomEvent(SWOOPDIVE_WORKING_EVENT));
   } };
 }
+/** What a chat's box shows about SwoopDive: a question that waits for a yes, a job that rests, a call during which nothing is read aloud, a job of the agent itself. */
+const NOTHING = Object.freeze({ waits: '', yes: '', quiet: false, rests: false, working: false });
+export const SWOOPDIVE_STATE_EVENT = 'akron:swoopdive-state';
+export function createSwoopDiveState(target) {
+  const chats = new Map(); let sends = 'auto';
+  const said = () => { if (target && typeof target.dispatchEvent === 'function') target.dispatchEvent(new CustomEvent(SWOOPDIVE_STATE_EVENT)); };
+  const of = (convId) => chats.get(String(convId || '')) || NOTHING;
+  const put = (convId, patch) => {
+    const was = of(convId); const next = { ...was, ...patch }; if (Object.keys(NOTHING).every((k) => next[k] === was[k])) return;
+    if (Object.keys(NOTHING).every((k) => next[k] === NOTHING[k])) chats.delete(String(convId || '')); else chats.set(String(convId || ''), next); said();
+  };
+  const mode = (v) => { const m = v === 'ask' ? 'ask' : 'auto'; if (m !== sends) { sends = m; said(); } };
+  return {
+    of, get sends() { return sends; },
+    see(evt) {
+      if (!evt || evt.type !== 'swoopdive') return;
+      if (evt.kind === 'waits') put(evt.convId, { waits: evt.what || '', yes: evt.yes || '' });
+      else if (evt.kind === 'quiet') put(evt.convId, { quiet: !!evt.on });
+      else if (evt.kind === 'rests') put(evt.convId, { rests: !!evt.on });
+      else if (evt.kind === 'agent') put(evt.convId, { working: !!evt.on });
+      else if (evt.kind === 'sends') mode(evt.sends);
+    },
+    /** What the main process says when a chat is opened. */
+    take(convId, r) { if (!r || !r.ok) return r; if (r.sends) mode(r.sends); if (convId) put(convId, { waits: (r.waits && r.waits.what) || '', yes: (r.waits && r.waits.yes) || '', quiet: !!r.quiet }); return r; },
+  };
+}
+export const swoopdiveState = createSwoopDiveState(typeof window !== 'undefined' ? window : null);
+
+/** Somebody who talks on the phone while Akron Code listens: only words that call it by its name are for it. */
+export const callsSwoopDive = (text) => /(?:^|[^\p{L}])(?:swoop\s?-?div(?:e|er|es)?|akron|acron|swoop)(?![\p{L}])|स्वूप|অ্যাক্রন|স্যুপ ?ডাইভ|সুপ ?ডাইভ|एक्रॉन|斯沃普|スウープ|أكرون/iu.test(String(text || ''));
+
 /** Is a window event meant for the message box of this chat? */
 export const forThisChat = (e, convId) => ((e && e.detail && e.detail.convId) || null) === (convId || null);
 

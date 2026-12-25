@@ -135,7 +135,7 @@ export function WorktreeChip({ cwd, onSwitch, streaming = false }) {
       <button type="button" className="env-picker-btn" onClick={toggle} title="This chat's branch: move it to another worktree, start a new one, or merge it into the main branch">
         <Icon name="GitBranch" size={12} />
         <span className="wt-chip-name">{label}</span>
-        <span style={{ fontSize: 9, opacity: 0.7 }}>▾</span>
+        <Icon name="CaretDown" size={10} className="env-caret" />
       </button>
       {open && (
         <div className="env-menu wt-menu" role="menu">

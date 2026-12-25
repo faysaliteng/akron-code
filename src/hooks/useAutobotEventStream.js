@@ -10,6 +10,7 @@ import { noticeOpts } from '../utils/settingsFocus.js';
 import { parseDeepLink } from '../utils/deepLink.js';
 import { appendThinking, pendingTextAdd, pendingTextDrain } from '../utils/imageAttach.js';
 import { keepLocalChat } from '../utils/r2-guards.js';
+import { swoopdiveState } from '../utils/swoopdiveChat.js';
 
 /**
  * Which pending permission/question cards a finished run takes with it. An item goes only when it
@@ -402,7 +403,7 @@ export function useAutobotEventStream({
             touched > 0 ? `${touched} file${touched === 1 ? '' : 's'} updated` : '',
           ].filter(Boolean);
           const committed = commitSessionLive(targetConv, evt.runId);
-          if (committed) {
+          if (committed && !swoopdiveState.of(targetConv).quiet) { // not into a call that SwoopDive has just started
             sendDesktopNotification('agent', 'Akron Code', summaryBits.join(' · ') + '.', settingsRef.current, { convId: targetConv });
           }
           reportTurnEnd({ convId: targetConv, runId: evt.runId, status: 'done', toolCount: snapTools.length, text: (runSnap && runSnap.live && runSnap.live.content) || '' });

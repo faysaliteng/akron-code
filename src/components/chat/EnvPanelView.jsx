@@ -331,12 +331,12 @@ export function EnvPanel({
   const folderName = String(remoteDir || cwd || '').replace(/\/+$/, '').split('/').filter(Boolean).pop() || '~';
 
   const chooseFolder = async () => {
+    const id = activeConv && activeConv.id; // not localStorage's active chat, which all windows share
     const d = await window.autobot.pickFolder();
     if (!d) return;
-    setCwd(d);
+    setCwd(d, id || undefined);
     try {
-      const id = loadJSON('autobot:activeId', null);
-      if (id) window.autobot.setWorkspace(id, d).then((r) => applyWorkspaceResult(r, setCwd)).catch(() => {});
+      if (id) window.autobot.setWorkspace(id, d).then((r) => applyWorkspaceResult(r, (dir) => setCwd(dir, id))).catch(() => {});
     } catch (_) {}
   };
 

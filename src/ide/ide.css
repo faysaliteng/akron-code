@@ -574,7 +574,11 @@ body.ide-dragging-x .ide-resizer-v, body.ide-dragging-y .ide-resizer-h { backgro
   width: 100%;
   box-sizing: border-box;
 }
-.ide-dock-body .cwdbar { min-width: 0; overflow: hidden; }
+.ide-dock-body .cwdbar { min-width: 0; flex-wrap: wrap; } /* no overflow: hidden: its two menus open upwards, outside the bar */
+/* The dock cuts at its own edges: the menus start at the bar's left edge, and the second level opens inside the first. */
+.ide-dock-body .cwdbar .env-picker-wrap { position: static; }
+.ide-dock-body .env-menu { max-width: 100%; box-sizing: border-box; }
+.ide-dock-body .env-flyout { position: static; width: auto; }
 .ide-dock-body .cwd { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ide-dock-body .msg { max-width: 100%; padding: 10px 2px; }
 .ide-dock-body .mc-panel.inline .mc-head {
@@ -856,7 +860,7 @@ body.ide-dragging-x .ide-resizer-v, body.ide-dragging-y .ide-resizer-h { backgro
 .ide-dock-body .msg.user .md { font-size: 13px; }
 /* Assistant turn: flush text with a thin divider between turns. */
 .ide-dock-body .msg.assistant + .msg.user { margin-top: 6px; border-top: 1px dashed var(--border); padding-top: 12px; }
-.ide-dock-body .live-plan-card, .ide-dock-body .tools { font-size: 12.5px; }
+.ide-dock-body .tools { font-size: 12.5px; }
 .ide-dock-body .welcome h1 { font-size: 18px; }
 
 /* GitHub: sync bar, account, publish, clone dialog */

@@ -30,6 +30,21 @@ test('found: a job that ended because the hands had to stop is not told as done,
   }
 });
 
+test('found: a question that needed no step ends as done on the sign on the screen, not as stopped', async () => {
+  const { createSign } = require('../src/badge'); for (const [answer, last] of [['done | It is Tuesday.\n', 'SwoopDive is done'], ['stop That cannot be seen here.\n', 'SwoopDive has stopped']]) {
+    let it = ''; const sign = createSign({ show() {}, hide() {}, done: (_ms, t) => { it = t; } }); const d = desk([]); const call = d.call; d.call = async (name, a) => { if (name === 'swoopdive_stop' && !it) { sign.emit({ kind: 'ended', status: 'stopped', message: a.done === true ? 'Stopped (answered).' : 'Stopped (stopped by the client).' }); sign.hud.clear(); } return call(name, a); };
+    await drive({ tools: d }, 'openai', [sent.openai([answer], 'stop')], 'what day is it?'); assert.strictEqual(it, last);
+  }
+  assert.match(require('fs').readFileSync(require.resolve('../src/mcp'), 'utf8'), /a\.done === true \? 'answered'/);
+});
+test('found: "done" twice over is not believed when the last step had failed and nothing that worked came after it', async () => {
+  const no = 'Step 1 of 2 (later ones were not done): Not done: "File name" is not on the screen after 10312 ms. Picture 3, 1024×768 pixels.'; const open = '"poster" is not on the screen, so the job is still open.'; const over = 'Job ended (done): x [1 actions, 1.0 s]'; const said = (l) => l.map((t) => sent.openai([t], 'stop'));
+  const tools = (steps, ends) => { const d = desk(steps); const call = d.call; d.call = async (name, a) => (name === 'swoopdive_finish' ? { content: [{ type: 'text', text: a.expect ? ends.shift() : over }] } : call(name, a)); return d; };
+  const lie = await drive({ tools: tools([no], [open]) }, 'openai', said(['wait File name\nkey return\n', 'done poster | It is saved.\n'])); assert.strictEqual(lie.r.status, 'failed', lie.r.message); assert.match(lie.r.message, /not sure that this is done.*"File name" is not on the screen/); assert.doesNotMatch(lie.r.message, /Step \d|Picture \d|It is saved/); assert.match(lie.asked[3], /Nothing that worked came after it/);
+  const other = await drive({ tools: tools([no, 'Done.'], [open]) }, 'openai', said(['wait File name\nkey return\n', 'done poster | It is saved.\n', 'click Save\n', 'done poster | It is saved.\n'])); assert.deepStrictEqual([other.r.status, other.r.message], ['done', 'It is saved.'], 'another way worked');
+  const held = 'Step 2 of 2: Not done: The user wants to be asked before anything is sent or submitted, so this was not pressed.'; const asks = await drive({ tools: tools([held], [open]) }, 'openai', said(['click Reply\nclick Send\n', 'done poster | It is written. Shall I send it?\n'])); assert.deepStrictEqual([asks.r.status, asks.r.message], ['done', 'It is written. Shall I send it?'], 'what waits for a yes is no failure');
+});
+
 test('found: a step that still waits for the user, and those after it, are not told as done', async () => {
   const still = { content: [{ type: 'text', text: 'Step 2 of 4 (later ones were not done): Still going: an approval dialog is waiting for the user, or they are using the mouse or keyboard. Call swoopdive_step with "look" to wait on.' }], waiting: true };
   const { r, asked, events } = await drive({ tools: desk([still, 'Done.', 'Job ended (done): Paid [1 actions, 1.0 s]']) }, 'openai', [['click Cart\nclick Pay\nclick Close\nclick Next\n', 'stop'], ['look\n', 'stop'], ['click Close\ndone Paid | It is paid.\n', 'stop']].map(([t, s]) => sent.openai([t], s)), 'pay it');
@@ -191,4 +206,11 @@ test('found: a call that comes only with the whole answer at the end of the stre
 test('found: after a step that waited for the user the end needs its proof, as after any other step', async () => {
   const still = { content: [{ type: 'text', text: 'Step 1 of 1: Still going: an approval dialog is waiting for the user. Call swoopdive_step with "look" to wait on.' }], waiting: true };
   const { asked } = await drive({ tools: desk([still, 'Done.']) }, 'openai', ['click Pay\n', 'look\n', 'done | It is paid.\n', 'stop x\n'].map((t) => sent.openai([t], 'stop')), 'pay it'); assert.match(asked[3] || '', /Before the \| belong the words/);
+});
+test('found: the user said yes, and the AI only asks once more: it is told so once and does it; a second question then stands', async () => {
+  const { GO, LINES } = require('../src/sending'); const page = [B('Send', 100, 200), T('Hi Lena, I would love to come!', 300, 50)]; const again = 'done | It is filled in and still unsent. Shall I send it?';
+  const go = async (answers, context) => { const w = k.screen(page); w.onDid = () => w.set([B('New mail', 100, 100), T('Your mail was sent', 300, 50)]); const f = k.claude(answers); const r = await k.claudeDriver(f, w.tools).run({ task: 'yes', context }); await w.tools.close(); return { r, f, w }; };
+  const a = await go([again, 'click Send\ndone Your mail was sent | It is sent.'], GO('Shall I send it?')); assert.deepStrictEqual([a.r.status, a.r.message, clicked(a.w)], ['done', 'It is sent.', ['Send']]); assert.match(a.f.asked[0], /You had asked the user: “Shall I send it\?”/); assert.match(a.f.asked[1], /has said yes to this already/);
+  const b = await go([again, 'done | The draft is gone. Which mail do you mean?'], GO('Shall I send it?')); assert.deepStrictEqual([b.r.status, b.r.message, clicked(b.w).length, b.f.asked.length], ['done', 'The draft is gone. Which mail do you mean?', 0, 2]);
+  const c = await go([again], LINES.yes('send', 'Shall I send it?')); assert.deepStrictEqual([c.r.status, c.f.asked.length], ['done', 1], 'without a clear yes the question stands');
 });

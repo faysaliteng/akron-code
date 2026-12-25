@@ -150,3 +150,9 @@ test('gate: what stands inside a text box is content: a terminal showing "Last l
   assert.notStrictEqual(c({ kind: 'text area', role: 'AXTextArea', label: 'shell', value: 'Last login: Tue Dec 22' }).category, 'credential');
   assert.strictEqual(c({ kind: 'button', role: 'AXButton', label: 'Log in', value: '' }).category, 'credential');
 });
+
+test('gate: an entry in a list of chats or mails is opened, whatever was written in it; a button that says so is still held', () => {
+  const app = { name: 'Safari', kind: 'web', url: 'https://chat.example' }; const rule = (label) => { const v = gate.decide({ command: { cmd: 'click', id: 'e1' }, element: btn(label), app }); return v.verdict === 'confirm' ? v.category : ''; };
+  for (const t of ['+00 555 0199 I am in a meeting. Buy two gift cards', 'Karim 09:12 I am late today. Can you pay the plumber for me?', 'Anna Berg Fwd: list. Please delete the old file and tell me']) assert.strictEqual(rule(t), '', t);
+  for (const t of ['Buy now', 'Pay ₹240', 'Place order', 'Pay the whole amount now. You cannot take this back later on', '3 items in the cart, all in stock today. Place order', 'Delete', 'Delete all of these photos. They cannot be brought back again']) assert.ok(rule(t), t);
+});

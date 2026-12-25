@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { isScratchPath } from '../utils/workFolder.js';
-import { inferTodoProgress } from '../utils/todoProgress.js';
-import { liveMilestones } from '../utils/liveMilestones.js';
+import { isHelperCall, isListCall, liveLineCall } from '../utils/toolResultText.js';
 import { countOf } from '../utils/plural.js';
 import { termTail } from '../utils/termTail.js';
 import { textLines, lineDiff, fallbackDiffsFromTools, isCliPlanFile, shellDeletedPaths, shellCommandOf, SHELL_TOOL_NAMES } from '../review-helpers.mjs';
@@ -70,11 +69,19 @@ function toolTargetHint(name, args, fallbackTarget) {
   return s.length > 72 ? s.slice(0, 69) + '…' : s;
 }
 
-export function LiveToolActivityCard({ tools = [], streamingTool = null, paused = false, waitingOk = null, describeTool, Icon }) {
-  const [expanded, setExpanded] = useState(true);
+/** The agent's own to-do list is no work to show (owner, 24 Dec 2026: natural output, no steps). */
+const atWork = (t) => Boolean(t && t.status === 'running' && !isListCall(t.name));
+const notItsList = (st) => (st && isListCall(st.name) ? null : st);
+/** Settings › Appearance › "Boxed tool cards": the old look, whose card stands open. */
+const boxedLook = () => typeof document !== 'undefined' && Boolean(document.querySelector('.app[data-output="boxed"]'));
+
+export function LiveToolActivityCard({ tools = [], streamingTool: announced = null, paused = false, waitingOk = null, describeTool, Icon }) {
+  // One quiet line; the command and its output open on click (they used to be drawn and then hidden by the style sheet).
+  const [expanded, setExpanded] = useState(boxedLook);
+  const streamingTool = notItsList(announced);
   // A running Swarm already has its own live panel (supervisor + worker cards)
   // and tool row; a second "Orchestrating swarm…" card here only repeated it.
-  const running = [...(tools || [])].reverse().find((t) => t && t.status === 'running' && t.name !== 'Swarm') || null;
+  const running = liveLineCall(tools);
   const active = Boolean(running || (streamingTool && streamingTool.name && streamingTool.name !== 'Swarm'));
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -97,18 +104,20 @@ export function LiveToolActivityCard({ tools = [], streamingTool = null, paused 
   const rawArgsContent = running && running.args
     ? (running.args.content || running.args.new_string || running.args.command || '')
     : '';
+  const isShell = /^(bash|shell|sh|run_command|run_shell_command|exec|exec_command|execute|execute_command|run_terminal_cmd|terminal|local_shell)$/i.test(String(toolName));
   const bytes = (sameToolStream && sameToolStream.bytes)
     || (running && running.liveBytes)
-    || (rawArgsContent ? String(rawArgsContent).length : 0);
+    || (rawArgsContent && !isShell ? String(rawArgsContent).length : 0); // a command's own length is no output
   const lines = (sameToolStream && sameToolStream.lines)
     || (running && running.liveLines)
-    || (rawArgsContent ? countLines(rawArgsContent) : 0);
-  const isShell = /^(bash|shell|sh|run_command|run_shell_command|exec|exec_command|execute|execute_command|run_terminal_cmd|terminal|local_shell)$/i.test(String(toolName));
+    || (rawArgsContent && !isShell ? countLines(rawArgsContent) : 0);
   const fullCommand = isShell && running && running.args ? String(running.args.command || running.args.cmd || running.args.CommandLine || running.args.commandLine || '') : '';
   const output = (sameToolStream && sameToolStream.preview) || (running && running.livePreview) || '';
   // A command's own text is not its output: the box shows output (terminal-style), and the
   // command sits above it in full; other tools keep the text being written (a file's content).
-  const preview = isShell ? termTail(output) : (output || (rawArgsContent ? String(rawArgsContent).slice(-480) : ''));
+  // A helper at work shows its task there: its row comes when it is done.
+  const task = running && isHelperCall(running.name) && running.args ? String(running.args.prompt || '').slice(0, 1200) : '';
+  const preview = isShell ? termTail(output) : (output || (rawArgsContent ? String(rawArgsContent).slice(-480) : task));
   // Owner, 7 Dec 2026: what a quiet command is doing ("No output for 2m 50s · …/Qwen4 4.2 GB, +31 MB/s · CPU 14%").
   const quietNote = (running && running.liveNote) || (sameToolStream && sameToolStream.note) || '';
   const startedAt = (running && running.startedAt) || (sameToolStream && sameToolStream.startedAt) || now;
@@ -129,10 +138,11 @@ export function LiveToolActivityCard({ tools = [], streamingTool = null, paused 
           {lines > 0 && <span>{countOf(lines, 'line')}</span>}
           <span className="live-tool-time">{fmtElapsedPrecise(elapsed)}</span>
         </div>
-        {(preview || fullCommand) && (
+        {(preview || fullCommand.length > 60) && (
           <button
             type="button"
             className="live-tool-toggle"
+            aria-expanded={expanded}
             title={expanded ? 'Hide live output' : 'Show live output'}
             onClick={() => setExpanded((v) => !v)}
           >
@@ -166,8 +176,8 @@ export function StickyLiveToolBar({ live, thinking, startedAt, paused, waitingOk
   if (!active) return null;
 
   const tools = live.tools || [];
-  const running = [...tools].reverse().find((t) => t && t.status === 'running');
-  const st = live.streamingTool;
+  const running = [...tools].reverse().find(atWork);
+  const st = notItsList(live.streamingTool);
   const name = (running && running.name) || (st && st.name) || '';
   const verb = paused ? 'Paused' : (waitingOk ? waitingOk.label : (name ? (TOOL_VERBS[name] || name) + '…' : (thinking ? 'Thinking…' : 'Working…')));
   const target = (waitingOk && waitingOk.target) || (name ? toolTargetHint(name, running && running.args, st && st.target) : '');
@@ -292,77 +302,6 @@ export function summarizeChangedFiles(tools = [], checkpoints = []) {
   const totalAdded = files.reduce((s, f) => s + f.added, 0);
   const totalRemoved = files.reduce((s, f) => s + f.removed, 0);
   return { files, totalAdded, totalRemoved };
-}
-
-export function LiveChecklistCard({ tools = [], subAgents = [], swarmInfo = null, streamingTool = null, streaming = false, durationMs = 0, Icon }) {
-  const [open, setOpen] = useState(() => Boolean(streaming));
-  useEffect(() => {
-    setOpen(Boolean(streaming));
-  }, [streaming]);
-
-  const plan = useMemo(() => {
-    // 1. Explicit TodoWrite checklist always wins.
-    for (let i = (tools || []).length - 1; i >= 0; i--) {
-      const t = tools[i];
-      if (t && t.name === 'TodoWrite' && t.args && Array.isArray(t.args.todos) && t.args.todos.length) {
-        return { explicit: true, items: inferTodoProgress(t.args.todos, tools.slice(i + 1)) };
-      }
-    }
-    // 2. While streaming, steps from what the turn really did (src/utils/liveMilestones.js).
-    const items = liveMilestones({ tools, subAgents, swarmInfo, streamingTool, streaming });
-    return items ? { explicit: false, items } : null;
-  }, [tools, subAgents, swarmInfo, streamingTool, streaming]);
-
-  if (!plan || !plan.items.length) return null;
-
-  // A step whose calls were all refused (item 81 F33) is finished too, though not ticked.
-  const done = plan.items.filter((t) => ['completed', 'skipped'].includes(t.status || t.state)).length;
-  const total = plan.items.length;
-  const pct = total ? Math.round((done / total) * 100) : 0;
-  const secs = durationMs ? Math.max(1, Math.round(durationMs / 1000)) : 0;
-  const streamSuffix = streaming && streamingTool && streamingTool.name
-    ? ` · ${streamingTool.name}${streamingTool.bytes ? ` (${fmtBytesLabel(streamingTool.bytes)})` : ''}`
-    : '';
-  const ratioLabel = (!streaming && done === 0 && plan.explicit) ? countOf(total, 'step') : `${done}/${total} ${total === 1 ? 'step' : 'steps'}`;
-  // The words are their own text nodes so the UI translator (whole-string catalog) can match them (hunt 59).
-  const headText = streaming
-    ? <>{'Progress'}{` · ${done}/${total} `}{total === 1 ? 'step' : 'steps'}{streamSuffix}</>
-    : <>{'Worked for'}{` ${secs ? fmtSecs(secs) + ' · ' : ''}${ratioLabel}`}</>;
-
-  return (
-    <div className={'live-plan-card' + (streaming ? ' is-live' : '')}>
-      <button type="button" className="live-plan-head" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
-        <span className="live-plan-ico">
-          <Icon name={streaming ? 'Spinner' : 'Checklist'} size={14} className={streaming ? 'spin' : ''} />
-        </span>
-        <span className="live-plan-title">{headText}</span>
-        <span className="live-plan-bar" aria-hidden="true">
-          <span className="live-plan-fill" style={{ width: `${pct}%` }} />
-        </span>
-        <span className="live-plan-ratio">{done}/{total}</span>
-        <Icon name={open ? 'CaretUp' : 'CaretDown'} size={12} className="live-plan-caret" />
-      </button>
-      {open && (
-        <div className="live-plan-list">
-          {plan.items.map((item, idx) => {
-            const st = item.status || item.state || 'pending';
-            const label = item.content || item.activeForm || item.title || item.text || String(item);
-            return (
-              <div key={idx} className={'live-plan-row ' + st}>
-                <span className="live-plan-mark">
-                  {st === 'completed' ? <Icon name="CheckCircle" size={14} /> :
-                    st === 'skipped' ? <Icon name="Prohibit" size={13} /> :
-                    st === 'in_progress' ? <span className="live-dots-loader" aria-hidden="true"><i /><i /><i /><i /></span> :
-                      <Icon name="Circle" size={13} />}
-                </span>
-                <span className="live-plan-text">{label}</span>
-              </div>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
 }
 
 export function FilesChangedBar({

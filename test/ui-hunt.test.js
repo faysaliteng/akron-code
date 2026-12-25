@@ -29,8 +29,10 @@ test('auto-compact marks the chat in flight before compacting and clears only on
 });
 
 test('search-jump highlight timer is not cleared by the effect cleanup', () => {
-  const i = app.indexOf("el.classList.add('msg-flash')");
-  const seg = app.slice(i, i + 400);
+  const jump = fs.readFileSync(path.join(__dirname, '..', 'src', 'hooks', 'useJumpToMessage.js'), 'utf8'); // moved out of App.jsx (1.8.65)
+  const i = jump.indexOf("el.classList.add('msg-flash')");
+  assert.ok(i > 0);
+  const seg = jump.slice(i, i + 400);
   assert.match(seg, /setTimeout\(\(\) => el\.classList\.remove\('msg-flash'\), 1600\)/);
   assert.doesNotMatch(seg, /clearTimeout/);
 });

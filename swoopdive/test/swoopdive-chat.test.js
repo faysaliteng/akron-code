@@ -110,3 +110,10 @@ test('chat: an AI without functions passes the check in words, one that answers 
   const blind = await made([{ text: 'I cannot see pictures.' }, { text: 'Paris' }], []).driver.test(); assert.deepStrictEqual([blind.ok, blind.sees], [true, false]);
   await assert.rejects(made([{ text: 'Hello! How can I help you?' }], []).driver.test(), /did not get through a tiny test/); assert.strictEqual((await made([{ calls: [['answer', { color: 'Red' }]] }], []).driver.test()).calls, true);
 });
+
+test('chat: a service that only sends signs of life and never a word is given up on, also when it had begun', async () => {
+  const running = []; const endless = (first) => (url, o = {}) => (o.body ? Promise.resolve(new Response(new ReadableStream({ start(c) {
+    if (first) c.enqueue(Buffer.from(`data: ${JSON.stringify({ choices: [{ delta: { content: first } }] })}\n\n`)); const t = setInterval(() => { try { c.enqueue(Buffer.from(': still there\n\n')); } catch (_) { clearInterval(t); } }, 4); running.push(t);
+    o.signal.addEventListener('abort', () => { clearInterval(t); try { c.error(o.signal.reason); } catch (_) {} }, { once: true }); } }), { headers: { 'content-type': 'text/event-stream' } })) : Promise.reject(new Error('no list')));
+  try { for (const first of ['', 'Let me']) { const x = made([{ text: '' }], [], { fetchFn: endless(first), wordlessMs: 60, silentMs: 1000 }); const t0 = Date.now(); const r = await x.run('go'); assert.strictEqual(r.status, 'failed'); assert.match(r.message, /did not answer: it was busy for \d+ minutes without writing a word/); assert.ok(Date.now() - t0 < 4000); assert.ok(!x.calls.some((c) => c[0] !== 'swoopdive_stop')); } } finally { running.forEach(clearInterval); }
+});

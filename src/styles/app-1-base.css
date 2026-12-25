@@ -318,7 +318,7 @@ button { font-family: inherit; letter-spacing: inherit; }
   background: var(--bg-300); color: var(--text-100);
 }
 .reason-pick.active .reason-val { background: var(--accent); color: var(--bg-000); }
-.reason-caret { font-size: 9px; opacity: 0.7; line-height: 1; }
+.reason-caret, .env-caret { opacity: 0.7; flex: 0 0 auto; } /* icons: the "▾" letter was a dot at this size */
 /* Wide enough that the level hints read in full ("Deep, thorough reasoning"),
    not truncated to "Deep, thorou…". */
 .reason-menu, .style-menu.reason-menu { min-width: 300px; inset-inline-start: 0; inset-inline-end: auto; max-width: min(360px, calc(100vw - 24px)); } /* the Thinking pill sits at the left of the toolbar: open rightward, never clipped */
@@ -689,6 +689,8 @@ button { font-family: inherit; letter-spacing: inherit; }
 .md li:has(> p:first-child > input[type="checkbox"]:first-child), .artifact-md li:has(> p:first-child > input[type="checkbox"]:first-child) { list-style: none; }
 .md li > input[type="checkbox"]:first-child, .artifact-md li > input[type="checkbox"]:first-child,
 .md li > p:first-child > input[type="checkbox"]:first-child, .artifact-md li > p:first-child > input[type="checkbox"]:first-child { margin: 0 0.45em 0 -1.35em; vertical-align: -0.12em; accent-color: var(--accent); }
+/* A plain link outside a message: the browser's own dark blue cannot be read on a dark theme. Any rule of its own wins. */
+:where(a:not([class])) { color: var(--accent-text); }
 .md a { color: var(--blue); text-decoration: none; }
 .md a:hover { text-decoration: underline; }
 .md code { font-family: var(--mono); font-size: 0.88em; font-variant-ligatures: var(--font-ligatures, normal); font-feature-settings: var(--font-feature-settings, "liga" 1, "calt" 1); background: var(--bg-200); padding: 1px 5px; border-radius: 4px; }
@@ -868,6 +870,7 @@ button { font-family: inherit; letter-spacing: inherit; }
 
 /* Tool cards */
 .tools { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+.tools:empty { display: none; } /* only the agent's own list was in it: nothing is drawn, no gap is left */
 .tools + .md:empty { display: none; }
 .msg.user .tools { margin-top: 10px; margin-bottom: 0; }
 .toolcard { border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg-100); font-size: var(--fs-footnote); overflow: hidden; }
@@ -926,6 +929,7 @@ button { font-family: inherit; letter-spacing: inherit; }
 .td-line.add { background: color-mix(in srgb, #3fb950 10%, transparent); color: var(--text-100); }
 .td-line.del { background: color-mix(in srgb, #f85149 10%, transparent); color: var(--text-300); }
 .td-sign { flex: 0 0 10px; color: var(--text-400); user-select: none; }
+.td-line.ctx, .td-line.gap { color: var(--text-400); }
 .td-line.add .td-sign { color: #3fb950; }
 .td-line.del .td-sign { color: #f85149; }
 .td-code { flex: 1; min-width: 0; }
@@ -935,14 +939,6 @@ button { font-family: inherit; letter-spacing: inherit; }
 .td-kv { display: grid; grid-template-columns: minmax(70px, max-content) 1fr; gap: 4px 14px; margin: 0; padding: 10px 14px; background: var(--bg-300); font-size: var(--fs-caption); }
 .td-kv dt { color: var(--text-400); font-family: var(--mono); }
 .td-kv dd { margin: 0; color: var(--text-200); font-family: var(--mono); overflow-wrap: anywhere; }
-/* Agent todo list — Example shows this as a live checklist, not a step counter. */
-.todolist { padding: 8px 14px 11px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 5px; }
-.todo { display: flex; align-items: flex-start; gap: 8px; font-size: var(--fs-caption); color: var(--text-200); line-height: 1.45; }
-.todo-mark { color: var(--text-400); width: 12px; flex: 0 0 12px; font-family: var(--mono); }
-.todo.in_progress .todo-mark { color: var(--accent); }
-.todo.in_progress .todo-text { color: var(--text-100); font-weight: 500; }
-.todo.completed .todo-mark { color: var(--accent); }
-.todo.completed .todo-text { color: var(--text-400); text-decoration: line-through; }
 
 /* ============================================================
    Panels (memory / skills / mcp / artifacts / notebooks / terminal)

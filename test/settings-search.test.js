@@ -19,7 +19,7 @@ function sections() {
   }));
 }
 
-function search(q) {
+function search(q, tf = (s) => s) { // tf: the page's translation of a text
   // The same three lines the component runs (read from its source, so this test follows any change there).
   const qq = q.trim().toLowerCase();
   const qWords = eval(body.match(/const qWords = ([^;]+);/)[1].replace(/\bq\b/, 'qq')); // eslint-disable-line no-eval
@@ -39,6 +39,12 @@ test('single words still match as before, and a word nowhere matches nothing', (
   assert.ok(search('memory').includes('memory'));
   assert.ok(search('provider').includes('providers'));
   assert.deepEqual(search('zzqx'), []);
+});
+
+test('a section is found by its translated name too', () => {
+  const label = sections().find((s) => s.id === 'memory').label;
+  assert.ok(search('erinnerungen', (s) => (s === label ? 'Erinnerungen' : s)).includes('memory'));
+  assert.deepEqual(search('erinnerungen'), []);
 });
 
 test('SwoopDive is found by its name and by what it is', () => {

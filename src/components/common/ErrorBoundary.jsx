@@ -6,11 +6,14 @@ import { reportBoundaryError } from '../../utils/rendererErrorReport.js';
 // card with Try again (and Reload window for the whole-window boundary) instead of a blank window, and
 // the error goes to the opt-in crash reports (src/utils/rendererErrorReport.js → main). The error's
 // message is shown here on this computer only; a report never carries it.
+// 24 Dec 2026: the whole window was the only place that had one, so one faulty settings card took the chat and
+// its running turn off the screen. Each message, each settings page, the side pane and the IDE now have their own.
 
 // Object fields the string extractor reads (scripts/extract-ui-strings.js), so every language has them.
 export const BOUNDARY_TEXT = {
   window: { title: 'Akron Code hit an error', text: 'Part of the window stopped working. Your chats and files are safe.' },
   panel: { title: 'This panel stopped working' },
+  message: { title: 'This message cannot be shown' },
   retry: { label: 'Try again' },
   reload: { label: 'Reload window' },
 };
@@ -41,7 +44,7 @@ export class ErrorBoundary extends React.Component {
     return (
       <div className={whole ? 'error-boundary error-boundary-window' : 'error-boundary'} data-testid="error-boundary">
         <ErrorState
-          title={whole ? BOUNDARY_TEXT.window.title : (this.props.title || BOUNDARY_TEXT.panel.title)}
+          title={whole ? BOUNDARY_TEXT.window.title : (this.props.title || (BOUNDARY_TEXT[this.props.scope] || BOUNDARY_TEXT.panel).title)}
           message={whole ? BOUNDARY_TEXT.window.text : detail}
           onRetry={this.reset}
           retryLabel={BOUNDARY_TEXT.retry.label}

@@ -885,7 +885,7 @@ function broadcastEnvChanged(state) {
     }
   }
 }
-ipcMain.handle('autobot:envGetState', () => environments.getState());
+ipcMain.handle('autobot:envGetState', () => environments.getStateReady()); // never blocks on wsl.exe (hunt 65)
 ipcMain.handle('autobot:envSetActive', (e, spec) => {
   const res = environments.setActive(spec || { kind: 'local' });
   if (res && res.ok) broadcastEnvChanged(res.state);

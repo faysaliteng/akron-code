@@ -1,0 +1,170 @@
+'use strict';
+/**
+ * What SwoopDive keeps in mind around a job on the screen, for the chats that use it (swoopdive-chat.js) and the hands
+ * that do it (ipc/ipc-swoopdive.js):
+ *   memory   what the user told, what was found out about an app, and the ways that worked: one sealed file, shown and
+ *            cleared in Settings;
+ *   sends    "Ask first" or "Auto": with Ask first the hands stop before the button that sends, submits, posts, orders or
+ *            pays, the answer says what is ready, and the user's yes, in any language, lets it go on in the next message;
+ *   quiet    the user is in a call that SwoopDive started: nothing is read aloud until they speak to it again;
+ *   secrets  passwords, codes and card numbers the user gave are covered in everything a chat shows or keeps of the job.
+ * One job is on the screen at a time, and `onScreen` says whose. Only the user's own words are ever taken for a yes or for
+ * something to remember: never the task that a chat's agent wrote, never what stands on the screen.
+ */
+const fs = require('fs');
+const path = require('path');
+const sending = require('../swoopdive/src/sending');
+const secrets = require('../swoopdive/src/secrets');
+const keeping = require('../swoopdive/src/memory');
+
+const HOUR = 3600000; const CHATS = 200; const KEPT = 8;
+
+/** A file only this user can read, sealed with the system's keychain where Electron offers it. What cannot be opened is left as it is until it is cleared. */
+function sealedFile(file, cipher = null) {
+  let shut = false;
+  return {
+    read() {
+      let t = ''; shut = false; try { t = fs.readFileSync(file, 'utf8'); } catch (_) { return null; }
+      try { if (/^enc:/.test(t)) t = cipher.decrypt(t.slice(4)); return JSON.parse(t); } catch (_) { shut = true; return null; }
+    },
+    write(all, over = false) {
+      if (shut && !over) return; if (over) shut = false;
+      try { const text = JSON.stringify(all); const part = `${file}.${process.pid}.tmp`; fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 }); fs.writeFileSync(part, cipher && cipher.encrypt ? `enc:${cipher.encrypt(text)}` : text, { mode: 0o600 }); fs.renameSync(part, file); } catch (_) {}
+    },
+  };
+}
+
+/** The language of a question, for the button that answers it: the engine's own guess. */
+const langOf = (text) => sending.langOf(text);
+const short = (t, n) => String(t || '').replace(/\s+/g, ' ').trim().slice(0, n);
+const brief = (t) => String(t || '').trim().split(/\s+/).length <= 12; // a whole new job that has "send" in it is no answer to the question before it
+
+/**
+ * @param {object} o
+ *   settings()  Akron's settings: `deepdiveSends` 'ask' | 'auto' (the default), `useMemory`
+ *   file, cipher   where the memory rests; without a file it is gone with the process
+ *   onScreen()  id of the chat or job whose hands are on the screen, or null
+ *   tell(event) to the window
+ *   hold(on)    the hands rest, or go on
+ */
+function createAbilities({ settings = () => ({}), file = '', cipher = null, onScreen = () => null, tell = () => {}, hold = async () => false, now = Date.now } = {}) {
+  const rest = file ? sealedFile(file, cipher) : null;
+  const memory = keeping.createMemory({ now, ...(rest ? { read: rest.read, write: (all) => rest.write(all) } : {}) });
+  const chats = new Map(); // chat -> { turn, talk: [the last jobs], silent }
+  const jobs = new Map(); // the jobs that run, by the id they have on the screen
+
+  const mode = () => (settings().deepdiveSends === 'ask' ? 'ask' : 'auto');
+  const asking = () => mode() === 'ask';
+  const learns = () => settings().useMemory !== false;
+  const chat = (id) => { const k = String(id || ''); let c = chats.get(k); if (!c) { c = { turn: 0, key: '', talk: [], silent: 0, wasSilent: 0, offer: null, answers: false, secrets: [], secretsAt: 0 }; chats.set(k, c); if (chats.size > CHATS) chats.delete(chats.keys().next().value); } return c; };
+  const current = () => jobs.get(String(onScreen() ?? 'live')) || null;
+  const recent = (c) => c.talk.filter((x) => now() - x.at < HOUR);
+
+  /** What the last job left open: 'pay', 'send', 'ask' (a question of another kind) or ''. */
+  const waitsFor = (x) => (x && x.status === 'done' ? sending.waitsFor({ held: x.held, asks: x.asks, said: x.said }) : '');
+  /** Held once and then let go in the same job is not waiting any more. */
+  const still = (j) => (j.held === 'pay' ? (j.bought ? '' : 'pay') : j.sends ? '' : j.held);
+  const hide = (text, job = null) => secrets.hide(text, job ? job.secrets : []);
+  const offer = (conv, what = '', yes = '') => { const c = chat(conv); const had = c.offer; c.offer = what ? { what, yes } : null; if (what || had) tell({ kind: 'waits', convId: String(conv || ''), what, yes }); };
+  const hush = (conv, on) => { const c = chat(conv); if (!!c.silent === !!on) return; c.silent = on ? now() : 0; tell({ kind: 'quiet', convId: String(conv || ''), on: !!on }); };
+
+  /** The user has written in this chat: what waited for an answer has one now, whatever does the turn. `key` tells one message from the next: a turn that another model takes over is still the same one. */
+  function turn(conv, key = '') { const c = chat(conv); if (key && key === c.key) return c.turn; c.key = key; c.turn += 1; c.answers = !!c.offer; c.wasSilent = c.silent; offer(conv); hush(conv, false); return c.turn; }
+
+  /**
+   * A job begins. `words`: what the user wrote themselves; `task`: the job, which a chat's agent may have put in its own
+   * words (`agent`); `before`: the chat's last answer, for a chat that this process has not seen a job in.
+   */
+  function begin({ id, conv = id, task = '', words = '', before = '', agent = false, off = false } = {}) {
+    const c = chat(conv); const last = c.talk[c.talk.length - 1];
+    // An answer comes one message after the question. In the same turn there is none yet, and later ones were about something else.
+    const was = last && last.turn >= c.turn - 1 ? (last.turn === c.turn - 1 ? last : null) : before ? { status: 'done', said: before, held: '', asks: '' } : null;
+    const waits = asking() ? waitsFor(was) : ''; const answer = brief(words);
+    const buys = sending.buys(words, { waits: waits === 'pay' && answer, open: !!was }); const behind = was ? was.held : ''; // the button that the hands left unpressed: a yes to the purchase is one to it as well
+    const sends = waits === 'pay' ? buys && behind === 'send' : sending.lets(words, { waits: !!waits && answer });
+    const job = {
+      id: String(id || ''), conv: String(conv || ''), at: now(), turn: c.turn, task: String(task || words), agent, off, waits, asked: waits ? was.said : '', sends, buys, yes: (sends && waits === 'send') || (buys && waits === 'pay'),
+      held: '', asks: '', behind, bought: false, quiet: false, since: c.wasSilent || 0, words: [String(words || '')], said: was ? was.said : '', kept: 0, resting: false,
+      wants: false, secrets: [...new Set([...(now() - c.secretsAt < 900000 ? c.secrets : []), ...secrets.given(words), ...secrets.given(task), ...(was ? secrets.answered(was.said, words) : [])])],
+    };
+    c.wasSilent = 0; jobs.set(job.id, job); offer(conv); return job;
+  }
+  /** What the user wrote while the job runs. */
+  function heard(job, text) {
+    const t = String(text || '').trim(); if (!job || !t) return;
+    for (const x of [...secrets.given(t), ...secrets.answered(job.said, t)]) if (!job.secrets.includes(x)) job.secrets.push(x);
+    if (asking()) { if (job.held !== 'pay' && sending.lets(t, { waits: !!job.held })) job.sends = true; if (sending.buys(t, { waits: job.held === 'pay', open: true })) job.buys = true; }
+    job.words.push(t); if (job.resting) rests(false, job);
+  }
+  /** The user wants the job on the screen to wait, however long, or to go on. A word to it lets it go on as well. */
+  function rests(on, job = current()) {
+    if (!job || !jobs.has(job.id)) return false; if (job.resting === !!on) return true;
+    job.resting = !!on; tell({ kind: 'rests', convId: job.conv, on: !!on }); Promise.resolve(hold(!!on)).catch(() => {}); return true;
+  }
+  /** For the hands: may the button that sends or pays be pressed? true: not now. 'yes': the user has said yes to this purchase. */
+  function asksFirst(goes) {
+    if (!asking()) return false; const j = current(); if (!j) return true;
+    if (goes !== 'pay') return !j.sends; if (!j.buys) return true; j.buys = false; j.bought = true; return 'yes';
+  }
+  /** What the user said before this job, the newest last, up to the last thing that was bought. */
+  function saidBefore() { const j = current(); if (!j) return []; const all = recent(chat(j.conv)); return [...all.slice(all.map((x) => !!x.bought).lastIndexOf(true) + 1).flatMap((x) => x.words), ...(j.wants ? ['buy it'] : [])]; }
+  function held(goes) { const j = current(); if (j) j.held = goes || 'send'; }
+  /** What the AI understood, and no step of the hands: true when this event was one of those. */
+  function understood(job, e) {
+    if (!e || !['quiet', 'asks', 'yes'].includes(e.kind)) return false; if (!job) return true;
+    if (e.kind === 'quiet') job.quiet = true; else if (e.kind === 'asks') job.asks = e.what;
+    else { // it counts only when it was asked for, and in words the user really wrote
+      const open = job.held || job.waits; const said = job.waits ? job.words : job.words.slice(1);
+      const all = [...recent(chat(job.conv)).slice(-4).flatMap((x) => x.words), ...job.words];
+      if (asking() && (open === e.what || open === 'ask') && sending.agrees(e.words, said)) { if (e.what === 'pay') { job.buys = true; if (job.behind === 'send') job.sends = true; } else job.sends = true; }
+      else if (e.what === 'pay' && sending.agrees(e.words, all)) job.wants = true; // no yes to a question, but they do want to buy something, said in a language the lists of words do not know
+    }
+    return true;
+  }
+  /** What the AI is told besides the job. `lines`: it writes lines, so it can say itself that it asks, and that the user said yes. */
+  function context(job, { lines = true } = {}) {
+    const a = asking(); const known = !lines && learns() && !job.off ? memory.told(job.task) : '';
+    return [sending.TOLD[mode()], a && lines ? sending.LINES.ask : '',
+      a && job.yes ? sending.GO(short(job.asked, 400)) : a && job.waits && lines ? sending.LINES.yes(job.waits === 'pay' ? 'buy' : job.waits === 'send' ? 'send' : 'send or buy', short(job.asked, 400)) : '',
+      a && job.waits && job.agent ? `The words of the user now, as they wrote them: “${short(job.words[0], 1000)}”.` : '',
+      job.since ? 'You have been quiet, because the user talks with somebody or listens to something that you opened. They have spoken to you now. When that goes on after this job, write quiet again before done, and say as little as you can.' : '',
+      known ? `(${known})` : ''].filter(Boolean).join(' ');
+  }
+  /** The memory for one job: what it is told, and where what it writes down goes. */
+  function remembers(job) {
+    if (!learns() || !job || job.off) return {}; const like = memory.like(job.task); job.like = like;
+    const said = () => [...recent(chat(job.conv)).slice(-3).flatMap((x) => x.words), ...job.words].join('\n');
+    return { memory: { told: memory.told(job.task, { lines: true }), known: memory.told(job.task), keep: (k) => { if (job.kept >= memory.PER_JOB) return { ok: false, why: 'enough for one job' }; const r = memory.keep({ ...k, text: hide(k && k.text, job) }, said(), job.words.join('\n')); if (r.ok) job.kept++; return r; } }, before: () => (like ? [like] : []) };
+  }
+  /** What the memory holds for this job, as one text. */
+  const known = (task) => { try { return learns() ? String(memory.told(task, { lines: true }) || '') : ''; } catch (_) { return ''; } };
+  /** All of it, as the driver takes it (swoopdive-drive.js `mind`). */
+  const mind = (job) => (job ? { ...remembers(job), understood: (e) => understood(job, e), heard: (t) => heard(job, t), hide: (t) => hide(t, job) } : {});
+  /** The job is over. → `{ waits, yes }`: what waits for the user's yes, and the words of the button that gives it. */
+  function finish(job, { status = 'done', message = '', way = null, ms = 0, actions = 0 } = {}) {
+    if (!job || !jobs.delete(job.id)) return { waits: '', yes: '' }; const c = chat(job.conv); const said = hide(message, job); if (job.secrets.length) { c.secrets = job.secrets.slice(-20); c.secretsAt = now(); } // covered in the next answers too, and never written down
+    if (learns() && !job.off) { try { if (status === 'done' && way) memory.learn({ task: hide(job.task, job), way, ms }); else if (job.like && ['done', 'failed'].includes(status) && actions) memory.missed(job.like.id); } catch (_) {} }
+    const now1 = { at: now(), turn: job.turn, words: job.words.map((w) => hide(w, job)), status, said, held: still(job), asks: job.asks, bought: job.bought }; c.talk = [...c.talk, now1].slice(-KEPT);
+    if (job.resting) tell({ kind: 'rests', convId: job.conv, on: false }); if (status === 'done' && job.quiet) hush(job.conv, true);
+    const w = asking() ? waitsFor(now1) : ''; const waits = w === 'pay' || (w === 'send' && !job.sends) ? w : ''; const yes = waits ? sending.yes(waits, langOf(said)) : '';
+    if (waits) offer(job.conv, waits, yes); return { waits, yes };
+  }
+
+  /** "Remember that …", "forget that …", "what do you remember?": the answer, without a model and without the screen; '' when it was something else. */
+  function about(text) {
+    const a = keeping.asked(text); if (!a) return ''; if (!learns()) return 'My memory is turned off. You can turn it on in Settings → Memory.';
+    if (a.op === 'add') { const r = memory.add(a.text); return r.ok ? `I will remember that: ${r.item.text}` : r.why; }
+    if (a.op === 'drop') { const f = memory.find(a.text); if (f) memory.drop(f.id); return f ? `Forgotten: ${f.text}` : 'I have nothing like that in my memory.'; }
+    const { facts, ways } = memory.list(); if (!facts.length && !ways.length) return 'Nothing yet. Write “remember that …” and I keep it.';
+    const mine = facts.filter((f) => !f.app).slice(0, 8).map((f) => { const t = f.text.charAt(0).toUpperCase() + f.text.slice(1); return /[.!?।。]$/.test(t) ? t : `${t}.`; }); const apps = facts.filter((f) => f.app).length;
+    const more = [apps ? `${apps} ${apps === 1 ? 'thing' : 'things'} about your apps` : '', ways.length ? `the way for ${ways.length} ${ways.length === 1 ? 'job' : 'jobs'}` : ''].filter(Boolean).join(' and ');
+    return [...mine, more ? `${mine.length ? 'I also know' : 'I know'} ${more}.` : '', 'All of it stands in Settings → Permissions & Privacy → SwoopDive, where you can delete it.'].filter(Boolean).join(' ');
+  }
+
+  return { mode, asking, turn, begin, heard, asksFirst, saidBefore, held, understood, context, known, remembers, mind, finish, hide, about, current, rests, resting: () => !!(current() || {}).resting,
+    TOLD: sending.TOLD, chat: (id) => { const c = chats.get(String(id || '')) || {}; return { waits: c.offer || null, quiet: !!c.silent, answers: !!(c.offer || c.answers) }; },
+    memory: { list: () => memory.list(), drop: (id) => memory.drop(String(id || '')), clear: () => { if (rest) rest.write({ facts: [], ways: [] }, true); memory.clear(); } } };
+}
+
+let live = createAbilities(); // without the app's window (the headless CLI) nothing is asked, held or kept
+module.exports = { createAbilities, sealedFile, langOf, now: () => live, use: (a) => { live = a || createAbilities(); return live; } };

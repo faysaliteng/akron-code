@@ -1,4 +1,6 @@
-import React, { Suspense, lazy } from 'react';
+import React, { Suspense, lazy, useEffect } from 'react';
+import { ErrorBoundary } from '../components/common/ErrorBoundary.jsx';
+import { markIdeUsed, scheduleIdlePreload } from './idlePreload.js';
 
 // Memory (perf budgets, 11 Dec 2026): the IDE (Monaco, about 19 MB of code with its language
 // workers) and the mind map (markmap + d3) used to be imported by App.jsx, so every window
@@ -8,12 +10,17 @@ import React, { Suspense, lazy } from 'react';
 const IdeWorkbenchImpl = lazy(() => import('./IdeWorkbench.jsx').then((m) => ({ default: m.IdeWorkbench })));
 const MindMapViewImpl = lazy(() => import('./MindMapView.jsx').then((m) => ({ default: m.MindMapView })));
 
+/** The IDE's chunk ahead of the click: when the pointer reaches the IDE button, or at an idle moment (idlePreload.js). */
+export const preloadIde = () => { import('./IdeWorkbench.jsx').catch(() => {}); };
+if (typeof window !== 'undefined') scheduleIdlePreload(preloadIde);
+
 function Loading({ compact }) {
   return <div className="lazy-view-loading" role="status" aria-live="polite" style={{ padding: compact ? 8 : 16, opacity: 0.6, fontSize: 12 }}>Loading…</div>;
 }
 
 export function IdeWorkbench(props) {
-  return <Suspense fallback={<Loading />}><IdeWorkbenchImpl {...props} /></Suspense>;
+  useEffect(() => { markIdeUsed(); }, []);
+  return <ErrorBoundary><Suspense fallback={<Loading />}><IdeWorkbenchImpl {...props} /></Suspense></ErrorBoundary>;
 }
 
 export function MindMapView(props) {

@@ -214,8 +214,8 @@ function writeIsolatedMcpConfigFile(opts = {}) {
     const entry = bridge.claudeMcpEntry();
     let groups;
     // A remote environment: the remote_* tools are this turn's only shell and file tools.
-    if (entry && opts.remote) groups = ['remote', ...(bridge.promptWantsBridge(opts.prompt) ? bridge.bridgeGroupsFor(opts.prompt) : [])];
-    else if (entry && bridge.promptWantsBridge(opts.prompt)) groups = bridge.bridgeGroupsFor(opts.prompt);
+    if (entry && opts.remote) groups = ['remote', ...(bridge.promptWantsBridge(opts.prompt, opts.convId) ? bridge.bridgeGroupsFor(opts.prompt, opts.convId) : [])];
+    else if (entry && bridge.promptWantsBridge(opts.prompt, opts.convId)) groups = bridge.bridgeGroupsFor(opts.prompt, opts.convId);
     // Ask first / Edits only: Claude Code asks Akron through the bridge (--permission-prompt-tool).
     if (entry && opts.askPermission) groups = groups === undefined ? ['approve'] : [...(groups.length ? groups : ['all']), 'approve'];
     if (groups !== undefined) servers = { ...(servers || {}), akron: bridge.claudeMcpEntry(groups, opts.convId) || entry };
@@ -1978,7 +1978,8 @@ function warmSpecForKind(kind, binToRun, provider, { cwd, permissions, mcpConfig
     if (resumeSessionId) args.push('--resume', String(resumeSessionId));
     args.push(claudeDisallowedArg(), CLAUDE_CLI_ALLOW_AKRON_BRIDGE);
     // Akron's typed sub-agents and Settings → Sub-agent models (claude-agents.js, plan item 29).
-    try { const af = workerTurn === 'swoopdive' ? '' : require('./claude-agents').agentsFile(); if (af) args.push('--agents', af); } catch (_) {}
+    // A SwoopDive turn never comes here (it runs one-shot).
+    try { const af = require('./claude-agents').agentsFile(); if (af) args.push('--agents', af); } catch (_) {}
     return { protocol: 'claude-stream-json', args };
   }
 
@@ -2726,7 +2727,7 @@ async function runCliTurn({
         if (asksAkron && !args.includes('--permission-prompt-tool')) args.push('--permission-prompt-tool', CLAUDE_PERMISSION_PROMPT_TOOL);
         // Akron's typed sub-agents and Settings → Sub-agent models (claude-agents.js, plan item 29).
         if (!leanTurn && !singleTurn && !fastTurn && !noTools && !args.includes('--agents')) {
-          try { const af = require('./claude-agents').agentsFile(); if (af) args.push('--agents', af); } catch (_) {}
+          try { const af = workerTurn === 'swoopdive' ? '' : require('./claude-agents').agentsFile(); if (af) args.push('--agents', af); } catch (_) {} // SwoopDive's steps only: no sub-agents
         }
         if ((singleTurn || fastTurn) && !args.includes('--disable-slash-commands')) {
           args.push('--disable-slash-commands');

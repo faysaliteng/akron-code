@@ -18,8 +18,8 @@ export function LinkOpenRow() {
           <option value="app">In Akron, beside the chat (the agent can see the page)</option>
           <option value="browser">In my default browser</option>
         </select>
+        <span className="muted" style={{ display: 'block', marginTop: 4, fontSize: 12 }}>{platformKeys('⌘-click')} a link to open it the other way.</span>
       </label>
-      <p className="muted" style={{ margin: '4px 0 0', fontSize: 12 }}>{platformKeys('⌘-click')} a link to open it the other way.</p>
     </div>
   );
 }

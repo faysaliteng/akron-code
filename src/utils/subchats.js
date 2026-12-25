@@ -37,17 +37,47 @@ export function makeSubchat(parent, id, now = Date.now()) {
   return { conv, attachment };
 }
 
+/**
+ * What a copy of a chat (fork, split) does not take over. It is a normal chat of its own: it shows in Recents,
+ * does not go on with the original's goal by itself, and is neither a teammate's chat nor a worker's.
+ */
+export const freshCopyFields = () => ({ pinned: false, archived: false, goal: undefined, teammateId: undefined, workerOf: undefined });
+
 /** parentId -> children (newest first), only for parents that still exist. */
-export function childrenByParent(convs) {
+export function childrenByParent(convs, { includeArchived = false } = {}) {
   const ids = new Set((convs || []).map((c) => c && c.id));
   const map = new Map();
   for (const c of convs || []) {
-    if (!c || !c.parentId || !ids.has(c.parentId) || c.archived) continue;
+    if (!c || !c.parentId || !ids.has(c.parentId) || (c.archived && !includeArchived)) continue;
     if (!map.has(c.parentId)) map.set(c.parentId, []);
     map.get(c.parentId).push(c);
   }
   for (const list of map.values()) list.sort((a, b) => (b.updatedAt || b.ts || 0) - (a.updatedAt || a.ts || 0));
   return map;
+}
+
+/**
+ * The rows of one drawn list (a section, a status group, a branch card): [{ c, sub, subCount }]. A chat stands under
+ * its parent, at any depth, when the parent is in that same list; when it is not (archived, filtered out, in another
+ * section) the chat is a row of its own, so every chat of the list is drawn exactly once. Judged by all chats, such
+ * sub-chats had no row anywhere. `folded`: parent id -> true hides everything under it.
+ */
+export function nestedRows(list, folded = {}) {
+  const all = (list || []).filter(Boolean);
+  const kids = childrenByParent(all, { includeArchived: true });
+  const ids = new Set(all.map((c) => c.id));
+  const rows = [];
+  const seen = new Set();
+  const put = (c, sub, hidden) => {
+    if (seen.has(c.id)) return;
+    seen.add(c.id);
+    const own = kids.get(c.id) || [];
+    if (!hidden) rows.push({ c, sub, subCount: own.length });
+    for (const k of own) put(k, true, hidden || Boolean(folded[c.id]));
+  };
+  for (const c of all) if (!c.parentId || c.parentId === c.id || !ids.has(c.parentId)) put(c, false, false);
+  for (const c of all) put(c, false, false); // two chats that name each other as parent
+  return rows;
 }
 
 /** A parent that is deleted leaves its sub-chats as normal chats (never deleted with it). */

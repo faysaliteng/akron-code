@@ -148,6 +148,20 @@ function discoverSshConfigHosts() {
 let hostServerInstance = null;
 let lastHostServerInfo = null;
 
+const WSL_WAIT_MS = 4000;
+
+/** getState for a window that asks: when no WSL distro is known yet they are read first, off the main thread; a hung WSL is not waited for longer. */
+async function getStateReady({ waitMs = WSL_WAIT_MS } = {}) {
+  let timer = null;
+  try {
+    const w = require('./wsl-env');
+    if (w.isAvailable() && !w.listKnown().length) await Promise.race([w.list(), new Promise((resolve) => { timer = setTimeout(resolve, waitMs); })]);
+  } catch (_) {}
+  if (timer) clearTimeout(timer);
+  return getState();
+}
+
+/** Never waits for wsl.exe: it answers with the distros known so far. */
 function getState() {
   const cfg = readRawConfig();
   const sshProfiles = (cfg.sshProfiles || []).map((p) => ({
@@ -162,7 +176,7 @@ function getState() {
   }));
   const sshConfigHosts = discoverSshConfigHosts();
   let wsl = { available: false, distros: [] };
-  try { const w = require('./wsl-env'); if (w.isAvailable()) wsl = { available: true, distros: w.listSync() }; } catch (_) {}
+  try { const w = require('./wsl-env'); if (w.isAvailable()) wsl = { available: true, distros: w.listKnown() }; } catch (_) {}
   return {
     active: cfg.active,
     sshProfiles,
@@ -1518,6 +1532,7 @@ function getHostServerToken() {
 module.exports = {
   _remoteTimeoutMs: remoteTimeoutMs,
   getState,
+  getStateReady,
   getActive,
   setActive,
   isRemoteActive,

@@ -325,6 +325,6 @@ test('a CLI asks for only the bridge tool groups its request needs', async () =>
   const out = await b.handleRpc({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, { toolDefinitions: defs, groups: ['ui'] });
   assert.deepEqual(out.result.tools.map((t) => t.name), ['verify_ui', 'browser_open']);
   const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'electron', 'cli-runner.js'), 'utf8');
-  assert.match(src, /groups = bridge\.bridgeGroupsFor\(opts\.prompt\)/);
+  assert.match(src, /groups = bridge\.bridgeGroupsFor\(opts\.prompt, opts\.convId\)/, 'the chat goes along: a plain "yes" answers SwoopDive\'s question there');
   assert.match(src, /akron: bridge\.claudeMcpEntry\(groups, opts\.convId\) \|\| entry/);
 });

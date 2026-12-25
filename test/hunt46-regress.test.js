@@ -214,7 +214,7 @@ test('5 registered commands named /dev or /home still run; both call sites pass 
   const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'components', 'chat', 'InputBarView.jsx'), 'utf8');
   const calls = src.match(/isSlashCommandText\([^\n]*\)\) \{/g) || [];
   assert.equal(calls.length, 2);
-  for (const c of calls) assert.match(c, /isSlashCommandText\(text, \(slashActions \|\| \[\]\)\.flatMap\(\(x\) => \[x && x\.name, \.\.\.\(\(x && x\.aliases\) \|\| \[\]\)\]\)\)/);
+  for (const c of calls) assert.match(c, /isSlashCommandText\(text, slashNames\(slashActionsRef\.current\.list\)\)/); // 1.8.65: the names come from components/chat/slashList.js
 });
 
 // ---- 6. the protected-config pass ends even when the tool throws ----------------------------------------------

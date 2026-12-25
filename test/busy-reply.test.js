@@ -75,7 +75,7 @@ test('every steer path answers, and the chat shows the answer', () => {
   assert.match(main, /if \(runEntry\.busy\) runEntry\.busy\.see\(evt\);/);
   assert.match(main, /if \(note && entry\.busy\) \{ try \{ entry\.busy\.reply\(note\); \} catch \(_\) \{\} \}/);
   const steer = read('electron', 'ipc', 'ipc-steer.js');
-  assert.equal((steer.match(/entry\.busy\.reply\(note\)/g) || []).length, 2, 'the chat agent and a single team member');
+  assert.equal((steer.match(/entry\.busy\.reply\(note(, \{ member: true \})?\)/g) || []).length, 2, 'the chat agent and a single team member');
   const hook = read('src', 'hooks', 'useAutobotEventStream.js');
   assert.match(hook, /case 'busyReply':/);
   assert.match(hook, /> \*\*Akron:\*\* /);
@@ -102,13 +102,22 @@ test('before the first step the reply follows the run\'s model, not a guess', ()
   assert.match(unknown.reply('update?'), /This model runs the whole job in one go/);
 });
 
+test('while SwoopDive works in the turn, a note is in its job at once, and the chat says so', () => {
+  let on = true; const out = []; const b = createBusyReply({ emit: (e) => out.push(e.text), now: () => 1000, cliHint: () => true, run: { pauseCtrl: { heardNow: () => on } } });
+  assert.equal(b.reply('sorry, on Saturday, not on Friday'), 'Got it. SwoopDive takes this into the job now.'); assert.equal(out.length, 1);
+  assert.match(b.reply('update?'), /SwoopDive hears you while it works\.$/, 'a question about the state still gets the state');
+  assert.match(b.reply('also add a README', { queued: true }), /It is queued and starts as its own turn/, 'a queued message is not in the job');
+  assert.doesNotMatch(b.reply('use tabs', { member: true }), /SwoopDive/, 'a note to one team member does not go to SwoopDive');
+  on = false; assert.match(b.reply('and then?'), /This model runs the whole job in one go/, 'after the job the old answer is the true one');
+});
+
 test('plain-Enter "update?" is answered and not queued; the chat shows the question and the answer', () => {
   const read = (...p) => fs.readFileSync(path.join(__dirname, '..', ...p), 'utf8');
   const steer = read('electron', 'ipc', 'ipc-steer.js');
   assert.match(steer, /ipcMain\.handle\('autobot:busyNote'/);
   assert.match(steer, /entry\.send\(\{ type: 'statusAsk', text \}\)/);
   assert.match(steer, /entry\.busy\.reply\(text, status \? \{ answerOnly: true \} : \{ queued: true \}\)/);
-  assert.match(read('electron', 'main.js'), /createBusyReply\(\{ emit: \(e\) => send\(e\), provider: \(\) => provider \}\)/);
+  assert.match(read('electron', 'main.js'), /createBusyReply\(\{ emit: \(e\) => send\(e\), provider: \(\) => provider, run: runEntry \}\)/);
   assert.match(read('electron', 'preload.js'), /busyNote: \(runId, note\) => ipcRenderer\.invoke\('autobot:busyNote', runId, note\)/);
   const app = read('src', 'App.jsx');
   assert.match(app, /if \(await answeredWhileBusy\(targetRun, text, atts\)\) return;/);

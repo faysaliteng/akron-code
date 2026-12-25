@@ -313,9 +313,15 @@ function iconImages(key, ids) {
   return { ok: true, icons: C.iconDataUrls(ref.dir, ref.rel, ids) };
 }
 
-function register(ipcMain, { resourcesDir } = {}) {
-  try { seedBuiltins(resourcesDir); } catch (_) {}
-  const h = (name, fn) => ipcMain.handle(name, async (_e, p = {}) => { try { return await fn(p || {}); } catch (e) { return { ok: false, error: String(e && e.message || e) }; } });
+/** Is there a shipped extension that this user's folder has not had yet? After the first start: no. */
+function unseeded(resourcesDir) {
+  try { const had = new Set(readReg().__seeded || []); return fs.readdirSync(resourcesDir, { withFileTypes: true }).some((d) => d.isDirectory() && !had.has(d.name)); } catch (_) { return false; }
+}
+
+function register(ipcMain, { resourcesDir, worker } = {}) {
+  // Hunt 65: copying them held the first start for half a second on Windows; it is done beside the main thread, and who asks for them waits.
+  const seeded = unseeded(resourcesDir) ? require('./beside').beside(__filename, 'seedBuiltins', [resourcesDir], worker === undefined ? {} : { worker }).catch(() => {}) : null;
+  const h = (name, fn) => ipcMain.handle(name, async (_e, p = {}) => { try { if (seeded) await seeded; return await fn(p || {}); } catch (e) { return { ok: false, error: String(e && e.message || e) }; } });
   ipcMain.handle('ideext:onigWasm', () => { const b = fs.readFileSync(require.resolve('vscode-oniguruma/release/onig.wasm')); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); });
   h('ideext:load', () => load());
   h('ideext:iconTheme', (p) => iconTheme(p.id));

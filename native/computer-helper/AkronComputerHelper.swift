@@ -29,7 +29,7 @@ import Foundation
 import ScreenCaptureKit
 import Vision
 
-let HELPER_VERSION = "1.15.0" // 1.15.0: `shapes` with `marks` (small drawings that stand alone) and with `cuts` (small parts of the picture for the recogniser of icons); 1.14.1: long keys, lines and turns end with the stop, files dragged beside the person; 1.14.0: `click` with `pressMs`, `drag` with `restMs`; 1.13.2: `shapes` with `page` and `stays` says when that page is gone; 1.13.1: also while it waits; 1.13.0: a reflex ends before its next click when the page it began on is gone (`react_start` with `page`); 1.12.0: `type` with `holdMs`; 1.11.0: the words are read along while the screen changes (`ocr` with `live`), a quick reader until the accurate one is ready; 1.10.0: `ocr` reads again only what changed, `react_start`/`react_status`/`react_stop`, `shapes`, `turn`; 1.9.0: `hold`, `through`, `ax_node` with `show`; 1.8.0: `menus`, `ocr` with `find`, the word reader is loaded ahead; 1.6.0: `--badge`, `excludePid`; 1.7.0: `patch`, `ocr`, `type` with `chunks`, the display with the window in front
+let HELPER_VERSION = "1.15.2" // 1.15.2: one process at a time prepares the word reader, and reading what came and went has a limit. 1.15.1: the arrow is lent to programs that ask macOS for it; dialogs of an app that another program started. 1.15.0: `shapes` with `marks` (small drawings that stand alone) and with `cuts` (small parts of the picture for the recogniser of icons); 1.14.1: long keys, lines and turns end with the stop, files dragged beside the person; 1.14.0: `click` with `pressMs`, `drag` with `restMs`; 1.13.2: `shapes` with `page` and `stays` says when that page is gone; 1.13.1: also while it waits; 1.13.0: a reflex ends before its next click when the page it began on is gone (`react_start` with `page`); 1.12.0: `type` with `holdMs`; 1.11.0: the words are read along while the screen changes (`ocr` with `live`), a quick reader until the accurate one is ready; 1.10.0: `ocr` reads again only what changed, `react_start`/`react_status`/`react_stop`, `shapes`, `turn`; 1.9.0: `hold`, `through`, `ax_node` with `show`; 1.8.0: `menus`, `ocr` with `find`, the word reader is loaded ahead; 1.6.0: `--badge`, `excludePid`; 1.7.0: `patch`, `ocr`, `type` with `chunks`, the display with the window in front
 
 // MARK: - Output
 
@@ -95,8 +95,8 @@ func mouseTypes(_ b: CGMouseButton) -> (down: CGEventType, up: CGEventType, drag
     default: return (.leftMouseDown, .leftMouseUp, .leftMouseDragged)
     }
 }
-func postMouse(_ type: CGEventType, _ p: CGPoint, _ b: CGMouseButton, clicks: Int64 = 0) {
-    if beside, let w = aimed { postOwn(type, p, b, clicks: clicks, to: w); return }
+func postMouse(_ type: CGEventType, _ p: CGPoint, _ b: CGMouseButton, clicks: Int64 = 0, passing: Bool = false) {
+    if beside, let w = aimed { if !passing { arrow.lend(p, w.pid) }; postOwn(type, p, b, clicks: clicks, to: w); arrow.taken(type); return }
     if targetPid == nil { lastPostedPoint = p }
     guard let e = CGEvent(mouseEventSource: src, mouseType: type, mouseCursorPosition: p, mouseButton: b) else { return }
     e.flags = held // never inherit a latched Shift/Cmd: that would be a Shift-click nobody asked for
@@ -106,7 +106,7 @@ func postMouse(_ type: CGEventType, _ p: CGPoint, _ b: CGMouseButton, clicks: In
 func glide(_ req: [String: Any]) {
     guard let path = req["path"] as? [[Any]] else { return }
     for pt in path.prefix(40) where pt.count >= 2 {
-        postMouse(.mouseMoved, CGPoint(x: num(pt[0]), y: num(pt[1])), .left)
+        postMouse(.mouseMoved, CGPoint(x: num(pt[0]), y: num(pt[1])), .left, passing: true)
         sleepMs(11)
     }
 }
@@ -126,6 +126,8 @@ final class DragEscort {
         may = beside && aimed != nil && CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: .mouseMoved) > 0.7
         before = may ? bag.changeCount : 0; home = may ? CGEvent(source: nil)?.location : nil
     }
+    /// Something was picked up on the way (a file, a picture, a card), or that cannot be told, since the person had the mouse in their hand.
+    var carries: Bool { !may || bag.changeCount != before }
     private var theirs: Bool { guard let l = led, let c = CGEvent(source: nil)?.location else { return false }; return hypot(c.x - l.x, c.y - l.y) > 4 }
     func to(_ p: CGPoint) {
         guard may, home != nil, led != nil || bag.changeCount != before, !theirs else { return }
@@ -135,6 +137,25 @@ final class DragEscort {
     /// Home again it is told that mouse and arrow belong together, and the person's mouse is free at once.
     func back() { if let h = home, led != nil, !theirs { sleepMs(60); if !theirs { CGWarpMouseCursorPosition(h); CGAssociateMouseAndMouseCursorPosition(1) } } }
 }
+/// Some programs do not read the place that stands in a mouse event: they ask macOS where the arrow is (LibreOffice and its family do, for every press, move and turn of the wheel). SwoopDive's
+/// own pointer is none to them, and its click would fall wherever the person's arrow happens to be. For such a program the real arrow is lent for as long as the click or the pull lasts, and goes back.
+final class LentArrow {
+    private var home: CGPoint?, led = CGPoint.zero, known: [pid_t: Bool] = [:]
+    /// The caller has seen what a pull does there with and without it.
+    func set(_ pid: pid_t, _ on: Bool) { known[pid] = on }
+    func asks(_ pid: pid_t) -> Bool {
+        if let k = known[pid] { return k }
+        var k = false
+        if let at = NSRunningApplication(processIdentifier: pid)?.bundleURL?.appendingPathComponent("Contents/Frameworks"), let all = try? FileManager.default.contentsOfDirectory(atPath: at.path) { k = all.contains { $0.hasPrefix("libvcl") } }
+        known[pid] = k; return k
+    }
+    /// macOS holds the mouse itself fast for a quarter of a second after each of these moves, so a hand that is on it does not pull the click away.
+    func lend(_ p: CGPoint, _ pid: pid_t) { guard asks(pid) else { return }; if home == nil { home = CGEvent(source: nil)?.location }; CGWarpMouseCursorPosition(p); led = p }
+    /// The program reads its events a moment later, and the arrow has to be there still.
+    func taken(_ type: CGEventType) { guard home != nil else { return }; switch type { case .leftMouseDown, .rightMouseDown, .otherMouseDown: sleepMs(60); case .leftMouseUp, .rightMouseUp, .otherMouseUp: sleepMs(90); default: break } }
+    func back() { guard let h = home else { return }; home = nil; if let c = CGEvent(source: nil)?.location, hypot(c.x - led.x, c.y - led.y) <= 4 { CGWarpMouseCursorPosition(h) }; CGAssociateMouseAndMouseCursorPosition(1) }
+}
+let arrow = LentArrow()
 func clickAt(_ p: CGPoint, button: CGMouseButton, clicks: Int, press: Double = 0) {
     let t = mouseTypes(button)
     // Arrive on the target, press long enough for an app that draws 60 pictures a second to see it, release.
@@ -513,7 +534,8 @@ func keyWindow() -> Int {
 func dialogService(_ w: ScreenWindow) -> ScreenWindow? {
     let all = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.appkit.xpc.openAndSavePanelService").map { $0.processIdentifier }
     if all.isEmpty { return nil }
-    let mine = all.filter { p in responsible.map { $0(p) == w.pid } ?? true }
+    // An app that another program has started (a terminal, a launcher) answers to that one, and so does its dialog.
+    let mine = all.filter { p in responsible.map { let r = $0(p); return r == w.pid || r == $0(w.pid) } ?? true }
     if mine.isEmpty { return nil }
     for x in (CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]]) ?? [] {
         guard let pid = x[kCGWindowOwnerPID as String] as? Int, mine.contains(pid_t(pid)), let id = x[kCGWindowNumber as String] as? Int, let b = x[kCGWindowBounds as String], let box = CGRect(dictionaryRepresentation: b as! CFDictionary) else { continue }
@@ -1383,7 +1405,8 @@ final class Diary {
         let masks = ((req["mask"] as? [[String: Any]]) ?? []).map { CGRect(x: num($0["x"]), y: num($0["y"]), width: num($0["w"]), height: num($0["h"])) }
         let some = was.filter { q in let r = CGRect(x: ox + Double(q.x0) * kx, y: oy + Double(q.y0) * ky, width: Double(q.x1 - q.x0) * kx, height: Double(q.y1 - q.y0) * ky); return !masks.contains { $0.intersects(r) } && (area == nil || area!.contains(CGPoint(x: r.midX, y: r.midY))) }.suffix(80)
         if some.isEmpty { return ["ok": true, "events": []] }; let list = Array(some); var said = [String](repeating: "", count: list.count); let lock = NSLock(), from = Swift.max(0, list.count - 48)
-        if readerReady { DispatchQueue.concurrentPerform(iterations: list.count - from) { n in let v = Diary.words(list[from + n]); lock.lock(); said[from + n] = v; lock.unlock() } }
+        if readerReady { DispatchQueue.concurrentPerform(iterations: list.count - from) { k in let n = list.count - from - 1 - k; if Date().timeIntervalSince(t) > 0.9 { return }; let v = Diary.words(list[from + n]); // the newest first; on a busy computer the oldest go without their words, nothing waits for them
+            lock.lock(); said[from + n] = v; lock.unlock() } }
         let out: [[String: Any]] = list.enumerated().map { i, q in
             let c = now.withUnsafeBufferPointer { Diary.ground($0.baseAddress!, w * 4, q.x0, q.y0, Swift.min(w - 1, q.x1), Swift.min(h - 1, q.y1)) }
             var d: [String: Any] = ["x": Int(ox + Double(q.x0) * kx), "y": Int(oy + Double(q.y0) * ky), "w": Int(Double(q.x1 - q.x0) * kx), "h": Int(Double(q.y1 - q.y0) * ky), "ms": Int(q.ended.timeIntervalSince(q.began) * 1000), "ago": Int(t.timeIntervalSince(q.ended) * 1000), "color": [q.color.0, q.color.1, q.color.2], "now": [c.0, c.1, c.2]]
@@ -1936,8 +1959,14 @@ func readSample(_ words: String, all: Bool) {
     try? VNImageRequestHandler(cgImage: img, options: [:]).perform([ask])
 }
 let readerScripts = ["SwoopDive reads this 1969", "你好世界 设置", "こんにちは世界", "안녕하세요 세계", "Привет мир", "مرحبا بالعالم", "नमस्ते दुनिया", "สวัสดีชาวโลก"]
+/// One at a time on this computer: many short jobs in a row would each leave such a process behind, all of them asking macOS for the same
+/// work, and it does one after the other. The first goes on to its end, also alone, because what it has prepared stays for the next ones;
+/// one that waits for its turn goes when the helper that wanted it has gone.
 func runReader() -> Never {
-    setvbuf(stdout, nil, _IOLBF, 0); alarm(600)
+    setvbuf(stdout, nil, _IOLBF, 0)
+    let turn = open((NSTemporaryDirectory() as NSString).appendingPathComponent("swoopdive-reader.lock"), O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+    if turn >= 0 { while flock(turn, LOCK_EX | LOCK_NB) != 0 { if errno != EWOULDBLOCK && errno != EINTR { break }; if getppid() == 1 { exit(0) }; usleep(300_000) } }
+    alarm(600)
     readSample(readerScripts[0], all: false); print("latin")
     for w in readerScripts { autoreleasepool { readSample(w, all: true) } }; print("all"); exit(0)
 }
@@ -2357,7 +2386,7 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
     // Background mode: a request that names a pid has its events delivered to that process only.
     if let n = req["pid"] as? NSNumber, n.intValue > 0 { targetPid = pid_t(n.intValue) } else { targetPid = nil }
     // `beside`: the app SwoopDive worked in, for a helper that has just taken over from another; 0 is the one in front.
-    aimed = nil
+    aimed = nil; defer { if cmd != "down" { arrow.back() } }
     if let b = req["beside"] as? NSNumber { if !beside { beside = true; ownApp = pid_t(b.intValue) } } else if beside, cmd != "ping" { if let a = awake { sleepAgain(a.pid, a.win); awake = nil }; beside = false; ownApp = 0; raised = 0; away = false }
     if beside, ownApp <= 0 || NSRunningApplication(processIdentifier: ownApp)?.isTerminated ?? true { ownApp = realFront()?.processIdentifier ?? 0 }
     var onBar = false // a click at a point of the menu bar, while that is the one of SwoopDive's app
@@ -2462,6 +2491,8 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
         let b = mouseButton(text(req["button"]))
         let t = mouseTypes(b)
         let p1 = point(req), p2 = point(req, "x2", "y2")
+        if let l = req["lend"] as? Bool, let w = aimed { arrow.set(w.pid, l) }; if req["only"] as? Bool == true { return ["ok": true] }
+        let lent = aimed.map { arrow.asks($0.pid) } ?? true
         // `through`: the points of a line that is drawn, in order; without them it is one straight pull.
         let through = ((req["through"] as? [[Any]]) ?? []).prefix(80).filter { $0.count >= 2 }.map { CGPoint(x: num($0[0]).rounded(), y: num($0[1]).rounded()) }
         glide(req)
@@ -2489,17 +2520,17 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
         }
         real.to(end); sleepMs(40); if num(req["restMs"], 0) > 40 { holdOn(num(req["restMs"], 0) - 40) } // the app has to see the end point before the button comes up; what opens or snaps in there needs longer
         real.to(end); postMouse(t.up, end, b, clicks: 1); real.back()
-        return ["ok": true]
+        return ["ok": true, "lent": lent, "carried": real.carries]
     case "scroll":
         guard let e = CGEvent(scrollWheelEvent2Source: src, units: .line, wheelCount: 2,
                               wheel1: Int32(num(req["dy"])), wheel2: Int32(num(req["dx"])), wheel3: 0) else { throw bad("event", "could not create scroll event") }
         e.flags = []
         if let w = aimed {
-            e.location = point(req)
+            e.location = point(req); arrow.lend(e.location, w.pid)
             for f in [UInt32(51), 91, 92] { if let field = CGEventField(rawValue: f) { e.setIntegerValueField(field, value: Int64(w.id)) } }
             placeInWindow?(e, CGPoint(x: e.location.x - w.box.minX, y: e.location.y - w.box.minY))
         }
-        postEvent(e)
+        postEvent(e); arrow.taken(.leftMouseUp)
         return ["ok": true]
     case "type":
         fieldOpens(targetPid ?? NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0, text(req["text"]))

@@ -212,7 +212,7 @@ async function powershell(args, ctx) {
     return out.trim() || '(no output)';
   }
   if (isWin) {
-    const ps = ['-NoProfile', '-NonInteractive', '-Command', command];
+    const ps = ['-NoProfile', '-NonInteractive', '-Command', require('./win-sandbox').psUtf8(command)];
     // Only a PowerShell executable may be chosen: `shell` used to start any program the model named.
     const shellName = /^(powershell|pwsh)(\.exe)?$/i.test(String(args.shell || '')) ? String(args.shell) : 'powershell.exe';
     const out = await run(shellName, ps, { cwd: ctx.cwd, timeoutMs, signal: ctx.signal });
@@ -417,6 +417,7 @@ async function runWorkflowTool(args, ctx) {
       emit: ctx.emit || (() => {}),
       cwd: ctx.cwd,
       signal: ctx.signal,
+      budget: ctx.turnBudget, // this turn's "+500k"; without one, no ceiling
     });
     if (out.status !== 'completed') {
       return { content: `Workflow ${out.status}${out.error ? ' — ' + out.error : ''}\nscriptPath: ${out.scriptPath || '—'}`, isError: out.status === 'error' };
@@ -792,7 +793,7 @@ async function monitor(args, ctx) {
       try {
         const shFile = process.platform === 'win32' ? 'powershell.exe' : require('./paths').defaultPosixShell();
         const shArgs = process.platform === 'win32'
-          ? ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', String(command)]
+          ? ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', require('./win-sandbox').psUtf8(command)]
           : ['-lc', command];
         child = spawn(shFile, shArgs, { cwd: ctx.cwd, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
       }

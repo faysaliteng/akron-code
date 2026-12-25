@@ -594,7 +594,7 @@ async function runAgentInner(opts) {
   // A request that needs the screen carries SwoopDive's tool from the first step (no ToolSearch round trip).
   const rowText = (c) => (typeof c === 'string' ? c : (Array.isArray(c) ? c.map((p) => (p && typeof p.text === 'string' ? p.text : '')).filter(Boolean).join(' ') : ''));
   const ownWords = require('./user-words').userWordsOnly(rowText(lastUserRow && lastUserRow.content)); // without the note of the last turn's tools, which a model wrote
-  const deskTurn = depth === 0 && require('./swoopdive-tool').wantsComputer(ownWords);
+  const deskTurn = depth === 0 && require('./swoopdive-tool').wantsComputer(ownWords, opts.convId);
   const deskTool = (nm) => deskTurn && nm === 'mcp__computer__swoopdive';
   // Item 66: a teammate's chat always carries its own three tools (items, questions, memory).
   const mateToolsChat = (Array.isArray(messages) ? messages : []).some((m) => m && m.role === 'system' && typeof m.content === 'string' && m.content.includes('<teammate name="'));
@@ -726,7 +726,7 @@ async function runAgentInner(opts) {
       ? lastUserForFastPath.content
       : (Array.isArray(lastUserForFastPath.content) ? lastUserForFastPath.content.map((p) => (p && typeof p.text === 'string' ? p.text : '')).filter(Boolean).join(' ') : ''))
     : '');
-  const trivialTurn = depth === 0 && typeof swarm.isTrivialConversationalPrompt === 'function' && swarm.isTrivialConversationalPrompt(lastUserFastText);
+  const trivialTurn = depth === 0 && !deskTurn && typeof swarm.isTrivialConversationalPrompt === 'function' && swarm.isTrivialConversationalPrompt(lastUserFastText);
   // Built-in reply: a bare greeting or thank-you as the first message of a chat is
   // answered by Akron itself, with no model call and no tokens at all.
   // The renderer's directives were moved out of `messages` above (foldedDirectives); look there too
@@ -1008,15 +1008,14 @@ async function runAgentInner(opts) {
   // ── Token budget pool (Example's workflow `budget` global) ────────────────
   // A top-level turn (the main IPC handler sets `turnStart`) owns the pool: it
   // resets the counter and reads a "+500k"/"+1.5m" directive out of the user's
-  // message. Sub-agents and workflow agents inherit the SAME pool, so the target
-  // really is a ceiling for everything this turn spends — exactly Example's
-  // contract. Sub-runs never reset it (they would erase the parent's spend).
+  // newest message (never an earlier turn's). Sub-agents and workflow agents
+  // inherit the SAME pool, so the target really is a ceiling for everything this
+  // turn spends — exactly Example's contract. Sub-runs never reset it (they
+  // would erase the parent's spend).
   const turnBudgetPool = opts._budgetPool || (opts.turnStart ? budgetPool.createPool() : budgetPool);
   if (opts.turnStart) {
     turnBudgetPool.reset();
-    const firstUser = messages.find((m) => m.role === 'user');
-    const budgetText = typeof (firstUser && firstUser.content) === 'string' ? firstUser.content : '';
-    const target = turnBudgetPool.applyDirective(budgetText);
+    const target = turnBudgetPool.applyDirective(lastUserFastText);
     if (target != null) emit({ type: 'notice', text: `Token budget for this turn: ${target.toLocaleString()} output tokens.` });
   }
 
@@ -1138,29 +1137,35 @@ async function runAgentInner(opts) {
     }
     try { return JSON.stringify(c).length; } catch { return String(c).length; }
   };
+  // Only text is ever cut. A message with pictures is a list of parts: its longest text part is shortened and the
+  // pictures stay as they are (they used to be written out as base64 text, which made the prompt ten times larger).
+  const longestText = (m) => {
+    const c = m && m.content;
+    if (typeof c === 'string') return { text: c, part: -1 };
+    let best = { text: '', part: -1 };
+    if (Array.isArray(c)) c.forEach((p, k) => { if (p && typeof p.text === 'string' && p.text.length > best.text.length) best = { text: p.text, part: k }; });
+    return best;
+  };
   const shrinkLargest = () => {
     let idx = -1;
-    let biggest = 0;
+    let big = { text: '', part: -1 };
     for (let i = 1; i < messages.length; i++) {
-      const len = msgChars(messages[i]);
-      if (len > biggest) { biggest = len; idx = i; }
+      const t = longestText(messages[i]);
+      if (t.text.length > big.text.length) { big = t; idx = i; }
     }
-    if (idx < 0 || biggest < 2000) return false;
-    const c = messages[idx].content;
-    const flat = typeof c === 'string' ? c : (() => { try { return JSON.stringify(c); } catch { return String(c); } })();
+    const flat = big.text;
+    if (idx < 0 || flat.length < 2000) return false;
     // Keep the head AND the tail: a user turn's instruction almost always sits at
     // the end of a long paste, so truncating only the tail silently deleted the
     // actual request and the model answered the wrong question.
     const headLen = Math.max(1000, Math.floor(flat.length * 0.4));
     const tailLen = Math.max(1000, Math.floor(flat.length * 0.4));
     const cut = flat.length - headLen - tailLen;
-    if (cut <= 0) return false;
-    messages[idx] = {
-      ...messages[idx],
-      content: flat.slice(0, headLen)
-        + `\n…[${cut} characters omitted to fit the model context window — the beginning and the end are kept; ask again for the rest if you need it]…\n`
-        + flat.slice(flat.length - tailLen),
-    };
+    const note = `\n…[${cut} characters omitted to fit the model context window — the beginning and the end are kept; ask again for the rest if you need it]…\n`;
+    if (cut <= note.length) return false; // nothing to win
+    const short = flat.slice(0, headLen) + note + flat.slice(flat.length - tailLen);
+    const c = messages[idx].content;
+    messages[idx] = { ...messages[idx], content: big.part < 0 ? short : c.map((p, k) => (k === big.part ? { ...p, text: short } : p)) };
     return true;
   };
 
@@ -1810,6 +1815,16 @@ ${cliRunner.isCliProvider(provider)
 
   for (let step = 0; step < maxSteps; step++) {
     if (opts.signal && opts.signal.aborted) throw new Error('aborted');
+    // The user's "+500k" is a ceiling: checked between steps only, when every tool call has its result. (A finished
+    // host Swarm hands over its answer below without another model call, so that one still comes.)
+    if (step > 0 && !hostSwarmCallId && turnBudgetPool.exhausted()) {
+      const target = turnBudgetPool.view().total;
+      const budgetMsg = `I stopped this turn: its token budget of ${Number(target).toLocaleString('en-US')} output tokens is used up. Say "continue" and I'll carry on from here.`;
+      messages.push({ role: 'assistant', content: budgetMsg });
+      emit({ type: 'delta', text: '\n\n' + budgetMsg });
+      emit({ type: 'done', messages, stopped: true, usage: { ...usageTotals } });
+      return messages;
+    }
     if (pauseCtrl) {
       await pauseCtrl.waitIfPaused(opts.signal);
       const notes = pauseCtrl.drainSteering();
@@ -1909,14 +1924,14 @@ ${cliRunner.isCliProvider(provider)
       // A first message Tiny judged small talk ("cheers mate") gets the same short prompt as a greeting.
       // A question about work already in this chat ("is thi ok") keeps its tools (isFollowUpOnWork).
       const followUpOnWork = isFollowUpOnWork(maskedMessages, lastUserFastText);
-      const tinyTrivial = Boolean(dispatchPlan && dispatchPlan.plan === 'chat' && dispatchPlan.tiny && dispatchPlan.tiny.acted) && !followUpOnWork;
+      const tinyTrivial = !deskTurn && Boolean(dispatchPlan && dispatchPlan.plan === 'chat' && dispatchPlan.tiny && dispatchPlan.tiny.acted) && !followUpOnWork;
       const quickTurn = !isLeanEligible(maskedMessages, trivialTurn || tinyTrivial) && Boolean(dispatchPlan && dispatchPlan.plan === 'solo-small')
         && !followUpOnWork && QUICK_QUESTION_RE.test(lastUserFastText) && !deskTurn && !QUICK_TOOL_INTENT_RE.test(lastUserFastText) && !(opts.attachments && opts.attachments.length) && process.env.AKRON_DISABLE_LEAN_TURNS !== '1';
       // opts.leanTurn: a health ping ("Reply with the single word: ok") needs no instructions or tools.
       // Item 115: small talk later in a chat (rules, Tiny, or the dispatcher's "chat" plan) is a lean
       // turn with only the last few plain messages: Tiny, else the cheapest fast row; never the session.
       const chatPlan = Boolean(dispatchPlan && dispatchPlan.plan === 'chat');
-      const midChatTalk = depth === 0 && !opts.workerTurn && !followUpOnWork && !quickTurn && !(opts.attachments && opts.attachments.length)
+      const midChatTalk = depth === 0 && !opts.workerTurn && !deskTurn && !followUpOnWork && !quickTurn && !(opts.attachments && opts.attachments.length)
         && isMidChatSmallTalk(maskedMessages, trivialTurn || tinyTrivial || chatPlan);
       const leanTurn = isLeanEligible(maskedMessages, trivialTurn || tinyTrivial || opts.leanTurn === true) || quickTurn || midChatTalk;
       // 'planner' (the Supervisor planning) or true (a worker / the review step).
@@ -2348,13 +2363,13 @@ ${cliRunner.isCliProvider(provider)
           continue;
         }
         message = { ...message, content: String(message.content || '') + ng.GIVE_UP_NOTE };
-        emit({ type: 'text', delta: ng.GIVE_UP_NOTE });
+        emit({ type: 'delta', text: ng.GIVE_UP_NOTE });
       } else if (narrationNudges > 0 && !String(message.content || '').trim() && !message.cliHandledTools) {
         // Nudged, then a blank reply: the narrated text was already taken out of the chat, so say
         // plainly that nothing was done instead of ending on an empty turn (re-hunt 41).
         const ng = require('./narration-guard');
         message = { ...message, content: ng.GIVE_UP_NOTE.trim() };
-        emit({ type: 'text', delta: ng.GIVE_UP_NOTE.trim() });
+        emit({ type: 'delta', text: ng.GIVE_UP_NOTE.trim() });
       }
       // Safety net: if this turn produced visible code but never touched a file
       // or the Artifact tool, materialize it so the "website" actually exists.
@@ -2372,7 +2387,7 @@ ${cliRunner.isCliProvider(provider)
           const synth = (finalMatch ? finalMatch[1].trim() : rawOut.slice(0, 6000));
           if (synth) {
             assistantText = synth;
-            emit({ type: 'text', delta: synth });
+            emit({ type: 'delta', text: synth });
           }
         }
       }
@@ -2511,7 +2526,7 @@ ${cliRunner.isCliProvider(provider)
           if (problems || testFailures || !testsUnproven) { try { require('./model-quality').record(vmodel, depth > 0 ? 'worker' : 'coder', problems || testFailures ? 'verifyFail' : 'verifyPass'); } catch (_) {} }
           if (problems || testFailures) {
             emit({ type: 'notice', text: testFailures && !problems ? `Related tests fail (${tnote}) — fixing before finishing.` : `Found problems in the files this turn changed${tnote ? ` (${tnote})` : ''} — fixing them before finishing.` });
-            if (String(message.content || '').trim()) emit({ type: 'text', delta: '\n\n' }); // the fix-up reply starts a new paragraph
+            if (String(message.content || '').trim()) emit({ type: 'delta', text: '\n\n' }); // the fix-up reply starts a new paragraph
             const parts = [];
             if (problems) parts.push(`Akron ran the project's checks and found problems in files you changed this turn:\n${problems}`);
             if (testFailures) parts.push(`Akron ran the tests related to the files you changed and some fail:\n${testFailures}\nIf a failure is not caused by your change, do not edit the test to hide it: say so in your summary.`);
@@ -2546,7 +2561,7 @@ ${cliRunner.isCliProvider(provider)
             if (issues) { try { require('./model-quality').record(activeServedModel || provider.model, 'coder', high.length ? 'reviewHigh' : 'reviewClean', high.length || 1); } catch (_) {} }
             if (high.length) {
               emit({ type: 'notice', text: `${reviewer.model} found ${high.length} problem${high.length === 1 ? '' : 's'} in the changes — fixing before finishing.` });
-              if (String(message.content || '').trim()) emit({ type: 'text', delta: '\n\n' });
+              if (String(message.content || '').trim()) emit({ type: 'delta', text: '\n\n' });
               pushContinuationUserMsg(`[review] A second model (${reviewer.model}) reviewed your changes and reports:\n${rg.formatIssues(high)}\n\nFix the ones that are real with tools. If an item is wrong, do not change the code — say why in your final summary.`);
               continue;
             }
@@ -2587,7 +2602,7 @@ ${cliRunner.isCliProvider(provider)
           lateNotes++;
           const joinedLate = late.join('\n\n');
           emit({ type: 'notice', text: `Your new instruction was taken in: ${joinedLate.slice(0, 120)}` });
-          if (String(message.content || '').trim()) emit({ type: 'text', delta: '\n\n' });
+          if (String(message.content || '').trim()) emit({ type: 'delta', text: '\n\n' });
           pushContinuationUserMsg(`${STEER_PREFIX}\n${joinedLate}`);
           continue;
         }
@@ -2786,6 +2801,7 @@ ${cliRunner.isCliProvider(provider)
         } catch (_) { return null; }
       },
       runSubagent,
+      turnBudget: turnBudgetPool.view(), // the Workflow tool's agents stop at this turn's "+500k" too
       // Agent runner + provider for cowork orchestration / bot bridges.
       runAgent: (subOpts) => runAgent({
         provider: routingMode === 'auto' ? { ...providerList[getIndex()], routingMode: '' } : providerList[getIndex()],

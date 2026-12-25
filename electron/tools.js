@@ -126,7 +126,7 @@ function boundedOutput(limit) {
   };
 }
 
-const { READ_DEFAULT_LINES, READ_MAX_LINE, READ_MAX_CHARS, IMAGE_EXT, RASTER_IMAGE_MIME, quickSyntaxDiagnostic, isBinaryBuffer, renderNotebook, formatNumbered } = require('./tools/fs-helpers');
+const { READ_DEFAULT_LINES, READ_MAX_LINE, READ_MAX_CHARS, IMAGE_EXT, RASTER_IMAGE_MIME, quickSyntaxDiagnostic, renderNotebook, formatNumbered } = require('./tools/fs-helpers');
 
 // ---------- Edit helpers ----------
 // Claude Code semantics: old_string must match exactly once unless
@@ -189,7 +189,7 @@ function notUtf8(fp, raw) {
   try { return !Buffer.from(raw, 'utf8').equals(fs.readFileSync(fp)); } catch (_) { return false; }
 }
 function notUtf8Text(fp) {
-  return `Error: ${fp} is not UTF-8 text (for example Latin-1 or Windows-1252). Editing it here would damage its accented characters, so it was not changed. Use Bash with a tool that keeps the encoding (for example iconv), or convert the file to UTF-8 first.`;
+  return `Error: ${fp} is not UTF-8 text (for example UTF-16, Latin-1 or Windows-1252). Editing it here would damage its accented characters, so it was not changed. A UTF-16 file: Read it, then save its whole text with Write (that makes it UTF-8). Any other: use Bash with a tool that keeps the encoding (for example iconv), or convert the file to UTF-8 first.`;
 }
 
 function applyEdit(raw, oldString, newString, replaceAll) {
@@ -652,19 +652,23 @@ const executors = {
         let bytesRead = 0;
         try { bytesRead = fs.readSync(fd, headBuf, 0, sampleBytes, 0); } finally { fs.closeSync(fd); }
         const slice = headBuf.slice(0, bytesRead);
-        if (isBinaryBuffer(slice)) return `Binary file: ${fp} (${st.size} bytes) — not shown.`;
+        const dec = require('./claudeconfig').decodeText(slice);
+        if (!dec) return `Binary file: ${fp} (${st.size} bytes) — not shown.`;
         if (startLine === 1) {
-          return formatNumbered(slice.toString('utf8'), fp, 1, maxLines, '(empty file)')
+          return formatNumbered(dec.text, fp, 1, maxLines, '(empty file)')
             + `\n[File is ${(st.size / (1024 * 1024)).toFixed(1)} MB — showing initial bounded slice. Use Bash (sed/head/tail/rg) for deeper offsets.]`;
         }
         return `Error: ${fp} is ${(st.size / (1024 * 1024)).toFixed(1)} MB (>20 MB read guard) at offset ${startLine}. Use Bash (\`sed -n '${startLine},${startLine + maxLines}p'\` or \`rg\`) to inspect specific line ranges.`;
       }
       const buf = fs.readFileSync(fp);
       editGuard.recordFileRead(_readMtimes, fp, buf, st);
-      if (isBinaryBuffer(buf)) {
-        return `Binary file: ${fp} (${buf.length} bytes) — not shown. Use Bash (e.g. \`file\`, \`xxd | head\`) to inspect it.`;
+      // UTF-16 with a byte-order mark is text: Windows PowerShell's `>` and Out-File write it, so do SSMS and regedit.
+      const dec = require('./claudeconfig').decodeText(buf);
+      if (!dec) {
+        const how = process.platform === 'win32' ? '`Format-Hex -Path <file> | Select-Object -First 20`' : '`file`, `xxd | head`';
+        return `Binary file: ${fp} (${buf.length} bytes) — not shown. Use Bash (e.g. ${how}) to inspect it.`;
       }
-      const raw = buf.toString('utf8');
+      const raw = dec.text;
       if (/\.ipynb$/i.test(fp)) {
         const nb = renderNotebook(raw);
         if (nb != null) return formatNumbered(nb, fp, offset, limit, '(empty notebook)');
@@ -930,12 +934,12 @@ const executors = {
     // grep is the fallback only when ripgrep is missing. A bad pattern (rg exit 2) used to fall back to
     // grep too, which searched node_modules/.git and read the regex differently (hunt, 12 Dec 2026).
     let rgError = '';
-    const runRg = () => new Promise((resolve) => {
+    const runRg = (bin) => new Promise((resolve) => {
       let out = '';
       let err = '';
       let child;
       try {
-        child = spawn('rg', args, { cwd: searchCwd, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+        child = spawn(bin, args, { cwd: searchCwd, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
       } catch (_) { resolve(null); return; }
       let killed = '';
       const kill = (why) => { if (killed) return; killed = why; try { child.kill('SIGKILL'); } catch (_) {} };
@@ -947,9 +951,11 @@ const executors = {
       child.stderr.setEncoding('utf8');
       child.stdout.on('data', (d) => { if (out.length < 8 * 1024 * 1024) out += d; });
       child.stderr.on('data', (d) => { if (err.length < 4000) err += d; });
-      child.on('error', () => { cleanup(); resolve(null); });
+      let missing = false; // a program that is not there closes too, with a number of the system (-4058 on Windows)
+      child.on('error', () => { missing = true; cleanup(); resolve(null); });
       child.on('close', (code) => {
         cleanup();
+        if (missing) return;
         if (killed === 'aborted') { rgError = 'Grep was cancelled.'; resolve(''); return; }
         if (killed === 'timeout') { rgError = `Grep timed out after ${Math.round(grepTimeoutMs / 1000)} s and was stopped: narrow the path, glob or pattern.`; resolve(''); return; }
         if (code === 0 || code === 1) resolve(out);
@@ -957,10 +963,16 @@ const executors = {
         else { rgError = err.trim().split('\n').slice(0, 6).join('\n') || `ripgrep exited with code ${code}`; resolve(''); }
       });
     });
-    let out = await runRg();
-    if (rgError) return 'Error: ' + rgError;
+    let out = await runRg('rg');
     if (out === null) {
-      // No ripgrep on PATH — same semantics with grep.
+      // Not on PATH: the copy that comes with Akron, when this package has one.
+      const own = require('./ide/search').resolveRipgrep();
+      if (own) out = await runRg(own);
+    }
+    if (rgError) return 'Error: ' + rgError;
+    let unread = ''; // files Akron's own search left out because of their size
+    if (out === null) {
+      // No ripgrep — same semantics with grep.
       const gargs = ['-rInE', '--null']; // -E: the same regex flavour ripgrep takes, so a bad pattern is an error here too
       if (ignoreCase) gargs.push('-i');
       if (mode === 'files_with_matches') gargs.push('-l');
@@ -973,12 +985,20 @@ const executors = {
         // No shell: JSON.stringify quoting left $(...) and backticks in a pattern live (hunt, 12 Dec 2026).
         require('child_process').execFile('grep', gargs, { maxBuffer: 8 * 1024 * 1024, windowsHide: true, timeout: grepTimeoutMs, killSignal: 'SIGKILL', ...(grepSignal ? { signal: grepSignal } : {}) }, (e, so, se) => {
           if (e && (e.name === 'AbortError' || e.code === 'ABORT_ERR')) { grepError = 'Grep was cancelled.'; resolve(''); return; }
+          if (e && typeof e.code === 'string' && !so) { resolve(null); return; } // no grep either (ENOENT): it is not "no matches"
           if (e && e.killed && !so) { grepError = `Grep timed out after ${Math.round(grepTimeoutMs / 1000)} s and was stopped: narrow the path, glob or pattern.`; resolve(''); return; }
           if (e && e.code === 2 && !so) grepError = String(se || '').trim().split('\n').slice(0, 6).join('\n') || 'grep exited with code 2';
           resolve(so || '');
         });
       });
       if (grepError) return 'Error: ' + grepError;
+    }
+    if (out === null) {
+      // Neither program is there (a Windows PC as it comes): Akron searches by itself, with ripgrep's output.
+      const r = await require('./tools/file-search').searchWithoutRipgrep({ pattern, target: onlyFile || target, cwd: searchCwd, file: !!onlyFile, ignoreCase, multiline, mode, context: parseInt(context, 10), glob: g, type }, { signal: grepSignal, timeoutMs: grepTimeoutMs });
+      if (r.error) return 'Error: ' + r.error;
+      out = r.out;
+      unread = r.note;
     }
     // The root passing the read check does not make every file under it readable (round 25): a search of `~`
     // with a glob reached ~/.ssh keys and denyRead folders. Every matched file is checked like a Read.
@@ -1004,11 +1024,11 @@ const executors = {
     const skip = Math.max(0, parseInt(offset, 10) || 0);
     const cap = Math.max(1, Math.min(parseInt(head_limit, 10) || 250, 10000));
     const shown = all.slice(skip, skip + cap);
-    if (!shown.length) return all.length ? `(no results at offset ${skip}; ${all.length} total)` : '(no matches)';
+    if (!shown.length) return (all.length ? `(no results at offset ${skip}; ${all.length} total)` : '(no matches)') + (unread && '\n' + unread);
     let text = truncate(shown.join('\n'));
     const rest = all.length - (skip + shown.length);
     if (rest > 0) text += `\n…[${rest} more matches — increase head_limit or set offset ${skip + shown.length}]`;
-    return text;
+    return unread ? `${text}\n${unread}` : text;
   },
 
   async web_fetch({ url, prompt }, execCtx) {
@@ -1689,7 +1709,7 @@ function runCode(lang, code, cwd, timeoutMs) {
     } else if (lang === 'bash' || lang === 'sh' || lang === 'shell') {
       if (process.platform === 'win32') {
         bin = 'powershell.exe';
-        argv = ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', src];
+        argv = ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', require('./win-sandbox').psUtf8(src)];
       } else {
         bin = pathsMod.defaultPosixShell();
         argv = ['-c', src];

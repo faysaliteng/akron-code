@@ -11,9 +11,9 @@ export function NetworkPrivacyCard({ Icon }) {
   // Hunt 59: answers are numbered (two quick toggles could land out of order and show the older
   // state), and a failed change says so and reloads the real state instead of failing silently.
   const seqRef = useRef(0);
-  const load = () => {
+  const load = () => { // an answer without the list is a failed one: the page stays, the card waits
     const mine = ++seqRef.current;
-    if (api && api.netPolicyList) api.netPolicyList().then((s) => { if (mine === seqRef.current && s && typeof s === 'object') setState(s); }).catch(() => {});
+    if (api && api.netPolicyList) api.netPolicyList().then((s) => { if (mine === seqRef.current && s && Array.isArray(s.optional)) setState(s); }).catch(() => {});
   };
   useEffect(load, []); // eslint-disable-line react-hooks/exhaustive-deps
   if (!state) return null;
@@ -58,7 +58,7 @@ export function NetworkPrivacyCard({ Icon }) {
         ))}
         <div className="net-group">
           <div className="muted" style={{ fontSize: 11, letterSpacing: '0.06em', textTransform: 'uppercase', margin: '6px 0 4px' }}>Always / never</div>
-          {state.always.map((c) => (
+          {(state.always || []).map((c) => (
             <div key={c.label} style={{ paddingBlock: 4, paddingInlineStart: 24 }}>
               <b>{c.label}</b>
               <span className="muted" style={{ display: 'block', fontSize: 12 }}>{c.hosts.join(', ')} · {c.when} · sends: {c.sends}</span>

@@ -130,8 +130,28 @@ function connectTo(info, { timeoutMs = 1500 } = {}) {
   });
 }
 
+// On Windows the thread that starts a process waits until the virus scanner has read the program, and node.exe is large:
+// up to a second in which every window stood still at the first terminal (hunt 65). A short worker thread waits instead.
+// The host is detached, so it outlives the worker, and the client finds it through host.json as always.
+const START_WORKER = `
+const { workerData, parentPort } = require('worker_threads');
+const child = require('child_process').spawn(workerData.file, workerData.args, workerData.opts);
+child.once('spawn', () => parentPort.postMessage({ pid: child.pid }));
+child.once('error', (e) => parentPort.postMessage({ error: String((e && e.message) || e) }));
+child.unref();
+`;
+function spawnInWorker(file, args, opts) {
+  return new Promise((resolve, reject) => {
+    const { Worker } = require('worker_threads');
+    const w = new Worker(START_WORKER, { eval: true, workerData: { file, args, opts } });
+    w.once('message', (m) => (m && m.pid ? resolve(m.pid) : reject(new Error((m && m.error) || 'not started'))));
+    w.once('error', reject);
+    w.once('exit', () => reject(new Error('not started')));
+  });
+}
+
 /**
- * A client for one state folder. deps (tests): { dir, nodeBin, spawnImpl, startTimeoutMs }.
+ * A client for one state folder. deps (tests): { dir, nodeBin, spawnImpl, startTimeoutMs, inWorker }.
  */
 function createClient(deps = {}) {
   const dir = deps.dir || defaultDir();
@@ -170,8 +190,14 @@ function createClient(deps = {}) {
         try { fs.unlinkSync(path.join(dir, 'host.json')); } catch (_) {}
         const env = { ...process.env };
         for (const k of Object.keys(env)) if (/^ELECTRON_/.test(k)) delete env[k];
-        const child = (deps.spawnImpl || spawn)(nodeBin, [hostScript(), '--dir', dir, ...(deps.hostArgs || [])], { detached: true, stdio: 'ignore', windowsHide: true, cwd: os.homedir(), env });
-        try { child.unref(); } catch (_) {}
+        const args = [hostScript(), '--dir', dir, ...(deps.hostArgs || [])];
+        const opts = { detached: true, stdio: 'ignore', windowsHide: true, cwd: os.homedir(), env };
+        const inWorker = deps.inWorker !== undefined ? deps.inWorker : (process.platform === 'win32' && !deps.spawnImpl);
+        const started = inWorker ? await spawnInWorker(nodeBin, args, opts).catch(() => 0) : 0;
+        if (!started) {
+          const child = (deps.spawnImpl || spawn)(nodeBin, args, opts);
+          try { child.on('error', () => {}); child.unref(); } catch (_) {} // a start that fails shows as "did not start" below
+        }
         const until = Date.now() + (deps.startTimeoutMs || 5000);
         while (!c && Date.now() < until) {
           await new Promise((r) => setTimeout(r, 60));
@@ -243,4 +269,4 @@ function createClient(deps = {}) {
 let shared = null;
 function client() { if (!shared) shared = createClient(); return shared; }
 
-module.exports = { createClient, client, readHostInfo, hostScript, defaultDir, connectTo };
+module.exports = { createClient, client, readHostInfo, hostScript, defaultDir, connectTo, spawnInWorker };

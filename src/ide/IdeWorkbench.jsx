@@ -25,6 +25,9 @@ import './ide.css';
 import { ActivityIcon } from './ActivityIcons.jsx';
 import { setVisibleInterval, clearVisibleInterval } from '../utils/visibilityTimers.js';
 import { useWorkbenchHiddenRef } from '../components/KeepAlive.jsx';
+import { useWindowShape } from '../hooks/useWindowShape.js';
+import { windowShape } from '../utils/narrowWindow.js';
+import { createRefreshGate } from './refreshGate.js';
 import { tf } from '../i18n-dom.js'; // sentences with a file name in them, translated as one string (hunt 57 item 7)
 
 function relPathOf(cwd, filePath) {
@@ -96,6 +99,7 @@ export function IdeWorkbench({
   const [bottomH, setBottomH] = useState(210);
   const [rightOpen, setRightOpen] = useState(true);
   const [rightW, setRightW] = useState(390);
+  const { ideNarrow } = useWindowShape(); // only the talk has room: the rest keeps its size out of sight (styles/narrow-window.css)
 
   const [treeNodes, setTreeNodes] = useState([]);
   const [gitStatus, setGitStatus] = useState(null);
@@ -114,7 +118,7 @@ export function IdeWorkbench({
   const [livePreview, setLivePreview] = useState(null); // null (closed) | { max: boolean }
   const [monacoMarkers, setMonacoMarkers] = useState([]);
   const [lspMarkers, setLspMarkers] = useState([]);
-  const [lspInfo, setLspInfo] = useState({});
+  const [lspInfo, setLspInfo] = useState(null); // { language: { available, running } }, null until asked for
   const [outputLogs, setOutputLogs] = useState([]);
   const [cursorCtx, setCursorCtx] = useState(null);
   const [ctxFlags, setCtxFlags] = useState({ file: true, selection: true, problems: false });
@@ -129,6 +133,20 @@ export function IdeWorkbench({
     if (tabs.length && !tabs.some((t) => t.path === activeTabPath)) setActiveTabPath(tabs[tabs.length - 1].path);
   }, [tabs, activeTabPath]);
   const rootRef = useRef(null);
+  // The editor and the terminal keep the size they had in the wide window while a narrow one shows only the talk: no line is
+  // wrapped anew, nothing scrolls away, and they stand as they stood when the window is wide again.
+  useEffect(() => {
+    const root = rootRef.current; const col = root && root.querySelector('.ide-center-col');
+    if (!col || typeof ResizeObserver === 'undefined') return undefined;
+    const seen = new ResizeObserver(() => {
+      if (windowShape() !== 'wide' || !col.offsetWidth) return;
+      root.style.setProperty('--ide-center-w', `${col.offsetWidth}px`); root.style.setProperty('--ide-center-h', `${col.offsetHeight}px`);
+    });
+    seen.observe(col);
+    return () => seen.disconnect();
+  }, []);
+  const wbHiddenRef = useWorkbenchHiddenRef(); // item 117: this view stays mounted behind the chat
+  const wbHidden = wbHiddenRef.current;
   const closedTabsRef = useRef([]); // most recently closed last, for Reopen Closed Editor
   const allowUnloadRef = useRef(false);
   const reloadKeyAtRef = useRef(0);
@@ -267,7 +285,7 @@ export function IdeWorkbench({
       pathForUri: (uri) => tabPathForUri(tabsRef.current, uri),
       notify: (msg) => setNotice && setNotice(msg),
     }));
-    window.autobot?.ideLspStatus?.({ cwd }).then((st) => !cancelled && st && setLspInfo(st)).catch(() => {});
+    setLspInfo(null);
     window.autobot?.ideWatchWorkspace?.({ cwd }).catch(() => {});
 
     (async () => {
@@ -420,13 +438,31 @@ export function IdeWorkbench({
     return () => clearVisibleInterval(t);
   }, [cwd]);
 
+  // The language servers are looked up on disk, which can take a second or two on Windows: only the Output tab
+  // shows them, so they are asked for while it is open, not on the way into the IDE.
+  const outputShown = bottomTab === 'output' && !wbHidden;
+  useEffect(() => {
+    if (!outputShown || !cwd || !window.autobot?.ideLspStatus) return undefined;
+    let cancelled = false;
+    window.autobot.ideLspStatus({ cwd }).then((st) => { if (!cancelled) setLspInfo(st || {}); }).catch(() => { if (!cancelled) setLspInfo({}); });
+    return () => { cancelled = true; };
+  }, [outputShown, cwd]);
+
+  // Tree and git after changes on disk: one refresh per burst, none while hidden (refreshGate.js).
+  const diskGateRef = useRef(null);
+  useEffect(() => {
+    const gate = createRefreshGate({ run: () => Promise.all([refreshTree(), refreshGit()]), isHidden: () => wbHiddenRef.current });
+    diskGateRef.current = gate;
+    return () => gate.stop();
+  }, [refreshTree, refreshGit]);
+  useEffect(() => { if (!wbHidden && diskGateRef.current) diskGateRef.current.shown(); }, [wbHidden]);
+
   // Auto-reload clean tabs when disk changes (e.g. Agent/Swarm wrote files)
   useEffect(() => {
     if (!window.autobot?.onIdeFsChanged) return undefined;
     return window.autobot.onIdeFsChanged(async (evt) => {
       if (!evt || evt.cwd !== cwd) return;
-      refreshTree();
-      refreshGit();
+      if (diskGateRef.current) diskGateRef.current.changed();
       const changed = new Set((evt.events || []).map((e) => normPath(e.path)));
       for (const tab of tabsRef.current) {
         if (!changed.has(normPath(tab.path))) continue;
@@ -452,13 +488,13 @@ export function IdeWorkbench({
         }
       }
     });
-  }, [cwd, refreshTree, refreshGit, logOutput]);
+  }, [cwd, logOutput]);
 
   useEffect(() => {
     if (!window.autobot?.onIdeLspDiagnostics) return undefined;
     return window.autobot.onIdeLspDiagnostics((evt) => {
       if (!evt || !evt.file) return;
-      const mapped = (evt.diagnostics || []).map((d) => ({
+      const mapped = (evt.diagnostics || []).filter((d) => d && d.severity !== 4).map((d) => ({ // 4 = a hint, no problem
         file: evt.file,
         relPath: relPathOf(cwd, evt.file),
         line: ((d.range && d.range.start && d.range.start.line) || 0) + 1,
@@ -724,11 +760,13 @@ export function IdeWorkbench({
   const startDrag = (axis, initialVal, setter, minVal, maxVal, invert = false) => (e) => {
     e.preventDefault();
     const start = axis === 'x' ? e.clientX : e.clientY;
+    // Right to left the columns are mirrored, so the same drag means the opposite.
+    const rtl = axis === 'x' && getComputedStyle(e.currentTarget.parentElement).direction === 'rtl';
     // While dragging, webviews/iframes and the editor must not swallow mousemove.
     document.body.classList.add(axis === 'x' ? 'ide-dragging-x' : 'ide-dragging-y');
     const onMove = (ev) => {
       const cur = axis === 'x' ? ev.clientX : ev.clientY;
-      const delta = invert ? (start - cur) : (cur - start);
+      const delta = invert !== rtl ? (start - cur) : (cur - start);
       const max = typeof maxVal === 'function' ? maxVal() : maxVal;
       setter(Math.max(minVal, Math.min(Math.max(minVal, max), initialVal + delta)));
     };
@@ -742,7 +780,6 @@ export function IdeWorkbench({
   };
 
   // IDE shortcuts (Ctrl/Cmd + P, Shift+O, Shift+F, J, B)
-  const wbHiddenRef = useWorkbenchHiddenRef();
   useEffect(() => {
     const onKey = (e) => {
       if (wbHiddenRef.current) return; // item 117: this view is mounted but hidden
@@ -1243,7 +1280,7 @@ export function IdeWorkbench({
               {bottomTab === 'output' && (
                 <div className="ide-output-panel">
                   <div className="ide-output-lsp">
-                    LSP Bridges: {Object.entries(lspInfo).filter(([, v]) => v.available).map(([k, v]) => `${k}: ${v.running ? 'running' : 'ready'}`).join(' · ') || 'none installed (built-in Monaco active; palette → Language Server: Install for Current File)'}
+                    LSP Bridges: {!lspInfo ? '…' : Object.entries(lspInfo).filter(([, v]) => v.available).map(([k, v]) => `${k}: ${v.running ? 'running' : 'ready'}`).join(' · ') || 'none installed (built-in Monaco active; palette → Language Server: Install for Current File)'}
                   </div>
                   <pre>{outputLogs.join('\n') || 'Workspace watcher and Monaco workers ready.'}</pre>
                 </div>
@@ -1256,7 +1293,7 @@ export function IdeWorkbench({
         </div>
 
         {/* Zone 4: Right Akron Code Agent & Swarm Dock */}
-        {rightOpen && (
+        {(rightOpen || ideNarrow) && (
           <>
             <div className="ide-resizer-v" onMouseDown={startDrag('x', rightW, setRightW, 300, (() => { const c = rootRef.current && rootRef.current.querySelector('.ide-center-col'); const room = rightW + ((c && c.clientWidth) || 800) - 380; return () => Math.min(720, room); })(), true)} />
             <aside className="ide-agent-dock" style={{ width: rightW }}>

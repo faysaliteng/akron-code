@@ -77,9 +77,9 @@ test('shell sandbox: low-integrity wrapper with an encoded PowerShell command', 
   assert.equal(w.backend, 'windows-low-integrity');
   assert.equal(w.file, 'C:/x/akron-lowil.exe');
   assert.equal(w.args[0], path.resolve(cwd));
-  const m = /^powershell\.exe -NoLogo -NoProfile -NonInteractive -EncodedCommand (\S+)$/.exec(w.args[1]);
+  const m = /^powershell\.exe -NoLogo -NoProfile -NonInteractive -Command "\$ProgressPreference='SilentlyContinue'; [^"]*FromBase64String\('([^']+)'\)[^"]*"$/.exec(w.args[1]);
   assert.ok(m, w.args[1]);
-  assert.equal(Buffer.from(m[1], 'base64').toString('utf16le'), `$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; Write-Output "a b"; npm test`);
+  assert.equal(Buffer.from(m[1], 'base64').toString('utf16le'), `try { [Console]::OutputEncoding = $OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch {}; Write-Output "a b"; npm test${ws.PS_END}`);
   assert.deepEqual(calls[0], ['icacls', path.resolve(cwd), '/setintegritylevel', '(OI)(CI)L'], 'workspace labelled low');
   assert.match(w.env.TEMP, /LocalLow[\\/]AkronCode[\\/]tmp$/);
   const ro = ws.wrap('dir', { cwd: fs.mkdtempSync(path.join(os.tmpdir(), 'ro-')), profile: 'read-only', helper: 'C:/x/h.exe', exists: () => true, exec: () => { throw new Error('read-only must not label'); } });

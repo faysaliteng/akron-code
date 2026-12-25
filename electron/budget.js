@@ -99,6 +99,8 @@ function createPool() {
     exhausted() { return local.total != null && local.spent >= local.total; },
     reset() { local.total = null; local.spent = 0; },
     snapshot() { return { total: local.total, spent: local.spent }; },
+    // For workflow scripts, like the module's own view(): `total` is a figure here, not a function.
+    view() { return { get total() { return local.total; }, spent: () => local.spent, remaining: () => (local.total == null ? Infinity : Math.max(0, local.total - local.spent)) }; },
   };
 }
 

@@ -6,24 +6,38 @@
  * Only smooth jobs whose steps have names are kept. Text that was typed is kept only as far as the user's own request
  * said it; passwords never. Where it is kept is the caller's business (the app: in its sealed history, or nowhere).
  */
+const { waitsFor } = require('./sending');
 const plain = (t) => String(t || '').toLowerCase().normalize('NFKC');
 const wordsOf = (t) => new Set((plain(t).match(/\p{L}[\p{L}\p{M}]+|[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu) || []));
 const KEEP = ['action', 'app', 'name', 'combo', 'on', 'hold', 'clicks', 'button', 'hover', 'press', 'text', 'if', 'unless', 'until', 'ms', 'gone'];
-const MOST = 12; const LIKE = 0.6;
+const MOST = 40; const LIKE = 0.6;
 const upTo = (t, n) => t.slice(0, n).replace(/[\uD800-\uDBFF]$/, ''); // never half an emoji: the services refuse the whole request because of it
 
+/** How often it came back to a control it had left before: going from place to place and starting again is looking for something. "Next" five times running is not. */
+function returns(steps) { const at = new Map(); let i = 0; let n = 0; for (const s of steps || []) { if (!s || s.action !== 'click' || !(s.name || s.target)) continue; const k = plain(s.name || s.target); if (at.has(k) && i - at.get(k) > 2) n++; at.set(k, i++); } return n; }
+/** What the screen in words said of its controls: a click by place is remembered by the name of what stood there, when nothing else had that name. */
+function createPlaces() {
+  let at = new Map();
+  return {
+    told(text, whole = false) { if (whole) at = new Map(); for (const l of String(text || '').split('\n')) { const m = /^"([^"]{1,80})" [a-z][^"=]*?(?:= "[^"]*"[^"]*?)? ?(-?\d+),(-?\d+)(?: |$)/.exec(l.trim()); if (m) at.set(`${m[2]},${m[3]}`, m[1]); } },
+    /** Before the step is done: afterwards something else may stand there. It is no part of the step itself, which stays a click by place for whoever carries it out. */
+    note(s) { if (!s || s.action !== 'click' || s.name || s.target || s.x == null) return; const name = at.get(`${s.x},${s.y}`); if (name && [...at.values()].filter((v) => v === name).length === 1) Object.defineProperty(s, 'stood', { value: name, enumerable: false }); },
+  };
+}
+/** Did it end with the job done? One that ends with a question may have left the rest of it open; only whether to send or to buy is the last word of a job that is ready. */
+const settled = (message) => waitsFor({ said: message }) !== 'ask';
 /** The steps of a job as something to go by, or null when they say nothing without the picture they were made on. */
 function wayOf(steps, task) {
   const said = plain(task); const out = [];
   for (const s of steps || []) {
     if (!s || s.action === 'look' || s.action === 'point') continue; if (s.password || s.given || s.each || ['mail', 'react', 'turn', 'drag'].includes(s.action)) return null;
     const x = {}; for (const k of KEEP) if (s[k] !== undefined && s[k] !== '') x[k] = s[k];
-    if (['click', 'scroll'].includes(s.action) && !x.name) { if (s.action === 'scroll') continue; if (!s.target) return null; x.name = String(s.target); }
+    if (['click', 'scroll'].includes(s.action) && !x.name) { if (s.action === 'scroll') continue; const name = s.target || s.stood; if (!name) return null; x.name = String(name); }
     if (x.name) x.name = upTo(String(x.name), 80);
     if (s.action === 'type') { const end = /\n$/.test(String(s.text)) ? '\n' : ''; const t = String(s.text || '').replace(/\n$/, ''); x.text = (t && said.includes(plain(t)) ? (t.length > 120 ? `${upTo(t, 120)}…` : t) : '…') + end; }
     out.push(x);
   }
-  return out.length && out.length <= MOST ? out : null;
+  return out.length && out.length <= MOST && !(out.length > 12 && returns(out) > 1) ? out : null; // a search is no way: the next job would make every detour again
 }
 
 /** The kept job that is most like this one: the same words but for names and numbers. */
@@ -48,4 +62,4 @@ function asLines(way) {
 }
 /** For the hand language: what is told of it. */
 const asWay = (k) => { const l = k ? asLines(k.way) : []; return l.length ? `(A job like this one went well before: ${JSON.stringify(String(k.task).slice(0, 300))}${k.app ? ` in ${k.app}` : ''}, with these lines:\n${l.join('\n')}\nIf that way fits this job too, write all its lines at once, with what is different this time; … stands for words you have to put in. If the screen looks different, find your own way.)` : ''; };
-module.exports = { wayOf, likeIt, asHint, asLines, asWay };
+module.exports = { createPlaces, settled, returns, wayOf, likeIt, asHint, asLines, asWay };

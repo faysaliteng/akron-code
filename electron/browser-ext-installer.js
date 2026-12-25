@@ -6,7 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
-const { execSync, spawn } = require('child_process');
+const { exec, execSync, spawn } = require('child_process');
 const AdmZip = require('adm-zip');
 
 const EXTENSION_FOLDER_NAME = 'Akron Browser Bot';
@@ -702,6 +702,20 @@ function detectBrowsers(opts = {}) {
   return { defaultBrowser, installedBrowsers, preferredChromiumBrowser };
 }
 
+/**
+ * detectBrowsers without blocking (hunt 65): the commands it would run (reg query, plutil, xdg-settings, command -v) are
+ * noted first and run beside the main thread; then it reads their answers. opts.execImpl replaces exec in tests.
+ */
+async function detectBrowsersAsync({ execImpl = exec, ...opts } = {}) {
+  const asked = new Map();
+  detectBrowsers({ ...opts, execSyncImpl: (cmd, o) => { asked.set(cmd, o); return ''; } });
+  const answers = new Map();
+  await Promise.all([...asked].map(([cmd, o]) => new Promise((resolve) => {
+    execImpl(cmd, { ...o, windowsHide: true }, (err, stdout) => { if (!err) answers.set(cmd, String(stdout || '')); resolve(); });
+  })));
+  return detectBrowsers({ ...opts, execSyncImpl: (cmd) => { if (!answers.has(cmd)) throw new Error('no answer'); return answers.get(cmd); } });
+}
+
 function externalExtensionDirsFor(platform, homeDir, browserId = '') {
   const dirs = [];
   const add = (id, name, dir) => {
@@ -843,6 +857,18 @@ function installExternalExtension(opts = {}) {
 }
 
 /**
+ * The two above for the app's start (hunt 65): on Windows in a worker thread, so building and copying the extension and asking
+ * `reg` hold no window. The folder of the shipped extension is found here, a worker does not know the app's resources.
+ */
+const OWN = { syncStandaloneExtension, installExternalExtension };
+function besideMain(name, opts, how) {
+  const replaced = module.exports[name] !== OWN[name]; // a test's stand-in lives on this thread only
+  return require('./beside').beside(__filename, name, [{ sourceDir: getBundledSourceExtensionDir(), ...opts }], replaced ? { worker: false } : how);
+}
+const syncStandaloneExtensionBeside = (opts = {}, how) => besideMain('syncStandaloneExtension', opts, how);
+const installExternalExtensionBeside = (opts = {}, how) => besideMain('installExternalExtension', opts, how);
+
+/**
  * Hunt 57: start a program detached and forget it, without ever crashing main. A missing or unrunnable binary
  * surfaces as an asynchronous 'error' event on the child; with no listener Node throws it as an uncaught
  * exception and the whole app goes down. Returns the child, or null when spawn itself refused.
@@ -911,7 +937,10 @@ module.exports = {
   syncStandaloneExtension,
   syncProtectedLegacyLater,
   detectBrowsers,
+  detectBrowsersAsync,
   installExternalExtension,
+  syncStandaloneExtensionBeside,
+  installExternalExtensionBeside,
   launchBrowserWithExtension,
   spawnDetached,
   compareSemver,

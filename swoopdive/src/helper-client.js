@@ -46,6 +46,7 @@ function timeoutFor(cmd, args = {}) {
   if (cmd === 'key') return 4000 + Math.min(10000, Number(args.holdMs) || 0);
   if (cmd === 'ax_find' || cmd === 'ax_press') return 5000 + Math.min(15000, Number(args.budgetMs) || 4000);
   if (cmd === 'ax_tree') return 5000 + Math.min(15000, Number(args.budgetMs) || 2500); // SwoopDive: a whole-tree read
+  if (cmd === 'diary') return 9000; // it reads for one second at most; all else is a busy computer
   if (cmd === 'ax_node' || cmd === 'hit') return 6000;
   if (cmd === 'drag') return 10000 + Math.min(10000, Number(args.restMs) || 0);
   if (cmd === 'click' || cmd === 'move') return 6000 + Math.min(10000, Number(args.pressMs) || 0);
@@ -60,6 +61,7 @@ function timeoutFor(cmd, args = {}) {
  * @param {string} [o.binPath]   helper binary (default: locateHelper())
  * @param {Function} [o.spawnFn] (bin, args, opts) => ChildProcess; tests pass a fake helper here
  * @param {string} [o.platform]
+ * @param {number} [o.restMs]  how long it rests after three answers that came too late
  * @param {number} [o.startMs]   how much longer a request may take that has to start the helper first
  */
 function createHelperClient(o = {}) {
@@ -76,7 +78,7 @@ function createHelperClient(o = {}) {
   const queue = [];
   let nextId = 1;
   let failures = [];
-  let disabled = false; let disabledAt = 0;
+  let disabled = false; let disabledAt = 0; let slow = false;
   let lastError = '';
   let info = null;
 
@@ -85,8 +87,8 @@ function createHelperClient(o = {}) {
     return binPath;
   }
 
-  /** After three failures in a minute it rests for half a minute, then it is tried again: the app that hung may be fine by now. */
-  function resting() { if (disabled && Date.now() - disabledAt >= 30000) { disabled = false; failures = []; } return disabled; }
+  /** After three failures in a minute it rests for half a minute, then it is tried again: the app that hung may be fine by now. When it was only too slow, on a busy computer, five seconds are enough. */
+  function resting() { if (disabled && Date.now() - disabledAt >= (slow ? Number(o.restMs) || 5000 : 30000)) { disabled = false; failures = []; } return disabled; }
   function available() {
     if (resting() || !platforms.includes(platform)) return false;
     // Unit tests never drive (or read) the real screen through the real helper.
@@ -94,7 +96,8 @@ function createHelperClient(o = {}) {
     return !!bin();
   }
 
-  function noteFailure(msg) {
+  function noteFailure(msg, late = false) {
+    slow = late;
     lastError = String(msg || 'helper failed');
     const now = Date.now();
     failures = failures.filter((t) => now - t < 60000).concat(now);
@@ -169,7 +172,7 @@ function createHelperClient(o = {}) {
       cmd: job.cmd,
       renew: job.renew,
       timer: setTimeout(() => {
-        noteFailure(`${job.cmd} timed out after ${job.timeoutMs} ms`);
+        noteFailure(`${job.cmd} timed out after ${job.timeoutMs} ms`, true);
         teardown(`helper timed out on ${job.cmd} after ${job.timeoutMs} ms`);
         pump();
       }, job.timeoutMs + extra),

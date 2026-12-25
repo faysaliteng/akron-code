@@ -44,7 +44,7 @@ const RETIRED_NOTE = 'That tool is gone: Akron uses the computer through SwoopDi
 /** Why no step can be done now, in words for the person, or ''. */
 function stepsUnavailable() { try { return service && service.stepsUnavailable ? service.stepsUnavailable() : 'SwoopDive needs the Akron Code window; it is not available here.'; } catch (e) { return String((e && e.message) || e); } }
 // The chat whose job is on the screen. Another chat neither steps in it nor ends it.
-let owner = null; let driving = false; // driving: a driver of the package has the hands for a whole job
+let owner = null; let driving = false; // owner: also read by swoopdive-abilities.js; driving: a driver of the package has the hands for a whole job
 async function endSteps(conv = '') { if (owner !== String(conv || '')) return; owner = null; try { if (service && service.endSteps) await service.endSteps(); } catch (_) {} }
 /** One step call: `{ content, imageDataUrl }`, the picture being what the screen shows after it. */
 async function executeStep(name, args = {}, ctx = {}) {
@@ -81,7 +81,10 @@ const WANTS_RE = [
   /(?:usa|utiliza|controla) (?:mi|el) (?:ordenador|computadora|pantalla)|(?:utilise|contrôle) (?:mon|l['’])\s?(?:ordinateur|écran)|(?:benutze|nutze|steuere) (?:meinen|den) (?:computer|rechner|bildschirm)/i,
   /(?:আমার|এই) কম্পিউটার|(?:मेरे|मेरा|इस) कंप्यूटर|(?:使用|操作|控制|用)(?:我的|这台)?(?:电脑|计算机|屏幕)|(?:استخدم|تحكم في) (?:حاسوبي|جهازي|الحاسوب|الكمبيوتر|الشاشة)/,
 ];
-function wantsComputer(text) { const t = String(text || '').slice(0, 4000); return WANTS_RE.some((re) => re.test(t)); }
+function wantsComputer(text, convId = '') {
+  if (convId && require('./swoopdive-abilities').now().chat(convId).answers) return true; // "yes, send it": the answer to what SwoopDive has ready on the screen
+  const t = String(text || '').slice(0, 4000); return WANTS_RE.some((re) => re.test(t));
+}
 
 function setService(s) { service = s || null; }
 /** Offered to a model only where it can run: switched on, on a platform with a helper. */
@@ -94,7 +97,7 @@ async function execute(args = {}, ctx = {}) {
   if (!task) return no('SwoopDive needs a task: say what to do and what the screen shows when it is finished.');
   const by = ctx.swoopdiveTurn && typeof ctx.swoopdiveTurn.runAgent === 'function' ? ctx.swoopdiveTurn : typeof ctx.runAgent === 'function' ? ctx : null;
   if (by) {
-    const r = await require('./swoopdive-chat').runJob({ task, app: typeof args.app === 'string' ? args.app.trim() : '', words: String(ctx.userWords || ''), cwd: ctx.cwd, signal: ctx.signal || null, runAgent: by.runAgent, provider: by.provider, orchestrator: by.poolOrchestrator || by.orchestrator, convId: ctx.convId || ctx.swoopdiveFor || '', maxMinutes: args.maxMinutes });
+    const r = await require('./swoopdive-chat').runJob({ task, app: typeof args.app === 'string' ? args.app.trim() : '', words: String(ctx.userWords || ''), cwd: ctx.cwd, signal: ctx.signal || null, runAgent: by.runAgent, provider: by.provider, orchestrator: by.poolOrchestrator || by.orchestrator, convId: ctx.convId || ctx.swoopdiveFor || '', maxMinutes: args.maxMinutes, show: typeof ctx.emit === 'function' ? ctx.emit : null });
     if (r.used && r.used.total_tokens > 0 && typeof ctx.emit === 'function') { try { ctx.emit({ type: 'usage', subagent: 'SwoopDive', usage: r.used, model: r.used.model }); } catch (_) {} }
     if (!r.noModel || !(service.live && service.live())) return r.ok ? r.text : no(r.text);
   }
@@ -114,4 +117,4 @@ const busy = () => { try { return !!(service && service.busy && service.busy());
 /** How long, in ms and all together, the user has had the mouse or keyboard while a job waited for them. */
 const handTime = () => { try { return (service && service.handTime && service.handTime()) || 0; } catch (_) { return 0; } };
 
-module.exports = { handTime, isRetired, RETIRED_NOTE, announce, busy, NAME, DEFS, STEP_DEFS, STEP_NAMES, isStep, stepsUnavailable, endSteps, executeStep, withHands, wantsComputer, setService, offered, execute };
+module.exports = { onScreen: () => owner, handTime, isRetired, RETIRED_NOTE, announce, busy, NAME, DEFS, STEP_DEFS, STEP_NAMES, isStep, stepsUnavailable, endSteps, executeStep, withHands, wantsComputer, setService, offered, execute };

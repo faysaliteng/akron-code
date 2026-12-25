@@ -2,6 +2,36 @@
 
 All notable changes to **Akron Code** are documented here.
 
+## [1.8.65] - 2026-12-24
+
+**Answers read like a conversation now, the first change to the IDE no longer holds the window, and SwoopDive can use the plan of Codex, Grok or OpenCode.** It brings SwoopDive 0.10.1.
+
+- **Natural answers.** No plan card, no list of steps and no checklist in the chat. The agent says in plain sentences what it does and what came out of it. What it ran stays as one short line that opens with a click.
+- **A running command is shown once**, with its time. Before, the same command stood there twice, with a size that was only its own length.
+- **The first change to the IDE is quick.** Akron Code looked for language servers and asked Git one thing after the other while the window waited: 13,951 blocking file calls at the first click, now 48; nine Git starts, now two. The editor is loaded ahead while nothing else happens. Measured on a Mac.
+- **SwoopDive with other plans.** GPT through Codex, Grok, and the models of OpenCode can drive SwoopDive, each through the maker's own program and your own sign-in. GitHub Copilot, Cursor and Kimi Code are built the same way from their makers' documentation and not tried yet. A Google plan stays out: Google's rules for Antigravity do not allow this use.
+- **SwoopDive asks before it sends, if you want.** A small switch beside the SwoopDive button says **Auto** or **Ask first**. With Auto, as before, what you ask for is also sent, posted or bought. With Ask first it prepares everything, stops before Send, Submit, Post or Buy, and the answer tells you what is ready. A button above the message box says yes, and so does any yes of yours, in the language you write in. The switch also stands in Settings → Permissions & Privacy → SwoopDive.
+- **SwoopDive remembers.** Write "remember that I sign with Best, Sam" and its next jobs know it. It also keeps what it finds out about your apps and the ways that worked, so the same job is quicker to find again. Settings shows every entry; you can delete one or all of them. The memory stays on your computer, encrypted where the system offers it. Passwords, codes and card numbers never go in.
+- **A small window shows only the talk.** While SwoopDive works, Akron Code makes room for the app it works in. The narrow window now holds the chat alone: what SwoopDive does at the moment, Pause and Stop, the conversation and the message box. The editor, the terminal and the list of chats are put away and come back as they were when the window is wide again. The same holds for a window you make narrow yourself, down to 360 pixels.
+- **No address and no card number is guessed.** When the chat's agent starts SwoopDive, an email address in its task has to come from you, from the memory or from something that was read in this chat. Otherwise the job does not start and the agent is told to ask you. A card number that differs from the one you gave is refused too.
+- **You can talk to a running job.** What you write while SwoopDive works goes to the job at once, also when the chat's agent started it. It can say a sentence in between, and **Pause** keeps its hands still until you let it go on. A job of a chat with the button on may take up to 12 hours; one that the agent starts runs in parts of nine minutes.
+- **Quiet during a call.** When SwoopDive has called somebody for you, voice mode reads nothing aloud and listens only for its name, and no notification sounds, until you speak to it again.
+- **Secrets are covered.** Passwords, codes and card numbers that you give for a job show as dots in the steps and answers of the chat. Your own message stays as you wrote it. After typing a password, SwoopDive counts the dots in the field and types lost letters again before it sends anything.
+- **An AI program that hangs or is signed out is asked once.** SwoopDive gives up on it after 45 seconds and goes on with the next one, instead of waiting more than three minutes for each of its models. An answer that goes round in circles is broken off.
+- **Claude Sonnet 5.6** is in the list of models. On a Claude plan, Auto and Swarm take Sonnet 5.6 and Opus 5.6 first.
+- **The problem count of the IDE** no longer counts mere hints, such as a plain `require()`.
+- **49 faults repaired**, each with a test. Among them: text typed in one chat stays in that chat; a reader is not pulled down when a turn ends; Retry asks before it deletes later messages; Copy takes the words selected in that message; a blank or late reply reaches the chat once; a fault in one message, page or pane no longer takes the window with it; sidebar and dividers follow the pointer in right-to-left languages.
+- **No more standstill on Windows after a new AI program.** Windows checks a program it has not seen before while it starts, and Akron Code's window waited along: 5.5 to 9.2 seconds in our test, now at most half a second. The first answer of a new program still takes those seconds; the window goes on working.
+- **Quicker first start on Windows.** The browser extension is put in place beside the window now; the window used to wait 1.2 to 1.5 seconds for it. The longest standstill at a first start fell from between 0.9 and 1.4 seconds to between 0.5 and 0.7 seconds: six starts of the packed app before and six after, on a virtual Windows computer.
+- **Windows commands.** A command that fails is reported with its real exit code and in plain words. Before, code 3 came back as 1, and errors came as XML. PowerShell reads and writes UTF-8, and logs it wrote as UTF-16 can be read.
+- **Searching files on Windows** finds the text also where neither ripgrep nor grep is installed. Before, it said "no matches".
+- **A project outside your user folder** can be written to with the sandbox on. Folders that belong to Windows stay closed, and Akron Code says why.
+- **The strip behind the window buttons** on Windows follows the light or dark theme.
+- **Icons.** The signs of the AI makers in Akron Code are drawn by us now. They are not the makers' logos, and Akron Code is not affiliated with the makers.
+- **Plan usage** says in words where a plan's figures are, such as "type /usage in Grok".
+- **Akron Browser Bot 1.6.22:** its side panel shows no plan card either.
+- Windows comes from the [Microsoft Store](https://apps.microsoft.com/detail/9PHLPQRTBXDP). There is no setup file to download any more.
+
 ## [1.8.64] - 2026-12-24
 
 **SwoopDive goes on until the job is done, and skips what is done already.** It brings SwoopDive 0.10.0.

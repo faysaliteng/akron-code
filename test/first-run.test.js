@@ -31,7 +31,7 @@ test('the picked agent becomes the provider; the free router is a choice, never 
   const providers = [{ id: 'claude', active: 'me@example.com', transport: 'cli', models: [{ id: 'claude-fable-5-2' }] }, { id: 'grok', active: 'g', transport: 'cli', models: [{ id: 'grok-4.7' }] }];
   const c = providerForAgent('claude', { providers, current: { temperature: 0.5 } });
   assert.strictEqual(c.oauthProvider, 'claude:me@example.com');
-  assert.strictEqual(c.model, 'claude-sonnet-5-5', 'our pick for Claude, not the first listed model');
+  assert.strictEqual(c.model, 'claude-sonnet-5-6', 'our pick for Claude, not the first listed model');
   assert.strictEqual(c.transport, 'cli');
   assert.strictEqual(c.oauth, true);
   assert.strictEqual(c.baseURL, '');

@@ -540,7 +540,7 @@ export function MonacoPane({
     const dMarkers = monaco.editor.onDidChangeMarkers(() => {
       const r = latestRef.current;
       if (!r.onMarkersChange) return;
-      const all = monaco.editor.getModelMarkers({});
+      const all = monaco.editor.getModelMarkers({}).filter((m) => m.severity !== monaco.MarkerSeverity.Hint); // a hint ("may be converted to an ES module") is no problem
       const mapped = all.map((m) => {
         const resUri = m.resource ? m.resource.toString() : '';
         const matchedTab = (r.tabs || []).find((t) => monaco.Uri.file(t.path).toString() === resUri);
@@ -956,7 +956,7 @@ export function MonacoPane({
           </button>
           <button
             type="button"
-            className={'ide-mini-action' + (ghostEnabled ? ' accent' : '')}
+            className={'ide-mini-action ide-ghost' + (ghostEnabled ? ' accent' : '')}
             title="Toggle AI Tab Ghost Text Autocomplete"
             onClick={onToggleGhost}
           >

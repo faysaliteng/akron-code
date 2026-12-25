@@ -38,7 +38,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/v170-agent-hero.gif" alt="Pick any model from your subscriptions — real provider logos — and the agent edits code and runs the tests" width="900" />
+  <img src="docs/screenshots/v170-agent-hero.gif" alt="Pick any model from your subscriptions, and the agent edits code and runs the tests" width="900" />
 </p>
 
 ---
@@ -63,7 +63,7 @@ What 1.7.0 brought is below; every release since is in the [changelog](./CHANGEL
 
 **More subscriptions.**
 - **Cursor** joins Claude, Codex, Antigravity / Gemini, Grok, Kimi, Copilot and Z.ai — through Cursor's official `cursor-agent` CLI and your Cursor sign-in.
-- **Official provider and model logos** everywhere; signed-out providers are greyed out and never auto-picked.
+- **A plain name and a small icon** for every provider and model; signed-out providers are greyed out and never auto-picked.
 - **Build | Plan** switch next to the composer (⇧Tab), and Auto / Orchestrator / Swarm routing in the model picker (List, Cards or Grid).
 
 **Claude-app parity.** Split view, side chat (⌘;), the Environment panel (machine, folder, branch, Remote Control, context, connectors, outputs, changes with **Create PR**, background tasks), a pinned progress card, summary & next steps, session status labels, an account menu, keep-awake per session, and a compact panel while Computer Use works.
@@ -205,7 +205,7 @@ Open **Settings → Models &amp; Providers** and press **Sign in / Reconnect** o
 
 Pick any model from Claude Max, Cursor, ChatGPT / Codex, Antigravity / Gemini, Grok, Kimi, Copilot or Z.ai — or let **Auto** route each prompt. The agent edits your project, runs the tests and shows exactly what changed.
 
-<p align="center"><img src="docs/screenshots/v170-agent-hero.gif" alt="Model picker with real provider logos, then the agent adds an endpoint and runs the tests" width="880" /></p>
+<p align="center"><img src="docs/screenshots/v170-agent-hero.gif" alt="Model picker, then the agent adds an endpoint and runs the tests" width="880" /></p>
 
 ### Swarm: parallel workers, one result
 
@@ -389,7 +389,7 @@ The compose file publishes the port on the host's loopback only: put a TLS rever
 ## Security &amp; privacy
 
 - **Secrets:** API keys are encrypted at rest with AES-256-GCM in `~/.autobot/secrets.json` using a random per-install key (`~/.autobot/master.key`, mode `0600`). Builds signed with an Apple Developer ID can use the OS keychain instead (`AKRON_USE_SAFE_STORAGE=1`).
-- **Subscriptions:** handled only by each vendor's official CLI — Akron never reads or replays their tokens.
+- **Your plans:** Akron Code starts each maker's own official program, signed in by you with your own account. It does not use the sign-in that program has saved for calls of its own and does not pass it on; it opens it only to delete it when you sign out. SwoopDive does not run on a Google Antigravity plan, because [Google does not allow that use](https://antigravity.google/docs/faq). Each maker's rules apply and can change, so check them before you rely on a plan.
 - **Signed licenses:** akroncode.dev signs each license with Ed25519, bound to the device; the app verifies it with a built-in public key and enforces it in the main process.
 - **Hardened Electron:** packaged builds flip Electron Fuses (no `RunAsNode`, no Node CLI inspect, ASAR integrity, load-from-ASAR only) and verify the brand seal at boot.
 - **Your repository:** agents never commit, push or rewrite history unless you ask; Swarm auto-commit is opt-in.

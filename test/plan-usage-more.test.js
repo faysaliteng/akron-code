@@ -99,7 +99,7 @@ test('every other provider with an account gets a row that says where its limits
   assert.deepStrictEqual(out.map((r) => r.account), ['grok:info', 'cursor:info', 'kimi:info']);
   const grok = out[0];
   assert.ok(grok.info && /inside grok: type \/usage there/.test(grok.note));
-  assert.deepStrictEqual(out.map((r) => r.short), ['/usage in grok', "in Cursor's app", '/usage in kimi'], 'the Environment panel says where to look');
+  assert.deepStrictEqual(out.map((r) => r.short), ['type /usage in Grok', "in Cursor's app", 'type /usage in Kimi'], 'the Environment panel says where to look');
   assert.deepStrictEqual(grok.limit, { why: 'usage limit reached', resetAtMs: now + 3_600_000 });
   assert.deepStrictEqual(grok.windows, [{ name: 'limit', key: 'ledger', used: 1, status: 'rejected', resetAtMs: now + 3_600_000 }]);
   assert.strictEqual(out[1].limit, undefined, "a limit whose reset has passed is over");
@@ -118,7 +118,7 @@ test('the screens: the status bar meters only rows with figures; the Environment
     { account: 'kimi:key1', windows: [], facts: { credits: '$5.00 left' } },
   ];
   assert.deepStrictEqual(sb.meterRows(rows).map((r) => r.account), ['claude:cli', 'cursor:info']);
-  assert.strictEqual(sb.infoLine(rows[1], now), 'in its own window');
+  assert.strictEqual(sb.infoLine(rows[1], now), 'shown only in its own app');
   assert.strictEqual(sb.infoLine({ ...rows[1], short: '/usage in grok' }, now), '/usage in grok');
   assert.match(sb.infoLine(rows[2], now), /^at its limit · lifts \d\d:\d\d$/);
   assert.strictEqual(sb.infoLine(rows[3], now), '$5.00 left');
@@ -218,7 +218,7 @@ test('F8 Grok and the GitHub CLI: their own commands, every 10 minutes; the note
   const rows = more.infoRows({ providers: [{ id: 'grok', accounts: [{ account: 'cli' }] }, { id: 'copilot', accounts: [{ account: 'cli' }] }], rows: [] });
   assert.match(rows[0].note, /on this computer it still answers that it can't show plan usage here/);
   assert.match(rows[1].note, /gh auth refresh -h github\.com -s user/);
-  assert.strictEqual(rows[1].short, 'gh auth refresh -s user');
+  assert.strictEqual(rows[1].short, 'after one more GitHub sign-in');
   // F10 (hand test 12:02): the notes are plain text: no backticks, and none sends you to Settings from Settings.
   for (const id of ['grok', 'copilot', 'kimi', 'cursor', 'gemini', 'claude', 'chatgpt', 'antigravity']) {
     assert.doesNotMatch(String(more.noteFor(id)), /`/, id);
@@ -259,7 +259,7 @@ test('F8 the store keeps an entry with facts and no windows (a Moonshot balance 
 });
 
 // Item 84 F11 (hand test 4 Dec, 14:06): after a start Copilot's row read "on github.com" until the
-// first check came back, then "gh auth refresh -s user". The CLIs' last answer is kept on disk.
+// first check came back, then "after one more GitHub sign-in". The CLIs' last answer is kept on disk.
 test('F11: what the CLIs answered last is kept, so a row starts as it was left', async () => {
   const file = path.join(HOME, 'plan-usage-cli.json');
   try { fs.unlinkSync(file); } catch (_) {}
@@ -275,7 +275,7 @@ test('F11: what the CLIs answered last is kept, so a row starts as it was left',
   // A new start: the module forgets, the file remembers.
   delete require.cache[require.resolve('../electron/plan-usage-more')];
   const fresh = require('../electron/plan-usage-more');
-  assert.strictEqual(fresh.shortFor('copilot'), 'gh auth refresh -s user', 'right after a start');
+  assert.strictEqual(fresh.shortFor('copilot'), 'after one more GitHub sign-in', 'right after a start');
   assert.match(fresh.noteFor('grok'), /still answers that it can't show plan usage here/);
   // A Copilot token given to Akron replaces the GitHub CLI's answer.
   await fresh.refreshCliUsage({ record: () => {}, run: refusing, which, now: 60_000_000, grok: false, haveCopilotToken: () => true });
@@ -285,7 +285,7 @@ test('F11: what the CLIs answered last is kept, so a row starts as it was left',
   fs.writeFileSync(file, JSON.stringify({ grok: '<b>x</b>', gh: 'scope' }));
   delete require.cache[require.resolve('../electron/plan-usage-more')];
   const third = require('../electron/plan-usage-more');
-  assert.strictEqual(third.shortFor('copilot'), 'gh auth refresh -s user');
+  assert.strictEqual(third.shortFor('copilot'), 'after one more GitHub sign-in');
   assert.strictEqual(third.noteFor('grok'), third.WHERE.grok);
   third._reset();
   more._reset();

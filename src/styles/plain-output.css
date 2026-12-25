@@ -8,8 +8,6 @@
 .app:not([data-output="boxed"]) .msg .toolgroup,
 .app:not([data-output="boxed"]) .msg .toolcard,
 .app:not([data-output="boxed"]) .msg .live-tool-card,
-.app:not([data-output="boxed"]) .msg .live-plan-card,
-.app:not([data-output="boxed"]) .msg .live-plan-card.is-live,
 .app:not([data-output="boxed"]) .msg .team-notes {
   border: 0 !important;
   background: none !important;
@@ -54,11 +52,20 @@
   border-inline-start: 1px solid var(--border) !important;
 }
 
-/* Live progress: a line that says what is happening, not a dark panel. */
-.app:not([data-output="boxed"]) .msg .live-tool-preview { display: none; }
-.app:not([data-output="boxed"]) .msg .live-tool-head,
-.app:not([data-output="boxed"]) .msg .live-plan-head { padding: 2px 0 !important; color: var(--text-300); }
-.app:not([data-output="boxed"]) .msg .live-plan-bar { display: none; }
+/* Live progress: a line that says what is happening, not a dark panel. Its command and output open on click,
+   as quiet as the rows of a finished step. */
+.app:not([data-output="boxed"]) .msg .live-tool-card { margin: 5px 0; }
+.app:not([data-output="boxed"]) .msg .live-tool-head { padding: 5px 0 !important; color: var(--text-300); }
+/* One moving sign is enough: the four dots say "at work", the round one only that it waits for your OK. */
+.app:not([data-output="boxed"]) .msg .live-tool-card:not(.is-waiting) .live-tool-pulse { display: none; }
+.app:not([data-output="boxed"]) .msg .live-tool-command,
+.app:not([data-output="boxed"]) .msg .live-tool-preview {
+  border: 0;
+  border-inline-start: 1px solid var(--border);
+  background: none;
+  margin: 2px 0 4px 2px;
+  padding: 4px 0 4px 12px;
+}
 
 /* Changed files: the one outlined row, kept light. */
 .app:not([data-output="boxed"]) .msg .files-changed-bar {

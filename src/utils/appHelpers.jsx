@@ -11,6 +11,8 @@ import DOMPurifyRoot from 'dompurify';
 import { stripToolProtocol } from '../textproto.mjs';
 import { normBase, LOCAL_BASE } from '../providerstatus-ui.mjs';
 import { Icon } from '../components/Icon.jsx';
+import { visibleMatch } from './visibleMatch.js';
+import { mdHtmlTokenizer, escapeRawTags, setRawHtml } from './rawHtml.js';
 import { parseFileToken, linkifyBareDomains } from './linkAndFileHelpers.js';
 import { protectMath } from './mathRender.js';
 import { isDiagram, diagramBlockHtml } from './diagramBlocks.js';
@@ -206,8 +208,9 @@ export const mdRenderer = {
     }
     return `<code>${raw}</code>`;
   },
+  html: escapeRawTags, // tags of an ordinary document stay, "Array<string>" and "<Button>" are text (rawHtml.js)
 };
-marked.use({ renderer: mdRenderer, gfm: true, breaks: true });
+marked.use({ renderer: mdRenderer, tokenizer: mdHtmlTokenizer, gfm: true, breaks: true });
 
 export function escapeHtml(s) {
   return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
@@ -458,13 +461,39 @@ export function svgArtifactDoc(cleanSvg) {
 
 // Assistant text is sanitised Markdown; tool-protocol blocks are removed by
 // stripToolProtocol() (src/textproto.mjs) since the call already renders as a card.
-export function renderMarkdown(md) {
+// `plain`: a message the user typed, where no HTML is meant as HTML. The finished HTML is kept for a while: the chat
+// stands in the Agent view and in the IDE's dock, and the second one made all of it again, in one blocking step, on
+// the first switch. (The nonces are checked while sanitising and are gone from the result, so it can be used again.)
+// `cache: false`: text that is still changing, so its passing states do not push the finished messages out.
+const MD_CACHE = new Map(); // key -> html, oldest first
+const MD_CACHE_CHARS = 4e6;
+let mdCacheChars = 0;
+function cachedMarkdown(key, make) {
+  let html = MD_CACHE.get(key);
+  if (html === undefined) {
+    html = make();
+    mdCacheChars += key.length + html.length;
+  } else MD_CACHE.delete(key); // put back below as the newest
+  MD_CACHE.set(key, html);
+  for (const [k, v] of MD_CACHE) {
+    if (mdCacheChars <= MD_CACHE_CHARS) break;
+    MD_CACHE.delete(k);
+    mdCacheChars -= k.length + v.length;
+  }
+  return html;
+}
+export function renderMarkdown(md, { plain = false, cache = true } = {}) {
+  if (!cache || typeof md !== 'string' || !md || md.length > 2e5) return markdownToHtml(md, plain);
+  return cachedMarkdown((plain ? 'p' : 'm') + md, () => markdownToHtml(md, plain));
+}
+function markdownToHtml(md, plain) {
   let html;
   const nonce = newMathNonce();
+  setRawHtml(md == null ? '' : md, plain);
   const math = protectMath(neutralizeMathTokens(linkifyBareDomains(stripToolProtocol(md))));
   const normalized = nonceMathTokens(math.text, nonce);
   setApplyNonce('ap' + newMathNonce());
-  try { html = marked.parse(normalized); } catch { html = escapeHtml(normalized); }
+  try { html = marked.parse(normalized); } catch { html = escapeHtml(normalized); } finally { setRawHtml(null); }
   // Item 81 F26 (hand test 4 Dec, 13:59): a table in the chat squeezed its short columns and broke
   // words in the middle ("Lin|es", "tip.j|s"). Its cells now break only between words, and the table
   // sits in a box that scrolls sideways when it is wider than the chat (styles: .md .md-table).
@@ -1571,7 +1600,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined' && !window.
       if (k === 'v' || code === 'KeyV') {
         e.preventDefault();
         e.stopPropagation();
-        const target = inEditable ? ae : document.querySelector('.composer textarea');
+        const target = inEditable ? ae : visibleMatch('.composer textarea');
         readTextFromClipboard().then((txt) => {
           if (txt && target) {
             if (!inEditable) { try { target.focus(); } catch (_) {} }

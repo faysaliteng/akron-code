@@ -407,15 +407,12 @@
 .app[data-surface="clean"] .toolgroup-head:hover,
 .app[data-surface="clean"] .toolcard:hover { background: var(--bg-100); }
 
-/* Progress: a plain checklist with a thin grey bar. */
-.app[data-surface="clean"] .live-plan-card,
-.app[data-surface="clean"] .live-plan-card.is-live,
+/* The live line of a running call. */
 .app[data-surface="clean"] .live-tool-card {
   background: var(--bg-100);
   border: 1px solid var(--border);
   box-shadow: none;
 }
-.app[data-surface="clean"] .live-plan-fill { background: var(--text-300); }
 .app[data-surface="clean"] .live-tool-pulse { animation: none; box-shadow: none; }
 
 /* Team notes in the chat: plain lines, then one link to the Team tab. */
@@ -456,10 +453,6 @@
 .activity-target, .activity-target.plain { flex: 1 1 auto; min-width: 0; max-width: none; }
 .activity-time { white-space: nowrap; flex-shrink: 0; }
 .team-note { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-
-/* The live checklist sits in the reply like any other block: it never floats
-   over the text (pinned at the bottom it covered the lines scrolling under it). */
-.msg.assistant .body > .live-plan-card.is-live { position: static; box-shadow: none; }
 
 /* Math in answers (KaTeX): a display formula scrolls sideways instead of
    widening the chat; inline math keeps the text size. */

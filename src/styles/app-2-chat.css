@@ -97,7 +97,7 @@
   color: var(--accent-text, #6ee7b7); font: inherit; font-size: 12px; font-weight: 600; line-height: 22px;
 }
 .cwd-pick + .cwd-pick { margin-inline-start: 6px; }
-.cwd-pick:hover { background: color-mix(in srgb, var(--accent, #10b981) 28%, transparent); color: #fff; }
+.cwd-pick:hover { background: color-mix(in srgb, var(--accent, #10b981) 28%, transparent); color: var(--text-000); }
 
 /* Environment Switcher (This Computer · SSH Host · Remote Server) */
 .env-picker-wrap { position: relative; flex: 0 0 auto; }
@@ -318,6 +318,7 @@
 }
 .add-context-badge.setup { color: #3b82f6; }
 .add-context-badge.ok { color: #22c55e; }
+[data-theme="light"] .add-context-badge.ok { color: var(--accent-text); }
 
 /* Antigravity-style full-width floating / Actions & @ Mentions palettes */
 .slash-palette, .mention-palette {
@@ -1106,6 +1107,7 @@ details.deepseek-how-box[open] > summary { margin-bottom: 6px; }
   background: rgba(245, 158, 11, 0.16); color: #f59e0b;
   font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .03em;
 }
+[data-theme="light"] .queue-paused-pill, [data-theme="light"] .queue-chip-btn.is-resume, [data-theme="light"] .model-name.rescued { color: #92400e; } /* the amber of the dark theme is 1.9:1 on white */
 .queue-chip-text {
   flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   cursor: text;

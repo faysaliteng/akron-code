@@ -43,7 +43,7 @@ test('the Merge row says what a merge would do, or why it cannot', () => {
 
 test('the chip sits in the composer folder row and switches the chat folder like Change does', () => {
   assert.match(bar, /import \{ WorktreeChip \} from '\.\/WorktreeChip\.jsx'/);
-  assert.match(bar, /<WorktreeChip cwd=\{cwd\} streaming=\{!!streaming\} onSwitch=\{\(d\) => \{ if \(!d\) return; setCwd\(d\);[^}]*setWorkspace\(id, d\)/);
+  assert.match(bar, /<WorktreeChip cwd=\{cwd\} streaming=\{!!streaming\} onSwitch=\{\(d\) => \{ if \(!d\) return; setCwd\(d, convId \|\| undefined\); const id = convId;[^}]*setWorkspace\(id, d\)/);
 });
 
 test('merging asks first, never pushes, and the merge row is off until a merge is possible', () => {

@@ -48,8 +48,8 @@ export function icon(name, cls = 'ic') {
   const p = ICON_PATHS[name] || ICON_PATHS.gear;
   return `<svg class="${cls}" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${p}</svg>`;
 }
-// Model logos (owner, 3 Dec 15:14: "all models logo also"): the same brand marks as the desktop's
-// model picker (src/assets/brands, MIT, copied to brands/), drawn inline so marks that use the text
+// Model logos (owner, 3 Dec 15:14: "all models logo also"): the same marks as the desktop's
+// model picker (src/assets/brands, copied to brands/), drawn inline so marks that use the text
 // colour show in light and dark. The computer names the brand (resolveModelBrand); a brand without
 // a mark gets the chip icon.
 const BRAND_FILES = new Set(['antigravity', 'claude', 'codex', 'cohere', 'copilot', 'cursor', 'deepseek', 'flux', 'gemini', 'glm', 'grok', 'huggingface', 'kimi', 'lmstudio', 'meta', 'microsoft', 'minimax', 'mistral', 'nvidia', 'ollama', 'openai', 'openrouter', 'perplexity', 'qwen']);
@@ -60,7 +60,7 @@ export function brandMark(brand) {
   const b = String(brand || '');
   if (!BRAND_FILES.has(b)) { span.innerHTML = icon(b === 'auto' ? 'skills' : 'models'); return span; }
   let p = brandCache.get(b);
-  if (!p) { p = fetch(`brands/${b}.svg`).then((r) => (r.ok ? r.text() : '')).catch(() => ''); brandCache.set(b, p); }
+  if (!p) { p = fetch(`brands/${b}.svg?v=3`).then((r) => (r.ok ? r.text() : '')).catch(() => ''); brandCache.set(b, p); }
   p.then((svg) => { span.innerHTML = /^\s*<svg[\s>]/.test(svg) && !/<script|\son\w+=/i.test(svg) ? svg : icon('models'); });
   return span;
 }
@@ -539,7 +539,7 @@ async function openChat(convId, { afterTurn = 0 } = {}) {
     // Hunt 43: a chat too big for one relay frame comes without its oldest messages (or with long ones cut).
     if (c.truncated) { const n = document.createElement('div'); n.className = 'muted cut-note'; n.textContent = 'Older messages are on your computer (this chat is too long to show in full here).'; box.appendChild(n); }
     for (const m of c.messages) {
-      for (const tl of m.tools || []) box.appendChild(toolRow(tl.name, tl.arg, '', tl.failed, tl.declined));
+      for (const tl of (m.tools || []).filter((x) => !OWN_LIST.test(x.name || ''))) box.appendChild(toolRow(tl.name, tl.arg, '', tl.failed, tl.declined));
       if (m.text) box.appendChild(renderMsg(m));
     }
     state.live = null;
@@ -628,6 +628,9 @@ function toolLabel(name, failed, declined) {
   const word = NOT_DONE[name] || (declined && (NOT_RUN[name] || `${esc(name)} declined`)) || NOT_ANSWERED[name] || `${esc(name)} failed`;
   return `<span class="x" aria-hidden="true">✗</span> <b>${word}</b>`;
 }
+// The agent's own list of what is still to do is a note to itself (owner, 24 Dec 2026: natural output, no steps).
+// The names are those of isListCall in src/utils/toolResultText.js; test/natural-output.test.js keeps the two in step.
+const OWN_LIST = /^(?:mcp__akron__)?(?:todowrite|todo_write|todoread|todo_read|todo|updatetodos|update_plan|updateplan|task_boundary|taskcreate|taskupdate|tasklist|taskget)$/i;
 function toolRow(name, arg, id, failed, declined) {
   const t = document.createElement('div');
   t.className = 'tool' + (failed ? ' failed' : '');
@@ -649,6 +652,7 @@ function failTool(id, declined) {
 // A model announces a call twice, first without its argument (hand test of item 82, 4 Dec 06:07:
 // a bare "Bash" row stood above "Bash date > …"): the second announcement fills the first row in.
 function liveTool(e) {
+  if (OWN_LIST.test(e.name || '')) return;
   const same = e.id ? [...document.querySelectorAll('#msgs .tool')].find((t) => t.dataset.call === e.id) : null;
   if (same) { if (e.arg) { same.dataset.arg = e.arg; same.innerHTML = `${toolLabel(e.name, same.classList.contains('failed'), same.dataset.declined === '1')} ${esc(e.arg)}`; } return; }
   const w = document.querySelector('.working');

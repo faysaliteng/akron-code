@@ -10,6 +10,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SRC="$ROOT/native/computer-helper/AkronComputerHelper.swift"
+PLIST="$ROOT/native/computer-helper/Info.plist" # its own name for macOS (see there); codesign takes the identifier from it
 OUT_DIR="$ROOT/build/computer-helper"
 OUT="$OUT_DIR/akron-computer-helper"
 
@@ -27,7 +28,8 @@ TMP="$(mktemp -d "${TMPDIR:-/tmp}/akron-helper.XXXXXX")"
 trap 'rm -rf "$TMP"' EXIT
 
 # ScreenCaptureKit is weak-linked: the binary still loads on macOS 11/12.0, where `watch_start` answers "unsupported".
-FLAGS=(-O -swift-version 5 -framework AppKit -framework ApplicationServices -framework Carbon -framework CoreMedia -framework CoreVideo -framework Vision -Xlinker -weak_framework -Xlinker ScreenCaptureKit)
+FLAGS=(-O -swift-version 5 -framework AppKit -framework ApplicationServices -framework Carbon -framework CoreMedia -framework CoreVideo -framework Vision -Xlinker -weak_framework -Xlinker ScreenCaptureKit
+  -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker "$PLIST")
 slices=()
 for arch in arm64 x86_64; do
   if swiftc "${FLAGS[@]}" -target "${arch}-apple-macos11" "$SRC" -o "$TMP/helper-$arch" 2>"$TMP/err-$arch.txt"; then

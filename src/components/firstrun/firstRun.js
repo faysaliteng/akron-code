@@ -26,7 +26,7 @@ export const SURFACES = [
 // the free models. `id` is the sign-in provider (electron/provider-oauth.js).
 export const AGENTS = [
   { id: 'auto', kind: 'auto', label: 'Auto', sub: 'Akron picks the agent and model for each request from the ones you are signed in to.' },
-  { id: 'claude', runtime: 'claude-code', label: 'Claude Code', vendor: 'Anthropic', model: 'claude-sonnet-5-5', cli: 'claude' },
+  { id: 'claude', runtime: 'claude-code', label: 'Claude Code', vendor: 'Anthropic', model: 'claude-sonnet-5-6', cli: 'claude' },
   { id: 'chatgpt', runtime: 'codex', label: 'Codex', vendor: 'OpenAI', cli: 'codex' },
   { id: 'antigravity', runtime: 'antigravity-cli', label: 'Gemini / Antigravity', vendor: 'Google', cli: 'agy' },
   { id: 'grok', runtime: 'grok', label: 'Grok', vendor: 'xAI', cli: 'grok' },
@@ -136,7 +136,7 @@ export function isDefaultChoice(provider, settings) {
   return !s.defaultModel || c.defaultModel === s.defaultModel;
 }
 
-/** The default in words: "Claude Code · claude-sonnet-5-5", "Auto", "Free models", or a model name. */
+/** The default in words: "Claude Code · claude-sonnet-5-6", "Auto", "Free models", or a model name. */
 export function defaultLabel({ defaultAgent = '', defaultModel = '' } = {}) {
   const a = AGENTS.find((x) => x.id === defaultAgent);
   const model = String(defaultModel || '').trim();

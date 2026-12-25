@@ -90,7 +90,8 @@ export function BrowserViewBody({ cwd, previewUrl, onClose, onAttachInspect, con
   const [fitWidth, setFitWidth] = useState(() => { try { return localStorage.getItem('autobot:browserFit') !== '0'; } catch (_) { return true; } });
   const fitWidthRef = useRef(fitWidth);
   fitWidthRef.current = fitWidth;
-  const [cookiesShared, setCookiesShared] = useState(true);
+  // Remembered like the two switches above: set back to shared at every start, a jar chosen to be separate lost its sign-ins from view and the next page got the app's cookies.
+  const [cookiesShared, setCookiesShared] = useState(() => { try { return localStorage.getItem('autobot:browserCookies') !== 'isolated'; } catch (_) { return true; } });
   const [dev, setDev] = useState(null);             // {hasScript, script, running, port, framework}
   const [devBusy, setDevBusy] = useState(false);
   const [menuNote, setMenuNote] = useState('');
@@ -602,10 +603,10 @@ export function BrowserViewBody({ cwd, previewUrl, onClose, onAttachInspect, con
       delete webviews.current[tid];
     }
     setTabs((ts) => ts.map((t) => ({ ...t, launch: t.url || t.launch, loading: true })));
-    setCookiesShared((v) => {
-      note('Cookies: ' + (!v ? 'Shared with app sign-ins' : 'Isolated browser jar'));
-      return !v;
-    });
+    const shared = !cookiesShared;
+    setCookiesShared(shared);
+    try { localStorage.setItem('autobot:browserCookies', shared ? 'shared' : 'isolated'); } catch (_) {}
+    note('Cookies: ' + (shared ? 'Shared with app sign-ins' : 'Isolated browser jar'));
   };
   const importCookies = async () => {
     const r = await window.autobot.browserImportCookies(partition);

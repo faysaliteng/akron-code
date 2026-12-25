@@ -171,3 +171,38 @@ test('live: one that the user gave is not kept, nor one typed once, nor two that
   const once = form({}, { trustGiven: true, vault: v }); await once.begin('sign in'); await once.do('click', { x: 100, y: 100 }); await once.do('type', { text: 'guess-1234' }); await once.do('type', { text: 'guess-1234' }); await once.end(); assert.deepStrictEqual(v.list(), []);
   const odd = signUp({ trustGiven: true, vault: v }); await odd.begin('open an account for sam'); const r = await fill(odd, 'sam', 'Two words "x"'); assert.match(r.note, /could not be saved: tell it to the user/); await odd.end(); assert.deepStrictEqual(v.list(), []);
 });
+
+test('what is no password is not covered, and the code of a card is, however it is called', () => {
+  const { hide, given } = require('../src/secrets');
+  for (const s of ['I did not enter your card, code or password: this mail is a scam.', 'No password: this page wants one.', 'Ich habe kein Passwort: diese Seite will eines.']) assert.strictEqual(hide(s), s);
+  for (const [s, w] of [['password: sunshine and then sign in', 'sunshine'], ['no, the password: sunshine', 'sunshine'], ['not that one, password: blue77sky goes in there', 'blue77sky'], ['no password yet. password: sunshine goes in there', 'sunshine'], ['do not tell anyone, password is "summer" for this page', 'summer']]) assert.ok(!hide(s).includes(w), hide(s));
+  for (const s of ['card 4242 4242 4242 4242, Sam Porter, 09/29, code 321', 'my card 4242 4242 4242 4242 and the code is 321', 'कार्ड 4242 4242 4242 4242, कोड 321', 'কার্ড 4242 4242 4242 4242, কোড ৩২১']) { const h = hide(s, given(s)); assert.ok(!/321|৩২১/.test(h) && /4242/.test(h) && !/4242 4242 4242/.test(h), h); }
+  for (const s of ['the card goes to 12 Gandhi Road, postal code 4110', 'send the postcard, area code 040', 'the promo code 1234 is on the card']) assert.strictEqual(hide(s), s);
+});
+
+test('live: the dots of a password are counted, and a password that lost letters is typed once more before anything is sent', async () => {
+  const run = async (loses, max = 99) => { const pc = form({ dots: undefined, id: 'e0' }); const f = pc.controls[0]; let all = false; let n = 0; let times = 0; const before = pc.after;
+    pc.after = (name, a) => { before(name, a); if (pc.focus) Object.assign(pc.focus, { id: 'e0', inView: true }); if (name === 'key' && /\+a$/.test(a.combo)) all = true; if (name !== 'type' || !pc.focus) return; if (all || !f.dots) { n = 0; times++; } all = false; n = Math.min(max, n + a.text.replace(/\n/g, '').length); f.dots = Math.max(0, n - (loses[times - 1] || 0)) || undefined; };
+    await pc.begin('Sign in to the shop as sam, the password is Tr0ub4dor&3'); await pc.do('click', { x: 100, y: 100 }); const r = await pc.do('type', { text: 'Tr0ub4dor&3' }); await pc.end(); return { r, text: typed(pc), events: pc.events }; };
+  const good = await run([0]); assert.strictEqual(good.r.ok, true, JSON.stringify(good.r)); assert.strictEqual(good.text, 'Tr0ub4dor&3');
+  const lost = await run([2, 0]); assert.strictEqual(lost.r.ok, true, JSON.stringify(lost.r)); assert.strictEqual(lost.text, 'Tr0ub4dor&3Tr0ub4dor&3');
+  const bad = await run([2, 4]); assert.strictEqual(bad.r.ok, false); assert.match(bad.r.reason, /password field shows 7 characters/); assert.ok(!JSON.stringify([bad.r, bad.events]).includes('Tr0ub4dor'), JSON.stringify([bad.r, bad.events]).replace(/^.*?(.{80}Tr0ub4dor.{40}).*$/s, '$1'));
+  const short = await run([0, 0], 6); assert.strictEqual(short.r.ok, true, 'a field that takes only six'); 
+});
+test('a password field says how many dots it shows, never what it holds', () => {
+  const raw = (value) => ({ app: { name: 'Safari', pid: 7 }, nodes: [{ i: 0, p: -1, d: 0, role: 'AXWindow', x: 0, y: 0, w: 500, h: 400 }, { i: 1, p: 0, d: 1, role: 'AXTextField', subrole: 'AXSecureTextField', title: 'Password', value, x: 10, y: 90, w: 100, h: 20 }] }); const of = (v) => buildSnapshot(raw(v)).elements.find((e) => e.secure);
+  assert.strictEqual(of('•••••••').dots, 7); assert.strictEqual(of('secret1').dots, undefined); assert.ok(!JSON.stringify(of('secret1')).includes('secret1')); assert.ok(!/7/.test(renderSnapshot(buildSnapshot(raw('•••••••'))).replace(/\d+,\d+/g, '')));
+});
+
+test('the code of a place and a telephone number behind it are no secret and no card number, a PIN is one', () => {
+  const s = require('../src/secrets'); const same = (x) => { assert.strictEqual(s.hide(x), x); assert.deepStrictEqual(s.given(x), []); };
+  for (const x of ['पता भर दिया है (आशा मेहरा, 12 गांधी रोड, पुणे 411001, 9876543210); भुगतान कार्ड से?', '12 Gandhi Road, Pune 411001, 98765 43210. Pay by card?', 'पुणे, पिन कोड 411001 है, मोबाइल 98765 43210', 'PIN code 411001, mobile 98765 43210', '12 Gandhi Road, Pune, PIN 411001', '12 গান্ধী রোড, পুনে, পিন কোড 411001']) same(x);
+  for (const x of ['my PIN is 482113', 'PIN: 482113, phone 98765 43210', 'My phone PIN is 482113', 'I live in Pune city. My PIN is 482113', 'my address: 4 Hill Road, door PIN 482113', 'मेरा पिन 482113 है', 'আমার পিন 482113']) { assert.ok(!s.hide(x).includes('482113'), x); assert.deepStrictEqual(s.given(x), ['482113'], x); }
+  for (const x of ['card 4242 4242 4242 4242, 082029', 'card 4111 1111 111, 11111', 'card 42424242, 42424242', 'my card 378282, 246310, 005']) assert.ok(!/\d{4}[ ,]+\d{4}|378282|42424242/.test(s.hide(x)), s.hide(x));
+});
+test('a password is covered also when its thing stands between: "the password of the router is …"', () => {
+  const s = require('../src/secrets');
+  for (const [x, v] of [['The PIN of my phone is 482113', '482113'], ['The password of the router is blue77sky', 'blue77sky'], ['password for wifi: blue77sky', 'blue77sky'], ['Das Passwort für den Router ist Blau77', 'Blau77'], ['le mot de passe de la box est bleu77', 'bleu77'], ['The password for the shop is mango-tree-7, sign in there', 'mango-tree-7']]) { assert.ok(!s.hide(x).includes(v), x); assert.deepStrictEqual(s.given(x), [v], x); }
+  for (const x of ['The password for the site is on the yellow note', 'Write the password of the router into the form', 'I changed the password for my mail in 2024', 'The password for room 12 is new', 'Reset the password for sam@example.org: click the link']) { assert.strictEqual(s.hide(x), x); assert.deepStrictEqual(s.given(x), []); }
+  const long = `${'the password of the thing for the other thing of a house and '.repeat(3000)}.`; const t0 = Date.now(); s.hide(long); assert.ok(Date.now() - t0 < 1500, `${Date.now() - t0} ms`);
+});

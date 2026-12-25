@@ -95,7 +95,7 @@ test('the chat gives the user\'s own words, and never a sub-agent\'s prompt', ()
   assert.match(loop, /userWords: depth === 0 \? ownWords : ''/);
   assert.match(loop, /const ownWords = require\('\.\/user-words'\)\.userWordsOnly\(/, 'without the note that carries the last turn\'s tool results');
   const live = fs.readFileSync(path.join(__dirname, '../swoopdive/src/live-loop.js'), 'utf8');
-  assert.match(live, /needs\(verdict, cmd, r\.words\)/);
+  assert.match(live, /needs\(verdict, cmd, r\.words\b/);
 });
 
 test('a request that needs the screen is known as one, in every language of the app; coding talk is not', () => {
@@ -128,15 +128,15 @@ test('the live model is the user\'s choice: the key they chose, its own model id
 });
 
 test('the user\'s hand on the mouse is no stop: the time they have it is not the job\'s, and the agent is told to go on', async () => {
-  const chat = require('../electron/swoopdive-chat'); const was = process.env.AKRON_SWOOPDIVE_STEPS; process.env.AKRON_SWOOPDIVE_STEPS = '1'; chat._minute(100); // a "minute" of a tenth of a second
+  const chat = require('../electron/swoopdive-chat'); const was = process.env.AKRON_SWOOPDIVE_STEPS; process.env.AKRON_SWOOPDIVE_STEPS = '1'; chat._minute(300); // a "minute" of 0.3 seconds: long enough for a busy computer to keep up
   let hand = 0; const rest = (ms) => new Promise((r) => setTimeout(r, ms));
   tool.setService({ ready: () => true, busy: () => false, stepsUnavailable: () => '', announce() {}, endSteps: async () => {}, handTime: () => hand });
   const provider = { id: 'p', model: 'claude-sonnet-5-6', transport: 'anthropic', apiKey: 'x', enabled: true }; const job = (work, more = {}) => chat.runJob({ task: 'x', provider, runAgent: work, ...more });
-  const until = (ms) => async ({ signal, messages }) => { for (let i = 0; i < ms / 10 && !signal.aborted; i++) await rest(10); return signal.aborted ? messages : [...messages, { role: 'assistant', content: 'It is saved.' }]; };
+  const until = (ms) => async ({ signal, messages }) => { const end = Date.now() + ms; while (Date.now() < end && !signal.aborted) await rest(10); return signal.aborted ? messages : [...messages, { role: 'assistant', content: 'It is saved.' }]; };
   try {
-    hand = 0; const held = job(until(400), { maxMinutes: 2 }); await rest(60); hand = 600; const a = await held; assert.equal(a.ok, true, a.text);
-    hand = 0; const b = await job(until(700), { maxMinutes: 2 }); assert.deepEqual([b.ok, /longer than its time/.test(b.text)], [false, true], 'without their hand the time the agent gave holds');
-    hand = 0; const long = job(until(5000)); await rest(50); hand = 60000; const c = await long; assert.equal(c.ok, false); assert.match(c.text, /not finished; the user had the mouse or keyboard for 60 s/); assert.match(c.text, /Nobody stopped it.*call swoopdive again now with what is still left/); assert.doesNotMatch(c.text, /do not start it again/);
+    hand = 0; const held = job(until(1000), { maxMinutes: 2 }); await rest(60); hand = 1500; const a = await held; assert.equal(a.ok, true, a.text);
+    hand = 0; const b = await job(until(4000), { maxMinutes: 2 }); assert.deepEqual([b.ok, /longer than its time/.test(b.text)], [false, true], 'without their hand the time the agent gave holds');
+    hand = 0; const long = job(until(30000)); await rest(50); hand = 60000; const c = await long; assert.equal(c.ok, false); assert.match(c.text, /not finished; the user had the mouse or keyboard for 60 s/); assert.match(c.text, /Nobody stopped it.*call swoopdive again now with what is still left/); assert.doesNotMatch(c.text, /do not start it again/);
     const d = job(until(5000)); await rest(50); assert.equal(chat.stopJobs(), true); assert.match((await d).text, /The user stopped SwoopDive: do not start it again unless they ask/, 'the Stop button stays a stop');
     assert.match(chat.systemPrompt(), /reaching for the mouse or keyboard is no stop[\s\S]*never end the job, give up or ask whether to go on/);
   } finally { chat._minute(60000); tool.setService(null); if (was === undefined) delete process.env.AKRON_SWOOPDIVE_STEPS; else process.env.AKRON_SWOOPDIVE_STEPS = was; }

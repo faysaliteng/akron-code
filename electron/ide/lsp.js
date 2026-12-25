@@ -501,11 +501,12 @@ function installInfo(server) {
   };
 }
 
-/** Per-language availability (cheap: binary lookup only, never installs). */
+/** Per-language availability (cheap: one listing per search folder for all languages, never installs). */
 function lspStatus(cwd) {
   const out = {};
+  const opts = { ...resolveOpts, lookup: registry.createLookup(cwd, resolveOpts) };
   for (const langId of registry.listLanguages()) {
-    const r = registry.resolveServer(langId, cwd, resolveOpts);
+    const r = registry.resolveServer(langId, cwd, opts);
     const server = r.server || (r.candidates && r.candidates[0]);
     let running = false;
     if (server) {
@@ -524,8 +525,9 @@ function lspStatus(cwd) {
 
 /** Every registry server with install state, for the 1-click install UI. */
 function lspServers(cwd) {
+  const opts = { ...resolveOpts, lookup: registry.createLookup(cwd, resolveOpts) };
   return registry.listServers().map((s) => {
-    const binPath = registry.findBinary(s.bin, cwd, resolveOpts);
+    const binPath = registry.findBinary(s.bin, cwd, opts);
     let running = false;
     for (const c of activeClients.values()) if (c.serverId === s.id && c.initialized) running = true;
     return { ...installInfo(s), languages: s.languages, installed: !!binPath, path: binPath || '', running };

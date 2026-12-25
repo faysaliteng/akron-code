@@ -545,7 +545,7 @@ function wrapWithProfile(cmd, {
   if (prof === 'full-access') {
     return {
       file: platform === 'win32' ? 'powershell.exe' : defaultPosixShell(),
-      args: platform === 'win32' ? ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', String(cmd)] : ['-c', String(cmd)],
+      args: platform === 'win32' ? ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', require('./win-sandbox').psUtf8(cmd)] : ['-c', String(cmd)],
       sandboxed: false,
       backend: 'none',
       profile: prof,
@@ -587,7 +587,8 @@ function wrapWithProfile(cmd, {
     if (low) return low;
     // Hunt 53: a single-quoted PowerShell literal (with ' doubled): in a double-quoted string `$proj` or
     // `$(...)` in the folder name would be expanded, or run, by PowerShell.
-    const wrapped = `$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; Set-Location -LiteralPath '${absCwd.replace(/'/g, "''")}'; ${String(cmd)}`;
+    // Only the change of folder is strict: under a general 'Stop', a program's first stderr line ended `command 2>&1`.
+    const wrapped = `$ProgressPreference='SilentlyContinue'; Set-Location -LiteralPath '${absCwd.replace(/'/g, "''")}' -ErrorAction Stop; ${require('./win-sandbox').psUtf8(cmd)}`;
     return unsandboxedFallback(prof, 'powershell-policy', 'powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', wrapped]);
   }
 

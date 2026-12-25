@@ -37,7 +37,7 @@ const BY_NAME = {
   'license.txt': B('§', '#d0a215'),
   'readme.md': B('i', '#2fa86b'),
   'agents.md': B('A', '#2fa86b'),
-  'claude.md': B('A', '#d97757'),
+  'claude.md': B('C', '#b4553a'),
   'akron.md': B('A', '#2fa86b'),
   'changelog.md': B('≡', '#5b8def'),
   'cargo.toml': B('RS', '#c8794a'),
@@ -80,7 +80,7 @@ const BY_EXT = {
 const FOLDERS = {
   src: '#4f9cf9', lib: '#4f9cf9', app: '#4f9cf9', source: '#4f9cf9',
   test: '#2fa86b', tests: '#2fa86b', __tests__: '#2fa86b', spec: '#2fa86b', e2e: '#2fa86b',
-  '.github': '#9aa0a6', '.git': '#f05033', '.vscode': '#3b82f6', '.autobot': '#2fa86b', '.claude': '#d97757',
+  '.github': '#9aa0a6', '.git': '#f05033', '.vscode': '#3b82f6', '.autobot': '#2fa86b', '.claude': '#b4553a',
   public: '#e5a443', static: '#e5a443', assets: '#e5a443', images: '#a074c4', img: '#a074c4', media: '#a074c4',
   docs: '#5b8def', doc: '#5b8def', scripts: '#3fa037', bin: '#3fa037',
   node_modules: '#7a7f87', dist: '#b06a3b', build: '#b06a3b', out: '#b06a3b', release: '#b06a3b',

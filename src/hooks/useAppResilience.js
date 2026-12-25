@@ -38,6 +38,7 @@ export function useReattachRuns({ startSessionRun, runsByConvRef }) {
       const snaps = saved && typeof saved === 'object' ? saved : {};
       for (const r of Array.isArray(list) ? list : []) {
         if (!r || !r.runId || !r.convId) continue;
+        if (r.mine === false) continue; // started in another window: that window shows it
         const cur = runsByConvRef.current && runsByConvRef.current[r.convId];
         if (cur && cur.runId === r.runId) continue;
         startSessionRun(r.convId, r.runId, seedLiveFromSnapshot(snaps[r.convId], r.runId));

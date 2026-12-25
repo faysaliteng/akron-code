@@ -883,9 +883,14 @@ A button beside Swarm at the message box, per chat. On, the chat works through S
 - **Who drives:** the chat's own model, through the package's step tools (section 15: `swoopdive_start`, `_step`, `_steps`,
   `_finish`, `_stop`), as `mcp__computer__swoopdive_*`. No live-model key is needed. `/swoopdive <task>` turns the button on and
   sends the task; `/swoopdive --live <task>` and the panel in Settings start the live agent.
+- **On a plan other than Claude's:** Codex, Grok, OpenCode, GitHub Copilot, Cursor and Kimi Code write the steps themselves
+  (`swoopdive/src/cli-lines.js`): Codex over its app server, the others over the Agent Client Protocol. Each starts in an empty
+  folder with its own tools off or refused, and a tool call of its own ends the turn. Codex, Grok and OpenCode were run for
+  real; the other three were not installed on the test computer. A Google Antigravity plan is refused
+  (`onGooglePlan` in `swoopdive-host.js`): Google does not allow another program to use it as a plain model.
 - **The agent starts it by itself** (button off): `mcp__computer__swoopdive { task, app }` runs a turn of its own (`runJob` in
   `swoopdive-chat.js`) with the step tools alone, on the chat's model, or on the best signed-in one where that cannot drive
-  (Codex, a text-only model). The live model is used only when no such model is signed in. It ends after 9 minutes at most,
+  (ZCode, a Google Antigravity plan). The live model is used only when no such model is signed in. It ends after 9 minutes at most,
   since a command-line agent waits 10 for one tool; the bridge begins its answer at once so that the caller keeps waiting.
   The button shows "Working"; a click on it stops the job.
 - **The only computer use.** `mcp__computer__screenshot`, `_click` and the other single tools were removed in 1.8.60. A call to
@@ -973,3 +978,26 @@ still while the model thought. The engine now has drivers of its own (`swoopdive
 - **What is above the button:** the organisation's policy (`wayFor`, `stepsUnavailable`), deny and ask rules also with wildcards, custom rules, and hooks. An ask rule is asked once for a message.
   The temporary mail for sign-ups is a connection of its own in Network & Privacy (`tempMail`), off in Local-only mode.
 - Tests: `test/swoopdive-drive.test.js` runs the whole way, from the chat to the real tools, on a made-up screen with a made-up model.
+
+## 20. Memory, Ask first, and a job you can talk to (1.8.65, 25 Dec 2026)
+
+`electron/swoopdive-abilities.js` holds what a chat has to know around a job on the screen. The rules themselves are the engine's (`swoopdive/src/sending.js`, `memory.js`, `secrets.js`).
+
+- **Auto or Ask first** (`deepdiveSends`: `auto`, the default, or `ask`). With `ask` the hands stop before a button or key that sends, submits, posts, orders or pays (`asksFirst` of the engine), whatever
+  the model wants. The job ends with a question in plain words, and the window shows a button with the yes in the language of that question. A yes counts only in the user's next message and only in the
+  user's own words: never from the task that an agent wrote, never from the screen. What the word lists do not know, the model says with a `yes send` line, and Akron checks that these words stand in the
+  message. One yes is for one purchase. A message of more than 12 words is a new job and no answer, so "write to Bob too and send it" does not let the waiting mail go.
+- **Memory.** One file beside the marks (`memory.json`), sealed with the system's keychain where Electron offers it. A file that cannot be opened is left as it is until the user clears it. Facts from the
+  user are taken only from words they really wrote. `useMemory` off: nothing is told and nothing is kept.
+- **A word to the running job.** Plain Enter goes to the job (`steer`), not to the queue, when the button is on or the agent is working with SwoopDive. `chat.follow` keeps the chat's pause controller, so the
+  agent's own jobs hear it too. A `tell` line of the model becomes a sentence of the answer.
+- **Pause** (`rest`) holds the hands however long; Go on or any word to the job ends it.
+- **Quiet.** After a call the chat is `quiet`: no reading aloud, no "finished" notice on this computer or the phone, and voice mode sends on only what names SwoopDive or Akron. The next message ends it.
+- **Secrets** the user gave are covered in rows, answers and reports (`hide`), and stay known in the running app for 15 minutes so that later answers are covered too.
+- **Addresses and cards.** `electron/swoopdive-given.js` keeps per chat which addresses and card numbers the user wrote or a tool showed. A task of the agent with an address from nowhere, or with a changed card number, is refused with
+  the reason (`check`). What was given goes along with a job (`lines`), so an address the user wanted is not refused by the engine's own rule (`swoopdive/src/addresses.js`).
+- **The narrow window.** `useWindowShape` tells how much room there is, `styles/narrow-window.css` puts away what is not the talk, and `ComputerBar.jsx` draws the title with Pause and Stop. Nothing is unmounted: files, scroll place and
+  terminals stay. `test/narrow-window-layout.test.js` opens the built page unseen in Electron at 360 to 900 pixels, in both views, light and dark, in all eight languages, and measures what is cut off or lies over something else.
+- **Limits.** An agent's own job takes at most nine minutes per call, because its program waits ten for a tool; it starts the next part itself. In the ordinary loop (a picture in the message, a hook before each
+  step) the model's own text is not covered. The phone app shows no yes button; a written yes works there.
+- Tests: `test/fix65-swoopdive-abilities.test.js`, from the chat's message to the button on a made-up screen.

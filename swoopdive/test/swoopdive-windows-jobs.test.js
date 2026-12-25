@@ -209,3 +209,87 @@ test('another app that comes to the front by itself does not take the job along'
   await pc.begin('write'); await pc.do('click', { x: 100, y: 100, target: 'Go' }); pc.front = NEWS; const r = await pc.do('do', { steps: [{ action: 'key', combo: 'cmd+b' }] });
   assert.ok(r.ok, JSON.stringify(r)); assert.ok(pc.calls.some((c) => c[0] === 'activate' && c[1] === 'com.fake'), JSON.stringify(pc.calls)); await pc.end();
 });
+
+/** A loop on Windows with one app in front; `focus` is what has the keyboard there. */
+function windowsLoop({ app, openTerminal, focus = () => null, onCall = () => {} }) {
+  let t = 1000; let id = 0; const calls = []; const now = () => t; const front = { ...app, pid: 7 };
+  const say = (name) => async (o) => { calls.push([name, o.text || o.combo || `${o.x},${o.y}`]); id++; onCall(name, o.text || o.combo); return { ok: true }; };
+  const native = { hit: async () => ({ ok: true, hit: false }), clickAt: say('click'), type: say('type'), key: say('key'), scroll: say('scroll'), move: async () => ({ ok: true }), node: async () => ({ ok: true }) };
+  const watcher = { start: async () => { id++; return { ok: true, width: 400, height: 200 }; }, stop: async () => ({ ok: true }), status: async () => ({ ok: true, watching: true, frameId: id, capturedAt: t }), lastError: () => '', settle: async () => ({ settled: true }), frame: async () => ({ ok: true, jpeg: 'QUJD', width: 400, height: 200, scale: 1, pointsWidth: 400, pointsHeight: 200 }) };
+  const engine = { see: async () => ({ text: 'x', snapshot: { app: front, windowFrame: WIN, windows: [{ frame: WIN }], secureFrames: [], elements: [], focus: focus(t) } }), last: () => null };
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ddwj-')); const s = { results: [], frames: [] };
+  const loop = createLiveLoop({ platform: 'win32', native, watcher, gate, engine, ...(openTerminal ? { openTerminal } : {}), openApp: async () => {}, grants: createGrants({ file: path.join(dir, 'g.json') }), confirm: async () => true, now, fps: 1, sleep: async (ms) => { if (ms !== 1000) t += ms; await tick(); } });
+  const open = async ({ onEvent }) => { s.call = (name, args) => onEvent({ kind: 'toolCall', id: `c${Math.random()}`, name, args: { frame_id: s.frames[s.frames.length - 1], ...args } }); return { backend: 'fake', sendFrame: (_j, m) => s.frames.push(m.frameId), sendText: () => {}, sendToolResult: (r) => s.results.push(r.result), sendToolResults: (l) => { for (const r of l) s.results.push(r.result); }, respond: () => {}, close: () => {}, setHandler: () => {}, inFlight: () => false, isOpen: () => true }; };
+  return { s, calls, last: () => s.results[s.results.length - 1], begin(task) { this.run = loop.run({ task, app: '', openSession: open }); return settle(); }, async end() { loop.stop(); await this.run; fs.rmSync(dir, { recursive: true, force: true }); } };
+}
+
+test('Windows: win+r reaches Windows although somebody’s terminal is in front; letters still do not reach that terminal', async () => {
+  const h = windowsLoop({ app: { name: 'Windows Terminal', bundleId: 'WindowsTerminal.exe' }, openTerminal: async () => {} });
+  await h.begin('open the run box');
+  h.s.call('key', { combo: 'win+r' }); await settle(); assert.deepStrictEqual(h.calls.filter((c) => c[0] === 'key').map((c) => c[1]), ['win+r'], JSON.stringify(h.last()));
+  h.s.call('key', { combo: 'ctrl+c' }); await settle(); h.s.call('type', { text: 'dir\n' }); await settle();
+  assert.deepStrictEqual(h.calls.filter((c) => c[0] === 'type' || c[1] === 'ctrl+c'), [], 'the window is the user’s'); assert.match(h.last().reason, /only in|open Terminal first/);
+  await h.end();
+});
+
+test('Windows: an address is not typed blind behind a window that Edge laid over the page', async () => {
+  const edge = { name: 'Microsoft Edge', bundleId: 'msedge.exe' }; const over = { kind: 'button', role: 'AXButton', label: 'Use recommended settings' }; const bar = { kind: 'text field', role: 'AXTextField', label: 'Address and search bar' };
+  const h = windowsLoop({ app: edge, focus: () => over }); await h.begin('open the shop');
+  h.s.call('key', { combo: 'ctrl+l' }); await settle(); h.s.call('type', { text: 'example.com\n' }); await settle(120);
+  assert.strictEqual(h.last().ok, false); assert.match(h.last().reason, /address field did not take the keyboard: "Use recommended settings"/); assert.deepStrictEqual(h.calls.filter((c) => c[0] === 'type' || /enter|return/i.test(c[1])), []); await h.end();
+  // The field is only a moment late: it is waited for.
+  let sent = 0; let reads = 0; const l = windowsLoop({ app: edge, focus: () => (sent && ++reads > 2 ? bar : over) }); await l.begin('open the shop');
+  l.s.call('key', { combo: 'ctrl+l' }); await settle(); sent = 1; l.s.call('type', { text: 'example.com\n' }); await settle(200);
+  assert.ok(l.calls.some((c) => c[0] === 'type' && /example\.com/.test(c[1])), JSON.stringify([l.calls, l.last()])); await l.end();
+  // It comes up while the address is typed: the address is typed once more, into the field, and only then sent.
+  let typed = 0; const m = windowsLoop({ app: edge, focus: () => (typed === 1 ? over : bar), onCall: (n, v) => { if (n === 'type') typed++; else if (v === 'ctrl+l' && typed) typed = 2; } }); await m.begin('open the shop');
+  m.s.call('key', { combo: 'ctrl+l' }); await settle(); m.s.call('type', { text: 'example.com\n' }); await settle(300);
+  assert.deepStrictEqual(m.calls.map((c) => c[1]), ['ctrl+l', 'example.com', 'ctrl+l', 'ctrl+l', 'example.com', 'forwarddelete', 'return'], JSON.stringify([m.calls, m.last()])); assert.strictEqual(m.last().ok, true); await m.end();
+});
+
+// 24 Dec: at its first start Calculator was in front for seconds before it took keys. "open Calculator, wait 2 s, type 12*34, press return" wrote into nothing, and the job was told as done.
+const HOST = { name: 'Counter', bundleId: 'ApplicationFrameHost.exe', pid: 50 }; const INSIDE = { name: 'Counter', bundleId: 'counterapp.exe', pid: 60 };
+/** An app whose frame is in front, and which takes keys `after` ms from now. */
+function starting({ after, platform = 'win32', soon = false, onAsk = () => {}, deps = {} }) {
+  const pc = computer({ front: HOST, controls: [button('Clear', 300, 100)], deps: { platform, ...deps }, native: {
+    keys: async () => { pc.asked = (pc.asked || 0) + 1; onAsk(pc); const ready = pc.now() - pc.from >= after; if (ready && pc.front === HOST && !soon) pc.front = INSIDE; pc.took = pc.took || (ready ? pc.now() : 0); return { ok: true, ready, soon: !ready && soon, window: pc.other || 1, app: pc.front }; },
+    type: async (o) => { pc.calls.push(['type', o, pc.now()]); pc.frame++; return { ok: true }; } } });
+  pc.from = pc.now(); return pc;
+}
+const TYPES = { steps: [{ action: 'type', text: '12*34' }, { action: 'key', combo: 'return' }] };
+
+test('typing waits until the app that was opened really takes keys', async () => {
+  const pc = starting({ after: 3800 }); await pc.begin('multiply'); pc.from = pc.now(); const r = await pc.do('do', TYPES);
+  assert.ok(r.ok, JSON.stringify(r)); const type = pc.calls.find((c) => c[0] === 'type'); assert.ok(type && type[2] - pc.from >= 3800, 'not one letter before'); assert.ok(pc.calls.some((c) => c[0] === 'key'));
+  assert.ok(!pc.calls.some((c) => c[0] === 'activate'), 'the window now belongs to the app inside: it is the same one, nothing has to be brought back'); await pc.end();
+  const ready = starting({ after: 0 }); await ready.begin('multiply'); const t = ready.now(); assert.ok((await ready.do('do', TYPES)).ok); assert.ok(ready.calls.find((c) => c[0] === 'type')[2] - t < 1000, 'an app that takes keys is not waited for'); await ready.end();
+});
+
+test('an app that never takes keys: the step fails in plain words, nothing is typed and nothing is told as done', async () => {
+  const pc = starting({ after: 1e9 }); await pc.begin('multiply'); const t = pc.now(); const r = await pc.do('do', TYPES);
+  assert.strictEqual(r.ok, false, JSON.stringify(r)); assert.match(r.reason, /Counter is open but does not take any keys yet, so nothing was typed/); assert.ok(pc.now() - t >= 15000 && pc.now() - t < 20000, `${pc.now() - t} ms`);
+  assert.deepStrictEqual(pc.calls.filter((c) => c[0] === 'type' || c[0] === 'key'), []); await pc.end();
+  const single = starting({ after: 1e9 }); await single.begin('multiply'); const k = await single.do('key', { combo: 'return' }); assert.strictEqual(k.ok, false); assert.match(k.reason, /does not take any keys yet/); await single.end();
+});
+
+test('while it waits for an app to take keys, Stop ends it, another app in front gets nothing, and the shortcuts of Windows go through', async () => {
+  const stop = starting({ after: 1e9, onAsk: (pc) => { if (pc.asked === 5) pc.loop.stop(); } }); await stop.begin('multiply'); const t = stop.now(); await stop.do('do', TYPES); assert.ok(stop.now() - t < 5000); assert.ok(!stop.calls.some((c) => c[0] === 'type')); await stop.end();
+  const CHAT = { name: 'Chat', bundleId: 'chat.exe', pid: 90 }; const other = starting({ after: 1e9, onAsk: (pc) => { if (pc.asked === 5) { pc.front = CHAT; pc.other = 2; } } }); await other.begin('multiply'); await other.do('do', TYPES);
+  assert.ok(!other.calls.some((c) => c[0] === 'type') || other.calls.some((c) => c[0] === 'activate'), `the letters are for Counter: ${JSON.stringify(other.calls)}`); await other.end();
+  const win = starting({ after: 1e9 }); await win.begin('open the run box'); await win.do('key', { combo: 'win+r' }); assert.ok(win.calls.some((c) => c[0] === 'key' && c[1].combo === 'win+r')); assert.ok(!win.asked); await win.end();
+  // Only a part of the window is still to come (Notepad of Windows 11): a short wait, and then on.
+  const pad = starting({ after: 1e9, soon: true }); await pad.begin('write'); const t2 = pad.now(); assert.ok((await pad.do('type', { text: 'milk' })).ok); assert.ok(pad.calls.find((c) => c[0] === 'type')[2] - t2 < 3000); await pad.end();
+});
+
+test('the Windows helper: no key into a window where nobody takes it, and a point in a page of Chrome’s family is looked up inside its empty frame', () => {
+  const cs = fs.readFileSync(path.join(__dirname, '..', 'native', 'computer-helper-win', 'AkronWinHelper.cs'), 'utf8'); const part = (from, to) => { const i = cs.indexOf(from); assert.ok(i > 0, from); return cs.slice(i, cs.indexOf(to, i)); };
+  assert.match(part('static int Asleep(', 'static void Rested'), /"ApplicationFrameWindow" && \(h == IntPtr\.Zero \|\| PidOf\(h\) == pid\)/); assert.match(part('static void Awake()', 'static bool allMarked'), /throw new HelperError\("not_ready"/); assert.doesNotMatch(part('static int Asleep(', 'static bool allMarked'), /Calculator/i, 'a rule for every app');
+  assert.match(part('static Dictionary<string, object> TypeText(', 'static readonly'), /Awake\(\)/); assert.match(part('static Dictionary<string, object> Key(', 'static Dictionary<string, object> Activity('), /Awake\(\)/);
+  assert.match(part('static AutomationElement At(', 'static bool Chromium('), /name\.Length == 0 && Chromium\(x, y\)/); assert.match(cs, /case "keys": return Keys\(\);/);
+});
+
+test('the Windows helper: a key that Windows did not let go, because an administrator’s window came to the front, is let go later', () => {
+  const cs = fs.readFileSync(path.join(__dirname, '..', 'native', 'computer-helper-win', 'AkronWinHelper.cs'), 'utf8'); const part = (from, to) => { const i = cs.indexOf(from); assert.ok(i > 0, from); return cs.slice(i, cs.indexOf(to, i)); };
+  const key = part('static Dictionary<string, object> Key(', 'static Dictionary<string, object> Activity('); assert.match(key, /finally \{ LetGo\(key\); mods\.Reverse\(\); foreach \(int m in mods\) LetGo\(m\); Mark\(\); \}/); assert.ok(key.indexOf('try {') < key.indexOf('foreach (int m in mods) Press('), 'the first key comes up also when the second one was refused');
+  assert.match(part('static void LetGo(', 'static bool Repay('), /if \(sure && !Shut\(\)\) return;[\s\S]*owed\.Add\(vk\)/); assert.match(part('static void Reachable(', 'static readonly HashSet<int> owed'), /Repay\(\);/); assert.match(part('static void Hold(int[]', 'static extern IntPtr GetStdHandle'), /if \(up\) for \([^)]*\) LetGo\(/);
+});

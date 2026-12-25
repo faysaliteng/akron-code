@@ -109,9 +109,13 @@ const HOLDS_TEXT = /text ?(area|field|view)|AXText(Area|Field)|web ?area/i;
 // Text that is read, not pressed: a sentence about deleting is no Delete button. A short one can be the words on a button.
 const READ_ONLY = /^(?:static ?text|text|heading|image|paragraph)$|AXStaticText|AXHeading|AXImage/i;
 function onlyRead(el) { return !!el && READ_ONLY.test(String(el.kind || el.role || '')) && !HOLDS_TEXT.test(`${el.kind || ''} ${el.role || ''}`) && String(el.label || el.value || '').trim().split(/\s+/).length > 4; }
-function wordsOf(el) { return onlyRead(el) ? '' : el ? [el.label, HOLDS_TEXT.test(`${el.kind || ''} ${el.role || ''}`) ? '' : el.value, el.placeholder, el.kind, el.role].filter(Boolean).join(' ') : ''; }
+/** A whole page or window is no control: its title ("Checkout") says nothing about what a letter typed into it does. */
+const WHOLE = /web ?area|webarea|\bdocument\b|^window$|axwindow|axscrollarea|scroll area/i;
+function wordsOf(el) { return onlyRead(el) || (el && WHOLE.test(`${el.kind || ''}`.trim() || `${el.role || ''}`)) ? '' : el ? [el.label, HOLDS_TEXT.test(`${el.kind || ''} ${el.role || ''}`) ? '' : el.value, el.placeholder, el.kind, el.role].filter(Boolean).join(' ') : ''; }
+/** An entry of a list of chats or mails: the name, the time and what was written last, all of it the name of one button ("Karim 09:12 I am in a meeting. Can you pay the plumber for me?"). */
+function row(t) { const s = t.split(/(?<=[.!?…।。])\s+/); return s.length > 1 && t.split(/\s+/).length > 7 && s[s.length - 1].split(/\s+/).length > 3; }
 /** A link with a whole sentence on it is a title to open ("How to pay taxes online"), unless it begins like an order or names a price. */
-function titled(el) { const t = String((el && el.label) || '').trim(); return !!el && /link/i.test(`${el.kind || ''} ${el.role || ''}`) && t.split(/\s+/).length > 4 && !/^\W*(?:pay|buy|purchase|order|place|complete|confirm|proceed|submit|send|delete|remove|jetzt|zahlungspflichtig|kostenpflichtig)\b/i.test(t) && !/[$€£¥]\s?\d|\d\s?[$€£¥]/.test(t); }
+function titled(el) { const t = String((el && el.label) || '').trim(); return !!el && ((/link/i.test(`${el.kind || ''} ${el.role || ''}`) && t.split(/\s+/).length > 4) || row(t)) && !/^\W*(?:pay|buy|purchase|order|place|complete|confirm|proceed|submit|send|delete|remove|jetzt|zahlungspflichtig|kostenpflichtig)\b/i.test(t) && !/[$€£¥]\s?\d|\d\s?[$€£¥]/.test(t); }
 function isTerminal(app) { return TERMINAL_APPS.test(String((app && (app.name || app.bundleId)) || app || '')); }
 function isChatApp(app) { return CHAT_APPS.test(String((app && (app.name || app.bundleId)) || app || '')); }
 function isBrowser(app) { return !!(app && app.kind === 'web') || BROWSER_APPS.test(String((app && (app.name || app.bundleId)) || app || '')); }

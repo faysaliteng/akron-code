@@ -179,7 +179,7 @@ function runCommandHook(hook, payload, cwd, source, scope) {
     const done = (r) => { if (!settled) { settled = true; resolve(r); } };
     const shFile = process.platform === 'win32' ? 'powershell.exe' : require('./paths').defaultPosixShell();
     const shArgs = process.platform === 'win32'
-      ? ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', windowsHookScript(hook.command)]
+      ? ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', require('./win-sandbox').psUtf8(windowsHookScript(hook.command))]
       : ['-l', '-c', hook.command];
     // Hunt 46: project hooks get a scrubbed env (the MCP allowlist: PATH, HOME, USER, SHELL, LANG, TMPDIR, locale,
     // proxy, Windows system vars) plus the hook vars, never the app's API keys and tokens; the user's own hooks keep theirs.

@@ -188,11 +188,8 @@ function collectPostEditDiagnostics(fp, _cwd = null) {
 
   if (raw != null) {
     if (ext === '.json') {
-      try {
-        JSON.parse(raw);
-      } catch (e) {
-        issues.push(`[JSON syntax] ${e && e.message ? e.message : String(e)}`);
-      }
+      const e = require('../tools/fs-helpers').jsonSyntaxError(fp, raw); // comments in tsconfig, .vscode/ … are fine
+      if (e) issues.push(`[JSON syntax] ${e.message || String(e)}`);
     } else {
       const loader = esbuildLoaderFor(ext);
       if (loader) {

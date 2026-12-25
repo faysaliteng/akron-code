@@ -30,7 +30,7 @@ function ClaudeConversationsRow({ setNotice, convs }) {
   useEffect(() => {
     let alive = true;
     if (window.autobot && window.autobot.claudeImportScan) {
-      window.autobot.claudeImportScan(claudeImportKnown(convsRef.current)).then((r) => { if (alive) setRows(r && r.ok ? r.sessions : []); }).catch(() => { if (alive) setRows([]); });
+      window.autobot.claudeImportScan(claudeImportKnown(convsRef.current)).then((r) => { if (alive) setRows(r && r.ok && Array.isArray(r.sessions) ? r.sessions : []); }).catch(() => { if (alive) setRows([]); });
     }
     return () => { alive = false; };
   }, []);

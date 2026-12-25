@@ -8,12 +8,14 @@
 import { STYLES, uid, usedTokens, resolveEffectiveContextWindow, effectiveUsageForConv, fmtTokens, estimateCost, fmtCost, msgText, priceFor, copyTextToClipboard, extractMessageText, nextShownTheme } from '../utils/appHelpers.jsx';
 import { formatDoctorReport } from '../utils/doctorReport.js';
 import { startGoal, goalPrompt, goalLabel } from '../utils/goals.js';
+import { freshCopyFields } from '../utils/subchats.js';
 import { platformKeys } from '../ide/shortcuts.js';
 import { SWOOPDIVE_ON_EVENT } from '../utils/swoopdiveChat.js';
 import { requestSettingsFocus } from '../utils/settingsFocus.js';
 import { rewindSkippedLines } from '../utils/rewindResult.js';
 import { tf } from '../i18n-dom.js';
 import { fmtNumber } from '../utils/intl.js';
+import { inferTodoProgress } from '../utils/todoProgress.js';
 import { resetConfirmText, fenceFor, mdInlineText } from '../utils/r2-guards.js';
 
 export const SLASH_CTX_KEYS = [
@@ -445,12 +447,10 @@ export async function runSlashCommandImpl(raw, opts = {}, ctx = {}) {
       break;
     }
     case 'todos': {
-      let todos = null;
-      for (let i = (messages || []).length - 1; i >= 0; i--) {
-        const m = messages[i];
-        const tool = (m.tools || []).find((t) => t && t.name === 'TodoWrite' && t.args && Array.isArray(t.args.todos));
-        if (tool) { todos = tool.args.todos; break; }
-      }
+      // The newest list, with the steps ticked whose files were written after it (the model often forgets to).
+      const all = [...(messages || []), liveForActive].flatMap((m) => (m && Array.isArray(m.tools) ? m.tools : []));
+      const at = all.findLastIndex((t) => t && t.name === 'TodoWrite' && t.args && Array.isArray(t.args.todos));
+      const todos = at < 0 ? null : inferTodoProgress(all[at].args.todos, all.slice(at + 1));
       if (!todos || !todos.length) { note('No todo list in this conversation yet. The agent creates one with the TodoWrite tool.'); break; }
       const mark = (s) => s === 'completed' ? '✅' : s === 'in_progress' ? '🔄' : '⬜';
       note('**Todos**\n' + todos.map((t) => mark(t.status) + ' ' + (t.content || t.activeForm || '')).join('\n'));
@@ -502,7 +502,7 @@ export async function runSlashCommandImpl(raw, opts = {}, ctx = {}) {
     case 'fork': {
       const conv = convs.find((c) => c.id === activeId);
       if (!conv) { note('No active conversation to fork.'); break; }
-      const copy = { ...conv, id: uid(), pinned: false, title: (conv.title || 'Untitled') + ' (fork)', messages: (conv.messages || []).map((m) => ({ ...m, id: uid() })), ts: Date.now() };
+      const copy = { ...conv, ...freshCopyFields(), id: uid(), title: (conv.title || 'Untitled') + ' (fork)', messages: (conv.messages || []).map((m) => ({ ...m, id: uid() })), ts: Date.now() };
       setConvs((cs) => [copy, ...cs]);
       if (cloneSessionConfig) cloneSessionConfig(activeId, copy.id); // the fork goes on with the same model and folder
       setActiveId(copy.id);
