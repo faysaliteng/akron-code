@@ -4903,4 +4903,6 @@
 "No match":"Sin coincidencias",
 "1 result in 1 file":"1 resultado en 1 archivo",
 "{n} results in 1 file":"{n} resultados en 1 archivo",
-"{n} results in {files} files":"{n} resultados en {files} archivos"}
+"{n} results in {files} files":"{n} resultados en {files} archivos",
+"Sign in again to keep your plan.":"Vuelve a iniciar sesión para conservar tu plan.",
+"Akron Code is no longer signed in as {email} on this computer. Sign in again to keep your plan.":"Akron Code ya no tiene la sesión iniciada como {email} en este ordenador. Vuelve a iniciar sesión para conservar tu plan."}

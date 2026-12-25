@@ -1,6 +1,7 @@
 import React from 'react';
 import { ErrorState } from './States.jsx';
 import { reportBoundaryError } from '../../utils/rendererErrorReport.js';
+import { reloadPage } from '../../utils/reloadPage.js';
 
 // A React error boundary (1.8.1): a render error in what it wraps shows a plain "this part stopped"
 // card with Try again (and Reload window for the whole-window boundary) instead of a blank window, and
@@ -52,7 +53,7 @@ export class ErrorBoundary extends React.Component {
         {whole && (
           <div className="error-boundary-actions">
             {detail && <p className="ui-state-body error-boundary-detail">{detail}</p>}
-            <button type="button" className="ui-state-action" onClick={() => { try { window.location.reload(); } catch (_) {} }}>{BOUNDARY_TEXT.reload.label}</button>
+            <button type="button" className="ui-state-action" onClick={() => { try { reloadPage(); } catch (_) {} }}>{BOUNDARY_TEXT.reload.label}</button>
           </div>
         )}
       </div>

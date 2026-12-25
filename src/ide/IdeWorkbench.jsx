@@ -24,6 +24,7 @@ import { shortcutLabels } from './shortcuts';
 import './ide.css';
 import { ActivityIcon } from './ActivityIcons.jsx';
 import { setVisibleInterval, clearVisibleInterval } from '../utils/visibilityTimers.js';
+import { isReload } from '../utils/reloadPage.js';
 import { useWorkbenchHiddenRef } from '../components/KeepAlive.jsx';
 import { useWindowShape } from '../hooks/useWindowShape.js';
 import { windowShape } from '../utils/narrowWindow.js';
@@ -654,17 +655,17 @@ export function IdeWorkbench({
       if (!dirty.length) return undefined;
       e.preventDefault();
       e.returnValue = '';
-      const isReload = Date.now() - reloadKeyAtRef.current < 2000;
+      const reloading = isReload(reloadKeyAtRef.current);
       setTimeout(async () => {
         const names = dirty.slice(0, 3).map((t) => t.name).join(', ') + (dirty.length > 3 ? ` and ${dirty.length - 3} more` : '');
-        if (window.confirm(`Save changes to ${names} before ${isReload ? 'reloading' : 'closing'}?`)) {
+        if (window.confirm(`Save changes to ${names} before ${reloading ? 'reloading' : 'closing'}?`)) {
           if (!(await saveAll())) return;
-        } else if (!window.confirm(`${isReload ? 'Reload' : 'Close'} without saving? Unsaved changes to ${names} will be lost.`)) {
+        } else if (!window.confirm(`${reloading ? 'Reload' : 'Close'} without saving? Unsaved changes to ${names} will be lost.`)) {
           return;
         }
         allowUnloadRef.current = true;
         setTimeout(() => { allowUnloadRef.current = false; }, 5000); // in case the close is intercepted
-        if (isReload) window.location.reload();
+        if (reloading) window.location.reload();
         else window.close();
       }, 0);
       return '';

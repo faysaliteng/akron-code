@@ -299,7 +299,7 @@ test('no UI text says trial or "Upgrade to Pro or Lifetime"; the plan badge name
   const out = esbuild.transformSync(fs.readFileSync(path.join(ROOT, 'src/components/sidebar/AccountMenu.jsx'), 'utf8'), { loader: 'jsx', format: 'cjs', target: 'node20' });
   const mod = { exports: {} };
   const stub = { default: { createElement: () => null }, useState: (v) => [v, () => {}], useEffect: () => {}, useRef: (v) => ({ current: v }) };
-  new Function('require', 'module', 'exports', out.code)((id) => (id === 'react' ? stub : id === '../Icon.jsx' ? { Icon: () => null } : id === '../../utils/appHelpers.jsx' ? { useDismiss: () => {} } : require(id)), mod, mod.exports);
+  new Function('require', 'module', 'exports', out.code)((id) => (id === 'react' ? stub : id === '../Icon.jsx' ? { Icon: () => null } : id === '../../utils/appHelpers.jsx' ? { useDismiss: () => {} } : id === '../../utils/reloadPage.js' ? { reloadPage: () => {} } : require(id)), mod, mod.exports);
   const L = mod.exports.planLabelFor;
   const acct = (tier, license, extra = {}) => ({ tier, license, ...extra });
   assert.equal(L(acct('free', { status: 'expired', plan: 'trial', active: false })), 'Free');

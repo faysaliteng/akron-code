@@ -4903,4 +4903,6 @@
 "No match":"Aucun résultat",
 "1 result in 1 file":"1 résultat dans 1 fichier",
 "{n} results in 1 file":"{n} résultats dans 1 fichier",
-"{n} results in {files} files":"{n} résultats dans {files} fichiers"}
+"{n} results in {files} files":"{n} résultats dans {files} fichiers",
+"Sign in again to keep your plan.":"Reconnectez-vous pour conserver votre forfait.",
+"Akron Code is no longer signed in as {email} on this computer. Sign in again to keep your plan.":"Akron Code n’est plus connecté en tant que {email} sur cet ordinateur. Reconnectez-vous pour conserver votre forfait."}

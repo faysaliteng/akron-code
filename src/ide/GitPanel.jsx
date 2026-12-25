@@ -72,7 +72,7 @@ export function GitPanel({
   if (!gitStatus) {
     return (
       <div className="ide-panel">
-        <div className="ide-panel-head"><span className="ide-panel-title">Source Control</span></div>
+        <div className="ide-panel-head"><span className="ide-panel-title" title="Source Control">Source Control</span></div>
         <LoadingState compact label="Reading git status…" />
       </div>
     );
@@ -81,7 +81,7 @@ export function GitPanel({
   if (!gitStatus.isRepo) {
     return (
       <div className="ide-panel">
-        <div className="ide-panel-head"><span className="ide-panel-title">Source Control</span></div>
+        <div className="ide-panel-head"><span className="ide-panel-title" title="Source Control">Source Control</span></div>
         {gitStatus.error && <ErrorState compact message={gitStatus.error} onRetry={onRefreshGit} />}
         <div className="ide-empty-note">This folder is not a Git repository yet.</div>
         <div className="ide-git-start">
@@ -179,7 +179,7 @@ export function GitPanel({
   return (
     <div className="ide-panel">
       <div className="ide-panel-head">
-        <span className="ide-panel-title">Source Control</span>
+        <span className="ide-panel-title" title="Source Control">Source Control</span>
         <div className="ide-panel-actions">
           <button type="button" className="ide-icon-btn" title="New Branch" onClick={() => setShowBranchAdd((v) => !v)}>
             <Icon name="GitBranch" size={13} />

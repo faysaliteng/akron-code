@@ -982,7 +982,7 @@ export function MonacoPane({
           {activeTab && isMarkdownPath(activeTab.path) && !diffMode && (
             <button
               type="button"
-              className={'ide-mini-action' + (mdPreviewOn ? ' accent' : '')}
+              className={'ide-mini-action ide-md-toggle' + (mdPreviewOn ? ' accent' : '')}
               title="Toggle Rendered Markdown Preview"
               onClick={() => setMdPreviewOn((v) => !v)}
             >
@@ -1000,8 +1000,8 @@ export function MonacoPane({
             </button>
           )}
           {activeTab && activeTab.dirty && (
-            <button type="button" className="ide-primary-btn" onClick={() => onSaveTab && onSaveTab(activeTab.path)}>
-              Save {sc.save}
+            <button type="button" className="ide-primary-btn" title={sc.save} onClick={() => onSaveTab && onSaveTab(activeTab.path)}>
+              Save <kbd className="ide-save-key">{sc.save}</kbd>
             </button>
           )}
         </div>

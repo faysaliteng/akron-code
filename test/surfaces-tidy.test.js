@@ -89,6 +89,17 @@ test('small rules of the pages around the talk stay', () => {
   assert.doesNotMatch(src('components', 'MissionControlPane.jsx'), /need\{nNeeds/, 'one sentence, translated whole ("0 need dich")');
   assert.match(src('styles', 'app-1-base.css'), /\.rv-body > \.env-empty \{ padding: 10px 12px; \}/, 'the review pane\'s message does not touch the edge');
   assert.match(src('styles', 'first-run.css'), /\.fr-test \{ flex: none; white-space: nowrap;/, '"Play a test" stays on one line');
+  assert.match(src('styles', 'narrow-window.css'), /\.ide-tabs-scroll:not\(:empty\) \{ min-width: 104px; \}\n@container \(max-width: 420px\) \{\n  \.ide-tabs-bar :is\(\.ide-ghost, \.ide-icon-btn:not\(\.active\), \.ide-save-key\) \{ display: none; \}/, 'the open file keeps its tab beside "Preview" and "Save"');
+  assert.match(src('ide', 'MonacoPane.jsx'), /Save <kbd className="ide-save-key">/, '"Save" is not cut in a narrow editor: its shortcut goes first');
+  assert.match(src('styles', 'narrow-window.css'), /\.ide-tabs-bar \.ide-md-toggle \{ display: block; flex-shrink: 1;/, 'only "Preview" gives way, not the short key beside it');
+  assert.match(src('ide', 'MonacoPane.jsx'), /'ide-mini-action ide-md-toggle' \+ \(mdPreviewOn/);
+  const gate = src('styles', 'app-4-team-ide.css');
+  assert.match(gate, /\.license-gate \{[^}]*grid-template-columns: minmax\(0, 1fr\)/, 'a long account address does not push the card aside');
+  assert.match(gate, /\.license-card \{[^}]*grid-template-columns: minmax\(0, 1fr\)/);
+  assert.match(gate, /\.license-card p \{ overflow-wrap: anywhere; \}/);
+  assert.match(src('components', 'LicenseGate.jsx'), /st\.signInAgain && st\.email\s*\? tf\('Akron Code is no longer signed in as \{email\}/, 'the lost sign-in is told in the app\'s language');
+  assert.match(src('ide', 'monacoSetup.js'), /'#131316'[^}]*'editorLineNumber\.foreground': '#85858f'[^]*'#ffffff'[^}]*'editorLineNumber\.foreground': '#6b6b76'/, 'line numbers read at 4.5:1');
+  assert.match(src('ide', 'ide.css'), /\.ide-debug-col \{[^}]*min-width: 0;/, 'the debug console keeps its last button in a narrow column');
   assert.match(first, /className="fr-agent-sub" title=\{sub\}/, 'a cut line can be read');
   assert.match(src('components', 'chat', 'EnvPanelView.jsx'), /\{remoteDir \|\| cwd \? <>\{folderName\}[^\n]*: 'No folder'\}/, 'no "~ · ~" where no folder is open');
   assert.equal((src('ide', 'MindMapView.jsx').match(/flexWrap: 'wrap'/g) || []).length >= 2, true);
