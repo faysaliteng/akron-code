@@ -3000,7 +3000,7 @@ export default function App() {
               paused={paused}
               waitingOk={waitingOkActive}
               onJumpToLive={() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' })}
-              Icon={Icon}
+              describeTool={describeTool} Icon={Icon}
             />
           )}
 

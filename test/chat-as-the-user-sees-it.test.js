@@ -179,3 +179,33 @@ test('the size of a long chat is counted once, not six times on every update', (
   for (let i = 0; i < 6; i += 1) assert.equal(estimateConvBaselineTokens(conv, {}), first);
   assert.equal(written, 50);
 });
+
+test('between two steps the live line keeps its place, so the plan under it does not hop', () => {
+  const { stepJustEnded } = load('src/utils/toolResultText.js');
+  const { LiveToolActivityCard } = load('src/components/LiveProgress.jsx');
+  const { describeTool } = load('src/utils/appHelpers.jsx');
+  const Icon = () => null;
+  const step = { id: 'b1', name: 'Bash', status: 'done', args: { command: 'npm test' } };
+  const list = { id: 'l1', name: 'TodoWrite', status: 'done', args: { todos: [] } };
+  const live = (...segments) => ({ tools: [step, list], segments });
+  assert.equal(stepJustEnded(live({ type: 'text', text: 'First I look.' }, { type: 'tools', ids: ['b1'] })), step);
+  assert.equal(stepJustEnded(live({ type: 'tools', ids: ['b1'] }, { type: 'text', text: '\n' })), step, 'an empty line is no text yet');
+  assert.equal(stepJustEnded(live({ type: 'tools', ids: ['b1'] }, { type: 'text', text: 'Now the answer.' })), null, 'text is written: no gap above it');
+  assert.equal(stepJustEnded(live({ type: 'tools', ids: ['l1'] })), null, 'its own list never had a line');
+  assert.equal(stepJustEnded({}), null);
+  const kept = draw(LiveToolActivityCard, { tools: [step], ended: step, describeTool, Icon });
+  assert.match(kept, /is-between/); assert.match(kept, /aria-hidden="true"/); assert.equal(words(kept), '');
+  assert.equal(draw(LiveToolActivityCard, { tools: [step], ended: null, describeTool, Icon }), '');
+  assert.match(readAppCss(), /\.live-tool-card\.is-between \{ visibility: hidden; \}/);
+});
+
+test('the live lines name a step in words while its call is still being written', () => {
+  const { LiveToolActivityCard, StickyLiveToolBar } = load('src/components/LiveProgress.jsx');
+  const { describeTool } = load('src/utils/appHelpers.jsx');
+  const Icon = () => null;
+  for (const name of ['mcp__swoopdive__app_state', 'NotebookEdit', 'apply_patch', 'read_file']) {
+    const said = [draw(LiveToolActivityCard, { tools: [], streamingTool: { name, bytes: 900 }, describeTool, Icon }),
+      draw(StickyLiveToolBar, { live: { tools: [], streamingTool: { name } }, describeTool, Icon })].map(words);
+    for (const s of said) assert.ok(s && !s.includes(name) && !/__|_file|_patch/.test(s), `${name} reads "${s}"`);
+  }
+});

@@ -44,7 +44,7 @@ import { declinedResult } from '../../utils/agentTerminals.js';
 import { lineDiff } from '../../review-helpers.mjs';
 import { BLOCKED_RE, isBlockedRow, groupKind, describeGroup, backgroundTaskCount, tidySegments, foldThoughts } from '../../utils/toolGroup.js';
 import { stripEchoedTrace } from '../../utils/traceSummary.js';
-import { toolResultDisplay, isHelperCall, isHandbackCall, isListCall, foldHandbacks, liveLineCall } from '../../utils/toolResultText.js';
+import { toolResultDisplay, isHelperCall, isHandbackCall, isListCall, foldHandbacks, liveLineCall, stepJustEnded } from '../../utils/toolResultText.js';
 import { useWorkbenchHiddenRef } from '../KeepAlive.jsx';
 import { visibleMatch } from '../../utils/visibleMatch.js';
 import { shownMessage } from '../../hooks/useJumpToMessage.js';
@@ -1070,7 +1070,7 @@ function ChatViewInner({ MessageComponent, provider = null, renderLiveSegments, 
               {live.content ? <StreamingMarkdown text={live.content} /> : null}
             </>
           )}
-          <LiveToolActivityCard tools={live.tools} streamingTool={live.streamingTool} paused={paused} waitingOk={waitingOk} describeTool={describeTool} Icon={Icon} />
+          <LiveToolActivityCard tools={live.tools} streamingTool={live.streamingTool} paused={paused} waitingOk={waitingOk} ended={stepJustEnded(live)} describeTool={describeTool} Icon={Icon} />
           <PlanList tools={live.tools} live Icon={Icon} />
           <FilesChangedBar tools={live.tools} checkpoints={live.checkpoints} checkpointId={live.checkpointId} turnLabel={liveTurnLabel} convId={convId} subAgentCount={subCount} taskCount={bgTasksCount} onOpenReview={onOpenReview} onOpenSubagents={() => onTogglePane && onTogglePane('subagents')} onOpenRunLog={onToggleRunLog} streaming Icon={Icon} />
           {live.content === '' && live.tools.length === 0 && !thinking && <span className="cursor">▍</span>}
