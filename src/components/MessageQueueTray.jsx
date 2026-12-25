@@ -269,7 +269,7 @@ export default function MessageQueueTray({
                   </div>
                 </div>
               ) : (
-                <span className="queue-chip-text" onDoubleClick={() => startEdit(item)} title={item.text} data-no-i18n={item.text ? '' : undefined}>
+                <span className="queue-chip-text" dir="auto" onDoubleClick={() => startEdit(item)} title={item.text} data-no-i18n={item.text ? '' : undefined}>
                   {item.text || '(attachments only)'}
                 </span>
               )}

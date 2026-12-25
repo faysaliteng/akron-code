@@ -28,6 +28,7 @@ test('what the hands do stands there in words: no place on the screen, no number
   for (const [line, said] of Object.entries(words)) assert.equal(l(line), said, line);
   assert.equal(s({ did: 'click 507 473' }), 'clicks on the screen'); assert.equal(s({ steps: [{ action: 'click', name: 'Next product' }, { action: 'scroll' }] }), 'clicks Next product · scrolls the page');
   assert.equal(h('type', 'hunter2', { secret: true }), 'types the password'); assert.equal(h('left_click'), 'clicks on the screen'); assert.equal(h('screenshot'), 'looks at the screen');
+  assert.match(read('src', 'styles', 'rtl-code-ltr.css'), /\[dir="rtl"\] :is\(\.tool-args, \.live-tool-target\)\.in-words \{ direction: rtl;/, 'an Arabic sentence runs from the right');
   // Each of these is in the list that all seven languages translate (test/locales-in-sync.test.js).
   const en = new Set(JSON.parse(read('src', 'locales', 'en.json')));
   const used = [...read('src', 'utils', 'handWords.js').matchAll(/tf\('((?:[^'\\]|\\.)+)'/g)].map((m) => m[1]); assert.ok(used.length > 15);
@@ -58,7 +59,7 @@ const BOX = run(`return { width: innerWidth, row: box(one('.composer-topbar')), 
   keys: ['.composer-topbar .reason-pick', '.composer-topbar .swarm-pill', '.composer-topbar .mode-toggle', '.composer-topbar .perm-pill', '.composer-topbar .wand-btn', '.composer-topbar .finish-bell'].map((s) => !!one(s)), foot: box(one('.composer-foot')) };`);
 // React has drawn the page for this width (a busy machine is late with it).
 const DRAWN = `(async () => { ${SEEN} for (let i = 0; i < 60 && (innerWidth < 760) === !one('[data-testid=composer-more]'); i++) await new Promise((r) => setTimeout(r, 50)); return true; })()`;
-const QUEUE = run(`return { rows: [...document.querySelectorAll('.queue-chip')].filter(seen).map((r) => ({ row: box(r), text: box(r.querySelector('.queue-chip-text')), said: r.querySelector('.queue-chip-text').innerText, keys: [...r.querySelectorAll('button')].filter(seen).map(box) })), head: !!one('.queue-head-btn'), bar: box(one('.queue-bar')) };`);
+const QUEUE = run(`return { rows: [...document.querySelectorAll('.queue-chip')].filter(seen).map((r) => ({ row: box(r), text: box(r.querySelector('.queue-chip-text')), way: getComputedStyle(r.querySelector('.queue-chip-text')).direction, said: r.querySelector('.queue-chip-text').innerText, keys: [...r.querySelectorAll('button')].filter(seen).map(box) })), head: !!one('.queue-head-btn'), bar: box(one('.queue-bar')) };`);
 const MENU = run(`const m = one('.queue-menu'); return m && { box: box(m), items: [...m.querySelectorAll('[role=menuitem]')].map((b) => ({ words: b.innerText.trim(), off: b.disabled, ...box(b) })), in: m.contains(document.activeElement) };`);
 const ITEM = (n) => run(`const b = [...document.querySelectorAll('.queue-menu [role=menuitem]')].at(${n}); if (!b) return false; b.click(); return true;`);
 const TITLE = run("return { bar: box(one('.conv-toolbar')), title: box(one('.conv-title-text')), keys: [...document.querySelectorAll('.conv-toolbar button')].filter(seen).length };");
@@ -104,6 +105,7 @@ test('a waiting message is one quiet line with its words first, and its menu doe
   for (const { label, asks: a } of rows) {
     assert.equal(a.queue.rows.length, 3, label);
     for (const r of a.queue.rows) {
+      assert.equal(r.way, 'ltr', `${label}: English words are cut at their end, also in an Arabic window`);
       assert.ok(r.row.h <= 34, `${label}: one line, ${r.row.h} high`); assert.ok(r.text.w >= r.row.w * 0.6 || r.said.length < 24, `${label}: the words have ${r.text.w} of ${r.row.w}`);
       assert.equal(r.keys.length, 2, label); for (const k of r.keys) assert.ok(k.w >= 28 && k.h >= 28, `${label}: a key of ${k.w} × ${k.h}`);
     }

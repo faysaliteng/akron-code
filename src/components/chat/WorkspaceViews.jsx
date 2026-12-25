@@ -834,7 +834,7 @@ function ChatViewInner({ MessageComponent, provider = null, renderLiveSegments, 
             {teammate && conv && conv.teammateId === teammate.id && <Avatar name={teammate.name} seed={teammate.avatar ?? teammate.id} size={18} />}
             <span className="conv-ws-leaf">{wsLeaf}</span>
             <span className="conv-crumb-slash">/</span>
-            <span className="conv-title-text" title={(conv && conv.title) || 'New Conversation'}>{(conv && conv.title) || 'New Conversation'}</span>
+            <span className="conv-title-text" dir="auto" title={(conv && conv.title) || 'New Conversation'}>{(conv && conv.title) || 'New Conversation'}</span>
           </div>
         )}
         <div className="conv-toolbar-right">
