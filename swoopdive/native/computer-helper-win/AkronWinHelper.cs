@@ -115,6 +115,11 @@ public static class Native {
   [DllImport("user32.dll")] public static extern int SetWindowLong(IntPtr h, int i, int v);
   [DllImport("user32.dll")] public static extern bool SetLayeredWindowAttributes(IntPtr h, uint key, byte alpha, uint f);
   [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc p, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool GetWindowDisplayAffinity(IntPtr h, out uint a);
+  [DllImport("user32.dll")] public static extern IntPtr OpenInputDesktop(uint flags, bool inherit, uint access);
+  [DllImport("user32.dll")] public static extern bool CloseDesktop(IntPtr d);
+  [DllImport("wtsapi32.dll", EntryPoint = "WTSQuerySessionInformationW")] public static extern bool WTSQuerySessionInformation(IntPtr server, int session, int what, out IntPtr buf, out int bytes);
+  [DllImport("wtsapi32.dll")] public static extern void WTSFreeMemory(IntPtr buf);
   [DllImport("user32.dll")] public static extern bool EnumChildWindows(IntPtr h, EnumProc p, IntPtr l);
   [DllImport("user32.dll")] public static extern IntPtr MonitorFromWindow(IntPtr h, uint f);
   [DllImport("user32.dll")] public static extern IntPtr MonitorFromPoint(POINT p, uint f);
@@ -162,7 +167,7 @@ public static class Native {
 }
 
 public static class Helper {
-  public const string VERSION = "2.3.0"; // 2.3.0: `paste`, a long text at once; the keys of a program that draws itself; Enter and the slash of the number pad
+  public const string VERSION = "2.4.0"; // 2.4.0: a locked screen, or one on which Windows asks for a permission, is told as that, and no picture of before is given; no click and no key into a locked screen; `hide`, programs whose windows are black in every picture. 2.3.0: `paste`, a long text at once; the keys of a program that draws itself; Enter and the slash of the number pad
   // Every event SwoopDive sends carries this mark, so that its own monitor never takes it for the user.
   static readonly IntPtr MARK = new IntPtr(0x414B524E);
   static readonly object outLock = new object();
@@ -231,6 +236,7 @@ public static class Helper {
 
   static Dictionary<string, object> Handle(Dictionary<string, object> r) {
     string cmd = Str(r, "cmd"); if (watching && (cmd == "ax_tree" || cmd == "hit")) { goodUntil = 0; soon.Set(); }
+    if (Array.IndexOf(HANDS, cmd) >= 0 && Dark() == "locked") throw new HelperError("locked", "the screen is locked"); // whatever was meant for a program would go to the field for the password
     switch (cmd) {
       case "ping": return D("ok", true, "version", VERSION, "trusted", true, "platform", "win32", "layout", "uia", "pid", Process.GetCurrentProcess().Id);
       case "trusted": return D("ok", true, "trusted", true);
@@ -1214,6 +1220,86 @@ public static class Helper {
   static bool hasCrop; static Rectangle crop, area; static IntPtr memDc, dib, oldObj, bits;
   static ulong hash; static byte[] luma; static long frames, changeFrame, changeAt, frameAt, takenAt, keptAt; static int changedCells; static string watchError = "";
   static Rectangle MonitorRect(IntPtr m) { Native.MONITORINFO i = new Native.MONITORINFO(); i.cbSize = Marshal.SizeOf(typeof(Native.MONITORINFO)); Native.GetMonitorInfo(m, ref i); return Rectangle.FromLTRB(i.rcMonitor.L, i.rcMonitor.T, i.rcMonitor.R, i.rcMonitor.B); }
+  static readonly string[] HANDS = { "click", "drag", "scroll", "turn", "type", "key", "paste", "activate", "open", "react_start" };
+  static readonly object darkLock = new object(); static long darkAt = -1000; static string darkWas = "";
+  /// "locked"; "prompt" while Windows asks for a permission on a screen of its own, which no program can see; "" when it can be seen. Asked at most five times a second.
+  static string Dark() {
+    lock (darkLock) {
+      long t = clock.ElapsedMilliseconds; if (t - darkAt < 200) return darkWas; string s = "";
+      try { IntPtr buf; int n; if (Native.WTSQuerySessionInformation(IntPtr.Zero, -1, 25, out buf, out n)) { if (n >= 20 && Marshal.ReadInt32(buf, 0) == 1 && Marshal.ReadInt32(buf, 16) == 0) s = "locked"; Native.WTSFreeMemory(buf); } } catch (Exception) { } // WTSSessionInfoEx, its SessionFlags: 0 locked, 1 not
+      if (s.Length == 0) { IntPtr d = Native.OpenInputDesktop(0, false, 1); if (d == IntPtr.Zero) s = "prompt"; else Native.CloseDesktop(d); }
+      darkWas = s; darkAt = t; return s;
+    }
+  }
+  /// There is nothing to see: whatever was seen before is forgotten, and the first picture afterwards is a new one. Under the lock of `watch`.
+  static void Blind(string why) { watchError = why; hash = 0; luma = null; goodUntil = 0; looks.Clear(); given.Clear(); Diary.Forget(clock.ElapsedMilliseconds); ReactEnd("the picture of the screen ended"); }
+
+  // ---------------------------------------------------------------- windows that stay hidden
+  // `hide` of `watch_start` names programs by their file name without ".exe": password managers. Where a window of theirs can be seen in
+  // the picture is black in it and left out of its shapes and of the diary. It is found out before and after each picture is taken,
+  // because by the time somebody asks for it the window can have moved or gone. Everything here is under the lock of `watch`.
+  static class Veil {
+    static string[] starts = new string[0]; static readonly Dictionary<IntPtr, KeyValuePair<uint, string>> kinds = new Dictionary<IntPtr, KeyValuePair<uint, string>>(); // window -> its process, and the program's name when it stays hidden
+    static Dictionary<IntPtr, Rectangle> boxes = new Dictionary<IntPtr, Rectangle>(); static readonly List<KeyValuePair<long, Rectangle>> trail = new List<KeyValuePair<long, Rectangle>>(); // where one stood a moment ago: Windows still draws it there while it moves, closes or shrinks
+    public static List<Rectangle> places = new List<Rectangle>(); public static List<string> names = new List<string>(); // in the picture that is kept, in points of the screen
+    public static void Begin(Dictionary<string, object> r) {
+      List<string> l = new List<string>(); IEnumerable e = Get(r, "hide") as IEnumerable; if (e != null && !(e is string)) foreach (object o in e) { string s = o as string; if (!string.IsNullOrEmpty(s)) l.Add(s.ToLowerInvariant()); }
+      starts = l.ToArray(); kinds.Clear(); boxes.Clear(); trail.Clear(); places = new List<Rectangle>(); names = new List<string>();
+    }
+    /// "keepass" is meant with everything that goes on with a dot, a line or a number, not "keepassxc".
+    public static bool Belongs(string file, string[] starts) {
+      if (file.EndsWith(".exe")) file = file.Substring(0, file.Length - 4);
+      foreach (string s in starts) if (file == s || (file.StartsWith(s, StringComparison.Ordinal) && !char.IsLetter(file[s.Length]))) return true; return false;
+    }
+    static string KindOf(IntPtr h, uint pid) {
+      KeyValuePair<uint, string> k; if (kinds.TryGetValue(h, out k) && k.Key == pid) return k.Value;
+      uint real = RealPid(h); string[] a = ProcOf(real); string name = Belongs(a[1], starts) ? (a[0].Length > 0 ? a[0] : "a password manager") : "";
+      if (kinds.Count > 4000) kinds.Clear(); if (a[1].Length > 0 && (name.Length > 0 || real != pid || ClassOf(h) != "ApplicationFrameWindow")) kinds[h] = new KeyValuePair<uint, string>(pid, name); // a Store app's frame that has no app in it yet is asked again
+      return name;
+    }
+    /// What of `box` can be seen with the windows `over` it. Their round corners let through what lies behind.
+    public static List<Rectangle> Uncovered(Rectangle box, List<Rectangle> over, double unit) {
+      List<Rectangle> left = new List<Rectangle>(); left.Add(box); int a = (int)Math.Ceiling(12 * unit), b = (int)Math.Ceiling(4 * unit);
+      foreach (Rectangle o in over) {
+        if (!o.IntersectsWith(box)) continue;
+        for (int pass = 0; pass < 3; pass++) {
+          Rectangle cut = Rectangle.Inflate(o, pass == 0 ? 0 : pass == 1 ? -a : -b, pass == 0 ? -a : pass == 1 ? 0 : -b); if (cut.Width <= 0 || cut.Height <= 0) continue; List<Rectangle> next = new List<Rectangle>();
+          foreach (Rectangle q in left) {
+            Rectangle i = Rectangle.Intersect(q, cut); if (i.Width <= 0 || i.Height <= 0) { next.Add(q); continue; }
+            if (i.Top > q.Top) next.Add(Rectangle.FromLTRB(q.Left, q.Top, q.Right, i.Top)); if (q.Bottom > i.Bottom) next.Add(Rectangle.FromLTRB(q.Left, i.Bottom, q.Right, q.Bottom));
+            if (i.Left > q.Left) next.Add(Rectangle.FromLTRB(q.Left, i.Top, i.Left, i.Bottom)); if (q.Right > i.Right) next.Add(Rectangle.FromLTRB(i.Right, i.Top, q.Right, i.Bottom));
+          }
+          left = next;
+        }
+        if (left.Count > 300) { left.Clear(); left.Add(box); return left; }
+      }
+      return left;
+    }
+    /// Where they are just now. Nothing but the windows' numbers is asked for as long as there is none of them.
+    public static void Look(long t) {
+      if (starts.Length == 0) return; List<IntPtr> all = new List<IntPtr>(); List<string> whose = new List<string>(); bool some = false;
+      Native.EnumWindows(delegate (IntPtr h, IntPtr x) { if (Native.IsWindowVisible(h)) { string n = KindOf(h, PidOf(h)); if (n.Length > 0) some = true; all.Add(h); whose.Add(n); } return true; }, IntPtr.Zero);
+      List<Rectangle> found = new List<Rectangle>(); List<string> said = new List<string>(); Dictionary<IntPtr, Rectangle> next = new Dictionary<IntPtr, Rectangle>();
+      if (some) {
+        double unit = Dots(); List<Rectangle> over = new List<Rectangle>(); int seen = 0;
+        for (int i = 0; i < all.Count; i++) {
+          if (whose[i].Length == 0 || Native.IsIconic(all[i]) || Cloaked(all[i])) continue; Native.RECT r = RectOf(all[i]); Rectangle box = Rectangle.FromLTRB(r.L, r.T, r.R, r.B); if (box.Width <= 0 || box.Height <= 0) continue;
+          for (; seen < i; seen++) { // the windows over it that are certainly in the picture and not clear
+            IntPtr h = all[seen]; int ex = Native.GetWindowLong(h, -20); uint away; if (whose[seen].Length > 0 || (ex & 0x80020) != 0 || Native.IsIconic(h) || Cloaked(h) || (Native.GetWindowDisplayAffinity(h, out away) && away != 0)) continue;
+            Native.RECT o = RectOf(h); if (o.R - o.L > 40 && o.B - o.T > 40) over.Add(Rectangle.FromLTRB(o.L, o.T, o.R, o.B));
+          }
+          next[all[i]] = box; foreach (Rectangle q in Uncovered(box, over, unit)) { found.Add(q); if (Math.Min(q.Width, q.Height) >= 30 * unit && !said.Contains(whose[i])) said.Add(whose[i]); }
+        }
+      }
+      trail.RemoveAll(delegate (KeyValuePair<long, Rectangle> k) { return k.Key < t; });
+      foreach (KeyValuePair<IntPtr, Rectangle> was in boxes) { Rectangle is_; if (!next.TryGetValue(was.Key, out is_)) trail.Add(new KeyValuePair<long, Rectangle>(t + 400, was.Value)); else if (is_ != was.Value) trail.Add(new KeyValuePair<long, Rectangle>(t + 400, Rectangle.Inflate(Rectangle.Union(is_, was.Value), 20, 20))); }
+      boxes = next; foreach (KeyValuePair<long, Rectangle> k in trail) found.Add(k.Value); places = found; names = said;
+    }
+    public static bool Touches(Rectangle r) { foreach (Rectangle p in places) if (p.IntersectsWith(r)) return true; return false; }
+    /// Does most of it lie in a window that stays hidden?
+    public static bool Holds(Rectangle r) { long a = 0; foreach (Rectangle p in places) { Rectangle i = Rectangle.Intersect(p, r); if (i.Width > 0 && i.Height > 0) a += (long)i.Width * i.Height; } return a * 2 > (long)r.Width * r.Height; }
+    public static bool Holds(object shape) { Dictionary<string, object> d = shape as Dictionary<string, object>; return places.Count > 0 && d != null && Holds(new Rectangle((int)Num(d, "x", 0), (int)Num(d, "y", 0), (int)Num(d, "w", 0), (int)Num(d, "h", 0))); }
+  }
   static Rectangle WhereNow() {
     if (hasCrop) { Native.POINT c; c.X = crop.X + crop.Width / 2; c.Y = crop.Y + crop.Height / 2; Rectangle m = Rectangle.Intersect(crop, MonitorRect(Native.MonitorFromPoint(c, 2))); return m.Width >= 40 && m.Height >= 40 ? m : crop; }
     // The whole screen: with more than one, the one that has the window in front.
@@ -1233,11 +1319,13 @@ public static class Helper {
     Rectangle a = WhereNow();
     if (memDc == IntPtr.Zero || a.Size != area.Size) { FreeBits(); dib = Surface(a.Width, a.Height, out memDc, out oldObj, out bits); luma = null; hash = 0; }
     bool elsewhere = a.Location != area.Location; area = a;
+    string dark = Dark(); if (dark.Length > 0) { takenAt = now; if (watchError.Length == 0 || luma != null) Blind(dark == "locked" ? "the screen is locked" : "Windows asks for a permission"); return; }
+    Veil.Look(now); List<Rectangle> before = Veil.places;
     IntPtr screen = Native.GetDC(IntPtr.Zero); bool ok;
     try { ok = Native.BitBlt(memDc, 0, 0, a.Width, a.Height, screen, a.X, a.Y, 0x00CC0020); } finally { Native.ReleaseDC(IntPtr.Zero, screen); }
     takenAt = now;
-    if (!ok) { watchError = "Windows gives no picture right now (locked screen or a permission prompt)"; return; }
-    watchError = "";
+    if (!ok) { Blind("Windows gives no picture of the screen right now"); return; }
+    watchError = ""; Veil.Look(clock.ElapsedMilliseconds); foreach (Rectangle q in before) if (!Veil.places.Contains(q)) Veil.places.Add(q);
     ulong h = 14695981039346656037UL; int pairs = a.Width / 2; byte* p0 = (byte*)bits; int stride = a.Width * 4;
     for (int y = 0; y < a.Height; y++) { ulong* q = (ulong*)(p0 + (long)y * stride); for (int x = 0; x < pairs; x++) h = (h ^ q[x]) * 1099511628211UL; if ((a.Width & 1) != 0) h = (h ^ *(uint*)(p0 + (long)y * stride + stride - 4)) * 1099511628211UL; }
     if (h == hash && luma != null && !elsewhere) return;
@@ -1256,10 +1344,10 @@ public static class Helper {
         Dictionary<string, object> c = Get(r, "crop") as Dictionary<string, object>;
         hasCrop = c != null && Num(c, "w", 0) >= 40 && Num(c, "h", 0) >= 40;
         if (hasCrop) crop = new Rectangle((int)Num(c, "x", 0), (int)Num(c, "y", 0), (int)Num(c, "w", 0), (int)Num(c, "h", 0));
-        frames = changeFrame = 0; takenAt = 0; changedCells = 0; luma = null; hash = 0; changeAt = clock.ElapsedMilliseconds; watching = true; Native.timeBeginPeriod(1); // waits of 8 ms are 8 ms and not 16, as long as a job runs
+        frames = changeFrame = 0; takenAt = 0; changedCells = 0; luma = null; hash = 0; watchError = ""; Veil.Begin(r); changeAt = clock.ElapsedMilliseconds; watching = true; Native.timeBeginPeriod(1); // waits of 8 ms are 8 ms and not 16, as long as a job runs
         int run = ++watchRun;
         try { Grab(0); } catch (Exception) { watching = false; throw; }
-        if (frames == 0) { watching = false; throw new HelperError("capture", watchError); }
+        if (frames == 0) { watching = false; throw new HelperError(Dark().Length > 0 ? "locked" : "capture", watchError); }
         Thread t = new Thread(delegate () { Dpi(); while (true) { bool asked = soon.WaitOne((int)(1000 / Math.Min(fps, 8))); lock (watch) { if (!watching || run != watchRun) return; try { Grab(asked ? 16 : 60); } catch (Exception e) { watchError = e.Message; } } } });
         t.IsBackground = true; t.Start();
       }
@@ -1299,6 +1387,7 @@ public static class Helper {
   static class Diary {
     public static bool on = false; static byte[] cells, old; static long[] last; static int gw = 0, gh = 0, pw = 0, ph = 0; static long since = 0; static List<Came> events = new List<Came>(); static Rectangle home = Rectangle.Empty; // home: the window it is about; old: the picture before this one
     const int SHORT = 120; // what stands for less than that is a movement, nothing that came and went
+    public static void Forget(long t) { if (on) { cells = null; old = null; Clear(t); } }
     static void Clear(long t) { events.Clear(); since = t; if (last != null) for (int i = 0; i < last.Length; i++) last[i] = t; }
     public static void Off() { on = false; events.Clear(); cells = null; old = null; last = null; home = Rectangle.Empty; }
     /// What most of a box looks like.
@@ -1338,7 +1427,7 @@ public static class Helper {
       bool told = began < since; if (told && t - began > 5000) return; // it stood on the screen that was told: only of use where one light follows the other
       int x0 = a1, x1 = a0, y0 = b1, y1 = b0, s = (a1 - a0) * (b1 - b0) > 60000 ? 3 : 1, stride = w * 4; // exactly where it changed: the caret that blinks in a field is thinner than any sign
       for (int y = b0; y <= b1; y += s) { byte* a = p + (long)y * stride + a0 * 4; byte* b = o + (long)y * stride + a0 * 4; for (int x = a0; x <= a1; x += s, a += 4 * s, b += 4 * s) if (Math.Abs(a[0] - b[0]) + Math.Abs(a[1] - b[1]) + Math.Abs(a[2] - b[2]) > 60) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; } }
-      if (x1 - x0 < 5 || y1 - y0 < 5) return; Came e = new Came(); e.x0 = x0; e.y0 = y0; e.x1 = x1; e.y1 = y1; e.began = began; e.ended = t; e.told = told; e.color = Ground(o, stride, x0, y0, x1, y1); events.Add(e); if (events.Count > 200) events.RemoveRange(0, events.Count - 200);
+      if (x1 - x0 < 5 || y1 - y0 < 5 || Veil.Touches(new Rectangle(area.X + x0 - 4, area.Y + y0 - 4, x1 - x0 + 8, y1 - y0 + 8))) return; Came e = new Came(); e.x0 = x0; e.y0 = y0; e.x1 = x1; e.y1 = y1; e.began = began; e.ended = t; e.told = told; e.color = Ground(o, stride, x0, y0, x1, y1); events.Add(e); if (events.Count > 200) events.RemoveRange(0, events.Count - 200);
     }
     static Rectangle Box(object o) { Dictionary<string, object> d = o as Dictionary<string, object>; return d == null ? Rectangle.Empty : new Rectangle((int)Num(d, "x", 0), (int)Num(d, "y", 0), (int)Num(d, "w", 0), (int)Num(d, "h", 0)); }
     /// `mark`: this screen is told now; what comes and goes from here on belongs to the next one. `ago`: so many ms ago its reading began.
@@ -1348,7 +1437,7 @@ public static class Helper {
         Rectangle about = Box(Get(r, "area")); if (about.Width > 0) home = new Rectangle(about.X - area.X, about.Y - area.Y, about.Width, about.Height);
         if (!on) { on = true; cells = null; See((byte*)bits, area.Width, area.Height, t); return D("ok", true, "events", res.ToArray()); }
         List<Rectangle> masks = new List<Rectangle>(); IEnumerable hidden = Get(r, "mask") as IEnumerable; if (hidden != null) foreach (object m in hidden) masks.Add(Box(m));
-        fixed (byte* p = old) foreach (Came e in events) {
+        if (old != null) fixed (byte* p = old) foreach (Came e in events) {
           Rectangle b = new Rectangle(area.X + e.x0, area.Y + e.y0, e.x1 - e.x0, e.y1 - e.y0); if (masks.Exists(delegate (Rectangle m) { return m.IntersectsWith(b); }) || (about.Width > 0 && !about.Contains(b.X + b.Width / 2, b.Y + b.Height / 2))) continue;
           Dictionary<string, object> d = D("x", b.X, "y", b.Y, "w", b.Width, "h", b.Height, "ms", e.ended - e.began, "ago", t - e.ended, "color", e.color, "now", Ground(p, pw * 4, e.x0, e.y0, Math.Min(pw - 1, e.x1), Math.Min(ph - 1, e.y1))); if (e.told) d["told"] = true; res.Add(d);
         }
@@ -1447,8 +1536,8 @@ public static class Helper {
         found.Add(new KeyValuePair<int, object>(n, D("x", area.X + x0 * s, "y", area.Y + y0 * s, "w", bw, "h", bh, "fill", Math.Round(fill, 2), "color", new int[] { r, g, b })));
       }
       found.Sort(delegate (KeyValuePair<int, object> one, KeyValuePair<int, object> other) { return other.Key.CompareTo(one.Key); }); List<object> res = new List<object>(); for (int i = 0; i < found.Count && i < 700; i++) res.Add(found[i].Value);
-      Dictionary<string, object> said = D("ok", true, "frameId", frames, "shapes", res.ToArray()); if (!marks) return said;
-      List<object> alone = new List<object>(); foreach (Thing b in MarksOn(m, sizes, gw, gh, Dots() / s)) alone.Add(D("x", area.X + b.x0 * s, "y", area.Y + b.y0 * s, "w", (b.x1 - b.x0 + 1) * s, "h", (b.y1 - b.y0 + 1) * s)); said["marks"] = alone.ToArray(); return said;
+      res.RemoveAll(Veil.Holds); Dictionary<string, object> said = D("ok", true, "frameId", frames, "shapes", res.ToArray()); if (!marks) return said;
+      List<object> alone = new List<object>(); foreach (Thing b in MarksOn(m, sizes, gw, gh, Dots() / s)) alone.Add(D("x", area.X + b.x0 * s, "y", area.Y + b.y0 * s, "w", (b.x1 - b.x0 + 1) * s, "h", (b.y1 - b.y0 + 1) * s)); alone.RemoveAll(Veil.Holds); said["marks"] = alone.ToArray(); return said;
     }
   }
   /// `marks` of `shapes`: small drawings that stand alone, an icon of thin lines for example. Whatever is no large even ground is drawn
@@ -1517,7 +1606,7 @@ public static class Helper {
       int w = area.Width, h = area.Height; byte* p = (byte*)bits;
       foreach (object one in boxes) {
         if (res.Count >= 64) break; Dictionary<string, object> b = one as Dictionary<string, object>; if (b == null) { res.Add(null); continue; }
-        Rectangle q = Rectangle.Intersect(new Rectangle((int)Num(b, "x", 0) - area.X, (int)Num(b, "y", 0) - area.Y, (int)Num(b, "w", 0), (int)Num(b, "h", 0)), new Rectangle(0, 0, w, h)); if (q.Width < 8 || q.Height < 8) { res.Add(null); continue; }
+        Rectangle q = Rectangle.Intersect(new Rectangle((int)Num(b, "x", 0) - area.X, (int)Num(b, "y", 0) - area.Y, (int)Num(b, "w", 0), (int)Num(b, "h", 0)), new Rectangle(0, 0, w, h)); if (q.Width < 8 || q.Height < 8 || Veil.Touches(new Rectangle(area.X + q.X, area.Y + q.Y, q.Width, q.Height))) { res.Add(null); continue; }
         int s = (Math.Max(q.Width, q.Height) + 63) / 64, cw = q.Width / s, ch = q.Height / s, n = s * s; if (cw < 4 || ch < 4) { res.Add(null); continue; } byte[] px = new byte[cw * ch * 3];
         for (int y = 0; y < ch; y++) for (int x = 0; x < cw; x++) {
           int c0 = 0, c1 = 0, c2 = 0, i = (y * cw + x) * 3; for (int yy = 0; yy < s; yy++) for (int xx = 0; xx < s; xx++) { byte* c = p + ((long)(q.Y + y * s + yy) * w + q.X + x * s + xx) * 4; c0 += c[2]; c1 += c[1]; c2 += c[0]; }
@@ -1768,7 +1857,7 @@ public static class Helper {
     lock (watch) {
       long now = clock.ElapsedMilliseconds;
       return D("ok", true, "watching", watching, "frames", frames, "changedCells", changedCells, "stillMs", (int)(now - changeAt), "frameAgeMs", frames > 0 ? (int)(now - frameAt) : -1, "fps", fps, "width", area.Width, "height", area.Height,
-        "pointsWidth", area.Width, "pointsHeight", area.Height, "originX", area.X, "originY", area.Y, "error", watchError, "changeId", changeFrame, "frameId", frames, "capturedAt", keptAt);
+        "pointsWidth", area.Width, "pointsHeight", area.Height, "originX", area.X, "originY", area.Y, "error", watchError, "dark", watching ? (Dark().Length > 0 ? Dark() : watchError.Length > 0 ? "broken" : "") : "", "changeId", changeFrame, "frameId", watchError.Length > 0 ? 0 : frames, "capturedAt", keptAt);
     }
   }
   static List<Rectangle> Rects(object v) {
@@ -1787,6 +1876,7 @@ public static class Helper {
       using (Graphics g = Graphics.FromHdc(memDc)) {
         List<Rectangle> keep = Rects(Get(r, "keep")), mask = Rects(Get(r, "mask"));
         if (keep.Count > 0) using (Region rest = new Region(new Rectangle(0, 0, area.Width, area.Height))) { foreach (Rectangle k in keep) rest.Exclude(k); g.FillRegion(Brushes.Black, rest); }
+        foreach (Rectangle v in Veil.places) mask.Add(Rectangle.Inflate(new Rectangle(v.X - area.X, v.Y - area.Y, v.Width, v.Height), 1, 1)); // and the windows that stay hidden
         foreach (Rectangle m in mask) g.FillRectangle(Brushes.Black, m);
         if (keep.Count + mask.Count > 0) takenAt = 0; // the next question takes a fresh picture
       }
@@ -1809,7 +1899,7 @@ public static class Helper {
           if (jpegCodec == null) foreach (ImageCodecInfo c in ImageCodecInfo.GetImageEncoders()) if (c.MimeType == "image/jpeg") jpegCodec = c;
           ep.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, (long)Math.Round(Clamp(Num(r, "quality", 0.6), 0.3, 0.95) * 100));
           pic.Save(ms, jpegCodec, ep);
-          return D("ok", true, "jpeg", Convert.ToBase64String(ms.GetBuffer(), 0, (int)ms.Length), "width", w, "height", h, "pointsWidth", src.Width, "pointsHeight", src.Height, "originX", area.X + src.X, "originY", area.Y + src.Y, "scale", (double)w / src.Width, "frameId", frames, "capturedAt", keptAt);
+          Dictionary<string, object> res = D("ok", true, "jpeg", Convert.ToBase64String(ms.GetBuffer(), 0, (int)ms.Length), "width", w, "height", h, "pointsWidth", src.Width, "pointsHeight", src.Height, "originX", area.X + src.X, "originY", area.Y + src.Y, "scale", (double)w / src.Width, "frameId", frames, "capturedAt", keptAt); if (Veil.names.Count > 0) res["hidden"] = Veil.names.ToArray(); return res;
         }
       } finally { Native.SelectObject(dc, old); Native.DeleteObject(b); Native.DeleteDC(dc); }
     }

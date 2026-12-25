@@ -107,7 +107,7 @@ function createWinNative({ helper, spawnFn, scriptPath: sp } = {}) {
     hit: async ({ x, y, pid }) => { const r = await h.call('hit', compact({ x, y, pid })); if (r && r.node) normalizeTree({ nodes: [r.node] }, winRole); return r; },
     /** Start an app by its Start-menu name, or bring the running one to the front; `fresh`: a window of its own in any case. */
     open: (app, { fresh = false } = {}) => h.call('open', compact({ app: String(app || ''), fresh: fresh || undefined })),
-    watchStart: (a = {}) => { if (own) h.call('beside', { on: true }).catch(() => null); return h.call('watch_start', compact({ fps: a.fps, scale: a.scale, pid: a.pid, crop: a.crop, maxSide: a.maxSide })); },
+    watchStart: (a = {}) => { if (own) h.call('beside', { on: true }).catch(() => null); return h.call('watch_start', compact({ fps: a.fps, scale: a.scale, pid: a.pid, crop: a.crop, maxSide: a.maxSide, hide: a.hide && a.hide.length ? a.hide : undefined })); }, // 2.4.0: `hide`, programs whose windows are black in every picture
     patch: (a = {}) => h.call('patch', a),
     /** What came and went on the screen between two looks: lights and colors, how long each stood. As on the Mac, without the words. */
     diary: (a = {}) => h.call('diary', compact({ mark: a.mark, ago: a.ago, area: a.area, mask: a.mask && a.mask.length ? a.mask : undefined })),

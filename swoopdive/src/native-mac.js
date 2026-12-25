@@ -57,7 +57,7 @@ function createMacNative({ helper, helperDir = '', side = null } = {}) {
     // each frame with its id and capture time.
     // 1.5.0: `crop` {x,y,w,h} in points scopes the capture to one window's rectangle (frames carry originX/originY).
     diary: (a = {}) => h.call('diary', compact({ mark: a.mark, ago: a.ago, area: a.area, mask: a.mask && a.mask.length ? a.mask : undefined })),
-    watchStart: (a = {}) => h.call('watch_start', compact({ fps: a.fps, scale: a.scale, pid: a.pid, excludeBundle: a.excludeBundle, excludePid: a.excludePid || undefined, crop: a.crop, near: a.near, patient: a.patient || undefined, maxSide: a.maxSide })),
+    watchStart: (a = {}) => h.call('watch_start', compact({ fps: a.fps, scale: a.scale, pid: a.pid, excludeBundle: a.excludeBundle, excludePid: a.excludePid || undefined, crop: a.crop, near: a.near, patient: a.patient || undefined, maxSide: a.maxSide, hide: a.hide && a.hide.length ? a.hide : undefined })), // 1.21.0: `hide`, programs whose windows are black in every picture
     // 1.7.0: how much a spot changed since a picture; the words in the newest picture, read on this Mac.
     patch: (a = {}) => h.call('patch', a),
     // 1.10.0: acts by itself the moment something happens on the screen; the mouse without a place, for a 3D game.

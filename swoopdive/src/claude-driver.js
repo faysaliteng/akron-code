@@ -110,7 +110,7 @@ function createClaudeDriver({ entry, tools = null, extra = '', hands = 'calls', 
 
   function start() {
     const dir = fs.mkdtempSync(path.join(tmp, 'swoopdive-claude-')); const file = (n, t) => { const f = path.join(dir, n); fs.writeFileSync(f, t, { mode: 0o600 }); return f; };
-    const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--strict-mcp-config', '--mcp-config', file('mcp.json', JSON.stringify({ mcpServers: { swoopdive: { type: 'stdio', command: entry.command, args: entry.args || [], env: { ...(entry.env || {}), SWOOPDIVE_SAY: '1' } } } })),
+    const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--strict-mcp-config', '--mcp-config', file('mcp.json', JSON.stringify({ mcpServers: { swoopdive: { type: 'stdio', command: entry.command, args: entry.args || [], env: { ...(entry.env || {}), SWOOPDIVE_SAY: '1', SWOOPDIVE_HOST_PID: String(process.pid) } } } })),
       '--allowedTools', 'mcp__swoopdive', '--tools', '', '--setting-sources', '', '--disable-slash-commands', '--no-session-persistence', '--model', model, '--effort', effort, '--system-prompt-file', file('rules.txt', checksFor(RULES, humanChecks))];
     const cmd = /\.cmd$/i.test(command); const q = (a) => `"${a}"`; // a .cmd only starts through the shell; nothing the user said is in these
     const c = spawnFn(cmd ? q(command) : command, cmd ? args.map(q) : args, { cwd: dir, env: envFor(env, command), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, ...(cmd ? { shell: true } : {}) });

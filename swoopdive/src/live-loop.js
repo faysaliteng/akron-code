@@ -173,17 +173,26 @@ const YES = /^(ok|okay|yes|confirm|continue|proceed|allow|accept|apply|sure|ja|b
 /** Why there is no picture. macOS's own words for a missing permission (-3801, "declined TCCs") tell a person nothing, so say what to switch on. */
 function streamError(raw) {
   const t = String(raw || 'no reason given');
+  if (/Windows asks for a permission$/.test(t)) return Object.assign(new Error('Windows asks for a permission just now, and SwoopDive cannot see or answer that. Answer it yourself and start the job again.'), { code: 'locked' });
+  if (/(?:screen is locked|display is asleep)$/.test(t)) return Object.assign(new Error(`${t.replace(/^.*(?=the (?:screen|display))/, '').replace(/^t/, 'T')}, so SwoopDive cannot see or do anything. Unlock this computer and start the job again.`), { code: 'locked' });
   if (/-3801|declined TCC|screen_recording_denied/i.test(t)) return Object.assign(new Error('macOS does not let SwoopDive see the screen. Turn on Screen & System Audio Recording for the app that runs it in System Settings › Privacy & Security, then quit and reopen that app.'), { code: 'no_permission' });
   if (/timed out/.test(t) || (/disabled after repeated failures/.test(t) && !/\((?:exit|spawn|helper)\b/.test(t))) return Object.assign(new Error(`This computer is very busy just now, and SwoopDive's eyes did not answer in time. Try it again in a moment. (${t})`), { code: 'no_stream' });
   if (/disabled after repeated failures|helper (?:exited|did not start|error|binary not found)/.test(t)) return Object.assign(new Error(`SwoopDive's helper, the small program that sees the screen and moves the pointer, does not run on this computer. Quit SwoopDive and open it again; if that does not help, install it anew. (${t})`), { code: 'no_stream' });
   return Object.assign(new Error(`the screen stream did not start: ${t}`), { code: 'no_stream' });
 }
 
+/** Why there is no picture any more: as it is said while it lasts, and to the AI when it is over. The first four pass by themselves. */
+const DARK = {
+  locked: ['the screen is locked', 'The screen was locked', 'it is unlocked'], asleep: ['the display is asleep', 'The display was asleep', 'it is awake'],
+  prompt: ['Windows asks for a permission, which SwoopDive cannot answer', 'Windows asked the user for a permission', 'you have answered'], broken: ['the picture of the screen broke off', 'The picture of the screen broke off', 'it is back'],
+};
+const SHUT = { user: { status: 'stopped', code: 'sharing_stopped', message: 'You stopped the sharing of the screen in the menu bar of macOS, so SwoopDive sees nothing any more and has ended this job. It does not turn the sharing on again by itself: start the job again when you want to go on.' } };
+
 function createLiveLoop(deps = {}) {
   const {
     native, watcher, gate, grants, confirm, requestGrant, engine = null, judge = null, monitor = null, hud = {}, audit = () => {}, journal = null,
     emit = () => {}, speak = null, now = Date.now, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), openApp = null, openTerminal = null, apps = null, files = null, openFile = null, usualApp = null,
-    fps = 2, scale = 0.5, captureSide = 2048, shortSide = 768, grid = 100, resumeAfterMs = 1500, excludeBundle = '', ownPid = 0, asksFirst = null, saidBefore = null, strange = null, fence = null, keyDelayMs = 20, swift = true, longTextDelayMs = 5, keysMs = 15000, switchSettleMs = 300, listMs = 250, saveMs = 600, askMs = 15000, tabMs = 900, followMs = 400, idleNudgeMs = 4000, maxNudges = 6, graceMs = 1500, cardMs = 120000, tellMs = 15000, approvals = 'task', humanChecks = false, pauseMs = 3000, handoverMs = 0, trustGiven = false, vault = null, ownPointer = true, ownName = 'SwoopDive', platform = process.platform, fileState = fileThere, mail = null, guides = ours(),
+    fps = 2, scale = 0.5, captureSide = 2048, shortSide = 768, grid = 100, resumeAfterMs = 1500, excludeBundle = '', ownPid = 0, asksFirst = null, saidBefore = null, strange = null, fence = null, keyDelayMs = 20, swift = true, longTextDelayMs = 5, keysMs = 15000, switchSettleMs = 300, listMs = 250, saveMs = 600, askMs = 15000, tabMs = 900, followMs = 400, idleNudgeMs = 4000, maxNudges = 6, graceMs = 1500, cardMs = 120000, tellMs = 15000, lockedMs = 30 * 60000, brokenMs = 60000, managers = null, approvals = 'task', humanChecks = false, pauseMs = 3000, handoverMs = 0, trustGiven = false, vault = null, ownPointer = true, ownName = 'SwoopDive', platform = process.platform, fileState = fileThere, mail = null, guides = ours(),
   } = deps;
   for (const k of ['native', 'watcher', 'gate', 'grants', 'confirm']) if (!deps[k]) throw new Error(`createLiveLoop needs ${k}`);
   let unsaid = null; // while the person has the mouse the sign says so: anything but a question to them waits until they are done
@@ -208,7 +217,7 @@ function createLiveLoop(deps = {}) {
   const mailSvc = mail || createTempMail();
 
   function status() {
-    return current ? { running: current.status === 'running', runId: current.runId, status: current.status, paused: current.paused, actions: current.actions, frames: current.framesSent, live: true, backend: current.backend, mode: current.mode, timing: summarize(current.timing) } : { running: false, live: true };
+    return current ? { running: current.status === 'running', runId: current.runId, status: current.status, paused: current.paused, ...(current.dark ? { dark: DARK[current.dark][0] } : {}), actions: current.actions, frames: current.framesSent, live: true, backend: current.backend, mode: current.mode, timing: summarize(current.timing) } : { running: false, live: true };
   }
   function summarize(t) {
     const avg = (a) => (a.length ? Math.round(a.reduce((x, y) => x + y, 0) / a.length) : null);
@@ -239,7 +248,7 @@ function createLiveLoop(deps = {}) {
     const prof = speedProfile(speed);
     const r = { runId: 'dl-' + new Date(now()).toISOString().replace(/[-:.TZ]/g, '').slice(0, 14) + '-' + Math.random().toString(36).slice(2, 6), task: String(task).trim(), words: words == null ? String(task) : String(words), given: `${task}\n${words == null ? '' : words}`, typedSecrets: [], passed: new Set(), swift: [], lame: new Set(), noPaste: new Set(), selected: false, list: null, tabs: new Set(), field: null, tried: '', hint: '', app, status: 'running', stopReason: '', paused: false,
       actions: 0, framesSent: 0, startedAt: now(), lastUserInputAt: 0, abort: new AbortController(), frontChangedAt: 0, frames: new Map(), session: null, backend: '', pid: 0, appInfo: null, endWith: null, mode: ['background', 'show'].includes(mode) ? mode : 'drive',
-      verified: false, busy: false, asking: false, held: false, expired: false, minFrame: 0, seq: 0, scope: null, ownWindow: null, idle: false, idleSince: 0, nudges: 0, closerUntil: 0, closerInARow: 0, graceUntil: 0, waits: 0, looks: 0, heardAt: 0, unseen: 0, askedMs: 0, wakeUp: null, scrolled: 0, mark: null, same: { key: '', n: 0 }, trail: '', spot: null, handAt: 0, timing: { frames: 0, obsToCmd: [], queue: [], exec: [], nacks: 0, pausedMs: 0, firstCommandMs: null, steps: [] } };
+      verified: false, busy: false, asking: false, held: false, expired: false, minFrame: 0, seq: 0, scope: null, ownWindow: null, idle: false, idleSince: 0, nudges: 0, closerUntil: 0, closerInARow: 0, graceUntil: 0, waits: 0, looks: 0, heardAt: 0, unseen: 0, askedMs: 0, wakeUp: null, scrolled: 0, mark: null, same: { key: '', n: 0 }, trail: '', spot: null, handAt: 0, dark: '', wasDark: '', darkAt: 0, losses: 0, managers: [], veiled: new Set(), timing: { frames: 0, obsToCmd: [], queue: [], exec: [], nacks: 0, pausedMs: 0, firstCommandMs: null, steps: [] } };
     current = r;
     try { audit({ actor: 'swoopdive', runId: r.runId, action: 'run', decision: 'started', detail: { task: hide(r.task).slice(0, 200), app, mode: 'live' } }); } catch (e) {
       r.status = 'failed';
@@ -354,6 +363,7 @@ function createLiveLoop(deps = {}) {
       // A picture of the whole screen leaves out the host's badge; one of a single app has nothing else in it anyway.
       const excludePid = !pid && hud.pid ? await hud.pid() : 0;
       const w = await watcher.start({ fps: 30, scale, maxSide: captureSide, excludeBundle, ...(excludePid ? { excludePid } : {}), pid, crop: crop || undefined, near: win || undefined });
+      if (w && w.waits && r.session) { r.scope = { pid, crop, near: win, area: null }; return null; } // the screen was locked just then: the stream begins when there is something to see
       if (!w || w.ok === false) throw streamError((w && w.error) || watcher.lastError());
       r.scope = { pid, crop, near: win, area: !crop && w && w.pointsWidth > 0 ? { x: Number(w.originX) || 0, y: Number(w.originY) || 0, w: w.pointsWidth, h: w.pointsHeight } : null };
       lastSeen = -1; lastPic = 0;
@@ -384,6 +394,8 @@ function createLiveLoop(deps = {}) {
       const asOf = now();
       const fr = await watcher.frame({ quality: 0.7, mask, shortSide, grid: coords === 'k1000' || r.session.grid === false ? undefined : grid, region: region || undefined });
       if (!fr || !fr.jpeg || !stillGood()) return 0;
+      // A password manager's window is black in it: the AI hears why, once for each program.
+      if (managers) { const news = [...new Set([...(fr.hidden || []), managers.of(snap && snap.app)])].filter((n) => n && !r.veiled.has(n)); if (news.length) { for (const n of news) r.veiled.add(n); log({ kind: 'veiled', apps: news }); try { r.session.sendText(managers.told(news), { respond: false }); } catch (_) {} } }
       const id = ++r.seq;
       const meta = { width: fr.width, height: fr.height, scale: fr.scale || (fr.pointsWidth ? fr.width / fr.pointsWidth : 1), pointsWidth: Number(fr.pointsWidth) || 0, pointsHeight: Number(fr.pointsHeight) || 0, originX: Number(fr.originX) || 0, originY: Number(fr.originY) || 0 };
       if (!region) frameMeta = meta;
@@ -402,7 +414,7 @@ function createLiveLoop(deps = {}) {
       while (stillGood()) {
         if (late()) { r.expired = true; r.wakeUp(); return; }
         try {
-          if (r.session.patient) { await sleep(Math.max(100, Math.round(1000 / fps))); continue; } // a caller who asks for pictures gets one per step; others would only keep the helper busy
+          if (r.session.patient) { await sleep(Math.max(100, Math.round(1000 / fps))); if (watcher.onAway && !r.busy && !r.paused && stillGood()) await watcher.status({ maxAge: 200 }); continue; } // a caller who asks for pictures gets one per step; others would only keep the helper busy
           const quiet = !r.busy && !r.paused && !queue.length && !r.endWith && now() > r.closerUntil;
           // Asked, and not a word back for a while (an interrupted answer): count it as idle, so the nudge below comes.
           // A patient session (a person's chat behind it) takes the time it takes.
@@ -692,7 +704,7 @@ function createLiveLoop(deps = {}) {
       return `${title ? `"${title.slice(0, 80)}"` : 'A page'} is in front with text in it that you have not seen, so nothing was typed or deleted there. If a new page is meant, open one and look that it is empty`;
     };
     /** Why nothing is done just now: they have it wait, or they have the mouse themselves. */
-    const handOff = () => (r.byWish ? 'the user has SwoopDive wait; wait for the next frame' : 'the user is using the mouse or keyboard; wait for the next frame');
+    const handOff = () => (r.dark ? `${DARK[r.dark][0]}; wait for the next frame` : r.byWish ? 'the user has SwoopDive wait; wait for the next frame' : 'the user is using the mouse or keyboard; wait for the next frame');
     const takesKeys = async () => {
       if (typeof native.keys !== 'function' || r.mode === 'background') return '';
       let first = null; let k = null; let told = false; const t1 = now(); const nameOf = (x) => String((x && x.app && x.app.name) || '');
@@ -982,7 +994,7 @@ function createLiveLoop(deps = {}) {
     };
     /** One tool call → result object for the model. */
     async function execute(call) {
-      const t0 = now();
+      const t0 = now(); const losses = r.losses;
       asked = false; raised = false;
       const a = call.args || {};
       // Some models send the Return at the end as the two characters \\ and n; only there, so a path like C:\\new stays what it is.
@@ -1434,11 +1446,14 @@ function createLiveLoop(deps = {}) {
       }
       if (!stillGood()) return finish({ ok: false, reason: 'stopped' });
       if (r.paused) return finish({ ok: false, stale: true, reason: handOff() });
+      // Into a window that the AI cannot see nothing is clicked or typed.
+      const veiled = managers && ['click', 'drag', 'scroll', 'type', 'key', 'react', 'turn'].includes(call.name) && (managers.of(hit && hit.app) || (!pt && managers.of(appInfo))); if (veiled) { log({ kind: 'deny', cmd: safe, rule: 'password-manager' }); return finish({ ok: false, refused: true, reason: managers.refusal(veiled) }); }
       if (call.name === 'click' && !a.hover) { r.selected = false; if (r.swift.length && !(el && /field|text ?area|combo/i.test(`${el.kind || ''} ${el.role || ''}`))) { const why = await arrived(); if (why) return finish({ ok: false, reason: why, under }); } }
       try { audit({ actor: 'swoopdive', runId: r.runId, action: safe, decision: 'allowed', detail: { rule: verdict.rule, category: verdict.category, app: appInfo && appInfo.name, under, mode: 'live', approved: verdict.verdict === 'confirm', paused: verdict.verdict === 'pause' || undefined } }); }
       catch (_) { r.endWith = { status: 'failed', message: 'The audit ledger could not be written, so SwoopDive stopped before acting.' }; return finish({ ok: false, reason: 'audit' }); }
       r.pageWas = String(((engine && engine.last && engine.last()) || {}).focusedWindow || ''); r.did = { kind: call.name, scene: r.scene || null, name: String(a.name || a.target || ''), path: call.name === 'type' && /^(?:[/~]|[a-z]:[\\/]|\\\\)\S/i.test(String(a.text || '')) && !/[\r\n]/.test(String(a.text || '')) };
       try { r.mark = r.markWas = await watcher.status({ maxAge: 60 }); } catch (_) { r.mark = r.markWas = null; } // what the screen was like just before: its effect is measured from here
+      if (r.endWith) return finish({ ok: false, reason: 'the screen can no longer be seen' }); if (r.dark || r.losses !== losses) return finish({ ok: false, stale: true, hand: true, reason: r.dark ? handOff() : `${(DARK[r.wasDark] || DARK.broken)[1].replace(/^T/, 't')} for a moment; look at the new picture` }); // seen before then, so not acted on
       const pid = r.mode === 'background' && appInfo && appInfo.pid > 0 ? appInfo.pid : undefined;
       try {
         if (cmd.file) return finish((await openGiven(cmd.file, cmd.app)) ? { ok: true, via: 'open' } : { ok: false, reason: `the file did not open${cmd.app ? ` in ${cmd.app}` : ''}` });
@@ -1694,9 +1709,17 @@ function createLiveLoop(deps = {}) {
       r.timing.nacks++;
       log({ kind: 'nack', cmd: safe, frameId: fid, why: 'user input since' });
       emit({ type: 'swoopdive', kind: 'nack', runId: r.runId, command: safe, frameId: fid, why: 'user input since' });
-      reply([{ id: c.id, name: c.name, result: { ok: false, stale: true, hand: true, reason: r.byWish ? 'the user has SwoopDive wait; wait for the next frame' : 'the user acted after that frame; wait for the next one' } }]);
+      reply([{ id: c.id, name: c.name, result: { ok: false, stale: true, hand: true, reason: r.dark ? handOff() : r.byWish ? 'the user has SwoopDive wait; wait for the next frame' : 'the user acted after that frame; wait for the next one' } }]);
     };
-    r.yieldTo = (reason, kind) => { if (r.paused) return; r.paused = true; r.byWish = kind === 'writing'; seenAt = null; emit({ type: 'swoopdive', kind: 'paused', runId: r.runId, reason, ...(r.writes ? { writing: true } : {}) }); log({ kind: 'pause', reason: kind }); for (const c of queue.splice(0, queue.length)) refuse(c); if (r.wakeUp) r.wakeUp(); };
+    r.yieldTo = (reason, kind) => { if (r.paused) return; r.paused = true; r.byWish = kind === 'writing'; seenAt = null; emit({ type: 'swoopdive', kind: 'paused', runId: r.runId, reason, ...(r.writes ? { writing: true } : {}), ...(r.dark ? { dark: r.dark, until: DARK[r.dark][2] } : {}) }); log({ kind: 'pause', reason: kind }); for (const c of queue.splice(0, queue.length)) refuse(c); if (r.wakeUp) r.wakeUp(); };
+    if (watcher.onAway) watcher.onAway((why) => {
+      if (r.status !== 'running' || !r.session) return; // at the start of a job the start itself says it
+      r.minFrame = r.seq + 1; lastSeen = -1; lastPic = 0; r.losses++; // whatever was seen before this moment is not acted on any more
+      if (!why) { r.dark = ''; return; }
+      if (!DARK[why]) { r.dark = ''; r.endWith = SHUT[why] || { status: 'failed', code: 'no_permission', message: streamError('-3801').message }; r.wakeUp(); return; }
+      if (!r.dark) r.darkAt = now(); r.dark = r.wasDark = why; const reason = DARK[why][0];
+      if (r.paused) { emit({ type: 'swoopdive', kind: 'paused', runId: r.runId, reason, dark: why, until: DARK[why][2] }); log({ kind: 'pause', reason: why }); } else r.yieldTo(reason, why);
+    });
     const reply = (results, respond = false) => { try { if (r.session.sendToolResults) r.session.sendToolResults(results, { respond }); else for (const x of results) r.session.sendToolResult(x, { respond }); } catch (_) {} };
     let said = ''; // the model's words, told once per answer
     const onEvent = (ev) => {
@@ -1709,6 +1732,7 @@ function createLiveLoop(deps = {}) {
       else if (ev.kind === 'error') { r.sessionError = ev.error; stop('live_error'); }
       else if (ev.kind === 'closed') { r.sessionError = `the connection closed${ev.code ? ` (${ev.code}${ev.reason ? ` ${String(ev.reason).slice(0, 120)}` : ''})` : ''}`; stop('closed'); }
     };
+    r.managers = managers ? managers.named(r.words) : [];
     try {
       if (app) { label(`Opening ${app}`); try { await bringFront(app); } catch (_) {} }
       // The target app first (its pid and front window scope the capture), then the stream, then the session.
@@ -1761,15 +1785,24 @@ function createLiveLoop(deps = {}) {
         if (r.paused) {
           const t0 = now();
           // However long it takes: a hand on the mouse never ends a job. Now and then they are told what it waits for.
-          for (let told = t0; stillGood() && (r.writes || now() - r.lastUserInputAt < resumeAfterMs);) { await sleep(r.writes ? 40 : 100); if (r.writes) told = now(); if (now() - told >= tellMs) { told = now(); emit({ type: 'swoopdive', kind: 'paused', runId: r.runId, still: true, reason: 'you are using the mouse or keyboard' }); } }
-          if (!stillGood()) break;
+          for (let told = t0; stillGood() && !r.endWith;) {
+            if (!(r.writes || r.dark || now() - r.lastUserInputAt < resumeAfterMs)) { if (watcher.onAway) await watcher.status(); if (!r.dark) break; } // they have let go, and there is a picture
+            if (r.dark) { // a locked screen is looked at again and again, and nothing is done before there is a new picture
+              await sleep(500); await watcher.status(); told = now(); const most = r.dark === 'broken' ? brokenMs : lockedMs;
+              if (r.dark && now() - r.darkAt >= most) r.endWith = { status: 'failed', code: 'no_picture', message: `${DARK[r.dark][1]} for ${most < 90000 ? `${Math.round(most / 1000)} seconds` : `${Math.round(most / 60000)} minutes`}, so SwoopDive has ended this job. Nothing was done in that time. Start it again to go on.` };
+              continue;
+            }
+            await sleep(r.writes ? 40 : 100); if (r.writes) told = now(); if (now() - told >= tellMs) { told = now(); emit({ type: 'swoopdive', kind: 'paused', runId: r.runId, still: true, reason: 'you are using the mouse or keyboard' }); }
+          }
+          if (!stillGood()) break; if (r.endWith) continue;
           r.paused = false; r.timing.pausedMs += now() - t0;
           r.minFrame = r.seq + 1;
           emit({ type: 'swoopdive', kind: 'resumed', runId: r.runId, afterMs: now() - t0 });
           if (unsaid != null) label(unsaid); log({ kind: 'resume', afterMs: now() - t0 });
           await sendFrame(true);
-          if (r.cutOff) { reply(r.cutOff.map((x) => ({ ...x, result: { ...x.result, newest_frame: lastSentFrame } }))); r.cutOff = null; }
-          try { r.session.sendText(`${r.byWish ? 'The user had SwoopDive wait' : 'The user touched the mouse or keyboard'}; continue from frame ${lastSentFrame}.`); } catch (_) {}
+          if (r.cutOff && !r.dark) { reply(r.cutOff.map((x) => ({ ...x, result: { ...x.result, newest_frame: lastSentFrame } }))); r.cutOff = null; }
+          const passed = r.wasDark; r.wasDark = r.dark; if (r.dark) continue; // it went again while the new picture was taken
+          try { r.session.sendText(`${passed ? DARK[passed][1] : r.byWish ? 'The user had SwoopDive wait' : 'The user touched the mouse or keyboard'}; continue from frame ${lastSentFrame}.`); } catch (_) {}
         }
         const call = await next();
         if (!call) continue;
@@ -1789,6 +1822,8 @@ function createLiveLoop(deps = {}) {
         // One step at a time: what else the model queued was planned before it saw this step's result.
         const rest = acted ? queue.splice(0, queue.length) : [];
         if (res.ok === false && (r.paused || /^(?:the user (?:took over|acted after|is using)|user input since)/.test(String(res.reason || '')))) res.hand = true;
+        if (res.ok === false && !r.dark && watcher.onAway && /the screen is locked$/.test(String(res.reason || ''))) await watcher.status(); // the helper takes no click and no key then
+        if (res.ok === false && r.dark && !r.endWith) { res.hand = true; res.reason = `${DARK[r.dark][0]}${(/ after \d+ .*$/.exec(String(res.reason || '')) || [''])[0]}; wait for the next frame`; }
         const results = [{ id: call.id, name: call.name, result: res }];
         for (const c of rest) { r.timing.nacks++; log({ kind: 'nack', cmd: describeCall(c), why: 'superseded' }); results.push({ id: c.id, name: c.name, result: { ok: false, superseded: true, reason: 'one step at a time: look at the frame after your last action before the next command' } }); }
         if (r.endWith) { reply(results); result = r.endWith; break; }
@@ -1833,6 +1868,7 @@ function createLiveLoop(deps = {}) {
           const status = effect && effect.status;
           if (r.session.pictureFirst) {
             const id = await sendFrame(true, { status });
+            if (!id && r.dark && r.session.patient) { r.cutOff = results; r.busy = false; continue; } // done, but its picture comes only when there is one again
             if (!id && r.held) { result = { status: 'handover', message: HELD }; reply(results); break; }
             results[results.length - 1].result = { ...results[results.length - 1].result, newest_frame: id || lastSentFrame };
             reply(results, true);
@@ -1858,6 +1894,8 @@ function createLiveLoop(deps = {}) {
     try { await watcher.stop(); } catch (_) {}
     if (r.beside) { try { await native.beside(false); } catch (_) {} }
     if (!result) result = r.sessionError ? { status: 'failed', message: `The live session failed: ${String(r.sessionError).slice(0, 200)}` } : { status: 'stopped', message: `Stopped (${r.stopReason || 'user'}).` };
+    // The job names a password manager, and that one was hidden: the user hears why nothing of it was read, whatever the AI made of it.
+    if (r.managers.length && r.veiled.size && !/\b(?:hidden|hides?|cannot see|can['’]t see)\b/i.test(String(result.message || ''))) result = { ...result, message: `${String(result.message || '').trim()} ${managers.why(r.managers)}`.trim() };
     r.status = result.status; if (result.message) result = { ...result, message: hide(result.message, r.typedSecrets) };
     const summary = { ...result, runId: r.runId, actions: r.actions, frames: r.framesSent, ms: now() - r.startedAt, live: true, backend: r.backend, mode: r.mode, timing: summarize({ ...r.timing, askedMs: r.askedMs }), evidence };
     auditSoft({ actor: 'swoopdive', runId: r.runId, action: 'run', decision: result.status, detail: { message: String(result.message || '').slice(0, 200), actions: r.actions, frames: r.framesSent, mode: 'live' } });

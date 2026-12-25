@@ -29,7 +29,7 @@ import Foundation
 import ScreenCaptureKit
 import Vision
 
-let HELPER_VERSION = "1.20.1" // 1.20.1: a window that only floats where menus do (SwoopDive's own box) is no open menu, so no click waits for it to close; 1.20.0: a tree asks for the actions of an element only where they say something new, and the page of an Electron program is asked for every five seconds and not with every question. 1.19.0: the keys of the number pad; `real`, modifiers pressed for a program that draws itself while the person works beside it. 1.18.0: `paste`, a long text at once; modifiers pressed as keys of their own. 1.17.0: `prose`, words that macOS does not correct. 1.16.1: `host`, the program whose floating window no click is meant for. 1.16.0: an identity of its own (Info.plist) together with `hush`. 1.15.3: a line may take its time; `hush`. 1.15.2: one process at a time prepares the word reader, and reading what came and went has a limit. 1.15.1: the arrow is lent to programs that ask macOS for it; dialogs of an app that another program started. 1.15.0: `shapes` with `marks` (small drawings that stand alone) and with `cuts` (small parts of the picture for the recogniser of icons); 1.14.1: long keys, lines and turns end with the stop, files dragged beside the person; 1.14.0: `click` with `pressMs`, `drag` with `restMs`; 1.13.2: `shapes` with `page` and `stays` says when that page is gone; 1.13.1: also while it waits; 1.13.0: a reflex ends before its next click when the page it began on is gone (`react_start` with `page`); 1.12.0: `type` with `holdMs`; 1.11.0: the words are read along while the screen changes (`ocr` with `live`), a quick reader until the accurate one is ready; 1.10.0: `ocr` reads again only what changed, `react_start`/`react_status`/`react_stop`, `shapes`, `turn`; 1.9.0: `hold`, `through`, `ax_node` with `show`; 1.8.0: `menus`, `ocr` with `find`, the word reader is loaded ahead; 1.6.0: `--badge`, `excludePid`; 1.7.0: `patch`, `ocr`, `type` with `chunks`, the display with the window in front
+let HELPER_VERSION = "1.21.0" // 1.21.0: a stream that ends by itself (locked screen, sleeping display, the user, the permission) says so and gives no picture of before; no click and no key into a locked screen; `hide`, programs whose windows are black in every picture and whose words are left out. 1.20.1: a window that only floats where menus do (SwoopDive's own box) is no open menu, so no click waits for it to close. 1.20.0: a tree asks for the actions of an element only where they say something new, and the page of an Electron program is asked for every five seconds and not with every question. 1.19.0: the keys of the number pad; `real`, modifiers pressed for a program that draws itself while the person works beside it. 1.18.0: `paste`, a long text at once; modifiers pressed as keys of their own. 1.17.0: `prose`, words that macOS does not correct. 1.16.1: `host`, the program whose floating window no click is meant for. 1.16.0: an identity of its own (Info.plist) together with `hush`. 1.15.3: a line may take its time; `hush`. 1.15.2: one process at a time prepares the word reader, and reading what came and went has a limit. 1.15.1: the arrow is lent to programs that ask macOS for it; dialogs of an app that another program started. 1.15.0: `shapes` with `marks` (small drawings that stand alone) and with `cuts` (small parts of the picture for the recogniser of icons); 1.14.1: long keys, lines and turns end with the stop, files dragged beside the person; 1.14.0: `click` with `pressMs`, `drag` with `restMs`; 1.13.2: `shapes` with `page` and `stays` says when that page is gone; 1.13.1: also while it waits; 1.13.0: a reflex ends before its next click when the page it began on is gone (`react_start` with `page`); 1.12.0: `type` with `holdMs`; 1.11.0: the words are read along while the screen changes (`ocr` with `live`), a quick reader until the accurate one is ready; 1.10.0: `ocr` reads again only what changed, `react_start`/`react_status`/`react_stop`, `shapes`, `turn`; 1.9.0: `hold`, `through`, `ax_node` with `show`; 1.8.0: `menus`, `ocr` with `find`, the word reader is loaded ahead; 1.6.0: `--badge`, `excludePid`; 1.7.0: `patch`, `ocr`, `type` with `chunks`, the display with the window in front
 
 // MARK: - Output
 
@@ -520,17 +520,17 @@ var beside = false
 var ownApp: pid_t = 0
 var aimed: ScreenWindow? = nil // where the mouse events of this request go
 var signPid: pid_t = 0         // SwoopDive's own sign and pointer
-struct ScreenWindow { let id: Int; let pid: pid_t; let layer: Int; let box: CGRect }
+struct ScreenWindow { let id: Int; let pid: pid_t; let layer: Int; let box: CGRect; var alpha = 1.0 }
 
 func realFront() -> NSRunningApplication? { let b = beside; beside = false; defer { beside = b }; return frontApp() }
 
-/// Every window on the screen, the front one first.
-func windowsNow() -> [ScreenWindow] {
+/// Every window on the screen, the front one first. `clear`: also those that are drawn quite clear just now, and SwoopDive's own sign.
+func windowsNow(clear: Bool = false) -> [ScreenWindow] {
     let all = (CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]]) ?? []
     return all.compactMap { w in
         guard let b = w[kCGWindowBounds as String], let box = CGRect(dictionaryRepresentation: b as! CFDictionary), let id = w[kCGWindowNumber as String] as? Int, let pid = w[kCGWindowOwnerPID as String] as? Int else { return nil }
-        if ((w[kCGWindowAlpha as String] as? Double) ?? 1) < 0.02 || pid_t(pid) == signPid { return nil }
-        return ScreenWindow(id: id, pid: pid_t(pid), layer: (w[kCGWindowLayer as String] as? Int) ?? 0, box: box)
+        let alpha = (w[kCGWindowAlpha as String] as? Double) ?? 1; if !clear && (alpha < 0.02 || pid_t(pid) == signPid) { return nil }
+        return ScreenWindow(id: id, pid: pid_t(pid), layer: (w[kCGWindowLayer as String] as? Int) ?? 0, box: box, alpha: clear && (w[kCGWindowSharingState as String] as? Int) == 0 ? 0 : alpha) // one that lets nobody take a picture of it is not in the picture either
     }
 }
 /// Is a small window of the app open right below or above this field, as Safari's list of accounts is?
@@ -1378,6 +1378,8 @@ final class WatchState {
     var originX = 0.0, originY = 0.0   // 1.5.0: a cropped capture's top-left in screen points
     var fps = 0.0
     var error = ""
+    var ended = ""               // why macOS ended the stream by itself (`endReason`), "" while it runs
+    var veil = Veil.Look()       // where windows that stay hidden are in the kept picture
     var given: [(id: Int, bgra: [UInt8], w: Int, h: Int)] = [] // the last two pictures handed out, in color (`react_start`)
     var looks: [(id: Int, luma: [UInt8], w: Int, h: Int)] = [] // what the last pictures handed out looked like, small and grey (`patch`)
 }
@@ -1419,8 +1421,14 @@ final class WatchOutput: NSObject, SCStreamOutput, SCStreamDelegate {
         let w = CVPixelBufferGetWidth(pb), h = CVPixelBufferGetHeight(pb), stride = CVPixelBufferGetBytesPerRow(pb)
         let p = base.assumingMemoryBound(to: UInt8.self)
         if reflex.on { reflex.see(p, w, h, stride, shown: ((CMSampleBufferGetSampleAttachmentsArray(sb, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]])?.first?[.displayTime] as? UInt64) ?? mach_absolute_time()) }
-        let g = lumaGrid(p, w, h, stride)
+        keep(p, w, h, stride)
+    }
+    /// The new picture, and where hidden windows are in it.
+    func keep(_ p: UnsafePointer<UInt8>, _ w: Int, _ h: Int, _ stride: Int) {
+        let g = lumaGrid(p, w, h, stride), hidden = veil.look()
         watch.lock.lock(); defer { watch.lock.unlock() }
+        if !over.isEmpty { return } // a late one, of before the end
+        watch.veil = hidden
         if diary.on { diary.see(p, w, h, stride, before: watch.width == w && watch.height == h ? watch.bgra : []) }
         var changed = 0
         if watch.grid.count == g.count { for i in 0..<g.count where abs(Int(watch.grid[i]) - Int(g[i])) > 10 { changed += 1 } } else { changed = g.count }
@@ -1440,10 +1448,133 @@ final class WatchOutput: NSObject, SCStreamOutput, SCStreamDelegate {
             watch.keptFrame = watch.frames; watch.keptAt = watch.lastFrameAt
         }
     }
+    var over = "" // why this stream has ended; under the lock of `watch`
     func stream(_ stream: SCStream, didStopWithError error: Error) {
-        watch.lock.lock(); watch.error = "\(error)"; watch.lock.unlock()
+        let why = endReason((error as NSError).code, allowed: CGPreflightScreenCaptureAccess(), dark: darkNow())
+        watch.lock.lock(); over = why; let mine = watchOutput === self; if mine { watch.error = "\(error)"; streamOver(why) }; watch.lock.unlock()
+        if mine { reflex.end("the picture of the screen ended") }
     }
 }
+
+// MARK: - When there is nothing to see
+//
+// macOS ends the stream by itself when the screen is locked or its display sleeps, when the person stops the sharing in the menu bar, and
+// when the permission is taken away. The last picture is one of before then: it is thrown away, `watch_status` says `watching: false` and
+// why, and the engine starts a new stream when there is something to see again (not after the person's own stop, nor without the permission).
+/// "locked"; "asleep", which also stands for a screen that another user of this Mac has now; "" when it can be seen.
+func darkNow() -> String {
+    let s = CGSessionCopyCurrentDictionary() as? [String: Any]
+    if (s?["CGSSessionScreenIsLocked"] as? NSNumber)?.boolValue == true { return "locked" }
+    return CGDisplayIsAsleep(CGMainDisplayID()) != 0 || (s?["kCGSSessionOnConsoleKey"] as? NSNumber)?.boolValue == false ? "asleep" : ""
+}
+var darkAt = Date.distantPast, darkWas = ""
+/// The same for the commands, asked at most five times a second. Only "locked" is certain by itself: a Mac without a display, or one used from afar, can say the other all day.
+func darkLately() -> String { if Date().timeIntervalSince(darkAt) >= 0.2 { darkWas = darkNow(); darkAt = Date() }; return darkWas }
+/// -3817 is the person's own stop, -3801 the missing permission (SCStreamError). On a dark screen it is always the screen, whatever macOS calls it.
+func endReason(_ code: Int, allowed: Bool, dark: String) -> String {
+    if !dark.isEmpty { return dark }; if code == -3817 { return "user" }; return code == -3801 || !allowed ? "permission" : "system"
+}
+/// Called with the lock of the pictures held: from here on there is no picture any more, until a new stream brings one.
+func streamOver(_ why: String) {
+    watch.ended = why; watchRuns += 1; watch.frames = 0; watch.changeFrame = 0; watch.keptFrame = 0; watch.width = 0; watch.height = 0; watch.changedCells = 0
+    watch.bgra = []; watch.grid = []; watch.looks = []; watch.given = []; watch.veil = Veil.Look(); diary.clear()
+    if #available(macOS 12.3, *) { (watchOutput as? WatchOutput)?.over = why }
+}
+
+// MARK: - Windows that stay hidden
+//
+// `hide` of `watch_start` names programs by the beginning of their bundle id: password managers. Where a window of theirs can be seen in the
+// picture is added to the `mask` of whatever is told of that picture: the picture itself, its words, its shapes, and what came and went.
+// It is found out when a picture comes, because by the time somebody asks for it the window can have moved or gone. The numbers of the
+// windows are asked for each time (about 0.05 ms); the whole list (about 0.4 ms) only while there is a new window or one that stays hidden.
+final class Veil {
+    struct Piece { let box: CGRect; let name: String }
+    /// `now`: as the windows stood when the picture came. `near`: also as they stood in the 0.4 s before, for one that shows a window on its way or closing.
+    struct Look { var now: [Piece] = [], near: [Piece] = [] }
+    enum Kind { case plain, hidden(String), outside } // outside: not in the picture at all
+    let lock = NSLock()
+    private var starts: [String] = [], host = "", only: pid_t = 0, kinds: [Int: Kind] = [:], last: [Piece] = [], boxes: [Int: CGRect] = [:], trail: [(piece: Piece, until: Date)] = []
+    private var out: Set<Int> = [], maybeOut: Set<Int> = [] // the windows left out of the stream: for certain, and perhaps while that changes
+    typealias Numbers = @convention(c) (UInt32, UInt32) -> Unmanaged<CFArray>?
+    private let numbers = symbol("CGWindowListCreate", Numbers.self)
+
+    func begin(_ req: [String: Any], out left: Set<Int>) {
+        lock.lock(); defer { lock.unlock() }
+        starts = ((req["hide"] as? [String]) ?? []).map { $0.lowercased() }.filter { !$0.isEmpty }; host = text(req["excludeBundle"]); only = pid_t(Int(num(req["pid"], 0)))
+        kinds = [:]; last = []; boxes = [:]; trail = []; out = left; maybeOut = left
+    }
+    func leaving(_ next: Set<Int>) { lock.lock(); out.formIntersection(next); maybeOut.formUnion(next); lock.unlock() }
+    func left(_ now: Set<Int>) { lock.lock(); out = now; maybeOut = now; lock.unlock() }
+    /// "com.agilebits.onepassword" is meant with everything that goes on with a dot, a line or a number, not "com.agilebits.onepasswordless".
+    static func belongs(_ id: String, _ starts: [String]) -> Bool {
+        let id = id.lowercased(); return starts.contains { s in id == s || (id.hasPrefix(s) && !(id[id.index(id.startIndex, offsetBy: s.count)].isLetter)) }
+    }
+    private func kindOf(_ pid: pid_t) -> Kind? {
+        if pid == signPid { return .outside }
+        guard let ra = NSRunningApplication(processIdentifier: pid), let id = ra.bundleIdentifier else {
+            var path = [CChar](repeating: 0, count: 4096); guard proc_pidpath(pid, &path, 4096) > 0 else { return kill(pid, 0) != 0 && errno == EPERM ? .plain : nil } // a process of macOS itself, as the one that draws the menu bar
+            let p = String(cString: path); guard let end = p.range(of: ".app/") else { return .plain } // a process inside a program's folder is that program's: it draws a window for it, or is only just starting
+            guard let b = Bundle(path: String(p[..<end.lowerBound]) + ".app"), let id = b.bundleIdentifier else { return nil }
+            if Veil.belongs(id, starts) { return .hidden((b.object(forInfoDictionaryKey: "CFBundleName") as? String) ?? "a password manager") }
+            return !host.isEmpty && id == host ? .outside : .plain
+        }
+        if Veil.belongs(id, starts) { return .hidden(ra.localizedName ?? "a password manager") }
+        return !host.isEmpty && id == host ? .outside : .plain
+    }
+    /// What of `box` can be seen with the windows `over` it. Their round corners let through what lies behind.
+    static func uncovered(_ box: CGRect, _ over: [CGRect]) -> [CGRect] {
+        var left = [box]
+        for o in over where o.intersects(box) {
+            for (dx, dy) in [(0.0, 26.0), (26.0, 0.0), (8.0, 8.0)] {
+                let cut = o.insetBy(dx: dx, dy: dy); if cut.isNull || cut.isEmpty { continue }
+                left = left.flatMap { b -> [CGRect] in
+                    let i = b.intersection(cut); if i.isNull || i.isEmpty { return [b] }
+                    return [CGRect(x: b.minX, y: b.minY, width: b.width, height: i.minY - b.minY), CGRect(x: b.minX, y: i.maxY, width: b.width, height: b.maxY - i.maxY),
+                            CGRect(x: b.minX, y: i.minY, width: i.minX - b.minX, height: i.height), CGRect(x: i.maxX, y: i.minY, width: b.maxX - i.maxX, height: i.height)].filter { $0.width >= 0.5 && $0.height >= 0.5 }
+                }
+            }
+            if left.count > 300 { return [box] }
+        }
+        return left
+    }
+    /// The pieces in `all`, the front window first. A window lies over another only when it is certainly in the picture and not clear.
+    static func pieces(_ all: [ScreenWindow], kind: (ScreenWindow) -> Kind, solid: (ScreenWindow) -> Bool, only: pid_t = 0, was: [Int: CGRect] = [:]) -> (now: [Piece], moved: [Piece], boxes: [Int: CGRect]) {
+        var now: [Piece] = [], moved: [Piece] = [], boxes: [Int: CGRect] = [:]
+        for (i, w) in all.enumerated() {
+            guard case .hidden(let name) = kind(w), only <= 0 || only == w.pid, !(w.layer == 25 && w.box.height < 50) else { continue } // its sign in the menu bar says nothing
+            let over = only > 0 ? [] : all[..<i].filter { o in if case .plain = kind(o) { return (o.layer == 0 || o.layer == 101) && o.alpha > 0.99 && solid(o) }; return false }.map { $0.box }
+            boxes[w.id] = w.box; now += uncovered(w.box, over).map { Piece(box: $0, name: name) }
+            if let b = was[w.id], b != w.box { moved.append(Piece(box: b.union(w.box).insetBy(dx: -40, dy: -40), name: name)) }
+        }
+        return (now, moved, boxes)
+    }
+    func look() -> Look {
+        lock.lock(); defer { lock.unlock() }; if starts.isEmpty { return Look() }
+        if let f = numbers, let list = f(CGWindowListOption.optionOnScreenOnly.rawValue, 0)?.takeRetainedValue() {
+            var plain = true
+            for i in 0..<CFArrayGetCount(list) { switch kinds[Int(bitPattern: CFArrayGetValueAtIndex(list, i)) & 0xffff_ffff] { case .plain?, .outside?: continue; default: plain = false }; if !plain { break } }
+            if plain { boxes = [:]; return Look(now: [], near: near([], [])) }
+        }
+        let all = windowsNow(clear: true); if kinds.count > 4000 { kinds = [:] }
+        for w in all where kinds[w.id] == nil { if let k = kindOf(w.pid) { kinds[w.id] = k } }
+        let p = Veil.pieces(all.filter { !out.contains($0.id) }, kind: { self.kinds[$0.id] ?? .outside }, solid: { !self.maybeOut.contains($0.id) && isApp($0.pid) }, only: only, was: boxes)
+        boxes = p.boxes; return Look(now: p.now, near: near(p.now, p.moved))
+    }
+    private func near(_ now: [Piece], _ moved: [Piece]) -> [Piece] {
+        let t = Date(), gone = last.filter { l in !now.contains { $0.box == l.box } }
+        trail = trail.filter { $0.until > t } + (gone + moved).map { (piece: $0, until: t + 0.4) }; last = now
+        return now + trail.map { $0.piece }
+    }
+    /// The pieces that count for the kept picture, asked for `age` seconds after it came: when no newer one has followed for a while, nothing was on its way.
+    static func counting(_ l: Look, age: Double, fps: Double) -> [Piece] { age > 0.2 + 2 / Swift.max(1, fps) ? l.now : l.near }
+    /// The programs of which more is hidden than what shows at a round corner.
+    static func names(_ list: [Piece]) -> [String] { var out: [String] = []; for p in list where Swift.min(p.box.width, p.box.height) >= 30 && !out.contains(p.name) { out.append(p.name) }; return out }
+}
+let veil = Veil()
+/// Called with the lock of the pictures held.
+func veiled() -> [Veil.Piece] { Veil.counting(watch.veil, age: Date().timeIntervalSince(watch.keptAt), fps: watch.fps) }
+/// What is black in the picture and left out of its words: what the request wants (`mask`), and the windows that stay hidden. Called with the lock of the pictures held.
+func masked(_ req: [String: Any]) -> [CGRect] { ((req["mask"] as? [[String: Any]]) ?? []).map { CGRect(x: num($0["x"]), y: num($0["y"]), width: num($0["w"]), height: num($0["h"])) } + veiled().map { $0.box } }
 
 // MARK: - The diary
 //
@@ -1494,6 +1625,10 @@ final class Diary {
     }
     private func note(_ p: UnsafePointer<UInt8>, _ stride: Int, _ old: UnsafePointer<UInt8>, _ w: Int, _ h: Int, _ a0: Int, _ b0: Int, _ a1: Int, _ b1: Int, _ began: Date, _ t: Date) {
         let told = began < since; if told, t.timeIntervalSince(began) > 5 { return } // it stood on the screen that was told: only of use where one light follows the other
+        if !watch.veil.near.isEmpty { // what stood in a window that stays hidden is not kept, not even for a moment
+            let kx = watch.pointsW / Double(w), ky = watch.pointsH / Double(h), r = CGRect(x: watch.originX + Double(a0) * kx, y: watch.originY + Double(b0) * ky, width: Double(a1 - a0) * kx, height: Double(b1 - b0) * ky).insetBy(dx: -10, dy: -10)
+            if watch.veil.near.contains(where: { $0.box.intersects(r) }) { return }
+        }
         // Exactly where it changed. The caret that blinks in a field is thinner than any sign.
         var x0 = a1, x1 = a0, y0 = b1, y1 = b0; let s = (a1 - a0) * (b1 - b0) > 60000 ? 3 : 1
         var y = b0; while y <= b1 { var x = a0; while x <= a1 { let i = y * stride + x * 4, j = (y * w + x) * 4; if abs(Int(p[i]) - Int(old[j])) + abs(Int(p[i + 1]) - Int(old[j + 1])) + abs(Int(p[i + 2]) - Int(old[j + 2])) > 60 { x0 = Swift.min(x0, x); x1 = Swift.max(x1, x); y0 = Swift.min(y0, y); y1 = Swift.max(y1, y) }; x += s }; y += s }
@@ -1524,8 +1659,7 @@ final class Diary {
         let kx = w > 0 ? pw / Double(w) : 1, ky = h > 0 ? ph / Double(h) : 1, area = (req["area"] as? [String: Any]).map { CGRect(x: num($0["x"]), y: num($0["y"]), width: num($0["w"]), height: num($0["h"])) }
         if let a = area, kx > 0, ky > 0 { home = CGRect(x: (a.minX - ox) / kx, y: (a.minY - oy) / ky, width: a.width / kx, height: a.height / ky) }
         if !on { on = true; clear(t) } else if (req["mark"] as? Bool) == true { events = []; since = t.addingTimeInterval(-Swift.max(0, Swift.min(3000, num(req["ago"]))) / 1000) }
-        watch.lock.unlock(); guard w > 0, h > 0, now.count == w * h * 4 else { return ["ok": true, "events": []] }
-        let masks = ((req["mask"] as? [[String: Any]]) ?? []).map { CGRect(x: num($0["x"]), y: num($0["y"]), width: num($0["w"]), height: num($0["h"])) }
+        let masks = masked(req); watch.lock.unlock(); guard w > 0, h > 0, now.count == w * h * 4 else { return ["ok": true, "events": []] }
         let some = was.filter { q in let r = CGRect(x: ox + Double(q.x0) * kx, y: oy + Double(q.y0) * ky, width: Double(q.x1 - q.x0) * kx, height: Double(q.y1 - q.y0) * ky); return !masks.contains { $0.intersects(r) } && (area == nil || area!.contains(CGPoint(x: r.midX, y: r.midY))) }.suffix(80)
         if some.isEmpty { return ["ok": true, "events": []] }; let list = Array(some); var said = [String](repeating: "", count: list.count); let lock = NSLock(), from = Swift.max(0, list.count - 48)
         if readerReady { DispatchQueue.concurrentPerform(iterations: list.count - from) { k in let n = list.count - from - 1 - k; if Date().timeIntervalSince(t) > 0.9 { return }; let v = Diary.words(list[from + n]); // the newest first; on a busy computer the oldest go without their words, nothing waits for them
@@ -1745,8 +1879,12 @@ let acting = NSLock() // one hand: a reflex and a command of the loop never act 
 /// Each with its box in screen points, its color and how much of the box it fills. Nothing leaves this process but these numbers.
 var steeredPage: AXUIElement? = nil // the page on which something is being steered
 func shapesNow(_ all: Bool = false, marks: Bool = false) throws -> [String: Any] {
-    watch.lock.lock(); let w = watch.width, h = watch.height, bytes = watch.bgra, pw = watch.pointsW, ph = watch.pointsH, ox = watch.originX, oy = watch.originY, id = watch.keptFrame; watch.lock.unlock()
+    watch.lock.lock(); let w = watch.width, h = watch.height, bytes = watch.bgra, pw = watch.pointsW, ph = watch.pointsH, ox = watch.originX, oy = watch.originY, id = watch.keptFrame, masks = veiled(); watch.lock.unlock()
     guard w > 0, h > 0, pw > 0, bytes.count == w * h * 4 else { throw bad("no_frame", "no frame yet") }
+    let secret = { (d: [String: Any]) -> Bool in // most of it lies in a window that stays hidden
+        if masks.isEmpty { return false }; let r = CGRect(x: num(d["x"]), y: num(d["y"]), width: num(d["w"]), height: num(d["h"])); var a = 0.0
+        for m in masks { let i = m.box.intersection(r); if !i.isNull { a += Double(i.width * i.height) } }; return a * 2 > Double(r.width * r.height)
+    }
     let s = Swift.max(1, w / 1100), gw = w / s, gh = h / s, kx = pw / Double(w), ky = ph / Double(h)
     var c = [Int32](repeating: 0, count: gw * gh), out: [(n: Int, line: [String: Any])] = []
     var sizes: [Int32] = [], alone: [[String: Any]] = [] // how large each area is; what was seen carries the number of its area, below zero
@@ -1767,7 +1905,7 @@ func shapesNow(_ all: Bool = false, marks: Bool = false) throws -> [String: Any]
         }
         if marks { alone = marksOn(m, sizes, gw, gh, 1 / (Double(s) * kx)).map { ["x": Int(ox + Double($0.x0 * s) * kx), "y": Int(oy + Double($0.y0 * s) * ky), "w": Int((Double($0.w * s) * kx).rounded(.up)), "h": Int((Double($0.h * s) * ky).rounded(.up))] } }
     }
-    var res: [String: Any] = ["ok": true, "frameId": id, "shapes": out.sorted { $0.n > $1.n }.prefix(700).map { $0.line }]; if marks { res["marks"] = alone }; return res
+    var res: [String: Any] = ["ok": true, "frameId": id, "shapes": out.filter { !secret($0.line) }.sorted { $0.n > $1.n }.prefix(700).map { $0.line }]; if marks { res["marks"] = alone.filter { !secret($0) } }; return res
 }
 /// `marks` of `shapes`: small drawings that stand alone, an icon of thin lines for example. Whatever is no large even ground is drawn
 /// on it, and what lies close together is one drawing. A word is none: its letters follow each other closely.
@@ -1818,11 +1956,11 @@ func marksOn(_ m: UnsafeMutableBufferPointer<Int32>, _ sizes: [Int32], _ gw: Int
 /// `cuts` of `shapes`: small parts of the picture, each at most 64 pixels on a side, for the recogniser of icons in SwoopDive's own
 /// process on this computer. Red, green, blue; with the place that was really cut out.
 func cutsNow(_ boxes: [Any]) throws -> [String: Any] {
-    watch.lock.lock(); let w = watch.width, h = watch.height, bytes = watch.bgra, pw = watch.pointsW, ph = watch.pointsH, ox = watch.originX, oy = watch.originY, id = watch.keptFrame; watch.lock.unlock()
+    watch.lock.lock(); let w = watch.width, h = watch.height, bytes = watch.bgra, pw = watch.pointsW, ph = watch.pointsH, ox = watch.originX, oy = watch.originY, id = watch.keptFrame, masks = veiled(); watch.lock.unlock()
     guard w > 0, h > 0, pw > 0, bytes.count == w * h * 4 else { throw bad("no_frame", "no frame yet") }
     let kx = Double(w) / pw, ky = Double(h) / ph; var out: [Any] = []
     for q in boxes.prefix(64) {
-        guard let b = q as? [String: Any] else { out.append(NSNull()); continue }
+        guard let b = q as? [String: Any], !masks.contains(where: { $0.box.intersects(CGRect(x: num(b["x"]), y: num(b["y"]), width: num(b["w"]), height: num(b["h"])).insetBy(dx: -2, dy: -2)) }) else { out.append(NSNull()); continue }
         let at = { (v: Double, most: Int) in Int(Swift.max(0, Swift.min(Double(most), v.rounded()))) }
         let x0 = at((num(b["x"]) - ox) * kx, w), y0 = at((num(b["y"]) - oy) * ky, h), x1 = at((num(b["x"]) + num(b["w"]) - ox) * kx, w), y1 = at((num(b["y"]) + num(b["h"]) - oy) * ky, h)
         guard x1 - x0 >= 8, y1 - y0 >= 8 else { out.append(NSNull()); continue }
@@ -1884,16 +2022,17 @@ var following = false
 func recover() {
     guard #available(macOS 12.3, *) else { return }
     coverLock.lock(); defer { coverLock.unlock() }
+    watch.lock.lock(); let gone = !watch.ended.isEmpty; watch.lock.unlock(); if gone { return }
     guard beside, let stream = watchStream as? SCStream else { return }
     let over = covering(windowsNow()); if over == coveredBy { return }
     let sem = DispatchSemaphore(value: 0); var content: SCShareableContent? = nil
     SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: true) { c, _ in content = c; sem.signal() }
     guard sem.wait(timeout: .now() + 1.5) == .success, let c = content, let d = c.displays.first(where: { $0.displayID == watchDisplay }) else { return }
     let out = c.windows.filter { w in over.contains(Int(w.windowID)) || (!watchBundle.isEmpty && w.owningApplication?.bundleIdentifier == watchBundle) || (signPid > 0 && w.owningApplication?.processID == signPid) }
-    let done = DispatchSemaphore(value: 0)
+    let done = DispatchSemaphore(value: 0); veil.leaving(over)
     stream.updateContentFilter(SCContentFilter(display: d, excludingWindows: out)) { _ in done.signal() }
     _ = done.wait(timeout: .now() + 1)
-    coveredBy = over
+    coveredBy = over; veil.left(over)
 }
 func followWindows() {
     if following { return }
@@ -1903,8 +2042,12 @@ func followWindows() {
 var watchConfig: AnyObject? = nil
 var watchRetries = 0 // how often a second start was needed
 func watchStart(_ req: [String: Any]) throws -> [String: Any] {
+    if darkNow() == "locked" { throw bad("locked", "the screen is locked") }
+    do { return try beginWatch(req) } catch { switch darkNow() { case "locked": throw bad("locked", "the screen is locked"); case "asleep": throw bad("locked", "the display is asleep"); default: throw error } }
+}
+func beginWatch(_ req: [String: Any]) throws -> [String: Any] {
     guard #available(macOS 12.3, *) else { throw bad("unsupported", "ScreenCaptureKit needs macOS 12.3") }
-    if watchStream != nil { return ["ok": true, "already": true] }
+    if watchStream != nil { watch.lock.lock(); let gone = !watch.ended.isEmpty; watch.lock.unlock(); if !gone { return ["ok": true, "already": true] }; watchStream = nil }
     let fps = Swift.max(1, Swift.min(30, num(req["fps"], 4)))
     let scale = Swift.max(0.1, Swift.min(1, num(req["scale"], 0.25)))
     let pid = Int(num(req["pid"], 0))
@@ -1917,7 +2060,7 @@ func watchStart(_ req: [String: Any]) throws -> [String: Any] {
     if sem.wait(timeout: .now() + (patient ? 6 : 2.5)) == .timedOut { throw bad("timeout", "ScreenCaptureKit did not answer (Screen Recording permission?)") }
     if let e = err { throw bad("sck", "\(e)") }
     guard let c = content, let display = displayNow(c, req) else { throw bad("no_display", "no display to capture") }
-    let filter: SCContentFilter
+    let filter: SCContentFilter; veil.begin(req, out: [])
     if pid > 0, let app = c.applications.first(where: { Int($0.processID) == pid }) {
         filter = SCContentFilter(display: display, including: [app], exceptingWindows: [])
     } else {
@@ -1925,7 +2068,7 @@ func watchStart(_ req: [String: Any]) throws -> [String: Any] {
         // `excludePid`: the same for SwoopDive's own badge (`--badge`), a process without a bundle.
         let excludePid = Int(num(req["excludePid"], 0))
         signPid = pid_t(excludePid)
-        let over = covering(windowsNow()); coveredBy = over
+        let over = covering(windowsNow()); coveredBy = over; veil.begin(req, out: over)
         let excluded = c.windows.filter { w in
             over.contains(Int(w.windowID)) || (!excludeBundle.isEmpty && w.owningApplication?.bundleIdentifier == excludeBundle) || (excludePid > 0 && Int(w.owningApplication?.processID ?? 0) == excludePid)
         }
@@ -1958,7 +2101,7 @@ func watchStart(_ req: [String: Any]) throws -> [String: Any] {
         try stream.addStreamOutput(out, type: .screen, sampleHandlerQueue: DispatchQueue(label: "akron.watch"))
         // Cleared before the stream starts: a still screen sends one frame only, and it must not be thrown away.
         watch.lock.lock(); watchRuns += 1
-        watch.frames = 0; watch.changeFrame = 0; watch.keptFrame = 0; watch.width = 0; watch.height = 0; watch.grid = []; watch.changedCells = 0; watch.lastChangeAt = Date(); watch.bgra = []; watch.error = ""; watch.looks = []; watch.given = []
+        watch.frames = 0; watch.changeFrame = 0; watch.keptFrame = 0; watch.width = 0; watch.height = 0; watch.grid = []; watch.changedCells = 0; watch.lastChangeAt = Date(); watch.bgra = []; watch.error = ""; watch.ended = ""; watch.veil = Veil.Look(); watch.looks = []; watch.given = []
         watch.pointsW = cw; watch.pointsH = ch; watch.originX = ox; watch.originY = oy; watch.fps = fps
         watch.lock.unlock()
         let answered = DispatchSemaphore(value: 0)
@@ -1973,7 +2116,7 @@ func watchStart(_ req: [String: Any]) throws -> [String: Any] {
         }
         if !started { stream.stopCapture { _ in }; watchRetries += 1; continue }
         if let e = startErr { throw bad("sck", "\(e)") }
-        watchStream = stream; watchOutput = out; watchConfig = cfg
+        watch.lock.lock(); watchStream = stream; watchOutput = out; watchConfig = cfg; if !out.over.isEmpty { streamOver(out.over) }; watch.lock.unlock()
         watchDisplay = display.displayID; watchBundle = excludeBundle
         if beside && pid <= 0 { followWindows() }
         loadReader()
@@ -1985,9 +2128,8 @@ func watchStop() -> [String: Any] {
     guard #available(macOS 12.3, *) else { return ["ok": true, "stopped": false] }
     guard let s = watchStream as? SCStream else { return ["ok": true, "stopped": false] }
     if let a = awake { sleepAgain(a.pid, a.win); awake = nil } // this process ends with its stream; the next one knows nothing of that window
-    let sem = DispatchSemaphore(value: 0)
-    s.stopCapture { _ in sem.signal() }
-    _ = sem.wait(timeout: .now() + 3)
+    watch.lock.lock(); let gone = !watch.ended.isEmpty; watch.lock.unlock()
+    if !gone { let sem = DispatchSemaphore(value: 0); s.stopCapture { _ in sem.signal() }; _ = sem.wait(timeout: .now() + 3) }
     watchStream = nil; watchOutput = nil; reflex.end("the job ended"); reading.lock.lock(); reading.liveUntil = .distantPast; reading.lock.unlock()
     watch.lock.lock(); watchRuns += 1; watch.bgra = []; watch.grid = []; watch.looks = []; watch.given = []; watch.lock.unlock()
     return ["ok": true, "stopped": true]
@@ -2244,12 +2386,11 @@ func readPart(_ img: CGImage, _ part: CGRect, find: String, quick: Bool = false)
 func readWords(_ req: [String: Any]) throws -> [String: Any] {
     watch.lock.lock()
     let w = watch.width, h = watch.height, bytes = watch.bgra, pw = watch.pointsW, ph = watch.pointsH, ox = watch.originX, oy = watch.originY, id = watch.keptFrame, run = watchRuns
+    let masks = masked(req) // password fields and hidden windows stay out of it, as they stay out of the pictures
     watch.lock.unlock()
     guard w > 0, h > 0, bytes.count == w * h * 4, let data = CGDataProvider(data: Data(bytes) as CFData),
           let img = CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
                             bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue), provider: data, decode: nil, shouldInterpolate: false, intent: .defaultIntent) else { throw bad("no_frame", "no frame yet") }
-    // Password fields stay out of it, as they stay out of the pictures.
-    let masks = ((req["mask"] as? [[String: Any]]) ?? []).map { CGRect(x: num($0["x"]), y: num($0["y"]), width: num($0["w"]), height: num($0["h"])) }
     // `find`: where exactly these words stand inside a line, as words of their own.
     let find = text(req["find"]).trimmingCharacters(in: .whitespacesAndNewlines)
     let all = CGRect(x: 0, y: 0, width: w, height: h), quick = !readerReady || (req["quick"] as? Bool) == true; if quick { loadReader() }
@@ -2299,9 +2440,13 @@ func inkOf(_ px: [UInt8], _ w: Int, _ h: Int, _ box: CGRect) -> [Int]? {
     guard n > 0 else { return nil }; let ink = [a / n, b / n, c / n]; return ink.max()! - ink.min()! >= 60 ? ink : nil
 }
 func watchStatus() -> [String: Any] {
-    watch.lock.lock(); defer { watch.lock.unlock() }
+    var dark = darkLately(); if dark == "locked" { reflex.end("the screen is locked") }; watch.lock.lock(); defer { watch.lock.unlock() }
+    // A stream that goes on behind the lock would show what was there before: it ends here, and the next one begins with a new picture.
+    if dark == "locked", watchStream != nil, watch.ended.isEmpty, #available(macOS 12.3, *) { (watchStream as? SCStream)?.stopCapture { _ in }; streamOver("locked") }
+    if dark == "locked", watch.ended == "user" { watch.ended = "locked" } // the lock came a moment after the end that it caused
+    if dark == "asleep", watch.ended.isEmpty { dark = "" } // see `darkLately`
     let now = Date()
-    return ["ok": true, "watching": watchStream != nil, "frames": watch.frames, "changedCells": watch.changedCells,
+    return ["ok": true, "watching": watchStream != nil && watch.ended.isEmpty, "ended": watch.ended, "dark": dark, "frames": watch.frames, "changedCells": watch.changedCells,
             "stillMs": Int(now.timeIntervalSince(watch.lastChangeAt) * 1000), "frameAgeMs": watch.frames > 0 ? Int(now.timeIntervalSince(watch.lastFrameAt) * 1000) : -1,
             "fps": watch.fps, "width": watch.width, "height": watch.height, "pointsWidth": watch.pointsW, "pointsHeight": watch.pointsH, "originX": watch.originX, "originY": watch.originY, "error": watch.error,
             "changeId": watch.changeFrame, "frameId": watch.keptFrame, "capturedAt": Int(watch.keptAt.timeIntervalSince1970 * 1000)]
@@ -2388,7 +2533,7 @@ func watchFrame(_ req: [String: Any]) throws -> [String: Any] {
     watch.lock.lock()
     let w = watch.width, h = watch.height, bytes = watch.bgra
     let pw = watch.pointsW, ph = watch.pointsH, ox = watch.originX, oy = watch.originY
-    let frameId = watch.keptFrame, keptAt = watch.keptAt
+    let frameId = watch.keptFrame, keptAt = watch.keptAt, masks = masked(req), names = Veil.names(veiled())
     watch.lock.unlock()
     guard w > 0, h > 0, bytes.count == w * h * 4 else { throw bad("no_frame", "no frame yet") }
     if watch.looks.last?.id != frameId {
@@ -2406,19 +2551,19 @@ func watchFrame(_ req: [String: Any]) throws -> [String: Any] {
     // outside those rectangles is blacked out too (other apps' windows). Applied here, before any pixel leaves.
     // A cropped capture's rectangles are shifted by the crop's origin first.
     let sx = pw > 0 ? Double(w) / pw : 1, sy = ph > 0 ? Double(h) / ph : 1
-    func rects(_ v: Any?) -> [(Int, Int, Int, Int)] {
-        ((v as? [[String: Any]]) ?? []).compactMap { r in
-            let x = num(r["x"]) - ox, y = num(r["y"]) - oy, rw = num(r["w"]), rh = num(r["h"])
+    func rects(_ v: [CGRect]) -> [(Int, Int, Int, Int)] {
+        v.compactMap { r in
+            let x = r.minX - ox, y = r.minY - oy, rw = r.width, rh = r.height
             if rw <= 0 || rh <= 0 { return nil }
             return (Swift.max(0, Int(x * sx) - 1), Swift.max(0, Int(y * sy) - 1), Swift.min(w, Int((x + rw) * sx) + 1), Swift.min(h, Int((y + rh) * sy) + 1))
         }
     }
     func black(_ x: Int, _ y: Int) { let i = (y * w + x) * 4; dst[i] = 0; dst[i + 1] = 0; dst[i + 2] = 0 }
-    let keep = rects(req["keep"])
+    let keep = rects(((req["keep"] as? [[String: Any]]) ?? []).map { CGRect(x: num($0["x"]), y: num($0["y"]), width: num($0["w"]), height: num($0["h"])) })
     if !keep.isEmpty {
         for y in 0..<h { for x in 0..<w where !keep.contains(where: { x >= $0.0 && x < $0.2 && y >= $0.1 && y < $0.3 }) { black(x, y) } }
     }
-    for m in rects(req["mask"]) { for y in m.1..<Swift.max(m.1, m.3) { for x in m.0..<Swift.max(m.0, m.2) { black(x, y) } } }
+    for m in rects(masks) { for y in m.1..<Swift.max(m.1, m.3) { for x in m.0..<Swift.max(m.0, m.2) { black(x, y) } } }
     let q = Swift.max(0.3, Swift.min(0.95, num(req["quality"], 0.6)))
     // 1.5.0: `shortSide` resizes the picture (its short side in pixels, the long one at most 2048), and `grid` draws
     // a labelled coordinate grid on it (`gridUnit` "k1000": labels on a 0–1000 scale), so the model can read off
@@ -2441,8 +2586,9 @@ func watchFrame(_ req: [String: Any]) throws -> [String: Any] {
     }
     let outW = picture.pixelsWide, outH = picture.pixelsHigh
     guard let jpeg = picture.representation(using: .jpeg, properties: [.compressionFactor: q]) else { throw bad("encode", "could not encode JPEG") }
-    return ["ok": true, "jpeg": jpeg.base64EncodedString(), "width": outW, "height": outH, "pointsWidth": rw, "pointsHeight": rh, "originX": rx, "originY": ry, "scale": rw > 0 ? Double(outW) / rw : 1,
+    var res: [String: Any] = ["ok": true, "jpeg": jpeg.base64EncodedString(), "width": outW, "height": outH, "pointsWidth": rw, "pointsHeight": rh, "originX": rx, "originY": ry, "scale": rw > 0 ? Double(outW) / rw : 1,
             "frameId": frameId, "capturedAt": Int(keptAt.timeIntervalSince1970 * 1000)]
+    if !names.isEmpty { res["hidden"] = names }; return res
 }
 
 // MARK: - Input monitor (`--monitor`)
@@ -2504,8 +2650,10 @@ func runMonitor() -> Never {
 
 // MARK: - Dispatch
 
+let HANDS: Set<String> = ["click", "drag", "down", "scroll", "turn", "type", "paste", "key", "react_start", "ax_press", "activate"]
 func handle(_ req: [String: Any]) throws -> [String: Any] {
     let cmd = text(req["cmd"])
+    if HANDS.contains(cmd) || (cmd == "ax_node" && !["refresh", "show", "text"].contains(text(req["action"]))), darkLately() == "locked" { throw bad("locked", "the screen is locked") } // whatever was meant for a program would go to the field for the password
     // Background mode: a request that names a pid has its events delivered to that process only.
     realKeys = req["real"] as? Bool ?? false
     if let n = req["pid"] as? NSNumber, n.intValue > 0 { targetPid = pid_t(n.intValue) } else { targetPid = nil }
@@ -3006,12 +3154,60 @@ func runBadge() -> Never {
     while true { RunLoop.main.run(mode: .default, before: .distantFuture) } // not app.run(): that activates
 }
 
+// MARK: - Made-up pictures (`--play`)
+//
+// For the tests: the code above that decides about a picture, on pictures and windows that are made up. No screen is looked at and nothing is pressed.
+func runPlay() -> Never {
+    setvbuf(stdout, nil, _IOLBF, 0); let box = { (d: [String: Any]) in CGRect(x: num(d["x"]), y: num(d["y"]), width: num(d["w"]), height: num(d["h"])) }
+    let told = { (p: [Veil.Piece]) -> [[String: Any]] in p.map { ["x": Double($0.box.minX), "y": Double($0.box.minY), "w": Double($0.box.width), "h": Double($0.box.height), "name": $0.name] } }
+    while let line = readLine(strippingNewline: true) {
+        guard let d = line.data(using: .utf8), let q = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] else { continue }; var res: [String: Any] = ["ok": true]
+        switch text(q["play"]) {
+        case "end": res["why"] = endReason(Int(num(q["code"])), allowed: q["allowed"] as? Bool ?? true, dark: text(q["dark"]))
+        case "belongs": res["is"] = Veil.belongs(text(q["id"]), (q["hide"] as? [String]) ?? [])
+        case "windows":
+            let list = (q["list"] as? [[String: Any]]) ?? [], all = list.enumerated().map { i, d in ScreenWindow(id: i, pid: pid_t(num(d["pid"], Double(i))), layer: Int(num(d["layer"])), box: box(d), alpha: num(d["alpha"], 1)) }
+            var was: [Int: CGRect] = [:]; for (i, d) in list.enumerated() { if let b = d["was"] as? [String: Any] { was[i] = box(b) } }
+            let p = Veil.pieces(all, kind: { let k = text(list[$0.id]["kind"]); return k == "hidden" ? .hidden(text(list[$0.id]["name"])) : k == "outside" ? .outside : .plain }, solid: { list[$0.id]["solid"] as? Bool ?? true }, only: pid_t(num(q["only"])), was: was)
+            res["now"] = told(p.now); res["moved"] = told(p.moved); res["names"] = Veil.names(p.now)
+        case "picture": // white, with black words; `hidden`: the pieces of hidden windows in it, `was` those of a moment ago
+            let w = Int(num(q["w"], 800)), h = Int(num(q["h"], 400)); var px = [UInt8](repeating: 255, count: w * h * 4)
+            px.withUnsafeMutableBytes { m in
+                guard let c = CGContext(data: m.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return }
+                for t in (q["words"] as? [[String: Any]]) ?? [] { c.textPosition = CGPoint(x: num(t["x"]), y: Double(h) - num(t["y"])); CTLineDraw(CTLineCreateWithAttributedString(NSAttributedString(string: text(t["text"]), attributes: [.font: NSFont.systemFont(ofSize: 24), .foregroundColor: NSColor.black])), c) }
+            }
+            let of = { (k: String) in ((q[k] as? [[String: Any]]) ?? []).map { Veil.Piece(box: box($0), name: text($0["name"])) } }
+            watch.lock.lock(); let before = watch.width == w && watch.height == h ? watch.bgra : []; watch.veil = Veil.Look(now: of("hidden"), near: of("hidden") + of("was")); watch.pointsW = Double(w); watch.pointsH = Double(h); watch.fps = 10
+            if diary.on { px.withUnsafeBufferPointer { diary.see($0.baseAddress!, w, h, w * 4, before: before) } }
+            watch.bgra = px; watch.width = w; watch.height = h; watch.frames += 1; watch.keptFrame = watch.frames; watch.keptAt = Date().addingTimeInterval(-num(q["age"])); watch.lock.unlock()
+        case "cost": // how many ms the search takes with the windows that are open here, without and with one of them to be hidden; nothing of them is told
+            var ms: [Double] = []; veil.begin(q, out: []); for _ in 0..<301 { let t = DispatchTime.now().uptimeNanoseconds; _ = veil.look(); ms.append(Double(DispatchTime.now().uptimeNanoseconds - t) / 1e6) }
+            let first = ms.removeFirst(); ms.sort(); res["first"] = first; res["median"] = ms[150]; res["most"] = ms[285]; res["windows"] = windowsNow(clear: true).count; res["found"] = veil.look().now.count
+        case "screen": // a white picture as large as the main screen, with the windows that are open here: how much of what is given of it is black, and how much belongs to the windows to be hidden
+            let b = CGDisplayBounds(CGMainDisplayID()), w = Int(b.width / 2), h = Int(b.height / 2); let white = [UInt8](repeating: 255, count: w * h * 4)
+            veil.begin(q, out: []); watch.pointsW = b.width; watch.pointsH = b.height; watch.originX = b.minX; watch.originY = b.minY; watch.fps = 10
+            if #available(macOS 12.3, *) { white.withUnsafeBufferPointer { WatchOutput().keep($0.baseAddress!, w, h, w * 4) } }
+            if let f = try? watchFrame(["quality": 0.9]), let jpeg = Data(base64Encoded: text(f["jpeg"])), let c = NSBitmapImageRep(data: jpeg)?.cgImage {
+                let W = c.width, H = c.height; var px = [UInt8](repeating: 0, count: W * H * 4), black = 0, there = 0, n = 0
+                px.withUnsafeMutableBytes { m in CGContext(data: m.baseAddress, width: W, height: H, bitsPerComponent: 8, bytesPerRow: W * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)?.draw(c, in: CGRect(x: 0, y: 0, width: W, height: H)) }
+                for y in stride(from: 2, to: H, by: 4) { for x in stride(from: 2, to: W, by: 4) { n += 1; if px[(y * W + x) * 4] < 40 { black += 1 }; let at = CGPoint(x: b.minX + (Double(x) + 0.5) * b.width / Double(W), y: b.minY + (Double(y) + 0.5) * b.height / Double(H)); if watch.veil.near.contains(where: { $0.box.contains(at) }) { there += 1 } } }
+                res["black"] = Double(black) / Double(n); res["there"] = Double(there) / Double(n); res["hidden"] = ((f["hidden"] as? [String]) ?? []).count
+            }
+        case "over": watch.lock.lock(); streamOver(text(q["why"])); watch.lock.unlock()
+        default: do { switch text(q["cmd"]) { case "frame": res = try watchFrame(q); case "words": res = try readWords(q); case "diary": res = diary.tell(q); case "shapes": res = try shapesNow(true, marks: true); case "cuts": res = try cutsNow((q["cuts"] as? [Any]) ?? []); default: res = watchStatus() } } catch let e as HelperError { res = ["ok": false, "code": e.code, "error": e.message] } catch { res = ["ok": false, "error": "\(error)"] }
+        }
+        send(res)
+    }
+    exit(0)
+}
+
 // MARK: - Main loop
 
 if CommandLine.arguments.contains("--version") { print(HELPER_VERSION); exit(0) }
 if CommandLine.arguments.contains("--monitor") { runMonitor() }
 if CommandLine.arguments.contains("--badge") { runBadge() }
 if CommandLine.arguments.contains("--reader") { runReader() }
+if CommandLine.arguments.contains("--play") { runPlay() }
 if let i = CommandLine.arguments.firstIndex(of: "--web") { if i + 1 < CommandLine.arguments.count, let pid = pid_t(CommandLine.arguments[i + 1]) { runWebGuard(pid) }; exit(2) }
 // Ctrl-C in the terminal reaches this process too: it ends when its input is closed, with no button left down.
 Darwin.signal(SIGINT, SIG_IGN); Darwin.signal(SIGHUP, SIG_IGN)

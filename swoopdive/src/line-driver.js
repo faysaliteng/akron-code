@@ -30,8 +30,27 @@ A step that has more to it is one line of JSON:
 {"action":"turn","dx":300,"dy":0}   a 3D game that holds the pointer; {"action":"key","combo":"w","ms":800} holds a key
 {"action":"click","x":511,"y":413,"hold":"shift"}   {"action":"type","password":"new","user":"kim@example.com"}   {"action":"type","password":"saved"}   {"action":"mail","mail":"new"}`;
 const BLIND = '\n- You get no pictures in this job, only the screen in words. When something can only be seen and words do not get you there, write stop and say plainly what is missing. Never guess what a picture shows.';
-/** For somebody who wants to be shown how it is done, the other way of working is made. */
-const SHOWS = /\b(?:show|teach|guide|walk) (?:me|us)\b|\bhow (?:do|can|to)\b|zeig|wie (?:kann|mache|geht)|montre[- ](?:moi|nous)|\bcomment (?:puis|peut|peux|pouvons|faire|on fait|je fais)\b|mu[eé]stra(?:me|nos)|\bc[oó]mo (?:puedo|se|hago|hacer|podemos)\b/i;
+/**
+ * For somebody who wants to be shown how a thing is done, the other way of working is made: it points, they press. "Show me the mail from Omar" is no such wish, nor is "write a text about how to make tea": those
+ * are jobs. So the words have to ask for the way itself: how one does it, where to click, which button; or the whole sentence begins with that question.
+ */
+const SHOWS = (() => {
+  const start = String.raw`(?:^|[.!?;:,–—]\s*|(?<![\p{L}\p{M}])(?:please|bitte|and|und|hey|hi|ok(?:ay)?|so|swoopdive|tell (?:me|us)|sag(?:e)? mir|dis[- ]moi|dime|dimmi|s'il te plaît|por favor)[\s,]+)[¿¡"“„]*`;
+  const not = String.raw`(?![\p{L}\p{M}])`; const gap = String.raw`(?:[\s,]+(?:please|again|exactly|quickly|bitte|mal|doch|kurz|genau|donc|un peu|por favor))*[\s,]+`; const press = '(?:click|press|tap|turn|switch|set|change|enable|disable|type|enter|add|activate|start|begin)';
+  return new RegExp([
+    String.raw`(?<![\p{L}\p{M}])show (?:me|us)${gap}(?:how (?:to${not}|(?:i|we|you|one|people)${not}(?!\s+(?:did|was|were|am|are|is|look|looked|have|had|feel|felt|spent|rank|compare|slept|scored|perform\w*)${not})|(?:it|this|that)(?:'s|’s| is| gets) done|(?:it|this|that) goes)|where (?:to ${press}|(?:i|we|you)(?: can| could| have to| must| need to| should)? ${press})${not}|(?:which|what) (?:button|menu|key|switch|setting|tab|icon)${not}|(?:the|all the) steps${not})`,
+    String.raw`(?:just|only) show (?:me|us)\s*[.!]*\s*$`,
+    String.raw`(?<![\p{L}\p{M}])(?:guide|walk|talk|take|lead) (?:me|us) through (?:how${not}|(?:the|each|every) (?:steps?|process|setup)${not}|(?!(?:meeting|morning|evening|building|listing|pricing|spending|briefing|training|spring|thing)${not})\p{L}+ing${not})`,
+    String.raw`${start}how (?:(?:do|can|could|should|would|must) (?:i|we|you|one)${not}(?!\s+(?:help|feel|know|like|think|work|remember|look|get along|do)${not})|to${not})`,
+    String.raw`(?<![\p{L}\p{M}])zeig(?:e|t|en sie)? (?:mir|uns)${gap}(?:wie (?:ich|man|du|wir|das geht|es geht|das gemacht|es gemacht)${not}(?!\s+(?:war|bin|aussehe|abschneide|abgeschnitten)${not})|wo (?:ich|man|wir)${not}(?!\s+(?:bin|war|ist|sind|stehe|wohne)${not})|welche[nrs]? (?:knopf|taste|schalter|menü|einstellung)${not}|(?:die|alle) schritte${not})`,
+    String.raw`${start}wie (?:geht (?:das|dass)${not}|(?!(?:bin|war|habe|hatte|sehe|heiße|viele?)${not})\p{L}+ (?:ich|man|wir)${not})`,
+    String.raw`(?<![\p{L}\p{M}])montre[- ](?:moi|nous)${gap}(?:comment${not}(?!\s+(?:va|vont|est|sont|était|ça va)${not})|où (?:cliquer|appuyer|activer|je (?:clique|peux|dois))${not}|quel(?:le)? (?:bouton|menu|touche)${not}|les étapes${not})`,
+    String.raw`${start}comment (?:puis|peut|peux|pouvons|faire|on fait|je (?:fais|peux)|est-ce qu(?:e je|['’]on))${not}`,
+    String.raw`(?<![\p{L}\p{M}])mu[eé]stra(?:me|nos)${gap}(?:c[oó]mo${not}(?!\s+(?:está|están|va|van|fue|es|son|quedó)${not})|d[oó]nde (?:hago|pulso|pulsar|hacer|puedo)${not}|qué (?:botón|menú|tecla)${not}|los pasos${not})`,
+    String.raw`${start}c[oó]mo (?:puedo|podemos|hago|hacer|se (?!llama|ve|siente|dice)\p{L}+)${not}`,
+    String.raw`(?<![\p{L}\p{M}])(?:mostra(?:mi|ci)|fammi vedere|me mostr[ae]|mostr[ae][- ]me)${gap}(?:come (?:si|posso|fare|faccio|funziona)|como (?:se|posso|fazer|faço|eu)|dove (?:cliccare|devo|posso)|onde (?:clicar|devo|posso))${not}`,
+  ].join('|'), 'iu');
+})();
 
 /** Thoughts that a model writes into its answer are no lines; as long as one is open, nothing counts. */
 const spoken = (t) => { const s = String(t || ''); const h = s.trimStart().toLowerCase(); if (!/^<think(?:ing)?>/.test(h)) return h && ('<think>'.startsWith(h) || '<thinking>'.startsWith(h)) ? '' : s; const e = /<\/think(?:ing)?>/i.exec(s); return e ? s.slice(e.index + e[0].length) : ''; };

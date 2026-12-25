@@ -22,6 +22,14 @@ test('teach: who wants to learn gets a lesson, who asks how to do one thing gets
   for (const t of ['Show me how to make a table', 'how do I turn on dark mode', 'Zeig mir, wie das geht']) assert.ok(TEACH.test(t), t); assert.ok(/To teach is to let them do it/.test(LINES));
 });
 
+test('teach: "show me the mail" is a job, "show me how" is a wish to be shown', () => {
+  const jobs = ['open 127.0.0.1:60181 in Safari and show me the mail from Omar', 'Show me the weather in Berlin', 'show me how much I spent in December', 'show me how many mails are unread', 'Show me where my package is', 'Show me what Anna wrote', 'show me how the sales went', 'walk me through the mail from Omar', 'guide me to the settings page', 'Write a text about how to make tea', 'Search for how to bake bread', 'google how to tie a tie', 'how do my sales look this month', 'How can you help me?',
+    'Zeig mir die Mail von Omar', 'Zeig mir, wie teuer der Flug ist', 'Zeig mir, wo ich bin', 'Wie viele Mails habe ich?', 'Montre-moi le mail d’Omar', 'Comment va la météo ?', 'Muéstrame el correo de Omar', '¿Cómo está el tiempo?', '¿Cómo se llama el jefe de Omar?', 'Mostrami la mail di Omar', 'Me mostra o e-mail do Omar'];
+  const how = ['show me how I make a table in Word', 'Show me please how to make a table', 'How can I share my screen?', 'Hey, how do I turn on dark mode?', 'How to make a table', 'show me where I turn on dark mode', 'Show me where to click', 'Show me which button turns on dark mode', 'walk me through setting up a signature', 'Do not do it for me, just show me',
+    'Zeig mir, wie ich eine Tabelle mache', 'Wie mache ich einen Screenshot?', 'Zeig mir, wo ich den Dunkelmodus einschalte', 'Montre-moi comment créer un dossier', 'Muéstrame cómo se hace', 'Mostrami come si fa una tabella', 'Me mostra como eu faço uma tabela'];
+  assert.deepStrictEqual([jobs.filter((x) => TEACH.test(x)), how.filter((x) => !TEACH.test(x))], [[], []]);
+});
+
 /** A lesson with a made-up learner: what the AI answers, and what they do on their turn. */
 async function lesson(answers, during) {
   const seen = []; const turns = []; const w = k.screen([T('Canvas', 100, 40), B('Crop', 300, 40)], { onEvent: (e) => { if (e.kind === 'your_turn') { turns.push(Date.now()); during(turns.length, w, d, e); } if (e.kind === 'paused') seen.push(e); } }); const f = k.claude(answers); const d = k.claudeDriver(f, w.tools);

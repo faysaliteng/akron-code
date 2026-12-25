@@ -419,3 +419,9 @@ test('mcp: a wait that ran out says that this is no failure of what was started 
   const s = setup({ approvals: 'task' }); await s.tools.call('swoopdive_start', { task: 'Look at the ships', app: 'Harbor' }); let n = 0; const st = s.watcher.status; s.watcher.status = async () => ({ ...(await st()), stillMs: 10, changeId: ++n });
   const r = await s.tools.call('swoopdive_step', { action: 'wait', text: 'Landed', ms: 400 }); assert.strictEqual(r.isError, true); assert.match(text(r), /"Landed" is not on the screen after \d+ ms; what was started before may still be going on, so do not start it again: look, or wait once more/, 'a person who reads the log sees only what stands before the semicolon'); await s.tools.close();
 });
+
+test('mcp: started by SwoopDive\'s own app, it knows whose window is not to be clicked, and otherwise names none', async () => {
+  const seen = []; const make = async () => { const t = createSwoopDiveTools({ createAgent: (o) => { seen.push(o.ownPid); throw new Error('enough'); } }); await t.call('swoopdive_start', { app: 'Calculator', task: 'x' }).catch(() => {}); await t.close(); };
+  const was = process.env.SWOOPDIVE_HOST_PID; try { delete process.env.SWOOPDIVE_HOST_PID; await make(); process.env.SWOOPDIVE_HOST_PID = '4711'; await make(); } finally { if (was === undefined) delete process.env.SWOOPDIVE_HOST_PID; else process.env.SWOOPDIVE_HOST_PID = was; }
+  assert.deepStrictEqual([seen[0], seen[seen.length - 1]], [0, 4711]);
+});

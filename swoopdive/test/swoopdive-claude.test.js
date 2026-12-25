@@ -35,7 +35,7 @@ test('claude: a job goes in over stdin, its steps come out as events, and done i
   assert.deepStrictEqual([r.status, r.message, r.actions], ['done', 'It is open.', 3]);
   assert.deepStrictEqual(seen.filter((e) => e.kind !== 'doing').map((e) => e.command || e.kind), ['started', 'open browser', 'press cmd+t', 'type 12 characters', 'ended']); assert.deepStrictEqual([seen[1].kind, seen[1].commands], ['doing', ['open browser', 'press cmd+t', 'type 12 characters']], 'told when they begin, not only when they are done');
   const c = f.made[0]; assert.strictEqual(c.heard[0].message.content[0].text, 'open "example.com"; rm -rf /'); assert.ok(!c.args.join(' ').includes('example.com'), 'the task is on no command line');
-  assert.deepStrictEqual(c.config, { mcpServers: { swoopdive: { type: 'stdio', command: '/x/swoopdive', args: ['mcp'], env: { A: '1', SWOOPDIVE_SAY: '1' } } } }); assert.strictEqual(c.rules, RULES);
+  assert.deepStrictEqual(c.config, { mcpServers: { swoopdive: { type: 'stdio', command: '/x/swoopdive', args: ['mcp'], env: { A: '1', SWOOPDIVE_SAY: '1', SWOOPDIVE_HOST_PID: String(process.pid) } } } }); assert.strictEqual(c.rules, RULES);
   const after = (n) => c.args[c.args.indexOf(n) + 1];
   assert.deepStrictEqual([after('--tools'), after('--allowedTools'), after('--setting-sources')], ['', 'mcp__swoopdive', ''], 'no shell, no files, no settings or hooks of the user'); assert.ok(c.args.includes('--strict-mcp-config') && !c.args.some((a) => /dangerously|bypass/i.test(a)));
   for (let i = 0; i < 100 && !(c.ended && !fs.existsSync(c.opt.cwd)); i++) await new Promise((x) => setTimeout(x, 20)); assert.ok(c.ended && !fs.existsSync(c.opt.cwd), 'it is closed and its folder is gone');

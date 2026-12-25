@@ -70,6 +70,7 @@ function strictGate(base = gate) {
   } };
 }
 
+const GONE = /^(?:the screen (?:is|was) locked|the display (?:is|was) asleep|Windows ask(?:s|ed)|the picture of the screen broke off)/;
 const cutTo = (t, n) => { const x = String(t || ''); return x.length > n ? `${x.slice(0, n - 1)}…` : x; };
 const plainText = (t) => String(t || '').toLowerCase().replace(/\s+/g, ' ').trim();
 /** @param {object} o `{ createAgent, confirm?, hostBundle?, stepMs?, idleMs?, maxMs?, agentOptions? }` */
@@ -84,11 +85,13 @@ function createSwoopDiveTools({ createAgent, confirm = askWithDialog, badge = cr
     journal: { file: '', append() {}, tail: () => [], expire() {} }, // nothing on disk
     keyDelayMs: process.platform === 'win32' ? 8 : 20, approvals, humanChecks, handoverMs: 180000, trustGiven: true, // the words of the user are with the model that calls
     ...sign, // the sign on the user's screen for as long as a job runs, with what it is waiting for
-    excludeBundle: TERMINAL_HOST.test(hostBundle) ? '' : hostBundle, files: () => given.map((f) => f.path), ...agentOptions,
+    excludeBundle: TERMINAL_HOST.test(hostBundle) ? '' : hostBundle, ownPid: Number(process.env.SWOOPDIVE_HOST_PID) || 0, files: () => given.map((f) => f.path), ...agentOptions,
   }));
   const say = (text, isError = false, frame = null) => ({ content: [{ type: 'text', text }, ...(frame && frame.jpeg ? [{ type: 'image', data: frame.jpeg, mimeType: 'image/jpeg' }] : [])], ...(isError ? { isError: true } : {}) });
   /** The user has the mouse or keyboard right now. */
   const theirs = () => { try { return !!agent.status().paused; } catch (_) { return false; } };
+  /** Why there is no picture just now ('the screen is locked'), or ''. */
+  const unseen = () => { try { return agent.status().dark || ''; } catch (_) { return ''; } };
   const stillThere = () => { clearTimeout(idle); if (job) { idle = setTimeout(() => { if (theirs()) stillThere(); else if (agent) agent.stop('no step came'); }, idleMs); if (idle.unref) idle.unref(); } };
 
   let post = []; // what the temporary mail brought: told with the answer to this call, also when other steps came after it
@@ -107,11 +110,12 @@ function createSwoopDiveTools({ createAgent, confirm = askWithDialog, badge = cr
       return say(`Job ended (${e.status}): ${e.message} [${e.actions || 0} actions, ${((e.ms || 0) / 1000).toFixed(1)} s]`, e.status !== 'done', last && e.status === 'done' ? caller.newest() : null);
     }
     stillThere();
+    if (!t && unseen()) return { ...say(`Still going: ${unseen()}, so SwoopDive sees nothing and does nothing. That is no stop and no failure: the job stays open and goes on by itself with a new picture. Call swoopdive_step with "look" to wait on.`), waiting: true, hand: true };
     if (!t && theirs()) return { ...say('Still going: the user is using the mouse or keyboard right now, and SwoopDive waits until they let go. That is no stop and no failure: the job stays open and goes on by itself. Do not end it and do not give up. Call swoopdive_step with "look" to wait on, as often as it takes; if you say anything to them, ask them to let go of the mouse and keyboard.'), waiting: true, hand: true };
     if (!t) return { ...say('Still going: an approval dialog is waiting for the user, or they are using the mouse or keyboard. Call swoopdive_step with "look" to wait on.'), waiting: true };
     const r = t.results.length ? t.results[t.results.length - 1].result : null; if (r && r.ok !== false && (r.address !== undefined || r.subject !== undefined)) post.push(mailWords(r)); if (r && r.ok !== false && r.tell) post.push(r.tell);
     const f = t.frame;
-    const words = [r ? (r.theirs ? 'The user did that part themselves. Go on from this picture.' : r.hand && /^the user has SwoopDive wait/.test(r.reason || '') ? 'Not done yet: the user had SwoopDive wait just then. Now it goes on. That was no failure: look at the screen as it is now and go on with the job.' : r.hand ? `Not done yet: the user used the mouse or keyboard just then (${r.reason}). They have let go now. That was no stop and no failure: look at the screen as it is now and go on with the job.` : r.ok === false ? `Not done: ${r.reason || 'refused'}.` : r.check || r.zoom ? r.reason : r.already ? `Done. It was ${r.already} already.` : r.note ? `${r.note}${r.under ? ` Pointed at: ${r.under}.` : ''}` : `Done.${r.under ? ` Under the point: ${r.under}.` : ''}${r.entries ? ` In this menu: ${r.entries}.` : ''}${r.unchanged ? ' Nothing visible changed on the screen after that.' : ''}`) : 'Started.', ...t.notes.filter((n) => !(r && r.hand && /^The user (?:touched the mouse|had SwoopDive wait)/.test(n))), f ? `Picture ${f.frameId}, ${Math.round(f.width)}×${Math.round(f.height)} pixels.` : 'No picture.'];
+    const words = [r ? (r.theirs ? 'The user did that part themselves. Go on from this picture.' : r.hand && GONE.test(r.reason || '') ? `Not done yet: ${r.reason.split(';')[0].replace(/^(the (?:screen|display)) is /, '$1 was ')}. That was no failure. There is a new picture now: look at the screen as it is and go on with the job.` : r.hand && /^the user has SwoopDive wait/.test(r.reason || '') ? 'Not done yet: the user had SwoopDive wait just then. Now it goes on. That was no failure: look at the screen as it is now and go on with the job.' : r.hand ? `Not done yet: the user used the mouse or keyboard just then (${r.reason}). They have let go now. That was no stop and no failure: look at the screen as it is now and go on with the job.` : r.ok === false ? `Not done: ${r.reason || 'refused'}.` : r.check || r.zoom ? r.reason : r.already ? `Done. It was ${r.already} already.` : r.note ? `${r.note}${r.under ? ` Pointed at: ${r.under}.` : ''}` : `Done.${r.under ? ` Under the point: ${r.under}.` : ''}${r.entries ? ` In this menu: ${r.entries}.` : ''}${r.unchanged ? ' Nothing visible changed on the screen after that.' : ''}`) : 'Started.', ...t.notes.filter((n) => !(r && r.hand && /^(?:The user (?:touched the mouse|had SwoopDive wait)|The screen was locked|The display was asleep|Windows asked|The picture of the screen broke)/.test(n))), f ? `Picture ${f.frameId}, ${Math.round(f.width)}×${Math.round(f.height)} pixels.` : 'No picture.'];
     return Object.assign(say(words.join(' '), !!(r && r.ok === false && !r.theirs), f), r && r.hand ? { hand: true } : {});
   }
   // The same kind of thing clicked again, at another place: from the second time on it is worth a word that the hands can go on by themselves.
