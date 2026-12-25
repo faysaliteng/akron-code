@@ -18,6 +18,7 @@ test('what the hands do stands there in words: no place on the screen, no number
     'click 507 473': 'clicks on the screen',
     'click 507 473 · click 12 40 · type e4 "Reading lamp, brass"': 'clicks on the screen · types “Reading lamp, brass”',
     'click Color +120 +0 · click Next at 300 400': 'clicks Color · clicks Next',
+    'click Name · press cmd+a · type 9 characters · press Return · press Save': 'clicks Name · presses cmd+a · types a text · presses Return · clicks Save',
     'fill Email = kim@example.com · pick Size = L · on Bold · off Wrap · set Volume = 63': 'fills in Email · chooses L · switches Bold on · switches Wrap off · sets Volume to 63',
     'goto "https://www.example.com/shop/" · wait gone Loading · look 300 400 · scroll 20': 'opens example.com/shop · waits a moment · looks at the screen · scrolls the page',
     'type a · b\\n · key cmd+l': 'types “a · b” · presses cmd+l',

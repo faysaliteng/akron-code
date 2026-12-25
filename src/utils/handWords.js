@@ -10,6 +10,7 @@ const clean = (v) => {
   const t = String(v == null ? '' : v).replace(/\\[nrt]/g, ' ').replace(/\s+/g, ' ').trim();
   return t.length > 1 && MARKS[t[0]] === t[t.length - 1] ? t.slice(1, -1).trim() : t;
 };
+const KEYS = /^(?:(?:(?:cmd|command|ctrl|control|shift|alt|option|opt|win|meta|fn)\+)+\S+|cmd|ctrl|shift|alt|return|enter|esc|escape|tab|space|backspace|up|down|left|right|home|end|page ?up|page ?down|f\d{1,2})$/i;
 const nameOf = (v) => { const t = clean(clean(` ${clean(v)}`.replace(PLACE, ''))); return /^(?:e?\d+)?$|^\{\w+\}$/i.test(t) ? '' : t.slice(0, 60); };
 
 /** One action in words: ('click', 'Next product') → "clicks Next product"; '' for what is no step on the screen (a note, a word to the user). */
@@ -17,9 +18,10 @@ export function handInWords(action, what = '', { secret = false } = {}) {
   const act = String(action || '').toLowerCase().replace(/^(?:left|middle|mouse)_/, '').replace(/_/g, ' ').trim();
   const [first, ...more] = String(what == null ? '' : what).split(' = '); const value = clean(more.join(' = '));
   const name = nameOf(first);
-  if (/^(?:type|paste|write)/.test(act)) { const text = clean(what).slice(0, 60); return secret ? tf('types the password') : text ? tf('types “{text}”', { text }) : tf('types a text'); }
+  if (/^(?:type|paste|write)/.test(act)) { const text = /^\d+ characters?$/i.test(clean(what)) ? '' : clean(what).slice(0, 60); return secret ? tf('types the password') : text ? tf('types “{text}”', { text }) : tf('types a text'); }
   if (act === 'fill') return name ? tf('fills in {what}', { what: name }) : tf('types a text');
   if (/^(?:key|hotkey|combo)/.test(act)) return clean(what) ? tf('presses {key}', { key: clean(what).slice(0, 40) }) : tf('presses a key');
+  if (/^(?:press|hold)$/.test(act) && KEYS.test(clean(what))) return tf('presses {key}', { key: clean(what) }); // "press cmd+a", but "press Save" is a button
   if (/^(?:click|press|tap|double|right|triple|react)/.test(act)) return name ? tf('clicks {what}', { what: name }) : tf('clicks on the screen');
   if (act === 'pick') return value || name ? tf('chooses {what}', { what: value || name }) : tf('clicks on the screen');
   if (act === 'on' || act === 'off') return name ? act === 'on' ? tf('switches {what} on', { what: name }) : tf('switches {what} off', { what: name }) : tf('clicks on the screen');

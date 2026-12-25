@@ -2,6 +2,25 @@
 
 All notable changes to **Akron Code** are documented here.
 
+## [1.8.67] - 2026-12-25
+
+**SwoopDive 0.11 is in, the newest Codex is found by itself, and the chat, the settings and the IDE were looked at in every width.**
+
+- **SwoopDive 0.11: faster, and it learns.** On a Mac a click below a floating window no longer waits 0.8 seconds. Orders with "show me" go the quick way. A job that began in the same way twice starts at once. Correct it once, and it notes that for the next time; the note stands in SwoopDive's settings and can be removed. In 107 programs it knows the shortcuts and the menus from a guide.
+- **SwoopDive leaves password managers alone.** The windows of 15 password managers are black in its pictures, and nothing is clicked or typed there.
+- **SwoopDive works underneath Akron's window.** Akron Code can stay open over the program that SwoopDive works in: SwoopDive does not see it, and its clicks and letters reach the program below. It has a pointer of its own, so your mouse does not stop it. On Windows there is only one keyboard for both: while you type in Akron Code, SwoopDive waits. During a job Akron's window is also missing from screenshots and shared screens there.
+- **The newest Codex.** Chats, the sign-in check, usage and SwoopDive take the newest Codex on the computer, also the one that comes inside the VS Code or Cursor extension of OpenAI. When a plan refuses a model, the chat says so in a sentence and a model from Codex's own list answers.
+- **Errors in words.** What Codex, Claude Code, Kimi Code, Gemini CLI, GitHub Copilot and OpenCode report as raw data stands in the chat as a sentence: a limit with its reset time, a lost sign-in, a session that is gone. A lost session is answered afresh with the whole chat. An empty or filtered reply, or a program that ends without a word, is said too. Tried with made-up programs, not with real accounts.
+- **Stop works at once,** also while Codex hangs at its start; that took up to 30 seconds. A stopped turn no longer breaks the next answer.
+- **The chat.** No step runs on for ever, an error stands there once, pictures stay inside the edge, and Arabic and Hebrew are written from the right.
+- **Settings and side panes in every width.** Rows make room, texts of plans are read whole, and quiet text reads at a contrast of 4.5:1 in every look. Where there is no room for the list of chats, the talk and a side pane, the list folds; before, the pane ran past the edge of the window.
+- **Large projects show all their folders.** With more than 20,000 files, the tree showed only the first folders. Now the top is there first, and a deep folder is read when it is opened.
+- **Shortcuts that are shown are the ones in use,** and texts name settings pages that exist.
+- **Long chats open at once:** a chat with 400 messages in 0.02 to 0.04 seconds instead of 0.3 to 0.5. A folder with 20,000 files stands still for 0.12 seconds instead of 1.1.
+- **Nothing unsaved is lost at sign-out.** Signing out or reloading with an unsaved file open closed the window; the file keeps its tab now.
+- **Seven languages in the IDE too:** the find bar, the editor's toolbar, the search results, Mission Control, plan limits and the first start.
+- **A calmer narrow window.** Below 760 pixels there is one row under the text: +, SwoopDive, …, the model, Ask first or Auto, the microphone and Stop. The rest is behind the three dots. A waiting message takes one line, steps are told in words instead of numbers of pixels, and the title of the chat has room.
+
 ## [1.8.66] - 2026-12-25
 
 **The plan stands under the reply, as a quiet list, and nothing in the chat counts steps.**

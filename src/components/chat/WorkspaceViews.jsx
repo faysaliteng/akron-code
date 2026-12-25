@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import DOMPurify from 'dompurify';
+import { stayAtEnd } from '../../utils/stayAtEnd.js';
 import hljs from 'highlight.js/lib/common';
 import { Icon, ModelLogo } from '../Icon.jsx';
 import { providerName } from './TokenUsageChip.jsx';
@@ -694,6 +695,7 @@ function ChatViewInner({ MessageComponent, provider = null, renderLiveSegments, 
     onTogglePane('env');
   }, [teamLive, runStartedAt]); // eslint-disable-line react-hooks/exhaustive-deps
   const chatRootRef = useRef(null); // image hover preview listens here
+  useEffect(() => stayAtEnd(chatRootRef.current), []);
   const from = useChatTail(convId, messages.length, drawAll); // a long chat opens with its last messages; the earlier ones follow
   const steady = useSteadyHandlers({ copyMessage, editMessage, deleteMessage, retryMessage, forkFromMessage, shareFromMessage, onOpenReview, onOpenSubagents: () => onTogglePane && onTogglePane('subagents'), onOpenRunLog: onToggleRunLog, onPromptAction, onOpenInIde, onOpenMediaStudio, onConfigureMediaKey });
   // "Today" and "5m ago" under a message change with the clock, not with its content.
