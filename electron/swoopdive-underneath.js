@@ -28,7 +28,7 @@ const WRITES_MS = 10000; // nothing typed for so long: they do not write any mor
 const CAME_MS = 3000; // a click into the window and nothing after it: they did not come to write
 const MODIFIER = /^(?:Shift|Control|Alt|AltGraph|Meta|CapsLock|Fn|Dead|Process|Unidentified)$/;
 
-function createUnderneath({ platform = process.platform, electron = null, rest = () => {}, paused = () => false, now = Date.now, wait = (ms) => new Promise((r) => { const t = setTimeout(r, ms); if (t.unref) t.unref(); }) } = {}) {
+function createUnderneath({ platform = process.platform, electron = null, rest = () => {}, paused = () => false, now = Date.now, wait = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
   const win = platform === 'win32'; const mac = platform === 'darwin';
   const el = electron || {}; const app = el.app || {};
   const all = () => { try { return el.BrowserWindow.getAllWindows().filter((w) => w && !w.isDestroyed() && !w.akronPasses); } catch (_) { return []; } }; // the sign's overlay (computer-hud.js) lets the mouse through at all times
