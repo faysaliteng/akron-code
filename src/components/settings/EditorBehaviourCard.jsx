@@ -189,7 +189,7 @@ export function EditorBehaviourCard({ settings, setSettings }) {
         </label>
         <label>
           Rulers
-          <input value={rulers} onChange={(e) => { rulersPending.current.dirty = true; setRulers(e.target.value); }} placeholder="80, 120" aria-label="Rulers (columns)" style={{ width: 90 }}
+          <input value={rulers} onChange={(e) => { rulersPending.current.dirty = true; setRulers(e.target.value); }} placeholder="80, 120" aria-label="Rulers (columns)" style={{ width: 90, display: 'block' }}
             onBlur={() => { rulersPending.current.dirty = false; patchEd({ rulers: rulersOf(rulers) }); }} />
         </label>
       </div>

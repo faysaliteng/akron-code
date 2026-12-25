@@ -165,7 +165,7 @@ export function MigrationWizard({ cwd, setNotice, settings, setSettings, convs }
 
   return (
     <div className="settings-card" data-testid="migration-wizard">
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+      <div className="settings-card-head" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
         <h3 style={{ margin: 0 }}><Icon name="Download" size={14} /> 1-Click Migration Importer (Cursor · Claude Code · VS Code · Codex · Windsurf)</h3>
         {/* A new scan can change the list, so the last import's result (about the old list) goes. */}
         <button type="button" className="btn-mini" disabled={busy} onClick={() => { setResult(null); runScan(); }}>

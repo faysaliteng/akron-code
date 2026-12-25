@@ -24,6 +24,7 @@ const no = new Proxy(() => {}, { get: (t, key) => (key === 'toString' || key ===
 window.autobot = new Proxy({}, { get(_t, key) {
   if (typeof key === 'symbol' || key === 'then') return undefined;
   if (Object.prototype.hasOwnProperty.call(atOnce, key)) return atOnce[key];
+  if (seed.answers && Object.prototype.hasOwnProperty.call(seed.answers, key)) return async () => JSON.parse(JSON.stringify(seed.answers[key])); // what a test says the main process knows
   if (Object.prototype.hasOwnProperty.call(answers, key)) return async (...a) => answers[key](...a);
   if (/^on[A-Z]/.test(key)) return on(key);
   return no;

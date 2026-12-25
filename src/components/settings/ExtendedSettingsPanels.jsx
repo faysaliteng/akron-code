@@ -561,12 +561,12 @@ export function AppearanceStudioSection({ settings, setSettings, setNotice }) {
           <label>
             Accent Glow &amp; Glass Blur
             <div style={{ display: 'flex', gap: 6 }}>
-              <select value={settings.accentGlow || 'subtle'} onChange={(e) => patch({ accentGlow: e.target.value })} style={{ flex: 1 }}>
+              <select aria-label="Accent glow" value={settings.accentGlow || 'subtle'} onChange={(e) => patch({ accentGlow: e.target.value })} style={{ flex: 1 }}>
                 <option value="none">Glow: None</option>
                 <option value="subtle">Glow: Subtle</option>
                 <option value="vibrant">Glow: Vibrant</option>
               </select>
-              <select value={settings.glassBlur || 'standard'} onChange={(e) => patch({ glassBlur: e.target.value })} style={{ flex: 1 }}>
+              <select aria-label="Glass blur" value={settings.glassBlur || 'standard'} onChange={(e) => patch({ glassBlur: e.target.value })} style={{ flex: 1 }}>
                 <option value="off">Blur: Off</option>
                 <option value="standard">Blur: Standard</option>
                 <option value="deep">Blur: Deep</option>
@@ -1201,9 +1201,9 @@ export function AutoSwitchBrainSection({ settings, setSettings, provider, setPro
         <ul className="deepseek-tier-list">
           <li><strong>OpenRouter Free API:</strong> <strong>$0.00 forever</strong> — uses OpenRouter&apos;s free DeepSeek V4.1 Flash endpoint strictly for routing decisions.</li>
           <li><strong>DeepSeek Platform API:</strong> <strong>$1 balance = ~40,000+ auto-switching decisions</strong> — protects your expensive Claude Max &amp; ChatGPT 5-hour message quotas from being wasted on simple turns.</li>
-          <li><strong>Tier 1–2 (Greetings, quick questions, commits, docs):</strong> Routes to <strong>Fast / Cheap Pool</strong> (<code>Gemini Flash</code>, <code>GPT-5.4 Mini</code>, <code>Haiku</code>, <code>FreeLLMAPI</code>, or <code>Ollama</code>).</li>
+          <li><strong>Tier 1–2 (Greetings, quick questions, commits, docs):</strong> Routes to <strong>Fast / Cheap Pool</strong> (<code>Gemini Flash</code>, <code>GPT-5.6 Luna</code>, <code>Haiku</code>, <code>FreeLLMAPI</code>, or <code>Ollama</code>).</li>
           <li><strong>Tier 3–4 (Multi-file coding, debugging, refactoring, tests):</strong> Routes to <strong>Coder Pool</strong> (<code>Claude Sonnet</code>, <code>GPT-5.6 Terra / Codex</code>, <code>DeepSeek Coder</code>, <code>Qwen3 Coder</code>).</li>
-          <li><strong>Tier 5 (Architecture, hard bugs, security audits, swarm planning):</strong> Routes to <strong>Frontier / Planner Pool</strong> (<code>Claude Opus 5.5 / 4.6</code>, <code>GPT-6 Luna / Pro</code>, <code>Gemini Ultra / Carbon</code>).</li>
+          <li><strong>Tier 5 (Architecture, hard bugs, security audits, swarm planning):</strong> Routes to <strong>Frontier / Planner Pool</strong> (<code>Claude Opus 5.6 / 5.5</code>, <code>GPT-6 Luna</code>, <code>Gemini 4 Carbon</code>).</li>
           <li><strong>Vision / Long-Context / Media:</strong> Automatically switches when screenshots are attached, context exceeds 200K tokens, or image/video generation is requested.</li>
         </ul>
       </details>
@@ -1680,12 +1680,12 @@ export function BrowserSettingsSection({ settings, setSettings, setNotice }) {
           />
         </label>
       </div>
-      <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8 }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginTop: 8 }}>
         <input aria-label="Test URL"
           value={testUrl}
           onChange={(e) => setTestUrl(e.target.value)}
           placeholder="https://example.com/path"
-          style={{ flex: 1 }}
+          style={{ flex: '1 1 220px' }}
         />
         <button type="button" className="btn-mini" onClick={runRuleTest}>Test URL Rule</button>
         {/* Hunt 59 (r1, item 9): really clears the built-in browser's cookies, cache and storage (both

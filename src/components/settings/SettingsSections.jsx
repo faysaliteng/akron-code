@@ -1694,7 +1694,7 @@ export function RolePoolsEditor({ orchestrator, saveOrch }) {
           return (
             <div key={r.id} className="pools-role">
               <div className="pools-role-head">
-                <span className="pools-role-name">{role.label || r.label}</span>
+                <span className="pools-role-name" title={role.label || r.label}>{role.label || r.label}</span>
                 <span className="pools-role-id">{r.id}</span>
                 <label className="pools-field pools-max" title="Max parallel calls for this role">
                   <span>max parallel</span>
@@ -2629,7 +2629,7 @@ export function TypographySettingsSection({ typography, onChange, setNotice }) {
               checked={!!cfg.ligatures}
               onChange={(e) => patch({ ligatures: e.target.checked })}
             />
-            Enable code font ligatures (<code>!= === =&gt; -&gt;</code>)
+            <span>Enable code font ligatures (<code>!= === =&gt; -&gt;</code>)</span>
           </label>
           {/* Item 46h: code editor options (Import & Migrate fills them from VS Code). */}
           <div className="typo-size-row" style={{ flexWrap: 'wrap', gap: 8, marginTop: 6 }} data-testid="typography-editor-options">

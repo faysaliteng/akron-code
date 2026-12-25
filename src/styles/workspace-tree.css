@@ -58,7 +58,7 @@
 .proj-conv-row .conv-title { flex: 1 1 auto; min-width: 44px; }
 .proj-conv-row .conv-logo-more { margin-inline-start: 2px; font-size: 9px; color: var(--text-400); font-variant-numeric: tabular-nums; }
 .proj-conv-row .conv-model {
-  flex: 0 1000 auto; min-width: 22px; max-width: 78px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  flex: 0 1000 auto; min-width: 0; max-width: 78px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; color: var(--text-400);
 }
 .sidebar.collapsed .conv-model, .sidebar.collapsed .conv-logo, .sidebar.collapsed .conv-logo-stack { display: none; }
