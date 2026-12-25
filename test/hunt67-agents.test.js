@@ -252,3 +252,40 @@ test('Codex chat: a stopped turn that ends late does not break the next message\
   assert.match(second.res.content, / 55 $/);
   assert.equal(cas.stats().entries.filter((e) => e.convId === 'h67-stop').length, 1);
 });
+
+// ---- Claude Code: a session that is gone ------------------------------------------------------------------
+for (const [how, gone] of [['on stderr', "process.stderr.write('No conversation found with session ID: ' + args[at + 1] + '\\n'); process.exit(1);"],
+  ['as a result line', "process.stdout.write(JSON.stringify({ type: 'result', subtype: 'error_during_execution', is_error: true, errors: ['No conversation found with session ID: ' + args[at + 1]], session_id: 'x' }) + '\\n', () => setTimeout(() => process.exit(1), 50)); return;"]]) test(`Claude Code chat: a session that cannot be resumed (${how}) is answered afresh with the whole chat`, async () => {
+  const chat = `h67-gone-${how.length}`;
+  const seen = path.join(home, `${chat}.jsonl`);
+  const fake = path.join(home, `${chat}.js`);
+  fs.writeFileSync(fake, `
+    const fs = require('fs'); const args = process.argv.slice(2);
+    const at = args.indexOf('--resume');
+    if (at >= 0) { fs.appendFileSync(${JSON.stringify(seen)}, JSON.stringify({ resume: args[at + 1] }) + '\\n'); ${gone} }
+    const out = (o) => process.stdout.write(JSON.stringify(o) + '\\n');
+    let b = '';
+    process.stdin.on('data', (d) => { b += d; let i; while ((i = b.indexOf('\\n')) >= 0) { const l = b.slice(0, i); b = b.slice(i + 1); if (!l.trim()) continue;
+      const c = JSON.parse(l).message.content; const text = typeof c === 'string' ? c : c.map((p) => p.text || '').join('');
+      fs.appendFileSync(${JSON.stringify(seen)}, JSON.stringify({ text }) + '\\n');
+      const say = /what number/.test(text) ? 'It was 4817.' : 'Noted, I keep the number in mind.';
+      out({ type: 'system', subtype: 'init', session_id: 'sess-gone' });
+      out({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: say } } });
+      out({ type: 'result', subtype: 'success', result: say, session_id: 'sess-gone' }); } });
+    process.stdin.on('end', () => process.exit(0));`);
+  const turn = async (messages) => {
+    const notices = [];
+    const res = await cli.runCliTurn({ provider: { transport: 'cli', cliMode: true, cliKind: 'claude', model: 'claude-haiku-5-5' }, messages, cwd: home, permissions: 'auto', conversationId: chat, forceWarmPool: true,
+      resolveBin: () => fake, spawnImpl: (bin, args, opts) => spawn(process.execPath, [fake, ...args], opts), emit: (e) => { if (e.type === 'notice') notices.push(e.text); }, onDelta: () => {} });
+    return { ...res, notices };
+  };
+  const first = [{ role: 'user', content: 'Remember the number 4817 for me.' }];
+  const a = await turn(first);
+  cli.disposeAllCliSessions(); // Akron was closed and opened again
+  const b = await turn([...first, { role: 'assistant', content: a.content }, { role: 'user', content: 'what number was it?' }]);
+  assert.equal(b.content, 'It was 4817.');
+  const rows = fs.readFileSync(seen, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.deepEqual(rows.map((r) => r.resume || 'new'), ['new', 'sess-gone', 'new'], 'resumed once, then afresh');
+  assert.match(rows[2].text, /4817[^]*what number was it/, 'with everything said before');
+  assert.deepEqual(b.notices.filter((n) => /only your new message/.test(n)), [], 'nothing untrue about what was sent');
+});

@@ -2708,7 +2708,6 @@ async function runCliTurn({
           ttlMs: sessionTtlMs,
         });
       } catch (_) { sess = null; }
-      if (sess && sess.resumed) { try { emit({ type: 'notice', text: 'Resumed this chat\'s Claude session: only your new message was sent.' }); } catch (_) {} }
     }
     // Hunt 44: a warm Codex process was started with no chat in its bridge address (warmSpecForKind), so
     // its Akron tool calls could not be bound to this chat: a chat's Codex turn starts its own process.
@@ -3083,6 +3082,8 @@ async function runCliTurn({
       }
       try {
         const parsed = JSON.parse(trimmed);
+        // Said when Claude Code has opened the session, not before: it may be gone.
+        if (!sawEvent && sess && sess.resumed && parsed && parsed.type !== 'result') forwardEmit({ type: 'notice', text: 'Resumed this chat\'s Claude session: only your new message was sent.' });
         sawEvent = true;
         if (isCopilotAcp && parsed && typeof parsed === 'object' && (parsed.jsonrpc === '2.0' || parsed.method === 'session/update' || parsed.id != null)) {
           if (parsed.method === 'session/request_permission' && parsed.id != null) {
@@ -3197,6 +3198,12 @@ async function runCliTurn({
       } catch (_) {}
     };
 
+    const nothingRan = () => !state.streamedText && !state.resultText && !state.finalText && toolCount === 0 && editedFiles.size === 0 && state.seenToolIds.size === 0;
+    const staleSession = () => {
+      if (sess.resumed) { try { require('./claude-resume').forget(session.convId); } catch (_) {} }
+      return Object.assign(new Error(`${resolved.kind} CLI session ended unexpectedly`), { _sessionStale: true });
+    };
+
     function afterTurnLine() {
       try {
         settleAtEndOfTurn();
@@ -3207,7 +3214,7 @@ async function runCliTurn({
             cleanup();
             if (state.cliError || state.rateLimitError) {
               releaseSession(false);
-              reject(buildCliFailure(0));
+              reject(sess.resumed && nothingRan() && /no conversation found/i.test(state.cliError || '') ? staleSession() : buildCliFailure(0));
               return;
             }
             finishSuccess();
@@ -3348,9 +3355,9 @@ async function runCliTurn({
       }
       if (state.rateLimitError) { reject(buildCliFailure(code)); return; }
       // Only when nothing ran yet: a session that died after running tools must not run them again (re-hunt 43).
-      if (session && sess.reused && !state.streamedText && !state.resultText && !state.finalText && toolCount === 0 && editedFiles.size === 0 && state.seenToolIds.size === 0) {
-        // The kept process died before answering: rerun on a fresh one.
-        reject(Object.assign(new Error(`${resolved.kind} CLI session ended unexpectedly`), { _sessionStale: true }));
+      // Nor may one that Claude Code could not resume ("No conversation found with session ID"): it starts afresh with the whole chat.
+      if (session && (sess.reused || sess.resumed) && nothingRan()) {
+        reject(staleSession()); // the kept process died before answering: rerun on a fresh one
         return;
       }
       if (state.cliError || (code !== 0 && !state.streamedText && !state.resultText && !state.finalText)) {
