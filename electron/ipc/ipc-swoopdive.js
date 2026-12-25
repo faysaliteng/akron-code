@@ -40,6 +40,7 @@ const { createVoice } = require('../../swoopdive/src/voice');
 const { createBadge, createSign } = require('../../swoopdive/src/badge');
 const { NAMES: SPEEDS, normalizeSpeed } = require('../../swoopdive/src/speed');
 const host = require('../swoopdive-host');
+const { createUnderneath } = require('../swoopdive-underneath');
 const { gate } = swoopdive;
 
 // Where a native layer exists: macOS (AX), Windows (UIA) and Linux (AT-SPI), swoopdive/src/native.js.
@@ -102,8 +103,11 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
     const n = typeof createNative === 'function' ? createNative() : swoopdive.createNativeFor({ platform, helperDir });
     // Escape is also the user's stop key while SwoopDive works. An Escape that SwoopDive presses itself has to reach the
     // app and must not stop the run, so that shortcut is set aside for the moment of the press.
-    native = n && typeof n.key === 'function' && theHud && typeof theHud.withSuspendedShortcut === 'function'
-      ? Object.assign(Object.create(n), { key: (a) => (/(^|\+)(escape|esc)$/i.test(String((a && a.combo) || '')) ? theHud.withSuspendedShortcut(() => n.key(a)) : n.key(a)) }) : n;
+    const own = {};
+    if (n && typeof n.key === 'function' && theHud && typeof theHud.withSuspendedShortcut === 'function') own.key = (a) => (/(^|\+)(escape|esc)$/i.test(String((a && a.combo) || '')) ? theHud.withSuspendedShortcut(() => n.key(a)) : n.key(a));
+    // What it looks at, clicks, drags or scrolls may lie under a window of Akron's: that one makes way for just as long.
+    for (const k of ['hit', 'clickAt', 'drag', 'scroll']) if (n && typeof n[k] === 'function') own[k] = (a, ...more) => underneath.through(k, a, () => n[k](a, ...more));
+    native = n && Object.keys(own).length ? Object.assign(Object.create(n), own) : n;
     return native;
   }
   // Warm start: with the flag on, the helper is up as soon as Akron is (a ping spawns it); it stays resident and exits
@@ -163,9 +167,15 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
     marks: (m, hit) => { if (theHud && theHud.showMarks) theHud.showMarks({ marks: m, hitId: hit }).catch(() => {}); },
     cursor: ({ x: px, y: py, label, ripple, ms }) => { if (sign.hud) sign.hud.cursor({ x: px, y: py, label, ripple, ms }); const { x, y } = overlayPoint(px, py); if (theHud && theHud.showAction) theHud.showAction({ x, y, label: String(label || 'SwoopDive').slice(0, 60), ripple: !!ripple }).catch(() => {}); },
     guide: (g) => { if (theHud && theHud.showGuide) theHud.showGuide(g || {}).catch(() => {}); },
+    makeWay: (points) => underneath.makeWay(points),
     clear: () => { if (sign.hud) sign.hud.clear(); if (theHud && theHud.clearMarks) theHud.clearMarks(); if (theHud && theHud.clearGuide) theHud.clearGuide(); },
   };
-  if (theHud && typeof theHud.onStop === 'function') theHud.onStop(() => { try { if (agent) agent.stop('hud'); } catch (_) {} stopSteps('hud'); });
+  if (theHud && typeof theHud.onStop === 'function') theHud.onStop(() => { if (starting) starting.why = 'hud'; try { if (agent) agent.stop('hud'); } catch (_) {} stopSteps('hud'); });
+  // Akron's windows stay where they are, and SwoopDive sees and works underneath them (swoopdive-underneath.js).
+  const underneath = createUnderneath({ platform, electron, rest: (on) => resting(on, 'you are writing'), paused: () => abilities.resting() });
+  const ownBundle = electron && electron.app && electron.app.isPackaged === false ? 'com.github.Electron' : 'com.akronbot.app'; // the name macOS knows this app by: its windows are left out of the picture
+  /** The window makes itself narrow while it is still the one in front; then the app underneath has the front again. */
+  async function goUnder() { try { if (ownSign && theHud && typeof theHud.showAction === 'function') await theHud.showAction({ label: 'SwoopDive' }); } catch (_) {} await underneath.begin(); }
   function getAgent() {
     if (agent) return agent;
     const eng = engine();
@@ -175,7 +185,7 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
       monitor: monitorDep !== undefined ? monitorDep : (nat && nat.monitorBin ? swoopdive.createMonitor({ binPath: nat.monitorBin(), ...(nat.monitorSpawn ? { spawnFn: nat.monitorSpawn } : {}) }) : null),
       watcher: watcherDep, judge: judgeDep, realtime,
       web: webDep !== undefined ? webDep : swoopdive.createWebSurface({ browser: (() => { try { return require('../browser'); } catch (_) { return null; } })() }),
-      openApp: theOpenApp(), excludeBundle: 'com.akronbot.app', ownPid: process.pid, ownName: 'Akron',
+      openApp: theOpenApp(), excludeBundle: ownBundle, ownPid: process.pid, ownName: 'Akron',
       speak: (t) => { if (speakReplies) voice.speak(t).catch(() => {}); },
       confirm: (o) => theConfirm({ ...o, title: 'SwoopDive asks' }),
       requestGrant: ({ app, tier, signal }) => theConfirm({ title: 'SwoopDive', signal, lines: grantLines(app, tier) }),
@@ -199,7 +209,7 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
   const appName = (a) => String(typeof a === 'string' ? a : (a && (a.name || a.bundleId)) || '').slice(0, 120);
   /** Flag off: nothing may keep running in the background, and the push-to-talk key is let go. */
   function windDown(reason) {
-    let stopped = false;
+    let stopped = false; if (starting) { starting.why = reason || 'user'; stopped = true; }
     try { if (agent && agent.status().running) stopped = agent.stop(reason); } catch (_) {}
     if (stepping) { stopSteps(reason); stopped = true; }
     try { require('../swoopdive-drive').close(); } catch (_) {}
@@ -213,7 +223,8 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
   };
   const err = (e) => ({ ok: false, code: (e && e.code) || 'error', error: String((e && e.message) || e) });
 
-  const busy = () => !!(agent && agent.status().running) || stepping;
+  let starting = null; // a run whose window makes room: { why } once it is stopped
+  const busy = () => !!(agent && agent.status().running) || stepping || !!starting;
   /**
    * What macOS still withholds from Akron Code, in words, or '' when nothing. Asked before a run starts: without Screen
    * Recording there is no picture and without Accessibility every click is dropped, and the run would only end in
@@ -288,7 +299,7 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
   }
   // The memory rests beside the marks, sealed the same way. Whether SwoopDive asks before something goes out is the user's setting (`deepdiveSends`).
   const memoryFile = require('path').join(journalDir || require('../../swoopdive/src/home').folder(), 'memory.json');
-  const resting = (on) => Promise.all([steps, quick, agent].map((t) => (t && typeof t.hold === 'function' ? Promise.resolve(t.hold(!!on, 'you paused it')).catch(() => false) : false))).then((l) => l.some(Boolean));
+  const resting = (on, why = 'you paused it') => Promise.all([steps, quick, agent].map((t) => (t && typeof t.hold === 'function' ? Promise.resolve(t.hold(!!on, why)).catch(() => false) : false))).then((l) => l.some(Boolean));
   /** What a correction says for later jobs is asked of the small model of the chat's own account (docs/SIDE-CALLS.md). */
   const askSmall = async ({ rules, question, rows }) => (await require('../helper-lane').run({ feature: 'swoopdive-note', provider: rows[0], orchestrator: rows.length > 1 ? { enabled: true, activeIndex: 0, providers: rows } : null, cwd: require('os').tmpdir(), timeoutMs: 30000, signal: AbortSignal.timeout(30000), messages: [{ role: 'system', content: rules }, { role: 'user', content: question }] })).content;
   const told = (e) => { send({ type: 'swoopdive', ...e }); if (e.kind === 'noted') send({ type: 'notice', convId: e.convId, kind: 'info', text: `SwoopDive remembers for later jobs: ${e.text}`, action: { label: 'Show', section: 'security', focus: 'swoopdive' } }); }; // there it can be deleted
@@ -307,19 +318,21 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
       createAgent: (o) => {
         const nat = theNative();
         const a = (createStepAgent || swoopdive.createAgent)({
-          ...o, platform, native: nat, enabled: flagOn, openApp: theOpenApp(), excludeBundle: 'com.akronbot.app', ownPid: process.pid, ownName: 'Akron', hud: hudHooks, audit: theAudit, mail: theMail(),
+          ...o, platform, native: nat, enabled: flagOn, openApp: theOpenApp(), excludeBundle: ownBundle, ownPid: process.pid, ownName: 'Akron', hud: hudHooks, audit: theAudit, mail: theMail(),
           asksFirst: abilities.asksFirst, saidBefore: abilities.saidBefore,
           emit: (e) => { hand(e); minded(e); sign.emit(e); if (e && e.kind === 'ended' && e.status === 'stopped') { try { require('../swoopdive-drive').stop(); } catch (_) {} } }, // Esc twice: the AI is not waited for
           ...(monitorDep !== undefined ? { monitor: monitorDep } : {}), ...(watcherDep !== undefined ? { watcher: watcherDep } : {}),
         });
-        return { ...a, run: (r) => {
+        let halted = null; // a Stop while the window makes room: the job has not begun yet and does not begin
+        return { ...a, stop: (why) => (halted === '' ? !!(halted = why || 'user') : a.stop(why)), run: (r) => {
           const claim = computer && typeof computer.claimInput === 'function' ? computer.claimInput('swoopdive') : { ok: true }; // a job that goes on after its proof begins here too
           if (!claim.ok) return Promise.resolve({ status: 'failed', message: claim.error || 'Computer Use is busy.', actions: 0, ms: 0 });
           stepping = true; begun = true;
           const look = setInterval(() => { if (!flagOn()) { windDown('switched off'); stopSteps('switched off'); } }, 250); if (look.unref) look.unref();
           try { if (theHud && typeof theHud.setSession === 'function') theHud.setSession({ active: true, bareEscape: !ownSign, ownSign }); } catch (_) {}
-          return Promise.resolve().then(() => a.run({ ...r, words: stepWords })).finally(() => {
-            stepping = false; clearInterval(look);
+          halted = '';
+          return goUnder().then(() => { const why = halted; halted = null; return why ? { status: 'stopped', message: `Stopped (${why}).`, actions: 0, ms: 0 } : a.run({ ...r, words: stepWords }); }).finally(() => {
+            stepping = false; clearInterval(look); underneath.end();
             try { if (a.monitor) a.monitor.stop(); } catch (_) {} // nothing listens to the keyboard after a job
             try { if (computer && typeof computer.releaseInput === 'function') computer.releaseInput('swoopdive'); } catch (_) {}
             try { if (theHud && typeof theHud.setSession === 'function') theHud.setSession({ active: false }); } catch (_) {}
@@ -411,14 +424,19 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
     try { if (theHud && typeof theHud.setSession === 'function') theHud.setSession({ active: true, bareEscape: !ownSign && mode === 'drive', ownSign }); } catch (_) {}
     // The run outlives this IPC call: the renderer follows `swoopdive` events and `status`.
     const said = typeof p.words === 'string' ? p.words : task; if (!p.granted) abilities.turn('live'); // from the panel each run is a message of the user; a chat's agent may start several for one
+    const first = starting = { why: '' }; await goUnder(); starting = null;
+    const over = () => {
+      try { if (computer && typeof computer.releaseInput === 'function') computer.releaseInput('swoopdive'); } catch (_) {}
+      try { if (theHud && typeof theHud.setSession === 'function') theHud.setSession({ active: false }); } catch (_) {}
+      underneath.end();
+    };
+    if (first.why) { over(); return { ok: false, code: 'stopped', error: 'Stopped.' }; }
     const mine = abilities.begin({ id: 'live', task, words: said, agent: !!p.granted }); const extra = abilities.asking() ? abilities.context(mine, { lines: false }) : '';
     const started = a.run({ task: extra ? `${task}\n\n(${extra})` : task, app: typeof p.app === 'string' ? p.app : '', mode, maxMs: Math.min(600000, Math.max(30000, Number(p.maxMs) || 300000)), speed, ...(typeof p.words === 'string' || extra ? { words: said } : {}) });
     started.then((x) => abilities.finish(mine, x), () => abilities.finish(mine, { status: 'failed' }));
     const look = setInterval(() => { if (!flagOn()) windDown('switched off'); }, 250); if (look.unref) look.unref();
     started.catch(() => {}).finally(() => {
-      clearInterval(look);
-      try { if (computer && typeof computer.releaseInput === 'function') computer.releaseInput('swoopdive'); } catch (_) {}
-      try { if (theHud && typeof theHud.setSession === 'function') theHud.setSession({ active: false }); } catch (_) {}
+      clearInterval(look); over();
       try { if (a.monitor) a.monitor.stop(); } catch (_) {}
     });
     await new Promise((r) => setTimeout(r, 30));
@@ -476,6 +494,7 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
         const held = require('../swoopdive-chat').stopJobs(); // an agent's own job, also before its first step
         if (stepping) { stopSteps(p.reason || 'user'); return { ok: true, stopped: true, running: false }; }
         if (held) return { ok: true, stopped: true, running: false };
+        if (starting) { starting.why = p.reason || 'user'; return { ok: true, stopped: true, running: false }; }
         return agent ? { ok: true, stopped: wound || agent.stop(p.reason || 'user'), ...agent.status() } : { ok: true, stopped: false, running: false };
       }
       if (!flagOn()) { windDown('switched off'); return { ok: false, code: 'off', error: 'SwoopDive is switched off (Settings → Permissions & Privacy → SwoopDive).' }; }
@@ -563,7 +582,8 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
           return { ok: false, code: 'declined', error: 'You declined.' };
         }
         try { theAudit({ actor: 'swoopdive', action: what, decision: 'allowed', detail: { rule: verdict.rule, category: verdict.category, app: appName(snap.app), via: 'panel' } }); } catch (_) { return { ok: false, code: 'audit', error: 'The audit ledger could not be written, so nothing was done.' }; }
-        return await eng.act(el.id, { action, double: !!p.double, button: p.button === 'right' ? 'right' : 'left', allowPixel: true, pid: snap.app && snap.app.pid > 0 ? snap.app.pid : undefined });
+        await underneath.begin({ front: false }); // the one action too may lie under this very window
+        try { return await eng.act(el.id, { action, double: !!p.double, button: p.button === 'right' ? 'right' : 'left', allowPixel: true, pid: snap.app && snap.app.pid > 0 ? snap.app.pid : undefined }); } finally { underneath.end(); }
       }
       // The two switches only the user can turn: the page they are on is one click away. Fixed addresses, macOS only.
       if (op === 'privacy') {
@@ -585,7 +605,7 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
     } catch (e) { return err(e); }
   });
 
-  return { engine, journal, grants, marks, abilities, voice, getAgent, getLoop: () => getAgent().loop, _monitor: () => (agent ? agent.monitor : null), _watcher: () => (agent ? agent.watcher : null), _judge: () => (agent ? agent.judge : null) };
+  return { engine, journal, grants, marks, abilities, voice, getAgent, underneath, getLoop: () => getAgent().loop, _monitor: () => (agent ? agent.monitor : null), _watcher: () => (agent ? agent.watcher : null), _judge: () => (agent ? agent.judge : null) };
 }
 
 module.exports = { register, liveKeysFromSettings };

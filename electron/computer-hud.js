@@ -471,6 +471,7 @@ async function ensureWindows(displayIndex = 0) {
       backgroundColor: '#00000000',
       webPreferences: { sandbox: true, nodeIntegration: false, contextIsolation: true },
     });
+    overlayWin.akronPasses = true; // the mouse goes through it at all times: swoopdive-underneath.js leaves it alone
     overlayWin.setAlwaysOnTop(true, 'screen-saver');
     overlayWin.setFullScreenable(false);
     applyClickThrough(overlayWin);
