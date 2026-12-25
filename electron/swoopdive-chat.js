@@ -149,16 +149,16 @@ function noEyes(opts) {
 
 /** Wraps a chat's turn (llm.js runAgentInner). `run` is the ordinary loop. */
 async function runTurn(opts, run) {
-  const me = String(opts.convId || ''); const own = lastUser(opts.messages); const mind = abilities.now(); mind.turn(me, keyOf(opts.messages)); given.note(me, opts.messages);
+  const me = String(opts.convId || ''); const own = lastUser(opts.messages); const mind = abilities.now(); mind.turn(me, keyOf(opts.messages), opts.typed); given.note(me, opts.messages);
   const kept = mind.about(own); if (kept) return say(opts, kept); // "remember that …": no model and no screen for that
   const t = turn(opts);
   if (t.say) {
     return say(opts, t.say);
   }
   const { no, context } = await gate(opts); if (no) return say(opts, no);
-  words.set(me, own); const mine = mind.begin({ id: me, task: own, words: own, before: answerBefore(opts.messages), off: opts.useMemory === false });
+  const rows = t.opts.orchestrator ? t.opts.orchestrator.providers : [t.opts.provider]; words.set(me, own); const mine = mind.begin({ id: me, task: own, words: own, before: answerBefore(opts.messages), off: opts.useMemory === false, rows });
   try {
-    const q = await quickly(me, t.opts.orchestrator ? t.opts.orchestrator.providers : [t.opts.provider], { ...opts, emit: opts.emit || (() => {}), added: context, mine });
+    const q = await quickly(me, rows, { ...opts, emit: opts.emit || (() => {}), added: context, mine });
     if (!q) {
       const seeing = { ...t.opts, ...(t.opts.orchestrator ? { orchestrator: { ...t.opts.orchestrator, providers: t.opts.orchestrator.providers.filter((r) => !quickOnly(r)) } } : {}) };
       if (seeing.orchestrator ? !seeing.orchestrator.providers.length : quickOnly(seeing.provider)) return say(opts, noEyes(opts));
@@ -204,7 +204,7 @@ const ownTurn = (opts) => !!opts && !(Number(opts.depth) > 0) && !opts._chunked 
 const applies = (opts) => ownTurn(opts) && isOn(opts.convId);
 /** A turn of a chat without the button: its agent may start a job in it, and the user's message may be the answer to what the last one asked. */
 function follow(opts) {
-  if (!ownTurn(opts)) return; const id = String(opts.convId); abilities.now().turn(id, keyOf(opts.messages)); given.note(id, opts.messages);
+  if (!ownTurn(opts)) return; const id = String(opts.convId); abilities.now().turn(id, keyOf(opts.messages), opts.typed); given.note(id, opts.messages);
   if (typeof opts.emit === 'function' && !opts.emit.hears) { const emit = opts.emit; opts.emit = (e) => { if (e && e.type === 'toolResult') given.saw(id, e.result); return emit(e); }; opts.emit.hears = true; } // an address its agent has read somewhere may go into a job
   pauses.delete(id); if (opts.pauseController) { pauses.set(id, opts.pauseController); if (pauses.size > MAX_CHATS) pauses.delete(pauses.keys().next().value); }
 }
@@ -248,7 +248,7 @@ async function runJob({ task, app = '', words: said = '', convId = '', cwd, sign
   watch();
   const tooLate = () => (theirs() > 5000 || !(minutes > 0) ? `This call has reached its time, and the job is not finished${theirs() > 5000 ? `; the user had the mouse or keyboard for ${Math.round(theirs() / 1000)} s of it` : ''}. Nobody stopped it and nothing is wrong: call swoopdive again now with what is still left to do.` : 'SwoopDive was stopped: the job took longer than its time.');
   jobs.add(id); words.set(id, String(said || '')); stops.add(halt);
-  const mind = abilities.now(); const mine = mind.begin({ id, conv: String(convId || ''), task, words: String(said || ''), agent: true }); const pause = pauses.get(String(convId || '')) || null;
+  const mind = abilities.now(); const mine = mind.begin({ id, conv: String(convId || ''), task, words: String(said || ''), agent: true, app, rows }); const pause = pauses.get(String(convId || '')) || null;
   let failure = ''; let spentUsage = null;
   const emit = (e) => { if (e && e.said && show) show({ type: 'delta', text: e.text }); if (e && e.type === 'usage' && e.usage) spentUsage = e.usage; if (e && e.type === 'error') failure = String(e.message || e.error || e.text || '').slice(0, 400); };
   const unbind = require('./tool-bridge').bindApprover(id, async () => false, cwd || '', { convId: id, emit, signal: ac.signal, permissionMode: 'auto' });

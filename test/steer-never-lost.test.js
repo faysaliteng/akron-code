@@ -56,7 +56,7 @@ test('wired: the run\'s end sends unread notes back; App queues them and a refus
   assert.match(fin, /const left = pauseCtrl\.drainSteering\(\); if \(left\.length && owner && !owner\.isDestroyed\(\)\) owner\.webContents\.send\('autobot:event', \{ runId, convId, type: 'steer-unread', notes: left, cancelled: Boolean\(runEntry\.cancelled\) \}\);/);
   const app = read('src', 'App.jsx');
   assert.match(app, /else if \(evt && evt\.type === 'steer-unread'\) setQueued\(\(q\) => addUnreadSteerNotes\(q, evt, uid\)\);/);
-  assert.match(app, /if \(steerRefused\(await window\.autobot\.resume\(targetRun\.runId, text\)\)\) setQueued\(/);
+  assert.match(app, /if \(steerRefused\(await window\.autobot\.resume\(targetRun\.runId, text, typed\)\)\) setQueued\(/);
   // Enter queues while it works; Cmd/Ctrl+Enter tells the running agent now, and so does Enter while SwoopDive has the screen.
   const bar = read('src', 'components', 'chat', 'InputBarView.jsx');
   assert.match(bar, /if \(toSwoopDive \|\| \(streaming && \(e\.metaKey \|\| e\.ctrlKey\)\)\) send\(undefined, undefined, undefined, \{ steer: true \}\);\s+else send\(\);/);

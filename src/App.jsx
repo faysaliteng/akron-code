@@ -1111,12 +1111,14 @@ export default function App() {
   const dispatchedQueueIdsRef = useRef(new Set());
 
   const continueInChat = useContinueInChat({ activeIdRef, convsRef, setConvs, setActiveId, promoteDraftSessionConfig, getSessionBundle, setSessionCwd }); // item 63
+  const typedRef = useRef(new Set()); // what the user typed themselves (here, in Quick Entry, on the phone), also when it waits in the queue first; a command's text, an agent's report and a page's text go through send() too and are not among it
   const send = useCallback(async (textOverride, attsOverride, convOverride, opts = {}) => {
     const forceImmediate = Boolean(opts && opts.forceImmediate);
     const override = typeof textOverride === 'string' ? textOverride : undefined;
     const text = (override !== undefined ? override : (inputRef.current?.value || '')).trim();
     const atts = Array.isArray(attsOverride) ? attsOverride : attachments;
     if (!text && atts.length === 0) return;
+    if (override === undefined && text) typedRef.current.add(text); const typed = typedRef.current.has(text);
 
     const targetConvId = (typeof convOverride === 'string' && convOverride) ? convOverride : activeIdRef.current;
     const targetBundle = getSessionBundle(targetConvId);
@@ -1131,7 +1133,7 @@ export default function App() {
     if (targetRun && targetRun.streaming && (targetRun.paused || (!forceImmediate && opts && opts.steer && !atts.length)) && text && targetRun.runId && window.autobot && window.autobot.resume) {
       if (needsOrchCheck) { setNotice(ORCH_SETUP_NOTICE); setSettingsInitialSection('orchestrator'); setShowSettings(true); return; }
       if (override === undefined && inputRef.current) inputRef.current.value = ''; setScrolledAway(false); // the answer shows at the end (7 Dec)
-      if (steerRefused(await window.autobot.resume(targetRun.runId, text))) setQueued((q) => [...q, { id: uid(), text, atts: [], convId: targetConvId, paused: false }]); // item 59: the turn ended first: queue it
+      if (steerRefused(await window.autobot.resume(targetRun.runId, text, typed))) setQueued((q) => [...q, { id: uid(), text, atts: [], convId: targetConvId, paused: false }]); // item 59: the turn ended first: queue it
       return;
     }
     if (!forceImmediate && ((targetRun && targetRun.streaming) || (targetConvId && sendingLocksRef.current.has(targetConvId)))) {
@@ -1229,7 +1231,7 @@ export default function App() {
 
       const started = await window.autobot.run({
         runId,
-        messages: payloadMessages,
+        messages: payloadMessages, ...(typed ? { typed: text } : {}),
         provider: effProvider,
         cwd: runCwd || undefined,
         useMemory: settings.useMemory,
@@ -1422,7 +1424,7 @@ export default function App() {
     if (req.op === 'send' && req.newChat) {
       // A new chat from the phone, with this window's current model settings.
       const text = String(req.text || '').trim();
-      if (!text) return { error: 'empty message' };
+      if (!text) return { error: 'empty message' }; typedRef.current.add(text);
       newChat();
       return new Promise((resolve) => setTimeout(async () => {
         // The phone may name the project folder and the model for the new chat (same matching as `/model <name>`).
@@ -1436,7 +1438,7 @@ export default function App() {
       const id = conv ? conv.id : activeIdRef.current;
       const text = String(req.text || '').trim();
       if (!id) return { error: 'no chat is open on the desktop' };
-      if (!text) return { error: 'empty message' };
+      if (!text) return { error: 'empty message' }; typedRef.current.add(text);
       send(text, [], id);
       return { ok: true, convId: id };
     }
@@ -1619,7 +1621,7 @@ export default function App() {
   useEffect(() => {
     const off = window.autobot.onQuickEntry(({ text, mode }) => {
       if (mode === 'send') {
-        send(text, []); // [] here and below: a message that is not from the composer leaves the files waiting there alone
+        typedRef.current.add(String(text || '').trim()); send(text, []); // [] here and below: a message that is not from the composer leaves the files waiting there alone
       } else {
         if (inputRef.current) {
           inputRef.current.value = text;

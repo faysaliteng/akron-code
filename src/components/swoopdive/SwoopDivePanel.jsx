@@ -118,6 +118,7 @@ export function SwoopDivePanel({ settings = null, setNotice = null }) {
     return window.autobot.onEvent((evt) => {
       if (!evt) return;
       if (evt.type === 'swoopdive' && evt.kind === 'sends') { setSends(evt.sends); return; }
+      if (evt.type === 'swoopdive' && evt.kind === 'noted') { refresh(); return; } // a correction became a note: the list below shows it
       if (evt.type === 'swoopdive' && ['waits', 'quiet', 'rests', 'agent', 'asks_first'].includes(evt.kind)) return; // for the chats
       if (evt.type === 'swoopdive') {
         if (!['frame', 'model_text', 'warm_closed'].includes(evt.kind) && !(evt.kind === 'paused' && evt.still)) setEvents((list) => [...list.slice(-79), { at: Date.now(), ...evt }]); // these have no line of their own
