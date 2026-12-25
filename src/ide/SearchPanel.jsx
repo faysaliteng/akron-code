@@ -1,7 +1,8 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
-import { countOf } from '../utils/plural.js';
 import { searchKey, canReplaceAll } from '../utils/r2-guards.js';
 import { tf } from '../i18n-dom.js';
+
+const foundLine = (n, files) => (n === 1 ? tf('1 result in 1 file') : files === 1 ? tf('{n} results in 1 file', { n }) : tf('{n} results in {files} files', { n, files }));
 
 export function SearchPanel({ cwd, onOpenMatch, onNotify, onFilesMutated, Icon, excludeGlobs = [] }) {
   const [query, setQuery] = useState('');
@@ -134,7 +135,7 @@ export function SearchPanel({ cwd, onOpenMatch, onNotify, onFilesMutated, Icon, 
       </form>
 
       <div className="ide-search-meta">
-        {loading ? 'Searching…' : `${countOf((results.matches || []).length, 'result')} in ${countOf(grouped.length, 'file')}${results.engine ? ` · ${results.engine}` : ''}`}
+        {loading ? 'Searching…' : foundLine((results.matches || []).length, grouped.length) + (results.engine ? ` · ${results.engine}` : '')}
       </div>
 
       <div className="ide-tree-scroll">

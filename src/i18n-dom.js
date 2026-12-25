@@ -18,7 +18,10 @@ const ATTRS = ['title', 'placeholder', 'aria-label', 'alt'];
 // Never translate inside these: model/user content, code, editors, inputs.
 const SKIP = [
   '.md', 'pre', 'code', 'textarea', 'input', '[contenteditable]', '[contenteditable="true"]',
-  '.xterm', '.monaco-editor', '.cm-editor', '.ide-editor-root', '.notebook-editor', '.code-diff',
+  '.xterm', '.monaco-editor', '.cm-editor', '.notebook-editor', '.code-diff',
+  // The editor's own ground (code, a picture of a file, a table), but not its toolbar, welcome card and buttons: with the
+  // whole editor left out, "Save", "Search", "Accept & Save" and the welcome stayed English in every language.
+  '.ide-monaco-stage > :not(.ide-editor-welcome):not(.ide-next-edit-pill)', '.ide-crumb', '.ide-crumb-sym',
   '.side-chat-q', '.side-chat-a', '.prompt-suggestion', '.prompt-summary', '.msg-user-text',
   '.proj-conv-title', '.conv-title', '.tool-output', '.tool-args', '[data-no-i18n]', 'script', 'style',
   // Names are never UI text (hunt 57 item 2: the folder "Projects" and a tab "Settings.jsx" turned Arabic):
