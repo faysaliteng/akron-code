@@ -47,7 +47,7 @@ test('every automatic model swap tells the chip: a retired id, an id the provide
   const llm = require('./helpers/split-src').readSplit('electron/llm.js');
   assert.match(llm, /emit\(\{ type: 'provider_rescued', from: r\.from, to: r\.to,/);
   assert.match(llm, /if \(prevM\) emit\(\{ type: 'provider_rescued', from: prevM, to: repl\.id,/);
-  assert.match(fs.readFileSync(path.join(ROOT, 'electron', 'cli-runner.js'), 'utf8'), /emit\(\{ type: 'provider_rescued', from: provider\.model, to: `\$\{resolved\.kind\} default`/);
+  assert.match(fs.readFileSync(path.join(ROOT, 'electron', 'cli-runner.js'), 'utf8'), /emit\(\{ type: 'provider_rescued', from: provider\.model, to: `\$\{codexKind \? 'Codex' : resolved\.kind\} default`/);
 });
 
 test('a model missing from the account\'s list is reported where the swap happens', async () => {
