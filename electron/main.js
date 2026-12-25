@@ -1029,7 +1029,7 @@ ipcMain.handle('autobot:run', async (event, payload) => {
   } catch (e) {
     // User-initiated stop surfaces as a variety of abort messages depending on the
     // transport ("aborted", "This operation was aborted", AbortError, …).
-    const aborted = ac.signal.aborted || e.name === 'AbortError' || /abort/i.test(String(e.message || ''));
+    const aborted = require('./cli-errors').wasStopped(e, ac.signal);
     if (aborted) {
       if (!runEntry.cancelled) send({ type: 'cancelled' });
       // Keep a partial mindmap (goal + "stopped mid-stream") so the next model

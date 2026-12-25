@@ -289,3 +289,89 @@ for (const [how, gone] of [['on stderr', "process.stderr.write('No conversation 
   assert.match(rows[2].text, /4817[^]*what number was it/, 'with everything said before');
   assert.deepEqual(b.notices.filter((n) => /only your new message/.test(n)), [], 'nothing untrue about what was sent');
 });
+
+// ---- a program that says nothing, and OpenCode ---------------------------------------------------------------
+test('a program that ends without a word is said to have done so, not shown as an empty answer', async () => {
+  for (const kind of ['claude', 'grok', 'opencode', 'cursor']) assert.match(String((await printed(kind, [])).err), /ended without an answer/, kind);
+  const thought = await printed('opencode', [{ type: 'step_start', sessionID: 'ses_abcdef12', part: {} }, { type: 'reasoning', sessionID: 'ses_abcdef12', part: { text: 'Hm' } }]);
+  assert.match(String(thought.err), /OpenCode ended without an answer/);
+  const did = await printed('opencode', [{ type: 'tool_use', sessionID: 'ses_abcdef12', part: { id: 'p1', tool: 'write', state: { status: 'completed', input: { path: '/x/a.txt' }, output: 'ok' } } }, { type: 'step_finish', sessionID: 'ses_abcdef12', part: { reason: 'stop' } }]);
+  assert.equal(did.err, undefined, 'work without words is a finished turn');
+});
+
+test('OpenCode chat: a session deleted in OpenCode is answered afresh with the whole chat', async () => {
+  const oc = require('../electron/opencode-cli');
+  const old = [{ role: 'user', content: 'Remember the number 4817 for me.' }, { role: 'assistant', content: 'Noted, I keep it in mind.' }];
+  oc.recordSession('h67-oc', { sessionId: 'ses_deleted12', cwd: home, history: old });
+  const runs = [];
+  const spawnImpl = (bin, args) => {
+    runs.push(args);
+    const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter(), stdin: { write() {}, end() {}, on() {} }, kill() {}, pid: 0 });
+    setImmediate(() => {
+      if (args.includes('--session')) { child.stderr.emit('data', Buffer.from('\u001b[91m\u001b[1mError: \u001b[0mSession not found\n')); child.emit('close', 1); return; }
+      for (const l of [{ type: 'text', sessionID: 'ses_fresh1234', part: { id: 'a', text: 'It was 4817.' } }, { type: 'step_finish', sessionID: 'ses_fresh1234', part: { reason: 'stop' } }]) child.stdout.emit('data', Buffer.from(JSON.stringify(l) + '\n'));
+      child.emit('close', 0);
+    });
+    return child;
+  };
+  const r = await cli.runCliTurn({ provider: { cliMode: true, cliKind: 'opencode', model: 'opencode/default' }, messages: [...old, { role: 'user', content: 'what number was it?' }], cwd: home, conversationId: 'h67-oc', resolveBin: () => '/opt/fake/opencode', spawnImpl, emit: () => {}, onDelta: () => {} });
+  assert.equal(r.content, 'It was 4817.');
+  assert.equal(runs.length, 2);
+  assert.ok(!runs[0].at(-1).includes('4817'), 'the session had it');
+  assert.ok(runs[1].at(-1).includes('4817') && !runs[1].includes('--session'), 'afresh, with everything said before');
+  assert.equal(oc.planResume('h67-oc', { cwd: home, incoming: [...old, { role: 'user', content: 'what number was it?' }, { role: 'assistant', content: 'It was 4817.' }, { role: 'user', content: 'thanks' }] }).sessionId, 'ses_fresh1234');
+});
+
+// ---- Copilot ------------------------------------------------------------------------------------------------
+test('Copilot: a step ends with its result, each message is a paragraph, a message without pieces is not lost, a helper\'s words are not the answer', async () => {
+  const e = (type, data) => ({ type, data });
+  const r = await printed('copilot', [
+    e('assistant.message_delta', { messageId: 'm1', deltaContent: 'I look ' }), e('assistant.message_delta', { messageId: 'm1', deltaContent: 'at it.' }),
+    e('assistant.message', { messageId: 'm1', content: 'I look at it.', toolRequests: [{ toolCallId: 't1', name: 'view', arguments: { path: '/x/a.txt' } }, { toolCallId: 't2', name: 'bash', arguments: { command: 'nope' } }] }),
+    e('tool.execution_complete', { toolCallId: 't1', success: true, result: { content: 'hello', detailedContent: 'diff' } }),
+    e('tool.execution_complete', { toolCallId: 't2', success: false, error: { message: 'nope: not found' } }),
+    e('assistant.message', { messageId: 's1', parentToolCallId: 't9', content: 'A helper speaks.', toolRequests: [] }),
+    e('assistant.message', { messageId: 'm2', content: 'It says hello.', toolRequests: [] }),
+  ]);
+  assert.equal(r.err, undefined, r.err && r.err.message);
+  assert.equal(r.res.content, 'I look at it.\n\nIt says hello.');
+  assert.equal(r.shown, r.res.content);
+  assert.deepEqual(r.events.filter((x) => x.type === 'toolResult').map((x) => [x.id, x.name, x.result, x.isError]), [['t1', 'view', 'hello', false], ['t2', 'bash', 'nope: not found', true]]);
+  assert.match(String((await printed('copilot', [e('session.error', { errorType: 'quota', message: 'You have no premium requests left' })], { code: 1 })).err), /no premium requests left/);
+});
+
+test('Copilot kept ready (ACP): paragraphs and tool results as text', async () => {
+  const bin = path.join(home, 'fake-copilot');
+  fs.writeFileSync(bin, `#!/usr/bin/env node
+    const out = (o) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...o }) + '\\n');
+    const up = (update) => out({ method: 'session/update', params: { sessionId: 's', update } });
+    const say = (text) => up({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } });
+    require('readline').createInterface({ input: process.stdin }).on('line', (l) => { const q = JSON.parse(l);
+      if (q.method === 'initialize') out({ id: q.id, result: { protocolVersion: 1 } });
+      if (q.method === 'session/new') out({ id: q.id, result: { sessionId: 's' } });
+      if (q.method === 'session/prompt') { say('I look '); say('at it.'); up({ sessionUpdate: 'tool_call', toolCallId: 't1', title: 'Read a.txt', rawInput: {} });
+        up({ sessionUpdate: 'tool_call_update', toolCallId: 't1', status: 'completed', rawOutput: { content: 'hello' } });
+        up({ sessionUpdate: 'tool_call_update', toolCallId: 't1', status: 'completed', content: [{ type: 'content', content: { type: 'text', text: 'hi' } }] });
+        say('It says hello.'); out({ id: q.id, result: { stopReason: 'end_turn' } }); } });`, { mode: 0o755 });
+  const provider = { id: 'copilot', kind: 'cli', model: 'copilot-auto' };
+  const runtimes = { resolve: async () => ({ bin, source: 'installed' }) };
+  const warm = await cli.warmCliWorker(provider, { cwd: home, forceWarmPool: true, runtimes });
+  await warm.acpReadyPromise;
+  const events = [];
+  const res = await cli.runCliTurn({ provider, messages: [{ role: 'user', content: 'look' }], cwd: home, forceWarmPool: true, runtimes, emit: (x) => events.push(x), onDelta: () => {} });
+  await sleep(50);
+  cli.clearWarmCliPool();
+  assert.equal(res.content, 'I look at it.\n\nIt says hello.');
+  assert.deepEqual(events.filter((x) => x.type === 'toolResult').map((x) => x.result), ['hello', 'hi']);
+});
+
+// ---- the end of a turn ----------------------------------------------------------------------------------------
+test('only the user\'s Stop reads as stopped; a dropped connection or a crash is an error with its reason', () => {
+  const on = new AbortController(); on.abort();
+  const off = new AbortController().signal;
+  assert.equal(errors.wasStopped(new Error('LLM 502'), on.signal), true);
+  assert.equal(errors.wasStopped(Object.assign(new Error('This operation was aborted'), { name: 'AbortError' }), off), true);
+  assert.equal(errors.wasStopped(new Error('aborted'), off), true);
+  for (const m of ['read ECONNABORTED', 'The Grok CLI process stopped before finishing (exit code 134): Aborted (core dumped)', 'The operation was aborted due to timeout', '']) assert.equal(errors.wasStopped(new Error(m), off), false, m);
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'electron', 'main.js'), 'utf8'), /const aborted = require\('\.\/cli-errors'\)\.wasStopped\(e, ac\.signal\);/);
+});

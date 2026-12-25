@@ -88,4 +88,13 @@ function classify(err, { kind = '', status = 0, info = '', midTurn = false, sign
   return err;
 }
 
-module.exports = { stripAnsi, plainError, isOutdatedCliError, refusesModel, classify };
+/**
+ * Did the user's Stop end this turn? A dropped connection ("read ECONNABORTED") or a program that crashed ("Aborted (core
+ * dumped)") has the word in it too: those were shown as stopped, with no word on what happened.
+ */
+function wasStopped(err, signal) {
+  if (signal && signal.aborted) return true;
+  return Boolean(err) && (err.name === 'AbortError' || /^\s*(?:(?:this |the )?(?:operation|request) was )?aborted\.?\s*$/i.test(String(err.message || '')));
+}
+
+module.exports = { wasStopped, stripAnsi, plainError, isOutdatedCliError, refusesModel, classify };

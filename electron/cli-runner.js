@@ -257,6 +257,23 @@ function claudeDisallowedArg() {
   return off.length ? `${CLAUDE_CLI_DISALLOWED_TOOLS},${off.join(',')}` : CLAUDE_CLI_DISALLOWED_TOOLS;
 }
 const CLAUDE_WORKER_TOOLS = 'Bash,Read,Write,Edit,MultiEdit,Glob,Grep,LS';
+/** Copilot's words: every message of its own (`id`) begins a new paragraph. */
+function copilotSay(id, text, state, emitEvt, onDelta) {
+  const next = Boolean(id) && Boolean(state.copilotMessage) && state.copilotMessage !== String(id);
+  if (id) state.copilotMessage = String(id);
+  const piece = next && state.streamedText && !/\n\s*$/.test(state.streamedText) ? '\n\n' + text : text;
+  state.streamedText += piece;
+  onDelta(piece, false);
+  emitEvt({ type: 'text', text: piece });
+}
+/** What a tool of an ACP agent gave back: its text parts, else its raw output. */
+function acpToolOutput(u) {
+  const parts = (Array.isArray(u.content) ? u.content : []).map((c) => (c && c.content && typeof c.content.text === 'string' ? c.content.text : '')).filter(Boolean);
+  if (parts.length) return parts.join('\n').slice(0, 20000);
+  const raw = u.rawOutput != null ? u.rawOutput : u.output;
+  const out = raw && typeof raw === 'object' ? (raw.content || raw.message || raw) : raw;
+  return (typeof out === 'string' ? out : out == null ? '' : JSON.stringify(out)).slice(0, 20000);
+}
 /** An engine's plan that comes as an event and not as a tool call (Codex): the chat reads it as a list call (planSteps.js). */
 function planEvent(emit, id, plan) {
   emit({ type: 'tool', id, name: 'update_plan', args: { plan } });
@@ -1797,20 +1814,31 @@ function parseNdjsonEvent(ev, state, emitEvt, onDelta, onToolDelta) {
   }
 
   // GitHub Copilot CLI `--output-format json` JSONL schema
+  if (/^assistant\.(?:message|reasoning)_delta$/.test(t) && ev.data && (ev.data.parentToolCallId || ev.agentId)) return; // a helper's words are not the answer
   if (t === 'assistant.message_delta' && ev.data && typeof ev.data.deltaContent === 'string' && ev.data.deltaContent) {
-    state.streamedText += ev.data.deltaContent;
-    onDelta(ev.data.deltaContent, false);
-    emitEvt({ type: 'text', text: ev.data.deltaContent });
+    copilotSay(ev.data.messageId, ev.data.deltaContent, state, emitEvt, onDelta);
     return;
   }
+  if (t === 'assistant.reasoning_delta' && ev.data && typeof ev.data.deltaContent === 'string' && ev.data.deltaContent) {
+    onDelta(ev.data.deltaContent, true);
+    emitEvt({ type: 'thinking', text: ev.data.deltaContent });
+    return;
+  }
+  if (t === 'tool.execution_complete' && ev.data && ev.data.toolCallId) {
+    const d = ev.data;
+    const r = d.success === false ? (d.error && (d.error.message || d.error)) || d.result : d.result;
+    const out = r && typeof r === 'object' && typeof r.content === 'string' ? r.content : r;
+    emitEvt({ type: 'toolResult', id: d.toolCallId, name: d.toolName || (state.copilotTools && state.copilotTools.get(d.toolCallId)) || '', result: (typeof out === 'string' ? out : JSON.stringify(out == null ? '' : out)).slice(0, 20000), isError: d.success === false });
+    return;
+  }
+  if (t === 'session.error' && ev.data && ev.data.message) { state.lastError = String(ev.data.message); return; } // the reason, if the run ends badly
   if (t === 'assistant.message' && ev.data && typeof ev.data.content === 'string') {
     if (ev.data.model) state.model = ev.data.model;
     if (ev.data.content) {
       state.finalText = ev.data.content;
-      if (!state.streamedText) {
-        onDelta(ev.data.content, false);
-        emitEvt({ type: 'text', text: ev.data.content });
-      }
+      const id = String(ev.data.messageId || '');
+      // Its pieces have been shown already, unless none came for this message.
+      if (!state.streamedText || (id && state.copilotMessage && state.copilotMessage !== id && !ev.data.parentToolCallId && !ev.agentId)) copilotSay(id, ev.data.content, state, emitEvt, onDelta);
     }
     if (Array.isArray(ev.data.toolRequests)) {
       for (const tr of ev.data.toolRequests) {
@@ -1818,6 +1846,7 @@ function parseNdjsonEvent(ev, state, emitEvt, onDelta, onToolDelta) {
         state.seenToolIds.add(tr.toolCallId || tr.id || tr.name);
         const name = tr.name || 'tool';
         const args = tr.arguments || {};
+        if (tr.toolCallId) (state.copilotTools || (state.copilotTools = new Map())).set(tr.toolCallId, name);
         const filePath = extractFileEditPath(name, args);
         if (filePath) { emitEvt({ type: 'file_edit', path: filePath, tool: name }); noteTripwire(emitEvt, filePath, args); }
         emitEvt({ type: 'tool_use', id: tr.toolCallId || '', name, args });
@@ -3097,13 +3126,12 @@ async function runCliTurn({
           } else if (parsed.method === 'session/update' && parsed.params && parsed.params.update) {
             const u = parsed.params.update;
             if (u.sessionUpdate === 'agent_message_chunk' && u.content && typeof u.content.text === 'string' && u.content.text) {
-              state.streamedText += u.content.text;
-              onDelta(u.content.text, false);
-              forwardEmit({ type: 'text', text: u.content.text });
+              copilotSay(`after ${state.acpSteps || 0} steps`, u.content.text, state, forwardEmit, onDelta);
             } else if (u.sessionUpdate === 'agent_thought_chunk' && u.content && typeof u.content.text === 'string' && u.content.text) {
               onDelta(u.content.text, true);
               forwardEmit({ type: 'thinking', text: u.content.text });
             } else if (u.sessionUpdate === 'tool_call') {
+              state.acpSteps = (state.acpSteps || 0) + 1;
               const tName = u.title || u.name || 'tool';
               const args = u.rawInput || u.input || {};
               const fp = extractFileEditPath(tName, args);
@@ -3111,7 +3139,7 @@ async function runCliTurn({
               forwardEmit({ type: 'tool_use', id: u.toolCallId || u.id || '', name: tName, args });
               forwardEmit({ type: 'tool', id: u.toolCallId || u.id || '', name: tName, args });
             } else if (u.sessionUpdate === 'tool_call_update' && (u.status === 'completed' || u.status === 'failed')) {
-              forwardEmit({ type: 'toolResult', id: u.toolCallId || u.id || '', name: u.title || 'tool', result: String(u.rawOutput || u.output || ''), isError: u.status === 'failed' });
+              forwardEmit({ type: 'toolResult', id: u.toolCallId || u.id || '', name: u.title || 'tool', result: acpToolOutput(u), isError: u.status === 'failed' });
             }
           } else if (parsed.id === 3) {
             if (parsed.error) {
@@ -3293,7 +3321,7 @@ async function runCliTurn({
         return withProgress(err);
       }
       const cleanedStderr = stripBenignCliStderr(stderrBuf);
-      const said = cliErrors.plainError(state.cliError || cleanedStderr || stderrBuf); // no JSON envelope, no colour codes
+      const said = cliErrors.plainError(state.cliError || cleanedStderr || state.lastError || stderrBuf); // no JSON envelope, no colour codes
       let rawErrText = said.text;
       if (resolved.kind === 'kimi' && /Prompt turn ended with reason:\s*failed/i.test(rawErrText)) {
         const kimiDetail = extractKimiLastTurnError();
@@ -3306,7 +3334,7 @@ async function runCliTurn({
       const midTurn = stopped && Boolean((state.streamedText && state.streamedText.trim()) || toolCount || editedFiles.size);
       let msg = stopped && (midTurn || exitSignal || !rawErrText)
         ? `The ${cliDisplayName(resolved.kind)} process stopped before finishing (${exitSignal ? `signal ${exitSignal}` : `exit code ${code}`})${rawErrText ? `: ${String(rawErrText).trim().slice(0, 300)}` : ''}`
-        : (rawErrText || `${resolved.kind} CLI exited with code ${code}`);
+        : (rawErrText || (code === 0 ? `${cliDisplayName(resolved.kind)} ended without an answer.` : `${resolved.kind} CLI exited with code ${code}`));
       if (/no longer supported for Gemini Code Assist for individuals/i.test(msg)) {
         msg = 'Google deprecated individual consumer OAuth on gemini-cli. Use Antigravity CLI (agy) in Settings → Runtimes & Updates (https://antigravity.google) or configure a GEMINI_API_KEY.';
       }
@@ -3360,6 +3388,12 @@ async function runCliTurn({
         reject(staleSession()); // the kept process died before answering: rerun on a fresh one
         return;
       }
+      // The same for an OpenCode session that was deleted in OpenCode since the last message.
+      if (ocResume && nothingRan() && /session\b.{0,80}\bnot found/i.test(state.cliError || stderrBuf)) {
+        try { opencodeCli.forgetSession(conversationId); } catch (_) {}
+        reject(Object.assign(new Error('OpenCode session not found'), { _sessionStale: true }));
+        return;
+      }
       if (state.cliError || (code !== 0 && !state.streamedText && !state.resultText && !state.finalText)) {
         reject(buildCliFailure(code, exitSignal));
         return;
@@ -3372,9 +3406,9 @@ async function runCliTurn({
         return;
       }
       // Re-hunt 42: exit 0 with no answer, no tool step, no end-of-turn event and an error on stderr
-      // (a bad flag, a config error) was shown as a finished, empty answer. It is a failed turn.
+      // (a bad flag, a config error) was shown as a finished, empty answer. It is a failed turn. With nothing on stderr it was an empty bubble.
       if (code === 0 && !state.streamedText && !state.resultText && !state.finalText && !state.turnComplete && !state.resultSeen
-        && state.seenToolIds.size === 0 && editedFiles.size === 0 && String(stripBenignCliStderr(stderrBuf) || '').trim()) {
+        && state.seenToolIds.size === 0 && editedFiles.size === 0) {
         reject(buildCliFailure(code, exitSignal));
         return;
       }
