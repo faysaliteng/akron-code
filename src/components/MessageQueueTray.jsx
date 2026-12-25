@@ -160,10 +160,10 @@ export default function MessageQueueTray({
           </span>
           <span className="queue-bar-sub">
             {queuePaused
-              ? 'Paused — click Resume Queue to auto-dispatch'
+              ? 'Paused. Click Resume Queue and they are sent one after the other'
               : streaming
-                ? 'Next unpaused item auto-sends when turn completes'
-                : 'Ready to dispatch next unpaused item'}
+                ? 'The next one is sent when this turn is done'
+                : 'Ready to send the next one'}
           </span>
         </div>
         <div className="queue-bar-head-actions">
