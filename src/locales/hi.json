@@ -4859,4 +4859,7 @@
 "Good evening":"शुभ संध्या",
 "This Mac":"यह Mac",
 "This PC":"यह PC",
-"{count} more are not shown here. Quick open finds every file.":"{count} और यहाँ नहीं दिखाए गए हैं। त्वरित खोलना हर फ़ाइल ढूँढ लेता है।"}
+"{count} more are not shown here. Quick open finds every file.":"{count} और यहाँ नहीं दिखाए गए हैं। त्वरित खोलना हर फ़ाइल ढूँढ लेता है।",
+"Up to date: v{version} is the latest version.":"अद्यतन है: v{version} नवीनतम संस्करण है।",
+"New version v{version} is available.":"नया संस्करण v{version} उपलब्ध है।",
+"v{version} has no build for this computer yet.":"v{version} का इस कंप्यूटर के लिए अभी कोई बिल्ड नहीं है।"}

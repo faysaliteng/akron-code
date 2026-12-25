@@ -7,6 +7,7 @@ import { UI_FONT_PRESETS, MONO_FONT_PRESETS, DEFAULT_TYPOGRAPHY, normalizeTypogr
 import { HARNESS_PROFILES, loadJSON, saveJSON, useDismiss, ProvNotice, contextWindowFor } from '../../utils/appHelpers.jsx';
 import { setVisibleInterval, clearVisibleInterval } from '../../utils/visibilityTimers.js';
 import { runtimeSourceLabel, runtimeActionLabel, runtimesIntro } from '../../utils/runtimeRows.js';
+import { appUpdateLine } from '../../utils/appUpdateText.js';
 import { finishModeOf, finishModePatch } from '../../utils/finishAlert.js'; // item 46f
 import { YourServerSection } from './YourServerSection.jsx'; // Phase 7: replaces the "Akron Cloud Runner" placeholder
 import { EmptyState, ErrorState, LoadingState } from '../common/States.jsx';
@@ -1010,6 +1011,7 @@ export function DependenciesAndUpdaterSection({ setNotice, updateSettings = null
   const downloadUpdate = async () => {
     if (!upd || !upd.asset || !api.updateDownload) return;
     setUpdBusy('download');
+    setUpd((u) => ({ ...(u || {}), error: '' }));
     setUpdProg({ percent: 0 });
     try {
       const r = await api.updateDownload({ asset: upd.asset, sumsUrl: upd.sumsUrl });
@@ -1039,7 +1041,7 @@ export function DependenciesAndUpdaterSection({ setNotice, updateSettings = null
     }
     if (r && r.ok && r.manualInstall) setNotice && setNotice(r.message || 'The update is unpacked in the folder that just opened. Finish the install from there.');
     else if (r && r.ok) setNotice && setNotice('Launching Akron Code installer…');
-    else if (r && r.error) setNotice && setNotice(r.error);
+    else if (r && r.error) { setStaged(null); setNotice && setNotice(r.error); } // the file is checked and used once: offer the download again
   };
 
   return (
@@ -1048,13 +1050,9 @@ export function DependenciesAndUpdaterSection({ setNotice, updateSettings = null
         <h3>App Updates</h3>
         <div className="env-prof-row">
           <div className="env-prof-meta">
-            <span className="env-prof-title">Akron Code v{(upd && upd.currentVersion) || curVer || '1.5.5'}</span>
+            <span className="env-prof-title">Akron Code{((upd && upd.currentVersion) || curVer) ? ` v${(upd && upd.currentVersion) || curVer}` : ''}</span>
             <span className="env-prof-sub">
-              {upd
-                ? (upd.ok
-                  ? (upd.updateAvailable ? `New version v${upd.latestVersion} available (${upd.asset?.name || 'package'})` : `Up to date (latest v${upd.latestVersion})`)
-                  : (upd.error || 'Could not check releases'))
-                : 'Checks akroncode.dev and installs only versions signed by Akron Logic (settings & chats preserved).'}
+              {upd ? appUpdateLine(upd) : 'Checks akroncode.dev and installs only versions signed by Akron Logic (settings & chats preserved).'}
             </span>
           </div>
           <div className="env-prof-actions">

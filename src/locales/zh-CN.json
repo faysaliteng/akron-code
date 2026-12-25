@@ -4859,4 +4859,7 @@
 "Good evening":"晚上好",
 "This Mac":"这台 Mac",
 "This PC":"这台电脑",
-"{count} more are not shown here. Quick open finds every file.":"另有 {count} 项未在此显示。快速打开可找到所有文件。"}
+"{count} more are not shown here. Quick open finds every file.":"另有 {count} 项未在此显示。快速打开可找到所有文件。",
+"Up to date: v{version} is the latest version.":"已是最新：v{version} 为最新版本。",
+"New version v{version} is available.":"新版本 v{version} 可用。",
+"v{version} has no build for this computer yet.":"v{version} 尚无适用于这台电脑的版本。"}

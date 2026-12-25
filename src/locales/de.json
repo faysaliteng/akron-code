@@ -4859,4 +4859,7 @@
 "Good evening":"Guten Abend",
 "This Mac":"Dieser Mac",
 "This PC":"Dieser PC",
-"{count} more are not shown here. Quick open finds every file.":"{count} weitere werden hier nicht gezeigt. „Schnell öffnen“ findet jede Datei."}
+"{count} more are not shown here. Quick open finds every file.":"{count} weitere werden hier nicht gezeigt. „Schnell öffnen“ findet jede Datei.",
+"Up to date: v{version} is the latest version.":"Auf dem neuesten Stand: v{version} ist die neueste Version.",
+"New version v{version} is available.":"Die neue Version v{version} ist verfügbar.",
+"v{version} has no build for this computer yet.":"Für v{version} gibt es noch keine Fassung für diesen Computer."}

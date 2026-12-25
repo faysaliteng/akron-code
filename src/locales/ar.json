@@ -4859,4 +4859,7 @@
 "Good evening":"مساء الخير",
 "This Mac":"هذا الـ Mac",
 "This PC":"هذا الكمبيوتر",
-"{count} more are not shown here. Quick open finds every file.":"{count} أخرى غير معروضة هنا. الفتح السريع يجد كل ملف."}
+"{count} more are not shown here. Quick open finds every file.":"{count} أخرى غير معروضة هنا. الفتح السريع يجد كل ملف.",
+"Up to date: v{version} is the latest version.":"محدَّث: v{version} هو أحدث إصدار.",
+"New version v{version} is available.":"يتوفر إصدار جديد v{version}.",
+"v{version} has no build for this computer yet.":"لا يوجد بعد إصدار v{version} لهذا الحاسوب."}

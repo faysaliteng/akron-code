@@ -4859,4 +4859,7 @@
 "Good evening",
 "This Mac",
 "This PC",
-"{count} more are not shown here. Quick open finds every file."]
+"{count} more are not shown here. Quick open finds every file.",
+"Up to date: v{version} is the latest version.",
+"New version v{version} is available.",
+"v{version} has no build for this computer yet."]
