@@ -25,7 +25,7 @@ test('Send now adds the queued message to the running turn instead of cancelling
 
 test('a cancelled turn is not shown as a provider error', () => {
   assert.match(main, /return \{ ok: false, cancelled: true \};/);
-  const shown = app.match(/started\.ok === false[^\n]*\n[^\n]*\n[^\n]*The provider rejected this run\./g) || [];
+  const shown = app.match(/started\.ok === false[^\n]*\n[^\n]*The provider rejected this run\./g) || [];
   assert.equal(shown.length, 2);
   for (const block of shown) assert.match(block, /started\.ok === false && !started\.cancelled/);
 });

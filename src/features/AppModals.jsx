@@ -197,7 +197,7 @@ export function FindBar({ query, setQuery, messages, onClose }) {
             else if (e.key === 'Enter' && !isComposingEvent(e)) { e.preventDefault(); step(e.shiftKey ? -1 : 1); }
           }}
         />
-        <span className="find-count">{hits.length ? `${cur + 1} of ${hits.length}` : query.trim() ? 'No match' : ''}</span>
+        <span className="find-count">{hits.length ? `${cur + 1} of ${hits.length}` : query.trim() ? 'No match.' : ''}</span>
         <button className="icon-btn" aria-label="Previous match" title="Previous match" onClick={() => step(-1)}><Icon name="ArrowUp" size={14} /></button>
         <button className="icon-btn" aria-label="Next match" title="Next match" onClick={() => step(1)}><Icon name="ArrowDown" size={14} /></button>
         <button className="icon-btn" aria-label="Close" title="Close" onClick={onClose}><Icon name="X" size={14} /></button>
