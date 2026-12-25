@@ -55,7 +55,7 @@ test('Pause and Resume are gone: Send goes into the running turn, Stop stops (ow
   assert.ok(!/paused-banner|resumeRun|pauseRun/.test(app), 'no paused banner');
   assert.ok(!fs.existsSync(path.join(ROOT, 'src', 'hooks', 'usePauseResume.js')));
   assert.match(bar, /className="send stop" onClick=\{stop\}/, 'Stop stays');
-  assert.match(app, /window\.autobot\.resume\(targetRun\.runId, text\)/, 'Send while it works still goes into the running turn');
+  assert.match(app, /window\.autobot\.resume\(targetRun\.runId, text, typed\)/, 'Send while it works still goes into the running turn');
 });
 
 test('a finished tool row reads in the past tense, a failed one too (no "Running" next to a warning)', () => {

@@ -136,7 +136,7 @@ test('chat 5: a message that comes later is found; one that never comes does not
 });
 
 test('chat 8: a message that is not from the composer does not take the files waiting there', () => {
-  for (const one of [/send\(text, \[\], undefined, \{ typed: true \}\); \/\/ \[\] here and below/, /onSendToChat=\{\(txt\) => \{ setPanel\('chats'\); send\(txt, \[\]\); \}\}/, /onSendComment=\{\(txt\) => send\(txt, \[\]\)\}/, /setTimeout\(\(\) => send\(txt, \[\]\), 30\)/]) assert.match(app, one);
+  for (const one of [/send\(text, \[\]\); \/\/ \[\] here and below/, /onSendToChat=\{\(txt\) => \{ setPanel\('chats'\); send\(txt, \[\]\); \}\}/, /onSendComment=\{\(txt\) => send\(txt, \[\]\)\}/, /setTimeout\(\(\) => send\(txt, \[\]\), 30\)/]) assert.match(app, one);
   assert.doesNotMatch(app, /=> send\((?:prompt|text|txt|t)\)/, 'no such caller sends without its own list');
 });
 

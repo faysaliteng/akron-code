@@ -350,7 +350,7 @@ test('nothing is noted with the memory off, before the question of the job is an
 
 test('the window says which words were typed, and the way to the job keeps them apart', () => {
   const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8'); const win = read('src/App.jsx'); const main = read('electron/main.js');
-  assert.match(win, /const typed = override === undefined \|\| Boolean\(opts && opts\.typed\);/); assert.match(win, /\.\.\.\(typed \? \{ typed: text \} : \{\}\)/); assert.match(win, /resume\(targetRun\.runId, text, typed\)/); assert.match(win, /send\(next\.text, next\.atts, next\.convId, \{ typed: next\.typed \}\)/);
+  assert.match(win, /if \(override === undefined && text\) typedRef\.current\.add\(text\); const typed = typedRef\.current\.has\(text\);/); assert.equal((win.match(/typedRef\.current\.add\(/g) || []).length, 4, 'the message box, Quick Entry and the two ways of the phone, and nobody else'); assert.match(win, /\.\.\.\(typed \? \{ typed: text \} : \{\}\)/); assert.match(win, /resume\(targetRun\.runId, text, typed\)/);
   assert.match(read('electron/preload.js'), /'autobot:resume', runId, steeringNote, typed\)/); assert.match(main, /typed: payload && typeof payload\.typed === 'string' \? payload\.typed : ''/); assert.match(main, /entry\.pauseCtrl\.resume\(note, typed === true\)/);
   assert.match(read('src/components/swoopdive/SwoopDivePanel.jsx'), /evt\.kind === 'noted'\) \{ refresh\(\); return; \}/);
 });
