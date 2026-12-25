@@ -28,7 +28,6 @@
   border: 0; border-radius: 50%; background: transparent; color: inherit; cursor: pointer;
 }
 .voice-live-btn:hover { background: var(--bg-300); color: var(--text-000); }
-.queue-chip-actions { display: inline-flex; align-items: center; gap: 2px; margin-inline-start: auto; flex: 0 0 auto; }
 
 /* ============================================================
    OpenCode-Style Full-Surface Settings + Pill Switches
@@ -281,33 +280,13 @@
   color: var(--text-100);
 }
 
+/* Something new: a dot. "99+" in red was the loudest thing in the window; how many stands in the title and in the list. */
 .notif-badge {
-  position: absolute;
-  top: 2px;
-  inset-inline-end: 1px;
-  min-width: 14px;
-  height: 14px;
-  padding: 0 3.5px;
-  border-radius: 999px;
-  background: var(--accent);
-  color: var(--on-accent, #03150e);
-  font-size: 9.5px;
-  font-weight: 700;
-  line-height: 14px;
-  text-align: center;
-  border: 1.5px solid var(--bg-100);
-  pointer-events: none;
+  position: absolute; top: 4px; inset-inline-end: 4px; width: 7px; height: 7px; border-radius: 50%;
+  background: var(--accent); box-shadow: 0 0 0 2px var(--bg-100); pointer-events: none;
 }
-
-.notif-badge.warning {
-  background: #f59e0b;
-  color: #1c1002;
-}
-
-.notif-badge.error {
-  background: #dc2626; /* white on it = 4.8:1 (WCAG AA) */
-  color: #fff;
-}
+.notif-badge.warning { background: #f59e0b; }
+.notif-badge.error { background: #dc2626; }
 
 .notif-kind-ico {
   display: inline-flex;

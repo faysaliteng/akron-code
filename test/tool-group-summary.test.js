@@ -98,7 +98,9 @@ test('a closed group counts its failed steps, not declined or blocked ones (revi
   assert.equal(g.blocked, 1);
   assert.equal(describeGroup([cmd('done', 'ok'), cmd('done', 'ok')]).failed, 0);
   const src = fs.readFileSync(path.join(ROOT, 'src', 'components', 'chat', 'WorkspaceViews.jsx'), 'utf8');
-  assert.match(src, /!live && info\.failed > 0 \? <span className="toolgroup-blocked toolgroup-failed">\{info\.failed\} failed<\/span>/);
+  // Owner's photo, 25 Dec 2026: "38 failed" in red while the job went on. Said in words, in the line's own colour, without a count.
+  assert.match(src, /!live && info\.failed > 0 \? <span className="toolgroup-failed">\{info\.failed === 1 \? 'one step did not work' : 'some steps did not work'\}<\/span>/);
+  assert.doesNotMatch(src, /\{info\.failed\} failed/);
 });
 
 // Owner, 13 Dec 2026: the group line read "+317 \u22129" over a files-changed bar reading "+308", and

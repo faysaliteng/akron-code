@@ -133,7 +133,7 @@ export function LiveToolActivityCard({ tools = [], streamingTool: announced = nu
         <span className="live-dots-loader" aria-hidden="true"><i /><i /><i /><i /></span>
         <div className="live-tool-main">
           <span className="activity-text live-tool-verb">{paused ? `${verb} (paused)` : (waitingOk ? verb : `${verb}…`)}</span>
-          {target && <span className="live-tool-target" title={target}>{target}</span>}
+          {target && <span className={'live-tool-target' + (d && d.words && !waitingOk ? ' in-words' : '')} title={target}>{target}</span>}
         </div>
         <div className="live-tool-meta">
           {kbLabel && <span>{kbLabel}</span>}

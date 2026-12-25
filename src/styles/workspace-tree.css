@@ -84,7 +84,7 @@ button.sb-meter:hover, button.sb-item:hover { background: var(--bg-200); color: 
 .sb-meter.hot .sb-bar > span { background: var(--wt-needs-you); }
 .sb-meter.hot .sb-text { color: var(--warn-ink, var(--wt-needs-you)); }
 .sb-dot { width: 7px; height: 7px; border-radius: 50%; border: 1.5px solid var(--text-400); box-sizing: border-box; display: inline-block; }
-.sb-running { color: var(--wt-working); }
+.sb-running { color: var(--text-200); } /* the ring turns; amber words said "look here" about something that goes well (and 1.7:1 on white) */
 .sb-waiting { color: var(--warn-ink, var(--wt-needs-you)); }
 
 /* ---------- Agent cards in the corner ---------- */

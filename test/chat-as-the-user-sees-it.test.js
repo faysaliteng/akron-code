@@ -226,6 +226,10 @@ test('the list of chats folds when a side pane would stand past the edge of the 
   assert.match(read('src', 'App.jsx'), /usePaneTight\(sessionPane\.type, clampSidebar\(settings\.sidebarWidth\)\)/);
 });
 
-test('a queued message has a line of its own in a narrow tray', () => {
-  assert.match(readAppCss(), /@container \(max-width: 480px\) \{\s+\.queue-chip \{ flex-wrap: wrap;/);
+// Until 25 Dec 2026 the buttons took a second line there, so that the message could be read; now they are two small keys and the
+// words "Send now" go first (test/narrow-calm.test.js measures it in the built page).
+test('a queued message is one line, and its words have the room in a narrow tray', () => {
+  const css = readAppCss();
+  assert.doesNotMatch(css, /\.queue-chip \{ flex-wrap: wrap;/);
+  assert.match(css, /@container \(max-width: 480px\) \{[^@]*\.queue-btn-word \{ display: none/);
 });

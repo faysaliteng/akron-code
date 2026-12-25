@@ -791,7 +791,7 @@
   background: var(--bg-200); border: 1px solid var(--border);
   color: var(--text-100); font-size: 11.5px;
 }
-.wqs-tip { font-size: 11.5px; color: var(--text-400); min-width: 0; flex: 1 1 auto; height: 18px; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wqs-tip { font-size: 11.5px; color: var(--text-400); min-width: 0; flex: 1 1 auto; min-height: 18px; line-height: 18px; }
 .wqs-top-actions { display: flex; align-items: center; gap: 5px; margin-inline-start: auto; flex-shrink: 0; }
 .wqs-btn {
   display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px; border-radius: 7px;

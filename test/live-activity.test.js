@@ -80,7 +80,7 @@ test('the status names the step, a running group names its step, and the model s
   assert.ok(!/label = 'Running tool…';/.test(v), 'no more "Running tool…"');
   assert.ok(!/toolgroup-latest/.test(v), 'no preview rows under a group: one line, as in the Claude app');
   assert.match(v, /const headText = curD \?/);
-  assert.match(v, /<span className="toolgroup-text" title=\{info\.text\}>\{headText\}<\/span>/);
+  assert.match(v, /<span className="toolgroup-text" title=\{info\.text\}>\{headText\}/);
   const llm = read('electron', 'llm.js');
   assert.match(llm, /before each new step \(a group of tool calls\), write one short plain sentence in the same message/);
   assert.match(llm, /Never send tool calls without that sentence\./);

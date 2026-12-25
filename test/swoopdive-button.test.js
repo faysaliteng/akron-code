@@ -276,7 +276,8 @@ test('the window: a draft\'s choice goes to the chat it becomes, before the run,
   d.set(true); win.dispatchEvent(new Event('akron:new-chat')); made('n3'); assert.equal(saved.length, 1);
   const bar = read('src/components/chat/InputBarView.jsx');
   assert.match(bar, /<SwoopDivePill convId=\{convId\}/);
-  assert.ok(bar.indexOf('<SwoopDivePill') > bar.indexOf('swarm-label'), 'beside Swarm');
+  assert.ok(bar.indexOf('{!narrow && divePill}') > bar.indexOf('swarm-label'), 'beside Swarm');
+  assert.ok(bar.indexOf('{narrow ? divePill : wandPart}') > bar.indexOf('add-context-btn'), 'in a narrow window beside "+", so it can be seen at every width');
 });
 
 test('through the bridge: a step of a chat with the button on runs without a card; another chat\'s is refused', async () => {
@@ -312,13 +313,13 @@ test('an Escape that SwoopDive presses itself reaches the app and does not stop 
   } finally { chat.set('c1', false); await h.done(); }
 });
 
-test('the chat names a step by what it does, not by the tool\'s name', () => {
+test('the chat names a step by what it does, not by the tool\'s name', async () => {
   const src = read('src/utils/appHelpers.jsx');
-  const fn = new Function(`${/function swoopdiveStep[\s\S]*?\n}/.exec(src)[0]}; return swoopdiveStep;`)();
+  const { swoopdiveStep: fn } = await import(pathToFileURL(path.join(__dirname, '../src/utils/handWords.js')).href);
   assert.equal(fn({ task: 'Work out 63 times 27' }), 'Work out 63 times 27');
-  assert.equal(fn({ steps: [{ action: 'click', target: 'View menu' }, { action: 'type', text: '63*27\n' }, null] }), 'click View menu · type 63*27');
-  assert.equal(fn({ steps: [{ action: 'click', name: 'Sign in' }, { action: 'type', text: 'hunter2', given: true }, { action: 'type', text: 'x', password: 'saved' }] }), 'click Sign in · type the password · type the password', 'a password is never written into the chat');
-  assert.equal(fn({ action: 'look' }), 'look'); assert.equal(fn({}), ''); assert.equal(fn({ steps: 'x' }), '');
+  assert.equal(fn({ steps: [{ action: 'click', target: 'View menu' }, { action: 'type', text: '63*27\n' }, null] }), 'clicks View menu · types “63*27”');
+  assert.equal(fn({ steps: [{ action: 'click', name: 'Sign in' }, { action: 'type', text: 'hunter2', given: true }, { action: 'type', text: 'x', password: 'saved' }] }), 'clicks Sign in · types the password', 'a password is never written into the chat');
+  assert.equal(fn({ action: 'look' }), 'looks at the screen'); assert.equal(fn({}), ''); assert.equal(fn({ steps: 'x' }), '');
   assert.match(src, /mcp__akron__\)\?mcp__computer__/);
 });
 

@@ -55,13 +55,20 @@ export function SwoopDiveSends({ convId }) {
   );
 }
 
+/** SwoopDive keeps its hands still, or goes on. */
+export function SwoopDiveRest({ convId }) {
+  const { rests } = useSwoopDiveState(convId);
+  return <button type="button" className="swarm-pill swoopdive-rest" data-testid="swoopdive-rest" title={rests ? 'SwoopDive goes on where it stopped' : 'SwoopDive keeps its hands still until you let it go on'} onClick={() => { call('rest', { on: !rests }).catch(() => {}); }}>{rests ? 'Go on' : 'Pause'}</button>;
+}
+
 const NEEDS = {
   accessibility: { title: 'Mouse and keyboard', page: 'Accessibility (macOS 26 and later: Device Control and Data Access)' },
   screen: { title: 'Seeing the screen', page: 'Screen & System Audio Recording' },
 };
 
-export function SwoopDivePill({ convId, openSettings, onChange, streaming = false }) {
-  const { sends, rests } = useSwoopDiveState(convId);
+// `small`: under the words of a narrow window's box, where only the sign has room (Ask first | Auto stands beside the model, Pause in the row above).
+export function SwoopDivePill({ convId, openSettings, onChange, streaming = false, small = false }) {
+  const { sends } = useSwoopDiveState(convId);
   const [on, setOn] = useState(false);
   const [info, setInfo] = useState({ supported: false, enabled: true, missing: [] });
   const [card, setCard] = useState(false);
@@ -154,7 +161,7 @@ export function SwoopDivePill({ convId, openSettings, onChange, streaming = fals
         <span className="swarm-label">SwoopDive</span>
         {(busy || on) && <span className="swarm-state">{busy ? 'Working' : 'On'}</span>}
       </button>
-      {(on || busy) && (
+      {!small && (on || busy) && (
         <button
           type="button"
           className={'swarm-pill swoopdive-sends' + (sends === 'ask' ? ' ask' : '')}
@@ -166,11 +173,9 @@ export function SwoopDivePill({ convId, openSettings, onChange, streaming = fals
           onClick={() => { call('sends', { value: sends === 'ask' ? 'auto' : 'ask' }).catch(() => {}); }}
         >{sends === 'ask' ? 'Ask first' : 'Auto'}</button>
       )}
-      {(busy || (on && streaming)) && (
-        <button type="button" className="swarm-pill swoopdive-rest" data-testid="swoopdive-rest" title={rests ? 'SwoopDive goes on where it stopped' : 'SwoopDive keeps its hands still until you let it go on'} onClick={() => { call('rest', { on: !rests }).catch(() => {}); }}>{rests ? 'Go on' : 'Pause'}</button>
-      )}
+      {!small && (busy || (on && streaming)) && <SwoopDiveRest convId={convId} />}
       {on && missing.length > 0 && !card && (
-        <button type="button" className="swarm-team-btn" data-testid="swoopdive-fix" onClick={() => setCard(true)}>Allow in macOS</button>
+        <button type="button" className="swarm-team-btn swoopdive-fix" data-testid="swoopdive-fix" aria-label="Allow in macOS" title="Allow in macOS" onClick={() => setCard(true)}>{small ? <Icon name="Warning" size={14} /> : 'Allow in macOS'}</button>
       )}
       {card && (
         <div className="swoopdive-card" role="dialog" aria-label="SwoopDive needs macOS to allow it" data-testid="swoopdive-card">
