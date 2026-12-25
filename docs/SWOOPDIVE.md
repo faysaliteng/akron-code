@@ -989,6 +989,13 @@ still while the model thought. The engine now has drivers of its own (`swoopdive
   message. One yes is for one purchase. A message of more than 12 words is a new job and no answer, so "write to Bob too and send it" does not let the waiting mail go.
 - **Memory.** One file beside the marks (`memory.json`), sealed with the system's keychain where Electron offers it. A file that cannot be opened is left as it is until the user clears it. Facts from the
   user are taken only from words they really wrote. `useMemory` off: nothing is told and nothing is kept.
+  A **correction** (“no, always the blue one”) becomes a note as well (`electron/swoopdive-noted.js`): after a job that ended well one short question
+  goes to the small model (`swoopdive-note` in `docs/SIDE-CALLS.md`) about the words the user typed, and `swoopdive/src/corrections.js` decides
+  what may be kept. The window marks what was typed (`typed` of `autobot:run` and `autobot:resume`); a command's text, an agent's report and
+  attached files never count. A notice tells the user, and the note stands in the list in Settings with its ×.
+- **A known job begins at once.** What went well twice and began in the same way both times has its first steps done while the AI is still
+  being asked (`begins` in `electron/swoopdive-abilities.js`, `swoopdive/src/known.js`): it opens the app and follows the way to the page,
+  never anything that sends, pays, deletes, types or has no name. Not after a question, and not with Memory off.
 - **A word to the running job.** Plain Enter goes to the job (`steer`), not to the queue, when the button is on or the agent is working with SwoopDive. `chat.follow` keeps the chat's pause controller, so the
   agent's own jobs hear it too. A `tell` line of the model becomes a sentence of the answer.
 - **Pause** (`rest`) holds the hands however long; Go on or any word to the job ends it.

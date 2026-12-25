@@ -26,7 +26,7 @@ contextBridge.exposeInMainWorld('autobot', {
   isTestEnv: Boolean(process.env.AKRON_NO_DIALOG === '1' || process.env.AKRON_COLD_BOOT_CHECK === '1' || process.env.NODE_ENV === 'test'),
   run: (payload) => ipcRenderer.invoke('autobot:run', payload),
   pause: (runId) => ipcRenderer.invoke('autobot:pause', runId),
-  resume: (runId, steeringNote) => ipcRenderer.invoke('autobot:resume', runId, steeringNote),
+  resume: (runId, steeringNote, typed) => ipcRenderer.invoke('autobot:resume', runId, steeringNote, typed),
   steerAgent: (runId, agent, note) => ipcRenderer.invoke('autobot:steerAgent', runId, agent, note), // item 81: a note for one agent
   busyNote: (runId, note) => ipcRenderer.invoke('autobot:busyNote', runId, note), // owner 7 Dec: Enter during work still gets an answer at once
   softGfx: () => ipcRenderer.invoke('autobot:softGfx'), // 9 Dec: no GPU compositing -> src/styles/soft-gfx.css
