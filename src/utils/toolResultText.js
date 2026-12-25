@@ -83,6 +83,16 @@ export function liveLineCall(tools) {
   return [...(tools || [])].reverse().find((t) => t && t.status === 'running' && t.name !== 'Swarm' && !isListCall(t.name)) || null;
 }
 
+/** The step that has just ended, while the next one has not begun and nothing is written yet: the live line keeps its place then. It
+ *  went away after every step and came back with the next, and the plan under it hopped up and down each time. */
+export function stepJustEnded(live) {
+  const segs = (live && live.segments) || [];
+  const last = [...segs].reverse().find((s) => s && (s.type === 'tools' || String(s.text || '').trim()));
+  if (!last || last.type !== 'tools') return null;
+  const ids = new Set((last.ids || []).map(String));
+  return [...(live.tools || [])].reverse().find((t) => t && ids.has(String(t.id)) && !isListCall(t.name)) || null;
+}
+
 /** A helper's SubagentHandback call joins its Agent call: the report shows on the Delegated row, and the
  *  hand-back is no row of its own. One whose Agent call is not in `all` stays (it reads "Reported back"). */
 export function foldHandbacks(tools, all = tools) {

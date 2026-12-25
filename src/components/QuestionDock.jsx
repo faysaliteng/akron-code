@@ -164,9 +164,6 @@ export default function QuestionDock({ queue = [], onAnswer }) {
         <div className="question-dock-title">
           <Icon name={isPlan ? 'CheckCircle' : 'Help'} size={15} />
           <span>{isPlan ? 'Plan Approval' : ((curQ && curQ.header) || 'Akron Code asks')}</span>
-          {!isPlan && questions.length > 1 && (
-            <span className="question-dock-badge">{stepIdx + 1} of {questions.length}</span>
-          )}
           {queue.length > 1 && (
             <span className="question-dock-badge">+{queue.length - 1} queued</span>
           )}

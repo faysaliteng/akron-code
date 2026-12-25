@@ -214,7 +214,8 @@ function UsageDetail({ m, onClose }) {
 
 const POP_W = 340;
 
-export function TokenUsageChip({ m }) {
+/** `lead` stands before the chip and goes with it: a reply whose tokens nobody told left a "·" with nothing behind it. */
+export function TokenUsageChip({ m, lead = null }) {
   const { list, total, cost } = useMemo(() => usageBreakdown(m), [m]);
   const [pos, setPos] = useState(null);
   const [detail, setDetail] = useState(false);
@@ -231,7 +232,8 @@ export function TokenUsageChip({ m }) {
     setPos(above ? { left, bottom: (window.innerHeight || 700) - r.top + 8 } : { left, top: r.bottom + 8 });
   };
   const hide = () => setPos(null);
-  return (
+  return (<>
+    {lead}
     <span className="token-chip-wrap" onMouseEnter={show} onMouseLeave={hide}>
       <button
         ref={btnRef}
@@ -280,7 +282,7 @@ export function TokenUsageChip({ m }) {
       )}
       {detail && <UsageDetail m={m} onClose={() => setDetail(false)} />}
     </span>
-  );
+  </>);
 }
 
 export default TokenUsageChip;

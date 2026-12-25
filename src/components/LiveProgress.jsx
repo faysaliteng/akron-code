@@ -76,7 +76,7 @@ const notItsList = (st) => (st && isListCall(st.name) ? null : st);
 /** Settings › Appearance › "Boxed tool cards": the old look, whose card stands open. */
 const boxedLook = () => typeof document !== 'undefined' && Boolean(document.querySelector('.app[data-output="boxed"]'));
 
-export function LiveToolActivityCard({ tools = [], streamingTool: announced = null, paused = false, waitingOk = null, describeTool, Icon }) {
+export function LiveToolActivityCard({ tools = [], streamingTool: announced = null, paused = false, waitingOk = null, ended = null, describeTool, Icon }) {
   // One quiet line; the command and its output open on click (they used to be drawn and then hidden by the style sheet).
   const [expanded, setExpanded] = useState(boxedLook);
   const streamingTool = notItsList(announced);
@@ -91,13 +91,14 @@ export function LiveToolActivityCard({ tools = [], streamingTool: announced = nu
     return () => clearVisibleInterval(t);
   }, [active, paused]);
 
-  if (!active) return null;
+  // Between two steps: the same line, empty, so what stands under it stays where it is.
+  if (!active) return ended ? <div className="live-tool-card is-between" data-tool-name={ended.name} aria-hidden="true"><div className="live-tool-head" /></div> : null;
 
   const toolName = (running && running.name) || (streamingTool && streamingTool.name) || 'Working';
   const sameToolStream = streamingTool && (!running || streamingTool.id === running.id || streamingTool.name === running.name)
     ? streamingTool
     : null;
-  const d = describeTool && running ? describeTool(running.name, running.args) : null;
+  const d = describeTool ? describeTool(toolName === 'Working' ? '' : toolName, running ? running.args : null) : null; // also while its call is still being written: never an inner name
   // Item 81 F30: a call waiting on the Allow card has not run yet; say so, not "Running…".
   const verb = waitingOk ? waitingOk.label : ((d && d.verb) || TOOL_VERBS[toolName] || toolName);
   const target = (waitingOk && waitingOk.target) || (d && d.target) || toolTargetHint(toolName, running && running.args, sameToolStream && sameToolStream.target);
@@ -166,7 +167,7 @@ export function LiveToolActivityCard({ tools = [], streamingTool: announced = nu
   );
 }
 
-export function StickyLiveToolBar({ live, thinking, startedAt, paused, waitingOk = null, onJumpToLive, Icon }) {
+export function StickyLiveToolBar({ live, thinking, startedAt, paused, waitingOk = null, onJumpToLive, describeTool = null, Icon }) {
   const [now, setNow] = useState(() => Date.now());
   const active = Boolean(live);
   useEffect(() => {
@@ -180,8 +181,9 @@ export function StickyLiveToolBar({ live, thinking, startedAt, paused, waitingOk
   const running = [...tools].reverse().find(atWork);
   const st = notItsList(live.streamingTool);
   const name = (running && running.name) || (st && st.name) || '';
-  const verb = paused ? 'Paused' : (waitingOk ? waitingOk.label : (name ? (TOOL_VERBS[name] || name) + '…' : (thinking ? 'Thinking…' : 'Working…')));
-  const target = (waitingOk && waitingOk.target) || (name ? toolTargetHint(name, running && running.args, st && st.target) : '');
+  const d = name && describeTool ? describeTool(name, running ? running.args : null) : null; // the same words as the line in the chat
+  const verb = paused ? 'Paused' : (waitingOk ? waitingOk.label : (name ? ((d && d.verb) || TOOL_VERBS[name] || name) + '…' : (thinking ? 'Thinking…' : 'Working…')));
+  const target = (waitingOk && waitingOk.target) || (d && d.target) || (name ? toolTargetHint(name, running && running.args, st && st.target) : '');
   const bytes = (st && st.bytes) || (running && running.liveBytes) || 0;
   const kbLabel = fmtBytesLabel(bytes);
   const elapsed = startedAt ? Math.max(0, now - startedAt) : 0;

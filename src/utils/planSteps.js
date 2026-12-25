@@ -20,7 +20,7 @@ function stateOf(s, completed) {
 /** "- [x] Read the file" lines, or a list sent as JSON text. */
 function listFromText(text) {
   const s = String(text || '').trim();
-  if (/^[[{]/.test(s)) { try { const v = JSON.parse(s); return Array.isArray(v) ? v : (v && (v.todos || v.plan)) || null; } catch (_) { return null; } }
+  if (/^[[{]/.test(s)) { try { const v = JSON.parse(s); return [v, v && v.todos, v && v.plan].find(Array.isArray) || null; } catch (_) { return null; } } // anything else in it took the whole chat down
   const rows = [...s.matchAll(/^\s*(?:[-*]|\d+[.)])\s*\[( |x|X|-|~|>)\]\s*(.+)$/gm)];
   return rows.length ? rows.map((m) => ({ content: m[2], status: /x/i.test(m[1]) ? 'completed' : m[1] === ' ' ? 'pending' : 'in_progress' })) : null;
 }

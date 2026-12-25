@@ -67,7 +67,7 @@ import { useAutobotEventStream } from './hooks/useAutobotEventStream.js';
 import { runSlashCommandImpl } from './hooks/slashCommands.jsx';
 import { askText, TextPromptHost } from './components/TextPromptDialog.jsx';
 import { usePerConvPane } from './hooks/usePerConvPane.js';
-import { useSessionRuns, buildCommittedAssistantMessage } from './hooks/useSessionRuns.js';
+import { useSessionRuns, buildCommittedAssistantMessage, settledTools } from './hooks/useSessionRuns.js';
 import { summarizeTeam } from './utils/teamSummary.js'; import { buildPayloadMessages, useChatAttachments } from './utils/imageAttach.js';
 import { makeSubchat, orphanChildren, freshCopyFields } from './utils/subchats.js'; import { selectedTextIn } from './utils/messageSelection.js';
 import {
@@ -84,7 +84,7 @@ import { resolveAgainstCwd, isHtmlPath, attachDocumentLinkRouter } from './utils
 import { fileArtifactPaths, artifactList } from './utils/artifactBlocks.js';
 import { mergeFullConv } from './utils/convStore.js';
 import { isScratchPath } from './utils/workFolder.js';
-import { sendDesktopNotification, nextShownTheme, convToMarkdown, convToHtml, escapeHtml, fmtSize, extractCodeBlocks, filesToAttachments, toggleDictation, useDismiss, priceFor, FREELLM_LOOPBACK_BASES, MODEL_WINDOW_CACHE, HARNESS_PROFILES, SOUND_PRESETS, playUiSound, extractLinks, fetchUnfurl, parseCodeInfo, copyTextToClipboard, extractMessageText, clipTitle, sendOrchestratorToMain, switchEnvironmentTo } from './utils/appHelpers.jsx';
+import { describeTool, sendDesktopNotification, nextShownTheme, convToMarkdown, convToHtml, escapeHtml, fmtSize, extractCodeBlocks, filesToAttachments, toggleDictation, useDismiss, priceFor, FREELLM_LOOPBACK_BASES, MODEL_WINDOW_CACHE, HARNESS_PROFILES, SOUND_PRESETS, playUiSound, extractLinks, fetchUnfurl, parseCodeInfo, copyTextToClipboard, extractMessageText, clipTitle, sendOrchestratorToMain, switchEnvironmentTo } from './utils/appHelpers.jsx';
 import { useReattachRuns, usePersistConvs, usePersistLiveRuns, useRecoverInterruptedRuns } from './hooks/useAppResilience.js';
 import { extractPersistedSettings, mergeBootSettings, reconcileBootProvider, syncProviderForOrchestratorToggle, mergeBootUiState } from './utils/settingsPersistence.js'; import { formatDoctorReport } from './utils/doctorReport.js';
 import { InteractiveTutorialModal, WelcomeQuickStartBar } from './components/InteractiveTutorialModal.jsx';
@@ -435,7 +435,7 @@ export default function App() {
   const [activeProject, setActiveProject] = useState(() => loadJSON('autobot:activeProject', null));
   const [sessionPane, setSessionPane] = useState(() => { let closed = false; try { closed = localStorage.getItem('autobot:envPaneClosed') === '1'; } catch (_) {} return { type: (!closed && typeof window !== 'undefined' && window.innerWidth >= 1200) ? 'env' : null, width: 420 }; }); // Environment shows by default on wide windows (Claude app); remembered when closed // type: null | 'browser' | 'env' | 'runlog' | 'review' | 'subagents' | 'files' | 'terminal'
   const [openPaneTabs, setOpenPaneTabs] = useState(['env', 'review']);
-  usePerConvPane(activeId, sessionPane, setSessionPane, openPaneTabs, setOpenPaneTabs); /* each conversation keeps its own side panel */ const paneTight = usePaneTight(sessionPane.type); const sidebarCollapsed = (sidebarFolded || paneTight) && !narrow; const flipSidebar = () => { if (paneTight) setSessionPane((p) => ({ ...p, type: null })); setSidebarCollapsed(paneTight ? false : (v) => !v); }; // no room for both: unfolding the sidebar puts the pane away
+  usePerConvPane(activeId, sessionPane, setSessionPane, openPaneTabs, setOpenPaneTabs); /* each conversation keeps its own side panel */ const paneTight = usePaneTight(sessionPane.type, clampSidebar(settings.sidebarWidth)); const sidebarCollapsed = (sidebarFolded || paneTight) && !narrow; const flipSidebar = () => { if (paneTight) setSessionPane((p) => ({ ...p, type: null })); setSidebarCollapsed(paneTight ? false : (v) => !v); }; // no room for both: unfolding the sidebar puts the pane away
   const [settingsInitialSection, setSettingsInitialSection] = useState('providers');
   const [settingsFocusMediaKey, setSettingsFocusMediaKey] = useState(''); const [settingsProject, setSettingsProject] = useState(null); // { cwd, id }: the project whose gear opened Settings (its Project page only)
   useEffect(() => { if (!showSettings) setSettingsProject(null); }, [showSettings]);
@@ -1243,14 +1243,13 @@ export default function App() {
         ...((opts && opts.bestOfN) || bestOfNFromText(text) ? { bestOfN: (opts && opts.bestOfN) || bestOfNFromText(text) } : {}),
       });
       if (started && started.ok === false && !started.cancelled) { // a turn the user stopped is not an error
-        commitSessionLive(convId, runId);
-        if (convId === activeIdRef.current) setError(cleanErr(started.error || 'The provider rejected this run.'));
+        commitSessionLive(convId, runId, cleanErr(started.error || 'The provider rejected this run.')); // in the chat, once: mostly the 'error' event has put it there, and a banner said it again
         if (started.needsSignIn) setModelMenuOpen(true);
       }
     } catch (e) {
       // A failure before the run starts ends the turn with a reason, never an endless "Thinking…".
-      if (failRunId) commitSessionLive(convId, failRunId, cleanErr((e && e.message) || 'This message could not be sent.'));
-      if (convId === activeIdRef.current) setError(cleanErr((e && e.message) || 'This message could not be sent.'));
+      const inChat = failRunId && commitSessionLive(convId, failRunId, cleanErr((e && e.message) || 'This message could not be sent.'));
+      if (!inChat && convId === activeIdRef.current) setError(cleanErr((e && e.message) || 'This message could not be sent.'));
     } finally {
       sendingLocksRef.current.delete(convId);
       setQueueWakeTick((t) => t + 1);
@@ -2044,10 +2043,9 @@ export default function App() {
       cwd: runCwd || undefined, useMemory: settings.useMemory, orchestrator: sessOrch, permissions, planPrevMode: lastNonPlanPermRef.current,
       convId, title: conv.title || '',
       swarm: sessSwarm,
-    });
+    }).catch((e) => ({ ok: false, error: (e && e.message) || '' })); // as in send(): never an endless "Thinking…"
     if (started && started.ok === false && !started.cancelled) {
-      commitSessionLive(convId, runId);
-      if (convId === activeIdRef.current) setError(cleanErr(started.error || 'The provider rejected this run.'));
+      commitSessionLive(convId, runId, cleanErr(started.error || 'The provider rejected this run.')); // in the chat, once: mostly the 'error' event has put it there, and a banner said it again
       if (started.needsSignIn) setModelMenuOpen(true);
     }
   };
@@ -2459,7 +2457,7 @@ export default function App() {
                 teammate={teammateForConv(activeId)}
                 MessageComponent={MemoMessage}
                 renderLiveSegments={(live, isStream) => <SegmentView segments={live.segments} tools={live.tools} streaming={isStream} />}
-                  messages={messages} live={liveForActive} thinking={liveForActive ? thinking : ''} paused={paused} waitingOk={waitingOkActive} onScrollAway={setScrolledAway}
+                  messages={messages} drawAll={Boolean(pendingScroll)} live={liveForActive} thinking={liveForActive ? thinking : ''} paused={paused} waitingOk={waitingOkActive} onScrollAway={setScrolledAway}
                   subAgents={chatSubAgents} swarmInfo={chatSwarmInfo} swarmBoard={effectiveSwarmBoard} planMode={planMode}
                   copyBlock={copyBlock} applyBlock={applyBlock} bottomRef={ideBottomRef} convId={activeId} cwd={cwd}
                   onPromptAction={(txt) => { if (inputRef.current) { inputRef.current.value = txt; inputRef.current.dispatchEvent(new Event('input', { bubbles: true })); inputRef.current.focus(); } }}
@@ -2759,7 +2757,7 @@ export default function App() {
                   onContinueInChat={(r) => { const n = continueInChat(r); if (n) { setChatSurface('chat'); setNotice(continuedNotice(n, r.label)); } return n; }}
                 />
               )}
-              {panel === 'chats' && chatSurface !== 'terminal' && <ChatView onOpenTerminal={() => showSessionPane('terminal')} teammate={teammateForConv(activeId)} MessageComponent={MemoMessage} provider={activeProvider} messages={messages} live={liveForActive} thinking={liveForActive ? thinking : ''} paused={paused} waitingOk={waitingOkActive} onScrollAway={setScrolledAway} subAgents={chatSubAgents} swarmInfo={chatSwarmInfo} swarmBoard={effectiveSwarmBoard} planMode={planMode} copyBlock={copyBlock} applyBlock={applyBlock} bottomRef={agentBottomRef} convId={activeId} cwd={activeCwd} uiSettings={settings} copyMessage={copyMessage} editMessage={editMessage} deleteMessage={deleteMessage} retryMessage={retryMessage} forkFromMessage={forkFromMessage} shareFromMessage={shareFromMessage} conv={active} exportConv={exportConv} T={T} runStartedAt={runStartedAt} envOpen={sessionPane.type === 'env'} onToggleEnv={() => toggleSessionPane('env')} runLogOpen={sessionPane.type === 'runlog'} onToggleRunLog={() => showSessionPane('runlog')} reviewOpen={sessionPane.type === 'review'} sessionPaneType={sessionPane.type} onOpenReview={openReview} onTogglePane={(tp) => (tp ? showSessionPane(tp) : toggleSessionPane())} onOpenPlugins={() => openSettingsAt('skills')} onLearnSkill={() => learnCurrentSession('')} onRenameConv={(title) => active && renameConv(active.id, title)} onPinConv={() => active && pinConv(active.id)} onArchiveConv={() => active && archiveConv(active.id)} onSplitConv={() => (active ? splitConv(active.id) : openReview({ scope: 'all' }))} onHandOffConv={() => active && handOffConv(active.id)} onDeleteConv={() => active && deleteConv(active.id)} setError={setError} onPromptAction={(txt) => { if (inputRef.current) { inputRef.current.value = txt; inputRef.current.dispatchEvent(new Event('input', { bubbles: true })); inputRef.current.focus(); } }} onOpenInIde={(fp) => openInIde(fp)} onOpenMediaStudio={(fp) => { setMediaStudioFocusPath(fp || ''); setPanel('media'); }} onConfigureMediaKey={(keyId) => openSettingsAt('media', { focusMediaKey: keyId || '' })} onRestoreArchive={(items) => { const id = activeId; setConvs((cs) => cs.map((c) => (c.id === id ? restoreArchived(c, items) : c))); clearArchive(id); setNotice(`Restored ${items.length} archived messages to this chat.`); }} welcomeExtra={welcomeExtraEl} />}
+              {panel === 'chats' && chatSurface !== 'terminal' && <ChatView onOpenTerminal={() => showSessionPane('terminal')} teammate={teammateForConv(activeId)} MessageComponent={MemoMessage} provider={activeProvider} messages={messages} drawAll={Boolean(pendingScroll)} live={liveForActive} thinking={liveForActive ? thinking : ''} paused={paused} waitingOk={waitingOkActive} onScrollAway={setScrolledAway} subAgents={chatSubAgents} swarmInfo={chatSwarmInfo} swarmBoard={effectiveSwarmBoard} planMode={planMode} copyBlock={copyBlock} applyBlock={applyBlock} bottomRef={agentBottomRef} convId={activeId} cwd={activeCwd} uiSettings={settings} copyMessage={copyMessage} editMessage={editMessage} deleteMessage={deleteMessage} retryMessage={retryMessage} forkFromMessage={forkFromMessage} shareFromMessage={shareFromMessage} conv={active} exportConv={exportConv} T={T} runStartedAt={runStartedAt} envOpen={sessionPane.type === 'env'} onToggleEnv={() => toggleSessionPane('env')} runLogOpen={sessionPane.type === 'runlog'} onToggleRunLog={() => showSessionPane('runlog')} reviewOpen={sessionPane.type === 'review'} sessionPaneType={sessionPane.type} onOpenReview={openReview} onTogglePane={(tp) => (tp ? showSessionPane(tp) : toggleSessionPane())} onOpenPlugins={() => openSettingsAt('skills')} onLearnSkill={() => learnCurrentSession('')} onRenameConv={(title) => active && renameConv(active.id, title)} onPinConv={() => active && pinConv(active.id)} onArchiveConv={() => active && archiveConv(active.id)} onSplitConv={() => (active ? splitConv(active.id) : openReview({ scope: 'all' }))} onHandOffConv={() => active && handOffConv(active.id)} onDeleteConv={() => active && deleteConv(active.id)} setError={setError} onPromptAction={(txt) => { if (inputRef.current) { inputRef.current.value = txt; inputRef.current.dispatchEvent(new Event('input', { bubbles: true })); inputRef.current.focus(); } }} onOpenInIde={(fp) => openInIde(fp)} onOpenMediaStudio={(fp) => { setMediaStudioFocusPath(fp || ''); setPanel('media'); }} onConfigureMediaKey={(keyId) => openSettingsAt('media', { focusMediaKey: keyId || '' })} onRestoreArchive={(items) => { const id = activeId; setConvs((cs) => cs.map((c) => (c.id === id ? restoreArchived(c, items) : c))); clearArchive(id); setNotice(`Restored ${items.length} archived messages to this chat.`); }} welcomeExtra={welcomeExtraEl} />}
               {panel === 'search' && <SearchView convs={convs} cwd={activeCwd} initialTab={searchTab} provider={activeProvider} onOpenSessionLink={openSessionDeepLink} onOpenConv={(convId, msgId) => { setActiveId(convId); setPanel('chats'); if (msgId) setPendingScroll(msgId); }} />}
               {panel === 'mission' && (
                 <MissionControlPane onNewChat={() => { setPanel('chats'); newChat(); }}
@@ -3002,7 +3000,7 @@ export default function App() {
               paused={paused}
               waitingOk={waitingOkActive}
               onJumpToLive={() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' })}
-              Icon={Icon}
+              describeTool={describeTool} Icon={Icon}
             />
           )}
 
@@ -3260,12 +3258,12 @@ function Message({ m, convId, cwd = '', idx, turnLabel = '', subAgentCount = 0, 
         {m.role === 'user' && typeof m.content === 'string' && m.content.includes('@') && <MentionChips text={m.content} mentions={m.mentions} Icon={Icon} />}{m.checkin && <CheckinTag m={m} />}
         {m.fromTerminal && <div className="msg-from-terminal" data-testid="msg-from-terminal"><Icon name="CommandLine" size={11} /> From the terminal · {m.fromTerminal}</div>}
         {m.segments && m.segments.length > 0 ? (
-          <SegmentView segments={m.segments} tools={m.tools} />
+          <SegmentView segments={m.segments} tools={settledTools(m.tools)} />
         ) : (
           <>
             {m.tools && m.tools.length > 0 && (
               <div className="tools">
-                <ToolGroup rows={m.tools} />
+                <ToolGroup rows={settledTools(m.tools)} />
               </div>
             )}
             <div className="md" dangerouslySetInnerHTML={{ __html: m.role === 'user' ? renderMarkdown(m.content, { plain: true }) : renderMarkdown(m.content) }} />
@@ -3368,12 +3366,7 @@ function Message({ m, convId, cwd = '', idx, turnLabel = '', subAgentCount = 0, 
                     <span className="response-stopped" title="Stopped by you">Stopped<span className="rmeta-long"> by you</span></span>
                   </>
                 )}
-                {(m.turnUsage || m.subUsage || (m.swarmInfo && m.swarmInfo.supervisor && m.swarmInfo.supervisor.tokens > 0) || (m.subAgents && m.subAgents.some((x) => x && x.tokens > 0))) && (
-                  <>
-                    {(hasModel || hasDuration) && <span className="response-meta-sep" aria-hidden="true">·</span>}
-                    <TokenUsageChip m={m} />
-                  </>
-                )}
+                <TokenUsageChip m={m} lead={(hasModel || hasDuration) && <span className="response-meta-sep" aria-hidden="true">·</span>} />
                 {(hasModel || hasDuration) && tsLabel && <span className="response-meta-sep" aria-hidden="true">·</span>}
                 {tsLabel && (() => { const t = splitMessageTimestamp(tsLabel); return <span className="msg-timestamp" title={tsFull}>{t.day && <span className={t.near ? 'rmeta-long' : undefined}>{t.day} · </span>}{t.time}</span>; })()}
               </span>

@@ -32,7 +32,7 @@ const EXIT_PLAN = { name: 'ExitPlanMode', status: 'done', args: { plan: '# Round
 test('a CLI plan file is the plan, not a written file: no +32 on the row', () => {
   assert.deepStrictEqual(toolDelta(WRITE_PLAN), { added: 0, removed: 0 });
   const g = describeGroup([WRITE_PLAN, TOOLSEARCH, EXIT_PLAN]);
-  assert.strictEqual(g.text, 'Updated the plan, 1 other tool');
+  assert.strictEqual(g.text, 'Updated the plan, used 1 other tool');
   assert.strictEqual(g.added, 0);
   assert.strictEqual(g.removed, 0);
   assert.strictEqual(summarizeChangedFiles([WRITE_PLAN]).files.length, 0);

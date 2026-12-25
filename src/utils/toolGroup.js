@@ -66,7 +66,9 @@ const word = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 // Item 81 F32 (hand test 4 Dec, 17:13): a helper's command waited on the Allow card while the group
 // read "Ran 1 command, 1 other tool" (spinner on), and after it was denied the header still said "Ran 1
 // command" above its own "Not run" row. A command is counted as ran, running or not run, as its row says.
-export function describeGroup(rows) {
+// `inWords(name)` says what a tool did that has no bucket of its own ("clicked in the page", "used SwoopDive"): the line read
+// "4 other tools", which tells nobody anything (owner, 25 Dec 2026: every step in words).
+export function describeGroup(rows, inWords = null) {
   const counts = new Map();
   const files = [];
   let added = 0;
@@ -141,7 +143,10 @@ export function describeGroup(rows) {
   if (agentsRunning) parts.push('delegating ' + word(agentsRunning, 'task', 'tasks'));
   if (asked) parts.push('asked ' + word(asked, 'question', 'questions'));
   if (n('plan')) parts.push('updated the plan');
-  if (n('other')) parts.push(n('other') + (n('other') === 1 ? ' other tool' : ' other tools'));
+  const others = rows.filter((t) => rowKind(t) === 'other');
+  const said = inWords ? [...new Set(others.map((t) => inWords(t.name)).filter(Boolean))] : [];
+  if (said.length) parts.push(...said.slice(0, 3), ...(said.length > 3 ? ['and more'] : []));
+  else if (others.length) parts.push('used ' + word(others.length, 'other tool', 'other tools'));
   let text = parts.join(', ');
   // Name at most two touched files: the point is orientation, not an inventory.
   if (files.length) {
@@ -164,6 +169,11 @@ export function tidySegments(segments) {
     const last = out[out.length - 1];
     if (s.type === 'tools' && last && last.type === 'tools') {
       out[out.length - 1] = { ...last, ids: [...(last.ids || []), ...(s.ids || [])] };
+      continue;
+    }
+    // Two texts in a row are one: drawn as two blocks, "This reply failed" stood on the last line with no room between.
+    if (s.type === 'text' && last && last.type === 'text') {
+      out[out.length - 1] = { ...last, text: String(last.text || '') + String(s.text || '') };
       continue;
     }
     out.push(s);

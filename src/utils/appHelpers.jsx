@@ -358,10 +358,26 @@ function guardApplyButton(node) {
   }
 }
 
+// Arabic, Hebrew and Persian answers were laid out as if they were English: the full stop on the wrong side, the bullets on the
+// left. Where such text is in play (in the message, or in the app's own language) each block takes its direction from its own
+// words, and code in it stays left-to-right and does not count as its first word. Other messages are left as they are.
+const RTL_RE = /[\u0590-\u08FF\uFB1D-\uFDFD\uFE70-\uFEFC]/;
+const OWN_DIRECTION = new Set(['p', 'ul', 'ol', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'table']);
+let ownDirection = false;
+const uiIsRtl = () => typeof document !== 'undefined' && Boolean(document.documentElement) && document.documentElement.dir === 'rtl';
+export function giveDirection(node, tag) {
+  if (node.getAttribute('dir')) return;
+  if (tag === 'code') { node.setAttribute('dir', 'ltr'); return; }
+  let up = node.parentNode;
+  if (tag === 'table' && up && String(up.className || '') === 'md-table') up = up.parentNode;
+  if (OWN_DIRECTION.has(tag) && up && up.nodeName === 'BODY') node.setAttribute('dir', 'auto');
+}
+
 export function mdAfterSanitizeAttributes(node) {
   if (!node || node.nodeType !== 1 || !node.getAttribute) return;
   guardApplyButton(node);
   const tag = String(node.tagName || '').toLowerCase();
+  if (ownDirection) giveDirection(node, tag);
   if (tag === 'a' || OURS && OURS.has(node)) return;
   let remoteImg = '';
   for (const a of AUTOLOAD_ATTRS) {
@@ -484,7 +500,7 @@ function cachedMarkdown(key, make) {
 }
 export function renderMarkdown(md, { plain = false, cache = true } = {}) {
   if (!cache || typeof md !== 'string' || !md || md.length > 2e5) return markdownToHtml(md, plain);
-  return cachedMarkdown((plain ? 'p' : 'm') + md, () => markdownToHtml(md, plain));
+  return cachedMarkdown((plain ? 'p' : 'm') + (uiIsRtl() ? 'r' : 'l') + md, () => markdownToHtml(md, plain));
 }
 function markdownToHtml(md, plain) {
   let html;
@@ -498,6 +514,7 @@ function markdownToHtml(md, plain) {
   // words in the middle ("Lin|es", "tip.j|s"). Its cells now break only between words, and the table
   // sits in a box that scrolls sideways when it is wider than the chat (styles: .md .md-table).
   html = html.replace(/<table>/g, '<div class="md-table"><table>').replace(/<\/table>/g, '</table></div>');
+  ownDirection = RTL_RE.test(html) || uiIsRtl();
   try { return restoreMathSafe(DOMPurify.sanitize(html, MD_PURIFY_CONFIG), math.slots, nonce); } finally { setApplyNonce(''); }
 }
 
@@ -913,13 +930,27 @@ export function loadConvUsage(convId) {
     return null;
   }
 }
+// How long the JSON of a list of steps is, each step written out once: every update of the window asks for this about six times, for
+// all steps of the chat and of the running turn. (A step that changes is a new object.)
+const JSON_CHARS = new WeakMap();
+export function jsonChars(list) {
+  if (!Array.isArray(list)) return JSON.stringify(list || []).length;
+  let n = list.length ? list.length + 1 : 2; // the brackets and commas
+  for (const x of list) {
+    if (!x || typeof x !== 'object') { n += (JSON.stringify(x) || 'null').length; continue; }
+    let c = JSON_CHARS.get(x);
+    if (c === undefined) { c = JSON.stringify(x).length; JSON_CHARS.set(x, c); }
+    n += c;
+  }
+  return n;
+}
 export function estimateConvBaselineTokens(conv, provider) {
   if (!conv || !Array.isArray(conv.messages) || conv.messages.length === 0) return 0;
   let chars = 0;
   for (const m of conv.messages) {
     if (!m) continue;
     chars += msgText(m).length;
-    if (Array.isArray(m.tools)) chars += JSON.stringify(m.tools).length;
+    if (Array.isArray(m.tools)) chars += jsonChars(m.tools);
     if (Array.isArray(m.attachments)) {
       for (const a of m.attachments) chars += (a && a.content ? String(a.content).length : (a && a.isImage ? 4000 : 120));
     }
@@ -1141,7 +1172,7 @@ export function effectiveUsageForConv(lastUsage, activeConv, provider, live = nu
     candidate = lastUsage;
   }
   if (!candidate && globalMatches && lastUsage) candidate = lastUsage;
-  const liveChars = live ? (String(live.content || '').length + JSON.stringify(live.tools || []).length) : 0;
+  const liveChars = live ? (String(live.content || '').length + jsonChars(live.tools || [])) : 0;
   const baselineEst = (hasMsgs ? estimateConvBaselineTokens(activeConv, provider) : 0)
     + (liveChars > 0 ? Math.round(liveChars / 3.8) : 0);
   const candTokens = usedTokens(candidate);
@@ -1784,6 +1815,22 @@ export function failedVerb(verb, declined = false) {
   const v = String(verb || '');
   if (v === 'Asking') return declined ? 'Skipped' : 'Not answered'; // item 95 F4: a question the turn's stop closed
   return FAILED_VERBS[v] || (declined && DECLINED_VERBS[v]) || pastVerb(v);
+}
+
+// A finished step in a few words, for the one line over several steps ("Ran 2 commands, clicked in the page, used SwoopDive").
+const DONE_SHORT = {
+  'Browser Bot': 'used the Browser Bot', SwoopDive: 'used SwoopDive', Computer: 'used the computer', 'Waiting on you': 'waited for you', Working: '',
+  'Loading skill': 'loaded a skill', 'Loading tools': 'loaded its tools', 'Generating image': 'made a picture', 'Editing image': 'edited a picture',
+  'Generating video': 'made a video', 'Editing video': 'edited a video', 'Reading document': 'read a document', 'Creating document': 'made a document',
+  Creating: 'made an artifact', 'Orchestrating swarm': 'ran a team', 'Reporting back': 'reported back',
+};
+export function doneInWords(name) {
+  const { verb, target } = describeTool(name, {});
+  if (verb === 'Using') return `used ${target}`;
+  if (verb.startsWith('REA · ') || verb === 'Reverse engineering') return 'used REA';
+  if (verb in DONE_SHORT) return DONE_SHORT[verb];
+  const done = pastVerb(verb);
+  return done.charAt(0).toLowerCase() + done.slice(1);
 }
 
 // The questions an AskUserQuestion call asks, joined (its list may come as JSON text).

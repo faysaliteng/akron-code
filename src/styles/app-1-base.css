@@ -702,6 +702,8 @@ button { font-family: inherit; letter-spacing: inherit; }
 .md a:hover { text-decoration: underline; }
 .md code { font-family: var(--mono); font-size: 0.88em; font-variant-ligatures: var(--font-ligatures, normal); font-feature-settings: var(--font-feature-settings, "liga" 1, "calt" 1); background: var(--bg-200); padding: 1px 5px; border-radius: 4px; }
 .md blockquote { border-inline-start: 2px solid var(--border-strong); margin: 8px 0; padding-inline-start: 14px; color: var(--text-400); }
+/* A picture in an answer stays inside the chat (a 1200 px one was cut off at the edge). */
+.md img { max-width: 100%; height: auto; }
 .md hr { border: none; border-top: 1px solid var(--border); margin: 16px 0; }
 .md table { border-collapse: collapse; margin: 10px 0; font-size: 0.95em; }
 /* Item 81 F26: cells break only between words (.md's break-word let a column shrink to one letter);

@@ -105,7 +105,7 @@ test('no step card is left in the chat; /todos still answers', () => {
 
 test('a fault in one message, one settings page, the side pane or the IDE stays there: the window and its running turn go on', () => {
   const views = read('src', 'components', 'chat', 'WorkspaceViews.jsx');
-  assert.match(views, /messages\.map\(\(m, i\) => <ErrorBoundary key=\{m\.id\} scope="message"><MessageComponent m=\{m\}/);
+  assert.match(views, /messages\.map\(\(m, i\) => \(i < from \? null : <ErrorBoundary key=\{m\.id\} scope="message"><MessageComponent m=\{m\}/);
   assert.match(views, /<div className="session-pane-body"><ErrorBoundary key=\{activeType \|\| title\}>\{children\}<\/ErrorBoundary><\/div>/);
   assert.match(read('src', 'components', 'settings', 'SettingsModalBody.jsx'), /<div className="settings-body-inner">\s*<ErrorBoundary key=\{section\}>/);
   assert.match(read('src', 'ide', 'lazyViews.jsx'), /<ErrorBoundary><Suspense fallback=\{<Loading \/>\}><IdeWorkbenchImpl/);

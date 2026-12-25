@@ -55,7 +55,7 @@
 /* Live progress: a line that says what is happening, not a dark panel. Its command and output open on click,
    as quiet as the rows of a finished step. */
 .app:not([data-output="boxed"]) .msg .live-tool-card { margin: 5px 0; }
-.app:not([data-output="boxed"]) .msg .live-tool-head { padding: 5px 0 !important; color: var(--text-300); }
+.app:not([data-output="boxed"]) .msg .live-tool-head { padding: 5px 0 !important; min-height: 32px; box-sizing: border-box; color: var(--text-300); } /* one height, with the caret and without */
 /* One moving sign is enough: the four dots say "at work", the round one only that it waits for your OK. */
 .app:not([data-output="boxed"]) .msg .live-tool-card:not(.is-waiting) .live-tool-pulse { display: none; }
 .app:not([data-output="boxed"]) .msg .live-tool-command,

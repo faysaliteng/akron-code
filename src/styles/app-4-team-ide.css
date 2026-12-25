@@ -322,6 +322,9 @@
   background: #10b981;
   animation: mc-pulse 1.5s ease-out infinite;
 }
+/* Between two steps the line keeps its place, empty (LiveProgress.jsx). */
+.live-tool-card.is-between { visibility: hidden; }
+.live-tool-card.is-between .live-tool-head { min-height: 32px; box-sizing: border-box; }
 /* Item 81 F30: a call waiting on the Allow card is not running; amber, no pulse. */
 .live-tool-card.is-waiting .live-tool-pulse,
 .sticky-live-bar.is-waiting .live-tool-pulse { background: var(--warn, #f5a524); animation: none; }
