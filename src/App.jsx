@@ -23,7 +23,7 @@ import { TokenUsageChip, agentUsage } from './components/chat/TokenUsageChip.jsx
 import { useVoiceConversation } from './hooks/useVoiceConversation.js'; // item 46i
 import { AccountMenu } from './components/sidebar/AccountMenu.jsx';
 import { SideChatPane } from './components/chat/SideChatPane.jsx'; import { copyAttachment, startAttachmentDrag } from './utils/attachmentClipboard.js'; import { persistArchive, restoreArchived, clearArchive, loadArchive } from './utils/chatArchive.js';
-import { LiveToolActivityCard, StickyLiveToolBar, FilesChangedBar, summarizeChangedFiles } from './components/LiveProgress.jsx';
+import { PlanList, LiveToolActivityCard, StickyLiveToolBar, FilesChangedBar, summarizeChangedFiles } from './components/LiveProgress.jsx';
 import { awaitingOk } from './utils/liveStatus.js';
 import { CodeReviewPane } from './components/CodeReviewPane.jsx';
 import { AboutSection } from './components/AboutSection.jsx';
@@ -3276,9 +3276,9 @@ function Message({ m, convId, cwd = '', idx, turnLabel = '', subAgentCount = 0, 
         {m.role === 'assistant' && (
           <MediaDocCardList tools={m.tools} content={m.content} cwd={cwd} onPromptAction={onPromptAction} onOpenInIde={onOpenInIde} onOpenMediaStudio={onOpenMediaStudio} onConfigureMediaKey={onConfigureMediaKey} />
         )}
-        {m.role === 'assistant' && (
+        {m.role === 'assistant' && (<><PlanList tools={m.tools} Icon={Icon} />
           <FilesChangedBar tools={m.tools} checkpoints={m.checkpoints} checkpointId={m.checkpointId} turnLabel={turnLabel} convId={convId} subAgentCount={subAgentCount} taskCount={taskCount} onOpenReview={onOpenReview} onOpenSubagents={onOpenSubagents} onOpenRunLog={onOpenRunLog} streaming={false} Icon={Icon} />
-        )}
+        </>)}
         {m.role === 'user' && (showUserTs && tsLabel || editMessage || copyMessage || deleteMessage) && (
           <div className="msg-user-footer" data-ts-hover={msgTimestampMode === 'hover' ? '1' : undefined}>
             {showUserTs && tsLabel && <span className="msg-timestamp" title={tsFull}>{tsLabel}</span>}

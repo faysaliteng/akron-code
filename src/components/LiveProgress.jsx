@@ -11,6 +11,7 @@ import { onActivateKey } from '../utils/a11y.js';
 import { rewindWarning } from '../utils/rewindResult.js';
 import { rewindFailureText } from '../utils/r0-hunt59.js';
 import { fmtNumber } from '../utils/intl.js';
+export { PlanList } from './chat/PlanList.jsx';
 
 function fmtSecs(secs) {
   const s = Math.max(0, Math.round(Number(secs) || 0));
@@ -69,7 +70,7 @@ function toolTargetHint(name, args, fallbackTarget) {
   return s.length > 72 ? s.slice(0, 69) + '…' : s;
 }
 
-/** The agent's own to-do list is no work to show (owner, 24 Dec 2026: natural output, no steps). */
+/** The agent's own list is no work to show here: it stands as the plan under the reply (chat/PlanList.jsx). */
 const atWork = (t) => Boolean(t && t.status === 'running' && !isListCall(t.name));
 const notItsList = (st) => (st && isListCall(st.name) ? null : st);
 /** Settings › Appearance › "Boxed tool cards": the old look, whose card stands open. */

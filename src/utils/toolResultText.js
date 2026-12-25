@@ -70,9 +70,9 @@ function handbackMessage(t) {
 }
 
 /** The agent's own list of what is still to do (Akron's and Claude Code's TodoWrite, Codex's update_plan, the task
- *  board). Owner, 24 Dec 2026: "i want natural output … i do not like steps showing": it is a note to itself and is
- *  not drawn in the chat; what the agent says in words is. /todos still prints it when the user asks. */
-const LIST_CALLS = new Set(['todowrite', 'todo_write', 'todoread', 'todo_read', 'todo', 'updatetodos', 'update_plan', 'updateplan', 'task_boundary', 'taskcreate', 'taskupdate', 'tasklist', 'taskget']);
+ *  board). Such a call has no row and is not counted as work: what it holds stands as the plan under the reply
+ *  (utils/planSteps.js, owner 24 and 25 Dec 2026). /todos prints it when the user asks. */
+const LIST_CALLS = new Set(['todowrite', 'todo_write', 'todoread', 'todo_read', 'todo', 'updatetodos', 'update_plan', 'updateplan', 'task_boundary', 'taskcreate', 'taskupdate', 'tasklist', 'taskget', 'settodolist', 'todolist', 'write_todos', 'update_todo']);
 export function isListCall(name) {
   return LIST_CALLS.has(String(name || '').replace(/^mcp__akron__/i, '').toLowerCase());
 }

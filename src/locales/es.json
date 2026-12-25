@@ -4848,5 +4848,8 @@
 "What should SwoopDive do?":"¿Qué debe hacer SwoopDive?",
 "Show the list of chats":"Mostrar la lista de chats",
 "Close the list of chats":"Cerrar la lista de chats",
-"Akron is working. Enter queues this for when it finishes; Cmd/Ctrl+Enter tells it now.":"Akron está trabajando. Intro lo deja en cola; Cmd/Ctrl+Intro se lo dice ahora."
+"Akron is working. Enter queues this for when it finishes; Cmd/Ctrl+Enter tells it now.":"Akron está trabajando. Intro lo deja en cola; Cmd/Ctrl+Intro se lo dice ahora.",
+"Earlier steps":"Pasos anteriores",
+"In progress":"En curso",
+"Left out":"Omitido"
 }

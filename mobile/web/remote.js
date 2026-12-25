@@ -628,9 +628,9 @@ function toolLabel(name, failed, declined) {
   const word = NOT_DONE[name] || (declined && (NOT_RUN[name] || `${esc(name)} declined`)) || NOT_ANSWERED[name] || `${esc(name)} failed`;
   return `<span class="x" aria-hidden="true">✗</span> <b>${word}</b>`;
 }
-// The agent's own list of what is still to do is a note to itself (owner, 24 Dec 2026: natural output, no steps).
+// A call of the agent's own list has no row: while the turn runs the list stands as the plan under it (livePlan).
 // The names are those of isListCall in src/utils/toolResultText.js; test/natural-output.test.js keeps the two in step.
-const OWN_LIST = /^(?:mcp__akron__)?(?:todowrite|todo_write|todoread|todo_read|todo|updatetodos|update_plan|updateplan|task_boundary|taskcreate|taskupdate|tasklist|taskget)$/i;
+const OWN_LIST = /^(?:mcp__akron__)?(?:todowrite|todo_write|todoread|todo_read|todo|updatetodos|update_plan|updateplan|task_boundary|taskcreate|taskupdate|tasklist|taskget|settodolist|todolist|write_todos|update_todo)$/i;
 function toolRow(name, arg, id, failed, declined) {
   const t = document.createElement('div');
   t.className = 'tool' + (failed ? ' failed' : '');
@@ -651,8 +651,17 @@ function failTool(id, declined) {
 
 // A model announces a call twice, first without its argument (hand test of item 82, 4 Dec 06:07:
 // a bare "Bash" row stood above "Bash date > …"): the second announcement fills the first row in.
+/** The plan of the running turn (owner, 25 Dec 2026: as in the Claude app; no "2/2"): [[state, text]] from the computer. */
+export function livePlan(plan) {
+  if (!Array.isArray(plan)) return;
+  let ol = document.querySelector('#msgs .plan');
+  if (plan.length < 2) { if (ol) ol.remove(); return; }
+  if (!ol) { ol = document.createElement('ol'); ol.className = 'plan'; ol.setAttribute('aria-label', 'Plan'); }
+  ol.innerHTML = plan.map(([s, t]) => `<li class="${['done', 'now', 'left'].includes(s) ? s : 'open'}"><i aria-hidden="true">${s === 'done' ? '✓' : ''}</i><span>${esc(t)}</span></li>`).join('');
+  $('msgs').insertBefore(ol, document.querySelector('.working') || null);
+}
 function liveTool(e) {
-  if (OWN_LIST.test(e.name || '')) return;
+  if (OWN_LIST.test(e.name || '')) { livePlan(e.plan); return; }
   const same = e.id ? [...document.querySelectorAll('#msgs .tool')].find((t) => t.dataset.call === e.id) : null;
   if (same) { if (e.arg) { same.dataset.arg = e.arg; same.innerHTML = `${toolLabel(e.name, same.classList.contains('failed'), same.dataset.declined === '1')} ${esc(e.arg)}`; } return; }
   const w = document.querySelector('.working');

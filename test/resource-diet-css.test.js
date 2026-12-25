@@ -64,6 +64,7 @@ const ONLY_WHILE_WORKING = {
   '.wt-ring': 'workspace tree, rendered only when running > 0',
   '.live-dots-loader i': 'the live plan row in progress (LiveProgress.jsx)',
   '.live-tool-pulse': 'the live tool card, while the call runs',
+  '.msg .is-live .plan-step.now .plan-step-mark i': 'the step in progress of a running turn; is-live only then (chat/PlanList.jsx)',
   '.activity-text': 'the activity banner shows only during a turn',
   '.auto-live-dot': 'automations, rendered only for a live run',
   '.dskr-dot': 'desktop workflow recorder, rendered only while recording (DesktopRecorderPanel.jsx)',

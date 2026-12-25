@@ -193,7 +193,7 @@ function disposeAll(reason = 'shutdown') { for (const id of [...sessions.keys()]
 
 async function startProcess({ bin, env, cwd, spawnImpl, convId = '' }) {
   // convId: the bridge knows which Akron chat this Codex belongs to (approvals, folder; re-hunt 42).
-  const child = (spawnImpl || nodeSpawn)(bin, ['app-server', ...require('./tool-bridge').codexMcpArgs(undefined, undefined, null, convId)], { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+  const child = (spawnImpl || nodeSpawn)(bin, ['app-server', ...require('./tool-bridge').codexMcpArgs(undefined, undefined, ['plan'], convId)], { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
   try { if (child && child.pid) require('./lifecycle').track(child, 'codex app-server'); } catch (_) {}
   if (child.stderr) child.stderr.on('data', () => {});
   if (child.stdin) child.stdin.on('error', () => {});
@@ -421,6 +421,8 @@ async function runTurn({ convId, bin, env, cwd, provider = {}, permissions = 'au
           for (const c of it.changes || []) state.edited.add(path.isAbsolute(c.path) ? c.path : path.resolve(cwd, c.path));
           emit({ type: 'toolResult', id: it.id, name: 'Edit', result: (it.changes || []).map((c) => `${c.kind && c.kind.type ? c.kind.type : 'update'} ${c.path}`).join('\n'), isError: it.status === 'failed' });
         } else if (it.type === 'mcpToolCall') emit({ type: 'toolResult', id: it.id, name: `mcp__${it.server}__${it.tool}`, result: JSON.stringify(it.result || it.error || '').slice(0, 20000), isError: Boolean(it.error) });
+      } else if (method === 'turn/plan/updated' && Array.isArray(p.plan)) {
+        require('./cli-runner').planEvent(emit, `plan-${p.turnId || 'turn'}-${(state.plans = (state.plans || 0) + 1)}`, p.plan.slice(0, 60));
       } else if (method === 'thread/tokenUsage/updated' && p.tokenUsage && p.tokenUsage.last) {
         const u = p.tokenUsage.last;
         state.ctx = Number(u.totalTokens) || ((Number(u.inputTokens) || 0) + (Number(u.outputTokens) || 0));

@@ -61,7 +61,8 @@ test('each Codex turn names this copy\'s bridge with -c overrides; the token is 
     assert.deepStrictEqual(bridge.codexMcpArgs(), expect);
     const exec = cliRunner.buildCliInvocation('codex', { model: 'gpt-5.5' }, 'open example.com in the browser', '', { cwd: CWD, bin: '/usr/local/bin/codex', permissions: 'auto' });
     const i = exec.indexOf('-c');
-    assert.deepStrictEqual(exec.slice(i, i + expect.length), expect, 'codex exec carries the overrides');
+    const own = expect.map((x) => x.replace(st.url, `${st.url}?groups=core,plan`)); // a person's own turn: the core tools and the plan list
+    assert.deepStrictEqual(exec.slice(i, i + expect.length), own, 'codex exec carries the overrides');
     const warm = cliRunner.warmSpecForKind('codex', '/usr/local/bin/codex', { model: 'gpt-5.5' }, { cwd: CWD, permissions: 'auto' });
     assert.ok(warm && warm.protocol === 'codex-stdin');
     assert.ok(warm.args.join('\n').includes(expect.join('\n')), 'the stdin form too');
@@ -74,7 +75,7 @@ test('each Codex turn names this copy\'s bridge with -c overrides; the token is 
     bridge.setPrimaryCopy(false);
     assert.deepStrictEqual(bridge.codexMcpArgs(), expect);
     // the app-server form uses the same helper
-    assert.ok(fs.readFileSync(path.join(__dirname, '..', 'electron', 'codex-app-server.js'), 'utf8').includes("['app-server', ...require('./tool-bridge').codexMcpArgs(undefined, undefined, null, convId)]"));
+    assert.ok(fs.readFileSync(path.join(__dirname, '..', 'electron', 'codex-app-server.js'), 'utf8').includes("['app-server', ...require('./tool-bridge').codexMcpArgs(undefined, undefined, ['plan'], convId)]"));
   } finally {
     logs.restore();
     bridge.stop();

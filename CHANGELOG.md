@@ -2,6 +2,17 @@
 
 All notable changes to **Akron Code** are documented here.
 
+## [1.8.66] - 2026-12-25
+
+**The plan stands under the reply, as a quiet list, and nothing in the chat counts steps.**
+
+- **You see the plan.** For a job that changes files or takes several steps, the agent's plan stands under its message: a tick for what is done, a moving dot for the step it is on, a ring for what is still open. No "2/2", no bar and no box. When the reply is finished, the plan folds to one line, **Plan**, that opens with a click; if something was left undone, it stays open.
+- **The words describe the work.** Between the steps the agent says in plain sentences what it found and what it does next, as before.
+- **With every engine.** The newer versions of Claude Code and Codex have no list of their own any more; Akron Code gives them one, sent together with the next action, so it costs next to no time. The lists of Cursor, Grok, Kimi Code, Gemini CLI, GitHub Copilot and OpenCode are read in their own forms. Tried in the running app with Claude, with GPT through Codex and through Cursor, and with Grok. One small model in OpenCode wrote no plan in its only try; Kimi Code, Gemini CLI and GitHub Copilot are covered by tests, not tried.
+- **No inner names in the chat.** A step reads "Checked the page", "Clicked in the page" or "Used github · create issue", where it said "verify_ui" or "browser_click".
+- **`/todos` shows the same plan**, also for engines whose list it could not read before. On the phone page the plan stands under the running turn.
+- **The first message after the start has all of Akron's tools.** They come up a few seconds after the window. A message sent before that ran without them: no plan, no SwoopDive, and no question before a risky step from Claude Code. It waits for them now.
+
 ## [1.8.65] - 2026-12-25
 
 **Answers read like a conversation now, the first change to the IDE no longer holds the window, and SwoopDive can use the plan of Codex, Grok or OpenCode.** It brings SwoopDive 0.10.1.

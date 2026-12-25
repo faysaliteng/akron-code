@@ -218,6 +218,8 @@ function writeIsolatedMcpConfigFile(opts = {}) {
     else if (entry && bridge.promptWantsBridge(opts.prompt, opts.convId)) groups = bridge.bridgeGroupsFor(opts.prompt, opts.convId);
     // Ask first / Edits only: Claude Code asks Akron through the bridge (--permission-prompt-tool).
     if (entry && opts.askPermission) groups = groups === undefined ? ['approve'] : [...(groups.length ? groups : ['all']), 'approve'];
+    // The plan under the reply: Claude Code has no list tool of its own any more (tool-bridge PLAN_DEF).
+    if (entry && opts.plan) groups = groups === undefined ? ['plan'] : [...(groups.length ? groups : ['all']), 'plan'];
     if (groups !== undefined) servers = { ...(servers || {}), akron: bridge.claudeMcpEntry(groups, opts.convId) || entry };
   } catch (_) {}
   const payload = JSON.stringify({ mcpServers: servers || {} });
@@ -254,6 +256,11 @@ function claudeDisallowedArg() {
   return off.length ? `${CLAUDE_CLI_DISALLOWED_TOOLS},${off.join(',')}` : CLAUDE_CLI_DISALLOWED_TOOLS;
 }
 const CLAUDE_WORKER_TOOLS = 'Bash,Read,Write,Edit,MultiEdit,Glob,Grep,LS';
+/** An engine's plan that comes as an event and not as a tool call (Codex): the chat reads it as a list call (planSteps.js). */
+function planEvent(emit, id, plan) {
+  emit({ type: 'tool', id, name: 'update_plan', args: { plan } });
+  emit({ type: 'toolResult', id, name: 'update_plan', result: 'ok', isError: false });
+}
 // One UTF-8 decoder per child stream, kept on the child so a warm worker handed to a turn goes on mid-
 // character. chunk.toString('utf8') per chunk turned a character split between two pipe reads into two
 // U+FFFD in replies and tool arguments (hunt, 12 Dec 2026).
@@ -1027,7 +1034,7 @@ function buildCliInvocation(kind, provider, prompt, systemPrompt, opts = {}) {
 
   if (kind === 'chatgpt' || kind === 'codex') {
     const tb = require('./tool-bridge');
-    const args = ['exec', '--json', '--skip-git-repo-check', '-C', cwd, ...tb.codexMcpArgs(undefined, undefined, tb.optInGroupsFor(prompt), opts.convId)];
+    const args = ['exec', '--json', '--skip-git-repo-check', '-C', cwd, ...tb.codexMcpArgs(undefined, undefined, [...tb.optInGroupsFor(prompt), ...(isSingleTurn || opts.leanTurn ? [] : ['plan'])], opts.convId)];
     if (model && !opts.omitModel) args.push('-m', model);
     const effort = !isSingleTurn && !opts.fastTurn && !opts.leanTurn && !opts.omitModel ? pickedEffort(provider, CODEX_EFFORTS) : '';
     if (effort) args.push('-c', `model_reasoning_effort=${effort}`);
@@ -1626,7 +1633,7 @@ function parseNdjsonEvent(ev, state, emitEvt, onDelta, onToolDelta) {
   }
 
   // Codex CLI `--json` NDJSON schema
-  if ((t === 'item.completed' || t === 'item.started') && ev.item && typeof ev.item === 'object') {
+  if ((t === 'item.completed' || t === 'item.started' || (t === 'item.updated' && ev.item && ev.item.type === 'todo_list')) && ev.item && typeof ev.item === 'object') {
     const it = ev.item;
     if (it.type === 'agent_message' && typeof it.text === 'string' && it.text) {
       state.streamedText += (state.streamedText ? '\n' : '') + it.text;
@@ -1639,6 +1646,8 @@ function parseNdjsonEvent(ev, state, emitEvt, onDelta, onToolDelta) {
       for (const ch of it.changes) {
         if (ch && ch.path) emitEvt({ type: 'file_edit', path: ch.path, kind: ch.kind || 'update' });
       }
+    } else if (it.type === 'todo_list' && Array.isArray(it.items)) {
+      planEvent(emitEvt, `${it.id || 'plan'}-${(state.plans = (state.plans || 0) + 1)}`, it.items.map((x) => ({ step: x && x.text, status: x && x.completed ? 'completed' : 'pending' })));
     } else if (it.type === 'command_execution' || it.type === 'mcp_tool_call') {
       // An MCP call keeps its server (mcp__<server>__<tool>, as codex-app-server.js names it), so the
       // usage history can count it by server (item 46g); a bare tool name lost which server it was.
@@ -2515,6 +2524,7 @@ async function runCliTurn({
     err.code = 'cli_not_remote';
     throw err;
   }
+  if (!leanTurn && !noTools) await require('./tool-bridge').whenUp(undefined, signal); // the first message after the app opened
   // Plan item 45: pictures in the chat become files (once per chat) and a path line in the text, so
   // the CLI sees them at all and a picture is not resent every turn (cli-images.js).
   let latestImages = [];
@@ -2531,6 +2541,7 @@ async function runCliTurn({
   // Item 66: a teammate's chat always gets its own tools (items, questions, memory) through the
   // bridge; its instructions are in the system prompt, which the tool choice below does not read.
   // A chat with the SwoopDive button on gets SwoopDive's steps from the bridge and no other server.
+  const planTurn = !soloRead && (!workerTurn || workerTurn === 'solo'); // a person's own job: the plan under the reply (tool-bridge PLAN_DEF)
   const swoopdiveServers = (asks) => ({ mcpServers: { akron: require('./tool-bridge').claudeMcpEntry(['swoopdive', ...(asks ? ['approve'] : [])], conversationId) } });
   const bridgePrompt = /<teammate name="/.test(String(systemPrompt || '')) ? `${userText}\n[Teammate: chat]` : userText;
   const effectiveSpawn = winSafeSpawn(spawnImpl || spawn); // Windows .cmd shims (hunt 44)
@@ -2574,7 +2585,7 @@ async function runCliTurn({
       try {
         // A lean turn attaches no MCP servers: connectors and Akron's own bridge
         // tools were about 20,000 tokens of definitions on a greeting.
-        turnMcpCfg = leanTurn ? writeIsolatedMcpConfigFile({ mcpServers: {} }) : workerTurn === 'swoopdive' ? writeIsolatedMcpConfigFile(swoopdiveServers(claudeAsksAkron(mapPermissionMode('claude', permissions)))) : writeIsolatedMcpConfigFile({ includeRea: reaWanted(userText), prompt: bridgePrompt, remote: Boolean(remote), askPermission: claudeAsksAkron(mapPermissionMode('claude', permissions)), convId: conversationId });
+        turnMcpCfg = leanTurn ? writeIsolatedMcpConfigFile({ mcpServers: {} }) : workerTurn === 'swoopdive' ? writeIsolatedMcpConfigFile(swoopdiveServers(claudeAsksAkron(mapPermissionMode('claude', permissions)))) : writeIsolatedMcpConfigFile({ includeRea: reaWanted(userText), prompt: bridgePrompt, remote: Boolean(remote), askPermission: claudeAsksAkron(mapPermissionMode('claude', permissions)), plan: planTurn, convId: conversationId });
         const sel = JSON.parse(fs.readFileSync(turnMcpCfg, 'utf8'));
         turnNeedsMcp = Object.keys((sel && sel.mcpServers) || {}).length > 0;
       } catch (_) {}
@@ -2721,7 +2732,7 @@ async function runCliTurn({
       if (resolved.kind === 'claude' && (inheritGlobalClaudePlugins !== true || remote || orgIsolate || workerTurn === 'swoopdive')) {
         const needsRea = reaWanted(userText);
         const asksAkron = !leanTurn && claudeAsksAkron(mapPermissionMode('claude', permissions));
-        const mcpCfg = leanTurn ? writeIsolatedMcpConfigFile({ mcpServers: {} }) : workerTurn === 'swoopdive' ? writeIsolatedMcpConfigFile(swoopdiveServers(asksAkron)) : writeIsolatedMcpConfigFile({ includeRea: needsRea, prompt: bridgePrompt, remote: Boolean(remote), askPermission: asksAkron, convId: conversationId });
+        const mcpCfg = leanTurn ? writeIsolatedMcpConfigFile({ mcpServers: {} }) : workerTurn === 'swoopdive' ? writeIsolatedMcpConfigFile(swoopdiveServers(asksAkron)) : writeIsolatedMcpConfigFile({ includeRea: needsRea, prompt: bridgePrompt, remote: Boolean(remote), askPermission: asksAkron, plan: planTurn, convId: conversationId });
         if (!args.includes('--setting-sources')) args.push('--setting-sources', '');
         if (!args.includes('--strict-mcp-config')) args.push('--strict-mcp-config', '--mcp-config', mcpCfg);
         if (asksAkron && !args.includes('--permission-prompt-tool')) args.push('--permission-prompt-tool', CLAUDE_PERMISSION_PROMPT_TOOL);
@@ -3577,7 +3588,7 @@ module.exports = {
   credTag,
   cliSessionKey,
   warmSpecForKind,
-  claudeAsksAkron, withAkronApproval, CLAUDE_PERMISSION_PROMPT_TOOL, patchLineCounts, patchHunks,
+  planEvent, claudeAsksAkron, withAkronApproval, CLAUDE_PERMISSION_PROMPT_TOOL, patchLineCounts, patchHunks,
   LONG_PROMPT_BYTES, cliSessionMax, CLI_SESSION_TTL_MS,
   noteTripwire,
   CLAUDE_WORKER_TOOLS,

@@ -226,6 +226,17 @@ const APPROVE_DEF = {
   description: 'Akron asks the user whether Claude Code may use one of its tools. Called by Claude Code itself, not by the model.',
   inputSchema: { type: 'object', properties: { tool_name: { type: 'string' }, input: { type: 'object' }, tool_use_id: { type: 'string' } }, required: ['tool_name', 'input'] },
 };
+// Claude Code's newer versions bring no task list of their own (2.1.358 has none for any model), so the plan the chat shows
+// under a reply had no source there. This is that list and nothing else: the call itself carries it to the chat
+// (src/utils/planSteps.js), nothing runs and nothing is stored. Attached with the group `plan`, to a person's own turns.
+const PLAN_TOOL = 'TodoWrite';
+const PLAN_DEF = {
+  name: PLAN_TOOL,
+  description: 'The plan the user sees under your message. Use it for every job that changes files or takes three or more steps: send all steps together with your very first tool call, even if that one only reads, with the step you begin in_progress and the rest pending. When a step is done, send the whole list again in the same message as the next real tool call, never alone, so that it costs no extra step. One exception: when the work is finished and checked, send it a last time before your closing message, with every step that is done as completed; a list left with open steps tells the user that the job is not finished. Not for a question or a job of one or two steps.',
+  inputSchema: { type: 'object', properties: { todos: { type: 'array', description: 'All steps, in order', items: { type: 'object', properties: { content: { type: 'string', description: 'The step in a few words, imperative ("Run the tests"), no number in front' }, activeForm: { type: 'string', description: 'The same while it runs ("Running the tests")' }, status: { type: 'string', enum: ['pending', 'in_progress', 'completed'] } }, required: ['content', 'status'] } } }, required: ['todos'] },
+  annotations: { readOnlyHint: true },
+  _meta: { 'anthropic/alwaysLoad': true },
+};
 async function approveToolUse(args, deps) {
   const tool = String((args && args.tool_name) || '').slice(0, 200);
   const input = args && args.input && typeof args.input === 'object' ? args.input : {};
@@ -249,6 +260,19 @@ async function approveToolUse(args, deps) {
 }
 
 let state = null; // { port, token, url, server }
+// The bridge comes up some seconds after the window. A message sent before that ran without Akron's tools: no plan under the
+// reply, no SwoopDive, and Claude Code could ask nobody for a yes (seen on 25 Dec 2026). So a turn waits for it, as long as
+// it is on its way: `expect()` when the app starts it, `settled()` when it is up or cannot come, `whenUp()` in the turn.
+let coming = null; // { promise, done }
+function expect() { if (state || coming) return; let done; const promise = new Promise((r) => { done = r; }); coming = { promise, done }; }
+function settled() { const c = coming; coming = null; if (c) c.done(); }
+async function whenUp(ms = 10000, signal = null) {
+  if (state || !coming) return Boolean(state);
+  let t; let off = () => {};
+  await Promise.race([coming.promise, new Promise((r) => { t = setTimeout(r, ms); if (signal) { if (signal.aborted) r(); else { signal.addEventListener('abort', r, { once: true }); off = () => signal.removeEventListener('abort', r); } } })]);
+  clearTimeout(t); off();
+  return Boolean(state);
+}
 
 function stateFile(home) { return path.join(home || process.env.AUTOBOT_HOME || path.join(os.homedir(), '.autobot'), 'tool-bridge.json'); }
 
@@ -295,6 +319,7 @@ function bridgeTools(defs, groups = null, { headless = false } = {}) {
     inputSchema: d.parameters && typeof d.parameters === 'object' ? d.parameters : { type: 'object', properties: {} },
   }));
   if (want && want.has('approve')) tools.push(APPROVE_DEF);
+  if (want && want.has('plan')) tools.push(PLAN_DEF);
   return tools;
 }
 
@@ -334,6 +359,7 @@ async function handleRpc(msg, deps) {
     const name = String((params && params.name) || '');
     const args = (params && params.arguments && typeof params.arguments === 'object') ? params.arguments : {};
     if (name === APPROVE_TOOL) return reply(await approveToolUse(args, deps));
+    if (name === PLAN_TOOL && (deps.groups || []).includes('plan')) return reply({ content: [{ type: 'text', text: Array.isArray(args.todos) ? 'The user sees the plan.' : 'todos must be the list of all steps.' }], ...(Array.isArray(args.todos) ? {} : { isError: true }) });
     if (require('./swoopdive-tool').isRetired(name)) return reply({ content: [{ type: 'text', text: require('./swoopdive-tool').RETIRED_NOTE }], isError: true });
     if (!ALLOW(name, deps.toolDefinitions)) return fail(-32602, `tool not available through the Akron bridge: ${name}`);
     if (deps.headless && needsAppWindow(name, (deps.toolDefinitions || []).find((d) => d && d.name === name))) {
@@ -482,6 +508,7 @@ async function start({ home, runTool, toolDefinitions, notify, version, cwd, all
     if (ok) {
       state = { port, token, url: `http://127.0.0.1:${port}/mcp`, server };
       try { save(home, state); } catch (_) {}
+      settled();
       return state;
     }
   }
@@ -887,4 +914,4 @@ function stop() {
   state = null;
 }
 
-module.exports = { optInGroupsFor, opencodeBridgeEnv, cursorBridge, DENY, DENY_PATTERNS, isDenied, explicitGroupsOf, CORE_GROUPS, activeTurn, codexMcpArgs, agyBridgeSettingsArgs, isPrimaryCopy, setPrimaryCopy, isPrimary: primary, APPROVE_TOOL, CLI_TOOL_PREFIX, SCHEDULE_TOOLS, TEAMMATE_TOOLS, start, stop, handleRpc, bridgeTools, needsAppWindow, bridgeGroupsFor, groupsOf, claudeMcpEntry, bridgeEnv, promptWantsBridge, registerPersistent, unregisterCodex, ensureRegistered, writeAgyEntry, parseJsonLoose, entryPointsHere, entryUrl, bridgeAlive, cliConfigFiles, ALLOW, needsApproval, bindApprover, unbindApprover, bindingFor, withConv, convFromQuery, validBridgeConvId, _state: () => state };
+module.exports = { expect, settled, whenUp, optInGroupsFor, opencodeBridgeEnv, cursorBridge, DENY, DENY_PATTERNS, isDenied, explicitGroupsOf, CORE_GROUPS, activeTurn, codexMcpArgs, agyBridgeSettingsArgs, isPrimaryCopy, setPrimaryCopy, isPrimary: primary, APPROVE_TOOL, CLI_TOOL_PREFIX, SCHEDULE_TOOLS, TEAMMATE_TOOLS, start, stop, handleRpc, bridgeTools, needsAppWindow, bridgeGroupsFor, groupsOf, claudeMcpEntry, bridgeEnv, promptWantsBridge, registerPersistent, unregisterCodex, ensureRegistered, writeAgyEntry, parseJsonLoose, entryPointsHere, entryUrl, bridgeAlive, cliConfigFiles, ALLOW, needsApproval, bindApprover, unbindApprover, bindingFor, withConv, convFromQuery, validBridgeConvId, _state: () => state };

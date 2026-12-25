@@ -1754,11 +1754,24 @@ const PAST_VERBS = {
   Delegating: 'Delegated', 'Orchestrating swarm': 'Ran a team', 'Generating image': 'Generated image',
   'Editing image': 'Edited image', 'Generating video': 'Generated video', 'Editing video': 'Edited video',
   'Reading document': 'Read document', 'Creating document': 'Created document', 'Reverse engineering': 'Reverse engineered',
-  Asking: 'Asked', 'Reporting back': 'Reported back',
+  Asking: 'Asked', 'Reporting back': 'Reported back', 'Loading skill': 'Loaded skill', 'Loading tools': 'Loaded tools', Using: 'Used',
 };
+// The other tools in words, while it runs and when it is done: the chat showed their inner names ("verify_ui", "browser_click"; owner,
+// 25 Dec 2026: every step in natural words). A tool that is not in the list reads "Used github · create issue".
+const TOOL_WORDS = {
+  verify_ui: ['Checking the page', 'Checked the page'], preview_deploy: ['Putting a preview online', 'Put a preview online'], codebasesearch: ['Searching the project', 'Searched the project'], codebase_search: ['Searching the project', 'Searched the project'],
+  applypatch: ['Editing files', 'Edited files'], apply_patch: ['Editing files', 'Edited files'], ls: ['Looking into a folder', 'Looked into a folder'], list_dir: ['Looking into a folder', 'Looked into a folder'],
+  notebookread: ['Reading a notebook', 'Read a notebook'], notebookedit: ['Editing a notebook', 'Edited a notebook'], killshell: ['Stopping a command', 'Stopped a command'], taskstop: ['Stopping a task', 'Stopped a task'], taskoutput: ['Reading what a task wrote', 'Read what a task wrote'], bashoutput: ['Reading what a command wrote', 'Read what a command wrote'],
+  memory_add: ['Remembering something', 'Remembered something'], memory_list: ['Looking into its memory', 'Looked into its memory'], memory_delete: ['Forgetting something', 'Forgot something'],
+  run_in_terminal: ['Running in the terminal', 'Ran in the terminal'], read_terminal: ['Reading the terminal', 'Read the terminal'], open_terminal_tab: ['Opening a terminal', 'Opened a terminal'],
+  browser_read: ['Reading the page', 'Read the page'], browser_snapshot: ['Looking at the page', 'Looked at the page'], browser_screenshot: ['Looking at the page', 'Looked at the page'], browser_click: ['Clicking in the page', 'Clicked in the page'], browser_type: ['Typing into the page', 'Typed into the page'],
+  browser_press: ['Pressing a key', 'Pressed a key'], browser_scroll: ['Scrolling the page', 'Scrolled the page'], browser_hover: ['Pointing at something', 'Pointed at something'], browser_select: ['Choosing in the page', 'Chose in the page'], browser_wait_for: ['Waiting for the page', 'Waited for the page'],
+  browser_js: ['Running a script in the page', 'Ran a script in the page'], browser_back: ['Going back a page', 'Went back a page'], browser_forward: ['Going forward a page', 'Went forward a page'], browser_reload: ['Loading the page again', 'Loaded the page again'], browser_tabs: ['Looking at the tabs', 'Looked at the tabs'],
+};
+const DONE_WORDS = Object.fromEntries(Object.values(TOOL_WORDS));
 export function pastVerb(verb) {
   const v = String(verb || '');
-  return PAST_VERBS[v] || v;
+  return PAST_VERBS[v] || DONE_WORDS[v] || v;
 }
 // A file change that failed or was declined did not happen: "Wrote" beside the warning said it
 // did (item 82 F39: a write declined from the phone read "Wrote …/vex/deny-test2.txt").
@@ -1810,9 +1823,8 @@ export function describeTool(name, args) {
     case 'Grep': case 'Search': return { verb: 'Searching', target: String(a.pattern || a.query || '').slice(0, 60), icon: 'Search' };
     case 'WebFetch': case 'WebSearch': case 'browser_open': case 'browser_navigate': return { verb: 'Browsing', target: String(a.url || a.query || '').slice(0, 70), icon: 'Globe' };
     case 'TodoWrite': {
-      const todos = Array.isArray(a.todos) ? a.todos : []; // a model may send the list as text
-      const done = todos.filter((t) => (t && t.status) === 'completed').length;
-      return { verb: 'Updating plan', target: todos.length ? `${done}/${todos.length} done` : '', icon: 'Check' };
+      const now = (Array.isArray(a.todos) ? a.todos : []).find((t) => t && t.status === 'in_progress'); // a model may send the list as text
+      return { verb: 'Updating plan', target: now ? String(now.content || now.activeForm || '').slice(0, 70) : '', icon: 'Check' };
     }
     case 'Artifact': return { verb: 'Creating', target: a.name || a.language || 'artifact', icon: 'Sparkles' };
     case 'Task': case 'Agent': return { verb: 'Delegating', target: String(a.description || a.prompt || '').slice(0, 60), icon: 'Sparkles' };
@@ -1838,7 +1850,12 @@ export function describeTool(name, args) {
       if (nStr.startsWith('mcp__rea__')) {
         return { verb: 'REA · ' + nStr.replace(/^mcp__rea__/, ''), target: shortPath(a.path || a.binary_path || a.target || a.query || ''), icon: 'Orbit' };
       }
-      return { verb: String(name || 'Working').replace(/^mcp__akron__/, ''), target: base(a.path || a.file_path || a.TargetFile || a.AbsolutePath || ''), icon: 'Wrench' };
+      const file = base(a.path || a.file_path || a.TargetFile || a.AbsolutePath || '');
+      if (!nStr) return { verb: 'Working', target: file, icon: 'Wrench' };
+      const parts = nStr.replace(/^mcp__akron__/, '').replace(/^mcp__/, '').split('__'); const inner = parts.pop(); const own = TOOL_WORDS[inner.toLowerCase()];
+      if (own) return { verb: own[0], target: file, icon: /^browser_|^verify_ui$/.test(inner) ? 'Globe' : 'Wrench' };
+      const words = inner.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').trim().toLowerCase();
+      return { verb: 'Using', target: [parts.join(' ').replace(/[_-]+/g, ' ').trim(), words, file].filter(Boolean).join(' · ').slice(0, 90), icon: 'Wrench' };
     }
   }
 }

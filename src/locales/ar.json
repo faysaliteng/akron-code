@@ -4848,5 +4848,8 @@
 "What should SwoopDive do?":"ماذا يفعل SwoopDive؟",
 "Show the list of chats":"عرض قائمة المحادثات",
 "Close the list of chats":"إغلاق قائمة المحادثات",
-"Akron is working. Enter queues this for when it finishes; Cmd/Ctrl+Enter tells it now.":"يعمل Akron الآن. يضعها Enter في الانتظار حتى ينتهي، ويخبره Cmd/Ctrl+Enter بها الآن."
+"Akron is working. Enter queues this for when it finishes; Cmd/Ctrl+Enter tells it now.":"يعمل Akron الآن. يضعها Enter في الانتظار حتى ينتهي، ويخبره Cmd/Ctrl+Enter بها الآن.",
+"Earlier steps":"الخطوات السابقة",
+"In progress":"قيد التنفيذ",
+"Left out":"تم تجاوزه"
 }

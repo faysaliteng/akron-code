@@ -15,7 +15,7 @@ import { requestSettingsFocus } from '../utils/settingsFocus.js';
 import { rewindSkippedLines } from '../utils/rewindResult.js';
 import { tf } from '../i18n-dom.js';
 import { fmtNumber } from '../utils/intl.js';
-import { inferTodoProgress } from '../utils/todoProgress.js';
+import { planOf } from '../utils/planSteps.js';
 import { resetConfirmText, fenceFor, mdInlineText } from '../utils/r2-guards.js';
 
 export const SLASH_CTX_KEYS = [
@@ -449,11 +449,10 @@ export async function runSlashCommandImpl(raw, opts = {}, ctx = {}) {
     case 'todos': {
       // The newest list, with the steps ticked whose files were written after it (the model often forgets to).
       const all = [...(messages || []), liveForActive].flatMap((m) => (m && Array.isArray(m.tools) ? m.tools : []));
-      const at = all.findLastIndex((t) => t && t.name === 'TodoWrite' && t.args && Array.isArray(t.args.todos));
-      const todos = at < 0 ? null : inferTodoProgress(all[at].args.todos, all.slice(at + 1));
-      if (!todos || !todos.length) { note('No todo list in this conversation yet. The agent creates one with the TodoWrite tool.'); break; }
-      const mark = (s) => s === 'completed' ? '✅' : s === 'in_progress' ? '🔄' : '⬜';
-      note('**Todos**\n' + todos.map((t) => mark(t.status) + ' ' + (t.content || t.activeForm || '')).join('\n'));
+      const steps = planOf(all);
+      if (!steps.length) { note('No plan in this conversation yet. The agent makes one for a job with several steps.'); break; }
+      const mark = { done: '✅', now: '🔄', left: '➖', open: '⬜' };
+      note('**Plan**\n' + steps.map((s) => mark[s.state] + ' ' + s.text).join('\n'));
       break;
     }
     case 'plan': {

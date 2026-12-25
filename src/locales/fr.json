@@ -4848,5 +4848,8 @@
 "What should SwoopDive do?":"Que doit faire SwoopDive ?",
 "Show the list of chats":"Afficher la liste des chats",
 "Close the list of chats":"Fermer la liste des chats",
-"Akron is working. Enter queues this for when it finishes; Cmd/Ctrl+Enter tells it now.":"Akron travaille. Entrée met ceci en attente ; Cmd/Ctrl+Entrée le lui dit maintenant."
+"Akron is working. Enter queues this for when it finishes; Cmd/Ctrl+Enter tells it now.":"Akron travaille. Entrée met ceci en attente ; Cmd/Ctrl+Entrée le lui dit maintenant.",
+"Earlier steps":"Étapes précédentes",
+"In progress":"En cours",
+"Left out":"Omis"
 }

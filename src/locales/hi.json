@@ -4848,5 +4848,8 @@
 "What should SwoopDive do?":"SwoopDive क्या करे?",
 "Show the list of chats":"चैट की सूची दिखाएँ",
 "Close the list of chats":"चैट की सूची बंद करें",
-"Akron is working. Enter queues this for when it finishes; Cmd/Ctrl+Enter tells it now.":"Akron काम कर रहा है। Enter इसे काम पूरा होने तक कतार में रखता है; Cmd/Ctrl+Enter अभी बताता है।"
+"Akron is working. Enter queues this for when it finishes; Cmd/Ctrl+Enter tells it now.":"Akron काम कर रहा है। Enter इसे काम पूरा होने तक कतार में रखता है; Cmd/Ctrl+Enter अभी बताता है।",
+"Earlier steps":"पिछले चरण",
+"In progress":"चल रहा है",
+"Left out":"छोड़ा गया"
 }

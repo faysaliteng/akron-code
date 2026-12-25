@@ -155,3 +155,22 @@
   font-variant-ligatures: none;
   font-feature-settings: "liga" 0, "calt" 0;
 }
+
+/* The agent's plan under its message (src/components/chat/PlanList.jsx; owner, 25 Dec 2026: "show steps and plans same like
+   claude app do", no "2/2"). A quiet list on every look: no box, no bar, no numbers. */
+.msg .plan-steps { margin: 8px 0 6px; font-size: 13.5px; line-height: 1.5; }
+.msg .plan-steps-head { display: inline-flex; align-items: center; gap: 6px; padding: 5px 0; border: 0; background: none; color: var(--text-300); font: inherit; cursor: pointer; }
+.msg .plan-steps-head:hover { color: var(--text-100); }
+.msg .plan-steps-list { list-style: none; margin: 2px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.msg .plan-step { display: flex; align-items: flex-start; gap: 9px; margin: 0; color: var(--text-300); }
+.msg .plan-step-text { min-width: 0; overflow-wrap: anywhere; }
+.msg .plan-step-mark { flex: 0 0 14px; height: 1.5em; display: inline-flex; align-items: center; justify-content: center; color: var(--text-400); }
+.msg .plan-step-mark i { box-sizing: border-box; width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--text-400); }
+.msg .plan-step.done .plan-step-mark { color: var(--accent); }
+.msg .plan-step.now { color: var(--text-100); }
+.msg .plan-step.now .plan-step-mark i { border-color: var(--accent); }
+.msg .is-live .plan-step.now .plan-step-mark i { background: var(--accent); animation: plan-now 1.4s ease-in-out infinite; }
+.msg .plan-step.left { color: var(--text-400); text-decoration: line-through; }
+@keyframes plan-now { 50% { opacity: .35; transform: scale(.72); } }
+@media (prefers-reduced-motion: reduce) { .msg .is-live .plan-step.now .plan-step-mark i { animation: none; } }
+html.soft-gfx .msg .is-live .plan-step.now .plan-step-mark i { animation: none; }

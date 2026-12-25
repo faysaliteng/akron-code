@@ -5,6 +5,7 @@ import { Icon, ModelLogo } from '../Icon.jsx';
 import { providerName } from './TokenUsageChip.jsx';
 import ConnectorLogo from '../../ConnectorLogo.jsx';
 import { ctxToastState } from '../../ctx-toast.mjs';
+import { PlanList } from './PlanList.jsx';
 import { LiveToolActivityCard, FilesChangedBar, summarizeChangedFiles, countLines, toolDelta } from '../LiveProgress.jsx';
 import { PromptSuggestions } from './PromptSuggestions.jsx';
 import { ArchivedHistory } from './ArchivedHistory.jsx';
@@ -57,7 +58,7 @@ export function RunActivity({ live, thinking, startedAt, swarmInfo = null, subAg
   const now = useTicker(Boolean(live), 500);
   const tools = (live && live.tools) || [];
   const segments = (live && live.segments) || [];
-  // The agent's own to-do list is no work to show (owner, 24 Dec 2026: natural output, no steps).
+  // The agent's own list is no work to show here: it stands as the plan under the reply (PlanList).
   const running = tools.find((t) => t.status === 'running' && !isListCall(t.name));
   const stTool = live && live.streamingTool && !isListCall(live.streamingTool.name) ? live.streamingTool : null;
   // Plan/approval tools are bookkeeping: prefer real work, then the current phase.
@@ -1066,6 +1067,7 @@ function ChatViewInner({ MessageComponent, provider = null, renderLiveSegments, 
             </>
           )}
           <LiveToolActivityCard tools={live.tools} streamingTool={live.streamingTool} paused={paused} waitingOk={waitingOk} describeTool={describeTool} Icon={Icon} />
+          <PlanList tools={live.tools} live Icon={Icon} />
           <FilesChangedBar tools={live.tools} checkpoints={live.checkpoints} checkpointId={live.checkpointId} turnLabel={liveTurnLabel} convId={convId} subAgentCount={subCount} taskCount={bgTasksCount} onOpenReview={onOpenReview} onOpenSubagents={() => onTogglePane && onTogglePane('subagents')} onOpenRunLog={onToggleRunLog} streaming Icon={Icon} />
           {live.content === '' && live.tools.length === 0 && !thinking && <span className="cursor">▍</span>}
         </div>

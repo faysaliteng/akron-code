@@ -295,7 +295,8 @@ test('no "Agent finished" card for a reply the user stopped', async () => {
 test('describeTool, parseCodeInfo and clipTitle take what models really send', () => {
   const { describeTool, parseCodeInfo, clipTitle } = load('src/utils/appHelpers.jsx');
   assert.equal(describeTool('TodoWrite', { todos: '[{"status":"completed"}]' }).target, '');
-  assert.equal(describeTool('TodoWrite', { todos: [{ status: 'completed' }, {}] }).target, '1/2 done');
+  assert.equal(describeTool('TodoWrite', { todos: [{ status: 'completed' }, {}] }).target, ''); // no counts (owner, 25 Dec 2026)
+  assert.equal(describeTool('TodoWrite', { todos: [{ status: 'completed' }, { status: 'in_progress', content: 'Run the tests' }] }).target, 'Run the tests');
   assert.deepEqual(parseCodeInfo('jsx title="src/App.jsx"'), { lang: 'jsx', file: 'src/App.jsx' });
   assert.deepEqual(parseCodeInfo("py file='my notes.py'"), { lang: 'py', file: 'my notes.py' });
   assert.deepEqual(parseCodeInfo('js title="Example one"'), { lang: 'js', file: '' });

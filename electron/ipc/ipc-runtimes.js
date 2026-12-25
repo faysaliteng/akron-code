@@ -202,6 +202,7 @@ async function syncClientVersions() {
 }
 
 async function startRuntimes() {
+  try { require('../tool-bridge').expect(); } catch (_) {} // a turn sent before the bridge is up waits for it
   try {
     const rt = getRuntimes();
     await rt.hydrateBundled().catch(() => {});
@@ -247,7 +248,7 @@ async function startRuntimes() {
       }
     } catch (e) {
       console.error('tool bridge skipped:', oneLine(e));
-    }
+    } finally { try { require('../tool-bridge').settled(); } catch (_) {} }
     const state = await rt.loadState();
     // Ship-version check on boot. Deferred and non-blocking: a 400 MB download
     // must never delay first paint, and offline is a normal condition.
@@ -313,6 +314,7 @@ async function startRuntimes() {
     }
   } catch (e) {
     console.error('runtimes init failed:', oneLine(e));
+    try { require('../tool-bridge').settled(); } catch (_) {}
   }
 }
 

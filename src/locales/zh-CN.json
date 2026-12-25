@@ -4848,5 +4848,8 @@
 "What should SwoopDive do?":"要让 SwoopDive 做什么？",
 "Show the list of chats":"显示聊天列表",
 "Close the list of chats":"关闭聊天列表",
-"Akron is working. Enter queues this for when it finishes; Cmd/Ctrl+Enter tells it now.":"Akron 正在工作。按 Enter 会排队等它完成；按 Cmd/Ctrl+Enter 立即告诉它。"
+"Akron is working. Enter queues this for when it finishes; Cmd/Ctrl+Enter tells it now.":"Akron 正在工作。按 Enter 会排队等它完成；按 Cmd/Ctrl+Enter 立即告诉它。",
+"Earlier steps":"更早的步骤",
+"In progress":"进行中",
+"Left out":"已略过"
 }
