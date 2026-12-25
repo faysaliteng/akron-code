@@ -375,3 +375,35 @@ test('only the user\'s Stop reads as stopped; a dropped connection or a crash is
   for (const m of ['read ECONNABORTED', 'The Grok CLI process stopped before finishing (exit code 134): Aborted (core dumped)', 'The operation was aborted due to timeout', '']) assert.equal(errors.wasStopped(new Error(m), off), false, m);
   assert.match(fs.readFileSync(path.join(__dirname, '..', 'electron', 'main.js'), 'utf8'), /const aborted = require\('\.\/cli-errors'\)\.wasStopped\(e, ac\.signal\);/);
 });
+
+// ---- models with a key (agent-loop.js) ------------------------------------------------------------------------
+async function keyTurn(chunks) {
+  const http = require('node:http');
+  const srv = http.createServer((q, res) => { q.resume(); q.on('end', () => { res.writeHead(200, { 'content-type': 'text/event-stream' }); for (const [content, finish] of chunks) res.write(`data: ${JSON.stringify({ id: 'x', choices: [{ index: 0, delta: content ? { content } : {}, finish_reason: finish || null }] })}\n\n`); res.end('data: [DONE]\n\n'); }); });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  const notices = [];
+  let shown = '';
+  try {
+    const rows = await require('../electron/llm').runAgent({ provider: { id: 'p', name: 'Local', baseURL: `http://127.0.0.1:${srv.address().port}/v1`, apiKey: 'test-key', model: 'made-up-1' }, messages: [{ role: 'user', content: 'Explain in one line what this project folder is for' }], cwd: home, turnStart: true, maxSteps: 3, permissionMode: 'auto', approveTool: async () => true, emit: (e) => { if (e.type === 'delta') shown += e.text; if (e.type === 'notice') notices.push(e.text); } });
+    return { answer: rows.at(-1).content, shown, notices };
+  } finally { srv.closeAllConnections(); srv.close(); }
+}
+test('a model with a key: an empty or filtered reply is said in a sentence, never an empty answer', async () => {
+  const empty = await keyTurn([['', 'stop']]);
+  assert.equal(empty.answer, 'made-up-1 sent back an empty reply. Send the message again, or choose another model.');
+  assert.equal(empty.shown, empty.answer, 'the chat and the saved reply say the same');
+  assert.match((await keyTurn([['', 'content_filter']])).answer, /content filter stopped made-up-1 before it wrote anything/);
+  const half = await keyTurn([['The first half', ''], ['', 'content_filter']]);
+  assert.equal(half.answer, 'The first half');
+  assert.ok(half.notices.some((n) => /content filter stopped made-up-1 here/.test(n)));
+  const fine = await keyTurn([['All good.', 'stop']]);
+  assert.deepEqual([fine.answer, fine.notices.filter((n) => /filter|empty/.test(n))], ['All good.', []]);
+});
+
+test('a reply that is dropped within seconds each time is not explained with a limit of 60 seconds', () => {
+  const { giveUpError } = require('../electron/reply-cut');
+  const p = { baseURL: 'https://api.example.com/v1' };
+  assert.match(giveUpError({ replyCut: { elapsedMs: 200 } }, p, 0).message, /^api\.example\.com closed the connection 4 times before the reply was finished\./);
+  assert.match(giveUpError({ replyCut: { elapsedMs: 61000 } }, p, 0).message, /ends every reply after about 61 seconds/);
+  assert.match(giveUpError({ replyCut: { elapsedMs: 200 } }, p, 60).message, /ends every reply after about 60 seconds/);
+});

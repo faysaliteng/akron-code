@@ -158,7 +158,7 @@ test('a reply cut while still thinking retries with thinking off, then gives up 
       getIndex: () => idx, setIndex: (i) => { idx = i; },
       messages: [{ role: 'system', content: 'sys' }, { role: 'user', content: 'make a 3D universe' }],
       emit: (e) => events.push(e),
-    }), /ends every reply after about \d+ seconds/);
+    }), /closed the connection 4 times before the reply was finished/); // 0.2 s each: no limit on the length of a reply
     assert.strictEqual(seen.length, 4, 'the first try and 3 retries, no endless loop');
     assert.ok(seen[0].thinking, 'the first request thinks as chosen');
     assert.ok(seen.slice(1).every((b) => !b.thinking), 'every retry has thinking off');

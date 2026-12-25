@@ -2607,6 +2607,20 @@ ${cliRunner.isCliProvider(provider)
           continue;
         }
       }
+      if (depth === 0 && !message.cliHandledTools && opts.leanTurn !== true) {
+        // A refusal, or a reply with nothing in it, ended the chat without a word (or in the middle of a sentence).
+        const who = message.servedBy || provider.model || 'The model';
+        const said = Boolean(assistantText.trim());
+        const why = message.finish_reason === 'content_filter'
+          ? `The provider's content filter stopped ${who} ${said ? 'here' : 'before it wrote anything'}. Put the message another way, or choose another model.`
+          : (said ? '' : `${who} sent back an empty reply. Send the message again, or choose another model.`);
+        if (why && said) emit({ type: 'notice', kind: 'warning', text: why });
+        else if (why) {
+          assistantText = why;
+          messages.push({ role: 'assistant', content: why });
+          emit({ type: 'delta', text: why });
+        }
+      }
       if (!assistantText.trim()) {
         messages.push({ role: 'assistant', content: '' });
       }
