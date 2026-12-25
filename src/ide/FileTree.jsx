@@ -283,7 +283,7 @@ export function FileTree({
             }}
           />
           <button type="button" onClick={submitPrompt}>OK</button>
-          <button type="button" onClick={() => setModalPrompt(null)}>×</button>
+          <button type="button" aria-label="Cancel" title="Cancel" onClick={() => setModalPrompt(null)}>×</button>
         </div>
       )}
 

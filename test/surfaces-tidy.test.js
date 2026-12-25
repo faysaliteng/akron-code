@@ -74,3 +74,26 @@ test('the sidebar is drawn folded only where a side pane takes its room', async 
   assert.deepEqual([[759], [760], [919], [920], [800, 'left'], [800, 'top'], [800, 'bottom']].map(([w, d]) => paneIsTight(win(w, d))), [false, true, true, false, true, false, false]);
   assert.equal(paneIsTight(null), false); assert.equal(paneIsTight({ innerWidth: 800, localStorage: { getItem() { throw new Error('shut'); } } }), true);
 });
+
+test('small rules of the pages around the talk stay', () => {
+  const src = (...p) => fs.readFileSync(path.join(root, 'src', ...p), 'utf8');
+  const first = src('components', 'firstrun', 'FirstRun.jsx');
+  assert.doesNotMatch(first, /[✳✴]/, 'the brand is its own sign: macOS draws that character as a green emoji');
+  assert.match(first, /disabled=\{i > step && !canContinue\}/, 'a step that cannot be opened yet is not a button that does nothing');
+  assert.match(src('components', 'chat', 'WorkspaceViews.jsx'), /className="sp-add-menu" ref=\{placeAddMenu\}/, 'the menu of the pane keeps inside the window');
+  assert.match(src('ide', 'preview', 'livePreview.css'), /@media \(max-width: 1100px\) \{\s*\.ide-editor-area\.has-live-preview \{ flex-direction: column; \}/);
+  assert.match(src('ide', 'ide.css'), /grid-template-columns: repeat\(auto-fit, minmax\(min\(100%, 150px\), 1fr\)\)/, 'the debugger\'s lists fold');
+  assert.equal((src('ide', 'MindMapView.jsx').match(/flexWrap: 'wrap'/g) || []).length >= 2, true);
+});
+
+test('a button that shows only a cross says what it does', () => {
+  const bad = [];
+  const look = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+    const f = path.join(d, e.name);
+    if (e.isDirectory()) { look(f); continue; }
+    if (!f.endsWith('.jsx')) continue;
+    for (const m of fs.readFileSync(f, 'utf8').matchAll(/<button\b((?:=>|[^>])*)>\s*[×✕✖]\s*<\/button>/g)) if (!/aria-label=|title=/.test(m[1])) bad.push(path.relative(root, f) + ' ' + m[1].trim().slice(0, 60));
+  } };
+  look(path.join(root, 'src'));
+  assert.deepEqual(bad, []);
+});
