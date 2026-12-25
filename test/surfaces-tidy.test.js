@@ -89,6 +89,8 @@ test('small rules of the pages around the talk stay', () => {
   assert.doesNotMatch(src('components', 'MissionControlPane.jsx'), /need\{nNeeds/, 'one sentence, translated whole ("0 need dich")');
   assert.match(src('styles', 'app-1-base.css'), /\.rv-body > \.env-empty \{ padding: 10px 12px; \}/, 'the review pane\'s message does not touch the edge');
   assert.match(src('styles', 'first-run.css'), /\.fr-test \{ flex: none; white-space: nowrap;/, '"Play a test" stays on one line');
+  assert.match(src('styles', 'narrow-window.css'), /\.ide-tabs-scroll:not\(:empty\) \{ min-width: 104px; \}\n@container \(max-width: 420px\) \{ \.ide-tabs-bar :is\(\.ide-ghost, \.ide-icon-btn:not\(\.active\)\)/, 'the open file keeps its tab beside "Preview" and "Save"');
+  assert.match(src('ide', 'monacoSetup.js'), /'#131316'[^}]*'editorLineNumber\.foreground': '#85858f'[^]*'#ffffff'[^}]*'editorLineNumber\.foreground': '#6b6b76'/, 'line numbers read at 4.5:1');
   assert.match(src('ide', 'ide.css'), /\.ide-debug-col \{[^}]*min-width: 0;/, 'the debug console keeps its last button in a narrow column');
   assert.match(first, /className="fr-agent-sub" title=\{sub\}/, 'a cut line can be read');
   assert.match(src('components', 'chat', 'EnvPanelView.jsx'), /\{remoteDir \|\| cwd \? <>\{folderName\}[^\n]*: 'No folder'\}/, 'no "~ · ~" where no folder is open');

@@ -11,7 +11,10 @@
 /* ---- IDE: bar, files, editor and talk side by side need 880; up to 1040 each of them saves where it can ---- */
 .ide-term-tab, .ide-term-actions button { white-space: nowrap; }
 .ide-term-tabs { scrollbar-width: none; }
-@container (max-width: 420px) { .ide-tabs-bar .ide-ghost { display: none; } } /* the status bar has it too */
+/* The open file's name goes before the tools: with "Preview" and "Save" beside it the tab had no room left at all. The status bar
+   has Ghost too; the small map and a second editor have no room here (one that is on stays, so it can be put off). */
+.ide-tabs-scroll:not(:empty) { min-width: 104px; }
+@container (max-width: 420px) { .ide-tabs-bar :is(.ide-ghost, .ide-icon-btn:not(.active)) { display: none; } }
 /* A narrow message box (also the IDE's, beside the editor): the choice Ask first | Auto stands with the model under the words,
    and both rows stay one row in every language. From the widest box to the narrowest. */
 .swoopdive-switch { display: none; }

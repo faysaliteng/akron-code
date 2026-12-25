@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Icon } from '../Icon.jsx';
 import { useDismiss } from '../../utils/appHelpers.jsx';
+import { reloadPage } from '../../utils/reloadPage.js';
 
 const RELEASES_URL = 'https://akroncode.dev/changelog';
 const DOCS_URL = 'https://akroncode.dev/readme';
@@ -95,7 +96,7 @@ export function AccountMenu({ label, openSettingsAt, onOpenGuide, onOpenSetup })
       // Hunt 53: the licence lease could not be renewed (server unreachable): the tier stays on for a few days, say so.
       ...(acct.notice ? [{ icon: 'Warning', label: 'Licence renewal pending', title: acct.notice, onClick: external(acct.accountUrl) }] : []),
       { icon: 'CreditCard', label: 'Manage account & billing', onClick: billing(acct.billingUrl) },
-      { icon: 'Logout', label: 'Sign out of Akron', onClick: go(async () => { try { await window.autobot.licenseSignOut(); } catch (_) {} window.location.reload(); }) },
+      { icon: 'Logout', label: 'Sign out of Akron', onClick: go(async () => { try { await window.autobot.licenseSignOut(); } catch (_) {} reloadPage(); }) },
     ] : []),
   ];
 
