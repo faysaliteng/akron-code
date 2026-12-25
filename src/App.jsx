@@ -84,7 +84,7 @@ import { resolveAgainstCwd, isHtmlPath, attachDocumentLinkRouter } from './utils
 import { fileArtifactPaths, artifactList } from './utils/artifactBlocks.js';
 import { mergeFullConv } from './utils/convStore.js';
 import { isScratchPath } from './utils/workFolder.js';
-import { sendDesktopNotification, nextShownTheme, convToMarkdown, convToHtml, escapeHtml, fmtSize, extractCodeBlocks, filesToAttachments, toggleDictation, useDismiss, priceFor, FREELLM_LOOPBACK_BASES, MODEL_WINDOW_CACHE, HARNESS_PROFILES, SOUND_PRESETS, playUiSound, extractLinks, fetchUnfurl, parseCodeInfo, copyTextToClipboard, extractMessageText, clipTitle, sendOrchestratorToMain, switchEnvironmentTo } from './utils/appHelpers.jsx';
+import { describeTool, sendDesktopNotification, nextShownTheme, convToMarkdown, convToHtml, escapeHtml, fmtSize, extractCodeBlocks, filesToAttachments, toggleDictation, useDismiss, priceFor, FREELLM_LOOPBACK_BASES, MODEL_WINDOW_CACHE, HARNESS_PROFILES, SOUND_PRESETS, playUiSound, extractLinks, fetchUnfurl, parseCodeInfo, copyTextToClipboard, extractMessageText, clipTitle, sendOrchestratorToMain, switchEnvironmentTo } from './utils/appHelpers.jsx';
 import { useReattachRuns, usePersistConvs, usePersistLiveRuns, useRecoverInterruptedRuns } from './hooks/useAppResilience.js';
 import { extractPersistedSettings, mergeBootSettings, reconcileBootProvider, syncProviderForOrchestratorToggle, mergeBootUiState } from './utils/settingsPersistence.js'; import { formatDoctorReport } from './utils/doctorReport.js';
 import { InteractiveTutorialModal, WelcomeQuickStartBar } from './components/InteractiveTutorialModal.jsx';
