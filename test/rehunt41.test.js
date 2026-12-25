@@ -198,7 +198,8 @@ test('re-hunt 43: Codex exec and OpenCode carry the chat id; Codex app-server ha
   const src = read('electron/cli-runner.js');
   assert.match(src, /codexMcpArgs\(undefined, undefined, \[\.\.\.tb\.optInGroupsFor\(prompt\), .*\['plan'\]\)\], opts\.convId\)/);
   assert.match(src, /opencodeBridgeEnv\(bridgePrompt, env, undefined, conversationId\)/);
-  assert.match(src, /sess\.reused && [^\n]*toolCount === 0 && editedFiles\.size === 0/);
+  assert.match(src, /\(sess\.reused \|\| sess\.resumed\) && nothingRan\(\)/);
+  assert.match(src, /const nothingRan = \(\) => [^\n]*toolCount === 0 && editedFiles\.size === 0/);
   assert.match(read('electron/codex-app-server.js'), /if \(!timeoutMs\) \{ try \{ timeoutMs = require\('\.\/cli-watchdog'\)\.limitsFor/);
   const tb = require('../electron/tool-bridge');
   const env = tb.opencodeBridgeEnv('open the browser and take a screenshot', {}, { url: 'http://127.0.0.1:5/mcp', token: 't' }, 'c9');
