@@ -72,3 +72,16 @@ test('the page reads an unread folder on opening, says what is cut, and quick op
   assert.match(wb, /more\.under && res\.under !== more\.under\) return null/, 'an answer for the whole tree is not put into a folder');
   assert.match(src('src', 'ide', 'QuickOpenModal.jsx'), /flattenTree\(everyNode \|\| treeNodes\)/);
 });
+
+test('a folder with thousands of entries is drawn a piece at a time, with room kept for the rest', async () => {
+  // The icon themes bring the whole editor with them; the rows need only their three small answers.
+  const icons = { name: 'icons', setup(b) { b.onLoad({ filter: /extensionHost\.js$/ }, () => ({ contents: 'export const getActiveIconTheme=()=>null,getFileIcon=()=>null,getIconThemeVersion=()=>0,onIconThemeChanged=()=>()=>{}' })); } };
+  const out = await require('esbuild').build({ plugins: [icons], entryPoints: [path.join(__dirname, '..', 'src', 'ide', 'FileTree.jsx')], bundle: true, write: false, format: 'cjs', platform: 'node', jsx: 'automatic', external: ['react', 'react/jsx-runtime', 'react-dom'], loader: { '.css': 'empty' }, logLevel: 'silent' });
+  const mod = { exports: {} }; new Function('module', 'exports', 'require', out.outputFiles[0].text)(mod, mod.exports, require);
+  const draw = (n) => require('react-dom/server').renderToStaticMarkup(require('react').createElement(mod.exports.FileTree, { cwd: '/x', nodes: Array.from({ length: n }, (_, i) => ({ name: `f${i}.js`, path: `/x/f${i}.js`, relPath: `f${i}.js`, isDir: false })), onOpenFile() {}, Icon: () => null }));
+  const rows = (html) => (html.match(/role="treeitem"/g) || []).length;
+  const big = draw(3500); assert.equal(rows(big), 300); assert.match(big, new RegExp(`height:${3200 * 24}px`));
+  const small = draw(40); assert.equal(rows(small), 40); assert.doesNotMatch(small, /aria-hidden="true" style="height/);
+  assert.match(src('src', 'ide', 'ide.css'), /\.ide-tree-row \{[^}]*height: 24px;/, 'the height the kept room is counted with');
+  assert.match(src('src', 'ide', 'FileTree.jsx'), /new IntersectionObserver\([^\n]*setDrawn/, 'and the rest comes as the list is scrolled');
+});

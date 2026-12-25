@@ -69,6 +69,9 @@ test('1: every T() key used in src/ and every English key exists in all 8 keyed 
 test('2: file, tab, git row, branch, remote, worktree and project names are skipped by the DOM translator', () => {
   const skip = i18nDom._test.SKIP.split(',');
   for (const sel of ['.ide-tree-name', '.ide-tab-name', '.ide-git-file', '.ide-git-select', '.ide-git-remote', '.wt-branch', '.wt-folder', '.conv-ws-leaf', '[data-no-i18n]']) assert.ok(skip.includes(sel), sel);
+  // The editor: its code and the names in its path are left alone, its toolbar, welcome card and buttons are translated (25 Dec).
+  assert.ok(!skip.includes('.ide-editor-root')); for (const sel of ['.ide-monaco-stage > :not(.ide-editor-welcome):not(.ide-next-edit-pill)', '.ide-crumb', '.ide-crumb-sym', '.monaco-editor', '.notebook-editor']) assert.ok(skip.includes(sel), sel);
+  for (const cls of ['ide-monaco-stage', 'ide-editor-welcome', 'ide-next-edit-pill', 'ide-crumb', 'ide-crumb-sym']) assert.match(read('src', 'ide', 'MonacoPane.jsx'), new RegExp(`className="${cls}"`), cls);
   assert.match(read('src', 'ide', 'FileTree.jsx'), /className="ide-tree-name">\{node\.name\}/);
   assert.match(read('src', 'ide', 'MonacoPane.jsx'), /className="ide-tab-name">\{t\.name\}/);
   assert.match(read('src', 'ide', 'GitPanel.jsx'), /className="ide-git-file" title=\{f\.relPath\}>\{f\.relPath\}/);

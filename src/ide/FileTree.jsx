@@ -58,7 +58,7 @@ function TreeNode({
   onReadFolder,
 }) {
   const [dropOver, setDropOver] = useState(false);
-  useSyncExternalStore(onIconThemeChanged, getIconThemeVersion); // re-render when icons load or the theme changes
+  useSyncExternalStore(onIconThemeChanged, getIconThemeVersion, getIconThemeVersion); // re-render when icons load or the theme changes
   const iconTheme = getActiveIconTheme();
   const isOpen = !!expanded[node.path];
   const isActive = !node.isDir && activeFile === node.path;
@@ -117,24 +117,37 @@ function TreeNode({
         <span className="ide-tree-name">{node.name}</span>
         {gitStatus && <span className={'ide-git-badge ' + gitStatus.toLowerCase()}>{gitStatus}</span>}
       </div>
-      {node.isDir && isOpen && own && Array.isArray(own.nodes) && own.nodes.map((ch) => (
-        <TreeNode
-          key={ch.path}
-          node={ch}
-          depth={depth + 1}
-          activeFile={activeFile}
-          statusMap={statusMap}
-          expanded={expanded}
-          onToggleDir={onToggleDir}
-          onOpenFile={onOpenFile}
-          onContextMenu={onContextMenu}
-          onMoveEntry={onMoveEntry}
-          readFolders={readFolders}
-          onReadFolder={onReadFolder}
-        />
-      ))}
+      {node.isDir && isOpen && own && Array.isArray(own.nodes) && (
+        <Rows nodes={own.nodes} depth={depth + 1} activeFile={activeFile} statusMap={statusMap} expanded={expanded} onToggleDir={onToggleDir} onOpenFile={onOpenFile}
+          onContextMenu={onContextMenu} onMoveEntry={onMoveEntry} readFolders={readFolders} onReadFolder={onReadFolder} />
+      )}
       {node.isDir && isOpen && own && <CutNote cut={own.cut} depth={depth + 1} />}
     </div>
+  );
+}
+
+const ROWS_AT_ONCE = 300;
+const ROW_HEIGHT = 24; // .ide-tree-row
+
+/** The entries of one folder, 300 at a time: the rest is drawn as the list comes near it. 3,500 rows in one go held the
+ *  whole window for up to a second on a busy computer, and for a fifth of a second at every click. The space of the
+ *  rows not drawn yet is kept, so the scroll bar tells the true length. */
+export function Rows({ nodes, ...row }) {
+  const [drawn, setDrawn] = useState(ROWS_AT_ONCE);
+  const rest = useRef(null);
+  const left = Math.max(0, nodes.length - drawn);
+  useEffect(() => {
+    const el = rest.current;
+    if (!el) return undefined;
+    const io = new IntersectionObserver((seen) => { if (seen.some((x) => x.isIntersecting)) setDrawn((n) => n + ROWS_AT_ONCE); }, { root: el.closest('.ide-tree-scroll'), rootMargin: '1200px 0px' });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [drawn, left]);
+  return (
+    <>
+      {nodes.slice(0, drawn).map((n) => <TreeNode key={n.path} node={n} {...row} />)}
+      {left > 0 && <div ref={rest} aria-hidden="true" style={{ height: `${left * ROW_HEIGHT}px` }} />}
+    </>
   );
 }
 
@@ -295,22 +308,10 @@ export function FileTree({
       >
         {nodes.length === 0 ? (
           <div className="ide-empty-note">Empty folder or no workspace open.</div>
-        ) : nodes.map((n) => (
-          <TreeNode
-            key={n.path}
-            node={n}
-            depth={0}
-            activeFile={activeFile}
-            statusMap={statusMap}
-            expanded={expanded}
-            onToggleDir={toggleDir}
-            onOpenFile={onOpenFile}
-            onContextMenu={handleContext}
-            onMoveEntry={moveEntry}
-            readFolders={readFolders}
-            onReadFolder={readFolder}
-          />
-        ))}
+        ) : (
+          <Rows key={cwd} nodes={nodes} depth={0} activeFile={activeFile} statusMap={statusMap} expanded={expanded} onToggleDir={toggleDir} onOpenFile={onOpenFile}
+            onContextMenu={handleContext} onMoveEntry={moveEntry} readFolders={readFolders} onReadFolder={readFolder} />
+        )}
         <CutNote cut={cut} depth={0} />
       </div>
 

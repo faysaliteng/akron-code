@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { shortcutLabels } from './shortcuts';
 import { isComposingEvent } from '../utils/imeGuard.js';
+import { tf } from '../i18n-dom.js';
 
 function flattenTree(nodes, out = []) {
   for (const n of nodes || []) {
@@ -137,7 +138,7 @@ export function QuickOpenModal({
           className="ide-quickopen-in"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder={`Search files (${sc.quickOpen}), type > for commands, @ for symbols, : for a line…`}
+          placeholder={tf('Search files ({shortcut}), type > for commands, @ for symbols, : for a line…', { shortcut: sc.quickOpen })}
           onKeyDown={(e) => {
             if (isComposingEvent(e)) return; // an IME is composing: Enter picks a candidate, arrows move in it
             if (e.key === 'Escape') { e.preventDefault(); onClose && onClose(); }
