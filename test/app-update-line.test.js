@@ -1,4 +1,5 @@
 'use strict';
+require('./helpers/seal-home'); // sealed temp home (never the owner's real files)
 // Settings › Runtimes & Updates: what the page says about Akron's own update.
 const test = require('node:test');
 const assert = require('node:assert/strict');

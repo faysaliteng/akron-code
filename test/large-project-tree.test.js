@@ -1,4 +1,5 @@
 'use strict';
+require('./helpers/seal-home'); // sealed temp home (never the owner's real files)
 // A project with more entries than the explorer draws: every folder at the top is there, one that was not read is read
 // when it is opened, a folder that is cut says so, and quick open knows all files.
 const test = require('node:test');

@@ -1,4 +1,5 @@
 'use strict';
+require('./helpers/seal-home'); // sealed temp home (never the owner's real files)
 // A text that sends the reader to a settings page names one that exists ("Settings › Account", "Settings → Commands"
 // and "Settings → Models & Providers" did not).
 const test = require('node:test');

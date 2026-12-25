@@ -1,4 +1,5 @@
 'use strict';
+require('./helpers/seal-home'); // sealed temp home (never the owner's real files)
 // A shortcut that is shown is the one that works: the chord the user set in Settings › Shortcuts, not the default.
 const test = require('node:test');
 const assert = require('node:assert/strict');
