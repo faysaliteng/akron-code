@@ -1088,16 +1088,35 @@ func (s *Screen) frame(r D) D {
 type veilState struct {
 	starts []string
 	kinds  map[uint32]string // a child of the root -> the program's name when it stays hidden
+	again  map[uint32]*recheck
 	boxes  map[uint32]Rect
 	trail  []trace
 	places []Rect
 	names  []string
 }
 
+// recheck: "nobody's" is not believed at first sight. A window can be there before its program has said whose it is, and a frame before the window that it holds.
+type recheck struct {
+	since, due int64
+	n          int
+}
+
+var recheckAt = []int64{100, 300, 800, 2500} // ms after it was first seen; whoever is still unknown then is asked every second
+
+// next says when to ask once more; false: enough.
+func (r *recheck) next(t int64, known bool) bool {
+	if r.n++; r.n <= len(recheckAt) {
+		r.due = max(t+50, r.since+recheckAt[r.n-1])
+		return true
+	}
+	r.due = t + 1000
+	return !known
+}
+
 var veil = &veilState{}
 
 func (v *veilState) begin(r D) {
-	*v = veilState{kinds: map[uint32]string{}, boxes: map[uint32]Rect{}}
+	*v = veilState{kinds: map[uint32]string{}, again: map[uint32]*recheck{}, boxes: map[uint32]Rect{}}
 	for _, o := range list(r["hide"]) {
 		if s, _ := o.(string); s != "" {
 			v.starts = append(v.starts, strings.ToLower(s))
@@ -1117,7 +1136,7 @@ func belongs(file string, starts []string) bool {
 	return false
 }
 
-func (v *veilState) kindOf(s *Screen, fresh []uint32) {
+func (v *veilState) kindOf(s *Screen, t int64, fresh []uint32, free map[uint32]bool) {
 	pids := s.pidsOf(fresh)
 	for i, id := range fresh {
 		pid := pids[i]
@@ -1128,13 +1147,17 @@ func (v *veilState) kindOf(s *Screen, fresh []uint32) {
 			}
 		}
 		file := procOf(w.Pid).file
+		empty := false
 		if kids := s.clientIn(id); kids != 0 { // a frame of the window manager: what counts is the window in it
 			if d := s.describe([]uint32{kids}); len(d) == 1 {
 				w = d[0]
 				file = procOf(w.Pid).file
 			}
-		} else if d := s.describe([]uint32{id}); len(d) == 1 {
-			w = d[0]
+		} else {
+			if d := s.describe([]uint32{id}); len(d) == 1 {
+				w = d[0]
+			}
+			empty = !free[id] && s.x.Prop(id, "WM_STATE").format == 0 // a frame without its window, or a window that nobody manages yet
 		}
 		name := ""
 		if belongs(file, v.starts) || belongs(strings.ToLower(w.Class), v.starts) || belongs(strings.ToLower(w.Instance), v.starts) {
@@ -1143,31 +1166,58 @@ func (v *veilState) kindOf(s *Screen, fresh []uint32) {
 			}
 		}
 		if len(v.kinds) > 4000 {
-			v.kinds = map[uint32]string{}
+			v.kinds, v.again = map[uint32]string{}, map[uint32]*recheck{}
 		}
 		v.kinds[id] = name
+		a := v.again[id]
+		if a == nil {
+			a = &recheck{since: t}
+			v.again[id] = a
+		}
+		if name != "" || !a.next(t, !empty && (file != "" || w.Class != "")) {
+			delete(v.again, id)
+		}
 	}
 }
 
-// clientIn finds the window that a frame of the window manager holds.
+// clientIn finds the window that a frame of the window manager holds. A frame can be made of many small windows (Openbox: more than twenty), so a whole level is asked at once.
 func (s *Screen) clientIn(id uint32) uint32 {
-	todo := []uint32{id}
-	for k := 0; k < 24 && len(todo) > 0; k++ {
-		w := todo[0]
-		todo = todo[1:]
-		if s.x.Prop(w, "WM_STATE").format != 0 {
-			if w == id {
-				return 0
+	x := s.x
+	if x.Prop(id, "WM_STATE").format != 0 {
+		return 0
+	}
+	level := []uint32{id}
+	for deep := 0; deep < 3 && len(level) > 0; deep++ {
+		var trees []chan xReply
+		for _, w := range level {
+			trees = append(trees, x.Ask(rq(15, 0).u32(w)))
+		}
+		x.Flush()
+		var next []uint32
+		for _, ch := range trees {
+			r := <-ch
+			if r.err != nil {
+				continue
 			}
-			return w
+			for i := 0; i < int(le.Uint16(r.b[16:])) && len(next) < 400; i++ {
+				next = append(next, le.Uint32(r.b[32+i*4:]))
+			}
 		}
-		b, err := s.x.Call(rq(15, 0).u32(w))
-		if err != nil {
-			continue
+		var asks []chan xReply
+		for _, w := range next {
+			asks = append(asks, x.AskProp(w, "WM_STATE", 4))
 		}
-		for i := 0; i < int(le.Uint16(b[16:])) && i < 12; i++ {
-			todo = append(todo, le.Uint32(b[32+i*4:]))
+		x.Flush()
+		var found uint32
+		for i, ch := range asks {
+			if readProp(<-ch).format != 0 && found == 0 {
+				found = next[i]
+			}
 		}
+		if found != 0 {
+			return found
+		}
+		level = next
 	}
 	return 0
 }
@@ -1247,15 +1297,18 @@ func (v *veilState) look(s *Screen, t int64, all []Pane) {
 		return
 	}
 	var fresh []uint32
+	free := map[uint32]bool{} // menus and the like, which no window manager puts into a frame
 	for _, p := range all {
 		if p.Seen && !p.Hollow {
-			if _, ok := v.kinds[p.ID]; !ok {
+			_, ok := v.kinds[p.ID]
+			if a := v.again[p.ID]; !ok || a != nil && t >= a.due {
 				fresh = append(fresh, p.ID)
+				free[p.ID] = p.Override
 			}
 		}
 	}
 	if len(fresh) > 0 {
-		v.kindOf(s, fresh)
+		v.kindOf(s, t, fresh, free)
 	}
 	var found []Rect
 	var said []string

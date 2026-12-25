@@ -40,16 +40,18 @@ const ATSPI_ROLES = {
 function winRole(r) { if (!r) return 'AXGroup'; if (/^AX/.test(r)) return r; return WIN_ROLES[r] || 'AXGroup'; }
 function atspiRole(r) { if (!r) return 'AXGroup'; if (/^AX/.test(r)) return r; return ATSPI_ROLES[String(r).toLowerCase()] || 'AXGroup'; }
 
+/** GTK and Qt call a field for one line and one for many both "text", and every list that opens a "combo box", also one that can be written into, as the address field of Firefox. */
+const nearer = (role, n) => (n.multi && role === 'AXTextField' ? 'AXTextArea' : n.edit && role === 'AXPopUpButton' ? 'AXComboBox' : role);
 /** A helper's tree with its roles rewritten to AX names (the node objects are kept, so ids stay stable). */
 function normalizeTree(res, mapRole) {
   if (!res || !Array.isArray(res.nodes)) return res;
   for (const n of res.nodes) {
     const was = n.role;
-    n.role = mapRole(was); if (n.multi && n.role === 'AXTextField') n.role = 'AXTextArea'; // GTK and Qt call both "text"
+    n.role = nearer(mapRole(was), n);
     if (n.subrole === 'AXSecureTextField') n.role = 'AXSecureTextField';
     if (was && n.role !== was && !n.nativeRole) n.nativeRole = was;
   }
-  if (res.focus && res.focus.role) { const was = res.focus.role; res.focus.role = res.focus.secure ? 'AXSecureTextField' : res.focus.multi && mapRole(was) === 'AXTextField' ? 'AXTextArea' : mapRole(was); }
+  if (res.focus && res.focus.role) { const was = res.focus.role; res.focus.role = res.focus.secure ? 'AXSecureTextField' : nearer(mapRole(was), res.focus); }
   return res;
 }
 

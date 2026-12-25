@@ -164,6 +164,8 @@ func (s *Screen) describe(ids []uint32) []Win {
 		}
 		if c := strings.Split(strings.ToValidUTF8(string(v[2].b), ""), "\x00"); len(c) >= 2 {
 			w.Instance, w.Class = c[0], c[1]
+		} else {
+			w.Instance = c[0]
 		}
 		if a := v[3].one(); a != 0 {
 			w.Kind = strings.ToLower(strings.TrimPrefix(x.AtomName(a), "_NET_WM_WINDOW_TYPE_"))
@@ -362,13 +364,14 @@ func procOf(pid int) proc {
 	if st, err := os.Stat(dir); err == nil {
 		key += "/" + strconv.FormatInt(st.ModTime().UnixNano(), 36)
 	}
+	exe, _ := os.Readlink(dir + "/exe")
+	key += exe // a start script becomes the program it starts, with the same number
 	procLock.Lock()
 	p, ok := procs[key]
 	procLock.Unlock()
 	if ok {
 		return p
 	}
-	exe, _ := os.Readlink(dir + "/exe")
 	exe = strings.TrimSuffix(exe, " (deleted)")
 	file := strings.ToLower(filepath.Base(exe))
 	cmd, _ := os.ReadFile(dir + "/cmdline")
@@ -395,6 +398,9 @@ func procOf(pid int) proc {
 		}
 	}
 	p = proc{file: file, name: file}
+	if file == "" { // nobody said anything: that is not kept
+		return p
+	}
 	procLock.Lock()
 	if len(procs) > 400 {
 		procs = map[string]proc{}

@@ -88,6 +88,26 @@ test('lines: on a page where only something moves the answer counts: at once whe
   assert.strictEqual(await run('click Next', { calm: false }), 4, 'another page each time: three times anew, as before');
 });
 
+test('lines: a line that comes packed in the marks of a function call is carried out like any other, once, and nobody is told that it was none', async () => {
+  const D = '｜｜DSML｜｜'; const packed = (s) => `\n\n\n<${D} calls>\n<${D} invoke name="run">\n<${D} parameter name="code" string="true">${s}</${D} parameter>\n</${D} invoke>\n</${D} calls>\n`;
+  const x = made([packed('fill Name = Kim\nclick Next'), 'click Book\ndone Booked | It is booked.'], ['Started. Picture 1, 8×5 pixels.', VIEW, OVER]); const r = await x.run('book it'); assert.deepStrictEqual([r.status, r.message, r.actions], ['done', 'It is booked.', 5]); assert.strictEqual(x.asked.length, 2); assert.doesNotMatch(JSON.stringify(x.asked[1].messages.slice(-1)), /no action line|did not work/);
+  const y = made(['type a <b> | c\n', 'done Booked | It is booked.'], ['Started. Picture 1, 8×5 pixels.', VIEW, OVER]); await y.run('type it'); assert.match(JSON.stringify(y.calls || y.steps || y), /a <b> \| c/, 'what only looks like marks stays');
+});
+
+test('lines: two steps in one line behind a place are two steps; a name with "then" in it stays a name', () => {
+  assert.deepStrictEqual(readLine('click 600 320 then press Down').steps.map((s) => [s.action, s.x, s.combo]), [['click', 600, undefined], ['key', undefined, 'Down']]);
+  assert.deepStrictEqual(readLine('click 546, 237, and then type hello').steps.map((s) => s.action), ['click', 'type']);
+  assert.strictEqual(readLine('click Save then close').steps.length, 1); assert.strictEqual(readLine('click "Save then press on"').steps.length, 1);
+});
+
+test('lines: a list that is at its end is said to be at its end, and only when it moved before the same way; where nothing moves at all, the place is asked for', async () => {
+  const run = async (lines, moves) => { let n = 0; const asked = []; const tools = { news: () => ({ done: Promise.resolve(null), quiet: async () => null }), call: async (name) => ({ content: [{ type: 'text', text: name === 'swoopdive_finish' ? 'Job ended (done): ok [1 actions, 1.0 s]' : 'Done.' }], screen: `Screen ${++n}, all of it:\n"1" cell 5,5`, whole: true, rich: true }), begin: () => ({ push() {}, end: async () => { const k = asked.length - 1; return { content: [{ type: 'text', text: 'Done.' }], screen: moves[k] ? `Screen ${++n}, only what is different from screen ${n - 1}:\n+ "${n}" cell 5,5` : `Screen ${++n}: nothing is different from screen ${n - 1}.`, whole: false, rich: true, brings: moves[k] }; }, drop: async () => ({ content: [] }) }) };
+    const d = createChatDriver({ baseUrl: 'https://ai.example.org/v1', apiKey: 'svc_0123456789', model: 'm', tools: () => tools, hands: 'lines', retryMs: 1, fetchFn: async (u, q) => { asked.push(JSON.stringify(JSON.parse(q.body).messages.slice(-1))); return told(`${lines[asked.length - 1] || 'stop x'}\n`); } }); await d.run({ task: 'go' }); return asked.slice(1); };
+  let q = await run(['scroll 20', 'scroll 20', 'scroll -20', 'scroll -20'], [true, false, true, false]); assert.doesNotMatch(q[0], /Nothing moved/); assert.match(q[1], /Nothing moved any more: this is its end, nothing comes after/); assert.doesNotMatch(q[2], /Nothing moved/); assert.match(q[3], /this is its beginning, nothing comes before/);
+  q = await run(['scroll 20', 'scroll 20 at 300 200', 'click A'], [false, false, true]); assert.match(q[0], /does not go further down\. If another list or text is to move, say its place: scroll 20 at X Y/); assert.match(q[1], /does not go further down/); assert.doesNotMatch(q[2], /Nothing moved/);
+  q = await run(['scroll 20 at 100 100', 'scroll 20 at 700 600', 'scroll 20 at 110 120'], [true, false, false]); assert.match(q[1], /does not go further down/, 'another list is another list'); assert.match(q[2], /this is its end/);
+});
+
 test('lines: when nothing changes, the computer waits by itself first, then the whole screen is told again, and in the end the job stops', async () => {
   let n = 0; let anew = 0; const asked = []; const nothing = () => ({ content: [{ type: 'text', text: 'Done.' }], screen: `Screen ${++n}: nothing is different from screen ${n - 1}.`, whole: false, rich: true });
   const tools = { news: () => ({ done: Promise.resolve(null), quiet: async () => null }), anew: () => { anew++; }, call: async (name) => ({ content: [{ type: 'text', text: 'Done.' }], screen: `Screen ${++n}, all of it:\n"Box" button 5,5`, whole: true, rich: true }), begin: () => ({ push() {}, end: async () => nothing(), drop: async () => ({ content: [] }) }) };

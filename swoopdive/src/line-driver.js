@@ -7,7 +7,7 @@
 const { ours, withGuides } = require('./guides'); const { returns, createPlaces } = require('./habits'); const { strange } = require('./addresses');
 const { RULES, lastWord, describe, outcome } = require('./claude-driver'); const { checksFor } = require('./human-check');
 const { HANDS, createLineReader } = require('./hand-lines'); const { HOW } = require('./screen-stream'); const { meant, stepsFor } = require('./simple');
-const { createListening, speaksOfSound, TURNED, HOW_HEARS } = require('./listening'); const { wanted } = require('./marks'); const { KEEPS } = require('./memory');
+const { createListening, namesIn, speaksOfSound, TURNED, HOW_HEARS } = require('./listening'); const { wanted } = require('./marks'); const { KEEPS } = require('./memory');
 
 /** What the owner's rules say about passwords, codes and checks holds in this language word for word. */
 const OWN = RULES.split('\n').filter((l) => /^- (?:Work the way a person does|A password field is yours|See it through|A job over many things|What goes out to other people|When the user only tells you|A call or a video call|Buying:|A game is played|Do only what the job says|About a real person|When the user asks what is on the screen)/.test(l)).map((l) => l.replace(/call swoopdive_mark with it/g, 'write its mark line').replace(/call swoopdive_step with action mail/g, 'write a step with action mail')).join('\n');
@@ -53,7 +53,9 @@ const SHOWS = (() => {
 })();
 
 /** Thoughts that a model writes into its answer are no lines; as long as one is open, nothing counts. */
-const spoken = (t) => { const s = String(t || ''); const h = s.trimStart().toLowerCase(); if (!/^<think(?:ing)?>/.test(h)) return h && ('<think>'.startsWith(h) || '<thinking>'.startsWith(h)) ? '' : s; const e = /<\/think(?:ing)?>/i.exec(s); return e ? s.slice(e.index + e[0].length) : ''; };
+/** DeepSeek's models now and then pack a line into the marks of a function call, though nobody offered one. The line in it counts, the marks do not. They go line by line, so what was read already stays where it was. */
+const MARKS = /<\/?[｜|]{1,2}DSML[｜|]{1,2}[^>\n]*>/g;
+const spoken = (t) => { const s = String(t || '').replace(MARKS, ''); const h = s.trimStart().toLowerCase(); if (!/^<think(?:ing)?>/.test(h)) return h && ('<think>'.startsWith(h) || '<thinking>'.startsWith(h)) ? '' : s; const e = /<\/think(?:ing)?>/i.exec(s); return e ? s.slice(e.index + e[0].length) : ''; };
 /** An answer that ended because there was no more room for it, or because the line was closed: its last line may be half a line. */
 const TORN = /^(?:length|max_tokens|model_context_window_exceeded|cut)$/;
 const NO_PROOF = /is not on the screen, so the job is still open/;
@@ -93,7 +95,7 @@ async function theJob({ ask, f, t, text, context = '', memory = null, skills = n
   // made ready for these words is done without asking. `due`: what was made ready and takes more than one click or key; it is done as lines.
   let round1 = null; const due = []; let anew1 = 0; let heardAny = false; let hold = null; let toldHow = false; let deafTold = false;
   const callOff = () => { const x = round1; if (!x || x.off) return; if (!x.sent()) { x.off = true; x.cut.abort(); return; } x.off = true; if (t.cut) t.cut(); x.cut.abort(); const run = live || cut1; if (run) run.drop(); };
-  const along = own0.along = createListening({ ear: ears, now, onEvent, moment: async (since) => { const [text, pic] = await Promise.all([t.moment ? t.moment() : '', sees && t.pictureOf ? t.pictureOf(since) : null]); return { text, pic }; },
+  const along = own0.along = createListening({ ear: ears, now, onEvent, names: namesIn(text), around: (since) => (sees && t.pictureOf ? t.pictureOf(since, 3, 3) : null), moment: async (since) => { const [text, pic] = await Promise.all([t.moment ? t.moment() : '', sees && t.pictureOf ? t.pictureOf(since) : null]); return { text, pic }; },
     act: async (rule) => {
       if (rule.quick && t.fire) { const x = round1; if (t.cut && x && x.sent() && live && live.begun() >= x.sent()) t.cut(); const r = await t.fire(rule.id); if (r) { acted++; onEvent({ kind: 'action', command: describe(rule.steps[0]), ms: r.ms, ok: true, heard: true }); return r; } }
       return new Promise((done) => { due.push({ rule, done }); callOff(); along.wake(); });
@@ -122,7 +124,7 @@ async function theJob({ ask, f, t, text, context = '', memory = null, skills = n
   // What came up while an answer was on its way that still holds is told together with what came of that answer.
   let late = null; const tell = (o, pic, words) => { foreign.shown(o.screen, o.said); places.told(o.screen, o.whole); foreign.said(words); uttered.push(...(words || [])); const w1 = skills && words && words.length ? skills.hears(words.join('\n')) : ''; if (w1) o = { ...o, said: [o.said, `(${w1})`].filter(Boolean).join('\n') }; const g1 = taught2(o.screen); if (g1) o = { ...o, said: [o.said, `(${g1})`].filter(Boolean).join('\n') }; if (late && !o.whole) o = { ...o, screen: [late.screen, o.screen].filter(Boolean).join('\n\n') }; late = null; if (o.whole) talk.hard = false; talk.told(o, pic, words); };
   let slowest = 700; // how long this place takes until something new is there after the last line; learned on the way
-  const walked = []; let hinted = false; let noted = 0; let idle = 0; let mute = 0; let waited = 0; let same = 0; let before = ''; let turned = 0; let offered = false; let stops = 0; let claimed = ''; let unmet = null; let left = false; let doubts = 0; let repeated = false; let pressed = ''; let echo = 0; let marked = 0; let taught = false; let written = false; let keepsakes = 0; let unkept = ''; let promised = false; let crafted = 0; let swore = false; const uttered = [text]; const many = wanted(text); let urged = -1; // how many things of a job over many are done, how many were asked for
+  const walked = []; let hinted = false; let noted = 0; let idle = 0; let mute = 0; let waited = 0; let same = 0; let before = ''; let turned = 0; let offered = false; let stops = 0; let claimed = ''; let unmet = null; let left = false; let doubts = 0; let repeated = false; let pressed = ''; let echo = 0; let marked = 0; let taught = false; let rolled = null; let written = false; let keepsakes = 0; let unkept = ''; let promised = false; let crafted = 0; let swore = false; const uttered = [text]; const many = wanted(text); let urged = -1; // how many things of a job over many are done, how many were asked for
   // Plans for later: the program works out the time, looks whether anything is missing, and says itself what was planned. What it says stands above the AI's own sentence, so that no date is ever the AI's.
   const made = new Map(); let asksYes = false; let askedYes = false; let later = false; let turnedDown = 0;
   const plan = (list) => { const no = []; for (const p of list) { const got = plans ? plans.take(p, uttered) : { ok: false, why: 'nothing can be planned in this job' }; if (got.ok) { made.delete(got.key); made.set(got.key, got); asksYes = [...made.values()].some((x) => x.waits); onEvent({ kind: 'action', command: `plan ${p.op}${got.n ? ` ${got.n}` : ''}`, ms: null, ok: true }); } else no.push(got); }
@@ -143,10 +145,11 @@ async function theJob({ ask, f, t, text, context = '', memory = null, skills = n
   const broken = async (run, reader, sent, t1, why) => {
     const r = await run.drop(); live = null; const ran = await doneOf(run, reader, t1); did(reader.steps.slice(0, sent), true); return { r, ran, said: `(${why} You had written:\n${[...reader.notes.map((x) => `note ${x}`), ...new Set(reader.from)].join('\n')}\n${plain(split(r).said)})` };
   };
-  /** Nothing to do until somebody speaks, or something new comes up. */
-  const quietly = async () => {
-    const t0 = now(); if (mine.words.length || mine.stopped || due.length) return; const w = t.news ? t.news({ ms: 60000 }) : null; await Promise.race([along.next(60000), ...(w ? [w.done.then((x) => x || new Promise(() => {}))] : [])]); const x = w ? await w.quiet() : null; if (mine.stopped) return; if (x) { const o = outcome(split(x).said); if (o && o.over) return end(o.over === 'stopped' ? 'stopped' : 'failed', o.over === 'stopped' ? 'You stopped it.' : o.message); show(x, '', mine.words.splice(0)); return; }
-    if (!along.pending() && !due.length && !mine.words.length) tell({ said: `(${Math.round((now() - t0) / 1000)} s: ${along.on() ? 'nobody said anything, and nothing new came up' : `it cannot be heard any more: ${along.fault()}`}.)` }, null, []);
+  const recall = (o) => tell({ said: o.said }, o.pic ? { type: 'image', data: o.pic.data, mimeType: 'image/jpeg' } : null, []);
+  /** Nothing to do until somebody speaks, or something new comes up. `unread`: the lines before led to something that the AI has not seen yet; when nobody speaks, it is asked about that soon. */
+  const quietly = async (unread) => {
+    const t0 = now(); const most = unread ? 3000 : 60000; if (mine.words.length || mine.stopped || due.length) return; const w = t.news ? t.news({ ms: most }) : null; await Promise.race([along.next(most), ...(w ? [w.done.then((x) => x || new Promise(() => {}))] : [])]); const x = w ? await w.quiet() : null; if (mine.stopped) return; if (x) { const o = outcome(split(x).said); if (o && o.over) return end(o.over === 'stopped' ? 'stopped' : 'failed', o.over === 'stopped' ? 'You stopped it.' : o.message); const open1 = x.brings !== false && !along.pending() ? await along.owed() : null; if (open1) recall(open1); show(x, '', mine.words.splice(0), !!open1); return; }
+    if (!along.pending() && !due.length && !mine.words.length) tell({ said: `(${Math.round((now() - t0) / 1000)} s: ${along.on() ? (unread ? 'nobody has said anything yet, and this is what your lines led to. When it is as it should be, the only line is: listen' : 'nobody said anything, and nothing new came up') : `it cannot be heard any more: ${along.fault()}`}.)` }, null, []);
   };
   for (let round = 0; round < maxRounds; round++) {
     round1 = null;
@@ -285,6 +288,11 @@ async function theJob({ ask, f, t, text, context = '', memory = null, skills = n
     const ended = (x) => { const e = outcome(split(x).said); return e && e.over ? end(e.over === 'stopped' ? 'stopped' : 'failed', e.over === 'stopped' ? 'You stopped it.' : e.message) : null; }; // the user, or the time, has ended the job meanwhile
     const ends = reader.steps[reader.steps.length - 1]; const bare = !ends || ends.action === 'scroll' || reader.steps.every((s) => s.action === 'look'); // a list that is at its end, only a look at what is there: nothing is on its way
     // After a stroke, a look that was asked for, or where the words tell little, no words are on their way: only a moment for what is still being painted.
+    // A list that has come to its end looks like a wheel that does not work. The computer knows the difference: the same way it moved before, and now it does not.
+    if (ends && ends.action === 'scroll' && Number(ends.dy) && !r.isError) {
+      const way = Number(ends.dy) < 0 ? 'up' : 'down'; const near = rolled && rolled.way === way && (rolled.x == null || ends.x == null || Math.hypot(rolled.x - ends.x, rolled.y - ends.y) < 250);
+      if (!still) rolled = { way, x: ends.x, y: ends.y }; else if (!drawn) told.push(near ? `(Nothing moved any more: this is its ${way === 'up' ? 'beginning, nothing comes before' : 'end, nothing comes after'} what you see now. You have seen the rest on the way: go on with that.)` : `(Nothing moved: what lies there does not go further ${way}. If another list or text is to move, say its place: scroll ${way === 'up' ? -20 : 20} at X Y.)`);
+    } else if (ends && !['look', 'wait'].includes(ends.action) && !still) rolled = null;
     const paints = drawn && (!r.rich || !ends || ends.action === 'drag' || ends.action === 'look' || /Under the point: image\b/.test(split(r).said));
     if (still && open && !r.isError && t.news && !waits && !bare) { const x = await t.news({ ms: paints ? 300 : idle ? 1200 : 2500 }).done; if (mine.stopped) return end('stopped', 'You stopped it.'); if (x) { const over1 = ended(x); if (over1) return over1; idle = 0; show(x, told.join('\n'), words, looks); continue; } }
     // What the last line did is to be seen, but there is nothing to go on with yet: the next page is on its way. One question at the right moment instead of two.
@@ -297,8 +305,8 @@ async function theJob({ ask, f, t, text, context = '', memory = null, skills = n
     if (idle >= 9) return end('failed', 'Nothing on the screen changed any more, whatever was tried.');
     if ((idle && idle % 3 === 0) || same >= 3) { told.push('(What you try changes nothing. Read the whole screen again and go another way: another thing, a drag from the thing itself, a key.)'); if (t.anew) t.anew(); const w = await t.call('swoopdive_step', { action: 'wait', ms: 50 }); const over1 = w && ended(w); if (over1) return over1; if (w && w.screen) r = w; same = 0; }
     if (r.again && !offered) { offered = true; told.push(`(${r.again.line} came up again and again, always at another place. If it goes on like that, do the rest in one line: react ${r.again.x != null ? `${r.again.x} ${r.again.y}` : r.again.color} xN, with N = how often it is still to come. The hands then act by themselves, much faster than you can be asked.)`); } else if (!r.again) offered = false;
-    const look = looks; tell({ said: told.join('\n'), screen: r.screen || '', whole: r.whole }, sees && pic && (poor(r) || look || drawn) ? pic : null, words);
-    if (reader.listens && along.on() && !last && !half && !reader.held && !r.isError && !r.waiting && !words.length) { const x = await quietly(); if (x) return x; if (mine.stopped) return end('stopped', 'You stopped it.'); }
+    const open2 = along.on() ? (reader.steps.slice(0, Math.min(n, bad)).some((s) => !['look', 'wait'].includes(s.action)) ? along.settle() : r.brings && n ? await along.owed() : null) : null; if (open2) recall(open2); const look = looks || !!open2; tell({ said: told.join('\n'), screen: r.screen || '', whole: r.whole }, sees && pic && (poor(r) || look || drawn) ? pic : null, words);
+    if (reader.listens && along.on() && !last && !half && !reader.held && !r.isError && !r.waiting && !words.length) { const x = await quietly(!!r.brings && n > 0); if (x) return x; if (mine.stopped) return end('stopped', 'You stopped it.'); }
   }
   return end('failed', 'The job took too many steps.');
 }

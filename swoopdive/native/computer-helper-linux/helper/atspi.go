@@ -64,13 +64,14 @@ type a11yState struct {
 	bus     *Bus
 	pids    map[string]int
 	kits    map[string]string
+	mute    map[string]int64 // who did not say what it is made with, and when
 	focus   Ref
 	focusAt int64
 	tried   int64
 	err     error
 }
 
-var a11y = &a11yState{pids: map[string]int{}, kits: map[string]string{}}
+var a11y = &a11yState{pids: map[string]int{}, kits: map[string]string{}, mute: map[string]int64{}}
 
 // a11yBus is the bus on which programs describe their controls. It is a bus of its own, and most programs join it only when somebody has said that it is wanted.
 func a11yBus() (*Bus, error) {
@@ -97,10 +98,9 @@ func a11yBus() (*Bus, error) {
 			}
 			addr, _ = r[0].(string)
 		}
-		if v, err := s.Get(2*time.Second, "org.a11y.Bus", "/org/a11y/bus", "org.a11y.Status", "IsEnabled"); err == nil {
-			if on, _ := v.(bool); !on {
-				s.Call(2*time.Second, "org.a11y.Bus", "/org/a11y/bus", aProps, "Set", "ssv", "org.a11y.Status", "IsEnabled", Variant{"b", true})
-			}
+		v, _ := s.Get(2*time.Second, "org.a11y.Bus", "/org/a11y/bus", "org.a11y.Status", "IsEnabled")
+		if on, _ := v.(bool); !on { // it is off, or did not say
+			s.Call(2*time.Second, "org.a11y.Bus", "/org/a11y/bus", aProps, "Set", "ssv", "org.a11y.Status", "IsEnabled", Variant{"b", true})
 		}
 		return dialBus(addr, true)
 	}()
@@ -108,7 +108,7 @@ func a11yBus() (*Bus, error) {
 	if err != nil {
 		return nil, err
 	}
-	a.bus, a.pids, a.kits = b, map[string]int{}, map[string]string{}
+	a.bus, a.pids, a.kits, a.mute = b, map[string]int{}, map[string]string{}, map[string]int64{}
 	b.OnSignal = func(m *Msg) {
 		if m.Member == "StateChanged" {
 			if v := m.Args(); len(v) > 1 && v[0] == "focused" && asInt(v[1]) == 1 {
@@ -124,21 +124,33 @@ func a11yBus() (*Bus, error) {
 	return b, nil
 }
 
-// kitOf is the toolkit a program is made with: "gtk 4.14.5", "gecko 162.0".
-func kitOf(b *Bus, bus string) string {
+// kitOf is the toolkit a program is made with: "gtk 4.14.5", "gecko 162.0"; false when it did not say. A program that is just starting can be silent for longer than
+// anybody waits. That is no answer and is not kept as one: how places are asked for hangs on it, and asked wrongly, every control of a GTK 4 program lies in the same corner.
+func kitOf(b *Bus, bus string) (string, bool) {
 	a11y.Lock()
 	k, ok := a11y.kits[bus]
+	quiet := a11y.mute[bus]
 	a11y.Unlock()
 	if ok {
-		return k
+		return k, true
+	}
+	if quiet > 0 && ms()-quiet < 250 {
+		return "", false
 	}
 	n, v := b.Go(bus, aRoot, aProps, "Get", "ss", aApp, "ToolkitName"), b.Go(bus, aRoot, aProps, "Get", "ss", aApp, "Version")
 	b.Flush()
-	k = strings.ToLower(textOf(within(n, 400)) + " " + textOf(within(v, 400)))
+	name := within(n, 1000)
+	k = textOf(name)
 	a11y.Lock()
+	defer a11y.Unlock()
+	if k == "" { // an error or an empty name: this one does not tell, or not yet
+		a11y.mute[bus] = ms()
+		return "", name != nil
+	}
+	delete(a11y.mute, bus)
+	k = strings.ToLower(k + " " + textOf(within(v, 400)))
 	a11y.kits[bus] = k
-	a11y.Unlock()
-	return k
+	return k, true
 }
 func within(ch chan *Msg, limit int) *Msg {
 	select {
@@ -338,7 +350,7 @@ func (q *reading) read(n *Node) {
 	pr, ex, ch := b.Go(bus, p, aProps, "GetAll", "s", aAcc), b.Go(bus, p, aComp, "GetExtents", "u", q.coord), b.Go(bus, p, aAcc, "GetChildren", "")
 	var tx, cc, do, at, sel, in chan *Msg
 	upTo := func(k int) int { // Firefox answers a range that goes past the end with nothing at all
-		if strings.HasPrefix(kitOf(b, bus), "gecko") {
+		if kit, _ := kitOf(b, bus); strings.HasPrefix(kit, "gecko") {
 			return -1
 		}
 		return k
@@ -559,13 +571,17 @@ func framesOf(b *Bus, w Win) []frameOf {
 	sort.Strings(mine)
 	var res []frameOf
 	for _, n := range mine {
-		coord := uint32(0)
-		if k := kitOf(b, n); strings.HasPrefix(k, "gtk 4") {
-			coord = 1 // it does not know where its window is; its places are counted from the window's corner
-		}
 		r, err := b.Call(1500*time.Millisecond, n, aRoot, aAcc, "GetChildren", "")
 		if err != nil || len(r) == 0 {
 			continue
+		}
+		k, said := kitOf(b, n)
+		if !said { // better no controls yet than controls at the wrong place
+			continue
+		}
+		coord := uint32(0)
+		if strings.HasPrefix(k, "gtk 4") {
+			coord = 1 // it does not know where its window is; its places are counted from the window's corner
 		}
 		l, _ := r[0].([]any)
 		type ask struct{ n, r, s, e chan *Msg }
@@ -899,6 +915,9 @@ func (n *Node) d2() D {
 	if has(n.state, sMulti) && n.role != "password text" {
 		d["multi"] = true // a place for many lines
 	}
+	if n.role == "combo box" && has(n.state, sEditable) {
+		d["edit"] = true // a list that can be written into, such as the address field of Firefox
+	}
 	if n.has {
 		d["x"], d["y"], d["w"], d["h"] = n.box.X, n.box.Y, n.box.W, n.box.H
 	}
@@ -973,8 +992,12 @@ func (s *Screen) one(h *held, f Ref) (*Node, bool) {
 		return nil, false
 	}
 	n := &Node{ref: f}
+	kit, said := kitOf(b, f.bus)
+	if !said {
+		return nil, false
+	}
 	coord := uint32(0)
-	if strings.HasPrefix(kitOf(b, f.bus), "gtk 4") {
+	if strings.HasPrefix(kit, "gtk 4") {
 		coord = 1
 	}
 	q := &reading{b: b, deadline: time.Now().Add(700 * time.Millisecond), limit: 0, room: make(chan bool, 4), coord: coord}
@@ -1360,7 +1383,11 @@ func (s *Screen) caretNow() D {
 	off := int32(asInt(v))
 	coord := uint32(0)
 	var sh [2]int
-	if strings.HasPrefix(kitOf(b, f.bus), "gtk 4") {
+	kit, said := kitOf(b, f.bus)
+	if !said {
+		return D{"ok": true}
+	}
+	if strings.HasPrefix(kit, "gtk 4") {
 		coord, sh = 1, [2]int{w.Box.X, w.Box.Y}
 	}
 	for _, k := range []int32{off, off - 1} { // after the last letter there is none to measure: the one before it, and its right edge

@@ -6,6 +6,37 @@ const assert = require('node:assert');
 const { computer, button } = require('./helpers/computer');
 const patched = (diff) => ({ native: { patch: async () => ({ ok: true, known: true, diff }) } });
 
+test('a browser that is still fetching a page: only the circle in its tab turns, and the wait goes on; with nothing turning it ends soon', async () => {
+  const web = { name: 'Safari', bundleId: 'com.apple.Safari', pid: 7 }; const page = { kind: 'web area', label: 'Sign in here', x: 400, y: 300, w: 800, h: 400, windowIndex: 1 };
+  const go = async ({ front = web, turns = true, focus = null }) => { let n = 0; const pc = computer({ front, focus, controls: [page, button('Go on', 100, 200)], onSleep: (c, t) => { if (t > 7000 && c.controls.length === 2) { c.controls.push(button('Signed in as Kim', 100, 260)); c.frame++; c.still = 0; } } });
+    pc.jpeg = (o) => (o.region ? (pc.strip = o.region, turns && pc.now() < 7000 ? `QUJD${String(++n % 9).repeat(4)}` : 'QUJD') : 'QUJD'); await pc.begin('Sign in'); const t = pc.now(); const r = await pc.do('wait', { text: 'Signed in as Kim', ms: 12000 }); const took = pc.now() - t; await pc.end(); return { r, took, strip: pc.strip }; };
+  let v = await go({}); assert.ok(v.r.ok, v.r.reason); assert.deepEqual(v.strip, { x: 0, y: 0, w: 800, h: 100 }, 'only what is above the page');
+  v = await go({ turns: false }); assert.equal(v.r.ok, false); assert.match(v.r.reason, /nothing has come up for/); assert.ok(v.took < 5000, `${v.took}`);
+  v = await go({ front: { name: 'Notes', bundleId: 'com.apple.Notes', pid: 7 } }); assert.equal(v.r.ok, false, 'no browser, no such circle'); assert.equal(v.strip, undefined);
+  v = await go({ focus: { kind: 'text field', role: 'AXTextField', label: 'Address', frame: { x: 100, y: 20, w: 400, h: 30 } } }); assert.equal(v.r.ok, false, 'the cursor blinks up there: that is no circle');
+});
+
+test('Safari: while its button says that loading can be stopped the wait goes on, in any language; when it changes back nothing has come up', async () => {
+  const web = { name: 'Safari', bundleId: 'com.apple.Safari', pid: 7 }; const page = { kind: 'web area', label: 'Sign in here', x: 400, y: 300, w: 800, h: 400, windowIndex: 1 };
+  for (const name of ['Stop loading this page', 'Laden dieser Seite beenden', 'このページの読み込みを中止します']) {
+    const load = button('Reload', 700, 30); const pc = computer({ front: web, controls: [page, button('Go on', 100, 200), load], onSleep: (c, t) => { load.label = t > 9000 ? 'Reload' : name; } }); await pc.begin('Sign in'); const t = pc.now(); const r = await pc.do('wait', { text: 'Signed in as Kim', ms: 14000 }); const took = pc.now() - t; await pc.end();
+    assert.equal(r.ok, false); assert.match(r.reason, /nothing has come up for/, name); assert.ok(took > 7500 && took < 12500, `${name}: ${took}`);
+  }
+});
+
+test('a browser with two windows: the words that are waited for count in the front one only, a menu that hangs over it included', async () => {
+  const web = { name: 'Safari', bundleId: 'com.apple.Safari', pid: 7 }; const page = { kind: 'web area', label: 'Shop', x: 400, y: 300, w: 800, h: 400, windowIndex: 1 };
+  const go = async (front, n, popup) => { const pc = computer({ front, controls: [page, button('Pay', 100, 200), { kind: 'text', label: '', value: 'Thank you', x: 300, y: 250, windowIndex: n }], deps: {} }); pc.popups = [{ n: 2, frame: { x: 200, y: 200, w: 300, h: 200 }, popup }]; pc.listed = true; await pc.begin('Buy it'); const r = await pc.do('wait', { text: 'Thank you', ms: 3000 }); await pc.end(); return r; };
+  let r = await go(web, 2, false); assert.equal(r.ok, false, 'it stands in the window behind'); r = await go(web, 1, false); assert.ok(r.ok, r.reason); r = await go(web, 2, true); assert.ok(r.ok, r.reason);
+  r = await go({ name: 'Notes', bundleId: 'com.apple.Notes', pid: 7 }, 2, false); assert.ok(r.ok, 'the windows of another program belong together');
+});
+
+test('a wheel without a place turns in the middle of the window in front, not beside a window that stands to one side; a place that was said is kept', async () => {
+  const at = []; const pc = computer({ controls: [button('Send', 60, 60)], native: { move: async (p) => { at.push([p.x, p.y]); return { ok: true }; } } }); pc.window = { x: 0, y: 20, w: 300, h: 400 }; await pc.begin('Read the list'); await pc.do('look');
+  let r = await pc.do('scroll', { x: 400, y: 250, dy: 20, mid: true }); assert.ok(r.ok, r.reason); r = await pc.do('scroll', { x: 410, y: 255, dy: 20 }); assert.ok(r.ok, r.reason); pc.window = { x: 700, y: 400, w: 400, h: 300 }; await pc.do('look'); r = await pc.do('scroll', { x: 400, y: 250, dy: 20, mid: true }); assert.ok(r.ok, r.reason); await pc.end();
+  assert.deepStrictEqual(at.filter((p, i) => i === 0 || String(p) !== String(at[i - 1])), [[150, 220], [410, 255], [750, 450]], 'of a window that goes over the edge the middle of what can be seen');
+});
+
 test('greyed out: a control that is there but cannot be used yet is waited for, and pressed once', async () => {
   const pc = computer({ controls: [button('Book', 100, 100, { enabled: false }), button('Other', 300, 100)], onSleep: (c, t) => { if (t > 2200) c.controls[0].enabled = true; if (t < 2200) c.still = 100; } }); await pc.begin('Book a seat');
   const r = await pc.do('click', { name: 'Book' }); assert.ok(r.ok, r.reason); assert.equal(pc.clicks(), 1); assert.ok(pc.now() >= 2200); await pc.end();

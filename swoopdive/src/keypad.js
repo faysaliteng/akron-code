@@ -35,6 +35,8 @@ function padOf(snapshot, front) {
     const s = signOf(e.label); if (!s) continue; if (pad.has(s)) twice.add(s); else pad.set(s, { x: Math.round(e.center.x), y: Math.round(e.center.y), label: e.label });
   }
   for (const s of twice) pad.delete(s);
+  // Buttons that all lie at one place are not where the system says they are (a window that is only just being built): then the signs are typed.
+  if (new Set([...pad.values()].map((p) => `${p.x},${p.y}`)).size < pad.size) return null;
   return pad.size >= 10 ? pad : null;
 }
 module.exports = { signOf, signsIn, padOf, isCalculator };

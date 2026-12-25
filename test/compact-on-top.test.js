@@ -1,4 +1,5 @@
 'use strict';
+require('./helpers/seal-home'); // sealed temp home (never the owner's real files)
 const test = require('node:test'); const assert = require('node:assert');
 const { register } = require('../electron/window-modes');
 

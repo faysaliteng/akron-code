@@ -247,6 +247,14 @@ test('Windows: an address is not typed blind behind a window that Edge laid over
   assert.deepStrictEqual(m.calls.map((c) => c[1]), ['ctrl+l', 'example.com', 'ctrl+l', 'ctrl+l', 'example.com', 'forwarddelete', 'return'], JSON.stringify([m.calls, m.last()])); assert.strictEqual(m.last().ok, true); await m.end();
 });
 
+// 25 Dec, on Linux: asked for a page in Firefox, which was not open yet, the AI pressed Ctrl+L and wrote the address, twice, into the note in front.
+test('an address meant for the browser is not written into the text of another app', async () => {
+  const note = { name: 'Text Editor', bundleId: 'org.gnome.TextEditor' }; const text = { kind: 'text area', role: 'AXTextArea', label: '' }; const line = { kind: 'field', role: 'AXTextField', label: 'Location' }; const go = async (o, steps) => { const h = windowsLoop(o); await h.begin('open a page in Firefox'); for (const [name, args] of steps) { h.s.call(name, args); await settle(120); } const r = h.last(); await h.end(); return [r, h.calls.filter((c) => c[0] === 'type').map((c) => c[1]).join('')]; };
+  const bar = ['key', { combo: 'ctrl+l' }]; for (const t of ['https://example.com\n', 'www.example.com', 'example.com\n']) { const [r, wrote] = await go({ app: note, focus: () => text }, [bar, ['type', { text: t }]]); assert.strictEqual(r.ok, false); assert.match(r.reason, /^Text Editor is in front and no browser, so the address was not written into it\. Open the browser first/); assert.strictEqual(wrote, ''); }
+  // What belongs there is written: words, a name that only looks like an address, an address without the key for the address field, and one in a field for one line (a folder's place, a browser nobody knows).
+  assert.match((await go({ app: note, focus: () => text }, [bar, ['type', { text: 'Buy bread' }]]))[1], /Buy bread/); assert.match((await go({ app: note, focus: () => text }, [bar, ['type', { text: 'notes.txt' }]]))[1], /notes\.txt/); assert.match((await go({ app: note, focus: () => text }, [['type', { text: 'https://example.com' }]]))[1], /example\.com/); assert.match((await go({ app: { name: 'Odd Browser', bundleId: 'odd' }, focus: () => line }, [bar, ['type', { text: 'https://example.com' }]]))[1], /example\.com/);
+});
+
 // 24 Dec: at its first start Calculator was in front for seconds before it took keys. "open Calculator, wait 2 s, type 12*34, press return" wrote into nothing, and the job was told as done.
 const HOST = { name: 'Counter', bundleId: 'ApplicationFrameHost.exe', pid: 50 }; const INSIDE = { name: 'Counter', bundleId: 'counterapp.exe', pid: 60 };
 /** An app whose frame is in front, and which takes keys `after` ms from now. */

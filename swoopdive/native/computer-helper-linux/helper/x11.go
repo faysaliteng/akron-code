@@ -379,7 +379,11 @@ func (x *X) Ext(name string) extInfo {
 		return e
 	}
 	e := extInfo{}
-	if b, err := x.Call(rq(98, 0).u16(len(name), 0).raw([]byte(name))); err == nil && b[8] == 1 {
+	b, err := x.Call(rq(98, 0).u16(len(name), 0).raw([]byte(name)))
+	if err != nil {
+		return e
+	}
+	if b[8] == 1 {
 		e = extInfo{true, b[9], b[10], b[11]}
 	}
 	x.exts[name] = e

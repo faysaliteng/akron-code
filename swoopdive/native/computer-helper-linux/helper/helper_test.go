@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -134,5 +135,67 @@ func TestDotsInsteadOfLetters(t *testing.T) {
 		if saysPassword.MatchString(w) != want {
 			t.Errorf("%q", w)
 		}
+	}
+}
+
+// 25 Dec: a calculator that started for the first time did not say within 0.4 s what it is made with. The silence was kept as the answer, its places were asked for in the
+// wrong way from then on, and five clicks on five buttons all went to the same corner of its window.
+func TestSilenceIsNoAnswer(t *testing.T) {
+	at := filepath.Join(t.TempDir(), "bus")
+	l, err := net.ListenUnix("unix", &net.UnixAddr{Name: at, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	c, err := net.DialUnix("unix", nil, &net.UnixAddr{Name: at, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	far, err := l.AcceptUnix()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, out := &Bus{c: c, wait: map[uint32]chan *Msg{}}, &Bus{c: far, wait: map[uint32]chan *Msg{}}
+	go b.read()
+	say := func(to uint32, name string) { // the program at the other end answers question number `to`
+		out.send(&Msg{Type: 2, Reply: to}, "v", []any{Variant{"s", name}}, nil)
+	}
+	a11y.Lock()
+	a11y.kits, a11y.mute = map[string]string{}, map[string]int64{}
+	a11y.Unlock()
+	if k, said := kitOf(b, ":1.9"); said || k != "" {
+		t.Errorf("nothing came, and it is %q, %v", k, said)
+	}
+	if t0 := ms(); func() bool { _, said := kitOf(b, ":1.9"); return said }() || ms()-t0 > 100 {
+		t.Error("right afterwards nobody waits for it once more")
+	}
+	nap(260)
+	go func() { nap(30); say(3, "GTK"); say(4, "4.14.5") }()
+	if k, said := kitOf(b, ":1.9"); !said || k != "gtk 4.14.5" {
+		t.Errorf("now it answers, and it is %q, %v", k, said)
+	}
+	if k, said := kitOf(b, ":1.9"); !said || k != "gtk 4.14.5" {
+		t.Errorf("that is kept: %q, %v", k, said)
+	}
+}
+
+// Whose window it is, is asked again before "not a password manager's" is believed.
+func TestNoIsNotBelievedAtFirstSight(t *testing.T) {
+	r := &recheck{since: 1000}
+	var at []int64
+	for now := int64(1000); r.next(now, true); now = r.due {
+		at = append(at, r.due-1000)
+	}
+	if len(at) != 4 || at[0] != 100 || at[3] != 2500 {
+		t.Errorf("a program that is known is asked again after %v ms", at)
+	}
+	r = &recheck{since: 1000}
+	now := int64(1000)
+	for i := 0; i < 20; i++ {
+		if !r.next(now, false) {
+			t.Fatal("one that nobody knows is never settled")
+		}
+		now = r.due
 	}
 }

@@ -763,7 +763,7 @@ function createLiveLoop(deps = {}) {
       if (!engine) return unknown;
       let text = ''; let snap = null;
       try { const v = known || await engine.see({ app: r.app || undefined }); if (!known) r.lastView = { v, at: now(), actions: r.actions }; text = String(v.text || ''); snap = v.snapshot; } catch (_) { return unknown; }
-      if (expected && snap && gate.isBrowser(snap.app)) text = withoutKeyButton(text, snap);
+      if (expected && snap && gate.isBrowser(snap.app)) text = withoutKeyButton(inFront(text, snap), snap);
       const plain = (x) => String(x).replace(/[\s.,'\u2019\u00a0\u202f\u200b-\u200f\u2066-\u2069]/g, '').toLowerCase();
       // Element ids and frames of the listing are not screen text.
       const seen = plain(screenText(text));
@@ -868,7 +868,8 @@ function createLiveLoop(deps = {}) {
       return near(e.v) ? { ok: true } : { ok: false, reason: `the slider stands at ${e.value} now, not at ${a.value}` };
     };
     /** The words and controls of the last look, to tell later what has come up since. */
-    const wordsNow = () => new Set((((r.lastView && r.lastView.v && r.lastView.v.snapshot) || {}).elements || []).filter((e) => e.label && /text|heading|button|link|alert|dialog/.test(e.kind) && !/field|area/.test(e.kind)).map((e) => String(e.label)));
+    const viewNow = () => (r.lastView && r.lastView.v && r.lastView.v.snapshot) || {};
+    const wordsNow = () => { const up = abovePage(viewNow(), r.appInfo); return new Set((viewNow().elements || []).filter((e) => e.label && !up(e) && !up.behind(e) && /text|heading|button|link|alert|dialog/.test(e.kind) && !/field|area/.test(e.kind)).map((e) => String(e.label))); };
     /**
      * An entry of an open list that lies past the edge of the screen, as in a long list of times: the list is rolled until it is in view, as a person
      * does. The wheel does it where SwoopDive has the real pointer; an open menu does not listen to a wheel of its own pointer, but it goes to the entry whose first letters are typed.
@@ -1072,7 +1073,7 @@ function createLiveLoop(deps = {}) {
           // Between steps nobody has seen the screen yet: there it is the next change that counts, and the time asked for.
           const between = !!(call.chained || a.quick || r.blind); const goesOn = !!(call.chained || a.quick); // before a picture the screen is let come to rest anyway
           if (a.text) {
-            const want = String(a.text).slice(0, 200); const t1 = now(); const limit = Math.max(200, Math.min(120000, Number(a.ms) || 5000)); let there = false; let k = 0; const slow = limit > 15000 && !a.gone; const said = () => String((r.lastView && r.lastView.v && r.lastView.v.text) || ''); let first = null; let last = ''; let since = t1; let other = false; let still = false; const again = r.waitedFor === want; r.waitedFor = null; const prior = again ? wordsNow() : r.wordsWere || wordsNow(); r.wordsWere = null; let fresh = false; if (slow) label(`Here: Waiting: ${a.gone ? 'until this is over: ' : ''}${want.slice(0, 40)}`);
+            const want = String(a.text).slice(0, 200); const t1 = now(); const limit = Math.max(200, Math.min(120000, Number(a.ms) || 5000)); let there = false; let k = 0; const slow = limit > 15000 && !a.gone; const said = () => { const up = abovePage(viewNow(), r.appInfo); return up.page ? viewNow().elements.filter((e) => !up(e) && !up.behind(e)).map((e) => `${e.kind} ${e.label || ''} ${e.value || ''} ${Math.round((e.center || {}).x)},${Math.round((e.center || {}).y)}`).join('\n') : String((r.lastView && r.lastView.v && r.lastView.v.text) || ''); }; let first = null; let last = ''; let since = t1; let other = false; let still = false; const again = r.waitedFor === want; r.waitedFor = null; const prior = again ? wordsNow() : r.wordsWere || wordsNow(); r.wordsWere = null; let fresh = false; let turns = 0; const loads = async () => { if (now() - turns < 700) return true; if (!(await topMoves(watcher, r.lastView && r.lastView.v && r.lastView.v.snapshot, r.appInfo, sleep))) return false; turns = now(); return true; }; if (slow) label(`Here: Waiting: ${a.gone ? 'until this is over: ' : ''}${want.slice(0, 40)}`);
             for (;;) {
               there = !(await notOnScreen('', want, null, { read: k++ % 4 === 3 })).length; if (a.gone && !there && k % 4) there = !(await notOnScreen('', want, null, { read: true })).length;
               // The browser's own question ("Save your password?") is not the page that is waited for.
@@ -1086,9 +1087,9 @@ function createLiveLoop(deps = {}) {
               const empty = emptyPage(r.lastView && r.lastView.v, r.appInfo); if (empty) since = now();
               if (!a.gone && !slow && (v !== first || fresh) && now() - since >= 1000) { other = true; break; }
               // Where nothing at all moves, nothing is on its way: that is told soon. Whoever asks for the same words once more waits the whole time.
-              if (!a.gone && !slow && !again && now() - t1 >= 2200) { const st = await watcher.status(); if (st && Number.isFinite(st.stillMs) && st.stillMs >= 2200) { still = true; r.waitedFor = want; break; } }
+              if (!a.gone && !slow && !again && now() - t1 >= 2200) { const st = await watcher.status(); if (st && Number.isFinite(st.stillMs) && st.stillMs >= 2200 && !(await loads())) { still = true; r.waitedFor = want; break; } }
               // Something moves all the time, but no word has changed: a ball that rolls on brings no words.
-              if (!a.gone && !slow && !again && now() - since >= 3500) { r.waitedFor = want; other = v !== first; still = !other; break; }
+              if (!a.gone && !slow && !again && now() - since >= 3500 && !(await loads())) { r.waitedFor = want; other = v !== first; still = !other; break; }
               { const st = now() - t1 < 20000 ? await watcher.status() : null; await sleep(st && st.stillMs < 400 ? 30 : now() - t1 < 5000 ? 100 : now() - t1 < 20000 ? 300 : 1000); } // a long wait costs the computer next to nothing
             }
             if (slow) label('');
@@ -1236,7 +1237,7 @@ function createLiveLoop(deps = {}) {
       if (named && call.name === 'click' && typeof a.on === 'boolean' && named.state === a.on) return finish({ ok: true, already: a.on ? 'on' : 'off', under: named.el ? `${named.el.kind} "${byName}"` : '' });
       // "120 to the right of these words": in a program that draws itself, what is meant has no name of its own, but the words beside it do.
       let by = null; if (named && call.name === 'click' && (Number(a.dx) || Number(a.dy))) { const k = ((fr && fr.meta) || frameMeta || {}).scale || 1; by = { x: Math.round(named.pt.x + (Number(a.dx) || 0) / k), y: Math.round(named.pt.y + (Number(a.dy) || 0) / k) }; named = null; }
-      let pt = by || (named ? named.pt : aims ? toPoint(a.x, a.y, fr.meta) : null); const slides = call.name === 'drag' && a.value != null; const lay = r.scrolled; let goal = call.name === 'drag' && !slides && a.x2 == null && a.onto ? await byItsName(String(a.onto).trim()) : null; if (goal && !goal.pt) return finish({ ok: false, reason: r.paused ? 'the user took over' : goal.why || 'stopped' });
+      let pt = by || (named ? named.pt : aims ? toPoint(a.x, a.y, fr.meta) : null); if (pt && call.name === 'scroll' && a.mid) pt = midOfWindow(engine && engine.last && engine.last(), r.appInfo, toPoint(0, 0, fr.meta), toPoint(fr.meta.width - 1, fr.meta.height - 1, fr.meta)) || pt; const slides = call.name === 'drag' && a.value != null; const lay = r.scrolled; let goal = call.name === 'drag' && !slides && a.x2 == null && a.onto ? await byItsName(String(a.onto).trim()) : null; if (goal && !goal.pt) return finish({ ok: false, reason: r.paused ? 'the user took over' : goal.why || 'stopped' });
       if (goal && !named && r.scrolled !== lay) return finish({ ok: false, stale: true, reason: `the list was scrolled to bring "${String(a.onto).trim()}" into view, so what you want to drag stands elsewhere now; look at the fresh frame` });
       let to = goal ? goal.pt : (call.name === 'drag' && !slides) || (call.name === 'react' && a.x2 != null && a.y2 != null) ? toPoint(a.x2, a.y2, fr ? fr.meta : frameMeta) : null;
       if (hold === null) return finish({ ok: false, reason: `hold takes primary, shift, alt or ctrl, not "${String(a.hold).slice(0, 30)}"` });
@@ -1566,6 +1567,8 @@ function createLiveLoop(deps = {}) {
           const tapped = before === 'clicked' && !pid && !PIECE.test(text); const bar = gate.isBrowser(appInfo) && !pid && (before === 'open' || tapped || (ADDRESS.test(text.trim()) && !(focused && focused.page))); const goes = bar && /^[^\n]+\n$/.test(text); const sends = !goes && lists(appInfo, pid) && /^[^\n]+\n$/.test(text); const body = goes || sends ? text.slice(0, -1) : text;
           const signs = r.mode !== 'background' && isCalculator(appInfo) ? signsIn(text) : null; const pad = signs && await thePad();
           if (pad) return finish(await onPad(signsIn(text, (pad.get('.') || {}).label), pad, text.length));
+          // The browser was asked for its address field, but another app is in front (the browser is still starting, or was never opened): the address would land in the user's text.
+          if (before === 'elsewhere' && !pid && WEB.test(text.trim())) { const v = await appSnapshot().catch(() => null); const f = v && v.focus; if (f && f.role && !/field|combo|search/i.test(`${f.kind || ''} ${f.role}`)) return finish({ ok: false, typed: 0, reason: `${(appInfo && appInfo.name) || 'another app'} is in front and no browser, so the address was not written into it. Open the browser first` }); }
           const held = goes && before === 'open' ? await barHeld(focused) : ''; if (held) return finish({ ok: false, typed: 0, reason: held });
           const fresh = bar && await newTab(appInfo); if (!stillGood() || r.paused) return finish({ ok: false, typed: 0, reason: r.paused ? 'the user took over' : 'stopped' });
           if (fresh && goes) { const why = await barHeld(); if (why) return finish({ ok: false, typed: 0, reason: why }); }
@@ -1627,7 +1630,7 @@ function createLiveLoop(deps = {}) {
           }
           r.selected = /^(?:cmd|command|meta|ctrl|control)\+a$/i.test(cmd.combo.replace(/\s/g, ''));
           await holding(Number(a.ms) > 0, () => native.key({ combo: cmd.combo, pid, ...(/\+./.test(cmd.combo) ? asKeys() : {}), ...(Number(a.ms) > 0 ? { holdMs: Math.min(5000, Number(a.ms)) } : {}) })); if (Number(a.ms) > 0 && (!stillGood() || r.paused)) return finish({ ok: false, reason: r.paused ? 'the user took over' : 'stopped' });
-          if (bill && bill.kind === 'pay') purse.paid(); if (/^(return|enter)$/i.test(cmd.combo)) await sent(); if (/^(?:cmd|command|meta|ctrl|control)\+(?:shift\+)?[tn]$/i.test(cmd.combo.replace(/\s/g, '')) && gate.isBrowser(appInfo)) r.tabs.add(appInfo.pid); if (TO_BAR.test(cmd.combo.replace(/\s/g, '')) && gate.isBrowser(appInfo)) r.bar = 'open'; return finish({ ok: true });
+          if (bill && bill.kind === 'pay') purse.paid(); if (/^(return|enter)$/i.test(cmd.combo)) await sent(); if (/^(?:cmd|command|meta|ctrl|control)\+(?:shift\+)?[tn]$/i.test(cmd.combo.replace(/\s/g, '')) && gate.isBrowser(appInfo)) r.tabs.add(appInfo.pid); if (TO_BAR.test(cmd.combo.replace(/\s/g, ''))) r.bar = gate.isBrowser(appInfo) ? 'open' : /\+l$/i.test(cmd.combo.replace(/\s/g, '')) ? 'elsewhere' : ''; return finish({ ok: true });
         }
         if (call.name === 'turn') { await holding(true, () => native.turn({ dx: clampTo(a.dx, 20000), dy: clampTo(a.dy, 20000), ms: Math.max(0, Math.min(5000, Number(a.ms) || 0)) })); return finish(!stillGood() || r.paused ? { ok: false, reason: r.paused ? 'the user took over' : 'stopped' } : { ok: true, via: 'turn' }); }
         if (call.name === 'react') return finish(await reflex(a, { pt, to, fr, appInfo, under, el }));
@@ -1720,7 +1723,7 @@ function createLiveLoop(deps = {}) {
     /** What was made ready and went off by itself since this was asked last. */
     r.wentOff = () => (r.lookouts ? r.lookouts.news.splice(0) : []); r.unready = () => { if (r.armed) r.armed.clear(); const x = r.lookouts; r.lookouts = null; if (x && native.spots) return native.spots.clear().catch(() => null); return null; };
     /** What was on the screen so many ms ago, and what stood there before it: for words that are spoken while it changes. Password fields are black in it, where they are and where they were. */
-    r.moment = async (o) => { if (!native.moment || !stillGood() || r.held || r.dark || (purse && purse.typed())) return null; const m = await native.moment({ ago: o.ago, n: o.n, mask: [...(r.masks || new Map()).values()].flat().slice(0, 40) }).catch(() => null); return m && m.ok && m.jpeg ? m : null; }; r.keepPast = (on) => (native.past ? native.past(on).catch(() => null) : null);
+    r.moment = async (o) => { if (!native.moment || !stillGood() || r.held || r.dark || (purse && purse.typed())) return null; const m = await native.moment({ ago: o.ago, n: o.n, after: o.after, strip: o.strip, label: o.label, mask: [...(r.masks || new Map()).values()].flat().slice(0, 40) }).catch(() => null); return m && m.ok && m.jpeg ? m : null; }; r.keepPast = (on) => (native.past ? native.past(on).catch(() => null) : null);
     async function arm(a, { pt, to, el, appInfo, under, fr }) {
       if (purse && purse.typed()) return { ok: false, reason: CARD_STANDS, under };
       if (to) return lookout(a, { pt, to, el, appInfo, under, fr });
@@ -1925,7 +1928,7 @@ function createLiveLoop(deps = {}) {
         const again = !!key && r.same.key === key && (!r.trail || r.trail === r.same.trail); // right after it, or after the very steps that came before it the last time
         const stuck = again && r.same.n >= 2;
         if (stuck) { r.same = { key: '', n: 0 }; log({ kind: 'stuck', cmd: describeCall(call) }); }
-        const res = stuck ? { ok: false, stale: true, reason: 'the same step was done twice and nothing on the screen changed, so it is not done again: try another way (the keyboard, a menu, scrolling, another control)' } : call.name === 'do' ? await chain(call) : await execute(call);
+        const res = stuck ? { ok: false, stale: true, reason: 'the same step was done twice and nothing on the screen changed, so it is not done again: ' + (call.name === 'scroll' || (call.name === 'do' && ((call.args || {}).steps || []).some((s) => s && s.action === 'scroll')) ? 'it is at its end, or the pointer was not over the list or text that shall move: say the place, x and y over it' : 'try another way (the keyboard, a menu, scrolling, another control)') } : call.name === 'do' ? await chain(call) : await execute(call);
         if (!stillGood()) break;
         // The step that was missing from a list has been done: when the expected text is there now, that is the end.
         if (r.expect && INPUT.has(call.name) && res.ok && !r.endWith) {
@@ -1972,7 +1975,7 @@ function createLiveLoop(deps = {}) {
           }
           r.blind = false;
           let effect = null;
-          try { effect = await watcher.settle(r.mark ? { quietMs: 60, budgetMs: prof.settleBudgetMs || 500, intervalMs: 12, since: r.mark, tree: true, sleep } : { quietMs: 150, budgetMs: prof.settleBudgetMs || 500, intervalMs: 50, sleep }); } catch (_) {}
+          try { effect = await watcher.settle(r.mark ? { quietMs: call.name === 'scroll' ? 90 : 60, budgetMs: Math.max(call.name === 'scroll' ? 900 : 0, prof.settleBudgetMs || 500), intervalMs: 12, since: r.mark, tree: true, sleep } : { quietMs: 150, budgetMs: prof.settleBudgetMs || 500, intervalMs: 50, sleep }); } catch (_) {}
           if (key && r.mark && res.ok !== false && effect && effect.changed === false && !res.check) {
             r.same = again ? { ...r.same, n: r.same.n + 1 } : { key, n: 1, trail: r.trail };
             results[0].result = { ...results[0].result, unchanged: true, reason: results[0].result.reason || 'Nothing visible changed on the screen after that.' };
@@ -2094,10 +2097,41 @@ const frontWindow = (snap) => (snap && snap.windowFrame ? (snap.windows || []).f
 /** A drawing area, a page or a picture that only changed its name (Paint names its canvas after the tool) is still the same place. */
 const sameSurface = (a, b) => !!(a && b && a.kind === b.kind && /^(group|image|canvas|pane|document|custom|unknown|web area|scroll area|layout area|text field|text area|search field|combo box|slider|value indicator|incrementor)$/.test(a.kind) && sameRect(a.frame, b.frame));
 /** The button that leaves a browser's question unanswered. */
+/** The middle of what can be seen of the window in front: where a wheel turns when nobody said where. The middle of the screen can lie beside a window that stands to one side. */
+function midOfWindow(snap, app, a, b) {
+  const w = snap && snap.windowFrame; if (!w || !a || !b || !(w.w >= 60) || !(w.h >= 60) || (snap.app && app && snap.app.pid !== app.pid)) return null;
+  const x0 = Math.max(w.x, a.x), y0 = Math.max(w.y, a.y), x1 = Math.min(w.x + w.w, b.x), y1 = Math.min(w.y + w.h, b.y); return x1 - x0 >= 40 && y1 - y0 >= 40 ? { x: Math.round((x0 + x1) / 2), y: Math.round((y0 + y1) / 2) } : null;
+}
+const pageIn = (all) => (all || []).filter((e) => /^(web area|document)$/.test(e.kind) && e.frame && e.frame.w > 200 && e.frame.h > 150).sort((a, b) => b.frame.w * b.frame.h - a.frame.w * a.frame.h)[0];
+/** What stands above the page of a browser's front window: the browser's own buttons and tabs, no words of the page. */
+function abovePage(snap, app) {
+  const page = isBrowser(app) ? pageIn(snap && snap.elements) : null; const f = page ? frontWindow(snap) : 0;
+  const up = ((snap && snap.windows) || []).filter((w) => w.popup).map((w) => w.n);
+  return Object.assign((e) => !!page && !!e.center && e.center.y < page.frame.y && (!f || !e.windowIndex || e.windowIndex === f), { page, behind: (e) => !!f && !!e.windowIndex && e.windowIndex !== f && !up.includes(e.windowIndex) });
+}
+/** The listing of a browser without its windows behind: a word that stands in one of them is no word of the page that is waited for. */
+function inFront(text, snap) {
+  const f = frontWindow(snap); if (!f) return text; const has = frontWindows(snap).has;
+  return String(text).split('\n').filter((l) => { const m = /\) w(\d+)(?= |$)/.exec(l); return !m || has({ windowIndex: Number(m[1]) }); }).join('\n');
+}
 /** A browser whose page has no thing with words on it: white, while the page is on its way. */
 function emptyPage(v, app) {
-  if (!isBrowser(app)) return false; const all = ((v && v.snapshot) || {}).elements || []; const page = all.filter((e) => /^(web area|document)$/.test(e.kind) && e.frame && e.frame.w > 200 && e.frame.h > 150).sort((a, b) => b.frame.w * b.frame.h - a.frame.w * a.frame.h)[0];
+  if (!isBrowser(app)) return false; const all = ((v && v.snapshot) || {}).elements || []; const page = pageIn(all);
   return !!page && !all.some((e) => e !== page && e.center && String(e.label || e.value || '').trim() && !/^(web area|document|window)$/.test(e.kind) && e.center.x >= page.frame.x && e.center.x <= page.frame.x + page.frame.w && e.center.y >= page.frame.y && e.center.y <= page.frame.y + page.frame.h);
+}
+/** What Safari calls that button while it loads, in each of its languages. */
+const STOPS_LOADING = new Set('atura la càrrega de la pàgina.|avbryt inläsning av den här sidan|berhenti memuat halaman ini|bu sayfanın yüklenmesini durdur|detener la carga de esta página|dừng tải trang này|interrompe l’apertura di questa pagina|interrompre le chargement de cette page|laden dieser seite beenden|lopeta sivun lataaminen|oldal betöltésének leállítása|opriți încărcarea acestei pagini|parar de carregar esta página.|parar o carregamento desta página|pozwala zatrzymać wczytywanie tej strony.|stop het laden van deze pagina|stop indlæsning af denne side|stop loading this page|stopp innlasting av denne siden|ustavi nalaganje te strani|zastaví načítavanie tejto stránky|zastaví načítání této stránky|zaustavi učitavanje ove stranice|διακοπή φόρτωσης αυτής της σελίδας|зупинити завантаження цієї сторінки|остановить загрузку этой страницы|הפסקת טעינת עמוד זה|إيقاف تحميل هذه الصفحة|यह पृष्ठ लोड करना रोकें|เลิกโหลดหน้าเว็บนี้|このページの読み込みを中止します|停止加载此页面|停止載入此網頁|이 페이지의 로드를 중단합니다'.split('|').map((x) => x.normalize('NFC')));
+/**
+ * Whether a browser is still fetching a page. While the server says nothing the old page stands there without a change. In Safari the
+ * button that loads it again says "Stop" for that time; in Chrome and Edge only the small circle in the tab turns, too small to
+ * count as a change of the screen: so the strip above the page is looked at by itself.
+ * With the keyboard in that strip nothing is concluded, because the cursor blinks there.
+ */
+async function topMoves(watcher, snap, app, sleep) {
+  const w = snap && snap.windowFrame; if (!isBrowser(app) || !w || !(w.w > 200) || !(w.h > 200)) return false; const page = pageIn(snap.elements); const up = abovePage(snap, app);
+  if ((snap.elements || []).some((e) => e.kind === 'button' && e.label && up(e) && STOPS_LOADING.has(String(e.label).normalize('NFC').trim().toLowerCase()))) return true;
+  const h = Math.round(Math.min(180, Math.max(40, page ? page.frame.y - w.y : 100))); const f = snap.focus && snap.focus.frame; if (f && !/^(web area|document|window)$/.test(snap.focus.kind || '') && f.y + f.h / 2 < w.y + h) return false;
+  let was = null; try { for (let i = 0; i < 3; i++) { const pic = await watcher.frame({ quality: 0.9, region: { x: w.x, y: w.y, w: w.w, h } }); const is = pic && pic.jpeg ? Buffer.from(pic.jpeg, typeof pic.jpeg === 'string' ? 'base64' : undefined) : null; if (!is) return false; if (was && !was.equals(is)) return true; was = is; if (i < 2) await sleep(80); } } catch (_) {} return false;
 }
 const SURFACE = /^(group|image|canvas|pane|document|custom|unknown|web area|scroll area|layout area|text field|text area|search field|combo box|slider|value indicator|incrementor)$/;
 /** The same said otherwise, and the cross of the small window. */
@@ -2125,6 +2159,7 @@ const isBar = (el, snap) => {
   const web = ((snap && snap.elements) || []).find((e) => /web area|text area/.test(e.kind) && e.frame && e.frame.w > 200 && e.frame.h > 150); return !!(web && el.frame && el.frame.y + el.frame.h <= web.frame.y + 4);
 };
 /** What is typed to go somewhere, and the keys that lead to the address bar. */
+const WEB = /^(?:https?:\/\/\S+|www\.\S+|[\w-]+(?:\.[\w-]+)*\.(?:com|org|net|io|dev|app|gov|edu)(?:\/\S*)?)$/i; // surely one of the web: "notes.txt" and a folder are not
 const ADDRESS = /^(?:https?:\/\/\S+|localhost(?::\d+)?(?:\/\S*)?|[\w-]+(?:\.[\w-]+)+(?::\d+)?(?:\/\S*)?)$/i;
 /** The task is about the page that is open; and tabs with nothing in them. */
 const HERE = /\b(?:this|the current|the same|the open|my open) (?:browser )?(?:tab|page|web ?site|site|window)\b|\bin (?:diesem|dem offenen) tab\b|\bcet onglet\b|\besta pesta(?:ñ|n)a\b/i;
