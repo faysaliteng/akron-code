@@ -1,6 +1,6 @@
 /* Security & Audit drawer + Team & Routing board. Tokens from styles.css. */
 .sa-btn { position: relative; }
-.sa-badge { background: var(--red, #f87171) !important; color: #fff !important; }
+.sa-badge { background: #dc2626 !important; color: #fff !important; }
 
 .sa-backdrop {
   position: fixed; inset: 0; z-index: 1200;

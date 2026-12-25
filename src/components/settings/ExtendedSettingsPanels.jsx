@@ -1711,7 +1711,7 @@ export function BrowserSettingsSection({ settings, setSettings, setNotice }) {
         </button>
       </div>
       {testVerdict && (
-        <p className="muted" style={{ marginTop: 6, color: testVerdict.allowed ? '#34d399' : '#f87171' }}>
+        <p className="muted" style={{ marginTop: 6, color: testVerdict.allowed ? 'var(--ok-ink, #34d399)' : 'var(--bad-ink, #f87171)' }}>
           {testVerdict.allowed ? 'ALLOWED' : 'BLOCKED'} — {testVerdict.reason || testVerdict.matchedBy}
         </p>
       )}

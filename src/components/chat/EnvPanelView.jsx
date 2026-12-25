@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Icon } from '../Icon.jsx';
 import { tildePath } from '../../utils/homePath.js';
+import { tf } from '../../i18n-dom.js';
 import { summarizeChangedFiles } from '../LiveProgress.jsx';
 import { SshHostDialog } from './SshHostDialog.jsx';
 import { VmLiveView, convTargetsVm } from './VmLiveView.jsx';
@@ -445,7 +446,7 @@ export function EnvPanel({
         </div>
         <button type="button" className="env-crow env-click" onClick={remoteDir ? () => { setDetailsOpen(true); setEnvPickOpen(true); } : chooseFolder} title={remoteDir ? `${remoteDir} on ${activeEnv.label}` : (cwd || '~')}>
           <Icon name="Folder" size={15} />
-          <span className="env-crow-label">{folderName}<span className="muted"> · {remoteDir || shortPath(cwd)}</span></span>
+          <span className="env-crow-label">{remoteDir || cwd ? <>{folderName}<span className="muted"> · {remoteDir || shortPath(cwd)}</span></> : 'No folder'}</span>
         </button>
         {gitInfo && gitInfo.branch && (
           <div className="env-crow" title={gitInfo.upstream ? 'Tracking ' + gitInfo.upstream : 'Not pushed yet'}>
@@ -472,7 +473,7 @@ export function EnvPanel({
         </button>
         <button type="button" className="env-crow env-click" onClick={onOpenConnectors}>
           <span className="env-crow-label">Connectors <span className="muted">›</span></span>
-          <span className="env-crow-val muted">{activeCount} connected</span>
+          <span className="env-crow-val muted">{tf('{n} connected', { n: activeCount })}</span>
         </button>
       </section>
 

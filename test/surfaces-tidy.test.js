@@ -13,6 +13,7 @@ const answers = {
   planUsage: ['claude', 'claude', 'codex', 'antigravity', 'kimi', 'copilot', 'cursor'].map((v, i) => ({ account: `${v}:${i}`, label: `maximiliane-${i}@verwaltung.example`, at, facts: { plan: 'Max 20x' }, windows: [{ name: '5-hour', key: 'five_hour', used: 0.43, resetAtMs: at + 9e6 }, { name: 'Weekly', key: 'seven_day', used: 0.87, resetAtMs: at + 3e8 }] })),
 };
 const PRESS = (sel, re = '') => `(() => { const re = new RegExp(${JSON.stringify(re)}, 'i'); const e = [...document.querySelectorAll(${JSON.stringify(sel)})].find((x) => re.test((x.innerText || x.textContent || '') + ' ' + x.title)); if (!e) return false; e.click(); return true; })()`;
+const NAV = (re) => PRESS('.sidenav-row > button:not(.sidenav-pin)', re); // "automatic" stands on other buttons of the sidebar too
 /** What stands outside the window or outside its own page, and what lies over something else in one row. */
 const LOOK = (sel) => `(() => { const box = document.querySelector('${sel}'); if (!box || !box.checkVisibility({ visibilityProperty: true })) return null; const W = innerWidth; const off = []; const over = []; const seen = (e) => e.checkVisibility({ visibilityProperty: true, opacityProperty: true });
   const say = (e) => (e.innerText || e.title || e.className || '').toString().replace(/\\s+/g, ' ').trim().slice(0, 40);
@@ -30,8 +31,8 @@ const variants = [
   { view: 'agent', locale: 'en', theme: 'dark', widths: [800], answers, pane: true, asks: { pane: [`document.querySelector('.session-pane') ? 1 : ${PRESS('.conv-env-btn', 'side pane')}`, WAIT, BESIDE], unfold: [PRESS('.sidebar .sidebar-actions button', 'expand|open'), WAIT, BESIDE] } },
   { view: 'agent', locale: 'de', theme: 'light', widths: [380], answers, asks: {
     notices: [PRESS('.notif-center-anchor:not(.inbox-anchor) button'), WAIT, LOOK('.notif-drawer')],
-    automations: [PRESS('.sidebar button', 'Automat'), WAIT, `!!document.querySelector('.auto-hub') || ${PRESS('[data-testid=sidenav-more]')}`, WAIT, `!!document.querySelector('.auto-hub') || ${PRESS('.sidebar button', 'Automat')}`, WAIT, LOOK('.auto-hub')],
-    customizations: [PRESS('.sidebar button', 'Anpass|Customiz'), WAIT, WAIT, LOOK('.cust-hub')],
+    automations: [NAV('Automat'), WAIT, `!!document.querySelector('.auto-hub') || ${PRESS('[data-testid=sidenav-more]')}`, WAIT, `!!document.querySelector('.auto-hub') || ${NAV('Automat')}`, WAIT, WAIT, LOOK('.auto-hub')],
+    customizations: [NAV('Anpass|Customiz'), WAIT, WAIT, LOOK('.cust-hub')],
   } },
 ];
 
@@ -83,6 +84,13 @@ test('small rules of the pages around the talk stay', () => {
   assert.match(src('components', 'chat', 'WorkspaceViews.jsx'), /className="sp-add-menu" ref=\{placeAddMenu\}/, 'the menu of the pane keeps inside the window');
   assert.match(src('ide', 'preview', 'livePreview.css'), /@media \(max-width: 1100px\) \{\s*\.ide-editor-area\.has-live-preview \{ flex-direction: column; \}/);
   assert.match(src('ide', 'ide.css'), /grid-template-columns: repeat\(auto-fit, minmax\(min\(100%, 150px\), 1fr\)\)/, 'the debugger\'s lists fold');
+  assert.match(src('ide', 'ide.css'), /\.clone-signin \{[^}]*min-height: 0; overflow-y: auto;/, 'many accounts scroll inside the clone dialog');
+  assert.match(first, /aria-label="Skip setup" ref=\{intoView\}/, 'the question of "Set up later" comes into view');
+  assert.doesNotMatch(src('components', 'MissionControlPane.jsx'), /need\{nNeeds/, 'one sentence, translated whole ("0 need dich")');
+  assert.match(src('styles', 'app-1-base.css'), /\.rv-body > \.env-empty \{ padding: 10px 12px; \}/, 'the review pane\'s message does not touch the edge');
+  assert.match(src('styles', 'first-run.css'), /\.fr-test \{ flex: none; white-space: nowrap;/, '"Play a test" stays on one line');
+  assert.match(first, /className="fr-agent-sub" title=\{sub\}/, 'a cut line can be read');
+  assert.match(src('components', 'chat', 'EnvPanelView.jsx'), /\{remoteDir \|\| cwd \? <>\{folderName\}[^\n]*: 'No folder'\}/, 'no "~ · ~" where no folder is open');
   assert.equal((src('ide', 'MindMapView.jsx').match(/flexWrap: 'wrap'/g) || []).length >= 2, true);
 });
 
@@ -96,4 +104,16 @@ test('a button that shows only a cross says what it does', () => {
   } };
   look(path.join(root, 'src'));
   assert.deepEqual(bad, []);
+});
+
+test('a plan\'s limit speaks the app\'s language', async () => {
+  const url = (...p) => require('node:url').pathToFileURL(path.join(root, 'src', ...p)).href;
+  const sb = await import(url('utils', 'statusBar.js')); const { _test } = await import(url('i18n-dom.js'));
+  const src = (...p) => fs.readFileSync(path.join(root, 'src', ...p), 'utf8');
+  const de = JSON.parse(src('locales', 'de.json')); const now = Date.now();
+  for (const k of ['lifts {when}', 'lifts {when} · in {left}', 'at limit ({window})', 'week']) assert.ok(de[k], k);
+  assert.equal(_test.tf(de, 'at limit ({window})', { window: '5h' }), 'am Limit (5h)');
+  const row = { windows: [{ name: '5-hour', used: 0.4 }, { name: 'weekly', used: 0.9, resetAtMs: now + 3 * 86400000 }] };
+  assert.match(sb.compactLine(row, now), /^40% 5h · 90% week · lifts [^·]+$/, 'without the time left, whatever the language');
+  assert.doesNotMatch(src('utils', 'statusBar.js'), /replace\(\/ · in/, 'no English word is cut out of a translated line');
 });

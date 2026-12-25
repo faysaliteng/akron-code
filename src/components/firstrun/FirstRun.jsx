@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { Icon, ModelLogo } from '../Icon.jsx';
 import { playUiSound, Logo } from '../../utils/appHelpers.jsx';
+import { tf } from '../../i18n-dom.js';
 import { tr } from '../../utils/r1-i18n.js';
 import { fmtNumber } from '../../utils/intl.js';
 import { useClaudeReconnect, ClaudeReconnectPanel } from '../settings/SettingsSections.jsx';
@@ -21,6 +22,8 @@ const readSaved = () => { try { return normalizeFirstRun(JSON.parse(localStorage
 const writeSaved = (v) => { try { localStorage.setItem(FIRST_RUN_KEY, JSON.stringify(v)); } catch (_) {} };
 
 // The line under a tile's name when it is not ready (the pill already says the state).
+// In a low or narrow window the question stood under the fold: "Set up later" seemed to do nothing.
+const intoView = (e) => { if (e && e.scrollIntoView) e.scrollIntoView({ block: 'nearest' }); };
 const SUBLINE = { signin: 'Installed. Sign in to use it.', installing: 'Akron is downloading it.', unavailable: 'Not on this computer.' };
 
 function SurfacePreview({ id }) {
@@ -241,6 +244,7 @@ export function FirstRun({ open, startStep = null, onClose, T, settings, setSett
               {tiles.map(({ agent: a, state, note }) => {
                 const on = choices.agent === a.id;
                 const usable = state === 'ready';
+                const sub = a.sub || (usable ? tf('Starts on {model}', { model: agentModel(a, status.providers) || tf('its default model') }) : note || SUBLINE[state]);
                 return (
                   <div key={a.id} className={'fr-agent' + (on ? ' on' : '') + (usable ? '' : ' off')} data-state={state}>
                     <button type="button" className="fr-agent-pick" disabled={!usable} aria-pressed={on} onClick={() => set({ agent: a.id })}>
@@ -249,7 +253,7 @@ export function FirstRun({ open, startStep = null, onClose, T, settings, setSett
                       </span>
                       <span className="fr-agent-text">
                         <span className="fr-agent-name">{a.label}{a.vendor && <span className="fr-agent-vendor">{a.vendor}</span>}</span>
-                        <span className="fr-agent-sub">{a.sub || (state === 'ready' ? `Starts on ${agentModel(a, status.providers) || 'its default model'}` : note || SUBLINE[state])}</span>
+                        <span className="fr-agent-sub" title={sub}>{sub}</span>
                       </span>
                       <span className={'fr-state s-' + state}>{state === 'ready' ? (on ? 'Selected' : 'Ready') : STATE_TEXT[state]}</span>
                     </button>
@@ -315,7 +319,7 @@ export function FirstRun({ open, startStep = null, onClose, T, settings, setSett
         )}
 
         {confirmSkip && (
-          <div className="fr-skip" role="alertdialog" aria-label="Skip setup">
+          <div className="fr-skip" role="alertdialog" aria-label="Skip setup" ref={intoView}>
             <span>{skipMessage(provider)}</span>
             <button type="button" className="cust-ghost-btn" onClick={() => setConfirmSkip(false)}>Keep going</button>
             <button type="button" className="primary" onClick={skip}>Skip</button>

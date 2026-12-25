@@ -885,7 +885,9 @@ body.ide-dragging-x .ide-resizer-v, body.ide-dragging-y .ide-resizer-h { backgro
 .clone-item:hover { background: var(--bg-200); }
 .clone-badge { margin-inline-start: auto; font-size: 10.5px; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--border); color: var(--text-400); }
 .clone-empty { padding: 10px; font-size: 12px; }
-.clone-signin { display: flex; flex-direction: column; gap: 8px; }
+.clone-signin { display: flex; flex-direction: column; gap: 8px; min-height: 0; overflow-y: auto; } /* many accounts scroll here, they do not run out of the dialog */
+.clone-signin > * { flex: none; }
+.clone-head, .clone-row, .clone-dest { flex: none; }
 
 /* Extensions view */
 .ide-ext-theme { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--border); font-size: 12px; color: var(--text-300); }

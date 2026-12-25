@@ -5,6 +5,7 @@
 // Pure logic only (tested in node); the sheet is FirstRun.jsx.
 
 import { surfaceFinishOf, bgPatternOf } from '../../utils/surfaceFinish.js';
+import { tf } from '../../i18n-dom.js';
 
 export const FIRST_RUN_VERSION = 1;
 export const FIRST_RUN_KEY = 'autobot:firstRun';
@@ -38,7 +39,7 @@ export const AGENTS = [
   { id: 'free', kind: 'free', label: 'Free models', sub: 'Akron\'s free model router on this computer. No account needed; slower and less capable.' },
 ];
 
-export const STATE_TEXT = { ready: 'Ready', signin: 'Not signed in', installing: 'Installing…', unavailable: 'Not available on this computer' };
+export const STATE_TEXT = { ready: 'Ready', signin: 'Not signed in', installing: 'Installing…', unavailable: 'Not available' };
 
 /** The provider list from `window.autobot.providerStatus()` ({ ok, status: { providers } }). */
 export function providersFromStatus(r) {
@@ -149,8 +150,9 @@ export function defaultLabel({ defaultAgent = '', defaultModel = '' } = {}) {
 /** Skipping the setup says what new chats will use (owner, 2 Dec 20:07: no silent default). */
 export function skipMessage(provider) {
   const label = defaultLabel(defaultChoiceFor(provider));
-  const what = label ? `New chats will use ${label}.` : 'New chats will use the model picked in the chat\'s model menu.';
-  return `Skip setup? ${what} You can open it again from the account menu (bottom left) → Set up Akron again.`;
+  return label
+    ? tf('Skip setup? New chats will use {model}. You can open it again from the account menu (bottom left) → Set up Akron again.', { model: label })
+    : tf("Skip setup? New chats will use the model picked in the chat's model menu. You can open it again from the account menu (bottom left) → Set up Akron again.");
 }
 
 export const NEW_CHAT_STARTS = [

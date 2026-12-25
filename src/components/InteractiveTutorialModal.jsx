@@ -88,7 +88,7 @@ export function WelcomeQuickStartBar({ provider, orchestrator, swarmEnabled, onA
   return (
     <div className="welcome-quickstart" data-testid="welcome-quickstart">
       <div className="wqs-top">
-        <span className="wqs-tip">{active.tip}</span>
+        <span className="wqs-tip" title={active.tip}>{active.tip}</span>
         <div className="wqs-top-actions">
           <button type="button" className="wqs-btn" data-testid="open-tutorial-btn" onClick={() => onOpenTutorial && onOpenTutorial('tour')}>
             <Icon name="GraduationCap" size={13} />

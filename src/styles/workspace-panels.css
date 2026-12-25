@@ -290,7 +290,7 @@
   padding: 0 3.5px;
   border-radius: 999px;
   background: var(--accent);
-  color: #03150e;
+  color: var(--on-accent, #03150e);
   font-size: 9.5px;
   font-weight: 700;
   line-height: 14px;
@@ -1534,13 +1534,13 @@
 .auto-btn-new {
   display: inline-flex; align-items: center; gap: 5px; padding: 7px 12px;
   border-radius: 8px 0 0 8px; border: none;
-  background-color: #059669;
-  background-image: linear-gradient(135deg, #059669, #047857); color: #ffffff; font-size: 12.5px; font-weight: 600; cursor: pointer;
+  background-color: #047857;
+  background-image: linear-gradient(135deg, #047857, #065f46); color: #ffffff; font-size: 12.5px; font-weight: 600; cursor: pointer;
 }
 .auto-btn-new-caret {
   display: inline-flex; align-items: center; padding: 7px 7px;
   border-radius: 0 8px 8px 0; border: none; border-inline-start: 1px solid rgba(255,255,255,0.22);
-  background: #059669; color: #ecfdf5; cursor: pointer;
+  background: #065f46; color: #ecfdf5; cursor: pointer;
 }
 .auto-split-menu {
   position: absolute; top: calc(100% + 6px); inset-inline-end: 0; min-width: 230px; z-index: 40;
@@ -1567,7 +1567,7 @@
   display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px;
   border-radius: 8px; border: 1px solid var(--border-strong); background: var(--bg-000); color: var(--text-300);
 }
-.auto-search-box input { border: none; background: transparent; color: var(--text-000); outline: none; font-size: 12px; width: 150px; }
+.auto-search-box input { border: none; background: transparent; color: var(--text-000); outline: none; font-size: 12px; width: 190px; max-width: 100%; text-overflow: ellipsis; }
 .auto-filters select {
   padding: 5px 8px; border-radius: 8px; border: 1px solid var(--border-strong);
   background: var(--bg-000); color: var(--text-100); font-size: 12px;
@@ -1649,7 +1649,7 @@
 }
 .auto-modal-foot button.primary {
   padding: 7px 15px; border-radius: 8px; border: none;
-  background: linear-gradient(135deg, #10b981, #059669); color: #ecfdf5; font-weight: 600; font-size: 12.5px; cursor: pointer;
+  background: linear-gradient(135deg, #047857, #065f46); color: #ecfdf5; font-weight: 600; font-size: 12.5px; cursor: pointer;
 }
 .auto-form-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; align-items: start; }
 @media (max-width: 640px) { .auto-form-grid-2 { grid-template-columns: 1fr; } }
@@ -2007,7 +2007,7 @@
 .phone-link-steps { margin: 0; padding-inline-start: 1.2em; font-size: var(--fs-footnote); }
 .phone-link-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .phone-link-actions button { padding: 6px 12px; border-radius: var(--radius-md); border: 1px solid var(--border-strong); background: var(--bg-200); color: var(--text-000); cursor: pointer; font-size: var(--fs-footnote); }
-.phone-link-actions button.danger { border-color: #c0392b; color: #ff8a80; }
+.phone-link-actions button.danger { border-color: #c0392b; color: var(--bad-ink, #ff8a80); }
 .phone-link-warn { font-size: var(--fs-caption); margin: 0; }
 
 /* Plan item 46a: Mission Control as a session board (lanes Needs you · Working · Ready for review · Done). */
@@ -2047,7 +2047,7 @@
 .sb-state, .sb-cost { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; line-height: 18px; padding: 0 7px; border-radius: 999px; border: 1px solid var(--border); color: var(--text-200); white-space: nowrap; }
 .sb-state.blocked { color: var(--warn-ink, #fbbf24); border-color: rgba(245, 158, 11, 0.45); background: rgba(245, 158, 11, 0.1); }
 .sb-state.working { color: var(--ok-ink, #34d399); border-color: rgba(16, 185, 129, 0.4); background: rgba(16, 185, 129, 0.1); }
-.sb-state.review { color: #93c5fd; border-color: rgba(96, 165, 250, 0.45); background: rgba(96, 165, 250, 0.1); }
+.sb-state.review { color: var(--info-ink, #93c5fd); border-color: rgba(96, 165, 250, 0.45); background: rgba(96, 165, 250, 0.1); }
 .sb-state.stuck { color: var(--bad-ink, #f87171); border-color: rgba(239, 68, 68, 0.45); background: rgba(239, 68, 68, 0.1); }
 .light .sb-state.blocked { color: var(--warn-ink, #b45309); }
 .light .sb-state.working { color: #047857; }

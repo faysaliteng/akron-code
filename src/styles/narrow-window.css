@@ -115,7 +115,7 @@
 /* Ask first | Auto, two parts as in SwoopDive's own bar. */
 .swoopdive-switch { flex: none; padding: 2px; border-radius: 999px; border: 1px solid var(--border); background: var(--bg-000); }
 .swoopdive-switch button { padding: 4px 8px; border: 0; border-radius: 999px; background: transparent; color: var(--text-300); font: inherit; font-size: 11.5px; line-height: 16px; white-space: nowrap; cursor: pointer; }
-.swoopdive-switch button.on { background: #0f8f82; color: #fff; }
+.swoopdive-switch button.on { background: #0c7f73; color: #fff; }
 
 /* ---- SwoopDive uses the computer: its title with Stop, what it does now, the talk, one row under the words ---- */
 .akron-compact .titlebar { gap: 8px; }

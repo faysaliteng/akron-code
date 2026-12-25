@@ -316,7 +316,7 @@
 .add-context-badge {
   font-size: 12px; font-weight: 500; margin-inline-start: auto;
 }
-.add-context-badge.setup { color: #3b82f6; }
+.add-context-badge.setup { color: var(--info-ink, #3b82f6); }
 .add-context-badge.ok { color: var(--ok-ink, #22c55e); }
 [data-theme="light"] .add-context-badge.ok { color: var(--accent-text); }
 
@@ -662,7 +662,7 @@ details.deepseek-how-box[open] > summary { margin-bottom: 6px; }
 }
 .orch-active-tag {
   font-size: 10px; font-weight: 600; padding: 1px 6px; border-radius: 999px;
-  background: var(--accent); color: #052e16; flex-shrink: 0;
+  background: var(--accent); color: var(--on-accent, #052e16); flex-shrink: 0;
 }
 .orch-config-link {
   border: 1px solid var(--border); background: var(--bg-100); cursor: pointer;
@@ -898,7 +898,7 @@ details.deepseek-how-box[open] > summary { margin-bottom: 6px; }
 .ctx-toast.hot { border-color: rgba(254, 129, 129, 0.55); }
 .ctx-toast-ico { flex: 0 0 auto; display: inline-flex; margin-top: 1px; color: var(--text-200); }
 .ctx-toast.warm .ctx-toast-ico { color: var(--warn-ink, #eab308); }
-.ctx-toast.hot .ctx-toast-ico { color: #fe8181; }
+.ctx-toast.hot .ctx-toast-ico { color: var(--bad-ink, #fe8181); }
 .ctx-toast-main { flex: 1 1 auto; min-width: 0; }
 .ctx-toast-title { font-size: var(--fs-footnote); font-weight: 600; line-height: 1.3; }
 .ctx-toast-sub { font-size: var(--fs-caption); color: var(--text-300); margin-top: 2px; word-break: break-word; }

@@ -1117,7 +1117,7 @@ export function SettingsModalBody({
                     </button>
                   </div>
                   {extActionMsg && (
-                    <div className="muted" style={{ marginTop: 8, fontSize: 12, color: extActionMsg.startsWith('⚠️') ? '#f59e0b' : '#34d399' }}>
+                    <div className="muted" style={{ marginTop: 8, fontSize: 12, color: extActionMsg.startsWith('⚠️') ? 'var(--warn-ink, #f59e0b)' : 'var(--ok-ink, #34d399)' }}>
                       {extActionMsg}
                     </div>
                   )}

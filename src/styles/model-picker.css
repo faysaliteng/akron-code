@@ -391,7 +391,7 @@
   flex-shrink: 0;
 }
 .mp-signin-btn:hover { border-color: var(--accent); background: var(--accent-soft); }
-.mp-signin-btn.primary { background: var(--accent); color: #052e16; border-color: var(--accent); }
+.mp-signin-btn.primary { background: var(--accent); color: var(--on-accent, #052e16); border-color: var(--accent); }
 .mp-signin-btn.primary:hover { filter: brightness(1.06); }
 
 .mp-acct-chip-row {

@@ -214,7 +214,7 @@ export function MindMapView({
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <strong style={{ color: isLight ? '#059669' : '#34d399', fontWeight: 600 }}>Mind Map</strong>
+          <strong style={{ color: isLight ? '#047857' : '#34d399', fontWeight: 600 }}>Mind Map</strong>
           {!propMarkdown && (
             <select aria-label="Mind map source"
               value={sourceMode}

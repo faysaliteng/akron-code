@@ -22,9 +22,9 @@ test('text on the accent colour reads at 4.5:1 in every look, light and dark, an
   for (const l of [{}, ...LOOKS.map((x) => lookSettings(x.id))]) { const s = computeAppearanceVars({ ...l, theme: 'light' }).style; const r = ratio(s['--accent-text'], '#cee5d9'); assert.ok(r >= 4.5, `${l.look || 'nothing picked'}: ${s['--accent-text']} is ${r.toFixed(2)}:1`); }
 });
 
-test('no rule puts plain white on the accent colour', () => {
+test('no rule puts a fixed colour of text on the accent colour', () => {
   const bad = [];
-  const look = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, e.name); if (e.isDirectory()) look(f); else if (f.endsWith('.css')) for (const m of fs.readFileSync(f, 'utf8').matchAll(/([^{}]+)\{([^{}]*)\}/g)) if (/background(-color)?:\s*var\(--accent(,[^)]*)?\)/.test(m[2]) && /(?<![-\w])color:\s*(#fff\b|#ffffff|white)/.test(m[2])) bad.push(path.relative(root, f) + ' ' + m[1].trim().slice(-60)); } };
+  const look = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, e.name); if (e.isDirectory()) look(f); else if (f.endsWith('.css')) for (const m of fs.readFileSync(f, 'utf8').matchAll(/([^{}]+)\{([^{}]*)\}/g)) if (/background(-color)?:\s*var\(--accent(,[^)]*)?\)/.test(m[2]) && /(?<![-\w])color:\s*(#[0-9a-f]{3,8}\b|white|black)/i.test(m[2])) bad.push(path.relative(root, f) + ' ' + m[1].trim().slice(-60)); } };
   look(path.join(root, 'src')); assert.deepEqual(bad, []);
 });
 
@@ -43,4 +43,36 @@ test('words in a state\'s colour are not the bright ones of the dark window in a
     for (const c of m[2].matchAll(/(?<![-\w])color:\s*([^;}!]+)/g)) if (bright.test(c[1].trim())) bad.push(`${path.relative(root, f)} ${m[1].trim().slice(-60)}: ${c[1].trim()}`);
   }
   assert.deepEqual(bad, []);
+});
+
+const rules = () => {
+  const files = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(path.join(d, e.name)) : e.name.endsWith('.css') ? [path.join(d, e.name)] : []));
+  return files(path.join(root, 'src')).flatMap((f) => [...fs.readFileSync(f, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => {
+    const hex = (h) => (h && h.length === 4 ? '#' + [...h.slice(1)].map((x) => x + x).join('') : h);
+    const back = [...m[2].matchAll(/background(?:-color|-image)?:\s*([^;]+)/g)].map((x) => x[1]).join(' ');
+    return { at: `${path.relative(root, f)} ${m[1].trim().replace(/\s+/g, ' ')}`, sel: m[1].trim().split(',').pop().trim(), color: hex((m[2].match(/(?<![-\w])color:\s*(#[0-9a-f]{6}|#[0-9a-f]{3})\b/i) || [])[1]),
+      filled: /color-mix|rgba?\(/.test(back) ? [] : (back.match(/#[0-9a-f]{6}\b|#[0-9a-f]{3}\b/gi) || []).map(hex) };
+  }));
+};
+
+test('words on a filled button or badge read at 4.5:1 on every part of its colour', () => {
+  // A single plus sign beside a line of a diff: a sign needs 3:1.
+  const bad = rules().filter((r) => r.color && r.filled.length && !/\.rv-add-c/.test(r.sel)).filter((r) => Math.min(...r.filled.map((b) => ratio(r.color, b))) < 4.5).map((r) => r.at);
+  assert.deepEqual(bad, []);
+});
+
+test('a pale colour written for the dark window has another one in the light window', () => {
+  const all = rules(); const light = all.filter((r) => /data-theme="light"/.test(r.at)).map((r) => r.at).join('\n');
+  // Signs, not words, or on a surface that is dark in a light window too (the green hero, the small picture of a computer).
+  const other = /\.brand|\.cust-hero|\.vm-pip|\.prv-(star|pick)|\.computer-bar-sign|swoopdive-pill svg/;
+  const bad = all.filter((r) => r.color && !r.filled.length && !/data-theme/.test(r.at) && !other.test(r.at) && ratio(r.color, '#f1f7f3') < 4.5 && !light.includes('[data-theme="light"] ' + r.sel)).map((r) => `${r.at}: ${r.color}`);
+  assert.deepEqual(bad, []);
+});
+
+test('the quiet text of the green light window, and --muted, read at 4.5:1 on its fields', () => {
+  const css = (f) => fs.readFileSync(path.join(root, 'src', 'styles', f), 'utf8');
+  const quiet = css('emerald-carbon.css').match(/\[data-theme="light"\] \{[^}]*--text-400: (#[0-9a-f]{6})/)[1];
+  for (const bg of ['#dbe7e1', '#deebe4', '#ffffff']) assert.ok(ratio(quiet, bg) >= 4.5, `${quiet} on ${bg}`);
+  assert.match(css('app-1-base.css'), /^\.app \{ --muted: var\(--text-400\);/m, '--muted follows the surface');
+  assert.match(css('swoopdive-pill.css'), /\[data-theme="light"\] \{ --dive-ink: #0a675f; \}/);
 });

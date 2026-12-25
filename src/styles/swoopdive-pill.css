@@ -1,4 +1,7 @@
 /* The SwoopDive button beside Swarm, and its card for macOS's two switches. */
+/* Its colour for words: lighter in a dark window, darker in a light one, so they read at 4.5:1 in both. */
+:root { --dive-ink: #2dd4bf; }
+[data-theme="light"] { --dive-ink: #0a675f; }
 .swoopdive-pill-wrap { position: relative; display: inline-flex; align-items: center; gap: 4px; flex: none; }
 /* Its sign in its own color and its name, as Thinking and Swarm have theirs: a gray sign alone was not found. In a narrow window
    the names of Thinking and Swarm go first; this one stays as long as the row has room for it (app-2-chat.css hides them all
@@ -6,9 +9,9 @@
 @container (min-width: 550px) { .composer-topbar .swoopdive-pill:not(.blocked) .swarm-label { display: inline; } }
 .swarm-pill.swoopdive-pill { padding: 0 8px; min-width: 28px; justify-content: center; color: var(--text-200); }
 .swoopdive-pill svg { color: #14b8a6; }
-.swoopdive-pill.active { color: #0f9f90; background: color-mix(in srgb, #1accb8 16%, transparent); }
-.swoopdive-pill.active .swarm-state { background: #0f8f82; color: #fff; }
-.swoopdive-pill.blocked .swarm-state { background: var(--warning, #d97706); color: #fff; }
+.swoopdive-pill.active { color: var(--dive-ink); background: color-mix(in srgb, #1accb8 16%, transparent); }
+.swoopdive-pill.active .swarm-state { background: #0c7f73; color: #fff; }
+.swoopdive-pill.blocked .swarm-state { background: #b45309; color: #fff; }
 .swarm-pill.unused { opacity: .45; }
 .swoopdive-card {
   position: absolute; bottom: calc(100% + 10px); inset-inline-start: 0; z-index: 60;
@@ -25,10 +28,10 @@
 .composer-topbar .swoopdive-pill .swarm-state { display: inline; }
 /* "Auto" or "Ask first", and Pause, beside the button while SwoopDive is on. */
 .swarm-pill.swoopdive-sends, .swarm-pill.swoopdive-rest { padding: 0 8px; font-size: 11.5px; color: var(--text-300); }
-.swarm-pill.swoopdive-sends.ask { color: #0f9f90; box-shadow: inset 0 0 0 1px color-mix(in srgb, #1accb8 55%, transparent); }
+.swarm-pill.swoopdive-sends.ask { color: var(--dive-ink); box-shadow: inset 0 0 0 1px color-mix(in srgb, #1accb8 55%, transparent); }
 /* What waits for a yes: one button above the message box. */
 .swoopdive-yes { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 0 0 8px; font-size: 12px; color: var(--text-400); }
-.swoopdive-yes button { display: inline-flex; flex: none; white-space: nowrap; align-items: center; gap: 6px; color: #0f9f90; border-color: color-mix(in srgb, #1accb8 55%, transparent); }
+.swoopdive-yes button { display: inline-flex; flex: none; white-space: nowrap; align-items: center; gap: 6px; color: var(--dive-ink); border-color: color-mix(in srgb, #1accb8 55%, transparent); }
 /* One thing SwoopDive remembers, in Settings, with the button that lets it go. */
 .swoopdive-kept { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 3px 0; }
 .swoopdive-kept > span { min-width: 0; overflow-wrap: anywhere; }

@@ -188,7 +188,7 @@ export function MissionControlPane({
           <h2>Mission Control</h2>
           <p className="muted sb-summary">
             Every chat, team and background agent.{' '}
-            <b>{nNeeds}</b> need{nNeeds === 1 ? 's' : ''} you · <b>{nWorking}</b> working
+            <span>{nNeeds === 1 ? tf('{n} needs you', { n: nNeeds }) : tf('{n} need you', { n: nNeeds })} · {tf('{n} working', { n: nWorking })}</span>
             {board.agentsRunning ? <> · <b>{board.agentsRunning}</b> agent{board.agentsRunning === 1 ? '' : 's'} running</> : null}
             {board.total.tokens > 0 ? <> · all chats: {fmtTokens(board.total.tokens)} tokens, ≈ {fmtCost(board.total.usd)} at list price</> : null}
           </p>

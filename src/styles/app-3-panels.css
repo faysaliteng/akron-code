@@ -752,7 +752,7 @@ body.browser-maximized .conv-toolbar { visibility: hidden; }
 .plugin-auth:disabled { opacity: 0.55; cursor: default; }
 .badge { font-size: 10px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border-strong); }
 .badge.ok { color: var(--accent-text); border-color: var(--accent); background: var(--accent-soft); }
-.badge.warn { color: #e0a44a; border-color: #e0a44a; background: rgba(224, 164, 74, 0.12); }
+.badge.warn { color: var(--warn-ink, #e0a44a); border-color: #e0a44a; background: rgba(224, 164, 74, 0.12); }
 
 /* ---------- Scheduled tasks ---------- */
 .scheduled-panel { flex: 1; min-width: 0; box-sizing: border-box; container-type: inline-size; overflow-y: auto; max-width: 1020px; width: 100%; margin: 0 auto; padding: 22px 28px 44px; display: flex; flex-direction: column; gap: 12px; }
@@ -771,7 +771,7 @@ body.browser-maximized .conv-toolbar { visibility: hidden; }
 .sched-cwd-wrap { display: flex; align-items: center; gap: 6px; flex: 1 1 280px; }
 .sched-cwd-wrap input { flex: 1; min-width: 160px; }
 .sched-check { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-300); cursor: pointer; }
-.sched-form button.primary { padding: 8px 16px; border-radius: var(--radius-md); border: none; background: linear-gradient(135deg, #10b981, #059669); color: #ecfdf5; font-weight: 600; font-size: 12.5px; cursor: pointer; }
+.sched-form button.primary { padding: 8px 16px; border-radius: var(--radius-md); border: none; background: linear-gradient(135deg, #047857, #065f46); color: #ecfdf5; font-weight: 600; font-size: 12.5px; cursor: pointer; }
 .sched-form button.primary:disabled { opacity: 0.55; cursor: wait; }
 .inline-num { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-footnote); color: var(--text-400); }
 .inline-num input { padding: 6px 8px; }
@@ -824,7 +824,7 @@ body.browser-maximized .conv-toolbar { visibility: hidden; }
   font-size: var(--fs-caption); color: var(--text-300); line-height: 1.45;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%;
 }
-.kbd-hint { margin-inline-start: auto; font-size: 10px; color: var(--text-400); font-family: var(--micro); opacity: .8; }
+.kbd-hint { margin-inline-start: auto; font-size: 10px; color: var(--text-400); font-family: var(--micro); }
 
 /* Jump-to-message flash (search → conversation) */
 @keyframes msgFlash {
