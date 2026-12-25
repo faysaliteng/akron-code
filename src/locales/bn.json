@@ -4853,5 +4853,10 @@
 "Earlier steps":"আগের ধাপগুলো",
 "Glass blur":"গ্লাস ব্লার",
 "In progress":"চলছে",
-"Left out":"বাদ দেওয়া হয়েছে"
-}
+"Left out":"বাদ দেওয়া হয়েছে",
+"Good morning":"সুপ্রভাত",
+"Good afternoon":"শুভ অপরাহ্ন",
+"Good evening":"শুভ সন্ধ্যা",
+"This Mac":"এই Mac",
+"This PC":"এই PC",
+"{count} more are not shown here. Quick open finds every file.":"আরও {count}টি এখানে দেখানো হয়নি। দ্রুত খোলা প্রতিটি ফাইল খুঁজে পায়।"}

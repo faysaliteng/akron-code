@@ -4853,5 +4853,10 @@
 "Earlier steps":"पिछले चरण",
 "Glass blur":"ग्लास ब्लर",
 "In progress":"चल रहा है",
-"Left out":"छोड़ा गया"
-}
+"Left out":"छोड़ा गया",
+"Good morning":"सुप्रभात",
+"Good afternoon":"शुभ दोपहर",
+"Good evening":"शुभ संध्या",
+"This Mac":"यह Mac",
+"This PC":"यह PC",
+"{count} more are not shown here. Quick open finds every file.":"{count} और यहाँ नहीं दिखाए गए हैं। त्वरित खोलना हर फ़ाइल ढूँढ लेता है।"}

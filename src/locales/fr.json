@@ -4853,5 +4853,10 @@
 "Earlier steps":"Étapes précédentes",
 "Glass blur":"Flou de verre",
 "In progress":"En cours",
-"Left out":"Omis"
-}
+"Left out":"Omis",
+"Good morning":"Bonjour",
+"Good afternoon":"Bon après-midi",
+"Good evening":"Bonsoir",
+"This Mac":"Ce Mac",
+"This PC":"Ce PC",
+"{count} more are not shown here. Quick open finds every file.":"{count} de plus ne sont pas affichés ici. L'ouverture rapide trouve tous les fichiers."}

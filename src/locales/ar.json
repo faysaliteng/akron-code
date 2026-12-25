@@ -4853,5 +4853,10 @@
 "Earlier steps":"الخطوات السابقة",
 "Glass blur":"ضبابية الزجاج",
 "In progress":"قيد التنفيذ",
-"Left out":"تم تجاوزه"
-}
+"Left out":"تم تجاوزه",
+"Good morning":"صباح الخير",
+"Good afternoon":"طاب نهارك",
+"Good evening":"مساء الخير",
+"This Mac":"هذا الـ Mac",
+"This PC":"هذا الكمبيوتر",
+"{count} more are not shown here. Quick open finds every file.":"{count} أخرى غير معروضة هنا. الفتح السريع يجد كل ملف."}

@@ -954,7 +954,7 @@ body.browser-maximized .conv-toolbar { visibility: hidden; }
 .compliance-badge.tone-ok b { color: var(--ok-ink, #6ea86a); }
 .compliance-badge.tone-warn b { color: var(--warn-ink, #b45309); }
 .compliance-badge.tone-blocked b { color: var(--danger, #c2503c); }
-.compliance-badge.tone-unknown b { color: inherit; opacity: .6; }
+.compliance-badge.tone-unknown b { color: inherit; opacity: .8; }
 .compliance-badge.tone-warn { border-color: rgba(245,158,11,.35); }
 .compliance-badge.tone-blocked { border-color: rgba(194,80,60,.4); }
 
@@ -973,14 +973,14 @@ body.browser-maximized .conv-toolbar { visibility: hidden; }
   background: var(--bg-100);
   font-size: 12px;
 }
-.compliance-cell span { opacity: .55; font-size: 11px; text-transform: uppercase; letter-spacing: .03em; }
+.compliance-cell span { opacity: .8; font-size: 11px; text-transform: uppercase; letter-spacing: .03em; }
 .compliance-cell b { font-weight: 600; }
 .compliance-sub {
   margin: 14px 0 6px;
   font-size: 12px;
   text-transform: uppercase;
   letter-spacing: .04em;
-  opacity: .55;
+  opacity: .8;
 }
 .compliance-code {
   margin-inline-start: 8px;
@@ -988,7 +988,7 @@ body.browser-maximized .conv-toolbar { visibility: hidden; }
   padding: 1px 5px;
   border-radius: 4px;
   background: var(--bg-000);
-  opacity: .55;
+  opacity: .8;
   font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace);
 }
 .compliance-actions {

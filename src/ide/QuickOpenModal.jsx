@@ -31,6 +31,7 @@ export function QuickOpenModal({
   mode = 'files', // 'files' | 'symbols' | 'commands' | 'line'
   initialQuery = '',
   treeNodes = [],
+  loadFiles = null, // a large project: the tree holds only a part, so every file is read when this opens
   symbols = [], // [{ name, kind, line, col }]
   commands = [], // [{ id, title, shortcut, run }]
   onSelectFile,
@@ -54,7 +55,14 @@ export function QuickOpenModal({
     inputRef.current && inputRef.current.focus();
   }, [mode]);
 
-  const allFiles = useMemo(() => flattenTree(treeNodes), [treeNodes]);
+  const [everyNode, setEveryNode] = useState(null);
+  useEffect(() => {
+    if (!loadFiles) return undefined;
+    let gone = false;
+    loadFiles().then((r) => { if (!gone && r) setEveryNode(r.nodes); }).catch(() => {});
+    return () => { gone = true; };
+  }, [loadFiles]);
+  const allFiles = useMemo(() => flattenTree(everyNode || treeNodes), [everyNode, treeNodes]);
 
   const effectiveMode = query.startsWith('>')
     ? 'commands'

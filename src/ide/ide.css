@@ -646,6 +646,7 @@ body.ide-dragging-x .ide-resizer-v, body.ide-dragging-y .ide-resizer-h { backgro
 .ide-primary-btn:hover:not(:disabled) { background: var(--accent-strong); }
 .ide-primary-btn:disabled { opacity: 0.45; cursor: default; }
 .ide-empty-note { padding: 14px 12px; font-size: 12px; color: var(--text-400); }
+.ide-tree-cut { padding: 4px 10px 6px; font-size: 11.5px; line-height: 1.4; color: var(--text-400); overflow-wrap: anywhere; }
 
 /* Command Center Pill */
 .ide-command-center {

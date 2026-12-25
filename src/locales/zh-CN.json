@@ -4853,5 +4853,10 @@
 "Earlier steps":"更早的步骤",
 "Glass blur":"玻璃模糊",
 "In progress":"进行中",
-"Left out":"已略过"
-}
+"Left out":"已略过",
+"Good morning":"早上好",
+"Good afternoon":"下午好",
+"Good evening":"晚上好",
+"This Mac":"这台 Mac",
+"This PC":"这台电脑",
+"{count} more are not shown here. Quick open finds every file.":"另有 {count} 项未在此显示。快速打开可找到所有文件。"}
