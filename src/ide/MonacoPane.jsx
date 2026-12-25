@@ -982,7 +982,7 @@ export function MonacoPane({
           {activeTab && isMarkdownPath(activeTab.path) && !diffMode && (
             <button
               type="button"
-              className={'ide-mini-action' + (mdPreviewOn ? ' accent' : '')}
+              className={'ide-mini-action ide-md-toggle' + (mdPreviewOn ? ' accent' : '')}
               title="Toggle Rendered Markdown Preview"
               onClick={() => setMdPreviewOn((v) => !v)}
             >

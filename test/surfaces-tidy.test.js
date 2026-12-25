@@ -91,6 +91,8 @@ test('small rules of the pages around the talk stay', () => {
   assert.match(src('styles', 'first-run.css'), /\.fr-test \{ flex: none; white-space: nowrap;/, '"Play a test" stays on one line');
   assert.match(src('styles', 'narrow-window.css'), /\.ide-tabs-scroll:not\(:empty\) \{ min-width: 104px; \}\n@container \(max-width: 420px\) \{\n  \.ide-tabs-bar :is\(\.ide-ghost, \.ide-icon-btn:not\(\.active\), \.ide-save-key\) \{ display: none; \}/, 'the open file keeps its tab beside "Preview" and "Save"');
   assert.match(src('ide', 'MonacoPane.jsx'), /Save <kbd className="ide-save-key">/, '"Save" is not cut in a narrow editor: its shortcut goes first');
+  assert.match(src('styles', 'narrow-window.css'), /\.ide-tabs-bar \.ide-md-toggle \{ display: block; flex-shrink: 1;/, 'only "Preview" gives way, not the short key beside it');
+  assert.match(src('ide', 'MonacoPane.jsx'), /'ide-mini-action ide-md-toggle' \+ \(mdPreviewOn/);
   const gate = src('styles', 'app-4-team-ide.css');
   assert.match(gate, /\.license-gate \{[^}]*grid-template-columns: minmax\(0, 1fr\)/, 'a long account address does not push the card aside');
   assert.match(gate, /\.license-card \{[^}]*grid-template-columns: minmax\(0, 1fr\)/);

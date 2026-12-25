@@ -19,7 +19,7 @@
   .ide-tabs-bar .ide-tabs-scroll { flex-shrink: 1000; } /* the tab gives first, then the words of "Preview"; "Save" stays whole */
   .ide-tabs-bar .ide-editor-tools { flex-shrink: 1; min-width: 0; }
   .ide-tabs-bar .ide-command-center { padding: 0 6px; }
-  .ide-tabs-bar .ide-mini-action { display: block; flex-shrink: 1; min-width: 34px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ide-tabs-bar .ide-md-toggle { display: block; flex-shrink: 1; min-width: 34px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
 /* A narrow message box (also the IDE's, beside the editor): the choice Ask first | Auto stands with the model under the words,
    and both rows stay one row in every language. From the widest box to the narrowest. */
