@@ -1029,6 +1029,7 @@ details.deepseek-how-box[open] > summary { margin-bottom: 6px; }
 
 /* Queued messages (advanced per-conversation queue tray) */
 .queue-bar {
+  container-type: inline-size; /* the rows below ask how wide the tray is */
   max-width: var(--chat-max-w, 1220px); width: 100%; margin: 0 0 8px;
   border: 1px solid var(--border-strong); border-radius: 12px;
   background: color-mix(in srgb, var(--accent) 4%, var(--bg-100));
@@ -1119,6 +1120,11 @@ details.deepseek-how-box[open] > summary { margin-bottom: 6px; }
 }
 .queue-chip-actions {
   flex: 0 0 auto; display: inline-flex; align-items: center; gap: 4px; flex-wrap: nowrap;
+}
+/* A narrow tray: the message has the first line to itself, its buttons stand under it ("And th…" was all that was left of it). */
+@container (max-width: 480px) {
+  .queue-chip { flex-wrap: wrap; row-gap: 6px; }
+  .queue-chip-text { flex-basis: calc(100% - 64px); }
 }
 .queue-icon-btn, .queue-chip-btn {
   border: 1px solid var(--border); background: var(--bg-100); color: var(--text-300);

@@ -214,3 +214,18 @@ test('the message box writes each line in its own direction', () => {
   const rule = (/\.composer textarea \{[^}]*\}/.exec(readAppCss()) || [''])[0];
   assert.match(rule, /unicode-bidi: plaintext;/);
 });
+
+test('the list of chats folds when a side pane would stand past the edge of the window, also a list the user made wider', () => {
+  const { paneIsTight } = load('src/utils/narrowWindow.js');
+  const win = (innerWidth, dock) => ({ innerWidth, localStorage: { getItem: () => dock || null } });
+  for (const w of [760, 800, 935]) assert.equal(paneIsTight(win(w), 256), true, w + ' px');
+  assert.equal(paneIsTight(win(936), 256), false, 'list, talk and pane fit side by side');
+  assert.equal(paneIsTight(win(700), 256), false, 'the narrow window has a layout of its own');
+  assert.equal(paneIsTight(win(1000), 400), true, 'a list the user made wider');
+  assert.equal(paneIsTight(win(800, 'bottom'), 256), false, 'a pane under the talk needs no room beside it');
+  assert.match(read('src', 'App.jsx'), /usePaneTight\(sessionPane\.type, clampSidebar\(settings\.sidebarWidth\)\)/);
+});
+
+test('a queued message has a line of its own in a narrow tray', () => {
+  assert.match(readAppCss(), /@container \(max-width: 480px\) \{\s+\.queue-chip \{ flex-wrap: wrap;/);
+});
