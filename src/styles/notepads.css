@@ -26,7 +26,7 @@
 .np-actions { margin-inline-start: auto; display: flex; gap: 6px; flex-wrap: wrap; }
 .np-actions button, .np-rename button, .np-confirm button { display: inline-flex; align-items: center; gap: 4px; padding: 4px 9px; font-size: 12px; border-radius: 6px; border: 1px solid var(--border-strong); background: var(--bg-300); color: var(--text-100); cursor: pointer; }
 .np-actions button.on { background: var(--bg-200); color: var(--text-000); }
-.np-actions button.danger, .np-confirm button.danger { color: #f87171; }
+.np-actions button.danger, .np-confirm button.danger { color: var(--bad-ink, #f87171); }
 .np-rename { display: inline-flex; gap: 6px; align-items: center; }
 .np-rename input { padding: 4px 8px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--bg-300); color: var(--text-000); font: inherit; font-size: 13px; }
 .np-confirm { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border-strong); background: var(--bg-200); font-size: 13px; }

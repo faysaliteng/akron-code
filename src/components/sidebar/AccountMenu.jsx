@@ -49,7 +49,7 @@ export function AccountMenu({ label, openSettingsAt, onOpenGuide, onOpenSetup })
   useEffect(() => {
     const onKey = (e) => {
       if (e.key === 'Escape') { setOpen(false); return; }
-      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key === '/') {
+      if ((e.metaKey || e.ctrlKey) && e.key === '/') { // with Shift too: "/" is Shift+7 on a German keyboard
         e.preventDefault();
         openSettingsAt('shortcuts');
       }

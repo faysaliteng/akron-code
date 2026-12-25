@@ -9,7 +9,7 @@ import { STYLES, uid, usedTokens, resolveEffectiveContextWindow, effectiveUsageF
 import { formatDoctorReport } from '../utils/doctorReport.js';
 import { startGoal, goalPrompt, goalLabel } from '../utils/goals.js';
 import { freshCopyFields } from '../utils/subchats.js';
-import { platformKeys } from '../ide/shortcuts.js';
+import { shortcutLabel } from '../ide/shortcuts.js';
 import { SWOOPDIVE_ON_EVENT } from '../utils/swoopdiveChat.js';
 import { requestSettingsFocus } from '../utils/settingsFocus.js';
 import { rewindSkippedLines } from '../utils/rewindResult.js';
@@ -700,7 +700,7 @@ export async function runSlashCommandImpl(raw, opts = {}, ctx = {}) {
       break;
     }
     case 'quit':
-      note('`/quit` — Akron Code is a GUI app, so there is no terminal to exit. ' + platformKeys('Close the window (⌘W) to quit, or use the app menu.'));
+      note('`/quit` — Akron Code is a GUI app, so there is no terminal to exit. Quit it from the app menu or the tray icon.');
       break;
     case 'pr-comments':
       note('`/pr-comments` — pull request comments are reviewed in the Artifacts / GitHub panel. Connect a repo with `/init` and view PRs there.');
@@ -724,7 +724,7 @@ export async function runSlashCommandImpl(raw, opts = {}, ctx = {}) {
       setPanel((p) => (p === 'search' ? 'chats' : 'search'));
       break;
     case 'alias':
-      note('`/alias` — command aliases are configured in Settings → Commands. Project commands live in `.claude/commands/*.md`.');
+      note('Akron Code has no command aliases. A command of your own is a file: `.claude/commands/name.md` in the project gives you `/name`.');
       break;
     case 'focus':
       note('`/focus` — narrow the working set with a project (Projects panel) or `/add-dir`.');
@@ -833,7 +833,7 @@ export async function runSlashCommandImpl(raw, opts = {}, ctx = {}) {
       const r = await window.autobot.setFeatures(next); // main may ask first; after a no nothing changes
       if (r && r.declined) { note('Nothing was changed.'); break; }
       setFeatures(next);
-      note('Chrome control (CDP) is now **' + (on ? 'ON' : 'OFF') + '**. Point it at a running Chrome with `--remote-debugging-port=9222` (Settings → Chrome host/port).');
+      note('Chrome control (CDP) is now **' + (on ? 'ON' : 'OFF') + '**. Point it at a running Chrome with `--remote-debugging-port=9222` (Settings → Permissions & Privacy, Chrome host and port).');
       break;
     }
     case 'daemon': {
@@ -869,7 +869,7 @@ export async function runSlashCommandImpl(raw, opts = {}, ctx = {}) {
     }
     case 'ide': {
       setWorkbenchMode('ide');
-      note('Switched to **IDE Mode** (Monaco Editor, File Explorer, Search, Source Control & PTY Terminal). ' + platformKeys('Press `⌘⇧E` to toggle back.'));
+      note('Switched to **IDE Mode** (Monaco Editor, File Explorer, Search, Source Control & PTY Terminal). ' + (shortcutLabel('toggleWorkbench') ? 'Press `' + shortcutLabel('toggleWorkbench') + '` to toggle back.' : ''));
       break;
     }
     case 'desktop': {
@@ -881,7 +881,7 @@ export async function runSlashCommandImpl(raw, opts = {}, ctx = {}) {
       break;
     }
     case 'keybindings': {
-      note('Keybindings are configured in **Settings → Shortcuts** (they are stored with the app, not in a JSON file). ' + platformKeys('Press `⌘K` for the command palette.'));
+      note('Keyboard shortcuts are changed in **Settings → Shortcuts**; your own are kept in `~/.autobot/keybindings.json`.' + (shortcutLabel('commandCenter') ? ' Press `' + shortcutLabel('commandCenter') + '` for the command palette.' : ''));
       break;
     }
     case 'scroll-speed': {

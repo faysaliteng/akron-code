@@ -101,7 +101,7 @@ test('the window: stars and count on a card, reviews drawn as text, the form onl
   assert.match(panel, /Loading reviews…/);
   const src = fs.readFileSync(path.join(ROOT, 'src/components/customizations/PluginReviews.jsx'), 'utf8');
   assert.ok(!src.includes('dangerouslySetInnerHTML'), 'a review is never drawn as markup');
-  assert.match(src, /Sign in to your Akron account in Settings › Account to rate/);
+  assert.match(src, /Sign in to your Akron account to rate/);
   assert.match(src, /maxLength=\{MAX_REVIEW\}/);
 });
 

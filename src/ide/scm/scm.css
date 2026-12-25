@@ -9,7 +9,7 @@
 .scm-spacer { flex: 1 1 auto; }
 .scm-host { flex: 1 1 auto; min-height: 0; min-width: 0; }
 .scm-note { padding: 18px; font-size: 12px; color: var(--text-300); }
-.scm-error { padding: 12px 18px; font-size: 12px; color: #ef4444; }
+.scm-error { padding: 12px 18px; font-size: 12px; color: var(--bad-ink, #ef4444); }
 
 /* merge editor */
 .scm-merge-top { display: flex; flex: 0 0 38%; min-height: 90px; border-bottom: 1px solid var(--border-strong); }
@@ -25,7 +25,7 @@
 .scm-conflict-row .scm-conflict-name { font-family: var(--mono); cursor: pointer; min-width: 120px; }
 .scm-conflict-row .scm-conflict-name:hover { color: var(--accent-text, var(--accent)); }
 .scm-conflict-row.on .scm-conflict-name { color: var(--accent-text, var(--accent)); font-weight: 600; }
-.scm-ok { font-size: 11px; color: #10b981; padding: 2px 0; }
+.scm-ok { font-size: 11px; color: var(--ok-ink, #10b981); padding: 2px 0; }
 .scm-side-choice { display: flex; gap: 8px; flex-wrap: wrap; padding: 16px 18px; }
 
 /* Monaco decorations in the result editor */
@@ -37,7 +37,7 @@
 .scm-deco-gutter-incoming { border-left: 3px solid #3b82f6; }
 
 /* Source Control panel additions */
-.ide-git-badge.uu, .ide-git-badge.aa, .ide-git-badge.dd, .ide-git-badge.au, .ide-git-badge.ua, .ide-git-badge.du, .ide-git-badge.ud { color: #ef4444; }
+.ide-git-badge.uu, .ide-git-badge.aa, .ide-git-badge.dd, .ide-git-badge.au, .ide-git-badge.ua, .ide-git-badge.du, .ide-git-badge.ud { color: var(--bad-ink, #ef4444); }
 .scm-merge-banner { margin: 6px 8px 0; padding: 6px 8px; border-radius: 6px; font-size: 11px; color: var(--text-100, var(--text-000)); background: color-mix(in srgb, #f59e0b 14%, transparent); border: 1px solid color-mix(in srgb, #f59e0b 40%, transparent); }
 .scm-sparkle { min-width: 28px; justify-content: center; }
 .scm-pr { margin: 6px 8px; padding: 8px; border: 1px solid var(--border-strong); border-radius: 8px; display: flex; flex-direction: column; gap: 6px; background: var(--bg-100); }

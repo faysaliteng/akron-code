@@ -149,7 +149,7 @@ export function AgentsMdSection({ cwd, setNotice }) {
       </p>
 
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 6, fontSize: 11.5 }}>
-        <code style={{ opacity: 0.85, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{activePath}</code>
+        <code style={{ opacity: 0.85, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={activePath}>{activePath}</code>
         <span className="muted" style={{ margin: 0, flexShrink: 0 }}>
           {linesCount} lines · ~{fmtNumber(approxTokens)} tokens{dirty ? ' · unsaved' : ''}
         </span>
@@ -204,7 +204,7 @@ export function AgentsMdSection({ cwd, setNotice }) {
             Reload from Disk
           </button>
         </div>
-        {statusMsg && <span className="muted" style={{ margin: 0, color: '#10b981' }}>{statusMsg}</span>}
+        {statusMsg && <span className="muted" style={{ margin: 0, color: 'var(--ok-ink, #10b981)' }}>{statusMsg}</span>}
       </div>
     </div>
   );

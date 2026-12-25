@@ -54,7 +54,7 @@ export function ProjectSettingsPanel({ cwd, projects = NONE, setProjects, active
 
   return (
     <div className="settings-card" data-testid="project-settings-panel">
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+      <div className="settings-card-head" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
         <h3 style={{ margin: 0 }}><Icon name="Folder" size={14} /> Project Workspace &amp; 20,000-Token Customizations Budget</h3>
         <button type="button" className="btn-mini" disabled={busy} onClick={loadBudget}>
           <Icon name="Refresh" size={12} /> {busy ? 'Analyzing…' : 'Recalculate'}

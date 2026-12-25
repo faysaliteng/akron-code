@@ -403,7 +403,7 @@ function noteLocal(st, section, cur, now) {
 
 // ---------- network ----------
 const offError = () => ({ ok: false, off: true, error: 'Settings sync is turned off in Settings › Permissions & Privacy › Network & Privacy.' });
-const signInError = () => ({ ok: false, needsSignIn: true, error: 'Sign in to your Akron account (Settings › Account) to sync settings.' });
+const signInError = () => ({ ok: false, needsSignIn: true, error: 'Sign in to your Akron account to sync settings.' });
 const fail = (e) => ({ ok: false, error: String((e && e.message) || e || 'Could not reach akroncode.dev'), code: (e && e.code) || '', status: (e && e.status) || 0 });
 
 function passphrase(d) {

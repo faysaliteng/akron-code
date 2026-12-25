@@ -1,6 +1,7 @@
-import React, { useState, useMemo, useRef, useSyncExternalStore } from 'react';
+import React, { useCallback, useEffect, useState, useMemo, useRef, useSyncExternalStore } from 'react';
 import { useDismiss } from '../utils/appHelpers.jsx';
 import { shortcutLabels } from './shortcuts';
+import { tf } from '../i18n-dom.js';
 import { getActiveIconTheme, getFileIcon, getIconThemeVersion, onIconThemeChanged } from './extensions/extensionHost.js';
 import './extensions/extensions.css';
 
@@ -53,6 +54,8 @@ function TreeNode({
   onOpenFile,
   onContextMenu,
   onMoveEntry,
+  readFolders,
+  onReadFolder,
 }) {
   const [dropOver, setDropOver] = useState(false);
   useSyncExternalStore(onIconThemeChanged, getIconThemeVersion); // re-render when icons load or the theme changes
@@ -60,6 +63,10 @@ function TreeNode({
   const isOpen = !!expanded[node.path];
   const isActive = !node.isDir && activeFile === node.path;
   const gitStatus = !node.isDir ? badgeForRel(node.relPath, statusMap) : null;
+  // A folder the tree has not read (a large project, or a deep one): read when it is opened, and again after a refresh.
+  const isUnread = !!(node.isDir && node.unread);
+  useEffect(() => { if (isUnread && isOpen && onReadFolder) onReadFolder(node.relPath); }, [node, isUnread, isOpen, onReadFolder]);
+  const own = isUnread ? readFolders && readFolders[node.relPath] : { nodes: node.children, cut: 0 };
 
   return (
     <div>
@@ -110,7 +117,7 @@ function TreeNode({
         <span className="ide-tree-name">{node.name}</span>
         {gitStatus && <span className={'ide-git-badge ' + gitStatus.toLowerCase()}>{gitStatus}</span>}
       </div>
-      {node.isDir && isOpen && Array.isArray(node.children) && node.children.map((ch) => (
+      {node.isDir && isOpen && own && Array.isArray(own.nodes) && own.nodes.map((ch) => (
         <TreeNode
           key={ch.path}
           node={ch}
@@ -122,15 +129,26 @@ function TreeNode({
           onOpenFile={onOpenFile}
           onContextMenu={onContextMenu}
           onMoveEntry={onMoveEntry}
+          readFolders={readFolders}
+          onReadFolder={onReadFolder}
         />
       ))}
+      {node.isDir && isOpen && own && <CutNote cut={own.cut} depth={depth + 1} />}
     </div>
   );
+}
+
+/** The last line of a folder with more entries than the tree draws. */
+function CutNote({ cut, depth }) {
+  if (!cut) return null;
+  return <div className="ide-tree-cut" style={{ paddingLeft: `${22 + depth * 13}px` }}>{tf('{count} more are not shown here. Quick open finds every file.', { count: cut.toLocaleString() })}</div>;
 }
 
 export function FileTree({
   cwd,
   nodes = [],
+  cut = 0,
+  onReadFolder,
   gitStatus = null,
   activeFile = null,
   onOpenFile,
@@ -150,6 +168,13 @@ export function FileTree({
   const [modalPrompt, setModalPrompt] = useState(null); // { kind: 'newFile'|'newFolder'|'rename', targetPath, parentDir, value }
 
   const statusMap = useMemo(() => treeStatusMap(cwd, gitStatus), [cwd, gitStatus]);
+
+  const [readFolders, setReadFolders] = useState({}); // relPath -> { nodes, cut } of the folders read on opening
+  useEffect(() => { setReadFolders({}); }, [cwd]);
+  const readFolder = useCallback(async (relPath) => {
+    const got = onReadFolder ? await onReadFolder(relPath).catch(() => null) : null;
+    if (got) setReadFolders((m) => ({ ...m, [relPath]: got }));
+  }, [onReadFolder]);
 
   const toggleDir = (p) => setExpanded((prev) => ({ ...prev, [p]: !prev[p] }));
 
@@ -258,7 +283,7 @@ export function FileTree({
             }}
           />
           <button type="button" onClick={submitPrompt}>OK</button>
-          <button type="button" onClick={() => setModalPrompt(null)}>×</button>
+          <button type="button" aria-label="Cancel" title="Cancel" onClick={() => setModalPrompt(null)}>×</button>
         </div>
       )}
 
@@ -282,8 +307,11 @@ export function FileTree({
             onOpenFile={onOpenFile}
             onContextMenu={handleContext}
             onMoveEntry={moveEntry}
+            readFolders={readFolders}
+            onReadFolder={readFolder}
           />
         ))}
+        <CutNote cut={cut} depth={0} />
       </div>
 
       {ctxMenu && (

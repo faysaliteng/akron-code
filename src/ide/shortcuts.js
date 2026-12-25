@@ -1,7 +1,7 @@
 // OS-aware keyboard shortcut labels for macOS vs Windows/Linux. Commands the user can rebind
 // (Settings › Shortcuts, src/ide/keybindings.js) show the chord in use.
 import { shortcutLabel } from './keybindings.js';
-export { matchesShortcut } from './keybindings.js';
+export { matchesShortcut, shortcutLabel } from './keybindings.js';
 
 export function isWinPlatform(overridePlatform) {
   if (overridePlatform) {
@@ -49,6 +49,12 @@ export function shortcutLabels(overridePlatform) {
     quickEntry: isWin ? 'Ctrl+Shift+Space' : '⌘⇧Space',
     revealLabel: isWin ? 'Reveal in Explorer' : 'Reveal in Finder',
   };
+}
+
+/** ' (⇧⌘E)' behind a button's name: the chord in use, '' when the user removed it. */
+export function keyHint(id, overridePlatform) {
+  const label = shortcutLabel(id, overridePlatform || (isWinPlatform() ? 'win32' : 'darwin'));
+  return label ? ` (${label})` : '';
 }
 
 // Mac key glyphs and the words Windows and Linux use for them (item 70: a

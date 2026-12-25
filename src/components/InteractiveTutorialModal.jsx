@@ -345,7 +345,7 @@ export function InteractiveTutorialModal({
                     </div>
                     <p>Active pill model: <code>{(provider && provider.model) || 'auto'}</code> · Mode: <b>{active.shortName}</b> · Permissions: <b>{permissions || 'auto'}</b>.</p>
                     <button type="button" className="tc-btn" onClick={() => { onClose && onClose(); onOpenSettings && onOpenSettings('providers'); }}>
-                      <Icon name="Settings" size={13} /> Open Models &amp; Providers
+                      <Icon name="Settings" size={13} /> Open Models &amp; Accounts
                     </button>
                   </div>
 

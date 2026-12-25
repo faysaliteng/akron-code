@@ -24,7 +24,7 @@
 .tr-dot.done { background: var(--green); }
 .tr-dot.error, .tr-dot.killed { background: var(--red); }
 @keyframes tr-pulse { 50% { opacity: 0.35; } }
-.tr-reroute { font-size: 11px; color: #f59e0b; }
+.tr-reroute { font-size: 11px; color: var(--warn-ink, #f59e0b); }
 .tr-override { display: flex; gap: 4px; align-items: center; }
 .tr-override input { width: 130px; background: var(--bg-000); color: var(--text); border: 1px solid var(--border-strong); border-radius: 5px; padding: 2px 6px; font: inherit; font-size: 11.5px; }
 .tr-override .on { color: var(--accent-text, var(--accent)); font-size: 11px; }
@@ -35,7 +35,7 @@
 @media (prefers-reduced-motion: reduce) { .tr-dot.running { animation: none; } }
 .tr-spacer { flex: 1; }
 .tr-chip { display: inline-flex; font-size: 10.5px; line-height: 16px; padding: 0 6px; border-radius: 999px; background: var(--bg-200); color: var(--text-200); }
-.tr-chip.warn { background: rgba(245, 158, 11, 0.14); color: #f59e0b; }
+.tr-chip.warn { background: rgba(245, 158, 11, 0.14); color: var(--warn-ink, #f59e0b); }
 .tr-chip.ok { background: rgba(34, 197, 94, 0.14); color: var(--green); margin-top: 3px; }
 .tr-chip.bad { background: rgba(239, 68, 68, 0.14); color: var(--red); margin-top: 3px; }
 .tr-status + .tr-chip, .tr-chip.warn { margin-top: 3px; }

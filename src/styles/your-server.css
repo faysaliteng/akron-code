@@ -14,7 +14,7 @@
   position: absolute; bottom: calc(100% + 6px); inset-inline-end: 0; white-space: nowrap; font-size: 12px;
   padding: 4px 8px; border-radius: 6px; background: var(--bg-200); color: var(--text-200); border: 1px solid var(--border);
 }
-.run-on-server-note.error { color: #f87171; }
+.run-on-server-note.error { color: var(--bad-ink, #f87171); }
 .run-on-server-pop {
   position: absolute; bottom: calc(100% + 8px); inset-inline-end: 0; z-index: 30; width: min(300px, calc(100vw - 32px));
   display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 10px;
@@ -33,6 +33,6 @@
 .your-server-pick { display: flex; flex-direction: column; gap: 6px; margin: 6px 0; }
 .your-server-check { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .your-server-badge { font-size: 11px; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--border); color: var(--accent-text); }
-.your-server-warn { color: #f59e0b; }
+.your-server-warn { color: var(--warn-ink, #f59e0b); }
 .your-server-join { margin-top: 8px; }
 .your-server-join summary { cursor: pointer; font-size: 13px; color: var(--text-300); }

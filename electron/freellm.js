@@ -20,7 +20,7 @@ const CONFIG_FILE = path.join(CONFIG_DIR, 'freellm.json');
 const DEFAULT_EXTERNAL_URLS = ['http://127.0.0.1:31415/v1'];
 
 let _fallbackKeyProvider = null;
-const NO_MODEL_CONNECTED = 'no AI model is connected yet — open Settings → Models & Providers to sign in to a subscription or add an API key (gateway users: add keys to ~/.autobot/freellm.json)';
+const NO_MODEL_CONNECTED = 'no AI model is connected yet — open Settings → Models & Accounts to sign in to a subscription or add an API key (gateway users: add keys to ~/.autobot/freellm.json)';
 
 let _fallbackKeyHosts = [];
 // hosts: extra hostnames the fallback key was issued for (loopback is always allowed).

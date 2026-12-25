@@ -14,6 +14,7 @@ import { isMaskedKey, typedKeyValue } from '../../utils/providerKeyMask.js';
 import { ProjectSettingsPanel } from './ProjectSettingsPanel.jsx';
 import { showMatch } from '../../utils/showMatch.js';
 import { tf } from '../../i18n-dom.js';
+import { platformKeys } from '../../ide/shortcuts.js';
 import { SwoopDivePanel, SwoopDiveAnchor } from '../swoopdive/SwoopDivePanel.jsx'; // SwoopDive: Akron's own computer-use agent
 
 const SETTINGS_GROUP_LABELS = { general: 'General', models: 'Models', agent: 'Agent', code: 'Code', integrations: 'Integrations', system: 'System' };
@@ -1178,7 +1179,7 @@ export function SettingsModalBody({
                       {testVoice.state === 'recording' ? ` Stop recording (${testVoice.seconds}s)` : (testVoice.state === 'transcribing' ? ' Transcribing…' : ' Test Microphone')}
                     </button>
                     {testVoice.statusNote && <span className="muted" style={{ margin: 0 }}>{testVoice.statusNote}</span>}
-                    {voiceTestErr && <span style={{ color: '#f87171', fontSize: 12 }}>{voiceTestErr}</span>}
+                    {voiceTestErr && <span style={{ color: 'var(--bad-ink, #f87171)', fontSize: 12 }}>{voiceTestErr}</span>}
                   </div>
                   {voiceTestOut && (
                     <div className="ct-row" style={{ marginTop: 10 }}>
@@ -1281,7 +1282,7 @@ export function SettingsModalBody({
             {section === 'memory' && (
               <>
                 <div className="settings-card">
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                  <div className="settings-card-head" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                     <h3 style={{ margin: 0 }}><Icon name="Memory" size={14} /> Long-Term Memory</h3>
                     <button type="button" className="btn-mini" onClick={() => setSection('agentsmd')}>Edit AGENTS.md →</button>
                   </div>
@@ -1439,7 +1440,7 @@ export function SettingsModalBody({
                   {window.autobot && window.autobot.storeCopy
                     ? <p className="muted">To start Akron Code when you sign in, turn it on in Windows Settings › Apps › Startup.</p>
                     : <label className="check"><input type="checkbox" checked={!!settings.launchAtLogin} onChange={(e) => setSettings({ ...settings, launchAtLogin: e.target.checked })} /> Launch Akron Code at login</label>}
-                  <label className="check"><input type="checkbox" checked={!!features.quickEntry} onChange={(e) => saveFeat({ ...features, quickEntry: e.target.checked })} /> Quick Entry (global hotkey CmdOrCtrl+Shift+Space)</label>
+                  <label className="check"><input type="checkbox" checked={!!features.quickEntry} onChange={(e) => saveFeat({ ...features, quickEntry: e.target.checked })} /> {tf('Quick Entry (global hotkey {keys})', { keys: platformKeys('⌘⇧Space') })}</label>
                 </div>
                 <WorkStyleCard settings={settings} setSettings={setSettings} />
                 <SettingsSyncCard setNotice={setNotice} />
@@ -1483,7 +1484,7 @@ export function SettingsModalBody({
 
           <footer className="settings-foot">
             <div className="settings-foot-inner">
-              <span className="muted" style={{ margin: 0 }}>{formatFooterModelSummary(provider, orchestrator)}</span>
+              <span className="muted" style={{ margin: 0 }} title={formatFooterModelSummary(provider, orchestrator)}>{formatFooterModelSummary(provider, orchestrator)}</span>
               <div className="modal-actions">
                 <button onClick={testProvider}>Test connection</button>
                 <button className="primary" onClick={onClose}>{T('settings.done')}</button>

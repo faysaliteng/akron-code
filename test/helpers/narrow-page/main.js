@@ -18,7 +18,7 @@ ipcMain.on('seed', (e) => {
   const settings = { theme: now.theme || 'dark', locale: now.locale || 'en', firstRunDone: true, surfaceFinish: 'emerald-carbon' };
   const conv = { id: 'c1', title: 'Answer Omar about the desk he wants to pick up', cwd: '/work/desk', createdAt: 1798160000000, updatedAt: 1798160038000, messages: talk(now) };
   const provider = { baseURL: '', model: now.model || 'claude-sonnet-5-6', oauthProvider: 'claude:made-up', routingMode: 'direct' };
-  e.returnValue = { settings, wide: now.width || 1240, storage: { 'autobot:settings': settings, 'autobot:convs': [conv], 'autobot:activeId': '"c1"', 'autobot:openTabs': ['c1'], 'autobot:workbenchMode': JSON.stringify(now.view || 'agent'), 'autobot:workspace:c1': '"/work/desk"',
+  e.returnValue = { settings, wide: now.width || 1240, answers: now.answers || {}, storage: { 'autobot:settings': settings, 'autobot:convs': [conv], 'autobot:activeId': '"c1"', 'autobot:openTabs': ['c1'], 'autobot:workbenchMode': JSON.stringify(now.view || 'agent'), 'autobot:workspace:c1': '"/work/desk"',
     'autobot:provider': provider, 'autobot:sessionConfigs': { c1: { provider } }, 'akron:deepdive-chats': now.swoopdive ? ['c1'] : [], 'autobot:envPaneClosed': now.pane ? '0' : '1' } };
 });
 const report = []; const errors = []; const left = variants.map((v, i) => ({ ...v, i }));

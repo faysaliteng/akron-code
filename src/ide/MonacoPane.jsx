@@ -1092,7 +1092,7 @@ export function MonacoPane({
             <span>Next Edit @ L{nextEdit.line}: <code>{nextEdit.reason || 'Update reference'}</code></span>
             <span className="ide-next-edit-hint">Tab to jump</span>
             <button type="button" className="ide-primary-btn" onClick={applyNextEdit}>Apply (Alt+])</button>
-            <button type="button" className="ide-mini-action" onClick={() => setNextEdit(null)}>×</button>
+            <button type="button" className="ide-mini-action" aria-label="Dismiss" title="Dismiss" onClick={() => setNextEdit(null)}>×</button>
           </div>
         )}
       </div>

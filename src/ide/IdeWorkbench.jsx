@@ -167,18 +167,28 @@ export function IdeWorkbench({
   const filesExcludeRef = useRef(filesExcludeKey);
   filesExcludeRef.current = filesExcludeKey;
   const treeReqRef = useRef(0);
-  const refreshTree = useCallback(async () => {
-    if (!cwd || !window.autobot?.ideReadTree) return;
-    const req = ++treeReqRef.current;
-    const exclude = filesExcludeRef.current ? filesExcludeRef.current.split('\n') : [];
-    const res = await window.autobot.ideReadTree({ cwd, exclude });
-    if (req === treeReqRef.current && res && res.ok) {
-      const key = filesExcludeRef.current;
-      const hidden = excludeMatcher(key ? key.split('\n') : []);
-      const prune = (nodes) => (nodes || []).filter((n) => !hidden(n.relPath || '')).map((n) => (Array.isArray(n.children) ? { ...n, children: prune(n.children) } : n));
-      setTreeNodes(key ? prune(res.nodes) : (res.nodes || []));
-    }
+  const [treeLeft, setTreeLeft] = useState({ partial: false, cut: 0 }); // a large project: what the tree has not read
+  // The tree, or a part of it (`under`: one folder; `maxEntries`: all files, for quick open).
+  const readNodes = useCallback(async (more = {}) => {
+    if (!cwd || !window.autobot?.ideReadTree) return null;
+    const key = filesExcludeRef.current;
+    const res = await window.autobot.ideReadTree({ cwd, exclude: key ? key.split('\n') : [], ...more });
+    if (!res || !res.ok) return null;
+    if (more.under && res.under !== more.under) return null; // an older Akron on the other computer sent the whole tree
+    const now = filesExcludeRef.current;
+    const hidden = excludeMatcher(now ? now.split('\n') : []);
+    const prune = (nodes) => (nodes || []).filter((n) => !hidden(n.relPath || '')).map((n) => (Array.isArray(n.children) ? { ...n, children: prune(n.children) } : n));
+    return { nodes: now ? prune(res.nodes) : (res.nodes || []), cut: res.cut || 0, partial: !!(res.truncated || res.deeper) };
   }, [cwd]);
+  const refreshTree = useCallback(async () => {
+    const req = ++treeReqRef.current;
+    const got = await readNodes();
+    if (req !== treeReqRef.current || !got) return;
+    setTreeNodes(got.nodes);
+    setTreeLeft({ partial: got.partial, cut: got.cut });
+  }, [readNodes]);
+  const readFolder = useCallback((relPath) => readNodes({ under: relPath }), [readNodes]);
+  const readAllFiles = useCallback(() => readNodes({ maxEntries: 50000, maxDepth: 24 }), [readNodes]);
   const filesExcludeSeen = useRef(filesExcludeKey);
   useEffect(() => {
     if (filesExcludeSeen.current === filesExcludeKey) return;
@@ -1028,6 +1038,8 @@ export function IdeWorkbench({
                 <FileTree
                   cwd={cwd}
                   nodes={treeNodes}
+                  cut={treeLeft.cut}
+                  onReadFolder={readFolder}
                   gitStatus={gitStatus}
                   activeFile={activeTabPath}
                   onOpenFile={(p) => openFile(p)}
@@ -1367,6 +1379,7 @@ export function IdeWorkbench({
           mode={quickOpen.mode}
           initialQuery={quickOpen.initialQuery || ''}
           treeNodes={treeNodes}
+          loadFiles={treeLeft.partial ? readAllFiles : null}
           symbols={quickOpen.symbols}
           commands={ideCommands}
           onSelectFile={(p) => openFile(p)}

@@ -3,7 +3,8 @@ require('./helpers/seal-home'); // sealed temp home (never the owner's real file
 // Item 65: every look keeps text readable, dark and light. Tokens are parsed from the CSS:
 // src/styles/looks.css for the seven palettes, app-1-base.css + emerald-carbon.css for the
 // default Akron look. Body text (--text-000/100/200) must reach 4.5:1 (WCAG AA) on the main
-// surfaces (--bg-000 and --bg-100); muted text (--text-300) must reach 3:1.
+// surfaces (--bg-000 and --bg-100), and since 25 Dec so must the quiet text (--text-300/400: hints, dates, examples in
+// empty fields), which stood at 2.6:1 to 3.8:1 in half of the looks.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
@@ -50,6 +51,7 @@ function allLooks() {
 }
 
 const BODY = ['text-000', 'text-100', 'text-200'];
+const QUIET = ['text-300', 'text-400'];
 const SURFACES = ['bg-000', 'bg-100'];
 
 test('the contrast helper matches WCAG', () => {
@@ -64,21 +66,19 @@ test('all eight looks are checked, dark and light', async () => {
   for (const l of LOOKS) for (const mode of ['dark', 'light']) {
     const t = looks[`${l.id}/${mode}`];
     assert.ok(t, `${l.id}/${mode} has tokens`);
-    for (const k of [...BODY, 'text-300', ...SURFACES]) assert.match(String(t[k]), /^#[0-9a-f]{6}$/, `${l.id}/${mode} --${k}`);
+    for (const k of [...BODY, ...QUIET, ...SURFACES]) assert.match(String(t[k]), /^#[0-9a-f]{6}$/, `${l.id}/${mode} --${k}`);
   }
   assert.strictEqual(Object.keys(looks).length, LOOKS.length * 2);
 });
 
-test('every look: body text at least 4.5:1, muted text at least 3:1 on the main surfaces', () => {
+test('every look: body text and quiet text at least 4.5:1 on the main surfaces', () => {
   const fails = [];
   for (const [name, t] of Object.entries(allLooks())) {
     for (const bg of SURFACES) {
-      for (const tx of BODY) {
+      for (const tx of [...BODY, ...QUIET]) {
         const r = contrast(t[tx], t[bg]);
         if (r < 4.5) fails.push(`${name}: --${tx} ${t[tx]} on --${bg} ${t[bg]} is ${r.toFixed(2)}:1`);
       }
-      const r = contrast(t['text-300'], t[bg]);
-      if (r < 3) fails.push(`${name}: --text-300 ${t['text-300']} on --${bg} ${t[bg]} is ${r.toFixed(2)}:1`);
     }
   }
   assert.deepStrictEqual(fails, []);
@@ -88,6 +88,6 @@ test('the Akron look reads on the carbon weave and its cards too', () => {
   const t = allLooks()['akron/dark'];
   // The darkest stop of the weave and the card fill (emerald-carbon.css).
   for (const bg of ['#0b110f', '#070b0a', '#0e1512']) {
-    for (const tx of BODY) assert.ok(contrast(t[tx], bg) >= 4.5, `--${tx} on ${bg}`);
+    for (const tx of [...BODY, ...QUIET]) assert.ok(contrast(t[tx], bg) >= 4.5, `--${tx} on ${bg}`);
   }
 });

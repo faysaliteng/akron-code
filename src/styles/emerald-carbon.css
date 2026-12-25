@@ -39,7 +39,7 @@
   --text-100: #16332a;
   --text-200: #294e42;
   --text-300: #466e60;
-  --text-400: #668a7d;
+  --text-400: #527267;
   --border: rgba(5, 150, 105, 0.16);
   --border-strong: rgba(5, 150, 105, 0.32);
   background:
@@ -165,9 +165,9 @@
 }
 .conv-menu-pop button:hover { background: var(--accent-soft); color: var(--text-000); }
 .conv-menu-pop button:hover .icon { color: var(--accent-text); }
-.conv-menu-pop button.danger { color: #f87171; }
-.conv-menu-pop button.danger .icon { color: #f87171; }
-.conv-menu-pop button.danger:hover { background: rgba(239, 68, 68, 0.14); color: #fca5a5; }
+.conv-menu-pop button.danger { color: var(--bad-ink, #f87171); }
+.conv-menu-pop button.danger .icon { color: var(--bad-ink, #f87171); }
+.conv-menu-pop button.danger:hover { background: rgba(239, 68, 68, 0.14); color: var(--bad-ink, #fca5a5); }
 .conv-menu-sep { height: 1px; background: var(--border); margin: 3px 4px; }
 .conv-rename-input {
   flex: 1 1 auto;
@@ -207,9 +207,10 @@
 /* Floating hover preview popover */
 .proj-hover-card {
   position: fixed;
-  inset-inline-start: 268px;
+  inset-inline-start: calc(var(--sidebar-w, 256px) + 12px);
   z-index: 60;
   width: 270px;
+  overflow-wrap: anywhere;
   padding: 10px 12px;
   border-radius: 10px;
   background: var(--bg-100);
@@ -236,9 +237,9 @@
   border-radius: 999px;
   border: 1px solid var(--border-strong);
 }
-.token-badge-scope.global { color: #34d399; border-color: rgba(52, 211, 153, 0.4); }
-.token-badge-scope.project { color: #38bdf8; border-color: rgba(56, 189, 248, 0.4); }
-.token-badge-demoted { font-size: 10px; padding: 2px 6px; border-radius: 999px; background: rgba(251, 191, 36, 0.15); color: #fbbf24; }
+.token-badge-scope.global { color: var(--ok-ink, #34d399); border-color: rgba(52, 211, 153, 0.4); }
+.token-badge-scope.project { color: var(--info-ink, #38bdf8); border-color: rgba(56, 189, 248, 0.4); }
+.token-badge-demoted { font-size: 10px; padding: 2px 6px; border-radius: 999px; background: rgba(251, 191, 36, 0.15); color: var(--warn-ink, #fbbf24); }
 
 .limit-rings-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 8px; }
 .limit-ring-card {

@@ -166,7 +166,7 @@
 .msg .plan-step-text { min-width: 0; overflow-wrap: anywhere; }
 .msg .plan-step-mark { flex: 0 0 14px; height: 1.5em; display: inline-flex; align-items: center; justify-content: center; color: var(--text-400); }
 .msg .plan-step-mark i { box-sizing: border-box; width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--text-400); }
-.msg .plan-step.done .plan-step-mark { color: var(--accent); }
+.msg .plan-step.done .plan-step-mark { color: var(--accent-ink, var(--accent)); }
 .msg .plan-step.now { color: var(--text-100); }
 .msg .plan-step.now .plan-step-mark i { border-color: var(--accent); }
 .msg .is-live .plan-step.now .plan-step-mark i { background: var(--accent); animation: plan-now 1.4s ease-in-out infinite; }
