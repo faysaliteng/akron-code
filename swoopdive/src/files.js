@@ -176,7 +176,7 @@ function meantBy(said, paths, platform = process.platform) {
   }
   return null;
 }
-/** "/Users/kim/Pictures/a b.png in Preview" → "a b.png in Preview": how a step is told. */
+/** "/Users/alex/Pictures/a b.png in Preview" → "a b.png in Preview": how a step is told. */
 const brief = (said) => String(said || '').trim().replace(/^(["'“‘`]?)(?:file:\/\/|~|[a-z]:)?[\\/](?:.*[\\/])?(?=[^\\/]+$)/i, '$1');
 /** May it be opened? What would run is not; on a Mac that is also a file without an ending that is marked as a program. */
 /** Is a file named in this? "Boss Plan.pdf 2 MB", "invoice.exe". Addresses of pages and of people are no files. */

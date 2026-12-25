@@ -9,7 +9,7 @@ const form = (o = {}) => [field('Title of the poster', 100, 100, 'Harvest Fair')
 
 test('named: only what is certainly a name is taken out of a job', () => {
   const same = (job, names) => assert.deepStrictEqual(namesIn(job), names, job);
-  same('Make the poster and export it as fair_poster-v2.', ['fair_poster-v2']); same('Speichere es als “Kosten Herbst” und exportiere es als herbst-plan', ['Kosten Herbst', 'herbst-plan']); same('open budget.xlsx and put a copy into /Users/kim/Work/plan.odt', ['budget', 'plan']); same('इसे harbor-map नाम से निर्यात करो', ['harbor-map']);
+  same('Make the poster and export it as fair_poster-v2.', ['fair_poster-v2']); same('Speichere es als “Kosten Herbst” und exportiere es als herbst-plan', ['Kosten Herbst', 'herbst-plan']); same('open budget.xlsx and put a copy into /Users/alex/Work/plan.odt', ['budget', 'plan']); same('इसे harbor-map नाम से निर्यात करो', ['harbor-map']);
   for (const job of ['save it as PDF', 'send it as soon as possible, by e-mail', 'export it as read-only', "it's late, don't save", 'see https://example.org/a-b.html and mail kim_b@mail.example', 'sign up with my up-to-date address']) same(job, []);
 });
 
@@ -34,7 +34,7 @@ test('live: nothing is held when the names are typed, when they stand there, whe
 const { ui, text, B, T } = require('./helpers/screen');
 /** The Mac's save window as it behaves: "/" in the name opens the field for folders while the next letters are on their way, and they land in both. `keys: false`: cmd+shift+g does nothing there. `auto`: the program puts the ending behind the name itself. */
 function savePanel({ keys = true, auto = false, slash = true, lossy = 0, start = 'Untitled' } = {}) {
-  const folders = { '/Users/kim/Work/': 'Work', '/Users/kim/Letters/': 'Letters' }; const p = { name: start, folder: 'Documents', go: null, all: true, saved: [], lossy };
+  const folders = { '/Users/alex/Work/': 'Work', '/Users/alex/Letters/': 'Letters' }; const p = { name: start, folder: 'Documents', go: null, all: true, saved: [], lossy };
   const save = () => p.saved.push(`${p.folder}/${p.name}${auto ? '.odt' : ''}`); const put = (was, t) => (p.all ? t : was + t);
   p.u = ui({ app: { name: 'Writer', bundleId: 'org.example.writer', pid: 7 }, title: 'Save',
     controls: () => [T('Save As:', 300, 100, 60), { role: 'AXTextField', ident: 'saveAsNameTextField', value: p.name, focused: p.go === null, x: 380, y: 100, w: 200, h: 22 }, { role: 'AXPopUpButton', title: 'Where:', value: p.folder, x: 380, y: 140, w: 200, h: 22 }, ...(auto ? [{ role: 'AXCheckBox', title: 'Automatic file name extension', value: '1', x: 380, y: 180, w: 200, h: 20 }] : []), B('Cancel', 400, 300), B('Save', 520, 300), ...(p.go === null ? [] : [{ role: 'AXTextField', ident: 'PathTextField', value: p.go, focused: true, x: 340, y: 60, w: 300, h: 24 }])],
@@ -46,18 +46,18 @@ function savePanel({ keys = true, auto = false, slash = true, lossy = 0, start =
   p.run = async (steps) => { await p.u.tools.call('swoopdive_start', { task: 'save the letter' }); const r = await p.u.tools.call('swoopdive_steps', { steps }); await p.u.tools.call('swoopdive_stop', {}); return text(r); };
   return p;
 }
-const PLAN = '/Users/kim/Work/plan.odt'; const SAVE = { action: 'click', name: 'Save' };
+const PLAN = '/Users/alex/Work/plan.odt'; const SAVE = { action: 'click', name: 'Save' };
 
 test('live: a path typed into the save window of the Mac goes through its own field for folders; the name is read back, and one file is saved', async () => {
   for (const o of [{}, { keys: false }, { lossy: 1 }]) { const p = savePanel(o); const said = await p.run([{ action: 'key', combo: 'cmd+a' }, { action: 'type', text: PLAN }, { action: 'wait', ms: 200 }, { action: 'key', combo: 'return' }, SAVE]); assert.deepStrictEqual(p.saved, ['Work/plan.odt'], `${JSON.stringify(o)}: ${said}`); assert.match(said, /the name reads "plan\.odt", the folder is "Work"\. Nothing is saved yet/, 'told although other steps came after it'); }
 });
 
 test('live: only a folder goes there and leaves the name; the Return after it does not save under a name nobody chose', async () => {
-  const p = savePanel(); await p.run([{ action: 'type', text: '/Users/kim/Letters/\n' }, { action: 'key', combo: 'return' }, { action: 'key', combo: 'cmd+a' }, { action: 'type', text: 'to-kim.odt' }, { action: 'key', combo: 'return' }]); assert.deepStrictEqual(p.saved, ['Letters/to-kim.odt']);
+  const p = savePanel(); await p.run([{ action: 'type', text: '/Users/alex/Letters/\n' }, { action: 'key', combo: 'return' }, { action: 'key', combo: 'cmd+a' }, { action: 'type', text: 'to-kim.odt' }, { action: 'key', combo: 'return' }]); assert.deepStrictEqual(p.saved, ['Letters/to-kim.odt']);
 });
 
 test('live: a folder that does not exist, or a window that has no such field, is told, and nothing is saved', async () => {
-  const p = savePanel(); const said = await p.run([{ action: 'type', text: '/Users/kim/Nowhere/plan.odt' }, SAVE]); assert.match(said, /did not go to that path/); assert.deepStrictEqual([p.saved, p.go, p.name], [[], null, 'Untitled']);
+  const p = savePanel(); const said = await p.run([{ action: 'type', text: '/Users/alex/Nowhere/plan.odt' }, SAVE]); assert.match(said, /did not go to that path/); assert.deepStrictEqual([p.saved, p.go, p.name], [[], null, 'Untitled']);
   const q = savePanel({ keys: false, slash: false }); const no = await q.run([{ action: 'type', text: PLAN }, SAVE]); assert.match(no, /did not open in this window/); assert.deepStrictEqual([q.saved, q.name], [[], 'Untitled'], 'the name stands there as before');
 });
 

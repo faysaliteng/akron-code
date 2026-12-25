@@ -60,7 +60,7 @@ test('managers: with the setting off everything is as before', async () => {
   const s = screen({ front: VAULT, hidden: ['1Password'], hideManagers: () => false }); const a = await s.start('open 1Password'); assert.strictEqual(s.starts[0].hide, undefined); assert.ok(!/[Bb]lack in the pictures/.test(a)); assert.match(await s.step({ action: 'click', name: 'Bank of Nowhere' }), /^Done/); await s.tools.close();
 });
 
-test('managers: the tick is on until the user takes it away; then every way of working and the entry in Claude follow', async () => {
+test('managers: the tick is on until the user takes it away; then every way of working and the entry in Claude follow', { skip: !fs.existsSync(path.join(__dirname, '..', 'app')) && 'SwoopDive\'s own app is not in this copy' }, async () => {
   const { createStore } = require('../app/lib/store'); const { createService } = require('../app/lib/service'); const temp = () => fs.mkdtempSync(path.join(os.homedir(), 'managers-')); const store = createStore({ dir: temp(), cipher: null }); assert.strictEqual(store.settings().hideManagers, true); const made = [];
   const tools = { createBadge: () => ({ hide() {} }), createSign: (_b, f) => ({ hud: {}, emit: f }), askWithDialog: async () => false, createSwoopDiveTools: (o) => ({ call: async () => { o.createAgent({ journal: {} }); return { content: [{ type: 'text', text: 'Done.' }] }; }, warm() {}, close: async () => {} }) };
   const service = createService({ core: { secrets: require('../src/secrets'), services: require('../src/services'), createAgent: (o) => { made.push(o); return {}; } }, tools, store, cipher: null, dir: temp(), emit() {}, access: { list: () => [{ id: 'screen', name: 'Screen Recording', needed: true, on: true, why: '' }], open() {} }, entry: { command: 'c', args: [], env: {} }, claudeFile: path.join(temp(), 'c.json') }); const c = service.call;
@@ -95,5 +95,5 @@ test('managers: with the windows that are open here, exactly their places are bl
 });
 test('managers: the Windows helper hides them in the same places', () => {
   const win = read('native', 'computer-helper-win', 'AkronWinHelper.cs'); assert.match(win, /foreach \(Rectangle v in Veil\.places\) mask\.Add/); assert.match(win, /Veil\.Look\(now\);[^\n]*\n[^\n]*GetDC[^\n]*\n[^\n]*BitBlt/, 'before and after the picture is taken'); assert.match(win, /watchError = ""; Veil\.Look\(/); assert.match(win, /Veil\.Touches\(new Rectangle\(area\.X \+ x0/); assert.match(win, /res\.RemoveAll\(Veil\.Holds\)/); assert.match(win, /Veil\.Begin\(r\)/);
-  const mac = read('native', 'computer-helper-mac', 'AkronComputerHelper.swift'); assert.strictEqual((mac.match(/req\["mask"\]/g) || []).length, 1, 'one place turns the mask of a request into rectangles, for all that is told of a picture');
+  const mac = fs.readFileSync([['..', 'native', 'computer-helper-mac'], ['..', '..', 'native', 'computer-helper']].map((d) => path.join(__dirname, ...d, 'AkronComputerHelper.swift')).find((f) => fs.existsSync(f)), 'utf8'); assert.strictEqual((mac.match(/req\["mask"\]/g) || []).length, 1, 'one place turns the mask of a request into rectangles, for all that is told of a picture');
 });

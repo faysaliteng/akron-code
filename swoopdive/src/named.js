@@ -51,7 +51,7 @@ const gapWords = (g, button) => (g.again ? `"${button}" is still not pressed: "$
 /** The system's own window for saving on the Mac: its field for the name, and the one that comes up to go to a folder. */
 const nameField = (snap) => ((snap && snap.elements) || []).find((e) => /^saveAsNameTextField$/im.test(`${e.ident || ''}\n${e.label || ''}`) && e.frame) || null;
 const isGoTo = (e) => !!e && /^PathTextField$/im.test(`${e.ident || ''}\n${e.label || ''}`);
-/** A path that was typed: '/Users/kim/Work/plan.odt', '~/Work/'. */
+/** A path that was typed: '/Users/alex/Work/plan.odt', '~/Work/'. */
 const isPath = (text) => /^(?:~\/|\/(?!\/))[^\r\n]*\n?$/.test(String(text || '')) && /[^~/\s]/.test(text);
 /** A name alone in the field for the recipient. A messenger knows its people by name; a mail needs an address, unless the program offered the person and they were chosen. */
 const MESSENGER = /\b(?:messages|nachrichten|imessage|whatsapp|telegram|signal|slack|discord|teams|messenger|skype|wechat|line)\b/i;
