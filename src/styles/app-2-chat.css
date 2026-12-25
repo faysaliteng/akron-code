@@ -273,6 +273,7 @@
 .composer textarea {
   width: 100%; resize: none; border: none; outline: none; background: none; color: var(--text-000);
   font-family: inherit; font-size: var(--fs-body); max-height: 200px; line-height: 1.5; padding: 0;
+  unicode-bidi: plaintext; /* Arabic or Hebrew is typed from the right, English from the left, line by line */
 }
 .composer textarea::placeholder { color: var(--text-400); }
 

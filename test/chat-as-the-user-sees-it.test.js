@@ -209,3 +209,8 @@ test('the live lines name a step in words while its call is still being written'
     for (const s of said) assert.ok(s && !s.includes(name) && !/__|_file|_patch/.test(s), `${name} reads "${s}"`);
   }
 });
+
+test('the message box writes each line in its own direction', () => {
+  const rule = (/\.composer textarea \{[^}]*\}/.exec(readAppCss()) || [''])[0];
+  assert.match(rule, /unicode-bidi: plaintext;/);
+});
