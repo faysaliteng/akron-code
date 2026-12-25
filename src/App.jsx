@@ -67,7 +67,7 @@ import { useAutobotEventStream } from './hooks/useAutobotEventStream.js';
 import { runSlashCommandImpl } from './hooks/slashCommands.jsx';
 import { askText, TextPromptHost } from './components/TextPromptDialog.jsx';
 import { usePerConvPane } from './hooks/usePerConvPane.js';
-import { useSessionRuns, buildCommittedAssistantMessage } from './hooks/useSessionRuns.js';
+import { useSessionRuns, buildCommittedAssistantMessage, settledTools } from './hooks/useSessionRuns.js';
 import { summarizeTeam } from './utils/teamSummary.js'; import { buildPayloadMessages, useChatAttachments } from './utils/imageAttach.js';
 import { makeSubchat, orphanChildren, freshCopyFields } from './utils/subchats.js'; import { selectedTextIn } from './utils/messageSelection.js';
 import {
@@ -2459,7 +2459,7 @@ export default function App() {
                 teammate={teammateForConv(activeId)}
                 MessageComponent={MemoMessage}
                 renderLiveSegments={(live, isStream) => <SegmentView segments={live.segments} tools={live.tools} streaming={isStream} />}
-                  messages={messages} live={liveForActive} thinking={liveForActive ? thinking : ''} paused={paused} waitingOk={waitingOkActive} onScrollAway={setScrolledAway}
+                  messages={messages} drawAll={Boolean(pendingScroll)} live={liveForActive} thinking={liveForActive ? thinking : ''} paused={paused} waitingOk={waitingOkActive} onScrollAway={setScrolledAway}
                   subAgents={chatSubAgents} swarmInfo={chatSwarmInfo} swarmBoard={effectiveSwarmBoard} planMode={planMode}
                   copyBlock={copyBlock} applyBlock={applyBlock} bottomRef={ideBottomRef} convId={activeId} cwd={cwd}
                   onPromptAction={(txt) => { if (inputRef.current) { inputRef.current.value = txt; inputRef.current.dispatchEvent(new Event('input', { bubbles: true })); inputRef.current.focus(); } }}
@@ -2759,7 +2759,7 @@ export default function App() {
                   onContinueInChat={(r) => { const n = continueInChat(r); if (n) { setChatSurface('chat'); setNotice(continuedNotice(n, r.label)); } return n; }}
                 />
               )}
-              {panel === 'chats' && chatSurface !== 'terminal' && <ChatView onOpenTerminal={() => showSessionPane('terminal')} teammate={teammateForConv(activeId)} MessageComponent={MemoMessage} provider={activeProvider} messages={messages} live={liveForActive} thinking={liveForActive ? thinking : ''} paused={paused} waitingOk={waitingOkActive} onScrollAway={setScrolledAway} subAgents={chatSubAgents} swarmInfo={chatSwarmInfo} swarmBoard={effectiveSwarmBoard} planMode={planMode} copyBlock={copyBlock} applyBlock={applyBlock} bottomRef={agentBottomRef} convId={activeId} cwd={activeCwd} uiSettings={settings} copyMessage={copyMessage} editMessage={editMessage} deleteMessage={deleteMessage} retryMessage={retryMessage} forkFromMessage={forkFromMessage} shareFromMessage={shareFromMessage} conv={active} exportConv={exportConv} T={T} runStartedAt={runStartedAt} envOpen={sessionPane.type === 'env'} onToggleEnv={() => toggleSessionPane('env')} runLogOpen={sessionPane.type === 'runlog'} onToggleRunLog={() => showSessionPane('runlog')} reviewOpen={sessionPane.type === 'review'} sessionPaneType={sessionPane.type} onOpenReview={openReview} onTogglePane={(tp) => (tp ? showSessionPane(tp) : toggleSessionPane())} onOpenPlugins={() => openSettingsAt('skills')} onLearnSkill={() => learnCurrentSession('')} onRenameConv={(title) => active && renameConv(active.id, title)} onPinConv={() => active && pinConv(active.id)} onArchiveConv={() => active && archiveConv(active.id)} onSplitConv={() => (active ? splitConv(active.id) : openReview({ scope: 'all' }))} onHandOffConv={() => active && handOffConv(active.id)} onDeleteConv={() => active && deleteConv(active.id)} setError={setError} onPromptAction={(txt) => { if (inputRef.current) { inputRef.current.value = txt; inputRef.current.dispatchEvent(new Event('input', { bubbles: true })); inputRef.current.focus(); } }} onOpenInIde={(fp) => openInIde(fp)} onOpenMediaStudio={(fp) => { setMediaStudioFocusPath(fp || ''); setPanel('media'); }} onConfigureMediaKey={(keyId) => openSettingsAt('media', { focusMediaKey: keyId || '' })} onRestoreArchive={(items) => { const id = activeId; setConvs((cs) => cs.map((c) => (c.id === id ? restoreArchived(c, items) : c))); clearArchive(id); setNotice(`Restored ${items.length} archived messages to this chat.`); }} welcomeExtra={welcomeExtraEl} />}
+              {panel === 'chats' && chatSurface !== 'terminal' && <ChatView onOpenTerminal={() => showSessionPane('terminal')} teammate={teammateForConv(activeId)} MessageComponent={MemoMessage} provider={activeProvider} messages={messages} drawAll={Boolean(pendingScroll)} live={liveForActive} thinking={liveForActive ? thinking : ''} paused={paused} waitingOk={waitingOkActive} onScrollAway={setScrolledAway} subAgents={chatSubAgents} swarmInfo={chatSwarmInfo} swarmBoard={effectiveSwarmBoard} planMode={planMode} copyBlock={copyBlock} applyBlock={applyBlock} bottomRef={agentBottomRef} convId={activeId} cwd={activeCwd} uiSettings={settings} copyMessage={copyMessage} editMessage={editMessage} deleteMessage={deleteMessage} retryMessage={retryMessage} forkFromMessage={forkFromMessage} shareFromMessage={shareFromMessage} conv={active} exportConv={exportConv} T={T} runStartedAt={runStartedAt} envOpen={sessionPane.type === 'env'} onToggleEnv={() => toggleSessionPane('env')} runLogOpen={sessionPane.type === 'runlog'} onToggleRunLog={() => showSessionPane('runlog')} reviewOpen={sessionPane.type === 'review'} sessionPaneType={sessionPane.type} onOpenReview={openReview} onTogglePane={(tp) => (tp ? showSessionPane(tp) : toggleSessionPane())} onOpenPlugins={() => openSettingsAt('skills')} onLearnSkill={() => learnCurrentSession('')} onRenameConv={(title) => active && renameConv(active.id, title)} onPinConv={() => active && pinConv(active.id)} onArchiveConv={() => active && archiveConv(active.id)} onSplitConv={() => (active ? splitConv(active.id) : openReview({ scope: 'all' }))} onHandOffConv={() => active && handOffConv(active.id)} onDeleteConv={() => active && deleteConv(active.id)} setError={setError} onPromptAction={(txt) => { if (inputRef.current) { inputRef.current.value = txt; inputRef.current.dispatchEvent(new Event('input', { bubbles: true })); inputRef.current.focus(); } }} onOpenInIde={(fp) => openInIde(fp)} onOpenMediaStudio={(fp) => { setMediaStudioFocusPath(fp || ''); setPanel('media'); }} onConfigureMediaKey={(keyId) => openSettingsAt('media', { focusMediaKey: keyId || '' })} onRestoreArchive={(items) => { const id = activeId; setConvs((cs) => cs.map((c) => (c.id === id ? restoreArchived(c, items) : c))); clearArchive(id); setNotice(`Restored ${items.length} archived messages to this chat.`); }} welcomeExtra={welcomeExtraEl} />}
               {panel === 'search' && <SearchView convs={convs} cwd={activeCwd} initialTab={searchTab} provider={activeProvider} onOpenSessionLink={openSessionDeepLink} onOpenConv={(convId, msgId) => { setActiveId(convId); setPanel('chats'); if (msgId) setPendingScroll(msgId); }} />}
               {panel === 'mission' && (
                 <MissionControlPane onNewChat={() => { setPanel('chats'); newChat(); }}
@@ -3260,12 +3260,12 @@ function Message({ m, convId, cwd = '', idx, turnLabel = '', subAgentCount = 0, 
         {m.role === 'user' && typeof m.content === 'string' && m.content.includes('@') && <MentionChips text={m.content} mentions={m.mentions} Icon={Icon} />}{m.checkin && <CheckinTag m={m} />}
         {m.fromTerminal && <div className="msg-from-terminal" data-testid="msg-from-terminal"><Icon name="CommandLine" size={11} /> From the terminal · {m.fromTerminal}</div>}
         {m.segments && m.segments.length > 0 ? (
-          <SegmentView segments={m.segments} tools={m.tools} />
+          <SegmentView segments={m.segments} tools={settledTools(m.tools)} />
         ) : (
           <>
             {m.tools && m.tools.length > 0 && (
               <div className="tools">
-                <ToolGroup rows={m.tools} />
+                <ToolGroup rows={settledTools(m.tools)} />
               </div>
             )}
             <div className="md" dangerouslySetInnerHTML={{ __html: m.role === 'user' ? renderMarkdown(m.content, { plain: true }) : renderMarkdown(m.content) }} />
@@ -3368,12 +3368,7 @@ function Message({ m, convId, cwd = '', idx, turnLabel = '', subAgentCount = 0, 
                     <span className="response-stopped" title="Stopped by you">Stopped<span className="rmeta-long"> by you</span></span>
                   </>
                 )}
-                {(m.turnUsage || m.subUsage || (m.swarmInfo && m.swarmInfo.supervisor && m.swarmInfo.supervisor.tokens > 0) || (m.subAgents && m.subAgents.some((x) => x && x.tokens > 0))) && (
-                  <>
-                    {(hasModel || hasDuration) && <span className="response-meta-sep" aria-hidden="true">·</span>}
-                    <TokenUsageChip m={m} />
-                  </>
-                )}
+                <TokenUsageChip m={m} lead={(hasModel || hasDuration) && <span className="response-meta-sep" aria-hidden="true">·</span>} />
                 {(hasModel || hasDuration) && tsLabel && <span className="response-meta-sep" aria-hidden="true">·</span>}
                 {tsLabel && (() => { const t = splitMessageTimestamp(tsLabel); return <span className="msg-timestamp" title={tsFull}>{t.day && <span className={t.near ? 'rmeta-long' : undefined}>{t.day} · </span>}{t.time}</span>; })()}
               </span>

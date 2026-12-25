@@ -44,7 +44,7 @@ export function afterTurn(goal, turn = {}, { now = Date.now(), idleLimit = IDLE_
 export function goalPrompt(goal, { first = false } = {}) {
   const head = first
     ? `Goal: ${goal.objective}`
-    : `↻ Goal, continuation ${goal.continuations} of ${MAX_CONTINUATIONS}: ${goal.objective}`;
+    : `↻ Goal, continued: ${goal.objective}`;
   return [
     head,
     '',
@@ -57,7 +57,7 @@ export function goalPrompt(goal, { first = false } = {}) {
 
 export function goalLabel(goal) {
   if (!goal) return '';
-  if (goal.status === 'active') return `Goal · working · ${goal.continuations || 0} of ${MAX_CONTINUATIONS} continuations`;
+  if (goal.status === 'active') return 'Goal · working';
   if (goal.status === 'paused') return `Goal · paused${goal.reason ? ` (${goal.reason})` : ''}`;
   if (goal.status === 'complete') return 'Goal · complete';
   return 'Goal';

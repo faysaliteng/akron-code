@@ -48,7 +48,7 @@ test('a command that ran and failed on its own still "ran"; mixed counts add up'
 
 test('the first word is always capitalised; unknown tools are still "other"', () => {
   assert.strictEqual(describeGroup([{ name: 'Read', status: 'done', args: { file_path: '/a/b.js' } }, { name: 'Read', status: 'done', args: { file_path: '/a/c.js' } }]).text, 'Read 2 files · b.js, c.js');
-  assert.strictEqual(describeGroup([{ name: 'mcp__x__y', status: 'done' }, { name: 'mcp__x__z', status: 'done' }]).text, '2 other tools');
+  assert.strictEqual(describeGroup([{ name: 'mcp__x__y', status: 'done' }, { name: 'mcp__x__z', status: 'done' }]).text, 'Used 2 other tools');
 });
 
 test('the chat view takes these from src/utils/toolGroup.js', () => {

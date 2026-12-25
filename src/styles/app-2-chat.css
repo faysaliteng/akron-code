@@ -1007,7 +1007,7 @@ details.deepseek-how-box[open] > summary { margin-bottom: 6px; }
 .mention-chip .icon { color: var(--accent, var(--text-300)); flex-shrink: 0; }
 .attach-size { color: var(--text-400); }
 .msg-images { display: flex; flex-wrap: wrap; gap: 10px; margin: 2px 0 10px; }
-.msg-image { margin: 0; max-width: 420px; }
+.msg-image { margin: 0; min-width: 0; max-width: min(420px, 100%); }
 .msg-image img {
   display: block; width: 100%; max-height: 360px; object-fit: contain;
   border-radius: 10px; border: 1px solid var(--border-strong); background: var(--bg-100);

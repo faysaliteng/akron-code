@@ -448,7 +448,7 @@ test('live updates: each agent and the whole run are described in plain words', 
     { name: 'Seed script', status: 'queued' },
   ];
   const h = swarmHeadline({ phase: 'dispatch', supervisor: {} }, team);
-  assert.equal(h.label, '2 agents working · 1 of 4 done');
+  assert.equal(h.label, '2 agents working');
   assert.equal(h.target, 'Reports service: Editing services/reports.js', 'shows the agent that acted last');
   assert.equal(describeNow(null, 'queued'), 'Waiting to start');
   assert.equal(swarmHeadline(null, team), null);

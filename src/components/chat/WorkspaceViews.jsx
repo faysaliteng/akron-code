@@ -34,7 +34,7 @@ import { fmtTime, fmtDateTime, fmtNumber } from '../../utils/intl.js';
 import { shortcutLabels, platformKeys } from '../../ide/shortcuts';
 import {
   renderMarkdown, svgArtifactDoc, extractCodeBlocks, cleanErr, contextWindowFor, usedTokens, formatContextPct,
-  useTicker, fmtElapsed, shortPath, describeTool, pastVerb, failedVerb, Logo, LinkPreviews, useDismiss,
+  useTicker, fmtElapsed, shortPath, describeTool, doneInWords, pastVerb, failedVerb, Logo, LinkPreviews, useDismiss,
   convToMarkdown, convToHtml, loadJSON, fmtInt, timeGreeting, copyTextToClipboard,
   fmtTokens,
 } from '../../utils/appHelpers.jsx';
@@ -48,6 +48,7 @@ import { toolResultDisplay, isHelperCall, isHandbackCall, isListCall, foldHandba
 import { useWorkbenchHiddenRef } from '../KeepAlive.jsx';
 import { visibleMatch } from '../../utils/visibleMatch.js';
 import { shownMessage } from '../../hooks/useJumpToMessage.js';
+import { useChatTail, useSteadyHandlers } from '../../hooks/useChatTail.js';
 import { onActivateKey } from '../../utils/a11y.js';
 import { EmptyState, ErrorState } from '../common/States.jsx';
 import { ErrorBoundary } from '../common/ErrorBoundary.jsx';
@@ -211,12 +212,11 @@ export function renderBoardText(text) {
 export function TeamNotes({ swarmInfo, subAgents, onOpen }) {
   const feed = (swarmInfo && Array.isArray(swarmInfo.feed)) ? swarmInfo.feed.slice(-3) : []; // the board on the right has the full feed
   const workers = (subAgents || []).filter((a) => a && a.role !== 'supervisor');
-  const done = workers.filter((a) => a.status === 'done').length;
   return (
     <div className="team-notes" data-testid="team-notes">
       {feed.map((f, i) => <p key={String(f.at) + ':' + i} className="team-note">{f.text}</p>)}
       <button type="button" className="team-open" data-testid="team-open" onClick={onOpen}>
-        {workers.length ? `Team of ${workers.length} · ${done} done` : 'Team'} <span aria-hidden="true">›</span>
+        {workers.length > 1 ? `Team of ${workers.length}` : 'Team'} <span aria-hidden="true">›</span>
       </button>
     </div>
   );
@@ -681,7 +681,7 @@ function TurnOutline({ messages }) {
   );
 }
 
-function ChatViewInner({ MessageComponent, provider = null, renderLiveSegments, messages, live, thinking, paused, onScrollAway, subAgents, swarmInfo, swarmBoard, planMode, copyBlock, applyBlock, bottomRef, convId, cwd, copyMessage, editMessage, deleteMessage, retryMessage, forkFromMessage, shareFromMessage, conv, exportConv, T, runStartedAt, onToggleEnv, envOpen, onToggleRunLog, runLogOpen, reviewOpen, sessionPaneType, onOpenReview, onTogglePane, onOpenPlugins, onLearnSkill, onRenameConv, onPinConv, onArchiveConv, onSplitConv, onHandOffConv, onDeleteConv, setError, onPromptAction, onOpenInIde, onOpenMediaStudio, onConfigureMediaKey, uiSettings, welcomeExtra = null, onRestoreArchive, onOpenTerminal, teammate = null, waitingOk = null }) {
+function ChatViewInner({ MessageComponent, provider = null, renderLiveSegments, messages, live, thinking, paused, onScrollAway, subAgents, swarmInfo, swarmBoard, planMode, copyBlock, applyBlock, bottomRef, convId, cwd, copyMessage, editMessage, deleteMessage, retryMessage, forkFromMessage, shareFromMessage, conv, exportConv, T, runStartedAt, onToggleEnv, envOpen, onToggleRunLog, runLogOpen, reviewOpen, sessionPaneType, onOpenReview, onTogglePane, onOpenPlugins, onLearnSkill, onRenameConv, onPinConv, onArchiveConv, onSplitConv, onHandOffConv, onDeleteConv, setError, onPromptAction, onOpenInIde, onOpenMediaStudio, onConfigureMediaKey, uiSettings, welcomeExtra = null, onRestoreArchive, onOpenTerminal, teammate = null, waitingOk = null, drawAll = false }) {
   // A team run brings up the Environment tab (its Team section), once per run, but only
   // when the side pane is closed: a pane the user has open (the chat's terminals, where
   // the team shows too, Files, a Browser) stays (item 81 F5).
@@ -694,6 +694,10 @@ function ChatViewInner({ MessageComponent, provider = null, renderLiveSegments, 
     onTogglePane('env');
   }, [teamLive, runStartedAt]); // eslint-disable-line react-hooks/exhaustive-deps
   const chatRootRef = useRef(null); // image hover preview listens here
+  const from = useChatTail(convId, messages.length, drawAll); // a long chat opens with its last messages; the earlier ones follow
+  const steady = useSteadyHandlers({ copyMessage, editMessage, deleteMessage, retryMessage, forkFromMessage, shareFromMessage, onOpenReview, onOpenSubagents: () => onTogglePane && onTogglePane('subagents'), onOpenRunLog: onToggleRunLog, onPromptAction, onOpenInIde, onOpenMediaStudio, onConfigureMediaKey });
+  // "Today" and "5m ago" under a message change with the clock, not with its content.
+  const clock = uiSettings && uiSettings.timestampFormat === 'relative' ? Math.floor(Date.now() / 60000) : new Date().toDateString();
   // A pane opened with "Open in new window" (PaneControls): show that pane here, full size.
   useEffect(() => {
     const show = () => { const t = document.documentElement.dataset.paneWindow; if (t && onTogglePane) onTogglePane(t); };
@@ -1048,7 +1052,7 @@ function ChatViewInner({ MessageComponent, provider = null, renderLiveSegments, 
         </div>
       )}
       {MessageComponent && conv && <ArchivedHistory conv={conv} MessageComponent={MessageComponent} onRestore={onRestoreArchive} messageProps={{ convId, cwd, uiSettings, copyMessage, editMessage, deleteMessage, retryMessage, forkFromMessage, shareFromMessage, onOpenReview, onPromptAction, onOpenInIde, onOpenMediaStudio, onConfigureMediaKey }} />}
-      {MessageComponent && messages.map((m, i) => <ErrorBoundary key={m.id} scope="message"><MessageComponent m={m} convId={convId} cwd={cwd} idx={i} turnLabel={turnPrompts[i]} subAgentCount={Array.isArray(m.subAgents) ? m.subAgents.length : 0} taskCount={i === lastAssistantIdx && !live ? bgTasksCount : 0} uiSettings={uiSettings} copyMessage={copyMessage} editMessage={editMessage} deleteMessage={deleteMessage} retryMessage={retryMessage} forkFromMessage={forkFromMessage} shareFromMessage={shareFromMessage} onOpenReview={onOpenReview} onOpenSubagents={() => onTogglePane && onTogglePane('subagents')} onOpenRunLog={onToggleRunLog} onPromptAction={onPromptAction} onOpenInIde={onOpenInIde} onOpenMediaStudio={onOpenMediaStudio} onConfigureMediaKey={onConfigureMediaKey} /></ErrorBoundary>)}
+      {MessageComponent && messages.map((m, i) => (i < from ? null : <ErrorBoundary key={m.id} scope="message"><MessageComponent m={m} convId={convId} cwd={cwd} idx={i} turnLabel={turnPrompts[i]} subAgentCount={Array.isArray(m.subAgents) ? m.subAgents.length : 0} taskCount={i === lastAssistantIdx && !live ? bgTasksCount : 0} uiSettings={uiSettings} clock={clock} {...steady} /></ErrorBoundary>))}
       {live && <div className="msg assistant">
         {(!uiSettings || uiSettings.showAvatars !== false) && <div className="avatar avatar-assistant"><Logo size={20} /></div>}
         <div className="body">
@@ -1096,7 +1100,7 @@ export function ThinkBlock({ text, streaming }) {
   const preview = body.replace(/\s+/g, ' ').trim().slice(0, 88);
   return (
     <div className={'thinkblock' + (streaming ? ' streaming' : '')}>
-      <button className="think-head" onClick={() => setOpen(!open)} title={open ? 'Hide reasoning' : 'Show reasoning'}>
+      <button type="button" className="think-head" aria-expanded={open} onClick={() => setOpen(!open)} title={open ? 'Hide reasoning' : 'Show reasoning'}>
         <Icon name={streaming ? 'Spinner' : 'Sparkles'} size={13} className={streaming ? 'spin think-ico' : 'think-ico'} />
         <span className="think-verb">{streaming ? 'Thinking' : 'Thought'}</span>
         {!open && preview && <span className="think-preview">{preview}</span>}
@@ -1264,7 +1268,7 @@ function ToolGroupInner({ rows: raw, streaming }) {
   const rows = foldHandbacks(raw);
   const live = rows.some((t) => t.status === 'running');
   const [open, setOpen] = useState(() => transcriptView() === 'verbose');
-  const info = describeGroup(rows);
+  const info = describeGroup(rows, doneInWords);
   // Owner, 7 Dec 2026 ("you see how claude app updates all steps? must show like this"): while a
   // group runs, its one line names the step in progress, as in the Claude app; it reads
   // "Ran 6 commands" again when the step ends. Click to see every step.

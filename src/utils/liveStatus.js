@@ -111,9 +111,9 @@ export function swarmHeadline(swarmInfo, subAgents) {
   if (phase === 'review') return { label: 'Supervisor is reviewing the results', target: describeNow(sup.progress, 'running') };
   if (phase === 'done') return { label: 'Finishing up', target: '' };
   const working = team.filter((a) => a.status === 'running' || a.status === 'working' || a.status === 'waiting');
-  const done = team.filter((a) => a.status === 'done').length;
   const failed = team.filter((a) => a.status === 'error').length;
-  const label = `${working.length} agent${working.length === 1 ? '' : 's'} working · ${done} of ${team.length} done${failed ? ` · ${failed} failed` : ''}`;
+  // Who works now, and no "1 of 4 done" beside it (owner, 25 Dec 2026: no counters in the chat).
+  const label = (working.length ? `${working.length} agent${working.length === 1 ? '' : 's'} working` : 'Waiting for the agents') + (failed ? ` · ${failed} failed` : '');
   // Show the agent that acted most recently.
   const latest = working.slice().sort((a, b) => lastAt(b) - lastAt(a))[0];
   const now = latest ? describeNow(latest.progress, latest.status) : '';

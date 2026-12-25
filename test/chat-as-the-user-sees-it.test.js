@@ -1,0 +1,145 @@
+'use strict';
+require('./helpers/seal-home'); // sealed temp home (never the owner's real files)
+// 25 Dec 2026, the chat before 1.8.67, looked at in a hidden window with made-up chats: pictures past the edge, a step that
+// ran for ever in an old chat, "This reply failed" stuck to the last line, a "·" with nothing behind it, counters, tools without
+// words, Arabic laid out as English, and a chat with 400 messages that took a third of a second and more to open.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const esbuild = require('esbuild');
+const { miniReact, loadWith } = require('./helpers/fix65-mini-react.js');
+const { readAppCss } = require('./helpers/app-css.js');
+const ROOT = path.join(__dirname, '..');
+const read = (...p) => fs.readFileSync(path.join(ROOT, ...p), 'utf8');
+const load = (rel) => {
+  const out = esbuild.buildSync({ entryPoints: [path.join(ROOT, rel)], bundle: true, write: false, format: 'cjs', platform: 'node', target: 'node20', jsx: 'automatic', external: ['react', 'react/jsx-runtime', 'react-dom'], loader: { '.js': 'jsx', '.css': 'empty', '.svg': 'dataurl', '.png': 'dataurl' }, logLevel: 'silent' });
+  const mod = { exports: {} };
+  new Function('module', 'exports', 'require', out.outputFiles[0].text)(mod, mod.exports, require);
+  return mod.exports;
+};
+const draw = (Comp, props) => require('react-dom/server').renderToStaticMarkup(require('react').createElement(Comp, props));
+const words = (html) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+const COUNTER = /\d+\s*(?:\/|of)\s*\d+/;
+
+test('pictures of an answer and attached pictures stay inside the chat', () => {
+  const css = readAppCss();
+  assert.match(css, /\.md img \{ max-width: 100%; height: auto; \}/);
+  assert.match(css, /\.msg-image \{ margin: 0; min-width: 0; max-width: min\(420px, 100%\); \}/);
+});
+
+test('a finished reply has no step that still runs', () => {
+  const { settledTools } = load('src/hooks/useSessionRuns.js');
+  const done = [{ id: 'a', name: 'Read', status: 'done', result: 'x' }];
+  assert.strictEqual(settledTools(done), done, 'the same list, so nothing is drawn again');
+  const out = settledTools([...done, { id: 'b', name: 'Bash', status: 'running', args: { command: 'npm test' } }]);
+  assert.deepEqual(out.map((t) => t.status), ['done', 'error']);
+  assert.match(out[1].result, /^Interrupted before/);
+  assert.strictEqual(settledTools(undefined), undefined);
+  const app = read('src', 'App.jsx');
+  assert.match(app, /<SegmentView segments=\{m\.segments\} tools=\{settledTools\(m\.tools\)\} \/>/);
+  assert.match(app, /<ToolGroup rows=\{settledTools\(m\.tools\)\} \/>/);
+});
+
+test('"This reply failed" is a paragraph of its own under the last words', () => {
+  const { buildCommittedAssistantMessage } = load('src/hooks/useSessionRuns.js');
+  const { tidySegments } = load('src/utils/toolGroup.js');
+  const m = buildCommittedAssistantMessage({ live: { content: 'I will look.', tools: [], segments: [{ type: 'text', text: 'I will look.' }] } }, 'No connection');
+  const segs = tidySegments(m.segments);
+  assert.equal(segs.length, 1, 'one text, so the paragraphs keep their gap');
+  assert.match(segs[0].text, /^I will look\.\n\n.*This reply failed:\*\* No connection$/s);
+});
+
+test('a reply whose tokens nobody told has no lone "·" in its footer', () => {
+  const { TokenUsageChip } = load('src/components/chat/TokenUsageChip.jsx');
+  assert.equal(draw(TokenUsageChip, { m: { model: 'x', turnUsage: { total: 0 } }, lead: '·' }), '');
+  assert.match(draw(TokenUsageChip, { m: { model: 'x', turnUsage: { total: 1200, prompt: 1000, completion: 200 } }, lead: '·' }), /^·<span/);
+});
+
+test('no "1 of 4" and no "2/2" in the chat', () => {
+  const { swarmHeadline } = load('src/utils/liveStatus.js');
+  const team = [{ name: 'Mila', status: 'running' }, { name: 'Ben', status: 'done' }, { name: 'Ida', status: 'error' }];
+  assert.equal(swarmHeadline({ phase: 'dispatch' }, team).label, '1 agent working · 1 failed');
+  assert.equal(swarmHeadline({ phase: 'dispatch' }, [{ name: 'Ben', status: 'done' }, { name: 'Ida', status: 'queued' }]).label, 'Waiting for the agents');
+  const { goalLabel, goalPrompt } = load('src/utils/goals.js');
+  const goal = { objective: 'Add dark mode', status: 'active', continuations: 3 };
+  assert.equal(goalLabel(goal), 'Goal · working');
+  assert.doesNotMatch(goalPrompt(goal), COUNTER);
+  const QuestionDock = load('src/components/QuestionDock.jsx').default;
+  const asked = words(draw(QuestionDock, { queue: [{ id: 'q', questions: [{ id: 'a', header: 'Colour', question: 'Which colour?', options: [{ label: 'Green' }] }, { id: 'b', header: 'Size', question: 'Which size?', options: [{ label: 'Small' }] }] }] }));
+  assert.match(asked, /1\. Colour.*2\. Size.*Which colour\?/, 'the steps are there by name');
+  assert.doesNotMatch(asked, COUNTER);
+  assert.doesNotMatch(read('src', 'components', 'chat', 'WorkspaceViews.jsx'), /Team of \$\{workers\.length\} · \$\{done\}/);
+});
+
+test('the line over several steps says what each tool did, in words', () => {
+  const { doneInWords } = load('src/utils/appHelpers.jsx');
+  const { describeGroup } = load('src/utils/toolGroup.js');
+  const row = (name) => ({ name, status: 'done', args: {} });
+  assert.equal(describeGroup([row('Bash'), row('browser_click'), row('mcp__github__create_issue')], doneInWords).text, 'Ran 1 command, clicked in the page, used github · create issue');
+  assert.equal(describeGroup([row('mcp__computer__swoopdive'), row('mcp__computer__swoopdive')], doneInWords).text, 'Used SwoopDive');
+  assert.equal(describeGroup(['browser_click', 'browser_scroll', 'Skill', 'verify_ui', 'browser_press'].map(row), doneInWords).text, 'Clicked in the page, scrolled the page, loaded a skill, and more');
+  for (const n of ['GenerateImage', 'EditImage', 'ReadDocument', 'GenerateDocument', 'Swarm', 'rea', 'mcp__rea__open_binary', 'Artifact', 'ToolSearch', 'exitPlanMode', 'ext_browser', 'memory_add']) assert.match(doneInWords(n), /^[a-z]+ [A-Za-z ]+$/, n);
+  assert.match(read('src', 'components', 'chat', 'WorkspaceViews.jsx'), /describeGroup\(rows, doneInWords\)/);
+});
+
+test('the "Thought" line tells a screen reader whether it is open', () => {
+  assert.match(read('src', 'components', 'chat', 'WorkspaceViews.jsx'), /className="think-head" aria-expanded=\{open\}/);
+});
+
+test('Arabic and Hebrew blocks take their direction from their own words, other messages stay as they are', () => {
+  const src = read('src', 'utils', 'appHelpers.jsx');
+  const block = src.slice(src.indexOf('const RTL_RE = '), src.indexOf('export function mdAfterSanitizeAttributes')).replace(/^export /gm, '');
+  const { giveDirection, RTL_RE } = new Function(`${block}\nreturn { giveDirection, RTL_RE };`)();
+  const node = (tag, up, attrs = {}) => ({ nodeName: tag.toUpperCase(), parentNode: up, className: attrs.class || '', attrs, getAttribute(n) { return this.attrs[n] || null; }, setAttribute(n, v) { this.attrs[n] = v; } });
+  const dirOf = (tag, up, attrs) => { const n = node(tag, up, attrs); giveDirection(n, tag); return n.attrs.dir; };
+  const body = node('body', null);
+  for (const t of ['p', 'ul', 'ol', 'h2', 'blockquote']) assert.equal(dirOf(t, body), 'auto', t);
+  assert.equal(dirOf('table', node('div', body, { class: 'md-table' })), 'auto');
+  assert.equal(dirOf('p', node('li', node('ul', body))), undefined, 'inside a list the list decides: a block with its own direction does not count for the one around it');
+  assert.equal(dirOf('code', node('p', body)), 'ltr');
+  assert.equal(dirOf('p', body, { dir: 'rtl' }), 'rtl');
+  assert.ok(RTL_RE.test('مرحبا') && RTL_RE.test('שלום') && !RTL_RE.test('Grüße, 你好, привет'));
+  assert.match(src, /if \(ownDirection\) giveDirection\(node, tag\);/);
+  assert.match(src, /ownDirection = RTL_RE\.test\(html\) \|\| uiIsRtl\(\);\n\s+try \{ return restoreMathSafe/);
+});
+
+const tailHook = () => {
+  const react = miniReact(); react.startTransition = (f) => f();
+  const jobs = []; const timers = { setTimeout: (f) => { jobs.push(f); return jobs.length; }, clearTimeout: (n) => { jobs[n - 1] = null; } };
+  const mod = loadWith(react, 'src/hooks/useChatTail.js', timers);
+  const h = react.renderHook((p) => mod.useChatTail(p.id, p.n, p.all), { id: 'a', n: 400, all: false });
+  const next = () => { const f = jobs.splice(0).filter(Boolean); f.forEach((x) => x()); h.rerender(); return f.length; };
+  return { h, next, mod };
+};
+
+test('a long chat opens with its last messages, the earlier ones follow, and nothing hides again', () => {
+  const { h, next, mod } = tailHook();
+  assert.equal(h.result, 400 - mod.TAIL_FIRST);
+  let steps = 0; let last = h.result;
+  while (next()) { steps += 1; assert.ok(h.result < last, 'every step draws more'); last = h.result; assert.ok(steps < 50); }
+  assert.equal(h.result, 0);
+  assert.equal(h.rerender({ id: 'a', n: 460, all: false }), 0, 'messages that come later do not hide the first ones');
+  assert.equal(h.rerender({ id: 'b', n: 400, all: false }), 400 - mod.TAIL_FIRST, 'another chat opens at its end');
+  assert.equal(h.rerender({ id: 'b', n: 400, all: true }), 0, 'a message is looked for: all are there at once');
+  assert.equal(h.rerender({ id: 'b', n: 400, all: false }), 0, 'and they stay');
+  assert.equal(h.rerender({ id: 'c', n: 3, all: false }), 0);
+  assert.match(read('src', 'App.jsx'), /drawAll=\{Boolean\(pendingScroll\)\}/);
+});
+
+test('a message is held back by React.memo: its handlers stay the same and call today\'s one', () => {
+  const react = miniReact();
+  const { useSteadyHandlers } = loadWith(react, 'src/hooks/useChatTail.js');
+  const said = [];
+  const h = react.renderHook((p) => useSteadyHandlers({ copy: (x) => said.push([p.v, x]), missing: undefined }), { v: 1 });
+  const first = h.result.copy;
+  h.rerender({ v: 2 });
+  assert.strictEqual(h.result.copy, first);
+  first('m');
+  assert.deepEqual(said, [[2, 'm']]);
+  assert.equal(h.result.missing, undefined);
+  const views = read('src', 'components', 'chat', 'WorkspaceViews.jsx');
+  const line = views.split('\n').find((l) => /messages\.map\(\(m, i\) => \(i < from/.test(l));
+  assert.match(line, /\{\.\.\.steady\}/);
+  assert.doesNotMatch(line, /=>[^(]*onTogglePane|=\{copyMessage\}/, 'no handler made anew in the row');
+});

@@ -53,7 +53,7 @@ test('the prompts keep the whole objective and ask for proof', async () => {
   const first = G.goalPrompt(g, { first: true });
   assert.match(first, /^Goal: Add dark mode to the settings page\n/);
   const next = G.goalPrompt(g);
-  assert.match(next, /^↻ Goal, continuation 2 of 25: Add dark mode to the settings page\n/);
+  assert.match(next, /^↻ Goal, continued: Add dark mode to the settings page\n/);
   for (const p of [first, next]) {
     assert.match(p, /do not redefine success as a smaller or easier task/);
     assert.match(p, /uncertain or indirect evidence means not done/);
