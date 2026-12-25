@@ -724,7 +724,7 @@ export async function runSlashCommandImpl(raw, opts = {}, ctx = {}) {
       setPanel((p) => (p === 'search' ? 'chats' : 'search'));
       break;
     case 'alias':
-      note('`/alias` — command aliases are configured in Settings → Commands. Project commands live in `.claude/commands/*.md`.');
+      note('Akron Code has no command aliases. A command of your own is a file: `.claude/commands/name.md` in the project gives you `/name`.');
       break;
     case 'focus':
       note('`/focus` — narrow the working set with a project (Projects panel) or `/add-dir`.');
@@ -833,7 +833,7 @@ export async function runSlashCommandImpl(raw, opts = {}, ctx = {}) {
       const r = await window.autobot.setFeatures(next); // main may ask first; after a no nothing changes
       if (r && r.declined) { note('Nothing was changed.'); break; }
       setFeatures(next);
-      note('Chrome control (CDP) is now **' + (on ? 'ON' : 'OFF') + '**. Point it at a running Chrome with `--remote-debugging-port=9222` (Settings → Chrome host/port).');
+      note('Chrome control (CDP) is now **' + (on ? 'ON' : 'OFF') + '**. Point it at a running Chrome with `--remote-debugging-port=9222` (Settings → Permissions & Privacy, Chrome host and port).');
       break;
     }
     case 'daemon': {

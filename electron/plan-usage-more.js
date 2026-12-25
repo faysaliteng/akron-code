@@ -329,7 +329,7 @@ const WHERE = {
   copilot: 'Copilot shows its use on github.com (Settings → Copilot). With the GitHub CLI signed in with the "user" permission, or a GitHub token with the "Plan" (read) permission in the GitHub key box under Copilot, this month\'s use shows here.',
   kimi: 'Kimi Code shows its 5-hour and weekly limits only inside kimi: type /usage there; its CLI gives them to no other program yet. A Kimi Code API key (sk‑kimi‑…) in Akron shows its 5-hour, weekly and monthly figures here, and a Moonshot platform key its balance.',
   gemini: 'Gemini CLI shows its usage only inside its own window: type /stats there; it gives no figures to other programs.',
-  zai: 'Add your Z.ai API key in Settings → Accounts and its 5-hour and weekly figures show here.',
+  zai: 'Add your Z.ai API key in Settings → Models & Accounts and its 5-hour and weekly figures show here.',
   claude: 'No limits yet: Claude Code reports them during a chat turn.',
   chatgpt: 'No limits yet: Codex reports them during a chat turn.',
   antigravity: 'No limits yet: Akron asks agy for them every 10 minutes and after each Antigravity turn.',

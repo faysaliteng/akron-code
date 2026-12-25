@@ -67,7 +67,7 @@ async function list(kind, key, page = 1) {
 async function save(kind, key, rating, body) {
   const d = D();
   if (!d.allowed()) return off();
-  if (!d.signedIn()) return { ok: false, needsSignIn: true, error: 'Sign in to your Akron account (Settings › Account) to rate plugins.' };
+  if (!d.signedIn()) return { ok: false, needsSignIn: true, error: 'Sign in to your Akron account to rate plugins.' };
   const r = Number(rating);
   if (!Number.isInteger(r) || r < 1 || r > 5) return { ok: false, error: 'Pick 1 to 5 stars.' };
   const text = String(body == null ? '' : body).trim();

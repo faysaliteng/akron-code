@@ -80,7 +80,7 @@ export function SettingsSyncCard({ setNotice }) {
       <h3>Settings sync</h3>
       <p className="muted" style={{ marginTop: 0 }}>Keep your settings, keybindings, skills and custom commands the same on every computer where you use your Akron account. Everything is encrypted on this computer with your sync passphrase before it leaves, and Akron stores only the encrypted copy. API keys, sign-ins and other secrets are never synced.</p>
       {!st.netAllowed && <p className="muted">Settings sync is turned off in Settings › Permissions &amp; Privacy › Network &amp; Privacy.</p>}
-      {st.netAllowed && !st.signedIn && <p className="muted">Sign in to your Akron account in Settings › Account to use settings sync.</p>}
+      {st.netAllowed && !st.signedIn && <p className="muted">Sign in to your Akron account to use settings sync.</p>}
 
       {st.netAllowed && st.signedIn && !st.enabled && (
         <div style={{ display: 'grid', gap: 8 }}>

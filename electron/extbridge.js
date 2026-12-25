@@ -610,7 +610,7 @@ async function handleChatCompletions(req, res) {
   if (!list.length) {
     return sendJson(res, 503, {
       error: {
-        message: `Akron Code Desktop bridge is online (:8766), but no AI model or signed-in provider is configured for "${body.model || 'akron-default'}". Sign in or add a model in Akron Code → Settings → Models & Providers.`,
+        message: `Akron Code Desktop bridge is online (:8766), but no AI model or signed-in provider is configured for "${body.model || 'akron-default'}". Sign in or add a model in Akron Code → Settings → Models & Accounts.`,
       },
     });
   }

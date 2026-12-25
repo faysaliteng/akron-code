@@ -1452,7 +1452,7 @@ export function OrchModelChecklist({ orchestrator, provider, localModels, localB
               const on = !!entry;
               return (
                 <div key={r.id} className={'orch-row' + (on ? ' on' : '') + (r.unavailable ? ' unavailable' : '')}>
-                  <label className="orch-check" title={r.unavailable ? 'Not signed in — sign in to this provider (Models & Providers) to use it' : r.name}>
+                  <label className="orch-check" title={r.unavailable ? 'Not signed in — sign in to this provider (Models & Accounts) to use it' : r.name}>
                     <input type="checkbox" checked={on} disabled={r.unavailable && !on} onChange={(e) => toggle(r, e.target.checked)} />
                     <span className="orch-name">{r.label}</span>
                     {r.window ? <span className="orch-win">{r.window}</span> : null}
@@ -1465,7 +1465,7 @@ export function OrchModelChecklist({ orchestrator, provider, localModels, localB
                         <option value="critical">critical</option>
                       </select>
                       {r.unavailable ? (
-                        <span className="orch-signedout" title="Sign in to this provider in Models & Providers to use this model">signed out</span>
+                        <span className="orch-signedout" title="Sign in to this provider in Models & Accounts to use this model">signed out</span>
                       ) : (
                         <label className="orch-radio" title="Start here (failover order + supervisor)">
                           <input type="radio" name="orch-active" checked={entries.indexOf(entry) === orchestrator.activeIndex} onChange={() => setActive(r.id)} /> start
