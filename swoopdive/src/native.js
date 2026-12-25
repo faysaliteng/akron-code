@@ -106,6 +106,8 @@ function createWinNative({ helper, spawnFn, scriptPath: sp } = {}) {
     open: (app, { fresh = false } = {}) => h.call('open', compact({ app: String(app || ''), fresh: fresh || undefined })),
     watchStart: (a = {}) => { if (own) h.call('beside', { on: true }).catch(() => null); return h.call('watch_start', compact({ fps: a.fps, scale: a.scale, pid: a.pid, crop: a.crop, maxSide: a.maxSide })); },
     patch: (a = {}) => h.call('patch', a),
+    /** What came and went on the screen between two looks: lights and colors, how long each stood. As on the Mac, without the words. */
+    diary: (a = {}) => h.call('diary', compact({ mark: a.mark, ago: a.ago, area: a.area, mask: a.mask && a.mask.length ? a.mask : undefined })),
     // 2.1.0: acts by itself the moment something happens on the screen; the mouse without a place, for a 3D game.
     react: { start: (a = {}) => h.call('react_start', compact(a)), status: () => h.call('react_status', {}), stop: () => h.call('react_stop', {}) },
     turn: ({ dx, dy, ms }) => h.call('turn', compact({ dx, dy, ms })),

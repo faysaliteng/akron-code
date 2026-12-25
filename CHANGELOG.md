@@ -2,7 +2,7 @@
 
 All notable changes to **Akron Code** are documented here.
 
-## [1.8.65] - 2026-12-24
+## [1.8.65] - 2026-12-25
 
 **Answers read like a conversation now, the first change to the IDE no longer holds the window, and SwoopDive can use the plan of Codex, Grok or OpenCode.** It brings SwoopDive 0.10.1.
 
@@ -17,6 +17,7 @@ All notable changes to **Akron Code** are documented here.
 - **You can talk to a running job.** What you write while SwoopDive works goes to the job at once, also when the chat's agent started it. It can say a sentence in between, and **Pause** keeps its hands still until you let it go on. A job of a chat with the button on may take up to 12 hours; one that the agent starts runs in parts of nine minutes.
 - **Quiet during a call.** When SwoopDive has called somebody for you, voice mode reads nothing aloud and listens only for its name, and no notification sounds, until you speak to it again.
 - **Secrets are covered.** Passwords, codes and card numbers that you give for a job show as dots in the steps and answers of the chat. Your own message stays as you wrote it. After typing a password, SwoopDive counts the dots in the field and types lost letters again before it sends anything.
+- **SwoopDive in Edge on Windows.** Edge's question "Save your password?" and its list of earlier entries lay over the page after signing in and typing, and the next click was refused. SwoopDive puts both away now and goes on. A new address replaces the old one instead of being written behind it. On every system, a password is typed only while a field has the keyboard, never a button.
 - **An AI program that hangs or is signed out is asked once.** SwoopDive gives up on it after 45 seconds and goes on with the next one, instead of waiting more than three minutes for each of its models. An answer that goes round in circles is broken off.
 - **Claude Sonnet 5.6** is in the list of models. On a Claude plan, Auto and Swarm take Sonnet 5.6 and Opus 5.6 first.
 - **The problem count of the IDE** no longer counts mere hints, such as a plain `require()`.

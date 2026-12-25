@@ -46,7 +46,7 @@ const { browserIn } = require('./simple'); const { profile: speedProfile } = req
 const { chunksOf } = require('./loop');
 const { signsIn, padOf, isCalculator } = require('./keypad');
 const { floorCategory, mentions, neverWords, words, nearCheck } = require('./gate'); const sending = require('./sending'); const { LEFT, checksFor } = require('./human-check'); const { colorOf } = require('./colors'); const { createSteer } = require('./steer'); const rows = require('./rows');
-const { speaks, holds, hide, covered } = require('./secrets'); const { careAt } = require('./icons');
+const { speaks, holds, hide, covered } = require('./secrets'); const { careAt } = require('./icons'); const { wantsShorter } = require('./language');
 const { forPlatform, deep } = require('./words');
 const { createTempMail } = require('./tempmail');
 
@@ -294,7 +294,7 @@ function createLiveLoop(deps = {}) {
         if (did.path) return true; // the whole path stands there
         const id = st.changeId != null ? st.changeId : st.frameId; if (prior && prior.no && id === readAt) continue; readAt = id; const snap = await appSnapshot(); const s = r.scene; if (!snap || !s) return false;
         const field = !!(snap.focus && /field|text|combo/i.test(`${snap.focus.kind || ''} ${snap.focus.role || ''}`)); const other = !did.scene || s.app !== did.scene.app;
-        const here = did.kind === 'open' ? !!snap.sheet || (s.windows.length > 0 && ((snap.elements || []).length > 2)) : !other && (s.windows.some((w) => !did.scene.windows.includes(w)) && s.windows.length > did.scene.windows.length || (s.sheet && !did.scene.sheet) || (field && s.focus !== did.scene.focus));
+        const here = did.kind === 'open' ? !!(snap.sheet && !snap.sheet.popup) || (s.windows.length > 0 && ((snap.elements || []).length > 2)) : !other && (s.windows.some((w) => !did.scene.windows.includes(w)) && s.windows.length > did.scene.windows.length || (s.sheet && !did.scene.sheet) || (field && s.focus !== did.scene.focus));
         if (!here || (a.next === 'type' && !field)) { prior = { no: true }; continue; }
         if (prior && prior.all === s.all) return true; prior = { all: s.all }; // twice the same: it no longer moves
       }
@@ -574,13 +574,18 @@ function createLiveLoop(deps = {}) {
     // A sheet with a password field in it is no such question: it asks for a password.
     // It is answered at once, so that the next picture is the page and not the question; one that comes later is answered before the next step.
     const sent = async () => { if (r.mayAsk) { r.mayAsk = false; r.sentAt = now(); await notNow({ name: 'sent' }); } };
-    const saveAsked = async () => { const v = await appSnapshot(); const s = v && v.sheet; return s && s.buttons.length >= 2 && !s.secure && speaks(s.words) ? s : null; };
+    const saveAsked = async () => {
+      const v = await appSnapshot(); const s = v && v.sheet; if (!s || s.buttons.length < 2 || s.secure || !speaks(s.words)) return null; if (!s.popup) return s;
+      // A small window of Edge or Chrome on Windows: Escape goes to the page behind it, so its own "Not now" is pressed, or its cross. "Never" would be remembered for good.
+      const no = s.names.find((x) => NOT_NOW.test(x.name)) || s.names.find((x) => NO_THANKS.test(x.name)) || (s.filled && s.names.find((x) => CROSS.test(x.name))); return no && gate.isBrowser(v.app) && typeof native.node === 'function' ? { ...s, no, snap: v.snap } : null;
+    };
     const notNow = async (call, name, at) => {
       if (!r.sentAt) return false; if (now() - r.sentAt > askMs) { r.sentAt = 0; return false; } let s = null; while (stillGood() && !r.paused && !(s = await saveAsked()) && now() - r.sentAt < saveMs) await sleep(60);
       r.onAsked = false; if (!s || !stillGood() || r.paused) return false; r.sentAt = 0;
       const f = s.frame; if (call.name === 'click' && !NOT_NOW.test(String(name || '').trim()) && (name ? s.buttons.some((b) => b.toLowerCase() === String(name).trim().toLowerCase()) : at && f && at.x >= f.x && at.x <= f.x + f.w && at.y >= f.y && at.y <= f.y + f.h)) { r.onAsked = true; return false; }
-      await native.key({ combo: 'escape' }); for (let i = 0; i < 25 && stillGood() && !r.paused && await saveAsked(); i++) await sleep(60);
-      log({ kind: 'not_now' }); return true;
+      if (s.no) await native.node({ snap: s.snap, index: s.no.index, action: 'press' }).catch(() => null); else await native.key({ combo: 'escape' });
+      for (let i = 0; i < 25 && stillGood() && !r.paused && await saveAsked(); i++) await sleep(60);
+      r.putAway = now(); log({ kind: 'not_now' }); return s.popup ? 'popup' : true;
     };
     /** Is what was typed fast there, letter for letter? What is not is typed again, slowly. Says what is wrong when that did not help. */
     const letters = (t) => String(t || '').replace(/[\s.,'"\u2018-\u201f\u2013\u2014\u2026-]+/g, '').toLowerCase();
@@ -678,6 +683,7 @@ function createLiveLoop(deps = {}) {
       if (!engine) return unknown;
       let text = ''; let snap = null;
       try { const v = known || await engine.see({ app: r.app || undefined }); if (!known) r.lastView = { v, at: now(), actions: r.actions }; text = String(v.text || ''); snap = v.snapshot; } catch (_) { return unknown; }
+      if (expected && snap && gate.isBrowser(snap.app)) text = withoutKeyButton(text, snap);
       const plain = (x) => String(x).replace(/[\s.,'\u2019\u00a0\u202f\u200b-\u200f\u2066-\u2069]/g, '').toLowerCase();
       // Element ids and frames of the listing are not screen text.
       const seen = plain(screenText(text));
@@ -697,7 +703,7 @@ function createLiveLoop(deps = {}) {
       if (words.length && words.filter((w) => seen.includes(plain(w))).length * 2 < words.length) return [String(claim).slice(0, 80)];
       let missing = (expected ? [expected] : [...new Set((String(claim).match(/\d[\d.,]*\d|\d/g) || []))]).filter((n) => !seen.includes(plain(n)));
       // The listing shortens long values: read the text of the front window's own text elements whole before saying no. It stays on this Mac.
-      const front = frontWindow(snap);
+      const front = frontWindow(snap); if (missing.length && known && known.whole) return missing.filter((n) => !known.whole.some((t) => plain(t).includes(plain(n)))); // a view from before the steps: the fields hold something else by now
       if (missing.length && native.node && front) for (const e of snap.elements.filter((x) => /text/.test(x.kind) && !x.secure && x.windowIndex === front).slice(0, 40)) {
         try { const t = plain((await native.node({ snap: snap.snap, index: e.index, action: 'text' })).text || ''); missing = missing.filter((n) => !t.includes(plain(n))); } catch (_) {}
         if (!missing.length) break;
@@ -705,7 +711,12 @@ function createLiveLoop(deps = {}) {
       return (await onPicture(missing)).slice(0, 5);
     };
 
-    /** Text that is to prove the end of the steps proves nothing when it was there before them: note that now. */
+    /** The view as it is now, to be asked later: the listing shortens long texts, and by then the fields hold something else, so those are read whole now. */
+    const asItIs = async () => {
+      const v = await engine.see({ app: r.app || undefined }); if (!v) return null; const front = frontWindow(v.snapshot); const whole = []; const t0 = now();
+      if (typeof native.node === 'function' && front) for (const e of v.snapshot.elements.filter((x) => /text|document/.test(x.kind) && !x.secure && x.windowIndex === front && (/…$/.test(String(x.value || '')) || (!x.value && x.focused))).slice(0, 8)) { if (now() - t0 > 300) break; try { const t = (await native.node({ snap: v.snapshot.snap, index: e.index, action: 'text' })).text; if (t) whole.push(String(t)); } catch (_) {} }
+      return { ...v, whole };
+    };
     /** The middle of the one control in the front window that carries the target's name, when it really lies on top there; else null. */
     const namedPoint = async (target) => {
       const snap = r.lastView && r.lastView.v && r.lastView.v.snapshot;
@@ -784,7 +795,7 @@ function createLiveLoop(deps = {}) {
       return null;
     };
     const byItsName = async (name) => {
-      let near = []; let many = 0; let covers = null; let count = 0; let grewAt = now(); let shown = false; let whole = 0; const same = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+      let near = []; let many = 0; let covers = null; let offered = false; let count = 0; let grewAt = now(); let shown = false; let whole = 0; const same = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
       for (const t1 = now(); stillGood() && !r.paused;) {
         const [snap, menu] = await Promise.all([appSnapshot(whole === 1), inMenus(name, true)]); noteApp(snap); if (whole === 1) whole = 2;
         if (menu) return menu; // an open menu lies on top of everything else
@@ -806,6 +817,8 @@ function createLiveLoop(deps = {}) {
           const box = own[0].frame; const inIt = (f) => !!(f && box && f.x >= box.x - 2 && f.y >= box.y - 2 && f.x + f.w <= box.x + box.w + 2 && f.y + f.h <= box.y + box.h + 2); const low = (t) => String(t || '').replace(/\s+/g, ' ').trim().toLowerCase();
           const words = ((snap && snap.elements) || []).filter((e) => e.kind === 'text' && e.center && e.windowIndex === own[0].windowIndex && low(e.value || e.label).length > 1 && low(own[0].label).includes(low(e.value || e.label)) && inIt(e.frame)).sort((m, n) => low(n.value || n.label).length - low(m.value || m.label).length)[0];
           if (words) { const w = words.center; const h = elFromHit(await elementAt(w)); if (h && (bears(h, name) || isNamed(h, name) || low(h.value || h.label) === low(words.value || words.label))) return { pt: { x: Math.round(w.x), y: Math.round(w.y) }, el: h, state: null }; }
+          // Only the browser's own list of earlier entries lies there: it is put away, as a person would, and the field is free.
+          const o = snap && snap.offers; if (o && !offered && platform === 'win32' && r.mode !== 'background' && gate.isBrowser(snap.app) && c.x >= o.x && c.x <= o.x + o.w && c.y >= o.y && c.y <= o.y + o.h && stillGood() && !r.paused) { offered = true; await native.key({ combo: 'escape' }); log({ kind: 'offers_closed', name }); r.changedAt = now(); await sleep(120); continue; }
           if (covers && now() - t1 > 500) break;
           covers = { what: el && el.label && !/web area|window/.test(el.kind) ? `"${String(el.label).slice(0, 60)}"` : '' };
         } else covers = null;
@@ -951,6 +964,9 @@ function createLiveLoop(deps = {}) {
             const want = String(a.text).slice(0, 200); const t1 = now(); const limit = Math.max(200, Math.min(120000, Number(a.ms) || 5000)); let there = false; let k = 0; const slow = limit > 15000 && !a.gone; const said = () => String((r.lastView && r.lastView.v && r.lastView.v.text) || ''); let first = null; let last = ''; let since = t1; let other = false; let still = false; const again = r.waitedFor === want; r.waitedFor = null; const prior = again ? wordsNow() : r.wordsWere || wordsNow(); r.wordsWere = null; let fresh = false; if (slow) label(`Here: Waiting: ${a.gone ? 'until this is over: ' : ''}${want.slice(0, 40)}`);
             for (;;) {
               there = !(await notOnScreen('', want, null, { read: k++ % 4 === 3 })).length; if (a.gone && !there && k % 4) there = !(await notOnScreen('', want, null, { read: true })).length;
+              // The browser's own question ("Save your password?") is not the page that is waited for.
+              if (there && !a.gone && r.sentAt && stillGood() && !r.paused && now() - t1 < limit && await saveAsked()) { await notNow({ name: 'wait' }); if (!r.sentAt) continue; }
+              if (there && !a.gone && r.putAway && now() - r.putAway < 500 && stillGood() && !r.paused && now() - t1 < limit) { await sleep(100); continue; } // its words stand in the tree for a moment after it has gone
               if (there !== !!a.gone || !stillGood() || r.paused || now() - t1 >= limit) break;
               // It is to go away, and nothing at all moves: it does not go by itself. Something has to be done first.
               if (a.gone && !again && now() - t1 >= 3000) { const st = await watcher.status(); if (st && Number.isFinite(st.stillMs) && st.stillMs >= 3000) { still = true; r.waitedFor = want; break; } }
@@ -1064,16 +1080,17 @@ function createLiveLoop(deps = {}) {
       }
       if (!INPUT.has(call.name)) return finish({ ok: false, reason: `unknown command ${call.name}` });
       if (r.mode === 'show') return finish({ ok: false, reason: SHOWING });
-      if (a.proof) await noteExpected(String(a.proof)); if (a.note) { r.before = null; try { r.before = (await engine.see({ app: r.app || undefined })) || null; } catch (_) {} r.gone = new Set(); }
+      if (a.proof) await noteExpected(String(a.proof)); if (a.note) { r.before = null; try { r.before = await asItIs(); } catch (_) {} r.gone = new Set(); }
       // Input: the point, the element under it (evidence), judge, grant, audit, act.
       const aims = ['click', 'drag', 'scroll'].includes(call.name) || (call.name === 'react' && a.x != null);
       if (call.name === 'react') { const why = reactWrong(a); if (why) return finish({ ok: false, reason: why }); if (!native.react) return finish({ ok: false, reason: 'this computer has no reflexes; use wait and click' }); }
       if (call.name === 'turn' && !native.turn) return finish({ ok: false, reason: 'the mouse cannot be turned here' });
       if (call.name === 'key' && CLOSES.test(String(a.combo || '').replace(/\s+/g, '')) && !CLOSING.test(`${r.task} ${r.words}`) && !(r.made > 0 && r.made--)) return finish({ ok: false, reason: 'closing a window or an app was not asked for, and what is open may be the user\'s own; go on without closing anything' });
       if (call.name === 'key' && /^(cmd|ctrl|command|control|meta)\+(shift\+)?[nt]$/i.test(String(a.combo || '').replace(/\s+/g, ''))) r.made = (r.made || 0) + 1; // what the job opened it may close
-      if (await notNow(call, byName, aims && !byName && fr ? toPoint(a.x, a.y, fr.meta) : null)) {
+      const put = await notNow(call, byName, aims && !byName && fr ? toPoint(a.x, a.y, fr.meta) : null);
+      if (put) {
         if (call.name === 'key' ? /^esc(ape)?$/i.test(String(a.combo || '').trim()) : call.name === 'click' && NOT_NOW.test(String(byName || '').trim())) return finish({ ok: true, note: 'The browser had asked whether to save the password; that is closed now, nothing was saved in the browser.' });
-        if (call.name === 'key' && /^(return|enter|space)$/i.test(String(a.combo || '').trim())) return finish({ ok: false, stale: true, reason: 'the browser had asked whether to save the password; that was answered with "not now", so this key was not pressed. Look at the fresh picture' });
+        if (put !== 'popup' && call.name === 'key' && /^(return|enter|space)$/i.test(String(a.combo || '').trim())) return finish({ ok: false, stale: true, reason: 'the browser had asked whether to save the password; that was answered with "not now", so this key was not pressed. Look at the fresh picture' });
       }
       if (r.list) { const l = r.list; r.list = null; if (call.name !== 'type' && !(call.name === 'key' && /\+/.test(String(a.combo || '')))) await listGone(l.f, l.appInfo, l.at); }
       let named = byName ? await byItsName(byName) : null;
@@ -1184,6 +1201,8 @@ function createLiveLoop(deps = {}) {
       if (a.unseen && (call.name === 'type' || call.name === 'key')) { const why = await oldPage(a.unseen); if (why) return finish({ ok: false, reason: why, typed: 0 }); if (engine && engine.last) { view = engine.last() || view; focused = view && view.focus ? view.focus : null; } }
       const stays = () => !!(focused && focused.frame && r.keysWere && spot(focused.frame) === r.keysWere); if (home && engine && (a.fill || stays())) for (const t1 = now(); stillGood() && !r.paused && now() - t1 < (stays() ? 1500 : 300) && !(focused && focused.frame && home.x + home.w / 2 >= focused.frame.x && home.x + home.w / 2 <= focused.frame.x + focused.frame.w && home.y + home.h / 2 >= focused.frame.y && home.y + home.h / 2 <= focused.frame.y + focused.frame.h);) { await sleep(10); try { view = await appSnapshot(); focused = view && view.focus ? view.focus : null; } catch (_) { break; } }
       if (home && stays() && !(home.x + home.w / 2 >= focused.frame.x && home.x + home.w / 2 <= focused.frame.x + focused.frame.w && home.y + home.h / 2 >= focused.frame.y && home.y + home.h / 2 <= focused.frame.y + focused.frame.h)) return finish({ ok: false, reason: `the keyboard is still in ${focused.kind || 'the field'} "${focused.label || ''}" and did not go to the field that was clicked; nothing was typed` });
+      // A password with a Return behind it, while a button has the keyboard: the Return would press that button. A password belongs into a field.
+      if (call.name === 'type' && r.mode !== 'background' && focused && /button/.test(`${focused.kind || ''} ${focused.role || ''}`.toLowerCase()) && (a.given === true || a.password || (speaks(r.given) && holds(r.given, String(a.text || ''))))) return finish({ ok: false, typed: 0, reason: `not typed: a button${focused.label ? ` ("${String(focused.label).slice(0, 40)}")` : ''} has the keyboard, not a field. Look, and click into the password field first` });
       if (call.name === 'type' || call.name === 'key') {
         // Secure keyboard entry with no readable focus: this may be a password prompt.
         const f = call.name === 'type' ? await frontNow() : null;
@@ -1243,7 +1262,7 @@ function createLiveLoop(deps = {}) {
         }
       }
       if (wants && (r.fromVault || holds(r.given, cmd.text) || (trustGiven && a.given === true && !covered(cmd.text)) || verdict.verdict === 'allow')) {
-        safe = verdict.rule === 'secure-field' ? 'type the password' : 'type the code'; const secret = String(cmd.text).replace(/[\r\n]+$/, ''); if (!r.typedSecrets.includes(secret)) r.typedSecrets.push(secret); if (verdict.rule === 'secure-field' && lists(appInfo, r.mode === 'background')) r.mayAsk = true;
+        safe = verdict.rule === 'secure-field' ? 'type the password' : 'type the code'; const secret = String(cmd.text).replace(/[\r\n]+$/, ''); if (!r.typedSecrets.includes(secret)) r.typedSecrets.push(secret); if (verdict.rule === 'secure-field' && (lists(appInfo, r.mode === 'background') || (platform === 'win32' && gate.isBrowser(appInfo)))) r.mayAsk = true;
         verdict = { ...verdict, verdict: 'allow', rule: r.fromVault ? 'vault' : 'given' }; r.fromVault = false;
         if (view && view.focus && view.focus.filled && !r.paused && stillGood()) await native.key({ combo: platform === 'win32' ? 'ctrl+a' : 'cmd+a', pid: r.mode === 'background' && appInfo && appInfo.pid > 0 ? appInfo.pid : undefined }); // in place of what stands there
       }
@@ -1330,7 +1349,7 @@ function createLiveLoop(deps = {}) {
           let entries = ''; if ((named && named.menu && named.more) || (did && did.menu)) { try { const open = ((await native.menus({ app: r.app || undefined })).items || []).filter((m) => !m.bar); menuOn(open); entries = open.filter((m) => m.enabled !== false).map((m) => m.title).slice(0, 60).join(' | ').slice(0, 1500); } catch (_) {} } else menuOn([]);
           // Safari takes a click on this question only from a person's own mouse.
           if (r.onAsked) { r.onAsked = false; let there = true; for (let i = 0; i < 12 && there; i++) { await sleep(60); there = !!(await saveAsked()); } if (there) { r.sentAt = now(); return finish({ ok: false, under, reason: 'the browser takes that click only from the user themselves. Press escape and go on: it is not needed for the task' }); } }
-          return finish({ ok: true, via: 'click', under, ...(entries ? { entries } : {}) });
+          if (r.clicked && !pid && cmd.cmd !== 'right' && cmd.cmd !== 'double' && gate.isBrowser(appInfo) && isBar(el, engine && engine.last && engine.last())) r.bar = 'clicked'; return finish({ ok: true, via: 'click', under, ...(entries ? { entries } : {}) });
         }
         if (slides) return finish({ ...(await slideTo(pt, named && named.el, a, pid)), via: 'drag', under });
         if (call.name === 'drag') {
@@ -1352,17 +1371,24 @@ function createLiveLoop(deps = {}) {
           const long = (text.length > 80 || address) && !gate.isTerminal(appInfo);
           // A browser completes an address from its history while it is typed ("site.com/" becomes "site.com/old-page"), and Return would go there.
           // "sam.miller" looks like an address, but in a form it is a name.
-          const bar = gate.isBrowser(appInfo) && !pid && (before === 'open' || (ADDRESS.test(text.trim()) && !(focused && focused.page))); const goes = bar && /^[^\n]+\n$/.test(text); const sends = !goes && lists(appInfo, pid) && /^[^\n]+\n$/.test(text); const body = goes || sends ? text.slice(0, -1) : text;
+          const tapped = before === 'clicked' && !pid && !PIECE.test(text); const bar = gate.isBrowser(appInfo) && !pid && (before === 'open' || tapped || (ADDRESS.test(text.trim()) && !(focused && focused.page))); const goes = bar && /^[^\n]+\n$/.test(text); const sends = !goes && lists(appInfo, pid) && /^[^\n]+\n$/.test(text); const body = goes || sends ? text.slice(0, -1) : text;
           const signs = r.mode !== 'background' && isCalculator(appInfo) ? signsIn(text) : null; const pad = signs && await thePad();
           if (pad) return finish(await onPad(signsIn(text, (pad.get('.') || {}).label), pad, text.length));
           const held = goes && before === 'open' ? await barHeld(focused) : ''; if (held) return finish({ ok: false, typed: 0, reason: held });
           const fresh = bar && await newTab(appInfo); if (!stillGood() || r.paused) return finish({ ok: false, typed: 0, reason: r.paused ? 'the user took over' : 'stopped' });
           if (fresh && goes) { const why = await barHeld(); if (why) return finish({ ok: false, typed: 0, reason: why }); }
+          // A click selects the old address only when the field did not have the keyboard yet; otherwise the new one would go behind it ("about:blankshop.example") and be searched for.
+          if (tapped && !fresh) { await native.key({ combo: platform === 'darwin' ? 'cmd+l' : 'ctrl+l' }); r.selected = true; }
           await toCaret();
           let typed = 0; let queued = 0; const moving = r.mark && r.mark.stillMs < 200;
           // Into a field that can be read again the letters go as fast as the computer takes them; whether all have arrived is looked at before anything is sent.
           const own = focused && focused.inView && ((view && view.elements) || []).find((e) => e.id === focused.id);
           const box = !long && !pid && !signs && swift && text.length > 2 && own && !own.secure && own.frame && typeof own.value === 'string' && !(appInfo && r.lame.has(appInfo.pid)) && /field|text ?area|combo|search/i.test(`${focused.kind || ''} ${focused.role || ''}`) && !gate.isTerminal(appInfo) && !isCalculator(appInfo);
+          // "Shorter, please", and what is to take the place of the text is not shorter: that is told before anything is replaced, once in a job.
+          if (r.selected && own && !own.secure && !r.longer && body.length > 40 && wantsShorter(r.words)) {
+            const v = view && view.snap && String(own.value || '').length >= 78 && typeof native.node === 'function' ? await native.node({ snap: view.snap, index: own.index, action: 'text' }).catch(() => null) : null; const stood = String((v && v.text) || own.value || '').trim().length;
+            if (stood > 40 && body.trim().length > stood * 0.95) { r.longer = true; return finish({ ok: false, typed: 0, reason: `nothing was typed: the user wants it shorter, and these are ${body.trim().length} characters where ${stood} stand now. Write it with clearly fewer words` }); }
+          }
           if (box && r.selected) await sleep(12); // the first letter after a shortcut would still count as one
           for (const part of long ? chunksOf(body, 160) : chunksOf(body)) {
             const why = !stillGood() ? 'stopped' : r.paused ? 'the user took over' : typed && !(await keepFront(appInfo)) ? 'another app came to the front' : '';
@@ -1381,6 +1407,7 @@ function createLiveLoop(deps = {}) {
             if (!stillGood() || r.paused) return finish({ ok: false, typed, reason: `${r.paused ? 'the user took over' : 'stopped'} after ${typed} characters` }); await native.key({ combo: 'forwarddelete' }); await native.key({ combo: 'return' }); typed++;
           } else if (bar) r.bar = 'typed'; else if (lists(appInfo, pid)) { const f = (focused && focused.frame) || r.clicked; if (sends) await listGone(f, appInfo); else r.list = { f, appInfo, at: now() }; }
           if (sends) { if (!stillGood() || r.paused) return finish({ ok: false, typed, reason: `${r.paused ? 'the user took over' : 'stopped'} after ${typed} characters` }); await native.key({ combo: 'return' }); await sent(); typed++; }
+          else if (/\n$/.test(text)) await sent();
           r.selected = false; return finish({ ok: true, typed, ...(fresh ? { note: 'This went into a new tab, so that the page the user had open stays as it is.' } : {}) }); }
         if (call.name === 'key') {
           if (r.mode !== 'background' && /^(return|enter|=)$/i.test(cmd.combo) && isCalculator(appInfo)) { const pad = await thePad(); if (pad && pad.has('=')) return finish(await onPad(['='], pad, 1)); }
@@ -1442,7 +1469,7 @@ function createLiveLoop(deps = {}) {
       const snap = engine && engine.last && engine.last(); const win = snap && snap.windowFrame && (!snap.app || !appInfo || snap.app.pid === appInfo.pid) ? snap.windowFrame : null;
       const ms = Math.max(200, Math.min(120000, Number(a.ms) || 10000)); const times = Math.max(1, Math.min(500, Math.round(Number(a.times) || 1))); const began = now(); const key = a.combo ? String(a.combo) : '';
       if (ms > 4000) label('Here: Reacting by itself');
-      const started = await native.react.start({ to: a.when === 'change' ? 'change' : 'like', ...(pt || {}), ...(to ? { x2: to.x, y2: to.y } : {}), color: a.color ? colorOf(a.color) : undefined, combo: key || undefined, times, ms, frame: fr && fr.pic, pid: !r.beside && appInfo && appInfo.pid > 0 && platform !== 'win32' ? appInfo.pid : undefined, area: win || undefined, page: win && platform !== 'win32' && appInfo && appInfo.pid > 0 ? { pid: appInfo.pid, x: win.x + win.w / 2, y: win.y + win.h * 0.6 } : undefined, never: neverWords() });
+      const started = await native.react.start({ to: a.when === 'change' ? 'change' : 'like', ...(pt || {}), ...(to ? { x2: to.x, y2: to.y } : {}), color: a.color ? colorOf(a.color) : undefined, combo: key || undefined, times, ms, frame: fr && fr.pic, pid: !r.beside && appInfo && appInfo.pid > 0 && platform !== 'win32' ? appInfo.pid : undefined, area: win || undefined, page: win && appInfo && appInfo.pid > 0 ? { pid: appInfo.pid, x: win.x + win.w / 2, y: win.y + win.h * 0.6 } : undefined, never: neverWords() });
       if (!started || started.ok === false) return { ok: false, reason: String((started && started.error) || 'the reflex did not start').slice(0, 160), under };
       let st = null; let shown = 0; let doneAt = now(); let lookAt = now() + 600; let page = null; let over = ''; let gone = null; let lookedAt = 0; // the first comparison comes soon: only then is it known what stays on this page
       const look = pageNow; const first = ms > 4000 ? look().then((v) => { page = v; }) : null;
@@ -1724,6 +1751,11 @@ function lineBreaks(text) {
 /** Order numbers, totals and the like: what a run has to read, never to make up. */
 const codesIn = (text) => (String(text || '').match(/[\p{L}\d][\p{L}\d.,:/-]*\d[\p{L}\d]*/gu) || []).filter((x) => (x.match(/\d/g) || []).length >= 3).map((x) => x.replace(/[^\p{L}\d]/gu, '').toLowerCase());
 /** A listing without its element ids and frames. */
+/** The small key that a browser shows in its address bar once a password was typed ("Save your password") is not what the page says. */
+const withoutKeyButton = (text, snap) => {
+  const page = (snap.elements || []).find((e) => /text area|web area/.test(e.kind) && e.frame && e.frame.w > 300 && e.frame.h > 200); const keys = page ? snap.elements.filter((e) => /button/.test(e.kind) && e.frame && e.frame.w <= 60 && e.frame.h <= 44 && e.frame.y + e.frame.h <= page.frame.y + 4 && speaks(e.label)).map((e) => `[${e.id}]`) : [];
+  return keys.length ? text.split('\n').filter((l) => !keys.some((k) => l.trimStart().startsWith(k))).join('\n') : text;
+};
 const screenText = (t) => String(t || '').replace(/^\s*\[e\d+\]/gm, ' ').replace(/\(-?\d+,-?\d+ \d+×\d+\)/g, ' ');
 /** Which window of the listing is the front one (1, 2, …), or 0 when that is not known. */
 /** The windows a name is looked for in: the one in front, and the open menu or list that hangs over it (on Windows a window of its own). 0 is an element without a window. */
@@ -1737,6 +1769,9 @@ const frontWindow = (snap) => (snap && snap.windowFrame ? (snap.windows || []).f
 const sameSurface = (a, b) => !!(a && b && a.kind === b.kind && /^(group|image|canvas|pane|document|custom|unknown|web area|scroll area|layout area|text field|text area|search field|combo box|slider|value indicator|incrementor)$/.test(a.kind) && sameRect(a.frame, b.frame));
 /** The button that leaves a browser's question unanswered. */
 const SURFACE = /^(group|image|canvas|pane|document|custom|unknown|web area|scroll area|layout area|text field|text area|search field|combo box|slider|value indicator|incrementor)$/;
+/** The same said otherwise, and the cross of the small window. */
+const NO_THANKS = /^(?:no,? thanks?|nein,? danke|non,? merci|no,? gracias|não,? obrigado|no,? grazie|nee,? (?:bedankt|dank je)|nej,? tack|nej,? tak|nei,? takk|nie,? dziękuję|нет,? спасибо|hayır,? teşekkürler|いいえ|不用了|不用,? ?谢谢|아니요|아니오|नहीं,? धन्यवाद|না,? ধন্যবাদ|لا,? شكر[اً]*)$/i;
+const CROSS = /^(?:close|dismiss|schließen|fermer|cerrar|fechar|chiudi|sluiten|stäng|luk|lukk|zamknij|закрыть|закрити|kapat|閉じる|关闭|關閉|닫기|बंद करें|বন্ধ করুন|إغلاق)$/i;
 const NOT_NOW = /^(not now|never for this website|jetzt nicht|nicht jetzt|pas maintenant|plus tard|ahora no|agora não|non adesso|non ora|niet nu|inte nu|ikke nå|ikke nu|nie teraz|не сейчас|şimdi değil|今はしない|以后|以後再說|나중에)$/i;
 const CANCEL = /^(cancel|abbrechen|annuler|cancelar|annulla|annuleren|avbryt|anuluj|отмена|iptal|キャンセル|取消|취소|বাতিল)$/i;
 /** Whole file paths in the task: quoted ones, or without spaces. */
@@ -1750,6 +1785,14 @@ function filesNamed(task) {
 async function fileThere(p) {
   try { await require('fs').promises.access(p.startsWith('~/') ? require('path').join(require('os').homedir(), p.slice(2)) : p); return true; } catch (e) { return e && e.code === 'ENOENT' ? false : null; }
 }
+/** The start of something that is added to the address that stands there. */
+const PIECE = /^[/?&#.:%=\s]/;
+/** The browser's own address field: named so, or a field above the page. */
+const BAR = /^(?:address and search bar|address bar|smart search field|search or enter (?:address|website name)|search with .{1,40} or enter address)$/i;
+const isBar = (el, snap) => {
+  if (!el || el.page || !/field|combo/.test(String(el.kind || ''))) return false; if (BAR.test(String(el.label || '').trim())) return true;
+  const web = ((snap && snap.elements) || []).find((e) => /web area|text area/.test(e.kind) && e.frame && e.frame.w > 200 && e.frame.h > 150); return !!(web && el.frame && el.frame.y + el.frame.h <= web.frame.y + 4);
+};
 /** What is typed to go somewhere, and the keys that lead to the address bar. */
 const ADDRESS = /^(?:https?:\/\/\S+|localhost(?::\d+)?(?:\/\S*)?|[\w-]+(?:\.[\w-]+)+(?::\d+)?(?:\/\S*)?)$/i;
 /** The task is about the page that is open; and tabs with nothing in them. */

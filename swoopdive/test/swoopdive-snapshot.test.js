@@ -149,5 +149,5 @@ test('snapshot: a password field that is scrolled out of view is known by its na
     { i: 4, p: 1, d: 2, role: 'AXTextField', subrole: 'AXSecureTextField', value: '8264', x: 20, y: 950, w: 300, h: 30 },
   ] };
   raw.nodes.push({ i: 5, p: 1, d: 2, role: 'AXStaticText', value: 'Expiry date', title: 'Expiry date', x: 20, y: 800, w: 90, h: 20 }, { i: 6, p: 1, d: 2, role: 'AXTextField', title: 'Expiry date', x: 20, y: 830, w: 300, h: 30 });
-  const snap = S.buildSnapshot(raw); assert.deepStrictEqual(snap.away.map((e) => `${e.kind}: ${e.label}`), ['password field: Security code', 'text: Expiry date', 'field: Expiry date'], 'a field is told apart from its caption'); assert.ok(!/739|8264/.test(JSON.stringify(snap)));
+  const snap = S.buildSnapshot(raw, { now: 1000 }); assert.deepStrictEqual(snap.away.map((e) => `${e.kind}: ${e.label}`), ['password field: Security code', 'text: Expiry date', 'field: Expiry date'], 'a field is told apart from its caption'); assert.ok(!/739|8264/.test(JSON.stringify(snap)));
 });

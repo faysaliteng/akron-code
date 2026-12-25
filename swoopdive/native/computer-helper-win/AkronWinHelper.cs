@@ -6,6 +6,7 @@
 //   click, drag, move, scroll, type, key   SendInput; with a `pid` posted to that process's window (the pointer stays)
 //   watch_start/_stop/_status, frame       the screen as a stream of pictures, with a clock of its changes
 //   shapes                                 what stands on the picture as an area of one color
+//   diary                                  what came and went on the screen since the last look: lights and colors, with their times
 //   react_start/_stop/_status, turn        acts by itself the moment something happens on the screen; the mouse without a place
 //   activity, signal
 //   --monitor   the user's own keyboard and mouse, as it happens (what SwoopDive sends carries a mark and is left out)
@@ -241,6 +242,7 @@ public static class Helper {
       case "watch_status": return WatchStatus((int)Clamp(Num(r, "maxAge", 16), 0, 200));
       case "settle": return Settle(r);
       case "patch": return Patch(r);
+      case "diary": return Diary.Tell(r);
       case "frame": return Frame(r);
       case "signal": return D("ok", true);
       default: throw new HelperError("bad_cmd", "unknown command " + Str(r, "cmd"));
@@ -1116,7 +1118,7 @@ public static class Helper {
     ulong h = 14695981039346656037UL; int pairs = a.Width / 2; byte* p0 = (byte*)bits; int stride = a.Width * 4;
     for (int y = 0; y < a.Height; y++) { ulong* q = (ulong*)(p0 + (long)y * stride); for (int x = 0; x < pairs; x++) h = (h ^ q[x]) * 1099511628211UL; if ((a.Width & 1) != 0) h = (h ^ *(uint*)(p0 + (long)y * stride + stride - 4)) * 1099511628211UL; }
     if (h == hash && luma != null && !elsewhere) return;
-    hash = h; frames++; frameAt = now; keptAt = NowMs();
+    hash = h; frames++; frameAt = now; keptAt = NowMs(); if (Diary.on) Diary.See(p0, a.Width, a.Height, now);
     // A coarse look says how much of the screen moved: a blinking text cursor is a new picture, not a change.
     const int GW = 32, GH = 18; long[] sum = new long[GW * GH]; int[] cnt = new int[GW * GH]; int step = Math.Max(1, Math.Min(a.Width / GW, a.Height / GH) / 6);
     for (int y = 0; y < a.Height; y += step) { byte* row = p0 + (long)y * stride; int gy = Math.Min(GH - 1, y * GH / a.Height) * GW; for (int x = 0; x < a.Width; x += step) { byte* c = row + x * 4; int g = gy + Math.Min(GW - 1, x * GW / a.Width); sum[g] += (114 * c[0] + 587 * c[1] + 299 * c[2]) / 1000; cnt[g]++; } }
@@ -1141,7 +1143,7 @@ public static class Helper {
       return D("ok", true, "fps", fps, "width", area.Width, "height", area.Height, "pointsWidth", area.Width, "pointsHeight", area.Height, "originX", area.X, "originY", area.Y, "scope", hasCrop ? "window" : "display");
     }
   }
-  static void WatchStop() { ReactEnd("the job ended"); lock (watch) { if (watching) Native.timeEndPeriod(1); watching = false; goodUntil = 0; watchRun++; FreeBits(); takenAt = 0; looks.Clear(); given.Clear(); } }
+  static void WatchStop() { ReactEnd("the job ended"); lock (watch) { if (watching) Native.timeEndPeriod(1); watching = false; goodUntil = 0; watchRun++; FreeBits(); takenAt = 0; looks.Clear(); given.Clear(); Diary.Off(); } }
   /// What the last pictures handed out looked like, every second pixel in grey: enough to tell whether a spot still looks the same.
   class Seen { public long id; public byte[] grey; public Rectangle area; }
   static readonly List<Seen> looks = new List<Seen>();
@@ -1165,6 +1167,73 @@ public static class Helper {
       return n == 0 ? D("ok", true, "known", false) : D("ok", true, "known", true, "diff", (double)off / n, "frameId", frames);
     }
   }
+  // ---------------------------------------------------------------- the diary
+  // Between two looks of the AI the screen goes on: a light goes on and off, a color stands there for a second. Each small cell of the
+  // screen remembers when it changed last, so when something changes it is known how long that which stood there had stood. `diary` tells
+  // what came and went since the last screen that was told, oldest first. The same as on the Mac, but without the words: Windows PowerShell
+  // has no reader of pictures. In memory only, for a moment only; everything here is under the lock of `watch`.
+  class Came { public int x0, y0, x1, y1; public long began, ended; public int[] color; public bool told; }
+  static class Diary {
+    public static bool on = false; static byte[] cells, old; static long[] last; static int gw = 0, gh = 0, pw = 0, ph = 0; static long since = 0; static List<Came> events = new List<Came>(); static Rectangle home = Rectangle.Empty; // home: the window it is about; old: the picture before this one
+    const int SHORT = 120; // what stands for less than that is a movement, nothing that came and went
+    static void Clear(long t) { events.Clear(); since = t; if (last != null) for (int i = 0; i < last.Length; i++) last[i] = t; }
+    public static void Off() { on = false; events.Clear(); cells = null; old = null; last = null; home = Rectangle.Empty; }
+    /// What most of a box looks like.
+    static unsafe int[] Ground(byte* p, int stride, int x0, int y0, int x1, int y1) {
+      Dictionary<int, int[]> many = new Dictionary<int, int[]>(); int sx = Math.Max(1, (x1 - x0) / 24), sy = Math.Max(1, (y1 - y0) / 16); int[] top = null;
+      for (int y = y0; y <= y1; y += sy) for (int x = x0; x <= x1; x += sx) { byte* c = p + (long)y * stride + x * 4; int k = (c[2] >> 5) << 6 | (c[1] >> 5) << 3 | c[0] >> 5; int[] m; if (!many.TryGetValue(k, out m)) many[k] = m = new int[4]; m[0]++; m[1] += c[2]; m[2] += c[1]; m[3] += c[0]; if (top == null || m[0] > top[0]) top = m; }
+      return top == null ? new int[] { 0, 0, 0 } : new int[] { top[1] / top[0], top[2] / top[0], top[3] / top[0] };
+    }
+    /// A new picture. Called by `Grab` for each one that is different from the one before.
+    public static unsafe void See(byte* p, int w, int h, long t) {
+      int c = Math.Max(8, w / 120), nw = w / c, nh = h / c, stride = w * 4, q = Math.Max(1, c / 4); if (nw < 4 || nh < 4) return; byte[] now = new byte[nw * nh * 3];
+      for (int gy = 0; gy < nh; gy++) for (int gx = 0; gx < nw; gx++) {
+        int r = 0, g = 0, b = 0, n = 0; for (int y = gy * c + q / 2; y < (gy + 1) * c; y += q) for (int x = gx * c + q / 2; x < (gx + 1) * c; x += q) { byte* a = p + (long)y * stride + x * 4; b += a[0]; g += a[1]; r += a[2]; n++; }
+        int k = (gy * nw + gx) * 3; now[k] = (byte)(r / n); now[k + 1] = (byte)(g / n); now[k + 2] = (byte)(b / n);
+      }
+      bool same = cells != null && old != null && pw == w && ph == h && old.Length == stride * h; byte[] was = cells; cells = now; gw = nw; gh = nh; pw = w; ph = h;
+      if (!same) { last = new long[nw * nh]; Clear(t); } else Compare(p, was, now, w, h, c, t);
+      if (old == null || old.Length != stride * h) old = new byte[stride * h]; Marshal.Copy(new IntPtr(p), old, 0, old.Length);
+    }
+    static unsafe void Compare(byte* p, byte[] was, byte[] now, int w, int h, int c, long t) {
+      bool[] mark = new bool[gw * gh]; int some = 0; for (int k = 0; k < mark.Length; k++) { int j = k * 3; if (Math.Abs(was[j] - now[j]) + Math.Abs(was[j + 1] - now[j + 1]) + Math.Abs(was[j + 2] - now[j + 2]) > 24) { mark[k] = true; some++; } }
+      if (some == 0) return; int there = 0, room = 0;
+      for (int y = Math.Max(0, home.Top / c); y < Math.Min(gh, home.Bottom / c); y++) for (int x = Math.Max(0, home.Left / c); x < Math.Min(gw, home.Right / c); x++) { room++; if (mark[y * gw + x]) there++; }
+      if (some * 3 > mark.Length || (room > 0 && there * 5 > room * 2)) { Clear(t); return; } // another page: what was before belongs to that one
+      Stack<int> todo = new Stack<int>(); int found = 0;
+      for (int k = 0; k < mark.Length; k++) {
+        if (!mark[k]) continue; int x0 = gw, x1 = 0, y0 = gh, y1 = 0; List<int> mine = new List<int>(); mark[k] = false; todo.Push(k);
+        while (todo.Count > 0) {
+          int i = todo.Pop(), x = i % gw, y = i / gw; mine.Add(i); x0 = Math.Min(x0, x); x1 = Math.Max(x1, x); y0 = Math.Min(y0, y); y1 = Math.Max(y1, y);
+          for (int dy = -1; dy <= 1; dy++) for (int dx = -2; dx <= 2; dx++) { int a = x + dx, b = y + dy; if (a >= 0 && b >= 0 && a < gw && b < gh && mark[b * gw + a]) { mark[b * gw + a] = false; todo.Push(b * gw + a); } }
+        }
+        List<long> times = new List<long>(); foreach (int i in mine) { times.Add(last[i]); last[i] = t; } times.Sort(); long stood = times[times.Count / 2];
+        if (++found <= 60 && t - stood >= SHORT) fixed (byte* o = old) Note(p, o, w, Math.Max(0, x0 * c - 2), Math.Max(0, y0 * c - 2), Math.Min(w - 1, (x1 + 1) * c + 1), Math.Min(h - 1, (y1 + 1) * c + 1), stood, t);
+      }
+    }
+    static unsafe void Note(byte* p, byte* o, int w, int a0, int b0, int a1, int b1, long began, long t) {
+      bool told = began < since; if (told && t - began > 5000) return; // it stood on the screen that was told: only of use where one light follows the other
+      int x0 = a1, x1 = a0, y0 = b1, y1 = b0, s = (a1 - a0) * (b1 - b0) > 60000 ? 3 : 1, stride = w * 4; // exactly where it changed: the caret that blinks in a field is thinner than any sign
+      for (int y = b0; y <= b1; y += s) { byte* a = p + (long)y * stride + a0 * 4; byte* b = o + (long)y * stride + a0 * 4; for (int x = a0; x <= a1; x += s, a += 4 * s, b += 4 * s) if (Math.Abs(a[0] - b[0]) + Math.Abs(a[1] - b[1]) + Math.Abs(a[2] - b[2]) > 60) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; } }
+      if (x1 - x0 < 5 || y1 - y0 < 5) return; Came e = new Came(); e.x0 = x0; e.y0 = y0; e.x1 = x1; e.y1 = y1; e.began = began; e.ended = t; e.told = told; e.color = Ground(o, stride, x0, y0, x1, y1); events.Add(e); if (events.Count > 200) events.RemoveRange(0, events.Count - 200);
+    }
+    static Rectangle Box(object o) { Dictionary<string, object> d = o as Dictionary<string, object>; return d == null ? Rectangle.Empty : new Rectangle((int)Num(d, "x", 0), (int)Num(d, "y", 0), (int)Num(d, "w", 0), (int)Num(d, "h", 0)); }
+    /// `mark`: this screen is told now; what comes and goes from here on belongs to the next one. `ago`: so many ms ago its reading began.
+    public static unsafe Dictionary<string, object> Tell(Dictionary<string, object> r) {
+      lock (watch) {
+        List<object> res = new List<object>(); long t = clock.ElapsedMilliseconds; if (!watching || bits == IntPtr.Zero) return D("ok", true, "events", res.ToArray());
+        Rectangle about = Box(Get(r, "area")); if (about.Width > 0) home = new Rectangle(about.X - area.X, about.Y - area.Y, about.Width, about.Height);
+        if (!on) { on = true; cells = null; See((byte*)bits, area.Width, area.Height, t); return D("ok", true, "events", res.ToArray()); }
+        List<Rectangle> masks = new List<Rectangle>(); IEnumerable hidden = Get(r, "mask") as IEnumerable; if (hidden != null) foreach (object m in hidden) masks.Add(Box(m));
+        fixed (byte* p = old) foreach (Came e in events) {
+          Rectangle b = new Rectangle(area.X + e.x0, area.Y + e.y0, e.x1 - e.x0, e.y1 - e.y0); if (masks.Exists(delegate (Rectangle m) { return m.IntersectsWith(b); }) || (about.Width > 0 && !about.Contains(b.X + b.Width / 2, b.Y + b.Height / 2))) continue;
+          Dictionary<string, object> d = D("x", b.X, "y", b.Y, "w", b.Width, "h", b.Height, "ms", e.ended - e.began, "ago", t - e.ended, "color", e.color, "now", Ground(p, pw * 4, e.x0, e.y0, Math.Min(pw - 1, e.x1), Math.Min(ph - 1, e.y1))); if (e.told) d["told"] = true; res.Add(d);
+        }
+        if (res.Count > 80) res.RemoveRange(0, res.Count - 80); if (Yes(r, "mark")) { events.Clear(); since = t - (long)Clamp(Num(r, "ago", 0), 0, 3000); }
+        return D("ok", true, "events", res.ToArray());
+      }
+    }
+  }
   // ---------------------------------------------------------------- reflexes
   // `react_start`: SwoopDive acts by itself the moment something happens on the screen, without a question to the AI. The rule comes
   // from the AI and has passed the same checks as a click. `like`: clicks each thing that looks like the one at a given point as soon as
@@ -1178,7 +1247,8 @@ public static class Helper {
     public volatile bool on = true; public bool change, then, inFront; public string combo = "", why = ""; public int x, y, thenX, thenY, left, done, missed, grain = 1; public uint pid; public long began, until; public double lead, dots = 1;
     public int[] color; public Thing like; public Rectangle area; public System.Text.RegularExpressions.Regex never; public byte[] mask; // area: in pixels of the screen, fixed when it begins
     public readonly List<int> lags = new List<int>(); public readonly List<object> spots = new List<object>();
-    public void End(string reason) { lock (this) if (on) { on = false; why = reason; } }
+    public void End(string reason) { lock (this) if (on) { on = false; why = reason; } ask.Set(); }
+    public volatile bool looked = true; public volatile AutomationElement page; public IntPtr pane; public readonly AutoResetEvent ask = new AutoResetEvent(false); public long answered = -1; // the web page it belongs to, and the window of its own that it is drawn in (`pane`); until `looked` it is not known which one that is; answered: when the page was asked last whether it is still there
   }
   static volatile Reflex reflex; // the newest one
   static readonly object acting = new object(); // one hand: a reflex and a command of the loop never act at the same time
@@ -1368,6 +1438,40 @@ public static class Helper {
     });
     t.IsBackground = true; t.SetApartmentState(ApartmentState.MTA); t.Start(); return t.Join(80) ? got[0] : "";
   }
+  /// The web page at a point, or nothing: the outermost, since a frame in it may change by itself.
+  static AutomationElement PageAt(int x, int y) {
+    AutomationElement e = At(x, y), page = null; for (int i = 0; e != null && i < 60; i++) { try { if (e.Current.ControlType == ControlType.Document) page = e; } catch (ElementNotAvailableException) { return null; } e = TreeWalker.RawViewWalker.GetParent(e); } return page;
+  }
+  /// Has the browser gone on to another page? Then it no longer knows the old one, or it keeps the old one for the way back and answers for
+  /// it as before: so its place (`holder`) is asked as well which page is there now. That it is busy and does not answer means nothing.
+  static bool IsGone(AutomationElement page, AutomationElement holder) {
+    try {
+      System.Windows.Rect b = page.Current.BoundingRectangle; if (b.IsEmpty || page.Current.IsOffscreen) return true; if (holder == null) return false; bool other = false; TreeWalker w = TreeWalker.RawViewWalker; int n = 0;
+      for (AutomationElement c = w.GetFirstChild(holder); c != null && n < 20; c = w.GetNextSibling(c), n++) { if (Automation.Compare(c, page)) return false; try { if (c.Current.ControlType == ControlType.Document) other = true; } catch (ElementNotAvailableException) { } }
+      return other;
+    } catch (ElementNotAvailableException) { return true; } catch (Exception) { return false; }
+  }
+  static bool Hidden(Reflex f) { return f.pane != IntPtr.Zero && !Native.IsWindowVisible(f.pane); } // Chrome and Edge give each page a window of its own and hide the one of the page before
+  /// Asks the page of a reflex whether it is still there: ten times a second, and at once before each click. A thread of its own, because an app that does not answer must not hold the reflex.
+  static void Guard(Reflex f, int x, int y) {
+    f.looked = false; Thread t = new Thread(delegate () {
+      Dpi(); AutomationElement holder = null; // one that is not to be seen from the beginning says nothing
+      try { AutomationElement p = PageAt(x, y); if (p != null && !IsGone(p, null)) { holder = TreeWalker.RawViewWalker.GetParent(p); int[] id = p.GetRuntimeId(); if (id.Length > 2 && id[0] == 42 && Native.IsWindowVisible(new IntPtr(id[1]))) f.pane = new IntPtr(id[1]); f.page = p; } } catch (Exception) { }
+      f.looked = true; long seen = clock.ElapsedMilliseconds; int others = 0; bool hurry = false;
+      while (f.on && f.page != null) {
+        long from = clock.ElapsedMilliseconds; if (Hidden(f) || IsGone(f.page, holder)) { f.End("another page came up"); return; } Interlocked.Exchange(ref f.answered, from);
+        // Where neither tells: which page is at that point now? Twice another one, and it is gone. That takes longer, so it is asked when nothing is waiting for the answer.
+        if (!hurry && from - seen >= 300) { try { AutomationElement p = PageAt(x, y); others = p == null || Automation.Compare(p, f.page) || p.Current.ProcessId != f.page.Current.ProcessId ? 0 : others + 1; } catch (Exception) { } seen = clock.ElapsedMilliseconds; if (others > 1) { f.End("another page came up"); return; } }
+        hurry = f.ask.WaitOne(100);
+      }
+    });
+    t.IsBackground = true; t.SetApartmentState(ApartmentState.MTA); t.Start();
+  }
+  /// Is the page of the reflex still the one it began on? Asked now, and answered within 80 ms or taken for yes; which page it is has to be known before the first click.
+  static bool SamePage(Reflex f) {
+    long t0 = clock.ElapsedMilliseconds; while (f.on && !f.looked && clock.ElapsedMilliseconds - t0 < 200) Thread.Sleep(2); if (f.page == null) return f.on; if (Hidden(f)) { f.End("another page came up"); return false; }
+    long t = clock.ElapsedMilliseconds; f.ask.Set(); while (f.on && Interlocked.Read(ref f.answered) < t && clock.ElapsedMilliseconds - t < 80) Thread.Sleep(1); if (f.on && Hidden(f)) f.End("another page came up"); return f.on;
+  }
   static unsafe Dictionary<string, object> ReactStart(Dictionary<string, object> r) {
     ReactEnd("a new one began");
     Reflex f = new Reflex(); f.change = Str(r, "to") == "change"; f.combo = Str(r, "combo"); f.lead = Clamp(Num(r, "lead", LEAD), -50, 200); f.dots = Dots();
@@ -1402,6 +1506,7 @@ public static class Helper {
       }
     }
     f.left = (int)Clamp(Num(r, "times", 1), 1, 500); f.inFront = f.pid != 0 && RealPid(Native.GetForegroundWindow()) == f.pid; f.began = clock.ElapsedMilliseconds; f.until = f.began + (long)Clamp(Num(r, "ms", 10000), 200, 120000); reflex = f;
+    Dictionary<string, object> home = Get(r, "page") as Dictionary<string, object>; if (home != null) Guard(f, (int)Num(home, "x", 0), (int)Num(home, "y", 0));
     Thread t = new Thread(delegate () { Dpi(); try { React(f); } catch (Exception e) { f.End(e.Message); } }); t.IsBackground = true; t.Priority = ThreadPriority.AboveNormal; t.SetApartmentState(ApartmentState.MTA); t.Start();
     return D("ok", true, "kind", f.change ? "change" : "like", "color", f.color ?? new int[] { 0, 0, 0 });
   }
@@ -1469,7 +1574,7 @@ public static class Helper {
   }
   /// The click or the key; what stood in the way, or nothing. Under the lock of `acting`.
   static string Act(Reflex f, double x, double y, double vx, double vy, double shown, double since) {
-    bool keys = f.combo.Length > 0; int px, py; Ahead(f, x, y, vx, vy, shown, out px, out py);
+    if (!SamePage(f)) return ""; bool keys = f.combo.Length > 0; int px, py; Ahead(f, x, y, vx, vy, shown, out px, out py);
     uint front = RealPid(Native.GetForegroundWindow()); // 0: just changing
     if (f.pid != 0 && front == f.pid) f.inFront = true; else if (f.pid != 0 && front != 0 && (keys || f.inFront)) return "another app came to the front";
     if (!keys) {
@@ -1499,7 +1604,7 @@ public static class Helper {
   static Dictionary<string, object> ReactStatus() {
     Reflex f = reflex; if (f == null) return D("ok", true, "on", false, "done", 0, "why", "", "lagMs", 0, "lagMax", 0, "spots", new object[0]);
     if (clock.ElapsedMilliseconds > f.until) f.End("time");
-    lock (f) { List<int> l = new List<int>(f.lags); l.Sort(); int from = Math.Max(0, f.spots.Count - 40); return D("ok", true, "on", f.on, "done", f.done, "why", f.why, "missed", f.missed, "lagMs", l.Count == 0 ? 0 : l[l.Count / 2], "lagMax", l.Count == 0 ? 0 : l[l.Count - 1], "spots", f.spots.GetRange(from, f.spots.Count - from).ToArray()); }
+    lock (f) { List<int> l = new List<int>(f.lags); l.Sort(); int from = Math.Max(0, f.spots.Count - 40); return D("ok", true, "on", f.on, "done", f.done, "why", f.why, "page", f.page != null, "missed", f.missed, "lagMs", l.Count == 0 ? 0 : l[l.Count / 2], "lagMax", l.Count == 0 ? 0 : l[l.Count - 1], "spots", f.spots.GetRange(from, f.spots.Count - from).ToArray()); }
   }
   static Dictionary<string, object> ReactStop() { ReactEnd("stopped"); return ReactStatus(); }
   /// `turn` {dx, dy, ms}: the mouse moves without a place, as a 3D game wants it that holds the pointer.

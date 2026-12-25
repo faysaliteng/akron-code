@@ -29,4 +29,9 @@ function langOf(text, other = 'en') {
   for (const l of [other, ...Object.keys(COMMON)]) { const set = COMMON[l]; const n = (set ? words.filter((w) => set.has(w)).length : 0) + more.filter((x) => x === l).length; if (n > most) { most = n; best = l; } }
   return best;
 }
-module.exports = { langOf };
+/** The user wants a text shorter than it is: in the languages that have a plain word for it. A miss costs nothing, the AI still knows it. */
+const SHORTER = new RegExp([String.raw`(?<!\p{L})(?:shorter|shorten|more concise|kürzer|kürze|kürzen|(?:plus|más|mais|più|mai|més) (?:court|cort|breve?|curt|concis)\p{L}*|raccourci\p{L}*|acort\p{L}*|acorci\p{L}*|abrevi\p{L}*|encurt\p{L}*|accorci\p{L}*|korter|inkorten|kortare|korta ner|kortere|forkort\p{L}*|lyhyemp\p{L}*|lyhenn\p{L}*|krótsz\p{L}*|skróć|kratší\p{L}*|zkrať|skráť|rövidebb\p{L}*|rövidíts\p{L}*|scurteaz\p{L}*|короче|покороче|сократи\p{L}*|коротш\p{L}*|скороти\p{L}*|по-крат\p{L}*|kraće|krać\p{L}*|συντομ\p{L}*|daha kısa|kısalt\p{L}*|lebih pendek|lebih singkat|persingkat|ngắn (?:hơn|lại|gọn)|rút ngắn)(?!\p{L})`,
+  'छोटा कर|छोटी कर|और छोट|संक्षिप्त', 'ছোট কর|আরও ছোট|আরো ছোট|সংক্ষিপ্ত|সংক্ষেপ', 'குறுக்|சுருக்', 'مختصر|أقصر|اقصر|اختصر|کوتاه‌?تر|مختصر کر', 'קצר יותר|יותר קצר|תקצר|לקצר', '短一点|短一點|短点|短些|更短|缩短|縮短|精简|精簡|簡短|简短', '短く|もっと短|短め', '짧게|더 짧|줄여', 'สั้นลง|สั้นกว่า|สั้นๆ'].join('|'), 'iu');
+const wantsShorter = (words) => SHORTER.test(String(words || ''));
+
+module.exports = { langOf, wantsShorter };

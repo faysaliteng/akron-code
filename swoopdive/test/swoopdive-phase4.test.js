@@ -510,7 +510,7 @@ test('native: Windows and Linux helpers speak the protocol, trees are normalised
   const cs = read('native/computer-helper-win/AkronWinHelper.cs');
   const ps = read('native/computer-helper-win/AkronUiaHelper.ps1');
   const py = read('native/computer-helper-linux/akron_atspi.py');
-  for (const cmd of ['hit', 'drag', 'open', 'watch_start', 'watch_stop', 'watch_status', 'frame', 'signal']) assert.ok(cs.includes(`case "${cmd}":`), `win: ${cmd}`);
+  for (const cmd of ['hit', 'drag', 'open', 'watch_start', 'watch_stop', 'watch_status', 'frame', 'signal', 'diary']) assert.ok(cs.includes(`case "${cmd}":`), `win: ${cmd}`);
   for (const cmd of ['ping', 'front', 'ax_tree', 'ax_node', 'click', 'move', 'type', 'key', 'scroll', 'activity', 'activate']) {
     assert.ok(cs.includes(`case "${cmd}":`), `win: ${cmd}`);
     assert.ok(new RegExp(`cmd == '${cmd}'`).test(py), `linux: ${cmd}`);

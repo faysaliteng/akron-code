@@ -2,6 +2,7 @@
 require('./helpers/seal');
 const test = require('node:test');
 const assert = require('node:assert');
+const { createLiveList } = require('../src/early');
 const { PassThrough } = require('stream');
 const { EventEmitter } = require('events');
 const fs = require('fs'); const path = require('path');
@@ -11,14 +12,14 @@ const { askWithDialog } = require('../src/dialog');
 
 const APPS = { Calculator: { name: 'Calculator', bundleId: 'com.apple.calculator', pid: 5 }, Terminal: { name: 'Terminal', bundleId: 'com.apple.Terminal', pid: 9 }, Safari: { name: 'Safari', bundleId: 'com.apple.Safari', pid: 7 } };
 /** The real agent and live loop on a fake screen; `confirm` is the person at the dialog. */
-function setup({ approvals = 'ask', confirm = async () => true, stepMs = 3000, idleMs, focus = null } = {}) {
+function setup({ approvals = 'ask', confirm = async () => true, stepMs = 3000, idleMs, focus = null, node = null } = {}) {
   let id = 0; let front = APPS.Calculator; const did = []; const cards = []; const started = []; let userInput = null;
   let originX = 0; const s = { label: () => '7', shown: 'display 408' };
   const act = (k) => async (o) => { did.push([k, o]); id++; if (s.onDid) s.onDid(did.length); return { ok: true }; };
-  const native = { hit: async (p) => ({ ok: true, hit: true, app: front, node: { role: 'AXButton', title: s.label(p), x: 0, y: 0, w: 50, h: 50 } }), clickAt: act('click'), type: act('type'), key: act('key'), scroll: act('scroll'), drag: act('drag'), move: async () => ({ ok: true }), front: async () => ({ front }), activate: async () => ({ ok: true }), stop() {} };
+  const native = { hit: async (p) => ({ ok: true, hit: true, app: front, node: { role: 'AXButton', title: s.label(p), x: 0, y: 0, w: 50, h: 50 } }), clickAt: act('click'), type: act('type'), key: act('key'), scroll: act('scroll'), drag: act('drag'), move: async () => ({ ok: true }), front: async () => ({ front }), activate: async () => ({ ok: true }), stop() {}, ...(node ? { node } : {}) };
   const watcher = { start: async (o) => { started.push(o); id++; return { ok: true, scope: o.crop ? 'window' : 'display' }; }, stop: async () => ({ ok: true }), status: async () => ({ ok: true, frameId: id, stillMs: 500 }), settle: async () => { s.settles = (s.settles || 0) + 1; return {}; }, lastError: () => '',
     frame: async (o) => { s.frames = (s.frames || 0) + 1; watcher.last = o; return { ok: true, jpeg: 'QUJD', width: 200, height: 100, scale: 0.5, pointsWidth: 400, pointsHeight: 200, originX, frameId: id }; } };
-  const engine = { see: async ({ app } = {}) => { const a = app ? APPS[app] : front; if (!a) throw new Error('not running'); return { text: s.shown, snapshot: { snap: 's', app: a, windowFrame: { x: 100, y: 50, w: 400, h: 200 }, focus, elements: s.elements ? s.elements() : [] } }; }, last: () => null };
+  const engine = { see: async ({ app } = {}) => { const a = app ? APPS[app] : front; if (!a) throw new Error('not running'); return { text: s.shown, snapshot: { snap: 's', app: a, windowFrame: { x: 100, y: 50, w: 400, h: 200 }, focus, ...(s.windows ? { windows: s.windows } : {}), elements: s.elements ? s.elements() : [] } }; }, last: () => null };
   const monitor = { start() {}, stop() {}, on: (f) => { userInput = f; return () => {}; } };
   const signs = []; const badge = { pointer: () => { s.rested = (s.rested || 0) + 1; }, move: (x, y) => { s.moved = [x, y]; if (s.seen) s.seen.push(['move', x, y]); }, pulse: () => { if (s.seen) s.seen.push(['pulse']); }, show: (t) => { if (signs[signs.length - 1] !== t) signs.push(t); }, hide: () => { if (signs[signs.length - 1] !== 'off') signs.push('off'); }, dim: () => { s.dimmed = true; }, click: (x, y) => { if (s.seen) s.seen.push(['click', x, y]); if (x !== undefined) s.halo = [x, y]; else s.halo = null; }, pid: async () => 777 };
   const tools = createSwoopDiveTools({ createAgent: dd.createAgent, badge, stepMs, idleMs, hostBundle: 'com.example.host', approvals, confirm: async (c) => { cards.push(c.lines.join(' | ')); return confirm(c); },
@@ -129,6 +130,18 @@ test('mcp: planned clicks do not wait in between, and stop when the control unde
   assert.strictEqual(r.isError, true); assert.match(text(r), /^Step 2 of 3 \(later ones were not done\).*changed \(button "at 40", now button "Delete everything"\)/);
   assert.strictEqual(s.did.length, 4); assert.ok(picture(r));
   await s.tools.close();
+});
+
+test('mcp: a long text is written anew: its new words did not stand there before, though the listing shows only its beginning', async () => {
+  const run = async (was, is) => {
+    const s = setup({ stepMs: 8000, node: async () => ({ ok: true, text: s.holds }) }); s.holds = was; const cut = () => `${s.holds.slice(0, 79)}…`; const frame = { x: 110, y: 60, w: 300, h: 100 };
+    s.elements = () => [{ index: 0, windowIndex: 1, kind: 'text field', role: 'AXTextArea', label: 'Message', value: cut(), focused: true, enabled: true, secure: false, actions: [], frame, center: { x: 260, y: 110 } }]; s.windows = [{ title: 'Mail', frame: { x: 100, y: 50, w: 400, h: 200 } }];
+    s.shown = `field "Message" = "${cut()}"`; s.onDid = (n) => { if (n === 2) { s.holds = is; s.shown = `field "Message" = "${cut()}"`; } };
+    await s.tools.call('swoopdive_start', { task: 'x', app: 'Calculator' }); const l = createLiveList(); l.push({ action: 'key', combo: 'cmd+a' }); l.push({ action: 'type', text: is }); l.end({ expect: 'my brother Tom' });
+    const r = text(await s.tools.call('swoopdive_steps', { steps: l })); await s.tools.close(); return r;
+  };
+  const head = 'Dear Lena, thank you so much for your lovely invitation! I would absolutely love to come and see the island. ';
+  assert.match(await run(`${head}I come with my sister Anna.`, `${head}I come with my brother Tom.`), /Job ended \(done\)|"my brother Tom" is on the screen/); assert.match(await run(`${head}I come with my brother Tom.`, `${head}I come with my brother Tom!`), /was on the screen before these steps already/);
 });
 
 test('mcp: a result that stood there from before is proof only when it went away in between', async () => {

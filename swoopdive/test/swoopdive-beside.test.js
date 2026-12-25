@@ -167,6 +167,16 @@ test('a title that an older document has too: written by the steps themselves an
   assert.doesNotMatch(await run(true), /proves nothing/); assert.match(await run(false), /proves nothing/); assert.match(await run(null), /proves nothing/, 'the old text alone is none');
 });
 
+test('typing: an address after a click into the address bar takes the place of the old one, also when the bar had the keyboard already', async () => {
+  const front = { name: 'Microsoft Edge', bundleId: 'msedge.exe', pid: 9 }; const field = (label, x, y) => ({ ...button(label, x, y), kind: 'text field', role: 'AXTextField', app: front });
+  const run = async (steps, { platform = 'win32', app = front } = {}) => { const pc = computer({ front: app, controls: [{ ...field('Address and search bar', 500, 60), app }, { ...field('Email address', 500, 400), app }], deps: { platform } }); pc.title = 'about:blank'; await pc.begin('open the shop'); for (const [n, a] of steps) { const r = await pc.do(n, a); assert.strictEqual(r.ok, true, JSON.stringify(r)); } await pc.end(); return pc.calls.filter((c) => ['key', 'type'].includes(c[0])).map((c) => (c[0] === 'key' ? `<${c[1].combo}>` : c[1].text)).join('').replace('<forwarddelete>', ''); };
+  const bar = ['click', { name: 'Address and search bar' }]; const T = (text) => ['type', { text }];
+  assert.strictEqual(await run([bar, T('127.0.0.1:8080\n')]), '<ctrl+l>127.0.0.1:8080<return>'); assert.strictEqual(await run([bar, T('boats for sale\n')]), '<ctrl+l>boats for sale<return>', 'words to search for as well');
+  assert.strictEqual(await run([bar, T('shop.example\n')], { platform: 'darwin', app: { name: 'Brave Browser', bundleId: 'com.brave.Browser', pid: 9 } }), '<cmd+l>shop.example<return>');
+  assert.strictEqual(await run([bar, T('/basket\n')]), '/basket\n', 'a piece is added to what stands there'); assert.doesNotMatch(await run([['click', { name: 'Email address' }], T('sam@post.example\n')]), /ctrl\+l/, 'a field of the page is left alone');
+  assert.doesNotMatch(await run([bar, T('shop.example\n')], { app: { name: 'Notes', bundleId: 'notes.exe', pid: 9 } }), /ctrl\+l/, 'only in a browser');
+});
+
 test('live: the first address of a job goes into a new tab, so that the page the user had open stays; not when the task is about that page, or the tab is empty', async () => {
   const K = (combo) => ['key', { combo }]; const T = (text) => ['type', { text }]; const GO = [K('cmd+l'), T('shop.example/\n')];
   const run = async (steps, { task = 'sign in at shop.example', title = 'My half written letter', front = { name: 'Brave Browser', bundleId: 'com.brave.Browser', pid: 9 }, platform = 'darwin' } = {}) => {
