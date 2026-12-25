@@ -29,7 +29,7 @@ import Foundation
 import ScreenCaptureKit
 import Vision
 
-let HELPER_VERSION = "1.21.0" // 1.21.0: a stream that ends by itself (locked screen, sleeping display, the user, the permission) says so and gives no picture of before; no click and no key into a locked screen; `hide`, programs whose windows are black in every picture and whose words are left out. 1.20.1: a window that only floats where menus do (SwoopDive's own box) is no open menu, so no click waits for it to close. 1.20.0: a tree asks for the actions of an element only where they say something new, and the page of an Electron program is asked for every five seconds and not with every question. 1.19.0: the keys of the number pad; `real`, modifiers pressed for a program that draws itself while the person works beside it. 1.18.0: `paste`, a long text at once; modifiers pressed as keys of their own. 1.17.0: `prose`, words that macOS does not correct. 1.16.1: `host`, the program whose floating window no click is meant for. 1.16.0: an identity of its own (Info.plist) together with `hush`. 1.15.3: a line may take its time; `hush`. 1.15.2: one process at a time prepares the word reader, and reading what came and went has a limit. 1.15.1: the arrow is lent to programs that ask macOS for it; dialogs of an app that another program started. 1.15.0: `shapes` with `marks` (small drawings that stand alone) and with `cuts` (small parts of the picture for the recogniser of icons); 1.14.1: long keys, lines and turns end with the stop, files dragged beside the person; 1.14.0: `click` with `pressMs`, `drag` with `restMs`; 1.13.2: `shapes` with `page` and `stays` says when that page is gone; 1.13.1: also while it waits; 1.13.0: a reflex ends before its next click when the page it began on is gone (`react_start` with `page`); 1.12.0: `type` with `holdMs`; 1.11.0: the words are read along while the screen changes (`ocr` with `live`), a quick reader until the accurate one is ready; 1.10.0: `ocr` reads again only what changed, `react_start`/`react_status`/`react_stop`, `shapes`, `turn`; 1.9.0: `hold`, `through`, `ax_node` with `show`; 1.8.0: `menus`, `ocr` with `find`, the word reader is loaded ahead; 1.6.0: `--badge`, `excludePid`; 1.7.0: `patch`, `ocr`, `type` with `chunks`, the display with the window in front
+let HELPER_VERSION = "1.22.0" // 1.22.0: two keystrokes that no key has never follow each other (" a" and " b" of "a bad" were overtaken by the letters after them); while something is pulled on a web page with a pointer of its own, the page is told that the button is down. 1.21.0: a stream that ends by itself (locked screen, sleeping display, the user, the permission) says so and gives no picture of before; no click and no key into a locked screen; `hide`, programs whose windows are black in every picture and whose words are left out. 1.20.1: a window that only floats where menus do (SwoopDive's own box) is no open menu, so no click waits for it to close. 1.20.0: a tree asks for the actions of an element only where they say something new, and the page of an Electron program is asked for every five seconds and not with every question. 1.19.0: the keys of the number pad; `real`, modifiers pressed for a program that draws itself while the person works beside it. 1.18.0: `paste`, a long text at once; modifiers pressed as keys of their own. 1.17.0: `prose`, words that macOS does not correct. 1.16.1: `host`, the program whose floating window no click is meant for. 1.16.0: an identity of its own (Info.plist) together with `hush`. 1.15.3: a line may take its time; `hush`. 1.15.2: one process at a time prepares the word reader, and reading what came and went has a limit. 1.15.1: the arrow is lent to programs that ask macOS for it; dialogs of an app that another program started. 1.15.0: `shapes` with `marks` (small drawings that stand alone) and with `cuts` (small parts of the picture for the recogniser of icons); 1.14.1: long keys, lines and turns end with the stop, files dragged beside the person; 1.14.0: `click` with `pressMs`, `drag` with `restMs`; 1.13.2: `shapes` with `page` and `stays` says when that page is gone; 1.13.1: also while it waits; 1.13.0: a reflex ends before its next click when the page it began on is gone (`react_start` with `page`); 1.12.0: `type` with `holdMs`; 1.11.0: the words are read along while the screen changes (`ocr` with `live`), a quick reader until the accurate one is ready; 1.10.0: `ocr` reads again only what changed, `react_start`/`react_status`/`react_stop`, `shapes`, `turn`; 1.9.0: `hold`, `through`, `ax_node` with `show`; 1.8.0: `menus`, `ocr` with `find`, the word reader is loaded ahead; 1.6.0: `--badge`, `excludePid`; 1.7.0: `patch`, `ocr`, `type` with `chunks`, the display with the window in front
 
 // MARK: - Output
 
@@ -135,6 +135,7 @@ final class DragEscort {
         may = beside && aimed != nil && CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: .mouseMoved) > 0.7
         before = may ? bag.changeCount : 0; home = may ? CGEvent(source: nil)?.location : nil
     }
+    var leads: Bool { led != nil }
     /// Something was picked up on the way (a file, a picture, a card), or that cannot be told, since the person had the mouse in their hand.
     var carries: Bool { !may || bag.changeCount != before }
     private var theirs: Bool { guard let l = led, let c = CGEvent(source: nil)?.location else { return false }; return hypot(c.x - l.x, c.y - l.y) > 4 }
@@ -165,6 +166,50 @@ final class LentArrow {
     func back() { guard let h = home else { return }; home = nil; if let c = CGEvent(source: nil)?.location, hypot(c.x - led.x, c.y - led.y) <= 4 { CGWarpMouseCursorPosition(h) }; CGAssociateMouseAndMouseCursorPosition(1) }
 }
 let arrow = LentArrow()
+/// A web page is told with every move whether the button is down, and Chrome and Safari ask macOS for that, not the event: with a pointer of its own SwoopDive holds nothing down there. A slider then
+/// followed for the first bit only, and a page that lets go when no button is down let go. So for as long as such a pull lasts the button is held on a tiny clear window of our own, under the person's
+/// arrow: macOS says "down", and nothing of theirs is pressed. Not while their hand is on the mouse, and only when that window really lies on top there.
+final class Grip {
+    private static var pane: NSPanel?
+    private static let away = NSPoint(x: -4000, y: -4000)
+    private var on = false
+    /// Set up once and then only moved: to open a window for every pull costs up to half a second now and then.
+    static func ready() {
+        guard pane == nil else { return }
+        NSApplication.shared.setActivationPolicy(.prohibited)
+        let p = overlayPanel(NSRect(x: away.x, y: away.y, width: 14, height: 14), level: NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.assistiveTechHighWindow))))
+        p.ignoresMouseEvents = false; p.backgroundColor = NSColor(white: 0.5, alpha: 0.02); p.sharingType = .none; p.animationBehavior = .none
+        p.orderFrontRegardless(); p.display(); pane = p; RunLoop.main.run(until: Date().addingTimeInterval(0.03)) // undrawn, a press would go through it
+    }
+    init(_ wanted: Bool) {
+        guard wanted, beside, aimed != nil, CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: .mouseMoved) > 0.7, !CGEventSource.buttonState(.combinedSessionState, button: .left), let c = CGEvent(source: nil)?.location, let main = NSScreen.screens.first else { return }
+        Grip.ready(); guard let p = Grip.pane else { return }
+        let at = NSPoint(x: c.x, y: main.frame.height - c.y); p.setFrameOrigin(NSPoint(x: at.x - 7, y: at.y - 7)); RunLoop.main.run(until: Date().addingTimeInterval(0.001))
+        for _ in 0..<15 where !on { if NSWindow.windowNumber(at: at, belowWindowWithWindowNumber: 0) == p.windowNumber { on = true } else { sleepMs(2) } }
+        if !on { p.setFrameOrigin(Grip.away); return }
+        send(.leftMouseDown, c)
+        for _ in 0..<15 where !CGEventSource.buttonState(.combinedSessionState, button: .left) { sleepMs(2) }
+    }
+    private func send(_ t: CGEventType, _ c: CGPoint) {
+        guard let s = CGEventSource(stateID: .combinedSessionState), let e = CGEvent(mouseEventSource: s, mouseType: t, mouseCursorPosition: c, mouseButton: .left) else { return }
+        s.userData = AKRON_MARK; e.setIntegerValueField(.eventSourceUserData, value: AKRON_MARK); e.post(tap: .cgSessionEventTap)
+    }
+    /// Also as soon as something is carried (a card, a file): macOS runs that itself from there on, and with the button held elsewhere the thing would not be let go in its place.
+    func open() {
+        guard on else { return }; on = false
+        send(.leftMouseUp, CGEvent(source: nil)?.location ?? .zero)
+        for _ in 0..<15 where CGEventSource.buttonState(.combinedSessionState, button: .left) { sleepMs(2) }
+        Grip.pane?.setFrameOrigin(Grip.away)
+        while let e = NSApplication.shared.nextEvent(matching: .any, until: nil, inMode: .default, dequeue: true) { _ = e } // read away: nobody else does
+    }
+}
+/// The programs that show web pages: Chrome and its family, Safari, and those made with Electron.
+func showsPages(_ pid: pid_t) -> Bool {
+    guard let ra = NSRunningApplication(processIdentifier: pid) else { return false }
+    if isChromium(ra) || (ra.bundleIdentifier ?? "").hasPrefix("com.apple.Safari") { return true }
+    guard let at = ra.bundleURL?.appendingPathComponent("Contents/Frameworks/Electron Framework.framework").path else { return false }
+    return FileManager.default.fileExists(atPath: at)
+}
 func clickAt(_ p: CGPoint, button: CGMouseButton, clicks: Int, press: Double = 0) {
     let t = mouseTypes(button)
     // Arrive on the target, press long enough for an app that draws 60 pictures a second to see it, release.
@@ -287,18 +332,26 @@ func pressModifiers(_ flags: CGEventFlags) {
 }
 
 /// A long text in pieces of up to 16 characters, each sent as one keystroke that carries its text; line ends and tabs stay
-/// real keys. For documents and forms: a calculator or a terminal wants every key by itself.
+/// real keys. For documents and forms: a calculator or a terminal wants every key by itself. Between two pieces stands a real
+/// key, a letter from the middle of a word: it waits for the piece in front of it, so no piece can be overtaken.
 func typeChunks(_ s: String) -> [String: Any] {
-    var piece = ""
+    refreshLayout()
+    var piece = ""; let all = Array(s)
     func flush() {
         if piece.isEmpty { return }
         postKey(0, down: true, flags: [], unicode: piece); sleepMs(6)
-        postKey(0, down: false, flags: [], unicode: piece); sleepMs(10)
+        postKey(0, down: false, flags: [], unicode: piece); lastBare = Date(); bareRow += 1; sleepMs(10)
         piece = ""
     }
-    for ch in s {
+    for (i, ch) in all.enumerated() {
+        if piece.utf16.count >= 11, ch.isLetter, i + 1 < all.count, all[i + 1].isLetter, let k = layoutMap[String(ch)] {
+            flush(); letThemArrive()
+            postKey(k.code, down: true, flags: k.flags, unicode: String(ch)); sleepMs(2)
+            postKey(k.code, down: false, flags: k.flags, unicode: String(ch)); sleepMs(2); releaseModifiers(k.flags)
+            continue
+        }
         if ch == "\n" || ch == "\r" || ch == "\r\n" || ch == "\t" {
-            flush(); sleepMs(8)
+            flush(); letThemArrive(); sleepMs(8)
             let code: CGKeyCode = ch == "\t" ? 48 : 36
             postKey(code, down: true, flags: [], unicode: ch == "\t" ? "\t" : "\r"); sleepMs(12)
             postKey(code, down: false, flags: [], unicode: ch == "\t" ? "\t" : "\r"); sleepMs(16)
@@ -328,14 +381,33 @@ func proseStrokes(_ s: String) -> [String] {
     return out
 }
 
+/// Two strokes that no key has (a space with its letter, an accent, a Bengali letter) never follow each other: macOS hands each
+/// of them to its input methods first, some 5 to 10 ms, and while two are on their way the letters behind overtake the second:
+/// "a bad" arrived as "aad b". So they are joined into one stroke, which carries the text of both.
+func joined(_ strokes: [String]) -> [String] {
+    var out: [String] = []; var open = false
+    for s in strokes {
+        let bare = layoutMap[s] == nil && !(s.first.map { $0.isNewline || $0 == "\t" } ?? true)
+        if bare, open, out[out.count - 1].utf16.count + s.utf16.count <= 16 { out[out.count - 1] += s } else { out.append(s) }
+        open = bare
+    }
+    return out
+}
+/// When the last stroke that no key has was sent, and how many of them went out in a row: a key behind two of them waits until they have arrived.
+var lastBare = Date.distantPast; var bareRow = 0
+func letThemArrive() {
+    if bareRow > 1 { let ms = 40 + lastBare.timeIntervalSinceNow * 1000; if ms > 0 { sleepMs(ms) } }
+    bareRow = 0
+}
+
 func typeText(_ s: String, keyDelay: Double, hold: Double = 12, prose: Bool = false) -> [String: Any] {
     refreshLayout()
     var mapped = 0, unicodeOnly = 0
     var used: CGEventFlags = []
-    for stroke in prose ? proseStrokes(s) : s.map({ String($0) }) {
+    for stroke in prose ? joined(proseStrokes(s)) : s.map({ String($0) }) {
         let str = stroke == "\r\n" ? "\n" : stroke // the two are one character to Swift, and no key has it
         if let k = layoutMap[str] {
-            mapped += 1
+            mapped += 1; letThemArrive()
             used.formUnion(k.flags)
             let u: String? = (str == "\n" || str == "\r") ? "\r" : str
             postKey(k.code, down: true, flags: k.flags, unicode: u)
@@ -346,7 +418,7 @@ func typeText(_ s: String, keyDelay: Double, hold: Double = 12, prose: Bool = fa
             unicodeOnly += 1
             postKey(0, down: true, flags: [], unicode: str)
             sleepMs(hold)
-            postKey(0, down: false, flags: [], unicode: str)
+            postKey(0, down: false, flags: [], unicode: str); lastBare = Date(); bareRow += 1
         }
         sleepMs(keyDelay) // human pace: at 6 ms apart Calculator lost random keys
     }
@@ -2654,6 +2726,7 @@ let HANDS: Set<String> = ["click", "drag", "down", "scroll", "turn", "type", "pa
 func handle(_ req: [String: Any]) throws -> [String: Any] {
     let cmd = text(req["cmd"])
     if HANDS.contains(cmd) || (cmd == "ax_node" && !["refresh", "show", "text"].contains(text(req["action"]))), darkLately() == "locked" { throw bad("locked", "the screen is locked") } // whatever was meant for a program would go to the field for the password
+    if HANDS.contains(cmd), cmd != "type" { letThemArrive() }
     // Background mode: a request that names a pid has its events delivered to that process only.
     realKeys = req["real"] as? Bool ?? false
     if let n = req["pid"] as? NSNumber, n.intValue > 0 { targetPid = pid_t(n.intValue) } else { targetPid = nil }
@@ -2779,7 +2852,7 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
         let through = ((req["through"] as? [[Any]]) ?? []).prefix(80).filter { $0.count >= 2 }.map { CGPoint(x: num($0[0]).rounded(), y: num($0[1]).rounded()) }
         glide(req)
         held = holdKeys(text(req["hold"])); pressModifiers(held); defer { if targetPid == nil, !beside { releaseModifiers(held) } else if realKeys, !held.isEmpty { sleepMs(25); let was = targetPid; if targetPid == nil { targetPid = ownApp }; releaseModifiers(held); targetPid = was }; held = [] }
-        let real = DragEscort()
+        let real = DragEscort(), grip = Grip(b == .left && !lent && aimed.map { showsPages($0.pid) } == true); defer { grip.open() }
         postMouse(.mouseMoved, p1, .left)
         postMouse(t.down, p1, b, clicks: 1)
         sleepMs(25)
@@ -2790,18 +2863,19 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
             var there = p1
             line: for (a, b2) in zip(way, way.dropFirst()) {
                 let n = max(1, Int((hypot(b2.x - a.x, b2.y - a.y) / step).rounded(.up)))
-                for i in 1...n { if calledOff() { end = there; break line }; let k = CGFloat(i) / CGFloat(n), p = CGPoint(x: (a.x + (b2.x - a.x) * k).rounded(), y: (a.y + (b2.y - a.y) * k).rounded()); there = p; real.to(p); postMouse(t.drag, p, b, clicks: 1); sleepMs(8) }
+                for i in 1...n { if calledOff() { end = there; break line }; let k = CGFloat(i) / CGFloat(n), p = CGPoint(x: (a.x + (b2.x - a.x) * k).rounded(), y: (a.y + (b2.y - a.y) * k).rounded()); there = p; real.to(p); if real.leads { grip.open() }; postMouse(t.drag, p, b, clicks: 1); sleepMs(8) }
             }
         }
         let steps = through.isEmpty ? 12 : 0
         for i in stride(from: 1, through: steps, by: 1) {
             let k = 1 - pow(1 - Double(i) / Double(steps), 3) // ease-out like a hand
             let p = CGPoint(x: (p1.x + (p2.x - p1.x) * k).rounded(), y: (p1.y + (p2.y - p1.y) * k).rounded())
-            real.to(p); postMouse(t.drag, p, b, clicks: 1)
+            real.to(p); if real.leads { grip.open() }; postMouse(t.drag, p, b, clicks: 1)
             sleepMs(12)
         }
         real.to(end); sleepMs(40); if num(req["restMs"], 0) > 40 { holdOn(num(req["restMs"], 0) - 40) } // the app has to see the end point before the button comes up; what opens or snaps in there needs longer
-        real.to(end); postMouse(t.up, end, b, clicks: 1); real.back()
+        real.to(end); if real.leads { grip.open() }
+        postMouse(t.up, end, b, clicks: 1); if t.up == .leftMouseUp { sleepMs(6) }; grip.open(); real.back()
         return ["ok": true, "lent": lent, "carried": real.carries]
     case "scroll":
         guard let e = CGEvent(scrollWheelEvent2Source: src, units: .line, wheelCount: 2,
@@ -3164,6 +3238,7 @@ func runPlay() -> Never {
         guard let d = line.data(using: .utf8), let q = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] else { continue }; var res: [String: Any] = ["ok": true]
         switch text(q["play"]) {
         case "end": res["why"] = endReason(Int(num(q["code"])), allowed: q["allowed"] as? Bool ?? true, dark: text(q["dark"]))
+        case "strokes": refreshLayout(); res["strokes"] = joined(proseStrokes(text(q["text"]))); res["bare"] = joined(proseStrokes(text(q["text"]))).map { layoutMap[$0] == nil && $0 != "\n" && $0 != "\t" } // how a text would be typed; nothing is
         case "belongs": res["is"] = Veil.belongs(text(q["id"]), (q["hide"] as? [String]) ?? [])
         case "windows":
             let list = (q["list"] as? [[String: Any]]) ?? [], all = list.enumerated().map { i, d in ScreenWindow(id: i, pid: pid_t(num(d["pid"], Double(i))), layer: Int(num(d["layer"])), box: box(d), alpha: num(d["alpha"], 1)) }

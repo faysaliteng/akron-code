@@ -33,6 +33,9 @@ function ofFront(elements, field = null) {
   const front = all.filter((e) => e && (!e.windowIndex || e.windowIndex === w)); return under(front) > -Infinity ? front : all;
 }
 
+/** In a browser: only what belongs to the page. Its own sidebar can have a field to search in and entries with a person's name; those are none of the chat's. Where nothing is marked as the page's, all of it counts. */
+function ofPage(elements) { const all = elements || []; return all.some((e) => e && (e.page || e.kind === 'web area')) ? all.filter((e) => e && e.page) : all; }
+
 /**
  * The open chat: the field for the message, the headline above it, what stands between them, and which of these people it is with.
  * `who`: that person, or null; `why`: what was not clear.
@@ -49,8 +52,8 @@ function openChat(elements, people, { field = null } = {}) {
   }
   if (!own) return { who: null, field: null, lines: [], why: 'no field for a message is open' };
   const a = own.frame.x - 70; const b = own.frame.x + own.frame.w + 170; const mine = (e) => !own.windowIndex || !e.windowIndex || e.windowIndex === own.windowIndex; const column1 = all.filter((e) => e !== own && mine(e) && e.frame.y > top && e.frame.y + e.frame.h <= own.frame.y + 4 && mid(e) > a && mid(e) < b && text(e) && !finds(e)).sort((x, y) => x.frame.y - y.frame.y || x.frame.x - y.frame.x);
-  // A link or a button in the bar of the page ("Home"), well to the right of the field, is no part of the chat. Only such: words that stand there count, for they could be the headline.
-  const far = (e) => e.frame.x >= own.frame.x + own.frame.w + 60; const press = (e) => /link|button/i.test(`${e.kind || ''} ${e.role || ''}`); const inside = (e, l) => mid(e) >= l.frame.x && mid(e) <= l.frame.x + l.frame.w && e.frame.y >= l.frame.y - 4 && e.frame.y + e.frame.h <= l.frame.y + l.frame.h + 4;
+  // A link or a button in the bar of the page ("Home"), to the right of the whole field, is no part of the chat; in a narrow window it can stand close to it. Only such: words that stand there count, for they could be the headline.
+  const far = (e) => e.frame.x >= own.frame.x + own.frame.w; const press = (e) => /link|button/i.test(`${e.kind || ''} ${e.role || ''}`); const inside = (e, l) => mid(e) >= l.frame.x && mid(e) <= l.frame.x + l.frame.w && e.frame.y >= l.frame.y - 4 && e.frame.y + e.frame.h <= l.frame.y + l.frame.h + 4;
   const column = column1.filter((e) => !(far(e) && (press(e) || column1.some((l) => l !== e && far(l) && press(l) && inside(e, l)))));
   if (!column.length) return { who: null, field: own, lines: [], why: 'the headline of this chat cannot be read' };
   const first = column[0].frame.y; const head = column.filter((e) => e.frame.y - first < 46); const who = people.find((p) => head.some((e) => named(text(e), p))) || null;
@@ -78,4 +81,4 @@ function callState(elements, people = []) {
   return { state: words.some((t) => /^\W*(?:connected|verbunden|connecté|conectad[oa]|connesso|соединено)(?![\p{L}\p{M}])/iu.test(t)) ? 'on' : words.some((t) => GOING.test(t) && !calls(t)) ? 'dials' : 'on?', who: from(), end, clocks };
 }
 const calls = (label) => { const t = String(label || '').trim(); return !!t && t.split(/\s+/).length <= 5 && CALL.test(t) && !NO_CALL.test(t); };
-module.exports = { TO, plain, named, rowOf, ofFront, openChat, callState, calls, text, isField, finds, under, CALL, TAKE, END, RINGS, CLOCK };
+module.exports = { TO, plain, named, rowOf, ofFront, ofPage, openChat, callState, calls, text, isField, finds, under, CALL, TAKE, END, RINGS, CLOCK };
