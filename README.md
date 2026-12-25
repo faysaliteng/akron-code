@@ -66,7 +66,7 @@ What 1.7.0 brought is below; every release since is in the [changelog](./CHANGEL
 - **A plain name and a small icon** for every provider and model; signed-out providers are greyed out and never auto-picked.
 - **Build | Plan** switch next to the composer (⇧Tab), and Auto / Orchestrator / Swarm routing in the model picker (List, Cards or Grid).
 
-**Claude-app parity.** Split view, side chat (⌘;), the Environment panel (machine, folder, branch, Remote Control, context, connectors, outputs, changes with **Create PR**, background tasks), a pinned progress card, summary & next steps, session status labels, an account menu, keep-awake per session, and a compact panel while Computer Use works.
+**Claude-app parity.** Split view, side chat (⌘;), the Environment panel (machine, folder, branch, Remote Control, context, connectors, outputs, changes with **Create PR**, background tasks), the agent's plan as a quiet list under its reply, summary & next steps, session status labels, an account menu, keep-awake per session, and a compact panel while Computer Use works.
 
 **Never lose a chat.** Auto-compacted history stays on disk with no cap, shows above the summary, and comes back with **Restore to chat**; Retry works after compaction; copy or drag any image or file from an earlier message into a new one.
 
