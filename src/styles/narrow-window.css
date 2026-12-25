@@ -46,6 +46,7 @@
   /* Long words of the choice ("Preguntar primero") take two short lines in it when the row is full: nothing is cut and no key goes. */
   .composer-foot:has(.composer-more) .swoopdive-switch { flex: 0 1 auto; min-width: 0; }
   .composer-foot:has(.composer-more) .swoopdive-switch button { white-space: normal; padding-block: 2px; min-height: 28px; line-height: 12px; text-align: center; }
+  .composer-foot:has(.composer-more):has(.swoopdive-fix) .model-caret { display: none !important; } /* the key for a missing permission stands there too */
 }
 @container (max-width: 340px) {
   .composer-topbar .reason-caret { display: none; }
@@ -57,6 +58,7 @@
   .composer-foot:has(.composer-more):has(.swoopdive-switch) .composer-right .model-pill-wrap { flex: none; }
   .composer-foot:has(.composer-more):has(.swoopdive-switch) .model-caret { display: none !important; }
   .composer-foot:has(.composer-more) .swoopdive-switch button { padding-inline: 5px; }
+  .composer-foot:has(.swoopdive-fix), .composer-foot:has(.swoopdive-fix) :is(.composer-actions, .composer-right) { gap: 1px !important; }
 }
 /* The talk beside the editor in a window of 880 to 1000. */
 @container (max-width: 310px) {

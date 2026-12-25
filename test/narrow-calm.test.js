@@ -76,6 +76,8 @@ for (const locale of ['en', 'de', 'ar']) variants.push({ view: 'agent', locale, 
 for (const locale of ['en', 'fr']) for (const swoopdive of [false, true]) variants.push({ view: 'agent', locale, theme: 'dark', swoopdive, widths: [360, 420, 520, 700, 1000], asks: { box: [DRAWN, BOX], title: [TITLE] } });
 variants.push({ view: 'agent', locale: 'en', theme: 'light', widths: [360, 420], asks: { shut: [DRAWN, BOX], open: [PRESS('[data-testid=composer-more]'), BOX], again: [PRESS('[data-testid=composer-more]'), BOX] } });
 variants.push({ view: 'agent', locale: 'en', theme: 'dark', widths: [420], asks: { audit: [PRESS('.conv-pop-wrap .conv-env-btn'), run("const e = one('.conv-pop-item.narrow-only'); if (!e) return null; const r = box(e); e.click(); return r;"), run("return !!one('.sa-drawer');")] } });
+// SwoopDive is on and macOS has not allowed it yet: one key more in the row, in every language.
+for (const locale of ['en', 'de', 'fr', 'es', 'ar', 'hi', 'bn', 'zh-CN']) variants.push({ view: 'agent', locale, theme: 'dark', swoopdive: true, widths: [360, 420], answers: { swoopdive: { ok: true, supported: true, enabled: true, missing: ['accessibility', 'screen'], sends: 'ask' } }, asks: { allow: [DRAWN, run("const e = one('.composer-foot .swoopdive-fix'); return e && { ...box(e), name: e.getAttribute('aria-label') };")] } });
 // A question in the narrowest window, and the list of settings pages at its narrowest.
 const QUESTION = { type: 'question', id: 'q1', question: 'Should old notes be kept as well?', questions: [{ question: 'Should old notes be kept as well?', header: 'Old notes', options: [{ label: 'Yes, for 30 days', description: 'Needs a little more space' }, { label: 'No', description: 'Only the newest file stays' }] }] };
 variants.push({ view: 'agent', locale: 'de', theme: 'dark', job: 'run', widths: [360], asks: { question: [`(() => { const r = window.__page.runs[0]; window.__page.send({ runId: r.runId, convId: r.convId, ...${JSON.stringify(QUESTION)} }); return true; })()`, run("const c = one('.question-dock-custom'); return c && { box: box(c), keys: [...c.children].filter(seen).map(box) };")] } });
@@ -127,6 +129,11 @@ test('a narrow window has one row under the words; SwoopDive\'s sign is there at
   }
   const asked = (await measured()).filter((x) => x.asks && x.asks.open); assert.equal(asked.length, 2);
   for (const { label, asks: a } of asked) { assert.equal(a.shut.row, null, label); assert.ok(a.open.row && a.open.row.r <= a.open.width, label); assert.deepEqual(a.open.keys, [true, true, true, true, true, true], `${label}: thinking, team, Build | Plan, permissions, wand, bell`); assert.equal(a.again.row, null, label); }
+});
+
+test('a missing permission is one key more beside SwoopDive\'s sign, and the row stays whole in every language', page, async () => {
+  const at = (await measured()).filter((x) => x.asks && 'allow' in x.asks); assert.equal(at.length, 16);
+  for (const { label, faults, asks: { allow: k } } of at) { assert.ok(k && k.w >= 28 && k.h >= 28 && k.name, `${label}: ${JSON.stringify(k)}`); assert.deepEqual(faults, [], label); }
 });
 
 test('the chat\'s name has the most room in its bar, and what left the bar stands in the menu', page, async () => {
