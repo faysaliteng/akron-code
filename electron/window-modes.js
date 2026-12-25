@@ -163,11 +163,6 @@ function register({ ipcMain, BrowserWindow, screen, createWindow, mainWindow, hu
   });
 
   // -------------------------------------------------------------- compact
-  /** Windows gives the keyboard to a window that is maximized or restored: whoever writes in another app meanwhile keeps theirs. */
-  const quietly = (win, change) => {
-    const has = () => { try { return win.isFocused(); } catch (_) { return true; } };
-    const had = has(); change(); if (!had && has()) { try { win.blur(); } catch (_) {} }
-  };
   let compact = null; // { win, bounds, maximized, onTop }
   let restoreTimer = null;
 
@@ -176,7 +171,7 @@ function register({ ipcMain, BrowserWindow, screen, createWindow, mainWindow, hu
     const win = (BrowserWindow.getFocusedWindow && BrowserWindow.getFocusedWindow()) || (mainWindow && mainWindow());
     if (!win || win.isDestroyed() || win.isMinimized() || win.isFullScreen() || !win.isVisible()) return;
     compact = { win, bounds: win.getBounds(), maximized: win.isMaximized(), onTop: win.isAlwaysOnTop() };
-    if (compact.maximized) quietly(win, () => win.unmaximize());
+    if (compact.maximized) win.unmaximize();
     relaxMinSize(win);
     win.setMinimumSize(340, 400);
     win.setBounds(compactRect(screen.getDisplayMatching(compact.bounds).workArea));
@@ -199,7 +194,7 @@ function register({ ipcMain, BrowserWindow, screen, createWindow, mainWindow, hu
       c.win.setAlwaysOnTop(c.onTop);
       restoreMinSize(c.win);
       c.win.setBounds(c.bounds);
-      if (c.maximized) quietly(c.win, () => c.win.maximize());
+      if (c.maximized) c.win.maximize();
     } finally {
       sendMode(c.win, { compact: false });
     }

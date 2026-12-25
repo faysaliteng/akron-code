@@ -106,7 +106,7 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
     const own = {};
     if (n && typeof n.key === 'function' && theHud && typeof theHud.withSuspendedShortcut === 'function') own.key = (a) => (/(^|\+)(escape|esc)$/i.test(String((a && a.combo) || '')) ? theHud.withSuspendedShortcut(() => n.key(a)) : n.key(a));
     // What it looks at, clicks, drags or scrolls may lie under a window of Akron's: that one makes way for just as long.
-    for (const k of ['hit', 'clickAt', 'drag', 'scroll']) if (n && typeof n[k] === 'function') own[k] = (a, ...more) => underneath.through(k, a, () => n[k](a, ...more));
+    for (const k of ['hit', 'clickAt', 'drag', 'scroll', 'move']) if (n && typeof n[k] === 'function') own[k] = (a, ...more) => underneath.through(k, a, () => n[k](a, ...more));
     native = n && Object.keys(own).length ? Object.assign(Object.create(n), own) : n;
     return native;
   }
@@ -175,7 +175,7 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
   const underneath = createUnderneath({ platform, electron, rest: (on) => resting(on, 'you are writing'), paused: () => abilities.resting() });
   const ownBundle = electron && electron.app && electron.app.isPackaged === false ? 'com.github.Electron' : 'com.akronbot.app'; // the name macOS knows this app by: its windows are left out of the picture
   /** The window makes itself narrow while it is still the one in front; then the app underneath has the front again. */
-  async function goUnder() { try { if (ownSign && theHud && typeof theHud.showAction === 'function') await theHud.showAction({ label: 'SwoopDive' }); } catch (_) {} await underneath.begin(); }
+  async function goUnder() { try { if (ownSign && theHud && typeof theHud.showAction === 'function') await Promise.race([theHud.showAction({ label: 'SwoopDive' }), new Promise((r) => setTimeout(r, 1000))]); } catch (_) {} await underneath.begin(); }
   function getAgent() {
     if (agent) return agent;
     const eng = engine();
@@ -424,15 +424,18 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
     try { if (theHud && typeof theHud.setSession === 'function') theHud.setSession({ active: true, bareEscape: !ownSign && mode === 'drive', ownSign }); } catch (_) {}
     // The run outlives this IPC call: the renderer follows `swoopdive` events and `status`.
     const said = typeof p.words === 'string' ? p.words : task; if (!p.granted) abilities.turn('live'); // from the panel each run is a message of the user; a chat's agent may start several for one
-    const first = starting = { why: '' }; await goUnder(); starting = null;
+    const first = starting = { why: '' }; try { await goUnder(); } finally { starting = null; }
     const over = () => {
       try { if (computer && typeof computer.releaseInput === 'function') computer.releaseInput('swoopdive'); } catch (_) {}
       try { if (theHud && typeof theHud.setSession === 'function') theHud.setSession({ active: false }); } catch (_) {}
       underneath.end();
     };
     if (first.why) { over(); return { ok: false, code: 'stopped', error: 'Stopped.' }; }
-    const mine = abilities.begin({ id: 'live', task, words: said, agent: !!p.granted }); const extra = abilities.asking() ? abilities.context(mine, { lines: false }) : '';
-    const started = a.run({ task: extra ? `${task}\n\n(${extra})` : task, app: typeof p.app === 'string' ? p.app : '', mode, maxMs: Math.min(600000, Math.max(30000, Number(p.maxMs) || 300000)), speed, ...(typeof p.words === 'string' || extra ? { words: said } : {}) });
+    let mine; let started;
+    try {
+      mine = abilities.begin({ id: 'live', task, words: said, agent: !!p.granted }); const extra = abilities.asking() ? abilities.context(mine, { lines: false }) : '';
+      started = a.run({ task: extra ? `${task}\n\n(${extra})` : task, app: typeof p.app === 'string' ? p.app : '', mode, maxMs: Math.min(600000, Math.max(30000, Number(p.maxMs) || 300000)), speed, ...(typeof p.words === 'string' || extra ? { words: said } : {}) });
+    } catch (e) { over(); throw e; } // nothing began: the window is as it was
     started.then((x) => abilities.finish(mine, x), () => abilities.finish(mine, { status: 'failed' }));
     const look = setInterval(() => { if (!flagOn()) windDown('switched off'); }, 250); if (look.unref) look.unref();
     started.catch(() => {}).finally(() => {
