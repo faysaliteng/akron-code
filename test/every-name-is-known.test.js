@@ -1,4 +1,5 @@
 'use strict';
+require('./helpers/seal-home'); // sealed temp home (never the owner's real files)
 // 25 Dec 2026: App.jsx used describeTool without importing it. The build said nothing, all tests were green, and the chat went
 // white the moment a turn ran. There is no linter here, so this looks at every file of the interface for a name nobody defined.
 const test = require('node:test');
