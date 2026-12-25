@@ -20,6 +20,8 @@ All notable changes to **Akron Code** are documented here.
 - **Nothing unsaved is lost at sign-out.** Signing out or reloading with an unsaved file open closed the window; the file keeps its tab now.
 - **Seven languages in the IDE too:** the find bar, the editor's toolbar, the search results, Mission Control, plan limits and the first start.
 - **A calmer narrow window.** Below 760 pixels there is one row under the text: +, SwoopDive, …, the model, Ask first or Auto, the microphone and Stop. The rest is behind the three dots. A waiting message takes one line, steps are told in words instead of numbers of pixels, and the title of the chat has room.
+- **The end of an answer stays in view.** When the window goes back to its full size after a SwoopDive job, or you change its size, the chat stays at its last line; before, the last line could lie behind the message box. Whoever scrolled up stays where they are.
+- **"Change" and "Clone…"** for the folder are quiet until the pointer is there, and beside the editor the row takes one line less.
 
 ## [1.8.66] - 2026-12-25
 
