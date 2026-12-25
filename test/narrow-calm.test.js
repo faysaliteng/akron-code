@@ -75,6 +75,10 @@ for (const locale of ['en', 'de', 'ar']) variants.push({ view: 'agent', locale, 
 for (const locale of ['en', 'fr']) for (const swoopdive of [false, true]) variants.push({ view: 'agent', locale, theme: 'dark', swoopdive, widths: [360, 420, 520, 700, 1000], asks: { box: [DRAWN, BOX], title: [TITLE] } });
 variants.push({ view: 'agent', locale: 'en', theme: 'light', widths: [360, 420], asks: { shut: [DRAWN, BOX], open: [PRESS('[data-testid=composer-more]'), BOX], again: [PRESS('[data-testid=composer-more]'), BOX] } });
 variants.push({ view: 'agent', locale: 'en', theme: 'dark', widths: [420], asks: { audit: [PRESS('.conv-pop-wrap .conv-env-btn'), run("const e = one('.conv-pop-item.narrow-only'); if (!e) return null; const r = box(e); e.click(); return r;"), run("return !!one('.sa-drawer');")] } });
+// A question in the narrowest window, and the list of settings pages at its narrowest.
+const QUESTION = { type: 'question', id: 'q1', question: 'Should old notes be kept as well?', questions: [{ question: 'Should old notes be kept as well?', header: 'Old notes', options: [{ label: 'Yes, for 30 days', description: 'Needs a little more space' }, { label: 'No', description: 'Only the newest file stays' }] }] };
+variants.push({ view: 'agent', locale: 'de', theme: 'dark', job: 'run', widths: [360], asks: { question: [`(() => { const r = window.__page.runs[0]; window.__page.send({ runId: r.runId, convId: r.convId, ...${JSON.stringify(QUESTION)} }); return true; })()`, run("const c = one('.question-dock-custom'); return c && { box: box(c), keys: [...c.children].filter(seen).map(box) };")] } });
+variants.push({ view: 'agent', locale: 'en', theme: 'dark', widths: [760], asks: { settings: ["window.dispatchEvent(new CustomEvent('akron:open-settings', { detail: { section: 'general' } }))", run("return [...document.querySelectorAll('.settings-nav-btn > span:not(.icon):not(.settings-nav-pill)')].filter(seen).map((e) => [e.innerText, e.scrollWidth - e.clientWidth]);")] } });
 
 function cannot() {
   const page = path.join(root, 'dist', 'index.html'); if (!fs.existsSync(page)) return 'dist is not built (npm run build)';
@@ -127,4 +131,10 @@ test('the chat\'s name has the most room in its bar, and what left the bar stand
   const at = (await measured()).filter((x) => x.asks && x.asks.title && x.width === 420); assert.equal(at.length, 4);
   for (const { label, asks: { title: t } } of at) { assert.ok(t.title.w >= t.bar.w * 0.55, `${label}: ${t.title.w} of ${t.bar.w}`); }
   const [{ asks }] = (await measured()).filter((x) => x.asks && 'audit' in x.asks); assert.equal(asks.audit, true, 'Security & Audit opens from the menu');
+});
+
+test('"Send" stays inside the question box, and every settings page has its whole name in the list', page, async () => {
+  const [{ asks: q }] = (await measured()).filter((x) => x.asks && 'question' in x.asks); assert.ok(q.question && q.question.keys.length === 2, 'the question is there');
+  for (const k of q.question.keys) assert.ok(k.x >= q.question.box.x && k.r <= q.question.box.r, JSON.stringify(q.question));
+  const [{ asks: s }] = (await measured()).filter((x) => x.asks && 'settings' in x.asks); assert.ok(s.settings.length > 20, `${s.settings.length}`); assert.deepEqual(s.settings.filter(([, over]) => over > 1), []);
 });

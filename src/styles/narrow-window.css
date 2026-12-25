@@ -71,6 +71,8 @@
   .composer-foot:has(.swoopdive-switch) .model-pill { padding-inline: 5px; }
   .composer-foot .swoopdive-switch button { padding-inline: 5px; font-size: 11px; }
 }
+/* The list of settings pages at its narrowest: the page's name goes before the small word beside it ("Studio", "On"), which the page says too. */
+@media (max-width: 900px) { .settings-nav-btn .settings-nav-pill { display: none; } }
 @media (max-width: 1040px) {
   .ide-left-sidebar { flex-shrink: 1; min-width: 204px; }
   .ide-center-col { min-width: 320px; }
@@ -115,6 +117,8 @@
   /* The chat's name has the room: the terminal stands in Overview, the shield in the menu (it comes back when it has something to say). */
   .conv-toolbar .conv-term-btn:not(.active), .conv-toolbar .sa-btn:not(.has-flag):not(.active) { display: none; }
   .conv-pop-item.narrow-only { display: flex; }
+  .wqs-top { flex-wrap: wrap; }
+  .wqs-tip { flex: 1 0 100%; } /* the first page's hint has the whole line, its buttons stand under it */
 
   .noticebar, .toast, .floating-modal-toast { max-width: calc(100vw - 32px); }
 

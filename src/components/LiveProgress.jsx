@@ -196,7 +196,7 @@ export function StickyLiveToolBar({ live, thinking, startedAt, paused, waitingOk
         <span className="live-tool-pulse" aria-hidden="true" />
         <span className="live-dots-loader" aria-hidden="true"><i /><i /><i /><i /></span>
         <span className="activity-text live-tool-verb" role="status" aria-live="polite">{verb}</span>
-        {target && <span className="live-tool-target">{target}</span>}
+        {target && <span className={'live-tool-target' + (d && d.words ? ' in-words' : '')} title={target}>{target}</span>}
         {kbLabel && <span className="live-tool-meta">{kbLabel}</span>}
         {elapsed > 0 && <span className="live-tool-meta">{fmtElapsedPrecise(elapsed)}</span>}
       </div>

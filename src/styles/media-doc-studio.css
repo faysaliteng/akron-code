@@ -1069,6 +1069,7 @@
 
 .question-dock-input {
   flex: 1;
+  min-width: 0; /* the field gives way in a narrow window, "Send" stays inside the box */
   padding: 7px 10px;
   border-radius: 8px;
   border: 1px solid var(--border);
