@@ -31,7 +31,7 @@ import { isComposingEvent } from '../../utils/imeGuard.js';
 import { applyWorkspaceResult } from '../../utils/workspaceResult.js';
 import { canvasKind } from '../../utils/canvasTypes.js';
 import { fmtTime, fmtDateTime, fmtNumber } from '../../utils/intl.js';
-import { shortcutLabels, platformKeys } from '../../ide/shortcuts';
+import { shortcutLabels, shortcutLabel, platformKeys } from '../../ide/shortcuts';
 import {
   renderMarkdown, svgArtifactDoc, extractCodeBlocks, cleanErr, contextWindowFor, usedTokens, formatContextPct,
   useTicker, fmtElapsed, shortPath, describeTool, pastVerb, failedVerb, Logo, LinkPreviews, useDismiss,
@@ -2010,15 +2010,16 @@ export function CodeView({ cwd, setCwd, permissions, setPermissions, T, convId }
 }
 
 // ---------- Built-in Browser ----------
+// `keys` is the chord in use (Settings › Shortcuts), read when the menu is drawn.
 export const PANE_TAB_META = [
-  { id: 'review', label: 'Review', icon: 'File', keys: '⇧⌘D' },
+  { id: 'review', label: 'Review', icon: 'File', get keys() { return shortcutLabel('paneReview'); } },
   { id: 'doc', label: 'Preview', icon: 'Eye' },
-  { id: 'subagents', label: 'Team', icon: 'GitBranch', keys: '⇧⌘U' },
+  { id: 'subagents', label: 'Team', icon: 'GitBranch', get keys() { return shortcutLabel('paneSubagents'); } },
   { id: 'files', label: 'Files', icon: 'Files' },
   { id: 'terminal', label: 'Terminal', icon: 'CommandLine' },
-  { id: 'browser', label: 'Browser', icon: 'Globe', keys: '⇧⌘B' },
-  { id: 'runlog', label: 'Background Tasks', icon: 'Activity', keys: '⇧⌘K' },
-  { id: 'sidechat', label: 'Side chat', icon: 'Chat', keys: '⌘;' },
+  { id: 'browser', label: 'Browser', icon: 'Globe', get keys() { return shortcutLabel('paneBrowser'); } },
+  { id: 'runlog', label: 'Background Tasks', icon: 'Activity', get keys() { return shortcutLabel('paneRunlog'); } },
+  { id: 'sidechat', label: 'Side chat', icon: 'Chat', get keys() { return shortcutLabel('paneSideChat'); } },
   { id: 'env', label: 'Environment', icon: 'Laptop' },
   { id: 'specs', label: 'Specs', icon: 'Checklist' },
 ];

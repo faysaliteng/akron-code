@@ -40,7 +40,7 @@ import { IdeWorkbench, MindMapView, preloadIde } from './ide/lazyViews.jsx'; // 
 import { KeepAlive } from './components/KeepAlive.jsx';
 import { NarrowTitle, NarrowUnder } from './components/chat/ComputerBar.jsx';
 import { useNarrowWindow } from './hooks/useNarrowWindow.js'; import { usePaneTight } from './hooks/usePaneTight.js';
-import { shortcutLabels, matchesShortcut } from './ide/shortcuts';
+import { shortcutLabels, matchesShortcut, keyHint, shortcutLabel } from './ide/shortcuts';
 import { Icon, GoogleDriveIcon, AgentIcon, ModelLogo } from './components/Icon.jsx';
 import { ComputerUseModal, CommandPalette, FindBar, GoogleDriveModal } from './features/AppModals.jsx';
 import { MemoryView, ProjectsView, McpView, NotebooksView } from './features/WorkspacePanels.jsx';
@@ -2300,7 +2300,7 @@ export default function App() {
   };
 
   const isWinHost = typeof navigator !== 'undefined' && /Win/i.test(navigator.platform || ''), isMacHost = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform || '');
-  const modShift = isMacHost ? '⌘⇧' : 'Ctrl+Shift+'; // item 70: Linux has Ctrl too
+  const viewKeys = keyHint('toggleWorkbench'), searchKeys = keyHint('searchChats'); // the chords in use (Settings › Shortcuts)
   const visibleTabs = openTabIds.map((id) => convs.find((c) => c.id === id)).filter(Boolean);
 
   const settingsRef = useRef(settings);
@@ -2375,7 +2375,7 @@ export default function App() {
               type="button"
               className={'ws-mode-btn' + (workbenchMode === 'agent' ? ' on' : '')}
               onClick={(e) => { e.currentTarget.blur(); openWorkbench('agent'); }}
-              title={`Agent & Mission Control view (${modShift}E)`}
+              title={`Agent & Mission Control view${viewKeys}`}
             >
               <AgentIcon size={14} /> <span>Agent</span>
             </button>
@@ -2384,7 +2384,7 @@ export default function App() {
               className={'ws-mode-btn' + (workbenchMode === 'ide' ? ' on' : '')}
               onPointerEnter={preloadIde} onFocus={preloadIde}
               onClick={(e) => { e.currentTarget.blur(); openWorkbench('ide'); }}
-              title={`Full AI IDE Workbench with Monaco & Terminal (${modShift}E)`}
+              title={`Full AI IDE Workbench with Monaco & Terminal${viewKeys}`}
             >
               <Icon name="Code" size={12} /> <span>IDE</span>
             </button>
@@ -2586,7 +2586,7 @@ export default function App() {
                 <span className="label">{T('sidebar.newChat')}</span>
               </button>
               <div className="sidebar-actions">
-                <button className="icon-btn" title={`${T('sidebar.search')} (${modShift}F)`} onClick={() => setPanel((p) => (p === 'search' ? 'chats' : 'search'))}><Icon name="Search" size={16} /></button>
+                <button className="icon-btn" title={`${T('sidebar.search')}${searchKeys}`} onClick={() => setPanel((p) => (p === 'search' ? 'chats' : 'search'))}><Icon name="Search" size={16} /></button>
                 <button className="icon-btn" title={sidebarCollapsed ? T('sidebar.expand') : T('sidebar.collapse')} onClick={() => (narrow ? small.setListOpen(false) : flipSidebar())}>
                   <Icon name={sidebarCollapsed ? 'SidebarOpen' : 'SidebarClose'} size={16} />
                 </button>
@@ -2600,7 +2600,7 @@ export default function App() {
                 const items = {
                   scheduled: { icon: 'Clock', label: 'Automations', title: 'Automations & Scheduled Tasks', go: () => setPanel('scheduled') },
                   customizations: { icon: 'Lightbulb', label: 'Customizations', title: 'Customizations Hub (Marketplace, Skills, Custom Agents, Custom Outputs, MCP)', cls: 'sidebar-custom-btn', go: () => setPanel('customizations') },
-                  search: { icon: 'Search', label: 'Search', title: 'Search & Ask History', hint: `${modShift}F`, go: () => { setSearchTab('search'); setPanel('search'); } },
+                  search: { icon: 'Search', label: 'Search', title: 'Search & Ask History', hint: shortcutLabel('searchChats'), go: () => { setSearchTab('search'); setPanel('search'); } },
                   mission: { icon: 'Grid', label: 'Mission', title: 'Mission Control (live session health)', go: () => setPanel('mission') },
                   projects: { icon: 'Folder', label: T('sidebar.projects'), title: T('sidebar.projects'), count: projects.length, go: () => setPanel('projects') },
                   notepads: { icon: 'Note', label: 'Notepads', title: 'Notepads: reusable markdown notes for this project and every project (@notepad:name)', testid: 'sidebar-notepads-btn', go: () => setPanel('notepads') },
