@@ -706,6 +706,7 @@ function ChatViewInner({ MessageComponent, provider = null, renderLiveSegments, 
     return () => window.removeEventListener('akron:pane-window', show);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [moreOpen, setMoreOpen] = useState(false);
+  const [auditAsk, setAuditAsk] = useState(0); // goes up when the menu asks for the Security & Audit drawer
   // Per-session "Keep computer awake": sleep is blocked while this session runs.
   const awakeKey = 'autobot:keepAwake:' + (convId || '');
   const [keepAwake, setKeepAwake] = useState(() => { try { return localStorage.getItem(awakeKey) === '1'; } catch (_) { return false; } });
@@ -833,7 +834,7 @@ function ChatViewInner({ MessageComponent, provider = null, renderLiveSegments, 
             {teammate && conv && conv.teammateId === teammate.id && <Avatar name={teammate.name} seed={teammate.avatar ?? teammate.id} size={18} />}
             <span className="conv-ws-leaf">{wsLeaf}</span>
             <span className="conv-crumb-slash">/</span>
-            <span className="conv-title-text" title={(conv && conv.title) || 'New Conversation'}>{(conv && conv.title) || 'New Conversation'}</span>
+            <span className="conv-title-text" dir="auto" title={(conv && conv.title) || 'New Conversation'}>{(conv && conv.title) || 'New Conversation'}</span>
           </div>
         )}
         <div className="conv-toolbar-right">
@@ -910,6 +911,9 @@ function ChatViewInner({ MessageComponent, provider = null, renderLiveSegments, 
                     <Icon name="CommandLine" size={14} /> <span>Open in terminal</span>
                   </button>
                 )}
+                <button type="button" className="conv-pop-item narrow-only" onClick={() => { setMoreOpen(false); setAuditAsk((n) => n + 1); }}>
+                  <Icon name="LockShield" size={14} /> <span>Security & Audit</span>
+                </button>
                 <button type="button" className="conv-pop-item" onClick={toggleKeepAwake} title="Block system sleep while this session is running">
                   <Icon name="Laptop" size={14} /> <span>Keep computer awake</span>
                   <span className={'conv-pop-switch' + (keepAwake ? ' on' : '')} aria-hidden="true" />
@@ -1020,7 +1024,7 @@ function ChatViewInner({ MessageComponent, provider = null, renderLiveSegments, 
             )}
           </div>
 
-          <SecurityAuditButton convId={convId} Icon={Icon} />
+          <SecurityAuditButton convId={convId} Icon={Icon} ask={auditAsk} />
           <TurnOutline messages={messages} />
           <button
             type="button"
@@ -1248,7 +1252,7 @@ function ToolCardInner({ t }) {
       <div className="toolcard-head" onClick={() => setOpen(!open)} role="button" tabIndex={0} aria-expanded={open} onKeyDown={onActivateKey(() => setOpen(!open))}>
         <span className="tool-ico"><Icon name={d.icon} size={14} /></span>
         <span className="tool-name">{status === 'running' ? d.verb : status === 'error' ? failedVerb(d.verb, declinedResult(t.result || t.error)) : pastVerb(d.verb)}</span>
-        {d.target ? <span className="tool-args" title={title}>{d.target}</span> : <span className="tool-args" />}
+        {d.target ? <span className={'tool-args' + (d.words ? ' in-words' : '')} title={d.words ? d.target : title}>{d.target}</span> : <span className="tool-args" />}
         <DeltaChips added={delta.added} removed={delta.removed} />
         <span className="tool-state" title={status === 'error' ? 'Failed' : undefined}>
           {status === 'running' && <Icon name="Spinner" size={13} className="spin" />}
@@ -1285,10 +1289,9 @@ function ToolGroupInner({ rows: raw, streaming }) {
         <span className="toolgroup-ico">
           {live ? <Icon name="Spinner" size={13} className="spin" /> : <Icon name="Wrench" size={13} />}
         </span>
-        <span className="toolgroup-text" title={info.text}>{headText}</span>
+        <span className="toolgroup-text" title={info.text}>{headText}{!live && info.failed > 0 ? <span className="toolgroup-failed">{info.failed === 1 ? 'one step did not work' : 'some steps did not work'}</span> : null}</span>
         <DeltaChips added={info.added} removed={info.removed} />
         {info.blocked > 0 ? <span className="toolgroup-blocked">{info.blocked} blocked</span> : null}
-        {!live && info.failed > 0 ? <span className="toolgroup-blocked toolgroup-failed">{info.failed} failed</span> : null}
         <span className="toolgroup-count">{rows.length}</span>
         <span className="caret"><Icon name={open ? 'CaretUp' : 'CaretRight'} size={11} /></span>
       </button>

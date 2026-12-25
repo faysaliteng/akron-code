@@ -838,7 +838,7 @@ button { font-family: inherit; letter-spacing: inherit; }
 }
 @container rfoot (max-width: 620px) {
   .response-actions .response-action-btn > span { display: none; }
-  .response-actions .response-action-btn { width: 22px; height: 22px; padding: 0; justify-content: center; }
+  .response-actions .response-action-btn { width: 28px; height: 28px; padding: 0; justify-content: center; } /* a sign alone is as large as a hasty pointer needs */
 }
 /* Hand test 4 Dec 11:50: at 350 px the name shrank to "c…" and 16.7k was cut to "1". Now the badge
    keeps only its logo (the name is in its tooltip) and the time goes, so no value is cut. */
@@ -915,6 +915,8 @@ button { font-family: inherit; letter-spacing: inherit; }
    row's width with no way to read the rest short of opening the group. It now wraps to a second line instead. */
 .toolgroup-text { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.45; color: var(--text-200); }
 .toolgroup.open .toolgroup-text { color: var(--text-100); }
+.toolgroup-failed::before { content: ' · '; } /* a detour on the way is no alarm: said in the same line, in the same colour; the reply says what was done instead */
+.tool-args.in-words, .live-tool-target.in-words { font-family: inherit; font-weight: 400; } /* what the hands do, in words: no code */
 .toolgroup-count {
   font-variant-numeric: tabular-nums; font-size: 0.86em; color: var(--text-400);
   border: 1px solid var(--border); border-radius: 999px; padding: 0 6px; line-height: 1.5;

@@ -3,7 +3,7 @@
    terminal and the files keep the size they had, so the same lines stand at the same place when the window is wide again.
    Spacing here is 8, 12 or 16. */
 
-.computer-bar, .computer-now, .narrow-list-btn, .narrow-scrim { display: none; }
+.computer-bar, .computer-now, .narrow-list-btn, .narrow-scrim, .conv-pop-item.narrow-only { display: none; }
 
 /* The hint in an empty message box is read whole, on as many lines as it needs. */
 .composer textarea:placeholder-shown { field-sizing: content; height: auto !important; overflow: hidden; }
@@ -40,12 +40,25 @@
   .composer-foot:has(.swoopdive-switch) .composer-right { gap: 8px; }
   .composer-foot:has(.swoopdive-switch):has(.send.queued) .mic-btn { display: none; }
 }
+/* "+", SwoopDive, "…", Ask first | Auto and the microphone: the model keeps its sign and its menu, two letters of its name say nothing. */
+@container (max-width: 430px) {
+  html:not(.akron-compact) .composer-foot:has(.composer-more):has(.swoopdive-switch) .model-name { display: none; }
+  /* Long words of the choice ("Preguntar primero") take two short lines in it when the row is full: nothing is cut and no key goes. */
+  .composer-foot:has(.composer-more) .swoopdive-switch { flex: 0 1 auto; min-width: 0; }
+  .composer-foot:has(.composer-more) .swoopdive-switch button { white-space: normal; padding-block: 2px; min-height: 28px; line-height: 12px; text-align: center; }
+  .composer-foot:has(.composer-more):has(.swoopdive-fix) .model-caret { display: none !important; } /* the key for a missing permission stands there too */
+}
 @container (max-width: 340px) {
   .composer-topbar .reason-caret { display: none; }
   .composer-topbar .mode-toggle button { padding: 3px 6px; font-size: 11.5px; }
   .composer-topbar .perm-pill { padding: 3px 8px; font-size: 11.5px; }
   .composer-foot:has(.swoopdive-switch) .composer-right { gap: 4px; }
   .composer-foot:has(.swoopdive-switch) .model-name { display: none; }
+  .composer-foot:has(.composer-more):has(.swoopdive-switch), .composer-foot:has(.composer-more) .composer-actions { gap: 4px; }
+  .composer-foot:has(.composer-more):has(.swoopdive-switch) .composer-right .model-pill-wrap { flex: none; }
+  .composer-foot:has(.composer-more):has(.swoopdive-switch) .model-caret { display: none !important; }
+  .composer-foot:has(.composer-more) .swoopdive-switch button { padding-inline: 5px; }
+  .composer-foot:has(.swoopdive-fix), .composer-foot:has(.swoopdive-fix) :is(.composer-actions, .composer-right) { gap: 1px !important; }
 }
 /* The talk beside the editor in a window of 880 to 1000. */
 @container (max-width: 310px) {
@@ -60,6 +73,8 @@
   .composer-foot:has(.swoopdive-switch) .model-pill { padding-inline: 5px; }
   .composer-foot .swoopdive-switch button { padding-inline: 5px; font-size: 11px; }
 }
+/* The list of settings pages at its narrowest: the page's name goes before the small word beside it ("Studio", "On"), which the page says too. */
+@media (max-width: 900px) { .settings-nav-btn .settings-nav-pill { display: none; } }
 @media (max-width: 1040px) {
   .ide-left-sidebar { flex-shrink: 1; min-width: 204px; }
   .ide-center-col { min-width: 320px; }
@@ -101,6 +116,11 @@
   .conv-toolbar { gap: 8px; padding-block: 8px; margin-bottom: 8px; }
   .conv-toolbar-title { flex: 1 1 auto; }
   .conv-ws-leaf, .conv-crumb-slash { display: none; }
+  /* The chat's name has the room: the terminal stands in Overview, the shield in the menu (it comes back when it has something to say). */
+  .conv-toolbar .conv-term-btn:not(.active), .conv-toolbar .sa-btn:not(.has-flag):not(.active) { display: none; }
+  .conv-pop-item.narrow-only { display: flex; }
+  .wqs-top { flex-wrap: wrap; }
+  .wqs-tip { flex: 1 0 100%; } /* the first page's hint has the whole line, its buttons stand under it */
 
   .noticebar, .toast, .floating-modal-toast { max-width: calc(100vw - 32px); }
 
@@ -116,10 +136,29 @@
   .composer-right .model-pill-wrap { flex: 0 1 auto; min-width: 0; }
   .composer-right .model-pill { max-width: 100%; min-width: 0; }
   .composer-right .model-name { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .composer-topbar .swoopdive-sends, .composer-topbar .swoopdive-pill .swarm-state { display: none; }
   .composer-topbar .topbar-right { border: 0; padding-inline-start: 0; }
+  /* One row for the box, under its words. The row above it (thinking, team, tools, Build | Plan, permissions, wand, bell) comes with "…". */
+  .composer-topbar.folded { display: none; }
+  .composer-topbar { border-radius: 14px; justify-content: space-between; }
+  .composer-topbar .topbar-left .finish-bell { width: 28px; height: 28px; }
+  .composer-topbar .mode-toggle { padding: 0; }
+  .composer-topbar .mode-toggle button { min-height: 28px; }
+  .composer-topbar :is(.reason-pick, .swarm-pill) { min-width: 28px; }
+  .composer-foot .swoopdive-switch { padding: 0; }
+  .composer-foot .swoopdive-switch button { min-height: 28px; }
+  .fcb-btn { min-height: 28px; }
   .composer-foot .swoopdive-switch { display: inline-flex; }
 }
+
+/* The keys a narrow window's box has beside "+": SwoopDive's sign, always there, and "…" for the row above the box. */
+.composer-foot .swoopdive-pill-wrap { gap: 0; }
+.composer-foot .swarm-pill.swoopdive-pill { width: 32px; height: 28px; padding: 0; border-radius: 999px; }
+.composer-foot .swoopdive-pill :is(.swarm-label, .swarm-state) { display: none; } /* the colour, the name for screen readers and the tooltip say on or off */
+.composer-foot .swoopdive-fix { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; }
+.composer-more { position: relative; width: auto; min-width: 28px; height: 28px; padding: 0 5px; gap: 4px; border-radius: 999px; font-size: 12px; }
+.composer-more.open { background: var(--bg-300); color: var(--text-000); }
+.composer-more.active, .composer-more.plan { color: var(--accent-text); }
+.composer-more-dot { position: absolute; top: 3px; inset-inline-end: 3px; width: 6px; height: 6px; border-radius: 50%; background: #f59e0b; }
 
 /* Ask first | Auto, two parts as in SwoopDive's own bar. */
 .swoopdive-switch { flex: none; padding: 2px; border-radius: 999px; border: 1px solid var(--border); background: var(--bg-000); }
@@ -150,7 +189,7 @@
 /* a short notice comes under the two lines that say what SwoopDive does, not over them */
 .akron-compact .notif-toast-pop { top: 106px; min-width: 0; max-width: calc(100vw - 28px); }
 .akron-compact .layout > .sidebar, .akron-compact .narrow-scrim, .akron-compact .settings-fullscreen { display: none !important; }
-.akron-compact .live-tool-card[data-tool-name*="swoopdive" i], .akron-compact .conv-toolbar, .akron-compact .chat .activity, .akron-compact .composer-topbar, .akron-compact .composer-actions, .akron-compact .msg > .avatar { display: none !important; }
+.akron-compact .live-tool-card[data-tool-name*="swoopdive" i], .akron-compact .conv-toolbar, .akron-compact .chat .activity, .akron-compact .composer-topbar, .akron-compact .composer-actions > :not(.swoopdive-pill-wrap), .akron-compact .msg > .avatar { display: none !important; }
 .akron-compact .chat { padding-top: 12px; }
 .akron-compact .msg { padding: 8px 0; }
 .akron-compact .md { font-size: 13px; }

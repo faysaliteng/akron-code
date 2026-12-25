@@ -230,8 +230,9 @@
 /* Uniform control height inside the bar, so the row reads as one strip rather
    than four different button shapes at four different sizes. */
 .composer-topbar .reason-pick,
-.composer-topbar .swarm-pill { height: 26px; border-radius: 999px; }
-.composer-topbar .icon-btn { width: 26px; height: 26px; border-radius: 999px; }
+.composer-topbar .swarm-pill { height: 28px; border-radius: 999px; }
+.composer-topbar .icon-btn { width: 28px; height: 28px; border-radius: 999px; }
+.composer-topbar .perm-pill, .composer-foot .model-pill { min-height: 28px; }
 .composer-topbar .perm-pill { padding: 3px 10px; }
 .composer-topbar .reason-label,
 .composer-topbar .swarm-label { font-size: 11.5px; }
@@ -1027,127 +1028,49 @@ details.deepseek-how-box[open] > summary { margin-bottom: 6px; }
 }
 .attach-x:hover { color: var(--text-000); }
 
-/* Queued messages (advanced per-conversation queue tray) */
+/* Queued messages: one quiet line for each, its text first (MessageQueueTray.jsx). */
 .queue-bar {
-  container-type: inline-size; /* the rows below ask how wide the tray is */
-  max-width: var(--chat-max-w, 1220px); width: 100%; margin: 0 0 8px;
-  border: 1px solid var(--border-strong); border-radius: 12px;
-  background: color-mix(in srgb, var(--accent) 4%, var(--bg-100));
-  padding: 8px 10px 9px;
+  position: relative; container-type: inline-size; /* the rows below ask how wide the tray is */
+  max-width: var(--chat-max-w, 1220px); width: 100%; margin: 0 0 8px; padding: 3px;
+  border: 1px solid var(--border); border-radius: 12px; background: var(--bg-100);
 }
-.queue-bar.is-paused {
-  border-style: dashed;
-  background: color-mix(in srgb, #f59e0b 5%, var(--bg-100));
+.queue-bar-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 4px 2px 9px; }
+[dir="rtl"] .queue-bar-head { padding: 2px 9px 2px 4px; }
+.queue-bar-title { min-width: 0; font-size: 12px; color: var(--warn-ink, #f59e0b); }
+.queue-head-btn, .queue-chip-btn, .queue-icon-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px; flex: none; height: 28px; padding: 0 8px;
+  border: 0; border-radius: 8px; background: transparent; color: var(--text-300); font: inherit; font-size: 12px; white-space: nowrap; cursor: pointer;
 }
-.queue-bar-head {
-  display: flex; align-items: center; justify-content: space-between;
-  gap: 8px; flex-wrap: wrap; margin-bottom: 7px;
+.queue-icon-btn { width: 28px; padding: 0; }
+.queue-head-btn:hover, .queue-chip-btn:hover, .queue-icon-btn:hover, .queue-icon-btn[aria-expanded="true"] { background: var(--bg-300); color: var(--text-000); }
+.queue-head-btn.is-resume { color: var(--accent-text); font-weight: 600; }
+.queue-list { display: flex; flex-direction: column; max-height: 184px; overflow-y: auto; }
+.queue-chip { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 0 0 9px; border-radius: 9px; font-size: 13px; color: var(--text-100); cursor: grab; }
+[dir="rtl"] .queue-chip { padding: 0 9px 0 0; }
+.queue-chip:hover, .queue-chip.is-open { background: var(--bg-200); }
+.queue-chip:active { cursor: grabbing; }
+.queue-chip.is-item-paused .queue-chip-text { color: var(--text-400); }
+.queue-chip.is-drag-over { box-shadow: inset 0 0 0 1px var(--accent); }
+.queue-mark { display: inline-flex; flex: none; color: var(--text-400); }
+.queue-paused-pill { flex: none; font-size: 12px; color: var(--warn-ink, #f59e0b); }
+[data-theme="light"] .queue-paused-pill, [data-theme="light"] .queue-bar-title, [data-theme="light"] .model-name.rescued { color: #92400e; } /* the amber of the dark theme is 1.9:1 on white */
+.queue-chip-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.queue-atts-pill { flex: none; font-size: 11.5px; color: var(--text-400); }
+.queue-chip-actions { flex: none; display: inline-flex; align-items: center; margin-inline-start: auto; }
+/* A narrow tray: the words of a message need the room more than the words of the button. */
+@container (max-width: 480px) { .queue-chip-btn { width: 28px; padding: 0; } .queue-btn-word { display: none; } }
+.queue-menu {
+  position: absolute; inset-inline-end: 4px; z-index: 40; min-width: 180px; max-width: calc(100% - 8px); padding: 4px;
+  border: 1px solid var(--border-strong); border-radius: 10px; background: var(--bg-000); box-shadow: 0 12px 32px rgba(0, 0, 0, .32);
 }
-.queue-bar-head-left {
-  display: inline-flex; align-items: center; gap: 7px; flex-wrap: wrap; min-width: 0;
+.queue-menu button {
+  display: flex; align-items: center; gap: 9px; width: 100%; min-height: 30px; padding: 0 9px; border: 0; border-radius: 7px;
+  background: transparent; color: var(--text-100); font: inherit; font-size: 13px; text-align: start; cursor: pointer;
 }
-.queue-status-dot {
-  width: 7px; height: 7px; border-radius: 999px; flex: 0 0 auto;
-  background: var(--accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
-}
-.queue-status-dot.paused {
-  background: #f59e0b;
-  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.18);
-}
-.queue-bar-title {
-  font-size: var(--fs-caption); font-family: var(--micro); font-weight: 600;
-  color: var(--text-100); text-transform: uppercase; letter-spacing: .04em;
-}
-.queue-bar-sub {
-  font-size: 11.5px; color: var(--text-400);
-}
-.queue-bar-head-actions {
-  display: inline-flex; align-items: center; gap: 6px; margin-inline-start: auto;
-}
-.queue-head-btn {
-  border: 1px solid var(--border-strong); background: var(--bg-200); color: var(--text-200);
-  border-radius: 7px; padding: 3px 8px; font-size: 11.5px; font-family: inherit;
-  cursor: pointer; transition: background .12s ease, color .12s ease, border-color .12s ease;
-}
-.queue-head-btn:hover { background: var(--bg-300); color: var(--text-000); }
-.queue-head-btn.is-resume {
-  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
-  color: var(--accent-ink, var(--accent)); font-weight: 600;
-}
-.queue-head-clear:hover {
-  border-color: color-mix(in srgb, var(--danger) 50%, transparent);
-  color: var(--danger);
-}
-.queue-list { display: flex; flex-direction: column; gap: 5px; max-height: 185px; overflow-y: auto; }
-.queue-chip {
-  display: flex; align-items: center; gap: 7px;
-  padding: 6px 8px; border-radius: 8px;
-  border: 1px solid var(--border); background: var(--bg-200);
-  font-size: var(--fs-caption); color: var(--text-100);
-  transition: border-color .12s ease, background .12s ease, opacity .12s ease;
-}
-.queue-chip.is-item-paused { opacity: 0.78; border-style: dashed; }
-.queue-chip.is-drag-over {
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 10%, var(--bg-200));
-}
-.queue-drag-handle {
-  cursor: grab; user-select: none; color: var(--text-400);
-  font-size: 12px; letter-spacing: -1px; padding: 0 2px; flex: 0 0 auto;
-}
-.queue-drag-handle:active { cursor: grabbing; }
-.queue-index-badge {
-  flex: 0 0 auto; min-width: 18px; height: 18px; padding: 0 5px;
-  border-radius: 5px; background: var(--bg-300); color: var(--text-300);
-  display: inline-flex; align-items: center; justify-content: center;
-  font-size: 11px; font-weight: 600; font-family: var(--mono);
-}
-.queue-paused-pill {
-  flex: 0 0 auto; padding: 1px 6px; border-radius: 999px;
-  background: rgba(245, 158, 11, 0.16); color: var(--warn-ink, #f59e0b);
-  font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .03em;
-}
-[data-theme="light"] .queue-paused-pill, [data-theme="light"] .queue-chip-btn.is-resume, [data-theme="light"] .model-name.rescued { color: #92400e; } /* the amber of the dark theme is 1.9:1 on white */
-.queue-chip-text {
-  flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  cursor: text;
-}
-.queue-atts-pill {
-  margin-inline-start: 6px; padding: 1px 6px; border-radius: 999px;
-  background: var(--bg-300); color: var(--text-300); font-size: 10.5px;
-}
-.queue-chip-actions {
-  flex: 0 0 auto; display: inline-flex; align-items: center; gap: 4px; flex-wrap: nowrap;
-}
-/* A narrow tray: the message has the first line to itself, its buttons stand under it ("And th…" was all that was left of it). */
-@container (max-width: 480px) {
-  .queue-chip { flex-wrap: wrap; row-gap: 6px; }
-  .queue-chip-text { flex-basis: calc(100% - 64px); }
-}
-.queue-icon-btn, .queue-chip-btn {
-  border: 1px solid var(--border); background: var(--bg-100); color: var(--text-300);
-  border-radius: 6px; font-size: 11px; font-family: inherit; cursor: pointer;
-  padding: 2px 6px; line-height: 1.35;
-}
-.queue-icon-btn { padding: 2px 5px; font-weight: 600; }
-.queue-icon-btn:disabled { opacity: 0.35; cursor: default; }
-.queue-icon-btn:hover:not(:disabled), .queue-chip-btn:hover {
-  border-color: var(--border-strong); color: var(--text-000); background: var(--bg-300);
-}
-.queue-chip-btn.accent {
-  color: var(--accent-ink, var(--accent)); border-color: color-mix(in srgb, var(--accent) 40%, transparent);
-}
-.queue-chip-btn.accent:hover {
-  background: color-mix(in srgb, var(--accent) 14%, var(--bg-100));
-}
-.queue-chip-btn.is-resume {
-  color: var(--warn-ink, #f59e0b); border-color: rgba(245, 158, 11, 0.45);
-}
-.queue-icon-btn.danger:hover {
-  color: var(--danger); border-color: color-mix(in srgb, var(--danger) 50%, transparent);
-}
+.queue-menu button:hover:not(:disabled), .queue-menu button:focus-visible { background: var(--bg-200); color: var(--text-000); }
+.queue-menu button:disabled { opacity: .45; cursor: default; }
+.queue-menu button.danger { color: var(--red, #f87171); }
+.queue-menu-sep { height: 1px; margin: 4px 6px; background: var(--border); }
 .queue-edit-wrap {
   flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 6px;
 }

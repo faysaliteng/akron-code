@@ -334,9 +334,7 @@ export function NotificationCenter({
         >
           <Icon name="Notification" size={14} />
           {unreadCount > 0 && (
-            <span className={'notif-badge ' + highestUnreadKind}>
-              {unreadCount > 99 ? '99+' : unreadCount}
-            </span>
+            <span className={'notif-badge ' + highestUnreadKind} aria-hidden="true" />
           )}
         </button>
       </div>

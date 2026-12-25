@@ -26,7 +26,7 @@ import { CacheTimerChip } from './CacheTimerChip.jsx'; // item 57l
 import { WorktreeChip } from './WorktreeChip.jsx'; // item 46k
 import { FinishAlertBell } from './FinishAlertBell.jsx'; // item 46f
 import { useWindowShape } from '../../hooks/useWindowShape.js';
-import { SwoopDivePill, SwoopDiveSends, SwoopDiveYes, useSwoopDiveState } from './SwoopDivePill.jsx'; // this chat works only through SwoopDive
+import { SwoopDivePill, SwoopDiveSends, SwoopDiveYes, useSwoopDiveState, SwoopDiveRest } from './SwoopDivePill.jsx'; // this chat works only through SwoopDive
 import { RunOnServerButton } from './RunOnServerButton.jsx'; // Phase 7: Your server
 import { buildMentionItems, mentionMode } from './mentionList.mjs'; // @folders, @git, @chat, @web, @docs, @rule (Cursor parity)
 import { rememberMentionLabel, MENTION_ICONS } from '../../utils/mentionTokens.mjs';
@@ -103,6 +103,7 @@ export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, run
   const [swoopdiveOnly, setSwoopDiveOnly] = useState(false);
   const swoopdiveWorks = useSwoopDiveState(convId).working; // the agent has started it by itself
   const toSwoopDive = streaming && (swoopdiveOnly || swoopdiveWorks); // what is written now goes to the job on the screen
+  const [moreRow, setMoreRow] = useState(false); // a narrow window: the row above the box is open
   const { narrow, compact } = useWindowShape(); // a narrow window: fewer words in the box, one row under it
   const [figmaOpen, setFigmaOpen] = useState(false);
   const attachFilesRef = useRef(null);
@@ -1612,6 +1613,34 @@ export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, run
   }, [customStyles]);
   const activeStyle = allStyles.find((s) => s.id === styleId) || allStyles[0];
 
+  // A narrow window has one row, under the words: add, SwoopDive, and a key that opens the row above the box (thinking, team, tools,
+  // Build | Plan, permissions; the wand and the bell stand there too). A wide window has room for both rows.
+  const divePill = <SwoopDivePill convId={convId} openSettings={openSettings} onChange={setSwoopDiveOnly} streaming={streaming} small={narrow} />;
+  const bellPart = <FinishAlertBell convId={convId} streaming={streaming} openSettings={openSettings} />;
+  const wandPart = (
+    <>
+      <button type="button" className={'icon-btn wand-btn' + (wandBusy ? ' busy' : '')} title="Improve prompt — rewrites it so the agent executes it precisely (DeepSeek, TokenRouter or your current model)" aria-label="Improve prompt" onClick={runWand} disabled={wandBusy}><WandIcon size={22} /></button>
+      {wandMsg && <span className={'wand-msg' + (wandMsg.error ? ' error' : '')} role="status">{wandMsg.text}</span>}
+      {wandUndo != null && !wandBusy && <button type="button" className="wand-undo" title="Put your original prompt back" onClick={() => { setComposerText(wandUndo); setWandUndo(null); }}>Undo</button>}
+    </>
+  );
+  const moreOn = swarmEnabled || webSearch || styleId !== 'default';
+  const moreKey = (
+    <button
+      type="button"
+      className={'icon-btn composer-more' + (moreRow ? ' open' : '') + (moreOn ? ' active' : '') + (isPlan ? ' plan' : '')}
+      data-testid="composer-more"
+      title="Thinking, team, Build or Plan, permissions, answer tools"
+      aria-label="More for your message"
+      aria-expanded={moreRow}
+      onClick={() => setMoreRow((v) => !v)}
+    >
+      <Icon name="DotsHorizontal" size={17} />
+      {isPlan && <span>Plan</span>}
+      {!isPlan && permissions === 'bypass' && <i className="composer-more-dot" role="img" aria-label={T('perm.bypass')} title={T('perm.bypass')} />}
+    </button>
+  );
+
   attachFilesRef.current = attachFiles;
   return (
     <div className={'inputbar' + (dragOver ? ' drag-over' : '')} onDragOver={(e) => { e.preventDefault(); setDragOver(true); }} onDragLeave={(e) => { e.preventDefault(); setDragOver(false); }} onDrop={onDropFiles}>
@@ -1647,6 +1676,7 @@ export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, run
         onSendNow={sendQueuedNow}
         onDeleteItem={unqueue}
         hidden={wbHiddenRef.current}
+        Icon={Icon}
       />
 
       {/* Settings row — outside the composer box, above it (Claude-style).
@@ -1657,7 +1687,7 @@ export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, run
           clips it out of existence — which is exactly why the tools button was
           unclickable at every width above 1100 px while the context ring sat
           on top of it. Nothing can be squeezed past the border now. */}
-      <div className="composer-topbar">
+      <div className={'composer-topbar' + (narrow && !moreRow ? ' folded' : '')}>
         <div className="topbar-left">
             {/* Reasoning / thinking level — adapts dynamically to active model's capabilities & sibling tiers. */}
             {(() => {
@@ -1751,7 +1781,8 @@ export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, run
                 Use team
               </button>
             )}
-            <SwoopDivePill convId={convId} openSettings={openSettings} onChange={setSwoopDiveOnly} streaming={streaming} />
+            {!narrow && divePill}
+            {narrow && toSwoopDive && <SwoopDiveRest convId={convId} />}
 
             {/* Secondary answer tools live behind one button, exactly like the
                 `+` menu in the Claude app. Nine inline controls could not fit a
@@ -1812,6 +1843,8 @@ export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, run
                 </div>
               )}
             </div>
+            {narrow && wandPart}
+            {narrow && bellPart}
         </div>
         <div className="topbar-right">
             <div className="mode-toggle" role="radiogroup" aria-label="Build or Plan" title={platformKeys('Build makes changes · Plan explores read-only and proposes a plan for approval (⇧Tab)')}>
@@ -2019,14 +2052,13 @@ export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, run
                 </div>
               )}
             </div>
-            <button type="button" className={'icon-btn wand-btn' + (wandBusy ? ' busy' : '')} title="Improve prompt — rewrites it so the agent executes it precisely (DeepSeek, TokenRouter or your current model)" aria-label="Improve prompt" onClick={runWand} disabled={wandBusy}><WandIcon size={22} /></button>
-            {wandMsg && <span className={'wand-msg' + (wandMsg.error ? ' error' : '')} role="status">{wandMsg.text}</span>}
-            {wandUndo != null && !wandBusy && <button type="button" className="wand-undo" title="Put your original prompt back" onClick={() => { setComposerText(wandUndo); setWandUndo(null); }}>Undo</button>}
+            {narrow ? divePill : wandPart}
+            {narrow && moreKey}
           </div>
 
           <div className="composer-right">
             <RunOnServerButton convId={convId} inputRef={inputRef} streaming={streaming} />
-            <FinishAlertBell convId={convId} streaming={streaming} openSettings={openSettings} />
+            {!narrow && bellPart}
             <CacheTimerChip usage={lastUsage} provider={provider} streaming={streaming} />
             {(() => {
               const usedTok = usedTokens(lastUsage);

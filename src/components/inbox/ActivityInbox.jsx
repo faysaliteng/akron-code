@@ -63,7 +63,7 @@ export function ActivityInbox({ items, onOpen, onRead, onReadAll, onClearRead })
         onClick={() => setOpen((v) => !v)}
       >
         <Icon name="Checklist" size={15} />
-        {view.unread > 0 && <span className={'notif-badge' + (needs ? ' warning' : '')}>{view.unread > 99 ? '99+' : view.unread}</span>}
+        {view.unread > 0 && <span className={'notif-badge' + (needs ? ' warning' : '')} aria-hidden="true" />}
       </button>
       {open && (
         <div className="notif-drawer inbox-drawer" role="dialog" aria-label="Activity inbox" data-testid="inbox-panel">

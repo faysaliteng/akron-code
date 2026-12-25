@@ -104,9 +104,14 @@ test('chat 10: a queued message waits while it is being edited, and goes on when
   const editor = (tree) => walk(tree, (n) => (n.type === 'input' || n.type === 'textarea') && 'value' in n.props);
   let tree = draw();
   const open = () => {
-    const el = walk(tree, (n) => n.props && (n.props.title === 'Edit' || /edit/i.test(String(n.props['aria-label'] || n.props.title || ''))) && (n.props.onClick || n.props.onDoubleClick));
+    // The message's functions stand in its menu (25 Dec 2026): "…", then Edit.
+    const more = walk(tree, (n) => n.props && n.props['aria-label'] === 'More for this message' && n.props.onClick);
+    assert.ok(more, 'the message has a menu');
+    more.props.onClick({ stopPropagation() {}, preventDefault() {}, currentTarget: null });
+    draw(); tree = draw();
+    const el = walk(tree, (n) => n.props && n.props.title === 'Edit queued message' && n.props.onClick);
     assert.ok(el, 'a control that opens the edit field');
-    (el.props.onClick || el.props.onDoubleClick)({ stopPropagation() {}, preventDefault() {} });
+    el.props.onClick({ stopPropagation() {}, preventDefault() {} });
     draw(); tree = draw();
     assert.ok(editor(tree), 'the edit field is open');
   };
@@ -239,7 +244,7 @@ test('chat 7, 13: dock menus are not cut off; small texts are readable in the li
   const lum = (hex) => { const [r, g, b] = hex.match(/\w\w/g).map((h) => parseInt(h, 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
   const contrast = (x, y) => { const [hi, lo] = [lum(x), lum(y)].sort((p, q) => q - p); return (hi + 0.05) / (lo + 0.05); };
   const chat = read('src', 'styles', 'app-2-chat.css');
-  const amber = /\[data-theme="light"\] \.queue-paused-pill, \[data-theme="light"\] \.queue-chip-btn\.is-resume, \[data-theme="light"\] \.model-name\.rescued \{ color: #(\w{6}); \}/.exec(chat);
+  const amber = /\[data-theme="light"\] \.queue-paused-pill, \[data-theme="light"\] \.queue-bar-title, \[data-theme="light"\] \.model-name\.rescued \{ color: #(\w{6}); \}/.exec(chat);
   assert.ok(amber);
   assert.ok(contrast(amber[1], 'fdefd8') > 4.5, 'on the pill\'s amber tint');
   assert.match(chat, /\.cwd-pick:hover \{[^}]*color: var\(--text-000\)/);
