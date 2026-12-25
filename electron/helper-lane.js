@@ -48,6 +48,7 @@ const FEATURES = {
   'provider-test': { lane: 'rows', inputChars: 200, outputTokens: 16, where: 'Settings > Providers > Test, Auto-pick ping', when: 'user presses Test or Auto-pick' },
   'model-autopick': { lane: 'rows', inputChars: 20000, outputTokens: 1500, where: 'Settings > Orchestrator > Auto-pick', when: 'user presses Auto-pick (DeepSeek key only)' },
   'fim-complete': { lane: 'rows', inputChars: 8000, outputTokens: 128, where: 'IDE ghost text (FIM endpoint)', when: 'while typing, when a FIM model is configured' },
+  'swoopdive-note': { lane: 'cheap', inputChars: 24000, outputTokens: 200, where: 'a chat that works with SwoopDive', when: 'after a job on the screen that you corrected, or that followed another one within 15 minutes; not with Memory off' },
   'chat-once': { local: true, lane: 'chat', inputChars: 120000, outputTokens: 4000, where: 'any other one-shot call', when: 'on request' },
 };
 

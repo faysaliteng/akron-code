@@ -716,6 +716,7 @@ function createPauseController() {
   let paused = false;
   const waiters = new Set();
   const steeringQueue = [];
+  const typedNotes = []; // those of them the user typed; others come from the queue (an agent's report, a command's text)
   const steerListeners = new Set(); // e.g. a running team (swarm.js) that must hear the user now
   const flushWaiters = () => {
     for (const w of waiters) {
@@ -735,9 +736,10 @@ function createPauseController() {
       steerListeners.add(fn);
       return () => steerListeners.delete(fn);
     },
-    resume(steeringNote) {
+    resume(steeringNote, typed = false) {
       const note = String(steeringNote || '').trim();
       if (note) steeringQueue.push(note);
+      if (note && typed) typedNotes.push(note);
       if (note) for (const fn of steerListeners) { try { fn(note); } catch (_) {} }
       paused = false;
       flushWaiters();
@@ -756,6 +758,9 @@ function createPauseController() {
     },
     drainSteering() {
       return steeringQueue.splice(0, steeringQueue.length);
+    },
+    drainTyped() {
+      return typedNotes.splice(0, typedNotes.length);
     },
     waitIfPaused(signal) {
       if (signal && signal.aborted) return Promise.reject(new Error('aborted'));

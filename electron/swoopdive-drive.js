@@ -180,11 +180,14 @@ function usageOf(used, model, provider) {
  * @param {Function} o.tools   → SwoopDive's tools with Akron's guards around them (ipc-swoopdive.js)
  * @param {Function} [o.emit]  the chat's events: each answer's steps are one row
  * @param {Function} [o.tell]  hears each row as well: `{ did, result, failed }` (hooksFor)
- * @param {object} [o.mind]    what goes with the job (swoopdive-abilities.js): `{ memory, before, understood(e), heard(text), hide(text) }`
+ * @param {object} [o.mind]    what goes with the job (swoopdive-abilities.js): `{ memory, before, known(), understood(e), heard(text, typed), hide(text) }`
  */
 async function drive({ way, tools, task, context = '', emit = () => {}, tell = null, signal = null, pauseController: pause = null, mind = {} }) {
   if (kept && kept.driver.busy()) return null; // its hands belong to that job
-  handsNow = tools; let driver = null; try { driver = await driverFor(way); } catch (_) { return null; }
+  // A known job begins before the AI has answered (mind.known). When the AI then cannot be asked at all, those steps are no reason to give up: they only led to the page, and whoever does the job goes on from there.
+  let ahead = false; let begun = false;
+  handsNow = () => { const t = tools(); return { ...t, call: (name, a) => { if (/_steps?$/.test(name)) begun = true; return t.call(name, a); }, begin: (name, a) => { if (a && a.known) ahead = true; else begun = true; return t.begin(name, a); } }; };
+  let driver = null; try { driver = await driverFor(way); } catch (_) { return null; }
   if (!driver) return way.kind === 'cli' ? { status: 'failed', message: `${agentName(way)} is not installed yet. Write to it once with SwoopDive off, then Akron Code installs it.`, actions: 0, ms: 0, unasked: true } : null;
   let steps = []; let n = 0; let failed = ''; const told = []; const hide = mind.hide || ((t) => t);
   const row = () => {
@@ -198,13 +201,13 @@ async function drive({ way, tools, task, context = '', emit = () => {}, tell = n
   // What the user writes while it works goes into the job.
   const listen = pause && typeof pause.drainSteering === 'function' ? setInterval(() => {
     if (!driver.busy()) return; const notes = pause.drainSteering(); if (!notes.length) return; const said = notes.join('\n\n');
-    if (mind.heard) mind.heard(said);
+    if (mind.heard) mind.heard(said, (pause.drainTyped ? pause.drainTyped() : []).filter((x) => notes.includes(x)));
     if (driver.steer(said).ok) emit({ type: 'notice', text: `Your new instruction was taken in: ${hide(said).slice(0, 120)}` });
   }, 250) : null;
   const heardNow = () => driver.busy(); if (listen) pause.heardNow = heardNow; // the chat may say that the note is taken in now (busy-reply.js)
   let spent = null;
   try {
-    const out = await driver.run({ task, context, ...(mind.memory ? { memory: mind.memory } : {}), ...(mind.before ? { before: mind.before } : {}), onEvent: (e) => {
+    const out = await driver.run({ task, context, ...(mind.memory ? { memory: mind.memory } : {}), ...(mind.before ? { before: mind.before } : {}), ...(mind.known ? { known: mind.known } : {}), onEvent: (e) => {
       if (e.kind === 'usage') spent = e.used;
       if (mind.understood && mind.understood(e)) return;
       // A word to the user while it goes on: a sentence of the answer, between what was done before it and after it.
@@ -216,7 +219,7 @@ async function drive({ way, tools, task, context = '', emit = () => {}, tell = n
     if (['failed', 'asked'].includes(out.status) && !out.code && /[?？؟]["”’»)\s]*$/.test(out.message)) out.status = 'done'; // it needs something only the user knows, and asks for it: that is no job that went wrong
     if (pause && typeof pause.resume === 'function' && (out.unheard || []).length) pause.resume(out.unheard.join('\n\n')); // written too late for this job: the next one has it
     // It could not even be asked (no such way at this service, an old Claude Code): the agent loop tries it, and says what is wrong in Akron's words.
-    const unasked = out.status === 'failed' && out.code === 'live_error' && !out.actions && !out.touched;
+    const unasked = out.status === 'failed' && out.code === 'live_error' && (ahead ? !begun : !out.actions && !out.touched);
     // Another agent has shell and files of its own in the ordinary loop, so there it says itself what is wrong (not signed in, the plan's limit).
     return !unasked ? out : way.kind === 'cli' ? { ...out, unasked } : null;
   } catch (e) { // the driver itself broke: it is not used again

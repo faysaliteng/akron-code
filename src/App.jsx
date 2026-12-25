@@ -1114,6 +1114,7 @@ export default function App() {
   const send = useCallback(async (textOverride, attsOverride, convOverride, opts = {}) => {
     const forceImmediate = Boolean(opts && opts.forceImmediate);
     const override = typeof textOverride === 'string' ? textOverride : undefined;
+    const typed = override === undefined || Boolean(opts && opts.typed); // the user's own words, and no command's text or report of an agent
     const text = (override !== undefined ? override : (inputRef.current?.value || '')).trim();
     const atts = Array.isArray(attsOverride) ? attsOverride : attachments;
     if (!text && atts.length === 0) return;
@@ -1131,7 +1132,7 @@ export default function App() {
     if (targetRun && targetRun.streaming && (targetRun.paused || (!forceImmediate && opts && opts.steer && !atts.length)) && text && targetRun.runId && window.autobot && window.autobot.resume) {
       if (needsOrchCheck) { setNotice(ORCH_SETUP_NOTICE); setSettingsInitialSection('orchestrator'); setShowSettings(true); return; }
       if (override === undefined && inputRef.current) inputRef.current.value = ''; setScrolledAway(false); // the answer shows at the end (7 Dec)
-      if (steerRefused(await window.autobot.resume(targetRun.runId, text))) setQueued((q) => [...q, { id: uid(), text, atts: [], convId: targetConvId, paused: false }]); // item 59: the turn ended first: queue it
+      if (steerRefused(await window.autobot.resume(targetRun.runId, text, typed))) setQueued((q) => [...q, { id: uid(), text, atts: [], convId: targetConvId, paused: false, typed }]); // item 59: the turn ended first: queue it
       return;
     }
     if (!forceImmediate && ((targetRun && targetRun.streaming) || (targetConvId && sendingLocksRef.current.has(targetConvId)))) {
@@ -1139,7 +1140,7 @@ export default function App() {
       if (override === undefined && inputRef.current) inputRef.current.value = '';
       if (!Array.isArray(attsOverride)) setAttachments([]);
       setScrolledAway(false); if (await answeredWhileBusy(targetRun, text, atts)) return; // 7 Dec
-      setQueued((q) => [...q, { id: uid(), text, atts, convId: targetConvId, paused: false }]);
+      setQueued((q) => [...q, { id: uid(), text, atts, convId: targetConvId, paused: false, typed }]);
       return;
     }
     if (needsOrchCheck) { setNotice(ORCH_SETUP_NOTICE); setSettingsInitialSection('orchestrator'); setShowSettings(true); return; }
@@ -1230,6 +1231,7 @@ export default function App() {
       const started = await window.autobot.run({
         runId,
         messages: payloadMessages,
+        ...(typed ? { typed: text } : {}),
         provider: effProvider,
         cwd: runCwd || undefined,
         useMemory: settings.useMemory,
@@ -1428,7 +1430,7 @@ export default function App() {
         // The phone may name the project folder and the model for the new chat (same matching as `/model <name>`).
         if (req.cwd) setSessionCwd(String(req.cwd), null);
         if (req.model) { window.dispatchEvent(new CustomEvent('akron:set-model', { detail: { query: String(req.model) } })); await new Promise((r) => setTimeout(r, 1500)); }
-        activeIdRef.current = null; resolve(await newChatResult(send(text, [], null), () => activeIdRef.current));
+        activeIdRef.current = null; resolve(await newChatResult(send(text, [], null, { typed: true }), () => activeIdRef.current));
       }, 300));
     }
     if (req.op === 'send') {
@@ -1437,7 +1439,7 @@ export default function App() {
       const text = String(req.text || '').trim();
       if (!id) return { error: 'no chat is open on the desktop' };
       if (!text) return { error: 'empty message' };
-      send(text, [], id);
+      send(text, [], id, { typed: true });
       return { ok: true, convId: id };
     }
     if (req.op === 'stop') { stop(req.convId || null); return { ok: true }; }
@@ -1463,7 +1465,7 @@ export default function App() {
     if (!next || dispatchedQueueIdsRef.current.has(next.id) || (next.convId && sendingLocksRef.current.has(next.convId))) return;
     dispatchedQueueIdsRef.current.add(next.id);
     setQueued((q) => q.filter((x) => x.id !== next.id));
-    stillWorthSending(next, window.autobot).then((go) => (go ? send(next.text, next.atts, next.convId) : null)).finally(() => {
+    stillWorthSending(next, window.autobot).then((go) => (go ? send(next.text, next.atts, next.convId, { typed: next.typed }) : null)).finally(() => {
       dispatchedQueueIdsRef.current.delete(next.id);
     });
   }, [queued, queuePausedByConv, streamingConvIds, queueWakeTick, send]);
@@ -1602,9 +1604,9 @@ export default function App() {
       // Swarm in progress and showed "The provider rejected this run". Files cannot join a running turn, so
       // a message with attachments stays queued and sends when the turn ends.
       if (target.atts && target.atts.length) { setQueued((q) => [target, ...q]); setNotice('A message with files is sent when this turn ends; it cannot be added to a running turn.'); return; }
-      return void setTimeout(() => sendRef.current(target.text, [], cid, { steer: true }), 0);
+      return void setTimeout(() => sendRef.current(target.text, [], cid, { steer: true, typed: target.typed }), 0);
     }
-    send(target.text, target.atts, cid, { forceImmediate: true });
+    send(target.text, target.atts, cid, { forceImmediate: true, typed: target.typed });
   }, [queued, send, runsByConvRef, commitSessionLive]);
 
   // App menu commands (Settings… / ⌘,).
@@ -1619,7 +1621,7 @@ export default function App() {
   useEffect(() => {
     const off = window.autobot.onQuickEntry(({ text, mode }) => {
       if (mode === 'send') {
-        send(text, []); // [] here and below: a message that is not from the composer leaves the files waiting there alone
+        send(text, [], undefined, { typed: true }); // [] here and below: a message that is not from the composer leaves the files waiting there alone
       } else {
         if (inputRef.current) {
           inputRef.current.value = text;

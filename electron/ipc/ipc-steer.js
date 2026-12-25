@@ -11,7 +11,7 @@ module.exports = function registerSteerIpc({ ipcMain, runs }) {
     const to = String(agent || '').trim().slice(0, 120);
     if (!to || to === 'main') {
       require('../tiny-dataset').noteSteer(entry, note);
-      entry.pauseCtrl.resume(note);
+      entry.pauseCtrl.resume(note, true);
       if (entry.send) entry.send({ type: 'paused', paused: false, steeringNote: note });
       if (entry.busy) { try { entry.busy.reply(note); } catch (_) {} } // owner, 7 Dec: a note during a long step gets an answer at once
       return { ok: true, to: 'main' };

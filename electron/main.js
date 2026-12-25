@@ -977,6 +977,7 @@ ipcMain.handle('autobot:run', async (event, payload) => {
       messages: runMessages,
       cwd: runCwd,
       useMemory,
+      typed: payload && typeof payload.typed === 'string' ? payload.typed : '', // the message as the user typed it, '' when nobody did
       maxSteps,
       emit,
       extraTools,
@@ -1062,12 +1063,12 @@ ipcMain.handle('autobot:pause', async (event, runId) => {
   return { ok: true, paused: true };
 });
 
-ipcMain.handle('autobot:resume', async (event, runId, steeringNote) => {
+ipcMain.handle('autobot:resume', async (event, runId, steeringNote, typed) => {
   const entry = runs.get(runId);
   if (!entry || !entry.pauseCtrl) return { ok: false, error: 'run not active' };
   const note = String(steeringNote || '').trim();
   require('./tiny-dataset').noteSteer(entry, note);
-  entry.pauseCtrl.resume(note);
+  entry.pauseCtrl.resume(note, typed === true);
   if (entry.send) entry.send({ type: 'paused', paused: false, steeringNote: note });
   if (note && entry.busy) { try { entry.busy.reply(note); } catch (_) {} }
   return { ok: true, paused: false };

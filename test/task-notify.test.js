@@ -88,7 +88,7 @@ test('chat side: queued once per job, skipped when already read', async () => {
 test('App.jsx wires the event into the queue and checks before sending', () => {
   const src = require('fs').readFileSync(path.join(__dirname, '..', 'src', 'App.jsx'), 'utf8');
   assert.match(src, /evt\.type === 'task-notification'\) setQueued\(\(q\) => addTaskNotification\(q, evt, uid\)\)/);
-  assert.match(src, /stillWorthSending\(next, window\.autobot\)\.then\(\(go\) => \(go \? send\(next\.text, next\.atts, next\.convId\) : null\)\)/);
+  assert.match(src, /stillWorthSending\(next, window\.autobot\)\.then\(\(go\) => \(go \? send\(next\.text, next\.atts, next\.convId, \{ typed: next\.typed \}\) : null\)\)/);
   const pre = require('fs').readFileSync(path.join(__dirname, '..', 'electron', 'preload.js'), 'utf8');
   assert.match(pre, /taskNotifyDue: \(taskId\) => ipcRenderer\.invoke\('autobot:taskNotifyDue', taskId\)/);
 });

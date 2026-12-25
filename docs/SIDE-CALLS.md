@@ -62,6 +62,7 @@ whose request is fixed by the caller; they are recorded in the same ledger.
 | `duet-review` | Duet review, PR webhook | you start a review, or a configured webhook fires | Akron Tiny when installed, else chat lane | 60,000 / 2,000 |
 | `provider-test` | Settings > Providers > Test, Auto-pick ping, router key test | you press Test or Auto-pick | the model being tested | metered only (16 tokens out) |
 | `model-autopick` | Settings > Orchestrator > Auto-pick | you press Auto-pick (DeepSeek key only) | DeepSeek | metered only (1,500 out) |
+| `swoopdive-note` | a chat that works with SwoopDive | after a job on the screen that you corrected, or that followed another one within 15 minutes; each job is looked at once, and never with Memory off | cheap lane | 24,000 / 200; only what you typed, and the first words of its answers |
 | `chat-once` | any other one-shot call | on request | Akron Tiny when installed, else chat lane | 120,000 / 4,000 |
 
 ## Not side calls (no model, or part of your turn)
