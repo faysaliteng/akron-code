@@ -3,6 +3,7 @@ id: libreoffice-impress
 name: LibreOffice Impress
 mac: LibreOffice
 win: simpress.exe; soffice.bin
+linux: LibreOffice Impress; LibreOffice; soffice.bin
 sites:
 about: slides and presentations
 checked: 26.2, 2026-12-25

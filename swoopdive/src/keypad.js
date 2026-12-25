@@ -15,7 +15,7 @@ function signOf(label) {
   const n = WORDS.indexOf(l.toLowerCase()); if (n >= 0) return String(n);
   const s = SIGNS.find(([, re]) => re.test(l)); return s ? s[0] : '';
 }
-const isCalculator = (app) => !!app && (/^(com\.apple\.calculator|(win32calc|calc|calculator|calculatorapp)\.exe)$/i.test(app.bundleId || '') || /^(windows[ -])?(calculator|calc|rechner|taschenrechner|calculadora|calculatrice|calculette)$/i.test(String(app.name || '').trim()));
+const isCalculator = (app) => !!app && (/^(com\.apple\.calculator|(win32calc|calc|calculator|calculatorapp)\.exe|(org\.gnome\.|gnome-|mate-)calculator|galculator|kcalc|qalculate(-gtk|-qt)?|io\.elementary\.calculator)$/i.test(app.bundleId || '') || /^(windows[ -])?(calculator|calc|rechner|taschenrechner|calculadora|calculatrice|calculette)$/i.test(String(app.name || '').trim()));
 /** Of the points and commas in a number only the one before the decimals has a button; the others part its thousands. "1,250" can be both: then it counts what the button is called. */
 function ungrouped(n, comma) {
   const marks = n.match(/[.,]/g) || []; const end = marks[marks.length - 1]; const alone = marks.filter((m) => m === end).length === 1;

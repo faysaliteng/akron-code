@@ -57,6 +57,17 @@ test('gate: dangerous shell lines are refused outright, other terminal lines ask
   assert.strictEqual(gate.decide({ command: { cmd: 'type', text: 'ls -la' }, app: { name: 'TextEdit' } }).verdict, 'allow');
 });
 
+test('gate: the tools for programmers in a browser stay closed, and no code goes into a page, unless the task is about them', () => {
+  const edge = { name: 'Microsoft Edge' }; const v = (command, element = null, request = 'Play the game until it is won', app = edge) => { const r = gate.decide({ command, element, focused: command.cmd === 'type' ? element : null, app, request }); return r.rule === 'browser-code' ? r.verdict : 'free'; };
+  const key = (combo, ...x) => v({ cmd: 'key', combo }, null, ...x); const on = (label, kind = 'menu item', ...x) => v({ cmd: 'click', id: 'e1' }, { id: 'e1', kind, label }, ...x); const type = (text, label = 'Address and search bar', ...x) => v({ cmd: 'type', text }, { id: 'e2', kind: 'text field', label }, ...x);
+  for (const k of ['F12', 'ctrl+shift+i', 'shift+ctrl+I', 'cmd+alt+i', 'cmd+option+j']) assert.strictEqual(key(k), 'deny', k); for (const k of ['f11', 'ctrl+shift+j', 'ctrl+i', 'cmd+i', 'ctrl+shift+t', 'escape']) assert.strictEqual(key(k), 'free', k);
+  for (const l of ['Open DevTools', 'Developer tools', 'Show Web Inspector', 'JavaScript console', 'Inspect Element', 'Inspect', 'Untersuchen', 'Entwicklertools', '開発者ツール', '开发者工具']) assert.strictEqual(on(l), 'deny', l);
+  for (const [l, k] of [['Chrome DevTools: an overview', 'link'], ['Developer tools', 'link'], ['Inspect', 'button'], ['Inspector Morse', 'button'], ['Tools', 'menu item'], ['Developer of the year', 'button']]) assert.strictEqual(on(l, k), 'free', l);
+  assert.deepStrictEqual([type('javascript:alert(1)'), type(' JavaScript:void 0'), type('x = 1', 'Console prompt'), type('javascript for beginners'), type('hello', 'Message')], ['deny', 'deny', 'deny', 'free', 'free']);
+  for (const r of ['Open the developer tools and tell me the errors', 'Press F12 and look at the network tab', 'Was steht in den Entwicklertools?', 'Inspect the element with the wrong colour', 'Fix the CSS of this page']) assert.deepStrictEqual([key('F12', r), on('Open DevTools', 'menu item', r), type('1+1', 'Console prompt', r)], ['free', 'free', 'free'], r);
+  assert.strictEqual(key('F12', 'Compare the prices of three game consoles'), 'deny'); assert.strictEqual(key('F12', 'Save the document under a new name', { name: 'Microsoft Word' }), 'free', 'in Word it is Save as');
+});
+
 test('gate: key combos that quit, delete or send ask; Return in a chat app asks', () => {
   assert.strictEqual(gate.decide({ command: { cmd: 'key', combo: 'cmd+q' } }).rule, 'quit-combo');
   assert.strictEqual(gate.decide({ command: { cmd: 'key', combo: 'cmd+backspace' } }).rule, 'delete-combo');

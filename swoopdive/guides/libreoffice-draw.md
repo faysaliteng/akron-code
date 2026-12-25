@@ -3,6 +3,7 @@ id: libreoffice-draw
 name: LibreOffice Draw
 mac: LibreOffice
 win: sdraw.exe; soffice.bin
+linux: LibreOffice Draw; LibreOffice; soffice.bin
 sites:
 about: diagrams, simple drawings, PDF pages
 checked: 26.2, 2026-12-25

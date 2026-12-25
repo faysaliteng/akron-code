@@ -3,6 +3,7 @@ id: discord
 name: Discord
 mac: Discord
 win: Discord.exe
+linux: Discord; discord
 sites: discord.com/channels
 about: chat servers, direct messages and voice channels
 checked: current desktop version, 2026-12-25

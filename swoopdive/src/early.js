@@ -68,9 +68,10 @@ const MORE = /^(ok|okay|yes|confirm|allow|don.t save|replace|overwrite|clear|emp
 function lasting(s = {}) {
   switch (s.action) {
     case 'open': case 'wait': case 'look': case 'scroll': case 'point': case 'turn': return false;
-    case 'type': return !!s.password || (s.given != null && s.given !== false) || /[\r\n\u2028\u2029]|\\[nr]|^\s+$|\t\s*$/.test(String(s.text == null ? '' : s.text));
+    case 'type': return !!s.password || s.card != null || s.address != null || (s.given != null && s.given !== false) || /[\r\n\u2028\u2029]|\\[nr]|^\s+$|\t\s*$/.test(String(s.text == null ? '' : s.text));
     case 'key': return !FREE_KEYS.test(String(s.combo || '').replace(/\s+/g, ''));
     case 'click': return s.hover ? false : !!floorCategory(`${s.name || ''} ${s.target || ''}`) || MORE.test(String(s.name || s.target || '').normalize('NFC').trim()) || s.button === 'right' || !(s.name || s.target);
+    case 'react': return s.when !== 'armed'; // made ready, not done
     default: return true;
   }
 }

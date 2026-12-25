@@ -109,6 +109,14 @@ test('loop: a slider whose value comes late is pulled once, not corrected by a v
   Object.defineProperty(pc, 'controls', { get: () => [slider()], set() {} }); await pc.begin('set the volume to 70'); const r = await pc.do('drag', { x: 200, y: 100, value: 70 }); assert.strictEqual(r.ok, true, r.reason); assert.strictEqual(v, 70); assert.strictEqual(pulls.length, 1, JSON.stringify(pulls)); await pc.end();
 });
 
+test('loop: on Windows a slider that goes on telling its old value after a pull is asked with one arrow key', async () => {
+  // Edge 159 tells the value of the first step of a pull, and the true one only after a key.
+  let v = 50; let told = 50; const slider = () => ({ kind: 'slider', role: 'AXSlider', label: 'Volume', x: 200, y: 100, w: 224, h: 24, value: String(told), min: 0, max: 100 }); let pc = null; const pulls = []; const keys = [];
+  pc = computer({ controls: [slider()], native: { platform: 'win32', drag: async (o) => { pulls.push([o.x, o.x2]); told = v + Math.sign(o.x2 - o.x) * 2; v = Math.max(0, Math.min(100, Math.round((o.x2 - 100) / 2 + 0.6))); pc.frame++; return { ok: true }; }, key: async (o) => { keys.push(o.combo); const was = v; v = Math.max(0, Math.min(100, v + (o.combo === 'right' ? 1 : -1))); if (v !== was) told = v; pc.frame++; return { ok: true }; } } });
+  Object.defineProperty(pc, 'controls', { get: () => [slider()], set() {} }); await pc.begin('set the volume, three times');
+  for (const goal of [20, 87, 100, 3, 64]) { pulls.length = 0; keys.length = 0; const r = await pc.do('drag', { x: 200, y: 100, value: goal }); assert.strictEqual(r.ok, true, `${goal}: ${r.reason}`); assert.strictEqual(v, goal); assert.strictEqual(pulls.length, 1, `${goal}: ${JSON.stringify(pulls)}`); assert.ok(keys.length <= 4, `${goal}: ${keys}`); } await pc.end();
+});
+
 test('loop: the same key is pressed again when something else was done in between, and refused when nothing was', async () => {
   const pc = computer({ controls: [button('Go', 100, 100)] }); await pc.begin('send three lines'); const newest = () => ({ frame_id: (pc.results[pc.results.length - 1] || {}).newest_frame || pc.frames[pc.frames.length - 1].frameId });
   pc.after = (name) => { if (name === 'key') pc.frame--; }; const press = () => pc.do('key', { combo: 'return', ...newest() }); // nothing is seen of the Return at once

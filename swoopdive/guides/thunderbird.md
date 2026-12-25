@@ -3,6 +3,7 @@ id: thunderbird
 name: Thunderbird
 mac: Thunderbird
 win: thunderbird.exe
+linux: Thunderbird; Thunderbird Mail; Mozilla Thunderbird; thunderbird
 sites:
 about: e-mail and calendar
 checked: current source, 2026-12-25

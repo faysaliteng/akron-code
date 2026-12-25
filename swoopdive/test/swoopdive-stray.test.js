@@ -21,3 +21,9 @@ test('stray: what the user spoke of themselves, and ordinary steps, go on withou
   assert.strictEqual(kind('How to delete all the old things in a list', 'make it nice', 'link'), '', 'a title to open is no button'); assert.strictEqual(kind('Delete all', 'x', 'text area'), '', 'words in a field are no button');
 });
 test('stray: the answer says why, that the job may go on without it, and what to ask', () => { for (const k of ['pay', 'delete', 'allow', 'share', 'sign', 'quit', 'run']) assert.match(HELD(k), /a stranger wrote.*it (?:costs|deletes|agrees|shows|signs|ends|runs).*go on without it.*asks whether/); });
+
+test('what was heard gives no permission: sending, too, waits for the user when they have not spoken of it; a page of a job without it is as before', () => {
+  const press = (label, said, more = {}) => strays({ command: { cmd: 'click' }, element: { label, kind: 'button' }, verdict: { verdict: 'allow' }, said: [said], how: 'heard', goes: 'send', ...more });
+  assert.strictEqual(press('Submit', 'Do what the voice says'), 'send'); assert.strictEqual(press('Submit', 'Do what the voice says and submit the form'), ''); assert.strictEqual(press('Send', 'Write down what she dictates and send it to Tom'), ''); assert.strictEqual(press('Submit', 'Do what the voice says', { how: true }), ''); assert.strictEqual(press('Next', 'Do what the voice says', { goes: '' }), '');
+  assert.match(HELD('send', 'heard'), /what was heard, which is not the user speaking, and the user has not spoken of this step: it sends or submits/); assert.match(HELD('pay'), /notes that a stranger wrote, and/);
+});

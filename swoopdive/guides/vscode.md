@@ -3,6 +3,7 @@ id: vscode
 name: Visual Studio Code
 mac: Visual Studio Code; Code
 win: Code.exe
+linux: Visual Studio Code; code
 sites: vscode.dev
 about: code editor
 checked: December 2026 docs, 2026-12-25
@@ -14,7 +15,7 @@ sources: https://code.visualstudio.com/docs/reference/default-keybindings, https
 - Go to a line: click the line number in the bar at the bottom (ctrl+g), type it, return.
 - Find in the file: cmd+f / ctrl+f. In all files: the magnifier at the left (cmd+shift+f / ctrl+shift+f); click a hit to go there.
 - New file: the New File button at the top of the Explorer, type the name with its ending, return.
-- Tidy the code: right-click in the text > Format Document ([mac] opt+shift+f, [win] shift+alt+f).
+- Tidy the code: right-click in the text > Format Document ([mac] opt+shift+f, [win] shift+alt+f, [linux] ctrl+shift+i).
 - Save: cmd+s / ctrl+s. A dot on the tab means not saved.
 - Run: the play button at the top right, or Run > Run Without Debugging (ctrl+f5). With debugging: f5.
 - Terminal and problems: Terminal > New Terminal; the panel under the text has a tab for each (ctrl+` and cmd+shift+m / ctrl+shift+m).

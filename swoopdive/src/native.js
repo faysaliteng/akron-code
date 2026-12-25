@@ -3,7 +3,8 @@
  * SwoopDive's native layer, one per platform, all speaking the macOS helper's JSON-lines protocol:
  *   darwin  native/computer-helper (Swift: AX + CGEvent, ScreenCaptureKit, the input monitor)
  *   win32   swoopdive/native/computer-helper-win (C#: UI Automation, SendInput / PostMessage, the screen stream, the input monitor)
- *   linux   swoopdive/native/computer-helper-linux/akron_atspi.py (AT-SPI2; input through AT-SPI's device events)
+ *   linux   swoopdive/native/computer-helper-linux/helper (Go: X11 with XTEST and the screen stream, AT-SPI2, the input monitor);
+ *           without it akron_atspi.py, which only reads controls and clicks
  * The Windows and Linux trees are normalised here to the AX role names the snapshot builder knows
  * (swoopdive/src/ax-snapshot.js), so everything above the native layer is the same on all three.
  */
@@ -30,6 +31,10 @@ const ATSPI_ROLES = {
   'list box': 'AXList', 'table': 'AXTable', 'table cell': 'AXCell', 'image': 'AXImage', 'icon': 'AXImage', 'scroll bar': 'AXScrollBar', 'progress bar': 'AXProgressIndicator',
   'document text': 'AXTextArea', 'document frame': 'AXTextArea', 'document web': 'AXWebArea', 'separator': 'AXSplitter', 'status bar': 'AXGroup', 'tool tip': 'AXHelpTag',
   'application': 'AXApplication', 'embedded': 'AXGroup', 'canvas': 'AXGroup', 'split pane': 'AXSplitGroup',
+  'switch': 'AXCheckBox', 'push button menu': 'AXMenuButton', 'popup menu': 'AXMenu', 'tearoff menu item': 'AXMenuItem', 'autocomplete': 'AXComboBox', 'editbar': 'AXTextField', 'date editor': 'AXTextField',
+  'terminal': 'AXTextArea', 'document email': 'AXWebArea', 'document spreadsheet': 'AXTextArea', 'document presentation': 'AXTextArea', 'column header': 'AXButton', 'table column header': 'AXButton', 'row header': 'AXCell', 'table row header': 'AXCell',
+  'caption': 'AXStaticText', 'block quote': 'AXStaticText', 'comment': 'AXStaticText', 'footnote': 'AXStaticText', 'description term': 'AXStaticText', 'description value': 'AXStaticText', 'accelerator label': 'AXStaticText',
+  'level bar': 'AXLevelIndicator', 'rating': 'AXSlider', 'dial': 'AXSlider', 'calendar': 'AXTable', 'internal frame': 'AXGroup', 'notification': 'AXGroup', 'info bar': 'AXGroup', 'color chooser': 'AXWindow', 'font chooser': 'AXWindow', 'desktop icon': 'AXImage',
 };
 
 function winRole(r) { if (!r) return 'AXGroup'; if (/^AX/.test(r)) return r; return WIN_ROLES[r] || 'AXGroup'; }
@@ -40,18 +45,18 @@ function normalizeTree(res, mapRole) {
   if (!res || !Array.isArray(res.nodes)) return res;
   for (const n of res.nodes) {
     const was = n.role;
-    n.role = mapRole(was);
+    n.role = mapRole(was); if (n.multi && n.role === 'AXTextField') n.role = 'AXTextArea'; // GTK and Qt call both "text"
     if (n.subrole === 'AXSecureTextField') n.role = 'AXSecureTextField';
     if (was && n.role !== was && !n.nativeRole) n.nativeRole = was;
   }
-  if (res.focus && res.focus.role) { const was = res.focus.role; res.focus.role = res.focus.secure ? 'AXSecureTextField' : mapRole(was); }
+  if (res.focus && res.focus.role) { const was = res.focus.role; res.focus.role = res.focus.secure ? 'AXSecureTextField' : res.focus.multi && mapRole(was) === 'AXTextField' ? 'AXTextArea' : mapRole(was); }
   return res;
 }
 
 function compact(o) { const out = {}; for (const k of Object.keys(o || {})) if (o[k] !== undefined && o[k] !== null && o[k] !== '') out[k] = o[k]; return out; }
 
 /** The common adapter over a protocol client (the Mac adapter adds its own stream and monitor commands). */
-function adapter(h, { platform, mapRole, backgroundPosting }) {
+function adapter(h, { platform, mapRole, backgroundPosting, rich = platform === 'win32' }) {
   const tree = async (args) => normalizeTree(await h.call('ax_tree', compact(args)), mapRole);
   const node = async (args) => { const r = await h.call('ax_node', compact(args)); if (r && r.node) normalizeTree({ nodes: [r.node] }, mapRole); return r; };
   return {
@@ -64,10 +69,10 @@ function adapter(h, { platform, mapRole, backgroundPosting }) {
     clickAt: ({ x, y, button = 'left', clicks = 1, pid, pressMs, hold }) => h.call('click', compact({ x, y, button, clicks, pid, pressMs, hold: hold || undefined })),
     drag: ({ x, y, x2, y2, button = 'left', pid, through, restMs, ms, hold }) => h.call('drag', compact({ x, y, x2, y2, button, pid, restMs, ms, through: through && through.length ? through : undefined, hold: hold || undefined })),
     letGo: () => (h.letGo ? h.letGo() : false),
-    type: ({ text, pid, keyDelayMs, holdMs, chunks, keys }) => h.call('type', compact({ text, pid, keyDelayMs, chunks: chunks && !pid && platform === 'win32' ? true : undefined, ...(keys && !pid && platform === 'win32' ? { keys: true, holdMs } : {}) })),
+    type: ({ text, pid, keyDelayMs, holdMs, chunks, keys }) => h.call('type', compact({ text, pid, keyDelayMs, chunks: chunks && !pid && rich ? true : undefined, ...(keys && !pid && rich ? { keys: true, holdMs } : {}) })),
     key: ({ combo, pid, holdMs }) => h.call('key', compact({ combo, pid, holdMs })),
     hush: () => h.call('hush', {}),
-    scroll: ({ dx = 0, dy = 0, pid, x, y }) => h.call('scroll', compact({ dx, dy, pid, ...(platform === 'win32' ? { x, y } : {}) })),
+    scroll: ({ dx = 0, dy = 0, pid, x, y }) => h.call('scroll', compact({ dx, dy, pid, ...(rich ? { x, y } : {}) })),
     move: ({ x, y }) => h.call('move', { x, y }),
     activity: (args = {}) => h.call('activity', compact({ windowMs: args.windowMs, rebaseline: args.rebaseline ? true : undefined })),
     /** The person's default browser: { name }. */
@@ -83,13 +88,9 @@ const { scriptPath, spawnWin, REL: WIN_REL } = require('./win-helper');
 const WIN_SCRIPT = path.join(__dirname, '..', WIN_REL);
 const LINUX_SCRIPT = path.join(__dirname, '..', 'native', 'computer-helper-linux', 'akron_atspi.py');
 
-function createWinNative({ helper, spawnFn, scriptPath: sp } = {}) {
-  const { createHelperClient } = require('./helper-client');
-  const script = sp || scriptPath(WIN_REL);
-  const start = spawnFn || spawnWin;
-  // Windows compiles the helper when it starts: the first request may take that much longer.
-  const h = helper || createHelperClient({ platform: 'win32', platforms: ['win32'], binPath: script, startMs: 20000, spawnFn: start });
-  const base = adapter(h, { platform: 'win32', mapRole: winRole, backgroundPosting: true });
+/** Everything the helpers of Windows and Linux do beyond the common part: the screen as a stream, the borrowed mouse, long texts, reflexes. */
+function withScreen(h, { platform, mapRole, backgroundPosting }) {
+  const base = adapter(h, { platform, mapRole, backgroundPosting, rich: true });
   // The controls that `settle` read along the way answer the next question for them, once, when it is the same question asked right after.
   let last = null; let ahead = null; let own = false;
   return {
@@ -103,11 +104,11 @@ function createWinNative({ helper, spawnFn, scriptPath: sp } = {}) {
     keys: () => h.call('keys', {}),
     tree: async (args) => { const key = JSON.stringify(compact(args)); const a = ahead; ahead = null; last = { key, args: compact(args) }; return a && a.key === key && Date.now() - a.at < 80 ? a.tree : base.tree(args); },
     /** Wait for an action's effect inside the helper, picture by picture; see `createWatcher().settle`. */
-    settle: async ({ tree: wanted, ...a } = {}) => { ahead = null; const q = wanted && last; const r = await h.call('settle', compact({ ...a, tree: q ? q.args : undefined })); if (r && r.tree) { ahead = { key: q.key, at: Date.now(), tree: normalizeTree(r.tree, winRole) }; delete r.tree; } return r; },
-    hit: async ({ x, y, pid }) => { const r = await h.call('hit', compact({ x, y, pid })); if (r && r.node) normalizeTree({ nodes: [r.node] }, winRole); return r; },
+    settle: async ({ tree: wanted, ...a } = {}) => { ahead = null; const q = wanted && last; const r = await h.call('settle', compact({ ...a, tree: q ? q.args : undefined })); if (r && r.tree) { ahead = { key: q.key, at: Date.now(), tree: normalizeTree(r.tree, mapRole) }; delete r.tree; } return r; },
+    hit: async ({ x, y, pid }) => { const r = await h.call('hit', compact({ x, y, pid })); if (r && r.node) normalizeTree({ nodes: [r.node] }, mapRole); return r; },
     /** Start an app by its Start-menu name, or bring the running one to the front; `fresh`: a window of its own in any case. */
     open: (app, { fresh = false } = {}) => h.call('open', compact({ app: String(app || ''), fresh: fresh || undefined })),
-    watchStart: (a = {}) => { if (own) h.call('beside', { on: true }).catch(() => null); return h.call('watch_start', compact({ fps: a.fps, scale: a.scale, pid: a.pid, crop: a.crop, maxSide: a.maxSide, hide: a.hide && a.hide.length ? a.hide : undefined })); }, // 2.4.0: `hide`, programs whose windows are black in every picture
+    watchStart: (a = {}) => { if (own) h.call('beside', { on: true }).catch(() => null); return h.call('watch_start', compact({ fps: a.fps, scale: a.scale, pid: a.pid, crop: a.crop, maxSide: a.maxSide, hide: a.hide && a.hide.length ? a.hide : undefined, own: a.own && a.own.length ? a.own : undefined })); }, // 2.4.0: `hide`, programs whose windows are black in every picture
     patch: (a = {}) => h.call('patch', a),
     /** What came and went on the screen between two looks: lights and colors, how long each stood. As on the Mac, without the words. */
     diary: (a = {}) => h.call('diary', compact({ mark: a.mark, ago: a.ago, area: a.area, mask: a.mask && a.mask.length ? a.mask : undefined })),
@@ -120,19 +121,33 @@ function createWinNative({ helper, spawnFn, scriptPath: sp } = {}) {
     watchStop: () => h.call('watch_stop', {}),
     watchStatus: ({ maxAge } = {}) => h.call('watch_status', compact({ maxAge })),
     frame: (a = {}) => h.call('frame', compact({ quality: a.quality, mask: a.mask && a.mask.length ? a.mask : undefined, keep: a.keep && a.keep.length ? a.keep : undefined, shortSide: a.shortSide, grid: a.grid, gridUnit: a.gridUnit, region: a.region })),
+  };
+}
+
+function createWinNative({ helper, spawnFn, scriptPath: sp } = {}) {
+  const { createHelperClient } = require('./helper-client');
+  const script = sp || scriptPath(WIN_REL);
+  const start = spawnFn || spawnWin;
+  // Windows compiles the helper when it starts: the first request may take that much longer.
+  const h = helper || createHelperClient({ platform: 'win32', platforms: ['win32'], binPath: script, startMs: 20000, spawnFn: start });
+  return {
+    ...withScreen(h, { platform: 'win32', mapRole: winRole, backgroundPosting: true }),
     // The input monitor is a second process of the same helper: createMonitor({ binPath: monitorBin(), spawnFn: monitorSpawn }).
     monitorBin: () => script, monitorSpawn: start,
   };
 }
 
-function createLinuxNative({ helper, spawnFn, scriptPath: sp } = {}) {
-  const { createHelperClient } = require('./helper-client');
-  const script = sp || scriptPath(path.join('native', 'computer-helper-linux', 'akron_atspi.py'));
-  const h = helper || createHelperClient({
-    platform: 'linux', platforms: ['linux'], binPath: script,
-    spawnFn: spawnFn || ((bin, args, opts) => require('child_process').spawn('python3', ['-I', bin, ...args], opts)),
-  });
-  return adapter(h, { platform: 'linux', mapRole: atspiRole, backgroundPosting: false });
+function createLinuxNative({ helper, spawnFn, bin, scriptPath: sp } = {}) {
+  const { createHelperClient } = require('./helper-client'); const linux = require('./linux-helper');
+  const program = sp ? null : bin === undefined ? linux.locate() : bin; const script = program || sp || scriptPath(linux.SCRIPT);
+  const start = spawnFn || linux.spawnLinux;
+  const h = helper || createHelperClient({ platform: 'linux', platforms: ['linux'], binPath: script, spawnFn: start });
+  // Without the program there is no picture of the screen: only the controls, and clicks through AT-SPI.
+  if (!program) return adapter(h, { platform: 'linux', mapRole: atspiRole, backgroundPosting: false });
+  return { ...withScreen(h, { platform: 'linux', mapRole: atspiRole, backgroundPosting: false }),
+    /** Open a file of the person's: in the app of this name, or in the usual one; `usualApp` says which that is ('' for none). */
+    openFile: ({ file, app = '' }) => h.call('open', compact({ file, app: app || undefined })), usualApp: async (file) => (await h.call('usual_app', { file })).name,
+    monitorBin: () => program, monitorSpawn: start };
 }
 
 /** The native layer for this platform, or null where SwoopDive has none. */

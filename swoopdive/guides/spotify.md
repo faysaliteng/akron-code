@@ -3,6 +3,7 @@ id: spotify
 name: Spotify
 mac: Spotify
 win: Spotify.exe
+linux: Spotify; spotify
 sites: open.spotify.com
 about: finding and playing music and podcasts, queue and playlists
 checked: December 2026, 2026-12-25

@@ -83,7 +83,7 @@ function createClaudeLines({ command, tools, extra = '', humanChecks = false, mo
   return {
     warm() { if (ready || live) return; try { const me = start(); ready = me; me.timer = setTimeout(() => { if (ready === me) { ready = null; end(me); } }, warmMs); if (me.timer.unref) me.timer.unref(); } catch (_) {} },
     busy: () => !!live,
-    async run({ task, context = '', memory = null, skills = null, plans = null, files = null, onEvent = () => {}, before = null, known = null }) {
+    async run({ task, context = '', memory = null, skills = null, plans = null, files = null, onEvent = () => {}, before = null, known = null, ears = null }) {
       const t0 = now(); const text = String(task || '').trim(); const mine = { stop: new AbortController(), words: [], shown: [], stopped: false, touched: false }; live = mine; mine.blind = () => onEvent({ kind: 'blind' }); let t = null; let me = null;
       try { t = tools(); me = taken(); } catch (e) { live = null; const out = { status: 'failed', message: plain(String((e && e.message) || e)).slice(0, 300) || `${name} could not be started.`, actions: 0, touched: false, ms: 0, code: 'live_error' }; onEvent({ kind: 'ended', ...out }); return out; } // nothing was begun, so nothing stays open
       let spare = null; let falls = 0; const begins = []; let actions = 0; const used = createUsed(); const count = (x) => { used.add(x); onEvent({ kind: 'usage', used: used.sum() }); }; const went = []; let smooth = true; let where = '';
@@ -121,7 +121,7 @@ function createClaudeLines({ command, tools, extra = '', humanChecks = false, mo
       };
       onEvent({ kind: 'started', task: text });
       try {
-        return await lineJob({ ask, f: form, t, text, context, memory, skills, plans, files, mine, humanChecks, sees: true, hint: asWay(likeIt(text, before ? before() : kept)), known: known ? known() : null, did: (steps, bad) => { went.push(...steps); if (bad) smooth = false; const o = !where && steps.find((s) => s && s.action === 'open' && s.app); if (o) where = String(o.app); }, maxRounds, now, onEvent: (e) => { if (e.kind === 'action' && e.ok) actions++; onEvent(e); }, end: finish, clean });
+        return await lineJob({ ask, f: form, t, text, context, memory, skills, plans, files, mine, humanChecks, sees: true, hint: asWay(likeIt(text, before ? before() : kept)), known: known ? known() : null, did: (steps, bad) => { went.push(...steps); if (bad) smooth = false; const o = !where && steps.find((s) => s && s.action === 'open' && s.app); if (o) where = String(o.app); }, maxRounds, now, onEvent: (e) => { if (e.kind === 'action' && e.ok) actions++; onEvent(e); }, end: finish, clean, ears });
       } catch (e) { return mine.stopped ? finish('stopped', 'You stopped it.') : mine.late ? finish('failed', `The job took longer than ${Math.round(maxMs / 60000)} minutes.`) : finish('failed', clean(e && e.message) || `${name === 'Claude Code' ? 'Claude' : name} did not answer.`, 'live_error'); }
     },
     steer(x, pictures = []) { const s = String(x || '').trim(); if (!live || !s) return { ok: false }; live.words.push(s); live.shown.push(...pictures); if (live.heard) live.heard(); return { ok: true }; },

@@ -3,6 +3,7 @@ id: freecad
 name: FreeCAD
 mac: FreeCAD
 win: FreeCAD.exe; freecad.exe
+linux: FreeCAD; freecad
 sites:
 about: exact 3D parts from sketches, for making and printing
 checked: 26.3, 2026-12-25

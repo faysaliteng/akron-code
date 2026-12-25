@@ -5,25 +5,28 @@
  * helper gets the list below (`hide` of `watch_start`), finds the windows with each picture and adds their places to its mask.
  * What their controls say of themselves is dropped here, before anything else of SwoopDive reads it.
  *
- * A program is known by its bundle id (macOS) or its file name (Windows), never by the title of a window. A pop-up that a browser
+ * A program is known by its bundle id (macOS), its file name (Windows), or its class and its .desktop file (Linux), never by the title of a window. A pop-up that a browser
  * extension opens belongs to the browser and cannot be told from it, nor can the pages a browser keeps passwords on.
  */
 const LIST = [
-  { name: '1Password', mac: ['com.1password', 'com.agilebits', '2bua8c4s2c.com.1password', '2bua8c4s2c.com.agilebits'], win: ['1password'], said: /\b1 ?password\b/i },
-  { name: 'Bitwarden', mac: ['com.bitwarden'], win: ['bitwarden'], said: /\bbitwarden\b/i },
-  { name: 'KeePassXC', mac: ['org.keepassxc', 'org.keepassx'], win: ['keepassxc', 'keepassx'], said: /\bkeepassxc?\b/i },
-  { name: 'KeePass', mac: [], win: ['keepass'], said: /\bkeepass\b/i },
-  { name: 'MacPass', mac: ['com.hicknhacksoftware.macpass'], win: [], said: /\bmacpass\b/i },
-  { name: 'Dashlane', mac: ['com.dashlane'], win: ['dashlane'], said: /\bdashlane\b/i },
-  { name: 'LastPass', mac: ['com.lastpass'], win: ['lastpass', 'lastapp'], said: /\blastpass\b/i },
-  { name: 'Keeper', mac: ['com.callpod.keepermac', 'com.keepersecurity'], win: ['keeperpasswordmanager', 'keeper password manager'], said: /\bKeeper (?:app|password|security|vault|desktop)\b|\b(?:[Oo]pen|[Ss]tart|[Ii]n|[Ff]rom) Keeper\b/ }, // the word alone means many things
-  { name: 'NordPass', mac: ['com.nordsec.nordpass', 'com.nordpass'], win: ['nordpass'], said: /\bnordpass\b/i },
-  { name: 'Proton Pass', mac: ['me.proton.pass'], win: ['proton pass', 'protonpass'], said: /\bproton ?pass\b/i },
-  { name: 'Enpass', mac: ['in.sinew'], win: ['enpass'], said: /\benpass\b/i },
-  { name: 'RoboForm', mac: ['com.sibersystems.roboform', 'com.sibersystems.roboformmac'], win: ['roboform', 'robotaskbaricon', 'identities'], said: /\broboform\b/i },
-  { name: 'Strongbox', mac: ['com.markmcguill.strongbox'], win: [], said: /\bstrongbox\b/i },
-  { name: 'Passwords', mac: ['com.apple.passwords'], win: [], said: /\b[Pp]asswords(?:\.app\b| app\b)|\b(?:[Oo]pen|[Ss]tart|[Ll]aunch) (?:the )?Passwords\b/ },
-  { name: 'Keychain Access', mac: ['com.apple.keychainaccess'], win: [], said: /\bkeychain access\b|\bschlüsselbundverwaltung\b/i },
+  { name: '1Password', mac: ['com.1password', 'com.agilebits', '2bua8c4s2c.com.1password', '2bua8c4s2c.com.agilebits'], win: ['1password'], linux: ['1password', 'com.1password.1password'], said: /\b1 ?password\b/i },
+  { name: 'Bitwarden', mac: ['com.bitwarden'], win: ['bitwarden'], linux: ['bitwarden', 'com.bitwarden.desktop'], said: /\bbitwarden\b/i },
+  { name: 'KeePassXC', mac: ['org.keepassxc', 'org.keepassx'], win: ['keepassxc', 'keepassx'], linux: ['keepassxc', 'org.keepassxc.keepassxc', 'keepassx'], said: /\bkeepassxc?\b/i },
+  { name: 'KeePass', mac: [], win: ['keepass'], linux: ['keepass', 'keepass2'], said: /\bkeepass\b/i },
+  { name: 'MacPass', mac: ['com.hicknhacksoftware.macpass'], win: [], linux: [], said: /\bmacpass\b/i },
+  { name: 'Dashlane', mac: ['com.dashlane'], win: ['dashlane'], linux: ['dashlane'], said: /\bdashlane\b/i },
+  { name: 'LastPass', mac: ['com.lastpass'], win: ['lastpass', 'lastapp'], linux: ['lastpass'], said: /\blastpass\b/i },
+  { name: 'Keeper', mac: ['com.callpod.keepermac', 'com.keepersecurity'], win: ['keeperpasswordmanager', 'keeper password manager'], linux: ['keeperpasswordmanager', 'keeper password manager', 'com.keepersecurity.passwordmanager'], said: /\bKeeper (?:app|password|security|vault|desktop)\b|\b(?:[Oo]pen|[Ss]tart|[Ii]n|[Ff]rom) Keeper\b/ }, // the word alone means many things
+  { name: 'NordPass', mac: ['com.nordsec.nordpass', 'com.nordpass'], win: ['nordpass'], linux: ['nordpass'], said: /\bnordpass\b/i },
+  { name: 'Proton Pass', mac: ['me.proton.pass'], win: ['proton pass', 'protonpass'], linux: ['proton pass', 'protonpass', 'proton-pass', 'me.proton.pass'], said: /\bproton ?pass\b/i },
+  { name: 'Enpass', mac: ['in.sinew'], win: ['enpass'], linux: ['enpass', 'io.enpass.enpass'], said: /\benpass\b/i },
+  { name: 'RoboForm', mac: ['com.sibersystems.roboform', 'com.sibersystems.roboformmac'], win: ['roboform', 'robotaskbaricon', 'identities'], linux: ['roboform'], said: /\broboform\b/i },
+  { name: 'Strongbox', mac: ['com.markmcguill.strongbox'], win: [], linux: [], said: /\bstrongbox\b/i },
+  { name: 'Passwords', mac: ['com.apple.passwords'], win: [], linux: [], said: /\b[Pp]asswords(?:\.app\b| app\b)|\b(?:[Oo]pen|[Ss]tart|[Ll]aunch) (?:the )?Passwords\b/ },
+  { name: 'Keychain Access', mac: ['com.apple.keychainaccess'], win: [], linux: [], said: /\bkeychain access\b|\bschlüsselbundverwaltung\b/i },
+  { name: 'Passwords and Keys', mac: [], win: [], linux: ['seahorse', 'org.gnome.seahorse.application'], said: /\bpasswords and keys\b|\bseahorse\b/i },
+  { name: 'KWalletManager', mac: [], win: [], linux: ['kwalletmanager', 'kwalletmanager5', 'org.kde.kwalletmanager', 'org.kde.kwalletmanager5'], said: /\bk ?wallet ?(?:manager)?\b/i },
+  { name: 'Secrets', mac: [], win: [], linux: ['org.gnome.world.secrets', 'secrets', 'gnome-passwordsafe'], said: /\bGNOME Secrets\b|\b(?:[Oo]pen|[Ss]tart|[Ll]aunch) Secrets\b/ },
 ];
 /** "keepass" is meant with everything that goes on with a dot, a line or a number, not "keepassxc". The helpers decide in the same way. */
 const belongs = (id, start) => id === start || (id.startsWith(start) && !/\p{L}/u.test(id[start.length]));
@@ -31,7 +34,7 @@ const and = (names) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and
 
 /** @param {object} o `{ platform, on }`; `on`: a yes or no, or a function that says so (asked anew each time, so a change of the setting counts at once) */
 function createManagers({ platform = process.platform, on = true } = {}) {
-  const side = platform === 'win32' ? 'win' : 'mac'; const active = () => { try { return (typeof on === 'function' ? on() : on) !== false; } catch (_) { return true; } };
+  const side = { win32: 'win', darwin: 'mac' }[platform] || 'linux'; const active = () => { try { return (typeof on === 'function' ? on() : on) !== false; } catch (_) { return true; } };
   const starts = LIST.flatMap((x) => x[side]);
   /** The name of the password manager an app is, or ''. */
   const of = (app) => { const id = String((app && app.bundleId) || '').toLowerCase().replace(side === 'win' ? /\.exe$/ : /$^/, ''); if (!id || !active()) return ''; const x = LIST.find((l) => l[side].some((s) => belongs(id, s))); return x ? x.name : ''; };

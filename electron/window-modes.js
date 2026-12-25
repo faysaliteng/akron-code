@@ -51,7 +51,7 @@ function compactRect(wa) {
   };
 }
 
-function register({ ipcMain, BrowserWindow, screen, createWindow, mainWindow, hud }) {
+function register({ ipcMain, BrowserWindow, screen, createWindow, mainWindow, hud, platform = process.platform }) {
   const minSizeOf = new WeakMap();
   // Hunt 57: only the app's own window opens windows, and never more than MAX_WINDOWS at once (a page script
   // in a loop used to open windows until the machine ran out of memory).
@@ -165,6 +165,14 @@ function register({ ipcMain, BrowserWindow, screen, createWindow, mainWindow, hu
   // -------------------------------------------------------------- compact
   let compact = null; // { win, bounds, maximized, onTop }
   let restoreTimer = null;
+  let topTimer = null;
+
+  // Now and then Windows lays an ordinary window over one that is set to be on top and leaves it there. So the small
+  // window asks for its place again while it is shown, except while the user is in it: a list it has open would close.
+  function keepOnTop() {
+    const w = compact && compact.win;
+    if (w && !w.isDestroyed() && w.isVisible() && !w.isMinimized() && !w.isFocused()) w.setAlwaysOnTop(true, 'floating');
+  }
 
   function enterCompact() {
     if (compact) return;
@@ -176,11 +184,13 @@ function register({ ipcMain, BrowserWindow, screen, createWindow, mainWindow, hu
     win.setMinimumSize(340, 400);
     win.setBounds(compactRect(screen.getDisplayMatching(compact.bounds).workArea));
     win.setAlwaysOnTop(true, 'floating');
+    if (platform === 'win32') { topTimer = setInterval(keepOnTop, 300); if (topTimer.unref) topTimer.unref(); }
     sendMode(win, { compact: true });
   }
 
   async function exitCompact() {
     if (restoreTimer) { clearTimeout(restoreTimer); restoreTimer = null; }
+    if (topTimer) { clearInterval(topTimer); topTimer = null; }
     const c = compact;
     compact = null;
     if (!c || c.win.isDestroyed()) return;

@@ -43,6 +43,14 @@ function meant(task) {
   return null;
 }
 
+/** The programs of a Linux desktop: each .desktop file that a menu would show, with its plain (English) name. The first of two with one file name counts, as in the menus. */
+function desktopFiles({ env = process.env, list = fs.readdirSync, read = (f) => fs.readFileSync(f, 'utf8') } = {}) {
+  const home = env.HOME || os.homedir(); const { join } = path.posix; const own = env.XDG_DATA_HOME || join(home, '.local/share'); const dirs = [own, join(own, 'flatpak/exports/share'), ...String(env.XDG_DATA_DIRS || '/usr/local/share:/usr/share').split(':'), '/var/lib/flatpak/exports/share', '/var/lib/snapd/desktop'].filter(Boolean); const seen = new Map(); const lang = (/^[a-z]{2,3}(?=[_.@]|$)/.exec(env.LC_ALL || env.LC_MESSAGES || env.LANG || '') || [''])[0]; // own: its name in the user's language
+  for (const d of new Set(dirs.map((x) => join(x, 'applications')))) { let l = []; try { l = list(d); } catch (_) { continue; } for (const f of l) { const file = String((f && f.name) || f); if (!file.endsWith('.desktop') || seen.has(file)) continue; let t = ''; try { t = String(read(join(d, file))); } catch (_) { continue; }
+    const main = t.split(/^\[(?!Desktop Entry\])/m)[0]; const of = (k) => { const m = new RegExp(`^${k}=(.*)$`, 'm').exec(main); return m ? m[1].trim() : ''; }; seen.set(file, of('Type') === 'Application' && of('Name') && !/^true$/i.test(of('NoDisplay')) && !/^true$/i.test(of('Hidden')) ? { name: of('Name'), own: lang ? of(`Name\\[${lang}\\]`) : '', id: file.slice(0, -8), types: of('MimeType').split(';').filter(Boolean) } : null); } }
+  return [...seen.values()].filter(Boolean);
+}
+
 let known = null; let knownAt = 0;
 /** The apps of this computer: { "text edit" as said: the name it is opened by }. */
 function installed({ platform = process.platform, env = process.env, list = fs.readdirSync } = {}) {
@@ -51,6 +59,7 @@ function installed({ platform = process.platform, env = process.env, list = fs.r
   const look = (dir, end, deep = 0) => { let l = []; try { l = list(dir, { withFileTypes: true }); } catch (_) { return; } for (const f of l) { if (f.name.toLowerCase().endsWith(end)) add(f.name.slice(0, -end.length)); else if (deep && f.isDirectory()) look(join(dir, f.name), end, deep - 1); } };
   if (platform === 'darwin') { for (const d of ['/Applications', '/System/Applications', join(os.homedir(), 'Applications')]) look(d, '.app', 1); add('Finder'); if (list !== fs.readdirSync || fs.existsSync('/System/Volumes/Preboot/Cryptexes/App/System/Applications/Safari.app')) add('Safari'); }
   else if (platform === 'win32') { for (const d of [env.ProgramData, env.APPDATA]) if (d) look(join(d, 'Microsoft', 'Windows', 'Start Menu', 'Programs'), '.lnk', 2); for (const n of ['Calculator', 'Notepad', 'Paint', 'File Explorer']) add(n); }
+  else desktopFiles({ env, list }).forEach((a) => { add(a.name); if (a.own) add(a.own); });
   if (list === fs.readdirSync) { known = out; knownAt = Date.now(); } return out;
 }
 

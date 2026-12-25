@@ -3,6 +3,7 @@ id: reaper
 name: REAPER
 mac: REAPER
 win: reaper.exe
+linux: REAPER; reaper
 sites:
 about: multitrack recording, editing, mixing and rendering of sound
 checked: 7.86, 2026-12-25

@@ -3,6 +3,7 @@ id: krita
 name: Krita
 mac: Krita
 win: krita.exe
+linux: Krita; krita
 sites:
 about: digital painting
 checked: 5.3, 2026-12-25

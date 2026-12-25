@@ -3,6 +3,7 @@ id: gimp
 name: GIMP
 mac: GIMP
 win: gimp-3.exe; gimp-3.2.exe; gimp-3.0.exe; gimp.exe
+linux: GIMP; GNU Image Manipulation Program; gimp
 sites:
 about: free photo editor
 checked: 3.2, 2026-12-25

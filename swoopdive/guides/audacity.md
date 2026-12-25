@@ -3,6 +3,7 @@ id: audacity
 name: Audacity
 mac: Audacity 4;Audacity
 win: Audacity4.exe;audacity.exe
+linux: Audacity; audacity
 sites:
 about: recording and editing sound, cutting, cleaning, fades, export to MP3 or WAV
 checked: 4.0.2, 2026-12-25

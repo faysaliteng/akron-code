@@ -158,4 +158,4 @@ const tells = (words) => { const t = String(words || ''); return given(t).length
 /** Do these words give a card, its number or the code on it? */
 const paysWith = (words) => cards(words).length > 0 || checks(words).length > 0;
 
-module.exports = { paysWith, speaks, holds, given, hide, veil, tells, covered, cards, rows, answered, DOTS };
+module.exports = { paysWith, speaks, holds, given, hide, veil, tells, covered, cards, rows, answered, luhn, DOTS };

@@ -30,7 +30,7 @@ const settled = (message) => waitsFor({ said: message }) !== 'ask';
 function wayOf(steps, task) {
   const secret = given(task).map(plain).filter((x) => x.length > 2); const said = plain(veil(task)); const out = []; // a password that went into an ordinary field is told apart by the user's own words
   for (const s of steps || []) {
-    if (!s || s.action === 'look' || s.action === 'point') continue; if (s.password || s.given || s.each || ['mail', 'react', 'turn', 'drag'].includes(s.action)) return null;
+    if (!s || s.action === 'look' || s.action === 'point') continue; if (s.password || s.given || s.card != null || s.address != null || s.each || ['mail', 'react', 'turn', 'drag'].includes(s.action)) return null;
     const x = {}; for (const k of KEEP) if (s[k] !== undefined && s[k] !== '') x[k] = s[k];
     if (['click', 'scroll'].includes(s.action) && !x.name) { if (s.action === 'scroll') continue; const name = s.target || s.stood; if (!name) return null; x.name = String(name); }
     if (x.name) x.name = upTo(String(x.name), 80);

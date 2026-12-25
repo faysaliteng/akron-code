@@ -3,6 +3,7 @@ id: obs
 name: OBS Studio
 mac: OBS;OBS Studio
 win: obs64.exe
+linux: OBS Studio; OBS; obs
 sites:
 about: recording and streaming the screen, windows, camera and sound
 checked: 33.0.3, 2026-12-25
@@ -27,6 +28,7 @@ sources: https://obsproject.com/kb/quick-start-guide, https://obsproject.com/kb/
 ## sources
 - [mac] Whole screen, window or program: macOS Screen Capture. Camera: Video Capture Device.
 - [win] Whole screen: Display Capture. One window: Window Capture. Game: Game Capture. Camera: Video Capture Device.
+- [linux] Whole screen: Screen Capture. One window: Window Capture. Camera: Video Capture Device (V4L2).
 - Film or sound file: Media Source, Browse for the file; Loop repeats it. Picture: Image. Words: Text.
 - The list is a stack: the upper source covers the lower. Drag the names to change the order.
 - Move: drag the source in the picture. Size: drag a red corner. Crop: hold option (win: alt) and drag an edge. Shift while dragging a corner stretches.

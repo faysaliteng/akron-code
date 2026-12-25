@@ -3,6 +3,7 @@ id: edge
 name: Microsoft Edge
 mac: Microsoft Edge
 win: msedge.exe
+linux: Microsoft Edge; microsoft-edge
 sites:
 about: web browser
 checked: current desktop version, 2026-12-25

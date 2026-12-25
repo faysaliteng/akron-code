@@ -3,6 +3,7 @@ id: libreoffice-writer
 name: LibreOffice Writer
 mac: LibreOffice
 win: swriter.exe; soffice.bin
+linux: LibreOffice Writer; LibreOffice; soffice.bin
 sites:
 about: letters, reports, documents
 checked: 26.2, 2026-12-25

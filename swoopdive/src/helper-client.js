@@ -71,7 +71,7 @@ function createHelperClient(o = {}) {
   // protocol and pass their own `platforms` plus a `spawnFn` that starts the interpreter.
   const platforms = Array.isArray(o.platforms) && o.platforms.length ? o.platforms : ['darwin'];
   const spawnFn = o.spawnFn || spawn;
-  const isTestDouble = typeof o.spawnFn === 'function';
+  const isTestDouble = typeof o.spawnFn === 'function' && !o.spawnFn.real;
   let binPath = o.binPath !== undefined ? o.binPath : undefined;
   let child = null;
   let buf = '';
@@ -109,7 +109,10 @@ function createHelperClient(o = {}) {
     const c = child;
     child = null;
     buf = '';
-    if (c) { try { c.stdin.end(); } catch (_) {} try { c.kill('SIGKILL'); } catch (_) {} }
+    if (c) {
+      try { c.stdin.end(); } catch (_) {}
+      if (platform !== 'linux') { try { c.kill('SIGKILL'); } catch (_) {} } else { try { c.kill('SIGTERM'); } catch (_) {} const t = setTimeout(() => { try { c.kill('SIGKILL'); } catch (_) {} }, 700); if (t.unref) t.unref(); } // on X11 a key that is down stays down when its program is killed: it has a moment to let go
+    }
     if (inflight) {
       const f = inflight; inflight = null;
       clearTimeout(f.timer);

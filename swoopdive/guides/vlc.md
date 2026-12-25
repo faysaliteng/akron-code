@@ -3,6 +3,7 @@ id: vlc
 name: VLC media player
 mac: VLC
 win: vlc.exe
+linux: VLC media player; VLC; vlc
 sites:
 about: playing nearly any video or sound file, subtitles, simple conversion
 checked: 3.0.24, 2026-12-25

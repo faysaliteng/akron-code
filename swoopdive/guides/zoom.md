@@ -3,6 +3,7 @@ id: zoom
 name: Zoom
 mac: zoom.us; Zoom Workplace
 win: Zoom.exe
+linux: Zoom; Zoom Workplace; zoom
 sites: app.zoom.us
 about: video meetings, team chat
 checked: current desktop version, 2026-12-25

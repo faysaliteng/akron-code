@@ -1,5 +1,5 @@
 'use strict';
-const { siteOf } = require('./vault');
+const { siteOf } = require('./vault'); const { cardFields, SAID } = require('./card-fields');
 /**
  * SwoopDive phase 1: a snapshot of one app's accessibility tree with short element ids.
  *
@@ -50,6 +50,9 @@ function labelOf(n) { return clip(n.title || n.desc || n.placeholder || usefulId
 function isFilled(n) { return isSecureNode(n) && (n.filled === true || String(n.value || '').length > 0); }
 /** How many dots a password field shows, where the system tells: never what it holds. */
 function dotsOf(n) { const v = String(n.value || ''); return /^[•●∙*\u2022\u25cf]+$/.test(v) ? { dots: v.length } : {}; }
+/** Of a card field: whether anything is in it, and how many digits, so that it can be seen that all of them arrived. Never the content. */
+function contentOf(n) { const v = String(n.value || '').trim(); const empty = !v || v === String(n.placeholder || '').trim() || (n.role === 'AXPopUpButton' && !/\d/.test(v)); return { filled: n.filled === true || !empty, digits: empty ? 0 : (v.match(/\p{Nd}/gu) || []).length }; }
+const HOLDS_ALL = /^AX(?:Window|WebArea|Group|ScrollArea|SplitGroup|Toolbar|List|Table|Outline|Row)$/;
 function isSecureNode(n) { return !!n && (SECURE_ROLES.has(n.role) || SECURE_ROLES.has(n.subrole) || /password|secure/i.test(String(n.subrole || ''))); }
 function hasFrame(n) { return Number(n.w) > 0 && Number(n.h) > 0; }
 function isPressable(n) { return Array.isArray(n.actions) && n.actions.some((a) => PRESS_LIKE.has(a)); }
@@ -94,6 +97,10 @@ function buildSnapshot(raw, o = {}) {
   const windowOf = (n) => { let found = null; for (let q = n.p >= 0 ? byIndex.get(n.p) : n, k = 0; q && k < 200; q = q.p >= 0 ? byIndex.get(q.p) : null, k++) if (q.role === 'AXWindow') { found = q; if (apart.has(q)) break; } return found; };
   // An open menu that is a window of its own (Windows); its items can stand in one more window inside it.
   const hangs = (w) => { for (let q = w, k = 0; q && k < 200; q = q.p >= 0 ? byIndex.get(q.p) : null, k++) if (q.popup === true) return true; return false; };
+  // The fields for the data of a card, found among all nodes. Their content is told to nobody, and neither are the words in them (Chrome gives a field's text once more, as a child of it).
+  const pageOf = (n) => { for (let q = n, k = 0; q && k < 200; q = byIndex.get(q.p), k++) if (q.role === 'AXWebArea' || q.url) return q; return null; }; const cardy = cardFields(nodes, { windowOf, frameOf: (n) => { const p = pageOf(n); return p && pageOf(byIndex.get(p.p)) ? p : null; } });
+  if (cardy.size) for (const n of nodes) { if (cardy.has(n.i) || !(n.p >= 0)) continue; for (let q = byIndex.get(n.p), k = 0; q && k < 6; q = byIndex.get(q.p), k++) if (cardy.has(q.i)) { cardy.set(n.i, { inner: true }); break; } }
+  const known = String((o && o.covers) || '').split('\n').filter(Boolean); const tellsCard = known.length ? (n) => { const t = [n.title, n.desc, n.value, n.placeholder].join(' ').replace(/[\s-]+/g, ''); return known.some((k) => t.includes(k)); } : () => false; // the number that was typed, shown once more by the page
   // Reading order inside a window; the focused window's elements come first, then the others in order.
   const focusedWin = windows.find((w) => w.title && w.title === String((raw && raw.focusedWindow) || '')) || windows[0] || null;
   const winRank = (n) => { const w = windowOf(n); if (!w) return windows.length + 1; return w === focusedWin ? 0 : windows.indexOf(w) + 1; };
@@ -101,7 +108,8 @@ function buildSnapshot(raw, o = {}) {
   // A heading or a cell that only holds a link or a button of the same name is not told beside it: its middle can lie in the empty space next to the link, where a click does nothing.
   const said = (n) => clip(n.title || n.desc || n.value || '', 200).toLowerCase(); const doubled = new Set();
   for (const n of nodes) if (n.p >= 0 && CLICKED.test(n.role) && n.enabled !== false && said(n)) for (let q = byIndex.get(n.p), k = 0; q && k < 6 && q.role !== 'AXWindow'; q = byIndex.get(q.p), k++) if (/^AX(?:Heading|Cell)$/.test(q.role) && said(q) === said(n) && q.focused !== true && ((hasFrame(n) && !n.off) || !hasFrame(q) || q.off)) doubled.add(q); // the cell that has the keyboard is told, and what can be seen when its link cannot
-  const picked = nodes.filter((n) => isMarkable(n) && !doubled.has(n)).sort((a, b) => (winRank(a) - winRank(b)) || (a.off ? 1 : 0) - (b.off ? 1 : 0) || readingOrder(a, b));
+  const quiet = (n) => !!(cardy.get(n.i) || {}).inner || (!cardy.has(n.i) && tellsCard(n));
+  const picked = nodes.filter((n) => isMarkable(n) && !doubled.has(n) && !quiet(n)).sort((a, b) => (winRank(a) - winRank(b)) || (a.off ? 1 : 0) - (b.off ? 1 : 0) || readingOrder(a, b));
   const inPage = (n) => { for (let q = n, k = 0; q && k < 200; q = byIndex.get(q.p), k++) if (q.role === 'AXWebArea' || q.url || q.nativeRole === 'Document') return true; return false; }; // of the page, not of the browser around it
   const rowOf = (n) => { for (let q = n, k = 0; q && k < 12; q = byIndex.get(q.p), k++) if (/^AX(Row|OutlineRow)$/.test(q.role)) return q.i; return -1; }; // the cells of one row belong together
   // Controls that are there, but scrolled out of view: nobody can click them now, but their app can bring them into view. Of a password field its name is told, never what is in it. A field is called a field, or nobody could tell it from the caption beside it.
@@ -116,7 +124,7 @@ function buildSnapshot(raw, o = {}) {
   // The middle of a long text or a large picture can lie far below its window: then the middle of what is seen of it is its place.
   const partly = (n) => { const r = seenOf(n); return !r.all && r.x2 - r.x >= 40 && r.y2 - r.y >= 40 ? { x: Math.round((r.x + r.x2) / 2), y: Math.round((r.y + r.y2) / 2) } : null; };
   const outside = (n) => n.off || !hasFrame(n) || (!seenOf(n).all && !partly(n));
-  const away = nodes.filter((n) => n.role !== 'AXWindow' && !doubled.has(n) && (INTERACTIVE_ROLES.has(n.role) || TEXT_ROLES.has(n.role) || isPressable(n)) && (labelOf(n) || (n.value && !isSecureNode(n))) && outside(n)).slice(0, 600).map((n) => { const w = windowOf(n); return { index: n.i, kind: TEXT_ROLES.has(n.role) && !/^AXText(?:Field|Area)$/.test(n.role) ? 'text' : roleWord(n.role, n.subrole), label: labelOf(n) || (isSecureNode(n) ? '' : clip(n.value, 60)), windowIndex: w ? windows.indexOf(w) + 1 : 0, center: hasFrame(n) ? center(n) : null, row: rowOf(n) }; });
+  const away = nodes.filter((n) => n.role !== 'AXWindow' && !doubled.has(n) && !quiet(n) && (INTERACTIVE_ROLES.has(n.role) || TEXT_ROLES.has(n.role) || isPressable(n)) && (labelOf(n) || (n.value && !isSecureNode(n))) && outside(n)).slice(0, 600).map((n) => { const w = windowOf(n); return { index: n.i, kind: TEXT_ROLES.has(n.role) && !/^AXText(?:Field|Area)$/.test(n.role) ? 'text' : roleWord(n.role, n.subrole), label: labelOf(n) || (isSecureNode(n) || cardy.has(n.i) ? '' : clip(n.value, 60)), windowIndex: w ? windows.indexOf(w) + 1 : 0, center: hasFrame(n) ? center(n) : null, row: rowOf(n) }; });
   // What lies on top (a sheet, a dialog of the page, an open list) and what has the keyboard is never what is left out when there is too much.
   const over = new Map(); const onTop = (n) => { if (!n) return false; if (over.has(n.i)) return over.get(n.i); over.set(n.i, false); const is = n.popup === true || (n.role !== 'AXWindow' && OVER.test(`${n.role} ${n.subrole || ''}`)) || (n.p >= 0 && onTop(byIndex.get(n.p))); over.set(n.i, is); return is; };
   let must = picked.length > maxElements ? picked.filter((n) => n.focused === true || onTop(n)).slice(0, maxElements) : []; const keep = new Set(must); must = must.length;
@@ -128,7 +136,7 @@ function buildSnapshot(raw, o = {}) {
     const kept = keep.has(n); if (kept) must--; else if (keep.size && elements.length >= maxElements - must) { more = true; continue; }
     // Two nodes with the same words at the same spot (a row and its own text) show once; the
     // first in reading order (the container) keeps the id. Unlabelled nodes are never merged.
-    const words = clip(n.title || n.desc || n.value || n.placeholder || '', 200).toLowerCase();
+    const card = cardy.get(n.i) || null; const words = clip(n.title || n.desc || (card ? '' : n.value) || n.placeholder || '', 200).toLowerCase();
     const key = words ? `${outside(n) ? 'off ' : ''}${words}@${Math.round(n.x / 4)},${Math.round(n.y / 4)}` : ''; // what is out of view in one window can be seen in the list that hangs over it
     if (key && seen.has(key)) continue;
     if (key) seen.add(key);
@@ -141,10 +149,10 @@ function buildSnapshot(raw, o = {}) {
       role: n.role,
       subrole: n.subrole || '',
       kind: roleWord(n.role, n.subrole),
-      label: labelOf(n), ...wholeOf(n, secure), ...(o.full && !secure && String(n.title || n.desc || '').length > 60 ? { long: clip(n.title || n.desc, 600) } : {}),
+      label: labelOf(n), ...wholeOf(n, secure || !!card), ...(o.full && !secure && String(n.title || n.desc || '').length > 60 ? { long: clip(n.title || n.desc, 600) } : {}),
       // A password field's value never leaves this module: AppKit gives bullets (a length leak), a
       // "show password" toggle or a custom field gives the secret itself.
-      value: secure ? '' : clip(n.value || '', 80), ...(Number.isFinite(n.min) && Number.isFinite(n.max) && n.max > n.min ? { min: n.min, max: n.max } : {}),
+      value: secure || card ? '' : clip(n.value || '', 80), ...(Number.isFinite(n.min) && Number.isFinite(n.max) && n.max > n.min ? { min: n.min, max: n.max } : {}),
       placeholder: n.placeholder || '',
       ident: n.ident || '',
       frame: { x: Number(n.x), y: Number(n.y), w: Number(n.w), h: Number(n.h) },
@@ -152,7 +160,7 @@ function buildSnapshot(raw, o = {}) {
       enabled: n.enabled !== false,
       focused: n.focused === true, ...(onTop(n) ? { over: true } : {}), ...(inPage(n) ? { page: true } : {}),
       secure,
-      ...(secure ? { filled: isFilled(n), ...dotsOf(n) } : {}),
+      ...(secure ? { filled: isFilled(n), ...dotsOf(n) } : {}), ...(card ? { ...card, ...contentOf(n) } : {}),
       actions: Array.isArray(n.actions) ? n.actions.slice() : [],
       pressable: isPressable(n),
       windowIndex: win ? windows.indexOf(win) + 1 : 0,
@@ -162,7 +170,7 @@ function buildSnapshot(raw, o = {}) {
   }
   // Which site a password field belongs to: that of the page (or the frame in it) around the field, as the browser tells it.
   const siteAround = (n) => { for (let q = n, k = 0; q && k < 200; q = byIndex.get(q.p), k++) if (q.role === 'AXWebArea' || q.url) return { page: true, site: siteOf(q.url) }; return { page: false, site: '' }; };
-  for (const e of elements) if (e.secure) Object.assign(e, siteAround(byIndex.get(e.index)));
+  for (const e of elements) if (e.secure || e.card) Object.assign(e, siteAround(byIndex.get(e.index))); else if (e.page && /field|combo|pop[ -]?up|text ?area/i.test(e.kind)) e.site = siteAround(byIndex.get(e.index)).site;
   const byId = new Map(elements.map((e) => [e.id, e]));
   const app = raw && raw.app && typeof raw.app === 'object' ? raw.app : {};
   // Every password field in the walked tree, not only the ones that made the capped element list (the helper
@@ -170,16 +178,17 @@ function buildSnapshot(raw, o = {}) {
   const secureFrames = [];
   const addFrame = (f) => { if (f && Number(f.w) > 0 && Number(f.h) > 0) { const r = { x: Number(f.x), y: Number(f.y), w: Number(f.w), h: Number(f.h) }; if (!secureFrames.some((q) => q.x === r.x && q.y === r.y && q.w === r.w && q.h === r.h)) secureFrames.push(r); } };
   for (const n of nodes) if (isSecureNode(n)) addFrame(n);
+  const cardFrames = []; for (const n of nodes) if (((cardy.get(n.i) || {}).card || (!cardy.has(n.i) && tellsCard(n))) && hasFrame(n) && !HOLDS_ALL.test(n.role)) { addFrame(n); cardFrames.push({ x: Number(n.x), y: Number(n.y), w: Number(n.w), h: Number(n.h) }); }
   if (raw && Array.isArray(raw.secureFrames)) for (const f of raw.secureFrames) addFrame(f);
   // The focused control, even when it is past the element cap or outside the walk (helper `focus`).
   const focusedEl = elements.find((e) => e.focused) || null;
   const focusedNode = nodes.find((n) => n.focused === true) || null;
   const rf = raw && raw.focus && typeof raw.focus === 'object' ? raw.focus : null;
   let focus = null;
-  if (focusedEl) focus = { inView: true, id: focusedEl.id, role: focusedEl.role, subrole: focusedEl.subrole, kind: focusedEl.kind, label: focusedEl.label, placeholder: focusedEl.placeholder, secure: focusedEl.secure, ...(!focusedEl.secure && focusedEl.value.trim() ? { holds: true } : {}), page: siteAround(byIndex.get(focusedEl.index)).page, ...(focusedEl.secure ? { filled: focusedEl.filled, site: focusedEl.site } : {}), frame: focusedEl.frame };
+  if (focusedEl) focus = { inView: true, id: focusedEl.id, role: focusedEl.role, subrole: focusedEl.subrole, kind: focusedEl.kind, label: focusedEl.label, placeholder: focusedEl.placeholder, secure: focusedEl.secure, ...(!focusedEl.secure && (focusedEl.value.trim() || (focusedEl.card && focusedEl.filled)) ? { holds: true } : {}), ...siteAround(byIndex.get(focusedEl.index)), ...(focusedEl.secure || focusedEl.card ? { filled: focusedEl.filled } : {}), ...(focusedEl.card ? { card: focusedEl.card, ...(focusedEl.group ? { group: focusedEl.group, of: focusedEl.of } : {}) } : {}), frame: focusedEl.frame };
   else if (focusedNode || rf) {
     const fn = focusedNode || rf;
-    focus = { inView: false, id: '', role: String(fn.role || ''), subrole: String(fn.subrole || ''), kind: roleWord(fn.role, fn.subrole), label: labelOf(fn), placeholder: String(fn.placeholder || ''), secure: isSecureNode(fn) || !!(rf && rf.secure), ...(!isSecureNode(fn) && !(rf && rf.secure) && String(fn.value || '').trim() ? { holds: true } : {}), ...(focusedNode ? { page: siteAround(focusedNode).page } : {}), ...(isFilled(fn) ? { filled: true } : {}), frame: hasFrame(fn) ? { x: Number(fn.x), y: Number(fn.y), w: Number(fn.w), h: Number(fn.h) } : null };
+    focus = { inView: false, id: '', role: String(fn.role || ''), subrole: String(fn.subrole || ''), kind: roleWord(fn.role, fn.subrole), label: labelOf(fn), placeholder: String(fn.placeholder || ''), secure: isSecureNode(fn) || !!(rf && rf.secure), ...(!isSecureNode(fn) && !(rf && rf.secure) && String(fn.value || '').trim() ? { holds: true } : {}), ...(focusedNode ? siteAround(focusedNode) : {}), ...(focusedNode && (cardy.get(focusedNode.i) || {}).card ? { card: cardy.get(focusedNode.i).card } : {}), ...(isFilled(fn) ? { filled: true } : {}), frame: hasFrame(fn) ? { x: Number(fn.x), y: Number(fn.y), w: Number(fn.w), h: Number(fn.h) } : null };
   }
   if (focus && focus.secure && focus.frame) addFrame(focus.frame);
   // A question of the app itself over its front window, as Safari's "Do you want to save this password?" is.
@@ -189,12 +198,12 @@ function buildSnapshot(raw, o = {}) {
   const small = asking ? null : nodes.find((n) => n.role === 'AXWindow' && n.popup === true && String(n.title || '').trim() && below(n).filter((x) => x.role === 'AXButton' && labelOf(x)).length > 1);
   if (small) {
     const inside = below(small); const names = inside.filter((n) => n.role === 'AXButton' && labelOf(n)).map((n) => ({ index: n.i, name: labelOf(n) }));
-    sheet = { popup: true, words: clip([small.title, ...inside.filter((n) => n.role === 'AXStaticText').map((n) => String(n.value || n.title || n.desc || ''))].join(' ').trim(), 300), buttons: names.map((x) => x.name), names,
+    sheet = { popup: true, words: clip([small.title, ...inside.filter((n) => n.role === 'AXStaticText' && !quiet(n)).map((n) => String(n.value || n.title || n.desc || ''))].join(' ').trim(), 300), buttons: names.map((x) => x.name), names,
       secure: inside.some((n) => isSecureNode(n) && !isFilled(n)), filled: inside.some(isFilled), frame: hasFrame(small) ? { x: Number(small.x), y: Number(small.y), w: Number(small.w), h: Number(small.h) } : null };
   }
   if (asking) {
     const inside = below(asking);
-    sheet = { words: clip(inside.filter((n) => n.role === 'AXStaticText').map((n) => String(n.value || n.title || n.desc || '')).join(' ').trim(), 300), buttons: inside.filter((n) => n.role === 'AXButton').map((n) => labelOf(n)).filter(Boolean),
+    sheet = { words: clip(inside.filter((n) => n.role === 'AXStaticText' && !quiet(n)).map((n) => String(n.value || n.title || n.desc || '')).join(' ').trim(), 300), buttons: inside.filter((n) => n.role === 'AXButton').map((n) => labelOf(n)).filter(Boolean),
       secure: inside.some(isSecureNode), frame: hasFrame(asking) ? { x: Number(asking.x), y: Number(asking.y), w: Number(asking.w), h: Number(asking.h) } : null };
   }
   // The site of the page that is open in this window: the largest page that lies in no other.
@@ -216,7 +225,7 @@ function buildSnapshot(raw, o = {}) {
     elements, page: outer ? String(outer.url) : '',
     ...(pictures.length ? { pictures } : {}),
     away,
-    secureFrames,
+    secureFrames, ...(cardFrames.length ? { cardFrames } : {}),
     webSoon: Number(raw && raw.webSoon) || 0, // ms until this browser shows what is on its pages
     focus,
     sheet,
@@ -264,7 +273,7 @@ function renderSnapshot(snapshot, { maxLines = 150, coordinates = true } = {}) {
     if (snapshot.windows.length > 1 && e.windowIndex) bits.push(`w${e.windowIndex}`);
     if (e.focused) bits.push('focused');
     if (!e.enabled) bits.push('disabled');
-    if (e.secure) bits.push(e.filled ? 'secure, filled in' : 'secure');
+    if (e.secure) bits.push(e.filled ? 'secure, filled in' : 'secure'); else if (e.card) bits.push(`${SAID[e.card]}${e.filled ? ', filled in' : ''}`);
     out.push(bits.join(' '));
     lines++;
   }

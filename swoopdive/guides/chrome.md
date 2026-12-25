@@ -3,6 +3,7 @@ id: chrome
 name: Google Chrome
 mac: Google Chrome
 win: chrome.exe
+linux: Google Chrome; Chromium; Chromium Web Browser; google-chrome; chromium
 sites:
 about: web browser
 checked: current desktop version, 2026-12-25

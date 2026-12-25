@@ -181,3 +181,17 @@ test('a search is not kept as a way, with all its detours; doing the same thing 
   const search = c('Partners Overview Back Upper Lower Partners Hall Back Upper Lower Partners Scales Back Upper'); assert.ok(returns(search) > 1); assert.strictEqual(wayOf(search, 'how many tiles'), null);
   assert.ok(wayOf(c('Partners Scales Upper'), 'how many tiles')); assert.strictEqual(returns(c('Next Next Next Next Next')), 0); assert.ok(wayOf(c('File Next Next Next Next Next Next Next Next Next Next Next Save'), 'go on to the end'));
 });
+
+test('a pull may say how long it takes, and a name that ends like a time stays a name', () => {
+  const one = (l) => readLine(l).steps[0];
+  assert.deepEqual(one('drag 400 545 > 562 545 in 1 s'), { action: 'drag', x: 400, y: 545, x2: 562, y2: 545, ms: 1000 });
+  assert.deepEqual(one('drag 400 545 > 500 500 > 562 545 over 2 seconds'), { action: 'drag', x: 400, y: 545, path: [[500, 500], [562, 545]], ms: 2000 });
+  assert.equal(one('drag "Clip" > "Cut in 2 s"').onto, 'Cut in 2 s'); assert.equal(one('drag 400 545 > 562 545').ms, undefined);
+});
+
+test('an answer that goes on with nothing but blank space is broken off, and its lines count', () => {
+  const lines = 'drag 1000 496 > 1135 496\ntype sz1.45\\n\nlook\n'; const r = createLineReader(); r.feed(lines); assert.equal(r.wild, false);
+  const all = `${lines}${'      \n        \n       \n'.repeat(30)}`; r.feed(all); assert.deepEqual([r.wild, r.steps.length, all.slice(0, r.upTo).trim()], [true, 3, lines.trim()]);
+  const one = createLineReader().feed(`${lines}${' '.repeat(9000)}`); assert.deepEqual([one.wild, one.steps.length], [true, 3]);
+  const airy = createLineReader().feed(`click "A"\n\n\n\nclick "B"\n\ndone | One\n\n\nTwo`, true); assert.deepEqual([airy.wild, airy.steps.length, airy.end.say], [false, 2, 'One\nTwo'], 'a few empty lines are none');
+});

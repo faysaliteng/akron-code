@@ -3,6 +3,7 @@ id: godot
 name: Godot
 mac: Godot
 win: Godot_v4.8-stable_win64.exe; Godot_v4.8-stable_mono_win64.exe; godot.exe
+linux: Godot; Godot Engine; godot
 sites:
 about: game engine and editor for 2D and 3D
 checked: 4.8, 2026-12-25

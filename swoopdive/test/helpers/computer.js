@@ -21,7 +21,7 @@ function computer({ controls = [], front = APP, focus = null, deps = {}, native:
     clickAt: act('click'), type: act('type'), key: act('key'), scroll: act('scroll'), drag: act('drag'), move: async () => ({ ok: true }), ...more,
   };
   const watcher = { start: async () => ({ ok: true, pointsWidth: 800, pointsHeight: 500 }), stop: async () => ({}), lastError: () => '', words,
-    status: async () => ({ frameId: pc.frame, stillMs: pc.still }), frame: async () => ({ jpeg: 'QUJD', width: 800, height: 500, scale: 1, pointsWidth: 800, pointsHeight: 500, frameId: pc.frame }),
+    status: async () => ({ frameId: pc.frame, stillMs: pc.still }), frame: async (o) => (pc.shot = o, pc.onShot && pc.onShot(o), { jpeg: 'QUJD', width: 800, height: 500, scale: 1, pointsWidth: 800, pointsHeight: 500, frameId: pc.frame }),
     settle: async (o) => { pc.settled = o; pc.still = 500; return o.since ? { settled: true, changed: pc.frame !== o.since.frameId } : { settled: true }; } };
   let onEvent = null;
   const s = { backend: 'fake', closer: false, looked: true, patient: true, pictureFirst: true, sendFrame: (j, m) => pc.frames.push(m), sendText: (x) => pc.texts.push(x), sendToolResults: (l) => pc.results.push(...l.map((x) => x.result)), sendToolResult: (x) => pc.results.push(x.result), close() {}, ...session };

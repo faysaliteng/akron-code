@@ -3,6 +3,7 @@ id: telegram
 name: Telegram Desktop
 mac: Telegram; Telegram Lite
 win: Telegram.exe
+linux: Telegram; Telegram Desktop; telegram-desktop
 sites:
 about: chat and calls
 checked: current source, 2026-12-25

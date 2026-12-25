@@ -3,6 +3,7 @@ id: libreoffice-calc
 name: LibreOffice Calc
 mac: LibreOffice
 win: scalc.exe; soffice.bin
+linux: LibreOffice Calc; LibreOffice; soffice.bin
 sites:
 about: spreadsheets, tables, formulas, charts
 checked: 26.2, 2026-12-25

@@ -33,7 +33,7 @@ function fail(code, message) { const e = new Error(message); e.code = code; retu
  */
 function createSwoopDive({ native, now = Date.now, staleMs = 1500, journal = null, maxElements = 150 } = {}) {
   if (!native || typeof native.tree !== 'function') throw new Error('createSwoopDive needs a native adapter with tree(), node() and clickAt()');
-  let current = null;
+  let current = null; let covers = ''; let cards = []; let cardsAt = 0;
 
   function record(entry) { if (journal && typeof journal.append === 'function') { try { journal.append({ t: now(), ...entry }); } catch (_) {} } }
 
@@ -46,7 +46,9 @@ function createSwoopDive({ native, now = Date.now, staleMs = 1500, journal = nul
       includeMenus: Boolean(opts.includeMenus),
       focusedWindowOnly: Boolean(opts.focusedWindowOnly),
     });
-    const s = snap.buildSnapshot(raw, { maxElements: opts.maxElements || maxElements, now: now(), full: !!opts.full });
+    const s = snap.buildSnapshot(raw, { maxElements: opts.maxElements || maxElements, now: now(), full: !!opts.full, covers });
+    // Where fields for a card stood a moment ago, and how long ago there were any: words read from the picture can be older than this look (screen-words.js).
+    const t = now(); if (s.cardFrames) { cardsAt = t; cards.push(...s.cardFrames.map((f) => ({ f, t }))); } cards = cards.filter((c) => t - c.t < 3000); if (cardsAt) { s.cardsAgo = t - cardsAt; if (cards.length) s.cardsLately = cards.map((c) => c.f); }
     const prev = current;
     current = s;
     const diff = prev && prev.app.name === s.app.name ? snap.diffSnapshots(prev, s) : null;
@@ -61,7 +63,7 @@ function createSwoopDive({ native, now = Date.now, staleMs = 1500, journal = nul
       center: { x: Math.round(Number(n.x) + Number(n.w) / 2), y: Math.round(Number(n.y) + Number(n.h) / 2) },
       enabled: n.enabled !== false,
       focused: n.focused === true,
-      value: String(n.value || ''),
+      value: el.card || el.secure ? '' : String(n.value || ''),
       actions: Array.isArray(n.actions) ? n.actions.slice() : el.actions,
     };
   }
@@ -133,7 +135,9 @@ function createSwoopDive({ native, now = Date.now, staleMs = 1500, journal = nul
     return { hasSnapshot: Boolean(current), snap: current ? current.snap : '', app: current ? current.app.name : '', elements: current ? current.elements.length : 0, ageMs: current ? now() - current.at : null, staleMs };
   }
 
-  return { see, act, status, last: () => current, _reset: () => { current = null; } };
+  /** Digits that were typed out of the wallet: whatever a page shows of them once more is told to nobody. '' when the job is over. */
+  const cover = (digits) => { covers = String(digits || ''); };
+  return { see, act, status, cover, last: () => current, _reset: () => { current = null; } };
 }
 
 module.exports = { createSwoopDive, AX_ACTIONS };

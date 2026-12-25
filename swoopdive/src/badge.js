@@ -1,19 +1,19 @@
 'use strict';
 /**
  * What the user sees while Claude works through SwoopDive: a small sign at the top of the screen and a pointer that makes
- * waves where SwoopDive clicks (the helper's `--badge` process, on macOS and Windows). Clicks go through both, and they are left out of the pictures. Without a helper there is no sign, and the job goes on.
+ * waves where SwoopDive clicks (the helper's `--badge` process). Clicks go through both, and they are left out of the pictures. Without a helper there is no sign, and the job goes on.
  */
 const { spawn } = require('child_process');
 
 function createBadge({ binPath = null, spawnFn = spawn, readyMs = 1500, platform = process.platform } = {}) {
-  const win = platform === 'win32';
+  const win = platform === 'win32'; const lin = platform === 'linux';
   let child = null; let ready = null; let up = null; let text = ''; let last = null; let ending = null; let idle = null; let side = false; const seen = [];
   function start() {
     // Unit tests never put anything on the real screen.
     if (spawnFn === spawn && process.env.NODE_TEST_CONTEXT) return false;
-    if (!win && platform !== 'darwin' && spawnFn === spawn) return false;
+    if (!win && !lin && platform !== 'darwin' && spawnFn === spawn) return false;
     const w = win ? require('./win-helper') : null;
-    const bin = binPath || (win ? w.scriptPath() : require('./helper-client').locateHelper());
+    const bin = binPath || (win ? w.scriptPath() : lin ? require('./linux-helper').locate() : require('./helper-client').locateHelper());
     if (!bin) return false;
     const io = { stdio: ['pipe', 'pipe', 'ignore'] };
     let c; try { c = win && spawnFn === spawn ? w.spawnWin(bin, ['--badge'], io) : spawnFn(bin, ['--badge'], io); } catch (_) { return null; }
@@ -69,7 +69,7 @@ function createBadge({ binPath = null, spawnFn = spawn, readyMs = 1500, platform
     rest() { clearTimeout(ending); ending = null; text = null; if (!child) return; tell({ hide: true }); clearTimeout(idle); idle = setTimeout(() => this.hide(), 600000); if (idle.unref) idle.unref(); },
     hide() { clearTimeout(ending); clearTimeout(idle); ending = null; const c = child; child = null; ready = null; if (c) { try { c.stdin.end(); } catch (_) {} const kill = () => { try { c.kill('SIGTERM'); } catch (_) {} }; if (win) { const t = setTimeout(kill, 3000); if (t.unref) t.unref(); } else kill(); } }, // on Windows it first gives the user their own pointer back
     /** Its process id once it is on the screen; 0 when there is none. */
-    pid: async () => (ready && !win ? ready : 0), // on Windows the sign keeps itself out of every picture
+    pid: async () => (ready && !win && !lin ? ready : 0), // on Windows and Linux the sign keeps itself out of every picture
   };
 }
 

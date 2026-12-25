@@ -3,6 +3,7 @@ id: obsidian
 name: Obsidian
 mac: Obsidian
 win: Obsidian.exe
+linux: Obsidian; obsidian
 sites:
 about: notes as Markdown files in a folder
 checked: 2026-12-25

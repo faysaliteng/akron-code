@@ -7,8 +7,8 @@ const { execFile } = require('node:child_process');
 const run = (cmd, args, o = {}) => new Promise((yes, no) => execFile(cmd, args, { timeout: 15000, windowsHide: true, ...o }, (e, out) => (e ? no(e) : yes(String(out || '')))));
 const USUAL = 'ObjC.import("AppKit"); function run(a) { const u = $.NSWorkspace.sharedWorkspace.URLForApplicationToOpenURL($.NSURL.fileURLWithPath(a[0])); return u.isNil() ? "" : ObjC.unwrap($.NSFileManager.defaultManager.displayNameAtPath(u.path)).replace(/\\.app$/, ""); }';
 
-/** The program a file opens in by itself, by the name it has on the screen; '' when there is none, null when this system does not say. */
-async function usualApp(file, platform = process.platform) { if (platform !== 'darwin') return null; try { return (await run('/usr/bin/osascript', ['-l', 'JavaScript', '-e', USUAL, file])).trim(); } catch (_) { return null; } }
+/** The program a file opens in by itself, by the name it has on the screen; '' when there is none, null when this system does not say. Linux: its helper knows. */
+async function usualApp(file, platform = process.platform, native = null) { if (platform === 'linux' && native && native.usualApp) return native.usualApp(file).catch(() => null); if (platform !== 'darwin') return null; try { return (await run('/usr/bin/osascript', ['-l', 'JavaScript', '-e', USUAL, file])).trim(); } catch (_) { return null; } }
 
 function createOpenFile(platform = process.platform, native = null) {
   return async (file, app = '') => {
@@ -17,6 +17,7 @@ function createOpenFile(platform = process.platform, native = null) {
       if (beside && app) { try { await native.activate(app, { waitMs: 5000 }); } catch (_) { /* it is told below when it did not come */ } } return null;
     }
     if (platform === 'win32') { await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', app ? 'Start-Process -FilePath $env:SWOOPDIVE_APP -ArgumentList (\'"\' + $env:SWOOPDIVE_FILE + \'"\')' : 'Invoke-Item -LiteralPath $env:SWOOPDIVE_FILE'], { env: { ...process.env, SWOOPDIVE_FILE: file, SWOOPDIVE_APP: app } }); return null; }
+    if (native && native.openFile) return native.openFile({ file, app }); // { front, app }
     await run('xdg-open', [file]); return null;
   };
 }

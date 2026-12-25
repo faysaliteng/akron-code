@@ -3,6 +3,7 @@ id: signal
 name: Signal
 mac: Signal
 win: Signal.exe
+linux: Signal; signal-desktop
 sites:
 about: private chat and calls
 checked: current source, 2026-12-25

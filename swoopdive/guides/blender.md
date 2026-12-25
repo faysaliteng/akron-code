@@ -3,6 +3,7 @@ id: blender
 name: Blender
 mac: Blender
 win: blender.exe
+linux: Blender; blender
 sites:
 about: 3D modelling, sculpting, animation, rendering
 checked: 5.3.1, 2026-12-25

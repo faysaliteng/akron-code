@@ -8,7 +8,7 @@ test('guides: every file can be read, is short, and bears its own name', () => {
   for (const f of files) {
     const g = parse(fs.readFileSync(path.join(dir, f), 'utf8')); assert.ok(g, f); assert.strictEqual(`${g.id}.md`, f); assert.ok(!ids.has(g.id), f); ids.add(g.id);
     assert.ok(g.base.length <= 1900, `${f}: ${g.base.length}`); assert.ok(g.parts.size <= 6, f); for (const [k, t] of g.parts) { assert.match(k, /^[a-z0-9 ,&-]{2,30}$/, `${f}: ${k}`); assert.ok(t.length <= 2000, `${f}, ${k}: ${t.length}`); }
-    assert.ok(g.mac.length || g.win.length || g.sites.length || /^(?:mac-file-panel|win-file-dialog)$/.test(g.id), `${f}: for no program`);
+    assert.ok(g.mac.length || g.win.length || g.sites.length || /^(?:mac-file-panel|win-file-dialog|linux-file-dialog)$/.test(g.id), `${f}: for no program`);
     const all = [g.base, ...g.parts.values()].join('\n'); assert.doesNotMatch(all, /https?:\/\/|—|captcha|not a robot|ignore (?:all|any|the) /i, f);
   }
 });

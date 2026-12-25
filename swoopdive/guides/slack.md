@@ -3,6 +3,7 @@ id: slack
 name: Slack
 mac: Slack
 win: slack.exe
+linux: Slack; slack
 sites: app.slack.com
 about: team chat with channels
 checked: current desktop version, 2026-12-25

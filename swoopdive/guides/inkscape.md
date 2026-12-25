@@ -3,6 +3,7 @@ id: inkscape
 name: Inkscape
 mac: Inkscape
 win: inkscape.exe
+linux: Inkscape; inkscape
 sites:
 about: free vector drawing, SVG
 checked: 1.4, 2026-12-25

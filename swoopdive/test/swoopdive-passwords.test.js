@@ -204,7 +204,7 @@ test('a password is covered also when its thing stands between: "the password of
   const s = require('../src/secrets');
   for (const [x, v] of [['The PIN of my phone is 482113', '482113'], ['The password of the router is blue77sky', 'blue77sky'], ['password for wifi: blue77sky', 'blue77sky'], ['Das Passwort für den Router ist Blau77', 'Blau77'], ['le mot de passe de la box est bleu77', 'bleu77'], ['The password for the shop is mango-tree-7, sign in there', 'mango-tree-7']]) { assert.ok(!s.hide(x).includes(v), x); assert.deepStrictEqual(s.given(x), [v], x); }
   for (const x of ['The password for the site is on the yellow note', 'Write the password of the router into the form', 'I changed the password for my mail in 2024', 'The password for room 12 is new', 'Reset the password for sam@example.org: click the link']) { assert.strictEqual(s.hide(x), x); assert.deepStrictEqual(s.given(x), []); }
-  const long = `${'the password of the thing for the other thing of a house and '.repeat(3000)}.`; const t0 = Date.now(); s.hide(long); assert.ok(Date.now() - t0 < 1500, `${Date.now() - t0} ms`);
+  const long = `${'the password of the thing for the other thing of a house and '.repeat(3000)}.`; const c0 = process.cpuUsage(); s.hide(long); const c = process.cpuUsage(c0); const ms = Math.round((c.user + c.system) / 1000); assert.ok(ms < 1500, `${ms} ms of computing`);
 });
 
 test('Windows: Edge\'s "Save your password?" is a small window of its own: told with its buttons, and put away with "Not now", never with a key that the page would get', async () => {

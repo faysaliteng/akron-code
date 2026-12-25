@@ -63,3 +63,8 @@ test('hands: on Windows a shortcut with a digit is that shortcut on a keyboard t
 test('hands: on the Mac a Windows line end in a short text is the Return key, as in a long one', () => {
   const type = part(mac, 'func typeText', '\n}'); assert.match(type, /let str = stroke == "\\r\\n" \? "\\n" : stroke/); assert.match(part(mac, 'func typeChunks', '\n}'), /ch == "\\r\\n"/);
 });
+
+test('a notice in the corner takes only the clicks that are on it: its clear window lies over the whole screen', () => {
+  const at = part(mac, 'func windowAt(', '\n}'); assert.match(at, /pid != notices \|\| \$0\.layer < 1 \|\| noticeAt\(p, notices\)/);
+  const notice = part(mac, 'func noticeAt(', '\n}'); assert.match(notice, /contains\(p\) && s\.width < 700/); assert.match(mac, /com\.apple\.notificationcenterui/);
+});

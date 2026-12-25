@@ -23,7 +23,7 @@
 
 // A checkout, payment or billing page (URL or title): the lexical floor asks before anything is pressed there.
 const CHECKOUT_RE = /checkout|payment|billing|\/pay\b|\bpay\b|purchase|order\/confirm|cart\/review|subscribe|wallet|invoice/i;
-const TERMINAL_APPS = /\b(terminal|iterm|iterm2|warp|ghostty|kitty|alacritty|hyper|wezterm|tabby|rio|powershell|pwsh|command prompt|windows command processor|cmd|conhost|console window host|git bash|mintty|putty|mobaxterm)\b/i;
+const TERMINAL_APPS = /\b(terminal|iterm|iterm2|warp|ghostty|kitty|alacritty|hyper|wezterm|tabby|rio|powershell|pwsh|command prompt|windows command processor|cmd|conhost|console window host|git bash|mintty|putty|mobaxterm|konsole|ptyxis|tilix|terminator|guake|yakuake|[a-z]*term|foot|kgx|gnome[- ]console)\b|^console$/i;
 const CHAT_APPS = /\b(mail|messages|slack|discord|telegram|whatsapp|signal|teams|zoom|outlook|spark|airmail|mimestream|skype|wechat|line|messenger|x|twitter|mastodon|bluesky|linkedin)\b/i;
 
 // The lexical floor: a control whose own label says one of these always asks.
@@ -77,7 +77,22 @@ function localRe(words) {
   return new RegExp(parts.join('|'), 'iu');
 }
 const LOCAL_FLOOR_RE = Object.fromEntries(Object.entries(LOCAL_FLOOR).map(([k, v]) => [k, localRe(v)]));
-const BROWSER_APPS = /\b(safari|chrome|chromium|firefox|edge|brave|arc|opera|vivaldi|orion|zen|webkit|akron browser)\b/i;
+/**
+ * A browser's tools for programmers. What is typed there runs as a program inside the page, with everything the user is signed in to; and a page that does not do
+ * what it should is not changed until it says so, it is worked with as it is. So they stay closed unless the user's own words are about them.
+ */
+const CODE_TOOLS = /^\W*(?:(?:open|show|view|toggle) )?(?:(?:the )?(?:web |browser |edge |chrome )?dev(?:eloper)? ?tools|(?:web |page )?inspector|(?:error|javascript|browser|web|developer) console|entwickler(?:tools|werkzeuge)(?: .*)?|webinformationen(?: .*)?|outils de d[ée]veloppement(?: .*)?|herramientas (?:de|para) (?:el )?desarrollador(?:es)?|strumenti (?:di|per) (?:lo )?svilupp\w*|ferramentas (?:de|do) (?:programador|desenvolvedor)|narz[ęe]dzia (?:dla )?(?:deweloper|programist)\S*|инструменты разработчика|開発者ツール|デベロッパー ?ツール|开发者工具|開發人員工具|개발자 도구|أدوات المطو\S*|डेवलपर टूल\S*|ডেভেলপার টুল\S*)\W*$/iu;
+const INSPECTS = /^\W*(?:inspect(?: element)?|untersuchen|element untersuchen|element-?informationen (?:an)?zeigen|inspecter(?: l.[ée]l[ée]ment)?|inspeccionar(?: elemento)?|ispeziona(?: elemento)?|inspecionar(?: elemento)?|zbadaj(?: element)?|исследовать(?: элемент)?|検証|检查|檢查|검사)\W*$/iu;
+const ABOUT_CODE = /\bdev(?:eloper)?[ -]?tools?\b|\b(?:developer|browser|javascript|js|web|error) console\b|\bconsole (?:tab|log|error|output)|\binspect(?:or| (?:the )?(?:element|page|html|code))|\bf12\b|\bjavascript\b|\b(?:source|page|html|css|front-?end) code\b|\bhtml\b|\bcss\b|\bdebug|\bbookmarklet|\bnetwork tab\b|entwickler(?:tools|werkzeug|konsole)|quelltext|outils de d[ée]veloppement|herramientas (?:de|para) (?:el )?desarrollador|strumenti (?:di|per) (?:lo )?svilupp|ferramentas (?:de|do) desenvolvedor|narz[ęe]dzia (?:deweloper|programist)|инструменты разработчика|開発者ツール|デベロッパー ?ツール|开发者工具|開發人員工具|개발자 도구|أدوات المطو|डेवलपर|ডেভেলপার/iu;
+/** Opens such a tool, or types into it. */
+function runsCode({ cmd, c, target, app, combo }) {
+  if (!isBrowser(app)) return false;
+  if (cmd === 'key') { const p = combo.split('+').filter(Boolean); const k = p[p.length - 1] || ''; const has = (re) => p.slice(0, -1).some((m) => re.test(m)); return (k === 'f12' && p.length === 1) || (k === 'i' && has(/^(ctrl|control)$/) && has(/^shift$/)) || (/^[ij]$/.test(k) && has(/^(cmd|command|meta)$/) && has(/^(alt|option|opt)$/)); } // the others are also used by pages: Ctrl+Shift+J justifies a text
+  const label = String((target && target.label) || ''); const kind = `${(target && target.kind) || ''} ${(target && target.role) || ''}`;
+  if (cmd === 'type') return /^\s*javascript:/i.test(String(c.text || '')) || /^\W*console prompt\W*$/i.test(label);
+  return ['press', 'click', 'double', 'right'].includes(cmd) && !/link|heading|static ?text/i.test(kind) && (CODE_TOOLS.test(label) || (INSPECTS.test(label) && /menu/i.test(kind)));
+}
+const BROWSER_APPS = /\b(safari|chrome|chromium|firefox|edge|brave|arc|opera|vivaldi|orion|zen|webkit|librewolf|waterfox|epiphany|gnome web|falkon|konqueror|akron browser)\b|^web$/i;
 
 // Phrases with a risky word in them that change nothing for good.
 const HARMLESS = /\b(?:reset|clear|remove|discard)\s+(?:the\s+)?(?:zoom|view|filters?|formatting|format|search|selection|highlights?|sort(?:ing)?|styles?)\b|\b(?:text|number|date|file|paper|cell|paragraph)\s+format\b|\bformat\s+(?:text|cells?|painter|selection|paragraph|as)\b|\bshare\s+price\b|\bpost\s+date\b|\b(?:sort|order|filter|group)\s+by\b[^\n]*|\breply\s+count\b|\bsleep\s+(?:mode|timer)\b|\bpassword\s+(?:manager|settings)\b/gi;
@@ -234,6 +249,8 @@ function decide({ command, element = null, app = null, focused = null, request =
   if (cmd === 'type' && c.text) {
     for (const re of DANGEROUS_SHELL) if (re.test(c.text)) return out('deny', 'dangerous-shell', 'That command could damage this computer or run remote code. SwoopDive never types it.', 'shell');
   }
+
+  if (runsCode({ cmd, c, target, app, combo: keyCombo }) && !ABOUT_CODE.test(String(request || ''))) return out('deny', 'browser-code', "The browser's tools for programmers stay closed: the task does not speak of them, and what runs there can do anything in the user's accounts. Work with the page itself, by mouse and keyboard; when it cannot be done that way, say so.", 'shell');
 
   // 3. Always-confirm combos.
   if (cmd === 'key' && c.combo) {
