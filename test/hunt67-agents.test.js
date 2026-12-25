@@ -1,0 +1,254 @@
+'use strict';
+require('./helpers/seal-home'); // sealed temp home (never the owner's real files)
+// 25 Dec 2026: the programs that run a chat (Codex, Claude Code, Kimi Code, Gemini CLI) replaced by made-up ones that
+// answer badly. Each test fails without its repair.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawn } = require('node:child_process');
+const { EventEmitter } = require('node:events');
+
+const home = fs.mkdtempSync(path.join(os.tmpdir(), 'hunt67-'));
+process.env.AUTOBOT_HOME = home;
+process.env.AKRON_ISOLATE_RUNTIMES = '1';
+const LOG = path.join(home, 'calls.jsonl');
+const cli = require('../electron/cli-runner');
+const cas = require('../electron/codex-app-server');
+const notices = require('../electron/cli-notices');
+const errors = require('../electron/cli-errors');
+const newest = require('../electron/codex-newest');
+const FAKE = path.join(__dirname, 'fixtures', 'fake-codex-moods.js');
+test.after(() => { cli.disposeAllCliSessions(); fs.rmSync(home, { recursive: true, force: true }); });
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const calls = () => { try { return fs.readFileSync(LOG, 'utf8').trim().split('\n').map((l) => JSON.parse(l)); } catch (_) { return []; } };
+const spawnMood = (mood) => (bin, args, opts) => spawn(process.execPath, [FAKE, ...args], { ...opts, env: { ...process.env, FAKE_CODEX_LOG: LOG, FAKE_CODEX_MOOD: mood } });
+let chats = 0;
+/** One Codex turn through runCliTurn; with `chat` on the app-server, without it on `codex exec`. */
+async function codexTurn(mood, { chat = `h67-${++chats}`, model = 'gpt-old', text = 'hello', messages, signal, more = {} } = {}) {
+  const events = [];
+  let shown = '';
+  try { fs.unlinkSync(LOG); } catch (_) {}
+  const out = { events };
+  try {
+    out.res = await cli.runCliTurn({
+      provider: { cliMode: true, cliKind: 'chatgpt', model }, messages: messages || [{ role: 'user', content: text }], cwd: home,
+      resolveBin: () => FAKE, spawnImpl: spawnMood(mood), forceWarmPool: Boolean(chat), conversationId: chat, signal,
+      emit: (e) => events.push(e), onDelta: (t, thinking) => { if (!thinking) shown += t; }, ...more,
+    });
+  } catch (e) { out.err = e; }
+  out.shown = shown;
+  out.notices = events.filter((e) => e.type === 'notice').map((e) => e.text);
+  out.steps = events.filter((e) => e.type === 'tool');
+  return out;
+}
+/** One turn of a program that only prints: `lines` (objects or raw text) on its stdout. */
+async function printed(kind, lines, { code = 0, stderr = '' } = {}) {
+  const events = [];
+  let shown = '';
+  const child = Object.assign(new EventEmitter(), { stdout: new EventEmitter(), stderr: new EventEmitter(), stdin: { write() {}, end() {}, on() {} }, kill() {}, pid: 0 });
+  setImmediate(() => {
+    for (const l of lines) child.stdout.emit('data', Buffer.from((typeof l === 'string' ? l : JSON.stringify(l)) + '\n'));
+    if (stderr) child.stderr.emit('data', Buffer.from(stderr));
+    setImmediate(() => child.emit('close', code));
+  });
+  const out = { events };
+  try {
+    out.res = await cli.runCliTurn({ provider: { cliMode: true, cliKind: kind, model: 'm' }, messages: [{ role: 'user', content: 'hello' }], cwd: home, resolveBin: () => '/opt/fake/program', spawnImpl: () => child, emit: (e) => events.push(e), onDelta: (t, th) => { if (!th) shown += t; } });
+  } catch (e) { out.err = e; }
+  out.shown = shown;
+  return out;
+}
+
+// ---- which Codex runs --------------------------------------------------------------------------------------
+test('Codex: the newer program inside OpenAI\'s VS Code extension runs instead of an old one', async () => {
+  const h = path.join(home, 'editor-home');
+  const put = (...p) => { const f = path.join(h, ...p); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, ''); return f; };
+  const exe = process.platform === 'win32' ? 'codex.exe' : 'codex';
+  const old = put('bin', exe);
+  const ext1 = put('.vscode', 'extensions', 'openai.chatgpt-26.1-x64', 'bin', 'any', exe);
+  const ext2 = put('.cursor', 'extensions', 'openai.chatgpt-26.9-x64', 'bin', 'any', exe);
+  const broken = put('.vscode', 'extensions', 'openai.chatgpt-27.0-x64', 'bin', 'other-machine', exe);
+  put('.vscode', 'extensions', 'someone.else-1', 'bin', 'any', exe);
+  const V = { [old]: '0.135.0', [ext1]: '0.170.0', [ext2]: '0.180.0-alpha.5.1', [broken]: '' };
+  const pick = (found, v = V) => newest.newestCodex(found, { home: h, version: async (f) => v[f] });
+  const found = { kind: 'chatgpt', bin: old, cliId: 'codex', source: 'system' };
+  assert.deepEqual(await pick(found), { ...found, bin: ext2, source: 'editor', version: '0.180.0-alpha.5.1' });
+  assert.equal((await pick(found, { ...V, [old]: '0.180.0' })).bin, old, 'the finished version is newer than its trial version');
+  assert.equal((await pick({ ...found, bin: 'codex', source: 'missing' })).bin, ext2, 'no other Codex on the computer');
+  assert.equal((await newest.newestCodex(found, { home: path.join(home, 'none') })).bin, old);
+});
+
+test('Codex: every part of Akron that looks for it gets the newest one, other programs are left alone', { skip: process.platform === 'win32' }, async () => {
+  const h = path.join(home, 'editor-home-2');
+  const put = (v, ...p) => { const f = path.join(h, ...p); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, `#!/bin/sh\necho "codex-cli ${v}"\n`, { mode: 0o755 }); return f; };
+  const old = put('0.135.0', 'bin', 'codex');
+  const ext = put('0.180.0', '.vscode', 'extensions', 'openai.chatgpt-26.1-x64', 'bin', 'any', 'codex');
+  const r = await cli.resolveCliBinary({ cliKind: 'chatgpt', cliBin: old }, { editorHome: h });
+  assert.equal(r.bin, ext);
+  assert.equal((await cli.resolveCliBinary({ cliKind: 'grok', cliBin: old }, { editorHome: h })).bin, old);
+});
+
+// ---- a model that the plan does not have ------------------------------------------------------------------------
+for (const chat of ['h67-refused', '']) {
+  test(`Codex ${chat ? 'chat' : 'exec'}: a refused model is said in words and one from Codex's own list answers`, async () => {
+    const r = await codexTurn('refuses', { chat, more: chat ? {} : { forceWarmPool: true } });
+    assert.equal(r.err, undefined, r.err && r.err.message);
+    assert.match(r.res.content, chat ? /^gpt-new answers$/ : /All done\.$/);
+    assert.equal(r.res.model, 'gpt-new');
+    assert.deepEqual(r.notices.filter((t) => /list answers/.test(t)), ['Codex does not offer "gpt-old" to your account, so GPT-New from Codex\'s own list answers. You can choose it in the model menu.']);
+    const moved = r.events.find((e) => e.type === 'provider_rescued');
+    assert.deepEqual([moved.from, moved.to], ['gpt-old', 'gpt-new']);
+    // The next message does not ask for the refused model again, and says nothing twice.
+    const again = await codexTurn('refuses', { chat, more: chat ? {} : { forceWarmPool: true } });
+    assert.equal(again.res.model, 'gpt-new');
+    assert.ok(!calls().some((c) => c.model === 'gpt-old' || c.exec === 'gpt-old'));
+    if (chat) assert.deepEqual(again.notices, []);
+  });
+}
+
+test('Codex: with no other model in its list the error is a sentence, not JSON', async () => {
+  const r = await codexTurn('refuses,one-model', { chat: 'h67-one', more: { resolveBin: () => `${FAKE}?one` } });
+  assert.ok(r.err);
+  assert.equal(r.err.message, 'Codex does not offer "gpt-old" to your account, and its own list names no other model that answers.');
+});
+
+test('Codex: "requires a newer version of Codex" updates it, and a model it knows answers when that did not help', async () => {
+  let updates = 0;
+  const r = await codexTurn('too-old', { more: { selfHealUpdate: async () => { updates += 1; }, resolveBin: () => `${FAKE}?old` } });
+  assert.equal(updates, 1);
+  assert.equal(r.res && r.res.model, 'gpt-new', r.err && r.err.message);
+  assert.ok(r.notices.some((t) => /^Updating Codex automatically \(this version is too old\)/.test(t)));
+  assert.ok(r.notices.some((t) => /^This Codex is too old for "gpt-old", so GPT-New/.test(t)));
+});
+
+// ---- limit and sign-in ------------------------------------------------------------------------------------
+test('Codex chat: a spent plan and a lost sign-in are known as what they are', async () => {
+  const lim = (await codexTurn('limit')).err;
+  assert.equal(lim.status, 429);
+  assert.equal(lim.subscriptionLimit, true);
+  assert.equal(new Date(lim.resetAtMs).getHours() * 60 + new Date(lim.resetAtMs).getMinutes(), 17 * 60 + 5);
+  const out = (await codexTurn('signed-out')).err;
+  assert.equal(out.status, 401);
+  assert.equal(out.code, 'provider_needs_signin');
+});
+
+test('the time in Codex\'s limit message is read, today and on another day', () => {
+  const now = new Date(2026, 11, 25, 13, 0).getTime();
+  assert.equal(notices.parseResetMs('… or try again at 5:05 PM.', now), new Date(2026, 11, 25, 17, 5).getTime());
+  assert.equal(notices.parseResetMs('… or try again at Dec 28th, 2026 5:05 PM.', now), new Date(2026, 11, 28, 17, 5).getTime());
+  assert.equal(notices.parseResetMs('… or try again at Jan 2nd, 2027 9:00 AM.', now), new Date(2027, 0, 2, 9, 0).getTime());
+  assert.equal(notices.parseResetMs('try again later', now), 0);
+});
+
+test('an error out of its JSON and without colour codes', () => {
+  assert.deepEqual(errors.plainError('\u001b[31mError:\u001b[0m {"status":400,"error":{"message":"No such model"}}'), { text: 'Error: No such model', status: 400 });
+  assert.deepEqual(errors.plainError('{"detail":"Not allowed"}'), { text: 'Not allowed', status: 0 });
+  assert.deepEqual(errors.plainError('at foo { bar }'), { text: 'at foo { bar }', status: 0 });
+});
+
+test('Claude Code: "Please run /login" asks for the sign-in', async () => {
+  const r = await printed('claude', [{ type: 'result', subtype: 'success', is_error: true, result: 'Invalid API key · Please run /login' }], { code: 1 });
+  assert.equal(r.err.code, 'provider_needs_signin');
+});
+
+test('Claude Code: an answer paid from extra usage counts, a plain limit still stops', async () => {
+  const lines = (over) => [
+    { type: 'rate_limit_event', rate_limit_info: { status: 'rejected', rateLimitType: 'five_hour', resetsAt: Math.floor(Date.now() / 1000) + 3600, ...over } },
+    { type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: 'The answer.' } } },
+    { type: 'result', subtype: 'success', result: 'The answer.' },
+  ];
+  const paid = await printed('claude', lines({ overageStatus: 'allowed', isUsingOverage: true }));
+  assert.equal(paid.err, undefined, paid.err && paid.err.message);
+  assert.equal(paid.res.content, 'The answer.');
+  assert.equal((await printed('claude', lines({ isUsingOverage: false }))).err.status, 429);
+});
+
+// ---- what is shown ----------------------------------------------------------------------------------------
+test('codex exec: paragraphs, searches, edits and tool results as on the app-server', async () => {
+  const r = await codexTurn('', { chat: '', model: 'gpt-side' });
+  assert.equal(r.res.content, 'First I look.\n\nAll done.');
+  assert.equal(r.shown, r.res.content, 'the screen shows what is saved');
+  assert.equal(r.steps.filter((e) => e.name === 'WebSearch').pop().args.query, 'weather in Paris');
+  assert.deepEqual(r.steps.find((e) => e.name === 'Edit').args.files, ['a.txt', 'b.txt']);
+  assert.deepEqual(r.res.cliEditedFiles.sort(), [path.join(home, 'a.txt'), path.join(home, 'b.txt')]);
+  const done = r.events.filter((e) => e.type === 'toolResult');
+  assert.deepEqual(done.map((e) => e.id), ['2', '3', '4'], 'every step ends');
+  assert.equal(done[2].result, 'hi there');
+});
+
+test('codex exec: "Reconnecting…" on the way does not fail a turn that Codex finished', async () => {
+  const r = await codexTurn('reconnects', { chat: '', model: 'gpt-side' });
+  assert.equal(r.err, undefined, r.err && r.err.message);
+  assert.match(r.res.content, /All done\.$/);
+});
+
+test('Codex chat: a web search ends and says what was searched', async () => {
+  const r = await codexTurn('', { model: 'gpt-side' });
+  assert.equal(r.steps.filter((e) => e.name === 'WebSearch').pop().args.query, 'weather in Paris');
+  assert.ok(r.events.some((e) => e.type === 'toolResult' && e.name === 'WebSearch'));
+});
+
+test('Kimi Code: a step ends with its result, and what follows is a new paragraph', async () => {
+  const r = await printed('kimi', [
+    { role: 'assistant', content: 'I run it.', tool_calls: [{ type: 'function', id: 'tc1', function: { name: 'WriteFile', arguments: '{"path":"a.txt"}' } }] },
+    { role: 'tool', tool_call_id: 'tc1', content: [{ type: 'text', text: 'written' }] },
+    { role: 'assistant', content: 'There is a.txt.' },
+  ]);
+  assert.equal(r.res.content, 'I run it.\n\nThere is a.txt.');
+  assert.equal(r.shown, r.res.content);
+  const done = r.events.find((e) => e.type === 'toolResult');
+  assert.deepEqual([done.id, done.name, done.result], ['tc1', 'WriteFile', 'written']);
+});
+
+test('Gemini CLI: its steps have a name and an end, and a warning does not fail the turn', async () => {
+  const r = await printed('gemini', [
+    { type: 'init', session_id: 'x', model: 'gemini-3' },
+    { type: 'tool_use', tool_name: 'run_shell_command', tool_id: 'b1', parameters: { command: 'ls' } },
+    { type: 'tool_result', tool_id: 'b1', status: 'success', output: 'a.txt' },
+    { type: 'error', severity: 'warning', message: 'Loop detected' },
+    { type: 'message', role: 'assistant', content: 'There is a.txt.', delta: true },
+    { type: 'result', status: 'success', stats: { input_tokens: 3, output_tokens: 2 } },
+  ]);
+  assert.equal(r.err, undefined, r.err && r.err.message);
+  assert.equal(r.res.content, 'There is a.txt.');
+  const step = r.events.find((e) => e.type === 'tool');
+  assert.deepEqual([step.id, step.name, step.args.command], ['b1', 'run_shell_command', 'ls']);
+  assert.equal(r.events.find((e) => e.type === 'toolResult').result, 'a.txt');
+});
+
+test('a foreign line on the output is not part of the answer; alone it is the reason for the failure', async () => {
+  const r = await printed('claude', ['npm warn something', { type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: 'Hello' } } }, 'another line', { type: 'result', subtype: 'success', result: 'Hello' }]);
+  assert.equal(r.res.content, 'Hello');
+  assert.equal(r.shown, 'Hello');
+  assert.match((await printed('claude', ['error: unknown option --foo'], { code: 1 })).err.message, /unknown option --foo/);
+  assert.equal((await printed('claude', ['Just words'])).res.content, 'Just words');
+});
+
+// ---- Stop, and the message after it -----------------------------------------------------------------------
+test('Codex chat: Stop counts at once while Codex hangs at its start', async () => {
+  const ac = new AbortController();
+  setTimeout(() => ac.abort(), 300);
+  const t0 = Date.now();
+  const r = await codexTurn('hangs-at-start', { model: 'gpt-side', signal: ac.signal });
+  assert.equal(r.err.name, 'AbortError');
+  assert.ok(Date.now() - t0 < 10000, 'not after the 30 s that a start may take');
+  assert.deepEqual(r.notices, [], 'nothing about codex exec');
+});
+
+test('Codex chat: a stopped turn that ends late does not break the next message\'s answer', async () => {
+  const ac = new AbortController();
+  const first = codexTurn('stubborn', { chat: 'h67-stop', model: 'gpt-side', text: 'SLOW', signal: ac.signal });
+  const end = Date.now() + 15000;
+  while (!calls().some((c) => c.method === 'turn/start') && Date.now() < end) await sleep(50);
+  await sleep(200);
+  ac.abort();
+  await sleep(50);
+  const second = await codexTurn('', { chat: 'h67-stop', model: 'gpt-side', messages: [{ role: 'user', content: 'SLOW' }, { role: 'assistant', content: 'tick' }, { role: 'user', content: 'LATER' }] });
+  assert.equal((await first).err.name, 'AbortError');
+  assert.equal(second.err, undefined, second.err && second.err.message);
+  assert.match(second.res.content, / 55 $/);
+  assert.equal(cas.stats().entries.filter((e) => e.convId === 'h67-stop').length, 1);
+});
