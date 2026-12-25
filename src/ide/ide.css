@@ -577,6 +577,7 @@ body.ide-dragging-x .ide-resizer-v, body.ide-dragging-y .ide-resizer-h { backgro
 .ide-dock-body .cwdbar { min-width: 0; flex-wrap: wrap; } /* no overflow: hidden: its two menus open upwards, outside the bar */
 /* The dock cuts at its own edges: the menus start at the bar's left edge, and the second level opens inside the first. */
 .ide-dock-body .cwdbar .env-picker-wrap { position: static; }
+.ide-dock-body .cwdbar .cwd { flex: 1 1 150px; } /* a long folder is cut (its whole path is in the hint), so its two buttons stay beside it */
 .ide-dock-body .env-menu { max-width: 100%; box-sizing: border-box; }
 .ide-dock-body .env-flyout { position: static; width: auto; }
 .ide-dock-body .cwd { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
