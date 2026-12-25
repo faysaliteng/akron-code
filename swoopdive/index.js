@@ -31,7 +31,7 @@ const { createMonitor } = require('./src/monitor');
 const { createWatcher } = require('./src/watch');
 const { createBadge, createSign, withPointer } = require('./src/badge');
 const { createWebSurface } = require('./src/web');
-const { createJudge } = require('./src/judge');
+const { createJudge } = require('./src/judge'); const { createOpenFile, usualApp } = require('./src/open-file');
 const { createNativeFor, SUPPORTED } = require('./src/native');
 const { createPerceiver } = require('./src/perceive');
 const speed = require('./src/speed');
@@ -90,6 +90,7 @@ function defaultOpenTerminal(platform, native) {
  * @param {object}   [o.hud]           { label, marks, cursor, guide, clear, ready }; left out: SwoopDive's own sign and pointer
  * @param {function} [o.emit]          (event) → void: every run event ({ type: 'swoopdive', kind, … })
  * @param {function} [o.openApp] [o.openTerminal] [o.speak] [o.enabled]
+ * @param {function} [o.files]         () → the paths of the files the user gave to this job: `open` may open these, and no others
  * @param {string}   [o.excludeBundle] the host's own bundle id, kept out of the capture
  * @param {number}   [o.ownPid]        the host app's process id: its windows are never clicked or typed into
  * @param {object}   [o.vault]         where passwords are kept that SwoopDive makes (default: the Keychain, on Windows sealed for the user); null: none
@@ -125,9 +126,9 @@ function createAgent(o = {}) {
     fast: useTiers && canDecide ? (q) => model.decide({ ...q, maxTokens: 80, tier: 'fast', timeoutMs: 1500 }) : null,
     reason: canDecide ? (q) => model.decide({ ...q, maxTokens: 160, tier: 'main' }) : null,
   });
-  const common = { engine, native, gate, grants, confirm, requestGrant, hud, audit, journal, openApp, openTerminal, emit, speak: o.speak || null, enabled: o.enabled || null, judge, monitor, watcher, humanChecks: o.humanChecks === true };
+  const common = { engine, native, gate, grants, confirm, requestGrant, hud, audit, journal, openApp, openTerminal, ...(o.files ? { files: o.files, openFile: o.openFile || createOpenFile(platform, native), usualApp: o.usualApp || usualApp } : {}), emit, speak: o.speak || null, enabled: o.enabled || null, judge, monitor, watcher, humanChecks: o.humanChecks === true };
   // The live loop is SwoopDive. Without the screen stream (no helper, another platform) a run fails with a clear reason.
-  const live = watcher ? createLiveLoop({ ...common, excludeBundle: o.excludeBundle || '', ownPid: o.ownPid || 0, ...(o.mail ? { mail: o.mail } : {}), ...(o.ownName ? { ownName: o.ownName } : {}), ...(o.ownPointer === false ? { ownPointer: false } : {}), ...(o.keyDelayMs > 0 ? { keyDelayMs: o.keyDelayMs } : {}), ...(o.approvals ? { approvals: o.approvals } : {}), ...(o.asksFirst ? { asksFirst: o.asksFirst } : {}), ...(o.saidBefore ? { saidBefore: o.saidBefore } : {}), ...(o.handoverMs > 0 ? { handoverMs: o.handoverMs } : {}), ...(o.resumeAfterMs > 0 ? { resumeAfterMs: o.resumeAfterMs } : {}), ...(o.trustGiven ? { trustGiven: true } : {}), vault: o.vault === undefined ? createVault({ platform }) : o.vault }) : null;
+  const live = watcher ? createLiveLoop({ ...common, platform, excludeBundle: o.excludeBundle || '', ownPid: o.ownPid || 0, ...(o.mail ? { mail: o.mail } : {}), ...(o.ownName ? { ownName: o.ownName } : {}), ...(o.ownPointer === false ? { ownPointer: false } : {}), ...(o.keyDelayMs > 0 ? { keyDelayMs: o.keyDelayMs } : {}), ...(o.approvals ? { approvals: o.approvals } : {}), ...(o.asksFirst ? { asksFirst: o.asksFirst } : {}), ...(o.saidBefore ? { saidBefore: o.saidBefore } : {}), ...(o.strange ? { strange: o.strange } : {}), ...(o.fence ? { fence: o.fence } : {}), ...(o.handoverMs > 0 ? { handoverMs: o.handoverMs } : {}), ...(o.resumeAfterMs > 0 ? { resumeAfterMs: o.resumeAfterMs } : {}), ...(o.trustGiven ? { trustGiven: true } : {}), vault: o.vault === undefined ? createVault({ platform }) : o.vault }) : null;
 
   let warmed = null;      // { at, view, ms }
   let liveSession = null; // a pre-opened realtime session, kept warm for the next run (no picture goes through it until a run starts)
@@ -199,7 +200,8 @@ function createAgent(o = {}) {
     active = true; halted = ''; const off = new Promise((res) => { halt = res; });
     const over = () => { active = false; const out = { status: 'stopped', message: `Stopped (${halted}).`, actions: 0, ms: 0, live: true }; emit({ type: 'swoopdive', kind: 'ended', ...out }); return out; };
     // One mouse, one job: also when the other SwoopDive is another program.
-    const giveBack = turn ? await turn({ holdMs: (Number(rest.maxMs) || 900000) + 60000, stop: () => !!halted }) : () => {};
+    const words = !!(o.fence && o.fence.quiet && o.fence.quiet()); // only words are wanted, for a call: no hand is moved, so it waits for nobody's
+    const giveBack = turn && !words ? await turn({ holdMs: (Number(rest.maxMs) || 900000) + 60000, stop: () => !!halted }) : () => {};
     if (halted) { if (giveBack) giveBack(); return over(); }
     if (!giveBack) { active = false; const out = { status: 'failed', code: 'taken', message: 'Another SwoopDive is working on this computer right now. Wait until it is done, or press Esc twice to stop it.', actions: 0, ms: 0, live: true }; emit({ type: 'swoopdive', kind: 'ended', ...out }); return out; }
     if (opening) { await Promise.race([opening.catch(() => {}), off]); if (halted) { giveBack(); return over(); } }
@@ -227,7 +229,7 @@ function createAgent(o = {}) {
 
   return {
     run, warm, close,
-    stop, resume: () => L().resume(), steer: (t) => L().steer(t), interrupt: (w) => L().interrupt(w), hold: (on, why) => (typeof L().hold === 'function' ? L().hold(on, why) : Promise.resolve(false)),
+    stop, resume: () => L().resume(), steer: (t) => L().steer(t), interrupt: (w) => L().interrupt(w), spoke: () => { if (typeof L().spoke === 'function') L().spoke(); }, hold: (on, why) => (typeof L().hold === 'function' ? L().hold(on, why) : Promise.resolve(false)),
     status: () => ({ ...L().status(), live: active, liveAvailable: liveAvailable(), warmed: !!warmed, warmSession: !!(liveSession && liveSession.isOpen && liveSession.isOpen()), platform }),
     liveInfo, liveAvailable,
     /** Microphone audio for the live session (PCM16 base64) — forwarded while a run is on. */
@@ -242,10 +244,20 @@ module.exports = {
   ...require('./src/chat-driver'), // createChatDriver, findDoor, listModels, baseOf: jobs by any AI service, in the OpenAI or the Anthropic format
   services: require('./src/services'), // the services known by name, whose key it is, AI servers on this computer
   ...(({ createCliLines, askAgent, findAgent, agentModels, NAMES }) => ({ createCliLines, askAgent, findAgent, agentModels, AGENTS: NAMES }))(require('./src/cli-lines')), // jobs through Codex, Grok, Copilot, Cursor, Kimi or OpenCode, with the plan the user has there
+  createAsker: require('./src/ask').createAsker, // short questions beside the jobs, with Claude Code's own search in the web where it is asked for
   createClaudeDriver: require('./src/claude-driver').createClaudeDriver, // createClaudeDriver, findClaude: jobs without a key, through the Claude Code of this computer
-  createAgent, defaultOpenApp, createRealtime: providers.createRealtime, createProvider: providers.createProvider, providerFromEnv: providers.providerFromEnv, providers,
+  createAgent, files: require('./src/files'), defaultOpenApp, createRealtime: providers.createRealtime, createProvider: providers.createProvider, providerFromEnv: providers.providerFromEnv, providers,
   gate, planner, speed, LIVE_TOOLS, SUPPORTED_PLATFORMS: SUPPORTED, helperClient, NO_LIVE,
   sending: require('./src/sending'), // "ask before sending" or "auto"
+  fence: require('./src/fence'), // what may be done while the user is away
+  schedule: require('./src/schedule'), // when something is due: from the words of the user to a rule, and the next time of it
+  plans: require('./src/plans'), // what is planned: the lines of the AI and what is looked at before it is kept
+  planned: require('./src/planned'), // what a planned job may do when its time has come
+  people: require('./src/people'), // who a chat, a mail or a call is with
+  corrections: require('./src/corrections'), // what a correction of the user says for later jobs too: judged by a short question about their own words, looked at in code before it is kept
+  guides: require('./src/guides'), // how one program is used quickly and by hand: told only when a job needs that program
+  createFinder: require('./src/skill-finder').createFinder, // looks for a missing skill in the public directory skills.sh; only on `findskill`, only words
+  skills: require('./src/skills'), // how the user wants a kind of job done, in their own words: a wish, never a permission
   memory: require('./src/memory'), // what stays for later jobs: facts, tricks, ways that worked
   secrets: require('./src/secrets'), createVault, createSwoopDive, createJournal, createPerceiver, createGrants, createLoop, createLiveLoop, createModel, createMonitor, createWatcher, createWebSurface, createJudge, createNativeFor,
 };

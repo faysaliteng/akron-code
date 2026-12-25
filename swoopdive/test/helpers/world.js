@@ -8,15 +8,16 @@ module.exports = () => {
   function screen(items, more = {}) {
     const w = { items, id: 1, changed: Date.now() - 5000, did: [], onDid: null };
     w.set = (it) => { w.items = it; w.id++; w.changed = Date.now(); };
-    w.touch = () => { w.id++; w.changed = Date.now(); };
+    w.touch = () => { w.id++; w.told = null; w.changed = Date.now(); };
+    w.thin = () => { if (w.told == null) w.told = w.id; w.id++; }; // a new picture whose change is too small to be told
     const at = (x, y) => w.items.find((q) => q.kind !== 'text' && Math.abs(q.x - x) <= 40 && Math.abs(q.y - y) <= 12) || w.items.find((q) => Math.abs(q.x - x) <= 40 && Math.abs(q.y - y) <= 12);
     const act = (k) => async (o) => { const hit = o.x != null ? at(o.x, o.y) : null; w.did.push([k, hit ? hit.label : '', o, Date.now()]); if (w.onDid) w.onDid(k, hit, o); return { ok: true }; };
     const native = { hit: async ({ x, y }) => { const c = at(x, y); return c ? { ok: true, hit: true, pid: 5, app: APP, node: { role: c.role || (c.kind === 'button' ? 'AXButton' : c.kind === 'field' ? 'AXTextField' : 'AXStaticText'), title: c.label, x: c.x - 40, y: c.y - 12, w: 80, h: 24 } } : { ok: true, hit: false, app: APP }; },
       clickAt: act('click'), type: act('type'), key: act('key'), scroll: act('scroll'), drag: act('drag'), move: async () => ({ ok: true }), front: async () => APP, activate: async () => ({ ok: true }), stop() {}, 
-      watchStatus: async () => ({ ok: true, frameId: w.id, changeId: w.id, stillMs: Date.now() - w.changed }) };
-    const watcher = { start: async () => ({ ok: true, pointsWidth: 800, pointsHeight: 500 }), stop: async () => ({ ok: true }), status: async () => ({ ok: true, frameId: w.id, changeId: w.id, stillMs: Date.now() - w.changed }),
+      watchStatus: async () => ({ ok: true, frameId: w.id, changeId: w.told == null ? w.id : w.told, stillMs: Date.now() - w.changed }) };
+    const watcher = { start: async () => ({ ok: true, pointsWidth: 800, pointsHeight: 500 }), stop: async () => ({ ok: true }), status: async () => ({ ok: true, frameId: w.id, changeId: w.told == null ? w.id : w.told, stillMs: Date.now() - w.changed }),
       settle: async ({ since, budgetMs = 300, quietMs = 60 } = {}) => { const t = Date.now(); if (since) { while (Date.now() - t < Math.min(budgetMs, 300) && w.id === since.frameId) await new Promise((r) => setTimeout(r, 10)); return { settled: true, changed: w.id !== since.frameId }; } return { settled: true }; }, lastError: () => '',
-      frame: async () => ({ ok: true, jpeg: 'QUJD', width: 800, height: 500, scale: 1, pointsWidth: 800, pointsHeight: 500, originX: 0, originY: 0, frameId: w.id }) };
+      frame: async () => (w.looked = Date.now()) && ({ ok: true, jpeg: 'QUJD', width: 800, height: 500, scale: 1, pointsWidth: 800, pointsHeight: 500, originX: 0, originY: 0, frameId: w.id }) };
     const snap = () => ({ snap: 's', app: APP, focusedWindow: 'Shop', windowFrame: { x: 0, y: 0, w: 800, h: 500 }, windows: [{ frame: { x: 0, y: 0, w: 800, h: 500 } }], secureFrames: [], focus: w.focus || null, stats: {}, away: [], elements: w.items.map((c, i) => ({ index: i, id: `e${i}`, enabled: true, windowIndex: 1, value: '', ...c, frame: { x: c.x - 40, y: c.y - 12, w: 80, h: 24 }, center: { x: c.x, y: c.y } })) });
     const engine = { see: async () => { const s = snap(); return { snapshot: s, text: s.elements.map((e) => `${e.kind} "${e.label}" ${e.value}`).join('\n') }; }, last: snap };
     let input = null; const monitor = { start() {}, stop() {}, on: (f) => { input = f; return () => { input = null; }; } }; w.hand = (kind = 'click') => { if (input) input({ type: 'input', kind }); }; w.esc = () => { if (input) input({ type: 'stop' }); }; // what the person does

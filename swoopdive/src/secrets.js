@@ -18,9 +18,19 @@ const SIGN_IN = '(?:sign|log)(?:ging|ing)?[ -]?(?:me |us )?(?:in|on|up)|register
 const LOOKS = '(?!https?:|www\\.|\\S+@|\\+?[\\d().-]{7,}(?:\\s|$)|(?:office|microsoft) ?365)(?=\\S*[\\d#$%&*+=§^~_])([^\\s"\'”“»]{4,})';
 const WITH = new RegExp(`((?:^|[^\\p{L}])(?:${SIGN_IN})(?![\\p{L}])(?:[^\\n.!?।]|\\.(?=\\S)){0,120}?\\s(?:with|mit|con|avec|com|met|z|с)\\s+)(["'“„«]?)${LOOKS}`, 'giu');
 const BEHIND = new RegExp(`((?:^|[^\\p{L}])(?:${SIGN_IN})(?![\\p{L}])(?:[^\\n.!?।]|\\.(?=\\S)){0,80}?[^\\s@,;]+@[^\\s@,;/|]+\\s*(?:[,;/|:]|\\s(?:and|und|y|et|e|en|i|и|और|ও|এবং)\\s)\\s*)(["'“„«]?)${LOOKS}`, 'giu');
+/** The other way round: "749201 is your verification code", "use blue77sky as the password", "type it into the password field". What stands in front has to look like one. */
+const NEAR = LOOKS.replace('\\S+@', '\\S{1,64}@').replace('(?=\\S*', '(?=\\S{0,63}').replace('{4,}', '{4,64}'); // of a length that somebody types: then a long row of signs is not looked through again from each of them
+const AHEAD = new RegExp(`((?:^|[^\\p{L}\\p{N}])["'“„«]?)${NEAR}(?=["'”»]?\\s+(?:(?:${IS}|as|als|como|comme|come)\\s+(?:[\\p{L}'’]+\\s+){0,3}|(?:into|in|ins|en|dans|nel)\\s+(?:[\\p{L}'’]+\\s+){0,2})(?:${KINDS})(?![\\p{L}]))`, 'giu');
+/** "pw: blue77sky", "user sam and pass blue77sky", but not the pass one flies with. */
+const SHORT = new RegExp(`((?<![\\p{L}\\p{N}])(?<!(?:boarding|bus|ski|season|day|travel|museum|metro|train|rail|game|mountain|press|guest)[ -])(?:pw|pass|psw|pswd|mdp)(?:\\s*[:=：]\\s*|\\s+))(["'“„«]?)${LOOKS}`, 'giu');
+/** Where no blank stands between them: "密码是abc12345", "パスワードはhimawari7です", "비밀번호는 haebaragi7". */
+const GLUED = /((?:密码|密碼|パスワード|暗証番号|비밀번호|验证码|驗證碼|認証(?:コード|番号)|인증 ?번호)\s*(?:是|为|為|は|が|는|은|[:=：])?\s*)(["'“„«「『]?)((?=[\x21-\x7e]*\d)[\x21-\x7e]{4,})/giu;
+/** A set of them: "backup codes 1234 5678, 2345 6789", "recovery code ABCD-1234-EFGH-5678"; and the row of words that opens a wallet. */
+const SPARE = /((?<![\p{L}])(?:recovery|backup|back-up|emergency|wiederherstellungs|r[ée]cup[ée]ration|recuperaci[óo]n)[ -]?(?:codes?|keys?|schlüssel)[^\p{L}\p{N}\n]{0,3}(?:(?:is|are|ist|sind)\s+)?(?:••••[,;\s]{1,2})?)((?:(?=[A-Z\d-]*\d)[A-Z\d]{3,}(?:-[A-Z\d]{3,})*[,;\s]{0,2})+)/giu;
+const PHRASE = /((?<![\p{L}])(?:seed|recovery|mnemonic|wallet|secret|backup)[ -]phrase[^\p{L}\p{N}\n]{0,3}(?:is\s+)?)((?:\p{Ll}{3,8}[,\s]+){7,}\p{Ll}{3,8})/gu;
 const code = (v) => v.length >= 4 && /[\d]|[^\p{L}\p{M}\d.,;:!?'’/-]/u.test(v);
 const far = (words) => { const t = String(words || ''); const bare = (m) => ({ m, v: m[3].replace(/[.,;:!?)]+$/, '') });
-  return [...[...t.matchAll(FAR)].map((m) => ({ m, v: m[3].replace(/[.,;)]+$/, '') })).filter(({ m, v }) => m[2] || code(v)), ...[...t.matchAll(WITH), ...t.matchAll(BEHIND)].map(bare).filter(({ v }) => code(v))]
+  return [...[...t.matchAll(FAR)].map((m) => ({ m, v: m[3].replace(/[.,;)]+$/, '') })).filter(({ m, v }) => m[2] || code(v)), ...[...t.matchAll(WITH), ...t.matchAll(BEHIND), ...t.matchAll(AHEAD).map((m) => Object.assign([m[0], m[1], '', m[2]], { index: m.index })), ...t.matchAll(SHORT), ...t.matchAll(GLUED)].map(bare).filter(({ v }) => code(v))]
     .map((x) => ({ ...x, at: x.m.index + x.m[1].length + x.m[2].length })).filter(({ v }) => v && !covered(v)).sort((a, b) => a.at - b.at).filter((x, i, l) => !i || x.at >= l[i - 1].at + l[i - 1].v.length); };
 
 /** Do these words speak of a password or a code at all? */
@@ -73,7 +83,7 @@ function cards(text) {
     if (hit) { while (/[^\p{L}\p{N}]/u.test(String(text)[hit.from] || '')) hit.from++; out.push(hit); } } return out;
 }
 const CARD_WORD = /\b(?:card|karte|kreditkarte|tarjeta|carte|cart[aã]o?|carta|kaart|karta|kart|visa|mastercard)\b|карт|कार्ड|কার্ড|بطاقة|کارت|カード|카드|卡/iu;
-const CVV = /(?<![\p{L}\p{M}])(?:cvv2?|cvc2?|csc|(?:card|check|verification) (?:code|number|digits)|code on the back|prüf(?:nummer|ziffer|code)|kartenprüfnummer|cryptogramme|c[oó]digo de seguridad|सी ?वी ?(?:वी|सी)|সি ?ভি ?(?:ভি|সি))(?![\p{L}\p{M}])/giu;
+const CVV = /(?<![\p{L}\p{M}])(?:cvv2?|cvc2?|csc|(?:digits|numbers?) (?:on|at) the back|(?:card|check|verification) (?:code|number|digits)|code on the back|prüf(?:nummer|ziffer|code)|kartenprüfnummer|cryptogramme|c[oó]digo de seguridad|सी ?वी ?(?:वी|सी)|সি ?ভি ?(?:ভি|সি))(?![\p{L}\p{M}])/giu;
 /** Where a card is spoken of, "the code 321" is the one on it, unless it is that of a place or of a voucher. */
 const CODE = /(?<![\p{L}\p{M}])(?<!(?:pin|postal|post|zip|area|country|promo|voucher|discount|coupon|qr|bar|sort|पिन|পিন)[ -]?)(?:code|codice|c[oó]digo|kod|код|कोड|কোড|代码|代碼|コード|코드|رمز)(?![\p{L}\p{M}])/giu;
 /** The three or four digits behind "CVV": [{ from, to }]. */
@@ -94,6 +104,9 @@ function answered(question, words) {
   const odd = t.split(/\s+/).map((w) => w.replace(/^["'“‘(]+|["'”’).,;]+$/g, '')).filter((w) => w.length >= 4 && (/\d/.test(w) || /[^\p{L}\p{M}\d'’-]/u.test(w))); return odd.length ? odd : t.split(/\s+/).length === 1 && t.length >= 4 ? [t] : [];
 }
 
+/** "PIN is four eight two one", "PIN 48 21": all of the row belongs to it, not only what stands first. Six digits in one piece may be the code of a place, and are looked at below. */
+const LEADS = new RegExp(`(?:^|[^\\p{L}])(?:${KINDS})(?:\\s+(?:${OF})\\s+(?:[\\p{L}\\p{M}\\p{N}'’.-]+\\s+){1,4}?)?(?:\\s*[:=：]\\s*|\\s+(?:${IS})\\s*:?\\s+|\\s+)$`, 'iu');
+const inPieces = (t) => rows(t).filter((r) => r.ends.length > 1 && r.ends[0][0] < 6 && r.digits.length >= 3 && r.digits.length <= 12 && LEADS.test(t.slice(Math.max(0, r.from - 80), r.from)));
 const DENIES = /(?:^|[^\p{L}\p{M}])(?:no|not|never|without|don['’]?t|didn['’]?t|kein\w*|nicht|nie|ohne|pas|jamais|sans|ningun\w*|sin|não|nunca|sem|non|mai|senza|geen|niet|nooit|zonder|bez|не|без|না|নেই|नहीं|बिना|لا|لم|بدون)(?![\p{L}\p{M}])[^.!?।\n]{0,80}$/iu;
 /** The same words with every password, code and card number in them covered; `known`: ones that were typed, covered wherever they stand. */
 function hide(words, known = []) {
@@ -102,6 +115,8 @@ function hide(words, known = []) {
   if (cards(out).length) out = out.replace(/(?<![\p{Nd}/.-])(\p{Nd}{1,2})(\s?[/.-]\s?)(\p{Nd}{4}|\p{Nd}{2})(?![\p{Nd}]|[/.-]\p{Nd})/gu, (all, m, _, y) => { const [a, b] = [Number(ascii(m)), Number(ascii(y)) % 100]; return a >= 1 && a <= 12 && b >= 25 && b <= 50 ? '••/••' : all; });
   for (const r of checks(out).reverse()) out = `${out.slice(0, r.from)}•••${out.slice(r.to)}`;
   for (const c of cards(out).reverse()) out = `${out.slice(0, c.from)}${DOTS} ${c.digits.slice(-4)}${c.row > c.to ? ` ${DOTS}` : ''}${out.slice(c.row)}`;
+  out = out.replace(/(••\/••[\s,;.]{1,3}(?:(?:and|und|y|et|e|en)\s+)?)\p{Nd}{3,4}(?!\p{Nd})/gu, '$1•••'); // behind the date stands the code
+  for (const r of inPieces(out).reverse()) out = `${out.slice(0, r.from)}${DOTS}${out.slice(r.to)}`; out = out.replace(SPARE, (all, a, b) => `${a}${DOTS}${/\s$/.test(b) ? ' ' : ''}`).replace(PHRASE, `$1${DOTS}`);
   // A card number that was misheard has a digit too many or too few and passes no test; where a card is spoken of, a long row of digits is one all the same.
   if (CARD_WORD.test(out)) for (const r of rows(out).filter((x) => x.digits.length >= 12 && x.digits.length <= 21).reverse()) out = `${out.slice(0, r.from)}${DOTS}${out.slice(r.to)}`;
   for (const k of known) if (k && k.length >= 3) out = /^\d{3,6}$/.test(k) ? out.replace(new RegExp(`(?<!\\d)${k}(?!\\d)`, 'g'), DOTS) : out.split(k).join(DOTS); // a short code is not looked for inside longer numbers
@@ -118,9 +133,29 @@ function hide(words, known = []) {
 }
 
 /** The passwords, codes and card numbers that stand in these words. */
-const given = (words) => { const t = String(words || ''); return [...[...t.matchAll(GIVEN)].filter((m) => hide(m[0]) !== m[0] && !place(t, m.index, m[1], m[2], m[4].replace(/[.,;)]+$/, ''))).map((m) => m[4].replace(/[.,;)]+$/, '')), ...far(t).map(({ v }) => v), ...cards(t).map((c) => c.digits), ...checks(t).flatMap((r) => [...new Set([t.slice(r.from, r.to), r.digits])])]; };
+const given = (words) => { const t = String(words || ''); return [...[...t.matchAll(GIVEN)].filter((m) => hide(m[0]) !== m[0] && !place(t, m.index, m[1], m[2], m[4].replace(/[.,;)]+$/, ''))).map((m) => m[4].replace(/[.,;)]+$/, '')), ...far(t).map(({ v }) => v), ...cards(t).map((c) => c.digits), ...[...checks(t), ...inPieces(t)].flatMap((r) => [...new Set([t.slice(r.from, r.to), r.digits])])]; };
+
+/** What only looks like a secret when it is written down for good: a plain "code", a password of one ordinary word, a key of a service. In what is shown that may stay ("the code in the mail is 749201" is what was asked for); in the log
+ * and the memory it does not. */
+const PLACES = '(?:error|exit|status|http|return|postal|post|zip|area|country|dial(?:l?ing)?|qr|bar|source|product|project|colou?r|article|item|sort|promo|voucher|discount|coupon)[ -]?';
+const CODES = new RegExp(`((?<![\\p{L}\\p{M}])(?<!${PLACES})(?:codes?|codice|c[oó]digo|kod|код|कोड|কোড|代码|代碼|コード|코드|رمز)(?![\\p{L}\\p{M}])(?:\\s+(?:${OF})\\s+(?:[\\p{L}\\p{M}'’-]+\\s+){1,4}?(?=(?:${IS})\\s))?[^\\p{L}\\p{N}\\n]{0,4}(?:(?:is|ist|lautet|es|est|è|é|to|jest|это|है|হলো)[^\\p{L}\\p{N}\\n]{1,3})?|\\bunlock\\b[^.\\n]{0,30}\\bwith\\s+)(\\p{Nd}(?:[ -]?\\p{Nd}){3,7})(?!\\p{Nd})`, 'giu');
+const CODE_AHEAD = new RegExp(`(?<![\\p{L}\\p{N}-])((?:[A-Z]-)?)(\\p{Nd}{4,8}|\\p{Nd}{3}[ -]\\p{Nd}{3})(?=\\s+(?:(?:is|ist|es|est|è|é|to|jest|это)\\s+(?:[\\p{L}'’]+\\s+){0,3}(?<!${PLACES})(?:code|codice|c[oó]digo|kod|код)(?![\\p{L}])|to\\s+(?:(?:log|sign)[ -]?(?:in|on)|verify|confirm|unlock)\\b))`, 'giu');
+/** Words behind "my password" that are none. */
+const NONE = 'manager|field|app|program|safe|reset|prompt|dialog|file|list|generator|hint|window|page|box|policy|again|please|yet|now|first|below|above|here|there|not|on|in|at|the|a|an|my|your|our|and|or|then|to|for|of|is|are|was|with|from|before|after|when|if|und|oder|dann|der|die|das|ein|eine|nicht|im|y|o|et|ou|bitte|jetzt|noch|wieder|nochmal|never|always|same|as|по|и|в|на';
+const PART = `(?!(?:${NONE}|what|where|which|this|that|it|was|wo|welches|que|cuál|quel|où|che|что|где)(?![\\p{L}]))[\\p{L}\\p{M}\\p{N}'’-]`; const WORD = `${PART}{3,}`; const ENDS = '(?=\\s*(?:[.!?,;।]|$))';
+const ALONE = new RegExp(`((?:^|(?<![\\p{L}\\p{M}])(?:my|our|mein|unser|mi|mon|notre|mio|minha|meu|mijn|moje|мой|наш|मेरा|আমার)\\s+)(?:${KINDS})\\s+)(${WORD})${ENDS}`, 'gimu');
+const SEVERAL = new RegExp(`((?:^|[^\\p{L}])(?:${KINDS})(?:\\s+(?:${OF})\\s+(?:[\\p{L}\\p{M}\\p{N}'’.-]+\\s+){1,4}?)?\\s*(?:[:=：]|(?<=\\s)(?:${IS})(?=\\s))\\s*)((?:${WORD}|${DOTS})(?:\\s+(?:${PART}+|${DOTS})){0,7})${ENDS}`, 'giu');
+const MY = 'my|our|the|mein|unser|das|mi|la|mon|notre|le|mio|minha|meu|a|o|mijn|het|moje|мой|наш'; const TAKEN = new RegExp(`(?<![\\p{L}\\p{M}\\p{N}'’-])${WORD}(?=\\s+(?:(?:in\\s+)?(?:as|als|como|comme|come)|${IS})\\s+(?:${MY})\\s+(?:${KINDS})(?![\\p{L}]))`, 'giu');
+const KEYS = /-----BEGIN [A-Z ]*PRIVATE KEY|\b[Bb]earer\s+(?=\S*\d)\S{8,}|(?<![A-Za-z0-9])(?:(?:sk|csk|pk|rk|gsk|xai|hf|gh[opsu]|github_pat|glpat|xox[abeprs]|npm|pplx|nvapi|fw|r8|whsec|shpat)[-_][\w-]{10,}|(?:AIza|AKIA|ASIA|ya29\.)[\w.-]{12,}|eyJ[\w-]{6,}\.[\w-]{6,})|\b[a-z][a-z0-9+.-]*:\/\/[^\s/:@]+:[^\s/@]+@|[?&#;][\w.-]*(?:key|token|secret|pass|pwd|sig|auth|session|sid|otp|credential)[\w.-]*=[^&#\s]|(?<![A-Za-z0-9])(?=[\w+/-]*\d)(?=[\w+/-]*[a-z])(?=[\w+/-]*[A-Z])[\w+/-]{24,}/;
+/** Numbers of an account or of a person: an IBAN whose check digits are right, a social security number, and the number behind words like "Aadhaar", "passport number" or "account number". */
+const IBAN = /(?<![A-Za-z0-9])[A-Z]{2}\d{2}(?:[ -]?[A-Z0-9]){11,30}(?![A-Za-z0-9])/g; const isIban = (t) => { const s = t.replace(/[ -]/g, ''); let n = 0; for (const c of s.slice(4) + s.slice(0, 4)) n = Number(`${n}${parseInt(c, 36)}`) % 97; return s.length <= 34 && n === 1; };
+const PERSON = /((?<![\p{L}\p{M}])(?:aadhaar|aadhar|pan card|ssn|social security|passport|national id|id card|nid|tax id|driver['’]?s licen[cs]e|account|routing|sort code|iban|ausweis\p{L}*|reisepass|konto|steuer-?id|passeport|compte|pasaporte|cuenta|आधार|पासपोर्ट|खाता|আধার|পাসপোর্ট|অ্যাকাউন্ট)(?:[ -]?(?:card|number|no\.?|nr\.?|nummer|numéro|número|संख्या|नंबर|নম্বর))?[^\p{L}\p{N}\n]{0,4}(?:(?:is|ist|est|es|:|है|হলো)[^\p{L}\p{N}\n]{0,3})?)((?=[A-Z\d -]*\d{2})[A-Z]{0,3}\d(?:[ -]?\d){5,17})(?!\p{Nd})/giu; const SSN = /(?<!\d|\d-)\d{3}-\d{2}-\d{4}(?!\d|-\d)/g;
+/** `hide`, and these covered as well: for what is written down for good and not read as an answer. */
+const veil = (words, known = []) => hide(words, known).replace(IBAN, (m) => (isIban(m) ? DOTS : m)).replace(SSN, DOTS).replace(PERSON, `$1${DOTS}`).replace(CODES, `$1${DOTS}`).replace(CODE_AHEAD, `$1${DOTS}`).replace(ALONE, `$1${DOTS}`).replace(SEVERAL, `$1${DOTS}`).replace(TAKEN, DOTS);
+/** Is there anything in these words that is not to be kept: a password, a code, a card number, a key? */
+const tells = (words) => { const t = String(words || ''); return given(t).length > 0 || (speaks(t) && /\d{3,}|•/.test(t)) || KEYS.test(t) || veil(t) !== t; };
 
 /** Do these words give a card, its number or the code on it? */
 const paysWith = (words) => cards(words).length > 0 || checks(words).length > 0;
 
-module.exports = { paysWith, speaks, holds, given, hide, covered, cards, rows, answered, DOTS };
+module.exports = { paysWith, speaks, holds, given, hide, veil, tells, covered, cards, rows, answered, DOTS };

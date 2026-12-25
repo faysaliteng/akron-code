@@ -72,3 +72,12 @@ test('a step in the terminal says why it was not done', () => {
   assert.equal(told({ ok: false, command: 'press win+r', why: 'the window\n in front belongs to the lock screen' }, 7040), '   7.0 s  not done: press win+r (the window in front belongs to the lock screen)');
   assert.equal(told({ ok: false, command: 'click OK' }, 100), '   0.1 s  not done: click OK');
 });
+
+test('an answer that SwoopDive breaks off itself is told as such: the AI does not end the job because "the user interrupted"', async () => {
+  // The first answer never comes to its end: the screen becomes another one meanwhile, and the answer is let go. The program says so with "interrupted by user".
+  const slow = (c, say) => { const w = c.stdin.write; c.stdin.write = (l) => { const m = JSON.parse(l); if (m.type === 'control_request' && m.request.subtype === 'interrupt') { c.heard.push(m); c.stdin.write = w; setImmediate(() => say({ type: 'result', subtype: 'error_during_execution', is_error: true, result: '[Request interrupted by user]' })); } else w(l); }; };
+  const f = fake([slow, 'click Go on\n', 'done It is there | It is there.\n']); const t = desk(['"Next" button 5,5', '"Go on" button 7,7', '"It is there" text 9,9']); let n = 0;
+  t.news = () => { const x = n++ ? null : { content: [{ type: 'text', text: 'Done.' }], screen: 'Screen 2, all of it:\n"Go on" button 7,7', whole: true, rich: true }; const done = new Promise((r) => setTimeout(() => r(x), 10)); return { done, quiet: () => done }; };
+  const r = await make(f, t).run({ task: 'go on' }); assert.equal(r.status, 'done', r.message); const c = f.made[0]; assert.ok(c.heard.some((m) => m.type === 'control_request' && m.request.subtype === 'interrupt'), 'it was broken off');
+  const said = c.heard.filter((m) => m.type === 'user').map(text); assert.match(said[1], /^\(SwoopDive broke off your last answer itself.*The user has not interrupted anything/, 'nobody interrupted'); assert.ok(said.slice(2).every((x) => !/broke off your last answer itself/.test(x)), 'told once');
+});

@@ -141,7 +141,7 @@ function buildSnapshot(raw, o = {}) {
       role: n.role,
       subrole: n.subrole || '',
       kind: roleWord(n.role, n.subrole),
-      label: labelOf(n), ...wholeOf(n, secure),
+      label: labelOf(n), ...wholeOf(n, secure), ...(o.full && !secure && String(n.title || n.desc || '').length > 60 ? { long: clip(n.title || n.desc, 600) } : {}),
       // A password field's value never leaves this module: AppKit gives bullets (a length leak), a
       // "show password" toggle or a custom field gives the secret itself.
       value: secure ? '' : clip(n.value || '', 80), ...(Number.isFinite(n.min) && Number.isFinite(n.max) && n.max > n.min ? { min: n.min, max: n.max } : {}),
@@ -197,6 +197,8 @@ function buildSnapshot(raw, o = {}) {
     sheet = { words: clip(inside.filter((n) => n.role === 'AXStaticText').map((n) => String(n.value || n.title || n.desc || '')).join(' ').trim(), 300), buttons: inside.filter((n) => n.role === 'AXButton').map((n) => labelOf(n)).filter(Boolean),
       secure: inside.some(isSecureNode), frame: hasFrame(asking) ? { x: Number(asking.x), y: Number(asking.y), w: Number(asking.w), h: Number(asking.h) } : null };
   }
+  // The site of the page that is open in this window: the largest page that lies in no other.
+  const sites = nodes.filter((n) => n.url && hasFrame(n)); const outer = sites.filter((n) => { for (let q = byIndex.get(n.p), k = 0; q && k < 200; q = byIndex.get(q.p), k++) if (q.url) return false; return !focusedWin || windowOf(n) === focusedWin; }).sort((a, b) => b.w * b.h - a.w * a.h)[0];
   // The browser's own list of what was typed into such a field before (Edge and Chrome on Windows): it belongs to the browser, lies wholly over the page and covers the next field.
   const sheetOfPaper = nodes.find((n) => (n.role === 'AXWebArea' || n.nativeRole === 'Document') && hasFrame(n)); const own = sheetOfPaper && nodes.find((n) => n.role === 'AXList' && hasFrame(n) && !inPage(n) && n.y >= sheetOfPaper.y && n.x >= sheetOfPaper.x && n.x + n.w <= sheetOfPaper.x + sheetOfPaper.w && n.y + n.h <= sheetOfPaper.y + sheetOfPaper.h + 2);
   const offers = own ? { x: Number(own.x), y: Number(own.y), w: Number(own.w), h: Number(own.h) } : null;
@@ -211,7 +213,7 @@ function buildSnapshot(raw, o = {}) {
     windows: windows.map((w, i) => ({ n: i + 1, title: clip(w.title || '', 80), frame: { x: Number(w.x), y: Number(w.y), w: Number(w.w), h: Number(w.h) }, ...(hangs(w) ? { popup: true } : {}) })),
     // The front window's rectangle in screen points (the live capture is cropped to it when a target app is named).
     windowFrame: focusedWin && Number(focusedWin.w) > 0 ? { x: Number(focusedWin.x), y: Number(focusedWin.y), w: Number(focusedWin.w), h: Number(focusedWin.h) } : null,
-    elements,
+    elements, page: outer ? String(outer.url) : '',
     ...(pictures.length ? { pictures } : {}),
     away,
     secureFrames,

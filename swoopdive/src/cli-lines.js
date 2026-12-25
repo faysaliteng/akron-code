@@ -7,7 +7,7 @@
  * The agent only thinks here, as Claude Code does in claude-lines.js: its own tools are off, or refused when it asks. Each of them is
  * put into the shape of a Claude Code process (one JSON line in, one out), so that one and the same driver works with all.
  */
-const { spawn } = require('node:child_process'); const { EventEmitter } = require('node:events'); const fs = require('node:fs'); const os = require('node:os'); const path = require('node:path');
+const { spawn, spawnSync } = require('node:child_process'); const { EventEmitter } = require('node:events'); const fs = require('node:fs'); const os = require('node:os'); const path = require('node:path');
 const { createClaudeLines } = require('./claude-lines');
 
 const NAMES = { codex: 'Codex', grok: 'Grok', copilot: 'GitHub Copilot', cursor: 'Cursor', kimi: 'Kimi', opencode: 'OpenCode' };
@@ -40,6 +40,7 @@ const ENV_MORE = { opencode: { OPENCODE_CONFIG_CONTENT: JSON.stringify({ permiss
 
 const SIGNED_OUT = /not (?:logged|signed) in|log ?in (?:again|required|first)|\/login|unauthori[sz]ed|authentication|auth_required|\b401\b/i;
 const NO_PICTURE = '(There is a picture of the screen, but you cannot be shown one: go by the text.)';
+const unseen = (content, i) => (content[i - 1] && content[i - 1].type === 'text' && /^From the file /.test(content[i - 1].text) ? '(You cannot be shown pictures. Go by its name, and by what the screen says when it is open; say so when that is not enough.)' : NO_PICTURE);
 
 /**
  * What does not go through OpenCode: a Claude plan belongs in Claude's own program, and Google allows this use of its
@@ -65,14 +66,14 @@ function rpc(c, { told, asked }) {
 }
 
 /** What both kinds have in common: the real process `c` inside, the face of a Claude Code process outside. `talk(face)` → { begin, send, cut, think }. One that has not begun after `startMs` hangs: it is said, not waited for. */
-function dressed(c, { kind, startMs }, talk) {
+function dressed(c, { kind, startMs = 45000 }, talk) {
   const face = new EventEmitter(); const out = new EventEmitter(); out.setEncoding = () => {}; face.stdout = out; face.stderr = c.stderr; face.kill = (s) => c.kill(s); let used = {}; let text = false; let ended = true;
   const say = (o) => out.emit('data', `${JSON.stringify(o)}\n`); const event = (event1) => say({ type: 'stream_event', event: event1 });
   const me = {
     alive: () => event({ type: 'ping' }),
     piece() { if (!ended) { text = true; event({ type: 'content_block_start', content_block: { type: 'text', text: '' } }); } },
     words(t) { if (ended || !t) return; if (!text) me.piece(); event({ type: 'content_block_delta', delta: { type: 'text_delta', text: t } }); },
-    used(u) { used = u; },
+    used(u) { used = u; }, blind: () => say({ type: 'system', subtype: 'no_pictures' }),
     over(bad) { if (ended) return; ended = true; event({ type: 'message_start', message: { usage: { input_tokens: Math.max(0, (used.in || 0) - (used.cached || 0)), cache_read_input_tokens: used.cached || 0 } } }); event({ type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: used.out || 0 } }); say(bad ? { type: 'result', subtype: 'error', is_error: true, result: String(bad) } : { type: 'result', subtype: 'success' }); },
   };
   const it = talk(me); let slow = null; const ready = Promise.race([it.begin(), new Promise((_, no) => { slow = setTimeout(() => no(new Error(`${NAMES[kind]} did not answer.`)), startMs); })]).finally(() => clearTimeout(slow)); ready.catch(() => {}); let line = Promise.resolve();
@@ -89,7 +90,7 @@ function dressed(c, { kind, startMs }, talk) {
   c.on('error', (e) => face.emit('error', e)); c.on('close', (code) => face.emit('close', code)); return face;
 }
 
-function codex(c, { dir, rules, model, effort, servers, sees, ...o }) {
+function codex(c, { dir, rules, model, effort, servers, sees, fast = false, ...o }) {
   return dressed(c, o, (me) => {
     let thread = ''; let turn = ''; let done = null; let think = effort; let why = ''; let cut = false;
     const own = (x) => !thread || !x.threadId || x.threadId === thread;
@@ -113,11 +114,15 @@ function codex(c, { dir, rules, model, effort, servers, sees, ...o }) {
       async begin() {
         await ask('initialize', { clientInfo: { name: 'swoopdive', title: 'SwoopDive', version: require('../package.json').version } }); tell('initialized');
         const who = await ask('account/read', { refreshToken: false }).catch(() => null); if (who && who.requiresOpenaiAuth && !who.account) throw new Error('not signed in');
-        const r = await ask('thread/start', { ...(model ? { model } : {}), cwd: dir, approvalPolicy: 'never', sandbox: 'read-only', ephemeral: true, baseInstructions: rules, config: codexConfig(servers) }); thread = (r.thread && r.thread.id) || '';
+        const open = (m) => ask('thread/start', { ...(m ? { model: m } : {}), ...(fast ? { serviceTier: 'fast' } : {}), cwd: dir, approvalPolicy: 'never', sandbox: 'read-only', ephemeral: true, baseInstructions: rules, config: codexConfig(servers) });
+        // An older Codex may take a model of its own that the plan no longer has: then the one its list names for this plan.
+        const has = model ? null : ask('model/list', { limit: 100 }).then((x) => (x && x.data) || []).catch(() => []); let r = await open(model);
+        if (has && r.model) { const list = await Promise.race([has, new Promise((y) => { const t = setTimeout(() => y([]), 4000); if (t.unref) t.unref(); })]); const seen = list.filter((m) => m && !m.hidden); if (seen.length && !list.some((m) => (m.model || m.id) === r.model)) { const m = seen.find((x) => x.isDefault) || seen[0]; r = await open(m.model || m.id); } }
+        thread = (r.thread && r.thread.id) || '';
       },
       async send(content) {
         cut = false; const over = new Promise((r) => { done = r; });
-        const r = await ask('turn/start', { threadId: thread, ...(think ? { effort: think } : {}), input: content.map((p) => (p.type === 'image' && !sees ? { type: 'text', text: NO_PICTURE } : p.type === 'image' ? { type: 'image', url: `data:${p.source.media_type};base64,${p.source.data}` } : { type: 'text', text: p.text })) });
+        const r = await ask('turn/start', { threadId: thread, ...(think ? { effort: think } : {}), input: content.map((p, i) => (p.type === 'image' && !sees ? { type: 'text', text: unseen(content, i) } : p.type === 'image' ? { type: 'image', url: `data:${p.source.media_type};base64,${p.source.data}` } : { type: 'text', text: p.text })) });
         turn = turn || (r.turn && r.turn.id) || ''; if (cut) stop(); await over;
       },
       cut() { cut = true; stop(); }, think(x) { think = x; },
@@ -159,7 +164,8 @@ function acp(c, { dir, rules, kind, model, effort, sees: may, startMs }) {
         if (effort) await choose(['effort', 'thought_level'], effort).catch(() => {});
       },
       async send(content) {
-        const prompt = content.map((p) => (p.type !== 'image' ? { type: 'text', text: p.text } : sees ? { type: 'image', mimeType: p.source.media_type, data: p.source.data } : { type: 'text', text: NO_PICTURE }));
+        if (may && !sees && content.some((p, i) => p.type === 'image' && unseen(content, i) !== NO_PICTURE)) me.blind();
+        const prompt = content.map((p, i) => (p.type !== 'image' ? { type: 'text', text: p.text } : sees ? { type: 'image', mimeType: p.source.media_type, data: p.source.data } : { type: 'text', text: unseen(content, i) }));
         // Where the protocol has no place for the rules they stand before the first message.
         if (first && kind !== 'grok') prompt.unshift({ type: 'text', text: `${rules}\n\nYou have no tools of your own here, and you must not try any: no shell, no files, no web. Answer with lines of the hand language only.` }); first = false; wrote = false; shut = false; other = false;
         const r = await ask('session/prompt', { sessionId: session, prompt }); const u = r.usage || (r._meta && r._meta.usage) || {}; me.used({ in: u.inputTokens || u.input_tokens, cached: u.cachedReadTokens || u.cachedInputTokens, out: u.outputTokens || u.output_tokens });
@@ -175,6 +181,7 @@ function wordsFor(name, text) {
   let t = String(text || '').replace(/\u001b\[[0-9;]*m/g, '').replace(/\s+/g, ' ').trim();
   try { const o = JSON.parse(t); t = String((o.error && o.error.message) || o.message || t); } catch (_) {} // Codex hands the service's answer on as it is
   if (SIGNED_OUT.test(t)) return `${name} is not signed in on this computer. Sign in to it, then try again.`;
+  if (/model is not supported when using Codex|requires a newer version of Codex/i.test(t)) return `${t.slice(0, 160)} The Codex on this computer may be too old for your plan: update it (npm install -g @openai/codex@latest), or pick another model in the settings.`;
   if (/usage limit|rate limit|limit reached|quota|\b429\b/i.test(t)) return `Your ${name} plan has reached its limit. ${t.slice(0, 160)}`;
   return t.slice(0, 300);
 }
@@ -189,11 +196,20 @@ function started({ kind, command, model, effort, spawnFn, env, cwd }) {
 
 const COMMANDS = { codex: ['codex'], grok: ['grok'], copilot: ['copilot'], cursor: ['cursor-agent'], kimi: ['kimi'], opencode: ['opencode'] };
 /** Where its program is on this computer; '' when it is not there. An app started from the Dock or the Start menu has no shell PATH, so the usual places are looked at too. */
-function findAgent(kind, { env = process.env, home = os.homedir(), platform = process.platform, exists = (f) => { try { return fs.statSync(f).isFile(); } catch (_) { return false; } } } = {}) {
+function findAgent(kind, { env = process.env, home = os.homedir(), platform = process.platform, exists = (f) => { try { return fs.statSync(f).isFile(); } catch (_) { return false; } }, names: inside = (d) => { try { return fs.readdirSync(d); } catch (_) { return []; } }, version = versionOf } = {}) {
   const win = platform === 'win32'; const p = win ? path.win32 : path.posix; const names = (COMMANDS[kind] || []).flatMap((n) => (win ? [`${n}.exe`, `${n}.cmd`] : [n]));
   const own = [p.join(home, '.local', 'bin'), p.join(home, `.${kind}`, 'bin')]; const shared = win ? [p.join(env.APPDATA || p.join(home, 'AppData', 'Roaming'), 'npm'), ...(env.LOCALAPPDATA ? [p.join(env.LOCALAPPDATA, 'cursor-agent')] : [])] : ['/opt/homebrew/bin', '/usr/local/bin', p.join(home, '.volta', 'bin'), p.join(home, '.npm-global', 'bin'), p.join(home, '.bun', 'bin')];
-  for (const d of [...String(env.PATH || env.Path || '').split(p.delimiter), ...own, ...shared]) if (d && p.isAbsolute(d)) for (const n of names) if (exists(p.join(d, n))) return p.join(d, n);
-  return '';
+  let first = ''; for (const d of [...String(env.PATH || env.Path || '').split(p.delimiter), ...own, ...shared]) if (!first && d && p.isAbsolute(d)) for (const n of names) if (!first && exists(p.join(d, n))) first = p.join(d, n);
+  if (kind !== 'codex') return first;
+  // OpenAI's extension for VS Code brings a Codex of its own and keeps it up to date; one that was installed by hand once may know only models that a plan no longer has.
+  const other = ['.vscode', '.vscode-insiders', '.cursor'].flatMap((x) => { const at = p.join(home, x, 'extensions'); return inside(at).filter((n) => /^openai\.chatgpt-/.test(n)).flatMap((n) => inside(p.join(at, n, 'bin')).map((m) => p.join(at, n, 'bin', m, win ? 'codex.exe' : 'codex'))); }).filter(exists);
+  if (!other.length) return first; const rank = (f) => (/(\d+)\.(\d+)\.(\d+)/.exec(version(f) || '') || [0, 0, 0, 0]).slice(1).map(Number); const newer = (a, b) => { const x = rank(a); const y = rank(b); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i]; return false; };
+  return other.reduce((best, f) => (!best || newer(f, best) ? f : best), first);
+}
+const versions = new Map();
+/** What a program says of its version, asked once for each file as it is; one that gave no answer is asked again after a minute. On Windows a program from npm is a .cmd, and that needs a shell. */
+function versionOf(file, run = spawnSync, now = Date.now) {
+  try { const at = `${file}:${fs.statSync(file).mtimeMs}`; const had = versions.get(at); if (!had || (!had.says && now() - had.when > 60000)) { const cmd = /\.(?:cmd|bat)$/i.test(file); const r = run(cmd ? `"${file}"` : file, ['--version'], { ...(cmd ? { shell: true } : {}), encoding: 'utf8', timeout: 5000, windowsHide: true, env: { ...process.env, PATH: [path.dirname(file), process.env.PATH].filter(Boolean).join(path.delimiter) } }); versions.set(at, { says: r.status === 0 ? String(r.stdout || '') : '', when: now() }); } return versions.get(at).says; } catch (_) { return ''; }
 }
 
 /** Its models, as it lists them itself: `[{ id, name, own, sees }]`, `own` the one it takes when none is named. Nothing is asked of an AI. */
@@ -222,14 +238,14 @@ async function agentModels({ kind, command, spawnFn = spawn, env = process.env, 
  * @param {string} [o.model]   one of its models; '' is its own choice
  * @param {boolean} [o.sees]   false: a model that takes no pictures
  */
-function createCliLines({ kind, command, model = '', effort = 'low', harder = 'high', sees = true, startMs = 45000, spawnFn = spawn, env = process.env, home = os.homedir(), ...rest }) {
+function createCliLines({ kind, command, model = '', effort = 'low', harder = 'high', fast = false, sees = true, startMs = 45000, spawnFn = spawn, env = process.env, home = os.homedir(), ...rest }) {
   if (!NAMES[kind]) throw new Error(`There is no way to ${kind}.`); const name = NAMES[kind]; allowed(kind, model);
-  const open = ({ dir, rules }) => (kind === 'codex' ? codex : acp)(started({ kind, command, model, effort, spawnFn, env, cwd: dir }), { dir, rules, model, effort, kind, sees, startMs, servers: kind === 'codex' ? serversOf(env, home) : [] });
+  const open = ({ dir, rules }) => (kind === 'codex' ? codex : acp)(started({ kind, command, model, effort, spawnFn, env, cwd: dir }), { dir, rules, model, effort, kind, sees, fast, startMs, servers: kind === 'codex' ? serversOf(env, home) : [] });
   return createClaudeLines({ ...rest, command, model, effort, harder, env, open, name, plain: (t) => wordsFor(name, t) });
 }
 /** Does it answer, signed in and with this model? One word is asked for; nothing of the screen is sent. → what it said; throws what is wrong. */
-async function askAgent({ kind, command, model = '', text = 'Answer with the one word: ready', spawnFn = spawn, env = process.env, home = os.homedir(), ms = 60000 }) {
-  if (!NAMES[kind]) throw new Error(`There is no way to ${kind}.`); allowed(kind, model); const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'swoopdive-')); const rules = 'Answer in one word.';
+async function askAgent({ kind, command, model = '', text = 'Answer with the one word: ready', rules = 'Answer in one word.', spawnFn = spawn, env = process.env, home = os.homedir(), ms = 60000 }) {
+  if (!NAMES[kind]) throw new Error(`There is no way to ${kind}.`); allowed(kind, model); const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'swoopdive-'));
   const c = (kind === 'codex' ? codex : acp)(started({ kind, command, model, effort: 'low', spawnFn, env, cwd }), { dir: cwd, rules, model, effort: 'low', kind, sees: true, servers: kind === 'codex' ? serversOf(env, home) : [] }); let late = null; let said = '';
   try {
     return await new Promise((yes, no) => {
@@ -240,4 +256,4 @@ async function askAgent({ kind, command, model = '', text = 'Answer with the one
   } finally { clearTimeout(late); c.stdin.end(); c.kill(); fs.rm(cwd, { recursive: true, force: true }, () => {}); }
 }
 
-module.exports = { createCliLines, askAgent, findAgent, agentModels, through, NAMES, codexConfig, serversOf, wordsFor };
+module.exports = { createCliLines, askAgent, findAgent, versionOf, agentModels, through, NAMES, codexConfig, serversOf, wordsFor };

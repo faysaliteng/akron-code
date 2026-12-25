@@ -62,10 +62,11 @@ function adapter(h, { platform, mapRole, backgroundPosting }) {
     ping: () => h.ping(),
     tree, node,
     clickAt: ({ x, y, button = 'left', clicks = 1, pid, pressMs, hold }) => h.call('click', compact({ x, y, button, clicks, pid, pressMs, hold: hold || undefined })),
-    drag: ({ x, y, x2, y2, button = 'left', pid, through, restMs, hold }) => h.call('drag', compact({ x, y, x2, y2, button, pid, restMs, through: through && through.length ? through : undefined, hold: hold || undefined })),
+    drag: ({ x, y, x2, y2, button = 'left', pid, through, restMs, ms, hold }) => h.call('drag', compact({ x, y, x2, y2, button, pid, restMs, ms, through: through && through.length ? through : undefined, hold: hold || undefined })),
     letGo: () => (h.letGo ? h.letGo() : false),
-    type: ({ text, pid, keyDelayMs, chunks }) => h.call('type', compact({ text, pid, keyDelayMs, chunks: chunks && !pid && platform === 'win32' ? true : undefined })),
+    type: ({ text, pid, keyDelayMs, holdMs, chunks, keys }) => h.call('type', compact({ text, pid, keyDelayMs, chunks: chunks && !pid && platform === 'win32' ? true : undefined, ...(keys && !pid && platform === 'win32' ? { keys: true, holdMs } : {}) })),
     key: ({ combo, pid, holdMs }) => h.call('key', compact({ combo, pid, holdMs })),
+    hush: () => h.call('hush', {}),
     scroll: ({ dx = 0, dy = 0, pid, x, y }) => h.call('scroll', compact({ dx, dy, pid, ...(platform === 'win32' ? { x, y } : {}) })),
     move: ({ x, y }) => h.call('move', { x, y }),
     activity: (args = {}) => h.call('activity', compact({ windowMs: args.windowMs, rebaseline: args.rebaseline ? true : undefined })),
@@ -96,6 +97,8 @@ function createWinNative({ helper, spawnFn, scriptPath: sp } = {}) {
     /** The mouse stays the person's: SwoopDive borrows it for the moment of a click and has a pointer of its own. The app it works in is in front, so their keys and clicks do pause it. */
     beside: (on) => { own = !!on; return h.call('beside', { on: own }).catch(() => null); },
     caret: () => h.call('caret', {}),
+    /** 2.3.0: a long text at once, over the clipboard, which holds afterwards what it held before: `{ pasted, why }`, as on the Mac. */
+    paste: ({ text, restMs, waitMs }) => h.call('paste', compact({ text, restMs, waitMs })),
     /** Does the window in front take keys yet? { ready, soon, app }: an app that still starts can be in front long before. */
     keys: () => h.call('keys', {}),
     tree: async (args) => { const key = JSON.stringify(compact(args)); const a = ahead; ahead = null; last = { key, args: compact(args) }; return a && a.key === key && Date.now() - a.at < 80 ? a.tree : base.tree(args); },

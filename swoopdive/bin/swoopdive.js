@@ -5,6 +5,7 @@
  *
  *   swoopdive see [--app Calculator]                      the current view as the agent reads it (element lines)
  *   swoopdive run "add 2 and 3" [--app Calculator] [--mode drive|background] [--backend claude|codex|grok|…|openai|gemini] [--allow-grants]
+ *   swoopdive run "…" --file photo.jpg [--file list.pdf]  files for the job, up to 300 MB each; they stay where they are
  *   swoopdive warm [--app Calculator]                     helper, first look and live session opened ahead (no picture sent)
  *   swoopdive run "…" --ai openrouter --model x/y          any AI service: its name or its address (key in SWOOPDIVE_AI_KEY)
  *   swoopdive services                                    the names --ai knows, and the AI servers running on this computer
@@ -35,7 +36,7 @@ const dd = require('..');
 
 const argv = process.argv.slice(2);
 const cmd = argv[0] && !argv[0].startsWith('--') ? argv[0] : 'help';
-const positional = argv.slice(1).filter((a, i, all) => !a.startsWith('--') && !(i > 0 && all[i - 1].startsWith('--') && !/^--(live|no-live|json|quiet|ask|blind|calls|allow-grants)$/.test(all[i - 1])));
+const positional = argv.slice(1).filter((a, i, all) => !a.startsWith('--') && !(i > 0 && all[i - 1].startsWith('--') && !/^--(live|no-live|json|quiet|ask|blind|calls|allow-grants)$|^--file=/.test(all[i - 1])));
 function flag(name, def) { const i = argv.indexOf(`--${name}`); if (i < 0) return def; const v = argv[i + 1]; return v && !v.startsWith('--') ? v : true; }
 
 function provider() {
@@ -87,11 +88,18 @@ function printEvent(e) {
   }
 }
 
+/** Files for the job: what they are is found out here, the hands may open these and no others. */
+let given = []; const withFiles = (o) => dd.createAgent({ ...o, files: () => given.map((f) => f.path) });
+async function takeFiles(sees) {
+  const paths = argv.flatMap((a, i) => (a === '--file' ? [argv[i + 1]] : /^--file=/.test(a) ? [a.slice(7)] : [])); if (!paths.length) return null; if (paths.some((p) => !p || p.startsWith('--'))) { console.error('--file needs the path of a file'); process.exit(2); }
+  const r = await dd.files.gather(paths); if (r.why.length) { console.error(r.why.join('\n')); process.exit(2); } given = r.files; if (sees) for (const f of given) f.pictures = await dd.files.picturesOf(f); console.error(dd.files.shown(given, { sees })); return { text: dd.files.told(given, { sees }), own: true, pictures: sees ? dd.files.pictured(given) : [] };
+}
 /** One job by a driver (Claude Code, or any AI service), told step by step on stderr, its answer on stdout. */
-async function drive(driver, tools) {
+async function drive(driver, tools, sees = true) {
+  const files = await takeFiles(sees);
   const app = String(flag('app', '') || ''); const t0 = Date.now(); const s = (ms) => (ms / 1000).toFixed(1);
   process.on('SIGINT', () => { driver.stop(); setTimeout(() => process.exit(130), 1500); });
-  const out = await driver.run({ task: app && app !== 'true' ? `${positional[0]} (in ${app})` : positional[0], onEvent: (e) => { if (e.kind === 'action') console.error(require('../src/claude-driver').told(e, Date.now() - t0)); } });
+  const out = await driver.run({ task: app && app !== 'true' ? `${positional[0]} (in ${app})` : positional[0], files, onEvent: (e) => { if (e.kind === 'action') console.error(require('../src/claude-driver').told(e, Date.now() - t0)); } });
   if (flag('json', false)) console.log(JSON.stringify(out, null, 2)); else { console.log(out.message); console.error(`${out.status}: ${out.actions} actions, ${s(out.ms)} s`); }
   driver.close(); if (tools) await tools.close(); setTimeout(() => process.exit(out.status === 'done' ? 0 : 1), 1600);
 }
@@ -105,7 +113,7 @@ async function main() {
   if (cmd === 'help' || cmd === '--help') { console.error(require('fs').readFileSync(__filename, 'utf8').split('\n').slice(3).filter((l, i, all) => i < all.indexOf(' */')).map((l) => l.replace(/^ \* ?/, '')).join('\n')); return; }
   if (cmd === 'mcp') {
     const { createSwoopDiveTools, serve } = require('../src/mcp');
-    await serve({ tools: createSwoopDiveTools({ createAgent: dd.createAgent, humanChecks: CAPTCHA, marks: marks(), ...(process.argv.includes('--ask') ? { approvals: 'ask' } : {}) }), version: require('../package.json').version });
+    await serve({ tools: createSwoopDiveTools({ createAgent: dd.createAgent, humanChecks: CAPTCHA, marks: marks(), guides: dd.guides.ours(), ...(process.argv.includes('--ask') ? { approvals: 'ask' } : {}) }), version: require('../package.json').version });
     process.exit(0);
   }
   if (cmd === 'services') {
@@ -121,19 +129,19 @@ async function main() {
     if (!model && known && known.local) { const here = (await dd.services.findLocal()).find((s) => s.id === known.id); model = (here && here.models[0]) || ''; }
     if (!model) { console.error(`Which model? --model NAME; swoopdive models --ai ${ai} lists them.`); process.exit(2); }
     const said = String(flag('format', '')); const door = ['openai', 'anthropic'].includes(said) ? { base: dd.baseOf(baseUrl), format: said, sees: !flag('blind', false) } : await dd.findDoor({ baseUrl, apiKey, model });
-    const tools = require('../src/mcp').createSwoopDiveTools({ createAgent: dd.createAgent, inWords: true, humanChecks: CAPTCHA, marks: marks(), ...(process.argv.includes('--ask') ? { approvals: 'ask' } : {}) });
-    await drive(dd.createChatDriver({ baseUrl: door.base, apiKey, model, format: door.format, sees: door.sees !== false && !flag('blind', false), hands: flag('calls', false) ? 'calls' : 'lines', humanChecks: CAPTCHA, tools: () => tools }), tools); return;
+    const tools = require('../src/mcp').createSwoopDiveTools({ createAgent: withFiles, inWords: true, humanChecks: CAPTCHA, marks: marks(), ...(process.argv.includes('--ask') ? { approvals: 'ask' } : {}) });
+    await drive(dd.createChatDriver({ baseUrl: door.base, apiKey, model, format: door.format, sees: door.sees !== false && !flag('blind', false), hands: flag('calls', false) ? 'calls' : 'lines', humanChecks: CAPTCHA, tools: () => tools }), tools, door.sees !== false && !flag('blind', false)); return;
   }
   const wanted = String(flag('backend', process.env.SWOOPDIVE_LIVE_BACKEND || '')).toLowerCase();
   if (dd.AGENTS[wanted] && ['run', 'models'].includes(cmd)) {
     const command = dd.findAgent(wanted); if (!command) { console.error(`${dd.AGENTS[wanted]} is not on this computer.`); process.exit(2); }
     if (cmd === 'models') { for (const m of await dd.agentModels({ kind: wanted, command })) console.log(`${m.id}${m.own ? '   (its own choice)' : ''}${m.sees ? '' : '   (takes no pictures)'}`); return; }
     if (!positional[0]) { console.error('run needs a task in quotes'); process.exit(2); }
-    const model = flag('model', ''); const effort = flag('effort', ''); const tools = require('../src/mcp').createSwoopDiveTools({ createAgent: dd.createAgent, inWords: true, humanChecks: CAPTCHA, marks: marks(), ...(process.argv.includes('--ask') ? { approvals: 'ask' } : {}) });
-    await drive(dd.createCliLines({ kind: wanted, command, humanChecks: CAPTCHA, tools: () => tools, sees: !flag('blind', false), ...(model && model !== true ? { model: String(model) } : {}), ...(effort && effort !== true ? { effort: String(effort) } : {}), maxMs: Number(flag('max-ms', 900000)) }), tools); return;
+    const model = flag('model', ''); const effort = flag('effort', ''); const tools = require('../src/mcp').createSwoopDiveTools({ createAgent: withFiles, inWords: true, humanChecks: CAPTCHA, marks: marks(), ...(process.argv.includes('--ask') ? { approvals: 'ask' } : {}) });
+    await drive(dd.createCliLines({ kind: wanted, command, humanChecks: CAPTCHA, tools: () => tools, sees: !flag('blind', false), ...(model && model !== true ? { model: String(model) } : {}), ...(effort && effort !== true ? { effort: String(effort) } : {}), maxMs: Number(flag('max-ms', 900000)) }), tools, !flag('blind', false)); return;
   }
   if (cmd === 'run' && (wanted === 'claude' || (!wanted && !process.env.OPENAI_API_KEY && !process.env.GEMINI_API_KEY))) {
-    const model = flag('model', ''); const effort = flag('effort', ''); const tools = flag('calls', false) ? null : require('../src/mcp').createSwoopDiveTools({ createAgent: dd.createAgent, inWords: true, humanChecks: CAPTCHA, marks: marks(), ...(process.argv.includes('--ask') ? { approvals: 'ask' } : {}) }); const claude = dd.createClaudeDriver({ humanChecks: CAPTCHA, entry: { command: process.execPath, args: [__filename, 'mcp', ...(CAPTCHA ? ['--allow-captcha'] : [])] }, ...(tools ? { tools: () => tools, hands: 'lines' } : {}), ...(model ? { model: String(model) } : {}), ...(effort ? { effort: String(effort) } : {}), maxMs: Number(flag('max-ms', 900000)) });
+    const model = flag('model', ''); const effort = flag('effort', ''); const tools = flag('calls', false) ? null : require('../src/mcp').createSwoopDiveTools({ createAgent: withFiles, inWords: true, humanChecks: CAPTCHA, marks: marks(), ...(process.argv.includes('--ask') ? { approvals: 'ask' } : {}) }); const claude = dd.createClaudeDriver({ humanChecks: CAPTCHA, entry: { command: process.execPath, args: [__filename, 'mcp', ...(CAPTCHA ? ['--allow-captcha'] : [])] }, ...(tools ? { tools: () => tools, hands: 'lines' } : {}), ...(model ? { model: String(model) } : {}), ...(effort ? { effort: String(effort) } : {}), maxMs: Number(flag('max-ms', 900000)) });
     if (claude.installed() || wanted === 'claude') {
       if (!positional[0]) { console.error('run needs a task in quotes'); process.exit(2); }
       await drive(claude, tools); return;
@@ -143,7 +151,7 @@ async function main() {
   const rt = realtime();
   if (cmd === 'models') { if (!p || !p.listModels) return console.log('(no chat provider with a model list; the live backend is ' + (rt ? `${rt.backend} ${rt.model}` : 'not configured') + ')'); for (const m of await p.listModels()) console.log(m); return; }
   const home = process.env.SWOOPDIVE_HOME || path.join(os.homedir(), '.swoopdive');
-  const agent = dd.createAgent({
+  const agent = withFiles({
     humanChecks: CAPTCHA, realtime: rt, provider: p || undefined, journalDir: path.join(home, 'journal'), grantsFile: path.join(home, 'grants.json'),
     confirm: async ({ title, lines }) => ask(`\n${title || 'SwoopDive asks'}\n  ${lines.join('\n  ')}\nAllow? [y/N] `),
     // --allow-grants: the per-app grant is given without a question (the safety gate's own cards still ask).
@@ -158,9 +166,10 @@ async function main() {
     if (cmd === 'run') {
       const task = positional[0];
       if (!task) { console.error('run needs a task in quotes'); process.exit(2); }
+      const files = await takeFiles(false);
       const w = await agent.warm({ app }).catch(() => null);
       if (w && !w.live) { console.error(w.liveError ? `The live model could not be reached: ${w.liveError}` : `${dd.NO_LIVE} Install Claude Code and sign in, or set OPENAI_API_KEY or GEMINI_API_KEY (--backend gemini).`); process.exitCode = 2; return; }
-      const out = await agent.run({ task, app, speed: String(flag('speed', 'balanced')), mode: String(flag('mode', 'drive')), maxMs: Number(flag('max-ms', 300000)) });
+      const out = await agent.run({ task: files ? `${task}\n\n${files.text}` : task, app, speed: String(flag('speed', 'balanced')), mode: String(flag('mode', 'drive')), maxMs: Number(flag('max-ms', 300000)) });
       if (out.evidence && out.evidence.text) console.error(`      on screen (${out.evidence.app || 'app'}): ${out.evidence.text.replace(/\s+/g, ' ').slice(0, 300)}`);
       if (out.timing && Array.isArray(out.timing.steps)) for (const st of out.timing.steps) console.error(`      step ${st.cmd}: see→cmd ${fmt(st.obsToCmdMs)} · wait ${fmt(st.queueMs)} · run ${fmt(st.execMs)}${st.under ? ` · under ${st.under}` : ''}`);
       if (flag('json', false)) console.log(JSON.stringify(out, null, 2));

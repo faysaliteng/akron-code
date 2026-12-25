@@ -37,12 +37,12 @@ const EFFORT = /(?:^|[/:~])(?:gpt-(?:[5-9]|oss)|o[1-9](?:-|$)|gemini-(?:2\.5|[3-
 const openai = {
   path: '/chat/completions',
   headers: (key, base) => (key ? { authorization: `Bearer ${key}`, ...(/\.azure\.com$/.test(new URL(base).hostname) ? { 'api-key': key } : {}) } : {}),
-  talk({ system = '', text, picture = null, limit = 24000 }) {
-    const see = (t, p) => [{ type: 'text', text: t }, { type: 'image_url', image_url: { url: dataUrl(p) } }]; const old = memory(limit);
-    const messages = [...(system ? [{ role: 'system', content: system }] : []), { role: 'user', content: picture ? see(text, picture) : text }]; const parts = new WeakMap(); // what a message of the user is made of: each part can be cut by itself
+  talk({ system = '', text, picture = null, pictures = [], limit = 24000 }) {
+    const see = (t, p) => [{ type: 'text', text: t }, { type: 'image_url', image_url: { url: dataUrl(p) } }]; const given = pictures.flatMap((p) => see(p.label, p)); /* of the user's files: they stay for the whole job */ const old = memory(limit);
+    const messages = [...(system ? [{ role: 'system', content: system }] : []), { role: 'user', content: given.length ? [...(picture ? see(text, picture) : [{ type: 'text', text }]), ...given] : picture ? see(text, picture) : text }]; const first = given.length ? messages[messages.length - 1] : null; const parts = new WeakMap(); // what a message of the user is made of: each part can be cut by itself
     const user = (words) => { for (const w of words) messages.push({ role: 'user', content: w }); };
     return {
-      messages, user,
+      messages, user, show(more) { messages.push({ role: 'user', content: more.flatMap((p) => see(p.label, p)) }); },
       answer(m) {
         messages.push({ role: 'assistant', content: m.text || (m.calls.length ? null : '(…)'), ...(m.thought ? { reasoning_content: m.thought } : {}), ...(m.details ? { reasoning_details: m.details } : {}),
           ...(m.calls.length ? { tool_calls: m.calls.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: object(c.args) ? c.args || '{}' : '{}' }, ...(c.extra ? { extra_content: c.extra } : {}) })) } : {}) });
@@ -54,8 +54,8 @@ const openai = {
       },
       /** The same without functions: what happened, the screen and the user's words are one message of the user; right after the job itself it is part of that. */
       told(r, pic, words) {
-        const last = messages[messages.length - 1]; const head = last && last.role === 'user' && typeof last.content === 'string' ? last : null; const more = words.length ? `\n\nThe user says now: ${words.join('\n')}` : ''; const m = head || { role: 'user' }; if (!parts.has(m)) { const was = head ? head.content : ''; parts.set(m, was ? [() => was] : []); } const mine = parts.get(m);
-        let screen = r.screen; let shown = pic; const put = () => { const t = mine.map((f) => f()).filter(Boolean).join('\n\n').trim() || 'Go on.'; m.content = shown ? see(t, shown) : t; }; mine.push(() => `${[r.said, screen].filter(Boolean).join('\n\n')}${more}`.trim()); put(); if (!head) messages.push(m);
+        const last = messages[messages.length - 1]; const head = last && last.role === 'user' && (typeof last.content === 'string' || last === first) ? last : null; const more = words.length ? `\n\nThe user says now: ${words.join('\n')}` : ''; const m = head || { role: 'user' }; if (!parts.has(m)) { const was = !head ? '' : head === first ? text : head.content; parts.set(m, was ? [() => was] : []); } const mine = parts.get(m);
+        let screen = r.screen; let shown = pic; const put = () => { const t = mine.map((f) => f()).filter(Boolean).join('\n\n').trim() || 'Go on.'; m.content = m === first ? [...(shown ? see(t, shown) : [{ type: 'text', text: t }]), ...given] : shown ? see(t, shown) : t; }; mine.push(() => `${[r.said, screen].filter(Boolean).join('\n\n')}${more}`.trim()); put(); if (!head) messages.push(m);
         if (r.screen) old.add({ cost: tokens(r.screen), whole: r.whole !== false, cut: () => { screen = '(What stood on the screen then is left out.)'; put(); } }); if (pic) { old.add({ cost: 1500, picture: true, cut: () => { shown = null; put(); } }); old.pictures(PICTURES * 2, PICTURES); }
         if (old.long()) old.cut();
       },
@@ -97,14 +97,14 @@ const THOUGHT = /^(?:redacted_)?thinking$/; const LONG = 60000; // about as many
 const anthropic = {
   path: '/messages',
   headers: (key, base) => ({ 'anthropic-version': '2023-06-01', ...(key ? { 'x-api-key': key, ...(/(?:^|\.)anthropic\.com$/.test(new URL(base).hostname) ? {} : { authorization: `Bearer ${key}` }) } : {}) }),
-  talk({ system = '', text, picture = null, limit = LONG }) {
+  talk({ system = '', text, picture = null, pictures = [], limit = LONG }) {
     const see = (p) => ({ type: 'image', source: { type: 'base64', media_type: p.mimeType || 'image/jpeg', data: p.data } }); const say = (t) => ({ type: 'text', text: t });
-    const messages = [{ role: 'user', content: [say(text), ...(picture ? [see(picture)] : [])] }]; const old = memory(limit);
+    const messages = [{ role: 'user', content: [say(text), ...pictures.flatMap((p) => [say(p.label), see(p)]), ...(picture ? [see(picture)] : [])] }]; const old = memory(limit);
     const user = (words) => { const c = words.filter((w) => String(w).trim()).map(say); if (c.length) messages.push({ role: 'user', content: c }); };
     const bare = () => { let had = false; for (const m of messages) if (m.role === 'assistant') { const c = m.content.filter((b) => !THOUGHT.test(b.type)); if (c.length !== m.content.length) { had = true; m.content = c.length ? c : [say('(…)')]; } } return had; };
     const cut = () => { const done = old.cut(); if (done) bare(); return done; };
     return {
-      system, messages, user,
+      system, messages, user, show(more) { const c = more.flatMap((p) => [say(p.label), see(p)]); const last = messages[messages.length - 1]; if (last.role === 'user') last.content.push(...c); else messages.push({ role: 'user', content: c }); },
       answer(m) { const c = m.blocks.filter((b) => b.type !== 'text' || String(b.text).trim()); messages.push({ role: 'assistant', content: c.length ? c : [say('(…)')] }); },
       results(list, pic, words) {
         const content = list.map((r) => { const b = { type: 'tool_result', tool_use_id: r.id, content: [say(full(r) || 'Done.')], ...(r.isError ? { is_error: true } : {}) }; if (r.screen) old.add({ cost: tokens(r.screen), whole: r.whole !== false, cut: () => { b.content = [say(short(r))]; } }); return b; });

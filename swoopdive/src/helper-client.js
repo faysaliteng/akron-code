@@ -19,7 +19,7 @@ const path = require('path');
 
 const BIN_NAME = 'akron-computer-helper';
 // Commands that move the mouse, press keys or raise an app.
-const INPUT_CMDS = new Set(['move', 'click', 'down', 'up', 'drag', 'scroll', 'type', 'key', 'activate', 'open', 'ax_press', 'ax_node']);
+const INPUT_CMDS = new Set(['move', 'click', 'down', 'up', 'drag', 'scroll', 'type', 'key', 'paste', 'activate', 'open', 'ax_press', 'ax_node']);
 
 class HelperUnavailable extends Error {
   /** `sent`: the request had already reached the helper, so it may have partly run. */
@@ -43,6 +43,7 @@ function locateHelper({ env = process.env, resourcesPath = process.resourcesPath
 /** Default per-command timeout: typing scales with the text, a tree walk with its budget. */
 function timeoutFor(cmd, args = {}) {
   if (cmd === 'type') return 4000 + String(args.text || '').length * (Number(args.keyDelayMs) || 30) * 1.6 + String(args.text || '').length * 15;
+  if (cmd === 'paste') return 20000 + (Number(args.waitMs) || 2500) + (Number(args.restMs) || 0); // it waits for a program that is busy, and the clipboard has to be given back: it is not cut off before
   if (cmd === 'key') return 4000 + Math.min(10000, Number(args.holdMs) || 0);
   if (cmd === 'ax_find' || cmd === 'ax_press') return 5000 + Math.min(15000, Number(args.budgetMs) || 4000);
   if (cmd === 'ax_tree') return 5000 + Math.min(15000, Number(args.budgetMs) || 2500); // SwoopDive: a whole-tree read

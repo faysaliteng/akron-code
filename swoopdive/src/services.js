@@ -50,6 +50,10 @@ function baseOf(url) {
 }
 /** 'here' on this computer, 'near' without encryption in the own network, '' everywhere else. */
 function where(url) { let u; try { u = new URL(baseOf(url)); } catch (_) { return ''; } return HERE.test(u.hostname) ? 'here' : u.protocol === 'http:' ? 'near' : ''; }
+/** A model that Ollama lists on this computer but runs on its own servers: it says so itself, and its name ends in "cloud". */
+const cloudy = (m, about) => !!(about && (about.remote_host || about.remote_model)) || /[:-]cloud$/i.test(String(m || ''));
+/** Where the words and pictures end up: as `where`, and 'cloud' for a model that is only called through this computer. */
+function runsAt(url, model) { const w = where(url); return w && cloudy(model) ? 'cloud' : w; }
 /** What it is called, for a person. */
 function nameOf(url) { let u; try { u = new URL(baseOf(url)); } catch (_) { return ''; } const s = SERVICES.find((x) => x.url && new URL(x.url).host === u.host); return s ? s.name : u.host; }
 
@@ -71,15 +75,15 @@ async function findLocal({ fetchFn = (...a) => fetch(...a), ms = 1500, services 
   const ask = async (url, o = {}) => { const r = await fetchFn(url, { redirect: 'error', signal: AbortSignal.timeout(ms), ...o }); if (!r.ok) throw new Error(String(r.status)); return r.json(); };
   const all = await Promise.all(services.map(async (s) => {
     try {
-      const j = await ask(`${s.url}/models`); let models = (Array.isArray(j.data) ? j.data : []).map((m) => m && m.id).filter((x) => typeof x === 'string' && !/embed/i.test(x)).slice(0, 60);
+      let cloud = []; const j = await ask(`${s.url}/models`); let models = (Array.isArray(j.data) ? j.data : []).map((m) => m && m.id).filter((x) => typeof x === 'string' && !/embed/i.test(x)).slice(0, 60);
       // Ollama says what each model can do: the seeing ones first, and of them those that call functions (a job needs only text, learning by watching needs functions).
       if (s.id === 'ollama') {
-        const can = new Map(await Promise.all(models.map(async (m) => { try { const i = await ask(s.url.replace(/\/v1$/, '/api/show'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: m }) }); return [m, i.capabilities]; } catch (_) { return [m, null]; } })));
-        const has = (m, c) => { const x = can.get(m); return !Array.isArray(x) || x.includes(c); }; const worth = (m) => (has(m, 'vision') ? 2 : 0) + (has(m, 'tools') ? 1 : 0); models = models.filter((m) => has(m, 'completion')).sort((a, b) => worth(b) - worth(a));
+        const can = new Map(await Promise.all(models.map(async (m) => { try { const i = await ask(s.url.replace(/\/v1$/, '/api/show'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: m }) }); if (cloudy(m, i)) cloud.push(m); return [m, i.capabilities]; } catch (_) { if (cloudy(m)) cloud.push(m); return [m, null]; } })));
+        const has = (m, c) => { const x = can.get(m); return !Array.isArray(x) || x.includes(c); }; const worth = (m) => (has(m, 'vision') ? 2 : 0) + (has(m, 'tools') ? 1 : 0); models = models.filter((m) => has(m, 'completion')).sort((a, b) => cloud.includes(a) - cloud.includes(b) || worth(b) - worth(a)); cloud = models.filter((m) => cloud.includes(m));
       }
-      return { id: s.id, name: s.name, url: s.url, models };
+      return { id: s.id, name: s.name, url: s.url, models, ...(cloud.length ? { cloud } : {}) };
     } catch (_) { return null; }
   }));
   return all.filter(Boolean);
 }
-module.exports = { SERVICES, byId, whose, baseOf, where, nameOf, doors, findLocal };
+module.exports = { SERVICES, byId, whose, baseOf, where, runsAt, nameOf, doors, findLocal };

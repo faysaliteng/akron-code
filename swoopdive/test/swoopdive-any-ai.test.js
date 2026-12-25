@@ -3,7 +3,7 @@ require('./helpers/seal');
 /** Any AI service: whose key it is, where an address answers and in which format, models without eyes, and models on this computer. Made-up services play their part. */
 const test = require('node:test');
 const assert = require('node:assert');
-const { createChatDriver, findDoor, listModels } = require('../src/chat-driver'); const { whose, baseOf, where, nameOf, doors, findLocal, SERVICES } = require('../src/services');
+const { createChatDriver, findDoor, listModels } = require('../src/chat-driver'); const { whose, baseOf, where, nameOf, doors, findLocal, runsAt, SERVICES } = require('../src/services');
 const KEY = 'svc_0123456789abcdef'; const PIC = { type: 'image', data: 'AAAA', mimeType: 'image/jpeg' };
 const json = (x, status = 200) => new Response(JSON.stringify(x), { status, headers: { 'content-type': 'application/json' } });
 
@@ -98,6 +98,13 @@ test('any AI: a model on this computer: no key, no encryption, and it must be ab
   await assert.rejects(find(host({ '/v1/chat/completions': chat((b) => ('word' in red(b) ? { word: 'none' } : red(b))) }), 'http://localhost:11434', { apiKey: '' }), /context length of 32,000/);
   const f = host({ '/v1/models': () => json({ data: [{ id: 'gemma:4b' }, { id: 'qwen-vl' }, { id: 'nomic-embed-text' }, { id: 'llama3' }] }), '/api/show': (b) => json({ capabilities: { 'gemma:4b': ['completion', 'vision'], 'qwen-vl': ['completion', 'vision', 'tools'], llama3: ['completion', 'tools'] }[b.model] }) });
   assert.deepStrictEqual(await findLocal({ fetchFn: (u, q) => (u.includes(':11434') ? f.fetch(u, q) : Promise.reject(new TypeError('no'))) }), [{ id: 'ollama', name: 'Ollama', url: 'http://localhost:11434/v1', models: ['qwen-vl', 'gemma:4b', 'llama3'] }]);
+});
+
+test('any AI: a model that Ollama only passes on to its own servers is told as such, stands behind those of this computer, and is never called a model of this computer', async () => {
+  const f = host({ '/v1/models': () => json({ data: [{ id: 'big:cloud' }, { id: 'gpt-oss:120b-cloud' }, { id: 'renamed' }, { id: 'cloudy:7b' }, { id: 'small' }] }), '/api/show': (b) => json({ capabilities: b.model === 'small' ? ['completion'] : ['completion', 'vision', 'tools'], ...(b.model === 'renamed' ? { remote_host: 'https://ollama.com:443', remote_model: 'big' } : {}) }) });
+  const [r] = await findLocal({ fetchFn: (u, q) => (u.includes(':11434') ? f.fetch(u, q) : Promise.reject(new TypeError('no'))) });
+  assert.deepStrictEqual(r.models.slice(0, 2), ['cloudy:7b', 'small']); assert.deepStrictEqual([...r.cloud].sort(), ['big:cloud', 'gpt-oss:120b-cloud', 'renamed']);
+  const at = 'http://localhost:11434/v1'; assert.deepStrictEqual([runsAt(at, 'big:cloud'), runsAt(at, 'gpt-oss:120b-cloud'), runsAt(at, 'cloudy:7b'), runsAt('https://api.openai.com/v1', 'x'), runsAt('http://192.168.1.5:11434/v1', 'big:cloud')], ['cloud', 'cloud', 'here', '', 'cloud']);
 });
 
 test('any AI: keys and addresses: whose they are, and what is not taken', () => {

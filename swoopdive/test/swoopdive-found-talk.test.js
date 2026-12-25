@@ -24,7 +24,7 @@ test('found: however often the talk is cut back, the newest screen is in the que
 
 test('found: paths, times and the many ways to write a click are read as they are meant', () => {
   const typed = (l) => readLine(l).steps.find((s) => s.action === 'type').text; const one = (l) => { const { action, ...s } = readLine(l).steps[0]; return [action, s]; };
-  assert.strictEqual(typed('fill File name = C:\\Users\\nina\\reports\\total.txt'), 'C:\\Users\\nina\\reports\\total.txt'); assert.strictEqual(typed('type C:\\temp\\notes.txt'), 'C:\\temp\\notes.txt'); assert.strictEqual(typed('type cd C:\\repos\\new\\n'), 'cd C:\\repos\\new\n'); assert.strictEqual(typed('fill Path = \\\\server\\new\\team'), '\\\\server\\new\\team'); assert.strictEqual(typed('type hello\\nworld\\n'), 'hello\nworld\n');
+  assert.strictEqual(typed('fill File name = C:\\Users\\nina\\reports\\total.txt'), 'C:\\Users\\nina\\reports\\total.txt'); assert.strictEqual(typed('type C:\\temp\\notes.txt'), 'C:\\temp\\notes.txt'); assert.strictEqual(typed('type cd C:\\repos\\new\\n'), 'cd C:\\repos\\new\n'); assert.strictEqual(typed('fill Path = \\\\server\\new\\team'), '\\\\server\\new\\team'); assert.strictEqual(typed('type hello\\nworld\\n'), 'hello\nworld\n'); assert.strictEqual(typed('type if x:\\n    y = 1'), 'if x:\n    y = 1', 'no drive, a line end');
   assert.strictEqual(typed('fill Email = "kim@site.example"'), 'kim@site.example'); assert.strictEqual(typed('fill A = "x" and "y"'), '"x" and "y"');
   assert.strictEqual(one('wait until Your order')[1].text, 'Your order'); assert.strictEqual(one('wait for Your order')[1].text, 'Your order'); assert.strictEqual(one('wait For You')[1].text, 'For You'); assert.strictEqual(one('wait 2s')[1].ms, 2000); assert.strictEqual(one('wait 1.5 seconds')[1].ms, 1500);
   for (const l of ['click at 400 105', 'click (400, 105)', 'click 400 105']) { const [a, s] = one(l); assert.strictEqual(a, 'click'); assert.deepStrictEqual([s.x, s.y], [400, 105], l); } assert.strictEqual(one('right-click 400 105')[1].button, 'right'); assert.strictEqual(one('double-click Name')[1].clicks, 2); assert.strictEqual(one('double_click 5 6')[1].clicks, 2);
@@ -56,7 +56,7 @@ test('found: a line to the AI that breaks off in the middle of an answer does no
 
 test('found: when the Claude process ends between two questions, the next one is told the whole screen', async () => {
   const w = k.screen([B('Next', 100, 100), T('Welcome to the shop', 300, 50), T('Another line here', 300, 90)]); const f = k.claude(['click Next\n', 'stop x']); // the second question may still go to the process that is ending
-  w.onDid = (kind) => { if (kind === 'click') { w.set([...w.items, T('Kim says hello', 600, 90)]); setTimeout(() => f.made[0].kill(), 5); } }; const d = createClaudeLines({ command: '/x/bin/claude', tools: () => w.tools, spawnFn: f.spawnFn, slowMs: 500, silentMs: 8000 }); await d.run({ task: 'order it' });
+  w.onDid = (kind) => { if (kind === 'click') { w.set([...w.items, T('Kim says hello', 600, 90)]); setImmediate(() => f.made[0].kill()); } }; const d = createClaudeLines({ command: '/x/bin/claude', tools: () => w.tools, spawnFn: f.spawnFn, slowMs: 500, silentMs: 8000 }); await d.run({ task: 'order it' });
   const last = f.asked[f.asked.length - 1]; assert.strictEqual(f.made.length, 2); assert.match(last, /Welcome to the shop/); assert.match(last, /Kim says hello/); await w.tools.close();
 });
 

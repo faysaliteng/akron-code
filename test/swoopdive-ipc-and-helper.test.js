@@ -42,7 +42,7 @@ test('the Swift helper source has the SwoopDive commands and a bumped version', 
   const src = fs.readFileSync(path.join(ROOT, 'native/computer-helper/AkronComputerHelper.swift'), 'utf8');
   assert.match(src, /case "ax_tree":\s*return try axTree\(req\)/);
   assert.match(src, /case "ax_node":\s*return try axNode\(req\)/);
-  assert.match(src, /let HELPER_VERSION = "1\.15\.2"/);
+  assert.match(src, /let HELPER_VERSION = "1\.20\.1"/);
   // Phase 4: the live stream, the masked frame, the input monitor and the mark on the event source.
   for (const cmd of ['watch_start', 'watch_stop', 'watch_status', 'frame']) assert.match(src, new RegExp(`case "${cmd}":`), cmd);
   assert.match(src, /contains\("--monitor"\) \{ runMonitor\(\) \}/);

@@ -32,6 +32,23 @@ test('Windows: the helper starts through Windows\' own PowerShell, and hit, stre
   assert.strictEqual(n.monitorBin(), '/x/h.ps1'); assert.strictEqual(typeof n.monitorSpawn, 'function');
 });
 
+test('Windows: a long text goes in at once, a program that draws itself gets real keys, and the clipboard is handed back', async () => {
+  const calls = []; const n = createWinNative({ scriptPath: '/x/h.ps1', spawnFn: () => child((r) => { calls.push(r); return r.cmd === 'paste' ? { ok: true, pasted: false, why: 'clipboard' } : { ok: true }; }) });
+  assert.strictEqual((await n.paste({ text: 'a\nb', restMs: 250 })).why, 'clipboard'); await n.type({ text: 's', keyDelayMs: 5, holdMs: 5, keys: true }); await n.type({ text: 's', keyDelayMs: 4, holdMs: 4 }); await n.type({ text: 's', keys: true, holdMs: 5, pid: 7 });
+  assert.deepStrictEqual(calls.map(({ id, ...r }) => r), [{ text: 'a\nb', restMs: 250, cmd: 'paste' }, { text: 's', keyDelayMs: 5, keys: true, holdMs: 5, cmd: 'type' }, { text: 's', keyDelayMs: 4, cmd: 'type' }, { text: 's', pid: 7, cmd: 'type' }]); n.stop();
+  const { timeoutFor, INPUT_CMDS } = require('../src/helper-client'); assert.ok(timeoutFor('paste', { waitMs: 2500, restMs: 250 }) > 12000 + 3000 + 1500 + 250, 'a helper that is cut off keeps what the person had copied'); assert.ok(INPUT_CMDS.has('paste'), 'half done it is not done again, and no test types into a real program');
+  const cs = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'native', 'computer-helper-win', 'AkronWinHelper.cs'), 'utf8'); const part = (from, to) => { const i = cs.indexOf(from); assert.ok(i > 0, from); return cs.slice(i, cs.indexOf(to, i)); };
+  assert.match(cs, /case "paste": return PasteText\(r\);/); assert.match(part('static readonly string[] ACTS', ';'), /"paste"/, 'one hand: never at the same time as a reflex');
+  for (const name of ['ExcludeClipboardContentFromMonitorProcessing', 'CanIncludeInClipboardHistory', 'CanUploadToCloudClipboard']) assert.ok(part('static readonly string[] UNSEEN', ';').includes(name), name);
+  const back = part('static bool PutBack(', '\n  }'); assert.ok(back.indexOf('GetClipboardOwner() == hand.Handle', back.indexOf('if (open)')) < back.indexOf('EmptyClipboard()'), 'what somebody copied meanwhile stays: asked once more when nobody else can write');
+  const paste = part('static Dictionary<string, object> PasteText(', '\n  }'); assert.ok(paste.indexOf('Keep(kept)') < paste.indexOf('EmptyClipboard()'), 'kept whole before anything is touched'); assert.ok(paste.indexOf('Awake()') < paste.indexOf('EmptyClipboard()')); assert.strictEqual(paste.match(/"ctrl\+v"/g).length, 1, 'the keys are never pressed twice: the text would stand there twice');
+});
+
+test('Windows: Enter and the slash of the number pad are the keys of the number pad', () => {
+  const cs = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'native', 'computer-helper-win', 'AkronWinHelper.cs'), 'utf8');
+  assert.match(cs, /EXTENDED = new HashSet<int>\([^;]*0x6F, PAD_ENTER \}\)/); assert.match(cs, /\{ "numpadenter", PAD_ENTER \}/); assert.match(cs, /wVk = \(ushort\)\(vk & 0xFF\)/); assert.match(cs, /\{ "numpadequal", "=" \}/, 'a PC has none there: the sign itself');
+});
+
 test('the request that starts a slow helper may take longer; the ones after it may not', async () => {
   let slow = 700; const c = createHelperClient({ platform: 'win32', platforms: ['win32'], binPath: '/x', startMs: 3000, spawnFn: () => { const k = child(); k.stdin.write = () => setTimeout(() => k.stdout.emit('data', '{"ok":true}\n'), slow); return k; } });
   assert.strictEqual((await c.call('signal', {}, { timeoutMs: 500 })).ok, true);

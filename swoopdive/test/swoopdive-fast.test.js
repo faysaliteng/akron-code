@@ -148,9 +148,95 @@ test('live: only a stop word on its own stops the job', async () => {
 });
 
 test('live: a long text goes in pieces, a short one and a terminal key by key; look with a point enlarges that part', async () => {
-  const pc = computer({ front: APP }); await pc.begin('write'); await pc.do('type', { text: 'x'.repeat(300) }); await pc.do('type', { text: 'short' });
+  const pc = computer({ front: APP, controls: [{ ...button('Letter', 100, 100), kind: 'text area', role: 'AXTextArea' }] }); await pc.begin('write'); await pc.do('type', { text: 'x'.repeat(300) }); await pc.do('type', { text: 'short' });
   const typed = pc.calls.filter((c) => c[0] === 'type').map((c) => c[1]); assert.strictEqual(typed.map((c) => c.text).join('').length, 305); assert.strictEqual(typed[0].chunks, true); assert.strictEqual(typed[0].text.length, 160); assert.ok(!typed[typed.length - 1].chunks);
   const z = await pc.do('look', { x: 400, y: 250 }); assert.strictEqual(z.zoom, true); assert.ok(z.newest_frame > 0); await pc.end();
+});
+
+test('live: a program that draws everything itself shows no field and takes one letter from each key: there a long text goes letter by letter too', async () => {
+  const none = ['AXCloseButton', 'AXMinimizeButton', 'AXFullScreenButton'].map((subrole, i) => ({ ...button('', 20 + 20 * i, 10), subrole })); const pc = computer({ front: APP, controls: none }); await pc.begin('write'); await pc.do('type', { text: 'x'.repeat(300) });
+  const typed = pc.calls.filter((c) => c[0] === 'type').map((c) => c[1]); assert.strictEqual(typed.map((c) => c.text).join('').length, 300); assert.ok(typed.every((c) => !c.chunks && c.holdMs === 1 && c.keyDelayMs === 1)); await pc.end();
+  // Blender 5.3: the system also tells the words of the title bar and what lies in its buttons. They are above the content, and nothing changes by them.
+  const bar = [...none, { ...button('* Untitled', 206, 22), kind: 'text', role: 'AXStaticText' }, { ...button('', 102, 22), kind: 'group', role: 'AXGroup' }, { ...button('Untitled', 400, 300), kind: 'window', role: 'AXWindow', frame: { x: 0, y: 0, w: 800, h: 600 } }];
+  const newer = computer({ front: APP, controls: bar }); await newer.begin('write'); await newer.do('type', { text: 'x'.repeat(300) }); await newer.do('type', { text: '2.5' }); const c = newer.calls.filter((x) => x[0] === 'type').map((x) => x[1]); assert.ok(c.every((x) => !x.chunks && x.holdMs <= 5), JSON.stringify(c[0])); assert.strictEqual(c.pop().holdMs, 5); await newer.end();
+  const page = computer({ front: APP, controls: [...bar, button('Post', 300, 400)] }); await page.begin('write'); await page.do('type', { text: 'x'.repeat(300) }); assert.ok(page.calls.filter((x) => x[0] === 'type').every((x) => x[1].chunks), 'a program with controls takes it in pieces'); await page.end();
+});
+
+test('live: Windows, too, gives a program that draws itself real keys, on a fine screen as well; everything else gets letters as before', async () => {
+  const parts = (k) => [{ ...button('', 400, 300), kind: 'window', role: 'AXWindow', frame: { x: 0, y: 0, w: 800, h: 600 } }, ...['Minimize', 'Maximize', 'Close'].map((t, i) => ({ ...button(t, 0, 0), frame: { x: 800 - (3 - i) * 46 * k, y: 1, w: 46 * k, h: 30 * k } }))];
+  const typed = async (controls, texts) => { const pc = computer({ front: { name: 'Draws', pid: 5 }, controls, deps: { platform: 'win32' } }); await pc.begin('write'); for (const t of texts) await pc.do('type', { text: t }); const c = pc.calls.filter((x) => x[0] === 'type').map((x) => x[1]); await pc.end(); return c; };
+  for (const k of [1, 2]) { const c = await typed(parts(k), ['s', 'x'.repeat(300)]); assert.ok(c.length > 1 && c.every((x) => x.keys && !x.chunks && x.holdMs >= 1 && x.holdMs <= 5), `${k}: ${JSON.stringify(c[0])}`); assert.strictEqual(c.map((x) => x.text).join('').length, 301); }
+  const page = await typed([...parts(2), button('Post', 300, 400)], ['x'.repeat(300)]); assert.ok(page.every((x) => x.chunks && !x.keys), JSON.stringify(page[0]));
+});
+
+test('live: a text that may already have gone in is not typed a second time', async () => {
+  const letter = `Dear Kim,\n\n${'We look forward to it. '.repeat(12)}\n\nAll the best\nLena\n`;
+  for (const [e, again] of [[{ code: 'busy' }, false], [{ sent: true }, false], [{ code: 'bad_cmd' }, true]]) {
+    const pc = computer({ front: APP, native: { paste: async () => { throw Object.assign(new Error('the app does not answer; look before typing again'), e); } } }); await pc.begin('write it'); const r = await pc.do('type', { text: letter });
+    const n = pc.calls.filter((c) => c[0] === 'type').length; assert.strictEqual(r.ok, again, JSON.stringify([e, r])); assert.strictEqual(n > 0, again, JSON.stringify(e)); await pc.end();
+  }
+});
+
+test('live: a long text goes in at once and the clipboard keeps what it held; where that cannot be, it is typed, and nobody waits a second time', async () => {
+  const title = ['AXCloseButton', 'AXMinimizeButton'].map((subrole, i) => ({ ...button('', 20 + 20 * i, 10), subrole })); const code = 'import bpy\nfor i in range(3):\n    print(i)'; const letter = `Dear Kim,\n\n${'We look forward to it. '.repeat(12)}\n\nAll the best\nLena\n`;
+  const at = async (over, texts, answer = { ok: true, pasted: true }, task = 'write it') => { const put = []; const pc = computer({ front: APP, ...over, native: { paste: async (o) => { put.push(o.text); return answer; }, ...(over.native || {}) } }); await pc.begin(task); const got = []; for (const t of texts) got.push(await pc.do('type', { text: t })); const typed = pc.calls.filter((c) => c[0] === 'type').map((c) => c[1].text).join(''); const keys = pc.calls.filter((c) => c[0] === 'key').map((c) => c[1].combo); await pc.end(); return { put, typed, keys, got }; };
+  let r = await at({ controls: title }, [code]); assert.deepStrictEqual([r.put, r.typed, r.keys, r.got[0].ok], [[code], '', [], true]); assert.match(r.got[0].note, /at once/);
+  r = await at({}, [letter]); assert.deepStrictEqual([r.put, r.typed, r.keys], [[letter.trimEnd()], '', ['return']], 'the last Return is a key, so that what it sends is sent');
+  r = await at({ controls: title }, ['2.5', 'Cube.001', 'add cube\n']); assert.deepStrictEqual([r.put, r.typed], [[], '2.5Cube.001add cube\n'], 'a number or a name is typed');
+  r = await at({}, ['See you on Friday.', `a\t${'b'.repeat(700)}`]); assert.strictEqual(r.put.length, 0, 'neither a sentence nor the cells of a table');
+  r = await at({ controls: title }, [code, code], { ok: true, pasted: false, why: 'not taken' }); assert.strictEqual(r.put.length, 1, 'a program that does not take it is not asked twice'); assert.match(r.typed, /import bpy/); assert.ok(r.got.every((x) => x.ok));
+  r = await at({ controls: title }, [code, code], { ok: true, pasted: false, why: 'clipboard' }); assert.strictEqual(r.put.length, 2, 'the next time the clipboard may be free'); assert.match(r.typed, /import bpy/);
+  r = await at({ front: { name: 'Terminal', bundleId: 'com.apple.Terminal', pid: 9 } }, [`echo ${'a'.repeat(700)}`]); assert.strictEqual(r.put.length, 0, 'every key by itself in a terminal');
+});
+
+test('live: in a program that draws itself the entry of the menu that was just opened is meant, not the same word that stood there before, and a click planned into that menu is made', async () => {
+  const title = ['AXCloseButton', 'AXMinimizeButton'].map((subrole, i) => ({ ...button('', 20 + 20 * i, 10), subrole })); const w = (text, x, y, find) => ({ text, x, y, w: 40, h: 12, ...(find === text ? { mx: x, my: y, mw: 40, mh: 12, whole: true } : { mx: 0, my: 0, mw: 0, mh: 0, whole: false }) });
+  const stood = [['Add', 100, 60], ['Cube', 600, 100]]; let open = []; let opensAt = 0; let menu = []; let pc = null; const words = async ({ find }) => { if (opensAt && pc.now() >= opensAt) { open = menu; opensAt = 0; } return [...stood, ...open].map((x) => w(...x, find)); };
+  pc = computer({ front: APP, controls: title, words, native: { patch: async () => ({ known: true, diff: 0.9 }) } }); await pc.begin('add a cube'); const spots = () => pc.calls.filter((c) => c[0] === 'click').map((c) => [c[1].x, c[1].y]);
+  assert.strictEqual((await pc.do('click', { name: 'Add' })).ok, true); menu = [['Mesh', 100, 90], ['Cube', 220, 90]]; opensAt = pc.now() + 200;
+  assert.strictEqual((await pc.do('click', { name: 'Cube' })).ok, true); assert.deepStrictEqual(spots(), [[120, 66], [240, 96]], 'the menu is waited for, and its entry taken');
+  await pc.end();
+  // Without a click before it, two of the same name stay two.
+  open = [['Cube', 220, 90]]; opensAt = 0; pc = computer({ front: APP, controls: title, words }); await pc.begin('click the cube'); assert.match((await pc.do('click', { name: 'Cube' })).reason, /2 times/); await pc.end();
+});
+
+test('live: in a program that draws itself keys are really pressed, look-alike letters and cut-off names are found, and a click may stand beside the words', async () => {
+  const title = ['AXCloseButton', 'AXMinimizeButton'].map((subrole, i) => ({ ...button('', 20 + 20 * i, 10), subrole })); const seen = [['Proiect from View', 100, 60], ['Smart UV Project...', 100, 90], ['Base C...', 300, 200], ['Metallic', 300, 230], ['Cube.001', 500, 300]];
+  const words = async ({ find }) => seen.map(([text, x, y]) => ({ text, x, y, w: 60, h: 12, ...(find === text ? { mx: x, my: y, mw: 60, mh: 12, whole: true } : { mx: 0, my: 0, mw: 0, mh: 0, whole: false }) }));
+  const pc = computer({ front: APP, platform: 'darwin', controls: title, words }); await pc.begin('put the picture on it'); const last = (k) => pc.calls.filter((c) => c[0] === k).pop()[1];
+  assert.strictEqual((await pc.do('click', { name: 'Project from View' })).ok, true); assert.deepStrictEqual([last('click').x, last('click').y, last('click').real], [130, 66, true]);
+  assert.strictEqual((await pc.do('click', { name: 'Base Color' })).ok, true); assert.deepStrictEqual([last('click').x, last('click').y], [330, 206]);
+  assert.strictEqual((await pc.do('click', { name: 'Base Color', dx: 80, dy: 0 })).ok, true); assert.deepStrictEqual([last('click').x, last('click').y], [410, 206], 'beside the words');
+  assert.match((await pc.do('click', { name: 'Cube.OO1' })).reason, /no control named/, 'a name with numbers is taken as it is'); assert.match((await pc.do('click', { name: 'Object from View' })).reason, /no control named/);
+  await pc.do('key', { combo: 'cmd+a' }); assert.strictEqual(last('key').real, true); await pc.do('key', { combo: 'a' }); assert.ok(!last('key').real); for (const [said, is] of [['numpad 1', 'numpad1'], ['num7', 'numpad7'], ['numpad .', 'numpaddecimal']]) { assert.strictEqual((await pc.do('key', { combo: said })).ok, true, said); assert.strictEqual(last('key').combo, is); } await pc.end();
+  const app = computer({ front: APP, platform: 'darwin', controls: [...title, button('Save', 200, 200)] }); await app.begin('save'); await app.do('key', { combo: 'cmd+a' }); assert.ok(!app.calls.filter((c) => c[0] === 'key').pop()[1].real, 'a program with controls gets them as ever'); await app.end();
+});
+
+test('live: letters follow each other quickly everywhere but in a calculator and a terminal', async () => {
+  const pause = async (front) => { const pc = computer({ front }); await pc.begin('write'); await pc.do('type', { text: 'See you on Friday' }); const c = pc.calls.filter((x) => x[0] === 'type').map((x) => x[1]); await pc.end(); return Math.max(...c.map((x) => x.keyDelayMs)); };
+  assert.ok((await pause(APP)) <= 4); assert.strictEqual(await pause({ name: 'Terminal', bundleId: 'com.apple.Terminal', pid: 9 }), 20);
+});
+
+/** An editor for code, as far as keys go: Return keeps the indentation of the line, and gives one step more behind a colon. */
+function editor(calls, before = '') {
+  const rows = before.split('\n'); let y = rows.length - 1; let x = rows[y].length;
+  for (const [kind, a] of calls) {
+    if (kind === 'type') for (const ch of a.text) { assert.ok(ch !== '\n'); rows[y] = rows[y].slice(0, x) + ch + rows[y].slice(x); x++; }
+    if (kind !== 'key') continue; const k = a.combo;
+    if (k === 'return') { const own = /^ */.exec(rows[y])[0]; const more = own + (/:\s*$/.test(rows[y].slice(0, x)) ? '    ' : ''); rows.splice(y + 1, 0, more + rows[y].slice(x)); rows[y] = rows[y].slice(0, x); y++; x = more.length; }
+    else if (k === 'up' || k === 'down') { const to = y + (k === 'up' ? -1 : 1); assert.ok(to >= 0 && to < rows.length, 'stays in the text'); y = to; x = Math.min(x, rows[y].length); }
+    else if (k === 'ctrl+e' || k === 'end') x = rows[y].length; else assert.fail(k);
+  }
+  return rows.join('\n');
+}
+test('live: code stands in an editor as it was written, whatever the editor indents by itself; words without indentation and a terminal are typed as ever', async () => {
+  const code = 'import bpy\nfor i in range(3):\n    if i:\n        print(i)\n\n    x = [\n        1,\n    ]\nprint("done")\n'; const hands = (pc) => pc.calls.filter((c) => c[0] === 'type' || c[0] === 'key');
+  for (const controls of [[], [{ ...button('Code', 100, 100), kind: 'text area', role: 'AXTextArea' }]]) for (const before of ['', '# mine\n', '# mine']) {
+    const pc = computer({ front: APP, controls: controls.map((c) => ({ ...c })) }); await pc.begin('write the script'); const a = await pc.do('type', { text: code }); assert.strictEqual(a.ok, true); assert.match(a.note, /console/); const b = await pc.do('type', { text: 'def f():\n    return 1' }); assert.strictEqual(b.ok, true);
+    assert.strictEqual(editor(hands(pc), before), `${before}${code}def f():\n    return 1`); await pc.end();
+  }
+  const pc = computer({ front: APP }); await pc.begin('write'); const c = await pc.do('type', { text: 'Dear Kim,\n\nsee you on Friday.\nLena' }); assert.ok(!c.note); assert.strictEqual(hands(pc).filter((x) => x[0] === 'key').length, 0); await pc.end();
+  const long = computer({ front: APP }); await long.begin('write'); assert.strictEqual((await long.do('type', { text: `a = 1\n${'    b = 2\n'.repeat(900)}` })).ok, true); assert.match((await long.do('type', { text: 'x'.repeat(30001) })).reason, /longer than 30000/); await long.end();
 });
 
 test('gate: scripts fetched and run, wiping commands and codes sent to the user in all their spellings; harmless words do not pause', () => {

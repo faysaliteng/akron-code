@@ -37,8 +37,8 @@ test('hands: the snapshot tells what is there but out of view, of a password fie
 
 test('hands: both helpers know the new words, hold no key longer than the click, and the person\'s mouse is not frozen', () => {
   const mac = fs.readFileSync(['../native/computer-helper-mac', '../../native/computer-helper'].map((d) => path.join(__dirname, d, 'AkronComputerHelper.swift')).find((f) => fs.existsSync(f)), 'utf8'); const win = fs.readFileSync(path.join(__dirname, '../native/computer-helper-win/AkronWinHelper.cs'), 'utf8');
-  assert.match(mac, /localEventsSuppressionInterval = 0/); assert.strictEqual((mac.match(/held = holdKeys\(text\(req\["hold"\]\)\); defer \{ held = \[\] \}/g) || []).length, 2); assert.match(mac, /case "show":/); assert.match(win, /case "show":/); assert.strictEqual((win.match(/finally \{ Hold\(keys, true\);/g) || []).length, 2);
-  for (const f of ['native-mac.js', 'native.js']) { const s = fs.readFileSync(path.join(__dirname, '../src', f), 'utf8'); assert.match(s, /clickAt: \(\{[^)]*hold \}\)/, f); assert.match(s, /through: through && through\.length \? through : undefined/, f); }
+  assert.match(mac, /localEventsSuppressionInterval = 0/); assert.strictEqual((mac.match(/held = holdKeys\(text\(req\["hold"\]\)\); pressModifiers\(held\); defer \{ if targetPid == nil, !beside \{ releaseModifiers\(held\) \} else if realKeys, !held\.isEmpty \{[^}]*\}[^}]*\}; held = \[\] \}/g) || []).length, 2); assert.match(mac, /case "show":/); assert.match(win, /case "show":/); assert.strictEqual((win.match(/finally \{ Hold\(keys, true\);/g) || []).length, 2);
+  for (const f of ['native-mac.js', 'native.js']) { const s = fs.readFileSync(path.join(__dirname, '../src', f), 'utf8'); assert.match(s, /clickAt: \(\{[^)]*hold(?:, real)? \}\)/, f); assert.match(s, /through: through && through\.length \? through : undefined/, f); }
 });
 
 test('hands: an open menu that is a window of its own (Windows 11) is found by name, before the window it hangs over', async () => {

@@ -12,13 +12,14 @@
  *
  * A step that has more to it may be written as JSON, with the fields of swoopdive_step.
  */
-const { readMark } = require('./marks'); const { readKeep } = require('./memory'); const { covered } = require('./addresses');
+const { readMark } = require('./marks'); const { readKeep } = require('./memory'); const { readSkill } = require('./skills'); const { readPlan } = require('./plans'); const { covered } = require('./addresses');
 const MOD = process.platform === 'darwin' ? 'cmd' : 'ctrl';
 
 const HANDS = `You write only lines like these, one action per line, no other words, no markdown:
 open Calculator            an app comes to the front ("browser" is the user's browser)
 click Next                 a control by its name, exactly as it stands on the screen, also when it is out of sight further down or up; it waits by itself until that name is there, so does fill; menus: click Format > Text > Center
 click 511 413              the middle of a thing that has no name, or whose name is there more than once
+click Color +120 +0        a thing without a name, by the words beside it: 120 to the right of "Color", 0 below (fill Width +90 +0 = 20 as well). It waits for these words, so it can be written before they are there
 double 511 413             also: right 511 413, double Name, right Name
 hover Name                 the pointer only rests on it, nothing is pressed: for a menu or a hint that opens under the pointer (also hover 511 413)
 press Name = 1500          the button stays down that many ms: for what wants a long press (also press 511 413 = 1500)
@@ -29,6 +30,7 @@ set Volume = 63            a slider stands exactly at that value afterwards (als
 type Some text\\n           goes where the keyboard is; \\n is Return (a Windows path is written as it is: C:\\temp\\notes.txt)
 key ${MOD}+l
 scroll 20                  down 20 lines, about a screen (-20: up; scroll 20 at 300 400)
+stroke 300 400 > 350 320 > 420 380 > 500 300     draws one smooth line through these points with the button held, as a hand does: to draw or to paint (at the end: in 2 s, for how slowly). A drag through more than two points makes corners
 drag 100 200 > 300 400     also by name: drag Report.pdf > Archive (drag 100 200 > 300 400 rest 800: it waits 800 ms at the end before it lets go, where something has to open or snap in first)
 react 320 410 x6           for what is too fast to ask you about, or comes again and again: the hands click by themselves, within hundredths of a second, each time the thing at that place or one just like it is there, here 6 times (react orange x3: whatever is orange; react 320 410 x9 key space: presses a key instead)
 steer 300 200 > 480 350 x4  for a thing that moves with the arrow keys: it goes from the first place to the thing at the second, round what is in its way, then to the next one like that, here 4 in all (at the end: keys wasd, if letters move it)
@@ -41,14 +43,16 @@ look                       you get a picture of the screen (look 300 400: that p
 note Shop A 12.50          keeps something you will need later: in a long job what you read before is no longer there
 mark done Uneed            in a job over many things: this one is through (mark skip SaaSHub | takes no entries from AI agents   it cannot be done, and why; mark later Fazier | waits for a mail)
 tell Shield or sword? I take the sword now.   a sentence to the user while you go on: rarely, for what they want to know at once, or for a choice that is theirs; say what you do until they answer, and do it
+yours Now you: three strokes below mine.     their turn: it is said to the user, your hands keep off, and the next picture comes when they have done something and rest, or with what they answer; so it is also the way to ask them something in the middle. It is the last line of an answer (yours Crop | Click here.  or  yours 300 400 | Click here.  your pointer rests on that place; only yours: they are not through yet, you wait on without a word)
 quiet                      before done, when the user now talks with somebody or listens to something that you opened (a call, a meeting, a lesson): you say nothing and hear only your name until they call you
+facts                      when the user wants what somebody says in a video, a talk or a call checked while it goes on: it is heard and looked up beside you, claim by claim, and shown to them. Start or find what they mean first, then write facts and done. What stands written on the screen you check yourself
 done Order 77 | It is ordered.   every part of the job is done, and it is over when the words before | stand on the screen; the sentence after it is read aloud to the user
 stop It is sold out.       it cannot be done`;
 
 const NUM = '(-?\\d+(?:\\.\\d+)?)'; const AT = new RegExp(`^${NUM}[ ,;]+${NUM}$`);
 /** \n, \t and \\ as they are meant; anything else stays as it stands. */
 const signs = (t) => String(t).replace(/\\([nrt\\])/g, (_, c) => ({ n: '\n', r: '\n', t: '\t', '\\': '\\' }[c]));
-const PATH = /(?:(?<![a-z])[a-z]:\\(?!\\)|(?<![\\\w])\\\\(?=\w[\w.-]*\\(?!\\)))(?:(?!\\n(?:$|\\n))[^"\r\n<>|*?])*/gi;
+const PATH = /(?:(?<![a-z])[a-z]:\\(?!\\|[nrt](?:\s|\\[nrt]|$))|(?<![\\\w])\\\\(?=\w[\w.-]*\\(?!\\)))(?:(?!\\n(?:$|\\n))[^"\r\n<>|*?])*/gi;
 const real = (t) => { const s = String(t); let out = ''; let i = 0; for (const m of s.matchAll(PATH)) { out += signs(s.slice(i, m.index)) + m[0]; i = m.index + m[0].length; } return out + signs(s.slice(i)); };
 const bare = (t) => { const s = String(t).trim(); const m = /^(["'“‘`])(.*)(["'”’`])$/.exec(s); return m && { '"': '"', "'": "'", '“': '”', '‘': '’', '`': '`' }[m[1]] === m[3] && !m[2].includes(m[1]) ? m[2].trim() : s; };
 /** Where a click goes: a place, or a name (a name with a place behind it is the place, and the name says what is meant there). */
@@ -124,15 +128,20 @@ function readLine(line) {
     case 'key': case 'keys': return t ? keysOf(t) : null;
     case 'scroll': { const p = new RegExp(`^(up|down)?\\s*${NUM}?(?:\\s+lines?)?(?:\\s+at\\s+${NUM}[ ,]+${NUM})?$`, 'i').exec(t); if (!p) return null; const n = p[2] == null ? 20 : +p[2]; return step({ action: 'scroll', dy: /up/i.test(p[1] || '') ? -Math.abs(n) : n, ...(p[3] ? { x: +p[3], y: +p[4] } : {}) }); }
     case 'drag': { const w = /^(.*?)[\s,]+(?:and\s+)?rest\s+(\d+(?:\.\d+)?)\s*(ms|s|secs?|seconds?)?$/i.exec(t); if (w) { const x = readLine(`drag ${w[1]}`); return x && x.steps && x.steps.length === 1 ? { steps: [{ ...x.steps[0], rest: Math.min(10000, inMs(w[2], w[3])) }] } : null; } let n = t.split(/\s*(?:->|→|>)\s*/); if (n.length === 1 && !AT.test(t.split(/\s+to\s+/)[0].trim())) n = t.split(/\s+(?:to|onto|into)\s+/); if (n.length === 2 && !(AT.test(n[0].trim()) && AT.test(n[1].trim()))) { const from = aim(n[0]); const to = aim(n[1]); return from && to ? step({ action: 'drag', ...from, ...(to.x != null ? { x2: to.x, y2: to.y } : { onto: to.name }) }) : null; } const p = t.split(/\s*(?:->|→|>|\bto\b)\s*/).map((x) => AT.exec(x.trim())); return p.length === 2 && p[0] && p[1] ? step({ action: 'drag', x: +p[0][1], y: +p[0][2], x2: +p[1][1], y2: +p[1][2] }) : p.length > 2 && p.every(Boolean) ? step({ action: 'drag', x: +p[0][1], y: +p[0][2], path: p.slice(1).map((q) => [+q[1], +q[2]]) }) : null; }
+    case 'stroke': case 'paint': { const w = /^(.*?)[\s,]+(?:in|for|over)\s+(\d+(?:\.\d+)?)\s*(ms|s|secs?|seconds?)?$/i.exec(t); const p = (w ? w[1] : t).split(/\s*(?:->|→|>|\bto\b)\s*/).map((x) => AT.exec(x.trim())); if (p.length < 2 || !p.every(Boolean)) return null; const at1 = p.map((q) => [+q[1], +q[2]]); const last = at1.pop(); return step({ action: 'drag', smooth: true, x: at1[0][0], y: at1[0][1], x2: last[0], y2: last[1], ...(at1.length > 1 ? { path: at1.slice(1, 80) } : {}), ...(w ? { ms: Math.max(100, Math.min(10000, inMs(w[2], w[3] || (Number(w[2]) <= 10 ? 's' : 'ms')))) } : {}) }); }
+    case 'yours': { const i = t.indexOf('|'); const o = i > 0 ? aim(t.slice(0, i)) : AT.test(t.trim()) ? aim(t) : null; return step({ action: 'yours', ...(o ? (o.x != null ? { x: o.x, y: o.y } : { name: o.name }) : {}), text: bare(i < 0 ? (o ? '' : t) : t.slice(i + 1)).slice(0, 600) }); }
     case 'wait': if (/^(?:until\s+)?gone[:\s]+\S/i.test(t)) return step({ action: 'wait', text: bare(t.replace(/^(?:until\s+)?gone[:\s]+/i, '')), gone: true, ms: 15000 }); { const n = /^(?:for\s+)?(\d+(?:\.\d+)?)\s*(?:s|secs?|seconds?)$/i.exec(t) || /^(?:for\s+)?(\d|10|\d\.\d)$/.exec(t); if (n) return step({ action: 'wait', ms: Math.round(n[1] * 1000), full: true }); } const ms = /^(?:for\s+)?(\d+)(?:\s*ms)?$/.exec(t); return ms ? step({ action: 'wait', ms: +ms[1], full: true }) : t ? step({ action: 'wait', text: bare(t.replace(/^(?:until|for)\s+(?=\S)/, '')), ms: 10000 }) : step({ action: 'wait', ms: 1500 });
     case 'gone': return t ? step({ action: 'wait', text: bare(t), gone: true, ms: 15000 }) : null;
     case 'look': { const p = AT.exec(t.replace(/^at\s+/i, '')); return step({ action: 'look', ...(p ? { x: +p[1], y: +p[2] } : {}) }); }
     case 'react': { const m2 = /^(?:(change)\s+)?(?:(-?\d+)[ ,]+(-?\d+)|([a-z]+(?: [a-z]+)?))?(?:\s*(?:x|×|times)\s*(\d+))?(?:\s+key\s+(\S+))?$/i.exec(t); if (!m2 || (!m2[2] && !m2[4])) return null; const times = m2[5] ? +m2[5] : 1; return step({ action: 'react', ...(m2[2] ? { x: +m2[2], y: +m2[3] } : { color: m2[4].toLowerCase() }), times, ms: Math.min(120000, 20000 + times * 2000), ...(m2[1] ? { when: 'change' } : {}), ...(m2[6] ? { combo: m2[6] } : {}) }); }
     case 'steer': { const q = /^(-?\d+)[ ,]+(-?\d+)\s*(?:->|→|>|\bto\b)\s*(-?\d+)[ ,]+(-?\d+)(?:\s*(?:x|×|times)\s*(\d+))?(?:\s+keys?\s+(\w+))?$/i.exec(t); if (!q) return null; const n = q[5] ? +q[5] : 1; const w = /^wasd$/i.test(q[6] || ''); return step({ action: 'react', when: 'steer', x: +q[1], y: +q[2], x2: +q[3], y2: +q[4], combo: w ? 'w' : 'up', times: n, ms: Math.min(120000, 30000 + n * 10000), ...(w ? { keys: 'wasd' } : {}) }); }
     case 'mark': { const k = readMark(t); return k ? { steps: [], mark: k } : null; }
-    case 'remember': case 'forget': case 'learn': { const k = readKeep(verb, t); return k ? { steps: [], keep: k } : null; }
+    case 'remember': case 'forget': case 'learn': case 'lesson': { const k = readKeep(verb, t); return k ? { steps: [], keep: k } : null; }
+    case 'skill': case 'findskill': case 'newskill': case 'lastskill': case 'editskill': case 'dropskill': case 'offskill': case 'onskill': { const k = readSkill(verb, t); return k ? { steps: [], skill: k } : null; }
+    case 'plan': { const k = /^(?:add|change|yes|pause|go|now|skip|delete|back|list)\b/i.test(t) ? readPlan(t) : null; return k ? { steps: [], plan: k } : null; }
     case 'tell': return t && !/^(?:\S+\s+)?=/.test(t) ? { steps: [], tell: bare(t).slice(0, 400) } : null;
     case 'quiet': return t ? null : { steps: [], quiet: true };
+    case 'facts': return t ? null : { steps: [], facts: true };
     case 'ask': { const k = /^(send|buy)\W*$/i.exec(t); return k ? { steps: [], asks: k[1].toLowerCase() === 'buy' ? 'pay' : 'send' } : null; }
     case 'yes': { const k = /^(send|buy)\b[\s:|,;.–—-]*(\S[^\n]*)$/iu.exec(t); return k ? { steps: [], yes: { what: k[1].toLowerCase() === 'buy' ? 'pay' : 'send', words: bare(k[2]) } } : null; }
     case 'note': { const n = t.replace(/^:\s*/, ''); return n ? { steps: [], note: n.slice(0, 300) } : null; }
@@ -146,9 +155,12 @@ function readLine(line) {
 const COUNTS = /^\s*(?:[-*•]\s+|\d{1,2}[.)]\s+)?(?:(?:if|unless|until)\b.*?:\s+)?(?:fill|pick|set|drag)\s/;
 /** `feed(all, over)` with everything written so far; over: the answer is complete, so the last line is too. steps: what the finished lines say, from: the line each came from; end: how the job shall end; odd: lines that are no action; stuck: the last of them was one that the others count on; notes: what it wants to keep; wild: it goes round in circles or writes without end, and what came from there on (`upTo`) is not taken: whoever asked breaks the answer off. */
 const ROUND = 60; const ENDLESS = 600;
-/** `held(step)`: why this step is not to be done, or ''. The line counts as not done, and so does everything after it. */
-function createLineReader({ held = null } = {}) {
-  let from = 0; let bar = false; let lines = 0; let looks = 0; const r = { steps: [], from: [], end: null, odd: [], stuck: false, notes: [], marks: [], keeps: [], quiet: false, asks: '', yes: null, tells: [], wild: false, held: '', upTo: 0, feed };
+/** `held(step)`: why this step is not to be done, or ''. The line counts as not done, and so does everything after it. `skill(line)`: whether what comes after it has to wait for the text of that skill; without it there are no skills, and such a line is no action. */
+/** `done`: steps that were done in advance (known.js). Lines at the very beginning that say them once more are left out. */
+function createLineReader({ held = null, skill = null, done = null } = {}) {
+  let at = done && done.length ? 0 : -1; const key = (s) => JSON.stringify(['action', 'app', 'name', 'combo', 'text'].map((k) => String(s[k] == null ? '' : s[k]).trim().toLowerCase())); const bare = (s) => !s.if && !s.unless && !s.until && !s.press && !s.hold && !s.button && s.on === undefined && !(s.clicks > 1);
+  const again = (l) => { if (at < 0) return false; const fits = (k) => l.length && k + l.length <= done.length && l.every((s, i) => bare(s) && key(s) === key(done[k + i])); if (at) { if (fits(at)) { at += l.length; return true; } } else for (let k = 0; k < done.length; k++) if (fits(k)) { at = k + l.length; return true; } at = -1; return false; };
+  let from = 0; let bar = false; let lines = 0; let looks = 0; const r = { steps: [], from: [], end: null, odd: [], stuck: false, notes: [], marks: [], keeps: [], skills: [], awaits: false, plans: [], quiet: false, facts: false, asks: '', yes: null, tells: [], theirs: false, wild: false, held: '', upTo: 0, feed };
   const round = () => r.from.length >= ROUND && new Set(r.from.slice(-ROUND)).size <= 3;
   function feed(all, over = false) {
     const text = String(all || '');
@@ -156,13 +168,14 @@ function createLineReader({ held = null } = {}) {
       let i = text.indexOf('\n', from); if (i < 0) { if (!over || from >= text.length) break; i = text.length; }
       const line = text.slice(from, i); from = i + 1; const x = readLine(line); if (line.trim()) lines++; if (lines > ENDLESS) { r.wild = true; r.upTo = i - line.length; break; }
       // An answer of several lines: what comes after the sentence belongs to it. Action lines after the end are no answer and are not carried out.
-      if (x && x.tell && !r.end) { r.tells.push(x.tell); continue; } if (x && (x.quiet || x.asks || x.yes)) { r.quiet = r.quiet || !!x.quiet; r.asks = x.asks || r.asks; r.yes = x.yes || r.yes; continue; } if (r.end) { if (x && x.keep) { r.keeps.push(x.keep); continue; } if ((r.end.say || bar) && line.trim() && (!x || x.note || /^\s*(?:[-*•`]|\d|\p{Lu}|hover\b)/u.test(line)) && !/^\s*(?:done|stop)\b/.test(line)) r.end.say += `${r.end.say ? '\n' : ''}${line.trim()}`; continue; }
+      if (x && x.plan) { r.plans.push(x.plan); continue; } if (x && x.tell && !r.end) { r.tells.push(x.tell); continue; } if (r.awaits) continue; if (x && x.skill) { if (!skill) { r.odd.push(line.trim()); continue; } r.skills.push(x.skill); r.awaits = !r.end && !!skill(x.skill); continue; } if (x && (x.quiet || x.facts || x.asks || x.yes)) { r.quiet = r.quiet || !!x.quiet; r.facts = r.facts || !!x.facts; r.asks = x.asks || r.asks; r.yes = x.yes || r.yes; continue; } if (r.end) { if (x && x.keep) { r.keeps.push(x.keep); continue; } if ((r.end.say || bar) && line.trim() && (!x || x.note || /^\s*(?:[-*•`]|\d|\p{Lu}|hover\b)/u.test(line)) && !/^\s*(?:done|stop)\b/.test(line)) r.end.say += `${r.end.say ? '\n' : ''}${line.trim()}`; continue; }
+      if (r.theirs && !(x && (x.note || x.keep || x.end))) continue; // what comes after their turn is only known when they have had it
       if (r.stuck && !(x && (x.note || x.keep))) continue; // a mark behind a line that was not done says nothing
-      if (!x) { r.odd.push(line.trim()); r.stuck = COUNTS.test(line); } else if (x.end) { r.end = x.end; bar = x.end.how === 'stop' || /\|\s*$/.test(line); } else if (x.note) r.notes.push(x.note); else if (x.mark) r.marks.push({ ...x.mark, after: r.steps.length }); else if (x.keep) r.keeps.push(x.keep); else {
+      if (!x) { r.odd.push(line.trim()); r.stuck = COUNTS.test(line); } else if (x.end) { if (r.theirs) continue; r.end = x.end; bar = x.end.how === 'stop' || /\|\s*$/.test(line); } else if (x.note) r.notes.push(x.note); else if (x.mark) r.marks.push({ ...x.mark, after: r.steps.length }); else if (x.keep) r.keeps.push(x.keep); else {
         const l = line.trim(); // one look after another, with nothing in between, is one look
         if (/^look$/i.test(l) && /^look$/i.test(r.from[r.from.length - 1] || '')) { if (++looks > 5) { r.wild = true; r.upTo = i; } continue; } looks = 0;
-        const why = held ? x.steps.map(held).find(Boolean) : ''; if (why) { r.held = `${covered(l.slice(0, 200))} (${why})`; r.stuck = true; continue; }
-        for (const s of x.steps) { r.steps.push(s); r.from.push(l); } if (round()) { r.wild = true; r.upTo = i; }
+        if (again(x.steps)) continue; const why = held ? x.steps.map(held).find(Boolean) : ''; if (why) { r.held = `${covered(l.slice(0, 200))} (${why})`; r.stuck = true; continue; }
+        for (const s of x.steps) { r.steps.push(s); r.from.push(l); if (s.action === 'yours') r.theirs = true; } if (round()) { r.wild = true; r.upTo = i; }
       }
     }
     return r;

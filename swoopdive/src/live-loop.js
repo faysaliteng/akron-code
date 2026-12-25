@@ -43,12 +43,14 @@
  * for the watcher and the monitor); nothing is stored except the journal.
  */
 const { browserIn } = require('./simple'); const { profile: speedProfile } = require('./speed');
-const { chunksOf } = require('./loop');
+const { chunksOf } = require('./loop'); const userFiles = require('./files');
+/** Three words in a row are a sentence and no list of tags: macOS would "correct" words in it while they are typed (colour, organisation, a name), so the helper types it another way. A field that makes a tag of each word at the comma gets every key by itself. */
+const inSentences = (s) => /\p{L}+ \p{L}+ \p{L}+/u.test(s) && !/@/.test(s);
 const { signsIn, padOf, isCalculator } = require('./keypad');
-const { floorCategory, mentions, neverWords, words, nearCheck } = require('./gate'); const sending = require('./sending'); const { LEFT, checksFor } = require('./human-check'); const { colorOf } = require('./colors'); const { createSteer } = require('./steer'); const rows = require('./rows');
-const { speaks, holds, hide, covered } = require('./secrets'); const { careAt } = require('./icons'); const { wantsShorter } = require('./language');
+const { floorCategory, mentions, neverWords, words, nearCheck } = require('./gate'); const sending = require('./sending'); const stray = require('./stray'); const { BY_HAND } = require('./marks'); const { LEFT, checksFor } = require('./human-check'); const { colorOf } = require('./colors'); const { createSteer } = require('./steer'); const rows = require('./rows');
+const { speaks, holds, hide, covered } = require('./secrets'); const { curve } = require('./curve'); const { careAt } = require('./icons'); const { wantsShorter } = require('./language');
 const { forPlatform, deep } = require('./words');
-const { createTempMail } = require('./tempmail');
+const { createTempMail } = require('./tempmail'); const { placeIn, ours } = require('./guides'); const exact = require('./named');
 
 const POINT = { x: { type: 'number' }, y: { type: 'number' }, frame_id: { type: 'number' } };
 const TOOLS = deep([
@@ -83,7 +85,7 @@ function instructions({ coords = 'px', platform = process.platform, humanChecks 
 'Be fast: every answer costs the user a second. Put all steps that are already clear into one do, with expect when you know what the finished screen will show. A calculation, whole: do {"frame_id":1,"steps":[{"action":"type","text":"7*8"},{"action":"key","combo":"return"}],"expect":"56"}. The step that submits belongs in the same list.',
     coords === 'k1000' ? 'Clicks on controls you can see in the frame may go into one do together (the keys of a keypad, for example). Name each target exactly as it is written on the control. When a click missed, you get an enlarged part of the screen and are told so: click there, with that frame\'s id.' : 'Clicks are never part of do: send each as a click of its own.',
     'After a command a fresh frame arrives by itself, so decide what comes next from it; use wait only for something that is still loading. Never state a result you have not read in a frame.',
-    'Keyboard first: type whole expressions and field contents (type "7*8" then key return) rather than clicking keys one by one; end a calculation with return or =, never both; use shortcuts (cmd+l for an address bar). Click only where there is no keyboard way.',
+    BY_HAND, 'Type whole expressions and field contents (type "7*8" then key return) rather than clicking keys one by one; end a calculation with return or =, never both; cmd+l for an address bar.',
     platform === 'win32'
       ? 'In a form: click the first field and fill the rest with the keyboard, all in one do: type, key tab, type. Tab goes to the next field, typing the first letters of an entry chooses it in a list, space ticks a box. Select what a field already holds with cmd+a before you type.'
       : 'In a form, put the fields into one do: click a field, select what it already holds with cmd+a, type, and so on.',
@@ -98,8 +100,8 @@ function instructions({ coords = 'px', platform = process.platform, humanChecks 
     'When the task is complete, call done quoting exactly what the frame shows.',
   ].join('\n').split(LEFT).join(checksFor(LEFT, humanChecks)), platform);
 }
-function startText({ task, app, width, height, coords, frameId }) {
-  return [`Task: ${task}`, app ? `Target app: ${app}. It is already open and in front.` : '', `Pictures are ${width}×${height} pixels${coords === 'k1000' ? ' (coordinates on the 0–1000 grid)' : ''}.`, `Start from the frame you have${frameId ? ` (frame ${frameId})` : ''}.`].filter(Boolean).join('\n');
+function startText({ task, app, width, height, coords, frameId, wish = '' }) {
+  return [`Task: ${task}`, wish, app ? `Target app: ${app}. It is already open and in front.` : '', `Pictures are ${width}×${height} pixels${coords === 'k1000' ? ' (coordinates on the 0–1000 grid)' : ''}.`, `Start from the frame you have${frameId ? ` (frame ${frameId})` : ''}.`].filter(Boolean).join('\n');
 }
 const TERMINALS = process.platform === 'win32' ? /^((windows )?(terminal|powershell)|command prompt|cmd)$/i : /^(terminal|com\.apple\.terminal)$/i;
 const SHOWING = 'this job only shows: use point, and the user does the step';
@@ -126,26 +128,40 @@ function needs(v, cmd, task, { el = null, before = [], yes = false, app = null }
     if (yes || all.some((x) => of(x) && !bans(x, 'pay'))) return 'pause'; if (all.some((x) => of(x))) return 'refuse';
     for (const w of [...before].reverse()) { const p = partsOf(w).filter(of); if (p.length) return p.some((x) => !bans(x, 'pay')) ? 'pause' : 'refuse'; } return 'refuse'; // the last word about it counts
   }
+  // Ending a program by force loses what is not saved in it. Being stuck is no reason: only the user can want that, and even then there is a moment to stop it.
+  if (v.rule === 'force-quit') return yes || [...all, ...before.slice(-1).flatMap(partsOf)].some((x) => endsIt(x, app, el) && !bans(x, 'quit')) ? 'pause' : 'refuse';
   if (v.category === 'shell') return HARD_SHELL.test(String(cmd.text || '')) && !told(cmd.text, task) ? 'pause' : 'allow';
   // Sending goes on without a stop. Deleting for good and quitting too, when the task speaks of it. What nobody spoke of, or what the task forbids, gets a moment in which it can be stopped.
-  if (!forbids(task, v.category) && (v.category === 'send' || (['quit', 'delete'].includes(v.category) && all.some((x) => says(x, v.category))))) return 'allow';
+  if (!forbids(task, v.category) && (v.category === 'send' || (v.category === 'delete' && all.some((x) => says(x, 'delete'))) || (v.category === 'quit' && all.some((x) => endsIt(x, app, el) && !bans(x, 'quit'))))) return 'allow';
   return PAUSE_WORDS[v.category] ? 'pause' : 'allow';
 }
 const partsOf = (task) => String(task).split(/[.;!?\n,。；！？，、।]+|\b(?:but|then|aber|dann|mais|pero|ma|maar)\b/i);
 /** Words of a wish in the forms people use when they ask for it; the labels of buttons are in gate.js. */
 const WANTS = {
   pay: /(?<!\p{L})(?:kauf(?:e|t|en)?|bestell(?:e|t|en)?|bezahl(?:e|t|en)?|zahl(?:e|t|en)|ach[eè]te[rz]?|pa[iy]e[rz]?|command(?:e|ez|er)(?=\s+(?:un|une|des|le|la|les|du|moi|\d))|c[oó]mpr(?:a|ar|e|ame|alo|ala)|p[aá]g(?:a|ar|ue|alo)|купи(?:те|ть)?|оплати(?:те|ть)?|закажи(?:те)?|заказать)(?!\p{L})|(?:^|\b(?:and|then|please|to)\s+)order\s+(?!by\b)|\b(?:submit|send|place|complete|finish|fill)\b[^.]*\border\b|(?:send|wire|transfer)\b[^.]*(?:\bmoney\b|[$€£¥]\s?\d|\d\s?(?:[$€£¥]|dollars?|euros?|pounds?|taka))|买|購|買(?:って|う|い)|付款|払|사\s?줘|주문해|결제해|কিন(?:ে|ো|তে|ুন|ব|বো)|অর্ডার কর|खरीद|ख़रीद|ऑर्डर कर|मंगवा|اشتر|ادفع|شراء|خرید|ซื้อ|வாங்க|కొన|ಖರೀದಿ|വാങ്ങ|ખરીદ|ਖਰੀਦ|קנה|קני|לקנות|αγόρασ|αγοράσ|πλήρωσ|(?<!\p{L})(?:mua|beli|belikan|nunua|köp|køb|kjøp|osta|vásárol\p{L}*|vegyél|cumpăr\p{L}*|kup(?:ić|uj\p{L}*)?|zapłać|zamów|satın al\p{L}*|sipariş|купи\p{L}*|придбай)(?!\p{L})/iu,
-  delete: /(?<!\p{L})(?:lösch(?:e|t|en)?|entfern(?:e|t|en)|supprime[rz]?|efface[rz]?|borr(?:a|ar|e)|elimin(?:a|ar|e)|удали(?:те|ть)?)(?!\p{L})|মুছে|মুছো|हटा|मिटा|删|刪|削除|消して|삭제|지워/iu,
+  // Also the ways people say it when they speak: "throw the blurry ones out", "get rid of it", "wirf es weg".
+  delete: new RegExp([
+    /(?<!\p{L})(?:lösch(?:e|t|en)?|entfern(?:e|t|en)|supprime[rz]?|efface[rz]?|borr(?:a|ar|e)|elimin(?:a|ar|e)|удали(?:те|ть)?)(?!\p{L})|মুছে|মুছো|हटा|मिटा|删|刪|削除|消して|삭제|지워/,
+    /(?<!\p{L})(?:(?:throw|toss|chuck)(?:BETWEEN|\s+)(?:out|away)|(?:take|cut|kick)(?:BETWEEN|\s+)out(?!\s+(?:a|an|to|for)\b)|get(?:ting)? rid of|discard|ditch|wipe|scrap(?=\s+(?:the|my|this|that|these|those|all|it)\b)|(?:bin|trash)(?=\s+(?:the|my|this|that|these|those|all|it|them|every)\b)|(?:don['’]?t|do not) (?:want|need) (?:\S+\s+){1,5}?any ?more|no longer (?:want|need))(?!\p{L})/,
+    /(?<!\p{L})(?:(?:schmei(?:ß|ss)(?:e|t|en)?|w[ei]rf(?:e|t|en)?|nimm|nehmt|nehmen sie|mach(?:e|t|en)?)(?:BETWEEN|\s+)(?:raus|heraus|hinaus|weg|fort)|weg damit)(?!\p{L})/,
+    /(?<!\p{L})(?:jet(?:te|ter|tez)|enl[eè]ve[rz]?|retire[rz]?|vire[rz]?|quit(?:a|ar|es?|ad|en)(?=\s+(?:el|la|los|las|es[eo]s?|est[eao]s?|tod[oa]s?|mi|mis)\b)|qu[ií]t[ae](?:l[oa]s?|me)|tira(?=\s+(?:el|la|los|las|fuori|fora|o|a|os|as)\b)|deshazte de|deshacerte de|togli(?:ere|ete|l[oaie])?|butta(?:re|te|l[oaie])?|cancella(?:re|te|l[oaie])?|rimuov(?:i|ere|ete|il[oaie])|apag(?:a|ar|ue)|remov(?:a|er)|exclu(?:i|ir|a)|jog(?:a|ar|ue)(?:BETWEEN|\s+)fora|livra-te de)(?!\p{L})/,
+    /(?<!\p{L})(?:verwijder(?:en)?|wis(?=\s+(?:de|het|dit|dat|deze|die|alle|alles)\b)|(?:gooi(?:en)?|haal|halen)(?:BETWEEN|\s+)(?:weg|eruit)|usuń(?:cie)?|usunąć|wyrzuć(?:cie)?|wyrzucić|skasuj(?:cie)?|skasować|убери(?:те)?|убрать|выброс(?:и|ить|ьте)|выкин(?:ь|ьте|уть)|сотри(?:те)?|стереть|видали(?:ти)?|прибер(?:и|іть)|викин(?:ь|ути)|smaž(?:te)?|smazat|odstraň(?:te)?|vyho(?:ď|dit|ďte)|vymaž(?:te)?|töröl\p{L}*|dobd ki|șterge(?:ți)?|sterge|aruncă|ta bort|radera|släng|slett?|fjern|poista|heitä pois|sil(?:in|iver|er misin)?|kaldır(?:ın)?|xo[áà]|xóa|vứt|hapus(?:kan)?|buang|διάγραψ\p{L}*|διέγραψ\p{L}*|σβήσ\p{L}*|πέτα(?:ξε)?)(?!\p{L})/,
+    /মুছুন|মুছতে|ডিলিট|বাদ দ(?:াও|িন|িয়ে)|ফেলে দ(?:াও|িন)|डिलीट|डिलिट|निकाल (?:दो|दीजिए|दें)|फेंक|हटवा|حذف|احذف|امسح|أزل|ازل|تخلص من|پاک کن|ہٹا|مٹا|扔|丢掉|去掉|移除|拿掉|不要了|捨て|取り除|消す|消せ|けして|버려|없애|빼\s?줘|ลบ|เอาออก|நீக்க|அழி|తొలగించ|తీసేయ|ಅಳಿಸ|ತೆಗೆದುಹಾಕ|ഇല്ലാതാക്ക|നീക്കം ചെയ്യ|કાઢી નાખ|ડિલીટ|ਹਟਾ|ਮਿਟਾ|(?<!\p{L})(?:מחק\p{L}*|תמחק\p{L}*|הסר\p{L}*|תסיר\p{L}*|זרוק\p{L}*)(?!\p{L})/,
+  ].map((re) => re.source.replace(/BETWEEN/g, '(?:\\s+(?!(?:and|then|und|dann|et|puis|y|e|en|i)\\s)\\S+){1,8}?\\s+')).join('|'), 'iu'),
 };
 /** Does this part of the task forbid it? The no stands close before the word ("do not send", "without paying"), or in some languages right behind it. */
 const NO_BEFORE = /(?:\b(?:not|never|no|without|don['’]?t|nicht|nie|kein\w*|ohne|ne|sans|jamais|nunca|sin|não|sem|non|mai|senza|niet|nooit|geen|не|нельзя)\b|(?<!\p{L})(?:не|नहीं|मत))\s+(?:\S+\s+){0,2}$|(?:不要|别|別|勿|不)\S{0,4}$|\bn['’]\s*$/iu;
 const NO_AFTER = /^\S*\s*(?:\S+\s+){0,3}(?:nicht|nichts|niet|niets|rien|pas)\s*$|^\S*?(?:しない|しなく|するな|하지\s?마|지\s?마|지\s?말)|^\s*(?:\S+\s+)?(?:না|मत|नहीं)(?:\s|$)|^বে না|^\s+(?:nothing|none|no(?! more|\.)|nichts|kein\w*|rien|aucune?|nada|niente|nessun\w*|niets|geen|nic|ничего)(?!\p{L})/iu;
+const NO_MORE = /any ?more$|^no longer/i; const NOTHING = /(?<!\p{L})(?:nichts|niets|rien|nada|niente|nothing|niks)(?!\p{L})/iu;
 function bans(x, cat) {
   const t = String(x); if (/\b(?:don['’]?t|do not|never)\s+forget\b|vergiss nicht|nicht vergessen|n['’]oublie|no (?:te )?olvid/i.test(t)) return false;
-  for (const re of [...words(cat), WANTS[cat]].filter(Boolean)) { const m = re.exec(t); if (m) return NO_BEFORE.test(t.slice(0, m.index)) || NO_AFTER.test(t.slice(m.index + m[0].length)); }
+  for (const re of [...words(cat), WANTS[cat], cat === 'quit' && ENDS].filter(Boolean)) { const m = re.exec(t); if (m) return NO_BEFORE.test(t.slice(0, m.index)) || NO_AFTER.test(t.slice(m.index + m[0].length)) || (/\s/.test(m[0]) && !NO_MORE.test(m[0]) && (NOT.test(m[0]) || NOTHING.test(m[0]))); } // "wirf nichts weg"
   return false;
 }
 const says = (x, cat) => mentions(x, cat) || !!(WANTS[cat] && WANTS[cat].test(x));
+/** "Close Blender" is a wish to end the program Blender; "close the window" is none. Where the wish is in another script than the program's name, the word alone counts. */
+const ENDS = /(?<!\p{L})(?:clos(?:e|ing)|kill|exit|terminate|(?<!(?:the|an|its|very|week|far) )end|schlie(?:ß|ss)\p{L}*|beend\p{L}*|ferme[rz]?|quitte[rz]?|cierr[ae]\p{L}*|cerrar|mata|chiud\p{L}*|esci|termina|fech[ae]\p{L}*|encerr\p{L}*|sluit\p{L}*|st[äa]ng\p{L}*|lukk?|avslutt?\p{L}*|zamknij\p{L}*|zako[ńn]cz|kapat\p{L}*|закр\p{L}*|заверш\p{L}*|вый\p{L}*)(?!\p{L})|关闭|關閉|关掉|退出|结束|結束|閉じ|終了|닫|종료|꺼|إغلاق|أغلق|اغلق|बंद|বন্ধ/iu;
+const endsIt = (x, app, el) => { if (says(x, 'quit')) return true; if (!ENDS.test(x)) return false; const t = x.toLowerCase(); return !/\p{Script=Latin}/u.test(x) || `${(app && app.name) || ''} ${(el && el.label) || ''}`.toLowerCase().split(/[^\p{L}\p{N}]+/u).some((w) => w.length > 2 && !/^(?:quit|exit|force|close|the|app|microsoft|google|adobe|beenden|quitter|salir)$/.test(w) && new RegExp(`(?<![\\p{L}\\p{N}])${w}(?![\\p{L}\\p{N}])`, 'u').test(t)); };
 /** Does the task speak against that kind of step? */
 const forbids = (task, cat) => partsOf(task).some((x) => says(x, cat) && bans(x, cat));
 const NOT = /\b(?:not|never|no|without|don['’]?t|nothing|nicht|nie|kein\w*|ohne|pas|jamais|sans|nunca|sin|não|sem|non|mai|senza|niet|nooit|geen)\b|(?:^|\s)(?:না|কখনো|नहीं|मत|لا|不要|别|не)(?:\s|$)/i;
@@ -166,8 +182,8 @@ function streamError(raw) {
 function createLiveLoop(deps = {}) {
   const {
     native, watcher, gate, grants, confirm, requestGrant, engine = null, judge = null, monitor = null, hud = {}, audit = () => {}, journal = null,
-    emit = () => {}, speak = null, now = Date.now, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), openApp = null, openTerminal = null, apps = null,
-    fps = 2, scale = 0.5, captureSide = 2048, shortSide = 768, grid = 100, resumeAfterMs = 1500, excludeBundle = '', ownPid = 0, asksFirst = null, saidBefore = null, keyDelayMs = 20, swift = true, longTextDelayMs = 5, keysMs = 15000, switchSettleMs = 300, listMs = 250, saveMs = 600, askMs = 15000, tabMs = 900, followMs = 400, idleNudgeMs = 4000, maxNudges = 6, graceMs = 1500, cardMs = 120000, tellMs = 15000, approvals = 'task', humanChecks = false, pauseMs = 3000, handoverMs = 0, trustGiven = false, vault = null, ownPointer = true, ownName = 'SwoopDive', platform = process.platform, fileState = fileThere, mail = null,
+    emit = () => {}, speak = null, now = Date.now, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), openApp = null, openTerminal = null, apps = null, files = null, openFile = null, usualApp = null,
+    fps = 2, scale = 0.5, captureSide = 2048, shortSide = 768, grid = 100, resumeAfterMs = 1500, excludeBundle = '', ownPid = 0, asksFirst = null, saidBefore = null, strange = null, fence = null, keyDelayMs = 20, swift = true, longTextDelayMs = 5, keysMs = 15000, switchSettleMs = 300, listMs = 250, saveMs = 600, askMs = 15000, tabMs = 900, followMs = 400, idleNudgeMs = 4000, maxNudges = 6, graceMs = 1500, cardMs = 120000, tellMs = 15000, approvals = 'task', humanChecks = false, pauseMs = 3000, handoverMs = 0, trustGiven = false, vault = null, ownPointer = true, ownName = 'SwoopDive', platform = process.platform, fileState = fileThere, mail = null, guides = ours(),
   } = deps;
   for (const k of ['native', 'watcher', 'gate', 'grants', 'confirm']) if (!deps[k]) throw new Error(`createLiveLoop needs ${k}`);
   let unsaid = null; // while the person has the mouse the sign says so: anything but a question to them waits until they are done
@@ -213,14 +229,15 @@ function createLiveLoop(deps = {}) {
    *   `app` is opened first; the pictures show the whole screen, or with `view: 'app'` only that app's window;
    *   `session` is an
    *   open realtime session (pre-warmed) or `openSession` opens one: async ({ instructions, tools, onEvent }) → session.
+   *   `wish`: how the user wants it done (a skill). It is told to the model and is no part of the task: whatever is looked up in the task or in the user's words does not find it.
    *   `words`: what the user said themselves, where a chat model wrote the task: only their words allow a payment without a card.
    */
-  async function run({ task, app = '', session: given = null, openSession, speed = 'balanced', maxMs = 600000, mode = 'drive', view = 'screen', words = null } = {}) {
+  async function run({ task, app = '', session: given = null, openSession, speed = 'balanced', maxMs = 600000, mode = 'drive', view = 'screen', words = null, wish = '' } = {}) {
     if (!task || !String(task).trim()) throw Object.assign(new Error('SwoopDive needs a task'), { code: 'no_task' });
     if (current && current.status === 'running') throw Object.assign(new Error('SwoopDive is already running'), { code: 'busy' });
     if (!given && typeof openSession !== 'function') throw Object.assign(new Error('SwoopDive needs a live-video model (a realtime session)'), { code: 'no_live' });
     const prof = speedProfile(speed);
-    const r = { runId: 'dl-' + new Date(now()).toISOString().replace(/[-:.TZ]/g, '').slice(0, 14) + '-' + Math.random().toString(36).slice(2, 6), task: String(task).trim(), words: words == null ? String(task) : String(words), given: `${task}\n${words == null ? '' : words}`, typedSecrets: [], passed: new Set(), swift: [], lame: new Set(), selected: false, list: null, tabs: new Set(), field: null, tried: '', hint: '', app, status: 'running', stopReason: '', paused: false,
+    const r = { runId: 'dl-' + new Date(now()).toISOString().replace(/[-:.TZ]/g, '').slice(0, 14) + '-' + Math.random().toString(36).slice(2, 6), task: String(task).trim(), words: words == null ? String(task) : String(words), given: `${task}\n${words == null ? '' : words}`, typedSecrets: [], passed: new Set(), swift: [], lame: new Set(), noPaste: new Set(), selected: false, list: null, tabs: new Set(), field: null, tried: '', hint: '', app, status: 'running', stopReason: '', paused: false,
       actions: 0, framesSent: 0, startedAt: now(), lastUserInputAt: 0, abort: new AbortController(), frontChangedAt: 0, frames: new Map(), session: null, backend: '', pid: 0, appInfo: null, endWith: null, mode: ['background', 'show'].includes(mode) ? mode : 'drive',
       verified: false, busy: false, asking: false, held: false, expired: false, minFrame: 0, seq: 0, scope: null, ownWindow: null, idle: false, idleSince: 0, nudges: 0, closerUntil: 0, closerInARow: 0, graceUntil: 0, waits: 0, looks: 0, heardAt: 0, unseen: 0, askedMs: 0, wakeUp: null, scrolled: 0, mark: null, same: { key: '', n: 0 }, trail: '', spot: null, handAt: 0, timing: { frames: 0, obsToCmd: [], queue: [], exec: [], nacks: 0, pausedMs: 0, firstCommandMs: null, steps: [] } };
     current = r;
@@ -233,7 +250,7 @@ function createLiveLoop(deps = {}) {
     // A pointer of its own beside the person, who goes on with theirs, wherever the computer can do that.
     r.beside = r.mode === 'drive' && ownPointer !== false && typeof native.beside === 'function';
     if (r.beside) native.beside(true); if (hud.beside) hud.beside(r.beside, typeof native.person !== 'function'); // on Windows the keys go to the window in front: there only the mouse is shared
-    r.slow = new Map(); r.codes = new Set(codesIn(r.task)); r.madeUp = new Set(); r.invented = 0; r.unsaved = 0; r.files = await stillMissing(filesNamed(r.task), fileState); r.awaited = r.files.length > 0;
+    r.slow = new Map(); r.codes = new Set(codesIn(r.task)); r.madeUp = new Set(); r.invented = 0; r.unsaved = 0; r.files = await stillMissing(filesNamed(r.task), fileState); r.awaited = r.files.length > 0; r.names = fence && (!fence.on || fence.on()) ? [] : exact.namesIn(hide(r.words)); /* a job while the user is away is made of what others wrote */ r.namesTold = new Set(); r.went = ''; r.ending = false;
     log({ kind: 'run_start', runId: r.runId, task: hide(r.task).slice(0, 200), app, mode: 'live', speed: prof.name });
     emit({ type: 'swoopdive', kind: 'started', runId: r.runId, task: hide(r.task), app, mode: 'live', background: r.mode === 'background', ...(r.mode === 'show' ? { show: true } : {}), speed: prof.name, surface: 'native', live: true });
     label('SwoopDive is watching your screen');
@@ -265,13 +282,13 @@ function createLiveLoop(deps = {}) {
       const all = (snap.elements || []).filter((e) => front.has(e) && e.center && !e.secure && isThing(e, t) && kin(String(e.kind || ''), String(t.kind || ''))); const near = (e) => Math.abs(e.center.x - at.x) <= 5 && Math.abs(e.center.y - at.y) <= 5;
       return { here: all.some(near), spots: all.filter((e) => !near(e)) };
     };
-    async function appSnapshot(whole = false) {
+    async function appSnapshot(whole = false, budgetMs = 0) {
       if (!engine) return null;
       try {
         // Some apps take seconds to tell their controls (LibreOffice on Windows): a window that was slow is read in short
         // from then on. What a full reading found of password fields stays masked while that window stands where it was.
         const key = (x) => `${(x.app || {}).pid}|${x.focusedWindow || ''}|${JSON.stringify(x.windowFrame || null)}`;
-        let v = await engine.see({ app: r.app || undefined, budgetMs: r.slow.size && !whole ? 350 : undefined, maxElements: 400 });
+        let v = await engine.see({ app: r.app || undefined, budgetMs: budgetMs || (r.slow.size && !whole ? 350 : undefined), maxElements: 400 });
         let known = r.slow.get(key(v.snapshot));
         const cut = (v.snapshot.stats || {}).timedOut;
         if (!known && cut && r.slow.size) v = await engine.see({ app: r.app || undefined, maxElements: 400 });
@@ -372,7 +389,7 @@ function createLiveLoop(deps = {}) {
       if (!region) frameMeta = meta;
       r.frames.set(id, { asOf, meta, closer: !!region, pic: fr.frameId });
       if (r.frames.size > 60) r.frames.delete(r.frames.keys().next().value);
-      r.session.sendFrame(fr.jpeg, { frameId: id, capturedAt: fr.capturedAt, width: meta.width, height: meta.height, originX: meta.originX, originY: meta.originY, scale: meta.scale });
+      r.session.sendFrame(fr.jpeg, { frameId: id, capturedAt: fr.capturedAt, width: meta.width, height: meta.height, originX: meta.originX, originY: meta.originY, scale: meta.scale, ...(r.session.backend === 'caller' ? { where: placeIn(snap) } : {}) }); // for the tools in this process; no page and no title goes to a service with a picture
       lastSentFrame = id; lastSentAt = now(); lastSeen = seen(st); lastPic = region ? 0 : Number(fr.frameId) || 0; r.framesSent++; r.timing.frames++;
       emit({ type: 'swoopdive', kind: 'frame', runId: r.runId, frameId: id, masked: mask.length });
       if (region && !r.session.pictureFirst) { try { r.session.sendText(`Frame ${id} is the enlarged part (${meta.width}×${meta.height} pixels, its own coordinates).`, { respond: false }); } catch (_) {} }
@@ -493,7 +510,7 @@ function createLiveLoop(deps = {}) {
       return true;
     };
     /** Bring an app to the front: Terminal gets a window of SwoopDive's own; the gate checks the name. */
-    const bringFront = async (name) => {
+    const bringFront = async (name, opener = openApp) => {
       let n = String(name || '').trim();
       if (gate.isBrowserWord && gate.isBrowserWord(n)) { // the one the job names ("in Safari"), else the one that is in front already, else the user's usual one
         let theirs = browserIn(r.task, apps && apps());
@@ -507,7 +524,7 @@ function createLiveLoop(deps = {}) {
       const isIt = (f) => !!(f && f.app && String(f.app.name || '').toLowerCase() === n.toLowerCase());
       const was = term ? false : isIt(await frontNow()); let opened = null;
       if (term && openTerminal && !r.ownWindow) await openTerminal(n);
-      else if (openApp) opened = await openApp(n);
+      else if (opener) opened = await (async () => opener(n))().catch((e) => { throw /Unable to find application|Command failed/i.test(String(e && e.message)) ? Object.assign(new Error(`Unable to find application named '${n}'. It is not on this computer. Do not get it from the internet unless the user asked for that: use another program if the task allows one, or end the job and say what is missing.`), { code: 'no_app' }) : e; });
       else if (native.activate) opened = await native.activate(n);
       // What was in front already has its keyboard: nothing to wait for. Windows also says itself when the app is there.
       r.frontChangedAt = was || (opened && opened.was) ? 0 : now(); const known = !term && !!(opened && opened.front === true);
@@ -533,6 +550,13 @@ function createLiveLoop(deps = {}) {
       // The whole screen: from here on whatever is in front counts, so the next click may be in any app (each with its own grant).
       if (wide && (there || !named)) r.app = ''; // also when it did not come, or goes by another name: only a job that began with it has nothing else to look at
       return there;
+    };
+    /** One of the user's files: its usual program comes to the front with it, or the one that was named. */
+    const openGiven = async (path, app) => {
+      const name = app || (usualApp ? await usualApp(path, platform) : null); if (name === '') throw Object.assign(new Error('no app on this computer opens this kind of file by itself; name one: open the path in Name'), { code: 'no_app' });
+      if (name && gate.isSafeAppTarget(name)) return bringFront(name, () => openFile(path, app));
+      const was = await frontNow(); await openFile(path, app); for (const t1 = now(); now() - t1 < 8000 && stillGood();) { const f = await frontNow(); if (!f || !f.app || !was || !was.app || f.app.pid !== was.app.pid) break; await sleep(80); }
+      r.frontChangedAt = now(); if (r.app) { const f = await frontNow(); r.app = wide ? '' : (f && f.app && f.app.name) || r.app; } return true;
     };
     /** The app that is in front right now, and whether macOS reports secure keyboard entry; null when the layer cannot say. */
     const frontNow = async () => { if (typeof native.front !== 'function') return null; try { const f = await native.front(); return f ? { app: f.front || f, secureInput: !!f.secureInput } : null; } catch (_) { return null; } };
@@ -588,7 +612,7 @@ function createLiveLoop(deps = {}) {
       r.putAway = now(); log({ kind: 'not_now' }); return s.popup ? 'popup' : true;
     };
     /** Is what was typed fast there, letter for letter? What is not is typed again, slowly. Says what is wrong when that did not help. */
-    const letters = (t) => String(t || '').replace(/[\s.,'"\u2018-\u201f\u2013\u2014\u2026-]+/g, '').toLowerCase();
+    const letters = (t) => String(t || '').replace(/[\s.,'"\u2018-\u201f\u2013\u2014\u2026-]+/g, '').replace(/^[^\p{L}\p{N}]+(?=[\p{L}\p{N}])/u, '').toLowerCase(); // a field may leave out a sign before it, like the # of a colour
     const digits = (t) => String(t || '').replace(/\D+/g, '');
     const arrived = async () => {
       const list = r.swift; r.swift = []; if (!list.length) return ''; let bad = list; let at = () => null;
@@ -602,6 +626,32 @@ function createLiveLoop(deps = {}) {
         const e = at(w); return `the field reads "${String((e && e.value) || '').slice(0, 60)}" and not what was typed; nothing was sent. Fill it in again`;
       }
       return '';
+    };
+    /**
+     * A path typed into the name field of the Mac's save window. Its first "/" makes the system open a field of its own for folders, while the next letters are on their way: they
+     * land in both. So that field is opened first and gets the whole path, the path is read back, and then the name. Nothing is saved here: that takes the window's button.
+     */
+    const byPath = async (path, was) => {
+      const halt = () => (stillGood() && !r.paused ? null : { ok: false, typed: 0, reason: r.paused ? 'the user took over' : 'stopped' });
+      const till = async (ok, ms) => { for (const t1 = now(); ;) { const v = await appSnapshot(); const x = v && ok(v); if (x) return x; if (now() - t1 >= ms || halt()) return null; await sleep(40); } };
+      const goTo = (v) => (v.elements || []).find((e) => exact.isGoTo(e) && e.frame) || (exact.isGoTo(v.focus) ? v.focus : null); const put = async (text, slowly) => { await native.key({ combo: 'cmd+a' }); await sleep(30); await native.type({ text, keyDelayMs: slowly ? keyDelayMs : Math.min(keyDelayMs, 4), holdMs: 4 }); };
+      // The list of controls cuts a long text; a field that tells nothing is believed.
+      const same = (v, want) => { const x = String(v || ''); return !x || x === want || (x.endsWith('…') && want.startsWith(x.slice(0, -1))); };
+      r.swift = r.swift.filter((w) => spot(w.frame) !== spot(was.frame)); const open = async (act) => { await act(); return till(goTo, 1500); };
+      let to = await open(() => native.key({ combo: 'cmd+shift+g' })); if (!to && !halt()) to = await open(() => native.type({ text: '/', keyDelayMs })); if (halt()) return halt();
+      if (!to) { await put(String(was.value || '')); return { ok: false, typed: 0, reason: 'the field for a folder did not open in this window, so the path was not typed. Choose the folder in the window, then type only the name' }; }
+      let reads = ''; for (let k = 0; k < 2; k++) { await put(path, k > 0); if (halt()) return halt(); if (await till((v) => { const e = goTo(v); reads = String((e && e.value) || ''); return !!e && same(reads, path); }, 400)) { reads = ''; break; } if (halt()) return halt(); }
+      if (reads) { await native.key({ combo: 'escape' }); return { ok: false, typed: 0, reason: `the field for the folder reads "${reads.slice(0, 80)}" and not the path that was typed; it was closed again and nothing was saved` }; }
+      await native.key({ combo: 'return' }); const v1 = await till((v) => (goTo(v) ? null : exact.nameField(v) && v), 2500); if (halt()) return halt();
+      if (!v1) { await native.key({ combo: 'escape' }); return { ok: false, typed: 0, reason: 'this window did not go to that path; perhaps the folder does not exist. Nothing was saved. Look, and choose the folder in the window' }; }
+      const parts = path.split('/').filter(Boolean); const last = parts[parts.length - 1]; const folder = /\/$/.test(path) || (!/\.[a-z0-9]{1,5}$/i.test(last) && (await fileState(path)) === true);
+      const name = folder ? '' : exact.addsEnding(v1) ? exact.bareName(last) : last; let f = exact.nameField(v1); const right = (x) => !name || String(x.value) === name || (!exact.addsEnding(v1) && String(x.value) === exact.bareName(last));
+      if (!right(f)) {
+        const c = { x: f.frame.x + f.frame.w / 2, y: f.frame.y + f.frame.h / 2 }; cursor(c.x, c.y, '', true); await native.clickAt({ ...c, button: 'left', clicks: 1 }); await sleep(60); await put(name); f = await till((v) => { const e = exact.nameField(v); return e && right(e) && e; }, 600) || exact.nameField(await appSnapshot()); if (halt()) return halt();
+        if (!f || !right(f)) return { ok: false, typed: 0, reason: `the folder is chosen, but the field for the name reads "${String((f && f.value) || '').slice(0, 60)}" and not "${name}". Nothing was saved. Click into it, press cmd+a and type the name` };
+      }
+      const where = folder ? last : parts[parts.length - 2]; const shows = !!where && (v1.elements || []).some((e) => /pop|menu|combo/.test(e.kind || '') && [e.label, e.value].includes(where)); r.went = path;
+      return { ok: true, typed: path.length, tell: `The save window has taken the path: the name reads "${f.value}"${shows ? `, the folder is "${where}"` : ''}. Nothing is saved yet, that takes the button of the window.` };
     };
     /** A password cannot be read again, but its dots can be counted: when some are missing it is typed once more. A field that takes only so many shows the same number twice, and that is right. */
     const dotsCame = async ({ frame, text, whole }) => {
@@ -732,9 +782,9 @@ function createLiveLoop(deps = {}) {
      * be opening). `{ pt, el }`, or `{ why }` with the names that come near.
      */
     /** The one item of that name in the menu that is open, or in the menu bar. */
-    const inMenus = async (name, open) => {
-      if (typeof native.menus !== 'function') return null;
-      let items; try { items = (await native.menus({ app: r.app || undefined })).items || []; } catch (_) { return null; }
+    const menusNow = async () => { if (typeof native.menus !== 'function') return null; try { return (await native.menus({ app: r.app || undefined })).items || []; } catch (_) { return null; } };
+    const inMenus = async (name, open, asked) => {
+      const items = asked === undefined ? await menusNow() : asked; if (!items) return null; // `asked`: the entries as they were told a moment ago
       const as = (m) => ({ id: 'under', role: m.bar ? 'AXMenuBarItem' : 'AXMenuItem', kind: m.bar ? 'menu bar item' : 'menu item', label: m.title, value: '', placeholder: '', secure: false, enabled: true, actions: [], frame: { x: m.x, y: m.y, w: m.w, h: m.h } });
       const own = items.filter((m) => m.enabled !== false && (open ? !m.bar : m.bar) && (bears(as(m), name) || isNamed(as(m), name)));
       return own.length === 1 ? { pt: { x: Math.round(own[0].x + own[0].w / 2), y: Math.round(own[0].y + own[0].h / 2) }, el: as(own[0]), menu: own[0].beside === true, more: own[0].more === true, state: own[0].bar || own[0].more || own[0].mark === undefined ? null : own[0].mark } : null;
@@ -742,15 +792,25 @@ function createLiveLoop(deps = {}) {
     /** The same name as words in the picture: for a page or an app that tells nothing about its controls. What stands alone comes before a part of a sentence, the front window before the rest. */
     const onSight = async (name, snap) => {
       if (typeof watcher.words !== 'function') return null;
-      const lines = await watcher.words({ find: name, mask: (snap && snap.secureFrames) || [], budgetMs: 1500, sleep }); if (!lines) return null;
-      const box = snap && snap.windowFrame; const all = lines.filter((l) => l.mw > 0).map((l) => ({ l, x: Math.round(l.mx + l.mw / 2), y: Math.round(l.my + l.mh / 2) }));
-      const inside = (w) => !box || (w.x >= box.x && w.x <= box.x + box.w && w.y >= box.y && w.y <= box.y + box.h);
+      const read = async () => watcher.words({ find: name, mask: (snap && snap.secureFrames) || [], budgetMs: 1500, sleep }); let lines = await read(); if (!lines) return null;
+      const found = () => { const sure = lines.filter((l) => l.mw > 0).map((l) => ({ l, x: Math.round(l.mx + l.mw / 2), y: Math.round(l.my + l.mh / 2) })); return sure.length ? sure : lines.filter((l) => l.w > 0 && lookAlike(l.text, name)).map(wholeLine); }; let all = found(); const took = (w) => { r.sight = lines; return { pt: { x: w.x, y: w.y }, read: String(w.l.text).slice(0, 120), part: !w.l.whole }; };
+      // A menu that the click before has opened: its entry is meant, not the same word that stood somewhere before ("Cube" in the list of things). It is known by not having been there; in a program that draws itself it is waited for.
+      const old = r.sight; const since = r.clickedAt ? now() - r.clickedAt : Infinity; const isNew = (w) => w.l.whole && !old.some((o) => o.text === w.l.text && Math.abs(o.x - w.l.x) < 8 && Math.abs(o.y - w.l.y) < 8);
+      if (old && since < 4000) {
+        let come = all.filter(isNew); if (snap && drawsItself(snap, snap.focus, platform === 'win32')) while (!come.length && now() - r.clickedAt < 700 && stillGood() && !r.paused) { await sleep(30); lines = (await read()) || lines; all = found(); come = all.filter(isNew); }
+        if (come.length === 1) return took(come[0]);
+      }
+      const box = snap && snap.windowFrame; const inside = (w) => !box || (w.x >= box.x && w.x <= box.x + box.w && w.y >= box.y && w.y <= box.y + box.h);
       for (const fits of [(w) => inside(w) && w.l.whole, inside, (w) => w.l.whole, () => true]) {
         const own = all.filter(fits); if (own.length > 1) return { many: own.length };
-        if (own.length === 1) return { pt: { x: own[0].x, y: own[0].y }, read: String(own[0].l.text).slice(0, 120), part: !own[0].l.whole };
+        if (own.length === 1) return took(own[0]);
       }
-      return null;
+      // A narrow window cuts its words off: "Base C..." is "Base Color", when nothing else there begins like that.
+      const cut = lines.map((l) => ({ l, m: /^\W*(\S.{2,}?)\s*(?:\u2026|\.{2,3})$/.exec(String(l.text || '').trim()) })).filter((w) => w.m && w.l.w > 0 && String(name).length > w.m[1].length && String(name).toLowerCase().startsWith(w.m[1].toLowerCase())).map(({ l }) => wholeLine(l)).filter(inside);
+      return cut.length === 1 ? took(cut[0]) : null;
     };
+    /** A program that draws itself counts only keys that are really pressed, not those that an event speaks of. */
+    const asKeys = () => { const v = platform === 'darwin' && r.mode !== 'background' && engine && engine.last ? engine.last() : null; return v && (v.elements || []).length > 0 && drawsItself(v, v.focus) ? { real: true } : {}; };
     /** A slider is brought to a value: its knob is taken to where the value lies, what it says then is read, and what is still missing is made good, with the hand and at the end with the arrow keys. */
     const slideTo = async (pt, known, a, pid) => {
       const of = async () => { const all = ((await appSnapshot().catch(() => null)) || {}).elements || []; const near = (e) => (known && known.frame ? Math.abs(e.center.x - pt.x) + Math.abs(e.center.y - pt.y) < 12 : e.frame && pt.x >= e.frame.x - 3 && pt.x <= e.frame.x + e.frame.w + 3 && pt.y >= e.frame.y - 8 && pt.y <= e.frame.y + e.frame.h + 8); const e = all.find((x) => /slider/.test(x.kind) && x.frame && near(x)); const v = e ? parseFloat(String(e.value).replace(',', '.')) : NaN; return e && Number.isFinite(v) ? { ...e, v } : null; };
@@ -794,10 +854,19 @@ function createLiveLoop(deps = {}) {
       for (let k = 0; k < 6 && stillGood() && !r.paused; k++) { await sleep(60); const n2 = await again(); if (!n2) return null; e = n2; if (inView(e.center.y)) return done('letters'); }
       return null;
     };
+    /**
+     * The pointer sets out at once, for the place where that name stood in the last look, while it is still being looked for: the look and the way take the time of one of
+     * them. Nothing but the pointer goes by it. Where the click goes is decided by what is found now, and it waits until the pointer is there.
+     */
+    const headFor = (name) => {
+      const snap = r.lastView && r.lastView.v && r.lastView.v.snapshot; if (!snap || r.paused || !stillGood() || !snap.app || !r.appInfo || snap.app.pid !== r.appInfo.pid) return;
+      if (drawsItself(snap, snap.focus, platform === 'win32')) return; // it names no element: its words are read in the picture
+      const own = closest((snap.elements || []).filter((e) => e.enabled !== false && !e.off && e.label && e.center && (bears(e, name) || isNamed(e, name))), name); if (own.length === 1) cursor(Math.round(own[0].center.x), Math.round(own[0].center.y), '', false);
+    };
     const byItsName = async (name) => {
       let near = []; let many = 0; let covers = null; let offered = false; let count = 0; let grewAt = now(); let shown = false; let whole = 0; const same = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
       for (const t1 = now(); stillGood() && !r.paused;) {
-        const [snap, menu] = await Promise.all([appSnapshot(whole === 1), inMenus(name, true)]); noteApp(snap); if (whole === 1) whole = 2;
+        const [snap, entries] = await Promise.all([appSnapshot(whole === 1), menusNow()]); const menu = await inMenus(name, true, entries); noteApp(snap); if (whole === 1) whole = 2;
         if (menu) return menu; // an open menu lies on top of everything else
         const front = frontWindows(snap); const hereabouts = (e) => !e.windowIndex || front.has(e);
         const all = ((snap && snap.elements) || []).filter((e) => hereabouts(e) && e.enabled !== false && e.label && e.center);
@@ -826,12 +895,12 @@ function createLiveLoop(deps = {}) {
         } else covers = null;
         if (!own.length) {
           if (!whole && ((snap && snap.stats) || {}).timedOut) whole = 1; // a slow window was read only in part: once to its end, before the name is given up
-          const bar = await inMenus(name, false); if (bar) return bar;
+          const bar = await inMenus(name, false, entries); if (bar) return bar;
           // No control, but words that stand alone and say just that, once: a card, a letter, an entry of a list the page has drawn itself.
           const said = ((snap && snap.elements) || []).filter((e) => e.kind === 'text' && e.center && hereabouts(e) && (same(e.value, name) || same(e.label, name)) && !out.has(e.index));
           const box = snap && snap.windowFrame; const within = (c) => !box || (c.x >= box.x && c.x <= box.x + box.w && c.y >= box.y && c.y <= box.y + box.h);
           if (said.length === 1 && within(said[0].center)) { const c = said[0].center; const h = elFromHit(await elementAt(c)); if (h && (same(h.label, name) || same(h.value, name))) return { pt: { x: Math.round(c.x), y: Math.round(c.y) }, el: h }; }
-          if (gate.isBrowser(r.appInfo) || now() - t1 > 500) { const seen = await onSight(name, snap); if (seen && seen.pt && !seen.part) return seen; if (seen && !seen.pt) many = seen.many;
+          if (gate.isBrowser(r.appInfo) || now() - t1 > 500 || (snap && drawsItself(snap, snap.focus, platform === 'win32'))) { const seen = await onSight(name, snap); if (seen && seen.pt && !seen.part) return seen; if (seen && !seen.pt) many = seen.many;
             // Only in the middle of a sentence ("Click Blue Orchard in the list")? Then the thing itself may be hidden behind the edge of its list.
             const over = (f, p) => !!f && p.x >= f.x - 2 && p.x <= f.x + f.w + 2 && p.y >= f.y - 2 && p.y <= f.y + f.h + 2; const covered = ((snap && snap.elements) || []).filter((e) => e.kind === 'text' && hereabouts(e) && (same(e.value, name) || same(e.label, name)) && !(seen && seen.pt && over(e.frame, seen.pt)) && !out.has(e.index)); if (covered.length) many = 0;
             // Nowhere to be seen, but the app has it further down in a list or a page: it is asked to bring it into view, and then it is looked for again.
@@ -877,7 +946,8 @@ function createLiveLoop(deps = {}) {
     const toCaret = async () => {
       let p = null; const before = ways; const snap = r.lastView && r.lastView.v && r.lastView.v.snapshot; const win = snap && snap.app && r.appInfo && snap.app.pid === r.appInfo.pid ? snap.windowFrame : null;
       const inside = (q, f) => !!(q && f && q.x >= f.x && q.y >= f.y && q.x <= f.x + f.w && q.y <= f.y + f.h);
-      try { const c = typeof native.caret === 'function' ? await native.caret() : null; if (c && c.h > 0) p = c.caret ? { x: c.x + 3, y: c.y + c.h * 0.8 } : { x: c.x + Math.min(c.w / 2, 40), y: c.y + Math.min(c.h / 2, 40) }; } catch (_) {}
+      const mute = !!win && (snap.elements || []).length > 0 && drawsItself(snap, snap.focus, platform === 'win32'); // it knows no field and no caret, and the question costs it a turn of its own loop
+      try { const c = typeof native.caret === 'function' && !mute ? await native.caret() : null; if (c && c.h > 0) p = c.caret ? { x: c.x + 3, y: c.y + c.h * 0.8 } : { x: c.x + Math.min(c.w / 2, 40), y: c.y + Math.min(c.h / 2, 40) }; } catch (_) {}
       const f = win && snap.focus && snap.focus.frame; if (!p && f && f.w > 0 && f.h > 0) p = { x: f.x + Math.min(f.w / 2, 40), y: f.y + Math.min(f.h / 2, 40) };
       if (!p && win && !inside(seenAt, win)) p = { x: win.x + win.w / 2, y: win.y + win.h / 2 };
       if (!p || (win && !inside(p, win)) || (seenAt && Math.hypot(seenAt.x - p.x, seenAt.y - p.y) < 4)) return;
@@ -929,6 +999,8 @@ function createLiveLoop(deps = {}) {
       const goAhead = () => { if (r.paused || !stillGood()) return; const p = toPoint(a.then[0], a.then[1], fr ? fr.meta : frameMeta); if (p) cursor(p.x, p.y, '', false); };
       const finish = (res) => {
         const execMs = now() - t0; if (res.ok !== false && res.via && !res.entries) r.changedAt = now(); if (res.ok !== false && Array.isArray(a.then)) goAhead();
+        if (!(call.chained || a.quick || a.follows)) r.went = ''; // the Return after a path belongs to the same answer
+        if (r.names.length && res.ok !== false) { const used = [a.text, a.name, a.target, a.app, res.under, ...exact.titles(engine && engine.last && engine.last())].filter(Boolean).join('\n'); r.names = r.names.filter((n) => !exact.stands(n, used)); } // typed, chosen, opened, or the title of a window
         if (obsToCmdMs != null) r.timing.obsToCmd.push(obsToCmdMs);
         r.timing.queue.push(queueMs); r.timing.exec.push(execMs);
         if (r.timing.steps.length < 200) r.timing.steps.push({ cmd: safe, obsToCmdMs, queueMs, execMs, ok: res.ok !== false, under: res.under || undefined });
@@ -936,7 +1008,7 @@ function createLiveLoop(deps = {}) {
         emit({ type: 'swoopdive', kind: 'action', runId: r.runId, command: safe, ms: execMs, obsToCmdMs, queueMs, frameId: fid, live: true, ok: res.ok !== false, under: res.under, via: res.via, ...(res.ok === false && res.reason ? { why: String(res.reason).slice(0, 160) } : {}) });
         return { ...res, ...(r.hint && res.ok !== false && !res.note ? { note: r.hint } : {}), ms: execMs, obsToCmdMs, queueMs };
       };
-      const byName = (call.name === 'click' || call.name === 'point' || (call.name === 'drag' && (a.value != null || a.onto != null || a.x2 != null))) && a.x == null && a.y == null ? String(a.name || a.target || '').trim() : ''; // found in the app's own list of controls, not in a picture
+      const byName = (call.name === 'click' || call.name === 'point' || call.name === 'yours' || (call.name === 'drag' && (a.value != null || a.onto != null || a.x2 != null))) && a.x == null && a.y == null ? String(a.name || a.target || '').trim() : ''; // found in the app's own list of controls, not in a picture
       const needsFrame = (!byName || (call.name === 'drag' && (a.x2 != null || Array.isArray(a.path)))) && ['click', 'drag', 'type', 'key', 'scroll', 'confirm', 'react', 'turn'].includes(call.name); // a named thing that is let go at a point needs the picture of that point
       // Stale: the frame the command was based on is older than the user's last own input, or than SwoopDive's own last action.
       if (needsFrame && (!fr || fr.asOf <= r.lastUserInputAt || fid < r.minFrame)) {
@@ -982,7 +1054,7 @@ function createLiveLoop(deps = {}) {
             }
             if (slow) label('');
             const met = there !== !!a.gone;
-            return finish({ ok: met, waitedMs: now() - t1, reason: met ? undefined : still && a.gone ? `"${want}" is still on the screen, and nothing has moved for 3 s: it does not go by itself` : other ? `"${want}" is not on the screen; something else came up and rests` : still ? `"${want}" is not on the screen, and nothing has come up for ${Math.round((now() - t1) / 100) / 10} s: something is still missing before it. To wait longer, wait for it once more` : `"${want}" is ${a.gone ? 'still' : 'not'} on the screen after ${now() - t1} ms` });
+            return finish({ ok: met, waitedMs: now() - t1, reason: met ? undefined : still && a.gone ? `"${want}" is still on the screen, and nothing has moved for 3 s: it does not go by itself` : other ? `"${want}" is not on the screen; something else came up and rests` : still ? `"${want}" is not on the screen, and nothing has come up for ${Math.round((now() - t1) / 100) / 10} s: something is still missing before it. To wait longer, wait for it once more` : `"${want}" is ${a.gone ? 'still' : 'not'} on the screen after ${now() - t1} ms; what was started before may still be going on, so do not start it again: look, or wait once more` });
           }
           // Ten seconds and more are asked for something that takes its time: the screen moves all the while, so a change does not end it; five still seconds do.
           if (Number(a.ms) >= 10000 && !a.full) {
@@ -998,7 +1070,10 @@ function createLiveLoop(deps = {}) {
           if (a.full && a.next && ms >= 300 && ms <= 3000 && r.did) { const t1 = now(); const early = await openedBy(r.did, a, ms); if (early || now() - t1 >= ms) return finish({ ok: true, waitedMs: now() - t1 }); ms = Math.max(1, ms - (now() - t1)); }
           if (between) await markSeen();
           const c0 = lastSeen; const t1 = now(); let changed = false;
-          const whole = a.full && !a.tail; while (stillGood() && !r.paused && now() - t1 < ms) { await sleep(Math.max(1, Math.min(whole ? 100 : 40, ms - (now() - t1)))); if (whole) continue; const st = await watcher.status(); if (st && st.frameId && isNew(st.changeId != null ? st.changeId : st.frameId, c0)) { changed = true; break; } }
+          // In a program that draws itself a wait after an own click or key is for what that brings: when it has come and rests, the wait is over.
+          const v1 = a.full && !a.tail && ms <= 1500 && r.actedAt && t1 - r.actedAt < 400 && engine && engine.last ? engine.last() : null; const brings = !!v1 && (v1.elements || []).length > 0 && drawsItself(v1, v1.focus, platform === 'win32');
+          const whole = a.full && !a.tail && !brings; while (brings && stillGood() && !r.paused && now() - t1 < ms) { await sleep(25); const st = await watcher.status(); if (st && Number.isFinite(st.stillMs) && st.stillMs >= 140 && st.stillMs < now() - r.actedAt) return finish({ ok: true, waitedMs: now() - t1 }); }
+          while (stillGood() && !r.paused && now() - t1 < ms) { await sleep(Math.max(1, Math.min(whole ? 100 : 40, ms - (now() - t1)))); if (whole) continue; const st = await watcher.status(); if (st && st.frameId && isNew(st.changeId != null ? st.changeId : st.frameId, c0)) { changed = true; break; } }
           if (goesOn && changed && !whole) { try { await watcher.settle({ quietMs: 150, budgetMs: Math.max(0, Math.min(500, ms - (now() - t1))), intervalMs: 50, sleep }); } catch (_) {} }
           return finish({ ok: true, waitedMs: now() - t1 });
         }
@@ -1046,6 +1121,23 @@ function createLiveLoop(deps = {}) {
           r.endWith = missing.length ? { status: 'done', message: `${claim} (not confirmed: ${missing.join(', ')} was not found on the screen)`, unconfirmed: missing } : { status: 'done', message: claim };
           return finish({ ok: true });
         }
+        // Their turn: what they are to do is said, nothing of ours touches mouse or keyboard, and it ends when they have done something and rest, or say something. Their time is not the job's.
+        case 'yours': {
+          const own = byName ? await byItsName(byName) : null; if (own && !own.pt) return finish({ ok: false, reason: own.why || 'that name is not on the screen' }); const pt = own ? own.pt : a.x != null ? toPoint(a.x, a.y, fr ? fr.meta : frameMeta) : null; if (a.x != null && !pt) return finish({ ok: false, reason: 'that point is outside the picture' });
+          const text = String(a.text || '').trim().slice(0, 600); if (text) { r.lesson = text; r.idleTurns = 0; } if (pt) cursor(pt.x, pt.y, text.slice(0, 60), false);
+          if (r.beside && r.appInfo && r.appInfo.pid > 0 && typeof native.person === 'function') { try { const p = await native.person(); if (p && p.front && p.front.pid !== r.appInfo.pid) await native.activate(r.appInfo.bundleId || r.appInfo.name); } catch (_) {} } // they need the window in front of them
+          const look = async () => { try { const st = await watcher.status(); return st ? { id: st.changeId != null ? st.changeId : st.frameId, any: st.frameId, still: Number.isFinite(st.stillMs) ? st.stillMs : 0 } : null; } catch (_) { return null; } };
+          const t0 = now(); r.asking = true; r.theirs = { did: false, last: 0 }; label('Your turn'); emit({ type: 'swoopdive', kind: 'your_turn', lesson: true, runId: r.runId, what: text || r.lesson || '', again: !text }); log({ kind: 'your_turn', lesson: true, what: text.slice(0, 200) });
+          const rest = Number(a.ms) > 0 ? Math.min(20000, Number(a.ms)) : pt ? 1200 : 3000; const patience = [90000, 300000, 900000][Math.min(2, r.idleTurns || 0)]; let v0 = await look(); const calm = !!v0 && v0.still >= 500; let why = '';
+          // A thin light line changes the picture but not the coarse grid by which changes are told: after their own hand any new picture counts, and without one it is looked at all the same after a longer rest.
+          while (!why && stillGood()) {
+            await sleep(120); const T = r.theirs; const v = await look(); if (!v0 && !T.did) v0 = v; const other = !!v && !!v0 && (v.id !== v0.id || (T.did && v.any !== v0.any)); const quiet = now() - T.last;
+            if (r.spokeAt > t0) why = 'spoke'; else if (T.did && quiet >= rest && ((other && (v.still >= 500 || quiet >= rest * 2)) || quiet >= rest * 3)) why = 'did'; else if (!T.did && calm && other && v.still >= rest) why = 'did'; else if (now() - Math.max(t0, T.last) >= patience) why = 'none';
+          }
+          r.theirs = null; r.asking = false; r.askedMs += now() - t0; r.graceUntil = now() + graceMs; r.idleTurns = why === 'none' ? (r.idleTurns || 0) + 1 : 0; r.lastUserInputAt = now() - 1; r.minFrame = r.seq + 1; r.paused = false; if (!stillGood()) return finish({ ok: false, reason: 'stopped' });
+          label('SwoopDive is watching your screen'); emit({ type: 'swoopdive', kind: 'resumed', lesson: true, runId: r.runId, afterMs: now() - t0 }); log({ kind: 'your_turn_done', why, ms: now() - t0 });
+          return finish({ ok: true, waitedMs: now() - t0, note: why === 'spoke' ? 'They said something: it stands below.' : why === 'did' ? 'They did something and rest now. The picture shows how it looks after it. Hold it against what you asked for: is it there, is it that and not something else, is it where and how it should be? Tell them what you see, kindly and truly, then what comes next. Only when nothing but a beginning of it is there, write yours again without a word.' : `They have done nothing and said nothing for ${Math.round(patience / 60000) || 1.5} minutes. ${r.idleTurns > 2 ? 'End here, kindly, and remember where they stopped.' : 'Offer help in one short sentence, or wait on.'}` });
+        }
         // Showing how: SwoopDive's own pointer goes to the control and the sign says what to do there; the user does it.
         case 'point': {
           if (r.mode !== 'show') return finish({ ok: false, reason: 'point is for a job that was started with show: true; here you do the steps yourself' });
@@ -1082,6 +1174,7 @@ function createLiveLoop(deps = {}) {
       }
       if (!INPUT.has(call.name)) return finish({ ok: false, reason: `unknown command ${call.name}` });
       if (r.mode === 'show') return finish({ ok: false, reason: SHOWING });
+      if (call.name === 'click' && byName && !r.sentAt) headFor(byName);
       if (a.proof) await noteExpected(String(a.proof)); if (a.note) { r.before = null; try { r.before = await asItIs(); } catch (_) {} r.gone = new Set(); }
       // Input: the point, the element under it (evidence), judge, grant, audit, act.
       const aims = ['click', 'drag', 'scroll'].includes(call.name) || (call.name === 'react' && a.x != null);
@@ -1101,7 +1194,9 @@ function createLiveLoop(deps = {}) {
       if (named && !named.pt) return finish({ ok: false, reason: r.paused ? 'the user took over' : named.why || 'stopped' });
       // "Bold on": a switch that is where it shall be is left alone, a second click would undo it.
       if (named && call.name === 'click' && typeof a.on === 'boolean' && named.state === a.on) return finish({ ok: true, already: a.on ? 'on' : 'off', under: named.el ? `${named.el.kind} "${byName}"` : '' });
-      let pt = named ? named.pt : aims ? toPoint(a.x, a.y, fr.meta) : null; const slides = call.name === 'drag' && a.value != null; const lay = r.scrolled; let goal = call.name === 'drag' && !slides && a.x2 == null && a.onto ? await byItsName(String(a.onto).trim()) : null; if (goal && !goal.pt) return finish({ ok: false, reason: r.paused ? 'the user took over' : goal.why || 'stopped' });
+      // "120 to the right of these words": in a program that draws itself, what is meant has no name of its own, but the words beside it do.
+      let by = null; if (named && call.name === 'click' && (Number(a.dx) || Number(a.dy))) { const k = ((fr && fr.meta) || frameMeta || {}).scale || 1; by = { x: Math.round(named.pt.x + (Number(a.dx) || 0) / k), y: Math.round(named.pt.y + (Number(a.dy) || 0) / k) }; named = null; }
+      let pt = by || (named ? named.pt : aims ? toPoint(a.x, a.y, fr.meta) : null); const slides = call.name === 'drag' && a.value != null; const lay = r.scrolled; let goal = call.name === 'drag' && !slides && a.x2 == null && a.onto ? await byItsName(String(a.onto).trim()) : null; if (goal && !goal.pt) return finish({ ok: false, reason: r.paused ? 'the user took over' : goal.why || 'stopped' });
       if (goal && !named && r.scrolled !== lay) return finish({ ok: false, stale: true, reason: `the list was scrolled to bring "${String(a.onto).trim()}" into view, so what you want to drag stands elsewhere now; look at the fresh frame` });
       let to = goal ? goal.pt : (call.name === 'drag' && !slides) || (call.name === 'react' && a.x2 != null && a.y2 != null) ? toPoint(a.x2, a.y2, fr ? fr.meta : frameMeta) : null;
       if (hold === null) return finish({ ok: false, reason: `hold takes primary, shift, alt or ctrl, not "${String(a.hold).slice(0, 30)}"` });
@@ -1123,15 +1218,15 @@ function createLiveLoop(deps = {}) {
         cursor(pt.x, pt.y, '', false); await arrive(); if (!stillGood()) return finish({ ok: false, reason: 'stopped' });
       }
       // Aim twice: a click on the whole picture only chooses where to look closer; the click in the enlarged part runs.
-      let aimed = !named && call.name === 'click' && r.session.closer && !fr.closer ? elFromHit(await elementAt(pt)) : null;
+      let aimed = !named && !by && call.name === 'click' && r.session.closer && !fr.closer ? elFromHit(await elementAt(pt)) : null;
       // This model names its target well and places it roughly: one control of that very name on the screen is the one it means.
-      let placed = false;
-      if (!named && call.name === 'click' && r.session.closer && !fr.closer && !bears(aimed, a.target)) {
+      let placed = !!by;
+      if (!named && !by && call.name === 'click' && r.session.closer && !fr.closer && !bears(aimed, a.target)) {
         const own = await namedPoint(a.target);
         if (own) { log({ kind: 'placed', target: String(a.target).slice(0, 60), from: pt, to: own.pt }); pt = own.pt; aimed = own.el; placed = true; cursor(pt.x, pt.y, '', false); }
         else log({ kind: 'unplaced', target: String(a.target || '').slice(0, 60), under: aimed ? `${aimed.kind} "${aimed.label.slice(0, 40)}"` : '', listed: ((r.lastView && r.lastView.v && r.lastView.v.snapshot && r.lastView.v.snapshot.elements) || []).length });
       }
-      if (!named && call.name === 'click' && r.session.closer && !fr.closer && !(aimed && bears(aimed, a.target))) {
+      if (!named && !by && call.name === 'click' && r.session.closer && !fr.closer && !(aimed && bears(aimed, a.target))) {
         if (++r.closerInARow > 4) { r.closerInARow = 0; return finish({ ok: false, reason: 'that target could not be placed; use the keyboard, or another way' }); }
         r.closerUntil = now() + 6000;
         safe = `aim ${Math.round(a.x)} ${Math.round(a.y)}`;
@@ -1155,9 +1250,9 @@ function createLiveLoop(deps = {}) {
       // After other steps nobody has looked again: a point with nothing known under it is not clicked blind.
       // One click on one picture: the place has to look as it did there. Asked for once more at the same point, it is done.
       // Later clicks of an answer that is still being written: the place has to look as it did in the picture they were planned on.
-      const plan = a.seen ? r.frames.get(a.seen) : null; const pic = a.seen ? plan && plan.pic : fr && fr.pic;
+      const v0 = a.seen && engine && engine.last ? engine.last() : null; const ownDoing = !!v0 && !!r.actedAt && now() - r.actedAt < 6000 && (v0.elements || []).length > 0 && drawsItself(v0, v0.focus, platform === 'win32'); const plan = a.seen ? r.frames.get(a.seen) : null; const pic = a.seen ? plan && plan.pic : fr && fr.pic;
       if (pt && a.seen && !pic) return finish({ ok: false, stale: true, reason: 'that place may look different now; look at the fresh frame and click again' });
-      if (pt && fr && pic && ((call.name === 'click' && !a.hover) || (call.name === 'drag' && a.seen && !(el && SURFACE.test(el.kind)))) && !named && !placed && (a.seen || (!call.chained && !a.quick)) && typeof native.patch === 'function' && !(el && (bears(el, a.target) || isNamed(el, a.target)))) {
+      if (pt && fr && pic && ((call.name === 'click' && !a.hover) || (call.name === 'drag' && a.seen && !(el && SURFACE.test(el.kind)))) && !named && !placed && (a.seen || (!call.chained && !a.quick)) && typeof native.patch === 'function' && !ownDoing && !(el && (bears(el, a.target) || isNamed(el, a.target)))) {
         const again = !a.seen && r.spot && Math.abs(r.spot.x - pt.x) <= 12 && Math.abs(r.spot.y - pt.y) <= 12;
         const f = el && el.frame && el.frame.w > 4 && el.frame.w <= 400 && el.frame.h > 4 && el.frame.h <= 120 ? el.frame : { x: pt.x - 24, y: pt.y - 16, w: 48, h: 32 };
         const t = a.thing; const mid = el && el.frame ? { x: el.frame.x + el.frame.w / 2, y: el.frame.y + el.frame.h / 2 } : null; const alike = (p, q) => !!p && !!q && (p === q || p.endsWith(` ${q}`) || q.endsWith(` ${p}`));
@@ -1184,6 +1279,8 @@ function createLiveLoop(deps = {}) {
       const own = (x) => !!x && ((ownPid && x.pid === ownPid) || (excludeBundle && x.bundleId === excludeBundle));
       if (call.name !== 'open' && own(appInfo)) return finish({ ok: false, reason: pt ? `${ownName}'s own window covers that point; use the keyboard or another place` : `${ownName} itself is in front; open the target app first` });
       if (pt && hit && hit.hit && !wide && r.app && r.pid && !inPage && appInfo && appInfo.pid > 0 && appInfo.pid !== r.pid) return finish({ ok: false, reason: `${appInfo.name} covers that point; open the target app first` });
+      // A file the user gave to this job may be opened, as itself or in an app that is named; nothing else that has a path.
+      const file = call.name === 'open' && files && openFile ? userFiles.meantBy(a.app, files(), platform) : null; if (file && !userFiles.opens(file.path, platform)) return finish({ ok: false, reason: 'this file is a program or a script, and SwoopDive does not start it; what stands in it can be read in an app that is opened first' });
       const cmd = call.name === 'click' && a.hover ? { cmd: 'move', x: pt.x, y: pt.y, id: el ? 'under' : undefined } // nothing is pressed
         : call.name === 'click' ? { cmd: a.clicks === 2 ? 'double' : a.button === 'right' ? 'right' : 'click', x: pt.x, y: pt.y, id: el ? 'under' : undefined }
         : call.name === 'react' ? (a.combo ? { cmd: 'key', combo: keyName(String(a.combo).toLowerCase()) } : { cmd: 'click', ...(pt || {}), id: el ? 'under' : undefined }) // judged as the click or key it will be, each time
@@ -1191,12 +1288,14 @@ function createLiveLoop(deps = {}) {
         : call.name === 'drag' ? { cmd: 'click', x: pt.x, y: pt.y, id: el ? 'under' : undefined } // judged as a press where it starts, and where it ends below
         : call.name === 'type' ? { cmd: 'type', text: String(a.text || '') }
         : call.name === 'key' ? { cmd: 'key', combo: keyName(String(a.combo || '').toLowerCase().replace(/(^|\+)\s*\+$/, '$1plus')) }
-        : call.name === 'open' ? { cmd: 'open', app: String(a.app || '').trim() }
+        : call.name === 'open' ? { cmd: 'open', app: String(a.app || '').trim(), ...(file ? { file: file.path, app: file.app } : {}) }
         : { cmd: 'scroll', direction: Number(a.dy) < 0 ? 'up' : Number(a.dy) > 0 ? 'down' : Number(a.dx) > 0 ? 'right' : 'left', amount: Math.min(200, Math.max(1, Math.abs(Number(a.dy) || Number(a.dx) || 3))) };
       // Read the focus with the judged app in front, not whatever took over since the last frame.
       if (call.name === 'type' && !(await keepFront(appInfo))) return finish({ ok: false, reason: `${(appInfo && appInfo.name) || 'the app'} is not in front` });
       let focused = null; let view = null; const plain = !a.fill && r.fresh && (call.name === 'type' || (call.name === 'key' && /(^|\+)(a|delete|backspace|return|enter)$/i.test(String(a.combo || '')))); if (call.name === 'type' || call.name === 'key') r.fresh = false; const home = (a.fill || plain) && (call.name === 'type' || call.name === 'key') ? r.clicked : null; if (home && engine && call.name === 'key') { try { view = await appSnapshot(); focused = view && view.focus ? view.focus : null; } catch (_) {} }
-      if (engine) { try { view = call.name === 'type' || (call.name === 'key' && r.blind && /(^|\+)(return|enter|space|delete|backspace)$/i.test(String(a.combo || ''))) ? await appSnapshot() : engine.last && engine.last(); if (!view && engine.last) view = engine.last(); focused = view && view.focus ? view.focus : null; if (focused && focused.filled && !(r.field && r.field.open)) focused = { ...focused, filled: false }; } catch (_) {} }
+      if (engine) { try { view = (fence && (!fence.on || fence.on())) || call.name === 'type' || (call.name === 'key' && r.blind && /(^|\+)(return|enter|space|delete|backspace)$/i.test(String(a.combo || ''))) ? await appSnapshot() : engine.last && engine.last(); if (!view && engine.last) view = engine.last(); focused = view && view.focus ? view.focus : null; if (focused && focused.filled && !(r.field && r.field.open)) focused = { ...focused, filled: false }; } catch (_) {} }
+      // A busy computer reads a window only in part, and then nobody knows which page it shows. With the user away that would shut the right page as well, also for a call for help: it is read again, with more time.
+      if (engine && fence && (!fence.on || fence.on()) && !(view && view.page) && gate.isBrowser(appInfo)) for (const ms of [2500, 5000, 10000]) { if (!stillGood()) break; const v = await appSnapshot(true, ms); if (v) { view = v; if (call.name === 'type' || call.name === 'key') focused = v.focus || null; if (v.page || !(v.stats || {}).timedOut) break; } await sleep(300); }
       // Emptying a field is typing too: the select-all and the delete of a fill have to go into the field that was clicked.
       // After the click of a fill nothing was waited for: the keyboard has to have followed it before the first letter goes out.
       // Written as a click and then keys it is the same field: as long as the keyboard is still where it was before that click, nothing is typed there and told as done.
@@ -1226,10 +1325,25 @@ function createLiveLoop(deps = {}) {
       // What has no name but looks like a bin is judged like "Delete". That only adds care: it never allows what the rules did not.
       const care = pt && call.name === 'click' && !a.hover && (verdict.verdict === 'allow' || (verdict.verdict === 'confirm' && !verdict.category)) ? await careAt(native, el, pt).catch(() => null) : null;
       if (care) { const v = gate.decide({ ...input, element: { id: 'under', role: '', kind: 'button', enabled: true, actions: [], frame: care.frame, pid: el ? el.pid : undefined, label: care.word, value: '', placeholder: '', secure: false } }); if (v.verdict !== 'allow') { verdict = { ...v, tier: 'rules', reason: `This has no name; it ${care.say} ${v.reason}` }; log({ kind: 'looks_like', cmd: safe, category: v.category }); } }
+      // The user is away: what they have not allowed is not done, whatever a message or a page says (fence.js).
+      const shut = fence && (!fence.on || fence.on()) ? fence({ command: cmd, element: care && !(el && el.label) ? { ...(el || {}), label: care.word } : el, app: appInfo, focused, verdict, elements: (view && view.elements) || [], page: (view && view.page) || '', password: !!(call.name === 'type' && (a.password || a.given)) }) : '';
+      if (shut) { auditSoft({ actor: 'swoopdive', runId: r.runId, action: safe, decision: 'denied', detail: { rule: 'fence' } }); log({ kind: 'deny', cmd: safe, rule: 'fence' }); return finish({ ok: false, refused: true, reason: shut, under }); }
+      // Begun by the host while the AI still thinks (known.js): only what nobody would have to say yes to.
+      if (a.inAdvance && (verdict.verdict !== 'allow' || care || sending.goesOut({ command: cmd, element: el, app: appInfo, focused, verdict }))) { log({ kind: 'not_ahead', cmd: safe, rule: verdict.rule }); return finish({ ok: false, refused: true, reason: 'this is not done in advance', under }); }
       // "Ask before sending": what is ready stays open until the user says yes. The host knows whether they have.
       const goes = !a.hover && (asksFirst || saidBefore) ? sending.goesOut({ command: cmd, element: care && !(el && el.label) ? { label: care.word } : el, app: appInfo, focused, verdict }) : ''; const leave = goes && asksFirst ? asksFirst(goes) : false;
       if (leave === true) {
         auditSoft({ actor: 'swoopdive', runId: r.runId, action: safe, decision: 'held', detail: { rule: 'asks-first', kind: goes } }); log({ kind: 'asks_first', cmd: safe }); emit({ type: 'swoopdive', kind: 'asks_first', runId: r.runId, goes, what: under || '' }); return finish({ ok: false, refused: true, reason: goes === 'pay' ? sending.HELD_PAY : sending.HELD, under });
+      }
+      // The notes of a stranger allow nothing: what the user has not spoken of waits for their yes (stray.js).
+      const odd = !leave && !a.hover && strange && strange() ? stray.strays({ command: cmd, element: care && !(el && el.label) ? { ...(el || {}), label: care.word } : el, focused, verdict, said: [r.words, ...(saidBefore ? saidBefore() : [])], says: (t, k) => partsOf(t).some((x) => says(x, k) && !bans(x, k)) }) : '';
+      if (odd) {
+        auditSoft({ actor: 'swoopdive', runId: r.runId, action: safe, decision: 'held', detail: { rule: 'stranger', kind: odd } }); log({ kind: 'asks_first', cmd: safe, stray: odd }); emit({ type: 'swoopdive', kind: 'asks_first', runId: r.runId, goes: 'other', stray: odd, what: under || '' }); return finish({ ok: false, refused: true, reason: stray.HELD(odd), under });
+      }
+      // "Export", and a name the user gave for it was typed nowhere so far: that is told before it is pressed, once for each name. A wrong file is not made first and put right afterwards.
+      if (call.name === 'click' && !a.hover && r.names.length && engine && exact.keeps(el)) {
+        const v = await appSnapshot(); const front = v && frontWindows(v); const web = v && gate.isBrowser(v.app) && (v.elements || []).some((e) => e.page); const g = v && exact.gaps({ names: r.names, snap: v, mine: (e) => front.has(e) && (!web || !!e.page), told: a.inAdvance ? new Set(r.namesTold) : r.namesTold, button: el, words: r.words });
+        if (g) { log({ kind: 'names_open', cmd: safe, names: g.missing.length }); return finish({ ok: false, refused: true, reason: a.inAdvance ? 'this is not done in advance' : hide(exact.gapWords(g, el.label)), under }); }
       }
       if (r.tried && !(call.name === 'click' && el && el.frame && spot(el.frame) === r.tried)) r.tried = ''; // only two clicks in a row mean that nothing helped; the next page may have its field in the same place
       if (approvals === 'task' && verdict.rule === 'secure-field' && call.name === 'click' && el && el.frame && r.tried !== spot(el.frame)) {
@@ -1274,7 +1388,7 @@ function createLiveLoop(deps = {}) {
       if (approvals === 'task') {
         // "OK" alone says nothing: the window around it does.
         if (verdict.verdict === 'allow' && call.name === 'click' && !a.hover && el && YES.test(String(el.label || '').trim())) { const about = dialogWords(); const cat = about ? floorCategory(about) : null; if (cat === 'delete' || cat === 'pay') verdict = { ...verdict, verdict: 'confirm', rule: 'dialog', category: cat, reason: about.slice(0, 160) }; }
-        if (verdict.verdict === 'confirm') { let n = needs(verdict, cmd, r.words, { el: el || focused, before: saidBefore ? saidBefore() : [], yes: leave === 'yes', app: appInfo }); if (n === 'pause' && r.passed.has(verdict.category) && !forbids(r.words, verdict.category)) n = 'allow'; verdict = n === 'refuse' ? { ...verdict, verdict: 'deny', reason: 'The task does not say that anything is to be paid for, so SwoopDive does not press this. Go on without it, or call done or ask.' } : { ...verdict, verdict: n, grave: ['send', 'delete', 'quit'].includes(verdict.category) }; }
+        if (verdict.verdict === 'confirm') { let n = needs(verdict, cmd, r.words, { el: el || focused, before: saidBefore ? saidBefore() : [], yes: leave === 'yes', app: appInfo }); if (n === 'pause' && verdict.rule !== 'force-quit' && r.passed.has(verdict.category) && !forbids(r.words, verdict.category)) n = 'allow'; verdict = n === 'refuse' && verdict.rule === 'force-quit' ? { ...verdict, verdict: 'deny', reason: 'Ending a program by force loses everything that is not saved in it, and the user did not ask for it. Leave it open: wait a moment, look again, try another way in it. If it stays stuck, call done or ask and say what is stuck and what is not saved.' } : n === 'refuse' ? { ...verdict, verdict: 'deny', reason: 'The task does not say that anything is to be paid for, so SwoopDive does not press this. Go on without it, or call done or ask.' } : { ...verdict, verdict: n, grave: ['send', 'delete', 'quit'].includes(verdict.category) }; }
         // The reviewer's look costs seconds: it runs alongside, and a refusal stops the run.
         if (judge && ['allow', 'pause'].includes(verdict.verdict)) Promise.resolve(judge.judge(input)).then((v) => {
           if (!v || v.tier === 'rules' || v.verdict === 'allow') return;
@@ -1327,6 +1441,7 @@ function createLiveLoop(deps = {}) {
       try { r.mark = r.markWas = await watcher.status({ maxAge: 60 }); } catch (_) { r.mark = r.markWas = null; } // what the screen was like just before: its effect is measured from here
       const pid = r.mode === 'background' && appInfo && appInfo.pid > 0 ? appInfo.pid : undefined;
       try {
+        if (cmd.file) return finish((await openGiven(cmd.file, cmd.app)) ? { ok: true, via: 'open' } : { ok: false, reason: `the file did not open${cmd.app ? ` in ${cmd.app}` : ''}` });
         if (call.name === 'open') { return finish((await bringFront(cmd.app)) ? { ok: true, via: 'open' } : { ok: false, reason: `${cmd.app} did not open` }); }
         // Typing right after an app came to the front loses letters: wait the rest of the settle time first.
         if (call.name !== 'click') menuOn([]);
@@ -1339,14 +1454,15 @@ function createLiveLoop(deps = {}) {
           if (named && named.menu) return finish({ ok: false, reason: 'an entry of a menu is chosen with a click, nothing opens when the pointer rests on it', under });
           if (!native.move) return finish({ ok: false, reason: 'the pointer cannot rest on something here' });
           const idNow = async () => { try { const st = await watcher.status(); return st ? (st.changeId != null ? st.changeId : st.frameId) : null; } catch (_) { return null; } }; const was = await idNow();
-          cursor(pt.x, pt.y, safe.slice(0, 40), false); await native.move(pt);
+          cursor(pt.x, pt.y, safe.slice(0, 40), false); await native.move({ ...pt, ...asKeys() });
+          if (a.brief) { await sleep(30); return finish({ ok: true, via: 'hover', under }); } // a key comes next: the pointer only has to be there
           // What opens under a resting pointer takes about half a second to do so: the next screen has to have it.
           await sleep(550); for (const t1 = now(); now() - t1 < 500 && was != null && (await idNow()) === was;) await sleep(50);
           return finish({ ok: true, via: 'hover', under });
         }
         if (call.name === 'click') {
           cursor(pt.x, pt.y, safe.slice(0, 40), true); r.clicked = el && /field|text area|combo/.test(String(el.kind || '')) ? el.frame : null; r.fresh = !!r.clicked; { const f = r.clicked && (engine && engine.last && engine.last() || {}).focus; r.keysWere = f && f.frame && spot(f.frame) !== spot(r.clicked) ? spot(f.frame) : ''; r.keysTold = !!r.keysWere && !/combo/.test(String(el.kind || '')) && !around(f.frame, r.clicked); }
-          const did = await holding(Number(a.press) > 0, () => native.clickAt({ x: pt.x, y: pt.y, button: cmd.cmd === 'right' ? 'right' : 'left', clicks: cmd.cmd === 'double' ? 2 : 1, pid, ...(hold ? { hold } : {}), ...(Number(a.press) > 0 ? { pressMs: Math.min(10000, Number(a.press)) } : {}), ...(named && named.menu ? { menu: true } : {}) }));
+          r.clickedAt = r.actedAt = now(); const did = await holding(Number(a.press) > 0, () => native.clickAt({ x: pt.x, y: pt.y, button: cmd.cmd === 'right' ? 'right' : 'left', clicks: cmd.cmd === 'double' ? 2 : 1, pid, ...asKeys(), ...(hold ? { hold } : {}), ...(Number(a.press) > 0 ? { pressMs: Math.min(10000, Number(a.press)) } : {}), ...(named && named.menu ? { menu: true } : {}) }));
           r.pressed = byName && el && el.frame && !(named && named.menu) ? { at: now(), name: byName, label: el.label, frame: spot(el.frame) } : null;
           if (Number(a.press) > 0 && (!stillGood() || r.paused)) return finish({ ok: false, under, reason: r.paused ? 'the user took over' : 'stopped' });
           if (!(named && named.menu)) await follow(appInfo, !!(pt && isFixture(hit)), !!inPage);
@@ -1361,16 +1477,23 @@ function createLiveLoop(deps = {}) {
         if (call.name === 'drag') {
           if (!native.drag) return finish({ ok: false, reason: 'dragging is not possible here' });
           cursor(pt.x, pt.y, safe.slice(0, 40), true);
-          const lasts = Number(a.rest) > 0 || way.length > 0; let done = false; const idNow = async () => { try { const st = await watcher.status(); return st ? (st.changeId != null ? st.changeId : st.frameId) : null; } catch (_) { return null; } }; const alone = r.beside && platform === 'darwin' && !(Number(a.rest) > 0); const was = alone ? await idNow() : null; const pull = (more = {}) => native.drag({ ...more, x: pt.x, y: pt.y, x2: to.x, y2: to.y, pid, ...(way.length ? { through: way.map((p) => [p.x, p.y]) } : {}), ...(hold ? { hold } : {}), ...(Number(a.rest) > 0 ? { restMs: Math.min(10000, Number(a.rest)) } : {}) }); const going = holding(lasts, () => pull()).finally(() => { done = true; });
-          if (!way.length) cursor(to.x, to.y, safe.slice(0, 40), false, 200);
-          else { const all = [pt, ...way, to]; const far = (i) => Math.hypot(all[i].x - all[i - 1].x, all[i].y - all[i - 1].y); const long = all.reduce((n, _, i) => n + (i ? far(i) : 0), 0); const pace = Math.max(10, long / 400); going.catch(() => {}); for (let i = 1; i < all.length && !done; i++) { const ms = Math.max(1, Math.ceil(far(i) / pace)) * 9; cursor(all[i].x, all[i].y, '', false, ms); await sleep(ms); } } // SwoopDive's pointer draws the line along with the mouse
+          const bow = a.smooth ? curve([pt, ...way, to]) : null; const line = bow ? bow.slice(1, -1) : way; const reach = [pt, ...line, to].reduce((n, p, i, all) => n + (i ? Math.hypot(p.x - all[i - 1].x, p.y - all[i - 1].y) : 0), 0); const took = Number(a.ms) > 0 ? Math.min(10000, Number(a.ms)) : bow ? Math.round(Math.max(250, Math.min(4000, reach * 1.4))) : 0;
+          const lasts = Number(a.rest) > 0 || line.length > 0; let done = false; const idNow = async () => { try { const st = await watcher.status(); return st ? (st.changeId != null ? st.changeId : st.frameId) : null; } catch (_) { return null; } }; const alone = r.beside && platform === 'darwin' && !(Number(a.rest) > 0); const was = alone ? await idNow() : null; const xs = [pt, ...line, to].map((p) => p.x); const ys = [pt, ...line, to].map((p) => p.y); const part = { x: Math.min(...xs) - 24, y: Math.min(...ys) - 24, w: Math.max(...xs) - Math.min(...xs) + 48, h: Math.max(...ys) - Math.min(...ys) + 48 }; const seenThere = async (more = {}) => { try { const f = await watcher.frame({ quality: 0.5, region: part }); return (f && f.jpeg) || ''; } catch (_) { return ''; } }; const there = alone ? await seenThere() : ''; const pull = (more = {}) => native.drag({ ...more, ...asKeys(), x: pt.x, y: pt.y, x2: to.x, y2: to.y, pid, ...(line.length ? { through: line.map((p) => [p.x, p.y]) } : {}), ...(took ? { ms: took } : {}), ...(hold ? { hold } : {}), ...(Number(a.rest) > 0 ? { restMs: Math.min(10000, Number(a.rest)) } : {}) }); const going = holding(lasts, () => pull()).finally(() => { done = true; });
+          if (!line.length) cursor(to.x, to.y, safe.slice(0, 40), false, 200);
+          else { const all = [pt, ...line, to]; const far = (i) => Math.hypot(all[i].x - all[i - 1].x, all[i].y - all[i - 1].y); const long = all.reduce((n, _, i) => n + (i ? far(i) : 0), 0); const pace = took ? Math.max(0.5, long / (took / 9)) : Math.max(10, long / 400); going.catch(() => {}); for (let i = 1; i < all.length && !done; i++) { const ms = Math.max(1, Math.ceil(far(i) / pace)) * 9; cursor(all[i].x, all[i].y, '', false, ms); await sleep(ms); } } // SwoopDive's pointer draws the line along with the mouse
           const did = await going; if (lasts && (!stillGood() || r.paused)) return finish({ ok: false, under, reason: r.paused ? 'the user took over' : 'stopped' }); // the rest or the line was cut short
-          // Not one point of the screen has changed, and nothing was carried: a program that asks macOS for the arrow has seen the person's, not ours. Once more with that one lent to it; when that does nothing either, it is not the arrow.
-          if (alone && was != null && did && did.lent === false && !did.carried) { const same = async () => { for (const t1 = now(); now() - t1 < 350; await sleep(40)) if ((await idNow()) !== was) return false; return true; }; if (await same() && stillGood() && !r.paused) { await holding(true, () => pull({ lend: true })); if (await same()) await pull({ lend: false, only: true }).catch(() => {}); else log({ kind: 'arrow_lent', app: appInfo && appInfo.name }); } }
+          // Not one point of the screen has changed, and nothing was carried: a program that asks macOS for the arrow has seen the person's, not ours. Once more with that one lent to it; when that does nothing either, it is not the arrow. A thin light line changes too little to be told, so the picture of that part is compared as well: nothing is drawn twice.
+          if (alone && was != null && did && did.lent === false && !did.carried) { const same = async () => { for (const t1 = now(); now() - t1 < 350; await sleep(40)) if ((await idNow()) !== was) return false; return (await seenThere()) === there; }; if (await same() && stillGood() && !r.paused) { await holding(true, () => pull({ lend: true })); if (await same()) await pull({ lend: false, only: true }).catch(() => {}); else log({ kind: 'arrow_lent', app: appInfo && appInfo.name }); } }
           await follow(appInfo, false, !!inPage);
           return finish({ ok: true, via: 'drag', under });
         }
-        if (call.name === 'type') { const text = cmd.text; if (engine) for (const c of codesIn(text)) if (!r.codes.has(c)) r.madeUp.add(c); if (text.length > 2000) return finish({ ok: false, reason: 'longer than 2000 characters; type it in parts' }); 
+        const went = r.went; if (call.name !== 'key' || went) r.went = '';
+        if (call.name === 'type' && platform === 'darwin' && !pid && r.mode !== 'background' && view && focused && focused.frame) {
+          const f = exact.nameField(view); const inIt = !!f && spot(f.frame) === spot(focused.frame); if (inIt && exact.isPath(cmd.text)) { await toCaret(); pulse(); r.selected = false; return finish(await byPath(cmd.text.trim(), f)); }
+          if (inIt && r.selected && exact.addsEnding(view) && exact.bareName(cmd.text) !== cmd.text && !/\//.test(cmd.text)) { cmd.text = exact.bareName(cmd.text); r.ending = true; }
+        }
+        if (went && call.name === 'key' && /^(?:return|enter)$/i.test(cmd.combo)) return finish({ ok: true, note: 'The window had taken the path already, so this Return was left out: it would have pressed the button.' });
+        if (call.name === 'type') { const text = cmd.text; if (engine) for (const c of codesIn(text)) if (!r.codes.has(c)) r.madeUp.add(c); if (text.length > LONGEST) return finish({ ok: false, reason: `longer than ${LONGEST} characters; type it in parts` }); 
           // In short parts, so Stop, the user's hand or another app coming to the front ends the typing at once.
           // A long text in an ordinary field or document goes in pieces; a terminal or a calculator gets every key by itself.
           const address = platform === 'darwin' && text.length > 12 && gate.isBrowser(appInfo) && /^https?:\/\/\S+\s?$/.test(text);
@@ -1389,18 +1512,33 @@ function createLiveLoop(deps = {}) {
           let typed = 0; let queued = 0; const moving = r.mark && r.mark.stillMs < 200;
           // Into a field that can be read again the letters go as fast as the computer takes them; whether all have arrived is looked at before anything is sent.
           const own = focused && focused.inView && ((view && view.elements) || []).find((e) => e.id === focused.id);
-          const box = !long && !pid && !signs && swift && text.length > 2 && own && !own.secure && own.frame && typeof own.value === 'string' && !(appInfo && r.lame.has(appInfo.pid)) && /field|text ?area|combo|search/i.test(`${focused.kind || ''} ${focused.role || ''}`) && !gate.isTerminal(appInfo) && !isCalculator(appInfo);
+          const box = !long && !pid && !signs && !/\n[ \t]+\S/.test(text) && swift && text.length > 2 && own && !own.secure && own.frame && typeof own.value === 'string' && !(appInfo && r.lame.has(appInfo.pid)) && /field|text ?area|combo|search/i.test(`${focused.kind || ''} ${focused.role || ''}`) && !gate.isTerminal(appInfo) && !isCalculator(appInfo);
           // "Shorter, please", and what is to take the place of the text is not shorter: that is told before anything is replaced, once in a job.
           if (r.selected && own && !own.secure && !r.longer && body.length > 40 && wantsShorter(r.words)) {
             const v = view && view.snap && String(own.value || '').length >= 78 && typeof native.node === 'function' ? await native.node({ snap: view.snap, index: own.index, action: 'text' }).catch(() => null) : null; const stood = String((v && v.text) || own.value || '').trim().length;
             if (stood > 40 && body.trim().length > stood * 0.95) { r.longer = true; return finish({ ok: false, typed: 0, reason: `nothing was typed: the user wants it shorter, and these are ${body.trim().length} characters where ${stood} stand now. Write it with clearly fewer words` }); }
           }
           if (box && r.selected) await sleep(12); // the first letter after a shortcut would still count as one
-          for (const part of long ? chunksOf(body, 160) : chunksOf(body)) {
+          // A program that draws everything itself (a 3D program, a game) shows the system no field at all, and takes one letter from each key: there pieces would lose the rest.
+          const bare = platform !== 'linux' && !pid && !gate.isTerminal(appInfo) && !isCalculator(appInfo) && drawsItself(view, focused, platform === 'win32'); const drawn = long && bare;
+          // An editor for code begins a new line with the indentation it thinks right, on top of what is typed. So the empty lines are made first, and each is filled where it lies.
+          const lines = /\n/.test(body) && /(?:^|\n)[ \t]+\S/.test(body) && !bar && !signs && !pid && !gate.isTerminal(appInfo) ? body.split(/\r?\n/) : null; const press = async (combo) => { if (stillGood() && !r.paused) await native.key({ combo }); };
+          // A long text, code above all, goes in at once, the way a person pastes it: no editor closes brackets or indents in between, and nobody waits for letters.
+          let whole = false; const breaks = (body.trim().match(/\n/g) || []).length;
+          if (typeof native.paste === 'function' && !pid && r.mode !== 'background' && !bar && !signs && !address && !(focused && focused.secure) && !(own && own.secure) && !gate.isTerminal(appInfo) && !isCalculator(appInfo) && !/\t/.test(body) && !(appInfo && r.noPaste.has(appInfo.pid)) && (bare ? body.length > 40 || breaks > 0 : lines ? body.length > 60 : body.length > 600 || (breaks > 2 && body.length > 200)) && stillGood() && !r.paused && await keepFront(appInfo)) {
+            const text1 = body.replace(/\n+$/, ''); pulse(); const p = await native.paste({ text: text1, restMs: gate.isBrowser(appInfo) ? 250 : 120 }).catch((e) => { if (e && (e.sent || e.code === 'busy')) throw e; return null; }); log({ kind: 'paste', characters: text1.length, ok: !!(p && p.pasted), why: (p && p.why) || '', ms: p && p.ms });
+            if (p && p.pasted) { whole = true; typed = text1.length; for (let i = text1.length; i < body.length && stillGood() && !r.paused; i++) { await native.key({ combo: 'return' }); typed++; } toCaret(); }
+            else if (p && p.why === 'not taken' && appInfo) r.noPaste.add(appInfo.pid);
+          }
+          if (!whole && lines) { for (let i = 1; i < lines.length; i++) await press('return'); for (let i = 1; i < lines.length; i++) await press('up'); await press(platform === 'darwin' ? 'ctrl+e' : 'end'); }
+          // Only a calculator and a terminal need a pause between two letters; a program that draws itself gets the few of a name or a number a little slower than a long line.
+          const pace = long ? Math.min(keyDelayMs, longTextDelayMs) : gate.isTerminal(appInfo) || isCalculator(appInfo) || signs ? keyDelayMs : Math.min(keyDelayMs, 4); const held1 = box ? { holdMs: 0 } : bare ? { holdMs: body.length > 12 ? 1 : 5 } : pace < 5 && !long ? { holdMs: 4 } : {};
+          for (const part of whole ? [] : lines ? lines.flatMap((l, i) => [...chunksOf(l, 160), ...(i < lines.length - 1 ? [null] : [])]) : long ? chunksOf(body, 160) : chunksOf(body)) {
             const why = !stillGood() ? 'stopped' : r.paused ? 'the user took over' : typed && !(await keepFront(appInfo)) ? 'another app came to the front' : '';
             if (why) return finish({ ok: false, typed, reason: `${why} after ${typed} characters` });
+            if (part === null) { await press('down'); typed++; continue; }
             pulse();
-            const sent = await native.type({ text: part, pid, keyDelayMs: long ? Math.min(keyDelayMs, longTextDelayMs) : box ? 1 : keyDelayMs, ...(box ? { holdMs: 0 } : {}), chunks: long || undefined });
+            const sent = await native.type({ text: part, pid, keyDelayMs: box ? 1 : bare ? (body.length > 12 ? 1 : 5) : pace, ...held1, chunks: (long && !drawn) || undefined, keys: (bare && platform === 'win32') || undefined, prose: (!long && !pid && !signs && platform === 'darwin' && inSentences(body) && (box || /text|field|web|combo|search/i.test(`${(focused && focused.kind) || ''} ${(focused && focused.role) || ''}`)) && !gate.isTerminal(appInfo)) || undefined });
             typed += part.length; if (!(sent && sent.via === 'insert')) queued += part.length; toCaret(); // the pointer goes along with the text
           }
           if (box && body) { r.swift = r.swift.filter((w) => spot(w.frame) !== spot(focused.frame)); r.swift.push({ frame: focused.frame, text: body, whole: r.selected || !own.value, app: appInfo }); if (goes || sends || /\n/.test(body)) { const why = await arrived(); if (why) return finish({ ok: false, typed, reason: why }); } }
@@ -1414,14 +1552,14 @@ function createLiveLoop(deps = {}) {
           } else if (bar) r.bar = 'typed'; else if (lists(appInfo, pid)) { const f = (focused && focused.frame) || r.clicked; if (sends) await listGone(f, appInfo); else r.list = { f, appInfo, at: now() }; }
           if (sends) { if (!stillGood() || r.paused) return finish({ ok: false, typed, reason: `${r.paused ? 'the user took over' : 'stopped'} after ${typed} characters` }); await native.key({ combo: 'return' }); await sent(); typed++; }
           else if (/\n$/.test(text)) await sent();
-          r.selected = false; return finish({ ok: true, typed, ...(fresh ? { note: 'This went into a new tab, so that the page the user had open stays as it is.' } : {}) }); }
+          const tell = r.ending ? 'The name went in without its ending: this window adds that itself, after the format chosen there.' : exact.nameAlone(own, text, appInfo); r.ending = false; r.selected = false; return finish({ ok: true, typed, ...(tell ? { tell } : {}), ...(fresh ? { note: 'This went into a new tab, so that the page the user had open stays as it is.' } : whole ? { note: 'It went in at once, exactly as you wrote it; the caret stands behind it.' } : lines ? { note: 'The lines stand there as you wrote them, whatever the editor indents by itself; a further part begins on an empty line. In a console, where Return runs the line, this does not work: give it the code as one line.' } : {}) }); }
         if (call.name === 'key') {
           if (r.mode !== 'background' && /^(return|enter|=)$/i.test(cmd.combo) && isCalculator(appInfo)) { const pad = await thePad(); if (pad && pad.has('=')) return finish(await onPad(['='], pad, 1)); }
-          await toCaret(); pulse(); if (before === 'typed' && !pid && /^(return|enter)$/i.test(cmd.combo)) await native.key({ combo: 'forwarddelete' }); // the browser's own completion goes first
+          await toCaret(); pulse(); r.actedAt = now(); if (before === 'typed' && !pid && /^(return|enter)$/i.test(cmd.combo)) await native.key({ combo: 'forwarddelete' }); // the browser's own completion goes first
           if (/^(return|enter)$/i.test(cmd.combo)) { const why = await arrived(); if (why) return finish({ ok: false, reason: why }); }
           if (!stillGood() || r.paused) return finish({ ok: false, reason: r.paused ? 'the user took over' : 'stopped' });
           r.selected = /^(?:cmd|command|meta|ctrl|control)\+a$/i.test(cmd.combo.replace(/\s/g, ''));
-          await holding(Number(a.ms) > 0, () => native.key({ combo: cmd.combo, pid, ...(Number(a.ms) > 0 ? { holdMs: Math.min(5000, Number(a.ms)) } : {}) })); if (Number(a.ms) > 0 && (!stillGood() || r.paused)) return finish({ ok: false, reason: r.paused ? 'the user took over' : 'stopped' });
+          await holding(Number(a.ms) > 0, () => native.key({ combo: cmd.combo, pid, ...(/\+./.test(cmd.combo) ? asKeys() : {}), ...(Number(a.ms) > 0 ? { holdMs: Math.min(5000, Number(a.ms)) } : {}) })); if (Number(a.ms) > 0 && (!stillGood() || r.paused)) return finish({ ok: false, reason: r.paused ? 'the user took over' : 'stopped' });
           if (/^(return|enter)$/i.test(cmd.combo)) await sent(); if (/^(?:cmd|command|meta|ctrl|control)\+(?:shift\+)?[tn]$/i.test(cmd.combo.replace(/\s/g, '')) && gate.isBrowser(appInfo)) r.tabs.add(appInfo.pid); if (TO_BAR.test(cmd.combo.replace(/\s/g, '')) && gate.isBrowser(appInfo)) r.bar = 'open'; return finish({ ok: true });
         }
         if (call.name === 'turn') { await holding(true, () => native.turn({ dx: clampTo(a.dx, 20000), dy: clampTo(a.dy, 20000), ms: Math.max(0, Math.min(5000, Number(a.ms) || 0)) })); return finish(!stillGood() || r.paused ? { ok: false, reason: r.paused ? 'the user took over' : 'stopped' } : { ok: true, via: 'turn' }); }
@@ -1536,7 +1674,7 @@ function createLiveLoop(deps = {}) {
         if (aims && opened) return until(k, 'another app came to the front; look at the new frame first');
         if (action === 'click' && !named && r.session.closer === true) return until(k, 'send a click as a command of its own');
         if (k && (r.paused || r.lastUserInputAt !== began)) return { ...until(k, 'the user took over'), stale: true };
-        res = await execute({ id: call.id, name: action, at: call.at, chained: k > 0, args: { ...rest, frame_id: id, ahead: k === 0 && first >= 0 ? clicks : undefined, more: action === 'look' && list.slice(0, k).some((x) => x && x.action === 'look') ? true : undefined, planned: clicks[k] ? k : undefined, quick: undefined, known: action === 'click' && !named && k > 0 } });
+        res = await execute({ id: call.id, name: action, at: call.at, chained: k > 0, args: { ...rest, frame_id: id, ahead: k === 0 && first >= 0 ? clicks : undefined, more: action === 'look' && list.slice(0, k).some((x) => x && x.action === 'look') ? true : undefined, planned: clicks[k] ? k : undefined, quick: undefined, known: action === 'click' && !named && k > 0, follows: k < list.length - 1 || undefined } });
         if (!stillGood() || r.endWith) return res;
         if (res.ok === false) return { ...res, ...until(k, res.reason || 'refused') };
         if (res.closer) return { ...res, reason: `${k ? `Steps 1 to ${k} are done, step ${k + 1} is not. ` : ''}${res.reason} The other steps can go into one do on that frame.` };
@@ -1588,6 +1726,7 @@ function createLiveLoop(deps = {}) {
         const hand = (e) => {
           if (r.status !== 'running') return;
           if (e.type === 'stop') { stop('esc2'); return; }
+          if (e.type === 'input' && r.theirs) { r.handAt = r.theirs.last = now(); if (e.kind !== 'mouse') r.theirs.did = true; return; } // it is their turn: nothing to give way to
           // The hand that just pressed Allow is still moving, and that click itself may be reported late: neither is a takeover (a key is).
           const fromCard = now() < r.graceUntil && (e.kind === 'mouse' || (e.kind === 'click' && (e.at || now()) < r.graceUntil - graceMs + 200));
           // Beside the person only one thing is in the way: their hand in the very app SwoopDive works in.
@@ -1610,7 +1749,9 @@ function createLiveLoop(deps = {}) {
         unsub = monitor.on(hand);
       }
       await sendFrame(true);
-      r.session.sendText(startText({ frameId: lastSentFrame, task: r.task, app: (r.appInfo && r.appInfo.name) || app, width: frameMeta.width, height: frameMeta.height, coords }));
+      // A live model hears of the program the job names, or begins in, with its first message; a caller of the tools hears it from them.
+      const guide = guides && r.session.backend !== 'caller' ? guides.forJob(r.task, { more: () => '' }) : null; const how = guide ? [guide.start(), app ? guide.at(placeIn(engine && engine.last && engine.last())) : ''].filter(Boolean).join('\n\n') : '';
+      r.session.sendText(startText({ frameId: lastSentFrame, task: r.task, wish: [String(wish || '').slice(0, 20000), how].filter(Boolean).join('\n'), app: (r.appInfo && r.appInfo.name) || app, width: frameMeta.width, height: frameMeta.height, coords }));
       if (r.held) r.endWith = { status: 'handover', message: HELD };
       frameLoop();
       while (stillGood()) {
@@ -1644,7 +1785,7 @@ function createLiveLoop(deps = {}) {
         if (r.expect && INPUT.has(call.name) && res.ok && !r.endWith) {
           for (const t1 = now(); stillGood() && !r.paused && now() - t1 < 800;) { if (!(await notOnScreen('', r.expect)).length) { if (await unfinished({ dialog: true })) break; r.endWith = { status: 'done', message: `"${r.expect}" is on the screen.` }; break; } await sleep(100); }
         }
-        const acted = call.name === 'do' || INPUT.has(call.name) || call.name === 'wait' || call.name === 'look' || call.name === 'point' || res.check;
+        const acted = call.name === 'do' || INPUT.has(call.name) || call.name === 'wait' || call.name === 'look' || call.name === 'point' || call.name === 'yours' || res.check;
         // One step at a time: what else the model queued was planned before it saw this step's result.
         const rest = acted ? queue.splice(0, queue.length) : [];
         if (res.ok === false && (r.paused || /^(?:the user (?:took over|acted after|is using)|user input since)/.test(String(res.reason || '')))) res.hand = true;
@@ -1669,7 +1810,9 @@ function createLiveLoop(deps = {}) {
           // target and the app under it, typed text its field. The id only says that it was planned to follow this action.
           const quick = call.args && call.args.quick;
           if (quick && res.ok && !res.check && (res.under || call.name !== 'click') && r.session.looked) {
-            if (quick !== 'fast' && call.name !== 'wait') { try { await watcher.settle(r.mark ? { quietMs: 60, budgetMs: prof.settleBudgetMs || 500, intervalMs: 12, since: r.mark, tree: quick === 'read', sleep } : { quietMs: 150, budgetMs: prof.settleBudgetMs || 500, intervalMs: 50, sleep }); } catch (_) {} } else await sleep(8);
+            // A program that draws itself takes its keys one after the other as they come, and has no field that could be read before the next: nothing is waited for between them.
+            const v3 = ['key', 'type'].includes(call.name) && ['settle', 'read'].includes(quick) && !call.args.onward && engine && engine.last ? engine.last() : null; const inLine = !!v3 && (v3.elements || []).length > 0 && drawsItself(v3, v3.focus, platform === 'win32');
+            if (quick !== 'fast' && !inLine && call.name !== 'wait') { try { await watcher.settle(r.mark ? { quietMs: 60, budgetMs: prof.settleBudgetMs || 500, intervalMs: 12, since: r.mark, tree: quick === 'read', sleep } : { quietMs: 150, budgetMs: prof.settleBudgetMs || 500, intervalMs: 50, sleep }); } catch (_) {} } else await sleep(8);
             // The expected text stood there from before (the same sum again), and a step has just cleared it: when it comes back, it is new.
             if (r.already && quick !== 'fast') { try { if ((await notOnScreen('', r.already)).length) r.already = null; } catch (_) {} }
             r.blind = true; r.trail += key; // what was done since the last picture belongs to the step that ends it: another line and Return is not the same Return
@@ -1727,12 +1870,14 @@ function createLiveLoop(deps = {}) {
   /** Microphone audio (PCM16 base64) into the open session; false when no live run is on. */
   function sendAudio(pcm16) { if (!current || current.status !== 'running' || !current.session) return false; try { current.session.sendAudio(String(pcm16 || '')); return true; } catch (_) { return false; } }
   /** The person writes to SwoopDive itself, in a window of the host: the hands rest until `hold(false)`, whatever app is in front. Resolves when nothing is under way any more. */
+  /** The user has said something to the job: whoever waits for them need not wait any longer. */
+  function spoke() { if (current) current.spokeAt = now(); }
   async function hold(on, why = 'you are writing') {
     const r = current; if (!r || r.status !== 'running') return false; if (!on) { if (r.writes) { r.writes = false; r.lastUserInputAt = 0; } return true; }
     r.writes = true; if (r.yieldTo) r.yieldTo(why, 'writing'); for (let i = 0; i < 50 && r.busy && r.status === 'running'; i++) await sleep(20); return true;
   }
 
-  return { run, stop, steer, hold, status, sendAudio, resume: () => false, interrupt: () => { if (current && current.status === 'running') { current.lastUserInputAt = now(); current.paused = true; current.wakeUp && current.wakeUp(); return true; } return false; } };
+  return { run, stop, steer, spoke, hold, status, sendAudio, resume: () => false, interrupt: () => { if (current && current.status === 'running') { current.lastUserInputAt = now(); current.paused = true; current.wakeUp && current.wakeUp(); return true; } return false; } };
 }
 
 /** One step written so that the same step again reads the same: without its frame and what else goes with it on the way, and with a click's place to within a few pixels. */
@@ -1743,6 +1888,24 @@ function sameStep(call) {
 
 /** What is about to be typed, whole and with its line ends visible: nobody can approve a line they cannot read. */
 function cardText(t) { const s = String(t || ''); const v = s.replace(/\r?\n/g, ' ⏎ ').replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, '�').trim(); return v.length > 600 ? `${v.slice(0, 400)} … ${v.slice(-180)} (${s.length} characters)` : v; }
+
+/** The longest text of one step. */
+const LONGEST = 30000;
+/** What the system itself puts on a window: a program that shows no more than this draws the rest on its own. */
+const OF_WINDOW = /^AX(?:Close|Minimize|Zoom|FullScreen)Button$|^AXWindow$/;
+/** Does this program draw everything itself (a 3D program, a game)? Then the system knows only its window and what stands in the title bar, and one letter is taken from each key. */
+/** Read from a picture, small letters are taken for one another: "Proiect" is "Project". Only for words without numbers, and only when nothing there bears the name itself. */
+const folded = (s) => String(s || '').toLowerCase().replace(/[jl1|!]/g, 'i').replace(/0/g, 'o').replace(/rn/g, 'm').replace(/vv/g, 'w').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const lookAlike = (read, name) => !/\d/.test(name) && String(name).trim().length > 3 && folded(read) === folded(name);
+const wholeLine = (l) => ({ l: { ...l, whole: true }, x: Math.round(l.x + l.w / 2), y: Math.round(l.y + l.h / 2) });
+function drawsItself(view, focused, windows = false) {
+  if (!view || (focused && /text|field|web|combo|search/i.test(`${focused.kind || ''} ${focused.role || ''}`))) return false; const all = view.elements || [];
+  const win = all.find((e) => (e.role || '') === 'AXWindow' && e.frame) || (focused && /AXWindow/.test(focused.role || '') && focused.frame ? focused : null);
+  // Windows measures in points of the screen, and a title bar has more of them on a fine one: it is as high as the button in the corner that closes the window.
+  const close = windows && win && all.find((e) => e.role === 'AXButton' && e.frame && e.frame.h <= 100 && Math.abs(e.frame.x + e.frame.w - win.frame.x - win.frame.w) <= 12 && e.frame.y - win.frame.y <= 12);
+  const bar = win ? Math.max(win.frame.y + 40, close ? close.frame.y + close.frame.h + 4 : -Infinity) : -Infinity;
+  return all.every((e) => OF_WINDOW.test(e.subrole || '') || OF_WINDOW.test(e.role || '') || (e.frame && e.frame.y + e.frame.h <= bar));
+}
 
 /** What lies under the middle of a control is often only its own caption: the words beside a check box, the sign on a button. */
 const caption = (el, own) => { const f = el && el.frame; const o = own && own.frame; const low = (t) => String(t || '').trim().toLowerCase(); return !!(f && o && /text|image|group/.test(el.kind) && f.x >= o.x - 2 && f.y >= o.y - 2 && f.x + f.w <= o.x + o.w + 2 && f.y + f.h <= o.y + o.h + 2 && low(own.label).includes(low(el.label))); };
@@ -1812,7 +1975,9 @@ async function stillMissing(files, state) { const out = []; for (const f of file
 const CLOSES = /^(cmd|ctrl|command|control|meta)\+(shift\+|alt\+|option\+)*[wq]$|^alt\+f4$/i;
 const CLOSING = /\b(clos(e|es|ed|ing)|quit|exit|end|shut|leave|kill|tabs?|clean up|tidy)\b|schlie(ß|ss)|beend|ferme|quitte|cerrar|cierra|salir|chiud|esci|fecha|sair|বন্ধ|закр|выйд|выйт|关闭|關閉|退出|閉じ|終了|닫|종료|إغلاق|أغلق|बंद|kapat|çık|zamkn|sluit/i;
 /** Keys under the names other programs give them: ArrowDown, down arrow, spacebar, PgDn. */
-const keyName = (c) => c.split('+').map((k) => { const n = k.trim().replace(/[\s_-]+/g, ''); const a = /^(?:arrow|key)?(up|down|left|right)(?:arrow|key)?$/.exec(n); return a ? a[1] : { spacebar: 'space', pgdn: 'pagedown', pgup: 'pageup', pagedn: 'pagedown', del: 'delete', esc: 'escape' }[n] || (n.length > 1 && n !== k.trim() && !/^f\d/.test(n) ? n : k.trim()); }).join('+');
+/** The keys of the number pad, by the names people and programs give them: numpad 1, num1, kp_1, numpad period. */
+const PAD = /^(?:numpad|numericpad|keypad|num|kp)(\d|period|point|dot|decimal|\.|plus|add|minus|subtract|slash|divide|\/|asterisk|star|times|multiply|\*|enter|return|equals?|=)$/; const PADS = { period: 'decimal', point: 'decimal', dot: 'decimal', '.': 'decimal', plus: 'add', minus: 'subtract', slash: 'divide', '/': 'divide', asterisk: 'multiply', star: 'multiply', times: 'multiply', '*': 'multiply', return: 'enter', equals: 'equal', '=': 'equal' };
+const keyName = (c) => c.split('+').map((k) => { const n = k.trim().replace(/[\s_-]+/g, ''); const a = /^(?:arrow|key)?(up|down|left|right)(?:arrow|key)?$/.exec(n); const p = PAD.exec(n); if (p) return `numpad${PADS[p[1]] || p[1]}`; return a ? a[1] : { spacebar: 'space', pgdn: 'pagedown', pgup: 'pageup', pagedn: 'pagedown', del: 'delete', esc: 'escape' }[n] || (n.length > 1 && n !== k.trim() && !/^f\d/.test(n) ? n : k.trim()); }).join('+');
 /** Of several controls that fit a name: the entry of a list that has just opened (it lies on top, outside the window), then those called exactly so, then all. */
 function closest(own, name) {
   if (own.length < 2) return own;
@@ -1866,7 +2031,7 @@ function lastOfWay(a) { if (a.x2 == null && a.y2 == null && Array.isArray(a.path
 /** Steps a person is told of when they begin, not only when they are done. */
 /** "report.docx", "notes.txt - Notepad": a window that shows a file. */
 const FILE_NAME = /[^\s.]\.[a-z][a-z0-9]{1,4}(?=$|[\s*)\]–—-])/i;
-const SHOWN = new Set(['open', 'click', 'drag', 'type', 'key', 'scroll', 'wait', 'point', 'react', 'turn']);
+const SHOWN = new Set(['open', 'click', 'drag', 'type', 'key', 'scroll', 'wait', 'point', 'react', 'turn', 'yours']);
 const clampTo = (v, most) => Math.max(-most, Math.min(most, Math.round(Number(v) || 0)));
 /** What is missing in a reflex, or nothing. */
 function reactWrong(a) {
@@ -1887,8 +2052,9 @@ function describeCall(c) {
     case 'do': return `do ${Array.isArray(a.steps) ? a.steps.length : 0} steps`;
     case 'type': return `type (${String(a.text || '').length} chars)`;
     case 'key': return `key ${String(a.combo || '')}`;
+    case 'yours': return 'your turn';
     case 'point': return `point to ${JSON.stringify(String(a.name || a.target || a.text || '').slice(0, 40))}`;
-    case 'open': return `open ${JSON.stringify(String(a.app || '').slice(0, 40))}`;
+    case 'open': return `open ${JSON.stringify(userFiles.brief(a.app).slice(0, 80))}`;
     case 'scroll': return `scroll ${Math.round(a.x)} ${Math.round(a.y)} ${a.dx || 0} ${a.dy || 0}`;
     case 'say': case 'ask': case 'done': return `${c.name} ${JSON.stringify(String(a.text || '').slice(0, 80))}`;
     case 'confirm': return `confirm ${JSON.stringify(String(a.reason || '').slice(0, 80))}`;
@@ -1897,4 +2063,4 @@ function describeCall(c) {
   }
 }
 
-module.exports = { createLiveLoop, needs, TOOLS, instructions, startText, describeCall, streamError, holdOf, lastOfWay };
+module.exports = { createLiveLoop, needs, says, forbids, TOOLS, instructions, startText, describeCall, streamError, holdOf, lastOfWay };

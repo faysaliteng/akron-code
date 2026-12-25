@@ -18,7 +18,7 @@ test('gate: looks, waits and words are always allowed', () => {
 });
 
 test('gate: the lexical floor asks on send / pay / delete / credential / quit controls', () => {
-  const cases = [['Send', 'send'], ['Reply All', 'send'], ['Place order', 'pay'], ['Buy now', 'pay'], ['Empty Trash', 'delete'], ['Remove', 'delete'], ['Sign in', 'credential'], ['Force Quit', 'quit'], ['Publish', 'send']];
+  const cases = [['Send', 'send'], ['Reply All', 'send'], ['Place order', 'pay'], ['Buy now', 'pay'], ['Empty Trash', 'delete'], ['Empty Recycle Bin', 'delete'], ['Empty the Recycle Bin', 'delete'], ['Empty Bin', 'delete'], ['Empty Wastebasket', 'delete'], ['Move to Recycle Bin', 'delete'], ['Remove', 'delete'], ['Sign in', 'credential'], ['Quit', 'quit'], ['Publish', 'send']];
   for (const [label, cat] of cases) {
     const v = gate.decide({ command: { cmd: 'press', id: 'e1' }, element: btn(label) });
     assert.strictEqual(v.verdict, 'confirm', label);

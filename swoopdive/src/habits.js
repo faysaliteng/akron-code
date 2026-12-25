@@ -6,7 +6,7 @@
  * Only smooth jobs whose steps have names are kept. Text that was typed is kept only as far as the user's own request
  * said it; passwords never. Where it is kept is the caller's business (the app: in its sealed history, or nowhere).
  */
-const { waitsFor } = require('./sending');
+const { waitsFor } = require('./sending'); const { given, veil, tells } = require('./secrets');
 const plain = (t) => String(t || '').toLowerCase().normalize('NFKC');
 const wordsOf = (t) => new Set((plain(t).match(/\p{L}[\p{L}\p{M}]+|[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu) || []));
 const KEEP = ['action', 'app', 'name', 'combo', 'on', 'hold', 'clicks', 'button', 'hover', 'press', 'text', 'if', 'unless', 'until', 'ms', 'gone'];
@@ -28,13 +28,13 @@ function createPlaces() {
 const settled = (message) => waitsFor({ said: message }) !== 'ask';
 /** The steps of a job as something to go by, or null when they say nothing without the picture they were made on. */
 function wayOf(steps, task) {
-  const said = plain(task); const out = [];
+  const secret = given(task).map(plain).filter((x) => x.length > 2); const said = plain(veil(task)); const out = []; // a password that went into an ordinary field is told apart by the user's own words
   for (const s of steps || []) {
     if (!s || s.action === 'look' || s.action === 'point') continue; if (s.password || s.given || s.each || ['mail', 'react', 'turn', 'drag'].includes(s.action)) return null;
     const x = {}; for (const k of KEEP) if (s[k] !== undefined && s[k] !== '') x[k] = s[k];
     if (['click', 'scroll'].includes(s.action) && !x.name) { if (s.action === 'scroll') continue; const name = s.target || s.stood; if (!name) return null; x.name = String(name); }
     if (x.name) x.name = upTo(String(x.name), 80);
-    if (s.action === 'type') { const end = /\n$/.test(String(s.text)) ? '\n' : ''; const t = String(s.text || '').replace(/\n$/, ''); x.text = (t && said.includes(plain(t)) ? (t.length > 120 ? `${upTo(t, 120)}…` : t) : '…') + end; }
+    if (s.action === 'type') { const end = /\n$/.test(String(s.text)) ? '\n' : ''; const t = String(s.text || '').replace(/\n$/, ''); x.text = (t && said.includes(plain(t)) && !secret.some((x) => plain(t).includes(x)) && !tells(t) ? (t.length > 120 ? `${upTo(t, 120)}…` : t) : '…') + end; }
     out.push(x);
   }
   return out.length && out.length <= MOST && !(out.length > 12 && returns(out) > 1) ? out : null; // a search is no way: the next job would make every detour again

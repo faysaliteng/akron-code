@@ -46,7 +46,7 @@ function createSwoopDive({ native, now = Date.now, staleMs = 1500, journal = nul
       includeMenus: Boolean(opts.includeMenus),
       focusedWindowOnly: Boolean(opts.focusedWindowOnly),
     });
-    const s = snap.buildSnapshot(raw, { maxElements: opts.maxElements || maxElements, now: now() });
+    const s = snap.buildSnapshot(raw, { maxElements: opts.maxElements || maxElements, now: now(), full: !!opts.full });
     const prev = current;
     current = s;
     const diff = prev && prev.app.name === s.app.name ? snap.diffSnapshots(prev, s) : null;

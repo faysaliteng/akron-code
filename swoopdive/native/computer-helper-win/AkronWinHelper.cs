@@ -4,6 +4,7 @@
 //   ping, front, activate, open            which app is in front, bring one there, start one by its Start-menu name
 //   ax_tree, ax_node, hit                  UI Automation: an app's controls, one control, the control under a point
 //   click, drag, move, scroll, type, key   SendInput; with a `pid` posted to that process's window (the pointer stays)
+//   paste                                  a long text at once, over the clipboard, which holds afterwards what it held
 //   watch_start/_stop/_status, frame       the screen as a stream of pictures, with a clock of its changes
 //   shapes                                 what stands on the picture as an area of one color
 //   diary                                  what came and went on the screen since the last look: lights and colors, with their times
@@ -85,6 +86,24 @@ public static class Native {
   [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SendMessageTimeoutW")] public static extern IntPtr SendText(IntPtr h, uint msg, IntPtr w, string l, uint flags, uint ms, out IntPtr res);
   [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SendMessageTimeoutW")] public static extern IntPtr AskText(IntPtr h, uint msg, IntPtr w, StringBuilder l, uint flags, uint ms, out IntPtr res);
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern bool OpenClipboard(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool CloseClipboard();
+  [DllImport("user32.dll")] public static extern bool EmptyClipboard();
+  [DllImport("user32.dll", SetLastError = true)] public static extern uint EnumClipboardFormats(uint format);
+  [DllImport("user32.dll")] public static extern IntPtr GetClipboardData(uint format);
+  [DllImport("user32.dll")] public static extern IntPtr SetClipboardData(uint format, IntPtr h);
+  [DllImport("user32.dll")] public static extern IntPtr GetClipboardOwner();
+  [DllImport("user32.dll")] public static extern IntPtr GetOpenClipboardWindow();
+  [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "RegisterClipboardFormatW")] public static extern uint ClipboardFormat(string name);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClipboardFormatName(uint format, StringBuilder name, int n);
+  [DllImport("user32.dll")] public static extern uint MsgWaitForMultipleObjectsEx(uint n, IntPtr handles, uint ms, uint wake, uint flags);
+  [DllImport("kernel32.dll")] public static extern IntPtr GlobalAlloc(uint flags, UIntPtr size);
+  [DllImport("kernel32.dll")] public static extern IntPtr GlobalLock(IntPtr h);
+  [DllImport("kernel32.dll")] public static extern bool GlobalUnlock(IntPtr h);
+  [DllImport("kernel32.dll")] public static extern UIntPtr GlobalSize(IntPtr h);
+  [DllImport("kernel32.dll")] public static extern IntPtr GlobalFree(IntPtr h);
+  [DllImport("gdi32.dll")] public static extern bool DeleteEnhMetaFile(IntPtr h);
+  [DllImport("ole32.dll")] public static extern IntPtr OleDuplicateData(IntPtr h, ushort format, uint flags);
   [DllImport("user32.dll")] public static extern bool GetLastInputInfo(ref LASTINPUTINFO i);
   [DllImport("user32.dll")] public static extern int GetSystemMetrics(int n);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern short VkKeyScan(char c);
@@ -143,7 +162,7 @@ public static class Native {
 }
 
 public static class Helper {
-  public const string VERSION = "2.2.0";
+  public const string VERSION = "2.3.0"; // 2.3.0: `paste`, a long text at once; the keys of a program that draws itself; Enter and the slash of the number pad
   // Every event SwoopDive sends carries this mark, so that its own monitor never takes it for the user.
   static readonly IntPtr MARK = new IntPtr(0x414B524E);
   static readonly object outLock = new object();
@@ -228,6 +247,7 @@ public static class Helper {
       case "drag": return Drag(r);
       case "beside": return Beside(Yes(r, "on"));
       case "move": lock (hand) { Borrow(); MoveTo((int)Math.Round(Num(r, "x", 0)), (int)Math.Round(Num(r, "y", 0))); Native.GetCursorPos(out seen); Mark(); } return D("ok", true); // it stays there: what opens under it needs it
+      case "hush": lock (hand) { int[] ctrl = HoldKeys("ctrl"); Hold(ctrl, false); Thread.Sleep(20); Hold(ctrl, true); } return D("ok", true); // the key by which every screen reader falls silent
       case "scroll": return Scroll(r);
       case "shapes": return r.ContainsKey("boxes") ? Inks(r) : r.ContainsKey("cuts") ? Cuts(r) : Shapes(Is(Get(r, "all")), Is(Get(r, "marks")));
       case "react_start": return ReactStart(r);
@@ -236,6 +256,7 @@ public static class Helper {
       case "turn": return Turn(r);
       case "type": return TypeText(r);
       case "key": return Key(r);
+      case "paste": return PasteText(r);
       case "activity": return Activity(r);
       case "watch_start": return WatchStart(r);
       case "watch_stop": WatchStop(); return D("ok", true);
@@ -875,7 +896,7 @@ public static class Helper {
     List<double[]> way = new List<double[]>(); way.Add(new double[] { x, y }); object[] through = Get(r, "through") as object[];
     if (through != null) foreach (object o in through) { object[] q = o as object[]; if (q != null && q.Length >= 2 && way.Count < 81) way.Add(new double[] { Num(q[0], 0), Num(q[1], 0) }); }
     way.Add(new double[] { x2, y2 }); double length = 0; for (int i = 1; i < way.Count; i++) length += Far(way[i - 1], way[i]);
-    double pace = Math.Max(10, length / 300); int[] keys = HoldKeys(Str(r, "hold"));
+    double ms = Clamp(Num(r, "ms", 0), 0, 10000), pace = ms > 0 ? Math.Max(0.5, length / (ms / 10)) : Math.Max(10, length / 300); int[] keys = HoldKeys(Str(r, "hold"));
     lock (hand) {
       Borrow(); MoveTo(x, y); Thread.Sleep(20); Hold(keys, false); if (keys.Length > 0) Thread.Sleep(25);
       try {
@@ -908,9 +929,10 @@ public static class Helper {
     }
     return D("ok", true, "via", "send-input");
   }
-  static readonly HashSet<int> EXTENDED = new HashSet<int>(new int[] { 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2D, 0x2E, 0x5B, 0x5C, 0x5D });
+  static readonly HashSet<int> EXTENDED = new HashSet<int>(new int[] { 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2D, 0x2E, 0x5B, 0x5C, 0x5D, 0x6F, PAD_ENTER });
+  const int PAD_ENTER = 0x10D; // Enter of the number pad: the same key code as Return, told apart by the mark of an extended key alone
   static Native.INPUT KeyInput(int vk, bool up) {
-    Native.INPUT a = new Native.INPUT(); a.type = 1; a.u.ki.wVk = (ushort)vk; a.u.ki.wScan = (ushort)Native.MapVirtualKey((uint)vk, 0); a.u.ki.dwFlags = (up ? 2u : 0u) | (EXTENDED.Contains(vk) ? 1u : 0u); a.u.ki.dwExtraInfo = MARK; return a;
+    Native.INPUT a = new Native.INPUT(); a.type = 1; a.u.ki.wVk = (ushort)(vk & 0xFF); a.u.ki.wScan = (ushort)Native.MapVirtualKey((uint)(vk & 0xFF), 0); a.u.ki.dwFlags = (up ? 2u : 0u) | (EXTENDED.Contains(vk) ? 1u : 0u); a.u.ki.dwExtraInfo = MARK; return a;
   }
   static void Press(params Native.INPUT[] a) { if (Native.SendInput((uint)a.Length, a, INPUT_SIZE) != a.Length) throw new HelperError("blocked", "Windows did not take the keys (is the screen locked, or an administrator window in front?)"); }
   static IntPtr Focused(int pid) {
@@ -1002,38 +1024,139 @@ public static class Helper {
     }
     Mark(); return D("ok", true, "via", "send-input", "chars", s.Length, "chunks", true);
   }
+  /// One key, down for so long, with Shift where the letter needs it. What went down comes up, whatever happens in between.
+  static void Tap(int vk, bool shift, int ms) {
+    try { if (shift) Press(KeyInput(0x10, false), KeyInput(vk, false)); else Press(KeyInput(vk, false)); Thread.Sleep(ms); }
+    finally { LetGo(vk); if (shift) LetGo(0x10); }
+  }
   static Dictionary<string, object> TypeText(Dictionary<string, object> r) {
-    string s = Str(r, "text").Replace("\r\n", "\n"); int pid = (int)Num(r, "pid", 0), delay = (int)Clamp(Num(r, "keyDelayMs", 8), 0, 200);
+    string s = Str(r, "text").Replace("\r\n", "\n"); int pid = (int)Num(r, "pid", 0), delay = (int)Clamp(Num(r, "keyDelayMs", 8), 0, 200), hold = (int)Clamp(Num(r, "holdMs", 0), 0, 200); bool keys = pid <= 0 && Yes(r, "keys");
     IntPtr h = pid > 0 ? Focused(pid) : IntPtr.Zero;
     if (pid <= 0) { Reachable(Native.GetForegroundWindow()); Awake(); }
-    bool whole = Yes(r, "chunks"); if (pid <= 0 && !whole && s != "\n" && s != "\t") whole = ClassOf(KeysGo()).StartsWith("RichEditD2D", StringComparison.OrdinalIgnoreCase); // Notepad of Windows 11: 5 ms for a sentence instead of a second
+    bool whole = Yes(r, "chunks"); if (pid <= 0 && !whole && !keys && s != "\n" && s != "\t") whole = ClassOf(KeysGo()).StartsWith("RichEditD2D", StringComparison.OrdinalIgnoreCase); // Notepad of Windows 11: 5 ms for a sentence instead of a second
     if (pid <= 0 && whole) { try { if (Insert(s)) { Mark(); return D("ok", true, "via", "insert", "chars", s.Length); } } finally { allMarked = false; } if (Yes(r, "chunks")) return TypeChunks(s); }
-    // PowerShell throws letters away that come without a key of their own: a terminal gets the real keys.
+    // PowerShell throws letters away that come without a key of their own: a terminal gets the real keys. So does a program that draws itself (`keys`: a
+    // 3D program, a game), which counts keys and not letters; there each one is down for `holdMs`, as many look only now and then at what is pressed.
     IntPtr layout = IntPtr.Zero; bool caps = false, real = false;
-    if (pid <= 0) { uint p; IntPtr f = Native.GetForegroundWindow(); string kind = ClassOf(f); real = kind == "ConsoleWindowClass" || kind == "CASCADIA_HOSTING_WINDOW_CLASS"; if (real) { layout = Native.GetKeyboardLayout(Native.GetWindowThreadProcessId(f, out p)); caps = Caps(); } }
+    if (pid <= 0) { uint p; IntPtr f = Native.GetForegroundWindow(); string kind = ClassOf(f); real = kind == "ConsoleWindowClass" || kind == "CASCADIA_HOSTING_WINDOW_CLASS" || keys; if (real) { layout = Native.GetKeyboardLayout(Native.GetWindowThreadProcessId(f, out p)); caps = Caps(); } }
     allMarked = false; if (pid <= 0) Native.timeBeginPeriod(1); try {
     foreach (char c in s) {
-      int vk = c == '\n' || c == '\r' ? 0x0D : c == '\t' ? 0x09 : 0; int[] own;
+      int vk = c == '\n' || c == '\r' ? 0x0D : c == '\t' ? 0x09 : 0; int[] own = null;
       if (pid > 0) { if (vk != 0) { Native.PostMessage(h, 0x100, new IntPtr(vk), IntPtr.Zero); Native.PostMessage(h, 0x101, new IntPtr(vk), IntPtr.Zero); } else Native.PostMessage(h, 0x102, new IntPtr(c), IntPtr.Zero); }
-      else if (vk != 0) Press(KeyInput(vk, false), KeyInput(vk, true));
-      else if (real && (own = KeyOf(c, layout, caps)) != null) { if (own[1] == 1) Press(KeyInput(0x10, false), KeyInput(own[0], false), KeyInput(own[0], true), KeyInput(0x10, true)); else Press(KeyInput(own[0], false), KeyInput(own[0], true)); }
+      else if (vk != 0) { if (hold > 0) Tap(vk, false, hold); else Press(KeyInput(vk, false), KeyInput(vk, true)); }
+      else if (real && (own = KeyOf(c, layout, caps)) != null) { if (hold > 0) Tap(own[0], own[1] == 1, hold); else if (own[1] == 1) Press(KeyInput(0x10, false), KeyInput(own[0], false), KeyInput(own[0], true), KeyInput(0x10, true)); else Press(KeyInput(own[0], false), KeyInput(own[0], true)); }
       else {
         Native.INPUT d = new Native.INPUT(), u = new Native.INPUT(); d.type = u.type = 1; d.u.ki.wScan = u.u.ki.wScan = c; d.u.ki.dwFlags = 4; u.u.ki.dwFlags = 6; d.u.ki.dwExtraInfo = u.u.ki.dwExtraInfo = MARK;
         Press(d, u);
       }
       lastPost = Native.GetTickCount(); posted = true;
-      if (delay > 0) Thread.Sleep(delay); if (pid <= 0) Taken();
+      if (delay > 0) Thread.Sleep(delay); if (pid <= 0 && !(keys && (vk != 0 || own != null))) Taken(); // real keys keep their order, and a program that draws sixty pictures a second would answer only three pictures later
     }
     } finally { if (pid <= 0) Native.timeEndPeriod(1); }
     Mark(); return D("ok", true, "via", pid > 0 ? "post-message" : "send-input", "chars", s.Length);
   }
+
+  // ---------------------------------------------------------------- a long text at once
+  const uint TEXT = 13; // CF_UNICODETEXT
+  /// Programs that keep a history of the clipboard, Windows' own (Win+V) and its copy on other devices leave out what bears these.
+  static readonly string[] UNSEEN = { "ExcludeClipboardContentFromMonitorProcessing", "CanIncludeInClipboardHistory", "CanUploadToCloudClipboard", "Clipboard Viewer Ignore" };
+  static IntPtr Memory(byte[] b) { IntPtr h = Native.GlobalAlloc(0x42, new UIntPtr((uint)Math.Max(1, b.Length))); if (h == IntPtr.Zero) return h; IntPtr p = Native.GlobalLock(h); Marshal.Copy(b, 0, p, b.Length); Native.GlobalUnlock(h); return h; }
+  static void Give(uint format, IntPtr h) { if (h != IntPtr.Zero && Native.SetClipboardData(format, h) == IntPtr.Zero) FreeHeld(new Held(format, h)); }
+  static void Unseen(List<Held> there) { foreach (string n in UNSEEN) { uint f = Native.ClipboardFormat(n); if (f != 0 && (there == null || !there.Exists(delegate (Held k) { return k.format == f; }))) Give(f, Memory(new byte[4])); } }
+  sealed class Held { public readonly uint format; public readonly IntPtr data; public Held(uint f, IntPtr d) { format = f; data = d; } }
+  static void FreeHeld(Held k) { if (k.format == 2 || k.format == 9) Native.DeleteObject(k.data); else if (k.format == 14) Native.DeleteEnhMetaFile(k.data); else Native.GlobalFree(k.data); }
+  static string FormatName(uint f) { StringBuilder n = new StringBuilder(200); return Native.GetClipboardFormatName(f, n, 200) > 0 ? n.ToString() : "#" + f; }
+  /// Copies what lies on the open clipboard, in every form it is there. The answer says what cannot be kept, and then nothing was touched: files that only
+  /// their program can hand over (an attachment), files that were cut, a form that belongs to one program, more than fits, or a program that takes its time.
+  static string Keep(List<Held> kept) {
+    long until = clock.ElapsedMilliseconds + 400, size = 0; bool files = false, moved = false; int before = 0;
+    for (uint f = Native.EnumClipboardFormats(0); f != 0; f = Native.EnumClipboardFormats(f)) {
+      if (++before > 200) return "too many forms"; string name = f >= 0xC000 ? FormatName(f) : "#" + f;
+      if ((f >= 0x80 && f < 0xC000) || name == "FileContents" || name.StartsWith("FileGroupDescriptor")) return name;
+      // Windows makes one form of a picture out of another by itself.
+      if ((f == 2 && kept.Exists(delegate (Held k) { return k.format == 8 || k.format == 17; })) || (f == 8 && kept.Exists(delegate (Held k) { return k.format == 17; }))) continue;
+      IntPtr h = Native.GetClipboardData(f), copy; if (h == IntPtr.Zero) return name + " is empty";
+      if (f == 2 || f == 3 || f == 9 || f == 14) copy = Native.OleDuplicateData(h, (ushort)f, 2);
+      else {
+        ulong n = Native.GlobalSize(h).ToUInt64(); size += (long)n; if (n == 0 || size > 160000000) return name + (n == 0 ? " cannot be read" : " is too large");
+        byte[] b = new byte[n]; IntPtr p = Native.GlobalLock(h); if (p == IntPtr.Zero) return name + " cannot be read"; Marshal.Copy(p, b, 0, b.Length); Native.GlobalUnlock(h);
+        if (name == "DataObject") Array.Clear(b, 0, b.Length); // names the window of the program it came from, which gives nothing any more
+        if (f == 15) files = true; if (name == "Preferred DropEffect" && b.Length > 0 && (b[0] & 2) != 0) moved = true;
+        copy = Memory(b);
+      }
+      if (copy == IntPtr.Zero) return name + " cannot be copied"; kept.Add(new Held(f, copy)); if (clock.ElapsedMilliseconds > until) return "it takes too long";
+    }
+    return Marshal.GetLastWin32Error() != 0 ? "it cannot be read" : files && moved ? "files that were cut" : null;
+  }
+  /// The text is only promised to the clipboard: the program asks for it in the moment it pastes, so it is certain that it has it, and nothing waits longer
+  /// than that. Whoever else asks, a program that watches the clipboard, gets nothing. Some ask without a window, Edge too, and then nobody can tell who it
+  /// is: that counts only right after the keys, or while the program is still busy.
+  sealed class Handover : NativeWindow {
+    readonly byte[] words; readonly HashSet<uint> may = new HashSet<uint>(); public long asked = -1, since = -1, soon = 300; public int refused = 0;
+    public Handover(string s) {
+      words = Encoding.Unicode.GetBytes(s.Replace("\n", "\r\n") + "\0"); IntPtr f = Native.GetForegroundWindow(), k = KeysGo(); may.Add(PidOf(f)); may.Add(RealPid(f)); if (k != IntPtr.Zero) may.Add(PidOf(k)); // a page inside a program belongs to a process of its own
+      CreateParams c = new CreateParams(); c.Parent = new IntPtr(-3); CreateHandle(c);
+    }
+    protected override void WndProc(ref Message m) {
+      if (m.Msg != 0x305) { base.WndProc(ref m); return; } // WM_RENDERFORMAT
+      m.Result = IntPtr.Zero; if (m.WParam.ToInt64() != TEXT) return;
+      IntPtr who = Native.GetOpenClipboardWindow(); if (since < 0 || (who == IntPtr.Zero ? clock.ElapsedMilliseconds - since > soon : !may.Contains(PidOf(who)))) { refused++; return; }
+      Give(TEXT, Memory(words)); if (asked < 0) asked = clock.ElapsedMilliseconds;
+    }
+    /// Waits up to `ms`, and answers meanwhile.
+    public void Pump(int ms) { long end = clock.ElapsedMilliseconds + ms; do { Native.MsgWaitForMultipleObjectsEx(0, IntPtr.Zero, (uint)Math.Max(0, Math.Min(10, end - clock.ElapsedMilliseconds)), 0x4FF, 4); Application.DoEvents(); } while (clock.ElapsedMilliseconds < end); }
+    public bool Open(int ms) { for (long end = clock.ElapsedMilliseconds + ms; !Native.OpenClipboard(Handle);) { if (clock.ElapsedMilliseconds >= end) return false; Pump(5); } return true; }
+  }
+  /// Puts back what was there. When somebody has copied something meanwhile, that stays.
+  static bool PutBack(Handover hand, List<Held> kept) {
+    bool mine = Native.GetClipboardOwner() == hand.Handle, open = mine && hand.Open(3000);
+    if (open) try { mine = Native.GetClipboardOwner() == hand.Handle; if (mine) { Native.EmptyClipboard(); foreach (Held k in kept) Give(k.format, k.data); if (kept.Count > 0) Unseen(kept); kept.Clear(); } } finally { Native.CloseClipboard(); }
+    foreach (Held k in kept) FreeHeld(k); kept.Clear(); return open || !mine;
+  }
+  /// A long text, code above all, goes in at once and the clipboard holds afterwards what it held before. `pasted` false: nothing was typed, and `why` says
+  /// whether the clipboard could not be kept or the program did not take it; then it is typed.
+  static Dictionary<string, object> PasteText(Dictionary<string, object> r) {
+    string s = Str(r, "text").Replace("\r\n", "\n").Replace('\r', '\n'); int wait = (int)Clamp(Num(r, "waitMs", 2500), 100, 8000), rest = (int)Clamp(Num(r, "restMs", 120), 20, 2000); long began = clock.ElapsedMilliseconds;
+    if (Num(r, "pid", 0) > 0) return D("ok", true, "pasted", false, "why", "not in front"); if (s.Length == 0 || s.IndexOf('\0') >= 0) return D("ok", true, "pasted", false, "why", "text");
+    Reachable(Native.GetForegroundWindow()); Awake();
+    try { if (Insert(s)) { Mark(); return D("ok", true, "pasted", true, "via", "insert", "typed", s.Length, "why", "", "ms", clock.ElapsedMilliseconds - began); } } finally { allMarked = false; } // Windows' own text fields take it without the clipboard
+    Dictionary<string, object> res = null; Exception bad = null; int stage = 0; // 0: the clipboard is read; 1: it is ours; 2: the reading was given up
+    Thread t = new Thread(delegate () {
+      Dpi(); Handover hand = null; List<Held> kept = new List<Held>(); string not = null; bool open = false;
+      try {
+        hand = new Handover(s); IntPtr owner = Native.GetClipboardOwner(); if (owner != IntPtr.Zero && !Answers(owner)) not = "its program does not answer"; else if (!(open = hand.Open(300))) not = "another program has it open";
+        if (not == null) not = Keep(kept); if (not == null && Interlocked.CompareExchange(ref stage, 1, 0) != 0) not = "it takes too long";
+        if (not != null) { res = D("ok", true, "pasted", false, "why", "clipboard", "detail", not); return; }
+        Native.EmptyClipboard(); Native.SetClipboardData(TEXT, IntPtr.Zero); Unseen(null); Native.CloseClipboard(); open = false;
+        hand.Pump(25); if (hand.Open(300)) Native.CloseClipboard(); // who watches the clipboard looks at it now: a program that finds it open at its paste does not ask a second time
+        long pressed = clock.ElapsedMilliseconds, free = -1, look = 200, gone = 0; IntPtr to = KeysGo(); hand.since = pressed;
+        try { Key(D("combo", "ctrl+v")); } catch (Exception) { PutBack(hand, kept); throw; }
+        // A program that is busy comes to the keys later, and must not find then what the person had copied: only one that answers and still does not ask does not take it.
+        while (hand.asked < 0) {
+          hand.Pump(4); gone = clock.ElapsedMilliseconds - pressed;
+          if (gone >= look) { look = gone + 100; if (to == IntPtr.Zero || Answers(to)) { if (free < 0) free = gone; } else { free = -1; hand.since = clock.ElapsedMilliseconds; hand.soon = 500; } }
+          if ((free >= 0 && gone >= wait && gone - free >= 400) || gone >= 12000) break;
+        }
+        bool took = hand.asked >= 0; if (took) { for (int k = 0; k < 3 && to != IntPtr.Zero && clock.ElapsedMilliseconds - pressed < 12000;) if (Answers(to)) k++; else hand.Pump(20); hand.Pump(rest); } // it stays until the program has come past the keys, whoever asked first
+        bool back = PutBack(hand, kept);
+        if (!took && free < 0) throw new HelperError("busy", "the app does not answer; look before typing again");
+        res = D("ok", true, "pasted", took, "typed", took ? s.Length : 0, "via", "clipboard", "why", took ? "" : "not taken", "kept", back, "refused", hand.refused, "takenMs", took ? hand.asked - pressed : -1, "ms", clock.ElapsedMilliseconds - began);
+      } catch (Exception e) { bad = e; }
+      finally { if (open) Native.CloseClipboard(); foreach (Held k in kept) FreeHeld(k); if (hand != null) hand.DestroyHandle(); Application.ExitThread(); }
+    });
+    t.SetApartmentState(ApartmentState.STA); t.IsBackground = true; t.Start();
+    if (!t.Join(1500) && Interlocked.CompareExchange(ref stage, 2, 0) == 0) return D("ok", true, "pasted", false, "why", "clipboard", "detail", "it takes too long"); t.Join();
+    if (bad is HelperError) throw bad; if (bad != null) throw new HelperError("error", bad.Message); Mark(); return res;
+  }
   static readonly Dictionary<string, int> VK = new Dictionary<string, int> {
     { "return", 0x0D }, { "enter", 0x0D }, { "tab", 0x09 }, { "escape", 0x1B }, { "esc", 0x1B }, { "space", 0x20 }, { "backspace", 0x08 }, { "delete", 0x2E }, { "del", 0x2E }, { "forwarddelete", 0x2E }, { "insert", 0x2D },
-    { "up", 0x26 }, { "down", 0x28 }, { "left", 0x25 }, { "right", 0x27 }, { "home", 0x24 }, { "end", 0x23 }, { "pageup", 0x21 }, { "pagedown", 0x22 }, { "page_up", 0x21 }, { "page_down", 0x22 }, { "menu", 0x5D }, { "apps", 0x5D }, { "printscreen", 0x2C }, { "capslock", 0x14 } };
+    { "up", 0x26 }, { "down", 0x28 }, { "left", 0x25 }, { "right", 0x27 }, { "home", 0x24 }, { "end", 0x23 }, { "pageup", 0x21 }, { "pagedown", 0x22 }, { "page_up", 0x21 }, { "page_down", 0x22 }, { "menu", 0x5D }, { "apps", 0x5D }, { "printscreen", 0x2C }, { "capslock", 0x14 },
+    { "numpad0", 0x60 }, { "numpad1", 0x61 }, { "numpad2", 0x62 }, { "numpad3", 0x63 }, { "numpad4", 0x64 }, { "numpad5", 0x65 }, { "numpad6", 0x66 }, { "numpad7", 0x67 }, { "numpad8", 0x68 }, { "numpad9", 0x69 },
+    { "numpadmultiply", 0x6A }, { "numpadadd", 0x6B }, { "numpadsubtract", 0x6D }, { "numpaddecimal", 0x6E }, { "numpaddivide", 0x6F }, { "numpadenter", PAD_ENTER } };
   static readonly Dictionary<string, int> MODS = new Dictionary<string, int> {
     // A Mac shortcut from the model means the same thing here: cmd is Ctrl, option is Alt.
     { "cmd", 0x11 }, { "command", 0x11 }, { "ctrl", 0x11 }, { "control", 0x11 }, { "alt", 0x12 }, { "option", 0x12 }, { "opt", 0x12 }, { "shift", 0x10 }, { "win", 0x5B }, { "windows", 0x5B }, { "super", 0x5B }, { "meta", 0x5B } };
-  static readonly Dictionary<string, string> SIGNS = new Dictionary<string, string> { { "comma", "," }, { "period", "." }, { "slash", "/" }, { "equals", "=" }, { "equal", "=" }, { "hyphen", "-" } };
+  static readonly Dictionary<string, string> SIGNS = new Dictionary<string, string> { { "comma", "," }, { "period", "." }, { "slash", "/" }, { "equals", "=" }, { "equal", "=" }, { "hyphen", "-" }, { "numpadequal", "=" } }; // the number pad of a PC has no = of its own
   static void Combo(string combo, List<int> mods, out int key) {
     string c = combo.Trim().ToLowerInvariant(); key = 0;
     List<string> parts = new List<string>();
@@ -1061,7 +1184,7 @@ public static class Helper {
     List<int> mods = new List<int>(); int key, pid = (int)Num(r, "pid", 0), hold = (int)Clamp(Num(r, "holdMs", 0), 0, 10000); Combo(Str(r, "combo"), mods, out key);
     if (pid > 0) {
       if (mods.Count > 0) throw new HelperError("bg_modifier", "a shortcut cannot be posted to a background window on Windows");
-      IntPtr h = Focused(pid); Native.PostMessage(h, 0x100, new IntPtr(key), IntPtr.Zero); if (hold > 30) Stay(0, 0, hold, false); else if (hold > 0) Thread.Sleep(hold); Native.PostMessage(h, 0x101, new IntPtr(key), IntPtr.Zero);
+      IntPtr h = Focused(pid); Native.PostMessage(h, 0x100, new IntPtr(key & 0xFF), IntPtr.Zero); if (hold > 30) Stay(0, 0, hold, false); else if (hold > 0) Thread.Sleep(hold); Native.PostMessage(h, 0x101, new IntPtr(key & 0xFF), IntPtr.Zero);
       Mark(); return D("ok", true, "via", "post-message");
     }
     Reachable(Native.GetForegroundWindow()); if (!mods.Contains(0x5B) && key != 0x5B && !(mods.Contains(0x12) && key == 0x09)) Awake(); // the shortcuts of Windows itself need no app
@@ -1252,7 +1375,7 @@ public static class Helper {
   }
   static volatile Reflex reflex; // the newest one
   static readonly object acting = new object(); // one hand: a reflex and a command of the loop never act at the same time
-  static readonly string[] ACTS = { "click", "drag", "beside", "move", "scroll", "turn", "type", "key", "ax_node", "activate", "open", "activity", "react_start" };
+  static readonly string[] ACTS = { "click", "drag", "beside", "move", "scroll", "turn", "type", "key", "paste", "ax_node", "activate", "open", "activity", "react_start" };
   const int GRAIN = 700; // about so many points are looked at across a picture
   /// How far ahead of the picture a moving thing is clicked, in ms, on top of the time since the picture was taken (`lead` of
   /// `react_start`): what an app draws reaches a picture one or two refreshes later, and the click needs some ms to reach the app.

@@ -61,5 +61,5 @@ test('hands: on Windows a shortcut with a digit is that shortcut on a keyboard t
 });
 
 test('hands: on the Mac a Windows line end in a short text is the Return key, as in a long one', () => {
-  const type = part(mac, 'func typeText', '\n}'); assert.match(type, /let str = ch == "\\r\\n" \? "\\n" : String\(ch\)/); assert.match(part(mac, 'func typeChunks', '\n}'), /ch == "\\r\\n"/);
+  const type = part(mac, 'func typeText', '\n}'); assert.match(type, /let str = stroke == "\\r\\n" \? "\\n" : stroke/); assert.match(part(mac, 'func typeChunks', '\n}'), /ch == "\\r\\n"/);
 });
