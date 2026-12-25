@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { windowShape } from '../utils/narrowWindow.js';
+import { windowShape, listGivesWay } from '../utils/narrowWindow.js';
 
 function follow(changed) {
   window.addEventListener('resize', changed);
@@ -12,4 +12,9 @@ function follow(changed) {
 export function useWindowShape() {
   const shape = useSyncExternalStore(follow, windowShape, () => 'wide');
   return { compact: shape === 'compact', narrow: shape === 'compact' || shape === 'narrow', ideNarrow: shape !== 'wide' };
+}
+
+/** Whether the list of chats has to fold while a side pane is open (utils/narrowWindow.js). */
+export function useListGivesWay(listWidth) {
+  return useSyncExternalStore(follow, () => listGivesWay(listWidth), () => false);
 }
