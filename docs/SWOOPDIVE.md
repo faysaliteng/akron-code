@@ -1008,3 +1008,14 @@ still while the model thought. The engine now has drivers of its own (`swoopdive
 - **Limits.** An agent's own job takes at most nine minutes per call, because its program waits ten for a tool; it starts the next part itself. In the ordinary loop (a picture in the message, a hook before each
   step) the model's own text is not covered. The phone app shows no yes button; a written yes works there.
 - Tests: `test/fix65-swoopdive-abilities.test.js`, from the chat's message to the button on a made-up screen.
+
+## 21. Underneath Akron's own windows (25 Dec 2026)
+
+- **What happens.** `electron/swoopdive-underneath.js`: while a job runs, Akron's windows stay where they are and SwoopDive sees and works underneath them, as under the box of its own app. When a job begins, the
+  app underneath has the front again and Akron stays to be seen. Where SwoopDive clicks, drags or scrolls under a window, that window is see-through for up to a second; a point beside it changes nothing.
+  Every way a job starts goes through `begin` and `end`, and `end` puts everything back, also after an error or Stop.
+- **Windows.** Each window is kept out of every screen picture while a job runs (`setContentProtection`), so it cannot be seen in a shared screen during that time. At its point the window gets a hole of about
+  30 pixels for 0.4 s after a click (`setShape`); everywhere else it goes on taking the person's clicks. There is only one keyboard: SwoopDive rests from a click into Akron until what is written is sent, or
+  3 s after a click with nothing written, or 10 s after the last key.
+- **Mac.** The picture leaves Akron out by its name, clicks and keys go to the app and not to the place, so nothing rests. Only a drag lets the mouse through the whole window, and waits first for a moving arrow.
+- Tests: `test/swoopdive-underneath.test.js`.
