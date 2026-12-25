@@ -103,13 +103,20 @@
   --accent-strong: #065f46;
   --accent-soft: rgba(4, 120, 87, 0.10);
   --accent-text: #065f46;
-  --green: #16a34a;
+  --green: #147239;
   --green-strong: #15803d;
-  --red: #dc2626;
+  --red: #c81e1e;
   --red-strong: #991b1b;
   --danger: var(--red);
   --blue: #2563eb;
   --purple: #6d28d9;
+  /* Words and signs in a state's colour (ready, careful, wrong, a note). The bright ones are made for a dark window and
+     were 1.9 to 3:1 on white; only a light window sets these, a dark one keeps the colour written in the rule. */
+  --ok-ink: #147239;
+  --warn-ink: #92400e;
+  --bad-ink: #b91c1c;
+  --info-ink: #1d4ed8;
+  --violet-ink: #6d28d9;
 }
 
 * { box-sizing: border-box; }
@@ -310,7 +317,7 @@ button { font-family: inherit; letter-spacing: inherit; }
   transition: background .12s ease, color .12s ease;
 }
 .reason-pick:hover { background: var(--bg-200); color: var(--text-000); }
-.reason-pick.active { color: var(--accent); background: var(--accent-soft); }
+.reason-pick.active { color: var(--accent-ink, var(--accent)); background: var(--accent-soft); }
 .reason-label { font-size: 12px; font-weight: 500; white-space: nowrap; }
 .reason-val {
   font-size: 11px; font-weight: 600; letter-spacing: 0.01em;
@@ -338,7 +345,7 @@ button { font-family: inherit; letter-spacing: inherit; }
   transition: background .12s ease, color .12s ease;
 }
 .swarm-pill:hover { background: var(--bg-200); color: var(--text-000); }
-.swarm-pill.active { color: var(--accent); background: var(--accent-soft); }
+.swarm-pill.active { color: var(--accent-ink, var(--accent)); background: var(--accent-soft); }
 .swarm-label { font-size: 12px; font-weight: 500; white-space: nowrap; }
 .swarm-state {
   font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em;
@@ -469,7 +476,7 @@ button { font-family: inherit; letter-spacing: inherit; }
   padding: 0 12px 10px; font-size: 10.5px; letter-spacing: .02em;
 }
 .sidebar-mark a { color: var(--text-400); text-decoration: none; }
-.sidebar-mark a:hover { color: var(--accent); text-decoration: underline; }
+.sidebar-mark a:hover { color: var(--accent-ink, var(--accent)); text-decoration: underline; }
 .account-row {
   flex: 1; display: flex; align-items: center; gap: 8px;
   padding: 6px 8px; border: none; background: none; cursor: pointer;
@@ -716,12 +723,12 @@ button { font-family: inherit; letter-spacing: inherit; }
 .codeblock-actions { display: inline-flex; align-items: center; gap: 12px; margin-inline-start: auto; }
 .codeblock-file { color: var(--text-400); font-style: italic; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40%; }
 .codeblock-lang { flex-shrink: 0; }
-.apply-btn { background: none; border: none; color: var(--accent); cursor: pointer; font-size: var(--fs-caption); font-family: inherit; font-weight: 600; }
+.apply-btn { background: none; border: none; color: var(--accent-ink, var(--accent)); cursor: pointer; font-size: var(--fs-caption); font-family: inherit; font-weight: 600; }
 .apply-btn:hover { color: var(--text-000); text-decoration: underline; }
 .codeblock pre { margin: 0; padding: 14px; max-height: var(--code-max-h, none); overflow-x: auto; overflow-y: auto; background: transparent !important; font-family: var(--mono); font-size: var(--fs-code, 13px); font-variant-ligatures: var(--font-ligatures, normal); font-feature-settings: var(--font-feature-settings, "liga" 1, "calt" 1); }
 .codeblock code.hljs { background: transparent; padding: 0; font-family: var(--mono); font-size: var(--fs-code, 13px); font-variant-ligatures: var(--font-ligatures, normal); font-feature-settings: var(--font-feature-settings, "liga" 1, "calt" 1); }
 
-.cursor { animation: blink 1s steps(2) infinite; color: var(--accent); font-weight: 400; }
+.cursor { animation: blink 1s steps(2) infinite; color: var(--accent-ink, var(--accent)); font-weight: 400; }
 @keyframes blink { 50% { opacity: 0; } }
 .md.streaming > :last-child::after { content: ''; }
 .md.streaming .cursor { margin-inline-start: 1px; }
@@ -734,7 +741,7 @@ button { font-family: inherit; letter-spacing: inherit; }
   border: 1px solid var(--border); border-radius: 999px;
   background: var(--bg-100); font-size: var(--fs-footnote); max-width: 100%;
 }
-.activity-spin { color: var(--accent); display: inline-flex; }
+.activity-spin { color: var(--accent-ink, var(--accent)); display: inline-flex; }
 .activity-spin .icon { animation: spin 1s linear infinite; }
 .activity-text { color: var(--text-000); font-weight: 500; }
 .activity-target.plain { font-family: inherit; max-width: 72ch; }
@@ -763,7 +770,7 @@ button { font-family: inherit; letter-spacing: inherit; }
   cursor: pointer; line-height: 1.25;
 }
 .msg-user-mini-btn:hover { color: var(--text-000); background: var(--bg-200); border-color: var(--border); }
-.msg-user-mini-btn.copied { color: var(--accent); }
+.msg-user-mini-btn.copied { color: var(--accent-ink, var(--accent)); }
 .msg-timestamp {
   font-size: 10.5px;
   color: var(--text-400);
@@ -800,7 +807,7 @@ button { font-family: inherit; letter-spacing: inherit; }
 .response-action-btn:hover {
   color: var(--text-000); background: var(--bg-200); border-color: var(--border);
 }
-.response-action-btn.copied { color: var(--accent); }
+.response-action-btn.copied { color: var(--accent-ink, var(--accent)); }
 .response-share-wrap { position: relative; display: inline-flex; flex-shrink: 0; }
 .response-share-menu {
   position: absolute; inset-inline-start: 0; bottom: calc(100% + 6px); z-index: 35;
@@ -847,7 +854,7 @@ button { font-family: inherit; letter-spacing: inherit; }
   max-width: 100%; min-width: 0; flex-shrink: 0;
 }
 .response-model-badge .icon,
-.response-model-badge .model-logo { color: var(--accent); flex-shrink: 0; }
+.response-model-badge .model-logo { color: var(--accent-ink, var(--accent)); flex-shrink: 0; }
 .response-model-badge.is-auto-routed {
   background: var(--accent-soft);
   border-color: rgba(16, 185, 129, 0.32);
@@ -863,7 +870,7 @@ button { font-family: inherit; letter-spacing: inherit; }
 .think-head { display: inline-flex; align-items: center; gap: 7px; max-width: 100%; padding: 3px 9px 3px 6px; border: 1px solid var(--border); border-radius: 999px; background: var(--bg-100); color: var(--text-300); font-size: var(--fs-caption); cursor: pointer; }
 .think-head:hover { background: var(--bg-200); color: var(--text-200); }
 .think-ico { color: var(--text-400); }
-.thinkblock.streaming .think-ico { color: var(--accent); }
+.thinkblock.streaming .think-ico { color: var(--accent-ink, var(--accent)); }
 .think-preview { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 46ch; opacity: 0.85; }
 .think-caret { color: var(--text-400); flex: 0 0 auto; }
 .think-body { margin: 6px 0 0; padding: 10px 12px; border-inline-start: 2px solid var(--border-strong); color: var(--text-300); font-family: var(--mono); font-size: var(--fs-caption); line-height: 1.5; white-space: pre-wrap; word-break: break-word; max-height: 300px; overflow: auto; }
@@ -875,7 +882,7 @@ button { font-family: inherit; letter-spacing: inherit; }
 .msg.user .tools { margin-top: 10px; margin-bottom: 0; }
 .toolcard { border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg-100); font-size: var(--fs-footnote); overflow: hidden; }
 .toolcard-head { display: flex; align-items: center; gap: 9px; padding: 8px 12px; cursor: pointer; }
-.toolcard.running .tool-ico { color: var(--accent); }
+.toolcard.running .tool-ico { color: var(--accent-ink, var(--accent)); }
 .toolcard.error .tool-ico, .toolcard.error .tool-state { color: var(--danger, #c2503c); }
 .toolcard.done .tool-state { color: var(--text-400); }
 .toolcard.running { border-color: var(--border-strong); }
@@ -900,7 +907,7 @@ button { font-family: inherit; letter-spacing: inherit; }
   font-size: var(--fs-footnote); color: var(--text-300);
 }
 .toolgroup-head:hover { background: var(--bg-200); }
-.toolgroup.running .toolgroup-ico { color: var(--accent); }
+.toolgroup.running .toolgroup-ico { color: var(--accent-ink, var(--accent)); }
 .toolgroup-ico { display: inline-flex; color: var(--text-400); flex: 0 0 auto; }
 /* Item 101 (5 Dec 00:26): a long line ("Edited 1 file, delegated 1 task, asked 2 questions · notes.txt") was cut at the
    row's width with no way to read the rest short of opening the group. It now wraps to a second line instead. */

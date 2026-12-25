@@ -1910,7 +1910,7 @@ export function EnvironmentsSection({ envState, refreshEnvState, onSwitchEnviron
                   <div className="env-prof-meta">
                     <span className="env-prof-title">{p.name} {p.source === 'ssh-config' ? '(~/.ssh/config)' : ''}</span>
                     <span className="env-prof-sub">{p.username ? `${p.username}@` : ''}{p.host}:{p.port} {p.remoteCwd ? `· ${p.remoteCwd}` : ''}</span>
-                    {p.legacySecret && <span className="env-prof-sub" style={{ color: '#fbbf24' }}>A password saved by an older version is no longer used. Save the host again to delete it.</span>}
+                    {p.legacySecret && <span className="env-prof-sub" style={{ color: 'var(--warn-ink, #fbbf24)' }}>A password saved by an older version is no longer used. Save the host again to delete it.</span>}
                   </div>
                   <div className="env-prof-actions">
                     <button type="button" className="btn-mini" onClick={() => runTestSsh(p.id)}>Test</button>

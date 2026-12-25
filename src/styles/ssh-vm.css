@@ -4,8 +4,8 @@
 .ssh-auth { display: flex; gap: 18px; margin: 2px 0 10px; }
 .ssh-auth .check { margin: 0; }
 .ssh-note { display: flex; align-items: center; gap: 6px; font-size: var(--fs-caption); color: var(--text-400); }
-.ssh-err { margin-top: 8px; padding: 8px 10px; border-radius: var(--radius-md); background: rgba(220, 38, 38, 0.12); color: #f87171; font-size: var(--fs-caption); white-space: pre-wrap; word-break: break-word; }
-.ssh-warn { margin-top: 6px; color: #fbbf24; }
+.ssh-err { margin-top: 8px; padding: 8px 10px; border-radius: var(--radius-md); background: rgba(220, 38, 38, 0.12); color: var(--bad-ink, #f87171); font-size: var(--fs-caption); white-space: pre-wrap; word-break: break-word; }
+.ssh-warn { margin-top: 6px; color: var(--warn-ink, #fbbf24); }
 .ssh-fp { padding: 10px 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--bg-000); font-size: var(--fs-footnote); display: grid; gap: 4px; }
 .ssh-fp .muted { display: inline-block; min-width: 86px; color: var(--text-400); }
 .ssh-fp code { word-break: break-all; }

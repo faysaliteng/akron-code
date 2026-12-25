@@ -1179,7 +1179,7 @@ export function SettingsModalBody({
                       {testVoice.state === 'recording' ? ` Stop recording (${testVoice.seconds}s)` : (testVoice.state === 'transcribing' ? ' Transcribing…' : ' Test Microphone')}
                     </button>
                     {testVoice.statusNote && <span className="muted" style={{ margin: 0 }}>{testVoice.statusNote}</span>}
-                    {voiceTestErr && <span style={{ color: '#f87171', fontSize: 12 }}>{voiceTestErr}</span>}
+                    {voiceTestErr && <span style={{ color: 'var(--bad-ink, #f87171)', fontSize: 12 }}>{voiceTestErr}</span>}
                   </div>
                   {voiceTestOut && (
                     <div className="ct-row" style={{ marginTop: 10 }}>
@@ -1282,7 +1282,7 @@ export function SettingsModalBody({
             {section === 'memory' && (
               <>
                 <div className="settings-card">
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                  <div className="settings-card-head" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                     <h3 style={{ margin: 0 }}><Icon name="Memory" size={14} /> Long-Term Memory</h3>
                     <button type="button" className="btn-mini" onClick={() => setSection('agentsmd')}>Edit AGENTS.md →</button>
                   </div>

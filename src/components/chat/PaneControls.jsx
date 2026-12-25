@@ -26,7 +26,7 @@ const readDock = () => {
 export function usePaneLayout(paneRef) {
   const [dock, setDockState] = useState(readDock);
   const [expanded, setExpanded] = useState(() => document.documentElement.classList.contains('akron-pane-window'));
-  const setDock = (d) => { setDockState(d); try { localStorage.setItem(DOCK_KEY, d); } catch (_) {} };
+  const setDock = (d) => { setDockState(d); try { localStorage.setItem(DOCK_KEY, d); } catch (_) {} window.dispatchEvent(new Event('akron:pane-dock')); };
 
   useEffect(() => {
     const split = paneRef.current && paneRef.current.closest('.main-split');

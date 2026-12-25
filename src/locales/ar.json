@@ -2842,7 +2842,7 @@
 "Tokens per day":"الرموز يوميًا",
 "Tokyo Night":"Tokyo Night",
 "Tool Surface":"سطح الأدوات",
-"Tool consent rules, Computer Use, Chrome CDP, bridges, and compliance.":"قواعد موافقة الأدوات واستخدام الحاسوب وChrome CDP والجسور والامتثال.",
+"Tool consent rules, SwoopDive, Chrome control, bridges, and compliance.":"قواعد موافقة الأدوات وSwoopDive والتحكم في Chrome والجسور والامتثال.",
 "Tool identifier":"معرّف الأداة",
 "Tool permission prompt":"مطالبة إذن الأداة",
 "Tool/Pattern (e.g. Bash(git push:*) or POST)":"أداة/نمط (مثل Bash(git push:*) أو POST)",

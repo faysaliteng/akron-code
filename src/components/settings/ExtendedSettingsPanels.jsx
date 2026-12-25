@@ -80,6 +80,15 @@ function shadeHex(hex, factor) {
   return '#' + [clamp(mix(r)), clamp(mix(g)), clamp(mix(b))].map((v) => v.toString(16).padStart(2, '0')).join('');
 }
 
+/** The text on a button in the accent colour: white, or the dark ink where white cannot be read (4.5:1) and the ink reads better. */
+export function textOnColor(hex) {
+  const [r, g, b] = hexToRgb(hex).map((v) => { const c = v / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
+  const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  const white = 1.05 / (l + 0.05);
+  const ink = (l + 0.05) / 0.0552; // #04130c
+  return white >= 4.5 || white >= ink ? '#ffffff' : '#04130c';
+}
+
 // The finish and pattern drawn (item 91): src/utils/surfaceFinish.js, shared with the phone's settings page.
 export { surfaceFinishOf, bgPatternOf };
 
@@ -171,9 +180,11 @@ export function computeAppearanceVars(settings = {}, systemPrefersLight = false)
     glassBlur,
     style: {
       '--accent': accent,
+      '--on-accent': textOnColor(accent),
+      '--accent-ink': theme === 'light' ? shadeHex(accent, -0.45) : accent, // words and signs in the accent colour
       '--accent-strong': shadeHex(accent, -0.22),
       '--accent-soft': `rgba(${r}, ${g}, ${b}, ${accentGlow === 'vibrant' ? '0.24' : (accentGlow === 'none' ? '0.08' : '0.16')})`,
-      '--accent-text': theme === 'light' ? shadeHex(accent, -0.35) : shadeHex(accent, 0.58),
+      '--accent-text': theme === 'light' ? shadeHex(accent, -0.45) : shadeHex(accent, 0.58),
       '--chat-max-w': resolvedChatMaxW,
       '--output-max-w': resolvedOutputMaxW,
       '--chat-side-pad': `${sidePad}px`,

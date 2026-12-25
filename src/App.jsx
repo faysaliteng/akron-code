@@ -39,7 +39,7 @@ import { deriveSubAgents } from './review-helpers.mjs';
 import { IdeWorkbench, MindMapView, preloadIde } from './ide/lazyViews.jsx'; // Monaco and markmap load on first use
 import { KeepAlive } from './components/KeepAlive.jsx';
 import { NarrowTitle, NarrowUnder } from './components/chat/ComputerBar.jsx';
-import { useNarrowWindow } from './hooks/useNarrowWindow.js';
+import { useNarrowWindow } from './hooks/useNarrowWindow.js'; import { usePaneTight } from './hooks/usePaneTight.js';
 import { shortcutLabels, matchesShortcut } from './ide/shortcuts';
 import { Icon, GoogleDriveIcon, AgentIcon, ModelLogo } from './components/Icon.jsx';
 import { ComputerUseModal, CommandPalette, FindBar, GoogleDriveModal } from './features/AppModals.jsx';
@@ -296,7 +296,7 @@ export default function App() {
   const closeTutorial = useCallback(() => { saveJSON(TUTORIAL_SEEN_KEY, true); setTutorialState((s) => ({ ...s, open: false })); }, []);
   const [sidebarFolded, setSidebarCollapsed] = useState(() => !!loadJSON('autobot:sidebarCollapsed', false));
   // A narrow window shows only the talk: the list of chats and a side pane lie over it when they are asked for (styles/narrow-window.css).
-  const small = useNarrowWindow(activeId, workbenchMode); const { narrow, narrowRef, setPaneHere, paneHereRef } = small; const sidebarCollapsed = sidebarFolded && !narrow;
+  const small = useNarrowWindow(activeId, workbenchMode); const { narrow, narrowRef, setPaneHere, paneHereRef } = small;
   const [navMore, setNavMore] = useState(false); // item 85: the Workspace menu's More
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [scrolledAway, setScrolledAway] = useState(false);
@@ -435,7 +435,7 @@ export default function App() {
   const [activeProject, setActiveProject] = useState(() => loadJSON('autobot:activeProject', null));
   const [sessionPane, setSessionPane] = useState(() => { let closed = false; try { closed = localStorage.getItem('autobot:envPaneClosed') === '1'; } catch (_) {} return { type: (!closed && typeof window !== 'undefined' && window.innerWidth >= 1200) ? 'env' : null, width: 420 }; }); // Environment shows by default on wide windows (Claude app); remembered when closed // type: null | 'browser' | 'env' | 'runlog' | 'review' | 'subagents' | 'files' | 'terminal'
   const [openPaneTabs, setOpenPaneTabs] = useState(['env', 'review']);
-  usePerConvPane(activeId, sessionPane, setSessionPane, openPaneTabs, setOpenPaneTabs); // each conversation keeps its own side panel
+  usePerConvPane(activeId, sessionPane, setSessionPane, openPaneTabs, setOpenPaneTabs); /* each conversation keeps its own side panel */ const paneTight = usePaneTight(sessionPane.type); const sidebarCollapsed = (sidebarFolded || paneTight) && !narrow; const flipSidebar = () => { if (paneTight) setSessionPane((p) => ({ ...p, type: null })); setSidebarCollapsed(paneTight ? false : (v) => !v); }; // no room for both: unfolding the sidebar puts the pane away
   const [settingsInitialSection, setSettingsInitialSection] = useState('providers');
   const [settingsFocusMediaKey, setSettingsFocusMediaKey] = useState(''); const [settingsProject, setSettingsProject] = useState(null); // { cwd, id }: the project whose gear opened Settings (its Project page only)
   useEffect(() => { if (!showSettings) setSettingsProject(null); }, [showSettings]);
@@ -2587,7 +2587,7 @@ export default function App() {
               </button>
               <div className="sidebar-actions">
                 <button className="icon-btn" title={`${T('sidebar.search')} (${modShift}F)`} onClick={() => setPanel((p) => (p === 'search' ? 'chats' : 'search'))}><Icon name="Search" size={16} /></button>
-                <button className="icon-btn" title={sidebarCollapsed ? T('sidebar.expand') : T('sidebar.collapse')} onClick={() => (narrow ? small.setListOpen(false) : setSidebarCollapsed(!sidebarCollapsed))}>
+                <button className="icon-btn" title={sidebarCollapsed ? T('sidebar.expand') : T('sidebar.collapse')} onClick={() => (narrow ? small.setListOpen(false) : flipSidebar())}>
                   <Icon name={sidebarCollapsed ? 'SidebarOpen' : 'SidebarClose'} size={16} />
                 </button>
               </div>
@@ -3188,7 +3188,7 @@ export default function App() {
           onQuickEntry={() => { setShowPalette(false); window.autobot.openQuickEntry(); }}
           onAbout={() => { setShowPalette(false); window.autobot.openAbout(); }}
           onExport={() => { setShowPalette(false); if (active) exportConv(active); }}
-          onToggleSidebar={() => { setShowPalette(false); setSidebarCollapsed((v) => !v); }}
+          onToggleSidebar={() => { setShowPalette(false); flipSidebar(); }}
           onToggleTheme={() => { setShowPalette(false); setSettings((s) => ({ ...s, theme: nextShownTheme(s.theme, systemPrefersLight) })); }}
         />
       )}
@@ -3472,7 +3472,7 @@ const SETTINGS_SECTIONS = [
   { id: 'server', group: 'integrations', label: 'Server & Pairing', icon: 'Plug', sub: 'Local HTTP/WebSocket host endpoint, bridge health, and device info.', keys: 'server pairing port 8766 endpoint websocket health' },
   { id: 'voice', group: 'integrations', label: 'Voice & Dictation', icon: 'Microphone', sub: 'Built-in offline ONNX Whisper speech model & fast gateway transcription.', keys: 'voice dictation whisper microphone speech audio language' },
   { id: 'rea', group: 'integrations', label: 'Reverse Engineering', icon: 'ShieldSearch', sub: 'Built-in REA (morluto/rea) MCP & CLI, 263 tools, doctor & runtime.', keys: 'rea reverse engineer binary ghidra hopper ida rizin asar apk firmware mcp decompile' },
-  { id: 'security', group: 'system', label: 'Permissions & Privacy', icon: 'LockShield', sub: 'Tool consent rules, Computer Use, Chrome CDP, bridges, and compliance.', keys: 'permission security computer use chrome cdp bridge compliance trusted folders network connections local-only privacy auto-review auto review always allow everything approve' },
+  { id: 'security', group: 'system', label: 'Permissions & Privacy', icon: 'LockShield', sub: 'Tool consent rules, SwoopDive, Chrome control, bridges, and compliance.', keys: 'permission security computer use chrome cdp bridge compliance trusted folders network connections local-only privacy auto-review auto review always allow everything approve' },
   { id: 'storage', group: 'system', label: 'Storage', icon: 'Database', sub: 'Disk space Akron uses: chats, CLI runtimes, browser data, caches. Clean up safely.', keys: 'storage disk space size cache caches logs clean cleanup free runtimes leftovers' },
   { id: 'runtimes', group: 'system', label: 'Runtimes & Updates', icon: 'Refresh', sub: 'Built-in IDE dependencies, optional LSP installers, bundled CLIs & app auto-updater.', keys: 'runtimes updates auto-update github release lsp dependencies repair' },
   { id: 'about', group: 'system', label: 'About & License', icon: 'Info', sub: 'Akron Code details, AkronLogic brand identity, runtime diagnostics, license & trademarks.', keys: 'about akronlogic logo version license trademarks copyright legal brand seal info' },

@@ -2065,6 +2065,8 @@ export function SessionPane({ icon, title, activeType, openTabs = [], onSelectTa
   const [addOpen, setAddOpen] = useState(false);
   const addRef = useRef(null);
   useDismiss(addOpen, [addRef], () => setAddOpen(false));
+  // The + stands near the window's edge when several tabs are open: its menu moves inside instead of being cut.
+  const placeAddMenu = (menu) => { if (!menu) return; menu.style.marginInlineStart = '0px'; const r = menu.getBoundingClientRect(); const past = getComputedStyle(menu).direction === 'rtl' ? 8 - r.left : r.right - (window.innerWidth - 8); if (past > 0) menu.style.marginInlineStart = `${-Math.ceil(past)}px`; };
   const paneRef = useRef(null);
   const layout = usePaneLayout(paneRef);
   const vertical = layout.dock === 'top' || layout.dock === 'bottom';
@@ -2158,7 +2160,7 @@ export function SessionPane({ icon, title, activeType, openTabs = [], onSelectTa
               <Icon name="Add" size={14} />
             </button>
             {addOpen && (
-              <div className="sp-add-menu">
+              <div className="sp-add-menu" ref={placeAddMenu}>
                 {PANE_TAB_META.map((m) => (
                   <button
                     key={m.id}

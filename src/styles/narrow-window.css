@@ -79,6 +79,7 @@
   .app[data-list="open"] .layout > .sidebar { visibility: visible; background-color: var(--bg-100) !important; box-shadow: 0 16px 48px rgba(0, 0, 0, .4); } /* a colour under the see-through finishes: the talk must not shine through */
   .app[data-list="open"] .narrow-scrim { display: block; position: fixed; inset: 40px 0 0; z-index: 89; border: 0; padding: 0; background: rgba(0, 0, 0, .4); }
   .sidebar-resizer { display: none; }
+  .proj-hover-card { top: auto !important; bottom: 8px; inset-inline: 8px; width: auto; z-index: 91; } /* what a chat is about stands under the list, not outside the window */
 
   /* A side pane lies over the talk when it is opened here; one that stood open before waits out of sight in its own size. */
   .main { position: relative; }

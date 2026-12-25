@@ -24,7 +24,7 @@
 .sa-stat { background: var(--bg-200); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 6px 8px; display: flex; flex-direction: column; min-width: 0; }
 .sa-stat b { font-size: 15px; font-variant-numeric: tabular-nums; }
 .sa-stat span { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sa-stat.warn b { color: #f59e0b; }
+.sa-stat.warn b { color: var(--warn-ink, #f59e0b); }
 .sa-stat.bad b { color: var(--red); }
 
 .sa-controls { padding: 0 16px 8px; display: flex; flex-direction: column; gap: 8px; }
@@ -44,7 +44,7 @@
 .sa-time { font-family: var(--mono); font-size: 11px; color: var(--muted); padding-top: 2px; }
 .sa-kind { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); padding-top: 2px; }
 .sa-kind.k-network { color: var(--blue); }
-.sa-kind.k-redaction { color: #f59e0b; }
+.sa-kind.k-redaction { color: var(--warn-ink, #f59e0b); }
 .sa-kind.k-quarantine { color: var(--purple); }
 .sa-kind.k-policy, .sa-kind.k-permission { color: var(--accent-text, var(--accent)); }
 .sa-body { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
@@ -59,6 +59,6 @@
 .sa-chip { display: inline-flex; align-items: center; font-size: 10.5px; line-height: 16px; padding: 0 6px; border-radius: 999px; background: var(--bg-200); color: var(--text-200); white-space: nowrap; }
 .sa-chip.allow { background: var(--accent-soft); color: var(--accent-text, var(--accent)); }
 .sa-chip.deny, .sa-chip.err, .sa-chip.red { background: rgba(248, 113, 113, 0.14); color: var(--red); }
-.sa-chip.pending { background: rgba(245, 158, 11, 0.14); color: #f59e0b; }
+.sa-chip.pending { background: rgba(245, 158, 11, 0.14); color: var(--warn-ink, #f59e0b); }
 .sa-chip.mode { background: var(--bg-300); color: var(--text-300); }
 

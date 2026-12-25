@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { Icon, ModelLogo } from '../Icon.jsx';
-import { playUiSound } from '../../utils/appHelpers.jsx';
+import { playUiSound, Logo } from '../../utils/appHelpers.jsx';
 import { tr } from '../../utils/r1-i18n.js';
 import { fmtNumber } from '../../utils/intl.js';
 import { useClaudeReconnect, ClaudeReconnectPanel } from '../settings/SettingsSections.jsx';
@@ -205,11 +205,11 @@ export function FirstRun({ open, startStep = null, onClose, T, settings, setSett
     <div className="fr-backdrop" role="dialog" aria-modal="true" aria-labelledby="fr-title" data-testid="first-run">
       <div className="fr-sheet" ref={sheetRef}>
         <header className="fr-head">
-          <div className="fr-brand"><span className="fr-mark" aria-hidden="true">✳</span> Set up Akron</div>
+          <div className="fr-brand"><span className="fr-mark" aria-hidden="true"><Logo size={16} /></span> Set up Akron</div>
           <ol className="fr-steps" aria-label="Setup steps">
             {STEPS.map((s, i) => (
               <li key={s.id} className={(i === step ? 'on' : '') + (i < step ? ' done' : '')}>
-                <button type="button" onClick={() => (i <= step || canContinue ? go(i) : null)} aria-current={i === step ? 'step' : undefined}>{i + 1}</button>
+                <button type="button" disabled={i > step && !canContinue} onClick={() => go(i)} aria-current={i === step ? 'step' : undefined}>{i + 1}</button>
               </li>
             ))}
           </ol>

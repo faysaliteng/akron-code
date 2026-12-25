@@ -204,7 +204,7 @@ export function AgentsMdSection({ cwd, setNotice }) {
             Reload from Disk
           </button>
         </div>
-        {statusMsg && <span className="muted" style={{ margin: 0, color: '#10b981' }}>{statusMsg}</span>}
+        {statusMsg && <span className="muted" style={{ margin: 0, color: 'var(--ok-ink, #10b981)' }}>{statusMsg}</span>}
       </div>
     </div>
   );
