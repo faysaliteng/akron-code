@@ -930,13 +930,27 @@ export function loadConvUsage(convId) {
     return null;
   }
 }
+// How long the JSON of a list of steps is, each step written out once: every update of the window asks for this about six times, for
+// all steps of the chat and of the running turn. (A step that changes is a new object.)
+const JSON_CHARS = new WeakMap();
+export function jsonChars(list) {
+  if (!Array.isArray(list)) return JSON.stringify(list || []).length;
+  let n = list.length ? list.length + 1 : 2; // the brackets and commas
+  for (const x of list) {
+    if (!x || typeof x !== 'object') { n += (JSON.stringify(x) || 'null').length; continue; }
+    let c = JSON_CHARS.get(x);
+    if (c === undefined) { c = JSON.stringify(x).length; JSON_CHARS.set(x, c); }
+    n += c;
+  }
+  return n;
+}
 export function estimateConvBaselineTokens(conv, provider) {
   if (!conv || !Array.isArray(conv.messages) || conv.messages.length === 0) return 0;
   let chars = 0;
   for (const m of conv.messages) {
     if (!m) continue;
     chars += msgText(m).length;
-    if (Array.isArray(m.tools)) chars += JSON.stringify(m.tools).length;
+    if (Array.isArray(m.tools)) chars += jsonChars(m.tools);
     if (Array.isArray(m.attachments)) {
       for (const a of m.attachments) chars += (a && a.content ? String(a.content).length : (a && a.isImage ? 4000 : 120));
     }
@@ -1158,7 +1172,7 @@ export function effectiveUsageForConv(lastUsage, activeConv, provider, live = nu
     candidate = lastUsage;
   }
   if (!candidate && globalMatches && lastUsage) candidate = lastUsage;
-  const liveChars = live ? (String(live.content || '').length + JSON.stringify(live.tools || []).length) : 0;
+  const liveChars = live ? (String(live.content || '').length + jsonChars(live.tools || [])) : 0;
   const baselineEst = (hasMsgs ? estimateConvBaselineTokens(activeConv, provider) : 0)
     + (liveChars > 0 ? Math.round(liveChars / 3.8) : 0);
   const candTokens = usedTokens(candidate);

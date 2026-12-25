@@ -50,6 +50,29 @@ test('"This reply failed" is a paragraph of its own under the last words', () =>
   assert.match(segs[0].text, /^I will look\.\n\n.*This reply failed:\*\* No connection$/s);
 });
 
+test('no net is told in words, with the code in brackets', () => {
+  const { humanizeLLMError: say } = require('../electron/llm-helpers.js');
+  const dns = Object.assign(new Error('getaddrinfo ENOTFOUND api.example.com'), { code: 'ENOTFOUND' });
+  const inside = (cause) => Object.assign(new TypeError('fetch failed'), { cause });
+  const wants = 'No connection to api.example.com (ENOTFOUND). Check the internet connection, then try again.';
+  assert.equal(say(dns), wants);
+  assert.equal(say(inside(dns)), wants);
+  assert.equal(say(inside(Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:11434'), { code: 'ECONNREFUSED' }))), 'Nothing answers at 127.0.0.1:11434 (ECONNREFUSED). Start the local model server, then try again.');
+  assert.equal(say(new Error('terminated')), 'The connection to the provider broke off. Try again.');
+  assert.equal(say(Object.assign(new Error('read ECONNRESET'), { code: 'ECONNRESET' })), 'The connection to the provider broke off (ECONNRESET). Try again.');
+  assert.equal(say(new TypeError('fetch failed')), 'No connection to the provider. Check the internet connection, then try again.');
+  assert.equal(say(new Error('Terminated by policy: fetch failed for tool x')), 'Terminated by policy: fetch failed for tool x', "a provider's own words stay");
+  assert.equal(say(new Error(wants + ' (gave up after 8 attempts)')), wants + ' (gave up after 8 attempts)', 'said once more, it stays the same');
+});
+
+test('a turn that could not start says why once: in the chat, not in a banner too', () => {
+  const app = read('src', 'App.jsx');
+  assert.equal(app.split("commitSessionLive(convId, runId, cleanErr(started.error || 'The provider rejected this run.'));").length, 3, 'send and retry');
+  assert.doesNotMatch(app, /setError\(cleanErr\(started\.error/);
+  assert.match(app, /swarm: sessSwarm,\n\s+\}\)\.catch\(\(e\) => \(\{ ok: false/, 'a retry that could not start does not think for ever');
+  assert.match(app, /const inChat = failRunId && commitSessionLive\([^\n]+\n\s+if \(!inChat && convId === activeIdRef\.current\) setError\(/);
+});
+
 test('a reply whose tokens nobody told has no lone "·" in its footer', () => {
   const { TokenUsageChip } = load('src/components/chat/TokenUsageChip.jsx');
   assert.equal(draw(TokenUsageChip, { m: { model: 'x', turnUsage: { total: 0 } }, lead: '·' }), '');
@@ -142,4 +165,17 @@ test('a message is held back by React.memo: its handlers stay the same and call 
   const line = views.split('\n').find((l) => /messages\.map\(\(m, i\) => \(i < from/.test(l));
   assert.match(line, /\{\.\.\.steady\}/);
   assert.doesNotMatch(line, /=>[^(]*onTogglePane|=\{copyMessage\}/, 'no handler made anew in the row');
+});
+
+test('the size of a long chat is counted once, not six times on every update', () => {
+  const { jsonChars, estimateConvBaselineTokens } = load('src/utils/appHelpers.jsx');
+  let written = 0;
+  const step = (i) => ({ id: 's' + i, name: 'Bash', args: { command: 'ls "a"' }, toJSON() { written += 1; return { id: 's' + i, result: 'x"y"\n'.repeat(i) }; } });
+  for (const list of [[], [step(1)], [step(1), step(2), step(3)], [null, 3, step(4)]]) assert.equal(jsonChars(list), JSON.stringify(list).length);
+  const tools = Array.from({ length: 50 }, (_, i) => step(i));
+  const conv = { messages: [{ role: 'assistant', content: 'Hello', tools }] };
+  written = 0;
+  const first = estimateConvBaselineTokens(conv, {});
+  for (let i = 0; i < 6; i += 1) assert.equal(estimateConvBaselineTokens(conv, {}), first);
+  assert.equal(written, 50);
 });

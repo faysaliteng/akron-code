@@ -140,8 +140,30 @@ function isAccountSuspended(e) {
 // Provider errors carry whatever the gateway felt like sending: nginx HTML,
 // Cloudflare JS-wrapped JSON, a bare stack trace. None of that belongs in the
 // chat. Strip markup, collapse whitespace, and say what actually happened.
+// No connection, in words: the chat read "This reply failed: fetch failed" or "getaddrinfo ENOTFOUND api.example.com". The code
+// stays in brackets, for whoever helps. Only what Node itself says when a connection fails; a provider's own words stay as they are.
+const TRANSPORT_RE = /^\s*(?:TypeError: )?(?:fetch failed$|getaddrinfo E|connect E|read E|write E|socket hang up$|terminated$|other side closed$)/i;
+function connectionInWords(e, raw) {
+  if (!TRANSPORT_RE.test(raw.trim())) return '';
+  let code = ''; let host = ''; let detail = '';
+  for (let x = e, i = 0; x && i < 4; x = x.cause, i += 1) {
+    const t = String(x.message || x);
+    code = code || String(x.code || (/\bE[A-Z]{4,}(?:_[A-Z]+)*\b/.exec(t) || [])[0] || '');
+    host = host || (/\b(?:ENOTFOUND|EAI_AGAIN) ([\w.-]+)/.exec(t) || /\bconnect E[A-Z]+ ([\w.:[\]-]+)/.exec(t) || [])[1] || '';
+    if (i > 0 && t) detail = t.slice(0, 80);
+  }
+  const why = code || detail ? ` (${code || detail})` : '';
+  const who = host || 'the provider';
+  if (/REFUSED/.test(code)) return /^(?:127\.|localhost|\[?::1)/.test(host) ? `Nothing answers at ${host}${why}. Start the local model server, then try again.` : `No connection to ${who}${why}. It refused the connection; try again in a moment.`;
+  if (/TIMEDOUT|TIMEOUT/.test(code)) return `No answer from ${who} in time${why}. Check the internet connection, then try again.`;
+  if (/RESET|EPIPE|UND_ERR_SOCKET/.test(code) || /^(?:socket hang up|terminated|other side closed)$/i.test(raw.trim())) return `The connection to ${who} broke off${why}. Try again.`;
+  return `No connection to ${who}${why}. Check the internet connection, then try again.`;
+}
+
 function humanizeLLMError(e) {
   const raw = String((e && e.message) || e || 'unknown error');
+  const offline = e && e.status ? '' : connectionInWords(e, raw);
+  if (offline) return offline;
   // Already human, already actionable (credential problems are worded upstream).
   if (e && e.code === 'provider_needs_signin') return raw;
   if (isAccountSuspended(e)) {

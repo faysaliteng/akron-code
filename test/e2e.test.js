@@ -829,7 +829,7 @@ async function main() {
     assert.ok(start > 0 && end > start, 'Message component not found');
     const body = src.slice(start, end);
     // Legacy (no segments): tool cards must precede the answer text.
-    const toolsAt = body.indexOf('ToolGroup rows={m.tools}');
+    const toolsAt = body.indexOf('ToolGroup rows={settledTools(m.tools)}');
     const answerAt = body.indexOf('renderMarkdown(m.content)');
     assert.ok(toolsAt > 0 && answerAt > 0, 'expected both blocks in the Message component');
     assert.ok(toolsAt < answerAt, 'tool cards must precede the answer text');

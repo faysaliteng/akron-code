@@ -1243,14 +1243,13 @@ export default function App() {
         ...((opts && opts.bestOfN) || bestOfNFromText(text) ? { bestOfN: (opts && opts.bestOfN) || bestOfNFromText(text) } : {}),
       });
       if (started && started.ok === false && !started.cancelled) { // a turn the user stopped is not an error
-        commitSessionLive(convId, runId);
-        if (convId === activeIdRef.current) setError(cleanErr(started.error || 'The provider rejected this run.'));
+        commitSessionLive(convId, runId, cleanErr(started.error || 'The provider rejected this run.')); // in the chat, once: mostly the 'error' event has put it there, and a banner said it again
         if (started.needsSignIn) setModelMenuOpen(true);
       }
     } catch (e) {
       // A failure before the run starts ends the turn with a reason, never an endless "Thinking…".
-      if (failRunId) commitSessionLive(convId, failRunId, cleanErr((e && e.message) || 'This message could not be sent.'));
-      if (convId === activeIdRef.current) setError(cleanErr((e && e.message) || 'This message could not be sent.'));
+      const inChat = failRunId && commitSessionLive(convId, failRunId, cleanErr((e && e.message) || 'This message could not be sent.'));
+      if (!inChat && convId === activeIdRef.current) setError(cleanErr((e && e.message) || 'This message could not be sent.'));
     } finally {
       sendingLocksRef.current.delete(convId);
       setQueueWakeTick((t) => t + 1);
@@ -2044,10 +2043,9 @@ export default function App() {
       cwd: runCwd || undefined, useMemory: settings.useMemory, orchestrator: sessOrch, permissions, planPrevMode: lastNonPlanPermRef.current,
       convId, title: conv.title || '',
       swarm: sessSwarm,
-    });
+    }).catch((e) => ({ ok: false, error: (e && e.message) || '' })); // as in send(): never an endless "Thinking…"
     if (started && started.ok === false && !started.cancelled) {
-      commitSessionLive(convId, runId);
-      if (convId === activeIdRef.current) setError(cleanErr(started.error || 'The provider rejected this run.'));
+      commitSessionLive(convId, runId, cleanErr(started.error || 'The provider rejected this run.')); // in the chat, once: mostly the 'error' event has put it there, and a banner said it again
       if (started.needsSignIn) setModelMenuOpen(true);
     }
   };
