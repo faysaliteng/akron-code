@@ -40,3 +40,8 @@ test('every settings page a text names exists', () => {
   }
   assert.deepEqual(wrong, []);
 });
+
+test('SwoopDive\'s page does not say that SwoopDive as a whole needs a live-video key: a chat uses its own model', () => {
+  const s = fs.readFileSync(path.join(ROOT, 'src/components/swoopdive/SwoopDivePanel.jsx'), 'utf8');
+  assert.match(s, /A run from this page needs a live-video model: [^<]*In a chat, SwoopDive works with the model you picked there\./);
+});

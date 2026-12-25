@@ -183,7 +183,7 @@ export function SwoopDivePanel({ settings = null, setNotice = null }) {
         {canLive && <span className="muted" data-no-i18n>{status.live.backend}{status.live.model ? ` · ${status.live.model}` : ''}</span>}
         {helperOk === false && <span className="muted">The native helper is not available.</span>}
       </div>
-      {status && status.enabled && !canLive && <p data-testid="swoopdive-needs-key" style={{ margin: '6px 0' }}>SwoopDive needs a live-video model. Add an OpenAI or Gemini key to use it.</p>}
+      {status && status.enabled && !canLive && <p data-testid="swoopdive-needs-key" style={{ margin: '6px 0' }}>A run from this page needs a live-video model: add an OpenAI or Gemini key. In a chat, SwoopDive works with the model you picked there.</p>}
       <p className="muted" style={{ margin: '6px 0' }}>While a task runs, SwoopDive sees your whole screen, sends its pictures to the realtime model and works with a pointer of its own in any app or browser. Your task is the permission: it does not ask at each step, waits 3 seconds before it pays or deletes for good something you did not name, and pays only when your own words ask for that. On a Mac you can go on working in other apps; clicking or typing in the app it works in pauses it. On Windows any click or key of yours pauses it. Escape twice stops it.</p>
       <label style={{ display: 'flex', flexDirection: 'column', gap: 4, margin: '8px 0' }}>Before something goes out or costs money
         <select data-testid="swoopdive-sends-setting" value={sends} onChange={(e) => pickSends(e.target.value)} style={{ width: '100%', margin: 0 }}>
