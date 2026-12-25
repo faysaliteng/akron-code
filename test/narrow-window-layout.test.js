@@ -29,6 +29,15 @@ for (const [view, theme] of [['ide', 'dark'], ['agent', 'light']]) variants.push
   paneFirst: [SEEN('.session-pane')], pane: [PRESS_PANE, SEEN('.session-pane')], paneAgain: [PRESS_PANE, SEEN('.session-pane')],
   listFirst: [SEEN('.sidebar')], list: [PRESS('[data-testid=narrow-list]'), SEEN('.sidebar')], listEsc: ["document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))", SEEN('.sidebar')], listBeside: [PRESS('[data-testid=narrow-list]'), PRESS('.narrow-scrim'), SEEN('.sidebar')],
 } });
+// Settings, page by page: each fills the window, nothing of it runs off the side, the way out can be reached.
+const SECTIONS = [...(/const SETTINGS_SECTIONS[^=]*= \[([\s\S]*?)\n\];/.exec(fs.readFileSync(path.join(root, 'src', 'App.jsx'), 'utf8')) || ['', ''])[1].matchAll(/\{ id: '([a-z-]+)', group/g)].map((m) => m[1]);
+const OPEN = (id) => `window.dispatchEvent(new CustomEvent('akron:open-settings', { detail: { section: '${id}' } }))`;
+const SETTINGS = `(() => { const box = document.querySelector('.settings-modal'); if (!box) return null; const W = innerWidth; const body = box.querySelector('.settings-body'); const off = [];
+  const rolls = (e) => { for (let p = e.parentElement; p && p !== box; p = p.parentElement) { if (/auto|scroll/.test(getComputedStyle(p).overflowX) && p !== body && p.scrollWidth > p.clientWidth + 1) return true; } return false; };
+  for (const e of box.querySelectorAll('button, input, select, textarea, h2, h3, p, label, code')) { if (!e.checkVisibility({ visibilityProperty: true })) continue; const r = e.getBoundingClientRect(); if (r.width > 2 && r.height > 2 && (r.right > W + 1 || r.left < -1) && !rolls(e)) off.push(e.tagName + ' ' + Math.round(r.left) + '..' + Math.round(r.right) + ' ' + (e.innerText || '').slice(0, 24)); }
+  const done = box.querySelector('.settings-foot .primary').getBoundingClientRect(); const on = box.querySelector('.settings-nav-btn.on').getBoundingClientRect();
+  return { page: box.querySelector('.settings-nav-btn.on').dataset.section, off: off.slice(0, 5), wide: body.scrollWidth - body.clientWidth, body: Math.round(body.clientWidth / W * 100), done: done.left >= 0 && done.right <= W && done.bottom <= innerHeight, on: on.left >= -1 && on.right <= W + 1 }; })()`;
+for (const [locale, width] of [['en', 360], ['ar', 420], ['de', 700]]) variants.push({ view: 'agent', locale, theme: locale === 'de' ? 'light' : 'dark', widths: [width], asks: Object.fromEntries(SECTIONS.map((id) => ['settings:' + id, [OPEN(id), SETTINGS]])) });
 
 /** Why the page cannot be measured here, or ''. */
 function cannot() {
@@ -75,10 +84,20 @@ test('a narrow window shows the talk and the message box, and puts editor, files
 });
 
 test('the side pane and the list of chats come to the front when they are asked for, also from the IDE, and go again', { skip: why || false, timeout: 260000 }, async () => {
-  const asked = (await measured()).filter((x) => x.asks && Object.keys(x.asks).length); assert.equal(asked.length, 2);
+  const asked = (await measured()).filter((x) => x.asks && 'pane' in x.asks); assert.equal(asked.length, 2);
   for (const { label, asks: a } of asked) {
     assert.equal(a.paneFirst, null, label); assert.ok(a.pane && a.pane.front && a.pane.left >= 0 && a.pane.right <= 521, `${label}: the pane is there after the click: ${JSON.stringify(a.pane)}`); assert.equal(a.paneAgain, null, `${label}: and gone after the next`);
     assert.equal(a.listFirst, null, label); assert.ok(a.list && a.list.front && a.list.solid && a.list.left >= 0 && a.list.right < 521, `${label}: the list: ${JSON.stringify(a.list)}`); assert.equal(a.listEsc, null, `${label}: Esc`); assert.equal(a.listBeside, null, `${label}: a click beside it`);
+  }
+});
+
+test('settings in a narrow window: every page fills it, nothing runs off the side, "Done" and the page that is open can be seen', { skip: why || false, timeout: 260000 }, async () => {
+  assert.ok(SECTIONS.length > 20, `the pages of the settings: ${SECTIONS.length}`);
+  const asked = (await measured()).filter((x) => x.asks && 'settings:security' in x.asks); assert.equal(asked.length, 3);
+  for (const { label, asks } of asked) for (const id of SECTIONS) {
+    const a = asks['settings:' + id]; assert.ok(a, `${label}: ${id} opens`); assert.equal(a.page, id, label);
+    assert.deepEqual(a.off, [], `${label}: ${id}`); assert.ok(a.wide <= 1, `${label}: ${id} can be moved sideways by ${a.wide}`);
+    assert.ok(a.body > 90, `${label}: ${id} has ${a.body} % of the width`); assert.ok(a.done, `${label}: ${id}: "Done"`); assert.ok(a.on, `${label}: ${id} is in view in the list`);
   }
 });
 

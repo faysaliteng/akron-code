@@ -80,6 +80,14 @@ test('lines: the screen became another one while the model was thinking: that an
   assert.equal(await once('click Next', true), false, 'another page: nothing planned for the old one is done'); assert.equal(await once('type hello', false), false, 'keys go to whatever has the keyboard by now'); assert.equal(await once('click Next', false), true, 'a part is new: a click looks for its control itself, and what is new is told with what came of it');
 });
 
+test('lines: on a page where only something moves the answer counts: at once when it names what it means, after one more question when it has a place or keys', async () => {
+  const run = async (line, { calm = true, whole = true, slow = 60 } = {}) => { const begun = []; let asked = 0; const looks = Array.from({ length: 8 }, (_, i) => ({ ...page(i + 2, '+ "77" 9,9'), whole, calm })); const tools = { ...outlook(looks), anew() {}, call: async (name) => (name === 'swoopdive_start' ? { content: [{ type: 'text', text: 'Started.' }], screen: 'Screen 1, all of it:\n"Next" button 5,5', whole: true, rich: true } : { content: [{ type: 'text', text: OVER }] }), begin: () => { begun.push(asked); return { push() {}, end: async () => ({ content: [{ type: 'text', text: 'Done.' }] }), drop: async () => ({ content: [] }) }; } };
+    const d = createChatDriver({ baseUrl: 'https://ai.example.org/v1', apiKey: 'svc_0123456789', model: 'm', tools: () => tools, hands: 'lines', retryMs: 1, fetchFn: async (u, q) => { asked++; await new Promise((r, no) => { setTimeout(r, slow); q.signal.addEventListener('abort', () => no(q.signal.reason), { once: true }); }); return told(begun.length ? 'done Pay | There it is.' : `${line}\n`); } });
+    const r = await d.run({ task: 'pay' }); assert.strictEqual(r.status, 'done'); return begun[0]; };
+  assert.strictEqual(await run('click Next'), 1); assert.strictEqual(await run('pick Town = Oslo'), 1); assert.strictEqual(await run('click 300 200'), 2, 'a place: once more'); assert.strictEqual(await run('type hello'), 2, 'keys: once more'); assert.strictEqual(await run('type hello', { whole: false }), 2);
+  assert.strictEqual(await run('click Next', { calm: false }), 4, 'another page each time: three times anew, as before');
+});
+
 test('lines: when nothing changes, the computer waits by itself first, then the whole screen is told again, and in the end the job stops', async () => {
   let n = 0; let anew = 0; const asked = []; const nothing = () => ({ content: [{ type: 'text', text: 'Done.' }], screen: `Screen ${++n}: nothing is different from screen ${n - 1}.`, whole: false, rich: true });
   const tools = { news: () => ({ done: Promise.resolve(null), quiet: async () => null }), anew: () => { anew++; }, call: async (name) => ({ content: [{ type: 'text', text: 'Done.' }], screen: `Screen ${++n}, all of it:\n"Box" button 5,5`, whole: true, rich: true }), begin: () => ({ push() {}, end: async () => nothing(), drop: async () => ({ content: [] }) }) };

@@ -186,3 +186,20 @@ test('rows: a card beside this one that was just turned over does not make it an
   const small = { kind: 'button', label: 'Remove', center: { x: 500, y: 200 }, frame: { x: 480, y: 190, w: 40, h: 20 } }; const list = rows.ofSnapshot({ elements: [text('Eggs', 100, 200), small, text('Rice', 100, 240)] });
   assert.equal(rows.otherRow({ words: ['bread'], tol: 12 }, rows.noPeers(list, small), { name: 'button remove', y: 200 }), 'eggs', 'the protection of lists stays');
 });
+
+test('stream: a page on which something always moves stays the same page, however much is different; another control, text, place or keyboard makes it another one', () => {
+  const page = [control('Town', 'pop up button', 100, 60), control('hammer', 'checkbox', 200, 60), control('Code', 'text field', 100, 100, { focused: true }), control('Order', 'button', 300, 100)];
+  const boxes = (k) => Array.from({ length: 9 }, (_, i) => [`noise ${k * 31 + i} goes by here`, 40 + ((k * 97 + i * 83) % 800), 200 + i * 40]);
+  const s = createScreenStream(); s.next(view(page, { lines: boxes(0) })); let whole = 0;
+  for (let k = 1; k < 20; k++) { const x = s.next(view(page, { lines: boxes(k) })); if (x.whole) whole++; assert.strictEqual(x.calm, true, `look ${k}`); } assert.ok(whole > 3, 'it is told anew all the same');
+  const after = (els, o = {}) => { const s1 = createScreenStream(); s1.next(view(page, { lines: boxes(0) })); return s1.next(view(els, { lines: boxes(1), ...o })).calm; };
+  assert.strictEqual(after([...page, control('OK', 'button', 400, 300)]), false, 'a button came');
+  const said = (words, x, y) => control('', 'text', x, y, { value: words }); const with1 = (...a) => { const s1 = createScreenStream(); s1.next(view([...page, ...a[0]])); return s1.next(view([...page, ...a[1]])).calm; };
+  assert.strictEqual(with1([said('172', 300, 400), said('Task 2 of 5', 500, 90)], [said('184', 360, 400), said('19', 600, 500), said('Task 2 of 5', 500, 90)]), true, 'numbers of the page that count and move');
+  assert.strictEqual(with1([said('Sale today', 300, 400)], [said('Sale today', 380, 400)]), true, 'words that wander'); assert.strictEqual(with1([said('Task 2 of 5', 500, 90)], [said('Task 3 of 5', 500, 90)]), false, 'other words'); assert.strictEqual(with1([], [said('Wrong password', 300, 400)]), false, 'words that came');
+  assert.strictEqual(after(page.slice(0, 3)), false, 'one left');
+  assert.strictEqual(after([{ ...page[0], center: { x: 100, y: 160 }, frame: { x: 80, y: 152, w: 40, h: 16 } }, ...page.slice(1)]), false, 'one is elsewhere');
+  assert.strictEqual(after([page[0], page[1], { ...page[2], value: 'abc' }, page[3]]), false, 'a field says something else');
+  assert.strictEqual(after([page[0], page[1], { ...page[2], focused: false }, { ...page[3], focused: true }]), false, 'the keyboard went elsewhere');
+  assert.strictEqual(after(page, { app: 'Mail' }), false, 'another app'); assert.strictEqual(createScreenStream().next(view(page)).calm, false, 'nothing was told before');
+});

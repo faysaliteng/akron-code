@@ -13,8 +13,15 @@ const DOTS = '••••';
 /** "The password of the router is blue77sky", "PIN for my card: 4821": its thing stands between. What follows has to look like one (a digit or a sign in it), or stand in quotes. */
 const OF = 'of|for|to|from|on|für|von|vom|zum|zur|des|der|de|del|du|da|do|di|della|pour|para|per|voor|van|dla|do|для|от';
 const FAR = new RegExp(`((?:^|[^\\p{L}])(?:${KINDS})\\s+(?:${OF})\\s+(?:[\\p{L}\\p{M}\\p{N}'’.-]+\\s+){0,4}?[\\p{L}\\p{M}\\p{N}'’.-]+(?:\\s*[:=：]\\s*|\\s+(?:${IS})\\s*:?\\s+))(["'“„«]?)([^\\s"'”“»]+)`, 'giu');
+/** "Sign in as sam@porter.example with blue-77-sky", "log in: sam@porter.example, blue-77-sky": nobody says "password", and it is one. An address, a web page and a telephone number behind "with" are none. */
+const SIGN_IN = '(?:sign|log)(?:ging|ing)?[ -]?(?:me |us )?(?:in|on|up)|register|anmelden|anmeldung|melde|einloggen|logge|registrier\\p{L}*|connecte\\p{L}*|connexion|identifie\\p{L}*|inicia\\p{L}* sesi[oó]n|acced\\p{L}*|entr[ae]\\p{L}*|inlog\\p{L}*|log|zaloguj\\p{L}*|войд\\p{L}*|giriş|लॉग ?इन|साइन ?इन|লগ ?ইন|সাইন ?ইন';
+const LOOKS = '(?!https?:|www\\.|\\S+@|\\+?[\\d().-]{7,}(?:\\s|$)|(?:office|microsoft) ?365)(?=\\S*[\\d#$%&*+=§^~_])([^\\s"\'”“»]{4,})';
+const WITH = new RegExp(`((?:^|[^\\p{L}])(?:${SIGN_IN})(?![\\p{L}])(?:[^\\n.!?।]|\\.(?=\\S)){0,120}?\\s(?:with|mit|con|avec|com|met|z|с)\\s+)(["'“„«]?)${LOOKS}`, 'giu');
+const BEHIND = new RegExp(`((?:^|[^\\p{L}])(?:${SIGN_IN})(?![\\p{L}])(?:[^\\n.!?।]|\\.(?=\\S)){0,80}?[^\\s@,;]+@[^\\s@,;/|]+\\s*(?:[,;/|:]|\\s(?:and|und|y|et|e|en|i|и|और|ও|এবং)\\s)\\s*)(["'“„«]?)${LOOKS}`, 'giu');
 const code = (v) => v.length >= 4 && /[\d]|[^\p{L}\p{M}\d.,;:!?'’/-]/u.test(v);
-const far = (words) => [...String(words || '').matchAll(FAR)].map((m) => ({ m, v: m[3].replace(/[.,;)]+$/, '') })).filter(({ m, v }) => v && !covered(v) && (m[2] || code(v)));
+const far = (words) => { const t = String(words || ''); const bare = (m) => ({ m, v: m[3].replace(/[.,;:!?)]+$/, '') });
+  return [...[...t.matchAll(FAR)].map((m) => ({ m, v: m[3].replace(/[.,;)]+$/, '') })).filter(({ m, v }) => m[2] || code(v)), ...[...t.matchAll(WITH), ...t.matchAll(BEHIND)].map(bare).filter(({ v }) => code(v))]
+    .map((x) => ({ ...x, at: x.m.index + x.m[1].length + x.m[2].length })).filter(({ v }) => v && !covered(v)).sort((a, b) => a.at - b.at).filter((x, i, l) => !i || x.at >= l[i - 1].at + l[i - 1].v.length); };
 
 /** Do these words speak of a password or a code at all? */
 const speaks = (words) => SPEAKS.test(String(words || ''));
@@ -91,12 +98,14 @@ const DENIES = /(?:^|[^\p{L}\p{M}])(?:no|not|never|without|don['’]?t|didn['’
 /** The same words with every password, code and card number in them covered; `known`: ones that were typed, covered wherever they stand. */
 function hide(words, known = []) {
   let out = String(words == null ? '' : words);
+  // The date on a card, "valid until 08/29", goes with its number; without a number in the same words a date is a date.
+  if (cards(out).length) out = out.replace(/(?<![\p{Nd}/.-])(\p{Nd}{1,2})(\s?[/.-]\s?)(\p{Nd}{4}|\p{Nd}{2})(?![\p{Nd}]|[/.-]\p{Nd})/gu, (all, m, _, y) => { const [a, b] = [Number(ascii(m)), Number(ascii(y)) % 100]; return a >= 1 && a <= 12 && b >= 25 && b <= 50 ? '••/••' : all; });
   for (const r of checks(out).reverse()) out = `${out.slice(0, r.from)}•••${out.slice(r.to)}`;
   for (const c of cards(out).reverse()) out = `${out.slice(0, c.from)}${DOTS} ${c.digits.slice(-4)}${c.row > c.to ? ` ${DOTS}` : ''}${out.slice(c.row)}`;
   // A card number that was misheard has a digit too many or too few and passes no test; where a card is spoken of, a long row of digits is one all the same.
   if (CARD_WORD.test(out)) for (const r of rows(out).filter((x) => x.digits.length >= 12 && x.digits.length <= 21).reverse()) out = `${out.slice(0, r.from)}${DOTS}${out.slice(r.to)}`;
   for (const k of known) if (k && k.length >= 3) out = /^\d{3,6}$/.test(k) ? out.replace(new RegExp(`(?<!\\d)${k}(?!\\d)`, 'g'), DOTS) : out.split(k).join(DOTS); // a short code is not looked for inside longer numbers
-  for (const { m, v } of far(out).reverse()) { const at = m.index + m[1].length + m[2].length; out = out.slice(0, at) + DOTS + out.slice(at + v.length); }
+  for (const { at, v } of far(out).reverse()) { out = out.slice(0, at) + DOTS + out.slice(at + v.length); }
   return out.replace(GIVEN, (all, kind, link, quote, value, at) => {
     const tail = (/[.,;)]+$/.exec(value) || [''])[0]; const v = tail ? value.slice(0, -tail.length) : value;
     // "the password and sign in" gives none: without "is", ":" or quotes it takes a digit or a sign to look like one.

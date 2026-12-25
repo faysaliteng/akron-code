@@ -46,7 +46,22 @@ function createScreenStream() {
     for (const down of [true, false]) { const l = []; for (const f of names) if (f.down === down) { if (left < f.line.length) { more++; continue; } left -= f.line.length + 2; toldFar.add(f.line); l.push(f.line); } if (l.length) out.push(`Out of sight, further ${down ? 'down' : 'up'} (a click by its name brings a thing into view): ${l.join('; ')}`); }
     if (more) out.push(`(${more} more out of sight; scroll to read them)`); return out.length ? `\n\n${out.join('\n')}` : '';
   }
-  function next(view, { only = false, try: just = false } = {}) {
+  /**
+   * Still the same page, whatever moves on it: every control and every text that was told is where it was and says what it said, the keyboard
+   * too, and none came. A page full of moving things is told anew from its beginning again and again, and is no other page for that.
+   * Bare numbers that count, and words that wander, are such moving things.
+   */
+  function calmed(view, things, line, count) {
+    const words = (x) => /^text = /.test(x.line); const firm = (l) => l.filter((x) => (x.kind === 'controls' && !/^text = "[-+\d.,:%\s]*"/.test(x.line)) || x.kind === 'menu'); const olds = firm(known); if (line !== front || view.elsewhere || (view.news || []).length || (notes.tabs || '') !== (count.tabs || '') || olds.length < 3) return false;
+    const now = firm(things.flatMap((p) => (p.full || p.items).map((i) => ({ ...fresh(i, p.kind), told: p.items.includes(i) })))); const { was, used } = paired(olds, now);
+    return olds.every((o) => used.has(o)) && now.every((i) => { const o = was.get(i); return o ? (words(i) || far(o.p, i.p) <= NEAR) && o.line === i.line && o.end === i.end : !i.told; });
+  }
+  function next(view, opts = {}) {
+    if (!view || !view.text || !n) { const out = said(view, opts); return out && { ...out, calm: false }; }
+    const things = view.parts.filter((p) => p.items); const f = view.parts.find((p) => p.kind === 'front') || { line: '', app: '' }; const t = view.parts.find((p) => p.kind === 'tabs');
+    const calm = next.app === (f.app || '') && calmed(view, things, f.line, { tabs: t && t.n > 1 ? t.line : '' }); const out = said(view, opts); return out && { ...out, calm };
+  }
+  function said(view, { only = false, try: just = false } = {}) {
     if (!view || !view.text) return only ? null : { text: '', whole: false };
     const things = view.parts.filter((p) => p.items); const f = view.parts.find((p) => p.kind === 'front') || { line: '', app: '' }; const b = (view.parts.find((p) => p.kind === 'bar') || { line: '' }).line; const app = f.app || '';
     const count = {}; for (const p of things) if (p.kind !== 'menu' && p.kind !== 'shapes') count[p.kind] = p.rest || ''; const t = view.parts.find((p) => p.kind === 'tabs'); if (t) count.tabs = t.n > 1 ? t.line : '';

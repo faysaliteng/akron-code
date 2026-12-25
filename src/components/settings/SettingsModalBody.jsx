@@ -187,6 +187,11 @@ export function SettingsModalBody({
   // Keyboard users start on the open section in the list (Up/Down then switch sections), unless
   // Settings opened to type something: a key for a picked model, or one media key.
   const navRef = useRef(null);
+  // The page that is open stays in view in the list, also where the list is a strip (a narrow window).
+  useEffect(() => {
+    const show = () => { const b = navRef.current && navRef.current.querySelector(`[data-section="${section}"]`); if (b && b.scrollIntoView) b.scrollIntoView({ block: 'nearest', inline: 'center' }); };
+    show(); window.addEventListener('resize', show); return () => window.removeEventListener('resize', show);
+  }, [section]);
   useEffect(() => {
     if (pendingPreset || focusMediaKey) return undefined;
     const t = setTimeout(() => {

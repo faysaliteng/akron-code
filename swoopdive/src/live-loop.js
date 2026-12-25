@@ -802,7 +802,9 @@ function createLiveLoop(deps = {}) {
         const front = frontWindows(snap); const hereabouts = (e) => !e.windowIndex || front.has(e);
         const all = ((snap && snap.elements) || []).filter((e) => hereabouts(e) && e.enabled !== false && e.label && e.center);
         const away = ((snap && snap.away) || []).filter((e) => hereabouts(e) && (bears(e, name) || isNamed(e, name) || (e.kind === 'text' && same(e.label, name)))); const out = new Set(away.map((e) => e.index));
-        const named = all.filter((e) => (bears(e, name) || isNamed(e, name)) && !out.has(e.index)); const lying = named.filter(front.over); const own = closest(lying.length ? lying : named, name); // an open menu or list lies on top of everything else
+        const named = withBoxes(all.filter((e) => (bears(e, name) || isNamed(e, name)) && !out.has(e.index)), all.filter((e) => !out.has(e.index)), name); const lying = named.filter(front.over); const own = closest(lying.length ? lying : named, name); // an open menu or list lies on top of everything else
+        // "The job" is no second name of the button "Job" that was pressed a moment ago: what that click opens is still on its way.
+        const p = r.pressed; if (own.length === 1 && p && t1 - p.at < 1500 && !same(p.name, name) && !same(own[0].label, name) && same(own[0].label, p.label) && spot(own[0].frame) === p.frame) { if (now() - t1 > 1500) return { why: `"${name}" has not come: there is only "${p.label}", which was just clicked. Look first` }; await sleep(60); continue; }
         many = own.length;
         // It is there but greyed out: something is still going on, or still missing. A person waits a moment, and does not press it for nothing.
         const gray = own.length ? [] : ((snap && snap.elements) || []).filter((e) => e.enabled === false && e.label && e.center && hereabouts(e) && (bears(e, name) || isNamed(e, name)));
@@ -810,7 +812,7 @@ function createLiveLoop(deps = {}) {
         if (own.length === 1 && /menu item/.test(own[0].kind)) { const there = await rollList(name, own[0]); if (!there) return { why: `"${name}" is in the open list, but ${own[0].center.y < (frameMeta.originY || 0) + 60 ? 'above' : 'below'} the edge of the screen, and the list did not roll there. Go to it with the arrow keys or its first letters, then Return` }; own[0] = there; }
         if (own.length === 1) {
           const c = own[0].center; const hit = await elementAt(c); const el = elFromHit(hit);
-          if (!hit || !hit.hit || bears(el, name) || isNamed(el, name) || sameRect(el.frame, own[0].frame) || caption(el, own[0])) return { pt: { x: Math.round(c.x), y: Math.round(c.y) }, el, state: /segment|check|radio|switch|toggle/.test(own[0].kind) && /^[01]$/.test(String(own[0].value)) ? own[0].value === '1' : null };
+          if (!hit || !hit.hit || bears(el, name) || isNamed(el, name) || (own[0].kind === 'text area' && boxNamed(el, name)) || sameRect(el.frame, own[0].frame) || caption(el, own[0])) return { pt: { x: Math.round(c.x), y: Math.round(c.y) }, el, state: /segment|check|radio|switch|toggle/.test(own[0].kind) && /^[01]$/.test(String(own[0].value)) ? own[0].value === '1' : null };
           // For an entry of an open menu Windows 11 may name only the frame that the menu stands in: nothing lies over it then, it lies on top itself.
           if (el && (lying.length || own[0].over) && /^PopupHost$/i.test(el.label) && el.frame && c.x >= el.frame.x && c.y >= el.frame.y && c.x <= el.frame.x + el.frame.w && c.y <= el.frame.y + el.frame.h) return { pt: { x: Math.round(c.x), y: Math.round(c.y) }, el: { ...el, role: own[0].role || el.role, kind: own[0].kind, label: own[0].label, value: String(own[0].value || ''), frame: own[0].frame }, state: null };
           // A link that goes on in the next line has a box around both, and the middle of that box can be the words beside it: its own words are the place then, if they lie on top.
@@ -838,7 +840,7 @@ function createLiveLoop(deps = {}) {
           }
         }
         const w = name.toLowerCase().split(/\s+/).filter((x) => x.length > 2);
-        near = [...new Set(all.filter((e) => /button|link|menu|radio|check|tab|row|cell|field|pop/i.test(e.kind) && w.some((x) => String(e.label).toLowerCase().includes(x))).map((e) => String(e.label).slice(0, 60)))].slice(0, 6);
+        near = [...new Set(all.filter((e) => /button|link|menu|radio|check|tab|row|cell|field|pop|text area/i.test(e.kind) && w.some((x) => String(e.label).toLowerCase().includes(x))).map((e) => String(e.label).slice(0, 60)))].slice(0, 6);
         // A browser tells what is in a page only after the first question for it, and a slow computer takes a while: a page that
         // is still empty for us, or still growing, gets longer than a name that is simply not there.
         if (all.length > count) { count = all.length; grewAt = now(); }
@@ -1199,8 +1201,11 @@ function createLiveLoop(deps = {}) {
       // After the click of a fill nothing was waited for: the keyboard has to have followed it before the first letter goes out.
       // Written as a click and then keys it is the same field: as long as the keyboard is still where it was before that click, nothing is typed there and told as done.
       if (a.unseen && (call.name === 'type' || call.name === 'key')) { const why = await oldPage(a.unseen); if (why) return finish({ ok: false, reason: why, typed: 0 }); if (engine && engine.last) { view = engine.last() || view; focused = view && view.focus ? view.focus : null; } }
-      const stays = () => !!(focused && focused.frame && r.keysWere && spot(focused.frame) === r.keysWere); if (home && engine && (a.fill || stays())) for (const t1 = now(); stillGood() && !r.paused && now() - t1 < (stays() ? 1500 : 300) && !(focused && focused.frame && home.x + home.w / 2 >= focused.frame.x && home.x + home.w / 2 <= focused.frame.x + focused.frame.w && home.y + home.h / 2 >= focused.frame.y && home.y + home.h / 2 <= focused.frame.y + focused.frame.h);) { await sleep(10); try { view = await appSnapshot(); focused = view && view.focus ? view.focus : null; } catch (_) { break; } }
-      if (home && stays() && !(home.x + home.w / 2 >= focused.frame.x && home.x + home.w / 2 <= focused.frame.x + focused.frame.w && home.y + home.h / 2 >= focused.frame.y && home.y + home.h / 2 <= focused.frame.y + focused.frame.h)) return finish({ ok: false, reason: `the keyboard is still in ${focused.kind || 'the field'} "${focused.label || ''}" and did not go to the field that was clicked; nothing was typed` });
+      // The page itself has it, in an app that told a single control a moment before: that is not the field either, and the text would go nowhere.
+      const stays = () => !!(focused && focused.frame && r.keysWere && spot(focused.frame) === r.keysWere); const onPage = () => !!(home && r.keysTold && focused && /area/i.test(String(focused.role || '')) && around(focused.frame, home));
+      const keysIn = () => !!(focused && focused.frame && home.x + home.w / 2 >= focused.frame.x && home.x + home.w / 2 <= focused.frame.x + focused.frame.w && home.y + home.h / 2 >= focused.frame.y && home.y + home.h / 2 <= focused.frame.y + focused.frame.h) && !onPage();
+      if (home && engine && (a.fill || stays() || onPage())) for (const t1 = now(); stillGood() && !r.paused && now() - t1 < (stays() || onPage() ? 1500 : 300) && !keysIn();) { await sleep(10); try { view = await appSnapshot(); focused = view && view.focus ? view.focus : null; } catch (_) { break; } }
+      if (home && (stays() || onPage()) && !keysIn()) return finish({ ok: false, reason: onPage() ? 'the page itself has the keyboard, not the field that was clicked; nothing was typed. Look, and click into the field again' : `the keyboard is still in ${focused.kind || 'the field'} "${focused.label || ''}" and did not go to the field that was clicked; nothing was typed` });
       // A password with a Return behind it, while a button has the keyboard: the Return would press that button. A password belongs into a field.
       if (call.name === 'type' && r.mode !== 'background' && focused && /button/.test(`${focused.kind || ''} ${focused.role || ''}`.toLowerCase()) && (a.given === true || a.password || (speaks(r.given) && holds(r.given, String(a.text || ''))))) return finish({ ok: false, typed: 0, reason: `not typed: a button${focused.label ? ` ("${String(focused.label).slice(0, 40)}")` : ''} has the keyboard, not a field. Look, and click into the password field first` });
       if (call.name === 'type' || call.name === 'key') {
@@ -1340,8 +1345,9 @@ function createLiveLoop(deps = {}) {
           return finish({ ok: true, via: 'hover', under });
         }
         if (call.name === 'click') {
-          cursor(pt.x, pt.y, safe.slice(0, 40), true); r.clicked = el && /field|text area|combo/.test(String(el.kind || '')) ? el.frame : null; r.fresh = !!r.clicked; { const f = r.clicked && (engine && engine.last && engine.last() || {}).focus; r.keysWere = f && f.frame && spot(f.frame) !== spot(r.clicked) ? spot(f.frame) : ''; }
+          cursor(pt.x, pt.y, safe.slice(0, 40), true); r.clicked = el && /field|text area|combo/.test(String(el.kind || '')) ? el.frame : null; r.fresh = !!r.clicked; { const f = r.clicked && (engine && engine.last && engine.last() || {}).focus; r.keysWere = f && f.frame && spot(f.frame) !== spot(r.clicked) ? spot(f.frame) : ''; r.keysTold = !!r.keysWere && !/combo/.test(String(el.kind || '')) && !around(f.frame, r.clicked); }
           const did = await holding(Number(a.press) > 0, () => native.clickAt({ x: pt.x, y: pt.y, button: cmd.cmd === 'right' ? 'right' : 'left', clicks: cmd.cmd === 'double' ? 2 : 1, pid, ...(hold ? { hold } : {}), ...(Number(a.press) > 0 ? { pressMs: Math.min(10000, Number(a.press)) } : {}), ...(named && named.menu ? { menu: true } : {}) }));
+          r.pressed = byName && el && el.frame && !(named && named.menu) ? { at: now(), name: byName, label: el.label, frame: spot(el.frame) } : null;
           if (Number(a.press) > 0 && (!stillGood() || r.paused)) return finish({ ok: false, under, reason: r.paused ? 'the user took over' : 'stopped' });
           if (!(named && named.menu)) await follow(appInfo, !!(pt && isFixture(hit)), !!inPage);
           if (!r.onAsked && el && /button/.test(String(el.kind || ''))) await sent();
@@ -1837,6 +1843,17 @@ function bears(el, target) {
   const kindless = words(raw(target).replace(/(\s+(key|button|link|icon|item|tab|text|input|entry|number|field|combo|box|check|checkbox|sign|drop-?down|down|drop|select|list|menu|spinner))+$/, '').trim());
   return name === plain(target) || words(raw(el.label)) === kindless;
 }
+
+/** A box of several lines ("Message"), as `bears` knows a field of one line. The whole text of a program is one too, so it has its name only where nothing else has it. */
+const boxNamed = (el, target) => !!el && el.kind === 'text area' && bears({ ...el, kind: 'text field' }, String(target || '').replace(/\s+(?:text ?)?area$/i, ' field'));
+function withBoxes(named, all, name) {
+  const boxes = all.filter((e) => boxNamed(e, name)); if (!boxes.length) return named; if (!named.length) return boxes;
+  const exact = (e) => String(e.label).trim().toLowerCase() === String(name).trim().toLowerCase(); if (named.some(exact)) return named;
+  const own = boxes.filter(exact); return own.length ? own : /\s(?:field|box|area)$/i.test(String(name).trim()) && !named.some((e) => /field|combo/.test(e.kind)) ? boxes : named;
+}
+
+/** A frame that has the other one well inside it: the page around a field, not the field. */
+const around = (f, g) => !!(f && g && f.x <= g.x + 1 && f.y <= g.y + 1 && f.x + f.w >= g.x + g.w - 1 && f.y + f.h >= g.y + g.h - 1 && f.w * f.h > 3 * g.w * g.h);
 
 /** The keys held during a click or a drag, as the helpers know them ("cmd+shift"); '' for none, null for something else. "primary" is ⌘ on a Mac and Ctrl on Windows, and so is ⌘ there. */
 function holdOf(hold, platform) {
