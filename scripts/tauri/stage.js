@@ -135,12 +135,15 @@ function put(list, dest) {
  * The "build" of package.json without the parts that are fetched when needed: electron-builder's own beforePack hook
  * decides that (scripts/parts/before-pack.js, `without()`), so both builds leave out the same things.
  * AKRON_PARTS_INSIDE=1 packs everything, here as there.
+ * The pages (dist/) stay out as well: Tauri builds them into the program (frontendDist in tauri.conf.json) and serves
+ * them only from there, the speech engine for the window too. Beside the program they would be a second copy.
  */
 async function withoutParts(root, build, platform = process.platform, arch = process.arch) {
   const config = JSON.parse(JSON.stringify(build));
   const own = config[NAMED[platform]] || {};
   const at = ['ia32', 'x64', 'armv7l', 'arm64', 'universal'].indexOf(arch); // electron-builder's numbers
   await require('../parts/before-pack')({ packager: { config, platformSpecificBuildOptions: own }, electronPlatformName: platform, arch: at }, { root });
+  config.files.push('!dist/**');
   return config;
 }
 
