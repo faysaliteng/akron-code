@@ -236,7 +236,7 @@ class BrowserWindow extends EventEmitter {
       return;
     }
     // A window that was made empty tells of its empty page when another one is on its way already: that is not the end of the load.
-    if (this._wants) { if (m.u === 'about:blank') return; this._wants = ''; }
+    if (this._wants) { if (m.u === 'about:blank') return; if (m.e !== 'started') this._wants = ''; }
     if (m.e === 'started') {
       wc._loading = true; wc._setUrl(m.u);
       wc.emit('did-start-loading');
