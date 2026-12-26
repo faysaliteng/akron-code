@@ -8,5 +8,9 @@ fn main() {
         println!("cargo:warning=src-tauri/gen/preload.js was missing; run `npm run tauri:prep`");
     }
     println!("cargo:rerun-if-changed=gen/preload.js");
+    // The digest of the app part's file list (scripts/tauri/seal.js). Empty in a checkout that was never staged; such a
+    // shell starts only as a development build (src/seal.rs).
+    println!("cargo:rerun-if-changed=gen/seal.txt");
+    println!("cargo:rustc-env=AKRON_APP_SEAL={}", std::fs::read_to_string("gen/seal.txt").unwrap_or_default().trim());
     tauri_build::build()
 }

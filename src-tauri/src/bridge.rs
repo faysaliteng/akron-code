@@ -82,21 +82,24 @@ fn random_token() -> String {
     buf.iter().map(|b| format!("{:02x}", b)).collect()
 }
 
-/// Where the app's own files are (electron/, dist/, src-tauri/sidecar/, node_modules/).
+/// Where the app's own files are (electron/, dist/, src-tauri/sidecar/, node_modules/). Only a development build lets
+/// the environment name another place: an installed app runs its own, sealed files (seal.rs).
 fn locate_app_root(app: &AppHandle) -> PathBuf {
-    if let Ok(p) = std::env::var("AKRON_APP_ROOT") {
-        return PathBuf::from(p);
-    }
     if tauri::is_dev() {
+        if let Ok(p) = std::env::var("AKRON_APP_ROOT") {
+            return PathBuf::from(p);
+        }
         return PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
     }
     app.path().resource_dir().map(|d| d.join("app")).unwrap_or_else(|_| PathBuf::from("."))
 }
 
-/// The Node that runs the back end: AKRON_NODE, else the bundled sidecar next to the app binary, else `node`.
+/// The Node that runs the back end: the one next to the app binary. A development build also takes AKRON_NODE or `node`.
 fn locate_node() -> PathBuf {
-    if let Ok(p) = std::env::var("AKRON_NODE") {
-        return PathBuf::from(p);
+    if tauri::is_dev() {
+        if let Ok(p) = std::env::var("AKRON_NODE") {
+            return PathBuf::from(p);
+        }
     }
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
@@ -136,7 +139,23 @@ pub fn start(app: AppHandle) -> Result<(), Box<dyn std::error::Error>> {
 
     let node = locate_node();
     let boot = app_root.join("src-tauri").join("sidecar").join("boot.js");
+    let packaged = !tauri::is_dev();
+    let sealed = packaged.then(|| {
+        let (root, res) = (app_root.clone(), app.path().resource_dir().unwrap_or_default());
+        std::thread::spawn(move || crate::seal::verify(&root, &res))
+    });
     let mut cmd = Command::new(&node);
+    if packaged {
+        // What Electron's fuses switch off in the installed app: the variables that load other code into Node, and the
+        // signal that opens its debugger. The user's own values go back into the environment that terminals and tools
+        // inherit (sidecar/boot.js).
+        cmd.arg("--disable-sigusr1");
+        for k in ["NODE_OPTIONS", "NODE_PATH"] {
+            if let Some(v) = std::env::var_os(k) {
+                cmd.env_remove(k).env(format!("AKRON_USER_{k}"), v);
+            }
+        }
+    }
     cmd.arg(&boot)
         .current_dir(&app_root)
         .env("AKRON_BRIDGE", format!("{}:{}", port, token))
@@ -171,6 +190,10 @@ pub fn start(app: AppHandle) -> Result<(), Box<dyn std::error::Error>> {
                 return;
             }
         };
+        if let Some(Err(why)) = sealed.map(|h| h.join().unwrap_or_else(|_| Err("the check of the app's files failed".into()))) {
+            refuse(&app_for_conn, &why);
+            return;
+        }
         // Writer: everything queued for Node, in order.
         let mut wstream = stream.try_clone().expect("socket clone");
         std::thread::spawn(move || {
@@ -198,6 +221,26 @@ pub fn start(app: AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         read_loop(app_for_conn, stream);
     })?;
     Ok(())
+}
+
+/// The app's files are not the ones this build was made with: say so and end, before the back end has heard anything.
+fn refuse(app: &AppHandle, why: &str) {
+    eprintln!("[akron-tauri] not started: {why}");
+    if std::env::var("AKRON_NO_DIALOG").map(|v| v != "1").unwrap_or(true) {
+        use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+        app.dialog()
+            .message(format!("The files of Akron Code are not as they were delivered ({why}). Please install it again from akroncode.dev."))
+            .title("Akron Code")
+            .kind(MessageDialogKind::Error)
+            .blocking_show();
+    }
+    if let Some(b) = get() {
+        b.quitting.store(true, Ordering::SeqCst);
+        if let Some(child) = b.child.lock().unwrap().as_mut() {
+            let _ = child.kill();
+        }
+    }
+    app.exit(1);
 }
 
 fn accept_sidecar(listener: TcpListener, token: &str) -> Result<TcpStream, String> {

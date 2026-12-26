@@ -12,6 +12,7 @@
 mod bridge;
 mod host;
 mod menu;
+mod seal;
 
 pub fn run() {
     let app = tauri::Builder::default()

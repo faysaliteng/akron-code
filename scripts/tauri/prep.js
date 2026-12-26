@@ -3,8 +3,8 @@
 // Prepares the Tauri build (docs/RUST-PORT.md):
 //  1. bundles electron/preload.js with the WebView half of the bridge into src-tauri/gen/preload.js;
 //  2. puts the Node that runs the back end where Tauri expects its sidecar (src-tauri/binaries/akron-node-<triple>);
-//  3. with --release: stages the app's own files (what electron-builder's "files" would ship) in .tauri-stage/app,
-//     with the protected licence files in place of the plain ones, exactly like the Electron build.
+//  3. with --release: stages what package.json "build" lists (scripts/tauri/stage.js) in .tauri-stage, with the protected
+//     licence files in place of the plain ones, and seals the app part (scripts/tauri/seal.js).
 // Usage: node scripts/tauri/prep.js [--release] [--node <path>]
 const fs = require('fs');
 const path = require('path');
@@ -58,59 +58,44 @@ function placeNode() {
   console.log(`sidecar node (${release ? 'copy' : 'link'}):`, path.relative(ROOT, dest), '<-', src, execFileSync(src, ['-v'], { encoding: 'utf8' }).trim());
 }
 
-function copyTree(from, to, filter = () => true) {
-  const st = fs.lstatSync(from);
-  if (st.isSymbolicLink()) { const real = fs.realpathSync(from); return copyTree(real, to, filter); }
-  if (st.isDirectory()) {
-    fs.mkdirSync(to, { recursive: true });
-    for (const name of fs.readdirSync(from)) {
-      const f = path.join(from, name);
-      if (!filter(f)) continue;
-      copyTree(f, path.join(to, name), filter);
-    }
-    return;
-  }
-  fs.copyFileSync(from, to);
-  fs.chmodSync(to, st.mode & 0o777);
-}
+const RUNTIMES = { node: ['node.exe', 'bin/node'], git: ['cmd/git.exe', 'bin/git'], python: ['python.exe', 'bin/python3'] };
 
-// The production dependency tree, as npm resolves it (devDependencies such as Electron itself stay out).
-function prodModules() {
-  const out = execFileSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['ls', '--omit=dev', '--all', '--parseable'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 << 20, stdio: ['ignore', 'pipe', 'ignore'] });
-  return out.split(/\r?\n/).filter((l) => l && l !== ROOT && l.includes(`${path.sep}node_modules${path.sep}`));
-}
-
-function stage() {
-  const STAGE = path.join(ROOT, '.tauri-stage', 'app');
+/** The app and its resources as package.json "build" lists them (scripts/tauri/stage.js), then the seal over the app. */
+async function stage() {
+  const { appFiles, resourceFiles, put } = require('./stage');
+  const STAGE = path.join(ROOT, '.tauri-stage');
+  const build = JSON.parse(JSON.stringify(require('../../package.json').build));
   fs.rmSync(STAGE, { recursive: true, force: true });
-  fs.mkdirSync(STAGE, { recursive: true });
   if (!fs.existsSync(path.join(ROOT, 'dist', 'index.html'))) throw new Error('dist/ is missing: run `npm run build` first');
-  const noMaps = (f) => !f.endsWith('.map');
-  copyTree(path.join(ROOT, 'dist'), path.join(STAGE, 'dist'), noMaps);
-  copyTree(path.join(ROOT, 'electron'), path.join(STAGE, 'electron'), noMaps);
-  // The licence gate ships protected, exactly as in the Electron build (package.json build.files).
-  const prot = path.join(ROOT, 'build', 'protected', 'electron');
-  for (const f of ['license.js', 'license-guard.js']) {
-    if (!fs.existsSync(path.join(prot, f))) throw new Error(`build/protected/electron/${f} is missing: run \`npm run build\` (scripts/protect-license.js)`);
-    fs.copyFileSync(path.join(prot, f), path.join(STAGE, 'electron', f));
+  // The licence gate ships protected, exactly as in the Electron build.
+  for (const f of ['license.js', 'license-guard.js']) if (!fs.existsSync(path.join(ROOT, 'build', 'protected', 'electron', f))) throw new Error(`build/protected/electron/${f} is missing: run \`npm run build\` (scripts/protect-license.js)`);
+  const app = path.join(STAGE, 'app'), res = path.join(STAGE, 'res');
+  const list = appFiles(ROOT, build);
+  for (const d of ['sidecar', 'bridge']) list.push(...require('./stage').folder(ROOT, { from: `src-tauri/${d}`, to: `src-tauri/${d}` }));
+  const bytes = put(list, app);
+  const beside = resourceFiles(ROOT, build);
+  const more = put(beside, res);
+  // A package carries tools for its own platform only (scripts/harden-fuses.js has the same check for Electron).
+  for (const [id, rel] of Object.entries(RUNTIMES)) {
+    const dir = path.join(res, 'runtimes', id);
+    if (fs.existsSync(dir) && !fs.existsSync(path.join(dir, rel[process.platform === 'win32' ? 0 : 1]))) throw new Error(`vendor/runtimes/${id} was made for another platform`);
   }
-  copyTree(path.join(ROOT, 'resources'), path.join(STAGE, 'resources'));
-  for (const f of ['build/icon.svg', 'build/logo-mark.svg', 'build/icon.png', 'LICENSE.md', 'TRADEMARKS.md', 'package.json']) {
-    fs.mkdirSync(path.dirname(path.join(STAGE, f)), { recursive: true });
-    fs.copyFileSync(path.join(ROOT, f), path.join(STAGE, f));
+  const triple = targetTriple();
+  const arch = /^(aarch64|arm64)/.test(triple) ? 'arm64' : 'x64';
+  const speech = require('../speech-engine');
+  await speech.put({ to: path.join(res, 'speech-engine'), platform: process.platform, arch });
+  if (process.platform === 'darwin') {
+    // Tauri signs the bundle; plain program files in Resources are signed one by one before, as harden-fuses.js does.
+    const sign = process.env.APPLE_SIGNING_IDENTITY || '-';
+    speech.sign(res, sign);
+    const helper = path.join(res, 'computer-helper', 'akron-computer-helper');
+    if (fs.existsSync(helper)) execFileSync('codesign', ['--force', '--sign', sign, helper], { stdio: 'ignore' });
   }
-  for (const d of ['sidecar', 'bridge']) copyTree(path.join(TAURI, d), path.join(STAGE, 'src-tauri', d));
-  let n = 0;
-  for (const dir of prodModules()) {
-    const rel = path.relative(ROOT, dir);
-    const dest = path.join(STAGE, rel);
-    if (fs.existsSync(dest)) continue;
-    copyTree(dir, dest, (f) => !/[\\/]node_modules$/.test(f) && noMaps(f)); // nested node_modules come as their own entries
-    n++;
-  }
-  console.log(`staged app: ${path.relative(ROOT, STAGE)} (${n} production packages)`);
+  const seal = require('./seal').write(app, path.join(res, 'app.seal'), path.join(TAURI, 'gen', 'seal.txt'));
+  const mb = (n) => `${(n / 1e6).toFixed(1)} MB`;
+  console.log(`staged: app ${list.length} files ${mb(bytes)}, beside it ${beside.length} files ${mb(more)}, seal ${seal.digest.slice(0, 12)} over ${seal.files} files`);
 }
 
 bundlePreload();
 placeNode();
-if (release) stage();
+if (release) stage().catch((e) => { console.error(`[tauri:prep] ${e.stack || e}`); process.exit(1); });

@@ -7,6 +7,11 @@ const Module = require('module');
 
 process.akronTauri = true; // the "app main process" marker that child processes do not inherit (electron/app-host.js)
 delete process.env.AKRON_TAURI;
+// The shell kept these two away from this process (src-tauri/src/bridge.rs); terminals and tools get them as the user set them.
+for (const k of ['NODE_OPTIONS', 'NODE_PATH']) {
+  const own = process.env[`AKRON_USER_${k}`];
+  if (own !== undefined) { process.env[k] = own; delete process.env[`AKRON_USER_${k}`]; }
+}
 const appRoot = process.env.AKRON_APP_ROOT || path.resolve(__dirname, '..', '..');
 process.env.AKRON_APP_ROOT = appRoot;
 
@@ -37,6 +42,8 @@ channel.connect().then((hello) => {
   require(path.join(appRoot, 'electron', 'main.js'));
   setImmediate(() => {
     electron.app._markReady();
+    // scripts/tauri/live-channels.js, never in an installed app: the channels that have a handler by now
+    if (process.env.AKRON_TAURI_CHANNELS && process.env.AKRON_IS_PACKAGED !== '1') setTimeout(() => require('fs').writeFileSync(process.env.AKRON_TAURI_CHANNELS, JSON.stringify([...electron.ipcMain._handlers.keys(), ...electron.ipcMain.eventNames().map(String)].sort())), 1200);
     if (process.env.AKRON_TAURI_TRACE === '1') console.log(`[tauri-bridge] back end ready in ${Date.now() - t0} ms`);
   });
 }, (err) => {
