@@ -5,6 +5,7 @@ import { ask, hasVoice, onVoice } from '../../live-voice/client.js';
 import { isReading, stopReading, subscribeReading, toggleReading } from '../../live-voice/reading.js';
 import { CALL_NAME, VOICE_LANGS, modelForLang, voiceEngineOf, voiceLangOf } from '../../live-voice/settings.mjs';
 import { keyHint } from '../../ide/shortcuts.js';
+import { partLine } from '../../utils/partLine.js';
 import { tf } from '../../i18n-dom.js';
 
 // The speech models and voices of electron/voice/lib/models.js and mouth.js, in words of this page.
@@ -40,7 +41,7 @@ export function VoiceSection({ settings, setSettings }) {
   const used = info && info.models.find((m) => m.id === uses);
   const unknown = !!(lang && used && used.languages && !used.languages.includes(lang));
 
-  const get = async (id) => { setErr(''); setGetting({ id, part: 0 }); const r = await ask('get', { id }); setGetting(null); if (!r.ok && r.error) setErr(tf(r.error)); await refresh(); return r.ok; };
+  const get = async (id) => { setErr(''); setGetting({ id, part: 0 }); const r = await ask('get', { id }); setGetting(null); if (!r.ok && r.error) setErr(r.part ? partLine(r.part) : tf(r.error)); await refresh(); return r.ok; };
   const drop = async (id) => { await ask('drop', { id }); refresh(); };
   const test = useVoiceDictation({
     engine, lang, by: 'settings',
@@ -93,6 +94,7 @@ export function VoiceSection({ settings, setSettings }) {
             })}
           </div>
         )}
+        {live && info.more > 0 && <p className="muted" data-testid="voice-engine-comes">{tf('The speech engine ({size}) comes with the first download. It is in the sizes shown here.', { size: mb(info.more) })}</p>}
         {own && unknown && <p className="voice-warn">The speech model in use does not know this language. Use “Precise” for it.</p>}
         <div className="voice-test">
           <button type="button" className={'btn-mini' + (test.state !== 'idle' ? ' primary' : '')} disabled={own && !uses} onClick={() => { if (test.state === 'idle') setHeard(''); test.toggle(); }}>

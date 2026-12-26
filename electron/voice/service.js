@@ -18,6 +18,7 @@ const TAIL = 250; // the microphone button is often pressed while the last word 
 const IDLE = 5 * 60000; // the speech process gives its memory back after this long without use
 const WAITS = [1000, 3000, 10000, 30000, 60000]; const STEADY = 30000;
 const LOADS = 45000; const STUCK = 30000; const WRITES = 30000; const UNHEARD = 8 * 16000; const FAILS = 3;
+const LATER = 5 * 60000; const GRACE = 15000; // a standby whose engine could not be fetched asks again; who wants to speak waits this long for it
 const LANGUAGES = ['', 'en', 'de', 'fr', 'es', 'it', 'pt', 'nl', 'pl', 'ru', 'uk', 'tr', 'ar', 'hi', 'bn', 'zh', 'ja', 'ko', 'sv', 'da', 'fi', 'cs', 'el', 'ro', 'hu', 'id', 'vi', 'th', 'fa'];
 const two = (l) => String(l || '').toLowerCase().split(/[-_]/)[0];
 const line = (e) => String((e && e.message) || e || '').split('\n')[0].slice(0, 200);
@@ -34,20 +35,39 @@ function clean(p, was) {
 /**
  * @param {object} o
  * @param {object} o.shelf        createShelf(): the speech models
- * @param {function} o.engine     () → the folder of the speech engine, or '' when this app has none
+ * @param {function} o.engine     () → the folder of the speech engine, or '' when it is not here
+ * @param {object}   [o.fetcher]  brings the engine: { size() → bytes, 0 when there is nothing to fetch; get(step, signal) → { ok, error, part }, want() }
  * @param {function} o.spawn      () → the listening process { postMessage, on('message' | 'exit'), kill }
  * @param {function} o.mouth      ({ settings, emit }) → createMouth(): the natural voices
  * @param {function} o.emit       (event, window?) → one window, or all of them
  * @param {function} o.mic        (on, window) → opens or closes the microphone there; what "close" gives back is waited for
  * @param {function} [o.note]     (text) → a line for the log when something breaks; never what was said
  */
-function createVoiceService({ shelf, engine: engineDir, spawn, mouth: createMouth, emit, mic, note = () => {}, one = createOneEar(), tmp = require('os').tmpdir(), platform = process.platform, idleMs = IDLE, waits = WAITS, watchMs = 5000, tail = TAIL, next: nextMs = NEXT, answer: answerMs = ANSWER, now = Date.now, config = {} }) {
+function createVoiceService({ shelf, engine: engineDir, fetcher = { size: () => 0 }, graceMs = GRACE, laterMs = LATER, spawn, mouth: createMouth, emit, mic, note = () => {}, one = createOneEar(), tmp = require('os').tmpdir(), platform = process.platform, idleMs = IDLE, waits = WAITS, watchMs = 5000, tail = TAIL, next: nextMs = NEXT, answer: answerMs = ANSWER, now = Date.now, config = {} }) {
   let cfg = clean(config, { model: '', lang: '', wake: false, name: 'Akron', speaker: VOICES[0].id, speed: 1 });
   let engine = null; let ready = false; let closed = false; let n = 0; let home = null; // home: the window that has the standby microphone
   let dict = null; let talk = null; let reading = null; let muted = ''; let micOn = false; let micAt = null; let wants = ''; const asked = new Map();
   let idle = null; let again = null; let watch = null; let guard = null; let misses = 0; let since = 0; let heardAt = 0; let flows = false; let dead = 0; let begun = 0; let lived = 0; let looked = 0;
   const unref = (t) => { if (t && t.unref) t.unref(); return t; };
   const model = () => shelf.pick(cfg.model, cfg.lang); const able = () => !!engineDir() && !!model(); const stands = () => cfg.wake && able();
+  /**
+   * The engine comes with the first speech model. Who has a model already (from an app that had the engine inside) gets it
+   * when the voice is used: whoever wants to speak waits those seconds (after graceMs a recording does it, as in an app
+   * without the engine, and the next time it is there), reading aloud begins with the computer's own voice.
+   */
+  const lacks = () => (engineDir() ? 0 : fetcher.size()); const never = () => !engineDir() && !lacks(); let coming = null; let later = null;
+  const bring = async (step, signal) => (engineDir() ? { ok: true } : lacks() ? fetcher.get(step, signal) : { ok: false });
+  /** For a turn of the user: the same call again when the engine is there. One that came later, or a window that is gone, ends the waiting. */
+  function first(call, to, id = '') {
+    const mine = coming = { to, id }; let t = null; const long = new Promise((done) => { t = setTimeout(() => done({ ok: false }), graceMs); });
+    return Promise.race([bring(), long]).then((r) => { clearTimeout(t); if (coming !== mine || closed) return { ok: false, error: '' }; coming = null; return r.ok ? call() : { ok: false, none: true }; });
+  }
+  const natural = () => { if (cfg.speaker !== 'system' && shelf.has('talk') && lacks()) fetcher.want(); };
+  /** The standby is on and has a model: the engine is fetched for it, and tried again until it is there or nobody wants it. */
+  function standby() {
+    clearTimeout(later); if (closed || !cfg.wake || !model() || !lacks()) return;
+    bring().then((r) => { if (closed || !cfg.wake) return; if (r.ok) { start(); wake(); sound(); tell(); } else later = unref(setTimeout(standby, laterMs)); });
+  }
   const state = () => ({ standby: stands(), mic: micOn, ready, dictating: dict ? dict.id : '', talk: talk ? talk.phase : '', by: talk ? talk.by : '', reading: reading ? reading.who : '', name: cfg.name });
   let told = 0; const tell = (e = {}, to) => emit({ kind: 'state', ...state(), at: ++told, ...e }, to); // at: an answer to a window can overtake what was told before it
   const post = (m) => { if (engine) engine.postMessage(m); };
@@ -130,7 +150,7 @@ function createVoiceService({ shelf, engine: engineDir, spawn, mouth: createMout
     const t = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 8000); if (!t || closed) return { ok: false }; if (who && who === muted) return { ok: true, muted: true }; if (dict) return { ok: true, muted: true }; // the user is speaking
     if (reading && reading.who !== who) hush(false); if (!reading) reading = { who, to, own: '', over: false, making: false, playing: false, rests: false, done: [] };
     const l = two(lang) || langOf(t, cfg.lang || 'en'); reading.own = `${reading.own} ${t}`.slice(-4000); reading.making = true; reading.rests = false; clearTimeout(reading.end); post({ op: 'speaking', text: reading.own }); if (talk) { talk.phase = 'speaking'; } tell();
-    if (!engineDir() || !mouth.say({ text: t, lang: l })) fromMouth({ kind: 'speak', text: t, lang: l });
+    natural(); if (!engineDir() || !mouth.say({ text: t, lang: l })) fromMouth({ kind: 'speak', text: t, lang: l });
     clearTimeout(reading.late); const mine = reading; reading.late = unref(setTimeout(() => { if (reading === mine) { mine.playing = mine.making = false; settle(); } }, 15000 + mine.own.length * 150)); return { ok: true }; // the end may never be told
   }
   /** The player has nothing left. Then either the answer is over, or it goes on later: until then the room is listened to again. */
@@ -140,9 +160,10 @@ function createVoiceService({ shelf, engine: engineDir, spawn, mouth: createMout
   function over({ who = '', question = false } = {}) { if (reading && reading.who === who) { reading.over = true; reading.question = !!question; if (reading.rests) { finished(true); if (talk && talk.phase === 'thinking') listen(question ? answerMs : 0); } else settle(); return; } if (talk && talk.phase === 'thinking') listen(question ? answerMs : 0); }
   function hush(mute = true) { if (!reading) return false; const r = reading; if (mute && r.who) muted = r.who; mouth.hush(); emit({ kind: 'hush' }, r.to); post({ op: 'speaking', text: null }); finished(false); return true; }
 
+  let getting = null; const withEngine = (m) => (m.has ? m : { ...m, bytes: m.bytes + lacks() });
   const api = {
     state, able, config: () => ({ ...cfg }), now: () => ({ reading: reading ? reading.who : '', at: told }), /** Silent at once. In a talk it is the user's turn then. */
-    hush() { const was = hush(); if (was && talk && talk.phase === 'speaking') listen(); return { ok: true, stopped: was }; }, say, over, endTalk: () => { endTalk(); return { ok: true }; },
+    hush() { const was = hush(); if (was && talk && talk.phase === 'speaking') listen(); return { ok: true, stopped: was }; }, say, over, endTalk: () => { if (coming && !coming.id) coming = null; endTalk(); return { ok: true }; },
     /** The player ran empty after piece `n`; when a newer one is on its way to it, it is not the end. */
     spoken({ n: last } = {}) { if (reading && (last === undefined || last === reading.n)) { reading.playing = false; settle(); } return { ok: true }; },
     /** Reads one whole text; resolves when that is over (SwoopDive's own words, the older talk). */
@@ -151,38 +172,49 @@ function createVoiceService({ shelf, engine: engineDir, spawn, mouth: createMout
     hear(samples, from) { if (!micOn || from !== micAt || !(samples instanceof Float32Array) || !samples.length || samples.length > 16000) return; if (engine) { engine.sent += samples.length; engine.postMessage(samples); } heardAt = now(); flows = true; dead = 0; if (misses && ready && heardAt - since > STEADY) misses = 0; },
     /** What is said is written into a box, while it is said. */
     dictate({ id, by = '' }, to) {
-      if (!engineDir()) return { ok: false, none: true }; if (!model()) return { ok: false, setup: true }; const key = String(id || '').slice(0, 60); if (!key) return { ok: false };
+      if (never()) return { ok: false, none: true }; if (!model()) return { ok: false, setup: true }; const key = String(id || '').slice(0, 60); if (!key) return { ok: false }; if (!engineDir()) return first(() => api.dictate({ id, by }, to), to, key); coming = null;
       if (talk) endTalk(); hush(); if (dict) { post({ op: 'drop', id: dict.id }); written(''); } misses = 0; dict = { id: key, by, to, base: '', done: '', now: '' }; start(); post({ op: 'write', id: key }); sound(); tell(); return { ok: true, model: model(), ready };
     },
-    finish({ id, drop = false }) { if (!dict || dict.id !== id) return { ok: false }; if (drop) { post({ op: 'drop', id }); written(''); return { ok: true }; } if (dict.ending) return { ok: false }; const d = dict; d.ending = unref(setTimeout(() => { post({ op: 'finish', id }); d.late = unref(setTimeout(() => { if (dict === d) written(''); }, ready ? 12000 : 60000)); }, tail)); return { ok: true }; },
+    finish({ id, drop = false }) { if (coming && coming.id && coming.id === id) coming = null; if (!dict || dict.id !== id) return { ok: false }; if (drop) { post({ op: 'drop', id }); written(''); return { ok: true }; } if (dict.ending) return { ok: false }; const d = dict; d.ending = unref(setTimeout(() => { post({ op: 'finish', id }); d.late = unref(setTimeout(() => { if (dict === d) written(''); }, ready ? 12000 : 60000)); }, tail)); return { ok: true }; },
     /** An answer will be read soon: the voice is loaded while the AI still thinks. */
-    warm: () => { if (engineDir()) mouth.warm(); return { ok: true }; },
+    warm: () => { if (engineDir()) mouth.warm(); else natural(); return { ok: true }; },
     /** A talk that goes on until the user ends it. */
-    talk(to) { if (!engineDir()) return { ok: false, none: true }; if (!model()) return { ok: false, setup: true }; if (dict) { post({ op: 'drop', id: dict.id }); written(''); } hush(); misses = 0; talk = { by: 'user', to, phase: 'starting', id: '', was: '' }; start(); wake(); listen(); return { ok: true }; },
+    talk(to) { if (never()) return { ok: false, none: true }; if (!model()) return { ok: false, setup: true }; if (!engineDir()) return first(() => api.talk(to), to); coming = null; if (dict) { post({ op: 'drop', id: dict.id }); written(''); } hush(); misses = 0; talk = { by: 'user', to, phase: 'starting', id: '', was: '' }; start(); wake(); listen(); return { ok: true }; },
     /** Nothing came of what was said (it was not for the chat, or the run ended without an answer): the user's turn again. */
     next() { if (talk && talk.phase === 'thinking') listen(); return { ok: true }; },
+    /** Can it write down a recording? With a model, but without the engine, that is known when it is fetched. */
+    here: async () => able() || (!!model() && (await bring()).ok && able()),
     /** One recording in one go. */
     once(samples, lang) { if (!able()) return Promise.resolve(''); start(); const id = `o${++n}`; return new Promise((done) => { const t = unref(setTimeout(() => { asked.delete(id); done(''); }, 90000)); asked.set(id, (text) => { clearTimeout(t); done(text); }); post({ op: 'once', id, samples, ...(two(lang) ? { lang: two(lang) } : {}) }); }); },
     /** Settings, at the start and after every change. `to` is the window that keeps the standby microphone, until it is gone. */
     use(patch, to) {
       const was = cfg; cfg = clean(patch, cfg); if (to && !home) home = to; if (was.speaker !== cfg.speaker || was.speed !== cfg.speed) muted = '';
       clearTimeout(again); misses = 0; if (engine) { if (engine.uses !== model() || !able() || (engine.uses === 'precise' && was.name !== cfg.name)) { quit(); if (dict || talk) resume(); } else { post({ op: 'language', precise: model() === 'precise', lang: cfg.lang }); known(); } } else nameIs(cfg.name, []);
-      if (stands()) start(); wake(); sound(); tell(); return { ok: true, ...state(), able: able() };
+      if (stands()) start(); else standby(); wake(); sound(); tell(); return { ok: true, ...state(), able: able() };
     },
     micFailed(error, from) { if (!micOn || from !== micAt) return; wants = ''; micOn = false; micAt = null; clearInterval(watch); one.drop('voice'); post({ op: 'cancel' }); broke(line(error) || 'The microphone cannot be opened.'); },
     /** The computer woke up, or another microphone is there. */
-    reopen() { if (closed || !(dict || talk || stands())) return; clearTimeout(again); if (micOn) { const at = micAt; mic(false, at); mic(true, at); heardAt = now(); } else { start(); sound(); } },
+    reopen() { if (!closed && !stands()) standby(); if (closed || !(dict || talk || stands())) return; clearTimeout(again); if (micOn) { const at = micAt; mic(false, at); mic(true, at); heardAt = now(); } else { start(); sound(); } },
     /** A window is gone or begins anew: what it was doing here ends, and the standby goes on in the `next` one. */
-    gone(at, next = null) { if (reading && reading.to === at) hush(); if (dict && dict.to === at) { post({ op: 'drop', id: dict.id }); written(''); } if (talk && talk.to === at) endTalk(); one.drop(at); if (home === at) { home = next; if (!next) cfg = { ...cfg, wake: false }; wake(); if (micOn && micAt === at && !next) { wants = ''; one.drop('voice'); } sound(); } },
+    gone(at, next = null) { if (coming && coming.to === at) coming = null; if (reading && reading.to === at) hush(); if (dict && dict.to === at) { post({ op: 'drop', id: dict.id }); written(''); } if (talk && talk.to === at) endTalk(); one.drop(at); if (home === at) { home = next; if (!next) cfg = { ...cfg, wake: false }; wake(); if (micOn && micAt === at && !next) { wants = ''; one.drop('voice'); } sound(); } },
     /** Another part of the app has a microphone of its own (SwoopDive listening to its user during a job): the standby makes room for it. */
     ear(on, to) { if (on) one.take(to, 'job', () => emit({ kind: 'ear', on: true }, to), () => emit({ kind: 'ear', on: false }, to)); else one.drop(to); return { ok: true, has: one.who() === to }; },
-    info: () => ({ ...state(), engine: !!engineDir(), able: able(), uses: model(), models: shelf.list(), getting: shelf.busy(), natural: shelf.talk(), voices: VOICES, languages: LANGUAGES, spot: shelf.has('spot') }),
-    async get(id, step = () => {}) { let told = 0; try { await shelf.get(id, (part) => { if (now() - told > 250) { told = now(); step(part); } }); } catch (e) { return { ok: false, error: e.stopped ? '' : line(e) }; } if (id === 'spot') { if (engine) known(); } return { ok: true }; },
-    stopGet: () => { shelf.stop(); return { ok: true }; },
+    /** `engine`: there is one, or it comes with the next download; `more`: its bytes then, which the sizes shown contain. */
+    info: () => ({ ...state(), engine: !never(), more: lacks(), able: able(), uses: model(), models: shelf.list().map(withEngine), getting: getting ? { id: getting.id, part: getting.part } : shelf.busy(), natural: withEngine(shelf.talk()), voices: VOICES, languages: LANGUAGES, spot: shelf.has('spot') }),
+    async get(id, step = () => {}) {
+      if (getting) return { ok: false, error: 'A download is running already.' };
+      let told = 0; const more = lacks(); const size = id === 'talk' ? shelf.talk().bytes : (shelf.list().find((m) => m.id === id) || { bytes: 33e6 }).bytes; const share = more / (more + size);
+      const at = (part) => { if (getting) getting.part = part; if (now() - told > 250) { told = now(); step(part); } };
+      if (more) {
+        const stop = new AbortController(); getting = { id, part: 0, stop }; const r = await bring((part) => at(part * share), stop.signal); getting = null;
+        if (!r.ok) return stop.signal.aborted ? { ok: false, error: '' } : { ok: false, error: r.error, part: r.part }; if (stands()) { start(); wake(); sound(); }
+      }
+      try { await shelf.get(id, (part) => at(share + part * (1 - share))); } catch (e) { return { ok: false, error: e.stopped ? '' : line(e) }; } if (id === 'spot') { if (engine) known(); } return { ok: true }; },
+    stopGet: () => { if (getting) getting.stop.abort(); shelf.stop(); return { ok: true }; },
     drop(id) { if (id === 'talk') { hush(); mouth.quit(); } else if (engine && engine.uses === id) { if (dict) written(''); endTalk(); quit(); } shelf.drop(id); sound(); tell(); return { ok: true }; },
     speaks: (lang) => cfg.speaker !== 'system' && shelf.has('talk') && SPEAKS.has(two(lang)),
     inner: () => ({ engine: !!engine, ready, mic: micOn, misses, ...(engine ? { sent: engine.sent, took: engine.took } : {}) }),
-    close() { closed = true; shelf.stop(); if (talk) clearTimeout(talk.late); if (dict) { clearTimeout(dict.ending); clearTimeout(dict.late); } if (reading) { clearTimeout(reading.end); clearTimeout(reading.late); } dict = talk = reading = null; quit(); mouth.close(); sound(); clearTimeout(again); clearInterval(watch); },
+    close() { closed = true; coming = null; clearTimeout(later); if (getting) getting.stop.abort(); shelf.stop(); if (talk) clearTimeout(talk.late); if (dict) { clearTimeout(dict.ending); clearTimeout(dict.late); } if (reading) { clearTimeout(reading.end); clearTimeout(reading.late); } dict = talk = reading = null; quit(); mouth.close(); sound(); clearTimeout(again); clearInterval(watch); },
   };
   return api;
 }

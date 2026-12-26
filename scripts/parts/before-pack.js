@@ -41,11 +41,16 @@ const first = new WeakMap();
 const asWritten = (list) => { if (!first.has(list)) first.set(list, [...list]); return first.get(list); };
 const put = (list, items) => list.splice(0, list.length, ...items);
 
+/** The parts that have a download for this kind of computer ("darwin-arm64"): they are not packed. */
+function coveredFor(key, { list, root = path.join(__dirname, '..', '..'), env = process.env } = {}) {
+  const { parts } = list || JSON.parse(fs.readFileSync(path.join(root, 'electron', 'parts.json'), 'utf8'));
+  return env.AKRON_PARTS_INSIDE === '1' ? [] : Object.keys(parts || {}).filter((id) => parts[id][key]);
+}
+
 module.exports = async function beforePack(context, { list, root = path.join(__dirname, '..', '..'), env = process.env } = {}) {
   if (context.packager.config.extraMetadata && context.packager.config.extraMetadata.akronLightBuild) return;
   const key = `${context.electronPlatformName}-${ARCH[context.arch] || context.arch}`;
-  const { parts } = list || JSON.parse(fs.readFileSync(path.join(root, 'electron', 'parts.json'), 'utf8'));
-  const covered = env.AKRON_PARTS_INSIDE === '1' ? [] : Object.keys(parts || {}).filter((id) => parts[id][key]);
+  const covered = coveredFor(key, { list, root, env });
   let native = false; // servers packed with vendor-lsp.js --with-native have no download here
   try { native = JSON.parse(fs.readFileSync(path.join(root, 'vendor', 'lsp-servers', 'manifest-installed.json'), 'utf8')).native.length > 0; } catch (_) {}
   const { config } = context.packager;
@@ -58,3 +63,4 @@ module.exports = async function beforePack(context, { list, root = path.join(__d
   console.log(covered.length ? `  • ${key}: fetched when needed, not packed: ${covered.join(', ')}` : `  • ${key}: everything is packed`);
 };
 module.exports.without = without;
+module.exports.coveredFor = coveredFor;
