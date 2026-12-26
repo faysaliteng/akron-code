@@ -1012,6 +1012,7 @@ async function main(argv = process.argv.slice(2), deps = {}) {
       // is opened. Without currentVersion every version check was skipped (hunt, 12 Dec 2026).
       const dl = await updater.downloadAndVerifyUpdate({ asset: checkRes.asset, sumsUrl: checkRes.sumsUrl, currentVersion: pkg.version, expectVersion: checkRes.latestVersion, channel: checkRes.channel });
       // Refuses while chats or background commands are running (the app quits to install), unless --force.
+      if (dl.ok && args.includes('--apply')) await require('../own-packages').keep('/Applications/Akron Code.app/Contents/Resources');
       const applied = (dl.ok && dl.verified && dl.signed && args.includes('--apply')) ? await updater.applyUpdate(dl.path, { expectSha256: dl.sha256, getRunning: updater.countRunningWork, force: args.includes('--force') }) : null;
       process.stdout.write(JSON.stringify({ check: checkRes, download: dl, applied }, null, 2) + '\n');
       if (args.includes('--apply')) {
