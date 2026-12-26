@@ -10,6 +10,7 @@ use crate::bridge;
 pub mod guest;
 pub mod page;
 pub mod system;
+pub mod window;
 
 type Run = fn(&AppHandle, &str, &Value) -> Result<Value, String>;
 
@@ -17,6 +18,7 @@ const AREAS: &[(&str, Run)] = &[
     ("page", page::run),     // pictures of a page, PDF, right-click, developer tools
     ("guest", guest::run),   // the browser pane's pages
     ("system", system::run), // permissions, idle time, login item, links, what Electron left behind
+    ("window", window::run), // SwoopDive's wishes, title bar, icon, shortcuts, connections of other pages
 ];
 
 /// `None`: no area has that name. Runs on a thread of its own; what must happen on the main thread uses

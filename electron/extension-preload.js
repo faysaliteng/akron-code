@@ -52,6 +52,8 @@ function pageOrigin() {
     if (typeof location !== 'undefined' && /^(helio|autobot)-extension:$/.test(location.protocol) && location.hostname) {
       return `${location.protocol}//${location.hostname}`;
     }
+    // The Rust version on Windows: WebView2 knows own schemes only in this form (src-tauri/sidecar/electron-shim/links.js).
+    if (typeof location !== 'undefined' && location.origin === `http://helio-extension-${extensionId}.localhost`) return location.origin;
   } catch (_) {}
   return `chrome-extension://${extensionId}`;
 }

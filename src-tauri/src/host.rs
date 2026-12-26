@@ -278,6 +278,7 @@ fn create_window(app: &AppHandle, a: &Value) -> Result<Value, String> {
         }
         tauri::webview::NewWindowResponse::Deny
     });
+    wb = crate::ops::window::builder(wb, &label);
     let w = wb.build().map_err(|e| e.to_string())?;
     if unseen() {
         #[cfg(target_os = "macos")]

@@ -363,6 +363,9 @@ function readNativeClipboard() {
   return nativeClip.readNativeClipboard();
 }
 
+// Developer mode (Settings) allows DevTools in installed builds: one rule for the keys below and for the Rust version's own way to them (electron-shim/areas/window.js).
+app.developerToolsAllowed = () => Boolean((store.getFeatures() || {}).developerMode);
+
 function attachContextMenu(wc) {
   if (!wc || wc.__akronCtxMenuAttached) return;
   wc.__akronCtxMenuAttached = true;
@@ -372,7 +375,7 @@ function attachContextMenu(wc) {
       if (!input || input.type !== 'keyDown') return;
       const key = String(input.key || '').toLowerCase();
       const isInspect = key === 'f12' || ((input.control || input.meta) && (input.shift || input.alt) && key === 'i');
-      if (isInspect && !(store.getFeatures() || {}).developerMode) event.preventDefault(); // Developer mode (Settings) allows DevTools in installed builds
+      if (isInspect && !app.developerToolsAllowed()) event.preventDefault();
     });
   }
 
@@ -669,6 +672,7 @@ function applyFeatures(features) {
   try {
     if (features.extensions && extHost && extHost.scan) extHost.scan();
   } catch (_) {}
+  if (typeof app.developerToolsChanged === 'function') app.developerToolsChanged(); // the Rust version: closes them when Developer mode goes off
 }
 
 oauthCtrl = registerOauthModelIpc({ ipcMain, store, secretstore, freellm, providerOauth, providertransport, modelCatalog, orchPool, normalizeReconnectCode, isRetryableLine, winFor, broadcast, poolNoticeDeduper, bundledRuntimeDir: () => (runtimesCtrl ? runtimesCtrl.bundledRuntimeDir() : ''), getRuntimes: () => (runtimesCtrl ? runtimesCtrl.getRuntimes() : null), runtimePathPrefix: () => (runtimesCtrl ? runtimesCtrl.runtimePathPrefix() : '') });

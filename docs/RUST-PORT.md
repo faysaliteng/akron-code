@@ -361,6 +361,16 @@ The back end changed between 1.8.49 and 1.8.50: main removed several modules in 
 
 No Electron 1.8.50 build was on this Mac, so Electron and Tauri have not yet been measured at the same version. Doing that is the first item for the next round.
 
+### Developer tools and Apple's private calls
+
+Finished builds contain the web view's developer tools (cargo feature `devtools`, on by default), because "Developer mode" in the settings opens them today and has to go on doing so. They are shut in every window. Only the back end opens them, and only while that setting is on (`app.developerToolsAllowed` in `electron/main.js`, `areas/window.js`, op `window.tools`): by Option+Command+I or Ctrl+Shift+I, or from the View menu, where the item is grey otherwise. Turning the setting off closes them again.
+
+- macOS: this takes calls of WebKit that are not public (`developerExtrasEnabled`, `_inspector`). Apple allows that in an app that we sign and hand out ourselves, and refuses it in its store.
+- Windows: `AreDevToolsEnabled` stays off, which shuts the user's own ways to them (menu, keys), and the app opens the window of the tools itself.
+- Linux: WebKitGTK's `enable-developer-extras`, set at the moment they are opened.
+
+A build for Apple's store has to leave them out (`--no-default-features`), and these as well: `macos-private-api` (see-through windows), `_setPreventsActivation:` (`ops/window/mac.rs`), and the private calls in `ops/page/mac.rs`. No such build exists yet.
+
 ## 6. Phase 2 plan
 
 The order follows where the memory and the Chromium dependencies are. Each step keeps the existing tests for that module passing, and each module moves behind the same IPC channel names, so the UI never changes.
