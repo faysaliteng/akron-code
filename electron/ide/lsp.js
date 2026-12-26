@@ -13,6 +13,7 @@ const { spawn } = require('child_process');
 const path = require('path');
 const { pathToFileURL, fileURLToPath } = require('url');
 const registry = require('./lsp-registry');
+const parts = require('../parts');
 const lifecycle = require('../lifecycle');
 
 const INIT_TIMEOUT_MS = 45000;
@@ -489,6 +490,14 @@ function getDiagnosticsForFile(filePath) {
 
 function clearMissCache() { missCache.clear(); hitCache.clear(); }
 
+/** What has to be fetched for this language: its server, and Node to run it (parts.js). [] when it is all here. */
+function partsFor(resolved) {
+  if (process.env.AKRON_BUNDLED_LSP_ROOT === '') return [];
+  const id = resolved.server || resolved.needsApproval ? '' : resolved.candidates.map((c) => parts.idOfServer(c.id)).find((x) => x && parts.missing(x)) || '';
+  const node = parts.missing('node') && (id || (resolved.binPath && parts.idOfScript(resolved.binPath) === 'node'));
+  return [...(node ? ['node'] : []), ...(id ? [id] : [])];
+}
+
 function installInfo(server) {
   const plan = registry.buildInstallPlan(server.installCmd, resolveOpts);
   return {
@@ -622,6 +631,12 @@ async function lspEnsure(cwd, language, onDiagnostics, customCommand, file) {
   }
 
   const resolved = registry.resolveServer(langId, workspace, resolveOpts);
+  const wish = partsFor(resolved);
+  if (wish.length) {
+    const no = parts.failed(wish[0]);
+    if (!no) { parts.needAll(wish).finally(clearMissCache); return { ok: true, available: false, language, langId, fetching: true }; }
+    if (!resolved.server && ['off', 'offline', 'ENOSPC'].includes(no.code)) return { ok: true, available: false, language, langId, reason: no.error };
+  }
   if (!resolved.server) {
     const first = resolved.candidates[0];
     const info = {
@@ -741,6 +756,14 @@ function lspRestart(serverId) {
 async function lspInstall(serverId, { depManager, onProgress } = {}) {
   const server = registry.findServerById(serverId);
   if (!server) return { ok: false, error: 'Unknown language server: ' + serverId };
+  const part = depManager ? '' : parts.idOfServer(serverId);
+  if (part && parts.missing(part)) {
+    const got = await parts.needAll(['node', part], { onNote: (message) => { if (onProgress && message) onProgress({ id: serverId, phase: 'install', message }); } });
+    clearMissCache();
+    const binPath = got.ok ? registry.findBinary(server.bin, null, resolveOpts) : '';
+    if (binPath) return { ok: true, id: serverId, path: binPath };
+    if (['off', 'offline', 'ENOSPC'].includes(got.code)) return { ok: false, id: serverId, error: got.error };
+  }
   const dm = depManager || require('../dep-manager');
   const res = await dm.installRegistryServer(serverId, { onProgress });
   clearMissCache();

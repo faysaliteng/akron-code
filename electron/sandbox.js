@@ -565,6 +565,8 @@ function wrapShell(command, opts = {}) {
   const pol = load().sandbox;
   const platform = opts._platform || process.platform; // tests: the Linux path on a Mac
   const posixSh = require('./paths').defaultPosixShell();
+  const given = command;
+  if (platform !== 'win32') command = require('./paths').shellCommand(command);
   const shellCmd = platform === 'win32'
     ? { file: 'powershell.exe', args: ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', require('./win-sandbox').psUtf8(command)] }
     : { file: posixSh, args: ['-l', '-c', String(command)] };
@@ -574,7 +576,7 @@ function wrapShell(command, opts = {}) {
   if (!pol.enabled || (opts.dangerouslyDisableSandbox && unsandboxedAllowed(pol))) {
     return { ...shellCmd, sandboxed: false };
   }
-  const canonical = osSandbox.checkCanonicalCommand(command, {
+  const canonical = osSandbox.checkCanonicalCommand(given, {
     profile: opts.profile || pol.profile || 'workspace-write',
     protectCredentials: true,
   });

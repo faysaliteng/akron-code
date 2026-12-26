@@ -165,7 +165,7 @@ function parseNodeTap(text) {
 
 function nodeBin() {
   try {
-    const b = require('./paths').resolveNodeBinary();
+    const b = require('./paths').resolveNodeBinary({ standIn: true });
     if (b && !/app\.asar(?:[/\\]|$)/i.test(b)) return { bin: b, env: {} };
   } catch (_) {}
   return { bin: process.execPath, env: process.versions && process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {} };
@@ -224,6 +224,7 @@ async function runRelatedTests(changedAbs, cwd, { budgetMs = BUDGET_MS, maxFiles
   // cutOff: files whose run the time budget killed before it finished (neither passed nor failed).
   const res = { files, ran: 0, passed: 0, failed: 0, failures: [], skipped: [], cutOff: [], timedOut: false, ms: 0 };
   if (!files.length) return res;
+  await require('./parts').needAll([...(files.some((f) => /\.py$/.test(f.file)) ? ['python'] : []), ...(files.some((f) => /\.[cm]?[jt]sx?$/.test(f.file)) ? ['node'] : [])], { signal });
   const left = () => budgetMs - (Date.now() - started);
   const node = files.filter((f) => isNodeTest(f.file)).map((f) => f.file);
   const other = files.filter((f) => !node.includes(f.file)).map((f) => f.file);

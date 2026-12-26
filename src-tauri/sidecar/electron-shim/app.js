@@ -33,7 +33,9 @@ class App extends EventEmitter {
     this._relaunch = false;
     this._badge = 0;
     this._menu = null;
-    this.commandLine = { appendSwitch() {}, appendArgument() {}, hasSwitch: () => false, getSwitchValue: () => '', removeSwitch() {} };
+    // No Chromium reads them; the app asks for its own again (use-mock-keychain, electron/keychain-policy.js).
+    const switches = new Map();
+    this.commandLine = { appendSwitch: (n, v = '') => { switches.set(String(n).toLowerCase(), String(v)); }, appendArgument() {}, hasSwitch: (n) => switches.has(String(n).toLowerCase()), getSwitchValue: (n) => switches.get(String(n).toLowerCase()) || '', removeSwitch: (n) => { switches.delete(String(n).toLowerCase()); } };
     this.userAgentFallback = `AkronCode/${this.getVersion()} (Tauri)`;
     this.runningUnderARM64Translation = false;
     this.accessibilitySupportEnabled = false;
@@ -95,7 +97,7 @@ class App extends EventEmitter {
     this._resolveReady();
     this.emit('ready', preventable(), {});
   }
-  // Single instance: the Rust shell's single-instance plugin already refused a second copy before Node started.
+  // Single instance: the Rust shell's plugin already refused a second copy of this version, and ../alone.js an Electron version.
   requestSingleInstanceLock() { return true; }
   hasSingleInstanceLock() { return true; }
   releaseSingleInstanceLock() {}

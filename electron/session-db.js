@@ -23,6 +23,12 @@ const WAL_READ_CHUNK = 1024 * 1024;
 
 const { getSqlJs } = require('./sqljs');
 
+/**
+ * What `fn` changes in the database, or nothing of it when it throws. With sql.js, which has no such call, a change that
+ * fails halfway stays halfway in memory, as it always did.
+ */
+function whole(inst, fn) { return inst.db.rust ? inst.db.atomic(fn) : fn(); }
+
 const instances = new Map();
 // Single-writer design (13 Dec 2026): the running app (or any one process that opens the database as its
 // owner) is the only writer of `akron.db` and its log. The `akron` CLI sets this and so never writes
@@ -134,7 +140,8 @@ function indexConvMessages(inst, conv) {
   }
 
   const insMsg = db.prepare('INSERT OR REPLACE INTO messages (id, conv_id, idx, role, content, tool_traces_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
-  const insTok = db.prepare('INSERT INTO message_tokens (token, conv_id, msg_id, title, snippet, tf, doc_len) VALUES (?, ?, ?, ?, ?, ?, ?)');
+  const INS_TOKEN = 'INSERT INTO message_tokens (token, conv_id, msg_id, title, snippet, tf, doc_len) VALUES (?, ?, ?, ?, ?, ?, ?)';
+  const insTok = db.prepare(INS_TOKEN);
   const insFts = hasFts5 ? db.prepare('INSERT INTO messages_fts (msg_id, conv_id, title, content) VALUES (?, ?, ?, ?)') : null;
 
   try {
@@ -159,7 +166,8 @@ function indexConvMessages(inst, conv) {
         tfMap.set(tok, (tfMap.get(tok) || 0) + 1);
       }
       const docLen = Math.max(1, rawToks.length);
-      for (const [tok, tf] of tfMap.entries()) {
+      if (db.rust) db.runMany(INS_TOKEN, [...tfMap].map(([tok, tf]) => [tok, convId, msgId, title, snip, tf, docLen]));
+      else for (const [tok, tf] of tfMap.entries()) {
         insTok.run([tok, convId, msgId, title, snip, tf, docLen]);
       }
     }
@@ -192,7 +200,8 @@ function finiteStamp(v, fallback) {
   return Number.isFinite(n) && n > 0 ? n : fallback;
 }
 
-function applyUpsertToDb(inst, conv, opts = {}) {
+function applyUpsertToDb(inst, conv, opts = {}) { return whole(inst, () => upsertRows(inst, conv, opts)); }
+function upsertRows(inst, conv, opts) {
   const now = Date.now();
   const id = String(conv.id);
   const title = String(conv.title || 'New chat').slice(0, 240);
@@ -251,7 +260,8 @@ function applyUpsertToDb(inst, conv, opts = {}) {
   return { kept: null };
 }
 
-function applyDeleteToDb(inst, convId) {
+function applyDeleteToDb(inst, convId) { whole(inst, () => deleteRows(inst, convId)); }
+function deleteRows(inst, convId) {
   const cid = String(convId);
   addTombstone(inst, cid); // deleted for good: a late CLI inbox file must not recreate it
   inst.db.run('DELETE FROM conversations WHERE id = ?', [cid]);
@@ -317,7 +327,8 @@ function applyTrashedRowToDb(inst, conv, at, exists = false) {
 }
 
 /** Returns true when the supplied copy was written (so the WAL frame may carry it). */
-function applyTrashToDb(inst, convId, at, conv = null) {
+function applyTrashToDb(inst, convId, at, conv = null) { return whole(inst, () => trashRows(inst, convId, at, conv)); }
+function trashRows(inst, convId, at, conv) {
   const cid = String(convId);
   let used = false;
   if (conv && typeof conv === 'object' && String(conv.id) === cid) {
@@ -335,7 +346,8 @@ function applyTrashToDb(inst, convId, at, conv = null) {
 }
 
 /** Back from "Recently deleted": the saved copy is indexed again. Returns it, or null. */
-function applyRestoreToDb(inst, convId) {
+function applyRestoreToDb(inst, convId) { return whole(inst, () => restoreRows(inst, convId)); }
+function restoreRows(inst, convId) {
   const cid = String(convId);
   const stmt = inst.db.prepare('SELECT raw_json FROM conversations WHERE id = ? AND deleted_at IS NOT NULL LIMIT 1');
   stmt.bind([cid]);
@@ -435,10 +447,10 @@ function checkpointInstance(inst) {
   inst.ckptGen = (inst.ckptGen || 0) + 1; // a background write still in flight must not replace this newer file
   inst.lastCheckpointAt = Date.now();
   ensureDir(path.dirname(inst.dbPath));
-  const data = Buffer.from(inst.db.export());
+  const data = inst.db.rust ? null : Buffer.from(inst.db.export());
   const tmp = `${inst.dbPath}.tmp.${process.pid}.${Math.random().toString(36).slice(2, 7)}`;
   try {
-    writeFileDurable(tmp, data);
+    if (inst.db.rust) inst.db.saveTo(tmp); else writeFileDurable(tmp, data);
     fs.renameSync(tmp, inst.dbPath);
     fsyncDirSync(path.dirname(inst.dbPath));
   } catch (e) {
@@ -453,6 +465,7 @@ function checkpointInstance(inst) {
       if (fs.existsSync(inst.walPath)) {
         fs.writeFileSync(inst.walPath, '', { encoding: 'utf8', mode: 0o600 });
       }
+      inst.walTorn = false;
     } catch (_) {}
     inst.walFrames = 0;
     inst.walBytes = 0;
@@ -978,8 +991,10 @@ async function openReadOnlySnapshot(dbPath = DEFAULT_DB_PATH) {
   const walLines = [];
   forEachWalLine(walPathFor(resolved), (line) => walLines.push(line));
   let buf = null;
-  try { buf = fs.readFileSync(resolved); } catch (_) {}
-  const db = buf ? new SQL.Database(buf) : new SQL.Database();
+  let db = null;
+  if (SQL.rust) try { db = SQL.Database.open(resolved); } catch (_) {}
+  if (!SQL.rust) try { buf = fs.readFileSync(resolved); } catch (_) {}
+  if (!db) db = buf ? new SQL.Database(buf) : new SQL.Database();
   const inst = { db, SQL, dbPath: resolved, walPath: walPathFor(resolved), readOnly: true, hasFts5: false, dirty: false, walFrames: 0 };
   prepareSchema(db); // in memory only
   for (const t of walLines) {
@@ -1023,8 +1038,9 @@ function autoCheckpoint(inst, force = false) {
     return false;
   }
   if (inst.idleTimer) { clearTimeout(inst.idleTimer); inst.idleTimer = null; }
+  mendWal(inst); // before the log is measured: what is cut off later must lie behind that point
   let data;
-  try { data = Buffer.from(inst.db.export()); } catch (_) { return false; }
+  try { data = inst.db.rust ? inst.db.snapshot() : Buffer.from(inst.db.export()); } catch (_) { return false; }
   const gen = inst.ckptGen = (inst.ckptGen || 0) + 1;
   const framesAtExport = inst.walFrames || 0;
   const bytesAtExport = walFileSize(inst); // appends are synchronous on this thread: nothing lands in between
@@ -1034,7 +1050,7 @@ function autoCheckpoint(inst, force = false) {
   try { ensureDir(path.dirname(inst.dbPath)); } catch (_) {}
   // Hunt 53: a plain writeFile left the bytes in the page cache; after the rename the WAL was emptied, so a
   // power loss could truncate the new database with the log already gone. fsync the file, then the directory.
-  writeFileDurableAsync(tmp, data)
+  (inst.db.rust ? data.writeTo(tmp) : writeFileDurableAsync(tmp, data))
     .then(() => {
       if (inst.ckptGen !== gen) { try { fs.unlinkSync(tmp); } catch (_) {} return; } // a newer checkpoint won
       fs.renameSync(tmp, inst.dbPath);
@@ -1099,10 +1115,10 @@ function repairWalTail(file) {
   try {
     fd = fs.openSync(file, 'r+');
     const size = fs.fstatSync(fd).size;
-    if (!size) return;
+    if (!size) return true;
     const one = Buffer.alloc(1);
     fs.readSync(fd, one, 0, 1, size - 1);
-    if (one[0] === 0x0a) return;
+    if (one[0] === 0x0a) return true;
     // Find the last newline, reading backwards in chunks.
     const CH = 65536;
     let pos = size;
@@ -1124,9 +1140,15 @@ function repairWalTail(file) {
     }
     if (complete) fs.writeSync(fd, '\n', size);
     else fs.ftruncateSync(fd, cut);
-  } catch (_) { /* best effort: replay still skips a bad line */ } finally {
+    return true;
+  } catch (_) { return false; /* best effort: replay still skips a bad line */ } finally {
     if (fd !== undefined) try { fs.closeSync(fd); } catch (_) {}
   }
+}
+
+/** A disk that got full in the middle of a frame leaves half a line; the next frame must not be glued to it. */
+function mendWal(inst) {
+  if (inst.walTorn && repairWalTail(inst.walPath)) inst.walTorn = false;
 }
 
 function replayWal(inst) {
@@ -1150,7 +1172,10 @@ function appendWalFrame(inst, frame, opts = {}) {
   if (readOnlyProcess || inst.readOnly) return; // in-memory only: the app owns the log
   ensureDir(path.dirname(inst.walPath));
   const payload = JSON.stringify({ v: 1, ts: Date.now(), ...frame }) + '\n';
-  fs.appendFileSync(inst.walPath, payload, { encoding: 'utf8', mode: 0o600 });
+  mendWal(inst);
+  // (a half line that could not be cut off gets its end here: the replay skips it)
+  try { fs.appendFileSync(inst.walPath, inst.walTorn ? `\n${payload}` : payload, { encoding: 'utf8', mode: 0o600 }); } catch (e) { inst.walTorn = true; throw e; }
+  inst.walTorn = false;
   try { fs.chmodSync(inst.walPath, 0o600); } catch (_) {}
   inst.walFrames = (inst.walFrames || 0) + 1;
   inst.walBytes = (inst.walBytes || 0) + Buffer.byteLength(payload);
@@ -1259,15 +1284,51 @@ async function openInstance(dbPath = DEFAULT_DB_PATH, opts = {}) {
   try { return await p; } finally { opening.delete(resolved); }
 }
 
+/** The database file in memory; a new one when there is none. */
+function readDatabase(SQL, file) {
+  if (SQL.rust) return SQL.Database.open(file);
+  const buf = fs.existsSync(file) ? fs.readFileSync(file) : null;
+  return buf ? new SQL.Database(buf) : new SQL.Database();
+}
+
+// The app is the only writer, and each copy keeps the whole database in memory: the one that saves last would undo the
+// chats of the other. In the Rust version (only there; docs/RUST-PORT.md lists who opens the file) the writer holds a
+// lock that the system takes back when it ends. A copy that is just quitting is waited for; after that, opening fails,
+// and the window keeps its chats and tries again with the next save.
+const OWNER_WAIT_MS = 10_000;
+let refusedAt = 0;
+async function becomeOwner(dbPath, opts) {
+  const native = require('./native/db');
+  const file = `${dbPath}.writer`; // (not .lock: a version of before 13 Dec 2026 may have read that name as "in use")
+  const wait = opts.ownerWaitMs != null ? Number(opts.ownerWaitMs) : (Date.now() - refusedAt < 60_000 ? 0 : OWNER_WAIT_MS);
+  for (const until = Date.now() + wait; ;) {
+    const r = native.lock(file);
+    if (r.none) try { require('./debug-logger').record('warn', 'db', 'no-lock', { why: r.none }); } catch (_) {} // a drive that knows no locks: as before
+    if (r.held) return () => native.unlock(file);
+    if (Date.now() >= until) {
+      refusedAt = Date.now();
+      try { require('./debug-logger').record('error', 'db', 'in-use', { by: r.by }); } catch (_) {}
+      throw Object.assign(new Error(`Your chats are open in another copy of Akron Code${r.by ? ` (process ${r.by})` : ''}. Quit that one first; nothing was changed.`), { code: 'EDBINUSE' });
+    }
+    await new Promise((done) => setTimeout(done, 100));
+  }
+}
+
 async function openInstanceFresh(resolved, opts = {}) {
 
   registerExitHook();
   const SQL = await getSqlJs();
-  if (!readOnlyProcess) { ensureDir(path.dirname(resolved)); sweepStaleTmp(resolved); }
-  const buf = fs.existsSync(resolved) ? fs.readFileSync(resolved) : null;
-  const db = buf ? new SQL.Database(buf) : new SQL.Database();
+  if (!readOnlyProcess) ensureDir(path.dirname(resolved));
+  const release = readOnlyProcess || !SQL.rust ? () => {} : await becomeOwner(resolved, opts);
+  try { return openOwned(SQL, resolved, opts, release); } catch (e) { if (!instances.has(resolved)) release(); throw e; }
+}
 
-  const hasFts5 = prepareSchema(db);
+function openOwned(SQL, resolved, opts, release) {
+  if (!readOnlyProcess) sweepStaleTmp(resolved);
+  const db = readDatabase(SQL, resolved);
+
+  let hasFts5;
+  try { hasFts5 = prepareSchema(db); } catch (e) { try { db.close(); } catch (_) {} throw e; } // a damaged file: it stays as it is
 
   const inst = {
     db,
@@ -1284,6 +1345,7 @@ async function openInstanceFresh(resolved, opts = {}) {
     walBytes: 0,
     walMaxBytes: Number(opts.walMaxBytes) > 0 ? Number(opts.walMaxBytes) : HARD_WAL_BYTES,
     walReplayFailed: false,
+    release,
   };
   instances.set(resolved, inst);
   replayWal(inst);
@@ -1741,6 +1803,7 @@ function closeSessionDb(dbPath = null) {
       try { if (inst.dirty || inst.walFrames > 0) checkpointInstance(inst); } catch (_) {}
       try { inst.db.close(); } catch (_) {}
       inst.db = null;
+      inst.release();
       instances.delete(resolved);
     }
     return;
@@ -1751,6 +1814,7 @@ function closeSessionDb(dbPath = null) {
     try { if (inst.dirty || inst.walFrames > 0) checkpointInstance(inst); } catch (_) {}
     try { inst.db.close(); } catch (_) {}
     inst.db = null;
+    inst.release();
     instances.delete(k);
   }
 }

@@ -236,6 +236,8 @@ export function registerLspFeatureProviders(getCtx) {
       if (res && res.needsSync) res = await send(true);
       if (!res) return null;
       if (res.available === false) {
+        // Its server is being fetched (the status bar shows it): asked again shortly.
+        if (res.fetching) { missMap.set(mk, { until: Date.now() + 2000, info: res }); return null; }
         missMap.set(mk, { until: Date.now() + MISS_TTL_MS, info: res });
         if (res.missing && res.langId && !notifiedMissing.has(res.langId)) {
           notifiedMissing.add(res.langId);

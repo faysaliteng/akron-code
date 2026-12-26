@@ -20,10 +20,20 @@ pub fn run() {
     // A page whose process has ended stays white; the back end writes it down and loads it again (electron/renderer-recovery.js).
     #[cfg(target_os = "macos")]
     let builder = builder.on_web_content_process_terminate(host::page_gone);
-    let app = builder
-        .plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
+    // An unseen test run must not take the keyboard from the person at the computer; without this the app does so at its start.
+    #[cfg(target_os = "macos")]
+    let builder = builder.activate_ignoring_other_apps(!host::unseen());
+    // Microphone, camera and the like: the same rule as in electron/main.js, the app's own pages and nobody else.
+    let builder = builder.on_permission_request(host::permission);
+    // One copy at a time. A test run has a home and data of its own, so several may stand beside each other, as with Electron.
+    let builder = if cfg!(feature = "drive") && std::env::var_os("AKRON_DRIVE").is_some() {
+        builder
+    } else {
+        builder.plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
             bridge::notify(app, serde_json::json!({ "t": "app", "e": "second-instance", "argv": argv, "cwd": cwd }));
         }))
+    };
+    let app = builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
@@ -35,7 +45,10 @@ pub fn run() {
             if host::unseen() {
                 app.set_activation_policy(tauri::ActivationPolicy::Accessory);
             }
-            bridge::start(app.handle().clone())?;
+            if let Err(why) = bridge::start(app.handle().clone()) {
+                let (app, why) = (app.handle().clone(), why.to_string());
+                std::thread::spawn(move || bridge::refuse(&app, &why)); // its dialog must not wait on this thread
+            }
             Ok(())
         })
         .on_window_event(host::window_event)

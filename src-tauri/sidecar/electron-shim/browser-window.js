@@ -61,7 +61,9 @@ class WebContents extends EventEmitter {
     const id = evalSeq++;
     return new Promise((resolve, reject) => {
       evals.set(id, { resolve, reject, wcId: this.id });
-      channel.write({ t: 'emit', w: this._win._label, p: JSON.stringify({ k: 'eval', id, code: String(code) }) });
+      const send = () => { if (!this._destroyed) channel.write({ t: 'emit', w: this._win._label, p: JSON.stringify({ k: 'eval', id, code: String(code) }) }); };
+      // While a page loads there is nobody to run the script and it would be lost without an answer: it waits, as in Electron.
+      if (this._url && !this._loading) send(); else this.once('did-stop-loading', send);
     });
   }
   executeJavaScriptInIsolatedWorld(_world, scripts) { return this.executeJavaScript((scripts || []).map((s) => s.code).join(';\n')); }
@@ -179,7 +181,7 @@ class BrowserWindow extends EventEmitter {
       transparent: !!o.transparent, hasShadow: o.hasShadow !== false,
       theme: theme.shouldUseDarkColors ? 'dark' : 'light',
     };
-    this._enqueue(() => channel.host('window.create', { label: this._label, url, preload: this._preload, opts }).then((st) => this._applyState(st)));
+    this._enqueue(() => channel.host('window.create', { label: this._label, url, preload: this._preload, seed: this._preload === 'main' ? require('./seed').take() : undefined, opts }).then((st) => this._applyState(st)));
   }
   _enqueue(fn) {
     const p = this._q.then(fn);

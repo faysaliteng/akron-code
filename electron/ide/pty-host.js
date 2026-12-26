@@ -41,6 +41,15 @@ function loadNodePty() {
   try { return require('node-pty'); } catch (_) { return null; }
 }
 
+/**
+ * The Rust terminals (electron/native/pty.js), or null: then Python or node-pty, as before. An installed Electron app
+ * keeps electron/native inside its asar, which this plain Node cannot read; it has no Rust library either.
+ */
+function loadRustPty() {
+  try { const m = require('../native/pty'); return m.rust('Python or node-pty') ? m : null; } catch (_) { return null; }
+}
+const SOCKET_MAX = 1024 * 1024; // output waiting for a client that does not read; its terminals then wait too
+
 /** Kill a process and everything it started (POSIX: TERM then KILL; Windows: taskkill /T). */
 function killTree(pid, { graceMs = 300 } = {}) {
   if (!pid) return;
@@ -67,7 +76,9 @@ function startHost({ dir, ttlMs = DEFAULT_TTL_MS, idleExitMs = IDLE_EXIT_MS, swe
   try { fs.chmodSync(dir, 0o700); } catch (_) {}
   const token = crypto.randomBytes(24).toString('hex');
   const sock = socketPathFor(dir);
-  const nodePty = process.platform === 'win32' ? loadNodePty() : null;
+  const rustPty = loadRustPty();
+  const nodePty = process.platform === 'win32' && !rustPty ? loadNodePty() : null;
+  log(`terminals come from ${rustPty ? 'Rust' : nodePty ? 'node-pty' : 'Python or a pipe'}`);
   const sessions = new Map(); // id -> session
   const clients = new Set();
   let idleTimer = null;
@@ -93,7 +104,21 @@ function startHost({ dir, ttlMs = DEFAULT_TTL_MS, idleExitMs = IDLE_EXIT_MS, swe
       if (nl >= 0 && nl - cut < 4096) cut = nl + 1; // start the kept part on a fresh line
       s.buffer = s.buffer.slice(cut);
     }
-    if (s.client) send(s.client, { ev: 'data', id: s.id, data });
+    if (!s.client) return;
+    send(s.client, { ev: 'data', id: s.id, data });
+    if (s.client.writableLength > SOCKET_MAX && !s.waits.has('socket')) {
+      const { client } = s;
+      wait(s, 'socket', true);
+      client.once('drain', () => wait(s, 'socket', false));
+    }
+  }
+
+  /** A terminal stands still as long as there is a reason to (its client's socket is full, its window is behind). */
+  function wait(s, why, on) {
+    if (!s.flow) return;
+    const before = s.waits.size;
+    if (on) s.waits.add(why); else s.waits.delete(why);
+    if (!before !== !s.waits.size) s.flow(!s.waits.size);
   }
 
   function onExit(s, code) {
@@ -114,9 +139,22 @@ function startHost({ dir, ttlMs = DEFAULT_TTL_MS, idleExitMs = IDLE_EXIT_MS, swe
     const shellBin = String(msg.shellBin || '');
     const args = Array.isArray(msg.shellArgs) ? msg.shellArgs.map(String) : [];
     if (!shellBin) throw new Error('No shell given');
-    const s = { id, cwd, shell: path.basename(shellBin), meta: msg.meta && typeof msg.meta === 'object' ? msg.meta : {}, buffer: '', client: null, createdAt: Date.now(), lastDetachAt: 0, ttlMs: Number(msg.ttlMs) > 0 ? Number(msg.ttlMs) : ttlMs, exited: false };
+    const s = { id, cwd, shell: path.basename(shellBin), meta: msg.meta && typeof msg.meta === 'object' ? msg.meta : {}, buffer: '', client: null, createdAt: Date.now(), lastDetachAt: 0, ttlMs: Number(msg.ttlMs) > 0 ? Number(msg.ttlMs) : ttlMs, exited: false, waits: new Set() };
     const usePy = process.platform !== 'win32' && msg.pyBin && fs.existsSync(String(msg.pyBin));
-    if (usePy) {
+    let t = null;
+    if (rustPty) {
+      try { t = rustPty.spawn(shellBin, args.length || process.platform === 'win32' ? args : ['-i'], { cols, rows, cwd, env: { ...env, TERM: 'xterm-256color' } }); } catch (err) { log(`Rust could not open a terminal, going on without: ${err.message}`); }
+    }
+    if (t) {
+      s.backend = 'rust-pty';
+      s.pid = t.pid;
+      t.onData((d) => record(s, d));
+      t.onExit(({ exitCode, signal }) => onExit(s, signal ? 128 + signal : exitCode));
+      s.write = (d) => t.write(d);
+      s.resize = (c, r) => t.resize(Math.max(20, Number(c) || cols), Math.max(5, Number(r) || rows));
+      s.flow = (on) => (on ? t.resume() : t.pause());
+      s.kill = () => t.kill();
+    } else if (usePy) {
       const child = spawn(String(msg.pyBin), ['-u', '-c', PY_PTY_HELPER, shellBin, String(cols), String(rows), ...args], { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
       s.backend = 'python-pty';
       s.pid = child.pid;
@@ -164,6 +202,7 @@ function startHost({ dir, ttlMs = DEFAULT_TTL_MS, idleExitMs = IDLE_EXIT_MS, swe
   function detach(s) {
     if (!s.client) return;
     s.client = null;
+    for (const why of [...s.waits]) wait(s, why, false); // nobody watches: it goes on, and its last output is kept
     s.lastDetachAt = Date.now();
   }
 
@@ -191,6 +230,7 @@ function startHost({ dir, ttlMs = DEFAULT_TTL_MS, idleExitMs = IDLE_EXIT_MS, swe
       case 'attach': {
         if (!s) return fail('No such session');
         if (s.client && s.client !== client) send(s.client, { ev: 'exit', id: s.id, exitCode: 0, takenOver: true });
+        for (const why of [...s.waits]) wait(s, why, false); // the reasons were the last client's
         s.client = client;
         if (msg.cols && msg.rows) s.resize(msg.cols, msg.rows);
         return reply({ ...info(s), buffer: s.buffer });
@@ -198,6 +238,7 @@ function startHost({ dir, ttlMs = DEFAULT_TTL_MS, idleExitMs = IDLE_EXIT_MS, swe
       case 'detach': if (s && s.client === client) detach(s); return reply({});
       case 'write': if (s && s.client === client) s.write(String(msg.data == null ? '' : msg.data)); return undefined;
       case 'resize': if (s && s.client === client) s.resize(msg.cols, msg.rows); return undefined;
+      case 'flow': if (s && s.client === client) wait(s, 'window', !msg.on); return undefined;
       case 'setMeta': if (s && msg.meta && typeof msg.meta === 'object') s.meta = { ...s.meta, ...msg.meta }; return reply({});
       case 'kill': if (s) { s.kill(); onExit(s, 0); } return reply({});
       case 'killDetached': {
@@ -221,6 +262,7 @@ function startHost({ dir, ttlMs = DEFAULT_TTL_MS, idleExitMs = IDLE_EXIT_MS, swe
 
   const server = net.createServer((client) => {
     client.setEncoding('utf8');
+    client.setMaxListeners(0); // every terminal that waits for it listens once
     clients.add(client);
     if (idleTimer) { clearTimeout(idleTimer); idleTimer = null; }
     let buf = '';

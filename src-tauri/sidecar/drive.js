@@ -5,7 +5,7 @@ const net = require('net');
 const channel = require('./channel');
 
 // What would show up on the screen or leave the app is written down instead of done, with an answer the script can set.
-const HELD = /^(dialog\.|notification\.|shell\.|tray\.|shortcut\.|menu\.popup|app\.badge)/;
+const HELD = /^(dialog\.|notification\.|shell\.|tray\.|shortcut\.|menu\.popup|app\.badge|system\.setLogin)/;
 const held = [];
 const answers = { 'dialog.open': { canceled: true, filePaths: [] }, 'dialog.save': { canceled: true }, 'dialog.message': { response: 0, checkboxChecked: false }, 'shell.openPath': '' };
 

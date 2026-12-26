@@ -75,7 +75,7 @@ function verifyBrandIntegrity(opts = {}) {
         if (fs.existsSync(unpackedByRel)) candidates.push(unpackedByRel);
         else if (fs.existsSync(unpackedByBase)) candidates.push(unpackedByBase);
         else candidates.push(asarPath);
-      } else {
+      } else if (meta.runtime === 'asar' || fs.existsSync(asarPath)) {
         candidates.push(asarPath);
       }
     } else if (meta.runtime === 'repo-only') {

@@ -61,7 +61,7 @@ function readShim(file, readFile = (f) => require('fs').readFileSync(f, 'utf8'))
 
 /** A real node.exe (bundled first), never the Electron exe; null when none. */
 let nodeForShims = () => {
-  try { return require('./paths').resolveNodeBinary(); } catch (_) { return null; }
+  try { return require('./paths').resolveNodeBinary({ standIn: true }); } catch (_) { return null; }
 };
 let inElectron = () => !!(process.versions && process.versions.electron);
 /** Tests only: stand in for the Electron check and the node lookup. */
@@ -95,6 +95,7 @@ function cmdCompat(file, args, opts, readFile) {
     // app boots, which then focuses the open window (owner's Windows 11 report,
     // 9 Dec 2026: the window jumped up every 10 minutes on the Kimi sign-in check).
     const node = nodeForShims();
+    if (/\.cmd$/i.test(node || '')) return cmdCompat(node, [...shim.pre, ...list], opts, readFile);
     return [node || 'node', [...shim.pre, ...list], opts];
   }
   if (shim) return [shim.command, [...shim.pre, ...list], opts];

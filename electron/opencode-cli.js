@@ -156,7 +156,7 @@ function runModelsProbe(bin, { env, timeoutMs = 20000, execFileImpl } = {}) {
   const flight = new Promise((resolve) => {
     try {
       const ex = execFileImpl || require('node:child_process').execFile;
-      ex(bin, MODELS_ARGS, { timeout: timeoutMs, windowsHide: true, maxBuffer: 4 * 1024 * 1024, ...(env ? { env } : {}) }, (err, stdout) => {
+      ex(bin, MODELS_ARGS, { timeout: timeoutMs, windowsHide: true, maxBuffer: 4 * 1024 * 1024, env: require('./parts').quiet(env) }, (err, stdout) => {
         resolve(err && !stdout ? null : parseModels(stdout));
       });
     } catch (_) { resolve(null); }
