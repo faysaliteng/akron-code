@@ -50,17 +50,38 @@ test('a second copy that speaks as Chromium does gets its answer, and its argume
   assert.deepEqual(instance.take(dir, { onSecond: (m) => got.push(m) }), { held: true });
   const say = (text) => new Promise((resolve) => { let back = ''; const s = net.connect({ path: fs.readlinkSync(path.join(dir, 'SingletonSocket')), allowHalfOpen: true }, () => s.end(text)); s.on('data', (d) => { back += d; }); s.on('close', () => resolve(back)); s.on('error', () => resolve('error')); });
   assert.equal(await say('START\0/work\0/App\0akron://chat/1'), 'ACK');
+  assert.equal(await say('START\0/work\x002\0/App\0akron://chat/2\x004\0data'), 'ACK', 'Electron puts the number of arguments before them and data after them');
   assert.equal(await say('something else'), '');
-  assert.ok(await until(() => got.length));
-  assert.deepEqual(got, [{ cwd: '/work', argv: ['/App', 'akron://chat/1'] }]);
+  assert.ok(await until(() => got.length === 2));
+  assert.deepEqual(got, [{ cwd: '/work', argv: ['/App', 'akron://chat/1'] }, { cwd: '/work', argv: ['/App', 'akron://chat/2'] }]);
+  assert.deepEqual(names(dir), MARKS, 'the lock is still ours');
   assert.equal(fs.statSync(path.dirname(fs.readlinkSync(path.join(dir, 'SingletonSocket')))).mode & 0o077, 0, 'nobody else on the computer can reach the socket');
   instance.release();
 });
 
-// Electron is not started any more, also not in tests. What two tests with a real one checked wants a stand-in that
-// does what Chromium does: on Mac and Linux its three links, on Windows its hidden window.
-test.todo('an Electron version that is open keeps us out, and we do not disturb it: with a stand-in for it');
-test.todo('an Electron version that is started later finds us, hands over its link and ends: with a stand-in for it');
+// The Electron version is never started, also not here. A stand-in does what a real one did on 26 Dec 2026 (macOS, both
+// orders tried): three links in the data folder, and a socket on which it hears of whoever comes second.
+const oldCopy = (dir) => new Promise((resolve) => {
+  const p = spawn(process.execPath, ['-e', `const fs = require('fs'), net = require('net'), os = require('os'), path = require('path'); const dir = ${JSON.stringify(dir)};
+    const room = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'scoped_dir')); const sock = path.join(room, 'SingletonSocket'); const cookie = '12345678901234567890';
+    net.createServer((s) => { let said = ''; s.on('data', (d) => { said += d; }); s.on('error', () => {}); s.on('close', () => console.log(said ? 'heard ' + JSON.stringify(said) : 'looked at')); }).listen(sock, () => {
+      fs.symlinkSync(cookie, path.join(room, 'SingletonCookie')); fs.symlinkSync(cookie, path.join(dir, 'SingletonCookie')); fs.symlinkSync(sock, path.join(dir, 'SingletonSocket')); fs.symlinkSync(os.hostname() + '-' + process.pid, path.join(dir, 'SingletonLock')); console.log('open'); });
+    process.on('SIGTERM', () => { for (const n of ['SingletonLock', 'SingletonSocket', 'SingletonCookie']) fs.rmSync(path.join(dir, n)); fs.rmSync(room, { recursive: true }); process.exit(0); });`], { stdio: ['ignore', 'pipe', 'inherit'] });
+  p.out = ''; p.stdout.on('data', (d) => { p.out += d; if (/^open/m.test(p.out)) resolve(p); });
+});
+
+test('an Electron version that is open keeps us out, and we do not disturb it', { skip: skip || (WIN && 'on Windows it is a hidden window, which has no test yet'), timeout: 30000 }, async () => {
+  const dir = dirOf('old-first'); const p = await oldCopy(dir); const links = names(dir).map((n) => fs.readlinkSync(path.join(dir, n)));
+  try {
+    const no = instance.take(dir);
+    assert.deepEqual([no.held, no.pid], [false, p.pid]);
+    assert.deepEqual(names(dir).map((n) => fs.readlinkSync(path.join(dir, n))), links, 'its links are as they were');
+    await new Promise((r) => setTimeout(r, 150));
+    assert.equal(p.exitCode, null); assert.doesNotMatch(p.out, /^heard/m, 'it is not told that a second one started: its window would come forward');
+  } finally { p.kill('SIGTERM'); await ended(p); }
+  assert.deepEqual(instance.take(dir), { held: true }, 'once it is closed the folder is ours');
+  instance.release();
+});
 
 test('before any data is opened the app asks to close the other one, and goes on once it is closed', async () => {
   const { alone } = require('../src-tauri/sidecar/alone');
