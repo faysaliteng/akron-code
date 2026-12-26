@@ -60,9 +60,20 @@ test('without the seal nothing can be told apart, and an app without a Python ha
   assert.deepEqual(await own.keep(temp('small-app')), {});
 });
 
-test('it is done before every update', () => {
-  const ipc = fs.readFileSync(path.join(__dirname, '..', 'electron', 'ipc', 'ipc-features-2.js'), 'utf8');
-  assert.match(ipc, /await require\('\.\.\/own-packages'\)\.keep\(\);[^\n]*\n  return updater\.applyUpdate\(/);
-  assert.match(fs.readFileSync(path.join(__dirname, '..', 'electron', 'cli', 'index.js'), 'utf8'), /own-packages'\)\.keep\(/);
-  assert.match(fs.readFileSync(path.join(__dirname, '..', 'electron', 'ipc', 'ipc-runtimes.js'), 'utf8'), /own-packages'\)\.keep\(\)/);
+test('an update from inside the app keeps them before the app ends', onlyMac, async () => {
+  const cp = require('child_process'); const real = cp.spawn; const file = require.resolve('../electron/updater');
+  const a = app(); write(a.py, wheel('mytool', '1', a.py));
+  const zip = path.join(temp('update'), 'AkronCode-9.9.9-arm64.zip'); fs.writeFileSync(zip, 'zip');
+  const started = [];
+  cp.spawn = (cmd, args) => { started.push(cmd); return { unref() {}, on() { return this; }, args }; };
+  delete require.cache[file];
+  let there = null;
+  try {
+    await new Promise((done) => {
+      const r = require(file).applyUpdate(zip, { platform: 'darwin', storeInstall: false, appBundlePath: path.resolve(a.res, '..', '..'), quitApp: () => { there = fs.existsSync(a.kept('python', 'bin', 'mytool')); done(); } });
+      assert.equal(r.strategy, 'mac-zip-swap', JSON.stringify(r));
+    });
+  } finally { cp.spawn = real; delete require.cache[file]; }
+  assert.deepEqual([started, there], [['/bin/zsh'], true]);
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'electron', 'cli', 'index.js'), 'utf8'), /own-packages'\)\.keep\(/, 'and so does `akron update --apply`');
 });

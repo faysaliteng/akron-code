@@ -2,7 +2,8 @@
 /**
  * What a person added to a Python or a Node of ours with `pip install` or `npm install -g`. It lies among the packages
  * that were shipped, and the next version replaces the whole folder. On a Mac keep() copies it out of the app before the
- * app is replaced; parts.js puts it into the Python and Node it fetches, and takes it along to every newer one.
+ * app is replaced (into <data folder>/parts/own). An Akron Code that has no Python and Node inside and fetches them when
+ * they are needed (parts.js) puts it into those, and takes it along to every newer one.
  *
  * What was shipped is known from the app's seal (it names every file) or, in a fetched part, from .akron-shipped.
  * Windows and Linux: nothing is done here yet, their apps carry both as before.

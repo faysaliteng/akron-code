@@ -1181,7 +1181,7 @@ ipcMain.handle('autobot:updateDownload', (e) => {
   return p;
 });
 // The file is hashed again (on a private copy) right before it is opened, and the record is used once.
-ipcMain.handle('autobot:updateApply', async (e, stagedPath, applyOpts) => {
+ipcMain.handle('autobot:updateApply', (e, stagedPath, applyOpts) => {
   // Hunt 45: a source run (npm start) has no app bundle of its own: process.execPath is Electron's, and the swap
   // would replace that, so it never installs.
   if (!app.isPackaged) return { ok: false, error: 'Updates install only in the installed Akron Code app, not in a development run.' };
@@ -1193,7 +1193,6 @@ ipcMain.handle('autobot:updateApply', async (e, stagedPath, applyOpts) => {
   if (running > 0 && !force) return { ok: false, busy: true, running };
   const file = lastVerifiedUpdatePath; const sha = lastVerifiedUpdateSha;
   lastVerifiedUpdatePath = ''; lastVerifiedUpdateSha = ''; lastVerifiedUpdateVersion = '';
-  await require('../own-packages').keep(); // packages added to the Python or Node inside the app, which is replaced now
   return updater.applyUpdate(file, {
     expectSha256: sha,
     appBundlePath: process.platform === 'darwin' ? path.resolve(process.execPath, '..', '..', '..') : undefined,

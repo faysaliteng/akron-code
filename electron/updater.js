@@ -1013,7 +1013,8 @@ function applyUpdate(stagedPath, opts = {}) {
           ].join('\n');
           spawn('/bin/zsh', ['-c', sh, 'akron-update', tmpExtract, stagedPath, targetApp, copyDir, String(opts.pid || process.pid)], { detached: true, stdio: 'ignore' }).unref();
           handedOff = true;
-          if (quitApp) quitApp();
+          // The script above waits for this app to end. Packages a person added to the Python or Node inside it are kept first.
+          if (quitApp) Promise.race([require('./own-packages').keep(path.join(targetApp, 'Contents', 'Resources')), new Promise((r) => { setTimeout(r, 20000).unref(); })]).then(quitApp, quitApp);
           return { ok: true, launched: targetApp, strategy: 'mac-zip-swap' };
         }
         // Reveal .zip in Finder rather than auto-unzipping beside updates/ (keeps single Spotlight app)
