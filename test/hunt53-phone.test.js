@@ -238,7 +238,7 @@ test('6: the page applies the kept chat when the computer is up and after the un
 test('7: a socket that closed while the frame was sealed is a clean "not connected", not a TypeError; a send that throws is cleaned up', async () => {
   const mk = (sealHook, ws) => {
     const state = { ws, up: true, key: 'k', nextId: 1, pending: new Map() };
-    const ctx = vm.createContext({ state, SESSION_ID: 'S'.repeat(16), setTimeout, clearTimeout, Promise, Error, Number, seal: async (key, obj) => { await sealHook(state); return JSON.stringify(obj); } });
+    const ctx = vm.createContext({ state, NATIVE: null, SESSION_ID: 'S'.repeat(16), setTimeout, clearTimeout, Promise, Error, Number, seal: async (key, obj) => { await sealHook(state); return JSON.stringify(obj); } });
     vm.runInContext(`${LIMITS} ${fnSource('request')}`, ctx);
     return { state, request: ctx.request };
   };

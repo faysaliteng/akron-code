@@ -308,6 +308,8 @@ function sendRid(scope, text, field = null) {
 async function request(op, extra = {}) {
   if (!state.ws || !state.up) throw new Error('not connected');
   if (op === 'send' && typeof extra.text === 'string' && extra.text.length > MESSAGE_MAX) throw new Error(TOO_LONG); // hunt 53 (2): the computer would refuse it
+  // The iPhone app asks once before what is typed here goes on to the AI service (App Store rule 5.1.2; mobile/src/privacy-ui.mjs).
+  if (NATIVE && NATIVE.allowSend && (op === 'send' || (op === 'question' && extra.answers)) && !(await NATIVE.allowSend())) throw new Error('Not sent. Your permission is needed first.');
   const id = `${SESSION_ID}.${state.nextId++}`; // unique per page load: a replayed answer to an old request cannot resolve a new one
   const frame = await seal(state.key, { id, op, ...extra });
   if (frame.length > FRAME_MAX) throw new Error(TOO_LONG); // the relay would close the socket (1009) instead of passing it on
@@ -1226,6 +1228,7 @@ export async function forgetAll({ native = NATIVE, local = (typeof localStorage 
   if (typeof discard === 'function') discard();
   for (const k of [STORE, REPLAY_STORE]) { try { if (native) await native.store.remove(k); else if (local) local.removeItem(k); } catch (_) {} }
   if (sync && typeof sync.forget === 'function') { try { await sync.forget(); } catch (_) {} }
+  if (native && typeof native.forgetAllowSend === 'function') await native.forgetAllowSend(); // another computer may use another AI service
 }
 
 // ---------- page updates (item 82 F44) ----------

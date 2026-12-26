@@ -33,7 +33,23 @@ export const APP_CSP = [
   "form-action 'none'",
 ].join('; ');
 
+// The app pairs by code only: the website's sign-in card, a link to a page the app does not have, stays out of it,
+// and so do the words about it. Each text must be there, so a change of the page cannot bring one back unseen.
+const APP_TEXT = [
+  [/<!--[\s\S]*?-->\n?/g, ''],
+  [/(<div id="signinBox"[^>]*>)[\s\S]*?(<\/div>)/, '$1$2'],
+  [/<details id="codeWays" class="other-ways">/, '<details id="codeWays" class="other-ways" open>'],
+  ['<summary>Pair with a code instead</summary>', '<summary>Pair with a code</summary>'],
+  ['stop and approve, from this browser or phone.', 'stop and approve, from this device.'],
+  ['cannot read them, also when you connect by signing in.', 'cannot read them.'],
+];
+
 export function rewriteIndex(html) {
+  for (const [from, to] of APP_TEXT) {
+    const next = html.replace(from, to);
+    if (next === html) throw new Error(`not found in index.html: ${from}`);
+    html = next;
+  }
   let out = html
     .replace(/(href|src)="\/remote\/([^"?]+)(\?v=[0-9a-f]+)?"/g, '$1="$2"')
     .replace(/(href|src)="\/assets\/([^"]+)"/g, '$1="assets/$2"')
