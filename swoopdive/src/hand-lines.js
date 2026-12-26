@@ -78,6 +78,12 @@ function readWatch(s) {
 }
 /** What can be made ready in the hands: one click or one key that is not a shortcut, Return or Delete. */
 const plainOne = (a) => ['click', 'key'].includes(a.action) && Object.keys(a).every((k) => ['action', 'x', 'y', 'name', 'combo', 'target'].includes(k)) && !(a.action === 'key' && /^(?:return|enter|delete|backspace|forwarddelete)$|\+/i.test(a.combo)) && !/[>›→]/.test(a.name || '');
+/** Why a line that looks like one is none, where the AI can do something about it; '' otherwise. */
+function whyNot(line) {
+  let s = String(line).trim(); if (/^\{/.test(s)) { try { const a = JSON.parse(s); s = a && typeof a.action === 'string' ? (/^(?:when|follow)$/i.test(a.action) ? madeReady(a) : a.action) : ''; } catch (_) { return ''; } }
+  if (readLine(s)) return ''; const m = /^when\s+(?!(?:i\s+|you\s+)?(?:hear|sound|tune|beat))\S.*?\d(?:\s*(?:(?:x|×)\s*\d+|always|each time|every time))?\s*:\s*(\S.*)$/i.exec(s); const x = m && readLine(m[1]); if (!x || !x.steps || !x.steps.length) return '';
+  const [a] = x.steps; return x.steps.length === 1 && a.action === 'key' ? `${/\+/.test(a.combo) ? 'a shortcut' : `the key ${a.combo}`} is never pressed in advance at a place that is watched, because it can send or delete something: let it click the button there instead, when change X Y always: click X Y` : x.steps.length > 1 || !plainOne(a) ? 'at a place that is watched only one click or one plain key can be made ready' : '';
+}
 function readWhen(s) {
   const place = readWatch(s); if (place) return place;
   if (/^when\s+off\W*$/i.test(s)) return { steps: [], when: { off: true } }; const w = /^when\s+(?:i\s+|you\s+)?(hear(?:d|s)?|sounds?|tune|beat)\b\s*:?\s*(.*)$/i.exec(s); if (!w) return null; const kind = w[1].toLowerCase(); const sound = !/^h/.test(kind);
@@ -132,7 +138,8 @@ function fromJson(a) {
   if (/^fill$/i.test(a.action) && text != null && (a.name != null || a.x != null)) { const x = fillIn(a.x != null ? { x: a.x, y: a.y } : { name: String(a.name) }, real(text)); return { steps: under(x.steps, c) }; }
   if (/^(?:follow|when)$/i.test(a.action)) { const l = madeReady(a); return l ? readLine(l) : null; }
   if (/^mark$/i.test(a.action)) return readLine(`mark ${a.state || 'done'} ${a.item || a.name || a.text || ''}${a.why ? ` | ${a.why}` : ''}`);
-  const more = a.name != null && (a.value != null || a.text != null) ? `${a.name} = ${a.value != null ? a.value : a.text}` : a.name != null ? a.name : a.x != null ? `${a.x} ${a.y}` : a.text != null ? a.text : a.app != null ? a.app : ''; const x = readLine(`${a.action} ${/^(?:note|done|stop)$/i.test(a.action) ? String(more).replace(/\s*\n\s*/g, '; ') : more}`.trim()); return x && x.steps && x.steps.length ? { steps: under(x.steps, c) } : x && (x.end || x.note || x.keep) ? x : null;
+  const more = a.name != null && (a.value != null || a.text != null) ? `${a.name} = ${a.value != null ? a.value : a.text}` : a.name != null ? a.name : a.x != null ? `${a.x} ${a.y}` : a.text != null ? a.text : a.app != null ? a.app : ''; if (more !== '' && /\s/.test(a.action.trim())) return null; const x = readLine(`${a.action} ${/^(?:note|done|stop)$/i.test(a.action) ? String(more).replace(/\s*\n\s*/g, '; ') : more}`.trim()); if (!x || !Object.keys(c).length) return x && ((x.steps && x.steps.length) || Object.keys(x).some((k) => k !== 'steps')) ? x : null; // whatever a line can say beside its steps (what it waits for, that it listens) is said here too
+  return x.steps && x.steps.length && !x.when ? { steps: under(x.steps, c) } : null;
 }
 const plainQuotes = (v) => { const q = /^"(.*)"$/.exec(v.trim()); return q && !q[1].includes('"') ? q[1] : v; };
 /** One line → { steps } or { end } or null when it is no action. */
@@ -194,7 +201,7 @@ function readLine(line) {
     case 'yes': { const k = /^(send|buy)\b[\s:|,;.–—-]*(\S[^\n]*)$/iu.exec(t); return k ? { steps: [], yes: { what: k[1].toLowerCase() === 'buy' ? 'pay' : 'send', words: bare(k[2]) } } : null; }
     case 'note': { const n = t.replace(/^:\s*/, ''); return n ? { steps: [], note: n.slice(0, 300) } : null; }
     case 'done': { const d = rest.replace(/^\s*\|(?=[^|]*[^|\s][^|]*\|)/, ''); const i = d.indexOf('|'); return { end: { how: 'done', proof: bare(i < 0 ? d.trim() : d.slice(0, i)), say: i < 0 ? '' : d.slice(i + 1).trim().replace(/^([^|]{1,40})\s\|\s+(?=\S+\s+\S+\s+\S)/, (all, x) => (x.trim().split(/\s+/).length <= 4 ? '' : all)) } }; } // "done | words | sentence" as well
-    case 'stop': return { end: { how: 'stop', say: t } };
+    case 'stop': return /^Stop\s+\p{Ll}/u.test(s) ? null : { end: { how: 'stop', say: t } }; // "Stop at the red line, then turn." is talk about the job, not its end
     default: return null;
   }
 }
@@ -230,4 +237,4 @@ function createLineReader({ held = null, skill = null, done = null } = {}) {
   }
   return r;
 }
-module.exports = { HANDS, createLineReader, readLine };
+module.exports = { HANDS, createLineReader, readLine, whyNot };

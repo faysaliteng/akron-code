@@ -2,9 +2,11 @@
 
 All notable changes to **Akron Code** are documented here.
 
-## [1.8.68] - 2026-12-26
+## [1.8.69] - 2026-12-26
 
-- **SwoopDive 0.12.1: fewer wrong turns, real brush strokes.** It waits for slow pages, looks at the right window and tells the AI everything that lights up for a moment.
+- **SwoopDive 0.12.2: fewer wrong turns, real brush strokes.** It waits for slow pages, looks at the right window and tells the AI everything that lights up for a moment.
+- **SwoopDive starts again after a crash.** After a crash or a power cut in the middle of a job it could say "Another SwoopDive is working on this computer right now" for hours, although none was.
+- **Every AI's way of writing is understood better.** Lines that DeepSeek, Qwen or GLM wrap in a function call or in JSON are read, and a line that cannot be read no longer ends a job.
 - **Slow web pages.** While the server says nothing, the old page stands there unchanged. SwoopDive now sees that the browser is still loading and waits; before, it gave up after two and a half seconds.
 - **Two windows of the same browser.** A text that SwoopDive waits for has to stand in the window in front. Until now the same words in a window behind could count, and the job went on too early.
 - **A notice in the corner no longer takes the clicks.** On a Mac, a click was refused as long as a system notice stood on the screen.
@@ -12,7 +14,7 @@ All notable changes to **Akron Code** are documented here.
 - **Your keyboard stays yours.** Control and Space inside a program no longer switches the language of your keyboard on a Mac.
 - **Lists that scroll.** "Scroll down" without a place moves the window in front; before, the wheel could turn beside it when that window stood to one side. At the end of a list the AI is told that it is the end, so it stops trying.
 - **An address meant for the browser** is no longer typed into another app when the browser is still starting.
-- **An answer of nothing but empty lines** is broken off, instead of holding up the job for minutes. Steps that DeepSeek's models wrap in extra marks are read.
+- **An answer of nothing but empty lines** is broken off, instead of holding up the job for minutes.
 - **The programmers' tools of a browser stay closed,** and no code goes into a page, unless your order is about them.
 - **Card fields are black** in every picture SwoopDive sends to an AI, and what stands in them is told to no AI. They are known by their words in 17 languages.
 - **Windows:** sliders in the newest Edge, which goes on telling the old value after a pull. The small window of Akron Code stays on top while SwoopDive works.
@@ -24,7 +26,7 @@ All notable changes to **Akron Code** are documented here.
 - **"Edit" keeps what you were writing.** The old message comes into the message box, and Undo brings your half-written text back. Until now it was gone.
 - **The line over the steps speaks your language.** "Ran 2 commands, read 1 file" and "Used SwoopDive" were English in all seven other languages.
 
-What is new in SwoopDive's own app (the wallet, hearing while it works, the floating bar that goes when nobody uses it, Linux) is not part of Akron Code.
+What is new in SwoopDive's own app (the wallet, hearing while it works, the floating bar that goes when nobody uses it, Linux) is not part of Akron Code. Version 1.8.68 was built but not published; this one took its place.
 
 ## [1.8.67] - 2026-12-25
 
