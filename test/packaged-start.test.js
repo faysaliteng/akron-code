@@ -18,7 +18,7 @@ const answer = (more) => `NOW=$(( $(date +%s) * 1000 ))\necho 'noise'\necho "PER
 test('one start: an empty home, the memory of every process, and nothing left running', posix, async () => {
   const r = await startOnce(app('good', `[ "$(ls -A "$AUTOBOT_HOME")" = "" ] || exit 9\necho "$HOME $AKRON_PERF_SETTLE_MS $AKRON_PARTS_URL" > '${dir}/env'\nsleep 60 & echo $! > '${dir}/left'\n${answer()}`), { rest: 1, server: 'http://127.0.0.1:9/' });
   assert.ok(r.ready > 3000 && r.ready <= 6000 && r.paint - r.ready === 1000, JSON.stringify(r));
-  assert.deepEqual([r.memory, r.processes], [290, 4]);
+  assert.deepEqual([r.memory, r.resident, r.processes], [null, 290, 4]); // it ended before it could be counted from outside
   const [home, settle, server] = fs.readFileSync(path.join(dir, 'env'), 'utf8').trim().split(' ');
   assert.ok(home.startsWith(fs.realpathSync(os.tmpdir())) && !fs.existsSync(home), 'a throwaway home, gone afterwards');
   assert.deepEqual([settle, server], ['17000', 'http://127.0.0.1:9/']);
@@ -50,16 +50,45 @@ test('an app that asks for a part at the start fails the measurement', { skip: p
 });
 
 test('the middle start counts, and a failed one is shown', () => {
-  const rows = [{ app: 'small', run: 1, ready: 9000, paint: 9100, memory: 500, processes: 5, load: 1 }, { app: 'small', run: 2, ready: 2000, paint: 2100, memory: 300, processes: 5, load: 1 }, { app: 'small', run: 3, ready: 3000, paint: 3100, memory: 310, processes: 5, load: 1 }, { app: 'full', run: 1, error: 'no answer (1)' }];
+  const rows = [{ app: 'small', run: 1, ready: 9000, paint: 9100, memory: 500, resident: 900, processes: 5, load: 1 }, { app: 'small', run: 2, ready: 2000, paint: 2100, memory: 300, resident: 700, processes: 5, load: 1 }, { app: 'small', run: 3, ready: 3000, paint: 3100, memory: 310, resident: 800, processes: 5, load: 1 }, { app: 'full', run: 1, error: 'no answer (1)' }];
   const text = table(rows, { rest: 60 });
-  assert.match(text, /\| \*\*small\*\* \| \*\*middle of 3\*\* \| 3\.00 \| 3\.10 \| 310 \| {2}\| 5 \| {2}\|/);
+  assert.match(text, /\| \*\*small\*\* \| \*\*middle of 3\*\* \| 3\.10 \| 310 \| 800 \| 5 \| {2}\|/);
   assert.match(text, /\| full \| 1 \| no answer \(1\) \|/);
   assert.throws(() => parseArgs([]), /at least one app/);
   assert.throws(() => parseArgs(['small=x', '--runs', 'many']), /--runs needs a number/);
 });
 
 test('on a Mac the memory is counted from outside, with every process of the app', { skip: process.platform !== 'darwin' && 'counted from outside only on a Mac' }, async () => {
-  const r = await startOnce(app('outside', `sleep 60 &\nsleep 11\n${answer()}`), { rest: 1 });
+  const r = await startOnce(app('outside', `sleep 60 &\nsleep 15\n${answer()}`), { rest: 1, start: 1 });
   assert.equal(r.processes, 3, JSON.stringify(r)); // the shell and its two sleeps, not the four of its own answer
-  assert.ok(r.memory > 0 && r.memory < 60, JSON.stringify(r));
+  assert.ok(r.memory > 0 && r.memory < 60 && r.resident > 0, JSON.stringify(r));
+});
+
+test('the processes that draw the page of a WebView belong to the app, and what cannot be told is an error', () => {
+  const { belonging } = require('../scripts/tauri/measure');
+  const P = (pid, ppid, name) => ({ pid, ppid, name, rss: 1 });
+  // 10 starts 20 (the app) with 21 (its Node). 31 to 33 draw its page; 34 is somebody else's.
+  const all = [P(10, 1, 'runner'), P(20, 10, 'akron-code'), P(21, 20, 'akron-node'), P(31, 1, 'com.apple.WebKit.WebContent'), P(32, 1, 'com.apple.WebKit.GPU'), P(33, 1, 'com.apple.WebKit.Networking'), P(34, 1, 'com.apple.WebKit.WebContent')];
+  const pids = (ask) => belonging(all, 20, ask).map((p) => p.pid).sort();
+  assert.deepEqual(pids((pid) => ({ 20: 20, 31: 20, 32: 20, 33: 20 }[pid] || 99)), [20, 21, 31, 32, 33]);
+  assert.throws(() => pids((pid) => ({ 34: 99 }[pid] || 10)), /does not answer for itself/); // started by a script: all of it answers to the starter
+  assert.throws(() => pids(() => 0), /does not say/);
+  assert.deepEqual(belonging(all.slice(0, 3), 20, () => { throw new Error('not asked'); }).map((p) => p.pid), [20, 21]); // no WebKit anywhere
+});
+
+test('a WebView app whose page processes are not found gets no number for its memory', { skip: process.platform !== 'darwin' && 'counted from outside only on a Mac' }, async () => {
+  const f = app('webview', `sleep 15\n${answer()}`); fs.writeFileSync(path.join(f, 'Contents', 'MacOS', 'akron-node'), '');
+  const r = await startOnce(f, { rest: 1, start: 1 });
+  assert.equal(r.error, 'memory not counted: the processes that draw its page were not found'); assert.deepEqual([r.memory, r.resident], [undefined, undefined]);
+});
+
+test('a measured app answers for itself, and gets its own environment and nothing more', { skip: process.platform !== 'darwin' && 'only on a Mac' }, async () => {
+  const { standalone } = require('../scripts/tauri/measure'); const { spawn } = require('node:child_process');
+  const env = { PATH: process.env.PATH, MADE_UP: 'grüße, 1=2' };
+  const [cmd, args] = standalone('/bin/sh', ['-c', `env; /usr/bin/python3 -I -c 'import ctypes,sys; print("answers", ctypes.CDLL(None).responsibility_get_pid_responsible_for_pid(int(sys.argv[1])))' $$`], env);
+  const c = spawn(cmd, args, { env, stdio: ['ignore', 'pipe', 'inherit'] }); let out = ''; c.stdout.on('data', (d) => { out += d; });
+  assert.equal(await new Promise((r) => c.on('close', r)), 0);
+  assert.match(out, /^AKRON_STARTED \d{13}$/m); assert.match(out, new RegExp(`^answers ${c.pid}$`, 'm'));
+  const names = out.split('\n').filter((l) => /^\w+=/.test(l)).map((l) => l.split('=')[0]).filter((n) => !['PWD', 'SHLVL', '_', 'OLDPWD'].includes(n)).sort(); // (the shell's own)
+  assert.deepEqual(names, ['MADE_UP', 'PATH']); assert.match(out, /^MADE_UP=grüße, 1=2$/m);
 });

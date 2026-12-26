@@ -8,7 +8,7 @@ budget logic and report parsing are unit-tested (`test/perf-budgets.test.js`).
 
 | Budget | How | Default |
 | --- | --- | --- |
-| `coldStart.readyToShowMs` | Electron from `node_modules` started against this repository in a fresh throwaway HOME, AUTOBOT_HOME and profile; launcher spawn to the main window's `ready-to-show` | 2000 ms |
+| `coldStart.readyToShowMs` | The finished app named with `--app` (the Rust version) started in a fresh throwaway HOME, AUTOBOT_HOME and profile; launcher spawn to the main window's `ready-to-show` | 2000 ms |
 | `coldStart.firstPaintMs` | spawn to the renderer's `akron:first-meaningful-paint` mark (`src/utils/perfMarks.js`: the first frame where the root shows content) | 2000 ms |
 | `firstToken.agentLoopMs` | headless: Akron's agent loop (`electron/llm.js runAgent`) with the mock model (`scripts/dev/mock-llm.mjs`, no added latency), call to first streamed token; median of the runs after the first | 1500 ms |
 | `firstToken.appMs` | in the app: a chat sent through the UI (`akron:start-chat`) to a streaming mock, send to first token (warn-only for now, see below) | 1500 ms |

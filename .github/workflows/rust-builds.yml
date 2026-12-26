@@ -6,13 +6,13 @@ name: Rust version, test builds (Windows · Linux · macOS)
 # A step runs whenever the steps it needs went well, also after another one failed, so that one run shows as many faults
 # as it can. The last step, "What worked", lists them all.
 #
-# A branch whose name begins with rust-measure (or a start by hand with "measure") runs only the job `measure`: this commit
-# as the Electron version and as the Rust version, both as they would ship, size, start and memory side by side.
+# A branch whose name begins with rust-measure (or a start by hand with "measure") runs only the job `measure`: size, start
+# and memory of the Mac app as it would ship. No job here downloads or starts Electron.
 on:
   workflow_dispatch:
     inputs:
       measure:
-        description: Only measure the Electron version and the Rust version on the Mac
+        description: Only measure the Mac app
         type: boolean
         default: false
   push:
@@ -55,13 +55,11 @@ env:
 
 jobs:
   measure:
-    name: Electron and Rust, measured on the Mac
+    name: The Rust version, measured on the Mac
     if: ${{ inputs.measure || startsWith(github.ref_name, 'rust-measure') }}
     runs-on: macos-latest
     timeout-minutes: 120
     env:
-      ELECTRON_SKIP_BINARY_DOWNLOAD: ''
-      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
       NODE_OPTIONS: --max-old-space-size=4096
     defaults:
       run:
@@ -76,7 +74,7 @@ jobs:
           cache: npm
       - run: mkdir -p test-output vendor/runtimes && rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
       - run: npm ci --no-audit --no-fund
-      - name: What both versions carry
+      - name: What the app carries
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -85,33 +83,25 @@ jobs:
           node scripts/speech-engine.js --check
       - name: Page and protected licence files
         run: npm run build
-      - name: Electron version
-        env:
-          AKRON_BUILD_COMPRESSION: normal
-        run: |
-          npx electron-builder --config build/electron-builder.signed.cjs --mac dir --publish never
-          mkdir -p measure/electron measure/rust
-          mv release/mac*/*.app measure/electron/
       - name: Rust version
         run: |
           node scripts/tauri/native.js
           node scripts/tauri/prep.js --release
           $TAURI build --ci --config src-tauri/ci.conf.json --bundles app
+          mkdir -p measure/rust
           mv "$OUT"/bundle/macos/*.app measure/rust/
-      - name: Size, packed the same way
+      - name: Size
         run: |
           { echo '| app | download, MB | on the disk, MB | files |'; echo '| --- | --- | --- | --- |'; } >> "$GITHUB_STEP_SUMMARY"
-          for k in electron rust; do
-            app=$(ls -d "measure/$k"/*.app)
-            codesign --verify --deep --strict "$app"
-            hdiutil create -quiet -ov -srcfolder "measure/$k" -volname "$k" -fs APFS -format ULMO "measure/$k.dmg"
-            echo "| $k | $(( $(stat -f %z "measure/$k.dmg") / 1000000 )) | $(du -sk "$app" | awk '{ printf "%d", $1 * 1024 / 1000000 }') | $(find "$app" -type f | wc -l | tr -d ' ') |" | tee -a "$GITHUB_STEP_SUMMARY" test-output/size.txt
-          done
+          app=$(ls -d measure/rust/*.app)
+          codesign --verify --deep --strict "$app"
+          hdiutil create -quiet -ov -srcfolder measure/rust -volname rust -fs APFS -format ULMO measure/rust.dmg
+          echo "| rust | $(( $(stat -f %z measure/rust.dmg) / 1000000 )) | $(du -sk "$app" | awk '{ printf "%d", $1 * 1024 / 1000000 }') | $(find "$app" -type f | wc -l | tr -d ' ') |" | tee -a "$GITHUB_STEP_SUMMARY" test-output/size.txt
           echo >> "$GITHUB_STEP_SUMMARY"
-      - name: Start and memory, three starts of each in turn
-        run: node scripts/perf/packaged-start.js electron="$(ls -d measure/electron/*.app)" rust="$(ls -d measure/rust/*.app)" --runs 3 --rest 60 --out test-output/measured.json
-      - name: The seals are whole after the starts
-        run: for k in electron rust; do codesign --verify --deep --strict "$(ls -d "measure/$k"/*.app)"; done
+      - name: Start and memory, three starts
+        run: node scripts/perf/packaged-start.js rust="$(ls -d measure/rust/*.app)" --runs 3 --rest 60 --out test-output/measured.json
+      - name: The seal is whole after the starts
+        run: codesign --verify --deep --strict "$(ls -d measure/rust/*.app)"
       - if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -196,17 +186,6 @@ jobs:
         env:
           AKRON_NATIVE: ${{ steps.native.outcome == 'success' && '1' || '' }}
         run: node --test --test-reporter=spec test/tauri-*.test.js test/native-*.test.js
-
-      - name: Beside a real Electron (one copy at a time, settings and sealed data of an Electron user)
-        id: electron_tests
-        if: ${{ !cancelled() && steps.native.outcome == 'success' }}
-        timeout-minutes: 10
-        env:
-          AKRON_NATIVE: '1'
-          ELECTRON_SKIP_BINARY_DOWNLOAD: ''
-        run: |
-          node node_modules/electron/install.js || node node_modules/electron/install.js
-          sh scripts/tauri/on-screen.sh node --test --test-reporter=spec test/native-instance.test.js test/native-takeover.test.js test/native-secrets.test.js
 
       # The app part: the page, the protected licence files (scripts/protect-license.js), the Node that ships
       - name: Page and protected licence files

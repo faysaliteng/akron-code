@@ -2,8 +2,9 @@
 'use strict';
 // What a person does first, in the visible interface: the first-run setup page by page, then a project is opened, a file
 // is changed in the editor, a command typed into the terminal. On a test build, unseen, in a sealed home of its own.
-//   node scripts/tauri/first-steps.js <program> setup|project|user [--shots <folder>]
+//   node scripts/tauri/first-steps.js <program> setup|project|user|chats [--shots <folder>]
 // user: somebody who has used the Electron version until now (made-up-user.js). Nothing of theirs may be missing.
+// chats: the same person searches the old chats, writes a new one with a made-up AI, quits, and comes back.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -22,18 +23,32 @@ async function run(bin, which, shots) {
     console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${name} (${Date.now() - t} ms) ${r.note}${r.seen ? `\n     the page shows: ${r.seen}` : ''}`);
   };
   let home = null; let had = null;
-  if (which === 'user') {
+  if (which === 'user' || which === 'chats') {
     home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'akron-user-')));
     const { sealedEnv } = require('../../test/helpers/sealed-env');
     const env = sealedEnv(process.env, { root: home, realHome: os.homedir() }); // the same folders that launch() gives the app
     had = await require('./made-up-user').fill(env.HOME, env.AUTOBOT_HOME);
-    if (path.dirname(had.userData) !== home) fs.renameSync(had.userData, path.join(home, 'userdata'));
+    if (had.userData !== path.join(home, 'userdata')) fs.renameSync(had.userData, path.join(home, 'userdata')); // where the test build looks (drive.js)
   }
-  const app = await launch({ bin, asPerson: which !== 'project', home });
+  let app = await launch({ bin, asPerson: which !== 'project', home });
   const project = path.join(app.home, 'my-project');
   fs.mkdirSync(path.join(project, 'src'), { recursive: true });
   fs.writeFileSync(path.join(project, 'hello.js'), 'const a = 1;\n'); fs.writeFileSync(path.join(project, 'src', 'other.js'), 'module.exports = 2;\n');
   const title = "document.querySelector('#fr-title')";
+  const chat = "document.querySelector('textarea[aria-label=Message]')";
+  const opens = async (name, ...texts) => {
+    await app.until(`__t.all('*').some((x) => x.children.length === 0 && x.textContent.trim() === ${JSON.stringify(name)})`, { what: `"${name}" in the list` });
+    await app.page(`(() => { __t.click(__t.all('*').find((x) => x.children.length === 0 && x.textContent.trim() === ${JSON.stringify(name)})); return true; })()`);
+    for (const t of texts) await app.until(`document.body.innerText.includes(${JSON.stringify(t)})`, { what: `"${t}" on the page` });
+  };
+  // On the search page: the hit must stand among the results, not in the list of chats beside it.
+  const finds = async (q, name) => {
+    await app.page("(() => { const b = __t.all('button,[role=button],a').find((e) => (e.innerText || '').trim().split('\\n')[0] === 'Search'); if (!document.querySelector('.searchview') && b) __t.click(b); return true; })()");
+    await app.until("document.querySelector('.searchview .search-input')", { what: 'the search page' });
+    await app.page(`(() => { const i = document.querySelector('.searchview .search-input'); i.focus(); i.select(); return __t.type(i, ${JSON.stringify(q)}); })()`);
+    await app.until(`document.querySelector('.searchview').innerText.includes(${JSON.stringify(name)})`, { ms: 15000, what: `"${name}" among the results for "${q}"` });
+  };
+  let ai = null;
   try {
     if (which === 'setup') {
       await step(app, 'the setup opens by itself in an empty home', async () => { await app.until("document.querySelector('[data-testid=first-run]')", { ms: 20000 }); return app.page(`${title}.innerText`); });
@@ -66,10 +81,34 @@ async function run(bin, which, shots) {
         await app.page(`(() => { const e = __t.all('*').find((x) => x.children.length === 0 && x.textContent.trim() === ${JSON.stringify(title)}); if (!e) throw new Error('not in the list'); __t.click(e); return true; })()`);
         await app.until(`document.body.innerText.includes(${JSON.stringify(q)}) && document.body.innerText.includes(${JSON.stringify(a)})`);
       });
+      await step(app, 'a chat that only the page had kept is in the list too', async () => { await opens(had.pageChat, 'All right.'); });
       await step(app, 'the key and the project are there, and the key can be opened', async () => {
         const r = await app.node(`const s = require('app/electron/store.js').getSettings(); return { key: (s.providerKeys || {}).openai, ui: s.uiState }`);
         if (r.key !== had.key) throw new Error('the key is not the one that was saved');
         if (r.ui.activeProject !== had.project || !r.ui.projects.includes(had.project) || r.ui.permissions !== 'ask') throw new Error(JSON.stringify(r.ui));
+      });
+    } else if (which === 'chats') {
+      const { madeUpAi, ANSWER } = require('./smoke'); ai = await madeUpAi();
+      const [[, garden, , sun], [, bangla, , thanks]] = had.chats;
+      await step(app, 'the old chats open', async () => { await app.until(chat, { ms: 30000 }); await opens(garden, sun); await opens(bangla, thanks); });
+      await step(app, 'the chats are kept by the Rust library', async () => { if (!await app.node("return Boolean(require('app/electron/native').area('db'))")) throw new Error('the library is not there'); });
+      await step(app, 'the search finds words inside old chats', async () => { await finds('tomatoes', garden); await finds(thanks, bangla); });
+      await step(app, 'a new chat gets an answer', async () => {
+        await app.page(`localStorage.setItem('autobot:provider', ${JSON.stringify(JSON.stringify({ baseURL: ai.url, apiKey: 'none', model: 'made-up-1', routingMode: 'direct' }))}); setTimeout(() => location.reload(), 50); true`);
+        await sleep(1500); await app.until(chat, { ms: 30000 });
+        await app.click('New chat', { ms: 8000 }).catch(() => {}); await app.until(chat);
+        await app.page(`__t.type(${chat}, 'Remember the word marmalade')`); await app.page(`__t.key(${chat}, 'Enter'); true`);
+        await app.until(`document.body.innerText.includes(${JSON.stringify(ANSWER)})`, { ms: 40000, what: 'the answer on the page' }); return `${ai.asked.length} requests`;
+      });
+      await sleep(1500);
+      await step(app, 'the app quits by itself', async () => { if (!await app.quit()) throw new Error('it had to be ended'); });
+      app = await launch({ bin, asPerson: true, home });
+      await step(app, 'after a new start all chats are there', async () => { await app.until(chat, { ms: 30000 }); await opens(garden, sun); await opens(bangla, thanks); await opens(had.pageChat, 'All right.'); });
+      await step(app, 'the search finds the new chat, and it opens with question and answer', async () => {
+        await finds('marmalade', 'marmalade');
+        const n = await app.node("return require('app/electron/session-db.js').listConversations().then((l) => (l.conversations || l.items || l).map((c) => c.title))");
+        if (n.length !== 4) throw new Error(`${n.length} chats: ${n.join(', ')}`);
+        const mine = n.find((t) => ![garden, bangla, had.pageChat].includes(t)); await opens(mine, 'Remember the word marmalade', ANSWER); return mine;
       });
     } else {
       await step(app, 'the chat is there', async () => { await app.until("document.querySelector('textarea[aria-label=Message]')", { ms: 30000 }); });
@@ -106,12 +145,12 @@ async function run(bin, which, shots) {
         if (!places()) throw new Error('the command left no trace'); return `ran in ${path.basename(path.dirname(places()))}`;
       });
     }
-  } finally { await app.quit(); if (home) fs.rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }
+  } finally { await app.quit(); if (ai) ai.close(); if (home) fs.rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }
   console.log(`${results.filter((r) => r.ok).length} of ${results.length}`);
   return results.every((r) => r.ok);
 }
 
 const a = process.argv.slice(2); const i = a.indexOf('--shots'); const shots = i >= 0 ? path.resolve(a[i + 1]) : '';
-if (!a[0] || !['setup', 'project', 'user'].includes(a[1])) { console.error('usage: first-steps.js <program> setup|project|user [--shots <folder>]'); process.exit(2); }
+if (!a[0] || !['setup', 'project', 'user', 'chats'].includes(a[1])) { console.error('usage: first-steps.js <program> setup|project|user|chats [--shots <folder>]'); process.exit(2); }
 if (shots) fs.mkdirSync(shots, { recursive: true });
 run(path.resolve(a[0]), a[1], shots).then((ok) => process.exit(ok ? 0 : 1), (e) => { console.error(e.stack); process.exit(1); });

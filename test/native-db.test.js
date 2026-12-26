@@ -32,8 +32,9 @@ const child = (engine, mode, o) => {
   assert.strictEqual(r.status, 0, `${engine} ${mode}: ${r.signal || ''} ${r.stdout.slice(0, 2000)} ${r.stderr.slice(0, 2000)}`);
   return r.stdout.trim();
 };
+/** Its name has a backslash on every system, as each path on Windows has, so what only breaks there breaks here too. */
 function folder(t) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'native-db-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), process.platform === 'win32' ? 'native-db-' : 'native\\db-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
