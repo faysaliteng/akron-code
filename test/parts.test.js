@@ -284,6 +284,57 @@ test('a stand-in says why there is nothing: no internet, no Akron Code, no time 
   assert.deepEqual(fs.readdirSync(s.at('ask')).filter((n) => !/\.no$/.test(n)), []);
 });
 
+test('a question is no job: what the app looks up on its own fetches nothing', onlyPosix, async () => {
+  const s = await setup({ git: FAKE.git, node: FAKE.node });
+  parts.standIn('git', true); parts.standIn('node', true);
+  const repo = temp('repo'); fs.mkdirSync(path.join(repo, '.git'));
+  const PATH = `${s.at('bin', 'git')}:${s.at('bin', 'node')}:/usr/bin:/bin`;
+  const cli = path.join(repo, 'codex'); fs.writeFileSync(cli, '#!/usr/bin/env node\n', { mode: 0o755 });
+  const ask = (args, env) => new Promise((r) => require('../electron/runtimes').execFileOffThread(cli, args, { cwd: repo, env }, (err, out, text) => r([err && err.code, out + text])));
+  assert.deepEqual(await ask(['login', 'status'], { PATH }), [127, 'Node.js is not on this computer.\n']);
+  assert.equal(parts.lacks(cli), 'node');
+  const target = { ...cp };
+  parts.install(target);
+  await assert.rejects(promisify(target.execFile)('git', ['status'], { cwd: repo, env: parts.quiet({ PATH }) }), { code: 'ENOENT' });
+  const plugins = await require('../electron/plugins').updateAllGitPlugins({ unattended: true });
+  assert.equal(plugins.checkedCount, 0);
+  const lsps = await require('../electron/dep-manager').checkAndUpdateInstalledLsps({ unattended: true, fetchRegistry: () => { throw new Error('asked'); } });
+  assert.deepEqual([lsps.ok, lsps.checkedCount], [true, 0]);
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal(s.asked.length, 0);
+  assert.equal((await promisify(real.execFile)(cli, ['exec'], { env: { PATH } })).stdout, `part node ${cli} exec\n`, 'the same program in a job gets it');
+  parts.standIn('node', false);
+  assert.equal(parts.lacks(cli), '');
+});
+
+test('an agent that asks Git about a folder without a repository gets the answer without Git', onlyPosix, async () => {
+  const s = await setup({ git: FAKE.git });
+  parts.standIn('git', true);
+  const git = (cwd, ...args) => new Promise((r) => real.execFile(path.join(s.at('bin', 'git'), 'git'), args, { cwd, env: { PATH: '/usr/bin:/bin' } }, (err, out, text) => r([err ? err.code : 0, out + text])));
+  const plain = temp('plain dir'); const repo = temp('repo');
+  fs.mkdirSync(path.join(repo, '.git')); fs.mkdirSync(path.join(repo, 'a b'));
+  assert.deepEqual(await git(plain, 'rev-parse', '--show-toplevel'), [128, 'fatal: not a git repository (or any of the parent directories): .git\n']);
+  assert.equal(s.asked.length, 0);
+  assert.deepEqual(await git(path.join(repo, 'a b'), 'rev-parse', '--show-toplevel'), [0, 'part git rev-parse --show-toplevel\n']);
+  assert.equal(s.asked.length, 1);
+});
+
+test('a stand-in does not wait for an Akron Code that was closed', onlyPosix, async () => {
+  const s = await setup({ python: FAKE.python });
+  const dir = parts.standInDir('python');
+  fs.mkdirSync(s.at('ask'), { recursive: true });
+  const child = real.spawn(path.join(dir, 'python3'), ['-c', '1'], { env: { PATH: '/usr/bin:/bin' } });
+  let text = ''; child.stderr.on('data', (d) => { text += d; });
+  const closed = new Promise((r) => child.on('close', r));
+  const file = s.at('ask', `python.${child.pid}`);
+  while (!fs.existsSync(file)) await new Promise((r) => setTimeout(r, 20));
+  const gone = real.spawnSync('/bin/sh', ['-c', 'echo $$'], { encoding: 'utf8' }).stdout;
+  fs.writeFileSync(`${file}.by`, gone); fs.unlinkSync(file);
+  assert.equal(await closed, 127);
+  assert.equal(text, 'Akron Code was closed before Python was here.\n');
+  assert.deepEqual(fs.readdirSync(s.at('ask')), []);
+});
+
 test('the app\'s own calls: one that can wait waits, one that holds the app up never does', onlyPosix, async () => {
   const s = await setup({ git: FAKE.git, node: FAKE.node });
   const target = { ...cp };

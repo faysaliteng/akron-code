@@ -757,6 +757,12 @@ async function runCliAuthProbe(p, opts = {}) {
     return { ok: false, loggedIn: false, bin: '', error: `${p.bin} CLI not installed` };
   }
 
+  // A script for Node on a computer without Node: it cannot answer yet. That is no "signed out", so what is stored about
+  // the account stays, and Node is not fetched for a look (parts.js), only when the person pressed Import.
+  const parts = require('./parts');
+  const part = opts.execCli ? '' : parts.lacks(bin);
+  if (part && !(opts.explicit && (await parts.need(part)).ok)) return { ok: false, loggedIn: false, bin, error: `${p.bin} needs ${parts.nameOf(part)}, which is not on this computer yet` };
+
   const execFn = opts.execCli || execCli;
   const binBase = path.basename(String(bin)).toLowerCase();
 
