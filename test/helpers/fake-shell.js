@@ -14,6 +14,7 @@ function fakeShell({ answers = {} } = {}) {
   const server = net.createServer((s) => {
     let buf = ''; let authed = false;
     s.setEncoding('utf8');
+    s.on('error', () => {}); // Windows cuts the connection when the back end is ended; the end of the back end is seen elsewhere
     s.on('data', (d) => {
       buf += d; let nl;
       while ((nl = buf.indexOf('\n')) >= 0) {
