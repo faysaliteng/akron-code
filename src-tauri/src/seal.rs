@@ -91,7 +91,10 @@ pub fn check(app: &Path, list: &Path, digest: &str) -> Result<usize, String> {
 
 /// The installed app: checks the files this very build was made with.
 pub fn verify(app: &Path, resources: &Path) -> Result<usize, String> {
-    check(app, &resources.join("app.seal"), SEAL)
+    // The digest has to stand in the program as the text it is, once: Apple's signature changes program files of the app
+    // part, and scripts/mac-sign.js then writes the digest of the new list over it. `black_box` keeps the compiler from
+    // taking it apart.
+    check(app, &resources.join("app.seal"), std::hint::black_box(SEAL))
 }
 
 #[cfg(test)]

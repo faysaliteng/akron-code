@@ -561,6 +561,12 @@ function inboxBaseFor(conv) {
 // Per-process write order: files of one process import in write order even when their timestamps tie
 // (names carry `<ts>-<pid>-<session><seq>`; the timestamp never goes backwards inside a process).
 const INBOX_SESSION = require('crypto').randomBytes(2).toString('hex');
+/**
+ * The id as part of a file name. Windows takes no `:` there (it makes a hidden stream of another file, and the chat never
+ * arrived) nor `< > " | ? *`; they are written as %3a. Elsewhere the id stands as it is.
+ */
+const idInName = (id, win = process.platform === 'win32') => (win ? String(id).replace(/[%<>:"|?*\x01-\x1f]/g, (c) => `%${c.charCodeAt(0).toString(16).padStart(2, '0')}`) : String(id));
+const idFromName = (s, win = process.platform === 'win32') => (win ? s.replace(/%([0-9a-f]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16))) : s);
 let inboxSeq = 0;
 let inboxLastTs = 0;
 function normBase(base) {
@@ -595,7 +601,7 @@ function writeInboxChat(conv, opts = {}) {
     }
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     try { fs.chmodSync(dir, 0o700); } catch (_) {}
-    const name = `${conv.id}-${ts}-${process.pid}-${INBOX_SESSION}${seq.toString(16).padStart(8, '0')}.json`;
+    const name = `${idInName(conv.id)}-${ts}-${process.pid}-${INBOX_SESSION}${seq.toString(16).padStart(8, '0')}.json`;
     const tmp = path.join(dir, `.${name}.tmp`);
     try {
       writeFileDurable(tmp, data);
@@ -719,7 +725,7 @@ function inboxNameTs(name) {
 /** `{ id, ts, pid, rand }` from `<id>-<ts>-<pid>-<session+seq>.json`, or null for an unusual name. */
 function inboxNameParts(name) {
   const m = /^(.+)-(\d{10,})-(\d+)-([0-9a-f]+)\.json$/.exec(name);
-  return m ? { id: m[1], ts: Number(m[2]), pid: Number(m[3]), rand: m[4] } : null;
+  return m ? { id: idFromName(m[1]), ts: Number(m[2]), pid: Number(m[3]), rand: m[4] } : null;
 }
 
 function inboxCompare(a, b) {
@@ -748,7 +754,7 @@ function readInbox(dir, { quarantine = false, onlyId = null, max = INBOX_MAX_PER
     if (!name.endsWith('.json') || name.startsWith('.')) continue;
     if (skipNames && skipNames.has(name)) continue;
     const parts = inboxNameParts(name);
-    if (onlyId && !(parts ? parts.id === onlyId : name.startsWith(`${onlyId}-`))) continue;
+    if (onlyId && !(parts ? parts.id === onlyId : name.startsWith(`${idInName(onlyId)}-`))) continue;
     if (skipId && parts && skipId(parts.id)) continue;
     cands.push({ name, ts: inboxNameTs(name), parts });
   }
@@ -1841,7 +1847,7 @@ module.exports = {
   tokenizeAll,
   setInboxListener,
   _autoCheckpoint: autoCheckpoint, MIN_AUTO_CHECKPOINT_GAP_MS, _instanceFor: (p) => instances.get(path.resolve(p || DEFAULT_DB_PATH)) || null,
-  DEFAULT_DB_PATH, validConvId,
+  DEFAULT_DB_PATH, validConvId, idInName, idFromName,
   setReadOnlyProcess, openReadOnlySnapshot, writeInboxChat, saveInboxChat, inboxBaseFor, readInboxChats, importCliInbox, inboxDirFor, INBOX_MAX_BYTES,
   walPathFor,
   initSessionDb,

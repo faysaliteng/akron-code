@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-// Start time and memory at rest of finished apps, side by side (.github/workflows/measure-mac.yml, started by hand).
+// Start time and memory at rest of finished apps, side by side (job "measure" of .github/workflows/rust-builds.yml).
 //   node scripts/perf/packaged-start.js small="release-small/mac-arm64/Akron Code.app" full="…" [--runs 3] [--rest 60] [--out file]
 // Every start gets an empty throwaway home, so what opens is the sign-in screen; nobody signs in. The app measures itself
 // (electron/perf-probe.js) and quits:
@@ -122,7 +122,7 @@ function table(rows, { rest }) {
 
 async function main(argv = process.argv.slice(2), env = process.env) {
   const o = parseArgs(argv);
-  if (!env.GITHUB_ACTIONS && !o.here) throw new Error('The window of the app comes to the front. Run this on GitHub (measure-mac.yml), or add --here on a computer nobody is working at.');
+  if (!env.GITHUB_ACTIONS && !o.here) throw new Error('The window of the app comes to the front. Run this on GitHub (rust-builds.yml, "measure"), or add --here on a computer nobody is working at.');
   for (const a of o.apps) if (!fs.existsSync(programOf(a.file))) throw new Error(`Not there: ${a.file}`);
   const asked = [];
   const server = http.createServer((req, res) => { asked.push(req.url); res.writeHead(404).end(); });

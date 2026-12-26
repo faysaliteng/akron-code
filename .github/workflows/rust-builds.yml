@@ -31,6 +31,7 @@ env:
   CARGO_PROFILE_DEV_DEBUG: 0 # smaller and faster test programs
   CARGO_TERM_COLOR: never
   ELECTRON_SKIP_BINARY_DOWNLOAD: 1 # nothing here runs Electron
+  ELECTRON_OVERRIDE_DIST_PATH: /no-electron-here # require('electron') would fetch it when it is not there; with this it does not
   APPLE_SIGNING_IDENTITY: '-' # macOS: a signature without a certificate
   AKRON_SLOW: 2 # longer limits in drive.js and self-check.js
   TAURI: node node_modules/@tauri-apps/cli/tauri.js
@@ -185,7 +186,8 @@ jobs:
         timeout-minutes: 10
         env:
           AKRON_NATIVE: ${{ steps.native.outcome == 'success' && '1' || '' }}
-        run: node --test --test-reporter=spec test/tauri-*.test.js test/native-*.test.js
+        # A file that does not end is stopped after 4 minutes, and the others still run and report.
+        run: node --test --test-reporter=spec --test-timeout=240000 test/tauri-*.test.js test/native-*.test.js
 
       # The app part: the page, the protected licence files (scripts/protect-license.js), the Node that ships
       - name: Page and protected licence files

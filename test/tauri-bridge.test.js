@@ -268,7 +268,7 @@ test('drag regions: CSS app-region rules decide where a press drags the window (
   }
 });
 
-test('the in-app updater stays off in the Tauri build (its assets are Electron apps and would replace it)', async () => {
+test('a test build never updates itself: a release would put the released app in its place', async () => {
   const updater = require('../electron/updater');
   const saved = process.akronTauri;
   process.akronTauri = true;
@@ -277,11 +277,13 @@ test('the in-app updater stays off in the Tauri build (its assets are Electron a
     const r = await updater.checkForUpdates({ currentVersion: '1.0.0', fetchImpl: async () => { fetched = true; throw new Error('no network in tests'); } });
     assert.equal(fetched, false, 'no check goes out');
     assert.equal(r.storeManaged, true);
-    assert.equal(r.message, updater.TAURI_MANAGED_MESSAGE);
+    assert.equal(r.message, updater.TEST_BUILD_MESSAGE);
     const a = updater.applyUpdate('/tmp/x.zip', {});
     assert.equal(a.ok, false);
-    assert.equal(a.error, updater.TAURI_MANAGED_MESSAGE);
+    assert.equal(a.error, updater.TEST_BUILD_MESSAGE);
     assert.equal(updater.isStoreInstall({ akronTauri: true }), true);
+    assert.equal(updater.isStoreInstall({ akronTauri: true, akronRelease: true }), false);
+    assert.equal(updater.isStoreInstall({ akronTauri: true, akronRelease: true, windowsStore: true }), true);
     assert.equal(updater.isStoreInstall({}), false);
   } finally {
     if (saved === undefined) delete process.akronTauri; else process.akronTauri = saved;

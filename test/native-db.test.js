@@ -32,10 +32,12 @@ const child = (engine, mode, o) => {
   assert.strictEqual(r.status, 0, `${engine} ${mode}: ${r.signal || ''} ${r.stdout.slice(0, 2000)} ${r.stderr.slice(0, 2000)}`);
   return r.stdout.trim();
 };
+const opened = []; // what `open` below has started
 /** Its name has a backslash on every system, as each path on Windows has, so what only breaks there breaks here too. */
 function folder(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), process.platform === 'win32' ? 'native-db-' : 'native\\db-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  // A test that failed has left its process waiting: it would keep this one, and the whole run, from ending.
+  t.after(async () => { for (const x of opened.splice(0)) if (x.p.exitCode === null && !x.p.signalCode) { x.p.kill('SIGKILL'); await x.ended; } fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }); });
   return dir;
 }
 /** Everything in the file, read by a third SQLite: Node's own. */
@@ -216,7 +218,7 @@ test('a file of a newer version: what it has more stays, on both sides', { skip 
 const open = async (engine, o) => {
   const p = spawn(process.execPath, [CHILD, 'hold', JSON.stringify(o)], { env: env(engine), stdio: ['pipe', 'pipe', 'inherit'] });
   const x = { p, out: '', ended: new Promise((done) => p.on('close', done)) };
-  p.stdout.on('data', (d) => { x.out += d; });
+  opened.push(x); p.stdout.on('data', (d) => { x.out += d; });
   if (o.stay) while (!/\}\n/.test(x.out)) await new Promise((done) => setTimeout(done, 5));
   return x;
 };
@@ -248,6 +250,13 @@ test('the command line works beside the open app, on both sides, and its chat ar
     first.p.stdin.end(); await first.ended;
     assert.match(child(app, 'hold', { dbPath }), /^open 2$/);
   }
+});
+
+test('a chat id that is no file name on Windows still names its file there, and comes back out of it', () => {
+  const { idInName, idFromName } = require('../electron/session-db');
+  for (const id of ['cli:1', 'a.b', '100%', '%3a', 'q?*<>|"x', 'żółw']) { const name = idInName(id, true); assert.doesNotMatch(name, /[<>:"|?*]/); assert.strictEqual(idFromName(name, true), id); }
+  assert.strictEqual(idInName('cli:1', true), 'cli%3a1'); assert.strictEqual(idInName('cli_mf3k2', true), 'cli_mf3k2');
+  assert.strictEqual(idInName('cli:1', false), 'cli:1'); assert.strictEqual(idFromName('cli%3a1', false), 'cli%3a1');
 });
 
 test('sql.js, on which the Electron version runs, knows nothing of the lock: no file for it, and nobody is refused', async (t) => {
