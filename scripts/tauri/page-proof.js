@@ -18,8 +18,8 @@ const keep = (() => { const i = process.argv.indexOf('--keep'); return i > 0 ? p
 const NODE = `const channel = require('./channel'); const area = channel.area('page'); const win = electron.BrowserWindow.getAllWindows()[0]; const wait = (ms) => new Promise((r) => setTimeout(r, ms));`;
 
 async function main(bin) {
-  let bad = 0; const results = [];
-  const app = await launch({ bin, onLog: process.env.AKRON_LOG ? (t) => process.stderr.write(t) : null });
+  let bad = 0; const results = []; if (keep) fs.mkdirSync(keep, { recursive: true });
+  const app = await launch({ bin, unseen: process.platform !== 'linux', onLog: process.env.AKRON_LOG ? (t) => process.stderr.write(t) : null });
   const node = (js, o) => app.node(`${NODE}\n${js}`, o);
   const check = async (group, name, fn) => {
     if (only && !only.includes(group)) return;
@@ -62,7 +62,7 @@ document.getElementById('login').addEventListener('submit', async (e) => {
   try {
     const place = await node("return area.call('test', { label: win._label, do: 'where' })"); // the program itself ends as soon as anything can be seen
     console.log(`the app's window: ${JSON.stringify(place)}`);
-    if (place.x > -10000 || place.seen) throw new Error('the window is not outside the screens');
+    if (process.platform === 'darwin' && (place.x > -10000 || place.seen)) throw new Error('the window is not outside the screens');
     await app.until("document.querySelector('#root') && document.querySelector('#root').children.length > 0", { ms: 40000 });
 
     // ---- the right-click menu, in the app's own window

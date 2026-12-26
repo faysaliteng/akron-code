@@ -66,7 +66,7 @@ pub fn own_state() -> Value {
 #[cfg(feature = "drive")]
 pub fn test(w: &WebviewWindow, _: &Value) -> Result<Value, String> {
     let g = window(w)?;
-    Ok(json!({ "shown": g.is_visible(), "parent": g.transient_for().is_some(), "toolbar": g.type_hint() == gtk::gdk::WindowTypeHint::Toolbar, "takesFocus": g.accepts_focus(), "front": g.is_active() }))
+    Ok(json!({ "shown": g.is_visible(), "parent": g.transient_for().is_some(), "toolbar": g.type_hint() == gtk::gdk::WindowTypeHint::Toolbar, "takesFocus": g.accepts_focus(), "front": g.is_active(), "alpha": g.opacity() }))
 }
 
 pub fn clear(w: &WebviewWindow, cache: bool, tx: std::sync::mpsc::Sender<Result<(), String>>) -> Result<(), String> {

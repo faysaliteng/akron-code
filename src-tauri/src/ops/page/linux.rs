@@ -499,7 +499,85 @@ pub fn close_dialog(app: &AppHandle, id: u64) -> Answer<()> {
     })
 }
 
+/// What only a test build can do: a click and a key as the system would send them, inside this process alone.
 #[cfg(feature = "drive")]
-pub fn test(_: &AppHandle, _: &str, _: &Value) -> Answer<Value> {
-    Err("not on this system".into())
+pub fn test(app: &AppHandle, label: &str, a: &Value) -> Answer<Value> {
+    let a = a.clone();
+    on_view(app, label, move |v| drive::test(v, &a))
+}
+#[cfg(feature = "drive")]
+mod drive {
+    use super::*;
+    use gtk::gdk::{self, ffi};
+    use gtk::glib::translate::{IntoGlib, IntoGlibPtr, ToGlibPtrMut};
+
+    pub fn test(v: &WebView, a: &Value) -> Answer<Value> {
+        let own = v.toplevel().and_then(|w| w.downcast::<gtk::Window>().ok()).ok_or("no window")?;
+        match text(a, "do") {
+            "rightClick" => {
+                let (x, y) = (number(a, "x").unwrap_or(0.0), number(a, "y").unwrap_or(0.0));
+                for kind in [gdk::EventType::ButtonPress, gdk::EventType::ButtonRelease] {
+                    let (mut e, w) = event(v, kind)?;
+                    let (_, left, top) = w.origin();
+                    // SAFETY: an event of this kind was just made, so it is a GdkEventButton; nobody else has it yet.
+                    unsafe {
+                        let to: *mut ffi::GdkEvent = e.to_glib_none_mut().0;
+                        let b = to.cast::<ffi::GdkEventButton>();
+                        (*b).window = w.into_glib_ptr(); // the event gives it back when it is freed
+                        ((*b).x, (*b).y) = (x, y);
+                        ((*b).x_root, (*b).y_root) = (x + f64::from(left), y + f64::from(top));
+                        (*b).button = 3;
+                    }
+                    e.set_device(gdk::Display::default().and_then(|d| d.default_seat()).and_then(|s| s.pointer()).as_ref());
+                    v.event(&e);
+                }
+                Ok(json!({ "width": v.allocated_width(), "height": v.allocated_height() }))
+            }
+            "key" => {
+                let sign = text(a, "key").chars().next().ok_or("no key")?;
+                let value = gdk::keys::Key::from_unicode(sign);
+                v.grab_focus();
+                for kind in [gdk::EventType::KeyPress, gdk::EventType::KeyRelease] {
+                    let (mut e, w) = event(v, kind)?;
+                    let code = gdk::Display::default().and_then(|d| gdk::Keymap::for_display(&d)).and_then(|m| m.entries_for_keyval(*value).first().map(|k| k.keycode()));
+                    // SAFETY: as above, a GdkEventKey.
+                    unsafe {
+                        let to: *mut ffi::GdkEvent = e.to_glib_none_mut().0;
+                        let k = to.cast::<ffi::GdkEventKey>();
+                        (*k).window = w.into_glib_ptr();
+                        (*k).keyval = value.into_glib();
+                        (*k).hardware_keycode = code.unwrap_or(0) as u16;
+                    }
+                    e.set_device(gdk::Display::default().and_then(|d| d.default_seat()).and_then(|s| s.keyboard()).as_ref());
+                    v.event(&e);
+                }
+                Ok(Value::Null)
+            }
+            "clipboard" => Ok(json!(gtk::Clipboard::get(&gdk::SELECTION_CLIPBOARD).wait_for_text().map(|t| t.to_string()))),
+            // The question that is open: what it says, its buttons with their keys; `press` takes one of them.
+            "sheet" => {
+                let Some((d, cancel)) = OPEN.with_borrow(|o| o.values().next().cloned()) else { return Ok(Value::Null) };
+                let buttons: Vec<(u16, gtk::Button)> = (0..20).filter_map(|i| Some((i, d.widget_for_response(gtk::ResponseType::Other(i))?.downcast().ok()?))).collect();
+                let title = |b: &gtk::Button| b.label().map(|t| t.to_string()).unwrap_or_default();
+                let said: Vec<Option<String>> = ["text", "secondary-text"].map(|p| d.property(p)).into();
+                let first = d.default_widget().and_then(|w| w.downcast::<gtk::Button>().ok());
+                let seen = json!({
+                    "class": "GtkMessageDialog", "said": said, "default": first.as_ref().map(title).unwrap_or_default(),
+                    "buttons": buttons.iter().map(|(i, b)| json!({ "title": title(b), "key": if i32::from(*i) == cancel { "\u{1b}" } else { "" } })).collect::<Vec<_>>(),
+                });
+                if let Some((_, b)) = buttons.iter().find(|(_, b)| !text(a, "press").is_empty() && title(b) == text(a, "press")) {
+                    b.clicked();
+                }
+                Ok(seen)
+            }
+            "where" => {
+                let (x, y) = own.position();
+                Ok(json!({ "x": x, "y": y, "shown": own.is_visible(), "alpha": own.opacity(), "seen": null }))
+            }
+            other => Err(format!("unknown test {other}")),
+        }
+    }
+    fn event(v: &WebView, kind: gdk::EventType) -> Answer<(gdk::Event, gdk::Window)> {
+        Ok((gdk::Event::new(kind), v.window().ok_or("the page is not on the screen")?))
+    }
 }

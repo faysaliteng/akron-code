@@ -10,7 +10,7 @@ Made by `node scripts/tauri/parity.js --write` from the code of version 1.8.71; 
 |---|---|---|---|---|
 | Features | 47 | 25 / 22 / 0 | 16 / 31 / 0 | 25 / 22 / 0 |
 | Channels | 708 | 688 / 20 / 0 | 653 / 55 / 0 | 690 / 18 / 0 |
-| Electron calls and events in use | 196 | 159 / 37 / 0 | 153 / 43 / 0 | 164 / 31 / 1 |
+| Electron calls and events in use | 196 | 159 / 37 / 0 | 153 / 43 / 0 | 165 / 31 / 0 |
 | Pages and views (files) | 189 | 143 / 46 / 0 | 127 / 62 / 0 | 147 / 42 / 0 |
 | Browser abilities the window uses | 20 | 17 / 3 / 0 | 18 / 2 / 0 | 17 / 3 / 0 |
 
@@ -71,7 +71,7 @@ Made by `node scripts/tauri/parity.js --write` from the code of version 1.8.71; 
 | Call or #event | macOS | Windows | Linux | stand-in | used in | note |
 |---|---|---|---|---|---|---|
 | `App#child-process-gone` | works | worse | works | there | crash-report.js, gpu-safe.js | written, not yet seen in the running app: Windows tells of the drawing and helper processes; WebKit repairs its own by itself and says nothing |
-| `App#render-process-gone` | worse | worse | worse | there | crash-report.js, ide/ipc.js, ipc/ipc-voice.js, renderer-recovery.js | written, not yet seen in the running app: macOS, Windows |
+| `App#render-process-gone` | worse | worse | worse | there | crash-report.js, ide/ipc.js, ipc/ipc-voice.js, renderer-recovery.js | written, not yet seen in the running app: all three systems |
 | `App.disableHardwareAcceleration` | works | worse | works | there | gpu-safe.js | written, not yet seen in the running app: Windows: --disable-gpu for the app's pages and the browser pane |
 | `App.isHidden` | worse | works | works | hollow | swoopdive-underneath.js | written, not yet seen in the running app |
 | `App.setAppUserModelId` | works | worse | works | hollow | main.js | toasts carry the app's own id: written, not tried in the app yet |
@@ -85,7 +85,7 @@ Made by `node scripts/tauri/parity.js --write` from the code of version 1.8.71; 
 | `BrowserWindow.setFullScreenable` | worse | works | works | hollow | computer-hud.js | written, not yet seen in the running app |
 | `BrowserWindow.setHiddenInMissionControl` | worse | works | works | none | computer-hud.js | written, not yet seen in the running app |
 | `BrowserWindow.setOpacity` | worse | worse | works | hollow | swoopdive-underneath.js | written, not yet seen in the running app |
-| `BrowserWindow.setShape` | works | worse | missing | hollow | swoopdive-underneath.js | SwoopDive, the hole in the window beneath: Windows written, not yet seen; Linux not written |
+| `BrowserWindow.setShape` | works | worse | works | hollow | swoopdive-underneath.js | SwoopDive, the hole in the window beneath: Windows written, not yet seen; macOS and Linux never ask for it (swoopdive-underneath.js) |
 | `BrowserWindow.setTitleBarOverlay` | works | worse | works | hollow | ipc/ipc-features.js, main.js | written, not yet seen in the running app: the window's own strip with its buttons |
 | `Debugger.sendCommand` | worse | worse | worse | hollow | ide/preview-net.js, perf-probe.js | written, not yet seen in the running app |
 | `DesktopCapturer.getSources` | worse | works | works | there | computer.js, computeruse.js, ipc/ipc-swoopdive.js | written, not yet seen in the running app: macOS asks for the permission with it and makes the picture with its own tool; Windows and Linux never need it, computer.js has its own way there |

@@ -702,6 +702,10 @@ fn host_op(app: &AppHandle, op: &str, a: &Value) -> Result<Value, String> {
             Ok(json!(true))
         }
         "shell.openPath" => {
+            #[cfg(target_os = "linux")]
+            if let Some(r) = crate::linux::open(s(a, "path").unwrap_or("")) {
+                return Ok(json!(r.err().unwrap_or_default()));
+            }
             use tauri_plugin_opener::OpenerExt;
             match app.opener().open_path(s(a, "path").unwrap_or(""), None::<&str>) {
                 Ok(_) => Ok(json!("")),
