@@ -875,8 +875,15 @@ mod tests {
             let _ = call("pty", "end_all", In { args: json!({ "ids": [self.id], "force": true, "ms": 2000 }), bytes: vec![] }, self.sink.clone());
         }
     }
+    /// Asked of ps. One that has ended and whose parent has not taken note of it yet (Z), or that the system is just
+    /// taking apart (E), does not count: nothing of the program runs any more.
     fn lives(pid: i32) -> bool {
-        unsafe { libc::kill(pid, 0) == 0 }
+        let state = state(pid);
+        !state.is_empty() && !state.contains(['Z', 'E'])
+    }
+    fn state(pid: i32) -> String {
+        let ps = std::process::Command::new("ps").args(["-o", "stat=", "-p", &pid.to_string()]).output().unwrap();
+        String::from_utf8(ps.stdout).unwrap().trim().to_string()
     }
     fn number_after(text: &str, mark: &str) -> i32 {
         text.split(mark).nth(1).unwrap().split_whitespace().next().unwrap().parse().unwrap()
@@ -928,13 +935,17 @@ mod tests {
     #[test]
     fn output_is_whole_and_waits_when_nobody_takes_it() {
         let p = Pty::sh("i=0; while [ $i -lt 60000 ]; do echo line$i; i=$((i+1)); done");
-        std::thread::sleep(Duration::from_millis(800)); // nothing is given back: it must stop by itself
         let waiting = |p: &Pty| call("pty", "list", In { args: json!({}), bytes: vec![] }, p.sink.clone()).unwrap().value.as_array().unwrap().iter().find(|t| t["id"] == json!(p.id)).unwrap()["unacked"].as_u64().unwrap() as usize;
+        let full = Instant::now() + Duration::from_secs(20);
+        while waiting(&p) < WINDOW - BLOCK && Instant::now() < full { std::thread::sleep(Duration::from_millis(20)); }
+        std::thread::sleep(Duration::from_millis(300)); // nothing is given back: it must have stopped by itself
         assert!(waiting(&p) >= WINDOW - BLOCK && waiting(&p) <= WINDOW + BLOCK, "{}", waiting(&p));
         assert!(lives(p.pid));
         let (out, code, _) = p.rest();
+        // The Mac itself writes the \r of a line twice when its buffer is just full.
+        let out = String::from_utf8(out).unwrap().replace("\r\r\n", "\r\n");
         let want: String = (0..60000).map(|i| format!("line{i}\r\n")).collect();
-        assert!(out == want.as_bytes(), "{} of {} bytes", out.len(), want.len());
+        assert!(out == want, "{} of {} bytes", out.len(), want.len());
         assert_eq!(code, 0);
     }
 
@@ -984,7 +995,11 @@ mod tests {
         let (_, _, signal) = p.rest();
         assert_eq!(signal, 9);
         assert!(at.elapsed() >= GRACE && at.elapsed() < GRACE * 4, "{:?}", at.elapsed());
-        assert!(!lives(p.pid) && !kids.iter().any(|k| lives(*k)), "{kids:?}");
+        for pid in [p.pid, kids[0], kids[1]] {
+            let state = state(pid);
+            if !state.is_empty() { eprintln!("just after the end {pid} is {state}"); }
+            assert!(!lives(pid), "{pid} of {kids:?} is {state}");
+        }
         assert_eq!(p.op("end", json!({}), &[]), json!(false));
     }
 
