@@ -211,8 +211,11 @@ test('a foreign page gets a window without the app\'s connection, a block list, 
   const heard = []; win.webContents.session.webRequest.onErrorOccurred((d) => heard.push(d)); win.webContents.on('console-message', (_e, level, text) => heard.push([level, text]));
   bus.emit('page.resource', { label: win._label, url: `${url}a.js`, type: 'script', status: 0 });
   bus.emit('page.resource', { label: win._label, url: `${url}b.js`, type: 'script', status: 404 });
-  assert.equal(heard[0].error, 'net::ERR_FAILED');
-  assert.deepEqual(heard.slice(1), [[3, 'Failed to load resource: net::ERR_FAILED'], [3, 'Failed to load resource: the server responded with a status of 404 (Not Found)']]);
+  bus.emit('page.resource', { label: win._label, url: `${url}c.js`, type: 'xhr', method: 'POST', status: 0, error: { domain: 'NSURLErrorDomain', code: -999 } });
+  bus.emit('page.resource', { label: win._label, url: `${url}d.js`, type: 'script', status: 200 });
+  assert.deepEqual([heard[0].error, heard[0].resourceType], ['net::ERR_FAILED', 'script']);
+  assert.deepEqual(heard.slice(1, 3), [[3, 'Failed to load resource: net::ERR_FAILED'], [3, 'Failed to load resource: the server responded with a status of 404 (Not Found)']]);
+  assert.deepEqual(heard.slice(3).map((d) => [d.method, d.error]), [['POST', 'net::ERR_ABORTED']], 'a request that the page gave up, and one that went well, are no errors');
   bus.emit('page.failed', { label: win._label, domain: 'NSURLErrorDomain', code: -1004, text: 'x', url });
   await assert.rejects(loaded, (e) => e.code === 'ERR_CONNECTION_REFUSED' && e.errno === -102 && e.message === `ERR_CONNECTION_REFUSED (-102) loading '${url}'`);
 });
@@ -239,6 +242,7 @@ test('a page that wants to go elsewhere: will-navigate decides', async () => {
 test('Chromium\'s numbers for WebKit\'s errors', () => {
   assert.equal(T.chromiumCode({ domain: 'NSURLErrorDomain', code: -1003 }), -105);
   assert.equal(T.chromiumCode({ domain: 'WebKitErrorDomain', code: 102 }), -3);
+  assert.equal(T.chromiumCode({ domain: 'WebKitErrorDomain', code: 103 }), -312);
   assert.equal(T.chromiumCode({ domain: 'net', code: -106 }), -106);
   assert.equal(T.chromiumCode({ domain: 'x', code: 1 }), -2);
 });

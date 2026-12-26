@@ -5,7 +5,6 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{mpsc, Mutex};
-use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager, Webview, Wry};
@@ -31,7 +30,6 @@ struct Page {
 }
 thread_local! {
     static PAGES: RefCell<HashMap<String, Page>> = RefCell::default();
-    static HIT: RefCell<HashMap<String, (Instant, Value)>> = RefCell::default();
     static FRAME: Cell<Frame> = const { Cell::new(Frame::Top) };
 }
 /// Message boxes that are open: the window of each, by the caller's number.
@@ -49,6 +47,9 @@ fn taken(get: impl FnOnce(*mut PWSTR) -> Win) -> String {
     webview2_com::take_pwstr(p)
 }
 
+pub fn known(label: &str) -> bool {
+    PAGES.with_borrow(|p| p.contains_key(label))
+}
 fn on_page<T: Send + 'static>(app: &AppHandle, label: &str, f: impl FnOnce(&Page) -> Answer<T> + Send + 'static) -> Answer<T> {
     let label = label.to_string();
     on_main(app, move |_| PAGES.with_borrow(|p| f(p.get(&label).ok_or_else(|| format!("no window {label}"))?)))?
@@ -118,14 +119,9 @@ unsafe fn listen(app: AppHandle, label: &str, controller: ICoreWebView2Controlle
             let label = label.to_string();
             move |_, args| {
                 let Some(args) = args else { return Ok(()) };
-                let found = HIT.with_borrow_mut(|h| h.remove(&label)).filter(|(at, _)| at.elapsed() < Duration::from_secs(3));
-                if let Some((_, mut params)) = found {
-                    if let Some(p) = params.as_object_mut() {
-                        p.remove("word");
-                    }
+                if super::menu(&label) {
                     // SAFETY: the event is live during this call.
                     unsafe { args.SetHandled(true) }?;
-                    crate::ops::event("page", "menu", json!({ "label": label, "params": params }));
                 }
                 Ok(())
             }
@@ -170,9 +166,11 @@ fn chromium(s: COREWEBVIEW2_WEB_ERROR_STATUS) -> Option<i32> {
     })
 }
 
-pub fn hit(label: &str, params: &Value) {
-    HIT.with_borrow_mut(|h| h.insert(label.to_string(), (Instant::now(), params.clone())));
+/// WebView2 tells nobody which words it finds misspelt.
+pub fn misspelt(_: &str) -> Option<Vec<String>> {
+    None
 }
+pub const SEES_REQUESTS: bool = false;
 /// WebView2 asks only for the whole page; it cannot wait for an answer, so `Way::Ask` is answered by `may_open`.
 pub fn frame() -> Frame {
     let _ = |w: Way| matches!(w, Way::Ask);

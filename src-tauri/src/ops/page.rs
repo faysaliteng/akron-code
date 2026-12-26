@@ -2,11 +2,13 @@
 //! windows that show a page which is not the app's own. Node side: electron-shim/areas/page.js; what runs in the page:
 //! src-tauri/bridge/page-*.js. Each system has its own file; macOS is the one that was tried.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::{mpsc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
-use tauri::{AppHandle, Url, WebviewWindowBuilder, Wry};
+use tauri::{AppHandle, Manager, Url, WebviewWindowBuilder, Wry};
 
 #[cfg(target_os = "linux")]
 #[path = "page/linux.rs"]
@@ -25,6 +27,9 @@ const EVENTS_JS: &str = include_str!("../../bridge/page-events.js");
 
 pub fn run(app: &AppHandle, name: &str, a: &Value) -> Result<Value, String> {
     let label = text(a, "label");
+    if matches!(name, "load" | "eval" | "edit" | "capture" | "pdf" | "print") {
+        attached(app, label)?;
+    }
     match name {
         "start" => start(app),
         "prepare" => {
@@ -49,6 +54,21 @@ pub fn run(app: &AppHandle, name: &str, a: &Value) -> Result<Value, String> {
         #[cfg(feature = "drive")]
         "test" => os::test(app, label, a),
         _ => Err(format!("not available in the Tauri build yet: page.{name}")),
+    }
+}
+
+/// A new window exists for the Node side before the main thread has attached its page here.
+fn attached(app: &AppHandle, label: &str) -> Result<(), String> {
+    let end = Instant::now() + Duration::from_secs(20);
+    loop {
+        let own = label.to_string();
+        if on_main(app, move |_| os::known(&own))? {
+            return Ok(());
+        }
+        if app.get_webview_window(label).is_none() || Instant::now() > end {
+            return Err(format!("no window {label}"));
+        }
+        std::thread::sleep(Duration::from_millis(15));
     }
 }
 
@@ -169,14 +189,37 @@ fn start(app: &AppHandle) -> Result<Value, String> {
     Ok(Value::Null)
 }
 
+thread_local! {
+    /// The last right click in each window's page. Main thread, like everything that a page says.
+    static HIT: RefCell<HashMap<String, (Instant, Value)>> = RefCell::default();
+}
+fn hit(label: &str) -> Option<Value> {
+    HIT.with_borrow_mut(|h| h.remove(label)).filter(|(at, _)| at.elapsed() < Duration::from_secs(3)).map(|(_, p)| p)
+}
+/// The page left a right click to the app: the back end builds the menu from what was hit (electron/main.js,
+/// attachContextMenu). `false`: nothing was hit, so it is another menu, such as the list of a `<select>`.
+fn menu(label: &str) -> bool {
+    let Some(mut params) = hit(label) else { return false };
+    let word = params.as_object_mut().and_then(|p| p.remove("word")).and_then(|w| w.as_str().map(String::from)).unwrap_or_default();
+    if let Some((word, guesses)) = Some(word).filter(|w| !w.is_empty()).and_then(|w| os::misspelt(&w).map(|g| (w, g))) {
+        (params["misspelledWord"], params["dictionarySuggestions"]) = (json!(word), json!(guesses));
+    }
+    crate::ops::event("page", "menu", json!({ "label": label, "params": params }));
+    true
+}
+
 /// What a page script (page-events.js) reported.
 fn heard(app: &AppHandle, label: &str, m: &Value) {
     let mut v = m.clone();
     v["label"] = json!(label);
     match text(m, "k") {
-        "menu" => os::hit(label, &m["v"]),
+        "hit" => {
+            HIT.with_borrow_mut(|h| h.insert(label.to_string(), (Instant::now(), m["v"].clone())));
+        }
+        "kept" => drop(hit(label)),
+        "menu" => drop(menu(label)),
         "console" => crate::ops::event("page", "console", v),
-        "resource" => crate::ops::event("page", "resource", v),
+        "resource" if !os::SEES_REQUESTS => crate::ops::event("page", "resource", v),
         "input" => crate::ops::event("page", "input", json!({ "label": label, "input": m["v"] })),
         "print" if !crate::host::unseen() => {
             let (app, label) = (app.clone(), label.to_string());

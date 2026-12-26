@@ -3,16 +3,15 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::ffi::CStr;
+use std::ffi::{c_void, CStr};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{mpsc, OnceLock};
-use std::time::{Duration, Instant};
 
 use block2::{Block, RcBlock};
 use objc2::rc::{Allocated, Retained, Weak};
 use objc2::runtime::{AnyClass, AnyObject, Bool, Imp, NSObject, Sel};
 use objc2::{define_class, ffi, msg_send, sel, AnyThread, DefinedClass};
-use objc2_foundation::{NSData, NSError, NSPoint, NSRange, NSRect, NSSize, NSString};
+use objc2_foundation::{NSData, NSError, NSMutableData, NSPoint, NSRange, NSRect, NSSize, NSString};
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager, Webview, Wry};
 
@@ -36,8 +35,6 @@ unsafe impl Send for Carried {}
 
 thread_local! {
     static VIEWS: RefCell<HashMap<String, Weak<AnyObject>>> = RefCell::default();
-    /// The last right click in each window's page.
-    static HIT: RefCell<HashMap<String, (Instant, Value)>> = RefCell::default();
     static FRAME: Cell<Option<Frame>> = const { Cell::new(None) };
     /// What has to live until its window closes or its work is done.
     static OPEN: RefCell<HashMap<u64, Dialog>> = RefCell::default();
@@ -61,6 +58,9 @@ fn error_text(e: *mut NSError) -> String {
     unsafe { e.as_ref() }.map(|e| e.localizedDescription().to_string()).unwrap_or_default()
 }
 
+pub fn known(label: &str) -> bool {
+    view(label).is_ok()
+}
 fn view(label: &str) -> Answer<Obj> {
     VIEWS.with_borrow(|v| v.get(label).and_then(Weak::load)).ok_or_else(|| format!("no window {label}"))
 }
@@ -123,6 +123,7 @@ pub fn attach(w: &Webview<Wry>) {
             let _: () = msg_send![controller, addUserScript: &*script];
 
             teach(&view);
+            watch(&view, &label);
             VIEWS.with_borrow_mut(|v| {
                 v.retain(|_, w| w.load().is_some());
                 v.insert(label, Weak::from_retained(&view));
@@ -136,6 +137,72 @@ pub fn attach(w: &Webview<Wry>) {
 fn world() -> Obj {
     // SAFETY: a class method that gives the world of that name, always the same one.
     unsafe { msg_send![class(c"WKContentWorld"), worldWithName: &*string("akron-page")] }
+}
+
+/// WebKit tells of every request of a page, though it does not promise to (its header is private): so it is asked first
+/// whether it can. The page's own knowledge (page-events.js) has no status and does not hear of a failed `fetch`.
+pub const SEES_REQUESTS: bool = true;
+define_class!(
+    // SAFETY: as above.
+    #[unsafe(super(NSObject))]
+    #[name = "AkronPageRequests"]
+    #[ivars = String]
+    struct Requests;
+
+    impl Requests {
+        #[unsafe(method(webView:resourceLoad:didCompleteWithError:response:))]
+        fn ended(&self, _: &AnyObject, load: &AnyObject, error: *mut NSError, response: *mut AnyObject) {
+            // SAFETY: WebKit hands out live objects, or null for the last two.
+            unsafe { self.tell(load, error.as_ref(), response.as_ref()) }
+        }
+    }
+);
+impl Requests {
+    unsafe fn tell(&self, load: &AnyObject, error: Option<&NSError>, response: Option<&AnyObject>) {
+        let label = self.ivars();
+        let status: isize = match response {
+            Some(r) if msg_send![r, respondsToSelector: sel!(statusCode)] => msg_send![r, statusCode],
+            _ => 0,
+        };
+        // Of the app's own pages only what went wrong; a page that is being checked is counted in full.
+        if error.is_none() && status < 400 && !super::contents().contains_key(label) {
+            return;
+        }
+        let url: Option<Obj> = msg_send![load, originalURL];
+        let url = url.map(|u| string_of(msg_send![&*u, absoluteString])).unwrap_or_default();
+        let above: Option<Obj> = msg_send![load, parentFrame];
+        let kind: isize = msg_send![load, resourceType];
+        let kind = match kind {
+            3 if above.is_none() => "mainFrame",
+            3 => "subFrame",
+            4 | 12 => "xhr",
+            5 => "image",
+            6 => "media",
+            7 => "object",
+            1 | 9 => "ping",
+            2 => "cspReport",
+            10 => "script",
+            11 | 13 => "stylesheet",
+            _ => "other",
+        };
+        let cached: bool = msg_send![load, loadedFromCache];
+        let error = error.map(|e| json!({ "domain": e.domain().to_string(), "code": e.code() }));
+        let v = json!({ "label": label, "url": url.chars().take(2000).collect::<String>(), "method": string_of(msg_send![load, originalHTTPMethod]), "type": kind, "status": status, "error": error, "cached": cached });
+        crate::ops::event("page", "resource", v);
+    }
+}
+unsafe fn watch(view: &AnyObject, label: &str) {
+    static KEY: u8 = 0;
+    if !msg_send![view, respondsToSelector: sel!(_setResourceLoadDelegate:)] {
+        eprintln!("[page] this macOS does not tell of requests");
+        return;
+    }
+    let r = Requests::alloc().set_ivars(label.to_string());
+    let r: Retained<Requests> = msg_send![super(r), init];
+    let _: () = msg_send![view, _setResourceLoadDelegate: &*r];
+    // The view does not keep it; now it does.
+    let own: *mut AnyObject = Retained::as_ptr(&r).cast_mut().cast();
+    ffi::objc_setAssociatedObject(std::ptr::from_ref(view).cast_mut(), std::ptr::addr_of!(KEY).cast(), own, ffi::OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
 /// Adds the methods that wry leaves out to its classes. Adding one that is already there does nothing.
@@ -311,44 +378,34 @@ fn key_name(code: u16) -> Option<&'static str> {
 
 // ---- the right-click menu
 
-pub fn hit(label: &str, params: &Value) {
-    HIT.with_borrow_mut(|h| h.insert(label.to_string(), (Instant::now(), params.clone())));
-}
-
-/// WebKit is about to show its own menu: the page did not keep the click for itself. Its items go, the back end builds
-/// Electron's menu from what was hit (electron/main.js, attachContextMenu).
+/// WebKit is about to show a menu of its own. After a right click that is the case only where the page stopped the event
+/// on its way (page-events.js): its items go, and ours comes. An empty menu would still wait for a click, so it is closed.
 unsafe extern "C-unwind" fn will_open_menu(this: &AnyObject, _: Sel, menu: &AnyObject, event: *mut AnyObject) {
     let _: () = msg_send![super(this, class(c"WKWebView")), willOpenMenu: menu, withEvent: event];
-    let found = label_of(this).and_then(|l| HIT.with_borrow_mut(|h| h.remove(&l)).filter(|(at, _)| at.elapsed() < Duration::from_secs(3)).map(|(_, p)| (l, p)));
-    // Another menu, such as the list of a <select>: WebKit's own, as it is.
-    if let Some((label, mut params)) = found {
+    let ours = label_of(this).is_some_and(|l| super::menu(&l));
+    if ours || crate::host::unseen() {
         let _: () = msg_send![menu, removeAllItems];
-        spelling(&mut params);
-        crate::ops::event("page", "menu", json!({ "label": label, "params": params }));
-    }
-    if crate::host::unseen() {
-        let _: () = msg_send![menu, removeAllItems];
-        let _: () = msg_send![menu, cancelTracking];
+        let modes: Obj = msg_send![class(c"NSArray"), arrayWithObject: &*string("NSEventTrackingRunLoopMode")];
+        let none = std::ptr::null::<AnyObject>();
+        let _: () = msg_send![menu, performSelector: sel!(cancelTrackingWithoutAnimation), withObject: none, afterDelay: 0.0f64, inModes: &*modes];
     }
 }
 
-/// WebKit selects the word that was hit; the system says whether it is misspelt and what may have been meant.
-unsafe fn spelling(params: &mut Value) {
-    let word = params.as_object_mut().and_then(|p| p.remove("word")).and_then(|w| w.as_str().map(String::from)).unwrap_or_default();
-    if word.is_empty() {
-        return;
+/// WebKit has selected the word that was hit; the system says whether it is misspelt and what may have been meant.
+pub fn misspelt(word: &str) -> Option<Vec<String>> {
+    // SAFETY: plain calls with live objects on the main thread.
+    unsafe {
+        let checker: Obj = msg_send![class(c"NSSpellChecker"), sharedSpellChecker];
+        let w = string(word);
+        let bad: NSRange = msg_send![&*checker, checkSpellingOfString: &*w, startingAt: 0isize];
+        if bad.length == 0 {
+            return None;
+        }
+        let all = NSRange::new(0, w.length());
+        let none = std::ptr::null::<NSString>();
+        let guesses: Option<Obj> = msg_send![&*checker, guessesForWordRange: all, inString: &*w, language: none, inSpellDocumentWithTag: 0isize];
+        Some(list(guesses).into_iter().map(|g| string_of(Some(g))).take(5).collect())
     }
-    let checker: Obj = msg_send![class(c"NSSpellChecker"), sharedSpellChecker];
-    let w = string(&word);
-    let bad: NSRange = msg_send![&*checker, checkSpellingOfString: &*w, startingAt: 0isize];
-    if bad.length == 0 {
-        return;
-    }
-    let all = NSRange::new(0, w.length());
-    let none = std::ptr::null::<NSString>();
-    let guesses: Option<Obj> = msg_send![&*checker, guessesForWordRange: all, inString: &*w, language: none, inSpellDocumentWithTag: 0isize];
-    params["misspelledWord"] = json!(word);
-    params["dictionarySuggestions"] = json!(list(guesses).into_iter().map(|g| string_of(Some(g))).take(5).collect::<Vec<_>>());
 }
 unsafe fn list(a: Option<Obj>) -> Vec<Obj> {
     let Some(a) = a else { return vec![] };
@@ -452,8 +509,11 @@ unsafe fn stand_behind(view: &AnyObject) {
     let _: () = msg_send![&*w, setExcludedFromWindowsMenu: true];
     let _: () = msg_send![&*w, setCollectionBehavior: 1u64 << 3 | 1 << 6]; // transient, not in the cycle
     let _: () = msg_send![&*w, setIgnoresMouseEvents: true];
-    let _: () = msg_send![&*w, setFrameOrigin: NSPoint::new(-30000.0, 100.0)];
-    let _: () = msg_send![&*w, orderFrontRegardless];
+    // Not public, so it is asked for first: without it WebKit takes a page that nobody can see for a hidden one.
+    if msg_send![view, respondsToSelector: sel!(_setWindowOcclusionDetectionEnabled:)] {
+        let _: () = msg_send![view, _setWindowOcclusionDetectionEnabled: false];
+    }
+    crate::unseen::order_far(&w);
 }
 
 pub fn eval(app: &AppHandle, label: &str, code: &str, expr: bool) -> Answer<Value> {
@@ -599,7 +659,11 @@ unsafe fn run_print(view: &AnyObject, info: &AnyObject, panels: bool, tx: mpsc::
 
 pub fn pdf(app: &AppHandle, label: &str, p: &Paper) -> Answer<Vec<u8>> {
     let file = super::temp_file("pdf")?;
-    let (path, size, m, scale, colours) = (file.to_string_lossy().into_owned(), NSSize::new(p.width, p.height), p.margins, p.scale, p.background);
+    // WebKit lays a page out at 1.25 pixels to the point, Chromium at 96 pixels to the inch, and with a scale in
+    // NSPrintInfo WebKit loses its page breaks. So the page is printed on a sheet of another size, which is then drawn
+    // into the one that was asked for.
+    let k = p.scale * 1.25 * 72.0 / 96.0;
+    let (path, size, m, colours) = (file.to_string_lossy().into_owned(), NSSize::new(p.width / k, p.height / k), p.margins.map(|x| x / k), p.background);
     let done = later(app, label, move |v, tx| {
         // SAFETY: plain calls with live objects on the main thread.
         unsafe {
@@ -617,7 +681,6 @@ pub fn pdf(app: &AppHandle, label: &str, p: &Paper) -> Answer<Vec<u8>> {
             let _: () = msg_send![&*info, setRightMargin: m[1]];
             let _: () = msg_send![&*info, setBottomMargin: m[2]];
             let _: () = msg_send![&*info, setLeftMargin: m[3]];
-            let _: () = msg_send![&*info, setScalingFactor: scale];
             let _: () = msg_send![&*info, setHorizontallyCentered: false];
             let _: () = msg_send![&*info, setVerticallyCentered: false];
             let _: () = msg_send![&*info, setJobDisposition: NSPrintSaveJob];
@@ -629,7 +692,55 @@ pub fn pdf(app: &AppHandle, label: &str, p: &Paper) -> Answer<Vec<u8>> {
     });
     let bytes = done.and_then(|()| std::fs::read(&file).map_err(|e| format!("no PDF was made: {e}")));
     let _ = std::fs::remove_file(&file);
-    bytes
+    resized(&bytes?, k, p.width, p.height).ok_or_else(|| "the PDF could not be read".into())
+}
+
+#[link(name = "CoreGraphics", kind = "framework")]
+extern "C" {
+    fn CGDataProviderCreateWithCFData(d: *const NSData) -> *mut c_void;
+    fn CGDataProviderRelease(p: *mut c_void);
+    fn CGPDFDocumentCreateWithProvider(p: *mut c_void) -> *mut c_void;
+    fn CGPDFDocumentRelease(d: *mut c_void);
+    fn CGPDFDocumentGetNumberOfPages(d: *mut c_void) -> usize;
+    fn CGPDFDocumentGetPage(d: *mut c_void, n: usize) -> *mut c_void;
+    fn CGDataConsumerCreateWithCFData(d: *const NSMutableData) -> *mut c_void;
+    fn CGDataConsumerRelease(c: *mut c_void);
+    fn CGPDFContextCreate(to: *mut c_void, sheet: *const NSRect, info: *const c_void) -> *mut c_void;
+    fn CGPDFContextBeginPage(c: *mut c_void, info: *const c_void);
+    fn CGPDFContextEndPage(c: *mut c_void);
+    fn CGPDFContextClose(c: *mut c_void);
+    fn CGContextScaleCTM(c: *mut c_void, x: f64, y: f64);
+    fn CGContextDrawPDFPage(c: *mut c_void, page: *mut c_void);
+    fn CGContextRelease(c: *mut c_void);
+}
+/// Every page of a PDF `k` times as large, on a sheet of the given size. Text stays text.
+fn resized(pdf: &[u8], k: f64, width: f64, height: f64) -> Option<Vec<u8>> {
+    let (from, to) = (NSData::with_bytes(pdf), NSMutableData::new());
+    let sheet = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(width, height));
+    // SAFETY: NSData is CFData; what is created here is released here, and a page belongs to its document.
+    unsafe {
+        let provider = CGDataProviderCreateWithCFData(&*from);
+        let doc = CGPDFDocumentCreateWithProvider(provider);
+        CGDataProviderRelease(provider);
+        if doc.is_null() {
+            return None;
+        }
+        let consumer = CGDataConsumerCreateWithCFData(&*to);
+        let c = CGPDFContextCreate(consumer, &sheet, std::ptr::null());
+        CGDataConsumerRelease(consumer);
+        if !c.is_null() {
+            for n in 1..=CGPDFDocumentGetNumberOfPages(doc) {
+                CGPDFContextBeginPage(c, std::ptr::null());
+                CGContextScaleCTM(c, k, k);
+                CGContextDrawPDFPage(c, CGPDFDocumentGetPage(doc, n));
+                CGPDFContextEndPage(c);
+            }
+            CGPDFContextClose(c);
+            CGContextRelease(c);
+        }
+        CGPDFDocumentRelease(doc);
+    }
+    Some(to.to_vec()).filter(|v| !v.is_empty())
 }
 
 /// The system's own print window, as a sheet on the page's window.
@@ -1011,7 +1122,16 @@ mod drive {
                         said.push(string_of(msg_send![o, stringValue]));
                     }
                 });
-                Ok(json!({ "class": s.class().name().to_string_lossy(), "said": said, "buttons": buttons }))
+                // AppKit takes Return from the button and keeps it as the window's default.
+                let default: Option<Obj> = msg_send![&*s, defaultButtonCell];
+                let default = default.map(|c| string_of(msg_send![&*c, title])).unwrap_or_default();
+                Ok(json!({ "class": s.class().name().to_string_lossy(), "said": said, "buttons": buttons, "default": default }))
+            }
+            "where" => {
+                let f: NSRect = msg_send![&*w, frame];
+                let shown: bool = msg_send![&*w, isVisible];
+                let alpha: f64 = msg_send![&*w, alphaValue];
+                Ok(json!({ "x": f.origin.x, "y": f.origin.y, "shown": shown, "alpha": alpha, "seen": crate::unseen::guard::look(false).map(|w| w.at) }))
             }
             other => Err(format!("unknown test {other}")),
         }

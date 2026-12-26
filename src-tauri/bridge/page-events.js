@@ -56,9 +56,18 @@
     };
   }
 
-  // Sent for every right click, before the page decides. Whether a menu may come (the page did not keep the click for a
-  // menu of its own) is what the WebView then tells the shell itself.
-  g.addEventListener('contextmenu', function (e) { if (e.isTrusted) send({ k: 'menu', v: describe(e) }); }, true);
+  // What was hit is told first. A page may keep the click for a menu of its own (preventDefault), and it decides that in
+  // its listeners; one that is added now, on the way down, comes after all of them on the way up. Where the page stops the
+  // event on its way, the WebView opens its menu, and the shell puts ours in its place.
+  g.addEventListener('contextmenu', function (e) {
+    if (!e.isTrusted) return;
+    send({ k: 'hit', v: describe(e) });
+    g.addEventListener('contextmenu', function (e2) {
+      var kept = e2.defaultPrevented;
+      e2.preventDefault();
+      send({ k: kept ? 'kept' : 'menu' });
+    }, { once: true });
+  }, true);
 
   var where = function (e) { return { source: str(e.filename), line: e.lineno || 0 }; };
   g.addEventListener('error', function (e) {

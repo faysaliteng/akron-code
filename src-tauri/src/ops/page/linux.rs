@@ -3,7 +3,6 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::mpsc;
-use std::time::{Duration, Instant};
 
 use gtk::prelude::*;
 use serde_json::{json, Value};
@@ -20,11 +19,13 @@ const WORLD: &str = "akron-page";
 
 thread_local! {
     static VIEWS: RefCell<HashMap<String, WebView>> = RefCell::default();
-    static HIT: RefCell<HashMap<String, (Instant, Value)>> = RefCell::default();
     static OPEN: RefCell<HashMap<u64, (gtk::MessageDialog, i32)>> = RefCell::default();
 }
 const NEVER: Option<&gtk::gio::Cancellable> = None;
 
+pub fn known(label: &str) -> bool {
+    VIEWS.with_borrow(|v| v.contains_key(label))
+}
 fn on_view<T: Send + 'static>(app: &AppHandle, label: &str, f: impl FnOnce(&WebView) -> Answer<T> + Send + 'static) -> Answer<T> {
     let label = label.to_string();
     on_main(app, move |_| {
@@ -57,15 +58,7 @@ pub fn attach(w: &Webview<Wry>) {
             m.add_script(&UserScript::for_world(&script, UserContentInjectedFrames::AllFrames, UserScriptInjectionTime::Start, WORLD, &[], &[]));
         }
         let own = label.clone();
-        view.connect_context_menu(move |_, _, _, _| {
-            let found = HIT.with_borrow_mut(|h| h.remove(&own)).filter(|(at, _)| at.elapsed() < Duration::from_secs(3));
-            let Some((_, mut params)) = found else { return false };
-            if let Some(p) = params.as_object_mut() {
-                p.remove("word");
-            }
-            crate::ops::event("page", "menu", json!({ "label": own, "params": params }));
-            true
-        });
+        view.connect_context_menu(move |_, _, _, _| super::menu(&own));
         let own = label.clone();
         view.connect_load_failed(move |_, _, url, e| {
             crate::ops::event("page", "failed", json!({ "label": own, "domain": "net", "code": chromium(e), "text": e.message(), "url": url }));
@@ -101,9 +94,11 @@ fn chromium(e: &gtk::glib::Error) -> i32 {
     }
 }
 
-pub fn hit(label: &str, params: &Value) {
-    HIT.with_borrow_mut(|h| h.insert(label.to_string(), (Instant::now(), params.clone())));
+/// WebKitGTK puts its guesses only into its own menu.
+pub fn misspelt(_: &str) -> Option<Vec<String>> {
+    None
 }
+pub const SEES_REQUESTS: bool = false;
 /// wry answers at once and does not say for which frame it asks, so `Way::Ask` is answered by `may_open`.
 pub fn frame() -> Frame {
     let _ = |w: Way| matches!(w, Way::Ask);

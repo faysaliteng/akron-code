@@ -204,15 +204,17 @@ function openForeign(win, url) {
 }
 
 /** Electron's error of a page that did not load. */
-const NET = { '-1': 'ERR_IO_PENDING', '-2': 'ERR_FAILED', '-3': 'ERR_ABORTED', '-6': 'ERR_FILE_NOT_FOUND', '-7': 'ERR_TIMED_OUT', '-20': 'ERR_BLOCKED_BY_CLIENT', '-100': 'ERR_CONNECTION_CLOSED', '-101': 'ERR_CONNECTION_RESET', '-102': 'ERR_CONNECTION_REFUSED', '-105': 'ERR_NAME_NOT_RESOLVED', '-106': 'ERR_INTERNET_DISCONNECTED', '-118': 'ERR_CONNECTION_TIMED_OUT', '-200': 'ERR_CERT_COMMON_NAME_INVALID', '-201': 'ERR_CERT_DATE_INVALID', '-202': 'ERR_CERT_AUTHORITY_INVALID', '-300': 'ERR_INVALID_URL', '-301': 'ERR_DISALLOWED_URL_SCHEME', '-310': 'ERR_TOO_MANY_REDIRECTS', '-324': 'ERR_EMPTY_RESPONSE' };
+const NET = { '-1': 'ERR_IO_PENDING', '-2': 'ERR_FAILED', '-3': 'ERR_ABORTED', '-6': 'ERR_FILE_NOT_FOUND', '-7': 'ERR_TIMED_OUT', '-20': 'ERR_BLOCKED_BY_CLIENT', '-100': 'ERR_CONNECTION_CLOSED', '-101': 'ERR_CONNECTION_RESET', '-102': 'ERR_CONNECTION_REFUSED', '-105': 'ERR_NAME_NOT_RESOLVED', '-106': 'ERR_INTERNET_DISCONNECTED', '-118': 'ERR_CONNECTION_TIMED_OUT', '-200': 'ERR_CERT_COMMON_NAME_INVALID', '-201': 'ERR_CERT_DATE_INVALID', '-202': 'ERR_CERT_AUTHORITY_INVALID', '-300': 'ERR_INVALID_URL', '-301': 'ERR_DISALLOWED_URL_SCHEME', '-302': 'ERR_UNKNOWN_URL_SCHEME', '-310': 'ERR_TOO_MANY_REDIRECTS', '-312': 'ERR_UNSAFE_PORT', '-324': 'ERR_EMPTY_RESPONSE' };
 function failure(code, url) {
   const name = NET[code] || 'ERR_FAILED';
   return Object.assign(new Error(`${name} (${code}) loading '${String(url).slice(0, 2000)}'`), { code: name, errno: code, url });
 }
 // NSURLError (and WebKit's own) in Chromium's numbers.
 const APPLE = { '-999': -3, '-1000': -300, '-1002': -301, '-1001': -118, '-1003': -105, '-1006': -105, '-1004': -102, '-1005': -101, '-1007': -310, '-1009': -106, '-1011': -324, '-1100': -6, '-1102': -6, '-1200': -200, '-1201': -201, '-1202': -202, '-1203': -202, '-1204': -201 };
-const chromiumCode = ({ domain, code }) => (domain === 'NSURLErrorDomain' ? APPLE[code] || -2 : domain === 'WebKitErrorDomain' && code === 102 ? -3 : domain === 'WebKitErrorDomain' && code === 104 ? -20 : domain === 'net' ? code : -2);
+const WEBKIT = { 101: -302, 102: -3, 103: -312, 104: -20 };
+const chromiumCode = ({ domain, code }) => (domain === 'NSURLErrorDomain' ? APPLE[code] || -2 : domain === 'WebKitErrorDomain' ? WEBKIT[code] || -2 : domain === 'net' ? code : -2);
 
+let requests = 0;
 const LEVEL = { info: 1, warning: 2, error: 3 };
 const STATUS = require('http').STATUS_CODES;
 function log(wc, level, message, line = 0, sourceId = '') {
@@ -227,12 +229,17 @@ function listen() {
     if (/^key/.test(input.type)) wc.emit('before-input-event', event(), { code: '', isComposing: false, location: 0, modifiers: [], ...input });
     wc.emit('input-event', event(), input);
   });
-  on('resource', (wc, { url, type, status }) => {
-    const d = { id: 0, url: urls.toElectronUrl(url), method: 'GET', resourceType: type, webContentsId: wc.id, statusCode: status, error: status ? '' : 'net::ERR_FAILED', fromCache: false };
+  on('resource', (wc, { url, type, status, method = 'GET', error, cached = false }) => {
+    const code = status ? 0 : chromiumCode(error || {});
+    const why = status ? '' : `net::${NET[code] || 'ERR_FAILED'}`;
+    const d = { id: ++requests, url: urls.toElectronUrl(url), method, resourceType: type, webContentsId: wc.id, statusCode: status, error: why, fromCache: cached };
     const wr = wc.session && wc.session.webRequest;
-    if (wr && wr._tell) wr._tell(status ? 'onCompleted' : 'onErrorOccurred', d);
-    log(wc, 'error', `Failed to load resource: ${status ? `the server responded with a status of ${status} (${STATUS[status] || ''})` : d.error}`, 0, d.url);
-    if (type === 'subFrame' && !status) wc.emit('did-fail-load', event(), -2, 'ERR_FAILED', d.url, false, 0, 0);
+    // It is told when it is over; what may not be reached at all is in BLOCKS.
+    if (wr && wr._tell) { wr._tell('onBeforeRequest', d); wr._tell(status ? 'onCompleted' : 'onErrorOccurred', d); }
+    if (status && status < 400) return;
+    if (code === -3 || (type === 'mainFrame' && !status)) return; // given up, or told as did-fail-load
+    log(wc, 'error', `Failed to load resource: ${status ? `the server responded with a status of ${status} (${STATUS[status] || ''})` : why}`, 0, d.url);
+    if (type === 'subFrame' && !status) wc.emit('did-fail-load', event(), code, NET[code] || 'ERR_FAILED', d.url, false, 0, 0);
   });
   on('failed', (wc, m) => {
     const code = chromiumCode(m); const url = urls.toElectronUrl(m.url || (wc._win && wc._win._target) || '');
