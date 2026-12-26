@@ -2984,6 +2984,7 @@
 "Voice type comment (Whisper)":"Sprachkommentar eingeben (Whisper)",
 "Voice type with built-in Whisper model":"Spracheingabe mit integriertem Whisper-Modell",
 "Wait for the current reply in this conversation to finish before retrying.":"Warte, bis die aktuelle Antwort in dieser Unterhaltung abgeschlossen ist, bevor du es erneut versuchst.",
+"The message replaced the text you were writing. Undo brings your text back.":"Die Nachricht hat deinen angefangenen Text ersetzt. Mit „Widerrufen“ kommt er zurück.",
 "Waiting for GitHub…":"Warten auf GitHub…",
 "Waiting for activity…":"Warte auf Aktivität…",
 "Waiting for answer":"Warte auf Antwort",

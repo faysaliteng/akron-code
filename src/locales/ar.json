@@ -2984,6 +2984,7 @@
 "Voice type comment (Whisper)":"تعليق بالكتابة الصوتية (Whisper)",
 "Voice type with built-in Whisper model":"كتابة صوتية بنموذج Whisper المدمج",
 "Wait for the current reply in this conversation to finish before retrying.":"انتظر انتهاء الرد الحالي في هذه المحادثة قبل إعادة المحاولة.",
+"The message replaced the text you were writing. Undo brings your text back.":"حلّت الرسالة محل النص الذي كنت تكتبه. استخدم «تراجع» لاستعادته.",
 "Waiting for GitHub…":"في انتظار GitHub…",
 "Waiting for activity…":"في انتظار النشاط…",
 "Waiting for answer":"في انتظار الإجابة",

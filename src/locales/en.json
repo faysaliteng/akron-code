@@ -3411,6 +3411,7 @@
 "Voice type with built-in Whisper model",
 "WARN",
 "Wait for the current reply in this conversation to finish before retrying.",
+"The message replaced the text you were writing. Undo brings your text back.",
 "Waiting for GitHub…",
 "Waiting for activity…",
 "Waiting for answer",

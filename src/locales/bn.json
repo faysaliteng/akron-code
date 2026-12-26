@@ -2984,6 +2984,7 @@
 "Voice type comment (Whisper)":"ভয়েসে মন্তব্য লিখুন (Whisper)",
 "Voice type with built-in Whisper model":"বিল্ট-ইন Whisper মডেল দিয়ে ভয়েসে লিখুন",
 "Wait for the current reply in this conversation to finish before retrying.":"পুনরায় চেষ্টা করার আগে এই কথোপকথনের বর্তমান উত্তর শেষ হওয়া পর্যন্ত অপেক্ষা করুন।",
+"The message replaced the text you were writing. Undo brings your text back.":"আপনি যে লেখাটি লিখছিলেন, বার্তাটি তার জায়গায় এসেছে। আনডু করলে আপনার লেখা ফিরে আসবে।",
 "Waiting for GitHub…":"GitHub-এর জন্য অপেক্ষা করা হচ্ছে…",
 "Waiting for activity…":"কার্যকলাপের অপেক্ষায়…",
 "Waiting for answer":"উত্তরের অপেক্ষায়",

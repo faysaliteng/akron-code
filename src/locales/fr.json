@@ -2984,6 +2984,7 @@
 "Voice type comment (Whisper)":"Saisir un commentaire à la voix (Whisper)",
 "Voice type with built-in Whisper model":"Saisie vocale avec le modèle Whisper intégré",
 "Wait for the current reply in this conversation to finish before retrying.":"Attendez la fin de la réponse en cours dans cette conversation avant de réessayer.",
+"The message replaced the text you were writing. Undo brings your text back.":"Le message a remplacé le texte que vous écriviez. « Annuler » le fait revenir.",
 "Waiting for GitHub…":"En attente de GitHub…",
 "Waiting for activity…":"En attente d'activité…",
 "Waiting for answer":"En attente d'une réponse",

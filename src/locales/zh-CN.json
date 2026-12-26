@@ -2984,6 +2984,7 @@
 "Voice type comment (Whisper)":"语音输入评论 (Whisper)",
 "Voice type with built-in Whisper model":"使用内置 Whisper 模型语音输入",
 "Wait for the current reply in this conversation to finish before retrying.":"请等待此对话中的当前回复完成后再重试。",
+"The message replaced the text you were writing. Undo brings your text back.":"这条消息替换了您正在输入的文字。使用“撤销”可以恢复。",
 "Waiting for GitHub…":"正在等待 GitHub…",
 "Waiting for activity…":"等待活动…",
 "Waiting for answer":"等待回答",

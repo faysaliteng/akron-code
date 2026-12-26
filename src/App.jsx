@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo, startTransition } from 'react';
 import { bestOfNFromText } from './utils/bestOfNIntent.js'; import { MentionChips, mentionsForText } from './components/chat/MentionChips.jsx'; // @-mention chips (Cursor parity)
+import { putInBox } from './utils/putInBox.js';
 import { marked } from 'marked';
 import hljs from 'highlight.js/lib/common';
 import DOMPurify from 'dompurify';
@@ -2002,7 +2003,7 @@ export default function App() {
     else setError('❌ Export failed: ' + (r.error || 'unknown'));
   }, []);
   const editMessage = (m) => {
-    if (inputRef.current) { inputRef.current.value = m.content || ''; inputRef.current.dispatchEvent(new Event('input', { bubbles: true })); inputRef.current.focus(); }
+    if (putInBox(inputRef.current, m.content)) setNotice('The message replaced the text you were writing. Undo brings your text back.');
   };
   const deleteMessage = (convId, idx) => {
     setConvs((cs) => cs.map((c) => (c.id === convId ? { ...c, messages: c.messages.filter((_, i) => i !== idx) } : c)));

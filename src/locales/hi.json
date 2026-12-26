@@ -2984,6 +2984,7 @@
 "Voice type comment (Whisper)":"वॉइस से टिप्पणी टाइप करें (Whisper)",
 "Voice type with built-in Whisper model":"बिल्ट-इन Whisper मॉडल से वॉइस टाइप करें",
 "Wait for the current reply in this conversation to finish before retrying.":"पुनः प्रयास से पहले इस बातचीत का वर्तमान उत्तर पूरा होने तक प्रतीक्षा करें।",
+"The message replaced the text you were writing. Undo brings your text back.":"संदेश ने आपके लिखे जा रहे पाठ की जगह ले ली है। “पूर्ववत करें” से आपका पाठ वापस आ जाएगा।",
 "Waiting for GitHub…":"GitHub की प्रतीक्षा है…",
 "Waiting for activity…":"गतिविधि की प्रतीक्षा…",
 "Waiting for answer":"उत्तर की प्रतीक्षा",
