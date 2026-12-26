@@ -109,7 +109,7 @@ function idle(monitor) {
   };
 }
 
-const untried = 'written, tested on that system by GitHub\'s machines as far as no person is needed; not yet seen by a person';
+const untried = 'written, not tried in the app yet';
 module.exports = {
   install,
   area,
@@ -126,10 +126,10 @@ module.exports = {
     window: {},
     features: {
       'Clipboard with pictures': { state: { win32: 'worse', linux: 'worse' }, note: `text, HTML and pictures: ${untried}` },
-      'Files dropped on the window': { state: { win32: 'worse', linux: 'worse' }, note: 'the page sees drags again, and the real paths come along: tried on macOS with a made-up drag; Windows and Linux: written, not tried' },
-      'Notifications, with a click that opens the chat': { state: { darwin: 'worse', win32: 'worse', linux: 'worse' }, note: 'a click opens the chat, tried up to the point where the system takes over; not yet seen with a real notification' },
+      'Files dropped on the window': { state: { darwin: 'worse', win32: 'worse', linux: 'worse' }, note: 'the page sees drags again, and the real paths come along: written, its parts tested; not tried in the app yet' },
+      'Notifications, with a click that opens the chat': { state: { darwin: 'worse', win32: 'worse', linux: 'worse' }, note: 'a click opens the chat: tested from the shell\'s message to the page; not yet seen with a real notification' },
       'Tray, menus, dock': null, // the menu of the Dock icon was always the system's own
-      'Links akron:// and helio://': { state: { darwin: 'worse', win32: 'worse', linux: 'worse' }, note: 'a link opens in the running app and one that starts the app is not lost; the entry in the system: written, not tried; the schemes must stand in the packages' },
+      'Links akron:// and helio://': { state: { darwin: 'worse', win32: 'worse', linux: 'worse' }, note: 'a link opens in the running app and one that starts the app is not lost: tested in the back end; the entry in the system: written, not tried; the schemes must stand in the packages' },
       'Start at login, keep awake': { state: { darwin: 'worse', win32: 'worse' }, note: 'start at login: written for macOS 13 and Windows, not tried; Linux as before' },
     },
   },

@@ -211,10 +211,10 @@ test('text, HTML and a picture on the system\'s clipboard, beside each other in 
   } finally { own.release(); }
 });
 
-test('the app\'s copy and paste go through it, without pbcopy or other tools, and HTML survives', async (t) => {
+test('the app\'s copy and paste go through it, without the tools of the system, and HTML survives', async (t) => {
   const { electron } = await theApp();
   if (process.platform === 'win32' && !GITHUB) { t.skip('Windows has one clipboard only, and it belongs to the person here'); return; }
-  assert.equal(electron.clipboard.exact, true, 'before anything is written: the stand-in must not use pbcopy, that is the clipboard of the person here');
+  assert.equal(electron.clipboard.exact, true, 'before anything is written: the stand-in must not use the tools of the system, they write to the clipboard of the person here');
   const native = require('../electron/native-clipboard').createNativeClipboard({ clipboardImpl: electron.clipboard, spawnSyncImpl: () => { throw new Error('a tool was started'); } });
   const wrote = native.writeNativeClipboard('you & me', '<i>you</i>', { detailed: true });
   assert.ok(wrote === true || wrote.ok, JSON.stringify(wrote));

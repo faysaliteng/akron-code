@@ -34,13 +34,28 @@ fn note(a: &Value) -> Result<Note, String> {
     })
 }
 
+/// A test run, seen or not: nothing of it may reach the notification centre of the person at this computer. Nobody sits
+/// at GitHub's machines. The back end hears "show", as if it had been shown; `system.tryClick` makes the click.
+fn kept(var: impl Fn(&str) -> Option<String>) -> bool {
+    var("GITHUB_ACTIONS").is_none() && (crate::host::unseen() || var("AKRON_TEST").as_deref() == Some("1"))
+}
+
 pub fn show(app: &AppHandle, a: &Value) -> Result<Value, String> {
-    system::show(app, note(a)?).map(|_| Value::Null)
+    let n = note(a)?;
+    if kept(|k| std::env::var(k).ok()) {
+        happened(n.id, "show", None);
+        return Ok(json!({ "kept": true }));
+    }
+    system::show(app, n).map(|_| Value::Null)
 }
 
 /// Takes one away again, on the screen and in the system's list.
 pub fn close(app: &AppHandle, a: &Value) -> Result<Value, String> {
-    system::close(app, note(a)?.id).map(|_| Value::Null)
+    let id = note(a)?.id;
+    if kept(|k| std::env::var(k).ok()) {
+        return Ok(Value::Null);
+    }
+    system::close(app, id).map(|_| Value::Null)
 }
 
 /// Every road from the system ends here, on whatever thread it comes in.
@@ -406,6 +421,14 @@ mod tests {
         assert!(note(&json!({ "id": 0 })).is_err());
         let n = note(&json!({ "id": 7, "title": "t", "body": "b" })).unwrap();
         assert_eq!((n.id, n.title.as_str(), n.body.as_str(), n.silent), (7, "t", "b", false));
+    }
+
+    #[test]
+    fn a_test_run_shows_nothing_to_the_person_at_this_computer() {
+        let with = |set: &'static [(&'static str, &'static str)]| kept(move |k| set.iter().find(|(n, _)| *n == k).map(|(_, v)| v.to_string()));
+        assert!(with(&[("AKRON_TEST", "1")]));
+        assert!(!with(&[("AKRON_TEST", "1"), ("GITHUB_ACTIONS", "true")]));
+        assert!(!with(&[]) || crate::host::unseen(), "a person's app shows them");
     }
 
     /// The real delegate gets the real message macOS sends on a click; only the answer object is made up, because the
