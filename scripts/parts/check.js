@@ -6,6 +6,8 @@
  * a worktree and a clone, the Python packages of the Office skills, npm, a small film, an answer of every server.
  *
  *   node scripts/parts/check.js [--out release/parts] [--only git,python] [--online: Git asks github.com over https]
+ *   node scripts/parts/check.js --app <Resources folder of a built app> [--platform darwin --arch arm64]
+ *       before a release: every part is inside that app, or the release named in electron/parts.json has its file
  */
 const fs = require('fs');
 const http = require('http');
@@ -79,7 +81,38 @@ async function server(d, t, id, parts) {
   return said.join(', ');
 }
 
+/** Where a part lies inside a built app, [] when it does not. */
+function inside(res, id, kind, key) {
+  const win = key.startsWith('win32');
+  const of = { git: [win ? 'runtimes/git/cmd/git.exe' : 'runtimes/git/bin/git'], python: [win ? 'runtimes/python/python.exe' : 'runtimes/python/bin/python3'], node: [win ? 'runtimes/node/node.exe' : 'runtimes/node/bin/node'], ffmpeg: [`app.asar.unpacked/node_modules/@ffmpeg-installer/${key}/ffmpeg${win ? '.exe' : ''}`] };
+  const reg = require('../../electron/ide/lsp-registry');
+  const files = of[id] || kind.servers.map((s) => `lsp-servers/node_modules/.bin/${reg.findServerById(s).bin}`);
+  return files.every((f) => fs.existsSync(path.join(res, f))) ? files : [];
+}
+
+async function checkApp(res, key) {
+  const { base, parts: made } = require('../../electron/parts.json');
+  let bad = 0;
+  for (const [id, kind] of Object.entries(require('../../electron/parts').KINDS)) {
+    const files = inside(res, id, kind, key);
+    const e = made[id] && made[id][key];
+    let said = files.length ? 'inside the app' : '';
+    if (files.length && /^(git|python|node)$/.test(id) && key === `${process.platform}-${process.arch}`) {
+      const home = fs.mkdtempSync(path.join(os.tmpdir(), 'akron-app-check-'));
+      try { said += `, ${run(path.join(res, files[0]), ['--version'], { env: bare(home), cwd: home })}`; } catch (x) { said = ''; } finally { fs.rmSync(home, { recursive: true, force: true }); }
+    } else if (!files.length && e) {
+      const r = await fetch(base + e.file, { method: 'HEAD' }).catch((x) => ({ status: x.message, headers: new Headers() }));
+      const size = Number(r.headers.get('content-length'));
+      if (r.status === 200 && size === e.size) said = `fetched when needed: ${e.file}`; else console.log(`     ${base}${e.file}: ${r.status}, ${size} of ${e.size} bytes`);
+    }
+    if (!said) bad++;
+    console.log(`${said ? 'ok  ' : 'BAD '} ${id.padEnd(15)} ${said || 'neither inside the app nor in the release'}`);
+  }
+  if (bad) process.exitCode = 1;
+}
+
 async function main() {
+  if (arg('app')) return checkApp(path.resolve(arg('app')), `${arg('platform', process.platform)}-${arg('arch', process.arch)}`);
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'akron-parts-check-'));
   const web = http.createServer((req, res) => { const f = path.join(OUT, path.basename(decodeURIComponent(req.url))); if (!fs.existsSync(f)) { res.writeHead(404).end(); return; } res.writeHead(200, { 'content-length': fs.statSync(f).size }); fs.createReadStream(f).pipe(res); });
   await new Promise((r) => web.listen(0, '127.0.0.1', r));

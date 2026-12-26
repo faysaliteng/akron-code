@@ -116,15 +116,15 @@ function getDependenciesStatus({ lspRoot = DEFAULT_LSP_ROOT } = {}) {
 
   const rootDir = path.join(__dirname, '..');
   const bundled = [
-    // Monaco ships compiled into dist/ (vendor-monaco + inline workers); the
-    // packaged app no longer carries its 80 MB node_modules copy.
+    // Monaco and xterm ship compiled into dist/ (vendor-monaco + inline workers); the
+    // packaged app no longer carries their node_modules copies.
     { id: 'monaco', label: 'Monaco Editor (Offline Workers)', ok: checkModuleResolvable('monaco-editor') || (() => { try { return fs.readdirSync(path.join(rootDir, 'dist', 'assets')).some((f) => /^vendor-monaco-.*\.js$/.test(f)); } catch (_) { return false; } })(), detail: 'Built-in ES workers & IntelliSense' },
-    { id: 'xterm', label: 'xterm.js + Search/WebLinks/Serialize', ok: checkModuleResolvable('@xterm/xterm') && checkModuleResolvable('@xterm/addon-search') && checkModuleResolvable('@xterm/addon-web-links') && checkModuleResolvable('@xterm/addon-serialize'), detail: 'Interactive terminal + addons' },
+    { id: 'xterm', label: 'xterm.js + Search/WebLinks/Serialize', ok: checkModuleResolvable('@xterm/xterm') || fs.existsSync(path.join(rootDir, 'dist', 'index.html')), detail: 'Interactive terminal + addons' },
     { id: 'ripgrep', label: 'Ripgrep Search (@vscode/ripgrep)', ok: !!rgBin, detail: rgBin ? rgBin.replace(require('os').homedir(), '~') : 'JS fallback active' },
     { id: 'watcher', label: 'File Watcher', ok: parcelWatcherOk || nativeByDesign, detail: parcelWatcherOk ? 'Native @parcel/watcher active' : nativeByDesign ? 'macOS FSEvents (fs.watch) active' : 'fs.watch fallback active' },
     { id: 'pty', label: 'PTY Terminal Host', ok: fs.existsSync(path.join(rootDir, 'electron', 'ide', 'pty-worker.js')), detail: process.platform === 'win32' ? 'ConPTY worker' : 'Kernel PTY + worker' },
     { id: 'ssh2', label: 'SSH Host Client (ssh2)', ok: checkModuleResolvable('ssh2'), detail: 'Built-in SSH + PTY transport' },
-    { id: 'browser-bot', label: 'Akron Browser Bot Extension', ok: fs.existsSync(path.join(rootDir, 'resources', 'akron-browser-bot', 'manifest.json')), detail: 'Bundled extension + 8766 bridge' },
+    { id: 'browser-bot', label: 'Akron Browser Bot Extension', ok: fs.existsSync(path.join(require('./browser-ext-installer').getBundledSourceExtensionDir(), 'manifest.json')), detail: 'Bundled extension + 8766 bridge' },
   ];
 
   const lspServers = OPTIONAL_LSPS.map((item) => {

@@ -377,7 +377,7 @@ test('only what can be fetched for this platform is left out of the package', as
   const build = async (platform, arch, config, env = {}) => {
     const own = config[{ darwin: 'mac', win32: 'win', linux: 'linux' }[platform]];
     await beforePack({ electronPlatformName: platform, arch, packager: { config, platformSpecificBuildOptions: own } }, { list, env });
-    return { rt: (own.extraResources.find((r) => r.from === 'vendor/runtimes') || {}).filter, servers: config.extraResources.some((r) => /lsp-servers/.test(r.from)), noVideo: config.files.some((f) => /^!.*ffmpeg-installer/.test(f)) };
+    return { rt: (own.extraResources.find((r) => r.from === 'vendor/runtimes') || {}).filter, servers: config.extraResources.some((r) => /lsp-servers/.test(r.from)), noVideo: config.files.flatMap((f) => (f && f.filter && !f.from ? f.filter : [f])).some((f) => /^!.*ffmpeg-installer/.test(f)) };
   };
   assert.deepEqual(await build('darwin', 3, pkg()), { rt: undefined, servers: false, noVideo: true });
   assert.deepEqual(await build('linux', 1, pkg()), { rt: ['node/**/*', 'git/**/*', 'python/**/*'], servers: true, noVideo: false }, 'no parts made for it yet: everything as before');
@@ -385,6 +385,13 @@ test('only what can be fetched for this platform is left out of the package', as
   assert.deepEqual((await build('win32', 1, both)).rt, ['node/**/*', 'python/**/*']);
   assert.deepEqual((await build('win32', 3, both)).rt, ['node/**/*', 'git/**/*', 'python/**/*'], 'the second processor of one build gets its own answer');
   assert.deepEqual(await build('darwin', 3, pkg(), { AKRON_PARTS_INSIDE: '1' }), { rt: ['node/**/*', 'git/**/*', 'python/**/*'], servers: true, noVideo: false }, 'a package for a computer without internet');
+  // What the packager really gets: it has made sets out of the strings by then, and a set that only leaves out packs everything.
+  const { getConfig } = require('app-builder-lib/out/util/config/config');
+  const config = await getConfig(ROOT, path.join(ROOT, 'build', 'electron-builder.signed.cjs'), null);
+  const whole = JSON.stringify(config.files);
+  assert.equal((await build('darwin', 3, config)).noVideo, true);
+  for (const f of config.files) assert.ok(typeof f === 'object' && f.filter.some((p) => !p.startsWith('!')), `packs the whole folder: ${JSON.stringify(f)}`);
+  assert.ok(whole.length < JSON.stringify(config.files).length);
   const light = require('../build/light/electron-builder.light.cjs');
   const before = JSON.stringify(light.mac.extraResources) + JSON.stringify(light.files);
   await beforePack({ electronPlatformName: 'darwin', arch: 3, packager: { config: light, platformSpecificBuildOptions: light.mac } }, { list, env: {} });
@@ -392,7 +399,8 @@ test('only what can be fetched for this platform is left out of the package', as
 });
 
 test('packing: a language server brings what it needs and nothing else', () => {
-  const { closure, freeScripts } = require('../scripts/parts/pack');
+  const { closure, freeScripts, merge } = require('../scripts/parts/pack');
+  assert.deepEqual(merge({ base: 'b', parts: { git: { x: 1, y: 1 } } }, [{ parts: { git: { y: 2 } } }, { parts: { node: { z: 3 } } }]), { base: 'b', parts: { git: { x: 1, y: 2 }, node: { z: 3 } } }, 'the lists of several computers become one');
   const lock = { 'node_modules/a': { dependencies: { b: '1', c: '1' } }, 'node_modules/a/node_modules/b': { dependencies: { c: '1' } }, 'node_modules/b': {}, 'node_modules/c': { optionalDependencies: { gone: '1' } }, 'node_modules/z': {} };
   assert.deepEqual(closure(lock, ['a']), ['node_modules/a', 'node_modules/a/node_modules/b', 'node_modules/c']);
   assert.throws(() => closure(lock, ['none']), /run scripts\/vendor-lsp\.js/);

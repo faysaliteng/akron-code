@@ -179,18 +179,31 @@ async function pack(id, { key, vendor, modules, out }) {
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }
 
+/** The lists of several computers (pack.js leaves one beside the files it made) become one. */
+function merge(into, lists) {
+  for (const l of lists) for (const [id, made] of Object.entries(l.parts)) into.parts[id] = { ...(into.parts[id] || {}), ...made };
+  return into;
+}
+
 async function main() {
+  if (arg('merge')) {
+    const all = path.resolve(arg('merge'));
+    const lists = fs.readdirSync(all, { recursive: true }).filter((f) => path.basename(f) === 'parts.json').sort().map((f) => read(path.join(all, f)));
+    fs.writeFileSync(LIST, JSON.stringify(merge(read(LIST), lists), null, 1) + '\n');
+    return;
+  }
   const key = `${arg('platform', process.platform)}-${arg('arch', process.arch)}`;
   const o = { key, vendor: path.resolve(arg('vendor', path.join(ROOT, 'vendor'))), modules: path.resolve(arg('modules', path.join(ROOT, 'node_modules'))), out: path.resolve(arg('out', path.join(ROOT, 'release', 'parts'))) };
   const ids = arg('only') ? arg('only').split(',') : Object.keys(STAGE);
-  const list = read(LIST);
+  const mine = { parts: {} };
   for (const id of ids) {
     const e = await pack(id, o);
-    list.parts[id] = { ...(list.parts[id] || {}), [key]: e };
+    mine.parts[id] = Object.fromEntries([key, ...(arg('also') ? [arg('also')] : [])].map((k) => [k, e]));
     console.log(`${id.padEnd(15)} ${e.version.padEnd(18)} ${(e.size / 1e6).toFixed(1).padStart(6)} MB  (${(e.unpacked / 1e6).toFixed(0)} MB unpacked)  ${e.file}`);
   }
-  if (process.argv.includes('--write')) fs.writeFileSync(LIST, JSON.stringify(list, null, 1) + '\n');
+  fs.writeFileSync(path.join(o.out, 'parts.json'), JSON.stringify(mine, null, 1) + '\n');
+  if (process.argv.includes('--write')) fs.writeFileSync(LIST, JSON.stringify(merge(read(LIST), [mine]), null, 1) + '\n');
 }
 
-module.exports = { closure, copy, freeScripts, pack, STAGE, SERVERS };
+module.exports = { closure, copy, freeScripts, merge, pack, STAGE, SERVERS };
 if (require.main === module) main().catch((e) => { console.error(e.message); process.exit(1); });
