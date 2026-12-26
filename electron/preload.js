@@ -365,6 +365,9 @@ contextBridge.exposeInMainWorld('autobot', {
   speak: (text) => ipcRenderer.invoke('autobot:speak', text),
   stopSpeak: () => ipcRenderer.invoke('autobot:stopSpeak'),
   voiceStatus: () => ipcRenderer.invoke('autobot:voiceStatus'),
+  // Voice on this computer (electron/voice/): { op, ... }; microphone samples go one way, and only after the app asked for them.
+  voice: (op, payload) => ipcRenderer.invoke('autobot:voice', { ...(payload || {}), op: String(op || '') }),
+  voiceSound: (samples) => ipcRenderer.send('autobot:voiceSound', samples),
 
   mcpConnect: (cfg) => ipcRenderer.invoke('autobot:mcpConnect', cfg),
   mcpListTools: (serverId) => ipcRenderer.invoke('autobot:mcpListTools', serverId),

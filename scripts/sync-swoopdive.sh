@@ -11,5 +11,13 @@ cp "$FROM/index.js" "$FROM/package.json" "$FROM/LICENSE.md" "$TO/" # its MIT lic
 rsync -a --delete --include='swoopdive-*.test.js' --include='windows-live.js' --include='hands.html' --include='helpers/***' --exclude='*' "$FROM/test/" "$TO/test/"
 rm -f "$TO/test/swoopdive-name.test.js" "$TO/test/swoopdive-package.test.js" # its own name, and its npm package
 for t in "$TO"/test/swoopdive-*.test.js; do if grep -q "require('\.\./\(app\|bench\)/" "$t"; then rm -f "$t"; fi; done # these need its own app
+# Its voice: hearing, the wake name, the natural voices and the list of speech models with their checksums. What is Akron's own stands in electron/voice/ itself.
+VOICE="$TO/../electron/voice/lib"; mkdir -p "$VOICE"; for f in ears hear words letters names one-ear spotter models unpack mouth; do cp "$FROM/app/lib/$f.js" "$VOICE/$f.js"; done
+swap() { grep -qF "$2" "$VOICE/$1" || { echo "$1 has changed: \"$2\" is not in it any more" >&2; exit 1; }; FROM_TEXT="$2" TO_TEXT="$3" perl -0pi -e 's/\Q$ENV{FROM_TEXT}\E/$ENV{TO_TEXT}/g' "$VOICE/$1"; }
+swap words.js "[path.join(__dirname, '..', 'core', 'src', 'language.js'), path.join(__dirname, '..', '..', 'src', 'language.js')].find((f) => fs.existsSync(f))" "path.join(__dirname, '..', '..', '..', 'swoopdive', 'src', 'language.js')"
+swap words.js "const fs = require('fs'); const path = require('path');" "const path = require('path');"
+swap ears.js "const { heard } = require('./quick');" "const heard = () => ''; // simple commands that need no AI are SwoopDive's own; here every sentence is one for the chat"
+swap models.js "or a newer SwoopDive." "or a newer Akron Code."
+swap models.js "your own name for SwoopDive:" "the name you call:"
 cp "$FROM/native/computer-helper-mac/AkronComputerHelper.swift" "$TO/../native/computer-helper/AkronComputerHelper.swift"
 echo "SwoopDive $(node -p "require('$FROM/package.json').version") ($(git -C "$FROM" rev-parse --short HEAD)) is in $TO"
