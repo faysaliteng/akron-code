@@ -645,6 +645,18 @@ pub fn run(app: &AppHandle, name: &str, a: &Value) -> Result<Value, String> {
             place(g, &a);
             Ok(Value::Null)
         }),
+        // For scripts/tauri/guest-check.js: a window outside the screens has no picture, so it puts one together from the
+        // pictures of both pages and what really holds here: place, size, order and the parts that are cut out.
+        #[cfg(feature = "drive")]
+        "test" => with(app, id, move |g, _| {
+            // SAFETY: only used here, on the main thread.
+            let up = unsafe { g.frame.superview() };
+            let at = g.main.convertRect_fromView(g.frame.frame(), up.as_deref());
+            let all: Vec<_> = up.iter().flat_map(|u| u.subviews().to_vec()).collect();
+            let place = |v: &NSView| all.iter().position(|x| std::ptr::eq(&**x, v));
+            let holes: Vec<_> = g.frame.ivars().holes.borrow().iter().map(|r| [r.origin.x, r.origin.y, r.size.width, r.size.height]).collect();
+            Ok(json!({ "at": [at.origin.x, at.origin.y, at.size.width, at.size.height], "hidden": g.frame.isHidden(), "above": place(&g.frame) > place(&g.main), "holes": holes }))
+        }),
         "load" => with(app, id, move |g, _| load(g, &a)),
         "show" => with(app, id, move |g, _| show(g, &a)),
         "move" => with(app, id, move |g, _| {

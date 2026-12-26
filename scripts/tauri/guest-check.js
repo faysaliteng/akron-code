@@ -105,6 +105,16 @@ async function check(bin, { shots = '', only = null, show = false } = {}) {
   /** A picture of the app. `css(x, y)` is the colour at a place of the page. On macOS it is the window alone; elsewhere the whole screen, so two marks in the page's corners tell where it stands. */
   const shoot = async (name) => {
     const f = path.join(tmp, `guest-${String(++pics).padStart(2, '0')}-${name}.png`); const [W, H] = await app.page('[innerWidth, innerHeight]');
+    if (process.platform === 'darwin' && !show) {
+      // Outside the screens there is no picture of the window: both pages' own pictures, and the shell's word on where the guest stands and what is cut out of it.
+      const v = await app.node("return (async () => { const main = electron.BrowserWindow.getAllWindows()[0].webContents; const area = require('./channel').area('guest'); const out = { main: (await main.capturePage()).toPNG().toString('base64'), guests: [] }; for (const g of electron.webContents.getAllWebContents().filter((x) => x.getType() === 'webview')) { const t = await area.call('test', { id: g.id }); if (!t.hidden) out.guests.push({ ...t, png: (await g.capturePage()).toPNG().toString('base64') }); } return out; })()", { ms: 20000 });
+      fs.writeFileSync(f, Buffer.from(v.main, 'base64')); const p = png(f); const k = p.w / W; const on = v.guests.map((g) => ({ ...g, p: png(Buffer.from(g.png, 'base64')) }));
+      if (on.some((g) => !g.above)) throw new Error('a guest lies under the page');
+      return { file: f, W, H, css: (x, y) => {
+        const g = on.find(({ at, holes }) => x >= at[0] && x < at[0] + at[2] && y >= at[1] && y < at[1] + at[3] && !holes.some((h) => x - at[0] >= h[0] && x - at[0] < h[0] + h[2] && y - at[1] >= h[1] && y - at[1] < h[1] + h[3]));
+        return g ? g.p.at(((x - g.at[0]) * g.p.w) / g.at[2], ((y - g.at[1]) * g.p.h) / g.at[3]) : p.at(x * k, y * k);
+      } };
+    }
     if (process.platform === 'darwin') { app.shot(f); const p = png(f); const k = p.w / W; const top = p.h - H * k; return { file: f, W, H, css: (x, y) => p.at(x * k, top + y * k) }; }
     await app.page(`(() => { for (const at of ['left:0;top:0', 'right:0;bottom:0']) { const e = document.createElement('i'); e.className = '__mark'; e.style.cssText = 'position:fixed;z-index:2147483647;width:8px;height:8px;background:rgb(${MARK});' + at; document.body.append(e); } return true; })()`); await sleep(500);
     app.shot(f); await app.page("document.querySelectorAll('.__mark').forEach((e) => e.remove()); true");
@@ -134,7 +144,7 @@ async function check(bin, { shots = '', only = null, show = false } = {}) {
   try {
     await step('start', 'the app is there', async () => {
       await app.until("document.querySelector('#root') && document.querySelector('#root').children.length > 0", { ms: 30000 });
-      await app.page(`localStorage.setItem('autobot:provider', ${q(q({ baseURL: ai.url, apiKey: 'none', model: 'made-up-1', routingMode: 'direct' }))}); setTimeout(() => location.reload(), 50); true`);
+      await app.page(`localStorage.setItem('autobot:linkOpen', 'app'); localStorage.setItem('autobot:provider', ${q(q({ baseURL: ai.url, apiKey: 'none', model: 'made-up-1', routingMode: 'direct' }))}); setTimeout(() => location.reload(), 50); true`);
       await sleep(1500);
       if (await app.until("document.querySelector('[data-testid=first-run]')", { ms: 5000 }).catch(() => false)) {
         await app.page("__t.click(document.querySelector('[aria-label=\"Skip setup\"]') || __t.byText('Skip')); true"); await app.click('Skip', { ms: 3000 }).catch(() => {});
