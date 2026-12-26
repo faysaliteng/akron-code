@@ -5114,4 +5114,10 @@
 "In use, so they stay: {names}.":"इस्तेमाल में हैं, इसलिए रहेंगे: {names}।",
 "Could not be removed: {names}.":"हटाया नहीं जा सका: {names}।",
 "Speech engine":"स्पीच इंजन",
-"The speech engine ({size}) comes with the first download. It is in the sizes shown here.":"स्पीच इंजन ({size}) पहले डाउनलोड के साथ आता है। यहाँ दिखाए गए आकार में यह शामिल है।"}
+"The speech engine ({size}) comes with the first download. It is in the sizes shown here.":"स्पीच इंजन ({size}) पहले डाउनलोड के साथ आता है। यहाँ दिखाए गए आकार में यह शामिल है।",
+"Packages you added to the old version can be installed again in Settings › Runtimes & Updates.":"पुराने संस्करण में आपके जोड़े पैकेज सेटिंग्स › रनटाइम और अपडेट में फिर से इंस्टॉल किए जा सकते हैं।",
+"Packages you added to the old version are not in this one: {names}.":"पुराने संस्करण में आपके जोड़े ये पैकेज इस संस्करण में नहीं हैं: {names}।",
+"There may have been more.":"और भी पैकेज रहे हो सकते हैं।",
+"Packages you added with pip or npm to the Python or Node.js of the old version are not in this one. Install the ones you need again.":"पुराने संस्करण के Python या Node.js में pip या npm से जोड़े गए पैकेज इस संस्करण में नहीं हैं। जिनकी ज़रूरत हो, उन्हें फिर से इंस्टॉल करें।",
+"Could not be installed: {names}.":"इंस्टॉल नहीं हो सके: {names}।",
+"Install them again":"फिर से इंस्टॉल करें"}

@@ -5114,4 +5114,10 @@
 "In use, so they stay: {names}.":"قيد الاستخدام، لذلك تبقى: {names}.",
 "Could not be removed: {names}.":"تعذّرت إزالتها: {names}.",
 "Speech engine":"محرك الكلام",
-"The speech engine ({size}) comes with the first download. It is in the sizes shown here.":"يأتي محرك الكلام ({size}) مع أول تنزيل، وهو محسوب ضمن الأحجام المعروضة هنا."}
+"The speech engine ({size}) comes with the first download. It is in the sizes shown here.":"يأتي محرك الكلام ({size}) مع أول تنزيل، وهو محسوب ضمن الأحجام المعروضة هنا.",
+"Packages you added to the old version can be installed again in Settings › Runtimes & Updates.":"يمكن إعادة تثبيت الحزم التي أضفتها إلى الإصدار القديم من الإعدادات › بيئات التشغيل والتحديثات.",
+"Packages you added to the old version are not in this one: {names}.":"الحزم التي أضفتها إلى الإصدار القديم غير موجودة في هذا الإصدار: {names}.",
+"There may have been more.":"ربما كانت هناك حزم أخرى.",
+"Packages you added with pip or npm to the Python or Node.js of the old version are not in this one. Install the ones you need again.":"الحزم التي أضفتها عبر pip أو npm إلى Python أو Node.js في الإصدار القديم غير موجودة في هذا الإصدار. ثبّت ما تحتاجه منها من جديد.",
+"Could not be installed: {names}.":"تعذر تثبيت: {names}.",
+"Install them again":"تثبيتها مرة أخرى"}

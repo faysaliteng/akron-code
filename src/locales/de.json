@@ -5114,4 +5114,10 @@
 "In use, so they stay: {names}.":"In Gebrauch, deshalb bleiben sie: {names}.",
 "Could not be removed: {names}.":"Nicht entfernbar: {names}.",
 "Speech engine":"Sprach-Engine",
-"The speech engine ({size}) comes with the first download. It is in the sizes shown here.":"Die Sprach-Engine ({size}) kommt mit dem ersten Download. Sie ist in den Größen hier schon enthalten."}
+"The speech engine ({size}) comes with the first download. It is in the sizes shown here.":"Die Sprach-Engine ({size}) kommt mit dem ersten Download. Sie ist in den Größen hier schon enthalten.",
+"Packages you added to the old version can be installed again in Settings › Runtimes & Updates.":"Pakete, die du der alten Version hinzugefügt hast, lassen sich unter Einstellungen › Runtimes & Updates wieder installieren.",
+"Packages you added to the old version are not in this one: {names}.":"Diese Pakete hattest du der alten Version hinzugefügt, in dieser fehlen sie: {names}.",
+"There may have been more.":"Es können noch mehr gewesen sein.",
+"Packages you added with pip or npm to the Python or Node.js of the old version are not in this one. Install the ones you need again.":"Pakete, die du mit pip oder npm zum Python oder Node.js der alten Version hinzugefügt hattest, sind in dieser nicht enthalten. Installiere die wieder, die du brauchst.",
+"Could not be installed: {names}.":"Nicht installiert: {names}.",
+"Install them again":"Wieder installieren"}

@@ -5114,4 +5114,10 @@
 "In use, so they stay: {names}.":"正在使用，因此保留：{names}。",
 "Could not be removed: {names}.":"无法移除：{names}。",
 "Speech engine":"语音引擎",
-"The speech engine ({size}) comes with the first download. It is in the sizes shown here.":"语音引擎（{size}）随第一次下载一起获取，已计入此处显示的大小。"}
+"The speech engine ({size}) comes with the first download. It is in the sizes shown here.":"语音引擎（{size}）随第一次下载一起获取，已计入此处显示的大小。",
+"Packages you added to the old version can be installed again in Settings › Runtimes & Updates.":"你添加到旧版本的包可以在“设置 › 运行时与更新”中重新安装。",
+"Packages you added to the old version are not in this one: {names}.":"你添加到旧版本的以下包不在此版本中：{names}。",
+"There may have been more.":"可能还有其他包。",
+"Packages you added with pip or npm to the Python or Node.js of the old version are not in this one. Install the ones you need again.":"你用 pip 或 npm 添加到旧版本 Python 或 Node.js 的包不在此版本中。请重新安装你需要的包。",
+"Could not be installed: {names}.":"无法安装：{names}。",
+"Install them again":"重新安装"}

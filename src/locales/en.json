@@ -5114,4 +5114,10 @@
 "In use, so they stay: {names}.",
 "Could not be removed: {names}.",
 "Speech engine",
-"The speech engine ({size}) comes with the first download. It is in the sizes shown here."]
+"The speech engine ({size}) comes with the first download. It is in the sizes shown here.",
+"Packages you added to the old version can be installed again in Settings › Runtimes & Updates.",
+"Packages you added to the old version are not in this one: {names}.",
+"There may have been more.",
+"Packages you added with pip or npm to the Python or Node.js of the old version are not in this one. Install the ones you need again.",
+"Could not be installed: {names}.",
+"Install them again"]

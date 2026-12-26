@@ -209,7 +209,7 @@ async function startRuntimes() {
     const rt = getRuntimes();
     await rt.hydrateBundled().catch(() => {});
     // Old AI-tool versions: retried every startup, after the window has settled.
-    { const t = setTimeout(() => { rt.pruneAll().catch(() => {}); require('../parts').tidy().catch(() => {}); require('../own-packages').keep().then(() => require('../parts').needOwn()).catch(() => {}); }, 90000); if (t && typeof t.unref === 'function') t.unref(); }
+    { const t = setTimeout(() => { rt.pruneAll().catch(() => {}); require('../parts').tidy().catch(() => {}); require('../own-packages').keep().then(() => require('../own-before').carry()).then(() => require('../parts').needOwn()).then(() => require('../own-before').tellOnce(ofBefore(), broadcast)).catch(() => {}); }, 90000); if (t && typeof t.unref === 'function') t.unref(); }
     const prefix = await runtimePathPrefix();
     await syncClientVersions();
     if (prefix) {
@@ -399,7 +399,16 @@ ipcMain.handle('autobot:cliAdoptSession', async (_event, convId, agentId, sessio
   } catch (e) { return { ok: false, error: oneLine(e) }; }
 });
 
-ipcMain.handle('autobot:parts', async (_e, action) => { const store = require('../parts-store'); return action === 'get' ? store.getAll() : action === 'empty' ? store.empty() : store.status(); });
+/** Packages somebody had added to the Python or Node of the Electron version (own-before.js); its page storage shows that it was here. */
+const ofBefore = () => { const before = require('../own-before'); let old = false; try { old = fs.existsSync(path.join(app.getPath('userData'), 'Local Storage', 'leveldb', 'CURRENT')); } catch (_) {} return before.offer({ old }); };
+ipcMain.handle('autobot:parts', async (_e, action) => {
+  const store = require('../parts-store'); const before = require('../own-before');
+  if (action === 'get') return store.getAll();
+  if (action === 'empty') return store.empty();
+  if (action === 'again') return before.again();
+  if (action === 'forget') return before.forget();
+  return { ...(await store.status()), before: ofBefore(), installing: before.installing() };
+});
 
 ipcMain.handle('autobot:runtimesCheck', async () => {
   try {

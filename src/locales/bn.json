@@ -5114,4 +5114,10 @@
 "In use, so they stay: {names}.":"ব্যবহারে আছে, তাই থাকছে: {names}।",
 "Could not be removed: {names}.":"সরানো যায়নি: {names}।",
 "Speech engine":"স্পিচ ইঞ্জিন",
-"The speech engine ({size}) comes with the first download. It is in the sizes shown here.":"স্পিচ ইঞ্জিন ({size}) প্রথম ডাউনলোডের সঙ্গে আসে। এখানে দেখানো আকারে এটি ধরা আছে।"}
+"The speech engine ({size}) comes with the first download. It is in the sizes shown here.":"স্পিচ ইঞ্জিন ({size}) প্রথম ডাউনলোডের সঙ্গে আসে। এখানে দেখানো আকারে এটি ধরা আছে।",
+"Packages you added to the old version can be installed again in Settings › Runtimes & Updates.":"পুরোনো সংস্করণে আপনার যোগ করা প্যাকেজগুলো সেটিংস › রানটাইম ও আপডেট থেকে আবার ইনস্টল করা যায়।",
+"Packages you added to the old version are not in this one: {names}.":"পুরোনো সংস্করণে আপনার যোগ করা এই প্যাকেজগুলো এই সংস্করণে নেই: {names}।",
+"There may have been more.":"আরও প্যাকেজ থাকতে পারে।",
+"Packages you added with pip or npm to the Python or Node.js of the old version are not in this one. Install the ones you need again.":"পুরোনো সংস্করণের Python বা Node.js-এ pip বা npm দিয়ে যোগ করা প্যাকেজগুলো এই সংস্করণে নেই। যেগুলো দরকার সেগুলো আবার ইনস্টল করুন।",
+"Could not be installed: {names}.":"ইনস্টল করা যায়নি: {names}।",
+"Install them again":"আবার ইনস্টল করুন"}

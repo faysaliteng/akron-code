@@ -212,7 +212,7 @@ export function StatusBar({ running = 0, waiting = 0, refreshKey, onOpenUsage, o
       if (!evt || evt.type !== 'part') return;
       clearTimeout(t);
       setPart(partLine(evt));
-      if (evt.state === 'failed') t = setTimeout(() => setPart(''), 20000);
+      if (evt.state === 'failed' || evt.state === 'before') t = setTimeout(() => setPart(''), 20000);
     });
     return () => { clearTimeout(t); if (off) off(); };
   }, [api]);

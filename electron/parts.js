@@ -675,6 +675,6 @@ async function tidy() {
 }
 
 module.exports = {
-  KINDS, events, root, list, entry, dirOf, canFetch, missing, failed, busy, need, needAll, forScripts, needForFolder, want, configure, install, standIn, standInFor, standInDir, listen, plan, gitWanted,
+  KINDS, events, root, list, entry, dirOf, canFetch, missing, failed, busy, need, needAll, forScripts, needForFolder, off: mayFetch, want, configure, install, standIn, standInFor, standInDir, listen, plan, gitWanted,
   idsIn, idOfScript, lacks, quiet, idOfServer, serverRoots, nameOf, noteOf, tidy, needOwn, _load: load, _reset() { manifest = null; standIns.clear(); jobs.clear(); failedAt.clear(); if (watching) { clearInterval(watching.timer); if (watching.w) watching.w.close(); watching = null; } },
 };

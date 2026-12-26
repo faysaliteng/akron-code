@@ -27,6 +27,9 @@ if ((drive || process.env.AKRON_IS_PACKAGED === '1') && process.env.AKRON_RESOUR
   process.resourcesPath = devRes;
 }
 
+// The updater of the Electron version deletes the old app while this one starts: what was added to it is read before all else.
+if (process.env.AKRON_IS_PACKAGED === '1' && !drive) { try { require(path.join(appRoot, 'electron', 'own-before.js')).first(); } catch (e) { console.warn('[tauri-bridge] packages of the old version:', e.message); } }
+
 const shimPath = path.join(__dirname, 'electron-shim', 'index.js');
 const origResolve = Module._resolveFilename;
 Module._resolveFilename = function resolveElectron(request, parent, isMain, options) {

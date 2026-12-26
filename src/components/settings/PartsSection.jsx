@@ -23,7 +23,7 @@ export function PartsSection() {
   useEffect(() => { refresh(); }, [refresh]);
   useEffect(() => (api.onEvent ? api.onEvent((evt) => {
     if (!evt || evt.type !== 'part') return;
-    if (evt.state !== 'gone') setLine(partLine(evt));
+    if (evt.state !== 'gone' && evt.state !== 'before') setLine(partLine(evt));
     if (evt.state === 'ready' || evt.state === 'failed') refresh();
   }) : undefined), [api, refresh]);
   // The second click has to come soon: one much later is not taken for the yes to a question from long before.
@@ -33,6 +33,7 @@ export function PartsSection() {
     setBusy(what); setNotes([]); setSure(false);
     try {
       const r = await api.parts(what);
+      if (what === 'again' && !r.ok) setNotes([r.error]);
       if (what === 'empty') {
         const list = (names) => names.map(partName).join(', ');
         setNotes(!r.ok ? [r.error] : [
@@ -46,7 +47,9 @@ export function PartsSection() {
     refresh();
   };
 
-  if (!now || (!now.missing && !now.here)) return null; // everything is inside this app, or on the computer already
+  const { before } = now || {};
+  if (!now || (!now.missing && !now.here && !before)) return null; // everything is inside this app, or on the computer already
+  const installing = busy === 'again' || now.installing;
   const getting = busy === 'get' || now.getting;
   return (
     <div className="settings-card" data-testid="parts-card">
@@ -66,6 +69,19 @@ export function PartsSection() {
         )}
         <span className="muted rt-note" aria-live="polite">{line || notes.join(' ')}</span>
       </div>
+      {before && (
+        <div data-testid="parts-before">
+          <p>
+            {before.names.length > 0 && tf('Packages you added to the old version are not in this one: {names}.', { names: before.names.join(', ') })}
+            {before.more && <> {before.names.length > 0 ? tf('There may have been more.') : tf('Packages you added with pip or npm to the Python or Node.js of the old version are not in this one. Install the ones you need again.')}</>}
+            {before.failed.length > 0 && <> {tf('Could not be installed: {names}.', { names: before.failed.join(', ') })}</>}
+          </p>
+          <div className="rt-foot">
+            {before.names.length > 0 && <button type="button" className="btn-mini" disabled={installing || getting || !!busy} onClick={() => run('again')} data-testid="parts-again">{installing ? 'Installing…' : tf('Install them again')}</button>}
+            <button type="button" className="btn-mini" disabled={installing || !!busy} onClick={() => run('forget')} data-testid="parts-forget">Dismiss</button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
