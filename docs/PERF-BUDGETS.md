@@ -77,11 +77,11 @@ turn). Two switches for digging further, never used by CI:
 
 ## A finished app
 
-`.github/workflows/measure-mac.yml` (started by hand) builds the Mac app as it is released and once with everything
-inside (`AKRON_PARTS_INSIDE=1`), starts each three times in turn on GitHub's Mac in an empty home
-(`scripts/perf/packaged-start.js`) and writes size, seconds to the first window and memory after 60 s into the run's
-summary. What opens there is the sign-in screen. The run fails when an app does not start or asks for a part
-(`electron/parts.js`) with nobody at work.
+The job `measure` of `.github/workflows/rust-builds.yml` (started by hand with "measure", or by a branch whose name
+begins with `rust-measure`) builds the Mac app of the Rust version as it ships, starts it three times on GitHub's Mac in
+an empty home (`scripts/perf/packaged-start.js`) and writes size, seconds to the first content and memory after 60 s
+into the run's summary. What opens there is the sign-in screen. The run fails when the app does not start or asks for a
+part (`electron/parts.js`) with nobody at work.
 
 ## Known issue (11 December 2026)
 
