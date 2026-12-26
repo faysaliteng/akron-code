@@ -129,7 +129,7 @@ pub fn window_state(w: &Window<Wry>) -> Value {
         "maximized": w.is_maximized().unwrap_or(false),
         "minimized": w.is_minimized().unwrap_or(false),
         "fullscreen": w.is_fullscreen().unwrap_or(false),
-        "visible": w.is_visible().unwrap_or(false),
+        "visible": crate::ops::page::is_visible(w),
         "focused": w.is_focused().unwrap_or(false),
     })
 }
