@@ -357,6 +357,7 @@ function noteOf(ev) {
 }
 
 /** How the last try went wrong, for half a minute: { code, error }; then null, and it can be tried again. */
+const busy = (id) => jobs.has(id);
 const failed = (id) => { const f = failedAt.get(id); return f && Date.now() - f.at < AGAIN_MS ? f : null; };
 
 /** Fetch it, nobody waits. After a failure not again for half a minute, so a page that asks Git every second is no storm. */
@@ -423,6 +424,7 @@ function shText(id, command, windows) {
     'fi',
     ...(id === 'git' && !windows ? ['export GIT_EXEC_PATH="$D/libexec/git-core" GIT_TEMPLATE_DIR="$D/share/git-core/templates" GIT_CONFIG_SYSTEM="$D/etc/gitconfig" PREFIX="$D"', 'if [ -f "$D/ssl/cacert.pem" ]; then export GIT_SSL_CAINFO="$D/ssl/cacert.pem"; fi'] : []),
     ...(id === 'node' && !windows ? ['PATH="$D/bin:$PATH"; export PATH'] : []),
+    `if [ "$0" -ef "$D/${rel}" ]; then exec "$0" "$@"; fi`, // called by a name that leads to the real one by now: a Python environment is known by it
     `exec "$D/${rel}" "$@"`,
     '',
   ].join('\n');
@@ -646,8 +648,8 @@ const idOfServer = (server) => Object.keys(KINDS).find((id) => (KINDS[id].server
 const serverRoots = () => Object.keys(KINDS).filter((id) => KINDS[id].servers).map(dirOf).filter(Boolean);
 
 /** Half files and folders of a run that was cut off, and versions the app does not use any more. */
-/** Packages kept from the Python or Node inside an earlier Akron Code: their owner uses it, so it is fetched without waiting for a job. */
-async function needOwn() { for (const id of require('./own-packages').IDS) if (isDir(at('added', id)) && missing(id)) await need(id); }
+/** Packages kept from the Python or Node inside an earlier Akron Code: their owner uses it, so it is fetched without waiting for a job. Not when the owner took the part off (parts-store.js: .later). */
+async function needOwn() { for (const id of require('./own-packages').IDS) if (isDir(at('added', id)) && !isFile(at('added', id, '.later')) && missing(id)) await need(id); }
 
 async function tidy() {
   const old = async (dir, test) => { let names = []; try { names = await fsp.readdir(dir); } catch (_) {} for (const n of names) if (await test(n)) await fsp.rm(path.join(dir, n), { recursive: true, force: true }).catch(() => {}); };
@@ -663,6 +665,6 @@ async function tidy() {
 }
 
 module.exports = {
-  KINDS, events, root, list, entry, dirOf, canFetch, missing, failed, need, needAll, needForFolder, want, configure, install, standIn, standInFor, standInDir, listen, plan, gitWanted,
+  KINDS, events, root, list, entry, dirOf, canFetch, missing, failed, busy, need, needAll, needForFolder, want, configure, install, standIn, standInFor, standInDir, listen, plan, gitWanted,
   idsIn, idOfScript, lacks, quiet, idOfServer, serverRoots, nameOf, noteOf, tidy, needOwn, _load: load, _reset() { manifest = null; standIns.clear(); jobs.clear(); failedAt.clear(); if (watching) { clearInterval(watching.timer); if (watching.w) watching.w.close(); watching = null; } },
 };

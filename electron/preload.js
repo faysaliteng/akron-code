@@ -164,6 +164,7 @@ contextBridge.exposeInMainWorld('autobot', {
   // Bundled agent runtimes (Claude Code / Codex / Grok CLI). `runtimes` returns
   // non-secret status only: version, latest version, source, update availability.
   runtimes: () => ipcRenderer.invoke('autobot:runtimes'),
+  parts: (action) => ipcRenderer.invoke('autobot:parts', action || 'status'),
   runtimesCheck: () => ipcRenderer.invoke('autobot:runtimesCheck'),
   runtimeResolve: (id) => ipcRenderer.invoke('autobot:runtimeResolve', id),
   cliResumeId: (convId, agentId) => ipcRenderer.invoke('autobot:cliResumeId', convId, agentId), // item 63

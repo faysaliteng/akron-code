@@ -5101,4 +5101,15 @@
 "{name}: unpacking":"{name}: جارٍ فك الضغط",
 "{name} is missing, and there is no internet connection to fetch it ({size} MB).":"{name} غير موجود، ولا يوجد اتصال بالإنترنت لتنزيله ({size} MB).",
 "{name} is missing, and fetching it is turned off in Settings › Permissions & Privacy.":"{name} غير موجود، وتنزيله متوقف في الإعدادات › الأذونات والخصوصية.",
-"{name} could not be fetched. Akron Code tries again when it is needed.":"تعذر تنزيل {name}. سيحاول Akron Code مرة أخرى عند الحاجة إليه."}
+"{name} could not be fetched. Akron Code tries again when it is needed.":"تعذر تنزيل {name}. سيحاول Akron Code مرة أخرى عند الحاجة إليه.",
+"Tools fetched when needed":"أدوات تُجلب عند الحاجة",
+"Git, Python, Node.js, the video tools and the language servers come the first time a job needs them. Get them all now if you will be without internet.":"يُجلب Git وPython وNode.js وأدوات الفيديو وخوادم اللغات أول مرة تحتاجها مهمة. اجلبها كلها الآن إذا كنت ستبقى دون إنترنت.",
+"They take {size} MB on this computer.":"تشغل {size} ميغابايت على هذا الحاسوب.",
+"Nothing has been fetched yet.":"لم يُجلب شيء بعد.",
+"Everything is here.":"كل شيء موجود.",
+"Get everything now ({size} MB)":"اجلب كل شيء الآن ({size} ميغابايت)",
+"Remove fetched tools":"إزالة الأدوات المجلوبة",
+"Click again to remove them":"انقر مرة أخرى لإزالتها",
+"Freed {size} MB. A tool comes back when a job needs it.":"تم تحرير {size} ميغابايت. تعود الأداة عندما تحتاجها مهمة.",
+"In use, so they stay: {names}.":"قيد الاستخدام، لذلك تبقى: {names}.",
+"Could not be removed: {names}.":"تعذّرت إزالتها: {names}."}
