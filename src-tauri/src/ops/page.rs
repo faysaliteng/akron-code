@@ -229,6 +229,7 @@ fn heard(app: &AppHandle, label: &str, m: &Value) {
         "kept" => drop(hit(label)),
         "menu" => drop(menu(label)),
         "console" => crate::ops::event("page", "console", v),
+        "moved" => crate::ops::event("page", "moved", v),
         "resource" if !os::SEES_REQUESTS => crate::ops::event("page", "resource", v),
         "input" => crate::ops::event("page", "input", json!({ "label": label, "input": m["v"] })),
         "print" if !crate::host::unseen() => {

@@ -636,4 +636,8 @@ function install(e) {
   });
 }
 
-module.exports = { install, area, parity: { api: {}, channels: {}, window: {}, features: {} }, _guests: guests, _parts: { cookieLine, safeName, failure, readFolder, fileVerdict } };
+// Seen in the running app on macOS, 26 December 2026 (scripts/tauri/guest-check.js); the other systems are still to be seen.
+const SEEN = (note = 'macOS: seen in the running app; elsewhere written, not yet seen') => ({ state: { win32: 'worse', linux: 'worse' }, note });
+module.exports = { install, area, parity: { api: {
+  'Debugger.attach': SEEN(), 'Debugger.sendCommand': SEEN(), 'WebContents.canGoBack': SEEN(), 'WebContents.canGoForward': SEEN(), 'WebContents.goBack': SEEN(), 'WebContents.goForward': SEEN(), 'WebContents.getType': SEEN(), 'Session.clearStorageData': SEEN(),
+}, channels: {}, window: { '<webview> guest pages': SEEN() }, features: {} }, _guests: guests, _parts: { cookieLine, safeName, failure, readFolder, fileVerdict } };

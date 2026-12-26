@@ -922,7 +922,9 @@ unsafe fn show_message(a: &Value, id: u64, tx: mpsc::Sender<(isize, bool)>) -> A
     if crate::host::unseen() {
         crate::unseen::made(&own); // stays transparent: a test presses its buttons, nobody looks at it
     }
-    if let Some(p) = parent(a) {
+    // A sheet brings its window onto the screen, wherever it stood. So an unseen run has none: the alert is made in full,
+    // is never shown, and its buttons are pressed by the test (`sheet` below).
+    if let Some(p) = parent(a).filter(|_| !crate::host::unseen()) {
         let count = names.len().max(1) as isize;
         let done = RcBlock::new(move |code: isize| end(if (0..count).contains(&code) { code } else { cancel }));
         let _: () = msg_send![&*alert, beginSheetModalForWindow: &*p, completionHandler: &*done];
@@ -973,6 +975,9 @@ pub fn save(app: &AppHandle, a: &Value) -> Answer<Value> {
     Ok(json!({ "canceled": path.is_none(), "filePath": path.unwrap_or_default() }))
 }
 fn files(app: &AppHandle, a: &Value, save: bool) -> Answer<Vec<String>> {
+    if crate::host::unseen() {
+        return Err("an unseen test run opens no file window".into()); // macOS draws it in a program of its own
+    }
     let (a, id) = (a.clone(), a.get("id").and_then(Value::as_u64).unwrap_or(0));
     let (tx, rx) = mpsc::channel();
     // SAFETY: AppKit objects on the main thread.
@@ -1164,7 +1169,10 @@ mod drive {
             }
             // The sheet on this window: what it says, its buttons with their keys; `press` takes one of them.
             "sheet" => {
-                let s: Option<Obj> = msg_send![&*w, attachedSheet];
+                let mut s: Option<Obj> = msg_send![&*w, attachedSheet];
+                if crate::host::unseen() {
+                    s = OPEN.with_borrow(|o| o.values().next().and_then(|d| d._keep.first().cloned())).map(|alert| msg_send![&*alert, window]);
+                }
                 let Some(s) = s else { return Ok(Value::Null) };
                 let content: Obj = msg_send![&*s, contentView];
                 let (mut said, mut buttons) = (vec![], vec![]);

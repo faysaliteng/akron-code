@@ -1,6 +1,6 @@
 # Rust version: parity with the Electron version
 
-Made by `node scripts/tauri/parity.js --write` from the code of version 1.8.71; do not edit by hand. The reasons come from `src-tauri/sidecar/electron-shim/gaps.js`.
+Made by `node scripts/tauri/parity.js --write` from the code of version 1.9.0; do not edit by hand. The reasons come from `src-tauri/sidecar/electron-shim/gaps.js`.
 
 "works" means: the code path is there and nothing it calls is a placeholder. What was really tried on a running app is in the column "tried" (from `docs/rust-parity-tried.json`). The Rust version replaces the old one when no line says "missing" or "worse" and every feature was tried on its system.
 
@@ -9,10 +9,10 @@ Made by `node scripts/tauri/parity.js --write` from the code of version 1.8.71; 
 |  | lines | macOS works / worse / missing | Windows | Linux |
 |---|---|---|---|---|
 | Features | 47 | 25 / 22 / 0 | 16 / 31 / 0 | 25 / 22 / 0 |
-| Channels | 708 | 688 / 20 / 0 | 653 / 55 / 0 | 690 / 18 / 0 |
-| Electron calls and events in use | 196 | 159 / 37 / 0 | 153 / 43 / 0 | 165 / 31 / 0 |
-| Pages and views (files) | 189 | 143 / 46 / 0 | 127 / 62 / 0 | 147 / 42 / 0 |
-| Browser abilities the window uses | 20 | 17 / 3 / 0 | 18 / 2 / 0 | 17 / 3 / 0 |
+| Channels | 708 | 694 / 14 / 0 | 653 / 55 / 0 | 690 / 18 / 0 |
+| Electron calls and events in use | 196 | 180 / 16 / 0 | 153 / 43 / 0 | 165 / 31 / 0 |
+| Pages and views (files) | 189 | 164 / 25 / 0 | 127 / 62 / 0 | 147 / 42 / 0 |
+| Browser abilities the window uses | 20 | 18 / 2 / 0 | 18 / 2 / 0 | 17 / 3 / 0 |
 
 ## Features
 
@@ -73,50 +73,47 @@ Made by `node scripts/tauri/parity.js --write` from the code of version 1.8.71; 
 | `App#child-process-gone` | works | worse | works | there | crash-report.js, gpu-safe.js | written, not yet seen in the running app: Windows tells of the drawing and helper processes; WebKit repairs its own by itself and says nothing |
 | `App#render-process-gone` | worse | worse | worse | there | crash-report.js, ide/ipc.js, ipc/ipc-voice.js, renderer-recovery.js | written, not yet seen in the running app: all three systems |
 | `App.disableHardwareAcceleration` | works | worse | works | there | gpu-safe.js | written, not yet seen in the running app: Windows: --disable-gpu for the app's pages and the browser pane |
-| `App.isHidden` | worse | works | works | hollow | swoopdive-underneath.js | written, not yet seen in the running app |
 | `App.setAppUserModelId` | works | worse | works | hollow | main.js | toasts carry the app's own id: written, not tried in the app yet |
 | `App.setAsDefaultProtocolClient` | worse | worse | worse | hollow | main.js | written, not tried in the app yet; the schemes must also stand in the packages |
 | `App.setLoginItemSettings` | worse | worse | works | hollow | app-system.js | macOS 13 and newer, and Windows: written, not tried (a test build must not enter itself) |
 | `BrowserWindow#query-session-end` | works | worse | works | there | last-window-guard.js | written, not yet seen in the running app |
 | `BrowserWindow#session-end` | works | worse | works | there | last-window-guard.js, quit-guard.js | written, not yet seen in the running app |
-| `BrowserWindow.getOpacity` | worse | worse | works | hollow | swoopdive-underneath.js | written, not yet seen in the running app |
+| `BrowserWindow.getOpacity` | works | worse | works | hollow | swoopdive-underneath.js | macOS: seen in the running app; elsewhere written, not yet seen |
 | `BrowserWindow.getParentWindow` | worse | worse | worse | hollow | ipc/ipc-swoopdive.js | written, not yet seen in the running app |
-| `BrowserWindow.isContentProtected` | worse | worse | worse | none | swoopdive-underneath.js | written, not yet seen in the running app |
-| `BrowserWindow.setFullScreenable` | worse | works | works | hollow | computer-hud.js | written, not yet seen in the running app |
-| `BrowserWindow.setHiddenInMissionControl` | worse | works | works | none | computer-hud.js | written, not yet seen in the running app |
-| `BrowserWindow.setOpacity` | worse | worse | works | hollow | swoopdive-underneath.js | written, not yet seen in the running app |
+| `BrowserWindow.isContentProtected` | works | worse | worse | none | swoopdive-underneath.js | macOS: seen in the running app; elsewhere written, not yet seen |
+| `BrowserWindow.setOpacity` | works | worse | works | hollow | swoopdive-underneath.js | macOS: seen in the running app; elsewhere written, not yet seen |
 | `BrowserWindow.setShape` | works | worse | works | hollow | swoopdive-underneath.js | SwoopDive, the hole in the window beneath: Windows written, not yet seen; macOS and Linux never ask for it (swoopdive-underneath.js) |
 | `BrowserWindow.setTitleBarOverlay` | works | worse | works | hollow | ipc/ipc-features.js, main.js | written, not yet seen in the running app: the window's own strip with its buttons |
-| `Debugger.sendCommand` | worse | worse | worse | hollow | ide/preview-net.js, perf-probe.js | written, not yet seen in the running app |
+| `Debugger.sendCommand` | works | worse | worse | hollow | ide/preview-net.js, perf-probe.js | macOS: seen in the running app; elsewhere written, not yet seen |
 | `DesktopCapturer.getSources` | worse | works | works | there | computer.js, computeruse.js, ipc/ipc-swoopdive.js | written, not yet seen in the running app: macOS asks for the permission with it and makes the picture with its own tool; Windows and Linux never need it, computer.js has its own way there |
 | `PowerMonitor.getSystemIdleTime` | works | works | worse | there | swoopdive-underneath.js | X11 and GNOME: written, not tried; other Wayland desktops do not say it ("in use") |
 | `SafeStorage.decryptString` | works | worse | works | there | secretstore.js, swoopdive-host.js | as above |
 | `SafeStorage.encryptString` | works | worse | works | there | secretstore.js, swoopdive-host.js | as above |
 | `SafeStorage.isEncryptionAvailable` | works | worse | works | there | secretstore.js, swoopdive-host.js | written for Windows (area `secrets`), not tried there: it opens the key of all saved secrets |
-| `Session.clearStorageData` | worse | worse | worse | hollow | ipc/ipc-features-2.js, verify-ui.js | written, not yet seen in the running app |
+| `Session.clearStorageData` | works | worse | worse | hollow | ipc/ipc-features-2.js, verify-ui.js | macOS: seen in the running app; elsewhere written, not yet seen |
 | `Session.loadExtension` | worse | worse | worse | hollow | ipc/ipc-windows-extensions.js | written, not yet seen in the running app: the app shows an extension's pages itself and runs its background script in a page nobody sees; chrome.extension.getBackgroundPage answers nothing |
 | `Session.setPermissionCheckHandler` | worse | worse | worse | hollow | ide/preview-net.js, main.js, window-security.js | written, not yet seen in the running app: the shell keeps the same rule: only the app's own page; the browser pane asks its session |
 | `Session.setPermissionRequestHandler` | worse | worse | worse | hollow | ide/preview-net.js, main.js, window-security.js | written, not yet seen in the running app: the shell keeps the same rule: only the app's own page; the browser pane asks its session |
-| `WebContents#before-input-event` | worse | worse | worse | there | ipc/ipc-windows-extensions.js, main.js, swoopdive-underneath.js | written, not yet seen in the running app |
-| `WebContents#console-message` | worse | worse | worse | there | main.js, verify-ui.js | written, not yet seen in the running app |
-| `WebContents#context-menu` | worse | worse | worse | there | main.js | written, not yet seen in the running app |
-| `WebContents#did-fail-load` | worse | worse | worse | there | browser.js, ipc/ipc-windows-extensions.js, verify-ui.js | written, not yet seen in the running app |
+| `WebContents#before-input-event` | works | worse | worse | there | ipc/ipc-windows-extensions.js, main.js, swoopdive-underneath.js | macOS: seen in the running app; elsewhere written, not yet seen |
+| `WebContents#console-message` | works | worse | worse | there | main.js, verify-ui.js | macOS: seen in the running app; elsewhere written, not yet seen |
+| `WebContents#context-menu` | works | worse | worse | there | main.js | macOS: seen in the running app; elsewhere written, not yet seen |
+| `WebContents#did-fail-load` | works | worse | worse | there | browser.js, ipc/ipc-windows-extensions.js, verify-ui.js | macOS: seen in the running app; elsewhere written, not yet seen |
 | `WebContents#input-event` | worse | worse | worse | there | ipc/ipc-windows-extensions.js | written, not yet seen in the running app |
 | `WebContents#will-attach-webview` | worse | worse | worse | there | media-gen.js, window-security.js | written, not yet seen in the running app |
 | `WebContents#will-redirect` | worse | worse | worse | there | browser.js, extensionhost.js, main.js, media-gen.js +1 | written, not yet seen in the running app |
-| `WebContents.canGoBack` | worse | worse | worse | hollow | browser.js | written, not yet seen in the running app |
-| `WebContents.canGoForward` | worse | worse | worse | hollow | browser.js | written, not yet seen in the running app |
-| `WebContents.capturePage` | worse | worse | worse | hollow | browser.js, media-gen.js, verify-ui.js | written, not yet seen in the running app |
-| `WebContents.copyImageAt` | worse | worse | worse | none | ctx-image-items.js | written, not yet seen in the running app |
+| `WebContents.canGoBack` | works | worse | worse | hollow | browser.js | macOS: seen in the running app; elsewhere written, not yet seen |
+| `WebContents.canGoForward` | works | worse | worse | hollow | browser.js | macOS: seen in the running app; elsewhere written, not yet seen |
+| `WebContents.capturePage` | works | worse | worse | hollow | browser.js, media-gen.js, verify-ui.js | macOS: seen in the running app; elsewhere written, not yet seen |
+| `WebContents.copyImageAt` | works | worse | worse | none | ctx-image-items.js | macOS: seen in the running app; elsewhere written, not yet seen |
 | `WebContents.disableDeviceEmulation` | worse | worse | worse | none | browser.js | written, not yet seen in the running app |
-| `WebContents.downloadURL` | worse | worse | worse | none | ctx-image-items.js | written, not yet seen in the running app |
+| `WebContents.downloadURL` | works | worse | worse | none | ctx-image-items.js | macOS: seen in the running app; elsewhere written, not yet seen |
 | `WebContents.enableDeviceEmulation` | worse | worse | worse | none | browser.js | written, not yet seen in the running app |
-| `WebContents.goBack` | worse | worse | worse | hollow | browser.js, extensionhost.js, ipc/ipc-features-2.js, tools/browser-executors.js | written, not yet seen in the running app |
-| `WebContents.goForward` | worse | worse | worse | hollow | browser.js, extensionhost.js, ipc/ipc-features-2.js, tools/browser-executors.js | written, not yet seen in the running app |
+| `WebContents.goBack` | works | worse | worse | hollow | browser.js, extensionhost.js, ipc/ipc-features-2.js, tools/browser-executors.js | macOS: seen in the running app; elsewhere written, not yet seen |
+| `WebContents.goForward` | works | worse | worse | hollow | browser.js, extensionhost.js, ipc/ipc-features-2.js, tools/browser-executors.js | macOS: seen in the running app; elsewhere written, not yet seen |
 | `WebContents.hostWebContents` | worse | worse | worse | none | browser.js, ide/preview-net.js | written, not yet seen in the running app |
-| `WebContents.printToPDF` | worse | worse | worse | hollow | doc-studio.js, ipc/ipc-windows-extensions.js | written, not yet seen in the running app |
+| `WebContents.printToPDF` | works | worse | worse | hollow | doc-studio.js, ipc/ipc-windows-extensions.js | macOS: seen in the running app; elsewhere written, not yet seen |
 | `WebRequest.onBeforeRequest` | worse | worse | worse | hollow | verify-ui.js | written, not yet seen in the running app |
-| `WebRequest.onCompleted` | worse | worse | worse | hollow | verify-ui.js | written, not yet seen in the running app |
+| `WebRequest.onCompleted` | works | worse | worse | hollow | verify-ui.js | macOS: seen in the running app; elsewhere written, not yet seen |
 | `WebRequest.onErrorOccurred` | worse | worse | worse | hollow | verify-ui.js | written, not yet seen in the running app |
 
 ## Channels that reach one of them
@@ -125,11 +122,11 @@ All other channels of the 708 have their handler and reach no gap.
 
 | Channel | macOS | Windows | Linux | through |
 |---|---|---|---|---|
-| `autobot:artifactPrint` | worse | worse | worse | WebContents.printToPDF |
-| `autobot:browserCaptureElement` | worse | worse | worse | WebContents.capturePage |
-| `autobot:browserClearData` | worse | worse | worse | Session.clearStorageData |
-| `autobot:browserGoBack` | worse | worse | worse | WebContents.goBack |
-| `autobot:browserGoForward` | worse | worse | worse | WebContents.goForward |
+| `autobot:artifactPrint` | works | worse | worse | WebContents.printToPDF |
+| `autobot:browserCaptureElement` | works | worse | worse | WebContents.capturePage |
+| `autobot:browserClearData` | works | worse | worse | Session.clearStorageData |
+| `autobot:browserGoBack` | works | worse | worse | WebContents.goBack |
+| `autobot:browserGoForward` | works | worse | worse | WebContents.goForward |
 | `autobot:chatOnce` | works | worse | works | SafeStorage.decryptString, SafeStorage.isEncryptionAvailable, SafeStorage.encryptString |
 | `autobot:compact` | works | worse | works | SafeStorage.decryptString, SafeStorage.isEncryptionAvailable, SafeStorage.encryptString |
 | `autobot:doctorList` | works | worse | works | SafeStorage.decryptString, SafeStorage.isEncryptionAvailable, SafeStorage.encryptString |
@@ -153,7 +150,7 @@ All other channels of the 708 have their handler and reach no gap.
 | `autobot:runtimesRollback` | works | worse | works | SafeStorage.decryptString, SafeStorage.isEncryptionAvailable, SafeStorage.encryptString |
 | `autobot:runtimesUpdate` | works | worse | works | SafeStorage.decryptString, SafeStorage.isEncryptionAvailable, SafeStorage.encryptString |
 | `autobot:setSettings` | worse | worse | works | BrowserWindow.setTitleBarOverlay, App.setLoginItemSettings |
-| `autobot:slidesExportPptx` | worse | worse | worse | WebContents.printToPDF |
+| `autobot:slidesExportPptx` | works | worse | worse | WebContents.printToPDF |
 | `autobot:studioAction` | worse | worse | worse | WebContents#will-redirect, WebContents#will-attach-webview, WebContents.capturePage, SafeStorage.decryptString, SafeStorage.isEncryptionAvailable, SafeStorage.encryptString, WebContents.printToPDF |
 | `autobot:swarmControl` | works | worse | works | SafeStorage.decryptString, SafeStorage.isEncryptionAvailable, SafeStorage.encryptString |
 | `autobot:swoopdive` | worse | worse | works | DesktopCapturer.getSources, SafeStorage.decryptString, SafeStorage.isEncryptionAvailable, SafeStorage.encryptString |
@@ -190,34 +187,34 @@ All other channels of the 708 have their handler and reach no gap.
 | components/MediaDocCard.jsx | worse | worse | worse | autobot:mediaStudioCatalog, autobot:studioAction |
 | components/MediaStudioView.jsx | worse | worse | worse | autobot:mediaStudioCatalog, autobot:mediaVerifyModels, autobot:mediaStudioGenerate, autobot:studioAction |
 | components/StatusBar.jsx | works | worse | works | autobot:planUsage, autobot:runtimes, autobot:runtimesUpdate |
-| components/browser/BrowserPaneView.jsx (has guest pages) | worse | worse | worse | autobot:browserCaptureElement, autobot:browserClearData |
+| components/browser/BrowserPaneView.jsx (has guest pages) | works | worse | worse | autobot:browserCaptureElement, autobot:browserClearData |
 | components/chat/AgentTerminal.jsx | worse | worse | worse | autobot:runtimes, autobot:runtimesUpdate, ide:ptyCreate, ide:ptyRestore |
-| components/chat/CacheTimerChip.jsx | worse | worse | worse | autobot:browserClearData |
+| components/chat/CacheTimerChip.jsx | works | worse | worse | autobot:browserClearData |
 | components/chat/ComputerBar.jsx | worse | worse | works | autobot:swoopdive |
 | components/chat/DocPreviewPane.jsx | works | worse | works | ide:readFile |
-| components/chat/EnvExecRows.jsx | worse | worse | worse | autobot:browserClearData |
+| components/chat/EnvExecRows.jsx | works | worse | worse | autobot:browserClearData |
 | components/chat/EnvPanelView.jsx | worse | worse | worse | autobot:voice, autobot:browserClearData, autobot:planUsage |
 | components/chat/InputBarView.jsx | worse | worse | worse | ide:readFile, autobot:browserClearData, autobot:voice, autobot:runtimes, autobot:runtimesCheck, autobot:runtimesUpdate +29 |
 | components/chat/IssuesPrCard.jsx | worse | worse | worse | autobot:voice, autobot:browserClearData |
 | components/chat/LibraryViews.jsx | worse | worse | worse | autobot:extensionOpen |
 | components/chat/ModelPickerPopover.jsx | worse | worse | works | autobot:setSettings |
 | components/chat/PlanUsageCard.jsx | works | worse | works | autobot:planUsage |
-| components/chat/PluginsMenu.jsx | worse | worse | worse | autobot:browserClearData |
+| components/chat/PluginsMenu.jsx | works | worse | worse | autobot:browserClearData |
 | components/chat/PrReviewList.jsx | worse | worse | worse | autobot:voice, autobot:browserClearData |
 | components/chat/PromptSuggestions.jsx | works | worse | works | autobot:chatOnce |
 | components/chat/ReadAloudButton.jsx | worse | worse | worse | autobot:voice |
 | components/chat/SideChatPane.jsx | works | worse | works | autobot:chatOnce |
 | components/chat/WorkspaceViews.jsx | worse | worse | worse | autobot:openArtifactWindow, autobot:printToPdf, autobot:chatOnce, autobot:voice, autobot:mediaStudioCatalog, autobot:studioAction +24 |
-| components/chat/WorktreeChip.jsx | worse | worse | worse | autobot:browserClearData |
-| components/customizations/ClaudeMarketplaces.jsx | worse | worse | worse | autobot:browserClearData |
-| components/customizations/CustomizationsHub.jsx | worse | worse | worse | autobot:browserClearData |
-| components/customizations/OrcaPlugins.jsx | worse | worse | worse | autobot:browserClearData |
-| components/firstrun/FirstRun.jsx | worse | worse | worse | autobot:runtimes, autobot:runtimesCheck, autobot:runtimesUpdate, autobot:runtimesRollback, autobot:planUsage, autobot:browserClearData |
-| components/firstrun/FirstRunSettings.jsx | worse | worse | worse | autobot:mediaKeysSave, autobot:planUsage, autobot:browserClearData |
-| components/inbox/AgentHub.jsx | worse | worse | worse | autobot:browserClearData |
-| components/notepads/NotepadsPage.jsx | worse | worse | worse | autobot:browserClearData |
-| components/projects/NewWorkspacePanel.jsx | worse | worse | worse | autobot:browserClearData |
-| components/projects/ProjectsPage.jsx | worse | worse | worse | autobot:browserClearData |
+| components/chat/WorktreeChip.jsx | works | worse | worse | autobot:browserClearData |
+| components/customizations/ClaudeMarketplaces.jsx | works | worse | worse | autobot:browserClearData |
+| components/customizations/CustomizationsHub.jsx | works | worse | worse | autobot:browserClearData |
+| components/customizations/OrcaPlugins.jsx | works | worse | worse | autobot:browserClearData |
+| components/firstrun/FirstRun.jsx | works | worse | worse | autobot:runtimes, autobot:runtimesCheck, autobot:runtimesUpdate, autobot:runtimesRollback, autobot:planUsage, autobot:browserClearData |
+| components/firstrun/FirstRunSettings.jsx | works | worse | worse | autobot:mediaKeysSave, autobot:planUsage, autobot:browserClearData |
+| components/inbox/AgentHub.jsx | works | worse | worse | autobot:browserClearData |
+| components/notepads/NotepadsPage.jsx | works | worse | worse | autobot:browserClearData |
+| components/projects/NewWorkspacePanel.jsx | works | worse | worse | autobot:browserClearData |
+| components/projects/ProjectsPage.jsx | works | worse | worse | autobot:browserClearData |
 | components/swoopdive/SwoopDivePanel.jsx | worse | worse | worse | autobot:swoopdive, autobot:setSettings, autobot:voice |
 | ide/AgentChangesPanel.jsx | works | worse | works | ide:gitStage, ide:deleteEntry, ide:gitDiscard, ide:gitUnstage |
 | ide/FileTree.jsx | works | worse | works | ide:createEntry, ide:renameEntry, ide:duplicateEntry, ide:deleteEntry |
@@ -232,17 +229,17 @@ All other channels of the 708 have their handler and reach no gap.
 | ide/scm/MergeEditor.jsx | works | worse | works | ide:gitUnstage, ide:gitStage |
 | ide/scm/ScmDiffView.jsx | works | worse | works | ide:gitUnstage, ide:gitStage |
 | ide/scm/ScmEditorHost.jsx | works | worse | works | ide:gitUnstage, ide:gitStage |
-| components/settings/AgentsMdSection.jsx | worse | worse | worse | autobot:browserClearData |
-| components/settings/BugBotRelayCard.jsx | worse | worse | worse | autobot:browserClearData |
-| components/settings/ExecEnvCards.jsx | worse | worse | worse | autobot:browserClearData |
-| components/settings/ExtendedSettingsPanels.jsx | worse | worse | worse | autobot:mediaKeysSave, autobot:planUsage, autobot:browserClearData |
-| components/settings/HealthResetPanel.jsx | worse | worse | worse | autobot:mediaKeysSave, autobot:planUsage, autobot:browserClearData |
+| components/settings/AgentsMdSection.jsx | works | worse | worse | autobot:browserClearData |
+| components/settings/BugBotRelayCard.jsx | works | worse | worse | autobot:browserClearData |
+| components/settings/ExecEnvCards.jsx | works | worse | worse | autobot:browserClearData |
+| components/settings/ExtendedSettingsPanels.jsx | works | worse | worse | autobot:mediaKeysSave, autobot:planUsage, autobot:browserClearData |
+| components/settings/HealthResetPanel.jsx | works | worse | worse | autobot:mediaKeysSave, autobot:planUsage, autobot:browserClearData |
 | components/settings/PlanUsagePanel.jsx | works | worse | works | autobot:planUsage |
 | components/settings/SettingsModalBody.jsx | worse | worse | worse | autobot:mediaKeysSave, autobot:planUsage, autobot:browserClearData, autobot:voice, autobot:swoopdive, autobot:setSettings +31 |
-| components/settings/SettingsSections.jsx | worse | worse | worse | autobot:runtimes, autobot:runtimesCheck, autobot:runtimesUpdate, autobot:runtimesRollback, autobot:planUsage, autobot:browserClearData |
+| components/settings/SettingsSections.jsx | works | worse | worse | autobot:runtimes, autobot:runtimesCheck, autobot:runtimesUpdate, autobot:runtimesRollback, autobot:planUsage, autobot:browserClearData |
 | components/settings/SettingsView.jsx | worse | worse | worse | autobot:mediaKeysSave, autobot:planUsage, autobot:browserClearData, autobot:voice, autobot:swoopdive, autobot:setSettings +31 |
 | components/settings/VoiceSection.jsx | worse | worse | worse | autobot:voice |
-| components/settings/YourServerSection.jsx | worse | worse | worse | autobot:browserClearData |
+| components/settings/YourServerSection.jsx | works | worse | worse | autobot:browserClearData |
 | App.jsx (has guest pages) | worse | worse | worse | autobot:setSettings, autobot:compact, autobot:run, autobot:testProvider, ide:readFile, autobot:openQuickEntry +1 |
 | hooks/slashCommands.jsx | worse | worse | works | autobot:chatOnce, autobot:doctorRun, autobot:swoopdive |
 | hooks/useAutobotEventStream.js | works | worse | works | autobot:doctorOnError, ide:readTree |
@@ -252,7 +249,7 @@ All other channels of the 708 have their handler and reach no gap.
 
 | Ability | macOS | Windows | Linux | files | note |
 |---|---|---|---|---|---|
-| &lt;webview> guest pages | worse | worse | worse | 5 | written, not yet seen in the running app |
+| &lt;webview> guest pages | works | worse | worse | 5 | macOS: seen in the running app; elsewhere written, not yet seen |
 | Paths of dropped files (webUtils.getPathForFile) | works | works | works | 1 |  |
 | Drag and drop inside the window | works | works | works | 5 |  |
 | Microphone (getUserMedia) | worse | worse | worse | 4 | written, not yet seen in the running app: the usage text and the answer of the shell are there |

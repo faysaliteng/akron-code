@@ -54,6 +54,8 @@ struct Spec {
     max_out: usize,
     max_text: usize,
     trim: bool,
+    /// Look at a file that was named itself in one piece, as ripgrep does on this system.
+    whole: bool,
 }
 
 /// Starts a search and gives its number. Then come `hits { id, h: [[path, line, column, text]] }` and at the end
@@ -84,6 +86,7 @@ pub fn search(i: &In, out: &Out) -> Reply {
         max_out: num("maxOut").unwrap_or(8 << 20) as usize,
         max_text: num("maxText").unwrap_or(300) as usize,
         trim: i.flag("trim"),
+        whole: i.args.get("whole").and_then(Value::as_bool).unwrap_or(cfg!(not(target_os = "macos"))),
     };
     let (id, run) = open(num("maxHits").unwrap_or(i64::MAX as u64) as i64);
     let out = out.clone();
@@ -266,6 +269,23 @@ fn go(s: &Spec, id: u64, run: &Arc<Run>, out: &Out) -> Result<(Value, Vec<u8>), 
     Ok((v, all))
 }
 
+/// Outside macOS ripgrep looks at a file that was named itself through a memory map, in one piece. A zero byte far down is
+/// then met later than when the file is read in parts, so more of its lines are told. A map is not for us: a file that is
+/// cut short meanwhile would end the whole back end, where it ends only ripgrep. Read into memory it gives the same answer;
+/// a file larger than HEAP is left to ripgrep itself, as a line of that length is.
+fn read<K: Sink<Error = io::Error>>(s: &Spec, searcher: &mut Searcher, re: &RegexMatcher, file: &mut Reading, sink: K, one: bool) -> io::Result<()> {
+    let size = file.0.metadata().ok().filter(|m| m.is_file()).map(|m| m.len());
+    if let Some(size) = size.filter(|_| s.whole && one) {
+        if size > HEAP as u64 {
+            return Err(io::Error::other("allocation limit: a file named itself, larger than this is meant for"));
+        }
+        let mut all = vec![];
+        file.read_to_end(&mut all)?;
+        return searcher.search_slice(re, &all, sink);
+    }
+    searcher.search_reader(re, file, sink)
+}
+
 fn one_file(s: &Spec, sh: &Shared, re: &RegexMatcher, searcher: &mut Searcher, path: &Path, one: bool) -> io::Result<usize> {
     let mut file = Reading(std::fs::File::open(path)?, sh, 0);
     if s.mode == Mode::Hits {
@@ -273,7 +293,7 @@ fn one_file(s: &Spec, sh: &Shared, re: &RegexMatcher, searcher: &mut Searcher, p
         let rel = rel.to_str().unwrap_or("");
         let rel = if cfg!(windows) { rel.replace('\\', "/") } else { rel.into() };
         let mut sink = Hits { rel, sh, re, max_text: s.max_text, trim: s.trim, got: vec![] };
-        let r = searcher.search_reader(re, &mut file, &mut sink);
+        let r = read(s, searcher, re, &mut file, &mut sink, one);
         if !sink.got.is_empty() {
             sh.send(&mut sink.got, false);
         }
@@ -286,7 +306,7 @@ fn one_file(s: &Spec, sh: &Shared, re: &RegexMatcher, searcher: &mut Searcher, p
         p.path(!one).path_terminator(Some(0)).per_match_one_line(true).separator_context(Some(b"--".to_vec()));
         let mut p = p.build_no_color(text);
         let mut sink = p.sink_with_path(re, path);
-        let r = searcher.search_reader(re, &mut file, &mut sink);
+        let r = read(s, searcher, re, &mut file, &mut sink, one);
         let m = sink.has_match();
         r?;
         (m, p.into_inner().into_inner())
@@ -296,7 +316,7 @@ fn one_file(s: &Spec, sh: &Shared, re: &RegexMatcher, searcher: &mut Searcher, p
         p.kind(kind).path(!one || s.mode == Mode::Files).path_terminator(Some(0)).exclude_zero(true);
         let mut p = p.build_no_color(text);
         let mut sink = p.sink_with_path(re, path);
-        let r = searcher.search_reader(re, &mut file, &mut sink);
+        let r = read(s, searcher, re, &mut file, &mut sink, one);
         let m = sink.has_match();
         r?;
         (m, p.into_inner().into_inner())

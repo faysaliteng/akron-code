@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "The app's own windows may call the bridge commands (window.autobot goes through them to the Node back end), and show a notification as any page can.",
+  "description": "The app's own windows may call the bridge commands (window.autobot goes through them to the Node back end).",
   "windows": ["*"],
-  "permissions": ["core:event:default", "notification:allow-is-permission-granted", "notification:allow-request-permission", "notification:allow-notify"]
+  "permissions": ["core:event:default"]
 }

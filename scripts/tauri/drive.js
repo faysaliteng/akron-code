@@ -82,7 +82,11 @@ async function launch({ bin, unseen = true, packaged = false, asPerson = false, 
   // standalone: macOS holds the app itself responsible for what it does, as if a person had opened it (measure.js needs that)
   const child = spawn(...(standalone ? require('./measure').standalone(bin, args, e) : [bin, args]), { cwd: root, env: e, stdio: ['ignore', 'pipe', 'pipe'] });
   let gone = null;
-  const exited = new Promise((r) => child.once('exit', (code, sig) => { gone = `ended (${code === null ? sig : code})`; r(gone); }));
+  const exited = new Promise((r) => child.once('exit', (code, sig) => {
+    gone = `ended (${code === null ? sig : code})`;
+    for (const w of waiting.values()) w.reject(new Error(`the app ${gone}\n${log.slice(-1500)}`)); // nobody answers any more
+    waiting.clear(); r(gone);
+  }));
   for (const s of [child.stdout, child.stderr]) s.on('data', (d) => { log += d; if (onLog) onLog(String(d)); });
   const ask = (m, ms = 30000) => new Promise((resolve, reject) => {
     if (gone) { reject(new Error(`the app ${gone}\n${log.slice(-1500)}`)); return; }

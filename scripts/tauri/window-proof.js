@@ -86,9 +86,9 @@ async function main(bin) {
         return v.windows.map((w) => `level ${w.level}`).join(', ');
       });
       await check('swoopdive', 'the first click on Stop counts, though the app is not in front', async () => {
-        const v = await node(`const pill = BrowserWindow.getAllWindows().find((w) => w !== win && !w.akronPasses);
+        const v = await node(`let pill = null; for (const w of BrowserWindow.getAllWindows()) if (w !== win && await w.webContents.executeJavaScript("Boolean(document.getElementById('stop'))")) pill = w;
           const at = await pill.webContents.executeJavaScript("(() => { const r = document.getElementById('stop').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()");
-          await ask(pill, at); await until(() => globalThis.__stops.length, 'the stop'); await wait(200); const all = BrowserWindow.getAllWindows().filter((w) => w !== win); const shown = all.map((w) => w.isVisible()); const active = app.isActive(); for (const w of all) w.destroy(); return { why: globalThis.__stops, shown, active };`);
+          await ask(pill, at); try { await until(() => globalThis.__stops.length, 'the stop'); } catch (e) { for (const w of BrowserWindow.getAllWindows()) if (w !== win) w.destroy(); throw e; } await wait(200); const all = BrowserWindow.getAllWindows().filter((w) => w !== win); const shown = all.map((w) => w.isVisible()); const active = app.isActive(); for (const w of all) w.destroy(); return { why: globalThis.__stops, shown, active };`);
         assert.deepStrictEqual(v, { why: ['HUD Stop button'], shown: [false, false], active: false }); return JSON.stringify(v.why);
       });
       await check('swoopdive', 'a window with a parent stands over it and goes with it', async () => {

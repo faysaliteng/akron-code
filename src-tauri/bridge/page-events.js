@@ -96,6 +96,14 @@
     }, { once: true });
   }, true);
 
+  // The address changes within the page. The Stop button of the Computer Use sign (electron/computer-hud.js) speaks to the app
+  // this way, from a page that has no other: pages that are not the app's own cannot call the shell.
+  if (g === g.top) {
+    var stood = location.href;
+    var moved = function () { if (location.href !== stood) { stood = location.href; send({ k: 'moved', u: stood.slice(0, 32000) }); } };
+    g.addEventListener('hashchange', moved); g.addEventListener('popstate', moved);
+  }
+
   var where = function (e) { return { source: str(e.filename), line: e.lineno || 0 }; };
   g.addEventListener('error', function (e) {
     var t = e.target;
