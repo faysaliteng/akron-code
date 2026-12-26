@@ -23,8 +23,8 @@ function person(pick) {
 const goOn = (card) => card.options.find((o) => o.label !== STOP && o.label !== PART).label;
 
 test('what wipes a whole computer, disk or home folder is known, in the ways of the three systems', () => {
-  const all = ['rm -rf /', 'rm -rf /*', 'sudo rm -rf --no-preserve-root /', 'rm -rf ~', 'rm -r -f "$HOME"', 'rm -rf /Users/ada', 'rm -rf /home/ada/', 'cd /tmp && rm -rf ~/', 'sh -c "rm -rf /"',
-    'find / -delete', 'find ~ -exec rm -rf {} +', 'Remove-Item -Recurse -Force C:\\', 'Remove-Item C:\\Users\\Ada -Recurse', 'Remove-Item -Recurse $env:USERPROFILE', 'rd /s /q C:\\', 'del /f /s /q C:\\*', 'rm -r "C:\\Users\\Ada Lovelace"'];
+  const all = ['rm -rf /', 'rm -rf /*', 'sudo rm -rf --no-preserve-root /', 'rm -rf ~', 'rm -r -f "$HOME"', 'rm -rf /Users/alice', 'rm -rf /home/alice/', 'cd /tmp && rm -rf ~/', 'sh -c "rm -rf /"',
+    'find / -delete', 'find ~ -exec rm -rf {} +', 'Remove-Item -Recurse -Force C:\\', 'Remove-Item C:\\Users\\Alice -Recurse', 'Remove-Item -Recurse $env:USERPROFILE', 'rd /s /q C:\\', 'del /f /s /q C:\\*', 'rm -r "C:\\Users\\Alice Example"'];
   const disk = ['mkfs.ext4 /dev/sda1', 'mkfs -t ext4 /dev/sdb', 'mkfs.ext4 -F /dev/nvme0n1', 'dd if=/dev/zero of=/dev/disk2 bs=1m', 'dd if=/dev/zero of=/dev/rdisk0', 'diskutil eraseDisk APFS Leer disk4', 'sudo diskutil eraseVolume JHFS+ X disk4s2',
     'shred -v /dev/sda', 'wipefs -a /dev/sdb', 'format c:', 'format /q D:', 'Clear-Disk -Number 0 -RemoveData', 'Format-Volume -DriveLetter D'];
   for (const c of all) assert.strictEqual((sb.wipeOf(c) || {}).kind, 'all', c);
@@ -34,8 +34,8 @@ test('what wipes a whole computer, disk or home folder is known, in the ways of 
 });
 
 test('everyday commands get no such question', () => {
-  for (const c of ['rm -rf node_modules', 'rm -rf ./build dist', 'rm -rf ~/project/tmp', 'rm -rf /Users/ada/project', 'rm -rf /tmp/x', 'rm -f a.md && ls ~', 'rm ~/a.txt', 'find . -name "*.log" -delete', 'find ~ -name ".DS_Store" -delete', 'find ~/project -delete',
-    'dd if=a.img of=b.img', 'diskutil list', 'diskutil info disk0', 'npm run format', 'npx prettier --write . && npm run format', 'clang-format -i a.c', 'git clean -fd', 'Remove-Item -Recurse C:\\Users\\Ada\\project\\build', 'Remove-Item C:\\Users\\Ada\\a.txt',
+  for (const c of ['rm -rf node_modules', 'rm -rf ./build dist', 'rm -rf ~/project/tmp', 'rm -rf /Users/alice/project', 'rm -rf /tmp/x', 'rm -f a.md && ls ~', 'rm ~/a.txt', 'find . -name "*.log" -delete', 'find ~ -name ".DS_Store" -delete', 'find ~/project -delete',
+    'dd if=a.img of=b.img', 'diskutil list', 'diskutil info disk0', 'npm run format', 'npx prettier --write . && npm run format', 'clang-format -i a.c', 'git clean -fd', 'Remove-Item -Recurse C:\\Users\\Alice\\project\\build', 'Remove-Item C:\\Users\\Alice\\a.txt',
     'rd /s /q C:\\project\\build', 'del C:\\a.txt', 'echo "rm -rf /" > note.txt', 'docker volume rm x', 'git format-patch -1', 'mkfs.ext4 disk.img']) assert.strictEqual(sb.wipeOf(c), null, c);
 });
 
