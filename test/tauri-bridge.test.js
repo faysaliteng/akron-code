@@ -41,7 +41,7 @@ function fakeShell() {
   const token = 'ab'.repeat(32);
   const got = [];
   const waiters = [];
-  let sock = null;
+  let sock = null; let stateNo = 0;
   const server = net.createServer((s) => {
     let buf = ''; let authed = false;
     s.setEncoding('utf8');
@@ -53,7 +53,7 @@ function fakeShell() {
         const m = JSON.parse(line);
         if (m.t === 'host') {
           // Answer like the shell: window ops return a state snapshot.
-          const v = m.op.startsWith('window.') ? { x: 10, y: 20, width: 900, height: 700, visible: true, focused: false, maximized: false, minimized: false, fullscreen: false } : (m.op === 'dialog.open' ? { canceled: false, filePaths: ['/tmp/x'] } : null);
+          const v = m.op.startsWith('window.') ? { no: ++stateNo, x: 10, y: 20, width: 900, height: 700, visible: true, focused: false, maximized: false, minimized: false, fullscreen: false } : (m.op === 'dialog.open' ? { canceled: false, filePaths: ['/tmp/x'] } : null);
           s.write(JSON.stringify({ t: 'hostResult', id: m.id, ok: true, v }) + '\n');
         }
         got.push(m);
@@ -61,7 +61,7 @@ function fakeShell() {
       }
     });
   });
-  const send = (m) => sock.write(JSON.stringify(m) + '\n');
+  const send = (m) => { if (m.s) m.s = { no: ++stateNo, ...m.s }; sock.write(JSON.stringify(m) + '\n'); }; // every state has a number, as in host.rs
   const until = async (pred, ms = 3000) => {
     const end = Date.now() + ms;
     for (;;) {
@@ -153,6 +153,13 @@ test('the sidecar shim: invoke, send, windows, executeJavaScript, close, sender 
   const nav = await inPage;
   assert.ok(nav.url.endsWith('#stop-1') && nav.isMain);
   assert.ok(win.webContents.getURL().endsWith('#stop-1'));
+
+  // a page whose process has ended: told to the window and the app, and the back end's own repair loads it again
+  require('../electron/renderer-recovery').attach(win, { log: () => {} });
+  const crash = new Promise((r) => app.once('render-process-gone', (_e, wc, d) => r([wc, d.reason])));
+  shell.send({ t: 'page', w: win._label, e: 'gone', u: '' });
+  assert.deepEqual(await crash, [win.webContents, 'crashed']);
+  await shell.until((m) => m.op === 'window.call' && m.a.m === 'reload');
 
   // window state mirror + events
   shell.send({ t: 'win', w: win._label, e: 'focus', s: { x: 5, y: 6, width: 1000, height: 800, focused: true, visible: true } });

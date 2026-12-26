@@ -15,7 +15,7 @@ const api = {
   'App.setLoginItemSettings': missing('start at login does nothing'),
   'App.isHidden': worse('always "no"', { darwin: 'worse' }),
   'App#child-process-gone': worse('a crash of the WebView\'s helper processes is not seen'),
-  'App#render-process-gone': worse('a crash of the page is not seen and not repaired'),
+  'App#render-process-gone': worse('a crash of the page is not seen and not repaired', { win32: 'worse', linux: 'worse' }),
   'BrowserWindow#query-session-end': missing('shutdown is not announced', { win32: 'missing' }),
   'BrowserWindow#session-end': missing('shutdown is not announced', { win32: 'missing' }),
   'BrowserWindow.getOpacity': worse('always 1'),
