@@ -31,6 +31,16 @@ pub unsafe fn made(w: &AnyObject) {
     let _: () = msg_send![w, setIgnoresMouseEvents: true];
 }
 
+thread_local! {
+    /// The windows that the app lets the mouse through. A window far outside gets back what the app asked for.
+    static THROUGH: std::cell::RefCell<std::collections::HashSet<usize>> = std::cell::RefCell::default();
+}
+/// The app lets the mouse through this window, or no longer.
+pub fn through(w: &AnyObject, on: bool) {
+    let p = std::ptr::from_ref(w) as usize;
+    THROUGH.with_borrow_mut(|t| if on { t.insert(p) } else { t.remove(&p) });
+}
+
 /// WebKit draws no animation frames for a page it takes for covered, and one outside the screens counts as that.
 ///
 /// # Safety
@@ -58,6 +68,8 @@ pub unsafe fn order_far(w: &AnyObject) -> bool {
         eprintln!("[unseen] macOS did not leave a window outside the screens; it stays transparent");
     } else if clear.is_none() {
         let _: () = msg_send![w, setAlphaValue: 1.0f64];
+        let on = THROUGH.with_borrow(|t| t.contains(&(std::ptr::from_ref(w) as usize)));
+        let _: () = msg_send![w, setIgnoresMouseEvents: on]; // no mouse gets there; what the app asked for can be seen again
     }
     far
 }

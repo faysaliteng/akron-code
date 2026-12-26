@@ -383,7 +383,17 @@ fn window_call(app: &AppHandle, a: &Value) -> Result<Value, String> {
         "setAlwaysOnTop" => e(w.set_always_on_top(x.as_bool().unwrap_or(false)))?,
         "setResizable" => e(w.set_resizable(x.as_bool().unwrap_or(true)))?,
         "setContentProtection" => e(w.set_content_protected(x.as_bool().unwrap_or(false)))?,
-        "setIgnoreMouseEvents" => e(w.set_ignore_cursor_events(x.as_bool().unwrap_or(false)))?,
+        "setIgnoreMouseEvents" => {
+            let on = x.as_bool().unwrap_or(false);
+            #[cfg(target_os = "macos")]
+            if unseen() {
+                // SAFETY: this window's live NSWindow; window calls run on the main thread (window_call).
+                if let Some(n) = unsafe { w.ns_window().map_err(|e| e.to_string())?.cast::<objc2::runtime::AnyObject>().as_ref() } {
+                    crate::unseen::through(n, on);
+                }
+            }
+            e(w.set_ignore_cursor_events(on))?
+        }
         "setVisibleOnAllWorkspaces" => e(w.set_visible_on_all_workspaces(x.as_bool().unwrap_or(false)))?,
         "setSkipTaskbar" => e(w.set_skip_taskbar(x.as_bool().unwrap_or(false)))?,
         "setFocusable" => e(w.set_focusable(x.as_bool().unwrap_or(true)))?,
@@ -682,15 +692,6 @@ fn host_op(app: &AppHandle, op: &str, a: &Value) -> Result<Value, String> {
                 .kind(MessageDialogKind::Error)
                 .blocking_show();
             Ok(Value::Null)
-        }
-        "notification.show" => {
-            use tauri_plugin_notification::NotificationExt;
-            let mut nb = app.notification().builder().title(s(a, "title").unwrap_or("Akron Code"));
-            if let Some(body) = s(a, "body") {
-                nb = nb.body(body);
-            }
-            nb.show().map_err(|e| e.to_string())?;
-            Ok(json!(true))
         }
         "shell.openExternal" => {
             use tauri_plugin_opener::OpenerExt;
