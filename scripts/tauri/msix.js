@@ -10,7 +10,7 @@
 // without them it builds the DEV identity, which the Store refuses.
 //
 // Run on Windows after `npm run tauri:build:win`:
-//   node scripts/tauri/msix.js [--arch x64|arm64] [--target-dir <cargo target dir>] [--out <dir>] [--no-pack]
+//   node scripts/tauri/msix.js [--arch x64|arm64] [--target-dir <cargo target dir>] [--out <dir>] [--no-pack] [--config <as for tauri>]
 // --no-pack stops after writing the layout (any OS; used by the tests and for inspecting the manifest).
 const fs = require('fs');
 const path = require('path');
@@ -29,14 +29,18 @@ function msixVersion(v) {
   return `${parts[0]}.${parts[1]}.${parts[2]}.0`;
 }
 
-/** AppxManifest.xml for a full-trust desktop app (the Tauri shell starts the Node sidecar itself). */
 /** The Store name: must equal the one reserved in Partner Center (same rule as the Electron Store build). */
 function storeDisplayName(env = process.env) {
   const v = env.AKRON_STORE_DISPLAY_NAME;
   return typeof v === 'string' && v.trim() ? v.trim() : 'Akron Code';
 }
 
-function appxManifest({ identity, version, arch = 'x64', displayName = 'Akron Code' }) {
+/**
+ * AppxManifest.xml for a full-trust desktop app (the Tauri shell starts the Node sidecar itself). Identity and application id
+ * are those of the Electron Store build: Windows then takes this package for its next version, and keeps the person's data,
+ * the pin on the taskbar and the choice for links. `schemes`: the links that open the app (akron://, helio://).
+ */
+function appxManifest({ identity, version, arch = 'x64', displayName = 'Akron Code', program = 'akron-code', schemes = [] }) {
   return `<?xml version="1.0" encoding="utf-8"?>
 <Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
@@ -55,10 +59,12 @@ function appxManifest({ identity, version, arch = 'x64', displayName = 'Akron Co
     <Resource Language="en-us" />
   </Resources>
   <Applications>
-    <Application Id="AkronCode" Executable="akron-code.exe" EntryPoint="Windows.FullTrustApplication">
+    <Application Id="AkronCode" Executable="${xml(program)}.exe" EntryPoint="Windows.FullTrustApplication">
       <uap:VisualElements DisplayName="${xml(displayName)}" Description="Akron Code" BackgroundColor="#0f1115"
         Square150x150Logo="Assets\\Square150x150Logo.png" Square44x44Logo="Assets\\Square44x44Logo.png" />
-    </Application>
+${schemes.length ? `      <Extensions>
+${schemes.map((s) => `        <uap:Extension Category="windows.protocol"><uap:Protocol Name="${xml(s)}" /></uap:Extension>\n`).join('')}      </Extensions>
+` : ''}    </Application>
   </Applications>
   <Capabilities>
     <Capability Name="internetClient" />
@@ -87,12 +93,12 @@ function makeappx(kits = path.join(process.env['ProgramFiles(x86)'] || 'C:\\Prog
 }
 
 /** Lays out the package folder: the shell, the Node sidecar, the staged files (.tauri-stage/app and what lies beside it) and the logos. */
-function layout({ targetDir, out, arch, identity, version, stage = path.join(ROOT, '.tauri-stage') }) {
+function layout({ targetDir, out, arch, identity, version, program = 'akron-code', schemes = [], stage = path.join(ROOT, '.tauri-stage') }) {
   const dir = path.join(out, `layout-${arch}`);
   fs.rmSync(dir, { recursive: true, force: true });
   fs.mkdirSync(path.join(dir, 'Assets'), { recursive: true });
   const rel = path.join(targetDir, 'release');
-  for (const exe of ['akron-code.exe', 'akron-node.exe']) {
+  for (const exe of [`${program}.exe`, 'akron-node.exe']) {
     const src = path.join(rel, exe);
     if (fs.existsSync(src)) fs.copyFileSync(src, path.join(dir, exe));
     else console.warn(`[msix] ${src} not found (build with npm run tauri:build:win first)`);
@@ -103,7 +109,7 @@ function layout({ targetDir, out, arch, identity, version, stage = path.join(ROO
   for (const logo of ['StoreLogo.png', 'Square150x150Logo.png', 'Square44x44Logo.png']) {
     fs.copyFileSync(path.join(TAURI, 'icons', logo), path.join(dir, 'Assets', logo));
   }
-  fs.writeFileSync(path.join(dir, 'AppxManifest.xml'), appxManifest({ identity, version, arch, displayName: storeDisplayName() }));
+  fs.writeFileSync(path.join(dir, 'AppxManifest.xml'), appxManifest({ identity, version, arch, program, schemes, displayName: storeDisplayName() }));
   return dir;
 }
 
@@ -115,7 +121,9 @@ function main(argv = process.argv.slice(2)) {
   const version = require(path.join(ROOT, 'package.json')).version;
   for (const line of describeStorePlan(process.env)) console.log('[msix] ' + line);
   const identity = storeIdentity(process.env);
-  const dir = layout({ targetDir, out, arch, identity, version });
+  const conf = require('./conf').read(argv);
+  const links = conf.plugins && conf.plugins['deep-link'] && conf.plugins['deep-link'].desktop;
+  const dir = layout({ targetDir, out, arch, identity, version, program: require('./conf').program(conf), schemes: [].concat(links || []).flatMap((l) => l.schemes || []) });
   console.log(`[msix] layout written to ${dir}`);
   if (argv.includes('--no-pack')) return dir;
   if (process.platform !== 'win32') throw new Error('makeappx runs on Windows only; use --no-pack elsewhere');

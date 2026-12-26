@@ -23,7 +23,7 @@ function fill(appDir, conf, from = path.dirname(CONF)) {
 
 function make(args) {
   if (process.platform !== 'linux') throw new Error('an AppImage is made on Linux');
-  const conf = JSON.parse(fs.readFileSync(CONF, 'utf8'));
+  const conf = require('./conf').read(args, { cwd: ROOT }); // the released app has another name than a test build
   const run = (cmd, a, env = {}) => execFileSync(cmd, a, { cwd: ROOT, stdio: 'inherit', env: { ...process.env, APPIMAGE_EXTRACT_AND_RUN: '1', ...env } });
   run(process.execPath, [require.resolve('@tauri-apps/cli/tauri.js'), 'bundle', ...args, '--config', JSON.stringify({ bundle: { resources: null } }), '--bundles', 'appimage']);
   const out = path.join(process.env.CARGO_TARGET_DIR || path.join(ROOT, 'src-tauri', 'target'), 'release', 'bundle', 'appimage');

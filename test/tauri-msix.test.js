@@ -23,6 +23,15 @@ test('AppxManifest: Partner Center identity, full trust, the shell as entry poin
   assert.match(m, /<PublisherDisplayName>Akron &amp; Logic<\/PublisherDisplayName>/);
   assert.match(m, /Executable="akron-code\.exe" EntryPoint="Windows\.FullTrustApplication"/);
   assert.match(m, /<rescap:Capability Name="runFullTrust" \/>/);
+  assert.doesNotMatch(m, /Extension/, 'a test build takes no links from the installed app');
+  // The released one replaces the Electron version in the Store: the same application id, the program's old name, its links.
+  const { storeBuildConfig } = require('../scripts/release/store');
+  const old = storeBuildConfig(require('../package.json').build, env); const conf = require('../scripts/tauri/conf').read(['--config', 'src-tauri/release.conf.json'], { cwd: path.join(__dirname, '..') });
+  const released = appxManifest({ identity: storeIdentity(env), version: '1.9.0', program: 'Akron Code', schemes: conf.plugins['deep-link'].desktop.schemes });
+  assert.ok(released.includes(`<Application Id="${old.appx.applicationId}" Executable="Akron Code.exe"`));
+  assert.ok(released.includes(`<Identity Name="${old.appx.identityName}" Publisher="${old.appx.publisher}" Version="1.9.0.0"`));
+  assert.deepEqual([...released.matchAll(/Category="windows\.protocol"><uap:Protocol Name="([^"]+)"/g)].map((x) => x[1]), old.protocols.flatMap((p) => p.schemes));
+  assert.ok(released.indexOf('</uap:VisualElements>') < 0 && released.indexOf('<Extensions>') > released.indexOf('Square44x44Logo.png" />'), 'Extensions come after VisualElements');
   // without the three values: the dev identity, which Partner Center refuses
   const dev = appxManifest({ identity: storeIdentity({}), version: '1.0.0' });
   assert.ok(dev.includes(`Name="${DEV_IDENTITY.identityName}"`));
