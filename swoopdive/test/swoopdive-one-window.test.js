@@ -77,6 +77,7 @@ test('the choice goes along to the next tab of the same window, and never to ano
 test('no tool of the AI and no file of the engine but the settings of the app writes the choice', () => {
   const root = path.join(__dirname, '..'); const users = fs.readdirSync(path.join(root, 'src')).filter((f) => f.endsWith('.js') && /choice'\)/.test(fs.readFileSync(path.join(root, 'src', f), 'utf8'))); assert.deepStrictEqual(users.sort(), ['one-window.js', 'which-screen.js']);
   const { TOOLS } = require('../src/mcp'); assert.ok(TOOLS.length > 2); assert.doesNotMatch(JSON.stringify(TOOLS), /one.?window|which.?screen|onlyWindow/i);
+  if (!fs.existsSync(path.join(root, 'app', 'main.js'))) return; // Akron Code has the engine, not SwoopDive's own window
   const main = fs.readFileSync(path.join(root, 'app', 'main.js'), 'utf8'); const box = /\[('fit'[^\]]*)\]/.exec(main); assert.ok(box && !/reach/.test(box[1]), 'the small bar cannot either');
 });
 test('both settings off, as they are at first: the helper hears word for word what it hears without them, and nothing is refused', async () => {
