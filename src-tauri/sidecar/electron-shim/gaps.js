@@ -124,4 +124,16 @@ const features = [
   f('Download and installation for this system', /^$/, { state: { darwin: 'worse', win32: 'missing', linux: 'missing' }, note: 'macOS: a test build; Windows and Linux were never built' }),
 ];
 
+// An area that closes a gap says so in its own file (`parity` in ./areas/<area>.js), not here: null takes the entry away,
+// anything else replaces it. Features go by their name.
+for (const name of require('./areas')) {
+  const p = require(`./areas/${name}`).parity || {};
+  for (const [own, base] of [[p.api, api], [p.channels, channels], [p.window, window]]) for (const [k, v] of Object.entries(own || {})) base[k] = v || none('');
+  for (const [k, v] of Object.entries(p.features || {})) {
+    const i = features.findIndex((x) => x.name === k);
+    if (i < 0) throw new Error(`no feature '${k}' in gaps.js (areas/${name}.js)`);
+    features[i] = f(k, features[i].channels, v || {});
+  }
+}
+
 module.exports = { api, channels, window, features };

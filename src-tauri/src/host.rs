@@ -124,19 +124,27 @@ const IN_PAGE_JS: &str = r#"(function(){if(window.__akronInPage)return;window.__
 function r(){try{window.__TAURI_INTERNALS__.invoke('ipc_send',{channel:'__akron:inPage',args:JSON.stringify([location.href])})}catch(e){}}
 addEventListener('hashchange',r);addEventListener('popstate',r);})();"#;
 
+/// The part of Node's `process` that electron/preload.js reads, with Node's names for the systems.
+fn page_process() -> Value {
+    let env: serde_json::Map<String, Value> = ["HOME", "USERPROFILE", "AKRON_NO_DIALOG", "AKRON_COLD_BOOT_CHECK", "NODE_ENV"]
+        .iter()
+        .map(|k| (k.to_string(), json!(std::env::var(k).unwrap_or_default())))
+        .collect();
+    let platform = match std::env::consts::OS {
+        "macos" => "darwin",
+        "windows" => "win32",
+        other => other,
+    };
+    // A copy from the Microsoft Store runs from its package folder, which nothing else can write to.
+    let store = cfg!(windows) && std::env::current_exe().map(|p| p.to_string_lossy().contains("\\WindowsApps\\")).unwrap_or(false);
+    json!({ "env": env, "platform": platform, "windowsStore": store, "mas": false, "versions": {} })
+}
+
 fn init_script(kind: &str) -> String {
     if kind != "main" {
         return IN_PAGE_JS.to_string();
     }
-    let env = json!({
-        "HOME": std::env::var("HOME").unwrap_or_default(),
-        "USERPROFILE": std::env::var("USERPROFILE").unwrap_or_default(),
-        "AKRON_NO_DIALOG": std::env::var("AKRON_NO_DIALOG").unwrap_or_default(),
-        "AKRON_COLD_BOOT_CHECK": std::env::var("AKRON_COLD_BOOT_CHECK").unwrap_or_default(),
-        "NODE_ENV": std::env::var("NODE_ENV").unwrap_or_default(),
-        "platform": std::env::consts::OS,
-    });
-    format!("window.__AKRON_ENV={};\n{}\n{}", env, IN_PAGE_JS, PRELOAD_JS)
+    format!("window.__AKRON_PROCESS={};\n{}\n{}", page_process(), IN_PAGE_JS, PRELOAD_JS)
 }
 
 /// Maps the URL the back end gave (`app:index.html`, `akronfile:<rel>`, http(s)://…) to a WebView URL.
@@ -708,7 +716,7 @@ fn host_op(app: &AppHandle, op: &str, a: &Value) -> Result<Value, String> {
             }
             app.restart();
         }
-        _ => Err(format!("not available in the Tauri build yet: {}", op)),
+        _ => crate::ops::run(app, op, a).unwrap_or_else(|| Err(format!("not available in the Tauri build yet: {}", op))),
     }
 }
 

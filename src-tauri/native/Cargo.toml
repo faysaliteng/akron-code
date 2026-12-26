@@ -1,0 +1,48 @@
+# The parts of Akron Code's back end that are written in Rust (docs/RUST-PORT.md, "Functions in Rust").
+# One library: Node loads it as an addon (feature "node"), and the shell can link it without that feature.
+[package]
+name = "akron-native"
+version = "0.0.0" # the app's version is package.json's
+description = "Akron Code: back-end areas in Rust"
+authors = ["AkronLogic"]
+license-file = "../../LICENSE.md"
+edition = "2021"
+rust-version = "1.91"
+publish = false
+
+[lib]
+name = "akron_native"
+crate-type = ["cdylib", "rlib"]
+
+# One feature per area, so that a helper builds only his own: --no-default-features --features node,pty
+[features]
+default = ["node", "pty", "files", "db", "secrets"]
+node = ["dep:napi", "dep:napi-derive"]
+pty = ["dep:portable-pty"]
+files = ["dep:notify", "dep:ignore", "dep:grep-searcher", "dep:grep-regex", "dep:grep-matcher"]
+db = ["dep:rusqlite"]
+secrets = []
+
+[build-dependencies]
+napi-build = "=2.8.0"
+
+[dependencies]
+serde_json = "=1.0.157"
+napi = { version = "=3.18.0", default-features = false, features = ["napi8", "dyn-symbols"], optional = true }
+napi-derive = { version = "=3.9.0", default-features = false, optional = true }
+portable-pty = { version = "=0.9.0", optional = true }
+notify = { version = "=9.0.1", optional = true }
+ignore = { version = "=0.4.35", optional = true }
+grep-searcher = { version = "=0.1.16", optional = true }
+grep-regex = { version = "=0.1.14", optional = true }
+grep-matcher = { version = "=0.1.8", optional = true }
+rusqlite = { version = "=0.44.0", features = ["bundled"], optional = true }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "unwind" # a fault in one area is an error for its caller, never the end of the back end (call.rs)
+strip = true
+
+[workspace]

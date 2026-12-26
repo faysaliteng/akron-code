@@ -140,6 +140,7 @@
     "files": [
       "dist/**/*",
       "electron/**/*",
+      "!electron/native/akron-native.node",
       "swoopdive/**/*",
       "!swoopdive/test/**/*",
       "!swoopdive/native/**/*",

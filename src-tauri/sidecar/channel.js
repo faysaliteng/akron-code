@@ -36,6 +36,22 @@ function hostQuiet(op, a) {
   });
 }
 
+/**
+ * One area of the shell (src-tauri/src/ops/<name>.rs): `call('op', args)` answers with a promise, `quiet` is the same
+ * without an answer, `on('event', fn)` listens. The same shape as electron/native, but always asynchronous.
+ */
+const areas = new Map();
+function area(name) {
+  if (!areas.has(name)) {
+    const a = new EventEmitter();
+    a.setMaxListeners(0);
+    a.call = (op, args) => host(`${name}.${op}`, args);
+    a.quiet = (op, args) => hostQuiet(`${name}.${op}`, args);
+    areas.set(name, a);
+  }
+  return areas.get(name);
+}
+
 function onMessage(m) {
   switch (m.t) {
     case 'hello': helloInfo = m; bus.emit('hello', m); break;
@@ -46,6 +62,7 @@ function onMessage(m) {
       if (m.ok) p.resolve(m.v); else p.reject(new Error(String(m.e || 'host request failed')));
       break;
     }
+    case 'area': area(m.a).emit(m.n, m.v); break;
     default: bus.emit(m.t, m);
   }
 }
@@ -85,4 +102,4 @@ function connect() {
   });
 }
 
-module.exports = { connect, host, hostQuiet, write, bus, hello: () => helloInfo };
+module.exports = { connect, host, hostQuiet, area, write, bus, hello: () => helloInfo };

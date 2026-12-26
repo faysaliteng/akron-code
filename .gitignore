@@ -70,3 +70,7 @@ __pycache__/
 /src-tauri/gen/
 /src-tauri/binaries/
 /.tauri-stage/
+
+# The Rust library of the back end (scripts/tauri/native.js)
+electron/native/akron-native.node
+src-tauri/native/target/

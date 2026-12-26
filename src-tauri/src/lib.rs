@@ -12,6 +12,7 @@
 mod bridge;
 mod host;
 mod menu;
+mod ops;
 mod seal;
 
 pub fn run() {

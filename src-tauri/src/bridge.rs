@@ -7,7 +7,7 @@
 //! on); Rust only routes them.
 //!
 //! Rust -> Node:  hello | invoke {id,w,u,c,a} | send {w,u,c,a} | win {w,e,s} | page {w,e,u} | nav {w,u,k}
-//!                | app {e,...} | menu {id} | tray {id,e} | shortcut {a} | hostResult {id,ok,v|e}
+//!                | app {e,...} | area {a,n,v} | menu {id} | tray {id,e} | shortcut {a} | hostResult {id,ok,v|e}
 //! Node -> Rust:  result {id,ok,v|e} | emit {w,p} | host {id,op,a}
 
 use std::collections::HashMap;

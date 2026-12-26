@@ -119,6 +119,14 @@ test('the sidecar shim: invoke, send, windows, executeJavaScript, close, sender 
   await shell.until((m) => m.t === 'result' && m.id === 10);
   assert.equal(require('../electron/window-security').isTrustedRendererEvent(other), false);
 
+  // an area of the shell: a question with its answer, and an event (src-tauri/src/ops, electron-shim/areas)
+  const asked = channel.area('system').call('webview', { x: 1 });
+  assert.deepEqual((await shell.until((m) => m.op === 'system.webview' && m.a)).a, { x: 1 });
+  assert.equal(await asked, null);
+  const told = new Promise((r) => channel.area('page').once('test', r));
+  shell.send({ t: 'area', a: 'page', n: 'test', v: { n: 4 } });
+  assert.deepEqual(await told, { n: 4 });
+
   // send -> ipcMain listeners
   const sent = new Promise((r) => ipcMain.once('t:ping', (e, x) => r([e.sender, x])));
   shell.send({ t: 'send', w: win._label, u: pageUrl, c: 't:ping', a: codec.encode([{ n: 3 }]) });
@@ -212,17 +220,12 @@ test('every Electron API the back end imports exists in the sidecar shim', () =>
 });
 
 test('the WebView bundle runs electron/preload.js unchanged and routes window.autobot through the bridge', async () => {
-  const esbuild = require('esbuild');
   const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'akron-preload-')), 'preload.js');
-  esbuild.buildSync({
-    entryPoints: [path.join(ROOT, 'src-tauri', 'bridge', 'preload-entry.js')], bundle: true, format: 'iife', platform: 'browser', outfile: out,
-    alias: { electron: path.join(ROOT, 'src-tauri', 'bridge', 'renderer-electron.js') },
-    define: { 'process.env': 'window.__AKRON_ENV', 'process.platform': 'window.__AKRON_ENV.platform' }, logLevel: 'silent',
-  });
+  require('../scripts/tauri/page-bundle').bundle(out);
   const vm = require('node:vm');
   const calls = [];
   const win = {
-    __AKRON_ENV: { HOME: '/h', platform: 'darwin' },
+    __AKRON_PROCESS: { env: { HOME: '/h' }, platform: 'darwin' },
     __TAURI_INTERNALS__: { invoke: (cmd, a) => { calls.push([cmd, a]); return Promise.resolve(codec.encode({ ok: true })); } },
     postMessage() {}, addEventListener() {}, dispatchEvent() {},
     document: { documentElement: { classList: { add() {}, toggle() {} }, dataset: {} } },
@@ -236,6 +239,7 @@ test('the WebView bundle runs electron/preload.js unchanged and routes window.au
   const fnCount = (o, d = 0) => Object.values(o).reduce((n, x) => n + (typeof x === 'function' ? 1 : (x && typeof x === 'object' && d < 2 ? fnCount(x, d + 1) : 0)), 0);
   assert.ok(fnCount(api) > 500, `window.autobot has ${fnCount(api)} functions`);
   assert.equal(api.homeDir, '/h');
+  assert.equal(api.storeCopy, false);
   assert.equal(JSON.stringify(await api.getMemory()), '{"ok":true}'); // objects made in the page's realm
   assert.deepEqual(calls[0][0], 'ipc_invoke');
   assert.equal(calls[0][1].channel, 'autobot:getMemory');
@@ -299,5 +303,15 @@ test('the in-app updater stays off in the Tauri build (its assets are Electron a
     assert.equal(updater.isStoreInstall({}), false);
   } finally {
     if (saved === undefined) delete process.akronTauri; else process.akronTauri = saved;
+  }
+});
+
+test('every area of the shell has its file on both sides and stands in the Rust list', () => {
+  const names = require('../src-tauri/sidecar/electron-shim/areas');
+  const rust = fs.readFileSync(path.join(ROOT, 'src-tauri/src/ops/mod.rs'), 'utf8');
+  assert.deepEqual([...rust.matchAll(/^    \("(\w+)", \1::run\)/gm)].map((m) => m[1]), names);
+  for (const n of names) {
+    assert.ok(fs.existsSync(path.join(ROOT, `src-tauri/src/ops/${n}.rs`)), n);
+    assert.equal(typeof require(`../src-tauri/sidecar/electron-shim/areas/${n}`).install, 'function', n);
   }
 });

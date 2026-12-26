@@ -71,6 +71,7 @@ function init(hello) {
   misc.screen._set(hello && hello.displays);
   if (hello && hello.theme) misc.nativeTheme._setSystem(hello.theme);
   wire();
+  for (const a of require('./areas')) require(`./areas/${a}`).install(module.exports, hello || {});
 }
 
 module.exports = {

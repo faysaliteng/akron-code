@@ -85,7 +85,7 @@ function shim() {
     SystemPreferences: el.systemPreferences, SafeStorage: el.safeStorage, PowerMonitor: el.powerMonitor, PowerSaveBlocker: el.powerSaveBlocker, Notification: [new el.Notification(), el.Notification], UtilityProcess: el.utilityProcess, DesktopCapturer: el.desktopCapturer,
     ContentTracing: el.contentTracing, WebFrameMain: el.webFrameMain, CrashReporter: el.crashReporter, Debugger: win.webContents.debugger, CommandLine: el.app.commandLine, Dock: el.app.dock || {}, NavigationHistory: win.webContents.navigationHistory, DownloadItem: {},
   };
-  const text = fs.readdirSync(SHIM).map((f) => fs.readFileSync(path.join(SHIM, f), 'utf8')).join('\n');
+  const text = fs.readdirSync(SHIM, { recursive: true }).filter((f) => f.endsWith('.js')).map((f) => fs.readFileSync(path.join(SHIM, f), 'utf8')).join('\n');
   const hollowSource = (fn) => {
     const src = Function.prototype.toString.call(fn).replace(/\s+/g, ' ').trim();
     const bodyless = src.replace(/^(?:async )?(?:static )?(?:function )?[\w$]*\s*\([^)]*\)\s*\{(.*)\}$/, '$1').trim();
