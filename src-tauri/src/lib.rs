@@ -16,7 +16,11 @@ mod ops;
 mod seal;
 
 pub fn run() {
-    let app = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // A page whose process has ended stays white; the back end writes it down and loads it again (electron/renderer-recovery.js).
+    #[cfg(target_os = "macos")]
+    let builder = builder.on_web_content_process_terminate(host::page_gone);
+    let app = builder
         .plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
             bridge::notify(app, serde_json::json!({ "t": "app", "e": "second-instance", "argv": argv, "cwd": cwd }));
         }))

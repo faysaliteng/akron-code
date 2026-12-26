@@ -11,6 +11,8 @@ const crypto = require('crypto');
 const { spawn } = require('child_process');
 const { sealedEnv } = require('../../test/helpers/sealed-env');
 
+const freePort = () => new Promise((r) => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => r(port)); }); });
+const SLOW = Math.max(1, Number(process.env.AKRON_SLOW) || 1); // longer limits on a busy computer
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Helpers in the page: what a person sees and does. */
@@ -46,6 +48,9 @@ async function launch({ bin, unseen = true, packaged = false, home = null, env =
   const base = sealedEnv(process.env, { root, realHome: os.homedir() });
   const e = {
     ...base,
+    PATH: process.platform === 'win32' ? base.PATH : '/usr/bin:/bin:/usr/sbin:/sbin', // finds no AI tool of the person at this computer
+    AKRON_BRIDGE_PORT: String(await freePort()), // 8766 may belong to the copy in use
+    AKRON_DISABLE_DOCTOR: '1',
     CFFIXED_USER_HOME: base.HOME, // WebKit's own storage follows this, not HOME
     AKRON_USER_DATA_DIR: path.join(root, 'userdata'),
     AKRON_DRIVE: `${server.address().port}:${token}`,
@@ -61,7 +66,7 @@ async function launch({ bin, unseen = true, packaged = false, home = null, env =
   for (const s of [child.stdout, child.stderr]) s.on('data', (d) => { log += d; if (onLog) onLog(String(d)); });
   const ask = (m, ms = 30000) => new Promise((resolve, reject) => {
     if (gone) { reject(new Error(`the app ${gone}\n${log.slice(-1500)}`)); return; }
-    const id = next++; const t = setTimeout(() => { waiting.delete(id); reject(new Error(`no answer in ${ms} ms: ${m.op} ${String(m.js || '').slice(0, 200)}`)); }, ms);
+    const id = next++; const t = setTimeout(() => { waiting.delete(id); reject(new Error(`no answer in ${ms} ms: ${m.op} ${String(m.js || '').slice(0, 200)}`)); }, ms * SLOW);
     waiting.set(id, { resolve: (v) => { clearTimeout(t); resolve(v); }, reject: (x) => { clearTimeout(t); reject(x); } });
     sock.write(`${JSON.stringify({ id, ...m })}\n`);
   });
@@ -73,7 +78,7 @@ async function launch({ bin, unseen = true, packaged = false, home = null, env =
     held: () => ask({ op: 'held' }),
     answer: (what, v) => ask({ op: 'answer', for: what, v }),
     async until(js, { ms = 15000, w, what = js } = {}) {
-      const end = Date.now() + ms; let last;
+      const end = Date.now() + ms * SLOW; let last;
       for (;;) {
         try { const v = await app.page(`(async () => { const v = ${js}; const r = await v; return r instanceof Node ? true : (r || false); })()`, { w }); if (v) return v; } catch (x) { last = x; }
         if (Date.now() > end || gone) throw new Error(`not in ${ms} ms: ${what}${last ? ` (${last.message.split('\n')[0]})` : ''}${gone ? `; the app ${gone}` : ''}`);
@@ -81,9 +86,19 @@ async function launch({ bin, unseen = true, packaged = false, home = null, env =
       }
     },
     click: (text, o = {}) => app.until(`(() => { const e = __t.byText(${JSON.stringify(text)}${o.in ? `, ${JSON.stringify(o.in)}` : ''}); return e ? __t.click(e) : false; })()`, { ...o, what: `click "${text}"` }),
+    /** A picture of the app's own largest window (macOS), wherever it stands; nothing else on the screen is in it. */
+    shot(file) {
+      const { execFileSync } = require('child_process');
+      const js = `ObjC.import('CoreGraphics'); ObjC.import('Foundation'); const l = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(0, 0))); JSON.stringify(l.filter((w) => w.kCGWindowOwnerPID === ${child.pid}).map((w) => ({ id: w.kCGWindowNumber, w: w.kCGWindowBounds.Width, h: w.kCGWindowBounds.Height, x: w.kCGWindowBounds.X, on: w.kCGWindowIsOnscreen })))`;
+      const list = JSON.parse(execFileSync('/usr/bin/osascript', ['-l', 'JavaScript', '-e', js], { encoding: 'utf8', timeout: 10000 }));
+      const top = list.sort((a, b) => b.w * b.h - a.w * a.h)[0];
+      if (!top) throw new Error('the app has no window');
+      execFileSync('/usr/sbin/screencapture', ['-x', '-o', '-l', String(top.id), file], { timeout: 10000 });
+      return { ...top, bytes: fs.statSync(file).size };
+    },
     sleep,
     async quit({ keep = Boolean(home) } = {}) {
-      if (!gone) { ask({ op: 'quit' }).catch(() => {}); await Promise.race([exited, sleep(8000)]); }
+      if (!gone) { ask({ op: 'quit' }).catch(() => {}); await Promise.race([exited, sleep(8000 * SLOW)]); }
       const clean = Boolean(gone);
       if (!gone) { child.kill('SIGKILL'); await exited; }
       server.close();
@@ -91,7 +106,7 @@ async function launch({ bin, unseen = true, packaged = false, home = null, env =
       return clean;
     },
   };
-  const early = await Promise.race([connected.then(() => null), exited, sleep(timeout).then(() => `did not connect in ${timeout} ms`)]);
+  const early = await Promise.race([connected.then(() => null), exited, sleep(timeout * SLOW).then(() => `did not connect in ${timeout} ms`)]);
   if (early) { child.kill('SIGKILL'); server.close(); throw new Error(`the app ${early}\n${log.slice(-3000)}`); }
   app.connectedMs = Date.now() - t0;
   return app;

@@ -47,7 +47,9 @@ function prodModules(root) {
   const args = ['ls', '--omit=dev', '--all', '--parseable'];
   let out;
   try { out = execFileSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', args, { cwd: root, encoding: 'utf8', maxBuffer: 64 << 20, stdio: ['ignore', 'pipe', 'ignore'], shell: process.platform === 'win32' }); } catch (e) { out = String(e.stdout || ''); }
-  return [...new Set(out.split(/\r?\n/).filter((l) => l && l !== root && l.includes(`${path.sep}node_modules${path.sep}`)))];
+  // A folder node_modules inside node_modules is a stray copy (npm calls it extraneous, Node never looks there).
+  const at = `${path.sep}node_modules${path.sep}`;
+  return [...new Set(out.split(/\r?\n/).filter((l) => l && l !== root && l.includes(at) && !`${l}${path.sep}`.includes(`${at}node_modules${path.sep}`)))];
 }
 
 /** Every file of the app part: [{ from, to }], `to` relative to <stage>/app. */

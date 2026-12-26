@@ -16,6 +16,7 @@ areas! {
     #[cfg(feature = "files")] files,     // watching, file tree, search
     #[cfg(feature = "db")] db,           // SQLite
     #[cfg(feature = "secrets")] secrets, // keys sealed by the system
+    #[cfg(feature = "os")] os,           // idle time, permissions
 }
 
 pub fn find(area: &str) -> Option<(&'static str, &'static [Op])> {

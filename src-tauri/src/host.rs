@@ -79,12 +79,17 @@ fn displays(app: &AppHandle) -> Value {
     Value::Array(out)
 }
 
+/// Every state has a number, taken before it is read: an answer that Node applies after a newer event loses to it.
+static STATE_NO: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
 pub fn window_state(w: &Window<Wry>) -> Value {
+    let no = STATE_NO.fetch_add(1, Ordering::SeqCst);
     let sf = w.scale_factor().unwrap_or(1.0);
     let pos = w.outer_position().map(|p| p.to_logical::<f64>(sf)).unwrap_or(LogicalPosition::new(0.0, 0.0));
     let size = w.outer_size().map(|p| p.to_logical::<f64>(sf)).unwrap_or(LogicalSize::new(0.0, 0.0));
     let inner = w.inner_size().map(|p| p.to_logical::<f64>(sf)).unwrap_or(LogicalSize::new(0.0, 0.0));
     json!({
+        "no": no,
         "x": pos.x.round(), "y": pos.y.round(), "width": size.width.round(), "height": size.height.round(),
         "contentWidth": inner.width.round(), "contentHeight": inner.height.round(),
         "maximized": w.is_maximized().unwrap_or(false),
@@ -796,6 +801,13 @@ pub fn page_load(webview: &Webview<Wry>, payload: &tauri::webview::PageLoadPaylo
             tauri::webview::PageLoadEvent::Finished => "finished",
         };
         br.send(json!({ "t": "page", "w": webview.label(), "e": e, "u": payload.url().to_string() }));
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub fn page_gone(webview: &Webview<Wry>) {
+    if let Some(br) = bridge::get() {
+        br.send(json!({ "t": "page", "w": webview.label(), "e": "gone", "u": "" }));
     }
 }
 

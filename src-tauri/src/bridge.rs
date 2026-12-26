@@ -84,14 +84,16 @@ fn random_token() -> String {
 
 /// Where the app's own files are (electron/, dist/, src-tauri/sidecar/, node_modules/). Only a development build lets
 /// the environment name another place: an installed app runs its own, sealed files (seal.rs).
-fn locate_app_root(app: &AppHandle) -> PathBuf {
+/// Never a guess: without its resources the app does not start, or it would run what lies in the folder it was started in.
+fn locate_app_root(app: &AppHandle) -> Result<PathBuf, String> {
     if tauri::is_dev() {
         if let Ok(p) = std::env::var("AKRON_APP_ROOT") {
-            return PathBuf::from(p);
+            return Ok(PathBuf::from(p));
         }
-        return PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
+        return Ok(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(".."));
     }
-    app.path().resource_dir().map(|d| d.join("app")).unwrap_or_else(|_| PathBuf::from("."))
+    let app_dir = app.path().resource_dir().map_err(|e| format!("the app's resources were not found: {e}"))?.join("app");
+    app_dir.canonicalize().map_err(|e| format!("{}: {e}", app_dir.display()))
 }
 
 /// The Node that runs the back end: the one next to the app binary. A development build also takes AKRON_NODE or `node`.
@@ -117,7 +119,7 @@ pub fn start(app: AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let listener = TcpListener::bind("127.0.0.1:0")?;
     let port = listener.local_addr()?.port();
     let token = random_token();
-    let app_root = locate_app_root(&app);
+    let app_root = locate_app_root(&app)?;
     let app_root = app_root.canonicalize().unwrap_or(app_root);
     let dev_url = if tauri::is_dev() {
         app.config().build.dev_url.as_ref().map(|u| u.to_string().trim_end_matches('/').to_string())
@@ -279,6 +281,9 @@ fn accept_sidecar(listener: TcpListener, token: &str) -> Result<TcpStream, Strin
                 // Wrong or missing token: drop that connection and keep waiting for the real sidecar.
             }
             Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                if let Some(end) = get().and_then(|b| b.child.lock().unwrap().as_mut().and_then(|c| c.try_wait().ok().flatten())) {
+                    return Err(format!("it ended at once ({end})"));
+                }
                 if Instant::now() > deadline {
                     return Err("timed out after 60 s".into());
                 }
