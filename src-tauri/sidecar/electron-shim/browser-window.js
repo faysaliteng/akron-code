@@ -179,7 +179,7 @@ class BrowserWindow extends EventEmitter {
       transparent: !!o.transparent, hasShadow: o.hasShadow !== false,
       theme: theme.shouldUseDarkColors ? 'dark' : 'light',
     };
-    this._enqueue(() => channel.host('window.create', { label: this._label, url, preload: this._preload, opts }).then((st) => this._applyState(st)));
+    this._enqueue(() => channel.host('window.create', { label: this._label, url, preload: this._preload, seed: this._preload === 'main' ? require('./seed').take() : undefined, opts }).then((st) => this._applyState(st)));
   }
   _enqueue(fn) {
     const p = this._q.then(fn);

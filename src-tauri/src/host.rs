@@ -145,11 +145,13 @@ fn page_process() -> Value {
     json!({ "env": env, "platform": platform, "windowsStore": store, "mas": false, "versions": {} })
 }
 
-fn init_script(kind: &str) -> String {
+/// `seed`: what the Electron version kept in the page's storage, once, at the first start (sidecar/electron-shim/seed.js).
+fn init_script(kind: &str, seed: Option<&Value>) -> String {
     if kind != "main" {
         return IN_PAGE_JS.to_string();
     }
-    format!("window.__AKRON_PROCESS={};\n{}\n{}", page_process(), IN_PAGE_JS, PRELOAD_JS)
+    let seed = seed.filter(|v| v.is_array()).map(|v| format!("window.__AKRON_SEED={v};\n")).unwrap_or_default();
+    format!("window.__AKRON_PROCESS={};\n{}{}\n{}", page_process(), seed, IN_PAGE_JS, PRELOAD_JS)
 }
 
 /// Maps the URL the back end gave (`app:index.html`, `akronfile:<rel>`, http(s)://…) to a WebView URL.
@@ -205,7 +207,7 @@ fn create_window(app: &AppHandle, a: &Value) -> Result<Value, String> {
         // which keeps the app out of the Mac App Store; it is shipped outside the store, as the Electron build is.
         .transparent(b(&o, "transparent").unwrap_or(false))
         .shadow(b(&o, "hasShadow").unwrap_or(true))
-        .initialization_script(&init_script(&preload))
+        .initialization_script(&init_script(&preload, a.get("seed")))
         .on_navigation(move |u| {
             if crate::ops::page::may_open(&nav_label, u).unwrap_or_else(|| is_app_url(u)) {
                 return true;

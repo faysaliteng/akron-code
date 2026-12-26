@@ -283,7 +283,7 @@ async function startRuntimes() {
           .then(async (done) => {
             if (process.env.AKRON_NO_DIALOG === '1') return;
             const lspRes = depManager && typeof depManager.checkAndUpdateInstalledLsps === 'function'
-              ? await depManager.checkAndUpdateInstalledLsps({ apply: true }).catch(() => null)
+              ? await depManager.checkAndUpdateInstalledLsps({ apply: true, unattended: true }).catch(() => null)
               : null;
             // Unattended: plugins are only CHECKED (an update can bring new agents, commands and skills); the user
             // applies them from Settings or the status bar, unless they set that plugin to auto-apply (hunt 42).

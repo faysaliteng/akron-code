@@ -252,7 +252,7 @@ Outside a bundle the program finds its resources only in `../Resources`, or besi
 | Dialogs, notifications, open/reveal/trash | Rust plugins | Notification clicks are not wired yet |
 | Window dragging | `drag-region.js` + Rust | See §2 |
 | Clipboard | Sidecar (pbcopy/pbpaste, PowerShell, wl-clipboard/xclip) | Images on macOS go through osascript |
-| Single instance, `open-url`, second-instance | Rust plugin | Deep-link registration (`akron://`) is not added yet |
+| Single instance, `open-url`, second-instance | Rust plugin. Beside an Electron version: before any data is opened, `src-tauri/sidecar/alone.js` takes the lock that Electron apps keep in the data folder (`SingletonLock`, area `instance`). If an Electron version has it, a message asks to close that one; an Electron version started later finds the lock and ends by itself. Tried with a real Electron 43 on macOS in both orders | Deep-link registration (`akron://`) is not added yet. Windows has a hidden window instead of that lock: written and compiled for it, not tried |
 | Auto-update | Off | `electron/updater.js` treats the Tauri sidecar like a Store copy: no check, no download, no install. Every release asset is an Electron app and would replace the Tauri one. Settings says so. The Tauri updater plugin is phase 2 |
 
 ### Features that depend on Chromium

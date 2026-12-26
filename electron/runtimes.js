@@ -768,8 +768,10 @@ function launchable(file, args, opts) {
 /**
  * execFile with its own signature and answers, started away from the main thread on Windows. For a program that is
  * asked one question (a version, a list of models, plan usage). Returns nothing: there is no child to hold.
+ * A question is no job: what the program lacks (Node for a CLI that is a script) is not fetched for it (parts.js).
  */
 function execFileOffThread(file, args, opts, done, { worker = process.platform === 'win32', low = false } = {}) {
+  opts = { ...opts, env: require('./parts').quiet(opts && opts.env) };
   const direct = () => { const child = execFile(file, args, opts, done); if (low) lowerPriority(child); };
   if (!worker) { direct(); return; }
   const [f, a, o] = launchable(file, args, opts);
@@ -1609,7 +1611,9 @@ function createRuntimes(opts) {
       }
 
       emit({ id, phase: 'verify-bin', pct: 0, message: 'Smoke-testing the new binary' });
-      const probe = await run(bin, d.versionArgs, { timeout: 30000 });
+      // Gemini and Kimi are scripts for Node. On a computer without it they cannot be tried yet: their checksum has been
+      // checked above, and Node comes with the first turn that uses them (cli-runner.js).
+      const probe = require('./parts').lacks(bin) ? { ok: true, code: 0, out: version, err: '' } : await run(bin, d.versionArgs, { timeout: 30000 });
       // The downloaded version, when the CLI prints it anywhere, is the truth.
       let reported = `${probe.out || ''}\n${probe.err || ''}`.includes(version) ? version : (parseVersion(probe.out) || parseVersion(probe.err));
       // Owner's Windows 11, 7 Dec 2026: Gemini CLI and Kimi Code CLI ran (exit 0) through their .cmd launcher but

@@ -5,8 +5,16 @@ name: Rust version, test builds (Windows · Linux · macOS)
 #
 # A step runs whenever the steps it needs went well, also after another one failed, so that one run shows as many faults
 # as it can. The last step, "What worked", lists them all.
+#
+# A branch whose name begins with rust-measure (or a start by hand with "measure") runs only the job `measure`: this commit
+# as the Electron version and as the Rust version, both as they would ship, size, start and memory side by side.
 on:
   workflow_dispatch:
+    inputs:
+      measure:
+        description: Only measure the Electron version and the Rust version on the Mac
+        type: boolean
+        default: false
   push:
     branches: ['rust-*']
 
@@ -46,8 +54,75 @@ env:
     src-tauri/target/native/release/deps
 
 jobs:
+  measure:
+    name: Electron and Rust, measured on the Mac
+    if: ${{ inputs.measure || startsWith(github.ref_name, 'rust-measure') }}
+    runs-on: macos-latest
+    timeout-minutes: 120
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: ''
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      NODE_OPTIONS: --max-old-space-size=4096
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: mkdir -p test-output vendor/runtimes && rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+      - run: npm ci --no-audit --no-fund
+      - name: What both versions carry
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          for s in node git python lsp; do node scripts/vendor-$s.js || node scripts/vendor-$s.js; node scripts/vendor-$s.js --check; done
+          node scripts/speech-engine.js || node scripts/speech-engine.js
+          node scripts/speech-engine.js --check
+      - name: Page and protected licence files
+        run: npm run build
+      - name: Electron version
+        env:
+          AKRON_BUILD_COMPRESSION: normal
+        run: |
+          npx electron-builder --config build/electron-builder.signed.cjs --mac dir --publish never
+          mkdir -p measure/electron measure/rust
+          mv release/mac*/*.app measure/electron/
+      - name: Rust version
+        run: |
+          node scripts/tauri/native.js
+          node scripts/tauri/prep.js --release
+          $TAURI build --ci --config src-tauri/ci.conf.json --bundles app
+          mv "$OUT"/bundle/macos/*.app measure/rust/
+      - name: Size, packed the same way
+        run: |
+          { echo '| app | download, MB | on the disk, MB | files |'; echo '| --- | --- | --- | --- |'; } >> "$GITHUB_STEP_SUMMARY"
+          for k in electron rust; do
+            app=$(ls -d "measure/$k"/*.app)
+            codesign --verify --deep --strict "$app"
+            hdiutil create -quiet -ov -srcfolder "measure/$k" -volname "$k" -fs APFS -format ULMO "measure/$k.dmg"
+            echo "| $k | $(( $(stat -f %z "measure/$k.dmg") / 1000000 )) | $(du -sk "$app" | awk '{ printf "%d", $1 * 1024 / 1000000 }') | $(find "$app" -type f | wc -l | tr -d ' ') |" | tee -a "$GITHUB_STEP_SUMMARY" test-output/size.txt
+          done
+          echo >> "$GITHUB_STEP_SUMMARY"
+      - name: Start and memory, three starts of each in turn
+        run: node scripts/perf/packaged-start.js electron="$(ls -d measure/electron/*.app)" rust="$(ls -d measure/rust/*.app)" --runs 3 --rest 60 --out test-output/measured.json
+      - name: The seals are whole after the starts
+        run: for k in electron rust; do codesign --verify --deep --strict "$(ls -d "measure/$k"/*.app)"; done
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: measured
+          path: test-output/
+          retention-days: 30
+          if-no-files-found: ignore
+
   build:
     name: ${{ matrix.system }}
+    if: ${{ !inputs.measure && !startsWith(github.ref_name, 'rust-measure') }}
     strategy:
       fail-fast: false
       matrix:

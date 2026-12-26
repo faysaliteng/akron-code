@@ -16,13 +16,15 @@ crate-type = ["cdylib", "rlib"]
 
 # One feature per area, so that a helper builds only his own: --no-default-features --features node,pty
 [features]
-default = ["node", "pty", "files", "db", "secrets", "os"]
+default = ["node", "pty", "files", "db", "secrets", "os", "instance", "takeover"]
 node = ["dep:napi", "dep:napi-derive"]
 pty = ["dep:portable-pty"]
 files = ["dep:notify", "dep:ignore", "dep:grep-searcher", "dep:grep-regex", "dep:grep-matcher"]
 db = ["dep:rusqlite"]
 secrets = []
 os = ["dep:windows-sys"]
+instance = ["dep:windows-sys"]
+takeover = ["dep:rusty-leveldb"]
 
 [build-dependencies]
 napi-build = "=2.8.0"
@@ -37,10 +39,11 @@ ignore = { version = "=0.4.35", optional = true }
 grep-searcher = { version = "=0.1.16", optional = true }
 grep-regex = { version = "=0.1.14", optional = true }
 grep-matcher = { version = "=0.1.8", optional = true }
+rusty-leveldb = { version = "=4.0.2", optional = true } # MIT; reads Chromium's LevelDB
 rusqlite = { version = "=0.44.0", features = ["bundled"], optional = true }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "=0.61.2", features = ["Win32_System_SystemInformation", "Win32_UI_Input_KeyboardAndMouse"], optional = true }
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_DataExchange", "Win32_System_LibraryLoader", "Win32_System_SystemInformation", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"], optional = true }
 
 [profile.release]
 codegen-units = 1

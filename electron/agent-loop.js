@@ -79,7 +79,10 @@ async function runAgentInner(opts) {
   const HARD_STEP_CAP = Number(opts.hardStepCap) || 1000;
   const maxSteps = Number(opts.maxSteps) > 0 ? Number(opts.maxSteps) : HARD_STEP_CAP;
   let currentCwd = opts.cwd || process.cwd();
-  if (!(Number(opts.depth) > 0)) await require('./parts').needForFolder(currentCwd, { signal: opts.signal }); // the undo points of a repository need Git
+  // The undo point before a shell command needs Git in a repository. It is on its way from here on; an answer in words and
+  // a file change do not wait for it.
+  const parts = require('./parts');
+  if (!(Number(opts.depth) > 0)) parts.needForFolder(currentCwd).catch(() => {});
   if (opts.turnStart) {
     Promise.resolve().then(() => spill.pruneOldSpills()).catch(() => {});
   }
@@ -3128,6 +3131,7 @@ ${cliRunner.isCliProvider(provider)
       let _bashPreSnap = null;
       if (name === 'Bash' && opts.convId && !(args && args.run_in_background)) {
         // Item 70: async, so a big folder or a slow `git status` (Windows) never freezes the window.
+        if (!parts.failed('git')) await parts.needForFolder(args.cwd || currentCwd, { signal: opts.signal }).catch(() => {});
         try { _bashPreSnap = await require('./checkpoints').captureWorkspaceStateAsync(args.cwd || currentCwd); } catch (_) {}
       }
       // Route virtual mcp__* names (built-in equivalents) to runTool first;

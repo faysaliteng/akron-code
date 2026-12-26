@@ -1464,8 +1464,11 @@ app.whenReady().then(() => {
   // of a documented default (a live 16K model would otherwise be sent 128K of
   // history). Deferred past first paint and best-effort.
   {
-    const t = setTimeout(() => { if (require('./net-policy').allowed('modelCatalog')) warmModelCatalogs().catch(() => {}); }, 3000);
+    const warm = () => { if (require('./net-policy').allowed('modelCatalog')) warmModelCatalogs().catch(() => {}); };
+    const t = setTimeout(warm, 3000);
     if (t && typeof t.unref === 'function') t.unref();
+    // CLIs that are scripts could not answer without Node: their sign-in and models are looked up once it is here (parts.js).
+    require('./parts').events.on('part', (ev) => { if (ev.id === 'node' && ev.state === 'ready') warm(); });
   }
   // Built-in REA (263 reverse-engineering tools) is started by the first turn that asks for it
   // (mcp-autoconnect.js), not at launch: it was 200-500 MB of child processes in every session,

@@ -2,8 +2,10 @@
 'use strict';
 // What a person does first, in the visible interface: the first-run setup page by page, then a project is opened, a file
 // is changed in the editor, a command typed into the terminal. On a test build, unseen, in a sealed home of its own.
-//   node scripts/tauri/first-steps.js <program> [setup|project] [--shots <folder>]
+//   node scripts/tauri/first-steps.js <program> setup|project|user [--shots <folder>]
+// user: somebody who has used the Electron version until now (made-up-user.js). Nothing of theirs may be missing.
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { launch, sleep } = require('./drive');
 
@@ -19,7 +21,15 @@ async function run(bin, which, shots) {
     if (shots) { try { app.shot(path.join(shots, `${which}-${results.length}.png`)); } catch (e) { console.log(`     no picture: ${e.message.split('\n')[0]}`); } }
     console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${name} (${Date.now() - t} ms) ${r.note}${r.seen ? `\n     the page shows: ${r.seen}` : ''}`);
   };
-  const app = await launch({ bin, asPerson: which === 'setup' });
+  let home = null; let had = null;
+  if (which === 'user') {
+    home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'akron-user-')));
+    const { sealedEnv } = require('../../test/helpers/sealed-env');
+    const env = sealedEnv(process.env, { root: home, realHome: os.homedir() }); // the same folders that launch() gives the app
+    had = await require('./made-up-user').fill(env.HOME, env.AUTOBOT_HOME);
+    if (path.dirname(had.userData) !== home) fs.renameSync(had.userData, path.join(home, 'userdata'));
+  }
+  const app = await launch({ bin, asPerson: which !== 'project', home });
   const project = path.join(app.home, 'my-project');
   fs.mkdirSync(path.join(project, 'src'), { recursive: true });
   fs.writeFileSync(path.join(project, 'hello.js'), 'const a = 1;\n'); fs.writeFileSync(path.join(project, 'src', 'other.js'), 'module.exports = 2;\n');
@@ -45,6 +55,22 @@ async function run(bin, which, shots) {
         await app.click('Skip', { in: '.fr-skip button' }); await app.until("!document.querySelector('[data-testid=first-run]')"); return asks;
       });
       await step(app, 'it does not come back after a new load', async () => { await app.page('setTimeout(() => location.reload(), 50); true'); await sleep(1500); await app.until("document.querySelector('textarea[aria-label=Message]')", { ms: 30000 }); await sleep(1500); if (await app.page("Boolean(document.querySelector('[data-testid=first-run]'))")) throw new Error('it is open again'); });
+    } else if (which === 'user') {
+      await step(app, 'the setup does not come again', async () => { await app.until("document.querySelector('textarea[aria-label=Message]')", { ms: 30000 }); await sleep(1500); if (await app.page("Boolean(document.querySelector('[data-testid=first-run]'))")) throw new Error('it is open'); });
+      await step(app, 'the settings the page kept are there', async () => {
+        const now = await app.page(`Object.fromEntries(${JSON.stringify(Object.keys(had.page))}.map((k) => [k, localStorage.getItem(k)]))`);
+        for (const [k, v] of Object.entries(had.page)) if (now[k] !== v) throw new Error(`${k} is ${now[k]}, was ${v}`);
+        const said = JSON.parse(fs.readFileSync(path.join(home, 'userdata', 'page-storage.json'), 'utf8')); return `${said.set} taken over, ${said.kept} kept, no room for ${said.full.length}`;
+      });
+      for (const [, title, q, a] of had.chats) await step(app, `the chat "${title}" is in the list and opens with its messages`, async () => {
+        await app.page(`(() => { const e = __t.all('*').find((x) => x.children.length === 0 && x.textContent.trim() === ${JSON.stringify(title)}); if (!e) throw new Error('not in the list'); __t.click(e); return true; })()`);
+        await app.until(`document.body.innerText.includes(${JSON.stringify(q)}) && document.body.innerText.includes(${JSON.stringify(a)})`);
+      });
+      await step(app, 'the key and the project are there, and the key can be opened', async () => {
+        const r = await app.node(`const s = require('app/electron/store.js').getSettings(); return { key: (s.providerKeys || {}).openai, ui: s.uiState }`);
+        if (r.key !== had.key) throw new Error('the key is not the one that was saved');
+        if (r.ui.activeProject !== had.project || !r.ui.projects.includes(had.project) || r.ui.permissions !== 'ask') throw new Error(JSON.stringify(r.ui));
+      });
     } else {
       await step(app, 'the chat is there', async () => { await app.until("document.querySelector('textarea[aria-label=Message]')", { ms: 30000 }); });
       await step(app, 'Change asks for a folder, and the chat takes it', async () => {
@@ -80,12 +106,12 @@ async function run(bin, which, shots) {
         if (!places()) throw new Error('the command left no trace'); return `ran in ${path.basename(path.dirname(places()))}`;
       });
     }
-  } finally { await app.quit(); }
+  } finally { await app.quit(); if (home) fs.rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }
   console.log(`${results.filter((r) => r.ok).length} of ${results.length}`);
   return results.every((r) => r.ok);
 }
 
 const a = process.argv.slice(2); const i = a.indexOf('--shots'); const shots = i >= 0 ? path.resolve(a[i + 1]) : '';
-if (!a[0] || !['setup', 'project'].includes(a[1])) { console.error('usage: first-steps.js <program> setup|project [--shots <folder>]'); process.exit(2); }
+if (!a[0] || !['setup', 'project', 'user'].includes(a[1])) { console.error('usage: first-steps.js <program> setup|project|user [--shots <folder>]'); process.exit(2); }
 if (shots) fs.mkdirSync(shots, { recursive: true });
 run(path.resolve(a[0]), a[1], shots).then((ok) => process.exit(ok ? 0 : 1), (e) => { console.error(e.stack); process.exit(1); });

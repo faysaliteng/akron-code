@@ -36,10 +36,11 @@ Module._resolveFilename = function resolveElectron(request, parent, isMain, opti
 
 const channel = require('./channel');
 const t0 = Date.now();
-channel.connect().then((hello) => {
+channel.connect().then(async (hello) => {
   const electron = require(shimPath);
   if (drive) require('./drive').start(drive);
   electron.init(hello);
+  if (!(await require('./alone').alone(electron, appRoot))) { electron.app.exit(0); return; }
   // Electron main-process extras that electron/lifecycle.js installs only when it sees Electron itself.
   try { const lc = require(path.join(appRoot, 'electron', 'lifecycle.js')); lc.installRejectionLogger(); lc.installQuitHooks(electron.app); } catch (_) {}
   require(path.join(appRoot, 'electron', 'main.js'));
