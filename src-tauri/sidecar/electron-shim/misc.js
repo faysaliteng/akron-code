@@ -2,6 +2,7 @@
 // The rest of Electron's main-process modules the back end touches. What has a Tauri or Node equivalent works;
 // what is Chromium itself (sessions, custom protocols for <webview>, the debugger) answers like an empty
 // Chromium would, so callers carry on. docs/RUST-PORT.md lists each with its plan.
+const native = require('../../../electron/native/os');
 const os = require('os');
 const { EventEmitter } = require('events');
 const { spawn, fork } = require('child_process');
@@ -104,7 +105,7 @@ const net = {
 // ---- power
 class PowerMonitor extends EventEmitter {
   getSystemIdleState(t) { return this.getSystemIdleTime() >= t ? 'idle' : 'active'; }
-  getSystemIdleTime() { return 0; }
+  getSystemIdleTime() { return native.idleSeconds() || 0; } // 0, "in use", where the system does not say
   getCurrentThermalState() { return 'nominal'; }
   isOnBatteryPower() { return false; }
   get onBatteryPower() { return false; }
@@ -128,9 +129,9 @@ const powerSaveBlocker = {
 
 // ---- systemPreferences / safeStorage
 const systemPreferences = Object.assign(new EventEmitter(), {
-  // Without a native check here, report "not yet granted"; Computer Use then explains how to grant it.
-  isTrustedAccessibilityClient: () => false,
-  getMediaAccessStatus: () => 'not-determined',
+  // Without the library: "not yet granted"; Computer Use then explains how to grant it.
+  isTrustedAccessibilityClient: (prompt) => Boolean(native.accessibility(prompt)),
+  getMediaAccessStatus: (kind) => { const v = kind === 'screen' ? native.screen() : null; return v === null ? 'not-determined' : (v ? 'granted' : 'denied'); },
   askForMediaAccess: () => Promise.resolve(false),
   getAccentColor: () => '4a90e2ff', getColor: () => '#000000', getSystemColor: () => '#000000',
   isSwipeTrackingFromScrollEventsEnabled: () => false, getAnimationSettings: () => ({ shouldRenderRichAnimation: true, scrollAnimationsEnabledBySystem: true, prefersReducedMotion: false }),

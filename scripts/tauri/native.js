@@ -14,7 +14,7 @@ function build({ areas = null, debug = false, test = false, triple = process.env
   const args = [test ? 'test' : 'build', '--locked', '--manifest-path', path.join(DIR, 'Cargo.toml'), '--target-dir', target];
   if (!debug && !test) args.push('--release');
   if (triple) args.push('--target', triple);
-  if (areas || test) args.push('--no-default-features', '--features', [...(test ? [] : ['node']), ...(areas || ['pty', 'files', 'db', 'secrets'])].join(','));
+  if (areas || test) args.push('--no-default-features', '--features', [...(test ? [] : ['node']), ...(areas || ['pty', 'files', 'db', 'secrets', 'os'])].join(','));
   if (process.env.CARGO_JOBS) args.push('-j', process.env.CARGO_JOBS);
   const win = triple ? triple.includes('windows') : process.platform === 'win32';
   const mac = triple ? triple.includes('apple') : process.platform === 'darwin';

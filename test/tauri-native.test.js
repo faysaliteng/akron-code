@@ -91,3 +91,15 @@ test('the finished library loads in a new process, and so does a copy signed aga
   if (process.platform === 'darwin') execFileSync('/usr/bin/codesign', ['--force', '--options', 'runtime', '--timestamp=none', '--sign', '-', copy], { stdio: 'ignore' });
   assert.strictEqual(loads(copy), true);
 });
+
+test('idle time and permissions, as the stand-in for Electron answers them', { skip: !there }, () => {
+  const os = require('../electron/native/os');
+  const idle = os.idleSeconds();
+  if (process.platform === 'linux') assert.strictEqual(idle, null); else assert.ok(Number.isInteger(idle) && idle >= 0, String(idle));
+  assert.strictEqual(typeof os.accessibility(), 'boolean'); // never with a question: that would show on the screen
+  assert.strictEqual(typeof os.screen(), 'boolean');
+  const { powerMonitor, systemPreferences } = require('../src-tauri/sidecar/electron-shim/misc');
+  assert.ok(Math.abs(powerMonitor.getSystemIdleTime() - (idle || 0)) <= 5);
+  assert.match(systemPreferences.getMediaAccessStatus('screen'), /^(granted|denied)$/);
+  assert.strictEqual(systemPreferences.isTrustedAccessibilityClient(false), os.accessibility());
+});

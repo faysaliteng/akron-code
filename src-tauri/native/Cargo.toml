@@ -16,12 +16,13 @@ crate-type = ["cdylib", "rlib"]
 
 # One feature per area, so that a helper builds only his own: --no-default-features --features node,pty
 [features]
-default = ["node", "pty", "files", "db", "secrets"]
+default = ["node", "pty", "files", "db", "secrets", "os"]
 node = ["dep:napi", "dep:napi-derive"]
 pty = ["dep:portable-pty"]
 files = ["dep:notify", "dep:ignore", "dep:grep-searcher", "dep:grep-regex", "dep:grep-matcher"]
 db = ["dep:rusqlite"]
 secrets = []
+os = ["dep:windows-sys"]
 
 [build-dependencies]
 napi-build = "=2.8.0"
@@ -37,6 +38,9 @@ grep-searcher = { version = "=0.1.16", optional = true }
 grep-regex = { version = "=0.1.14", optional = true }
 grep-matcher = { version = "=0.1.8", optional = true }
 rusqlite = { version = "=0.44.0", features = ["bundled"], optional = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "=0.61.2", features = ["Win32_System_SystemInformation", "Win32_UI_Input_KeyboardAndMouse"], optional = true }
 
 [profile.release]
 codegen-units = 1
