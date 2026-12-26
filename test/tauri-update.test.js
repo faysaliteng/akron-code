@@ -88,8 +88,8 @@ for (const [from, file, kind] of FROM) {
     // Unpacked by hand on Linux: the next one is again a .tar.gz. (Where a package manager put it is known on Linux only.)
     const assets = fs.readdirSync(dir).map((name) => ({ name })); delete process.env.APPIMAGE;
     for (const arch of ['x64', 'arm64']) assert.equal(u.selectAssetForPlatform(assets, 'linux', arch, { linuxPackage: 'other' }).installer.name, n[`linux-${arch}`][1]);
-    // A portable copy is offered the setup: a portable Rust version does not exist.
-    assert.equal(u.selectAssetForPlatform(assets, 'win32', 'x64', { winPortable: true }).installer.name, n['win32-x64'][0]);
+    // A portable copy is offered the portable file: the setup would put a second copy beside it.
+    assert.equal(u.selectAssetForPlatform(assets, 'win32', 'x64', { winPortable: true }).installer.name, n['win32-x64'][1]);
     assert.equal((await u.checkForUpdates({ currentVersion: NEXT, platform: 'win32', arch: 'x64', fetchImpl: site(dir).fetchImpl })).updateAvailable, false);
 
     const name = n['win32-x64'][0]; const get = (key = KEY) => u.downloadAndVerifyUpdate({ asset: { name, downloadUrl: `${SITE}/releases/download/v${NEXT}/${name}` }, sumsUrl: `${SITE}/releases/download/v${NEXT}/SHA256SUMS.txt`, currentVersion: '1.8.70', expectVersion: NEXT, releasePublicKeyPem: key, fetchImpl: site(dir).fetchImpl, destDir: folder('no') });

@@ -1,0 +1,209 @@
+name: Release files of the Rust version
+# Everything a release consists of, from one commit: the packages of six kinds of computer under their published names, the
+# Microsoft Store packages, latest*.yml, release.json and SHA256SUMS.txt (scripts/tauri/release.js). Nothing is published
+# here and no certificate is used: Apple's signature and the publishing happen on the owner's computer.
+# Each package is installed or unpacked and started before it counts.
+on:
+  push:
+    tags: ['v*']
+    branches: ['release-rust*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-release-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  RUSTUP_TOOLCHAIN: 1.95.0
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  ELECTRON_SKIP_BINARY_DOWNLOAD: 1 # nothing here runs Electron
+  ELECTRON_OVERRIDE_DIST_PATH: /no-electron-here
+  APPLE_SIGNING_IDENTITY: '-' # a signature without a certificate, until the owner's Mac puts the real one on
+  AKRON_SLOW: 2
+  OUT: src-tauri/target/release
+  CARGO_PARTS: |
+    ~/.cargo/registry/index
+    ~/.cargo/registry/cache
+    ~/.cargo/git/db
+    src-tauri/target/release/.fingerprint
+    src-tauri/target/release/build
+    src-tauri/target/release/deps
+    src-tauri/target/native/release/.fingerprint
+    src-tauri/target/native/release/build
+    src-tauri/target/native/release/deps
+
+jobs:
+  package:
+    name: ${{ matrix.system }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: darwin-arm64, os: macos-latest }
+          - { system: darwin-x64, os: macos-15-intel }
+          - { system: win32-x64, os: windows-2025 }
+          - { system: win32-arm64, os: windows-11-arm }
+          # The oldest Ubuntu there is: a program built here also starts on newer systems, never the other way round.
+          - { system: linux-x64, os: ubuntu-22.04 }
+          - { system: linux-arm64, os: ubuntu-22.04-arm }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: The tag must be package.json's version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: node -e "if (process.env.GITHUB_REF_NAME !== 'v' + require('./package.json').version) { console.error('the tag is not the version'); process.exit(1); }"
+      - name: Folders (temp folder without short names on Windows)
+        run: |
+          mkdir -p test-output vendor/runtimes
+          if [ "$RUNNER_OS" = Windows ]; then { echo "TEMP=$RUNNER_TEMP"; echo "TMP=$RUNNER_TEMP"; } >> "$GITHUB_ENV"; fi
+      - name: Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          sudo apt-get update -q
+          sudo apt-get install -yq build-essential file patchelf rpm libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libfuse2 xvfb openbox dbus dbus-x11 imagemagick xdg-utils
+      - name: Rust
+        run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update && rustc -vV
+      - name: Parts from an earlier run
+        id: cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ env.CARGO_PARTS }}
+          key: rust-release-${{ matrix.system }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('src-tauri/Cargo.lock', 'src-tauri/native/Cargo.lock') }}
+          restore-keys: rust-release-${{ matrix.system }}-${{ env.RUSTUP_TOOLCHAIN }}-
+      - run: npm ci --no-audit --no-fund
+      - name: What the app carries
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }} # api.github.com rate-limits anonymous calls from shared runners
+        run: |
+          again() { "$@" || { sleep 10; "$@"; } || { sleep 30; "$@"; }; } # a download may break off
+          for s in node git python lsp; do again node scripts/vendor-$s.js; node scripts/vendor-$s.js --check; done
+          again node scripts/speech-engine.js
+          node scripts/speech-engine.js --check
+      - name: Page and protected licence files
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+        run: npm run build
+      - name: No source maps in the page
+        run: '[ "$(find dist -name "*.map" | wc -l | tr -d " ")" -eq 0 ]'
+      - name: The app
+        run: |
+          node scripts/tauri/native.js
+          for k in 1 2 3; do if node scripts/tauri/prep.js --release; then break; elif [ $k = 3 ]; then exit 1; fi; sleep 15; done
+          node scripts/tauri/release.js build
+      - name: Packages
+        run: |
+          case "$RUNNER_OS" in
+            macOS) node scripts/tauri/release.js bundle app ;;
+            Windows) node scripts/tauri/release.js bundle nsis; node scripts/tauri/release.js bundle msix ;;
+            *) node scripts/tauri/release.js bundle deb; node scripts/tauri/release.js bundle appimage ;;
+          esac
+          node scripts/tauri/release.js collect out
+          ls -l out
+      - name: macOS, copied from the disk image and started
+        if: runner.os == 'macOS'
+        run: |
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/image" "$(ls out/*.dmg)"
+          mkdir -p "$RUNNER_TEMP/installed" && ditto "$RUNNER_TEMP/image/Akron Code.app" "$RUNNER_TEMP/installed/Akron Code.app"
+          hdiutil detach "$RUNNER_TEMP/image"
+          codesign --verify --deep --strict "$RUNNER_TEMP/installed/Akron Code.app"
+          node scripts/tauri/self-check.js "$RUNNER_TEMP/installed/Akron Code.app/Contents/MacOS/Akron Code" --shot test-output/installed.png
+      - name: Windows, installed and started
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem out/*-win-setup-*.exe | Select-Object -First 1
+          $p = Start-Process $setup.FullName -ArgumentList '/S', "/D=$env:RUNNER_TEMP\installed" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "the installer ended with $($p.ExitCode)" }
+          node scripts/tauri/self-check.js "$env:RUNNER_TEMP\installed\Akron Code.exe" --shot test-output/installed.png
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $one = Get-ChildItem out/*-win-portable-*.exe | Select-Object -First 1
+          if ($one) {
+            # The launcher unpacks the app, starts it and ends; the unpacked app is then looked at like the installed one.
+            $p = Start-Process $one.FullName -PassThru; if (-not $p.WaitForExit(180000)) { throw 'the portable file did not end its unpacking' }
+            $there = Get-ChildItem "$env:TEMP\AkronCode-*-portable\Akron Code.exe" | Select-Object -First 1
+            $began = $false; for ($k = 0; $k -lt 60 -and -not $began; $k++) { Start-Sleep 1; $began = @(Get-Process -Name 'Akron Code' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $there.FullName }).Count -gt 0 }
+            if (-not $began) { throw 'the portable file did not start the app' }
+            Get-Process -Name 'Akron Code', 'akron-node' -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$($there.DirectoryName)*" } | Stop-Process -Force
+            Start-Sleep 2
+            node scripts/tauri/self-check.js $there.FullName --shot test-output/portable.png
+          }
+          exit $LASTEXITCODE
+      - name: Linux, all packages started
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -yq "$PWD/$(ls out/deb/*.deb)"
+          sh scripts/tauri/on-screen.sh node scripts/tauri/self-check.js /usr/bin/akron-code --shot test-output/installed.png
+          mkdir "$RUNNER_TEMP/tar" && tar -xzf out/*.tar.gz -C "$RUNNER_TEMP/tar"
+          sh scripts/tauri/on-screen.sh node scripts/tauri/self-check.js "$(ls "$RUNNER_TEMP"/tar/*/bin/akron-code)" --shot test-output/tar.png
+          sudo apt-get remove -yq "$(dpkg-deb -f "$(ls out/deb/*.deb)" Package)" # the installed package must not stand in for the AppImage's own files
+          sh scripts/tauri/on-screen.sh node scripts/tauri/self-check.js "$PWD/$(ls out/*.AppImage)" --shot test-output/appimage.png
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: akron-${{ matrix.system }}
+          path: out/
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
+      - if: runner.os == 'Windows'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: store-${{ matrix.system }}
+          path: release-store/*.msix
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: seen-${{ matrix.system }}
+          path: test-output/
+          retention-days: 14
+          if-no-files-found: ignore
+      - if: ${{ !cancelled() && steps.cache.outputs.cache-hit != 'true' }}
+        run: rm -rf src-tauri/target/*/deps/*akron_* src-tauri/target/native/*/deps/*akron_* # Akron Code's own parts are not kept between runs
+      - if: ${{ !cancelled() && steps.cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ env.CARGO_PARTS }}
+          key: rust-release-${{ matrix.system }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('src-tauri/Cargo.lock', 'src-tauri/native/Cargo.lock') }}
+
+  release:
+    name: All files of the release
+    needs: package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: akron-*
+          path: parts
+      - run: |
+          mkdir release && find parts -maxdepth 2 -type f -exec mv {} release/ \;
+          node scripts/tauri/release.js finish release
+          ls -l release
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release
+          path: release/
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error

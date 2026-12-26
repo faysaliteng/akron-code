@@ -32,7 +32,7 @@ function names(v = VERSION) {
   return {
     'darwin-arm64': [`${n}-arm64.zip`, `${n}-arm64.dmg`],
     'darwin-x64': [`${n}-x64.zip`, `${n}-x64.dmg`],
-    'win32-x64': [`${n}-win-setup-x64.exe`],
+    'win32-x64': [`${n}-win-setup-x64.exe`, `${n}-win-portable-x64.exe`],
     'win32-arm64': [`${n}-win-setup-arm64.exe`],
     'linux-x64': [`${n}-linux-x86_64.AppImage`, `${n}-linux-x64.tar.gz`],
     'linux-arm64': [`${n}-linux-arm64.AppImage`, `${n}-linux-arm64.tar.gz`],
@@ -74,7 +74,7 @@ function finish(dir, { version = VERSION, now = new Date(), changelog = fs.readF
   if (missing.length) throw said(`These are missing, and a release without them would leave people without an update: ${missing.join(', ')}`);
   const other = fs.readdirSync(dir).filter((n) => /^AkronCode-/.test(n) && !Object.values(all).flat().includes(n));
   if (other.length) throw said(`These do not belong to ${version}: ${other.join(', ')}`);
-  for (const [file, of] of Object.entries(LISTS)) fs.writeFileSync(path.join(dir, file), yml(dir, of.flatMap((k) => all[k]), { version, date: now.toISOString() }));
+  for (const [file, of] of Object.entries(LISTS)) fs.writeFileSync(path.join(dir, file), yml(dir, of.flatMap((k) => all[k]).filter((x) => !x.includes('-portable-')), { version, date: now.toISOString() }));
   fs.writeFileSync(path.join(dir, 'release.json'), JSON.stringify({ published_at: now.toISOString(), prerelease: version.includes('-'), notes: notes(changelog, version) }));
   return sums(dir);
 }
@@ -118,7 +118,10 @@ function collect(dir, { platform = process.platform, arch = process.arch } = {})
     require('../inject-mac-ext-folder').packMac({ macApp: path.join(target(), 'bundle', 'macos', 'Akron Code.app'), arch, outDir: dir, notarizeDmg: false });
     fs.rmSync(path.join(dir, 'latest-mac.yml')); // it would know one processor only
     if (arch !== 'arm64') for (const n of fs.readdirSync(dir).filter((f) => /^AkronBrowserBot-/.test(f))) fs.rmSync(path.join(dir, n)); // the same on both, and published once
-  } else if (platform === 'win32') put(made('nsis', '-setup.exe'), mine[0]);
+  } else if (platform === 'win32') {
+    put(made('nsis', '-setup.exe'), mine[0]);
+    if (mine[1]) require('./portable').main([...configs(platform), '--arch', arch, '--out', path.join(dir, mine[1])]); // for whoever has the portable copy (electron/updater.js); never in latest.yml, which is for the installed app
+  }
   else {
     put(made('appimage', '.AppImage'), mine[0]); fs.chmodSync(path.join(dir, mine[0]), 0o755);
     const deb = made('deb', '.deb'); tarball(deb, path.join(dir, mine[1]), mine[1].replace(/\.tar\.gz$/, ''));
