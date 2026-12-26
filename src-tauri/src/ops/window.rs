@@ -4,6 +4,7 @@
 //! Node side: electron-shim/areas/window.js. Each system has its own file; macOS is the one that was tried.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Condvar, Mutex, OnceLock};
 use std::time::Duration;
 
@@ -49,6 +50,20 @@ pub fn run(app: &AppHandle, name: &str, a: &Value) -> Result<Value, String> {
             Ok(Value::Null)
         }
         "serve" => serve(app, text(a, "scheme")).map(|()| Value::Null),
+        // What the app's own pages keep: `cache`, or everything (Electron's default session).
+        "clear" => {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let cache = text(a, "what") == "cache";
+            let label = app.webview_windows().into_keys().next().ok_or("no window is open")?;
+            on_window(app, &label, move |w| os::clear(w, cache, tx))?;
+            rx.recv_timeout(Duration::from_secs(30)).map_err(|_| "the store did not answer".to_string())??;
+            Ok(Value::Null)
+        }
+        // No drawing by the graphics card, for a computer whose driver is broken (electron/gpu-safe.js). Before the first window.
+        "software" => {
+            SOFTWARE.store(true, Ordering::SeqCst);
+            Ok(Value::Null)
+        }
         "answer" => {
             answer(a);
             Ok(Value::Null)
@@ -110,6 +125,13 @@ fn tools(_: &AppHandle, _: &str, _: Option<bool>) -> Result<bool, String> {
     Err("this build has no developer tools".into())
 }
 
+static SOFTWARE: AtomicBool = AtomicBool::new(false);
+/// What WebView2 has to be told about drawing, for the app's own pages and for the guests (guest/windows.rs).
+#[cfg(windows)]
+pub fn drawing() -> Option<&'static str> {
+    SOFTWARE.load(Ordering::SeqCst).then_some("--disable-gpu")
+}
+
 static PLANS: Mutex<Option<HashMap<String, Value>>> = Mutex::new(None);
 /// The last word on a window before host.rs makes it. A window without a plan stays as it is.
 pub fn builder<'a>(mut wb: WebviewWindowBuilder<'a, Wry, AppHandle>, label: &str) -> WebviewWindowBuilder<'a, Wry, AppHandle> {
@@ -117,9 +139,17 @@ pub fn builder<'a>(mut wb: WebviewWindowBuilder<'a, Wry, AppHandle>, label: &str
     wb = wb.browser_accelerator_keys(false);
     // Nobody gets at the developer tools by himself, nor another program (Safari) from outside: see `tools`.
     wb = wb.devtools(false);
+    #[cfg(windows)]
+    if let Some(more) = drawing() {
+        // The first two are what wry gives by itself; naming any of them takes its own away.
+        wb = wb.additional_browser_args(&format!("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required {more}"));
+    }
     let Some(p) = plans(|all| all.remove(label)) else { return wb };
     if flag(&p, "frameless") == Some(true) {
         wb = wb.decorations(false); // with its shadow and round corners; the edges still take hold of the mouse
+    }
+    if flag(&p, "awake") == Some(true) {
+        wb = wb.background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled); // works on though nobody sees it
     }
     if let Some(v) = flag(&p, "firstMouse") {
         wb = wb.accept_first_mouse(v);

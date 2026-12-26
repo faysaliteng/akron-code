@@ -3,9 +3,13 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::sync::mpsc::Sender;
 
 use serde_json::{json, Value};
 use tauri::{AppHandle, WebviewWindow};
+use webview2_com::Microsoft::Web::WebView2::Win32::*;
+use webview2_com::{ClearBrowsingDataCompletedHandler, ProcessFailedEventHandler};
+use windows::core::Interface;
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Gdi::{CombineRgn, CreateRectRgn, DeleteObject, SetWindowRgn, RGN_OR};
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
@@ -118,6 +122,70 @@ pub fn attach(w: &WebviewWindow) {
         // SAFETY: a window of this thread; the ear takes itself off when the window ends.
         let _ = unsafe { SetWindowSubclass(h, Some(ear), OURS, 0) };
     }
+    let label = w.label().to_string();
+    let heard = w.with_webview(move |p| {
+        // SAFETY: this window's own live objects on the main thread.
+        if let Err(e) = unsafe { crashes(label.clone(), &p.controller()) } {
+            eprintln!("[window] {label}: {}", e.message());
+        }
+    });
+    if let Err(e) = heard {
+        eprintln!("[window] {e}");
+    }
+}
+/// WebView2's processes: the page's own (it stays white, the back end loads it again), the one that draws, the others.
+unsafe fn crashes(label: String, c: &ICoreWebView2Controller) -> windows::core::Result<()> {
+    let mut t = 0i64;
+    let said = ProcessFailedEventHandler::create(Box::new(move |_, args| {
+        let Some(args) = args else { return Ok(()) };
+        let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
+        args.ProcessFailedKind(&mut kind)?;
+        let (mut why, mut code) = (COREWEBVIEW2_PROCESS_FAILED_REASON_UNEXPECTED, 0i32);
+        if let Ok(more) = args.cast::<ICoreWebView2ProcessFailedEventArgs2>() {
+            more.Reason(&mut why)?;
+            more.ExitCode(&mut code)?;
+        }
+        let what = match kind {
+            COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED => "page",
+            COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE => "still",
+            COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED => "Browser",
+            COREWEBVIEW2_PROCESS_FAILED_KIND_GPU_PROCESS_EXITED => "GPU",
+            _ => "Utility",
+        };
+        // Electron's words for the reasons.
+        let why = match why {
+            COREWEBVIEW2_PROCESS_FAILED_REASON_CRASHED => "crashed",
+            COREWEBVIEW2_PROCESS_FAILED_REASON_LAUNCH_FAILED => "launch-failed",
+            COREWEBVIEW2_PROCESS_FAILED_REASON_OUT_OF_MEMORY => "oom",
+            COREWEBVIEW2_PROCESS_FAILED_REASON_TERMINATED | COREWEBVIEW2_PROCESS_FAILED_REASON_PROFILE_DELETED => "killed",
+            _ => "abnormal-exit",
+        };
+        crate::ops::event("window", "ended", json!({ "label": label, "what": what, "reason": why, "code": code }));
+        Ok(())
+    }));
+    // SAFETY: the page is there; it keeps the handler for as long as it lives.
+    unsafe { c.CoreWebView2()?.add_ProcessFailed(&said, &mut t) }
+}
+
+pub fn clear(w: &WebviewWindow, cache: bool, tx: Sender<Result<(), String>>) -> Result<(), String> {
+    w.with_webview(move |p| {
+        let done = tx.clone();
+        // SAFETY: this window's own live objects on the main thread.
+        let asked = unsafe {
+            (|| {
+                let profile: ICoreWebView2Profile2 = p.controller().CoreWebView2()?.cast::<ICoreWebView2_13>()?.Profile()?.cast()?;
+                let h = ClearBrowsingDataCompletedHandler::create(Box::new(move |r| {
+                    let _ = done.send(r.map_err(said));
+                    Ok(())
+                }));
+                if cache { profile.ClearBrowsingData(COREWEBVIEW2_BROWSING_DATA_KINDS_DISK_CACHE, &h) } else { profile.ClearBrowsingDataAll(&h) }
+            })()
+        };
+        if let Err(e) = asked {
+            let _ = tx.send(Err(said(e)));
+        }
+    })
+    .map_err(|e| e.to_string())
 }
 /// Hears what Windows says to a window before the window library does. `layered`: it was made see-through once.
 unsafe extern "system" fn ear(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, id: usize, layered: usize) -> LRESULT {

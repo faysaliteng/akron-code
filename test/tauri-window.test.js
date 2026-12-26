@@ -291,3 +291,23 @@ test('developer tools: shut in a finished build until Developer mode is on, and 
     }
   } finally { if (was === undefined) delete process.env.AKRON_IS_PACKAGED; else process.env.AKRON_IS_PACKAGED = was; }
 });
+
+test('Windows: a page that ended is loaded again, a drawing process counts once, and a dead web view starts the app again', async () => {
+  const h = load('win32'); const w = await shown(h); const v = await shown(h); const { app } = h.electron; const seen = [];
+  w.webContents.on('render-process-gone', (_e, d) => seen.push(['page', d.reason, d.exitCode])); app.on('child-process-gone', (_e, d) => seen.push([d.type, d.reason])); w.on('unresponsive', () => seen.push(['still']));
+  const say = (o) => h.area.emit('ended', o);
+  say({ label: w._label, what: 'page', reason: 'oom', code: 9 }); say({ label: w._label, what: 'still' });
+  for (const x of [w, v]) say({ label: x._label, what: 'GPU', reason: 'crashed', code: 1 }); // every window hears of the same one
+  assert.deepEqual(seen, [['page', 'oom', 9], ['still'], ['GPU', 'crashed']]);
+  const calls = []; app.relaunch = () => calls.push('again'); app.exit = (c) => calls.push(c); const up = process.uptime;
+  try { process.uptime = () => 5; say({ label: w._label, what: 'Browser', reason: 'crashed', code: 1 }); assert.deepEqual(calls, [1], 'soon after the start: never in a loop'); } finally { process.uptime = up; }
+});
+
+test('clearing the cache asks the shell and takes away what Chromium left, and nothing else', async () => {
+  const fs = require('fs'); const h = load('darwin'); await shown(h); const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'ud-')); h.electron.app.getPath = () => dir;
+  try {
+    for (const n of ['Cache', 'Code Cache', 'Local Storage', 'Partitions']) { fs.mkdirSync(path.join(dir, n)); fs.writeFileSync(path.join(dir, n, 'x'), 'x'); }
+    await h.electron.session.defaultSession.clearCache();
+    assert.deepEqual(fs.readdirSync(dir).sort(), ['Local Storage', 'Partitions']); assert.equal(h.asked.filter((m) => m.op === 'window.clear').at(-1).what, 'cache');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
