@@ -95,7 +95,7 @@ class App extends EventEmitter {
     this._resolveReady();
     this.emit('ready', preventable(), {});
   }
-  // Single instance: the Rust shell's single-instance plugin already refused a second copy before Node started.
+  // Single instance: the Rust shell's plugin already refused a second copy of this version, and ../alone.js an Electron version.
   requestSingleInstanceLock() { return true; }
   hasSingleInstanceLock() { return true; }
   releaseSingleInstanceLock() {}

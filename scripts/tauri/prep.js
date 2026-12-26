@@ -41,6 +41,16 @@ function placeNode() {
   try { fs.rmSync(dest, { force: true }); } catch (_) {}
   if (release) fs.copyFileSync(src, dest); else fs.symlinkSync(src, dest);
   fs.chmodSync(dest, 0o755);
+  // Node's own list of internal names (22 MB) is of no use in the app. The system's `strip -x` keeps the names that native
+  // modules look for; the changed program needs a new signature, and it has to start before it goes on.
+  if (release && process.platform === 'darwin') {
+    execFileSync('/usr/bin/strip', ['-x', dest], { stdio: 'ignore' });
+    execFileSync('/usr/bin/codesign', ['-f', '-s', '-', '--options', 'runtime', '--entitlements', path.join(TAURI, 'entitlements.mac.plist'), dest], { stdio: 'ignore' });
+    const probe = "const fs=require('fs');process.dlopen({exports:{}},process.argv[1]);console.log('loads')";
+    const addon = path.join(ROOT, 'node_modules', 'node-pty', 'prebuilds', `darwin-${process.arch}`, 'pty.node');
+    const runsHere = triple.startsWith(process.arch === 'arm64' ? 'aarch64' : 'x86_64');
+    if (runsHere && fs.existsSync(addon) && execFileSync(dest, ['-e', probe, addon], { encoding: 'utf8' }).trim() !== 'loads') throw new Error('Node does not load native modules after strip');
+  }
   console.log(`sidecar node (${release ? 'copy' : 'link'}):`, path.relative(ROOT, dest), '<-', src, execFileSync(src, ['-v'], { encoding: 'utf8' }).trim());
 }
 
