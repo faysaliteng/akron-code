@@ -253,6 +253,17 @@ jobs:
             sh scripts/tauri/on-screen.sh node scripts/tauri/first-steps.js "$bin" $k --show --shots test-output/first-steps || bad=1
           done 2>&1 | tee test-output/first-steps.txt
           ! grep -qE '^(FAIL|Error)|Error:' test-output/first-steps.txt && [ "$(grep -cE '^[0-9]+ of [0-9]+$' test-output/first-steps.txt)" = 4 ]
+      - name: Somebody with a lot of data, how long the waits are (scripts/perf/scenes.js)
+        id: scenes
+        if: ${{ !cancelled() && steps.test_build.outcome == 'success' }}
+        timeout-minutes: 30
+        run: |
+          case "$RUNNER_OS" in
+            macOS) bin=$(ls "$RUNNER_TEMP"/test-app/*.app/Contents/MacOS/akron-code) ;;
+            Windows) bin=$OUT/akron-code.exe ;;
+            *) bin=$OUT/akron-code ;;
+          esac
+          sh scripts/tauri/on-screen.sh node scripts/perf/scenes.js "$bin" --runs 5 --out test-output/scenes.json
       - name: The app's own words in that run
         if: ${{ failure() && steps.smoke.outcome == 'failure' }}
         run: node -e "try { console.log(String(require('./test-output/smoke.json').log).slice(-12000)); } catch (e) { console.log(e.message.split('\n')[0]); }"
