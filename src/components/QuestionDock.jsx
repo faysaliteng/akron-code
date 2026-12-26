@@ -230,6 +230,7 @@ export default function QuestionDock({ queue = [], onAnswer }) {
           )}
 
           {curQ && <div className="question-dock-prompt">{curQ.question}</div>}
+          {curQ && curQ.detail && <pre className="question-dock-detail">{curQ.detail}</pre>}
 
           {curOpts.length > 0 && (
             <div className="question-dock-options">

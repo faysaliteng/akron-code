@@ -986,6 +986,21 @@
   color: var(--text);
 }
 
+.question-dock-detail {
+  margin: 0;
+  padding: 7px 10px;
+  max-height: 96px;
+  overflow: auto;
+  border-radius: 8px;
+  background: rgba(127, 127, 127, 0.12);
+  color: var(--text);
+  font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  direction: ltr;
+  text-align: start;
+}
+
 .question-dock-options {
   display: flex;
   flex-direction: column;

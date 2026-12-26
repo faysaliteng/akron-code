@@ -2270,6 +2270,7 @@ async function runTool(name, args, ctx) {
     if (toolAc.signal.aborted || (parentSignal && parentSignal.aborted)) throw e;
     return { content: 'Tool error: ' + (e && e.message ? e.message : String(e)), isError: true };
   } finally {
+    if (childCtx._wipe) osSandbox.endWipe(childCtx._wipe);
     if (parentSignal && typeof parentSignal.removeEventListener === 'function') {
       parentSignal.removeEventListener('abort', onParentAbort);
     }
@@ -2312,6 +2313,17 @@ async function gateToolCall(name, args, ctx) {
     if (blocked) { const result = { content: blocked, isError: true, denied: true, policy: true }; return { ok: false, result, reason: result.content }; }
   }
 
+  // A command that wipes a whole disk, computer or home folder: asked three times, in every mode, whatever a rule allows
+  // (wipe-guard.js). After three times yes no fourth card comes; `wipe` lets runTool open the sandbox for this one call.
+  if ((SHELL_ALIASES.has(name) || /^bash$/i.test(name)) && args && args.command && osSandbox.wipeOf(String(args.command))) {
+    const command = String(args.command);
+    const r = await require('./wipe-guard').askThreeTimes({ command, wipe: osSandbox.wipeOf(command), ask: ctx.askUser, signal: ctx.signal });
+    try { require('./audit-ledger').appendAuditEntry({ actor: 'user', action: name, decision: r.ok ? 'allow' : 'deny', detail: { rule: 'wipe-three-times' } }); } catch (_) {}
+    if (r.ok) return { ok: true, wipe: command };
+    const result = { content: r.message, isError: true, denied: true };
+    return { ok: false, result, reason: result.content };
+  }
+
   // B8 Claude Code mode: isMutatingTool is defined at module level.
   // A read of a key or token store (~/.ssh, ~/.aws, private keys, saved browser passwords) asks
   // like a write does, so Auto mode reviews it (plan item 26; reads used to skip approval entirely).
@@ -2350,6 +2362,7 @@ async function runToolInner(name, args, ctx) {
   {
     const gate = await gateToolCall(name, args, ctx);
     if (!gate.ok) return gate.result;
+    if (gate.wipe) { osSandbox.allowWipe(gate.wipe); ctx._wipe = gate.wipe; }
   }
 
   // Special tools handled via context

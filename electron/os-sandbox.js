@@ -41,19 +41,31 @@ const PROFILES = {
   },
 };
 
+// Commands that wipe a whole disk, computer or home folder. By themselves they are stopped here; the gate every tool call
+// goes through (tools.js gateToolCall) asks the person three times (wipe-guard.js) and lets exactly that one call pass.
+const DEV = String.raw`(?:\/dev\/(?:r?disk|sd|nvme|hd|vd|xvd|mmcblk)|\\\\\.\\PhysicalDrive)`;
 const DANGEROUS_PATTERNS = [
-  { re: /:\(\)\s*\{\s*:\|\:\s*&\s*\}\s*;\s*:/, reason: 'Blocked fork-bomb shell pattern' },
-  { re: /\bmkfs(?:\.\w+)?\s+\/dev\//i, reason: 'Blocked disk formatting command' },
-  { re: /\bdd\b[^\n]*\bof=\/dev\/(?:disk|sd|nvme|hd)/i, reason: 'Blocked raw block device overwrite' },
+  { kind: 'bomb', re: /:\(\)\s*\{\s*:\|\:\s*&\s*\}\s*;\s*:/, reason: 'Blocked fork-bomb shell pattern' },
+  { kind: 'disk', re: /\bmkfs(?:\.\w+)?\s+(?:-\S+\s+(?:[^-/\s]\S*\s+)?)*\/dev\//i, reason: 'Blocked disk formatting command' },
+  { kind: 'disk', re: new RegExp(String.raw`\bdd\b[^\n]*\bof=["']?${DEV}`, 'i'), reason: 'Blocked raw block device overwrite' },
+  { kind: 'disk', re: new RegExp(String.raw`^(?:shred|wipefs|blkdiscard)\b[^\n]*\s["']?${DEV}`, 'i'), reason: 'Blocked raw block device overwrite' },
+  { kind: 'disk', re: /^diskutil\s+(?:quiet\s+)?(?:eraseDisk|eraseVolume|reformat|zeroDisk|randomDisk|secureErase|partitionDisk|(?:apfs|ap)\s+(?:deleteContainer|deleteVolume|eraseVolume))\b/i, reason: 'Blocked disk formatting command' },
+  { kind: 'disk', re: /^format(?:\.com|\.exe)?\s+(?:\/\S+\s+)*["']?[a-z]:/i, reason: 'Blocked disk formatting command' },
+  { kind: 'disk', re: /^(?:Format-Volume|Clear-Disk|Reset-PhysicalDisk)\b/i, reason: 'Blocked disk formatting command' },
 ];
+
+// The whole disk or a whole home folder, in the ways of the three systems; a folder inside it is not meant.
+const EVERYTHING_RE = /^(?:\/+|\/\*+|~+|~\/+|~\/\*+|~\/\.\*|\$HOME[\\/]?\*?|\$\{HOME\}\/?\*?|\/(?:Users|home|root)(?:\/+\*?)?|\/(?:Users|home)\/[^/\s*]+(?:\/+\*?)?|[a-z]:[\\/]*\*?|[a-z]:[\\/]+Users(?:[\\/]+[^\\/*]+)?[\\/]*\*?|%(?:USERPROFILE|SYSTEMDRIVE|HOMEPATH|HOMEDRIVE)%[\\/]*\*?|\$\{?env:(?:USERPROFILE|SYSTEMDRIVE|HOMEPATH|HOMEDRIVE)\}?[\\/]*\*?)$/i;
+const DELETES = { rm: 1, ri: 1, rd: 1, rmdir: 1, del: 1, erase: 1, 'remove-item': 1 };
 
 function hasDestructiveRecursiveRm(sub) {
   const segs = String(sub || '').split(/\s*(?:&&|\|\||;|\||\n)\s*/);
   for (const seg of segs) {
-    const tokens = seg.trim().split(/\s+/).filter(Boolean);
+    const tokens = (seg.trim().match(/(?:"[^"]*"|'[^']*'|[^\s"'])+/g) || []).filter(Boolean);
     if (!tokens.length) continue;
     const cmdName = path.basename(tokens[0]).toLowerCase();
-    if (cmdName !== 'rm') continue;
+    if (cmdName === 'find' && /\s(?:-delete\b|-exec(?:dir)?\s+(?:\/\S*\/)?rm\b)/.test(seg) && !/\s-(?:i?name|i?path|i?regex|newer\w*|[amc]time|[amc]min|size|user|empty)\b/.test(seg) && tokens.slice(1).some((x) => !x.startsWith('-') && EVERYTHING_RE.test(unquote(x)))) return true;
+    if (!DELETES[cmdName]) continue;
     let hasRecursive = false;
     const targets = [];
     for (let i = 1; i < tokens.length; i++) {
@@ -65,20 +77,30 @@ function hasDestructiveRecursiveRm(sub) {
       if (tok.startsWith('--')) {
         if (/^--recursive$/i.test(tok)) hasRecursive = true;
       } else if (tok.startsWith('-') && tok.length > 1) {
-        if (/[rR]/.test(tok.slice(1))) hasRecursive = true;
+        if (cmdName === 'rm' ? /[rR]/.test(tok.slice(1)) : /^-r(?:e(?:c(?:u(?:r(?:se?)?)?)?)?)?$/i.test(tok)) hasRecursive = true;
+      } else if (cmdName !== 'rm' && /^\/[a-z]$/i.test(tok)) {
+        if (/^\/s$/i.test(tok)) hasRecursive = true; // cmd.exe: rd /s, del /s
       } else {
         targets.push(tok);
       }
     }
-    if (!hasRecursive) continue;
-    for (const rawTarget of targets) {
-      const target = unquote(rawTarget);
-      if (/^(?:\/+|\/\*+|~+|~\/+|~\/\*+|\$HOME\/?|\$\{HOME\}\/?)$/i.test(target)) {
-        return true;
-      }
-    }
+    if (hasRecursive && targets.some((x) => EVERYTHING_RE.test(unquote(x)))) return true;
   }
   return false;
+}
+
+// Three times yes for one call: exactly this command text passes while that call runs (a count, because two chats could run the same line).
+const passes = new Map();
+const passKey = (command) => String(command || '').trim();
+function allowWipe(command) { const k = passKey(command); passes.set(k, (passes.get(k) || 0) + 1); }
+function endWipe(command) { const k = passKey(command); const n = (passes.get(k) || 0) - 1; if (n > 0) passes.set(k, n); else passes.delete(k); }
+/** What a command would wipe: { kind: 'disk' | 'all' | 'bomb', reason, subcommand }, or null. */
+function wipeOf(command) {
+  for (const sub of canonicalizeShellCommand(command).subcommands) {
+    if (hasDestructiveRecursiveRm(sub)) return { kind: 'all', reason: 'Blocked destructive recursive delete targeting root or home directory', subcommand: sub };
+    for (const rule of DANGEROUS_PATTERNS) if (rule.re.test(sub)) return { kind: rule.kind, reason: rule.reason, subcommand: sub };
+  }
+  return null;
 }
 
 // Home folders on macOS, Linux and Windows (cmd %USERPROFILE%, PowerShell
@@ -150,15 +172,9 @@ function canonicalizeShellCommand(cmd) {
 
 function checkCanonicalCommand(cmd, { profile = 'workspace-write', protectCredentials = true } = {}) {
   const parsed = canonicalizeShellCommand(cmd);
+  const wipe = passes.has(passKey(cmd)) ? null : wipeOf(cmd);
+  if (wipe) return { ok: false, reason: wipe.reason, subcommand: wipe.subcommand, wipe: wipe.kind };
   for (const sub of parsed.subcommands) {
-    if (hasDestructiveRecursiveRm(sub)) {
-      return { ok: false, reason: 'Blocked destructive recursive delete targeting root or home directory', subcommand: sub };
-    }
-    for (const rule of DANGEROUS_PATTERNS) {
-      if (rule.re.test(sub)) {
-        return { ok: false, reason: rule.reason, subcommand: sub };
-      }
-    }
     if (protectCredentials && profile !== 'full-access' && (CREDENTIAL_PATH_RE.test(sub) || BROWSER_SECRET_RE.test(sub))) {
       return {
         ok: false,
@@ -599,6 +615,9 @@ module.exports = {
   PROFILES,
   canonicalizeShellCommand,
   checkCanonicalCommand,
+  wipeOf,
+  allowWipe,
+  endWipe,
   buildSeatbeltProfile,
   buildBwrapArgs,
   assertCwdWritable,
