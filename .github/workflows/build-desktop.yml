@@ -1,9 +1,10 @@
 name: Build Akron Code Desktop (macOS · Windows · Linux)
 
+# Tests of every change. A release comes from rust-release.yml; the packing jobs below made the Electron versions and start
+# only by hand.
 on:
   push:
     branches: [main]
-    tags: ['v*']
   pull_request:
     branches: [main]
   workflow_dispatch:

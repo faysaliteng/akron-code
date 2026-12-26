@@ -97,6 +97,7 @@ function shim() {
   };
   return {
     member(cls, m) {
+      if (process.platform !== 'darwin' && (cls === 'Dock' || (cls === 'App' && m === 'dock'))) return 'there'; // only macOS has a Dock, and only there the stand-in makes one
       for (const o of [].concat(it[cls] || [])) {
         if (!o || !(m in o)) continue;
         let v; try { v = o[m]; } catch (_) { return 'there'; }

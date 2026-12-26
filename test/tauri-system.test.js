@@ -75,6 +75,7 @@ test('a link waits for the first window when the app is ready without one, or th
 // ---------------------------------------------------------------- notifications
 
 test('a click on a notification opens its chat: from the shell to the page', async () => {
+  if (process.platform === 'linux') process.env.DISPLAY = process.env.DISPLAY || ':0'; // without a screen the app shows none
   const { shell, electron } = await theApp();
   const sent = [];
   const win = { isDestroyed: () => false, webContents: { isLoading: () => false, send: (c, m) => sent.push([c, m]) } };
@@ -161,7 +162,7 @@ test('the page sees a drop once, with the paths, and a drag inside the page unto
 
 test('the back end asks the shell for the paths of the window that got the drop', async () => {
   const { shell, electron } = await theApp();
-  const { codec, w } = { codec: require('../src-tauri/bridge/codec'), w: new electron.BrowserWindow({ width: 300, height: 200 }) };
+  const { codec, w } = { codec: require('../src-tauri/bridge/codec'), w: new electron.BrowserWindow({ width: 300, height: 200, webPreferences: { preload: require('path').join(ROOT, 'electron', 'preload.js') } }) }; // the app's own window: no other may ask
   shell.send({ t: 'invoke', id: 501, w: w._label, u: '', c: 'akron-shell:drop-paths', a: codec.encode([{ n: 7, paste: false }]) });
   const r = await shell.until((m) => m.t === 'result' && m.id === 501);
   assert.ok(r.ok, r.e);
