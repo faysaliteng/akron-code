@@ -12,6 +12,7 @@ const { spawn } = require('child_process');
 const { sealedEnv } = require('../../test/helpers/sealed-env');
 
 const freePort = () => new Promise((r) => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => r(port)); }); });
+const SLOW = Math.max(1, Number(process.env.AKRON_SLOW) || 1); // longer limits on a busy computer
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Helpers in the page: what a person sees and does. */
@@ -65,7 +66,7 @@ async function launch({ bin, unseen = true, packaged = false, home = null, env =
   for (const s of [child.stdout, child.stderr]) s.on('data', (d) => { log += d; if (onLog) onLog(String(d)); });
   const ask = (m, ms = 30000) => new Promise((resolve, reject) => {
     if (gone) { reject(new Error(`the app ${gone}\n${log.slice(-1500)}`)); return; }
-    const id = next++; const t = setTimeout(() => { waiting.delete(id); reject(new Error(`no answer in ${ms} ms: ${m.op} ${String(m.js || '').slice(0, 200)}`)); }, ms);
+    const id = next++; const t = setTimeout(() => { waiting.delete(id); reject(new Error(`no answer in ${ms} ms: ${m.op} ${String(m.js || '').slice(0, 200)}`)); }, ms * SLOW);
     waiting.set(id, { resolve: (v) => { clearTimeout(t); resolve(v); }, reject: (x) => { clearTimeout(t); reject(x); } });
     sock.write(`${JSON.stringify({ id, ...m })}\n`);
   });
@@ -77,7 +78,7 @@ async function launch({ bin, unseen = true, packaged = false, home = null, env =
     held: () => ask({ op: 'held' }),
     answer: (what, v) => ask({ op: 'answer', for: what, v }),
     async until(js, { ms = 15000, w, what = js } = {}) {
-      const end = Date.now() + ms; let last;
+      const end = Date.now() + ms * SLOW; let last;
       for (;;) {
         try { const v = await app.page(`(async () => { const v = ${js}; const r = await v; return r instanceof Node ? true : (r || false); })()`, { w }); if (v) return v; } catch (x) { last = x; }
         if (Date.now() > end || gone) throw new Error(`not in ${ms} ms: ${what}${last ? ` (${last.message.split('\n')[0]})` : ''}${gone ? `; the app ${gone}` : ''}`);
@@ -97,7 +98,7 @@ async function launch({ bin, unseen = true, packaged = false, home = null, env =
     },
     sleep,
     async quit({ keep = Boolean(home) } = {}) {
-      if (!gone) { ask({ op: 'quit' }).catch(() => {}); await Promise.race([exited, sleep(8000)]); }
+      if (!gone) { ask({ op: 'quit' }).catch(() => {}); await Promise.race([exited, sleep(8000 * SLOW)]); }
       const clean = Boolean(gone);
       if (!gone) { child.kill('SIGKILL'); await exited; }
       server.close();
@@ -105,7 +106,7 @@ async function launch({ bin, unseen = true, packaged = false, home = null, env =
       return clean;
     },
   };
-  const early = await Promise.race([connected.then(() => null), exited, sleep(timeout).then(() => `did not connect in ${timeout} ms`)]);
+  const early = await Promise.race([connected.then(() => null), exited, sleep(timeout * SLOW).then(() => `did not connect in ${timeout} ms`)]);
   if (early) { child.kill('SIGKILL'); server.close(); throw new Error(`the app ${early}\n${log.slice(-3000)}`); }
   app.connectedMs = Date.now() - t0;
   return app;

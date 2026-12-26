@@ -36,9 +36,12 @@ async function smoke(bin, { show = false, shots = '' } = {}) {
   const app = await launch({ bin, unseen: !show });
   const step = async (name, fn) => {
     const t = Date.now();
-    try { const note = await fn(); results.push({ name, ok: true, ms: Date.now() - t, note: note || '' }); } catch (e) { results.push({ name, ok: false, ms: Date.now() - t, note: String(e.message || e).split('\n').slice(0, 3).join(' | ') }); }
+    try { const note = await fn(); results.push({ name, ok: true, ms: Date.now() - t, note: note || '' }); } catch (e) {
+      const seen = await app.page("document.title + ' | ' + location.href + ' | ' + document.body.innerText.replace(/\\s+/g, ' ').slice(0, 700)").catch((x) => `the page does not answer: ${x.message.split('\n')[0]}`);
+      results.push({ name, ok: false, ms: Date.now() - t, note: String(e.message || e).split('\n').slice(0, 3).join(' | '), seen });
+    }
     if (shots && app.pid) { try { app.shot(path.join(shots, `${results.length}.png`)); } catch (e) { console.log(`     no picture: ${e.message.split('\n')[0]}`); } }
-    const r = results[results.length - 1]; console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${r.name} (${r.ms} ms)${r.note ? ` ${r.note}` : ''}`);
+    const r = results[results.length - 1]; console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${r.name} (${r.ms} ms)${r.note ? ` ${r.note}` : ''}${r.seen ? `\n     the page shows: ${r.seen}` : ''}`);
   };
   const project = path.join(app.home, 'my-project');
   fs.mkdirSync(project, { recursive: true }); fs.writeFileSync(path.join(project, 'hello.js'), 'const a = 1;\n');
