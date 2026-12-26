@@ -18,6 +18,7 @@ const ipcRenderer = new Proxy(rawIpc, {
 });
 
 const mainNotices = []; // main-process notices not yet shown (see 'akron:notice' below)
+try { ipcRenderer.setMaxListeners(40); } catch (_) {} // each part of the window listens for its own events
 contextBridge.exposeInMainWorld('autobot', {
   rendererReady: () => ipcRenderer.invoke('autobot:rendererReady'),
   takeMainNotices: (only) => { if (typeof only !== 'string') return mainNotices.splice(0); const i = mainNotices.indexOf(only); return i < 0 ? [] : mainNotices.splice(i, 1); }, // 46s: the app collects notices sent before it mounted

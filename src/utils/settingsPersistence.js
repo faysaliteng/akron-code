@@ -84,6 +84,12 @@ export const PERSISTED_SETTINGS_KEYS = [
   'executorModel',
   'voiceEngine',
   'voiceLang',
+  'voiceModel',
+  'voiceRead',
+  'voiceSpeaker',
+  'voiceSpeed',
+  'voiceWake',
+  'voiceName',
   'autoSwitch',
   'autoRouter',
 ];

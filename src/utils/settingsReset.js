@@ -31,7 +31,7 @@ export const SECTION_RESET_MAP = {
   worktrees: { settings: ['branchPrefix'], features: [] },
   browser: { settings: ['browserLinkMode', 'browserDownloadsDir', 'browserAllowUrls', 'browserDenyUrls'], features: [] },
   server: { settings: [], features: ['remoteServerEnabled'] },
-  voice: { settings: ['voiceEngine', 'voiceLang'], features: [] },
+  voice: { settings: ['voiceEngine', 'voiceLang', 'voiceModel', 'voiceRead', 'voiceSpeaker', 'voiceSpeed', 'voiceWake', 'voiceName'], features: [] },
   security: { settings: [], features: ['computerUse', 'deepdive', 'autoApproveAgentTools', 'autoReview', 'trustedFolders', 'chrome', 'chromeHost', 'chromePort', 'bridges'] },
   runtimes: { settings: ['autoUpdateScheduler', 'updateChannel'], features: [] },
 };

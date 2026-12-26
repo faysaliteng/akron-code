@@ -20,7 +20,7 @@ function register({ ipcMain, electron = {}, broadcast = () => {}, note, create =
   const { app, utilityProcess, net, powerMonitor } = electron;
   const trusted = (e) => { try { const ws = require('../window-security'); return ws.isTrustedRendererEvent(e) && ws.isAllowedIpcSender(e); } catch (_) { return false; } };
   const log = note || ((t) => { try { console.log(`[voice] ${t}`); } catch (_) {} });
-  let service = null; let wanted = null; const windows = new Set(); // wanted: the settings, kept for when the service is needed const closing = new Map();
+  let service = null; let wanted = null; const windows = new Set(); const closing = new Map(); // wanted: the settings, kept for when the service is needed
 
   const emit = (e, to) => { const m = { type: 'voice', ...e }; if (to === undefined) { try { broadcast(m); } catch (_) {} } else if (isWindow(to)) { try { to.send('autobot:event', m); } catch (_) {} } };
   /** The window opens or closes its microphone; that it is closed is told back, so that the next one opens only then. */
@@ -62,7 +62,7 @@ function register({ ipcMain, electron = {}, broadcast = () => {}, note, create =
     info: () => ({ ok: true, ...the().info() }),
     dictate: (p, wc) => the().dictate(p, wc), finish: (p) => (service ? service.finish(p) : { ok: false }),
     talk: (p, wc) => the().talk(wc), endTalk: () => (service ? service.endTalk() : { ok: true }), next: () => (service ? service.next() : { ok: true }),
-    say: (p, wc) => the().say(p, wc), over: (p) => { if (service) service.over(p); return { ok: true }; }, hush: () => (service ? service.hush() : { ok: true, stopped: false }), spoken: (p) => (service ? service.spoken({ n: p.n }) : { ok: true }),
+    warm: () => the().warm(), say: (p, wc) => the().say(p, wc), over: (p) => { if (!service) return { ok: true, reading: '' }; service.over(p); return { ok: true, ...service.now() }; }, hush: () => (service ? service.hush() : { ok: true, stopped: false }), spoken: (p) => (service ? service.spoken({ n: p.n }) : { ok: true }),
     micClosed: (p, wc) => { closed(wc); return { ok: true }; }, micFailed: (p, wc) => { if (service) service.micFailed(p.error, wc); return { ok: true }; }, devices: () => { if (service) service.reopen(); return { ok: true }; },
     ear: (p, wc) => the().ear(!!p.on, wc),
     once: async (p) => { const s = p.samples; if (!(s instanceof Float32Array) || s.length < 1600 || s.length > 16000 * 300) return { ok: false }; const v = the(); return v.able() ? { ok: true, text: await v.once(s, p.lang) } : { ok: false, none: true }; },

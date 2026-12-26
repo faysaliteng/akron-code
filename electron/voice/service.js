@@ -49,7 +49,7 @@ function createVoiceService({ shelf, engine: engineDir, spawn, mouth: createMout
   const unref = (t) => { if (t && t.unref) t.unref(); return t; };
   const model = () => shelf.pick(cfg.model, cfg.lang); const able = () => !!engineDir() && !!model(); const stands = () => cfg.wake && able();
   const state = () => ({ standby: stands(), mic: micOn, ready, dictating: dict ? dict.id : '', talk: talk ? talk.phase : '', by: talk ? talk.by : '', reading: reading ? reading.who : '', name: cfg.name });
-  const tell = (e = {}, to) => emit({ kind: 'state', ...state(), ...e }, to);
+  let told = 0; const tell = (e = {}, to) => emit({ kind: 'state', ...state(), at: ++told, ...e }, to); // at: an answer to a window can overtake what was told before it
   const post = (m) => { if (engine) engine.postMessage(m); };
 
   // ---- the speech process: started when it is needed, started again when it ends or hangs --------------------------
@@ -141,7 +141,7 @@ function createVoiceService({ shelf, engine: engineDir, spawn, mouth: createMout
   function hush(mute = true) { if (!reading) return false; const r = reading; if (mute && r.who) muted = r.who; mouth.hush(); emit({ kind: 'hush' }, r.to); post({ op: 'speaking', text: null }); finished(false); return true; }
 
   const api = {
-    state, able, config: () => ({ ...cfg }), /** Silent at once. In a talk it is the user's turn then. */
+    state, able, config: () => ({ ...cfg }), now: () => ({ reading: reading ? reading.who : '', at: told }), /** Silent at once. In a talk it is the user's turn then. */
     hush() { const was = hush(); if (was && talk && talk.phase === 'speaking') listen(); return { ok: true, stopped: was }; }, say, over, endTalk: () => { endTalk(); return { ok: true }; },
     /** The player ran empty after piece `n`; when a newer one is on its way to it, it is not the end. */
     spoken({ n: last } = {}) { if (reading && (last === undefined || last === reading.n)) { reading.playing = false; settle(); } return { ok: true }; },
@@ -155,6 +155,8 @@ function createVoiceService({ shelf, engine: engineDir, spawn, mouth: createMout
       if (talk) endTalk(); hush(); if (dict) { post({ op: 'drop', id: dict.id }); written(''); } misses = 0; dict = { id: key, by, to, base: '', done: '', now: '' }; start(); post({ op: 'write', id: key }); sound(); tell(); return { ok: true, model: model(), ready };
     },
     finish({ id, drop = false }) { if (!dict || dict.id !== id) return { ok: false }; if (drop) { post({ op: 'drop', id }); written(''); return { ok: true }; } if (dict.ending) return { ok: false }; const d = dict; d.ending = unref(setTimeout(() => { post({ op: 'finish', id }); d.late = unref(setTimeout(() => { if (dict === d) written(''); }, ready ? 12000 : 60000)); }, tail)); return { ok: true }; },
+    /** An answer will be read soon: the voice is loaded while the AI still thinks. */
+    warm: () => { if (engineDir()) mouth.warm(); return { ok: true }; },
     /** A talk that goes on until the user ends it. */
     talk(to) { if (!engineDir()) return { ok: false, none: true }; if (!model()) return { ok: false, setup: true }; if (dict) { post({ op: 'drop', id: dict.id }); written(''); } hush(); misses = 0; talk = { by: 'user', to, phase: 'starting', id: '', was: '' }; start(); wake(); listen(); return { ok: true }; },
     /** Nothing came of what was said (it was not for the chat, or the run ended without an answer): the user's turn again. */

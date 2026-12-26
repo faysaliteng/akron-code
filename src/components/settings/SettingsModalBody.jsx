@@ -8,7 +8,7 @@ import { formatFooterModelSummary } from '../../utils/sessionModelState.js';
 import { Icon } from '../Icon.jsx';
 import { LOCALES } from '../../i18n.js';
 import { normBase, LOCAL_BASE } from '../../providerstatus-ui.mjs';
-import { useVoiceDictation } from '../../voice';
+import { VoiceSection } from './VoiceSection.jsx';
 import { PRESETS, PRESET_KEYS, DEFAULT_PROVIDER, useDismiss, SOUND_PRESETS, playUiSound, sendDesktopNotification, HARNESS_PROFILES } from '../../utils/appHelpers.jsx';
 import { isMaskedKey, typedKeyValue } from '../../utils/providerKeyMask.js';
 import { ProjectSettingsPanel } from './ProjectSettingsPanel.jsx';
@@ -364,16 +364,6 @@ export function SettingsModalBody({
     return () => clearVisibleInterval(id);
   }, [section, refreshExtStatus]);
 
-  // Voice tester inside Voice settings tab
-  const [voiceTestOut, setVoiceTestOut] = useState('');
-  const [voiceTestErr, setVoiceTestErr] = useState('');
-  const testVoice = useVoiceDictation({
-    engine: settings.voiceEngine || 'auto',
-    lang: settings.voiceLang || 'en-US',
-    onTranscript: (t) => { setVoiceTestErr(''); setVoiceTestOut(t); },
-    onError: (e) => setVoiceTestErr(e),
-  });
-
   // Worktrees & local Server info
   const [wtInfo, setWtInfo] = useState({ isRepo: false, root: null, worktrees: [] });
   const [wtBranch, setWtBranch] = useState('');
@@ -436,7 +426,7 @@ export function SettingsModalBody({
     if (id === 'rea') return reaInfo && reaInfo.connected ? `${reaInfo.toolCount}` : (reaInfo && reaInfo.available ? 'Ready' : '');
     if (id === 'browser') return extStatus && extStatus.extensionConnected ? 'Live' : extStatus && extStatus.shared ? 'Shared' : '8766';
     if (id === 'server') return extStatus && extStatus.shared ? 'Shared' : '8766';
-    if (id === 'voice') return settings.voiceEngine === 'local' ? 'Whisper' : 'Auto';
+    if (id === 'voice') return settings.voiceWake === true && settings.voiceEngine !== 'gateway' ? 'Standby' : settings.voiceRead === true ? 'Reads aloud' : '';
     if (id === 'security') return permissions;
     if (id === 'appearance') return settings.theme || 'dark';
     if (id === 'about') return appVer ? `v${appVer}` : '';
@@ -1145,50 +1135,7 @@ export function SettingsModalBody({
               </>
             )}
 
-            {section === 'voice' && (
-              <>
-                <div className="settings-card">
-                  <h3><Icon name="Microphone" size={14} /> Built-In Voice Model &amp; Dictation</h3>
-                  <p className="muted" style={{ marginTop: 0 }}>
-                    Speak into the composer or Code Review comments, or turn on Voice conversation in the composer's answer tools to talk and hear each answer read aloud. Speech is turned into text by your provider's Whisper endpoint when one is set up, by whisper.cpp (whisper-cli) with a ggml model already on this computer, or by the built-in offline Whisper model.
-                  </p>
-                  <div className="row">
-                    <label>Voice recognition engine
-                      <select value={settings.voiceEngine || 'auto'} onChange={(e) => setSettings({ ...settings, voiceEngine: e.target.value })}>
-                        <option value="auto">Auto (Gateway Whisper → whisper.cpp → Built-in Offline Whisper)</option>
-                        <option value="local">On this computer only (whisper.cpp → Built-in Whisper)</option>
-                        <option value="gateway">Gateway Whisper only</option>
-                      </select>
-                    </label>
-                    <label>Dictation language
-                      <select value={settings.voiceLang || 'en-US'} onChange={(e) => setSettings({ ...settings, voiceLang: e.target.value })}>
-                        <option value="en-US">English (US)</option>
-                        <option value="en-GB">English (UK)</option>
-                        <option value="pl-PL">Polish</option>
-                        <option value="de-DE">German</option>
-                        <option value="es-ES">Spanish</option>
-                        <option value="fr-FR">French</option>
-                        <option value="ja-JP">Japanese</option>
-                        <option value="zh-CN">Chinese</option>
-                      </select>
-                    </label>
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 6 }}>
-                    <button type="button" className={'btn-mini ' + (testVoice.state !== 'idle' ? 'primary' : '')} onClick={testVoice.toggle}>
-                      <Icon name={testVoice.state === 'transcribing' ? 'Spinner' : 'Microphone'} size={13} className={testVoice.state === 'transcribing' ? 'spin' : ''} />
-                      {testVoice.state === 'recording' ? ` Stop recording (${testVoice.seconds}s)` : (testVoice.state === 'transcribing' ? ' Transcribing…' : ' Test Microphone')}
-                    </button>
-                    {testVoice.statusNote && <span className="muted" style={{ margin: 0 }}>{testVoice.statusNote}</span>}
-                    {voiceTestErr && <span style={{ color: 'var(--bad-ink, #f87171)', fontSize: 12 }}>{voiceTestErr}</span>}
-                  </div>
-                  {voiceTestOut && (
-                    <div className="ct-row" style={{ marginTop: 10 }}>
-                      <span>Heard: <b>{voiceTestOut}</b></span>
-                    </div>
-                  )}
-                </div>
-              </>
-            )}
+            {section === 'voice' && <VoiceSection settings={settings} setSettings={setSettings} />}
 
             {section === 'environments' && (
               <>

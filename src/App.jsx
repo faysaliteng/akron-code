@@ -22,6 +22,10 @@ import { ctxToastState } from './ctx-toast.mjs';
 import ConnectorLogo from './ConnectorLogo.jsx';
 import { TokenUsageChip, agentUsage } from './components/chat/TokenUsageChip.jsx';
 import { useVoiceConversation } from './hooks/useVoiceConversation.js'; // item 46i
+import { useReadAloud } from './hooks/useReadAloud.js';
+import { applyVoiceSettings } from './live-voice/client.js';
+import { stopReading } from './live-voice/reading.js';
+import { ReadAloudButton } from './components/chat/ReadAloudButton.jsx';
 import { AccountMenu } from './components/sidebar/AccountMenu.jsx';
 import { SideChatPane } from './components/chat/SideChatPane.jsx'; import { copyAttachment, startAttachmentDrag } from './utils/attachmentClipboard.js'; import { persistArchive, restoreArchived, clearArchive, loadArchive } from './utils/chatArchive.js';
 import { PlanList, LiveToolActivityCard, StickyLiveToolBar, FilesChangedBar, summarizeChangedFiles } from './components/LiveProgress.jsx';
@@ -1635,7 +1639,11 @@ export default function App() {
   }, [send]);
 
   // Item 46i: voice conversation (listen → send → read the answer aloud → listen again) lives in its hook.
-  const { voiceMode, startVoiceMode, stopVoiceMode } = useVoiceConversation({ send, messages, streaming, settings, convId: activeId, onError: setError });
+  const { voiceMode, liveTalk, startVoiceMode, stopVoiceMode } = useVoiceConversation({ send, stop, messages, streaming, settings, convId: activeId, onError: setError, onSetup: () => openSettingsAt('voice') });
+  useReadAloud({ on: settings.voiceRead === true || liveTalk, live: liveForActive, streaming, startedAt: runStartedAt, messages, convId: activeId });
+  useEffect(() => { applyVoiceSettings(settings); }, [settings]);
+  const openVoiceSettings = useCallback(() => openSettingsAt('voice'), [openSettingsAt]);
+  const setVoiceRead = useCallback((on) => { setSettings((s) => ({ ...s, voiceRead: on })); if (!on) stopReading(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const answerQuestion = useCallback(async (idOrAns, maybeAns) => {
     let targetId = idOrAns;
@@ -2534,7 +2542,7 @@ export default function App() {
                   customStyles={customStyles} customAgents={customAgents} onOpenCustomizations={() => { setWorkbenchMode('agent'); setPanel('customizations'); }}
                   webSearch={webSearch} setWebSearch={setWebSearch}
                   dictating={dictating} setDictating={setDictating}
-                  voiceMode={voiceMode} startVoiceMode={startVoiceMode} stopVoiceMode={stopVoiceMode}
+                  voiceMode={voiceMode} startVoiceMode={startVoiceMode} stopVoiceMode={stopVoiceMode} onVoiceSetup={openVoiceSettings} setVoiceRead={setVoiceRead}
                   sessionPane={sessionPane} toggleSessionPane={togglePaneInFront}
                   permissions={permissions} setPermissions={setPermissionsByUser}
                   lastUsage={effectiveUsageForConv(lastUsage, active, activeProvider, liveForActive)}
@@ -3052,7 +3060,7 @@ export default function App() {
               customStyles={customStyles} customAgents={customAgents} onOpenCustomizations={() => setPanel('customizations')}
               webSearch={webSearch} setWebSearch={setWebSearch}
               dictating={dictating} setDictating={setDictating}
-              voiceMode={voiceMode} startVoiceMode={startVoiceMode} stopVoiceMode={stopVoiceMode}
+              voiceMode={voiceMode} startVoiceMode={startVoiceMode} stopVoiceMode={stopVoiceMode} onVoiceSetup={openVoiceSettings} setVoiceRead={setVoiceRead}
               sessionPane={sessionPane} toggleSessionPane={toggleSessionPane}
               permissions={permissions} setPermissions={setPermissionsByUser}
               lastUsage={effectiveUsageForConv(lastUsage, active, activeProvider, liveForActive)}
@@ -3303,6 +3311,7 @@ function Message({ m, convId, cwd = '', idx, turnLabel = '', subAgentCount = 0, 
               <Icon name={copied ? 'Check' : 'Copy'} size={11} />
               {actionBarStyle !== 'icons-only' && <span>{copied ? 'Copied' : 'Copy'}</span>}
             </button>
+            <ReadAloudButton m={m} style={actionBarStyle} />
             <button type="button" className="response-action-btn" title="Fork conversation from this response" onClick={() => forkFromMessage && forkFromMessage(convId, idx)}>
               <Icon name="GitBranch" size={11} />
               {actionBarStyle !== 'icons-only' && <span>Fork</span>}
@@ -3467,7 +3476,7 @@ const SETTINGS_SECTIONS = [
   { id: 'git', group: 'integrations', label: 'Git accounts', icon: 'Link', sub: 'GitHub, GitLab, Gitea / Forgejo or any git host: push, pull, clone and publish from the IDE.', keys: 'github gitlab gitea forgejo codeberg gitxen bitbucket git push pull clone publish token sign in login account repository source control' },
   { id: 'browser', group: 'integrations', label: 'Browser Extension', icon: 'Globe', sub: 'Zero-key Chrome extension bridge for live browser control & shared desktop models.', keys: 'chrome extension akron browser bot bridge websocket tabs 8766 allow deny' },
   { id: 'server', group: 'integrations', label: 'Server & Pairing', icon: 'Plug', sub: 'Local HTTP/WebSocket host endpoint, bridge health, and device info.', keys: 'server pairing port 8766 endpoint websocket health' },
-  { id: 'voice', group: 'integrations', label: 'Voice & Dictation', icon: 'Microphone', sub: 'Built-in offline ONNX Whisper speech model & fast gateway transcription.', keys: 'voice dictation whisper microphone speech audio language' },
+  { id: 'voice', group: 'integrations', label: 'Voice & Dictation', icon: 'Microphone', sub: 'Words appear while you speak, answers are read aloud, and Akron answers to its name.', keys: 'voice dictation dictate speech microphone whisper read aloud speak talk standby hey akron language live typing' },
   { id: 'rea', group: 'integrations', label: 'Reverse Engineering', icon: 'ShieldSearch', sub: 'Built-in REA (morluto/rea) MCP & CLI, 263 tools, doctor & runtime.', keys: 'rea reverse engineer binary ghidra hopper ida rizin asar apk firmware mcp decompile' },
   { id: 'security', group: 'system', label: 'Permissions & Privacy', icon: 'LockShield', sub: 'Tool consent rules, computer use, Chrome control, bridges, and compliance.', keys: 'permission security computer use chrome cdp bridge compliance trusted folders network connections local-only privacy auto-review auto review always allow everything approve' },
   { id: 'storage', group: 'system', label: 'Storage', icon: 'Database', sub: 'Disk space Akron uses: chats, CLI runtimes, browser data, caches. Clean up safely.', keys: 'storage disk space size cache caches logs clean cleanup free runtimes leftovers' },
