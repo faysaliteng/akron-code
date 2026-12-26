@@ -210,7 +210,7 @@ jobs:
         id: test_files
         if: ${{ !cancelled() && steps.native.outcome == 'success' && steps.page.outcome == 'success' && steps.node.outcome == 'success' }}
         timeout-minutes: 10
-        run: node scripts/tauri/prep.js --release --drive
+        run: for k in 1 2 3; do node scripts/tauri/prep.js --release --drive && exit 0; sleep 15; done; exit 1 # a download may break off
       - name: Test build, the shell
         id: test_build
         if: ${{ !cancelled() && steps.test_files.outcome == 'success' }}

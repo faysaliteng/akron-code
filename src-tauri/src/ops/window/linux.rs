@@ -46,7 +46,7 @@ pub fn show_inactive(w: &WebviewWindow) -> Result<(), String> {
 pub fn tools(w: &WebviewWindow, on: bool) -> Result<(), String> {
     use webkit2gtk::{SettingsExt, WebViewExt};
     w.with_webview(move |v| {
-        if let Some(s) = v.inner().settings() {
+        if let Some(s) = webkit2gtk::WebViewExt::settings(&v.inner()) {
             s.set_enable_developer_extras(on);
         }
     })
