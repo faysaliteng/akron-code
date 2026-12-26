@@ -22,6 +22,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const same = require('./same-file');
 const cc = require('./claudeconfig');
 
 const MODES = ['auto', 'manual', 'acceptEdits', 'plan', 'bypass', 'planMode'];
@@ -1417,14 +1418,35 @@ function mcpPathArgs(args) {
 
 // Static (glob-free) leading part of a spec, realpath'ed, so an absolute allow spec under a symlinked dir
 // (macOS /tmp -> /private/tmp) still meets the real location.
-function realSpec(spec) {
-  if (!path.isAbsolute(spec)) return spec;
+function specLead(spec) {
   const parts = spec.split('/');
   const keep = [];
   for (const p of parts) { if (/[*?[{]/.test(p)) break; keep.push(p); }
-  const prefix = keep.join('/') || '/';
-  const rest = parts.slice(keep.length);
-  return path.join(realpathDeep(prefix), ...rest);
+  return { prefix: keep.join('/'), rest: parts.slice(keep.length) };
+}
+function realSpec(spec) {
+  if (!path.isAbsolute(spec)) return spec;
+  const { prefix, rest } = specLead(spec);
+  return path.join(realOnce(prefix || '/'), ...rest);
+}
+
+let DISK = null; // what the disk said during one decide(), so that many rules ask it once
+const once = (what, p, fn) => {
+  if (!DISK) return fn(p);
+  const key = `${what}\0${p}`;
+  if (!DISK.has(key)) DISK.set(key, fn(p));
+  return DISK.get(key);
+};
+const realOnce = (p) => once('real', p, realpathDeep);
+// The other names of these files under which a rule, the project folder or the home folder knows them (same-file.js).
+function ruleNames(files, spec, cwd) {
+  const memo = DISK || new Map();
+  const lead = path.resolve(cwd || path.sep, specLead(spec).prefix || (path.isAbsolute(spec) ? path.sep : ''));
+  const byId = same.known([lead, realOnce(lead), ...(cwd ? [path.resolve(cwd), realOnce(path.resolve(cwd))] : []), os.homedir()], memo);
+  return files.flatMap((f) => { // from the first folder that can be looked at
+    for (const c of same.upwards(f)) try { return same.otherNames(f, byId, memo, c); } catch (_) {}
+    return [];
+  });
 }
 
 // One file-like value against a file spec. Deny/ask (`strict`): the lexical, project-relative AND real forms
@@ -1433,24 +1455,38 @@ function realSpec(spec) {
 function fileSpecMatches(specifier, value, cwd, allowIntent) {
   const P_ = path;
   const candidates = [];
+  let spec = specifier;
+  if (spec === '~' || spec.startsWith('~/') || (process.platform === 'win32' && spec.startsWith('~\\'))) spec = os.homedir() + spec.slice(1);
+  else if (/^\/\/[^/]/.test(spec)) spec = spec.slice(1); // Claude Code's `//abs/path` form: an absolute path from the file-system root
   try {
     let v = String(value || '');
     if (/^file:\/\//i.test(v)) v = require('url').fileURLToPath(v); // throws on a malformed / foreign-host URL
     else if (allowIntent && process.platform !== 'win32' && /^[A-Za-z]:[\\/]/.test(v)) throw new Error('drive path');
     const abs = P_.resolve(cwd || P_.sep, v);
-    const real = realpathDeep(abs);
+    const real = realOnce(abs);
     if (!allowIntent) {
       candidates.push(abs);
       if (cwd) { const rel = P_.relative(cwd, abs); if (rel && !rel.startsWith('..') && !P_.isAbsolute(rel)) candidates.push(rel); }
     }
     if (real !== abs || allowIntent) {
       candidates.push(real);
-      if (cwd) { const rc = realpathDeep(P_.resolve(cwd)); const rel = P_.relative(rc, real); if (rel && !rel.startsWith('..') && !P_.isAbsolute(rel)) candidates.push(rel); }
+      if (cwd) { const rc = realOnce(P_.resolve(cwd)); const rel = P_.relative(rc, real); if (rel && !rel.startsWith('..') && !P_.isAbsolute(rel)) candidates.push(rel); }
+    }
+    // The same file under the names this rule knows. A path that hides its folder is refused by the file tools; here a
+    // deny or ask rule applies to it.
+    let files = [real];
+    if (!allowIntent) {
+      try { if (once('hides', abs, (x) => same.hidesName(x, DISK))) return true; } catch (_) {}
+      const own = once('own', real, same.spelled);
+      files = [...new Set([abs, real, own])];
+      if (own !== real) candidates.push(own);
+    }
+    const names = ruleNames(files, spec, cwd);
+    candidates.push(...names);
+    for (const c of cwd ? new Set([P_.resolve(cwd), realOnce(P_.resolve(cwd))]) : []) {
+      for (const n of names) { const rel = P_.relative(c, n); if (rel && !rel.startsWith('..') && !P_.isAbsolute(rel)) candidates.push(rel); }
     }
   } catch (_) { if (!allowIntent) candidates.push(String(value || '')); }
-  let spec = specifier;
-  if (spec === '~' || spec.startsWith('~/') || (process.platform === 'win32' && spec.startsWith('~\\'))) spec = os.homedir() + spec.slice(1);
-  else if (/^\/\/[^/]/.test(spec)) spec = spec.slice(1); // Claude Code's `//abs/path` form: an absolute path from the file-system root
   const ci = process.platform === 'darwin' || process.platform === 'win32'; // those file systems ignore case
   if (allowIntent) {
     // Hunt 53: a RELATIVE allow spec (`src/**`, `config.js`) is a project rule. matchGlob anchors a relative spec at
@@ -1468,7 +1504,10 @@ function fileSpecMatches(specifier, value, cwd, allowIntent) {
   // target's real form, so a spec written as `/private/etc/**` meets `/etc/hosts` too.
   let rsd = spec;
   try { rsd = realSpec(spec); } catch (_) {}
-  return candidates.some((v) => matchGlob(spec, v, ci) || (rsd !== spec && matchGlob(rsd, v, ci)));
+  if (candidates.some((v) => matchGlob(spec, v, ci) || (rsd !== spec && matchGlob(rsd, v, ci)))) return true;
+  // A name that is not there yet: letters the Mac's disk takes for the same.
+  const letters = same.foldLetters;
+  return process.platform === 'darwin' && candidates.some((v) => matchGlob(letters(spec), letters(v)) || (rsd !== spec && matchGlob(letters(rsd), letters(v))));
 }
 
 // `allow: true` = the rule is being used to GRANT (allow list, auto/explicit custom rules): its scope must hold
@@ -2206,7 +2245,8 @@ function protectedShellTargets(toolName, args, cwd, sb) {
     // Akron's own safety files ('deny' for the file tools, whose executor refuses them) have no executor check
     // on the shell path, so they ask here too.
     if (v && v.kind === 'ask') out.push({ abs: f, reason: v.reason, shell: true });
-    else if (v && v.kind === 'deny') out.push({ abs: f, reason: `the command writes ${path.basename(f)}, one of Akron's own safety settings, so it needs your approval`, shell: true });
+    else if (v && v.nameless) out.push({ abs: f, reason: `the command writes ${f}, a path that does not say which file it is, so it needs your approval`, shell: true });
+    else if (v && v.kind === 'deny' && !v.unsure) out.push({ abs: f, reason: `the command writes ${path.basename(f)}, one of Akron's own safety settings, so it needs your approval`, shell: true });
   }
   for (const raw of unsure) {
     if (seen.has(raw)) continue;
@@ -2260,8 +2300,8 @@ function protectedConfigTargets(toolName, args, cwd) {
 // Never throws: an analyzer crash used to fall through to the mode (auto allows). Now a command that cannot be
 // analysed is denied when a Bash deny rule exists and asks otherwise; huge or deeply nested ones ask.
 function decide(perms, toolName, args, opts = {}) {
-  const prevPlatform = CUR_PLATFORM;
-  CUR_PLATFORM = (opts && opts.platform) || process.platform;
+  const prevPlatform = CUR_PLATFORM; const prevDisk = DISK;
+  CUR_PLATFORM = (opts && opts.platform) || process.platform; DISK = new Map();
   try {
     if (toolName === 'Bash') {
       const cmd = primaryArg('Bash', args || {});
@@ -2295,7 +2335,7 @@ function decide(perms, toolName, args, opts = {}) {
       ? { decision: 'deny', reason: 'the command could not be analysed and a deny rule exists', rule: 'analyzer-error' }
       : { decision: 'ask', reason: 'the command could not be analysed', rule: 'analyzer-error' };
   } finally {
-    CUR_PLATFORM = prevPlatform;
+    CUR_PLATFORM = prevPlatform; DISK = prevDisk;
   }
 }
 
