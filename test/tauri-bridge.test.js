@@ -36,8 +36,9 @@ test('codec keeps what structured clone keeps: bytes, dates, maps, sets, errors,
   assert.deepEqual(codec.decode(codec.encode([undefined])), [undefined], 'invoke(channel, undefined) keeps its argument');
 });
 
-test('the sidecar shim: invoke, send, windows, executeJavaScript, close, sender URL, token', async () => {
+test('the sidecar shim: invoke, send, windows, executeJavaScript, close, sender URL, token', async (t) => {
   const shell = await fakeShell();
+  t.after(() => shell.close()); // a failed check must not leave the run hanging
   process.env.AKRON_BRIDGE = `${shell.port}:${shell.token}`;
   process.env.AKRON_APP_ROOT = ROOT;
   const channel = require('../src-tauri/sidecar/channel');
@@ -102,10 +103,22 @@ test('the sidecar shim: invoke, send, windows, executeJavaScript, close, sender 
   assert.equal(inner.c, 'autobot:event');
   assert.equal(codec.decode(inner.a)[0].data.toString(), 'ok');
 
+  // While a page loads nobody is there to run a script: it waits for the page, as in Electron, instead of getting lost.
+  const page = (e) => shell.send({ t: 'page', w: win._label, e, u: pageUrl });
+  const evalOf = (code) => shell.until((m) => m.t === 'emit' && m.p.includes(JSON.stringify(code)), 300).then((m) => JSON.parse(m.p).id, () => 0);
+  const starts = new Promise((r) => win.webContents.once('did-start-loading', r));
+  page('started'); await starts;
+  const early = win.webContents.executeJavaScript('2+2');
+  assert.equal(await evalOf('2+2'), 0, 'not sent to a page that is still loading');
+  page('finished');
+  const held = await evalOf('2+2');
+  assert.ok(held, 'sent once the page is there');
+  shell.send({ t: 'send', w: win._label, u: pageUrl, c: '__akron:evalResult', a: codec.encode([{ id: held, ok: true, value: 4 }]) });
+  assert.equal(await early, 4);
+
   // executeJavaScript round trip through the page shim's __akron:evalResult
   const ev = win.webContents.executeJavaScript('1+1');
-  const evalMsg = await shell.until((m) => m.t === 'emit' && /"k":"eval"/.test(m.p));
-  const { id } = JSON.parse(evalMsg.p);
+  const id = await evalOf('1+1');
   shell.send({ t: 'send', w: win._label, u: pageUrl, c: '__akron:evalResult', a: codec.encode([{ id, ok: true, value: 2 }]) });
   assert.equal(await ev, 2);
 
