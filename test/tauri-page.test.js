@@ -258,8 +258,9 @@ test('Linux: every request for the microphone comes from a frame of its own, whi
   const devices = (who, ok = true) => ({ getUserMedia: async (c) => { asked.push(who); if (!ok) throw new Error('no'); const t = { readyState: 'live' }; return { c, t, getTracks: () => [t] }; } });
   let next = () => devices(`frame ${frames.length}`);
   const document = { createElement: () => { const f = { style: {}, there: true, contentWindow: null, remove() { this.there = false; } }; frames.push(f); f.contentWindow = { navigator: { mediaDevices: next() } }; return f; }, documentElement: { append() {} } };
-  const navigator = { mediaDevices: devices('page') };
-  require('vm').runInNewContext(fs.readFileSync(path.join(ROOT, 'src-tauri/bridge/mic-linux.js'), 'utf8'), { navigator, document });
+  function MediaDevices() {} MediaDevices.prototype.getUserMedia = devices('page').getUserMedia; const navigator = { mediaDevices: new MediaDevices() }; const window = { MediaDevices };
+  require('vm').runInNewContext(fs.readFileSync(path.join(ROOT, 'src-tauri/bridge/mic-linux.js'), 'utf8'), { navigator, document, window });
+  navigator.mediaDevices = new MediaDevices(); // WebKit may clear the object away and make a new one
   const a = await navigator.mediaDevices.getUserMedia({ audio: true }); const b = await navigator.mediaDevices.getUserMedia({ audio: true });
   assert.deepEqual(asked, ['frame 1', 'frame 2']); assert.deepEqual(a.c, { audio: true });
   a.t.readyState = 'ended'; await navigator.mediaDevices.getUserMedia({ audio: true });
