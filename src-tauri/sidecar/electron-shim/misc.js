@@ -140,16 +140,12 @@ const systemPreferences = Object.assign(new EventEmitter(), {
   canPromptTouchID: () => false, promptTouchID: () => Promise.reject(new Error('not available')),
   getEffectiveAppearance: () => (nativeTheme.shouldUseDarkColors ? 'dark' : 'light'),
 });
-// The app keeps secrets AES-GCM-encrypted in ~/.autobot (electron/secretstore.js) unless AKRON_USE_SAFE_STORAGE=1;
-// the Tauri build has no Chromium keychain wrapper, so it always takes that path.
-const safeStorage = {
-  isEncryptionAvailable: () => false,
-  isAsyncEncryptionAvailable: () => Promise.resolve(false),
-  encryptString() { throw new Error('safeStorage is not available in the Tauri build'); },
-  decryptString() { throw new Error('safeStorage is not available in the Tauri build'); },
-  getSelectedStorageBackend: () => 'unknown',
-  setUsePlainTextEncryption() {},
-};
+// The same keys and format as Electron's (electron/native/secrets.js): on Windows the app's own key is wrapped with it
+// (electron/secretstore.js), and the journal of the computer use is written with it.
+const safeStorage = require('../../../electron/native/secrets').safeStorage(() => {
+  const { app } = require('./index');
+  return { name: app.getName(), dir: app.getPath('userData'), mock: app.commandLine.hasSwitch('use-mock-keychain') };
+});
 
 // ---- globalShortcut
 const shortcuts = new Map(); // accelerator -> callback

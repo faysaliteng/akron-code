@@ -9,5 +9,7 @@ pub mod call;
 #[cfg(feature = "node")]
 mod node;
 mod pool;
+#[cfg(feature = "secrets")]
+mod seal;
 
 pub use call::{call, In, Op, Out, Reply, Sink};

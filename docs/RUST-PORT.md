@@ -267,7 +267,7 @@ Outside a bundle the program finds its resources only in `../Resources`, or besi
 | **Screen capture** (`desktopCapturer`) | Chromium's capturer | Returns no sources; computer use already falls back to `screencapture` | Phase 2: ScreenCaptureKit in Rust if needed |
 | Console messages / renderer crash events | Chromium devtools hooks | `console-message` never fires; WebView crashes are not reported | Phase 2: forward `console.*` from the page shim; watch the WebContent process |
 | Custom right-click menu event | `context-menu` event | The WebView's native menu is used | Phase 2: page-side `contextmenu` → `Menu.popup` |
-| `safeStorage` | Chromium's OS keychain wrapper | Unavailable, so secrets use the app's own AES store | Phase 2: Keychain/DPAPI/libsecret from Rust (`keyring`). Secrets an Electron install sealed with `safeStorage` cannot be read by the Tauri build until then |
+| `safeStorage` | Chromium's OS keychain wrapper | The same keys and format in Rust (area `secrets`, `src-tauri/native/src/seal`, from SwoopDive's crate `seal`): each version opens what the other sealed. Tried with a real Electron 43 on macOS with the mock keychain, which the app uses without a Team ID. Windows (DPAPI, `Local State`) is compiled, not tried in this app; Linux does without a keyring, as the Electron version does | Try it on Windows: `master.key.dpapi` of an existing user must open |
 | Accessibility trust check (`systemPreferences.isTrustedAccessibilityClient`) | Electron API | Returns false | Phase 2: `AXIsProcessTrusted` from Rust |
 | Other preloads (artifact preview, extension host) | Separate preload scripts | Windows open without them, and a warning is logged | Bundle each like the main preload |
 
@@ -367,7 +367,7 @@ The order follows where the memory and the Chromium dependencies are. Each step 
 2. **Search and indexing** (`electron/session-search.js`, `session-index.js` and `ide/codebase-index.js` → the `grep-searcher`/`ignore` crates, plus `tantivy` for the index). The existing tests of those modules must pass unchanged.
 3. **Terminals** (`electron/ide/pty-host.js`/`pty-worker.js` on node-pty → `portable-pty` in Rust, streamed over the bridge with the same `ide:pty*` channels). This also removes the 63 MB node-pty prebuild folder.
 4. **SQLite** (`electron/sqljs.js` and `ide/native-sqlite.js` → `rusqlite`). The existing database tests must pass unchanged, running against the Rust implementation through the bridge.
-5. **Secrets** (`safeStorage` → `keyring`), plus a one-time migration for Electron-sealed secrets.
+5. **Secrets**: done for macOS (see §3); the interface's settings come along once from Electron's LevelDB (area `takeover`, `electron-shim/seed.js`). Sign-ins of the browser pane (Electron's cookies) do not come along yet.
 6. **Browser pane** as child WebViews (see §3).
 7. Then the agent loop and providers. When the sidecar has nothing left to own, Node becomes an optional runtime for user tools only.
 
