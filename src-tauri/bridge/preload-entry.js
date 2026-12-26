@@ -7,3 +7,4 @@ require('../../electron/preload.js');
 document.documentElement && document.documentElement.classList.add('akron-tauri');
 try { require('./drag-region.js').install(); } catch { /* dragging is optional */ }
 try { require('./drops').install(window, (m) => require('./renderer-electron.js').ipcRenderer.invoke('akron-shell:drop-paths', m)); } catch { /* files then come without their paths */ }
+try { require('./webview-tag.js').install(); } catch (e) { console.error(e); }
