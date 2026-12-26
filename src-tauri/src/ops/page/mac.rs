@@ -224,9 +224,48 @@ unsafe fn teach(view: &AnyObject) {
             }
         }
     }
+    opens_without_a_screen(view);
     // WebKit asks a delegate only once what it can do.
     let _: () = msg_send![view, setNavigationDelegate: std::ptr::null::<AnyObject>()];
     let _: () = msg_send![view, setNavigationDelegate: &*delegate];
+}
+
+type OpenNew = unsafe extern "C-unwind" fn(&AnyObject, Sel, &AnyObject, *mut AnyObject, *mut AnyObject, *mut AnyObject) -> *mut AnyObject;
+static OPEN_NEW: OnceLock<usize> = OnceLock::new();
+thread_local! {
+    static LENT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+/// A page opens a window. wry takes for granted that its own window stands on a screen and ends the whole app when it does
+/// not: a hidden page (an extension's background, the check of a made page) that calls `window.open`. For the time of that
+/// question such a window names the first screen; without any screen nothing is opened.
+unsafe fn opens_without_a_screen(view: &AnyObject) {
+    let ui: Option<Obj> = msg_send![view, UIDelegate];
+    let (Some(ui), Some(w)) = (ui, window(view)) else { return };
+    let named: Imp = std::mem::transmute::<unsafe extern "C-unwind" fn(&AnyObject, Sel) -> *mut AnyObject, Imp>(screen_of);
+    ffi::class_addMethod(std::ptr::from_ref(w.class()).cast_mut(), sel!(screen), named, c"@@:".as_ptr());
+    if OPEN_NEW.get().is_none() {
+        let m = ffi::class_getInstanceMethod(ui.class(), sel!(webView:createWebViewWithConfiguration:forNavigationAction:windowFeatures:));
+        if !m.is_null() {
+            if let Some(old) = ffi::method_setImplementation(m.cast_mut(), std::mem::transmute::<OpenNew, Imp>(open_new)) {
+                let _ = OPEN_NEW.set(old as usize);
+            }
+        }
+    }
+}
+unsafe fn first_screen() -> *mut AnyObject {
+    let all: Obj = msg_send![class(c"NSScreen"), screens];
+    msg_send![&*all, firstObject]
+}
+unsafe extern "C-unwind" fn screen_of(this: &AnyObject, _: Sel) -> *mut AnyObject {
+    let own: *mut AnyObject = msg_send![super(this, class(c"NSWindow")), screen];
+    if own.is_null() && LENT.get() { first_screen() } else { own }
+}
+unsafe extern "C-unwind" fn open_new(this: &AnyObject, cmd: Sel, view: &AnyObject, config: *mut AnyObject, action: *mut AnyObject, features: *mut AnyObject) -> *mut AnyObject {
+    let Some(old) = OPEN_NEW.get().filter(|_| window(view).is_some() && !first_screen().is_null()) else { return std::ptr::null_mut() };
+    LENT.set(true);
+    let made = std::mem::transmute::<usize, OpenNew>(*old)(this, cmd, view, config, action, features);
+    LENT.set(false);
+    made
 }
 
 type Decide = unsafe extern "C-unwind" fn(&AnyObject, Sel, &AnyObject, &AnyObject, *mut AnyObject);

@@ -55,6 +55,12 @@ async function main(bin) {
       await app.node(`for (const w of electron.BrowserWindow.getAllWindows()) if (w.webContents.getURL().includes('${NEW}/popup')) w.destroy(); return true;`);
       let left = []; for (let i = 0; i < 30; i += 1) { await sleep(100); left = await windows(NEW); if (!left.length) break; } assert.deepStrictEqual(left, []);
     });
+    await check('a page nobody sees that opens a window does not end the app', async () => {
+      const before = (await windows('')).length; await open(NEW);
+      await inside(`${NEW}/_generated_background`, "window.open('https://example.invalid/'); window.open('popup.html'); 1"); await sleep(500);
+      assert.strictEqual((await windows('')).length, before + 2, 'the window and its background, nothing else');
+      await app.node(`for (const w of electron.BrowserWindow.getAllWindows()) if (w.webContents.getURL().includes('${NEW}/popup')) w.destroy(); return true;`);
+    });
     await check('getBackgroundPage gives the window of the background itself (manifest 2)', async () => {
       await open(OLD);
       const v = await inside(`${OLD}/popup.html`, "(() => { const b = chrome.extension.getBackgroundPage(); if (!b) return String(b); const n = b.more(3); let s = 0; chrome.runtime.getBackgroundPage && chrome.runtime.getBackgroundPage((x) => { s = x === b; }); return [n, b.counter, b !== window]; })()");
