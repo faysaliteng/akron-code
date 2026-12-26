@@ -560,6 +560,9 @@ body.ide-dragging-x .ide-resizer-v, body.ide-dragging-y .ide-resizer-h { backgro
   --output-body-pad: 2px;
 }
 .ide-dock-body .chat { padding: 0 12px 12px !important; overflow-x: hidden; }
+/* A layer group of its own: without it WebKit goes through the layers of all messages of the chat for every letter typed in the
+   editor beside it (57 to 85 ms a letter with 2,000 messages, 27 to 33 with it, 26 Dec 2026). */
+.ide-dock-body .chat { isolation: isolate; }
 .ide-dock-body .conv-toolbar { margin: 0 -12px 8px; padding: 6px 12px; gap: 6px; }
 .ide-dock-body .conv-ws-prefix { display: none; }
 .ide-dock-body .inputbar { padding: 0 10px 10px !important; }
