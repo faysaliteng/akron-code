@@ -207,7 +207,7 @@ fn create_window(app: &AppHandle, a: &Value) -> Result<Value, String> {
         .shadow(b(&o, "hasShadow").unwrap_or(true))
         .initialization_script(&init_script(&preload))
         .on_navigation(move |u| {
-            if is_app_url(u) {
+            if crate::ops::page::may_open(&nav_label, u).unwrap_or_else(|| is_app_url(u)) {
                 return true;
             }
             if let Some(br) = bridge::get() {
@@ -215,6 +215,7 @@ fn create_window(app: &AppHandle, a: &Value) -> Result<Value, String> {
             }
             false
         });
+    wb = crate::ops::page::builder(wb, &label);
     if let (Some(mw), Some(mh)) = (f(&o, "minWidth"), f(&o, "minHeight")) {
         wb = wb.min_inner_size(mw, mh);
     }
@@ -411,11 +412,14 @@ fn window_call(app: &AppHandle, a: &Value) -> Result<Value, String> {
     Ok(window_state(&w.as_ref().window()))
 }
 
+// The dialogs of the dialog plugin; macOS has its own (ops/page/mac.rs), which knows which button Return and Esc press.
+#[cfg(not(target_os = "macos"))]
 fn path_of(fp: tauri_plugin_dialog::FilePath) -> Option<String> {
     fp.into_path().ok().map(|p| p.to_string_lossy().to_string())
 }
 
-fn dialog_open(app: &AppHandle, a: &Value) -> Result<Value, String> {
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn dialog_open(app: &AppHandle, a: &Value) -> Result<Value, String> {
     use tauri_plugin_dialog::DialogExt;
     let props: Vec<String> = a
         .get("properties")
@@ -461,6 +465,7 @@ fn dialog_open(app: &AppHandle, a: &Value) -> Result<Value, String> {
     Ok(json!({ "canceled": paths.is_empty(), "filePaths": paths }))
 }
 
+#[cfg(not(target_os = "macos"))]
 fn add_filters<R: tauri::Runtime>(mut fd: tauri_plugin_dialog::FileDialogBuilder<R>, a: &Value) -> tauri_plugin_dialog::FileDialogBuilder<R> {
     if let Some(filters) = a.get("filters").and_then(|v| v.as_array()) {
         for flt in filters {
@@ -478,7 +483,8 @@ fn add_filters<R: tauri::Runtime>(mut fd: tauri_plugin_dialog::FileDialogBuilder
     fd
 }
 
-fn dialog_save(app: &AppHandle, a: &Value) -> Result<Value, String> {
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn dialog_save(app: &AppHandle, a: &Value) -> Result<Value, String> {
     use tauri_plugin_dialog::DialogExt;
     let mut fd = app.dialog().file();
     if let Some(t) = s(a, "title") {
@@ -501,7 +507,8 @@ fn dialog_save(app: &AppHandle, a: &Value) -> Result<Value, String> {
     Ok(json!({ "canceled": p.is_none(), "filePath": p.unwrap_or_default() }))
 }
 
-fn dialog_message(app: &AppHandle, a: &Value) -> Result<Value, String> {
+#[cfg(not(target_os = "macos"))]
+pub(crate) fn dialog_message(app: &AppHandle, a: &Value) -> Result<Value, String> {
     use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind, MessageDialogResult};
     let mut text = s(a, "message").unwrap_or("").to_string();
     if let Some(d) = s(a, "detail").filter(|d| !d.is_empty()) {
@@ -653,9 +660,9 @@ fn host_op(app: &AppHandle, op: &str, a: &Value) -> Result<Value, String> {
     match op {
         "window.create" => create_window(app, a),
         "window.call" => window_call(app, a),
-        "dialog.open" => dialog_open(app, a),
-        "dialog.save" => dialog_save(app, a),
-        "dialog.message" => dialog_message(app, a),
+        "dialog.open" => crate::ops::page::dialog_open(app, a),
+        "dialog.save" => crate::ops::page::dialog_save(app, a),
+        "dialog.message" => crate::ops::page::dialog_message(app, a),
         "dialog.error" => {
             use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
             app.dialog()
