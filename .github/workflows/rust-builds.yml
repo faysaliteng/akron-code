@@ -292,6 +292,11 @@ jobs:
         if: ${{ !cancelled() && steps.where.outcome == 'success' }}
         timeout-minutes: 15
         run: sh scripts/tauri/on-screen.sh node scripts/tauri/guest-check.js "$BIN" --show --shots test-output/guest 2>&1 | tee test-output/guest-check.txt
+      - name: Windows of Chrome extensions with their background (extension-proof.js)
+        id: extension_proof
+        if: ${{ !cancelled() && steps.where.outcome == 'success' }}
+        timeout-minutes: 15
+        run: sh scripts/tauri/on-screen.sh node scripts/tauri/extension-proof.js "$BIN" --show 2>&1 | tee test-output/extension-proof.txt
       - name: Notification with its click, akron:// link, start at login (system-proof.js, macOS and Windows)
         id: system_proof
         if: ${{ !cancelled() && runner.os != 'Linux' && steps.where.outcome == 'success' }}

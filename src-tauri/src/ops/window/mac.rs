@@ -97,7 +97,7 @@ pub fn look(w: &WebviewWindow, a: &Value) -> Result<Value, String> {
             if let Some(before) = before {
                 let _: () = msg_send![&*before, removeChildWindow: &*n];
             }
-            let seen: bool = msg_send![&*n, isVisible];
+            let seen: bool = msg_send![super(&*n, AnyClass::get(c"NSWindow").expect("AppKit is there")), isVisible]; // see `asks` in ops/page/mac.rs
             // AppKit shows a child at once; one that is still hidden is hung on when it is shown (areas/window.js).
             if let Some(p) = p.filter(|_| seen) {
                 door(&n); // a child of a window far out stays beside it

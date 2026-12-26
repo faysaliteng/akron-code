@@ -157,7 +157,8 @@ class BrowserWindow extends EventEmitter {
     const wp = opts.webPreferences || {};
     const pre = String(wp.preload || '');
     this._preload = /(^|[\\/])preload\.js$/.test(pre) ? 'main' : 'none';
-    if (pre && this._preload === 'none') console.warn(`[tauri-bridge] preload ${path.basename(pre)} is not in the Tauri build yet; window ${this._label} opens without it`);
+    if (pre && this._preload === 'none' && !/^(artifact|extension)-preload\.js$/.test(path.basename(pre))) console.warn( // those two: links.js
+      `[tauri-bridge] preload ${path.basename(pre)} is not in the Tauri build yet; window ${this._label} opens without it`);
     const self = unsupported.wrapInstance(this, 'BrowserWindow');
     this.webContents = unsupported.wrapInstance(new WebContents(self), 'webContents');
     contents.set(this.webContents.id, this.webContents);
@@ -234,6 +235,8 @@ class BrowserWindow extends EventEmitter {
       if (appRef) appRef.emit('render-process-gone', preventable(), wc, why);
       return;
     }
+    // A window that was made empty tells of its empty page when another one is on its way already: that is not the end of the load.
+    if (this._wants) { if (m.u === 'about:blank') return; if (m.e !== 'started') this._wants = ''; }
     if (m.e === 'started') {
       wc._loading = true; wc._setUrl(m.u);
       wc.emit('did-start-loading');
@@ -290,6 +293,7 @@ class BrowserWindow extends EventEmitter {
     if (/^data:/i.test(target)) console.warn('[tauri-bridge] data: URLs load with limited support in the Tauri build');
     this.webContents._loading = true;
     if (!this._created) { this._create(target); return this._waitLoad(); }
+    this._wants = target === 'about:blank' ? '' : target;
     this._call('navigate', target);
     return this._waitLoad();
   }
@@ -303,6 +307,7 @@ class BrowserWindow extends EventEmitter {
     } catch (e) { return Promise.reject(e); }
     this.webContents._loading = true;
     if (!this._created) { this._create(target); return this._waitLoad(); }
+    this._wants = target === 'about:blank' ? '' : target;
     this._call('navigate', target);
     return this._waitLoad();
   }

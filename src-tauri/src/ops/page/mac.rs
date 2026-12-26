@@ -5,7 +5,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::ffi::{c_void, CStr};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{mpsc, OnceLock};
+use std::sync::{mpsc, Mutex, OnceLock};
 
 use block2::{Block, RcBlock};
 use objc2::rc::{Allocated, Retained, Weak};
@@ -126,6 +126,12 @@ pub fn attach(w: &Webview<Wry>) {
             watch(&view, &label);
             if super::own(&label) {
                 hears_unseen(&view);
+                let mic: Retained<Asker> = msg_send![super(Asker::alloc().set_ivars(())), init];
+                let page: Obj = msg_send![class(c"WKContentWorld"), pageWorld];
+                let _: () = msg_send![controller, addScriptMessageHandler: &*mic, contentWorld: &*page, name: &*string("akronMic")];
+                let script: Allocated<AnyObject> = msg_send![class(c"WKUserScript"), alloc];
+                let script: Obj = msg_send![script, initWithSource: &*string(include_str!("../../../bridge/mic.js")), injectionTime: 0isize, forMainFrameOnly: true, inContentWorld: &*page];
+                let _: () = msg_send![controller, addUserScript: &*script];
             }
             VIEWS.with_borrow_mut(|v| {
                 v.retain(|_, w| w.load().is_some());
@@ -157,6 +163,88 @@ unsafe fn hears_unseen(view: &AnyObject) {
     if there {
         let _: () = msg_send![&*p, _setGetUserMediaRequiresFocus: false];
     }
+}
+
+define_class!(
+    // SAFETY: NSObject asks nothing of its subclasses, and there is no Drop.
+    #[unsafe(super(NSObject))]
+    #[name = "AkronMicListener"]
+    #[ivars = ()]
+    struct Asker;
+
+    impl Asker {
+        #[unsafe(method(userContentController:didReceiveScriptMessage:))]
+        fn message(&self, _: &AnyObject, message: &AnyObject) {
+            // SAFETY: a WKScriptMessage has all three; the view may be gone. WebKit calls this on the main thread.
+            unsafe {
+                let frame: Obj = msg_send![message, frameInfo];
+                let view: Option<Obj> = msg_send![message, webView];
+                let Some(w) = view.filter(|_| msg_send![&*frame, isMainFrame]).and_then(|v| window(&v)) else { return };
+                asks(&w, string_of(msg_send![message, body]) == "1");
+            }
+        }
+    }
+);
+
+/// The hidden windows whose page asks for the microphone at the moment, by the place of their NSWindow, and the number of
+/// the question.
+static ASKS: Mutex<Vec<(usize, u64)>> = Mutex::new(Vec::new());
+fn asking(w: &AnyObject) -> bool {
+    ASKS.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|x| x.0 == std::ptr::from_ref(w) as usize)
+}
+/// Whether the window stands there, whatever its page is told while it asks for the microphone.
+unsafe fn stands(w: &AnyObject) -> bool {
+    msg_send![super(w, class(c"NSWindow")), isVisible]
+}
+pub fn is_visible(w: &tauri::Window<Wry>) -> bool {
+    if ASKS.lock().unwrap_or_else(|e| e.into_inner()).is_empty() {
+        return w.is_visible().unwrap_or(false);
+    }
+    let own = w.clone();
+    // SAFETY: the window's live NSWindow, on the main thread.
+    on_main(w.app_handle(), move |_| own.ns_window().is_ok_and(|n| unsafe { stands(&*n.cast()) })).unwrap_or(false)
+}
+/// Once the microphone was allowed, WebKit answers the next question only when the page can be seen
+/// (UserMediaPermissionRequestManagerProxy, `viewIsBecomingVisible`), and has no switch for that: whoever talks a second time
+/// to a minimised window would wait until it is opened. So from the question to the answer the page is told that it can be
+/// seen. No window comes up by that, and the sound goes on afterwards.
+unsafe fn asks(w: &AnyObject, on: bool) {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    let me = std::ptr::from_ref(w) as usize;
+    let look_again = || {
+        let center: Obj = msg_send![class(c"NSNotificationCenter"), defaultCenter];
+        let _: () = msg_send![&*center, postNotificationName: &*string("NSWindowDidChangeOcclusionStateNotification"), object: w];
+    };
+    if !on {
+        let was = asking(w);
+        ASKS.lock().unwrap_or_else(|e| e.into_inner()).retain(|x| x.0 != me);
+        if was {
+            look_again();
+        }
+        return;
+    }
+    let state: usize = msg_send![w, occlusionState];
+    if asking(w) || (stands(w) && state & 2 != 0) {
+        return;
+    }
+    unsafe extern "C-unwind" fn visible(this: &AnyObject, _: Sel) -> Bool {
+        Bool::new(asking(this) || stands(this))
+    }
+    unsafe extern "C-unwind" fn covered(this: &AnyObject, _: Sel) -> usize {
+        let own: usize = msg_send![super(this, class(c"NSWindow")), occlusionState];
+        if asking(this) { own | 2 } else { own }
+    }
+    let c = std::ptr::from_ref(w.class()).cast_mut();
+    ffi::class_addMethod(c, sel!(isVisible), std::mem::transmute::<unsafe extern "C-unwind" fn(&AnyObject, Sel) -> Bool, Imp>(visible), c"B@:".as_ptr());
+    ffi::class_addMethod(c, sel!(occlusionState), std::mem::transmute::<unsafe extern "C-unwind" fn(&AnyObject, Sel) -> usize, Imp>(covered), c"Q@:".as_ptr());
+    let id = NEXT.fetch_add(1, Ordering::Relaxed);
+    ASKS.lock().unwrap_or_else(|e| e.into_inner()).push((me, id));
+    look_again();
+    // A page that was closed or loaded anew never says that it was answered.
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(20));
+        ASKS.lock().unwrap_or_else(|e| e.into_inner()).retain(|x| x.1 != id);
+    });
 }
 fn world() -> Obj {
     // SAFETY: a class method that gives the world of that name, always the same one.
@@ -248,9 +336,48 @@ unsafe fn teach(view: &AnyObject) {
             }
         }
     }
+    opens_without_a_screen(view);
     // WebKit asks a delegate only once what it can do.
     let _: () = msg_send![view, setNavigationDelegate: std::ptr::null::<AnyObject>()];
     let _: () = msg_send![view, setNavigationDelegate: &*delegate];
+}
+
+type OpenNew = unsafe extern "C-unwind" fn(&AnyObject, Sel, &AnyObject, *mut AnyObject, *mut AnyObject, *mut AnyObject) -> *mut AnyObject;
+static OPEN_NEW: OnceLock<usize> = OnceLock::new();
+thread_local! {
+    static LENT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+/// A page opens a window. wry takes for granted that its own window stands on a screen and ends the whole app when it does
+/// not: a hidden page (an extension's background, the check of a made page) that calls `window.open`. For the time of that
+/// question such a window names the first screen; without any screen nothing is opened.
+unsafe fn opens_without_a_screen(view: &AnyObject) {
+    let ui: Option<Obj> = msg_send![view, UIDelegate];
+    let (Some(ui), Some(w)) = (ui, window(view)) else { return };
+    let named: Imp = std::mem::transmute::<unsafe extern "C-unwind" fn(&AnyObject, Sel) -> *mut AnyObject, Imp>(screen_of);
+    ffi::class_addMethod(std::ptr::from_ref(w.class()).cast_mut(), sel!(screen), named, c"@@:".as_ptr());
+    if OPEN_NEW.get().is_none() {
+        let m = ffi::class_getInstanceMethod(ui.class(), sel!(webView:createWebViewWithConfiguration:forNavigationAction:windowFeatures:));
+        if !m.is_null() {
+            if let Some(old) = ffi::method_setImplementation(m.cast_mut(), std::mem::transmute::<OpenNew, Imp>(open_new)) {
+                let _ = OPEN_NEW.set(old as usize);
+            }
+        }
+    }
+}
+unsafe fn first_screen() -> *mut AnyObject {
+    let all: Obj = msg_send![class(c"NSScreen"), screens];
+    msg_send![&*all, firstObject]
+}
+unsafe extern "C-unwind" fn screen_of(this: &AnyObject, _: Sel) -> *mut AnyObject {
+    let own: *mut AnyObject = msg_send![super(this, class(c"NSWindow")), screen];
+    if own.is_null() && LENT.get() { first_screen() } else { own }
+}
+unsafe extern "C-unwind" fn open_new(this: &AnyObject, cmd: Sel, view: &AnyObject, config: *mut AnyObject, action: *mut AnyObject, features: *mut AnyObject) -> *mut AnyObject {
+    let Some(old) = OPEN_NEW.get().filter(|_| window(view).is_some() && !first_screen().is_null()) else { return std::ptr::null_mut() };
+    LENT.set(true);
+    let made = std::mem::transmute::<usize, OpenNew>(*old)(this, cmd, view, config, action, features);
+    LENT.set(false);
+    made
 }
 
 type Decide = unsafe extern "C-unwind" fn(&AnyObject, Sel, &AnyObject, &AnyObject, *mut AnyObject);
@@ -858,8 +985,8 @@ struct Dialog {
 /// A window that a sheet can hang on: one that is seen.
 fn parent(a: &Value) -> Option<Obj> {
     let w = window(&*view(text(a, "parent")).ok()?)?;
-    // SAFETY: every NSWindow has `isVisible`.
-    let seen: bool = unsafe { msg_send![&*w, isVisible] };
+    // SAFETY: a live NSWindow.
+    let seen = unsafe { stands(&w) };
     seen.then_some(w)
 }
 
@@ -1273,7 +1400,7 @@ mod drive {
             }
             "where" => {
                 let f: NSRect = msg_send![&*w, frame];
-                let shown: bool = msg_send![&*w, isVisible];
+                let shown = stands(&w);
                 let alpha: f64 = msg_send![&*w, alphaValue];
                 Ok(json!({ "x": f.origin.x, "y": f.origin.y, "shown": shown, "alpha": alpha, "seen": crate::unseen::guard::look(false).map(|w| w.at) }))
             }
