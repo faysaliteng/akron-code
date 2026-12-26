@@ -147,7 +147,8 @@ document.getElementById('login').addEventListener('submit', async (e) => {
       const got = await node("channel.setFilter(null); const c = new AbortController(); const open = electron.dialog.showMessageBox({ buttons: ['Go', 'Stay'], defaultId: 0, message: 'Alone?', checkboxLabel: 'Again', checkboxChecked: true, signal: c.signal }); await wait(500); const alive = await win.webContents.executeJavaScript('1 + 1'); c.abort(); return [alive, await open];");
       assert.deepStrictEqual(got, [2, { response: 1, checkboxChecked: true }]);
     });
-    await check('dialogs', 'open and save windows open and are cancelled', async () => {
+    // macOS draws these two in a program of its own, which no unseen run can make transparent: only where nobody sits.
+    if (process.platform !== 'darwin' || process.env.GITHUB_ACTIONS) await check('dialogs', 'open and save windows open and are cancelled', async () => {
       const a = await dialog("() => { const c = new AbortController(); globalThis.__abort = () => c.abort(); return electron.dialog.showOpenDialog(win, { title: 'Choose', properties: ['openFile', 'multiSelections'], filters: [{ name: 'Pictures', extensions: ['png', 'jpg'] }, { name: 'All Files', extensions: ['*'] }], signal: c.signal }); }", (s) => { assert.ok(s, 'no window'); return node('globalThis.__abort(); return true;'); });
       assert.deepStrictEqual(a.got, { canceled: true, filePaths: [] });
       const b = await dialog("() => { const c = new AbortController(); globalThis.__abort = () => c.abort(); return electron.dialog.showSaveDialog(win, { title: 'Export', defaultPath: 'export.pdf', filters: [{ name: 'PDF', extensions: ['pdf'] }], signal: c.signal }); }", (s) => { assert.ok(s, 'no window'); return node('globalThis.__abort(); return true;'); });

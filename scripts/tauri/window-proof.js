@@ -24,7 +24,7 @@ function listed(pid) {
 /** On a Mac somebody works: a program that does not end by itself when one of its windows can be seen is not started. */
 function guarded(bin) {
   if (!mac || process.env.GITHUB_ACTIONS) return;
-  if (!require('fs').readFileSync(bin).includes('a window of this unseen run can be seen, so it ends')) { console.error(`not started: ${bin} has no guard against being seen (ops/page/mac.rs, exit 86)`); process.exit(86); }
+  if (!require('fs').readFileSync(bin).includes('this test run can be seen, so it ends')) { console.error(`not started: ${bin} has no guard against being seen (src-tauri/src/unseen.rs, exit 86)`); process.exit(86); }
 }
 
 async function main(bin) {
