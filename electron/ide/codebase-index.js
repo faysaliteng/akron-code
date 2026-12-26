@@ -448,32 +448,47 @@ function walkPass(db, root, maxFiles, out) {
 
   const seenPaths = new Set();
   const hashes = [];
-  const walk = (dir, relBase, rules) => {
-    let entries;
-    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (_) { return; }
+  const native = require('../native/files');
+  const walk = (dir, relBase, rules, entries) => {
+    if (!entries) { try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (_) { return; } }
     // A nested .gitignore / .akronignore applies below its own folder (the root's are already loaded).
     if (relBase && entries.some((e) => (e.name === '.gitignore' || e.name === '.akronignore') && e.isFile())) {
       const extra = loadDirIgnorePatterns(dir, relBase);
       if (extra.length) rules = rules.concat(extra);
     }
+    const wanted = []; // what of this folder is looked at, so that Rust can read all of it at once
     for (const ent of entries) {
-      if (out.truncated) return;
       if (ent.name === '.git' || ent.name === '.' || ent.name === '..') continue;
       const rel = relBase ? `${relBase}/${ent.name}` : ent.name;
       const abs = path.join(dir, ent.name);
       // Dirents are not followed: a symlinked file or folder is neither a file nor a directory here.
       if (ent.isDirectory()) {
-        if (skipDir(ent.name, !relBase) || ignoredAt(rel, rules, true)) continue;
-        walk(abs, rel, rules);
+        if (!skipDir(ent.name, !relBase) && !ignoredAt(rel, rules, true)) wanted.push({ rel, abs, folder: true });
       } else if (ent.isFile()) {
         if (!TEXT_EXT.test(ent.name) || ignoredAt(rel, rules, false)) continue;
         if (isSensitivePath(rel)) continue; // credentials never reach the index or an embedder
+        wanted.push({ rel, abs });
+      }
+    }
+    const lists = native.listNow(wanted.filter((w) => w.folder).map((w) => w.abs));
+    const stats = native.statsNow(wanted.filter((w) => !w.folder).map((w) => w.abs));
+    let nthFolder = 0; let nthFile = 0;
+    for (const { rel, abs, folder } of wanted) {
+      if (out.truncated) return;
+      if (folder) {
+        const list = lists && lists[nthFolder++];
+        if (list !== null || !lists) walk(abs, rel, rules, list || undefined);
+      } else {
         if (seenPaths.size >= maxFiles) { out.truncated = true; return; }
-        let st;
-        try { st = fs.lstatSync(abs); } catch (_) { continue; }
-        if (!st.isFile() || st.size > MAX_FILE_BYTES) continue;
+        let mtime; let size;
+        if (stats) { mtime = stats[2 * nthFile]; size = stats[2 * nthFile++ + 1]; } else {
+          let st;
+          try { st = fs.lstatSync(abs); } catch (_) { continue; }
+          mtime = st.mtimeMs; size = st.isFile() ? st.size : -1;
+        }
+        if (size < 0 || size > MAX_FILE_BYTES) continue;
         seenPaths.add(rel);
-        const mtime = Math.floor(st.mtimeMs);
+        mtime = Math.floor(mtime);
         const prev = existing.get(rel);
         if (prev && prev.mtime_ms === mtime) {
           out.skippedUnchanged++;

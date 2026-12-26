@@ -14,7 +14,6 @@ const files = require('../electron/native/files');
 const { searchWorkspace, resolveRipgrep } = require('../electron/ide/search');
 const { searchFiles } = require('../electron/search');
 const fsWatcher = require('../electron/ide/fs-watcher');
-const sandbox = require('../electron/sandbox');
 const { executors } = require('../electron/tools');
 
 const there = fs.existsSync(native.FILE) && process.env.AKRON_NATIVE !== '0' && native.area('files') !== null;
@@ -393,4 +392,23 @@ test('watching: a task of the scheduler starts on its file, not on packages, and
   fs.writeFileSync(path.join(cwd, 'src', 'main.ts'), 'x');
   assert.ok(await until(() => runs.length === 1));
   assert.doesNotThrow(fail);
+});
+
+test('the code index of a project is the same with and without Rust, also after changes', rust, async (t) => {
+  const index = require('../electron/ide/codebase-index'); await index._engineReady();
+  const base = temp(t, 'index'); const root = path.join(base, 'project'); const put = (rel, text) => { const f = path.join(root, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); };
+  put('.gitignore', 'out/\n*.log\n!keep.log\n'); put('lib/.gitignore', 'made.js\n');
+  for (const [rel, text] of [['main.js', 'function first() { return 1; }\n'], ['b.py', 'def two():\n    return 2\n'], ['out/no.js', 'x'], ['x.log', 'x'], ['keep.log', 'x'], ['lib/made.js', 'x'], ['lib/a b ü.js', 'const c = 3;\n'], ['lib/deep/er/z.ts', 'export const z = 26;\n'], ['node_modules/p/index.js', 'x'], ['empty.js', ''], ['big.js', `// ${'x'.repeat(index.MAX_FILE_BYTES + 10)}\n`]]) put(rel, text);
+  for (let n = 0; n < 300; n++) put(`many/${n % 7}/f${n}.js`, `const v${n} = ${n};\n`);
+  if (process.platform !== 'win32') { fs.symlinkSync('main.js', path.join(root, 'link.js')); fs.symlinkSync('/', path.join(root, 'all')); }
+  const old = new Date(1700000000123); fs.utimesSync(path.join(root, 'main.js'), old, old);
+  const pass = (dbFile, more = {}) => { const r = index._engineRun('pass', { root, dbFile, ...more }); delete r.dbFile; return r; };
+  const both = async (more) => [pass(path.join(base, 'rust.sqlite'), more), await without(() => pass(path.join(base, 'js.sqlite'), more))];
+  const [a, b] = await both(); assert.deepEqual(a, b); assert.ok(a.indexed > 304 && a.indexed < 315, String(a.indexed)); assert.equal(a.truncated, false);
+  fs.rmSync(path.join(root, 'b.py')); put('main.js', 'function other() { return 5; }\n'); put('new/one.js', 'const n = 1;\n');
+  const [c, d] = await both(); assert.deepEqual(c, d); assert.deepEqual([c.indexed, c.removed], [2, 1]); assert.notEqual(c.merkleRoot, a.merkleRoot);
+  const [e, f] = await both({ maxFiles: 50 }); assert.deepEqual(e, f); assert.equal(e.truncated, true);
+  // What Rust wrote down is what JavaScript finds unchanged: the times of last change are the same to the millisecond.
+  const g = await without(() => pass(path.join(base, 'rust.sqlite'))); assert.deepEqual([g.indexed, g.merkleRoot], [0, c.merkleRoot]);
+  index._engineRun('closeAll');
 });

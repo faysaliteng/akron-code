@@ -64,6 +64,17 @@ pub fn times(i: &In, _: &Out) -> Reply {
     Ok(Value::Array(side_by_side(&files, |f| json!(fs::metadata(f).ok().map_or(0.0, |m| mtime_ms(&m))))).into())
 }
 
+/// `{ files }` → of each its time of last change as in `times` and its size, one after the other; -1 as the size: no plain
+/// file (a link is not followed), or it cannot be looked at.
+pub fn stats(i: &In, _: &Out) -> Reply {
+    let files = strings(i, "files");
+    let one = |f: &&str| match fs::symlink_metadata(f) {
+        Ok(m) if m.is_file() => [mtime_ms(&m), m.len() as f64],
+        _ => [0.0, -1.0],
+    };
+    Ok(Value::Array(side_by_side(&files, one).into_iter().flatten().map(|n| json!(n)).collect()).into())
+}
+
 #[cfg(unix)]
 fn mtime_ms(m: &fs::Metadata) -> f64 {
     use std::os::unix::fs::MetadataExt;
