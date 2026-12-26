@@ -111,6 +111,87 @@ Quitting runs `before-quit → close each window → will-quit → quit`. When t
 
 **Same-document navigation.** A tiny script in every window reports `hashchange`/`popstate`. That gives the back end Electron's `did-navigate-in-page`, which the Computer Use HUD's Stop button relies on.
 
+## 2b. How the back end calls Rust
+
+There are two places for Rust code, and one question decides between them: does it need a window or a page?
+
+| | Functions in Rust | Functions in the shell |
+|---|---|---|
+| For | terminals, files, search, SQLite, keys: work without windows | pages, browser pane, permissions, login item |
+| Rust | `src-tauri/native/src/areas/<area>.rs` | `src-tauri/src/ops/<area>.rs` |
+| Node | `electron/native/<area>.js` | `src-tauri/sidecar/electron-shim/areas/<area>.js` |
+| Runs in | the Node process itself (an addon) | the shell, over the bridge |
+| Calls | synchronous and asynchronous, events, bytes | asynchronous, events, JSON |
+| Tests | plain `node --test`, no app needed | the fake shell in `test/tauri-bridge.test.js`, then the app |
+| Lists | `areas/mod.rs`, a feature in `native/Cargo.toml` | `ops/mod.rs`, `areas/index.js` |
+
+An area is one file on each side, so that several people never write in the same file. These are registered already, empty: `pty`, `files`, `db`, `secrets` in Rust; `page`, `guest`, `system` in the shell. Their crates stand in `native/Cargo.toml` with exact versions, and the lock file has them all. Who adds a crate or an area tells the person who merges.
+
+### Functions in Rust
+
+The library is in the Node process because Node's modules call their databases synchronously, because the existing tests must run without an app, and because a call costs a microsecond instead of a round trip over a socket. When a channel needs no more JavaScript at all, the shell links the same library (without its feature `node`) and answers it alone; whatever stays open (a terminal, a database) then has to move as a whole, because it lives in one process.
+
+The smallest example is the area `example` (`areas/example.rs`, run by `test/tauri-native.test.js`):
+
+```rust
+pub const OPS: &[Op] = &[("upper", upper), ("tick", tick)];
+
+fn upper(i: &In, _: &Out) -> Reply {
+    Ok(json!({ "text": i.str("text")?.to_uppercase() }).into())   // an Err(text) becomes a JavaScript Error
+}
+fn tick(i: &In, out: &Out) -> Reply {
+    let out = out.clone();                                        // keep it, send events from any thread
+    std::thread::spawn(move || out.event("tick", json!({ "n": 1 })));
+    Ok(json!({ "id": 1 }).into())
+}
+```
+
+```js
+const ex = require('./native').area('example');   // null without the library: go on in JavaScript
+ex.callSync('upper', { text: 'a' });              // { text: 'A' }, on this thread
+await ex.call('upper', { text: 'a' }, buffer);    // on a thread of its own; bytes are optional
+ex.on('tick', (value, bytes) => {});
+```
+
+- Bytes: `i.bytes`, `Ok(vec.into())` for an answer that is a `Buffer`, `Answer { value, bytes }` for both, `out.event_bytes`.
+- Whatever stays open has a number, given by the operation that opens it and passed to all others. Nothing may stay open for ever: closing takes it out of the map and ends its threads.
+- Asynchronous calls run on up to 16 threads, in no order. Where the order matters (a database), use `callSync`, or one thread for each open thing.
+- Events come one by one on Node's main thread. Whoever sends many (terminal output) collects them for a few milliseconds first and stops reading while Node is behind.
+- A panic is an error for its caller. `unsafe` needs a comment that says why it is right.
+- An existing module keeps its name, its exports and its channels. It asks `require('./native/<area>')` once and goes on in JavaScript when that says null: the Electron version ships without the library.
+
+```sh
+node scripts/tauri/native.js --areas pty            # build (only this area), puts electron/native/akron-native.node
+node scripts/tauri/native.js --areas pty --test     # the Rust tests
+node scripts/tauri/both-sides.js test/pty.test.js   # the existing tests with JavaScript and with Rust, compared
+AKRON_NATIVE=0 | AKRON_NATIVE=1 | AKRON_NATIVE_OFF=pty,db   # off | must be there | single areas off (not in an installed app)
+```
+
+An area is finished when `both-sides.js` passes for every existing test of the modules it touches, new tests cover what those do not, the numbers before and after are in section 6, and its lines in the parity list are right. What is not clearly equal stays in JavaScript.
+
+### Functions in the shell
+
+`<area>.<operation>` goes over the bridge to `ops/<area>.rs`:
+
+```rust
+pub fn run(app: &AppHandle, name: &str, a: &Value) -> Result<Value, String> {
+    match name { "webview" => Ok(json!({ "version": tauri::webview_version().map_err(|e| e.to_string())? })), _ => … }
+}
+// crate::ops::event("system", "idle", json!({ … }));
+```
+
+```js
+const area = require('../../channel').area('system');
+const { version } = await area.call('webview');
+area.on('idle', (v) => {});
+function install(electron, hello) {}   // puts the area's methods into the finished stand-in for `electron`
+const parity = { api: { 'WebContents.capturePage': null }, features: { 'Right-click menus': null } };
+```
+
+- Operations run on a thread of their own. What the system wants on the main thread goes through `app.run_on_main_thread` and a channel to wait for it; never wait on the main thread for the back end.
+- What Electron answers synchronously and only the shell knows is sent along beforehand: in `hello` (`host.rs`) or as an event that keeps a copy current.
+- `parity` takes a gap out of `gaps.js` (null) or replaces its entry, so that nobody edits `gaps.js`. `node scripts/tauri/parity.js --write` makes `docs/RUST-PARITY.md` again.
+
 ## 3. Parity: what runs in the Tauri build
 
 | Area | Tauri build | Notes |
