@@ -54,12 +54,16 @@ pub fn attach(w: &Webview<Wry>) {
             spelling::begin(&c);
         }
         if let Some(m) = view.user_content_manager() {
-            m.register_script_message_handler_in_world("akronPage", WORLD);
+            // Tauri listens to every message of the usual kind, whatever its name, and answers one that is not its own with an
+            // error in the page's console. That error came back here as a message, and so on without an end. The kind that
+            // can be answered has a signal of its own, which Tauri does not hear.
+            m.register_script_message_handler_with_reply("akronPage", Some(WORLD));
             let own = label.clone();
-            m.connect_script_message_received(Some("akronPage"), move |_, r| {
-                if let Some(m) = r.js_value().and_then(|v| serde_json::from_str(&v.to_string()).ok()) {
+            m.connect_local("script-message-with-reply-received::akronPage", false, move |v| {
+                if let Some(m) = v.get(1).and_then(|v| v.get::<javascriptcore::Value>().ok()).and_then(|v| serde_json::from_str(&v.to_string()).ok()) {
                     heard(&app, &own, &m);
                 }
+                Some(false.to_value())
             });
             // WebKitGTK gives a page's keys and clicks to nobody else either; the script tells of those a person made.
             let script = format!("globalThis.__akronInput = globalThis.__akronWords = true;\n{}", super::EVENTS_JS);

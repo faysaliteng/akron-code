@@ -23,10 +23,13 @@ use serde_json::{json, Value};
 use tauri::{AppHandle, Manager, WebviewWindow};
 use tokio::sync::oneshot;
 
+use crate::order::Order;
+
 type Pending = Mutex<HashMap<u64, oneshot::Sender<Result<String, String>>>>;
 
 pub struct Bridge {
     tx: mpsc::Sender<String>,
+    order: Order,
     pending: Pending,
     next_id: AtomicU64,
     child: Mutex<Option<Child>>,
@@ -51,6 +54,13 @@ pub fn notify(_app: &AppHandle, msg: Value) {
 impl Bridge {
     pub fn send(&self, msg: Value) {
         let _ = self.tx.send(msg.to_string());
+    }
+    /// A message of a page, behind the ones it sent before (order.rs).
+    fn in_order(&self, window: &str, page: Option<String>, n: Option<u64>, msg: Value) {
+        match (page, n) {
+            (Some(page), Some(n)) => self.order.take(window, &page, n, msg),
+            _ => self.send(msg),
+        }
     }
     fn register(&self) -> (u64, oneshot::Receiver<Result<String, String>>) {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
@@ -165,6 +175,12 @@ pub fn start(app: AppHandle) -> Result<(), Box<dyn std::error::Error>> {
 
     let (tx, rx) = mpsc::channel::<String>();
     let bridge = Arc::new(Bridge {
+        order: Order::new({
+            let tx = tx.clone();
+            move |m| {
+                let _ = tx.send(m.to_string());
+            }
+        }),
         tx,
         pending: Mutex::new(HashMap::new()),
         next_id: AtomicU64::new(1),
@@ -402,14 +418,14 @@ fn read_loop(app: AppHandle, stream: TcpStream) {
 /// `ipcRenderer.invoke(channel, ...args)` from a window. `args` is the JS codec's string; so is the answer.
 /// The window's URL is read here, never taken from the page, so the back end's sender checks stay sound.
 #[tauri::command]
-pub async fn ipc_invoke(window: WebviewWindow, channel: String, args: String) -> Result<String, String> {
+pub async fn ipc_invoke(window: WebviewWindow, channel: String, args: String, page: Option<String>, n: Option<u64>) -> Result<String, String> {
     if !app_window(window.label()) {
         return Err("This page has no bridge".into());
     }
     let b = get().ok_or("Akron back end not started")?;
     let url = window.url().map(|u| u.to_string()).unwrap_or_default();
     let (id, rx) = b.register();
-    b.send(json!({ "t": "invoke", "id": id, "w": window.label(), "u": url, "c": channel, "a": args }));
+    b.in_order(window.label(), page, n, json!({ "t": "invoke", "id": id, "w": window.label(), "u": url, "c": channel, "a": args }));
     match rx.await {
         Ok(r) => r,
         Err(_) => Err("The Akron back end stopped".into()),
@@ -418,13 +434,13 @@ pub async fn ipc_invoke(window: WebviewWindow, channel: String, args: String) ->
 
 /// `ipcRenderer.send(channel, ...args)`: fire and forget.
 #[tauri::command]
-pub fn ipc_send(window: WebviewWindow, channel: String, args: String) {
+pub fn ipc_send(window: WebviewWindow, channel: String, args: String, page: Option<String>, n: Option<u64>) {
     if !app_window(window.label()) {
         return;
     }
     if let Some(b) = get() {
         let url = window.url().map(|u| u.to_string()).unwrap_or_default();
-        b.send(json!({ "t": "send", "w": window.label(), "u": url, "c": channel, "a": args }));
+        b.in_order(window.label(), page, n, json!({ "t": "send", "w": window.label(), "u": url, "c": channel, "a": args }));
     }
 }
 

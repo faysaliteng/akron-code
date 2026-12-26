@@ -15,6 +15,7 @@ mod host;
 mod linux;
 mod menu;
 mod ops;
+mod order;
 mod seal;
 #[cfg(target_os = "macos")]
 mod unseen;

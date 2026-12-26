@@ -19,11 +19,15 @@ function errText(e) {
   return String(e.message || e);
 }
 
+// Electron hands messages over in the order they were sent. Here each travels by itself, so they are numbered (src-tauri/src/order.rs).
+const page = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+let sent = 0;
+
 const ipcRenderer = {
   invoke(channel, ...args) {
     let payload;
     try { payload = codec.encode(args); } catch (e) { return Promise.reject(new Error(`Error invoking remote method '${channel}': Error: ${errText(e)}`)); }
-    return tauriInvoke('ipc_invoke', { channel: String(channel), args: payload }).then(
+    return tauriInvoke('ipc_invoke', { channel: String(channel), args: payload, page, n: ++sent }).then(
       (r) => codec.decode(r),
       (e) => { throw new Error(`Error invoking remote method '${channel}': Error: ${errText(e)}`); },
     );
@@ -31,7 +35,7 @@ const ipcRenderer = {
   send(channel, ...args) {
     let payload;
     try { payload = codec.encode(args); } catch (_) { return; }
-    tauriInvoke('ipc_send', { channel: String(channel), args: payload }).catch(() => {});
+    tauriInvoke('ipc_send', { channel: String(channel), args: payload, page, n: ++sent }).catch(() => {});
   },
   sendSync(channel) {
     throw new Error(`ipcRenderer.sendSync('${channel}') is not available in the Tauri build`);

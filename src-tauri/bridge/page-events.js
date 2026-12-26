@@ -9,7 +9,10 @@
     try {
       var s = JSON.stringify(m);
       if (g.akronPage) g.akronPage(s); // Windows: a binding of the developer tools protocol
-      else g.webkit.messageHandlers.akronPage.postMessage(s);
+      else {
+        var answer = g.webkit.messageHandlers.akronPage.postMessage(s);
+        if (answer && answer.catch) answer.catch(function () {}); // Linux, where nobody answers
+      }
     } catch (_) { /* the window is closing */ }
   }
   var str = function (v) { return typeof v === 'string' ? v : ''; };
