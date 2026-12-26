@@ -124,7 +124,9 @@ async function check(bin, { shots = '', only = null, show = false } = {}) {
   const inGuest = (code, url = '') => guest(`const g = w.find((x) => x.getURL().includes(${q(url)})); if (!g) throw new Error('no such guest: ' + w.map((x) => x.getURL())); return g.executeJavaScript(${q(code)});`);
   const till = async (f, what, ms = 8000) => { for (const end = Date.now() + ms; ;) { let v; try { v = await f(); } catch { v = null; } if (v) return v; if (Date.now() > end) throw new Error(`not in ${ms} ms: ${what}`); await sleep(120); } };
   const tabs = () => app.page("[...document.querySelectorAll('.browser-tab')].map((e) => ({ t: e.innerText.trim(), on: e.classList.contains('on'), u: e.title }))");
-  const title = (t) => till(async () => (await tabs()).some((x) => x.on && x.t === t), `the tab says ${t}`);
+  const title = (t) => till(async () => (await tabs()).some((x) => x.on && x.t === t), `the tab says ${t}`).catch(async (e) => {
+    throw new Error(`${e.message}: ${q(await tabs().catch(String))}, pages ${q(await guest("return Promise.all(w.map(async (x) => [x.getURL(), x.getTitle(), x.isLoading(), await x.executeJavaScript('document.title').catch(String)]))").catch(String))}`);
+  });
   const go = async (p) => { await app.page(`(() => { const i = document.querySelector('.omnibox input'); i.focus(); i.select(); __t.type(i, ${q(web.base + p)}); i.form.requestSubmit(); return true; })()`); };
   const button = (t) => app.page(`(() => { const e = [...document.querySelectorAll('.browser-panel button')].find((b) => b.title === ${q(t)}); return __t.click(e); })()`);
   const agent = (js) => app.node(`const b = require('app/electron/browser.js'); return (async () => { ${js} })()`, { ms: 40000 });
