@@ -169,20 +169,9 @@ function readTree(cwd, opts = {}) {
 async function readTreeAsync(cwd, opts = {}) {
   const queue = [];
   const it = walkTree(cwd, opts, queue);
+  const read = require('../native/files').reader(queue, (q) => q.dir);
   let step = it.next();
-  let ahead = [];
-  let first = 0; // the place in the queue of ahead[0]
-  let many = 8;
-  while (!step.done) {
-    const i = step.value;
-    if (ahead && i >= first + ahead.length) {
-      first = i;
-      ahead = await require('../native/files').list(queue.slice(i, i + many).map((q) => q.dir));
-      many = Math.min(many * 4, 256);
-    }
-    const dirents = ahead ? ahead[i - first] : await fs.promises.readdir(queue[i].dir, { withFileTypes: true }).catch(() => []);
-    step = it.next(dirents);
-  }
+  while (!step.done) step = it.next(await read(step.value));
   return step.value;
 }
 

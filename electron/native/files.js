@@ -2,6 +2,7 @@
 // Area `files` (docs/RUST-PORT.md): search in files, folder lists and watching, in Rust (src-tauri/native/src/areas/files).
 // Each function here gives null when Rust is not there or cannot answer this question: the caller then goes the
 // JavaScript way it always had. Why it did stands once in the log.
+const fs = require('fs');
 const { EventEmitter } = require('events');
 const native = require('./index');
 
@@ -95,6 +96,22 @@ async function list(dirs) {
   return r && r.map(entries);
 }
 
+/** Reads the folders of a queue that grows while it is walked: (i) gives what readdir gives for queue[i], none when it
+ *  cannot be read. Rust reads those that wait behind it as well, many at a time. */
+function reader(queue, dirOf) {
+  let ahead = [];
+  let first = 0; // the place in the queue of ahead[0]
+  let many = 8;
+  return async (i) => {
+    if (ahead && i >= first + ahead.length) {
+      first = i;
+      ahead = await list(queue.slice(i, i + many).map(dirOf));
+      many = Math.min(many * 4, 256);
+    }
+    return ahead ? ahead[i - first] : fs.promises.readdir(dirOf(queue[i]), { withFileTypes: true }).catch(() => []);
+  };
+}
+
 /** Every folder below base that holds files, [[path below base, its entries]] (see `walk` in list.rs); null also when it is too large. */
 async function walk(args) {
   const r = await ask('walk', args);
@@ -129,4 +146,4 @@ function watch(args, changes) {
   try { return new Watch(a, a.callSync('watch', args).id, changes); } catch (e) { note('warn', 'watch failed, JavaScript is used', e.message); return null; }
 }
 
-module.exports = { search, grep, list, walk, times, watch };
+module.exports = { search, grep, list, reader, walk, times, watch };
