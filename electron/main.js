@@ -1356,7 +1356,7 @@ app.whenReady().then(() => {
           ? await freellm.probeExternalHealth(cfg || {}, {}).catch(() => null)
           : null;
         const routerBase = extHealth || require('./local-router-url').localRouterBase();
-        const paidKey = orchRouter.resolvePaidProviderApiKey
+        const orchRouter = require('./orch-router'); const paidKey = orchRouter.resolvePaidProviderApiKey
           ? orchRouter.resolvePaidProviderApiKey({ baseURL: routerBase }, { settings: store.getSettings(), secretstore })
           : '';
         const routerKey = fbKey || (cfg && cfg.token) || paidKey || '';
