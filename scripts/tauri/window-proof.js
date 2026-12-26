@@ -21,6 +21,16 @@ function listed(pid) {
   return JSON.parse(execFileSync('/usr/bin/osascript', ['-l', 'JavaScript', '-e', js], { encoding: 'utf8', timeout: 20000 }));
 }
 
+/** What the X server knows of the windows that a program can bring to the front, from the lowest to the highest. */
+function known() {
+  const x = (...a) => { try { return execFileSync('xprop', a, { encoding: 'utf8', timeout: 5000 }); } catch (_) { return ''; } };
+  const front = (/0x[0-9a-f]+/.exec(x('-root', '_NET_ACTIVE_WINDOW')) || [''])[0];
+  return (x('-root', '_NET_CLIENT_LIST_STACKING').match(/0x[0-9a-f]+/g) || []).map((id) => {
+    const t = x('-id', id, 'WM_NAME', '_NET_WM_STATE', '_NET_WM_WINDOW_OPACITY', 'WM_TRANSIENT_FOR'); const o = /OPACITY\(CARDINAL\) = (\d+)/.exec(t);
+    return { id, name: (/WM_NAME\([A-Z0-9_]+\) = "(.*)"/.exec(t) || ['', ''])[1], above: /_STATE_ABOVE/.test(t), alpha: o ? Number(o[1]) / 0xffffffff : 1, over: (/TRANSIENT_FOR.*(0x[0-9a-f]+)/.exec(t) || ['', ''])[1], front: id === front };
+  });
+}
+
 /** On a Mac somebody works: a program that does not end by itself when one of its windows can be seen is not started. */
 function guarded(bin) {
   if (!mac || process.env.GITHUB_ACTIONS) return;
@@ -30,7 +40,7 @@ function guarded(bin) {
 async function main(bin) {
   guarded(bin);
   let bad = 0;
-  const app = await launch({ bin, onLog: process.env.AKRON_LOG ? (t) => process.stderr.write(t) : null });
+  const app = await launch({ bin, unseen: process.platform !== 'linux', onLog: process.env.AKRON_LOG ? (t) => process.stderr.write(t) : null });
   const node = (js, o) => app.node(`${NODE}\n${js}`, o);
   const front = () => { try { return Number(/\bpid"?\s*=\s*(\d+)/.exec(execFileSync('/bin/sh', ['-c', 'lsappinfo info -only pid "$(lsappinfo front)"'], { encoding: 'utf8' }))[1]); } catch (_) { return 0; } };
   let looks = 0; let took = 0;
@@ -86,6 +96,28 @@ async function main(bin) {
           const a = await ask(p); const hidden = await ask(c); c.showInactive(); const shown = await ask(c); const level = shown.level; c.setAlwaysOnTop(true, 'floating'); const top = await ask(c); c.setAlwaysOnTop(false); const back = await ask(c); p.destroy(); await wait(300); return { a: a.id, hidden, shown, level, top: top.level, back: back.level, gone: c.isDestroyed(), left: BrowserWindow.getAllWindows().length };`);
         assert.deepStrictEqual([v.hidden.shown, v.hidden.parent, v.shown.shown, v.shown.parent === v.a, v.shown.isKey], [false, null, true, true, false], JSON.stringify(v));
         assert.deepStrictEqual([v.level, v.top, v.back, v.gone, v.left], [0, 3, 0, true, 1], JSON.stringify(v));
+      });
+    }
+    if (process.platform === 'linux') {
+      await node('win.show(); await wait(1500); return true;');
+      await check('swoopdive', 'the window fades and is solid again', async () => {
+        const own = (await node('win.setTitle("The proof"); win.setOpacity(0.3); await wait(400); return (await ask(win)).alpha;')); const seen = known().find((w) => w.name === 'The proof');
+        await node('win.setOpacity(1); await wait(400); return true;'); const after = known().find((w) => w.name === 'The proof');
+        assert.ok(Math.abs(own - 0.3) < 0.01, `GTK says ${own}`); assert.ok(seen && Math.abs(seen.alpha - 0.3) < 0.01, `the X server says ${JSON.stringify(seen)}`); assert.strictEqual(after.alpha, 1);
+      });
+      await check('swoopdive', 'the sign (computer-hud.js) stands over everything and leaves the keyboard where it is', async () => {
+        const v = await node(`const was = process.env.AKRON_NO_DIALOG; delete process.env.AKRON_NO_DIALOG; const hud = require('app/electron/computer-hud'); try { await hud.showAction({ x: 200, y: 200, label: 'Proof' }); } finally { process.env.AKRON_NO_DIALOG = was; }
+          await wait(1200); const all = BrowserWindow.getAllWindows().filter((w) => w !== win); return Promise.all(all.map(async (w) => ({ ...(await ask(w)), url: w.webContents.getURL() })));`);
+        const x = known(); assert.strictEqual(v.length, 2, JSON.stringify(v)); assert.ok(v.every((w) => w.shown && !w.front && !w.takesFocus), JSON.stringify(v));
+        const own = x.findIndex((w) => w.name === 'The proof'); assert.ok(own >= 0 && x[own].front, `the app's window keeps the keyboard: ${JSON.stringify(x)}`);
+        const lie = x.filter((w, i) => i !== own && i > own && w.above); assert.ok(lie.length >= 1 || x.length === 1, `it lies over the window: ${JSON.stringify(x)}`); return JSON.stringify(x.map((w) => [w.name, w.above]));
+      });
+      await check('swoopdive', 'a window with a parent stands over it and goes with it', async () => {
+        const v = await node(`const p = new BrowserWindow({ width: 500, height: 400, show: false, title: 'Parent' }); p.loadURL('about:blank'); p.showInactive(); const c = new BrowserWindow({ width: 300, height: 200, show: false, parent: p, title: 'Child' }); c.loadURL('about:blank');
+          c.showInactive(); await wait(1000); globalThis.__two = [p, c]; return { p: await ask(p), c: await ask(c), of: c.getParentWindow() === p };`);
+        const x = known(); await node('globalThis.__two[0].destroy(); await wait(600); return true;'); const gone = await node('return globalThis.__two[1].isDestroyed();');
+        assert.ok(v.p.shown && v.c.shown && v.c.parent && v.of, JSON.stringify(v)); assert.ok(!v.p.front && !v.c.front, `neither takes the keyboard: ${JSON.stringify(v)}`); assert.strictEqual(gone, true, 'the child goes with it');
+        const [a, c] = ['Parent', 'Child'].map((n) => x.findIndex((w) => w.name === n)); assert.ok(a >= 0 && c > a && x[c].over === x[a].id, JSON.stringify(x));
       });
     }
   } finally {

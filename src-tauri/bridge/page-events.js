@@ -20,6 +20,28 @@
 
   function command(name) { try { return document.queryCommandEnabled(name); } catch (_) { return false; } }
 
+  // Linux: a right click only puts the caret there, and no word is marked. The word around the caret is remembered and
+  // marked when a better one is chosen for it: one that is marked at once would be overwritten by "Paste".
+  var LETTER = /[\p{L}\p{M}'’-]/u; var kept = null;
+  function caretWord(el, field) {
+    kept = null;
+    var s = field ? null : g.getSelection(); var node = field ? el : s && s.anchorNode;
+    if (!node || (!field && node.nodeType !== 3)) return '';
+    var read = function () { return field ? el.value : node.data; };
+    var text = read(); var a; try { a = field ? el.selectionStart : s.anchorOffset; } catch (_) { return ''; }
+    if (typeof a !== 'number') return ''; // a kind of field that does not say it, such as "email"
+    var b = a; while (a > 0 && LETTER.test(text[a - 1])) a -= 1; while (b < text.length && LETTER.test(text[b])) b += 1;
+    var w = text.slice(a, b); if (!/^[\p{L}\p{M}'’-]{2,60}$/u.test(w)) return '';
+    kept = function () {
+      if (read().slice(a, b) !== w) return false; // it was changed in between
+      if (field) { el.focus(); el.setSelectionRange(a, b); } else s.setBaseAndExtent(node, a, node, b);
+      return true;
+    };
+    return w;
+  }
+  /** For the shell, before it puts the better word in. Without a remembered word the marked text is replaced. */
+  g.__akronTakeWord = function () { var k = kept; kept = null; try { return k ? k() : String(g.getSelection() || '') !== '' || Boolean(document.activeElement && document.activeElement.selectionStart < document.activeElement.selectionEnd); } catch (_) { return false; } };
+
   /** The `params` of Electron's event 'context-menu', for the element that was hit. */
   function describe(e) {
     var el = (e.composedPath && e.composedPath()[0]) || e.target;
@@ -37,6 +59,8 @@
     if (field) { try { marked = el.value.slice(el.selectionStart, el.selectionEnd); } catch (_) { marked = ''; } } else marked = String(g.getSelection() || '');
     var shown = secret ? '' : marked;
     var word = editable && !secret && /^[\p{L}\p{M}'’-]{2,60}$/u.test(shown.trim()) ? shown.trim() : '';
+    kept = null;
+    if (g.__akronWords && !word && !marked && editable && !secret && g === g.top && e.button === 2) word = caretWord(el, field);
     var name = link && str(link.download);
     if (!name && src && !/^(data|blob):/i.test(src)) { try { name = decodeURIComponent(new URL(src, location.href).pathname.split('/').pop()); } catch (_) { name = ''; } }
     return {

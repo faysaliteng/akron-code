@@ -187,6 +187,8 @@ pub fn start(app: AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         })
     });
     let mut cmd = Command::new(&node);
+    #[cfg(target_os = "linux")]
+    crate::linux::clean(&mut cmd);
     if packaged {
         // What Electron's fuses switch off in the installed app: the variables that load other code into Node, and the
         // signal that opens its debugger. The user's own values go back into the environment that terminals and tools
