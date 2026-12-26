@@ -2,7 +2,8 @@
 'use strict';
 // Guest pages (browser pane, live preview) on a running test build, unseen and in a sealed home, against a site that this
 // script serves on 127.0.0.1. Nothing here leaves the computer. (docs/RUST-PORT.md, "Driving a test build")
-//   node scripts/tauri/guest-check.js <program> [--shots <folder>] [--only pane,nav,agent,...] [--show]
+//   node scripts/tauri/guest-check.js <program> [--shots <folder>] [--only pane,nav,agent,safe,live,more] [--show]
+// --show: the window stands on the screen, for a computer nobody sits at; Windows and Linux need it, they have no picture of an unseen window.
 const fs = require('fs');
 const http = require('http');
 const path = require('path');
@@ -12,11 +13,11 @@ const { launch, sleep } = require('./drive');
 const BLUE = [20, 90, 200]; const near = (a, b, d = 24) => a.every((v, i) => Math.abs(v - b[i]) <= d);
 const q = (v) => JSON.stringify(v);
 
-/** The pixels of a PNG (8 bit, not interlaced: what screencapture and WebKit write). */
+/** The pixels of a PNG (8 bit, not interlaced: what screencapture, ImageMagick, Windows and the web views write). */
 function png(file) {
-  const b = Buffer.isBuffer(file) ? file : fs.readFileSync(file); let at = 8; let w; let h; let kind; const parts = [];
-  while (at < b.length) { const n = b.readUInt32BE(at); const t = b.toString('latin1', at + 4, at + 8); const d = b.subarray(at + 8, at + 8 + n); if (t === 'IHDR') { w = d.readUInt32BE(0); h = d.readUInt32BE(4); if (d[8] !== 8 || d[12]) throw new Error(`PNG with ${d[8]} bits`); kind = d[9]; } if (t === 'IDAT') parts.push(d); at += 12 + n; }
-  const c = { 2: 3, 6: 4, 0: 1, 4: 2 }[kind]; const raw = zlib.inflateSync(Buffer.concat(parts)); const row = w * c; const out = Buffer.alloc(row * h);
+  const b = Buffer.isBuffer(file) ? file : fs.readFileSync(file); let at = 8; let w; let h; let kind; let table; const parts = [];
+  while (at < b.length) { const n = b.readUInt32BE(at); const t = b.toString('latin1', at + 4, at + 8); const d = b.subarray(at + 8, at + 8 + n); if (t === 'IHDR') { w = d.readUInt32BE(0); h = d.readUInt32BE(4); if (d[8] !== 8 || d[12]) throw new Error(`PNG with ${d[8]} bits`); kind = d[9]; } if (t === 'PLTE') table = d; if (t === 'IDAT') parts.push(d); at += 12 + n; }
+  const c = { 2: 3, 6: 4, 0: 1, 4: 2, 3: 1 }[kind]; const raw = zlib.inflateSync(Buffer.concat(parts)); const row = w * c; const out = Buffer.alloc(row * h);
   for (let y = 0; y < h; y++) {
     const f = raw[y * (row + 1)];
     for (let x = 0; x < row; x++) {
@@ -25,7 +26,7 @@ function png(file) {
       out[y * row + x] = (raw[y * (row + 1) + 1 + x] + p) & 255;
     }
   }
-  return { w, h, at: (x, y) => { const i = Math.min(h - 1, Math.max(0, Math.round(y))) * row + Math.min(w - 1, Math.max(0, Math.round(x))) * c; return c < 3 ? [out[i], out[i], out[i]] : [out[i], out[i + 1], out[i + 2]]; } };
+  return { w, h, at: (x, y) => { const i = Math.min(h - 1, Math.max(0, Math.round(y))) * row + Math.min(w - 1, Math.max(0, Math.round(x))) * c; if (kind === 3) return Array.from(table.subarray(out[i] * 3, out[i] * 3 + 3)); return c < 3 ? [out[i], out[i], out[i]] : [out[i], out[i + 1], out[i + 2]]; } };
 }
 
 /** What an outside page tries to reach of the app. It writes down whatever it gets. */
@@ -47,8 +48,9 @@ const THIEF = `<script>(async () => {
   window.got = got; document.title = 'tried';
 })();</script>`;
 
-function site() {
-  const asked = []; let port = 0;
+async function site() {
+  const asked = []; let port = 0; const none = require('net').createServer(); await new Promise((ok) => none.listen(0, '127.0.0.1', ok));
+  const dead = `http://127.0.0.1:${none.address().port}`; await new Promise((ok) => none.close(ok)); // nobody listens there any more
   const page = (title, body, color = 'rgb(20,90,200)') => `<!doctype html><meta charset="utf-8"><title>${title}</title><style>html,body{margin:0;min-height:100%;background:${color};color:#fff;font:16px sans-serif}a{color:#fff}</style><body>${body}`;
   const server = http.createServer((req, res) => {
     const u = new URL(req.url, 'http://x'); asked.push({ url: req.url, agent: req.headers['user-agent'], cookie: req.headers.cookie || '' });
@@ -62,14 +64,14 @@ function site() {
         <script>document.querySelector('#go').onclick = () => { document.querySelector('#out').textContent = 'Hello ' + document.querySelector('#who').value + ' ' + document.querySelector('#pick').value; }; document.querySelector('#who').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); document.querySelector('#out').textContent = 'Entered'; } }); document.querySelector('#hov').addEventListener('mouseover', () => { document.querySelector('#out').textContent = 'Hovered'; });</script>`));
       case '/grab': return html(page('Grabs the keyboard', '<input id="i" autofocus><script>setInterval(() => { document.querySelector("#i").focus(); window.focus(); }, 100);</script>'));
       case '/thief': return html(page('thief', THIEF));
-      case '/talks': return html(page('Talks', `<button id="b">b</button><script>console.log('said', { a: 1 }); console.warn('careful'); console.error('went wrong'); setTimeout(() => { nothing.here(); }, 50); Promise.reject(new Error('left alone')); fetch('/gone').catch(() => {}); new Image().src = 'http://127.0.0.1:1/x.png';</script>`));
+      case '/talks': return html(page('Talks', `<button id="b">b</button><script>console.log('said', { a: 1 }); console.warn('careful'); console.error('went wrong'); setTimeout(() => { nothing.here(); }, 50); Promise.reject(new Error('left alone')); fetch('/gone').catch(() => {}); new Image().src = '${dead}/x.png';</script>`));
       case '/box': return html(page('Boxes', '<script>setTimeout(() => { alert("a word"); document.title = "after: " + confirm("sure?"); }, 100);</script>'));
       case '/file.bin': res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-disposition': 'attachment; filename="made here.bin"' }); return res.end(Buffer.alloc(3000, 7));
       case '/load': return html(page('Downloads', '<a id="d" href="/file.bin">file</a><a id="e" href="/two" download="two.html">named</a>'));
       default: res.writeHead(404); return res.end();
     }
   });
-  return new Promise((r) => server.listen(0, '127.0.0.1', () => { port = server.address().port; r({ base: `http://127.0.0.1:${port}`, port, asked, close: () => { server.closeAllConnections(); server.close(); } }); }));
+  return new Promise((r) => server.listen(0, '127.0.0.1', () => { port = server.address().port; r({ base: `http://127.0.0.1:${port}`, dead, port, asked, close: () => { server.closeAllConnections(); server.close(); } }); }));
 }
 
 /** An AI on this computer that always answers with a link to the site. */
@@ -90,7 +92,7 @@ function linker(url) {
 
 async function check(bin, { shots = '', only = null, show = false } = {}) {
   const results = []; const web = await site(); const ai = await linker(`${web.base}/`);
-  const app = await launch({ bin, unseen: !show });
+  const app = await launch({ bin, unseen: !show, env: show ? { AKRON_DRIVE_HOLD: '1' } : {} }); // --show: only where nobody sits at the screen
   const tmp = shots || app.root; let pics = 0;
   const step = async (part, name, fn) => {
     if (only && part !== 'start' && !only.includes(part)) return;
@@ -99,15 +101,24 @@ async function check(bin, { shots = '', only = null, show = false } = {}) {
     r.ms = Date.now() - t; results.push(r); console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${part}: ${name} (${r.ms} ms)${r.note ? ` ${r.note}` : ''}`);
   };
   const want = (ok, what) => { if (!ok) throw new Error(what); };
-  const shoot = (name) => { const f = path.join(tmp, `guest-${String(++pics).padStart(2, '0')}-${name}.png`); app.shot(f); return Object.assign(png(f), { file: f }); };
+  const MARK = [255, 0, 200];
+  /** A picture of the app. `css(x, y)` is the colour at a place of the page. On macOS it is the window alone; elsewhere the whole screen, so two marks in the page's corners tell where it stands. */
+  const shoot = async (name) => {
+    const f = path.join(tmp, `guest-${String(++pics).padStart(2, '0')}-${name}.png`); const [W, H] = await app.page('[innerWidth, innerHeight]');
+    if (process.platform === 'darwin') { app.shot(f); const p = png(f); const k = p.w / W; const top = p.h - H * k; return { file: f, W, H, css: (x, y) => p.at(x * k, top + y * k) }; }
+    await app.page(`(() => { for (const at of ['left:0;top:0', 'right:0;bottom:0']) { const e = document.createElement('i'); e.className = '__mark'; e.style.cssText = 'position:fixed;z-index:2147483647;width:8px;height:8px;background:rgb(${MARK});' + at; document.body.append(e); } return true; })()`); await sleep(500);
+    app.shot(f); await app.page("document.querySelectorAll('.__mark').forEach((e) => e.remove()); true");
+    const p = png(f); let [l, t, r, b] = [1e9, 1e9, -1, -1]; for (let y = 0; y < p.h; y += 2) for (let x = 0; x < p.w; x += 2) if (near(p.at(x, y), MARK, 16)) { l = Math.min(l, x); t = Math.min(t, y); r = Math.max(r, x + 2); b = Math.max(b, y + 2); }
+    if (r - l < 100 || b - t < 100) throw new Error(`the page is not to be found on the screen (${f})`); const k = (r - l) / W; return { file: f, W, H, css: (x, y) => p.at(l + x * k, t + y * k) };
+  };
   const TAG = "[...document.querySelectorAll('webview')].find((e) => e.offsetWidth)";
   const rect = () => app.page(`(() => { const e = ${TAG}; const r = e && e.getBoundingClientRect(); return r ? { x: r.x, y: r.y, w: r.width, h: r.height, W: innerWidth, H: innerHeight } : null; })()`);
   /** Where page colour shows in the tag's place: at 9 x 9 points, and how much outside of it. */
   const stands = async (name, color) => {
-    await sleep(500); const r = await rect(); const p = shoot(name); const k = p.w / r.W; const top = p.h - r.H * k; let inside = 0; let outside = 0;
-    for (let i = 0; i < 9; i++) for (let j = 0; j < 9; j++) if (near(p.at((r.x + 3 + (i * (r.w - 6)) / 8) * k, top + (r.y + 3 + (j * (r.h - 6)) / 8) * k), color)) inside++;
-    for (let i = 0; i < 60; i++) for (let j = 0; j < 40; j++) { const x = ((i + 0.5) * r.W) / 60; const y = ((j + 0.5) * r.H) / 40; if ((x < r.x - 2 || x > r.x + r.w + 2 || y < r.y - 2 || y > r.y + r.h + 2) && near(p.at(x * k, top + y * k), color)) outside++; }
-    return { inside, outside, r, p, k, top };
+    await sleep(500); const r = await rect(); const p = await shoot(name); let inside = 0; let outside = 0;
+    for (let i = 0; i < 9; i++) for (let j = 0; j < 9; j++) if (near(p.css(r.x + 3 + (i * (r.w - 6)) / 8, r.y + 3 + (j * (r.h - 6)) / 8), color)) inside++;
+    for (let i = 0; i < 60; i++) for (let j = 0; j < 40; j++) { const x = ((i + 0.5) * r.W) / 60; const y = ((j + 0.5) * r.H) / 40; if ((x < r.x - 2 || x > r.x + r.w + 2 || y < r.y - 2 || y > r.y + r.h + 2) && near(p.css(x, y), color)) outside++; }
+    return { inside, outside, r, p };
   };
   const guest = (js) => app.node(`const w = electron.webContents.getAllWebContents().filter((x) => x.getType() === 'webview'); ${js}`);
   const inGuest = (code, url = '') => guest(`const g = w.find((x) => x.getURL().includes(${q(url)})); if (!g) throw new Error('no such guest: ' + w.map((x) => x.getURL())); return g.executeJavaScript(${q(code)});`);
@@ -147,8 +158,8 @@ async function check(bin, { shots = '', only = null, show = false } = {}) {
       await button('Browser options'); await app.until("document.querySelector('.browser-menu')"); await sleep(400);
       const m = await app.page("(() => { const r = document.querySelector('.browser-menu').getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; })()");
       const s = await stands('menu', BLUE); let menu = 0; let n = 0; let beside = 0;
-      for (let i = 1; i < 8; i++) for (let j = 1; j < 12; j++) { const y = m.y + (j * m.h) / 12; const x = m.x + (i * m.w) / 8; if (x < s.r.x || x > s.r.x + s.r.w || y < s.r.y || y > s.r.y + s.r.h) continue; n++; if (!near(s.p.at(x * s.k, s.top + y * s.k), BLUE)) menu++; }
-      for (let j = 1; j < 9; j++) if (near(s.p.at((s.r.x + 6) * s.k, s.top + (s.r.y + (j * s.r.h) / 9) * s.k), BLUE)) beside++;
+      for (let i = 1; i < 8; i++) for (let j = 1; j < 12; j++) { const y = m.y + (j * m.h) / 12; const x = m.x + (i * m.w) / 8; if (x < s.r.x || x > s.r.x + s.r.w || y < s.r.y || y > s.r.y + s.r.h) continue; n++; if (!near(s.p.css(x, y), BLUE)) menu++; }
+      for (let j = 1; j < 9; j++) if (near(s.p.css(s.r.x + 6, s.r.y + (j * s.r.h) / 9), BLUE)) beside++;
       want(n > 10 && menu >= n - 1 && beside >= 6, `menu ${menu} of ${n}, page beside it ${beside} of 8 (${s.p.file})`);
       await button('Browser options'); await app.until("!document.querySelector('.browser-menu')"); const e = await stands('menu-gone', BLUE); want(e.inside >= 74, `after the menu ${e.inside} of 81 (${e.p.file})`); return s.p.file;
     });
@@ -156,7 +167,7 @@ async function check(bin, { shots = '', only = null, show = false } = {}) {
       await app.page("__t.click(document.querySelector('[aria-label=Settings]')); true"); await app.until("document.querySelector('.settings-modal')", { ms: 8000 }); await sleep(700);
       const s = await stands('dialog', BLUE); 
       const m = await app.page("(() => { const r = document.querySelector('.settings-modal').getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; })()");
-      let over = 0; for (let i = 1; i < 9; i++) for (let j = 1; j < 9; j++) if (near(s.p.at((m.x + (i * m.w) / 9) * s.k, s.top + (m.y + (j * m.h) / 9) * s.k), BLUE)) over++;
+      let over = 0; for (let i = 1; i < 9; i++) for (let j = 1; j < 9; j++) if (near(s.p.css(m.x + (i * m.w) / 9, m.y + (j * m.h) / 9), BLUE)) over++;
       want(over === 0, `the page shows through the dialog at ${over} of 64 points (${s.p.file})`);
       await app.page("__t.key(document.body, 'Escape'); true"); await app.until("!document.querySelector('.settings-modal')", { ms: 5000 });
       const e = await stands('dialog-gone', BLUE); want(e.inside >= 74, `after the dialog ${e.inside} of 81 (${e.p.file})`); return s.p.file;
@@ -165,7 +176,7 @@ async function check(bin, { shots = '', only = null, show = false } = {}) {
       const key = "document.querySelector('.browser-panel')";
       const toggle = () => app.page("__t.key(document.body, 'b', { metaKey: true, shiftKey: true, code: 'KeyB' }); true");
       await toggle(); await app.until(`!${key}`, { ms: 4000 }); await sleep(500);
-      const p = shoot('closed'); let n = 0; for (let i = 0; i < 60; i++) for (let j = 0; j < 40; j++) if (near(p.at(((i + 0.5) * p.w) / 60, ((j + 0.5) * p.h) / 40), BLUE, 12)) n++;
+      const p = await shoot('closed'); let n = 0; for (let i = 0; i < 60; i++) for (let j = 0; j < 40; j++) if (near(p.css(((i + 0.5) * p.W) / 60, ((j + 0.5) * p.H) / 40), BLUE, 12)) n++;
       want(n === 0, `the page still shows at ${n} points (${p.file})`); want((await guest('return w.length')) === 0, 'its guest is still there');
       await toggle(); await title('Page one'); const e = await stands('again', BLUE); want(e.inside >= 74, `${e.inside} of 81`);
     });
@@ -183,11 +194,11 @@ async function check(bin, { shots = '', only = null, show = false } = {}) {
     });
     await step('nav', 'an address nobody answers, a page that is not there', async () => {
       await go('/').catch(() => {}); await title('Page one');
-      const r = await agent("return b.loadURL('http://127.0.0.1:1/')"); want(!r.ok && /ERR_CONNECTION_REFUSED/.test(r.error), q(r)); await go('/gone'); await title('Not here'); return r.error;
+      const r = await agent("return b.loadURL(" + q(`${web.dead}/`) + ')'); want(!r.ok && /ERR_CONNECTION_REFUSED/.test(r.error), q(r)); await go('/gone'); await title('Not here'); return r.error;
     });
     await step('nav', 'find in page', async () => {
       await go('/two'); await title('Page two'); await button('Find in page'); await app.page("__t.type(document.querySelector('.browser-find input'), 'page')");
-      const v = await till(() => app.page("document.querySelector('.find-res').innerText"), 'a count'); want(v === '1/2', v); await app.page("__t.key(document.querySelector('.browser-find input'), 'Enter'); true"); await till(async () => (await app.page("document.querySelector('.find-res').innerText")) === '2/2', 'the second one'); shoot('find');
+      const v = await till(() => app.page("document.querySelector('.find-res').innerText"), 'a count'); want(v === '1/2', v); await app.page("__t.key(document.querySelector('.browser-find input'), 'Enter'); true"); await till(async () => (await app.page("document.querySelector('.find-res').innerText")) === '2/2', 'the second one'); await shoot('find');
       await app.page("__t.click(document.querySelector('.browser-find button')); true"); return v;
     });
     await step('agent', 'open, read, type, click, choose, press, hover, scroll, wait', async () => {
@@ -234,20 +245,20 @@ async function check(bin, { shots = '', only = null, show = false } = {}) {
     });
     await step('live', 'it lists what went wrong in the page', async () => {
       await app.page("__t.click([...document.querySelectorAll('.lp-pane .ide-icon-btn')].find((b) => b.title === 'Reload')); true"); await app.page("document.querySelector('[data-testid=live-preview-problems]') || __t.click([...document.querySelectorAll('.lp-btn')].find((b) => /problems/.test(b.title))); true");
-      const list = () => app.page("[...document.querySelectorAll('.lp-problem')].map((e) => e.innerText.replace(/\\s+/g, ' ').trim())"); const parts = [/went wrong/, /careful/, /nothing/, /left alone/, /404.*\/gone/, /127\.0\.0\.1:1\/x\.png/];
-      const l = await till(async () => { const v = await list(); return parts.every((p) => v.some((x) => p.test(x))) && v; }, 'every problem', 15000).catch(async (e) => { throw new Error(`${e.message}: ${q(await list())}`); }); shoot('live-problems');
+      const list = () => app.page("[...document.querySelectorAll('.lp-problem')].map((e) => e.innerText.replace(/\\s+/g, ' ').trim())"); const parts = [/went wrong/, /careful/, /nothing/, /left alone/, /404.*\/gone/, /x\.png/];
+      const l = await till(async () => { const v = await list(); return parts.every((p) => v.some((x) => p.test(x))) && v; }, 'every problem', 15000).catch(async (e) => { throw new Error(`${e.message}: ${q(await list())}`); }); await shoot('live-problems');
       return `${await app.page("document.querySelector('.lp-problems .lp-muted').innerText")}: ${q(l)}`;
     });
     await step('live', 'an element is picked, with its box and text', async () => {
       await app.page("__t.click(document.querySelector('[data-testid=live-preview-inspect]')); true"); await sleep(700);
       await inGuest("(() => { const e = document.querySelector('#b'); const r = e.getBoundingClientRect(); const o = { bubbles: true, cancelable: true, composed: true, clientX: r.x + 3, clientY: r.y + 3 }; for (const t of ['pointermove', 'mousemove', 'pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) e.dispatchEvent(new (t.startsWith('p') ? PointerEvent : MouseEvent)(t, o)); return 1; })()", '/talks');
-      const v = await till(() => app.page("(document.querySelector('[data-testid=live-preview-picked]') || {}).innerText"), 'the picked element'); want(/#b/.test(v) && /box/.test(v), v); shoot('live-picked'); return v.replace(/\s+/g, ' ').slice(0, 160);
+      const v = await till(() => app.page("(document.querySelector('[data-testid=live-preview-picked]') || {}).innerText"), 'the picked element'); want(/#b/.test(v) && /box/.test(v), v); await shoot('live-picked'); return v.replace(/\s+/g, ' ').slice(0, 160);
     });
     await step('live', 'a server that is not there is said, and its store is not the pane\'s', async () => {
       const own = await guest("const g = w.find((x) => x.getURL().endsWith('/talks')); return [g.session === electron.session.fromPartition('persist:akron-live-preview')]"); want(own[0], 'another store');
       await inGuest("localStorage.setItem('of-the-preview', '1'); 1", '/talks');
-      const field = "document.querySelector('[data-testid=live-preview-url]')"; await app.page(`(() => { const i = ${field}; i.focus(); i.select(); __t.type(i, 'http://127.0.0.1:1/'); i.form.requestSubmit(); return true; })()`);
-      const v = await till(() => app.page("(document.querySelector('.lp-load-error span') || {}).innerText"), 'the message'); want(/ERR_CONNECTION_REFUSED|ERR_UNSAFE_PORT/.test(v), v); return v;
+      const field = "document.querySelector('[data-testid=live-preview-url]')"; await app.page(`(() => { const i = ${field}; i.focus(); i.select(); __t.type(i, ${q(`${web.dead}/`)}); i.form.requestSubmit(); return true; })()`);
+      const v = await till(() => app.page("(document.querySelector('.lp-load-error span') || {}).innerText"), 'the message'); want(/ERR_CONNECTION_REFUSED/.test(v), v); return v;
     });
     await step('more', 'dialogs of a page, downloads', async () => {
       await app.answer('dialog.message', { response: 0 }); await go('/box'); await title('after: true'); const file = path.join(app.home, 'got.bin'); await app.answer('dialog.save', { canceled: false, filePath: file });
