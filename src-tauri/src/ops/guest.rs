@@ -8,10 +8,15 @@
 use serde_json::Value;
 use tauri::AppHandle;
 
+#[cfg(target_os = "linux")]
+#[path = "guest/linux.rs"]
+mod system;
 #[cfg(target_os = "macos")]
-mod mac;
-#[cfg(target_os = "macos")]
-use mac as system;
+#[path = "guest/mac.rs"]
+mod system;
+#[cfg(windows)]
+#[path = "guest/windows.rs"]
+mod system;
 
 pub fn run(app: &AppHandle, name: &str, a: &Value) -> Result<Value, String> {
     system::run(app, name, a)

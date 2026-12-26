@@ -11,5 +11,13 @@
   <string>Akron Code controls other apps only when you ask it to use your computer.</string>
   <key>NSRequiresAquaSystemAppearance</key>
   <false/>
+  <!-- Pages without https in the browser pane and the live preview, as in Electron; only for what a WebView loads. -->
+  <key>NSAppTransportSecurity</key>
+  <dict>
+    <key>NSAllowsArbitraryLoadsInWebContent</key>
+    <true/>
+    <key>NSAllowsLocalNetworking</key>
+    <true/>
+  </dict>
 </dict>
 </plist>

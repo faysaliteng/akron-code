@@ -165,10 +165,11 @@ define_class!(
             let up = unsafe { self.superview() };
             let here = self.convertPoint_fromView(point, up.as_deref());
             if iv.through.get() || iv.holes.borrow().iter().any(|h| inside(h, here)) {
-                return None;
+                None
+            } else {
+                // SAFETY: the same method of the superclass.
+                unsafe { msg_send![super(self), hitTest: point] }
             }
-            // SAFETY: the same method of the superclass.
-            unsafe { msg_send![super(self), hitTest: point] }
         }
     }
 );
@@ -228,19 +229,20 @@ define_class!(
                 matches!(e.r#type(), NSEventType::LeftMouseDown | NSEventType::RightMouseDown | NSEventType::OtherMouseDown)
             });
             let iv = self.ivars();
-            if !clicked && !iv.may.get() {
+            if clicked || iv.may.get() {
+                // SAFETY: the same method of the superclass.
+                let ok: bool = unsafe { msg_send![super(self), becomeFirstResponder] };
+                if ok {
+                    tell(iv.id, "focus", Value::Null);
+                }
+                ok
+            } else {
                 let id = iv.id;
                 if let Some(app) = APP.get() {
                     let _ = app.run_on_main_thread(move || give_back(id));
                 }
-                return false;
+                false
             }
-            // SAFETY: the same method of the superclass.
-            let ok: bool = unsafe { msg_send![super(self), becomeFirstResponder] };
-            if ok {
-                tell(iv.id, "focus", Value::Null);
-            }
-            ok
         }
         #[unsafe(method(resignFirstResponder))]
         fn resign_first_responder(&self) -> bool {
@@ -539,8 +541,9 @@ impl Eyes {
             return go(WKNavigationActionPolicy::Cancel);
         }
         if main && !redirect && !save {
-            let expected = iv.expect.borrow_mut().take();
-            if expected.is_some_and(|e| same_address(&e, &url)) {
+            let expected = iv.expect.borrow().as_deref().is_some_and(|e| same_address(e, &url));
+            if expected {
+                *iv.expect.borrow_mut() = None;
                 return go(ALLOW);
             }
             let here = address(unsafe { view.URL() }); // SAFETY: a plain property

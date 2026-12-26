@@ -381,6 +381,9 @@ fn read_loop(app: AppHandle, stream: TcpStream) {
 /// The window's URL is read here, never taken from the page, so the back end's sender checks stay sound.
 #[tauri::command]
 pub async fn ipc_invoke(window: WebviewWindow, channel: String, args: String) -> Result<String, String> {
+    if !app_window(window.label()) {
+        return Err("This page has no bridge".into());
+    }
     let b = get().ok_or("Akron back end not started")?;
     let url = window.url().map(|u| u.to_string()).unwrap_or_default();
     let (id, rx) = b.register();
@@ -394,6 +397,9 @@ pub async fn ipc_invoke(window: WebviewWindow, channel: String, args: String) ->
 /// `ipcRenderer.send(channel, ...args)`: fire and forget.
 #[tauri::command]
 pub fn ipc_send(window: WebviewWindow, channel: String, args: String) {
+    if !app_window(window.label()) {
+        return;
+    }
     if let Some(b) = get() {
         let url = window.url().map(|u| u.to_string()).unwrap_or_default();
         b.send(json!({ "t": "send", "w": window.label(), "u": url, "c": channel, "a": args }));
@@ -415,9 +421,23 @@ pub fn window_drag(window: WebviewWindow, op: String) -> Result<(), String> {
     }
 }
 
+/// Only the app's own windows (`w<number>`, given in window.rs) reach the back end; any other label, a guest page's
+/// first of all, is refused, whatever it asks for.
+fn app_window(label: &str) -> bool {
+    label.strip_prefix('w').is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_windows_of_the_app_have_the_bridge() {
+        assert!(app_window("w1") && app_window("w42"));
+        for l in ["", "w", "guest-1", "g1", "w1-guest", "w1 ", "W1", "w-1", "w\u{661}", "main"] {
+            assert!(!app_window(l), "{l:?} got the bridge");
+        }
+    }
 
     #[test]
     fn without_its_resources_the_app_never_runs_another_folder() {
