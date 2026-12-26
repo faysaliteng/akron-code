@@ -233,9 +233,16 @@ static TO_OPEN: Mutex<Vec<Opened>> = Mutex::new(Vec::new());
 /// The page of `opener` opens the window, and the web view joins the two. False: it did not, and it is made as any other.
 fn opened_by(app: &AppHandle, opener: &str, a: &Value) -> Result<bool, String> {
     let Some(w) = app.get_webview_window(opener) else { return Ok(false) };
+    // The page goes to the address by itself. When the shell sends it there, WebKit takes another process for it and the two
+    // lose each other (`window.opener` is null).
+    let url = s(a, "url").unwrap_or("about:blank");
+    let mut a = a.clone();
+    a["opens"] = json!(url);
+    a["url"] = json!("about:blank");
+    let a = &a;
     let (tx, rx) = std::sync::mpsc::channel();
     TO_OPEN.lock().unwrap().push((opener.to_string(), a.clone(), tx));
-    let said = w.eval("window.open('about:blank', '_blank')").map_err(|e| e.to_string()).and_then(|()| rx.recv_timeout(std::time::Duration::from_secs(5)).map_err(|_| "the page did not open it".into()));
+    let said = w.eval(format!("window.open({}, '_blank')", json!(url))).map_err(|e| e.to_string()).and_then(|()| rx.recv_timeout(std::time::Duration::from_secs(5)).map_err(|_| "the page did not open it".into()));
     TO_OPEN.lock().unwrap().retain(|(o, b, _)| o != opener || b != a);
     match said {
         Ok(done) => done.map(|()| true),
@@ -341,7 +348,7 @@ fn build_window(app: &AppHandle, a: &Value, features: Option<tauri::webview::New
     wb = wb.on_new_window(move |u, features| {
         let ours = {
             let mut all = TO_OPEN.lock().unwrap();
-            all.iter().position(|(o, ..)| *o == nw_label).filter(|_| u.as_str() == "about:blank").map(|i| all.remove(i))
+            all.iter().position(|(o, a, _)| *o == nw_label && s(a, "opens").and_then(|t| t.parse::<tauri::Url>().ok()).is_some_and(|t| t == u)).map(|i| all.remove(i))
         };
         if let Some((_, a, tx)) = ours {
             return match build_window(&nw_app, &a, Some(features)) {
