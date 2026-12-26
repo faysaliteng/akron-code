@@ -865,7 +865,8 @@ const executors = {
     const matches = [];
     let visits = 0;
     let truncatedWalk = false;
-    const pathOk = (f) => { try { return sandbox.isReadAllowed(f) === true; } catch (_) { return false; } };
+    const readOk = sandbox.readChecker();
+    const pathOk = (f) => { try { return readOk(f) === true; } catch (_) { return false; } };
     const walk = (dir, depth) => {
       if (depth > GLOB_MAX_DEPTH) { truncatedWalk = true; return; }
       let entries;
@@ -1002,9 +1003,10 @@ const executors = {
     }
     // The root passing the read check does not make every file under it readable (round 25): a search of `~`
     // with a glob reached ~/.ssh keys and denyRead folders. Every matched file is checked like a Read.
+    const readOk = sandbox.readChecker();
     const okCache = new Map();
     const fileOk = (f) => {
-      if (!okCache.has(f)) { let ok = false; try { ok = sandbox.isReadAllowed(path.isAbsolute(f) ? f : path.resolve(searchCwd, f)) === true; } catch (_) { ok = false; } okCache.set(f, ok); }
+      if (!okCache.has(f)) { let ok = false; try { ok = readOk(path.isAbsolute(f) ? f : path.resolve(searchCwd, f)) === true; } catch (_) { ok = false; } okCache.set(f, ok); }
       return okCache.get(f);
     };
     let all;

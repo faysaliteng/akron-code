@@ -36,12 +36,13 @@ async function searchFiles({ query, cwd, glob, limit = 80 }) {
   if (glob) args.splice(1, 0, '-g', glob);
   const out = await runRg(args, root);
   const hits = [];
+  const readOk = sandbox.readChecker();
   for (const line of out.split('\n')) {
     if (!line.trim()) continue;
     let j; try { j = JSON.parse(line); } catch (_) { continue; }
     if (j.type !== 'match') continue;
     const file = path.join(root, j.data.path.text || '');
-    if (sandbox.isReadAllowed(file) !== true) continue;
+    if (readOk(file) !== true) continue;
     const text = (j.data.lines && j.data.lines.text ? j.data.lines.text : '').replace(/\n$/, '');
     hits.push({ kind: 'file', file, rel: path.relative(root, file), line: j.data.line_number, text: text.trim().slice(0, 400) });
     if (hits.length >= limit) break;

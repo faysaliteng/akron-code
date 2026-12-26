@@ -304,8 +304,7 @@ function policyForms(asked, lists) {
 
 const isPublicSshName = (rel) => !rel.includes(path.sep) && (rel.endsWith('.pub') || SSH_PUBLIC_FILES.has(rel));
 // Everything the check compares with: names as written and with links resolved, and the folders by their file number.
-function credentialForms() {
-  const { files, dirs, ssh } = credentialTargets();
+function credentialForms({ files, dirs, ssh } = credentialTargets()) {
   const names = { files: files.flatMap(withLinks), dirs: dirs.flatMap(withLinks), ssh: withLinks(ssh) };
   let linked = null;
   return {
@@ -323,11 +322,11 @@ function holdsCredentials(dir) {
 
 function isProtectedCredentialPath(p) { return !!credentialVerdict(p); }
 /** '' (no credential file), 'secret', or 'unsure': the path could not be checked, so it is refused too. */
-function credentialVerdict(p) {
+function credentialVerdict(p, forms0 = credentialForms) {
   try {
     if (!p) return '';
     const { forms, here, memo } = askedPath(p);
-    const { fileSet, dirList, sshDirs, byId, linked } = credentialForms();
+    const { fileSet, dirList, sshDirs, byId, linked } = forms0();
     if (same.hasSecondName(here) && linked().has(here.id)) return 'secret';
     for (const target0 of new Set([...forms, ...forms.flatMap((f) => same.otherNames(f, byId, memo))])) {
       const target = foldAll(target0);
@@ -495,9 +494,33 @@ function notChecked(p) {
 }
 function spillRoot() { return path.resolve(path.join((process.env.AUTOBOT_HOME || path.join(os.homedir(), '.autobot')), 'spills')); }
 
-function isReadAllowed(p) {
+function isReadAllowed(p) { return readVerdict(p); }
+
+/**
+ * The same check for the many paths of ONE search: make one, ask it, drop it with the search.
+ * Between two questions it keeps one thing: the credential files, that is their names with links resolved, their file
+ * numbers and those of their folders, and which of them have a second name (most of the time of a question; a Glob over
+ * 50,000 files took 7 seconds). It keeps them for at most CHECKER_MS and looks again at once when the home folder,
+ * AUTOBOT_HOME or the system's rule for capital letters is another one. So all it can miss, for that long, is a
+ * credential file that was just moved, linked or made anew, and only under its other name: the plain names hold always.
+ * The policy, and the asked path with its links, are looked up for every question. No verdict is kept.
+ */
+const CHECKER_MS = 50;
+function readChecker() {
+  let kept = null; // { key, at, forms }
+  const forms = () => {
+    const targets = credentialTargets();
+    const key = JSON.stringify([targets, caseInsensitiveFs()]);
+    const now = performance.now(); // a clock that nobody can set back
+    if (!kept || kept.key !== key || now - kept.at >= CHECKER_MS) kept = { key, at: now, forms: credentialForms(targets) };
+    return kept.forms;
+  };
+  return (p) => readVerdict(p, forms);
+}
+
+function readVerdict(p, forms0) {
   if (!p) return true;
-  const secret = credentialVerdict(p);
+  const secret = credentialVerdict(p, forms0);
   if (secret === 'unsure') return notChecked(p);
   if (secret) {
     return { allowed: false, reason: `access to Akron credential store is blocked: ${path.basename(String(p))}` };
@@ -710,6 +733,7 @@ module.exports = {
   load,
   matches,
   isReadAllowed,
+  readChecker,
   isWriteAllowed,
   protectedConfigWriteReason,
   configWriteVerdict,
