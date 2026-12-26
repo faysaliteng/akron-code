@@ -50,8 +50,7 @@ function resolveBinaryUncached(installerPkg, names = [], opts = {}) {
   for (const n of names) {
     candidates.push(path.join(home, '.autobot', 'runtimes', n));
     candidates.push(path.join(home, '.autobot', 'bin', n));
-    candidates.push(path.join('/opt/homebrew/bin', n));
-    candidates.push(path.join('/usr/local/bin', n));
+    if (!require('./paths').isBare()) candidates.push(path.join('/opt/homebrew/bin', n), path.join('/usr/local/bin', n));
     candidates.push(path.join('/usr/bin', n));
   }
   for (const c of candidates) {

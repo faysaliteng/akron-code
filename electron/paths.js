@@ -128,7 +128,7 @@ function resolveNodeBinary({ force = false, standIn = false } = {}) {
   if (process.platform === 'win32') {
     const localApp = process.env.LOCALAPPDATA || path.join(home, 'AppData', 'Local');
     candidates.push(path.join(localApp, 'Volta', 'bin', 'node.exe'), 'C:\\Program Files\\nodejs\\node.exe');
-  } else {
+  } else if (!isBare()) {
     candidates.push(
       '/opt/homebrew/bin/node',
       '/usr/local/bin/node',
@@ -357,6 +357,8 @@ function findIn(dirs, names, isWin = process.platform === 'win32') {
 
 // An app opened from the Finder has a short PATH: Homebrew's and MacPorts' programs are on the computer all the same.
 const MORE_DIRS = process.platform === 'win32' ? [] : ['/opt/homebrew/bin', '/usr/local/bin', '/opt/local/bin'];
+/** AKRON_PARTS_BARE=1: a try-out of the finished app behaves as on a computer without developer tools. */
+const isBare = () => process.env.AKRON_PARTS_BARE === '1';
 
 /** Puts `dir` first (or last) on PATH and takes the other folders in `out` off it. */
 function setPath(env, dir, { last = false, out = [] } = {}) {
@@ -384,6 +386,7 @@ function linkFirst(env, id, name, good) {
  * computer's own; else the app's or the fetched one; else a stand-in that fetches it (parts.js). Returns what it did.
  */
 function ensureTools(env = process.env, opts = {}) {
+  if (isBare()) opts = { moreDirs: [], xcodeSelectOk: () => false, ...opts };
   const parts = require('./parts');
   const out = {};
   const more = opts.moreDirs || MORE_DIRS;
@@ -444,4 +447,4 @@ function shellCommand(command, env = process.env) {
   return front.length ? `export PATH=${front.map((d) => `'${d.replace(/'/g, `'\\''`)}'`).join(':')}:"$PATH"\n${command}` : command;
 }
 
-module.exports = { expandPath, userHome, resolvePath, ensureDir, defaultPosixShell, resolveNodeBinary, bundledNodeDir, appendBundledNode, bundledGitRoot, bundledGitEnv, systemGitUsable, ensureGit, bundledPythonDir, systemPythonUsable, ensurePython, ensureTools, frontDirs, shellCommand, appleShimRuns, homeDir: () => os.homedir() };
+module.exports = { isBare, expandPath, userHome, resolvePath, ensureDir, defaultPosixShell, resolveNodeBinary, bundledNodeDir, appendBundledNode, bundledGitRoot, bundledGitEnv, systemGitUsable, ensureGit, bundledPythonDir, systemPythonUsable, ensurePython, ensureTools, frontDirs, shellCommand, appleShimRuns, homeDir: () => os.homedir() };
