@@ -54,6 +54,7 @@ struct Guest {
     starting: Cell<bool>,
     loading: Cell<bool>,
     own_page: Cell<bool>,
+    no: Cell<u64>, // the back end's number of the load
     at: RefCell<String>,
     inspected: Cell<bool>,
 }
@@ -160,6 +161,7 @@ pub fn run(app: &AppHandle, name: &str, a: &Value) -> Result<Value, String> {
         }),
         "load" => with(app, id, move |g| {
             let url = text(&a, "url");
+            g.no.set(a.get("no").and_then(Value::as_u64).unwrap_or(0));
             *g.expect.borrow_mut() = Some(url.to_string());
             g.starting.set(true);
             g.own_page.set(false);
@@ -393,7 +395,8 @@ fn finish(id: u64, main: HWND, host: HWND, ctl: ICoreWebView2Controller, a: &Val
         let g = Rc::new(Guest {
             id, partition: text(a, "partition").to_string(), main, host, ctl, view,
             placed: Cell::new(0), expect: RefCell::new(None), mine: Cell::new(None), starting: Cell::new(false), loading: Cell::new(false),
-            own_page: Cell::new(false), at: RefCell::new(String::new()), inspected: Cell::new(false),
+            own_page: Cell::new(false),
+            no: Cell::new(0), at: RefCell::new(String::new()), inspected: Cell::new(false),
         });
         listen(&g).map_err(why)?;
         let v = &g.view;
@@ -688,7 +691,7 @@ unsafe fn completed(g: &Guest, args: &ICoreWebView2NavigationCompletedEventArgs)
         }
         if flag(|b| args.IsSuccess(b)) || http > 0 {
             g.mine.set(None);
-            tell(g.id, "finish", json!({ "url": url, "mine": mine }));
+            tell(g.id, "finish", json!({ "url": url, "mine": mine, "no": g.no.get() }));
         } else {
             let mut e = COREWEBVIEW2_WEB_ERROR_STATUS::default();
             args.WebErrorStatus(&mut e)?;
@@ -696,7 +699,7 @@ unsafe fn completed(g: &Guest, args: &ICoreWebView2NavigationCompletedEventArgs)
                 return Ok(()); // the one that waits for the back end's answer
             }
             g.mine.set(None);
-            tell(g.id, "fail", json!({ "url": url, "code": code(e), "domain": "NSURLErrorDomain", "text": "", "early": true, "mine": mine }));
+            tell(g.id, "fail", json!({ "url": url, "code": code(e), "domain": "NSURLErrorDomain", "text": "", "early": true, "mine": mine, "no": g.no.get() }));
         }
         g.loading.set(false);
         changed(g, "loading");

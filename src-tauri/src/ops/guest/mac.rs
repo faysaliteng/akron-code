@@ -294,6 +294,8 @@ struct EyesState {
     /// A page of ours stands for one that did not load; it is no event of the guest.
     own_page: Cell<bool>,
     saves: RefCell<HashMap<usize, u64>>,
+    /// The back end's number of the load, so that it knows the end of an older one that crossed its own on the way.
+    no: Cell<u64>,
 }
 
 define_class!(
@@ -369,7 +371,7 @@ define_class!(
                 tell(self.ivars().id, "shown", Value::Null);
                 return;
             }
-            tell(self.ivars().id, "finish", json!({ "url": address(view.URL()), "mine": self.is_mine(n) }));
+            tell(self.ivars().id, "finish", json!({ "url": address(view.URL()), "mine": self.is_mine(n), "no": self.ivars().no.get() }));
         }
         #[unsafe(method(webView:didFailProvisionalNavigation:withError:))]
         unsafe fn failed_early(&self, _v: &WKWebView, n: Option<&WKNavigation>, e: &NSError) {
@@ -463,6 +465,7 @@ impl Eyes {
             at: RefCell::new(String::new()),
             own_page: Cell::new(false),
             saves: RefCell::new(HashMap::new()),
+            no: Cell::new(0),
         });
         // SAFETY: the plain initializer of NSObject.
         unsafe { msg_send![super(this), init] }
@@ -496,7 +499,7 @@ impl Eyes {
             .unwrap_or_default();
         let v = json!({
             "url": url, "code": e.code(), "domain": e.domain().to_string(), "text": e.localizedDescription().to_string(),
-            "early": early, "mine": mine,
+            "early": early, "mine": mine, "no": iv.no.get(),
         });
         tell(iv.id, "fail", v);
     }
@@ -958,6 +961,7 @@ fn load(g: &Guest, a: &Value) -> Result<Value, String> {
     let url = text(a, "url");
     let to = NSURL::URLWithString(&NSString::from_str(url)).ok_or("ERR_INVALID_URL")?;
     let iv = g.eyes.ivars();
+    iv.no.set(a.get("no").and_then(Value::as_u64).unwrap_or(0));
     iv.own_page.set(false);
     iv.going.set(true);
     *iv.mine.borrow_mut() = None;
