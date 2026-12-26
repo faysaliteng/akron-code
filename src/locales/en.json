@@ -5103,7 +5103,7 @@
 "{name} is missing, and fetching it is turned off in Settings › Permissions & Privacy.",
 "{name} could not be fetched. Akron Code tries again when it is needed.",
 "Tools fetched when needed",
-"Git, Python, Node.js, the video tools and the language servers come the first time a job needs them. Get them all now if you will be without internet.",
+"Git, Python, Node.js, the video tools and the language servers come the first time a job needs them, the speech engine with the first speech model. Get them all now if you will be without internet.",
 "They take {size} MB on this computer.",
 "Nothing has been fetched yet.",
 "Everything is here.",
@@ -5112,4 +5112,6 @@
 "Click again to remove them",
 "Freed {size} MB. A tool comes back when a job needs it.",
 "In use, so they stay: {names}.",
-"Could not be removed: {names}."]
+"Could not be removed: {names}.",
+"Speech engine",
+"The speech engine ({size}) comes with the first download. It is in the sizes shown here."]

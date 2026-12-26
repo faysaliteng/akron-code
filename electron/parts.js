@@ -1,7 +1,7 @@
 'use strict';
 /**
- * Parts: what the app needs only for some jobs (Git, Python, Node, the language servers, the video tools). They are
- * not in the download. Something that needs one gets, in this order: the computer's own (paths.js), the one inside the
+ * Parts: what the app needs only for some jobs (Git, Python, Node, the language servers, the video tools, the speech
+ * engine). They are not in the download. Something that needs one gets, in this order: the computer's own (paths.js), the one inside the
  * app (a build that still carries it), the one fetched before, or it is fetched now.
  *
  * parts.json names every file with its size and SHA-256, so what is fetched can only be what this app was built with.
@@ -39,6 +39,7 @@ const KINDS = {
   python: { name: 'Python', commands: { python3: ['bin/python3', 'python.exe'], python: ['bin/python3', 'python.exe'], pip3: ['bin/pip3', 'Scripts/pip3.exe'], pip: ['bin/pip3', 'Scripts/pip3.exe'] } },
   node: { name: 'Node.js', commands: { node: ['bin/node', 'node.exe'], npm: ['bin/npm', 'npm.cmd'], npx: ['bin/npx', 'npx.cmd'] } },
   ffmpeg: { name: 'the video tools', commands: { ffmpeg: ['ffmpeg', 'ffmpeg.exe'], ffprobe: ['ffprobe', 'ffprobe.exe'] } },
+  speech: { name: 'the speech engine' }, // comes with the first speech model (voice/service.js)
   'lsp-typescript': { lang: 'TypeScript', name: 'the TypeScript language server', servers: ['typescript-language-server'] },
   'lsp-python': { lang: 'Python', name: 'the Python language server', servers: ['pyright'] },
   'lsp-web': { lang: 'HTML, CSS, JSON', name: 'the HTML, CSS and JSON language servers', servers: ['vscode-html-language-server', 'vscode-css-language-server', 'vscode-json-language-server'] },

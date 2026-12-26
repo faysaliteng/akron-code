@@ -1,5 +1,5 @@
-// Settings → Runtimes & Updates: Git, Python, Node.js, the video tools and the language servers, which Akron Code fetches
-// when a job needs them. Here is what they take, one button to have them all before a time without internet, and one that
+// Settings → Runtimes & Updates: Git, Python, Node.js, the video tools, the language servers and the speech engine, which
+// Akron Code fetches when they are needed. Here is what they take, one button to have them all before a time without internet, and one that
 // takes them off. Backend: electron/parts-store.js via window.autobot.parts().
 import React, { useCallback, useEffect, useState } from 'react';
 import { Icon } from '../Icon.jsx';
@@ -51,7 +51,7 @@ export function PartsSection() {
   return (
     <div className="settings-card" data-testid="parts-card">
       <h3><Icon name="Download" size={14} /> Tools fetched when needed</h3>
-      <p className="muted" style={{ marginTop: -6 }}>Git, Python, Node.js, the video tools and the language servers come the first time a job needs them. Get them all now if you will be without internet.</p>
+      <p className="muted" style={{ marginTop: -6 }}>Git, Python, Node.js, the video tools and the language servers come the first time a job needs them, the speech engine with the first speech model. Get them all now if you will be without internet.</p>
       <p data-testid="parts-taken">{now.here ? tf('They take {size} MB on this computer.', { size: mb(now.taken) }) : 'Nothing has been fetched yet.'}{!now.missing && <> <span className="muted">Everything is here.</span></>}</p>
       <div className="rt-foot">
         {now.missing > 0 && (

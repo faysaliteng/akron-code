@@ -88,7 +88,7 @@ async function stage() {
     if (fs.existsSync(dir) && !fs.existsSync(path.join(dir, rel[process.platform === 'win32' ? 0 : 1]))) throw new Error(`vendor/runtimes/${id} was made for another platform`);
   }
   const speech = require('../speech-engine');
-  await speech.put({ to: path.join(res, 'speech-engine'), platform: process.platform, arch });
+  if (!require('../parts/before-pack').coveredFor(`${process.platform}-${arch}`).includes('speech')) await speech.put({ to: path.join(res, 'speech-engine'), platform: process.platform, arch });
   if (process.platform === 'darwin') {
     execFileSync('codesign', ['--force', '--options', 'runtime', '--timestamp=none', '--sign', process.env.APPLE_SIGNING_IDENTITY || '-', path.join(app, 'electron', 'native', 'akron-native.node')], { stdio: 'ignore' });
     // Tauri signs the bundle; plain program files in Resources are signed one by one before, as harden-fuses.js does.

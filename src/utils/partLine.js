@@ -1,7 +1,9 @@
 import { tf } from '../i18n-dom.js';
 
+const NAMES = { ffmpeg: 'Video tools', speech: 'Speech engine' };
+
 /** What a part ({ id, name, lang }) is called in the chosen language. */
-export const partName = (p) => (p.lang ? tf('Language server ({lang})', { lang: p.lang }) : p.id === 'ffmpeg' ? tf('Video tools') : p.name);
+export const partName = (p) => (p.lang ? tf('Language server ({lang})', { lang: p.lang }) : NAMES[p.id] ? tf(NAMES[p.id]) : p.name);
 
 /** The one line about a part that is being fetched (electron/parts.js); '' when there is nothing to say. */
 export function partLine(evt) {

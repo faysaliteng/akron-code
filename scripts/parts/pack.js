@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 'use strict';
 /**
- * Makes the files that electron/parts.js fetches (Git, Python, Node, the language servers, the video tools) out of what
- * the vendor-*.js scripts have put into vendor/, and writes their size and SHA-256 into electron/parts.json.
+ * Makes the files that electron/parts.js fetches (Git, Python, Node, the language servers, the video tools, the speech
+ * engine) out of what the vendor-*.js scripts and speech-engine.js have put into vendor/, and writes their size and SHA-256 into electron/parts.json.
  *
  *   node scripts/parts/pack.js [--platform darwin] [--arch arm64] [--vendor vendor] [--modules node_modules]
  *                              [--out release/parts] [--only git,python] [--write]
@@ -87,6 +87,7 @@ function freeScripts(bin) {
 const STAGE = {
   git: ({ vendor, to }) => copy(path.join(vendor, 'runtimes', 'git'), to),
   node: ({ vendor, to }) => copy(path.join(vendor, 'runtimes', 'node'), to),
+  speech: ({ vendor, to, key }) => copy(path.join(vendor, 'speech-engine', key), to),
   python: ({ vendor, to }) => { copy(path.join(vendor, 'runtimes', 'python'), to, (r, e) => e.name === '__pycache__' || /\.pyc$/.test(e.name)); freeScripts(path.join(to, 'bin')); },
   ffmpeg: ({ modules, to, key }) => {
     const [platform, arch] = key.split('-');
@@ -119,6 +120,10 @@ for (const [id, s] of Object.entries(SERVERS)) {
 function versionOf(id, { vendor, modules, key }) {
   if (SERVERS[id]) return read(path.join(vendor, 'lsp-servers', 'package-lock.json')).packages[`node_modules/${SERVERS[id].from[0]}`].version;
   if (id === 'ffmpeg') return read(path.join(modules, '@ffmpeg-installer', 'ffmpeg', 'package.json')).version;
+  if (id === 'speech') {
+    const { nameFor } = require('../../electron/voice/engine');
+    return read(path.join(vendor, 'speech-engine', key, nameFor(...key.split('-')), 'package.json')).version;
+  }
   const [version, made] = fs.readFileSync(path.join(vendor, 'runtimes', id, 'VERSION'), 'utf8').trim().split(/\s+/);
   if (made !== key) throw new Error(`vendor/runtimes/${id} is for ${made}, not for ${key}`);
   return version.replace(/^v/, '');

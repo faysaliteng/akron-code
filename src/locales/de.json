@@ -5103,7 +5103,7 @@
 "{name} is missing, and fetching it is turned off in Settings › Permissions & Privacy.":"{name} fehlt, und das Laden ist unter Einstellungen › Berechtigungen & Datenschutz ausgeschaltet.",
 "{name} could not be fetched. Akron Code tries again when it is needed.":"{name} konnte nicht geladen werden. Akron Code versucht es erneut, wenn es gebraucht wird.",
 "Tools fetched when needed":"Werkzeuge, die bei Bedarf geladen werden",
-"Git, Python, Node.js, the video tools and the language servers come the first time a job needs them. Get them all now if you will be without internet.":"Git, Python, Node.js, die Videowerkzeuge und die Sprachserver kommen, sobald eine Aufgabe sie zum ersten Mal braucht. Lade jetzt alles, wenn du bald kein Internet hast.",
+"Git, Python, Node.js, the video tools and the language servers come the first time a job needs them, the speech engine with the first speech model. Get them all now if you will be without internet.":"Git, Python, Node.js, die Videowerkzeuge und die Sprachserver kommen, sobald eine Aufgabe sie zum ersten Mal braucht, die Sprach-Engine mit dem ersten Sprachmodell. Lade jetzt alles, wenn du bald kein Internet hast.",
 "They take {size} MB on this computer.":"Zusammen belegen sie {size} MB auf diesem Computer.",
 "Nothing has been fetched yet.":"Bisher wurde nichts geladen.",
 "Everything is here.":"Alles ist da.",
@@ -5112,4 +5112,6 @@
 "Click again to remove them":"Zum Entfernen noch einmal klicken",
 "Freed {size} MB. A tool comes back when a job needs it.":"{size} MB freigegeben. Ein Werkzeug kommt wieder, wenn eine Aufgabe es braucht.",
 "In use, so they stay: {names}.":"In Gebrauch, deshalb bleiben sie: {names}.",
-"Could not be removed: {names}.":"Nicht entfernbar: {names}."}
+"Could not be removed: {names}.":"Nicht entfernbar: {names}.",
+"Speech engine":"Sprach-Engine",
+"The speech engine ({size}) comes with the first download. It is in the sizes shown here.":"Die Sprach-Engine ({size}) kommt mit dem ersten Download. Sie ist in den Größen hier schon enthalten."}

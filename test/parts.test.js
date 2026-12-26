@@ -593,7 +593,7 @@ test('the parts are the versions the vendor scripts name', () => {
   const git = require('../scripts/vendor-git'); const python = require('../scripts/vendor-python');
   const { PKGS } = require('../scripts/vendor-lsp');
   const { SERVERS } = require('../scripts/parts/pack');
-  const want = { node: require('../scripts/vendor-node').VERSION.replace(/^v/, ''), git: git.TAG.replace(/^v/, '').split('-')[0], python: `${python.PY}+${python.RELEASE}`, ...Object.fromEntries(Object.entries(SERVERS).map(([id, x]) => [id, PKGS[x.from[0]]])) };
+  const want = { speech: require('../scripts/speech-engine').VERSION, node: require('../scripts/vendor-node').VERSION.replace(/^v/, ''), git: git.TAG.replace(/^v/, '').split('-')[0], python: `${python.PY}+${python.RELEASE}`, ...Object.fromEntries(Object.entries(SERVERS).map(([id, x]) => [id, PKGS[x.from[0]]])) };
   for (const [id, v] of Object.entries(want)) for (const [key, e] of Object.entries(made[id] || {})) assert.ok(e.version.startsWith(`${v}-`), `${id} for ${key} is ${e.version}, scripts/vendor-*.js say ${v}: make the parts again (docs/SIGNING.md)`);
   for (const [id, k] of Object.entries(made)) for (const [key, e] of Object.entries(k)) {
     assert.ok(parts.KINDS[id], id);

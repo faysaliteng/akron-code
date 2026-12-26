@@ -29,10 +29,12 @@ async function bytesOf(dir) {
   return sum;
 }
 
-/** The parts neither the computer nor the app has. A server inside the app (a build with everything) is one it has. */
+/** The parts neither the computer nor the app has. A server or the speech engine inside the app (a build with everything) is one it has. */
 function lacking() {
   const inside = require('./ide/lsp-registry').bundledLspBinDir();
-  return Object.keys(parts.KINDS).filter((id) => parts.missing(id) && !(parts.KINDS[id].servers && inside));
+  const { engineDir } = require('./voice/engine');
+  const has = (id) => (id === 'speech' ? engineDir({ packaged: true }) || engineDir() : parts.KINDS[id].servers && inside);
+  return Object.keys(parts.KINDS).filter((id) => parts.missing(id) && !has(id));
 }
 
 const called = (id) => ({ id, name: parts.nameOf(id), lang: parts.KINDS[id].lang || '' });
