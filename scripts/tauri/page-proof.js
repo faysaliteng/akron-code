@@ -1,0 +1,191 @@
+#!/usr/bin/env node
+'use strict';
+// The area "page" on a running test build, unseen: right-click menu, dialogs, pictures, PDF, foreign pages
+// (docs/RUST-PORT.md, 2c). Every check compares with what Electron gives.
+//   node scripts/tauri/page-proof.js <program> [--only menu,capture] [--keep <folder>]
+const fs = require('fs');
+const http = require('http');
+const path = require('path');
+const assert = require('assert');
+const { execFileSync } = require('child_process');
+const { launch, sleep } = require('./drive');
+
+const PNG = require('pngjs').PNG;
+const only = (() => { const i = process.argv.indexOf('--only'); return i > 0 ? process.argv[i + 1].split(',') : null; })();
+const keep = (() => { const i = process.argv.indexOf('--keep'); return i > 0 ? process.argv[i + 1] : ''; })();
+
+/** In the app's back end: shorthands for the checks. */
+const NODE = `const channel = require('./channel'); const area = channel.area('page'); const win = electron.BrowserWindow.getAllWindows()[0]; const wait = (ms) => new Promise((r) => setTimeout(r, ms));`;
+
+async function main(bin) {
+  let bad = 0; const results = [];
+  const app = await launch({ bin, onLog: process.env.AKRON_LOG ? (t) => process.stderr.write(t) : null });
+  const node = (js, o) => app.node(`${NODE}\n${js}`, o);
+  const check = async (group, name, fn) => {
+    if (only && !only.includes(group)) return;
+    const t = Date.now();
+    try { const note = await fn(); results.push({ group, name, ok: true }); console.log(`ok   ${group}: ${name} (${Date.now() - t} ms)${note ? ` ${note}` : ''}`); } catch (e) {
+      bad += 1; results.push({ group, name, ok: false }); console.log(`FAIL ${group}: ${name} (${Date.now() - t} ms) ${String(e.message || e).split('\n').slice(0, 12).join('\n     ')}`);
+    }
+  };
+  // A site of our own: a page of known colours, one that fails, an answer of 404.
+  const colours = '<!doctype html><title>Colours</title><style>html,body{margin:0;background:#fff}i{position:absolute;width:100px;height:50px}</style><i style="left:0;top:0;background:#ff0000"></i><i style="left:100px;top:0;background:#00ff00"></i><i style="left:0;top:50px;background:#0000ff"></i><i style="left:100px;top:50px;background:#336699"></i>';
+  const server = http.createServer((q, r) => {
+    if (q.url === '/colours') { r.setHeader('content-type', 'text/html'); r.end(colours); return; }
+    if (q.url === '/broken') { r.setHeader('content-type', 'text/html'); r.end(`${colours}<img src="/not-there.png"><script>console.error('alice was here', 42); fetch('/also-missing').catch(() => {}); setTimeout(() => { nobody(); }, 50)</script><p>text for the facts</p><a id="on" href="/next">on</a>`); return; }
+    if (q.url === '/next') { r.setHeader('content-type', 'text/html'); r.end('<title>Next</title><p>next page</p>'); return; }
+    if (q.url === '/moves') { r.statusCode = 302; r.setHeader('location', '/next'); r.end(); return; }
+    r.statusCode = 404; r.end('no');
+  });
+  const base = await new Promise((r) => server.listen(0, '127.0.0.1', () => r(`http://127.0.0.1:${server.address().port}`)));
+  try {
+    await app.until("document.querySelector('#root') && document.querySelector('#root').children.length > 0", { ms: 40000 });
+
+    // ---- the right-click menu, in the app's own window
+    await app.page(`{ const d = document.createElement('div'); d.id = 'proof'; d.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:#fff;color:#000;font:16px/20px sans-serif'; d.innerHTML = '<a id=pa href="https://example.com/x" style="position:absolute;left:10px;top:10px">a link</a><p id=pp style="position:absolute;left:10px;top:40px;margin:0">some plain words</p><textarea id=pt style="position:absolute;left:10px;top:80px;width:300px;height:40px">alice recieve bob</textarea><div id=own style="position:absolute;left:10px;top:200px">own menu</div><input id=pw type=password value=secret style="position:absolute;left:10px;top:230px">'; document.body.append(d); const c = document.createElement('canvas'); c.width = 60; c.height = 40; const x = c.getContext('2d'); x.fillStyle = '#336699'; x.fillRect(0, 0, 60, 40); const i = new Image(); i.id = 'pi'; i.alt = 'a picture'; i.src = c.toDataURL(); i.style.cssText = 'position:absolute;left:10px;top:140px'; d.append(i); document.getElementById('own').addEventListener('contextmenu', (e) => e.preventDefault()); } true`);
+    const menuAt = async (id, prepare = '') => {
+      await app.held();
+      const at = await app.page(`${prepare}; (() => { const r = document.getElementById('${id}').getBoundingClientRect(); return { x: r.x + Math.min(20, r.width / 2), y: r.y + Math.min(10, r.height / 2) }; })()`);
+      await node(`win.webContents.once('context-menu', (_e, p) => { globalThis.__params = p; }); globalThis.__params = null; await area.call('test', { label: win._label, do: 'rightClick', x: ${at.x}, y: ${at.y} }); return true;`);
+      let held = [];
+      for (let i = 0; i < 40 && !held.length; i += 1) { await sleep(50); held = (await app.held()).filter((h) => h.op === 'menu.popup'); }
+      return { items: held.length ? held[0].a.template.map((t) => (t.type === 'separator' ? '-' : `${t.label}${t.enabled === false ? ' (off)' : ''}`)) : null, template: held.length ? held[0].a.template : [], params: await node('return globalThis.__params') };
+    };
+    const press = (m, label) => node(`require('./electron-shim/menu').onMenuClick({ id: ${JSON.stringify(m.template.find((t) => t.label === label).id)} }); await wait(300); return true;`);
+    await check('menu', 'a link', async () => { const m = await menuAt('pa'); assert.deepStrictEqual(m.items, ['Copy (off)', 'Copy Link Address', 'Select All'], JSON.stringify(m)); assert.strictEqual(m.params.linkURL, 'https://example.com/x'); assert.strictEqual(m.params.linkText, 'a link'); return JSON.stringify(m.items); });
+    await check('menu', 'a selection', async () => { const m = await menuAt('pp', "getSelection().selectAllChildren(document.getElementById('pp'))"); assert.strictEqual(m.params.selectionText, 'some plain words'); assert.ok(m.items.includes('Copy'), JSON.stringify(m.items)); return JSON.stringify(m.items); });
+    await check('menu', 'an image, and "Copy Image" puts it on the clipboard', async () => {
+      const m = await menuAt('pi', 'getSelection().removeAllRanges()');
+      assert.strictEqual(m.params.mediaType, 'image'); assert.strictEqual(m.params.hasImageContents, true);
+      assert.deepStrictEqual(m.items, ['Copy Image', 'Save Image As…', '-', 'Copy', 'Select All'], JSON.stringify(m));
+      await node("globalThis.__was = electron.clipboard.writeImage; globalThis.__img = null; electron.clipboard.writeImage = (i) => { globalThis.__img = i.toPNG().toString('base64'); }; return true;");
+      await press(m, m.items.find((x) => /^Copy Image$/.test(x)));
+      const got = await node('for (let i = 0; i < 40 && !globalThis.__img; i += 1) await wait(50); electron.clipboard.writeImage = globalThis.__was; return globalThis.__img;');
+      const p = PNG.sync.read(Buffer.from(got, 'base64'));
+      assert.deepStrictEqual([p.width, p.height, ...p.data.subarray(0, 4)], [60, 40, 0x33, 0x66, 0x99, 255]);
+      return JSON.stringify(m.items);
+    });
+    await check('menu', '"Save Image As" asks where and writes the file', async () => {
+      const m = await menuAt('pi'); const to = path.join(app.home, 'saved.png');
+      await app.answer('dialog.save', { canceled: false, filePath: to });
+      await press(m, m.items.find((x) => /^Save Image/.test(x)));
+      for (let i = 0; i < 40 && !fs.existsSync(to); i += 1) await sleep(50);
+      const asked = (await app.held()).find((h) => h.op === 'dialog.save');
+      await app.answer('dialog.save', { canceled: true });
+      assert.strictEqual(PNG.sync.read(fs.readFileSync(to)).width, 60);
+      return `asked for ${path.basename(asked.a.defaultPath)}`;
+    });
+    await check('menu', 'a misspelt word in a text field', async () => { const m = await menuAt('pt', "(() => { const t = document.getElementById('pt'); t.focus(); t.setSelectionRange(6, 13); })()"); assert.strictEqual(m.params.isEditable, true); assert.strictEqual(m.params.misspelledWord, 'recieve', JSON.stringify(m.params)); assert.ok(m.params.dictionarySuggestions.includes('receive'), JSON.stringify(m.params.dictionarySuggestions)); return `${JSON.stringify(m.items)} ${JSON.stringify(m.params.dictionarySuggestions)}`; });
+    const value = () => app.page("document.getElementById('pt').value");
+    await check('menu', 'the word is replaced; undo and redo', async () => {
+      await node("win.webContents.replaceMisspelling('receive'); await wait(400); return true;"); assert.strictEqual(await value(), 'alice receive bob');
+      await node('win.webContents.undo(); await wait(400); return true;'); assert.strictEqual(await value(), 'alice recieve bob');
+      await node('win.webContents.redo(); await wait(400); return true;'); assert.strictEqual(await value(), 'alice receive bob');
+    });
+    await check('menu', 'Select All, Cut and Paste of the menu do it', async () => {
+      const at = "(() => { const t = document.getElementById('pt'); t.focus(); })()";
+      let m = await menuAt('pt', at); await press(m, 'Select All');
+      assert.deepStrictEqual(await app.page("(() => { const t = document.getElementById('pt'); return [t.selectionStart, t.selectionEnd]; })()"), [0, 17]);
+      await node('win.webContents.cut(); await wait(400); return true;'); assert.strictEqual(await value(), '');
+      assert.strictEqual(await node("return area.call('test', { label: win._label, do: 'clipboard' })"), 'alice receive bob');
+      await node('win.webContents.paste(); await wait(200); win.webContents.pasteAndMatchStyle(); await wait(400); return true;'); assert.strictEqual(await value(), 'alice receive bobalice receive bob');
+      m = await menuAt('pt', at); return JSON.stringify(m.items);
+    });
+    await check('menu', 'a password is not told', async () => { const m = await menuAt('pw', "document.getElementById('pw').select()"); assert.strictEqual(m.params.selectionText, ''); assert.ok(!JSON.stringify(m.params).includes('secret')); });
+    await check('menu', 'a page that keeps the click for itself gets no second menu', async () => { const m = await menuAt('own'); assert.strictEqual(m.items, null); assert.strictEqual(m.params, null); });
+    await check('menu', 'a key is told to the back end', async () => { const k = await node("return await new Promise((r) => { win.webContents.once('before-input-event', (_e, i) => r(i)); area.call('test', { label: win._label, do: 'key', key: 'j', code: 38 }); setTimeout(() => r(null), 3000); })"); assert.strictEqual(k && k.type, 'keyDown'); assert.strictEqual(k.key, 'j'); });
+    await app.page("document.getElementById('proof').remove(); true").catch(() => {});
+
+    // ---- dialogs: real ones, on the app's own unseen window
+    const dialog = async (call, look) => {
+      await node(`channel.setFilter(null); globalThis.__answer = undefined; (${call})().then((r) => { globalThis.__answer = r; }, (e) => { globalThis.__answer = String(e); }); return true;`);
+      let seen = null;
+      for (let i = 0; i < 60 && !seen; i += 1) { await sleep(100); seen = await node("return area.call('test', { label: win._label, do: 'sheet' })"); }
+      const note = await look(seen);
+      const got = await node('for (let i = 0; i < 60 && globalThis.__answer === undefined; i += 1) await wait(100); return globalThis.__answer === undefined ? "no answer" : globalThis.__answer;');
+      return { seen, got, note };
+    };
+    const pressed = (b) => node(`return area.call('test', { label: win._label, do: 'sheet', press: ${JSON.stringify(b)} })`);
+    await check('dialogs', 'a question: text, buttons, which has Return and which Esc', async () => {
+      const { seen, got } = await dialog("() => electron.dialog.showMessageBox(win, { type: 'question', buttons: ['Open', 'Later', 'Never', 'Cancel'], defaultId: 3, cancelId: 1, message: 'Open this link?', detail: 'https://example.com' })", () => pressed('Never'));
+      assert.deepStrictEqual(got, { response: 2, checkboxChecked: false }, JSON.stringify([seen, got]));
+      const key = Object.fromEntries(seen.buttons.filter((b) => b.title).map((b) => [b.title, b.key]));
+      assert.deepStrictEqual([key.Open, key.Later, key.Never, key.Cancel], ['', '\u001b', '', '\r'], JSON.stringify(seen));
+      assert.ok(seen.said.includes('Open this link?') && seen.said.includes('https://example.com'), JSON.stringify(seen.said));
+    });
+    await check('dialogs', 'one that is given up is closed with its cancel button', async () => {
+      const { got } = await dialog("() => { const c = new AbortController(); globalThis.__abort = () => c.abort(); return electron.dialog.showMessageBox(win, { buttons: ['Yes', 'No'], defaultId: 0, message: 'Still there?', signal: c.signal }); }", () => node('globalThis.__abort(); return true;'));
+      assert.deepStrictEqual(got, { response: 1, checkboxChecked: false });
+      assert.strictEqual(await node("await wait(500); return area.call('test', { label: win._label, do: 'sheet' })"), null);
+    });
+    await check('dialogs', 'open and save windows open and are cancelled', async () => {
+      const a = await dialog("() => { const c = new AbortController(); globalThis.__abort = () => c.abort(); return electron.dialog.showOpenDialog(win, { title: 'Choose', properties: ['openFile', 'multiSelections'], filters: [{ name: 'Pictures', extensions: ['png', 'jpg'] }, { name: 'All Files', extensions: ['*'] }], signal: c.signal }); }", (s) => { assert.ok(s, 'no window'); return node('globalThis.__abort(); return true;'); });
+      assert.deepStrictEqual(a.got, { canceled: true, filePaths: [] });
+      const b = await dialog("() => { const c = new AbortController(); globalThis.__abort = () => c.abort(); return electron.dialog.showSaveDialog(win, { title: 'Export', defaultPath: 'export.pdf', filters: [{ name: 'PDF', extensions: ['pdf'] }], signal: c.signal }); }", (s) => { assert.ok(s, 'no window'); return node('globalThis.__abort(); return true;'); });
+      assert.deepStrictEqual(b.got, { canceled: true, filePath: '' });
+      return `${a.seen.class}, ${b.seen.class}`;
+    });
+    if (only && !only.includes('dialogs')) { /* the filter was never lifted */ } else await node("const held = globalThis.__held = []; channel.setFilter((op, a) => (/^(dialog\\.|notification\\.|shell\\.|menu\\.popup)/.test(op) ? (held.push({ op, a }), Promise.resolve(op === 'dialog.save' ? { canceled: true } : { response: 0 })) : null)); return true;");
+
+    // ---- pictures, foreign pages
+    const colour = (p, x, y) => [...p.data.subarray((y * p.width + x) * 4, (y * p.width + x) * 4 + 4)].map((v) => v.toString(16).padStart(2, '0')).join('');
+    await check('capture', 'a page of known colours comes back pixel for pixel', async () => {
+      const got = await node(`const w = new electron.BrowserWindow({ show: false, width: 300, height: 200, webPreferences: { javascript: false, partition: 'proof' } }); try { await w.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(${JSON.stringify(colours)})); const i = await w.webContents.capturePage(); const c = await w.webContents.capturePage({ x: 100, y: 50, width: 100, height: 50 }); return { size: i.getSize(), png: i.toPNG().toString('base64'), part: c.toPNG().toString('base64'), title: w.getTitle(), url: w.webContents.getURL().slice(0, 15) }; } finally { w.destroy(); }`);
+      const p = PNG.sync.read(Buffer.from(got.png, 'base64')); const f = p.width / 300;
+      if (keep) fs.writeFileSync(path.join(keep, 'colours.png'), Buffer.from(got.png, 'base64'));
+      assert.ok(f === 1 || f === 2, JSON.stringify(got.size)); assert.strictEqual(p.height, 200 * f);
+      let wrong = 0; const want = (x, y) => (x < 200 * f && y < 100 * f ? (y < 50 * f ? (x < 100 * f ? 'ff0000ff' : '00ff00ff') : (x < 100 * f ? '0000ffff' : '336699ff')) : 'ffffffff');
+      const seen = new Map();
+      for (let y = 0; y < p.height; y += 1) for (let x = 0; x < p.width; x += 1) { const c = colour(p, x, y); if (c !== want(x, y)) { wrong += 1; seen.set(`${want(x, y)}>${c}`, (seen.get(`${want(x, y)}>${c}`) || 0) + 1); } }
+      assert.strictEqual(wrong, 0, `${wrong} of ${p.width * p.height} pixels: ${JSON.stringify([...seen].slice(0, 6))}`);
+      const c = PNG.sync.read(Buffer.from(got.part, 'base64')); assert.deepStrictEqual([c.width, c.height, colour(c, 0, 0), colour(c, c.width - 1, c.height - 1)], [100 * f, 50 * f, '336699ff', '336699ff']);
+      return `${p.width}x${p.height}, scale ${f}`;
+    });
+    await check('capture', 'the app\'s own window', async () => {
+      const got = await node("const i = await win.webContents.capturePage(); return { size: i.getSize(), css: await win.webContents.executeJavaScript('[innerWidth, innerHeight]'), png: i.toPNG().toString('base64') };");
+      if (keep) fs.writeFileSync(path.join(keep, 'app.png'), Buffer.from(got.png, 'base64'));
+      const p = PNG.sync.read(Buffer.from(got.png, 'base64')); assert.strictEqual(p.width % got.css[0], 0); const all = new Set(); for (let i = 0; i < p.data.length; i += 4 * 97) all.add(p.data.readUInt32BE(i)); assert.ok(all.size > 20, `${all.size} colours`); return `${p.width}x${p.height}, ${all.size} colours`;
+    });
+    await check('verify', 'the check of a made page: pictures, errors, requests, facts, a step', async () => {
+      const got = await node(`const v = require('app/electron/verify-ui.js'); const r = await v.capture({ url: ${JSON.stringify(`${base}/broken`)}, sizes: ['phone'], waitMs: 700, steps: [{ action: 'click', selector: '#on' }, { action: 'wait', ms: 400 }], outDir: require('fs').mkdtempSync(require('path').join(require('os').tmpdir(), 'akron-verify-ui-')) }); return { ...r, shots: r.shots.map((s) => ({ ...s, dataUrl: s.dataUrl.length })) };`, { ms: 40000 });
+      if (keep && got.shots[0]) fs.copyFileSync(got.shots[0].file, path.join(keep, 'phone.jpg'));
+      assert.strictEqual(got.loadError, ''); assert.strictEqual(got.shots.length, 1, JSON.stringify(got)); assert.strictEqual(got.facts.title, 'Next', JSON.stringify(got));
+      assert.ok(got.steps.every((s) => s.ok), JSON.stringify(got.steps));
+      assert.ok(got.consoleErrors.some((t) => /alice was here 42/.test(t)) && got.consoleErrors.some((t) => /nobody/.test(t)), JSON.stringify(got.consoleErrors));
+      assert.ok(got.failedRequests.some((t) => /not-there\.png/.test(t.url) && /404/.test(t.what)) && got.failedRequests.some((t) => /also-missing/.test(t.url) && /404/.test(t.what)), JSON.stringify(got.failedRequests));
+      return JSON.stringify({ console: got.consoleErrors, requests: got.failedRequests.map((x) => x.what) });
+    });
+    await check('verify', 'a page that is not there is an error with Electron\'s number', async () => {
+      const got = await node("const v = require('app/electron/verify-ui.js'); return (await v.capture({ url: 'http://127.0.0.1:1/', sizes: ['phone'] })).loadError;", { ms: 40000 });
+      assert.match(got, /ERR_CONNECTION_REFUSED \(-102\) at http:\/\/127\.0\.0\.1:1\//); return got;
+    });
+    await check('foreign', 'going elsewhere: asked for, refused, redirected; a promise is waited for', async () => {
+      const got = await node(`const w = new electron.BrowserWindow({ show: false, webPreferences: { partition: 'proof' } }); const log = []; let allow = false; w.webContents.on('will-navigate', (e, u) => { log.push('will ' + new URL(u).pathname); if (!allow) e.preventDefault(); }); w.webContents.on('will-redirect', (_e, u) => log.push('redirect ' + new URL(u).pathname)); const go = (p) => w.webContents.executeJavaScript('location.href = ' + JSON.stringify(p) + '; 1'); try { await w.loadURL('${base}/moves'); log.push(await w.webContents.executeJavaScript('document.title')); await go('/colours'); await wait(500); log.push(await w.webContents.executeJavaScript('new Promise((r) => setTimeout(() => r(document.title), 50))')); allow = true; await go('/colours'); await wait(700); log.push(await w.webContents.executeJavaScript('var t = document.title; t')); log.push(await w.webContents.executeJavaScript('nobody()').catch((e) => e.message)); return log; } finally { w.destroy(); }`);
+      assert.deepStrictEqual(got.slice(0, 6), ['redirect /next', 'Next', 'will /colours', 'Next', 'will /colours', 'Colours'], JSON.stringify(got)); assert.match(got[6], /nobody/); return JSON.stringify(got);
+    });
+    await check('foreign', 'a foreign page cannot call the app and cannot go to its addresses', async () => {
+      const got = await node(`const w = new electron.BrowserWindow({ show: false, webPreferences: { partition: 'proof' } }); try { await w.loadURL('${base}/colours'); const call = await w.webContents.executeJavaScript("(async () => { try { return 'came through: ' + JSON.stringify(await window.__TAURI_INTERNALS__.invoke('ipc_invoke', { channel: 'autobot:getVersion', args: '[]' })); } catch (e) { return 'refused: ' + e; } })()"); await w.webContents.executeJavaScript("location.href = 'tauri://localhost/index.html'; 1"); await wait(500); return [call, await w.webContents.executeJavaScript('location.href'), await w.webContents.executeJavaScript('typeof window.autobot')]; } finally { w.destroy(); }`);
+      assert.match(got[0], /^refused/); assert.strictEqual(got[1], `${base}/colours`); assert.strictEqual(got[2], 'undefined'); return got[0].slice(0, 120);
+    });
+
+    // ---- PDF
+    const pdfOf = (file) => JSON.parse(execFileSync('/usr/bin/osascript', ['-l', 'JavaScript', '-e', `ObjC.import('Quartz'); const d = $.PDFDocument.alloc.initWithURL($.NSURL.fileURLWithPath(${JSON.stringify(file)})); const n = Number(d.pageCount); const p = []; for (let i = 0; i < n; i++) { const g = d.pageAtIndex(i); const b = g.boundsForBox(0); p.push({ w: b.size.width, h: b.size.height, text: ObjC.unwrap(g.string) }); } JSON.stringify(p)`], { encoding: 'utf8', timeout: 20000 }));
+    await check('pdf', 'known text on two sheets, size and margins as Electron\'s', async () => {
+      const html = '<!doctype html><style>body{margin:0;font:16px/20px Helvetica}#b{break-before:page;background:#336699;color:#fff}#r{width:96px;height:96px;background:#f00}</style><p style="margin:0">alice writes to bob</p><div id=r></div><p id=b>the second sheet</p>';
+      const got = await node(`const w = new electron.BrowserWindow({ show: false, webPreferences: { javascript: false } }); try { await w.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(${JSON.stringify(html)})); return { a4: (await w.webContents.printToPDF({ printBackground: true, pageSize: 'A4', margins: { marginType: 'default' } })).toString('base64'), letter: (await w.webContents.printToPDF({ pageSize: 'Letter', landscape: true, margins: { top: 0.75, bottom: 0.75, left: 0.75, right: 0.75 } })).toString('base64') }; } finally { w.destroy(); }`, { ms: 60000 });
+      const dir = keep || app.home; for (const k of ['a4', 'letter']) fs.writeFileSync(path.join(dir, `${k}.pdf`), Buffer.from(got[k], 'base64'));
+      const a = pdfOf(path.join(dir, 'a4.pdf')); assert.strictEqual(a.length, 2, JSON.stringify(a)); assert.match(a[0].text, /alice writes to bob/); assert.match(a[1].text, /the second sheet/);
+      assert.ok(Math.abs(a[0].w - 595) <= 1 && Math.abs(a[0].h - 842) <= 1, JSON.stringify(a));
+      const l = pdfOf(path.join(dir, 'letter.pdf')); assert.deepStrictEqual([Math.round(l[0].w), Math.round(l[0].h)], [792, 612], JSON.stringify(l)); return `${a.length} sheets of ${a[0].w} x ${a[0].h}`;
+    });
+  } finally {
+    await node('for (const w of electron.BrowserWindow.getAllWindows().slice(1)) w.destroy(); return true;').catch(() => {});
+    if (bad || process.env.AKRON_TAIL) console.log(app.log().split('\n').filter((l) => /page|panic|bridge/i.test(l)).slice(-25).join('\n'));
+    const clean = await app.quit(); server.close();
+    console.log(`${results.filter((r) => r.ok).length} of ${results.length} good; the app ${clean ? 'ended by itself' : 'had to be stopped'}`);
+  }
+  return bad ? 1 : 0;
+}
+
+if (require.main === module) main(path.resolve(process.argv[2])).then((c) => process.exit(c), (e) => { console.error(e); process.exit(1); });
+module.exports = { main };

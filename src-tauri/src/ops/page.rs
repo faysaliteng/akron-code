@@ -1,10 +1,281 @@
-//! Pages: pictures (capturePage), PDF (printToPDF), the right-click menu, developer tools, console messages.
+//! Pages: the right-click menu, dialogs, pictures (capturePage), PDF (printToPDF), printing, console messages, and
+//! windows that show a page which is not the app's own. Node side: electron-shim/areas/page.js; what runs in the page:
+//! src-tauri/bridge/page-*.js. Each system has its own file; macOS is the one that was tried.
 
-use serde_json::Value;
-use tauri::AppHandle;
+use std::collections::HashMap;
+use std::sync::{mpsc, Mutex, OnceLock};
 
-pub fn run(_app: &AppHandle, name: &str, _a: &Value) -> Result<Value, String> {
+use serde_json::{json, Value};
+use tauri::{AppHandle, Url, WebviewWindowBuilder, Wry};
+
+#[cfg(target_os = "linux")]
+#[path = "page/linux.rs"]
+mod os;
+#[cfg(target_os = "macos")]
+#[path = "page/mac.rs"]
+mod os;
+#[cfg(target_os = "windows")]
+#[path = "page/win.rs"]
+mod os;
+
+/// In the page's own script world, before its scripts.
+const CONSOLE_JS: &str = include_str!("../../bridge/page-console.js");
+/// In a world of its own, in every frame; it posts to `akronPage`.
+const EVENTS_JS: &str = include_str!("../../bridge/page-events.js");
+
+pub fn run(app: &AppHandle, name: &str, a: &Value) -> Result<Value, String> {
+    let label = text(a, "label");
     match name {
+        "start" => start(app),
+        "prepare" => {
+            let p = Content { js: flag(a, "js", true), private: flag(a, "private", false), free: false, pending: false };
+            contents().insert(label.to_string(), p);
+            Ok(Value::Null)
+        }
+        "forget" => Ok(json!(contents().remove(label).is_some())),
+        "load" => {
+            let found = contents().get_mut(label).map(|p| (p.pending, p.free) = (true, flag(a, "free", false)));
+            found.ok_or("this window shows the app's own pages")?;
+            os::load(app, label, a)
+        }
+        "decide" => os::decided(app, number(a, "id").unwrap_or(0.0) as u64, flag(a, "allow", false)).map(|_| Value::Null),
+        "eval" => os::eval(app, label, text(a, "code"), flag(a, "expr", true)),
+        "edit" => os::edit(app, label, text(a, "cmd"), text(a, "text")),
+        "capture" => os::capture(app, label, a.get("rect").filter(|r| r.is_object())),
+        "pdf" => Ok(json!({ "pdf": encode(&os::pdf(app, label, &Paper::from(a))?) })),
+        "print" if crate::host::unseen() => Err("an unseen test run prints nothing".into()),
+        "print" => os::print(app, label).map(|_| Value::Null),
+        "closeDialog" => os::close_dialog(app, a.get("id").and_then(Value::as_u64).unwrap_or(0)).map(|_| Value::Null),
+        #[cfg(feature = "drive")]
+        "test" => os::test(app, label, a),
         _ => Err(format!("not available in the Tauri build yet: page.{name}")),
+    }
+}
+
+pub fn dialog_message(app: &AppHandle, a: &Value) -> Result<Value, String> {
+    os::message(app, a)
+}
+pub fn dialog_open(app: &AppHandle, a: &Value) -> Result<Value, String> {
+    os::open(app, a)
+}
+pub fn dialog_save(app: &AppHandle, a: &Value) -> Result<Value, String> {
+    os::save(app, a)
+}
+
+/// A window whose page is not the app's own: a made page, an artifact, a document to print. The Node side announces it
+/// (`page.prepare`) before the window is made.
+struct Content {
+    js: bool,
+    private: bool,
+    /// Where the system cannot wait for the Node side's word (Windows): the page may lead elsewhere by itself, and the
+    /// Node side only hears of it. Otherwise the attempt is refused and told, as in the app's own window.
+    free: bool,
+    /// The next address of the whole page is the one that the Node side asked for.
+    pending: bool,
+}
+fn contents() -> std::sync::MutexGuard<'static, HashMap<String, Content>> {
+    static ALL: OnceLock<Mutex<HashMap<String, Content>>> = OnceLock::new();
+    ALL.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// What a new window needs from here (host.rs, create_window).
+pub fn builder<'a>(wb: WebviewWindowBuilder<'a, Wry, AppHandle>, label: &str) -> WebviewWindowBuilder<'a, Wry, AppHandle> {
+    let own = label.to_string();
+    let wb = wb.on_download(move |_, e| download(&own, e));
+    let all = contents();
+    let Some(p) = all.get(label) else { return wb };
+    let wb = wb.incognito(p.private).background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled);
+    if p.js { wb } else { wb.disable_javascript() }
+}
+
+/// A file that a page gives (a link with `download`): it is fetched into a folder of its own, then the Node side asks
+/// where it shall go, as Electron does before it.
+fn download(label: &str, e: tauri::webview::DownloadEvent<'_>) -> bool {
+    static ALL: Mutex<Vec<(String, std::path::PathBuf)>> = Mutex::new(Vec::new());
+    let mut all = ALL.lock().unwrap_or_else(|e| e.into_inner());
+    match e {
+        tauri::webview::DownloadEvent::Requested { url, destination } => {
+            let Some(name) = destination.file_name().map(|n| n.to_os_string()) else { return false };
+            let Ok(folder) = temp_file("download") else { return false };
+            if std::fs::create_dir(&folder).is_err() {
+                return false;
+            }
+            *destination = folder.join(name);
+            all.push((url.to_string(), destination.clone()));
+            true
+        }
+        tauri::webview::DownloadEvent::Finished { url, success, .. } => {
+            if let Some(i) = all.iter().position(|(u, _)| *u == url.as_str()) {
+                let (url, path) = all.remove(i);
+                crate::ops::event("page", "downloaded", json!({ "label": label, "url": url.chars().take(2000).collect::<String>(), "path": path, "ok": success }));
+            }
+            true
+        }
+        _ => true,
+    }
+}
+
+/// May the window go to this address? `None`: not such a window, the app's own rule decides.
+pub fn may_open(label: &str, url: &Url) -> Option<bool> {
+    Some(match way(label, url, os::frame())? {
+        Way::Open => true,
+        Way::Shut => false,
+        Way::Ask => contents().get(label).is_some_and(|p| p.free),
+    })
+}
+enum Way {
+    Open,
+    Shut,
+    /// The whole page leads elsewhere by itself: Electron's `will-navigate`, which the back end may prevent.
+    Ask,
+}
+fn way(label: &str, url: &Url, frame: Frame) -> Option<Way> {
+    let mut all = contents();
+    let p = all.get_mut(label)?;
+    // The app's own addresses are never open to a foreign page: what comes from them may call the app.
+    let own = matches!(url.scheme(), "tauri" | "akronfile") || matches!(url.host_str(), Some("tauri.localhost" | "akronfile.localhost" | "ipc.localhost"));
+    Some(if own || !matches!(url.scheme(), "http" | "https" | "file" | "data" | "blob" | "about") {
+        Way::Shut
+    } else if !matches!(frame, Frame::Top) || url.as_str() == "about:blank" || std::mem::take(&mut p.pending) {
+        Way::Open
+    } else {
+        Way::Ask
+    })
+}
+/// Which part of a window a navigation is for.
+#[allow(dead_code)]
+#[derive(Clone, Copy)]
+enum Frame {
+    Top,
+    Inner,
+    /// A window of its own (`target=_blank`); whether it opens is decided there.
+    New,
+}
+
+/// Puts the page scripts into every window that is made from now on.
+fn start(app: &AppHandle) -> Result<Value, String> {
+    static DONE: OnceLock<()> = OnceLock::new();
+    if DONE.set(()).is_err() {
+        return Ok(Value::Null);
+    }
+    app.plugin(
+        tauri::plugin::Builder::<Wry>::new("akron-page")
+            .js_init_script_on_all_frames(CONSOLE_JS)
+            .on_webview_ready(|w| os::attach(&w))
+            .build(),
+    )
+    .map_err(|e| e.to_string())?;
+    on_main(app, |_| os::begin())?;
+    Ok(Value::Null)
+}
+
+/// What a page script (page-events.js) reported.
+fn heard(app: &AppHandle, label: &str, m: &Value) {
+    let mut v = m.clone();
+    v["label"] = json!(label);
+    match text(m, "k") {
+        "menu" => os::hit(label, &m["v"]),
+        "console" => crate::ops::event("page", "console", v),
+        "resource" => crate::ops::event("page", "resource", v),
+        "input" => crate::ops::event("page", "input", json!({ "label": label, "input": m["v"] })),
+        "print" if !crate::host::unseen() => {
+            let (app, label) = (app.clone(), label.to_string());
+            std::thread::spawn(move || os::print(&app, &label));
+        }
+        _ => {}
+    }
+}
+
+fn text<'a>(v: &'a Value, k: &str) -> &'a str {
+    v.get(k).and_then(Value::as_str).unwrap_or("")
+}
+fn number(v: &Value, k: &str) -> Option<f64> {
+    v.get(k).and_then(Value::as_f64)
+}
+fn flag(v: &Value, k: &str, otherwise: bool) -> bool {
+    v.get(k).and_then(Value::as_bool).unwrap_or(otherwise)
+}
+fn texts(v: &Value, k: &str) -> Vec<String> {
+    v.get(k).and_then(Value::as_array).map(|l| l.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default()
+}
+
+/// Runs `f` on the main thread and waits for what it gives.
+fn on_main<T: Send + 'static>(app: &AppHandle, f: impl FnOnce(&AppHandle) -> T + Send + 'static) -> Result<T, String> {
+    let (tx, rx) = mpsc::channel();
+    let own = app.clone();
+    app.run_on_main_thread(move || drop(tx.send(f(&own)))).map_err(|e| e.to_string())?;
+    rx.recv().map_err(|_| "the app is ending".into())
+}
+
+/// The sheet of a PDF, in points (1/72 inch). The Node side has worked out Electron's options.
+#[allow(dead_code)]
+struct Paper {
+    width: f64,
+    height: f64,
+    /// top, right, bottom, left
+    margins: [f64; 4],
+    scale: f64,
+    background: bool,
+}
+impl Paper {
+    fn from(a: &Value) -> Paper {
+        let m = |i: usize| a["margins"][i].as_f64().unwrap_or(28.8).max(0.0);
+        Paper {
+            width: number(a, "width").unwrap_or(612.0).clamp(36.0, 14400.0),
+            height: number(a, "height").unwrap_or(792.0).clamp(36.0, 14400.0),
+            margins: [m(0), m(1), m(2), m(3)],
+            scale: number(a, "scale").unwrap_or(1.0).clamp(0.1, 2.0),
+            background: flag(a, "background", false),
+        }
+    }
+}
+
+/// A file of our own in the temp folder, for what a system can only write to a file.
+#[allow(dead_code)]
+fn temp_file(ending: &str) -> Result<std::path::PathBuf, String> {
+    let mut r = [0u8; 12];
+    getrandom::getrandom(&mut r).map_err(|e| e.to_string())?;
+    Ok(std::env::temp_dir().join(format!("akron-{}.{ending}", r.iter().map(|b| format!("{b:02x}")).collect::<String>())))
+}
+
+const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+fn encode(b: &[u8]) -> String {
+    let mut out = Vec::with_capacity(b.len().div_ceil(3) * 4);
+    for c in b.chunks(3) {
+        let n = u32::from(c[0]) << 16 | u32::from(*c.get(1).unwrap_or(&0)) << 8 | u32::from(*c.get(2).unwrap_or(&0));
+        for i in 0..4 {
+            out.push(if i <= c.len() { B64[(n >> (18 - 6 * i)) as usize & 63] } else { b'=' });
+        }
+    }
+    String::from_utf8(out).unwrap_or_default()
+}
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))] // the picture of a message box, which only macOS shows
+fn decode(s: &str) -> Result<Vec<u8>, String> {
+    let mut out = Vec::with_capacity(s.len() / 4 * 3);
+    let (mut n, mut bits) = (0u32, 0);
+    for c in s.bytes().filter(|c| *c != b'=' && !c.is_ascii_whitespace()) {
+        let v = B64.iter().position(|x| *x == c).ok_or("not base64")? as u32;
+        n = n << 6 | v;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((n >> bits) as u8);
+            n &= (1 << bits) - 1;
+        }
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn base64_goes_there_and_back() {
+        for t in ["", "a", "ab", "abc", "abcd", "\u{0}\u{1f600}"] {
+            assert_eq!(decode(&encode(t.as_bytes())).unwrap(), t.as_bytes());
+        }
+        assert_eq!(encode(b"alice and bob"), "YWxpY2UgYW5kIGJvYg==");
+        assert!(decode("a*b").is_err());
     }
 }

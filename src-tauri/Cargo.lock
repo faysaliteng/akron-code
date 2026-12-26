@@ -21,7 +21,10 @@ dependencies = [
 name = "akron-code"
 version = "0.0.0"
 dependencies = [
+ "block2",
+ "cairo-rs",
  "getrandom 0.2.17",
+ "gtk",
  "objc2",
  "objc2-foundation",
  "serde",
@@ -36,6 +39,9 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tokio",
  "trash",
+ "webkit2gtk",
+ "webview2-com",
+ "windows",
 ]
 
 [[package]]
