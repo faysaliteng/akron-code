@@ -347,10 +347,26 @@ The old code (sql.js, commit 40db6c1) and the new one in turn, three rounds each
 | Window waits for a save in the background | 173 ms | 41 ms | 86 ms | 17 ms |
 | Memory of the process afterwards | 939 MB | 229 MB | 666 MB | 188 MB |
 
-- One writer at a time, also between the two versions: `akron.db.lock`, held by the kernel, so it is never left behind. A second copy waits 10 seconds and is then refused; nothing is changed. Versions up to 1.8.71 do not know the lock, and on Linux JavaScript without the library can see the lock of the library but cannot hold one.
+- One writer at a time in the Rust version: `akron.db.lock`, held by the kernel, so it is never left behind. The Electron version (sql.js) takes no lock and looks at none, as before. Who opens the file, below.
 - `test/native-db.test.js` compares both sides and kills, fills and damages; `DB_OPS`, `DB_KILLS` and `DB_SEED` make it longer.
 - Stays in JavaScript: `docs-index.js` and `ide/native-sqlite.js` (Node's own SQLite, already native), `doc-studio.js` (opens files of others, so the WASM sandbox is wanted), and the small JSON stores (settings, memory), where Rust gains nothing and every rule would have to be written twice.
 - Run on macOS (arm64) only. For Windows and Linux the Rust code is type-checked, nothing more.
+
+Who opens `akron.db`, and what the lock means for him (26 Dec 2026, from the code; "tried" means beside a process that held the lock):
+
+| Program | How it uses the file | With the lock |
+| --- | --- | --- |
+| The app (Rust shell, back end in Node) | the only writer | holds it from the first access until it ends |
+| A second start of the app | none: the shell passes it to the open one and ends before a back end starts | never asks |
+| Start again, an update, a shell that crashed | the old back end saves and ends (0.3 s after the shell is gone) | the new one waits up to 10 s, then tries again with every save; tried, closed and killed |
+| `akron` (prompt, `--continue`, `--resume`, terminal agent, doctor) | read-only (`bin/akron.js`); its chats go into `cli-inbox/`, which the app imports | never asks; tried, same output |
+| `akron daemon`, its scheduled jobs, `akron server`, the server image | the same `bin/akron.js`, so read-only | never asks; the daemon's start tried, its jobs not |
+| Scheduled jobs in the app, Remote Control, cloud sync, search, mentions of chats | inside the app's back end | the same process, one hold |
+| Worker threads and helpers (terminals, voice, file search) | none | never ask |
+| `AKRON_COLD_BOOT_CHECK=1` beside an open app | Electron: starts beside the open app and may write, as today. Rust: the shell ends it first | never asks |
+| A drive without locks (some network drives) | the app writes | goes on without, and the log says so |
+
+Not covered: the Electron version and the Rust version open at the same time on one history. Electron takes no lock, so neither sees the other, and the one that saves last undoes the chats of the other. Until that is decided, a person must not have both open.
 
 ## 7. Hand-test log (19 Dec 2026)
 

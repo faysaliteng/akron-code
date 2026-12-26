@@ -1288,10 +1288,10 @@ function readDatabase(SQL, file) {
   return buf ? new SQL.Database(buf) : new SQL.Database();
 }
 
-// The app is the only writer, and a second copy of it does not start. But the Electron and the Rust version are two
-// apps, and each keeps the whole database in memory: the one that saves last would undo the chats of the other. So the
-// writer holds a lock that the system takes back when it ends. A copy that is just quitting is waited for; after that,
-// opening fails, and the window keeps its chats and tries again with the next save.
+// The app is the only writer, and each copy keeps the whole database in memory: the one that saves last would undo the
+// chats of the other. In the Rust version (only there; docs/RUST-PORT.md lists who opens the file) the writer holds a
+// lock that the system takes back when it ends. A copy that is just quitting is waited for; after that, opening fails,
+// and the window keeps its chats and tries again with the next save.
 const OWNER_WAIT_MS = 10_000;
 let refusedAt = 0;
 async function becomeOwner(dbPath, opts) {
@@ -1300,6 +1300,7 @@ async function becomeOwner(dbPath, opts) {
   const wait = opts.ownerWaitMs != null ? Number(opts.ownerWaitMs) : (Date.now() - refusedAt < 60_000 ? 0 : OWNER_WAIT_MS);
   for (const until = Date.now() + wait; ;) {
     const r = native.lock(file);
+    if (r.none) try { require('./debug-logger').record('warn', 'db', 'no-lock', { why: r.none }); } catch (_) {} // a drive that knows no locks: as before
     if (r.held) return () => native.unlock(file);
     if (Date.now() >= until) {
       refusedAt = Date.now();
@@ -1315,7 +1316,7 @@ async function openInstanceFresh(resolved, opts = {}) {
   registerExitHook();
   const SQL = await getSqlJs();
   if (!readOnlyProcess) ensureDir(path.dirname(resolved));
-  const release = readOnlyProcess ? () => {} : await becomeOwner(resolved, opts);
+  const release = readOnlyProcess || !SQL.native ? () => {} : await becomeOwner(resolved, opts);
   try { return openOwned(SQL, resolved, opts, release); } catch (e) { if (!instances.has(resolved)) release(); throw e; }
 }
 

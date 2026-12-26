@@ -9,8 +9,7 @@
 //   db.atomic(fn)           what fn changes, or nothing of it
 //   db.saveTo(file)         the whole database into a file, on the disk when it returns
 //   db.snapshot().writeTo(file)   the same on another thread, as the database is now
-// Also here, for both engines: `lock(file)`, so that two programs never write the same database.
-const fs = require('fs');
+// Also here: `lock(file)`, so that two copies of the Rust version never write the same database.
 
 const TAG = { NULL: 0, INT: 1, REAL: 2, TEXT: 3, BLOB: 4 };
 const TOO_BIG = 0x3fffffff; // SQLite takes no value of more than a billion bytes
@@ -324,50 +323,12 @@ const utf8 = (s) => { const t = String(s); return t.isWellFormed() ? Buffer.from
 const engine = () => (rust() ? { Database, native: true } : null);
 
 // ---- one writer at a time ---------------------------------------------------------------------------------------
-// A lock that the system takes back when the process ends, so none is ever left behind. Rust has it on every system.
-// Without Rust, Node can ask for the same one while opening a file on macOS (O_EXLOCK) and Windows (a file open for
-// one process alone); on Linux it can only see that a Rust version holds it.
-const mine = globalThis[Symbol.for('akron.db.locks')] || (globalThis[Symbol.for('akron.db.locks')] = new Map()); // file -> { fd, n }
-const EXCLUSIVE = { darwin: 0x20 | fs.constants.O_NONBLOCK, win32: 0x10000000 };
+/**
+ * Takes the lock for this process, or says who has it: { held } | { held: false, by } | { held: true, none: why } where
+ * the drive knows no locks. The system takes it back when the process ends, however that happens. Only with the library:
+ * sql.js, which is what the Electron version runs on, opens the database without a lock, as it always did.
+ */
+const lock = (file) => call('lock', { file });
+const unlock = (file) => call('unlock', { file });
 
-function lockedOnLinux(file, table = '/proc/locks') {
-  try {
-    const { ino } = fs.statSync(file);
-    for (const line of fs.readFileSync(table, 'utf8').split('\n')) {
-      const m = /FLOCK\s+\S+\s+WRITE\s+(-?\d+)\s+\w+:\w+:(\d+)\s/.exec(line);
-      if (m && Number(m[2]) === ino && Number(m[1]) !== process.pid) return Number(m[1]) > 0 ? Number(m[1]) : null;
-    }
-  } catch (_) {}
-  return undefined;
-}
-
-/** { held: true } or { held: false, by: number of the other process or null }. `none`: this place has no locks. */
-function lock(file) {
-  if (rust()) return call('lock', { file });
-  const have = mine.get(file);
-  if (have) { have.n++; return { held: true }; }
-  const flag = EXCLUSIVE[process.platform];
-  if (!flag) {
-    const by = lockedOnLinux(file);
-    return by === undefined ? { held: true, none: 'no locks in Node here' } : { held: false, by };
-  }
-  let fd;
-  try { fd = fs.openSync(file, fs.constants.O_RDWR | fs.constants.O_CREAT | flag, 0o600); } catch (e) {
-    if (e.code !== 'EAGAIN' && e.code !== 'EBUSY') return { held: true, none: e.code };
-    let by = null;
-    try { by = Number(fs.readFileSync(file, 'utf8')) || null; } catch (_) {}
-    return { held: false, by };
-  }
-  try { fs.ftruncateSync(fd, 0); fs.writeSync(fd, String(process.pid), 0); } catch (_) {}
-  mine.set(file, { fd, n: 1 });
-  return { held: true };
-}
-function unlock(file) {
-  if (rust()) return call('unlock', { file });
-  const have = mine.get(file);
-  if (!have) return false;
-  if (--have.n === 0) { mine.delete(file); try { fs.closeSync(have.fd); } catch (_) {} }
-  return true;
-}
-
-module.exports = { engine, lock, unlock, _lockedOnLinux: lockedOnLinux, _held: () => (rust() ? call('held') : null) };
+module.exports = { engine, lock, unlock, _held: () => (rust() ? call('held') : null) };
