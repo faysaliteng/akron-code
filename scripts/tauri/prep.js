@@ -101,10 +101,10 @@ async function stage() {
   // The back end as V8 has compiled it; before the seal, which covers it. Only where the Node that ships runs on this computer.
   const node = path.join(TAURI, 'binaries', `akron-node-${triple}${process.platform === 'win32' ? '.exe' : ''}`);
   if (arch === process.arch) {
-    const before = require('./seal').list(app).length;
+    const before = require('./seal').list(app);
     const made = await require('./code-cache').make(app, node);
-    const more = require('./seal').list(app).length - before - 1;
-    if (more) throw new Error(`starting the back end once left ${more} files in the app`);
+    const other = require('./seal').list(app).split('\n').filter((l) => l && !l.endsWith('  code.cache') && !before.includes(`${l}\n`));
+    if (other.length) throw new Error(`starting the back end once changed the app: ${other.map((l) => l.slice(66)).join(', ').slice(0, 500)}`);
     console.log(`code cache: ${made.files} files, ${(made.bytes / 1e6).toFixed(1)} MB`);
   } else console.log(`code cache: none (${arch} on ${process.arch})`);
   const seal = require('./seal').write(app, path.join(res, 'app.seal'), path.join(TAURI, 'gen', 'seal.txt'));
