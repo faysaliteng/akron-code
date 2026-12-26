@@ -2,13 +2,18 @@
 'use strict';
 // What a person does first, in the visible interface: the first-run setup page by page, then a project is opened, a file
 // is changed in the editor, a command typed into the terminal. On a test build, unseen, in a sealed home of its own.
-//   node scripts/tauri/first-steps.js <program> setup|project|user|chats [--shots <folder>]
+//   node scripts/tauri/first-steps.js <program> setup|project|user|chats [--shots <folder>] [--show]
+// --show: the window stands on the screen, for a computer nobody sits at (.github/workflows/rust-builds.yml). System dialogs
+// are answered by the script either way.
 // user: somebody who has used the Electron version until now (made-up-user.js). Nothing of theirs may be missing.
 // chats: the same person searches the old chats, writes a new one with a made-up AI, quits, and comes back.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { launch, sleep } = require('./drive');
+
+const shown = process.argv.includes('--show'); const mac = process.platform === 'darwin'; const win = process.platform === 'win32';
+const how = { unseen: !shown, env: shown ? { AKRON_DRIVE_HOLD: '1' } : {} };
 
 async function run(bin, which, shots) {
   const results = [];
@@ -30,7 +35,7 @@ async function run(bin, which, shots) {
     had = await require('./made-up-user').fill(env.HOME, env.AUTOBOT_HOME);
     if (had.userData !== path.join(home, 'userdata')) fs.renameSync(had.userData, path.join(home, 'userdata')); // where the test build looks (drive.js)
   }
-  let app = await launch({ bin, asPerson: which !== 'project', home });
+  let app = await launch({ ...how, bin, asPerson: which !== 'project', home });
   const project = path.join(app.home, 'my-project');
   fs.mkdirSync(path.join(project, 'src'), { recursive: true });
   fs.writeFileSync(path.join(project, 'hello.js'), 'const a = 1;\n'); fs.writeFileSync(path.join(project, 'src', 'other.js'), 'module.exports = 2;\n');
@@ -102,7 +107,7 @@ async function run(bin, which, shots) {
       });
       await sleep(1500);
       await step(app, 'the app quits by itself', async () => { if (!await app.quit()) throw new Error('it had to be ended'); });
-      app = await launch({ bin, asPerson: true, home });
+      app = await launch({ ...how, bin, asPerson: true, home });
       await step(app, 'after a new start all chats are there', async () => { await app.until(chat, { ms: 30000 }); await opens(garden, sun); await opens(bangla, thanks); await opens(had.pageChat, 'All right.'); });
       await step(app, 'the search finds the new chat, and it opens with question and answer', async () => {
         await finds('marmalade', 'marmalade');
@@ -128,7 +133,7 @@ async function run(bin, which, shots) {
       await step(app, 'typing changes it, and saving writes it to the disk', async () => {
         await app.page("(() => { const i = document.querySelector('.monaco-editor textarea.inputarea, .monaco-editor .native-edit-context, .cm-content'); if (!i) throw new Error('no editor to type into'); i.focus(); return __t.type(i, 'let b = 3; '); })()");
         await sleep(400);
-        await app.page("__t.key(document.activeElement, 's', { metaKey: true, code: 'KeyS' }); true");
+        await app.page(`__t.key(document.activeElement, 's', { ${mac ? 'metaKey' : 'ctrlKey'}: true, code: 'KeyS' }); true`);
         const until = Date.now() + 8000;
         while (Date.now() < until && !fs.readFileSync(path.join(project, 'hello.js'), 'utf8').includes('let b = 3;')) await sleep(150);
         const now = fs.readFileSync(path.join(project, 'hello.js'), 'utf8'); if (!now.includes('let b = 3;') || !now.includes('const a = 1;')) throw new Error(`the file is ${JSON.stringify(now)}`);
@@ -137,7 +142,7 @@ async function run(bin, which, shots) {
       await step(app, 'a file made outside appears in the list', async () => { fs.writeFileSync(path.join(project, 'made-outside.txt'), 'x'); await app.until("__t.all('*').some((e) => e.children.length === 0 && e.textContent.trim() === 'made-outside.txt')", { ms: 15000 }); });
       await step(app, 'a command typed into the terminal runs', async () => {
         await app.until("document.querySelector('.xterm-helper-textarea')", { ms: 20000 }); await sleep(1500); // the IDE has it open below the editor
-        await app.page("(() => { const x = __t.all('.xterm').pop(); const i = x.querySelector('.xterm-helper-textarea'); i.focus(); return __t.type(i, 'echo $((6*7))-typed > typed.txt'); })()");
+        await app.page(`(() => { const x = __t.all('.xterm').pop(); const i = x.querySelector('.xterm-helper-textarea'); i.focus(); return __t.type(i, ${JSON.stringify(win ? 'Set-Content typed.txt "$(6*7)-typed"' : 'echo $((6*7))-typed > typed.txt')}); })()`);
         await app.page("__t.key(__t.all('.xterm').pop().querySelector('.xterm-helper-textarea'), 'Enter'); true");
         const places = () => [project, app.home, path.join(app.home, 'Akron Bot')].map((d) => path.join(d, 'typed.txt')).find((f) => fs.existsSync(f) && fs.readFileSync(f, 'utf8').trim() === '42-typed');
         const until = Date.now() + 10000; while (Date.now() < until && !places()) await sleep(150);
