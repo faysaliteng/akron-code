@@ -23,7 +23,7 @@ const { EventEmitter } = require('events');
 const cp = require('child_process');
 
 const HOSTS = new Set(['github.com', 'objects.githubusercontent.com', 'release-assets.githubusercontent.com']);
-const TRIES = 6;
+const TRIES = 3;
 const STALL_MS = 30000;
 const AGAIN_MS = 30000;
 const MB = 1e6;
@@ -105,7 +105,10 @@ function writeWhole(file, text, mode) {
 
 const problem = (code, message, cause) => Object.assign(new Error(message), { code, cause });
 const OFFLINE = new Set(['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ENETUNREACH', 'ENETDOWN', 'EHOSTUNREACH', 'UND_ERR_CONNECT_TIMEOUT']);
-function looksOffline(e) { for (let x = e, i = 0; x && i < 5; x = x.cause, i++) if (OFFLINE.has(String(x.code || ''))) return true; return false; }
+const causes = (e) => { const all = []; for (let x = e; x && all.length < 6; x = x.cause || (x.errors || [])[0]) all.push(x); return all; };
+/** Nobody was reached at all: no name, no way there, or something on this computer or network refuses the connection. */
+const looksOffline = (e) => causes(e).some((x) => OFFLINE.has(String(x.code || '')) || x.syscall === 'connect');
+const reason = (e) => { const last = causes(e).at(-1); return String((last && (last.message || last.code)) || e).slice(0, 160); };
 
 /** ' (47 MB)', what a part costs to fetch. */
 const mb = (id) => { const e = entry(id); return e ? ` (${Math.max(1, Math.round(e.size / MB))} MB)` : ''; };
@@ -119,7 +122,7 @@ function failure(id, e) {
   if (e.code === 'none') return `${what}, and there is no download for this kind of computer. Please install ${it}.`;
   if (e.code === 'offline') return `${what}, and there is no internet connection to fetch ${it}${mb(id)}. Akron Code tries again the next time it is needed.`;
   if (e.code === 'ENOSPC') return `${what}, and the disk is too full to fetch ${it}${mb(id)}.`;
-  return `${what}, and fetching ${it} did not work (${String(e.message || e).slice(0, 160)}). Akron Code tries again the next time it is needed.`;
+  return `${what}, and fetching ${it} did not work (${reason(e)}). Akron Code tries again the next time it is needed.`;
 }
 
 function baseUrl() { return String(process.env.AKRON_PARTS_URL || list().base || '').replace(/\/*$/, '/'); }
@@ -172,9 +175,15 @@ async function loadOnce(e, part, onBytes, get) {
   if (have < e.size) throw problem('short', 'the connection broke');
 }
 
+/** Goes on for as long as each try brings something; three that bring nothing are enough (two without any connection): a job waits. */
 async function load(e, part, onBytes, get) {
+  const size = async () => { try { return (await fsp.stat(part)).size; } catch (_) { return 0; } };
+  let had = await size();
   for (let n = 1; ; n++) {
     try { await loadOnce(e, part, onBytes, get); break; } catch (err) {
+      const have = await size();
+      if (have > had) n = 1;
+      had = Math.max(had, have);
       const fixed = ['host', 'size', 'ENOSPC', 'EACCES', 'EPERM', 'EROFS'].includes(err.code) || /^http4(?!08|29)/.test(err.code || '');
       if (fixed || n >= TRIES || (looksOffline(err) && n >= 2)) throw looksOffline(err) ? problem('offline', 'no connection', err) : err;
       await new Promise((r) => setTimeout(r, Math.min(8000, (Number(process.env.AKRON_PARTS_WAIT_MS) || 1000) * 2 ** (n - 1))));
@@ -322,7 +331,7 @@ async function need(id, { onNote, signal } = {}) {
   const here = dirOf(id);
   if (here) {
     const e = entry(id);
-    if (e && here !== at(id, e.version)) want(id);
+    if (e && !isDir(at(id, e.version))) want(id);
     return { ok: true, dir: here };
   }
   const job = start(id);

@@ -150,6 +150,25 @@ test('a file that cannot be unpacked leaves no folder that counts', async () => 
   assert.equal(parts.dirOf('git'), '', 'one that a crash left does not count either');
 });
 
+test('a bad line that brings a little each time is enough, a server that brings nothing is asked three times', async () => {
+  const big = { ...FAKE.git, 'share/noise': noise(600000) };
+  const s = await setup({ git: big, node: FAKE.node }, { serve: (req, res, body, asked) => {
+    if (req.url.startsWith('/node')) { res.writeHead(503).end(); return true; }
+    const from = Number((/^bytes=(\d+)-$/.exec(req.headers.range || '') || [])[1] || 0);
+    if (asked.length > 6) return undefined;
+    res.writeHead(from ? 206 : 200, { 'content-length': body.length - from, ...(from ? { 'content-range': `bytes ${from}-${body.length - 1}/${body.length}` } : {}) });
+    res.write(body.subarray(from, from + 60000), () => setTimeout(() => res.destroy(), 20));
+    return true;
+  } });
+  assert.equal((await parts.need('git')).ok, true);
+  assert.ok(s.asked.length > 4, `it went on ${s.asked.length} times`);
+  s.asked.length = 0;
+  const r = await parts.need('node');
+  await s.end();
+  assert.match(r.error, /^Node\.js is not on this computer, and fetching it did not work \(the server answered 503\)/);
+  assert.equal(s.asked.length, 3);
+});
+
 test('without internet it says plainly what is missing, and tries again the next time', async () => {
   const s = await setup({ git: FAKE.git, 'lsp-web': { 'node_modules/.bin/x': 'x' } });
   await s.end();
