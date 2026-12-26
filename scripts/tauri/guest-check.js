@@ -296,5 +296,5 @@ if (require.main === module) {
   const a = process.argv.slice(2); const of = (k) => (a.includes(k) ? a[a.indexOf(k) + 1] : '');
   if (!a[0] || !fs.existsSync(a[0])) { console.error('usage: guest-check.js <program> [--shots <folder>] [--only pane,nav,agent,safe,live,more] [--show]'); process.exit(1); }
   if (of('--shots')) fs.mkdirSync(of('--shots'), { recursive: true });
-  check(path.resolve(a[0]), { shots: of('--shots') && path.resolve(of('--shots')), only: of('--only') ? of('--only').split(',') : null, show: a.includes('--show') }).then((r) => { const bad = r.filter((x) => !x.ok).length; console.log(bad ? `${bad} of ${r.length} failed` : `all ${r.length} ok`); process.exit(bad ? 1 : 0); }, (e) => { console.error(e.stack); process.exit(1); });
+  check(path.resolve(a[0]), { shots: of('--shots') && path.resolve(of('--shots')), only: of('--only') ? of('--only').split(',') : null, show: require('./drive').shown(a) }).then((r) => { const bad = r.filter((x) => !x.ok).length; console.log(bad ? `${bad} of ${r.length} failed` : `all ${r.length} ok`); process.exit(bad ? 1 : 0); }, (e) => { console.error(e.stack); process.exit(1); });
 }

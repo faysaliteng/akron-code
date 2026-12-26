@@ -219,6 +219,11 @@ pub fn unseen() -> bool {
     let set = |k: &str| std::env::var_os(k).is_some_and(|v| !v.is_empty());
     cfg!(feature = "drive") && (set("AKRON_UNSEEN") || !(set("AKRON_SEEN") || set("GITHUB_ACTIONS")))
 }
+/// A test build on GitHub's machines, shown: only there may a test enter itself for login and links and open real sheets,
+/// menus and file windows. Never on a computer that somebody uses, and never in a build that ships.
+pub fn nobody_here() -> bool {
+    cfg!(feature = "drive") && !unseen() && std::env::var_os("GITHUB_ACTIONS").is_some_and(|v| !v.is_empty())
+}
 const FAR: (f64, f64) = (-30000.0, 100.0);
 
 fn create_window(app: &AppHandle, a: &Value) -> Result<Value, String> {

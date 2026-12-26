@@ -380,6 +380,10 @@ fn key_name(code: u16) -> Option<&'static str> {
 
 // ---- the right-click menu
 
+#[cfg(feature = "drive")]
+thread_local! {
+    static MENU: std::cell::Cell<*const AnyObject> = const { std::cell::Cell::new(std::ptr::null()) };
+}
 /// WebKit's own menu never opens: taking its items away while it opens is too late on macOS 27, which draws it all the same.
 /// So the three ways to open one are asked first. A menu is WebKit's when its delegate or a target of its items is. In an
 /// unseen test run no menu opens at all.
@@ -390,6 +394,15 @@ unsafe fn keep_webkits_menu_shut() {
     static UP: OnceLock<usize> = OnceLock::new();
     static UP_FONT: OnceLock<usize> = OnceLock::new();
     static AT: OnceLock<usize> = OnceLock::new();
+    /// Remembers the open menu for the tests, as long as it is open.
+    unsafe fn shows<T>(_menu: &AnyObject, show: impl FnOnce() -> T) -> T {
+        #[cfg(feature = "drive")]
+        MENU.set(std::ptr::from_ref(_menu));
+        let v = show();
+        #[cfg(feature = "drive")]
+        MENU.set(std::ptr::null());
+        v
+    }
     unsafe fn held(menu: &AnyObject, view: *mut AnyObject) -> bool {
         let of_webkit = |o: Option<Obj>| o.is_some_and(|o| o.class().name().to_bytes().starts_with(b"WK"));
         let ours = of_webkit(msg_send![menu, delegate]) || list(msg_send![menu, itemArray]).iter().any(|i| of_webkit(msg_send![&**i, target]));
@@ -403,7 +416,7 @@ unsafe fn keep_webkits_menu_shut() {
             return;
         }
         if let Some(f) = UP.get() {
-            std::mem::transmute::<usize, Up>(*f)(c, s, menu, e, view);
+            shows(menu, || std::mem::transmute::<usize, Up>(*f)(c, s, menu, e, view));
         }
     }
     unsafe extern "C-unwind" fn up_font(c: &AnyClass, s: Sel, menu: &AnyObject, e: *mut AnyObject, view: *mut AnyObject, font: *mut AnyObject) {
@@ -411,14 +424,14 @@ unsafe fn keep_webkits_menu_shut() {
             return;
         }
         if let Some(f) = UP_FONT.get() {
-            std::mem::transmute::<usize, UpFont>(*f)(c, s, menu, e, view, font);
+            shows(menu, || std::mem::transmute::<usize, UpFont>(*f)(c, s, menu, e, view, font));
         }
     }
     unsafe extern "C-unwind" fn at(menu: &AnyObject, s: Sel, item: *mut AnyObject, p: NSPoint, view: *mut AnyObject) -> Bool {
         if held(menu, view) {
             return Bool::NO;
         }
-        AT.get().map_or(Bool::NO, |f| std::mem::transmute::<usize, At>(*f)(menu, s, item, p, view))
+        AT.get().map_or(Bool::NO, |f| shows(menu, || std::mem::transmute::<usize, At>(*f)(menu, s, item, p, view)))
     }
     let menu = class(c"NSMenu");
     let swap = |m: *const objc2::runtime::Method, f: Imp, old: &OnceLock<usize>| {
@@ -1108,8 +1121,11 @@ unsafe fn filters(a: &Value, panel: &Obj, keep: &mut Vec<Obj>) {
 /// What only a test build can do: a click and a key as the system would send them, inside this process alone.
 #[cfg(feature = "drive")]
 pub fn test(app: &AppHandle, label: &str, a: &Value) -> Answer<Value> {
-    if !crate::host::unseen() {
+    if !crate::host::unseen() && !crate::host::nobody_here() {
         return Err("only in an unseen test run".into());
+    }
+    if text(a, "do") == "menu" {
+        return drive::menu(text(a, "press"));
     }
     let a = a.clone();
     // SAFETY: AppKit on the main thread.
@@ -1118,6 +1134,33 @@ pub fn test(app: &AppHandle, label: &str, a: &Value) -> Answer<Value> {
 #[cfg(feature = "drive")]
 mod drive {
     use super::*;
+
+    /// The menu that is open on the screen: its lines, and `press` takes one of them ("esc" none). As long as a menu is
+    /// open the app's own way to the main thread waits; the system's queue is heard.
+    pub fn menu(press: &str) -> Answer<Value> {
+        let (tx, rx) = mpsc::channel();
+        let press = press.to_string();
+        let look = RcBlock::new(move || {
+            // SAFETY: on the main thread, and the menu is held by the call that shows it (`at`, `up`).
+            drop(tx.send(unsafe { MENU.with(|m| m.get().as_ref()).map(|m| lines(m, &press)) }));
+        });
+        // SAFETY: documented calls that any thread may make.
+        unsafe {
+            let queue: Obj = msg_send![class(c"NSOperationQueue"), mainQueue];
+            let _: () = msg_send![&*queue, addOperationWithBlock: &*look];
+        }
+        Ok(rx.recv_timeout(std::time::Duration::from_secs(5)).map_err(|_| "the main thread does not answer")?.unwrap_or_default())
+    }
+    unsafe fn lines(m: &AnyObject, press: &str) -> Value {
+        let all: Vec<String> = list(msg_send![m, itemArray]).iter().map(|i| string_of(msg_send![&**i, title])).collect();
+        if !press.is_empty() {
+            let _: () = msg_send![m, cancelTracking];
+            if let Some(i) = all.iter().position(|t| t == press) {
+                let _: () = msg_send![m, performActionForItemAtIndex: i as isize];
+            }
+        }
+        json!(all)
+    }
 
     /// An unseen run has a clipboard of its own: the person at the computer keeps theirs.
     pub unsafe fn own_clipboard() {
@@ -1174,6 +1217,17 @@ mod drive {
                     s = OPEN.with_borrow(|o| o.values().next().and_then(|d| d._keep.first().cloned())).map(|alert| msg_send![&*alert, window]);
                 }
                 let Some(s) = s else { return Ok(Value::Null) };
+                // A window of files is drawn by another program: it is answered through its own call.
+                if msg_send![&*s, isKindOfClass: class(c"NSSavePanel")] {
+                    let none = std::ptr::null::<AnyObject>();
+                    match text(a, "press") {
+                        "ok" => { let _: () = msg_send![&*s, ok: none]; }
+                        "cancel" => { let _: () = msg_send![&*s, cancel: none]; }
+                        _ => {}
+                    }
+                    let shown: bool = msg_send![&*s, isVisible];
+                    return Ok(json!({ "class": s.class().name().to_string_lossy(), "files": true, "shown": shown }));
+                }
                 let content: Obj = msg_send![&*s, contentView];
                 let (mut said, mut buttons) = (vec![], vec![]);
                 walk(&content, &mut |o| {

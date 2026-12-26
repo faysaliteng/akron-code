@@ -95,7 +95,7 @@ async function launch({ bin, unseen = true, packaged = false, asPerson = false, 
     sock.write(`${JSON.stringify({ id, ...m })}\n`);
   });
   const app = {
-    pid: child.pid, root, home: base.HOME, log: () => log,
+    pid: child.pid, root, home: base.HOME, env: e, log: () => log,
     page: (js, o = {}) => ask({ op: 'page', js: `${IN_PAGE};${js}`, w: o.w }, o.ms),
     node: (js, o = {}) => ask({ op: 'node', js }, o.ms),
     windows: () => ask({ op: 'windows' }),
@@ -137,4 +137,11 @@ async function launch({ bin, unseen = true, packaged = false, asPerson = false, 
   return app;
 }
 
-module.exports = { launch, screen, sleep, endHosts };
+/** `--show`: the windows stand on the screen. Only where nobody sits (GitHub's machines); on a person's computer it is refused. */
+function shown(argv = process.argv) {
+  if (!argv.includes('--show')) return false;
+  if (!process.env.GITHUB_ACTIONS && process.platform !== 'linux') { console.error('--show opens sheets, menus and windows on the screen: only on GitHub\'s machines'); process.exit(86); }
+  return true;
+}
+
+module.exports = { launch, screen, shown, sleep, endHosts };
