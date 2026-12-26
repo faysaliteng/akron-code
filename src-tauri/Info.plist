@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Added to the bundle's Info.plist by Tauri. Without the purpose texts macOS ends an app that asks for the microphone or the camera. -->
+<plist version="1.0">
+<dict>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Akron Code uses the microphone for dictation and voice chats.</string>
+  <key>NSCameraUsageDescription</key>
+  <string>Pages you open in Akron Code's browser can ask for the camera.</string>
+  <key>NSAppleEventsUsageDescription</key>
+  <string>Akron Code controls other apps when you ask it to.</string>
+  <key>NSRequiresAquaSystemAppearance</key>
+  <false/>
+</dict>
+</plist>

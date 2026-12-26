@@ -822,6 +822,15 @@ pub fn page_load(webview: &Webview<Wry>, payload: &tauri::webview::PageLoadPaylo
     }
 }
 
+/// A page of a browser pane has a foreign address and gets nothing; a frame of another origin inside the app's own page
+/// needs `allow=` from that page before the system even asks here.
+pub fn permission(webview: &Webview<Wry>, _: tauri::webview::PermissionKind) -> tauri::webview::PermissionResponse {
+    match webview.url() {
+        Ok(u) if is_app_url(&u) && !matches!(u.scheme(), "about" | "data" | "blob") => tauri::webview::PermissionResponse::Allow,
+        _ => tauri::webview::PermissionResponse::Deny,
+    }
+}
+
 #[cfg(target_os = "macos")]
 pub fn page_gone(webview: &Webview<Wry>) {
     if let Some(br) = bridge::get() {
