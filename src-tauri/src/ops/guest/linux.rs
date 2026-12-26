@@ -44,6 +44,7 @@ struct Guest {
     going: Cell<bool>,
     failed: Cell<bool>,
     own_page: Cell<bool>,
+    no: Cell<u64>, // the back end's number of the load
     at: RefCell<String>,
     inspected: Cell<bool>,
 }
@@ -167,6 +168,7 @@ pub fn run(app: &AppHandle, name: &str, a: &Value) -> Result<Value, String> {
         }),
         "load" => with(app, id, move |g| {
             let url = text(&a, "url");
+            g.no.set(a.get("no").and_then(Value::as_u64).unwrap_or(0));
             g.own_page.set(false);
             g.failed.set(false);
             g.going.set(true);
@@ -392,7 +394,7 @@ fn add(app: &AppHandle, id: u64, main: webkit2gtk::WebView, a: &Value) -> Result
     let g = Rc::new(Guest {
         id, main, frame, view,
         placed: Cell::new(0), size: Cell::new((0, 0)), stretched: Cell::new(false), expect: RefCell::new(None), mine: Cell::new(false),
-        going: Cell::new(false), failed: Cell::new(false), own_page: Cell::new(false), at: RefCell::new(String::new()), inspected: Cell::new(false),
+        going: Cell::new(false), failed: Cell::new(false), own_page: Cell::new(false), no: Cell::new(0), at: RefCell::new(String::new()), inspected: Cell::new(false),
     });
     listen(&g);
     GUESTS.with(|l| l.borrow_mut().insert(id, g));
@@ -444,7 +446,7 @@ fn listen(g: &Rc<Guest>) {
                     if g.own_page.replace(false) {
                         tell(id, "shown", Value::Null);
                     } else if !g.failed.replace(false) {
-                        tell(id, "finish", json!({ "url": address(v), "mine": g.mine.replace(false) }));
+                        tell(id, "finish", json!({ "url": address(v), "mine": g.mine.replace(false), "no": g.no.get() }));
                     }
                 }
                 _ => {}
@@ -456,7 +458,7 @@ fn listen(g: &Rc<Guest>) {
             g.failed.set(true);
             g.going.set(false);
             if !g.own_page.get() {
-                tell(id, "fail", json!({ "url": url, "code": code, "domain": domain, "text": text, "early": e != LoadEvent::Committed, "mine": g.mine.replace(false) }));
+                tell(id, "fail", json!({ "url": url, "code": code, "domain": domain, "text": text, "early": e != LoadEvent::Committed, "mine": g.mine.replace(false), "no": g.no.get() }));
             }
         });
         true // no page of WebKit's own

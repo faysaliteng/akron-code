@@ -164,6 +164,7 @@ class GuestContents extends bw.WebContents {
     this._seq = 0;
     this._q = Promise.resolve();
     this._coming = null; // the promise of the last loadURL
+    this._no = 0; // its number: the end of an older load may still be on its way when the next begins
     this._failed = '';
     this._code = 0;
     if (partition === PREVIEW) this.debugger = new NetWatch();
@@ -226,21 +227,21 @@ class GuestContents extends bw.WebContents {
   _open(url) {
     if (this._destroyed) return Promise.reject(new Error('Object has been destroyed'));
     if (this._coming) { const c = this._coming; this._coming = null; c.reject(loadError([-3, 'ERR_ABORTED'], c.url)); }
-    this._failed = ''; this._crashed = false; this._code = 0;
+    this._failed = ''; this._crashed = false; this._code = 0; this._no += 1;
     this._setUrl(url);
     this._setLoading(true);
     const p = new Promise((resolve, reject) => { this._coming = { resolve, reject, url }; });
     p.catch(() => {}); // who does not wait for it is told by the events
     const gone = (e) => { if (this._coming && this._coming.url === url) this._fail([-300, String(e.message).startsWith('ERR_') ? e.message : 'ERR_FAILED'], url, true); };
     if (/^file:/i.test(url)) this._openFile(url).catch(gone);
-    else this._do('load', { url }).catch(gone);
+    else this._do('load', { url, no: this._no }).catch(gone);
     return p;
   }
   async _openFile(url) {
     const v = await fileVerdict(this.session, url);
     if (this._destroyed || !this._coming || this._coming.url !== url) return;
     if (!v.ok) { this._refuse(url, v.text); return; }
-    await this._do('load', { url, read: readFolder(fileURLToPath(url)) });
+    await this._do('load', { url, no: this._no, read: readFolder(fileURLToPath(url)) });
   }
   /** As in Electron: the guard's words stand on the page, and the load counts as done. */
   _refuse(url, text) {
@@ -352,8 +353,8 @@ class GuestContents extends bw.WebContents {
     this._tag('did-navigate', { url, httpResponseCode: this._code || 200 });
   }
   _domReady() { this.emit('dom-ready', bw.preventable()); this._tag('dom-ready'); }
-  _finished() {
-    if (this._coming) { const c = this._coming; this._coming = null; c.resolve(); }
+  _finished(old) {
+    if (this._coming && !old) { const c = this._coming; this._coming = null; c.resolve(); }
     this.emit('did-frame-finish-load', bw.preventable(), true, 1, 1);
     this.emit('did-finish-load');
     this._tag('did-frame-finish-load', { isMainFrame: true }); this._tag('did-finish-load');
@@ -370,6 +371,7 @@ class GuestContents extends bw.WebContents {
     this._setLoading(false);
   }
   _on(e, v) {
+    const old = Boolean(v && v.no !== undefined && v.no !== this._no); // of a load that a newer one has taken the place of
     switch (e) {
       case 'state': {
         const { s } = v; const way = s.back !== this._st.back || s.fwd !== this._st.fwd;
@@ -400,8 +402,8 @@ class GuestContents extends bw.WebContents {
         if (this._hop && !this._loading) { this._setLoading(true); this._setLoading(false); } // who went back waits for the end of it (electron/browser.js)
         this._hop = false;
         return;
-      case 'finish': this._finished(); return;
-      case 'fail': this._fail(failure(v.domain, v.code), v.url || (this._coming && this._coming.url) || this._url, v.mine); return;
+      case 'finish': this._finished(old); return;
+      case 'fail': if (!old) this._fail(failure(v.domain, v.code), v.url || (this._coming && this._coming.url) || this._url, v.mine); return;
       case 'response':
         if (v.main) this._code = v.status;
         if (v.status >= 400 && this.debugger.tell) this.debugger.tell({ url: v.url, method: 'GET', type: 'Document', status: v.status });
