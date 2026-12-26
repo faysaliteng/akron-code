@@ -5,6 +5,7 @@
 //   node scripts/tauri/smoke.js <program> [--json out.json] [--shots <folder>] [--show]
 const fs = require('fs');
 const http = require('http');
+const { execFileSync } = require('child_process');
 const path = require('path');
 const { launch, sleep } = require('./drive');
 
@@ -34,6 +35,10 @@ async function smoke(bin, { show = false, shots = '' } = {}) {
   const results = []; const t0 = Date.now();
   const ai = await madeUpAi();
   const app = await launch({ bin, unseen: !show });
+  // An unseen run must never become the active app: the person at the computer would lose the keyboard.
+  const front = () => { try { return Number(/\bpid"?\s*=\s*(\d+)/.exec(execFileSync('/bin/sh', ['-c', 'lsappinfo info -only pid "$(lsappinfo front)"'], { encoding: 'utf8' }))[1]); } catch (_) { return 0; } };
+  let looks = 0; let took = 0;
+  const watch = !show && process.platform === 'darwin' ? setInterval(() => { const p = front(); if (p) looks += 1; if (p && p === app.pid) took += 1; }, 400) : null;
   const step = async (name, fn) => {
     const t = Date.now();
     try { const note = await fn(); results.push({ name, ok: true, ms: Date.now() - t, note: note || '' }); } catch (e) {
@@ -47,7 +52,7 @@ async function smoke(bin, { show = false, shots = '' } = {}) {
   fs.mkdirSync(project, { recursive: true }); fs.writeFileSync(path.join(project, 'hello.js'), 'const a = 1;\n');
   try {
     await step('the page is there', async () => { await app.until("document.querySelector('#root') && document.querySelector('#root').children.length > 0", { ms: 30000 }); return `${Date.now() - t0} ms after the start`; });
-    await step('window.autobot reaches the back end', async () => { const v = await app.page('window.autobot.getVersion()'); if (!/^\d/.test(String((v && v.version) || v))) throw new Error(JSON.stringify(v)); return JSON.stringify(v); });
+    await step('window.autobot reaches the back end', async () => { const v = await app.page('window.autobot.getVersion()'); if (!/^\d/.test(String(v && v.app))) throw new Error(JSON.stringify(v)); return JSON.stringify(v); });
     await step('a made-up local AI is set, the page is loaded again', async () => {
       await app.page(`localStorage.setItem('autobot:provider', ${JSON.stringify(JSON.stringify({ baseURL: ai.url, apiKey: 'none', model: 'made-up-1', routingMode: 'direct' }))}); setTimeout(() => location.reload(), 50); true`);
       await sleep(1500);
@@ -72,17 +77,24 @@ async function smoke(bin, { show = false, shots = '' } = {}) {
       const out = await app.page(`(async () => { let text = ''; const off = window.autobot.onIdePtyData((m) => { text += (m && m.data) || ''; }); const s = await window.autobot.idePtyCreate({ cwd: ${JSON.stringify(project)}, cols: 80, rows: 24 }); const id = s && (s.id || (s.session && s.session.id)); if (!id) return JSON.stringify(s); await new Promise((r) => setTimeout(r, 1500)); await window.autobot.idePtyWrite({ id, data: 'echo pty-$((6*7)); tput cols\\r' }); for (let i = 0; i < 80 && !/pty-42/.test(text); i++) await new Promise((r) => setTimeout(r, 100)); await window.autobot.idePtyKill({ id }); if (typeof off === 'function') off(); return text; })()`);
       if (!/pty-42/.test(out)) throw new Error(`no output: ${String(out).slice(-300)}`);
     });
-    await step('a file is read and written', async () => {
-      const r = await app.page(`(async () => { const a = await window.autobot.ideReadFile({ root: ${JSON.stringify(project)}, cwd: ${JSON.stringify(project)}, path: 'hello.js' }); const b = await window.autobot.ideWriteFile({ root: ${JSON.stringify(project)}, cwd: ${JSON.stringify(project)}, path: 'hello.js', content: 'const a = 2;\\n' }); return JSON.stringify([a, b]); })()`);
-      const now = fs.readFileSync(path.join(project, 'hello.js'), 'utf8');
-      if (now !== 'const a = 2;\n') throw new Error(r.slice(0, 300));
+    await step('a project file is read and written', async () => {
+      const file = path.join(project, 'hello.js');
+      const r = await app.page(`(async () => { const a = await window.autobot.ideReadFile({ path: ${JSON.stringify(file)} }); const b = await window.autobot.ideWriteFile({ path: ${JSON.stringify(file)}, content: 'const a = 2;\\n' }); return JSON.stringify([a, b]); })()`);
+      if (!r.includes('const a = 1;') || fs.readFileSync(file, 'utf8') !== 'const a = 2;\n') throw new Error(r.slice(0, 300));
+    });
+    await step('a relative path never lands in the app itself', async () => {
+      await app.page("window.autobot.ideWriteFile({ path: 'akron-smoke-relative.txt', content: 'x' }).then(() => true, () => true)");
+      const root = await app.node('return process.env.AKRON_APP_ROOT');
+      if (!root || fs.existsSync(path.join(root, 'akron-smoke-relative.txt'))) throw new Error(`written into ${root}`);
     });
     await step('settings open', async () => {
       await app.page("__t.click(document.querySelector('[aria-label=Settings]')); true");
       await app.until("document.querySelector('.settings-modal')", { ms: 8000 });
       return `${await app.page("document.querySelector('.settings-modal').innerText.length")} characters`;
     });
+    if (watch) await step('never takes the keyboard', async () => { if (!looks) throw new Error('macOS did not say which app is in front'); if (took) throw new Error(`in front ${took} of ${looks} times`); return `looked ${looks} times`; });
   } finally {
+    if (watch) clearInterval(watch);
     const log = app.log();
     await step('quits by itself', async () => { if (!(await app.quit())) throw new Error('had to be ended'); });
     ai.close();

@@ -277,6 +277,24 @@ fn win(app: &AppHandle, a: &Value) -> Result<WebviewWindow, String> {
     app.get_webview_window(label).ok_or_else(|| format!("no window {}", label))
 }
 
+/// Shows a window and leaves the keyboard where it is. `show()` of the window library makes it the key window on macOS.
+#[cfg(target_os = "macos")]
+fn show_inactive(w: &WebviewWindow<Wry>) -> Result<(), String> {
+    let win = w.clone();
+    w.run_on_main_thread(move || {
+        if let Ok(p) = win.ns_window() {
+            // SAFETY: the pointer is this window's NSWindow, `win` keeps it alive, and this is the main thread.
+            unsafe { objc2::msg_send![&*(p as *const objc2::runtime::AnyObject), orderFrontRegardless] }
+        }
+    })
+    .map_err(|e| e.to_string())
+}
+/// Windows and Linux: still the ordinary way, which may take the keyboard.
+#[cfg(not(target_os = "macos"))]
+fn show_inactive(w: &WebviewWindow<Wry>) -> Result<(), String> {
+    w.show().map_err(|e| e.to_string())
+}
+
 fn window_call(app: &AppHandle, a: &Value) -> Result<Value, String> {
     let w = win(app, a)?;
     let m = s(a, "m").unwrap_or("");
@@ -290,8 +308,8 @@ fn window_call(app: &AppHandle, a: &Value) -> Result<Value, String> {
         _ => m,
     };
     match m {
-        "show" => e(w.show())?,
-        "showInactive" => e(w.show())?,
+        "show" if !unseen() => e(w.show())?,
+        "show" | "showInactive" => show_inactive(&w)?,
         "hide" => e(w.hide())?,
         "focus" => {
             e(w.show())?;

@@ -20,6 +20,9 @@ pub fn run() {
     // A page whose process has ended stays white; the back end writes it down and loads it again (electron/renderer-recovery.js).
     #[cfg(target_os = "macos")]
     let builder = builder.on_web_content_process_terminate(host::page_gone);
+    // An unseen test run must not take the keyboard from the person at the computer; without this the app does so at its start.
+    #[cfg(target_os = "macos")]
+    let builder = builder.activate_ignoring_other_apps(!host::unseen());
     let app = builder
         .plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
             bridge::notify(app, serde_json::json!({ "t": "app", "e": "second-instance", "argv": argv, "cwd": cwd }));
