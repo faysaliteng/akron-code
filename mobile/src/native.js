@@ -4,7 +4,8 @@
 // tab does not, through window.AkronNative:
 //   relayOrigin   the relay at akroncode.dev (the app's own page is not on that host)
 //   store         the pairing secret in the Keychain (iPhone) / Keystore (Android)
-//   scan()        the QR code in Settings → Server & Pairing, read by the camera in the app
+//   scan()        the QR code in Settings → Server & Pairing, read by the camera in the app (Android: Google's
+//                 scanner through ML Kit; iPhone: ios/App/App/QrScanner.swift)
 //   unlock()      Face ID / Touch ID / fingerprint, or the phone's passcode, before chats show
 //   notify()      a notification when a turn finishes or Akron asks for approval while the
 //                 app is in the background; tapping it opens that chat
@@ -13,8 +14,9 @@
 //                 only when the build has Firebase's google-services.json (mobile/README.md)
 //   Synced chats  the chats your devices sync to your own Akron Server, end-to-end encrypted, read on
 //                 the phone also when the computer is off (sync-ui.mjs, sync-client.mjs, sync-crypto.mjs)
+//   allowSend()   iPhone only: asks once before what is typed goes on to the AI service (privacy-ui.mjs)
 // Bundled by scripts/build-www.mjs into www/native.js, loaded before remote.js.
-import { Capacitor, CapacitorHttp } from '@capacitor/core';
+import { Capacitor, CapacitorHttp, registerPlugin } from '@capacitor/core';
 import { SecureStorage } from '@aparajita/capacitor-secure-storage';
 import { BarcodeScanner, BarcodeFormat } from '@capacitor-mlkit/barcode-scanning';
 import { BiometricAuth } from '@aparajita/capacitor-biometric-auth';
@@ -23,6 +25,9 @@ import { PushNotifications } from '@capacitor/push-notifications';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import { App } from '@capacitor/app';
 import { installSync } from './sync-ui.mjs';
+import { installPrivacy } from './privacy-ui.mjs';
+
+const IosQrScanner = registerPlugin('AkronQrScanner'); // ios/App/App/QrScanner.swift
 
 // Set by scripts/build-www.mjs: true when android/app/google-services.json is there. Without it the
 // Android app has no Firebase, and asking for a push token would stop the app.
@@ -80,6 +85,7 @@ window.AkronNative = {
     remove: (k) => SecureStorage.remove(k),
   },
   async scan() {
+    if (Capacitor.getPlatform() === 'ios') return String((await IosQrScanner.scan()).value || '');
     const perm = await BarcodeScanner.requestPermissions();
     if (perm.camera !== 'granted' && perm.camera !== 'limited') throw new Error('Akron needs the camera to read the pairing code. Allow it in the phone’s Settings.');
     if (Capacitor.getPlatform() === 'android') {
@@ -153,9 +159,17 @@ try {
   if (mq && mq.addEventListener) mq.addEventListener('change', apply);
 } catch (_) {}
 
+// iPhone and iPad: the question before the first message, and "Privacy and support" in the menu.
+let privacy = null;
+if (Capacitor.getPlatform() === 'ios') {
+  privacy = installPrivacy({ native: window.AkronNative });
+  window.AkronNative.allowSend = privacy.allowSend;
+  window.AkronNative.forgetAllowSend = privacy.withdraw;
+}
+
 // Synced chats (encrypted session sync, read only): a menu entry and its screen, once the page is there.
 // Hunt 53: the page's "Forget this computer" (remote.js forgetAll) also calls sync.forget(), so the group key, device token
 // and the synced chats' cache go with the pairing.
-const startSync = () => { try { window.AkronNative.sync = installSync({ native: window.AkronNative, CapacitorHttp }).sync; } catch (e) { console.error('sync screen', e); } };
+const startSync = () => { try { window.AkronNative.sync = installSync({ native: window.AkronNative, CapacitorHttp }).sync; } catch (e) { console.error('sync screen', e); } if (privacy) privacy.mount(); };
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', startSync, { once: true });
 else startSync();

@@ -5,6 +5,13 @@ The phone app for Akron Code's Remote Control. It runs the same page as
 what a browser tab cannot: the pairing secret in the Keychain / Keystore, the QR scanner, the
 Face ID / fingerprint lock, and notifications.
 
+The QR scanner is two things: Google's ML Kit on Android, and `ios/App/App/QrScanner.swift` on
+iPhone and iPad, because the ML Kit plugin does not support Swift packages (`cap sync` warns about
+it; that is expected). On iPhone and iPad the app also asks once, before the first message, whether
+what is typed may go to the AI service chosen on the computer, and has *Privacy and support* in the
+menu (`src/privacy-ui.mjs`; App Review Guidelines 5.1.1, 5.1.2 and 1.5). `test/store.test.mjs`
+keeps both.
+
 ```sh
 npm ci
 npm test            # build checks (no device needed)
@@ -72,8 +79,9 @@ ignores them.
    key with **Apple Push Notifications service (APNs)** enabled. Download the **`.p8`** file
    (it can be downloaded only once) and note its **Key ID** and your **Team ID**.
 2. In Xcode, open `ios/App/App.xcodeproj`, select the *App* target, and under *Signing &
-   Capabilities* add **Push Notifications**. This writes the `aps-environment` entitlement and
-   needs a signing team; the simulator build (`npm run ios:sim`) does not need it.
+   Capabilities* choose your team. The `aps-environment` entitlement is already in
+   `App/App.entitlements`; Xcode turns on **Push Notifications** for the App ID when it signs. The
+   simulator build (`npm run ios:sim`) needs no team.
 3. `AppDelegate.swift` already passes the device token to Capacitor.
 
 **Server (`/etc/akroncode/app.env`, see `website/app/.env.example`)**
