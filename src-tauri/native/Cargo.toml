@@ -19,7 +19,7 @@ crate-type = ["cdylib", "rlib"]
 default = ["node", "pty", "files", "db", "secrets", "os"]
 node = ["dep:napi", "dep:napi-derive"]
 pty = ["dep:portable-pty"]
-files = ["dep:notify", "dep:ignore", "dep:grep-searcher", "dep:grep-regex", "dep:grep-matcher"]
+files = ["dep:notify", "dep:ignore", "dep:grep-searcher", "dep:grep-regex", "dep:grep-matcher", "dep:grep-printer"]
 db = ["dep:rusqlite"]
 secrets = []
 os = ["dep:windows-sys"]
@@ -37,6 +37,7 @@ ignore = { version = "=0.4.35", optional = true }
 grep-searcher = { version = "=0.1.16", optional = true }
 grep-regex = { version = "=0.1.14", optional = true }
 grep-matcher = { version = "=0.1.8", optional = true }
+grep-printer = { version = "=0.3.1", default-features = false, optional = true }
 rusqlite = { version = "=0.44.0", features = ["bundled"], optional = true }
 
 [target.'cfg(windows)'.dependencies]
