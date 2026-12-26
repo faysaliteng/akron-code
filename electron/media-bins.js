@@ -28,7 +28,7 @@ function resolveBinary(installerPkg, names = [], opts = {}) {
   const now = Date.now();
   const hit = _binCache.get(key);
   if (hit && !opts.fresh) {
-    if (hit.path && fs.existsSync(hit.path)) return hit.path;
+    if (hit.path && fs.existsSync(hit.path) && !isStandIn(hit.path)) return hit.path;
     if (!hit.path && now - hit.at < BIN_MISS_TTL_MS) return '';
   }
   const found = resolveBinaryUncached(installerPkg, names, opts);

@@ -9,9 +9,9 @@ Made by `node scripts/tauri/parity.js --write` from the code of version 1.8.71; 
 |  | lines | macOS works / worse / missing | Windows | Linux |
 |---|---|---|---|---|
 | Features | 47 | 25 / 16 / 6 | 15 / 24 / 8 | 23 / 17 / 7 |
-| Channels | 707 | 689 / 4 / 14 | 649 / 43 / 15 | 685 / 8 / 14 |
+| Channels | 708 | 690 / 4 / 14 | 650 / 43 / 15 | 686 / 8 / 14 |
 | Electron calls and events in use | 195 | 153 / 26 / 16 | 145 / 30 / 20 | 153 / 25 / 17 |
-| Pages and views (files) | 188 | 146 / 39 / 3 | 124 / 61 / 3 | 142 / 43 / 3 |
+| Pages and views (files) | 189 | 147 / 39 / 3 | 125 / 61 / 3 | 143 / 43 / 3 |
 | Browser abilities the window uses | 20 | 17 / 2 / 1 | 18 / 1 / 1 | 17 / 2 / 1 |
 
 ## Features
@@ -64,7 +64,7 @@ Made by `node scripts/tauri/parity.js --write` from the code of version 1.8.71; 
 | Sign-ins of the browser pane are taken over | missing | missing | missing | - / - / - | cookies lie in Chromium's file |
 | Crash reports and stall watch (6) | worse | worse | worse | - / - / - | crashes and errors of the page are not seen |
 | Download and installation for this system | worse | missing | missing | - / - / - | macOS: a test build; Windows and Linux were never built |
-| Everything else (channels in none of the lines above) (190) | worse | worse | worse | - / - / - | 190 channels |
+| Everything else (channels in none of the lines above) (191) | worse | worse | worse | - / - / - | 191 channels |
 
 ## Electron calls and events that do not yet work the same
 
@@ -128,7 +128,7 @@ Made by `node scripts/tauri/parity.js --write` from the code of version 1.8.71; 
 
 ## Channels that reach one of them
 
-All other channels of the 707 have their handler and reach no gap.
+All other channels of the 708 have their handler and reach no gap.
 
 | Channel | macOS | Windows | Linux | through |
 |---|---|---|---|---|

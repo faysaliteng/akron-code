@@ -5101,4 +5101,15 @@
 "{name}: unpacking":"{name}: আনপ্যাক হচ্ছে",
 "{name} is missing, and there is no internet connection to fetch it ({size} MB).":"{name} নেই, আর এটি আনার জন্য ইন্টারনেট সংযোগ নেই ({size} MB)।",
 "{name} is missing, and fetching it is turned off in Settings › Permissions & Privacy.":"{name} নেই, আর সেটিংস › পারমিশন ও গোপনীয়তা-তে এটি আনা বন্ধ আছে।",
-"{name} could not be fetched. Akron Code tries again when it is needed.":"{name} আনা যায়নি। দরকার হলে Akron Code আবার চেষ্টা করবে।"}
+"{name} could not be fetched. Akron Code tries again when it is needed.":"{name} আনা যায়নি। দরকার হলে Akron Code আবার চেষ্টা করবে।",
+"Tools fetched when needed":"প্রয়োজনে আনা টুল",
+"Git, Python, Node.js, the video tools and the language servers come the first time a job needs them. Get them all now if you will be without internet.":"Git, Python, Node.js, ভিডিও টুল ও ভাষা সার্ভার প্রথমবার কোনো কাজে লাগলে আনা হয়। ইন্টারনেট ছাড়া থাকতে হলে এখনই সব এনে রাখুন।",
+"They take {size} MB on this computer.":"এগুলো এই কম্পিউটারে {size} MB জায়গা নেয়।",
+"Nothing has been fetched yet.":"এখনও কিছু আনা হয়নি।",
+"Everything is here.":"সবকিছু এখানে আছে।",
+"Get everything now ({size} MB)":"এখনই সব আনুন ({size} MB)",
+"Remove fetched tools":"আনা টুল সরান",
+"Click again to remove them":"সরাতে আবার ক্লিক করুন",
+"Freed {size} MB. A tool comes back when a job needs it.":"{size} MB খালি হয়েছে। কোনো কাজে লাগলে টুলটি আবার আসে।",
+"In use, so they stay: {names}.":"ব্যবহারে আছে, তাই থাকছে: {names}।",
+"Could not be removed: {names}.":"সরানো যায়নি: {names}।"}
