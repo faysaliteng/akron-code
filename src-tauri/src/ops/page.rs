@@ -107,6 +107,13 @@ fn contents() -> std::sync::MutexGuard<'static, HashMap<String, Content>> {
 fn own(label: &str) -> bool {
     !contents().contains_key(label)
 }
+/// Whether the window stands there. On macOS a page is told so for a moment though it does not (mac.rs, `asks`).
+pub fn is_visible(w: &tauri::Window<Wry>) -> bool {
+    #[cfg(target_os = "macos")]
+    return os::is_visible(w);
+    #[cfg(not(target_os = "macos"))]
+    w.is_visible().unwrap_or(false)
+}
 /// A test with a microphone that WebKit makes up; the real one is never opened by a test.
 #[cfg(all(feature = "drive", any(target_os = "macos", target_os = "linux")))]
 fn made_up_microphone() -> bool {
