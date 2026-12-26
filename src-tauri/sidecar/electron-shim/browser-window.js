@@ -227,8 +227,8 @@ class BrowserWindow extends EventEmitter {
   }
   _onPage(m) {
     const wc = this.webContents;
-    if (m.e === 'gone') { // the page's process has ended; WebKit gives no reason
-      const why = { reason: 'crashed', exitCode: 0 };
+    if (m.e === 'gone') { // the page's process has ended; only Windows gives a reason
+      const why = { reason: m.reason || 'crashed', exitCode: m.code || 0 };
       wc._loading = false;
       wc.emit('render-process-gone', preventable(), why);
       if (appRef) appRef.emit('render-process-gone', preventable(), wc, why);

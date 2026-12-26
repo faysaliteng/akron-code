@@ -328,8 +328,14 @@ fn environment(app: &AppHandle, done: Done<Result<ICoreWebView2Environment, Stri
         done(r.map_err(why).and_then(|()| e.ok_or_else(|| "no WebView2".into())).inspect(|e| ENV.with(|l| *l.borrow_mut() = Some(e.clone()))));
         Ok(())
     }));
+    let options = crate::ops::window::drawing().map(|more| {
+        let o = CoreWebView2EnvironmentOptions::default();
+        // SAFETY: a fresh object that nobody else has.
+        unsafe { o.set_additional_browser_arguments(more.to_string()) };
+        ICoreWebView2EnvironmentOptions::from(o)
+    });
     // SAFETY: on the main thread; the strings live during the call.
-    unsafe { CreateCoreWebView2EnvironmentWithOptions(PCWSTR::null(), &HSTRING::from(dir.as_os_str()), None, &h) }.map_err(why)
+    unsafe { CreateCoreWebView2EnvironmentWithOptions(PCWSTR::null(), &HSTRING::from(dir.as_os_str()), options.as_ref(), &h) }.map_err(why)
 }
 
 fn create(app: &AppHandle, id: u64, a: Value) -> Result<Value, String> {

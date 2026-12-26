@@ -1,6 +1,8 @@
 'use strict';
 // Windows, beyond the calls that ../browser-window.js sends itself: how solid a window is, its hole, level, desktops and
 // parent, showing it without the keyboard, and who this app is to the system. Rust side: src-tauri/src/ops/window.rs.
+const fs = require('fs');
+const path = require('path');
 const area = require('../../channel').area('window');
 
 const STILL_MS = 400; // a window that is being zoomed passes through sizes that nobody chose
@@ -53,6 +55,7 @@ function install(electron, hello, platform = process.platform) {
     const o = this._opts; const plan = { ...this._plan };
     // Clicks on a window that never has the keyboard, or floats over other apps, count at once (SwoopDive's Stop).
     if (mac && (o.acceptFirstMouse || o.alwaysOnTop || o.focusable === false || o.type === 'panel')) plan.firstMouse = true;
+    if (o.webPreferences && o.webPreferences.backgroundThrottling === false) plan.awake = true;
     if (o.focusable === false) plan.focusable = false;
     if (win32 && o.titleBarStyle === 'hidden') plan.frameless = true; // the app draws its own strip, with the window's buttons in it (bridge/caption.js)
     for (const k of ['minimizable', 'maximizable', 'closable']) if (o[k] === false) plan[k] = false;
@@ -144,6 +147,49 @@ function install(electron, hello, platform = process.platform) {
     this._still = setTimeout(() => { if (!this._destroyed && this.isNormal()) this._normal = b; }, STILL_MS); if (this._still.unref) this._still.unref();
   };
   B.getNormalBounds = function getNormalBounds() { return !this.isNormal() && this._normal ? { ...this._normal } : this.getBounds(); };
+
+  // ---- pages and helpers that end. macOS and Linux tell of the page alone (host.rs, linux.rs); Windows tells of all of them,
+  // once for every window, so the same helper counts once.
+  const byLabel = (label) => electron.BrowserWindow.getAllWindows().find((w) => w._label === label);
+  let last = { what: '', at: 0 };
+  area.on('ended', ({ label, what, reason, code }) => {
+    const w = byLabel(label);
+    if (what === 'page') { if (w) w._onPage({ e: 'gone', reason, code }); return; }
+    if (what === 'still') { if (w) w.emit('unresponsive'); return; }
+    const now = Date.now(); if (last.what === what && now - last.at < 3000) return; last = { what, at: now };
+    app.emit('child-process-gone', {}, { type: what, reason, exitCode: code, name: what });
+    // Without WebView2's own process every window is dead: under Electron that was the end of the app. It starts again, but never in a loop.
+    if (what === 'Browser') { if (process.uptime() > 60) app.relaunch(); app.exit(1); }
+  });
+
+  // ---- a page that does not answer (Chromium said so by itself; electron/renderer-recovery.js offers to load it again).
+  // Only the window somebody works in is asked: the system slows down the others.
+  if (!win32) {
+    const WATCH_MS = 15000; const SILENT_MS = 30000;
+    const timer = setInterval(() => {
+      const w = electron.BrowserWindow.getFocusedWindow(); const wc = w && w.webContents;
+      if (!w || w._destroyed || !w._created || w._preload !== 'main' || w._asked || wc.isLoading()) return;
+      const asked = Date.now(); const id = setInterval(() => {
+        const past = Date.now() - asked; if (past < SILENT_MS) return;
+        clearInterval(id); if (past < SILENT_MS + 5000 && !w._destroyed) { w._silent = true; w.emit('unresponsive'); } else w._asked = false; // the computer slept
+      }, 1000); if (id.unref) id.unref();
+      w._asked = true;
+      const over = () => { clearInterval(id); w._asked = false; if (w._silent) { w._silent = false; if (!w._destroyed) w.emit('responsive'); } };
+      wc.executeJavaScript('1').then(over, over);
+    }, WATCH_MS);
+    if (timer.unref) timer.unref();
+  }
+
+  // ---- what the app's own pages keep. What Chromium left in the old version's folder is read by nobody any more.
+  const LEFT = ['Cache', 'Code Cache', 'GPUCache', 'DawnGraphiteCache', 'DawnWebGPUCache', 'GrShaderCache', 'ShaderCache'];
+  const own0 = electron.session.defaultSession;
+  own0.clearCache = async () => {
+    const dir = app.getPath('userData');
+    await Promise.all(LEFT.map((n) => fs.promises.rm(path.join(dir, n), { recursive: true, force: true }).catch(() => {})));
+    await area.call('clear', { what: 'cache' });
+  };
+  own0.clearCodeCaches = () => Promise.resolve(); // the system's web view keeps them with the others
+  own0.clearStorageData = () => area.call('clear', { what: 'all' }).then(() => undefined);
 
   require('../links').install(electron, area, platform);
   require('../menu-keys').install(electron, platform, require('../../channel'));

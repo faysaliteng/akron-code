@@ -8,7 +8,7 @@ const ask = (op, args, key) => { const a = area(); if (!a) return null; try { re
 module.exports = {
   idleSeconds: () => { const s = ask('idle', {}, 'seconds'); return s === null ? null : Math.max(0, Math.floor(s)); },
   accessibility: (prompt = false) => ask('accessibility', { ask: Boolean(prompt) }, 'trusted'),
-  screen: () => ask('screen', {}, 'granted'),
+  screen: (prompt = false) => ask('screen', { ask: Boolean(prompt) }, 'granted'),
   /** Its functions throw when Windows refuses; null on the other systems. */
   entries() {
     const a = area();
