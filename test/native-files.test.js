@@ -174,6 +174,17 @@ test('search text: byte for byte what `rg --sort path` prints', both, async (t) 
   both.end(heavy ? 700 : 260);
 });
 
+test('a file that is named itself is looked at in one piece, as ripgrep does outside macOS', both, async (t) => {
+  const cwd = project(t); const target = path.join(cwd, 'late-binary.txt');
+  const ask = async (o) => (await files.grep({ mode: 'content', cwd, target, globs: [], context: 0, maxOut: 1 << 28, pattern: 'needle', ...o })).out;
+  const [parts, piece, own] = [await ask({ whole: false }), await ask({ whole: true }), await ask({})];
+  assert.match(piece, /^2603:needle after$/m); assert.doesNotMatch(parts, /^2603:/m); assert.match(parts, /binary file matches/);
+  assert.strictEqual(own, process.platform === 'darwin' ? parts : piece, 'each system its own way');
+  assert.strictEqual(await ask({ target: path.join(cwd, 'crlf.txt'), whole: true }), await ask({ target: path.join(cwd, 'crlf.txt'), whole: false }));
+  const big = path.join(cwd, 'larger.txt'); fs.writeFileSync(big, Buffer.alloc((64 << 20) + 1, 'a line\n'));
+  assert.strictEqual((await files.grep({ mode: 'content', cwd, target: big, globs: [], context: 0, maxOut: 1 << 20, pattern: 'needle', whole: true })).big, true, 'ripgrep itself is asked');
+});
+
 test('the Grep tool ends at its time or when the run is stopped, even when a disk does not answer', { skip: both.skip }, async (t) => {
   const cwd = temp(t, 'slow');
   const pipe = path.join(cwd, 'disk'); // opening it waits for a writer, as a network folder that is gone
