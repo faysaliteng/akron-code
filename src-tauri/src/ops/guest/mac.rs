@@ -260,6 +260,7 @@ define_class!(
         /// The app shows its own menu (electron/main.js, attachContextMenu); an empty one is not shown.
         #[unsafe(method(willOpenMenu:withEvent:))]
         fn will_open_menu(&self, menu: &NSMenu, _event: &NSEvent) {
+            crate::ops::page::no_menu_in_a_test();
             menu.removeAllItems();
         }
     }
@@ -294,6 +295,8 @@ struct EyesState {
     /// A page of ours stands for one that did not load; it is no event of the guest.
     own_page: Cell<bool>,
     saves: RefCell<HashMap<usize, u64>>,
+    /// The back end's number of the load, so that it knows the end of an older one that crossed its own on the way.
+    no: Cell<u64>,
 }
 
 define_class!(
@@ -369,7 +372,7 @@ define_class!(
                 tell(self.ivars().id, "shown", Value::Null);
                 return;
             }
-            tell(self.ivars().id, "finish", json!({ "url": address(view.URL()), "mine": self.is_mine(n) }));
+            tell(self.ivars().id, "finish", json!({ "url": address(view.URL()), "mine": self.is_mine(n), "no": self.ivars().no.get() }));
         }
         #[unsafe(method(webView:didFailProvisionalNavigation:withError:))]
         unsafe fn failed_early(&self, _v: &WKWebView, n: Option<&WKNavigation>, e: &NSError) {
@@ -463,6 +466,7 @@ impl Eyes {
             at: RefCell::new(String::new()),
             own_page: Cell::new(false),
             saves: RefCell::new(HashMap::new()),
+            no: Cell::new(0),
         });
         // SAFETY: the plain initializer of NSObject.
         unsafe { msg_send![super(this), init] }
@@ -486,7 +490,8 @@ impl Eyes {
             tell(iv.id, "shown", Value::Null);
             return;
         }
-        if early && mine {
+        let own = e.domain().to_string() == "WebKitErrorDomain"; // it became a download, or was refused: no newer load has taken its place
+        if early && (mine || own) {
             iv.going.set(false);
         }
         let info = e.userInfo();
@@ -496,7 +501,7 @@ impl Eyes {
             .unwrap_or_default();
         let v = json!({
             "url": url, "code": e.code(), "domain": e.domain().to_string(), "text": e.localizedDescription().to_string(),
-            "early": early, "mine": mine,
+            "early": early, "mine": mine, "no": iv.no.get(),
         });
         tell(iv.id, "fail", v);
     }
@@ -504,7 +509,8 @@ impl Eyes {
     fn changed(&self, key: &str, view: &WKWebView) {
         let iv = self.ivars();
         let state = state_of(view);
-        let url = state["url"].as_str().unwrap_or("").to_string();
+        // While a page is on its way WebKit already names its address, and a link that becomes a download never arrives there.
+        let url = committed(view).unwrap_or_else(|| state["url"].as_str().unwrap_or("").to_string());
         if key == "URL" && !iv.going.get() && !iv.own_page.get() && !url.is_empty() && *iv.at.borrow() != url && !iv.at.borrow().is_empty() {
             *iv.at.borrow_mut() = url.clone();
             tell(iv.id, "moved", json!({ "url": url }));
@@ -601,6 +607,17 @@ fn same_address(a: &str, b: &str) -> bool {
     a.trim_end_matches('/') == b.trim_end_matches('/')
 }
 
+/// The address of the page that stands there, not of one that is on its way.
+fn committed(view: &WKWebView) -> Option<String> {
+    // SAFETY: asked for first; a plain property, on the main thread.
+    unsafe {
+        if !view.respondsToSelector(sel!(_committedURL)) {
+            return None;
+        }
+        let u: Option<Retained<NSURL>> = msg_send![view, _committedURL];
+        Some(address(u))
+    }
+}
 fn state_of(view: &WKWebView) -> Value {
     // SAFETY: plain properties, on the main thread.
     unsafe {
@@ -644,6 +661,18 @@ pub fn run(app: &AppHandle, name: &str, a: &Value) -> Result<Value, String> {
         "place" => with(app, id, move |g, _| {
             place(g, &a);
             Ok(Value::Null)
+        }),
+        // For scripts/tauri/guest-check.js: a window outside the screens has no picture, so it puts one together from the
+        // pictures of both pages and what really holds here: place, size, order and the parts that are cut out.
+        #[cfg(feature = "drive")]
+        "test" => with(app, id, move |g, _| {
+            // SAFETY: only used here, on the main thread.
+            let up = unsafe { g.frame.superview() };
+            let at = g.main.convertRect_fromView(g.frame.frame(), up.as_deref());
+            let all: Vec<_> = up.iter().flat_map(|u| u.subviews().to_vec()).collect();
+            let place = |v: &NSView| all.iter().position(|x| std::ptr::eq(&**x, v));
+            let holes: Vec<_> = g.frame.ivars().holes.borrow().iter().map(|r| [r.origin.x, r.origin.y, r.size.width, r.size.height]).collect();
+            Ok(json!({ "at": [at.origin.x, at.origin.y, at.size.width, at.size.height], "hidden": g.frame.isHidden(), "above": place(&g.frame) > place(&g.main), "holes": holes }))
         }),
         "load" => with(app, id, move |g, _| load(g, &a)),
         "show" => with(app, id, move |g, _| show(g, &a)),
@@ -946,6 +975,7 @@ fn load(g: &Guest, a: &Value) -> Result<Value, String> {
     let url = text(a, "url");
     let to = NSURL::URLWithString(&NSString::from_str(url)).ok_or("ERR_INVALID_URL")?;
     let iv = g.eyes.ivars();
+    iv.no.set(a.get("no").and_then(Value::as_u64).unwrap_or(0));
     iv.own_page.set(false);
     iv.going.set(true);
     *iv.mine.borrow_mut() = None;

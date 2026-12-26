@@ -1,4 +1,4 @@
-//! Linux: WebKitGTK. Written after its documentation and type-checked, not tried on a computer yet.
+//! Linux: WebKitGTK. Written after its documentation and type-checked; GitHub's machine is the first that runs it.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -8,8 +8,8 @@ use gtk::prelude::*;
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager, Webview, Wry};
 use webkit2gtk::{
-    PrintOperation, PrintOperationExt, PrintOperationResponse, SettingsExt, SnapshotOptions, SnapshotRegion, UserContentInjectedFrames, UserContentManagerExt, UserScript, UserScriptInjectionTime,
-    WebView, WebViewExt,
+    PrintOperation, PrintOperationExt, PrintOperationResponse, SettingsExt, SnapshotOptions, SnapshotRegion, URIRequestExt, URIResponseExt, UserContentInjectedFrames, UserContentManagerExt, UserScript,
+    UserScriptInjectionTime, WebResource, WebResourceExt, WebView, WebViewExt,
 };
 
 use super::{flag, heard, number, on_main, text, texts, Frame, Paper, Way};
@@ -20,6 +20,7 @@ const WORLD: &str = "akron-page";
 thread_local! {
     static VIEWS: RefCell<HashMap<String, WebView>> = RefCell::default();
     static OPEN: RefCell<HashMap<u64, (gtk::MessageDialog, i32)>> = RefCell::default();
+    static MENU: RefCell<Option<gtk::Menu>> = const { RefCell::new(None) };
 }
 const NEVER: Option<&gtk::gio::Cancellable> = None;
 
@@ -45,16 +46,43 @@ pub fn attach(w: &Webview<Wry>) {
     let (app, label) = (w.app_handle().clone(), w.label().to_string());
     let done = w.with_webview(move |p| {
         let view = p.inner();
+        // The microphone: WebKitGTK has it switched off, and then the page is not even asked. Who may use it is decided by
+        // the app's own rule (host.rs, `permission`).
+        if let Some(s) = WebViewExt::settings(&view) {
+            s.set_enable_media_stream(true);
+            #[cfg(feature = "drive")]
+            if super::made_up_microphone() {
+                s.set_enable_mock_capture_devices(true);
+            }
+            if super::own(&label) {
+                without(&s, &[c"GetUserMediaRequiresFocus"]);
+            }
+            // Since 2.54 WebKitGTK draws anew only what has changed. A window that lets the desktop shine through then lacks
+            // whatever has no layer of its own (seen on Kali); there everything is drawn, as it was before.
+            if view.background_color().alpha() < 1.0 {
+                without(&s, &[c"PropagateDamagingInformation", c"UseDamagingInformationForCompositing", c"UnifyDamagedRegions"]);
+            }
+        }
+        if let Some(c) = view.context() {
+            spelling::begin(&c);
+        }
         if let Some(m) = view.user_content_manager() {
-            m.register_script_message_handler_in_world("akronPage", WORLD);
+            if super::own(&label) {
+                m.add_script(&UserScript::new(include_str!("../../../bridge/mic-linux.js"), UserContentInjectedFrames::TopFrame, UserScriptInjectionTime::Start, &[], &[]));
+            }
+            // Tauri listens to every message of the usual kind, whatever its name, and answers one that is not its own with an
+            // error in the page's console. That error came back here as a message, and so on without an end. The kind that
+            // can be answered has a signal of its own, which Tauri does not hear.
+            m.register_script_message_handler_with_reply("akronPage", Some(WORLD));
             let own = label.clone();
-            m.connect_script_message_received(Some("akronPage"), move |_, r| {
-                if let Some(m) = r.js_value().and_then(|v| serde_json::from_str(&v.to_string()).ok()) {
+            m.connect_local("script-message-with-reply-received::akronPage", false, move |v| {
+                if let Some(m) = v.get(1).and_then(|v| v.get::<javascriptcore::Value>().ok()).and_then(|v| serde_json::from_str(&v.to_string()).ok()) {
                     heard(&app, &own, &m);
                 }
+                Some(false.to_value())
             });
             // WebKitGTK gives a page's keys and clicks to nobody else either; the script tells of those a person made.
-            let script = format!("globalThis.__akronInput = true;\n{}", super::EVENTS_JS);
+            let script = format!("globalThis.__akronInput = globalThis.__akronWords = true;\n{}", super::EVENTS_JS);
             m.add_script(&UserScript::for_world(&script, UserContentInjectedFrames::AllFrames, UserScriptInjectionTime::Start, WORLD, &[], &[]));
         }
         let own = label.clone();
@@ -64,12 +92,60 @@ pub fn attach(w: &Webview<Wry>) {
             crate::ops::event("page", "failed", json!({ "label": own, "domain": "net", "code": chromium(e), "text": e.message(), "url": url }));
             false
         });
+        // The page's process has ended: the page stays white until the back end loads it again (electron/renderer-recovery.js).
+        let own = label.clone();
+        view.connect_web_process_terminated(move |_, _| crate::host::page_gone(&own));
+        let own = label.clone();
+        view.connect_resource_load_started(move |v, r, q| watch(&own, v, r, q.http_method().map(|m| m.to_string()).unwrap_or_default()));
         let own = label.clone();
         view.connect_destroy(move |_| drop(VIEWS.with_borrow_mut(|v| v.remove(&own))));
         VIEWS.with_borrow_mut(|v| v.insert(label, view));
     });
     if let Err(e) = done {
         eprintln!("[page] {e}");
+    }
+}
+/// Switches rules of WebKit off. The calls are there since 2.42, and the app runs on 2.40: so each is looked for first.
+fn without(s: &webkit2gtk::Settings, names: &[&std::ffi::CStr]) {
+    use gtk::glib::translate::ToGlibPtr;
+    use std::ffi::{c_char, c_int, c_void, CStr};
+    type P = *mut c_void;
+    extern "C" {
+        fn dlsym(library: P, name: *const c_char) -> P;
+    }
+    let own: *mut webkit2gtk::ffi::WebKitSettings = s.to_glib_none().0;
+    // SAFETY: the types are those of WebKitSettings.h and WebKitFeature.h; the list is ours and is given back, its entries
+    // live as long as it does; `own` is a living object, and this is the main thread.
+    unsafe {
+        let of = |name: &CStr| Some(dlsym(std::ptr::null_mut(), name.as_ptr())).filter(|p| !p.is_null());
+        let (Some(all), Some(count), Some(get), Some(name), Some(set), Some(done)) = (
+            of(c"webkit_settings_get_all_features"),
+            of(c"webkit_feature_list_get_length"),
+            of(c"webkit_feature_list_get"),
+            of(c"webkit_feature_get_identifier"),
+            of(c"webkit_settings_set_feature_enabled"),
+            of(c"webkit_feature_list_unref"),
+        ) else {
+            return;
+        };
+        let all: extern "C" fn() -> P = std::mem::transmute(all);
+        let count: extern "C" fn(P) -> usize = std::mem::transmute(count);
+        let get: extern "C" fn(P, usize) -> P = std::mem::transmute(get);
+        let name: extern "C" fn(P) -> *const c_char = std::mem::transmute(name);
+        let set: extern "C" fn(P, P, c_int) = std::mem::transmute(set);
+        let done: extern "C" fn(P) = std::mem::transmute(done);
+        let list = all();
+        if list.is_null() {
+            return;
+        }
+        for i in 0..count(list) {
+            let f = get(list, i);
+            let id = name(f);
+            if !id.is_null() && names.contains(&CStr::from_ptr(id)) {
+                set(own.cast(), f, 0);
+            }
+        }
+        done(list);
     }
 }
 /// The reason in Chromium's numbers.
@@ -94,11 +170,138 @@ fn chromium(e: &gtk::glib::Error) -> i32 {
     }
 }
 
-/// WebKitGTK puts its guesses only into its own menu.
-pub fn misspelt(_: &str) -> Option<Vec<String>> {
-    None
+/// WebKitGTK puts its guesses only into its own menu, so the dictionaries it uses are asked directly.
+pub fn misspelt(word: &str) -> Option<Vec<String>> {
+    spelling::guesses(word)
 }
-pub const SEES_REQUESTS: bool = false;
+mod spelling {
+    use std::ffi::{c_char, c_int, c_void, CStr, CString};
+    use std::sync::OnceLock;
+    use webkit2gtk::{WebContext, WebContextExt};
+
+    /// The languages of the desktop as dictionaries name them ("de_CH", then "de"); English where it names none.
+    fn languages() -> Vec<String> {
+        let mut l: Vec<String> = gtk::glib::language_names().iter().map(|n| n.to_string()).filter(|n| n != "C" && n != "POSIX" && !n.contains(['.', '@'])).collect();
+        l.dedup();
+        if l.is_empty() {
+            l.push("en_US".into());
+        }
+        l
+    }
+    pub fn begin(c: &WebContext) {
+        let l = languages();
+        c.set_spell_checking_languages(&l.iter().map(String::as_str).collect::<Vec<_>>());
+        c.set_spell_checking_enabled(true);
+    }
+
+    extern "C" {
+        fn dlopen(name: *const c_char, how: c_int) -> *mut c_void;
+        fn dlsym(library: *mut c_void, name: *const c_char) -> *mut c_void;
+    }
+    /// Enchant, the library that WebKitGTK itself asks (each of its packages needs it, so it is there without a word of ours).
+    struct Enchant {
+        check: unsafe extern "C" fn(*mut c_void, *const c_char, isize) -> c_int,
+        suggest: unsafe extern "C" fn(*mut c_void, *const c_char, isize, *mut usize) -> *mut *mut c_char,
+        free: unsafe extern "C" fn(*mut c_void, *mut *mut c_char),
+        dictionaries: Vec<*mut c_void>,
+    }
+    // SAFETY: used on the main thread only (page.rs, `menu`), and the dictionaries live as long as the program.
+    unsafe impl Send for Enchant {}
+    unsafe impl Sync for Enchant {}
+
+    fn enchant() -> Option<&'static Enchant> {
+        static ONE: OnceLock<Option<Enchant>> = OnceLock::new();
+        // SAFETY: the names and forms are those of enchant.h, the same in every 2.x; a name that is missing ends it.
+        ONE.get_or_init(|| unsafe {
+            let library = dlopen(c"libenchant-2.so.2".as_ptr(), 2); // RTLD_NOW
+            if library.is_null() {
+                return None;
+            }
+            let of = |name: &CStr| Some(dlsym(library, name.as_ptr())).filter(|p| !p.is_null());
+            let begin: unsafe extern "C" fn() -> *mut c_void = std::mem::transmute(of(c"enchant_broker_init")?);
+            let ask: unsafe extern "C" fn(*mut c_void, *const c_char) -> *mut c_void = std::mem::transmute(of(c"enchant_broker_request_dict")?);
+            let broker = begin();
+            if broker.is_null() {
+                return None;
+            }
+            let dictionaries: Vec<_> = languages().into_iter().filter_map(|l| CString::new(l).ok()).map(|l| ask(broker, l.as_ptr())).filter(|d| !d.is_null()).collect();
+            Some(Enchant { check: std::mem::transmute(of(c"enchant_dict_check")?), suggest: std::mem::transmute(of(c"enchant_dict_suggest")?), free: std::mem::transmute(of(c"enchant_dict_free_string_list")?), dictionaries })
+        })
+        .as_ref()
+        .filter(|e| !e.dictionaries.is_empty())
+    }
+    /// `None`: right in one of the languages, or there is no dictionary.
+    pub fn guesses(word: &str) -> Option<Vec<String>> {
+        let e = enchant()?;
+        let (w, n) = (word.as_ptr().cast::<c_char>(), word.len() as isize);
+        // SAFETY: the word is given with its length; each list goes back to the dictionary that made it.
+        unsafe {
+            if e.dictionaries.iter().any(|d| (e.check)(*d, w, n) <= 0) {
+                return None;
+            }
+            let mut out: Vec<String> = vec![];
+            for d in &e.dictionaries {
+                let mut many = 0usize;
+                let list = (e.suggest)(*d, w, n, &mut many);
+                if list.is_null() {
+                    continue;
+                }
+                for i in 0..many {
+                    let g = CStr::from_ptr(*list.add(i)).to_string_lossy().into_owned();
+                    if !out.contains(&g) {
+                        out.push(g);
+                    }
+                }
+                (e.free)(*d, list);
+            }
+            out.truncate(5);
+            Some(out)
+        }
+    }
+}
+
+/// WebKitGTK tells of every request of a page and how it ended. The page's own knowledge (page-events.js) has no status
+/// for much of it and does not hear of a failed `fetch`.
+pub const SEES_REQUESTS: bool = true;
+fn watch(label: &str, view: &WebView, r: &WebResource, method: String) {
+    use std::{cell::Cell, rc::Rc};
+    let (main, over) = (view.main_resource().is_some_and(|m| m == *r), Rc::new(Cell::new(false)));
+    let tell = {
+        let label = label.to_string();
+        move |r: &WebResource, error: Option<&gtk::glib::Error>| {
+            if over.replace(true) {
+                return; // a failure is told first, then the end
+            }
+            let answer = r.response();
+            let status = if error.is_some() { 0 } else { answer.as_ref().map_or(0, |a| a.status_code()) };
+            // Of the app's own pages only what went wrong; a page that is being checked is counted in full.
+            if error.is_none() && status < 400 && !super::contents().contains_key(&label) {
+                return;
+            }
+            let url = r.uri().map(|u| u.chars().take(2000).collect::<String>()).unwrap_or_default();
+            let kind = if main { "mainFrame" } else { kind(answer.and_then(|a| a.mime_type()).as_deref().unwrap_or("")) };
+            // A file and the app's own addresses have no status; Chromium calls them 200.
+            let status = if status == 0 && error.is_none() { 200 } else { status };
+            crate::ops::event("page", "resource", json!({ "label": label, "url": url, "method": method, "type": kind, "status": status, "error": error.map(|e| json!({ "domain": "net", "code": chromium(e) })), "cached": false }));
+        }
+    };
+    let failed = tell.clone();
+    r.connect_failed(move |r, e| failed(r, Some(e)));
+    r.connect_finished(move |r| tell(r, None));
+}
+/// WebKitGTK does not say what a request was for; what came says it well enough.
+fn kind(mime: &str) -> &'static str {
+    match mime.split('/').next().unwrap_or("") {
+        "image" => "image",
+        "audio" | "video" => "media",
+        "font" => "font",
+        _ if mime == "text/css" => "stylesheet",
+        _ if mime.ends_with("javascript") => "script",
+        _ if mime == "text/html" => "subFrame",
+        _ if mime.ends_with("json") || mime == "text/plain" => "xhr",
+        _ => "other",
+    }
+}
 /// wry answers at once and does not say for which frame it asks, so `Way::Ask` is answered by `may_open`.
 pub fn frame() -> Frame {
     let _ = |w: Way| matches!(w, Way::Ask);
@@ -112,9 +315,18 @@ pub fn edit(app: &AppHandle, label: &str, cmd: &str, words: &str) -> Answer<Valu
     let name = match cmd {
         "insert" => {
             let words = words.to_string();
-            return on_view(app, label, move |v| {
-                v.execute_editing_command_with_argument("InsertText", &words);
-                Ok(Value::Null)
+            // The word that the right click hit is marked only now (page-events.js, `caretWord`). When it is no longer there, nothing is written.
+            return later(app, label, move |v, tx| {
+                let view = v.clone();
+                use javascriptcore::ValueExt;
+                v.evaluate_javascript("__akronTakeWord()", Some(WORLD), None, NEVER, move |r| {
+                    let there = r.is_ok_and(|v| v.to_boolean());
+                    if there {
+                        view.execute_editing_command_with_argument("InsertText", &words);
+                    }
+                    let _ = tx.send(if there { Ok(Value::Null) } else { Err("the word is no longer there".into()) });
+                });
+                Ok(())
             });
         }
         "undo" => "Undo",
@@ -350,7 +562,170 @@ pub fn close_dialog(app: &AppHandle, id: u64) -> Answer<()> {
     })
 }
 
+/// Opens a menu at the mouse and answers when it is closed. Until then the main thread goes on with everything else.
+pub fn popup(app: &AppHandle, label: &str, template: &Value) -> Answer<Value> {
+    let template = template.clone();
+    let own = app.clone();
+    later(app, label, move |v, tx| {
+        let menu = gtk::Menu::new();
+        rows(&own, &menu, &template);
+        // The menu holds an own reference to its window until it is destroyed; a second one takes the place of the first.
+        if let Some(old) = MENU.with_borrow_mut(|m| m.replace(menu.clone())) {
+            shut(old);
+        }
+        menu.set_property("attach-widget", v.upcast_ref::<gtk::Widget>());
+        menu.connect_selection_done(move |m| {
+            let _ = tx.send(Ok(Value::Null));
+            let ours = MENU.with_borrow_mut(|own| if own.as_ref() == Some(m) { own.take() } else { None });
+            if let Some(m) = ours {
+                gtk::glib::idle_add_local_once(move || shut(m)); // not while its own signal is still on the way
+            }
+        });
+        let (at, mouse) = v.window().zip(v.display().default_seat().and_then(|s| s.pointer())).ok_or("the page is not on the screen")?;
+        let (_, x, y, _) = at.device_position(&mouse);
+        // Without an event of a button GTK takes the menu for one that nobody asked for, and the release of the right button
+        // closes it again.
+        let mut e = gtk::gdk::Event::new(gtk::gdk::EventType::ButtonPress);
+        e.set_device(Some(&mouse));
+        // SAFETY: an event of this kind was just made, so it is a GdkEventButton; nobody else has it yet.
+        unsafe {
+            use gtk::glib::translate::ToGlibPtrMut;
+            let to: *mut gtk::gdk::ffi::GdkEvent = e.to_glib_none_mut().0;
+            (*to.cast::<gtk::gdk::ffi::GdkEventButton>()).time = (gtk::glib::monotonic_time() / 1000) as u32;
+        }
+        menu.popup_at_rect(&at, &gtk::gdk::Rectangle::new(x, y, 1, 1), gtk::gdk::Gravity::SouthEast, gtk::gdk::Gravity::NorthWest, Some(&e));
+        if !menu.is_visible() {
+            if let Some(m) = MENU.with_borrow_mut(Option::take) {
+                shut(m);
+            }
+            return Err("the menu could not be opened".into());
+        }
+        Ok(())
+    })
+}
+fn shut(m: gtk::Menu) {
+    // SAFETY: on the main thread, and nothing here uses the menu afterwards.
+    unsafe { m.destroy() };
+}
+fn rows(app: &AppHandle, into: &gtk::Menu, template: &Value) {
+    for v in template.as_array().into_iter().flatten().filter(|v| flag(v, "visible", true)) {
+        let kind = text(v, "type");
+        // As in Electron: one `&` marks the letter of the keyboard, two are one that is shown.
+        let name = text(v, "label").replace("&&", "\u{1}").replace('&', "").replace('\u{1}', "&");
+        let item: gtk::MenuItem = match kind {
+            "separator" => gtk::SeparatorMenuItem::new().upcast(),
+            "checkbox" | "radio" => {
+                let i = gtk::CheckMenuItem::with_label(&name);
+                i.set_draw_as_radio(kind == "radio");
+                i.set_active(flag(v, "checked", false));
+                i.upcast()
+            }
+            _ => gtk::MenuItem::with_label(&name),
+        };
+        item.set_sensitive(kind != "separator" && flag(v, "enabled", true));
+        if let Some(sub) = v.get("submenu").filter(|s| s.is_array()) {
+            let below = gtk::Menu::new();
+            rows(app, &below, sub);
+            item.set_submenu(Some(&below));
+        } else if kind != "separator" {
+            let (app, id) = (app.clone(), text(v, "id").to_string());
+            item.connect_activate(move |_| crate::bridge::notify(&app, json!({ "t": "menu", "id": id })));
+        }
+        into.append(&item);
+    }
+    into.show_all();
+}
+
+/// What only a test build can do: a click and a key as the system would send them, inside this process alone.
 #[cfg(feature = "drive")]
-pub fn test(_: &AppHandle, _: &str, _: &Value) -> Answer<Value> {
-    Err("not on this system".into())
+pub fn test(app: &AppHandle, label: &str, a: &Value) -> Answer<Value> {
+    let a = a.clone();
+    on_view(app, label, move |v| drive::test(v, &a))
+}
+#[cfg(feature = "drive")]
+mod drive {
+    use super::*;
+    use gtk::gdk::{self, ffi};
+    use gtk::glib::translate::{IntoGlib, IntoGlibPtr, ToGlibPtrMut};
+
+    pub fn test(v: &WebView, a: &Value) -> Answer<Value> {
+        let own = v.toplevel().and_then(|w| w.downcast::<gtk::Window>().ok()).ok_or("no window")?;
+        match text(a, "do") {
+            "rightClick" => {
+                let (x, y) = (number(a, "x").unwrap_or(0.0), number(a, "y").unwrap_or(0.0));
+                for kind in [gdk::EventType::ButtonPress, gdk::EventType::ButtonRelease] {
+                    let (mut e, w) = event(v, kind)?;
+                    let (_, left, top) = w.origin();
+                    // SAFETY: an event of this kind was just made, so it is a GdkEventButton; nobody else has it yet.
+                    unsafe {
+                        let to: *mut ffi::GdkEvent = e.to_glib_none_mut().0;
+                        let b = to.cast::<ffi::GdkEventButton>();
+                        (*b).window = w.into_glib_ptr(); // the event gives it back when it is freed
+                        ((*b).x, (*b).y) = (x, y);
+                        ((*b).x_root, (*b).y_root) = (x + f64::from(left), y + f64::from(top));
+                        (*b).button = 3;
+                    }
+                    e.set_device(gdk::Display::default().and_then(|d| d.default_seat()).and_then(|s| s.pointer()).as_ref());
+                    v.event(&e);
+                }
+                Ok(json!({ "width": v.allocated_width(), "height": v.allocated_height() }))
+            }
+            "key" => {
+                let sign = text(a, "key").chars().next().ok_or("no key")?;
+                let value = gdk::keys::Key::from_unicode(sign);
+                v.grab_focus();
+                for kind in [gdk::EventType::KeyPress, gdk::EventType::KeyRelease] {
+                    let (mut e, w) = event(v, kind)?;
+                    let code = gdk::Display::default().and_then(|d| gdk::Keymap::for_display(&d)).and_then(|m| m.entries_for_keyval(*value).first().map(|k| k.keycode()));
+                    // SAFETY: as above, a GdkEventKey.
+                    unsafe {
+                        let to: *mut ffi::GdkEvent = e.to_glib_none_mut().0;
+                        let k = to.cast::<ffi::GdkEventKey>();
+                        (*k).window = w.into_glib_ptr();
+                        (*k).keyval = value.into_glib();
+                        (*k).hardware_keycode = code.unwrap_or(0) as u16;
+                    }
+                    e.set_device(gdk::Display::default().and_then(|d| d.default_seat()).and_then(|s| s.keyboard()).as_ref());
+                    v.event(&e);
+                }
+                Ok(Value::Null)
+            }
+            "clipboard" => Ok(json!(gtk::Clipboard::get(&gdk::SELECTION_CLIPBOARD).wait_for_text().map(|t| t.to_string()))),
+            // The question that is open: what it says, its buttons with their keys; `press` takes one of them.
+            "sheet" => {
+                let Some((d, cancel)) = OPEN.with_borrow(|o| o.values().next().cloned()) else { return Ok(Value::Null) };
+                let buttons: Vec<(u16, gtk::Button)> = (0..20).filter_map(|i| Some((i, d.widget_for_response(gtk::ResponseType::Other(i))?.downcast().ok()?))).collect();
+                let title = |b: &gtk::Button| b.label().map(|t| t.to_string()).unwrap_or_default();
+                let said: Vec<Option<String>> = ["text", "secondary-text"].map(|p| d.property(p)).into();
+                let first = d.default_widget().and_then(|w| w.downcast::<gtk::Button>().ok());
+                let seen = json!({
+                    "class": "GtkMessageDialog", "said": said, "default": first.as_ref().map(title).unwrap_or_default(),
+                    "buttons": buttons.iter().map(|(i, b)| json!({ "title": title(b), "key": if i32::from(*i) == cancel { "\u{1b}" } else { "" } })).collect::<Vec<_>>(),
+                });
+                if let Some((_, b)) = buttons.iter().find(|(_, b)| !text(a, "press").is_empty() && title(b) == text(a, "press")) {
+                    b.clicked();
+                }
+                Ok(seen)
+            }
+            // The open menu of the app: what stands in it, and one line of it chosen.
+            "menu" => MENU.with_borrow(|m| {
+                let Some(m) = m else { return Ok(Value::Null) };
+                let all: Vec<gtk::MenuItem> = m.children().into_iter().filter_map(|c| c.downcast().ok()).collect();
+                let names: Vec<String> = all.iter().map(|i| i.label().map(String::from).unwrap_or_default()).collect();
+                if let Some(i) = a.get("choose").and_then(Value::as_str).and_then(|n| names.iter().position(|x| x == n)) {
+                    let (m, item) = (m.clone(), all[i].clone());
+                    gtk::glib::idle_add_local_once(move || m.activate_item(&item, true));
+                }
+                Ok(json!({ "names": names, "open": m.is_visible(), "width": m.allocated_width(), "height": m.allocated_height() }))
+            }),
+            "where" => {
+                let (x, y) = own.position();
+                Ok(json!({ "x": x, "y": y, "shown": own.is_visible(), "alpha": own.opacity(), "seen": null }))
+            }
+            other => Err(format!("unknown test {other}")),
+        }
+    }
+    fn event(v: &WebView, kind: gdk::EventType) -> Answer<(gdk::Event, gdk::Window)> {
+        Ok((gdk::Event::new(kind), v.window().ok_or("the page is not on the screen")?))
+    }
 }

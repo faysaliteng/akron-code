@@ -98,6 +98,7 @@ function parseLatestYml(text) {
   const verMatch = /^version:\s*['"]?([^\s'"]+)/m.exec(src);
   const pathMatch = /^path:\s*['"]?([^\r\n'"]+)/m.exec(src);
   const shaMatch = /^sha512:\s*['"]?([^\r\n'"]+)/m.exec(src);
+  const macMatch = /^minimumMacOS:\s*['"]?(\d+(?:\.\d+)*)/m.exec(src);
   const dateMatch = /^releaseDate:\s*['"]?([^\r\n'"]+)/m.exec(src);
   const urls = [];
   for (const m of src.matchAll(/-\s*url:\s*['"]?([^\r\n'"]+)/g)) {
@@ -108,6 +109,7 @@ function parseLatestYml(text) {
     path: pathMatch ? pathMatch[1].trim() : '',
     sha512: shaMatch ? shaMatch[1].trim() : '',
     releaseDate: dateMatch ? dateMatch[1].trim() : '',
+    minimumMacOS: macMatch ? macMatch[1] : '',
     urls,
   };
 }
@@ -365,6 +367,7 @@ async function checkViaWebFallback({
     releaseNotes: ymlMeta && ymlMeta.releaseDate ? `Published ${ymlMeta.releaseDate}` : '',
     htmlUrl: `${webBase}/releases/tag/v${latestVersion}`,
     publishedAt: (ymlMeta && ymlMeta.releaseDate) || '',
+    ...(ymlMeta ? { minimumMacOS: ymlMeta.minimumMacOS } : {}),
     asset: installer ? {
       name: installer.name,
       size: installer.size || 0,
@@ -375,7 +378,37 @@ async function checkViaWebFallback({
   };
 }
 
-async function checkForUpdates({
+/** This Mac's macOS ("13.3"); empty elsewhere and when it cannot be asked. */
+function macVersion() {
+  if (process.platform !== 'darwin') return '';
+  try { if (typeof process.getSystemVersion === 'function') return String(process.getSystemVersion() || ''); } catch (_) { /* ask below */ }
+  try { return require('child_process').execFileSync('/usr/bin/sw_vers', ['-productVersion'], { encoding: 'utf8', timeout: 5000 }).trim(); } catch (_) { return ''; }
+}
+
+/**
+ * Nothing is offered that this Mac cannot run. The release says the oldest macOS in its latest-mac.yml. A list that
+ * cannot be read, or without that line, holds nobody up: the new version itself still says it (src-tauri/src/older.rs).
+ */
+async function onlyWhatRuns(found, { platform, feedUrl, headers, fetchImpl, macOS }) {
+  if (platform !== 'darwin' || !found || !found.updateAvailable) return found;
+  const has = macOS === undefined ? macVersion() : macOS; if (!/^\d/.test(has)) return found;
+  let needs = found.minimumMacOS;
+  if (needs === undefined) {
+    try {
+      const r = await fetchImpl(`${repoWebBaseFromFeed(feedUrl)}/releases/download/v${found.latestVersion}/latest-mac.yml`, { redirect: 'follow', headers: { 'User-Agent': 'Akron-Code-Updater/1.5', ...headers }, signal: AbortSignal.timeout(10000) });
+      if (r.ok) needs = parseLatestYml(await r.text()).minimumMacOS;
+    } catch (_) { /* as without the line */ }
+  }
+  if (!needs || compareSemver(has, needs) >= 0) return found;
+  return { ...found, updateAvailable: false, asset: null, needsMacOS: needs, message: `Akron Code ${found.latestVersion} needs macOS ${needs} or later. This Mac has macOS ${has}, so this version stays.` };
+}
+
+async function checkForUpdates(o = {}) {
+  const { platform = process.platform, feedUrl = DEFAULT_FEED_URL, headers = {}, fetchImpl = global.fetch, macOS } = o;
+  return onlyWhatRuns(await findUpdate(o), { platform, feedUrl, headers, fetchImpl, macOS });
+}
+
+async function findUpdate({
   currentVersion = '1.0.0',
   platform = process.platform,
   arch = process.arch,

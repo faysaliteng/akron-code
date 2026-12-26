@@ -93,7 +93,10 @@ test('wired: IPC handlers exist and the Search panel offers Resume in new chat',
   assert.match(ipc, /'autobot:sessionSearch'/);
   assert.match(ipc, /'autobot:sessionResume'/);
   const sv = fs.readFileSync(path.join(__dirname, '..', 'src', 'components', 'chat', 'WorkspaceViews.jsx'), 'utf8');
-  assert.match(sv, /sessionSearch\(q\.trim\(\)/);
+  const search = sv.slice(sv.indexOf('export function SearchView('), sv.indexOf('const runAskHistory'));
+  assert.match(search, /const word = q\.trim\(\);/);
+  assert.match(search, /await window\.autobot\.sessionSearch\(word,/);
+  assert.ok(search.indexOf('setPastHits((r') < search.indexOf('searchAll('), 'the saved chats show without waiting for the search in the files');
   assert.match(sv, /akron:resume-session/);
   const hub = fs.readFileSync(path.join(__dirname, '..', 'src', 'components', 'inbox', 'AgentHub.jsx'), 'utf8');
   assert.match(hub, /addEventListener\('akron:resume-session'/);

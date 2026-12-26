@@ -84,10 +84,10 @@ function defaultOpenTerminal(platform, native) {
  * @param {object} [o.native]          a native layer (default: the platform's helper)
  * @param {string} [o.helperDir]       folder of the macOS helper binary (default: env AKRON_COMPUTER_HELPER, the app's resources, the repo build)
  * @param {string} [o.journalDir] [o.grantsFile] [o.cipher]   storage (the host's data folder; optional line cipher)
- * @param {boolean}  [o.humanChecks]   true: the user allows SwoopDive to answer "I am not a robot" itself; without it that step is theirs
+ * @param {boolean|function} [o.humanChecks] true: the user allows SwoopDive to answer "I am not a robot" itself; without it that step is theirs. A function is asked before every step
  * @param {boolean|function} [o.hideManagers] false: password managers' windows are shown to the AI like all others (default: they are black in every picture, and their words are left out); a function is asked each time
  * @param {boolean|function} [o.systemQuestions] false: the user answers what the computer itself asks (permissions, its password window), and nothing is pressed there; default: SwoopDive answers there like anywhere else. A function is asked each time
- * @param {string}   [o.approvals]     'task' (default): the prompt is the permission, a 3 s pause before sending or deleting; 'ask': a card per app and per risky step
+ * @param {string|function} [o.approvals] (or a function that says which, asked before every step) 'task' (default): the prompt is the permission, a 3 s pause before sending or deleting; 'ask': a card per app and per risky step
  * @param {function} [o.confirm]       async ({ title, lines, category, runId, signal }) → bool (the approval card). Default: refuse.
  * @param {function} [o.requestGrant]  async ({ app, tier, runId, signal }) → bool (the per-app grant card). Default: confirm.
  * @param {function} [o.audit]         (event) → void; throws to refuse (fail closed). Default: the journal.
@@ -141,9 +141,9 @@ function createAgent(o = {}) {
     fast: useTiers && canDecide ? (q) => model.decide({ ...q, maxTokens: 80, tier: 'fast', timeoutMs: 1500 }) : null,
     reason: canDecide ? (q) => model.decide({ ...q, maxTokens: 160, tier: 'main' }) : null,
   });
-  const common = { engine, native, gate, grants, leaveAsks, confirm, requestGrant, hud, audit, journal, openApp, openTerminal, ...(o.files ? { files: o.files, openFile: shut(o.openFile || createOpenFile(platform, native)), usualApp: o.usualApp || ((file, on) => usualApp(file, on, native)) } : {}), emit, speak: o.speak || null, enabled: o.enabled || null, judge, monitor, watcher, humanChecks: o.humanChecks === true, managers };
+  const common = { engine, native, gate, grants, leaveAsks, confirm, requestGrant, hud, audit, journal, openApp, openTerminal, ...(o.files ? { files: o.files, openFile: shut(o.openFile || createOpenFile(platform, native)), usualApp: o.usualApp || ((file, on) => usualApp(file, on, native)) } : {}), emit, speak: o.speak || null, enabled: o.enabled || null, judge, monitor, watcher, humanChecks: typeof o.humanChecks === 'function' ? o.humanChecks : o.humanChecks === true, managers };
   // The live loop is SwoopDive. Without the screen stream (no helper, another platform) a run fails with a clear reason.
-  const live = o.live !== undefined ? o.live : watcher ? createLiveLoop({ ...common, platform, ...(one ? { oneWindow: one } : {}), excludeBundle: o.excludeBundle || '', ownPid: o.ownPid || 0, ...(o.mail ? { mail: o.mail } : {}), ...(o.ownName ? { ownName: o.ownName } : {}), ...(o.ownPointer === false ? { ownPointer: false } : {}), ...(o.keyDelayMs > 0 ? { keyDelayMs: o.keyDelayMs } : {}), ...(o.approvals ? { approvals: o.approvals } : {}), ...(o.asksFirst ? { asksFirst: o.asksFirst } : {}), ...(o.saidBefore ? { saidBefore: o.saidBefore } : {}), ...(o.strange ? { strange: o.strange } : {}), ...(o.fence ? { fence: o.fence } : {}), ...(o.handoverMs > 0 ? { handoverMs: o.handoverMs } : {}), ...(o.resumeAfterMs > 0 ? { resumeAfterMs: o.resumeAfterMs } : {}), ...(o.trustGiven ? { trustGiven: true } : {}), vault: o.vault === undefined ? createVault({ platform }) : o.vault, ...(o.wallet ? { wallet: o.wallet, walletShut: o.walletShut || null } : {}), ...(o.saidNow ? { saidNow: o.saidNow } : {}) }) : null;
+  const live = o.live !== undefined ? o.live : watcher ? createLiveLoop({ ...common, platform, ...(one ? { oneWindow: one } : {}), excludeBundle: o.excludeBundle || '', ownPid: o.ownPid || 0, ...(o.mail ? { mail: o.mail } : {}), ...(o.ownName ? { ownName: o.ownName } : {}), ...(o.ownPointer === false ? { ownPointer: false } : {}), ...(o.keyDelayMs > 0 ? { keyDelayMs: o.keyDelayMs } : {}), ...(o.approvals ? { approvals: o.approvals } : {}), ...(o.asksFirst ? { asksFirst: o.asksFirst } : {}), ...(o.stopFor != null ? { stopFor: o.stopFor } : {}), ...(o.cards ? { cards: o.cards } : {}), ...(o.saidBefore ? { saidBefore: o.saidBefore } : {}), ...(o.strange ? { strange: o.strange } : {}), ...(o.fence ? { fence: o.fence } : {}), ...(o.handoverMs > 0 ? { handoverMs: o.handoverMs } : {}), ...(o.resumeAfterMs > 0 ? { resumeAfterMs: o.resumeAfterMs } : {}), ...(o.trustGiven ? { trustGiven: true } : {}), vault: o.vault === undefined ? createVault({ platform }) : o.vault, ...(o.wallet ? { wallet: o.wallet, walletShut: o.walletShut || null } : {}), ...(o.saidNow ? { saidNow: o.saidNow } : {}) }) : null;
 
   let warmed = null;      // { at, view, ms }
   let liveSession = null; // a pre-opened realtime session, kept warm for the next run (no picture goes through it until a run starts)
@@ -253,10 +253,10 @@ function createAgent(o = {}) {
 
   return {
     run, warm, close,
-    stop, resume: () => L().resume(), steer: (t) => L().steer(t), interrupt: (w) => L().interrupt(w), spoke: () => { if (typeof L().spoke === 'function') L().spoke(); }, fire: (id) => (typeof L().fire === 'function' ? L().fire(id) : Promise.resolve(null)), cut: () => { if (typeof L().cut === 'function') L().cut(); },
+    stop, resume: () => L().resume(), steer: (t, o) => L().steer(t, o), interrupt: (w) => L().interrupt(w), spoke: () => { if (typeof L().spoke === 'function') L().spoke(); }, fire: (id) => (typeof L().fire === 'function' ? L().fire(id) : Promise.resolve(null)), cut: () => { if (typeof L().cut === 'function') L().cut(); }, halt: () => { if (typeof L().halt === 'function') L().halt(); },
     /** For a job that listens along: what went off by itself, the end of everything that was made ready, what stood on the screen a moment ago, and whether that is kept at all. */
     wentOff: () => (typeof L().wentOff === 'function' ? L().wentOff() : []), following: () => (typeof L().following === 'function' ? L().following() : null), unready: () => (typeof L().unready === 'function' ? L().unready() : null), moment: (o1) => (typeof L().moment === 'function' ? L().moment(o1) : Promise.resolve(null)), keepPast: (on) => (typeof L().keepPast === 'function' ? L().keepPast(on) : Promise.resolve(null)),
-    hold: (on, why) => (typeof L().hold === 'function' ? L().hold(on, why) : Promise.resolve(false)),
+    hold: (on, why) => (typeof L().hold === 'function' ? L().hold(on, why) : Promise.resolve(false)), answer: (yes) => (typeof L().answer === 'function' ? L().answer(yes) : false), speaks: (on) => (typeof L().speaks === 'function' ? L().speaks(on) : false),
     status: () => ({ ...L().status(), live: active, liveAvailable: liveAvailable(), warmed: !!warmed, warmSession: !!(liveSession && liveSession.isOpen && liveSession.isOpen()), platform }),
     liveInfo, liveAvailable,
     /** Is one window only open to the AI? What it is told besides (earlier jobs, notes about the person) has to know. */
@@ -287,6 +287,8 @@ module.exports = {
   walletRules: require('./src/wallet-rules'), // when something of it may be typed, what is asked before paying, and what an AI is told of it
   pays: require('./src/live-loop').pays, // do these words of the user want something bought or paid for?
   sending: require('./src/sending'), // "ask before sending" or "auto"
+  wipes: require('./src/wipes'), // what is taken away, for "Ask me before you delete"
+  outgoing: require('./src/outgoing'), // to whom, with which subject, how it begins: what a yes is held to
   fence: require('./src/fence'), // what may be done while the user is away
   schedule: require('./src/schedule'), // when something is due: from the words of the user to a rule, and the next time of it
   plans: require('./src/plans'), // what is planned: the lines of the AI and what is looked at before it is kept

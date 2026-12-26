@@ -33,9 +33,9 @@ fn accessibility(i: &In, _: &Out) -> Reply {
     system::accessibility(i.flag("ask")).map(|v| json!({ "trusted": v }).into())
 }
 
-/// May the app see the screen? Asks nobody.
-fn screen(_: &In, _: &Out) -> Reply {
-    system::screen().map(|v| json!({ "granted": v }).into())
+/// May the app see the screen? Asks nobody, unless `ask`: then macOS puts the app into its list and shows its question.
+fn screen(i: &In, _: &Out) -> Reply {
+    system::screen(i.flag("ask")).map(|v| json!({ "granted": v }).into())
 }
 
 #[cfg(target_os = "macos")]
@@ -46,6 +46,7 @@ mod system {
     extern "C" {
         fn CGEventSourceSecondsSinceLastEventType(state: i32, kind: u32) -> f64;
         fn CGPreflightScreenCaptureAccess() -> bool;
+        fn CGRequestScreenCaptureAccess() -> bool;
         fn AXIsProcessTrustedWithOptions(options: *const c_void) -> u8;
         static kAXTrustedCheckOptionPrompt: *const c_void;
     }
@@ -65,9 +66,9 @@ mod system {
         // SAFETY: a plain question with two numbers.
         Ok(unsafe { CGEventSourceSecondsSinceLastEventType(SESSION, ANY_INPUT) })
     }
-    pub fn screen() -> Result<bool, String> {
-        // SAFETY: no arguments; it only reads the permission.
-        Ok(unsafe { CGPreflightScreenCaptureAccess() })
+    pub fn screen(ask: bool) -> Result<bool, String> {
+        // SAFETY: no arguments; the first only reads the permission, the second asks for it.
+        Ok(unsafe { if ask { CGRequestScreenCaptureAccess() } else { CGPreflightScreenCaptureAccess() } })
     }
     pub fn accessibility(ask: bool) -> Result<bool, String> {
         if !ask {
@@ -99,7 +100,7 @@ mod system {
         // Both count milliseconds since the start and begin again after 49 days, together.
         Ok(unsafe { GetTickCount() }.wrapping_sub(last.dwTime) as f64 / 1000.0)
     }
-    pub fn screen() -> Result<bool, String> {
+    pub fn screen(_: bool) -> Result<bool, String> {
         Ok(true)
     }
     pub fn accessibility(_: bool) -> Result<bool, String> {
@@ -277,7 +278,7 @@ mod system {
         }
         ms.map(|ms| f64::from(ms) / 1000.0)
     }
-    pub fn screen() -> Result<bool, String> {
+    pub fn screen(_: bool) -> Result<bool, String> {
         Ok(true)
     }
     pub fn accessibility(_: bool) -> Result<bool, String> {

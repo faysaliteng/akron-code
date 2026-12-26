@@ -68,7 +68,7 @@ function createFence({ people = [], apps = [], pages = [], may = {}, most = 3, f
       // The bar for the address is the way back to the right page.
       const back = web && ((cmd === 'key' && /^(?:cmd|ctrl)\+(?:l|t|\d|shift\+t)$|^(?:ctrl\+(?:shift\+)?tab|escape|esc|return|enter)$/.test(combo)) || (cmd === 'type' && focused && finds(focused) && onPage(String(command.text).trim()))); if (!back && web && !hostOf(url)) return 'The address of the page in front cannot be read just now, so this was not done. Wait a moment, then try the same step once more; press Escape first if the address is being edited.'; if (!back) return no(`work in ${web ? hostOf(url) || app.name : app.name}`, `${web ? 'this page' : app.name} is not among what the user has named.`);
     }
-    const goes = sending.goesOut({ command, element, app, focused, verdict });
+    const goes = sending.goesOut({ command, element, app, focused, verdict, view: { elements } });
     if (goes === 'pay' || verdict.category === 'pay') return no(label || 'pay', 'nothing is paid for or ordered while the user is away.');
     if (['delete', 'quit'].includes(verdict.category) && verdict.verdict !== 'allow') return no(label || verdict.category, 'nothing is deleted or closed for good while the user is away.');
     if (verdict.verdict === 'deny') return ''; // the other rules say why

@@ -11,7 +11,7 @@
  */
 const { readLine } = require('./hand-lines');
 
-const VERBS = new Set('click double right press longpress hover drag stroke paint type key keys fill set slide pick scroll open wait gone look react follow steer when if unless until each play listen done stop note mark remember forget learn lesson tell quiet facts yours on off point turn mail'.split(' '));
+const VERBS = new Set('click double right press longpress hover drag stroke paint type key keys fill set slide pick scroll open wait gone look react follow steer arrange when if unless until each play listen done stop note mark remember forget learn lesson tell quiet facts yours on off point turn mail'.split(' '));
 /** What other languages of this kind call the same thing. */
 const ALSO = { left_click: 'click', leftclick: 'click', single_click: 'click', tap: 'click', double_click: 'double', doubleclick: 'double', right_click: 'right', rightclick: 'right', mouse_move: 'hover', move_mouse: 'hover', left_click_drag: 'drag', drag_and_drop: 'drag', type_text: 'type', input_text: 'type', press_key: 'key', key_press: 'key', keypress: 'key', hotkey: 'key', open_app: 'open', open_application: 'open', launch_app: 'open', screenshot: 'look', take_screenshot: 'look', sleep: 'wait' };
 const verbOf = (name) => { const s = String(name || '').trim().toLowerCase().replace(/^functions?[.:/]/, '').replace(/:\d+$/, ''); return ALSO[s.replace(/-/g, '_')] || (VERBS.has(s) ? s : ''); };
@@ -35,9 +35,10 @@ function fields(verb, all) {
   const o = {}; for (const [k, v] of Object.entries(all)) if (!ASIDE.test(k) && v !== null && v !== undefined && !(v === '' && k !== 'text' && k !== 'value')) o[k] = v;
   const take = (to, ...from) => { if (o[to] === undefined) for (const k of from) if (['string', 'number'].includes(typeof o[k])) { o[to] = o[k]; delete o[k]; return; } };
   const spot = (x, y, ...from) => { if (o[x] === undefined) for (const k of from) { const p = pair(o[k]); if (p) { [o[x], o[y]] = p; delete o[k]; return; } } }; const both = o.y === undefined ? pair(o.x) : null; if (both) [o.x, o.y] = both;
-  if (verb === 'drag') { spot('x', 'y', 'from', 'start', 'start_coordinate', 'source'); spot('x2', 'y2', 'to', 'end', 'end_coordinate', 'destination', 'coordinate', 'target'); if (o.x === undefined && o.x1 !== undefined) { o.x = o.x1; o.y = o.y1; delete o.x1; delete o.y1; } } else spot('x', 'y', ...PLACE);
+  if (verb === 'drag' || verb === 'steer') { spot('x', 'y', 'from', 'start', 'start_coordinate', 'source'); spot('x2', 'y2', 'to', 'end', 'end_coordinate', 'destination', 'coordinate', 'target'); if (o.x === undefined && o.x1 !== undefined) { o.x = o.x1; o.y = o.y1; delete o.x1; delete o.y1; } } else spot('x', 'y', ...PLACE);
   for (const k of ['x', 'y', 'x2', 'y2', 'ms', 'seconds', 'dy', 'times']) if (typeof o[k] === 'string' && /^\s*-?\d+(?:\.\d+)?\s*$/.test(o[k])) o[k] = Number(o[k]);
   if (/^(?:click|double|right|press|longpress|hover)$/.test(verb) && o.x === undefined) take('name', 'target', 'element', 'label', 'text', ...(/^(?:left|right|middle)$/i.test(o.button) ? [] : ['button']));
+  if (verb === 'arrange') { const rows = (v) => (Array.isArray(v) ? v.map((q) => (Array.isArray(q) ? q.map((x) => (x === null || x === '' ? '_' : x)).join(' | ') : q)).join(' / ') : v); for (const k of Object.keys(o)) o[k] = rows(o[k]); take('now', 'from', 'board', 'start', 'before', 'current', 'present', 'first'); take('wanted', 'to', 'goal', 'target', 'end', 'after', 'order', 'second'); }
   if (verb === 'key' || verb === 'keys') { for (const k of ['keys', 'key', 'combo']) if (Array.isArray(o[k])) o[k] = o[k].join('+'); take('combo', 'key', 'keys', 'shortcut', 'value', 'text'); }
   if (verb === 'type') take('text', 'value', 'content', 'string'); if (verb === 'open') take('app', 'name', 'application', 'program', 'url', 'target', 'text', 'value');
   if (verb === 'wait') { if (typeof o.gone === 'string') { o.text = o.gone; o.gone = true; } if (o.ms === undefined && Number(o.seconds) > 0) { o.ms = Math.round(Number(o.seconds) * 1000); delete o.seconds; } }

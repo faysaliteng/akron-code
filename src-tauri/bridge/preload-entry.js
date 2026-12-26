@@ -2,6 +2,7 @@
 // Entry of the WebView bundle (built to src-tauri/gen/preload.js by scripts/tauri/prep.js, injected into every
 // app window before the page's own scripts). `electron` resolves to ./renderer-electron.js in that bundle and
 // `process` to window.__AKRON_PROCESS, which the shell writes (scripts/tauri/page-bundle.js).
+require('./idle.js').install(window);
 require('./takeover.js').run(window, (m) => require('./renderer-electron.js').ipcRenderer.send('akron-shell:taken-over', m)); // first: preload.js reads these settings
 require('../../electron/preload.js');
 document.documentElement && document.documentElement.classList.add('akron-tauri');

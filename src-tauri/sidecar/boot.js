@@ -5,6 +5,12 @@
 const path = require('path');
 const Module = require('module');
 
+// Electron's call: macOS's own number ("13.3"), elsewhere the kernel's. Asked once, and only when somebody wants it.
+let system = '';
+process.getSystemVersion = () => {
+  if (!system && process.platform === 'darwin') try { system = require('child_process').execFileSync('/usr/bin/sw_vers', ['-productVersion'], { encoding: 'utf8', timeout: 5000 }).trim(); } catch (_) { /* below */ }
+  return system || (system = require('os').release());
+};
 process.akronTauri = true; // the "app main process" marker that child processes do not inherit (electron/app-host.js)
 delete process.env.AKRON_TAURI;
 // The shell kept these two away from this process (src-tauri/src/bridge.rs); terminals and tools get them as the user set them.

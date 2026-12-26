@@ -44,7 +44,7 @@ pub fn show_inactive(w: &WebviewWindow) -> Result<(), String> {
 /// Makes the page one that can be looked into, or shuts it again.
 #[cfg(any(debug_assertions, feature = "devtools"))]
 pub fn tools(w: &WebviewWindow, on: bool) -> Result<(), String> {
-    use webkit2gtk::{SettingsExt, WebViewExt};
+    use webkit2gtk::SettingsExt;
     w.with_webview(move |v| {
         if let Some(s) = webkit2gtk::WebViewExt::settings(&v.inner()) {
             s.set_enable_developer_extras(on);
@@ -66,5 +66,21 @@ pub fn own_state() -> Value {
 #[cfg(feature = "drive")]
 pub fn test(w: &WebviewWindow, _: &Value) -> Result<Value, String> {
     let g = window(w)?;
-    Ok(json!({ "shown": g.is_visible(), "parent": g.transient_for().is_some(), "toolbar": g.type_hint() == gtk::gdk::WindowTypeHint::Toolbar, "takesFocus": g.accepts_focus(), "front": g.is_active() }))
+    Ok(json!({ "shown": g.is_visible(), "parent": g.transient_for().is_some(), "toolbar": g.type_hint() == gtk::gdk::WindowTypeHint::Toolbar, "takesFocus": g.accepts_focus(), "front": g.is_active(), "alpha": g.opacity() }))
+}
+
+pub fn clear(w: &WebviewWindow, cache: bool, tx: std::sync::mpsc::Sender<Result<(), String>>) -> Result<(), String> {
+    use gtk::{gio, glib};
+    use webkit2gtk::{WebViewExt, WebsiteDataManagerExtManual, WebsiteDataTypes};
+    w.with_webview(move |v| {
+        let what = if cache { WebsiteDataTypes::MEMORY_CACHE | WebsiteDataTypes::DISK_CACHE } else { WebsiteDataTypes::ALL };
+        let Some(data) = v.inner().website_data_manager() else {
+            let _ = tx.send(Err("no store".into()));
+            return;
+        };
+        data.clear(what, glib::TimeSpan::from_seconds(0), gio::Cancellable::NONE, move |r| {
+            let _ = tx.send(r.map_err(|e| e.message().to_string()));
+        });
+    })
+    .map_err(|e| e.to_string())
 }

@@ -3,6 +3,7 @@
 // what is Chromium itself (sessions, custom protocols for <webview>, the debugger) answers like an empty
 // Chromium would, so callers carry on. docs/RUST-PORT.md lists each with its plan.
 const native = require('../../../electron/native/os');
+const fs = require('fs');
 const os = require('os');
 const { EventEmitter } = require('events');
 const { spawn, fork } = require('child_process');
@@ -164,13 +165,12 @@ const globalShortcut = {
 };
 function onShortcut(m) { const cb = shortcuts.get(String(m.a)); if (cb) { try { cb(); } catch (e) { console.error(e); } } }
 
-// ---- Notification
+// ---- Notification: areas/system/notifications.js puts the real one here
 class Notification extends EventEmitter {
   constructor(o = {}) { super(); this.title = o.title || ''; this.body = o.body || ''; this.silent = !!o.silent; this.subtitle = o.subtitle || ''; }
-  static isSupported() { return true; }
+  static isSupported() { return false; }
   show() {
-    channel.host('notification.show', { title: this.subtitle ? `${this.title} — ${this.subtitle}` : this.title, body: this.body, silent: this.silent })
-      .then(() => this.emit('show', { preventDefault() {} }), (e) => this.emit('failed', { preventDefault() {} }, e.message));
+    this.emit('failed', { preventDefault() {} }, 'no notifications on this system');
   }
   close() { this.emit('close', { preventDefault() {} }); }
 }
@@ -196,7 +196,27 @@ const utilityProcess = {
 };
 
 // ---- Chromium-only
-const desktopCapturer = { getSources: () => Promise.resolve([]) };
+/**
+ * Pictures of the screens. On macOS asking for them is also how an app comes into the list "Screen & System Audio Recording",
+ * so without the permission the system is asked, and the answer has screens without a picture, as Electron's has. The
+ * pictures are made by macOS's own tool. Windows and Linux: computer.js has its own way there and never needs this one.
+ */
+const desktopCapturer = {
+  async getSources(o = {}) {
+    if (process.platform !== 'darwin' || !(o.types || []).includes('screen')) return [];
+    const may = native.screen() || (!process.env.AKRON_DRIVE && native.screen(true)); // a test run asks nobody
+    const { nativeImage } = require('./native-image'); const size = o.thumbnailSize || { width: 150, height: 150 };
+    const shots = screen.getAllDisplays().map(async (d, i) => {
+      const file = path.join(os.tmpdir(), `akron-screen-${process.pid}-${i}-${Date.now()}.png`); let thumbnail = nativeImage.createEmpty();
+      if (may && size.width > 0 && size.height > 0) {
+        await new Promise((done) => { spawn('/usr/sbin/screencapture', ['-x', '-D', String(i + 1), '-t', 'png', file], { stdio: 'ignore' }).on('error', done).on('exit', done); });
+        try { const all = nativeImage.createFromBuffer(fs.readFileSync(file)); const { width: w, height: h } = all.getSize(); const by = Math.min(size.width / w, size.height / h, 1); thumbnail = by < 1 ? all.resize({ width: Math.round(w * by), height: Math.round(h * by) }) : all; } catch (_) { /* no picture: the caller says so */ } finally { fs.rmSync(file, { force: true }); }
+      }
+      return { id: `screen:${d.id}:0`, name: `Screen ${i + 1}`, display_id: String(d.id), thumbnail, appIcon: null };
+    });
+    return Promise.all(shots);
+  },
+};
 const crashReporter = { start() {}, getLastCrashReport: () => null, getUploadedReports: () => [], getUploadToServer: () => false, setUploadToServer() {}, addExtraParameter() {}, removeExtraParameter() {}, getParameters: () => ({}) };
 const contentTracing = { getCategories: () => Promise.resolve([]), startRecording: () => Promise.resolve(), stopRecording: () => Promise.resolve(''), getTraceBufferUsage: () => Promise.resolve({ value: 0, percentage: 0 }) };
 const autoUpdater = Object.assign(new EventEmitter(), { setFeedURL() {}, getFeedURL: () => '', checkForUpdates() {}, quitAndInstall() {} });

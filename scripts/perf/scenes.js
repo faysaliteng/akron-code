@@ -63,7 +63,7 @@ async function startOnce(file, template, { limitMs = 600000 } = {}) {
   clearTimeout(timer); end(); require('../tauri/drive').endHosts(root);
   await new Promise((r) => { mock.closeAllConnections(); mock.close(r); });
   await new Promise((r) => setTimeout(r, 500));
-  fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  try { fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); } catch (e) { console.log(`left behind: ${e.message}`); } // what was measured counts all the same
   const probe = B.parseProbeOutput(out);
   if (!probe || probe.error) return { error: (probe && probe.error) || `no answer (${code})`, tail: out.slice(-3000) };
   const turn = probe.turn || {}; const scenes = probe.scenes || {};

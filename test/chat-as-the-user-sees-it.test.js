@@ -150,6 +150,15 @@ test('a long chat opens with its last messages, the earlier ones follow, and not
   assert.match(read('src', 'App.jsx'), /drawAll=\{Boolean\(pendingScroll\)\}/);
 });
 
+test('a long chat that was left while its beginning still came in opens at its end again, not with all that had been drawn', () => {
+  const { h, next, mod } = tailHook();
+  next(); next(); next(); // 400 messages, 24 + 3 x 40 of them drawn
+  assert.equal(h.result, 400 - mod.TAIL_FIRST - 3 * mod.TAIL_STEP);
+  assert.equal(h.rerender({ id: 'b', n: 3, all: false }), 0);
+  assert.equal(h.rerender({ id: 'a', n: 400, all: false }), 400 - mod.TAIL_FIRST);
+  assert.ok(next(), 'and its earlier messages follow'); assert.equal(h.result, 400 - mod.TAIL_FIRST - mod.TAIL_STEP);
+});
+
 test('a message is held back by React.memo: its handlers stay the same and call today\'s one', () => {
   const react = miniReact();
   const { useSteadyHandlers } = loadWith(react, 'src/hooks/useChatTail.js');
@@ -164,6 +173,8 @@ test('a message is held back by React.memo: its handlers stay the same and call 
   const views = read('src', 'components', 'chat', 'WorkspaceViews.jsx');
   const line = views.split('\n').find((l) => /messages\.map\(\(m, i\) => \(i < from/.test(l));
   assert.match(line, /\{\.\.\.steady\}/);
+  assert.match(views, /const drawnMessages = useMemo\(\s*\(\) => MessageComponent && messages\.map/, 'and the list itself is made only when something in it changed');
+  assert.match(views, /tasksAtEnd, uiSettings, clock, \.\.\.Object\.values\(steady\)\]/);
   assert.doesNotMatch(line, /=>[^(]*onTogglePane|=\{copyMessage\}/, 'no handler made anew in the row');
 });
 
@@ -232,4 +243,14 @@ test('a queued message is one line, and its words have the room in a narrow tray
   const css = readAppCss();
   assert.doesNotMatch(css, /\.queue-chip \{ flex-wrap: wrap;/);
   assert.match(css, /@container \(max-width: 480px\) \{[^@]*\.queue-btn-word \{ display: none/);
+});
+
+// Measured on 26 Dec 2026 with a chat of 2,000 messages beside the editor: 65 ms a letter, about 8 without the chat.
+test('a letter in the editor does not draw the chat beside it again', () => {
+  const ide = fs.readFileSync(path.join(__dirname, '..', 'src', 'ide', 'IdeWorkbench.jsx'), 'utf8');
+  const app = fs.readFileSync(path.join(__dirname, '..', 'src', 'App.jsx'), 'utf8');
+  assert.match(ide, /const agentDock = useMemo\(\(\) => renderAgentDock && renderAgentDock\(\{ onOpenFileDiff: [^\n]*\}\), \[renderAgentDock\]\);/);
+  assert.match(ide, /<div className="ide-dock-body">\s*\{agentDock\}/);
+  assert.match(ide, /if \(editorContextRef\) editorContextRef\.current = buildEditorContext;/, 'what the editor shows is asked for, not handed on at every letter');
+  assert.match(app, /workbenchMode === 'ide' && editorContextRef\.current \? editorContextRef\.current\(\) : ''/);
 });

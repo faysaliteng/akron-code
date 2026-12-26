@@ -8,8 +8,12 @@ export const TAIL_STEP = 40;
 /** The index of the first message to draw. `all`: a message is being looked for (search, a link), so every one is needed now. */
 export function useChatTail(convId, count, all = false) {
   const [tail, setTail] = useState({ id: convId, shown: TAIL_FIRST });
+  // Another chat was opened: how far this one had been drawn the last time does not count. Without this a chat of 2,000
+  // messages that was left while its beginning still came in was drawn whole at once when it was opened again.
+  const [open, setOpen] = useState(convId);
+  if (open !== convId) { setOpen(convId); setTail({ id: convId, shown: TAIL_FIRST }); }
   const whole = useRef(null); // the chat that stands there complete: what is added to it later never hides its beginning
-  const shown = all || whole.current === convId ? Infinity : tail.id === convId ? tail.shown : TAIL_FIRST;
+  const shown = all || whole.current === convId ? Infinity : tail.id === convId && open === convId ? tail.shown : TAIL_FIRST;
   const from = Math.max(0, count - shown);
   useEffect(() => {
     if (from === 0) { whole.current = count > 0 ? convId : null; return undefined; }

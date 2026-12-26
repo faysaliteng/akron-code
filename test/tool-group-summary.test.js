@@ -72,7 +72,8 @@ test('the footer and the chat menu count background tasks only, and say so', () 
   const views = fs.readFileSync(path.join(ROOT, 'src', 'components', 'chat', 'WorkspaceViews.jsx'), 'utf8');
   assert.match(views, /const bgTasksCount = backgroundTaskCount\(allTools, waitingOk\);/);
   // F1 (18:17): shown once while a turn runs (its own bar), not also under the last reply.
-  assert.match(views, /taskCount=\{i === lastAssistantIdx && !live \? bgTasksCount : 0\}/);
+  assert.match(views, /const tasksAtEnd = live \? 0 : bgTasksCount;/);
+  assert.match(views, /taskCount=\{i === lastAssistantIdx \? tasksAtEnd : 0\}/);
   assert.match(views, /<FilesChangedBar tools=\{live\.tools\}[^>]*taskCount=\{bgTasksCount\}/);
   const live = fs.readFileSync(path.join(ROOT, 'src', 'components', 'LiveProgress.jsx'), 'utf8');
   assert.match(live, /countOf\(taskCount, 'background task'\)/);

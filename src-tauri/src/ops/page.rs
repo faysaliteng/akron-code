@@ -13,6 +13,8 @@ use tauri::{AppHandle, Manager, Url, WebviewWindowBuilder, Wry};
 #[cfg(target_os = "linux")]
 #[path = "page/linux.rs"]
 mod os;
+#[cfg(target_os = "linux")]
+pub use os::popup;
 #[cfg(target_os = "macos")]
 #[path = "page/mac.rs"]
 mod os;
@@ -96,6 +98,26 @@ struct Content {
 fn contents() -> std::sync::MutexGuard<'static, HashMap<String, Content>> {
     static ALL: OnceLock<Mutex<HashMap<String, Content>>> = OnceLock::new();
     ALL.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Is this a window of the app itself, and not one that shows a page from elsewhere? WebKit lets a page that nobody sees wait
+/// with its microphone until it is seen (MediaDevices.cpp, `whenVisible`), without a word: the standby that waits for its name
+/// and the voice button would hear nothing in a minimised window. The app's own windows are freed of that, no other page is.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn own(label: &str) -> bool {
+    !contents().contains_key(label)
+}
+/// Whether the window stands there. On macOS a page is told so for a moment though it does not (mac.rs, `asks`).
+pub fn is_visible(w: &tauri::Window<Wry>) -> bool {
+    #[cfg(target_os = "macos")]
+    return os::is_visible(w);
+    #[cfg(not(target_os = "macos"))]
+    w.is_visible().unwrap_or(false)
+}
+/// A test with a microphone that WebKit makes up; the real one is never opened by a test.
+#[cfg(all(feature = "drive", any(target_os = "macos", target_os = "linux")))]
+fn made_up_microphone() -> bool {
+    std::env::var_os("AKRON_MOCK_MIC").is_some()
 }
 
 /// What a new window needs from here (host.rs, create_window).
@@ -189,6 +211,16 @@ fn start(app: &AppHandle) -> Result<Value, String> {
     Ok(Value::Null)
 }
 
+#[cfg(target_os = "macos")]
+/// AppKit says so just before it draws a menu. In an unseen run that must never come so far (keep_webkits_menu_shut), and
+/// if it does, the run is over before anybody sees it.
+pub fn no_menu_in_a_test() {
+    if crate::host::unseen() {
+        eprintln!("[unseen] a menu was about to open, so this test run ends");
+        std::process::exit(86);
+    }
+}
+
 thread_local! {
     /// The last right click in each window's page. Main thread, like everything that a page says.
     static HIT: RefCell<HashMap<String, (Instant, Value)>> = RefCell::default();
@@ -219,6 +251,7 @@ fn heard(app: &AppHandle, label: &str, m: &Value) {
         "kept" => drop(hit(label)),
         "menu" => drop(menu(label)),
         "console" => crate::ops::event("page", "console", v),
+        "moved" => crate::ops::event("page", "moved", v),
         "resource" if !os::SEES_REQUESTS => crate::ops::event("page", "resource", v),
         "input" => crate::ops::event("page", "input", json!({ "label": label, "input": m["v"] })),
         "print" if !crate::host::unseen() => {

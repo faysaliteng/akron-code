@@ -112,7 +112,7 @@ class App extends EventEmitter {
   getLoginItemSettings() { return { openAtLogin: false, openAsHidden: false, wasOpenedAtLogin: false, wasOpenedAsHidden: false, restoreState: false, executableWillLaunchAtLogin: false, launchItems: [] }; }
   getGPUFeatureStatus() { return {}; }
   getGPUInfo() { return Promise.resolve({}); }
-  disableHardwareAcceleration() {}
+  disableHardwareAcceleration() { if (process.platform === 'win32') channel.hostQuiet('window.software'); }
   isHardwareAccelerationEnabled() { return true; }
   disableDomainBlockingFor3DAPIs() {}
   getAppMetrics() {

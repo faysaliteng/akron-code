@@ -2,24 +2,26 @@
 'use strict';
 // The area "page" on a running test build, unseen: right-click menu, dialogs, pictures, PDF, foreign pages
 // (docs/RUST-PORT.md, 2c). Every check compares with what Electron gives.
-//   node scripts/tauri/page-proof.js <program> [--only menu,capture] [--keep <folder>]
+//   node scripts/tauri/page-proof.js <program> [--only menu,capture] [--keep <folder>] [--show]
+// --show (GitHub's machines only): the window stands on the screen, with real sheets, file windows and menus.
 const fs = require('fs');
 const http = require('http');
 const path = require('path');
 const assert = require('assert');
 const { execFileSync } = require('child_process');
-const { launch, sleep } = require('./drive');
+const { launch, screen, shown, sleep } = require('./drive');
 
 const PNG = require('pngjs').PNG;
 const only = (() => { const i = process.argv.indexOf('--only'); return i > 0 ? process.argv[i + 1].split(',') : null; })();
 const keep = (() => { const i = process.argv.indexOf('--keep'); return i > 0 ? process.argv[i + 1] : ''; })();
 
 /** In the app's back end: shorthands for the checks. */
+const show = shown(); const win32 = process.platform === 'win32';
 const NODE = `const channel = require('./channel'); const area = channel.area('page'); const win = electron.BrowserWindow.getAllWindows()[0]; const wait = (ms) => new Promise((r) => setTimeout(r, ms));`;
 
 async function main(bin) {
-  let bad = 0; const results = [];
-  const app = await launch({ bin, onLog: process.env.AKRON_LOG ? (t) => process.stderr.write(t) : null });
+  let bad = 0; const results = []; if (keep) fs.mkdirSync(keep, { recursive: true });
+  const app = await launch({ bin, unseen: !show && process.platform !== 'linux', env: { ...(show || process.platform === 'linux' ? { AKRON_DRIVE_HOLD: '1' } : {}), AKRON_MOCK_MIC: '1' }, onLog: process.env.AKRON_LOG ? (t) => process.stderr.write(t) : null });
   const node = (js, o) => app.node(`${NODE}\n${js}`, o);
   const check = async (group, name, fn) => {
     if (only && !only.includes(group)) return;
@@ -60,9 +62,10 @@ document.getElementById('login').addEventListener('submit', async (e) => {
   });
   const base = await new Promise((r) => server.listen(0, '127.0.0.1', () => r(`http://127.0.0.1:${server.address().port}`)));
   try {
+    await app.until("document.querySelector('#root') && document.querySelector('#root').children.length > 0", { ms: 40000 }); // the back end answers before the window is there
     const place = await node("return area.call('test', { label: win._label, do: 'where' })"); // the program itself ends as soon as anything can be seen
     console.log(`the app's window: ${JSON.stringify(place)}`);
-    if (place.x > -10000 || place.seen) throw new Error('the window is not outside the screens');
+    if (process.platform === 'darwin' && !show && (place.x > -10000 || place.seen)) throw new Error('the window is not outside the screens');
     await app.until("document.querySelector('#root') && document.querySelector('#root').children.length > 0", { ms: 40000 });
 
     // ---- the right-click menu, in the app's own window
@@ -111,11 +114,18 @@ document.getElementById('login').addEventListener('submit', async (e) => {
       let m = await menuAt('pt', at); await press(m, 'Select All');
       assert.deepStrictEqual(await app.page("(() => { const t = document.getElementById('pt'); return [t.selectionStart, t.selectionEnd]; })()"), [0, 17]);
       await node('win.webContents.cut(); await wait(400); return true;'); assert.strictEqual(await value(), '');
-      assert.strictEqual(await node("return area.call('test', { label: win._label, do: 'clipboard' })"), 'alice receive bob');
+      assert.strictEqual(await node(win32 ? 'return electron.clipboard.readText();' : "return area.call('test', { label: win._label, do: 'clipboard' })"), 'alice receive bob');
       await node('win.webContents.paste(); await wait(200); win.webContents.pasteAndMatchStyle(); await wait(400); return true;'); assert.strictEqual(await value(), 'alice receive bobalice receive bob');
       m = await menuAt('pt', at); return JSON.stringify(m.items);
     });
     await check('menu', 'a password is not told', async () => { const m = await menuAt('pw', "document.getElementById('pw').select()"); assert.strictEqual(m.params.selectionText, ''); assert.ok(!JSON.stringify(m.params).includes('secret')); });
+    if (process.platform === 'linux') await check('menu', 'an open menu holds up nothing; a chosen line does its work, and who opened it hears that it is closed', async () => {
+      // Past the drive's hold (sidecar/drive.js): `area` calls are not held, `host` calls are, so this one goes out as it is.
+      const r = await node(`const seen = (more) => area.call('test', { label: win._label, do: 'menu', ...more }); const got = { chosen: 0 }; const menu = electron.Menu.buildFromTemplate([{ label: 'First && last', click: () => { got.chosen += 1; } }, { type: 'separator' }, { label: 'Off', enabled: false }, { label: 'More', submenu: [{ label: 'Below' }] }]);
+        const hold = channel.setFilter(null); let shut = false; const end = channel.host('menu.popup', { label: win._label, template: menu._wire() }).then(() => { shut = true; }, (e) => { got.error = String(e.message || e); });
+        try { for (let i = 0; i < 60 && !(got.open = await seen()) && !got.error; i += 1) await wait(50); await wait(300); const t = Date.now(); got.page = await win.webContents.executeJavaScript('6 * 7'); got.took = Date.now() - t; got.early = shut; await seen({ choose: 'First & last' }); await Promise.race([end, wait(5000)]); got.shut = shut; await wait(300); got.after = await seen(); } finally { channel.setFilter(hold); } return got;`, { ms: 30000 });
+      assert.deepStrictEqual(r.open && r.open.names, ['First & last', '', 'Off', 'More'], JSON.stringify(r)); assert.strictEqual(r.page, 42); assert.strictEqual(r.early, false); assert.strictEqual(r.shut, true, JSON.stringify(r)); assert.strictEqual(r.chosen, 1, JSON.stringify(r)); assert.strictEqual(r.after, null); return JSON.stringify(r);
+    });
     await check('menu', 'a page that keeps the click for itself gets no second menu', async () => { const m = await menuAt('own'); assert.strictEqual(m.items, null); assert.strictEqual(m.params, null); });
     await check('menu', 'a page that stops the event on its way still gets the menu, twice', async () => { const took = []; for (let i = 0; i < 2; i += 1) { const t = Date.now(); const m = await menuAt('stop'); took.push(Date.now() - t); assert.ok(m.items && m.items.includes('Select All'), `${i}: ${JSON.stringify(m)}`); } return `${took.join(' and ')} ms`; });
     await check('menu', 'a key is told to the back end', async () => { const k = await node("return await new Promise((r) => { win.webContents.once('before-input-event', (_e, i) => r(i)); area.call('test', { label: win._label, do: 'key', key: 'j', code: 38 }); setTimeout(() => r(null), 3000); })"); assert.strictEqual(k && k.type, 'keyDown'); assert.strictEqual(k.key, 'j'); });
@@ -130,13 +140,16 @@ document.getElementById('login').addEventListener('submit', async (e) => {
       const got = await node('for (let i = 0; i < 60 && globalThis.__answer === undefined; i += 1) await wait(100); return globalThis.__answer === undefined ? "no answer" : globalThis.__answer;');
       return { seen, got, note };
     };
+    const pictures = {}; const picture = async (name) => { if (!show || !keep) return; await sleep(700); pictures[name] = path.join(keep, `${process.platform}-${name}.png`); screen(pictures[name]); };
     const pressed = (b) => node(`return area.call('test', { label: win._label, do: 'sheet', press: ${JSON.stringify(b)} })`);
     await check('dialogs', 'a question: text, buttons, which has Return and which Esc', async () => {
-      const { seen, got } = await dialog("() => electron.dialog.showMessageBox(win, { type: 'question', buttons: ['Open', 'Later', 'Never', 'Cancel'], defaultId: 3, cancelId: 1, message: 'Open this link?', detail: 'https://example.com' })", () => pressed('Never'));
+      const { seen, got } = await dialog("() => electron.dialog.showMessageBox(win, { type: 'question', buttons: ['Open', 'Later', 'Never', 'Cancel'], defaultId: 3, cancelId: 1, message: 'Open this link?', detail: 'https://example.com' })", async () => { await picture('question'); return pressed('Never'); });
       assert.deepStrictEqual(got, { response: 2, checkboxChecked: false }, JSON.stringify([seen, got]));
       const key = Object.fromEntries(seen.buttons.filter((b) => b.title).map((b) => [b.title, b.key]));
-      assert.deepStrictEqual([key.Open, key.Later, key.Never, seen.default], ['', '\u001b', '', 'Cancel'], JSON.stringify(seen));
-      assert.ok(seen.said.includes('Open this link?') && seen.said.includes('https://example.com'), JSON.stringify(seen.said));
+      assert.deepStrictEqual([key.Open, key.Later, key.Never, seen.default], ['', win32 ? '' : '\u001b', '', 'Cancel'], JSON.stringify(seen)); // Windows does not say which one Esc takes
+      if (!win32) assert.ok(seen.said.includes('Open this link?') && seen.said.includes('https://example.com'), JSON.stringify(seen.said));
+      if (show && keep) return `picture: ${path.basename(pictures.question)}`;
+      return '';
     });
     await check('dialogs', 'one that is given up is closed with its cancel button', async () => {
       const { got } = await dialog("() => { const c = new AbortController(); globalThis.__abort = () => c.abort(); return electron.dialog.showMessageBox(win, { buttons: ['Yes', 'No'], defaultId: 0, message: 'Still there?', signal: c.signal }); }", () => node('globalThis.__abort(); return true;'));
@@ -148,13 +161,38 @@ document.getElementById('login').addEventListener('submit', async (e) => {
       assert.deepStrictEqual(got, [2, { response: 1, checkboxChecked: true }]);
     });
     // macOS draws these two in a program of its own, which no unseen run can make transparent: only where nobody sits.
-    if (process.platform !== 'darwin' || process.env.GITHUB_ACTIONS) await check('dialogs', 'open and save windows open and are cancelled', async () => {
+    if (process.platform === 'linux') await check('dialogs', 'open and save windows open and are cancelled', async () => {
       const a = await dialog("() => { const c = new AbortController(); globalThis.__abort = () => c.abort(); return electron.dialog.showOpenDialog(win, { title: 'Choose', properties: ['openFile', 'multiSelections'], filters: [{ name: 'Pictures', extensions: ['png', 'jpg'] }, { name: 'All Files', extensions: ['*'] }], signal: c.signal }); }", (s) => { assert.ok(s, 'no window'); return node('globalThis.__abort(); return true;'); });
       assert.deepStrictEqual(a.got, { canceled: true, filePaths: [] });
       const b = await dialog("() => { const c = new AbortController(); globalThis.__abort = () => c.abort(); return electron.dialog.showSaveDialog(win, { title: 'Export', defaultPath: 'export.pdf', filters: [{ name: 'PDF', extensions: ['pdf'] }], signal: c.signal }); }", (s) => { assert.ok(s, 'no window'); return node('globalThis.__abort(); return true;'); });
       assert.deepStrictEqual(b.got, { canceled: true, filePath: '' });
       return `${a.seen.class}, ${b.seen.class}`;
     });
+    else if (show) {
+      const files = (kind, o) => `() => electron.dialog.${kind}(win, ${JSON.stringify(o)})`;
+      await check('dialogs', 'a window for a file is cancelled', async () => {
+        const v = await dialog(files('showOpenDialog', { title: 'Choose', properties: ['openFile', 'multiSelections'], filters: [{ name: 'Pictures', extensions: ['png', 'jpg'] }, { name: 'All Files', extensions: ['*'] }] }), async (s) => { assert.ok(s, 'no window'); await picture('open'); return pressed('cancel'); });
+        assert.deepStrictEqual(v.got, { canceled: true, filePaths: [] }, JSON.stringify(v)); return v.seen.class;
+      });
+      await check('dialogs', 'a window for a folder gives the folder it stands in', async () => {
+        const dir = path.join(app.home, 'a project'); fs.mkdirSync(dir, { recursive: true });
+        const v = await dialog(files('showOpenDialog', { title: 'Open project', defaultPath: dir, properties: ['openDirectory', 'createDirectory'] }), async (s) => { assert.ok(s, 'no window'); await picture('folder'); return pressed('ok'); });
+        assert.deepStrictEqual([v.got.canceled, (v.got.filePaths || []).map((f) => fs.realpathSync(f))], [false, [fs.realpathSync(dir)]], JSON.stringify(v));
+      });
+      await check('dialogs', 'a window for saving gives the name it proposes', async () => {
+        const to = path.join(app.home, 'export.pdf');
+        const v = await dialog(files('showSaveDialog', { title: 'Export', defaultPath: to, filters: [{ name: 'PDF', extensions: ['pdf'] }] }), async (s) => { assert.ok(s, 'no window'); await picture('save'); return pressed('ok'); });
+        assert.deepStrictEqual([v.got.canceled, path.basename(v.got.filePath || ''), fs.realpathSync(path.dirname(v.got.filePath || app.root))], [false, 'export.pdf', fs.realpathSync(app.home)], JSON.stringify(v));
+      });
+      await check('dialogs', 'a right-click menu is drawn, and its line does what it says', async () => {
+        await app.page("{ const d = document.createElement('textarea'); d.id = 'drawn'; d.value = 'three small words'; d.style.cssText = 'position:fixed;left:40px;top:120px;width:300px;height:80px;z-index:2147483647'; document.body.append(d); d.focus(); d.setSelectionRange(0, 0); true }");
+        await node("await area.call('test', { label: win._label, do: 'rightClick', x: 200, y: 180 }); return true;"); const look = (press) => node(`return area.call('test', { label: win._label, do: 'menu', press: ${JSON.stringify(press)} })`);
+        let lines = null; for (let i = 0; i < 50 && !lines; i += 1) { await sleep(100); lines = await look(''); } assert.ok(lines, 'no menu came');
+        await picture('menu'); await look('Select All'); await sleep(600);
+        const left = await look(''); const on = await app.page("(() => { const d = document.getElementById('drawn'); const v = [d.selectionStart, d.selectionEnd]; d.remove(); return v; })()");
+        assert.ok(lines.includes('Paste') && lines.includes('Select All'), JSON.stringify(lines)); assert.strictEqual(left, null, 'it is closed'); assert.deepStrictEqual(on, [0, 17], JSON.stringify(lines)); return JSON.stringify(lines);
+      });
+    }
     if (only && !only.includes('dialogs')) { /* the filter was never lifted */ } else await node("const held = globalThis.__held = []; channel.setFilter((op, a) => (/^(dialog\\.|notification\\.|shell\\.|menu\\.popup)/.test(op) ? (held.push({ op, a }), Promise.resolve(op === 'dialog.save' ? { canceled: true } : { response: 0 })) : null)); return true;");
 
     // ---- pictures, foreign pages
@@ -175,6 +213,13 @@ document.getElementById('login').addEventListener('submit', async (e) => {
       const got = await node("const i = await win.webContents.capturePage(); return { size: i.getSize(), css: await win.webContents.executeJavaScript('[innerWidth, innerHeight]'), png: i.toPNG().toString('base64') };");
       if (keep) fs.writeFileSync(path.join(keep, 'app.png'), Buffer.from(got.png, 'base64'));
       const p = PNG.sync.read(Buffer.from(got.png, 'base64')); assert.strictEqual(p.width % got.css[0], 0); const all = new Set(); for (let i = 0; i < p.data.length; i += 4 * 97) all.add(p.data.readUInt32BE(i)); assert.ok(all.size > 20, `${all.size} colours`); return `${p.width}x${p.height}, ${all.size} colours`;
+    });
+    // WebKit lets the microphone of a page that nobody sees wait until it is seen; Chromium (Windows) has no such rule and no made-up microphone here.
+    if (!win32) await check('voice', 'the microphone opens while the window is hidden, a second and a third time after it was closed, and while it is minimised', async () => {
+      const r = await node(`const out = {}; const was = { seen: win.isVisible(), small: win.isMinimized() };
+        const ask = () => win.webContents.executeJavaScript("Promise.race([navigator.mediaDevices.getUserMedia({ audio: true }).then((s) => { const t = s.getAudioTracks()[0]; const l = t.label; t.stop(); return { opened: true, label: l, page: document.visibilityState }; }, (e) => ({ error: e.name + ': ' + e.message, page: document.visibilityState })), new Promise((r) => setTimeout(() => r({ waits: true, page: document.visibilityState }), 9000))])");
+        win.hide(); await wait(1500); out.hidden = await ask(); await wait(700); out.again = await ask(); await wait(700); out.third = await ask(); await wait(700); out.after = await win.webContents.executeJavaScript('document.visibilityState'); if (was.seen) { win.show(); await wait(800); win.minimize(); await wait(1500); out.small = await ask(); await wait(700); out.smallAgain = await ask(); win.restore(); await wait(500); } return out;`, { ms: 80000 });
+      for (const k of ['hidden', 'again', 'third']) assert.ok(r[k].opened, `${k}: ${JSON.stringify(r)}`); assert.strictEqual(r.after, 'hidden', 'the page knows again that nobody sees it'); if (r.small) assert.ok(r.small.opened && r.smallAgain.opened, JSON.stringify(r)); return JSON.stringify(r);
     });
     await check('verify', 'the check of a made page: pictures, errors, requests, facts, a step', async () => {
       const got = await node(`const v = require('app/electron/verify-ui.js'); const r = await v.capture({ url: ${JSON.stringify(`${base}/broken`)}, sizes: ['phone'], waitMs: 700, steps: [{ action: 'click', selector: '#on' }, { action: 'wait', ms: 400 }], outDir: require('fs').mkdtempSync(require('path').join(require('os').tmpdir(), 'akron-verify-ui-')) }); return { ...r, shots: r.shots.map((s) => ({ ...s, dataUrl: s.dataUrl.length })) };`, { ms: 40000 });

@@ -384,6 +384,105 @@ pub fn close_dialog(_: &AppHandle, id: u64) -> Answer<()> {
 }
 
 #[cfg(feature = "drive")]
-pub fn test(_: &AppHandle, _: &str, _: &Value) -> Answer<Value> {
-    Err("not on this system".into())
+pub fn test(app: &AppHandle, label: &str, a: &Value) -> Answer<Value> {
+    match text(a, "do") {
+        "rightClick" => {
+            for kind in ["mousePressed", "mouseReleased"] {
+                ask(app, label, "Input.dispatchMouseEvent", json!({ "type": kind, "x": number(a, "x"), "y": number(a, "y"), "button": "right", "clickCount": 1 }))?;
+            }
+            Ok(Value::Null)
+        }
+        "key" => {
+            let key = text(a, "key");
+            for kind in ["keyDown", "keyUp"] {
+                ask(app, label, "Input.dispatchKeyEvent", json!({ "type": kind, "key": key, "text": if kind == "keyDown" { key } else { "" }, "windowsVirtualKeyCode": key.to_uppercase().bytes().next().unwrap_or(0) }))?;
+            }
+            Ok(Value::Null)
+        }
+        "where" => {
+            let p = app.get_webview_window(label).ok_or("no window")?.outer_position().map_err(|e| e.to_string())?;
+            Ok(json!({ "x": p.x, "y": p.y, "seen": null }))
+        }
+        // SAFETY: questions and messages to windows of this process; one that is gone by now does nothing.
+        "sheet" => unsafe { drive::question(text(a, "press")) },
+        // SAFETY: as above.
+        "menu" => unsafe { drive::menu(text(a, "press")) },
+        other => Err(format!("unknown test {other}")),
+    }
+}
+
+/// What a test sees of the boxes and menus that Windows draws, and presses there.
+#[cfg(feature = "drive")]
+mod drive {
+    use super::*;
+
+    unsafe extern "system" fn each(h: HWND, into: LPARAM) -> BOOL {
+        let mut pid = 0;
+        GetWindowThreadProcessId(h, Some(&mut pid));
+        if pid == std::process::id() && IsWindowVisible(h).as_bool() {
+            (*(into.0 as *mut Vec<HWND>)).push(h);
+        }
+        true.into()
+    }
+    unsafe fn windows(inside: Option<HWND>) -> Vec<HWND> {
+        let mut all: Vec<HWND> = vec![];
+        let into = LPARAM(&mut all as *mut _ as isize);
+        match inside {
+            Some(h) => drop(EnumChildWindows(Some(h), Some(each), into)),
+            None => drop(EnumWindows(Some(each), into)),
+        }
+        all
+    }
+    unsafe fn class_of(h: HWND) -> String {
+        let mut t = [0u16; 128];
+        let n = GetClassNameW(h, &mut t);
+        String::from_utf16_lossy(&t[..n as usize])
+    }
+    unsafe fn title_of(h: HWND) -> String {
+        let mut t = [0u16; 512];
+        let n = GetWindowTextW(h, &mut t);
+        String::from_utf16_lossy(&t[..n as usize]).replace('&', "")
+    }
+
+    /// The box in front: its title, its buttons, which one has Return. Its other words stand in no window of their own;
+    /// the test asks Windows' own reader for them. `press`: a button by its words, or "ok" and "cancel" by their numbers.
+    pub unsafe fn question(press: &str) -> Answer<Value> {
+        let Some(h) = windows(None).into_iter().find(|h| class_of(*h) == "#32770") else { return Ok(Value::Null) };
+        let buttons: Vec<HWND> = windows(Some(h)).into_iter().filter(|b| class_of(*b) == "Button" && !title_of(*b).is_empty()).collect();
+        let default = buttons.iter().find(|b| GetWindowLongPtrW(**b, GWL_STYLE) & 0xf == BS_DEFPUSHBUTTON as isize).map(|b| title_of(*b)).unwrap_or_default();
+        let seen = json!({ "class": "#32770", "said": [title_of(h)], "buttons": buttons.iter().map(|b| json!({ "title": title_of(*b), "key": "" })).collect::<Vec<_>>(), "default": default });
+        match (press, buttons.iter().find(|b| title_of(**b) == press)) {
+            ("", _) => {}
+            ("ok" | "cancel", None) => PostMessageW(Some(h), WM_COMMAND, WPARAM(if press == "ok" { 1 } else { 2 }), LPARAM(0)).map_err(e)?,
+            (_, Some(b)) => PostMessageW(Some(*b), BM_CLICK, WPARAM(0), LPARAM(0)).map_err(e)?,
+            _ => return Err(format!("no button {press}: {seen}")),
+        }
+        Ok(seen)
+    }
+
+    /// The menu on the screen: its lines. `press` goes to a line with the arrow key and takes it with Return, "esc" closes it.
+    pub unsafe fn menu(press: &str) -> Answer<Value> {
+        const MN_GETHMENU: u32 = 0x01e1;
+        let Some(h) = windows(None).into_iter().find(|h| class_of(*h) == "#32768") else { return Ok(Value::Null) };
+        let m = HMENU(SendMessageW(h, MN_GETHMENU, None, None).0 as *mut _);
+        let all: Vec<String> = (0..GetMenuItemCount(Some(m)).max(0))
+            .map(|i| {
+                let mut t = [0u16; 256];
+                let n = GetMenuStringW(m, i as u32, Some(&mut t), MF_BYPOSITION);
+                String::from_utf16_lossy(&t[..n.max(0) as usize]).split('\t').next().unwrap_or("").replace('&', "")
+            })
+            .collect();
+        let key = |k: usize| PostMessageW(Some(h), WM_KEYDOWN, WPARAM(k), LPARAM(0)).map_err(e);
+        match all.iter().position(|t| t == press) {
+            _ if press.is_empty() => {}
+            Some(at) => {
+                for _ in 0..all[..=at].iter().filter(|t| !t.is_empty()).count() {
+                    key(0x28)?;
+                }
+                key(0x0d)?;
+            }
+            None => key(0x1b)?,
+        }
+        Ok(json!(all))
+    }
 }

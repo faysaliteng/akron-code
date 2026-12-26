@@ -10,7 +10,20 @@ const listeners = new Map(); // channel -> Set<fn>
 function tauriInvoke(cmd, args) {
   const t = window.__TAURI_INTERNALS__;
   if (!t || typeof t.invoke !== 'function') return Promise.reject(new Error('The Akron bridge is not ready'));
-  return t.invoke(cmd, args);
+  if (!(t.callbacks instanceof Map) || typeof t.ipc !== 'function') return t.invoke(cmd, args);
+  // Tauri gives each waiting call a random number of 32 bits and does not look whether it is taken: of 20,000 calls at once
+  // two had the same in one burst of twelve, and then one got the other's answer and the other none. Here they are counted.
+  return new Promise((resolve, reject) => {
+    const callback = free(t.callbacks); const error = free(t.callbacks, callback);
+    const end = (fn) => (v) => { t.callbacks.delete(callback); t.callbacks.delete(error); fn(v); };
+    t.callbacks.set(callback, end(resolve)); t.callbacks.set(error, end(reject));
+    try { t.ipc({ cmd, callback, error, payload: args || {}, options: undefined }); } catch (e) { end(reject)(e); }
+  });
+}
+let last = 0;
+function free(taken, but) {
+  do { last = last >= 0xfffffff0 ? 1 : last + 1; } while (taken.has(last) || last === but);
+  return last;
 }
 
 function errText(e) {
@@ -19,11 +32,15 @@ function errText(e) {
   return String(e.message || e);
 }
 
+// Electron hands messages over in the order they were sent. Here each travels by itself, so they are numbered (src-tauri/src/order.rs).
+const page = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+let sent = 0;
+
 const ipcRenderer = {
   invoke(channel, ...args) {
     let payload;
     try { payload = codec.encode(args); } catch (e) { return Promise.reject(new Error(`Error invoking remote method '${channel}': Error: ${errText(e)}`)); }
-    return tauriInvoke('ipc_invoke', { channel: String(channel), args: payload }).then(
+    return tauriInvoke('ipc_invoke', { channel: String(channel), args: payload, page, n: ++sent }).then(
       (r) => codec.decode(r),
       (e) => { throw new Error(`Error invoking remote method '${channel}': Error: ${errText(e)}`); },
     );
@@ -31,7 +48,7 @@ const ipcRenderer = {
   send(channel, ...args) {
     let payload;
     try { payload = codec.encode(args); } catch (_) { return; }
-    tauriInvoke('ipc_send', { channel: String(channel), args: payload }).catch(() => {});
+    tauriInvoke('ipc_send', { channel: String(channel), args: payload, page, n: ++sent }).catch(() => {});
   },
   sendSync(channel) {
     throw new Error(`ipcRenderer.sendSync('${channel}') is not available in the Tauri build`);

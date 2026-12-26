@@ -200,9 +200,9 @@ function createHelperClient(o = {}) {
     try { start(); } catch (_) {} // ready before it is asked for
   }
 
-  /** Is a click, a drag, a key or a turn of the mouse going on just now? Until it is over nothing else is answered. */
-  const holds = () => !!inflight && /^(?:click|drag|key|turn)$/.test(inflight.cmd);
-  /** Ends a long press, a rest, a held key, a long line or turn that is going on: the helper lets go as soon as anything comes in. An empty line is no request. */
+  /** Is a click, a drag, a key, a text or a turn of the mouse going on just now? Until it is over nothing else is answered. */
+  const holds = () => !!inflight && /^(?:click|drag|key|turn|type)$/.test(inflight.cmd);
+  /** Ends a long press, a rest, a held key, a text, a long line or turn that is going on: the helper lets go as soon as anything comes in. An empty line is no request. */
   function letGo() { if (child && holds()) { try { child.stdin.write('\n'); return true; } catch (_) {} } return false; }
 
   /** Raw call: resolves the helper's JSON answer (ok true or false); rejects HelperUnavailable. */

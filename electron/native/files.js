@@ -30,6 +30,16 @@ function area() {
   return a;
 }
 
+/** The same at once, for the code index, which works in a thread of its own; it hears no events, so nothing is wired. */
+function askNow(op, args) {
+  const a = native.area('files');
+  if (!a) return null;
+  try { return a.callSync(op, args); } catch (e) { note('warn', `${op} failed, JavaScript is used`, e.message); return null; }
+}
+const listNow = (dirs) => { const r = dirs.length ? askNow('list', { dirs }) : []; return r && r.map((x) => (x === null ? null : entries(x))); };
+/** [mtimeMs, size, mtimeMs, size, …]; size -1: no plain file. */
+const statsNow = (files) => (files.length ? askNow('stats', { files }) : []);
+
 /** One question to Rust; null (and a line in the log) when it failed, so that the JavaScript way answers it. */
 async function ask(op, args) {
   const a = area();
@@ -146,4 +156,4 @@ function watch(args, changes) {
   try { return new Watch(a, a.callSync('watch', args).id, changes); } catch (e) { note('warn', 'watch failed, JavaScript is used', e.message); return null; }
 }
 
-module.exports = { search, grep, list, reader, walk, times, watch };
+module.exports = { search, grep, list, listNow, statsNow, reader, walk, times, watch };

@@ -7,7 +7,7 @@
  */
 const fs = require('fs'); const path = require('path');
 const MOST = 2000; const TOLD = 150; const KEPT = 90 * 86400000; const SAME_DAY = 12 * 3600000;
-const STATES = { done: 'done', finished: 'done', skip: 'skipped', skipped: 'skipped', later: 'later', wait: 'later', waiting: 'later' };
+const STATES = { __proto__: null, done: 'done', finished: 'done', skip: 'skipped', skipped: 'skipped', later: 'later', wait: 'later', waiting: 'later' };
 const cut = (t, n) => String(t == null ? '' : t).replace(/\s+/g, ' ').trim().slice(0, n).replace(/[\uD800-\uDBFF]$/, '');
 /** "https://www.Uneed.best/" and "uneed.best" are the same place. */
 const keyOf = (t) => cut(t, 160).toLowerCase().normalize('NFKC').replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/[/.\s]+$/, '');

@@ -2,12 +2,14 @@
 
 use std::cell::{Cell, RefCell};
 use std::ptr::NonNull;
+use std::sync::mpsc::Sender;
 
 use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject};
 use objc2::{msg_send, sel};
-use objc2_foundation::NSString;
+use objc2_foundation::{MainThreadMarker, NSDate, NSSet, NSString};
+use objc2_web_kit::{WKWebView, WKWebsiteDataStore, WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache};
 #[cfg(feature = "drive")]
 use objc2_foundation::{NSPoint, NSRect};
 use serde_json::{json, Value};
@@ -95,7 +97,7 @@ pub fn look(w: &WebviewWindow, a: &Value) -> Result<Value, String> {
             if let Some(before) = before {
                 let _: () = msg_send![&*before, removeChildWindow: &*n];
             }
-            let seen: bool = msg_send![&*n, isVisible];
+            let seen: bool = msg_send![super(&*n, AnyClass::get(c"NSWindow").expect("AppKit is there")), isVisible]; // see `asks` in ops/page/mac.rs
             // AppKit shows a child at once; one that is still hidden is hung on when it is shown (areas/window.js).
             if let Some(p) = p.filter(|_| seen) {
                 door(&n); // a child of a window far out stays beside it
@@ -144,6 +146,22 @@ pub fn tools(w: &WebviewWindow, on: bool) -> Result<(), String> {
 }
 
 pub fn attach(_: &WebviewWindow) {}
+
+pub fn clear(w: &WebviewWindow, cache: bool, tx: Sender<Result<(), String>>) -> Result<(), String> {
+    w.with_webview(move |p| {
+        let done = RcBlock::new(move || {
+            let _ = tx.send(Ok(()));
+        });
+        // SAFETY: this window's own live page on the main thread; the names are the system's.
+        unsafe {
+            let mtm = MainThreadMarker::new_unchecked();
+            let v = &*p.inner().cast::<WKWebView>();
+            let what = if cache { NSSet::from_slice(&[WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache]) } else { WKWebsiteDataStore::allWebsiteDataTypes(mtm) };
+            v.configuration().websiteDataStore().removeDataOfTypes_modifiedSince_completionHandler(&what, &NSDate::distantPast(), &done);
+        }
+    })
+    .map_err(|e| e.to_string())
+}
 
 thread_local! {
     static STATE: Cell<(bool, bool)> = const { Cell::new((false, false)) };

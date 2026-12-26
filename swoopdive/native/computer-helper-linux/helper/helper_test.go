@@ -226,3 +226,60 @@ func TestQuestionsOfTheSystem(t *testing.T) {
 		t.Errorf("a click: %v", p)
 	}
 }
+
+// A window that opens by itself, or a stop, in the middle of a text: nothing more is sent, and the count says how much went out.
+func TestLettersStayInTheirWindow(t *testing.T) {
+	const text = "Dear Ms Weber, the invoice is attached."
+	// at: how many letters are out when `to` has the keyboard; back: after how many looks the first window has it again (0: never)
+	for _, c := range []struct {
+		name     string
+		at, back int
+		to       uint32
+		stop     bool
+		sent     int
+		left     string
+	}{
+		{"nothing happens", -1, 0, 7, false, len(text), ""},
+		{"another window", 12, 0, 9, false, 12, "window"},
+		{"no window at all", 12, 0, 0, false, 12, "window"},
+		{"another one for a moment", 12, 5, 9, false, len(text), ""},
+		{"another part of the same window", 12, 0, 71, false, len(text), ""},
+		{"the job is stopped", 12, 0, 7, true, 12, "stop"},
+		{"stopped while the other window lies there", 12, 0, 9, true, 12, "stop"},
+	} {
+		sent, looks, waited := 0, 0, 0
+		at := func() uint32 {
+			if c.at < 0 || sent < c.at || (c.back > 0 && looks >= c.back) {
+				return 7
+			}
+			looks++
+			return c.to
+		}
+		s := &stay{win: 7, at: at, same: func(w uint32) bool { return w == 7 || w == 71 }, off: func() bool { return c.stop && sent >= c.at }, rest: func(n int) { waited += n }}
+		now := at()
+		for range text {
+			if !s.goesOn(now) {
+				break
+			}
+			sent++
+			now = at()
+		}
+		if sent != c.sent || s.left != c.left {
+			t.Errorf("%s: %d letters and %q, wanted %d and %q", c.name, sent, s.left, c.sent, c.left)
+		}
+		if s.left == "" && c.back == 0 && waited > 0 {
+			t.Errorf("%s: waited %d ms for nothing", c.name, waited)
+		}
+		if waited > 200 {
+			t.Errorf("%s: waited %d ms", c.name, waited)
+		}
+	}
+	for _, c := range []struct {
+		text       string
+		sent, want int
+	}{{"abc", 2, 2}, {"a\r\nb", 2, 3}, {"a\r\nb", 3, 4}, {"a😀b", 2, 3}, {"কি", 1, 1}, {"abc", 0, 0}, {"", 0, 0}} {
+		if n := units(c.text, c.sent); n != c.want {
+			t.Errorf("%q, %d letters: %d and not %d", c.text, c.sent, n, c.want)
+		}
+	}
+}

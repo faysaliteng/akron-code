@@ -58,6 +58,7 @@ function pageOrigin() {
   return `chrome-extension://${extensionId}`;
 }
 const ORIGIN = pageOrigin();
+const PAGE_ID = `page-${Math.random().toString(36).slice(2)}`; // so that a page does not hear its own ports
 
 // ---------------------------------------------------------------------------
 // Event hub. Handlers live in the page's main world; contextBridge hands the
@@ -83,6 +84,7 @@ function emitLocal(key, args) {
 
 ipcRenderer.on(CH.event, (_e, frame) => {
   if (!frame || typeof frame !== 'object') return;
+  if (frame.messageId) { hearMessage(frame); return; }
   const errorClass = emitLocal(String(frame.eventName || ''), Array.isArray(frame.args) ? frame.args : []);
   try { ipcRenderer.send(CH.eventAck, frame.ackId, errorClass); } catch (_) {}
 });
@@ -97,10 +99,37 @@ ipcRenderer.on(CH.portToContext, (_e, frame) => {
   if (!frame || typeof frame !== 'object') return;
   const handlers = ports.get(String(frame.portId));
   if (!handlers) return;
+  if (frame.by && frame.by === handlers.end) return; // what this end wrote itself
+  if (frame.closed) { ports.delete(String(frame.portId)); if (handlers.over) handlers.over(); return; }
   for (const fn of handlers.slice()) {
     try { fn(frame.message); } catch (_) {}
   }
 });
+
+// chrome.runtime.connect() of another page of this extension: here it is onConnect with the port's other end.
+ipcRenderer.on(CH.portToHost, (_e, frame) => {
+  if (!frame || typeof frame !== 'object' || frame.extensionId !== extensionId || frame.contextId === PAGE_ID) return;
+  const heard = listeners.get('runtime.onConnect'); if (!heard || !heard.size) return;
+  const port = connect({ name: frame.portName }, String(frame.portId));
+  port.sender = { id: extensionId, origin: ORIGIN };
+  emitLocal('runtime.onConnect', [port]);
+});
+
+// A message of another page of this extension. A listener answers with sendResponse (at once, or later when it returned
+// true) or with a promise; the first answer goes back, and "nobody will answer" is told as well.
+function hearMessage(frame) {
+  let told = false; let later = false;
+  const tell = (answered, value) => { if (told) return; told = true; call('runtime.answered', [frame.messageId, answered, value === undefined ? null : value]).catch(() => {}); };
+  const [message, sender] = Array.isArray(frame.args) ? frame.args : [];
+  for (const fn of [...(listeners.get('runtime.onMessage') || [])]) {
+    try {
+      const r = fn(message, sender, (value) => tell(true, value));
+      if (r === true) later = true;
+      else if (r && typeof r.then === 'function') { later = true; r.then((v) => tell(true, v), () => tell(false)); }
+    } catch (e) { console.error(e); }
+  }
+  if (!later) tell(false);
+}
 
 function makeEvent(namespace, eventName) {
   const key = `${namespace}.${eventName}`;
@@ -129,8 +158,17 @@ async function call(api, args) {
   throw err;
 }
 
+let lastErrorOf = null; // the page's `chrome.runtime`: a callback finds its error there, and only while it runs
 function invokeFactory(api) {
-  return (...args) => call(api, args);
+  return (...args) => {
+    const back = typeof args[args.length - 1] === 'function' ? args.pop() : null;
+    const got = call(api, args); if (!back) return got;
+    got.then((v) => back(v), (e) => {
+      if (lastErrorOf) lastErrorOf.lastError = { message: e.message };
+      try { back(); } finally { if (lastErrorOf) lastErrorOf.lastError = undefined; }
+    });
+    return undefined;
+  };
 }
 
 function buildNamespace(ns) {
@@ -144,7 +182,8 @@ function buildNamespace(ns) {
 // Messages posted before the host hands out the port id (the usual "connect, then post at once") wait here.
 const PORT_QUEUE_MAX = 100;
 
-function connect(info) {
+/** `opened`: the number of a port that another page has opened; without it this page opens one. */
+function connect(info, opened) {
   const portName = typeof info === 'string' ? info : (info && info.name) || '';
   const handlers = [];
   const disconnectHandlers = []; // this port's own onDisconnect (it was the shared runtime.onDisconnect event)
@@ -177,11 +216,14 @@ function connect(info) {
       if (closed) return;
       closed = true;
       pending = [];
-      if (portId) ports.delete(portId);
+      if (portId) { ports.delete(portId); call('runtime.closePort', [portId]).catch(() => {}); }
       portId = null;
     },
   };
-  ipcRenderer.invoke(CH.portToHost, extensionId, port.name).then((res) => {
+  handlers.over = () => { if (closed) return; closed = true; portId = null; pending = []; fireDisconnect(); };
+  handlers.end = opened ? 'guest' : 'owner';
+  if (opened) { portId = opened; ports.set(portId, handlers); return port; }
+  ipcRenderer.invoke(CH.portToHost, extensionId, port.name, PAGE_ID).then((res) => {
     if (closed) return;
     if (res && res.ok) {
       portId = String(res.portId);
@@ -216,6 +258,44 @@ const bridge = {
 // ---------------------------------------------------------------------------
 // Hosted mode: replace the whole surface.
 // ---------------------------------------------------------------------------
+/** An event whose listeners get something else than what the host sends; `turn` gives their arguments, or null for "not this one". */
+function mapped(key, turn) {
+  const ours = new Map();
+  return {
+    addListener(fn) { if (typeof fn !== 'function' || ours.has(fn)) return; const own = (...a) => { const to = turn(a); if (to) fn(...to); }; ours.set(fn, own); listenerSet(key).add(own); },
+    removeListener(fn) { listenerSet(key).delete(ours.get(fn)); ours.delete(fn); },
+    hasListener(fn) { return ours.has(fn); },
+    hasListeners() { return ours.size > 0; },
+  };
+}
+
+/** chrome.i18n.getMessage, as in extensionhost.js. */
+function words(all, key, subs) {
+  const entry = Object.prototype.hasOwnProperty.call(all, key) ? all[key] : null; if (!entry) return '';
+  const list = Array.isArray(subs) ? subs : subs != null ? [subs] : [];
+  const named = new Map(Object.entries(entry.placeholders || {}).map(([k, v]) => [k.toLowerCase(), String((v && v.content) || '')]));
+  return String(entry.message || '').replace(/\$([A-Za-z0-9_@]+)\$/g, (m, n) => (named.has(n.toLowerCase()) ? named.get(n.toLowerCase()) : m))
+    .replace(/\$(\d+)/g, (m, n) => (list[Number(n) - 1] != null ? String(list[Number(n) - 1]) : m));
+}
+
+/** A background.service_worker runs in a page here: what it expects to find beyond a page's own things. */
+function worker() {
+  const g = globalThis;
+  // The scripts share their names with each other, which a real script element gives and eval does not.
+  g.importScripts = (...urls) => {
+    for (const u of urls) {
+      const at = new URL(String(u), location.href); if (at.origin !== location.origin) throw new Error(`importScripts: ${at.href} is not part of this extension`);
+      const x = new XMLHttpRequest(); x.open('GET', at.href, false); x.send();
+      if (x.status !== 200) throw new Error(`importScripts: ${at.pathname} could not be loaded`);
+      const s = document.createElement('script'); s.textContent = `${x.responseText}\n//# sourceURL=${at.href}`; document.documentElement.appendChild(s); s.remove();
+    }
+  };
+  const none = () => Promise.resolve(undefined);
+  g.skipWaiting = none; g.clients = { claim: none, matchAll: () => Promise.resolve([]), get: none, openWindow: none };
+  if (!g.registration) g.registration = { scope: `${ORIGIN}/`, active: null, unregister: () => Promise.resolve(false), update: none, showNotification: none };
+  window.addEventListener('load', () => { for (const type of ['install', 'activate']) { const e = new Event(type); e.waitUntil = () => {}; g.dispatchEvent(e); } });
+}
+
 function installHosted(namespaces, manifest, descriptor) {
   const chrome = {};
   const runtimeNs = (namespaces || []).find((n) => n.namespace === 'runtime');
@@ -226,13 +306,37 @@ function installHosted(namespaces, manifest, descriptor) {
   runtime.getURL = (rel) => `${ORIGIN}/${String(rel == null ? '' : rel).replace(/^\/+/, '')}`;
   runtime.getManifest = () => manifest || {};
   runtime.lastError = undefined;
-  runtime.connect = (info) => connect(info);
-  chrome.runtime = runtime;
+  runtime.connect = (...a) => connect(a.find((x) => x && typeof x === 'object'));
+  // sendMessage([extension id,] message [, options] [, callback]): only the message goes on.
+  const send = runtime.sendMessage;
+  if (send) runtime.sendMessage = (...a) => { const back = typeof a[a.length - 1] === 'function' ? [a.pop()] : []; return send(typeof a[0] === 'string' && a[0] === extensionId && a.length > 1 ? a[1] : a[0], ...back); };
+  chrome.runtime = runtime; lastErrorOf = runtime;
 
   for (const ns of namespaces || []) {
     if (ns.namespace === 'runtime') continue;
     chrome[ns.namespace] = buildNamespace(ns);
   }
+  if (chrome.storage) {
+    for (const name of ['local', 'sync', 'session', 'managed']) {
+      const own = {}; for (const m of ['get', 'getKeys', 'getBytesInUse', 'set', 'remove', 'clear']) own[m] = invokeFactory(`storage.${name}.${m === 'getKeys' ? 'get' : m}`);
+      own.QUOTA_BYTES = 5242880; own.onChanged = mapped('storage.onChanged', ([p]) => (p && p.areaName === name ? [p.changes] : null));
+      chrome.storage[name] = own;
+    }
+    chrome.storage.onChanged = mapped('storage.onChanged', ([p]) => (p ? [p.changes, p.areaName] : null)); // Chrome's order
+  }
+  if (chrome.i18n && descriptor && descriptor.messages) chrome.i18n.getMessage = (key, subs) => words(descriptor.messages, key, subs); // Chrome answers at once
+  if (chrome.i18n) chrome.i18n.getUILanguage = () => navigator.language || 'en-US';
+  if (chrome.extension) { chrome.extension.getViews = () => [globalThis]; chrome.extension.getURL = runtime.getURL; }
+  // The background page itself, not a copy: it has opened this window (ipc-windows-extensions.js). A service worker is none.
+  const m = (descriptor && descriptor.manifest) || {};
+  if (chrome.extension && m.background && !m.background.service_worker) {
+    const backgroundPage = () => {
+      try { const o = window.opener || (/\/_generated_background_page\.html$/.test(location.pathname) || location.pathname === `/${m.background.page}` ? window : null); return o && !o.closed && o.location.origin === location.origin && o.location.host === location.host ? o : null; } catch (_) { return null; }
+    };
+    chrome.extension.getBackgroundPage = backgroundPage; if (chrome.runtime) chrome.runtime.getBackgroundPage = (done) => { const b = backgroundPage(); if (typeof done === 'function') { done(b); return undefined; } return Promise.resolve(b); };
+  }
+  // WebView2 speaks to the shell through `chrome.webview`: without it this page could ask for nothing (Windows).
+  const before = globalThis.chrome; if (before && before.webview) chrome.webview = before.webview;
 
   const fullBridge = Object.assign({}, bridge, { ready: true, descriptor: descriptor || null });
   try {
@@ -397,7 +501,13 @@ async function installNative(descriptor) {
 
 // Boot: ask the host for the descriptor (permission-filtered namespaces +
 // manifest), then install the right surface.
-(async () => {
+// Where the page cannot wait for it (hosted pages run their scripts at once), the descriptor comes along with the script.
+const along = argValue('--helio-descriptor=');
+if (along && !nativeMode) {
+  const info = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(along), (c) => c.charCodeAt(0))));
+  if (argValue('--helio-background=') === '1') worker();
+  installHosted(info.namespaces || [], info.manifest || {}, info);
+} else (async () => {
   let info = null;
   try { info = await ipcRenderer.invoke(CH.installed, extensionId); } catch (_) { info = null; }
   if (!info || !info.ok) return;

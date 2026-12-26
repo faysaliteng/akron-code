@@ -33,7 +33,7 @@
 .orch-row.unavailable .orch-check { opacity: .8; }
 
 /* A short notice comes at the foot of the open settings, not over the way out, the search and the close button. */
-:root:not(.akron-compact) .app:has(.settings-fullscreen) .notif-toast-pop { top: auto; bottom: 72px; }
+:root:not(.akron-compact) .app:has(> .settings-fullscreen) .notif-toast-pop { top: auto; bottom: 72px; }
 
 @media (max-width: 759px) {
   .settings-body-inner > * .settings-card + .settings-card { margin-top: 14px; }

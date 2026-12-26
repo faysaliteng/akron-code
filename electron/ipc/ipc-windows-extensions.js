@@ -435,6 +435,35 @@ function listExtensions() {
   return rows;
 }
 
+/** What a page of an extension that the web view does not load itself has to know before its first script runs. */
+function descriptorArg(id, info) {
+  return `--helio-descriptor=${Buffer.from(JSON.stringify({ namespaces: info.namespaces, manifest: info.manifest, messages: extHost.messagesOf(id, info.manifest) })).toString('base64')}`;
+}
+
+// Chromium runs an extension's background by itself. Where it is not Chromium (the Rust version), it runs in a page that
+// nobody sees: opened before the first window of the extension, closed with the last.
+const backgrounds = new Map(); // extension id -> Promise<BrowserWindow|null>
+function openBackground(id, info) {
+  const page = extensionhost.backgroundPath(info.manifest); if (!page) return Promise.resolve(null);
+  if (!backgrounds.has(id)) {
+    backgrounds.set(id, (async () => {
+      const args = [`--helio-extension-id=${id}`, descriptorArg(id, info), ...(info.manifest.background.service_worker ? ['--helio-background=1'] : [])];
+      const win = new BrowserWindow({ show: false, width: 400, height: 300, skipTaskbar: true, title: info.name || 'Extension', webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: false, partition: EXT_PARTITION, preload: path.join(__dirname, '..', 'extension-preload.js'), additionalArguments: args, backgroundThrottling: false } });
+      const wc = win.webContents; extHost.bindSender(wc, id); extHost.attachSink(wc);
+      win.on('closed', () => { backgrounds.delete(id); try { extHost.pageGone(wc); } catch (_) {} });
+      require('../window-security').lockContentWindow(win, { origin: `helio-extension://${id}/` }, null);
+      try { await win.loadURL(`helio-extension://${id}/${page}`); } catch (e) { try { win.destroy(); } catch (_) {} throw e; }
+      extHost.reportAgain(id, 'install'); // Chromium says it each time an unpacked extension is loaded
+      return win;
+    })().catch((e) => { backgrounds.delete(id); broadcast({ type: 'extension-window-error', extensionId: id, error: `background: ${extensionhost.sanitizeError(e)}` }); return null; }));
+  }
+  return backgrounds.get(id);
+}
+function closeBackground(id) {
+  if ([...extensionWindows.values()].includes(id)) return;
+  const open = backgrounds.get(id); if (open) open.then((w) => { if (w && !w.isDestroyed() && ![...extensionWindows.values()].includes(id)) w.destroy(); });
+}
+
 async function createExtensionWindow(payload = {}) {
   const id = extensionhost.normalizeExtensionId(payload.extensionId);
   if (!id) return { ok: false, message: 'Invalid extension id' };
@@ -463,11 +492,17 @@ async function createExtensionWindow(payload = {}) {
     webPreferences.additionalArguments.push('--helio-native=1');
   } else {
     url = `helio-extension://${id}/${page}`;
+    webPreferences.additionalArguments.push(descriptorArg(id, info));
   }
 
   const width = Number(payload.width);
   const height = Number(payload.height);
+  const background = loaded.ok ? null : await openBackground(id, info); // it hears the window's first message
+  // `openedBy` is the Rust version's own: the background's page opens the window, and getBackgroundPage() has something to
+  // give (extension-preload.js). A service worker has no page to give, there as in Chromium.
+  const openedBy = background && !info.manifest.background.service_worker ? { openedBy: background } : {};
   const win = new BrowserWindow({
+    ...openedBy,
     width: width > 200 ? width : 460,
     height: height > 200 ? height : 620,
     title: info.name || 'Extension',
@@ -475,10 +510,12 @@ async function createExtensionWindow(payload = {}) {
     ...windowIconProps(),
     webPreferences,
   });
-  extensionWindows.set(win.id, id);
+  const wc = win.webContents;
+  extensionWindows.set(win.id, id); extHost.bindSender(wc, id); extHost.attachSink(wc);
   win.on('closed', () => {
     extensionWindows.delete(win.id);
-    try { extHost.detachSink(win.webContents); } catch (_) {}
+    try { extHost.pageGone(wc); } catch (_) {}
+    closeBackground(id);
   });
   // 46v: an extension's window moves only within its own pages; web and mail links go to the browser.
   require('../window-security').lockContentWindow(win, { origin: url.slice(0, url.indexOf('/', url.indexOf('//') + 2)) }, shell);

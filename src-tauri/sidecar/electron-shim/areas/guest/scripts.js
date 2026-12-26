@@ -65,6 +65,17 @@ function page(NAME, net) {
     }
   }
   if (!net) return;
+  // A picture that is not part of the document (new Image().src = …) fails where nobody hears it.
+  const src = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src'); const heard = new WeakSet();
+  if (src && src.set) {
+    Object.defineProperty(HTMLImageElement.prototype, 'src', { ...src, set(v) {
+      if (!heard.has(this)) {
+        heard.add(this);
+        this.addEventListener('error', () => { const url = S(this.src); if (!this.isConnected && !/^(data|blob):/i.test(url)) tell({ k: 'net', url, method: 'GET', type: 'Image', error: 'net::ERR_FAILED' }); });
+      }
+      call(src.set, this, [v]);
+    } });
+  }
   const full = (u) => { try { return new URL(S(u), document.baseURI).href; } catch (_) { return S(u); } };
   const own = window.fetch;
   window.fetch = { fetch(input, init) {

@@ -160,7 +160,8 @@ async function main() {
   parts.configure({ netAllowed: () => '' });
   let bad = 0;
   try {
-    const ids = arg('only') ? arg('only').split(',') : Object.keys(parts.KINDS);
+    const { parts: made } = require('../../electron/parts.json'); // a kind without a file for this computer lies inside the app (the speech engine)
+    const ids = arg('only') ? arg('only').split(',') : Object.keys(parts.KINDS).filter((id) => made[id] && made[id][`${process.platform}-${process.arch}`]);
     if (ids.some((id) => id.startsWith('lsp-')) && !(await parts.need('node')).ok) throw new Error('the servers need the node part');
     for (const id of ids) {
       const from = Date.now();

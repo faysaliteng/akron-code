@@ -117,16 +117,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { system: windows, os: windows-2025 }
-          # The oldest Ubuntu there is: a program built here also starts on newer systems, never the other way round.
-          - { system: linux, os: ubuntu-22.04 }
-          - { system: macos, os: macos-latest }
+        # Linux: the oldest Ubuntu there is; a program built there also starts on newer systems, never the other way round.
+        # A branch whose name begins with rust-lin runs Linux alone.
+        include: ${{ fromJSON(startsWith(github.ref_name, 'rust-lin') && '[{"system":"linux","os":"ubuntu-22.04"}]' || '[{"system":"windows","os":"windows-2025"},{"system":"linux","os":"ubuntu-22.04"},{"system":"macos","os":"macos-latest"}]') }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+    timeout-minutes: 120
     defaults:
       run:
-        shell: bash
+        shell: bash scripts/tauri/step.sh {0} # bash as GitHub starts it; a step that fails says why where everybody can read it
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -146,7 +144,7 @@ jobs:
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
           sudo apt-get update -q
-          sudo apt-get install -yq build-essential file patchelf libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libfuse2 xvfb openbox dbus dbus-x11 imagemagick xdg-utils
+          sudo apt-get install -yq build-essential file patchelf libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libfuse2 xvfb openbox dbus dbus-x11 imagemagick xdg-utils libenchant-2-2 hunspell-en-us x11-utils
           df -h / | tail -1
       - name: Rust
         id: rust
@@ -217,7 +215,8 @@ jobs:
         timeout-minutes: 40
         run: |
           if [ "$RUNNER_OS" = macOS ]; then
-            $TAURI build --ci --config src-tauri/ci.conf.json --features drive --bundles app
+            # With the links of the released app (akron://): only here, a test build must never take them on somebody's computer.
+            $TAURI build --ci --config src-tauri/ci.conf.json --config '{"plugins":{"deep-link":{"desktop":{"schemes":["akron","helio"]}}}}' --features drive --bundles app
             ditto "$OUT/bundle/macos" "$RUNNER_TEMP/test-app"
           else
             $TAURI build --ci --config src-tauri/ci.conf.json --features drive --no-bundle
@@ -266,6 +265,43 @@ jobs:
             *) bin=$OUT/akron-code ;;
           esac
           sh scripts/tauri/on-screen.sh node scripts/perf/scenes.js "$bin" --runs 5 --out test-output/scenes.json
+      # Windows, right-click menu, dialogs, pictures, PDF, browser pane and live preview on the running test build.
+      # All of it visible: nobody sits here. On a person's computer the same scripts run unseen and leave these parts out.
+      - name: Where the test build lies
+        id: where
+        if: ${{ !cancelled() && steps.test_build.outcome == 'success' }}
+        run: |
+          case "$RUNNER_OS" in
+            macOS) bin=$(ls "$RUNNER_TEMP"/test-app/*.app/Contents/MacOS/akron-code) ;;
+            Windows) bin=$OUT/akron-code.exe ;;
+            *) bin=$OUT/akron-code ;;
+          esac
+          echo "BIN=$bin" >> "$GITHUB_ENV"
+      - name: Windows and the sign of Computer Use (window-proof.js)
+        id: windows_proof
+        if: ${{ !cancelled() && steps.where.outcome == 'success' }}
+        timeout-minutes: 10
+        run: sh scripts/tauri/on-screen.sh node scripts/tauri/window-proof.js "$BIN" --show 2>&1 | tee test-output/window-proof.txt
+      - name: Menus, dialogs, file windows, pictures, PDF, made pages (page-proof.js)
+        id: page_proof
+        if: ${{ !cancelled() && steps.where.outcome == 'success' }}
+        timeout-minutes: 15
+        run: sh scripts/tauri/on-screen.sh node scripts/tauri/page-proof.js "$BIN" --show --keep test-output/page-proof 2>&1 | tee test-output/page-proof.txt
+      - name: Browser pane and live preview (guest-check.js)
+        id: guest_check
+        if: ${{ !cancelled() && steps.where.outcome == 'success' }}
+        timeout-minutes: 15
+        run: sh scripts/tauri/on-screen.sh node scripts/tauri/guest-check.js "$BIN" --show --shots test-output/guest 2>&1 | tee test-output/guest-check.txt
+      - name: Windows of Chrome extensions with their background (extension-proof.js)
+        id: extension_proof
+        if: ${{ !cancelled() && steps.where.outcome == 'success' }}
+        timeout-minutes: 15
+        run: sh scripts/tauri/on-screen.sh node scripts/tauri/extension-proof.js "$BIN" --show 2>&1 | tee test-output/extension-proof.txt
+      - name: Notification with its click, akron:// link, start at login (system-proof.js, macOS and Windows)
+        id: system_proof
+        if: ${{ !cancelled() && runner.os != 'Linux' && steps.where.outcome == 'success' }}
+        timeout-minutes: 10
+        run: node scripts/tauri/system-proof.js "$BIN" --show --keep test-output/system-proof 2>&1 | tee test-output/system-proof.txt
       - name: The app's own words in that run
         if: ${{ failure() && steps.smoke.outcome == 'failure' }}
         run: node -e "try { console.log(String(require('./test-output/smoke.json').log).slice(-12000)); } catch (e) { console.log(e.message.split('\n')[0]); }"
@@ -311,10 +347,10 @@ jobs:
         run: |
           $setup = Get-ChildItem "$env:OUT/bundle/nsis/*-setup.exe" | Select-Object -First 1
           $p = Start-Process $setup.FullName -ArgumentList '/S', "/D=$env:RUNNER_TEMP\installed" -Wait -PassThru
-          if ($p.ExitCode -ne 0) { throw "the installer ended with $($p.ExitCode)" }
+          if ($p.ExitCode -ne 0) { Write-Output "::error::the installer ended with $($p.ExitCode)"; exit 1 }
           Get-ChildItem "$env:RUNNER_TEMP\installed" | Format-Table Name, Length
           node scripts/tauri/self-check.js "$env:RUNNER_TEMP\installed\akron-code.exe" --one-byte --shot test-output/installed.png
-          exit $LASTEXITCODE
+          if ($LASTEXITCODE -ne 0) { Write-Output '::error::the installed app did not pass its self-test (self-check.js)'; exit 1 }
       - name: Windows Store package (MSIX, unsigned)
         id: msix
         if: ${{ !cancelled() && runner.os == 'Windows' && steps.app.outcome == 'success' }}

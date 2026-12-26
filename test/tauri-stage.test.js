@@ -13,6 +13,14 @@ const seal = require('../scripts/tauri/seal');
 const put = (root, files) => { for (const [f, text] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(root, f)), { recursive: true }); fs.writeFileSync(path.join(root, f), text); } };
 const folder = (t) => { const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'akron-stage-'))); t.after(() => fs.rmSync(d, { recursive: true, force: true })); return d; };
 
+test('a folder whose node_modules is a link is not packed: npm would take the build tools for wanted', (t) => {
+  const root = folder(t); const far = folder(t);
+  put(root, { 'package.json': JSON.stringify({ name: 'x', version: '1.0.0', dependencies: { a: '1.0.0' }, devDependencies: { tool: '1.0.0' } }), 'electron/main.js': '1' });
+  for (const d of ['a', 'tool']) put(far, { [`${d}/package.json`]: JSON.stringify({ name: d, version: '1.0.0' }) });
+  fs.symlinkSync(far, path.join(root, 'node_modules'), 'junction');
+  assert.throws(() => appFiles(root, { files: ['electron/**'] }, 'linux'), /is a link here/);
+});
+
 test('a Linux package takes the native packages for glibc and leaves those for musl out', (t) => {
   const root = folder(t);
   const deps = ['watcher', 'watcher-linux-x64-glibc', 'watcher-linux-x64-musl', 'sharp-linuxmusl-x64', 'musl-names'];

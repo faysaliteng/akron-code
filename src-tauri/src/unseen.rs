@@ -31,6 +31,15 @@ pub unsafe fn made(w: &AnyObject) {
     let _: () = msg_send![w, setIgnoresMouseEvents: true];
 }
 
+/// The windows that the app lets the mouse through, by the place of their NSWindow. A window far outside gets back what the
+/// app asked for. The app's calls come on other threads than the one that shows windows.
+static THROUGH: std::sync::Mutex<std::collections::BTreeSet<usize>> = std::sync::Mutex::new(std::collections::BTreeSet::new());
+/// The app lets the mouse through this window, or no longer. Only the place is looked at, never the window.
+pub fn through(w: *mut std::ffi::c_void, on: bool) {
+    let mut t = THROUGH.lock().unwrap();
+    if on { t.insert(w as usize) } else { t.remove(&(w as usize)) };
+}
+
 /// WebKit draws no animation frames for a page it takes for covered, and one outside the screens counts as that.
 ///
 /// # Safety
@@ -58,6 +67,8 @@ pub unsafe fn order_far(w: &AnyObject) -> bool {
         eprintln!("[unseen] macOS did not leave a window outside the screens; it stays transparent");
     } else if clear.is_none() {
         let _: () = msg_send![w, setAlphaValue: 1.0f64];
+        let on = THROUGH.lock().unwrap().contains(&(std::ptr::from_ref(w) as usize));
+        let _: () = msg_send![w, setIgnoresMouseEvents: on]; // no mouse gets there; what the app asked for can be seen again
     }
     far
 }

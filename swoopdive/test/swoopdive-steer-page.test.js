@@ -26,3 +26,18 @@ test('when another page came before the goal was reached often enough, nothing p
 test('a browser that is too busy to say which page it is gets asked again', { skip: words }, async () => {
   const o = field([1, 9], { slow: 1 }); await run(o, ['steer 180 180 > 340 180 x3\n', 'stop | that is all\n', 'stop | that is all\n']); assert.equal(second(o), 0); assert.ok(o.g.asked.filter((a) => a.page).length === 2, 'asked twice');
 });
+/**
+ * Something that goes on by itself, `every` ms a place, on a computer where a picture of the whole screen takes longer than such a step and one of a part of it does not: Windows,
+ * and there the tree of the controls takes long too, and pictures and tree come one after the other.
+ */
+function runner(need, { every = 260, whole = 420, part = 25, tree = 380 } = {}) {
+  const w = k.screen([T('Page one', 100, 20), T('Bring the blue box to the red one', 400, 40), T('It goes on by itself', 400, 60), B('Next', 700, 460)]); w.parts.platform = 'win32'; const G = 40; const W = 14; const H = 7; const g = { at: [2, 2], way: null, got: 0, dead: 0, areas: 0, wholes: 0, trees: 0, need };
+  const spots = [[9, 2], [9, 5], [3, 5], [3, 1], [11, 1], [11, 5]]; const goal = () => spots[g.got % spots.length]; const field = { x: 80, y: 80, w: W * G, h: H * G, fill: 0.8, color: [235, 235, 235] }; const P = ([x, y]) => [80 + x * G + G / 2, 80 + y * G + G / 2];
+  const clock = setInterval(() => { if (!g.way || g.got >= need) return; const q = [g.at[0] + g.way[0], g.at[1] + g.way[1]]; if (q[0] < 0 || q[1] < 0 || q[0] >= W || q[1] >= H) { g.dead++; g.at = [2, 2]; g.way = null; return; } g.at = q; if (q.join() === goal().join()) { g.got++; if (g.got >= need) w.set([T('Well done', 100, 20), T('Everything is where it belongs', 400, 40), T('Thank you', 400, 60)]); } }, every);
+  let line = Promise.resolve(); const one = (ms, f) => { const p = line.then(async () => { const v = f(); await sleep(ms); return v; }); line = p.catch(() => {}); return p; }; const see = w.parts.engine.see; w.parts.engine.see = async (o) => { g.trees++; return g.way ? one(tree, () => null).then(() => see(o)) : see(o); };
+  w.parts.native.shapes = async (a = {}) => { if (a.all) g[a.area ? 'areas' : 'wholes']++; const all = () => (g.got >= need ? [] : [field, S(...P(goal()), RED), S(...P(g.at), BLUE)]); if (a.area) assert.ok(a.area.x <= field.x && a.area.y <= field.y && a.area.x + a.area.w >= field.x + field.w && a.area.y + a.area.h >= field.y + field.h, 'all of the ground is in it'); return a.all ? one(a.area ? part : whole, () => ({ ok: true, shapes: all() })) : { ok: true, shapes: all() }; };
+  w.parts.native.react = { start: async () => ({ ok: true }), status: async () => ({ ok: true }), stop: async () => ({ ok: true }) }; w.onDid = (kind, hit, o) => { if (kind === 'key' && STEP[o.combo]) g.way = STEP[o.combo]; }; return { w, g, over: () => clearInterval(clock) };
+}
+test('what goes by itself is led although a picture of the whole screen takes longer than one of its steps: only its ground is looked at, and the page is hardly read', async () => {
+  const o = runner(5); try { const { f } = await run(o, ['steer 180 180 > 460 180\n', 'stop | that is all\n', 'stop | that is all\n']); const { g } = o; assert.equal(g.got, 5, `${g.got} of 5, put back ${g.dead} times`); assert.ok(g.dead <= 1, `put back ${g.dead} times`); assert.ok(g.areas > 20 && g.wholes <= 8, `${g.areas} small pictures, ${g.wholes} large ones`); assert.match(f.asked.slice(1).join('\n'), /it got there 5 times|Well done/); } finally { o.over(); }
+});

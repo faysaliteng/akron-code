@@ -563,9 +563,13 @@ const BUILTINS = Object.freeze({
         origin: `chrome-extension://${ctx.extensionId}`,
         tab: undefined,
       };
+      if (ctx.senderId != null) return ctx.host.askPages(ctx.extensionId, message, sender, ctx.senderId);
       ctx.host.deliverEvent('runtime.onMessage', [message, sender], { extensionId: ctx.extensionId });
       return undefined;
     }
+    // Two calls of our own page script (extension-preload.js): what a listener said to a message, and the end of a port.
+    if (op === 'answered') { ctx.host.pageAnswered(args[0], ctx.senderId, args[1] === true, args[2]); return undefined; }
+    if (op === 'closePort') { ctx.host.closePort(args[0], { senderId: ctx.senderId }); return undefined; }
     if (op === 'getBackgroundPage') return null;
     if (op === 'openOptionsPage' || op === 'reload' || op === 'setUninstallURL') return undefined;
     if (op === 'getContexts') return [];
@@ -836,9 +840,7 @@ const BUILTINS = Object.freeze({
     if (op === 'getAcceptLanguages') return ['en-US', 'en'];
     if (op === 'getMessage') {
       const key = String(args[0] || '');
-      const locale = (ctx.manifest && ctx.manifest.default_locale) || 'en';
-      const file = path.join(ctx.host.extensionDir(ctx.extensionId) || '', '_locales', locale, 'messages.json');
-      const msgs = readJSON(file, {});
+      const msgs = ctx.host.messagesOf(ctx.extensionId, ctx.manifest);
       const entry = msgs[key];
       if (!entry) return '';
       let text = String(entry.message || '');
@@ -1009,6 +1011,25 @@ function readPageBody(file, rel) {
   return TEXTUAL.has(ext) ? buf.toString('utf8') : buf;
 }
 
+// The page Chromium makes for `background.scripts`, under Chromium's own name for it. Where the web view loads no
+// extensions itself (the Rust version), a `background.service_worker` runs in it too: extension-preload.js gives that
+// page what a worker has (importScripts, clients, the install and activate events).
+const BACKGROUND_PAGE = '_generated_background_page.html';
+const MESSAGE_MS = 5 * 60 * 1000; // a listener that promised an answer and never gave one
+function backgroundPage(manifest) {
+  const b = (manifest && manifest.background) || {};
+  const files = (b.service_worker ? [b.service_worker] : Array.isArray(b.scripts) ? b.scripts : []).map(safeExtensionPath).filter(Boolean);
+  if (!files.length) return null;
+  const tags = files.map((f) => `<script src="/${f.split('/').map(encodeURIComponent).join('/')}"${b.type === 'module' ? ' type="module"' : ''}></script>`);
+  return `<!doctype html><html><head><meta charset="utf-8"></head><body>${tags.join('')}</body></html>`;
+}
+/** Where an extension's background runs: its own page, or the one made for its scripts; '' when it has none. */
+function backgroundPath(manifest) {
+  const b = (manifest && manifest.background) || {};
+  if (b.page) return safeExtensionPath(b.page) || '';
+  return backgroundPage(manifest) ? BACKGROUND_PAGE : '';
+}
+
 // ---------------------------------------------------------------------------
 // 10. ExtensionHost — the main-process side of the 11 channels
 // ---------------------------------------------------------------------------
@@ -1034,6 +1055,7 @@ class ExtensionHost {
     this.extensions = new Map();       // extensionId -> { id, dir, manifest }
     this.debugTargets = new Map();
     this.seq = 0;
+    this.asked = new Map();            // messageId -> { waiting: Set of webContents ids, done } (askPages)
     this.bridge = null;                // real-Chrome bridge (see startBridge)
     this.bridgePending = new Map();    // reqId -> { resolve, reject, timer }
     this.bridgeSockets = new Set();
@@ -1112,6 +1134,12 @@ class ExtensionHost {
     } catch (_) {}
     for (const a of [...this.alarms.values()]) if (!this.extensions.has(a.extensionId)) this.clearAlarmsFor(a.extensionId);
     return this;
+  }
+
+  /** The words of an extension in its own language (_locales/<default_locale>/messages.json). */
+  messagesOf(extensionId, manifest) {
+    const locale = String((manifest && manifest.default_locale) || 'en').replace(/[^\w-]/g, '');
+    return readJSON(path.join(this.extensionDir(extensionId) || '', '_locales', locale, 'messages.json'), {}) || {};
   }
 
   extensionDir(extensionId) {
@@ -1230,6 +1258,11 @@ class ExtensionHost {
       return { ok: false, error: 'Resource is not web accessible', status: 403 };
     }
 
+    if (safe === BACKGROUND_PAGE) {
+      const body = backgroundPage(entry.manifest); if (!body) return { ok: false, error: 'Not found', status: 404 };
+      return { ok: true, extensionId, path: safe, mime: mimeFor(safe), size: Buffer.byteLength(body), body };
+    }
+
     const root = path.resolve(entry.dir);
     const file = path.resolve(root, safe);
     if (!file.startsWith(root + path.sep) && file !== root) return { ok: false, error: 'Invalid resource path' };
@@ -1264,7 +1297,7 @@ class ExtensionHost {
         return { ok: false, message: `chrome.${parsed.namespace} requires the "${spec.permission}" permission` };
       }
 
-      const ctx = { host: this, extensionId, manifest: manifest || {}, started };
+      const ctx = { host: this, extensionId, manifest: manifest || {}, started, senderId: opts.senderId == null ? null : opts.senderId };
       const handler = BUILTINS[parsed.namespace];
       if (handler) {
         const value = await handler(parsed.path, Array.isArray(args) ? args : [args], ctx);
@@ -1310,7 +1343,7 @@ class ExtensionHost {
     if (!this.sinks.has(sink)) {
       this.sinks.add(sink);
       if (typeof sink.once === 'function') {
-        try { sink.once('destroyed', () => { try { this.sinks.delete(sink); } catch (_) {} }); } catch (_) {}
+        try { sink.once('destroyed', () => { try { this.pageGone(sink); } catch (_) {} }); } catch (_) {}
       }
     }
     return true;
@@ -1324,6 +1357,35 @@ class ExtensionHost {
   detachSink(sink) {
     this.sinks.delete(sink);
     return true;
+  }
+
+  // A page went away: nobody waits for its answers any more, and its ports end at the other side too.
+  pageGone(sink) {
+    this.sinks.delete(sink);
+    if (sink.id == null) return;
+    for (const id of [...this.asked.keys()]) this.pageAnswered(id, sink.id, false);
+    for (const [portId, port] of [...this.ports]) if (port.ownerId === sink.id || port.guestId === sink.id) this.closePort(portId, { senderId: sink.id });
+  }
+
+  // chrome.runtime.sendMessage between the pages of one extension (its window and its background page): every other page
+  // of it hears the message, the first answer counts, and without one the promise ends with nothing, as in Chrome.
+  askPages(extensionId, message, sender, senderId) {
+    const id = this.nextId('m');
+    const frame = { ackId: this.nextId('a'), eventName: 'runtime.onMessage', extensionId, listenerId: null, args: [message, sender], messageId: id, at: Date.now() };
+    const waiting = new Set();
+    for (const sink of this.sinks) if (sink.id != null && sink.id !== senderId && this.sinkExtensionId(sink) === extensionId) waiting.add(sink.id);
+    const answer = waiting.size ? new Promise((resolve) => {
+      const timer = setTimeout(() => { this.asked.delete(id); resolve(undefined); }, MESSAGE_MS); if (timer.unref) timer.unref();
+      this.asked.set(id, { waiting, done: (v) => { clearTimeout(timer); this.asked.delete(id); resolve(v); } });
+    }) : null;
+    this.emitToSinks(CHANNELS.event, frame, { except: senderId });
+    if (!answer) throw new Error('Could not establish connection. Receiving end does not exist.');
+    return answer;
+  }
+
+  pageAnswered(messageId, senderId, answered, value) {
+    const asked = this.asked.get(String(messageId)); if (!asked || !asked.waiting.delete(senderId)) return;
+    if (answered) asked.done(value); else if (!asked.waiting.size) asked.done(undefined);
   }
 
   // -- which extension a webContents is ---------------------------------
@@ -1421,13 +1483,14 @@ class ExtensionHost {
   // never to another extension's page (every attached page used to get every extension's events, ports and
   // messages). Destroyed webContents are dropped on the way. With { receivers: true } the Set of receiving
   // webContents ids comes back instead of the count.
-  emitToSinks(channel, payload, { receivers = false } = {}) {
+  emitToSinks(channel, payload, { receivers = false, except = null } = {}) {
     let sent = 0;
     const got = receivers ? new Set() : null;
     const target = payload && typeof payload === 'object' && payload.extensionId ? normalizeExtensionId(payload.extensionId) : '';
     for (const sink of [...this.sinks]) {
       try {
         if (typeof sink.isDestroyed === 'function' && sink.isDestroyed()) { this.sinks.delete(sink); continue; }
+        if (except != null && sink.id === except) continue;
         if (target) { const own = this.sinkExtensionId(sink); if (own && own !== target) continue; }
         sink.send(channel, payload); sent++;
         if (got && sink.id != null) got.add(sink.id);
@@ -1452,15 +1515,22 @@ class ExtensionHost {
     const id = String(portId == null ? '' : portId);
     const port = this.ports.get(id);
     if (!port) return { ok: false, error: 'Unknown port' };
-    if (senderId != null && port.ownerId != null && port.ownerId !== senderId) return { ok: false, error: 'Port belongs to another window' };
+    // The other end is the first page of the same extension that writes into the port; after that nobody else may.
+    if (senderId != null && port.ownerId != null && port.ownerId !== senderId && port.guestId !== senderId) {
+      const page = [...this.sinks].find((s) => s.id === senderId);
+      if (port.guestId != null || !page || !port.extensionId || this.sinkExtensionId(page) !== port.extensionId) return { ok: false, error: 'Port belongs to another window' };
+      port.guestId = senderId;
+    }
     const encoded = JSON.stringify(message == null ? null : message);
     if (Buffer.byteLength(encoded, 'utf8') > MAX_PORT_MESSAGE) return { ok: false, error: 'Port message is too large' };
-    this.emitToSinks(CHANNELS.portToContext, { portId: id, extensionId: port.extensionId || null, message: message == null ? null : message });
+    this.emitToSinks(CHANNELS.portToContext, { portId: id, extensionId: port.extensionId || null, message: message == null ? null : message, by: senderId == null ? null : senderId === port.guestId ? 'guest' : 'owner' }); // each end leaves out what it wrote itself
     return { ok: true };
   }
 
-  closePort(portId) {
-    const id = String(portId == null ? '' : portId);
+  closePort(portId, { senderId = null } = {}) {
+    const id = String(portId == null ? '' : portId); const port = this.ports.get(id);
+    if (senderId != null && port && senderId !== port.ownerId && senderId !== port.guestId) return { ok: false };
+    if (port) this.emitToSinks(CHANNELS.portToContext, { portId: id, extensionId: port.extensionId || null, closed: true }, { except: senderId });
     return { ok: this.ports.delete(id) };
   }
 
@@ -1624,7 +1694,7 @@ function registerIpc(ipcMain, host) {
 
   ipcMain.handle(CHANNELS.invoke, async (event, api, args, opts) => {
     host.attachSink(event.sender);
-    return host.invoke(api, args, opts || {});
+    return host.invoke(api, args, { ...(opts || {}), senderId: senderIdOf(event) });
   });
 
   ipcMain.handle(CHANNELS.servesPage, async (event, input) => {
@@ -1713,6 +1783,7 @@ module.exports = {
   isWebAccessible,
   declaredPermissions,
   mimeFor,
+  backgroundPath,
   ExtensionHost,
   createExtensionHost,
   registerIpc,

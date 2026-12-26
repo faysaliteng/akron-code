@@ -239,6 +239,39 @@ test('a page that wants to go elsewhere: will-navigate decides', async () => {
   assert.deepEqual(said('page.decide').map((c) => c.a), [{ id: 1, allow: false }, { id: 2, allow: true }]);
 });
 
+test('the microphone of the app\'s own windows opens although nobody sees them, that of a foreign page never by this', () => {
+  // WebKit lets getUserMedia wait until the page is visible: in a minimised window the standby and the voice button heard
+  // nothing. What really happens there is tried by scripts/tauri/page-proof.js ("voice").
+  const src = (f) => fs.readFileSync(path.join(ROOT, 'src-tauri/src/ops', f), 'utf8');
+  assert.match(src('page.rs'), /fn own\(label: &str\) -> bool \{\s*!contents\(\)\.contains_key\(label\)/);
+  assert.match(src('page/linux.rs'), /if super::own\(&label\) \{\s*without\(&s, &\[c"GetUserMediaRequiresFocus"\]\);/);
+  assert.match(src('page/mac.rs'), /if super::own\(&label\) \{\s*hears_unseen\(&view\);/);
+  assert.match(src('page/mac.rs'), /respondsToSelector: sel!\(_setGetUserMediaRequiresFocus:\)/);
+  for (const f of ['guest/mac.rs', 'guest/linux.rs']) assert.doesNotMatch(src(f), /RequiresFocus|mic-linux/, 'the pages in the browser pane keep the rule');
+  assert.match(src('page/linux.rs'), /if super::own\(&label\) \{\s*m\.add_script\(&UserScript::new\(include_str!\("[./]*bridge\/mic-linux\.js"\), UserContentInjectedFrames::TopFrame/);
+  // The made-up microphone is for tests only: a published build does not know the word.
+  assert.match(src('page.rs'), /#\[cfg\(all\(feature = "drive"[^\n]*\nfn made_up_microphone/);
+});
+test('Linux: every request for the microphone comes from a frame of its own, which goes when its sound has ended', async () => {
+  // WebKitGTK lets a frame's second request wait until the window is seen; a frame's first one it answers at once.
+  const frames = []; const asked = [];
+  const devices = (who, ok = true) => ({ getUserMedia: async (c) => { asked.push(who); if (!ok) throw new Error('no'); const t = { readyState: 'live' }; return { c, t, getTracks: () => [t] }; } });
+  let next = () => devices(`frame ${frames.length}`);
+  const document = { createElement: () => { const f = { style: {}, there: true, contentWindow: null, remove() { this.there = false; } }; frames.push(f); f.contentWindow = { navigator: { mediaDevices: next() } }; return f; }, documentElement: { append() {} } };
+  function MediaDevices() {} MediaDevices.prototype.getUserMedia = devices('page').getUserMedia; const navigator = { mediaDevices: new MediaDevices() }; const window = { MediaDevices };
+  require('vm').runInNewContext(fs.readFileSync(path.join(ROOT, 'src-tauri/bridge/mic-linux.js'), 'utf8'), { navigator, document, window });
+  navigator.mediaDevices = new MediaDevices(); // WebKit may clear the object away and make a new one
+  const a = await navigator.mediaDevices.getUserMedia({ audio: true }); const b = await navigator.mediaDevices.getUserMedia({ audio: true });
+  assert.deepEqual(asked, ['frame 1', 'frame 2']); assert.deepEqual(a.c, { audio: true });
+  a.t.readyState = 'ended'; await navigator.mediaDevices.getUserMedia({ audio: true });
+  assert.deepEqual(frames.map((f) => f.there), [false, true, true], 'a sound that still runs keeps its frame'); assert.equal(b.t.readyState, 'live');
+  next = () => devices('refused', false); await assert.rejects(navigator.mediaDevices.getUserMedia({ audio: true }), /no/); assert.equal(frames[3].there, false);
+  next = () => null; await navigator.mediaDevices.getUserMedia({ audio: true }); assert.equal(asked.at(-1), 'page', 'without a frame the page asks itself');
+});
+test('Linux: an open menu does not hold up the app', () => {
+  // The menu library waits for the menu's end inside the main thread's loop, where nothing else of the app is done then.
+  assert.match(fs.readFileSync(path.join(ROOT, 'src-tauri/src/host.rs'), 'utf8'), /#\[cfg\(target_os = "linux"\)\]\s*"menu\.popup" => crate::ops::page::popup\([^\n]*\n\s*#\[cfg\(not\(target_os = "linux"\)\)\]\s*"menu\.popup" =>/);
+});
 test('Chromium\'s numbers for WebKit\'s errors', () => {
   assert.equal(T.chromiumCode({ domain: 'NSURLErrorDomain', code: -1003 }), -105);
   assert.equal(T.chromiumCode({ domain: 'WebKitErrorDomain', code: 102 }), -3);

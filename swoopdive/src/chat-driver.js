@@ -68,7 +68,7 @@ function createChatDriver({ baseUrl, apiKey, model, format = 'openai', sees = tr
   const bend = {}; // what this service has refused once, it is not asked for again
   const clean = (t) => { let s = String(t || ''); if (apiKey) s = s.split(apiKey).join('(key)'); return s.replace(/\s+/g, ' ').trim().slice(0, 300); };
   const headers = () => ({ 'content-type': 'application/json', ...f.headers(apiKey, base) });
-  const wish = (talk) => (bend.plain ? {} : f.wish(model, !!(talk && talk.hard)));
+  const wish = (talk) => (bend.plain ? {} : f.wish(model, !!(talk && talk.hard), !!(talk && talk.muse)));
 
   let kept = []; // jobs that went well, when nobody else keeps them
   const firsts = []; // how long the first word took, the last times
@@ -172,11 +172,11 @@ function createChatDriver({ baseUrl, apiKey, model, format = 'openai', sees = tr
     async run({ task, context = '', memory = null, skills = null, guides = ours(), plans = null, files = null, onEvent = () => {}, before = null, known = null, ears = null } = {}) {
       const t0 = now(); const text = String(task || '').trim(); let actions = 0; let open = false; let proven = null; let nudged = 0; let misses = 0; const went = []; let smooth = true; let where = '';
       const none = (message) => ({ status: 'failed', message, actions: 0, ms: 0 }); if (live) return none('A job is already running.'); if (!text) return none('Say what SwoopDive should do.');
-      const mine = { stop: new AbortController(), words: [], shown: [], stopped: false, touched: false }; live = mine; const used = createUsed(); const asks = (a, b, c, d) => ask(a, b, c, d, (x) => { used.add(x); onEvent({ kind: 'usage', used: used.sum() }); }); let t = null; try { t = tools(); } catch (e) { live = null; return { ...none(clean(e && e.message)), touched: false, code: 'live_error' }; } const long = setTimeout(() => { mine.late = true; mine.stop.abort(); }, maxMs);
+      const mine = { stop: new AbortController(), words: [], told: [], shown: [], stopped: false, touched: false }; live = mine; const used = createUsed(); const asks = (a, b, c, d) => ask(a, b, c, d, (x) => { used.add(x); onEvent({ kind: 'usage', used: used.sum() }); }); let t = null; try { t = tools(); } catch (e) { live = null; return { ...none(clean(e && e.message)), touched: false, code: 'live_error' }; } const long = setTimeout(() => { mine.late = true; mine.stop.abort(); }, maxMs);
       let going = null; // the call that is carried out while it is written: { reader, name, open, run }
       const end = async (status, message, code) => {
         clearTimeout(long); const begun = !!(going && going.run); if (begun) going.run.drop().catch(() => {}); going = null; if (open || begun) { try { await t.call('swoopdive_stop', status === 'done' ? { done: true } : {}); } catch (_) {} } live = null;
-        const out = { status, message: String(message || '').trim().slice(0, 20000), actions, touched: !!mine.touched || actions > 0, ...(mine.words.length ? { unheard: mine.words.splice(0) } : {}), ms: now() - t0, used: used.sum(), ...(code ? { code } : {}) }; const way = status === 'done' && smooth && settled(out.message) ? wayOf(went, text) : null; onEvent({ kind: 'ended', ...out }); if (way) { out.way = way; const k = { task: text, app: where, way }; if (!before) kept = [k, ...kept].slice(0, 20); } return out;
+        const out = { status, message: String(message || '').trim().slice(0, 20000), actions, touched: !!mine.touched || actions > 0, ...((status === 'failed' ? mine.told : []).length + mine.words.length ? { unheard: [...(status === 'failed' ? mine.told : []), ...mine.words.splice(0)] } : {}), ms: now() - t0, used: used.sum(), ...(code ? { code } : {}) }; const way = status === 'done' && smooth && settled(out.message) ? wayOf(went, text) : null; onEvent({ kind: 'ended', ...out }); if (way) { out.way = way; const k = { task: text, app: where, way }; if (!before) kept = [k, ...kept].slice(0, 20); } return out;
       };
       if (hands === 'lines' && !TEACH.test(text) && typeof t.begin === 'function') {
         onEvent({ kind: 'started', task: text }); open = true;
@@ -184,6 +184,8 @@ function createChatDriver({ baseUrl, apiKey, model, format = 'openai', sees = tr
       }
       const hint = asHint(likeIt(text, before ? before() : kept)); const guide = guides ? guides.forJob(text, { more: BY_TOOL }) : null; let begun = false; // the guide of the program the job names, or that comes to the front: once
       const talk = f.talk({ system: checksFor(RULES, humanChecks) + READING + (sees ? '' : BLIND), pictures: (files && sees && files.pictures) || [], text: [text, (files && files.text) || '', context ? `(${String(context).trim().slice(0, 16000)})` : '', memory && memory.known ? `(${memory.known})` : '', skills && skills.known ? `(${skills.known})` : '', guide ? guide.start() : '', hint].filter(Boolean).join('\n\n'), ...(own ? { limit: 10000 } : {}) }); onEvent({ kind: 'started', task: text });
+      // The user has said something: what has not begun is called off. An answer that was begun before their words is not carried out any more, and the AI is asked anew at once.
+      const given = () => { const w = mine.words.splice(0); mine.told.push(...w); return w; }; let spoken = false; let cut = null; mine.heard = (aside) => { if (aside || mine.stopped) return; spoken = true; if (t.halt) t.halt(); if (!cut) return; if (going && going.run) { going.off = true; going.run.drop().catch(() => {}); } cut.abort(); }; mine.stop.signal.addEventListener('abort', () => { if (cut) cut.abort(mine.stop.signal.reason); }, { once: true });
       try {
         for (let round = 0; round < maxRounds; round++) {
           going = ahead && typeof t.begin === 'function' ? { reader: null, name: '', run: null, off: false } : null;
@@ -201,17 +203,24 @@ function createChatDriver({ baseUrl, apiKey, model, format = 'openai', sees = tr
             for (; g.sent < x.steps.length; g.sent++) g.run.push(x.steps[g.sent]);
           });
           if (mine.shown.length) { const more = mine.shown.splice(0); if (sees) talk.show(more); }
-          const m = await asks(talk, mine.stop.signal, list, grow); if (m.text.trim()) onEvent({ kind: 'model_text', text: m.text });
+          spoken = false; const c1 = cut = new AbortController(); if (mine.stop.signal.aborted) c1.abort(mine.stop.signal.reason); let m = null; try { m = await asks(talk, c1.signal, list, grow); } catch (e) { if (!spoken || mine.stopped) throw e; } finally { cut = null; }
+          if (!m) {
+            const g = going; going = null; if (!g || !g.run) { talk.user(given()); continue; }
+            const r = await g.run.drop(); if (mine.stopped) return await end('stopped', 'You stopped it.'); const said = r.content.filter((x) => x.type === 'text').map((x) => x.text).join('\n'); const did = g.reader.steps.slice(0, g.run.begun ? Math.max(0, g.run.begun() - (g.open && g.sent && g.run.begun() > g.reader.steps.length ? 1 : 0)) : 0); const o = outcome(said);
+            for (const s of did) { if (s.action !== 'look') actions++; onEvent({ kind: 'action', command: describe(s), ms: null, ok: true }); } went.push(...did); smooth = false; open = !(o && o.over); if (o && o.over) { proven = { status: o.over, message: o.message }; if (o.over === 'stopped') return await end('stopped', 'You stopped it.'); }
+            talk.user([`(The user has said something while you were writing, so the call was called off. ${said}${r.screen ? `\n\n${r.screen}` : ''})`, ...given()]); continue;
+          }
+          mine.told = []; if (m.text.trim()) onEvent({ kind: 'model_text', text: m.text });
           talk.answer(m); if (m.stop === 'refusal' || m.stop === 'content_filter') return await end('failed', `The AI declined to go on with this job.${m.text.trim() ? ` ${m.text.trim()}` : ''}`);
           if (!m.calls.length) {
-            if (mine.words.length) { talk.user(mine.words.splice(0)); continue; }
+            if (mine.words.length) { talk.user(given()); continue; }
             if (open && nudged++ < 2) { talk.user(['(The job is still open. When it is finished, call swoopdive_finish with the words on the screen that prove it; if not, go on with the next step.)']); continue; }
             const done = proven ? proven.status === 'done' : !open; return await end(done ? 'done' : 'failed', m.text || (proven && proven.message) || (done ? 'Done.' : 'The job was not finished.'));
           }
           let picture = null; let wanted = false; const results = [];
           for (const c of m.calls) {
             let a = null; try { a = unpacked(JSON.parse(c.args || '{}')); } catch (_) {} const known = list.some((x) => x.name === c.name); let t1 = now(); let r;
-            const run = c === m.calls[0] && going ? going.run : null; if (run) { const l = a && Array.isArray(a.steps) ? a.steps : []; for (let i = going.sent; i < l.length; i++) run.push(l[i]); t1 = run.t0; going = null; }
+            const run = c === m.calls[0] && going ? going.run : null; if (spoken && !run) { results.push({ id: c.id, said: 'Not done: the user has said something meanwhile, and their words count now.', screen: '', isError: false }); continue; } if (run) { const l = a && Array.isArray(a.steps) ? a.steps : []; for (let i = going.sent; i < l.length; i++) run.push(l[i]); t1 = run.t0; going = null; }
             const asked = guides && a && !Array.isArray(a) ? guides.asked(a) : { text: '', only: false }; if (asked.only && !run) { results.push({ id: c.id, said: asked.text, screen: '', isError: false }); continue; }
             // The job is over and proven already, and this is only the closing sentence.
             if (c.name === 'swoopdive_finish' && !open && proven && proven.status === 'done' && a && String(a.say || '').trim()) return await end('done', a.say);
@@ -230,11 +239,11 @@ function createChatDriver({ baseUrl, apiKey, model, format = 'openai', sees = tr
             const failedAt = r.isError || goesOn(said) ? Number((/^Step (\d+) of/.exec(said) || [0, 1])[1]) - 1 : Infinity;
             for (const [i, s] of steps.entries()) { if (i > failedAt || !s) break; const ok = i < failedAt; if (ok && s.action !== 'look') actions++; onEvent({ kind: 'action', command: describe(s), ms: i === steps.length - 1 ? now() - t1 : null, ok, ...(ok ? {} : { why: clean(said) }) }); }
             const o = outcome(said);
-            if (o && o.over) { open = false; proven = { status: o.over, message: o.message }; if (o.over === 'stopped') return await end('stopped', 'You stopped it.'); const last = lastWord(c.name, a, text); if (o.over === 'done' && last) return await end('done', last); } else if (o) { open = true; proven = null; }
+            if (o && o.over) { open = false; proven = { status: o.over, message: o.message }; if (o.over === 'stopped') return await end('stopped', 'You stopped it.'); const last = lastWord(c.name, a, text); if (o.over === 'done' && last && !mine.words.length) return await end('done', last); } else if (o) { open = true; proven = null; }
             begun = begun || begins(c.name, a); const at = guide && open && !r.waiting ? placeOf(r.screen) : null; const more = [asked.text, guide && at ? guide.at({ ...at, panel: panelOn(r.screen) }, begun) : ''].filter(Boolean).join('\n\n');
             results.push({ id: c.id, said: `${said}${!sees && !r.screen && pic ? ' (Nothing on it could be read as words.)' : ''}${more ? `\n\n${more}` : ''}`, screen: r.screen || '', whole: r.whole, isError: !!r.isError });
           }
-          talk.results(results, sees && wanted ? picture : null, mine.words.splice(0));
+          talk.results(results, sees && wanted ? picture : null, given());
         }
         return await end('failed', 'The job took too many steps.');
       } catch (e) {
@@ -242,7 +251,7 @@ function createChatDriver({ baseUrl, apiKey, model, format = 'openai', sees = tr
         return end('failed', `${who}: ${clean(e && e.message)}`, 'live_error');
       }
     },
-    steer(text, pictures = []) { const t = String(text || '').trim(); if (!live || !t) return { ok: false }; live.words.push(t); live.shown.push(...pictures); if (live.heard) live.heard(); return { ok: true }; },
+    steer(text, pictures = [], { aside = false } = {}) { const t = String(text || '').trim(); if (!live || !t) return { ok: false }; live.words.push(t); live.shown.push(...pictures); if (live.heard) live.heard(aside); return { ok: true }; },
     stop() { if (!live) return false; const mine = live; mine.stopped = true; mine.stop.abort(); Promise.resolve(tools().call('swoopdive_stop', {})).catch(() => {}); return true; },
     close() { if (live) this.stop(); },
     /** One short question beside a job: no tools, no picture, only words. */

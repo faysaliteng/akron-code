@@ -45,7 +45,8 @@ test('icons: everyday drawings are recognised in several sizes, dark on light an
 test('icons: a button without a name is told with a guess that says that it is one; a name is never replaced', async () => {
   const s = screen(); s.draw(LINES.delete, 100, 60); s.draw(LINES.search, 200, 60); s.draw(LINES.close, 300, 60); s.draw(LINES.add, 400, 60); s.draw(CHECK, 500, 60); s.draw(LINES.menu, 100, 200);
   const l = [el('button', '', 100, 60), el('link', '', 200, 60), el('button', 'Dismiss', 300, 60), el('image', '', 400, 60), el('image', '', 500, 60), el('button', '\uE700', 100, 200)];
-  const v = await readScreen({ agent: agentOf(s, l), frame: FRAME, before: new Set() });
+  const early = await readScreen({ agent: agentOf(s, l), frame: FRAME, before: new Set() }); assert.match(early.text, /^button 100,200/m, 'a sign of an icon font is no name, also before it is known what it looks like');
+  let v = early; for (let i = 0; i < 8 && !/three lines/.test(v.text); i++) v = await readScreen({ agent: agentOf(s, l), frame: FRAME, before: new Set() }); // on a busy computer the rest has its turn in the next look
   assert.match(v.text, /^button 100,60 \(looks like a bin: delete\?\)$/m); assert.match(v.text, /^link 200,60 \(looks like a magnifier: search\?\)$/m); assert.match(v.text, /^"Dismiss" button 300,60$/m); assert.match(v.text, /^image 400,60 \(looks like a plus: add or new\?\)$/m); assert.match(v.text, /^button 100,200 \(looks like three lines: menu\?\)$/m, 'a sign of an icon font is no name');
   assert.doesNotMatch(v.text, /500,60/, 'a picture that says nothing is not told, as before'); assert.ok(!s.asked.some((c) => c.x < 300 && c.x + c.w > 300), 'what has a name is not looked at');
   assert.ok(![...v.all].some((i) => /looks|bin/.test(i)), 'the guess is not what a thing is known by');

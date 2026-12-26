@@ -40,7 +40,7 @@ function names(v = VERSION) {
 }
 // The file an app asks for, and which computers it is for (electron/updater.js, ymlFilenameForPlatform; the website).
 const LISTS = { 'latest-mac.yml': ['darwin-arm64', 'darwin-x64'], 'latest.yml': ['win32-x64', 'win32-arm64'], 'latest-linux.yml': ['linux-x64'], 'latest-linux-arm64.yml': ['linux-arm64'] };
-const SUMMED = /\.(?:dmg|zip|exe|AppImage|tar\.gz|crx)$/;
+const SUMMED = /\.(?:dmg|zip|exe|AppImage|tar\.gz|blockmap|crx)$/;
 
 const hash = (file, kind, as) => {
   const h = crypto.createHash(kind); const f = fs.openSync(file, 'r'); const b = Buffer.alloc(1 << 22);
@@ -48,10 +48,13 @@ const hash = (file, kind, as) => {
   return h.digest(as);
 };
 
+/** The oldest macOS the app opens on: src-tauri/src/older.rs. From 1.9.0 on the updater offers nothing to an older one. */
+const OLDEST_MAC = /OLDEST: \(u32, u32\) = \((\d+), (\d+)\)/.exec(fs.readFileSync(path.join(ROOT, 'src-tauri', 'src', 'older.rs'), 'utf8')).slice(1).join('.');
+
 /** One latest*.yml. The updater takes version, path and the urls out of it; the form is electron-builder's. */
-function yml(dir, files, { version = VERSION, date }) {
+function yml(dir, files, { version = VERSION, date, mac = false }) {
   const all = files.map((name) => ({ name, sha: hash(path.join(dir, name), 'sha512', 'base64'), size: fs.statSync(path.join(dir, name)).size }));
-  return [`version: ${version}`, 'files:', ...all.flatMap((f) => [`  - url: ${f.name}`, `    sha512: ${f.sha}`, `    size: ${f.size}`]), `path: ${all[0].name}`, `sha512: ${all[0].sha}`, `releaseDate: '${date}'`, ''].join('\n');
+  return [`version: ${version}`, 'files:', ...all.flatMap((f) => [`  - url: ${f.name}`, `    sha512: ${f.sha}`, `    size: ${f.size}`]), `path: ${all[0].name}`, `sha512: ${all[0].sha}`, `releaseDate: '${date}'`, ...(mac ? [`minimumMacOS: '${OLDEST_MAC}'`] : []), ''].join('\n');
 }
 
 /** The part of CHANGELOG.md about one version. */
@@ -72,9 +75,9 @@ function finish(dir, { version = VERSION, now = new Date(), changelog = fs.readF
   const all = names(version);
   const missing = Object.values(all).flat().filter((n) => !fs.existsSync(path.join(dir, n)));
   if (missing.length) throw said(`These are missing, and a release without them would leave people without an update: ${missing.join(', ')}`);
-  const other = fs.readdirSync(dir).filter((n) => /^AkronCode-/.test(n) && !Object.values(all).flat().includes(n));
+  const other = fs.readdirSync(dir).filter((n) => /^AkronCode-/.test(n) && !Object.values(all).flat().includes(n.replace(/\.blockmap$/, '')));
   if (other.length) throw said(`These do not belong to ${version}: ${other.join(', ')}`);
-  for (const [file, of] of Object.entries(LISTS)) fs.writeFileSync(path.join(dir, file), yml(dir, of.flatMap((k) => all[k]).filter((x) => !x.includes('-portable-')), { version, date: now.toISOString() }));
+  for (const [file, of] of Object.entries(LISTS)) fs.writeFileSync(path.join(dir, file), yml(dir, of.flatMap((k) => all[k]).filter((x) => !x.includes('-portable-')), { version, date: now.toISOString(), mac: file === 'latest-mac.yml' }));
   fs.writeFileSync(path.join(dir, 'release.json'), JSON.stringify({ published_at: now.toISOString(), prerelease: version.includes('-'), notes: notes(changelog, version) }));
   return sums(dir);
 }
@@ -85,10 +88,13 @@ function signed(dir, apple, { version = VERSION } = {}) {
   const missing = mac.filter((n) => !fs.existsSync(path.join(apple, n)));
   if (missing.length) throw said(`Not signed yet: ${missing.join(', ')}`);
   const date = (/^releaseDate: '(.+)'$/m.exec(fs.readFileSync(path.join(dir, 'latest-mac.yml'), 'utf8')) || [])[1] || new Date().toISOString();
-  for (const n of mac) { fs.copyFileSync(path.join(apple, n), path.join(dir, `.${n}`)); fs.renameSync(path.join(dir, `.${n}`), path.join(dir, n)); }
-  fs.writeFileSync(path.join(dir, 'latest-mac.yml'), yml(dir, mac, { version, date }));
+  for (const n of mac) { fs.copyFileSync(path.join(apple, n), path.join(dir, `.${n}`)); fs.renameSync(path.join(dir, `.${n}`), path.join(dir, n)); fs.rmSync(path.join(dir, `${n}.blockmap`), { force: true }); }
+  fs.writeFileSync(path.join(dir, 'latest-mac.yml'), yml(dir, mac, { version, date, mac: true }));
   return sums(dir);
 }
+
+/** A .blockmap beside every file an update may take, so that it fetches only what has changed (electron/update-delta.js); then the checksums, which name them too. */
+async function maps(dir) { const made = await require('../release/make-blockmaps').makeBlockmaps(dir); sums(dir); return made.map((m) => m.name); }
 
 /** The one file of a kind that Tauri has made. */
 function made(kind, end) {
@@ -132,7 +138,7 @@ function collect(dir, { platform = process.platform, arch = process.arch } = {})
   return mine;
 }
 
-function main([what, ...rest]) {
+async function main([what, ...rest]) {
   const tauri = require.resolve('@tauri-apps/cli/tauri.js'); const conf = configs(); const [a, b] = rest;
   if (what === 'build') run(process.execPath, [tauri, 'build', '--ci', ...conf, '--no-bundle', ...rest]);
   else if (what === 'bundle' && a === 'msix') run(process.execPath, [path.join(__dirname, 'msix.js'), ...conf, ...rest.slice(1)]);
@@ -140,12 +146,12 @@ function main([what, ...rest]) {
   else if (what === 'bundle' && a) run(process.execPath, [tauri, 'bundle', '--ci', ...conf, '--bundles', a, ...rest.slice(1)]);
   else if (what === 'program') console.log(path.join(target(), program(read(conf, { cwd: ROOT })) + (process.platform === 'win32' ? '.exe' : '')));
   else if (what === 'collect' && a) console.log(collect(path.resolve(a)).join('\n'));
-  else if (what === 'finish' && a) { finish(path.resolve(a)); console.log(fs.readFileSync(path.join(a, 'SHA256SUMS.txt'), 'utf8')); }
-  else if (what === 'signed' && a && b) { signed(path.resolve(a), path.resolve(b)); console.log(fs.readFileSync(path.join(a, 'SHA256SUMS.txt'), 'utf8')); }
+  else if (what === 'finish' && a) { finish(path.resolve(a)); await maps(path.resolve(a)); console.log(fs.readFileSync(path.join(a, 'SHA256SUMS.txt'), 'utf8')); }
+  else if (what === 'signed' && a && b) { signed(path.resolve(a), path.resolve(b)); await maps(path.resolve(a)); console.log(fs.readFileSync(path.join(a, 'SHA256SUMS.txt'), 'utf8')); }
   else throw said('usage: node scripts/tauri/release.js build | bundle <app|nsis|msix|deb|appimage> | program | collect <folder> | finish <folder> | signed <folder> <apple folder>');
 }
 
-module.exports = { VERSION, configs, names, LISTS, yml, notes, sums, finish, signed, tarball, collect };
+module.exports = { VERSION, configs, names, LISTS, yml, notes, sums, finish, signed, maps, tarball, collect };
 if (require.main === module) {
-  try { main(process.argv.slice(2)); } catch (e) { console.error(e.said ? `[release] ${e.message}` : e.stack); process.exit(1); }
+  main(process.argv.slice(2)).catch((e) => { console.error(e.said ? `[release] ${e.message}` : e.stack); process.exit(1); });
 }

@@ -3,10 +3,12 @@ package main
 import (
 	"errors"
 	"math"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf16"
 )
 
 // Mouse and keyboard, through the XTEST extension: every program takes these events as if they came from the devices themselves.
@@ -667,14 +669,112 @@ func (s *Screen) awake() {
 	}
 }
 
+// stay watches over a text while it is typed: before every letter it is asked whether the letters still go to the window the first one went to, and whether
+// the job was stopped. With the first doubt nothing more is sent; windows that change places for a moment get a short while to come back.
+type stay struct {
+	win  uint32            // the window that got the first letter
+	left string            // why it ended: stop, window
+	at   func() uint32     // the window that has the keyboard now; 0: none
+	same func(uint32) bool // is this still the one?
+	off  func() bool       // the job was stopped
+	rest func(int)
+}
+
+func (s *Screen) stayHere(into string) *stay {
+	t := &stay{off: called, rest: nap}
+	t.at = func() uint32 { w, _ := s.focusWindow(); return w }
+	t.same = func(w uint32) bool { return w == t.win || (w > 1 && s.topOf(w) == s.topOf(t.win)) } // a program may give the keyboard to another part of the same window
+	t.win = t.at()
+	if n, err := strconv.ParseUint(into, 10, 32); err == nil && n > 1 {
+		t.win = uint32(n)
+	}
+	return t
+}
+
+// goesOn: `now` is the window that had the keyboard a moment ago, as the server said it together with the last letter.
+func (t *stay) goesOn(now uint32) bool {
+	if t.left != "" {
+		return false
+	}
+	for k := 0; ; k++ {
+		if t.off() {
+			t.left = "stop"
+			return false
+		}
+		if t.win <= 1 || t.same(now) { // a desktop where no window ever has the keyboard: nothing can be told
+			return true
+		}
+		if k == 45 {
+			t.left = "window"
+			return false
+		}
+		t.rest(4)
+		now = t.at()
+	}
+}
+
+// goBack brings the window that was typed into to the front again.
+func (s *Screen) goBack(into string) {
+	n, err := strconv.ParseUint(into, 10, 32)
+	if err != nil || n <= 1 {
+		return
+	}
+	if w, _ := s.focusWindow(); w == uint32(n) || s.topOf(w) == s.topOf(uint32(n)) {
+		return
+	}
+	for w, k := uint32(n), 0; w > 1 && w != s.x.Root && k < 12; k++ { // the keyboard may have been in a part of the window
+		if d := s.describe([]uint32{w}); len(d) == 1 && (d[0].Class != "" || d[0].Title != "") {
+			s.raise(d[0])
+			break
+		}
+		b, err := s.x.Call(rq(15, 0).u32(w))
+		if err != nil {
+			break
+		}
+		w = le.Uint32(b[12:])
+	}
+	for k := 0; k < 40; k++ {
+		if w, _ := s.focusWindow(); w == uint32(n) || s.topOf(w) == s.topOf(uint32(n)) {
+			break
+		}
+		nap(10)
+	}
+}
+
+// units counts the letters that went out the way the request counts them: in UTF-16, and a line end of two signs as two.
+func units(asked string, sent int) int {
+	n, k, was := 0, 0, rune(0)
+	for _, c := range asked {
+		if !(c == '\n' && was == '\r') {
+			if k == sent {
+				break
+			}
+			k++
+		}
+		n += max(1, utf16.RuneLen(c))
+		was = c
+	}
+	return n
+}
+
 func (s *Screen) typeText(r D) D {
 	s.backgroundOnly(r)
 	text := []rune(strings.ReplaceAll(strings.ReplaceAll(str(r, "text"), "\r\n", "\n"), "\r", "\n"))
 	delay, hold := int(clamp(num(r, "keyDelayMs", 8), 0, 200)), int(clamp(num(r, "holdMs", 0), 0, 200))
 	fast := yes(r, "chunks")
+	into := str(r, "into")
+	if yes(r, "back") {
+		s.goBack(into)
+	}
 	s.awake()
-	missing := 0
+	missing, sent := 0, 0
 	_, shift := s.combo("shift")
+	t := s.stayHere(into)
+	now := t.at()
+	if len(text) == 0 {
+		t.goesOn(now)
+	}
+typing:
 	for from := 0; from < len(text); { // as many different letters at once as there are free keys for them
 		to := from
 		odd := map[rune]bool{}
@@ -685,8 +785,12 @@ func (s *Screen) typeText(r D) D {
 			to++
 		}
 		for i, k := range s.strokes(text[from:to]) {
+			if !t.goesOn(now) {
+				break typing
+			}
 			if k.code == 0 {
 				missing++
+				sent++
 				continue
 			}
 			// An input method (IBus, Fcitx) hands letters that are not ASCII to the app on another way than the rest, and that one can be quicker: a space before one of them would come after it.
@@ -713,7 +817,8 @@ func (s *Screen) typeText(r D) D {
 			for j := len(mods) - 1; j >= 0; j-- {
 				s.pressKey(mods[j], false)
 			}
-			s.x.Sync()
+			now = t.at() // the same question to the server as Sync, so it costs nothing more: when it answers, the letter is through
+			sent++
 			if rare && delay < 14 {
 				nap(14)
 			} else if fast {
@@ -731,7 +836,13 @@ func (s *Screen) typeText(r D) D {
 		}
 	}
 	s.hand.mark(s)
-	res := D{"ok": true, "via": "xtest", "chars": len(text)}
+	res := D{"ok": true, "via": "xtest", "chars": sent, "sent": units(str(r, "text"), sent), "into": strconv.FormatUint(uint64(t.win), 10)}
+	if t.left != "" {
+		res["left"] = t.left
+		if w, ok := s.front(); ok && t.left == "window" {
+			res["by"] = w.Title
+		}
+	}
 	if fast {
 		res["chunks"] = true
 	}
