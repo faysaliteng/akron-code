@@ -861,6 +861,9 @@ unsafe fn show_message(a: &Value, id: u64, tx: mpsc::Sender<(isize, bool)>) -> A
         }
     };
     let own: Obj = msg_send![&*alert, window];
+    if crate::host::unseen() {
+        crate::unseen::made(&own); // stays transparent: a test presses its buttons, nobody looks at it
+    }
     if let Some(p) = parent(a) {
         let count = names.len().max(1) as isize;
         let done = RcBlock::new(move |code: isize| end(if (0..count).contains(&code) { code } else { cancel }));

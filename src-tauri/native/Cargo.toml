@@ -25,7 +25,7 @@ secrets = ["dep:base64", "dep:aes", "dep:cbc", "dep:aes-gcm", "dep:pbkdf2", "dep
 os = ["dep:windows-sys", "dep:x11rb"]
 clipboard = ["dep:windows-sys", "dep:objc2", "dep:objc2-foundation", "dep:libc"]
 instance = ["dep:windows-sys"]
-takeover = ["dep:rusty-leveldb"]
+takeover = ["dep:rusty-leveldb", "dep:rusqlite", "secrets"]
 
 [build-dependencies]
 napi-build = "=2.8.0"
