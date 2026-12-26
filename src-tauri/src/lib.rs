@@ -14,6 +14,8 @@ mod host;
 #[cfg(target_os = "linux")]
 mod linux;
 mod menu;
+#[cfg(target_os = "macos")]
+mod older;
 mod ops;
 mod order;
 mod seal;
@@ -21,6 +23,10 @@ mod seal;
 mod unseen;
 
 pub fn run() {
+    #[cfg(target_os = "macos")]
+    if older::stop() {
+        return;
+    }
     bridge::mark("the program runs");
     #[cfg(target_os = "linux")]
     linux::early();

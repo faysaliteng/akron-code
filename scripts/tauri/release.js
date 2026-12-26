@@ -48,10 +48,13 @@ const hash = (file, kind, as) => {
   return h.digest(as);
 };
 
+/** The oldest macOS the app opens on: src-tauri/src/older.rs. From 1.9.0 on the updater offers nothing to an older one. */
+const OLDEST_MAC = /OLDEST: \(u32, u32\) = \((\d+), (\d+)\)/.exec(fs.readFileSync(path.join(ROOT, 'src-tauri', 'src', 'older.rs'), 'utf8')).slice(1).join('.');
+
 /** One latest*.yml. The updater takes version, path and the urls out of it; the form is electron-builder's. */
-function yml(dir, files, { version = VERSION, date }) {
+function yml(dir, files, { version = VERSION, date, mac = false }) {
   const all = files.map((name) => ({ name, sha: hash(path.join(dir, name), 'sha512', 'base64'), size: fs.statSync(path.join(dir, name)).size }));
-  return [`version: ${version}`, 'files:', ...all.flatMap((f) => [`  - url: ${f.name}`, `    sha512: ${f.sha}`, `    size: ${f.size}`]), `path: ${all[0].name}`, `sha512: ${all[0].sha}`, `releaseDate: '${date}'`, ''].join('\n');
+  return [`version: ${version}`, 'files:', ...all.flatMap((f) => [`  - url: ${f.name}`, `    sha512: ${f.sha}`, `    size: ${f.size}`]), `path: ${all[0].name}`, `sha512: ${all[0].sha}`, `releaseDate: '${date}'`, ...(mac ? [`minimumMacOS: '${OLDEST_MAC}'`] : []), ''].join('\n');
 }
 
 /** The part of CHANGELOG.md about one version. */
@@ -74,7 +77,7 @@ function finish(dir, { version = VERSION, now = new Date(), changelog = fs.readF
   if (missing.length) throw said(`These are missing, and a release without them would leave people without an update: ${missing.join(', ')}`);
   const other = fs.readdirSync(dir).filter((n) => /^AkronCode-/.test(n) && !Object.values(all).flat().includes(n.replace(/\.blockmap$/, '')));
   if (other.length) throw said(`These do not belong to ${version}: ${other.join(', ')}`);
-  for (const [file, of] of Object.entries(LISTS)) fs.writeFileSync(path.join(dir, file), yml(dir, of.flatMap((k) => all[k]).filter((x) => !x.includes('-portable-')), { version, date: now.toISOString() }));
+  for (const [file, of] of Object.entries(LISTS)) fs.writeFileSync(path.join(dir, file), yml(dir, of.flatMap((k) => all[k]).filter((x) => !x.includes('-portable-')), { version, date: now.toISOString(), mac: file === 'latest-mac.yml' }));
   fs.writeFileSync(path.join(dir, 'release.json'), JSON.stringify({ published_at: now.toISOString(), prerelease: version.includes('-'), notes: notes(changelog, version) }));
   return sums(dir);
 }
@@ -86,7 +89,7 @@ function signed(dir, apple, { version = VERSION } = {}) {
   if (missing.length) throw said(`Not signed yet: ${missing.join(', ')}`);
   const date = (/^releaseDate: '(.+)'$/m.exec(fs.readFileSync(path.join(dir, 'latest-mac.yml'), 'utf8')) || [])[1] || new Date().toISOString();
   for (const n of mac) { fs.copyFileSync(path.join(apple, n), path.join(dir, `.${n}`)); fs.renameSync(path.join(dir, `.${n}`), path.join(dir, n)); fs.rmSync(path.join(dir, `${n}.blockmap`), { force: true }); }
-  fs.writeFileSync(path.join(dir, 'latest-mac.yml'), yml(dir, mac, { version, date }));
+  fs.writeFileSync(path.join(dir, 'latest-mac.yml'), yml(dir, mac, { version, date, mac: true }));
   return sums(dir);
 }
 
