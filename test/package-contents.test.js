@@ -78,3 +78,31 @@ test('skills, extension and IDE looks are in the package once, and are found the
   const light = require('../build/light/electron-builder.light.cjs');
   assert.ok(light.files.includes('resources/{skills,ide-extensions}/**/*'), 'the light build has no folder of them outside');
 });
+
+test('the speech engine is packed once, where the window looks for it', async () => {
+  const beforePack = require('../scripts/parts/before-pack');
+  const { FILES } = require('../scripts/sync-ext-wasm');
+  const packed = async (placed) => {
+    const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'akron-speech-'));
+    if (placed) for (const [, to] of FILES) { const f = path.join(root, 'resources/akron-browser-bot/offscreen', to); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, 'x'); }
+    const config = { files: [{ filter: ['dist/**/*', 'electron/**/*'] }] };
+    await beforePack({ electronPlatformName: 'linux', arch: 1, packager: { config } }, { list: { parts: {} }, root, env: {} });
+    fs.rmSync(root, { recursive: true, force: true });
+    return config.files[0].filter.includes('!dist/whisper/**');
+  };
+  assert.equal(await packed(true), true);
+  assert.equal(await packed(false), false, 'without the extension\'s copy the window keeps its own');
+  const { whisperWorkerUrl } = await import('../src/voice.js');
+  const inside = 'file:///Applications/Akron%20Code.app/Contents/Resources/app.asar/dist/index.html';
+  const at = new URL(whisperWorkerUrl(`${inside}#/chat`), inside).pathname;
+  assert.equal(at, '/Applications/Akron%20Code.app/Contents/Resources/akron-browser-bot/offscreen/whisper-worker.js');
+  assert.deepEqual(pkg.build.extraResources.filter((r) => r.from === 'resources/akron-browser-bot'), [{ from: 'resources/akron-browser-bot', to: 'akron-browser-bot' }]);
+  assert.ok(fs.existsSync(path.join(ROOT, 'resources/akron-browser-bot/offscreen/whisper-worker.js')));
+  assert.equal(whisperWorkerUrl('file:///C:/Users/bob/AppData/Local/Programs/Akron%20Code/resources/app.asar/dist/index.html'), '../../akron-browser-bot/offscreen/whisper-worker.js');
+  for (const other of ['http://localhost:5173/', 'tauri://localhost/index.html', 'file:///Users/alice/akron-code/dist/index.html', '']) assert.equal(whisperWorkerUrl(other), './whisper/whisper-worker.js', other);
+});
+
+test('both speech workers do the same work: the window can use either', () => {
+  const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8').replace(/^\s*\/\/.*$/gm, '').replace(/^import .*$/gm, '').replace(/const NON_SPEECH_NOTE[^]*?\n}\n/, '').replace(/new URL\("[^"]*", self/, 'new URL("", self').replace(/\n\s*\n+/g, '\n').trim();
+  assert.equal(read('public/whisper/whisper-worker.js'), read('resources/akron-browser-bot/offscreen/whisper-worker.js'));
+});

@@ -494,7 +494,7 @@ function clearMissCache() { missCache.clear(); hitCache.clear(); }
 function partsFor(resolved) {
   if (process.env.AKRON_BUNDLED_LSP_ROOT === '') return [];
   const id = resolved.server || resolved.needsApproval ? '' : resolved.candidates.map((c) => parts.idOfServer(c.id)).find((x) => x && parts.missing(x)) || '';
-  const node = parts.missing('node') && (id || (resolved.binPath && parts.idOfScript(resolved.binPath) === 'node'));
+  const node = parts.forScripts().length > 0 && parts.missing('node') && (id || (resolved.binPath && parts.idOfScript(resolved.binPath) === 'node'));
   return [...(node ? ['node'] : []), ...(id ? [id] : [])];
 }
 
@@ -758,7 +758,7 @@ async function lspInstall(serverId, { depManager, onProgress } = {}) {
   if (!server) return { ok: false, error: 'Unknown language server: ' + serverId };
   const part = depManager ? '' : parts.idOfServer(serverId);
   if (part && parts.missing(part)) {
-    const got = await parts.needAll(['node', part], { onNote: (message) => { if (onProgress && message) onProgress({ id: serverId, phase: 'install', message }); } });
+    const got = await parts.needAll([...parts.forScripts(), part], { onNote: (message) => { if (onProgress && message) onProgress({ id: serverId, phase: 'install', message }); } });
     clearMissCache();
     const binPath = got.ok ? registry.findBinary(server.bin, null, resolveOpts) : '';
     if (binPath) return { ok: true, id: serverId, path: binPath };

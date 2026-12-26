@@ -1,9 +1,12 @@
 import { tf } from '../i18n-dom.js';
 
+/** What a part ({ id, name, lang }) is called in the chosen language. */
+export const partName = (p) => (p.lang ? tf('Language server ({lang})', { lang: p.lang }) : p.id === 'ffmpeg' ? tf('Video tools') : p.name);
+
 /** The one line about a part that is being fetched (electron/parts.js); '' when there is nothing to say. */
 export function partLine(evt) {
   if (!evt || evt.type !== 'part') return '';
-  const name = evt.lang ? tf('Language server ({lang})', { lang: evt.lang }) : evt.id === 'ffmpeg' ? tf('Video tools') : evt.name;
+  const name = partName(evt);
   const mb = (n) => Math.round((Number(n) || 0) / 1e6);
   if (evt.state === 'fetching') return tf('{name}: fetching {done} of {size} MB', { name, done: mb(evt.received), size: Math.max(1, mb(evt.size)) });
   if (evt.state === 'unpacking') return tf('{name}: unpacking', { name });

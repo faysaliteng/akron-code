@@ -43,7 +43,7 @@ async function run(bin, which, shots) {
   };
   // On the search page: the hit must stand among the results, not in the list of chats beside it.
   const finds = async (q, name) => {
-    await app.page("(() => { const b = __t.all('button,[role=button],a').find((e) => (e.innerText || '').trim().split('\\n')[0] === 'Search'); if (!document.querySelector('.searchview') && b) __t.click(b); return true; })()");
+    await app.page("(() => { const b = __t.all('.sidebar button, aside button, button.icon-btn').find((e) => /^Search/.test(e.title || '')); if (!document.querySelector('.searchview') && b) __t.click(b); return true; })()");
     await app.until("document.querySelector('.searchview .search-input')", { what: 'the search page' });
     await app.page(`(() => { const i = document.querySelector('.searchview .search-input'); i.focus(); i.select(); return __t.type(i, ${JSON.stringify(q)}); })()`);
     await app.until(`document.querySelector('.searchview').innerText.includes(${JSON.stringify(name)})`, { ms: 15000, what: `"${name}" among the results for "${q}"` });
@@ -136,8 +136,7 @@ async function run(bin, which, shots) {
       });
       await step(app, 'a file made outside appears in the list', async () => { fs.writeFileSync(path.join(project, 'made-outside.txt'), 'x'); await app.until("__t.all('*').some((e) => e.children.length === 0 && e.textContent.trim() === 'made-outside.txt')", { ms: 15000 }); });
       await step(app, 'a command typed into the terminal runs', async () => {
-        await app.click('Agent'); await app.click('Terminal', { ms: 8000 });
-        await app.until("document.querySelector('.xterm-helper-textarea')", { ms: 20000 }); await sleep(1500);
+        await app.until("document.querySelector('.xterm-helper-textarea')", { ms: 20000 }); await sleep(1500); // the IDE has it open below the editor
         await app.page("(() => { const x = __t.all('.xterm').pop(); const i = x.querySelector('.xterm-helper-textarea'); i.focus(); return __t.type(i, 'echo $((6*7))-typed > typed.txt'); })()");
         await app.page("__t.key(__t.all('.xterm').pop().querySelector('.xterm-helper-textarea'), 'Enter'); true");
         const places = () => [project, app.home, path.join(app.home, 'Akron Bot')].map((d) => path.join(d, 'typed.txt')).find((f) => fs.existsSync(f) && fs.readFileSync(f, 'utf8').trim() === '42-typed');

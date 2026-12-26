@@ -115,11 +115,12 @@ function getDependenciesStatus({ lspRoot = DEFAULT_LSP_ROOT } = {}) {
   const nativeByDesign = !parcelWatcherOk && process.platform === 'darwin';
 
   const rootDir = path.join(__dirname, '..');
+  const inProgram = require('./app-host').inTauriSidecar() && process.env.AKRON_IS_PACKAGED === '1'; // the Rust version has its pages, and these two with them, in the program itself
   const bundled = [
     // Monaco and xterm ship compiled into dist/ (vendor-monaco + inline workers); the
     // packaged app no longer carries their node_modules copies.
-    { id: 'monaco', label: 'Monaco Editor (Offline Workers)', ok: checkModuleResolvable('monaco-editor') || (() => { try { return fs.readdirSync(path.join(rootDir, 'dist', 'assets')).some((f) => /^vendor-monaco-.*\.js$/.test(f)); } catch (_) { return false; } })(), detail: 'Built-in ES workers & IntelliSense' },
-    { id: 'xterm', label: 'xterm.js + Search/WebLinks/Serialize', ok: checkModuleResolvable('@xterm/xterm') || fs.existsSync(path.join(rootDir, 'dist', 'index.html')), detail: 'Interactive terminal + addons' },
+    { id: 'monaco', label: 'Monaco Editor (Offline Workers)', ok: inProgram || checkModuleResolvable('monaco-editor') || (() => { try { return fs.readdirSync(path.join(rootDir, 'dist', 'assets')).some((f) => /^vendor-monaco-.*\.js$/.test(f)); } catch (_) { return false; } })(), detail: 'Built-in ES workers & IntelliSense' },
+    { id: 'xterm', label: 'xterm.js + Search/WebLinks/Serialize', ok: inProgram || checkModuleResolvable('@xterm/xterm') || fs.existsSync(path.join(rootDir, 'dist', 'index.html')), detail: 'Interactive terminal + addons' },
     { id: 'ripgrep', label: 'Ripgrep Search (@vscode/ripgrep)', ok: !!rgBin, detail: rgBin ? rgBin.replace(require('os').homedir(), '~') : 'JS fallback active' },
     { id: 'watcher', label: 'File Watcher', ok: parcelWatcherOk || nativeByDesign, detail: parcelWatcherOk ? 'Native @parcel/watcher active' : nativeByDesign ? 'macOS FSEvents (fs.watch) active' : 'fs.watch fallback active' },
     { id: 'pty', label: 'PTY Terminal Host', ok: fs.existsSync(path.join(rootDir, 'electron', 'ide', 'pty-worker.js')), detail: process.platform === 'win32' ? 'ConPTY worker' : 'Kernel PTY + worker' },

@@ -33,6 +33,7 @@ import { MemoryView, ProjectsView, McpView, NotebooksView } from '../../features
 import { SkillsViewBody, PluginsViewBody } from '../chat/WorkspaceViews.jsx';
 import { GitAccountsSettingsSection } from '../GitAccounts.jsx';
 import { StorageSection } from './StorageSection.jsx';
+import { PartsSection } from './PartsSection.jsx';
 import { UsageHistorySection } from './UsageHistorySection.jsx'; // item 46g
 import { AutoPickCard } from './AutoPickCard.jsx';
 import { InstructionsFileCard } from './InstructionsFileCard.jsx';
@@ -1367,6 +1368,7 @@ export function SettingsModalBody({
                 <div className="settings-card">
                   <RuntimesSection />
                 </div>
+                <PartsSection />
               </>
             )}
 

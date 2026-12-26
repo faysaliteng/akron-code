@@ -399,6 +399,8 @@ ipcMain.handle('autobot:cliAdoptSession', async (_event, convId, agentId, sessio
   } catch (e) { return { ok: false, error: oneLine(e) }; }
 });
 
+ipcMain.handle('autobot:parts', async (_e, action) => { const store = require('../parts-store'); return action === 'get' ? store.getAll() : action === 'empty' ? store.empty() : store.status(); });
+
 ipcMain.handle('autobot:runtimesCheck', async () => {
   try {
     const res = await getRuntimes().checkAll();

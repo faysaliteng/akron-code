@@ -98,6 +98,15 @@ async function stage() {
     if (fs.existsSync(helper)) execFileSync('codesign', ['--force', '--sign', sign, helper], { stdio: 'ignore' });
   }
   require('./native').loads(path.join(app, 'electron', 'native', 'akron-native.node')); // the packed copy, with its last signature
+  // The back end as V8 has compiled it; before the seal, which covers it. Only where the Node that ships runs on this computer.
+  const node = path.join(TAURI, 'binaries', `akron-node-${triple}${process.platform === 'win32' ? '.exe' : ''}`);
+  if (arch === process.arch) {
+    const before = require('./seal').list(app).length;
+    const made = await require('./code-cache').make(app, node);
+    const more = require('./seal').list(app).length - before - 1;
+    if (more) throw new Error(`starting the back end once left ${more} files in the app`);
+    console.log(`code cache: ${made.files} files, ${(made.bytes / 1e6).toFixed(1)} MB`);
+  } else console.log(`code cache: none (${arch} on ${process.arch})`);
   const seal = require('./seal').write(app, path.join(res, 'app.seal'), path.join(TAURI, 'gen', 'seal.txt'));
   const mb = (n) => `${(n / 1e6).toFixed(1)} MB`;
   console.log(`staged: app ${list.length} files ${mb(bytes)}, beside it ${beside.length} files ${mb(more)}, seal ${seal.digest.slice(0, 12)} over ${seal.files} files`);

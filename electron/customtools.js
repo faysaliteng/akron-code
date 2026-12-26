@@ -137,7 +137,7 @@ function makeExecutor(spec) {
   const run = executorOf(spec);
   return async (args = {}, execCtx = {}) => {
     const parts = require('./parts');
-    await parts.needAll(spec.runtime === 'bash' ? parts.idsIn(spec.script) : [spec.runtime === 'python3' ? 'python' : 'node'], { signal: execCtx && execCtx.signal });
+    await parts.needAll(spec.runtime === 'bash' ? parts.idsIn(spec.script) : spec.runtime === 'python3' ? ['python'] : parts.forScripts(), { signal: execCtx && execCtx.signal });
     return run(args, execCtx);
   };
 }
