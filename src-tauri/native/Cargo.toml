@@ -16,13 +16,14 @@ crate-type = ["cdylib", "rlib"]
 
 # One feature per area, so that a helper builds only his own: --no-default-features --features node,pty
 [features]
-default = ["node", "pty", "files", "db", "secrets", "os", "instance", "takeover"]
+default = ["node", "pty", "files", "db", "secrets", "os", "clipboard", "instance", "takeover"]
 node = ["dep:napi", "dep:napi-derive"]
 pty = ["dep:portable-pty", "dep:libc"]
 files = ["dep:notify", "dep:ignore", "dep:grep-searcher", "dep:grep-regex", "dep:grep-matcher"]
 db = ["dep:rusqlite"]
 secrets = ["dep:base64", "dep:aes", "dep:cbc", "dep:aes-gcm", "dep:pbkdf2", "dep:sha1", "dep:getrandom", "dep:zeroize", "dep:security-framework", "dep:core-foundation", "dep:windows-sys"]
-os = ["dep:windows-sys"]
+os = ["dep:windows-sys", "dep:x11rb"]
+clipboard = ["dep:windows-sys", "dep:objc2", "dep:objc2-foundation", "dep:libc"]
 instance = ["dep:windows-sys"]
 takeover = ["dep:rusty-leveldb"]
 
@@ -54,12 +55,17 @@ rusqlite = { version = "=0.44.0", features = ["bundled"], optional = true }
 [target.'cfg(target_os = "macos")'.dependencies]
 security-framework = { version = "=3.7.0", optional = true }
 core-foundation = { version = "=0.10.1", optional = true }
+objc2 = { version = "=0.6.5", optional = true } # clipboard: AppKit's pasteboard; the versions are the shell's
+objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSArray", "NSData", "NSDictionary", "NSEnumerator", "NSString"], optional = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+x11rb = { version = "=0.13.2", default-features = false, features = ["screensaver"], optional = true } # os: idle time; speaks to the X server itself, no library
 
 [target.'cfg(unix)'.dependencies]
-libc = { version = "=0.2.192", optional = true } # pty: poll, waitid, the process list
+libc = { version = "=0.2.192", optional = true } # pty: poll, waitid, the process list; clipboard: dlopen
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Security_Cryptography", "Win32_System_DataExchange", "Win32_System_LibraryLoader", "Win32_System_SystemInformation", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"], optional = true }
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Security_Cryptography", "Win32_System_DataExchange", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"], optional = true }
 
 [profile.release]
 codegen-units = 1

@@ -67,7 +67,8 @@ function linuxAutostartPath({ env = process.env, homeDir = require('os').homedir
   return path.join(cfg, 'autostart', AUTOSTART_FILE);
 }
 
-function linuxAutostartEntry({ env = process.env, execPath = process.execPath, argv = process.argv, defaultApp = !!process.defaultApp } = {}) {
+// AKRON_EXEC_PATH: in the Rust version this process is the back end, and the app is another program (src-tauri/src/bridge.rs).
+function linuxAutostartEntry({ env = process.env, execPath = env.AKRON_EXEC_PATH || process.execPath, argv = process.argv, defaultApp = !!process.defaultApp } = {}) {
   const path = require('path');
   const cmd = env.APPIMAGE ? [env.APPIMAGE] : (defaultApp && argv && argv[1] ? [execPath, path.resolve(argv[1])] : [execPath]);
   return [
@@ -99,7 +100,7 @@ function setLaunchAtLogin(enabled, { platform = process.platform, app = null, fs
     try { fsImpl.unlinkSync(file); } catch (e) { if (!e || e.code !== 'ENOENT') throw e; }
     return { ok: true, enabled: false, file };
   }
-  const content = linuxAutostartEntry({ env, execPath: execPath || process.execPath, argv: argv || process.argv, defaultApp: defaultApp != null ? defaultApp : !!process.defaultApp });
+  const content = linuxAutostartEntry({ env, execPath: execPath || env.AKRON_EXEC_PATH || process.execPath, argv: argv || process.argv, defaultApp: defaultApp != null ? defaultApp : !!process.defaultApp });
   fsImpl.mkdirSync(require('path').dirname(file), { recursive: true });
   fsImpl.writeFileSync(file, content, { mode: 0o644 });
   return { ok: true, enabled: true, file };

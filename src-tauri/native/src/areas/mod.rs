@@ -16,7 +16,8 @@ areas! {
     #[cfg(feature = "files")] files,     // watching, file tree, search
     #[cfg(feature = "db")] db,           // SQLite
     #[cfg(feature = "secrets")] secrets, // keys sealed by the system
-    #[cfg(feature = "os")] os,           // idle time, permissions
+    #[cfg(feature = "os")] os,           // idle time, permissions; Windows: login, links, toasts
+    #[cfg(feature = "clipboard")] clipboard, // macOS and Windows; Linux needs a window system (src-tauri/src/ops/system)
     #[cfg(feature = "takeover")] takeover, // what the Electron version kept in Chromium's own files
     #[cfg(feature = "instance")] instance, // one copy at a time on one data folder
 }
