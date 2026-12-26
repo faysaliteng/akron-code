@@ -4,11 +4,11 @@
 <plist version="1.0">
 <dict>
   <key>NSMicrophoneUsageDescription</key>
-  <string>Akron Code uses the microphone for dictation and voice chats.</string>
+  <string>Akron Code uses the microphone for voice dictation when you turn it on.</string>
   <key>NSCameraUsageDescription</key>
-  <string>Pages you open in Akron Code's browser can ask for the camera.</string>
+  <string>Akron Code uses the camera only when a page or tool you open asks for it.</string>
   <key>NSAppleEventsUsageDescription</key>
-  <string>Akron Code controls other apps when you ask it to.</string>
+  <string>Akron Code controls other apps only when you ask it to use your computer.</string>
   <key>NSRequiresAquaSystemAppearance</key>
   <false/>
 </dict>
