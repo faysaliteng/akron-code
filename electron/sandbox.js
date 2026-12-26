@@ -303,21 +303,43 @@ function policyForms(asked, lists) {
 }
 
 const isPublicSshName = (rel) => !rel.includes(path.sep) && (rel.endsWith('.pub') || SSH_PUBLIC_FILES.has(rel));
-/** The private keys that ~/.ssh only links to: the files themselves, wherever they lie. Told by how a key file begins, so
- *  that settings kept in a project and linked into ~/.ssh stay ordinary files. */
-function linkedKeys(ssh) {
-  const out = [];
-  const walk = (dir) => {
-    let entries;
-    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (_) { return; } // not there, or closed to us
+/**
+ * What ~/.ssh only links to. `keys`: private keys, wherever they lie; told by how a key file begins, so that settings kept
+ * in a project and linked into ~/.ssh stay ordinary files. `folders`: whole folders; which of their files are keys is
+ * looked at when one is asked, so a large folder needs no list. Links inside those folders count too: `ids` are all folders
+ * walked for them, and `whole` is false when there was more to walk than LINKED_MOST entries.
+ */
+const LINKED_MOST = 2000;
+function linkedFromSsh(ssh) {
+  const out = { keys: [], folders: [], ids: new Set(), whole: true };
+  const seen = new Set(); let left = LINKED_MOST; // `seen`: links in circles
+  const walk = (dir, inLinked) => {
+    let entries; let id;
+    try { id = (same.look(dir) || {}).id || realpathOrResolved(dir); entries = seen.has(id) ? [] : fs.readdirSync(dir, { withFileTypes: true }); } catch (_) { return; } // not there, or closed to us
+    seen.add(id); if (inLinked) out.ids.add(id);
     for (const e of entries) {
+      if (inLinked && --left < 0) { out.whole = false; return; }
       const f = path.join(dir, e.name);
-      if (e.isDirectory()) walk(f);
-      else if (e.isSymbolicLink() && !isPublicSshName(foldAll(path.relative(ssh, f))) && isKeyFile(f)) out.push(f);
+      if (e.isDirectory()) { walk(f, inLinked); continue; }
+      if (!e.isSymbolicLink()) continue;
+      let to = null;
+      try { to = same.look(f); } catch (_) {}
+      const real = to && realpathOrResolved(f); // by its real name only: the name through ~/.ssh would make its neighbours look like files of ~/.ssh
+      if (to && to.st.isDirectory()) { out.folders.push(real); walk(real, true); } else if (to && (inLinked || !isPublicSshName(foldAll(path.relative(ssh, f)))) && isKeyFile(f)) out.keys.push(real);
     }
   };
-  walk(ssh);
+  walk(ssh, false);
   return out;
+}
+/** Is the asked file a key in a folder that ~/.ssh links to? */
+function linkedFolderVerdict({ here, written, real, memo }, links) {
+  if (!links.folders.length || !here || !here.st.isFile()) return '';
+  const inside = [written, real].some((p) => [...same.upwards(p)].some((c) => { const l = same.look(c, memo); return l && links.ids.has(l.id || realpathOrResolved(c)); }));
+  if (!inside && links.whole && !same.hasSecondName(here)) return '';
+  if (!isKeyFile(real)) return '';
+  if (inside) return 'secret';
+  if (!links.whole) return 'maybe'; // it may be one that a link beyond those entries leads to
+  return same.linkedFiles(links.folders).has(here.id) ? 'secret' : '';
 }
 function isKeyFile(f) {
   let fd = null;
@@ -326,34 +348,46 @@ function isKeyFile(f) {
     if (!st.isFile() || !st.size) return false;
     if (process.platform === 'darwin' && !st.blocks) return true; // it lies in iCloud only: not fetched for this, taken for a key
     fd = fs.openSync(f, 'r');
-    const head = Buffer.alloc(100);
-    return /PRIVATE KEY|PuTTY-User-Key-File/.test(head.toString('latin1', 0, fs.readSync(fd, head, 0, 100, 0)));
+    const head = Buffer.alloc(1024); // some have lines before the key itself
+    return /BEGIN [A-Z0-9 ]*PRIVATE KEY|PuTTY-User-Key-File|SSH PRIVATE KEY FILE/.test(head.toString('latin1', 0, fs.readSync(fd, head, 0, 1024, 0)));
   } catch (e) { return !['ENOENT', 'ENOTDIR', 'ELOOP', 'EACCES', 'EPERM'].includes(e.code); } finally { if (fd !== null) fs.closeSync(fd); }
 }
 // Everything the check compares with: names as written and with links resolved, and the folders by their file number.
 function credentialForms({ files, dirs, ssh } = credentialTargets()) {
-  const names = { files: [...files, ...linkedKeys(ssh)].flatMap(withLinks), dirs: dirs.flatMap(withLinks), ssh: withLinks(ssh) };
+  const links = linkedFromSsh(ssh);
+  const names = { files: [...files, ...links.keys].flatMap(withLinks), dirs: dirs.flatMap(withLinks), ssh: withLinks(ssh) };
   let linked = null;
   return {
     fileSet: new Set(names.files.map(foldAll)), dirList: names.dirs.map(foldAll), sshDirs: names.ssh.map(foldAll),
-    byId: same.known([...names.files, ...names.dirs, ...names.ssh]),
+    byId: same.known([...names.files, ...names.dirs, ...names.ssh]), links,
     linked: () => linked || (linked = new Set([...same.linkedFiles(dirs), ...same.linkedFiles([ssh], (f) => isPublicSshName(foldAll(path.relative(ssh, f))))])),
   };
 }
 
 /** Does a credential file lie in this folder, at any depth? (A folder that is read whole.) Throws when it cannot be told. */
 function holdsCredentials(dir) {
-  const { here } = askedPath(dir);
-  return !!here && credentialForms().byId.has(here.id);
+  const { here, real } = askedPath(dir);
+  if (!here) return false;
+  const { byId, links } = credentialForms();
+  if (byId.has(here.id)) return true;
+  // A folder that ~/.ssh links to: all of it, or the part that is asked, is looked through for keys.
+  const inside = [...same.upwards(real)].some((c) => { const l = same.look(c); return l && links.ids.has(l.id); });
+  const parts = inside ? [real] : links.folders.filter((f) => same.known([f]).has(here.id));
+  let left = LINKED_MOST;
+  const holds = (d) => fs.readdirSync(d, { withFileTypes: true }).some((e) => {
+    if (--left < 0) throw new Error('the folder is too large to look for keys in it');
+    return e.isDirectory() ? holds(path.join(d, e.name)) : e.isFile() && isKeyFile(path.join(d, e.name));
+  });
+  return parts.some(holds);
 }
 
 function isProtectedCredentialPath(p) { return !!credentialVerdict(p); }
-/** '' (no credential file), 'secret', or 'unsure': the path could not be checked, so it is refused too. */
+/** '' (no credential file), 'secret', or 'unsure' and 'maybe': the path could not be checked, so it is refused too. */
 function credentialVerdict(p, forms0 = credentialForms) {
   try {
     if (!p) return '';
-    const { forms, here, memo } = askedPath(p);
-    const { fileSet, dirList, sshDirs, byId, linked } = forms0();
+    const asked = askedPath(p); const { forms, here, memo } = asked;
+    const { fileSet, dirList, sshDirs, byId, links, linked } = forms0();
     if (same.hasSecondName(here) && linked().has(here.id)) return 'secret';
     for (const target0 of new Set([...forms, ...forms.flatMap((f) => same.otherNames(f, byId, memo))])) {
       const target = foldAll(target0);
@@ -364,7 +398,7 @@ function credentialVerdict(p, forms0 = credentialForms) {
         if (!isPublicSshName(target.slice(d.length + 1))) return 'secret';
       }
     }
-    return '';
+    return linkedFolderVerdict(asked, links);
   } catch (_) {
     return 'unsure';
   }
@@ -511,8 +545,8 @@ function revokeConfigWrite(paths) {
 function revokeConfigWrites() { configGrants.clear(); }
 
 // ---- filesystem ----------------------------------------------------------
-function notChecked(p) {
-  let why = '';
+function notChecked(p, secret = '') {
+  let why = secret === 'maybe' ? ' (it begins like a private key, and ~/.ssh links to a folder with too much in it to tell)' : '';
   try { askedPath(p); } catch (e) { why = ` (${e.code || e.message})`; }
   return { allowed: false, reason: `this path could not be checked${why}: ${p}` };
 }
@@ -545,7 +579,7 @@ function readChecker() {
 function readVerdict(p, forms0) {
   if (!p) return true;
   const secret = credentialVerdict(p, forms0);
-  if (secret === 'unsure') return notChecked(p);
+  if (secret === 'unsure' || secret === 'maybe') return notChecked(p, secret);
   if (secret) {
     return { allowed: false, reason: `access to Akron credential store is blocked: ${path.basename(String(p))}` };
   }
@@ -575,7 +609,7 @@ function readVerdict(p, forms0) {
 function isWriteAllowed(p) {
   if (!p) return true;
   const secret = credentialVerdict(p);
-  if (secret === 'unsure') return notChecked(p);
+  if (secret === 'unsure' || secret === 'maybe') return notChecked(p, secret);
   if (secret) {
     return { allowed: false, reason: `modification of Akron credential store is blocked: ${path.basename(String(p))}` };
   }

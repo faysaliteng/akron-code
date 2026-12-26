@@ -244,15 +244,25 @@ test('Windows: what the app window may write, and the folder a chat may work in,
 test('a key that ~/.ssh only links to counts as the key; settings linked into it stay ordinary files', { skip: WIN && 'needs links' }, () => {
   makeHome(); policy({});
   const key = `-----BEGIN OPENSSH ${'PRIVATE'} KEY-----\nmade up\n`;
-  for (const [f, text] of [['keys/id_far', key], ['keys/deep/id_far2', key], ['keys/notes.txt', 'made up'], ['keys/id_far.pub', 'ssh-ed25519 made-up'], ['dots/ssh/config', 'Host made-up'], ['dots/ssh/config.d/work', 'Host made-up'], ['dots/ssh/folder/id_in', key], ['dots/empty', '']]) { put(f); fs.writeFileSync(at(f), text); }
-  for (const [f, target] of [['id_far', 'keys/id_far'], ['sub/id_far2', 'keys/deep/id_far2'], ['id_far.pub', 'keys/id_far.pub'], ['config.d', 'dots/ssh/config.d'], ['work.conf', 'dots/ssh/config.d/work'], ['folder', 'dots/ssh/folder'], ['none', 'keys/none'], ['empty', 'dots/empty'], ['round', '.ssh/round']]) { fs.mkdirSync(path.dirname(at(`.ssh/${f}`)), { recursive: true }); fs.symlinkSync(at(target), at(`.ssh/${f}`)); }
+  for (const [f, text] of [['keys/id_far', key], ['keys/deep/id_far2', key], ['keys/notes.txt', 'made up'], ['keys/id_far.pub', 'ssh-ed25519 made-up'], ['dots/ssh/config', 'Host made-up'], ['dots/ssh/config.d/work', 'Host made-up'], ['dots/ssh/folder/id_in', key], ['dots/empty', ''], ['dots/ssh/folder/notes.md', 'made up'], ['dots/ssh/folder/deep/id_deep', `Bag Attributes\n  made up: yes\n${key}`], ['far/id_nested', key], ['far/a.js', '1'], ['far/one/id_one', key], ['keys/other.txt', key]]) { put(f); fs.writeFileSync(at(f), text); }
+  for (const [f, target] of [['id_far', 'keys/id_far'], ['sub/id_far2', 'keys/deep/id_far2'], ['id_far.pub', 'keys/id_far.pub'], ['config.d', 'dots/ssh/config.d'], ['work.conf', 'dots/ssh/config.d/work'], ['folder', 'dots/ssh/folder'], ['none', 'keys/none'], ['empty', 'dots/empty'], ['round', '.ssh/round'], ['back', '.ssh']]) { fs.mkdirSync(path.dirname(at(`.ssh/${f}`)), { recursive: true }); fs.symlinkSync(at(target), at(`.ssh/${f}`)); }
   fs.linkSync(at('keys/id_far'), at('work/hard-far'));
+  // a link in the linked folder, one back into it, one to a single key
+  fs.symlinkSync(at('far'), at('dots/ssh/folder/more')); fs.symlinkSync(at('dots/ssh'), at('far/round')); fs.symlinkSync(at('keys/other.txt'), at('far/one/link')); fs.linkSync(at('far/one/id_one'), at('work/hard-one'));
   const say = (f) => letter(sandbox.isReadAllowed, f) + letter(sandbox.isWriteAllowed, f);
-  for (const f of ['keys/id_far', 'keys/deep/id_far2', 'work/hard-far', '.ssh/id_far', '.ssh/none']) { assert.equal(say(at(f)), 'cc', f); for (const [name, other] of Object.entries(names(at(f)).out)) if (fs.existsSync(other)) assert.equal(say(other), 'cc', `${f}, ${name}`); }
-  for (const f of ['keys/notes.txt', 'keys/new', 'keys/id_far.pub', 'dots/ssh/config', 'dots/ssh/config.d/work', 'dots/ssh/folder/id_in', 'dots/empty', 'keys/none']) assert.equal(say(at(f)), '..', f);
-  assert.equal(sandbox.holdsCredentials(at('keys')), true); assert.equal(sandbox.holdsCredentials(at('dots')), false);
-  for (const f of ['id_far', 'sub', 'id_far.pub', 'config.d', 'work.conf', 'folder', 'none', 'empty', 'round']) fs.rmSync(at(`.ssh/${f}`), { recursive: true });
-  fs.rmSync(at('work/hard-far'));
+  for (const f of ['keys/id_far', 'keys/deep/id_far2', 'work/hard-far', '.ssh/id_far', '.ssh/none', 'dots/ssh/folder/id_in', 'dots/ssh/folder/deep/id_deep', 'far/id_nested', 'far/one/id_one', 'work/hard-one', 'keys/other.txt']) { assert.equal(say(at(f)), 'cc', f); for (const [name, other] of Object.entries(names(at(f)).out)) if (fs.existsSync(other)) assert.equal(say(other), 'cc', `${f}, ${name}`); }
+  for (const f of ['keys/notes.txt', 'keys/new', 'keys/id_far.pub', 'dots/ssh/config', 'dots/ssh/config.d/work', 'dots/ssh/folder/notes.md', 'dots/ssh/folder/new', 'far/a.js', 'dots/empty', 'keys/none', 'work/a.txt']) assert.equal(say(at(f)), '..', f);
+  assert.equal(sandbox.holdsCredentials(at('keys')), true); assert.equal(sandbox.holdsCredentials(at('work/open')), false);
+  for (const f of ['dots', 'dots/ssh/folder/deep', 'far', 'far/one']) assert.equal(sandbox.holdsCredentials(at(f)), true, f);
+  assert.equal(sandbox.holdsCredentials(at('dots/ssh/config.d')), false);
+  // More than it walks: the files of the linked folder are still judged one by one; a key elsewhere may be the end of a link there.
+  put('elsewhere/id_x'); fs.writeFileSync(at('elsewhere/id_x'), key); assert.equal(say(at('elsewhere/id_x')), '..');
+  fs.mkdirSync(at('far/many')); for (let i = 0; i < 2100; i++) fs.writeFileSync(at(`far/many/${i}`), '');
+  const many = sandbox.readChecker();
+  for (const [f, want] of [['far/id_nested', 'c'], ['dots/ssh/folder/id_in', 'c'], ['elsewhere/id_x', 'u'], ['far/many/7', '.'], ['far/a.js', '.'], ['work/a.txt', '.'], ['work/new.txt', '.'], ['elsewhere/new', '.']]) { assert.equal(letter(many, at(f)), want, f); assert.equal(letter(sandbox.isReadAllowed, at(f)), want, f); }
+  assert.equal(sandbox.holdsCredentials(at('far')), true); assert.throws(() => sandbox.holdsCredentials(at('far/many')), /too large/); assert.equal(sandbox.holdsCredentials(at('work/open')), false);
+  for (const f of ['id_far', 'sub', 'id_far.pub', 'config.d', 'work.conf', 'folder', 'none', 'empty', 'round', 'back']) fs.rmSync(at(`.ssh/${f}`), { recursive: true });
+  fs.rmSync(at('work/hard-far')); fs.rmSync(at('work/hard-one'));
 });
 
 test('the tools themselves: no protected file is read, listed, written or packed under another name', async () => {

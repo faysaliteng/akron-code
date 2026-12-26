@@ -99,7 +99,8 @@ const LETTERS = {
   d: [(p) => `read denied by policy: ${p}`, (p) => `write denied by policy: ${p}`],
   a: [(p) => `read outside allow-list: ${p}`, (p) => `write outside allow-list: ${p}`],
   m: [(p) => `read outside managed allow-list: ${p}`],
-  u: [(p) => `this path could not be checked (EACCES): ${p}`, (p) => `this path could not be checked (EPERM): ${p}`, (p) => `this path could not be checked (it does not say which file it is): ${p}`],
+  u: [(p) => `this path could not be checked (EACCES): ${p}`, (p) => `this path could not be checked (EPERM): ${p}`, (p) => `this path could not be checked (it does not say which file it is): ${p}`,
+    (p) => `this path could not be checked (it begins like a private key, and ~/.ssh links to a folder with too much in it to tell): ${p}`],
   t: [() => 'the folder-trust record can only be changed with "Allow for this folder"'],
   s: [(p) => `writing ${path.basename(String(p))} is blocked: it is one of Akron's own safety settings (change it in Settings)`],
 };
