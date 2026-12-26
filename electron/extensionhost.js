@@ -306,6 +306,7 @@ function matchPatternToRegExp(pattern) {
 function matchesAnyPattern(url, patterns) {
   if (!url) return false;
   for (const pat of patterns || []) {
+    if (pat === '<all_urls>') { if (/^(?:https?|file|ftp):/i.test(url)) return true; continue; }
     const re = matchPatternToRegExp(pat);
     if (re && re.test(url)) return true;
   }
@@ -589,7 +590,7 @@ const BUILTINS = Object.freeze({
       if (q.currentWindow != null) tabs = tabs.filter((t) => t.windowId === 1);
       if (q.url) {
         const list = Array.isArray(q.url) ? q.url : [q.url];
-        tabs = tabs.filter((t) => (hasTabs || hasHostAccess(ctx.manifest, t)) && list.some((pat) => globToRegExp(pat).test(t.url)));
+        tabs = tabs.filter((t) => (hasTabs || hasHostAccess(ctx.manifest, t)) && matchesAnyPattern(t.url, list));
       }
       if (Number.isFinite(q.index)) tabs = tabs.filter((t) => t.index === q.index);
       if (Number.isFinite(q.windowId)) tabs = tabs.filter((t) => t.windowId === q.windowId);
@@ -829,8 +830,8 @@ const BUILTINS = Object.freeze({
     throw new Error(`alarms.${op} is not supported`);
   },
 
-  async i18n(path, args, ctx) {
-    const op = path[0];
+  async i18n(apiPath, args, ctx) { // not `path`: the module is used below
+    const op = apiPath[0];
     if (op === 'getUILanguage') return 'en-US';
     if (op === 'getAcceptLanguages') return ['en-US', 'en'];
     if (op === 'getMessage') {
@@ -841,7 +842,10 @@ const BUILTINS = Object.freeze({
       const entry = msgs[key];
       if (!entry) return '';
       let text = String(entry.message || '');
-      const subs = Array.isArray(args[1]) ? args[1] : [];
+      const subs = Array.isArray(args[1]) ? args[1] : args[1] != null ? [args[1]] : [];
+      // $NAME$ stands for the message's own placeholder of that name, whose content may hold $1, $2…
+      const named = new Map(Object.entries(entry.placeholders || {}).map(([k, v]) => [k.toLowerCase(), String((v && v.content) || '')]));
+      text = text.replace(/\$([A-Za-z0-9_@]+)\$/g, (m, n) => (named.has(n.toLowerCase()) ? named.get(n.toLowerCase()) : m));
       text = text.replace(/\$(\d+)/g, (m, n) => (subs[Number(n) - 1] != null ? String(subs[Number(n) - 1]) : m));
       return text;
     }

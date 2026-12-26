@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { setVisibleInterval, clearVisibleInterval } from './utils/visibilityTimers.js';
+import { ask, dictate, hasVoice, needModel, onVoice } from './live-voice/client.js';
 
 // Hard cap on one recording, so raw float32 chunks cannot grow without bound (~700 MB/hour at 48 kHz).
 export const MAX_RECORD_SECONDS = 300;
@@ -129,12 +130,18 @@ export function runLocalWhisper(samples, lang, onProgress, { idleMs = WHISPER_ID
 }
 
 /**
- * One recording (16 kHz mono samples) → text. The main process tries the engines the
- * setting allows (provider endpoint, local whisper.cpp); when it hands back
- * `fallback: 'local-whisper'` the built-in model in this window does it.
+ * One recording (16 kHz mono samples) → text. On this computer the speech model the user has
+ * downloaded does it (electron/voice/). Without it, or with the provider's endpoint chosen, the main
+ * process tries the engines the setting allows (provider endpoint, local whisper.cpp); when it hands
+ * back `fallback: 'local-whisper'` the built-in model in this window does it.
  */
-export async function transcribeSamples(samples, { engine = 'auto', lang = 'en-US', onProgress } = {}) {
+export async function transcribeSamples(samples, { engine = 'local', lang = '', onProgress } = {}) {
   let res = null;
+  if (engine !== 'gateway' && hasVoice()) {
+    res = await ask('once', { samples, lang });
+    if (res && res.ok) return String(res.text || '').trim();
+    res = null;
+  }
   if (window.autobot && window.autobot.transcribeAudio) {
     try {
       res = await window.autobot.transcribeAudio({ wavBase64: encodeWavBase64(samples, 16000), lang, engine });
@@ -142,14 +149,17 @@ export async function transcribeSamples(samples, { engine = 'auto', lang = 'en-U
     if (res && res.ok && res.text) return String(res.text).trim();
     if (res && !res.ok && res.error && !res.fallback) throw new Error(res.error);
   }
-  if (engine === 'gateway') throw new Error('Gateway transcription is not available. Add an OpenAI or Groq key, or set the voice recognition engine to Auto.');
+  if (engine === 'gateway') throw new Error('Gateway transcription is not available. Add an OpenAI or Groq key, or choose recognition on this computer in Settings → Voice & Dictation.');
   return runLocalWhisper(samples, lang, onProgress);
 }
 
 /**
- * Built-in voice typing hook (gateway, local whisper.cpp, or the built-in ONNX Whisper).
+ * Voice typing. On this computer the words come while they are spoken: onLive({ done, now }), and the whole
+ * text once more at the end (onTranscript(text, { live: true })). With the provider's endpoint, or where this
+ * app has no speech engine, the recording is written down after you stop (onTranscript(text)).
+ * Without a speech model the settings open where there is one to get.
  */
-export function useVoiceDictation({ engine = 'auto', lang = 'en-US', onTranscript, onError } = {}) {
+export function useVoiceDictation({ engine = 'local', lang = '', by = '', onTranscript, onError, onLive } = {}) {
   const [state, setState] = useState('idle'); // idle | recording | transcribing
   const [seconds, setSeconds] = useState(0);
   const [statusNote, setStatusNote] = useState('');
@@ -166,8 +176,11 @@ export function useVoiceDictation({ engine = 'auto', lang = 'en-US', onTranscrip
   const stopRef = useRef(null);
   const onTranscriptRef = useRef(onTranscript);
   const onErrorRef = useRef(onError);
+  const liveRef = useRef(null); // { stop, cancel } of the live dictation that is on
+  const moreRef = useRef({});
   onTranscriptRef.current = onTranscript;
   onErrorRef.current = onError;
+  moreRef.current = { onLive };
 
   useEffect(() => {
     if (state !== 'recording') { setSeconds(0); return undefined; }
@@ -188,13 +201,42 @@ export function useVoiceDictation({ engine = 'auto', lang = 'en-US', onTranscrip
   }, []);
 
   useEffect(() => () => { tokenRef.current++; cleanupAudio(); }, [cleanupAudio]);
+  useEffect(() => () => { const l = liveRef.current; liveRef.current = null; if (l) l.cancel(); }, []);
+  // What goes wrong while the words are written down live (the microphone, the speech engine) is told where they are.
+  useEffect(() => { if (state === 'idle') return undefined; return onVoice((e) => { if (e.kind === 'error' && liveRef.current && onErrorRef.current) onErrorRef.current(e.text); }); }, [state]);
+
+  /** Live, on this computer. True when that is what happens now, or when there is nothing else to do. */
+  const startLive = useCallback(async () => {
+    startingRef.current = true;
+    const token = ++tokenRef.current;
+    try {
+      const l = await dictate({
+        by,
+        onText: (t) => { if (moreRef.current.onLive) moreRef.current.onLive(t); },
+        onEnd: (text) => { liveRef.current = null; setState('idle'); setStatusNote(''); if (onTranscriptRef.current) onTranscriptRef.current(text, { live: true }); },
+      });
+      if (!l.ok && l.none) return false;
+      if (token !== tokenRef.current) { if (l.ok) l.cancel(); return true; }
+      if (l.setup) { needModel(); return true; }
+      if (!l.ok) { if (onErrorRef.current) onErrorRef.current(l.error || 'Voice typing could not start.'); return true; }
+      liveRef.current = l;
+      setState('recording');
+      return true;
+    } finally {
+      startingRef.current = false;
+    }
+  }, [by]);
+  /** What was said and is not in the box yet is not wanted any more (the message was sent, another chat is open). */
+  const cancel = useCallback(() => { const l = liveRef.current; if (!l) return; liveRef.current = null; l.cancel(); setState('idle'); setStatusNote(''); }, []);
 
   const start = useCallback(async () => {
     if (state !== 'idle' || startingRef.current) return;
+    if (engine !== 'gateway' && hasVoice() && await startLive()) return;
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       if (onErrorRef.current) onErrorRef.current('Microphone access is unavailable in this environment.');
       return;
     }
+    if (hasVoice()) ask('hush'); // who speaks is not talked over
     startingRef.current = true;
     const token = ++tokenRef.current;
     try {
@@ -236,11 +278,12 @@ export function useVoiceDictation({ engine = 'auto', lang = 'en-US', onTranscrip
     } finally {
       startingRef.current = false;
     }
-  }, [state, cleanupAudio]);
+  }, [state, engine, startLive, cleanupAudio]);
 
   const stop = useCallback(async () => {
     if (startingRef.current) { tokenRef.current++; return; } // cancel a pending start
     if (state !== 'recording') return;
+    if (liveRef.current) { setState('transcribing'); liveRef.current.stop(); return; } // the last words are on their way
     cleanupAudio();
     const chunks = chunksRef.current;
     chunksRef.current = [];
@@ -275,5 +318,5 @@ export function useVoiceDictation({ engine = 'auto', lang = 'en-US', onTranscrip
     return undefined;
   }, [state, start, stop]);
 
-  return { state, seconds, statusNote, start, stop, toggle };
+  return { state, seconds, statusNote, start, stop, toggle, cancel };
 }

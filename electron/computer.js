@@ -32,7 +32,7 @@ let lastCaptureMeta = null;
 function setEnabled(v) { enabled = !!v; return enabled; }
 function isEnabled() { return enabled; }
 function gate() {
-  if (!enabled) throw new Error('Computer control is disabled. Enable it in Settings → Features.');
+  if (!enabled) throw new Error('Computer control is disabled. Enable it in Settings → Permissions & Privacy.');
   hud.assertNotStopped();
 }
 hud.onStop(() => { try { releaseLock(); } catch (_) {} });
@@ -70,14 +70,14 @@ function acquireLock(ownerId = 'default', ttlMs = 15000) {
   }
 }
 
-// Deepdive and a chat turn's Computer Use share one helper and both post input: each would read the
-// other's events as the user's, and both would type into the same app. A Deepdive run claims the input for
+// SwoopDive and a chat turn's Computer Use share one helper and both post input: each would read the
+// other's events as the user's, and both would type into the same app. A SwoopDive run claims the input for
 // its whole length; Computer Use input refuses meanwhile, and a run does not start while Computer Use has
 // posted input in the last few seconds or holds the batch lock.
 let inputClaim = null; // { owner, at }
 let lastCuInputAt = 0;
 const CU_RECENT_MS = 4000;
-function claimInput(owner = 'deepdive') {
+function claimInput(owner = 'swoopdive') {
   if (inputClaim && inputClaim.owner !== owner) return { ok: false, holder: inputClaim.owner, error: `${inputClaim.owner} is using the mouse and keyboard.` };
   if (Date.now() - lastCuInputAt < CU_RECENT_MS) return { ok: false, holder: 'computer-use', error: 'Computer Use is acting in a chat right now. Wait for it to finish, or stop it first.' };
   const lk = acquireLock(owner);
@@ -85,7 +85,7 @@ function claimInput(owner = 'deepdive') {
   inputClaim = { owner, at: Date.now() };
   return { ok: true };
 }
-function releaseInput(owner = 'deepdive') {
+function releaseInput(owner = 'swoopdive') {
   if (inputClaim && inputClaim.owner === owner) { inputClaim = null; releaseLock(owner); }
   return { ok: true };
 }
@@ -291,7 +291,7 @@ function resolveZoomBox({ x1 = 0, y1 = 0, x2 = 400, y2 = 300 } = {}, meta = last
 // A dev build signed without a Team ID loses this grant on every reinstall.
 let axTrustCache = { at: 0, ok: true };
 async function assertCanPostInput(platform = process.platform) {
-  if (inputClaim) throw new Error(`Computer Use input is paused: ${inputClaim.owner === 'deepdive' ? 'Deepdive' : inputClaim.owner} is using the mouse and keyboard. Stop it first, or wait for it to finish.`);
+  if (inputClaim) throw new Error(`Computer Use input is paused: ${inputClaim.owner === 'swoopdive' ? 'SwoopDive' : inputClaim.owner} is using the mouse and keyboard. Stop it first, or wait for it to finish.`);
   lastCuInputAt = Date.now();
   if (platform !== 'darwin' || process.env.NODE_TEST_CONTEXT) return;
   if (Date.now() - axTrustCache.at > 5000) {
@@ -650,8 +650,14 @@ async function type(text, platform = process.platform, opts = {}) {
   return macCgType(s);
 }
 
+// "ctrl++" (zoom in) splits at every `+` and lost its key: only Ctrl was pressed. The plus key is `=` (hunt 61).
+function plusKey(keys) {
+  return String(keys || '').trim().replace(/^\+$/, 'shift+=').replace(/\+\s*\+$/, '+=');
+}
+
 async function key(keys, platform = process.platform) {
   gate();
+  keys = plusKey(keys);
   await assertCanPostInput(platform);
   await hud.showAction({ displayIndex: activeDisplayIndex, x: lastCursorPos?.x, y: lastCursorPos?.y, label: `Key ${keys}` }).catch(() => {});
   const sendKey = async () => {
@@ -673,6 +679,7 @@ async function key(keys, platform = process.platform) {
 
 async function holdKey(keys, durationMs = 500) {
   gate();
+  keys = plusKey(keys);
   await assertCanPostInput();
   const ms = Math.min(Math.max(50, Number(durationMs) || 500), 10000);
   await hud.showAction({ displayIndex: activeDisplayIndex, x: lastCursorPos?.x, y: lastCursorPos?.y, label: `Hold ${keys}` }).catch(() => {});
@@ -868,15 +875,15 @@ async function clipboardWrite(text) {
   }
   if (process.platform === 'linux') {
     if (process.env.WAYLAND_DISPLAY && winLinux.linuxHas('wl-copy')) {
-      winLinux.linuxExec('wl-copy', [], { input: str });
+      winLinux.linuxExec('wl-copy', [], { input: str, noOutput: true });
       return { ok: true };
     }
     if (winLinux.linuxHas('xclip')) {
-      winLinux.linuxExec('xclip', ['-i', '-selection', 'clipboard'], { input: str });
+      winLinux.linuxExec('xclip', ['-i', '-selection', 'clipboard'], { input: str, noOutput: true });
       return { ok: true };
     }
     if (winLinux.linuxHas('xsel')) {
-      winLinux.linuxExec('xsel', ['--clipboard', '--input'], { input: str });
+      winLinux.linuxExec('xsel', ['--clipboard', '--input'], { input: str, noOutput: true });
       return { ok: true };
     }
   }
@@ -1712,7 +1719,7 @@ async function previewHud(durationMs = 1800) {
 module.exports = {
   setEnabled, isEnabled, acquireLock, releaseLock, claimInput, releaseInput, inputClaimedBy,
   screenshot, lastScreenshot, screenSize, screenPointsSync, switchDisplay, zoom, appScreenshot,
-  click, move, drag, mouseDown, mouseUp, cursorPosition, scroll, type, key, holdKey, wait,
+  click, move, drag, mouseDown, mouseUp, cursorPosition, scroll, type, key, holdKey, plusKey, wait,
   macTypeScript, US_KEYS, assertCanPostInput, axFindPage, helperSignal, helper, _setHelper: (h) => { helperOverride = h || null; }, _setAxTrust: (ok) => { axTrustCache = { at: Date.now(), ok: !!ok }; }, assertCanCaptureScreen, _setScreenTrust: (status) => { screenTrustCache = status == null ? { at: 0, status: 'granted', forced: false } : { at: Date.now(), status: String(status), forced: true }; }, openApp, openAppArgs, activateApp, frontmostApp, frontmostBundleId, pointInAppWindow, parseLsappinfoName, pickAxMatch, axClick, listWindows, listWindowsStructured, axFind, appMenu, batch,
   clipboardRead, clipboardWrite, permission, doctor, previewHud, hud,
   jxa, // read-only accessibility reads for the desktop recorder (item 46j); guardRealInput still applies

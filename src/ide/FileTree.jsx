@@ -1,6 +1,7 @@
-import React, { useState, useMemo, useRef, useSyncExternalStore } from 'react';
+import React, { useCallback, useEffect, useState, useMemo, useRef, useSyncExternalStore } from 'react';
 import { useDismiss } from '../utils/appHelpers.jsx';
 import { shortcutLabels } from './shortcuts';
+import { tf } from '../i18n-dom.js';
 import { getActiveIconTheme, getFileIcon, getIconThemeVersion, onIconThemeChanged } from './extensions/extensionHost.js';
 import './extensions/extensions.css';
 
@@ -17,9 +18,30 @@ function EntryIcon({ node, isOpen }) {
   return <AkronFileIcon name={node.name} isDir={!!node.isDir} isOpen={isOpen} />;
 }
 
+/** relPath in the workspace -> git status. git names files from the repository's root, so in a workspace that is
+ *  a folder of the repository no file had its badge, or a file of the same name elsewhere gave it one (hunt 61). */
+export function treeStatusMap(cwd, gitStatus) {
+  const m = new Map();
+  if (!gitStatus) return m;
+  const norm = (p) => { const s = String(p || '').replace(/\\/g, '/').replace(/\/+$/, ''); return /^[a-z]:/i.test(s) ? s.toLowerCase() : s; };
+  const slash = (p) => String(p || '').replace(/\\/g, '/');
+  const base = norm(cwd);
+  const root = norm(gitStatus.root);
+  const sub = base && root && base !== root && base.startsWith(root + '/') ? slash(cwd).replace(/\/+$/, '').slice(root.length + 1) + '/' : '';
+  const put = (f, status) => {
+    const rel = slash(f.relPath);
+    if (!sub) m.set(rel, status);
+    else if (rel.startsWith(sub)) m.set(rel.slice(sub.length), status);
+  };
+  for (const f of gitStatus.untracked || []) put(f, 'U');
+  for (const f of gitStatus.staged || []) put(f, f.status || 'M');
+  for (const f of gitStatus.unstaged || []) put(f, f.status || 'M');
+  return m;
+}
+
 function badgeForRel(relPath, statusMap) {
   if (!relPath || !statusMap) return null;
-  return statusMap.get(relPath) || null;
+  return statusMap.get(String(relPath).replace(/\\/g, '/')) || null;
 }
 
 function TreeNode({
@@ -32,13 +54,19 @@ function TreeNode({
   onOpenFile,
   onContextMenu,
   onMoveEntry,
+  readFolders,
+  onReadFolder,
 }) {
   const [dropOver, setDropOver] = useState(false);
-  useSyncExternalStore(onIconThemeChanged, getIconThemeVersion); // re-render when icons load or the theme changes
+  useSyncExternalStore(onIconThemeChanged, getIconThemeVersion, getIconThemeVersion); // re-render when icons load or the theme changes
   const iconTheme = getActiveIconTheme();
   const isOpen = !!expanded[node.path];
   const isActive = !node.isDir && activeFile === node.path;
   const gitStatus = !node.isDir ? badgeForRel(node.relPath, statusMap) : null;
+  // A folder the tree has not read (a large project, or a deep one): read when it is opened, and again after a refresh.
+  const isUnread = !!(node.isDir && node.unread);
+  useEffect(() => { if (isUnread && isOpen && onReadFolder) onReadFolder(node.relPath); }, [node, isUnread, isOpen, onReadFolder]);
+  const own = isUnread ? readFolders && readFolders[node.relPath] : { nodes: node.children, cut: 0 };
 
   return (
     <div>
@@ -89,27 +117,51 @@ function TreeNode({
         <span className="ide-tree-name">{node.name}</span>
         {gitStatus && <span className={'ide-git-badge ' + gitStatus.toLowerCase()}>{gitStatus}</span>}
       </div>
-      {node.isDir && isOpen && Array.isArray(node.children) && node.children.map((ch) => (
-        <TreeNode
-          key={ch.path}
-          node={ch}
-          depth={depth + 1}
-          activeFile={activeFile}
-          statusMap={statusMap}
-          expanded={expanded}
-          onToggleDir={onToggleDir}
-          onOpenFile={onOpenFile}
-          onContextMenu={onContextMenu}
-          onMoveEntry={onMoveEntry}
-        />
-      ))}
+      {node.isDir && isOpen && own && Array.isArray(own.nodes) && (
+        <Rows nodes={own.nodes} depth={depth + 1} activeFile={activeFile} statusMap={statusMap} expanded={expanded} onToggleDir={onToggleDir} onOpenFile={onOpenFile}
+          onContextMenu={onContextMenu} onMoveEntry={onMoveEntry} readFolders={readFolders} onReadFolder={onReadFolder} />
+      )}
+      {node.isDir && isOpen && own && <CutNote cut={own.cut} depth={depth + 1} />}
     </div>
   );
+}
+
+const ROWS_AT_ONCE = 300;
+const ROW_HEIGHT = 24; // .ide-tree-row
+
+/** The entries of one folder, 300 at a time: the rest is drawn as the list comes near it. 3,500 rows in one go held the
+ *  whole window for up to a second on a busy computer, and for a fifth of a second at every click. The space of the
+ *  rows not drawn yet is kept, so the scroll bar tells the true length. */
+export function Rows({ nodes, ...row }) {
+  const [drawn, setDrawn] = useState(ROWS_AT_ONCE);
+  const rest = useRef(null);
+  const left = Math.max(0, nodes.length - drawn);
+  useEffect(() => {
+    const el = rest.current;
+    if (!el) return undefined;
+    const io = new IntersectionObserver((seen) => { if (seen.some((x) => x.isIntersecting)) setDrawn((n) => n + ROWS_AT_ONCE); }, { root: el.closest('.ide-tree-scroll'), rootMargin: '1200px 0px' });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [drawn, left]);
+  return (
+    <>
+      {nodes.slice(0, drawn).map((n) => <TreeNode key={n.path} node={n} {...row} />)}
+      {left > 0 && <div ref={rest} aria-hidden="true" style={{ height: `${left * ROW_HEIGHT}px` }} />}
+    </>
+  );
+}
+
+/** The last line of a folder with more entries than the tree draws. */
+function CutNote({ cut, depth }) {
+  if (!cut) return null;
+  return <div className="ide-tree-cut" style={{ paddingLeft: `${22 + depth * 13}px` }}>{tf('{count} more are not shown here. Quick open finds every file.', { count: cut.toLocaleString() })}</div>;
 }
 
 export function FileTree({
   cwd,
   nodes = [],
+  cut = 0,
+  onReadFolder,
   gitStatus = null,
   activeFile = null,
   onOpenFile,
@@ -128,14 +180,14 @@ export function FileTree({
   useDismiss(!!ctxMenu, [ctxMenuRef], () => setCtxMenu(null));
   const [modalPrompt, setModalPrompt] = useState(null); // { kind: 'newFile'|'newFolder'|'rename', targetPath, parentDir, value }
 
-  const statusMap = useMemo(() => {
-    const m = new Map();
-    if (!gitStatus) return m;
-    for (const f of gitStatus.untracked || []) m.set(f.relPath, 'U');
-    for (const f of gitStatus.staged || []) m.set(f.relPath, f.status || 'M');
-    for (const f of gitStatus.unstaged || []) m.set(f.relPath, f.status || 'M');
-    return m;
-  }, [gitStatus]);
+  const statusMap = useMemo(() => treeStatusMap(cwd, gitStatus), [cwd, gitStatus]);
+
+  const [readFolders, setReadFolders] = useState({}); // relPath -> { nodes, cut } of the folders read on opening
+  useEffect(() => { setReadFolders({}); }, [cwd]);
+  const readFolder = useCallback(async (relPath) => {
+    const got = onReadFolder ? await onReadFolder(relPath).catch(() => null) : null;
+    if (got) setReadFolders((m) => ({ ...m, [relPath]: got }));
+  }, [onReadFolder]);
 
   const toggleDir = (p) => setExpanded((prev) => ({ ...prev, [p]: !prev[p] }));
 
@@ -244,7 +296,7 @@ export function FileTree({
             }}
           />
           <button type="button" onClick={submitPrompt}>OK</button>
-          <button type="button" onClick={() => setModalPrompt(null)}>×</button>
+          <button type="button" aria-label="Cancel" title="Cancel" onClick={() => setModalPrompt(null)}>×</button>
         </div>
       )}
 
@@ -256,20 +308,11 @@ export function FileTree({
       >
         {nodes.length === 0 ? (
           <div className="ide-empty-note">Empty folder or no workspace open.</div>
-        ) : nodes.map((n) => (
-          <TreeNode
-            key={n.path}
-            node={n}
-            depth={0}
-            activeFile={activeFile}
-            statusMap={statusMap}
-            expanded={expanded}
-            onToggleDir={toggleDir}
-            onOpenFile={onOpenFile}
-            onContextMenu={handleContext}
-            onMoveEntry={moveEntry}
-          />
-        ))}
+        ) : (
+          <Rows key={cwd} nodes={nodes} depth={0} activeFile={activeFile} statusMap={statusMap} expanded={expanded} onToggleDir={toggleDir} onOpenFile={onOpenFile}
+            onContextMenu={handleContext} onMoveEntry={moveEntry} readFolders={readFolders} onReadFolder={readFolder} />
+        )}
+        <CutNote cut={cut} depth={0} />
       </div>
 
       {ctxMenu && (
@@ -288,7 +331,7 @@ export function FileTree({
             <>
               <div className="ide-ctx-sep" />
               <button type="button" onClick={() => { const n = ctxMenu.node; setCtxMenu(null); setModalPrompt({ kind: 'rename', targetPath: n.path, value: n.name }); }}>Rename…</button>
-              <button type="button" onClick={async () => { const p = ctxMenu.node.path; setCtxMenu(null); await window.autobot.ideDuplicateEntry({ path: p }); onRefresh && onRefresh(); }}>Duplicate</button>
+              <button type="button" onClick={async () => { const p = ctxMenu.node.path; setCtxMenu(null); const r = await window.autobot.ideDuplicateEntry({ path: p }); if (r && r.ok === false && onNotify) onNotify('❌ ' + (r.error || 'Create failed')); onRefresh && onRefresh(); }}>Duplicate</button>
               <button type="button" className="danger" onClick={async () => { const p = ctxMenu.node.path; const nm = ctxMenu.node.name; setCtxMenu(null); if (!window.confirm(`Move ${nm} to the Trash?`)) return; const r = await window.autobot.ideDeleteEntry({ path: p }); if (r && r.ok !== false) { onEntryDeleted && onEntryDeleted(p); onRefresh && onRefresh(); } }}>Delete</button>
               <div className="ide-ctx-sep" />
               <button type="button" onClick={() => { navigator.clipboard?.writeText(ctxMenu.node.path).catch(() => {}); setCtxMenu(null); }}>Copy Path</button>

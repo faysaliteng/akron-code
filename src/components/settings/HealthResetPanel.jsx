@@ -78,7 +78,10 @@ function useResetFlow({ settings, setSettings, features, saveFeat, setNotice }) 
       try { window.dispatchEvent(new Event('akron:settings-backup')); } catch (_) {}
       if (plan.featureKeys.length) {
         const fr = await a.settingsResetFeatures({ keys: plan.featureKeys });
-        if (fr && fr.ok && fr.features) saveFeat(fr.features);
+        // Hunt 61: "no" in the native question (or a failed write) stops here; the rest was reset and the
+        // notice said "reset to defaults" while the switches kept their values.
+        if (!fr || !fr.ok) throw new Error((fr && fr.error) || 'Could not save the settings.');
+        if (fr.features) saveFeat(fr.features);
       }
       if (plan.settingKeys.length) {
         setSettings(plan.nextSettings);

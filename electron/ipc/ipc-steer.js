@@ -11,13 +11,13 @@ module.exports = function registerSteerIpc({ ipcMain, runs }) {
     const to = String(agent || '').trim().slice(0, 120);
     if (!to || to === 'main') {
       require('../tiny-dataset').noteSteer(entry, note);
-      entry.pauseCtrl.resume(note);
+      entry.pauseCtrl.resume(note, true);
       if (entry.send) entry.send({ type: 'paused', paused: false, steeringNote: note });
       if (entry.busy) { try { entry.busy.reply(note); } catch (_) {} } // owner, 7 Dec: a note during a long step gets an answer at once
       return { ok: true, to: 'main' };
     }
     if (typeof entry.pauseCtrl.steerTo !== 'function' || !entry.pauseCtrl.steerTo(to, note)) return { ok: false, error: 'This agent is not taking notes now.' };
-    if (entry.busy) { try { entry.busy.reply(note); } catch (_) {} } // a note to one team member is answered at once too
+    if (entry.busy) { try { entry.busy.reply(note, { member: true }); } catch (_) {} } // a note to one team member is answered at once too
     return { ok: true, to };
   });
   // Owner, 7 Dec 2026: "i typed update?" with a plain Enter while it worked, and it was only queued.

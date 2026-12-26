@@ -98,6 +98,7 @@ const GROUP_OF = {
   NotebookRead: ['notebooks'], list_notebooks: ['notebooks'], ReadDocument: ['docs'], GenerateDocument: ['docs'], PushNotification: ['notify'],
 };
 const GROUP_PATTERNS = [
+  [/^mcp__computer__swoopdive_[a-z]+$/, ['swoopdive']], // the single steps: only for a chat with the SwoopDive button on
   [/^browser_[a-z_]+$/, ['ui', 'browser']],
   [/^mcp__computer__[a-z_]+$/, ['computer']],
   [/^mcp__terminal__[a-z_]+$/, ['ide']], // the user's Akron IDE terminal tabs
@@ -130,6 +131,8 @@ const ALLOW = (name, defs = null) => {
   if (!n || isDenied(n)) return false;
   if (remoteTurn().isRemoteTool(n)) return Boolean(remoteTurn().active());
   if (n === 'Swarm' && !swarmAllowed()) return false;
+  if (n === 'mcp__computer__swoopdive' && !require('./swoopdive-tool').offered()) return false; // only where SwoopDive can run
+  if (require('./swoopdive-tool').isStep(n) && require('./swoopdive-tool').stepsUnavailable()) return false;
   // An explicitly grouped name (incl. aliases such as codebase_search), or any other defined tool.
   return Boolean(explicitGroupsOf(n)) || knownTool(n, defs) || isRegisteredCustomTool(n);
 };
@@ -223,6 +226,17 @@ const APPROVE_DEF = {
   description: 'Akron asks the user whether Claude Code may use one of its tools. Called by Claude Code itself, not by the model.',
   inputSchema: { type: 'object', properties: { tool_name: { type: 'string' }, input: { type: 'object' }, tool_use_id: { type: 'string' } }, required: ['tool_name', 'input'] },
 };
+// Claude Code's newer versions bring no task list of their own (2.1.358 has none for any model), so the plan the chat shows
+// under a reply had no source there. This is that list and nothing else: the call itself carries it to the chat
+// (src/utils/planSteps.js), nothing runs and nothing is stored. Attached with the group `plan`, to a person's own turns.
+const PLAN_TOOL = 'TodoWrite';
+const PLAN_DEF = {
+  name: PLAN_TOOL,
+  description: 'The plan the user sees under your message. Use it for every job that changes files or takes three or more steps: send all steps together with your very first tool call, even if that one only reads, with the step you begin in_progress and the rest pending. When a step is done, send the whole list again in the same message as the next real tool call, never alone, so that it costs no extra step. One exception: when the work is finished and checked, send it a last time before your closing message, with every step that is done as completed; a list left with open steps tells the user that the job is not finished. Not for a question or a job of one or two steps.',
+  inputSchema: { type: 'object', properties: { todos: { type: 'array', description: 'All steps, in order', items: { type: 'object', properties: { content: { type: 'string', description: 'The step in a few words, imperative ("Run the tests"), no number in front' }, activeForm: { type: 'string', description: 'The same while it runs ("Running the tests")' }, status: { type: 'string', enum: ['pending', 'in_progress', 'completed'] } }, required: ['content', 'status'] } } }, required: ['todos'] },
+  annotations: { readOnlyHint: true },
+  _meta: { 'anthropic/alwaysLoad': true },
+};
 async function approveToolUse(args, deps) {
   const tool = String((args && args.tool_name) || '').slice(0, 200);
   const input = args && args.input && typeof args.input === 'object' ? args.input : {};
@@ -246,6 +260,19 @@ async function approveToolUse(args, deps) {
 }
 
 let state = null; // { port, token, url, server }
+// The bridge comes up some seconds after the window. A message sent before that ran without Akron's tools: no plan under the
+// reply, no SwoopDive, and Claude Code could ask nobody for a yes (seen on 25 Dec 2026). So a turn waits for it, as long as
+// it is on its way: `expect()` when the app starts it, `settled()` when it is up or cannot come, `whenUp()` in the turn.
+let coming = null; // { promise, done }
+function expect() { if (state || coming) return; let done; const promise = new Promise((r) => { done = r; }); coming = { promise, done }; }
+function settled() { const c = coming; coming = null; if (c) c.done(); }
+async function whenUp(ms = 10000, signal = null) {
+  if (state || !coming) return Boolean(state);
+  let t; let off = () => {};
+  await Promise.race([coming.promise, new Promise((r) => { t = setTimeout(r, ms); if (signal) { if (signal.aborted) r(); else { signal.addEventListener('abort', r, { once: true }); off = () => signal.removeEventListener('abort', r); } } })]);
+  clearTimeout(t); off();
+  return Boolean(state);
+}
 
 function stateFile(home) { return path.join(home || process.env.AUTOBOT_HOME || path.join(os.homedir(), '.autobot'), 'tool-bridge.json'); }
 
@@ -286,18 +313,21 @@ function bridgeTools(defs, groups = null, { headless = false } = {}) {
   const every = Boolean(want && want.has('all'));
   // No groups (or the `core` pseudo-group): the core set; opt-in groups only when named.
   const inScope = (g) => (want ? want.has(g) || (want.has('core') && CORE_GROUPS.has(g)) : CORE_GROUPS.has(g));
-  const tools = all.filter((d) => d && d.name && ALLOW(d.name, all) && !(headless && needsAppWindow(d.name, d)) && (every || groupsOf(d.name).some(inScope))).map((d) => ({
+  const tools = all.filter((d) => d && d.name && ALLOW(d.name, all) && !(headless && needsAppWindow(d.name, d)) && ((every && groupsOf(d.name)[0] !== 'swoopdive') || groupsOf(d.name).some(inScope) || (d.name === 'mcp__computer__swoopdive' && [...want].some((g) => g !== 'approve' && g !== 'swoopdive')))).map((d) => ({
     name: d.name,
     description: d.description || d.name,
     inputSchema: d.parameters && typeof d.parameters === 'object' ? d.parameters : { type: 'object', properties: {} },
   }));
   if (want && want.has('approve')) tools.push(APPROVE_DEF);
+  if (want && want.has('plan')) tools.push(PLAN_DEF);
   return tools;
 }
 
 function indicatorFor(name) {
   if (name === 'ext_browser') return 'Using your browser (Akron Browser Bot)';
-  if (name.startsWith('mcp__computer__')) return 'Using your computer (Computer Use)';
+  if (name === 'mcp__computer__swoopdive') return 'SwoopDive is using your computer';
+  if (require('./swoopdive-tool').isStep(name)) return ''; // its own sign is on the screen, and there are many of them
+  if (name.startsWith('mcp__computer__')) return 'Using your computer';
   if (name.startsWith('browser_')) return 'Using the in-app browser';
   if (name === 'CreateCustomTool' || name === 'create_skill' || name === 'ExtractSkill') return 'Creating a reusable tool/skill';
   if (name === 'RunCustomTool') return 'Running a custom tool';
@@ -329,6 +359,8 @@ async function handleRpc(msg, deps) {
     const name = String((params && params.name) || '');
     const args = (params && params.arguments && typeof params.arguments === 'object') ? params.arguments : {};
     if (name === APPROVE_TOOL) return reply(await approveToolUse(args, deps));
+    if (name === PLAN_TOOL && (deps.groups || []).includes('plan')) return reply({ content: [{ type: 'text', text: Array.isArray(args.todos) ? 'The user sees the plan.' : 'todos must be the list of all steps.' }], ...(Array.isArray(args.todos) ? {} : { isError: true }) });
+    if (require('./swoopdive-tool').isRetired(name)) return reply({ content: [{ type: 'text', text: require('./swoopdive-tool').RETIRED_NOTE }], isError: true });
     if (!ALLOW(name, deps.toolDefinitions)) return fail(-32602, `tool not available through the Akron bridge: ${name}`);
     if (deps.headless && needsAppWindow(name, (deps.toolDefinitions || []).find((d) => d && d.name === name))) {
       return reply({ content: [{ type: 'text', text: appWindowRefusal(name) }], isError: true });
@@ -337,10 +369,14 @@ async function handleRpc(msg, deps) {
     // for. Without an existing grant the bridge refuses instead of acting.
     // Without a grant yet, the running Akron chat shows its "Allow Computer Use?"
     // card (Allow for this session, or Remember on this PC) instead of refusing.
+    // SwoopDive's single steps belong to a chat with its button on, and need no card there: that button is the permission.
+    const stepOf = require('./swoopdive-tool').isStep(name) ? (bindingFor(deps) || {}).convId : null;
+    if (stepOf !== null && !require('./swoopdive-chat').allows(stepOf)) return reply({ content: [{ type: 'text', text: 'SwoopDive is not switched on for this chat (the button at the message box in Akron).' }], isError: true });
+    if (stepOf) markApproved(args);
     if (!deps.approve && ambiguousCaller(deps) && (name.startsWith('mcp__computer__') || needsApproval(name, args))) {
       return reply({ content: [{ type: 'text', text: AMBIGUOUS_NOTE(name) }], isError: true });
     }
-    if (name.startsWith('mcp__computer__') && !(deps.allowComputer && deps.allowComputer(name, args))) {
+    if (!stepOf && name.startsWith('mcp__computer__') && !(deps.allowComputer && deps.allowComputer(name, args))) {
       const approve = deps.approve || activeApprover(deps);
       let ok = false;
       if (approve) { try { const v = await approve(name, args); ok = typeof v === 'boolean' ? v : Boolean(v && (v.allow ?? v.approved)); } catch (_) { ok = false; } }
@@ -367,6 +403,12 @@ async function handleRpc(msg, deps) {
     }
     const note = indicatorFor(name);
     if (note && deps.notify) { try { deps.notify(note, name); } catch (_) {} }
+    // The user's own hooks on the computer's steps count for a command-line model as they do in Akron's own loop.
+    if (stepOf) {
+      const v = await stepHook('PreToolUse', { tool_name: name, tool_input: args }, deps);
+      if (v && (v.blocked || v.needsAsk)) return reply({ content: [{ type: 'text', text: v.reason || 'Blocked by a PreToolUse hook.' }], isError: true });
+      if (v && v.updatedInput && typeof v.updatedInput === 'object') Object.assign(args, v.updatedInput);
+    }
     try {
       const out = remoteTurn().isRemoteTool(name)
         ? await (deps.runRemote || remoteTurn().run)(name, args)
@@ -386,6 +428,11 @@ async function handleRpc(msg, deps) {
       // the screen without needing a second permission to read the saved file.
       const m = out && typeof out === 'object' && /^data:(image\/[a-z+.-]+);base64,(.+)$/i.exec(String(out.imageDataUrl || ''));
       if (m) content.push({ type: 'image', mimeType: m[1], data: m[2] });
+      if (stepOf) {
+        const failed = Boolean(out && out.isError);
+        const v = await stepHook(failed ? 'PostToolUseFailure' : 'PostToolUse', { tool_name: name, tool_input: args, tool_response: text.slice(0, 20000), ...(failed ? { error: text.slice(0, 2000) } : {}) }, deps);
+        if (v && v.additionalContext) content.push({ type: 'text', text: `<hook_context>\n${String(v.additionalContext).slice(0, 10000)}\n</hook_context>` });
+      }
       return reply({ content, isError: Boolean(out && out.isError) });
     } catch (e) {
       return reply({ content: [{ type: 'text', text: 'Error: ' + String(e && e.message || e) }], isError: true });
@@ -396,6 +443,15 @@ async function handleRpc(msg, deps) {
 
 function isLocalHost(h) {
   return /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i.test(String(h || ''));
+}
+
+/** A hook of the user's on one of the computer's steps. One that cannot be run blocks the step, as in Akron's own loop. */
+async function stepHook(event, input, deps) {
+  try {
+    const hooks = require('./hooks'); const cwd = (bindingFor(deps) || {}).cwd || deps.cwd || os.homedir();
+    const config = hooks.loadHookConfig(cwd) || {}; if (!(config[event] || []).length) return null;
+    return await hooks.runEvent(event, input, { cwd, config });
+  } catch (_) { return event === 'PreToolUse' ? { blocked: true, reason: 'A PreToolUse hook could not be checked, so the step was not done.' } : null; }
 }
 
 async function start({ home, runTool, toolDefinitions, notify, version, cwd, allowComputer, headless = false } = {}) {
@@ -430,6 +486,14 @@ async function start({ home, runTool, toolDefinitions, notify, version, cwd, all
         const out = (await Promise.all(msg.map((m) => handleRpc(m, reqDeps)))).filter(Boolean);
         return out.length ? send(200, out) : send(202);
       }
+      // A SwoopDive job may take minutes, and a client gives up on an answer that has not begun: begin it, then keep the line warm.
+      if (msg && msg.method === 'tools/call' && msg.params && msg.params.name === 'mcp__computer__swoopdive' && /text\/event-stream/.test(String(req.headers.accept || ''))) {
+        res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
+        res.write(': working\n\n');
+        const beat = setInterval(() => { try { res.write(': working\n\n'); } catch (_) {} }, 15000);
+        try { res.end(`event: message\ndata: ${JSON.stringify(await handleRpc(msg, reqDeps))}\n\n`); } finally { clearInterval(beat); }
+        return undefined;
+      }
       const out = await handleRpc(msg, reqDeps);
       return out ? send(200, out) : send(202);
     });
@@ -444,6 +508,7 @@ async function start({ home, runTool, toolDefinitions, notify, version, cwd, all
     if (ok) {
       state = { port, token, url: `http://127.0.0.1:${port}/mcp`, server };
       try { save(home, state); } catch (_) {}
+      settled();
       return state;
     }
   }
@@ -490,12 +555,13 @@ function bridgeEnv() {
 
 /** Does this prompt need Akron's browser / computer tools? */
 const SCHEDULE_RE = /\b(automations?|schedul(e|ed|ing)|scheduled-tasks|cron|recurring|remind(er)? me|reminders?|daily|weekly|hourly|weekdays?|every (day|morning|evening|night|hour|week|weekday|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\d+\s*(min|mins|minutes|hours?|days?))|each (day|morning|week)|in \d+\s*(min|mins|minutes|hours?)|at \d{1,2}(:\d{2})?\s*(am|pm))\b/i;
-function promptWantsBridge(text) {
+function promptWantsBridge(text, convId = '') {
   // File paths are not requests: "~/akron-showcase/panel-test" matched \bakron\b
   // and attached all of Akron's tools (about 16K tokens a step) to a two-line job.
   const s = String(text || '').replace(/(?<![\w:/~.])(?:~|\.{1,2})?\/[^\s'"`)]+/g, ' ');
   // Browser / computer / in-app-browser work.
   if (/\b(browser|brave|chrome|edge|tab|tabs|web ?page|website|site|url|https?:\/\/|click|screenshot|screen|desktop|computer|ext_browser|browser ?bot|akron)\b/i.test(s)) return true;
+  if (require('./swoopdive-tool').wantsComputer(s, convId)) return true;
   // Akron's code index (codebase_search), when the request asks for it.
   if (/\b(codebase_?search|semantic (code )?search|search the (code ?base|code|project|repo)|code index|ranked by relevance)\b/i.test(s)) return true;
   // UI work: verify_ui (a cheap vision check) is reached through the bridge.
@@ -651,7 +717,7 @@ function writeAgyEntry(file, s = state) {
 }
 
 /** Point the CLI's "akron" entry at this copy's bridge if it points elsewhere. kind: 'agy' | 'codex'. */
-function ensureRegistered(kind, bin, { execFile = require('child_process').execFile, files = cliConfigFiles() } = {}) {
+function ensureRegistered(kind, bin, { execFile = require('./runtimes').execFileOffThread, files = cliConfigFiles() } = {}) {
   if (!state || !bin || !files[kind]) return Promise.resolve(false);
   if (entryPointsHere(kind, files[kind])) return Promise.resolve(true);
   if (!primary()) return Promise.resolve(false); // a demo / test copy never rewrites the global entry
@@ -691,6 +757,7 @@ function codexMcpArgs(file = cliConfigFiles().codex, s = state, groups = null, c
       '-c', `mcp_servers.akron.url=${JSON.stringify(url)}`,
       '-c', 'mcp_servers.akron.bearer_token_env_var="AKRON_BRIDGE_TOKEN"',
       '-c', 'mcp_servers.akron.default_tools_approval_mode="approve"',
+      '-c', 'mcp_servers.akron.tool_timeout_sec=600', // Codex gives a tool one minute; a SwoopDive job or a video takes longer
     ];
   }
   if (!entryUrl('codex', file)) return [];
@@ -719,8 +786,8 @@ function agyBridgeSettingsArgs(file = cliConfigFiles().agy) {
  * Returns the env vars to add ({} when the bridge is not running or the request needs none).
  */
 function opencodeBridgeEnv(text, env = process.env, s = state, convId = '') {
-  if (!s || !s.url || !promptWantsBridge(text)) return {};
-  const groups = bridgeGroupsFor(text);
+  if (!s || !s.url || !promptWantsBridge(text, convId)) return {};
+  const groups = bridgeGroupsFor(text, convId);
   const url = withConv(groups.length ? `${s.url}?groups=${[...new Set(groups)].join(',')}` : s.url, convId);
   let base = {};
   try { const j = JSON.parse(String((env && env.OPENCODE_CONFIG_CONTENT) || '')); if (j && typeof j === 'object' && !Array.isArray(j)) base = j; } catch (_) {}
@@ -790,7 +857,7 @@ async function registerPersistent({ execFile, agyBin, codexBin, files = cliConfi
 }
 
 /** Remove the global Codex "akron" entry when it names a local Akron bridge (never someone else's server). */
-async function unregisterCodex(bin, { execFile = require('child_process').execFile, files = cliConfigFiles() } = {}) {
+async function unregisterCodex(bin, { execFile = require('./runtimes').execFileOffThread, files = cliConfigFiles() } = {}) {
   const url = entryUrl('codex', files.codex);
   if (!url || !/^http:\/\/127\.0\.0\.1:\d+\/mcp$/.test(url)) return false;
   await new Promise((resolve) => execFile(bin, ['mcp', 'remove', 'akron'], { timeout: 20000, windowsHide: true }, () => resolve()));
@@ -798,14 +865,14 @@ async function unregisterCodex(bin, { execFile = require('child_process').execFi
 }
 
 /** The bridge tool groups a request needs (empty: none). Same patterns as promptWantsBridge. */
-function bridgeGroupsFor(text) {
+function bridgeGroupsFor(text, convId = '') {
   // A teammate's instructions and memory travel in the prompt; the groups follow the user's own words.
   const s = String(text || '').replace(/<teammate name="[^"]*">[\s\S]*?<\/teammate>/g, ' ').replace(/(?<![\w:/~.])(?:~|\.{1,2})?\/[^\s'"`)]+/g, ' ');
   const g = new Set();
   if (/\b(browser|brave|chrome|edge|tab|tabs|web ?page|url|https?:\/\/|click|ext_browser|browser ?bot)\b/i.test(s)) g.add('browser');
   if (/\b(website|site|ui|layout|frontend|front-end|landing page|html|css|responsive|verify_ui|screenshot)\b/i.test(s)) g.add('ui');
   if (/\b(deploy|deployment|preview (?:url|link)|publish (?:it|the site|this)|netlify|vercel|preview_deploy)\b/i.test(s)) g.add('deploy');
-  if (/\b(screen|desktop|computer)\b/i.test(s)) g.add('computer');
+  if (/\b(screen|desktop|computer)\b/i.test(s) || require('./swoopdive-tool').wantsComputer(s, convId)) g.add('computer');
   if (/\b(codebase_?search|semantic (code )?search|search the (code ?base|code|project|repo)|code index|ranked by relevance)\b/i.test(s)) g.add('code');
   if (/\b(video|videos|image|images|picture|photo|illustration|clip|animation|generateimage|generatevideo)\b/i.test(s) && /\b(generate|create|make|render|draw|edit|animate|produce)\b/i.test(s)) g.add('media');
   const teammateChat = /<teammate name="|\[Teammate: /.test(String(text || ''));
@@ -847,4 +914,4 @@ function stop() {
   state = null;
 }
 
-module.exports = { optInGroupsFor, opencodeBridgeEnv, cursorBridge, DENY, DENY_PATTERNS, isDenied, explicitGroupsOf, CORE_GROUPS, activeTurn, codexMcpArgs, agyBridgeSettingsArgs, isPrimaryCopy, setPrimaryCopy, isPrimary: primary, APPROVE_TOOL, CLI_TOOL_PREFIX, SCHEDULE_TOOLS, TEAMMATE_TOOLS, start, stop, handleRpc, bridgeTools, needsAppWindow, bridgeGroupsFor, groupsOf, claudeMcpEntry, bridgeEnv, promptWantsBridge, registerPersistent, unregisterCodex, ensureRegistered, writeAgyEntry, parseJsonLoose, entryPointsHere, entryUrl, bridgeAlive, cliConfigFiles, ALLOW, needsApproval, bindApprover, unbindApprover, bindingFor, withConv, convFromQuery, validBridgeConvId, _state: () => state };
+module.exports = { expect, settled, whenUp, optInGroupsFor, opencodeBridgeEnv, cursorBridge, DENY, DENY_PATTERNS, isDenied, explicitGroupsOf, CORE_GROUPS, activeTurn, codexMcpArgs, agyBridgeSettingsArgs, isPrimaryCopy, setPrimaryCopy, isPrimary: primary, APPROVE_TOOL, CLI_TOOL_PREFIX, SCHEDULE_TOOLS, TEAMMATE_TOOLS, start, stop, handleRpc, bridgeTools, needsAppWindow, bridgeGroupsFor, groupsOf, claudeMcpEntry, bridgeEnv, promptWantsBridge, registerPersistent, unregisterCodex, ensureRegistered, writeAgyEntry, parseJsonLoose, entryPointsHere, entryUrl, bridgeAlive, cliConfigFiles, ALLOW, needsApproval, bindApprover, unbindApprover, bindingFor, withConv, convFromQuery, validBridgeConvId, _state: () => state };

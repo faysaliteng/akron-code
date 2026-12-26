@@ -27,6 +27,27 @@ const updateDelta = require('./update-delta');
 // A Microsoft Store copy (Electron's process.windowsStore; a Mac App Store copy would be process.mas) gets its
 // updates from the Store: the in-app updater neither checks, downloads nor installs anything there (19 Dec 2026,
 // the Store build in scripts/release/store.js). Every entry point below returns storeManaged instead.
+/**
+ * A Mac whose keychain holds the builder's own signing key (scripts/harden-fuses.js uses the same name) signs the new
+ * app with it before it is put in place, so that macOS takes it for the same app and keeps its permissions. The
+ * releases so far are signed ad hoc, and on every other Mac these lines do nothing. A release with Apple's signature is
+ * never signed over: macOS knows it by its team already, and its notarization would be lost. The signing happens on a copy
+ * in the private temp folder ($1): a key that cannot be used (a locked keychain, a question nobody answers within a
+ * minute) or a signature that does not verify leaves $APP_SRC the app as it was downloaded.
+ */
+const LOCAL_SIGN_IDENTITY = 'Akron Code Local Signing';
+const LOCAL_SIGN_LINES = [
+  `if security find-identity -p codesigning 2>/dev/null | grep -qF '"${LOCAL_SIGN_IDENTITY}"' && ! codesign -dvv "$APP_SRC" 2>&1 | grep -q '^Authority=Developer ID Application: '; then`,
+  '  OWN="$1/own/Akron Code.app"; ENT="$1/own/entitlements.plist"; mkdir -p "$1/own"',
+  '  if cp -Rc "$APP_SRC" "$OWN" 2>/dev/null && codesign -d --entitlements "$ENT" --xml "$OWN" 2>/dev/null && [ -s "$ENT" ]; then',
+  `    codesign --force --sign '${LOCAL_SIGN_IDENTITY}' --entitlements "$ENT" "$OWN" >/dev/null 2>&1 &`,
+  '    SIGNER=$!; n=0; while kill -0 "$SIGNER" 2>/dev/null && [ "$n" -lt 300 ]; do sleep 0.2; n=$((n+1)); done',
+  '    kill "$SIGNER" 2>/dev/null || true',
+  '    if wait "$SIGNER" 2>/dev/null && codesign --verify --strict "$OWN" 2>/dev/null; then APP_SRC="$OWN"; fi',
+  '  fi',
+  'fi',
+];
+
 // The Tauri build (docs/RUST-PORT.md) is treated the same way for now: every release asset is an Electron app, and
 // installing one would replace the Tauri app with the Electron one, so it neither checks, downloads nor installs.
 function isStoreInstall(proc = process) { return Boolean(proc && (proc.windowsStore || proc.mas || proc.akronTauri === true)); }
@@ -103,14 +124,21 @@ function archMatchesAssetName(nameLower, platform, arch) {
 }
 
 // Linux install kind: 'appimage' (APPIMAGE set), 'deb' or 'rpm' (system package manager present), else 'other'.
-function detectLinuxInstallKind(env = process.env, exists = fs.existsSync) {
+// The .deb and .rpm install the app under /opt/<product>/. A tar.gz unpacked anywhere else (a home folder) on a
+// Debian or Fedora system is not a package install: offering it a .deb told the user to `sudo apt install` a second
+// copy instead of updating the one they run. With `execPath` given, only an app running from /opt counts.
+function detectLinuxInstallKind(env = process.env, exists = fs.existsSync, execPath) {
   if (env && env.APPIMAGE) return 'appimage';
+  if (typeof execPath === 'string' && execPath && !execPath.startsWith('/opt/')) return 'other';
   try {
     if (exists('/usr/bin/dpkg') || exists('/bin/dpkg')) return 'deb';
     if (exists('/usr/bin/rpm') || exists('/bin/rpm')) return 'rpm';
   } catch (_) { /* unknown */ }
   return 'other';
 }
+
+// A Windows portable copy (electron-builder's portable launcher sets PORTABLE_EXECUTABLE_FILE), on this machine.
+const isLiveWinPortable = (platform, env = process.env) => platform === 'win32' && process.platform === 'win32' && Boolean(env && env.PORTABLE_EXECUTABLE_FILE);
 
 // Any processor named in a file name. A name with none of these says nothing about the processor.
 const ARCH_TOKEN = /(arm64|aarch64|x64|x86_64|amd64|ia32|i386|armv7l|universal)/;
@@ -139,7 +167,13 @@ function selectAssetForPlatform(assets = [], platform = process.platform, arch =
         || findBy((x) => x.name.endsWith('.zip'));
     }
   } else if (platform === 'win32') {
-    installer = findBy((x) => x.name.endsWith('.exe') && x.name.includes('setup') && archMatchesAssetName(x.name, platform, arch))
+    // Hunt 60: a portable copy gets the portable build (the setup installed a second copy under AppData while the
+    // portable .exe the user starts stayed old and kept offering the same update).
+    installer = (opts.winPortable
+      ? (findBy((x) => x.name.endsWith('.exe') && x.name.includes('portable') && archMatchesAssetName(x.name, platform, arch))
+        || findBy((x) => x.name.endsWith('.exe') && x.name.includes('portable')))
+      : null)
+      || findBy((x) => x.name.endsWith('.exe') && x.name.includes('setup') && archMatchesAssetName(x.name, platform, arch))
       || findBy((x) => x.name.endsWith('.exe') && archMatchesAssetName(x.name, platform, arch) && !x.name.includes('portable'))
       || findBy((x) => x.name.endsWith('.exe') && x.name.includes('setup'))
       || findBy((x) => x.name.endsWith('.exe'));
@@ -153,6 +187,12 @@ function selectAssetForPlatform(assets = [], platform = process.platform, arch =
       || (hasAppImage
       ? (findBy((x) => x.name.endsWith('.appimage') && archMatchesAssetName(x.name, platform, arch))
         || findBy((x) => x.name.endsWith('.appimage')))
+      : null)
+      // Neither an AppImage nor a /opt package: the app was unpacked from the tar.gz, so the update is the tar.gz
+      // (an AppImage download could only be reported with a package-manager hint that does not apply to it).
+      || (!hasAppImage && opts.linuxPackage === 'other'
+      ? (findBy((x) => x.name.endsWith('.tar.gz') && archMatchesAssetName(x.name, platform, arch))
+        || findBy((x) => x.name.endsWith('.tar.gz')))
       : null)
       || findBy((x) => x.name.endsWith('.appimage') && archMatchesAssetName(x.name, platform, arch))
       || findBy((x) => x.name.endsWith('.tar.gz') && archMatchesAssetName(x.name, platform, arch))
@@ -292,12 +332,12 @@ async function checkViaWebFallback({
 
   const wantZip = typeof preferZip === 'boolean'
     ? preferZip
-    : (platform === 'darwin' && canWriteMacAppTarget('/Applications/Akron Code.app'));
+    : (platform === 'darwin' && canWriteMacAppTarget(runningMacBundle(platform)));
   let { installer, sumsAsset, archMismatch } = selectAssetForPlatform(
     syntheticAssets,
     platform,
     arch,
-    { preferZip: wantZip, linuxPackage: platform === 'linux' && platform === process.platform ? detectLinuxInstallKind() : '' }
+    { preferZip: wantZip, winPortable: isLiveWinPortable(platform), linuxPackage: platform === 'linux' && platform === process.platform ? detectLinuxInstallKind(process.env, fs.existsSync, process.execPath) : '' }
   );
   // Prefer existing asset by checking HEAD on the candidate URL
   if (installer) {
@@ -381,7 +421,16 @@ async function checkForUpdates({
       };
     }
 
-    const payload = await res.json();
+    // Hunt 60: a 200 answer that is not release JSON (a captive portal or proxy page, a cut-off body) ended the check
+    // with the parser's "Unexpected token '<'" text; it now goes to the web fallback like a failed request.
+    let payload = null;
+    try { payload = await res.json(); } catch (_) { payload = null; }
+    if (!payload || typeof payload !== 'object') {
+      const fb = await checkViaWebFallback({ currentVersion, platform, arch, channel, feedUrl, preferZip, headers, fetchImpl });
+      if (fb) return fb;
+      return { ok: false, status: res.status, currentVersion, channel: usePrerelease ? 'prerelease' : 'stable', updateAvailable: false,
+        error: 'The update server sent an answer that is not a release list. Try again later.' };
+    }
     let rel = payload;
     if (Array.isArray(payload)) {
       const candidates = usePrerelease ? payload : payload.filter((r) => !r.prerelease);
@@ -393,10 +442,11 @@ async function checkForUpdates({
       && (usePrerelease || (!rel.prerelease && !isPrereleaseVersion(latestVersion)));
     const wantZip = typeof preferZip === 'boolean'
       ? preferZip
-      : (platform === 'darwin' && canWriteMacAppTarget('/Applications/Akron Code.app'));
+      : (platform === 'darwin' && canWriteMacAppTarget(runningMacBundle(platform)));
     const { installer, sumsAsset, archMismatch } = selectAssetForPlatform(rel.assets || [], platform, arch, {
       preferZip: wantZip,
-      linuxPackage: platform === 'linux' && platform === process.platform ? detectLinuxInstallKind() : '',
+      winPortable: isLiveWinPortable(platform),
+      linuxPackage: platform === 'linux' && platform === process.platform ? detectLinuxInstallKind(process.env, fs.existsSync, process.execPath) : '',
     });
     return {
       ok: true,
@@ -824,6 +874,18 @@ function applyLinuxAppImageSwap(stagedPath, currentAppImagePath = process.env.AP
   return { ok: true, swapped: false, launched: stagedPath };
 }
 
+// Hunt 60: applyUpdate swaps the running bundle (ipc passes execPath/../../..), so the zip-or-dmg choice asks about
+// that bundle, not /Applications. A copy run from the mounted .dmg or a translocated (read-only) path while
+// /Applications was writable got the .zip, which applyUpdate could only reveal in Finder: unzipping it made a second
+// Akron Code.app beside the download and the copy in use stayed old. Such a copy now gets the .dmg (drag to Applications).
+function runningMacBundle(platform = process.platform, execPath = process.execPath, hostPlatform = process.platform) {
+  if (platform === 'darwin' && hostPlatform === 'darwin') {
+    const bundle = path.resolve(String(execPath || '/'), '..', '..', '..');
+    if (bundle.endsWith('.app')) return bundle;
+  }
+  return '/Applications/Akron Code.app';
+}
+
 function canWriteMacAppTarget(appPath) {
   try {
     if (!appPath || !appPath.endsWith('.app')) return false;
@@ -945,6 +1007,7 @@ function applyUpdate(stagedPath, opts = {}) {
             'ditto -x -k "$2" "$1"',
             'APP_SRC=$(find "$1" -maxdepth 2 -name "Akron Code.app" -type d | head -n 1)',
             'if [ -z "$APP_SRC" ]; then exit 1; fi',
+            ...LOCAL_SIGN_LINES,
             'rm -rf "$3.bak" || true',
             'if [ -d "$3" ]; then mv "$3" "$3.bak"; fi',
             'ditto "$APP_SRC" "$3"',
@@ -967,6 +1030,14 @@ function applyUpdate(stagedPath, opts = {}) {
       handedOff = true;
       return { ok: true, launched: stagedPath, strategy: 'mac-open' };
     } else if (platform === 'win32') {
+      // Hunt 60: the portable build is not an installer. Run from the temp copy it would start a second Akron and
+      // replace nothing (the running portable .exe is locked), so it is shown in Explorer to put in place by hand.
+      if (/portable/i.test(path.basename(verifiedOriginal))) {
+        dropCopy();
+        try { (typeof opts.spawn === 'function' ? opts.spawn : spawn)('explorer.exe', ['/select,' + verifiedOriginal], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref(); } catch (_) {}
+        return { ok: true, launched: verifiedOriginal, path: verifiedOriginal, strategy: 'win-portable', manualInstall: true, installed: false,
+          message: 'Downloaded ' + path.basename(verifiedOriginal) + '. This is the portable Akron Code: quit Akron, then use this file in place of the old portable .exe.' };
+      }
       return launchInstaller(stagedPath, opts, 'win-nsis', { windowsHide: false }).then((r) => { if (!r.ok) dropCopy(); return r; });
     } else {
       if (/\.tar\.gz$/i.test(stagedPath)) {
@@ -1133,6 +1204,7 @@ function createUpdateScheduler({
 }
 
 module.exports = {
+  LOCAL_SIGN_LINES,
   isStoreInstall,
   STORE_MANAGED_MESSAGE,
   TAURI_MANAGED_MESSAGE,
@@ -1156,6 +1228,7 @@ module.exports = {
   parseLatestYml,
   selectAssetForPlatform,
   detectLinuxInstallKind,
+  runningMacBundle,
   parseSha256Sums,
   checkViaWebFallback,
   checkForUpdates,

@@ -77,11 +77,13 @@ test('installExternalExtension writes External Extensions manifests without fail
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'akron-ext-inst-'));
   try {
     const fakeHome = path.join(tmp, 'home');
-    const chromeBase = path.join(fakeHome, 'Library', 'Application Support', 'Google', 'Chrome');
+    // Linux: on Windows and macOS Chrome takes extensions from its store only (browser-ext-store-only.test.js).
+    const chromeBase = path.join(fakeHome, '.config', 'google-chrome');
     fs.mkdirSync(chromeBase, { recursive: true });
     const res = installer.installExternalExtension({
-      platform: 'darwin',
+      platform: 'linux',
       homeDir: fakeHome,
+      env: {},
       keyPath: path.join(tmp, 'key.pem'),
       allTargets: true,
     });

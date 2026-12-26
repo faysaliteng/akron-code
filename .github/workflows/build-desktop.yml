@@ -156,6 +156,9 @@ jobs:
           node scripts/vendor-git.js || node scripts/vendor-git.js
           node scripts/vendor-python.js || node scripts/vendor-python.js
           node scripts/vendor-lsp.js || node scripts/vendor-lsp.js
+          # The speech engine (voice typing, reading aloud) for this runner; the package step puts it into the app.
+          node scripts/speech-engine.js || node scripts/speech-engine.js
+          node scripts/speech-engine.js --check
           node scripts/vendor-node.js --check
           node scripts/vendor-git.js --check
           node scripts/vendor-python.js --check

@@ -18,6 +18,7 @@
  * { akronTiny, tinyData, setQuietHours, netPolicySet, setMemoryAutoCurate, setSkillEnabled,
  * setPreventSleep, setLinkOpen, setLocal, setCodeTheme }.
  */
+import { VOICE_LANGS, voiceEngineOf, voiceLangOf } from '../live-voice/settings.mjs';
 import { LOOKS, LAYOUTS, lookSettings } from '../components/firstrun/firstRun.js';
 import { surfaceFinishOf, bgPatternOf } from './surfaceFinish.js';
 
@@ -233,7 +234,7 @@ export function buildPhoneEntries(ctx) {
     choices: phonePermissionChoices(perm),
     get: (c) => String(c.permissions || 'ask'),
     set: (c, v) => (permRank(v) > permRank(String(c.permissions || 'ask')) ? { error: LOOSER_AT_COMPUTER } : c.setPermissions(v)) });
-  for (const [key, label, deflt] of [['trustedFolders', 'Trusted folders run commands without asking', false], ['computerUse', 'Computer use (screen, mouse, keyboard)', true], ['autoApproveAgentTools', 'Always allow everything', false], ['computerUseTeach', 'Computer use: teach and record', false], ['chrome', 'Chrome control', false], ['bridges', 'Bot bridges (webhook server)', false]]) {
+  for (const [key, label, deflt] of [['trustedFolders', 'Trusted folders run commands without asking', false], ['computerUse', 'SwoopDive: computer use (screen, mouse, keyboard)', true], ['autoApproveAgentTools', 'Always allow everything', false], ['chrome', 'Chrome control', false], ['bridges', 'Bot bridges (webhook server)', false]]) {
     E.push({ id: `security.${key}`, section: 'security', group: 'What Akron may do', label, type: 'toggle', ...onAtComputer(key === 'bridges' ? OPEN_AT_COMPUTER : ON_AT_COMPUTER),
       get: (c) => (deflt ? F(c)[key] !== false : Boolean(F(c)[key])), set: (c, v) => c.saveFeat({ ...F(c), [key]: v }) });
   }
@@ -256,11 +257,12 @@ export function buildPhoneEntries(ctx) {
   // ---------- Voice, memory, skills, git, updates, system ----------
   // Hunt 59: the Browser section ("Open links", "Downloads folder") is gone with its desktop controls:
   // nothing read browserLinkMode or browserDownloadsDir, so changing them from the phone did nothing.
-  // 'auto' tries the gateway first, so only 'local' keeps the recording on this computer: once it
-  // is chosen, sending voice out again is chosen at the computer (hunt 59 r4, item 2).
-  E.push(st('voice.engine', 'voice', 'Recognition', 'choice', 'voiceEngine', { choices: [['auto', 'Auto'], ['local', 'On this computer'], ['gateway', 'Akron gateway']], get: (c) => S(c).voiceEngine || 'auto',
+  // 'local' keeps what you say on this computer (an older 'auto' means the same now): once it is on, sending
+  // voice out is chosen at the computer (hunt 59 r4, item 2). The microphone, the standby and reading aloud
+  // are turned on at the computer only, where they are heard.
+  E.push(st('voice.engine', 'voice', 'Recognition', 'choice', 'voiceEngine', { choices: [['local', 'On this computer'], ['gateway', 'At your AI provider']], get: (c) => voiceEngineOf(S(c)),
     locked: (_c, v) => (v === 'local' ? VOICE_AT_COMPUTER : ''), safe: (v) => v === 'local' }));
-  E.push(st('voice.lang', 'voice', 'Dictation language', 'choice', 'voiceLang', { choices: [['en-US', 'English (US)'], ['en-GB', 'English (UK)'], ['pl-PL', 'Polski'], ['de-DE', 'Deutsch'], ['es-ES', 'Español'], ['fr-FR', 'Français'], ['ja-JP', '日本語'], ['zh-CN', '中文']], get: (c) => S(c).voiceLang || 'en-US' }));
+  E.push(st('voice.lang', 'voice', 'Dictation language', 'choice', 'voiceLang', { choices: [['', 'Any language'], ...VOICE_LANGS], get: (c) => voiceLangOf(S(c)) }));
   E.push(st('memory.use', 'memory', 'Use long-term memory in prompts', 'toggle', 'useMemory', { get: (c) => S(c).useMemory !== false }));
   E.push({ id: 'memory.autoCurate', section: 'memory', label: 'Learn from my messages', sub: 'Keeps notes from what you tell Akron', type: 'toggle',
     get: (c) => Boolean(M(c).curated && M(c).curated.autoCurate), set: (c, v) => c.ipc.setMemoryAutoCurate(v) });

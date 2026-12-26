@@ -115,6 +115,33 @@ export function mergeConvLists(local, remote, tombstones = {}, busyIds = new Set
   return changed ? [...added, ...out] : null;
 }
 
+/** The last open tab whose chat still exists, or null. Pure. */
+export function lastOpenTab(tabs, convs) {
+  const ids = new Set((convs || []).map((c) => c && c.id));
+  return [...(tabs || [])].reverse().find((id) => ids.has(id)) || null;
+}
+
+/**
+ * The chat to open when the one on screen left the list, or undefined to leave things as they are. Only a chat
+ * that WAS listed counts: at start the open chat can come back from the database later, and a new chat's id is
+ * set together with the chat. Pure.
+ */
+export function activeAfterRemoval(hadIds, convs, activeId, openTabIds) {
+  if (!activeId || !hadIds || !hadIds.has(activeId)) return undefined;
+  if ((convs || []).some((c) => c && c.id === activeId)) return undefined;
+  return lastOpenTab(openTabIds, convs);
+}
+
+/** A chat deleted in another window (or any other way) does not stay open here: what was typed into it went nowhere. */
+export function useActiveChatRemoved({ convs, activeId, setActiveId, openTabIds }) {
+  const had = useRef(null);
+  useEffect(() => {
+    const next = activeAfterRemoval(had.current, convs, activeId, openTabIds);
+    had.current = new Set((convs || []).map((c) => c && c.id).filter(Boolean));
+    if (next !== undefined) setActiveId((cur) => (cur === activeId ? next : cur));
+  }, [convs, activeId]); // eslint-disable-line react-hooks/exhaustive-deps -- the tabs are read as they are then
+}
+
 /**
  * @param {Array} convs current conversations of this window
  * @param {Function} setConvs state setter

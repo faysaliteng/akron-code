@@ -171,8 +171,8 @@ const PRICES = [
   // Claude list prices per million tokens (Anthropic API, Nov 2026); newest versions first, older ids fall through.
   { re: /fable-5-2|mythos-5-2/i, in: 8, out: 40 },
   { re: /fable|mythos/i, in: 10, out: 50 },
-  { re: /opus-5-5/i, in: 4, out: 20 },
-  { re: /opus-(5|4-[6-8])/i, in: 5, out: 25 },
+  { re: /opus-5-[56]/i, in: 4, out: 20 },
+  { re: /opus-(5|4-[5-8])/i, in: 5, out: 25 },
   { re: /opus/i, in: 15, out: 75 },
   { re: /sonnet-5/i, in: 2, out: 10 },
   { re: /sonnet-4-6/i, in: 3, out: 15 },
@@ -195,7 +195,7 @@ const PRICES = [
   { re: /llama/i, in: 0.2, out: 0.6 },
 ];
 function priceFor(model) {
-  const m = PRICES.find((p) => p.re.test(String(model || '')));
+  const m = PRICES.find((p) => p.re.test(String(model || '').replace(/(claude-[a-z]+-\d)\.(\d)/i, '$1-$2'))); // gateways write claude-opus-5.6
   return m ? { in: m.in, out: m.out } : { in: 3, out: 15 };
 }
 // List-price estimate. Cached prompt tokens are priced as providers bill them:
@@ -204,7 +204,12 @@ function priceFor(model) {
 // that was mostly cache reads (2 Dec 2026).
 // Hunt 47: Anthropic bills a 1-hour cache write at 2x the input rate (the 5-minute one at 1.25x);
 // usage that splits them (cache_creation.ephemeral_1h_input_tokens) is priced that way.
-const CACHE_READ_FACTOR = 0.1;
+// Hunt 61: the newest Claude models read their cache cheaper still (Anthropic's price page, Dec 2026).
+const cacheReadFactor = (model) => {
+  const m = String(model || '').replace(/(\d)\.(\d)/g, '$1-$2');
+  if (/(fable|mythos)-5-[12]/i.test(m)) return 0.025;
+  return /(opus|sonnet)-5-[56]/i.test(m) ? 0.05 : 0.1;
+};
 const CACHE_WRITE_FACTOR = 1.25;
 const CACHE_WRITE_1H_FACTOR = 2;
 // Item 61: a model served on this computer (the free-model router on 127.0.0.1:3001, Ollama,
@@ -232,7 +237,7 @@ function estimateCostUsd(model, usage, provider = '') {
   const cw = Math.max(num(u.cache_creation_input_tokens) || num(u.cache_write_tokens), cw1h + num(nested.ephemeral_5m_input_tokens));
   const cw1hPart = Math.min(cw, cw1h);
   const fresh = Math.max(0, inT - cr - cw);
-  return ((fresh + cr * CACHE_READ_FACTOR + (cw - cw1hPart) * CACHE_WRITE_FACTOR + cw1hPart * CACHE_WRITE_1H_FACTOR) / 1e6) * p.in + (outT / 1e6) * p.out;
+  return ((fresh + cr * cacheReadFactor(model) + (cw - cw1hPart) * CACHE_WRITE_FACTOR + cw1hPart * CACHE_WRITE_1H_FACTOR) / 1e6) * p.in + (outT / 1e6) * p.out;
 }
 
 /**
@@ -259,6 +264,7 @@ function turnCostUsd(totals, fallbackModel = '', fallbackProvider = '') {
 
 module.exports = {
   priceFor,
+  cacheReadFactor,
   estimateCostUsd,
   turnCostUsd,
   isLocalProvider,

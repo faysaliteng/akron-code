@@ -370,7 +370,7 @@ function screenRecordingStatus(deps = {}) {
   if (sp && typeof sp.getMediaAccessStatus === 'function') {
     try { return String(sp.getMediaAccessStatus('screen') || 'unknown'); } catch (_) {}
   }
-  const r = (deps.sh || sh)('/usr/bin/osascript', ['-l', 'JavaScript', '-e', `${JXA_PRELUDE}JSON.stringify({granted:$.CGPreflightScreenCaptureAccess()});`], { timeout: 8000 });
+  const r = (deps.sh || sh)('/usr/bin/osascript', ['-l', 'JavaScript', '-e', `${JXA_PRELUDE}ObjC.bindFunction('CGPreflightScreenCaptureAccess',['bool',[]]);JSON.stringify({granted:$.CGPreflightScreenCaptureAccess()});`], { timeout: 8000 });
   if (r.code !== 0) return 'unknown';
   try { return JSON.parse(r.out).granted ? 'granted' : 'denied'; } catch (_) { return 'unknown'; }
 }
@@ -381,7 +381,7 @@ function accessibilityTrusted(deps = {}) {
   if (sp && typeof sp.isTrustedAccessibilityClient === 'function') {
     try { return !!sp.isTrustedAccessibilityClient(false); } catch (_) {}
   }
-  const r = (deps.sh || sh)('/usr/bin/osascript', ['-l', 'JavaScript', '-e', `${JXA_PRELUDE}JSON.stringify({trusted:$.AXIsProcessTrusted()});`], { timeout: 8000 });
+  const r = (deps.sh || sh)('/usr/bin/osascript', ['-l', 'JavaScript', '-e', `${JXA_PRELUDE}ObjC.bindFunction('AXIsProcessTrusted',['bool',[]]);JSON.stringify({trusted:$.AXIsProcessTrusted()});`], { timeout: 8000 });
   if (r.code !== 0) return false;
   try { return !!JSON.parse(r.out).trusted; } catch (_) { return /true/i.test(r.out); }
 }
@@ -531,6 +531,8 @@ async function windowCapture(match, opts = {}) {
 }
 
 async function recordCapture(opts = {}, deps = {}) {
+  // It uses the Mac's own recorder. Elsewhere the call failed with "grant Screen Recording", a switch that does not exist there (hunt 61).
+  if ((deps.platform || process.platform) !== 'darwin') return { ok: false, error: 'Screen recording works only on macOS for now. Take screenshots instead.' };
   // Without the grant, screencapture -v records the bare desktop and exits 0,
   // so the recording would "succeed" with nothing of the task in it.
   const screen = screenRecordingStatus(deps);

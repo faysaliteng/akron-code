@@ -21,6 +21,7 @@ const path = require('path');
 const { spawn: nodeSpawn } = require('child_process');
 const { flattenConvo, planSessionTurn } = require('./cli-session-history');
 const archive = require('./compaction-archive');
+const cliErrors = require('./cli-errors');
 
 const TTL_MS = Number(process.env.AKRON_CODEX_SESSION_TTL_MS) || 60 * 60 * 1000;
 const MAX_SESSIONS = Number(process.env.AKRON_CODEX_SESSION_MAX) || 4;
@@ -157,6 +158,7 @@ function createRpc(child, { lineCap = RPC_LINE_CAP } = {}) {
     request(method, params, timeoutMs = 0) {
       const id = nextId++;
       return new Promise((resolve, reject) => {
+        if (closed) { reject(new Error('codex app-server has ended')); return; }
         pending.set(id, { resolve, reject });
         send({ jsonrpc: '2.0', id, method, params });
         if (timeoutMs) {
@@ -191,15 +193,26 @@ function dispose(convId, reason = 'disposed') {
 }
 function disposeAll(reason = 'shutdown') { for (const id of [...sessions.keys()]) dispose(id, reason); }
 
-async function startProcess({ bin, env, cwd, spawnImpl, convId = '' }) {
+const abortError = (partialContent) => Object.assign(new Error('This operation was aborted'), { name: 'AbortError', ...(partialContent === undefined ? {} : { partialContent }) });
+/** The answer to `promise`, or an AbortError as soon as the person presses Stop: a start or a compaction that hangs held the chat for 30 s and more. */
+function orStop(promise, signal) {
+  if (!signal) return promise;
+  return new Promise((resolve, reject) => {
+    const onStop = () => reject(abortError());
+    if (signal.aborted) onStop(); else signal.addEventListener('abort', onStop, { once: true });
+    promise.then(resolve, reject).finally(() => signal.removeEventListener('abort', onStop));
+  });
+}
+
+async function startProcess({ bin, env, cwd, spawnImpl, convId = '', signal = null }) {
   // convId: the bridge knows which Akron chat this Codex belongs to (approvals, folder; re-hunt 42).
-  const child = (spawnImpl || nodeSpawn)(bin, ['app-server', ...require('./tool-bridge').codexMcpArgs(undefined, undefined, null, convId)], { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+  const child = (spawnImpl || nodeSpawn)(bin, ['app-server', ...require('./tool-bridge').codexMcpArgs(undefined, undefined, ['plan'], convId)], { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
   try { if (child && child.pid) require('./lifecycle').track(child, 'codex app-server'); } catch (_) {}
   if (child.stderr) child.stderr.on('data', () => {});
   if (child.stdin) child.stdin.on('error', () => {});
   const rpc = createRpc(child);
   try {
-    await rpc.request('initialize', { clientInfo: { name: 'akron-code', title: 'Akron Code', version: '1' }, capabilities: null }, START_TIMEOUT_MS);
+    await orStop(rpc.request('initialize', { clientInfo: { name: 'akron-code', title: 'Akron Code', version: '1' }, capabilities: null }, START_TIMEOUT_MS), signal);
     rpc.notify('initialized');
   } catch (e) {
     stopChild(child); // never leave an orphan app-server behind
@@ -251,10 +264,10 @@ function compactBetweenTurns(sess, { contextTokens, contextWindow, model }) {
  * usage, cliHandledTools, cliEditedFiles, finish_reason }. Throws { fallbackToExec: true } when the
  * app-server could not be started or did not answer before any output, so the caller uses exec.
  */
-async function runTurn({ convId, bin, env, cwd, provider = {}, permissions = 'auto', systemPrompt = '', prompt = '', messages = [], images = [], emit = () => {}, onDelta = () => {}, signal = null, timeoutMs = 0, spawnImpl = null }) {
+async function runTurn({ convId, bin, env, cwd, provider = {}, permissions = 'auto', systemPrompt = '', prompt = '', messages = [], images = [], emit = () => {}, onDelta = () => {}, signal = null, timeoutMs = 0, spawnImpl = null, onSignedOut = null }) {
   const id = String(convId || '');
   const model = String(provider.model || '').trim();
-  const effort = String(provider.reasoningLevel || '').toLowerCase();
+  const effort = String(provider.reasoningLevel || '').toLowerCase().replace(/^max$/, 'xhigh');
   const key = keyOf({ bin, cwd, model, permissions, effort });
   const incoming = flattenConvo(messages);
   let s;
@@ -263,8 +276,9 @@ async function runTurn({ convId, bin, env, cwd, provider = {}, permissions = 'au
   const releaseStart = await acquireStart(id);
   let counted = false;
   try {
+  if (signal && signal.aborted) throw abortError(); // stopped while it waited for the start before it
   s = sessions.get(id);
-  if (s && s.compacting) await Promise.race([s.compacting, new Promise((r) => { const t = setTimeout(r, COMPACT_TIMEOUT_MS); if (t.unref) t.unref(); })]);
+  if (s && s.compacting) await orStop(Promise.race([s.compacting, new Promise((r) => { const t = setTimeout(r, COMPACT_TIMEOUT_MS); if (t.unref) t.unref(); })]), signal);
   if (s && (s.key !== key || s.rpc.closed || s.busy)) { dispose(id, s.busy ? 'busy' : 'config_changed'); s = null; }
   if (s) {
     const plan = planSessionTurn(s.history, incoming);
@@ -280,13 +294,13 @@ async function runTurn({ convId, bin, env, cwd, provider = {}, permissions = 'au
     let proc;
     startsInFlight++;
     counted = true;
-    try { proc = await startProcess({ bin, env, cwd, spawnImpl, convId: id }); } catch (e) { throw Object.assign(new Error(`codex app-server: ${e.message}`), { fallbackToExec: true }); }
+    try { proc = await startProcess({ bin, env, cwd, spawnImpl, convId: id, signal }); } catch (e) { if (e.name === 'AbortError') throw e; throw Object.assign(new Error(`codex app-server: ${e.message}`), { fallbackToExec: true }); }
     const base = { model: model || null, cwd, approvalPolicy: 'never', sandbox: sandboxFor(permissions) };
     const resume = planThreadResume(id, { key, incoming });
     let threadId = '';
     try {
       if (resume.ok) {
-        const r = await proc.rpc.request('thread/resume', { threadId: resume.threadId, ...base, excludeTurns: true }, START_TIMEOUT_MS);
+        const r = await orStop(proc.rpc.request('thread/resume', { threadId: resume.threadId, ...base, excludeTurns: true }, START_TIMEOUT_MS), signal);
         threadId = (r && r.thread && r.thread.id) || resume.threadId;
         text = resume.text;
         how = 'resumed';
@@ -294,9 +308,9 @@ async function runTurn({ convId, bin, env, cwd, provider = {}, permissions = 'au
     } catch (_) { threadId = ''; }
     if (!threadId) {
       try {
-        const r = await proc.rpc.request('thread/start', { ...base, developerInstructions: systemPrompt || null, ephemeral: false }, START_TIMEOUT_MS);
+        const r = await orStop(proc.rpc.request('thread/start', { ...base, developerInstructions: systemPrompt || null, ephemeral: false }, START_TIMEOUT_MS), signal);
         threadId = r && r.thread && r.thread.id;
-      } catch (e) { stopChild(proc.child); throw Object.assign(new Error(`codex app-server: ${e.message}`), { fallbackToExec: true }); }
+      } catch (e) { stopChild(proc.child); if (e.name === 'AbortError') throw e; throw Object.assign(new Error(`codex app-server: ${e.message}`), { fallbackToExec: true }); }
       if (!threadId) { stopChild(proc.child); throw Object.assign(new Error('codex app-server started no thread'), { fallbackToExec: true }); }
       text = prompt;
       how = 'new';
@@ -308,7 +322,7 @@ async function runTurn({ convId, bin, env, cwd, provider = {}, permissions = 'au
     startsInFlight--;
     counted = false;
   }
-  if (how === 'resumed') { try { emit({ type: 'notice', text: 'Resumed this chat\'s Codex thread after a restart: only your new message was sent.' }); } catch (_) {} }
+  if (how === 'resumed') { try { emit({ type: 'notice', text: 'Resumed this chat\'s Codex thread: only your new message was sent.' }); } catch (_) {} }
   // The thread was compacted after the last turn: say so once, and tell the model where the turns are.
   const comp = s.lastCompaction && !s.lastCompaction.told ? s.lastCompaction : null;
   if (comp) {
@@ -325,7 +339,10 @@ async function runTurn({ convId, bin, env, cwd, provider = {}, permissions = 'au
   if (s.idleTimer) { clearTimeout(s.idleTimer); s.idleTimer = null; }
   } finally { if (counted) startsInFlight--; releaseStart(); } // end of the per-chat start lock (hunt 58)
   const sess = s;
-  const state = { text: '', finalText: '', usage: null, model: model || 'codex', edited: new Set(), turnId: '', sawOutput: false, ctx: 0, window: 0 };
+  const state = { text: '', finalText: '', usage: null, model: model || 'codex', edited: new Set(), turnId: '', sawOutput: false, steps: 0, ctx: 0, window: 0 };
+  // Only this turn's own session: a stopped turn whose Codex ended late closed the session of the message after it,
+  // and that answer broke off with "The Codex process stopped before finishing".
+  const drop = (why) => { if (sessions.get(id) === sess) dispose(id, why); };
 
   return new Promise((resolve, reject) => {
     let done = false;
@@ -340,7 +357,7 @@ async function runTurn({ convId, bin, env, cwd, provider = {}, permissions = 'au
       sess.busy = false;
       sess.lastUsedAt = Date.now();
       if (err) {
-        if (err.name === 'AbortError') { sess.history = []; dispose(id, 'stopped'); } else dispose(id, 'turn_failed');
+        if (err.name === 'AbortError') { sess.history = []; drop('stopped'); } else drop('turn_failed');
         reject(err);
         return;
       }
@@ -348,7 +365,7 @@ async function runTurn({ convId, bin, env, cwd, provider = {}, permissions = 'au
       sess.history = reply.trim() ? [...incoming, { role: 'assistant', content: reply }] : [...incoming];
       sess.turns += 1;
       saveThread(id, { threadId: sess.threadId, key, cwd: path.resolve(String(cwd || '.')), at: Date.now(), history: sess.history });
-      sess.idleTimer = setTimeout(() => dispose(id, 'idle_ttl'), TTL_MS);
+      sess.idleTimer = setTimeout(() => drop('idle_ttl'), TTL_MS);
       if (sess.idleTimer.unref) sess.idleTimer.unref();
       resolve(value);
       if (state.window > 0 && state.ctx / state.window >= archive.CLI_COMPACT_RATIO && !sess.rpc.closed && sessions.get(id) === sess) {
@@ -373,6 +390,7 @@ async function runTurn({ convId, bin, env, cwd, provider = {}, permissions = 'au
       const evTurn = method === 'turn/completed' ? (p.turn && p.turn.id) : (p.turnId || (p.item && p.item.turnId) || '');
       if (evTurn && state.turnId && evTurn !== state.turnId) return;
       if (method === 'turn/completed' && p.turn && p.turn.id && !state.turnId && !turnIdUnknowable) { if (!done) heldCompleted.push(p); return; }
+      if (signal && signal.aborted && /Delta$|\/delta$/.test(method)) return; // Stop was pressed: no more words, while Codex takes its leave
       if (method === 'item/agentMessage/delta' && p.delta) {
         state.sawOutput = true;
         state.text += p.delta;
@@ -384,6 +402,7 @@ async function runTurn({ convId, bin, env, cwd, provider = {}, permissions = 'au
       } else if (method === 'item/started' && p.item) {
         const it = p.item;
         state.sawOutput = true;
+        if (!/^(?:userMessage|agentMessage|reasoning)$/.test(it.type)) state.steps += 1;
         // A second message in the turn is a new paragraph: the reply read "…in one line.- `index.html`"
         // when Codex wrote a message, ran commands, then wrote the list (3 Dec 17:05).
         if (it.type === 'agentMessage' && state.text && !/\n\s*$/.test(state.text)) {
@@ -420,16 +439,34 @@ async function runTurn({ convId, bin, env, cwd, provider = {}, permissions = 'au
         else if (it.type === 'fileChange') {
           for (const c of it.changes || []) state.edited.add(path.isAbsolute(c.path) ? c.path : path.resolve(cwd, c.path));
           emit({ type: 'toolResult', id: it.id, name: 'Edit', result: (it.changes || []).map((c) => `${c.kind && c.kind.type ? c.kind.type : 'update'} ${c.path}`).join('\n'), isError: it.status === 'failed' });
+        } else if (it.type === 'webSearch') {
+          // Codex names the search only when it is over; the row stayed open and without its words.
+          if (it.query) emit({ type: 'tool', id: it.id, name: 'WebSearch', args: { query: it.query } });
+          emit({ type: 'toolResult', id: it.id, name: 'WebSearch', result: '', isError: false });
         } else if (it.type === 'mcpToolCall') emit({ type: 'toolResult', id: it.id, name: `mcp__${it.server}__${it.tool}`, result: JSON.stringify(it.result || it.error || '').slice(0, 20000), isError: Boolean(it.error) });
+      } else if (method === 'turn/plan/updated' && Array.isArray(p.plan)) {
+        require('./cli-runner').planEvent(emit, `plan-${p.turnId || 'turn'}-${(state.plans = (state.plans || 0) + 1)}`, p.plan.slice(0, 60));
       } else if (method === 'thread/tokenUsage/updated' && p.tokenUsage && p.tokenUsage.last) {
         const u = p.tokenUsage.last;
         state.ctx = Number(u.totalTokens) || ((Number(u.inputTokens) || 0) + (Number(u.outputTokens) || 0));
         state.window = Number(p.tokenUsage.modelContextWindow) || state.window;
-        state.usage = { input_tokens: Number(u.inputTokens) || 0, output_tokens: Number(u.outputTokens) || 0, cache_read_input_tokens: Number(u.cachedInputTokens) || 0, total_tokens: Number(u.totalTokens) || 0 };
+        // Hunt 61: `last` is one model call; a turn is many (one per tool step), so a long turn was saved with
+        // only its final call's tokens. `total` counts the whole thread: the turn is `total` minus what stood
+        // before its first call. Codex counts the cached part inside inputTokens; Akron adds the two (Claude's
+        // way), so the cached part is taken out here (it was counted twice).
+        const n = (o, k) => Number(o && o[k]) || 0;
+        const total = n(p.tokenUsage.total, 'totalTokens') >= n(u, 'totalTokens') ? p.tokenUsage.total : null;
+        if (!state.usageBase || state.usageTurn !== p.turnId) {
+          state.usageTurn = p.turnId;
+          state.usageBase = Object.fromEntries(['inputTokens', 'cachedInputTokens', 'outputTokens', 'totalTokens'].map((k) => [k, Math.max(0, n(total, k) - n(u, k))]));
+        }
+        const spent = (k) => (total ? Math.max(n(u, k), n(total, k) - state.usageBase[k]) : n(u, k));
+        const cached = Math.min(spent('cachedInputTokens'), spent('inputTokens'));
+        state.usage = { input_tokens: spent('inputTokens') - cached, output_tokens: spent('outputTokens'), cache_read_input_tokens: cached, total_tokens: spent('totalTokens'), context_tokens: n(u, 'inputTokens') };
       } else if (method === 'account/rateLimits/updated') {
         try { require('./plan-usage').recordCodexSnapshot(p); } catch (_) {} // item 84: the plan's own figures
       } else if (method === 'error' && p.error && !p.willRetry) {
-        state.error = String(p.error.message || 'Codex error');
+        state.error = p.error;
       } else if (method === 'turn/completed' && p.turn) {
         const t = p.turn;
         // Item 84: ask Codex for the plan's figures after every turn (its own request, no quota spent).
@@ -439,10 +476,17 @@ async function runTurn({ convId, bin, env, cwd, provider = {}, permissions = 'au
           if (state.usage) emit({ type: 'done_usage', usage: state.usage, model: state.model });
           finish(null, { role: 'assistant', content, tool_calls: [], cliHandledTools: true, cliEditedFiles: [...state.edited], finish_reason: 'stop', model: state.model, usage: state.usage || undefined, codexThread: { threadId: sess.threadId, how } });
         } else if (t.status === 'interrupted') {
-          finish(Object.assign(new Error('This operation was aborted'), { name: 'AbortError', partialContent: state.text }));
+          finish(abortError(state.text));
         } else {
-          const msg = (t.error && t.error.message) || state.error || 'Codex turn failed';
-          finish(Object.assign(new Error(msg), { partialContent: state.text, transient: Boolean(state.text) }));
+          // A limit, a sign-in, a model this account does not have: said in words and marked, so the chat offers
+          // the right thing and Auto goes on (it was raw JSON with no meaning).
+          const e = (t.error && t.error.message ? t.error : state.error) || {};
+          const said = cliErrors.plainError(e.message || 'Codex turn failed');
+          const worked = Boolean(state.text.trim() || state.steps);
+          const err = Object.assign(new Error(said.text), { partialContent: state.text, transient: Boolean(state.text) });
+          cliErrors.classify(err, { kind: 'codex', status: said.status, info: e.codexErrorInfo, midTurn: worked, onSignedOut });
+          err._canRetryWithoutModel = !worked && Boolean(model) && cliErrors.refusesModel(said.text, 'codex');
+          finish(err);
         }
       }
     }
@@ -450,6 +494,7 @@ async function runTurn({ convId, bin, env, cwd, provider = {}, permissions = 'au
     // finish (5 Dec 2026, akron -p). Before turn/start answers, its own failure path (exec fallback) runs.
     function onExit(code, sig) {
       if (!state.turnId && !state.sawOutput) return;
+      if (signal && signal.aborted) { finish(abortError(state.text)); return; }
       const err = new Error(`The Codex process stopped before finishing (${sig ? `signal ${sig}` : `exit code ${code}`})`);
       err.cliStopped = { signal: sig || '', code: code == null ? null : code };
       if (state.text && state.text.trim()) err.partialReply = state.text;
@@ -458,7 +503,7 @@ async function runTurn({ convId, bin, env, cwd, provider = {}, permissions = 'au
     try { sess.child.once('exit', onExit); } catch (_) {}
     const onAbort = () => {
       sess.rpc.request('turn/interrupt', { threadId: sess.threadId, turnId: state.turnId }, 5000).catch(() => {});
-      setTimeout(() => finish(Object.assign(new Error('This operation was aborted'), { name: 'AbortError', partialContent: state.text })), 3000).unref?.();
+      setTimeout(() => finish(abortError(state.text)), 3000).unref?.();
     };
     if (signal) { if (signal.aborted) { onAbort(); } else signal.addEventListener('abort', onAbort, { once: true }); }
     // No limit given (an ordinary chat turn): the CLI watchdog's absolute limit, so a wedged app-server
@@ -476,7 +521,7 @@ async function runTurn({ convId, bin, env, cwd, provider = {}, permissions = 'au
         else { turnIdUnknowable = true; const held = heldCompleted; heldCompleted = []; for (const h of held) handleCompletedUnchecked(h); } // no id given: cannot compare, take it
       })
       .catch((e) => {
-        if (!state.sawOutput) { done = true; off(); if (timer) clearTimeout(timer); sess.busy = false; dispose(id, 'turn_start_failed'); reject(Object.assign(new Error(`codex app-server: ${e.message}`), { fallbackToExec: true })); }
+        if (!state.sawOutput) { done = true; off(); if (timer) clearTimeout(timer); sess.busy = false; drop('turn_start_failed'); reject(Object.assign(new Error(`codex app-server: ${e.message}`), { fallbackToExec: true })); }
         else finish(e);
       });
   });

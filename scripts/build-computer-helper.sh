@@ -10,6 +10,8 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SRC="$ROOT/native/computer-helper/AkronComputerHelper.swift"
+MORE="$ROOT/native/computer-helper/OneWindow.swift"
+PLIST="$ROOT/native/computer-helper/Info.plist" # its own name for macOS (see there); codesign takes the identifier from it
 OUT_DIR="$ROOT/build/computer-helper"
 OUT="$OUT_DIR/akron-computer-helper"
 
@@ -26,10 +28,14 @@ mkdir -p "$OUT_DIR"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/akron-helper.XXXXXX")"
 trap 'rm -rf "$TMP"' EXIT
 
-FLAGS=(-O -swift-version 5 -framework AppKit -framework ApplicationServices -framework Carbon)
+# ScreenCaptureKit is weak-linked: the binary still loads on macOS 11/12.0, where `watch_start` answers "unsupported".
+FLAGS=(-O -whole-module-optimization -swift-version 5 -framework AppKit -framework ApplicationServices -framework Carbon -framework CoreMedia -framework CoreVideo -framework Vision -Xlinker -weak_framework -Xlinker ScreenCaptureKit
+  -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker "$PLIST")
+# Of several files only the one named main.swift may hold the program itself; compiled as one module, so nothing gets slower.
+cp "$SRC" "$TMP/main.swift"
 slices=()
 for arch in arm64 x86_64; do
-  if swiftc "${FLAGS[@]}" -target "${arch}-apple-macos11" "$SRC" -o "$TMP/helper-$arch" 2>"$TMP/err-$arch.txt"; then
+  if swiftc "${FLAGS[@]}" -target "${arch}-apple-macos11" "$TMP/main.swift" "$MORE" -o "$TMP/helper-$arch" 2>"$TMP/err-$arch.txt"; then
     slices+=("$TMP/helper-$arch")
   else
     echo "[computer-helper] $arch slice did not build:"; sed 's/^/  /' "$TMP/err-$arch.txt" | head -20

@@ -18,7 +18,7 @@
   background: none; border: none; color: var(--text-100); cursor: pointer; border-radius: 8px;
 }
 .inbox-row-ico { flex: 0 0 auto; margin-top: 1px; color: var(--accent-text); }
-.inbox-row.kind-needs-you .inbox-row-ico { color: var(--wt-needs-you, #f97316); }
+.inbox-row.kind-needs-you .inbox-row-ico { color: var(--warn-ink, var(--wt-needs-you, #f97316)); }
 .inbox-row.kind-failed .inbox-row-ico { color: var(--red); }
 .inbox-row-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .inbox-row-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -32,7 +32,7 @@
 .inbox-caught-up {
   display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 22px 16px 16px; text-align: center; color: var(--text-300);
 }
-.inbox-caught-up > .icon { color: var(--accent); margin-bottom: 4px; }
+.inbox-caught-up > .icon { color: var(--accent-ink, var(--accent)); margin-bottom: 4px; }
 .inbox-caught-title { font-size: var(--fs-sm); font-weight: 600; color: var(--text-000); }
 .inbox-caught-sub { font-size: var(--fs-caption); color: var(--text-400); max-width: 260px; }
 
@@ -81,7 +81,7 @@
   flex: 0 0 auto; font-size: 9.5px; line-height: 14px; padding: 0 5px; border-radius: 999px; white-space: nowrap;
   border: 1px solid currentColor; letter-spacing: .01em;
 }
-.wt-pill-waiting { color: var(--wt-needs-you, #f97316); }
+.wt-pill-waiting { color: var(--warn-ink, var(--wt-needs-you, #f97316)); }
 .wt-pill-failed { color: var(--wt-failed, #ef4444); }
 .wt-pill-unread { color: var(--accent-text); }
 .sidebar.collapsed .wt-pill { display: none; }
@@ -98,7 +98,7 @@
   font-size: 10.5px; font-family: var(--mono); color: var(--accent-text); font-variant-numeric: tabular-nums; cursor: default;
 }
 .cache-chip-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
-.cache-chip.low { color: #fbbf24; }
+.cache-chip.low { color: var(--warn-ink, #fbbf24); }
 .cache-chip.low .cache-chip-dot { background: #f59e0b; box-shadow: 0 0 0 2px rgba(245, 158, 11, .18); }
 
 /* ---------- Safe worktree delete / sleep (57k) ---------- */
@@ -111,13 +111,13 @@
 .wt-check-head { font-size: var(--fs-footnote); font-weight: 600; color: var(--text-000); margin-bottom: 6px; word-break: break-all; }
 .wt-check-body { font-size: var(--fs-caption); color: var(--text-200); display: flex; flex-direction: column; gap: 6px; }
 .wt-check-ok { color: var(--accent-text); display: flex; gap: 6px; align-items: flex-start; }
-.wt-check-reasons { margin: 0; padding-inline-start: 16px; color: #fbbf24; }
+.wt-check-reasons { margin: 0; padding-inline-start: 16px; color: var(--warn-ink, #fbbf24); }
 .wt-check-files { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; max-height: 140px; overflow-y: auto; }
 .wt-check-files code { font-size: 11px; word-break: break-all; }
 .wt-file-kind { display: inline-block; min-width: 50px; font-size: 10px; color: var(--text-400); font-family: var(--micro); }
-.wt-file-kind.ignored { color: #fbbf24; }
+.wt-file-kind.ignored { color: var(--warn-ink, #fbbf24); }
 .wt-check-actions { display: flex; gap: 6px; justify-content: flex-end; margin-top: 10px; }
-.btn-mini.danger { color: #f87171; border-color: rgba(248, 113, 113, 0.4); }
+.btn-mini.danger { color: var(--bad-ink, #f87171); border-color: rgba(248, 113, 113, 0.4); }
 .btn-mini.danger:hover:not(:disabled) { background: #dc2626; border-color: #dc2626; color: #fff; }
 .wt-sleeping { margin-top: 8px; }
 /* The worktree list (.oc-group) clips its rows for the rounded corners; while a check is open it must not

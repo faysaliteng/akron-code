@@ -140,9 +140,17 @@ function createLinearClient({ apiKey, endpoint = process.env.AKRON_LINEAR_API_UR
   }
 
   /** Open issues (not completed or canceled) assigned to one user. */
-  async function assignedIssues(userId, { first = 50 } = {}) {
-    const d = await query(`query($uid: ID!, $first: Int!) { issues(first: $first, orderBy: updatedAt, filter: { assignee: { id: { eq: $uid } }, state: { type: { nin: ["completed", "canceled"] } } }) { nodes { ${ISSUE_FIELDS} } } }`, { uid: String(userId || ''), first: clampFirst(first, 100) });
-    return (d.issues && d.issues.nodes) || [];
+  async function assignedIssues(userId, { first = 50, maxPages = 20 } = {}) {
+    const out = [];
+    let after = null;
+    for (let page = 0; page < maxPages; page++) {
+      const d = await query(`query($uid: ID!, $first: Int!, $after: String) { issues(first: $first, after: $after, orderBy: updatedAt, filter: { assignee: { id: { eq: $uid } }, state: { type: { nin: ["completed", "canceled"] } } }) { nodes { ${ISSUE_FIELDS} } pageInfo { hasNextPage endCursor } } }`, { uid: String(userId || ''), first: clampFirst(first, 100), after });
+      out.push(...((d.issues && d.issues.nodes) || []));
+      const info = d.issues && d.issues.pageInfo;
+      if (!info || !info.hasNextPage || !info.endCursor || info.endCursor === after) break;
+      after = info.endCursor;
+    }
+    return out;
   }
 
   return { query, viewer, teams, users, listIssues, searchIssues, getIssue, resolveIssueId, resolveTeamId, createIssue, updateIssue, createComment, assignedIssues };

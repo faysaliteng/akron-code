@@ -34,12 +34,39 @@ function syncBundledBinsToDir({ binDir, links = [] } = {}) {
         try { fs.chmodSync(target, 0o755); } catch (_) {}
       }
       if (process.platform === 'win32') {
+        // A .cmd/.bat launcher (Gemini, Kimi, Cursor) finds its files through %~dp0, its own folder: the copy here
+        // ran `<bin>\..\bundle\gemini.js`, which does not exist, and shadowed the working launcher (this folder
+        // is first on PATH). The runtime's own folder is on PATH already (runtimes envPath): no copy, and the
+        // broken copy an older build left is removed.
+        if (/\.(cmd|bat)$/i.test(target)) {
+          try { if (fs.readFileSync(dest, 'utf8') === fs.readFileSync(target, 'utf8')) fs.unlinkSync(dest); } catch (_) { /* none */ }
+          continue;
+        }
+        // Hunt 60 r22: an agent CLI's .exe needs the files beside it (codex.exe looks for codex-code-mode-host next
+        // to itself: "host executable was not found"), so a lone copy here broke it, and this folder is first on
+        // PATH. Its own folder is on PATH (runtimes envPath): no copy; the copy and .cmd shim older builds left
+        // here (this folder is the app's own) are removed. A running copy cannot be removed: retried next start.
+        if (item.ownDirOnPath === true) {
+          try { if (fs.statSync(dest).isFile()) fs.unlinkSync(dest); } catch (_) { /* none, or in use */ }
+          if (!/\.(cmd|bat)$/i.test(destName)) {
+            const oldShim = path.join(binDir, `${name.replace(/\.(exe|cmd|bat)$/i, '')}.cmd`);
+            try { if (fs.readFileSync(oldShim, 'utf8') === `@echo off\r\n"${dest}" %*\r\n`) fs.unlinkSync(oldShim); } catch (_) { /* none */ }
+          }
+          continue;
+        }
         try {
-          fs.copyFileSync(target, dest);
+          // Copied only when it changed: this runs on every terminal start and sign-in, and the agent CLIs are
+          // hundreds of MB each (a running one also cannot be overwritten).
+          let same = false;
+          try { const a = fs.statSync(target); const b = fs.statSync(dest); same = b.isFile() && a.size === b.size && b.mtimeMs >= a.mtimeMs - 1000; } catch (_) { same = false; } // a copy keeps the time, to the file system's precision
+          if (!same) fs.copyFileSync(target, dest);
           linked.push({ name: destName, dest, target });
           if (!/\.(cmd|bat)$/i.test(destName)) {
             const cmdShim = path.join(binDir, `${name.replace(/\.(exe|cmd|bat)$/i, '')}.cmd`);
-            try { fs.writeFileSync(cmdShim, `@echo off\r\n"${dest}" %*\r\n`, 'utf8'); } catch (_) {}
+            const body = `@echo off\r\n"${dest}" %*\r\n`;
+            let cur = null;
+            try { cur = fs.readFileSync(cmdShim, 'utf8'); } catch (_) { cur = null; }
+            if (cur !== body) { try { fs.writeFileSync(cmdShim, body, 'utf8'); } catch (_) {} }
           }
           continue;
         } catch (_) {}
@@ -138,7 +165,7 @@ async function runtimePathPrefix() {
       try {
         const resolved = await rt.resolve(d.id);
         if (resolved && resolved.bin && fs.existsSync(resolved.bin)) {
-          rtLinks.push({ name: d.bin, target: resolved.bin });
+          rtLinks.push({ name: d.bin, target: resolved.bin, ownDirOnPath: true });
         }
       } catch (_) {}
     }
@@ -175,6 +202,7 @@ async function syncClientVersions() {
 }
 
 async function startRuntimes() {
+  try { require('../tool-bridge').expect(); } catch (_) {} // a turn sent before the bridge is up waits for it
   try {
     const rt = getRuntimes();
     await rt.hydrateBundled().catch(() => {});
@@ -220,7 +248,7 @@ async function startRuntimes() {
       }
     } catch (e) {
       console.error('tool bridge skipped:', oneLine(e));
-    }
+    } finally { try { require('../tool-bridge').settled(); } catch (_) {} }
     const state = await rt.loadState();
     // Ship-version check on boot. Deferred and non-blocking: a 400 MB download
     // must never delay first paint, and offline is a normal condition.
@@ -286,6 +314,7 @@ async function startRuntimes() {
     }
   } catch (e) {
     console.error('runtimes init failed:', oneLine(e));
+    try { require('../tool-bridge').settled(); } catch (_) {}
   }
 }
 
@@ -1006,6 +1035,7 @@ async function freellmStatus() {
     shared: !freellmHandle && !!upstream,
     url: upstream || (freellmHandle ? freellmHandle.url : localRouterUrl.localRouterBase((cfg && cfg.port) || 3001)),
     upstream: upstream || null,
+    empty: await require('../free-default').hasNothing(localRouterUrl.localRouterBase((cfg && cfg.port) || 3001)).catch(() => false), // no key and nothing behind it: no free model yet
     configFile: freellm.CONFIG_FILE,
     error: upstream ? null : freellmError,
     providers: cfg ? freellm.PROVIDER_IDS.map((id) => ({

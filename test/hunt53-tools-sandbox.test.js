@@ -231,6 +231,6 @@ test('Windows policy fallback quotes the cwd as a single-quoted literal (no $ ex
   const w = osSandbox.wrapWithProfile('dir', { cwd: "C:\\Users\\x\\$proj\\it's", profile: 'read-only', platform: 'win32' });
   if (w.backend !== 'powershell-policy') return; // the low-integrity helper is compiled here: that path has no string wrapping
   const text = w.args[w.args.length - 1];
-  assert.match(text, /Set-Location -LiteralPath '[^"]*\$proj[^"]*it''s'; dir$/, text);
+  assert.match(text, /Set-Location -LiteralPath '[^"]*\$proj[^"]*it''s' -ErrorAction Stop; try \{ [^"]* \} catch \{\}; dir\n;if \(-not \$\?\)/, text); // the UTF-8 line (fix65) comes before the command
   assert.ok(!/-LiteralPath "/.test(text), 'never a double-quoted path');
 });

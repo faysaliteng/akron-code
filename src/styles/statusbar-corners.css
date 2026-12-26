@@ -4,16 +4,16 @@
 :root { --sbc-amber: #f59e0b; --sbc-red: var(--red, #f87171); }
 
 /* ---------- status bar: segments ---------- */
-.statusbar .sbc-usage { display: flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; }
+.statusbar .sbc-usage { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; height: 20px; min-width: 0; overflow: hidden; } /* a chip that has no room goes out of sight as a whole, never through its number */
 .statusbar .sbc-seg { display: inline-flex; align-items: center; }
 .sbc-mode { color: var(--text-400); font-size: 10.5px; letter-spacing: .02em; }
 .sbc-muted { color: var(--text-400); }
 .sbc-icon { gap: 4px; }
 .sbc-icon:disabled { opacity: .5; cursor: default; }
 .sbc-dim { color: var(--text-400); }
-.sbc-on { color: var(--accent); }
-.sbc-accent { color: var(--accent); }
-.sbc-amber { color: var(--sbc-amber); }
+.sbc-on { color: var(--accent-ink, var(--accent)); }
+.sbc-accent { color: var(--accent-ink, var(--accent)); }
+.sbc-amber { color: var(--warn-ink, var(--sbc-amber)); }
 .sbc-mini { font-size: 9.5px; color: var(--text-400); letter-spacing: .02em; }
 .sbc-spin .icon { animation: wt-spin .9s linear infinite; }
 @media (prefers-reduced-motion: reduce) { .sbc-spin .icon { animation: none; } }
@@ -21,16 +21,16 @@
 .sbc-chip { gap: 5px; }
 .sbc-chip.lvl-warn .sb-bar > span, .sbc-win.lvl-warn .sb-bar > span { background: var(--sbc-amber); }
 .sbc-chip.lvl-crit .sb-bar > span, .sbc-win.lvl-crit .sb-bar > span { background: var(--sbc-red); }
-.sbc-chip.lvl-warn .sb-text, .sbc-win.lvl-warn .sbc-win-pct { color: var(--sbc-amber); }
+.sbc-chip.lvl-warn .sb-text, .sbc-win.lvl-warn .sbc-win-pct { color: var(--warn-ink, var(--sbc-amber)); }
 .sbc-chip.lvl-crit .sb-text, .sbc-win.lvl-crit .sbc-win-pct { color: var(--sbc-red); }
 .sbc-chip.st-nodata .sb-text, .sbc-chip.st-error .sb-text { color: var(--text-400); }
 .sbc-chip.st-stale { opacity: .82; }
 .sbc-chip .sb-bar { width: 26px; }
-.sbc-warn-mark { color: var(--sbc-amber); }
+.sbc-warn-mark { color: var(--warn-ink, var(--sbc-amber)); }
 .sbc-stale-dot { width: 4px; height: 4px; border-radius: 50%; background: var(--text-400); flex: 0 0 auto; }
 
 .sbc-res { gap: 5px; }
-.sbc-res.lvl-warn { color: var(--sbc-amber); }
+.sbc-res.lvl-warn { color: var(--warn-ink, var(--sbc-amber)); }
 .sbc-res.lvl-crit { color: var(--sbc-red); }
 .sbc-term { display: inline-flex; align-items: center; gap: 3px; margin-inline-start: 4px; }
 
@@ -68,7 +68,7 @@
 .sbc-icon-btn:disabled { opacity: .4; cursor: default; }
 .sbc-pop button:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
 .sbc-tag { flex: 0 0 auto; font-size: 9.5px; line-height: 14px; padding: 0 5px; border-radius: 4px; border: 1px solid var(--border-strong); color: var(--text-400); }
-.sbc-tag-stale { color: var(--sbc-amber); border-color: color-mix(in srgb, var(--sbc-amber) 45%, transparent); }
+.sbc-tag-stale { color: var(--warn-ink, var(--sbc-amber)); border-color: color-mix(in srgb, var(--sbc-amber) 45%, transparent); }
 
 /* usage panel */
 .sbc-agent { padding: 6px; border-radius: 8px; }
@@ -84,7 +84,7 @@
 
 /* lists: terminals, ports, updates */
 .sbc-kv { display: flex; justify-content: space-between; gap: 10px; padding: 3px 6px; color: var(--text-300); }
-.sbc-kv .lvl-warn { color: var(--sbc-amber); }
+.sbc-kv .lvl-warn { color: var(--warn-ink, var(--sbc-amber)); }
 .sbc-kv .lvl-crit { color: var(--sbc-red); }
 .sbc-list { margin-top: 4px; }
 .sbc-group { padding: 4px 0; }
@@ -94,7 +94,7 @@
 .sbc-row:hover { background: var(--bg-200); }
 .sbc-row-main { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sbc-row-sub { margin-inline-start: 6px; color: var(--text-400); font-size: 11px; }
-.sbc-row.sbc-amber .sbc-row-main { color: var(--sbc-amber); }
+.sbc-row.sbc-amber .sbc-row-main { color: var(--warn-ink, var(--sbc-amber)); }
 .sbc-port { flex: 0 0 auto; min-width: 44px; font-family: var(--mono); font-size: 11px; color: var(--text-100); }
 
 /* keep-awake choices */
@@ -109,7 +109,7 @@
 .sbc-menu { width: 240px; }
 .sbc-menu-item { width: 100%; display: flex; align-items: center; gap: 8px; padding: 5px 8px; border: 0; border-radius: 6px; background: none; color: var(--text-100); font: inherit; text-align: start; cursor: pointer; }
 .sbc-menu-item:hover, .sbc-menu-item:focus-visible { background: var(--bg-200); outline: none; }
-.sbc-check { display: inline-grid; place-items: center; width: 14px; height: 14px; border-radius: 4px; border: 1px solid var(--border-strong); color: var(--accent); flex: 0 0 auto; }
+.sbc-check { display: inline-grid; place-items: center; width: 14px; height: 14px; border-radius: 4px; border: 1px solid var(--border-strong); color: var(--accent-ink, var(--accent)); flex: 0 0 auto; }
 .sbc-menu-note { padding: 6px 8px 2px; color: var(--text-400); font-size: 11px; }
 
 /* ---------- sidebar foot: Settings · Help · Show current chat · Mission board ---------- */

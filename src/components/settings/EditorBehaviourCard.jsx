@@ -123,6 +123,21 @@ export function NumberDraftInput({ value, onCommit, min, max, integer = false, c
   );
 }
 
+/**
+ * Hunt 61: a text field whose saved value is trimmed. Saved (and so trimmed) on every keystroke, the
+ * space of "Fira Code" vanished as it was typed. The draft keeps it; the trimmed text applies live.
+ */
+export function TrimDraftInput({ value, onCommit, ...rest }) {
+  const saved = String(value || '');
+  const [draft, setDraft] = useState(saved);
+  useEffect(() => { setDraft((d) => (d.trim() === saved ? d : saved)); }, [saved]);
+  return (
+    <input type="text" {...rest} value={draft}
+      onChange={(e) => { const v = e.target.value; setDraft(v); if (v.trim() !== saved) onCommit(v.trim()); }}
+      onBlur={() => setDraft(saved)} />
+  );
+}
+
 export function EditorBehaviourCard({ settings, setSettings }) {
   const ed = normalizeEditorPrefs(settings.editorPrefs);
   const term = normalizeTerminalPrefs(settings.terminalPrefs);
@@ -174,7 +189,7 @@ export function EditorBehaviourCard({ settings, setSettings }) {
         </label>
         <label>
           Rulers
-          <input value={rulers} onChange={(e) => { rulersPending.current.dirty = true; setRulers(e.target.value); }} placeholder="80, 120" aria-label="Rulers (columns)" style={{ width: 90 }}
+          <input value={rulers} onChange={(e) => { rulersPending.current.dirty = true; setRulers(e.target.value); }} placeholder="80, 120" aria-label="Rulers (columns)" style={{ width: 90, display: 'block' }}
             onBlur={() => { rulersPending.current.dirty = false; patchEd({ rulers: rulersOf(rulers) }); }} />
         </label>
       </div>
@@ -204,7 +219,7 @@ export function EditorBehaviourCard({ settings, setSettings }) {
       <div className="typo-size-row" style={{ flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
         <label>
           Terminal font
-          <input value={term.fontFamily} placeholder="Same as the code font" onChange={(e) => patchTerm({ fontFamily: e.target.value })} aria-label="Terminal font" style={{ width: 170 }} />
+          <TrimDraftInput value={term.fontFamily} placeholder="Same as the code font" onCommit={(v) => patchTerm({ fontFamily: v })} aria-label="Terminal font" style={{ width: 170 }} />
         </label>
         <label>
           Size
@@ -220,7 +235,7 @@ export function EditorBehaviourCard({ settings, setSettings }) {
         </label>
         <label>
           Default shell
-          <input value={term.defaultProfile} placeholder="System shell" onChange={(e) => patchTerm({ defaultProfile: e.target.value })} aria-label="Default terminal shell" style={{ width: 130 }} />
+          <TrimDraftInput value={term.defaultProfile} placeholder="System shell" onCommit={(v) => patchTerm({ defaultProfile: v })} aria-label="Default terminal shell" style={{ width: 130 }} />
         </label>
       </div>
       <label className="check" style={{ marginTop: 6 }}>

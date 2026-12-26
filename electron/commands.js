@@ -223,7 +223,7 @@ const SKILL_PROMPTS = {
     body: [
       'Drive the user\'s Chrome browser to accomplish the task.',
       '',
-      'Chrome control must be enabled: Settings → Features → Chrome control (CDP), pointed at a Chrome started with `--remote-debugging-port=9222`.',
+      'Chrome control must be enabled: Settings → Permissions & Privacy → Chrome control (CDP), pointed at a Chrome started with `--remote-debugging-port=9222`.',
       'Available operations: list tabs, open a tab, navigate, read page text/DOM, click an element, type into a field, capture a screenshot, and read console logs.',
       'Work step by step: observe the page, act, then re-observe to confirm the effect. Never submit a form or complete a purchase without confirming with the user first.',
       '',
@@ -417,6 +417,7 @@ const BUILTIN = [
   { name: 'swarm', description: 'Toggle or launch multi-agent Swarm orchestration' },
   { name: 'best-of-n', description: 'Two to four models each try the task in their own worktree; Akron runs the tests in each and a judge picks one. /best-of-n apply winner|c1…c4 brings one in' },
   { name: 'subagents', description: 'Open Subagents inspector pane' },
+  { name: 'swoopdive', description: 'SwoopDive: Akron\'s computer use. /swoopdive <task> turns it on for this chat and does the task on your screen; /swoopdive alone opens its settings', aliases: ['deepdive'] },
   { name: 'mission', description: 'Open Mission Control live session health board', guiEquivalent: true },
   { name: 'ask-history', description: 'Ask natural-language questions across past coding sessions', guiEquivalent: true },
   { name: 'customizations', description: 'Open Customizations Hub (Marketplace, Skills, Agents, Outputs, MCP)', guiEquivalent: true },
@@ -539,6 +540,7 @@ const PINNED_ACTION_ORDER = [
 ];
 
 const TAKES_ARGS_SET = new Set([
+  'swoopdive',
   'btw', 'goal', 'advisor', 'add-dir', 'cwd', 'resume', 'rename', 'effort',
   'output-style', 'export', 'autocompact', 'search', 'swarm',
 ]);

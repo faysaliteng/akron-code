@@ -165,13 +165,13 @@ test('owner, 2 Dec (Windows): only Opus signed in → implementation goes to the
   for (const frontierOnly of [false, true]) {
     const roster = swarm.buildRoster({ orchestrator: { enabled: true, activeIndex: 0, providers: [opus] }, provider: opus, frontierOnly });
     const heavy = roster.filter((r) => r.tier === 'heavy');
-    assert.deepStrictEqual(heavy.map((r) => [r.model, r.oauthProvider, r.cliMode]), [['claude-sonnet-5-5', 'claude:me', true]], `frontierOnly=${frontierOnly}`);
-    assert.strictEqual(swarm.pickProvider(roster, 'heavy', 0).model, 'claude-sonnet-5-5');
-    assert.strictEqual(swarm.pickProvider(roster, 'heavy', 7).model, 'claude-sonnet-5-5');
+    assert.deepStrictEqual(heavy.map((r) => [r.model, r.oauthProvider, r.cliMode]), [['claude-sonnet-5-6', 'claude:me', true]], `frontierOnly=${frontierOnly}`);
+    assert.strictEqual(swarm.pickProvider(roster, 'heavy', 0).model, 'claude-sonnet-5-6');
+    assert.strictEqual(swarm.pickProvider(roster, 'heavy', 7).model, 'claude-sonnet-5-6');
     assert.strictEqual(swarm.pickProvider(roster, 'critical', 0).model, 'claude-opus-5-5', 'Opus keeps the critical work');
   }
   // A roster that already has a heavy model is left as it was.
   const gpt = { model: 'gpt-5.5', oauthProvider: 'chatgpt:me', tier: 'heavy', transport: 'codex' };
   const mixed = swarm.buildRoster({ orchestrator: { enabled: true, providers: [opus, gpt] } });
-  assert.ok(!mixed.some((r) => r.model === 'claude-sonnet-5-5'));
+  assert.ok(!mixed.some((r) => r.model === 'claude-sonnet-5-6'));
 });

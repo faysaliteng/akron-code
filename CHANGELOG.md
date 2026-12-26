@@ -2,6 +2,302 @@
 
 All notable changes to **Akron Code** are documented here.
 
+## [1.8.71] - 2026-12-26
+
+**Voice**
+
+- **Live typing.** Press the microphone or Command+Shift+M (Ctrl+Shift+M on Windows) and your words appear in the message box while you speak. Esc or a second press stops it and keeps the text.
+- **Read aloud.** Every answer has a small speaker. A switch reads each new answer while it is still being written. It falls silent when you speak or press stop.
+- **Talk.** Say "Hey Akron", or start a voice conversation: it listens, sends, reads the answer and listens again. You can cut in. You can give it another name.
+- **On your computer.** The speech models run on your own computer: 327 MB for the quick one, 560 MB for the precise one, fetched once when you choose it. Everything about voice is off until you switch it on, and the microphone opens only then. English and German are good with the quick model; Hindi and Bengali need the precise one, and Bengali still has wrong words.
+- We tested voice on a Mac with an Apple chip and recorded speech. On Windows, Linux and Macs with an Intel chip it is new and untried.
+
+**You decide**
+
+- **Commands that wipe a whole computer are asked three times instead of being refused:** whether it is a mistake, whether you mean only a folder or a certain part, and one last time. Stopping is always the first answer, and closing a card stops it too. This holds in every mode, also for Claude Code inside Akron Code when it asks Akron before a command.
+
+**Short orders**
+
+- **"Publish it", "send it" or "wipe it, please" always reach the AI with its tools.** A small helper model could take such a short order for small talk, above all in other languages, and then the AI could only answer in words. Now only greetings, thanks and praise are answered without tools.
+
+**SwoopDive 0.12.4**
+
+- **What the computer itself asks, SwoopDive answers:** whether an app may use something, or the password for an installation, if you gave it one. A tick in the settings, on from the start, turns that off.
+- **Three seconds instead of a refusal** for Force Quit, the browser's tools for programmers and lines in a terminal that wipe a lot, when you did not order them.
+- **The end of a list is told every time,** so an AI no longer goes on scrolling, and a closed list no longer sends the click elsewhere.
+- **Windows of small helper programs on a Mac can be clicked,** also when their program is never in front.
+- **In a job that listens, SwoopDive also asks what has to be done by sight.**
+
+## [1.8.70] - 2026-12-26
+
+- **SwoopDive 0.12.3: fewer wrong turns, real brush strokes.** It waits for slow pages, looks at the right window and tells the AI everything that lights up for a moment.
+- **SwoopDive starts again after a crash.** After a crash or a power cut in the middle of a job it could say "Another SwoopDive is working on this computer right now" for hours, although none was.
+- **Every AI's way of writing is understood better.** Lines that DeepSeek, Qwen or GLM wrap in a function call or in JSON are read, and a line that cannot be read no longer ends a job.
+- **Windows: shapes on web pages are seen.** Balls, tiles and pieces without a name were left out on every page there, because the page was taken for one big text field.
+- **A window behind hides nothing in front.** A button in a covered window could make SwoopDive leave out a shape or an icon at the same spot.
+- **The arrow keys follow the right piece.** Steering finds the head of what moves by itself, also when the AI pointed at its body.
+- **Slow web pages.** While the server says nothing, the old page stands there unchanged. SwoopDive now sees that the browser is still loading and waits; before, it gave up after two and a half seconds.
+- **Two windows of the same browser.** A text that SwoopDive waits for has to stand in the window in front. Until now the same words in a window behind could count, and the job went on too early.
+- **A notice in the corner no longer takes the clicks.** On a Mac, a click was refused as long as a system notice stood on the screen.
+- **Painting programs.** Brush strokes with a time of their own, also over fresh paint. Krita is worked by the picture, because reading its windows could end the program.
+- **Your keyboard stays yours.** Control and Space inside a program no longer switches the language of your keyboard on a Mac.
+- **Lists that scroll.** "Scroll down" without a place moves the window in front; before, the wheel could turn beside it when that window stood to one side. At the end of a list the AI is told that it is the end, so it stops trying.
+- **An address meant for the browser** is no longer typed into another app when the browser is still starting.
+- **An answer of nothing but empty lines** is broken off, instead of holding up the job for minutes.
+- **The programmers' tools of a browser stay closed,** and no code goes into a page, unless your order is about them.
+- **Card fields are black** in every picture SwoopDive sends to an AI, and what stands in them is told to no AI. They are known by their words in 17 languages.
+- **Windows:** sliders in the newest Edge, which goes on telling the old value after a pull. The small window of Akron Code stays on top while SwoopDive works.
+- **A click made ready also arrives after you change to another app.** On a Mac it was lost then, and SwoopDive still took it for done.
+- **What lights up for a moment** was sometimes lost, and the job began again. Now it is always told. A second window of the same browser behind no longer makes SwoopDive refuse a right click.
+- **On a Mac, SwoopDive can follow a moving thing** and watch places for a signal, as long as the program it works in is in front. It is not reliable while you work in another window. We tried it in SwoopDive's own app, not inside Akron Code yet.
+
+**The first start**
+
+- **"Set up later" now really works.** Whoever skipped the welcome steps got "no AI model is connected yet" as the first answer, although Claude Code, Codex or another account was signed in on the computer. "Auto" now picks from what you are signed in to, as long as you have no free models of your own.
+- **Codex starts on the best model of your plan.** The welcome steps wrote down gpt-5-4, which ChatGPT plans refuse, and the smallest model answered instead. The tiles now name a model from your account's own list, where the agent gives one.
+- **"Free models" says that it needs a key.** It was called ready, without an account, although it has no model before you add a free key, for example from Groq or Google.
+- **No red dot beside "auto"** on a first start: no key was rejected, there just was none.
+- **The tour comes only when you ask for it.** If you finished the welcome steps without it, it still opened over the whole window at the next start.
+- **A plan without the agent is called that.** Kimi's "your subscription does not have access to Kimi Code" was shown as "out of credit".
+
+**The chat**
+
+- **"Edit" keeps what you were writing.** The old message comes into the message box, and Undo brings your half-written text back. Until now it was gone.
+- **The line over the steps speaks your language.** "Ran 2 commands, read 1 file" and "Used SwoopDive" were English in all seven other languages.
+
+What is new in SwoopDive's own app (the wallet, hearing while it works, the floating bar that goes when nobody uses it, Linux) is not part of Akron Code. Versions 1.8.68 and 1.8.69 were built but not published; this one took its place.
+
+## [1.8.67] - 2026-12-25
+
+**SwoopDive 0.11 is in, the newest Codex is found by itself, and the chat, the settings and the IDE were looked at in every width.**
+
+- **SwoopDive 0.11: faster, and it learns.** On a Mac a click below a floating window no longer waits 0.8 seconds. Orders with "show me" go the quick way. A job that began in the same way twice starts at once. Correct it once, and it notes that for the next time; the note stands in SwoopDive's settings and can be removed. In 107 programs it knows the shortcuts and the menus from a guide.
+- **SwoopDive leaves password managers alone.** The windows of 15 password managers are black in its pictures, and nothing is clicked or typed there.
+- **SwoopDive works underneath Akron's window.** Akron Code can stay open over the program that SwoopDive works in: SwoopDive does not see it, and its clicks and letters reach the program below. It has a pointer of its own, so your mouse does not stop it. On Windows there is only one keyboard for both: while you type in Akron Code, SwoopDive waits. During a job Akron's window is also missing from screenshots and shared screens there.
+- **The newest Codex.** Chats, the sign-in check, usage and SwoopDive take the newest Codex on the computer, also the one that comes inside the VS Code or Cursor extension of OpenAI. When a plan refuses a model, the chat says so in a sentence and a model from Codex's own list answers.
+- **Errors in words.** What Codex, Claude Code, Kimi Code, Gemini CLI, GitHub Copilot and OpenCode report as raw data stands in the chat as a sentence: a limit with its reset time, a lost sign-in, a session that is gone. A lost session is answered afresh with the whole chat. An empty or filtered reply, or a program that ends without a word, is said too. Tried with made-up programs, not with real accounts.
+- **Stop works at once,** also while Codex hangs at its start; that took up to 30 seconds. A stopped turn no longer breaks the next answer.
+- **The chat.** No step runs on for ever, an error stands there once, pictures stay inside the edge, and Arabic and Hebrew are written from the right.
+- **Settings and side panes in every width.** Rows make room, texts of plans are read whole, and quiet text reads at a contrast of 4.5:1 in every look. Where there is no room for the list of chats, the talk and a side pane, the list folds; before, the pane ran past the edge of the window.
+- **Large projects show all their folders.** With more than 20,000 files, the tree showed only the first folders. Now the top is there first, and a deep folder is read when it is opened.
+- **Shortcuts that are shown are the ones in use,** and texts name settings pages that exist.
+- **Long chats open at once:** a chat with 400 messages in 0.02 to 0.04 seconds instead of 0.3 to 0.5. A folder with 20,000 files stands still for 0.12 seconds instead of 1.1.
+- **Nothing unsaved is lost at sign-out.** Signing out or reloading with an unsaved file open closed the window; the file keeps its tab now.
+- **Seven languages in the IDE too:** the find bar, the editor's toolbar, the search results, Mission Control, plan limits and the first start.
+- **A calmer narrow window.** Below 760 pixels there is one row under the text: +, SwoopDive, …, the model, Ask first or Auto, the microphone and Stop. The rest is behind the three dots. A waiting message takes one line, steps are told in words instead of numbers of pixels, and the title of the chat has room.
+- **The end of an answer stays in view.** When the window goes back to its full size after a SwoopDive job, or you change its size, the chat stays at its last line; before, the last line could lie behind the message box. Whoever scrolled up stays where they are.
+- **"Change" and "Clone…"** for the folder are quiet until the pointer is there, and beside the editor the row takes one line less.
+
+## [1.8.66] - 2026-12-25
+
+**The plan stands under the reply, as a quiet list, and nothing in the chat counts steps.**
+
+- **You see the plan.** For a job that changes files or takes several steps, the agent's plan stands under its message: a tick for what is done, a moving dot for the step it is on, a ring for what is still open. No "2/2", no bar and no box. When the reply is finished, the plan folds to one line, **Plan**, that opens with a click; if something was left undone, it stays open.
+- **The words describe the work.** Between the steps the agent says in plain sentences what it found and what it does next, as before.
+- **With every engine.** The newer versions of Claude Code and Codex have no list of their own any more; Akron Code gives them one, sent together with the next action, so it costs next to no time. The lists of Cursor, Grok, Kimi Code, Gemini CLI, GitHub Copilot and OpenCode are read in their own forms. Tried in the running app with Claude, with GPT through Codex and through Cursor, and with Grok. One small model in OpenCode wrote no plan in its only try; Kimi Code, Gemini CLI and GitHub Copilot are covered by tests, not tried.
+- **No inner names in the chat.** A step reads "Checked the page", "Clicked in the page" or "Used github · create issue", where it said "verify_ui" or "browser_click".
+- **`/todos` shows the same plan**, also for engines whose list it could not read before. On the phone page the plan stands under the running turn.
+- **The first message after the start has all of Akron's tools.** They come up a few seconds after the window. A message sent before that ran without them: no plan, no SwoopDive, and no question before a risky step from Claude Code. It waits for them now.
+
+## [1.8.65] - 2026-12-25
+
+**Answers read like a conversation now, the first change to the IDE no longer holds the window, and SwoopDive can use the plan of Codex, Grok or OpenCode.** It brings SwoopDive 0.10.1.
+
+- **Natural answers.** No plan card, no list of steps and no checklist in the chat. The agent says in plain sentences what it does and what came out of it. What it ran stays as one short line that opens with a click.
+- **A running command is shown once**, with its time. Before, the same command stood there twice, with a size that was only its own length.
+- **The first change to the IDE is quick.** Akron Code looked for language servers and asked Git one thing after the other while the window waited: 13,951 blocking file calls at the first click, now 48; nine Git starts, now two. The editor is loaded ahead while nothing else happens. Measured on a Mac.
+- **SwoopDive with other plans.** GPT through Codex, Grok, and the models of OpenCode can drive SwoopDive, each through the maker's own program and your own sign-in. GitHub Copilot, Cursor and Kimi Code are built the same way from their makers' documentation and not tried yet. A Google plan stays out: Google's rules for Antigravity do not allow this use.
+- **SwoopDive asks before it sends, if you want.** A small switch beside the SwoopDive button says **Auto** or **Ask first**. With Auto, as before, what you ask for is also sent, posted or bought. With Ask first it prepares everything, stops before Send, Submit, Post or Buy, and the answer tells you what is ready. A button above the message box says yes, and so does any yes of yours, in the language you write in. The switch also stands in Settings → Permissions & Privacy → SwoopDive.
+- **SwoopDive remembers.** Write "remember that I sign with Best, Sam" and its next jobs know it. It also keeps what it finds out about your apps and the ways that worked, so the same job is quicker to find again. Settings shows every entry; you can delete one or all of them. The memory stays on your computer, encrypted where the system offers it. Passwords, codes and card numbers never go in.
+- **A small window shows only the talk.** While SwoopDive works, Akron Code makes room for the app it works in. The narrow window now holds the chat alone: what SwoopDive does at the moment, Pause and Stop, the conversation and the message box. The editor, the terminal and the list of chats are put away and come back as they were when the window is wide again. The same holds for a window you make narrow yourself, down to 360 pixels. The settings follow: their list of pages becomes a strip on top, and each page uses the whole width.
+- **No address and no card number is guessed.** When the chat's agent starts SwoopDive, an email address in its task has to come from you, from the memory or from something that was read in this chat. Otherwise the job does not start and the agent is told to ask you. A card number that differs from the one you gave is refused too.
+- **You can talk to a running job.** What you write while SwoopDive works goes to the job at once, also when the chat's agent started it. It can say a sentence in between, and **Pause** keeps its hands still until you let it go on. A job of a chat with the button on may take up to 12 hours; one that the agent starts runs in parts of nine minutes.
+- **Quiet during a call.** When SwoopDive has called somebody for you, voice mode reads nothing aloud and listens only for its name, and no notification sounds, until you speak to it again.
+- **Secrets are covered.** Passwords, codes and card numbers that you give for a job show as dots in the steps and answers of the chat. Your own message stays as you wrote it. After typing a password, SwoopDive counts the dots in the field and types lost letters again before it sends anything.
+- **SwoopDive in Edge on Windows.** Edge's question "Save your password?" and its list of earlier entries lay over the page after signing in and typing, and the next click was refused. SwoopDive puts both away now and goes on. A new address replaces the old one instead of being written behind it. On every system, a password is typed only while a field has the keyboard, never a button.
+- **SwoopDive on lively pages.** Where something always moves on a page, SwoopDive took every movement for a new page and threw good answers away. One kind of test page took 27 seconds on average and takes 5 to 6 now.
+- **An AI program that hangs or is signed out is asked once.** SwoopDive gives up on it after 45 seconds and goes on with the next one, instead of waiting more than three minutes for each of its models. An answer that goes round in circles is broken off.
+- **Claude Sonnet 5.6** is in the list of models. On a Claude plan, Auto and Swarm take Sonnet 5.6 and Opus 5.6 first.
+- **The problem count of the IDE** no longer counts mere hints, such as a plain `require()`.
+- **49 faults repaired**, each with a test. Among them: text typed in one chat stays in that chat; a reader is not pulled down when a turn ends; Retry asks before it deletes later messages; Copy takes the words selected in that message; a blank or late reply reaches the chat once; a fault in one message, page or pane no longer takes the window with it; sidebar and dividers follow the pointer in right-to-left languages.
+- **No more standstill on Windows after a new AI program.** Windows checks a program it has not seen before while it starts, and Akron Code's window waited along: 5.5 to 9.2 seconds in our test, now at most half a second. The first answer of a new program still takes those seconds; the window goes on working.
+- **Quicker first start on Windows.** The browser extension is put in place beside the window now; the window used to wait 1.2 to 1.5 seconds for it. The longest standstill at a first start fell from between 0.9 and 1.4 seconds to between 0.5 and 0.7 seconds: six starts of the packed app before and six after, on a virtual Windows computer.
+- **Windows commands.** A command that fails is reported with its real exit code and in plain words. Before, code 3 came back as 1, and errors came as XML. PowerShell reads and writes UTF-8, and logs it wrote as UTF-16 can be read.
+- **Searching files on Windows** finds the text also where neither ripgrep nor grep is installed. Before, it said "no matches".
+- **A project outside your user folder** can be written to with the sandbox on. Folders that belong to Windows stay closed, and Akron Code says why.
+- **The strip behind the window buttons** on Windows follows the light or dark theme.
+- **Icons.** The signs of the AI makers in Akron Code are drawn by us now. They are not the makers' logos, and Akron Code is not affiliated with the makers.
+- **Plan usage** says in words where a plan's figures are, such as "type /usage in Grok".
+- **Akron Browser Bot 1.6.22:** its side panel shows no plan card either.
+- Windows comes from the [Microsoft Store](https://apps.microsoft.com/detail/9PHLPQRTBXDP). There is no setup file to download any more.
+
+## [1.8.64] - 2026-12-24
+
+**SwoopDive goes on until the job is done, and skips what is done already.** It brings SwoopDive 0.10.0.
+
+- **It knows what is done.** In a job over many things, such as places to post to, mails or files, SwoopDive marks each one as soon as it is through: done, skipped or for later, with the reason. Every chat shares that list, so the next job skips those and takes the next one at once. You find it in Settings → Permissions & Privacy → SwoopDive, and can clear it there. It stays on your computer, encrypted where the system offers it, for 90 days.
+- **One closed door does not end the job.** What costs money you did not offer, takes no entries from AI agents, or needs something only you have is skipped, and SwoopDive says so at the end. When you ask for a number, it goes on until that many are done or there really are no more.
+- **Your hand on the mouse is no stop.** SwoopDive waits until you let go, however long that takes, and goes on by itself. That time does not count for the job. Only Escape twice or the Stop button ends it.
+- **Quicker in real apps.** Waits end as soon as a window can be used, the pointer goes the whole way to each place, and things can be dragged by name, also in Finder and File Explorer.
+- **It stays in the browser you are in.** When you name a browser, that one is used; without a name it is the one in front, and only then your usual one.
+- **Long lists.** An entry that lies past the edge of the screen is brought into view before it is chosen.
+- **67 faults repaired** in the engine, each with a test. The menus of Windows 11's File Explorer and the controls of Store apps are read now, and a job that ran out of time is no longer reported as done.
+- **The permissions of macOS.** The card names the right list, and its button makes macOS put Akron Code into it.
+- The button at the message box keeps its name in a narrower chat.
+
+## [1.8.63] - 2026-12-24
+
+**The SwoopDive button is easy to find now, and SwoopDive works better with the AIs of other companies.** It brings SwoopDive 0.9.2.
+
+- **The button at the message box has its name and its color.** It stands right of Swarm. Before, it was only a small gray sign while it was off, and easy to miss. In a narrow window the sign stands alone, in color.
+- **Less thinking with every model.** GPT, Gemini, Grok and other models over an API key are asked for little thinking too, as Claude already was. A model or service that does not know this setting still works.
+- **"New" is no longer taken for the browser's "New Tab".** The control with exactly the name that was said comes first, and so does an entry of the list that is open.
+- **A link that goes on in the next line can be clicked.** SwoopDive takes the link's own words now, not the middle of the box around both lines.
+- A stray line-break mark that some services put behind an answer no longer spoils a step.
+- Microsoft Store: the German and Chinese texts say "you" the same way all through.
+- SwoopDive itself is open source under the MIT licence now: [github.com/faysaliteng/swoopdive](https://github.com/faysaliteng/swoopdive). Akron Code keeps its own licence.
+
+## [1.8.62] - 2026-12-24
+
+**Deepdive is now called SwoopDive, and it works in one flow instead of stop and go.**
+
+- **One flow.** The chat's model reads the screen as a text that goes on and writes one line for each action. Each line is carried out while the next one is still being written, so SwoopDive no longer stands still after every step. Moving targets, the right moment and simple board games it does by itself after one line.
+- **Less thinking.** It always uses the lowest effort of the model.
+- **Measured with the same engine in its own app** (Mac, Claude plan, 24 December): Sonnet 5.6 26 of 26 random pages in 148 s, Opus 5.6 26 in 174 s and 25 in 271 s, Haiku 5.5 26 in 280 s and 25 in 415 s; the missing two are the sliding puzzle, out of time. **Through Akron Code itself**, Opus 5.6: 26 of 26 in 173 and 181 s, no wrong click; an office page with seven tasks 7 of 7 in 44 s.
+- **A small button.** The SwoopDive button at the message box is only its sign now, a wave with an arrow; "On" or "Working" stands beside it when it is. `/swoopdive <task>` does the same, and `/deepdive` still works.
+- **More models.** Any model with an API key can drive it, also one that cannot see pictures, such as DeepSeek: it gets the screen in words.
+- **It fills in passwords itself**: one you gave it, one the browser suggests, or a new one that it makes and keeps in your Mac's Keychain (on Windows, sealed for your user). It also types one-time codes and works on "I'm not a robot" checks. How often it gets past one has not been measured, and many sites do not allow programs to answer them; you decide where you use it. Card numbers stay yours.
+- The pause of 3 seconds before deleting something you never spoke of comes once per job, not at every single thing. Sending has no pause any more. It still pays only when your own words ask for it, after such a pause.
+- What you write while it works goes into the job, a paused chat sends no step to the screen, and Stop ends it at once, also while the model is still thinking.
+- Your permission rules and hooks on the computer's steps are still checked, also those that use the old name, those with a wildcard, and when the chat's model is Claude Code. A rule, or a hook that has a say before each step, makes SwoopDive take the older, slower way. A hook that only wants to be told, such as one that plays a sound or sends a notice, no longer slows it down: it is told of the job. A rule for SwoopDive as a whole covers every one of its steps, what a hook adds at the start or to your message reaches it, and your Stop hook runs after its answer. An organisation's policy counts here too.
+- When the connection to the model breaks in the middle of a job, nothing is done a second time: the chat says how far it came.
+- The switch-off holds everywhere: turned off in Settings, on the phone or at the button, a running job ends at once.
+- The temporary mailbox SwoopDive can use for a sign-up has its own switch in Settings › Network & Privacy and is off in Local-only mode.
+- Akron Server's Docker image starts again: it was missing the SwoopDive folder.
+- The chat shows what the hands did, and the usage meter counts the tokens of the job.
+- Your settings, the switch and the chats with the button on are taken along from Deepdive.
+- The engine has its own repository: [github.com/faysaliteng/swoopdive](https://github.com/faysaliteng/swoopdive).
+
+## [1.8.61] - 2026-12-23
+
+**Deepdive has its own pointer now, so you can go on working, and it does not ask in the middle of a job.** Times are without the model's own thinking time.
+
+- **Its own pointer.** Your mouse stays yours. On a Mac you can go to another window at any time: Deepdive carries on behind it, waits only while you click or type in the very app it works in, and comes back to the front when you have not clicked or typed for ten seconds. On Windows it borrows the mouse for about 0.03 s per click and puts it back; there the app it works in has to be in front, so your click or key pauses it.
+- **You see what it does.** The app it works in comes to the front. The pointer goes to every place it clicks, presses the buttons of a calculator one by one and runs along with the text it writes. The sign stays at the top of the screen.
+- A click with the picture after it takes about 0.24 s on a MacBook Air (before 0.35 s) and 0.16 to 0.22 s on GitHub's Windows servers. Six clicks in one go take 0.5 to 0.6 s, and 495 typed characters 1.3 s (before 10.5 s).
+- Web pages in Chrome, Brave, Edge and similar browsers are read by the names of their buttons, links and fields on a Mac too.
+- It waits until something it started is finished, such as a build on a web page, instead of ending the job at once.
+- "Done" is checked against the screen, also when the same result stood there before, and bold or italic is looked at, not assumed.
+- Only one Deepdive works at a time on a computer; a second one says so and does not take over.
+- Menus, pop-up lists and switches are found by their names, and a switch that is already on is not switched off again.
+- Clicks by name: the model can say "click Save" without looking first. Deepdive waits for the button to appear and lists similar names when it is not there.
+- It waits for a text to appear or to go, and can enlarge a part of the screen to read small print.
+- No question cards during a job. Before it sends a message or deletes something for good there is a pause of 3 seconds in which Esc twice stops it. It pays only when your own words ask for that.
+- Passwords, one-time codes and "I'm not a robot" checks are yours: the sign says "Your turn: …", and the job goes on by itself when you have done them.
+- "Open the browser" opens your default browser. An address goes where it was meant to: what the browser adds from its history is taken away before Return.
+- Menus are shown while Deepdive chooses in them, and a check mark counts only when the app has had the time to set it.
+- "Show me how": ask to be shown something and Deepdive only points and explains, step by step. You do the clicks; it cannot click or type in such a job.
+- The sign stays for four seconds after every job, also a stopped one, so you can always see that it was Deepdive.
+- A step that changed nothing twice is not repeated a third time; the model is told to try another way.
+- Apps that tell nothing about their text (some games and drawing apps) are read from the picture, on your Mac.
+- Windows: a browser that does not start at the first try is started again. A small window is read in one question, long texts arrive in larger pieces, and shortcuts work with keyboard layouts that are not Latin.
+- More commands that can destroy files count as dangerous, in every spelling we know, and the guard reads more languages.
+
+## [1.8.60] - 2026-12-23
+
+**Deepdive is now Akron's only computer use, with a button at the message box.** Turn it on and the chat works only by using your computer: it sees the whole screen and uses the mouse and keyboard. Leave it off, and the agent starts Deepdive by itself when a job needs the screen; the button lights up while it works.
+
+- The older tools (screenshot, click, type and the rest) are gone. Workflows you recorded yourself can still be replayed. Linux has no computer use for now.
+- Settings has one switch for it, Deepdive, in place of four.
+- `/deepdive <task>` turns the button on and does the task with the chat's own model.
+- The chat's own model drives, for example your Claude subscription. No OpenAI or Gemini live key is needed.
+- While it is on, the chat has no file, shell, web or Swarm tools, and nothing asks for approval at each step: your message is the permission. Payments, passwords and other sensitive steps stay guarded as before.
+- Models that can drive: Claude (subscription or key), and models that see pictures with an API key (GPT, Gemini, Grok and others). Command-line agents other than Claude Code cannot be held to Deepdive alone, so the chat says so and asks for another model.
+- macOS: after an update the switches for Akron Code could look on and still not count, because macOS ties them to the exact version. The Deepdive button now shows what is missing, clears the old entry, opens the right page in System Settings, and can reopen the app.
+- While it works, a small sign at the top of the screen says "Deepdive is using this Mac" (or "this PC"), over every app, and Deepdive has its own pointer that makes a wave where it clicks. Press Esc twice to stop.
+- Fixed: Deepdive pressing Esc in an app stopped its own job.
+- Fixed: opening another chat, or another chat finishing its answer, could end a job that was still running.
+- Fixed: a long Deepdive job or video started by a Codex or Claude chat could be given up after a minute.
+- The chat shows what each Deepdive step does, in words.
+
+## [1.8.59] - 2026-12-23
+
+The first public build of the changes listed under 1.8.52 to 1.8.58. New here, found by whole jobs on Windows machines:
+
+- Deepdive finds a button or field by the name the model gave, also when the model placed its click roughly.
+- Deepdive no longer takes the model's word for "done": a file the task names has to exist, the words have to stand on the screen, an open "Save as" window is not the end, and a value the model made up is caught.
+- Deepdive stops a model that only looks and never acts, and turns line breaks a model wrote out as `\n` into real ones.
+- Deepdive draws faster: several drags run in one go, and Paint renaming its canvas no longer stops a drawing.
+- Deepdive works faster in large apps: typing and shortcuts in one group run without a new picture in between, and apps that are slow to list their controls (LibreOffice on Windows) are read in short.
+- The macOS helper also builds with older Swift versions.
+
+## [1.8.58] - 2026-12-23
+
+- Linux: on Ubuntu 26.04, two starts of the same background server at the same moment could give two servers. Now it is one.
+
+## [1.8.57] - 2026-12-23
+
+- Settings → Browser Extension: newer macOS versions let no app write into a browser's folder. The page now names the browser and says how to add the Browser Bot by hand. Before, it left the browser out and named others that are not installed.
+- Deepdive: when it cannot start, the message is shown as a warning. Before, it had a green tick.
+
+## [1.8.56] - 2026-12-23
+
+Fixes found by using the installed app.
+
+- macOS: the app quits also while macOS is still asking whether it may read the Documents folder. Before, the window closed but the app stayed in memory, and an update could not finish. If anything else ever holds the app up when it quits, it ends after 15 seconds.
+- Test and demo copies of the app no longer register the Browser Bot in your browsers, and Akron Code clears the dead entries they left where macOS lets it.
+- Windows: Deepdive no longer sees an app as empty when that app answers slowly the first time.
+- Deepdive: when a macOS permission is missing, a button opens the page in System Settings where you turn it on.
+- Settings search opens the page right at the words you searched for. Enter opens the first result.
+
+## [1.8.55] - 2026-12-23
+
+Fixes found by installing the finished app on Windows.
+
+- Windows: Edge no longer opens with "Extensions that are not supported are turned off" after Akron Code is installed. Chrome and Edge accept extensions from their own stores only, so the app no longer registers the Browser Bot there and takes its old entries back. If you loaded the extension by hand, it stays.
+- Settings → Browser Extension says how to add the Browser Bot to Chrome and Edge by hand, and opens its folder.
+- Akron Browser Bot 1.6.21: a one-time task that came due while the browser was closed runs if the browser opens within 12 hours. After that it is shown as missed. Before, it vanished without a word.
+- Removing a permission rule that comes from another settings file says which file it is in. Before, it said "removed" and the rule stayed.
+
+## [1.8.54] - 2026-12-23
+
+Fixes found while trying the installed app.
+
+- Deepdive is now also on for people who update: a settings file from an older version did not name it, and that counted as off. If your settings already say off, it stays off; the switch is in Settings → Permissions & Privacy.
+- `/deepdive` opens Settings right at the Deepdive card, and the settings search finds it.
+- macOS: when Screen Recording or Accessibility is missing, Deepdive says so before it starts, names the switches to turn on and has macOS ask. Before, it ended with macOS's own error text.
+- The window comes back to its size four seconds after a Deepdive run ends, with the result in view. Before, it stayed small for a minute.
+
+## [1.8.53] - 2026-12-23
+
+- macOS: after an update the app no longer stops responding while macOS asks whether Akron Code may read the Documents folder. It keeps working, and a refusal only skips the old Browser Bot folder there.
+
+## [1.8.52] - 2026-12-23
+
+Deepdive on Windows and in every chat, and a review of the whole app: more than 170 fixes, each area with tests.
+
+- Deepdive works on Windows as well as macOS, with its own helper for the live screen, clicks, typing and the sign at the top. New on Windows: tested on Windows Server 2022 and 2025, not yet on many PCs.
+- Ask for it in any chat ("use my computer to …"): the chat hands the job to Deepdive and gets the result back. Stop in the chat stops it.
+- Deepdive sees the whole screen, takes your prompt as the permission, waits three seconds before it sends, deletes or signs in, and asks before a payment you did not ask for. A small sign stays on top while it works, and its own wave pointer shows every click.
+- It is on by default and does nothing until you add an OpenAI or Gemini key. With both keys you choose the live model in its panel.
+- Agent and providers: Claude Opus 5.6 and the newer Claude models work without errors about temperature; prices for cached tokens follow the official list; a wait time given in seconds is read as seconds.
+- Chat and panels: the model picker stays inside narrow windows; many small faults in the chat, settings, plugins, review and terminal panels are fixed.
+- Documents: PDF files print every script, also Bengali, Hindi, Arabic and Chinese.
+- Automations, sync and the phone page: a pull-request review stops when the commit is missing instead of reviewing the wrong code; fewer lost or doubled runs.
+- Akron Browser Bot 1.6.20.
+
+## [1.8.51] - 2026-12-19
+
+Hunt 60: 51 fixes for Windows, Linux, the Microsoft Store copy, plans, updates and the agent, each with a test.
+
+- Windows: file permission rules written with backslashes or `~\` now apply; `2>$null` no longer asks; stopping a shell ends the programs it started (dev servers free their port); worktrees, git views and rewinds work in folders with short (8.3) names or `subst` drives, and a rewind can no longer overwrite uncommitted edits; Gemini, Kimi, Cursor and Codex launch again from Akron's terminal.
+- Linux: Launch at login works; Restart, akron:// links and autostart work from an AppImage; a tar.gz install is offered the tar.gz update; passwords saved by older versions are read again; the Quick Entry shortcut works on Wayland; mouse control works with Ubuntu's ydotool.
+- Tray icon in colour on Windows and Linux, visible on dark taskbars.
+- Microsoft Store copy: keeps its own identity for notifications; Settings points to Windows Settings › Apps › Startup for launch at login; never updates itself.
+- Plans: a Free account with a wrong computer clock stays Free (no sign-in loop); a damaged account file no longer signs you out; Pro shows within a minute after buying; a paying Pro user whose licence cannot be checked sees "Couldn't confirm your Pro licence", never an upgrade offer.
+- Updates: a copy run from the disk image gets the disk image; a captive-portal page no longer breaks the check; a portable .exe gets the portable build; checking again keeps a downloaded update.
+- Agent: an empty answer is retried; patches keep "no newline at end of file"; DeepSeek and Kimi thinking models keep working after a tool call; one chat can no longer see or stop another chat's helpers or background jobs.
+
 ## [1.8.50] - 2026-12-19
 
 New plans, Deepdive, and hunt 59 (about 130 fixes with tests).

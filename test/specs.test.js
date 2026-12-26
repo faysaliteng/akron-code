@@ -122,7 +122,7 @@ test('wired: IPC, preload bridges, the pane tab and its renderer', () => {
     assert.match(read('electron', 'preload.js'), new RegExp(`${ch}: \\(`), ch);
   }
   assert.match(read('src', 'components', 'chat', 'WorkspaceViews.jsx'), /\{ id: 'specs', label: 'Specs', icon: 'Checklist' \}/);
-  assert.match(read('src', 'App.jsx'), /sessionPane\.type === 'specs' && .*<SpecsPane cwd=\{activeCwd\} onSend=\{\(t\) => send\(t\)\}/);
+  assert.match(read('src', 'App.jsx'), /sessionPane\.type === 'specs' && .*<SpecsPane cwd=\{activeCwd\} onSend=\{\(t\) => send\(t, \[\]\)\}/);
   const pane = read('src', 'components', 'chat', 'SpecsPane.jsx');
   assert.match(pane, /api\.specsSetTask\(cwd, spec\.slug, t\.line, !t\.done\)/);
   assert.match(pane, /Implement next/);

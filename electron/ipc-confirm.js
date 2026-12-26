@@ -11,14 +11,14 @@ const path = require('path');
 // ---------------------------------------------------------------- native confirmation
 
 const TEXT = {
-  en: { deepdiveTitle: 'Deepdive asks', deepdive: 'Deepdive is about to do something that needs your approval. Allow it?', title: 'Confirm a safety change', message: 'This would turn off or loosen a safety setting. Allow it?', trust: "Allow this folder's project items?", allow: 'Allow', cancel: 'Cancel' },
-  de: { deepdiveTitle: 'Deepdive fragt', deepdive: 'Deepdive möchte etwas tun, das Ihre Zustimmung braucht. Erlauben?', title: 'Sicherheitsänderung bestätigen', message: 'Damit würde eine Sicherheitseinstellung abgeschaltet oder gelockert. Erlauben?', trust: 'Projekt-Elemente dieses Ordners erlauben?', allow: 'Erlauben', cancel: 'Abbrechen' },
-  es: { deepdiveTitle: 'Deepdive pregunta', deepdive: 'Deepdive va a hacer algo que necesita tu aprobación. ¿Permitirlo?', title: 'Confirmar un cambio de seguridad', message: 'Esto desactivaría o relajaría un ajuste de seguridad. ¿Permitirlo?', trust: '¿Permitir los elementos del proyecto de esta carpeta?', allow: 'Permitir', cancel: 'Cancelar' },
-  fr: { deepdiveTitle: 'Deepdive demande', deepdive: 'Deepdive va faire quelque chose qui demande votre accord. Autoriser ?', title: 'Confirmer une modification de sécurité', message: 'Cela désactiverait ou assouplirait un réglage de sécurité. Autoriser ?', trust: 'Autoriser les éléments de projet de ce dossier ?', allow: 'Autoriser', cancel: 'Annuler' },
-  hi: { deepdiveTitle: 'Deepdive पूछता है', deepdive: 'Deepdive कुछ ऐसा करने वाला है जिसके लिए आपकी मंज़ूरी चाहिए। अनुमति दें?', title: 'सुरक्षा बदलाव की पुष्टि करें', message: 'इससे कोई सुरक्षा सेटिंग बंद या ढीली हो जाएगी। अनुमति दें?', trust: 'इस फ़ोल्डर के प्रोजेक्ट आइटम की अनुमति दें?', allow: 'अनुमति दें', cancel: 'रद्द करें' },
-  bn: { deepdiveTitle: 'Deepdive জিজ্ঞাসা করছে', deepdive: 'Deepdive এমন কিছু করতে যাচ্ছে যার জন্য আপনার অনুমোদন দরকার। অনুমতি দেবেন?', title: 'নিরাপত্তা পরিবর্তন নিশ্চিত করুন', message: 'এতে একটি নিরাপত্তা সেটিং বন্ধ বা শিথিল হবে। অনুমতি দেবেন?', trust: 'এই ফোল্ডারের প্রকল্পের আইটেমগুলিকে অনুমতি দেবেন?', allow: 'অনুমতি দিন', cancel: 'বাতিল' },
-  ar: { deepdiveTitle: 'Deepdive يسأل', deepdive: 'Deepdive على وشك القيام بشيء يحتاج إلى موافقتك. هل تسمح؟', title: 'تأكيد تغيير أمني', message: 'سيؤدي هذا إلى إيقاف إعداد أمني أو تخفيفه. هل تسمح به؟', trust: 'هل تسمح بعناصر المشروع في هذا المجلد؟', allow: 'سماح', cancel: 'إلغاء' },
-  'zh-CN': { deepdiveTitle: 'Deepdive 请求确认', deepdive: 'Deepdive 将执行需要您批准的操作。是否允许？', title: '确认安全更改', message: '这会关闭或放宽某项安全设置。是否允许?', trust: '允许此文件夹中的项目内容?', allow: '允许', cancel: '取消' },
+  en: { swoopdiveTitle: 'SwoopDive asks', swoopdive: 'SwoopDive is about to do something that needs your approval. Allow it?', title: 'Confirm a safety change', message: 'This would turn off or loosen a safety setting. Allow it?', trust: "Allow this folder's project items?", allow: 'Allow', cancel: 'Cancel' },
+  de: { swoopdiveTitle: 'SwoopDive fragt', swoopdive: 'SwoopDive möchte etwas tun, das Ihre Zustimmung braucht. Erlauben?', title: 'Sicherheitsänderung bestätigen', message: 'Damit würde eine Sicherheitseinstellung abgeschaltet oder gelockert. Erlauben?', trust: 'Projekt-Elemente dieses Ordners erlauben?', allow: 'Erlauben', cancel: 'Abbrechen' },
+  es: { swoopdiveTitle: 'SwoopDive pregunta', swoopdive: 'SwoopDive va a hacer algo que necesita tu aprobación. ¿Permitirlo?', title: 'Confirmar un cambio de seguridad', message: 'Esto desactivaría o relajaría un ajuste de seguridad. ¿Permitirlo?', trust: '¿Permitir los elementos del proyecto de esta carpeta?', allow: 'Permitir', cancel: 'Cancelar' },
+  fr: { swoopdiveTitle: 'SwoopDive demande', swoopdive: 'SwoopDive va faire quelque chose qui demande votre accord. Autoriser ?', title: 'Confirmer une modification de sécurité', message: 'Cela désactiverait ou assouplirait un réglage de sécurité. Autoriser ?', trust: 'Autoriser les éléments de projet de ce dossier ?', allow: 'Autoriser', cancel: 'Annuler' },
+  hi: { swoopdiveTitle: 'SwoopDive पूछता है', swoopdive: 'SwoopDive कुछ ऐसा करने वाला है जिसके लिए आपकी मंज़ूरी चाहिए। अनुमति दें?', title: 'सुरक्षा बदलाव की पुष्टि करें', message: 'इससे कोई सुरक्षा सेटिंग बंद या ढीली हो जाएगी। अनुमति दें?', trust: 'इस फ़ोल्डर के प्रोजेक्ट आइटम की अनुमति दें?', allow: 'अनुमति दें', cancel: 'रद्द करें' },
+  bn: { swoopdiveTitle: 'SwoopDive জিজ্ঞাসা করছে', swoopdive: 'SwoopDive এমন কিছু করতে যাচ্ছে যার জন্য আপনার অনুমোদন দরকার। অনুমতি দেবেন?', title: 'নিরাপত্তা পরিবর্তন নিশ্চিত করুন', message: 'এতে একটি নিরাপত্তা সেটিং বন্ধ বা শিথিল হবে। অনুমতি দেবেন?', trust: 'এই ফোল্ডারের প্রকল্পের আইটেমগুলিকে অনুমতি দেবেন?', allow: 'অনুমতি দিন', cancel: 'বাতিল' },
+  ar: { swoopdiveTitle: 'SwoopDive يسأل', swoopdive: 'SwoopDive على وشك القيام بشيء يحتاج إلى موافقتك. هل تسمح؟', title: 'تأكيد تغيير أمني', message: 'سيؤدي هذا إلى إيقاف إعداد أمني أو تخفيفه. هل تسمح به؟', trust: 'هل تسمح بعناصر المشروع في هذا المجلد؟', allow: 'سماح', cancel: 'إلغاء' },
+  'zh-CN': { swoopdiveTitle: 'SwoopDive 请求确认', swoopdive: 'SwoopDive 将执行需要您批准的操作。是否允许？', title: '确认安全更改', message: '这会关闭或放宽某项安全设置。是否允许?', trust: '允许此文件夹中的项目内容?', allow: '允许', cancel: '取消' },
 };
 function strings() {
   let loc = 'en';
@@ -64,9 +64,9 @@ function setDialog(fn) { dialogOverride = typeof fn === 'function' ? fn : null; 
 async function confirm(event, { kind = 'safety', lines = [], signal = null } = {}) {
   const t = strings();
   const opts = {
-    type: kind === 'deepdive' ? 'question' : 'warning',
-    title: kind === 'deepdive' ? t.deepdiveTitle : t.title,
-    message: kind === 'trust' ? t.trust : kind === 'deepdive' ? t.deepdive : t.message,
+    type: kind === 'swoopdive' ? 'question' : 'warning',
+    title: kind === 'swoopdive' ? t.swoopdiveTitle : t.title,
+    message: kind === 'trust' ? t.trust : kind === 'swoopdive' ? t.swoopdive : t.message,
     detail: buildDetail(lines),
     buttons: [t.cancel, t.allow],
     defaultId: 0,

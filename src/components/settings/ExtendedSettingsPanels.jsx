@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Icon, ModelLogo } from '../Icon.jsx';
 import { PlanUsageList } from './PlanUsagePanel.jsx';
-import { DEFAULT_TYPOGRAPHY } from '../../typography.js';
+import { DEFAULT_TYPOGRAPHY, normalizeTypography } from '../../typography.js';
 import { LOOK_ACCENTS } from '../firstrun/firstRun.js';
 import { SIDEBAR_MIN, SIDEBAR_MAX, clampSidebar } from '../../utils/sidebarWidth.js';
 import { surfaceFinishOf, bgPatternOf } from '../../utils/surfaceFinish.js';
@@ -78,6 +78,15 @@ function shadeHex(hex, factor) {
   const clamp = (v) => Math.max(0, Math.min(255, Math.round(v)));
   const mix = (c) => (factor >= 0 ? c + (255 - c) * factor : c * (1 + factor));
   return '#' + [clamp(mix(r)), clamp(mix(g)), clamp(mix(b))].map((v) => v.toString(16).padStart(2, '0')).join('');
+}
+
+/** The text on a button in the accent colour: white, or the dark ink where white cannot be read (4.5:1) and the ink reads better. */
+export function textOnColor(hex) {
+  const [r, g, b] = hexToRgb(hex).map((v) => { const c = v / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
+  const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  const white = 1.05 / (l + 0.05);
+  const ink = (l + 0.05) / 0.0552; // #04130c
+  return white >= 4.5 || white >= ink ? '#ffffff' : '#04130c';
 }
 
 // The finish and pattern drawn (item 91): src/utils/surfaceFinish.js, shared with the phone's settings page.
@@ -171,9 +180,11 @@ export function computeAppearanceVars(settings = {}, systemPrefersLight = false)
     glassBlur,
     style: {
       '--accent': accent,
+      '--on-accent': textOnColor(accent),
+      '--accent-ink': theme === 'light' ? shadeHex(accent, -0.45) : accent, // words and signs in the accent colour
       '--accent-strong': shadeHex(accent, -0.22),
       '--accent-soft': `rgba(${r}, ${g}, ${b}, ${accentGlow === 'vibrant' ? '0.24' : (accentGlow === 'none' ? '0.08' : '0.16')})`,
-      '--accent-text': theme === 'light' ? shadeHex(accent, -0.35) : shadeHex(accent, 0.58),
+      '--accent-text': theme === 'light' ? shadeHex(accent, -0.45) : shadeHex(accent, 0.58),
       '--chat-max-w': resolvedChatMaxW,
       '--output-max-w': resolvedOutputMaxW,
       '--chat-side-pad': `${sidePad}px`,
@@ -189,7 +200,9 @@ export function computeAppearanceVars(settings = {}, systemPrefersLight = false)
       '--fs-body': `${chatFs}px`,
       '--fs-code': `${codeFs}px`,
       '--ui-line-height': String(lineH),
-      '--sans': fontMap[settings.uiFontFamily || 'inter'] || fontMap.inter,
+      // Hunt 61: only a picked family is set here. This style sits on the app's root element, so the
+      // default ('inter') used to hide the Typography & Fonts family from every heading.
+      ...(settings.uiFontFamily && settings.uiFontFamily !== 'inter' && fontMap[settings.uiFontFamily] ? { '--sans': fontMap[settings.uiFontFamily] } : {}),
       '--sidebar-w': `${sidebarW}px`,
       '--ui-action-btn-gap': btnScale.gap,
       '--ui-action-btn-pad': btnScale.pad,
@@ -198,6 +211,27 @@ export function computeAppearanceVars(settings = {}, systemPrefersLight = false)
     },
   };
 }
+
+/**
+ * Hunt 61: the Typography & Fonts card and the Design Studio set the same things in two places. The
+ * studio's values sit on the app's root element and always won, so "UI & Chat Size", "Code & Editor
+ * Size" and the font family of the card changed neither messages nor code blocks. A change in the
+ * card now moves the studio's value with it: the settings to save besides `typography`.
+ */
+export function linkedAppearance(prevTypo, nextTypo) {
+  const next = normalizeTypography(nextTypo);
+  if (Object.keys(DEFAULT_TYPOGRAPHY).every((k) => (nextTypo || {})[k] === DEFAULT_TYPOGRAPHY[k])) {
+    return { chatFontSize: DEFAULT_APPEARANCE_SETTINGS.chatFontSize, codeFontSize: DEFAULT_APPEARANCE_SETTINGS.codeFontSize, uiFontFamily: 'inter' };
+  }
+  const prev = normalizeTypography(prevTypo);
+  const out = {};
+  if (next.uiSize !== prev.uiSize) out.chatFontSize = Math.min(18, next.uiSize);
+  if (next.monoSize !== prev.monoSize) out.codeFontSize = Math.min(16, next.monoSize);
+  if (next.uiPreset !== prev.uiPreset || next.uiCustomFont !== prev.uiCustomFont) out.uiFontFamily = 'inter';
+  return out;
+}
+
+const STUDIO_FONTS = { inter: { uiPreset: 'system' }, jakarta: { uiPreset: 'custom', uiCustomFont: 'Plus Jakarta Sans' }, mono: { uiPreset: 'custom', uiCustomFont: 'JetBrains Mono' } };
 
 export function AppearanceStudioSection({ settings, setSettings, setNotice }) {
   const patch = (next) => {
@@ -432,7 +466,7 @@ export function AppearanceStudioSection({ settings, setSettings, setNotice }) {
           </label>
           <label>
             UI Font Family
-            <select value={settings.uiFontFamily || 'inter'} onChange={(e) => patch({ uiFontFamily: e.target.value })}>
+            <select value={settings.uiFontFamily || 'inter'} onChange={(e) => patch({ uiFontFamily: e.target.value, typography: normalizeTypography({ ...settings.typography, ...STUDIO_FONTS[e.target.value] }) })}>
               <option value="inter">Inter / System Sans</option>
               <option value="jakarta">Plus Jakarta Sans</option>
               <option value="mono">JetBrains Mono</option>
@@ -538,12 +572,12 @@ export function AppearanceStudioSection({ settings, setSettings, setNotice }) {
           <label>
             Accent Glow &amp; Glass Blur
             <div style={{ display: 'flex', gap: 6 }}>
-              <select value={settings.accentGlow || 'subtle'} onChange={(e) => patch({ accentGlow: e.target.value })} style={{ flex: 1 }}>
+              <select aria-label="Accent glow" value={settings.accentGlow || 'subtle'} onChange={(e) => patch({ accentGlow: e.target.value })} style={{ flex: 1 }}>
                 <option value="none">Glow: None</option>
                 <option value="subtle">Glow: Subtle</option>
                 <option value="vibrant">Glow: Vibrant</option>
               </select>
-              <select value={settings.glassBlur || 'standard'} onChange={(e) => patch({ glassBlur: e.target.value })} style={{ flex: 1 }}>
+              <select aria-label="Glass blur" value={settings.glassBlur || 'standard'} onChange={(e) => patch({ glassBlur: e.target.value })} style={{ flex: 1 }}>
                 <option value="off">Blur: Off</option>
                 <option value="standard">Blur: Standard</option>
                 <option value="deep">Blur: Deep</option>
@@ -977,6 +1011,7 @@ export function AutoSwitchBrainSection({ settings, setSettings, provider, setPro
     try {
       if (window.autobot && typeof window.autobot.autoRouterClear === 'function') {
         const res = await window.autobot.autoRouterClear({ source });
+        if (res && res.ok === false) { setTestResult({ ok: false, error: res.error }); return; }
         applySnapshot(res);
       }
       setApiKeyInput('');
@@ -1177,9 +1212,9 @@ export function AutoSwitchBrainSection({ settings, setSettings, provider, setPro
         <ul className="deepseek-tier-list">
           <li><strong>OpenRouter Free API:</strong> <strong>$0.00 forever</strong> — uses OpenRouter&apos;s free DeepSeek V4.1 Flash endpoint strictly for routing decisions.</li>
           <li><strong>DeepSeek Platform API:</strong> <strong>$1 balance = ~40,000+ auto-switching decisions</strong> — protects your expensive Claude Max &amp; ChatGPT 5-hour message quotas from being wasted on simple turns.</li>
-          <li><strong>Tier 1–2 (Greetings, quick questions, commits, docs):</strong> Routes to <strong>Fast / Cheap Pool</strong> (<code>Gemini Flash</code>, <code>GPT-5.4 Mini</code>, <code>Haiku</code>, <code>FreeLLMAPI</code>, or <code>Ollama</code>).</li>
+          <li><strong>Tier 1–2 (Greetings, quick questions, commits, docs):</strong> Routes to <strong>Fast / Cheap Pool</strong> (<code>Gemini Flash</code>, <code>GPT-5.6 Luna</code>, <code>Haiku</code>, <code>FreeLLMAPI</code>, or <code>Ollama</code>).</li>
           <li><strong>Tier 3–4 (Multi-file coding, debugging, refactoring, tests):</strong> Routes to <strong>Coder Pool</strong> (<code>Claude Sonnet</code>, <code>GPT-5.6 Terra / Codex</code>, <code>DeepSeek Coder</code>, <code>Qwen3 Coder</code>).</li>
-          <li><strong>Tier 5 (Architecture, hard bugs, security audits, swarm planning):</strong> Routes to <strong>Frontier / Planner Pool</strong> (<code>Claude Opus 5.5 / 4.6</code>, <code>GPT-6 Luna / Pro</code>, <code>Gemini Ultra / Carbon</code>).</li>
+          <li><strong>Tier 5 (Architecture, hard bugs, security audits, swarm planning):</strong> Routes to <strong>Frontier / Planner Pool</strong> (<code>Claude Opus 5.6 / 5.5</code>, <code>GPT-6 Luna</code>, <code>Gemini 4 Carbon</code>).</li>
           <li><strong>Vision / Long-Context / Media:</strong> Automatically switches when screenshots are attached, context exceeds 200K tokens, or image/video generation is requested.</li>
         </ul>
       </details>
@@ -1315,7 +1350,9 @@ export function FreeLLMAPISection({ settings, setSettings, orchestrator, saveOrc
     setBusy(true);
     try {
       const r = await window.autobot.freellmExportKeys();
-      if (r && r.ok && setNotice) setNotice(r.savedPath ? `Exported keys to ${r.savedPath}` : 'Exported freellmapi-keys.json');
+      // Hunt 61: no savedPath means the save dialog was cancelled (nothing was written); a failure says so.
+      if (r && r.ok && r.savedPath && setNotice) setNotice(`Exported keys to ${r.savedPath}`);
+      else if (r && r.ok === false && setNotice) setNotice(r.error || 'Not saved.');
     } finally { setBusy(false); }
   };
 
@@ -1654,12 +1691,12 @@ export function BrowserSettingsSection({ settings, setSettings, setNotice }) {
           />
         </label>
       </div>
-      <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8 }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginTop: 8 }}>
         <input aria-label="Test URL"
           value={testUrl}
           onChange={(e) => setTestUrl(e.target.value)}
           placeholder="https://example.com/path"
-          style={{ flex: 1 }}
+          style={{ flex: '1 1 220px' }}
         />
         <button type="button" className="btn-mini" onClick={runRuleTest}>Test URL Rule</button>
         {/* Hunt 59 (r1, item 9): really clears the built-in browser's cookies, cache and storage (both
@@ -1674,7 +1711,7 @@ export function BrowserSettingsSection({ settings, setSettings, setNotice }) {
         </button>
       </div>
       {testVerdict && (
-        <p className="muted" style={{ marginTop: 6, color: testVerdict.allowed ? '#34d399' : '#f87171' }}>
+        <p className="muted" style={{ marginTop: 6, color: testVerdict.allowed ? 'var(--ok-ink, #34d399)' : 'var(--bad-ink, #f87171)' }}>
           {testVerdict.allowed ? 'ALLOWED' : 'BLOCKED'} — {testVerdict.reason || testVerdict.matchedBy}
         </p>
       )}

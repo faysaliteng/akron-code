@@ -11,6 +11,8 @@ build/computer-helper/
 # vendored agent CLIs (≈500 MB of binaries) — regenerate with `npm run vendor:runtimes`
 vendor/runtimes/
 vendor/lsp-servers/
+# the speech engine (scripts/speech-engine.js)
+vendor/speech-engine/
 
 # runtime / tooling noise
 *.log
@@ -61,6 +63,7 @@ perf-report/
 
 # Microsoft Store build output (npm run dist:store)
 release-store/
+__pycache__/
 
 # Tauri build (docs/RUST-PORT.md)
 /src-tauri/target/

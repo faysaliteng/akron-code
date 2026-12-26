@@ -128,6 +128,10 @@ function matches(matcher, toolName) {
   const m = String(matcher || '').trim();
   if (!m || m === '*' || m === '.*') return true;
   if (!toolName) return true;
+  // SwoopDive's tools were called deepdive before 1.8.62: a hook on the old name goes on running.
+  if (/^mcp__computer__swoopdive/.test(toolName) && /deepdive/.test(m)) return matches(m.replace(/deepdive/g, 'swoopdive'), toolName);
+  // The bare name stands for all of SwoopDive: with the button on there are only its steps (…swoopdive_steps and so on).
+  if (/^mcp__computer__swoopdive_/.test(toolName) && matches(m, 'mcp__computer__swoopdive')) return true;
   try { return new RegExp('^(?:' + m + ')$').test(toolName); } catch (_) {
     return m === toolName;
   }
@@ -163,13 +167,19 @@ function hookEnv(cwd, src = process.env, { project = true } = {}) {
   return env;
 }
 
+// `powershell -Command "node guard.js"` ends with 1 whenever the program failed, whatever its own exit code was, so
+// a hook that blocks with exit code 2 only counted as a harmless error on Windows (hunt 61). Pass the code on.
+function windowsHookScript(command) {
+  return `${command}\nif (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE } else { exit 1 } }`;
+}
+
 function runCommandHook(hook, payload, cwd, source, scope) {
   return new Promise((resolve) => {
     let settled = false;
     const done = (r) => { if (!settled) { settled = true; resolve(r); } };
     const shFile = process.platform === 'win32' ? 'powershell.exe' : require('./paths').defaultPosixShell();
     const shArgs = process.platform === 'win32'
-      ? ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', hook.command]
+      ? ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', require('./win-sandbox').psUtf8(windowsHookScript(hook.command))]
       : ['-l', '-c', hook.command];
     // Hunt 46: project hooks get a scrubbed env (the MCP allowlist: PATH, HOME, USER, SHELL, LANG, TMPDIR, locale,
     // proxy, Windows system vars) plus the hook vars, never the app's API keys and tokens; the user's own hooks keep theirs.
@@ -391,4 +401,4 @@ function hasHooks(event, cwd) {
   return Boolean((cfg[event] || []).length);
 }
 
-module.exports = { isProjectHookSource, EVENTS, TOOL_EVENTS, MAX_HOOK_OUTPUT_BYTES, HOOK_EXIT_GRACE_MS, hookEnv, capHookText, parseHookOutput, loadHookConfig, createHookConfigCache, runEvent, hasHooks, matches };
+module.exports = { windowsHookScript, isProjectHookSource, EVENTS, TOOL_EVENTS, MAX_HOOK_OUTPUT_BYTES, HOOK_EXIT_GRACE_MS, hookEnv, capHookText, parseHookOutput, loadHookConfig, createHookConfigCache, runEvent, hasHooks, matches };

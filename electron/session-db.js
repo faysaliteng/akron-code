@@ -1774,6 +1774,7 @@ function verifyWithHostSqlite(dbPath = DEFAULT_DB_PATH) {
 }
 
 module.exports = {
+  tokenizeAll,
   setInboxListener,
   _autoCheckpoint: autoCheckpoint, MIN_AUTO_CHECKPOINT_GAP_MS, _instanceFor: (p) => instances.get(path.resolve(p || DEFAULT_DB_PATH)) || null,
   DEFAULT_DB_PATH, validConvId,

@@ -205,7 +205,7 @@ function activityFromMessages(msgs) {
   const push = (c, body) => {
     const a = c.args;
     const target = a.path || a.file || a.command || a.query || a.url || a.name || a.description || '';
-    const bad = /^(Error|Tool error)/i.test(String(body || '').trim());
+    const bad = /^(Error|Tool error)\b(?!\.\w)/i.test(String(body || '').trim()); // a search result that starts with error.tsx is no error
     lines.push(`${c.name}${target ? '(' + oneLine(target, 90) + ')' : ''} → ${bad ? 'ERROR: ' : ''}${oneLine(body, 110)}`);
   };
   for (const [key, c] of calls) if (key.startsWith('txt_')) pendingText.push({ key, name: c.name, args: c.args });
@@ -326,6 +326,12 @@ function escapeMarkdownHtml(md) {
   }).join('\n');
 }
 
+/** The goal and the todos of a file `render` wrote (read() gives its text). */
+function parseSaved(md) {
+  const section = (name) => { const m = new RegExp(`(?:^|\\n)## ${name}\\n\\n([\\s\\S]*?)(?=\\n\\n?## |$)`).exec(String(md || '')); return m ? m[1].trim() : ''; };
+  return { goal: section('Goal'), todos: section('Todos').split('\n').map((l) => l.replace(/^- \[.\] /, '').trim()).filter(Boolean) };
+}
+
 function buildWorkspaceMarkdown(cwd, mode = 'auto') {
   if (!cwd) {
     return '# Workspace\n## Waiting for workspace\n- Open a project folder to explore its structure.';
@@ -340,7 +346,7 @@ function buildWorkspaceMarkdown(cwd, mode = 'auto') {
   }
   const title = path.basename(dir) || 'Workspace';
   const files = listFiles(dir) || [];
-  const state = read(dir);
+  const state = parseSaved(read(dir));
   const groups = new Map();
   for (const rel of files.slice(0, 120)) {
     const norm = String(rel).replace(/\\/g, '/');
@@ -355,9 +361,7 @@ function buildWorkspaceMarkdown(cwd, mode = 'auto') {
   }
   if (state && state.todos && state.todos.length) {
     lines.push('## Tasks');
-    for (const t of state.todos.slice(0, 10)) {
-      lines.push(`- [${escapeMdText(oneLine(t && t.status, 20))}] ${escapeMdText(oneLine(t && t.content, 100))}`);
-    }
+    for (const t of state.todos.slice(0, 10)) lines.push(`- ${escapeMdText(oneLine(t, 100))}`);
   }
   if (groups.size) {
     lines.push('## Files');

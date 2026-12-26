@@ -1322,6 +1322,7 @@ async function runTool(name, args, ctx) {
       const actions = Array.isArray(args?.actions) ? args.actions.slice(0, 25) : [];
       if (!actions.length) throw new Error("actions must be a non-empty array.");
       const lines = [];
+      const startedOn = ctx.tabId;
       for (let i = 0; i < actions.length; i++) {
         const a = actions[i] || {};
         const childName = String(a.name || "");
@@ -1346,7 +1347,8 @@ async function runTool(name, args, ctx) {
           break;
         }
       }
-      return ok(lines.join("\n"));
+      // A tab opened or chosen inside the batch is the task's tab from here on, like after a single open_tab.
+      return ok(lines.join("\n"), ctx.tabId !== startedOn ? { tabId: ctx.tabId } : {});
     }
     case "computer": {
       const action = String(args?.action || "");

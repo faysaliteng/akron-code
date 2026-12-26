@@ -51,7 +51,7 @@
 a.tmh-chip:hover { border-color: var(--accent); color: var(--text-000); }
 .tmh-chip.worker.running { border-color: var(--accent); }
 .tmh-chip.worker.failed { border-color: var(--red); }
-.tmh-working { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--accent); flex: none; }
+.tmh-working { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: var(--accent-ink, var(--accent)); flex: none; }
 .tmh-spin { width: 9px; height: 9px; border-radius: 50%; border: 2px solid var(--accent); border-inline-end-color: transparent; animation: tmh-spin .9s linear infinite; }
 @keyframes tmh-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .tmh-spin { animation: none; border-inline-end-color: var(--accent); opacity: .7; } }

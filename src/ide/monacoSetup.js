@@ -1,11 +1,13 @@
 import * as monaco from 'monaco-editor';
 import { monacoThemeName } from './extensions/themeConvert.js';
 import * as monacoTs from 'monaco-editor/languages/features/typescript/register.js';
-import EditorWorker from 'monaco-editor/editor/editor.worker.js?worker&inline';
-import JsonWorker from 'monaco-editor/language/json/json.worker.js?worker&inline';
-import CssWorker from 'monaco-editor/language/css/css.worker.js?worker&inline';
-import HtmlWorker from 'monaco-editor/language/html/html.worker.js?worker&inline';
-import TsWorker from 'monaco-editor/language/typescript/ts.worker.js?worker&inline';
+// "&url": the worker's own file in dist/assets, not its code as text in this chunk (see workerStart.js).
+import editorWorkerUrl from 'monaco-editor/editor/editor.worker.js?worker&url';
+import jsonWorkerUrl from 'monaco-editor/language/json/json.worker.js?worker&url';
+import cssWorkerUrl from 'monaco-editor/language/css/css.worker.js?worker&url';
+import htmlWorkerUrl from 'monaco-editor/language/html/html.worker.js?worker&url';
+import tsWorkerUrl from 'monaco-editor/language/typescript/ts.worker.js?worker&url';
+import { startWorker } from './workerStart.js';
 import { registerLspFeatureProviders } from './lspClient.js';
 
 let initialized = false;
@@ -36,11 +38,13 @@ export function ensureMonaco() {
 
   self.MonacoEnvironment = {
     getWorker(_moduleId, label) {
-      if (label === 'json') return new JsonWorker();
-      if (label === 'css' || label === 'scss' || label === 'less') return new CssWorker();
-      if (label === 'html' || label === 'handlebars' || label === 'razor') return new HtmlWorker();
-      if (label === 'typescript' || label === 'javascript') return new TsWorker();
-      return new EditorWorker();
+      const url = label === 'json' ? jsonWorkerUrl
+        : label === 'css' || label === 'scss' || label === 'less' ? cssWorkerUrl
+          : label === 'html' || label === 'handlebars' || label === 'razor' ? htmlWorkerUrl
+            : label === 'typescript' || label === 'javascript' ? tsWorkerUrl
+              : editorWorkerUrl;
+      // The build writes classic scripts; the dev server serves modules.
+      return startWorker(url, import.meta.env && import.meta.env.DEV ? { name: label, type: 'module' } : { name: label });
     },
   };
 
@@ -58,7 +62,7 @@ export function ensureMonaco() {
       'editor.background': '#131316',
       'editor.foreground': '#e4e4ea',
       'editor.lineHighlightBackground': '#1c1c22',
-      'editorLineNumber.foreground': '#52525b',
+      'editorLineNumber.foreground': '#85858f',
       'editorLineNumber.activeForeground': '#a7f3d0',
       'editorCursor.foreground': '#10b981',
       'editor.selectionBackground': '#10b98133',
@@ -85,7 +89,7 @@ export function ensureMonaco() {
       'editor.background': '#ffffff',
       'editor.foreground': '#18181b',
       'editor.lineHighlightBackground': '#f4f4f6',
-      'editorLineNumber.foreground': '#a1a1aa',
+      'editorLineNumber.foreground': '#6b6b76',
       'editorLineNumber.activeForeground': '#047857',
       'editorCursor.foreground': '#059669',
       'editor.selectionBackground': '#05966926',

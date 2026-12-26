@@ -271,7 +271,7 @@ function probeNodeBinaryAsync(binPath) {
   return new Promise((resolve) => {
     try {
       if (!binPath || (path.isAbsolute(binPath) && !fs.existsSync(binPath))) return resolve(null);
-      require('child_process').execFile(binPath, ['-v'], { encoding: 'utf8', timeout: 2500, windowsHide: true }, (err, out) => {
+      require('./runtimes').execFileOffThread(binPath, ['-v'], { encoding: 'utf8', timeout: 2500, windowsHide: true }, (err, out) => {
         const v = String(out || '').trim();
         resolve(!err && isSupportedNodeVersion(v) ? { nodePath: binPath, version: v } : null);
       });

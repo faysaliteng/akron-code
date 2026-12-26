@@ -6,8 +6,8 @@ const CARET = '<span class="cursor">▍</span>';
 
 // One block's HTML, made again only when its text changes (React.memo): a finished block is turned
 // into HTML once, and its DOM is left alone while later tokens arrive.
-const MdChunk = memo(function MdChunk({ text, caret }) {
-  return <div className="md-chunk" dangerouslySetInnerHTML={{ __html: (text ? renderMarkdown(text) : '') + (caret ? CARET : '') }} />;
+const MdChunk = memo(function MdChunk({ text, caret, last }) {
+  return <div className="md-chunk" dangerouslySetInnerHTML={{ __html: (text ? renderMarkdown(text, { cache: !last }) : '') + (caret ? CARET : '') }} />;
 });
 
 /** A reply that is still streaming: finished blocks drawn once, only the last block redrawn. */
@@ -16,7 +16,7 @@ export function StreamingMarkdown({ text, caret = true, className = 'md streamin
   return (
     <div className={className}>
       {blocks.map((b, i) => <MdChunk key={i} text={b} />)}
-      {(tail.trim() || caret) ? <MdChunk key={blocks.length} text={tail} caret={caret} /> : null}
+      {(tail.trim() || caret) ? <MdChunk key={blocks.length} text={tail} caret={caret} last /> : null}
     </div>
   );
 }

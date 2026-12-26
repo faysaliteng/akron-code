@@ -20,7 +20,8 @@ const sealedHome = () => path.resolve(process.env.HOME);
 const sealedAutobot = () => path.resolve(process.env.AUTOBOT_HOME);
 
 test('sealed home is a temp folder', () => {
-  assert.ok(sealedHome().startsWith(fs.realpathSync(os.tmpdir())) || sealedHome().startsWith(os.tmpdir()));
+  const temp = path.dirname(os.tmpdir()); // the run's own temp folder (akt-…) lies beside the sealed home
+  assert.ok(sealedHome().startsWith(fs.realpathSync(temp)) || sealedHome().startsWith(temp));
 });
 
 test('AGENTS.md symlinked to an ssh key in the (sealed) home is not loaded', () => {

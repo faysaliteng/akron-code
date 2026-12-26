@@ -1,6 +1,7 @@
 // Item 50: the status bar along the bottom of the window (Orca-style): plan
 // meters per account, running agents, memory. Pure helpers.
 import { fmtDate, fmtTime } from './intl.js';
+import { tf } from '../i18n-dom.js';
 
 /** Time until a reset: '12m', '2h 48m', '4d 6h'; '' when unknown or passed. */
 export function untilText(resetAtMs, now = Date.now()) {
@@ -63,13 +64,13 @@ export function compactLine(row, now = Date.now()) {
   const gs = windowGroups(row && row.windows).slice(0, 2);
   if (!gs.length) return '';
   const parts = gs.map((w) => {
-    const n = SHORT[w.name] || w.name;
-    if (w.status === 'rejected') return `at limit (${n})`;
+    const n = tf(SHORT[w.name] || w.name);
+    if (w.status === 'rejected') return tf('at limit ({window})', { window: n });
     if (w.status === 'reset') return `${n} reset`;
     return w.used == null ? n : `${Math.round(w.used * 100)}% ${n}`;
   });
   const hot = [...gs].sort((a, b) => (b.status === 'rejected') - (a.status === 'rejected') || (Number(b.used) || 0) - (Number(a.used) || 0))[0];
-  const lift = hot && hot.resetAtMs > now ? liftText(hot.resetAtMs, now).replace(/ · in .*/, '') : '';
+  const lift = hot ? liftShort(hot.resetAtMs, now) : '';
   return [...parts, lift].filter(Boolean).join(' · ');
 }
 
@@ -81,11 +82,10 @@ export function compactLine(row, now = Date.now()) {
 export function infoLine(row, now = Date.now()) {
   const r = row || {};
   if (r.limit) {
-    const lift = Number(r.limit.resetAtMs) > now ? liftText(r.limit.resetAtMs, now).replace(/ · in .*/, '') : '';
-    return ['at its limit', lift].filter(Boolean).join(' · ');
+    return [tf('at its limit'), liftShort(r.limit.resetAtMs, now)].filter(Boolean).join(' · ');
   }
   if (r.facts && !(r.windows || []).length && (r.facts.useShort || r.facts.use || r.facts.credits)) return r.facts.useShort || r.facts.use || r.facts.credits;
-  return r.info ? (r.short || 'in its own window') : '';
+  return r.info ? (r.short || 'shown only in its own app') : '';
 }
 /** Rows the status bar draws a meter for: those with windows (a limit Akron saw counts as one). */
 export function meterRows(rows) {
@@ -103,7 +103,7 @@ export function memoryText(bytes) {
 // Item 84: every signed-in subscription, not only Claude. A row's account starts with
 // Akron's provider id ("claude:…", "chatgpt:codex-cli", "antigravity:…").
 export const VENDOR_MODEL = { claude: 'claude', codex: 'gpt-5', chatgpt: 'gpt-5', openai: 'gpt-5', antigravity: 'gemini', gemini: 'gemini', grok: 'grok', kimi: 'kimi', copilot: 'copilot', cursor: 'cursor-auto', zai: 'glm-coding-plan' };
-const VENDOR_NAMES = { claude: 'Claude', codex: 'Codex', chatgpt: 'Codex', openai: 'Codex', antigravity: 'Antigravity', gemini: 'Gemini', grok: 'Grok', kimi: 'Kimi', copilot: 'Copilot', cursor: 'Cursor', zai: 'Z.ai' };
+const VENDOR_NAMES = { claude: 'Claude', codex: 'Codex', chatgpt: 'Codex', openai: 'Codex', antigravity: 'Antigravity', gemini: 'Gemini', grok: 'Grok', kimi: 'Kimi', copilot: 'Copilot', cursor: 'Cursor', opencode: 'OpenCode', zai: 'Z.ai' };
 
 export function vendorOf(row) {
   const k = String((row && (row.account || row.label)) || '').split(':')[0].toLowerCase();
@@ -114,16 +114,21 @@ export function vendorName(v) {
   return VENDOR_NAMES[k] || (k ? k[0].toUpperCase() + k.slice(1) : 'Plan');
 }
 
+/** 'lifts Thu 18:00', without the time left; '' when it has passed. */
+function liftShort(resetAtMs, now) { return Number(resetAtMs) > now ? tf('lifts {when}', { when: liftWhen(Number(resetAtMs), now) }) : ''; }
+
 /** When a window lifts: 'lifts 14:20 · in 2h 10m', 'lifts Thu 18:00 · in 6d 8h', 'lifts 2 Jan · in 28d 4h'. */
 export function liftText(resetAtMs, now = Date.now()) {
   const t = Number(resetAtMs);
   if (!(t > now)) return '';
+  return tf('lifts {when} · in {left}', { when: liftWhen(t, now), left: untilText(t, now) });
+}
+function liftWhen(t, now) {
   const at = new Date(t);
   // The UI's language writes the day and time (hunt 59 r4, item 13: always en-GB before).
   const hm = fmtTime(at);
   const days = (t - now) / 86400000;
-  const when = at.toDateString() === new Date(now).toDateString() ? hm
+  return at.toDateString() === new Date(now).toDateString() ? hm
     : days < 6.5 ? `${fmtDate(at, { weekday: 'short' })} ${hm}`
       : fmtDate(at, { day: 'numeric', month: 'short' });
-  return `lifts ${when} · in ${untilText(t, now)}`;
 }

@@ -43,9 +43,9 @@ jobs:
           tag=$(echo "$json" | jq -r .tag_name)
           [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.]+)?$ ]] || { echo "unexpected tag: $tag"; exit 1; }
           echo "akroncode.dev serves $tag"
-          # What older updaters need: mac zip/dmg, Windows setup, Linux AppImage, their blockmaps,
-          # update manifests, the checksum list and its signature.
-          re='(\.zip|\.dmg|-win-setup-(x64|arm64)\.exe|\.AppImage|\.blockmap|^latest.*\.yml|^SHA256SUMS\.txt|^SHA256SUMS\.txt\.sig)$'
+          # What older updaters need: mac zip/dmg, Linux AppImage, their blockmaps, update manifests, the checksum
+          # list and its signature. No Windows installer (owner, 24 Dec 2026): Windows comes from the Microsoft Store.
+          re='^(?!.*-win-)(?!latest\.yml$)(.*\.zip|.*\.dmg|.*\.AppImage|.*\.blockmap|latest.*\.yml|SHA256SUMS\.txt|SHA256SUMS\.txt\.sig)$'
 
           echo "$json" | jq -r --arg re "$re" '.assets[] | select(.name | test($re)) | .name' | sort > want.txt
           [ -s want.txt ] || { echo "the feed lists no installers"; exit 1; }
@@ -77,7 +77,7 @@ jobs:
           node "$GITHUB_WORKSPACE/scripts/release/verify-sums.js" .
 
           notes=$(echo "$json" | jq -r .body)
-          printf '%s\n\nDownloads and updates: https://akroncode.dev/download\n' "$notes" > ../notes.md
+          printf '%s\n\nWindows: https://apps.microsoft.com/detail/9PHLPQRTBXDP\nmacOS, Linux and updates: https://akroncode.dev/download\n' "$notes" > ../notes.md
           gh release create "$tag" -R "$GITHUB_REPOSITORY" --draft --title "Akron Code ${tag#v}" --notes-file ../notes.md ./*
           gh release view "$tag" -R "$GITHUB_REPOSITORY" --json assets -q '.assets[].name' | sort > ../have.txt
           cmp -s ../want.txt ../have.txt || { echo "uploaded assets differ from the feed:"; diff ../want.txt ../have.txt || true; exit 1; }

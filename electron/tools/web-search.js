@@ -658,13 +658,16 @@ async function searchStructuredPublicApis(query, coreQuery, timeoutMs = 6000) {
 
 function rankAndFilterHits(hits, query, { minScore = 0.25 } = {}) {
   const kws = queryKeywords(query);
+  // The keywords are Latin letters and digits only: a Russian or Japanese question with one of them in it ("… 2026")
+  // lost every result that did not repeat the year (hunt 61). Such a query is ranked, not filtered.
+  const otherScript = /[^\P{L}\p{Script=Latin}]/u.test(String(query || ''));
   const seen = new Set();
   const scored = [];
   for (const h of hits || []) {
     if (!h || !h.url || seen.has(h.url)) continue;
     seen.add(h.url);
     const s = scoreHit(h, kws);
-    if (kws.length > 0 && s < minScore && h.source !== 'tavily' && h.source !== 'brave' && h.source !== 'searxng') {
+    if (kws.length > 0 && !otherScript && s < minScore && h.source !== 'tavily' && h.source !== 'brave' && h.source !== 'searxng') {
       continue;
     }
     scored.push({ ...h, _score: s });

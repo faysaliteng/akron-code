@@ -11,6 +11,8 @@ import DOMPurifyRoot from 'dompurify';
 import { stripToolProtocol } from '../textproto.mjs';
 import { normBase, LOCAL_BASE } from '../providerstatus-ui.mjs';
 import { Icon } from '../components/Icon.jsx';
+import { visibleMatch } from './visibleMatch.js';
+import { mdHtmlTokenizer, escapeRawTags, setRawHtml } from './rawHtml.js';
 import { parseFileToken, linkifyBareDomains } from './linkAndFileHelpers.js';
 import { protectMath } from './mathRender.js';
 import { isDiagram, diagramBlockHtml } from './diagramBlocks.js';
@@ -20,6 +22,7 @@ import { appLocale, fmtDateTime } from './intl.js';
 import { fmtFixed, fmtWhole, fmtElapsedFor, messageTimestampParts, joinTimestampParts } from './r3-localeFormat.js';
 import { speechLangFor } from './r3-speechLang.js';
 import { tf } from '../i18n-dom.js';
+import { handInWords, swoopdiveStep } from './handWords.js';
 
 // Every banner in the account/picker surface is dismissible. The dismissed
 // value is the banner's own text, so hiding "Imported 2 accounts" can never
@@ -159,6 +162,12 @@ export function parseCodeInfo(infostring) {
   if (colon) return { lang: colon[1] || '', file: colon[2].trim() };
   const parts = raw.split(/\s+/);
   const lang = parts[0] || '';
+  // ```jsx title="src/App.jsx": the value is the file, not the whole attribute (hunt 61).
+  const attr = raw.match(/\s(?:title|file|filename|path|name)=(?:"([^"]+)"|'([^']+)'|(\S+))/i);
+  if (attr) {
+    const v = (attr[1] || attr[2] || attr[3]).trim();
+    return { lang, file: /\.[A-Za-z0-9]{1,8}$/.test(v) || /^\S*[\/\\]\S*$/.test(v) ? v : '' };
+  }
   for (const tok of parts.slice(1)) {
     if (/[\/\\]/.test(tok) || /\.[A-Za-z0-9]{1,8}$/.test(tok)) return { lang, file: tok };
   }
@@ -200,8 +209,9 @@ export const mdRenderer = {
     }
     return `<code>${raw}</code>`;
   },
+  html: escapeRawTags, // tags of an ordinary document stay, "Array<string>" and "<Button>" are text (rawHtml.js)
 };
-marked.use({ renderer: mdRenderer, gfm: true, breaks: true });
+marked.use({ renderer: mdRenderer, tokenizer: mdHtmlTokenizer, gfm: true, breaks: true });
 
 export function escapeHtml(s) {
   return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
@@ -349,10 +359,26 @@ function guardApplyButton(node) {
   }
 }
 
+// Arabic, Hebrew and Persian answers were laid out as if they were English: the full stop on the wrong side, the bullets on the
+// left. Where such text is in play (in the message, or in the app's own language) each block takes its direction from its own
+// words, and code in it stays left-to-right and does not count as its first word. Other messages are left as they are.
+const RTL_RE = /[\u0590-\u08FF\uFB1D-\uFDFD\uFE70-\uFEFC]/;
+const OWN_DIRECTION = new Set(['p', 'ul', 'ol', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'table']);
+let ownDirection = false;
+const uiIsRtl = () => typeof document !== 'undefined' && Boolean(document.documentElement) && document.documentElement.dir === 'rtl';
+export function giveDirection(node, tag) {
+  if (node.getAttribute('dir')) return;
+  if (tag === 'code') { node.setAttribute('dir', 'ltr'); return; }
+  let up = node.parentNode;
+  if (tag === 'table' && up && String(up.className || '') === 'md-table') up = up.parentNode;
+  if (OWN_DIRECTION.has(tag) && up && up.nodeName === 'BODY') node.setAttribute('dir', 'auto');
+}
+
 export function mdAfterSanitizeAttributes(node) {
   if (!node || node.nodeType !== 1 || !node.getAttribute) return;
   guardApplyButton(node);
   const tag = String(node.tagName || '').toLowerCase();
+  if (ownDirection) giveDirection(node, tag);
   if (tag === 'a' || OURS && OURS.has(node)) return;
   let remoteImg = '';
   for (const a of AUTOLOAD_ATTRS) {
@@ -452,17 +478,44 @@ export function svgArtifactDoc(cleanSvg) {
 
 // Assistant text is sanitised Markdown; tool-protocol blocks are removed by
 // stripToolProtocol() (src/textproto.mjs) since the call already renders as a card.
-export function renderMarkdown(md) {
+// `plain`: a message the user typed, where no HTML is meant as HTML. The finished HTML is kept for a while: the chat
+// stands in the Agent view and in the IDE's dock, and the second one made all of it again, in one blocking step, on
+// the first switch. (The nonces are checked while sanitising and are gone from the result, so it can be used again.)
+// `cache: false`: text that is still changing, so its passing states do not push the finished messages out.
+const MD_CACHE = new Map(); // key -> html, oldest first
+const MD_CACHE_CHARS = 4e6;
+let mdCacheChars = 0;
+function cachedMarkdown(key, make) {
+  let html = MD_CACHE.get(key);
+  if (html === undefined) {
+    html = make();
+    mdCacheChars += key.length + html.length;
+  } else MD_CACHE.delete(key); // put back below as the newest
+  MD_CACHE.set(key, html);
+  for (const [k, v] of MD_CACHE) {
+    if (mdCacheChars <= MD_CACHE_CHARS) break;
+    MD_CACHE.delete(k);
+    mdCacheChars -= k.length + v.length;
+  }
+  return html;
+}
+export function renderMarkdown(md, { plain = false, cache = true } = {}) {
+  if (!cache || typeof md !== 'string' || !md || md.length > 2e5) return markdownToHtml(md, plain);
+  return cachedMarkdown((plain ? 'p' : 'm') + (uiIsRtl() ? 'r' : 'l') + md, () => markdownToHtml(md, plain));
+}
+function markdownToHtml(md, plain) {
   let html;
   const nonce = newMathNonce();
+  setRawHtml(md == null ? '' : md, plain);
   const math = protectMath(neutralizeMathTokens(linkifyBareDomains(stripToolProtocol(md))));
   const normalized = nonceMathTokens(math.text, nonce);
   setApplyNonce('ap' + newMathNonce());
-  try { html = marked.parse(normalized); } catch { html = escapeHtml(normalized); }
+  try { html = marked.parse(normalized); } catch { html = escapeHtml(normalized); } finally { setRawHtml(null); }
   // Item 81 F26 (hand test 4 Dec, 13:59): a table in the chat squeezed its short columns and broke
   // words in the middle ("Lin|es", "tip.j|s"). Its cells now break only between words, and the table
   // sits in a box that scrolls sideways when it is wider than the chat (styles: .md .md-table).
   html = html.replace(/<table>/g, '<div class="md-table"><table>').replace(/<\/table>/g, '</table></div>');
+  ownDirection = RTL_RE.test(html) || uiIsRtl();
   try { return restoreMathSafe(DOMPurify.sanitize(html, MD_PURIFY_CONFIG), math.slots, nonce); } finally { setApplyNonce(''); }
 }
 
@@ -673,7 +726,7 @@ export const thinkingCapabilitiesForUi = (model) => {
   if (/\b(gpt-4o(?:-mini)?|gpt-4-turbo|gpt-3\.5|claude-3-(?:haiku|sonnet|opus)|claude-2|llama-?3\.[0-3]?|mistral-7b)\b/i.test(m)) {
     return { supported: false, levels: [], variants: null };
   }
-  const hasXHigh = /\b(gpt-5\.[1-9]|codex|claude-opus-5|gemini-4-neon|gemini-4-hydrogen)\b|-xhigh$/i.test(m);
+  const hasXHigh = /\b(gpt-5\.[1-9]|codex|claude-(?:opus|sonnet|haiku|fable|mythos)-5|gemini-4-neon|gemini-4-hydrogen)\b|-xhigh$/i.test(m);
   return {
     supported: true,
     levels: hasXHigh ? ['auto', 'low', 'medium', 'high', 'xhigh'] : ['auto', 'low', 'medium', 'high'],
@@ -689,8 +742,8 @@ export const PRICES = [
   // Claude list prices per million tokens (Anthropic API, Nov 2026); newest versions first, older ids fall through.
   { re: /fable-5-2|mythos-5-2/i, in: 8, out: 40 },
   { re: /fable|mythos/i, in: 10, out: 50 },
-  { re: /opus-5-5/i, in: 4, out: 20 },
-  { re: /opus-(5|4-[6-8])/i, in: 5, out: 25 },
+  { re: /opus-5-[56]/i, in: 4, out: 20 },
+  { re: /opus-(5|4-[5-8])/i, in: 5, out: 25 },
   { re: /opus/i, in: 15, out: 75 },
   { re: /sonnet-5/i, in: 2, out: 10 },
   { re: /sonnet-4-6/i, in: 3, out: 15 },
@@ -713,7 +766,7 @@ export const PRICES = [
   { re: /llama/i, in: 0.2, out: 0.6 },
 ];
 export const priceFor = (model) => {
-  const m = PRICES.find((p) => p.re.test(String(model || '')));
+  const m = PRICES.find((p) => p.re.test(String(model || '').replace(/(claude-[a-z]+-\d)\.(\d)/i, '$1-$2'))); // gateways write claude-opus-5.6
   return m ? { in: m.in, out: m.out } : { in: 3, out: 15 };
 };
 export const fmtTokens = (n) => {
@@ -725,6 +778,12 @@ export const fmtTokens = (n) => {
 // Grouped exact count — used where the real number matters (context meter); grouped the way the
 // UI's language groups digits ("1,234" in English, "1.234" in German).
 export const fmtInt = (n) => fmtWhole(n, appLocale());
+// Mirrors cacheReadFactor in electron/usage-estimator.js: the newest Claude models read their cache cheaper still.
+export const cacheReadFactor = (model) => {
+  const m = String(model || '').replace(/(\d)\.(\d)/g, '$1-$2');
+  if (/(fable|mythos)-5-[12]/i.test(m)) return 0.025;
+  return /(opus|sonnet)-5-[56]/i.test(m) ? 0.05 : 0.1;
+};
 // List price; cached prompt tokens at their own rates (a read is a tenth of the
 // input price, a write 1.25x), as electron/usage-estimator.js prices them.
 export const estimateCost = (model, prompt, completion, cacheRead = 0, cacheWrite = 0) => {
@@ -732,7 +791,7 @@ export const estimateCost = (model, prompt, completion, cacheRead = 0, cacheWrit
   const cr = Number(cacheRead) || 0;
   const cw = Number(cacheWrite) || 0;
   const fresh = Math.max(0, (Number(prompt) || 0) - cr - cw);
-  return ((fresh + cr * 0.1 + cw * 1.25) / 1e6) * p.in + ((Number(completion) || 0) / 1e6) * p.out;
+  return ((fresh + cr * cacheReadFactor(model) + cw * 1.25) / 1e6) * p.in + ((Number(completion) || 0) / 1e6) * p.out;
 };
 // Item 61: a model served on this computer (the free-model router, Ollama, LM Studio) costs nothing.
 // Mirrors isLocalProvider in electron/usage-estimator.js; takes a URL, a bare host or "local".
@@ -872,13 +931,27 @@ export function loadConvUsage(convId) {
     return null;
   }
 }
+// How long the JSON of a list of steps is, each step written out once: every update of the window asks for this about six times, for
+// all steps of the chat and of the running turn. (A step that changes is a new object.)
+const JSON_CHARS = new WeakMap();
+export function jsonChars(list) {
+  if (!Array.isArray(list)) return JSON.stringify(list || []).length;
+  let n = list.length ? list.length + 1 : 2; // the brackets and commas
+  for (const x of list) {
+    if (!x || typeof x !== 'object') { n += (JSON.stringify(x) || 'null').length; continue; }
+    let c = JSON_CHARS.get(x);
+    if (c === undefined) { c = JSON.stringify(x).length; JSON_CHARS.set(x, c); }
+    n += c;
+  }
+  return n;
+}
 export function estimateConvBaselineTokens(conv, provider) {
   if (!conv || !Array.isArray(conv.messages) || conv.messages.length === 0) return 0;
   let chars = 0;
   for (const m of conv.messages) {
     if (!m) continue;
     chars += msgText(m).length;
-    if (Array.isArray(m.tools)) chars += JSON.stringify(m.tools).length;
+    if (Array.isArray(m.tools)) chars += jsonChars(m.tools);
     if (Array.isArray(m.attachments)) {
       for (const a of m.attachments) chars += (a && a.content ? String(a.content).length : (a && a.isImage ? 4000 : 120));
     }
@@ -1100,7 +1173,7 @@ export function effectiveUsageForConv(lastUsage, activeConv, provider, live = nu
     candidate = lastUsage;
   }
   if (!candidate && globalMatches && lastUsage) candidate = lastUsage;
-  const liveChars = live ? (String(live.content || '').length + JSON.stringify(live.tools || []).length) : 0;
+  const liveChars = live ? (String(live.content || '').length + jsonChars(live.tools || [])) : 0;
   const baselineEst = (hasMsgs ? estimateConvBaselineTokens(activeConv, provider) : 0)
     + (liveChars > 0 ? Math.round(liveChars / 3.8) : 0);
   const candTokens = usedTokens(candidate);
@@ -1559,7 +1632,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined' && !window.
       if (k === 'v' || code === 'KeyV') {
         e.preventDefault();
         e.stopPropagation();
-        const target = inEditable ? ae : document.querySelector('.composer textarea');
+        const target = inEditable ? ae : visibleMatch('.composer textarea');
         readTextFromClipboard().then((txt) => {
           if (txt && target) {
             if (!inEditable) { try { target.focus(); } catch (_) {} }
@@ -1713,11 +1786,24 @@ const PAST_VERBS = {
   Delegating: 'Delegated', 'Orchestrating swarm': 'Ran a team', 'Generating image': 'Generated image',
   'Editing image': 'Edited image', 'Generating video': 'Generated video', 'Editing video': 'Edited video',
   'Reading document': 'Read document', 'Creating document': 'Created document', 'Reverse engineering': 'Reverse engineered',
-  Asking: 'Asked', 'Reporting back': 'Reported back',
+  Asking: 'Asked', 'Reporting back': 'Reported back', 'Loading skill': 'Loaded skill', 'Loading tools': 'Loaded tools', Using: 'Used',
 };
+// The other tools in words, while it runs and when it is done: the chat showed their inner names ("verify_ui", "browser_click"; owner,
+// 25 Dec 2026: every step in natural words). A tool that is not in the list reads "Used github · create issue".
+const TOOL_WORDS = {
+  verify_ui: ['Checking the page', 'Checked the page'], preview_deploy: ['Putting a preview online', 'Put a preview online'], codebasesearch: ['Searching the project', 'Searched the project'], codebase_search: ['Searching the project', 'Searched the project'],
+  applypatch: ['Editing files', 'Edited files'], apply_patch: ['Editing files', 'Edited files'], ls: ['Looking into a folder', 'Looked into a folder'], list_dir: ['Looking into a folder', 'Looked into a folder'],
+  notebookread: ['Reading a notebook', 'Read a notebook'], notebookedit: ['Editing a notebook', 'Edited a notebook'], killshell: ['Stopping a command', 'Stopped a command'], taskstop: ['Stopping a task', 'Stopped a task'], taskoutput: ['Reading what a task wrote', 'Read what a task wrote'], bashoutput: ['Reading what a command wrote', 'Read what a command wrote'],
+  memory_add: ['Remembering something', 'Remembered something'], memory_list: ['Looking into its memory', 'Looked into its memory'], memory_delete: ['Forgetting something', 'Forgot something'],
+  run_in_terminal: ['Running in the terminal', 'Ran in the terminal'], read_terminal: ['Reading the terminal', 'Read the terminal'], open_terminal_tab: ['Opening a terminal', 'Opened a terminal'],
+  browser_read: ['Reading the page', 'Read the page'], browser_snapshot: ['Looking at the page', 'Looked at the page'], browser_screenshot: ['Looking at the page', 'Looked at the page'], browser_click: ['Clicking in the page', 'Clicked in the page'], browser_type: ['Typing into the page', 'Typed into the page'],
+  browser_press: ['Pressing a key', 'Pressed a key'], browser_scroll: ['Scrolling the page', 'Scrolled the page'], browser_hover: ['Pointing at something', 'Pointed at something'], browser_select: ['Choosing in the page', 'Chose in the page'], browser_wait_for: ['Waiting for the page', 'Waited for the page'],
+  browser_js: ['Running a script in the page', 'Ran a script in the page'], browser_back: ['Going back a page', 'Went back a page'], browser_forward: ['Going forward a page', 'Went forward a page'], browser_reload: ['Loading the page again', 'Loaded the page again'], browser_tabs: ['Looking at the tabs', 'Looked at the tabs'],
+};
+const DONE_WORDS = Object.fromEntries(Object.values(TOOL_WORDS));
 export function pastVerb(verb) {
   const v = String(verb || '');
-  return PAST_VERBS[v] || v;
+  return PAST_VERBS[v] || DONE_WORDS[v] || v;
 }
 // A file change that failed or was declined did not happen: "Wrote" beside the warning said it
 // did (item 82 F39: a write declined from the phone read "Wrote …/vex/deny-test2.txt").
@@ -1730,6 +1816,22 @@ export function failedVerb(verb, declined = false) {
   const v = String(verb || '');
   if (v === 'Asking') return declined ? 'Skipped' : 'Not answered'; // item 95 F4: a question the turn's stop closed
   return FAILED_VERBS[v] || (declined && DECLINED_VERBS[v]) || pastVerb(v);
+}
+
+// A finished step in a few words, for the one line over several steps ("Ran 2 commands, clicked in the page, used SwoopDive").
+const DONE_SHORT = {
+  'Browser Bot': 'used the Browser Bot', SwoopDive: 'used SwoopDive', Computer: 'used the computer', 'Waiting on you': 'waited for you', Working: '',
+  'Loading skill': 'loaded a skill', 'Loading tools': 'loaded its tools', 'Generating image': 'made a picture', 'Editing image': 'edited a picture',
+  'Generating video': 'made a video', 'Editing video': 'edited a video', 'Reading document': 'read a document', 'Creating document': 'made a document',
+  Creating: 'made an artifact', 'Orchestrating swarm': 'ran a team', 'Reporting back': 'reported back',
+};
+export function doneInWords(name) {
+  const { verb, target } = describeTool(name, {});
+  if (verb === 'Using') return tf('used {name}', { name: target });
+  if (verb.startsWith('REA · ') || verb === 'Reverse engineering') return tf('used REA');
+  if (verb in DONE_SHORT) return DONE_SHORT[verb] && tf(DONE_SHORT[verb]);
+  const done = pastVerb(verb);
+  return tf(done.charAt(0).toLowerCase() + done.slice(1));
 }
 
 // The questions an AskUserQuestion call asks, joined (its list may come as JSON text).
@@ -1760,9 +1862,8 @@ export function describeTool(name, args) {
     case 'Grep': case 'Search': return { verb: 'Searching', target: String(a.pattern || a.query || '').slice(0, 60), icon: 'Search' };
     case 'WebFetch': case 'WebSearch': case 'browser_open': case 'browser_navigate': return { verb: 'Browsing', target: String(a.url || a.query || '').slice(0, 70), icon: 'Globe' };
     case 'TodoWrite': {
-      const todos = a.todos || [];
-      const done = todos.filter((t) => (t && t.status) === 'completed').length;
-      return { verb: 'Updating plan', target: todos.length ? `${done}/${todos.length} done` : '', icon: 'Check' };
+      const now = (Array.isArray(a.todos) ? a.todos : []).find((t) => t && t.status === 'in_progress'); // a model may send the list as text
+      return { verb: 'Updating plan', target: now ? String(now.content || now.activeForm || '').slice(0, 70) : '', icon: 'Check' };
     }
     case 'Artifact': return { verb: 'Creating', target: a.name || a.language || 'artifact', icon: 'Sparkles' };
     case 'Task': case 'Agent': return { verb: 'Delegating', target: String(a.description || a.prompt || '').slice(0, 60), icon: 'Sparkles' };
@@ -1782,10 +1883,18 @@ export function describeTool(name, args) {
     case 'ToolSearch': return { verb: 'Loading tools', target: String(a.query || '').replace(/^select:/, '').replace(/mcp__akron__/g, '').replace(/\bext_browser\b/g, 'Browser Bot').replace(/,/g, ', ').slice(0, 60), icon: 'Wrench' };
     default: {
       const nStr = String(name || '');
+      const comp = /^(?:mcp__akron__)?mcp__computer__(.+)$/.exec(nStr);
+      if (comp && /^(?:swoop|deep)dive/.test(comp[1])) return { verb: 'SwoopDive', target: swoopdiveStep(a), icon: 'SwoopDive', words: true };
+      if (comp) return { verb: 'Computer', target: handInWords(comp[1], a.name || a.text || a.key || a.combo || a.app || a.url || ''), icon: 'Wrench', words: true }; // chats from before 1.8.60
       if (nStr.startsWith('mcp__rea__')) {
         return { verb: 'REA · ' + nStr.replace(/^mcp__rea__/, ''), target: shortPath(a.path || a.binary_path || a.target || a.query || ''), icon: 'Orbit' };
       }
-      return { verb: String(name || 'Working').replace(/^mcp__akron__/, ''), target: base(a.path || a.file_path || a.TargetFile || a.AbsolutePath || ''), icon: 'Wrench' };
+      const file = base(a.path || a.file_path || a.TargetFile || a.AbsolutePath || '');
+      if (!nStr) return { verb: 'Working', target: file, icon: 'Wrench' };
+      const parts = nStr.replace(/^mcp__akron__/, '').replace(/^mcp__/, '').split('__'); const inner = parts.pop(); const own = TOOL_WORDS[inner.toLowerCase()];
+      if (own) return { verb: own[0], target: file, icon: /^browser_|^verify_ui$/.test(inner) ? 'Globe' : 'Wrench' };
+      const words = inner.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').trim().toLowerCase();
+      return { verb: 'Using', target: [parts.join(' ').replace(/[_-]+/g, ' ').trim(), words, file].filter(Boolean).join(' · ').slice(0, 90), icon: 'Wrench' };
     }
   }
 }
@@ -1998,7 +2107,7 @@ h1{font-size:22px;margin:0 0 4px} .meta{color:#888;font-size:12px;margin-bottom:
 export function clipTitle(text, max = 48) {
   const one = String(text || '').replace(/\s+/g, ' ').trim();
   if (one.length <= max) return one;
-  const cut = one.slice(0, max);
+  const cut = one.slice(0, max).replace(/[\uD800-\uDBFF]$/, ''); // never half an emoji
   const sp = cut.lastIndexOf(' ');
   return (sp >= max * 0.6 ? cut.slice(0, sp) : cut).replace(/[\s,.;:!?-]+$/, '') + '…';
 }

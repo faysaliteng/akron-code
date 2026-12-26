@@ -25,9 +25,11 @@ const parseEnv = (text) => Object.fromEntries(String(text || '').split('\n').map
 const PARENT_KEY = 'autobot:projects:lastParent';
 const lastParent = () => { try { return localStorage.getItem(PARENT_KEY) || ''; } catch (_) { return ''; } };
 const rememberParent = (p) => { try { if (p) localStorage.setItem(PARENT_KEY, p); } catch (_) {} };
-const baseName = (p) => String(p || '').replace(/\/+$/, '').split('/').pop() || p;
+const baseName = (p) => String(p || '').replace(/[\\/]+$/, '').split(/[\\/]/).pop() || p;
+// Windows folders are compared with `/` and without case (hunt 61: a chat folder inside a project was offered again).
+const cmpDir = (p) => { const s = String(p || '').replace(/(.)[\\/]+$/, '$1'); return /^([a-z]:|\\\\)/i.test(s) ? s.replace(/\\/g, '/').toLowerCase() : s; };
 /** A chat folder is already a project when it is the project's folder or inside it. */
-export const coveredBy = (dir, projects) => projects.some((p) => dir === p.path || dir.startsWith(String(p.path).replace(/\/+$/, '') + '/'));
+export const coveredBy = (dir, projects) => projects.some((p) => { const d = cmpDir(dir); const root = cmpDir(p.path); return d === root || d.startsWith(root.replace(/\/+$/, '') + '/'); });
 
 export function ProjectsPage({ onNewChatIn, convs = [], onSelectConv, setNotice, legacy, chatFolders = [], onChanged, focusWorkspace = '', onFocusDone }) {
   const api = typeof window !== 'undefined' ? window.autobot : null;

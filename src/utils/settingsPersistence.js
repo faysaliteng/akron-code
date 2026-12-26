@@ -56,6 +56,7 @@ export const PERSISTED_SETTINGS_KEYS = [
   'showModelBadge',
   'showAvatars',
   'showFloatingToolbar',
+  'boxedOutput', // 24 Dec 2026: was kept in the window's own storage only, never in the settings file
   // Behavior, Harness, System, Browser & Notifications
   'useMemory',
   'locale',
@@ -83,6 +84,12 @@ export const PERSISTED_SETTINGS_KEYS = [
   'executorModel',
   'voiceEngine',
   'voiceLang',
+  'voiceModel',
+  'voiceRead',
+  'voiceSpeaker',
+  'voiceSpeed',
+  'voiceWake',
+  'voiceName',
   'autoSwitch',
   'autoRouter',
 ];

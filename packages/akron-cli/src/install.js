@@ -41,7 +41,7 @@ function tomlWithout(text) {
   const out = [];
   let skipping = false;
   for (const line of lines) {
-    const head = /^\s*\[([^\]]+)\]\s*$/.exec(line);
+    const head = /^\s*\[\[?([^\[\]]+|.*["'].*)\]\]?\s*(?:#.*)?$/.exec(line); // also [[tables]] and a header with a comment
     if (head) skipping = head[1].trim() === `mcp_servers.${NAME}` || head[1].trim().startsWith(`mcp_servers.${NAME}.`);
     if (!skipping) out.push(line);
   }
@@ -51,9 +51,14 @@ function tomlWithout(text) {
 function writeAtomic(file, text) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   if (fs.existsSync(file) && !fs.existsSync(file + '.akron-backup')) fs.copyFileSync(file, file + '.akron-backup');
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, text);
-  fs.renameSync(tmp, file);
+  let target = file;
+  let mode;
+  // These files hold keys: keep their access rights, and write through a link (dotfiles kept elsewhere).
+  try { target = fs.realpathSync(file); mode = fs.statSync(target).mode & 0o777; } catch (_) { /* a new file */ }
+  const tmp = `${target}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, text, mode === undefined ? {} : { mode });
+  if (mode !== undefined) { try { fs.chmodSync(tmp, mode); } catch (_) {} }
+  fs.renameSync(tmp, target);
 }
 
 /** Plan (and unless dryRun, apply) install or uninstall for the given targets. */

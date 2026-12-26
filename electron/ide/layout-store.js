@@ -59,8 +59,8 @@ function sanitizeLayout(raw) {
     terminalSerialized = buf.subarray(start).toString('utf8');
   }
 
-  const validLeftTabs = new Set(['explorer', 'search', 'git', 'changes']);
-  const validBottomTabs = new Set(['terminal', 'problems', 'output']);
+  const validLeftTabs = new Set(['explorer', 'search', 'git', 'changes', 'extensions']);
+  const validBottomTabs = new Set(['terminal', 'problems', 'output', 'debug']);
 
   return {
     cwd: typeof raw.cwd === 'string' ? raw.cwd : '',
@@ -73,7 +73,7 @@ function sanitizeLayout(raw) {
     bottomTab: raw.bottomTab === null ? null : (validBottomTabs.has(raw.bottomTab) ? raw.bottomTab : 'terminal'),
     bottomH: clampNum(raw.bottomH, 110, 460, 210),
     rightOpen: typeof raw.rightOpen === 'boolean' ? raw.rightOpen : true,
-    rightW: clampNum(raw.rightW, 300, 620, 390),
+    rightW: clampNum(raw.rightW, 300, 720, 390),
     ghostEnabled: !!raw.ghostEnabled,
     terminalSerialized,
     updatedAt: Date.now(),

@@ -80,14 +80,17 @@ function addAutomation(i, deps, org) {
   if (!r || !r.ok) throw new Error((r && r.error) || 'could not add the automation');
   return { taskId: r.task.id };
 }
-function updateAutomation(rec, i, deps) {
+function updateAutomation(rec, i, deps, org) {
   // A changed prompt or schedule is new, unreviewed text from the admin: the automation goes back to off and
   // "default" permissions, so what the user switched on (maybe with raised permissions) never runs it unattended.
   const patch = { prompt: i.prompt, cron: i.schedule, name: `${i.name} (from your organisation)` };
   let changed = true;
   try {
     const cur = (deps.scheduler.list() || []).find((t) => t && t.id === rec.taskId);
-    if (cur) changed = cur.prompt !== i.prompt || (cur.cron || cur.cronExpression || '') !== (i.schedule || '');
+    // Deleted on this computer meanwhile: the new version is added again (paused). Updating it failed on every
+    // sync from then on ("Unknown task"), so the new version never arrived (hunt 61).
+    if (!cur) return addAutomation(i, deps, org);
+    changed = cur.prompt !== i.prompt || (cur.cron || cur.cronExpression || '') !== (i.schedule || '');
   } catch (_) {}
   if (changed) { patch.enabled = false; patch.permissionMode = 'default'; }
   const r = deps.scheduler.update(rec.taskId, patch);
@@ -109,7 +112,15 @@ async function removeItem(key, rec, deps) {
  * Brings this computer in line with the organisation's list. deps: { fetchShared, plugins, scheduler }.
  * Returns { ok, org, added, updated, removed, errors }.
  */
-async function sync(deps = defaultDeps(), { force = false } = {}) {
+// One at a time: signing in starts a sync and Settings has a button for it. Two passes at once both saw "not
+// installed yet" and added every shared automation twice; the first copy was in no list and never went away (hunt 61).
+let running = Promise.resolve();
+function sync(deps = defaultDeps(), opts = {}) {
+  const p = running.then(() => syncOnce(deps, opts));
+  running = p.catch(() => {});
+  return p;
+}
+async function syncOnce(deps, { force = false } = {}) {
   const st = readState();
   if (!force && st.at && Date.now() - st.at < MIN_INTERVAL_MS) return { ok: true, skipped: true, org: st.org, added: 0, updated: 0, removed: 0, errors: [] };
   let body;
@@ -144,7 +155,7 @@ async function sync(deps = defaultDeps(), { force = false } = {}) {
       else if (i.kind === 'plugin') {
         if (rec && (rec.repo !== i.repo_url || rec.ref !== (i.ref || null))) await removePlugin(rec, deps);
         installed = await installPlugin(i, deps, org);
-      } else installed = rec && rec.taskId ? updateAutomation(rec, i, deps) : addAutomation(i, deps, org);
+      } else installed = rec && rec.taskId ? updateAutomation(rec, i, deps, org) : addAutomation(i, deps, org);
       st.items[key] = { ...installed, id: i.id, version: i.version, name: i.name };
       if (rec) out.updated++; else out.added++;
     } catch (e) { out.errors.push(`${i.name}: ${String((e && e.message) || e).slice(0, 200)}`); }

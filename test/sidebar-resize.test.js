@@ -23,7 +23,7 @@ test('a drag handle on the sidebar edge, keyboard and double-click; saved once o
   const app = read('src', 'App.jsx');
   assert.match(app, /className="sidebar-resizer"\n\s+role="separator"/);
   assert.match(app, /onDoubleClick=\{\(\) => setSettings\(\(st\) => \(\{ \.\.\.st, sidebarWidth: SIDEBAR_DEFAULT \}\)\)\}/);
-  assert.match(app, /const next = sidebarWidthForKey\(settings\.sidebarWidth, e\.key, e\.shiftKey\);\n\s+if \(next == null\) return;/);
+  assert.match(app, /const next = sidebarWidthForKey\(settings\.sidebarWidth, e\.key, e\.shiftKey, localeDir\(settings\.locale\)\);\n\s+if \(next == null\) return;/);
   assert.match(app, /appEl\.style\.setProperty\('--sidebar-w', `\$\{w\}px`\)/, 'smooth while dragging');
   assert.match(app, /const up = \(ev\) => \{[\s\S]*setSettings\(\(st\) => \(\{ \.\.\.st, sidebarWidth: Math\.round\(w\) \}\)\);/, 'saved on release');
   assert.match(app, /\{!sidebarCollapsed && \(\n\s+<div\n\s+className="sidebar-resizer"/, 'no handle on the folded rail');

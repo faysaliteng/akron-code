@@ -142,7 +142,16 @@ function fit(list) {
   if (!kept.length) {
     // The newest turn alone is over the limits: keep it from its user message and shorten the tool results.
     const lastUser = rest.map((m) => m.role).lastIndexOf('user');
-    kept = (lastUser >= 0 ? rest.slice(lastUser) : rest).slice(0, LIMITS.messages - system.length).map((m) => ({ ...m }));
+    kept = lastUser >= 0 ? rest.slice(lastUser) : rest;
+    const max = LIMITS.messages - system.length;
+    if (kept.length > max) {
+      // Too many steps: the request and the NEWEST steps stay (each from its assistant message on). Keeping the oldest
+      // ones gave the model the same old state at every step, so a long turn never ended.
+      let from = kept.length - (max - 1);
+      while (from < kept.length && kept[from].role !== 'assistant') from += 1;
+      kept = [kept[0], ...kept.slice(from)];
+    }
+    kept = kept.map((m) => ({ ...m }));
     const results = kept.filter((m) => m.role === 'tool');
     const fixed = kept.reduce((n, m) => n + (m.role === 'tool' ? 0 : sizeOf(m)), 0);
     const each = Math.max(200, Math.floor((LIMITS.totalChars - system.reduce((n, m) => n + sizeOf(m), 0) - fixed) / Math.max(1, results.length)));

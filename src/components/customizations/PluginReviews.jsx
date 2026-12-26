@@ -113,7 +113,7 @@ export function PluginReviews({ api, kind = 'plugin', itemKey, title, onChanged,
       {!data && !err && <LoadingState compact label="Loading reviews…" />}
       {!data && err && <ErrorState compact message={err} onRetry={load} />}
       {data && err && <div className="prv-err" role="alert">{err}</div>}
-      {data && !signedIn && <div className="prv-note">Sign in to your Akron account in Settings › Account to rate {title || 'this plugin'}.</div>}
+      {data && !signedIn && <div className="prv-note">Sign in to your Akron account to rate {title || 'this plugin'}.</div>}
       {data && signedIn && data.mine && !editing && (
         <div className="prv-item mine">
           <div className="prv-meta"><Stars value={data.mine.rating} /> <b>Your review</b>{data.mine.hidden ? <span className="prv-hidden"> · hidden by a moderator</span> : null}</div>

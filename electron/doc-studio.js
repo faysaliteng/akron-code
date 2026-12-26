@@ -256,13 +256,13 @@ async function readPdfDocument(buf, opts = {}) {
 
 function decodeXmlEntities(s) {
   return String(s || '')
-    .replace(/&amp;/g, '&')
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
     .replace(/&apos;/g, "'")
     .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
-    .replace(/&#x([0-9a-fA-F]+);/g, (_, h) => String.fromCodePoint(parseInt(h, 16)));
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, h) => String.fromCodePoint(parseInt(h, 16)))
+    .replace(/&amp;/g, '&'); // last: "&amp;lt;" is the text "&lt;"
 }
 
 function xmlTextRuns(xml, tag = 'w:t') {
@@ -307,8 +307,12 @@ function sheetToMarkdown(headers, rows) {
 }
 
 function readSpreadsheetDocument(buf, opts = {}) {
-  const wb = lib.XLSX.read(buf, { type: 'buffer', cellFormula: true, cellNF: true, cellDates: true });
+  // A CSV has no encoding mark and the reader took UTF-8 for Latin-1 ("größe" became "grÃ¶Ãe").
+  let csv = null;
+  if (opts.csv) { try { csv = new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch (_) {} }
+  const wb = lib.XLSX.read(csv == null ? buf : csv, { type: csv == null ? 'buffer' : 'string', raw: !!opts.csv, cellFormula: true, cellNF: true, cellDates: true });
   const sheetNames = wb.SheetNames || [];
+  if (opts.sheet && !sheetNames.includes(opts.sheet)) throw new Error(`No sheet named "${opts.sheet}". Sheets: ${sheetNames.join(', ')}`);
   const wanted = opts.sheet ? sheetNames.filter((n) => n === opts.sheet) : sheetNames;
   const sheets = [];
   const mdParts = [];
@@ -355,9 +359,23 @@ async function readPptxDocument(buf) {
   return { ok: true, format: 'pptx', slideCount: slides.length, slides, text: markdown, markdown };
 }
 
+/** The `path` of a pax record block ("<length> path=<value>\n" lines, lengths in bytes). */
+function paxPath(data) {
+  for (let i = 0; i < data.length;) {
+    const sp = data.indexOf(32, i);
+    const len = sp > i ? parseInt(data.toString('latin1', i, sp), 10) : 0;
+    if (!(len > 0)) break;
+    const rec = data.toString('utf8', sp + 1, i + len - 1);
+    if (rec.startsWith('path=')) return rec.slice(5);
+    i += len;
+  }
+  return '';
+}
+
 function parseTarEntries(tarBuf) {
   const entries = [];
   let off = 0;
+  let longName = ''; // from the record before an entry whose path does not fit its own header
   while (off + 512 <= tarBuf.length) {
     const hdr = tarBuf.subarray(off, off + 512);
     if (hdr.every((b) => b === 0)) break;
@@ -369,8 +387,14 @@ function parseTarEntries(tarBuf) {
     const size = parseInt(sizeOct || '0', 8) || 0;
     const dataStart = off + 512;
     const data = tarBuf.subarray(dataStart, dataStart + size);
-    entries.push({ path: fullName, size, isDirectory: typeFlag === '5' || fullName.endsWith('/'), data });
     off = dataStart + Math.ceil(size / 512) * 512;
+    // Records about the next entry (GNU 'L'/'K', pax 'x'/'g') are not files of the archive (hunt 61).
+    if (typeFlag === 'L') { longName = data.toString('utf8').replace(/\0.*$/s, ''); continue; }
+    if (typeFlag === 'x') { longName = paxPath(data) || longName; continue; }
+    if (typeFlag === 'K' || typeFlag === 'g') continue;
+    const name = longName || fullName;
+    longName = '';
+    entries.push({ path: name, size, isDirectory: typeFlag === '5' || name.endsWith('/'), isLink: typeFlag === '1' || typeFlag === '2', data });
   }
   return entries;
 }
@@ -441,6 +465,7 @@ function extractArchive(archivePath, destDir) {
     const tarEntries = parseTarEntries(tarBuf);
     assertArchiveLimits(tarEntries.length, tarBuf.length);
     for (const ent of tarEntries) {
+      if (ent.isLink) continue; // links are never made here; an empty file in their place would look like the real one
       const target = assertSafeArchiveEntryPath(ent.path, absDest);
       assertEntryRealInside(target, realDest, ent.path);
       if (ent.isDirectory) {
@@ -539,16 +564,38 @@ async function readEpubOrOdt(buf, ext) {
   return { ok: true, format: 'epub', text: md, markdown: md || '(empty EPUB)' };
 }
 
+// Groups that hold no text of the document (font names, colours, pictures ...).
+const RTF_SKIP = new Set(['fonttbl', 'colortbl', 'stylesheet', 'info', 'pict', 'listtable', 'listoverridetable', 'generator', 'fldinst', 'object', 'themedata', 'header', 'footer']);
+const RTF_CHARS = { par: '\n', line: '\n', row: '\n', sect: '\n', page: '\n', tab: '\t', cell: '\t', emdash: '—', endash: '–', lquote: '‘', rquote: '’', ldblquote: '“', rdblquote: '”', bullet: '•' };
 function readRtfDocument(buf) {
   const raw = buf.toString('latin1');
-  const txt = raw
-    .replace(/\\par[d]?/g, '\n')
-    .replace(/\\tab/g, '\t')
-    .replace(/\\'([0-9a-fA-F]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
-    .replace(/\\[a-z]+-?\d*\s?/gi, '')
-    .replace(/[{}]/g, '')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
+  const byCodePage = (cp) => { try { return new TextDecoder('windows-' + cp); } catch (_) { return new TextDecoder('windows-1252'); } };
+  let dec = byCodePage(1252);
+  let st = { skip: false, uc: 1 };
+  const stack = [];
+  let drop = 0; // characters after \uN that only repeat it for old readers
+  let out = '';
+  const put = (t) => { if (!st.skip) out += t; };
+  const re = /\\'([0-9a-f]{2})|\\([a-z]+)(-?\d+)? ?|\\([^a-z])|([{}])|[\r\n]+|([^\\{}\r\n]+)/gi;
+  let m;
+  while ((m = re.exec(raw))) {
+    if (m[1]) { if (drop) drop--; else put(dec.decode(Uint8Array.of(parseInt(m[1], 16)))); continue; }
+    if (m[6]) { put(m[6].slice(drop)); drop = Math.max(0, drop - m[6].length); continue; }
+    if (m[5] === '{') { stack.push({ ...st }); drop = 0; } else if (m[5]) { st = stack.pop() || st; drop = 0; }
+    else if (m[2]) {
+      const word = m[2];
+      if (word === 'u') { put(String.fromCharCode(Number(m[3]) & 0xffff)); drop = st.uc; }
+      else if (word === 'uc') st.uc = Number(m[3]) || 0;
+      else if (word === 'ansicpg') dec = byCodePage(Number(m[3]));
+      else if (RTF_SKIP.has(word)) st.skip = true;
+      else if (RTF_CHARS[word]) put(RTF_CHARS[word]);
+    } else if (m[4] === '*') st.skip = true;
+    else if (m[4] === '\n' || m[4] === '\r') put('\n');
+    else if (m[4] === '~') put(' ');
+    else if (m[4] === '_') put('-');
+    else if (m[4] && '\\{}'.includes(m[4])) put(m[4]);
+  }
+  const txt = out.replace(/\n{3,}/g, '\n\n').trim();
   return { ok: true, format: 'rtf', text: txt, markdown: txt };
 }
 
@@ -605,7 +652,7 @@ async function readDocument(inputPath, opts = {}) {
     const ext = path.extname(lower);
     if (ext === '.pdf') res = { path: fp, ...(await readPdfDocument(buf, opts)) };
     else if (ext === '.docx') res = { path: fp, ...(await readDocxDocument(buf)) };
-    else if (['.xlsx', '.xls', '.xlsm', '.csv', '.tsv', '.ods'].includes(ext)) res = { path: fp, ...readSpreadsheetDocument(buf, opts) };
+    else if (['.xlsx', '.xls', '.xlsm', '.csv', '.tsv', '.ods'].includes(ext)) res = { path: fp, ...readSpreadsheetDocument(buf, { ...opts, csv: ext === '.csv' || ext === '.tsv' }) };
     else if (ext === '.pptx') res = { path: fp, ...(await readPptxDocument(buf)) };
     else if (ext === '.zip') res = { path: fp, ...(await readArchiveDocument(buf, '.zip', opts)) };
     else if (ext === '.epub' || ext === '.odt') res = { path: fp, ...(await readEpubOrOdt(buf, ext)) };
@@ -749,7 +796,7 @@ async function generatePdfDocument(args, outPath) {
     if (args.watermark) {
       for (const p of pages) {
         const { width, height } = p.getSize();
-        p.drawText(String(args.watermark), {
+        p.drawText(westernText(font, args.watermark), {
           x: width * 0.22,
           y: height * 0.48,
           size: 42,
@@ -773,6 +820,14 @@ async function generatePdfDocument(args, outPath) {
   const pdfDoc = await lib.pdf.PDFDocument.create();
   const font = await pdfDoc.embedFont(lib.pdf.StandardFonts.Helvetica);
   const bold = await pdfDoc.embedFont(lib.pdf.StandardFonts.HelveticaBold);
+  const said = [args.title, args.watermark, args.markdown, args.content, args.text, ...(args.sections || []).flatMap((x) => (x ? [x.heading, x.title, x.body, x.text] : []))].map((x) => (x == null ? '' : String(x))).join('\n');
+  if (!fitsFont(font, said)) {
+    // The built-in PDF fonts hold only Western letters: the app's own browser engine writes every script (Bengali, Arabic, Cyrillic, arrows).
+    const pages = await pdfThroughBrowser(args, outPath);
+    if (pages) return { pageCount: pages };
+    const plain = (x) => (x == null ? x : westernText(font, x)); // the CLI has no such engine
+    args = { ...args, title: plain(args.title), watermark: plain(args.watermark), markdown: plain(args.markdown), content: plain(args.content), text: plain(args.text), ...(args.sections ? { sections: args.sections.map((x) => (x ? { ...x, heading: plain(x.heading), title: plain(x.title), body: plain(x.body), text: plain(x.text) } : x)) } : {}) };
+  }
   let page = pdfDoc.addPage([612, 792]);
   let y = 740;
   const left = 54;
@@ -848,6 +903,61 @@ async function generatePdfDocument(args, outPath) {
 
   fs.writeFileSync(outPath, await pdfDoc.save({ useObjectStreams: false }));
   return { pageCount: pdfDoc.getPageCount() };
+}
+
+/** Can the built-in PDF fonts write this text? */
+function fitsFont(font, text) {
+  try { font.encodeText(String(text || '').replace(/\s/g, ' ')); return true; } catch (_) { return false; }
+}
+const WESTERN = { '→': '->', '←': '<-', '↔': '<->', '⇒': '=>', '✓': '[x]', '✔': '[x]', '☑': '[x]', '☐': '[ ]', '✗': '[ ]', '✘': '[ ]', '≤': '<=', '≥': '>=', '≠': '!=', '≈': '~', '−': '-', '‑': '-', '\u202f': ' ', '\u2009': ' ' };
+/** The text with a readable stand-in for every character that the built-in fonts do not hold. */
+function westernText(font, text) {
+  const s = String(text == null ? '' : text);
+  if (fitsFont(font, s)) return s;
+  return [...s].map((c) => (/\s/.test(c) && !WESTERN[c]) || fitsFont(font, c) ? c : (WESTERN[c] || (/\p{M}|\u200b|\u200d|\ufe0f/u.test(c) ? '' : '?'))).join('');
+}
+/** The blocks of a PDF as a page: text only (escaped), nothing is loaded and no script runs. */
+function pdfHtml(args) {
+  const esc = (x) => String(x == null ? '' : x).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const lines = (x) => esc(x).replace(/\n/g, '<br>');
+  const blocks = args.sections
+    ? args.sections.map((x) => ({ type: 'heading', level: 2, text: x.heading || x.title || '', body: x.body || x.text || '' }))
+    : parseMarkdownBlocks(args.markdown || args.content || args.text || '');
+  const row = (cells, tag) => `<tr>${cells.map((c) => `<${tag} dir="auto">${lines(c)}</${tag}>`).join('')}</tr>`;
+  const body = blocks.map((b) => {
+    if (b.type === 'heading') { const n = b.level === 1 ? 1 : b.level === 2 ? 2 : 3; return `<h${n} dir="auto">${lines(b.text)}</h${n}>${b.body ? `<p dir="auto">${lines(b.body)}</p>` : ''}`; }
+    if (b.type === 'bullets') return `<ul dir="auto">${b.items.map((x) => `<li dir="auto">${lines(x)}</li>`).join('')}</ul>`;
+    if (b.type === 'table') return `<table dir="auto">${row(b.headers, 'th')}${b.rows.map((x) => row(x, 'td')).join('')}</table>`;
+    return `<p dir="auto">${lines(b.text)}</p>`;
+  }).join('\n');
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><title>${esc(args.title || '')}</title><style>
+body{font:11pt/1.45 Helvetica,Arial,"Segoe UI","Nirmala UI","Noto Sans",sans-serif;color:#2e3833;margin:0}
+.title{font-size:22pt;color:#0d5940;margin:0 0 14pt;line-height:1.2}h1{font-size:18pt}h2{font-size:15pt}h3{font-size:13pt}h1,h2,h3{color:#1a241f;margin:14pt 0 6pt;line-height:1.25;break-after:avoid}
+p{margin:0 0 8pt;overflow-wrap:anywhere}ul{margin:0 0 8pt;padding-inline-start:18pt}table{border-collapse:collapse;margin:0 0 10pt}th,td{border:.6pt solid #b9c6bf;padding:3pt 6pt;text-align:start;font-size:10pt}th{color:#0f4d38}tr{break-inside:avoid}
+.mark{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;font-size:42pt;font-weight:700;color:#738c80;opacity:.25;transform:rotate(-35deg)}
+</style></head><body>${args.watermark ? `<div class="mark" dir="auto">${esc(args.watermark)}</div>` : ''}${args.title ? `<div class="title" dir="auto"><b>${lines(args.title)}</b></div>` : ''}${body}</body></html>`;
+}
+/** Writes the PDF with the app's own browser engine; 0 where there is none (the CLI, unit tests). */
+async function pdfThroughBrowser(args, outPath) {
+  if (!process.versions.electron) return 0;
+  let win = null; let dir = '';
+  try {
+    const { app, BrowserWindow } = require('electron');
+    if (!app || !BrowserWindow || !app.isReady()) return 0;
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'akron-pdf-'));
+    const file = path.join(dir, 'page.html');
+    fs.writeFileSync(file, pdfHtml(args), 'utf8');
+    win = new BrowserWindow({ show: false, width: 816, height: 1056, webPreferences: { javascript: false, sandbox: true, contextIsolation: true, nodeIntegration: false, partition: 'akron-pdf' } });
+    await win.loadFile(file);
+    const data = await win.webContents.printToPDF({ printBackground: true, pageSize: 'Letter', margins: { top: 0.75, bottom: 0.75, left: 0.75, right: 0.75 } });
+    fs.writeFileSync(outPath, data);
+    return (await lib.pdf.PDFDocument.load(data)).getPageCount();
+  } catch (_) {
+    return 0;
+  } finally {
+    try { if (win && !win.isDestroyed()) win.destroy(); } catch (_) {}
+    if (dir) { try { fs.rmSync(dir, { recursive: true, force: true }); } catch (_) {} }
+  }
 }
 
 async function generateLatexPdf(args, outPath) {
@@ -1057,7 +1167,11 @@ async function generateZipArchive(args, outPath) {
       if (typeof f === 'string') {
         const abs = path.isAbsolute(f) ? f : path.resolve(cwd, f);
         if (fs.existsSync(abs) && fs.statSync(abs).isFile()) {
-          zip.file(path.basename(abs), fs.readFileSync(abs));
+          // Two files of the same name (a/index.js, b/index.js) both go in, with their folders.
+          let nm = path.basename(abs);
+          if (zip.files[nm]) nm = safeZipEntryName(path.relative(cwd, abs)) || nm;
+          for (let n = 2; zip.files[nm]; n++) nm = `${n}-${path.basename(abs)}`;
+          zip.file(nm, fs.readFileSync(abs));
         }
       } else if (f && f.name) {
         const nm = safeZipEntryName(f.name);
@@ -1156,7 +1270,7 @@ async function extractAttachmentFile({ path: filePath, name, buffer } = {}) {
   if (!buf) return null;
   const lower = fname.toLowerCase();
   if (lower.endsWith('.csv') || lower.endsWith('.tsv')) {
-    const parsed = readSpreadsheetDocument(buf);
+    const parsed = readSpreadsheetDocument(buf, { csv: true });
     return { name: fname, isText: true, format: lower.slice(-3), content: parsed.markdown.slice(0, 120000), meta: { sheetCount: parsed.sheetNames.length } };
   }
   if (lower.endsWith('.tar.gz') || lower.endsWith('.tgz')) {
@@ -1191,4 +1305,5 @@ module.exports = {
   extractArchive,
   extractAttachmentFile,
   assertSafeArchiveEntryPath,
+  _pdf: { westernText, fitsFont, pdfHtml },
 };

@@ -157,7 +157,7 @@ export function MergeEditor({ cwd, view, theme, typography, onClose, onOpenFile,
 
   const markResolved = async (opts = {}) => {
     const m = model();
-    const content = opts.action ? undefined : (m ? m.getValue() : undefined);
+    const content = opts.action ? undefined : (m ? m.getValue(0, true) : undefined); // with the file's BOM, as in MonacoPane's modelText (hunt 61)
     if (content != null && parseConflicts(content).conflicts.length) {
       if (!window.confirm(tf('This file still has conflict markers. Mark it as resolved anyway?'))) return;
     }

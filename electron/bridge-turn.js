@@ -130,6 +130,10 @@ function toolContext(turn, cwd, { approve = null } = {}) {
     if (t.orchestrator) ctx.orchestrator = t.orchestrator;
     ctx.depth = 1;
   }
+  // SwoopDive started by the CLI's model: it runs on this chat's runner, and the user's own words decide about a payment.
+  if (t.convId) ctx.swoopdiveFor = String(t.convId);
+  if (typeof t.runAgent === 'function') ctx.swoopdiveTurn = { runAgent: t.runAgent, provider: t.provider || null, orchestrator: t.orchestrator || null };
+  if (Array.isArray(t.messages)) ctx.userWords = require('./swoopdive-chat').lastUser(t.messages);
   if (t.permissionMode) ctx.permissionMode = t.permissionMode;
   return ctx;
 }

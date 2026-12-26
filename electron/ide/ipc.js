@@ -91,7 +91,7 @@ function register({ ipcMain: rawIpcMain, normalizeProvider, hydrateProvider, hyd
     const blocked = guardIdeFile(e);
     if (blocked) return blocked;
     if (environments.isRemoteActive()) return environments.dispatchIde('fs', 'readTree', payload || {});
-    return fsWatcher.readTree(payload && payload.cwd, payload || {});
+    return fsWatcher.readTreeAsync(payload && payload.cwd, payload || {});
   });
   ipcMain.handle('ide:readFile', (e, payload) => {
     const blocked = guardIdeFile(e, payload && payload.path);

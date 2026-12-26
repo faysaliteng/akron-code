@@ -8,15 +8,19 @@
 import { STYLES, uid, usedTokens, resolveEffectiveContextWindow, effectiveUsageForConv, fmtTokens, estimateCost, fmtCost, msgText, priceFor, copyTextToClipboard, extractMessageText, nextShownTheme } from '../utils/appHelpers.jsx';
 import { formatDoctorReport } from '../utils/doctorReport.js';
 import { startGoal, goalPrompt, goalLabel } from '../utils/goals.js';
-import { platformKeys } from '../ide/shortcuts.js';
+import { freshCopyFields } from '../utils/subchats.js';
+import { shortcutLabel } from '../ide/shortcuts.js';
+import { SWOOPDIVE_ON_EVENT } from '../utils/swoopdiveChat.js';
+import { requestSettingsFocus } from '../utils/settingsFocus.js';
 import { rewindSkippedLines } from '../utils/rewindResult.js';
 import { tf } from '../i18n-dom.js';
 import { fmtNumber } from '../utils/intl.js';
+import { planOf } from '../utils/planSteps.js';
 import { resetConfirmText, fenceFor, mdInlineText } from '../utils/r2-guards.js';
 
 export const SLASH_CTX_KEYS = [
   'active', 'activeCwd', 'activeId', 'activeProvider', 'activeSwarmEnabled', 'appendAssistant',
-  'clearActiveConversation', 'clearMemory', 'compactConversation', 'compliance', 'convs',
+  'clearActiveConversation', 'clearMemory', 'cloneSessionConfig', 'compactConversation', 'compliance', 'convs',
   'customStyles', 'cwd', 'exportConv', 'features', 'goal', 'inputRef', 'lastUsage',
   'learnCurrentSession', 'liveForActive', 'messages', 'openReview', 'openSettingsAt',
   'openTutorial', 'permissions', 'reasoningLevel', 'send', 'setAccount', 'setActiveId',
@@ -30,7 +34,7 @@ export const SLASH_CTX_KEYS = [
 export async function runSlashCommandImpl(raw, opts = {}, ctx = {}) {
   const {
     active, activeCwd, activeId, activeProvider, activeSwarmEnabled, appendAssistant,
-    clearActiveConversation, clearMemory, compactConversation, compliance, convs, customStyles,
+    clearActiveConversation, clearMemory, cloneSessionConfig, compactConversation, compliance, convs, customStyles,
     cwd, exportConv, features, goal, inputRef, lastUsage, learnCurrentSession, liveForActive,
     messages, openReview, openSettingsAt, openTutorial, permissions, reasoningLevel, send,
     setAccount, setActiveId, setActiveSkillPill, setConvs, setError, setFeatures,
@@ -40,7 +44,7 @@ export async function runSlashCommandImpl(raw, opts = {}, ctx = {}) {
     startVoiceMode, stop, stopVoiceMode, streaming, styleId, voiceMode,
   } = ctx;
   const body = String(raw || '').replace(/^\//, '');
-  const [head, ...rest] = body.trim().split(/\s+/);
+  const [head] = body.trim().split(/\s+/);
   const rawCmd = (head || '').toLowerCase();
   // Claude Code 2.1.x aliases → canonical command (matches the real registry's
   // aliases[] fields exactly; undocumented ones are noted inline).
@@ -53,10 +57,12 @@ export async function runSlashCommandImpl(raw, opts = {}, ctx = {}) {
     branch: 'fork', fork: 'fork',
     name: 'rename',
     'code-review': 'review',
+    deepdive: 'swoopdive', // its name before 1.8.62
     schedule: 'schedule', loops: 'schedule', loop: 'schedule',
   };
   const cmd = ALIAS[rawCmd] || rawCmd;
-  const argText = rest.join(' ');
+  // As typed: joining the words with one space flattened pasted code and lists (hunt 61).
+  const argText = body.trim().slice((head || '').length).trim();
   const model = activeProvider.model || '';
   // Cached prompt tokens at their own rates (a read at 0.1x input, a write at
   // 1.25x), as the token chip prices them since 1.7.21.
@@ -343,7 +349,7 @@ export async function runSlashCommandImpl(raw, opts = {}, ctx = {}) {
       try { v = await window.autobot.getVersion(); } catch (_) {}
       checks.push((v ? '✅' : '❌') + ' App runtime' + (v ? ' (' + v.app + ')' : ''));
       checks.push((activeProvider.baseURL && activeProvider.model ? '✅' : '❌') + ' Provider configured (' + (activeProvider.model || 'none') + ')');
-      checks.push((activeProvider.apiKey || activeProvider.baseURL) ? '✅' : '⚠️' + ' Credentials');
+      checks.push((activeProvider.apiKey || activeProvider.baseURL ? '✅' : '⚠️') + ' Credentials');
       let gi = null;
       try { gi = await window.autobot.gitInfo(activeCwd); } catch (_) {}
       checks.push((gi && gi.isRepo ? '✅' : '⚠️') + ' Git repo ' + (gi && gi.isRepo ? gi.root : 'not detected'));
@@ -385,6 +391,12 @@ export async function runSlashCommandImpl(raw, opts = {}, ctx = {}) {
       break;
     }
     case 'init': {
+      // An existing CLAUDE.md is the user's own text: never replaced by this template (hunt 61).
+      let mem = null;
+      try { mem = await window.autobot.getProjectMemory(cwd); } catch (_) {}
+      const slashed = (p) => String(p || '').replace(/\\/g, '/').replace(/\/+$/, '');
+      const mine = ((mem && mem.files) || []).find((f) => cwd && slashed(f.file).toLowerCase() === (slashed(cwd) + '/CLAUDE.md').toLowerCase());
+      if (mine) { note('`CLAUDE.md` already exists at `' + mine.file + '`. It was left as it is.'); break; }
       const content = [
         '# Project guide',
         '',
@@ -435,15 +447,12 @@ export async function runSlashCommandImpl(raw, opts = {}, ctx = {}) {
       break;
     }
     case 'todos': {
-      let todos = null;
-      for (let i = (messages || []).length - 1; i >= 0; i--) {
-        const m = messages[i];
-        const tool = (m.tools || []).find((t) => t && t.name === 'TodoWrite' && t.args && Array.isArray(t.args.todos));
-        if (tool) { todos = tool.args.todos; break; }
-      }
-      if (!todos || !todos.length) { note('No todo list in this conversation yet. The agent creates one with the TodoWrite tool.'); break; }
-      const mark = (s) => s === 'completed' ? '✅' : s === 'in_progress' ? '🔄' : '⬜';
-      note('**Todos**\n' + todos.map((t) => mark(t.status) + ' ' + (t.content || t.activeForm || '')).join('\n'));
+      // The newest list, with the steps ticked whose files were written after it (the model often forgets to).
+      const all = [...(messages || []), liveForActive].flatMap((m) => (m && Array.isArray(m.tools) ? m.tools : []));
+      const steps = planOf(all);
+      if (!steps.length) { note('No plan in this conversation yet. The agent makes one for a job with several steps.'); break; }
+      const mark = { done: '✅', now: '🔄', left: '➖', open: '⬜' };
+      note('**Plan**\n' + steps.map((s) => mark[s.state] + ' ' + s.text).join('\n'));
       break;
     }
     case 'plan': {
@@ -477,7 +486,8 @@ export async function runSlashCommandImpl(raw, opts = {}, ctx = {}) {
       const want = String(argText || '').trim();
       if (want) {
         const hit = convs.find((c) => c.id === want || (c.title || '').toLowerCase().includes(want.toLowerCase()));
-        if (hit) { setActiveId(hit.id); note('Resumed **' + mdInlineText(hit.title || hit.id) + '**.'); break; }
+        // A notice, not a message: a message would still land in the chat being left (hunt 61).
+        if (hit) { setActiveId(hit.id); setNotice('Resumed ' + (hit.title || hit.id) + '.'); break; }
       }
       const rows = convs.slice(0, 25).map((c) => '- `' + c.id + '` — ' + mdInlineText(c.title || 'Untitled') + ' (' + (c.messages || []).length + ' msgs)' + (c.id === activeId ? '  ← current' : ''));
       note('**Conversations**\n' + (rows.length ? rows.join('\n') : '_(none yet)_') + '\n\nUse `/resume <id-or-title>`.');
@@ -491,10 +501,11 @@ export async function runSlashCommandImpl(raw, opts = {}, ctx = {}) {
     case 'fork': {
       const conv = convs.find((c) => c.id === activeId);
       if (!conv) { note('No active conversation to fork.'); break; }
-      const copy = { ...conv, id: uid(), title: (conv.title || 'Untitled') + ' (fork)', messages: (conv.messages || []).map((m) => ({ ...m, id: uid() })), ts: Date.now() };
+      const copy = { ...conv, ...freshCopyFields(), id: uid(), title: (conv.title || 'Untitled') + ' (fork)', messages: (conv.messages || []).map((m) => ({ ...m, id: uid() })), ts: Date.now() };
       setConvs((cs) => [copy, ...cs]);
+      if (cloneSessionConfig) cloneSessionConfig(activeId, copy.id); // the fork goes on with the same model and folder
       setActiveId(copy.id);
-      note('Forked into **' + copy.title + '**.');
+      setNotice('Forked into ' + copy.title + '.');
       break;
     }
     case 'goal': {
@@ -553,6 +564,35 @@ export async function runSlashCommandImpl(raw, opts = {}, ctx = {}) {
       const task = nm ? clean.slice(nm[0].length).trim() : clean;
       if (!task) { note('Use `/best-of-n <task>` (or `/best-of-n 2 <task>` … `/best-of-n 4 <task>`): two to four models, from different vendors where you have them, each do the task in their own git worktree; Akron runs the project\'s tests in each, and a judge from another vendor picks one. Nothing reaches your folder until you send `/best-of-n apply winner` (or c1 … c4).'); break; }
       send(task, undefined, undefined, { bestOfN: { goal: task, ...(nm ? { n: Number(nm[1]) } : {}) } });
+      break;
+    }
+    case 'swoopdive': {
+      // SwoopDive from the chat: `/swoopdive <task>` turns the button at the message box on and sends the task, so the chat's own
+      // model drives; `--live` or `--background` starts the live agent instead (it needs an OpenAI or Gemini key).
+      // `/swoopdive` alone, or with SwoopDive switched off, opens its panel in Settings → Permissions & Privacy.
+      const dd = window.autobot && window.autobot.swoopdive;
+      const words = argText.split(/\s+/).filter(Boolean);
+      const flags = new Set(words.filter((w) => /^--/.test(w)).map((w) => w.slice(2).toLowerCase()));
+      const taskText = words.filter((w) => !/^--/.test(w)).join(' ').trim();
+      if (!dd || !(features && features.deepdive) || !taskText) {
+        if (dd && !(features && features.deepdive)) note('SwoopDive is switched off. Turn it on under Settings → Permissions & Privacy → SwoopDive, then try `/swoopdive <task>`.');
+        else if (!taskText) note('Tell SwoopDive what to do: `/swoopdive open Calculator and compute 12 times 7`.');
+        requestSettingsFocus('swoopdive');
+        openSettingsAt('security');
+        break;
+      }
+      if (!flags.has('live') && !flags.has('background')) {
+        if (streaming) { note('Wait for the current run to finish, then send `/swoopdive <task>` again.'); break; }
+        window.dispatchEvent(new CustomEvent(SWOOPDIVE_ON_EVENT, { detail: { convId: activeId || null } })); // SwoopDivePill turns itself on in the same tick
+        send(taskText);
+        break;
+      }
+      const mode = flags.has('background') ? 'background' : 'drive';
+      try {
+        const r = await dd('run', { task: taskText, mode });
+        if (r && r.ok) note(`**SwoopDive** started (${mode}): ${taskText}\n\nIt pauses when you move the mouse or type, and stops on Escape twice. Progress and the audit trail are in Settings → Permissions & Privacy → SwoopDive.`);
+        else note('⚠️ SwoopDive could not start: ' + ((r && r.error) || 'unknown error'));
+      } catch (e) { note('⚠️ SwoopDive could not start: ' + (e && e.message || e)); }
       break;
     }
     case 'subagents': {
@@ -660,7 +700,7 @@ export async function runSlashCommandImpl(raw, opts = {}, ctx = {}) {
       break;
     }
     case 'quit':
-      note('`/quit` — Akron Code is a GUI app, so there is no terminal to exit. ' + platformKeys('Close the window (⌘W) to quit, or use the app menu.'));
+      note('`/quit` — Akron Code is a GUI app, so there is no terminal to exit. Quit it from the app menu or the tray icon.');
       break;
     case 'pr-comments':
       note('`/pr-comments` — pull request comments are reviewed in the Artifacts / GitHub panel. Connect a repo with `/init` and view PRs there.');
@@ -684,7 +724,7 @@ export async function runSlashCommandImpl(raw, opts = {}, ctx = {}) {
       setPanel((p) => (p === 'search' ? 'chats' : 'search'));
       break;
     case 'alias':
-      note('`/alias` — command aliases are configured in Settings → Commands. Project commands live in `.claude/commands/*.md`.');
+      note('Akron Code has no command aliases. A command of your own is a file: `.claude/commands/name.md` in the project gives you `/name`.');
       break;
     case 'focus':
       note('`/focus` — narrow the working set with a project (Projects panel) or `/add-dir`.');
@@ -707,8 +747,9 @@ export async function runSlashCommandImpl(raw, opts = {}, ctx = {}) {
     // ---------- remaining Claude Code 2.1.x commands implemented in the GUI ----------
     case 'rename': {
       if (!argText) { note('Usage: `/rename <new title>` (alias: `/name`).'); break; }
-      setConvs((cs) => cs.map((c) => (c.id === activeId ? { ...c, title: argText } : c)));
-      note('Renamed this conversation to **' + mdInlineText(argText) + '**.');
+      const title = argText.replace(/\s+/g, ' ');
+      setConvs((cs) => cs.map((c) => (c.id === activeId ? { ...c, title } : c)));
+      note('Renamed this conversation to **' + mdInlineText(title) + '**.');
       break;
     }
     case 'toggle-memory': {
@@ -789,9 +830,10 @@ export async function runSlashCommandImpl(raw, opts = {}, ctx = {}) {
     case 'chrome': {
       const on = !features.chrome;
       const next = { ...features, chrome: on };
+      const r = await window.autobot.setFeatures(next); // main may ask first; after a no nothing changes
+      if (r && r.declined) { note('Nothing was changed.'); break; }
       setFeatures(next);
-      window.autobot.setFeatures(next);
-      note('Chrome control (CDP) is now **' + (on ? 'ON' : 'OFF') + '**. Point it at a running Chrome with `--remote-debugging-port=9222` (Settings → Chrome host/port).');
+      note('Chrome control (CDP) is now **' + (on ? 'ON' : 'OFF') + '**. Point it at a running Chrome with `--remote-debugging-port=9222` (Settings → Permissions & Privacy, Chrome host and port).');
       break;
     }
     case 'daemon': {
@@ -807,9 +849,10 @@ export async function runSlashCommandImpl(raw, opts = {}, ctx = {}) {
     case 'remote-env': {
       const on = !features.remoteControl;
       const next = { ...features, remoteControl: on };
+      const r = await window.autobot.setFeatures(next);
+      if (r && r.declined) { note('Nothing was changed.'); break; }
       setFeatures(next);
-      window.autobot.setFeatures(next);
-      note('Remote control is now **' + (on ? 'ON' : 'OFF') + '** (Settings → Features). Akron Code has no cloud workspace, so remote sessions run against this machine.');
+      note('Remote control is now **' + (on ? 'ON' : 'OFF') + '** (Settings → Capabilities & Tools). Akron Code has no cloud workspace, so remote sessions run against this machine.');
       break;
     }
     case 'setup-bedrock': {
@@ -826,7 +869,7 @@ export async function runSlashCommandImpl(raw, opts = {}, ctx = {}) {
     }
     case 'ide': {
       setWorkbenchMode('ide');
-      note('Switched to **IDE Mode** (Monaco Editor, File Explorer, Search, Source Control & PTY Terminal). ' + platformKeys('Press `⌘⇧E` to toggle back.'));
+      note('Switched to **IDE Mode** (Monaco Editor, File Explorer, Search, Source Control & PTY Terminal). ' + (shortcutLabel('toggleWorkbench') ? 'Press `' + shortcutLabel('toggleWorkbench') + '` to toggle back.' : ''));
       break;
     }
     case 'desktop': {
@@ -838,7 +881,7 @@ export async function runSlashCommandImpl(raw, opts = {}, ctx = {}) {
       break;
     }
     case 'keybindings': {
-      note('Keybindings are configured in **Settings → Shortcuts** (they are stored with the app, not in a JSON file). ' + platformKeys('Press `⌘K` for the command palette.'));
+      note('Keyboard shortcuts are changed in **Settings → Shortcuts**; your own are kept in `~/.autobot/keybindings.json`.' + (shortcutLabel('commandCenter') ? ' Press `' + shortcutLabel('commandCenter') + '` for the command palette.' : ''));
       break;
     }
     case 'scroll-speed': {
@@ -861,7 +904,7 @@ export async function runSlashCommandImpl(raw, opts = {}, ctx = {}) {
     }
     case 'release-notes': {
       let v = '';
-      try { v = (await window.autobot.getVersion()) || ''; } catch (_) {}
+      try { v = ((await window.autobot.getVersion()) || {}).app || ''; } catch (_) {}
       note('**Akron Code** ' + (v ? 'v' + v : '') + ' — no changelog feed is bundled; release notes ship with each build at akronlogic.com.');
       break;
     }
@@ -923,7 +966,8 @@ export async function runSlashCommandImpl(raw, opts = {}, ctx = {}) {
     default: {
       // MCP Prompt / REA guided workflow: `/mcp:<serverId>:<promptName> [args]`
       if (/^mcp:[^:\s]+:[^:\s]+$/i.test(cmd)) {
-        const [, serverId, ...restParts] = cmd.split(':');
+        // The names as typed: server ids and prompt names keep their capitals (hunt 61).
+        const [, serverId, ...restParts] = head.split(':');
         const promptName = restParts.join(':');
         try {
           const expanded = await window.autobot.expandMcpPrompt({ serverId, name: promptName, argText, cwd });

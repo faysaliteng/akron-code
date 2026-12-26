@@ -10,3 +10,7 @@ pre, code, kbd, samp,
   unicode-bidi: isolate;
   text-align: left;
 }
+/* What SwoopDive's hands do is said in words, no code: the sentence runs the way the language does. */
+[dir="rtl"] :is(.tool-args, .live-tool-target).in-words { direction: rtl; text-align: start; }
+/* A chat's name and a waiting message in another script: cut at their end, never at their beginning, and still on the page's side. */
+[dir="rtl"] :is(.conv-title-text, .queue-chip-text) { text-align: -webkit-match-parent; }

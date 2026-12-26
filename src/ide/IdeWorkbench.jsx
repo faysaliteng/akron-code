@@ -24,7 +24,11 @@ import { shortcutLabels } from './shortcuts';
 import './ide.css';
 import { ActivityIcon } from './ActivityIcons.jsx';
 import { setVisibleInterval, clearVisibleInterval } from '../utils/visibilityTimers.js';
+import { isReload } from '../utils/reloadPage.js';
 import { useWorkbenchHiddenRef } from '../components/KeepAlive.jsx';
+import { useWindowShape } from '../hooks/useWindowShape.js';
+import { windowShape } from '../utils/narrowWindow.js';
+import { createRefreshGate } from './refreshGate.js';
 import { tf } from '../i18n-dom.js'; // sentences with a file name in them, translated as one string (hunt 57 item 7)
 
 function relPathOf(cwd, filePath) {
@@ -96,6 +100,7 @@ export function IdeWorkbench({
   const [bottomH, setBottomH] = useState(210);
   const [rightOpen, setRightOpen] = useState(true);
   const [rightW, setRightW] = useState(390);
+  const { ideNarrow } = useWindowShape(); // only the talk has room: the rest keeps its size out of sight (styles/narrow-window.css)
 
   const [treeNodes, setTreeNodes] = useState([]);
   const [gitStatus, setGitStatus] = useState(null);
@@ -114,7 +119,7 @@ export function IdeWorkbench({
   const [livePreview, setLivePreview] = useState(null); // null (closed) | { max: boolean }
   const [monacoMarkers, setMonacoMarkers] = useState([]);
   const [lspMarkers, setLspMarkers] = useState([]);
-  const [lspInfo, setLspInfo] = useState({});
+  const [lspInfo, setLspInfo] = useState(null); // { language: { available, running } }, null until asked for
   const [outputLogs, setOutputLogs] = useState([]);
   const [cursorCtx, setCursorCtx] = useState(null);
   const [ctxFlags, setCtxFlags] = useState({ file: true, selection: true, problems: false });
@@ -129,6 +134,20 @@ export function IdeWorkbench({
     if (tabs.length && !tabs.some((t) => t.path === activeTabPath)) setActiveTabPath(tabs[tabs.length - 1].path);
   }, [tabs, activeTabPath]);
   const rootRef = useRef(null);
+  // The editor and the terminal keep the size they had in the wide window while a narrow one shows only the talk: no line is
+  // wrapped anew, nothing scrolls away, and they stand as they stood when the window is wide again.
+  useEffect(() => {
+    const root = rootRef.current; const col = root && root.querySelector('.ide-center-col');
+    if (!col || typeof ResizeObserver === 'undefined') return undefined;
+    const seen = new ResizeObserver(() => {
+      if (windowShape() !== 'wide' || !col.offsetWidth) return;
+      root.style.setProperty('--ide-center-w', `${col.offsetWidth}px`); root.style.setProperty('--ide-center-h', `${col.offsetHeight}px`);
+    });
+    seen.observe(col);
+    return () => seen.disconnect();
+  }, []);
+  const wbHiddenRef = useWorkbenchHiddenRef(); // item 117: this view stays mounted behind the chat
+  const wbHidden = wbHiddenRef.current;
   const closedTabsRef = useRef([]); // most recently closed last, for Reopen Closed Editor
   const allowUnloadRef = useRef(false);
   const reloadKeyAtRef = useRef(0);
@@ -149,18 +168,28 @@ export function IdeWorkbench({
   const filesExcludeRef = useRef(filesExcludeKey);
   filesExcludeRef.current = filesExcludeKey;
   const treeReqRef = useRef(0);
-  const refreshTree = useCallback(async () => {
-    if (!cwd || !window.autobot?.ideReadTree) return;
-    const req = ++treeReqRef.current;
-    const exclude = filesExcludeRef.current ? filesExcludeRef.current.split('\n') : [];
-    const res = await window.autobot.ideReadTree({ cwd, exclude });
-    if (req === treeReqRef.current && res && res.ok) {
-      const key = filesExcludeRef.current;
-      const hidden = excludeMatcher(key ? key.split('\n') : []);
-      const prune = (nodes) => (nodes || []).filter((n) => !hidden(n.relPath || '')).map((n) => (Array.isArray(n.children) ? { ...n, children: prune(n.children) } : n));
-      setTreeNodes(key ? prune(res.nodes) : (res.nodes || []));
-    }
+  const [treeLeft, setTreeLeft] = useState({ partial: false, cut: 0 }); // a large project: what the tree has not read
+  // The tree, or a part of it (`under`: one folder; `maxEntries`: all files, for quick open).
+  const readNodes = useCallback(async (more = {}) => {
+    if (!cwd || !window.autobot?.ideReadTree) return null;
+    const key = filesExcludeRef.current;
+    const res = await window.autobot.ideReadTree({ cwd, exclude: key ? key.split('\n') : [], ...more });
+    if (!res || !res.ok) return null;
+    if (more.under && res.under !== more.under) return null; // an older Akron on the other computer sent the whole tree
+    const now = filesExcludeRef.current;
+    const hidden = excludeMatcher(now ? now.split('\n') : []);
+    const prune = (nodes) => (nodes || []).filter((n) => !hidden(n.relPath || '')).map((n) => (Array.isArray(n.children) ? { ...n, children: prune(n.children) } : n));
+    return { nodes: now ? prune(res.nodes) : (res.nodes || []), cut: res.cut || 0, partial: !!(res.truncated || res.deeper) };
   }, [cwd]);
+  const refreshTree = useCallback(async () => {
+    const req = ++treeReqRef.current;
+    const got = await readNodes();
+    if (req !== treeReqRef.current || !got) return;
+    setTreeNodes(got.nodes);
+    setTreeLeft({ partial: got.partial, cut: got.cut });
+  }, [readNodes]);
+  const readFolder = useCallback((relPath) => readNodes({ under: relPath }), [readNodes]);
+  const readAllFiles = useCallback(() => readNodes({ maxEntries: 50000, maxDepth: 24 }), [readNodes]);
   const filesExcludeSeen = useRef(filesExcludeKey);
   useEffect(() => {
     if (filesExcludeSeen.current === filesExcludeKey) return;
@@ -190,6 +219,8 @@ export function IdeWorkbench({
 
   const openFile = useCallback(async (filePath, line = null, col = null, opts = {}) => {
     if (!filePath || !window.autobot?.ideReadFile) return;
+    // The file opens in the editor: a Source Control diff or the mind map still over it hid the file (hunt 61).
+    if (!opts.silent) { setScmView(null); setShowMindMap(false); }
     const existing = tabsRef.current.find((t) => normPath(t.path) === normPath(filePath));
     if (existing) {
       if (!opts.silent) setActiveTabPath(existing.path);
@@ -198,6 +229,7 @@ export function IdeWorkbench({
       return;
     }
     const r = await window.autobot.ideReadFile({ path: filePath });
+    if (opts.stale && opts.stale()) return; // the workspace changed meanwhile: not a tab of the new one
     if (!r || !r.ok) {
       const missing = /ENOENT|no such file/i.test(String((r && r.error) || ''));
       if (missing) { if (!opts.silent) setNotice && setNotice(`${String(filePath).split(/[\\/]/).pop()} was moved or deleted, so it can't be opened.`); }
@@ -264,7 +296,7 @@ export function IdeWorkbench({
       pathForUri: (uri) => tabPathForUri(tabsRef.current, uri),
       notify: (msg) => setNotice && setNotice(msg),
     }));
-    window.autobot?.ideLspStatus?.({ cwd }).then((st) => !cancelled && st && setLspInfo(st)).catch(() => {});
+    setLspInfo(null);
     window.autobot?.ideWatchWorkspace?.({ cwd }).catch(() => {});
 
     (async () => {
@@ -291,7 +323,7 @@ export function IdeWorkbench({
           if (Array.isArray(ly.openTabs) && ly.openTabs.length) {
             for (const ot of ly.openTabs) {
               if (cancelled) break;
-              await openFile(ot.path, null, null, { silent: true, pinned: !!ot.pinned });
+              await openFile(ot.path, null, null, { silent: true, pinned: !!ot.pinned, stale: () => cancelled });
             }
             if (!cancelled) {
               // Never leave a restored tab showing the welcome page: fall back to the last tab
@@ -417,13 +449,31 @@ export function IdeWorkbench({
     return () => clearVisibleInterval(t);
   }, [cwd]);
 
+  // The language servers are looked up on disk, which can take a second or two on Windows: only the Output tab
+  // shows them, so they are asked for while it is open, not on the way into the IDE.
+  const outputShown = bottomTab === 'output' && !wbHidden;
+  useEffect(() => {
+    if (!outputShown || !cwd || !window.autobot?.ideLspStatus) return undefined;
+    let cancelled = false;
+    window.autobot.ideLspStatus({ cwd }).then((st) => { if (!cancelled) setLspInfo(st || {}); }).catch(() => { if (!cancelled) setLspInfo({}); });
+    return () => { cancelled = true; };
+  }, [outputShown, cwd]);
+
+  // Tree and git after changes on disk: one refresh per burst, none while hidden (refreshGate.js).
+  const diskGateRef = useRef(null);
+  useEffect(() => {
+    const gate = createRefreshGate({ run: () => Promise.all([refreshTree(), refreshGit()]), isHidden: () => wbHiddenRef.current });
+    diskGateRef.current = gate;
+    return () => gate.stop();
+  }, [refreshTree, refreshGit]);
+  useEffect(() => { if (!wbHidden && diskGateRef.current) diskGateRef.current.shown(); }, [wbHidden]);
+
   // Auto-reload clean tabs when disk changes (e.g. Agent/Swarm wrote files)
   useEffect(() => {
     if (!window.autobot?.onIdeFsChanged) return undefined;
     return window.autobot.onIdeFsChanged(async (evt) => {
       if (!evt || evt.cwd !== cwd) return;
-      refreshTree();
-      refreshGit();
+      if (diskGateRef.current) diskGateRef.current.changed();
       const changed = new Set((evt.events || []).map((e) => normPath(e.path)));
       for (const tab of tabsRef.current) {
         if (!changed.has(normPath(tab.path))) continue;
@@ -449,13 +499,13 @@ export function IdeWorkbench({
         }
       }
     });
-  }, [cwd, refreshTree, refreshGit, logOutput]);
+  }, [cwd, logOutput]);
 
   useEffect(() => {
     if (!window.autobot?.onIdeLspDiagnostics) return undefined;
     return window.autobot.onIdeLspDiagnostics((evt) => {
       if (!evt || !evt.file) return;
-      const mapped = (evt.diagnostics || []).map((d) => ({
+      const mapped = (evt.diagnostics || []).filter((d) => d && d.severity !== 4).map((d) => ({ // 4 = a hint, no problem
         file: evt.file,
         relPath: relPathOf(cwd, evt.file),
         line: ((d.range && d.range.start && d.range.start.line) || 0) + 1,
@@ -605,17 +655,17 @@ export function IdeWorkbench({
       if (!dirty.length) return undefined;
       e.preventDefault();
       e.returnValue = '';
-      const isReload = Date.now() - reloadKeyAtRef.current < 2000;
+      const reloading = isReload(reloadKeyAtRef.current);
       setTimeout(async () => {
         const names = dirty.slice(0, 3).map((t) => t.name).join(', ') + (dirty.length > 3 ? ` and ${dirty.length - 3} more` : '');
-        if (window.confirm(`Save changes to ${names} before ${isReload ? 'reloading' : 'closing'}?`)) {
+        if (window.confirm(`Save changes to ${names} before ${reloading ? 'reloading' : 'closing'}?`)) {
           if (!(await saveAll())) return;
-        } else if (!window.confirm(`${isReload ? 'Reload' : 'Close'} without saving? Unsaved changes to ${names} will be lost.`)) {
+        } else if (!window.confirm(`${reloading ? 'Reload' : 'Close'} without saving? Unsaved changes to ${names} will be lost.`)) {
           return;
         }
         allowUnloadRef.current = true;
         setTimeout(() => { allowUnloadRef.current = false; }, 5000); // in case the close is intercepted
-        if (isReload) window.location.reload();
+        if (reloading) window.location.reload();
         else window.close();
       }, 0);
       return '';
@@ -721,11 +771,13 @@ export function IdeWorkbench({
   const startDrag = (axis, initialVal, setter, minVal, maxVal, invert = false) => (e) => {
     e.preventDefault();
     const start = axis === 'x' ? e.clientX : e.clientY;
+    // Right to left the columns are mirrored, so the same drag means the opposite.
+    const rtl = axis === 'x' && getComputedStyle(e.currentTarget.parentElement).direction === 'rtl';
     // While dragging, webviews/iframes and the editor must not swallow mousemove.
     document.body.classList.add(axis === 'x' ? 'ide-dragging-x' : 'ide-dragging-y');
     const onMove = (ev) => {
       const cur = axis === 'x' ? ev.clientX : ev.clientY;
-      const delta = invert ? (start - cur) : (cur - start);
+      const delta = invert !== rtl ? (start - cur) : (cur - start);
       const max = typeof maxVal === 'function' ? maxVal() : maxVal;
       setter(Math.max(minVal, Math.min(Math.max(minVal, max), initialVal + delta)));
     };
@@ -739,7 +791,6 @@ export function IdeWorkbench({
   };
 
   // IDE shortcuts (Ctrl/Cmd + P, Shift+O, Shift+F, J, B)
-  const wbHiddenRef = useWorkbenchHiddenRef();
   useEffect(() => {
     const onKey = (e) => {
       if (wbHiddenRef.current) return; // item 117: this view is mounted but hidden
@@ -758,6 +809,11 @@ export function IdeWorkbench({
       } else if (is('saveAll')) {
         e.preventDefault();
         saveAll();
+      } else if (is('save') && focusInIde && curTab && !e.defaultPrevented) {
+        // The code editor saves by itself and stops the key there. The diff view, a notebook and the
+        // Markdown preview had no save key, though the button beside them shows it (hunt 61).
+        e.preventDefault();
+        saveTab(curTab.path);
       } else if (is('goToLine')) {
         e.preventDefault();
         openGoToLine();
@@ -788,7 +844,7 @@ export function IdeWorkbench({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [activeTabPath, closeTab, saveAll, openFile]);
+  }, [activeTabPath, closeTab, saveAll, saveTab, openFile]);
 
   // LSP diagnostics also land on open models as 'lsp' markers, so drop the duplicates.
   const allProblems = dedupeProblems([...monacoMarkers, ...lspMarkers]);
@@ -983,6 +1039,8 @@ export function IdeWorkbench({
                 <FileTree
                   cwd={cwd}
                   nodes={treeNodes}
+                  cut={treeLeft.cut}
+                  onReadFolder={readFolder}
                   gitStatus={gitStatus}
                   activeFile={activeTabPath}
                   onOpenFile={(p) => openFile(p)}
@@ -1150,6 +1208,7 @@ export function IdeWorkbench({
                 tab && tab.path && tab.path.toLowerCase().endsWith('.ipynb') && !diffState
                   ? (
                     <NotebookPane
+                      key={tab.path} // a cell that ends after a switch to another notebook wrote that one's cells into this file (hunt 61)
                       tab={tab}
                       cwd={cwd}
                       onChangeContent={changeTabContent}
@@ -1211,7 +1270,8 @@ export function IdeWorkbench({
                   theme={theme}
                   typography={typography}
                   initialBuffer={initialTermBuffer}
-                  onSerializeChange={(s) => {
+                  onSerializeChange={(s, from) => {
+                    if (from !== undefined && from !== cwd) return; // the last text of the previous workspace's terminal
                     termSerializedRef.current = s || '';
                   }}
                   onSendToAgent={(snippet, opts) => {
@@ -1233,7 +1293,7 @@ export function IdeWorkbench({
               {bottomTab === 'output' && (
                 <div className="ide-output-panel">
                   <div className="ide-output-lsp">
-                    LSP Bridges: {Object.entries(lspInfo).filter(([, v]) => v.available).map(([k, v]) => `${k}: ${v.running ? 'running' : 'ready'}`).join(' · ') || 'none installed (built-in Monaco active; palette → Language Server: Install for Current File)'}
+                    LSP Bridges: {!lspInfo ? '…' : Object.entries(lspInfo).filter(([, v]) => v.available).map(([k, v]) => `${k}: ${v.running ? 'running' : 'ready'}`).join(' · ') || 'none installed (built-in Monaco active; palette → Language Server: Install for Current File)'}
                   </div>
                   <pre>{outputLogs.join('\n') || 'Workspace watcher and Monaco workers ready.'}</pre>
                 </div>
@@ -1246,7 +1306,7 @@ export function IdeWorkbench({
         </div>
 
         {/* Zone 4: Right Akron Code Agent & Swarm Dock */}
-        {rightOpen && (
+        {(rightOpen || ideNarrow) && (
           <>
             <div className="ide-resizer-v" onMouseDown={startDrag('x', rightW, setRightW, 300, (() => { const c = rootRef.current && rootRef.current.querySelector('.ide-center-col'); const room = rightW + ((c && c.clientWidth) || 800) - 380; return () => Math.min(720, room); })(), true)} />
             <aside className="ide-agent-dock" style={{ width: rightW }}>
@@ -1320,6 +1380,7 @@ export function IdeWorkbench({
           mode={quickOpen.mode}
           initialQuery={quickOpen.initialQuery || ''}
           treeNodes={treeNodes}
+          loadFiles={treeLeft.partial ? readAllFiles : null}
           symbols={quickOpen.symbols}
           commands={ideCommands}
           onSelectFile={(p) => openFile(p)}

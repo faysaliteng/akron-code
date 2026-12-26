@@ -1,5 +1,7 @@
 # Akron Code `v1.6.9` on Windows 11 & 10 (`x64` & `ARM64`)
 
+> **Install:** get Akron Code from the [Microsoft Store](https://apps.microsoft.com/detail/9PHLPQRTBXDP). Since 24 December 2026 no `.exe` is offered for download any more; what follows describes the Windows build itself.
+
 Akron Code ships native **NSIS Setup installers** (`AkronCode-1.6.9-win-setup-x64.exe` and `AkronCode-1.6.9-win-setup-arm64.exe`) and a **Portable executable** (`AkronCode-1.6.9-win-portable-x64.exe`), plus zero-`node-gyp` PowerShell/C# Per-Monitor DPI v2 `user32.dll` + `SendInput` Unicode + `UIAutomationClient` Windows Computer Use 2.0 with live Emerald HUD & `Stop (Esc)` pill.
 
 ---
@@ -12,7 +14,7 @@ Akron Code ships native **NSIS Setup installers** (`AkronCode-1.6.9-win-setup-x6
 | Electron Security Fuses & ASAR Brand Seal (`scripts/harden-fuses.js`, `electron/brand-guard.js`) | `RunAsNode=0`, `OnlyLoadAppFromAsar=1`, `EnableEmbeddedAsarIntegrityValidation=1`, plus CI extracted-ASAR `verifyBrandIntegrity()` on Windows |
 | Live Windows 11 ARM64 VM Verification (`v1.6.9`) | Silent NSIS `/S` install (`FileVersion 1.6.9`), `COLD_BOOT_OK` (`15` checked files, `0` console errors), standalone `%LOCALAPPDATA%\AkronLogic\Akron Browser Bot\akron-browser-bot.crx`, native `CopyFromScreen` / `UIAutomationClient` check, and live GUI window launch |
 | Stdio Broken-Pipe Hardening (`electron/main.js`) | `EPIPE` / `ERR_STREAM_DESTROYED` guards on `process.stdout` / `process.stderr` + `uncaughtException` prevent GUI launch console crashes |
-| Windows Computer Use 2.0 (`electron/computer-win-linux.js`, `electron/computer-hud.js`) | Per-Monitor DPI v2 (`SetProcessDpiAwarenessContext(-4)`), `SendInput` Unicode (`KEYEVENTF_UNICODE`) + OEM key chords, 60Hz cubic glide, `winAppMenu` UIAutomation, Emerald HUD + `Stop (Esc)` pill, and `desktopCapturer` fallback |
+| SwoopDive on Windows (`electron/computer-win-linux.js`, `electron/computer-hud.js`) | Per-Monitor DPI v2 (`SetProcessDpiAwarenessContext(-4)`), `SendInput` Unicode (`KEYEVENTF_UNICODE`) + OEM key chords, 60Hz cubic glide, `winAppMenu` UIAutomation, Emerald HUD + `Stop (Esc)` pill, and `desktopCapturer` fallback |
 
 ---
 

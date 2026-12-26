@@ -79,6 +79,6 @@ test('F13 (source): codex exec, the stdin form and the app-server all carry it',
   const cli = read('cli-runner.js');
   // The per-turn form also names the opt-in bridge groups the request asks for (tool-bridge optInGroupsFor).
   assert.equal((cli.match(/\['exec', '--json', '--skip-git-repo-check', '-C', cwd, \.\.\.require\('\.\/tool-bridge'\)\.codexMcpArgs\(\)\]/g) || []).length, 1);
-  assert.equal((cli.match(/\['exec', '--json', '--skip-git-repo-check', '-C', cwd, \.\.\.tb\.codexMcpArgs\(undefined, undefined, tb\.optInGroupsFor\(prompt\), opts\.convId\)\]/g) || []).length, 1);
-  assert.ok(read('codex-app-server.js').includes("bin, ['app-server', ...require('./tool-bridge').codexMcpArgs(undefined, undefined, null, convId)]"));
+  assert.equal((cli.match(/\['exec', '--json', '--skip-git-repo-check', '-C', cwd, \.\.\.tb\.codexMcpArgs\(undefined, undefined, \[\.\.\.tb\.optInGroupsFor\(prompt\), \.\.\.\(isSingleTurn \|\| opts\.leanTurn \? \[\] : \['plan'\]\)\], opts\.convId\)\]/g) || []).length, 1);
+  assert.ok(read('codex-app-server.js').includes("bin, ['app-server', ...require('./tool-bridge').codexMcpArgs(undefined, undefined, ['plan'], convId)]"));
 });

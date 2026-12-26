@@ -30,7 +30,13 @@ function git(args, cwd, timeout = 30000) {
   });
 }
 
-const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return path.resolve(p); } };
+// The native realpath first: on Windows only it expands 8.3 short names (a TEMP folder with a LONGNA~1 part, where
+// Akron makes its worktrees) and the true letter case, while `git rev-parse --show-toplevel` prints the long form, so the
+// JS one left the two different and every Delete / Sleep of such a worktree was refused as "only a folder inside it".
+const real = (p) => {
+  try { return (fs.realpathSync.native || fs.realpathSync)(p); } catch (_) { /* the JS walk, then the plain path */ }
+  try { return fs.realpathSync(p); } catch (_) { return path.resolve(p); }
+};
 
 /** `git status --porcelain=v1 -z --ignored=matching` output -> { changed, untracked, ignored } (paths). */
 function parseStatus(raw) {

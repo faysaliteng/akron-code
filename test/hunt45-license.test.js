@@ -106,7 +106,7 @@ test('1b: email + licence on file but no token → needs-sign-in with a message 
   });
   const gate = fs.readFileSync(path.join(ROOT, 'src', 'components', 'LicenseGate.jsx'), 'utf8');
   assert.match(gate, /st\.reason !== 'needs-sign-in'/, 'needs-sign-in shows the sign-in form, not "Check your account"');
-  assert.match(gate, /st\.reason === 'needs-sign-in' \? \(st\.message/);
+  assert.match(gate, /st\.reason !== 'needs-sign-in' \? '' : st\.signInAgain && st\.email\s*\? tf\([^\n]*\n\s*: \(st\.message/);
 });
 
 test('2: browser sign-in keeps polling through timeouts, offline, 5xx and 429; only denied/expired/invalid_poll_token end it', async () => {

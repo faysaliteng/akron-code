@@ -29,7 +29,7 @@ function isFreeRow(r) {
 function tierOf(model) {
   const m = String(model || '').toLowerCase();
   if (/fable|opus|ultra|o3-pro|-pro\b|\bpro\b|max\b/.test(m)) return 3;
-  if (/haiku|flash|mini|nano|lite|small|\bfast\b|-fast|turbo/.test(m)) return 1;
+  if (/haiku|flash|(?<!ge)mini|nano|lite|small|\bfast\b|-fast|turbo/.test(m)) return 1;
   return 2;
 }
 

@@ -19,6 +19,8 @@ const COMPACT_MARGIN = 12;
 // Long enough to cover a model thinking between steps: restoring mid-run pulled
 // Akron forward and the next click only re-activated the target app.
 const COMPACT_RESTORE_MS = 60000;
+// A SwoopDive run says when it is over, so there is nothing to wait for: its result is in the window it made small.
+const COMPACT_AFTER_RUN_MS = 4000;
 const SPLIT_MIN = { width: 480, height: 500 };
 // Hunt 57: the most windows "Open in new window" may have open at once, and the keep-awake key limits.
 const MAX_WINDOWS = 24;
@@ -49,7 +51,7 @@ function compactRect(wa) {
   };
 }
 
-function register({ ipcMain, BrowserWindow, screen, createWindow, mainWindow, hud }) {
+function register({ ipcMain, BrowserWindow, screen, createWindow, mainWindow, hud, platform = process.platform }) {
   const minSizeOf = new WeakMap();
   // Hunt 57: only the app's own window opens windows, and never more than MAX_WINDOWS at once (a page script
   // in a loop used to open windows until the machine ran out of memory).
@@ -163,6 +165,14 @@ function register({ ipcMain, BrowserWindow, screen, createWindow, mainWindow, hu
   // -------------------------------------------------------------- compact
   let compact = null; // { win, bounds, maximized, onTop }
   let restoreTimer = null;
+  let topTimer = null;
+
+  // Now and then Windows lays an ordinary window over one that is set to be on top and leaves it there. So the small
+  // window asks for its place again while it is shown, except while the user is in it: a list it has open would close.
+  function keepOnTop() {
+    const w = compact && compact.win;
+    if (w && !w.isDestroyed() && w.isVisible() && !w.isMinimized() && !w.isFocused()) w.setAlwaysOnTop(true, 'floating');
+  }
 
   function enterCompact() {
     if (compact) return;
@@ -174,11 +184,13 @@ function register({ ipcMain, BrowserWindow, screen, createWindow, mainWindow, hu
     win.setMinimumSize(340, 400);
     win.setBounds(compactRect(screen.getDisplayMatching(compact.bounds).workArea));
     win.setAlwaysOnTop(true, 'floating');
+    if (platform === 'win32') { topTimer = setInterval(keepOnTop, 300); if (topTimer.unref) topTimer.unref(); }
     sendMode(win, { compact: true });
   }
 
   async function exitCompact() {
     if (restoreTimer) { clearTimeout(restoreTimer); restoreTimer = null; }
+    if (topTimer) { clearInterval(topTimer); topTimer = null; }
     const c = compact;
     compact = null;
     if (!c || c.win.isDestroyed()) return;
@@ -202,15 +214,25 @@ function register({ ipcMain, BrowserWindow, screen, createWindow, mainWindow, hu
     } catch (_) {}
   }
 
+  let runEndedAt = 0;
   if (hud && typeof hud.onActivity === 'function') {
     hud.onActivity(() => {
       if (process.env.AKRON_NO_COMPACT === '1') return;
+      if (Date.now() - runEndedAt < 1000) return; // a badge update of the run that just ended, arriving late
       enterCompact();
       if (restoreTimer) clearTimeout(restoreTimer);
       restoreTimer = setTimeout(exitCompact, COMPACT_RESTORE_MS);
     });
   }
   if (hud && typeof hud.onStop === 'function') hud.onStop(() => exitCompact());
+  if (hud && typeof hud.onSessionEnd === 'function') {
+    hud.onSessionEnd(() => {
+      runEndedAt = Date.now();
+      if (!compact) return;
+      if (restoreTimer) clearTimeout(restoreTimer);
+      restoreTimer = setTimeout(exitCompact, COMPACT_AFTER_RUN_MS);
+    });
+  }
 
   // Copy an image from a chat message to the system clipboard (paste anywhere).
   ipcMain.handle('autobot:clipboardWriteImage', (_e, dataUrl) => {

@@ -304,7 +304,7 @@
   font-weight: 500;
   max-width: 100%;
 }
-.mp-pin-pill:hover { border-color: var(--border-strong); background: var(--bg-300); }
+.mp-pin-pill:hover, .mp-pin-pill.kb-focus { border-color: var(--border-strong); background: var(--bg-300); }
 .mp-pin-pill.on { border-color: var(--accent); background: var(--accent-soft); color: var(--text-000); }
 
 /* Badges: Tier / Plan / Context Window */
@@ -335,7 +335,7 @@
 }
 .mp-chip:hover { color: var(--text-100); border-color: var(--text-400); }
 .mp-chip.on { color: var(--accent-text); border-color: rgba(52, 211, 153, 0.45); background: rgba(52, 211, 153, 0.12); }
-.mp-chip.confirm { color: #fbbf24; border-color: rgba(251, 191, 36, 0.5); background: rgba(251, 191, 36, 0.1); }
+.mp-chip.confirm { color: var(--warn-ink, #fbbf24); border-color: rgba(251, 191, 36, 0.5); background: rgba(251, 191, 36, 0.1); }
 .mp-chip:focus-visible { outline: 1px solid var(--accent-text); outline-offset: 1px; }
 
 /* Subscription Provider Cards */
@@ -391,7 +391,7 @@
   flex-shrink: 0;
 }
 .mp-signin-btn:hover { border-color: var(--accent); background: var(--accent-soft); }
-.mp-signin-btn.primary { background: var(--accent); color: #052e16; border-color: var(--accent); }
+.mp-signin-btn.primary { background: var(--accent); color: var(--on-accent, #052e16); border-color: var(--accent); }
 .mp-signin-btn.primary:hover { filter: brightness(1.06); }
 
 .mp-acct-chip-row {
@@ -472,8 +472,8 @@
   line-height: 1;
   flex-shrink: 0;
 }
-.mp-star-btn:hover { color: #fbbf24; background: rgba(251, 191, 36, 0.12); }
-.mp-star-btn.on { color: #fbbf24; }
+.mp-star-btn:hover { color: var(--warn-ink, #fbbf24); background: rgba(251, 191, 36, 0.12); }
+.mp-star-btn.on { color: var(--warn-ink, #fbbf24); }
 
 .mp-grid {
   display: grid;

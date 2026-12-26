@@ -51,7 +51,11 @@ async function makeSandbox(cwd) {
     for (let i = 0; i < parts.length; i++) {
       const xy = parts[i].slice(0, 2);
       let rel = parts[i].slice(3);
-      if (xy[0] === 'R' || xy[0] === 'C') i += 1; // renames carry the old path next
+      if (xy[0] === 'R' || xy[0] === 'C') {
+        i += 1; // renames carry the old path next
+        const old = xy[0] === 'R' ? sandboxPath(dir, parts[i]) : '';
+        if (old && !fs.existsSync(path.join(gitRoot, parts[i]))) { try { if (insideReal(dir, path.dirname(old))) fs.rmSync(old, { force: true }); } catch (_) {} }
+      }
       const src = path.join(gitRoot, rel);
       // Hunt 58: every write stays inside the sandbox. A `..` path, or a directory that is a symlink in HEAD
       // (checked out as a link in the worktree), would otherwise copy or delete a file outside it.

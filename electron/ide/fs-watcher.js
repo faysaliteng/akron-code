@@ -53,48 +53,46 @@ function detectLanguage(filePath) {
   return EXT_LANG[ext] || 'plaintext';
 }
 
+// The same .gitignore reading as the code index: "/build" is the root folder only, "logs/" a folder only, and
+// "!.env.example" shows a file again.
 function parseGitignore(cwd) {
-  const rules = [];
+  const { compileIgnoreLine } = require('./codebase-index');
   try {
-    const gi = path.join(cwd, '.gitignore');
-    if (!fs.existsSync(gi)) return rules;
-    const raw = fs.readFileSync(gi, 'utf8');
-    for (const line of raw.split(/\r?\n/)) {
-      const s = line.trim();
-      if (!s || s.startsWith('#') || s.startsWith('!')) continue;
-      const clean = s.replace(/^\/+/, '').replace(/\/+$/, '');
-      if (!clean) continue;
-      // Convert simple glob into regex anchored on name or relPath
-      const esc = clean.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.');
-      try {
-        rules.push({
-          raw: clean,
-          hasSlash: clean.includes('/'),
-          re: new RegExp(`^${esc}$`, 'i'),
-        });
-      } catch (_) {}
-    }
-  } catch (_) {}
-  return rules;
+    return fs.readFileSync(path.join(cwd, '.gitignore'), 'utf8').split('\n').map((line) => compileIgnoreLine(line)).filter(Boolean);
+  } catch (_) { return []; }
 }
 
-function isIgnored(name, relPath, rules) {
+function isIgnored(name, relPath, rules, isDir) {
   if (DEFAULT_IGNORE_FILES.has(name) || DEFAULT_IGNORE_DIRS.has(name)) return true;
   const relSlash = relPath.replace(/\\/g, '/');
   if (DEFAULT_IGNORE_ROOT_DIRS.has(name) && !relSlash.includes('/')) return true;
-  for (const r of rules) {
-    if (r.hasSlash) {
-      if (r.re.test(relSlash)) return true;
-    } else if (r.re.test(name)) {
-      return true;
-    }
-  }
-  return false;
+  let ignored = false;
+  for (const r of rules) if ((isDir || !r.dirOnly) && r.re.test(relSlash)) ignored = !r.negate;
+  return ignored;
 }
 
-function readTree(cwd, opts = {}) {
+// One collator for every name: localeCompare with options sets the comparison up again on each call (3,000 names: 51 ms, now 1 ms).
+const byName = new Intl.Collator(undefined, { sensitivity: 'base' });
+
+/** The folder a tree starts at: the workspace, or (opts.under) one folder of it. null when that is not really inside it. */
+function treeStart(root, under) {
+  const rel = String(under || '').trim();
+  if (!rel) return root;
+  const start = path.resolve(root, rel);
+  const inside = (base, p) => p === base || p.startsWith(base.endsWith(path.sep) ? base : base + path.sep);
+  if (!inside(root, start)) return null;
+  try { return inside(fs.realpathSync(root), fs.realpathSync(start)) ? start : null; } catch (_) { return null; }
+}
+
+/** The walk itself: yields each folder it wants listed (readTree and readTreeAsync list it) and returns the tree.
+ *  One level after another: in a project with more than maxEntries files the deep folders wait, never the ones at the
+ *  top (folder by folder, 20,000 files in ten folders showed two of them). A folder it did not read says `unread`;
+ *  the page reads it with `under` when it is opened. `cut` is how many the first folder has beyond maxEntries. */
+function* walkTree(cwd, opts) {
   const root = path.resolve(require('../paths').expandPath(cwd || process.cwd()));
   if (!fs.existsSync(root)) return { ok: false, error: 'Workspace path does not exist', nodes: [] };
+  const start = treeStart(root, opts.under);
+  if (!start) return { ok: false, error: 'That folder is not in the workspace', nodes: [] };
   const maxDepth = Number(opts.maxDepth) > 0 ? Number(opts.maxDepth) : 7;
   const maxEntries = Number(opts.maxEntries) > 0 ? Number(opts.maxEntries) : 3500;
   const includeIgnored = !!opts.includeIgnored;
@@ -106,52 +104,72 @@ function readTree(cwd, opts = {}) {
 
   let count = 0;
   let truncated = false;
-
-  const walk = (dir, depth) => {
-    if (depth > maxDepth || count >= maxEntries) { truncated = count >= maxEntries; return []; }
-    let dirents;
-    try {
-      dirents = fs.readdirSync(dir, { withFileTypes: true });
-    } catch (_) {
-      return [];
-    }
-    const items = [];
+  let deeper = false;
+  const top = { children: [] };
+  const queue = [{ dir: start, depth: 0, owner: top }];
+  for (let i = 0; i < queue.length; i++) {
+    const { dir, depth, owner } = queue[i];
+    if (count >= maxEntries) { truncated = true; owner.unread = true; continue; }
+    const dirents = yield dir;
+    let shown = [];
     for (const d of dirents) {
-      if (count >= maxEntries) { truncated = true; break; }
       const full = path.join(dir, d.name);
       const rel = path.relative(root, full).replace(/\\/g, '/');
-      if (!includeIgnored && isIgnored(d.name, rel, rules)) continue;
-      if (excluded && excluded(rel)) continue;
-      count++;
       const isDir = d.isDirectory();
-      const node = {
-        name: d.name,
-        path: full,
-        relPath: rel,
-        isDir,
-        language: isDir ? null : detectLanguage(full),
-      };
-      if (isDir && depth < maxDepth) {
-        node.children = walk(full, depth + 1);
-      } else if (isDir) {
-        node.children = [];
-      }
-      items.push(node);
+      if (!includeIgnored && isIgnored(d.name, rel, rules, isDir)) continue;
+      if (excluded && excluded(rel)) continue;
+      shown.push({ name: d.name, path: full, relPath: rel, isDir, language: isDir ? null : detectLanguage(full) });
     }
-    items.sort((a, b) => {
-      if (a.isDir !== b.isDir) return a.isDir ? -1 : 1;
-      return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
-    });
-    return items;
-  };
+    shown.sort((a, b) => (a.isDir !== b.isDir ? (a.isDir ? -1 : 1) : byName.compare(a.name, b.name)));
+    const room = maxEntries - count;
+    if (shown.length > room) {
+      truncated = true;
+      if (owner !== top) { owner.unread = true; continue; } // read whole or not at all; a small folder after it may still fit
+      top.cut = shown.length - room;
+      shown = shown.slice(0, room);
+    }
+    count += shown.length;
+    for (const node of shown) {
+      if (!node.isDir) continue;
+      node.children = [];
+      if (depth < maxDepth) queue.push({ dir: node.path, depth: depth + 1, owner: node });
+      else { node.unread = true; deeper = true; }
+    }
+    owner.children = shown;
+  }
 
   return {
     ok: true,
     root,
-    nodes: walk(root, 0),
+    ...(opts.under ? { under: String(opts.under) } : {}),
+    nodes: top.children,
     count,
     truncated,
+    deeper,
+    ...(top.cut ? { cut: top.cut } : {}),
   };
+}
+
+function readTree(cwd, opts = {}) {
+  const it = walkTree(cwd, opts);
+  let step = it.next();
+  while (!step.done) {
+    let dirents = [];
+    try { dirents = fs.readdirSync(step.value, { withFileTypes: true }); } catch (_) {}
+    step = it.next(dirents);
+  }
+  return step.value;
+}
+
+/** The same tree without holding the main thread (hunt 65): one folder after another, so maxEntries cuts at the same place. */
+async function readTreeAsync(cwd, opts = {}) {
+  const it = walkTree(cwd, opts);
+  let step = it.next();
+  while (!step.done) {
+    const dirents = await fs.promises.readdir(step.value, { withFileTypes: true }).catch(() => []);
+    step = it.next(dirents);
+  }
+  return step.value;
 }
 
 const sha1 = (buf) => require('crypto').createHash('sha1').update(buf).digest('hex');
@@ -693,6 +711,7 @@ module.exports = {
   isIgnoredWatchPath,
   subscribeWorkspace,
   readTree,
+  readTreeAsync,
   readFile,
   writeFile,
   createEntry,

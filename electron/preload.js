@@ -18,14 +18,16 @@ const ipcRenderer = new Proxy(rawIpc, {
 });
 
 const mainNotices = []; // main-process notices not yet shown (see 'akron:notice' below)
+try { ipcRenderer.setMaxListeners(40); } catch (_) {} // each part of the window listens for its own events
 contextBridge.exposeInMainWorld('autobot', {
   rendererReady: () => ipcRenderer.invoke('autobot:rendererReady'),
   takeMainNotices: (only) => { if (typeof only !== 'string') return mainNotices.splice(0); const i = mainNotices.indexOf(only); return i < 0 ? [] : mainNotices.splice(i, 1); }, // 46s: the app collects notices sent before it mounted
   homeDir: String(process.env.HOME || process.env.USERPROFILE || ''), // for ~ in paths shown (item 107)
+  storeCopy: Boolean(process.windowsStore || process.mas), // Microsoft Store copy: Windows owns startup and updates
   isTestEnv: Boolean(process.env.AKRON_NO_DIALOG === '1' || process.env.AKRON_COLD_BOOT_CHECK === '1' || process.env.NODE_ENV === 'test'),
   run: (payload) => ipcRenderer.invoke('autobot:run', payload),
   pause: (runId) => ipcRenderer.invoke('autobot:pause', runId),
-  resume: (runId, steeringNote) => ipcRenderer.invoke('autobot:resume', runId, steeringNote),
+  resume: (runId, steeringNote, typed) => ipcRenderer.invoke('autobot:resume', runId, steeringNote, typed),
   steerAgent: (runId, agent, note) => ipcRenderer.invoke('autobot:steerAgent', runId, agent, note), // item 81: a note for one agent
   busyNote: (runId, note) => ipcRenderer.invoke('autobot:busyNote', runId, note), // owner 7 Dec: Enter during work still gets an answer at once
   softGfx: () => ipcRenderer.invoke('autobot:softGfx'), // 9 Dec: no GPU compositing -> src/styles/soft-gfx.css
@@ -364,6 +366,9 @@ contextBridge.exposeInMainWorld('autobot', {
   speak: (text) => ipcRenderer.invoke('autobot:speak', text),
   stopSpeak: () => ipcRenderer.invoke('autobot:stopSpeak'),
   voiceStatus: () => ipcRenderer.invoke('autobot:voiceStatus'),
+  // Voice on this computer (electron/voice/): { op, ... }; microphone samples go one way, and only after the app asked for them.
+  voice: (op, payload) => ipcRenderer.invoke('autobot:voice', { ...(payload || {}), op: String(op || '') }),
+  voiceSound: (samples) => ipcRenderer.send('autobot:voiceSound', samples),
 
   mcpConnect: (cfg) => ipcRenderer.invoke('autobot:mcpConnect', cfg),
   mcpListTools: (serverId) => ipcRenderer.invoke('autobot:mcpListTools', serverId),
@@ -548,7 +553,7 @@ contextBridge.exposeInMainWorld('autobot', {
   // skills: list|load|preview|save|delete|run|stopRun).
   desktopRec: (op, payload) => ipcRenderer.invoke('autobot:desktopRec', op, payload || {}),
   desktopSkills: (op, payload) => ipcRenderer.invoke('autobot:desktopSkills', op, payload || {}),
-  deepdive: (op, payload) => ipcRenderer.invoke('autobot:deepdive', op, payload || {}), // Deepdive prototype (feature flag `deepdive`)
+  swoopdive: (op, payload) => ipcRenderer.invoke('autobot:swoopdive', op, payload || {}), // SwoopDive prototype (feature flag `deepdive`, its name up to 1.8.61)
   onDesktopRecorder: (cb) => {
     const handler = (event, evt) => { if (evt && (evt.type === 'desktopRecorder' || evt.type === 'desktopReplay')) cb(evt); };
     ipcRenderer.on('autobot:event', handler);

@@ -43,6 +43,7 @@ function normalizeAskPayload(raw = {}) {
       id: String(item.id || `q${idx}`),
       header: String(item.header || '').slice(0, 24),
       question: String(item.question || item.prompt || item.text || 'Continue?'),
+      ...(item.detail ? { detail: String(item.detail).slice(0, 1200) } : {}), // shown as it is, below the question (a command)
       multiSelect,
       isMultiSelect: multiSelect,
       options,

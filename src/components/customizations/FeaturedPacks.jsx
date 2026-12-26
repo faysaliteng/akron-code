@@ -146,7 +146,7 @@ export function FeaturedPacks({ query = '', setNotice, setError, onChanged }) {
                       {opt.mcp.map((m) => (
                         <label key={m.name} className="cust-pack-toggle">
                           <input type="checkbox" checked={m.enabled} disabled={isBusy} onChange={(e) => toggleOptional(p, { mcp: m.name, enabled: e.target.checked })} />
-                          <span>MCP server <b>{m.name}</b> <code>{m.command}</code> — added to ~/.autobot/mcp.json; it only starts when you connect it.{m.needsReapproval && <b style={{ color: 'var(--warn, #b45309)' }}> {m.reapprovalReason === 'files' ? "The plugin was updated and this server runs the plugin's own code, so it was switched off. Turn it on again only if you trust the new version." : "The plugin's update changed this server's command, so it was switched off. Turn it on again only if you trust the new command."}</b>}</span>
+                          <span>MCP server <b>{m.name}</b> <code>{m.command}</code> — added to ~/.autobot/mcp.json; it only starts when you connect it.{m.needsReapproval && <b style={{ color: 'var(--warn-ink, var(--warn, #f5a524))' }}> {m.reapprovalReason === 'files' ? "The plugin was updated and this server runs the plugin's own code, so it was switched off. Turn it on again only if you trust the new version." : "The plugin's update changed this server's command, so it was switched off. Turn it on again only if you trust the new command."}</b>}</span>
                         </label>
                       ))}
                       {opt.rules.length > 0 && (

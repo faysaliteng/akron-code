@@ -205,6 +205,7 @@ export function MindMapView({
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
+          flexWrap: 'wrap',
           gap: 8,
           padding: '8px 12px',
           borderBottom: `1px solid ${isLight ? '#e2e8f0' : 'rgba(255,255,255,0.08)'}`,
@@ -213,7 +214,7 @@ export function MindMapView({
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <strong style={{ color: isLight ? '#059669' : '#34d399', fontWeight: 600 }}>Mind Map</strong>
+          <strong style={{ color: isLight ? '#047857' : '#34d399', fontWeight: 600 }}>Mind Map</strong>
           {!propMarkdown && (
             <select aria-label="Mind map source"
               value={sourceMode}
@@ -233,7 +234,7 @@ export function MindMapView({
           )}
           {loading && <span style={{ opacity: 0.65 }}>Refreshing…</span>}
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 4 }}>
           <button type="button" className="btn-mini" title="Zoom In" onClick={() => zoomBy(1.25)}>+</button>
           <button type="button" className="btn-mini" title="Zoom Out" onClick={() => zoomBy(0.8)}>−</button>
           <button type="button" className="btn-mini" title="Fit to Screen" onClick={fitView}>Fit</button>

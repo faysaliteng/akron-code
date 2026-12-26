@@ -35,7 +35,7 @@ A desktop coding agent for the models you already use. Free forever with every f
 
 ## What's new in this version
 
-Free forever with every feature. Pro now adds only Akron's hosted decision maker. Plus about 130 fixes.
+New: SwoopDive. Your model can use the mouse and keyboard of your computer. A small button beside the message box turns it on, and pressing Esc twice stops it. Plus many fixes, also for Windows.
 
 ## Product features (one per line, up to 20)
 
@@ -67,3 +67,31 @@ coding agent; AI coding; code assistant; IDE; developer tools; automation; agent
 ## Screenshots
 
 1920×1080 PNG/JPG of the Windows build (Store minimum 1366×768). Keep them free of plan locks or old prices.
+
+## Store logos (Partner Center › Store listing › Store logos)
+
+Always upload all three; they come from `build/icon.svg`:
+
+| Field | File |
+|---|---|
+| 1:1 app tile icon (300x300) | `build/store-listing/app-tile-300.png` |
+| 1:1 box art (2160x2160) | `build/store-listing/box-art-2160.png` |
+| 2:3 poster art (1440x2160, also 720x1080) | `build/store-listing/poster-1440x2160.png` |
+| 16:9 super hero art (1920x1080, no product name) | `build/store-listing/super-hero-1920x1080.png` |
+| 150x150 and 71x71 tiles | `build/appx/Square150x150Logo.png`, `build/appx/SmallTile.png` |
+
+The package itself carries the tiles in `build/appx/` (Start menu, taskbar, splash).
+
+## Other languages
+
+The listing is also published in Arabic, Bangla, Chinese (Simplified), French, German, Hindi and Spanish (the
+app's own languages). Their description, what's new, short description, features and keywords are in
+`docs/store-listing-i18n.json`; copyright, developer and short title stay in English. Markets: all worldwide
+markets, including future ones.
+
+## Screenshot captions (English)
+
+1. Ask in plain words: Akron writes the code, runs it and shows the result beside the chat.
+2. A full IDE with editor, terminal and git; the agent sees the terminal and fixes errors.
+3. Swarm: a team of agents builds a full app on separate branches, with a supervisor.
+4. Add skills, plugins and MCP connectors from any GitHub repo in one click.

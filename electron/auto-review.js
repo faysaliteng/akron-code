@@ -164,8 +164,11 @@ function ruleStage(toolName, args = {}, { cwd = process.cwd(), splitCommand = nu
     if (!out) return { verdict: 'run', reason: 'edits inside the project', category: 'edit' };
     return { verdict: 'review', reason: `writes outside the project (${out})`, category: 'write_outside' };
   }
-  if (name === 'Bash' || name === 'mcp__terminal__run_in_terminal') {
-    const cmd = String(args.command || args.cmd || '').trim();
+  // Hunt 61: every tool that runs a shell command (PowerShell, Monitor, mcp__workspace__bash, a bash REPL), not only
+  // these two: `Monitor {command:'git push'}` ran unreviewed in Auto mode as "an ordinary tool".
+  const shellCmd = require('./permissions').shellCommandOf(name, args || {});
+  if (shellCmd !== null) {
+    const cmd = shellCmd.trim();
     if (!cmd) return { verdict: 'run', reason: 'empty command', category: 'shell' };
     if (typeof checkCanonicalCommand === 'function') {
       try {

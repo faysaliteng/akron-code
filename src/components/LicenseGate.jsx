@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createLatestGate } from '../utils/r0-hunt59.js';
 import { Logo } from '../utils/appHelpers.jsx';
 import { LightSetupGate } from './LightSetup.jsx';
+import { tf } from '../i18n-dom.js';
 
 // Sign-in gate: Akron Code needs an Akron account (akroncode.dev). Akron Code is free, every
 // feature, for ever; Pro ($10/month or $96/year) only adds Akron's hosted decision maker. Only a
@@ -26,7 +27,8 @@ export function LicenseGate({ children }) {
     const s0 = await a.licenseStatus().catch(() => ({ allowed: true }));
     if (!gate.isLatest(n)) return;
     setSt(s0);
-    if (s0 && s0.gate && s0.email) {
+    // Hunt 60: also when account.json was unreadable but the device still holds its sign-in (stateUnreadable).
+    if (s0 && s0.gate && (s0.email || s0.stateUnreadable)) {
       const s1 = await a.licenseRefresh().catch(() => null);
       if (s1 && gate.isLatest(n)) setSt(s1);
     }
@@ -52,6 +54,8 @@ function UpdateLink() {
     try {
       const r = await api().updateCheck({});
       if (!r || !r.ok) setNote((r && r.error) || 'Could not check for updates.');
+      // Hunt 60 r22: a Microsoft Store copy says where its updates come from, not "is up to date".
+      else if (r.storeManaged && r.message) setNote(r.message);
       else if (!r.updateAvailable) setNote(`Akron Code v${r.currentVersion || ''} is up to date.`);
       else if (!r.asset) setNote(r.message || `v${r.latestVersion} has no build for this computer yet.`);
       else { setFound(r); setNote(`Akron Code v${r.latestVersion} is available.`); }
@@ -86,7 +90,9 @@ function SignInScreen({ st, onDone }) {
   const [code, setCode] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState(st.reason === 'needs-sign-in' ? (st.message || 'Sign in again to keep your plan.') : '');
+  const [msg, setMsg] = useState(st.reason !== 'needs-sign-in' ? '' : st.signInAgain && st.email
+    ? tf('Akron Code is no longer signed in as {email} on this computer. Sign in again to keep your plan.', { email: st.email })
+    : (st.message || 'Sign in again to keep your plan.'));
   const [deviceLimit, setDeviceLimit] = useState(false);
   const [linkLimit, setLinkLimit] = useState(false); // browser sign-in hit the device limit (hunt 45)
   const [needTotp, setNeedTotp] = useState(false); // account has 2FA: ask for the authenticator code
@@ -164,7 +170,7 @@ function SignInScreen({ st, onDone }) {
             <p className="muted">Signed in as <b>{st.email}</b>. {lic.status === 'suspended' || st.reason === 'suspended' ? 'Write to support@akroncode.dev and we will sort it out.' : 'Open your account to see your plan, then check again.'}</p>
             <div className="license-actions">
               <button type="button" className="license-primary" onClick={() => openUrl(st.accountUrl || st.billingUrl)}>Open your account</button>
-              <button type="button" onClick={async () => { const r = await api().licenseRefresh(); if (r) onDone(r); }}>I've paid — check again</button>
+              <button type="button" onClick={async () => { const r = await api().licenseRefresh(); if (r) onDone(r); }}>Check again</button>
               <button type="button" className="license-link" onClick={async () => onDone(await api().licenseSignOut())}>Use another account</button>
             </div>
           </>

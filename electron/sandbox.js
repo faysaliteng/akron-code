@@ -547,7 +547,7 @@ function wrapShell(command, opts = {}) {
   const platform = opts._platform || process.platform; // tests: the Linux path on a Mac
   const posixSh = require('./paths').defaultPosixShell();
   const shellCmd = platform === 'win32'
-    ? { file: 'powershell.exe', args: ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', String(command)] }
+    ? { file: 'powershell.exe', args: ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', require('./win-sandbox').psUtf8(command)] }
     : { file: posixSh, args: ['-l', '-c', String(command)] };
   // Re-hunt 41: `dangerouslyDisableSandbox` comes from the model's tool call. It escapes an enabled sandbox
   // only when the user's settings allow it (sandbox.allowUnsandboxedCommands), and then permissions.decide

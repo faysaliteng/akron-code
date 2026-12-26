@@ -117,25 +117,21 @@ export const BRAND_SIBLING = {
   'google-sheets-data': 'gsheets',
 };
 
-// A handful of suites publish every product mark under one branding path, which
-// is both sharper and more accurate than the shared site favicon (Google Docs,
-// Sheets and Slides all serve the same icon at docs.google.com/favicon.ico).
-const G = 'https://www.gstatic.com/images/branding/product/1x/';
-export const ICON_URL = {
-  gdrive: G + 'drive_2020q4_48dp.png',
-  gdocs: G + 'docs_2020q4_48dp.png',
-  gsheets: G + 'sheets_2020q4_48dp.png',
-  gslides: G + 'slides_2020q4_48dp.png',
-  gforms: G + 'forms_2020q4_48dp.png',
-  gkeep: G + 'keep_2020q4_48dp.png',
-  gsites: G + 'sites_2020q4_48dp.png',
-  gmail: G + 'gmail_2020q4_48dp.png',
-  gcal: G + 'calendar_2020q4_48dp.png',
+// Makers whose rules ask for permission before their logo or product icon is shown (Google, Anthropic, OpenAI,
+// Moonshot AI; xAI and Cursor are treated the same way): their rows get a simple icon of our own (SERVICE_GLYPH)
+// or the letter tile, never the site's icon.
+const OWN_TILE = /(?:^|\.)(?:google|google\.com|gmail\.com|googleapis\.com|youtube\.com|anthropic\.com|claude\.(?:ai|com)|openai\.com|chatgpt\.com|x\.ai|grok\.com|cursor\.(?:com|sh)|kimi\.(?:com|ai)|moonshot\.(?:ai|cn))$/i;
+
+// What such a service is, as one of ConnectorLogo's own glyphs.
+const SERVICE_GLYPH = {
+  gmail: 'mail', imap: 'mail', gdrive: 'folder', gdocs: 'doc', gsheets: 'grid', 'google-sheets-data': 'grid',
+  gslides: 'slides', gforms: 'clipboard', gkeep: 'pen', gsites: 'layout', gtasks: 'check', gcal: 'calendar',
+  'google-analytics': 'chart', bigquery: 'database', gcloud: 'cloud', gcs: 'database',
 };
 
-/** Exact art for a known catalogue id, or ''. */
-export function iconOverride(id) {
-  return ICON_URL[String(id || '').replace(/^mcp:/, '')] || '';
+/** Our own glyph for a service whose real icon is not shown, or ''. */
+export function serviceGlyph(id) {
+  return SERVICE_GLYPH[String(id || '').replace(/^mcp:/, '')] || '';
 }
 
 // Plugin ids are roles, not brands: give each a glyph + tint instead.
@@ -167,7 +163,7 @@ export const PLUGIN_GLYPH = {
   'plugin-api-designer': 'api', 'plugin-data-viz': 'chart',
 };
 
-// Plugin tint families (Claude's directory tints role tiles by family).
+// Plugin tint families: role tiles are tinted by family.
 export const PLUGIN_TINT = {
   plugin: 'violet',
 };
@@ -215,7 +211,7 @@ const BRAND_TLDS = new Set(['.com']);
 
 /** Candidate image URLs, best art first. */
 export function logoSources(domain) {
-  if (!domain || !HOST_RE.test(domain)) return [];
+  if (!domain || !HOST_RE.test(domain) || OWN_TILE.test(domain)) return [];
   return [
     // The service's own art is the highest-fidelity and always current.
     `https://${domain}/apple-touch-icon.png`,

@@ -24,6 +24,10 @@ const pushLog = (prefix, args) => {
   if (logBytes + b <= maxBytes) {
     logs.push(line);
     logBytes += b;
+  } else if (logBytes < maxBytes) {
+    // Say so and keep the start: a line that did not fit vanished without a word (hunt 61).
+    logs.push(line.slice(0, Math.max(0, Math.floor((maxBytes - logBytes) / 4))) + '\\n...[output cut: more than ' + Math.round(maxBytes / 1024) + ' KB]');
+    logBytes = maxBytes;
   }
 };
 
@@ -181,10 +185,21 @@ function runToolScript({
       resolve(payload);
     };
 
-    const timer = setTimeout(() => {
-      finish({ ok: false, error: `RunToolScript timed out after ${limitMs}ms.` });
-    }, limitMs);
-    if (timer && typeof timer.unref === 'function') timer.unref();
+    // Hunt 61: the clock stands still while a tool call is open. A Write that waits for the user's yes used to run
+    // the script into its time limit; the model was told it failed and the approved write still happened.
+    let timer = null;
+    let left = limitMs;
+    let since = 0;
+    let openCalls = 0;
+    const startClock = () => {
+      since = Date.now();
+      timer = setTimeout(() => {
+        finish({ ok: false, error: `RunToolScript timed out after ${limitMs}ms.` });
+      }, left);
+      if (timer && typeof timer.unref === 'function') timer.unref();
+    };
+    const stopClock = () => { clearTimeout(timer); left = Math.max(1, left - (Date.now() - since)); };
+    startClock();
 
     worker.on('message', async (msg) => {
       if (!msg || typeof msg !== 'object') return;
@@ -193,11 +208,14 @@ function runToolScript({
           worker.postMessage({ id: msg.id, error: `Disallowed tool bridge method: ${msg.method}` });
           return;
         }
+        if (openCalls++ === 0) stopClock();
         try {
           const out = await callHostTool(msg.method, msg.args || {});
           worker.postMessage({ id: msg.id, result: out });
         } catch (err) {
           worker.postMessage({ id: msg.id, error: err && err.message ? err.message : String(err) });
+        } finally {
+          if (--openCalls === 0 && !settled) startClock();
         }
         return;
       }

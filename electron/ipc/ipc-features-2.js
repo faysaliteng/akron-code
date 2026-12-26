@@ -46,6 +46,21 @@ function modelsProbeHeaders(baseURL, apiKey, { anthropicStyle = false } = {}) {
 }
 
 
+/** The cookies of a Netscape cookies.txt. "#HttpOnly_" before the domain marks an HttpOnly cookie (most sign-ins), not a comment. */
+function parseCookiesTxt(text) {
+  const out = [];
+  for (const raw of String(text || '').split(/\r?\n/)) {
+    const httpOnly = raw.startsWith('#HttpOnly_');
+    const line = httpOnly ? raw.slice('#HttpOnly_'.length) : raw;
+    if (!line || line.startsWith('#')) continue;
+    const f = line.split('\t');
+    if (f.length < 7) continue;
+    const [domain, , cpath, secure, expires, name, value] = f;
+    out.push({ domain, cpath: cpath || '/', secure: secure === 'TRUE', httpOnly, expires, name, value });
+  }
+  return out;
+}
+
 module.exports = function registerFeaturesIpc2(ctx) {
   const {
     runs,
@@ -870,7 +885,7 @@ function broadcastEnvChanged(state) {
     }
   }
 }
-ipcMain.handle('autobot:envGetState', () => environments.getState());
+ipcMain.handle('autobot:envGetState', () => environments.getStateReady()); // never blocks on wsl.exe (hunt 65)
 ipcMain.handle('autobot:envSetActive', (e, spec) => {
   const res = environments.setActive(spec || { kind: 'local' });
   if (res && res.ok) broadcastEnvChanged(res.state);
@@ -1000,6 +1015,7 @@ ipcMain.handle('autobot:repoPackUninstall', (_e, id) => pluginsDir.uninstallGitP
   };
   const W = () => require('../teammate-work');
   try { require('../teammate-events').bind((evt) => { try { broadcast(evt); } catch (_) {} }); } catch (_) {}
+  try { W().stopLeftoverWorkers(); } catch (_) {} // workers cut off when the app last closed (hunt 61)
   // The panel and sidebar row read counts and the last line; the chat carries the open items too.
   // Item 66: the next check-in comes from the automation itself (its next run time).
   const nextCheckinAt = (t) => {
@@ -1117,7 +1133,7 @@ ipcMain.handle('autobot:checkPluginAndDepUpdates', async (e, opts = {}) => {
 // file, its checksum list and the folder all come from main's own check, and only the file main itself verified
 // (signed checksum list + matching SHA-256) can be applied.
 let lastUpdateCheck = null;
-let lastVerifiedUpdatePath = ''; let lastVerifiedUpdateSha = '';
+let lastVerifiedUpdatePath = ''; let lastVerifiedUpdateSha = ''; let lastVerifiedUpdateVersion = '';
 // Hunt 45: a caller that names no channel (Settings' Check, the sign-in screen) gets the saved release channel.
 const savedUpdateChannel = () => (String((store.getSettings() || {}).updateChannel || '').toLowerCase() === 'prerelease' ? 'prerelease' : 'stable');
 const pickUpdateChannel = (opts) => {
@@ -1127,7 +1143,13 @@ const pickUpdateChannel = (opts) => {
 ipcMain.handle('autobot:updateCheck', async (e, opts) => {
   const channel = pickUpdateChannel(opts);
   const r = await updater.checkForUpdates({ currentVersion: app.getVersion(), channel });
-  lastUpdateCheck = r && r.ok ? r : null; lastVerifiedUpdatePath = ''; lastVerifiedUpdateSha = '';
+  lastUpdateCheck = r && r.ok ? r : null;
+  // Hunt 60 r22: a re-check after the download keeps the verified file (Install used to fail with "Only an update
+  // this app downloaded and verified can be installed"); it is dropped only when the check names another version
+  // (or no update at all). A failed check (offline) says nothing about the file, so it stays too.
+  if (r && r.ok && (!r.updateAvailable || String(r.latestVersion || '') !== lastVerifiedUpdateVersion)) {
+    lastVerifiedUpdatePath = ''; lastVerifiedUpdateSha = ''; lastVerifiedUpdateVersion = '';
+  }
   return r;
 });
 // One download at a time: a second call while one runs gets the same promise (two writers would share one .part file).
@@ -1150,6 +1172,7 @@ ipcMain.handle('autobot:updateDownload', (e) => {
   });
   const good = r && r.ok && r.verified && r.signed;
   lastVerifiedUpdatePath = good ? r.path : ''; lastVerifiedUpdateSha = good ? r.sha256 : '';
+  lastVerifiedUpdateVersion = good ? String(chk.latestVersion || '') : '';
   return r;
   })();
   updateDownloadInFlight = p;
@@ -1169,7 +1192,7 @@ ipcMain.handle('autobot:updateApply', (e, stagedPath, applyOpts) => {
   const running = updater.countRunningWork();
   if (running > 0 && !force) return { ok: false, busy: true, running };
   const file = lastVerifiedUpdatePath; const sha = lastVerifiedUpdateSha;
-  lastVerifiedUpdatePath = ''; lastVerifiedUpdateSha = '';
+  lastVerifiedUpdatePath = ''; lastVerifiedUpdateSha = ''; lastVerifiedUpdateVersion = '';
   return updater.applyUpdate(file, {
     expectSha256: sha,
     appBundlePath: process.platform === 'darwin' ? path.resolve(process.execPath, '..', '..', '..') : undefined,
@@ -1361,7 +1384,7 @@ ipcMain.handle('autobot:browserOpenExternal', async (e, url, profile) => {
 ipcMain.handle('autobot:browserSaveScreenshot', async (e, suggestedName) => {
   const shot = await browser.screenshot(false);
   if (!shot || !shot.ok) return shot || { ok: false, error: 'Could not capture the page' };
-  const win = BrowserWindow.getFocusedWindow() || windows[0];
+  const win = BrowserWindow.getFocusedWindow() || [...windows][0];
   const res = await dialog.showSaveDialog(win, {
     title: 'Save screenshot',
     defaultPath: path.join(app.getPath('desktop'), (suggestedName || 'screenshot') + '.png'),
@@ -1373,7 +1396,7 @@ ipcMain.handle('autobot:browserSaveScreenshot', async (e, suggestedName) => {
 });
 
 ipcMain.handle('autobot:browserOpenFile', async () => {
-  const win = BrowserWindow.getFocusedWindow() || windows[0];
+  const win = BrowserWindow.getFocusedWindow() || [...windows][0];
   const res = await dialog.showOpenDialog(win, {
     title: 'Open HTML file',
     properties: ['openFile'],
@@ -1386,7 +1409,7 @@ ipcMain.handle('autobot:browserOpenFile', async () => {
 
 // Netscape cookies.txt → Chromium cookie store for the browser partition.
 ipcMain.handle('autobot:browserImportCookies', async (e, partition) => {
-  const win = BrowserWindow.getFocusedWindow() || windows[0];
+  const win = BrowserWindow.getFocusedWindow() || [...windows][0];
   const res = await dialog.showOpenDialog(win, {
     title: 'Import cookies (Netscape cookies.txt)',
     properties: ['openFile'],
@@ -1397,19 +1420,15 @@ ipcMain.handle('autobot:browserImportCookies', async (e, partition) => {
   try { text = fs.readFileSync(res.filePaths[0], 'utf8'); } catch (err) { return { ok: false, error: String(err && err.message || err) }; }
   const ses = session.fromPartition(partition || 'persist:autobot');
   let added = 0, failed = 0;
-  for (const line of text.split(/\r?\n/)) {
-    if (!line || line.startsWith('#')) continue;
-    const f = line.split('\t');
-    if (f.length < 7) continue;
-    const [domain, flag, cpath, secure, expires, name, value] = f;
-    const url = (secure === 'TRUE' ? 'https://' : 'http://') + String(domain).replace(/^\./, '') + (cpath || '/');
+  for (const { domain, cpath, secure, httpOnly, expires, name, value } of parseCookiesTxt(text)) {
+    const url = (secure ? 'https://' : 'http://') + domain.replace(/^\./, '') + cpath;
     try {
       await ses.cookies.set({
         url, name, value,
         domain: domain.startsWith('.') ? domain : undefined,
-        path: cpath || '/',
-        secure: secure === 'TRUE',
-        httpOnly: String(flag).toUpperCase().includes('HTTPONLY'),
+        path: cpath,
+        secure,
+        httpOnly,
         expirationDate: Number(expires) > 0 ? Number(expires) : undefined,
       });
       added += 1;
@@ -1622,7 +1641,9 @@ function serverKeyPaidOnly() {
     const lic = require('../license');
     if (!lic.routerAvailable()) return false;
     const st = lic.status();
-    return Boolean(lic.serverKeyRefused()) || (st.gate && st.serverKey !== true);
+    if (lic.serverKeyRefused()) return true;
+    // Hunt 60 r22: a Pro licence that cannot be confirmed right now is not shown the "part of Pro" upsell.
+    return Boolean(st.gate && st.serverKey !== true && !(typeof lic.proUnconfirmed === 'function' && lic.proUnconfirmed()));
   } catch (_) { return false; }
 }
 
@@ -2040,7 +2061,7 @@ async function probeProviderModelsEndpoint(baseURL, apiKey, timeoutMs = 8000) {
   const rawArr = Array.isArray(data && data.data) ? data.data : (Array.isArray(data && data.models) ? data.models : []);
   const inferTier = (mid) => {
     const s = String(mid || '').toLowerCase();
-    if (/(haiku|flash|mini|nano|8b|7b|air|instant|lite)/.test(s)) return 'small';
+    if (/(haiku|flash|(?<!ge)mini|nano|8b|7b|air|instant|lite)/.test(s)) return 'small'; // not every "gemini" is a "mini"
     if (/(opus|reasoner|thinking|kimi-k2\.5|r1\b|o[134]\b|pro|ultra|480b|glm-5|gpt-5|grok-4|large)/.test(s)) return 'critical';
     return 'heavy';
   };
@@ -2222,4 +2243,5 @@ return { broadcastEnvChanged };
 // Pure helpers, exported for tests (hunt 42).
 module.exports.modelsProbeHeaders = modelsProbeHeaders;
 module.exports.localFileUrl = localFileUrl;
+module.exports.parseCookiesTxt = parseCookiesTxt;
 module.exports.imageMime = imageMime;

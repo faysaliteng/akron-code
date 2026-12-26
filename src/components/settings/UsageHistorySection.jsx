@@ -3,7 +3,7 @@
 // <AUTOBOT_HOME>/usage/YYYY-MM.jsonl, 12 months kept), by day, project, model,
 // sub-agent, skill and MCP server. The token chip under an answer shows one turn; this
 // shows where the tokens went over a week or a month.
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Icon } from '../Icon.jsx';
 import { ModelLogo } from '../ModelLogo.jsx';
 import { fmtCost } from '../../utils/appHelpers.jsx';
@@ -72,18 +72,20 @@ export function UsageHistorySection() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
+  const seqRef = useRef(0); // hunt 61: a slow 12-month answer must not replace the range picked after it
   const load = useCallback(async (id) => {
+    const mine = ++seqRef.current;
     if (!api().usageHistory) { setError('Usage history is available in the desktop app.'); return; }
     setLoading(true);
     setError('');
     try {
       const r = await api().usageHistory({ ...rangeFor(id), groupBy: ['day', 'project', 'model', 'subagent', 'skill', 'mcp'] });
       if (!r || !r.ok) throw new Error((r && r.error) || 'Could not read the usage history');
-      setRes(r);
+      if (mine === seqRef.current) setRes(r);
     } catch (e) {
-      setError(String((e && e.message) || e));
+      if (mine === seqRef.current) setError(String((e && e.message) || e));
     } finally {
-      setLoading(false);
+      if (mine === seqRef.current) setLoading(false);
     }
   }, []);
 

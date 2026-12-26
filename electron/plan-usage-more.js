@@ -185,11 +185,11 @@ function grokEntry(body, at = Date.now()) {
 
 /** Run an official CLI with its own sign-in (no CLAUDE_* env); resolves { ok, stdout, stderr }. */
 function runCli(bin, args, { timeoutMs = 20000 } = {}) {
-  const { execFile } = require('child_process');
+  const { execFileOffThread } = require('./runtimes'); // on Windows the start of a program holds the thread that asks for it
   const env = { ...process.env };
   for (const k of Object.keys(env)) if (k.startsWith('CLAUDE')) delete env[k];
   return new Promise((resolve) => {
-    execFile(bin, args, { env, timeout: timeoutMs, maxBuffer: 2 * 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => {
+    execFileOffThread(bin, args, { env, timeout: timeoutMs, maxBuffer: 2 * 1024 * 1024, windowsHide: true }, (err, stdout, stderr) => {
       resolve({ ok: !err, stdout: String(stdout || ''), stderr: String(stderr || '') });
     });
   });
@@ -329,7 +329,7 @@ const WHERE = {
   copilot: 'Copilot shows its use on github.com (Settings → Copilot). With the GitHub CLI signed in with the "user" permission, or a GitHub token with the "Plan" (read) permission in the GitHub key box under Copilot, this month\'s use shows here.',
   kimi: 'Kimi Code shows its 5-hour and weekly limits only inside kimi: type /usage there; its CLI gives them to no other program yet. A Kimi Code API key (sk‑kimi‑…) in Akron shows its 5-hour, weekly and monthly figures here, and a Moonshot platform key its balance.',
   gemini: 'Gemini CLI shows its usage only inside its own window: type /stats there; it gives no figures to other programs.',
-  zai: 'Add your Z.ai API key in Settings → Accounts and its 5-hour and weekly figures show here.',
+  zai: 'Add your Z.ai API key in Settings → Models & Accounts and its 5-hour and weekly figures show here.',
   claude: 'No limits yet: Claude Code reports them during a chat turn.',
   chatgpt: 'No limits yet: Codex reports them during a chat turn.',
   antigravity: 'No limits yet: Akron asks agy for them every 10 minutes and after each Antigravity turn.',
@@ -344,17 +344,20 @@ function noteFor(id) {
 }
 function shortFor(id) {
   loadCli();
-  if (id === 'copilot' && cliState.gh === 'scope') return 'gh auth refresh -s user';
+  if (id === 'copilot' && cliState.gh === 'scope') return 'after one more GitHub sign-in';
   return WHERE_SHORT[id];
 }
 
 /** The same, short, for the narrow Environment panel. */
 const WHERE_SHORT = {
-  grok: '/usage in grok',
+  claude: 'after your next message',
+  chatgpt: 'after your next message',
+  antigravity: 'being asked for',
+  grok: 'type /usage in Grok',
   cursor: "in Cursor's app",
   copilot: 'on github.com',
-  kimi: '/usage in kimi',
-  gemini: '/stats in gemini',
+  kimi: 'type /usage in Kimi',
+  gemini: 'type /stats in Gemini',
   zai: 'add a Z.ai key',
 };
 
@@ -387,7 +390,7 @@ function infoRows({ providers = [], rows = [], ledger = [], now = Date.now() } =
       label: p.id,
       info: true,
       note: noteFor(p.id) || `${p.label || p.id} shows its limits only in its own window.`,
-      short: shortFor(p.id) || 'in its own window',
+      short: shortFor(p.id) || 'shown only in its own app',
       windows: limit ? [{ name: 'limit', key: 'ledger', used: 1, status: 'rejected', resetAtMs: limit.resetAtMs }] : [],
       ...(limit ? { limit } : {}),
       at: now,

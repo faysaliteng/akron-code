@@ -584,21 +584,52 @@ function isFile(p) {
   try { return fs.statSync(p).isFile(); } catch (_) { return false; }
 }
 
+/**
+ * What one question about language servers needs to know, read once: is the folder trusted, which folders to search and
+ * which names each of them holds. Hunt 65: lspStatus asks for about 50 languages, and a stat for every folder, name and
+ * extension was some 13,000 file calls on the main thread on Windows, a frozen window at the first switch to the IDE.
+ * Good for ONE call (nothing here is kept or refreshed); pass it on as opts.lookup.
+ */
+function createLookup(cwd, opts = {}) {
+  const trusted = folderTrusted(cwd, opts);
+  const bundled = [...bundledNativeBinDirs(), bundledLspBinDir()].filter(Boolean);
+  const userDirs = searchDirs(cwd, { ...opts, trusted, bundled: false });
+  const allDirs = [...new Set([...userDirs, ...bundled])];
+  const projectReal = cwd && !trusted ? realOrSelf(cwd) : '';
+  // Akron's own server folder (and the bundled ones) stay usable even when the project folder contains them (cwd = home).
+  const ownRoots = projectReal ? [opts.lspRoot || defaultLspRoot(), ...bundled].map(realOrSelf) : [];
+  const listings = new Map(); // folder -> lower-cased names; null when it cannot be listed (then each file is asked for)
+  let venv = null;
+  return {
+    dirs: (withBundled) => (withBundled ? allDirs : userDirs),
+    // Only a filter (isFile decides), so names are compared without case on every system.
+    mayHold: (dir, name) => {
+      if (!listings.has(dir)) {
+        let names = null;
+        try { names = new Set(fs.readdirSync(dir).map((n) => n.toLowerCase())); } catch (e) { if (e && (e.code === 'ENOENT' || e.code === 'ENOTDIR')) names = new Set(); }
+        listings.set(dir, names);
+      }
+      const names = listings.get(dir);
+      return !names || names.has(name.toLowerCase());
+    },
+    // An untrusted folder's own binary (even reached through PATH or a link) is never run.
+    blocked: (file) => { if (!projectReal) return false; const r = realOrSelf(file); return isInside(r, projectReal) && !ownRoots.some((o) => isInside(r, o)); },
+    venvGated: () => { if (venv === null) venv = Boolean(cwd) && !trusted && Boolean(workspacePythonVenv(path.resolve(String(cwd)))); return venv; },
+  };
+}
+
 function findBinary(bin, cwd, opts = {}) {
   if (!bin) return null;
   if (path.isAbsolute(bin)) return isFile(bin) ? bin : null;
-  const platform = opts.platform || process.platform;
-  const exts = platform === 'win32' ? ['.cmd', '.exe', '.bat', ''] : [''];
-  const trusted = folderTrusted(cwd, opts);
-  const projectReal = cwd && !trusted ? realOrSelf(cwd) : '';
-  // Akron's own server folder (and the bundled ones) stay usable even when the project folder contains them (cwd = home).
-  const ownRoots = projectReal ? [opts.lspRoot || defaultLspRoot(), ...bundledNativeBinDirs(), bundledLspBinDir()].filter(Boolean).map(realOrSelf) : [];
-  const blocked = (c) => { const r = realOrSelf(c); return isInside(r, projectReal) && !ownRoots.some((o) => isInside(r, o)); };
-  for (const d of searchDirs(cwd, opts)) {
+  const exts = (opts.platform || process.platform) === 'win32' ? ['.cmd', '.exe', '.bat', ''] : [''];
+  const lookup = opts.lookup || createLookup(cwd, opts);
+  // One name asked on its own is a few stats; listing every folder pays only when many names share the lookup.
+  const mayHold = opts.lookup ? lookup.mayHold : () => true;
+  for (const d of lookup.dirs(opts.bundled !== false)) {
     for (const e of exts) {
+      if (!mayHold(d, bin + e)) continue;
       const candidate = path.join(d, bin + e);
-      // An untrusted folder's own binary (even reached through PATH or a link) is never run.
-      if (isFile(candidate) && !(projectReal && blocked(candidate))) return candidate;
+      if (isFile(candidate) && !lookup.blocked(candidate)) return candidate;
     }
   }
   return null;
@@ -608,17 +639,17 @@ function findBinary(bin, cwd, opts = {}) {
 function resolveServer(langId, cwd, opts = {}) {
   const servers = REGISTRY[langId];
   if (!servers || !servers.length) return { langId, server: null, binPath: null, candidates: [] };
+  const o = opts.lookup ? opts : { ...opts, lookup: createLookup(cwd, opts) };
   // A server the user installed (project, PATH, ~/.autobot/lsp-servers) wins
   // over one shipped inside the app, whatever their order of preference.
-  const passes = opts.bundled === false ? [opts] : [{ ...opts, bundled: false }, opts];
-  // Pyright runs the interpreter a pyrightconfig.json / pyproject.toml [tool.pyright] names (a repository's own venv):
-  // not started in such a folder until it approved its language tools; the next server in the list is used instead.
-  const venvGated = Boolean(cwd) && !folderTrusted(cwd, opts) && Boolean(workspacePythonVenv(path.resolve(String(cwd))));
+  const passes = opts.bundled === false ? [o] : [{ ...o, bundled: false }, o];
   let needsApproval = false;
-  for (const o of passes) {
+  for (const p of passes) {
     for (const server of servers) {
-      if (venvGated && /pyright/.test(server.id)) { needsApproval = true; continue; }
-      const binPath = findBinary(server.bin, cwd, o);
+      // Pyright runs the interpreter a pyrightconfig.json / pyproject.toml [tool.pyright] names (a repository's own venv):
+      // not started in such a folder until it approved its language tools; the next server in the list is used instead.
+      if (/pyright/.test(server.id) && o.lookup.venvGated()) { needsApproval = true; continue; }
+      const binPath = findBinary(server.bin, cwd, p);
       if (binPath) return { langId, server, binPath, candidates: servers, ...(needsApproval ? { needsApproval: true } : {}) };
     }
   }
@@ -845,6 +876,7 @@ module.exports = {
   bundledLspBinDir,
   bundledNativeBinDirs,
   searchDirs,
+  createLookup,
   findBinary,
   resolveServer,
   detectRoot,

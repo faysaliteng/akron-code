@@ -50,6 +50,7 @@ function pathsInCommand(command, cwd) {
       p = path.resolve(cwd || process.cwd(), p);
     }
     if (p === '/' || p === os.homedir()) return; // the whole disk or home: far too big to watch
+    if (/^\/dev(?:\/|$)/.test(p)) return; // "2>/dev/null" is no download
     out.add(p);
   };
   for (let i = 0; i < words.length; i++) {
@@ -58,7 +59,7 @@ function pathsInCommand(command, cwd) {
       const next = expand(clean(words[i + 1]));
       if (next && !next.startsWith('-') && !/[*?$`{}]/.test(next)) {
         const abs = next.startsWith('~') ? path.join(os.homedir(), next.slice(1)) : path.resolve(cwd || process.cwd(), next);
-        if (abs !== '/' && abs !== os.homedir()) out.add(abs);
+        if (abs !== '/' && abs !== os.homedir() && !/^\/dev(?:\/|$)/.test(abs)) out.add(abs);
       }
       i += 1;
       continue;

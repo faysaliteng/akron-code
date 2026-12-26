@@ -7,6 +7,8 @@ const test = require('node:test');
 const assert = require('node:assert');
 const bridge = require('../electron/tool-bridge');
 const { toolDefinitions } = require('../electron/tools');
+const swoopdive = require('../electron/swoopdive-tool');
+swoopdive.setService({ ready: () => true, stepsUnavailable: () => '' }); // as in the app, where SwoopDive can run
 
 test('creator tools are exposed so a CLI model can extend itself', () => {
   for (const n of ['CreateCustomTool', 'create_skill', 'ListCustomTools', 'DeleteCustomTool', 'ExtractSkill']) {
@@ -15,7 +17,7 @@ test('creator tools are exposed so a CLI model can extend itself', () => {
 });
 
 test('browser and computer stay bridged; shell/file tools never are', () => {
-  for (const n of ['ext_browser', 'browser_click', 'mcp__computer__screenshot', 'mcp__computer__type']) {
+  for (const n of ['ext_browser', 'browser_click', swoopdive.NAME]) {
     assert.strictEqual(bridge.ALLOW(n), true, n);
   }
   for (const n of ['Bash', 'Write', 'Edit', 'Read', 'Glob', 'Grep', 'ApplyPatch', 'KillShell']) {
@@ -26,7 +28,9 @@ test('browser and computer stay bridged; shell/file tools never are', () => {
 test('tools/list through the bridge includes the creator tools, excludes shell', () => {
   const names = bridge.bridgeTools(toolDefinitions).map((t) => t.name);
   assert.ok(names.includes('CreateCustomTool'), 'CreateCustomTool listed');
-  assert.ok(names.includes('mcp__computer__screenshot'), 'computer listed');
+  assert.deepStrictEqual(names.filter((n) => /computer/.test(n)).sort(), ['mcp__computer__replay_desktop_skill', swoopdive.NAME], 'SwoopDive, and no other computer tool');
+  assert.ok(bridge.bridgeTools(toolDefinitions, ['media']).some((t) => t.name === swoopdive.NAME), 'with any group, so the agent can start it by itself');
+  assert.ok(!bridge.bridgeTools(toolDefinitions, ['approve']).some((t) => t.name === swoopdive.NAME));
   assert.ok(!names.includes('Bash'), 'Bash not listed');
 });
 
@@ -150,13 +154,16 @@ test('Computer Use from a CLI shows Akron\'s consent card instead of refusing', 
   const ran = [];
   const asked = [];
   const deps = { allowComputer: () => false, runTool: async (n) => { ran.push(n); return 'ok'; }, approve: async (n) => { asked.push(n); return true; } };
-  const out = await bridge.handleRpc(call('mcp__computer__open_app', { app: 'TextEdit' }), deps);
+  const out = await bridge.handleRpc(call(swoopdive.NAME, { task: 'x' }), deps);
   assert.strictEqual(out.result.isError, false);
-  assert.deepStrictEqual(asked, ['mcp__computer__open_app']);
-  assert.deepStrictEqual(ran, ['mcp__computer__open_app']);
-  const denied = await bridge.handleRpc(call('mcp__computer__click', { x: 1, y: 1 }), { ...deps, approve: async () => false });
+  assert.deepStrictEqual(asked, [swoopdive.NAME]);
+  assert.deepStrictEqual(ran, [swoopdive.NAME]);
+  const denied = await bridge.handleRpc(call(swoopdive.NAME, { task: 'y' }), { ...deps, approve: async () => false });
   assert.strictEqual(denied.result.isError, true);
-  assert.strictEqual(ran.length, 1, 'a denied click never runs');
+  assert.strictEqual(ran.length, 1, 'a denied job never runs');
+  const old = await bridge.handleRpc(call('mcp__computer__click', { x: 1, y: 1 }), deps);
+  assert.match(old.result.content[0].text, /SwoopDive only/);
+  assert.deepStrictEqual([ran.length, asked.length], [1, 1], 'a tool that is gone neither asks nor runs');
 });
 
 test('ensureComputerGrant: an existing grant needs no card; otherwise the card decides', async () => {
@@ -208,8 +215,8 @@ test('an "always allow on this PC" rule skips the card next time', async () => {
   assert.strictEqual(prompted, false);
 });
 
-test('a screenshot reaches the CLI model as an image, not just a file path', async () => {
-  const out = await bridge.handleRpc(call('mcp__computer__screenshot'), {
+test('a picture reaches the CLI model as an image, not just a file path', async () => {
+  const out = await bridge.handleRpc(call(swoopdive.NAME, { task: 'x' }), {
     allowComputer: () => true,
     runTool: async () => ({ content: 'Screenshot saved: /tmp/x.png', imageDataUrl: 'data:image/png;base64,iVBORw0KGgo=' }),
   });
@@ -318,6 +325,6 @@ test('a CLI asks for only the bridge tool groups its request needs', async () =>
   const out = await b.handleRpc({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, { toolDefinitions: defs, groups: ['ui'] });
   assert.deepEqual(out.result.tools.map((t) => t.name), ['verify_ui', 'browser_open']);
   const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'electron', 'cli-runner.js'), 'utf8');
-  assert.match(src, /groups = bridge\.bridgeGroupsFor\(opts\.prompt\)/);
+  assert.match(src, /groups = bridge\.bridgeGroupsFor\(opts\.prompt, opts\.convId\)/, 'the chat goes along: a plain "yes" answers SwoopDive\'s question there');
   assert.match(src, /akron: bridge\.claudeMcpEntry\(groups, opts\.convId\) \|\| entry/);
 });

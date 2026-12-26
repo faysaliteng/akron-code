@@ -173,6 +173,7 @@ function loadPush(deps) {
 // Called once when a chat turn ends (main.js, autobot:run). Never throws.
 async function afterChatRun({ convId, title, elapsedMs, outcome, cancelled = false, deps = {} } = {}) {
   try {
+    if (require('./swoopdive-abilities').now().chat(convId).quiet) return { ok: false, skipped: 'in_a_call' }; // no sound into a call that SwoopDive has just started
     const push = loadPush(deps);
     const cfg = push.loadConfig(deps.pushStorePath || pushStorePath());
     const asked = getChatAlert(convId, { storePath: deps.chatStorePath || chatStorePath() });

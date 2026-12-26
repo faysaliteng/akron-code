@@ -34,7 +34,7 @@ function loadOpenChat(copies) {
     $: el, state,
     request: async () => copies[Math.min(page.requests++, copies.length - 1)],
     show: (v) => { state.view = v; }, showSetting: () => {}, toast: (m) => { throw new Error('toast: ' + m); },
-    toolRow: (n) => ({ tool: n }), renderMsg: (m) => ({ role: m.role, text: m.text }),
+    OWN_LIST: /^todowrite$/i, toolRow: (n) => ({ tool: n }), renderMsg: (m) => ({ role: m.role, text: m.text }),
     setRunning: (on) => { page.running = on; }, refreshSetLabel: () => {}, showPerm: () => {}, showAsk: () => {},
     scrollDown: () => { page.drawn.push(page.box.map((x) => x.text || x.tool)); },
     setTimeout: (fn, ms) => { page.waits.push(ms); page.next = fn; },

@@ -61,6 +61,9 @@ test('First-run tutorial auto-open gate opens for new human users and stays clos
   assert.strictEqual(mod.shouldAutoOpenTutorial({ tutorialSeen: false, isTestEnv: true, webdriver: false, search: '' }), false);
   assert.strictEqual(mod.shouldAutoOpenTutorial({ tutorialSeen: false, isTestEnv: false, webdriver: true, search: '' }), false);
   assert.strictEqual(mod.shouldAutoOpenTutorial({ tutorialSeen: false, isTestEnv: false, webdriver: false, search: '?notour=1' }), false);
+  // Whoever ends the setup without the tour has said no to it: it must not cover the window at the next start.
+  const app = fs.readFileSync(path.join(ROOT, 'src/App.jsx'), 'utf8');
+  assert.match(app, /if \(r\.tour\) openTutorial\('tour'\);\s*else \{ saveJSON\(TUTORIAL_SEEN_KEY, true\);/);
 });
 
 test('Tutorial icons resolve in src/icons.json and all entry points, commands, and file size caps hold', () => {

@@ -136,6 +136,25 @@ async function readError(res) {
   return (await providerError(res)).message;
 }
 
+const STREAM_ERROR_STATUS = {
+  overloaded_error: 529, rate_limit_error: 429, authentication_error: 401, permission_error: 403,
+  not_found_error: 404, invalid_request_error: 400,
+};
+
+/**
+ * A provider can fail after its answer has begun: HTTP 200 is out, so the failure comes as an event of the stream
+ * ({ error: … }). It was skipped, and the half answer before it ended the task as if the model had finished
+ * (hunt 61). Throws it like any other provider error, so the step is asked again or moves to the next endpoint.
+ */
+function throwStreamError(ev) {
+  const error = ev?.error;
+  if (!error) return;
+  const detail = typeof error === "string" ? error : error.message || error.type || JSON.stringify(error);
+  const code = Number(error.code) || Number(error.status) || STREAM_ERROR_STATUS[error.type] || 0;
+  const status = code >= 400 && code < 600 ? code : errorKind(0, detail) === "rate_limit" ? 429 : 502;
+  throw new ProviderError(status, detail, { retryAfterMs: retryDelayFromText(detail), kind: errorKind(status, detail) });
+}
+
 function parseDataUrl(dataUrl) {
   const m = /^data:([a-zA-Z0-9.+-]+\/[a-zA-Z0-9.+-]+);base64,(.*)$/.exec(
     dataUrl || ""
@@ -616,7 +635,12 @@ async function readSSE(res, onData, onActivity) {
       if (!d) continue;
       if (d === "[DONE]") return;
       onActivity?.();
-      onData(d);
+      try {
+        onData(d);
+      } catch (error) {
+        reader.cancel().catch(() => {});
+        throw error;
+      }
     }
   }
 }
@@ -675,6 +699,7 @@ async function anthropicChatStream({
     } catch {
       return;
     }
+    throwStreamError(ev);
     if (ev.type === "content_block_start") {
       const b = ev.content_block;
       if (b?.type === "tool_use") {
@@ -813,6 +838,7 @@ async function openaiChatStream({
     } catch {
       return;
     }
+    throwStreamError(ev);
     const choice = ev.choices?.[0];
     if (!choice) return;
     const delta = choice.delta || {};
@@ -929,6 +955,7 @@ async function geminiChatStream({
     } catch {
       return;
     }
+    throwStreamError(ev);
     const cand = ev.candidates?.[0];
     if (!cand) return;
     const chunk = readGeminiParts(cand.content?.parts);

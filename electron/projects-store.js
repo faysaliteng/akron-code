@@ -98,6 +98,9 @@ async function addFolder(dir, { name = '', machine = 'local' } = {}) {
   if (!st.isDirectory()) return { ok: false, error: 'That is a file, not a folder.' };
   try { fs.accessSync(d, fs.constants.R_OK); } catch (_) { return { ok: false, error: 'Akron cannot read that folder.' }; }
   const top = await isGitRepo(d);
+  // Hunt 61: opening a folder that is already a project shows it again; its name, group, settings and start date stay.
+  const known = read().projects.find((x) => path.resolve(x.path) === path.resolve(top || d));
+  if (known) return { ok: true, project: upsert({ id: known.id, path: known.path, machine, git: Boolean(top), hidden: false }) };
   const p = upsert({
     id: crypto.randomUUID(),
     name: String(name || '').trim() || path.basename(top || d),

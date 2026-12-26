@@ -88,7 +88,7 @@ export function WelcomeQuickStartBar({ provider, orchestrator, swarmEnabled, onA
   return (
     <div className="welcome-quickstart" data-testid="welcome-quickstart">
       <div className="wqs-top">
-        <span className="wqs-tip">{active.tip}</span>
+        <span className="wqs-tip" title={active.tip}>{active.tip}</span>
         <div className="wqs-top-actions">
           <button type="button" className="wqs-btn" data-testid="open-tutorial-btn" onClick={() => onOpenTutorial && onOpenTutorial('tour')}>
             <Icon name="GraduationCap" size={13} />
@@ -345,7 +345,7 @@ export function InteractiveTutorialModal({
                     </div>
                     <p>Active pill model: <code>{(provider && provider.model) || 'auto'}</code> · Mode: <b>{active.shortName}</b> · Permissions: <b>{permissions || 'auto'}</b>.</p>
                     <button type="button" className="tc-btn" onClick={() => { onClose && onClose(); onOpenSettings && onOpenSettings('providers'); }}>
-                      <Icon name="Settings" size={13} /> Open Models &amp; Providers
+                      <Icon name="Settings" size={13} /> Open Models &amp; Accounts
                     </button>
                   </div>
 

@@ -10,7 +10,7 @@ Follow these steps in order the first time. Each step says what to press and wha
 
 ### Install and sign in
 
-1. **Install the app.** Open akroncode.dev/download. The page offers the build for your computer and lists every other one: macOS on Apple silicon (a .dmg), Windows 10 and 11 on x64 or ARM64 (an installer, or a portable x64 build), and Linux on x64 or ARM64 (an AppImage or a .tar.gz). On macOS, open the .dmg and drag Akron Code to Applications. On Windows, run the installer. On Linux, make the AppImage executable, then run it. Node.js, Git, Python and the core language servers ship inside the app, so a new computer needs nothing else. If your system warns you the first time you open it, see [Questions and answers](#questions-and-answers).
+1. **Install the app.** Open akroncode.dev/download. The page offers the build for your computer and lists every other one: macOS on Apple silicon (a .dmg), Windows 10 and 11 on x64 or ARM64 (from the Microsoft Store), and Linux on x64 or ARM64 (an AppImage or a .tar.gz). On macOS, open the .dmg and drag Akron Code to Applications. On Windows, press **Get** in the Microsoft Store. On Linux, make the AppImage executable, then run it. Node.js, Git, Python and the core language servers ship inside the app, so a new computer needs nothing else. If your system warns you the first time you open it, see [Questions and answers](#questions-and-answers).
 2. **Create your account and sign in.** The first window is **Sign in to Akron Code**. If you are new, press **Create an account**: akroncode.dev opens. The account is free and needs no card, and when you confirm your email it starts on Free, with every feature. Back in the app, type your email and password and press **Sign in**, or press **Email me a code instead** and type the 6-digit code from the email. If your account uses two-factor sign-in, an **Authenticator code** box appears as well. You stay signed in on this computer until you sign out. What Free and Pro include is under [Plans](#plans-free-and-pro).
 
 <a id="system-requirements"></a>
@@ -21,7 +21,7 @@ We measured these on a Mac with Apple M4 on 5 December 2026. A working Akron win
 
 | | Minimum | Recommended |
 |---|---|---|
-| Memory | 8 GB | 16 GB or more, for teams, the IDE and Computer Use |
+| Memory | 8 GB | 16 GB or more, for teams, the IDE and SwoopDive |
 | Free disk | 6 GB to install, then keep 2 GB free | 10 GB or more |
 | Processor | 64-bit, 4 cores | 8 cores or more |
 | macOS | macOS 12 or later on Apple silicon (M1 or later) | the latest macOS |
@@ -51,7 +51,7 @@ After you sign in, **Set up Akron** opens, with "1 of 5" at the top. Every step 
 ### Work in a project
 
 12. **Open your project folder.** Press **New chat** in the sidebar. The folder bar at the message box shows the chat's folder (for example `~/shop`) with **Change** and **Clone…**. Press **Change** and pick your project, or **Clone…** to clone a repository from GitHub, GitLab or any git host. Each chat keeps its own folder, browser tabs and IDE. To keep a list of the folders you work in, use [Projects](#projects).
-13. **Send your first message in Auto.** In the model menu, under **Orchestrator & Routing mode**, pick **Auto**. For a first look that changes nothing, switch **Build** to **Plan** at the top of the message box (or press ⇧Tab). Type a request that names the folder or files, for example "Tell me what this project does, its three most important files and how to run its tests," and press Enter (Shift+Enter adds a line). You see each step as the agent works and, under the reply, how long it took, the tokens and which model answered. While it works, Enter queues your next message for after this turn, and ⌘Enter (Ctrl+Enter) tells the running agent now. On Pro, Auto picks the model with Akron's routing model; during the trial, add a routing key as described in [the brain](#how-akron-decides-who-does-the-work-the-brain), or Auto uses its built-in rules and says so once, with an **Add a key** button. On Free, Auto is locked and you pick the model yourself.
+13. **Send your first message in Auto.** In the model menu, under **Orchestrator & Routing mode**, pick **Auto**. For a first look that changes nothing, switch **Build** to **Plan** at the top of the message box (or press ⇧Tab). Type a request that names the folder or files, for example "Tell me what this project does, its three most important files and how to run its tests," and press Enter (Shift+Enter adds a line). The agent says in plain sentences what it does. For a job with several steps its plan stands under the reply: ticked, being worked on, still open; it folds to one line, **Plan**, when the reply is finished. Below it stand how long it took, the tokens and which model answered. While it works, Enter queues your next message for after this turn, and ⌘Enter (Ctrl+Enter) tells the running agent now. On Pro, Auto picks the model with Akron's routing model; during the trial, add a routing key as described in [the brain](#how-akron-decides-who-does-the-work-the-brain), or Auto uses its built-in rules and says so once, with an **Add a key** button. On Free, Auto is locked and you pick the model yourself.
 14. **Read the Environment panel.** Press the panel button at the top right of the chat. **Now running** shows the model, the provider (for example "Claude subscription · Claude Code CLI"), the plan Akron chose for this message, tokens in and out, the cost at list price ("in your plan" on a subscription) and the time; when the turn ends it becomes **Last run**. The panel also has the context bar, the **Remote Control** switch and your plan usage. What each part means is in [the Environment panel](#see-what-is-happening-the-environment-panel).
 15. **Make a change and review it.** Switch back to **Build** and ask for a small change, for example "Add a --verbose flag to the command-line tool and a test for it, then run the tests." Depending on the permission mode, an Allow card may ask first: **1 Yes, allow this time**, **2 Yes, and always allow in this conversation**, **3 Yes, and always allow**, or **4 No** with a box to tell the agent what to do instead. When the reply has changed files, a bar under it reads, for example, "2 files changed +14 −1", with **Checkpoint**, **Rewind** and **Review**. **Review** (⇧⌘D) opens every change side by side: use **Add inline comment** on a line and type your note, then press **Send 2 notes to the agent** (the button counts your notes); every note goes to the agent in one message with its file and line. **Rewind** puts the files back as they were before that turn. Commits and pushes happen only when you ask for them.
 16. **Watch the terminal and run the tests.** The terminal button above the chat opens the chat's Terminal panel. **Agents** shows each agent's commands (`$ npm test`) and their output as they come; **Your terminal** is a terminal of your own in the chat's folder. Ask "Run the tests and summarize any failures": the agent runs the project's own test command and reports what passed and what failed. [Teams](#teams-swarm) describes the panel during a team run.
@@ -289,13 +289,35 @@ Cost tip: a connector's tool definitions are part of every step that uses it, an
 
 ## 18. Computer use
 
-Akron can work any app on your Mac: it looks at the screen, clicks, types and checks the result after each step. Turn it on in Settings → Permissions & Privacy (Computer Use); while it works, Akron shrinks to a narrow strip with a "Using your computer" badge so it does not cover the app.
+Akron uses your computer through SwoopDive, on macOS and Windows: it sees the whole screen and works in any app with its own pointer and the keyboard. Turn on the small SwoopDive button (a wave and an arrow) at the message box and the chat works that way only, or just ask: the agent starts SwoopDive when a job needs the screen. A small sign at the top of the screen shows it is working; Esc twice or Stop ends it.
+
+The times in the table were measured with the older tools, before 1.8.60.
 
 | Prompt | What Akron did | Time | Tokens |
 |---|---|---|---|
 | "Use computer use: open the Calculator app, work out 1234 × 5678 by clicking its buttons, and tell me the result shown on its screen." (1.7.40, Claude Opus 5.5) | opened Calculator, saw an old calculation and pressed AC, pressed 1 2 3 4 × 5 6 7 8 = one step at a time, read "7.006.652" (this Mac groups thousands with a dot) and answered 7,006,652, checked by hand | 1 min 41 s | 294.3K in (274.6K cached), 2.1K out, ≈ $0.66 in your plan |
 
-Each click is a step with a look at the screen, so computer use is slow and costs more than an API or a command for the same job. Use it for apps that have no other way in.
+Since 1.8.60 many clicks go into one step, so the same job needs far fewer steps. It still costs more than an API or a command for the same job. Use it for apps that have no other way in.
+
+### SwoopDive: a live agent for the whole computer
+
+SwoopDive is Akron's own computer agent, on macOS and Windows. It sees your whole screen live and works in any app or browser. One job can go from a browser to a document to a calculator.
+
+- **What it needs:** in a chat, the chat's own model drives: Claude (subscription or key), or any model with an API key, such as GPT, Gemini, Grok or DeepSeek (one that cannot see gets the screen in words). What is on your screen goes to that company while a job runs, and only then. Codex, Grok, OpenCode, GitHub Copilot, Cursor and Kimi Code drive with the plan you have there: Akron Code starts the maker's own program and turns its tools off or refuses them. Codex, Grok and OpenCode are tested; the other three are not yet. A Google Antigravity plan does not drive SwoopDive, because Google does not allow that use; pick another model or add a Gemini API key. ZCode cannot drive it.
+- **Start it from a chat:** "Use my computer to open Notes and write a shopping list with milk and eggs." The chat hands the job over and gets the result back; Stop in the chat stops it. You can also turn on the SwoopDive button at the message box, or type `/swoopdive` and the job.
+- **It works in one flow.** Since 1.8.62 the model writes one line for each action, and each line is carried out while the next one is being written, so it no longer stops after every step.
+- **It goes on until the job is done.** Since 1.8.64 your hand on the mouse is no stop: it waits until you let go and goes on by itself. Only Escape twice or Stop ends a job.
+- **Done is done.** In a job over many things, such as mails to answer or places to post to, each one is marked as soon as it is through: done, skipped or for later, with the reason. All chats share that list, so the next job skips those and takes the next one. What cannot be done (it costs money you did not offer, takes no entries from AI agents, or needs something only you have) is skipped, and you hear so at the end. The list stays on your computer for 90 days: Settings → Permissions & Privacy → SwoopDive shows it, and **Clear this list** empties it.
+- **Your task is the permission.** It does not ask during a job. It waits three seconds before it deletes for good something you never spoke of, once per job, and pays only when your own words ask for that.
+- **Passwords and codes.** Since 1.8.62 it fills in password fields itself: with a password you gave it, one the browser suggests, or a new one it makes and keeps in your Mac's Keychain (on Windows, sealed for your user). It also types one-time codes. Card details it types only when you gave them for that purchase, on the payment page of that shop. In the steps and answers of the chat they show as dots; your own message stays as you wrote it.
+- **Auto or Ask first.** Since 1.8.65 a small switch beside the SwoopDive button decides what happens before something goes out or costs money. **Auto** does the job in one go: what you ask it to send, post or buy also goes out. **Ask first** prepares everything, stops before that button and tells you what is ready. Click the button above the message box, or answer yes in your own language, and it goes on. Write what to change instead, and it changes that and asks again.
+- **It remembers.** "Remember that my sister is called Anna", "forget that …" and "what do you remember?" work in a chat with the button on. It also keeps what it finds out about your apps and the ways that worked. When you correct it ("no, always use the blue one") and that is meant for later too, it makes a note of it, and a short notice tells you. A job that went well twice begins at once: it opens the app and goes to the right page while your model is still thinking. It never sends, pays or deletes anything ahead. Settings → Permissions & Privacy → SwoopDive shows all of it, with a button to delete each entry and one to clear the memory. It never keeps passwords, codes or card numbers. Turn Memory off in Settings and SwoopDive neither adds nor uses anything.
+- **Talk to it while it works.** What you write goes to the running job at once. **Pause** beside the button keeps its hands still, **Go on** or a new message lets it continue. A chat with the button on can work on one job for up to 12 hours, such as a long game.
+- **A narrow window shows only the talk.** While SwoopDive works, or when you make the window small, the editor, the terminal and the list of chats are put away. The button at the top left brings the list of chats. In a wide window everything is back where it was.
+- **In a call it keeps quiet.** After it has called somebody for you, voice mode reads nothing aloud and reacts only to "SwoopDive" or "Akron", until you speak to it.
+- **You stay in charge.** A small sign at the top of the screen shows that it is working, and its own pointer shows every click and moves along with the text it types. Your mouse stays yours: on a Mac you can go to another window and it carries on behind it, on Windows it borrows the mouse for a moment per click. Press Escape twice and it stops.
+- **On a Mac,** allow Akron Code under System Settings → Privacy & Security → Accessibility and Screen Recording. **On Windows,** a program that runs as administrator does not take clicks from Akron.
+- Windows support is new: it was tested on Windows Server 2022 and 2025. Watch the first jobs, and stay at the screen when something matters.
 
 ## 19. Mission Control
 
@@ -361,7 +383,7 @@ The chats run here, with your models, folders and plans, exactly as if you had t
 
 **The Akron Remote app** (Android and iPhone, the same app as akroncode.dev/remote) does more than chat:
 
-- **Chat settings**, from the button at the left of the message box: who answers (Auto, Orchestrator or one model, picked from the models you are signed in to, each with its maker's logo; the button then shows that logo too), Swarm, permissions (Ask first, Auto, Edits only, Plan) and effort. A change shows on the phone at once and in the desktop's composer a moment later.
+- **Chat settings**, from the button at the left of the message box: who answers (Auto, Orchestrator or one model, picked from the models you are signed in to, each with a small icon; the button then shows that icon too), Swarm, permissions (Ask first, Auto, Edits only, Plan) and effort. A change shows on the phone at once and in the desktop's composer a moment later.
 - **+ New chat**: pick the project folder and, if you like, a model, then type the first message.
 - **Settings**: the computer's Settings in sections: Appearance, Chat view, Notifications, Models & routing, Agents & tools, Security & privacy, Browser, Voice, Memory, Skills, Worktrees, Updates and System. Each change is the same as making it in Akron Code's Settings.
 - **Notifications when the app is closed**: when a run finishes, or Akron needs an approval or an answer, the phone shows "Akron finished" or "Akron needs your answer", even with the app closed. The notification says only that: the chat itself never goes through it, it stays end-to-end encrypted. With the app open on screen there is no notification, since the chat shows it. Allow notifications when the app asks after pairing; *Forget this computer* stops them.
@@ -384,7 +406,7 @@ Akron Code is free forever, and every feature is free. You sign in with a free A
 
 | Plan | Price | What it adds |
 |---|---|---|
-| Free | free, forever | Every feature: Auto mode, model ranking ("Pick best models"), failover, the second-model review, Best-of-N, language servers, the debugger, editor AI, semantic search, the Browser Bot, REA, Swarm, Deepdive and the rest. Akron gives you no model except Akron Tiny, its small decision model, which helps decide. The models themselves come from your own keys, the subscriptions you are signed in to (CLIs), local models or free providers. |
+| Free | free, forever | Every feature: Auto mode, model ranking ("Pick best models"), failover, the second-model review, Best-of-N, language servers, the debugger, editor AI, semantic search, the Browser Bot, REA, Swarm, SwoopDive and the rest. Akron gives you no model except Akron Tiny, its small decision model, which helps decide. The models themselves come from your own keys, the subscriptions you are signed in to (CLIs), local models or free providers. |
 | Pro monthly | $10 a month | Everything in Free, plus Akron's hosted decision maker: it picks the model in Auto and ranks models in "Pick best models" without a key of yours. |
 | Pro yearly | $96 a year | The same as Pro monthly, for a year. |
 
@@ -398,7 +420,7 @@ Akron Code is free forever, and every feature is free. You sign in with a free A
 
 ## 24. Updates and security
 
-**App Updates** (Settings → Runtimes & Updates) checks akroncode.dev 18 seconds after launch and then every 4 hours, or when you press **Check for Updates**. When a newer version is out you get a notification ("Akron Code v… available"); press **Download & Verify**, then **Install v…**. The same card picks the channel (Stable, or Pre-release / Insiders) and has the switch for the 4-hour check. The portable Windows build and the Linux .tar.gz are updated by hand from akroncode.dev/download. The **Updates** item in the status bar counts what is waiting (the app, agent CLIs and plugins) and has **Check now** and **Update all agent CLIs** ([The bottom corners](#the-bottom-corners-help-row-and-status-bar)). Akron installs an update only when all three hold: the list of files carries Akron Logic's signature, the downloaded file matches its entry in that list, and its version is newer than the one you have. An older build, even a signed one, is refused, so nobody can roll you back to a version with a known fault. Your settings and chats stay as they are.
+**App Updates** (Settings → Runtimes & Updates) checks akroncode.dev 18 seconds after launch and then every 4 hours, or when you press **Check for Updates**. When a newer version is out you get a notification ("Akron Code v… available"); press **Download & Verify**, then **Install v…**. The same card picks the channel (Stable, or Pre-release / Insiders) and has the switch for the 4-hour check. On Windows, the copy from the Microsoft Store is updated by the Store. The Linux .tar.gz is updated by hand from akroncode.dev/download. The **Updates** item in the status bar counts what is waiting (the app, agent CLIs and plugins) and has **Check now** and **Update all agent CLIs** ([The bottom corners](#the-bottom-corners-help-row-and-status-bar)). Akron installs an update only when all three hold: the list of files carries Akron Logic's signature, the downloaded file matches its entry in that list, and its version is newer than the one you have. An older build, even a signed one, is refused, so nobody can roll you back to a version with a known fault. Your settings and chats stay as they are.
 
 **Agent CLIs on Windows.** The Windows app does not bundle the agent CLIs (Claude Code, Codex, Antigravity and the others), which makes it about 1.9 GB lighter. Each one downloads from its vendor the first time you use it. To get one ahead of time, open Settings → **Runtimes & Updates**: its row reads "installs on first use" and its button **Install (about N MB)**. After that it updates itself like the rest. On Windows, shortcuts read Ctrl, Alt and Shift.
 
@@ -512,9 +534,9 @@ Open Settings with ⌘, (Ctrl+, on Windows and Linux), from the account menu, or
 | Integrations | Git accounts | GitHub, GitLab, Gitea / Forgejo or any git host, to push, pull, clone and publish from the IDE |
 | | Browser Extension | Install and check the Browser Bot ([Akron Browser Bot](#akron-browser-bot-your-own-browser)) |
 | | Server & Pairing | The local server, the bridge's health and the phone pairing QR code |
-| | Voice & Dictation | Speech-to-text with the built-in offline Whisper model |
+| | Voice & Dictation | Live voice typing on this computer (the speech model is downloaded once, 327 MB or 560 MB), answers read aloud, and a talk that begins with the name you give it. All of it is off until you turn it on |
 | | Reverse Engineering | The built-in REA tools |
-| System | Permissions & Privacy | Rules that always allow, ask or deny a tool, Auto-Review, Computer Use, and **Network & Privacy** with Local-only |
+| System | Permissions & Privacy | Rules that always allow, ask or deny a tool, Auto-Review, SwoopDive, and **Network & Privacy** with Local-only |
 | | Storage | Disk space by folder (chats, CLI runtimes, browser data, caches), with a safe clean-up for caches |
 | | Runtimes & Updates | App Updates, the update channel, the agent CLIs (on Windows each installs on first use, or with **Install**) and language servers |
 | | About & License | The version, licence and trademarks, and diagnostics |
@@ -679,7 +701,7 @@ Claude through Claude Code, ChatGPT through Codex, Gemini through Antigravity's 
 No. Akron downloads each CLI when you first need it and keeps it up to date; the setup shows **Installing…** while it does. Node.js, Git and Python also ship inside the app.
 
 **Does Akron see my subscription password or sign-in?**
-No. You sign in on the vendor's own page and the vendor's CLI keeps that sign-in; Akron starts the CLI and works with what it answers. API keys you paste are stored encrypted on your computer and go only to that provider.
+No. You sign in on the vendor's own page and the vendor's CLI keeps that sign-in; Akron starts the CLI and works with what it answers. [Your plans, and the makers' rules](#your-plans-and-the-makers-rules) says it in full. API keys you paste are stored encrypted on your computer and go only to that provider.
 
 **Can I use API keys or local models instead of a subscription?**
 Yes. Press an entry under **Unconfigured API Presets** in the model menu (OpenAI, DeepSeek, OpenRouter, Groq, Mistral and others) and **Save key & use**. Ollama and LM Studio run on your computer, and **Custom** takes any OpenAI-compatible server. Steps 9 and 10 of [the tutorial](#your-first-hour-with-akron-code) show where.
@@ -708,6 +730,20 @@ The prompt-cache timer. On Claude and OpenAI models the start of the chat stays 
 **How do I see how much of my plan is left?**
 Look at the usage chips at the left of the status bar (click one for every limit and when it lifts), the Environment panel, or Settings → Models & Accounts under each account. They show each subscription's limits as its own CLI reports them: how much is used and when it lifts. [Mission Control](#mission-control) explains where each figure comes from.
 
+<a id="your-plans-and-the-makers-rules"></a>
+
+### Your plans, and the makers' rules
+
+When you use a plan such as Claude, ChatGPT or Kimi, Akron Code starts that maker's own official command-line program. You sign in through the maker's own sign-in, with your own account, and what you use counts against your plan there.
+
+Akron Code does not use the sign-in that program has saved for calls of its own, and does not send it to us or anyone else. It opens it only to delete it: when you sign out in Akron Code, it runs the program's own sign-out and removes that saved sign-in from your computer. If you give Akron Code a GitHub token for Copilot, it is stored encrypted and handed to GitHub's own Copilot program.
+
+SwoopDive does not run on a Google Antigravity plan, because Google's rules do not allow that use. It works with a Gemini API key or another model.
+
+Each maker sets its own rules, can change them, and decides about your account. This is what the makers publish about using their programs with other apps: [Claude](https://code.claude.com/docs/en/legal-and-compliance), [Codex](https://developers.openai.com/siwc/token-sharing-open-source/codex-app-server), [Antigravity](https://antigravity.google/docs/faq), [Copilot](https://docs.github.com/en/copilot/reference/copilot-cli-reference/acp-server), [Cursor](https://cursor.com/docs/cli/acp), [Kimi](https://www.kimi.com/code/docs/en/).
+
+Akron Code is made independently and is not affiliated with these companies.
+
 ### Privacy and your data
 
 **What leaves my computer?**
@@ -734,10 +770,10 @@ Yes. A reply that changed files has a checkpoint: press **Rewind** on its "files
 macOS 12 or later on Apple silicon (Intel Macs are not supported yet), Windows 10 and 11 on x64 or ARM64, and 64-bit Linux on x64 or ARM64 (Ubuntu 22.04 or later, Debian 12 or later, Fedora 38 or later and similar). You need at least 8 GB of memory, 4 processor cores and 6 GB of free disk space; the full list is under [System requirements](#system-requirements).
 
 **My computer warns me the first time I open Akron.**
-The builds are not code-signed yet, so this is expected. On macOS, if the app will not open, run `xattr -cr "/Applications/Akron Code.app"` once in Terminal. On Windows, press **More info** in the SmartScreen window and then **Run anyway**. You can check any download against `SHA256SUMS.txt` from the download page.
+The macOS app is not notarized by Apple yet, so this is expected. If it will not open, run `xattr -cr "/Applications/Akron Code.app"` once in Terminal. On Windows there is no warning: Akron Code comes from the Microsoft Store and is signed by Microsoft. You can check any download against `SHA256SUMS.txt` from the download page.
 
 **How do updates work?**
-Akron looks for a new version every 4 hours and tells you when there is one. Open Settings → Runtimes & Updates, press **Download & Verify** and then **Install**. Only a newer version signed by Akron Logic is installed, and your settings and chats stay. The portable Windows build and the Linux .tar.gz are updated by hand ([Updates and security](#updates-and-security)).
+Akron looks for a new version every 4 hours and tells you when there is one. Open Settings → Runtimes & Updates, press **Download & Verify** and then **Install**. Only a newer version signed by Akron Logic is installed, and your settings and chats stay. On Windows, the copy from the Microsoft Store is updated by the Store. The Linux .tar.gz is updated by hand ([Updates and security](#updates-and-security)).
 
 **Why does the Windows app download Claude Code or Codex the first time I use it?**
 The Windows app no longer bundles the agent CLIs, which makes it about 1.9 GB lighter. Each downloads from its vendor on first use. To get one ahead of time, press **Install** on its row in Settings → Runtimes & Updates.

@@ -183,6 +183,8 @@ function packResult(r) {
     result: String(r.result || '').slice(0, RESULT_MAX),
   };
   if (r.worktree && r.worktree.branch && !r.worktree.merged) out.worktree = { path: r.worktree.path, branch: r.worktree.branch, gitRoot: r.worktree.gitRoot, baseHead: r.worktree.baseHead };
+  // A worker that failed or hung: its files are on this branch, and a resume goes on from them.
+  if (r.keptWorktree && r.keptWorktree.branch) out.keptWorktree = { path: r.keptWorktree.path, branch: r.keptWorktree.branch, gitRoot: r.keptWorktree.gitRoot, baseHead: r.keptWorktree.baseHead };
   if (r.transcript) out.transcript = String(r.transcript).slice(-TRANSCRIPT_MAX);
   if (r.report) out.report = r.report;
   if (r.verify) out.verify = r.verify;

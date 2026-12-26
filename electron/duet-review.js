@@ -29,6 +29,11 @@ function detectModelFamily(providerOrModel) {
   if (/qwen/.test(s)) return 'qwen';
   if (/llama|meta/.test(s)) return 'llama';
   if (/mistral|mixtral/.test(s)) return 'mistral';
+  // Hunt 61: these were all "other", so Grok, Kimi and GLM counted as one vendor: Best-of-N took one of them
+  // at most, and a Kimi judge of a Grok candidate was called "the same vendor".
+  if (/grok|\bxai\b/.test(s)) return 'grok';
+  if (/kimi|moonshot/.test(s)) return 'kimi';
+  if (/\bglm\b|\bzai\b|z\.ai|zhipu/.test(s)) return 'glm';
   return 'other';
 }
 
@@ -267,15 +272,13 @@ function parseJsonResponse(raw) {
   const txt = String(raw || '').trim();
   if (!txt) return { unanswered: true, raw: '' };
   const fence = /```(?:json)?\s*([\s\S]*?)```/i.exec(txt);
-  const candidate = fence ? fence[1].trim() : txt;
-  try {
-    return JSON.parse(candidate);
-  } catch (_) {
-    const start = candidate.indexOf('{');
-    const end = candidate.lastIndexOf('}');
-    if (start >= 0 && end > start) {
+  // Hunt 61: the whole reply first, the fenced part last. A finding whose "fix" holds a ``` code block was cut
+  // at that block, and a good review ended as "the reviewer did not answer".
+  for (const candidate of [txt, ...(fence ? [fence[1].trim()] : [])]) {
+    for (const part of [candidate, candidate.slice(Math.max(0, candidate.indexOf('{')), candidate.lastIndexOf('}') + 1)]) {
       try {
-        return JSON.parse(candidate.slice(start, end + 1));
+        const j = JSON.parse(part);
+        if (j && typeof j === 'object') return j;
       } catch (_) {}
     }
   }

@@ -728,10 +728,61 @@ async function verifyOsSignature(runFn, platform, bin, expect) {
   return { ok: false, reason: 'no OS signature on this platform' };
 }
 
+// Windows: the thread that starts a program waits until the virus scanner has read the program. For an AI CLI that was
+// just downloaded (190-390 MB) that is 5 to 9 seconds, once per file, and on the main thread every window stood still for
+// that long (measured on Windows 11, hunt 65). So on Windows a short worker thread starts the upkeep programs. The program
+// and its arguments go to CreateProcess as a list, as before: no shell, nothing to quote.
+const OFF_THREAD = `
+const { workerData: d, parentPort } = require('worker_threads');
+const cp = require('child_process');
+const os = require('os');
+const flat = (e) => (e ? { message: String(e.message || e), code: e.code, signal: e.signal, killed: e.killed, name: e.name } : null);
+try {
+  if (d.startOnly) {
+    const c = cp.spawn(d.file, d.args, { ...d.opts, stdio: 'ignore' });
+    c.once('spawn', () => { parentPort.postMessage({ pid: c.pid }); c.kill(); });
+    c.once('error', (e) => parentPort.postMessage({ err: flat(e) }));
+  } else {
+    const c = cp.execFile(d.file, d.args, d.opts, (e, stdout, stderr) => parentPort.postMessage({ err: flat(e), stdout, stderr }));
+    try { if (d.low && c.pid) os.setPriority(c.pid, os.constants.priority.PRIORITY_BELOW_NORMAL); } catch (_) {}
+  }
+} catch (e) { parentPort.postMessage({ err: flat(e), thrown: true }); }
+`;
+function offThread(data) {
+  return new Promise((resolve, reject) => {
+    const { Worker } = require('worker_threads');
+    const w = new Worker(OFF_THREAD, { eval: true, workerData: data });
+    w.once('message', resolve);
+    w.once('error', reject);
+    w.once('exit', () => reject(new Error('the worker ended without an answer')));
+  });
+}
+
+/** A .cmd launcher as the program it stands for (win-hide-console.js does this for the main thread's own starts). */
+function launchable(file, args, opts) {
+  if (process.platform !== 'win32') return [file, args, opts];
+  const { withCmdCompat, withHide } = require('./win-hide-console');
+  return withHide(withCmdCompat([file, args, opts]));
+}
+
+/**
+ * execFile with its own signature and answers, started away from the main thread on Windows. For a program that is
+ * asked one question (a version, a list of models, plan usage). Returns nothing: there is no child to hold.
+ */
+function execFileOffThread(file, args, opts, done, { worker = process.platform === 'win32', low = false } = {}) {
+  const direct = () => { const child = execFile(file, args, opts, done); if (low) lowerPriority(child); };
+  if (!worker) { direct(); return; }
+  const [f, a, o] = launchable(file, args, opts);
+  offThread({ file: f, args: a, opts: o, low }).then((m) => {
+    const err = m.err ? Object.assign(new Error(m.err.message), { code: m.err.code, signal: m.err.signal, killed: m.err.killed }) : null;
+    done(err, m.stdout || '', m.stderr || '');
+  }, direct); // no worker thread to be had: as before
+}
+
 function run(file, args, opts) {
   return new Promise((resolve) => {
     // NODE_NO_WARNINGS: a newer system Node prints deprecation warnings (DEP0180) that buried the version (7 Dec 2026).
-    const child = execFile(file, args, { timeout: (opts && opts.timeout) || 20000, maxBuffer: 4 * 1024 * 1024, windowsHide: true, env: { ...process.env, NODE_NO_WARNINGS: '1' } }, (err, stdout, stderr) => {
+    execFileOffThread(file, args, { timeout: (opts && opts.timeout) || 20000, maxBuffer: 4 * 1024 * 1024, windowsHide: true, env: { ...process.env, NODE_NO_WARNINGS: '1' } }, (err, stdout, stderr) => {
       resolve({
         ok: !err,
         code: err ? (err.code || 1) : 0,
@@ -740,9 +791,39 @@ function run(file, args, opts) {
         out: String(stdout || ''),
         err: String(stderr || ''),
       });
-    });
-    lowerPriority(child);
+    }, { low: true, ...(opts && opts.worker !== undefined ? { worker: opts.worker } : {}) });
   });
+}
+
+// The chat itself, the model lists and the sign-in checks start a CLI from the main thread, because they talk to it. So
+// before a CLI's path is handed out on Windows, its file is started once in a worker and ended at once: the scan is over
+// then, and the real start takes about 10 ms. The file is known by its number on the disk, size and time, so a renamed
+// folder stays known and a copied or updated file does not. The scanner may forget after a renewal of its virus list:
+// the check is repeated now and then (some 50 ms when nothing has changed).
+const STARTED_FOR_MS = 30 * 60 * 1000;
+const FIRST_START_MAX_MS = 30 * 1000;
+const started = new Map();
+function fileKey(file) {
+  try { const st = fs.statSync(file, { bigint: true }); return st.isFile() ? `${st.dev}:${st.ino}:${st.size}:${st.mtimeNs}` : ''; } catch (_) { return ''; }
+}
+function noteStarted(file, now = Date.now()) {
+  const key = fileKey(file);
+  if (key) started.set(key, { at: now, ready: Promise.resolve() });
+}
+/** Resolves when `file` has been started once since its last change (or after half a minute). Never throws. */
+async function firstStart(file, args = [], { now = Date.now(), start = offThread, maxMs = FIRST_START_MAX_MS } = {}) {
+  try {
+    const [f, a, o] = launchable(file, args, { windowsHide: true, env: { ...process.env } });
+    if (/(?:^|[\\/])cmd\.exe$/i.test(f)) return; // a launcher of the user's own: cmd.exe itself needs no scan
+    const key = fileKey(f);
+    if (!key) return;
+    const had = started.get(key);
+    const entry = had && now - had.at < STARTED_FOR_MS ? had : { at: now, ready: start({ file: f, args: a, opts: o, startOnly: true }).then(() => {}, () => {}) };
+    if (entry !== had) started.set(key, entry);
+    let timer;
+    await Promise.race([entry.ready, new Promise((r) => { timer = setTimeout(r, maxMs); })]);
+    clearTimeout(timer);
+  } catch (_) { /* the real start says what is wrong */ }
 }
 
 /**
@@ -1047,9 +1128,13 @@ function createFetchKit(o) {
     });
     diskFailed.catch(() => { /* observed by the races below; never an unhandled rejection */ });
     const diskFailedOr = (ev) => Promise.race([diskFailed, new Promise((done) => out.once(ev, done))]);
+    let since = Date.now();
     try {
       for await (const chunk of stream) {
         if (diskErr) throw diskErr;
+        // Chunks that are there already come without a pause between them, and hashing them held the main thread for up
+        // to half a second (Windows, hunt 65).
+        if (Date.now() - since > 12) { await new Promise((r) => setImmediate(r)); since = Date.now(); }
         if (written + chunk.length > MAX_ARTIFACT) throw new Error('runtime: download exceeded the size cap');
         const buf = Buffer.from(chunk); // private copy - see note above
         hash.update(buf);
@@ -1166,6 +1251,7 @@ function createRuntimes(opts) {
   const arch = o.arch || process.arch;
   const fetchImpl = o.fetchImpl || ((...a) => fetch(...a));
   const run = typeof o.run === 'function' ? o.run : runProcess;
+  const startFirst = typeof o.firstStart === 'function' ? o.firstStart : (process.platform === 'win32' && !o.run ? firstStart : null);
   const onEvent = typeof o.onEvent === 'function' ? o.onEvent : () => {};
   const metaCache = new Map();
   const busy = new Map();
@@ -1370,6 +1456,17 @@ function createRuntimes(opts) {
     return { id, bin: '', dir: '', version: '', source: 'missing' };
   }
 
+  // Right after hydrateBundled() Akron asks for every CLI at once, only to put their folders on PATH: that round starts
+  // nothing, or the first minute of the app would wait for eight programs nobody has asked for.
+  const pathRound = new Set();
+  /** resolve() for a caller that will start the program: on Windows its first start is over when this answers. */
+  async function resolveToStart(id) {
+    const r = await resolve(id);
+    if (!startFirst || !r.bin || pathRound.delete(id)) return r;
+    await startFirst(r.bin, descriptor(id).versionArgs);
+    return r;
+  }
+
   async function systemVersion(runtime) {
     if (!runtime || runtime.source !== 'system' || !runtime.bin) return '';
     const d = descriptor(runtime.id);
@@ -1547,6 +1644,7 @@ function createRuntimes(opts) {
       await fsp.mkdir(versionsDir, { recursive: true });
       const finalDir = path.join(versionsDir, reported);
       await swapInVersion(id, versionsDir, finalDir, stage, reported);
+      if (startFirst === firstStart && !/\.(?:cmd|bat)$/i.test(bin)) noteStarted(d.binPath(finalDir, platform)); // the smoke test was its first start
 
       await prune(id, reported);
       await saveState({ updated: { ...(await loadState()).updated, [id]: { version: reported, at: Date.now() } } });
@@ -1709,6 +1807,7 @@ function createRuntimes(opts) {
    */
   async function hydrateBundled() {
     const hydrated = [];
+    if (startFirst) for (const d of DESCRIPTORS) pathRound.add(d.id);
     if (!bundledDir || !fs.existsSync(bundledDir)) return { ok: true, hydrated };
     for (const d of DESCRIPTORS) {
       try { const h = await hydrateOne(d); if (h) hydrated.push(h); } catch (_) {}
@@ -1793,7 +1892,7 @@ function createRuntimes(opts) {
 
   return {
     DESCRIPTORS,
-    resolve,
+    resolve: resolveToStart,
     hydrateBundled,
     pruneAll,
     status,
@@ -1826,6 +1925,8 @@ module.exports = { compareVersions,
   agyPlatformKey,
   parseVersion,
   lowerPriority,
+  execFileOffThread,
+  firstStart,
   sanitizeVersion,
   assertHttps,
   ALLOWED_HOSTS,

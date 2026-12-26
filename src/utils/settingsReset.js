@@ -22,7 +22,7 @@ const APPEARANCE = '@appearance'; // expands to the keys of env.defaultAppearanc
 /** section id -> the preference keys edited in that section. */
 export const SECTION_RESET_MAP = {
   system: { settings: ['locale', 'launchAtLogin', 'preventSleep', 'keepAwakeMode', 'keepInTray', 'defaultSurface', 'defaultAgent', 'defaultModel', 'newChatModel'], features: ['quickEntry'] },
-  appearance: { settings: [APPEARANCE, 'look', 'terminalTheme', 'layout', 'typography', 'editorPrefs', 'terminalPrefs', 'transcriptView', 'promptSuggestions', 'summaryNextSteps', 'statusLabels', 'codeTheme', 'sidenavUse', 'sidenavPinned', 'statusBarHidden', 'usageDisplay'], features: [] },
+  appearance: { settings: [APPEARANCE, 'look', 'terminalTheme', 'layout', 'typography', 'editorPrefs', 'terminalPrefs', 'transcriptView', 'promptSuggestions', 'summaryNextSteps', 'statusLabels', 'boxedOutput', 'codeTheme', 'sidenavUse', 'sidenavPinned', 'statusBarHidden', 'usageDisplay'], features: [] },
   notifications: { settings: ['notifications', 'sounds'], features: [] },
   providers: { settings: ['orchestratorModel', 'executorModel'], features: [] },
   orchestrator: { settings: ['autoSwitch', 'autoRouter', 'harnessProfile'], features: [] },
@@ -31,8 +31,8 @@ export const SECTION_RESET_MAP = {
   worktrees: { settings: ['branchPrefix'], features: [] },
   browser: { settings: ['browserLinkMode', 'browserDownloadsDir', 'browserAllowUrls', 'browserDenyUrls'], features: [] },
   server: { settings: [], features: ['remoteServerEnabled'] },
-  voice: { settings: ['voiceEngine', 'voiceLang'], features: [] },
-  security: { settings: [], features: ['computerUse', 'computerUseTeach', 'computerUseVerify', 'deepdive', 'autoApproveAgentTools', 'autoReview', 'trustedFolders', 'chrome', 'chromeHost', 'chromePort', 'bridges'] },
+  voice: { settings: ['voiceEngine', 'voiceLang', 'voiceModel', 'voiceRead', 'voiceSpeaker', 'voiceSpeed', 'voiceWake', 'voiceName'], features: [] },
+  security: { settings: [], features: ['computerUse', 'deepdive', 'autoApproveAgentTools', 'autoReview', 'trustedFolders', 'chrome', 'chromeHost', 'chromePort', 'bridges'] },
   runtimes: { settings: ['autoUpdateScheduler', 'updateChannel'], features: [] },
 };
 

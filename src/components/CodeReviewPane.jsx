@@ -4,6 +4,7 @@ import { isComposingEvent } from '../utils/imeGuard.js';
 import { tf } from '../i18n-dom.js';
 import { rewindFailureText } from '../utils/r0-hunt59.js';
 import { useVoiceDictation } from '../voice';
+import { createLiveAppend } from '../live-voice/live-insert.mjs';
 import { DuetReviewPanel } from './DuetReviewPanel.jsx';
 import { copyTextToClipboard } from '../utils/appHelpers.jsx';
 import { isMarkdownPath, isHtmlPath } from '../utils/linkAndFileHelpers.js';
@@ -136,11 +137,8 @@ export function CodeReviewPane({ convId, cwd, target, allTools = [], provider = 
     };
   }, [menuOpen, filesJumpOpen, ctxMenu]);
 
-  const commentVoice = useVoiceDictation({
-    engine: voiceOpts.engine || 'auto',
-    lang: voiceOpts.lang || 'en-US',
-    onTranscript: (t) => setDraftText((prev) => (prev ? prev + ' ' + t : t)),
-  });
+  const [spokenDraft] = useState(() => createLiveAppend(setDraftText));
+  const commentVoice = useVoiceDictation({ engine: voiceOpts.engine, lang: voiceOpts.lang, by: 'review', onLive: spokenDraft.text, onTranscript: (t) => spokenDraft.end(t) });
 
   useEffect(() => {
     if (pr) { setFiles(Array.isArray(pr.files) ? pr.files : []); setLoading(Boolean(pr.loading)); return undefined; }
@@ -379,7 +377,7 @@ export function CodeReviewPane({ convId, cwd, target, allTools = [], provider = 
                 <button
                   type="button"
                   className={'icon-btn rv-mic' + (commentVoice.state !== 'idle' ? ' active' : '')}
-                  title={commentVoice.state === 'recording' ? 'Stop & transcribe voice comment' : 'Voice type comment (Whisper)'}
+                  title={commentVoice.state === 'recording' ? 'Listening. Click to stop.' : 'Voice typing'}
                   onClick={commentVoice.toggle}
                 >
                   <Icon name={commentVoice.state === 'transcribing' ? 'Spinner' : 'Microphone'} size={14} className={commentVoice.state === 'transcribing' ? 'spin' : ''} />
@@ -465,7 +463,8 @@ export function CodeReviewPane({ convId, cwd, target, allTools = [], provider = 
                 >
                   <span>Collapse all files</span>
                 </button>
-                {target?.checkpointId && (
+                {/* Only with the turn on screen: on All Changes the button did nothing (hunt 61). */}
+                {scope === 'turn' && target?.checkpointId && (
                   <button type="button" className="rv-pop-item" onClick={() => { setMenuOpen(false); handleRewind(); }}>
                     <Icon name="ArrowCounterClockwise" size={13} />
                     <span>Rewind this turn</span>

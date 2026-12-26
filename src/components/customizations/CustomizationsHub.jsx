@@ -369,6 +369,7 @@ export function CustomizationsHub({
   const handleUploadSkill = async () => {
     if (!window.autobot || !window.autobot.pickSkillFile) return;
     const picked = await window.autobot.pickSkillFile();
+    if (picked && picked.ok === false) setError && setError(picked.error || 'Failed to add skill');
     if (!picked || picked.ok === false) return;
     const res = await window.autobot.addSkill(picked.name, picked.content);
     if (res && res.ok !== false) {
@@ -397,6 +398,8 @@ export function CustomizationsHub({
     if (res && res.ok !== false) {
       setNotice && setNotice(`Removed skill /${name}`);
       await reloadAll();
+    } else {
+      setError && setError((res && res.error) || tr('Could not remove {name}', { name: `/${name}` }));
     }
   };
 
@@ -1059,7 +1062,9 @@ export function CustomizationsHub({
                                 type="button"
                                 className="cust-mini-btn"
                                 onClick={() => setStyleEditor({
-                                  id: st.id,
+                                  // The file's own id: a workspace style is listed as `project:<id>`, and saving that
+                                  // wrote a second file (project-<id>.md) and left the edited style as it was (hunt 61).
+                                  id: String(st.id).replace(/^project:/, ''),
                                   name: st.name,
                                   hint: st.hint || '',
                                   scope: st.scope === 'workspace' ? 'workspace' : 'autobot',

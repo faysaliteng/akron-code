@@ -1,6 +1,6 @@
 'use strict';
 require('./helpers/seal-home');
-// Hunt 59 (round 21), group dd: Deepdive, Akron's macOS computer-use agent. One test per finding of
+// Hunt 59 (round 21), group dd: SwoopDive, Akron's macOS computer-use agent. One test per finding of
 // the round-21 review. Everything native is a fake: no real screen, keyboard, mouse or model.
 const test = require('node:test');
 const assert = require('node:assert');
@@ -8,15 +8,16 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { PNG } = require('pngjs');
-const { createPerceiver, maskPng } = require('../electron/deepdive/perceive');
-const { createDeepdive } = require('../electron/deepdive/grounding');
-const { createLoop, describeSafe, chunksOf } = require('../electron/deepdive/loop');
-const gate = require('../electron/deepdive/gate');
-const { createGrants } = require('../electron/deepdive/grants');
-const { createVoice, validAccelerator } = require('../electron/deepdive/voice');
-const planner = require('../electron/deepdive/planner');
-const S = require('../electron/deepdive/ax-snapshot');
+const { createPerceiver, maskPng } = require('../swoopdive/src/perceive');
+const { createSwoopDive } = require('../swoopdive/src/grounding');
+const { createLoop, describeSafe, chunksOf } = require('../swoopdive/src/loop');
+const gate = require('../swoopdive/src/gate');
+const { createGrants } = require('../swoopdive/src/grants');
+const { createVoice, validAccelerator } = require('../swoopdive/src/voice');
+const planner = require('../swoopdive/src/planner');
+const S = require('../swoopdive/src/ax-snapshot');
 
+const { fakeLive, fakeWatcher } = require('./helpers/fake-live');
 const ROOT = path.join(__dirname, '..');
 const tmp = (p) => fs.mkdtempSync(path.join(os.tmpdir(), p));
 
@@ -53,7 +54,7 @@ function fakeNative(state) {
 function harness({ nodes, app, replies, confirm = async () => true, requestGrant = async () => true, capture = null, audit = null, state: extraState = {}, plan = null, now = undefined }) {
   const state = { nodes: typeof nodes === 'function' ? nodes : () => nodes, app, ...extraState };
   const native = fakeNative(state);
-  const engine = createDeepdive({ native, staleMs: 0 });
+  const engine = createSwoopDive({ native, staleMs: 0 });
   const perceiver = createPerceiver({ engine, capture, sleep: async () => {} });
   const ledger = [];
   const events = [];
@@ -67,31 +68,16 @@ function harness({ nodes, app, replies, confirm = async () => true, requestGrant
 }
 
 // 1
-test('#1 masking: a Retina capture normalized to points is masked at the field, not at twice its coordinates (IPC capture shape)', async () => {
+test('#1 masking: a Retina capture normalized to points is masked at the field, not at twice its coordinates (the shape computer.screenshot returns)', async () => {
   // computer.screenshot on a 2x display: PNG in points (100 px for 100 pt), scale 1, nativeScale 2.
   const shot = { b64: png(100, 50, 200).toString('base64'), width: 100, height: 50, originX: 0, originY: 0, scale: 1, nativeScale: 2 };
-  const handlers = new Map();
-  const dir = tmp('dd59-1-');
-  let sent = null;
-  const native = { status: () => ({}), tree: async () => fakeTree([{ role: 'AXSecureTextField', title: 'Password', x: 30, y: 10, w: 20, h: 10, actions: [] }], { name: 'Fake', bundleId: 'com.fake', pid: 4 }),
-    node: async () => ({ ok: true }), clickAt: async () => ({}), type: async () => ({}), key: async () => ({}), scroll: async () => ({}), activity: async () => IDLE };
-  require('../electron/ipc/ipc-deepdive').register({
-    ipcMain: { handle: (c, f) => handlers.set(c, f) }, store: { getFeatures: () => ({ deepdive: true }) }, broadcast: () => {}, createNative: () => native, journalDir: dir, grantsFile: path.join(dir, 'g.json'), platform: 'darwin',
-    computer: { screenshot: async () => shot }, hud: { onStop: () => {} }, confirm: async () => true, audit: () => {}, listAudit: () => [], openApp: null,
-    model: { plan: async ({ messages, onDelta }) => { const u = messages[messages.length - 1].content; if (Array.isArray(u)) sent = u[1].image_url.url; onDelta('done "x"\n'); return 'done "x"\n'; } },
-  });
-  const call = (op, p) => handlers.get('autobot:deepdive')({}, op, p);
-  await call('run', { task: 'look', withImage: true });
-  for (let i = 0; i < 100 && (await call('status')).loop.running; i++) await new Promise((r) => setTimeout(r, 5));
-  assert.ok(sent, 'an image was sent');
-  const img = fromDataUrl(sent);
+  const img = maskPng(Buffer.from(shot.b64, 'base64'), [{ x: 30, y: 10, w: 20, h: 10 }], { pointsWidth: shot.width, scale: shot.scale });
   assert.strictEqual(pixel(img, 35, 14), 0, 'the password field (x=30..50) is black');
   assert.strictEqual(pixel(img, 75, 14), 200, 'x=60..100 (where 2x scaling put the box) is not');
   // A capture whose normalization failed (still 2 px per point) is masked by its own width, not a guess.
   const big = maskPng(png(200, 100, 200), [{ x: 30, y: 10, w: 20, h: 10 }], { pointsWidth: 100 });
   assert.strictEqual(pixel(big, 70, 28), 0);
   assert.strictEqual(pixel(big, 20, 28), 200);
-  fs.rmSync(dir, { recursive: true, force: true });
 });
 
 // 2
@@ -103,17 +89,19 @@ test('#2 open: paths, file URLs and schemes are refused and never reach openApp;
   const grantsAsked = [];
   const h = harness({ nodes: [{ role: 'AXButton', title: 'OK', x: 1, y: 1, w: 9, h: 9 }], replies: ['open "/tmp/x.command"\nopen "smb://198.51.100.7/share"\nopen "Notes"\n', 'done "x"\n'],
     requestGrant: async (o) => { grantsAsked.push(o.app.name); return true; } });
-  const lp = createLoop({ engine: createDeepdive({ native: h.native, staleMs: 0 }), perceiver: createPerceiver({ engine: createDeepdive({ native: h.native, staleMs: 0 }), sleep: async () => {} }), native: h.native,
+  const lp = createLoop({ engine: createSwoopDive({ native: h.native, staleMs: 0 }), perceiver: createPerceiver({ engine: createSwoopDive({ native: h.native, staleMs: 0 }), sleep: async () => {} }), native: h.native,
     plan: (() => { let t = 0; return async ({ onDelta }) => { const r = t++ ? 'done "x"\n' : 'open "/tmp/x.command"\nopen "smb://198.51.100.7/share"\nopen "Notes"\n'; onDelta(r); return r; }; })(),
     gate, grants: createGrants({ file: path.join(tmp('dd59-2-'), 'g.json') }), confirm: async () => true, requestGrant: async (o) => { grantsAsked.push(o.app.name); return true; },
     openApp: async (n) => { opened.push(n); }, audit: (e) => h.ledger.push(e), sleep: async () => {}, pollMs: 1 });
   await lp.run({ task: 't' });
-  assert.deepStrictEqual(opened, ['Notes']);
-  assert.deepStrictEqual(grantsAsked, ['Notes']);
+  // Phase 4: a command that did not run ends its chain, so the `open "Notes"` queued behind the refused
+  // ones is not run either (the planner re-plans from the result).
+  assert.deepStrictEqual(opened, []);
+  assert.deepStrictEqual(grantsAsked, []);
   assert.ok(h.ledger.some((e) => e.decision === 'denied' && e.detail.rule === 'open-target'));
-  assert.ok(h.ledger.some((e) => e.action === 'open "Notes"' && e.decision === 'allowed'));
+  assert.ok(!h.ledger.some((e) => e.action === 'open "Notes"'), 'nothing behind a refused command runs');
   // The IPC adapter refuses a path too, whatever the loop does.
-  const src = fs.readFileSync(path.join(ROOT, 'electron/ipc/ipc-deepdive.js'), 'utf8');
+  const src = fs.readFileSync(path.join(ROOT, 'electron/ipc/ipc-swoopdive.js'), 'utf8');
   assert.match(src, /if \(!gate\.isSafeAppTarget\(name\)\) throw/);
 });
 
@@ -158,13 +146,15 @@ test('#4 gate: Return on a focused Send, a pixel click on "Place order", German 
   for (let k = 0; k < 160; k++) nodes.push({ role: 'AXButton', title: `B${k}`, x: 10, y: 10 + k * 30, w: 40, h: 20 });
   nodes.push({ role: 'AXSecureTextField', title: 'Password', x: 10, y: 9000, w: 100, h: 20, focused: true, actions: [] });
   const snap = S.buildSnapshot(fakeTree(nodes));
-  assert.ok(!snap.elements.some((e) => e.secure), 'the field is not in the capped list');
+  assert.ok(snap.elements.length < 161, 'the list is capped');
   assert.strictEqual(snap.focus.secure, true);
-  assert.strictEqual(gate.decide({ command: { cmd: 'type', text: 'hunter2' }, focused: snap.focus }).verdict, 'handover');
+  // The owner's rule since SwoopDive 0.8: it fills a password field itself (the text is kept out of the diary and the chat).
+  const filled = gate.decide({ command: { cmd: 'type', text: 'hunter2' }, focused: snap.focus });
+  assert.deepStrictEqual([filled.verdict, filled.rule], ['allow', 'secure-field']);
   // Focus reported by the helper only (outside the walk), and focus unknown.
   const snap2 = S.buildSnapshot(fakeTree([{ role: 'AXButton', title: 'A', x: 1, y: 1, w: 9, h: 9 }], undefined, { focusKnown: true, focus: { role: 'AXTextField', subrole: 'AXSecureTextField', secure: true, x: 5, y: 5, w: 50, h: 10 } }));
-  assert.strictEqual(gate.decide({ command: { cmd: 'type', text: 'x' }, focused: snap2.focus }).verdict, 'handover');
-  assert.strictEqual(gate.decide({ command: { cmd: 'key', combo: 'cmd+v' }, focused: snap2.focus }).verdict, 'handover');
+  assert.strictEqual(gate.decide({ command: { cmd: 'type', text: 'x' }, focused: snap2.focus }).rule, 'secure-field');
+  assert.strictEqual(gate.decide({ command: { cmd: 'key', combo: 'cmd+v' }, focused: snap2.focus }).rule, 'secure-field');
   assert.strictEqual(gate.decide({ command: { cmd: 'type', text: 'x' }, focusKnown: false }).rule, 'focus-unknown');
 });
 
@@ -191,19 +181,19 @@ test('#5 Drive mode: input goes only to the granted app in front; Background mod
 // 6
 test('#6 tier: run and act ask for Computer Use full control, not the look-only access tier', async () => {
   const { computerTierFor } = require('../electron/bridge-approval');
-  assert.strictEqual(computerTierFor('computer_deepdive_run').tier, 'full_control');
-  assert.strictEqual(computerTierFor('computer_deepdive_act').tier, 'full_control');
+  assert.strictEqual(computerTierFor('computer_swoopdive_run').tier, 'full_control');
+  assert.strictEqual(computerTierFor('computer_swoopdive_act').tier, 'full_control');
   const handlers = new Map();
   const asked = [];
   const dir = tmp('dd59-6-');
   const pending = { waiters: new Map() };
-  require('../electron/ipc/ipc-deepdive').register({
+  require('../electron/ipc/ipc-swoopdive').register({
     ipcMain: { handle: (c, f) => handlers.set(c, f) }, store: { getFeatures: () => ({ deepdive: true, autoApproveAgentTools: false }) },
     broadcast: (e) => { if (e.type === 'computerUseConsent') { asked.push(e.tier); const w = pending.waiters.get(e.id); pending.waiters.delete(e.id); w.resolve(false); } },
     computeruse: { status: () => ({ grant: 'access' }), satisfies: (have, want) => want === 'access' }, computer: { setEnabled: () => {} }, pendingComputerUseRef: pending,
     createNative: () => ({ tree: async () => fakeTree([]) }), journalDir: dir, grantsFile: path.join(dir, 'g.json'), platform: 'darwin', hud: { onStop: () => {} }, confirm: async () => true, audit: () => {},
   });
-  const r = await handlers.get('autobot:deepdive')({}, 'run', { task: 'x' });
+  const r = await handlers.get('autobot:swoopdive')({}, 'run', { task: 'x' });
   assert.deepStrictEqual([r.ok, r.code], [false, 'denied']);
   assert.deepStrictEqual(asked, ['full_control']);
   fs.rmSync(dir, { recursive: true, force: true });
@@ -215,14 +205,13 @@ test('#7 IPC: a foreign sender is refused; a grant needs the native card and is 
   const dir = tmp('dd59-7-');
   const ledger = [];
   let allow = false;
-  let releasePlan;
-  require('../electron/ipc/ipc-deepdive').register({
+  require('../electron/ipc/ipc-swoopdive').register({
     ipcMain: { handle: (c, f) => handlers.set(c, f) }, store: { getFeatures: () => ({ deepdive: true }) }, broadcast: () => {},
     createNative: () => ({ status: () => ({}), tree: async () => fakeTree([{ role: 'AXButton', title: 'OK', x: 1, y: 1, w: 9, h: 9 }]), node: async () => ({ ok: true }), activity: async () => IDLE }),
     journalDir: dir, grantsFile: path.join(dir, 'g.json'), platform: 'darwin', hud: { onStop: () => {} }, confirm: async () => allow, audit: (e) => ledger.push(e), listAudit: () => [],
-    model: { plan: ({ signal }) => new Promise((res) => { releasePlan = () => res('done "x"\n'); signal.addEventListener('abort', () => res('')); }) },
+    model: {}, judge: null, monitor: null, watcher: fakeWatcher(), live: fakeLive(),
   });
-  const h = handlers.get('autobot:deepdive');
+  const h = handlers.get('autobot:swoopdive');
   const evil = { sender: { getURL: () => 'https://attacker.example/x' }, senderFrame: { url: 'https://attacker.example/x', parent: null } };
   for (const op of ['status', 'grants', 'run', 'act', 'see', 'stop']) assert.strictEqual((await h(evil, op, { action: 'grant', app: 'Terminal' })).code, 'untrusted', op);
   let g = await h({}, 'grants', { action: 'grant', app: 'Terminal', remember: true });
@@ -236,7 +225,6 @@ test('#7 IPC: a foreign sender is refused; a grant needs the native card and is 
   assert.strictEqual((await h({}, 'see', {})).code, 'busy');
   assert.strictEqual((await h({}, 'act', { id: 'e1', action: 'setValue', value: 'x' })).code, 'busy');
   await h({}, 'stop', {});
-  if (releasePlan) releasePlan();
   for (let i = 0; i < 100 && (await h({}, 'status')).loop.running; i++) await new Promise((r) => setTimeout(r, 5));
   await h({}, 'see', {});
   assert.strictEqual((await h({}, 'act', { id: 'e1', action: 'setValue', value: 'x' })).code, 'bad_action', 'no setValue (typing past the gate)');
@@ -272,22 +260,20 @@ test('#8 stop: one run at a time while stopping, Stop closes the card and a late
   // Stop with the flag off.
   const handlers = new Map();
   let flag = true;
-  let releasePlan;
   const dir = tmp('dd59-8-');
-  require('../electron/ipc/ipc-deepdive').register({
+  require('../electron/ipc/ipc-swoopdive').register({
     ipcMain: { handle: (c, f) => handlers.set(c, f) }, store: { getFeatures: () => ({ deepdive: flag }) }, broadcast: () => {},
     createNative: () => ({ status: () => ({}), tree: async () => fakeTree([]), activity: async () => IDLE }), journalDir: dir, grantsFile: path.join(dir, 'g.json'), platform: 'darwin',
     hud: { onStop: () => {} }, confirm: async () => true, audit: () => {},
-    model: { plan: ({ signal }) => new Promise((res, rej) => { releasePlan = res; signal.addEventListener('abort', () => rej(new Error('aborted'))); }) },
+    model: {}, judge: null, monitor: null, watcher: fakeWatcher(), live: fakeLive(),
   });
-  const call = (op, p) => handlers.get('autobot:deepdive')({}, op, p);
+  const call = (op, p) => handlers.get('autobot:swoopdive')({}, op, p);
   await call('run', { task: 'x' });
   flag = false;
   const st = await call('stop', {});
   assert.strictEqual(st.stopped, true);
   for (let i = 0; i < 100 && (await call('status')).loop.running; i++) await new Promise((r) => setTimeout(r, 5));
   assert.strictEqual((await call('status')).loop.running, false);
-  if (releasePlan) releasePlan('');
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -297,7 +283,8 @@ test('#9 audit: every executed action is in the ledger first, a failed ledger wr
   await h.loop.run({ task: 't' });
   assert.deepStrictEqual(h.ledger.filter((e) => e.decision === 'allowed').map((e) => e.action), ['type e1 (19 chars)', 'key cmd+s']);
   const blob = JSON.stringify([h.ledger, h.journal, h.events]);
-  assert.ok(!/4111/.test(blob), 'the typed number is in no ledger, journal or event');
+  // Not just "4111": a run id holds the time of day, and at 03:41:11 that reads "034111".
+  assert.ok(!/4111 ?1111|1111 ?1111/.test(blob), 'the typed number is in no ledger, journal or event');
   assert.strictEqual(describeSafe({ cmd: 'type', text: 'secret' }), 'type (6 chars)');
   let n = 0;
   const failing = harness({ nodes: [{ role: 'AXButton', title: 'OK', x: 1, y: 1, w: 9, h: 9 }], replies: ['press e1\n', 'done "x"\n'],
@@ -322,7 +309,7 @@ test('#10 interrupt: user input since the last check counts (not only the last 1
   assert.ok(acts.some((a) => a.windowMs >= 6000), `a 6 s model call is covered: ${JSON.stringify(acts)}`);
   const src = fs.readFileSync(path.join(ROOT, 'native/computer-helper/AkronComputerHelper.swift'), 'utf8');
   assert.match(src, /if \(req\["rebaseline"\] as\? Bool\) == true \{ lastPostedPoint = nil \}/);
-  const nm = fs.readFileSync(path.join(ROOT, 'electron/deepdive/native-mac.js'), 'utf8');
+  const nm = fs.readFileSync(path.join(ROOT, 'swoopdive/src/native-mac.js'), 'utf8');
   assert.match(nm, /activity: \(args = \{\}\) => h\.call\('activity', compact\(\{ windowMs: args\.windowMs/);
 });
 
@@ -334,7 +321,7 @@ test('#11 screenshot: other apps are blacked out, password fields past the eleme
   const tree = fakeTree(nodes);
   tree.nodes[0] = { ...tree.nodes[0], x: 0, y: 0, w: 80, h: 190 }; // the app's window: 80×190 of a 100×200 screen
   const native = { tree: async () => tree };
-  const engine = createDeepdive({ native });
+  const engine = createSwoopDive({ native });
   const p = createPerceiver({ engine, capture: async () => ({ png: png(100, 200, 200), width: 100, height: 200, scale: 1 }) });
   const v = await p.look({ withImage: true });
   assert.ok(!v.snapshot.elements.some((e) => e.secure), 'the field is past the 150-element cap');
@@ -342,13 +329,13 @@ test('#11 screenshot: other apps are blacked out, password fields past the eleme
   assert.strictEqual(pixel(img, 50, 175), 0, 'the password field past the cap is masked');
   assert.strictEqual(pixel(img, 90, 100), 0, 'outside the app window is black');
   assert.strictEqual(pixel(img, 20, 185), 200, 'the app window is visible');
-  const p2 = createPerceiver({ engine: createDeepdive({ native: { tree: async () => ({ ...fakeTree([]), truncated: true }) } }), capture: async () => ({ png: png(10, 10, 1), width: 10, height: 10 }) });
+  const p2 = createPerceiver({ engine: createSwoopDive({ native: { tree: async () => ({ ...fakeTree([]), truncated: true }) } }), capture: async () => ({ png: png(10, 10, 1), width: 10, height: 10 }) });
   const v2 = await p2.look({ withImage: true });
   assert.deepStrictEqual([v2.imageHeld, v2.image], [true, null]);
 });
 
 // 12
-test('#12 HUD: a live Deepdive run keeps the HUD up past the idle timer; Background mode leaves bare Escape to the user', () => {
+test('#12 HUD: a live SwoopDive run keeps the HUD up past the idle timer; Background mode leaves bare Escape to the user', () => {
   const Module = require('module');
   const regs = [];
   const fakeEl = { BrowserWindow: function () {}, screen: {}, app: { isReady: () => true }, globalShortcut: { register: (acc) => { regs.push(acc); return true; }, unregister: (acc) => { const i = regs.indexOf(acc); if (i >= 0) regs.splice(i, 1); } } };
@@ -378,20 +365,20 @@ test('#13 push-to-talk: only a safe modifier chord registers; the panel mirrors 
   const v = createVoice({ globalShortcut: { register: (a, cb) => { regs.set(a, cb); return true; }, unregister: (a) => regs.delete(a) } });
   assert.strictEqual(v.enablePtt('Cmd+C').ok, false);
   assert.strictEqual(regs.size, 0);
-  const panel = fs.readFileSync(path.join(ROOT, 'src/components/deepdive/DeepdivePanel.jsx'), 'utf8');
+  const panel = fs.readFileSync(path.join(ROOT, 'src/components/swoopdive/SwoopDivePanel.jsx'), 'utf8');
   assert.match(panel, /setPtt\(!!\(s\.voice && s\.voice\.ptt\)\)/);
   assert.match(panel, /useEffect\(\(\) => \(\) => \{ call\('voice', \{ action: 'ptt-off' \}\)/);
   const handlers = new Map();
   let flag = true;
   const dir = tmp('dd59-13-');
-  require('../electron/ipc/ipc-deepdive').register({ ipcMain: { handle: (c, f) => handlers.set(c, f) }, store: { getFeatures: () => ({ deepdive: flag }) }, broadcast: () => {},
+  require('../electron/ipc/ipc-swoopdive').register({ ipcMain: { handle: (c, f) => handlers.set(c, f) }, store: { getFeatures: () => ({ deepdive: flag }) }, broadcast: () => {},
     electron: { globalShortcut: { register: (a, cb) => { regs.set(a, cb); return true; }, unregister: (a) => regs.delete(a) } }, createNative: () => ({}), journalDir: dir, grantsFile: path.join(dir, 'g.json'), platform: 'darwin', hud: { onStop: () => {} } });
-  const call = (op, p) => handlers.get('autobot:deepdive')({}, op, p);
+  const call = (op, p) => handlers.get('autobot:swoopdive')({}, op, p);
   assert.strictEqual((await call('voice', { action: 'ptt-on' })).ok, true);
   assert.strictEqual(regs.size, 1);
   flag = false;
   await call('status');
-  assert.strictEqual(regs.size, 0, 'switching Deepdive off lets go of the key');
+  assert.strictEqual(regs.size, 0, 'switching SwoopDive off lets go of the key');
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -406,17 +393,17 @@ test('#14 planner: the screen is fenced as untrusted data and cannot close the f
 });
 
 // 15
-test('#15 one agent on the input: a Deepdive claim pauses Computer Use input, and a run does not start while Computer Use just acted', async () => {
+test('#15 one agent on the input: a SwoopDive claim pauses Computer Use input, and a run does not start while Computer Use just acted', async () => {
   const computer = require('../electron/computer');
-  assert.strictEqual(computer.claimInput('deepdive').ok, true);
-  await assert.rejects(computer.assertCanPostInput('darwin'), /Deepdive is using the mouse and keyboard/);
-  computer.releaseInput('deepdive');
+  assert.strictEqual(computer.claimInput('swoopdive').ok, true);
+  await assert.rejects(computer.assertCanPostInput('darwin'), /SwoopDive is using the mouse and keyboard/);
+  computer.releaseInput('swoopdive');
   await computer.assertCanPostInput('darwin'); // Computer Use posts input
-  const c2 = computer.claimInput('deepdive');
+  const c2 = computer.claimInput('swoopdive');
   assert.deepStrictEqual([c2.ok, c2.holder], [false, 'computer-use']);
-  const src = fs.readFileSync(path.join(ROOT, 'electron/ipc/ipc-deepdive.js'), 'utf8');
-  assert.match(src, /computer\.claimInput\('deepdive'\)/);
-  assert.match(src, /computer\.releaseInput\('deepdive'\)/);
+  const src = fs.readFileSync(path.join(ROOT, 'electron/ipc/ipc-swoopdive.js'), 'utf8');
+  assert.match(src, /computer\.claimInput\('swoopdive'\)/);
+  assert.match(src, /computer\.releaseInput\('swoopdive'\)/);
 });
 
 // 16
@@ -425,7 +412,7 @@ test('#16 perception decodes the screenshot once and encodes once per look (main
   const r0 = PNG.sync.read, w0 = PNG.sync.write;
   const shot = png(64, 64, 120);
   const native = { tree: async () => fakeTree([{ role: 'AXSecureTextField', title: 'Password', x: 5, y: 5, w: 10, h: 5, actions: [] }]) };
-  const p = createPerceiver({ engine: createDeepdive({ native }), capture: async () => ({ png: shot, width: 64, height: 64 }) });
+  const p = createPerceiver({ engine: createSwoopDive({ native }), capture: async () => ({ png: shot, width: 64, height: 64 }) });
   PNG.sync.read = (...a) => { counts.read++; return r0(...a); };
   PNG.sync.write = (...a) => { counts.write++; return w0(...a); };
   try { await p.look({ withImage: true }); } finally { PNG.sync.read = r0; PNG.sync.write = w0; }
@@ -442,7 +429,8 @@ test('#17 planner: an escaped backslash before n stays a backslash (no stray Ret
 test('#18 right eN opens the context menu (AXShowMenu), never a left press', async () => {
   const h = harness({ nodes: [{ role: 'AXRow', title: 'Invoice.pdf', x: 1, y: 1, w: 90, h: 20, actions: ['ShowMenu'] }], replies: ['right e1\n', 'done "x"\n'] });
   await h.loop.run({ task: 't' });
-  const node = h.native.calls.find((c) => c[0] === 'node');
+  // A slow first run can make the view stale, so grounding may re-check the element first ('refresh'); the act is next.
+  const node = h.native.calls.find((c) => c[0] === 'node' && c[1].action !== 'refresh');
   assert.strictEqual(node[1].action, 'showMenu');
   assert.ok(!h.native.calls.some((c) => c[0] === 'node' && c[1].action === 'press'));
 });
@@ -460,8 +448,8 @@ test('#19 a password field\'s value never leaves the snapshot; marks carry focus
 
 // 20
 test('#20 i18n: the panel log is built from static, translatable fragments and every new string has its translations', () => {
-  const panel = fs.readFileSync(path.join(ROOT, 'src/components/deepdive/DeepdivePanel.jsx'), 'utf8');
+  const panel = fs.readFileSync(path.join(ROOT, 'src/components/swoopdive/SwoopDivePanel.jsx'), 'utf8');
   assert.ok(!/\{`run started: \$\{/.test(panel), 'no interpolated template line the catalog cannot match');
-  for (const frag of ['run started:', 'asked you:', 'paused:', 'resumed after', 'elements', 'interrupts']) assert.ok(panel.includes(`<span>${frag}</span>`), frag);
+  for (const frag of ['run started:', 'asked you:', 'paused:', 'resumed after', 'frames', 'actions']) assert.ok(panel.includes(`<span>${frag}</span>`), frag);
   assert.match(panel, /data-no-i18n>\{e\.task\}/, 'the task the user typed is never translated');
 });

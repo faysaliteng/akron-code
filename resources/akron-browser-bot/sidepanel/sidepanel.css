@@ -159,47 +159,7 @@ select:focus { border-color: var(--blue); }
   font-size: 10px;
 }
 
-/* ---------- plan ---------- */
 
-.plan {
-  margin: 10px 12px 0;
-  padding: 10px 12px;
-  background: rgba(47, 107, 255, 0.08);
-  border: 1px solid rgba(47, 107, 255, 0.35);
-  border-radius: var(--radius);
-  flex: 0 0 auto;
-  max-height: 30vh;
-  overflow-y: auto;
-}
-.plan-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 6px;
-}
-.plan-title {
-  font-size: 11px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.8px;
-  color: var(--cyan);
-}
-.plan-status {
-  font-size: 10.5px;
-  text-transform: uppercase;
-  letter-spacing: 0.6px;
-  color: var(--muted);
-}
-.plan.done { border-color: rgba(52, 211, 153, 0.45); background: rgba(52, 211, 153, 0.07); }
-.plan.done .plan-status { color: var(--green); }
-.plan-steps {
-  margin: 0;
-  padding-left: 18px;
-  font-size: 12px;
-  line-height: 1.55;
-  color: var(--text);
-}
-.plan-steps li { margin: 2px 0; }
 
 /* ---------- callout ---------- */
 
@@ -833,12 +793,6 @@ select:focus, #input:focus { border-color: #10b981; }
 .step .tool-name { color: #2f6d78; }
 .step img.shot { border-top-color: #e5ded0; }
 
-.plan {
-  background: rgba(16, 185, 129, 0.08);
-  border-color: rgba(16, 185, 129, 0.28);
-}
-.plan-title { color: #059669; }
-.plan.done { background: #eef6f0; border-color: #b9d9c6; }
 .callout {
   background: #fff6e5;
   border-color: #e6cf9c;
@@ -934,25 +888,6 @@ select:focus, #input:focus { border-color: #10b981; }
 
 /* ---------- Claude-style progress (quiet, compact) ---------- */
 
-.plan {
-  margin: 4px 4px 2px;
-  padding: 10px 12px;
-  background: #faf6ef;
-  border: 1px solid #ece4d6;
-  border-radius: 12px;
-}
-.plan-head { margin-bottom: 6px; }
-.plan-title { font-size: 10.5px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.6px; }
-.plan-status { font-size: 10px; color: var(--muted); text-transform: none; }
-.plan-steps { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; }
-.plan-step { display: flex; gap: 8px; align-items: baseline; font-size: 12.5px; color: var(--text); }
-.plan-mark {
-  display: inline-flex; align-items: center; justify-content: center;
-  width: 16px; height: 16px; border-radius: 50%;
-  background: var(--accent); color: #fff; font-size: 10px; font-weight: 700;
-  flex: 0 0 auto; transform: translateY(2px);
-}
-.plan-step.done .plan-mark { background: var(--green); }
 
 .typing { display: flex; align-items: center; gap: 9px; padding: 6px 4px; color: var(--muted); font-size: 12.5px; }
 .spinner { width: 13px; height: 13px; border: 2px solid var(--line); border-top-color: var(--accent); animation: spin 0.7s linear infinite; }
@@ -1014,7 +949,6 @@ select:focus, #input:focus { border-color: #10b981; }
   font-size: 11px; border-radius: 8px; max-height: 140px;
 }
 .step img.shot { border: none; border-radius: 8px; margin: 4px 0 0 22px; width: auto; max-width: 70%; }
-.plan-steps li { margin: 0; }
 .artifact { width: 100%; height: 180px; border: 1px solid var(--line); border-radius: 8px; margin-top: 8px; background: white; }
 
 .topbar { flex-wrap: wrap; row-gap: 8px; }

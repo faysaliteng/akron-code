@@ -205,8 +205,8 @@ const KEEP = {
     'pmem-pre', 'pmem-editor', 'specs-editor', 'about-legal-doc', 'cli-login-log', 'typo-preview-code', 'nblang', 'bic-html', 'bic-selector',
     'ide-term-find', 'ide-term-rename', 'rv-search-box', 'rv-fold-all', 'rv-file-act', 'rv-scope-pill', 'rv-turn-chip', 'rv-ext',
     'np-search', 'np-text', 'np-preview'], // the Notepads search box, editor and preview
-  // Live work and the chat's own designed parts (the checklist, the live tool card, the queue, the folder pick, the Customize hero, sidebar rows).
-  own: ['live-plan-card', 'live-tool-card', 'sticky-live-bar', 'sticky-live-jump', 'queue-bar', 'queue-chip', 'queue-chip-btn',
+  // Live work and the chat's own designed parts (the live tool card, the queue, the folder pick, the Customize hero, sidebar rows).
+  own: ['live-tool-card', 'sticky-live-bar', 'sticky-live-jump', 'queue-bar', 'queue-menu', 'queue-chip', 'queue-chip-btn',
     'queue-edit-input', 'queue-head-btn', 'queue-icon-btn', 'queue-mini-btn', 'cwd-pick', 'cust-hero', 'cust-hero-tile', 'proj-group',
     'conv-rename-in', 'conv-rename-input', 'conv-bulk-typed', 'sidebar-custom-btn', 'sidebar-settings-btn', 'accent-swatch-pill'],
   // Colour that means something: errors, warnings, live, saved, accent actions.

@@ -28,7 +28,8 @@ export function ArchivedHistory({ conv, MessageComponent, messageProps, onRestor
     loadArchive(conv).then((all) => { if (alive) setItems(all.filter((m) => m && !m.compactedDigest)); });
     return () => { alive = false; };
   }, [convId, hasDigest, legacyLen, archivedCount]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { setShown(PAGE); try { setOpen(localStorage.getItem(openKey(convId)) !== '0'); } catch (_) {} }, [convId]);
+  // The last chat's archive goes at once: "Restore to chat" would put it into this one (hunt 61).
+  useEffect(() => { setItems(null); setShown(PAGE); try { setOpen(localStorage.getItem(openKey(convId)) !== '0'); } catch (_) {} }, [convId]);
 
   if (!hasDigest || !items || !items.length) return null;
   const toggle = () => { const v = !open; setOpen(v); try { localStorage.setItem(openKey(convId), v ? '1' : '0'); } catch (_) {} };

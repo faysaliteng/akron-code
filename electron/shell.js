@@ -85,6 +85,8 @@ class ShellManager {
       } catch (_) { /* ignore */ }
     }
 
+    // One decoder per stream: a multibyte character split across two pipe chunks became U+FFFD (hunt 61).
+    try { proc.stdout.setEncoding('utf8'); proc.stderr.setEncoding('utf8'); } catch (_) { /* a stub without streams */ }
     const feed = (d) => {
       if (entry.proc !== proc) return; // output of a replaced shell
       entry.buffer += d.toString();
@@ -299,7 +301,14 @@ class ShellManager {
         const tk = setTimeout(() => { try { process.kill(-pid, 'SIGKILL'); } catch (_) {} }, 800);
         if (tk && typeof tk.unref === 'function') tk.unref();
       } else {
-        entry.proc.kill('SIGKILL');
+        // Windows: the whole tree. proc.kill ended only powershell.exe and left what it started (a dev server
+        // holding its port) running; taskkill must go first, while the shell is still the tree's parent.
+        let tree = false;
+        if (process.platform === 'win32' && entry.proc && entry.proc.pid && !entry.exited) {
+          const proc = entry.proc;
+          try { require('child_process').execFile('taskkill', ['/PID', String(proc.pid), '/T', '/F'], { windowsHide: true }, () => { try { proc.kill('SIGKILL'); } catch (_) { /* gone */ } }); tree = true; } catch (_) { /* no taskkill */ }
+        }
+        if (!tree) entry.proc.kill('SIGKILL');
       }
     } catch (_) {}
     this.shells.delete(id);

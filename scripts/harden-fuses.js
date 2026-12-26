@@ -4,6 +4,7 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 const { flipFuses, FuseVersion, FuseV1Options } = require('@electron/fuses');
 const { macSigningPlan } = require('./release/signing');
+const speechEngine = require('./speech-engine');
 
 /**
  * How the macOS bundle is signed after the fuses flip (the fuse flip breaks the old signature):
@@ -70,6 +71,10 @@ function normalizeWinAsarIntegrityPath(exePath) {
   }
 }
 
+const resourcesOf = (context) => (context.electronPlatformName === 'darwin'
+  ? path.join(resolveTargetBinary(context), 'Contents', 'Resources')
+  : path.join(path.dirname(resolveTargetBinary(context)), 'resources'));
+
 function ensureUnpackedIcons(context) {
   const platform = context.electronPlatformName;
   const targetPath = resolveTargetBinary(context);
@@ -123,6 +128,7 @@ exports.default = async function afterPackHardenFuses(context) {
   const targetPath = resolveTargetBinary(context);
   checkRuntimesMatchPlatform(context);
   ensureUnpackedIcons(context);
+  await speechEngine.intoPackage(context, resourcesOf(context));
   console.log(`[harden-fuses] Flipping Electron Fuses on ${platform}: ${targetPath}`);
 
   if (platform === 'win32') {
@@ -172,6 +178,7 @@ exports.default = async function afterPackHardenFuses(context) {
     if (fs.existsSync(cuHelper)) {
       try { execFileSync('codesign', ['--force', '--sign', signAs, cuHelper], { stdio: 'inherit' }); } catch (_) {}
     }
+    speechEngine.sign(resourcesOf(context), signAs);
     execFileSync('codesign', ['--force', '--deep', '--sign', signAs, targetPath], { stdio: 'inherit' });
     if (fs.existsSync(entPath)) {
       const fwDir = path.join(targetPath, 'Contents', 'Frameworks');

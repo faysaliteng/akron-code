@@ -378,8 +378,8 @@ function writeSseToolCall(res, model, toolCallId, name, argsObj) {
     assert.ok(!roster.all.some((m) => /:3001\b/.test(String(m.baseURL || ''))), 'Unauthenticated :3001 pool must be excluded');
     assert.ok(!roster.all.some((m) => String(m.baseURL || '').includes('api.openai.com')), 'Keyless remote provider must be excluded');
     assert.strictEqual(roster.fast[0].model, 'claude-haiku-5-5');
-    assert.strictEqual(roster.coder[0].model, 'claude-sonnet-5-5');
-    assert.strictEqual(roster.planner[0].model, 'claude-opus-5-5');
+    assert.strictEqual(roster.coder[0].model, 'claude-sonnet-5-6');
+    assert.strictEqual(roster.planner[0].model, 'claude-opus-5-6');
 
     const rFast = await taskRouter.classifyAndSelect({
       messages: [{ role: 'user', content: 'try again' }],
@@ -397,7 +397,7 @@ function writeSseToolCall(res, model, toolCallId, name, argsObj) {
       oauthAccounts,
       store: false,
     });
-    assert.strictEqual(rCoder.chosen.model, 'claude-sonnet-5-5');
+    assert.strictEqual(rCoder.chosen.model, 'claude-sonnet-5-6');
 
     const rPlanner = await taskRouter.classifyAndSelect({
       messages: [{ role: 'user', content: 'Perform a full security audit and multi-file redesign of electron/main.js architecture' }],
@@ -405,7 +405,7 @@ function writeSseToolCall(res, model, toolCallId, name, argsObj) {
       oauthAccounts,
       store: false,
     });
-    assert.strictEqual(rPlanner.chosen.model, 'claude-opus-5-5');
+    assert.strictEqual(rPlanner.chosen.model, 'claude-opus-5-6');
   });
 
   await test('Test B: Parallel Task wave de-conflicts active parent/sibling models & resolves pinned OAuth model without touching :3001', async () => {

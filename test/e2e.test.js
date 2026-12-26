@@ -829,7 +829,7 @@ async function main() {
     assert.ok(start > 0 && end > start, 'Message component not found');
     const body = src.slice(start, end);
     // Legacy (no segments): tool cards must precede the answer text.
-    const toolsAt = body.indexOf('ToolGroup rows={m.tools}');
+    const toolsAt = body.indexOf('ToolGroup rows={settledTools(m.tools)}');
     const answerAt = body.indexOf('renderMarkdown(m.content)');
     assert.ok(toolsAt > 0 && answerAt > 0, 'expected both blocks in the Message component');
     assert.ok(toolsAt < answerAt, 'tool cards must precede the answer text');
@@ -874,7 +874,7 @@ async function main() {
     const script = path.join(tmpHome, 'check.js');
     fs.writeFileSync(script, code);
     const outRaw = execFileSync(process.execPath, [script], {
-      env: { ...process.env, HOME: tmpHome },
+      env: { ...process.env, HOME: tmpHome, AUTOBOT_HOME: path.join(tmpHome, 'data') }, // the runner's data folder is shared by all test files at once: another one's task was counted here
       encoding: 'utf8',
       timeout: 60000,
     });

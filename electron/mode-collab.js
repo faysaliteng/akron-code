@@ -148,8 +148,9 @@ function formatCollaborationRuntimeNote({ collab, pair, provider }) {
   return '';
 }
 
+// Hunt 60 r22: Windows separators count as '/' ('src\\a' and 'src/a' are one folder), and doubled slashes collapse.
 function normOwnPath(p) {
-  return String(p || '').trim().replace(/^\.\//, '').replace(/\/+$/, '').toLowerCase();
+  return String(p || '').trim().replace(/\\/g, '/').replace(/\/{2,}/g, '/').replace(/^(\.\/)+/, '').replace(/\/+$/, '').toLowerCase();
 }
 
 function ownsOverlap(listA, listB) {

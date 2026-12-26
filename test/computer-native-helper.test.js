@@ -250,6 +250,22 @@ test('the Swift helper maps keys through the current layout and presses with AXP
 // Read-only: asks the built helper which keys type which characters on named
 // layouts (it never switches the input source and posts no input).
 const BUILT = path.join(ROOT, 'build', 'computer-helper', 'akron-computer-helper');
+// SwoopDive's own app has a helper with the same file name. macOS keeps its prepared word reader per name, so each needs its own.
+test('the helper carries a name of its own, and signing keeps it', () => {
+  const plist = path.join(ROOT, 'native', 'computer-helper', 'Info.plist'); const sh = path.join(ROOT, 'scripts', 'build-computer-helper.sh');
+  assert.match(fs.readFileSync(plist, 'utf8'), /<key>CFBundleIdentifier<\/key><string>dev\.akroncode\.computer-helper<\/string>/);
+  assert.match(fs.readFileSync(sh, 'utf8'), /PLIST="\$ROOT\/native\/computer-helper\/Info\.plist"[\s\S]*-sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker "\$PLIST"/);
+  const sign = fs.readFileSync(path.join(ROOT, 'scripts', 'harden-fuses.js'), 'utf8').match(/execFileSync\('codesign', (\[[^\]]*cuHelper\])/)[1];
+  assert.doesNotMatch(sign, /identifier/, 'codesign takes the name from the helper itself');
+  if (process.platform !== 'darwin' || !fs.existsSync(BUILT) || fs.statSync(BUILT).mtimeMs < Math.max(fs.statSync(plist).mtimeMs, fs.statSync(sh).mtimeMs)) return; // not built, or built before
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'akron-helper-name-')); const copy = path.join(dir, 'akron-computer-helper');
+  try {
+    const { spawnSync } = require('node:child_process'); const name = (f) => (/^Identifier=(.*)$/m.exec(spawnSync('codesign', ['-dv', f], { encoding: 'utf8' }).stderr) || [])[1];
+    assert.equal(name(BUILT), 'dev.akroncode.computer-helper');
+    fs.copyFileSync(BUILT, copy); assert.equal(spawnSync('codesign', new Function('signAs', 'cuHelper', `return ${sign}`)('-', copy)).status, 0); // the step of harden-fuses.js, without a certificate
+    assert.equal(name(copy), 'dev.akroncode.computer-helper'); assert.match(spawnSync(copy, ['--version'], { encoding: 'utf8' }).stdout, /^\d+\.\d+\.\d+\s*$/);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
 test('the built helper maps characters through AZERTY and QWERTZ, not a US table', { skip: (process.platform !== 'darwin' || !fs.existsSync(BUILT)) && 'needs the built macOS helper (scripts/build-computer-helper.sh)' }, () => {
   const { spawnSync } = require('child_process');
   const input = [

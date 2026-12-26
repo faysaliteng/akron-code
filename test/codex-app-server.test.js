@@ -33,7 +33,7 @@ test('first turn starts a thread with the instructions and the conversation; the
   const m1 = [{ role: 'system', content: 'You are Akron.' }, { role: 'user', content: 'Create a.txt' }];
   const r1 = await cas.runTurn({ ...base, convId: 'c1', messages: m1, systemPrompt: 'You are Akron.', prompt: 'USER: Create a.txt', emit: (e) => events.push(e) });
   assert.equal(r1.content, 'Got: USER: Create a.txt');
-  assert.deepEqual(r1.usage, { input_tokens: 100, output_tokens: 7, cache_read_input_tokens: 80, total_tokens: 107 });
+  assert.deepEqual(r1.usage, { input_tokens: 20, output_tokens: 7, cache_read_input_tokens: 80, total_tokens: 107, context_tokens: 100 });
   assert.deepEqual(r1.cliEditedFiles, [path.join(home, 'a.txt')]);
   assert.equal(r1.codexThread.how, 'new');
   assert.ok(events.some((e) => e.type === 'tool_use' && e.name === 'Bash' && e.args.command === 'ls'));

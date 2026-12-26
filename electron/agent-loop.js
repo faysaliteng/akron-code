@@ -52,6 +52,13 @@ function lastIndexOfSynthetic(messages, ref) {
   return -1;
 }
 
+/** Does a tool's text say that it failed ("Error: …", "Error fetching URL: …", "Browser error: …")? Hunt 61: any text that
+ *  began with the letters "error" counted, so a Glob that found `error.tsx` or a search hit in `errors.js` was shown as
+ *  a failed step, ran the failure hooks and counted as an error for the loop guard. */
+function saysFailed(text) {
+  return /^(?:tool |browser )?error(?:\s[^\n:]{0,60})?:/i.test(String(text == null ? '' : text).trim());
+}
+
 async function runAgentInner(opts) {
   require('./license-guard').assertLicensed();
   // A stopped Swarm resumed from the board (swarm-resume.js): the message it queued in this chat starts this
@@ -107,7 +114,7 @@ async function runAgentInner(opts) {
   //   - 'auto'         : small AI complexity classifier + heuristics select tier model
   //   - '' (default)   : preserve legacy opts.orchestrator / pool behavior
   const orch = opts.orchestrator || null;
-  const rawProv = opts.provider || {};
+  const rawProv = (!(orch && orch.enabled) && await require('./free-default').settle(opts.provider)) || opts.provider || {};
   const routingMode = rawProv.routingMode
     || (!rawProv.baseURL && !rawProv.oauthProvider && String(rawProv.model || '').trim().toLowerCase() === 'auto' ? 'auto' : '');
   let providerList = [normalizeProvider(rawProv)];
@@ -219,7 +226,7 @@ async function runAgentInner(opts) {
       swarm: opts.swarm === true,
       signal: opts.signal,
     });
-    const head = normalizeProvider({ ...autoRes.chosen, routingMode: '' });
+    const head = normalizeProvider({ ...autoRes.chosen, model: (autoRes.chosen && autoRes.chosen.model) || rawProv.model, routingMode: '' }); // nothing to pick from: no made-up model name
     const tail = (autoRes.failoverChain || []).map((p) => normalizeProvider({ ...p, routingMode: '' }));
     providerList = [head, ...tail];
     activeIndex = 0;
@@ -486,6 +493,10 @@ async function runAgentInner(opts) {
     // Settings → Permissions & Security → "Chrome control (CDP)" off: the
     // external-Chrome tools are not offered (the in-app browser_* tools stay).
     if (name.startsWith('mcp__chrome__') && chromeControlOff()) return false;
+    // SwoopDive: only while it is switched on (Settings → Permissions & Privacy) and can run on this computer.
+    if (name === 'mcp__computer__swoopdive' && !require('./swoopdive-tool').offered()) return false;
+    // Its single steps: only in a chat with the SwoopDive button on, which names them (swoopdive-chat.js).
+    if (require('./swoopdive-tool').isStep(name) && opts.workerTurn !== 'swoopdive') return false;
     // Delegation depth guard: a sub-agent at the limit does the work itself.
     if ((name === 'Task' || name === 'Agent' || name === 'Swarm') && depth >= MAX_AGENT_DEPTH) return false;
     if (!toolAllow) return true;
@@ -580,19 +591,24 @@ async function runAgentInner(opts) {
   //   core     — everything else (1.7.38): coding core + delegation + discovery; the rest named in <deferred_tools>
   //   (the profile itself is picked above, before the MCP surface)
   let deferredToolsText = '';
+  // A request that needs the screen carries SwoopDive's tool from the first step (no ToolSearch round trip).
+  const rowText = (c) => (typeof c === 'string' ? c : (Array.isArray(c) ? c.map((p) => (p && typeof p.text === 'string' ? p.text : '')).filter(Boolean).join(' ') : ''));
+  const ownWords = require('./user-words').userWordsOnly(rowText(lastUserRow && lastUserRow.content)); // without the note of the last turn's tools, which a model wrote
+  const deskTurn = depth === 0 && require('./swoopdive-tool').wantsComputer(ownWords, opts.convId);
+  const deskTool = (nm) => deskTurn && nm === 'mcp__computer__swoopdive';
   // Item 66: a teammate's chat always carries its own three tools (items, questions, memory).
   const mateToolsChat = (Array.isArray(messages) ? messages : []).some((m) => m && m.role === 'system' && typeof m.content === 'string' && m.content.includes('<teammate name="'));
   const teammateTool = (nm) => mateToolsChat && /^teammate_(item|ask|remember|worker)$/.test(String(nm || ''));
   if (profile === 'core') {
     const userMcp = new Set(extra.map((t) => t && t.name).filter(Boolean));
-    tools = tools.filter((t) => surface.keepOnCore(t.function && t.function.name, { isLocal, toolAllow, userMcp, swarmOn: opts.swarm === true }) || teammateTool(t.function && t.function.name));
+    tools = tools.filter((t) => surface.keepOnCore(t.function && t.function.name, { isLocal, toolAllow, userMcp, swarmOn: opts.swarm === true }) || teammateTool(t.function && t.function.name) || deskTool(t.function && t.function.name));
     deferredToolsText = surface.deferredBlock([...allAllowedDefs.keys()], tools.map((t) => t.function && t.function.name), userMcp);
   }
   if (profile === 'lean' || profile === 'standard') {
     const keep = profile === 'lean' ? LEAN_TOOLS : STANDARD_TOOLS;
     tools = tools.filter((t) => {
       const nm = t.function && t.function.name;
-      return keep.has(nm) || isLocal(nm) || (toolAllow && toolAllow.has(nm)) || teammateTool(nm);
+      return keep.has(nm) || isLocal(nm) || (toolAllow && toolAllow.has(nm)) || teammateTool(nm) || deskTool(nm);
     });
   }
 
@@ -710,7 +726,7 @@ async function runAgentInner(opts) {
       ? lastUserForFastPath.content
       : (Array.isArray(lastUserForFastPath.content) ? lastUserForFastPath.content.map((p) => (p && typeof p.text === 'string' ? p.text : '')).filter(Boolean).join(' ') : ''))
     : '');
-  const trivialTurn = depth === 0 && typeof swarm.isTrivialConversationalPrompt === 'function' && swarm.isTrivialConversationalPrompt(lastUserFastText);
+  const trivialTurn = depth === 0 && !deskTurn && typeof swarm.isTrivialConversationalPrompt === 'function' && swarm.isTrivialConversationalPrompt(lastUserFastText);
   // Built-in reply: a bare greeting or thank-you as the first message of a chat is
   // answered by Akron itself, with no model call and no tokens at all.
   // The renderer's directives were moved out of `messages` above (foldedDirectives); look there too
@@ -802,7 +818,7 @@ async function runAgentInner(opts) {
     && !!String(provider.baseURL || '').trim()
     && opts.swarm !== true;
   const soloTurn = Boolean(dispatchPlan && (dispatchPlan.plan === 'solo' || dispatchPlan.plan === 'solo-small') && !reasonerTurn && depth === 0
-    && (cliRunner.isCliProvider(provider) || plainApiRow) && !SOLO_SKIP_RE.test(lastUserFastText) && !(continuedRequestText && SOLO_SKIP_RE.test(continuedRequestText))
+    && (cliRunner.isCliProvider(provider) || plainApiRow) && !SOLO_SKIP_RE.test(lastUserFastText) && !deskTurn && !(continuedRequestText && SOLO_SKIP_RE.test(continuedRequestText))
     && !(opts.attachments && opts.attachments.length)
     && String(opts.permissionMode || opts.permissions || 'auto') !== 'plan'
     && process.env.AKRON_FULL_SOLO_PROMPT !== '1');
@@ -987,18 +1003,19 @@ async function runAgentInner(opts) {
     }
   }
 
+  if (opts.hookContext && messages[0]) messages[0].content += `\n\n<hook_context>\n${opts.hookContext}\n</hook_context>`; // a SwoopDive turn runs these two hooks itself
+
   // ── Token budget pool (Example's workflow `budget` global) ────────────────
   // A top-level turn (the main IPC handler sets `turnStart`) owns the pool: it
   // resets the counter and reads a "+500k"/"+1.5m" directive out of the user's
-  // message. Sub-agents and workflow agents inherit the SAME pool, so the target
-  // really is a ceiling for everything this turn spends — exactly Example's
-  // contract. Sub-runs never reset it (they would erase the parent's spend).
+  // newest message (never an earlier turn's). Sub-agents and workflow agents
+  // inherit the SAME pool, so the target really is a ceiling for everything this
+  // turn spends — exactly Example's contract. Sub-runs never reset it (they
+  // would erase the parent's spend).
   const turnBudgetPool = opts._budgetPool || (opts.turnStart ? budgetPool.createPool() : budgetPool);
   if (opts.turnStart) {
     turnBudgetPool.reset();
-    const firstUser = messages.find((m) => m.role === 'user');
-    const budgetText = typeof (firstUser && firstUser.content) === 'string' ? firstUser.content : '';
-    const target = turnBudgetPool.applyDirective(budgetText);
+    const target = turnBudgetPool.applyDirective(lastUserFastText);
     if (target != null) emit({ type: 'notice', text: `Token budget for this turn: ${target.toLocaleString()} output tokens.` });
   }
 
@@ -1120,29 +1137,35 @@ async function runAgentInner(opts) {
     }
     try { return JSON.stringify(c).length; } catch { return String(c).length; }
   };
+  // Only text is ever cut. A message with pictures is a list of parts: its longest text part is shortened and the
+  // pictures stay as they are (they used to be written out as base64 text, which made the prompt ten times larger).
+  const longestText = (m) => {
+    const c = m && m.content;
+    if (typeof c === 'string') return { text: c, part: -1 };
+    let best = { text: '', part: -1 };
+    if (Array.isArray(c)) c.forEach((p, k) => { if (p && typeof p.text === 'string' && p.text.length > best.text.length) best = { text: p.text, part: k }; });
+    return best;
+  };
   const shrinkLargest = () => {
     let idx = -1;
-    let biggest = 0;
+    let big = { text: '', part: -1 };
     for (let i = 1; i < messages.length; i++) {
-      const len = msgChars(messages[i]);
-      if (len > biggest) { biggest = len; idx = i; }
+      const t = longestText(messages[i]);
+      if (t.text.length > big.text.length) { big = t; idx = i; }
     }
-    if (idx < 0 || biggest < 2000) return false;
-    const c = messages[idx].content;
-    const flat = typeof c === 'string' ? c : (() => { try { return JSON.stringify(c); } catch { return String(c); } })();
+    const flat = big.text;
+    if (idx < 0 || flat.length < 2000) return false;
     // Keep the head AND the tail: a user turn's instruction almost always sits at
     // the end of a long paste, so truncating only the tail silently deleted the
     // actual request and the model answered the wrong question.
     const headLen = Math.max(1000, Math.floor(flat.length * 0.4));
     const tailLen = Math.max(1000, Math.floor(flat.length * 0.4));
     const cut = flat.length - headLen - tailLen;
-    if (cut <= 0) return false;
-    messages[idx] = {
-      ...messages[idx],
-      content: flat.slice(0, headLen)
-        + `\n…[${cut} characters omitted to fit the model context window — the beginning and the end are kept; ask again for the rest if you need it]…\n`
-        + flat.slice(flat.length - tailLen),
-    };
+    const note = `\n…[${cut} characters omitted to fit the model context window — the beginning and the end are kept; ask again for the rest if you need it]…\n`;
+    if (cut <= note.length) return false; // nothing to win
+    const short = flat.slice(0, headLen) + note + flat.slice(flat.length - tailLen);
+    const c = messages[idx].content;
+    messages[idx] = { ...messages[idx], content: big.part < 0 ? short : c.map((p, k) => (k === big.part ? { ...p, text: short } : p)) };
     return true;
   };
 
@@ -1633,7 +1656,9 @@ async function runAgentInner(opts) {
     const vals = pathArgValues(name, args);
     if (!vals.length || !resolveTargetPath(name, args)) return false;
     try {
-      return vals.every((p) => path.resolve(currentCwd, String(p)) === planAbsPath());
+      // The executor resolves the path against the call's own `cwd` when it has one: a plan file elsewhere is not ours (hunt 61).
+      const own = args && typeof args.cwd === 'string' && args.cwd.trim() ? path.resolve(currentCwd, require('./paths').expandPath(args.cwd)) : currentCwd;
+      return vals.every((p) => path.resolve(own, String(p)) === planAbsPath());
     } catch (_) { return false; }
   };
   // Returns null when the call is allowed, or a directive message when it is not.
@@ -1790,6 +1815,16 @@ ${cliRunner.isCliProvider(provider)
 
   for (let step = 0; step < maxSteps; step++) {
     if (opts.signal && opts.signal.aborted) throw new Error('aborted');
+    // The user's "+500k" is a ceiling: checked between steps only, when every tool call has its result. (A finished
+    // host Swarm hands over its answer below without another model call, so that one still comes.)
+    if (step > 0 && !hostSwarmCallId && turnBudgetPool.exhausted()) {
+      const target = turnBudgetPool.view().total;
+      const budgetMsg = `I stopped this turn: its token budget of ${Number(target).toLocaleString('en-US')} output tokens is used up. Say "continue" and I'll carry on from here.`;
+      messages.push({ role: 'assistant', content: budgetMsg });
+      emit({ type: 'delta', text: '\n\n' + budgetMsg });
+      emit({ type: 'done', messages, stopped: true, usage: { ...usageTotals } });
+      return messages;
+    }
     if (pauseCtrl) {
       await pauseCtrl.waitIfPaused(opts.signal);
       const notes = pauseCtrl.drainSteering();
@@ -1889,21 +1924,21 @@ ${cliRunner.isCliProvider(provider)
       // A first message Tiny judged small talk ("cheers mate") gets the same short prompt as a greeting.
       // A question about work already in this chat ("is thi ok") keeps its tools (isFollowUpOnWork).
       const followUpOnWork = isFollowUpOnWork(maskedMessages, lastUserFastText);
-      const tinyTrivial = Boolean(dispatchPlan && dispatchPlan.plan === 'chat' && dispatchPlan.tiny && dispatchPlan.tiny.acted) && !followUpOnWork;
+      const tinyTrivial = !deskTurn && Boolean(dispatchPlan && dispatchPlan.plan === 'chat' && dispatchPlan.tiny && dispatchPlan.tiny.acted) && !followUpOnWork;
       const quickTurn = !isLeanEligible(maskedMessages, trivialTurn || tinyTrivial) && Boolean(dispatchPlan && dispatchPlan.plan === 'solo-small')
-        && !followUpOnWork && QUICK_QUESTION_RE.test(lastUserFastText) && !QUICK_TOOL_INTENT_RE.test(lastUserFastText) && !(opts.attachments && opts.attachments.length) && process.env.AKRON_DISABLE_LEAN_TURNS !== '1';
+        && !followUpOnWork && QUICK_QUESTION_RE.test(lastUserFastText) && !deskTurn && !QUICK_TOOL_INTENT_RE.test(lastUserFastText) && !(opts.attachments && opts.attachments.length) && process.env.AKRON_DISABLE_LEAN_TURNS !== '1';
       // opts.leanTurn: a health ping ("Reply with the single word: ok") needs no instructions or tools.
       // Item 115: small talk later in a chat (rules, Tiny, or the dispatcher's "chat" plan) is a lean
       // turn with only the last few plain messages: Tiny, else the cheapest fast row; never the session.
       const chatPlan = Boolean(dispatchPlan && dispatchPlan.plan === 'chat');
-      const midChatTalk = depth === 0 && !opts.workerTurn && !followUpOnWork && !quickTurn && !(opts.attachments && opts.attachments.length)
+      const midChatTalk = depth === 0 && !opts.workerTurn && !deskTurn && !followUpOnWork && !quickTurn && !(opts.attachments && opts.attachments.length)
         && isMidChatSmallTalk(maskedMessages, trivialTurn || tinyTrivial || chatPlan);
       const leanTurn = isLeanEligible(maskedMessages, trivialTurn || tinyTrivial || opts.leanTurn === true) || quickTurn || midChatTalk;
       // 'planner' (the Supervisor planning) or true (a worker / the review step).
       // Team workers and the planner, and a maths/research turn the dispatcher gave
       // to one strong reasoning model: short instructions instead of the full set.
-      const wantWorker = (opts.workerTurn === true || opts.workerTurn === 'planner') ? opts.workerTurn : (reasonerTurn ? 'reasoner' : (soloTurn ? 'solo' : false));
-      const workerTurn = !leanTurn && wantWorker && process.env.AKRON_FULL_WORKER_PROMPT !== '1' ? wantWorker : false;
+      const wantWorker = (opts.workerTurn === true || opts.workerTurn === 'planner' || opts.workerTurn === 'swoopdive') ? opts.workerTurn : (reasonerTurn ? 'reasoner' : (soloTurn ? 'solo' : false));
+      const workerTurn = !leanTurn && wantWorker && (process.env.AKRON_FULL_WORKER_PROMPT !== '1' || wantWorker === 'swoopdive') ? wantWorker : false;
       const wireMessages = leanTurn ? leanMessages(midChatTalk ? smallTalkMessages(maskedMessages) : maskedMessages, quickTurn) : (workerTurn ? workerMessages(maskedMessages, currentCwd, workerTurn === true ? 'worker' : (workerTurn === 'solo' && soloRead ? 'solo-read' : workerTurn)) : maskedMessages);
       // What this step's context is made of, for the Environment panel's
       // breakdown (Cursor shows the same): sizes only, about 4 characters a token.
@@ -1944,7 +1979,7 @@ ${cliRunner.isCliProvider(provider)
         timeoutMs: opts.timeoutMs,
         // Only the top-level chat owns the conversation's CLI process; sub-agents
         // and swarm workers run one-shot so they never rewrite its history.
-        conversationId: depth === 0 && !opts._chunked && opts.convId ? String(opts.convId) : '',
+        conversationId: (depth === 0 || opts.workerTurn === 'swoopdive') && !opts._chunked && opts.convId ? String(opts.convId) : '', // a SwoopDive job's steps are bound to its own id
         onDelta: (text, thinking) => {
           if (thinking) turnThink += text.length; else turnChars += text.length;
           emit({ type: thinking ? 'thinking' : 'delta', text });
@@ -2328,13 +2363,13 @@ ${cliRunner.isCliProvider(provider)
           continue;
         }
         message = { ...message, content: String(message.content || '') + ng.GIVE_UP_NOTE };
-        emit({ type: 'text', delta: ng.GIVE_UP_NOTE });
+        emit({ type: 'delta', text: ng.GIVE_UP_NOTE });
       } else if (narrationNudges > 0 && !String(message.content || '').trim() && !message.cliHandledTools) {
         // Nudged, then a blank reply: the narrated text was already taken out of the chat, so say
         // plainly that nothing was done instead of ending on an empty turn (re-hunt 41).
         const ng = require('./narration-guard');
         message = { ...message, content: ng.GIVE_UP_NOTE.trim() };
-        emit({ type: 'text', delta: ng.GIVE_UP_NOTE.trim() });
+        emit({ type: 'delta', text: ng.GIVE_UP_NOTE.trim() });
       }
       // Safety net: if this turn produced visible code but never touched a file
       // or the Artifact tool, materialize it so the "website" actually exists.
@@ -2352,7 +2387,7 @@ ${cliRunner.isCliProvider(provider)
           const synth = (finalMatch ? finalMatch[1].trim() : rawOut.slice(0, 6000));
           if (synth) {
             assistantText = synth;
-            emit({ type: 'text', delta: synth });
+            emit({ type: 'delta', text: synth });
           }
         }
       }
@@ -2491,7 +2526,7 @@ ${cliRunner.isCliProvider(provider)
           if (problems || testFailures || !testsUnproven) { try { require('./model-quality').record(vmodel, depth > 0 ? 'worker' : 'coder', problems || testFailures ? 'verifyFail' : 'verifyPass'); } catch (_) {} }
           if (problems || testFailures) {
             emit({ type: 'notice', text: testFailures && !problems ? `Related tests fail (${tnote}) — fixing before finishing.` : `Found problems in the files this turn changed${tnote ? ` (${tnote})` : ''} — fixing them before finishing.` });
-            if (String(message.content || '').trim()) emit({ type: 'text', delta: '\n\n' }); // the fix-up reply starts a new paragraph
+            if (String(message.content || '').trim()) emit({ type: 'delta', text: '\n\n' }); // the fix-up reply starts a new paragraph
             const parts = [];
             if (problems) parts.push(`Akron ran the project's checks and found problems in files you changed this turn:\n${problems}`);
             if (testFailures) parts.push(`Akron ran the tests related to the files you changed and some fail:\n${testFailures}\nIf a failure is not caused by your change, do not edit the test to hide it: say so in your summary.`);
@@ -2526,7 +2561,7 @@ ${cliRunner.isCliProvider(provider)
             if (issues) { try { require('./model-quality').record(activeServedModel || provider.model, 'coder', high.length ? 'reviewHigh' : 'reviewClean', high.length || 1); } catch (_) {} }
             if (high.length) {
               emit({ type: 'notice', text: `${reviewer.model} found ${high.length} problem${high.length === 1 ? '' : 's'} in the changes — fixing before finishing.` });
-              if (String(message.content || '').trim()) emit({ type: 'text', delta: '\n\n' });
+              if (String(message.content || '').trim()) emit({ type: 'delta', text: '\n\n' });
               pushContinuationUserMsg(`[review] A second model (${reviewer.model}) reviewed your changes and reports:\n${rg.formatIssues(high)}\n\nFix the ones that are real with tools. If an item is wrong, do not change the code — say why in your final summary.`);
               continue;
             }
@@ -2567,9 +2602,23 @@ ${cliRunner.isCliProvider(provider)
           lateNotes++;
           const joinedLate = late.join('\n\n');
           emit({ type: 'notice', text: `Your new instruction was taken in: ${joinedLate.slice(0, 120)}` });
-          if (String(message.content || '').trim()) emit({ type: 'text', delta: '\n\n' });
+          if (String(message.content || '').trim()) emit({ type: 'delta', text: '\n\n' });
           pushContinuationUserMsg(`${STEER_PREFIX}\n${joinedLate}`);
           continue;
+        }
+      }
+      if (depth === 0 && !message.cliHandledTools && opts.leanTurn !== true) {
+        // A refusal, or a reply with nothing in it, ended the chat without a word (or in the middle of a sentence).
+        const who = message.servedBy || provider.model || 'The model';
+        const said = Boolean(assistantText.trim());
+        const why = message.finish_reason === 'content_filter'
+          ? `The provider's content filter stopped ${who} ${said ? 'here' : 'before it wrote anything'}. Put the message another way, or choose another model.`
+          : (said ? '' : `${who} sent back an empty reply. Send the message again, or choose another model.`);
+        if (why && said) emit({ type: 'notice', kind: 'warning', text: why });
+        else if (why) {
+          assistantText = why;
+          messages.push({ role: 'assistant', content: why });
+          emit({ type: 'delta', text: why });
         }
       }
       if (!assistantText.trim()) {
@@ -2587,6 +2636,8 @@ ${cliRunner.isCliProvider(provider)
         role: 'assistant',
         content: message.content || '',
         tool_calls: calls.map((tc) => ({ id: tc.id, type: 'function', function: { name: tc.function.name, arguments: tc.function.arguments } })),
+        // DeepSeek / Kimi thinking: the tool-call turn's reasoning goes back with it (sanitizeOpenAIWireMessages drops it for others).
+        ...(typeof message.reasoning_content === 'string' && message.reasoning_content ? { reasoning_content: message.reasoning_content } : {}),
         ...(Array.isArray(message._anthropicThinkingBlocks) && message._anthropicThinkingBlocks.length
           ? { _anthropicThinkingBlocks: message._anthropicThinkingBlocks }
           : {}),
@@ -2688,10 +2739,16 @@ ${cliRunner.isCliProvider(provider)
       get turnBudgetPool() { return turnBudgetPool; },
     });
 
+    // Only this chat's agents: the registry is shared by every chat running at once (hunt 60).
+    const ownAgents = () => [...subagentControllers.entries()].filter(([, s]) => String((s && s.owner) || '') === String(opts.convId || ''));
     const listAgents = () => {
-      const entries = [...subagentControllers.entries()];
+      const entries = ownAgents();
       let bgJobs = [];
-      try { bgJobs = require('./bg').listJobs() || []; } catch (_) {}
+      try {
+        const bgMod = require('./bg');
+        // Another chat's background shells and agents are not this chat's to list (or stop by id from the list).
+        bgJobs = (bgMod.listJobs() || []).filter((j) => { const raw = j && bgMod.getJob(j.id); const oc = raw && raw.meta ? String(raw.meta.ownerConvId || '') : ''; return !oc || oc === String(opts.convId || ''); });
+      } catch (_) {}
       const lines = entries.map(([n, s]) => `- ${n} (${s.agentId || n}) [${s.status}]${s.model ? ' · ' + s.model : ''}${s.role ? ' · ' + s.role : (s.tier ? ' · ' + s.tier : '')} (${Math.round((Date.now() - s.started) / 1000)}s)`);
       for (const j of bgJobs) {
         if (j && j.status === 'running') lines.push(`- ${j.label || j.id} (${j.id}) [bg:${j.kind || 'job'}]`);
@@ -2700,7 +2757,7 @@ ${cliRunner.isCliProvider(provider)
       return 'RUNNING AGENTS:\n' + lines.join('\n');
     };
     const stopTask = (name) => {
-      const all = [...subagentControllers.entries()];
+      const all = ownAgents();
       const want = String(name || '');
       // Exact name/id first; a substring counts only when exactly one agent matches (never "2" -> "reviewer-2" among many).
       const subs = want ? all.filter(([n]) => n.toLowerCase().includes(want.toLowerCase())) : [];
@@ -2745,6 +2802,8 @@ ${cliRunner.isCliProvider(provider)
       // agents, Bash) — before this the ctx carried no signal at all.
       signal: opts.signal,
       depth,
+      // What the user typed themselves (never a sub-agent's prompt, which a model wrote): SwoopDive pays without a card only if they asked for it.
+      userWords: depth === 0 ? ownWords : '',
       activateTools,
       allowedToolNames: knownToolNames, // hunt 53: ToolSearch searches only these
       // settings.json `permissions.deny` applies to EVERY tool (e.g.
@@ -2756,6 +2815,7 @@ ${cliRunner.isCliProvider(provider)
         } catch (_) { return null; }
       },
       runSubagent,
+      turnBudget: turnBudgetPool.view(), // the Workflow tool's agents stop at this turn's "+500k" too
       // Agent runner + provider for cowork orchestration / bot bridges.
       runAgent: (subOpts) => runAgent({
         provider: routingMode === 'auto' ? { ...providerList[getIndex()], routingMode: '' } : providerList[getIndex()],
@@ -2975,7 +3035,7 @@ ${cliRunner.isCliProvider(provider)
         const imageDataUrl = (r && typeof r === 'object' && r.imageDataUrl) ? r.imageDataUrl : null;
         const content = maybeSpillResult(p.name, pre.args, p.tc && p.tc.id, String(rawContent), !!imageDataUrl);
         const isErr = (typeof r === 'object' && Boolean(r.isError))
-          || /^(Error|Tool error)/i.test(String(content).trim());
+          || saysFailed(content);
         return { content: await afterTool(p.name, pre.args, String(content), isErr), isError: isErr, imageDataUrl };
       } catch (e) {
         if (opts.signal && opts.signal.aborted) throw e;
@@ -3152,11 +3212,11 @@ ${cliRunner.isCliProvider(provider)
         isError = true;
       }
       let resultStr = String(result);
-      if (!isError && /^(Error|Tool error)/i.test(resultStr.trim())) isError = true;
+      if (!isError && saysFailed(resultStr)) isError = true;
       resultStr = maybeSpillResult(name, args, tc.id, resultStr, !!imageDataUrl);
       result = resultStr;
       if (name === 'ShadowCheck') checkedSinceLastEdit = true;
-      if (WRITE_TOOLS.has(name) && !/^(Error|Tool error)/i.test(resultStr.trim())) {
+      if (WRITE_TOOLS.has(name) && !saysFailed(resultStr)) {
         wroteSomething = true;
         { const wp = args.path || args.file_path || args.filePath || args.filename; if (wp) { turnWriteSeq++; turnEditedFiles.add(path.isAbsolute(String(wp)) ? String(wp) : path.resolve(currentCwd || process.cwd(), String(wp))); checkedSinceLastEdit = false; } }
         // Surface the deliverable the moment it lands on disk: the browser pane
@@ -3338,4 +3398,4 @@ ${cliRunner.isCliProvider(provider)
   return messages;
 }
 
-module.exports = { runAgentInner, lastIndexOfSynthetic };
+module.exports = { runAgentInner, lastIndexOfSynthetic, saysFailed };

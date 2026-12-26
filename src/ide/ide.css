@@ -104,7 +104,7 @@
   padding: 0 4px;
   border-radius: 999px;
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   font-size: 9.5px;
   font-weight: 700;
   line-height: 1;
@@ -217,9 +217,9 @@ body.ide-dragging-x .ide-resizer-v, body.ide-dragging-y .ide-resizer-h { backgro
   font-weight: 700;
   flex: 0 0 auto;
 }
-.ide-git-badge.m { color: #f59e0b; }
-.ide-git-badge.u, .ide-git-badge.a { color: #10b981; }
-.ide-git-badge.d { color: #ef4444; }
+.ide-git-badge.m { color: var(--warn-ink, #f59e0b); }
+.ide-git-badge.u, .ide-git-badge.a { color: var(--ok-ink, #10b981); }
+.ide-git-badge.d { color: var(--bad-ink, #ef4444); }
 
 .ide-inline-prompt {
   display: flex;
@@ -359,7 +359,7 @@ body.ide-dragging-x .ide-resizer-v, body.ide-dragging-y .ide-resizer-h { backgro
 .ide-tab-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ide-tab:hover { background: var(--bg-200); color: var(--text-000); }
 .ide-tab.on { background: var(--bg-000); color: var(--text-000); border-bottom-color: var(--accent); }
-.ide-tab-conflict { color: var(--warn, #f59e0b); font-size: 9.5px; font-style: italic; white-space: nowrap; }
+.ide-tab-conflict { color: var(--warn-ink, #f59e0b); font-size: 9.5px; font-style: italic; white-space: nowrap; }
 .ide-tab-x { flex: 0 0 22px; width: 22px; height: 22px; display: grid; place-items: center; border: 0; border-radius: 5px; background: transparent; color: var(--text-400); cursor: pointer; padding: 0; font-size: 15px; line-height: 1; visibility: hidden; }
 .ide-tab:hover .ide-tab-x, .ide-tab.on .ide-tab-x, .ide-tab-x.dirty { visibility: visible; }
 .ide-tab-x:hover { background: var(--bg-300, rgba(255,255,255,.08)); color: var(--text-000); }
@@ -443,7 +443,7 @@ body.ide-dragging-x .ide-resizer-v, body.ide-dragging-y .ide-resizer-h { backgro
 .ide-inline-diff-lines { max-height: 220px; overflow-y: auto; font-family: var(--mono); font-size: 12px; padding: 6px 0; }
 .ide-idiff-ln { display: flex; gap: 8px; padding: 1px 10px; white-space: pre-wrap; }
 .ide-idiff-ln.add { background: rgba(16, 185, 129, 0.14); color: #6ee7b7; }
-.ide-idiff-ln.del { background: rgba(239, 68, 68, 0.14); color: #fca5a5; text-decoration: line-through; }
+.ide-idiff-ln.del { background: rgba(239, 68, 68, 0.14); color: var(--bad-ink, #fca5a5); text-decoration: line-through; }
 [data-theme="light"] .ide-idiff-ln.add { color: #065f46; }
 [data-theme="light"] .ide-idiff-ln.del { color: #991b1b; }
 .ide-inline-diff-foot {
@@ -505,7 +505,7 @@ body.ide-dragging-x .ide-resizer-v, body.ide-dragging-y .ide-resizer-h { backgro
 .ide-term-cmdk-cmd:focus { border-color: var(--accent); }
 .ide-term-cmdk-note { font-size: 11px; color: var(--text-300); }
 .ide-term-cmdk-note.err { color: var(--danger, #ef4444); }
-.ide-term-cmdk-note.warn { color: var(--warning, #f59e0b); }
+.ide-term-cmdk-note.warn { color: var(--warn-ink, #f59e0b); }
 .ide-term-cmdk-foot { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
 .ide-term-cmdk-hint { font-size: 10.5px; color: var(--text-400, var(--text-300)); }
 .ide-term-panes.split .ide-xterm-host { width: 50%; border-inline-end: 1px solid var(--border); }
@@ -522,7 +522,7 @@ body.ide-dragging-x .ide-resizer-v, body.ide-dragging-y .ide-resizer-h { backgro
 .ide-problem-row { display: flex; align-items: center; gap: 8px; padding: 5px 10px; cursor: pointer; font-size: 12px; border-bottom: 1px solid var(--border); }
 .ide-problem-row:hover { background: var(--bg-100); }
 .ide-prob-sev.error { color: var(--red); }
-.ide-prob-sev.warning { color: #f59e0b; }
+.ide-prob-sev.warning { color: var(--warn-ink, #f59e0b); }
 .ide-prob-msg { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ide-prob-loc { font-family: var(--mono); font-size: 11px; color: var(--text-400); }
 .ide-output-panel { flex: 1 1 auto; overflow-y: auto; padding: 8px 12px; font-family: var(--mono); font-size: 11.5px; color: var(--text-200); }
@@ -574,7 +574,12 @@ body.ide-dragging-x .ide-resizer-v, body.ide-dragging-y .ide-resizer-h { backgro
   width: 100%;
   box-sizing: border-box;
 }
-.ide-dock-body .cwdbar { min-width: 0; overflow: hidden; }
+.ide-dock-body .cwdbar { min-width: 0; flex-wrap: wrap; } /* no overflow: hidden: its two menus open upwards, outside the bar */
+/* The dock cuts at its own edges: the menus start at the bar's left edge, and the second level opens inside the first. */
+.ide-dock-body .cwdbar .env-picker-wrap { position: static; }
+.ide-dock-body .cwdbar .cwd { flex: 1 1 150px; } /* a long folder is cut (its whole path is in the hint), so its two buttons stay beside it */
+.ide-dock-body .env-menu { max-width: 100%; box-sizing: border-box; }
+.ide-dock-body .env-flyout { position: static; width: auto; }
 .ide-dock-body .cwd { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ide-dock-body .msg { max-width: 100%; padding: 10px 2px; }
 .ide-dock-body .mc-panel.inline .mc-head {
@@ -636,12 +641,14 @@ body.ide-dragging-x .ide-resizer-v, body.ide-dragging-y .ide-resizer-h { backgro
 .ide-mini-action.accent { border-color: color-mix(in srgb, var(--accent) 50%, transparent); background: var(--accent-soft); color: var(--accent-text); }
 .ide-primary-btn {
   display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px;
-  border-radius: 6px; border: 0; background: var(--accent); color: #fff;
+  border-radius: 6px; border: 0; background: var(--accent); color: var(--on-accent);
   font-size: 11.5px; font-weight: 600; cursor: pointer;
 }
 .ide-primary-btn:hover:not(:disabled) { background: var(--accent-strong); }
 .ide-primary-btn:disabled { opacity: 0.45; cursor: default; }
+.ide-save-key { font: inherit; }
 .ide-empty-note { padding: 14px 12px; font-size: 12px; color: var(--text-400); }
+.ide-tree-cut { padding: 4px 10px 6px; font-size: 11.5px; line-height: 1.4; color: var(--text-400); overflow-wrap: anywhere; }
 
 /* Command Center Pill */
 .ide-command-center {
@@ -783,7 +790,7 @@ body.ide-dragging-x .ide-resizer-v, body.ide-dragging-y .ide-resizer-h { backgro
 .ide-nb-output-pre, .ide-nb-output-err {
   margin: 0; white-space: pre-wrap; font-family: var(--mono); font-size: 12px; line-height: 1.45; color: var(--text-100, var(--text-000));
 }
-.ide-nb-output-pre.stderr, .ide-nb-output-err { color: #f87171; }
+.ide-nb-output-pre.stderr, .ide-nb-output-err { color: var(--bad-ink, #f87171); }
 .ide-nb-output-img { max-width: 100%; border-radius: 6px; margin-top: 6px; background: #fff; }
 
 /* Integrated Debugger Panel */
@@ -798,10 +805,11 @@ body.ide-dragging-x .ide-resizer-v, body.ide-dragging-y .ide-resizer-h { backgro
 }
 .ide-debug-target { font-size: 11px; color: var(--text-300); margin-inline-start: auto; font-family: var(--mono); }
 .ide-debug-grid {
-  flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
-  overflow: hidden;
+  /* four lists beside each other, two over two where the editor's column is narrow */
+  flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); grid-auto-rows: minmax(110px, 1fr);
+  overflow: hidden auto;
 }
-.ide-debug-col { display: flex; flex-direction: column; min-height: 0; border-inline-end: 1px solid var(--border); }
+.ide-debug-col { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-inline-end: 1px solid var(--border); }
 .ide-debug-col:last-child { border-inline-end: 0; }
 .ide-debug-col-title {
   padding: 5px 8px; font-size: 10.5px; font-weight: 700; text-transform: uppercase;
@@ -824,7 +832,7 @@ body.ide-dragging-x .ide-resizer-v, body.ide-dragging-y .ide-resizer-h { backgro
 .ide-debug-k { color: var(--accent-text); flex: 0 0 auto; max-width: 45%; overflow: hidden; text-overflow: ellipsis; }
 .ide-debug-k.btn { background: transparent; border: 0; cursor: pointer; padding: 0; text-align: start; max-width: none; flex: 1 1 auto; }
 .ide-debug-v { color: var(--text-200); flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ide-debug-x { border: 0; background: transparent; color: var(--text-400); cursor: pointer; font-size: 12px; }
+.ide-debug-x { flex: none; border: 0; background: transparent; color: var(--text-400); cursor: pointer; font-size: 12px; }
 .ide-debug-watch-form input {
   width: 100%; border: 0; border-bottom: 1px solid var(--border); background: var(--bg-000);
   color: var(--text-000); padding: 4px 8px; font-size: 11.5px; outline: none;
@@ -856,7 +864,7 @@ body.ide-dragging-x .ide-resizer-v, body.ide-dragging-y .ide-resizer-h { backgro
 .ide-dock-body .msg.user .md { font-size: 13px; }
 /* Assistant turn: flush text with a thin divider between turns. */
 .ide-dock-body .msg.assistant + .msg.user { margin-top: 6px; border-top: 1px dashed var(--border); padding-top: 12px; }
-.ide-dock-body .live-plan-card, .ide-dock-body .tools { font-size: 12.5px; }
+.ide-dock-body .tools { font-size: 12.5px; }
 .ide-dock-body .welcome h1 { font-size: 18px; }
 
 /* GitHub: sync bar, account, publish, clone dialog */
@@ -879,14 +887,16 @@ body.ide-dragging-x .ide-resizer-v, body.ide-dragging-y .ide-resizer-h { backgro
 .clone-item:hover { background: var(--bg-200); }
 .clone-badge { margin-inline-start: auto; font-size: 10.5px; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--border); color: var(--text-400); }
 .clone-empty { padding: 10px; font-size: 12px; }
-.clone-signin { display: flex; flex-direction: column; gap: 8px; }
+.clone-signin { display: flex; flex-direction: column; gap: 8px; min-height: 0; overflow-y: auto; } /* many accounts scroll here, they do not run out of the dialog */
+.clone-signin > * { flex: none; }
+.clone-head, .clone-row, .clone-dest { flex: none; }
 
 /* Extensions view */
 .ide-ext-theme { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--border); font-size: 12px; color: var(--text-300); }
 .ide-ext-theme { flex-direction: column; align-items: stretch; }
 .ide-ext-theme-btn { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border: 1px solid var(--border); border-radius: 7px; background: var(--bg-000); color: var(--text-100); font: inherit; font-size: 12px; cursor: pointer; text-align: start; }
 .ide-ext-theme-btn b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
-.ide-ext-caret { color: var(--text-400); }
+.ide-ext-caret, .ide-ext-theme-btn .muted { color: var(--text-300); }
 .ide-ext-theme-list { margin-top: 4px; max-height: 260px; overflow-y: auto; border: 1px solid var(--border); border-radius: 7px; background: var(--bg-000); }
 .ide-ext-theme-opt { display: flex; justify-content: space-between; gap: 8px; width: 100%; padding: 5px 8px; border: 0; background: transparent; color: var(--text-100); font: inherit; font-size: 12px; cursor: pointer; text-align: start; }
 .ide-ext-theme-opt .muted { font-size: 10.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -903,7 +913,7 @@ body.ide-dragging-x .ide-resizer-v, body.ide-dragging-y .ide-resizer-h { backgro
 .ide-ext-badge { font-size: 10px; padding: 0 6px; border-radius: 999px; border: 1px solid var(--border); color: var(--text-400); }
 .ide-ext-search { padding: 8px 10px; }
 .ide-ext-search input { width: 100%; box-sizing: border-box; padding: 6px 8px; border-radius: 7px; border: 1px solid var(--border); background: var(--bg-000); color: var(--text-000); font: inherit; font-size: 12px; }
-.ide-ext-errors { padding: 8px 10px; font-size: 11.5px; color: var(--warning, #fbbf24); }
+.ide-ext-errors { padding: 8px 10px; font-size: 11.5px; color: var(--warn-ink, #fbbf24); }
 
 /* Extensions list — VS Code layout: icon, name + version, one-line description, publisher + actions */
 .ide-ext-row { display: flex; gap: 10px; padding: 9px 10px; border-bottom: 1px solid var(--border); cursor: default; }
@@ -923,8 +933,8 @@ body.ide-dragging-x .ide-resizer-v, body.ide-dragging-y .ide-resizer-h { backgro
 .ide-ext-acts { display: inline-flex; align-items: center; gap: 2px; flex: 0 0 auto; margin-inline-start: auto; }
 .ide-ext-act { width: 24px; height: 22px; display: grid; place-items: center; border: 0; border-radius: 5px; background: transparent; color: var(--text-300); cursor: pointer; font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; }
 .ide-ext-act:hover { background: var(--bg-200); color: var(--text-000); }
-.ide-ext-act.on { color: var(--accent); }
-.ide-ext-btn { padding: 2px 9px; height: 22px; border: 0; border-radius: 5px; background: var(--accent, #10b981); color: #fff; font: inherit; font-size: 11.5px; font-weight: 600; cursor: pointer; }
+.ide-ext-act.on { color: var(--accent-ink, var(--accent)); }
+.ide-ext-btn { padding: 2px 9px; height: 22px; border: 0; border-radius: 5px; background: var(--accent, #10b981); color: var(--on-accent); font: inherit; font-size: 11.5px; font-weight: 600; cursor: pointer; }
 .ide-ext-btn:disabled { background: var(--bg-200); color: var(--text-400); cursor: default; }
 .ide-ext-switch { position: relative; width: 26px; height: 15px; margin-inline-end: 4px; border: 0; border-radius: 999px; background: var(--bg-300, #3a3f47); cursor: pointer; padding: 0; }
 .ide-ext-switch span { position: absolute; top: 2px; inset-inline-start: 2px; width: 11px; height: 11px; border-radius: 50%; background: #fff; transition: left .15s; }
@@ -970,7 +980,7 @@ body.ide-dragging-x iframe, body.ide-dragging-x webview, body.ide-dragging-y ifr
 .ide-test-glyph.pass::before { content: '✓'; color: var(--green, #34d399); font-weight: 700; }
 .ide-test-glyph.fail::before { content: '✗'; color: var(--red, #ef4444); font-weight: 700; }
 .ide-test-glyph.skip::before { content: '–'; color: var(--text-300, #888); }
-.ide-test-glyph.running::before { content: '◌'; color: var(--accent, #10b981); }
+.ide-test-glyph.running::before { content: '◌'; color: var(--accent-ink, var(--accent, #10b981)); }
 .ide-test-glyph:hover::before { content: '▶'; color: var(--accent, #10b981); }
 .ide-test-fail-line { background: rgba(239, 68, 68, 0.10); }
 .ide-test-bar {

@@ -1,5 +1,5 @@
 'use strict'; require('./win-hide-console').install(); try { require('./env-hygiene').stripInheritedClaudeSession(process.env); } catch (_) {} // Windows: no console window per child process; started from a Claude Code session: its private variables stay out of every CLI and terminal
-const { app, BrowserWindow, ipcMain, shell, dialog, Menu, Tray, globalShortcut, nativeImage, protocol, session, screen, clipboard } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, dialog, Menu, Tray, globalShortcut, nativeImage, protocol, session, screen, clipboard, nativeTheme } = require('electron');
 const winSec = require('./window-security'); winSec.guardShellOpenExternal(shell); winSec.installPopupBackstop(app, shell); winSec.installWebviewFileGuard(app, { session, net: require('electron').net }); // 46v: one guard on the system opener (file:, smb: and custom schemes can run programs); no pop-up becomes a bare window
 require('./license-guard').install(ipcMain, app); // license enforcement for every IPC channel (see license-guard.js)
 require('./key-boundary').install(ipcMain); // provider keys reach the window masked only; masked keys sent back are resolved in main
@@ -10,6 +10,7 @@ const secretstore = require('./secretstore'); try { require('./gpu-safe').apply(
 try { require('./paths').ensureTools(); } catch (_) {} // no usable Git / Python (Windows; a Mac without developer tools): the app's own stand in
 // Never the real keychain for Chromium (a new build's first start waited on macOS's keychain prompt: black window, 5 Dec); old keychain records move in the background (migrateLegacyFromKeychain).
 if (process.env.AKRON_USE_SAFE_STORAGE !== '1') { try { app.commandLine.appendSwitch('use-mock-keychain'); app.commandLine.appendSwitch('password-store', 'basic'); } catch (_) {} }
+try { require('./app-system').applyWaylandShortcutPortal(app); } catch (_) {} // Linux Wayland: the global Quick Entry shortcut goes through the desktop portal (no X11 key grab there)
 const path = require('path');
 const os = require('os');
 const fs = require('fs');
@@ -116,7 +117,7 @@ try { require('./gpu-safe').setBusyCheck(() => runs.size > 0); } catch (_) {} //
 // conversation index, provider accounts), so a second launch focuses the
 // running window instead. A `helio://` link that arrives while we are still
 // booting is parked and delivered once the window can receive it.
-if (process.platform === 'win32') {
+if (process.platform === 'win32' && !process.windowsStore) { // a Microsoft Store copy keeps its package identity (taskbar, toasts)
   try { app.setAppUserModelId(APP_USER_MODEL_ID); } catch (_) {}
 }
 
@@ -190,6 +191,8 @@ function registerProtocol() {
       for (const p of PROTOCOLS) app.setAsDefaultProtocolClient(p);
     }
   } catch (_) { /* unsupported platform / no permission: links still work via argv */ }
+  try { require('./app-system').registerAppImageProtocol({ protocols: PROTOCOLS }); } catch (_) {} // AppImage: no installed .desktop file, so a user-level handler entry
+
 }
 
 // macOS delivers links through `open-url`, sometimes before `ready`.
@@ -310,8 +313,13 @@ const phoneLink = require('./ipc/ipc-phone')({ ipcMain, app, permGate, questionG
 // can be outstanding at a time, so a boolean-once resolver is enough.
 let pendingComputerUse = null;
 
+// Theme Auto (System): the page follows the computer's light or dark look, so what main paints has to as well.
+function isLightTheme(theme) {
+  return theme === 'light' || (theme === 'auto' && !nativeTheme.shouldUseDarkColors);
+}
+
 function winTitleBarOverlay(theme) {
-  const isLight = theme === 'light';
+  const isLight = isLightTheme(theme);
   return {
     color: isLight ? '#f8f8fa' : '#18181c',
     symbolColor: isLight ? '#1f1f24' : '#e4e4ea',
@@ -476,11 +484,11 @@ function createWindow() {
     width: bounds.width,
     height: bounds.height,
     ...(bounds.x !== undefined ? { x: bounds.x, y: bounds.y } : {}),
-    minWidth: 940,
+    minWidth: 360, // below 880 and 760 the page keeps to one column (src/styles/narrow-window.css)
     minHeight: 600,
     title: 'Akron Code',
     ...windowIconProps(),
-    backgroundColor: initTheme === 'light' ? '#ffffff' : '#131316',
+    backgroundColor: isLightTheme(initTheme) ? '#ffffff' : '#131316',
     ...(isMac
       ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 14, y: 12 } }
       : isWin
@@ -593,9 +601,10 @@ function createWindow() {
 // Menu-bar tray icon (macOS): show window, quick entry, new window, quit.
 function createTray() {
   if (tray) return tray;
-  // `…Template.png` is a macOS template image: black + alpha, auto-inverted by
-  // the system for light/dark menu bars. @2x is picked up automatically.
-  let img = nativeImage.createFromPath(path.join(__dirname, 'trayTemplate.png'));
+  // macOS: `…Template.png`, a black template image the menu bar recolours. Windows / Linux draw the image as is,
+  // so they get the emerald mark (see app-system trayImageFiles). @2x is picked up automatically.
+  let img = nativeImage.createEmpty();
+  for (const f of require('./app-system').trayImageFiles()) { img = nativeImage.createFromPath(path.join(__dirname, f)); if (!img.isEmpty()) break; }
   if (img.isEmpty()) {
     const legacy = nativeImage.createFromPath(path.join(__dirname, 'tray.png'));
     img = legacy.isEmpty() ? nativeImage.createEmpty() : legacy.resize({ width: 16, height: 16 });
@@ -655,9 +664,6 @@ function applyFeatures(features) {
     if (features.bridges) cw.startBridge().catch(() => {}); else cw.stopBridge();
   } catch (_) {}
   try {
-    if (features.computerUseTeach && computeruse.grant) { computeruse.grant('teach_access', { remember: false }); applyFeatures.teachGranted = true; } else if (applyFeatures.teachGranted && computeruse.revoke) { computeruse.revoke('teach_access'); applyFeatures.teachGranted = false; } // teach access lasts while the toggle is on
-  } catch (_) {}
-  try {
     if (features.extensions && extHost && extHost.scan) extHost.scan();
   } catch (_) {}
 }
@@ -678,7 +684,7 @@ ipcMain.handle('autobot:run', async (event, payload) => {
   permissions = await require('./run-mode-gate').applyToRun(event, payload, { store, winFor, runId }); // a mode looser than the saved one asks first (re-hunt 8)
   // The pool this turn will actually run against: the renderer's when it sent
   // one, otherwise the persisted one. Both need the same token resolution.
-  const orchSource = orchestrator || store.getOrchestrator();
+  const orchSource = orchestrator || store.getOrchestrator(); if (!(orchSource && orchSource.enabled)) provider = await require('./free-default').settle(provider); // "auto" on a free router with nothing behind it
   const routingMode = (provider && provider.routingMode)
     || (provider && String(provider.model || '').trim().toLowerCase() === 'auto' ? 'auto' : '');
   const orchActive = isOrchestratorActiveForTurn(orchSource, swarm, provider);
@@ -748,19 +754,19 @@ ipcMain.handle('autobot:run', async (event, payload) => {
   const turnId = 't' + Date.now();
   const runStartedMs = Date.now();
   const slog = sessionlog.open(convId || 'scratch', turnId, { title }); const usageTap = require('./usage-history').tap({ convId, kind: 'turn' }); // item 46g: one saved usage record per turn and sub-agent
-  const runEntry = { ac, pauseCtrl, send: null, convId, cancelled: false, usageTap };
+  const runEntry = { ac, pauseCtrl, send: null, convId, cancelled: false, usageTap, owner };
   let quietTap = null; // item 119: a CLI chat's quiet shell command gets a live line too (quiet-tap.js)
   const send = (evt) => {
     if (quietTap) quietTap.see(evt);
     if (runEntry.busy) runEntry.busy.see(evt);
     if (evt && evt.type === 'permissionMode' && evt.mode && !(evt.depth > 0)) runEntry.mode = evt.mode; // plan approval switches it mid-run
-    if (runEntry.cancelled && evt && evt.type !== 'cancelled') return;
-    if (owner && !owner.isDestroyed()) owner.webContents.send('autobot:event', { runId, convId, ...evt });
+    if (runEntry.cancelled && evt && evt.type !== 'cancelled') { if (evt.type === 'usage') usageTap.see(evt); return; } // a stopped turn has cost something too
+    { const to = runEntry.owner; if (to && !to.isDestroyed()) to.webContents.send('autobot:event', { runId, convId, ...evt }); }
     try { phoneLink.forward(convId, evt); } catch (_) {}
     slog.append(evt); usageTap.see(evt);
   };
   runEntry.send = send;
-  try { runEntry.busy = require('./busy-reply').createBusyReply({ emit: (e) => send(e), provider: () => provider }); } catch (_) { runEntry.busy = null; } // a note sent during a long step gets an answer at once
+  try { runEntry.busy = require('./busy-reply').createBusyReply({ emit: (e) => send(e), provider: () => provider, run: runEntry }); } catch (_) { runEntry.busy = null; } // a note sent during a long step gets an answer at once
   try { quietTap = require('./quiet-tap').createQuietTap({ emit: (e) => send(e), cwd: () => { try { return runCwd || cwdFor(cwd); } catch (_) { return cwdFor(cwd); } } }); } catch (_) { quietTap = null; }
   runEntry.slog = slog; // flushed on quit so a cut-off turn keeps its text in the session log
   runs.set(runId, runEntry); if (earlyCancels.delete(runId)) { runEntry.cancelled = true; ac.abort(); }
@@ -938,7 +944,7 @@ ipcMain.handle('autobot:run', async (event, payload) => {
     if (mode === 'acceptEdits' && EDIT_TOOLS.has(toolName)) return true;
     return await promptPermission(toolName, toolArgs);
   };
-  const unbindBridgeApprover = (() => { try { return require('./tool-bridge').bindApprover(runId, require('./bridge-approval').createBridgeApprove({ getMode: () => runEntry.mode || permissions || 'auto', cwd: runCwd, convId, permGate, promptPermission, send, computerGrant, autoApprove: autoApproveAgentTools, askQuestion: (q) => questionGate.askStructured({ raw: q, runId, convId, signal: ac.signal, emit: send }), review: store.getFeatures().autoReview !== false ? (t, a) => require('./auto-review').reviewInAutoMode({ toolName: t, toolArgs: a, cwd: runCwd, messages, provider, orchestrator: store.getOrchestrator(), signal: ac.signal, convId, send }) : null }), runCwd, { convId, shell: shells, emit, signal: ac.signal, swarm: swarm === true, permissionMode: permissions || 'auto', provider, runAgent: (o) => runAgent({ provider, cwd: runCwd, emit, signal: ac.signal, shell: shells, permissionMode: permissions || 'auto', depth: 1, ...o }) }); } catch (_) { return () => {}; } })(); // bridge tools from a headless CLI get Akron's Allow card (bridge-turn.js: the chat's terminal, artifacts, Swarm); remote commands in Auto get Auto-Review
+  const unbindBridgeApprover = (() => { try { return require('./tool-bridge').bindApprover(runId, require('./bridge-approval').createBridgeApprove({ getMode: () => runEntry.mode || permissions || 'auto', cwd: runCwd, convId, permGate, promptPermission, send, computerGrant, autoApprove: autoApproveAgentTools, askQuestion: (q) => questionGate.askStructured({ raw: q, runId, convId, signal: ac.signal, emit: send }), review: store.getFeatures().autoReview !== false ? (t, a) => require('./auto-review').reviewInAutoMode({ toolName: t, toolArgs: a, cwd: runCwd, messages, provider, orchestrator: store.getOrchestrator(), signal: ac.signal, convId, send }) : null }), runCwd, { convId, shell: shells, emit, signal: ac.signal, swarm: swarm === true, permissionMode: permissions || 'auto', provider, messages, runAgent: (o) => runAgent({ provider, hydrateProvider, cwd: runCwd, emit, signal: ac.signal, shell: shells, permissionMode: permissions || 'auto', depth: 1, ...o }) }); } catch (_) { return () => {}; } })(); // bridge tools from a headless CLI get Akron's Allow card (bridge-turn.js: the chat's terminal, artifacts, Swarm); remote commands in Auto get Auto-Review
   // Bring up any `.mcp.json` / `~/.claude.json` servers declared for this
   // project before the turn starts, and expose their tools to the model.
   try {
@@ -971,6 +977,7 @@ ipcMain.handle('autobot:run', async (event, payload) => {
       messages: runMessages,
       cwd: runCwd,
       useMemory,
+      typed: payload && typeof payload.typed === 'string' ? payload.typed : '', // the message as the user typed it, '' when nobody did
       maxSteps,
       emit,
       extraTools,
@@ -1023,7 +1030,7 @@ ipcMain.handle('autobot:run', async (event, payload) => {
   } catch (e) {
     // User-initiated stop surfaces as a variety of abort messages depending on the
     // transport ("aborted", "This operation was aborted", AbortError, …).
-    const aborted = ac.signal.aborted || e.name === 'AbortError' || /abort/i.test(String(e.message || ''));
+    const aborted = require('./cli-errors').wasStopped(e, ac.signal);
     if (aborted) {
       if (!runEntry.cancelled) send({ type: 'cancelled' });
       // Keep a partial mindmap (goal + "stopped mid-stream") so the next model
@@ -1040,6 +1047,7 @@ ipcMain.handle('autobot:run', async (event, payload) => {
     try { require('./run-finish-alert').afterChatRun({ convId, title, elapsedMs: Date.now() - runStartedMs, outcome: runEntry.finished, cancelled: Boolean(runEntry.cancelled) }); } catch (_) {}
     try { unbindBridgeApprover(); } catch (_) {}
     permGate.clearRun(runId, 'run_ended'); questionGate.clearRun(runId, send);
+    const owner = runEntry.owner; // the window that has the run now
     try { const left = pauseCtrl.drainSteering(); if (left.length && owner && !owner.isDestroyed()) owner.webContents.send('autobot:event', { runId, convId, type: 'steer-unread', notes: left, cancelled: Boolean(runEntry.cancelled) }); } catch (_) {} // item 59: never lost
     runs.delete(runId);
     try { if (quietTap) quietTap.stop(); } catch (_) {}
@@ -1055,12 +1063,12 @@ ipcMain.handle('autobot:pause', async (event, runId) => {
   return { ok: true, paused: true };
 });
 
-ipcMain.handle('autobot:resume', async (event, runId, steeringNote) => {
+ipcMain.handle('autobot:resume', async (event, runId, steeringNote, typed) => {
   const entry = runs.get(runId);
   if (!entry || !entry.pauseCtrl) return { ok: false, error: 'run not active' };
   const note = String(steeringNote || '').trim();
   require('./tiny-dataset').noteSteer(entry, note);
-  entry.pauseCtrl.resume(note);
+  entry.pauseCtrl.resume(note, typed === true);
   if (entry.send) entry.send({ type: 'paused', paused: false, steeringNote: note });
   if (note && entry.busy) { try { entry.busy.reply(note); } catch (_) {} }
   return { ok: true, paused: false };
@@ -1246,6 +1254,12 @@ app.whenReady().then(() => {
   app.on('browser-window-focus', (_e, win) => {
     notificationService.clearAttention(win);
   });
+  // Windows switched between light and dark: with theme Auto the strip behind the window buttons follows.
+  if (process.platform === 'win32') nativeTheme.on('updated', () => {
+    if ((store.getSettings() || {}).theme !== 'auto') return;
+    const overlay = winTitleBarOverlay('auto');
+    for (const w of windows) { try { if (w && !w.isDestroyed()) w.setTitleBarOverlay(overlay); } catch (_) {} }
+  });
   // The background update check lives in ipc/ipc-features-2.js only (hunt 45: two schedulers announced twice).
   // Repair any project folder split left by the old auto-create logic (files in
   // `project/` while the conversation points at a titled-but-empty folder).
@@ -1372,7 +1386,7 @@ app.whenReady().then(() => {
     }).catch(() => {});
     if (process.env.AKRON_COLD_BOOT_CHECK !== '1') {
       const tExt = setImmediate(() => {
-        try { require('./browser-ext-installer').installExternalExtension(); } catch (_) {}
+        try { require('./browser-ext-installer').installExternalExtensionBeside().catch(() => {}); } catch (_) {}
       });
       if (tExt && typeof tExt.unref === 'function') tExt.unref();
     }
@@ -1384,7 +1398,8 @@ app.whenReady().then(() => {
     console.error('ideIpc register failed:', e.message);
   }
   // Re-assert the login item on boot only when explicitly opted in on a packaged
-  // build so dev/cold-boot runs never trigger OS permission noise.
+  // build so dev/cold-boot runs never trigger OS permission noise. Linux: the XDG autostart entry is rewritten,
+  // so it follows a moved or renamed AppImage (setLoginItemSettings does nothing there).
   try {
     const s = store.getSettings() || {};
     const sysMod = require('./app-system');
@@ -1393,7 +1408,7 @@ app.whenReady().then(() => {
     if (keepTray) sysMod.setKeepInTray(true);
     if (keepAwake && process.env.AKRON_COLD_BOOT_CHECK !== '1') sysMod.setPreventSleep(true);
     if (app.isPackaged && process.env.AKRON_COLD_BOOT_CHECK !== '1' && s.launchAtLogin === true) {
-      app.setLoginItemSettings({ openAtLogin: true });
+      sysMod.setLaunchAtLogin(true, { app });
     }
   } catch (err) { console.error('startup system settings restore failed:', err.message); }
   buildMenu();

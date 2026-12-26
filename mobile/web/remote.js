@@ -48,8 +48,8 @@ export function icon(name, cls = 'ic') {
   const p = ICON_PATHS[name] || ICON_PATHS.gear;
   return `<svg class="${cls}" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${p}</svg>`;
 }
-// Model logos (owner, 3 Dec 15:14: "all models logo also"): the same brand marks as the desktop's
-// model picker (src/assets/brands, MIT, copied to brands/), drawn inline so marks that use the text
+// Model logos (owner, 3 Dec 15:14: "all models logo also"): the same marks as the desktop's
+// model picker (src/assets/brands, copied to brands/), drawn inline so marks that use the text
 // colour show in light and dark. The computer names the brand (resolveModelBrand); a brand without
 // a mark gets the chip icon.
 const BRAND_FILES = new Set(['antigravity', 'claude', 'codex', 'cohere', 'copilot', 'cursor', 'deepseek', 'flux', 'gemini', 'glm', 'grok', 'huggingface', 'kimi', 'lmstudio', 'meta', 'microsoft', 'minimax', 'mistral', 'nvidia', 'ollama', 'openai', 'openrouter', 'perplexity', 'qwen']);
@@ -60,7 +60,7 @@ export function brandMark(brand) {
   const b = String(brand || '');
   if (!BRAND_FILES.has(b)) { span.innerHTML = icon(b === 'auto' ? 'skills' : 'models'); return span; }
   let p = brandCache.get(b);
-  if (!p) { p = fetch(`brands/${b}.svg`).then((r) => (r.ok ? r.text() : '')).catch(() => ''); brandCache.set(b, p); }
+  if (!p) { p = fetch(`brands/${b}.svg?v=3`).then((r) => (r.ok ? r.text() : '')).catch(() => ''); brandCache.set(b, p); }
   p.then((svg) => { span.innerHTML = /^\s*<svg[\s>]/.test(svg) && !/<script|\son\w+=/i.test(svg) ? svg : icon('models'); });
   return span;
 }
@@ -308,6 +308,8 @@ function sendRid(scope, text, field = null) {
 async function request(op, extra = {}) {
   if (!state.ws || !state.up) throw new Error('not connected');
   if (op === 'send' && typeof extra.text === 'string' && extra.text.length > MESSAGE_MAX) throw new Error(TOO_LONG); // hunt 53 (2): the computer would refuse it
+  // The iPhone app asks once before what is typed here goes on to the AI service (App Store rule 5.1.2; mobile/src/privacy-ui.mjs).
+  if (NATIVE && NATIVE.allowSend && (op === 'send' || (op === 'question' && extra.answers)) && !(await NATIVE.allowSend())) throw new Error('Not sent. Your permission is needed first.');
   const id = `${SESSION_ID}.${state.nextId++}`; // unique per page load: a replayed answer to an old request cannot resolve a new one
   const frame = await seal(state.key, { id, op, ...extra });
   if (frame.length > FRAME_MAX) throw new Error(TOO_LONG); // the relay would close the socket (1009) instead of passing it on
@@ -526,6 +528,8 @@ async function openChat(convId, { afterTurn = 0 } = {}) {
   try {
     const c = await request('open', { convId });
     if (c && c.error) throw new Error(c.error);
+    // Another chat (or the list) was opened while this one was on its way: it must not be drawn over it.
+    if (state.view !== 'chat' || state.convId !== convId) return;
     if (afterTurn && movedOn()) return;
     if (afterTurn && afterTurn <= ANSWER_WAITS.length && !answerKept(c)) {
       setTimeout(() => openChat(convId, { afterTurn: afterTurn + 1 }), ANSWER_WAITS[afterTurn - 1]);
@@ -537,7 +541,7 @@ async function openChat(convId, { afterTurn = 0 } = {}) {
     // Hunt 43: a chat too big for one relay frame comes without its oldest messages (or with long ones cut).
     if (c.truncated) { const n = document.createElement('div'); n.className = 'muted cut-note'; n.textContent = 'Older messages are on your computer (this chat is too long to show in full here).'; box.appendChild(n); }
     for (const m of c.messages) {
-      for (const tl of m.tools || []) box.appendChild(toolRow(tl.name, tl.arg, '', tl.failed, tl.declined));
+      for (const tl of (m.tools || []).filter((x) => !OWN_LIST.test(x.name || ''))) box.appendChild(toolRow(tl.name, tl.arg, '', tl.failed, tl.declined));
       if (m.text) box.appendChild(renderMsg(m));
     }
     state.live = null;
@@ -546,7 +550,7 @@ async function openChat(convId, { afterTurn = 0 } = {}) {
     for (const p of state.perms.values()) if (p.convId === convId) showPerm(p);
     for (const q of state.asks.values()) if (q.convId === convId) showAsk(q);
     scrollDown();
-  } catch (e) { toast(e.message); return; }
+  } catch (e) { if (state.convId === convId) toast(e.message); return; }
   if (!afterTurn) syncPending(convId); // hunt 46: and any the computer still waits on that this page never heard of
 }
 
@@ -626,6 +630,9 @@ function toolLabel(name, failed, declined) {
   const word = NOT_DONE[name] || (declined && (NOT_RUN[name] || `${esc(name)} declined`)) || NOT_ANSWERED[name] || `${esc(name)} failed`;
   return `<span class="x" aria-hidden="true">✗</span> <b>${word}</b>`;
 }
+// A call of the agent's own list has no row: while the turn runs the list stands as the plan under it (livePlan).
+// The names are those of isListCall in src/utils/toolResultText.js; test/natural-output.test.js keeps the two in step.
+const OWN_LIST = /^(?:mcp__akron__)?(?:todowrite|todo_write|todoread|todo_read|todo|updatetodos|update_plan|updateplan|task_boundary|taskcreate|taskupdate|tasklist|taskget|settodolist|todolist|write_todos|update_todo)$/i;
 function toolRow(name, arg, id, failed, declined) {
   const t = document.createElement('div');
   t.className = 'tool' + (failed ? ' failed' : '');
@@ -646,7 +653,17 @@ function failTool(id, declined) {
 
 // A model announces a call twice, first without its argument (hand test of item 82, 4 Dec 06:07:
 // a bare "Bash" row stood above "Bash date > …"): the second announcement fills the first row in.
+/** The plan of the running turn (owner, 25 Dec 2026: as in the Claude app; no "2/2"): [[state, text]] from the computer. */
+export function livePlan(plan) {
+  if (!Array.isArray(plan)) return;
+  let ol = document.querySelector('#msgs .plan');
+  if (plan.length < 2) { if (ol) ol.remove(); return; }
+  if (!ol) { ol = document.createElement('ol'); ol.className = 'plan'; ol.setAttribute('aria-label', 'Plan'); }
+  ol.innerHTML = plan.map(([s, t]) => `<li class="${['done', 'now', 'left'].includes(s) ? s : 'open'}"><i aria-hidden="true">${s === 'done' ? '✓' : ''}</i><span>${esc(t)}</span></li>`).join('');
+  $('msgs').insertBefore(ol, document.querySelector('.working') || null);
+}
 function liveTool(e) {
+  if (OWN_LIST.test(e.name || '')) { livePlan(e.plan); return; }
   const same = e.id ? [...document.querySelectorAll('#msgs .tool')].find((t) => t.dataset.call === e.id) : null;
   if (same) { if (e.arg) { same.dataset.arg = e.arg; same.innerHTML = `${toolLabel(e.name, same.classList.contains('failed'), same.dataset.declined === '1')} ${esc(e.arg)}`; } return; }
   const w = document.querySelector('.working');
@@ -905,9 +922,11 @@ async function setOne(field, value, patch) {
 let confirmTimers = [];
 function confirmSettings() {
   confirmTimers.forEach(clearTimeout);
+  const convId = state.convId;
   confirmTimers = [700, 2500].map((ms) => setTimeout(async () => {
     try {
-      const st = await request('state', { convId: state.convId });
+      const st = await request('state', { convId });
+      if (state.convId !== convId) return; // another chat is open now: these are not its settings
       state.settings = st; showSetting(st); redrawSettings();
     } catch (_) {}
   }, ms));
@@ -1149,17 +1168,20 @@ $('sheetBack').onclick = closeSheet;
 $('composer').onsubmit = async (ev) => {
   ev.preventDefault();
   const text = $('input').value.trim();
-  if (!text || !state.convId) return;
+  const convId = state.convId;
+  if (!text || !convId) return;
   if (text.length > MESSAGE_MAX) { toast(TOO_LONG); return; } // hunt 53 (2): refused here, with the counter saying by how much
   $('sendBtn').disabled = true;
   state.ownSend = { text, at: Date.now() }; // the computer's word that the turn started does not draw it twice
   try {
     await request('send', { convId: state.convId, text, rid: sendRid(state.convId, text, $('input')) });
     state.sendTry = null;
-    state.live = null;
-    $('msgs').insertBefore(renderMsg({ role: 'user', text }), document.querySelector('.working'));
-    $('input').value = ''; autoGrow();
-    setRunning(true); scrollDown();
+    if ($('input').value.trim() === text) { $('input').value = ''; autoGrow(); }
+    if (state.convId === convId) { // another chat may have been opened while this was on its way
+      state.live = null;
+      $('msgs').insertBefore(renderMsg({ role: 'user', text }), document.querySelector('.working'));
+      setRunning(true); scrollDown();
+    }
   } catch (e) { toast(e.message); }
   $('sendBtn').disabled = showCount().over;
 };
@@ -1206,6 +1228,7 @@ export async function forgetAll({ native = NATIVE, local = (typeof localStorage 
   if (typeof discard === 'function') discard();
   for (const k of [STORE, REPLAY_STORE]) { try { if (native) await native.store.remove(k); else if (local) local.removeItem(k); } catch (_) {} }
   if (sync && typeof sync.forget === 'function') { try { await sync.forget(); } catch (_) {} }
+  if (native && typeof native.forgetAllowSend === 'function') await native.forgetAllowSend(); // another computer may use another AI service
 }
 
 // ---------- page updates (item 82 F44) ----------

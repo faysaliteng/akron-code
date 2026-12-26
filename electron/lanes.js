@@ -266,6 +266,9 @@ async function prepareLaneInner({ gitRoot, wtDir, index, runHooks, pgClient, lan
         const c = await ldb.clonePostgres({ url: pg.url, laneId: index, ...(pgClient ? { client: pgClient } : {}) });
         lane.postgres = { name: c.name, adminUrl: c.adminUrl, copied: c.copied, reason: c.reason, key: pg.key };
         ldb.setEnvVar(envFile, pg.key, c.url);
+        // Hunt 61: other variables that name the same database (POSTGRES_URL, Prisma's DIRECT_URL) follow, or a
+        // worker's migration went to the user's own database through them.
+        for (const [k, u] of ldb.sameDatabaseVars(vars, pg, c.name)) ldb.setEnvVar(envFile, k, u);
       } catch (e) { lane.postgres = { error: String((e && e.message) || e).slice(0, 160), shared: true }; }
     } else if (pg) lane.postgres = { shared: true, remote: true };
     const rd = ldb.redisForLane(vars, index);

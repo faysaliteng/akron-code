@@ -220,7 +220,11 @@ async function defaultReview({ trigger, payload, rootDir, log = () => {} }) {
   if (base) await runGit(rootDir, ['fetch', '--no-tags', remote, base], { env, timeout: 60000 });
   let head = String((payload.pull_request && payload.pull_request.head && payload.pull_request.head.sha) || '');
   if (!head) { const r = await runGit(rootDir, ['rev-parse', `refs/remotes/${remote}/akron-pr-${trigger.number}`]); head = r.ok ? r.out : ''; }
-  const shaped = { ...payload, pull_request: { ...(payload.pull_request || {}), number: trigger.number, head: { ...((payload.pull_request && payload.pull_request.head) || {}), sha: head || 'HEAD' } } };
+  // Without the pull request's own commit the review would be of whatever this folder has checked out, posted on GitHub
+  // as a review of the pull request (no access to the repository, offline).
+  const have = head ? await runGit(rootDir, ['rev-parse', '--verify', '--quiet', `${head}^{commit}`], { timeout: 15000 }) : { ok: false };
+  if (!have.ok) return { ok: false, summary: `could not fetch pull request #${trigger.number} from ${trigger.repo} (check the network and Settings › Git accounts)` };
+  const shaped = { ...payload, pull_request: { ...(payload.pull_request || {}), number: trigger.number, head: { ...((payload.pull_request && payload.pull_request.head) || {}), sha: head } } };
   const result = await runIsolatedWebhookReview({
     payload: shaped,
     event: trigger.kind === 'pr' ? 'pull_request' : 'issue_comment',
@@ -480,4 +484,4 @@ function createBugbotRelay({
   return { status, setup, remove, serverStatus, revealSecret, setRepos, setEnabled, start, stop, autostart, handleFrame, onChange: (fn) => { listeners.add(fn); return () => listeners.delete(fn); }, idle };
 }
 
-module.exports = { createBugbotRelay, skipReason, isForkPr, remoteNameFor, openSealed, verifyGitHubSignature, roomAuth, relayUrl, triggerOf, githubRepoOf, newKeyPair, reviewPrompt, cleanRepos, STATE_FILE };
+module.exports = { createBugbotRelay, defaultReview, skipReason, isForkPr, remoteNameFor, openSealed, verifyGitHubSignature, roomAuth, relayUrl, triggerOf, githubRepoOf, newKeyPair, reviewPrompt, cleanRepos, STATE_FILE };

@@ -9,7 +9,7 @@
 // else (status, diff, log, show, checkout, stash, ...) never needs them.
 
 const fs = require('fs');
-const { execFileSync } = require('child_process');
+const { execFile, execFileSync } = require('child_process');
 const os = require('os');
 const path = require('path');
 
@@ -23,6 +23,10 @@ const SAFE_GIT_SETTINGS = [
   'protocol.ext.allow=never',
   'gc.auto=0',
   'maintenance.auto=false',
+  // Akron reads "a/… b/…" in every diff: with the user's own diff.noprefix or diff.mnemonicPrefix the paths came out
+  // wrong in Review, and the credential-file filter no longer knew the file (hunt 61).
+  'diff.noprefix=false',
+  'diff.mnemonicPrefix=false',
   'core.alternateRefsCommand=', // runs a program when git looks at alternates (checked: empty means none)
 ];
 const HOOKS_OFF = 'core.hooksPath=' + NULL_DEVICE;
@@ -223,8 +227,7 @@ function scanRepoConfig(cwd) {
 }
 
 /** Names of the filter drivers and merge drivers the repository at `cwd` defines in its own config files. */
-function repoDriverNames(cwd) {
-  const into = scanRepoConfig(cwd);
+function repoDriverNames(cwd, into = scanRepoConfig(cwd)) {
   const ok = (n) => n && !/[=\0\r\n]/.test(n);
   return { filters: [...into.filters].filter(ok), merges: [...into.merges].filter(ok) };
 }
@@ -233,9 +236,9 @@ function unsafeNameError() {
   return new Error('This repository\'s git config uses a setting name Akron can\'t make safe (contains "="); open it in a terminal instead.');
 }
 
-function driverArgs(cwd) {
-  if (scanRepoConfig(cwd).badDrivers) throw unsafeNameError();
-  const { filters, merges } = repoDriverNames(cwd);
+function driverArgs(cwd, repo = scanRepoConfig(cwd)) {
+  if (repo.badDrivers) throw unsafeNameError();
+  const { filters, merges } = repoDriverNames(cwd, repo);
   const out = [];
   for (const n of filters) for (const k of ['clean', 'smudge', 'process']) out.push('-c', `filter.${n}.${k}=`);
   for (const n of filters) out.push('-c', `filter.${n}.required=false`);
@@ -247,23 +250,50 @@ function driverArgs(cwd) {
 // A repository that sets credential.helper / core.sshCommand / gpg.program ... gets them replaced, but the user's own
 // values from their system and global config are kept, so a fetch or push still uses osxkeychain, `gh auth
 // git-credential` or their ssh wrapper. Read with `git config --system|--global` from the home folder (outside any
-// repository); cached for a few seconds.
+// repository). Hunt 65: these are two git starts that block the main thread, and every status refresh ran them again
+// 5 s later. Now a value older than a minute is used once more and read anew in the background; only the first look, and
+// a call that really uses these programs (the user's own push, pull, commit ...), waits for git.
 const GLOBAL_KEYS_RE = '^(credential\\..*helper|core\\.(sshcommand|askpass|editor)|sequence\\.editor|gpg\\..*program)$';
+const GLOBAL_TTL_MS = 60000;
+const FRESH_TTL_MS = 5000;
+const RUNS_PROGRAMS = new Set(['push', 'pull', 'fetch', 'clone', 'ls-remote', 'submodule', ...EDITOR_COMMANDS]);
+const GLOBAL_SCOPES = ['--system', '--global']; // config order: a global value wins
+const globalArgs = (scope) => ['config', scope, '--includes', '--get-regexp', GLOBAL_KEYS_RE];
+const globalOpts = () => ({ cwd: os.homedir(), encoding: 'utf8', timeout: 4000, windowsHide: true, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
 let globalCache = null;
 
-function userProgramSettings() {
+/** `git config --get-regexp` lines as [key, value]. */
+function settingLines(out) {
+  const list = [];
+  for (const l of String(out || '').split(/\r?\n/)) {
+    const i = l.search(/\s/);
+    if (i > 0) list.push([l.slice(0, i), l.slice(i + 1)]);
+  }
+  return list;
+}
+
+function refreshUserSettings(entry) {
+  if (entry.refreshing) return;
+  entry.refreshing = true;
+  const read = (scope) => new Promise((resolve, reject) => {
+    // Exit code 1 only says that nothing matched; a git that hung or did not start says nothing about the settings.
+    execFile('git', globalArgs(scope), globalOpts(), (err, stdout) => (err && typeof err.code !== 'number' ? reject(err) : resolve(settingLines(stdout))));
+  });
+  Promise.all(GLOBAL_SCOPES.map(read)).then((lists) => { entry.value = lists.flat(); }, () => {}).finally(() => { entry.at = Date.now(); entry.refreshing = false; });
+}
+
+function userProgramSettings(sub) {
   const envKey = [process.env.GIT_CONFIG_GLOBAL, process.env.GIT_CONFIG_SYSTEM, process.env.GIT_CONFIG_NOSYSTEM, process.env.HOME, process.env.XDG_CONFIG_HOME, process.env.USERPROFILE].join('|');
-  if (globalCache && globalCache.envKey === envKey && Date.now() - globalCache.at < 5000) return globalCache.value;
-  const list = []; // [key, value] in config order (system first, then global)
-  for (const scope of ['--system', '--global']) {
+  if (globalCache && globalCache.envKey === envKey) {
+    const age = Date.now() - globalCache.at;
+    if (age < (RUNS_PROGRAMS.has(sub) ? FRESH_TTL_MS : GLOBAL_TTL_MS)) return globalCache.value;
+    if (!RUNS_PROGRAMS.has(sub)) { refreshUserSettings(globalCache); return globalCache.value; }
+  }
+  const list = [];
+  for (const scope of GLOBAL_SCOPES) {
     let out = '';
-    try {
-      out = execFileSync('git', ['config', scope, '--includes', '--get-regexp', GLOBAL_KEYS_RE], { cwd: os.homedir(), encoding: 'utf8', timeout: 4000, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
-    } catch (e) { out = e && e.stdout ? String(e.stdout) : ''; }
-    for (const l of out.split(/\r?\n/)) {
-      const i = l.search(/\s/);
-      if (i > 0) list.push([l.slice(0, i), l.slice(i + 1)]);
-    }
+    try { out = execFileSync('git', globalArgs(scope), { ...globalOpts(), stdio: ['ignore', 'pipe', 'ignore'] }); } catch (e) { out = e && e.stdout ? String(e.stdout) : ''; }
+    list.push(...settingLines(out));
   }
   globalCache = { envKey, at: Date.now(), value: list };
   return list;
@@ -273,11 +303,10 @@ function resetUserSettingsCache() { globalCache = null; }
 const isCredHelperKey = (k) => /^credential\..*helper$/i.test(k);
 
 /** `-c` settings that stop a program named by the repository's own config from running. `sub` is the git subcommand. */
-function programArgs(cwd, sub) {
-  const repo = scanRepoConfig(cwd);
+function programArgs(cwd, sub, repo = scanRepoConfig(cwd)) {
   if (repo.badPrograms) throw unsafeNameError();
   const out = [];
-  const user = repo.credential || repo.programs.size || repo.gitProxy ? userProgramSettings() : [];
+  const user = repo.credential || repo.programs.size || repo.gitProxy ? userProgramSettings(sub) : [];
   if (repo.credential) {
     out.push('-c', 'credential.helper=');
     for (const [k, v] of user) if (isCredHelperKey(k) && v) out.push('-c', `${k}=${v}`);
@@ -315,11 +344,12 @@ function configArgs({ hooks = false, cwd = '', keepFilters = false, sub = '' } =
   const list = hooks ? SAFE_GIT_SETTINGS : [...SAFE_GIT_SETTINGS, HOOKS_OFF];
   const out = [];
   for (const s of list) out.push('-c', s);
+  const repo = cwd ? scanRepoConfig(cwd) : null; // the config files are read once per call
   // The repository's own filter and merge drivers never run, except for a call the user asked for (hooks: true)
   // in a folder they approved (then Git LFS keeps working for commit/pull/push/merge).
-  if (cwd && !(keepFilters || (hooks && folderApproved(cwd)))) out.push(...driverArgs(cwd));
+  if (cwd && !(keepFilters || (hooks && folderApproved(cwd)))) out.push(...driverArgs(cwd, repo));
   // Programs the repository's config names (credential helper, ssh command, gpg, editor) never run, whatever the folder's trust.
-  if (cwd) out.push(...programArgs(cwd, sub));
+  if (cwd) out.push(...programArgs(cwd, sub, repo));
   return out;
 }
 

@@ -286,7 +286,8 @@ test('without a conversation id the one-shot path is unchanged', async () => {
 test('chatCompletion forwards the conversation id to the CLI runner', async () => {
   const llmSrc = require('./helpers/split-src').readSplit('electron/llm.js');
   assert.ok(/conversationId: typeof cliOpts\.conversationId === 'string'/.test(llmSrc));
-  assert.ok(/conversationId: depth === 0 && !opts\._chunked && opts\.convId/.test(llmSrc), 'only the top-level chat owns the process');
+  assert.ok(/conversationId: \(depth === 0 \|\| opts\.workerTurn === 'swoopdive'\) && !opts\._chunked && opts\.convId/.test(llmSrc), 'only the top-level chat owns the process; a SwoopDive job is named by its own id, for its steps');
+  assert.ok(/if \(conversationId && !leanTurn && \(!workerTurn \|\| soloSession\)/.test(fs.readFileSync(path.join(__dirname, '..', 'electron', 'cli-runner.js'), 'utf8')), 'and keeps no process: a worker turn has no session');
   const mainSrc = fs.readFileSync(path.join(__dirname, '..', 'electron', 'main.js'), 'utf8');
   assert.ok(mainSrc.includes("disposeAllCliSessions('quit')"), 'app quit kills kept CLI processes');
   assert.ok(mainSrc.split('\n').length <= 1600, 'main.js stays under 1600 lines');

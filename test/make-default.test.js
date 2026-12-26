@@ -46,7 +46,8 @@ test('the default in words, and skipping the setup names what new chats will use
   assert.strictEqual(defaultLabel({ defaultAgent: 'free', defaultModel: 'smart' }), 'Free models · smart');
   assert.strictEqual(defaultLabel({ defaultModel: 'deepseek-v4' }), 'deepseek-v4');
   assert.strictEqual(defaultLabel({}), '');
-  assert.strictEqual(skipMessage(FREE), 'Skip setup? New chats will use Free models. You can open it again from the account menu (bottom left) → Set up Akron again.');
+  assert.match(skipMessage({ ...FREE, model: 'smart' }), /^Skip setup\? New chats will use Free models · smart\. /);
+  assert.strictEqual(skipMessage(FREE), 'Skip setup? New chats will use Auto. You can open it again from the account menu (bottom left) → Set up Akron again.');
   assert.match(skipMessage(CLAUDE), /^Skip setup\? New chats will use Claude Code · claude-sonnet-5-5\. /);
   assert.match(skipMessage({}), /New chats will use the model picked in the chat's model menu\./);
 });
@@ -73,7 +74,7 @@ test('wired: Make default in the model menu, the app saves it, new chats and Set
   assert.match(app, /window\.addEventListener\('akron:makeDefault', mk\);/);
   assert.match(app, /const mk = \(e\) => \{ const p = e && e\.detail && e\.detail\.provider; if \(!p\) return; setProvider\(p\); const c = defaultChoiceFor\(p\); setSettings\(\(st\) => \(\{ \.\.\.st, \.\.\.c \}\)\);/);
   assert.match(app, /if \(newChatStartsFrom\(settingsRef\.current\) === 'last'\) \{ try \{ seedCfg = getSessionBundle/, 'a new chat copies the last chat only when asked to');
-  assert.match(app, /if \(r\.tour\) openTutorial\('tour'\); else setTimeout\(\(\) => newChat\(\), 0\);/, 'Finish opens a fresh chat with the default agent');
+  assert.match(app, /if \(r\.tour\) openTutorial\('tour'\);\s*else \{[^}]*setTimeout\(\(\) => newChat\(\), 0\); \}/, 'Finish opens a fresh chat with the default agent');
   const sheet = read('src', 'components', 'firstrun', 'FirstRun.jsx');
   assert.match(sheet, /onClick=\{\(\) => \(confirmSkip \? skip\(\) : setConfirmSkip\(true\)\)\}>Set up later/, 'Set up later asks once');
   assert.match(sheet, /<span>\{skipMessage\(provider\)\}<\/span>/);

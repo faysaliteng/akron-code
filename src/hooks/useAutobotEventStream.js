@@ -10,6 +10,7 @@ import { noticeOpts } from '../utils/settingsFocus.js';
 import { parseDeepLink } from '../utils/deepLink.js';
 import { appendThinking, pendingTextAdd, pendingTextDrain } from '../utils/imageAttach.js';
 import { keepLocalChat } from '../utils/r2-guards.js';
+import { swoopdiveState } from '../utils/swoopdiveChat.js';
 
 /**
  * Which pending permission/question cards a finished run takes with it. An item goes only when it
@@ -77,6 +78,15 @@ export function addToolCard(base, evt, fallbackId, now = Date.now()) {
     }],
     segments,
   };
+}
+
+/** A sub-agent's activity rows with this result closed: that call's row; without an id, the oldest open one of that name (hunt 61; as liveStatus.js reduceProgress). */
+export function closeToolRow(rows, evt) {
+  const log = (rows || []).slice();
+  let at = evt.id ? log.findIndex((e) => e.id === evt.id) : -1;
+  if (at < 0) at = log.findIndex((e) => !e.done && e.name === evt.name && !(evt.id && e.id));
+  if (at >= 0) log[at] = { ...log[at], done: true, isError: !!evt.isError };
+  return log;
 }
 
 /** `toolResult` reducer over the tool list: closes the newest open card for the id (pure; exported for tests). */
@@ -212,14 +222,7 @@ export function useAutobotEventStream({
                   return { ...a, progress: { ...p, tools: p.tools + 1, currentTool: { name: evt.name, arg: shortArg }, log } }; // no "using X" placeholder in last: the worker's next words ran on from it ("using run_commandThe files")
                 }
                 case 'toolResult': {
-                  const log = (p.log || []).slice();
-                  for (let j = log.length - 1; j >= 0; j--) {
-                    if ((evt.id && log[j].id === evt.id) || log[j].name === evt.name) {
-                      log[j] = { ...log[j], done: true, isError: !!evt.isError };
-                      break;
-                    }
-                  }
-                  return { ...a, progress: { ...p, log } };
+                  return { ...a, progress: { ...p, log: closeToolRow(p.log, evt) } };
                 }
                 case 'orchestrator':
                   return {
@@ -400,7 +403,7 @@ export function useAutobotEventStream({
             touched > 0 ? `${touched} file${touched === 1 ? '' : 's'} updated` : '',
           ].filter(Boolean);
           const committed = commitSessionLive(targetConv, evt.runId);
-          if (committed) {
+          if (committed && !swoopdiveState.of(targetConv).quiet) { // not into a call that SwoopDive has just started
             sendDesktopNotification('agent', 'Akron Code', summaryBits.join(' · ') + '.', settingsRef.current, { convId: targetConv });
           }
           reportTurnEnd({ convId: targetConv, runId: evt.runId, status: 'done', toolCount: snapTools.length, text: (runSnap && runSnap.live && runSnap.live.content) || '' });
@@ -410,7 +413,7 @@ export function useAutobotEventStream({
           setPermError('');
           setPermissionQueue((q) => dropRunItems(q, evt, targetConv));
           setQuestionQueue((q) => dropRunItems(q, evt, targetConv));
-          commitSessionLive(targetConv, evt.runId);
+          commitSessionLive(targetConv, evt.runId, '', { stopped: Boolean(evt.immediate) }); // a real cancel (from the phone, say) reads "Stopped by you" too; a dropped connection does not
           reportTurnEnd({ convId: targetConv, runId: evt.runId, status: 'cancelled', toolCount: 0, text: '' });
           break;
         case 'error':
@@ -494,7 +497,7 @@ export function useAutobotEventStream({
           break;
         case 'computerUseConsent':
           setCuConsent({ id: evt.id, tier: evt.tier || 'access', tool: evt.tool || '', sensitive: !!evt.sensitive });
-          sendDesktopNotification('permissions', 'Computer Use approval needed', `Allow ${evt.tier || 'access'} for ${evt.tool || 'desktop action'}?`, settingsRef.current, { convId: targetConv });
+          sendDesktopNotification('permissions', 'SwoopDive approval needed', `Allow ${evt.tier || 'access'} for ${evt.tool || 'desktop action'}?`, settingsRef.current, { convId: targetConv });
           break;
         case 'permissionMode':
           // A background chat's or a sub-agent's mode change must not move the picker on screen.

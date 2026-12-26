@@ -50,7 +50,14 @@ test('everything the image copies exists and the server code it needs is inside 
   for (const m of df.matchAll(/^COPY (?!--from)(\S+)/gm)) {
     for (const src of m[1].split(/\s+/)) assert.ok(fs.existsSync(path.join(root, src)), `${src} is missing`);
   }
-  // The daemon reads no file outside what the image copies (package.json, bin/, electron/, resources/skills/).
+  // The server starts with nothing but what the image copies: the folders it names are let through, and the daemon loads from them.
+  const ignore = read('Dockerfile.dockerignore'); const os = require('node:os'); const box = fs.mkdtempSync(path.join(os.tmpdir(), 'akron-image-'));
+  try {
+    for (const m of df.matchAll(/^COPY (?!--from)(\S+?)\/? \.\//gm)) { if (/^package/.test(m[1])) { fs.copyFileSync(path.join(root, m[1]), path.join(box, m[1])); continue; } assert.ok(ignore.split('\n').includes(`!${m[1]}/`), `${m[1]}/ is let through`); fs.mkdirSync(path.dirname(path.join(box, m[1])), { recursive: true }); fs.cpSync(path.join(root, m[1]), path.join(box, m[1]), { recursive: true }); }
+    fs.symlinkSync(path.join(root, 'node_modules'), path.join(box, 'node_modules'));
+    require('node:child_process').execFileSync(process.execPath, ['-e', "require('./electron/daemon.js'); process.exit(0)"], { cwd: box, stdio: 'pipe', timeout: 60000 });
+  } finally { fs.rmSync(box, { recursive: true, force: true }); }
+  // The daemon reads no file outside what the image copies (package.json, bin/, electron/, swoopdive/, resources/skills/).
   for (const f of ['electron/daemon.js', 'electron/server-tasks.js', 'electron/server-vault.js', 'electron/server-api.js', 'electron/sync-store.js']) {
     const src = fs.readFileSync(path.join(root, f), 'utf8');
     assert.doesNotMatch(src, /require\('\.\.\/(src|scripts|public|website)\//, f);

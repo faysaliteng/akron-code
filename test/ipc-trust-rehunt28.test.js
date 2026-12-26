@@ -91,6 +91,11 @@ test('saveCustomRule: loosening an existing rule asks; tightening does not', asy
     reset();
     assert.equal((await f({}, { pattern: 'new', mode: 'ask' })).ok, true);
     assert.equal(asked.length, 0);
+    // A rule kept under the tool's name before 1.8.62 is the same rule: loosening it asks too.
+    perms.loadCustomRules = () => [{ id: 'r2', pattern: 'mcp__computer__deepdive', mode: 'handoff' }];
+    reset();
+    assert.equal((await f({}, { pattern: 'mcp__computer__swoopdive', mode: 'explicit' })).declined, true);
+    assert.equal(asked.length, 1);
   } finally { perms.loadCustomRules = orig.load; perms.saveCustomRule = orig.save; }
 });
 

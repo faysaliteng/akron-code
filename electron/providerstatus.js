@@ -50,9 +50,12 @@ async function probe(baseURL, apiKey, opts = {}) {
   const timer = setTimeout(() => { try { ctrl.abort(); } catch (_) {} }, timeout);
   try {
     const headers = apiKey ? { authorization: 'Bearer ' + apiKey } : {};
-    const res = await fetchImpl(base + '/models', { method: 'GET', headers, signal: ctrl.signal });
+    const router = require('./local-router-url');
+    const res = await fetchImpl(router.routeLocal(base) + '/models', { method: 'GET', headers, signal: ctrl.signal });
     let body = '';
     try { body = (await res.text()).slice(0, 600); } catch (_) {}
+    // Akron's own router without a key: nothing is wrong and no key was rejected, "auto" picks from the user's accounts (free-default.js).
+    if ([401, 403, 503].includes(res.status) && router.isLocalRouterBase(base) && (opts.withoutKeys || require('./free-default').withoutKeys)()) return { state: 'unknown', detail: 'No free model connected' };
     return classify(res.status, body);
   } catch (e) {
     const msg = String((e && e.message) || e);

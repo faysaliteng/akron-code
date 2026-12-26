@@ -130,7 +130,9 @@ function ensureHelperAsync() {
       const tmp = out + '.' + process.pid + '.tmp.exe';
       require('child_process').execFile(csc, ['/nologo', '/optimize+', '/target:exe', '/platform:anycpu', `/out:${tmp}`, src], { timeout: 60000, windowsHide: true }, (err) => {
         if (err) return resolve(null);
-        try { fs.renameSync(tmp, out); resolve(out); } catch (_) { resolve(null); }
+        try { fs.renameSync(tmp, out); } catch (_) { return resolve(null); }
+        // The first start of a new program waits for the virus scanner (0.7 s measured): off the main thread, and now.
+        require('./runtimes').firstStart(out).then(() => resolve(out));
       });
     } catch (_) { resolve(null); }
   });
@@ -148,44 +150,99 @@ function isUnsafeToLabel(dir) {
   return sys.some((s) => norm(abs) === norm(s) || norm(abs).startsWith(norm(s) + path.sep));
 }
 
+// The signed-in account as icacls takes it.
+function ownAccount() {
+  const { USERNAME: name, USERDOMAIN: domain } = process.env;
+  return name ? (domain ? `${domain}\\${name}` : name) : '';
+}
+
 const labelled = new Set();
+const refused = new Map(); // folder -> { at, code }: Windows said no; asked again after a minute
+const REFUSED_FOR_MS = 60 * 1000;
 /** Give the project folder a low integrity label so low processes may write in it. */
 function labelWorkspace(dir, { exec = execFileSync, execAsync = null } = {}) {
   const abs = path.resolve(dir);
   if (labelled.has(abs.toLowerCase())) return true;
   if (isUnsafeToLabel(abs)) return false;
-  try {
-    exec('icacls', [abs, '/setintegritylevel', '(OI)(CI)L'], { timeout: 15000, stdio: 'ignore', windowsHide: true });
-    labelled.add(abs.toLowerCase());
-  } catch (_) {
-    return false;
+  const key = abs.toLowerCase();
+  const no = refused.get(key);
+  if (no && Date.now() - no.at < REFUSED_FOR_MS) return false;
+  const quick = { timeout: 15000, stdio: 'ignore', windowsHide: true };
+  const label = () => exec('icacls', [abs, '/setintegritylevel', '(OI)(CI)L'], quick);
+  let own = '';
+  try { label(); } catch (e) {
+    // Outside the user folder (C:\dev\app, D:\projects) even the user's own folder refuses: setting the label needs the
+    // right "take ownership", and such a folder gives "Modify" only. Windows lets the owner of a folder, and nobody
+    // else without that right, add it without elevation. So this one right is added, for this account only; it changes
+    // nothing on a folder of somebody else, where Windows refuses again.
+    try {
+      own = e && e.status === 5 ? ownAccount() : ''; // 5: access denied
+      if (!own) throw e;
+      exec('icacls', [abs, '/grant', `${own}:(WO)`], quick);
+      label();
+    } catch (again) {
+      refused.set(key, { at: Date.now(), code: Number(again && again.status) || 0 });
+      return false;
+    }
   }
+  labelled.add(key);
+  refused.delete(key);
   // Hunt 58: the folder's label is inherited only by files made after it, so every file already in the project
   // stayed Medium and the low process could not change it. The whole tree is labelled too (/T), in the background
   // so a large project never holds up the main thread; /L labels links themselves, never what they point to
   // outside the project; /C goes on past a locked file.
   const runAsync = execAsync || (process.platform === 'win32' ? execFile : null);
   if (runAsync) {
-    try {
-      const child = runAsync('icacls', [abs, '/setintegritylevel', '(OI)(CI)L', '/T', '/C', '/L', '/Q'], { timeout: 10 * 60 * 1000, windowsHide: true, maxBuffer: 1024 * 1024 }, () => {});
-      if (child && typeof child.unref === 'function') child.unref();
-    } catch (_) {}
+    const later = (args, then = () => {}) => {
+      try {
+        const child = runAsync('icacls', args, { timeout: 10 * 60 * 1000, windowsHide: true, maxBuffer: 1024 * 1024 }, then);
+        if (child && typeof child.unref === 'function') child.unref();
+      } catch (_) {}
+    };
+    const tree = () => later([abs, '/setintegritylevel', '(OI)(CI)L', '/T', '/C', '/L', '/Q']);
+    if (own) later([abs, '/grant', `${own}:(OI)(CI)(WO)`, '/C', '/Q'], tree); // the files in it need the right as well
+    else tree();
   }
   return true;
 }
 
-// PowerShell's -EncodedCommand takes the script as base64 UTF-16LE, so nothing
-// in the command needs quoting inside the Windows command line.
+/** One plain sentence for a folder that did not get the label: what is so, and what the user can do. */
+function notWritableNote(dir) {
+  const abs = path.resolve(dir);
+  if (isUnsafeToLabel(abs)) return 'commands cannot change files here while the sandbox is on, because a whole drive, your user folder itself and the folders of Windows and its programs are never opened to it: work in a project folder of its own';
+  const { code = 0 } = refused.get(abs.toLowerCase()) || {};
+  if (code === 5) return 'commands cannot change files in this folder while the sandbox is on, because it belongs to another account and Windows does not let yours open it: move the project into your user folder, or have its owner give you full control of it';
+  return `the sandbox could not open this folder for changes${code ? ` (Windows error ${code})` : ''}, as happens on a network drive: if a command cannot write here, move the project to a folder on this PC`;
+}
+
+// Windows PowerShell 5.1 writes what it prints to a pipe in the OEM code page, and Akron reads UTF-8: "Müller.txt"
+// arrived with a replacement character. Every shell command starts with this line (guarded: a process without a
+// console cannot set it). `using` and `param` have to stay the first statement of a script.
+const PS_UTF8 = 'try { [Console]::OutputEncoding = $OutputEncoding = New-Object System.Text.UTF8Encoding($false) } catch {}; ';
+// ... and ends with this one. PowerShell ends with 0 or 1, whatever the last program said: `npm test` that ended with 3
+// came back as 1, and `git fetch 2>&1` that went well came back as 1 too, because a program's line on stderr counts as an
+// error there. So a failed end passes the program's own number on, and stderr alone is no failure.
+// (`;` first: a command that ends in a backtick would swallow the line break.)
+const PS_END = "\n;if (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE }; if ($LASTEXITCODE -eq 0 -and $Error.Count -and ([string]$Error[0].FullyQualifiedErrorId) -like 'NativeCommandError*') { exit 0 }; exit 1 }";
+/** A command of the user or the agent as the text for PowerShell. */
+function psUtf8(cmd) {
+  const s = String(cmd == null ? '' : cmd);
+  return (/^\s*(?:using\s|param\s*\(|\[CmdletBinding\b)/i.test(s) ? s : PS_UTF8 + s) + PS_END;
+}
+
+// The script travels as base64 UTF-16LE inside a short -Command line, so nothing in it needs quoting on the Windows
+// command line. Not with -EncodedCommand: PowerShell 5.1 then writes every error as XML ("#< CLIXML ...") instead of text.
 // Hunt 58: base64 of UTF-16LE is about 2.7 times the script, so a command over about 12,000 characters made the
 // helper's command line pass the 32,767-character Windows limit and failed with exit 125. A long script goes in a
-// file in the sandbox's own temp folder instead, and a short encoded stub reads it, deletes it and runs it
+// file in the sandbox's own temp folder instead, and the short line reads it, deletes it and runs it
 // (a script block, so the execution policy that applies to -File does not get in the way).
 const MAX_INLINE_COMMAND = 24000;
 function encodedPowerShell(cmd, { tmpDir = null, writeFile = fs.writeFileSync } = {}) {
-  // Progress records would arrive on stderr as CLIXML noise when output is piped.
-  const script = `$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; ${String(cmd)}`;
-  const line = (s) => `powershell.exe -NoLogo -NoProfile -NonInteractive -EncodedCommand ${Buffer.from(s, 'utf16le').toString('base64')}`;
-  const inline = line(script);
+  const script = psUtf8(cmd);
+  // Progress bars would arrive as noise when output is piped. Set outside the script: `using` has to stay first in it.
+  // No $ErrorActionPreference='Stop' here: with it, the first line a program wrote to stderr ended `command 2>&1`.
+  const line = (s) => `powershell.exe -NoLogo -NoProfile -NonInteractive -Command "$ProgressPreference='SilentlyContinue'; ${s}"`;
+  const inline = line(`. ([scriptblock]::Create([Text.Encoding]::Unicode.GetString([Convert]::FromBase64String('${Buffer.from(script, 'utf16le').toString('base64')}'))))`);
   if (inline.length <= MAX_INLINE_COMMAND) return inline;
   const dir = tmpDir || lowTempDir();
   const file = path.join(dir, `akron-cmd-${process.pid}-${Date.now().toString(36)}-${crypto.randomBytes(4).toString('hex')}.ps1`);
@@ -211,7 +268,7 @@ function wrap(cmd, { cwd = process.cwd(), profile = 'workspace-write', helper = 
   const tmp = tmpDir || lowTempDir();
   try { fs.mkdirSync(tmp, { recursive: true }); } catch (_) {}
   const notes = [];
-  if (profile !== 'read-only' && !writable) notes.push('the project folder could not be made writable for the sandbox (a drive root or the home folder is never labelled)');
+  if (profile !== 'read-only' && !writable) notes.push(notWritableNote(absCwd));
   if (profile === 'strict-isolated') notes.push('network is not blocked by the Windows sandbox');
   return {
     file: helper,
@@ -224,4 +281,4 @@ function wrap(cmd, { cwd = process.cwd(), profile = 'workspace-write', helper = 
   };
 }
 
-module.exports = { HELPER_SOURCE, helperPath, lowTempDir, cscCandidates, ensureHelper, ensureHelperAsync, isUnsafeToLabel, labelWorkspace, encodedPowerShell, wrap, MAX_INLINE_COMMAND };
+module.exports = { HELPER_SOURCE, helperPath, lowTempDir, cscCandidates, ensureHelper, ensureHelperAsync, isUnsafeToLabel, labelWorkspace, notWritableNote, psUtf8, PS_END, encodedPowerShell, wrap, MAX_INLINE_COMMAND };

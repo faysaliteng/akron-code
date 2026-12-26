@@ -17,6 +17,7 @@ const { reaWanted } = require('./rea-gate');
 const cursorCli = require('./cursor-cli');
 const opencodeCli = require('./opencode-cli');
 const cliNotices = require('./cli-notices');
+const cliErrors = require('./cli-errors');
 const cliWatchdog = require('./cli-watchdog');
 const LONG_PROMPT_BYTES = 400 * 1024; // above this a Claude prompt goes through stdin, not argv
 const { fitCliArgs } = require('./cli-argv-fit'); // the platform's command-line limits (Windows: 32,767 chars)
@@ -214,10 +215,12 @@ function writeIsolatedMcpConfigFile(opts = {}) {
     const entry = bridge.claudeMcpEntry();
     let groups;
     // A remote environment: the remote_* tools are this turn's only shell and file tools.
-    if (entry && opts.remote) groups = ['remote', ...(bridge.promptWantsBridge(opts.prompt) ? bridge.bridgeGroupsFor(opts.prompt) : [])];
-    else if (entry && bridge.promptWantsBridge(opts.prompt)) groups = bridge.bridgeGroupsFor(opts.prompt);
+    if (entry && opts.remote) groups = ['remote', ...(bridge.promptWantsBridge(opts.prompt, opts.convId) ? bridge.bridgeGroupsFor(opts.prompt, opts.convId) : [])];
+    else if (entry && bridge.promptWantsBridge(opts.prompt, opts.convId)) groups = bridge.bridgeGroupsFor(opts.prompt, opts.convId);
     // Ask first / Edits only: Claude Code asks Akron through the bridge (--permission-prompt-tool).
     if (entry && opts.askPermission) groups = groups === undefined ? ['approve'] : [...(groups.length ? groups : ['all']), 'approve'];
+    // The plan under the reply: Claude Code has no list tool of its own any more (tool-bridge PLAN_DEF).
+    if (entry && opts.plan) groups = groups === undefined ? ['plan'] : [...(groups.length ? groups : ['all']), 'plan'];
     if (groups !== undefined) servers = { ...(servers || {}), akron: bridge.claudeMcpEntry(groups, opts.convId) || entry };
   } catch (_) {}
   const payload = JSON.stringify({ mcpServers: servers || {} });
@@ -254,6 +257,28 @@ function claudeDisallowedArg() {
   return off.length ? `${CLAUDE_CLI_DISALLOWED_TOOLS},${off.join(',')}` : CLAUDE_CLI_DISALLOWED_TOOLS;
 }
 const CLAUDE_WORKER_TOOLS = 'Bash,Read,Write,Edit,MultiEdit,Glob,Grep,LS';
+/** Copilot's words: every message of its own (`id`) begins a new paragraph. */
+function copilotSay(id, text, state, emitEvt, onDelta) {
+  const next = Boolean(id) && Boolean(state.copilotMessage) && state.copilotMessage !== String(id);
+  if (id) state.copilotMessage = String(id);
+  const piece = next && state.streamedText && !/\n\s*$/.test(state.streamedText) ? '\n\n' + text : text;
+  state.streamedText += piece;
+  onDelta(piece, false);
+  emitEvt({ type: 'text', text: piece });
+}
+/** What a tool of an ACP agent gave back: its text parts, else its raw output. */
+function acpToolOutput(u) {
+  const parts = (Array.isArray(u.content) ? u.content : []).map((c) => (c && c.content && typeof c.content.text === 'string' ? c.content.text : '')).filter(Boolean);
+  if (parts.length) return parts.join('\n').slice(0, 20000);
+  const raw = u.rawOutput != null ? u.rawOutput : u.output;
+  const out = raw && typeof raw === 'object' ? (raw.content || raw.message || raw) : raw;
+  return (typeof out === 'string' ? out : out == null ? '' : JSON.stringify(out)).slice(0, 20000);
+}
+/** An engine's plan that comes as an event and not as a tool call (Codex): the chat reads it as a list call (planSteps.js). */
+function planEvent(emit, id, plan) {
+  emit({ type: 'tool', id, name: 'update_plan', args: { plan } });
+  emit({ type: 'toolResult', id, name: 'update_plan', result: 'ok', isError: false });
+}
 // One UTF-8 decoder per child stream, kept on the child so a warm worker handed to a turn goes on mid-
 // character. chunk.toString('utf8') per chunk turned a character split between two pipe reads into two
 // U+FFFD in replies and tool arguments (hunt, 12 Dec 2026).
@@ -584,7 +609,15 @@ function resolveBundledRuntime(cliId, binNames) {
   return '';
 }
 
+/** The program of this provider that a turn starts. For Codex the newest one on this computer (codex-newest.js). */
 async function resolveCliBinary(provider, opts = {}) {
+  const found = await firstCliBinary(provider, opts);
+  if ((found.kind !== 'chatgpt' && found.kind !== 'codex') || found.source === 'custom') return found;
+  if (process.env.AKRON_ISOLATE_RUNTIMES === '1' && !opts.editorHome) return found; // tests: only what the test made
+  try { return await require('./codex-newest').newestCodex(found, { home: opts.editorHome }); } catch (_) { return found; }
+}
+
+async function firstCliBinary(provider, opts = {}) {
   const kind = providerKind(provider);
   const def = CLI_DEFS[kind] || { cliId: String((provider && provider.cliId) || ''), bins: [] };
   let preferredBin = String((provider && provider.cliBin) || '').trim();
@@ -961,6 +994,17 @@ function stripBenignCliStderr(rawStderr) {
   return kept.join('\n').trim();
 }
 
+// The thinking level picked in the composer, as Claude Code and Codex take it (Hunt 61: both ran at their
+// default whatever was picked). Quick turns keep their own low effort.
+function pickedEffort(provider, allowed) {
+  if (!provider || provider._disableThinking) return '';
+  const rl = String(provider.reasoningLevel || '').toLowerCase();
+  if (allowed.includes(rl)) return rl;
+  return rl === 'max' && allowed.includes('xhigh') ? 'xhigh' : '';
+}
+const CLAUDE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+const CODEX_EFFORTS = ['low', 'medium', 'high', 'xhigh'];
+
 function buildCliInvocation(kind, provider, prompt, systemPrompt, opts = {}) {
   const model = String((provider && provider.model) || '').trim();
   const cwd = opts.cwd || process.cwd();
@@ -970,6 +1014,8 @@ function buildCliInvocation(kind, provider, prompt, systemPrompt, opts = {}) {
   if (kind === 'claude') {
     const args = ['-p', prompt, '--output-format', 'stream-json', '--verbose', '--include-partial-messages'];
     if (model && !opts.omitModel) args.push('--model', model);
+    const effort = !isSingleTurn && !opts.fastTurn && !opts.leanTurn && !opts.omitModel ? pickedEffort(provider, CLAUDE_EFFORTS) : '';
+    if (effort) args.push('--effort', effort);
     if (isSingleTurn) args.push('--max-turns', '1');
     // A cap on tool rounds (the team planner). Before 2 Dec 2026 the planner's
     // "8 steps" never reached the CLI, so planning a small notes app could run
@@ -981,7 +1027,7 @@ function buildCliInvocation(kind, provider, prompt, systemPrompt, opts = {}) {
       // the defaults, 656 like this.
       if (systemPrompt) args.push('--system-prompt', systemPrompt);
       args.push('--tools', '');
-    } else if (systemPrompt && opts.workerTurn && process.env.AKRON_FULL_WORKER_PROMPT !== '1') {
+    } else if (systemPrompt && opts.workerTurn && (process.env.AKRON_FULL_WORKER_PROMPT !== '1' || opts.workerTurn === 'swoopdive')) {
       // A team worker or the planner: Akron's short instructions REPLACE Claude
       // Code's own (its file and shell tools stay). Measured on 2 Dec 2026 with
       // the same isolated setup: about 5.6K tokens a step instead of 11K, 35%
@@ -998,6 +1044,8 @@ function buildCliInvocation(kind, provider, prompt, systemPrompt, opts = {}) {
     // A remote environment (remote-turn.js): none of Claude Code's own tools, which
     // act on this computer; the remote_* bridge tools work on the remote host.
     if (opts.remote && !opts.leanTurn) args.push('--tools', '');
+    // A chat with the SwoopDive button on: none of them either, only a look at a picture the user attached.
+    else if (opts.workerTurn === 'swoopdive' && !opts.leanTurn) args.push('--tools', opts.hasPictures ? 'Read' : '');
     else if (opts.workerTurn && !opts.leanTurn) args.push('--tools', isSingleTurn && opts.noTools ? '' : opts.workerTurn === 'planner' ? CLAUDE_PLANNER_TOOLS : opts.workerTurn === 'reasoner' ? CLAUDE_REASONER_TOOLS : opts.workerTurn === 'solo' ? (opts.soloRead ? CLAUDE_READ_TOOLS : CLAUDE_SOLO_TOOLS) : CLAUDE_WORKER_TOOLS);
     const pm = mapPermissionMode('claude', opts.permissions);
     if (pm === 'bypassPermissions') {
@@ -1012,8 +1060,10 @@ function buildCliInvocation(kind, provider, prompt, systemPrompt, opts = {}) {
 
   if (kind === 'chatgpt' || kind === 'codex') {
     const tb = require('./tool-bridge');
-    const args = ['exec', '--json', '--skip-git-repo-check', '-C', cwd, ...tb.codexMcpArgs(undefined, undefined, tb.optInGroupsFor(prompt), opts.convId)];
+    const args = ['exec', '--json', '--skip-git-repo-check', '-C', cwd, ...tb.codexMcpArgs(undefined, undefined, [...tb.optInGroupsFor(prompt), ...(isSingleTurn || opts.leanTurn ? [] : ['plan'])], opts.convId)];
     if (model && !opts.omitModel) args.push('-m', model);
+    const effort = !isSingleTurn && !opts.fastTurn && !opts.leanTurn && !opts.omitModel ? pickedEffort(provider, CODEX_EFFORTS) : '';
+    if (effort) args.push('-c', `model_reasoning_effort=${effort}`);
     const sb = mapPermissionMode('codex', opts.permissions);
     if (sb === 'danger-full-access') args.push('--dangerously-bypass-approvals-and-sandbox');
     else args.push('-s', sb);
@@ -1288,9 +1338,21 @@ function patchHunks(r) {
   return r.structuredPatch.map((h) => ({ oldStart: Number(h.oldStart) || 1, newStart: Number(h.newStart) || 1, lines: (Array.isArray(h.lines) ? h.lines : []).map((l) => String(l).slice(0, 2000)) }));
 }
 
+// The CLIs that Akron starts with a JSON output: what they say comes as events, one per line.
+const JSON_ENGINES = new Set(['claude', 'codex', 'chatgpt', 'grok', 'kimi', 'moonshot', 'kimi-code']);
+
 // The name a person knows a CLI by, for messages about its process.
 const CLI_DISPLAY_NAMES = { claude: 'Claude Code', chatgpt: 'Codex', codex: 'Codex', antigravity: 'Antigravity', agy: 'Antigravity', google: 'Antigravity', gemini: 'Gemini CLI', grok: 'Grok CLI', kimi: 'Kimi Code', moonshot: 'Kimi Code', 'kimi-code': 'Kimi Code', copilot: 'GitHub Copilot CLI', 'github-copilot': 'GitHub Copilot CLI', cursor: 'Cursor Agent', 'cursor-agent': 'Cursor Agent', opencode: 'OpenCode', zcode: 'ZCode' };
 function cliDisplayName(kind) { return CLI_DISPLAY_NAMES[String(kind || '')] || `${kind || 'provider'} CLI`; }
+
+/** What a Codex step gave back: a command's output, or the text of an MCP tool's result ("[object Object]" before). */
+function codexItemResult(it) {
+  if (it.aggregated_output) return String(it.aggregated_output);
+  const r = it.result || it.error || '';
+  if (typeof r === 'string') return r;
+  const texts = (Array.isArray(r.content) ? r.content : []).map((c) => (c && typeof c.text === 'string' ? c.text : '')).filter(Boolean);
+  return (texts.join('\n') || (typeof r.message === 'string' ? r.message : '') || JSON.stringify(r)).slice(0, 20000);
+}
 
 function parseNdjsonEvent(ev, state, emitEvt, onDelta, onToolDelta) {
   if (!ev || typeof ev !== 'object') return;
@@ -1569,11 +1631,11 @@ function parseNdjsonEvent(ev, state, emitEvt, onDelta, onToolDelta) {
     const info = ev.rate_limit_info || {};
     emitEvt({ type: 'rate_limit', info });
     try { if (state.account) require('./plan-usage').record(state.account, info); } catch (_) {} // usage meter (item 37)
-    if (info.status && info.status !== 'allowed' && info.status !== 'allowed_warning') {
+    const lim = cliNotices.fromRateLimitEvent(info);
+    if (lim) {
       state.rateLimitError = `CLI rate limit (${info.rateLimitType || info.status})`;
-      const lim = cliNotices.fromRateLimitEvent(info);
       // A notice parsed from the CLI's own text may already carry a reset time.
-      if (lim) state.limitNotice = { ...lim, resetAtMs: lim.resetAtMs || (state.limitNotice && state.limitNotice.resetAtMs) || 0 };
+      state.limitNotice = { ...lim, resetAtMs: lim.resetAtMs || (state.limitNotice && state.limitNotice.resetAtMs) || 0 };
     }
     return;
   }
@@ -1609,19 +1671,40 @@ function parseNdjsonEvent(ev, state, emitEvt, onDelta, onToolDelta) {
   }
 
   // Codex CLI `--json` NDJSON schema
-  if ((t === 'item.completed' || t === 'item.started') && ev.item && typeof ev.item === 'object') {
+  if ((t === 'item.completed' || t === 'item.started' || (t === 'item.updated' && ev.item && ev.item.type === 'todo_list')) && ev.item && typeof ev.item === 'object') {
     const it = ev.item;
     if (it.type === 'agent_message' && typeof it.text === 'string' && it.text) {
-      state.streamedText += (state.streamedText ? '\n' : '') + it.text;
-      onDelta(it.text, false);
-      emitEvt({ type: 'text', text: it.text });
+      // A second message is a new paragraph, on the screen as in the saved reply ("First I look.All done.").
+      const piece = (state.streamedText && !/\n\s*$/.test(state.streamedText) ? '\n\n' : '') + it.text;
+      state.streamedText += piece;
+      onDelta(piece, false);
+      emitEvt({ type: 'text', text: piece });
     } else if (it.type === 'reasoning' && typeof it.text === 'string' && it.text) {
       onDelta(it.text, true);
       emitEvt({ type: 'thinking', text: it.text });
     } else if (it.type === 'file_change' && Array.isArray(it.changes)) {
-      for (const ch of it.changes) {
-        if (ch && ch.path) emitEvt({ type: 'file_edit', path: ch.path, kind: ch.kind || 'update' });
+      const changes = it.changes.filter((ch) => ch && ch.path);
+      const failed = it.status === 'failed';
+      if (t === 'item.completed') for (const ch of changes) emitEvt({ type: 'file_edit', path: ch.path, kind: ch.kind || 'update', written: !failed });
+      // A step in the chat too, as on the app-server (codex-app-server.js): the edits of a `codex exec` turn never showed.
+      const id = it.id || '';
+      const args = { files: changes.map((ch) => ch.path), file_path: (changes[0] || {}).path || '' };
+      if (!id || !state.seenToolIds.has(id)) {
+        if (id) state.seenToolIds.add(id);
+        emitEvt({ type: 'tool_use', id, name: 'Edit', args });
+        emitEvt({ type: 'tool', id, name: 'Edit', args });
       }
+      if (t === 'item.completed') emitEvt({ type: 'toolResult', id, name: 'Edit', result: changes.map((ch) => `${ch.kind || 'update'} ${ch.path}`).join('\n'), isError: failed });
+    } else if (it.type === 'web_search') {
+      // Codex names the search only when it is over: the row opens at once and gets its words then.
+      const id = it.id || '';
+      const args = { query: it.query || '' };
+      const first = !id || !state.seenToolIds.has(id);
+      if (first) { if (id) state.seenToolIds.add(id); emitEvt({ type: 'tool_use', id, name: 'WebSearch', args }); }
+      if (first || args.query) emitEvt({ type: 'tool', id, name: 'WebSearch', args });
+      if (t === 'item.completed') emitEvt({ type: 'toolResult', id, name: 'WebSearch', result: '', isError: false });
+    } else if (it.type === 'todo_list' && Array.isArray(it.items)) {
+      planEvent(emitEvt, `${it.id || 'plan'}-${(state.plans = (state.plans || 0) + 1)}`, it.items.map((x) => ({ step: x && x.text, status: x && x.completed ? 'completed' : 'pending' })));
     } else if (it.type === 'command_execution' || it.type === 'mcp_tool_call') {
       // An MCP call keeps its server (mcp__<server>__<tool>, as codex-app-server.js names it), so the
       // usage history can count it by server (item 46g); a bare tool name lost which server it was.
@@ -1631,29 +1714,43 @@ function parseNdjsonEvent(ev, state, emitEvt, onDelta, onToolDelta) {
         emitEvt({ type: 'tool_use', id: it.id || '', name: toolName, args });
         emitEvt({ type: 'tool', id: it.id || '', name: toolName, args });
       } else {
-        emitEvt({ type: 'toolResult', id: it.id || '', name: toolName, result: String(it.aggregated_output || it.result || ''), isError: Number(it.exit_code || 0) !== 0 });
+        emitEvt({ type: 'toolResult', id: it.id || '', name: toolName, result: codexItemResult(it), isError: Number(it.exit_code || 0) !== 0 || it.status === 'failed' });
       }
     }
     return;
   }
-  if (t === 'turn.completed') state.resultSeen = true;
+  if (t === 'turn.completed') { state.resultSeen = true; state.cliError = ''; } // "Reconnecting… 1/5" on the way is no failure of a turn that Codex finished
   if (t === 'turn.completed' && ev.usage) {
     const inTok = Number(ev.usage.input_tokens) || 0;
     const outTok = Number(ev.usage.output_tokens) || 0;
-    state.usage = { input_tokens: inTok, output_tokens: outTok, total_tokens: inTok + outTok };
+    // Hunt 61: the cached part (inside input_tokens) is kept apart, or it was priced as new input.
+    const cached = Math.min(inTok, Number(ev.usage.cached_input_tokens) || 0);
+    state.usage = { input_tokens: inTok - cached, output_tokens: outTok, ...(cached ? { cache_read_input_tokens: cached } : {}), total_tokens: inTok + outTok };
     return;
   }
 
   // Kimi Code CLI `stream-json` assistant / content / tool_calls events
+  if (ev.role === 'tool' && ev.tool_call_id) { // its tool's result: the step stayed open, and the watchdog thought it still ran
+    const c = ev.content;
+    const result = typeof c === 'string' ? c : (Array.isArray(c) ? c : []).map((x) => (x && typeof x.text === 'string' ? x.text : '')).filter(Boolean).join('\n');
+    const id = String(ev.tool_call_id);
+    emitEvt({ type: 'toolResult', id, name: (state.kimiTools && state.kimiTools.get(id)) || '', result: result.slice(0, 20000), isError: ev.is_error === true });
+    return;
+  }
   if (ev.role === 'assistant' && !ev.message) {
+    const say = (text) => { // what it writes after a step is a new paragraph
+      const piece = (state.kimiAfterTool && state.streamedText && !/\n\s*$/.test(state.streamedText) ? '\n\n' : '') + text;
+      state.kimiAfterTool = false;
+      state.streamedText += piece;
+      onDelta(piece, false);
+      emitEvt({ type: 'text', text: piece });
+    };
     if (typeof ev.reasoning_content === 'string' && ev.reasoning_content) {
       onDelta(ev.reasoning_content, true);
       emitEvt({ type: 'thinking', text: ev.reasoning_content });
     }
     if (typeof ev.content === 'string' && ev.content) {
-      state.streamedText += ev.content;
-      onDelta(ev.content, false);
-      emitEvt({ type: 'text', text: ev.content });
+      say(ev.content);
     } else if (Array.isArray(ev.content)) {
       for (const part of ev.content) {
         if (!part || typeof part !== 'object') continue;
@@ -1662,9 +1759,7 @@ function parseNdjsonEvent(ev, state, emitEvt, onDelta, onToolDelta) {
           onDelta(th, true);
           emitEvt({ type: 'thinking', text: th });
         } else if (part.type === 'text' && typeof part.text === 'string' && part.text) {
-          state.streamedText += part.text;
-          onDelta(part.text, false);
-          emitEvt({ type: 'text', text: part.text });
+          say(part.text);
         }
       }
     }
@@ -1678,6 +1773,8 @@ function parseNdjsonEvent(ev, state, emitEvt, onDelta, onToolDelta) {
         }
         const filePath = extractFileEditPath(name, args);
         if (filePath) { emitEvt({ type: 'file_edit', path: filePath, tool: name }); noteTripwire(emitEvt, filePath, args); }
+        state.kimiAfterTool = true;
+        if (tc.id) (state.kimiTools || (state.kimiTools = new Map())).set(String(tc.id), name);
         emitEvt({ type: 'tool_use', id: tc.id || '', name, args });
         emitEvt({ type: 'tool', id: tc.id || '', name, args });
       }
@@ -1696,12 +1793,20 @@ function parseNdjsonEvent(ev, state, emitEvt, onDelta, onToolDelta) {
       onDelta(txt, false);
       emitEvt({ type: 'text', text: txt });
     }
-  } else if (t === 'tool_use') {
-    const args = ev.args || ev.input || {};
-    const filePath = extractFileEditPath(ev.name, args);
-    if (filePath) { emitEvt({ type: 'file_edit', path: filePath, tool: ev.name }); noteTripwire(emitEvt, filePath, args); }
-    emitEvt({ type: 'tool_use', id: ev.id || '', name: ev.name || '', args });
-    emitEvt({ type: 'tool', id: ev.id || '', name: ev.name || '', args });
+  } else if (t === 'tool_use') { // Gemini CLI writes tool_name / tool_id / parameters
+    const args = ev.args || ev.input || ev.parameters || {};
+    const name = ev.name || ev.tool_name || '';
+    const id = ev.id || ev.tool_id || '';
+    if (id && ev.tool_name) (state.geminiTools || (state.geminiTools = new Map())).set(String(id), name);
+    const filePath = extractFileEditPath(name, args);
+    if (filePath) { emitEvt({ type: 'file_edit', path: filePath, tool: name }); noteTripwire(emitEvt, filePath, args); }
+    emitEvt({ type: 'tool_use', id, name, args });
+    emitEvt({ type: 'tool', id, name, args });
+  } else if (t === 'tool_result' && ev.tool_id) {
+    const out = ev.output != null ? ev.output : (ev.error && ev.error.message) || '';
+    emitEvt({ type: 'toolResult', id: ev.tool_id, name: (state.geminiTools && state.geminiTools.get(String(ev.tool_id))) || '', result: (typeof out === 'string' ? out : JSON.stringify(out)).slice(0, 20000), isError: ev.status === 'error' });
+  } else if (t === 'error' && ev.severity === 'warning') {
+    // Gemini CLI goes on after a warning (a loop it stopped, a limit it reached): its `result` says how the turn ended.
   } else if (t === 'file_edit' && ev.path) {
     emitEvt({ type: 'file_edit', path: ev.path, tool: ev.tool || 'Edit' });
   } else if (t === 'error' || t === 'turn.failed') {
@@ -1709,20 +1814,31 @@ function parseNdjsonEvent(ev, state, emitEvt, onDelta, onToolDelta) {
   }
 
   // GitHub Copilot CLI `--output-format json` JSONL schema
+  if (/^assistant\.(?:message|reasoning)_delta$/.test(t) && ev.data && (ev.data.parentToolCallId || ev.agentId)) return; // a helper's words are not the answer
   if (t === 'assistant.message_delta' && ev.data && typeof ev.data.deltaContent === 'string' && ev.data.deltaContent) {
-    state.streamedText += ev.data.deltaContent;
-    onDelta(ev.data.deltaContent, false);
-    emitEvt({ type: 'text', text: ev.data.deltaContent });
+    copilotSay(ev.data.messageId, ev.data.deltaContent, state, emitEvt, onDelta);
     return;
   }
+  if (t === 'assistant.reasoning_delta' && ev.data && typeof ev.data.deltaContent === 'string' && ev.data.deltaContent) {
+    onDelta(ev.data.deltaContent, true);
+    emitEvt({ type: 'thinking', text: ev.data.deltaContent });
+    return;
+  }
+  if (t === 'tool.execution_complete' && ev.data && ev.data.toolCallId) {
+    const d = ev.data;
+    const r = d.success === false ? (d.error && (d.error.message || d.error)) || d.result : d.result;
+    const out = r && typeof r === 'object' && typeof r.content === 'string' ? r.content : r;
+    emitEvt({ type: 'toolResult', id: d.toolCallId, name: d.toolName || (state.copilotTools && state.copilotTools.get(d.toolCallId)) || '', result: (typeof out === 'string' ? out : JSON.stringify(out == null ? '' : out)).slice(0, 20000), isError: d.success === false });
+    return;
+  }
+  if (t === 'session.error' && ev.data && ev.data.message) { state.lastError = String(ev.data.message); return; } // the reason, if the run ends badly
   if (t === 'assistant.message' && ev.data && typeof ev.data.content === 'string') {
     if (ev.data.model) state.model = ev.data.model;
     if (ev.data.content) {
       state.finalText = ev.data.content;
-      if (!state.streamedText) {
-        onDelta(ev.data.content, false);
-        emitEvt({ type: 'text', text: ev.data.content });
-      }
+      const id = String(ev.data.messageId || '');
+      // Its pieces have been shown already, unless none came for this message.
+      if (!state.streamedText || (id && state.copilotMessage && state.copilotMessage !== id && !ev.data.parentToolCallId && !ev.agentId)) copilotSay(id, ev.data.content, state, emitEvt, onDelta);
     }
     if (Array.isArray(ev.data.toolRequests)) {
       for (const tr of ev.data.toolRequests) {
@@ -1730,6 +1846,7 @@ function parseNdjsonEvent(ev, state, emitEvt, onDelta, onToolDelta) {
         state.seenToolIds.add(tr.toolCallId || tr.id || tr.name);
         const name = tr.name || 'tool';
         const args = tr.arguments || {};
+        if (tr.toolCallId) (state.copilotTools || (state.copilotTools = new Map())).set(tr.toolCallId, name);
         const filePath = extractFileEditPath(name, args);
         if (filePath) { emitEvt({ type: 'file_edit', path: filePath, tool: name }); noteTripwire(emitEvt, filePath, args); }
         emitEvt({ type: 'tool_use', id: tr.toolCallId || '', name, args });
@@ -1750,10 +1867,20 @@ function parseNdjsonEvent(ev, state, emitEvt, onDelta, onToolDelta) {
   }
 }
 
-function isOutdatedCliError(text) {
-  const s = String(text || '');
-  return /\b426\b|upgrade\s+required|client\s+version.*(?:outdated|unsupported|too\s+old|must\s+be\s+updated)|minimum\s+supported\s+version|please\s+(?:upgrade|update)\s+(?:your\s+)?(?:grok|claude|codex|gemini|agy|antigravity|kimi|cursor|opencode)|version\s+[0-9.]+\s+(?:or\s+newer\s+)?is\s+required/i.test(s);
-}
+const { isOutdatedCliError } = cliErrors;
+
+// Which model answers for one that Codex refused, for this program and this sign-in, for a quarter of an hour.
+const codexMoves = {
+  map: new Map(),
+  told: new Set(),
+  key(bin, model) {
+    let at = 0;
+    try { at = fs.statSync(path.join(process.env.CODEX_HOME || path.join(os.homedir(), '.codex'), 'auth.json')).mtimeMs; } catch (_) {}
+    return `${bin}|${at}|${String(model).toLowerCase()}`;
+  },
+  get(bin, model) { const r = this.map.get(this.key(bin, model)); return r && Date.now() - r.at < 15 * 60000 ? r.to : null; },
+  set(bin, model, to) { if (this.map.size > 200) this.map.clear(); this.map.set(this.key(bin, model), { to, at: Date.now() }); },
+};
 
 async function selfHealOutdatedCli(resolved, { runtimes = null, selfHealUpdate = null, spawnImpl = null } = {}) {
   invalidateCliBinaryCache(resolved && resolved.kind);
@@ -1881,7 +2008,8 @@ function buildCliRuntimeEnv(kind, binBase, provider = {}) {
   return env;
 }
 
-function warmPoolKey(kind, bin, cwd, model, permissions, cred = '') {
+// `level`: a warm process is started with its thinking level, so one started at another level is not reused (Hunt 61).
+function warmPoolKey(kind, bin, cwd, model, permissions, cred = '', level = '') {
   return [
     String(kind || ''),
     String(bin || ''),
@@ -1889,6 +2017,7 @@ function warmPoolKey(kind, bin, cwd, model, permissions, cred = '') {
     String(model || ''),
     String(permissions || 'auto').toLowerCase(),
     String(cred || ''),
+    ...(level && level !== 'auto' ? [String(level)] : []),
   ].join('|');
 }
 
@@ -1938,6 +2067,8 @@ function warmSpecForKind(kind, binToRun, provider, { cwd, permissions, mcpConfig
   if (kind === 'claude') {
     const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages'];
     if (model) args.push('--model', model);
+    const effort = pickedEffort(provider, CLAUDE_EFFORTS);
+    if (effort) args.push('--effort', effort);
     const pm = mapPermissionMode('claude', perm);
     if (pm === 'bypassPermissions') args.push('--permission-mode', 'bypassPermissions', '--allow-dangerously-skip-permissions');
     else if (pm) args.push('--permission-mode', pm);
@@ -1955,6 +2086,7 @@ function warmSpecForKind(kind, binToRun, provider, { cwd, permissions, mcpConfig
     if (resumeSessionId) args.push('--resume', String(resumeSessionId));
     args.push(claudeDisallowedArg(), CLAUDE_CLI_ALLOW_AKRON_BRIDGE);
     // Akron's typed sub-agents and Settings → Sub-agent models (claude-agents.js, plan item 29).
+    // A SwoopDive turn never comes here (it runs one-shot).
     try { const af = require('./claude-agents').agentsFile(); if (af) args.push('--agents', af); } catch (_) {}
     return { protocol: 'claude-stream-json', args };
   }
@@ -2009,7 +2141,7 @@ async function warmCliWorker(provider, opts = {}) {
     ensureGeminiTrustedFolder(cwd);
   }
   const model = String((provider && provider.model) || '').trim();
-  const k = warmPoolKey(kind, resolved.bin, cwd, model, permissions, credTag(provider));
+  const k = warmPoolKey(kind, resolved.bin, cwd, model, permissions, credTag(provider), provider.reasoningLevel);
   const existing = _warmPool.get(k);
   if (existing && existing.child && existing.child.exitCode == null && !existing.child.killed) {
     return existing;
@@ -2159,8 +2291,8 @@ async function warmCliWorker(provider, opts = {}) {
   return task;
 }
 
-function acquireWarmWorker(kind, binToRun, cwd, model, permissions, cred = '') {
-  const k = warmPoolKey(kind, binToRun, cwd, model, permissions, cred);
+function acquireWarmWorker(kind, binToRun, cwd, model, permissions, cred = '', level = '') {
+  const k = warmPoolKey(kind, binToRun, cwd, model, permissions, cred, level);
   const entry = _warmPool.get(k);
   if (!entry) return null;
   _warmPool.delete(k);
@@ -2387,7 +2519,7 @@ async function openCliSessionTurn(convId, o) {
   let pre = '';
   const emptyMcp = o.kind !== 'claude' || o.mcpCfg === writeIsolatedMcpConfigFile({ includeInternalRea: false, prompt: '' });
   if (emptyMcp && o.allowWarm && !resume && !o.variant) {
-    const warm = acquireWarmWorker(o.kind, o.bin, o.cwd, String((o.provider && o.provider.model) || '').trim(), o.permissions, credTag(o.provider));
+    const warm = acquireWarmWorker(o.kind, o.bin, o.cwd, String((o.provider && o.provider.model) || '').trim(), o.permissions, credTag(o.provider), o.provider && o.provider.reasoningLevel);
     if (warm && warm.protocol === spec.protocol) { child = warm.child; pre = warm.preBufferedStdout || ''; }
     else if (warm && warm.child) killChildTree(warm.child);
   }
@@ -2491,6 +2623,7 @@ async function runCliTurn({
     err.code = 'cli_not_remote';
     throw err;
   }
+  if (!leanTurn && !noTools) await require('./tool-bridge').whenUp(undefined, signal); // the first message after the app opened
   // Plan item 45: pictures in the chat become files (once per chat) and a path line in the text, so
   // the CLI sees them at all and a picture is not resent every turn (cli-images.js).
   let latestImages = [];
@@ -2506,6 +2639,9 @@ async function runCliTurn({
     .join('\n');
   // Item 66: a teammate's chat always gets its own tools (items, questions, memory) through the
   // bridge; its instructions are in the system prompt, which the tool choice below does not read.
+  // A chat with the SwoopDive button on gets SwoopDive's steps from the bridge and no other server.
+  const planTurn = !soloRead && (!workerTurn || workerTurn === 'solo'); // a person's own job: the plan under the reply (tool-bridge PLAN_DEF)
+  const swoopdiveServers = (asks) => ({ mcpServers: { akron: require('./tool-bridge').claudeMcpEntry(['swoopdive', ...(asks ? ['approve'] : [])], conversationId) } });
   const bridgePrompt = /<teammate name="/.test(String(systemPrompt || '')) ? `${userText}\n[Teammate: chat]` : userText;
   const effectiveSpawn = winSafeSpawn(spawnImpl || spawn); // Windows .cmd shims (hunt 44)
   if (!leanTurn && !noTools && (!workerTurn || workerTurn === 'solo')) {
@@ -2519,6 +2655,8 @@ async function runCliTurn({
     }
   }
   let opencodeResumedSession = '';
+  // Stop Auto / the orchestrator from routing here again until the user signs in.
+  const noteSignedOut = () => { if (!spawnImpl) { try { require('./provider-oauth').markNeedsSignIn(resolved.kind); } catch (_) {} } };
   const runOnce = async (omitModel, binToRun = resolved.bin) => {
     // A runtime that is being re-vendored or relinked can leave its binary path
     // momentarily absent, so a spawn here would fail with ENOENT even though the
@@ -2548,7 +2686,7 @@ async function runCliTurn({
       try {
         // A lean turn attaches no MCP servers: connectors and Akron's own bridge
         // tools were about 20,000 tokens of definitions on a greeting.
-        turnMcpCfg = leanTurn ? writeIsolatedMcpConfigFile({ mcpServers: {} }) : writeIsolatedMcpConfigFile({ includeRea: reaWanted(userText), prompt: bridgePrompt, remote: Boolean(remote), askPermission: claudeAsksAkron(mapPermissionMode('claude', permissions)), convId: conversationId });
+        turnMcpCfg = leanTurn ? writeIsolatedMcpConfigFile({ mcpServers: {} }) : workerTurn === 'swoopdive' ? writeIsolatedMcpConfigFile(swoopdiveServers(claudeAsksAkron(mapPermissionMode('claude', permissions)))) : writeIsolatedMcpConfigFile({ includeRea: reaWanted(userText), prompt: bridgePrompt, remote: Boolean(remote), askPermission: claudeAsksAkron(mapPermissionMode('claude', permissions)), plan: planTurn, convId: conversationId });
         const sel = JSON.parse(fs.readFileSync(turnMcpCfg, 'utf8'));
         turnNeedsMcp = Object.keys((sel && sel.mcpServers) || {}).length > 0;
       } catch (_) {}
@@ -2567,9 +2705,10 @@ async function runCliTurn({
       && process.env.AKRON_DISABLE_CODEX_APP_SERVER !== '1' && (!spawnImpl || forceWarmPool === true)) {
       try {
         const env = buildCliRuntimeEnv(resolved.kind, binBase, provider);
-        return await require('./codex-app-server').runTurn({ convId: conversationId, bin: binToRun, env, cwd, provider, permissions, systemPrompt, prompt, messages, images: latestImages, emit, onDelta, signal, timeoutMs, spawnImpl: effectiveSpawn });
+        return await require('./codex-app-server').runTurn({ convId: conversationId, bin: binToRun, env, cwd, provider, permissions, systemPrompt, prompt, messages, images: latestImages, emit, onDelta, signal, timeoutMs, spawnImpl: effectiveSpawn, onSignedOut: noteSignedOut });
       } catch (e) {
         if (!e || !e.fallbackToExec) throw e;
+        if (signal && signal.aborted) throw Object.assign(new Error('This operation was aborted'), { name: 'AbortError' });
         try { emit({ type: 'notice', text: 'Codex app-server was not available, so this turn runs with codex exec.' }); } catch (_) {}
       }
     }
@@ -2598,12 +2737,11 @@ async function runCliTurn({
           ttlMs: sessionTtlMs,
         });
       } catch (_) { sess = null; }
-      if (sess && sess.resumed) { try { emit({ type: 'notice', text: 'Resumed this chat\'s Claude session after a restart: only your new message was sent.' }); } catch (_) {} }
     }
     // Hunt 44: a warm Codex process was started with no chat in its bridge address (warmSpecForKind), so
     // its Akron tool calls could not be bound to this chat: a chat's Codex turn starts its own process.
     const warmUnbound = Boolean(conversationId) && (resolved.kind === 'codex' || resolved.kind === 'chatgpt');
-    let warm = sess || warmUnbound ? null : (wantWarm ? acquireWarmWorker(resolved.kind, binToRun, cwd, modelStr, permissions, credTag(provider)) : null);
+    let warm = sess || warmUnbound ? null : (wantWarm ? acquireWarmWorker(resolved.kind, binToRun, cwd, modelStr, permissions, credTag(provider), provider && provider.reasoningLevel) : null);
     let acpSessionId = '';
     if (warm && warm.protocol === 'copilot-acp') {
       acpSessionId = warm.acpSessionId || (warm.acpReadyPromise
@@ -2677,6 +2815,7 @@ async function runCliTurn({
         resumeSessionId: ocResume ? ocResume.sessionId : '',
         leanTurn,
         workerTurn,
+        hasPictures: latestImages.length > 0,
         soloRead,
         maxTurns,
         noTools,
@@ -2691,16 +2830,16 @@ async function runCliTurn({
       // Organisation policy with connectors restricted: only Akron's bridge (its tools are checked), never the user's own Claude MCP setup.
       let orgIsolate = false;
       try { orgIsolate = resolved.kind === 'claude' && require('./org-policy').cliPolicy('claude').isolateMcp; } catch (_) { orgIsolate = false; }
-      if (resolved.kind === 'claude' && (inheritGlobalClaudePlugins !== true || remote || orgIsolate)) {
+      if (resolved.kind === 'claude' && (inheritGlobalClaudePlugins !== true || remote || orgIsolate || workerTurn === 'swoopdive')) {
         const needsRea = reaWanted(userText);
         const asksAkron = !leanTurn && claudeAsksAkron(mapPermissionMode('claude', permissions));
-        const mcpCfg = leanTurn ? writeIsolatedMcpConfigFile({ mcpServers: {} }) : writeIsolatedMcpConfigFile({ includeRea: needsRea, prompt: bridgePrompt, remote: Boolean(remote), askPermission: asksAkron, convId: conversationId });
+        const mcpCfg = leanTurn ? writeIsolatedMcpConfigFile({ mcpServers: {} }) : workerTurn === 'swoopdive' ? writeIsolatedMcpConfigFile(swoopdiveServers(asksAkron)) : writeIsolatedMcpConfigFile({ includeRea: needsRea, prompt: bridgePrompt, remote: Boolean(remote), askPermission: asksAkron, plan: planTurn, convId: conversationId });
         if (!args.includes('--setting-sources')) args.push('--setting-sources', '');
         if (!args.includes('--strict-mcp-config')) args.push('--strict-mcp-config', '--mcp-config', mcpCfg);
         if (asksAkron && !args.includes('--permission-prompt-tool')) args.push('--permission-prompt-tool', CLAUDE_PERMISSION_PROMPT_TOOL);
         // Akron's typed sub-agents and Settings → Sub-agent models (claude-agents.js, plan item 29).
         if (!leanTurn && !singleTurn && !fastTurn && !noTools && !args.includes('--agents')) {
-          try { const af = require('./claude-agents').agentsFile(); if (af) args.push('--agents', af); } catch (_) {}
+          try { const af = workerTurn === 'swoopdive' ? '' : require('./claude-agents').agentsFile(); if (af) args.push('--agents', af); } catch (_) {} // SwoopDive's steps only: no sub-agents
         }
         if ((singleTurn || fastTurn) && !args.includes('--disable-slash-commands')) {
           args.push('--disable-slash-commands');
@@ -2809,6 +2948,7 @@ async function runCliTurn({
     const forwardEmit = (e) => {
       if (e && e.type === 'cli_live_usage' && !e.provider) e.provider = String((provider && provider.oauthProvider) || '').split(':')[0] || resolved.kind || '';
       try {
+        if (e && e.type === 'file_edit' && e.written && e.path) editedFiles.add(path.isAbsolute(e.path) ? e.path : path.resolve(cwd, e.path));
         if (e && e.type === 'tool_use') { toolCount += 1; if (e.name) lastTools.push(String(e.name)); if (lastTools.length > 6) lastTools.shift(); }
         if (watchdog && e) {
           if (e.type === 'tool_use' || e.type === 'tool') watchdog.toolStart(e.id);
@@ -2954,12 +3094,16 @@ async function runCliTurn({
       setCliSessionIdle(session);
     };
 
+    let sawEvent = false;
+    const plainLines = [];
     const handleLine = (line) => {
       const trimmed = line.trim();
       if (!trimmed) return;
       if (trimmed[0] !== '{') {
         // OpenCode's JSON run prints only events; anything else (a plugin's own print) is not the answer.
         if (resolved.kind === 'opencode') return;
+        // So do these. A line of npm's or a wrapper's own stood in the answer; it counts only when no event ever comes.
+        if (JSON_ENGINES.has(resolved.kind)) { if (!sawEvent && plainLines.length < 200) plainLines.push(line); return; }
         state.streamedText += (state.streamedText ? '\n' : '') + line;
         onDelta(line, false);
         forwardEmit({ type: 'text', text: line });
@@ -2967,6 +3111,9 @@ async function runCliTurn({
       }
       try {
         const parsed = JSON.parse(trimmed);
+        // Said when Claude Code has opened the session, not before: it may be gone.
+        if (!sawEvent && sess && sess.resumed && parsed && parsed.type !== 'result') forwardEmit({ type: 'notice', text: 'Resumed this chat\'s Claude session: only your new message was sent.' });
+        sawEvent = true;
         if (isCopilotAcp && parsed && typeof parsed === 'object' && (parsed.jsonrpc === '2.0' || parsed.method === 'session/update' || parsed.id != null)) {
           if (parsed.method === 'session/request_permission' && parsed.id != null) {
             // Hunt 44: without --yolo Copilot asks here; unanswered, the turn hung. Answer by the chat's mode.
@@ -2979,13 +3126,12 @@ async function runCliTurn({
           } else if (parsed.method === 'session/update' && parsed.params && parsed.params.update) {
             const u = parsed.params.update;
             if (u.sessionUpdate === 'agent_message_chunk' && u.content && typeof u.content.text === 'string' && u.content.text) {
-              state.streamedText += u.content.text;
-              onDelta(u.content.text, false);
-              forwardEmit({ type: 'text', text: u.content.text });
+              copilotSay(`after ${state.acpSteps || 0} steps`, u.content.text, state, forwardEmit, onDelta);
             } else if (u.sessionUpdate === 'agent_thought_chunk' && u.content && typeof u.content.text === 'string' && u.content.text) {
               onDelta(u.content.text, true);
               forwardEmit({ type: 'thinking', text: u.content.text });
             } else if (u.sessionUpdate === 'tool_call') {
+              state.acpSteps = (state.acpSteps || 0) + 1;
               const tName = u.title || u.name || 'tool';
               const args = u.rawInput || u.input || {};
               const fp = extractFileEditPath(tName, args);
@@ -2993,7 +3139,7 @@ async function runCliTurn({
               forwardEmit({ type: 'tool_use', id: u.toolCallId || u.id || '', name: tName, args });
               forwardEmit({ type: 'tool', id: u.toolCallId || u.id || '', name: tName, args });
             } else if (u.sessionUpdate === 'tool_call_update' && (u.status === 'completed' || u.status === 'failed')) {
-              forwardEmit({ type: 'toolResult', id: u.toolCallId || u.id || '', name: u.title || 'tool', result: String(u.rawOutput || u.output || ''), isError: u.status === 'failed' });
+              forwardEmit({ type: 'toolResult', id: u.toolCallId || u.id || '', name: u.title || 'tool', result: acpToolOutput(u), isError: u.status === 'failed' });
             }
           } else if (parsed.id === 3) {
             if (parsed.error) {
@@ -3080,6 +3226,12 @@ async function runCliTurn({
       } catch (_) {}
     };
 
+    const nothingRan = () => !state.streamedText && !state.resultText && !state.finalText && toolCount === 0 && editedFiles.size === 0 && state.seenToolIds.size === 0;
+    const staleSession = () => {
+      if (sess.resumed) { try { require('./claude-resume').forget(session.convId); } catch (_) {} }
+      return Object.assign(new Error(`${resolved.kind} CLI session ended unexpectedly`), { _sessionStale: true });
+    };
+
     function afterTurnLine() {
       try {
         settleAtEndOfTurn();
@@ -3090,7 +3242,7 @@ async function runCliTurn({
             cleanup();
             if (state.cliError || state.rateLimitError) {
               releaseSession(false);
-              reject(buildCliFailure(0));
+              reject(sess.resumed && nothingRan() && /no conversation found/i.test(state.cliError || '') ? staleSession() : buildCliFailure(0));
               return;
             }
             finishSuccess();
@@ -3169,7 +3321,8 @@ async function runCliTurn({
         return withProgress(err);
       }
       const cleanedStderr = stripBenignCliStderr(stderrBuf);
-      let rawErrText = state.cliError || cleanedStderr || stderrBuf.trim();
+      const said = cliErrors.plainError(state.cliError || cleanedStderr || state.lastError || stderrBuf); // no JSON envelope, no colour codes
+      let rawErrText = said.text;
       if (resolved.kind === 'kimi' && /Prompt turn ended with reason:\s*failed/i.test(rawErrText)) {
         const kimiDetail = extractKimiLastTurnError();
         if (kimiDetail) rawErrText = `${rawErrText} — ${kimiDetail}`;
@@ -3181,48 +3334,26 @@ async function runCliTurn({
       const midTurn = stopped && Boolean((state.streamedText && state.streamedText.trim()) || toolCount || editedFiles.size);
       let msg = stopped && (midTurn || exitSignal || !rawErrText)
         ? `The ${cliDisplayName(resolved.kind)} process stopped before finishing (${exitSignal ? `signal ${exitSignal}` : `exit code ${code}`})${rawErrText ? `: ${String(rawErrText).trim().slice(0, 300)}` : ''}`
-        : (rawErrText || `${resolved.kind} CLI exited with code ${code}`);
+        : (rawErrText || (code === 0 ? `${cliDisplayName(resolved.kind)} ended without an answer.` : `${resolved.kind} CLI exited with code ${code}`));
       if (/no longer supported for Gemini Code Assist for individuals/i.test(msg)) {
         msg = 'Google deprecated individual consumer OAuth on gemini-cli. Use Antigravity CLI (agy) in Settings → Runtimes & Updates (https://antigravity.google) or configure a GEMINI_API_KEY.';
       }
       const err = new Error(msg);
-      if (/disabled in this account|violation of (?:the )?terms of service|submit an appeal|account (?:has been |was |is )?(?:suspended|disabled|banned)/i.test(msg)) {
-        err.status = 403;
-        err.accountSuspended = true;
-        err.retryHopeless = true;
-        err.human = true;
-      } else if (/\b402\b|\b403\b.*(?:subscription does not have access|upgrade your plan)|payment required|usage balance exhausted|out of credit|insufficient[_ ]?(?:credit|balance)|credits? balance|balance is too low|upgrade your plan to keep coding/i.test(msg)) {
-        err.status = /\b403\b/.test(msg) ? 403 : 402;
-        err.creditExhausted = true;
-        err.retryHopeless = true;
-        err.human = true;
-      } else if ((resolved.kind === 'cursor' && cursorCli.isNotSignedIn(msg)) || (resolved.kind === 'opencode' && opencodeCli.isNotSignedIn(msg)) || /\b401\b|missing bearer|not authenticated|authentication required|please set an auth method|no longer supported for gemini code assist|login required|sign in|unauthorized|not (?:logged|signed) in|to authenticate without a browser/i.test(msg)) {
-        err.status = 401;
-        err.code = 'provider_needs_signin';
-        err.human = true;
-        // Stop Auto / the orchestrator from routing here again until the user signs in.
-        if (!spawnImpl) { try { require('./provider-oauth').markNeedsSignIn(resolved.kind); } catch (_) {} }
-      } else if (/429|rate limit|allowance|quota/i.test(msg) || cliNotices.LIMIT_RE.test(msg) || (resolved.kind === 'cursor' && /usage limit|hit your limit|out of (?:fast )?requests|resource[_ ]exhausted/i.test(msg))) {
-        err.status = 429;
-        err.transient = true;
-        const lim2 = cliNotices.classify(msg, { synthetic: true });
-        if (lim2 && lim2.kind === 'limit') {
-          err.subscriptionLimit = true;
-          err.limitScope = lim2.scope;
-          err.limitFamily = lim2.family || '';
-          if (lim2.resetAtMs > Date.now()) { err.resetAtMs = lim2.resetAtMs; err.retryAfterMs = lim2.resetAtMs - Date.now(); }
-          err.human = true;
-        }
-      } else if (!midTurn) {
-        err.cliFailover = true;
-      }
+      cliErrors.classify(err, {
+        kind: resolved.kind,
+        status: said.status,
+        midTurn,
+        signedOut: (resolved.kind === 'cursor' && cursorCli.isNotSignedIn(msg)) || (resolved.kind === 'opencode' && opencodeCli.isNotSignedIn(msg)),
+        limited: resolved.kind === 'cursor' && /usage limit|hit your limit|out of (?:fast )?requests|resource[_ ]exhausted/i.test(msg),
+        onSignedOut: noteSignedOut,
+      });
       if (stopped) err.cliStopped = { signal: exitSignal || '', code: code == null ? null : code };
       if (midTurn) {
         // An error, not a hand-over: no other model "finishes it from where it stopped".
         if (state.streamedText && state.streamedText.trim()) err.partialReply = state.streamedText;
       } else if (state.streamedText && state.streamedText.trim()) err.partialContent = state.streamedText;
       withProgress(err);
-      err._canRetryWithoutModel = !omitModel && /does not support this model|version .* required|unknown.*model|model.*not.*found|not available|invalid.*model|not recognized as a known model|invalid model selection|cannot use this model/i.test(rawErrText);
+      err._canRetryWithoutModel = !omitModel && cliErrors.refusesModel(rawErrText, resolved.kind);
       return err;
     }
 
@@ -3240,6 +3371,11 @@ async function runCliTurn({
       if (buf.trim()) handleLine(buf);
       if (settled) return; // the last line carried the end-of-turn marker
       settled = true;
+      if (!sawEvent && plainLines.length) { // not one event: what it wrote is its answer, or its reason for failing
+        const said = plainLines.join('\n');
+        if (exitSignal || code !== 0) stderrBuf = [stderrBuf.trim(), said].filter(Boolean).join('\n');
+        else { state.streamedText = said; onDelta(said, false); forwardEmit({ type: 'text', text: said }); }
+      }
 
       if (signal && signal.aborted) {
         reject(Object.assign(new Error('This operation was aborted'), { name: 'AbortError' }));
@@ -3247,9 +3383,15 @@ async function runCliTurn({
       }
       if (state.rateLimitError) { reject(buildCliFailure(code)); return; }
       // Only when nothing ran yet: a session that died after running tools must not run them again (re-hunt 43).
-      if (session && sess.reused && !state.streamedText && !state.resultText && !state.finalText && toolCount === 0 && editedFiles.size === 0 && state.seenToolIds.size === 0) {
-        // The kept process died before answering: rerun on a fresh one.
-        reject(Object.assign(new Error(`${resolved.kind} CLI session ended unexpectedly`), { _sessionStale: true }));
+      // Nor may one that Claude Code could not resume ("No conversation found with session ID"): it starts afresh with the whole chat.
+      if (session && (sess.reused || sess.resumed) && nothingRan()) {
+        reject(staleSession()); // the kept process died before answering: rerun on a fresh one
+        return;
+      }
+      // The same for an OpenCode session that was deleted in OpenCode since the last message.
+      if (ocResume && nothingRan() && /session\b.{0,80}\bnot found/i.test(state.cliError || stderrBuf)) {
+        try { opencodeCli.forgetSession(conversationId); } catch (_) {}
+        reject(Object.assign(new Error('OpenCode session not found'), { _sessionStale: true }));
         return;
       }
       if (state.cliError || (code !== 0 && !state.streamedText && !state.resultText && !state.finalText)) {
@@ -3264,9 +3406,9 @@ async function runCliTurn({
         return;
       }
       // Re-hunt 42: exit 0 with no answer, no tool step, no end-of-turn event and an error on stderr
-      // (a bad flag, a config error) was shown as a finished, empty answer. It is a failed turn.
+      // (a bad flag, a config error) was shown as a finished, empty answer. It is a failed turn. With nothing on stderr it was an empty bubble.
       if (code === 0 && !state.streamedText && !state.resultText && !state.finalText && !state.turnComplete && !state.resultSeen
-        && state.seenToolIds.size === 0 && editedFiles.size === 0 && String(stripBenignCliStderr(stderrBuf) || '').trim()) {
+        && state.seenToolIds.size === 0 && editedFiles.size === 0) {
         reject(buildCliFailure(code, exitSignal));
         return;
       }
@@ -3277,30 +3419,77 @@ async function runCliTurn({
   });
   };
 
+  // A model this account does not have (OpenAI drops old ones from its plans): Codex's own list names one that
+  // it has, and that one answers. Said once in a chat; the next turns take it at once.
+  const codexKind = resolved.kind === 'codex' || resolved.kind === 'chatgpt';
+  const moveModel = (from, to, why) => {
+    provider = { ...provider, model: to.id, ...(Array.isArray(to.thinkingLevels) && !to.thinkingLevels.includes(String(provider.reasoningLevel || '')) ? { reasoningLevel: '' } : {}) };
+    const told = `${conversationId}|${from}|${to.id}`;
+    if (conversationId && codexMoves.told.has(told)) return;
+    if (codexMoves.told.size > 2000) codexMoves.told.clear();
+    codexMoves.told.add(told);
+    try { emit({ type: 'notice', text: `${why}, so ${to.label || to.id} from Codex's own list answers. You can choose it in the model menu.` }); } catch (_) {}
+    try { emit({ type: 'provider_rescued', from, to: to.id, reason: why }); } catch (_) {}
+  };
+  const wanted = String((provider && provider.model) || '');
+  const notOffered = `Codex does not offer "${wanted}" to your account`;
+  const known = codexKind && wanted ? codexMoves.get(resolved.bin, wanted) : null;
+  if (known) moveModel(wanted, known, notOffered);
+
   const runWithRetries = async () => {
-    try {
+    const refused = [];
+    let moved = null;
+    let updated = false;
+    let omitModel = false;
+    for (;;) {
       try {
-        return await runOnce(false);
+        const answer = await runOnce(omitModel, resolved.bin).catch((err) => {
+          if (err && err._sessionStale && !(signal && signal.aborted)) return runOnce(omitModel, resolved.bin);
+          throw err;
+        });
+        if (moved && !omitModel) codexMoves.set(resolved.bin, wanted, moved);
+        return answer;
       } catch (err) {
-        if (err && err._sessionStale && !(signal && signal.aborted)) return await runOnce(false);
-        throw err;
-      }
-    } catch (err) {
-      if (err && isOutdatedCliError(err.message)) {
-        try { emit({ type: 'notice', text: `Updating ${resolved.kind} CLI automatically (426 Upgrade Required)…` }); } catch (_) {}
-        await selfHealOutdatedCli(resolved, { runtimes, selfHealUpdate, spawnImpl: effectiveSpawn });
-        const refreshed = await resolveCliBinary({ ...(provider || {}), cliBin: '' }, { runtimes, resolveBin, userRuntimesDir });
-        if (refreshed && refreshed.bin) resolved = refreshed;
-        return runOnce(false, resolved.bin);
-      }
-      if (err && err._canRetryWithoutModel) {
+        if (!err || (signal && signal.aborted)) throw err;
+        const tooOld = isOutdatedCliError(err.message);
+        if (tooOld && !updated) {
+          updated = true;
+          const why = /\b426\b|upgrade\s+required/i.test(err.message) ? '426 Upgrade Required' : 'this version is too old';
+          try { emit({ type: 'notice', text: `Updating ${cliDisplayName(resolved.kind)} automatically (${why})…` }); } catch (_) {}
+          await selfHealOutdatedCli(resolved, { runtimes, selfHealUpdate, spawnImpl: effectiveSpawn });
+          const refreshed = await resolveCliBinary({ ...(provider || {}), cliBin: '' }, { runtimes, resolveBin, userRuntimesDir });
+          if (refreshed && refreshed.bin) resolved = refreshed;
+          continue;
+        }
+        // Still too old for this model (no connection for the update): a model that this Codex knows does the work.
+        const oldForModel = tooOld && codexKind && Boolean(wanted) && !err.partialContent;
+        if (!(err._canRetryWithoutModel || oldForModel) || omitModel) throw err;
+        const why = oldForModel ? `This Codex is too old for "${wanted}"` : notOffered;
+        if (codexKind && wanted && (!spawnImpl || forceWarmPool === true)) {
+          refused.push(String(provider.model).toLowerCase());
+          let list = [];
+          try { list = await require('./codex-app-server').listModels({ bin: resolved.bin, env: buildCliRuntimeEnv(resolved.kind, path.basename(String(resolved.bin)).toLowerCase(), provider), spawnImpl: effectiveSpawn }); } catch (_) {}
+          if (signal && signal.aborted) throw Object.assign(new Error('This operation was aborted'), { name: 'AbortError' });
+          const left = list.filter((m) => !refused.includes(m.id.toLowerCase()));
+          const next = left.find((m) => m.recommended) || left[0];
+          if (next && refused.length < 4) {
+            moveModel(wanted, next, why);
+            moved = next;
+            continue;
+          }
+          if (list.length) {
+            err.message = left.length ? `${why}. Choose another model: ${left.slice(0, 4).map((m) => m.label || m.id).join(', ')}.` : `${why}, and its own list names no other model that answers.`;
+            err.human = true;
+            throw err;
+          }
+        }
         // Say so: the reply now comes from the CLI's default model, not the one picked.
-        try { emit({ type: 'notice', text: `${resolved.kind} rejected model "${(provider && provider.model) || ''}" — answering with the CLI's default model.` }); } catch (_) {}
+        const name = cliDisplayName(resolved.kind);
+        try { emit({ type: 'notice', text: `${name} rejected model "${(provider && provider.model) || ''}" — answering with its default model.` }); } catch (_) {}
         // The chip says so too: "grok-4-fast → grok default" (src/utils/modelRescue.js).
-        try { if (provider && provider.model) emit({ type: 'provider_rescued', from: provider.model, to: `${resolved.kind} default`, reason: `${resolved.kind} does not offer "${provider.model}"` }); } catch (_) {}
-        return runOnce(true);
+        try { if (provider && provider.model) emit({ type: 'provider_rescued', from: provider.model, to: `${codexKind ? 'Codex' : resolved.kind} default`, reason: `${name} does not offer "${provider.model}"` }); } catch (_) {}
+        omitModel = true;
       }
-      throw err;
     }
   };
   try {
@@ -3550,7 +3739,7 @@ module.exports = {
   credTag,
   cliSessionKey,
   warmSpecForKind,
-  claudeAsksAkron, withAkronApproval, CLAUDE_PERMISSION_PROMPT_TOOL, patchLineCounts, patchHunks,
+  planEvent, claudeAsksAkron, withAkronApproval, CLAUDE_PERMISSION_PROMPT_TOOL, patchLineCounts, patchHunks,
   LONG_PROMPT_BYTES, cliSessionMax, CLI_SESSION_TTL_MS,
   noteTripwire,
   CLAUDE_WORKER_TOOLS,

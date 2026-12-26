@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { shortcutLabels } from './shortcuts';
 import { isComposingEvent } from '../utils/imeGuard.js';
+import { tf } from '../i18n-dom.js';
 
 function flattenTree(nodes, out = []) {
   for (const n of nodes || []) {
@@ -31,6 +32,7 @@ export function QuickOpenModal({
   mode = 'files', // 'files' | 'symbols' | 'commands' | 'line'
   initialQuery = '',
   treeNodes = [],
+  loadFiles = null, // a large project: the tree holds only a part, so every file is read when this opens
   symbols = [], // [{ name, kind, line, col }]
   commands = [], // [{ id, title, shortcut, run }]
   onSelectFile,
@@ -54,7 +56,14 @@ export function QuickOpenModal({
     inputRef.current && inputRef.current.focus();
   }, [mode]);
 
-  const allFiles = useMemo(() => flattenTree(treeNodes), [treeNodes]);
+  const [everyNode, setEveryNode] = useState(null);
+  useEffect(() => {
+    if (!loadFiles) return undefined;
+    let gone = false;
+    loadFiles().then((r) => { if (!gone && r) setEveryNode(r.nodes); }).catch(() => {});
+    return () => { gone = true; };
+  }, [loadFiles]);
+  const allFiles = useMemo(() => flattenTree(everyNode || treeNodes), [everyNode, treeNodes]);
 
   const effectiveMode = query.startsWith('>')
     ? 'commands'
@@ -129,7 +138,7 @@ export function QuickOpenModal({
           className="ide-quickopen-in"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder={`Search files (${sc.quickOpen}), type > for commands, @ for symbols, : for a line…`}
+          placeholder={tf('Search files ({shortcut}), type > for commands, @ for symbols, : for a line…', { shortcut: sc.quickOpen })}
           onKeyDown={(e) => {
             if (isComposingEvent(e)) return; // an IME is composing: Enter picks a candidate, arrows move in it
             if (e.key === 'Escape') { e.preventDefault(); onClose && onClose(); }

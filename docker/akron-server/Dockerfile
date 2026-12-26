@@ -31,6 +31,7 @@ COPY --from=build /app/node_modules ./node_modules
 COPY package.json ./
 COPY bin/ ./bin/
 COPY electron/ ./electron/
+COPY swoopdive/ ./swoopdive/
 COPY resources/skills/ ./resources/skills/
 RUN ln -s /app/bin/akron.js /usr/local/bin/akron && chmod 0755 /app/bin/akron.js
 

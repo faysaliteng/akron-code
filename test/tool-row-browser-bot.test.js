@@ -15,7 +15,11 @@ test('F10: a Browser Bot call reads "Browser Bot · open tab · news.ycombinator
   const d = h.describeTool('mcp__akron__ext_browser', { action: 'open_tab', url: 'https://news.ycombinator.com/' });
   assert.deepEqual(d, { verb: 'Browser Bot', target: 'open tab · news.ycombinator.com/', icon: 'Globe' });
   assert.equal(h.describeTool('ext_browser', { action: 'read_text' }).target, 'read text');
-  assert.equal(h.describeTool('mcp__akron__memory_add', {}).verb, 'memory_add');
+  assert.equal(h.describeTool('mcp__akron__memory_add', {}).verb, 'Remembering something'); assert.equal(h.pastVerb('Remembering something'), 'Remembered something');
+  // Every other tool in words, never its inner name (owner, 25 Dec 2026).
+  assert.deepEqual(h.describeTool('mcp__akron__verify_ui', {}), { verb: 'Checking the page', target: '', icon: 'Globe' });
+  assert.deepEqual(h.describeTool('mcp__github__create_issue', {}), { verb: 'Using', target: 'github · create issue', icon: 'Wrench' });
+  assert.deepEqual(h.describeTool('ScheduleWakeup', {}), { verb: 'Using', target: 'schedule wakeup', icon: 'Wrench' }); assert.equal(h.pastVerb('Using'), 'Used');
 });
 
 test('F10 (source): the prefix is stripped before the switch and in the fallback', () => {
@@ -23,7 +27,6 @@ test('F10 (source): the prefix is stripped before the switch and in the fallback
   assert.ok(src.includes("switch (String(name || '').replace(/^mcp__akron__/, '')) {"));
   assert.ok(src.includes("case 'ext_browser': { // the Akron Browser Bot in the user's own browser"));
   assert.ok(src.includes("return { verb: 'Browser Bot', target: [act, where].filter(Boolean).join(' · '), icon: 'Globe' };"));
-  assert.ok(src.includes("verb: String(name || 'Working').replace(/^mcp__akron__/, '')"));
 });
 
 // Item 92 F11 (5 Dec 2026, round 16): the rows before the Browser Bot read "ToolSearch" and "Skill".

@@ -25,7 +25,7 @@ function createMcpHandler({ twinFactory = createTwin } = {}) {
 
   async function call(name, args = {}) {
     switch (name) {
-      case 'twin_start': if (!twin) { twin = twinFactory({ port: Number(args.port) || 0 }); await twin.start(); } return text(info());
+      case 'twin_start': if (!twin) { const t = twinFactory({ port: Number(args.port) || 0 }); await t.start(); twin = t; } return text(info());
       case 'twin_info': need(); return text(info());
       case 'twin_send_webhook': return text(await need().sendWebhook(args));
       case 'twin_webhook_log': return text({ deliveries: need().deliveries });

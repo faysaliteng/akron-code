@@ -508,7 +508,9 @@ function computeNextForTrigger(tr, from) {
     const targetAt = tr.fireAt != null ? tr.fireAt : tr.at;
     if (targetAt) {
       const t = typeof targetAt === 'number' ? targetAt : Date.parse(targetAt);
-      if (!isNaN(t)) return tr.firedAt ? null : t;
+      // Beside other triggers (computeNext passes `shared`) an earlier run was not necessarily this one: the
+      // one-time run is over only when the task ran at or after its time (hunt 61).
+      if (!isNaN(t)) return (tr.shared ? tr.firedAt >= t : tr.firedAt) ? null : t;
     }
     return tr.firedAt ? null : now + 60 * 1000;
   }
@@ -568,14 +570,29 @@ function computeNextForTrigger(tr, from) {
   return null;
 }
 
+// Is the task over after the run it just had? A one-time task is; a one-time trigger beside others is not: with
+// "once" first in the list, that single run switched the whole automation off, its weekly schedule, webhook or
+// file watch included (hunt 61).
+function endsAfterRun(task) {
+  if (task.recurring === false) return true;
+  if ((task.cadence || 'once') !== 'once') return false;
+  const list = (Array.isArray(task.triggers) ? task.triggers : []).filter((tr) => tr && tr.type !== 'manual');
+  return list.length < 2 || !list.some((tr) => {
+    if (tr.type !== 'schedule' || (tr.cadence || 'once') !== 'once') return true;
+    const at = Number(tr.fireAt != null ? tr.fireAt : tr.at) || 0;
+    return at > (task.firedAt || 0);
+  });
+}
+
 // Compute the earliest next fire time (epoch ms) across a task's triggers, or null.
 function computeNext(task, from) {
   const now = from || Date.now();
   if (Array.isArray(task && task.triggers) && task.triggers.length) {
     let earliest = null;
+    const shared = task.triggers.filter((tr) => tr && tr.type !== 'manual').length > 1;
     for (const tr of task.triggers) {
       if (!tr || tr.type !== 'schedule') continue;
-      const candidate = computeNextForTrigger({ ...tr, firedAt: task.firedAt }, now);
+      const candidate = computeNextForTrigger({ ...tr, firedAt: task.firedAt, shared }, now);
       if (candidate != null && (earliest == null || candidate < earliest)) {
         earliest = candidate;
       }
@@ -861,7 +878,12 @@ function update(id, patch) {
       t.cadence = 'cron';
     }
     if ('cadence' in patch || 'cron' in patch || 'recurring' in patch || 'time' in patch || 'minute' in patch || 'everyMinutes' in patch || 'dayOfWeek' in patch || 'at' in patch) {
-      t.triggers = normalizeTriggers({}, t);
+      // Only the schedule is replaced: a webhook, repo event or file watch of the same automation stays. "Change it to
+      // 10:00" from the agent used to delete them, and with a webhook its address (hunt 61).
+      const events = (Array.isArray(t.triggers) ? t.triggers : []).filter((tr) => tr && ['watch', 'webhook', 'github'].includes(tr.type));
+      const sched = normalizeTriggers({}, t);
+      while (events.some((tr) => tr.id === sched[0].id)) sched[0].id += '_s';
+      t.triggers = [...sched, ...events];
     } else if ('timeZone' in patch && Array.isArray(t.triggers)) {
       // computeNext() reads the zone stored on each schedule trigger, not the task's: a zone change alone used to
       // recompute nextRunAt in the OLD zone (hunt 53). Carry it over without collapsing a multi-trigger list.
@@ -1068,7 +1090,7 @@ async function fire(task, trigger = 'scheduled', extraCtx = {}) {
 
 function recordRunOnTask(t, res) {
   // The server ran this slot (its run comes back through importRun): nothing to add here.
-  if (res && res.skippedByServer) return;
+  if (res && res.skippedByServer) { t.firedAt = Math.max(Number(t.firedAt) || 0, res.at); return; }
   t.firedAt = res.at;
   t.runCount = (t.runCount || 0) + 1;
   t.lastRunAt = res.at;
@@ -1125,7 +1147,8 @@ function importRun(id, run = {}) {
   if (startedAt >= (t.lastRunAt || 0)) {
     t.lastRunAt = startedAt;
     t.runCount = (t.runCount || 0) + 1;
-    if ((t.cadence || 'once') === 'once' || t.recurring === false) { t.enabled = false; t.nextRunAt = null; }
+    t.firedAt = Math.max(Number(t.firedAt) || 0, startedAt);
+    if (endsAfterRun(t)) { t.enabled = false; t.nextRunAt = null; }
     else if (t.enabled !== false) t.nextRunAt = computeNext(t, Math.max(completedAt, Date.now()));
   }
   save(s);
@@ -1353,7 +1376,7 @@ function persistResult(p) {
       if (!p.fromEvent) {
         t.retryCount = 0;
         t.retryAt = null;
-        if ((t.cadence || 'once') === 'once' || t.recurring === false) { t.enabled = false; t.nextRunAt = null; }
+        if (endsAfterRun(t)) { t.enabled = false; t.nextRunAt = null; }
         else if (t.enabled !== false) t.nextRunAt = computeNext(t, res.at);
       }
     } else if (!res.ok && t.retryEnabled !== false && (t.retryCount || 0) < RETRY_BACKOFF_MS.length) {
@@ -1366,7 +1389,7 @@ function persistResult(p) {
     } else {
       t.retryCount = 0;
       t.retryAt = null;
-      if ((t.cadence || 'once') === 'once' || t.recurring === false) { t.enabled = false; t.nextRunAt = null; }
+      if (endsAfterRun(t)) { t.enabled = false; t.nextRunAt = null; }
       else if (t.enabled !== false) t.nextRunAt = computeNext(t, res.at);
     }
     save(s2);
@@ -1441,7 +1464,7 @@ async function tick() {
       }
 
       // Pause one-time tasks that were missed by more than 7 days (Claude Desktop rule)
-      if ((t.cadence || 'once') === 'once' && t.nextRunAt != null && now - t.nextRunAt > ONCE_LATE_PAUSE_MS) {
+      if ((t.cadence || 'once') === 'once' && t.nextRunAt != null && now - t.nextRunAt > ONCE_LATE_PAUSE_MS && endsAfterRun({ ...t, firedAt: now })) {
         t.enabled = false;
         t.waitingReason = 'too_late';
         t.nextRunAt = null;

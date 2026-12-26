@@ -80,7 +80,10 @@ function sealThisProcess() {
   env.AKRON_TEST_SEAL = writeMarker(root, { by: 'seal-home' });
   for (const k of Object.keys(process.env)) if (!(k in env)) delete process.env[k];
   Object.assign(process.env, env);
-  process.on('exit', () => { try { fs.rmSync(root, { recursive: true, force: true }); } catch (_) {} });
+  // A temp folder of its own as well, with a short name (the length limit of sockets): what a test leaves in it goes away with it.
+  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'akt-')));
+  Object.assign(process.env, { TMPDIR: tmp, TMP: tmp, TEMP: tmp });
+  process.on('exit', () => { for (const d of [root, tmp]) { try { fs.rmSync(d, { recursive: true, force: true }); } catch (_) {} } });
   return root;
 }
 

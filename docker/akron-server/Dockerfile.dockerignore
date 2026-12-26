@@ -1,10 +1,12 @@
-# Only package.json, package-lock.json, bin/, electron/ and resources/skills/ are copied; keep the
+# Only package.json, package-lock.json, bin/, electron/, swoopdive/ and resources/skills/ are copied; keep the
 # build context small and free of anything private.
 **
 !package.json
 !package-lock.json
 !bin/
 !electron/
+!swoopdive/
+swoopdive/test
 !resources/skills/
 **/.env
 **/.env.*

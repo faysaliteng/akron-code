@@ -120,6 +120,8 @@ function needsApprovalTool(name) {
 
 // While the REPL runs it owns the one readline on stdin; approvals go through it so the typed answer is read once.
 let replApprover = null;
+// Stops the turn that is running now (saves it, then exits), or null between turns.
+let stopRunningTurn = null;
 
 /**
  * One reader for the REPL: lines go to the next waiting ask() first, else to the prompt loop.
@@ -135,6 +137,9 @@ function createReplLineSource(rl, errOut) {
     if (pendingAnswer) { const p = pendingAnswer; pendingAnswer = null; p(line); return; }
     queue.push(line); wake();
   });
+  // Hunt 61: the REPL's readline takes Ctrl+C before the process sees it. Without this it only closed the
+  // prompt: the running turn went on to its end, and then the REPL quit.
+  rl.on('SIGINT', () => { if (stopRunningTurn) stopRunningTurn('SIGINT'); else rl.close(); });
   rl.on('close', () => {
     closed = true;
     if (pendingAnswer) { const p = pendingAnswer; pendingAnswer = null; p(''); }
@@ -447,6 +452,7 @@ async function runAgentCliTurn({
   };
   process.on('SIGINT', onStopSignal);
   process.on('SIGTERM', onStopSignal);
+  stopRunningTurn = onStopSignal;
 
   try {
     if (!hasUsableBackend) {
@@ -507,7 +513,7 @@ async function runAgentCliTurn({
             const rec = { id: evt.id, name: evt.name, args: evt.args, status: 'running' };
             toolTraces.push(rec);
             emitNdjson({ type: 'tool_start', name: evt.name, args: evt.args });
-            if (!isQuietStdout) {
+            if (!isQuietStdout && !/^(?:mcp__akron__)?(?:todo_?(?:write|read)|update_?plan)$/i.test(String(evt.name || ''))) { // its own list of what is left: no line (owner, 24 Dec 2026)
               const target = evt.args && (evt.args.path || evt.args.file_path || evt.args.command || evt.args.query || '');
               process.stderr.write(paint(process.stderr, ANSI.cyan, `● ${evt.name}`) + (target ? paint(process.stderr, ANSI.dim, ` ${String(target).slice(0, 72)}`) : '') + '\n');
             }
@@ -559,6 +565,7 @@ async function runAgentCliTurn({
   } finally {
     process.off('SIGINT', onStopSignal);
     process.off('SIGTERM', onStopSignal);
+    stopRunningTurn = null;
     require('./cli-bridge').stopCliBridge(cliBridge);
   }
   // Stopped: the signal handler saved the turn and exits (an injected exit in tests returns here).
@@ -658,8 +665,9 @@ async function runReviewCli({ cwd = process.cwd(), adversarial = false, withMode
     reviewError = 'no provider is configured (add an account or API key, or pass --with)';
   }
 
-  if (ci && bundle.files.length && !reviewResult) {
-    process.stderr.write(`akron review --ci: no review ran, so nothing was checked: ${reviewError || 'the review returned no result'}\n`);
+  // Hunt 61: a reviewer that refused or hit its limit comes back as { ok: false }; CI passed on it.
+  if (ci && bundle.files.length && (!reviewResult || reviewResult.ok === false)) {
+    process.stderr.write(`akron review --ci: no review ran, so nothing was checked: ${reviewError || (reviewResult && reviewResult.summary) || 'the review returned no result'}\n`);
     return 1;
   }
 
@@ -847,6 +855,16 @@ function readAllStdin(stream = process.stdin) {
   });
 }
 
+// The packaged app: Electron says so, or this file is read from the installed app's app.asar (the app's own
+// binary run as Node). Plain Node from npm or a source checkout is neither.
+function runningAsPackagedApp() {
+  try {
+    const el = process.versions && process.versions.electron ? require('electron') : null;
+    if (el && typeof el === 'object' && el.app && el.app.isPackaged === true) return true;
+  } catch (_) {}
+  return /[\\/]app\.asar[\\/]/.test(__dirname);
+}
+
 async function main(argv = process.argv.slice(2), deps = {}) {
   const args = splitEqualsFlags([...argv]);
   let promptGiven = false; // -p had a value, even an empty one
@@ -979,6 +997,14 @@ async function main(argv = process.argv.slice(2), deps = {}) {
   if (cmd === 'update') {
     const updater = require('../updater');
     const pkg = require(path.join(__dirname, '..', '..', 'package.json'));
+    // Hunt 60 r22: an npm or source install is not the app. --apply swapped /Applications/Akron Code.app (maybe
+    // while it ran) or ran the Windows setup from a copy that never was that app: only the installed app applies.
+    if (args.includes('--apply') && !(deps.isPackagedApp != null ? deps.isPackagedApp : runningAsPackagedApp())) {
+      process.stderr.write('Update not applied: `akron update --apply` works only in the installed Akron Code app. '
+        + 'Open Akron Code and use Check for updates in Settings, or download the new version from the website. '
+        + 'A copy run from source updates with `git pull`. `akron update --check` and `--download` still work here.\n');
+      return 1;
+    }
     const checkRes = await updater.checkForUpdates({ currentVersion: pkg.version });
     const wantApply = args.includes('--apply') || args.includes('--download');
     if (wantApply && checkRes.ok && checkRes.updateAvailable && checkRes.asset) {
@@ -1080,4 +1106,4 @@ async function main(argv = process.argv.slice(2), deps = {}) {
   return 1;
 }
 
-module.exports = { main, runDoctor, runAgentCliTurn, runHeadlessPrompt, runReviewCli, runEvalCli, runRepl, _internal: { promptTtyApproval, createReplLineSource, setReplApprover: (f) => { const p = replApprover; replApprover = f; return p; } } };
+module.exports = { main, runDoctor, runAgentCliTurn, runHeadlessPrompt, runReviewCli, runEvalCli, runRepl, _internal: { runningAsPackagedApp, promptTtyApproval, createReplLineSource, setReplApprover: (f) => { const p = replApprover; replApprover = f; return p; } } };

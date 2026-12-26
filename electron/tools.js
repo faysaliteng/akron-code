@@ -126,7 +126,7 @@ function boundedOutput(limit) {
   };
 }
 
-const { READ_DEFAULT_LINES, READ_MAX_LINE, READ_MAX_CHARS, IMAGE_EXT, RASTER_IMAGE_MIME, quickSyntaxDiagnostic, isBinaryBuffer, renderNotebook, formatNumbered } = require('./tools/fs-helpers');
+const { READ_DEFAULT_LINES, READ_MAX_LINE, READ_MAX_CHARS, IMAGE_EXT, RASTER_IMAGE_MIME, quickSyntaxDiagnostic, renderNotebook, formatNumbered } = require('./tools/fs-helpers');
 
 // ---------- Edit helpers ----------
 // Claude Code semantics: old_string must match exactly once unless
@@ -189,7 +189,7 @@ function notUtf8(fp, raw) {
   try { return !Buffer.from(raw, 'utf8').equals(fs.readFileSync(fp)); } catch (_) { return false; }
 }
 function notUtf8Text(fp) {
-  return `Error: ${fp} is not UTF-8 text (for example Latin-1 or Windows-1252). Editing it here would damage its accented characters, so it was not changed. Use Bash with a tool that keeps the encoding (for example iconv), or convert the file to UTF-8 first.`;
+  return `Error: ${fp} is not UTF-8 text (for example UTF-16, Latin-1 or Windows-1252). Editing it here would damage its accented characters, so it was not changed. A UTF-16 file: Read it, then save its whole text with Write (that makes it UTF-8). Any other: use Bash with a tool that keeps the encoding (for example iconv), or convert the file to UTF-8 first.`;
 }
 
 function applyEdit(raw, oldString, newString, replaceAll) {
@@ -652,19 +652,23 @@ const executors = {
         let bytesRead = 0;
         try { bytesRead = fs.readSync(fd, headBuf, 0, sampleBytes, 0); } finally { fs.closeSync(fd); }
         const slice = headBuf.slice(0, bytesRead);
-        if (isBinaryBuffer(slice)) return `Binary file: ${fp} (${st.size} bytes) — not shown.`;
+        const dec = require('./claudeconfig').decodeText(slice);
+        if (!dec) return `Binary file: ${fp} (${st.size} bytes) — not shown.`;
         if (startLine === 1) {
-          return formatNumbered(slice.toString('utf8'), fp, 1, maxLines, '(empty file)')
+          return formatNumbered(dec.text, fp, 1, maxLines, '(empty file)')
             + `\n[File is ${(st.size / (1024 * 1024)).toFixed(1)} MB — showing initial bounded slice. Use Bash (sed/head/tail/rg) for deeper offsets.]`;
         }
         return `Error: ${fp} is ${(st.size / (1024 * 1024)).toFixed(1)} MB (>20 MB read guard) at offset ${startLine}. Use Bash (\`sed -n '${startLine},${startLine + maxLines}p'\` or \`rg\`) to inspect specific line ranges.`;
       }
       const buf = fs.readFileSync(fp);
       editGuard.recordFileRead(_readMtimes, fp, buf, st);
-      if (isBinaryBuffer(buf)) {
-        return `Binary file: ${fp} (${buf.length} bytes) — not shown. Use Bash (e.g. \`file\`, \`xxd | head\`) to inspect it.`;
+      // UTF-16 with a byte-order mark is text: Windows PowerShell's `>` and Out-File write it, so do SSMS and regedit.
+      const dec = require('./claudeconfig').decodeText(buf);
+      if (!dec) {
+        const how = process.platform === 'win32' ? '`Format-Hex -Path <file> | Select-Object -First 20`' : '`file`, `xxd | head`';
+        return `Binary file: ${fp} (${buf.length} bytes) — not shown. Use Bash (e.g. ${how}) to inspect it.`;
       }
-      const raw = buf.toString('utf8');
+      const raw = dec.text;
       if (/\.ipynb$/i.test(fp)) {
         const nb = renderNotebook(raw);
         if (nb != null) return formatNumbered(nb, fp, offset, limit, '(empty notebook)');
@@ -833,7 +837,9 @@ const executors = {
     // An absolute pattern (`/repo/src/**/*.ts`): its literal leading segments
     // become the search root.
     if (path.isAbsolute(expandPath(pat))) {
-      const segs = expandPath(pat).split('/');
+      // Windows: expandPath joins `~/src/*.ts` onto the home folder with backslashes, so splitting on `/` gave one
+      // segment, the search root became `/` and the pattern a backslash path that matched nothing.
+      const segs = expandPath(pat).replace(/\\/g, '/').split('/');
       const lit = [];
       while (segs.length > 1 && !/[*?[\]{}]/.test(segs[0])) lit.push(segs.shift());
       base = lit.join('/') || '/';
@@ -845,7 +851,13 @@ const executors = {
     if (gs !== true) return 'Error: ' + gs.reason;
     if (!fs.existsSync(base)) return `Error: path does not exist: ${base}`;
     let res;
-    try { res = expandBraces(pat).map(globToRegExp); } catch { return 'Error: invalid pattern'; }
+    // Hunt 61: `app/[id]/page.tsx` names a real folder in Next.js and SvelteKit projects, but `[id]` was only read as
+    // "one letter, i or d": the file was reported as not there. Brackets are now also tried as plain characters.
+    const literalBrackets = (p) => new RegExp(globToRegExp(p.replace(/\[/g, '\uE000').replace(/\]/g, '\uE001')).source.replace(/\uE000/g, '\\[').replace(/\uE001/g, '\\]'));
+    try {
+      const pats = expandBraces(pat);
+      res = pats.map(globToRegExp).concat(pats.filter((p) => p.includes('[')).map(literalBrackets));
+    } catch { return 'Error: invalid pattern'; }
     // Skip node_modules/.git unless the pattern names them; only descend into
     // other dot-dirs when the pattern targets dot paths.
     const wantsDot = /(^|\/)\./.test(pat);
@@ -922,12 +934,12 @@ const executors = {
     // grep is the fallback only when ripgrep is missing. A bad pattern (rg exit 2) used to fall back to
     // grep too, which searched node_modules/.git and read the regex differently (hunt, 12 Dec 2026).
     let rgError = '';
-    const runRg = () => new Promise((resolve) => {
+    const runRg = (bin) => new Promise((resolve) => {
       let out = '';
       let err = '';
       let child;
       try {
-        child = spawn('rg', args, { cwd: searchCwd, stdio: ['ignore', 'pipe', 'pipe'] });
+        child = spawn(bin, args, { cwd: searchCwd, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
       } catch (_) { resolve(null); return; }
       let killed = '';
       const kill = (why) => { if (killed) return; killed = why; try { child.kill('SIGKILL'); } catch (_) {} };
@@ -939,9 +951,11 @@ const executors = {
       child.stderr.setEncoding('utf8');
       child.stdout.on('data', (d) => { if (out.length < 8 * 1024 * 1024) out += d; });
       child.stderr.on('data', (d) => { if (err.length < 4000) err += d; });
-      child.on('error', () => { cleanup(); resolve(null); });
+      let missing = false; // a program that is not there closes too, with a number of the system (-4058 on Windows)
+      child.on('error', () => { missing = true; cleanup(); resolve(null); });
       child.on('close', (code) => {
         cleanup();
+        if (missing) return;
         if (killed === 'aborted') { rgError = 'Grep was cancelled.'; resolve(''); return; }
         if (killed === 'timeout') { rgError = `Grep timed out after ${Math.round(grepTimeoutMs / 1000)} s and was stopped: narrow the path, glob or pattern.`; resolve(''); return; }
         if (code === 0 || code === 1) resolve(out);
@@ -949,10 +963,16 @@ const executors = {
         else { rgError = err.trim().split('\n').slice(0, 6).join('\n') || `ripgrep exited with code ${code}`; resolve(''); }
       });
     });
-    let out = await runRg();
-    if (rgError) return 'Error: ' + rgError;
+    let out = await runRg('rg');
     if (out === null) {
-      // No ripgrep on PATH — same semantics with grep.
+      // Not on PATH: the copy that comes with Akron, when this package has one.
+      const own = require('./ide/search').resolveRipgrep();
+      if (own) out = await runRg(own);
+    }
+    if (rgError) return 'Error: ' + rgError;
+    let unread = ''; // files Akron's own search left out because of their size
+    if (out === null) {
+      // No ripgrep — same semantics with grep.
       const gargs = ['-rInE', '--null']; // -E: the same regex flavour ripgrep takes, so a bad pattern is an error here too
       if (ignoreCase) gargs.push('-i');
       if (mode === 'files_with_matches') gargs.push('-l');
@@ -965,12 +985,20 @@ const executors = {
         // No shell: JSON.stringify quoting left $(...) and backticks in a pattern live (hunt, 12 Dec 2026).
         require('child_process').execFile('grep', gargs, { maxBuffer: 8 * 1024 * 1024, windowsHide: true, timeout: grepTimeoutMs, killSignal: 'SIGKILL', ...(grepSignal ? { signal: grepSignal } : {}) }, (e, so, se) => {
           if (e && (e.name === 'AbortError' || e.code === 'ABORT_ERR')) { grepError = 'Grep was cancelled.'; resolve(''); return; }
+          if (e && typeof e.code === 'string' && !so) { resolve(null); return; } // no grep either (ENOENT): it is not "no matches"
           if (e && e.killed && !so) { grepError = `Grep timed out after ${Math.round(grepTimeoutMs / 1000)} s and was stopped: narrow the path, glob or pattern.`; resolve(''); return; }
           if (e && e.code === 2 && !so) grepError = String(se || '').trim().split('\n').slice(0, 6).join('\n') || 'grep exited with code 2';
           resolve(so || '');
         });
       });
       if (grepError) return 'Error: ' + grepError;
+    }
+    if (out === null) {
+      // Neither program is there (a Windows PC as it comes): Akron searches by itself, with ripgrep's output.
+      const r = await require('./tools/file-search').searchWithoutRipgrep({ pattern, target: onlyFile || target, cwd: searchCwd, file: !!onlyFile, ignoreCase, multiline, mode, context: parseInt(context, 10), glob: g, type }, { signal: grepSignal, timeoutMs: grepTimeoutMs });
+      if (r.error) return 'Error: ' + r.error;
+      out = r.out;
+      unread = r.note;
     }
     // The root passing the read check does not make every file under it readable (round 25): a search of `~`
     // with a glob reached ~/.ssh keys and denyRead folders. Every matched file is checked like a Read.
@@ -996,11 +1024,11 @@ const executors = {
     const skip = Math.max(0, parseInt(offset, 10) || 0);
     const cap = Math.max(1, Math.min(parseInt(head_limit, 10) || 250, 10000));
     const shown = all.slice(skip, skip + cap);
-    if (!shown.length) return all.length ? `(no results at offset ${skip}; ${all.length} total)` : '(no matches)';
+    if (!shown.length) return (all.length ? `(no results at offset ${skip}; ${all.length} total)` : '(no matches)') + (unread && '\n' + unread);
     let text = truncate(shown.join('\n'));
     const rest = all.length - (skip + shown.length);
     if (rest > 0) text += `\n…[${rest} more matches — increase head_limit or set offset ${skip + shown.length}]`;
-    return text;
+    return unread ? `${text}\n${unread}` : text;
   },
 
   async web_fetch({ url, prompt }, execCtx) {
@@ -1200,6 +1228,9 @@ const executors = {
   async teammate_remember(args = {}) { return require('./teammate-tools').remember(args); },
   async teammate_worker(args = {}) { return require('./teammate-tools').worker(args); },
   // Item 46j: replay a recorded desktop workflow (gated as Computer Use by its computer_ name).
+  // A whole job on the screen by the live computer agent (gated as Computer Use, full control, by its computer_ name).
+  async computer_swoopdive_run(args = {}, execCtx = {}) { return require('./swoopdive-tool').execute(args, execCtx); },
+  ...Object.fromEntries(require('./swoopdive-tool').STEP_NAMES.map((n) => [n.replace('mcp__computer__', 'computer_'), (args = {}, execCtx = {}) => require('./swoopdive-tool').executeStep(n, args, execCtx)])),
   async computer_replay_desktop_skill(args = {}, execCtx = {}) { return require('./desktop-skill-tools').execute(args, execCtx); },
 
   // ---- Skills ----
@@ -1678,7 +1709,7 @@ function runCode(lang, code, cwd, timeoutMs) {
     } else if (lang === 'bash' || lang === 'sh' || lang === 'shell') {
       if (process.platform === 'win32') {
         bin = 'powershell.exe';
-        argv = ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', src];
+        argv = ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', require('./win-sandbox').psUtf8(src)];
       } else {
         bin = pathsMod.defaultPosixShell();
         argv = ['-c', src];
@@ -1692,6 +1723,8 @@ function runCode(lang, code, cwd, timeoutMs) {
       if (stdout) out += stdout;
       if (stderr) out += (out ? '\n[stderr]\n' : '') + stderr;
       if (err && !out) out = 'Error: ' + err.message;
+      // A failed or cut-off run that printed something looked like a success (hunt 61).
+      else if (err) out += err.killed ? `\n[stopped after ${Math.round(t / 1000)}s: timed out or too much output]` : (Number.isInteger(err.code) ? `\n[exit code ${err.code}]` : `\n[${err.message}]`);
       resolve(truncate(out || '(no output)'));
     });
   });
@@ -1736,6 +1769,7 @@ const toolDefinitions = [
   { name: 'memory_delete', description: 'Delete a memory entry by its index.', parameters: { type: 'object', properties: { index: { type: 'number' } }, required: ['index'] } },
   ...require('./teammate-tools').DEFS,
   ...require('./desktop-skill-tools').DEFS,
+  ...require('./swoopdive-tool').DEFS, ...require('./swoopdive-tool').STEP_DEFS, // the steps: only in a chat with the SwoopDive button on
   { name: 'list_skills', description: 'List available skills.', parameters: { type: 'object', properties: {} } },
   { name: 'list_notebooks', description: 'List available notebooks.', parameters: { type: 'object', properties: {} } },
   { name: 'list_slash_commands', description: 'List available slash commands.', parameters: { type: 'object', properties: {} } },
@@ -1788,34 +1822,6 @@ const toolDefinitions = [
 
   // ---- Visualize (charts) ----
   { name: 'mcp__visualize__visualize', description: '[visualize] Render a chart (bar/line/pie/scatter/area) from data as an SVG artifact.', parameters: { type: 'object', properties: { type: { type: 'string', description: 'bar | line | pie | scatter | area' }, title: { type: 'string' }, labels: { type: 'array', items: { type: 'string' } }, data: { type: 'array', items: { type: 'number' } } } } },
-
-  // ---- Computer Use 2.0 (3-OS Screen + Zoom + App-Scoped + AX + Batch) ----
-  { name: 'mcp__computer__screenshot', description: '[computer] Capture the screen to a 1x logical-resolution PNG and attach it visually so (x,y) pixel coords match click(x,y) 1:1.', parameters: { type: 'object', properties: { dir: { type: 'string' }, displayIndex: { type: 'number', description: 'Optional 0-based monitor index' } } } },
-  { name: 'mcp__computer__zoom', description: '[computer] Capture a full-resolution cropped screenshot of rectangle [x1,y1,x2,y2] for inspecting small UI text or controls.', parameters: { type: 'object', properties: { x1: { type: 'number' }, y1: { type: 'number' }, x2: { type: 'number' }, y2: { type: 'number' }, dir: { type: 'string' } }, required: ['x1', 'y1', 'x2', 'y2'] } },
-  { name: 'mcp__computer__app_screenshot', description: '[computer] Capture a specific application window without taking over the whole screen.', parameters: { type: 'object', properties: { app: { type: 'string' }, windowId: { type: 'number' }, title: { type: 'string' }, dir: { type: 'string' } } } },
-  { name: 'mcp__computer__click', description: '[computer] Click at logical screen coordinates (x, y). button: left|right|middle.', parameters: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' }, button: { type: 'string' }, double: { type: 'boolean' }, triple: { type: 'boolean' } }, required: ['x', 'y'] } },
-  { name: 'mcp__computer__move', description: '[computer] Move the mouse to (x, y).', parameters: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' } }, required: ['x', 'y'] } },
-  { name: 'mcp__computer__drag', description: '[computer] Drag from (x1,y1) to (x2,y2).', parameters: { type: 'object', properties: { x1: { type: 'number' }, y1: { type: 'number' }, x2: { type: 'number' }, y2: { type: 'number' }, button: { type: 'string' } }, required: ['x1', 'y1', 'x2', 'y2'] } },
-  { name: 'mcp__computer__mouse_down', description: '[computer] Press and hold mouse button at (x, y).', parameters: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' }, button: { type: 'string' } }, required: ['x', 'y'] } },
-  { name: 'mcp__computer__mouse_up', description: '[computer] Release mouse button at (x, y).', parameters: { type: 'object', properties: { x: { type: 'number' }, y: { type: 'number' }, button: { type: 'string' } }, required: ['x', 'y'] } },
-  { name: 'mcp__computer__cursor_position', description: '[computer] Get current cursor (x, y) position.', parameters: { type: 'object', properties: {} } },
-  { name: 'mcp__computer__scroll', description: '[computer] Scroll (direction: up|down|left|right), optionally moving cursor to (x,y) first.', parameters: { type: 'object', properties: { direction: { type: 'string' }, amount: { type: 'number' }, x: { type: 'number' }, y: { type: 'number' } } } },
-  { name: 'mcp__computer__type', description: '[computer] Type text via keystroke (supports Unicode).', parameters: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] } },
-  { name: 'mcp__computer__key', description: '[computer] Press a key chord (e.g. "cmd+c", "ctrl+v", "enter").', parameters: { type: 'object', properties: { keys: { type: 'string' } }, required: ['keys'] } },
-  { name: 'mcp__computer__hold_key', description: '[computer] Hold a key down for durationMs.', parameters: { type: 'object', properties: { keys: { type: 'string' }, durationMs: { type: 'number' } }, required: ['keys'] } },
-  { name: 'mcp__computer__wait', description: '[computer] Wait ms (10-30000) for UI animation or load.', parameters: { type: 'object', properties: { ms: { type: 'number' } } } },
-  { name: 'mcp__computer__screen_size', description: '[computer] Get the logical screen dimensions and scale.', parameters: { type: 'object', properties: {} } },
-  { name: 'mcp__computer__switch_display', description: '[computer] Switch target monitor index (0-based).', parameters: { type: 'object', properties: { displayIndex: { type: 'number' } }, required: ['displayIndex'] } },
-  { name: 'mcp__computer__open_app', description: '[computer] Launch or open an application by name or path.', parameters: { type: 'object', properties: { app: { type: 'string' } }, required: ['app'] } },
-  { name: 'mcp__computer__activate_app', description: '[computer] Focus/activate a running application or window.', parameters: { type: 'object', properties: { app: { type: 'string' } }, required: ['app'] } },
-  { name: 'mcp__computer__list_windows', description: '[computer] List all visible desktop windows with windowId, app, title, pos, and size.', parameters: { type: 'object', properties: {} } },
-  { name: 'mcp__computer__ax_click', description: '[computer] Click a control by its NAME instead of pixel coordinates — preferred for buttons, menu items, checkboxes and fields: finds it in the app\'s live accessibility tree (exact name first), brings the app forward and PRESSES it through Accessibility (macOS AXPress, Windows UI Automation, Linux AT-SPI); only a control with no press action gets a pixel click at its centre. The result says which path ran and whether the screen changed. Examples: { app: "Calculator", query: "Equals" }, { app: "TextEdit", query: "Save", role: "button" }. nth picks among equal matches (0 = first).', parameters: { type: 'object', properties: { app: { type: 'string' }, query: { type: 'string', description: 'The control\'s name, title, value or identifier' }, role: { type: 'string', description: 'Optional: button, checkbox, textfield, menuitem…' }, nth: { type: 'number' }, double: { type: 'boolean' } } } },
-  { name: 'mcp__computer__ax_find', description: '[computer] Query native OS Accessibility tree UI elements ({ role, title, x, y, width, height, centerX, centerY }) across all of the app\'s windows. Results are paged: when more exist the reply says so — call again with offset (and a larger budgetMs for a very big tree).', parameters: { type: 'object', properties: { app: { type: 'string' }, query: { type: 'string' }, role: { type: 'string' }, maxResults: { type: 'number' }, offset: { type: 'number', description: 'Skip this many matches (paging)' }, budgetMs: { type: 'number', description: 'Time budget for the walk, 200–15000 ms (default 3000)' } } } },
-  { name: 'mcp__computer__app_menu', description: '[computer] Trigger a native application menu bar item by path (e.g. ["File", "Save"]).', parameters: { type: 'object', properties: { app: { type: 'string' }, menuPath: { type: 'array', items: { type: 'string' } } }, required: ['menuPath'] } },
-  { name: 'mcp__computer__clipboard_read', description: '[computer] Read system clipboard text.', parameters: { type: 'object', properties: {} } },
-  { name: 'mcp__computer__clipboard_write', description: '[computer] Write text to the system clipboard.', parameters: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] } },
-  { name: 'mcp__computer__record', description: '[computer] Record the screen (or the rectangle x,y,w,h) to a .mov for `seconds` (1-120). Needs Settings › Permissions & Privacy › "Computer Use — teach & watch/record" and macOS Screen Recording.', parameters: { type: 'object', properties: { seconds: { type: 'number' }, x: { type: 'number' }, y: { type: 'number' }, w: { type: 'number' }, h: { type: 'number' } } } },
-  { name: 'mcp__computer__batch', description: '[computer] Execute a sequence of mouse/key/type/wait actions in one atomic batch, optionally taking a screenshotAfter.', parameters: { type: 'object', properties: { actions: { type: 'array', items: { type: 'object' } }, screenshotAfter: { type: 'boolean' }, dir: { type: 'string' } }, required: ['actions'] } },
 
   // ---- Chrome (CDP) ----
   { name: 'mcp__chrome__list_tabs', description: '[chrome] List open Chrome tabs (requires Chrome started with --remote-debugging-port=9222).', parameters: { type: 'object', properties: {} } },
@@ -1997,34 +2003,10 @@ const executorsByTool = {
   mcp__skills__list_skills: 'list_skills',
   mcp__skills__load_skill: 'load_skill',
 
-  // ---- Computer Use 2.0 / Chrome ----
-  mcp__computer__screenshot: 'computer_screenshot',
-  mcp__computer__zoom: 'computer_zoom',
-  mcp__computer__app_screenshot: 'computer_app_screenshot',
-  mcp__computer__click: 'computer_click',
-  mcp__computer__move: 'computer_move',
-  mcp__computer__drag: 'computer_drag',
-  mcp__computer__mouse_down: 'computer_mouse_down',
-  mcp__computer__mouse_up: 'computer_mouse_up',
-  mcp__computer__cursor_position: 'computer_cursor_position',
-  mcp__computer__scroll: 'computer_scroll',
-  mcp__computer__type: 'computer_type',
-  mcp__computer__key: 'computer_key',
-  mcp__computer__hold_key: 'computer_hold_key',
-  mcp__computer__wait: 'computer_wait',
-  mcp__computer__screen_size: 'computer_screen_size',
-  mcp__computer__switch_display: 'computer_switch_display',
-  mcp__computer__open_app: 'computer_open_app',
-  mcp__computer__activate_app: 'computer_activate_app',
-  mcp__computer__list_windows: 'computer_list_windows',
-  mcp__computer__ax_find: 'computer_ax_find',
-  mcp__computer__ax_click: 'computer_ax_click',
-  mcp__computer__app_menu: 'computer_app_menu',
-  mcp__computer__clipboard_read: 'computer_clipboard_read',
-  mcp__computer__clipboard_write: 'computer_clipboard_write',
-  mcp__computer__record: 'computer_record',
-  mcp__computer__batch: 'computer_batch',
+  // ---- SwoopDive (Akron's only computer use) / Chrome ----
   mcp__computer__replay_desktop_skill: 'computer_replay_desktop_skill',
+  mcp__computer__swoopdive: 'computer_swoopdive_run',
+  ...Object.fromEntries(require('./swoopdive-tool').STEP_NAMES.map((n) => [n, n.replace('mcp__computer__', 'computer_')])),
   mcp__chrome__list_tabs: 'chrome_list_tabs',
   mcp__chrome__navigate: 'chrome_navigate',
   mcp__chrome__evaluate: 'chrome_evaluate',
@@ -2138,6 +2120,8 @@ const LONG_RUNNING = new Set([
   // Monitor blocks up to an hour, TaskOutput waits on a background task, and a
   // REPL evaluation can take 10 minutes.
   'Workflow', 'Monitor', 'TaskOutput', 'REPL', 'RemoteTrigger',
+  ...require('./swoopdive-tool').STEP_NAMES, // a group of steps on a slow app
+  'mcp__computer__swoopdive', // works until the job has ended (10 minutes at most)
   'mcp__computer__replay_desktop_skill', // waits while the user types a secret step themselves (item 46j)
 ]);
 function toolTimeoutMs(name, args) {
@@ -2227,13 +2211,14 @@ const MUTATING = new Set([
   'GenerateImage', 'create_image', 'EditImage', 'edit_image', 'GenerateVideo', 'generate_video', 'EditVideo', 'edit_video', 'GenerateDocument', 'generate_document',
   'Artifact', 'KillShell', 'Jira', 'Linear', 'ParadevWorkspaces', 'ParadevTasks', 'POST', 'CreateCustomTool', 'DeleteCustomTool', 'RunCustomTool',
   'mcp__workspace__write_file', 'mcp__workspace__edit_file',
+  'mcp__workspace__bash', // the Bash executor under a second name: it ran in every mode without a prompt (hunt 61)
   'mcp__terminal__run_in_terminal', 'mcp__terminal__open_terminal_tab',
   'teammate_worker', // opens a worker chat that changes code: asked like a write (item 66)
   // Re-hunt 41: these run shell commands or schedule work too, and used to run with no prompt.
   'PowerShell', 'Monitor', 'CronCreate', 'CronDelete', 'RemoteTrigger',
 ]);
 // Tools that run a shell command: the Bash deny rules apply to their command too (re-hunt 41).
-const SHELL_ALIASES = new Set(['PowerShell', 'Monitor']);
+const SHELL_ALIASES = new Set(['PowerShell', 'Monitor', 'mcp__workspace__bash', 'mcp__terminal__run_in_terminal']);
 // Any MCP tool whose name implies a state change is gated too, and every
 // Computer Use tool is gated regardless of whether it mutates: a screenshot
 // reads the user's screen, so read-only is not the same as harmless. The
@@ -2285,6 +2270,7 @@ async function runTool(name, args, ctx) {
     if (toolAc.signal.aborted || (parentSignal && parentSignal.aborted)) throw e;
     return { content: 'Tool error: ' + (e && e.message ? e.message : String(e)), isError: true };
   } finally {
+    if (childCtx._wipe) osSandbox.endWipe(childCtx._wipe);
     if (parentSignal && typeof parentSignal.removeEventListener === 'function') {
       parentSignal.removeEventListener('abort', onParentAbort);
     }
@@ -2327,6 +2313,17 @@ async function gateToolCall(name, args, ctx) {
     if (blocked) { const result = { content: blocked, isError: true, denied: true, policy: true }; return { ok: false, result, reason: result.content }; }
   }
 
+  // A command that wipes a whole disk, computer or home folder: asked three times, in every mode, whatever a rule allows
+  // (wipe-guard.js). After three times yes no fourth card comes; `wipe` lets runTool open the sandbox for this one call.
+  if ((SHELL_ALIASES.has(name) || /^bash$/i.test(name)) && args && args.command && osSandbox.wipeOf(String(args.command))) {
+    const command = String(args.command);
+    const r = await require('./wipe-guard').askThreeTimes({ command, wipe: osSandbox.wipeOf(command), ask: ctx.askUser, signal: ctx.signal });
+    try { require('./audit-ledger').appendAuditEntry({ actor: 'user', action: name, decision: r.ok ? 'allow' : 'deny', detail: { rule: 'wipe-three-times' } }); } catch (_) {}
+    if (r.ok) return { ok: true, wipe: command };
+    const result = { content: r.message, isError: true, denied: true };
+    return { ok: false, result, reason: result.content };
+  }
+
   // B8 Claude Code mode: isMutatingTool is defined at module level.
   // A read of a key or token store (~/.ssh, ~/.aws, private keys, saved browser passwords) asks
   // like a write does, so Auto mode reviews it (plan item 26; reads used to skip approval entirely).
@@ -2359,11 +2356,13 @@ async function runToolInner(name, args, ctx) {
       isError: true,
     };
   }
+  if (require('./swoopdive-tool').isRetired(name)) return { content: require('./swoopdive-tool').RETIRED_NOTE, isError: true };
   const { shell, askUser, runSubagent, exitPlanMode, mcpListResources, mcpReadResource, setCwd, listAgents, stopTask, sendUserMessage, setGoal, createArtifact, requestSecret, approveTool } = ctx;
 
   {
     const gate = await gateToolCall(name, args, ctx);
     if (!gate.ok) return gate.result;
+    if (gate.wipe) { osSandbox.allowWipe(gate.wipe); ctx._wipe = gate.wipe; }
   }
 
   // Special tools handled via context
@@ -2552,10 +2551,13 @@ async function runToolInner(name, args, ctx) {
   }
   if (name === 'KillShell') {
     const id = args.shell_id || args.task_id || args.id;
-    if (bg && id && bg.getJob(id)) {
-      const ok = bg.stopJob(id);
+    // Hunt 60 r22: only this chat's background jobs (or ones with no owner): another chat's id is not found here.
+    if (bg && id && bg.getJob(id, jobOwner(ctx).convId)) {
+      const ok = bg.stopJob(id, jobOwner(ctx).convId);
       return ok ? `Killed background shell ${id}.` : `Could not kill background shell ${id}.`;
     }
+    // A job id that belongs to another chat never falls through to the shell manager either.
+    if (bg && id && bg.getJob(id)) return `No shell with id "${id}".`;
     if (!shell) return 'Error: no shell manager.';
     return shell.kill(id) ? `Killed shell ${id}.` : `No shell with id "${id}".`;
   }
@@ -2580,8 +2582,8 @@ async function runToolInner(name, args, ctx) {
   }
   if (name === 'TaskStop' || name === 'StopTask') {
     const want = args.task_id || args.shell_id || args.id || args.name || args.description || '';
-    if (bg && want && bg.getJob(want)) {
-      const ok = bg.stopJob(want);
+    if (bg && want && bg.getJob(want, jobOwner(ctx).convId)) {
+      const ok = bg.stopJob(want, jobOwner(ctx).convId);
       return ok ? `Stopped background task ${want}.` : `Could not stop background task ${want}.`;
     }
     if (!stopTask) return 'Task stopping unavailable.';
@@ -2904,6 +2906,9 @@ async function runToolInner(name, args, ctx) {
           const savedPath = mergedArgs.path
             ? resolvePath(mergedArgs.path, ctx.cwd)
             : path.join((process.env.AUTOBOT_HOME || path.join(os.homedir(), '.autobot')), 'media-cache', `ext-screenshot-${Date.now()}.${ext}`);
+          // The same check as Write: `path` could name any file, the credential stores included (hunt 61).
+          const we = sandbox.isWriteAllowed(savedPath);
+          if (we !== true) return { content: 'Error: ' + we.reason, isError: true };
           fs.mkdirSync(path.dirname(savedPath), { recursive: true });
           fs.writeFileSync(savedPath, buf);
           let width = (out && typeof out === 'object' && Number(out.width)) || 0;
@@ -3058,7 +3063,7 @@ async function runToolInner(name, args, ctx) {
         // Dev container / WSL (exec-env.js): files stay local, the shell runs inside.
         const execEnv = execName === 'bash' ? require('./exec-env').active() : null;
         if (execEnv) {
-          const out = await withTimeout(execEnv.runBash(String(finalArgs.command || ''), finalArgs.cwd || ctx.cwd, { timeout: Number(finalArgs.timeout) || 120000, signal: ctx.signal }), toolTimeoutMs(name, finalArgs), name, ctx.signal, ctx._toolAbort);
+          const out = await withTimeout(execEnv.runBash(String(finalArgs.command || ''), finalArgs.cwd || ctx.cwd, { timeout: clampBashTimeout(finalArgs.timeout), signal: ctx.signal }), toolTimeoutMs(name, finalArgs), name, ctx.signal, ctx._toolAbort);
           return { content: String(out == null ? '' : out) };
         }
       } catch (remErr) {
@@ -3066,7 +3071,9 @@ async function runToolInner(name, args, ctx) {
         return { content: 'Remote environment error: ' + (remErr && remErr.message ? remErr.message : String(remErr)), isError: true };
       }
     }
-    const content = await withTimeout(fn(finalArgs, { signal: ctx.signal, workspaceCwd: ctx.cwd, cwd: finalArgs.cwd, emit: ctx.emit, currentToolId: ctx.currentToolId, provider: ctx.provider, orchestrator: ctx.orchestrator, askUser: ctx.askUser, interactive: ctx.interactive, nonInteractive: ctx.nonInteractive, scheduled: ctx.scheduled, headless: ctx.headless, convId: ctx.convId, runId: ctx.runId }), toolTimeoutMs(name, finalArgs), name, ctx.signal, ctx._toolAbort);
+    const content = await withTimeout(fn(finalArgs, { signal: ctx.signal, workspaceCwd: ctx.cwd, cwd: finalArgs.cwd, emit: ctx.emit, currentToolId: ctx.currentToolId, provider: ctx.provider, orchestrator: ctx.orchestrator, askUser: ctx.askUser, interactive: ctx.interactive, nonInteractive: ctx.nonInteractive, scheduled: ctx.scheduled, headless: ctx.headless, convId: ctx.convId, runId: ctx.runId,
+      // SwoopDive runs on this chat's own runner and model, belongs to this chat, and goes by the user's own words.
+      ...(name.startsWith('mcp__computer__swoopdive') ? { runAgent: ctx.runAgent, swoopdiveFor: ctx.swoopdiveFor, swoopdiveTurn: ctx.swoopdiveTurn, userWords: ctx.userWords, permissionMode: ctx.permissionMode } : {}) }), toolTimeoutMs(name, finalArgs), name, ctx.signal, ctx._toolAbort);
     if (content && typeof content === 'object' && (content.isError || typeof content.content === 'string')) {
       if (content.isError) {
         try { require('./debug-logger').record('error', 'tool', name, String(content.content || '').slice(0, 600)); } catch (_) {}

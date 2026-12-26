@@ -308,6 +308,9 @@ function parseFrontmatter(text) {
     for (const raw of head.split(/\r?\n/)) {
       const km = /^([A-Za-z0-9_.-]+)\s*:\s*$/.exec(raw);
       if (km) { current = km[1]; continue; }
+      // Hunt 61: any other `key: value` line ends the list. The "- …" lines of a later `description: |` text
+      // were added to the list above it (an agent's `tools` got sentences of its description).
+      if (/^[A-Za-z0-9_.-]+\s*:/.test(raw)) { current = null; continue; }
       const im = /^\s*-\s+(.*)$/.exec(raw);
       if (im && current) {
         if (!Array.isArray(data[current])) data[current] = [];

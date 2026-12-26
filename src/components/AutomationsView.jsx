@@ -9,6 +9,8 @@ import { EmptyState, ErrorState, LoadingState } from './common/States.jsx';
 import { slimConvsForSuggest, createLatestGate, isBackdropDismiss, automationFormKey } from '../utils/r0-hunt59.js';
 import { fmtDateTime, fmtNumber } from '../utils/intl.js';
 import { tf } from '../i18n-dom.js';
+import { providersFromStatus } from './firstrun/firstRun.js';
+import { NumberDraftInput } from './settings/EditorBehaviourCard.jsx';
 
 export const CADENCES = [
   { id: 'daily', label: 'Every day' },
@@ -299,8 +301,8 @@ export function AutomationsView({
   const loadPickerCatalogs = useCallback(async () => {
     try {
       if (window.autobot?.providerStatus) {
-        const st = await window.autobot.providerStatus();
-        if (st && Array.isArray(st.providers)) setOauthProviders(st.providers);
+        // Hunt 61: the answer is { ok, status: { providers } }; read as { providers }, no signed-in account was ever listed.
+        setOauthProviders(providersFromStatus(await window.autobot.providerStatus()));
       }
     } catch (_) {}
     try {
@@ -674,7 +676,7 @@ export function AutomationsView({
       const accts = (pv && pv.accounts) || [];
       const liveModels = (pv && pv.models) || [];
       for (const a of accts) {
-        if (!a || a.expired) continue;
+        if (!a || a.expired || a.needsSignIn || a.hasToken === false) continue;
         for (const m of liveModels.slice(0, 12)) {
           const mid = typeof m === 'string' ? m : (m && m.id);
           if (!mid) continue;
@@ -1092,7 +1094,7 @@ export function AutomationsView({
                             <input type="number" min={0} max={59} value={tr.minute != null ? tr.minute : 18} onChange={(e) => updateTrigger(idx, { minute: e.target.value })} title="At minute (:mm)" />
                           )}
                           {tr.cadence === 'every' && (
-                            <input type="number" min={1} value={tr.everyMinutes || 60} onChange={(e) => updateTrigger(idx, { everyMinutes: e.target.value })} title="Every N minutes" />
+                            <NumberDraftInput min={1} integer value={Number(tr.everyMinutes) || 60} onCommit={(n) => updateTrigger(idx, { everyMinutes: n })} title="Every N minutes" />
                           )}
                           {tr.cadence === 'once' && (
                             <input aria-label="Date and time" type="datetime-local" value={tr.fireAtLocal || ''} onChange={(e) => updateTrigger(idx, { fireAtLocal: e.target.value })} />
@@ -1168,6 +1170,11 @@ export function AutomationsView({
                       setEnvironment(hit ? hit.env : { kind: 'local', label: 'This Computer' });
                     }}
                   >
+                    {/* The environment this automation uses, when the list does not have it (still loading, or its
+                        profile was removed): without its own entry the menu showed "This Computer" (hunt 61). */}
+                    {environment.kind !== 'local' && !environmentChoices.some((ch) => ch.key === `${environment.kind}:${environment.id || environment.host || ''}`) && (
+                      <option value={`${environment.kind}:${environment.id || environment.host || ''}`}>{environment.label || environment.id || environment.kind}</option>
+                    )}
                     {environmentChoices.map((ch) => (
                       <option key={ch.key} value={ch.key}>{ch.label}</option>
                     ))}

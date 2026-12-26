@@ -3,6 +3,7 @@
 import { summarizeChangedFiles } from '../components/LiveProgress.jsx';
 import { declinedResult } from './agentTerminals.js';
 import { isCliPlanFile } from '../review-helpers.mjs';
+import { tr, tfCount } from './r1-i18n.js';
 
 // ── Change accounting ──────────────────────────────────────────────────────
 // Example summarises a run inline — "Ran 6 commands, read and edited
@@ -61,12 +62,32 @@ function rowKind(t) {
   return (k === 'write' || k === 'edit') && t.args && isCliPlanFile(t.args.file_path || t.args.path) ? 'plan' : k;
 }
 
-const word = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+// Every part of the line is one string of the catalog with its number in it, so each language keeps its own word order:
+// the line stayed English in all the others (26 Dec 2026).
+const FILE_WORDS = {
+  file: {
+    done: { one: 'read {n} file', other: 'read {n} files' },
+    running: { one: 'reading {n} file', other: 'reading {n} files' },
+    not: { one: '{n} file not read', other: '{n} files not read' },
+  },
+  write: {
+    done: { one: 'wrote {n} file', other: 'wrote {n} files' },
+    running: { one: 'writing {n} file', other: 'writing {n} files' },
+    not: { one: '{n} file not written', other: '{n} files not written' },
+  },
+  edit: {
+    done: { one: 'edited {n} file', other: 'edited {n} files' },
+    running: { one: 'editing {n} file', other: 'editing {n} files' },
+    not: { one: '{n} file not edited', other: '{n} files not edited' },
+  },
+};
 
 // Item 81 F32 (hand test 4 Dec, 17:13): a helper's command waited on the Allow card while the group
 // read "Ran 1 command, 1 other tool" (spinner on), and after it was denied the header still said "Ran 1
 // command" above its own "Not run" row. A command is counted as ran, running or not run, as its row says.
-export function describeGroup(rows) {
+// `inWords(name)` says what a tool did that has no bucket of its own ("clicked in the page", "used SwoopDive"): the line read
+// "4 other tools", which tells nobody anything (owner, 25 Dec 2026: every step in words).
+export function describeGroup(rows, inWords = null) {
   const counts = new Map();
   const files = [];
   let added = 0;
@@ -123,32 +144,33 @@ export function describeGroup(rows) {
   const parts = [];
   const n = (k) => counts.get(k) || 0;
   const cmdRan = n('command') - cmdRunning - cmdNotRun;
-  if (cmdRan) parts.push('ran ' + word(cmdRan, 'command', 'commands'));
-  if (cmdRunning) parts.push('running ' + word(cmdRunning, 'command', 'commands'));
-  if (cmdNotRun) parts.push(word(cmdNotRun, 'command', 'commands') + ' not run');
-  for (const [kind, done, doing, notDone] of [['file', 'read', 'reading', 'not read'], ['write', 'wrote', 'writing', 'not written'], ['edit', 'edited', 'editing', 'not edited']]) {
-    const finished = fileCount(kind, 'done');
-    const running = fileCount(kind, 'running');
-    const notDoneCount = fileCount(kind, 'not');
-    if (finished) parts.push(done + ' ' + word(finished, 'file', 'files'));
-    if (running) parts.push(doing + ' ' + word(running, 'file', 'files'));
-    if (notDoneCount) parts.push(word(notDoneCount, 'file', 'files') + ' ' + notDone);
+  if (cmdRan) parts.push(tfCount(cmdRan, { one: 'ran {n} command', other: 'ran {n} commands' }));
+  if (cmdRunning) parts.push(tfCount(cmdRunning, { one: 'running {n} command', other: 'running {n} commands' }));
+  if (cmdNotRun) parts.push(tfCount(cmdNotRun, { one: '{n} command not run', other: '{n} commands not run' }));
+  for (const kind of ['file', 'write', 'edit']) {
+    for (const state of ['done', 'running', 'not']) {
+      const count = fileCount(kind, state);
+      if (count) parts.push(tfCount(count, FILE_WORDS[kind][state]));
+    }
   }
-  if (n('search')) parts.push('searched ' + n('search') + '×');
-  if (n('page')) parts.push('fetched ' + word(n('page'), 'page', 'pages'));
+  if (n('search')) parts.push(tfCount(n('search'), { one: 'searched {n}×', other: 'searched {n}×' }));
+  if (n('page')) parts.push(tfCount(n('page'), { one: 'fetched {n} page', other: 'fetched {n} pages' }));
   const agentsDone = n('agent') - agentsRunning;
-  if (agentsDone) parts.push('delegated ' + word(agentsDone, 'task', 'tasks'));
-  if (agentsRunning) parts.push('delegating ' + word(agentsRunning, 'task', 'tasks'));
-  if (asked) parts.push('asked ' + word(asked, 'question', 'questions'));
-  if (n('plan')) parts.push('updated the plan');
-  if (n('other')) parts.push(n('other') + (n('other') === 1 ? ' other tool' : ' other tools'));
+  if (agentsDone) parts.push(tfCount(agentsDone, { one: 'delegated {n} task', other: 'delegated {n} tasks' }));
+  if (agentsRunning) parts.push(tfCount(agentsRunning, { one: 'delegating {n} task', other: 'delegating {n} tasks' }));
+  if (asked) parts.push(tfCount(asked, { one: 'asked {n} question', other: 'asked {n} questions' }));
+  if (n('plan')) parts.push(tr('updated the plan'));
+  const others = rows.filter((t) => rowKind(t) === 'other');
+  const said = inWords ? [...new Set(others.map((t) => inWords(t.name)).filter(Boolean))] : [];
+  if (said.length) parts.push(...said.slice(0, 3), ...(said.length > 3 ? [tr('and more')] : []));
+  else if (others.length) parts.push(tfCount(others.length, { one: 'used {n} other tool', other: 'used {n} other tools' }));
   let text = parts.join(', ');
   // Name at most two touched files: the point is orientation, not an inventory.
   if (files.length) {
     const shown = files.slice(0, 2).join(', ');
-    text += (text ? ' · ' : '') + shown + (files.length > 2 ? ' and ' + (files.length - 2) + ' more' : '');
+    text += (text ? ' · ' : '') + (files.length > 2 ? tr('{files} and {n} more', { files: shown, n: files.length - 2 }) : shown);
   }
-  if (!text) text = rows.length + (rows.length === 1 ? ' tool call' : ' tool calls');
+  if (!text) text = tfCount(rows.length, { one: '{n} tool call', other: '{n} tool calls' });
   text = text.charAt(0).toUpperCase() + text.slice(1);
   return { text, added, removed, blocked, failed };
 }
@@ -164,6 +186,11 @@ export function tidySegments(segments) {
     const last = out[out.length - 1];
     if (s.type === 'tools' && last && last.type === 'tools') {
       out[out.length - 1] = { ...last, ids: [...(last.ids || []), ...(s.ids || [])] };
+      continue;
+    }
+    // Two texts in a row are one: drawn as two blocks, "This reply failed" stood on the last line with no room between.
+    if (s.type === 'text' && last && last.type === 'text') {
+      out[out.length - 1] = { ...last, text: String(last.text || '') + String(s.text || '') };
       continue;
     }
     out.push(s);

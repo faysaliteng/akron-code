@@ -80,6 +80,24 @@ test('hunt53/2: two parallel starts of the same name give one server (exclusive 
   } finally { h.done(); }
 });
 
+test('hunt53/2b: the lock holds with a mkdir command that is slow and calls a lost race a success (Ubuntu 26.04)', { skip: !POSIX }, async () => {
+  const h = bgHome();
+  try {
+    const proj = path.join(h.home, 'proj'); fs.mkdirSync(proj);
+    const bin = path.join(h.home, 'fakebin'); fs.mkdirSync(bin);
+    fs.writeFileSync(path.join(bin, 'mkdir'), '#!/bin/sh\n[ "$1" = "-p" ] && exec /bin/mkdir "$@"\n[ -d "$1" ] && exit 1\nsleep 0.3\n/bin/mkdir "$1" 2>/dev/null\nexit 0\n', { mode: 0o755 });
+    const env = { ...h.env, PATH: `${bin}:${h.env.PATH || process.env.PATH}` };
+    const one = () => new Promise((resolve) => {
+      const c = spawn(h.helper, ['start', 'web', '--', 'sleep', '300'], { cwd: proj, env });
+      let out = ''; c.stdout.on('data', (d) => { out += d; }); c.stderr.on('data', (d) => { out += d; });
+      c.on('close', () => resolve(out));
+    });
+    const outs = await Promise.all([one(), one(), one()]);
+    assert.equal(outs.filter((o) => /^started: web/m.test(o)).length, 1, outs.join('\n---\n'));
+    assert.deepEqual(h.bg.stopAll(), ['web']);
+  } finally { h.done(); }
+});
+
 test('hunt53/3: names are per project folder; cleaned names stay apart', { skip: !POSIX }, () => {
   const h = bgHome();
   try {

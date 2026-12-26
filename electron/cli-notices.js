@@ -65,6 +65,9 @@ function classify(text, opts) {
 function fromRateLimitEvent(info, nowMs) {
   const i = info || {};
   if (!i.status || i.status === 'allowed' || i.status === 'allowed_warning') return null;
+  // The plan's allowance is spent, but the account goes on with extra usage it pays for: the turn runs and its
+  // answer counts. It was thrown away and reported as a limit.
+  if (i.isUsingOverage === true) return null;
   const type = String(i.rateLimitType || i.status || '');
   const fam = /(opus|sonnet|haiku|fable)/i.exec(type);
   const at = Number(i.resetsAt) > 0 ? Number(i.resetsAt) * (Number(i.resetsAt) < 1e12 ? 1000 : 1) : 0;
@@ -123,13 +126,14 @@ function parseResetMs(text, nowMs) {
     if (ms > 0) return now + ms;
   }
 
-  const m = /resets?(?:\s+(?:at|on))?\s+(?:(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:,)?\s+(?:at\s+)?|(sun|mon|tue|wed|thu|fri|sat)[a-z]*\.?\s+(?:at\s+)?)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/i.exec(t);
+  // "resets …", and Codex's "try again at 5:05 PM" / "try again at Dec 28th, 2026 5:05 PM".
+  const m = /(?:resets?(?:\s+(?:at|on))?|(?:try again|available(?: again)?)\s+(?:at|on))\s+(?:(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:,)?\s+(?:(20\d{2}),?\s+)?(?:at\s+)?|(sun|mon|tue|wed|thu|fri|sat)[a-z]*\.?\s+(?:at\s+)?)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/i.exec(t);
   if (!m) return 0;
   const tzM = /\(([A-Za-z_]+\/[A-Za-z_+\-/]+|UTC|GMT)\)/.exec(t);
   const timeZone = tzM ? tzM[1] : '';
-  let hour = Number(m[4]);
-  const minute = Number(m[5] || 0);
-  const ap = String(m[6] || '').toLowerCase();
+  let hour = Number(m[5]);
+  const minute = Number(m[6] || 0);
+  const ap = String(m[7] || '').toLowerCase();
   if (hour > 23 || minute > 59) return 0;
   if (ap === 'pm' && hour < 12) hour += 12;
   if (ap === 'am' && hour === 12) hour = 0;
@@ -144,12 +148,12 @@ function parseResetMs(text, nowMs) {
   if (m[1]) {
     const month = MONTHS.indexOf(m[1].toLowerCase());
     const day = Number(m[2]);
-    let at = zonedToUtc(y, month, day, hour, minute, timeZone);
-    if (at < now - 86400000) at = zonedToUtc(y + 1, month, day, hour, minute, timeZone);
+    let at = zonedToUtc(Number(m[3]) || y, month, day, hour, minute, timeZone);
+    if (!m[3] && at < now - 86400000) at = zonedToUtc(y + 1, month, day, hour, minute, timeZone);
     return at > now ? at : 0;
   }
-  if (m[3]) {
-    const want = DAYS.indexOf(m[3].toLowerCase());
+  if (m[4]) {
+    const want = DAYS.indexOf(m[4].toLowerCase());
     let add = (want - local.getUTCDay() + 7) % 7;
     let at = zonedToUtc(y, mo, d + add, hour, minute, timeZone);
     if (at <= now) { add += 7; at = zonedToUtc(y, mo, d + add, hour, minute, timeZone); }

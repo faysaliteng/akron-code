@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Built into the helper itself (scripts/build-computer-helper.sh). macOS keeps what it has prepared for reading words under this name. SwoopDive's own app has a helper with the same file name: without a name of its own each of the two threw away the other's work, and reading took up to two minutes to start again. -->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key><string>dev.akroncode.computer-helper</string>
+  <key>CFBundleName</key><string>Akron Code</string>
+</dict>
+</plist>

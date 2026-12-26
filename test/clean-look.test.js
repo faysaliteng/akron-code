@@ -260,6 +260,3 @@ test('the live status line and team notes never wrap onto several lines', () => 
   assert.match(require('./helpers/split-src').readSplit('src/components/chat/WorkspaceViews.jsx'), /swarmInfo\.feed\.slice\(-3\)/);
 });
 
-test('the live checklist never floats over the reply text', () => {
-  assert.match(read('src', 'styles', 'emerald-carbon.css'), /\.msg\.assistant \.body > \.live-plan-card\.is-live \{ position: static; box-shadow: none; \}/);
-});

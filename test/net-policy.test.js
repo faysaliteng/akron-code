@@ -40,6 +40,7 @@ test('every switch is enforced at the place the connection is made', () => {
     pushChannels: ['push-channels.js'],
     crashReports: ['debug-logger.js', 'crash-report.js'],
     pluginReviews: ['plugin-reviews.js'], // marketplace ratings and reviews (roadmap Phase 11)
+    tempMail: ['ipc/ipc-swoopdive.js'], // SwoopDive's temporary address for a sign-up
     docsIndexing: ['docs-index.js'], // @docs crawler (Cursor parity, 11 Dec 2026)
     settingsSync: ['settings-sync.js'], // settings sync between machines (Cursor parity)
     slackReplies: ['slack-reply.js'], // Slack thread replies for webhook automations

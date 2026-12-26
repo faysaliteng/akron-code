@@ -14,8 +14,8 @@ function computerTierFor(toolName, args) {
     || (cuName === 'computer_key' && /cmd|command|ctrl|control|alt|option/i.test(String(a.keys || a.key || a.text || '')))
     || (cuName === 'computer_click' && a.button === 'right')
     || cuName === 'computer_replay_desktop_skill' // a recorded workflow brings apps forward and presses shortcuts (item 46j)
-    // Deepdive's run and act type, press shortcuts and open apps: full control, never the look-only tier.
-    || cuName === 'computer_deepdive_run' || cuName === 'computer_deepdive_act';
+    // SwoopDive's run and act type, press shortcuts and open apps: full control, never the look-only tier.
+    || /^computer_swoopdive(_|$)/.test(cuName);
   return { cuName, sensitive, tier: sensitive ? 'full_control' : 'access' };
 }
 
@@ -70,10 +70,13 @@ const EDIT_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
  * through the bridge (tool-bridge.js `approve_tool_use`) and Akron answers as it does for its own
  * models: settings rules, a grant for this chat, the mode, then the Allow card.
  */
-async function approveCliTool(tool, toolArgs, { getMode, cwd, convId, permGate, promptPermission, send, loadPermissions, autoApprove, review, meta = null }) {
+async function approveCliTool(tool, toolArgs, { getMode, cwd, convId, permGate, promptPermission, send, loadPermissions, autoApprove, review, askQuestion = null, meta = null }) {
   const ask = (t, a, why = '') => promptPermission(t, a, why, meta || {});
   const mode = (getMode && getMode()) || 'auto';
   const args = toolArgs || {};
+  // A command that wipes a whole computer: the same three questions as for Akron's own models (tools.js gateToolCall).
+  // Outside the try below, so that an error there never lets it through.
+  const wipe = args.command ? require('./os-sandbox').wipeOf(String(args.command)) : null;
   try {
     const P = require('./permissions');
     const verdict = P.decide((loadPermissions || P.loadPermissions)(cwd), tool, args, { cwd, mode, userPrompt: '' });
@@ -81,9 +84,13 @@ async function approveCliTool(tool, toolArgs, { getMode, cwd, convId, permGate, 
       if (send) send({ type: 'notice', text: verdict.planMode ? `Blocked in plan mode: ${tool}` : `Blocked: ${tool} — ${verdict.reason}` });
       return false;
     }
-    if (verdict.decision === 'allow' && verdict.rule) return true;
-    if (verdict.decision === 'ask' && verdict.rule) return ask(tool, args);
+    if (!wipe && verdict.decision === 'allow' && verdict.rule) return true;
+    if (!wipe && verdict.decision === 'ask' && verdict.rule) return ask(tool, args);
   } catch (_) {}
+  if (wipe && mode !== 'plan') {
+    const r = await require('./wipe-guard').askThreeTimes({ command: String(args.command), wipe, ask: askQuestion });
+    return r.ok ? true : { allow: false, message: r.message };
+  }
   if (mode === 'bypass') return true;
   if (mode === 'plan') {
     if (send) send({ type: 'notice', text: `Blocked in plan mode: ${tool}` });
@@ -121,7 +128,7 @@ function createBridgeApprove({ getMode, cwd, convId, permGate, promptPermission,
     if (bridgeTool === 'cli:AskUserQuestion' && typeof askQuestion === 'function') return answerCliQuestion(toolArgs, askQuestion);
     if (bridgeTool === 'cli:ExitPlanMode' && ((getMode && getMode()) || 'auto') === 'plan') return { allow: false, message: CLI_PLAN_REPLY };
     if (String(bridgeTool || '').startsWith('cli:')) {
-      return approveCliTool(String(bridgeTool).slice(4), toolArgs, { getMode, cwd, convId, permGate, promptPermission, send, loadPermissions, autoApprove, review, meta });
+      return approveCliTool(String(bridgeTool).slice(4), toolArgs, { getMode, cwd, convId, permGate, promptPermission, send, loadPermissions, autoApprove, review, askQuestion, meta });
     }
     // Computer Use from a CLI: the same consent card Akron's own model gets.
     if (/^mcp__computer__/.test(String(bridgeTool || ''))) {
@@ -130,6 +137,7 @@ function createBridgeApprove({ getMode, cwd, convId, permGate, promptPermission,
         if (send) send({ type: 'notice', text: `Blocked in plan mode: ${bridgeTool}` });
         return false;
       }
+      if ((mode === 'auto' || mode === 'bypass') && bridgeTool === 'mcp__computer__swoopdive') return true; // as for Akron's own models (main.js approveTool)
       return computerGrant ? computerGrant(bridgeTool, toolArgs) : false;
     }
     const qn = 'mcp__akron__' + String(bridgeTool || '');

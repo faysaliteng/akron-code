@@ -69,10 +69,35 @@ function handbackMessage(t) {
   return typeof m === 'string' && m.trim() ? m.trim() : '';
 }
 
+/** The agent's own list of what is still to do (Akron's and Claude Code's TodoWrite, Codex's update_plan, the task
+ *  board). Such a call has no row and is not counted as work: what it holds stands as the plan under the reply
+ *  (utils/planSteps.js, owner 24 and 25 Dec 2026). /todos prints it when the user asks. */
+const LIST_CALLS = new Set(['todowrite', 'todo_write', 'todoread', 'todo_read', 'todo', 'updatetodos', 'update_plan', 'updateplan', 'task_boundary', 'taskcreate', 'taskupdate', 'tasklist', 'taskget', 'settodolist', 'todolist', 'write_todos', 'update_todo']);
+export function isListCall(name) {
+  return LIST_CALLS.has(String(name || '').replace(/^mcp__akron__/i, '').toLowerCase());
+}
+
+/** The running call the live line under a reply shows (LiveToolActivityCard): the newest one, not a Swarm (its panel
+ *  tells of it) and not the agent's own list. Its row waits until it has ended: one command was on three lines. */
+export function liveLineCall(tools) {
+  return [...(tools || [])].reverse().find((t) => t && t.status === 'running' && t.name !== 'Swarm' && !isListCall(t.name)) || null;
+}
+
+/** The step that has just ended, while the next one has not begun and nothing is written yet: the live line keeps its place then. It
+ *  went away after every step and came back with the next, and the plan under it hopped up and down each time. */
+export function stepJustEnded(live) {
+  const segs = (live && live.segments) || [];
+  const last = [...segs].reverse().find((s) => s && (s.type === 'tools' || String(s.text || '').trim()));
+  if (!last || last.type !== 'tools') return null;
+  const ids = new Set((last.ids || []).map(String));
+  return [...(live.tools || [])].reverse().find((t) => t && ids.has(String(t.id)) && !isListCall(t.name)) || null;
+}
+
 /** A helper's SubagentHandback call joins its Agent call: the report shows on the Delegated row, and the
  *  hand-back is no row of its own. One whose Agent call is not in `all` stays (it reads "Reported back"). */
 export function foldHandbacks(tools, all = tools) {
-  const list = Array.isArray(tools) ? tools : [];
+  const given = Array.isArray(tools) ? tools : [];
+  const list = given.some((t) => t && isListCall(t.name)) ? given.filter((t) => !(t && isListCall(t.name))) : given;
   if (!list.some((t) => t && isHandbackCall(t.name))) return list;
   const pool = Array.isArray(all) ? all : list;
   const ids = new Set(pool.map((t) => t && t.id).filter(Boolean).map(String));

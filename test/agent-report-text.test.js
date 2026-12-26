@@ -44,7 +44,7 @@ test('other results: blocks become their text, plain text and other JSON stay as
 
 test('the opened row uses it', () => {
   const views = read('src', 'components', 'chat', 'WorkspaceViews.jsx');
-  assert.match(views, /import \{ toolResultDisplay, isHelperCall, isHandbackCall, foldHandbacks \} from '\.\.\/\.\.\/utils\/toolResultText\.js';/);
+  assert.match(views, /import \{ toolResultDisplay, isHelperCall, isHandbackCall, isListCall, foldHandbacks, liveLineCall, stepJustEnded \} from '\.\.\/\.\.\/utils\/toolResultText\.js';/);
   assert.match(views, /const out = toolResultDisplay\(name, t\.result, t\);/); // item 93 F3: the row passes itself (its hand-back)
   assert.doesNotMatch(views, /const out = t\.result != null \? String\(t\.result\) : '';/);
 });

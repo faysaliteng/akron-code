@@ -33,9 +33,6 @@ window.matchMedia?.(LESS_MOTION).addEventListener?.("change", showLogos);
 const providerSel = $("provider-select");
 const modelSel = $("model-select");
 const needProviderEl = $("need-provider");
-const planEl = $("plan");
-const planStepsEl = $("plan-steps");
-const planStatusEl = $("plan-status");
 const orchToggle = $("orch-toggle");
 const orchStatus = $("orch-status");
 
@@ -64,7 +61,6 @@ const urlTabId = panelTabId(location.href);
 const stepEls = new Map();
 const planToolIds = new Set();
 const streamBubbles = new Map();
-let activePlanRecord = null;
 let keepaliveTimer = null;
 let prompts = [];
 let schedules = [];
@@ -184,7 +180,6 @@ function clearMessagesDom() {
   stepEls.clear();
   planToolIds.clear();
   streamBubbles.clear();
-  activePlanRecord = null;
 }
 
 function createStaticSvg(paths, viewBox = "0 0 24 24") {
@@ -193,163 +188,6 @@ function createStaticSvg(paths, viewBox = "0 0 24 24") {
   svg.setAttribute("aria-hidden", "true");
   svg.innerHTML = paths;
   return svg;
-}
-
-function syncInlinePlanCard(rec) {
-  if (!rec || !rec.cardEl) return;
-  const total = rec.steps.length;
-  if (!total) return;
-  const normalizedStatus = rec.status === "done" ? "done" : "in_progress";
-  const isLive = normalizedStatus !== "done" && running;
-  const doneCount = normalizedStatus === "done"
-    ? total
-    : (rec.completedTools > 0 ? Math.min(total - 1, rec.completedTools) : 0);
-  const pct = total ? Math.round((doneCount / total) * 100) : 0;
-
-  rec.cardEl.classList.toggle("is-live", isLive);
-  rec.cardEl.classList.toggle("is-done", normalizedStatus === "done");
-  rec.cardEl.classList.toggle("collapsed", !rec.open);
-
-  rec.iconEl.replaceChildren(
-    isLive
-      ? (() => { const sp = document.createElement("span"); sp.className = "plan-spin-ring"; return sp; })()
-      : createStaticSvg('<path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>')
-  );
-
-  rec.titleEl.textContent = isLive
-    ? `Progress · ${doneCount}/${total} steps`
-    : normalizedStatus === "done"
-      ? `Completed · ${total}/${total} steps`
-      : `Plan · ${doneCount}/${total} steps`;
-
-  rec.fillEl.style.width = `${pct}%`;
-  rec.ratioEl.textContent = `${doneCount}/${total}`;
-  rec.caretEl.textContent = rec.open ? "▴" : "▾";
-  rec.headBtn.setAttribute("aria-expanded", String(!!rec.open));
-  rec.listEl.hidden = !rec.open;
-
-  rec.listEl.replaceChildren();
-  rec.steps.forEach((step, idx) => {
-    let rowState = "pending";
-    if (normalizedStatus === "done" || idx < doneCount) rowState = "completed";
-    else if (idx === doneCount && isLive) rowState = "in_progress";
-
-    const row = document.createElement("div");
-    row.className = `live-plan-row ${rowState}`;
-
-    const mark = document.createElement("span");
-    mark.className = "live-plan-mark";
-    if (rowState === "completed") {
-      mark.appendChild(createStaticSvg('<path d="M20 6L9 17l-5-5"/>'));
-    } else if (rowState === "in_progress") {
-      const dots = document.createElement("span");
-      dots.className = "live-dots-loader";
-      dots.setAttribute("aria-hidden", "true");
-      dots.innerHTML = "<i></i><i></i><i></i><i></i>";
-      mark.appendChild(dots);
-    } else {
-      const dot = document.createElement("span");
-      dot.className = "live-plan-circle";
-      dot.textContent = String(idx + 1);
-      mark.appendChild(dot);
-    }
-
-    const text = document.createElement("span");
-    text.className = "live-plan-text";
-    text.textContent = String(step);
-    row.append(mark, text);
-    rec.listEl.appendChild(row);
-  });
-}
-
-function upsertInlinePlanCard(steps, status) {
-  const list = (Array.isArray(steps) ? steps : []).map((s) => String(s).trim()).filter(Boolean);
-  if (planEl) {
-    planEl.classList.add("hidden");
-    if (planStepsEl) planStepsEl.innerHTML = "";
-  }
-  if (!list.length) {
-    if (activePlanRecord && activePlanRecord.cardEl && !activePlanRecord.cardEl.isConnected) {
-      activePlanRecord = null;
-    }
-    return;
-  }
-
-  const normalizedStatus = status === "done" ? "done" : "in_progress";
-  if (!activePlanRecord || !activePlanRecord.cardEl.isConnected) {
-    const cardEl = document.createElement("div");
-    cardEl.className = "live-plan-card";
-
-    const headBtn = document.createElement("button");
-    headBtn.type = "button";
-    headBtn.className = "live-plan-head";
-
-    const iconEl = document.createElement("span");
-    iconEl.className = "live-plan-ico";
-
-    const titleEl = document.createElement("span");
-    titleEl.className = "live-plan-title";
-
-    const barEl = document.createElement("span");
-    barEl.className = "live-plan-bar";
-    barEl.setAttribute("aria-hidden", "true");
-    const fillEl = document.createElement("span");
-    fillEl.className = "live-plan-fill";
-    barEl.appendChild(fillEl);
-
-    const ratioEl = document.createElement("span");
-    ratioEl.className = "live-plan-ratio";
-
-    const caretEl = document.createElement("span");
-    caretEl.className = "live-plan-caret";
-
-    headBtn.append(iconEl, titleEl, barEl, ratioEl, caretEl);
-
-    const listEl = document.createElement("div");
-    listEl.className = "live-plan-list";
-
-    cardEl.append(headBtn, listEl);
-    addToChat(cardEl);
-    scrollBottom(false);
-
-    const rec = {
-      cardEl,
-      headBtn,
-      iconEl,
-      titleEl,
-      fillEl,
-      ratioEl,
-      caretEl,
-      listEl,
-      steps: list,
-      status: normalizedStatus,
-      open: normalizedStatus !== "done",
-      manualToggle: false,
-      completedTools: 0,
-    };
-
-    headBtn.addEventListener("click", () => {
-      rec.open = !rec.open;
-      rec.manualToggle = true;
-      syncInlinePlanCard(rec);
-    });
-
-    activePlanRecord = rec;
-  } else {
-    activePlanRecord.steps = list;
-    activePlanRecord.status = normalizedStatus;
-    if (!activePlanRecord.manualToggle) {
-      activePlanRecord.open = normalizedStatus !== "done";
-    }
-  }
-
-  syncInlinePlanCard(activePlanRecord);
-}
-
-function renderPlan(steps, status) {
-  const done = status === "done";
-  if (planStatusEl) planStatusEl.textContent = done ? "done" : "in progress";
-  upsertInlinePlanCard(steps, status);
 }
 
 function renderOrchStatus({ active = null, switching = null } = {}) {
@@ -510,10 +348,7 @@ function toolCategorySvg(name) {
 function createStep(id, name, args, phase = "running") {
   if (name === "update_plan") {
     if (id) planToolIds.add(id);
-    if (args && Array.isArray(args.steps) && args.steps.length) {
-      upsertInlinePlanCard(args.steps, args.status || "in_progress");
-    }
-    return null;
+    return null; // its plan is its own business; the chat shows what is being done, not a list of steps
   }
 
   const details = document.createElement("details");
@@ -580,10 +415,6 @@ function finishStep(id, phase, result, image) {
     img.alt = "Screenshot captured by Akron";
     record.details.appendChild(img);
   }
-  if (phase === "done" && activePlanRecord && activePlanRecord.status !== "done") {
-    activePlanRecord.completedTools += 1;
-    syncInlinePlanCard(activePlanRecord);
-  }
   scrollBottom();
 }
 
@@ -648,7 +479,6 @@ function renderConversation(stillRunning = false) {
   stepEls.clear();
   planToolIds.clear();
   streamBubbles.clear();
-  activePlanRecord = null;
   const conv = state.conversation || [];
 
   if (!conv.length) {
@@ -683,10 +513,6 @@ function renderConversation(stillRunning = false) {
     if (record.details.classList.contains("running") && !inFlight.has(id)) {
       finishStep(id, "error", "Interrupted — the extension worker restarted before this step finished.");
     }
-  }
-  if (!stillRunning && activePlanRecord) {
-    if (!activePlanRecord.manualToggle) activePlanRecord.open = false;
-    syncInlinePlanCard(activePlanRecord);
   }
   scrollBottom();
 }
@@ -811,12 +637,6 @@ function setRunning(value) {
   if (!value) {
     actionCount = 0;
     showThinking("");
-    if (activePlanRecord) {
-      if (!activePlanRecord.manualToggle) activePlanRecord.open = false;
-      syncInlinePlanCard(activePlanRecord);
-    }
-  } else if (activePlanRecord) {
-    syncInlinePlanCard(activePlanRecord);
   }
 }
 
@@ -1803,7 +1623,6 @@ function onMessage(msg) {
         ...(state.conversation || []),
         { role: "user", content: msg.text || "" },
       ];
-      activePlanRecord = null;
       appendUser(msg.text || "", msg.images || (msg.image ? [msg.image] : []));
       dismissSkillOffer();
       inputEl.value = "";
@@ -1873,10 +1692,7 @@ function onMessage(msg) {
       break;
     }
     case "plan":
-      // The header says "in progress" or "done". Only the approval prompt asks
-      // the user for anything, and it says so itself.
-      renderPlan(msg.steps, msg.status);
-      break;
+      break; // no list of steps in the chat; the approval prompt shows a plan where it asks for a yes
     case "compacted":
       appendAssistant(msg.text || "Conversation compacted");
       break;
@@ -1915,7 +1731,6 @@ function onMessage(msg) {
           state.conversation = [];
           state.activeEndpoint = null;
           clearMessagesDom();
-          renderPlan([], "done");
           setRunning(false);
           dismissConfirm();
         }
@@ -1946,7 +1761,6 @@ function onMessage(msg) {
     case "cleared":
       state.conversation = [];
       clearMessagesDom();
-      renderPlan([], "done");
       setRunning(false);
       break;
     case "confirm_request":
@@ -2169,6 +1983,8 @@ inputEl.addEventListener("input", () => {
   renderSlashMenu();
 });
 inputEl.addEventListener("keydown", (e) => {
+  // Enter that picks a word in an input method (Japanese, Chinese, Korean) is not Send.
+  if (e.isComposing || e.keyCode === 229) return;
   if (e.key === "Enter" && !e.shiftKey) {
     e.preventDefault();
     hideSlashMenu();

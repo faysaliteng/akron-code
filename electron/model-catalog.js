@@ -229,7 +229,9 @@ function resolveReplacementModel(providerId, missingModel) {
   const famMatch = base.match(/^(claude-(?:opus|sonnet|haiku|fable)|gemini-[0-9.]+|gpt-[0-9.]+|grok-[0-9.]+|kimi-k[0-9.]+|glm-[0-9.]+|deepseek)/i);
   if (famMatch) {
     const fam = famMatch[1].toLowerCase();
-    const sameFam = list.filter((e) => e.id.toLowerCase().startsWith(fam));
+    // A small model is no replacement for a full one: gpt-5-4 became gpt-5.6-luna, although the plan's default was there.
+    const small = (m) => /(?:^|[-.])(?:mini|nano|luna|lite|flash|fast|haiku)(?:-|$)/i.test(String(m || ''));
+    const sameFam = list.filter((e) => e.id.toLowerCase().startsWith(fam) && (small(base) || !small(e.id)));
     if (sameFam.length) {
       sameFam.sort((a, b) => b.id.localeCompare(a.id, undefined, { numeric: true, sensitivity: 'base' }));
       return sameFam[0];
@@ -268,7 +270,7 @@ function thinkingCapabilitiesFor(model, providerId) {
   // Heuristic fallback before live catalog warms or for API-key endpoints
   const nonThinking = /\b(gpt-4o(?:-mini)?|gpt-4-turbo|gpt-3\.5|claude-3-(?:haiku|sonnet|opus)|claude-2|llama-?3\.[0-3]?|mistral-7b)\b/i;
   if (nonThinking.test(id)) return { supported: false, levels: [], variants: null, discrete: false };
-  const hasXHigh = /\b(gpt-5\.[1-9]|codex|claude-opus-5|gemini-4-neon|gemini-4-hydrogen|gemini-4-orchestrator|gemini-pro-orchestrator)\b|-xhigh$/i.test(id);
+  const hasXHigh = /\b(gpt-5\.[1-9]|codex|claude-(?:opus|sonnet|haiku|fable|mythos)-5|gemini-4-neon|gemini-4-hydrogen|gemini-4-orchestrator|gemini-pro-orchestrator)\b|-xhigh$/i.test(id);
   const discreteSuffix = /-(minimal|low|medium|high|xhigh)$/i.exec(id);
   if (discreteSuffix) {
     return {

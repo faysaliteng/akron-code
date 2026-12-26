@@ -84,7 +84,7 @@ test('runAgent gives up after two nudges and says the steps were not done', asyn
   if (why) { t.skip(why); return; }
   const { bodies, events } = await run([FAKE]);
   assert.equal(bodies.length, 1 + ng.MAX_NUDGES, 'no endless loop');
-  const said = events.filter((e) => e.type === 'text' || e.type === 'delta').map((e) => e.delta || e.text || '').join('');
+  const said = events.filter((e) => e.type === 'delta').map((e) => e.text).join(''); // the only event with reply text that the chat, the phone and the command line read
   assert.match(said, /Not done:/);
 });
 

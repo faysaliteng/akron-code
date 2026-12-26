@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { ErrorBoundary } from '../common/ErrorBoundary.jsx';
 import { LookLayoutCard, WorkStyleCard, PluginAppearanceCard } from '../firstrun/FirstRunSettings.jsx';
 import { NetworkPrivacyCard } from './NetworkPrivacyCard.jsx';
 import { DocsIndexCard } from './DocsIndexCard.jsx'; // @docs index (Cursor parity)
@@ -7,16 +8,19 @@ import { formatFooterModelSummary } from '../../utils/sessionModelState.js';
 import { Icon } from '../Icon.jsx';
 import { LOCALES } from '../../i18n.js';
 import { normBase, LOCAL_BASE } from '../../providerstatus-ui.mjs';
-import { useVoiceDictation } from '../../voice';
+import { VoiceSection } from './VoiceSection.jsx';
 import { PRESETS, PRESET_KEYS, DEFAULT_PROVIDER, useDismiss, SOUND_PRESETS, playUiSound, sendDesktopNotification, HARNESS_PROFILES } from '../../utils/appHelpers.jsx';
 import { isMaskedKey, typedKeyValue } from '../../utils/providerKeyMask.js';
 import { ProjectSettingsPanel } from './ProjectSettingsPanel.jsx';
-import { DeepdivePanel } from '../deepdive/DeepdivePanel.jsx'; // Deepdive: Akron's own computer-use agent
+import { showMatch } from '../../utils/showMatch.js';
+import { tf } from '../../i18n-dom.js';
+import { platformKeys } from '../../ide/shortcuts.js';
+import { SwoopDivePanel, SwoopDiveAnchor } from '../swoopdive/SwoopDivePanel.jsx'; // SwoopDive: Akron's own computer-use agent
 
 const SETTINGS_GROUP_LABELS = { general: 'General', models: 'Models', agent: 'Agent', code: 'Code', integrations: 'Integrations', system: 'System' };
 import { MigrationWizard } from './MigrationWizard.jsx';
 import { PhoneLinkCard } from './PhoneLinkCard.jsx';
-import { AkronTinyCard, ApplicationSettingsSection, AppUpdateSettingsSection, RemoteServerToggle, AppearanceStudioSection, BrowserSettingsSection, ModelsAndLimitsSection, GiveFeedbackSection, MediaStudioApiKeysSection, AutoSwitchBrainSection, FreeLLMAPISection } from './ExtendedSettingsPanels.jsx';
+import { AkronTinyCard, ApplicationSettingsSection, AppUpdateSettingsSection, RemoteServerToggle, AppearanceStudioSection, BrowserSettingsSection, ModelsAndLimitsSection, GiveFeedbackSection, MediaStudioApiKeysSection, AutoSwitchBrainSection, FreeLLMAPISection, linkedAppearance } from './ExtendedSettingsPanels.jsx';
 import { syncProviderForOrchestratorToggle } from '../../utils/settingsPersistence.js';
 import { hasConfiguredOrchestratorModels, ORCH_SETUP_NOTICE } from '../../utils/tutorialPresets.js';
 import { OrchPaidProvidersPanel } from './OrchPaidProvidersPanel.jsx';
@@ -45,6 +49,9 @@ import { nextIndex } from '../../utils/a11y.js';
 import { SettingsSyncCard } from './SettingsSyncCard.jsx';
 import { EditorBehaviourCard, NumberDraftInput } from './EditorBehaviourCard.jsx';
 import { ShortcutsEditor } from './ShortcutsEditor.jsx';
+
+// Words the settings search also knows for a section, next to the list in App.jsx.
+const MORE_SEARCH_WORDS = { security: 'swoopdive live agent mouse keyboard whole screen ask before sending memory remembers' };
 
 // Round 40: a text field that saves on blur / Enter / close, not per keystroke. Typed per
 // keystroke, a base URL being retyped was saved empty (and half-typed) to disk each time.
@@ -139,7 +146,7 @@ export function SettingsModalBody({
   mcpServers = [], mcpForm, setMcpForm, connectMcp, disconnectMcp,
   memory = [], addMemory, clearMemory, refreshMemory, convs = [], setConvs = null, onJumpToMessage,
   notebooks = [], activeNotebook, notebookCells = [], setNotebookCells, openNotebook, newNotebook, saveActiveNotebook, deleteActiveNotebook,
-  cwd, setCwd, activeId, projects = [], setProjects, activeProject = null, setActiveProject,
+  cwd, setCwd, projectCwd = '', projectId = '', activeId, projects = [], setProjects, activeProject = null, setActiveProject,
   onOpenGdrive, gdriveState,
   envState, refreshEnvState, onSwitchEnvironment, setError, setNotice, onOpenBrowserUrl,
 }) {
@@ -181,6 +188,11 @@ export function SettingsModalBody({
   // Keyboard users start on the open section in the list (Up/Down then switch sections), unless
   // Settings opened to type something: a key for a picked model, or one media key.
   const navRef = useRef(null);
+  // The page that is open stays in view in the list, also where the list is a strip (a narrow window).
+  useEffect(() => {
+    const show = () => { const b = navRef.current && navRef.current.querySelector(`[data-section="${section}"]`); if (b && b.scrollIntoView) b.scrollIntoView({ block: 'nearest', inline: 'center' }); };
+    show(); window.addEventListener('resize', show); return () => window.removeEventListener('resize', show);
+  }, [section]);
   useEffect(() => {
     if (pendingPreset || focusMediaKey) return undefined;
     const t = setTimeout(() => {
@@ -246,7 +258,12 @@ export function SettingsModalBody({
       const first = r && r.ok && r.models && r.models[0];
       if (first) {
         const base = r.base || 'http://localhost:11434/v1';
-        setProvider((v) => ({ ...v, baseURL: base, model: first.name, apiKey: '', supportsTools: true }));
+        // Hunt 61: drop the subscription account too (as applyOllamaModel does), or the next turn still
+        // goes to it. A model of this server that is already in use stays in use.
+        setProvider((v) => {
+          const keep = !v.oauthProvider && normBase(v.baseURL) === normBase(base) && r.models.some((m) => m.name === v.model);
+          return { ...v, baseURL: base, model: keep ? v.model : first.name, apiKey: '', supportsTools: true, oauthProvider: '', transport: '', accessToken: '', oauth: false };
+        });
         setKeyForEntry(base, '');
       }
       return r;
@@ -307,8 +324,11 @@ export function SettingsModalBody({
       const res = await window.autobot.extBridgeInstallBrowser(browserId ? { browserId } : {});
       if (res && res.ok) {
         const targets = (res.registeredTargets || []).map((t) => t.name).join(', ');
+        const byHand = (res.manualTargets || []).map((t) => t.name).join(' and ');
         setExtActionMsg(
-          targets
+          byHand
+            ? `${targets ? `✅ Added Akron Browser Bot to: ${targets}. ` : ''}Add it to ${byHand} by hand: open the Extensions page of the browser, turn on Developer mode, click "Load unpacked" and pick this folder (it is open now): ${res.extensionDir}`
+            : targets
             ? `✅ Added Akron Browser Bot (${res.extensionId}) to: ${targets}. Folder synced at ${res.extensionDir}`
             : `✅ Synced standalone CRX3 & unpacked folder at ${res.extensionDir} (${res.extensionId}). Click "Launch Browser with Extension Pre-Loaded" or load unpacked in chrome://extensions.`
         );
@@ -343,16 +363,6 @@ export function SettingsModalBody({
     const id = setVisibleInterval(refreshExtStatus, 3000, { idleMs: 15000 });
     return () => clearVisibleInterval(id);
   }, [section, refreshExtStatus]);
-
-  // Voice tester inside Voice settings tab
-  const [voiceTestOut, setVoiceTestOut] = useState('');
-  const [voiceTestErr, setVoiceTestErr] = useState('');
-  const testVoice = useVoiceDictation({
-    engine: settings.voiceEngine || 'auto',
-    lang: settings.voiceLang || 'en-US',
-    onTranscript: (t) => setVoiceTestOut(t),
-    onError: (e) => setVoiceTestErr(e),
-  });
 
   // Worktrees & local Server info
   const [wtInfo, setWtInfo] = useState({ isRepo: false, root: null, worktrees: [] });
@@ -396,7 +406,7 @@ export function SettingsModalBody({
   const qWords = q.replace(/-/g, ' ').split(/\s+/).filter(Boolean);
   const visibleSections = q
     ? SETTINGS_SECTIONS.filter((s) => {
-      const hay = `${s.label} ${s.keys} ${s.sub}`.toLowerCase().replace(/-/g, ' ');
+      const hay = `${s.label} ${tf(s.label)} ${s.keys} ${s.sub} ${tf(s.sub)} ${MORE_SEARCH_WORDS[s.id] || ''}`.toLowerCase().replace(/-/g, ' ');
       return qWords.every((w) => hay.includes(w));
     })
     : SETTINGS_SECTIONS;
@@ -416,7 +426,7 @@ export function SettingsModalBody({
     if (id === 'rea') return reaInfo && reaInfo.connected ? `${reaInfo.toolCount}` : (reaInfo && reaInfo.available ? 'Ready' : '');
     if (id === 'browser') return extStatus && extStatus.extensionConnected ? 'Live' : extStatus && extStatus.shared ? 'Shared' : '8766';
     if (id === 'server') return extStatus && extStatus.shared ? 'Shared' : '8766';
-    if (id === 'voice') return settings.voiceEngine === 'local' ? 'Whisper' : 'Auto';
+    if (id === 'voice') return settings.voiceWake === true && settings.voiceEngine !== 'gateway' ? 'Standby' : settings.voiceRead === true ? 'Reads aloud' : '';
     if (id === 'security') return permissions;
     if (id === 'appearance') return settings.theme || 'dark';
     if (id === 'about') return appVer ? `v${appVer}` : '';
@@ -436,6 +446,7 @@ export function SettingsModalBody({
             <input aria-label="Search settings…"
               value={navFilter}
               onChange={(e) => setNavFilter(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing && q && visibleSections[0]) { setSection(visibleSections[0].id); showMatch(() => bodyRef.current, q); } }}
               placeholder="Search settings…"
             />
           </div>
@@ -465,7 +476,7 @@ export function SettingsModalBody({
                     className={'settings-nav-btn' + (section === s.id ? ' on' : '')}
                     data-section={s.id}
                     aria-current={section === s.id ? 'page' : undefined}
-                    onClick={() => setSection(s.id)}
+                    onClick={() => { setSection(s.id); if (q) showMatch(() => bodyRef.current, q); }}
                   >
                     <Icon name={s.icon} size={15} />
                     <span>{s.label}</span>
@@ -502,6 +513,7 @@ export function SettingsModalBody({
 
           <div className="settings-body" ref={bodyRef}>
             <div className="settings-body-inner">
+            <ErrorBoundary key={section}>
             {section === 'providers' && (
               <>
                 {stage && (
@@ -647,7 +659,7 @@ export function SettingsModalBody({
                 <div className="settings-card">
                   <TypographySettingsSection
                     typography={settings.typography}
-                    onChange={(nextTypo) => setSettings({ ...settings, typography: nextTypo })}
+                    onChange={(nextTypo) => setSettings({ ...settings, ...linkedAppearance(settings.typography, nextTypo), typography: nextTypo })}
                     setNotice={setNotice}
                   />
                 </div>
@@ -898,7 +910,10 @@ export function SettingsModalBody({
                       onClick={async () => {
                         setCtMsg('');
                         try {
-                          await window.autobot.customToolSave(ctDraft);
+                          // Hunt 61: "no" in the native question comes back as { ok: false }, not as an error; the
+                          // draft was wiped with "Saved" for a tool that was never saved.
+                          const r = await window.autobot.customToolSave(ctDraft);
+                          if (r && r.ok === false) { setCtMsg(r.error || 'Not saved.'); return; }
                           setCtMsg(`Saved tool "${ctDraft.name}".`);
                           setCtDraft({ name: '', description: '', runtime: 'node', script: 'const args = JSON.parse(process.env.TOOL_ARGS_JSON || "{}");\nconsole.log("ok", args);' });
                           refreshCustomTools();
@@ -1092,7 +1107,7 @@ export function SettingsModalBody({
                     </button>
                   </div>
                   {extActionMsg && (
-                    <div className="muted" style={{ marginTop: 8, fontSize: 12, color: extActionMsg.startsWith('⚠️') ? '#f59e0b' : '#34d399' }}>
+                    <div className="muted" style={{ marginTop: 8, fontSize: 12, color: extActionMsg.startsWith('⚠️') ? 'var(--warn-ink, #f59e0b)' : 'var(--ok-ink, #34d399)' }}>
                       {extActionMsg}
                     </div>
                   )}
@@ -1120,50 +1135,7 @@ export function SettingsModalBody({
               </>
             )}
 
-            {section === 'voice' && (
-              <>
-                <div className="settings-card">
-                  <h3><Icon name="Microphone" size={14} /> Built-In Voice Model &amp; Dictation</h3>
-                  <p className="muted" style={{ marginTop: 0 }}>
-                    Speak into the composer or Code Review comments, or turn on Voice conversation in the composer's answer tools to talk and hear each answer read aloud. Speech is turned into text by your provider's Whisper endpoint when one is set up, by whisper.cpp (whisper-cli) with a ggml model already on this computer, or by the built-in offline Whisper model.
-                  </p>
-                  <div className="row">
-                    <label>Voice recognition engine
-                      <select value={settings.voiceEngine || 'auto'} onChange={(e) => setSettings({ ...settings, voiceEngine: e.target.value })}>
-                        <option value="auto">Auto (Gateway Whisper → whisper.cpp → Built-in Offline Whisper)</option>
-                        <option value="local">On this computer only (whisper.cpp → Built-in Whisper)</option>
-                        <option value="gateway">Gateway Whisper only</option>
-                      </select>
-                    </label>
-                    <label>Dictation language
-                      <select value={settings.voiceLang || 'en-US'} onChange={(e) => setSettings({ ...settings, voiceLang: e.target.value })}>
-                        <option value="en-US">English (US)</option>
-                        <option value="en-GB">English (UK)</option>
-                        <option value="pl-PL">Polish</option>
-                        <option value="de-DE">German</option>
-                        <option value="es-ES">Spanish</option>
-                        <option value="fr-FR">French</option>
-                        <option value="ja-JP">Japanese</option>
-                        <option value="zh-CN">Chinese</option>
-                      </select>
-                    </label>
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 6 }}>
-                    <button type="button" className={'btn-mini ' + (testVoice.state !== 'idle' ? 'primary' : '')} onClick={testVoice.toggle}>
-                      <Icon name={testVoice.state === 'transcribing' ? 'Spinner' : 'Microphone'} size={13} className={testVoice.state === 'transcribing' ? 'spin' : ''} />
-                      {testVoice.state === 'recording' ? ` Stop recording (${testVoice.seconds}s)` : (testVoice.state === 'transcribing' ? ' Transcribing…' : ' Test Microphone')}
-                    </button>
-                    {testVoice.statusNote && <span className="muted" style={{ margin: 0 }}>{testVoice.statusNote}</span>}
-                    {voiceTestErr && <span style={{ color: '#f87171', fontSize: 12 }}>{voiceTestErr}</span>}
-                  </div>
-                  {voiceTestOut && (
-                    <div className="ct-row" style={{ marginTop: 10 }}>
-                      <span>Heard: <b>{voiceTestOut}</b></span>
-                    </div>
-                  )}
-                </div>
-              </>
-            )}
+            {section === 'voice' && <VoiceSection settings={settings} setSettings={setSettings} />}
 
             {section === 'environments' && (
               <>
@@ -1197,43 +1169,10 @@ export function SettingsModalBody({
                   </div>
                   <p className="muted">{T('code.permissions.hint')}</p>
                   <label className="check"><input type="checkbox" checked={!!features.trustedFolders} onChange={(e) => saveFeat({ ...features, trustedFolders: e.target.checked })} /> Trusted folders (pre-approve shell exec in these dirs)</label>
-                  <label className="check"><input type="checkbox" checked={!!features.computerUse} onChange={(e) => saveFeat({ ...features, computerUse: e.target.checked })} /> Computer Use (3-OS screen + mouse glide + keyboard + emerald HUD)</label>
                   <label className="check" data-testid="auto-review-toggle" title="Ordinary work runs at once. A push, a password or key, an upload, a delete outside the project, a global install or a message sent for you is checked first by a small fast model against what you asked; if it is not clearly what you asked for, you get the Allow card."><input type="checkbox" checked={features.autoReview !== false} onChange={(e) => saveFeat({ ...features, autoReview: e.target.checked })} /> Auto-Review in Auto mode: risky actions are checked against what you asked before they run</label>
-                  <label className="check"><input type="checkbox" checked={!!features.autoApproveAgentTools} onChange={(e) => saveFeat({ ...features, autoApproveAgentTools: e.target.checked })} /> Always allow everything: commands, Computer Use and Akron&apos;s own tools (never asks, like Bypass)</label>
-                  <label className="check"><input type="checkbox" checked={!!features.computerUseTeach} onChange={(e) => saveFeat({ ...features, computerUseTeach: e.target.checked })} /> Computer Use — teach &amp; watch/record</label>
-                  <label className="check" data-testid="cu-verify-toggle" title="After each click, typed text, key, ax_click or drag, Akron compares the screen and the focused control before and after; if nothing changed it retries once and tells the agent."><input type="checkbox" checked={features.computerUseVerify !== false} onChange={(e) => saveFeat({ ...features, computerUseVerify: e.target.checked })} /> Computer Use — check every action for a visible change (retry once)</label>
-                  <div style={{ display: 'flex', gap: 8, margin: '6px 0 10px', flexWrap: 'wrap' }}>
-                    <button
-                      type="button"
-                      className="btn-mini"
-                      data-testid="cu-preview-hud-btn"
-                      onClick={async () => {
-                        try {
-                          const r = await window.autobot?.computerUsePreviewHud?.();
-                          if (setNotice) setNotice(r && r.previewed ? 'Previewing Computer Use HUD + Stop pill…' : 'HUD preview ready (macOS/Win11/Linux desktop).');
-                        } catch (_) {}
-                      }}
-                    >
-                      Preview Emerald Screen HUD
-                    </button>
-                    <button
-                      type="button"
-                      className="btn-mini"
-                      data-testid="cu-doctor-btn"
-                      onClick={async () => {
-                        try {
-                          const d = await window.autobot?.computerUseDoctor?.();
-                          if (setNotice && d) setNotice(d.ready
-                            ? `Computer Use (${d.platform}): Ready · ${d.screen?.width || 0}x${d.screen?.height || 0}`
-                            : `Computer Use (${d.platform}): missing ${(d.missing && d.missing.length ? d.missing.join(' + ') : 'OS permissions')} — ${d.hint || 'open System Settings › Privacy & Security and enable it for Akron Code.'}`);
-                        } catch (_) {}
-                      }}
-                    >
-                      Check 3-OS Driver Status
-                    </button>
-                  </div>
-                  <label className="check" data-testid="deepdive-toggle" title="Akron's own computer-use agent: it reads the front app's controls as numbered elements, plans one command per line with your model and acts on the elements. Background mode leaves the pointer to you; any move or keystroke of yours pauses it. macOS first."><input type="checkbox" checked={!!features.deepdive} onChange={(e) => saveFeat({ ...features, deepdive: e.target.checked })} /> Deepdive — Akron&apos;s own computer-use agent (element overlay, background mode, voice)</label>
-                  {features.deepdive && <DeepdivePanel settings={settings} setNotice={setNotice} />}
+                  <label className="check"><input type="checkbox" checked={!!features.autoApproveAgentTools} onChange={(e) => saveFeat({ ...features, autoApproveAgentTools: e.target.checked })} /> Always allow everything: commands, SwoopDive and Akron&apos;s own tools (never asks, like Bypass)</label>
+                  <SwoopDiveAnchor /><label className="check" data-testid="swoopdive-toggle" title="Akron uses your computer through SwoopDive only: it sees your whole screen and does a job with a pointer of its own, in any app and any browser. Turn it on for a chat with the button at the message box, or just ask: the agent starts it when a job needs the screen. The chat's own model drives it. Escape or Stop ends it. Works on macOS and Windows."><input type="checkbox" checked={!!features.deepdive && features.computerUse !== false} onChange={(e) => saveFeat({ ...features, deepdive: e.target.checked, computerUse: e.target.checked })} /> SwoopDive — Akron&apos;s computer use (any app, any browser)</label>
+                  {features.deepdive && features.computerUse !== false && <SwoopDivePanel settings={settings} setNotice={setNotice} />}
                   <label className="check"><input type="checkbox" checked={!!features.chrome} onChange={(e) => saveFeat({ ...features, chrome: e.target.checked })} /> Chrome control (CDP)</label>
                   {features.chrome && (
                     <div className="row">
@@ -1290,7 +1229,7 @@ export function SettingsModalBody({
             {section === 'memory' && (
               <>
                 <div className="settings-card">
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                  <div className="settings-card-head" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                     <h3 style={{ margin: 0 }}><Icon name="Memory" size={14} /> Long-Term Memory</h3>
                     <button type="button" className="btn-mini" onClick={() => setSection('agentsmd')}>Edit AGENTS.md →</button>
                   </div>
@@ -1445,8 +1384,10 @@ export function SettingsModalBody({
                     </label>
                   </div>
                   <LinkOpenRow />
-                  <label className="check"><input type="checkbox" checked={!!settings.launchAtLogin} onChange={(e) => setSettings({ ...settings, launchAtLogin: e.target.checked })} /> Launch Akron Code at login</label>
-                  <label className="check"><input type="checkbox" checked={!!features.quickEntry} onChange={(e) => saveFeat({ ...features, quickEntry: e.target.checked })} /> Quick Entry (global hotkey CmdOrCtrl+Shift+Space)</label>
+                  {window.autobot && window.autobot.storeCopy
+                    ? <p className="muted">To start Akron Code when you sign in, turn it on in Windows Settings › Apps › Startup.</p>
+                    : <label className="check"><input type="checkbox" checked={!!settings.launchAtLogin} onChange={(e) => setSettings({ ...settings, launchAtLogin: e.target.checked })} /> Launch Akron Code at login</label>}
+                  <label className="check"><input type="checkbox" checked={!!features.quickEntry} onChange={(e) => saveFeat({ ...features, quickEntry: e.target.checked })} /> {tf('Quick Entry (global hotkey {keys})', { keys: platformKeys('⌘⇧Space') })}</label>
                 </div>
                 <WorkStyleCard settings={settings} setSettings={setSettings} />
                 <SettingsSyncCard setNotice={setNotice} />
@@ -1459,12 +1400,11 @@ export function SettingsModalBody({
             )}
 
             {section === 'project' && (
-              <ProjectSettingsPanel
-                cwd={cwd}
-                setCwd={setCwd}
+              <ProjectSettingsPanel // opened from a project's gear: that project, not the open chat's folder
+                cwd={projectCwd || cwd}
                 projects={projects}
                 setProjects={setProjects}
-                activeProject={activeProject}
+                activeProject={projects.some((p) => p.id === projectId) ? projectId : activeProject}
                 setActiveProject={setActiveProject}
                 skills={skills}
                 mcpServers={mcpServers}
@@ -1485,12 +1425,13 @@ export function SettingsModalBody({
             )}
 
             <ResetSectionFooter key={section} section={section} label={activeMeta.label} settings={settings} setSettings={setSettings} features={features} saveFeat={saveFeat} setNotice={setNotice} />
+            </ErrorBoundary>
             </div>
           </div>
 
           <footer className="settings-foot">
             <div className="settings-foot-inner">
-              <span className="muted" style={{ margin: 0 }}>{formatFooterModelSummary(provider, orchestrator)}</span>
+              <span className="muted" style={{ margin: 0 }} title={formatFooterModelSummary(provider, orchestrator)}>{formatFooterModelSummary(provider, orchestrator)}</span>
               <div className="modal-actions">
                 <button onClick={testProvider}>Test connection</button>
                 <button className="primary" onClick={onClose}>{T('settings.done')}</button>

@@ -40,15 +40,14 @@ async function run() {
     }
   }
 
-  // 4. Inline plan card structure & update_plan dedup in sidepanel.js + sidepanel.html
+  // 4. No list of steps in the chat of the side panel (owner's rule), and its other parts
   const html = fs.readFileSync(path.join(EXT_DIR, 'sidepanel', 'sidepanel.html'), 'utf8');
   const js = fs.readFileSync(path.join(EXT_DIR, 'sidepanel', 'sidepanel.js'), 'utf8');
 
-  ok('floating #plan above messages is permanently hidden stub', html.includes('<div id="plan" class="hidden" aria-hidden="true">'));
   ok('sidepanel.html preserves <title>Akron Browser Bot</title> & akronlogic.com', html.includes('<title>Akron Browser Bot</title>') && html.includes('akronlogic.com'));
   ok('sidepanel.html includes #active-tab-pill, #snap-tab-btn, #grab-selection-btn', html.includes('id="active-tab-pill"') && html.includes('id="snap-tab-btn"') && html.includes('id="grab-selection-btn"'));
-  ok('sidepanel.js renders .live-plan-card inline inside #messages', js.includes('cardEl.className = "live-plan-card"') && js.includes('addToChat(cardEl)'));
-  ok('sidepanel.js suppresses duplicate update_plan step card', js.includes('if (name === "update_plan")') && js.includes('planToolIds.add(id)'));
+  ok('the side panel draws no plan card and no list of steps', !/live-plan|plan-steps|renderPlan/.test(js + html));
+  ok('update_plan leaves no row in the chat', /if \(name === "update_plan"\) \{\s*if \(id\) planToolIds\.add\(id\);\s*return null;/.test(js));
   ok('updateGifButton preserves #gif-btn icon via #gif-btn-label', js.includes('$("gif-btn-label")') && !js.includes('btn.textContent = gifBusy'));
 
   console.log(`\nALL CHECKS PASSED (${pass})\n`);

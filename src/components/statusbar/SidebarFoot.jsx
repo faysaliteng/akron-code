@@ -4,6 +4,7 @@ import { Popover } from './Popover.jsx';
 import { revealDisabledReason } from './corners.js';
 import { tf } from '../../i18n-dom.js';
 import '../../styles/statusbar-corners.css';
+import { reloadPage } from '../../utils/reloadPage.js';
 
 const RELEASES_URL = 'https://akroncode.dev/changelog';
 const COMMUNITY_URL = 'https://akroncode.dev/community';
@@ -35,7 +36,7 @@ export function SidebarFoot({ collapsed, activeId, panel, setPanel, openSettings
   const restart = async () => {
     setHelpOpen(false);
     if (running > 0 && !window.confirm(running === 1 ? tf('An agent is working. Restart Akron anyway? Its turn stops.') : tf('{count} agents are working. Restart Akron anyway? Their turns stop.', { count: running }))) return;
-    try { if (api && api.relaunchApp) await api.relaunchApp(); else window.location.reload(); } catch (_) { window.location.reload(); }
+    try { if (api && api.relaunchApp) await api.relaunchApp(); else reloadPage(); } catch (_) { reloadPage(); }
   };
   const help = [
     { icon: 'Keyboard', label: 'Keyboard shortcuts', keys: mod + '/', onClick: go(() => openSettingsAt('shortcuts')) },

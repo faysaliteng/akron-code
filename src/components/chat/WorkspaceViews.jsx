@@ -1,11 +1,13 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import DOMPurify from 'dompurify';
+import { stayAtEnd } from '../../utils/stayAtEnd.js';
 import hljs from 'highlight.js/lib/common';
 import { Icon, ModelLogo } from '../Icon.jsx';
 import { providerName } from './TokenUsageChip.jsx';
 import ConnectorLogo from '../../ConnectorLogo.jsx';
 import { ctxToastState } from '../../ctx-toast.mjs';
-import { LiveChecklistCard, LiveToolActivityCard, FilesChangedBar, summarizeChangedFiles, countLines, toolDelta } from '../LiveProgress.jsx';
+import { PlanList } from './PlanList.jsx';
+import { LiveToolActivityCard, FilesChangedBar, summarizeChangedFiles, countLines, toolDelta } from '../LiveProgress.jsx';
 import { PromptSuggestions } from './PromptSuggestions.jsx';
 import { ArchivedHistory } from './ArchivedHistory.jsx';
 import { CodeReviewPane } from '../CodeReviewPane.jsx';
@@ -20,6 +22,8 @@ import { ProjectsView, McpView } from '../../features/WorkspacePanels.jsx';
 import { EnvPanel, ContextMeter } from './EnvPanelView.jsx';
 import { shortModel } from '../sidebar/workspaceTree.js';
 import { rewindWarning } from '../../utils/rewindResult.js';
+import { rewindFailureText } from '../../utils/r0-hunt59.js';
+import { tf } from '../../i18n-dom.js';
 import { Avatar } from '../teammates/TeammateHome.jsx';
 export { EnvPanel, ContextMeter };
 import { MindMapView } from '../../ide/lazyViews.jsx'; // markmap loads on first use
@@ -28,22 +32,27 @@ import { isComposingEvent } from '../../utils/imeGuard.js';
 import { applyWorkspaceResult } from '../../utils/workspaceResult.js';
 import { canvasKind } from '../../utils/canvasTypes.js';
 import { fmtTime, fmtDateTime, fmtNumber } from '../../utils/intl.js';
-import { shortcutLabels, platformKeys } from '../../ide/shortcuts';
+import { shortcutLabels, shortcutLabel, platformKeys } from '../../ide/shortcuts';
 import {
   renderMarkdown, svgArtifactDoc, extractCodeBlocks, cleanErr, contextWindowFor, usedTokens, formatContextPct,
-  useTicker, fmtElapsed, shortPath, describeTool, pastVerb, failedVerb, Logo, LinkPreviews, useDismiss,
+  useTicker, fmtElapsed, shortPath, describeTool, doneInWords, pastVerb, failedVerb, Logo, LinkPreviews, useDismiss,
   convToMarkdown, convToHtml, loadJSON, fmtInt, timeGreeting, copyTextToClipboard,
   fmtTokens,
 } from '../../utils/appHelpers.jsx';
 import { swarmHeadline, describeNow } from '../../utils/liveStatus.js';
 import { teamPaneShouldOpen } from '../../utils/teamPane.js';
 import { declinedResult } from '../../utils/agentTerminals.js';
+import { lineDiff } from '../../review-helpers.mjs';
 import { BLOCKED_RE, isBlockedRow, groupKind, describeGroup, backgroundTaskCount, tidySegments, foldThoughts } from '../../utils/toolGroup.js';
 import { stripEchoedTrace } from '../../utils/traceSummary.js';
-import { toolResultDisplay, isHelperCall, isHandbackCall, foldHandbacks } from '../../utils/toolResultText.js';
+import { toolResultDisplay, isHelperCall, isHandbackCall, isListCall, foldHandbacks, liveLineCall, stepJustEnded } from '../../utils/toolResultText.js';
 import { useWorkbenchHiddenRef } from '../KeepAlive.jsx';
+import { visibleMatch } from '../../utils/visibleMatch.js';
+import { shownMessage } from '../../hooks/useJumpToMessage.js';
+import { useChatTail, useSteadyHandlers } from '../../hooks/useChatTail.js';
 import { onActivateKey } from '../../utils/a11y.js';
 import { EmptyState, ErrorState } from '../common/States.jsx';
+import { ErrorBoundary } from '../common/ErrorBoundary.jsx';
 import { EnvExecRows } from './EnvExecRows.jsx'; // dev containers + WSL in the environment picker (1.8.1)
 import { envIcon } from '../../utils/envSwitch.js';
 
@@ -51,11 +60,11 @@ export function RunActivity({ live, thinking, startedAt, swarmInfo = null, subAg
   const now = useTicker(Boolean(live), 500);
   const tools = (live && live.tools) || [];
   const segments = (live && live.segments) || [];
-  const running = tools.find((t) => t.status === 'running');
-  const stTool = live && live.streamingTool;
-  // Plan/approval tools are bookkeeping — the banner says "Working 5 steps"
-  // forever if we let TodoWrite win. Prefer real work, then the current phase.
-  const work = tools.filter((t) => t.name !== 'TodoWrite' && t.name !== 'exitPlanMode');
+  // The agent's own list is no work to show here: it stands as the plan under the reply (PlanList).
+  const running = tools.find((t) => t.status === 'running' && !isListCall(t.name));
+  const stTool = live && live.streamingTool && !isListCall(live.streamingTool.name) ? live.streamingTool : null;
+  // Plan/approval tools are bookkeeping: prefer real work, then the current phase.
+  const work = tools.filter((t) => !isListCall(t.name) && t.name !== 'exitPlanMode');
   const last = running || work[work.length - 1] || null;
   const lastSeg = segments[segments.length - 1];
   // LiveToolActivityCard below the stream renders detailed target/bytes/timer
@@ -82,11 +91,8 @@ export function RunActivity({ live, thinking, startedAt, swarmInfo = null, subAg
     target = w.untilMs && left > 0 ? w.text.replace(/waiting \d+s before retrying/, `retrying in ${left}s`) : w.untilMs ? w.text.replace(/ — waiting \d+s before retrying/, ' — retrying now') : w.text;
     target = target.replace(/\s+/g, ' ').trim().slice(0, 120);
   } else if (liveCardVisible) {
-    // Owner, 7 Dec 2026: "Running tool… 7m 4s" said nothing. Name the step: "Running · huggingface-cli download …".
-    const cur = running || stTool;
-    const d = cur ? describeTool(cur.name, cur.args) : null;
-    label = (d && d.verb ? d.verb : 'Working') + '…';
-    target = (d && d.target) || (stTool && stTool.target) || '';
+    // The line below names the call, with its time ("Running… npm test 6 s"); saying it here too showed every command twice.
+    label = 'Working…';
   } else if (lastSeg && lastSeg.type === 'text' && live && live.content) {
     label = 'Writing…';
   } else if (last) {
@@ -120,7 +126,7 @@ export function RunActivity({ live, thinking, startedAt, swarmInfo = null, subAg
 // (the window comes from the model in the usage record, not from a hardcoded
 // table). It never prints provider token-limit wording: it reports pressure and
 // offers the same action the Environment pane does.
-export function ContextLimitToast({ lastUsage, model, T }) {
+export function ContextLimitToast({ lastUsage, model, T, workbench = '' }) {
   const win = contextWindowFor(model);
   const used = usedTokens(lastUsage);
   // Dismissal is keyed to the tone, so hiding the 70 % warning does not
@@ -137,7 +143,7 @@ export function ContextLimitToast({ lastUsage, model, T }) {
   useEffect(() => {
     if (!visible) return;
     const measure = () => {
-      const box = document.querySelector('.composer');
+      const box = visibleMatch('.composer'); // not the hidden workbench's copy: that one has no size
       if (!box) { setLift(0); return; }
       const r = box.getBoundingClientRect();
       // Distance from the composer's top edge to the bottom of the window,
@@ -147,14 +153,14 @@ export function ContextLimitToast({ lastUsage, model, T }) {
     };
     measure();
     window.addEventListener('resize', measure);
-    const box = document.querySelector('.composer');
+    const box = visibleMatch('.composer');
     const ro = box && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null;
     if (ro) ro.observe(box);
     return () => {
       window.removeEventListener('resize', measure);
       if (ro) ro.disconnect();
     };
-  }, [visible]);
+  }, [visible, workbench]); // Agent and IDE each have their own composer
   if (!visible) return null;
   const label = String(model || '').split('/').pop();
   return (
@@ -207,12 +213,11 @@ export function renderBoardText(text) {
 export function TeamNotes({ swarmInfo, subAgents, onOpen }) {
   const feed = (swarmInfo && Array.isArray(swarmInfo.feed)) ? swarmInfo.feed.slice(-3) : []; // the board on the right has the full feed
   const workers = (subAgents || []).filter((a) => a && a.role !== 'supervisor');
-  const done = workers.filter((a) => a.status === 'done').length;
   return (
     <div className="team-notes" data-testid="team-notes">
       {feed.map((f, i) => <p key={String(f.at) + ':' + i} className="team-note">{f.text}</p>)}
       <button type="button" className="team-open" data-testid="team-open" onClick={onOpen}>
-        {workers.length ? `Team of ${workers.length} · ${done} done` : 'Team'} <span aria-hidden="true">›</span>
+        {workers.length > 1 ? `Team of ${workers.length}` : 'Team'} <span aria-hidden="true">›</span>
       </button>
     </div>
   );
@@ -501,9 +506,14 @@ export function RunLogPanel({ convId }) {
   const visible = events.slice(0, Math.max(1, step));
   const doRewind = async (id) => {
     if (!window.autobot || !window.autobot.rewind) return;
+    // Asks first, like the chat's own Rewind: it also undoes every newer checkpoint (hunt 61).
+    const n = new Set(checkpoints.slice(0, checkpoints.findIndex((c) => c.id === id) + 1).flatMap((c) => (c.files || []).map((f) => f.path))).size;
+    if (!window.confirm(tf('Rewind this turn? Its changes to {n} file(s) are undone in your working folder.', { n }))) return;
     setRewindMsg('');
     try {
       const r = await window.autobot.rewind(convId, id);
+      const failed = rewindFailureText(r);
+      if (failed) { setRewindMsg(failed); return; }
       const rest = Array.isArray(r && r.restored) ? r.restored.length : (Number(r && r.restored) || 0);
       const rem = Array.isArray(r && r.removed) ? r.removed.length : (Number(r && r.removed) || 0);
       const warn = rewindWarning(r);
@@ -610,8 +620,9 @@ export function RunLogPanel({ convId }) {
   );
 }
 
-export function SegmentView({ segments, tools: raw, streaming }) {
+export function SegmentView({ segments, tools: raw, streaming, liveLine = false }) {
   const tools = foldHandbacks(raw); // item 93 F3: a helper's hand-back joins its Delegated row
+  const below = liveLine ? liveLineCall(tools) : null; // the live line under the reply shows it
   const tidy = tidySegments(segments); // item 97: an empty thinking block does not split a run of calls
   // A finished reply in the normal view: all its thinking is one "Thought" line at the top (owner, 13 Dec).
   const list = streaming || transcriptView() !== 'normal' ? tidy : foldThoughts(tidy);
@@ -623,7 +634,7 @@ export function SegmentView({ segments, tools: raw, streaming }) {
       return <ThinkBlock key={'seg-th-' + i} text={txt} streaming={streaming && i === lastIdx} />;
     }
     if (s.type === 'tools') {
-      const rows = (s.ids || []).map((id) => (tools || []).find((t) => t.id === id)).filter(Boolean);
+      const rows = (s.ids || []).map((id) => (tools || []).find((t) => t.id === id)).filter((t) => t && t !== below);
       if (!rows.length) return null;
       return <div className="tools" key={'seg-t-' + i}><ToolGroup rows={rows} streaming={streaming} /></div>;
     }
@@ -648,7 +659,7 @@ function TurnOutline({ messages }) {
   if (turns.length < 3) return null;
   const jump = (id) => {
     setOpen(false);
-    const el = document.getElementById('msg-' + id);
+    const el = shownMessage(id);
     if (el) el.scrollIntoView({ block: 'start', behavior: 'smooth' });
   };
   return (
@@ -671,7 +682,7 @@ function TurnOutline({ messages }) {
   );
 }
 
-function ChatViewInner({ MessageComponent, provider = null, renderLiveSegments, messages, live, thinking, paused, onScrollAway, subAgents, swarmInfo, swarmBoard, planMode, copyBlock, applyBlock, bottomRef, convId, cwd, copyMessage, editMessage, deleteMessage, retryMessage, forkFromMessage, shareFromMessage, conv, exportConv, T, runStartedAt, onToggleEnv, envOpen, onToggleRunLog, runLogOpen, reviewOpen, sessionPaneType, onOpenReview, onTogglePane, onOpenPlugins, onLearnSkill, onRenameConv, onPinConv, onArchiveConv, onSplitConv, onHandOffConv, onDeleteConv, setError, onPromptAction, onOpenInIde, onOpenMediaStudio, onConfigureMediaKey, uiSettings, welcomeExtra = null, onRestoreArchive, onOpenTerminal, teammate = null, waitingOk = null }) {
+function ChatViewInner({ MessageComponent, provider = null, renderLiveSegments, messages, live, thinking, paused, onScrollAway, subAgents, swarmInfo, swarmBoard, planMode, copyBlock, applyBlock, bottomRef, convId, cwd, copyMessage, editMessage, deleteMessage, retryMessage, forkFromMessage, shareFromMessage, conv, exportConv, T, runStartedAt, onToggleEnv, envOpen, onToggleRunLog, runLogOpen, reviewOpen, sessionPaneType, onOpenReview, onTogglePane, onOpenPlugins, onLearnSkill, onRenameConv, onPinConv, onArchiveConv, onSplitConv, onHandOffConv, onDeleteConv, setError, onPromptAction, onOpenInIde, onOpenMediaStudio, onConfigureMediaKey, uiSettings, welcomeExtra = null, onRestoreArchive, onOpenTerminal, teammate = null, waitingOk = null, drawAll = false }) {
   // A team run brings up the Environment tab (its Team section), once per run, but only
   // when the side pane is closed: a pane the user has open (the chat's terminals, where
   // the team shows too, Files, a Browser) stays (item 81 F5).
@@ -684,6 +695,11 @@ function ChatViewInner({ MessageComponent, provider = null, renderLiveSegments, 
     onTogglePane('env');
   }, [teamLive, runStartedAt]); // eslint-disable-line react-hooks/exhaustive-deps
   const chatRootRef = useRef(null); // image hover preview listens here
+  useEffect(() => stayAtEnd(chatRootRef.current), []);
+  const from = useChatTail(convId, messages.length, drawAll); // a long chat opens with its last messages; the earlier ones follow
+  const steady = useSteadyHandlers({ copyMessage, editMessage, deleteMessage, retryMessage, forkFromMessage, shareFromMessage, onOpenReview, onOpenSubagents: () => onTogglePane && onTogglePane('subagents'), onOpenRunLog: onToggleRunLog, onPromptAction, onOpenInIde, onOpenMediaStudio, onConfigureMediaKey });
+  // "Today" and "5m ago" under a message change with the clock, not with its content.
+  const clock = uiSettings && uiSettings.timestampFormat === 'relative' ? Math.floor(Date.now() / 60000) : new Date().toDateString();
   // A pane opened with "Open in new window" (PaneControls): show that pane here, full size.
   useEffect(() => {
     const show = () => { const t = document.documentElement.dataset.paneWindow; if (t && onTogglePane) onTogglePane(t); };
@@ -692,16 +708,17 @@ function ChatViewInner({ MessageComponent, provider = null, renderLiveSegments, 
     return () => window.removeEventListener('akron:pane-window', show);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [moreOpen, setMoreOpen] = useState(false);
+  const [auditAsk, setAuditAsk] = useState(0); // goes up when the menu asks for the Security & Audit drawer
   // Per-session "Keep computer awake": sleep is blocked while this session runs.
   const awakeKey = 'autobot:keepAwake:' + (convId || '');
   const [keepAwake, setKeepAwake] = useState(() => { try { return localStorage.getItem(awakeKey) === '1'; } catch (_) { return false; } });
   useEffect(() => { try { setKeepAwake(localStorage.getItem(awakeKey) === '1'); } catch (_) { setKeepAwake(false); } }, [awakeKey]);
+  const running = Boolean(live);
   useEffect(() => {
-    if (!convId || !window.autobot || !window.autobot.keepAwakeFor) return undefined;
-    const on = Boolean(keepAwake && live);
-    window.autobot.keepAwakeFor(convId, on).catch(() => {});
-    return () => { if (on) window.autobot.keepAwakeFor(convId, false).catch(() => {}); };
-  }, [convId, keepAwake, live]);
+    if (!convId || !window.autobot || !window.autobot.keepAwakeFor) return;
+    // Not let go when another chat is opened: this one still runs. usePersistLiveRuns lets go when its run ends (hunt 61).
+    window.autobot.keepAwakeFor(convId, keepAwake && running).catch(() => {});
+  }, [convId, keepAwake, running]);
   const toggleKeepAwake = () => setKeepAwake((v) => { const n = !v; try { localStorage.setItem(awakeKey, n ? '1' : '0'); } catch (_) {} return n; });
   const inSplit = typeof document !== 'undefined' && /akron-split-(left|right)/.test(document.documentElement.className);
   // Claude-style single keys while the ⋮ menu is open.
@@ -819,7 +836,7 @@ function ChatViewInner({ MessageComponent, provider = null, renderLiveSegments, 
             {teammate && conv && conv.teammateId === teammate.id && <Avatar name={teammate.name} seed={teammate.avatar ?? teammate.id} size={18} />}
             <span className="conv-ws-leaf">{wsLeaf}</span>
             <span className="conv-crumb-slash">/</span>
-            <span className="conv-title-text">{(conv && conv.title) || 'New Conversation'}</span>
+            <span className="conv-title-text" dir="auto" title={(conv && conv.title) || 'New Conversation'}>{(conv && conv.title) || 'New Conversation'}</span>
           </div>
         )}
         <div className="conv-toolbar-right">
@@ -896,6 +913,9 @@ function ChatViewInner({ MessageComponent, provider = null, renderLiveSegments, 
                     <Icon name="CommandLine" size={14} /> <span>Open in terminal</span>
                   </button>
                 )}
+                <button type="button" className="conv-pop-item narrow-only" onClick={() => { setMoreOpen(false); setAuditAsk((n) => n + 1); }}>
+                  <Icon name="LockShield" size={14} /> <span>Security & Audit</span>
+                </button>
                 <button type="button" className="conv-pop-item" onClick={toggleKeepAwake} title="Block system sleep while this session is running">
                   <Icon name="Laptop" size={14} /> <span>Keep computer awake</span>
                   <span className={'conv-pop-switch' + (keepAwake ? ' on' : '')} aria-hidden="true" />
@@ -1006,7 +1026,7 @@ function ChatViewInner({ MessageComponent, provider = null, renderLiveSegments, 
             )}
           </div>
 
-          <SecurityAuditButton convId={convId} Icon={Icon} />
+          <SecurityAuditButton convId={convId} Icon={Icon} ask={auditAsk} />
           <TurnOutline messages={messages} />
           <button
             type="button"
@@ -1038,29 +1058,28 @@ function ChatViewInner({ MessageComponent, provider = null, renderLiveSegments, 
         </div>
       )}
       {MessageComponent && conv && <ArchivedHistory conv={conv} MessageComponent={MessageComponent} onRestore={onRestoreArchive} messageProps={{ convId, cwd, uiSettings, copyMessage, editMessage, deleteMessage, retryMessage, forkFromMessage, shareFromMessage, onOpenReview, onPromptAction, onOpenInIde, onOpenMediaStudio, onConfigureMediaKey }} />}
-      {MessageComponent && messages.map((m, i) => <MessageComponent key={m.id} m={m} convId={convId} cwd={cwd} idx={i} turnLabel={turnPrompts[i]} subAgentCount={Array.isArray(m.subAgents) ? m.subAgents.length : 0} taskCount={i === lastAssistantIdx && !live ? bgTasksCount : 0} uiSettings={uiSettings} copyMessage={copyMessage} editMessage={editMessage} deleteMessage={deleteMessage} retryMessage={retryMessage} forkFromMessage={forkFromMessage} shareFromMessage={shareFromMessage} onOpenReview={onOpenReview} onOpenSubagents={() => onTogglePane && onTogglePane('subagents')} onOpenRunLog={onToggleRunLog} onPromptAction={onPromptAction} onOpenInIde={onOpenInIde} onOpenMediaStudio={onOpenMediaStudio} onConfigureMediaKey={onConfigureMediaKey} />)}
+      {MessageComponent && messages.map((m, i) => (i < from ? null : <ErrorBoundary key={m.id} scope="message"><MessageComponent m={m} convId={convId} cwd={cwd} idx={i} turnLabel={turnPrompts[i]} subAgentCount={Array.isArray(m.subAgents) ? m.subAgents.length : 0} taskCount={i === lastAssistantIdx && !live ? bgTasksCount : 0} uiSettings={uiSettings} clock={clock} {...steady} /></ErrorBoundary>))}
       {live && <div className="msg assistant">
         {(!uiSettings || uiSettings.showAvatars !== false) && <div className="avatar avatar-assistant"><Logo size={20} /></div>}
         <div className="body">
           <RunActivity live={live} thinking={thinking} startedAt={runStartedAt} swarmInfo={swarmInfo} subAgents={subAgents} waitingOk={waitingOk} />
           {Boolean((subAgents && subAgents.length > 0) || swarmInfo) && <TeamNotes swarmInfo={swarmInfo} subAgents={subAgents} onOpen={() => onTogglePane && onTogglePane('env')} />}
           {live.segments && live.segments.length > 0 ? (
-            <SegmentView segments={live.segments} tools={live.tools} streaming />
+            <SegmentView segments={live.segments} tools={live.tools} streaming liveLine />
           ) : (
             <>
               {live.tools.length > 0 && (
                 <div className="tools">
-                  <ToolGroup rows={live.tools} streaming />
+                  <ToolGroup rows={live.tools.filter((t) => t !== liveLineCall(live.tools))} streaming />
                 </div>
               )}
               {live.content ? <StreamingMarkdown text={live.content} /> : null}
             </>
           )}
-          <LiveToolActivityCard tools={live.tools} streamingTool={live.streamingTool} paused={paused} waitingOk={waitingOk} describeTool={describeTool} Icon={Icon} />
+          <LiveToolActivityCard tools={live.tools} streamingTool={live.streamingTool} paused={paused} waitingOk={waitingOk} ended={stepJustEnded(live)} describeTool={describeTool} Icon={Icon} />
+          <PlanList tools={live.tools} live Icon={Icon} />
           <FilesChangedBar tools={live.tools} checkpoints={live.checkpoints} checkpointId={live.checkpointId} turnLabel={liveTurnLabel} convId={convId} subAgentCount={subCount} taskCount={bgTasksCount} onOpenReview={onOpenReview} onOpenSubagents={() => onTogglePane && onTogglePane('subagents')} onOpenRunLog={onToggleRunLog} streaming Icon={Icon} />
           {live.content === '' && live.tools.length === 0 && !thinking && <span className="cursor">▍</span>}
-          {/* Last and sticky: the reply streams in above while progress stays in view (Claude-style). */}
-          <LiveChecklistCard tools={live.tools} subAgents={subAgents} swarmInfo={swarmInfo} streamingTool={live.streamingTool} streaming Icon={Icon} />
         </div>
       </div>}
       <PromptSuggestions provider={provider} messages={messages} enabled={Boolean(uiSettings && (uiSettings.promptSuggestions || uiSettings.summaryNextSteps))} withSummary={Boolean(uiSettings && uiSettings.summaryNextSteps)} busy={Boolean(live)} onPick={onPromptAction} />
@@ -1087,7 +1106,7 @@ export function ThinkBlock({ text, streaming }) {
   const preview = body.replace(/\s+/g, ' ').trim().slice(0, 88);
   return (
     <div className={'thinkblock' + (streaming ? ' streaming' : '')}>
-      <button className="think-head" onClick={() => setOpen(!open)} title={open ? 'Hide reasoning' : 'Show reasoning'}>
+      <button type="button" className="think-head" aria-expanded={open} onClick={() => setOpen(!open)} title={open ? 'Hide reasoning' : 'Show reasoning'}>
         <Icon name={streaming ? 'Spinner' : 'Sparkles'} size={13} className={streaming ? 'spin think-ico' : 'think-ico'} />
         <span className="think-verb">{streaming ? 'Thinking' : 'Thought'}</span>
         {!open && preview && <span className="think-preview">{preview}</span>}
@@ -1115,25 +1134,6 @@ export function ExportMenu({ conv, exportConv, T }) {
           <button onClick={() => { setOpen(false); exportConv('json'); }}><Icon name="Code" size={14} /> {T('export.json')}</button>
         </div>
       )}
-    </div>
-  );
-}
-
-// Example renders the agent's todo list as a live checklist; a raw
-// "Planning — 5 steps" row made it look like a step *limit*. Show the items.
-export function TodoList({ todos }) {
-  return (
-    <div className="todolist">
-      {todos.map((t, i) => {
-        const s = (t && (t.status || t.state)) || 'pending';
-        const label = (t && (t.content || t.text || t.title || t.activeForm)) || String(t || '');
-        return (
-          <div className={'todo ' + s} key={i}>
-            <span className="todo-mark">{s === 'completed' ? '✓' : s === 'in_progress' ? '▸' : '○'}</span>
-            <span className="todo-text">{label}</span>
-          </div>
-        );
-      })}
     </div>
   );
 }
@@ -1170,18 +1170,20 @@ const clipText = (s, n) => {
 // and "I can see what it did".
 export function DiffBlock({ oldText, newText, file }) {
   const MAX = 260;
-  const del = oldText ? String(oldText).split('\n') : [];
-  const add = newText ? String(newText).split('\n') : [];
+  // Line by line, like the "+2 −1" on the row and the Review pane: lines that stay are not shown as removed and
+  // added again. Of the unchanged lines, two stay on each side of a change.
+  const ops = useMemo(() => lineDiff(oldText, newText), [oldText, newText]);
+  const near = (i) => ops.slice(Math.max(0, i - 2), i + 3).some((o) => o.type !== 'ctx');
+  const rows = [];
+  ops.forEach((o, i) => { if (o.type !== 'ctx' || near(i)) rows.push({ ...o, i }); else if (rows.length && rows[rows.length - 1].type !== 'gap') rows.push({ type: 'gap', text: '⋯', i }); });
+  if (rows.length && rows[rows.length - 1].type === 'gap') rows.pop();
   return (
     <div className="td-diff">
       {file ? <div className="td-file">{shortPath(file)}</div> : null}
-      {del.slice(0, MAX).map((l, i) => (
-        <div key={'d' + i} className="td-line del"><span className="td-sign">−</span><span className="td-code">{l || ' '}</span></div>
+      {rows.slice(0, MAX).map((o) => (
+        <div key={o.i} className={'td-line ' + o.type}><span className="td-sign">{o.type === 'del' ? '−' : o.type === 'add' ? '+' : ' '}</span><span className="td-code">{o.text || ' '}</span></div>
       ))}
-      {add.slice(0, MAX).map((l, i) => (
-        <div key={'a' + i} className="td-line add"><span className="td-sign">+</span><span className="td-code">{l || ' '}</span></div>
-      ))}
-      {(del.length > MAX || add.length > MAX) ? <div className="td-more">truncated for display — full text is in the file</div> : null}
+      {rows.length > MAX ? <div className="td-more">truncated for display — full text is in the file</div> : null}
     </div>
   );
 }
@@ -1240,8 +1242,7 @@ export function ToolDetail({ t }) {
 }
 
 function ToolCardInner({ t }) {
-  const todos = t.name === 'TodoWrite' && t.args && Array.isArray(t.args.todos) ? t.args.todos : null;
-  const [open, setOpen] = useState(Boolean(todos && todos.length));
+  const [open, setOpen] = useState(false);
   const d = describeTool(t.name, t.args);
   const delta = toolDelta(t);
   const blocked = isBlockedRow(t);
@@ -1253,7 +1254,7 @@ function ToolCardInner({ t }) {
       <div className="toolcard-head" onClick={() => setOpen(!open)} role="button" tabIndex={0} aria-expanded={open} onKeyDown={onActivateKey(() => setOpen(!open))}>
         <span className="tool-ico"><Icon name={d.icon} size={14} /></span>
         <span className="tool-name">{status === 'running' ? d.verb : status === 'error' ? failedVerb(d.verb, declinedResult(t.result || t.error)) : pastVerb(d.verb)}</span>
-        {d.target ? <span className="tool-args" title={title}>{d.target}</span> : <span className="tool-args" />}
+        {d.target ? <span className={'tool-args' + (d.words ? ' in-words' : '')} title={d.words ? d.target : title}>{d.target}</span> : <span className="tool-args" />}
         <DeltaChips added={delta.added} removed={delta.removed} />
         <span className="tool-state" title={status === 'error' ? 'Failed' : undefined}>
           {status === 'running' && <Icon name="Spinner" size={13} className="spin" />}
@@ -1262,8 +1263,7 @@ function ToolCardInner({ t }) {
         </span>
         <span className="caret"><Icon name={open ? 'CaretUp' : 'CaretRight'} size={11} /></span>
       </div>
-      {open && todos && todos.length > 0 && <TodoList todos={todos} />}
-      {open && !(todos && todos.length) && <ToolDetail t={t} />}
+      {open && <ToolDetail t={t} />}
     </div>
   );
 }
@@ -1274,13 +1274,14 @@ function ToolGroupInner({ rows: raw, streaming }) {
   const rows = foldHandbacks(raw);
   const live = rows.some((t) => t.status === 'running');
   const [open, setOpen] = useState(() => transcriptView() === 'verbose');
-  const info = describeGroup(rows);
+  const info = describeGroup(rows, doneInWords);
   // Owner, 7 Dec 2026 ("you see how claude app updates all steps? must show like this"): while a
   // group runs, its one line names the step in progress, as in the Claude app; it reads
   // "Ran 6 commands" again when the step ends. Click to see every step.
   const cur = live && streaming ? [...rows].reverse().find((t) => t.status === 'running') : null;
   const curD = cur ? describeTool(cur.name, cur.args) : null;
   const headText = curD ? `${curD.verb}${curD.target ? ' ' + curD.target : ''}…` : info.text;
+  if (!rows.length) return null; // nothing but its own list
   const onlyOne = rows.length === 1;
   // A single call is its own row — no summary header needed.
   if (onlyOne) return <ToolCard t={rows[0]} />;
@@ -1290,10 +1291,9 @@ function ToolGroupInner({ rows: raw, streaming }) {
         <span className="toolgroup-ico">
           {live ? <Icon name="Spinner" size={13} className="spin" /> : <Icon name="Wrench" size={13} />}
         </span>
-        <span className="toolgroup-text" title={info.text}>{headText}</span>
+        <span className="toolgroup-text" title={info.text}>{headText}{!live && info.failed > 0 ? <span className="toolgroup-failed">{info.failed === 1 ? 'one step did not work' : 'some steps did not work'}</span> : null}</span>
         <DeltaChips added={info.added} removed={info.removed} />
         {info.blocked > 0 ? <span className="toolgroup-blocked">{info.blocked} blocked</span> : null}
-        {!live && info.failed > 0 ? <span className="toolgroup-blocked toolgroup-failed">{info.failed} failed</span> : null}
         <span className="toolgroup-count">{rows.length}</span>
         <span className="caret"><Icon name={open ? 'CaretUp' : 'CaretRight'} size={11} /></span>
       </button>
@@ -1618,7 +1618,7 @@ export function SearchView({ convs, cwd, initialTab = 'search', provider = null,
   useEffect(() => { inputRef.current && inputRef.current.focus(); }, [tab]);
   useEffect(() => {
     setConvHits(searchConversations(convs, q));
-    if (!q.trim()) { setDiskHits([]); setPastHits([]); return; }
+    if (!q.trim()) { setDiskHits([]); setPastHits([]); setBusy(false); setSearchErr(''); return; } // a cancelled search never ends its own spinner
     let alive = true;
     setBusy(true);
     const t = setTimeout(async () => {
@@ -1886,7 +1886,7 @@ export function useArtifactTypes(langs) {
 export { SKILL_SOURCE_LABELS, SKILL_SOURCE_ORDER, SkillsViewBody, PluginsViewBody, ExtensionsView, TerminalView } from './LibraryViews.jsx'; // moved out on 2 Dec 2026
 export { AutomationsView as ScheduledViewBody, CADENCES } from '../AutomationsView.jsx';
 // ---------- Claude Code (repo-aware) ----------
-export function CodeView({ cwd, setCwd, permissions, setPermissions, T }) {
+export function CodeView({ cwd, setCwd, permissions, setPermissions, T, convId }) {
   const [info, setInfo] = useState(null);
   const [loading, setLoading] = useState(false);
   const [diffOld, setDiffOld] = useState('');
@@ -1908,11 +1908,11 @@ export function CodeView({ cwd, setCwd, permissions, setPermissions, T }) {
   useEffect(() => { refresh(); }, [refresh]);
 
   const pickFolder = async () => {
+    const id = convId !== undefined ? convId : loadJSON('autobot:activeId', null); // that key is shared by all windows
     const dir = await window.autobot.pickFolder();
     if (dir) {
-      setCwd(dir); refresh(dir);
-      const id = loadJSON('autobot:activeId', null);
-      if (id) window.autobot.setWorkspace(id, dir).then((r) => applyWorkspaceResult(r, (k) => { setCwd(k); refresh(k); })).catch(() => {});
+      setCwd(dir, id || undefined); refresh(dir);
+      if (id) window.autobot.setWorkspace(id, dir).then((r) => applyWorkspaceResult(r, (k) => { setCwd(k, id); refresh(k); })).catch(() => {});
     }
   };
 
@@ -2019,15 +2019,16 @@ export function CodeView({ cwd, setCwd, permissions, setPermissions, T }) {
 }
 
 // ---------- Built-in Browser ----------
+// `keys` is the chord in use (Settings › Shortcuts), read when the menu is drawn.
 export const PANE_TAB_META = [
-  { id: 'review', label: 'Review', icon: 'File', keys: '⇧⌘D' },
+  { id: 'review', label: 'Review', icon: 'File', get keys() { return shortcutLabel('paneReview'); } },
   { id: 'doc', label: 'Preview', icon: 'Eye' },
-  { id: 'subagents', label: 'Team', icon: 'GitBranch', keys: '⇧⌘U' },
+  { id: 'subagents', label: 'Team', icon: 'GitBranch', get keys() { return shortcutLabel('paneSubagents'); } },
   { id: 'files', label: 'Files', icon: 'Files' },
   { id: 'terminal', label: 'Terminal', icon: 'CommandLine' },
-  { id: 'browser', label: 'Browser', icon: 'Globe', keys: '⇧⌘B' },
-  { id: 'runlog', label: 'Background Tasks', icon: 'Activity', keys: '⇧⌘K' },
-  { id: 'sidechat', label: 'Side chat', icon: 'Chat', keys: '⌘;' },
+  { id: 'browser', label: 'Browser', icon: 'Globe', get keys() { return shortcutLabel('paneBrowser'); } },
+  { id: 'runlog', label: 'Background Tasks', icon: 'Activity', get keys() { return shortcutLabel('paneRunlog'); } },
+  { id: 'sidechat', label: 'Side chat', icon: 'Chat', get keys() { return shortcutLabel('paneSideChat'); } },
   { id: 'env', label: 'Environment', icon: 'Laptop' },
   { id: 'specs', label: 'Specs', icon: 'Checklist' },
 ];
@@ -2074,6 +2075,8 @@ export function SessionPane({ icon, title, activeType, openTabs = [], onSelectTa
   const [addOpen, setAddOpen] = useState(false);
   const addRef = useRef(null);
   useDismiss(addOpen, [addRef], () => setAddOpen(false));
+  // The + stands near the window's edge when several tabs are open: its menu moves inside instead of being cut.
+  const placeAddMenu = (menu) => { if (!menu) return; menu.style.marginInlineStart = '0px'; const r = menu.getBoundingClientRect(); const past = getComputedStyle(menu).direction === 'rtl' ? 8 - r.left : r.right - (window.innerWidth - 8); if (past > 0) menu.style.marginInlineStart = `${-Math.ceil(past)}px`; };
   const paneRef = useRef(null);
   const layout = usePaneLayout(paneRef);
   const vertical = layout.dock === 'top' || layout.dock === 'bottom';
@@ -2084,6 +2087,8 @@ export function SessionPane({ icon, title, activeType, openTabs = [], onSelectTa
     e.stopPropagation();
     startX.current = vertical ? e.clientY : e.clientX;
     startW.current = vertical ? paneH : width;
+    // Its inner edge is on the other side when docked left, and once more when the page runs right to left.
+    const mirrored = (layout.dock === 'left') !== (getComputedStyle(e.currentTarget).direction === 'rtl');
     const onMove = (ev) => {
       if (vertical) {
         const dy = ev.clientY - startX.current;
@@ -2092,8 +2097,8 @@ export function SessionPane({ icon, title, activeType, openTabs = [], onSelectTa
         try { localStorage.setItem('autobot:paneHeight', String(Math.round(h))); } catch (_) {}
         return;
       }
-      const dx = startX.current - ev.clientX; // drag left widens, right narrows (mirrored when docked left)
-      onWidth(Math.max(320, Math.min(900, startW.current + (layout.dock === 'left' ? -dx : dx))));
+      const dx = startX.current - ev.clientX; // drag left widens, right narrows
+      onWidth(Math.max(320, Math.min(900, startW.current + (mirrored ? -dx : dx))));
     };
     const onUp = () => {
       window.removeEventListener('mousemove', onMove);
@@ -2165,7 +2170,7 @@ export function SessionPane({ icon, title, activeType, openTabs = [], onSelectTa
               <Icon name="Add" size={14} />
             </button>
             {addOpen && (
-              <div className="sp-add-menu">
+              <div className="sp-add-menu" ref={placeAddMenu}>
                 {PANE_TAB_META.map((m) => (
                   <button
                     key={m.id}
@@ -2186,7 +2191,7 @@ export function SessionPane({ icon, title, activeType, openTabs = [], onSelectTa
         <PaneControls layout={layout} paneType={activeType} />
         <button type="button" className="icon-btn session-pane-hide" onClick={(e) => { e.stopPropagation(); onHide && onHide(); }} title={'Close ' + title} aria-label={'Close ' + title}><Icon name="X" size={15} /></button>
       </div>
-      <div className="session-pane-body">{children}</div>
+      <div className="session-pane-body"><ErrorBoundary key={activeType || title}>{children}</ErrorBoundary></div>
     </div>
   );
 }
@@ -2465,7 +2470,7 @@ export function EnvironmentPicker({ envState, onSwitchEnvironment, onOpenEnviron
         <span className={'env-status-dot' + (nonLocal ? ' on' : '')} />
         <Icon name={envIcon(active.kind)} size={12} />
         <span>{active.label || 'This Computer'}</span>
-        <span style={{ fontSize: 9, opacity: 0.7 }}>▾</span>
+        <Icon name="CaretDown" size={10} className="env-caret" />
       </button>
 
       {open && (

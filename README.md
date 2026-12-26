@@ -38,7 +38,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/v170-agent-hero.gif" alt="Pick any model from your subscriptions — real provider logos — and the agent edits code and runs the tests" width="900" />
+  <img src="docs/screenshots/v170-agent-hero.gif" alt="Pick any model from your subscriptions, and the agent edits code and runs the tests" width="900" />
 </p>
 
 ---
@@ -63,10 +63,10 @@ What 1.7.0 brought is below; every release since is in the [changelog](./CHANGEL
 
 **More subscriptions.**
 - **Cursor** joins Claude, Codex, Antigravity / Gemini, Grok, Kimi, Copilot and Z.ai — through Cursor's official `cursor-agent` CLI and your Cursor sign-in.
-- **Official provider and model logos** everywhere; signed-out providers are greyed out and never auto-picked.
+- **A plain name and a small icon** for every provider and model; signed-out providers are greyed out and never auto-picked.
 - **Build | Plan** switch next to the composer (⇧Tab), and Auto / Orchestrator / Swarm routing in the model picker (List, Cards or Grid).
 
-**Claude-app parity.** Split view, side chat (⌘;), the Environment panel (machine, folder, branch, Remote Control, context, connectors, outputs, changes with **Create PR**, background tasks), a pinned progress card, summary & next steps, session status labels, an account menu, keep-awake per session, and a compact panel while Computer Use works.
+**Claude-app parity.** Split view, side chat (⌘;), the Environment panel (machine, folder, branch, Remote Control, context, connectors, outputs, changes with **Create PR**, background tasks), the agent's plan as a quiet list under its reply, summary & next steps, session status labels, an account menu, keep-awake per session, and a compact panel while Computer Use works.
 
 **Never lose a chat.** Auto-compacted history stays on disk with no cap, shows above the summary, and comes back with **Restore to chat**; Retry works after compaction; copy or drag any image or file from an earlier message into a new one.
 
@@ -157,13 +157,12 @@ Where Claude Code is still ahead: it keeps one long-lived process per session, w
 
 ### 1. Download
 
-Get the build for your OS from [**Releases**](https://akroncode.dev/download) and check it against `SHA256SUMS.txt`:
+On Windows, get Akron Code from the [**Microsoft Store**](https://apps.microsoft.com/detail/9PHLPQRTBXDP). For macOS and Linux, get the build from the [**download page**](https://akroncode.dev/download) and check it against `SHA256SUMS.txt`:
 
 | OS | File |
 |---|---|
 | macOS (Apple Silicon) | `AkronCode-<version>-arm64.dmg` or `.zip` |
-| Windows 10 / 11 (x64, also runs on Windows on ARM) | `AkronCode-<version>-win-setup-x64.exe` · portable `AkronCode-<version>-win-portable-x64.exe` |
-| Windows on ARM (native) | `AkronCode-<version>-win-setup-arm64.exe` |
+| Windows 10 / 11 (x64 and ARM64) | [Get it from Microsoft Store](https://apps.microsoft.com/detail/9PHLPQRTBXDP) |
 | Linux x64 | `AkronCode-<version>-linux-x86_64.AppImage` · `AkronCode-<version>-linux-x64.tar.gz` |
 | Linux ARM64 | `AkronCode-<version>-linux-arm64.AppImage` · `AkronCode-<version>-linux-arm64.tar.gz` |
 
@@ -189,8 +188,8 @@ If your computer is below a minimum, Akron says so once, a few seconds after it 
   ```bash
   xattr -cr "/Applications/Akron Code.app"
   ```
-  Akron Code does **not** ask for your login password on launch: builds without an Apple Team ID keep their secrets in Akron's own encrypted key file instead of the keychain (the keychain cannot remember an unsigned app across updates). Grant **Screen Recording** and **Accessibility** once in System Settings if you use Computer Use.
-- **Windows:** on the SmartScreen prompt choose **More info → Run anyway**.
+  Akron Code does **not** ask for your login password on launch: builds without an Apple Team ID keep their secrets in Akron's own encrypted key file instead of the keychain (the keychain cannot remember an unsigned app across updates). Grant **Screen Recording** and **Accessibility** once in System Settings if you use SwoopDive.
+- **Windows:** nothing to do. The Microsoft Store version is signed by Microsoft and updates through the Store.
 - **Linux:** `chmod +x AkronCode-*.AppImage && ./AkronCode-*.AppImage` (or extract the `.tar.gz` and run `akronbot`). No keyring prompt is needed.
   If the AppImage says `error loading libfuse.so.2` (Kali, Ubuntu 22.04+ ship without it), either install it (`sudo apt install libfuse2`, or `libfuse2t64` on Ubuntu 24.04), run it with `--appimage-extract-and-run`, or use the `.tar.gz`, which needs no FUSE.
 
@@ -206,7 +205,7 @@ Open **Settings → Models &amp; Providers** and press **Sign in / Reconnect** o
 
 Pick any model from Claude Max, Cursor, ChatGPT / Codex, Antigravity / Gemini, Grok, Kimi, Copilot or Z.ai — or let **Auto** route each prompt. The agent edits your project, runs the tests and shows exactly what changed.
 
-<p align="center"><img src="docs/screenshots/v170-agent-hero.gif" alt="Model picker with real provider logos, then the agent adds an endpoint and runs the tests" width="880" /></p>
+<p align="center"><img src="docs/screenshots/v170-agent-hero.gif" alt="Model picker, then the agent adds an endpoint and runs the tests" width="880" /></p>
 
 ### Swarm: parallel workers, one result
 
@@ -275,7 +274,7 @@ Images (Gemini 2.5 Flash Image, Imagen 3, GPT-Image-1, Grok, Flux) and 720p / 10
 - **Permission modes:** Auto, Manual (ask), Accept edits, Plan, Bypass — plan mode is a real phase machine with an approval card.
 - **OS sandbox and loop guard:** destructive commands and credential-file access are blocked; repeated identical tool calls trip a circuit breaker.
 - **Automations:** cron / interval / file-watch scheduler with lease locking, and resumable workflow pipelines.
-- **Offline:** Whisper dictation (WebAssembly) and a document studio for PDF, LaTeX, DOCX, XLSX, PPTX and ZIP with no Python needed.
+- **Offline:** live voice typing and answers read aloud on your own computer (each needs one download of its model), and a document studio for PDF, LaTeX, DOCX, XLSX, PPTX and ZIP with no Python needed.
 
 ---
 
@@ -289,7 +288,7 @@ flowchart TB
   CLIs["Official CLIs: Claude Code, Codex, Gemini, Grok, Kimi, Cursor (app data runtimes folder)"]
   APIs["Direct provider APIs (Anthropic, OpenAI-compatible, DeepSeek, Z.ai and more)"]
   Swarm["Swarm orchestrator (swarm.js, isolated git worktrees, checkpoints)"]
-  Tools["Tool runtime: 140+ tools, OS sandbox, loop guard, Computer Use, Browser Bot"]
+  Tools["Tool runtime: 140+ tools, OS sandbox, loop guard, SwoopDive, Browser Bot"]
   MCP["MCP clients and connectors (stdio, SSE, Streamable HTTP, OAuth 2.1, Docker)"]
   Git["Git accounts: GitHub, GitLab, Gitea, any host (push, pull, clone, PRs)"]
   Heal["Self-heal and settings reset (checks, repairs, per-section reset)"]
@@ -390,7 +389,7 @@ The compose file publishes the port on the host's loopback only: put a TLS rever
 ## Security &amp; privacy
 
 - **Secrets:** API keys are encrypted at rest with AES-256-GCM in `~/.autobot/secrets.json` using a random per-install key (`~/.autobot/master.key`, mode `0600`). Builds signed with an Apple Developer ID can use the OS keychain instead (`AKRON_USE_SAFE_STORAGE=1`).
-- **Subscriptions:** handled only by each vendor's official CLI — Akron never reads or replays their tokens.
+- **Your plans:** Akron Code starts each maker's own official program, signed in by you with your own account. It does not use the sign-in that program has saved for calls of its own and does not pass it on; it opens it only to delete it when you sign out. SwoopDive does not run on a Google Antigravity plan, because [Google does not allow that use](https://antigravity.google/docs/faq). Each maker's rules apply and can change, so check them before you rely on a plan.
 - **Signed licenses:** akroncode.dev signs each license with Ed25519, bound to the device; the app verifies it with a built-in public key and enforces it in the main process.
 - **Hardened Electron:** packaged builds flip Electron Fuses (no `RunAsNode`, no Node CLI inspect, ASAR integrity, load-from-ASAR only) and verify the brand seal at boot.
 - **Your repository:** agents never commit, push or rewrite history unless you ask; Swarm auto-commit is opt-in.

@@ -80,12 +80,12 @@ test('countOf: one word for one, the plural otherwise', () => {
   assert.strictEqual(countOf(3, 'match', 'matches'), '3 matches');
 });
 
-test('the live card, progress card, search, tools, plugins and sidebar counts use countOf', () => {
+test('the live card, search, tools, plugins and sidebar counts use countOf', () => {
   const live = read('src', 'components', 'LiveProgress.jsx');
   assert.match(live, /countOf\(lines, 'line'\)/);
   assert.doesNotMatch(live, /\{lines\} lines/);
-  assert.match(live, /countOf\(total, 'step'\)/);
-  assert.match(read('src', 'ide', 'SearchPanel.jsx'), /countOf\(\(results\.matches \|\| \[\]\)\.length, 'result'\)} in \$\{countOf\(grouped\.length, 'file'\)/);
+  // The search says it as one sentence that is translated whole, with "1 result in 1 file" of its own (25 Dec).
+  for (const t of ["tf('1 result in 1 file')", "tf('{n} results in 1 file', { n })", "tf('{n} results in {files} files', { n, files })"]) assert.ok(read('src', 'ide', 'SearchPanel.jsx').includes(t), t);
   assert.match(read('src', 'features', 'WorkspacePanels.jsx'), /`Inspect \$\{countOf\(tools\.length, 'tool'\)\}`/);
   assert.match(read('src', 'components', 'chat', 'LibraryViews.jsx'), /countOf\(it\.toolCount, 'tool'\)/);
   assert.match(read('src', 'components', 'chat', 'PluginsMenu.jsx'), /countOf\(p\.counts\.skills, 'skill'\)/);

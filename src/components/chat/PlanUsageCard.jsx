@@ -48,7 +48,7 @@ export function PlanUsageCard({ refreshKey }) {
           <div key={r.account} className={'env-crow' + (r.info && !r.limit ? ' env-crow-info' : '')} data-vendor={v} data-testid={`env-usage-${v}`} title={tip}>
             {VENDOR_MODEL[v] ? <ModelLogo model={VENDOR_MODEL[v]} size={14} /> : <Icon name={hot ? 'UsageGaugeHigh' : 'UsageGaugeMiddle'} size={15} />}
             <span className="env-crow-label">{vendorName(v)}</span>
-            <span className="env-crow-val" style={hot ? { color: 'var(--warn, #f5a524)' } : undefined}>{plain ? infoLine(r) : compactLine(r)}</span>
+            <span className="env-crow-val" style={hot ? { color: 'var(--warn-ink, var(--warn, #f5a524))' } : undefined}>{plain ? infoLine(r) : compactLine(r)}</span>
           </div>
         );
       })}

@@ -205,7 +205,11 @@ function shapeForLimit(p, { noThinking = false, now } = {}) {
 /** The error once the retries are used up: final (no endless "transient" retry), and plain. */
 function giveUpError(e, p, limitS) {
   const host = hostOf(p) || 'This provider';
-  const err = new Error(`${host} ends every reply after about ${limitS || 60} seconds, and this reply could not finish in time even in short steps with thinking off. Try again with a shorter request, or use another provider for this one.`);
+  const secs = limitS || Math.round(((e && e.replyCut && e.replyCut.elapsedMs) || 0) / 1000);
+  // Dropped within seconds each time: that is no limit on the length of a reply, and a shorter request does not help.
+  const err = new Error(secs * 1000 < MIN_LEARN_MS
+    ? `${host} closed the connection ${MAX_RETRIES + 1} times before the reply was finished. Try again in a moment, or use another provider for this one.`
+    : `${host} ends every reply after about ${secs} seconds, and this reply could not finish in time even in short steps with thinking off. Try again with a shorter request, or use another provider for this one.`);
   err.replyCutFinal = true;
   err.transient = false;
   err.cause = e;

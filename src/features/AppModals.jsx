@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { Icon, GoogleDriveIcon } from '../components/Icon.jsx';
 import { isComposingEvent } from '../utils/imeGuard.js';
+import { shownMessage } from '../hooks/useJumpToMessage.js';
+import { tf } from '../i18n-dom.js';
 
 export function QuestionModal({ question, answer }) {
   const [text, setText] = useState('');
@@ -64,8 +66,8 @@ export function ComputerUseModal({ consent, answer }) {
   const info = CU_TIERS[consent.tier] || CU_TIERS.access;
   return (
     <div className="modal-overlay">
-      <div className="modal" role="dialog" aria-modal="true" aria-label="Allow Computer Use?">
-        <h2>Allow Computer Use?</h2>
+      <div className="modal" role="dialog" aria-modal="true" aria-label="Let Akron use your computer?">
+        <h2>Let Akron use your computer?</h2>
         <div className="perm-tool">{info.label}</div>
         <p style={{ opacity: 0.82, margin: '8px 0 4px' }}>{info.blurb}</p>
         {consent.tool && (
@@ -106,7 +108,8 @@ export function CommandPalette({ onClose, onNewChat, onSearch, onToggleBrowser, 
   ];
 
   const query = q.trim().toLowerCase();
-  const items = query ? COMMANDS.filter((c) => c.label.toLowerCase().includes(query)) : COMMANDS;
+  // The label as it stands on the screen (the page is translated after React draws it), and the English one.
+  const items = query ? COMMANDS.filter((c) => c.label.toLowerCase().includes(query) || tf(c.label).toLowerCase().includes(query)) : COMMANDS;
   const [sel, setSel] = useState(0);
   useEffect(() => { setSel(0); }, [query]);
 
@@ -157,7 +160,7 @@ export function FindBar({ query, setQuery, messages, onClose }) {
       const body = String(m.content || '');
       let i = body.toLowerCase().indexOf(q);
       while (i !== -1) {
-        out.push({ role: m.role, start: i, snippet: body.slice(Math.max(0, i - 25), i + 75) });
+        out.push({ id: m.id, role: m.role, start: i, snippet: body.slice(Math.max(0, i - 25), i + 75) });
         i = body.toLowerCase().indexOf(q, i + 1);
         if (out.length > 200) return out;
       }
@@ -166,6 +169,19 @@ export function FindBar({ query, setQuery, messages, onClose }) {
   }, [query, messages]);
 
   const cur = hits.length ? Math.min(idx, hits.length - 1) : 0;
+  // Counting the matches is not finding them: the chat goes to the message of the match. On a new word and on
+  // Enter or the arrows only, never because an answer that is being written adds a match.
+  const [steps, setSteps] = useState(0);
+  const step = (d) => { setIdx(hits.length ? (cur + d + hits.length) % hits.length : 0); setSteps((n) => n + 1); };
+  useEffect(() => {
+    const hit = hits[cur];
+    const el = hit && hit.id ? shownMessage(hit.id) : null;
+    if (!el) return undefined;
+    el.scrollIntoView({ block: 'center' });
+    el.classList.add('msg-flash');
+    const t = setTimeout(() => el.classList.remove('msg-flash'), 1600);
+    return () => { clearTimeout(t); el.classList.remove('msg-flash'); };
+  }, [query, steps]);
 
   return (
     <div className="findbar">
@@ -175,15 +191,15 @@ export function FindBar({ query, setQuery, messages, onClose }) {
           ref={inputRef}
           placeholder="Find in conversation…"
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => { setQuery(e.target.value); setIdx(0); }}
           onKeyDown={(e) => {
             if (e.key === 'Escape') onClose();
-            else if (e.key === 'Enter' && !isComposingEvent(e)) { e.preventDefault(); setIdx((i) => (hits.length ? (i + 1) % hits.length : 0)); }
+            else if (e.key === 'Enter' && !isComposingEvent(e)) { e.preventDefault(); step(e.shiftKey ? -1 : 1); }
           }}
         />
-        <span className="find-count">{hits.length ? (cur + 1) + '/' + hits.length : '0/0'}</span>
-        <button className="icon-btn" aria-label="Previous match" title="Previous match" onClick={() => setIdx((i) => (hits.length ? (i - 1 + hits.length) % hits.length : 0))}><Icon name="ArrowUp" size={14} /></button>
-        <button className="icon-btn" aria-label="Next match" title="Next match" onClick={() => setIdx((i) => (hits.length ? (i + 1) % hits.length : 0))}><Icon name="ArrowDown" size={14} /></button>
+        <span className="find-count">{hits.length ? `${cur + 1} of ${hits.length}` : query.trim() ? 'No match.' : ''}</span>
+        <button className="icon-btn" aria-label="Previous match" title="Previous match" onClick={() => step(-1)}><Icon name="ArrowUp" size={14} /></button>
+        <button className="icon-btn" aria-label="Next match" title="Next match" onClick={() => step(1)}><Icon name="ArrowDown" size={14} /></button>
         <button className="icon-btn" aria-label="Close" title="Close" onClick={onClose}><Icon name="X" size={14} /></button>
       </div>
       {query && hits.length > 0 && <div className="find-result"><span className="find-role">{hits[cur].role}</span> …{hits[cur].snippet}…</div>}

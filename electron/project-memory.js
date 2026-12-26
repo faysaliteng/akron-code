@@ -100,6 +100,10 @@ function write(cwd, key, text) {
   if (!allowed(f.path, base) || hasLinkBelow(base, f.path)) return { ok: false, error: 'Not saved: that file or its folder is a link, so nothing was written through it.' };
   fs.mkdirSync(path.dirname(f.path), { recursive: true });
   if (!allowed(f.path, base) || hasLinkBelow(base, f.path)) return { ok: false, error: 'Not saved: that file or its folder is a link, so nothing was written through it.' };
+  // The page shows at most MAX_BYTES of a file: saving that text back would cut off the rest (hunt 61).
+  let shown = 0;
+  try { shown = fs.readFileSync(f.path, 'utf8').length; } catch (_) { /* a new file */ }
+  if (shown > MAX_BYTES) return { ok: false, error: 'Not saved: this file is longer than 256 KB and only its start is shown here. Edit it in an editor.' };
   fs.writeFileSync(f.path, body, 'utf8');
   return { ok: true, path: f.path };
 }

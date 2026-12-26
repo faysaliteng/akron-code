@@ -106,8 +106,12 @@ function register({ ipcMain, electron, computer, computeruse, pendingComputerUse
     } catch (e) { return err(e); }
   });
 
-  // Deepdive (phase 1 prototype, behind the `deepdive` feature flag): accessibility views with element ids.
-  try { require('./ipc-deepdive').register({ ipcMain, electron, computer, computeruse, pendingComputerUseRef, broadcast, store }); } catch (e) { console.error('deepdive ipc failed:', e && e.message); }
+  // Voice: typing by voice, answers read aloud, the talk and the standby (Settings → Voice & Dictation).
+  let voice = null;
+  try { voice = require('./ipc-voice').register({ ipcMain, electron, broadcast }); } catch (e) { console.error('voice ipc failed:', e && e.message); }
+
+  // SwoopDive, the live computer agent (Settings → Permissions & Privacy). What it says goes through the same voice.
+  try { require('./ipc-swoopdive').register({ ipcMain, electron, computer, computeruse, pendingComputerUseRef, broadcast, store, speaker: voice && voice.speaker }); } catch (e) { console.error('swoopdive ipc failed:', e && e.message); }
 
   return { recorder };
 }

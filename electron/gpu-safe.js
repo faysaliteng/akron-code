@@ -169,7 +169,7 @@ function relaunchGently(app, { busy = isBusy, pollMs = RELAUNCH_POLL_MS, giveUpM
       if (t && t.unref) t.unref();
       return;
     }
-    const onWillQuit = () => { try { app.relaunch(); } catch (_) {} };
+    const onWillQuit = () => { try { app.relaunch(require('./app-system').relaunchOptions()); } catch (_) {} }; // AppImage: the file, not its mount
     try { app.once('will-quit', onWillQuit); } catch (_) {}
     // A quit that something cancels (the quit guard, a "Save changes?" box) must not arm a relaunch for later.
     const disarm = setTimer(() => { try { app.removeListener('will-quit', onWillQuit); } catch (_) {} }, 60000);

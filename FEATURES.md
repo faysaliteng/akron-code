@@ -336,25 +336,20 @@ Claude Desktop's sidebar now maps 1:1 onto working local features — not stubs.
 - Files: `electron/provider-oauth.js`, `electron/providertransport.js`; suites
   `test/provideroauth.test.js` (180) and `test/providertransport.test.js` (108).
 
-### Computer Use — see and drive the desktop, with consent
+### SwoopDive — the only computer use
 
-- **A real consent gate, not a checkbox.** Nothing reads the screen or moves
-  the mouse until you grant a tier: `Access` (screenshot, click, type, scroll)
-  or `Full control` (launching apps, global shortcuts, right-click). A grant
-  can be session-only or remembered across restarts; session grants are never
-  written to disk.
-- **Floating live panel** (`electron/computer-panel.html`) — the model's-eye
-  view, always-on-top, with drag-to-mask, pin/unpin and a Stop button.
-- **Masks** hide regions of the screen from the model (≤32 rectangles,
-  degenerate ones dropped). **Protected content** (video call sharing, Netflix,
-  Hulu, Apple TV, Spotify…) is detected and withheld automatically.
-- **Read-only is not harmless**: every Computer Use tool is gated, including
-  `screenshot` — it reads your whole screen.
-- **Shared with the browser tools**: the same turn can drive the built-in
-  browser pane *and* the desktop.
-- Files: `electron/computeruse.js`, `electron/computer-panel.html`,
-  `electron/tools.js` (`isMutatingTool`), `electron/main.js` (`approveTool`);
-  suites `test/computeruse.test.js` (67), `test/computergate.test.js` (6).
+- **One small button at the message box.** On, the chat works only through SwoopDive: it sees the whole screen and works
+  with a pointer of its own. Off, the agent starts it by itself for a job that needs the screen.
+- **One flow, not stop and go.** The model writes one line for each action, and each line is carried out while the next is
+  being written.
+- **The chat's own model drives**: Claude with a subscription or a key, or any model with an API key (GPT, Gemini, Grok,
+  DeepSeek and others, also without eyes). In a chat whose model cannot, such as Codex, the best signed-in one that can
+  takes the job.
+- **Your message is the permission** in Auto; Ask first shows one card per job. It pays only when your words speak of it.
+  It fills in passwords itself. Esc twice or Stop ends a job.
+- The older single tools (screenshot, click, type and the rest) are gone since 1.8.60.
+- Files: `electron/swoopdive-chat.js`, `electron/swoopdive-drive.js`, `electron/swoopdive-tool.js`, `electron/ipc/ipc-swoopdive.js`, `swoopdive/`;
+  design and test log in `docs/SWOOPDIVE.md`.
 
 ### Desktop lifecycle — geometry, deep links, launch at login
 
@@ -382,8 +377,7 @@ Claude Desktop's sidebar now maps 1:1 onto working local features — not stubs.
 - **IPC** — `getDefaultCwd`, `getWorkspace`, `setWorkspace`, `pickFolder`; `autobot:run`
   defaults to the conversation workspace. The composer "Change" button and Code-panel picker
   rebind the working directory and persist it per conversation.
-- **Computer Use ON by default** — screen capture + mouse/keyboard/application control
-  gated on, with a one-line Accessibility prompt when the permission hasn't been granted yet.
+- **SwoopDive (computer use) ON by default**; macOS asks for Screen Recording and Accessibility once per version.
 
 ### Cross-model continuity — per-project mindmap (2026-11-25)
 

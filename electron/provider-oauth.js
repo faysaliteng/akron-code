@@ -47,7 +47,9 @@ const PROVIDERS = {
     models: [
       { id: 'claude-fable-5-2', label: 'Fable 5.2', contextWindow: 1000000, thinking: true },
       { id: 'claude-haiku-5-5', label: 'Haiku 5.5', contextWindow: 1000000, thinking: true },
+      { id: 'claude-sonnet-5-6', label: 'Sonnet 5.6', contextWindow: 1000000, thinking: true },
       { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5', contextWindow: 1000000, thinking: true },
+      { id: 'claude-opus-5-6', label: 'Opus 5.6', contextWindow: 1000000, thinking: true },
       { id: 'claude-opus-5-5', label: 'Opus 5.5', contextWindow: 1000000, thinking: true },
       { id: 'claude-fable-5-1', label: 'Fable 5.1', contextWindow: 1000000, thinking: true },
       { id: 'claude-opus-5', label: 'Opus 5', contextWindow: 1000000, thinking: true },
@@ -645,7 +647,8 @@ function status() {
 function execCli(bin, args, opts = {}) {
   const timeout = Number(opts.timeoutMs) || 8000;
   return new Promise((resolve) => {
-    execFile(bin, args, { timeout, windowsHide: true }, (err, stdout, stderr) => {
+    // On Windows the start of a program holds the thread that asks for it (0.14 s at the first launch, hunt 65).
+    require('./runtimes').execFileOffThread(bin, args, { timeout, windowsHide: true }, (err, stdout, stderr) => {
       resolve({
         ok: !err,
         code: err && typeof err.code === 'number' ? err.code : (err ? 1 : 0),

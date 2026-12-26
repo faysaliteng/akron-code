@@ -308,7 +308,7 @@ const BUNDLED_SKILLS = [
   { name: 'akron-code-guide', description: 'Authoritative reference for Akron Code\'s built-in capabilities, routing modes (Smart Auto, Orchestrator, Swarm, Single Model), coding & verification tools (ShadowCheck, CodebaseSearch, RunToolScript, REPL), Creator Mode (CreateCustomTool, ExtractSkill), live Artifacts/charts, media/office generation, Paradev sandboxes, and parallel sessions.' },
   { name: 'akron-browser-bot', description: 'Control the user\'s real Chrome, Brave, or Edge browser and Akron Browser Bot side panel via `ext_browser` over the local 127.0.0.1:8766 bridge (also aliased as `akron-web-bot`), or use built-in `browser_*` tools for the in-app WebView pane.' },
   { name: 'akron-swarm-orchestration', description: 'Orchestrate parallel multi-agent work in Akron Code using frontier `Swarm` teams (with explicit tasks, Git worktrees, and live message boards), `Task`/`Agent` subagent personas, durable `TeamCreate`/`TaskCreate` boards, and repeatable `Workflow` pipelines.' },
-  { name: 'akron-desktop-computer', description: 'Control and inspect the native desktop GUI (`mcp__computer__screenshot`, `zoom`, `app_screenshot`, mouse/keyboard, `ax_find`), integrated terminal tabs (`mcp__terminal__*`), scheduled automations (`CronCreate`, `ScheduleWakeup`, `Monitor`), and built-in REA reverse engineering (`rea`).' },
+  { name: 'akron-desktop-computer', description: 'Use the desktop through SwoopDive (`mcp__computer__swoopdive`), integrated terminal tabs (`mcp__terminal__*`), scheduled automations (`CronCreate`, `ScheduleWakeup`, `Monitor`), and built-in REA reverse engineering (`rea`).' },
   { name: 'automation', description: 'Guide the user interactively through designing, scheduling, and testing an automated recurring or event-driven task.' },
   { name: 'reverse-engineer-anything', description: 'Reverse engineer native, managed, Electron/JavaScript, packaged, firmware, and browser targets with built-in REA (263 MCP tools & CLI), audit release exposure, decompile code, and build AgentEnv bundles.' },
   { name: 'docx', description: 'Use this skill whenever the user wants to create, read, edit, or manipulate Word documents (.docx) or Word templates (.dotx). Triggers include: any mention of Microsoft Word Documents, such as "Word doc", ".docx", ".dotx", "microsoft doc". Also use when extracting or reorganizing content from .docx/.dotx files, inserting/replacing images, find-and-replace, tracked changes/comments, or converting content into a polished Word document. Do NOT use for PDFs, spreadsheets, Google Docs, or unrelated coding.' },
@@ -547,7 +547,19 @@ function addCustomSkill(name, content) {
   ensureDir(SKILLS_DIR);
   const fm = parseSkillFrontmatter(content);
   const displayName = (fm && fm.name) || String(name || '').replace(/\.md$/i, '').trim() || slugifySkill(name);
-  const slug = slugifySkill(displayName);
+  let slug = slugifySkill(displayName);
+  // Hunt 61: two names can give one file name ("C++" and "C#" are both `c`): the second skill replaced the first
+  // without a word. The same name still updates its own file.
+  const nameIn = (f) => {
+    try { const have = parseSkillFrontmatter(fs.readFileSync(f, 'utf8')); return String((have && have.name) || path.basename(f, '.md')); } catch (_) { return null; }
+  };
+  const same = (s) => String(s).toLowerCase().replace(/[\s_-]+/g, '-'); // "PR review" and pr-review are one skill
+  const wanted = same(displayName);
+  for (let n = 2, base = slug; n < 1000; n++) {
+    const have = nameIn(path.join(SKILLS_DIR, slug + '.md'));
+    if (have === null || same(have) === wanted) break;
+    slug = `${base}-${n}`;
+  }
   // If the file already has a name in frontmatter we keep the original text.
   // Otherwise prepend a minimal frontmatter so the skill is discoverable with a
   // proper name + description.
@@ -766,7 +778,7 @@ function migrateSecrets() {
 // ---- Feature toggles (computer use / chrome / bridges / developer / buddy) ----
 // Single source of truth for feature-toggle defaults (also used by Reset settings).
 const DEFAULT_FEATURES = Object.freeze({
-  computerUse: true,         // Computer Use (screen + mouse + keyboard) — ON by default, Claude Desktop parity
+  computerUse: true,         // using the computer at all: SwoopDive needs this and `swoopdive` (Settings turns both)
   chrome: false,
   bridges: false,
   chromeHost: '127.0.0.1',
@@ -776,12 +788,10 @@ const DEFAULT_FEATURES = Object.freeze({
   developerMode: false,     // developer-only toggles (local-exec consent, debug overlays)
   buddy: false,             // Buddy / Hardware Buddy device control
   remoteControl: false,     // Remote Control trust-folders + pairing
-  computerUseTeach: false,  // Computer Use teach / watch-record
-  computerUseVerify: true,  // see → act → check: every click/type/key is checked for a visible change (computer-verify.js)
   quickEntry: true,         // menu-bar Quick Entry window + global hotkey
   trustedFolders: false,    // trusted-folder pre-approval for shell exec / Remote-Control file access
   autoApproveAgentTools: false, // Computer Use + Akron's self-made tools run without a prompt (like Bypass)
-  deepdive: false,          // Deepdive (phase 1 prototype): accessibility views with element ids, docs/DEEPDIVE.md
+  deepdive: true,           // SwoopDive: the live computer agent (docs/SWOOPDIVE.md). Idle until an OpenAI or Gemini key for the live model is saved
   autoReview: true,         // Auto mode: risky actions (push, credentials, uploads, deletes outside the project…) are reviewed first (auto-review.js)
 });
 
@@ -794,6 +804,9 @@ function getFeatures(strict) {
   // A key with no default (net_*, localOnly, remoteServerEnabled) keeps its hand-written value as before, so the
   // next save never drops it (round 15).
   for (const k of Object.keys(raw && typeof raw === 'object' ? raw : {})) if (!(k in f) && raw[k] != null) f[k] = k in DEFAULT_FEATURES ? DEFAULT_FEATURES[k] : raw[k];
+  // A file saved before SwoopDive existed does not name it: that is its default (on), not off (23 Dec: it was off for
+  // everyone who had ever changed a switch). A saved false stays off.
+  if (f.deepdive == null) f.deepdive = DEFAULT_FEATURES.deepdive;
   return f;
 }
 

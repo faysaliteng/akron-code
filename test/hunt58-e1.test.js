@@ -187,9 +187,8 @@ test('10. win-sandbox: the project tree is labelled recursively, and a long comm
   const files = fs.readdirSync(td).filter((n) => n.endsWith('.ps1'));
   assert.equal(files.length, 1);
   assert.match(fs.readFileSync(path.join(td, files[0]), 'utf8'), /Write-Output x{20000}/);
-  const stub = Buffer.from(line.split(' ').pop(), 'base64').toString('utf16le');
-  assert.match(stub, /ReadAllText/);
-  assert.equal(ws.encodedPowerShell('dir', { tmpDir: td }).includes('-EncodedCommand'), true, 'a short command stays inline');
+  assert.match(line, /ReadAllText/);
+  assert.equal(ws.encodedPowerShell('dir', { tmpDir: td }).includes('FromBase64String'), true, 'a short command stays inline');
 });
 
 test('11. preview-deploy: a sibling folder that shares the project name prefix is refused', () => {

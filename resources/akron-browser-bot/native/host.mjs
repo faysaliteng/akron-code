@@ -56,7 +56,13 @@ export function startRelay(send, port = 47331) {
         buffer = buffer.slice(newline + 1);
         newline = buffer.indexOf("\n");
         if (!line.trim()) continue;
-        const request = JSON.parse(line);
+        let request;
+        try {
+          request = JSON.parse(line);
+        } catch {
+          socket.write(`${JSON.stringify({ error: "Not a JSON line" })}\n`);
+          continue;
+        }
         if (request.method === "tools/list") {
           const response = await askExtension({ id: request.id, type: "list_tools" }, send);
           socket.write(`${JSON.stringify({ id: request.id, tools: response.tools || [] })}\n`);
@@ -65,7 +71,7 @@ export function startRelay(send, port = 47331) {
             { id: request.id, type: "call_tool", name: request.name, input: request.input || {} },
             send
           );
-          socket.write(`${JSON.stringify({ id: request.id, result: response.result })}\n`);
+          socket.write(`${JSON.stringify({ id: request.id, result: response.result, error: response.error })}\n`);
         } else if (request.method === "updater/check") {
           const result = await checkUpdateCli({ channel: request.channel, token: request.token, baseUrl: request.baseUrl });
           socket.write(`${JSON.stringify({ id: request.id, result })}\n`);

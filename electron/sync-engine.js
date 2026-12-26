@@ -19,6 +19,12 @@ const cc = require('./cloud-crypto');
 
 const MAX_SENT_IDS = 4000;
 const MAX_CONTENT = 200_000;
+// What the server's mailbox takes (sync-store.js MAX_BATCH / MAX_CT, remote-server.js MAX_BODY). It skips what is
+// over without an error, so the client has to stay under: a chat with more than 200 messages lost the rest of
+// them and its title, and a very long message was never stored, while both counted as sent (hunt 61).
+const MAX_EVENTS_PER_POST = 200;
+const MAX_POST_CHARS = 8 * 1024 * 1024;
+const MAX_CT_CHARS = 256 * 1024;
 
 function eid() { return crypto.randomBytes(12).toString('base64url'); }
 
@@ -37,6 +43,18 @@ function messageId(m) {
 function encryptEvent(groupKey, logId, event) { return cc.encryptWith(groupKey, JSON.stringify(event), 'sync:' + logId); }
 function decryptEvent(groupKey, logId, ct) {
   try { return JSON.parse(cc.decryptWith(groupKey, ct, 'sync:' + logId)); } catch (_) { return null; }
+}
+
+/** The ciphertext of an event, with a message too long for the mailbox cut at its end instead of being lost. */
+function sealEvent(groupKey, logId, event) {
+  let ct = encryptEvent(groupKey, logId, event);
+  let e = event;
+  while (ct.length > MAX_CT_CHARS && e.message && e.message.content) {
+    const keep = Math.floor(e.message.content.length * Math.min(0.95, (MAX_CT_CHARS * 0.98) / ct.length));
+    e = { ...e, message: { ...e.message, content: e.message.content.slice(0, keep) } };
+    ct = encryptEvent(groupKey, logId, e);
+  }
+  return ct;
 }
 
 /**
@@ -174,12 +192,25 @@ function createSyncEngine({ request, keys, state, saveState = () => {}, local, n
       const events = eventsForChat(conv, sent, { deviceId: keys.deviceId, now: now() });
       if (!events.length) { if (backfilled) st.sent[conv.id] = sent; continue; }
       const logId = logIdFor(conv.id);
-      const r = await request('POST', `/v1/sync/logs/${logId}`, { events: events.map((e) => ({ eid: e.eid, ct: encryptEvent(keys.groupKey, logId, e) })) });
-      if (!r || r.ok === false) throw new Error((r && r.error) || 'sync push failed');
-      for (const e of events) {
-        if (e.type === 'message') { if (!e.edit) sent.ids.push(e.message.id); sent.hashes[e.message.id] = contentHash(e.message.content); }
-        if (e.type === 'title') { sent.title = e.title; sent.titleTs = Math.max(sent.titleTs || 0, e.ts); }
-        if (e.type === 'chat') sent.started = true;
+      for (let i = 0; i < events.length;) {
+        const part = [];
+        const body = [];
+        let size = 0;
+        while (i < events.length && part.length < MAX_EVENTS_PER_POST) {
+          const ct = sealEvent(keys.groupKey, logId, events[i]);
+          if (part.length && size + ct.length > MAX_POST_CHARS) break;
+          part.push(events[i]);
+          body.push({ eid: events[i].eid, ct });
+          size += ct.length;
+          i++;
+        }
+        const r = await request('POST', `/v1/sync/logs/${logId}`, { events: body });
+        if (!r || r.ok === false) throw new Error((r && r.error) || 'sync push failed');
+        for (const e of part) {
+          if (e.type === 'message') { if (!e.edit) sent.ids.push(e.message.id); sent.hashes[e.message.id] = contentHash(e.message.content); }
+          if (e.type === 'title') { sent.title = e.title; sent.titleTs = Math.max(sent.titleTs || 0, e.ts); }
+          if (e.type === 'chat') sent.started = true;
+        }
       }
       sent.ids = sent.ids.slice(-MAX_SENT_IDS);
       sent.hashes = keepHashes(sent.hashes, sent.ids);
@@ -208,6 +239,7 @@ function createSyncEngine({ request, keys, state, saveState = () => {}, local, n
     const ch = await request('GET', `/v1/sync/changes?since=${st.since}`);
     if (!ch || ch.ok === false) throw new Error((ch && ch.error) || 'sync pull failed');
     const changedChats = [];
+    let unsaved = false;
     for (const { logId, seq } of ch.logs || []) {
       const known = st.logs[logId] || {};
       if ((known.seq || 0) >= seq) continue;
@@ -246,7 +278,10 @@ function createSyncEngine({ request, keys, state, saveState = () => {}, local, n
         const floor = Math.max(sent.titleTs || 0, pendingTs);
         const m = mergeEvents(before, chatId, foreign, { titleTs: floor });
         if (m.changed) {
-          await local.upsert(m.conv);
+          const saved = await local.upsert(m.conv);
+          // Not saved here (disk full, a locked database): these events are read again on the next pass. They used
+          // to count as read, so the messages never reached this device (hunt 61).
+          if (saved && (saved.failed || saved.ok === false)) { unsaved = true; continue; }
           changedChats.push(m.conv);
         }
         // What came in is not ours to send back (its text is what the other devices hold now).
@@ -266,7 +301,7 @@ function createSyncEngine({ request, keys, state, saveState = () => {}, local, n
       }
       st.logs[logId] = { ...known, chatId, seq: maxSeq };
     }
-    st.since = Number(ch.now) || st.since;
+    if (!unsaved) st.since = Number(ch.now) || st.since;
     saveState(st);
     return changedChats;
   }

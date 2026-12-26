@@ -1,14 +1,15 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { Icon, ModelLogo } from '../Icon.jsx';
-import { playUiSound } from '../../utils/appHelpers.jsx';
+import { playUiSound, Logo } from '../../utils/appHelpers.jsx';
+import { tf } from '../../i18n-dom.js';
 import { tr } from '../../utils/r1-i18n.js';
 import { fmtNumber } from '../../utils/intl.js';
 import { useClaudeReconnect, ClaudeReconnectPanel } from '../settings/SettingsSections.jsx';
 import { setVisibleInterval, clearVisibleInterval } from '../../utils/visibilityTimers.js';
 import {
   FIRST_RUN_KEY, FIRST_RUN_VERSION, STEPS, SURFACES, AGENTS, STATE_TEXT, PERMISSION_CHOICES,
-  LOOKS, NOTIFY_CHOICES, lookSettings, modeSettings, agentTileState, agentModel, currentAgentId, normalizeFirstRun, providersFromStatus,
-  defaultChoiceFor, skipMessage,
+  NOTIFY_CHOICES, lookSettings, modeSettings, agentTileState, agentModel, currentAgentId, normalizeFirstRun, providersFromStatus, withLiveModels,
+  defaultChoiceFor, skipMessage, setupChoices, finishedLook,
 } from './firstRun.js';
 import { ColorModePicker, LookGrid, LayoutGrid, colorModeIsLight } from './LookPicker.jsx';
 
@@ -21,6 +22,8 @@ const readSaved = () => { try { return normalizeFirstRun(JSON.parse(localStorage
 const writeSaved = (v) => { try { localStorage.setItem(FIRST_RUN_KEY, JSON.stringify(v)); } catch (_) {} };
 
 // The line under a tile's name when it is not ready (the pill already says the state).
+// In a low or narrow window the question stood under the fold: "Set up later" seemed to do nothing.
+const intoView = (e) => { if (e && e.scrollIntoView) e.scrollIntoView({ block: 'nearest' }); };
 const SUBLINE = { signin: 'Installed. Sign in to use it.', installing: 'Akron is downloading it.', unavailable: 'Not on this computer.' };
 
 function SurfacePreview({ id }) {
@@ -53,7 +56,8 @@ export function FirstRun({ open, startStep = null, onClose, T, settings, setSett
   const [step, setStep] = useState(0);
   const [choices, setChoices] = useState({});
   const [confirmSkip, setConfirmSkip] = useState(false);
-  const [status, setStatus] = useState({ providers: [], runtimes: [], loaded: false });
+  const [status, setStatus] = useState({ providers: [], runtimes: [], freeEmpty: false, loaded: false });
+  const liveRef = useRef({ models: {}, asked: new Set() });
   const [busyAgent, setBusyAgent] = useState('');
   const [agentNote, setAgentNote] = useState('');
   const before = useRef(null);
@@ -74,7 +78,7 @@ export function FirstRun({ open, startStep = null, onClose, T, settings, setSett
       notify: { agent: true, permissions: true, questions: true, errors: false, ...(s.notifications || {}) },
     };
     const sv = saved || normalizeFirstRun(null);
-    setChoices({ ...base, ...(sv.choices || {}), notify: { ...base.notify, ...((sv.choices || {}).notify || {}) } });
+    setChoices(setupChoices(base, sv));
     setStep(Number.isInteger(startStep) && startStep >= 0 && startStep < STEPS.length ? startStep : (sv.done || sv.skipped ? 0 : sv.step));
     setConfirmSkip(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -88,9 +92,19 @@ export function FirstRun({ open, startStep = null, onClose, T, settings, setSett
     let providers = [];
     try { const r = api.providerStatus ? await api.providerStatus() : null; providers = providersFromStatus(r); } catch (_) {}
     if (Date.now() - runtimesAtRef.current.at > 15000) {
-      try { const r = api.runtimes ? await api.runtimes() : null; runtimesAtRef.current = { at: Date.now(), rows: (r && r.runtimes) || [] }; } catch (_) {}
+      let freeEmpty = false;
+      try { const f = api.freellmStatus ? await api.freellmStatus() : null; freeEmpty = Boolean(f && f.empty); } catch (_) {}
+      try { const r = api.runtimes ? await api.runtimes() : null; runtimesAtRef.current = { at: Date.now(), rows: (r && r.runtimes) || [], freeEmpty }; } catch (_) {}
     }
-    setStatus({ providers, runtimes: runtimesAtRef.current.rows, loaded: true });
+    const show = () => setStatus({ providers: withLiveModels(providers, liveRef.current.models), runtimes: runtimesAtRef.current.rows, freeEmpty: Boolean(runtimesAtRef.current.freeEmpty), loaded: true });
+    show();
+    // What each account really offers, asked once per account, one after the other.
+    for (const p of providers) {
+      const key = p && p.signedIn && api.providerModels && AGENTS.some((a) => a.id === p.id) ? p.id + ':' + (p.active || '') : '';
+      if (!key || liveRef.current.asked.has(key)) continue;
+      liveRef.current.asked.add(key);
+      try { const r = await api.providerModels(p.id); if (r && r.ok && r.live && Array.isArray(r.models) && r.models.length) { liveRef.current.models = { ...liveRef.current.models, [p.id]: r.models }; show(); } } catch (_) {}
+    }
     return providers;
   }, []);
   // On the agent step the tiles follow sign-ins and downloads as they happen.
@@ -136,12 +150,11 @@ export function FirstRun({ open, startStep = null, onClose, T, settings, setSett
 
   const finish = (tour = false) => {
     const c = choices;
-    const look = LOOKS.find((l) => l.id === c.look) || LOOKS[0];
     if (setSettings) {
       setSettings((s) => ({
         ...s,
         theme: c.colorMode,
-        ...lookSettings(look.id),
+        ...finishedLook(c.look, before.current && before.current.look, saved),
         layout: c.layout,
         defaultSurface: c.surface,
         defaultAgent: c.agent || '',
@@ -206,11 +219,11 @@ export function FirstRun({ open, startStep = null, onClose, T, settings, setSett
     <div className="fr-backdrop" role="dialog" aria-modal="true" aria-labelledby="fr-title" data-testid="first-run">
       <div className="fr-sheet" ref={sheetRef}>
         <header className="fr-head">
-          <div className="fr-brand"><span className="fr-mark" aria-hidden="true">✳</span> Set up Akron</div>
+          <div className="fr-brand"><span className="fr-mark" aria-hidden="true"><Logo size={16} /></span> Set up Akron</div>
           <ol className="fr-steps" aria-label="Setup steps">
             {STEPS.map((s, i) => (
               <li key={s.id} className={(i === step ? 'on' : '') + (i < step ? ' done' : '')}>
-                <button type="button" onClick={() => (i <= step || canContinue ? go(i) : null)} aria-current={i === step ? 'step' : undefined}>{i + 1}</button>
+                <button type="button" disabled={i > step && !canContinue} onClick={() => go(i)} aria-current={i === step ? 'step' : undefined}>{i + 1}</button>
               </li>
             ))}
           </ol>
@@ -237,11 +250,12 @@ export function FirstRun({ open, startStep = null, onClose, T, settings, setSett
         {cur.id === 'agent' && (
           <>
             <p className="fr-lead">Akron installs these agents for you and keeps them up to date. Pick the one new chats start with; you can change it in any chat.</p>
-            {status.loaded && !signedInAny && <div className="fr-warn">No agent is signed in yet. Sign in to one now, or use the free models.</div>}
+            {status.loaded && !signedInAny && <div className="fr-warn">No agent is signed in yet. Sign in to one now, or add a free key later in Settings → Models & Accounts.</div>}
             <div className="fr-agents">
               {tiles.map(({ agent: a, state, note }) => {
                 const on = choices.agent === a.id;
                 const usable = state === 'ready';
+                const sub = (state === 'needskey' && note) || a.sub || (usable ? tf('Starts on {model}', { model: agentModel(a, status.providers) || tf('its default model') }) : note || SUBLINE[state]);
                 return (
                   <div key={a.id} className={'fr-agent' + (on ? ' on' : '') + (usable ? '' : ' off')} data-state={state}>
                     <button type="button" className="fr-agent-pick" disabled={!usable} aria-pressed={on} onClick={() => set({ agent: a.id })}>
@@ -250,7 +264,7 @@ export function FirstRun({ open, startStep = null, onClose, T, settings, setSett
                       </span>
                       <span className="fr-agent-text">
                         <span className="fr-agent-name">{a.label}{a.vendor && <span className="fr-agent-vendor">{a.vendor}</span>}</span>
-                        <span className="fr-agent-sub">{a.sub || (state === 'ready' ? `Starts on ${agentModel(a, status.providers) || 'its default model'}` : note || SUBLINE[state])}</span>
+                        <span className="fr-agent-sub" title={sub}>{sub}</span>
                       </span>
                       <span className={'fr-state s-' + state}>{state === 'ready' ? (on ? 'Selected' : 'Ready') : STATE_TEXT[state]}</span>
                     </button>
@@ -269,8 +283,8 @@ export function FirstRun({ open, startStep = null, onClose, T, settings, setSett
               </div>
             )}
             {(agentNote || claude.notice) && <div className="fr-warn" role="status">{agentNote || claude.notice}</div>}
-            {!choices.agent && <p className="fr-foot-note">Pick one to continue.</p>}
-            {choices.agent && status.loaded && chosenTile && chosenTile.state !== 'ready' && <p className="fr-foot-note">Sign in to {chosenTile.agent.label} first, or pick another.</p>}
+            {(!choices.agent || (chosenTile && chosenTile.state === 'needskey')) && <p className="fr-foot-note">Pick one to continue.</p>}
+            {choices.agent && status.loaded && chosenTile && chosenTile.state !== 'ready' && chosenTile.state !== 'needskey' && <p className="fr-foot-note">Sign in to {chosenTile.agent.label} first, or pick another.</p>}
           </>
         )}
 
@@ -316,7 +330,7 @@ export function FirstRun({ open, startStep = null, onClose, T, settings, setSett
         )}
 
         {confirmSkip && (
-          <div className="fr-skip" role="alertdialog" aria-label="Skip setup">
+          <div className="fr-skip" role="alertdialog" aria-label="Skip setup" ref={intoView}>
             <span>{skipMessage(provider)}</span>
             <button type="button" className="cust-ghost-btn" onClick={() => setConfirmSkip(false)}>Keep going</button>
             <button type="button" className="primary" onClick={skip}>Skip</button>

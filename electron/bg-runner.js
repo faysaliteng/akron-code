@@ -64,7 +64,9 @@ clean() {
   c=$(printf '%s' "$1" | tr -c 'A-Za-z0-9._-' '-' | cut -c1-48)
   if [ "$c" = "$1" ]; then printf '%s' "$c"; else printf '%s-%s' "$(printf '%s' "$c" | cut -c1-40)" "$(printf '%s' "$1" | cksum | cut -d' ' -f1)"; fi
 }
-started_at() { ps -o lstart= -p "$1" 2>/dev/null | sed 's/^ *//;s/ *$//'; }
+# LC_ALL and TZ fixed (hunt 61): ps prints the date in the caller's language and time zone, so a server started from
+# a shell with another LANG than the app's counted as "another process": it was forgotten and never stopped.
+started_at() { LC_ALL=C TZ=UTC0 ps -o lstart= -p "$1" 2>/dev/null | sed 's/^ *//;s/ *$//'; }
 # alive <pid> [<start time>]: the process exists and, when the record has a start time, it is the same one.
 alive() {
   [ -n "$1" ] && kill -0 "$1" 2>/dev/null || return 1
@@ -96,8 +98,10 @@ case "$cmd" in
     [ $# -gt 0 ] || usage
     pidf="$PDIR/$name.pid"; logf="$PDIR/$name.log"; lock="$PDIR/$name.lock"
     # One starter at a time: check + start under an exclusive lock (a lock older than a minute is a crash's).
+    # Perl's mkdir is the system call itself. The mkdir command is no lock everywhere: Ubuntu 26.04's looks first, then
+    # makes the folder, and calls it a success when another process was faster (23 Dec: two servers of one name).
     i=0
-    while ! mkdir "$lock" 2>/dev/null; do
+    while ! perl -e 'exit(mkdir($ARGV[0]) ? 0 : 1)' "$lock" 2>/dev/null; do
       if [ -n "$(find "$lock" -maxdepth 0 -mmin +1 2>/dev/null)" ]; then rmdir "$lock" 2>/dev/null; continue; fi
       i=$((i+1)); [ $i -gt 40 ] && { echo "already starting: $name (another akron-bg start holds the lock)"; exit 0; }
       sleep 0.2
@@ -179,7 +183,7 @@ function ensureHelper() {
 /** The start time `ps` reports for a pid ('' when it is gone). */
 function startedAt(pid) {
   try {
-    return String(execFileSync('ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8', timeout: 3000, stdio: ['ignore', 'pipe', 'ignore'] })).trim();
+    return String(execFileSync('ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8', timeout: 3000, stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, LC_ALL: 'C', TZ: 'UTC0' } })).trim(); // the same fixed form as started_at above
   } catch (_) {
     return '';
   }

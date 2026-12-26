@@ -1,0 +1,55 @@
+/* Settings at every width, read page by page with long names, German texts and full lists (25 Dec). Only places and
+   sizes, and the few colours that were too weak to read; loaded after narrow-window.css and before the finishes. */
+
+/* The example text in an empty field is read like other quiet text: the browser's own grey was 4.0:1 on the dark fields. */
+:where(input, textarea)::placeholder { color: var(--text-400); opacity: 1; }
+/* The browser draws its own parts of a field (the clock, the track of a slider, an empty box) dark in a dark window. */
+:where(:root[data-theme="dark"]) input:where([type="time"], [type="date"], [type="datetime-local"], [type="number"], [type="range"], [type="checkbox"], [type="radio"]) { color-scheme: dark; }
+
+/* A button is as wide as its longest word: "anywhere" on the card let a row press it down to one letter a line. */
+.settings-body :is(button, summary, .check, .ct-row > span, .uh-tr.th, .compliance-badge b) { overflow-wrap: break-word; }
+.settings-body .ct-row > code { min-width: 0; overflow-wrap: anywhere; }
+.settings-body .oc-row-title { overflow-wrap: anywhere; }
+
+/* A title and its button share a row while both have room; then the button goes under the title. */
+.settings-body :is(.typo-head, .perm-rules-head, .orch-paid-head, .orch-pool-head, .orch-paid-addmodel, .ollama-head, .settings-card-head) { flex-wrap: wrap; }
+.settings-body :is(.typo-head, .perm-rules-head, .orch-paid-head) > div:first-child { flex: 1 1 260px; min-width: 0; }
+.settings-body .settings-card-head > h3 { flex: 1 1 220px; min-width: 0; }
+.settings-body .orch-pool-head .orch-search { flex: 1 1 140px; }
+.settings-body .orch-paid-addmodel input { flex: 1 1 220px; }
+
+/* Cards inside a page's own wrapper stand as far apart as the cards beside them. */
+.settings-body-inner > * .settings-card + .settings-card { margin-top: 24px; }
+.settings-body .deepseek-quick-links + .deepseek-how-box { margin-top: 12px; }
+
+/* Accounts: the name gives way, never the plan or "session expired". */
+.acct-prov .prov-acct .model-opt-prov { flex-shrink: 0; }
+.acct-title-wrap { flex-wrap: wrap; }
+
+/* A connector that cannot be used yet is still read: its frame and its picture are quiet, its words are not. */
+.plugin-card.unavailable { opacity: 1; border-style: dashed; }
+.plugin-card.unavailable .clogo { opacity: .55; }
+.media-key-pill.muted { color: var(--text-300); }
+.orch-row.unavailable .orch-check { opacity: .8; }
+
+/* A short notice comes at the foot of the open settings, not over the way out, the search and the close button. */
+:root:not(.akron-compact) .app:has(.settings-fullscreen) .notif-toast-pop { top: auto; bottom: 72px; }
+
+@media (max-width: 759px) {
+  .settings-body-inner > * .settings-card + .settings-card { margin-top: 14px; }
+  .acct-prov { padding: 14px; }
+  .acct-usage, .acct-actions { margin-inline-start: 0; }
+  .acct-prov .prov-acct .prov-pick { flex-wrap: wrap; gap: 4px 10px; }
+  .acct-prov .prov-acct .model-opt-name { flex: 1 1 100%; }
+  .acct-prov .prov-acct .model-opt-prov { max-width: 100%; margin-inline-start: 0; white-space: normal; }
+  .acct-prov .acct-key-row { flex-wrap: wrap; }
+  .acct-prov .acct-key-row .prov-token-in { flex: 1 1 200px; }
+  /* Plan usage: what lifts when stands under its bar. */
+  .settings-body .pu-head { flex-wrap: wrap; overflow-wrap: break-word; }
+  .settings-body .pu-wins { grid-template-columns: max-content minmax(40px, 1fr) max-content; overflow-wrap: break-word; row-gap: 4px; }
+  .settings-body .pu-win-lift { grid-column: 1 / -1; margin-bottom: 4px; white-space: normal; }
+  .settings-body .env-prof-row { flex-wrap: wrap; }
+  .settings-body .env-prof-main { flex: 1 1 190px; }
+  .settings-body .autopick-presets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); flex: 1 1 100%; }
+  .settings-body .orch-paid-grid { grid-template-columns: minmax(0, 1fr); }
+}

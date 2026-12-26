@@ -41,8 +41,8 @@ test('main process: the hosted decision maker stays Pro, decided by the signed s
   const ipc = read('electron/ipc/ipc-features-2.js');
   assert.match(ipc, /st\.serverKey === true/, 'the picker says "Routing by Akron" only with the Pro key');
   const lic = read('electron/license.js');
-  assert.match(lic, /if \(!hostedRouterIncluded\(\)\) throw paidOnlyError\(PAID_ONLY_MESSAGE\); \/\/ no request: Free never calls \/api\/app\/route/);
-  assert.match(lic, /if \(!hostedRouterIncluded\(\)\) throw paidOnlyError\(PAID_ONLY_MESSAGE\); \/\/ no request: Free never calls \/api\/app\/rank/);
+  assert.match(lic, /const block = hostedRouterBlock\(\);\n  if \(block\) throw blockedError\(block\); \/\/ no request: Free never calls \/api\/app\/route/);
+  assert.match(lic, /const block = hostedRouterBlock\(\);\n  if \(block\) throw blockedError\(block\); \/\/ no request: Free never calls \/api\/app\/rank/);
   assert.match(lic, /const PAID_ONLY_MEMO_MS = 30 \* 60 \* 1000;/, 'the 30-minute refusal cache stays');
 });
 
@@ -61,7 +61,7 @@ test('renderer: no lock, no Upgrade button, no trial wording; the account menu o
   }
   const menu = read('src/components/sidebar/AccountMenu.jsx');
   assert.match(menu, /const offerPro = Boolean\(acct && !acct\.serverKey\);/);
-  assert.match(menu, /label: 'Get Pro: Akron’s hosted decision maker', title: PRO_PITCH, onClick: external\(acct\.pricingUrl \|\| PRICING_URL\)/);
+  assert.match(menu, /label: 'Get Pro: Akron’s hosted decision maker', title: PRO_PITCH, onClick: billing\(acct\.pricingUrl \|\| PRICING_URL\)/);
   assert.match(menu, /const PRICING_URL = 'https:\/\/akroncode\.dev\/pricing\.html';/);
   assert.match(read('src/components/LicenseGate.jsx'), /Akron Code is free, no card needed\./);
   assert.doesNotMatch(read('src/components/LicenseGate.jsx'), /\$2 a month|\$22/, 'no old prices on the sign-in screen');

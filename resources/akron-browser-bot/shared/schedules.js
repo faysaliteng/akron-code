@@ -26,6 +26,15 @@ export function nextRun(schedule, fromMs = Date.now()) {
   return null;
 }
 
+/** When a one-time task is (or was) due; null for every other kind. */
+export function onceAt(schedule) {
+  if ((schedule?.repeatType || "interval") !== "once" || !schedule.specificDate) return null;
+  const [year, month, day] = schedule.specificDate.split("-").map((part) => Number(part));
+  const [hour, minute] = String(schedule.specificTime || "09:00").split(":").map((part) => Number(part) || 0);
+  const at = new Date(year, (month || 1) - 1, day || 1, hour, minute, 0, 0).getTime();
+  return Number.isFinite(at) ? at : null;
+}
+
 export function describeSchedule(schedule) {
   const repeat = schedule?.repeatType || "interval";
   if (repeat === "interval") {

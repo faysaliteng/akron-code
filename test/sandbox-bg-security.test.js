@@ -30,7 +30,7 @@ async function check(name, fn) {
   await check('background Bash blocks dangerous rm -rf ~ BEFORE spawning', async () => {
     const beforeCount = bg.listJobs().length;
     const res = await runTool('Bash', { command: 'rm -rf ~', run_in_background: true }, { cwd: TMP });
-    assert.ok(/Sandbox blocked/i.test(res.content), res.content);
+    assert.ok(/not run.*asks the person three times/i.test(res.content), res.content); // 26 Dec 2026: asked, not refused; here nobody can be asked
     assert.strictEqual(bg.listJobs().length, beforeCount);
   });
 

@@ -19,6 +19,8 @@ import './styles/model-picker.css';
 import './styles/a11y.css'; // focus ring, screen-reader text, button resets (roadmap Phase 2)
 import './styles/rtl-code-ltr.css'; // code, diffs, terminals and paths stay left-to-right in Arabic
 import './components/common/states.css'; // shared empty / error / loading states (roadmap Phase 2)
+import './styles/narrow-window.css'; // what a narrow window puts out of sight (25 Dec); only places and sizes, so the finishes below still colour it
+import './styles/settings-tidy.css'; // Settings page by page at every width (25 Dec): rows that make room, texts that can be read
 import './styles/carbon-everywhere.css'; // last on purpose: the carbon finish on every surface (item 108)
 import './styles/soft-gfx.css'; // after the carbon finish: plain surfaces when the CPU draws the window (9 Dec)
 import './styles/plain-output.css'; // last: plain answers and one-line tool steps, like the Claude/Codex apps (owner 12 Dec)

@@ -5,6 +5,7 @@
 // Pure logic only (tested in node); the sheet is FirstRun.jsx.
 
 import { surfaceFinishOf, bgPatternOf } from '../../utils/surfaceFinish.js';
+import { tf } from '../../i18n-dom.js';
 
 export const FIRST_RUN_VERSION = 1;
 export const FIRST_RUN_KEY = 'autobot:firstRun';
@@ -26,7 +27,7 @@ export const SURFACES = [
 // the free models. `id` is the sign-in provider (electron/provider-oauth.js).
 export const AGENTS = [
   { id: 'auto', kind: 'auto', label: 'Auto', sub: 'Akron picks the agent and model for each request from the ones you are signed in to.' },
-  { id: 'claude', runtime: 'claude-code', label: 'Claude Code', vendor: 'Anthropic', model: 'claude-sonnet-5-5', cli: 'claude' },
+  { id: 'claude', runtime: 'claude-code', label: 'Claude Code', vendor: 'Anthropic', model: 'claude-sonnet-5-6', cli: 'claude' },
   { id: 'chatgpt', runtime: 'codex', label: 'Codex', vendor: 'OpenAI', cli: 'codex' },
   { id: 'antigravity', runtime: 'antigravity-cli', label: 'Gemini / Antigravity', vendor: 'Google', cli: 'agy' },
   { id: 'grok', runtime: 'grok', label: 'Grok', vendor: 'xAI', cli: 'grok' },
@@ -35,10 +36,10 @@ export const AGENTS = [
   { id: 'cursor', runtime: 'cursor-agent', label: 'Cursor Agent', vendor: 'Cursor', cli: 'cursor-agent', firstUse: true },
   // Item 64: OpenCode in Akron's chat (opencode-cli.js) and in the Terminal surface (its own TUI).
   { id: 'opencode', runtime: 'opencode', label: 'OpenCode', vendor: 'OpenCode', cli: 'opencode', firstUse: true },
-  { id: 'free', kind: 'free', label: 'Free models', sub: 'Akron\'s free model router on this computer. No account needed; slower and less capable.' },
+  { id: 'free', kind: 'free', label: 'Free models', sub: 'Akron\'s free model router on this computer, with free keys of your own; slower and less capable.' },
 ];
 
-export const STATE_TEXT = { ready: 'Ready', signin: 'Not signed in', installing: 'Installing…', unavailable: 'Not available on this computer' };
+export const STATE_TEXT = { ready: 'Ready', signin: 'Not signed in', needskey: 'Needs a key', installing: 'Installing…', unavailable: 'Not available' };
 
 /** The provider list from `window.autobot.providerStatus()` ({ ok, status: { providers } }). */
 export function providersFromStatus(r) {
@@ -50,10 +51,13 @@ export function providersFromStatus(r) {
 /**
  * One tile's state from the sign-in status and the runtime list.
  * ready: signed in (or needs no account) · signin: installed (or installs on first
- * use) but not signed in · installing: its runtime is downloading · unavailable.
+ * use) but not signed in · needskey: the free router without a key · installing: its
+ * runtime is downloading · unavailable.
  */
-export function agentTileState(agent, { providers = [], runtimes = [] } = {}) {
+export function agentTileState(agent, { providers = [], runtimes = [], freeEmpty = false } = {}) {
   if (!agent) return { state: 'unavailable' };
+  // The free router has no model before it has a key: nothing to start a chat with.
+  if (agent.kind === 'free' && freeEmpty) return { state: 'needskey', note: 'Ready once you add a free key in Settings → Models & Accounts, for example from Groq or Google.' };
   if (agent.kind === 'auto' || agent.kind === 'free') return { state: 'ready' };
   const p = providers.find((x) => x && x.id === agent.id);
   const r = runtimes.find((x) => x && x.id === agent.runtime);
@@ -64,12 +68,21 @@ export function agentTileState(agent, { providers = [], runtimes = [] } = {}) {
   return { state: 'unavailable' };
 }
 
-/** The model an agent starts on: our pick, else the first model it lists. */
+/**
+ * The provider list with the models each account really has (`window.autobot.providerModels`).
+ * The built-in lists go stale: Codex' still began with gpt-5-4, which ChatGPT plans refuse.
+ */
+export function withLiveModels(providers = [], live = {}) {
+  return (Array.isArray(providers) ? providers : []).map((p) => (p && Array.isArray(live[p.id]) && live[p.id].length ? { ...p, models: live[p.id], liveModels: true } : p));
+}
+
+/** The model an agent starts on: our pick (when the account has it), else the account's default or its first. */
 export function agentModel(agent, providers = []) {
   if (!agent) return '';
-  if (agent.model) return agent.model;
   const p = providers.find((x) => x && x.id === agent.id);
-  const m = p && Array.isArray(p.models) && p.models[0];
+  const list = p && Array.isArray(p.models) ? p.models : [];
+  if (agent.model && !(p && p.liveModels && !list.some((m) => m && m.id === agent.model))) return agent.model;
+  const m = list.find((x) => x && x.recommended) || list[0];
   return (m && m.id) || '';
 }
 
@@ -136,7 +149,7 @@ export function isDefaultChoice(provider, settings) {
   return !s.defaultModel || c.defaultModel === s.defaultModel;
 }
 
-/** The default in words: "Claude Code · claude-sonnet-5-5", "Auto", "Free models", or a model name. */
+/** The default in words: "Claude Code · claude-sonnet-5-6", "Auto", "Free models", or a model name. */
 export function defaultLabel({ defaultAgent = '', defaultModel = '' } = {}) {
   const a = AGENTS.find((x) => x.id === defaultAgent);
   const model = String(defaultModel || '').trim();
@@ -148,9 +161,12 @@ export function defaultLabel({ defaultAgent = '', defaultModel = '' } = {}) {
 
 /** Skipping the setup says what new chats will use (owner, 2 Dec 20:07: no silent default). */
 export function skipMessage(provider) {
-  const label = defaultLabel(defaultChoiceFor(provider));
-  const what = label ? `New chats will use ${label}.` : 'New chats will use the model picked in the chat\'s model menu.';
-  return `Skip setup? ${what} You can open it again from the account menu (bottom left) → Set up Akron again.`;
+  // Nothing picked yet: the free models when there is one, else what the user is signed in to (electron/free-default.js). The message box calls that Auto, too.
+  const choice = defaultChoiceFor(provider);
+  const label = choice.defaultAgent === 'free' && /^(?:auto)?$/i.test(choice.defaultModel) ? 'Auto' : defaultLabel(choice);
+  return label
+    ? tf('Skip setup? New chats will use {model}. You can open it again from the account menu (bottom left) → Set up Akron again.', { model: label })
+    : tf("Skip setup? New chats will use the model picked in the chat's model menu. You can open it again from the account menu (bottom left) → Set up Akron again.");
 }
 
 export const NEW_CHAT_STARTS = [
@@ -279,6 +295,25 @@ export function normalizeFirstRun(v) {
   const s = v && typeof v === 'object' ? v : {};
   const step = Number.isInteger(s.step) && s.step >= 0 && s.step < STEPS.length ? s.step : 0;
   return { version: Number(s.version) || 0, step, done: Boolean(s.done), skipped: Boolean(s.skipped), choices: s.choices && typeof s.choices === 'object' ? s.choices : {} };
+}
+
+/**
+ * What the setup starts with: `base` is what the app uses now. Only an unfinished setup brings its own picks back.
+ * A finished or skipped one used to as well, so "Change…" next to the default agent, then Finish, put back the look,
+ * layout, permissions and sounds of the first setup over everything changed in Settings since (hunt 61).
+ */
+export function setupChoices(base = {}, saved = null) {
+  const sv = normalizeFirstRun(saved);
+  const picks = sv.done || sv.skipped ? {} : sv.choices;
+  return { ...base, ...picks, notify: { ...(base.notify || {}), ...(picks.notify || {}) } };
+}
+
+/** The settings Finish writes for the look. Looks from Orca plugins count too; opened again with the look left as it
+ *  was, nothing is written, so the user's own accent and finish stay (hunt 61). */
+export function finishedLook(lookId, lookBefore, saved = null) {
+  const sv = normalizeFirstRun(saved);
+  if ((sv.done || sv.skipped) && lookId === (lookBefore || 'akron')) return {};
+  return lookSettings(lookId);
 }
 
 /** Open on its own only once per setup version, never under tests or ?nosetup. */

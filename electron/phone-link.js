@@ -34,6 +34,14 @@ function phoneQuestions(list) {
   }));
 }
 
+/** The agent's list as the phone draws it ({ plan: [[state, text]] }), or nothing. The states of src/utils/planSteps.js. */
+function phonePlan(args) {
+  const a = args && typeof args === 'object' ? args : {};
+  const list = [a.todos, a.plan].find((v) => Array.isArray(v) && v.every((x) => x && typeof x === 'object'));
+  if (!list || a.merge === true) return {};
+  const state = (x) => { const v = String(x.status || '').toLowerCase(); return /complet|done/.test(v) ? 'done' : /progress/.test(v) ? 'now' : /cancel|skip/.test(v) ? 'left' : 'open'; };
+  return { plan: list.map((x) => [state(x), String(x.content || x.step || x.title || x.description || '').replace(/\s+/g, ' ').trim().slice(0, 160)]).filter((x) => x[1]).slice(0, 40) };
+}
 function phoneToolArg(args) {
   const a = args && typeof args === 'object' ? args : {};
   return String(a.command || a.cmd || a.script || a.CommandLine || a.commandLine || a.path || a.file_path || a.filePath || a.TargetFile
@@ -723,7 +731,7 @@ function createPhoneLink({ siteUrl = 'https://akroncode.dev', requestRenderer = 
         return;
       case 'tool': {
         if (/^subagenthandback$/i.test(String(evt.name || ''))) return; // item 93 F3: a helper's hand-back, not a call to show
-        if (evt.name) sendToPhones({ ev: 'tool', convId, id: String(evt.id || '').slice(0, 80), name: String(evt.name), arg: phoneToolArg(evt.args) });
+        if (evt.name) sendToPhones({ ev: 'tool', convId, id: String(evt.id || '').slice(0, 80), name: String(evt.name), arg: phoneToolArg(evt.args), ...phonePlan(evt.args) });
         return;
       }
       case 'toolResult': // a declined or failed call reads so on the phone too (item 82 F41)

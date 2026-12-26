@@ -24,9 +24,14 @@ export function normalizeUrl(url, cwd) {
   if (!url) return null;
   // A local path (`/…`, `~/…`, `file://…`) is resolved in the main process so a
   // FOLDER becomes its index.html — a webview on a folder renders nothing.
-  if (/^(file:|~\/|\/)/i.test(url) && window.autobot?.resolveUrl) return window.autobot.resolveUrl(url, cwd);
-  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(url)) url = 'https://' + url;
-  return url;
+  // Windows paths (`C:\\site`, `C:/site`, `~\\site`, `\\\\server\\share`) too: they became "https://C:\\…" (hunt 61).
+  if (/^(file:|~[\\/]|\/|[a-z]:[\\/]|\\\\)/i.test(url) && window.autobot?.resolveUrl) return window.autobot.resolveUrl(url, cwd);
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(url) || /^about:/i.test(url)) return url;
+  // "localhost:3000" is a dev server, which speaks http, as every browser assumes (hunt 61).
+  if (/^(localhost|[\w-]+\.localhost|127(\.\d{1,3}){3}|0(\.0){3}|\[::1\])(:\d+)?([/?#]|$)/i.test(url)) return 'http://' + url;
+  // The bar says "Search or enter address": words are searched, not opened as a host (hunt 61).
+  if (/\s/.test(url) || !/[.:/]/.test(url)) return 'https://www.google.com/search?q=' + encodeURIComponent(url);
+  return 'https://' + url;
 }
 
 export function BrowserViewBody({ cwd, previewUrl, onClose, onAttachInspect, convId = '' }) {
@@ -85,7 +90,8 @@ export function BrowserViewBody({ cwd, previewUrl, onClose, onAttachInspect, con
   const [fitWidth, setFitWidth] = useState(() => { try { return localStorage.getItem('autobot:browserFit') !== '0'; } catch (_) { return true; } });
   const fitWidthRef = useRef(fitWidth);
   fitWidthRef.current = fitWidth;
-  const [cookiesShared, setCookiesShared] = useState(true);
+  // Remembered like the two switches above: set back to shared at every start, a jar chosen to be separate lost its sign-ins from view and the next page got the app's cookies.
+  const [cookiesShared, setCookiesShared] = useState(() => { try { return localStorage.getItem('autobot:browserCookies') !== 'isolated'; } catch (_) { return true; } });
   const [dev, setDev] = useState(null);             // {hasScript, script, running, port, framework}
   const [devBusy, setDevBusy] = useState(false);
   const [menuNote, setMenuNote] = useState('');
@@ -138,6 +144,11 @@ export function BrowserViewBody({ cwd, previewUrl, onClose, onAttachInspect, con
     const onKey = (e) => {
       if (wbHiddenRef.current) return; // item 117: this view is mounted but hidden
       if (!(e.metaKey || e.ctrlKey)) return;
+      // In a text field with text these keys move the caret to its start or end (hunt 61: writing a message
+      // with the browser open, ⌘↑ maximized the browser over the chat instead).
+      const el = e.target;
+      const typing = el && el.closest && el.closest('input, textarea, [contenteditable="true"]') && !el.closest('.browser-panel') && Boolean(el.value || el.textContent);
+      if (e.defaultPrevented || typing) return;
       if (e.key === 'ArrowUp') { e.preventDefault(); setExpanded(true); }
       else if (e.key === 'ArrowDown') { e.preventDefault(); setExpanded(false); }
     };
@@ -592,10 +603,10 @@ export function BrowserViewBody({ cwd, previewUrl, onClose, onAttachInspect, con
       delete webviews.current[tid];
     }
     setTabs((ts) => ts.map((t) => ({ ...t, launch: t.url || t.launch, loading: true })));
-    setCookiesShared((v) => {
-      note('Cookies: ' + (!v ? 'Shared with app sign-ins' : 'Isolated browser jar'));
-      return !v;
-    });
+    const shared = !cookiesShared;
+    setCookiesShared(shared);
+    try { localStorage.setItem('autobot:browserCookies', shared ? 'shared' : 'isolated'); } catch (_) {}
+    note('Cookies: ' + (shared ? 'Shared with app sign-ins' : 'Isolated browser jar'));
   };
   const importCookies = async () => {
     const r = await window.autobot.browserImportCookies(partition);

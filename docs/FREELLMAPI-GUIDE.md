@@ -13,7 +13,7 @@ You have **two seamless ways** to run FreeLLMAPI:
 1. **Zero-Install Built-In Engine (Recommended):** Akron Code boots its built-in OpenAI-compatible router automatically on `http://127.0.0.1:3001/v1` and binds compatibility port `http://127.0.0.1:31415/v1` whenever no standalone desktop app is holding port `31415`.
 2. **Standalone FreeLLMAPI Desktop App (Optional):**
    - **macOS:** Auto-detected at `/Applications/FreeLLMAPI.app` and `~/Library/Application Support/FreeLLMAPI/freeapi.db`.
-   - **Windows 11 / 10:** Auto-detected at `%LOCALAPPDATA%\Programs\FreeLLMAPI\FreeLLMAPI.exe` or launch `FreeLLMAPI Installer.exe` directly from **Settings → Models & Providers**.
+   - **Windows 11 / 10:** Auto-detected at `%LOCALAPPDATA%\Programs\FreeLLMAPI\FreeLLMAPI.exe` or launch `FreeLLMAPI Installer.exe` directly from **Settings → Models & Accounts**.
    - **Linux:** Auto-detected at `~/.local/bin/freellmapi` or `/opt/FreeLLMAPI/freellmapi`.
 
 ![Akron Code Workspace & FreeLLMAPI Hub](./screenshots/hero-workbench-dark.png)
@@ -23,7 +23,7 @@ You have **two seamless ways** to run FreeLLMAPI:
 ## Step 2 — Get Free API Keys (Manually OR Automatically with Akron Web Bot)
 
 You do **not** need a credit card to unlock hundreds of fast frontier and coding models:
-- **Automatic Setup with Akron Web Bot (Recommended):** Open **Settings → Models & Providers** (or **Settings → Runtimes & Updates**) and click **🤖 Auto-Setup Free Keys with Akron Web Bot**. Select any provider (**OpenRouter**, **Google AI Studio**, **Groq**, **Mistral**, **Cohere**, **Cloudflare Workers AI**, **NVIDIA NIM**, **HuggingFace**, **Puter**, **ElectronHub**), click **Open in Akron Browser Bot →**, sign in inside the built-in browser pane, and paste/save the key directly into both FreeLLMAPI and Akron Code's Auto-Switch Brain!
+- **Automatic Setup with Akron Web Bot (Recommended):** Open **Settings → Models & Accounts** (or **Settings → Runtimes & Updates**) and click **🤖 Auto-Setup Free Keys with Akron Web Bot**. Select any provider (**OpenRouter**, **Google AI Studio**, **Groq**, **Mistral**, **Cohere**, **Cloudflare Workers AI**, **NVIDIA NIM**, **HuggingFace**, **Puter**, **ElectronHub**), click **Open in Akron Browser Bot →**, sign in inside the built-in browser pane, and paste/save the key directly into both FreeLLMAPI and Akron Code's Auto-Switch Brain!
 - **Keyless Immediate Platforms:** Several providers including **Kilo Gateway**, **OVH AI Endpoints**, **LLM7**, and **AI Horde** work with anonymous or free instant tokens.
 
 ![MCP Connectors, Plugins & Built-In IDE Diff Review](./screenshots/mcp-plugins-ide-dark.png)

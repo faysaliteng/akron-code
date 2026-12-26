@@ -104,7 +104,7 @@ test('re-hunt 42: Codex app-server is stopped with its whole process tree', () =
   const src = read('electron/codex-app-server.js');
   assert.ok(!/child\.kill\('SIGTERM'\); \} catch \(_\) \{\} \/\/ never leave/.test(src));
   assert.match(src, /function stopChild\(child\)[\s\S]{0,300}killTree\(child/);
-  assert.match(src, /codexMcpArgs\(undefined, undefined, null, convId\)/);
+  assert.match(src, /codexMcpArgs\(undefined, undefined, \['plan'\], convId\)/);
   assert.match(read('electron/main.js'), /bindApprover\(runId,[\s\S]{0,1200}runCwd, \{ convId, shell: shells/);
 });
 
@@ -196,9 +196,10 @@ test('re-hunt 43: with two chats running, a CLI that names no chat gets no appro
 
 test('re-hunt 43: Codex exec and OpenCode carry the chat id; Codex app-server has a default limit; no rerun after tools', () => {
   const src = read('electron/cli-runner.js');
-  assert.match(src, /codexMcpArgs\(undefined, undefined, tb\.optInGroupsFor\(prompt\), opts\.convId\)/);
+  assert.match(src, /codexMcpArgs\(undefined, undefined, \[\.\.\.tb\.optInGroupsFor\(prompt\), .*\['plan'\]\)\], opts\.convId\)/);
   assert.match(src, /opencodeBridgeEnv\(bridgePrompt, env, undefined, conversationId\)/);
-  assert.match(src, /sess\.reused && [^\n]*toolCount === 0 && editedFiles\.size === 0/);
+  assert.match(src, /\(sess\.reused \|\| sess\.resumed\) && nothingRan\(\)/);
+  assert.match(src, /const nothingRan = \(\) => [^\n]*toolCount === 0 && editedFiles\.size === 0/);
   assert.match(read('electron/codex-app-server.js'), /if \(!timeoutMs\) \{ try \{ timeoutMs = require\('\.\/cli-watchdog'\)\.limitsFor/);
   const tb = require('../electron/tool-bridge');
   const env = tb.opencodeBridgeEnv('open the browser and take a screenshot', {}, { url: 'http://127.0.0.1:5/mcp', token: 't' }, 'c9');

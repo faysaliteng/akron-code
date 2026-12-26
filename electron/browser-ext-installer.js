@@ -6,7 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
-const { execSync, spawn } = require('child_process');
+const { exec, execSync, spawn } = require('child_process');
 const AdmZip = require('adm-zip');
 
 const EXTENSION_FOLDER_NAME = 'Akron Browser Bot';
@@ -396,18 +396,38 @@ function isAkronExtensionManifest(rawText, parsedManifest) {
   return parsedManifest.name === '__MSG_appName__' && sw === 'background/service-worker.js' && parsedManifest.default_locale === 'en';
 }
 
-// Once per process: wait for macOS's answer off the main thread (fs.promises runs in the libuv
-// pool), then sync the protected legacy folders; a refusal just skips them.
+// Once per process: wait for macOS's answer in a small helper process, then sync the protected legacy folders; a
+// refusal just skips them.
+// It must be a real read: access() is answered from the permission bits, so macOS asked nothing there and
+// showed its question at the first synchronous open that followed, which froze the whole app until it was
+// answered (23 Dec, installed 1.8.52). It must not be a read of our own either: Node waits for its file threads when it
+// ends, so with the question open the app could not quit (1.8.53). The helper is ended with the app. With no old folder
+// there, nothing more is touched.
 let protectedSyncScheduled = false;
-function syncProtectedLegacyLater(opts) {
+async function readProtectedLegacy(homeDir) {
+  const files = ['AkronBrowserBot', EXTENSION_FOLDER_NAME].map((name) => path.join(homeDir, 'Documents', name, 'manifest.json'));
+  if (process.platform === 'win32') return files.some((f) => fs.existsSync(f)); // nothing is asked there
+  return new Promise((resolve) => {
+    let found = false;
+    const child = spawn('/bin/cat', files, { stdio: ['ignore', 'pipe', 'ignore'] });
+    child.stdout.on('data', () => { found = true; });
+    child.on('error', () => resolve(false));
+    const end = () => { try { child.kill('SIGKILL'); } catch (_) {} };
+    process.once('exit', end);
+    child.on('close', () => { process.removeListener('exit', end); resolve(found); });
+    require('./lifecycle').track(child, 'documents-question');
+    child.unref();
+    if (child.stdout.unref) child.stdout.unref();
+  });
+}
+function syncProtectedLegacyLater(opts, delayMs = 15000) {
   if (protectedSyncScheduled) return;
   protectedSyncScheduled = true;
   const t = setTimeout(() => {
-    const docs = path.join(opts.homeDir, 'Documents');
-    fs.promises.access(docs, fs.constants.R_OK)
-      .then(() => { try { syncStandaloneExtension({ ...opts, allowProtected: true }); } catch (_) {} })
+    readProtectedLegacy(opts.homeDir)
+      .then((found) => { if (found) syncStandaloneExtension({ ...opts, allowProtected: true }); })
       .catch(() => {});
-  }, 15000);
+  }, delayMs);
   if (t && typeof t.unref === 'function') t.unref();
 }
 
@@ -682,6 +702,20 @@ function detectBrowsers(opts = {}) {
   return { defaultBrowser, installedBrowsers, preferredChromiumBrowser };
 }
 
+/**
+ * detectBrowsers without blocking (hunt 65): the commands it would run (reg query, plutil, xdg-settings, command -v) are
+ * noted first and run beside the main thread; then it reads their answers. opts.execImpl replaces exec in tests.
+ */
+async function detectBrowsersAsync({ execImpl = exec, ...opts } = {}) {
+  const asked = new Map();
+  detectBrowsers({ ...opts, execSyncImpl: (cmd, o) => { asked.set(cmd, o); return ''; } });
+  const answers = new Map();
+  await Promise.all([...asked].map(([cmd, o]) => new Promise((resolve) => {
+    execImpl(cmd, { ...o, windowsHide: true }, (err, stdout) => { if (!err) answers.set(cmd, String(stdout || '')); resolve(); });
+  })));
+  return detectBrowsers({ ...opts, execSyncImpl: (cmd) => { if (!answers.has(cmd)) throw new Error('no answer'); return answers.get(cmd); } });
+}
+
 function externalExtensionDirsFor(platform, homeDir, browserId = '') {
   const dirs = [];
   const add = (id, name, dir) => {
@@ -712,6 +746,42 @@ const WIN_REG_BASES = [
   { id: 'edge', name: 'Microsoft Edge', regBase: 'HKCU\\Software\\Microsoft\\Edge\\Extensions' },
 ];
 
+/**
+ * On Windows and macOS, Chrome and Edge take extensions from their own stores only. A local .crx named in the registry
+ * or in "External Extensions" is not installed; Edge instead greets the user with "Extensions that are not supported
+ * are turned off … may have been added without your knowledge" (seen on Windows Server 2022 and 2025, 23 Dec 2026).
+ * There the user loads the folder by hand (Developer mode › Load unpacked), and nothing is registered. Linux allows it.
+ */
+const STORE_ONLY = new Set(['chrome', 'edge']);
+const takesLocalCrx = (platform, browserId) => !((platform === 'win32' || platform === 'darwin') && STORE_ONLY.has(browserId));
+
+/** Take back an entry an earlier version of the app wrote there; anything that does not name our own package stays. */
+function removeOwnKey({ regBase, extensionId, execSyncImpl }) {
+  const key = `${regBase}\\${extensionId}`;
+  try {
+    const now = String(execSyncImpl(`reg.exe query "${key}" /v path`, { encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] }) || '');
+    if (/akron-browser-bot\.crx/i.test(now)) execSyncImpl(`reg.exe delete "${key}" /f`, { stdio: 'ignore', timeout: 5000 });
+  } catch (_) {} // nothing there
+}
+
+/**
+ * The same for the "External Extensions" folders. Copies of the app with their own data folder (tests, demos) used to
+ * write themselves in there too, each with its own ID, and never left (23 Dec 2026: 60 entries per browser, 44 of them
+ * for deleted temp folders). `all`: every entry of ours goes; otherwise only those whose package is gone.
+ */
+function sweepOwnEntries(dir, { all, keepId, fsMod }) {
+  let names = []; try { names = fsMod.readdirSync(dir); } catch (_) { return; }
+  for (const name of names) {
+    if (!/^[a-p]{32}\.json$/.test(name) || (!all && name === `${keepId}.json`)) continue;
+    const file = path.join(dir, name);
+    try {
+      const crx = String(JSON.parse(fsMod.readFileSync(file, 'utf8')).external_crx || '');
+      if (!/[\\/]akron-browser-bot\.crx$/i.test(crx) || (!all && fsMod.existsSync(crx))) continue;
+      fsMod.rmSync(file, { force: true });
+    } catch (_) {}
+  }
+}
+
 function installExternalExtension(opts = {}) {
   const platform = opts.platform || process.platform;
   const homeDir = opts.homeDir || os.homedir();
@@ -729,22 +799,40 @@ function installExternalExtension(opts = {}) {
   }, null, 2) + '\n';
 
   const registeredTargets = [];
-  if (platform === 'darwin' || platform === 'linux') {
+  const manualTargets = []; // installed browsers that only take the folder by hand
+  if (profileExtensionDir({ env, homeDir })) {
+    // A copy with its own data folder stays out of the user's browsers; "Launch Browser with Extension" still works for it.
+  } else if (platform === 'darwin' || platform === 'linux') {
     const candidates = externalExtensionDirsFor(platform, homeDir, opts.browserId || '');
     for (const target of candidates) {
+      const storeOnly = !takesLocalCrx(platform, target.id);
+      sweepOwnEntries(target.dir, { all: storeOnly, keepId: sync.extensionId, fsMod });
+      if (storeOnly) {
+        if (installedIds.has(target.id)) manualTargets.push({ id: target.id, name: target.name });
+        continue;
+      }
       // Register for installed browsers OR when explicitly requested (or testing all targets)
-      const parentExists = fsMod.existsSync(path.dirname(target.dir));
+      // (a folder that holds only our own entry is not a browser: older versions made it).
+      let parentExists = false; try { const names = fsMod.readdirSync(path.dirname(target.dir)); parentExists = !(names.length === 1 && names[0] === path.basename(target.dir)); } catch (_) {}
       if (!opts.browserId && !opts.allTargets && !installedIds.has(target.id) && !parentExists) continue;
       try {
         fsMod.mkdirSync(target.dir, { recursive: true });
         const jsonPath = path.join(target.dir, `${sync.extensionId}.json`);
         fsMod.writeFileSync(jsonPath, payload, 'utf8');
         registeredTargets.push({ id: target.id, name: target.name, path: jsonPath });
-      } catch (_) {}
+      } catch (_) {
+        // macOS 27 lets no app write into another app's folder (23 Dec, Brave): say so instead of leaving it out.
+        if (installedIds.has(target.id)) manualTargets.push({ id: target.id, name: target.name });
+      }
     }
   } else if (platform === 'win32') {
     for (const target of WIN_REG_BASES) {
       if (opts.browserId && opts.browserId !== target.id) continue;
+      if (!takesLocalCrx(platform, target.id)) {
+        removeOwnKey({ regBase: target.regBase, extensionId: sync.extensionId, execSyncImpl });
+        if (installedIds.has(target.id)) manualTargets.push({ id: target.id, name: target.name });
+        continue;
+      }
       const regKey = `${target.regBase}\\${sync.extensionId}`;
       try {
         execSyncImpl(`reg.exe add "${regKey}" /v path /t REG_SZ /d "${sync.crxPath}" /f`, { stdio: 'ignore' });
@@ -761,11 +849,24 @@ function installExternalExtension(opts = {}) {
     extensionDir: sync.extensionDir,
     crxPath: sync.crxPath,
     registeredTargets,
+    manualTargets,
     defaultBrowser: browsers.defaultBrowser,
     preferredChromiumBrowser: browsers.preferredChromiumBrowser,
     installedBrowsers: browsers.installedBrowsers,
   };
 }
+
+/**
+ * The two above for the app's start (hunt 65): on Windows in a worker thread, so building and copying the extension and asking
+ * `reg` hold no window. The folder of the shipped extension is found here, a worker does not know the app's resources.
+ */
+const OWN = { syncStandaloneExtension, installExternalExtension };
+function besideMain(name, opts, how) {
+  const replaced = module.exports[name] !== OWN[name]; // a test's stand-in lives on this thread only
+  return require('./beside').beside(__filename, name, [{ sourceDir: getBundledSourceExtensionDir(), ...opts }], replaced ? { worker: false } : how);
+}
+const syncStandaloneExtensionBeside = (opts = {}, how) => besideMain('syncStandaloneExtension', opts, how);
+const installExternalExtensionBeside = (opts = {}, how) => besideMain('installExternalExtension', opts, how);
 
 /**
  * Hunt 57: start a program detached and forget it, without ever crashing main. A missing or unrunnable binary
@@ -834,8 +935,12 @@ module.exports = {
   buildCrx3Package,
   verifyCrx3Package,
   syncStandaloneExtension,
+  syncProtectedLegacyLater,
   detectBrowsers,
+  detectBrowsersAsync,
   installExternalExtension,
+  syncStandaloneExtensionBeside,
+  installExternalExtensionBeside,
   launchBrowserWithExtension,
   spawnDetached,
   compareSemver,

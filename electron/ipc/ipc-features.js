@@ -50,11 +50,17 @@ module.exports = function registerFeaturesIpc(ctx) {
 // Runs still going in the main process. A window reload wipes the renderer's
 // run state while the run keeps working; the renderer re-attaches to these so
 // the reply still lands (and the queue does not start a second run on top).
-ipcMain.handle('autobot:activeRuns', () => {
+// Hunt 65: a run's events go to one window, its owner (runEntry.owner in main.js). Every window gets the whole list, so
+// it knows which runs are alive, but only the owner's are `mine`: another window that attached to a run never heard its
+// end and stayed "working" for good. A run whose window is gone goes to the window that asks (closed and reopened on macOS).
+ipcMain.handle('autobot:activeRuns', (event) => {
   const out = [];
+  const win = event && event.sender ? BrowserWindow.fromWebContents(event.sender) : null;
   if (runs && typeof runs.entries === 'function') {
     for (const [runId, entry] of runs.entries()) {
-      if (entry && !entry.cancelled && entry.convId) out.push({ runId, convId: entry.convId });
+      if (!entry || entry.cancelled || !entry.convId) continue;
+      if ('owner' in entry && win && (!entry.owner || entry.owner.isDestroyed())) entry.owner = win;
+      out.push({ runId, convId: entry.convId, mine: !('owner' in entry) || entry.owner === win });
     }
   }
   return out;
@@ -759,6 +765,10 @@ ipcMain.handle('autobot:claudeImportRun', async (e, payload) => {
   const orgSync = (force = true) => require('../org-sync').sync(undefined, { force }).catch(() => null);
   const afterPlanChange = (res) => {
     try { require('../entitlements').invalidate(); } catch (_) {}
+    // Hunt 60: the IPC guard drops its 15 s licence cache when a licence call starts, but a call made while the
+    // sign-in, sign-out or refresh was still on the network cached the old answer again: after a sign-out the main
+    // process kept accepting every channel (and agent runs) for up to 15 s, after a sign-in it refused them.
+    try { require('../license-guard').invalidate(); } catch (_) {}
     try {
       // A changed organisation policy also ends running Claude Code sessions: they were started with the old
       // --disallowedTools / MCP set (cli-runner claudeDisallowedArg), and the next turn starts with the new one.
@@ -885,9 +895,19 @@ ipcMain.handle('autobot:setSettings', async (e, patch) => {
   }
   // Launch-at-login is an OS setting, not just a stored flag (Desktop parity:
   // its General pane toggles the login item directly).
+  let loginNote = null;
   if (patch && Object.prototype.hasOwnProperty.call(patch, 'launchAtLogin') && process.env.AKRON_COLD_BOOT_CHECK !== '1') {
     try {
-      app.setLoginItemSettings({ openAtLogin: !!patch.launchAtLogin, openAsHidden: false });
+      // Linux: an XDG autostart entry (setLoginItemSettings does nothing there).
+      const r = require('../app-system').setLaunchAtLogin(!!patch.launchAtLogin, { app });
+      // Microsoft Store copy: cannot start itself at login. The switch goes back off (stored and in every window)
+      // instead of showing a setting that never takes effect.
+      if (r && r.reason === 'store' && patch.launchAtLogin) {
+        const off = { launchAtLogin: false, uiSettings: { launchAtLogin: false } };
+        const saved = store.setSettings(storeMod.mergeSettingsPatch(store.getSettings() || {}, off)); if (next && typeof next === 'object') Object.assign(next, saved && typeof saved === 'object' ? saved : off);
+        loginNote = { launchAtLoginUnsupported: 'store', error: 'The Microsoft Store version cannot start at login by itself. Turn it on in Windows Settings > Apps > Startup.' };
+        try { for (const w of BrowserWindow.getAllWindows()) if (w && !w.isDestroyed()) w.webContents.send('autobot:event', { type: 'settings-saved', settings: off }); } catch (_) {}
+      }
     } catch (err) { console.error('login item update failed:', err.message); }
   }
   const hasSleep = patch && (Object.prototype.hasOwnProperty.call(patch, 'preventSleep') || (patch.uiSettings && Object.prototype.hasOwnProperty.call(patch.uiSettings, 'preventSleep')));
@@ -907,9 +927,9 @@ ipcMain.handle('autobot:setSettings', async (e, patch) => {
     }
   }
   if (forged.rejected.length) {
-    return { ...next, keyRejected: forged.rejected, error: 'A key typed after its mask (••••) was not saved. Clear the field and type the whole key.' };
+    return { ...next, ...(loginNote || {}), keyRejected: forged.rejected, error: 'A key typed after its mask (••••) was not saved. Clear the field and type the whole key.' };
   }
-  return next;
+  return loginNote ? { ...next, ...loginNote } : next;
 });
 
 // ── Example-parity config surface (commands / agents / memory / permissions / rewind) ──
@@ -1202,7 +1222,7 @@ ipcMain.handle('autobot:removePermissionRule', async (e, payload) => {
     const p = payload || {};
     if ((p.list === 'deny' || p.list === 'ask') && String(p.rule || '').trim() && !(await require('../ipc-confirm').confirm(e, { lines: [`permissions.${p.list}: no longer blocks ${String(p.rule).trim().replace(/\s+/g, ' ').slice(0, 300)}`] }))) return { ok: false, declined: true, error: 'Declined' };
   } catch (_) { return { ok: false, error: 'Declined' }; }
-  try { return require('../permissions').removePermissionRule({ ...(payload || {}), settingsPath: null }); } catch (err) { return { ok: false, error: err.message }; }
+  try { return require('../permissions').removePermissionRule({ ...(payload || {}), settingsPath: null, cwd: cwdFor(payload && payload.cwd) }); } catch (err) { return { ok: false, error: err.message }; }
 });
 ipcMain.handle('autobot:installStarterRules', async (e) => {
   // Re-hunt 8: the starter pack only asks or hands off today; if an entry ever runs without asking, that loosens.
@@ -1223,7 +1243,7 @@ ipcMain.handle('autobot:saveCustomRule', async (e, payload) => {
     const pat = String(p.pattern || '').trim();
     const newMode = Object.prototype.hasOwnProperty.call(rank, p.mode) ? p.mode : 'ask';
     const cur = perms.loadCustomRules();
-    const old = (Array.isArray(cur) ? cur : []).find((r) => r && ((p.id && r.id === p.id) || r.pattern === pat));
+    const old = (Array.isArray(cur) ? cur : []).find((r) => r && ((p.id && r.id === p.id) || perms.renamedRule(r.pattern) === perms.renamedRule(pat)));
     const oldMode = old ? (Object.prototype.hasOwnProperty.call(rank, old.mode) ? old.mode : 'ask') : null;
     if ((p.mode === 'auto' || newMode === 'auto' || (oldMode && rank[newMode] < rank[oldMode])) && !(await require('../ipc-confirm').confirm(e, { lines: [`custom rule: ${pat.replace(/\s+/g, ' ').slice(0, 300)} ${newMode === 'auto' ? 'runs without asking' : `is loosened from "${oldMode}" to "${newMode}"`}`] }))) return { ok: false, declined: true, error: 'Declined' };
   } catch (_) { return { ok: false, error: 'Declined' }; }
@@ -1236,7 +1256,7 @@ ipcMain.handle('autobot:deleteCustomRule', async (e, payload) => {
     const perms = require('../permissions');
     const cur = perms.loadCustomRules();
     const list = Array.isArray(cur) ? cur : ((cur && (cur.customRules || cur.rules)) || []);
-    const gone = list.filter((r) => r && (r.id === p.id || (p.pattern && r.pattern === p.pattern)) && r.mode !== 'auto');
+    const gone = list.filter((r) => r && (r.id === p.id || (p.pattern && perms.renamedRule(r.pattern) === perms.renamedRule(p.pattern))) && r.mode !== 'auto');
     if (gone.length && !(await require('../ipc-confirm').confirm(e, { lines: gone.map((r) => `custom rule ${String(r.pattern || r.id).replace(/\s+/g, ' ').slice(0, 300)}: no longer ${r.mode === 'deny' ? 'blocked' : 'asks'}`) }))) return { ok: false, declined: true, error: 'Declined' };
   } catch (_) { return { ok: false, error: 'Declined' }; }
   try { return require('../permissions').deleteCustomRule(p); } catch (err) { return { ok: false, error: err.message }; }
@@ -1558,6 +1578,7 @@ ipcMain.handle('autobot:extBridgeOpenFolder', () => {
   try {
     const installer = require('../browser-ext-installer');
     const synced = installer.syncStandaloneExtension();
+    require('../extbridge').forgetBrowserFacts();
     const dir = (synced && synced.extensionDir) || require('../extbridge').extensionDir();
     if (!fs.existsSync(dir)) return { ok: false, error: 'Extension folder not found' };
     shell.openPath(dir);
@@ -1567,20 +1588,26 @@ ipcMain.handle('autobot:extBridgeOpenFolder', () => {
 ipcMain.handle('autobot:extBridgeInstallBrowser', (_e, opts) => {
   try {
     const installer = require('../browser-ext-installer');
-    return installer.installExternalExtension(opts || {});
+    const res = installer.installExternalExtension(opts || {});
+    require('../extbridge').forgetBrowserFacts(); // the next status looks again
+    // Chrome and Edge take the folder by hand only: show it, the page says what to do with it.
+    if (res && res.ok && res.manualTargets && res.manualTargets.length && res.extensionDir) { try { shell.openPath(res.extensionDir); } catch (_) {} }
+    return res;
   } catch (e) { return { ok: false, error: oneLine(e) }; }
 });
 ipcMain.handle('autobot:extBridgeLaunchBrowser', (_e, opts) => {
   try {
     const installer = require('../browser-ext-installer');
     const res = installer.launchBrowserWithExtension(opts || {});
+    require('../extbridge').forgetBrowserFacts();
     if (res && res.ok && !res.launched && res.extensionDir) {
       try { shell.openPath(res.extensionDir); } catch (_) {}
     }
     return res;
   } catch (e) { return { ok: false, error: oneLine(e) }; }
 });
-ipcMain.handle('autobot:reaStatus', () => {
+ipcMain.handle('autobot:reaStatus', async () => {
+  try { await rea.resolveNodeRuntimeAsync(); } catch (_) {} // the page asks at the start: `node -v` held the window for 218 ms
   try { return rea.status(mcp, { userDataDir: app.getPath('userData') }); } catch (e) { return { ok: false, available: false, connected: false, error: e.message }; }
 });
 ipcMain.handle('autobot:reaConnect', async () => {

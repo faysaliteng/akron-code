@@ -33,9 +33,9 @@ test('wired: both terminals hand Send to Agent to the chat', () => {
   assert.match(at, /onSendToAgent=\{onSendToAgent \? \(txt, opts\) => \{/);
   assert.match(at, /opts && opts\.raw \? String\(txt \|\| ''\) : terminalSnippetPrompt\(txt, agent\.label, cwd\)/, '"Fix Error with Agent" keeps its own prompt');
   const app = read('src/App.jsx');
-  assert.match(app, /onSendToAgent=\{\(prompt\) => \{ setChatSurface\('chat'\); send\(prompt\); \}\}/, 'the full-size terminal switches back to the chat to show the answer');
+  assert.match(app, /onSendToAgent=\{\(prompt\) => \{ setChatSurface\('chat'\); send\(prompt, \[\]\); \}\}/, 'the full-size terminal switches back to the chat to show the answer');
   const pane = /<AgentTerminal\s+inPane[\s\S]*?\/>/.exec(app);
-  assert.ok(pane && /onSendToAgent=\{\(prompt\) => send\(prompt\)\}/.test(pane[0]), 'the right-pane terminal sends to the chat beside it');
+  assert.ok(pane && /onSendToAgent=\{\(prompt\) => send\(prompt, \[\]\)\}/.test(pane[0]), 'the right-pane terminal sends to the chat beside it');
   const tp = read('src/ide/TerminalPanel.jsx');
   assert.match(tp, /if \(txt && onSendToAgent\) onSendToAgent\(txt\);/);
 });

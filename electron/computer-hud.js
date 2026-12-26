@@ -32,13 +32,15 @@ let lastLabel = 'Computer Use';
 let hudHtmlPath = '';
 let pillHtmlPath = '';
 const stopListeners = new Set();
+const sessionEndListeners = new Set(); // window-modes.js: a finished run gives the window back soon
 const activityListeners = new Set(); // window-modes.js: compact the app while the agent acts
 
 const IDLE_HIDE_MS = 4500;
-// Deepdive: while a run is live the HUD (and its Stop) stays up between labels: a long `type`, a settle or the
+// SwoopDive: while a run is live the HUD (and its Stop) stays up between labels: a long `type`, a settle or the
 // model thinking used to outlast the 4.5 s idle timer and take Stop and Esc away. In Background mode the
 // keyboard is the user's, so bare Escape is left to their apps and the stop key is Cmd/Ctrl+Shift+Esc only.
 let session = { active: false, bareEscape: true };
+let sessionBeat = null; // while a run is live the "Using your computer" badge is kept up between actions
 const STOP_COOLDOWN_MS = 2500;
 
 function getElectron() {
@@ -72,6 +74,13 @@ function onStop(fn) {
   if (typeof fn !== 'function') return () => {};
   stopListeners.add(fn);
   return () => stopListeners.delete(fn);
+}
+
+/** `fn` runs when a SwoopDive run ends (its session goes from live to over). */
+function onSessionEnd(fn) {
+  if (typeof fn !== 'function') return () => {};
+  sessionEndListeners.add(fn);
+  return () => sessionEndListeners.delete(fn);
 }
 
 function isStopped() {
@@ -140,6 +149,22 @@ function buildOverlayHtml() {
   .mk.secure { border-style: dashed; border-color: #f87171; }
   .mk.secure > b { background: #fecaca; border-color: #f87171; }
   .mk.hit { border-width: 3px; border-color: #34d399; }
+  /* SwoopDive guide: circles, arrows and a step card drawn over the screen (Background mode shows where
+     the agent acts while the real pointer stays the user's). */
+  #guide { position: fixed; inset: 0; pointer-events: none; }
+  #guide svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+  #guide .gc { fill: rgba(16, 185, 129, 0.10); stroke: #10b981; stroke-width: 2.5; }
+  #guide .ga { stroke: #10b981; stroke-width: 2.5; fill: none; stroke-linecap: round; }
+  #guide .gl { font: 600 11px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; fill: #06281e; }
+  #guide .glbg { fill: #a7f3d0; stroke: #10b981; stroke-width: 1; rx: 3; }
+  #card {
+    position: fixed; left: 50%; bottom: 72px; transform: translateX(-50%);
+    max-width: 440px; padding: 8px 12px; border-radius: 10px;
+    background: rgba(11, 20, 17, 0.94); border: 1px solid rgba(16, 185, 129, 0.65); color: #ecfdf5;
+    font-size: 12px; line-height: 1.35; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4); display: none; pointer-events: none;
+  }
+  #card b { color: #a7f3d0; font-weight: 700; }
+  #card .step { display: inline-block; margin-right: 8px; padding: 0 6px; border-radius: 999px; background: #10b981; color: #06281e; font-weight: 700; font-size: 11px; }
   #cursor-wrap {
     position: fixed; left: 0; top: 0; pointer-events: none;
     transform: translate3d(-999px, -999px, 0);
@@ -191,6 +216,8 @@ function buildOverlayHtml() {
 <body>
   <div id="glow"></div>
   <div id="marks"></div>
+  <div id="guide"><svg xmlns="http://www.w3.org/2000/svg"><defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#10b981"/></marker></defs><g id="gg"></g></svg></div>
+  <div id="card"></div>
   <div id="ripple"></div>
   <div id="cursor-wrap">
     <svg id="pointer" viewBox="0 0 24 24" aria-hidden="true">
@@ -199,7 +226,7 @@ function buildOverlayHtml() {
     <div id="tag"><span class="dot"></span><span>Akron</span><span class="act" id="act">Working</span></div>
   </div>
   <script>
-    // Deepdive element marks: [{ id, x, y, w, h, focused, secure }] in overlay-local points.
+    // SwoopDive element marks: [{ id, x, y, w, h, focused, secure }] in overlay-local points.
     window.__akronSetMarks = (marks, hitId) => {
       const box = document.getElementById('marks');
       if (!box) return;
@@ -213,6 +240,21 @@ function buildOverlayHtml() {
         const b = document.createElement('b'); b.textContent = String(m.id || ''); d.appendChild(b);
         box.appendChild(d);
       }
+    };
+    // SwoopDive guide: { circles: [{x,y,r,label}], arrows: [{x1,y1,x2,y2,label}], card: {step, of, title, text} } in overlay-local points.
+    window.__akronSetGuide = (g) => {
+      const gg = document.getElementById('gg');
+      const card = document.getElementById('card');
+      if (!gg || !card) return;
+      gg.textContent = '';
+      const NS = 'http://www.w3.org/2000/svg';
+      const mk = (tag, attrs) => { const el = document.createElementNS(NS, tag); for (const k of Object.keys(attrs || {})) el.setAttribute(k, String(attrs[k])); return el; };
+      const label = (x, y, text) => { if (!text) return; const t = String(text).slice(0, 40); const w = t.length * 6.4 + 8; gg.appendChild(mk('rect', { class: 'glbg', x: x - w / 2, y: y - 7, width: w, height: 15 })); const tx = mk('text', { class: 'gl', x: x, y: y + 4, 'text-anchor': 'middle' }); tx.textContent = t; gg.appendChild(tx); };
+      for (const c of (g && Array.isArray(g.circles) ? g.circles : [])) { if (!Number.isFinite(c.x) || !Number.isFinite(c.y)) continue; const r = Math.max(10, Number(c.r) || 22); gg.appendChild(mk('circle', { class: 'gc', cx: c.x, cy: c.y, r })); label(c.x, c.y - r - 10, c.label); }
+      for (const a of (g && Array.isArray(g.arrows) ? g.arrows : [])) { if (![a.x1, a.y1, a.x2, a.y2].every(Number.isFinite)) continue; gg.appendChild(mk('path', { class: 'ga', d: 'M' + a.x1 + ',' + a.y1 + ' L' + a.x2 + ',' + a.y2, 'marker-end': 'url(#ah)' })); label((a.x1 + a.x2) / 2, (a.y1 + a.y2) / 2 - 10, a.label); }
+      const k = g && g.card;
+      if (k && (k.title || k.text)) { card.textContent = ''; if (k.step) { const st = document.createElement('span'); st.className = 'step'; st.textContent = k.of ? (k.step + ' / ' + k.of) : String(k.step); card.appendChild(st); } if (k.title) { const b = document.createElement('b'); b.textContent = String(k.title).slice(0, 80); card.appendChild(b); } if (k.text) { const t = document.createElement('div'); t.textContent = String(k.text).slice(0, 240); card.appendChild(t); } card.style.display = 'block'; }
+      else card.style.display = 'none';
     };
     window.__akronMoveCursor = (x, y, label, ripple) => {
       const wrap = document.getElementById('cursor-wrap');
@@ -336,15 +378,23 @@ function registerEscapeShortcut(el) {
 }
 
 /**
- * Deepdive run lifetime: `{ active: true, bareEscape }` keeps the HUD up (no idle hide) until
- * `{ active: false }`; `bareEscape: false` (Background mode) leaves Escape to the user's apps.
+ * SwoopDive run lifetime: `{ active: true, bareEscape }` keeps the HUD up (no idle hide) until
+ * `{ active: false }`; `bareEscape: false` leaves Escape to the user's apps. `ownSign`: SwoopDive shows its own
+ * sign and pointer (swoopdive/src/badge.js), so the pill and the overlay stay away; the window still hears of the activity.
  */
-function setSession({ active = false, bareEscape = true } = {}) {
+function setSession({ active = false, bareEscape = true, ownSign = false } = {}) {
   const el = getElectron();
   const wasRegistered = escRegistered;
-  session = { active: !!active, bareEscape: active ? bareEscape !== false : true };
+  const wasActive = !!session.active;
+  session = { active: !!active, bareEscape: active ? bareEscape !== false : true, ownSign: !!active && !!ownSign };
   if (wasRegistered && el) { unregisterEscapeShortcut(el); registerEscapeShortcut(el); }
+  if (sessionBeat) { clearInterval(sessionBeat); sessionBeat = null; }
+  if (session.active) {
+    sessionBeat = setInterval(() => { for (const fn of activityListeners) { try { fn(lastLabel); } catch (_) {} } }, 1000);
+    if (sessionBeat.unref) sessionBeat.unref();
+  }
   if (hudVisible) resetIdleTimer();
+  if (wasActive && !session.active) for (const fn of sessionEndListeners) { try { fn(); } catch (_) {} }
   return { ...session };
 }
 
@@ -381,7 +431,7 @@ function applyClickThrough(win) {
 function resetIdleTimer() {
   if (idleTimer) clearTimeout(idleTimer);
   idleTimer = null;
-  if (session.active) return; // a live Deepdive run keeps the HUD and its Stop
+  if (session.active) return; // a live SwoopDive run keeps the HUD and its Stop
   idleTimer = setTimeout(() => hideHud(), IDLE_HIDE_MS);
 }
 
@@ -421,6 +471,7 @@ async function ensureWindows(displayIndex = 0) {
       backgroundColor: '#00000000',
       webPreferences: { sandbox: true, nodeIntegration: false, contextIsolation: true },
     });
+    overlayWin.akronPasses = true; // the mouse goes through it at all times: swoopdive-underneath.js leaves it alone
     overlayWin.setAlwaysOnTop(true, 'screen-saver');
     overlayWin.setFullScreenable(false);
     applyClickThrough(overlayWin);
@@ -479,6 +530,7 @@ async function ensureWindows(displayIndex = 0) {
 
 async function showAction({ displayIndex = 0, x = null, y = null, label = 'Computer Use', ripple = false } = {}) {
   lastLabel = label || 'Computer Use';
+  if (session.ownSign) { for (const fn of activityListeners) { try { fn(lastLabel); } catch (_) {} } return true; }
   if (isHeadlessOrTest()) return false;
   const ok = await ensureWindows(displayIndex);
   if (!ok) return false;
@@ -565,10 +617,10 @@ async function previewHud(durationMs = 1800) {
 }
 
 /**
- * Deepdive: draw numbered element marks on the overlay (screen points → overlay-local).
+ * SwoopDive: draw numbered element marks on the overlay (screen points → overlay-local).
  * `hitId` highlights the element about to be acted on. Shows the HUD if needed.
  */
-async function showMarks({ displayIndex = 0, marks = [], hitId = null, label = 'Deepdive' } = {}) {
+async function showMarks({ displayIndex = 0, marks = [], hitId = null, label = 'SwoopDive' } = {}) {
   if (!hudEnabled || isStopped() || isHeadlessOrTest()) return false;
   const el = getElectron();
   if (!el) return false;
@@ -588,8 +640,31 @@ async function showMarks({ displayIndex = 0, marks = [], hitId = null, label = '
 
 function clearMarks() {
   if (overlayWin && !overlayWin.isDestroyed()) {
-    try { overlayWin.webContents.executeJavaScript('window.__akronSetMarks && window.__akronSetMarks([], null);').catch(() => {}); } catch (_) {}
+    try { overlayWin.webContents.executeJavaScript('window.__akronSetMarks && window.__akronSetMarks([], null); window.__akronSetGuide && window.__akronSetGuide(null);').catch(() => {}); } catch (_) {}
   }
+}
+
+/**
+ * SwoopDive guide drawings: circles around targets, arrows between points and one step card, in screen
+ * points (converted to the overlay's display). `{ circles: [{x,y,r,label}], arrows: [{x1,y1,x2,y2,label}], card: {step, of, title, text} }`.
+ */
+async function showGuide({ displayIndex = 0, circles = [], arrows = [], card = null } = {}) {
+  if (!hudEnabled || isStopped() || isHeadlessOrTest()) return false;
+  const el = getElectron();
+  if (!el) return false;
+  const ok = await ensureWindows(displayIndex);
+  if (!ok || !overlayWin || overlayWin.isDestroyed()) return false;
+  const b = (resolveDisplay(el, displayIndex).bounds) || { x: 0, y: 0 };
+  const g = {
+    circles: (Array.isArray(circles) ? circles : []).slice(0, 40).map((c) => ({ x: Number(c.x) - b.x, y: Number(c.y) - b.y, r: Number(c.r) || 22, label: c.label ? String(c.label).slice(0, 40) : '' })),
+    arrows: (Array.isArray(arrows) ? arrows : []).slice(0, 40).map((a) => ({ x1: Number(a.x1) - b.x, y1: Number(a.y1) - b.y, x2: Number(a.x2) - b.x, y2: Number(a.y2) - b.y, label: a.label ? String(a.label).slice(0, 40) : '' })),
+    card: card && typeof card === 'object' ? { step: card.step, of: card.of, title: card.title ? String(card.title).slice(0, 80) : '', text: card.text ? String(card.text).slice(0, 240) : '' } : null,
+  };
+  try { await overlayWin.webContents.executeJavaScript(`window.__akronSetGuide && window.__akronSetGuide(${JSON.stringify(g)});`); } catch (_) { return false; }
+  return true;
+}
+function clearGuide() {
+  if (overlayWin && !overlayWin.isDestroyed()) { try { overlayWin.webContents.executeJavaScript('window.__akronSetGuide && window.__akronSetGuide(null);').catch(() => {}); } catch (_) {} }
 }
 
 function status() {
@@ -605,10 +680,12 @@ function status() {
 }
 
 module.exports = {
+  showGuide, clearGuide,
   onActivity,
   setHudEnabled,
   isHudEnabled,
   onStop,
+  onSessionEnd,
   isStopped,
   assertNotStopped,
   clearStop,
@@ -618,7 +695,7 @@ module.exports = {
   clearMarks,
   hideHud,
   setSession,
-  // Tests: the shortcut and idle-timer internals the Deepdive session changes.
+  // Tests: the shortcut and idle-timer internals the SwoopDive session changes.
   _test: { registerEscapeShortcut: (el) => registerEscapeShortcut(el), resetIdleTimer: () => resetIdleTimer(), idleArmed: () => !!idleTimer, setVisible: (v) => { hudVisible = !!v; } },
   withHiddenForCapture,
   withSuspendedShortcut,

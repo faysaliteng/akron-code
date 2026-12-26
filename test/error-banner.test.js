@@ -137,6 +137,14 @@ t('a 429 that says a usage limit was reached names the limit, not "rate limiting
   assert.match(humanizeLLMError(err(429, 'Too many requests, slow down')), /^The provider is rate limiting this key/);
 });
 
+t('a plan without the agent is told in the maker\'s own words, not as an empty account', () => {
+  const { classify } = require('../electron/cli-errors');
+  const e = classify(new Error('error: failed to run prompt: provider.auth_error: Your current subscription does not have access to Kimi Code right now. Upgrade your plan to keep coding with Kimi Code: https://www.kimi.com/code/'), { kind: 'kimi' });
+  assert.strictEqual(e.creditExhausted, true, 'another account still takes over');
+  assert.strictEqual(humanizeLLMError(e), 'Your current subscription does not have access to Kimi Code right now. Upgrade your plan to keep coding with Kimi Code: https://www.kimi.com/code/');
+  assert.match(humanizeLLMError(err(402, 'credit balance is too low')), /^This account is out of credit/);
+});
+
 console.log('\n' + pass + ' passed, ' + failures.length + ' failed');
 if (failures.length) { failures.forEach((f) => console.log(' - ' + f)); process.exit(1); }
 process.exit(0);

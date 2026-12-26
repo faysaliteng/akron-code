@@ -20,12 +20,12 @@ test('Send now adds the queued message to the running turn instead of cancelling
   assert.match(fn, /target\.atts && target\.atts\.length\) \{ setQueued\(\(q\) => \[target, \.\.\.q\]\)/, 'a message with files stays queued');
   // The inject path itself.
   // Item 59: when the turn ended before the hand-over, the message is queued instead of lost.
-  assert.match(app, /if \(steerRefused\(await window\.autobot\.resume\(targetRun\.runId, text\)\)\) setQueued\(\(q\) => \[\.\.\.q, \{ id: uid\(\), text, atts: \[\], convId: targetConvId, paused: false \}\]\);/);
+  assert.match(app, /if \(steerRefused\(await window\.autobot\.resume\(targetRun\.runId, text, typed\)\)\) setQueued\(\(q\) => \[\.\.\.q, \{ id: uid\(\), text, atts: \[\], convId: targetConvId, paused: false \}\]\);/);
 });
 
 test('a cancelled turn is not shown as a provider error', () => {
   assert.match(main, /return \{ ok: false, cancelled: true \};/);
-  const shown = app.match(/started\.ok === false[^\n]*\n[^\n]*\n[^\n]*The provider rejected this run\./g) || [];
+  const shown = app.match(/started\.ok === false[^\n]*\n[^\n]*The provider rejected this run\./g) || [];
   assert.equal(shown.length, 2);
   for (const block of shown) assert.match(block, /started\.ok === false && !started\.cancelled/);
 });

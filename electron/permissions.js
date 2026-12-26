@@ -32,6 +32,12 @@ const PRIMARY_ARG = {
   // Re-hunt 41: these run a shell command too; Bash(...) rules apply to them (decide/denyMatch below).
   PowerShell: ['command'],
   Monitor: ['command'],
+  // Hunt 61: the workspace and terminal aliases, and the CLI bridge's names for the same shells.
+  mcp__workspace__bash: ['command', 'cmd'],
+  mcp__terminal__run_in_terminal: ['command'],
+  mcp__akron__mcp__terminal__run_in_terminal: ['command'],
+  mcp__akron__remote_bash: ['command'],
+  REPL: ['code'],
   BashOutput: ['bash_id', 'shell_id'],
   KillShell: ['shell_id', 'bash_id'],
   Read: ['file_path', 'path'],
@@ -54,7 +60,42 @@ function primaryArg(toolName, args) {
   for (const k of keys) {
     if (args && args[k] != null) return String(args[k]);
   }
+  // Hunt 61: the executors also take `filename`, `file`, `filePath` and `input_path`. A Write with `filename` had
+  // no value here, so "always allow" suggested (and saved) the bare rule `Write`: every file.
+  if (FILE_RULE_TOOLS.has(toolName)) return filePathArgs(args)[0] || '';
   return '';
+}
+
+// The tools whose rules carry a file path (`Read(./.env)`, `Write(src/**)`).
+const FILE_RULE_TOOLS = new Set(['Read', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'NotebookRead']);
+/** Every non-empty path argument of a file tool call, under any of the names the executors accept. */
+function filePathArgs(args) {
+  const out = [];
+  for (const k of require('./path-args').PATH_ARG_KEYS) {
+    const v = args && args[k];
+    if (v !== undefined && v !== null && v !== '' && typeof v !== 'object') out.push(String(v));
+  }
+  return out;
+}
+/**
+ * Hunt 61: the paths a file rule is judged on. The rule used to read `file_path || path` as written while the
+ * executor (tools.js) opens `path` first, takes four more names, expands `~` and `$VAR` and resolves against the
+ * call's own `cwd`: `Read {path:'~/.ssh/id'}` or `{filename:'.env'}` passed a deny rule, and
+ * `Write {file_path:'src/a.js', path:'other'}` was covered by an allow for src/**. A deny or ask rule meets every
+ * form (one hit is enough); an allow rule has to cover every path the call names, in the form the executor opens.
+ */
+function fileRuleValues(args, cwd, allow) {
+  const { expandPath } = require('./paths');
+  const own = args && typeof args.cwd === 'string' && args.cwd.trim() ? path.resolve(cwd || path.sep, expandPath(args.cwd)) : '';
+  const out = new Set();
+  for (const v of filePathArgs(args)) {
+    const expanded = String(expandPath(v) || '');
+    const forms = [expanded];
+    // tools.js resolvePath keeps a name with `$` or `~` inside it as written when such a file exists.
+    if (!allow || (/[$~]/.test(v) && !v.trim().startsWith('~'))) forms.push(allow ? v.trim() : v);
+    for (const f of forms) out.add(own && !/^file:\/\//i.test(f) ? path.resolve(own, f) : f);
+  }
+  return out.size ? [...out] : [''];
 }
 
 // Split a shell command into the simple commands it would run, so a rule
@@ -1106,7 +1147,10 @@ function analyzeCommand(command) {
 
 const REDIRECT_EXEMPT = new Set(['/dev/null', '/dev/stdout', '/dev/stderr']);
 // Output redirections that write somewhere real (not /dev/null, not 2>&1).
-function writeRedirects(redirs) { return (redirs || []).filter((r) => r.write && !(!r.dyn && REDIRECT_EXEMPT.has(r.target))); }
+// Windows: PowerShell's `$null` and the NUL device are its /dev/null. `2>$null` read as a target only known at run
+// time, so every such command asked (or lost its allow rule) as soon as any file-write rule existed.
+const WIN_NULL_TARGET = /^(?:\$null|nul:?)$/i;
+function writeRedirects(redirs) { return (redirs || []).filter((r) => r.write && !(!r.dyn && REDIRECT_EXEMPT.has(r.target)) && !(CUR_PLATFORM === 'win32' && WIN_NULL_TARGET.test(String(r.target || '')))); }
 
 function redirectPath(target, cwd) {
   let t = String(target || '');
@@ -1261,7 +1305,10 @@ function escapeRe(s) { return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); 
 
 // Glob match for file paths: supports **, *, ?, and a leading ./ .
 function matchGlob(spec, value, ci = false) {
-  let s = String(spec || '').trim();
+  // Windows: the spec gets the same separators as the value. `~/x/**` expands to `C:\Users\me/x/**` and a spec
+  // written `C:\secret\**` holds backslashes, so neither ever matched the slash-normalized value (deny rules
+  // silently did nothing there).
+  let s = String(spec || '').trim().replace(/\\/g, '/');
   let v = String(value || '').replace(/\\/g, '/');
   if (ci) { s = s.toLowerCase(); v = v.toLowerCase(); }
   if (!s) return true;
@@ -1402,7 +1449,7 @@ function fileSpecMatches(specifier, value, cwd, allowIntent) {
     }
   } catch (_) { if (!allowIntent) candidates.push(String(value || '')); }
   let spec = specifier;
-  if (spec === '~' || spec.startsWith('~/')) spec = os.homedir() + spec.slice(1);
+  if (spec === '~' || spec.startsWith('~/') || (process.platform === 'win32' && spec.startsWith('~\\'))) spec = os.homedir() + spec.slice(1);
   else if (/^\/\/[^/]/.test(spec)) spec = spec.slice(1); // Claude Code's `//abs/path` form: an absolute path from the file-system root
   const ci = process.platform === 'darwin' || process.platform === 'win32'; // those file systems ignore case
   if (allowIntent) {
@@ -1432,7 +1479,8 @@ function ruleMatches(rule, toolName, args, cwd, { any = false, allow = false } =
   if (toolName.startsWith('mcp__')) {
     const named = tool === toolName
       || (tool.startsWith('mcp__') && (tool === 'mcp' || toolName.startsWith(tool + '__') || tool === 'mcp__*'))
-      || (tool.startsWith('mcp__') && tool.endsWith('*') && toolName.startsWith(tool.slice(0, -1)));
+      || (tool.startsWith('mcp__') && tool.endsWith('*') && toolName.startsWith(tool.slice(0, -1)))
+      || (!allow && tool === 'mcp__computer__swoopdive' && toolName.startsWith(tool + '_')); // denied or asked by its bare name: its steps are meant as well
     if (named) {
       if (specifier == null) return true;
       // A specifier narrows the rule to the call's path-like arguments; with none, an allow cannot be
@@ -1454,8 +1502,9 @@ function ruleMatches(rule, toolName, args, cwd, { any = false, allow = false } =
   const value = primaryArg(toolName, args || {});
   if (toolName === 'Bash') return any ? matchBashAny(specifier, value) : matchBash(specifier, value);
   // File-ish tools use glob matching; include cwd so absolute paths match `src/**`.
-  if (toolName === 'Write' || toolName === 'Edit' || toolName === 'MultiEdit' || toolName === 'Read' || toolName === 'NotebookEdit' || toolName === 'NotebookRead') {
-    return fileSpecMatches(specifier, value, cwd, allow);
+  if (FILE_RULE_TOOLS.has(toolName)) {
+    const vals = fileRuleValues(args, cwd, allow);
+    return allow ? vals.every((v) => fileSpecMatches(specifier, v, cwd, true)) : vals.some((v) => fileSpecMatches(specifier, v, cwd, false));
   }
   // Hunt 44: `WebFetch(domain:example.com)` (Claude Code's form) matches a fetch of that host; `domain:*.x.com`
   // its subdomains. Only http(s) URLs with a plain host name count.
@@ -1525,6 +1574,8 @@ function loadPermissions(cwd) {
       }
     }
   }
+  allow = asArray(allow).map(renamedRule); deny = asArray(deny).map(renamedRule); ask = asArray(ask).map(renamedRule);
+  customRules = customRules.map((cr) => (cr && typeof cr.pattern === 'string' ? { ...cr, pattern: renamedRule(cr.pattern) } : cr));
   p.allow = allow; p.deny = deny; p.ask = ask; p.customRules = customRules; p.additionalDirectories = additionalDirectories;
   if (defaultMode !== undefined) p.defaultMode = defaultMode;
   return {
@@ -1621,9 +1672,16 @@ function denyMatch(perms, toolName, args, opts = {}) {
   const own = denyMatchOne(perms, toolName, args, opts);
   if (own) return own;
   // Re-hunt 41: PowerShell and Monitor run a shell command: Bash deny rules cover it.
-  if (SHELL_ALIAS_TOOLS.has(toolName)) {
+  if (isShellAlias(toolName, args)) {
     const b = denyMatchOne(perms, 'Bash', { command: primaryArg(toolName, args || {}) }, opts);
     if (b) return { ...b, reason: `${b.reason} (${toolName} runs a shell command)` };
+  }
+  // Hunt 61: the mcp__workspace__* names run the very same executors as Read, Write, Edit..., and Grep and
+  // ReadDocument print the file they are pointed at: a deny rule for the real tool covers them too.
+  const same = TOOL_ALIASES[toolName] || (READS_A_FILE.has(toolName) && filePathArgs(args).length ? 'Read' : '');
+  if (same) {
+    const b = denyMatchOne(perms, same, args, opts) || (same === 'Grep' && filePathArgs(args).length ? denyMatchOne(perms, 'Read', args, opts) : null);
+    if (b) return { ...b, reason: `${b.reason} (${toolName})` };
   }
   // Re-hunt 41: an ApplyPatch call is a set of file writes: Edit/Write (and, for files it reads, Read) deny rules
   // apply to every file it adds, updates, deletes or moves.
@@ -1640,7 +1698,22 @@ function denyMatch(perms, toolName, args, opts = {}) {
 }
 
 // Tools that run a shell command like Bash does.
-const SHELL_ALIAS_TOOLS = new Set(['PowerShell', 'Monitor']);
+const SHELL_ALIAS_TOOLS = new Set(['PowerShell', 'Monitor', 'mcp__workspace__bash', 'mcp__terminal__run_in_terminal',
+  'mcp__akron__mcp__terminal__run_in_terminal', 'mcp__akron__remote_bash']);
+// A REPL call in a shell language is a shell command as well.
+function isShellAlias(toolName, args) {
+  return SHELL_ALIAS_TOOLS.has(toolName) || (toolName === 'REPL' && /^(bash|sh|shell)$/i.test(String((args && args.language) || '').trim()));
+}
+/** The shell command a call runs, or null when the call is not a shell call (used by auto-review.js too). */
+function shellCommandOf(toolName, args) {
+  return toolName === 'Bash' || isShellAlias(toolName, args) ? primaryArg(toolName, args || {}) : null;
+}
+// Second names of built-in tools (tools.js executorsByTool).
+const TOOL_ALIASES = {
+  mcp__workspace__read_file: 'Read', mcp__workspace__write_file: 'Write', mcp__workspace__edit_file: 'Edit',
+  mcp__workspace__glob: 'Glob', mcp__workspace__grep: 'Grep', mcp__workspace__web_fetch: 'WebFetch',
+};
+const READS_A_FILE = new Set(['Grep', 'ReadDocument', 'read_document']);
 
 // The files an ApplyPatch call touches: [{ path, abs, kind, read }], or null when the patch does not parse (then
 // apply-patch.js refuses it too, so nothing is written). Move sources and targets both count.
@@ -1721,7 +1794,7 @@ function ruleCoversCall(rule, toolName, args, cwd) {
       return Boolean(bashAllowRule([rule], a));
     }
     if (!ruleMatches(rule, name, a, cwd, { allow: true })) return false;
-    if (SHELL_ALIAS_TOOLS.has(name)) {
+    if (isShellAlias(name, a)) {
       const an = analyzeCommand(primaryArg(name, a));
       if (an.dyn || writeRedirects(an.redirs).length) return false;
     }
@@ -1754,7 +1827,7 @@ function nestDepth(str) {
 const CONFIG_WRITE_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'ApplyPatch', 'mcp__workspace__write_file', 'mcp__workspace__edit_file']);
 const WRITE_PATH_KEYS = ['path', 'file_path', 'filePath', 'notebook_path', 'filename', 'file', 'input_path'];
 // Hunt 45: shell tools write files too (`echo x >> ~/.zshrc`, `tee ~/.zshrc`, `cp x .git/hooks/pre-commit`).
-const CONFIG_SHELL_TOOLS = new Set(['Bash', 'PowerShell', 'Monitor']);
+const CONFIG_SHELL_TOOLS = new Set(['Bash', 'PowerShell', 'Monitor', 'mcp__workspace__bash', 'mcp__terminal__run_in_terminal', 'mcp__akron__mcp__terminal__run_in_terminal']);
 const SHELL_COPY_CMDS = new Set(['cp', 'mv', 'install', 'ln', 'rsync', 'gcp', 'gmv', 'ginstall', 'copy-item', 'move-item', 'cpi', 'mi', 'copy', 'move']);
 const PS_CONTENT_CMDS = new Set(['set-content', 'add-content', 'out-file', 'sc', 'ac', 'new-item', 'ni']);
 // Hunt 46: perl's -i is a letter in a switch cluster read before any switch that takes the rest of the word
@@ -2196,11 +2269,13 @@ function decide(perms, toolName, args, opts = {}) {
       if (nestDepth(cmd) > MAX_NEST_DEPTH) return { decision: 'ask', reason: 'command is nested too deeply to check against the permission rules', rule: 'analyzer-limit' };
     }
     const v = toolName === 'ApplyPatch' ? decideApplyPatch(perms, args, opts)
-      : SHELL_ALIAS_TOOLS.has(toolName) ? decideShellAlias(perms, toolName, args, opts) : decideInner(perms, toolName, args, opts);
+      : isShellAlias(toolName, args) ? decideShellAlias(perms, toolName, args, opts)
+        : TOOL_ALIASES[toolName] ? bothVerdicts(decideInner(perms, toolName, args, opts), decideInner(perms, TOOL_ALIASES[toolName], args, opts))
+          : decideInner(perms, toolName, args, opts);
     // Re-hunt 41: a shell call that asks to leave an enabled sandbox (dangerouslyDisableSandbox, honoured only
     // with sandbox.allowUnsandboxedCommands) always asks the user, whatever the mode or allow rules say.
     // Hunt 42 fix: every shell-running tool (Bash, PowerShell, Monitor), not Bash alone.
-    if ((toolName === 'Bash' || SHELL_ALIAS_TOOLS.has(toolName)) && v.decision !== 'deny' && args && args.dangerouslyDisableSandbox === true) {
+    if ((toolName === 'Bash' || isShellAlias(toolName, args)) && v.decision !== 'deny' && args && args.dangerouslyDisableSandbox === true) {
       let wants = false;
       try { wants = require('./sandbox').wantsUnsandboxed(args); } catch (_) { wants = false; }
       if (wants) return { decision: 'ask', reason: 'the command asks to run outside the sandbox', rule: 'unsandboxed-command' };
@@ -2236,7 +2311,10 @@ function decideShellAlias(perms, toolName, args, opts) {
   let bash;
   if (cmd.length > MAX_ANALYSED_COMMAND || nestDepth(cmd) > MAX_NEST_DEPTH) bash = { decision: 'ask', reason: 'command is too long or nested too deeply to check against the permission rules', rule: 'analyzer-limit' };
   else bash = decideInner(perms, 'Bash', { command: cmd }, opts);
-  const both = [own, bash];
+  return bothVerdicts(own, bash);
+}
+function bothVerdicts(own, other) {
+  const both = [own, other];
   const deny = both.find((v) => v.decision === 'deny');
   if (deny) return deny;
   const ask = both.find((v) => v.decision === 'ask' && v.rule);
@@ -2363,7 +2441,8 @@ function decideInner(perms, toolName, args, { cwd = null, mode = 'auto', userPro
       const outside = redirWrites.some((rd) => {
         if (rd.dyn) return true;
         const abs = realpathDeep(redirectPath(rd.target, cwd));
-        return !roots.some((r0) => abs === r0 || abs.startsWith(r0 + path.sep)) || /(^|\/)\.[^/]+$/.test(abs) && (abs.startsWith(home) || abs.startsWith(os.homedir()));
+        // [\\/]: on Windows `abs` has backslashes, so a home dotfile (`> ~\.profile` with the project at home) passed.
+        return !roots.some((r0) => abs === r0 || abs.startsWith(r0 + path.sep)) || /(^|[\\/])\.[^\\/]+$/.test(abs) && (abs.startsWith(home) || abs.startsWith(os.homedir()));
       });
       if (outside) return { decision: 'ask', reason: 'an allowed command redirects output to a file outside the project', rule: 'redirect' };
     }
@@ -2553,6 +2632,8 @@ function writeJsonSettings(filePath, data) {
   fs.renameSync(tmp, filePath);
 }
 
+const tildePath = (f) => { const h = require('os').homedir(); return h && String(f).startsWith(h + path.sep) ? `~${String(f).slice(h.length)}` : String(f); };
+
 function savePermissionRule({ rule, list = 'allow', settingsPath = null } = {}) {
   const clean = String(rule || '').trim();
   const targetList = (list === 'deny' || list === 'ask') ? list : 'allow';
@@ -2570,7 +2651,15 @@ function savePermissionRule({ rule, list = 'allow', settingsPath = null } = {}) 
   return { ok: true, rule: clean, list: targetList, settingsPath: filePath, rules: arr };
 }
 
-function removePermissionRule({ rule, list = 'allow', settingsPath = null } = {}) {
+/** SwoopDive was called Deepdive before 1.8.62: a rule that names it by the old name goes on counting, under the new one. */
+const renamedRule = (r) => (typeof r === 'string' ? r.replace(/^(\s*mcp__computer__)deepdive/, '$1swoopdive') : r);
+
+/** The settings files (`sources` of loadPermissions) whose `list` holds this rule, besides `except`. */
+function filesWithRule(rule, list, sources, except = '') {
+  return [...new Set(asArray(sources))].filter((f) => f && f !== except && asArray(((readJsonSettings(f).permissions || {})[list])).map(renamedRule).includes(renamedRule(rule)));
+}
+
+function removePermissionRule({ rule, list = 'allow', settingsPath = null, cwd = null } = {}) {
   const clean = String(rule || '').trim();
   const targetList = (list === 'deny' || list === 'ask') ? list : 'allow';
   if (!clean) return { ok: false, error: 'empty rule' };
@@ -2580,11 +2669,19 @@ function removePermissionRule({ rule, list = 'allow', settingsPath = null } = {}
   const data = readJsonSettings(filePath);
   const perms = (data.permissions && typeof data.permissions === 'object') ? { ...data.permissions } : {};
   const prev = asArray(perms[targetList]);
-  const next = prev.filter((r) => r !== clean);
+  const next = prev.filter((r) => renamedRule(r) !== renamedRule(clean));
+  if (next.length === prev.length) {
+    // The page lists the rules of every settings file; this one is in another (the project's, or Claude Code's). It
+    // used to answer "ok" and the rule stayed in the list without a word.
+    let from = [];
+    try { from = filesWithRule(clean, targetList, loadPermissions(cwd || undefined).sources, filePath); } catch (_) {}
+    if (from.length) return { ok: false, removed: false, rule: clean, list: targetList, files: from, error: `This rule comes from ${from.map(tildePath).join(' and ')}. Remove it there: Akron Code changes only its own settings file.` };
+    return { ok: true, removed: false, rule: clean, list: targetList, settingsPath: filePath, rules: prev };
+  }
   perms[targetList] = next;
   data.permissions = perms;
   writeJsonSettings(filePath, data);
-  return { ok: true, removed: prev.length !== next.length, rule: clean, list: targetList, settingsPath: filePath, rules: next };
+  return { ok: true, removed: true, rule: clean, list: targetList, settingsPath: filePath, rules: next };
 }
 
 const CUSTOM_MODES = [
@@ -2648,7 +2745,7 @@ function saveCustomRule({ id = null, label = '', pattern, mode = 'ask', keywords
     enabled: true,
     updatedAt: Date.now(),
   };
-  const idx = list.findIndex((r) => r.id === rid || r.pattern === cleanPat);
+  const idx = list.findIndex((r) => r.id === rid || renamedRule(r.pattern) === renamedRule(cleanPat));
   if (idx >= 0) list[idx] = { ...list[idx], ...entry, id: list[idx].id };
   else list.push(entry);
   perms.customRules = list;
@@ -2664,7 +2761,7 @@ function deleteCustomRule({ id, pattern = null, settingsPath = null } = {}) {
   const data = readJsonSettings(filePath);
   const perms = (data.permissions && typeof data.permissions === 'object') ? { ...data.permissions } : {};
   const list = Array.isArray(perms.customRules) ? perms.customRules : [];
-  const next = list.filter((r) => r.id !== id && (!pattern || r.pattern !== pattern));
+  const next = list.filter((r) => r.id !== id && (!pattern || renamedRule(r.pattern) !== renamedRule(pattern)));
   perms.customRules = next;
   data.permissions = perms;
   writeJsonSettings(filePath, data);
@@ -2692,6 +2789,7 @@ module.exports = { isReadOnlyCall,
   loadPermissions,
   loadCustomRules,
   saveCustomRule,
+  renamedRule,
   deleteCustomRule,
   installSafeStarterPack,
   isSafeAllowRule,
@@ -2702,6 +2800,7 @@ module.exports = { isReadOnlyCall,
   denyMatch,
   patchTargets,
   splitCommand,
+  shellCommandOf,
   analyzeCommand,
   matchBashSegment,
   matchBashAny,

@@ -8,8 +8,9 @@ const css = fs.readFileSync(path.join(__dirname, '..', 'src', 'styles', 'plain-o
 const app = fs.readFileSync(path.join(__dirname, '..', 'src', 'App.jsx'), 'utf8');
 
 test('plain output removes the boxes around tool steps, progress, summary and suggestions', () => {
-  for (const c of ['.toolgroup', '.toolcard', '.live-tool-card', '.live-plan-card', '.prompt-summary', '.prompt-suggestion']) assert.ok(css.includes(c), c);
+  for (const c of ['.toolgroup', '.toolcard', '.live-tool-card', '.prompt-summary', '.prompt-suggestion']) assert.ok(css.includes(c), c);
   assert.match(css, /\.toolgroup-count \{ display: none; \}/);
+  assert.ok(!/\.live-tool-preview \{[^}]*display: none/.test(css), 'what a running command prints can be opened');
 });
 
 test('it keeps the theme and background: no colour variables, backgrounds of the app or patterns are changed', () => {

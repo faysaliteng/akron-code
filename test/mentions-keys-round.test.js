@@ -321,7 +321,7 @@ test('VS Code settings: a JSONC settings.json (comments, trailing commas, // ins
     assert.equal(t.truncated, false);
     assert.deepEqual(flat(t.nodes).sort(), ['src', 'src/app.js', 'zz', 'zz/last.js']);
     const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'ide', 'IdeWorkbench.jsx'), 'utf8');
-    assert.match(src, /ideReadTree\(\{ cwd, exclude \}\)/);
+    assert.match(src, /ideReadTree\(\{ cwd, exclude: key \? key\.split\('\\n'\) : \[\], \.\.\.more \}\)/);
     assert.match(src, /excludeGlobs=\{searchExcludeGlobs\}/);
     assert.match(src, /\.\.\.edPrefs\.filesExclude, \.\.\.edPrefs\.searchExclude/);
   } finally { fs.rmSync(home, { recursive: true, force: true }); fs.rmSync(proj, { recursive: true, force: true }); }

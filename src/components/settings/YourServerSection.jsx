@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { PROFILE_OPTIONS, permissionSpec, taskStatusLabel, isTaskActive, shortDuration, looksLikePairing } from '../../utils/yourServer.js';
 import '../../styles/your-server.css';
 import { thisDeviceName } from '../../utils/r2-guards.js';
+import { copyText } from '../../utils/r1-hunt59.js';
+import { tr } from '../../utils/r1-i18n.js';
 import { EmptyState, ErrorState, LoadingState } from '../common/States.jsx';
 
 // Roadmap Phase 7: "Your server" (it replaces the old "Akron Cloud Runner" placeholder). Pair with
@@ -289,7 +291,7 @@ export function YourServerSection({ setNotice }) {
                     </div>
                   )}
                   <code className="your-server-fp-code">{invitation}</code>
-                  <button type="button" className="btn-mini" onClick={() => { navigator.clipboard?.writeText(invitation).catch(() => {}); setNotice && setNotice('Invitation copied'); }}>Copy invitation</button>
+                  <button type="button" className="btn-mini" onClick={async () => { const c = await copyText(invitation); if (setNotice) setNotice(c.ok ? 'Invitation copied' : tr('Could not copy: {error}', { error: c.error })); }}>Copy invitation</button>
                 </div>
               )}
             </>

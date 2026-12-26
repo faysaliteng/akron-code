@@ -62,7 +62,7 @@ test('without its hand-back in view the Delegated row reads plainly, with no age
 test('every place that lists a turn\'s calls leaves the hand-back out: rows, segments and the phone', () => {
   const wv = read('src', 'components', 'chat', 'WorkspaceViews.jsx');
   assert.match(wv, /function ToolGroupInner\(\{ rows: raw, streaming \}\) \{\n\s+const rows = foldHandbacks\(raw\);/);
-  assert.match(wv, /export function SegmentView\(\{ segments, tools: raw, streaming \}\) \{\n\s+const tools = foldHandbacks\(raw\);/);
+  assert.match(wv, /export function SegmentView\(\{ segments, tools: raw, streaming, liveLine = false \}\) \{\n\s+const tools = foldHandbacks\(raw\);/);
   assert.match(wv, /const out = toolResultDisplay\(name, t\.result, t\);/);
   assert.match(read('electron', 'phone-link.js'), /if \(\/\^subagenthandback\$\/i\.test\(String\(evt\.name \|\| ''\)\)\) return;/);
   assert.match(read('src', 'App.jsx'), /m\.tools\.filter\(\(t\) => !\/\^subagenthandback\$\/i\.test\(String\(\(t && t\.name\) \|\| ''\)\)\)\.slice\(-20\)/);

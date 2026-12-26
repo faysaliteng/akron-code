@@ -1,22 +1,12 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { trustApproveOutcome } from '../utils/r0-hunt59.js';
 
 // A folder's own .mcp.json servers and .claude/settings.json hooks run commands on this machine, and its
 // permission rules (allow rules, default mode, extra folders) can stop the prompts, so they wait for approval. The chat shows exactly what would run; Allow is for this folder only
 // (the main process approves only items whose hash still matches what is shown here). Hidden until a turn
 // starts in such a folder; "Not now" hides it until the list changes.
-export default function ProjectTrustCard({ activeId }) {
-  const [req, setReq] = useState(null);
-  const [dismissed, setDismissed] = useState({});
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-
-  useEffect(() => {
-    if (!window.autobot || !window.autobot.onEvent) return undefined;
-    return window.autobot.onEvent((evt) => {
-      if (evt && evt.type === 'project-trust-needed' && Array.isArray(evt.items) && evt.items.length) { setError(''); setReq({ cwd: evt.cwd, convId: evt.convId, items: evt.items }); }
-    });
-  }, []);
+export default function ProjectTrustCard({ activeId, trust }) {
+  const { req, setReq, dismissed, setDismissed, busy, setBusy, error, setError } = trust; // hooks/useProjectTrust.js: one question for both views
 
   if (!req || (req.convId && activeId && req.convId !== activeId)) return null;
   const sig = req.cwd + '|' + req.items.map((i) => i.kind + ':' + i.name + ':' + i.summary).join('|');

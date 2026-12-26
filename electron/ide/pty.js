@@ -403,8 +403,11 @@ function createRemotePty(id, opts, handlers) {
       if (closed) { try { conn.end(); } catch (_) {} return; }
       sshConn = conn;
       sshStream = stream;
-      stream.on('data', (chunk) => onData(id, chunk.toString('utf8')));
-      stream.stderr.on('data', (chunk) => onData(id, chunk.toString('utf8')));
+      // A character can be split over two chunks.
+      const outDec = new StringDecoder('utf8');
+      const errDec = new StringDecoder('utf8');
+      stream.on('data', (chunk) => onData(id, outDec.write(chunk)));
+      stream.stderr.on('data', (chunk) => onData(id, errDec.write(chunk)));
       stream.on('close', () => {
         sessions.delete(id);
         try { conn.end(); } catch (_) {}

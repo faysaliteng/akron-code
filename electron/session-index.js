@@ -18,14 +18,12 @@ async function getSqlJs() {
 }
 
 const handles = new Map();
+// Raised when the stored words or times change meaning; an older index is made again from the session logs.
+const INDEX_VERSION = 2;
 
 function tokenize(text) {
-  return [...new Set(
-    String(text || '')
-      .toLowerCase()
-      .split(/[^a-z0-9_./:-]+/)
-      .filter((t) => t.length >= 2 && t.length <= 64)
-  )].slice(0, 120);
+  // The chat search's own words: every script, and without the punctuation that ends a sentence (hunt 61).
+  return [...new Set(require('./session-db').tokenizeAll(text))].slice(0, 120);
 }
 
 function writeAtomic(filePath, dataUint8) {
@@ -44,7 +42,16 @@ async function openIndex(dbPath = DEFAULT_INDEX_PATH) {
   const SQL = await getSqlJs();
   fs.mkdirSync(path.dirname(resolved), { recursive: true, mode: 0o700 });
   const buf = fs.existsSync(resolved) ? fs.readFileSync(resolved) : null;
-  const db = buf ? new SQL.Database(buf) : new SQL.Database();
+  // The index only repeats the session logs: an old or unreadable file is made again, not an error for good.
+  let db = null;
+  if (buf) {
+    try {
+      db = new SQL.Database(buf);
+      if (Number(db.exec('PRAGMA user_version')[0].values[0][0]) !== INDEX_VERSION) { db.close(); db = null; }
+    } catch (_) { db = null; }
+  }
+  if (!db) db = new SQL.Database();
+  db.exec(`PRAGMA user_version = ${INDEX_VERSION}`);
 
   try { db.exec('PRAGMA journal_mode=WAL;'); } catch (_) {}
 

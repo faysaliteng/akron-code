@@ -1,0 +1,63 @@
+{
+  "name": "swoopdive",
+  "version": "0.12.4",
+  "mcpName": "io.github.faysaliteng/swoopdive",
+  "description": "A computer-use agent for macOS and Windows that works in apps and browsers from pictures of the screen: an MCP server for Claude, or on its own with Claude Code, an OpenAI or Gemini key, or any service with the OpenAI chat format.",
+  "keywords": [
+    "mcp",
+    "mcp-server",
+    "model-context-protocol",
+    "computer-use",
+    "claude",
+    "ai-agent",
+    "desktop-automation",
+    "macos",
+    "windows"
+  ],
+  "homepage": "https://swoopdive.com",
+  "bugs": {
+    "url": "https://github.com/faysaliteng/swoopdive/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/faysaliteng/swoopdive.git"
+  },
+  "author": "AkronLogic",
+  "license": "MIT",
+  "main": "index.js",
+  "bin": {
+    "swoopdive": "bin/swoopdive.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test --test-timeout=240000 test/*.test.js",
+    "speed": "node scripts/speed.js",
+    "bench": "node bench/run.js",
+    "build:helper": "bash scripts/build-helper.sh",
+    "build:helper:linux": "bash scripts/build-helper-linux.sh",
+    "app": "npm install --prefix app --no-audit --no-fund && npm start --prefix app",
+    "site": "node scripts/site.js",
+    "paper": "node scripts/paper.js",
+    "prepack": "node scripts/prepack.js"
+  },
+  "dependencies": {
+    "pngjs": "^7.0.0",
+    "ws": "^8.23.0"
+  },
+  "files": [
+    "index.js",
+    "bin",
+    "src",
+    "providers",
+    "guides",
+    "native/computer-helper-mac",
+    "native/computer-helper-win",
+    "native/computer-helper-linux/akron_atspi.py",
+    "build/computer-helper/akron-computer-helper",
+    "build/computer-helper-linux",
+    "LICENSE.md",
+    "TRADEMARKS.md"
+  ]
+}

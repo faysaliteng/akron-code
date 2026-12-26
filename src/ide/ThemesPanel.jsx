@@ -29,7 +29,7 @@ export function ThemesPanel({ appTheme = 'dark' }) {
       <div className="ide-panel-head"><span className="ide-panel-title">Themes</span></div>
       <div className="ide-ext-theme">
         <button type="button" className={'ide-ext-theme-btn' + (open === 'color' ? ' open' : '')} onClick={() => setOpen((o) => (o === 'color' ? '' : 'color'))} aria-expanded={open === 'color'}>
-          <span className="muted">Color Theme</span><b>{label(themes, theme)}</b><span className="ide-ext-caret">{open === 'color' ? '▴' : '▾'}</span>
+          <span className="muted">Color Theme</span><b title={label(themes, theme)}>{label(themes, theme)}</b><span className="ide-ext-caret">{open === 'color' ? '▴' : '▾'}</span>
         </button>
         {open === 'color' && (
           <div className="ide-ext-theme-list" role="listbox" onMouseLeave={() => applyPreferredTheme(appTheme)}>
@@ -44,7 +44,7 @@ export function ThemesPanel({ appTheme = 'dark' }) {
       </div>
       <div className="ide-ext-theme ide-ext-icontheme">
         <button type="button" className={'ide-ext-theme-btn' + (open === 'icon' ? ' open' : '')} onClick={() => setOpen((o) => (o === 'icon' ? '' : 'icon'))} aria-expanded={open === 'icon'}>
-          <span className="muted">File Icon Theme</span><b>{label(icons, iconTheme)}</b><span className="ide-ext-caret">{open === 'icon' ? '▴' : '▾'}</span>
+          <span className="muted">File Icon Theme</span><b title={label(icons, iconTheme)}>{label(icons, iconTheme)}</b><span className="ide-ext-caret">{open === 'icon' ? '▴' : '▾'}</span>
         </button>
         {open === 'icon' && (
           <div className="ide-ext-theme-list" role="listbox">

@@ -1,7 +1,7 @@
 import React from 'react';
 
-// Official brand marks (src/assets/brands, from @lobehub/icons-static-svg, MIT).
-// Akron's own marks (Orchestrator, FreeLLMAPI, generic) stay hand-drawn below.
+// Marks of model makers (src/assets/brands; which are ours and which come from @lobehub/icons-static-svg, MIT, is in its
+// LICENSE.md). Akron's own marks (Orchestrator, FreeLLMAPI, generic) stay hand-drawn below.
 // (Vite turns the glob into a static map; outside Vite — node tests that bundle
 // this file — it is undefined, and the hand-drawn marks are used.)
 let BRAND_SVGS = {};
@@ -14,7 +14,7 @@ try {
 
 /**
  * Resolve an AI model/provider/endpoint descriptor into a normalized brand key
- * so every model surface renders an authentic vector brand mark.
+ * so every model surface shows the same mark for it.
  */
 export function resolveModelBrand({ model = '', provider = '', baseURL = '', label = '' } = {}) {
   const m = `${String(model || '')} ${String(label || '')}`.toLowerCase();
@@ -45,7 +45,7 @@ export function resolveModelBrand({ model = '', provider = '', baseURL = '', lab
   if (/starcoder|smollm|zephyr|huggingface/.test(m)) return 'huggingface';
   if (/orchestrator|swarm/.test(m)) return 'orchestrator';
   if (/magidonia|pollinations|chutes|featherless/.test(m)) return 'freellm';
-  if (/^\s*auto\s*$/i.test(String(model || ''))) return 'deepseek';
+  if (/^\s*auto\s*$/i.test(String(model || ''))) return 'auto';
 
   // 2. Provider / endpoint fallback (check Ollama before Meta/Llama since "ollama" contains "llama")
   if (/ollama|:11434\b/.test(p)) return 'ollama';
@@ -79,7 +79,7 @@ export function resolveModelBrand({ model = '', provider = '', baseURL = '', lab
 
 const BRAND_TITLE = {
   deepseek: 'DeepSeek',
-  claude: 'Anthropic Claude',
+  claude: 'Claude',
   openai: 'OpenAI',
   copilot: 'GitHub Copilot',
   cursor: 'Cursor',
@@ -103,10 +103,23 @@ const BRAND_TITLE = {
   huggingface: 'Hugging Face',
   freellm: 'FreeLLMAPI',
   orchestrator: 'Orchestrator',
+  auto: 'Auto',
   generic: 'AI Model',
 };
 
+// These makers' icons are drawn by us, not the makers' logos (src/assets/brands/LICENSE.md). The drawing is the svg
+// file; should one be missing, a plain tile with the first letter stands in, never a likeness drawn here.
+const INITIAL = { claude: 'C', openai: 'O', codex: 'C', gemini: 'G', antigravity: 'A', copilot: 'C', grok: 'G', cursor: 'C', kimi: 'K', opencode: 'O' };
+
 function renderBrandSvg(brand, uid) {
+  if (INITIAL[brand]) {
+    return (
+      <>
+        <rect x="1.5" y="1.5" width="21" height="21" rx="5.5" fill="currentColor" fillOpacity="0.1" stroke="currentColor" strokeOpacity="0.45" strokeWidth="1" />
+        <text x="12" y="16.2" textAnchor="middle" fontSize="11.5" fontWeight="700" fontFamily="system-ui, -apple-system, Segoe UI, sans-serif" fill="currentColor">{INITIAL[brand]}</text>
+      </>
+    );
+  }
   switch (brand) {
     case 'deepseek': {
       // DeepSeek iconic blue whale silhouette
@@ -138,79 +151,6 @@ function renderBrandSvg(brand, uid) {
           />
           {/* Eye */}
           <circle cx="8.1" cy="11.4" r="0.9" fill="#EFF6FF" />
-        </>
-      );
-    }
-
-    case 'claude': {
-      // Anthropic Claude terracotta sunburst
-      return (
-        <>
-          <rect x="1.5" y="1.5" width="21" height="21" rx="5.5" fill="#D97757" fillOpacity="0.18" stroke="#D97757" strokeOpacity="0.5" strokeWidth="1" />
-          <g stroke="#E28464" strokeWidth="1.85" strokeLinecap="round">
-            <line x1="12" y1="4.7" x2="12" y2="9.4" />
-            <line x1="12" y1="14.6" x2="12" y2="19.3" />
-            <line x1="4.7" y1="12" x2="9.4" y2="12" />
-            <line x1="14.6" y1="12" x2="19.3" y2="12" />
-            <line x1="6.8" y1="6.8" x2="10.1" y2="10.1" />
-            <line x1="13.9" y1="13.9" x2="17.2" y2="17.2" />
-            <line x1="17.2" y1="6.8" x2="13.9" y2="10.1" />
-            <line x1="10.1" y1="13.9" x2="6.8" y2="17.2" />
-            <line x1="9.2" y1="5.2" x2="10.9" y2="9.6" />
-            <line x1="13.1" y1="14.4" x2="14.8" y2="18.8" />
-            <line x1="5.2" y1="14.8" x2="9.6" y2="13.1" />
-            <line x1="14.4" y1="10.9" x2="18.8" y2="9.2" />
-          </g>
-        </>
-      );
-    }
-
-    case 'openai': {
-      // OpenAI 6-petal interlocking blossom knot
-      return (
-        <>
-          <rect x="1.5" y="1.5" width="21" height="21" rx="5.5" fill="#10A37F" fillOpacity="0.15" stroke="#10A37F" strokeOpacity="0.5" strokeWidth="1" />
-          <g fill="none" stroke="#10B981" strokeWidth="1.55" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M12 4.8a3.2 3.2 0 0 1 2.8 1.6l3.4 5.9-2.8 1.6-3.4-5.9" />
-            <path d="M18.2 8.4a3.2 3.2 0 0 1 0 3.2l-3.4 5.9-2.8-1.6 3.4-5.9" />
-            <path d="M18.2 15.6a3.2 3.2 0 0 1-2.8 1.6H8.6V14h6.8" />
-            <path d="M12 19.2a3.2 3.2 0 0 1-2.8-1.6L5.8 11.7l2.8-1.6 3.4 5.9" />
-            <path d="M5.8 15.6a3.2 3.2 0 0 1 0-3.2l3.4-5.9 2.8 1.6-3.4 5.9" />
-            <path d="M5.8 8.4a3.2 3.2 0 0 1 2.8-1.6h6.8V10H8.6" />
-          </g>
-        </>
-      );
-    }
-
-    case 'gemini': {
-      // Google Gemini 4-point curved star gradient
-      const gId = `gem-${uid}`;
-      return (
-        <>
-          <defs>
-            <linearGradient id={gId} x1="4" y1="4" x2="20" y2="20" gradientUnits="userSpaceOnUse">
-              <stop offset="0%" stopColor="#4285F4" />
-              <stop offset="52%" stopColor="#9B72CB" />
-              <stop offset="100%" stopColor="#D96570" />
-            </linearGradient>
-          </defs>
-          <rect x="1.5" y="1.5" width="21" height="21" rx="5.5" fill={`url(#${gId})`} fillOpacity="0.16" stroke={`url(#${gId})`} strokeOpacity="0.5" strokeWidth="1" />
-          <path
-            d="M12 3.6c.5 4.6 3.8 7.9 8.4 8.4-4.6.5-7.9 3.8-8.4 8.4-.5-4.6-3.8-7.9-8.4-8.4 4.6-.5 7.9-3.8 8.4-8.4Z"
-            fill={`url(#${gId})`}
-          />
-        </>
-      );
-    }
-
-    case 'grok': {
-      // xAI Grok orbital slash mark
-      return (
-        <>
-          <rect x="1.5" y="1.5" width="21" height="21" rx="5.5" fill="#0F172A" stroke="#94A3B8" strokeOpacity="0.55" strokeWidth="1" />
-          <path d="M16.9 6.6A6.3 6.3 0 1 0 17.6 15" fill="none" stroke="#F8FAFC" strokeWidth="1.75" strokeLinecap="round" />
-          <path d="M7.2 16.8L17.4 6.2" stroke="#F8FAFC" strokeWidth="1.95" strokeLinecap="round" />
-          <path d="M8.5 7.6L15.6 16.4" stroke="#CBD5E1" strokeWidth="1.55" strokeLinecap="round" />
         </>
       );
     }
@@ -356,17 +296,6 @@ function renderBrandSvg(brand, uid) {
       );
     }
 
-    case 'kimi': {
-      // Moonshot Kimi crescent + orbit dot
-      return (
-        <>
-          <rect x="1.5" y="1.5" width="21" height="21" rx="5.5" fill="#38BDF8" fillOpacity="0.15" stroke="#38BDF8" strokeOpacity="0.5" strokeWidth="1" />
-          <path d="M14.8 6.4a6.2 6.2 0 1 0 2.6 9.8 5.1 5.1 0 1 1-2.6-9.8Z" fill="#7DD3FC" />
-          <circle cx="16.2" cy="8.5" r="1.5" fill="#BAE6FD" />
-        </>
-      );
-    }
-
     case 'glm': {
       // Zhipu GLM blue hex shield
       return (
@@ -448,34 +377,13 @@ function renderBrandSvg(brand, uid) {
       );
     }
 
-    case 'copilot': {
-      // GitHub Copilot visor/goggles vector mark
+    case 'auto': {
+      // Auto: one way in, the best of three ways out. Akron's own choice, no maker's icon.
       return (
         <>
-          <rect x="1.5" y="1.5" width="21" height="21" rx="5.5" fill="#6366F1" fillOpacity="0.16" stroke="#818CF8" strokeOpacity="0.55" strokeWidth="1" />
-          <path d="M5.5 13.5c0-2.9 2.2-5 6.5-5s6.5 2.1 6.5 5v1.6c0 1-.8 1.9-1.9 1.9H7.4c-1.1 0-1.9-.9-1.9-1.9v-1.6Z" fill="#A5B4FC" fillOpacity="0.22" stroke="#A5B4FC" strokeWidth="1.4" />
-          <rect x="7.4" y="10.8" width="3.7" height="3.2" rx="1.2" fill="#E0E7FF" />
-          <rect x="12.9" y="10.8" width="3.7" height="3.2" rx="1.2" fill="#E0E7FF" />
-        </>
-      );
-    }
-
-    case 'opencode': {
-      // Neutral monochrome initial for OpenCode (not OpenCode's own artwork).
-      return (
-        <>
-          <rect x="1.5" y="1.5" width="21" height="21" rx="5.5" fill="currentColor" fillOpacity="0.1" stroke="currentColor" strokeOpacity="0.45" strokeWidth="1" />
-          <text x="12" y="16.2" textAnchor="middle" fontSize="11.5" fontWeight="700" fontFamily="system-ui, -apple-system, Segoe UI, sans-serif" fill="currentColor">O</text>
-        </>
-      );
-    }
-
-    case 'cursor': {
-      // Neutral monochrome initial for Cursor (not Cursor's own artwork).
-      return (
-        <>
-          <rect x="1.5" y="1.5" width="21" height="21" rx="5.5" fill="currentColor" fillOpacity="0.1" stroke="currentColor" strokeOpacity="0.45" strokeWidth="1" />
-          <text x="12" y="16.2" textAnchor="middle" fontSize="11.5" fontWeight="700" fontFamily="system-ui, -apple-system, Segoe UI, sans-serif" fill="currentColor">C</text>
+          <rect x="1.5" y="1.5" width="21" height="21" rx="5.5" fill="#10B981" fillOpacity="0.16" stroke="#34D399" strokeOpacity="0.5" strokeWidth="1" />
+          <path d="M5.5 12h4.2c2.6 0 2.4-4.6 5-4.6h2.6M9.7 12c2.6 0 2.4 4.6 5 4.6h2.6" fill="none" stroke="#34D399" strokeOpacity="0.55" strokeWidth="1.5" strokeLinecap="round" />
+          <path d="M5.5 12h12M15.2 9.6l2.6 2.4-2.6 2.4" fill="none" stroke="#6EE7B7" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
         </>
       );
     }

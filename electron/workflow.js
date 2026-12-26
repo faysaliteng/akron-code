@@ -567,6 +567,7 @@ async function runWorkflow(opts = {}) {
   let currentPhase = meta.phases[0] ? meta.phases[0].title : 'Workflow';
   let agentCalls = 0; // per-workflow count, for the run report
   let cacheHits = 0;
+  const callCounts = new Map(); // call hash -> how often this run made that call
   const output = [];
 
   const runState = { done: false };
@@ -590,7 +591,13 @@ async function runWorkflow(opts = {}) {
       cwd: o.cwd || opts.cwd || process.cwd(),
       phase: callPhase,
     };
-    const key = hashCall({ prompt: call.prompt, model: call.model, tier: call.tier, schema: call.schema, cwd: call.cwd });
+    // Hunt 61: the cache is for a resumed run. The second identical call of ONE run (a loop: "run the tests and fix
+    // what fails" until it passes) got the first answer back without an agent running, forever. The nth call of a
+    // kind has its own entry, so a resume still replays them in order.
+    const base = hashCall({ prompt: call.prompt, model: call.model, tier: call.tier, schema: call.schema, cwd: call.cwd, ...(o.isolation ? { isolation: o.isolation } : {}), ...(o.agentType ? { agentType: o.agentType } : {}) });
+    const nth = (callCounts.get(base) || 0) + 1;
+    callCounts.set(base, nth);
+    const key = nth === 1 ? base : `${base}#${nth}`;
     if (cache[key] !== undefined) {
       cacheHits++;
       emit({ type: 'workflow', phase: callPhase, status: 'cached', index: agentCalls });

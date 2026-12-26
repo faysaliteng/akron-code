@@ -7,12 +7,13 @@ import { UI_FONT_PRESETS, MONO_FONT_PRESETS, DEFAULT_TYPOGRAPHY, normalizeTypogr
 import { HARNESS_PROFILES, loadJSON, saveJSON, useDismiss, ProvNotice, contextWindowFor } from '../../utils/appHelpers.jsx';
 import { setVisibleInterval, clearVisibleInterval } from '../../utils/visibilityTimers.js';
 import { runtimeSourceLabel, runtimeActionLabel, runtimesIntro } from '../../utils/runtimeRows.js';
+import { appUpdateLine } from '../../utils/appUpdateText.js';
 import { finishModeOf, finishModePatch } from '../../utils/finishAlert.js'; // item 46f
 import { YourServerSection } from './YourServerSection.jsx'; // Phase 7: replaces the "Akron Cloud Runner" placeholder
 import { EmptyState, ErrorState, LoadingState } from '../common/States.jsx';
 import { DevContainerCard, WslCard } from './ExecEnvCards.jsx'; // dev containers + WSL environments (Cursor parity)
 import { isMaskedKey } from '../../utils/providerKeyMask.js'; // the gateway key field re-mounts on main's new mask
-import { NumberDraftInput } from './EditorBehaviourCard.jsx'; // hunt 50: number fields keep a draft while typing
+import { NumberDraftInput, TrimDraftInput } from './EditorBehaviourCard.jsx'; // hunt 50: number fields keep a draft while typing
 
 export function humanText(v) {
   return String(v == null ? '' : v).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 220);
@@ -994,6 +995,8 @@ export function DependenciesAndUpdaterSection({ setNotice, updateSettings = null
       const chosen = updateSettings && updateSettings.props && updateSettings.props.settings ? updateSettings.props.settings.updateChannel : '';
       const r = await api.updateCheck(chosen ? { channel: chosen === 'prerelease' ? 'prerelease' : 'stable' } : {});
       setUpd(r);
+      // Hunt 61: a newer version than the downloaded one: offer its download ("Install v<new>" installed the old file).
+      if (r && r.ok && r.updateAvailable) setStaged((s) => (s && s.version !== r.latestVersion ? null : s));
       if (r && r.ok && r.storeManaged) {
         // A Microsoft Store copy: the Store delivers updates, the in-app updater only says so.
         setNotice && setNotice(r.message || 'Updates for this copy come from the Microsoft Store.');
@@ -1008,11 +1011,12 @@ export function DependenciesAndUpdaterSection({ setNotice, updateSettings = null
   const downloadUpdate = async () => {
     if (!upd || !upd.asset || !api.updateDownload) return;
     setUpdBusy('download');
+    setUpd((u) => ({ ...(u || {}), error: '' }));
     setUpdProg({ percent: 0 });
     try {
       const r = await api.updateDownload({ asset: upd.asset, sumsUrl: upd.sumsUrl });
       if (r && r.ok) {
-        setStaged(r);
+        setStaged({ ...r, version: upd.latestVersion });
         // Item 80 (d): say when only the changed part came over the network.
         const mb = (n) => Math.max(1, Math.round(Number(n || 0) / 1048576));
         setNotice && setNotice(r.delta
@@ -1037,7 +1041,7 @@ export function DependenciesAndUpdaterSection({ setNotice, updateSettings = null
     }
     if (r && r.ok && r.manualInstall) setNotice && setNotice(r.message || 'The update is unpacked in the folder that just opened. Finish the install from there.');
     else if (r && r.ok) setNotice && setNotice('Launching Akron Code installer…');
-    else if (r && r.error) setNotice && setNotice(r.error);
+    else if (r && r.error) { setStaged(null); setNotice && setNotice(r.error); } // the file is checked and used once: offer the download again
   };
 
   return (
@@ -1046,13 +1050,9 @@ export function DependenciesAndUpdaterSection({ setNotice, updateSettings = null
         <h3>App Updates</h3>
         <div className="env-prof-row">
           <div className="env-prof-meta">
-            <span className="env-prof-title">Akron Code v{(upd && upd.currentVersion) || curVer || '1.5.5'}</span>
+            <span className="env-prof-title">Akron Code{((upd && upd.currentVersion) || curVer) ? ` v${(upd && upd.currentVersion) || curVer}` : ''}</span>
             <span className="env-prof-sub">
-              {upd
-                ? (upd.ok
-                  ? (upd.updateAvailable ? `New version v${upd.latestVersion} available (${upd.asset?.name || 'package'})` : `Up to date (latest v${upd.latestVersion})`)
-                  : (upd.error || 'Could not check releases'))
-                : 'Checks akroncode.dev and installs only versions signed by Akron Logic (settings & chats preserved).'}
+              {upd ? appUpdateLine(upd) : 'Checks akroncode.dev and installs only versions signed by Akron Logic (settings & chats preserved).'}
             </span>
           </div>
           <div className="env-prof-actions">
@@ -1066,7 +1066,7 @@ export function DependenciesAndUpdaterSection({ setNotice, updateSettings = null
             )}
             {staged && (
               <button type="button" className="btn-mini primary" onClick={installStagedUpdate}>
-                Install v{upd?.latestVersion || ''}
+                Install v{staged.version || ''}
               </button>
             )}
           </div>
@@ -1450,7 +1450,7 @@ export function OrchModelChecklist({ orchestrator, provider, localModels, localB
               const on = !!entry;
               return (
                 <div key={r.id} className={'orch-row' + (on ? ' on' : '') + (r.unavailable ? ' unavailable' : '')}>
-                  <label className="orch-check" title={r.unavailable ? 'Not signed in — sign in to this provider (Models & Providers) to use it' : r.name}>
+                  <label className="orch-check" title={r.unavailable ? 'Not signed in — sign in to this provider (Models & Accounts) to use it' : r.name}>
                     <input type="checkbox" checked={on} disabled={r.unavailable && !on} onChange={(e) => toggle(r, e.target.checked)} />
                     <span className="orch-name">{r.label}</span>
                     {r.window ? <span className="orch-win">{r.window}</span> : null}
@@ -1463,7 +1463,7 @@ export function OrchModelChecklist({ orchestrator, provider, localModels, localB
                         <option value="critical">critical</option>
                       </select>
                       {r.unavailable ? (
-                        <span className="orch-signedout" title="Sign in to this provider in Models & Providers to use this model">signed out</span>
+                        <span className="orch-signedout" title="Sign in to this provider in Models & Accounts to use this model">signed out</span>
                       ) : (
                         <label className="orch-radio" title="Start here (failover order + supervisor)">
                           <input type="radio" name="orch-active" checked={entries.indexOf(entry) === orchestrator.activeIndex} onChange={() => setActive(r.id)} /> start
@@ -1692,7 +1692,7 @@ export function RolePoolsEditor({ orchestrator, saveOrch }) {
           return (
             <div key={r.id} className="pools-role">
               <div className="pools-role-head">
-                <span className="pools-role-name">{role.label || r.label}</span>
+                <span className="pools-role-name" title={role.label || r.label}>{role.label || r.label}</span>
                 <span className="pools-role-id">{r.id}</span>
                 <label className="pools-field pools-max" title="Max parallel calls for this role">
                   <span>max parallel</span>
@@ -1868,7 +1868,7 @@ export function EnvironmentsSection({ envState, refreshEnvState, onSwitchEnviron
           </div>
           <div className="row">
             <label>Username<input value={sshDraft.username} onChange={(e) => setSshDraft({ ...sshDraft, username: e.target.value })} placeholder="ubuntu" /></label>
-            <label>Port<input type="number" value={sshDraft.port} onChange={(e) => setSshDraft({ ...sshDraft, port: Number(e.target.value) || 22 })} /></label>
+            <label>Port<NumberDraftInput min={1} max={65535} integer emptyValue={22} value={sshDraft.port} onCommit={(n) => setSshDraft((d) => ({ ...d, port: n }))} /></label>
           </div>
           <div className="row">
             <label>Auth
@@ -1908,7 +1908,7 @@ export function EnvironmentsSection({ envState, refreshEnvState, onSwitchEnviron
                   <div className="env-prof-meta">
                     <span className="env-prof-title">{p.name} {p.source === 'ssh-config' ? '(~/.ssh/config)' : ''}</span>
                     <span className="env-prof-sub">{p.username ? `${p.username}@` : ''}{p.host}:{p.port} {p.remoteCwd ? `· ${p.remoteCwd}` : ''}</span>
-                    {p.legacySecret && <span className="env-prof-sub" style={{ color: '#fbbf24' }}>A password saved by an older version is no longer used. Save the host again to delete it.</span>}
+                    {p.legacySecret && <span className="env-prof-sub" style={{ color: 'var(--warn-ink, #fbbf24)' }}>A password saved by an older version is no longer used. Save the host again to delete it.</span>}
                   </div>
                   <div className="env-prof-actions">
                     <button type="button" className="btn-mini" onClick={() => runTestSsh(p.id)}>Test</button>
@@ -2038,6 +2038,10 @@ export function PermissionRulesSection({ cwd, setNotice }) {
 
   useEffect(() => { loadRules(); }, [loadRules]);
 
+  // Hunt 61: a rule that could not be written (unreadable settings file, "no" in the native question)
+  // says so; the button used to do nothing.
+  const ruleFailed = (res) => { if (setNotice) setNotice((res && res.error) || 'Not saved.'); };
+
   const handleAdd = async () => {
     const clean = ruleInput.trim();
     if (!clean || !window.autobot?.addPermissionRule) return;
@@ -2048,7 +2052,7 @@ export function PermissionRulesSection({ cwd, setNotice }) {
         setRuleInput('');
         await loadRules();
         setNotice && setNotice(`Saved permission rule: ${clean}`);
-      }
+      } else ruleFailed(res);
     } finally {
       setBusy(false);
     }
@@ -2058,11 +2062,19 @@ export function PermissionRulesSection({ cwd, setNotice }) {
     if (!window.autobot?.removePermissionRule) return;
     setBusy(true);
     try {
-      await window.autobot.removePermissionRule({ rule, list });
+      const res = await window.autobot.removePermissionRule({ rule, list, cwd });
+      if (!res || !res.ok) ruleFailed(res);
       await loadRules();
     } finally {
       setBusy(false);
     }
+  };
+
+  const handleRemoveCustom = async (cr) => {
+    if (!window.autobot?.deleteCustomRule) return;
+    const res = await window.autobot.deleteCustomRule({ id: cr.id, pattern: cr.pattern });
+    if (res && res.ok === false) ruleFailed(res);
+    await loadRules();
   };
 
   const handleSaveCustom = async () => {
@@ -2091,7 +2103,7 @@ export function PermissionRulesSection({ cwd, setNotice }) {
       if (r && r.ok) {
         await loadRules();
         setNotice && setNotice(`Installed ${r.installed} Safe Starter Pack rules`);
-      }
+      } else ruleFailed(r);
     } finally { setBusy(false); }
   };
 
@@ -2163,7 +2175,7 @@ export function PermissionRulesSection({ cwd, setNotice }) {
               <button
                 type="button"
                 className="perm-rule-del"
-                onClick={() => window.autobot?.deleteCustomRule && window.autobot.deleteCustomRule({ id: cr.id, pattern: cr.pattern }).then(loadRules)}
+                onClick={() => handleRemoveCustom(cr)}
                 title="Remove custom rule"
               >
                 ×
@@ -2266,10 +2278,11 @@ export function QuietHoursSection({ setNotice }) {
     setQh(next);
     try {
       if (window.autobot && window.autobot.setQuietHours) {
-        await window.autobot.setQuietHours(next);
+        const r = await window.autobot.setQuietHours(next);
+        if (r && r.ok === false) throw new Error(r.error || 'Not saved.'); // hunt 61: the switch showed a choice that was not stored
         setNotice && setNotice(`Quiet hours ${next.enabled ? 'enabled' : 'disabled'}`);
       }
-    } catch (_) {}
+    } catch (e) { setQh(qh); setNotice && setNotice((e && e.message) || String(e)); }
   };
   return (
     <div>
@@ -2331,10 +2344,11 @@ export function MobilePushSection({ setNotice }) {
     try {
       if (window.autobot && window.autobot.pushSaveConfig) {
         const r = await window.autobot.pushSaveConfig(patch);
+        if (r && r.ok === false) throw new Error(r.error || 'Not saved.');
         if (r && r.config) setCfg(r.config);
         setNotice && setNotice('Updated mobile push settings');
       }
-    } catch (_) {}
+    } catch (e) { setCfg(cfg); setNotice && setNotice((e && e.message) || String(e)); }
   };
 
   const genPairing = async () => {
@@ -2434,6 +2448,8 @@ export function OutboundRelaySection({ setNotice }) {
   const toggleKill = async () => {
     if (!window.autobot || !window.autobot.remoteKillSwitch) return;
     const r = await window.autobot.remoteKillSwitch(!st.killSwitchActive);
+    // Hunt 61: a kill switch that could not be engaged was reported as "cleared".
+    if (!r || r.ok === false) { setNotice && setNotice((r && r.error) || 'Not saved.'); refresh(); return; }
     setSt((prev) => ({ ...prev, killSwitchActive: Boolean(r && r.active), connected: r && r.active ? false : prev.connected }));
     setNotice && setNotice(r && r.active ? 'Kill switch engaged (~/.autobot/remote.OFF)' : 'Kill switch cleared');
   };
@@ -2526,10 +2542,9 @@ export function TypographySettingsSection({ typography, onChange, setNotice }) {
           {cfg.uiPreset === 'custom' && (
             <label>
               Custom UI Font Name
-              <input
-                type="text"
+              <TrimDraftInput
                 value={cfg.uiCustomFont}
-                onChange={(e) => patch({ uiCustomFont: e.target.value })}
+                onCommit={(v) => patch({ uiCustomFont: v })}
                 placeholder="e.g. Plus Jakarta Sans, Helvetica Neue"
               />
             </label>
@@ -2576,10 +2591,9 @@ export function TypographySettingsSection({ typography, onChange, setNotice }) {
           {cfg.monoPreset === 'custom' && (
             <label>
               Custom Monospace Font Name
-              <input
-                type="text"
+              <TrimDraftInput
                 value={cfg.monoCustomFont}
-                onChange={(e) => patch({ monoCustomFont: e.target.value })}
+                onCommit={(v) => patch({ monoCustomFont: v })}
                 placeholder="e.g. Berkeley Mono, Victor Mono"
               />
             </label>
@@ -2613,7 +2627,7 @@ export function TypographySettingsSection({ typography, onChange, setNotice }) {
               checked={!!cfg.ligatures}
               onChange={(e) => patch({ ligatures: e.target.checked })}
             />
-            Enable code font ligatures (<code>!= === =&gt; -&gt;</code>)
+            <span>Enable code font ligatures (<code>!= === =&gt; -&gt;</code>)</span>
           </label>
           {/* Item 46h: code editor options (Import & Migrate fills them from VS Code). */}
           <div className="typo-size-row" style={{ flexWrap: 'wrap', gap: 8, marginTop: 6 }} data-testid="typography-editor-options">

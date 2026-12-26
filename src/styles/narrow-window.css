@@ -1,0 +1,247 @@
+/* A narrow window shows only the talk (utils/narrowWindow.js names the widths; electron/window-modes.js makes the window
+   small while SwoopDive works). What has no room is put out of sight, never taken down and never squeezed: the editor, the
+   terminal and the files keep the size they had, so the same lines stand at the same place when the window is wide again.
+   Spacing here is 8, 12 or 16. */
+
+.computer-bar, .computer-now, .narrow-list-btn, .narrow-scrim, .conv-pop-item.narrow-only { display: none; }
+
+/* The hint in an empty message box is read whole, on as many lines as it needs. */
+.composer textarea:placeholder-shown { field-sizing: content; height: auto !important; overflow: hidden; }
+
+/* ---- IDE: bar, files, editor and talk side by side need 880; up to 1040 each of them saves where it can ---- */
+.ide-term-tab, .ide-term-actions button { white-space: nowrap; }
+.ide-term-tabs { scrollbar-width: none; }
+/* The open file's name goes before the tools: with "Preview" and "Save" beside it the tab had no room left at all. The status bar
+   has Ghost too; the small map and a second editor have no room here (one that is on stays, so it can be put off). */
+.ide-tabs-scroll:not(:empty) { min-width: 104px; }
+@container (max-width: 420px) {
+  .ide-tabs-bar :is(.ide-ghost, .ide-icon-btn:not(.active), .ide-save-key) { display: none; }
+  .ide-tabs-bar .ide-tabs-scroll { flex-shrink: 1000; } /* the tab gives first, then the words of "Preview"; "Save" stays whole */
+  .ide-tabs-bar .ide-editor-tools { flex-shrink: 1; min-width: 0; }
+  .ide-tabs-bar .ide-command-center { padding: 0 6px; }
+  .ide-tabs-bar .ide-md-toggle { display: block; flex-shrink: 1; min-width: 34px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+/* A narrow message box (also the IDE's, beside the editor): the choice Ask first | Auto stands with the model under the words,
+   and both rows stay one row in every language. From the widest box to the narrowest. */
+.swoopdive-switch { display: none; }
+@container (max-width: 760px) {
+  .composer-topbar .swoopdive-sends { display: none; }
+  .composer-foot .swoopdive-switch { display: inline-flex; }
+  .composer .composer-foot { flex-wrap: nowrap; }
+  .composer .composer-actions { flex: 0 0 auto; }
+  .composer .composer-right { flex: 1 1 0; min-width: 0; justify-content: flex-end; } /* the model's name gives way */
+}
+@container (max-width: 700px) {
+  .composer-topbar .swarm-state, .composer-topbar .swoopdive-pill .swarm-state { display: none; } /* the colour and the tooltip say on or off */
+}
+@container (max-width: 460px) {
+  .composer .composer-foot { gap: 8px; }
+  .composer-foot:has(.swoopdive-switch) :is(.wand-btn, .finish-bell) { display: none; }
+  .composer-foot:has(.swoopdive-switch) .composer-right { gap: 8px; }
+  .composer-foot:has(.swoopdive-switch):has(.send.queued) .mic-btn { display: none; }
+}
+/* "+", SwoopDive, "…", Ask first | Auto and the microphone: the model keeps its sign and its menu, two letters of its name say nothing. */
+@container (max-width: 430px) {
+  html:not(.akron-compact) .composer-foot:has(.composer-more):has(.swoopdive-switch) .model-name { display: none; }
+  /* Long words of the choice ("Preguntar primero") take two short lines in it when the row is full: nothing is cut and no key goes. */
+  .composer-foot:has(.composer-more) .swoopdive-switch { flex: 0 1 auto; min-width: 0; }
+  .composer-foot:has(.composer-more) .swoopdive-switch button { white-space: normal; padding-block: 2px; min-height: 28px; line-height: 12px; text-align: center; }
+  .composer-foot:has(.composer-more):has(.swoopdive-fix) .model-caret { display: none !important; } /* the key for a missing permission stands there too */
+}
+@container (max-width: 340px) {
+  .composer-topbar .reason-caret { display: none; }
+  .composer-topbar .mode-toggle button { padding: 3px 6px; font-size: 11.5px; }
+  .composer-topbar .perm-pill { padding: 3px 8px; font-size: 11.5px; }
+  .composer-foot:has(.swoopdive-switch) .composer-right { gap: 4px; }
+  .composer-foot:has(.swoopdive-switch) .model-name { display: none; }
+  .composer-foot:has(.composer-more):has(.swoopdive-switch), .composer-foot:has(.composer-more) .composer-actions { gap: 4px; }
+  .composer-foot:has(.composer-more):has(.swoopdive-switch) .composer-right .model-pill-wrap { flex: none; }
+  .composer-foot:has(.composer-more):has(.swoopdive-switch) .model-caret { display: none !important; }
+  .composer-foot:has(.composer-more) .swoopdive-switch button { padding-inline: 5px; }
+  .composer-foot:has(.swoopdive-fix), .composer-foot:has(.swoopdive-fix) :is(.composer-actions, .composer-right) { gap: 1px !important; }
+}
+/* The talk beside the editor in a window of 880 to 1000. */
+@container (max-width: 310px) {
+  .composer-topbar { flex-wrap: nowrap; gap: 4px; }
+  .composer-topbar .topbar-left { gap: 0; }
+  .composer-topbar .topbar-right { border: 0; padding-inline-start: 0; }
+  .composer-topbar :is(.reason-pick, .swarm-pill) { padding: 0 5px; }
+  .composer-topbar .perm-pill { padding: 3px 6px; }
+  .composer .composer-foot, .composer .composer-right { gap: 4px; }
+  .composer-foot:has(.swoopdive-switch) .composer-right { gap: 2px; }
+  .composer-foot:has(.swoopdive-switch) .model-caret { display: none !important; } /* the icon sets its own display */
+  .composer-foot:has(.swoopdive-switch) .model-pill { padding-inline: 5px; }
+  .composer-foot .swoopdive-switch button { padding-inline: 5px; font-size: 11px; }
+}
+/* The list of settings pages at its narrowest: the page's name goes before the small word beside it ("Studio", "On"), which the page says too. */
+@media (max-width: 900px) { .settings-nav-btn .settings-nav-pill { display: none; } }
+@media (max-width: 1040px) {
+  .ide-left-sidebar { flex-shrink: 1; min-width: 204px; }
+  .ide-center-col { min-width: 320px; }
+  .ide-panel-head { padding-inline: 8px; }
+  .ide-panel-actions { flex: none; gap: 0; }
+}
+@media (max-width: 879px) {
+  .ide-workbench-body { position: relative; }
+  .ide-workbench-body > :not(.ide-agent-dock) { visibility: hidden; pointer-events: none; flex-shrink: 0; }
+  .ide-workbench-body > .ide-center-col { flex: 0 0 var(--ide-center-w, 640px); height: var(--ide-center-h, 100%); }
+  .ide-workbench-body > .ide-agent-dock { position: absolute; inset: 0; z-index: 8; width: 100% !important; min-width: 0; max-width: none; border: 0; }
+  .ide-dock-head, .ide-status-bar { display: none; }
+}
+
+/* ---- One column ---- */
+@media (max-width: 759px) {
+  .app { --chat-side-pad: 16px; --chat-max-w: 100%; --output-max-w: 100%; }
+  .ide-dock-body, .main-content, .main:has(> .main-split > .session-pane) { --chat-side-pad: 16px; }
+  .ws-tabs, .ws-mode-switch, .titlebar .sub, .statusbar { display: none; }
+  .titlebar { gap: 8px; }
+  .titlebar > .notif-center-anchor.inbox-anchor { margin-inline-start: auto; }
+
+  /* The list of chats lies over the talk when it is asked for (the button beside the name). */
+  .narrow-list-btn { display: inline-flex; flex: none; width: 28px; height: 28px; margin-inline-end: 0; }
+  .layout > .sidebar { position: fixed; top: 40px; bottom: 0; inset-inline-start: 0; z-index: 90; width: min(300px, calc(100vw - 56px)); visibility: hidden; }
+  .app[data-list="open"] .layout > .sidebar { visibility: visible; background-color: var(--bg-100) !important; box-shadow: 0 16px 48px rgba(0, 0, 0, .4); } /* a colour under the see-through finishes: the talk must not shine through */
+  .app[data-list="open"] .narrow-scrim { display: block; position: fixed; inset: 40px 0 0; z-index: 89; border: 0; padding: 0; background: rgba(0, 0, 0, .4); }
+  .sidebar-resizer { display: none; }
+  .proj-hover-card { top: auto !important; bottom: 8px; inset-inline: 8px; width: auto; z-index: 91; } /* what a chat is about stands under the list, not outside the window */
+
+  /* A side pane lies over the talk when it is opened here; one that stood open before waits out of sight in its own size. */
+  .main { position: relative; }
+  .main-content { min-width: 0; }
+  .main:has(> .main-split > .session-pane) { grid-template-columns: minmax(0, 1fr); }
+  .layout > .main > .main-split > .session-pane { position: absolute !important; inset: 0 !important; z-index: 60; grid-area: auto !important; width: auto !important; height: auto !important; min-width: 0; max-width: none !important; border: 0; } /* grid-area: its second column is gone, and a pane in it would have no width */
+  .app:not([data-pane="here"]) .layout > .main > .main-split > .session-pane { visibility: hidden; pointer-events: none; inset: 0 auto 0 0 !important; width: 480px !important; }
+  .session-pane-divider { display: none; }
+
+  .conv-toolbar { gap: 8px; padding-block: 8px; margin-bottom: 8px; }
+  .conv-toolbar-title { flex: 1 1 auto; }
+  .conv-ws-leaf, .conv-crumb-slash { display: none; }
+  /* The chat's name has the room: the terminal stands in Overview, the shield in the menu (it comes back when it has something to say). */
+  .conv-toolbar .conv-term-btn:not(.active), .conv-toolbar .sa-btn:not(.has-flag):not(.active) { display: none; }
+  .conv-pop-item.narrow-only { display: flex; }
+  .wqs-top { flex-wrap: wrap; }
+  .wqs-tip { flex: 1 0 100%; } /* the first page's hint has the whole line, its buttons stand under it */
+
+  .noticebar, .toast, .floating-modal-toast { max-width: calc(100vw - 32px); }
+
+  /* The message box: the full width, and one row under the words. */
+  .inputbar { padding: 0 12px 12px !important; }
+  .cwdbar { display: none; }
+  .composer-topbar { gap: 4px; padding: 3px 8px; }
+  .composer-topbar .topbar-left { flex: 0 1 auto; gap: 4px; }
+  .composer { padding: 12px; }
+  .composer .composer-foot { gap: 8px; flex-wrap: nowrap; }
+  .composer .composer-actions { flex: 0 0 auto; }
+  .composer .composer-right { flex: 1 1 0; min-width: 0; justify-content: flex-end; }
+  .composer-right .model-pill-wrap { flex: 0 1 auto; min-width: 0; }
+  .composer-right .model-pill { max-width: 100%; min-width: 0; }
+  .composer-right .model-name { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .composer-topbar .topbar-right { border: 0; padding-inline-start: 0; }
+  /* One row for the box, under its words. The row above it (thinking, team, tools, Build | Plan, permissions, wand, bell) comes with "…". */
+  .composer-topbar.folded { display: none; }
+  .composer-topbar { border-radius: 14px; justify-content: space-between; }
+  .composer-topbar .topbar-left .finish-bell { width: 28px; height: 28px; }
+  .composer-topbar .mode-toggle { padding: 0; }
+  .composer-topbar .mode-toggle button { min-height: 28px; }
+  .composer-topbar :is(.reason-pick, .swarm-pill) { min-width: 28px; }
+  .composer-foot .swoopdive-switch { padding: 0; }
+  .composer-foot .swoopdive-switch button { min-height: 28px; }
+  .fcb-btn { min-height: 28px; }
+  .composer-foot .swoopdive-switch { display: inline-flex; }
+}
+
+/* The keys a narrow window's box has beside "+": SwoopDive's sign, always there, and "…" for the row above the box. */
+.composer-foot .swoopdive-pill-wrap { gap: 0; }
+.composer-foot .swarm-pill.swoopdive-pill { width: 32px; height: 28px; padding: 0; border-radius: 999px; }
+.composer-foot .swoopdive-pill :is(.swarm-label, .swarm-state) { display: none; } /* the colour, the name for screen readers and the tooltip say on or off */
+.composer-foot .swoopdive-fix { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; }
+.composer-more { position: relative; width: auto; min-width: 28px; height: 28px; padding: 0 5px; gap: 4px; border-radius: 999px; font-size: 12px; }
+.composer-more.open { background: var(--bg-300); color: var(--text-000); }
+.composer-more.active, .composer-more.plan { color: var(--accent-text); }
+.composer-more-dot { position: absolute; top: 3px; inset-inline-end: 3px; width: 6px; height: 6px; border-radius: 50%; background: #f59e0b; }
+
+/* Ask first | Auto, two parts as in SwoopDive's own bar. */
+.swoopdive-switch { flex: none; padding: 2px; border-radius: 999px; border: 1px solid var(--border); background: var(--bg-000); }
+.swoopdive-switch button { padding: 4px 8px; border: 0; border-radius: 999px; background: transparent; color: var(--text-300); font: inherit; font-size: 11.5px; line-height: 16px; white-space: nowrap; cursor: pointer; }
+.swoopdive-switch button.on { background: #0c7f73; color: #fff; }
+
+/* ---- SwoopDive uses the computer: its title with Stop, what it does now, the talk, one row under the words ---- */
+.akron-compact .titlebar { gap: 8px; }
+.akron-compact .titlebar-brand, .akron-compact .titlebar > .notif-center-anchor, .akron-compact .narrow-list-btn { display: none; }
+.akron-compact .computer-bar { container-type: inline-size; display: flex; flex: 1 1 auto; min-width: 0; align-items: center; gap: 8px; }
+.computer-bar-sign { flex: none; color: #14b8a6; }
+.computer-bar-name { flex: 1 1 auto; min-width: 0; font-size: 13px; line-height: 1.2; font-weight: 600; color: var(--text-000); text-wrap: balance; } /* two lines before a word is cut */
+.computer-bar-keys { display: inline-flex; flex: none; gap: 8px; }
+.computer-bar-key { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--border-strong); background: transparent; color: var(--text-100); font: inherit; font-size: 12px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.computer-bar-pic { width: 8px; height: 10px; border: solid currentColor; border-width: 0 3px; box-sizing: border-box; }
+.computer-bar-pic.on { border-color: transparent; border-inline-start-color: currentColor; border-width: 5px 0 5px 8px; }
+@container (max-width: 480px) {
+  .computer-bar-key.rest { width: 26px; padding: 0; justify-content: center; }
+  .computer-bar-key.rest span { display: none; }
+}
+.computer-bar-key.stop { border-color: transparent; background: #dc2626; color: #fff; }
+.computer-bar-key:hover { background: var(--bg-300); }
+.computer-bar-key.stop:hover { background: #b91c1c; }
+.akron-compact .computer-now { display: flex; flex: none; align-items: flex-start; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--border); background: var(--bg-100); font-size: 12.5px; line-height: 18px; color: var(--text-200); }
+.computer-now-dot { flex: none; width: 8px; height: 8px; margin-top: 5px; border-radius: 50%; background: #14b8a6; }
+.computer-now-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.computer-now-time { flex: none; font-variant-numeric: tabular-nums; color: var(--text-400); }
+/* a short notice comes under the two lines that say what SwoopDive does, not over them */
+.akron-compact .notif-toast-pop { top: 106px; min-width: 0; max-width: calc(100vw - 28px); }
+.akron-compact .layout > .sidebar, .akron-compact .narrow-scrim, .akron-compact .settings-fullscreen { display: none !important; }
+.akron-compact .live-tool-card[data-tool-name*="swoopdive" i], .akron-compact .conv-toolbar, .akron-compact .chat .activity, .akron-compact .composer-topbar, .akron-compact .composer-actions > :not(.swoopdive-pill-wrap), .akron-compact .msg > .avatar { display: none !important; }
+.akron-compact .chat { padding-top: 12px; }
+.akron-compact .msg { padding: 8px 0; }
+.akron-compact .md { font-size: 13px; }
+.akron-compact .app[data-user-align="antigravity"] .msg.user > .body { max-width: 92%; }
+.akron-compact .composer-right > :not(.model-pill-wrap):not(.swoopdive-switch):not(.mic-btn):not(.send):not(.voice-live) { display: none; }
+.akron-compact .composer-right { gap: 8px; }
+.akron-compact .composer-right .model-pill-wrap { flex: 1 1 0; display: flex; justify-content: flex-start; }
+@media (prefers-reduced-motion: no-preference) {
+  .computer-now-dot { animation: computer-now 1.6s ease-in-out infinite; }
+  @keyframes computer-now { 50% { opacity: .35; } }
+}
+/* A run started from Settings keeps its own panel on screen (status, Stop, steer, log); the rest of Settings stays out of the way. */
+.akron-compact .settings-fullscreen:has(.swoopdive-panel[data-running]) { display: block !important; visibility: hidden; }
+.akron-compact .swoopdive-panel[data-running] {
+  visibility: visible; position: fixed; inset: 40px 0 0 0; z-index: 60; margin: 0 !important;
+  overflow: auto; border-radius: 0 !important; background: var(--bg, #0b1210);
+}
+/* The right half of a split view: the left half has the list. */
+.akron-split-right .sidebar { display: none !important; }
+.akron-split-right { --chat-side-pad: 14px; --chat-max-w: 100%; --output-max-w: 100%; }
+
+/* ---- Settings: one column. The list of pages becomes a strip over the page that is open. ---- */
+@media (max-width: 959px) {
+  .modal.settings-modal { grid-template-columns: 224px minmax(0, 1fr); }
+  .settings-sidebar { padding: 14px 10px; }
+  .settings-head { padding: 20px 24px 16px; }
+  .settings-body { padding: 20px 24px 32px; }
+  .settings-foot { padding: 12px 24px; }
+}
+@media (max-width: 759px) {
+  .modal.settings-modal { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .settings-sidebar { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px; padding: 10px 12px 6px; border-inline-end: 0; border-bottom: 1px solid var(--border); }
+  .settings-back-btn { margin: 0; padding: 7px 6px; white-space: nowrap; }
+  .settings-filter { margin: 0; min-width: 0; }
+  .settings-nav { grid-column: 1 / -1; flex-direction: row; gap: 4px; overflow: auto hidden; padding: 4px 4px 7px; scroll-padding-inline: 4px; scrollbar-width: thin; }
+  .settings-nav-group, .settings-nav-sep, .settings-nav-btn .settings-nav-pill, .settings-side-foot { display: none; }
+  .settings-nav-btn { width: auto; flex: none; gap: 7px; padding: 6px 9px; }
+  .settings-nav-btn > span:not(.icon):not(.settings-nav-pill) { flex: none; }
+  .settings-nav-empty { padding: 6px 4px; }
+  .settings-head { padding: 14px 16px 12px; }
+  .settings-body { padding: 14px 16px 24px; }
+  .settings-body-inner { gap: 14px; }
+  .settings-card { padding: 16px; overflow-wrap: anywhere; }
+  .settings-foot { padding: 10px 16px; }
+  .settings-foot-inner > .muted { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .settings-foot .modal-actions { flex: none; flex-wrap: nowrap; }
+  .settings-foot .modal-actions button { white-space: nowrap; }
+  .settings-body .oc-row { flex-wrap: wrap; gap: 8px 14px; padding: 12px 14px; }
+  .settings-body .oc-row-meta { flex: 1 1 200px; }
+  .settings-body .oc-row-ctrl { flex: 0 1 auto; flex-wrap: wrap; max-width: 100%; }
+  .settings-body .rt-main { flex-wrap: wrap; }
+  .settings-body .rt-src { overflow: hidden; text-overflow: ellipsis; }
+  .settings-body .compliance-badge, .settings-body .compliance-badge b { flex: 0 1 auto; white-space: normal; border-radius: 10px; }
+}
+.settings-body .env-prof-sub, .settings-body .env-prof-sub code { white-space: normal; overflow-wrap: anywhere; }

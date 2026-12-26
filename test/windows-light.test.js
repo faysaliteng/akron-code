@@ -26,13 +26,13 @@ const AGENT_IDS = rt.DESCRIPTORS.map((d) => d.id);
 test('Windows package: only node, git and python from vendor/runtimes, plus the on-demand list (Mac and Linux too since item 80)', () => {
   const b = JSON.parse(read('package.json')).build;
   assert.ok(!b.extraResources.some((e) => e && e.from === 'vendor/runtimes'), 'not in the shared list (platform lists are added to it, never subtracted)');
-  // The macOS Computer Use helper (a native binary, scripts/build-computer-helper.sh) is the one
-  // mac-only resource; apart from it the lists are the same.
-  const nativeMacOnly = (list) => list.filter((e) => !(e && e.from === 'build/computer-helper'));
-  assert.ok(b.mac.extraResources.some((e) => e && e.from === 'build/computer-helper'), 'the macOS helper is packed for mac');
-  assert.ok(!b.win.extraResources.some((e) => e && e.from === 'build/computer-helper') && !b.linux.extraResources.some((e) => e && e.from === 'build/computer-helper'), 'and only for mac');
+  // Each system gets its own computer-use helper (macOS: a native binary, scripts/build-computer-helper.sh; Windows and
+  // Linux: SwoopDive's scripts); apart from it the lists are the same.
+  const helperOf = { mac: 'build/computer-helper', win: 'swoopdive/native/computer-helper-win', linux: 'swoopdive/native/computer-helper-linux' };
+  const shared = (list) => list.filter((e) => !(e && Object.values(helperOf).includes(e.from)));
+  for (const plat of Object.keys(helperOf)) assert.deepStrictEqual(b[plat].extraResources.filter((e) => e && Object.values(helperOf).includes(e.from)).map((e) => e.from), [helperOf[plat]], `${plat} packs its own helper and no other`);
   for (const plat of ['mac', 'linux']) {
-    assert.deepStrictEqual(nativeMacOnly(b[plat].extraResources), b.win.extraResources, plat + ' is built light like Windows (item 80)');
+    assert.deepStrictEqual(shared(b[plat].extraResources), shared(b.win.extraResources), plat + ' is built light like Windows (item 80)');
   }
   const win = b.win.extraResources;
   const rtSet = win.find((e) => e.from === 'vendor/runtimes');
