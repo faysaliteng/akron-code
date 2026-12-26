@@ -118,7 +118,8 @@ function install(electron, area, platform) {
     if (link.script) return;
     link.script = script(link.file, link.argv, platform);
     w._enqueue(async () => { await ready(win32 ? `${scheme}-${host}` : scheme); });
-    w._plan = { ...w._plan, script: link.script, home: `${real({ scheme, host })}/` };
+    const by = w._opts.openedBy; // the background of the same extension: its page opens the window, so that the two reach each other
+    w._plan = { ...w._plan, script: link.script, home: `${real({ scheme, host })}/`, ...(by && !by._destroyed && by._link && by._link.id === link.id ? { opener: by._label } : {}) };
   };
   const { _create } = B;
   B._create = function make(...a) { const link = this._destroyed ? null : linkOf(this); if (link) prepare(this, link, link.kind.home(this, link)); return _create.apply(this, a); };

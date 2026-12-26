@@ -497,7 +497,12 @@ async function createExtensionWindow(payload = {}) {
 
   const width = Number(payload.width);
   const height = Number(payload.height);
+  const background = loaded.ok ? null : await openBackground(id, info); // it hears the window's first message
+  // `openedBy` is the Rust version's own: the background's page opens the window, and getBackgroundPage() has something to
+  // give (extension-preload.js). A service worker has no page to give, there as in Chromium.
+  const openedBy = background && !info.manifest.background.service_worker ? { openedBy: background } : {};
   const win = new BrowserWindow({
+    ...openedBy,
     width: width > 200 ? width : 460,
     height: height > 200 ? height : 620,
     title: info.name || 'Extension',
@@ -512,7 +517,6 @@ async function createExtensionWindow(payload = {}) {
     try { extHost.pageGone(wc); } catch (_) {}
     closeBackground(id);
   });
-  if (!loaded.ok) await openBackground(id, info); // it hears the window's first message
   // 46v: an extension's window moves only within its own pages; web and mail links go to the browser.
   require('../window-security').lockContentWindow(win, { origin: url.slice(0, url.indexOf('/', url.indexOf('//') + 2)) }, shell);
   // A blocked scheme or missing file must not leave Chromium's error page in

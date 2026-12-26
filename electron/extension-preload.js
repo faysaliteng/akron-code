@@ -327,6 +327,14 @@ function installHosted(namespaces, manifest, descriptor) {
   if (chrome.i18n && descriptor && descriptor.messages) chrome.i18n.getMessage = (key, subs) => words(descriptor.messages, key, subs); // Chrome answers at once
   if (chrome.i18n) chrome.i18n.getUILanguage = () => navigator.language || 'en-US';
   if (chrome.extension) { chrome.extension.getViews = () => [globalThis]; chrome.extension.getURL = runtime.getURL; }
+  // The background page itself, not a copy: it has opened this window (ipc-windows-extensions.js). A service worker is none.
+  const m = (descriptor && descriptor.manifest) || {};
+  if (chrome.extension && m.background && !m.background.service_worker) {
+    const backgroundPage = () => {
+      try { const o = window.opener || (/\/_generated_background_page\.html$/.test(location.pathname) || location.pathname === `/${m.background.page}` ? window : null); return o && !o.closed && o.location.origin === location.origin && o.location.host === location.host ? o : null; } catch (_) { return null; }
+    };
+    chrome.extension.getBackgroundPage = backgroundPage; if (chrome.runtime) chrome.runtime.getBackgroundPage = (done) => { const b = backgroundPage(); if (typeof done === 'function') { done(b); return undefined; } return Promise.resolve(b); };
+  }
   // WebView2 speaks to the shell through `chrome.webview`: without it this page could ask for nothing (Windows).
   const before = globalThis.chrome; if (before && before.webview) chrome.webview = before.webview;
 

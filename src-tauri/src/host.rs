@@ -226,7 +226,49 @@ pub fn nobody_here() -> bool {
 }
 const FAR: (f64, f64) = (-30000.0, 100.0);
 
+/// Windows that another one opens, so that both pages can reach each other (`window.opener`): by the opener's label.
+type Opened = (String, Value, std::sync::mpsc::Sender<Result<(), String>>);
+static TO_OPEN: Mutex<Vec<Opened>> = Mutex::new(Vec::new());
+
+/// The page of `opener` opens the window, and the web view joins the two. False: it did not, and it is made as any other.
+fn opened_by(app: &AppHandle, opener: &str, a: &Value) -> Result<bool, String> {
+    let Some(w) = app.get_webview_window(opener) else { return Ok(false) };
+    let (tx, rx) = std::sync::mpsc::channel();
+    TO_OPEN.lock().unwrap().push((opener.to_string(), a.clone(), tx));
+    let said = w.eval("window.open('about:blank', '_blank')").map_err(|e| e.to_string()).and_then(|()| rx.recv_timeout(std::time::Duration::from_secs(5)).map_err(|_| "the page did not open it".into()));
+    TO_OPEN.lock().unwrap().retain(|(o, b, _)| o != opener || b != a);
+    match said {
+        Ok(done) => done.map(|()| true),
+        Err(e) => {
+            eprintln!("[host] {opener}: {e}");
+            Ok(false)
+        }
+    }
+}
+
 fn create_window(app: &AppHandle, a: &Value) -> Result<Value, String> {
+    let label = s(a, "label").ok_or("label missing")?.to_string();
+    if !crate::ops::window::opener(&label).map_or(Ok(false), |o| opened_by(app, &o, a))? {
+        build_window(app, a, None)?;
+    }
+    let w = app.get_webview_window(&label).ok_or_else(|| format!("no window {label}"))?;
+    if unseen() {
+        #[cfg(target_os = "macos")]
+        {
+            crate::unseen::through(w.ns_window().map_err(|e| e.to_string())?, false);
+            on_window(&w, |w| unsafe { crate::unseen::made(w) })?;
+            // SAFETY: this window's live WKWebView, on the main thread.
+            w.with_webview(|v| unsafe { crate::unseen::drawn(&*v.inner().cast()) }).map_err(|e| e.to_string())?;
+        }
+        if a.get("opts").and_then(|o| b(o, "show")).unwrap_or(true) {
+            show_inactive(&w)?;
+        }
+    }
+    Ok(window_state(&w.as_ref().window()))
+}
+
+/// Any thread. With `features` only inside the call in which a page opens it (`on_new_window`), on the main thread.
+fn build_window(app: &AppHandle, a: &Value, features: Option<tauri::webview::NewWindowFeatures>) -> Result<tauri::WebviewWindow<Wry>, String> {
     let label = s(a, "label").ok_or("label missing")?.to_string();
     let url = webview_url(s(a, "url").unwrap_or("app:index.html"))?;
     let o = a.get("opts").cloned().unwrap_or(json!({}));
@@ -295,28 +337,49 @@ fn create_window(app: &AppHandle, a: &Value) -> Result<Value, String> {
             }
         }
     }
-    let nw_label = label.clone();
-    wb = wb.on_new_window(move |u, _features| {
+    let (nw_label, nw_app) = (label.clone(), app.clone());
+    wb = wb.on_new_window(move |u, features| {
+        let ours = {
+            let mut all = TO_OPEN.lock().unwrap();
+            all.iter().position(|(o, ..)| *o == nw_label).filter(|_| u.as_str() == "about:blank").map(|i| all.remove(i))
+        };
+        if let Some((_, a, tx)) = ours {
+            return match build_window(&nw_app, &a, Some(features)) {
+                Ok(window) => {
+                    let _ = tx.send(Ok(()));
+                    tauri::webview::NewWindowResponse::Create { window }
+                }
+                Err(e) => {
+                    let _ = tx.send(Err(e));
+                    tauri::webview::NewWindowResponse::Deny
+                }
+            };
+        }
         if let Some(br) = bridge::get() {
             br.send(json!({ "t": "nav", "w": nw_label, "u": u.to_string(), "k": "new-window" }));
         }
         tauri::webview::NewWindowResponse::Deny
     });
     wb = crate::ops::window::builder(wb, &label);
-    let w = wb.build().map_err(|e| e.to_string())?;
-    if unseen() {
+    if let Some(f) = features {
         #[cfg(target_os = "macos")]
         {
-            crate::unseen::through(w.ns_window().map_err(|e| e.to_string())?, false);
-            on_window(&w, |w| unsafe { crate::unseen::made(w) })?;
-            // SAFETY: this window's live WKWebView, on the main thread.
-            w.with_webview(|v| unsafe { crate::unseen::drawn(&*v.inner().cast()) }).map_err(|e| e.to_string())?;
+            // The configuration is the opener's: its scripts would run here too, and what this page says would count as the
+            // opener's. So it gets a place of its own for both. The `ipc:` addresses stay the opener's, and this page is
+            // told that they do not work: Tauri then takes the other way, which is the window's own.
+            let main = objc2_foundation::MainThreadMarker::new().ok_or("not on the main thread")?;
+            // SAFETY: documented calls with live objects on the main thread, before the web view is made.
+            unsafe { f.opener().target_configuration.setUserContentController(&objc2_web_kit::WKUserContentController::new(main)) };
+            wb = wb.initialization_script("(() => { const f = window.fetch; window.fetch = function (u, ...more) { return /^ipc:/i.test(String((u && u.url) || u)) ? Promise.reject(new TypeError('not from here')) : f.call(this, u, ...more); }; })();");
         }
-        if shown {
-            show_inactive(&w)?;
+        wb = wb.window_features(f);
+        // What the page asked for is nothing; the size and the place are the back end's.
+        wb = wb.inner_size(self::f(&o, "width").unwrap_or(1200.0), self::f(&o, "height").unwrap_or(800.0));
+        if unseen() {
+            wb = wb.position(FAR.0, FAR.1);
         }
     }
-    Ok(window_state(&w.as_ref().window()))
+    wb.build().map_err(|e| e.to_string())
 }
 
 fn parse_color(c: &str) -> Option<tauri::window::Color> {
