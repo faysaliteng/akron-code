@@ -142,10 +142,11 @@ const systemPreferences = Object.assign(new EventEmitter(), {
 });
 // The same keys and format as Electron's (electron/native/secrets.js): on Windows the app's own key is wrapped with it
 // (electron/secretstore.js), and the journal of the computer use is written with it.
-const safeStorage = require('../../../electron/native/secrets').safeStorage(() => {
+const whoSeals = () => {
   const { app } = require('./index');
   return { name: app.getName(), dir: app.getPath('userData'), mock: app.commandLine.hasSwitch('use-mock-keychain') };
-});
+};
+const safeStorage = require('../../../electron/native/secrets').safeStorage(whoSeals);
 
 // ---- globalShortcut
 const shortcuts = new Map(); // accelerator -> callback
@@ -210,7 +211,7 @@ class TouchBar { constructor() {} static get TouchBarButton() { return class {};
 class ShareMenu { popup() {} closePopup() {} }
 
 module.exports = {
-  nativeTheme, screen, session, protocol, net, powerMonitor, powerSaveBlocker, systemPreferences, safeStorage,
+  nativeTheme, screen, session, protocol, net, powerMonitor, powerSaveBlocker, systemPreferences, safeStorage, whoSeals,
   globalShortcut, onShortcut, Notification, utilityProcess, desktopCapturer, crashReporter, contentTracing, autoUpdater,
   inAppPurchase, webFrameMain, MessageChannelMain, BrowserView, WebContentsView, View, TouchBar, ShareMenu,
 };

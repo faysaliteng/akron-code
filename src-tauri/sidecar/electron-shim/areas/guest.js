@@ -584,6 +584,7 @@ async function attach(host, m) {
   try {
     await area.call('create', { id: g.id, label: host._win._label, partition: g.session.partition, agent: agent(), page: scripts.page(name, Boolean(g.debugger.tell)), side: scripts.side(name), ready: scripts.ready() });
   } catch (e) { g._destroy(); throw e; }
+  await require('../sign-ins').before(g.session.partition, (c) => g.session.cookies.set(c)); // before its first page; Windows wants a guest of the store for it
   if (host.isDestroyed()) { drop(g); throw new Error('The window is gone'); }
   electron.app.emit('web-contents-created', bw.preventable(), self); // the app sets its guards here, before the first load
   host.emit('did-attach-webview', bw.preventable(), self);

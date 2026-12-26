@@ -113,6 +113,15 @@ pub fn seal(w: &Who, plain: &[u8]) -> Result<Vec<u8>, String> {
     key(w, How::Make).map_err(say)?.seal(plain).map_err(broken)
 }
 pub fn open(w: &Who, sealed: &[u8]) -> Result<Secret, String> {
+    open_as(w, sealed, |p| std::str::from_utf8(p).is_ok())
+}
+/// A cookie of the Electron version. On Linux that one did without the keyring, and Chromium then seals with a password that
+/// everybody knows; for the app's own secrets that does not count as sealed, so `open` refuses it there.
+pub fn open_cookie(w: &Who, sealed: &[u8], right: impl Fn(&[u8]) -> bool) -> Result<Secret, String> {
+    if cfg!(any(windows, target_os = "macos")) { open_as(w, sealed, right) } else { Key::linux(None).open(sealed).map_err(broken) }
+}
+/// `right`: could this have been sealed? A wrong key goes unnoticed once in 256 times.
+fn open_as(w: &Who, sealed: &[u8], right: impl Fn(&[u8]) -> bool) -> Result<Secret, String> {
     if sealed.is_empty() {
         return Ok(Secret::default());
     }
@@ -120,10 +129,9 @@ pub fn open(w: &Who, sealed: &[u8]) -> Result<Secret, String> {
         return Err(broken(Broken::NotSealed)); // no question for something that is not sealed at all
     }
     let plain = key(w, How::Read).map_err(say)?.open(sealed);
-    // The mock keychain had another password in older versions of Chromium. A wrong key goes unnoticed once in 256 times,
-    // so what comes out also has to be text; the app seals nothing else.
-    if cfg!(target_os = "macos") && w.mock && !plain.as_ref().is_ok_and(|p| std::str::from_utf8(p).is_ok()) {
-        if let Some(p) = Key::mac(b"peanuts").open(sealed).ok().filter(|p| std::str::from_utf8(p).is_ok()) {
+    // The mock keychain had another password in older versions of Chromium.
+    if cfg!(target_os = "macos") && w.mock && !plain.as_ref().is_ok_and(|p| right(p)) {
+        if let Some(p) = Key::mac(b"peanuts").open(sealed).ok().filter(|p| right(p)) {
             return Ok(p);
         }
     }
