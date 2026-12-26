@@ -24,6 +24,7 @@ test('every switch is enforced at the place the connection is made', () => {
   const sites = {
     updateCheck: ['ipc/ipc-features-2.js'], // ipc-features.js split in two on 2 Dec 2026; hunt 45: main.js's second scheduler removed
     runtimeUpdates: ['ipc/ipc-runtimes.js'],
+    parts: ['parts.js'], // Git, Python, Node.js, language servers and video tools, when something needs them
     modelCatalog: ['main.js', 'ipc/ipc-oauth-models.js'],
     webSearch: ['tools.js'],
     webFetch: ['tools.js'],

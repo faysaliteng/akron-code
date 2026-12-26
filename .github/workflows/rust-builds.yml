@@ -1,0 +1,323 @@
+name: Rust version, test builds (Windows · Linux · macOS)
+# The Rust version of Akron Code (docs/RUST-PORT.md) on GitHub's machines: built, tested, started, packed and started again
+# from its package. Nothing is published and nothing is signed with a certificate; the packages stay with the run for
+# 7 days. The version that ships comes from build-desktop.yml, which has nothing to do with this file.
+#
+# A step runs whenever the steps it needs went well, also after another one failed, so that one run shows as many faults
+# as it can. The last step, "What worked", lists them all.
+on:
+  workflow_dispatch:
+  push:
+    branches: ['rust-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-builds-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  RUSTUP_TOOLCHAIN: 1.95.0
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0 # smaller and faster test programs
+  CARGO_TERM_COLOR: never
+  ELECTRON_SKIP_BINARY_DOWNLOAD: 1 # nothing here runs Electron
+  APPLE_SIGNING_IDENTITY: '-' # macOS: a signature without a certificate
+  AKRON_SLOW: 2 # longer limits in drive.js and self-check.js
+  TAURI: node node_modules/@tauri-apps/cli/tauri.js
+  OUT: src-tauri/target/release
+  # What cargo made of other people's packages, and what it downloaded.
+  CARGO_PARTS: |
+    ~/.cargo/registry/index
+    ~/.cargo/registry/cache
+    ~/.cargo/git/db
+    src-tauri/target/debug/.fingerprint
+    src-tauri/target/debug/build
+    src-tauri/target/debug/deps
+    src-tauri/target/release/.fingerprint
+    src-tauri/target/release/build
+    src-tauri/target/release/deps
+    src-tauri/target/native/debug/.fingerprint
+    src-tauri/target/native/debug/build
+    src-tauri/target/native/debug/deps
+    src-tauri/target/native/release/.fingerprint
+    src-tauri/target/native/release/build
+    src-tauri/target/native/release/deps
+
+jobs:
+  build:
+    name: ${{ matrix.system }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: windows, os: windows-2025 }
+          # The oldest Ubuntu there is: a program built here also starts on newer systems, never the other way round.
+          - { system: linux, os: ubuntu-22.04 }
+          - { system: macos, os: macos-latest }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Folders (temp folder without short names on Windows)
+        run: |
+          mkdir -p test-output
+          if [ "$RUNNER_OS" = Windows ]; then { echo "TEMP=$RUNNER_TEMP"; echo "TMP=$RUNNER_TEMP"; } >> "$GITHUB_ENV"; fi
+      - name: Linux packages
+        id: linux_packages
+        if: runner.os == 'Linux'
+        timeout-minutes: 10
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
+          sudo apt-get update -q
+          sudo apt-get install -yq build-essential file patchelf libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libfuse2 xvfb openbox dbus dbus-x11 imagemagick xdg-utils
+          df -h / | tail -1
+      - name: Rust
+        id: rust
+        timeout-minutes: 10
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+          rustc -vV
+          cargo -V
+      - name: Parts from an earlier run
+        id: cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ env.CARGO_PARTS }}
+          key: rust-${{ matrix.system }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('src-tauri/Cargo.lock', 'src-tauri/native/Cargo.lock') }}-whole
+          restore-keys: |
+            rust-${{ matrix.system }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('src-tauri/Cargo.lock', 'src-tauri/native/Cargo.lock') }}-
+            rust-${{ matrix.system }}-${{ env.RUSTUP_TOOLCHAIN }}-
+      - name: npm packages
+        id: npm
+        timeout-minutes: 15
+        run: npm ci --no-audit --no-fund
+
+      # The back end's Rust library
+      - name: Native library, build and load
+        id: native
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' && steps.npm.outcome == 'success' }}
+        timeout-minutes: 25
+        run: node scripts/tauri/native.js
+      - name: Native library, Rust tests
+        id: native_tests
+        if: ${{ !cancelled() && steps.rust.outcome == 'success' && steps.npm.outcome == 'success' }}
+        timeout-minutes: 25
+        run: node scripts/tauri/native.js --test
+      - name: Node tests of the Rust version (test/tauri-*.test.js)
+        id: node_tests
+        if: ${{ !cancelled() && steps.npm.outcome == 'success' }}
+        timeout-minutes: 10
+        env:
+          AKRON_NATIVE: ${{ steps.native.outcome == 'success' && '1' || '' }}
+        run: node --test --test-reporter=spec test/tauri-*.test.js
+
+      # The app part: the page, the protected licence files (scripts/protect-license.js), the Node that ships
+      - name: Page and protected licence files
+        id: page
+        if: ${{ !cancelled() && steps.npm.outcome == 'success' }}
+        timeout-minutes: 15
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+        run: npm run build
+      - name: Node that runs the back end
+        id: node
+        if: ${{ !cancelled() && steps.npm.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
+          node scripts/vendor-node.js || node scripts/vendor-node.js
+          node scripts/vendor-node.js --check
+
+      # A build that a script can drive. It is never packed and never kept.
+      - name: Test build, its files
+        id: test_files
+        if: ${{ !cancelled() && steps.native.outcome == 'success' && steps.page.outcome == 'success' && steps.node.outcome == 'success' }}
+        timeout-minutes: 10
+        run: node scripts/tauri/prep.js --release --drive
+      - name: Test build, the shell
+        id: test_build
+        if: ${{ !cancelled() && steps.test_files.outcome == 'success' }}
+        timeout-minutes: 40
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then
+            $TAURI build --ci --config src-tauri/ci.conf.json --features drive --bundles app
+            ditto "$OUT/bundle/macos" "$RUNNER_TEMP/test-app"
+          else
+            $TAURI build --ci --config src-tauri/ci.conf.json --features drive --no-bundle
+          fi
+      - name: Shell, Rust tests
+        id: shell_tests
+        if: ${{ !cancelled() && steps.test_files.outcome == 'success' }}
+        timeout-minutes: 30
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml --lib
+      - name: The main things on the running test build (smoke.js)
+        id: smoke
+        if: ${{ !cancelled() && steps.test_build.outcome == 'success' }}
+        timeout-minutes: 12
+        run: |
+          mkdir -p test-output/smoke
+          case "$RUNNER_OS" in
+            macOS) bin=$(ls "$RUNNER_TEMP"/test-app/*.app/Contents/MacOS/akron-code); show= ;;
+            Windows) bin=$OUT/akron-code.exe; show=--show ;;
+            *) bin=$OUT/akron-code; show=--show ;;
+          esac
+          sh scripts/tauri/on-screen.sh node scripts/tauri/smoke.js "$bin" $show --shots test-output/smoke --json test-output/smoke.json 2>&1 | tee test-output/smoke.txt
+      - name: The app's own words in that run
+        if: ${{ failure() && steps.smoke.outcome == 'failure' }}
+        run: node -e "try { console.log(String(require('./test-output/smoke.json').log).slice(-12000)); } catch (e) { console.log(e.message.split('\n')[0]); }"
+
+      # The app as a person gets it
+      - name: App, its files
+        id: files
+        if: ${{ !cancelled() && steps.test_build.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
+          rm -rf "$OUT/app" "$OUT/bundle" # what the test build left there
+          node scripts/tauri/prep.js --release
+      - name: App, the shell
+        id: app
+        if: ${{ !cancelled() && steps.files.outcome == 'success' }}
+        timeout-minutes: 30
+        run: $TAURI build --ci --config src-tauri/ci.conf.json --no-bundle
+      - name: Self-test before packing (Windows, Linux)
+        id: self_test
+        if: ${{ !cancelled() && runner.os != 'macOS' && steps.app.outcome == 'success' }}
+        timeout-minutes: 12
+        run: |
+          bin=$OUT/akron-code; [ "$RUNNER_OS" != Windows ] || bin=$bin.exe
+          sh scripts/tauri/on-screen.sh node scripts/tauri/self-check.js "$bin" --one-byte --shot test-output/self-test.png 2>&1 | tee test-output/self-test.txt
+      - name: Self-test once more without the graphics card's memory (Linux)
+        if: ${{ failure() && runner.os == 'Linux' && steps.self_test.outcome == 'failure' }}
+        continue-on-error: true
+        timeout-minutes: 6
+        env:
+          WEBKIT_DISABLE_DMABUF_RENDERER: 1
+        run: sh scripts/tauri/on-screen.sh node scripts/tauri/self-check.js "$OUT/akron-code"
+
+      - name: Windows installer (NSIS)
+        id: nsis
+        if: ${{ !cancelled() && runner.os == 'Windows' && steps.app.outcome == 'success' }}
+        timeout-minutes: 25
+        run: $TAURI bundle --ci --config src-tauri/ci.conf.json --bundles nsis
+      - name: Windows, installed and started
+        id: nsis_test
+        if: ${{ !cancelled() && steps.nsis.outcome == 'success' }}
+        timeout-minutes: 12
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem "$env:OUT/bundle/nsis/*-setup.exe" | Select-Object -First 1
+          $p = Start-Process $setup.FullName -ArgumentList '/S', "/D=$env:RUNNER_TEMP\installed" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "the installer ended with $($p.ExitCode)" }
+          Get-ChildItem "$env:RUNNER_TEMP\installed" | Format-Table Name, Length
+          node scripts/tauri/self-check.js "$env:RUNNER_TEMP\installed\akron-code.exe" --one-byte --shot test-output/installed.png
+          exit $LASTEXITCODE
+      - name: Windows Store package (MSIX, unsigned)
+        id: msix
+        if: ${{ !cancelled() && runner.os == 'Windows' && steps.app.outcome == 'success' }}
+        timeout-minutes: 15
+        run: |
+          node scripts/tauri/msix.js
+          node scripts/tauri/self-check.js release-store/layout-x64/akron-code.exe
+
+      - name: Linux package (deb)
+        id: deb
+        if: ${{ !cancelled() && runner.os == 'Linux' && steps.app.outcome == 'success' }}
+        timeout-minutes: 15
+        run: $TAURI bundle --ci --config src-tauri/ci.conf.json --bundles deb
+      - name: Linux, unpacked, then installed and started
+        id: deb_test
+        if: ${{ !cancelled() && steps.deb.outcome == 'success' }}
+        timeout-minutes: 15
+        run: |
+          deb=$(ls "$PWD/$OUT"/bundle/deb/*.deb)
+          dpkg-deb -I "$deb"
+          dpkg-deb -x "$deb" "$RUNNER_TEMP/unpacked"
+          sh scripts/tauri/on-screen.sh node scripts/tauri/self-check.js "$RUNNER_TEMP/unpacked/usr/bin/akron-code" --one-byte --shot test-output/unpacked.png
+          cp "$deb" "$RUNNER_TEMP/akron.deb"
+          sudo apt-get install -yq "$RUNNER_TEMP/akron.deb"
+          sh scripts/tauri/on-screen.sh node scripts/tauri/self-check.js /usr/bin/akron-code --shot test-output/installed.png
+      - name: Linux package (AppImage)
+        id: appimage
+        if: ${{ !cancelled() && runner.os == 'Linux' && steps.app.outcome == 'success' }}
+        timeout-minutes: 25
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: 1
+        run: $TAURI bundle --ci --verbose --config src-tauri/ci.conf.json --bundles appimage
+      - name: Linux, AppImage started
+        id: appimage_test
+        if: ${{ !cancelled() && steps.appimage.outcome == 'success' }}
+        timeout-minutes: 12
+        run: |
+          image=$(ls "$PWD/$OUT"/bundle/appimage/*.AppImage)
+          chmod +x "$image"
+          sh scripts/tauri/on-screen.sh node scripts/tauri/self-check.js "$image" --shot test-output/appimage.png
+
+      - name: macOS app and disk image
+        id: dmg
+        if: ${{ !cancelled() && runner.os == 'macOS' && steps.app.outcome == 'success' }}
+        timeout-minutes: 20
+        run: $TAURI bundle --ci --config src-tauri/ci.conf.json --bundles app,dmg
+      - name: macOS, copied from the disk image and started
+        id: dmg_test
+        if: ${{ !cancelled() && steps.dmg.outcome == 'success' }}
+        timeout-minutes: 12
+        run: |
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/image" "$(ls "$OUT"/bundle/dmg/*.dmg)"
+          ditto "$RUNNER_TEMP/image" "$RUNNER_TEMP/installed"
+          hdiutil detach "$RUNNER_TEMP/image"
+          app=$(ls -d "$RUNNER_TEMP"/installed/*.app)
+          codesign --verify --deep --strict "$app"
+          node scripts/tauri/self-check.js "$app/Contents/MacOS/akron-code" --one-byte --shot test-output/installed.png
+
+      - name: Packages, kept for 7 days
+        if: ${{ !cancelled() && steps.app.outcome == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: rust-test-${{ matrix.system }}
+          path: |
+            src-tauri/target/release/bundle/nsis/*.exe
+            src-tauri/target/release/bundle/deb/*.deb
+            src-tauri/target/release/bundle/appimage/*.AppImage
+            src-tauri/target/release/bundle/dmg/*.dmg
+            release-store/*.msix
+          compression-level: 0 # they are compressed already
+          retention-days: 7
+          if-no-files-found: warn
+      - name: Pictures and results of the tests
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: rust-test-output-${{ matrix.system }}
+          path: test-output/
+          retention-days: 7
+          if-no-files-found: ignore
+      - name: Akron Code's own parts are not kept between runs
+        if: ${{ !cancelled() && steps.cache.outputs.cache-hit != 'true' }}
+        run: rm -rf src-tauri/target/*/deps/*akron_* src-tauri/target/native/*/deps/*akron_*
+      - name: Parts for the next run
+        if: ${{ !cancelled() && steps.cache.outputs.cache-hit != 'true' && steps.native.outcome == 'success' }}
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ env.CARGO_PARTS }}
+          key: rust-${{ matrix.system }}-${{ env.RUSTUP_TOOLCHAIN }}-${{ hashFiles('src-tauri/Cargo.lock', 'src-tauri/native/Cargo.lock') }}-${{ steps.app.outcome == 'success' && steps.shell_tests.outcome == 'success' && 'whole' || 'part' }}
+      - name: What worked
+        if: always()
+        env:
+          STEPS: ${{ toJSON(steps) }}
+          SYSTEM: ${{ matrix.system }}
+        run: |
+          node -e "
+          const word = { success: 'ok', failure: 'FAILED', skipped: 'not run', cancelled: 'stopped' };
+          const rows = Object.entries(JSON.parse(process.env.STEPS)).filter(([id]) => /^[a-z]/.test(id) && id !== 'cache').map(([id, s]) => [word[s.outcome] || s.outcome, id]);
+          for (const [w, id] of rows) console.log(w.padEnd(8), id);
+          require('fs').appendFileSync(process.env.GITHUB_STEP_SUMMARY, ['### ' + process.env.SYSTEM, '', '| Step | Result |', '|---|---|', ...rows.map(([w, id]) => '| ' + id + ' | ' + w + ' |'), ''].join('\n'));"

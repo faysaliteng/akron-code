@@ -38,7 +38,7 @@ pub fn hello(app: &AppHandle) -> Value {
         "t": "hello",
         "displays": displays(app),
         "theme": system_theme(app),
-        "resourceDir": app.path().resource_dir().ok(),
+        "resourceDir": bridge::resources(app),
         "devUrl": bridge::get().and_then(|b| b.dev_url.clone()),
     })
 }
@@ -277,6 +277,24 @@ fn win(app: &AppHandle, a: &Value) -> Result<WebviewWindow, String> {
     app.get_webview_window(label).ok_or_else(|| format!("no window {}", label))
 }
 
+/// Shows a window and leaves the keyboard where it is. `show()` of the window library makes it the key window on macOS.
+#[cfg(target_os = "macos")]
+fn show_inactive(w: &WebviewWindow<Wry>) -> Result<(), String> {
+    let win = w.clone();
+    w.run_on_main_thread(move || {
+        if let Ok(p) = win.ns_window() {
+            // SAFETY: the pointer is this window's NSWindow, `win` keeps it alive, and this is the main thread.
+            unsafe { objc2::msg_send![&*(p as *const objc2::runtime::AnyObject), orderFrontRegardless] }
+        }
+    })
+    .map_err(|e| e.to_string())
+}
+/// Windows and Linux: still the ordinary way, which may take the keyboard.
+#[cfg(not(target_os = "macos"))]
+fn show_inactive(w: &WebviewWindow<Wry>) -> Result<(), String> {
+    w.show().map_err(|e| e.to_string())
+}
+
 fn window_call(app: &AppHandle, a: &Value) -> Result<Value, String> {
     let w = win(app, a)?;
     let m = s(a, "m").unwrap_or("");
@@ -290,8 +308,8 @@ fn window_call(app: &AppHandle, a: &Value) -> Result<Value, String> {
         _ => m,
     };
     match m {
-        "show" => e(w.show())?,
-        "showInactive" => e(w.show())?,
+        "show" if !unseen() => e(w.show())?,
+        "show" | "showInactive" => show_inactive(&w)?,
         "hide" => e(w.hide())?,
         "focus" => {
             e(w.show())?;
@@ -804,6 +822,15 @@ pub fn page_load(webview: &Webview<Wry>, payload: &tauri::webview::PageLoadPaylo
     }
 }
 
+/// A page of a browser pane has a foreign address and gets nothing; a frame of another origin inside the app's own page
+/// needs `allow=` from that page before the system even asks here.
+pub fn permission(webview: Webview<Wry>, _: tauri::webview::PermissionKind) -> tauri::webview::PermissionResponse {
+    match webview.url() {
+        Ok(u) if is_app_url(&u) && !matches!(u.scheme(), "about" | "data" | "blob") => tauri::webview::PermissionResponse::Allow,
+        _ => tauri::webview::PermissionResponse::Deny,
+    }
+}
+
 #[cfg(target_os = "macos")]
 pub fn page_gone(webview: &Webview<Wry>) {
     if let Some(br) = bridge::get() {
@@ -856,7 +883,7 @@ pub fn serve_app_file(_ctx: UriSchemeContext<'_, Wry>, req: Request<Vec<u8>>) ->
         return not_found();
     }
     let full = root.join(rel);
-    let full = match full.canonicalize() {
+    let full = match full.canonicalize().map(bridge::plain) {
         Ok(p) if p.starts_with(&root) => p,
         _ => return not_found(),
     };

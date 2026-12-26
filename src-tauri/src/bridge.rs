@@ -92,8 +92,33 @@ fn locate_app_root(app: &AppHandle) -> Result<PathBuf, String> {
         }
         return Ok(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(".."));
     }
-    let app_dir = app.path().resource_dir().map_err(|e| format!("the app's resources were not found: {e}"))?.join("app");
-    app_dir.canonicalize().map_err(|e| format!("{}: {e}", app_dir.display()))
+    app_in(app.path().resource_dir().map_err(|e| e.to_string()))
+}
+
+/// The back end inside the app's resources, as a full path that exists.
+fn app_in(resources: Result<PathBuf, String>) -> Result<PathBuf, String> {
+    let dir = resources.map_err(|e| format!("the app's resources were not found: {e}"))?.join("app");
+    dir.canonicalize().map(plain).map_err(|e| format!("{}: {e}", dir.display()))
+}
+
+/// Windows writes a full path that was looked up as `\\?\C:\…`. Node does not start a script from such a path, and the
+/// back end compares paths as text; so it gets the usual form. A path that has no usual form, and every path elsewhere,
+/// stays as it is.
+pub fn plain(p: PathBuf) -> PathBuf {
+    if !cfg!(windows) {
+        return p;
+    }
+    let short = match p.to_str().and_then(|t| t.strip_prefix(r"\\?\")) {
+        Some(rest) if rest.as_bytes().get(1) == Some(&b':') => Some(PathBuf::from(rest)),
+        Some(rest) => rest.strip_prefix(r"UNC\").map(|r| PathBuf::from(format!(r"\\{r}"))),
+        None => None,
+    };
+    short.unwrap_or(p)
+}
+
+/// The folder of the app's resources, in the form the back end can use.
+pub fn resources(app: &AppHandle) -> Option<PathBuf> {
+    app.path().resource_dir().ok().map(plain)
 }
 
 /// The Node that runs the back end: the one next to the app binary. A development build also takes AKRON_NODE or `node`.
@@ -120,7 +145,7 @@ pub fn start(app: AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let port = listener.local_addr()?.port();
     let token = random_token();
     let app_root = locate_app_root(&app)?;
-    let app_root = app_root.canonicalize().unwrap_or(app_root);
+    let app_root = app_root.canonicalize().map(plain).unwrap_or(app_root);
     let dev_url = if tauri::is_dev() {
         app.config().build.dev_url.as_ref().map(|u| u.to_string().trim_end_matches('/').to_string())
     } else {
@@ -158,8 +183,12 @@ pub fn start(app: AppHandle) -> Result<(), Box<dyn std::error::Error>> {
             }
         }
     }
+    // The installed app keeps the folder it was started in, as Electron does. In the app's own folder a relative path
+    // would be written into the sealed app.
+    if tauri::is_dev() {
+        cmd.current_dir(&app_root);
+    }
     cmd.arg(&boot)
-        .current_dir(&app_root)
         .env("AKRON_BRIDGE", format!("{}:{}", port, token))
         .env("AKRON_TAURI", "1")
         .env("AKRON_APP_ROOT", &app_root)
@@ -176,7 +205,7 @@ pub fn start(app: AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     if let Ok(exe) = std::env::current_exe() {
         cmd.env("AKRON_EXEC_PATH", exe);
     }
-    if let Ok(res) = app.path().resource_dir() {
+    if let Some(res) = resources(&app) {
         cmd.env("AKRON_RESOURCES", res);
     }
     if let Some(u) = &dev_url {
@@ -192,7 +221,7 @@ pub fn start(app: AppHandle) -> Result<(), Box<dyn std::error::Error>> {
 
     let app_for_conn = app.clone();
     std::thread::Builder::new().name("akron-bridge".into()).spawn(move || {
-        let stream = match accept_sidecar(listener, &token) {
+        let stream = match accept_sidecar(listener, &token, child_ended) {
             Ok(s) => s,
             Err(e) => {
                 eprintln!("[akron-tauri] back end did not connect: {}", e);
@@ -234,7 +263,7 @@ pub fn start(app: AppHandle) -> Result<(), Box<dyn std::error::Error>> {
 }
 
 /// The app's files are not the ones this build was made with: say so and end, before the back end has heard anything.
-fn refuse(app: &AppHandle, why: &str) {
+pub fn refuse(app: &AppHandle, why: &str) {
     eprintln!("[akron-tauri] not started: {why}");
     if std::env::var("AKRON_NO_DIALOG").map(|v| v != "1").unwrap_or(true) {
         use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
@@ -253,7 +282,14 @@ fn refuse(app: &AppHandle, why: &str) {
     app.exit(1);
 }
 
-fn accept_sidecar(listener: TcpListener, token: &str) -> Result<TcpStream, String> {
+/// How the back end's process ended, or None while it runs.
+fn child_ended() -> Option<String> {
+    let status = get()?.child.lock().unwrap().as_mut()?.try_wait().ok()??;
+    Some(status.to_string())
+}
+
+/// `ended` says how the back end's process ended, if it has.
+fn accept_sidecar(listener: TcpListener, token: &str, ended: impl Fn() -> Option<String>) -> Result<TcpStream, String> {
     listener.set_nonblocking(true).map_err(|e| e.to_string())?;
     let deadline = Instant::now() + Duration::from_secs(60);
     loop {
@@ -281,7 +317,7 @@ fn accept_sidecar(listener: TcpListener, token: &str) -> Result<TcpStream, Strin
                 // Wrong or missing token: drop that connection and keep waiting for the real sidecar.
             }
             Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                if let Some(end) = get().and_then(|b| b.child.lock().unwrap().as_mut().and_then(|c| c.try_wait().ok().flatten())) {
+                if let Some(end) = ended() {
                     return Err(format!("it ended at once ({end})"));
                 }
                 if Instant::now() > deadline {
@@ -376,5 +412,60 @@ pub fn window_drag(window: WebviewWindow, op: String) -> Result<(), String> {
             if max { window.unmaximize() } else { window.maximize() }.map_err(|e| e.to_string())
         }
         _ => Err(format!("unknown drag op {op}")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn without_its_resources_the_app_never_runs_another_folder() {
+        assert!(app_in(Err("unknown path".into())).unwrap_err().contains("resources were not found"));
+        let empty = std::env::temp_dir().join(format!("akron-no-resources-{}", std::process::id()));
+        std::fs::create_dir_all(&empty).unwrap();
+        assert!(app_in(Ok(empty.clone())).is_err()); // a resources folder without the app in it
+        std::fs::create_dir_all(empty.join("app")).unwrap();
+        assert!(app_in(Ok(empty.clone())).unwrap().is_absolute());
+        std::fs::remove_dir(empty.join("app")).unwrap();
+        std::fs::remove_dir(&empty).unwrap();
+    }
+
+    #[test]
+    fn the_back_end_gets_paths_in_the_usual_form() {
+        let p = |s: &str| plain(PathBuf::from(s)).to_string_lossy().to_string();
+        if cfg!(windows) {
+            assert_eq!(p(r"\\?\C:\Program Files\Akron\app"), r"C:\Program Files\Akron\app");
+            assert_eq!(p(r"\\?\UNC\server\share\app"), r"\\server\share\app");
+            assert_eq!(p(r"\\?\Volume{1}\app"), r"\\?\Volume{1}\app"); // has no usual form
+            let here = std::env::temp_dir().canonicalize().map(plain).unwrap();
+            assert!(here.is_dir() && !here.to_string_lossy().starts_with(r"\\?\"), "{}", here.display());
+        }
+        assert_eq!(p("/usr/lib/akron"), "/usr/lib/akron");
+    }
+
+    #[test]
+    fn a_back_end_that_has_ended_is_noticed_at_once() {
+        let started = Instant::now();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let why = accept_sidecar(listener, "token", || Some("exit status: 1".into())).unwrap_err();
+        assert!(why.contains("exit status: 1"), "{why}");
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn only_the_right_token_connects() {
+        use std::io::Write;
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let at = listener.local_addr().unwrap();
+        let clients = std::thread::spawn(move || {
+            let mut wrong = TcpStream::connect(at).unwrap();
+            wrong.write_all(b"nekot\n").unwrap();
+            let mut right = TcpStream::connect(at).unwrap();
+            right.write_all(b"token\n").unwrap();
+            (right.local_addr().unwrap(), wrong, right)
+        });
+        let got = accept_sidecar(listener, "token", || None).unwrap();
+        assert_eq!(got.peer_addr().unwrap(), clients.join().unwrap().0);
     }
 }

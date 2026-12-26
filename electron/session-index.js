@@ -7,19 +7,12 @@ const digest = require('./session-digest');
 
 const DEFAULT_INDEX_PATH = path.join((process.env.AUTOBOT_HOME || path.join(os.homedir(), '.autobot')), 'session-index.db');
 
-let _sqlInitPromise = null;
-async function getSqlJs() {
-  if (!_sqlInitPromise) {
-    const initSqlJs = require('sql.js');
-    const wasmDir = path.dirname(require.resolve('sql.js/dist/sql-wasm.wasm')).replace(/app\.asar([\\/])/g, 'app.asar.unpacked$1');
-    _sqlInitPromise = initSqlJs({ locateFile: (file) => path.join(wasmDir, file) });
-  }
-  return _sqlInitPromise;
-}
+const { getSqlJs } = require('./sqljs');
 
 const handles = new Map();
 // Raised when the stored words or times change meaning; an older index is made again from the session logs.
 const INDEX_VERSION = 2;
+const INS_TOKEN = 'INSERT OR IGNORE INTO session_step_tokens (token, step_pk) VALUES (?, ?)';
 
 function tokenize(text) {
   // The chat search's own words: every script, and without the punctuation that ends a sentence (hunt 61).
@@ -168,7 +161,7 @@ async function syncSessionIndex({ dbPath = DEFAULT_INDEX_PATH, sessionsRoot = nu
     const insStepStmt = db.prepare(
       'INSERT INTO session_steps (conv_id, turn_id, step_id, anchor_type, role, tool_name, title, text, ts) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
     );
-    const insTokStmt = db.prepare('INSERT OR IGNORE INTO session_step_tokens (token, step_pk) VALUES (?, ?)');
+    const insTokStmt = db.prepare(INS_TOKEN);
     const insFileStmt = db.prepare('INSERT OR REPLACE INTO indexed_files (file_path, mtime_ms, conv_id) VALUES (?, ?, ?)');
     const insFtsStmt = hasFts5
       ? db.prepare('INSERT INTO session_steps_fts (rowid, text, conv_id, step_id, title) VALUES (?, ?, ?, ?, ?)')
@@ -189,9 +182,9 @@ async function syncSessionIndex({ dbPath = DEFAULT_INDEX_PATH, sessionsRoot = nu
         if (insFtsStmt) {
           try { insFtsStmt.run([rowId, a.text, f.convId, a.stepId, turn.title || f.convId]); } catch (_) {}
         }
-        for (const tok of tokenize(`${turn.title || ''} ${a.toolName} ${a.text}`)) {
-          insTokStmt.run([tok, rowId]);
-        }
+        const toks = tokenize(`${turn.title || ''} ${a.toolName} ${a.text}`);
+        if (db.native) db.runMany(INS_TOKEN, toks.map((tok) => [tok, rowId]));
+        else for (const tok of toks) insTokStmt.run([tok, rowId]);
         totalAnchorsAdded++;
       }
       insFileStmt.run([f.filePath, f.mtimeMs, f.convId]);

@@ -158,7 +158,7 @@ test('emoji and Bengali, cut anywhere: no character is broken', rust, async () =
   assert.strictEqual(j.text, d.write(junk) + d.end());
 });
 
-test('the shell finds the same surroundings as with the Python helper', { skip: rust.skip || (fs.existsSync('/usr/bin/python3') || fs.existsSync('/opt/homebrew/bin/python3') ? false : 'no python3') }, async () => {
+test('the shell finds the same surroundings as with the Python helper', { skip: rust.skip || (fs.existsSync('/bin/zsh') && (fs.existsSync('/usr/bin/python3') || fs.existsSync('/opt/homebrew/bin/python3')) ? false : 'needs zsh and python3') }, async () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'akron-pty-'));
   fs.writeFileSync(path.join(home, '.zprofile'), 'export FROM_PROFILE=yes\n');
   fs.writeFileSync(path.join(home, '.zshrc'), 'PS1="> "; unsetopt zle prompt_sp\n');

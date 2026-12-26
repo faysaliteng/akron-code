@@ -21,6 +21,7 @@ module.exports = {
   // (scripts/light/pin-package-key.js runs first in dist:light:*).
   files: [
     ...base.files,
+    'resources/{skills,ide-extensions}/**/*', // until "Setting up Akron" has fetched them
     ...core.modules.map((m) => `!electron/${m}.js`),
     '!electron/protected-core.js',
     { from: 'build/light/protected/electron', to: 'electron', filter: ['protected-core.js'] },
