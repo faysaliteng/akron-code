@@ -106,7 +106,7 @@ function bundledRuntimeDir() {
   const candidates = [];
   try { if (process.resourcesPath) candidates.push(path.join(process.resourcesPath, 'runtimes')); } catch (_) {}
   // Dev runs: everything lives in the repo, not inside an .app bundle.
-  candidates.push(path.join(__dirname, '..', '..', 'vendor', 'runtimes'));
+  candidates.push(path.join(require('../paths').sourceVendor(), 'runtimes'));
   for (const dir of candidates) {
     try { if (fs.existsSync(dir)) return dir; } catch (_) {}
   }

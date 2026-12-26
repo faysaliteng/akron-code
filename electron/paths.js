@@ -163,6 +163,9 @@ function resolveNodeBinary({ force = false, standIn = false } = {}) {
   return (standIn && require('./parts').standInFor('node')) || null;
 }
 
+/** Running from source: where the vendor scripts put what a full package carries. A test brings a folder of its own (AKRON_VENDOR_DIR). */
+const sourceVendor = () => process.env.AKRON_VENDOR_DIR || path.join(__dirname, '..', 'vendor');
+
 /**
  * The folder of the Node runtime shipped inside the app (scripts/vendor-node.js),
  * holding `node` and `npm` (bin/ on macOS and Linux, the top folder on Windows).
@@ -175,7 +178,7 @@ function bundledNodeDir() {
   if (process.env.AKRON_BUNDLED_NODE_ROOT) roots.push(process.env.AKRON_BUNDLED_NODE_ROOT);
   if (process.resourcesPath) roots.push(path.join(process.resourcesPath, 'runtimes', 'node'));
   roots.push(partDir('node'));
-  roots.push(path.join(__dirname, '..', 'vendor', 'runtimes', 'node')); // running from source
+  roots.push(path.join(sourceVendor(), 'runtimes', 'node')); // running from source
   for (const r of roots.filter(Boolean)) {
     const dir = isWin ? r : path.join(r, 'bin');
     try { if (fs.statSync(path.join(dir, isWin ? 'node.exe' : 'node')).isFile()) return dir; } catch (_) {}
@@ -208,7 +211,7 @@ function bundledGitRoot() {
   if (process.env.AKRON_BUNDLED_GIT_ROOT) roots.push(process.env.AKRON_BUNDLED_GIT_ROOT);
   if (process.resourcesPath) roots.push(path.join(process.resourcesPath, 'runtimes', 'git'));
   roots.push(partDir('git'));
-  roots.push(path.join(__dirname, '..', 'vendor', 'runtimes', 'git'));
+  roots.push(path.join(sourceVendor(), 'runtimes', 'git'));
   for (const r of roots.filter(Boolean)) {
     try { if (fs.statSync(path.join(r, isWin ? path.join('cmd', 'git.exe') : path.join('bin', 'git'))).isFile()) return r; } catch (_) {}
   }
@@ -300,7 +303,7 @@ function bundledPythonDir() {
   if (process.env.AKRON_BUNDLED_PYTHON_ROOT) roots.push(process.env.AKRON_BUNDLED_PYTHON_ROOT);
   if (process.resourcesPath) roots.push(path.join(process.resourcesPath, 'runtimes', 'python'));
   roots.push(partDir('python'));
-  roots.push(path.join(__dirname, '..', 'vendor', 'runtimes', 'python'));
+  roots.push(path.join(sourceVendor(), 'runtimes', 'python'));
   for (const r of roots.filter(Boolean)) {
     const dir = isWin ? r : path.join(r, 'bin');
     try { if (fs.statSync(path.join(dir, isWin ? 'python.exe' : 'python3')).isFile()) return dir; } catch (_) {}
@@ -453,4 +456,4 @@ function shellCommand(command, env = process.env) {
   return front.length ? `export PATH=${front.map((d) => `'${d.replace(/'/g, `'\\''`)}'`).join(':')}:"$PATH"\n${command}` : command;
 }
 
-module.exports = { isBare, expandPath, userHome, resolvePath, ensureDir, defaultPosixShell, resolveNodeBinary, appNode, bundledNodeDir, appendBundledNode, bundledGitRoot, bundledGitEnv, systemGitUsable, ensureGit, bundledPythonDir, systemPythonUsable, ensurePython, ensureTools, frontDirs, shellCommand, appleShimRuns, homeDir: () => os.homedir() };
+module.exports = { sourceVendor, isBare, expandPath, userHome, resolvePath, ensureDir, defaultPosixShell, resolveNodeBinary, appNode, bundledNodeDir, appendBundledNode, bundledGitRoot, bundledGitEnv, systemGitUsable, ensureGit, bundledPythonDir, systemPythonUsable, ensurePython, ensureTools, frontDirs, shellCommand, appleShimRuns, homeDir: () => os.homedir() };

@@ -593,7 +593,7 @@ function resolveBundledRuntime(cliId, binNames) {
   const isWin = process.platform === 'win32';
   const roots = [
     process.resourcesPath ? path.join(process.resourcesPath, 'runtimes') : '',
-    path.resolve(__dirname, '..', 'vendor', 'runtimes'),
+    path.join(require('./paths').sourceVendor(), 'runtimes'),
   ].filter(Boolean);
   for (const r of roots) {
     for (const bn of binNames) {

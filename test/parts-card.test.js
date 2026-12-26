@@ -1,5 +1,6 @@
 'use strict';
 require('./helpers/seal-home'); // sealed temp home (never the owner's real files)
+process.env.AKRON_VENDOR_DIR = require('node:path').join(process.env.HOME, 'no-vendor'); // tools somebody fetched into this checkout do not count
 // Settings › Runtimes & Updates: the card about the tools fetched when needed. One place for the button, the second click
 // for removing, and nothing at all on a computer that needs none of it.
 const test = require('node:test');
