@@ -152,6 +152,7 @@ async function runIsolatedWebhookReview({ payload, event, rootDir, githubToken, 
   let diffSummary = '';
   try {
     if (hasGit) {
+      await require('./parts').needAll(['git']);
       tmpWt = fs.mkdtempSync(path.join(os.tmpdir(), 'akron-webhook-wt-'));
       fs.rmSync(tmpWt, { recursive: true, force: true });
       let ref = 'HEAD';

@@ -148,7 +148,8 @@ jobs:
           # installs on first use from its vendor, so none is downloaded here.
           node -e "const fs=require('fs');const left=fs.readdirSync('vendor/runtimes').filter((d)=>d.endsWith('.staging'));if(left.length){console.error('leftover staging dirs: '+left);process.exit(1)}"
           # Node (with npm), a portable Git, Python with the Office-skill packages
-          # and the core language servers ship inside every package: a new
+          # and the core language servers ship inside a package whose platform has no
+          # downloads of them in electron/parts.json (scripts/parts/before-pack.js): a new
           # computer has no Node (Gemini/Kimi/Copilot CLIs, language servers,
           # npm), and Windows has no Git (team worktrees, checkpoints, review)
           # and no Python (docx/pptx/xlsx/pdf skills).
@@ -243,12 +244,8 @@ jobs:
             codesign -dv --verbose=2 "$APP_PATH" 2>&1 | grep -q 'flags=.*runtime'
             if [ -n "${APPLE_API_KEY_ID}${APPLE_ID}" ]; then xcrun stapler validate "$APP_PATH" && spctl --assess --type execute -vv "$APP_PATH"; fi
           fi
-          # The shipped Node runs and the shipped language servers are in place.
-          "$APP_PATH/Contents/Resources/runtimes/node/bin/node" --version
-          "$APP_PATH/Contents/Resources/runtimes/node/bin/node" "$APP_PATH/Contents/Resources/runtimes/node/bin/npm" --version
-          test -e "$APP_PATH/Contents/Resources/lsp-servers/node_modules/.bin/pyright-langserver"
-          test -e "$APP_PATH/Contents/Resources/lsp-servers/node_modules/.bin/typescript-language-server"
-          GR="$APP_PATH/Contents/Resources/runtimes/git"; env -i HOME="$RUNNER_TEMP" PATH="$GR/bin:/usr/bin:/bin" GIT_EXEC_PATH="$GR/libexec/git-core" "$GR/bin/git" --version
+          # Node, Git, Python, the language servers and ffmpeg: inside and running, or in the release electron/parts.json names.
+          node scripts/parts/check.js --app "$APP_PATH/Contents/Resources"
           APP_PATH="$APP_PATH" node -e "
           const { getCurrentFuseWire, FuseV1Options } = require('@electron/fuses');
           getCurrentFuseWire(process.env.APP_PATH).then(w => {
@@ -288,6 +285,8 @@ jobs:
           if (!res.ok) process.exit(1);
           "
           Remove-Item -Recurse -Force ./release/_win_asar_check
+          node scripts/parts/check.js --app $resDir --arch $(if ($unpacked -like "*arm64*") { "arm64" } else { "x64" })
+          if ($LASTEXITCODE -ne 0) { exit 1 }
           node -e "
           const { getCurrentFuseWire, FuseV1Options } = require('@electron/fuses');
           getCurrentFuseWire(process.env.WIN_EXE).then(w => {
@@ -319,6 +318,7 @@ jobs:
           if (!res.ok) process.exit(1);
           "
           rm -rf ./release/_linux_asar_check
+          node scripts/parts/check.js --app "$UNPACKED_DIR/resources"
           if [ "${{ matrix.platform }}" = "linux-x64" ] || [ "${{ matrix.platform }}" = "linux-arm64" ]; then
             if ! command -v xvfb-run >/dev/null 2>&1 || ldd "$UNPACKED_DIR/akronbot" | grep -q "not found"; then
               sudo apt-get update

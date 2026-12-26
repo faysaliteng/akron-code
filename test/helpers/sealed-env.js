@@ -14,6 +14,7 @@ function sealedEnv(baseEnv, { root, realHome, keepHome = false, execPath = proce
   for (const [k, v] of Object.entries(baseEnv || {})) if (!isCredentialEnv(k)) env[k] = v;
   env.AKRON_TEST = '1';
   env.AKRON_REAL_HOME = realHome;
+  env.AKRON_PARTS_LIST = path.join(root, 'no-parts.json'); // no test fetches a part (electron/parts.js) from the internet
   // node, npm and npx next to the running node come first, so a version-manager shim that looks
   // in the real home (Volta, nvm, fnm) is never needed to find them.
   const pathKey = Object.keys(env).find((k) => k.toUpperCase() === 'PATH') || 'PATH';

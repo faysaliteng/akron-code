@@ -322,3 +322,19 @@ test('every area of the shell has its file on both sides and stands in the Rust 
     assert.equal(typeof require(`../src-tauri/sidecar/electron-shim/areas/${n}`).install, 'function', n);
   }
 });
+
+test('the Tauri package leaves out the parts that are fetched when needed, by the rule of the Electron package', async () => {
+  const { withoutParts } = require('../scripts/tauri/stage');
+  const root = path.join(__dirname, '..'); const { build } = require('../package.json');
+  const inside = (c) => (c.mac.extraResources || []).filter((r) => r.from === 'vendor/runtimes').flatMap((r) => r.filter || []).map((f) => f.split('/')[0]);
+  const before = process.env.AKRON_PARTS_INSIDE; const say = console.log; console.log = () => {};
+  try {
+    delete process.env.AKRON_PARTS_INSIDE;
+    const out = await withoutParts(root, build, 'darwin', 'arm64');
+    for (const id of ['git', 'node', 'python']) assert.ok(!inside(out).includes(id), `${id} is packed`);
+    assert.ok(out.files.includes('!**/node_modules/node-pty/prebuilds/!(darwin-arm64)/**'));
+    process.env.AKRON_PARTS_INSIDE = '1';
+    assert.deepStrictEqual(inside(await withoutParts(root, build, 'darwin', 'arm64')), inside(build));
+    assert.ok(inside(build).includes('git')); // package.json itself is untouched
+  } finally { console.log = say; if (before === undefined) delete process.env.AKRON_PARTS_INSIDE; else process.env.AKRON_PARTS_INSIDE = before; }
+});

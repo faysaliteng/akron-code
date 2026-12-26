@@ -79,6 +79,7 @@ async function runAgentInner(opts) {
   const HARD_STEP_CAP = Number(opts.hardStepCap) || 1000;
   const maxSteps = Number(opts.maxSteps) > 0 ? Number(opts.maxSteps) : HARD_STEP_CAP;
   let currentCwd = opts.cwd || process.cwd();
+  if (!(Number(opts.depth) > 0)) await require('./parts').needForFolder(currentCwd, { signal: opts.signal }); // the undo points of a repository need Git
   if (opts.turnStart) {
     Promise.resolve().then(() => spill.pruneOldSpills()).catch(() => {});
   }

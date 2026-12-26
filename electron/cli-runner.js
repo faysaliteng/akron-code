@@ -2616,6 +2616,13 @@ async function runCliTurn({
     throw err;
   }
 
+  // Gemini, Kimi and Copilot are Node scripts: a computer without Node gets it before the turn starts (parts.js).
+  const parts = require('./parts');
+  if (!spawnImpl && parts.missing('node') && parts.idOfScript(resolved.bin) === 'node') {
+    const got = await parts.needAll(['node'], { signal });
+    if (!got.ok && got.code !== 'stopped') throw Object.assign(new Error(`${got.error} Press Retry when it can be fetched.`), { code: 'cli_binary_missing', retryable: true });
+  }
+
   // A remote environment: only Claude Code can be held to the remote host (remote-turn.js).
   const remote = (() => { try { return require('./remote-turn').active(); } catch (_) { return null; } })();
   if (remote && resolved.kind !== 'claude') {

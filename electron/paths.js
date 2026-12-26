@@ -91,12 +91,16 @@ function defaultPosixShell() {
   return cachedPosixShell;
 }
 
+/** The folder of a part that was fetched on this computer (parts.js), or ''. */
+function partDir(id) { try { return require('./parts').dirOf(id); } catch (_) { return ''; } }
+
 let cachedNodeBinary = null;
 /**
  * Locate a real Node.js CLI executable (never the packaged Electron binary,
- * where RunAsNode is disabled by hardened fuses).
+ * where RunAsNode is disabled by hardened fuses). standIn: on a computer without
+ * one, the stand-in that fetches Node and becomes it (parts.js) instead of null.
  */
-function resolveNodeBinary({ force = false } = {}) {
+function resolveNodeBinary({ force = false, standIn = false } = {}) {
   const fs = require('fs');
   if (!force && cachedNodeBinary && fs.existsSync(cachedNodeBinary)) return cachedNodeBinary;
   const isExecutableFile = (p) => {
@@ -118,11 +122,13 @@ function resolveNodeBinary({ force = false } = {}) {
       path.join(process.resourcesPath, 'runtimes', 'node', exeName),
     );
   }
+  const fetched = partDir('node');
+  if (fetched) candidates.push(process.platform === 'win32' ? path.join(fetched, exeName) : path.join(fetched, 'bin', exeName));
   const home = os.homedir();
   if (process.platform === 'win32') {
     const localApp = process.env.LOCALAPPDATA || path.join(home, 'AppData', 'Local');
     candidates.push(path.join(localApp, 'Volta', 'bin', 'node.exe'), 'C:\\Program Files\\nodejs\\node.exe');
-  } else {
+  } else if (!isBare()) {
     candidates.push(
       '/opt/homebrew/bin/node',
       '/usr/local/bin/node',
@@ -140,14 +146,15 @@ function resolveNodeBinary({ force = false } = {}) {
   for (const dir of String(process.env.PATH || '').split(path.delimiter).filter(Boolean)) {
     candidates.push(path.join(dir, exeName));
   }
+  const standInsAt = path.join(require('./parts').root(), 'bin') + path.sep;
   for (const cand of candidates) {
     const clean = path.normalize(String(cand || ''));
-    if (isExecutableFile(clean)) {
+    if (!clean.startsWith(standInsAt) && isExecutableFile(clean)) {
       cachedNodeBinary = clean;
       return clean;
     }
   }
-  return null;
+  return (standIn && require('./parts').standInFor('node')) || null;
 }
 
 /**
@@ -161,8 +168,9 @@ function bundledNodeDir() {
   const roots = [];
   if (process.env.AKRON_BUNDLED_NODE_ROOT) roots.push(process.env.AKRON_BUNDLED_NODE_ROOT);
   if (process.resourcesPath) roots.push(path.join(process.resourcesPath, 'runtimes', 'node'));
+  roots.push(partDir('node'));
   roots.push(path.join(__dirname, '..', 'vendor', 'runtimes', 'node')); // running from source
-  for (const r of roots) {
+  for (const r of roots.filter(Boolean)) {
     const dir = isWin ? r : path.join(r, 'bin');
     try { if (fs.statSync(path.join(dir, isWin ? 'node.exe' : 'node')).isFile()) return dir; } catch (_) {}
   }
@@ -193,8 +201,9 @@ function bundledGitRoot() {
   const roots = [];
   if (process.env.AKRON_BUNDLED_GIT_ROOT) roots.push(process.env.AKRON_BUNDLED_GIT_ROOT);
   if (process.resourcesPath) roots.push(path.join(process.resourcesPath, 'runtimes', 'git'));
+  roots.push(partDir('git'));
   roots.push(path.join(__dirname, '..', 'vendor', 'runtimes', 'git'));
-  for (const r of roots) {
+  for (const r of roots.filter(Boolean)) {
     try { if (fs.statSync(path.join(r, isWin ? path.join('cmd', 'git.exe') : path.join('bin', 'git'))).isFile()) return r; } catch (_) {}
   }
   return '';
@@ -284,8 +293,9 @@ function bundledPythonDir() {
   const roots = [];
   if (process.env.AKRON_BUNDLED_PYTHON_ROOT) roots.push(process.env.AKRON_BUNDLED_PYTHON_ROOT);
   if (process.resourcesPath) roots.push(path.join(process.resourcesPath, 'runtimes', 'python'));
+  roots.push(partDir('python'));
   roots.push(path.join(__dirname, '..', 'vendor', 'runtimes', 'python'));
-  for (const r of roots) {
+  for (const r of roots.filter(Boolean)) {
     const dir = isWin ? r : path.join(r, 'bin');
     try { if (fs.statSync(path.join(dir, isWin ? 'python.exe' : 'python3')).isFile()) return dir; } catch (_) {}
   }
@@ -329,12 +339,112 @@ function ensurePython(env = process.env, opts = {}) {
   return { using: 'bundled', dir };
 }
 
-/** Start-up: the shipped Git and Python stand in where the computer's own cannot run. */
-function ensureTools(env = process.env) {
-  const out = {};
-  try { out.git = ensureGit(env); } catch (_) {}
-  try { out.python = ensurePython(env); } catch (_) {}
-  return out;
+/** Folders of PATH that hold real programs: Akron Code's own stand-ins (parts.js) are no program of this computer. */
+function ownPath(env, more = []) {
+  const isWin = process.platform === 'win32';
+  const stand = path.join(require('./parts').root(), 'bin') + path.sep;
+  return [...String(env.PATH || env.Path || '').split(isWin ? ';' : path.delimiter), ...more].filter((d) => d && !(d + path.sep).startsWith(stand));
 }
 
-module.exports = { expandPath, userHome, resolvePath, ensureDir, defaultPosixShell, resolveNodeBinary, bundledNodeDir, appendBundledNode, bundledGitRoot, bundledGitEnv, systemGitUsable, ensureGit, bundledPythonDir, systemPythonUsable, ensurePython, ensureTools, appleShimRuns, homeDir: () => os.homedir() };
+/** A command in one of these folders, or ''. */
+function findIn(dirs, names, isWin = process.platform === 'win32') {
+  for (const d of dirs) for (const n of names) for (const ext of isWin ? ['.exe', '.cmd'] : ['']) {
+    const p = path.join(d, n + ext);
+    try { if (!(isWin && /\\WindowsApps\\?$/i.test(d)) && require('fs').statSync(p).isFile()) return p; } catch (_) {}
+  }
+  return '';
+}
+
+// An app opened from the Finder has a short PATH: Homebrew's and MacPorts' programs are on the computer all the same.
+const MORE_DIRS = process.platform === 'win32' ? [] : ['/opt/homebrew/bin', '/usr/local/bin', '/opt/local/bin'];
+/** AKRON_PARTS_BARE=1: a try-out of the finished app behaves as on a computer without developer tools. */
+const isBare = () => process.env.AKRON_PARTS_BARE === '1';
+
+/** Puts `dir` first (or last) on PATH and takes the other folders in `out` off it. */
+function setPath(env, dir, { last = false, out = [] } = {}) {
+  const isWin = process.platform === 'win32';
+  const key = isWin && env.Path && !env.PATH ? 'Path' : 'PATH';
+  const sep = isWin ? ';' : path.delimiter;
+  const rest = String(env[key] || '').split(sep).filter((d) => d && d !== dir && !out.includes(d));
+  env[key] = (dir ? (last ? [...rest, dir] : [dir, ...rest]) : rest).join(sep);
+}
+
+/** A Mac's stub at /usr/bin comes before Homebrew's own on PATH: one link to the good one goes in front of it. */
+function linkFirst(env, id, name, good) {
+  const dir = path.join(require('./parts').root(), 'own', id);
+  const link = path.join(dir, name);
+  const fs = require('fs');
+  fs.mkdirSync(dir, { recursive: true });
+  let now = '';
+  try { now = fs.readlinkSync(link); } catch (_) {}
+  if (now !== good) { fs.rmSync(link, { force: true }); fs.symlinkSync(good, link); }
+  setPath(env, dir);
+}
+
+/**
+ * Start-up, and again when a part has arrived: who answers when something calls git, python3, node or ffmpeg? The
+ * computer's own; else the app's or the fetched one; else a stand-in that fetches it (parts.js). Returns what it did.
+ */
+function ensureTools(env = process.env, opts = {}) {
+  if (isBare()) opts = { moreDirs: [], xcodeSelectOk: () => false, ...opts };
+  const parts = require('./parts');
+  const out = {};
+  const more = opts.moreDirs || MORE_DIRS;
+  cachedNodeBinary = null;
+  const stand = (id, on, last) => {
+    const dir = path.join(parts.root(), 'bin', id);
+    const d = parts.standIn(id, on);
+    if (d) setPath(env, d, { last }); else setPath(env, '', { out: [dir] });
+    return Boolean(d);
+  };
+  for (const [id, name, ensure, usable] of [['git', 'git', ensureGit, systemGitUsable], ['python', 'python3', ensurePython, systemPythonUsable]]) {
+    try {
+      const own = { ...opts, env: { ...env, PATH: ownPath(env).join(path.delimiter) } };
+      let r = usable(own) ? { using: 'system' } : null;
+      const good = !r && process.platform !== 'win32' ? findIn(more, [name]) : '';
+      if (good) { linkFirst(env, id, name, good); r = { using: 'system' }; }
+      if (!r) r = ensure(env, { ...opts, which: () => '' });
+      if (stand(id, r.using === 'none')) r = { using: 'part' };
+      out[id] = r;
+    } catch (_) {}
+  }
+  try {
+    const own = findIn(ownPath(env, more), ['node']);
+    const have = own || bundledNodeDir();
+    if (!own && partDir('node')) setPath(env, have, { last: true });
+    out.node = { using: have ? 'here' : 'none' };
+    if (stand('node', !have, true)) out.node = { using: 'part' };
+  } catch (_) {}
+  try {
+    const have = require('./media-bins').here();
+    if (partDir('ffmpeg')) setPath(env, partDir('ffmpeg'), { last: true });
+    out.ffmpeg = { using: have ? 'here' : 'none' };
+    if (stand('ffmpeg', !have, true)) out.ffmpeg = { using: 'part' };
+  } catch (_) {}
+  if (env === process.env) {
+    if (!following) parts.events.on('part', (ev) => { if (ev.state === 'ready') { try { ensureTools(process.env, following); } catch (_) {} } });
+    following = opts;
+  }
+  return out;
+}
+let following = null;
+
+/**
+ * Folders a login shell must see first. On a Mac /etc/zprofile puts /usr/bin in front of everything it inherits, and
+ * there the stubs for git and python3 only open an install dialog: a shell command gets these folders put back in front.
+ */
+function frontDirs(env = process.env) {
+  if (process.platform === 'win32') return [];
+  const dirs = String(env.PATH || '').split(path.delimiter);
+  const mine = [path.join(require('./parts').root(), 'own') + path.sep, path.join(require('./parts').root(), 'bin', 'git'), path.join(require('./parts').root(), 'bin', 'python')];
+  const real = [bundledGitRoot() && path.join(bundledGitRoot(), 'bin'), bundledPythonDir()].filter(Boolean);
+  return dirs.slice(0, Math.max(0, dirs.indexOf('/usr/bin'))).filter((d) => real.includes(d) || mine.some((m) => d === m || (m.endsWith(path.sep) && d.startsWith(m))));
+}
+
+/** The command with those folders in front again; unchanged when the computer has its own Git and Python. */
+function shellCommand(command, env = process.env) {
+  const front = frontDirs(env);
+  return front.length ? `export PATH=${front.map((d) => `'${d.replace(/'/g, `'\\''`)}'`).join(':')}:"$PATH"\n${command}` : command;
+}
+
+module.exports = { isBare, expandPath, userHome, resolvePath, ensureDir, defaultPosixShell, resolveNodeBinary, bundledNodeDir, appendBundledNode, bundledGitRoot, bundledGitEnv, systemGitUsable, ensureGit, bundledPythonDir, systemPythonUsable, ensurePython, ensureTools, frontDirs, shellCommand, appleShimRuns, homeDir: () => os.homedir() };
