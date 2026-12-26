@@ -9,9 +9,11 @@
  */
 function compact(o) { const out = {}; for (const k of Object.keys(o || {})) if (o[k] !== undefined && o[k] !== null && o[k] !== '') out[k] = o[k]; return out; }
 
-function createMacNative({ helper, helperDir = '', side = null, leaveAsks = null } = {}) {
+function createMacNative({ helper, helperDir = '', side = null, leaveAsks = null, always = null } = {}) {
   const hc = require('./helper-client');
-  const base = hc.withAsks(helper || (helperDir ? hc.createHelperClient({ platform: 'darwin', binPath: hc.locateHelper({ helperDir }) }) : hc.getHelper()), leaveAsks);
+  const plain = hc.withAsks(helper || (helperDir ? hc.createHelperClient({ platform: 'darwin', binPath: hc.locateHelper({ helperDir }) }) : hc.getHelper()), leaveAsks);
+  // `always`: what the settings add to every request (one window only, which screen); nothing while both are off.
+  const base = always ? Object.create(plain, { call: { value: (cmd, args = {}, o) => { const more = always(); return plain.call(cmd, more ? { ...args, ...more } : args, o); } } }) : plain;
   // Beside the person: every request says so, and which app SwoopDive works in (a fresh helper has to be told); every answer says which it is now.
   let own = null; let host = 0; // `host`: the program whose floating window lies over everything; no click is meant for that
   const h = Object.create(base, { call: { value: (cmd, args = {}, o) => (own == null ? base.call(cmd, args, o) : base.call(cmd, { ...args, beside: own, ...(host ? { host } : {}) }, o).then((r) => { if (own != null && r && r.own > 0) own = r.own; return r; })) } });
@@ -81,6 +83,9 @@ function createMacNative({ helper, helperDir = '', side = null, leaveAsks = null
     watchStatus: () => h.call('watch_status', {}),
     frame: (a = {}) => h.call('frame', compact({ quality: a.quality, mask: a.mask && a.mask.length ? a.mask : undefined, keep: a.keep && a.keep.length ? a.keep : undefined, shortSide: a.shortSide, grid: a.grid, gridUnit: a.gridUnit, region: a.region })),
     // The input monitor is a second process of the same binary (`--monitor`): swoopdive/src/monitor.js.
+    /** The windows there are to choose from; the chosen one: there, hidden or gone; the displays; a program's window brought to one of them. */
+    windows: (a = {}) => h.call('windows', compact({ hide: a.hide && a.hide.length ? a.hide : undefined, host: a.host, not: a.not && a.not.length ? a.not : undefined, is: a.is })), keptState: ({ show = false } = {}) => h.call(show ? 'kept_show' : 'kept_state', {}),
+    screens: () => h.call('screens', {}), toScreen: ({ display, app }) => h.call('to_screen', { display, app }),
     monitorBin: () => { try { return hc.locateHelper({ helperDir }); } catch (_) { return null; } },
   };
 }

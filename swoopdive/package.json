@@ -32,7 +32,7 @@
     "node": ">=20"
   },
   "scripts": {
-    "test": "node --test test/*.test.js",
+    "test": "node --test --test-timeout=240000 test/*.test.js",
     "speed": "node scripts/speed.js",
     "bench": "node bench/run.js",
     "build:helper": "bash scripts/build-helper.sh",

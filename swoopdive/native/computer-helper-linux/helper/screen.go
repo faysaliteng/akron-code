@@ -79,8 +79,9 @@ func (s *Screen) event(b []byte) {
 
 var monCache struct {
 	sync.Mutex
-	at  int64
-	all []Rect
+	at    int64
+	all   []Rect
+	names []string // the output each of them hangs on, as "HDMI-1"
 }
 
 func (s *Screen) monitors() []Rect {
@@ -91,15 +92,17 @@ func (s *Screen) monitors() []Rect {
 	}
 	x := s.x
 	var res []Rect
+	var names []string
 	if e := x.Ext("RANDR"); e.ok {
 		if b, err := x.Call(rq(e.op, 42).u32(x.Root).u8(1)); err == nil {
 			n, p := int(le.Uint32(b[12:])), 32
 			for i := 0; i < n && p+24 <= len(b); i++ {
 				r := Rect{int(int16(le.Uint16(b[p+8:]))), int(int16(le.Uint16(b[p+10:]))), int(le.Uint16(b[p+12:])), int(le.Uint16(b[p+14:]))}
+				name := x.AtomName(le.Uint32(b[p:]))
 				if b[p+4] == 1 {
-					res = append([]Rect{r}, res...)
+					res, names = append([]Rect{r}, res...), append([]string{name}, names...)
 				} else {
-					res = append(res, r)
+					res, names = append(res, r), append(names, name)
 				}
 				p += 24 + int(le.Uint16(b[p+6:]))*4
 			}
@@ -110,9 +113,9 @@ func (s *Screen) monitors() []Rect {
 		if r, ok := s.x.Rect(x.Root); ok {
 			w, h = r.W, r.H
 		}
-		res = []Rect{{0, 0, w, h}}
+		res, names = []Rect{{0, 0, w, h}}, []string{""}
 	}
-	monCache.all, monCache.at = res, ms()
+	monCache.all, monCache.names, monCache.at = res, names, ms()
 	return res
 }
 func (s *Screen) monitorAt(px, py int) Rect {
@@ -438,6 +441,7 @@ type watchState struct {
 	cells                                 int
 	err                                   string
 	soon                                  chan bool
+	display                               string // the display the person has chosen (displays.go); "": the one with the window in front
 	last                                  []byte // the picture before, for what lies under our own windows
 	trail                                 []trace
 	src                                   source
@@ -464,6 +468,9 @@ func (s *Screen) whereNow() Rect {
 	all := s.monitors()
 	if len(all) == 1 {
 		return all[0]
+	}
+	if m, ok := s.displayOf(w.display); ok {
+		return m
 	}
 	if f, ok := s.front(); ok && !f.Hidden && proper(f) {
 		return s.monitorAt(f.Box.X+f.Box.W/2, f.Box.Y+f.Box.H/2)
@@ -701,6 +708,7 @@ func (s *Screen) watchStart(r D) D {
 		if w.hasCrop {
 			w.crop = rectOf(c)
 		}
+		w.display = str(r, "display")
 		ownPids[os.Getppid()] = true // SwoopDive's app has started this helper: its floating box is not for the AI
 		for _, p := range list(r["own"]) {
 			if n := int(numOf(p, 0)); n > 0 {

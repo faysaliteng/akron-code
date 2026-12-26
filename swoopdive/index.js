@@ -35,6 +35,7 @@ const { createJudge } = require('./src/judge'); const { createOpenFile, usualApp
 const { createNativeFor, SUPPORTED } = require('./src/native');
 const { createPerceiver } = require('./src/perceive');
 const { createManagers } = require('./src/managers');
+const { createChoice } = require('./src/choice'); const { createOneWindow } = require('./src/one-window'); const { createWhichScreen } = require('./src/which-screen');
 const speed = require('./src/speed');
 const planner = require('./src/planner');
 const helperClient = require('./src/helper-client');
@@ -114,14 +115,20 @@ function createAgent(o = {}) {
   const requestGrant = o.requestGrant || (async ({ app, tier }) => confirm({ title: 'SwoopDive', lines: [`Let SwoopDive work in ${(app && app.name) || 'this app'}?`, `Tier: ${tier}`] }));
   const managers = createManagers({ platform, ...(o.hideManagers === undefined ? {} : { on: o.hideManagers }) });
   const leaveAsks = () => (typeof o.systemQuestions === 'function' ? o.systemQuestions() : o.systemQuestions) === false;
-  const bare = managers.wrap(o.native || createNativeFor({ platform, helperDir: o.helperDir, leaveAsks }));
+  // One window only, which screen: what the person has chosen holds for every job, whoever starts it. A made-up computer has neither.
+  const choice = o.native ? null : createChoice();
+  const one = o.oneWindow !== undefined ? o.oneWindow : choice && createOneWindow({ platform, choice }); const which = o.whichScreen !== undefined ? o.whichScreen : choice && createWhichScreen({ choice, off: () => !!(one && one.on()) });
+  const always = one || which ? () => (one && one.extra()) || (which && which.extra()) : null;
+  const plain = o.native || createNativeFor({ platform, helperDir: o.helperDir, leaveAsks, always }); const kept = which ? which.wrap(plain) : plain;
+  const bare = managers.wrap(one ? one.wrap(kept) : kept);
   if (!bare) throw Object.assign(new Error('no native layer'), { code: 'platform' });
   // Whoever starts an agent without a sign of their own gets SwoopDive's: no click without its pointer.
   const badge = o.hud === undefined ? createBadge({ platform }) : null; const sign = badge && createSign(badge, o.emit);
   const emit = (sign && sign.emit) || o.emit || (() => {});
   const { native, hud } = withPointer(bare, (sign && sign.hud) || o.hud || {});
-  const openApp = o.openApp === null ? null : (o.openApp || defaultOpenApp(platform, native));
-  const openTerminal = o.openTerminal === null ? null : (o.openTerminal || defaultOpenTerminal(platform, native));
+  const shut = one ? one.shut : (f) => f;
+  const openApp = o.openApp === null ? null : shut(o.openApp || defaultOpenApp(platform, native));
+  const openTerminal = o.openTerminal === null ? null : shut(o.openTerminal || defaultOpenTerminal(platform, native));
   const engine = o.engine || createSwoopDive({ native, journal });
   const watcher = o.watcher !== undefined ? o.watcher : (typeof native.watchStart === 'function' ? createWatcher({ native }) : null);
   const monitor = o.monitor !== undefined ? o.monitor : (typeof native.monitorBin === 'function' ? createMonitor({ binPath: native.monitorBin(), ...(native.monitorSpawn ? { spawnFn: native.monitorSpawn } : {}) }) : null);
@@ -134,9 +141,9 @@ function createAgent(o = {}) {
     fast: useTiers && canDecide ? (q) => model.decide({ ...q, maxTokens: 80, tier: 'fast', timeoutMs: 1500 }) : null,
     reason: canDecide ? (q) => model.decide({ ...q, maxTokens: 160, tier: 'main' }) : null,
   });
-  const common = { engine, native, gate, grants, leaveAsks, confirm, requestGrant, hud, audit, journal, openApp, openTerminal, ...(o.files ? { files: o.files, openFile: o.openFile || createOpenFile(platform, native), usualApp: o.usualApp || ((file, on) => usualApp(file, on, native)) } : {}), emit, speak: o.speak || null, enabled: o.enabled || null, judge, monitor, watcher, humanChecks: o.humanChecks === true, managers };
+  const common = { engine, native, gate, grants, leaveAsks, confirm, requestGrant, hud, audit, journal, openApp, openTerminal, ...(o.files ? { files: o.files, openFile: shut(o.openFile || createOpenFile(platform, native)), usualApp: o.usualApp || ((file, on) => usualApp(file, on, native)) } : {}), emit, speak: o.speak || null, enabled: o.enabled || null, judge, monitor, watcher, humanChecks: o.humanChecks === true, managers };
   // The live loop is SwoopDive. Without the screen stream (no helper, another platform) a run fails with a clear reason.
-  const live = o.live !== undefined ? o.live : watcher ? createLiveLoop({ ...common, platform, excludeBundle: o.excludeBundle || '', ownPid: o.ownPid || 0, ...(o.mail ? { mail: o.mail } : {}), ...(o.ownName ? { ownName: o.ownName } : {}), ...(o.ownPointer === false ? { ownPointer: false } : {}), ...(o.keyDelayMs > 0 ? { keyDelayMs: o.keyDelayMs } : {}), ...(o.approvals ? { approvals: o.approvals } : {}), ...(o.asksFirst ? { asksFirst: o.asksFirst } : {}), ...(o.saidBefore ? { saidBefore: o.saidBefore } : {}), ...(o.strange ? { strange: o.strange } : {}), ...(o.fence ? { fence: o.fence } : {}), ...(o.handoverMs > 0 ? { handoverMs: o.handoverMs } : {}), ...(o.resumeAfterMs > 0 ? { resumeAfterMs: o.resumeAfterMs } : {}), ...(o.trustGiven ? { trustGiven: true } : {}), vault: o.vault === undefined ? createVault({ platform }) : o.vault, ...(o.wallet ? { wallet: o.wallet, walletShut: o.walletShut || null } : {}), ...(o.saidNow ? { saidNow: o.saidNow } : {}) }) : null;
+  const live = o.live !== undefined ? o.live : watcher ? createLiveLoop({ ...common, platform, ...(one ? { oneWindow: one } : {}), excludeBundle: o.excludeBundle || '', ownPid: o.ownPid || 0, ...(o.mail ? { mail: o.mail } : {}), ...(o.ownName ? { ownName: o.ownName } : {}), ...(o.ownPointer === false ? { ownPointer: false } : {}), ...(o.keyDelayMs > 0 ? { keyDelayMs: o.keyDelayMs } : {}), ...(o.approvals ? { approvals: o.approvals } : {}), ...(o.asksFirst ? { asksFirst: o.asksFirst } : {}), ...(o.saidBefore ? { saidBefore: o.saidBefore } : {}), ...(o.strange ? { strange: o.strange } : {}), ...(o.fence ? { fence: o.fence } : {}), ...(o.handoverMs > 0 ? { handoverMs: o.handoverMs } : {}), ...(o.resumeAfterMs > 0 ? { resumeAfterMs: o.resumeAfterMs } : {}), ...(o.trustGiven ? { trustGiven: true } : {}), vault: o.vault === undefined ? createVault({ platform }) : o.vault, ...(o.wallet ? { wallet: o.wallet, walletShut: o.walletShut || null } : {}), ...(o.saidNow ? { saidNow: o.saidNow } : {}) }) : null;
 
   let warmed = null;      // { at, view, ms }
   let liveSession = null; // a pre-opened realtime session, kept warm for the next run (no picture goes through it until a run starts)
@@ -217,8 +224,17 @@ function createAgent(o = {}) {
     if (!pre) dropSession('switched');
     if (liveTimer) { clearTimeout(liveTimer); liveTimer = null; }
     try {
-      return await live.run({ ...rest, maxMs: rest.maxMs || (maxTurns ? Math.min(600000, maxTurns * 30000) : undefined), session: pre, openSession: (sess) => rt.open({ ...sess, instructions: liveInstructions({ coords: rt.coords || 'px' }), openTimeoutMs: 10000 }) });
+      const only = one ? await one.begin(native) : null; if (halted) return over();
+      if (only && !only.ok) { const out = { status: 'failed', code: 'one_window', message: only.message, actions: 0, ms: 0, live: true }; emit({ type: 'swoopdive', kind: 'ended', ...out }); return out; }
+      let sess1 = null; const early = only ? [one.told()] : []; const say = (t) => { if (!sess1) { early.push(t); return; } try { sess1.sendText(t, { respond: false }); } catch (_) {} };
+      const first = (s) => { sess1 = s; if (s) for (const t of early.splice(0)) say(t); return s; };
+      if (which) await which.begin(native, { say, tell: (text) => emit({ type: 'swoopdive', kind: 'say', text }) });
+      if (only) one.watch(native, (result) => { if (typeof live.end === 'function') live.end(result); else live.stop(result.message); });
+      // The one window is in front already; whatever program the job names is not opened, and nothing presses into whatever lies in front.
+      const job = only ? { ...rest, app: '', mode: rest.mode === 'show' ? 'show' : 'drive' } : rest;
+      return await live.run({ ...job, maxMs: rest.maxMs || (maxTurns ? Math.min(600000, maxTurns * 30000) : undefined), session: first(pre), openSession: async (sess) => first(await rt.open({ ...sess, instructions: liveInstructions({ coords: rt.coords || 'px' }), openTimeoutMs: 10000 })) });
     } finally {
+      if (one) one.end(); if (which) which.end();
       active = false; warmed = null; giveBack();
       // The pre-opened session served this run; the next run opens its own (a session that carried pictures is not kept).
       if (pre) dropSession('used');
@@ -243,6 +259,8 @@ function createAgent(o = {}) {
     hold: (on, why) => (typeof L().hold === 'function' ? L().hold(on, why) : Promise.resolve(false)),
     status: () => ({ ...L().status(), live: active, liveAvailable: liveAvailable(), warmed: !!warmed, warmSession: !!(liveSession && liveSession.isOpen && liveSession.isOpen()), platform }),
     liveInfo, liveAvailable,
+    /** Is one window only open to the AI? What it is told besides (earlier jobs, notes about the person) has to know. */
+    oneWindow: () => !!(one && one.on()),
     /** Microphone audio for the live session (PCM16 base64) — forwarded while a run is on. */
     audio: (pcm16) => (active ? L().sendAudio(pcm16) : false),
     see: (opts = {}) => (opts.surface === 'web' && web ? web.see(opts) : engine.see(opts)),
@@ -263,6 +281,7 @@ module.exports = {
   createClaudeDriver: require('./src/claude-driver').createClaudeDriver, // createClaudeDriver, findClaude: jobs without a key, through the Claude Code of this computer
   desktopFiles: require('./src/simple').desktopFiles, // the programs in the menu of a Linux desktop
   createAgent, files: require('./src/files'), defaultOpenApp, createRealtime: providers.createRealtime, createProvider: providers.createProvider, providerFromEnv: providers.providerFromEnv, providers,
+  createManagers, createChoice, oneWindow: require('./src/one-window'), whichScreen: require('./src/which-screen'), // the one window, or the one screen, that the person has given to the AI
   gate, planner, speed, LIVE_TOOLS, SUPPORTED_PLATFORMS: SUPPORTED, helperClient, NO_LIVE,
   createWallet: require('./src/wallet').createWallet, // cards and addresses in the secret store of this computer: typed by the hands, seen by no AI
   walletRules: require('./src/wallet-rules'), // when something of it may be typed, what is asked before paying, and what an AI is told of it

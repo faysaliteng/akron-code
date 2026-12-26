@@ -93,7 +93,7 @@ const WIN_SCRIPT = path.join(__dirname, '..', WIN_REL);
 const LINUX_SCRIPT = path.join(__dirname, '..', 'native', 'computer-helper-linux', 'akron_atspi.py');
 
 /** Everything the helpers of Windows and Linux do beyond the common part: the screen as a stream, the borrowed mouse, long texts, reflexes. */
-function withScreen(h, { platform, mapRole, backgroundPosting }) {
+function withScreen(h, { platform, mapRole, backgroundPosting, always = null }) {
   const base = adapter(h, { platform, mapRole, backgroundPosting, rich: true });
   // The controls that `settle` read along the way answer the next question for them, once, when it is the same question asked right after.
   let last = null; let ahead = null; let own = false;
@@ -112,7 +112,9 @@ function withScreen(h, { platform, mapRole, backgroundPosting }) {
     hit: async ({ x, y, pid }) => { const r = await h.call('hit', compact({ x, y, pid })); if (r && r.node) normalizeTree({ nodes: [r.node] }, mapRole); return r; },
     /** Start an app by its Start-menu name, or bring the running one to the front; `fresh`: a window of its own in any case. */
     open: (app, { fresh = false } = {}) => h.call('open', compact({ app: String(app || ''), fresh: fresh || undefined })),
-    watchStart: (a = {}) => { if (own) h.call('beside', { on: true }).catch(() => null); return h.call('watch_start', compact({ fps: a.fps, scale: a.scale, pid: a.pid, crop: a.crop, maxSide: a.maxSide, hide: a.hide && a.hide.length ? a.hide : undefined, own: a.own && a.own.length ? a.own : undefined })); }, // 2.4.0: `hide`, programs whose windows are black in every picture
+    watchStart: (a = {}) => { if (own) h.call('beside', { on: true }).catch(() => null); return h.call('watch_start', compact({ fps: a.fps, scale: a.scale, pid: a.pid, crop: a.crop, maxSide: a.maxSide, hide: a.hide && a.hide.length ? a.hide : undefined, own: a.own && a.own.length ? a.own : undefined, ...(always ? always() : {}) })); }, // 2.4.0: `hide`, programs whose windows are black in every picture
+    /** The displays, and a program's window brought to one of them. */
+    screens: () => h.call('screens', {}), toScreen: ({ display, app }) => h.call('to_screen', { display, app }),
     patch: (a = {}) => h.call('patch', a),
     /** What came and went on the screen between two looks: lights and colors, how long each stood. As on the Mac, without the words. */
     diary: (a = {}) => h.call('diary', compact({ mark: a.mark, ago: a.ago, area: a.area, mask: a.mask && a.mask.length ? a.mask : undefined })),
@@ -128,37 +130,37 @@ function withScreen(h, { platform, mapRole, backgroundPosting }) {
   };
 }
 
-function createWinNative({ helper, spawnFn, scriptPath: sp, leaveAsks = null } = {}) {
+function createWinNative({ helper, spawnFn, scriptPath: sp, leaveAsks = null, always = null } = {}) {
   const { createHelperClient, withAsks } = require('./helper-client');
   const script = sp || scriptPath(WIN_REL);
   const start = spawnFn || spawnWin;
   // Windows compiles the helper when it starts: the first request may take that much longer.
   const h = withAsks(helper || createHelperClient({ platform: 'win32', platforms: ['win32'], binPath: script, startMs: 20000, spawnFn: start }), leaveAsks);
   return {
-    ...withScreen(h, { platform: 'win32', mapRole: winRole, backgroundPosting: true }),
+    ...withScreen(h, { platform: 'win32', mapRole: winRole, backgroundPosting: true, always }),
     // The input monitor is a second process of the same helper: createMonitor({ binPath: monitorBin(), spawnFn: monitorSpawn }).
     monitorBin: () => script, monitorSpawn: start,
   };
 }
 
-function createLinuxNative({ helper, spawnFn, bin, scriptPath: sp, leaveAsks = null } = {}) {
+function createLinuxNative({ helper, spawnFn, bin, scriptPath: sp, leaveAsks = null, always = null } = {}) {
   const { createHelperClient, withAsks } = require('./helper-client'); const linux = require('./linux-helper');
   const program = sp ? null : bin === undefined ? linux.locate() : bin; const script = program || sp || scriptPath(linux.SCRIPT);
   const start = spawnFn || linux.spawnLinux;
   const h = withAsks(helper || createHelperClient({ platform: 'linux', platforms: ['linux'], binPath: script, spawnFn: start }), leaveAsks);
   // Without the program there is no picture of the screen: only the controls, and clicks through AT-SPI.
   if (!program) return adapter(h, { platform: 'linux', mapRole: atspiRole, backgroundPosting: false });
-  return { ...withScreen(h, { platform: 'linux', mapRole: atspiRole, backgroundPosting: false }),
+  return { ...withScreen(h, { platform: 'linux', mapRole: atspiRole, backgroundPosting: false, always }),
     /** Open a file of the person's: in the app of this name, or in the usual one; `usualApp` says which that is ('' for none). */
     openFile: ({ file, app = '' }) => h.call('open', compact({ file, app: app || undefined })), usualApp: async (file) => (await h.call('usual_app', { file })).name,
     monitorBin: () => program, monitorSpawn: start };
 }
 
 /** The native layer for this platform, or null where SwoopDive has none. */
-function createNativeFor({ platform = process.platform, helperDir = '', leaveAsks = null } = {}) {
-  if (platform === 'darwin') return require('./native-mac').createMacNative({ helperDir, leaveAsks });
-  if (platform === 'win32') return createWinNative({ leaveAsks });
-  if (platform === 'linux') return createLinuxNative({ leaveAsks });
+function createNativeFor({ platform = process.platform, helperDir = '', leaveAsks = null, always = null } = {}) {
+  if (platform === 'darwin') return require('./native-mac').createMacNative({ helperDir, leaveAsks, always });
+  if (platform === 'win32') return createWinNative({ leaveAsks, always });
+  if (platform === 'linux') return createLinuxNative({ leaveAsks, always });
   return null;
 }
 

@@ -8,8 +8,9 @@ import (
 )
 
 // Questions of the system. The desktop itself asks the person for a permission or a password, in a window of a program that does nothing else.
-// That answer is theirs, whatever the job says and whatever the AI writes: nothing is clicked in such a window, no key goes to it, and it never
-// counts as the app in front. `may` refuses a whole command before anything of it is done; `fake`, by which every event goes, is the last gate.
+// SwoopDive answers there like in any other window: that is the owner's decision and the default. Only when the user keeps these answers for
+// themselves (a setting; the request then says `leave`) is nothing clicked in such a window, no key goes to it, and it never counts as the app in
+// front: `may` refuses a whole command before anything of it is done, and `fake`, by which every event goes, is the last gate.
 // A program is known by its file, never by the title of a window.
 //
 // Not known here, because their program does a lot more: the question that GNOME and Cinnamon draw as a part of the desktop itself (it holds the

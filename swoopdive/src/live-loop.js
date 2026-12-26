@@ -198,7 +198,7 @@ const SHUT = { user: { status: 'stopped', code: 'sharing_stopped', message: 'You
 function createLiveLoop(deps = {}) {
   const {
     native, watcher, gate, grants, confirm, requestGrant, engine = null, judge = null, monitor = null, hud = {}, audit = () => {}, journal = null,
-    emit = () => {}, speak = null, now = Date.now, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), openApp = null, openTerminal = null, apps = null, files = null, openFile = null, usualApp = null,
+    emit = () => {}, speak = null, now = Date.now, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), openApp = null, openTerminal = null, apps = null, files = null, openFile = null, usualApp = null, oneWindow = null,
     fps = 2, scale = 0.5, captureSide = 2048, shortSide = 768, grid = 100, resumeAfterMs = 1500, excludeBundle = '', ownPid = 0, asksFirst = null, saidBefore = null, strange = null, fence = null, leaveAsks = () => false, keyDelayMs = 20, swift = true, longTextDelayMs = 5, keysMs = 15000, switchSettleMs = 300, listMs = 250, saveMs = 600, askMs = 15000, tabMs = 900, followMs = 400, idleNudgeMs = 4000, maxNudges = 6, graceMs = 1500, cardMs = 120000, tellMs = 15000, lockedMs = 30 * 60000, brokenMs = 60000, managers = null, approvals = 'task', humanChecks = false, pauseMs = 3000, handoverMs = 0, trustGiven = false, vault = null, wallet = null, walletShut = null, saidNow = null, ownPointer = true, ownName = 'SwoopDive', platform = process.platform, fileState = fileThere, mail = null, guides = ours(),
   } = deps;
   for (const k of ['native', 'watcher', 'gate', 'grants', 'confirm']) if (!deps[k]) throw new Error(`createLiveLoop needs ${k}`);
@@ -233,6 +233,8 @@ function createLiveLoop(deps = {}) {
     return { frames: t.frames, commands: t.obsToCmd.length, obsToCmdMs: avg(t.obsToCmd), queueMs: avg(t.queue), execMs: avg(t.exec), nacks: t.nacks, pausedMs: t.pausedMs, askedMs: t.askedMs || 0, firstCommandMs: t.firstCommandMs, steps: t.steps.slice() };
   }
   function stop(reason = 'user') { if (!current || current.status !== 'running') return false; current.stopReason = reason; current.status = 'stopping'; try { current.abort.abort(); } catch (_) {} current.wakeUp && current.wakeUp(); return true; }
+  /** The host ends the job, with a sentence of its own for the person: the one window it was for is gone. */
+  function end(result) { if (!current || current.status !== 'running') return false; current.ended = result; return stop('ended'); }
   function steer(text) {
     const t = String(text || '').trim();
     if (!current || current.status !== 'running' || !t) return { ok: false, reason: 'no run' };
@@ -1070,6 +1072,8 @@ function createLiveLoop(deps = {}) {
       if (Array.isArray(a.ahead) && fr) { r.plan = []; await makeWay(a.ahead.slice(0, 100).map((p) => (p && p.x != null ? toPoint(p.x, p.y, fr.meta) : null))); for (const p of a.ahead.slice(0, 100)) { const at = p && p.x != null ? toPoint(p.x, p.y, fr.meta) : null; const e = at ? elFromHit(await elementAt(at)) : null; r.plan.push(e ? { under: `${e.kind} "${e.label}"`, el: e, at } : { under: '' }); }
         // The same button in several rows: what stands beside each of them is noted, for the rows may move up.
         const twins = r.plan.filter((p, i) => p.el && p.el.label && r.plan.some((q, j) => j !== i && q.under === p.under)); if (twins.length && engine) { try { const s = await appSnapshot(); for (const p of twins) p.beside = rows.beside(rows.ofWindow(s, p.el, frontWindow(s)), rowOf(p.el, p.at)); } catch (_) {} } }
+      // The person has given one window to this job (one-window.js): what leads out of it is not done, whatever the task or a page says.
+      const beyond = oneWindow ? oneWindow.refuse(call.name, a) : ''; if (beyond) { auditSoft({ actor: 'swoopdive', runId: r.runId, action: safe, decision: 'denied', detail: { rule: 'one-window' } }); log({ kind: 'deny', cmd: safe, rule: 'one-window' }); return finish({ ok: false, refused: true, reason: beyond }); }
       switch (call.name) {
         case 'look':
           if (a.x != null && a.y != null) { const at = toPoint(a.x, a.y, fr ? fr.meta : frameMeta); return finish(at ? { ok: true, zoom: true, closer: closerRegion(at, fr ? fr.meta : frameMeta), reason: 'The newest frame is the enlarged part around that point, with its own size and coordinates.' } : { ok: false, reason: 'that point is outside the picture' }); }
@@ -2039,7 +2043,7 @@ function createLiveLoop(deps = {}) {
     try { await watcher.stop(); } catch (_) {}
     if (purse) purse.over();
     if (r.beside) { try { await native.beside(false); } catch (_) {} }
-    if (!result) result = r.sessionError ? { status: 'failed', message: `The live session failed: ${String(r.sessionError).slice(0, 200)}` } : { status: 'stopped', message: `Stopped (${r.stopReason || 'user'}).` };
+    if (!result) result = r.ended ? r.ended : r.sessionError ? { status: 'failed', message: `The live session failed: ${String(r.sessionError).slice(0, 200)}` } : { status: 'stopped', message: `Stopped (${r.stopReason || 'user'}).` };
     // The job names a password manager, and that one was hidden: the user hears why nothing of it was read, whatever the AI made of it.
     if (r.managers.length && r.veiled.size && !/\b(?:hidden|hides?|cannot see|can['’]t see)\b/i.test(String(result.message || ''))) result = { ...result, message: `${String(result.message || '').trim()} ${managers.why(r.managers)}`.trim() };
     r.status = result.status; if (result.message) result = { ...result, message: hide(result.message, r.typedSecrets) };
@@ -2066,7 +2070,7 @@ function createLiveLoop(deps = {}) {
     r.writes = true; if (r.yieldTo) r.yieldTo(why, 'writing'); for (let i = 0; i < 50 && r.busy && r.status === 'running'; i++) await sleep(20); return true;
   }
 
-  return { run, stop, steer, spoke, fire, cut, wentOff, following, unready, moment, keepPast, hold, veil: (t) => (purse ? purse.veil(t) : t), bares: (t) => !!(purse && purse.bares(t)), status, sendAudio, resume: () => false, interrupt: () => { if (current && current.status === 'running') { current.lastUserInputAt = now(); current.paused = true; current.wakeUp && current.wakeUp(); return true; } return false; } };
+  return { run, stop, end, steer, spoke, fire, cut, wentOff, following, unready, moment, keepPast, hold, veil: (t) => (purse ? purse.veil(t) : t), bares: (t) => !!(purse && purse.bares(t)), status, sendAudio, resume: () => false, interrupt: () => { if (current && current.status === 'running') { current.lastUserInputAt = now(); current.paused = true; current.wakeUp && current.wakeUp(); return true; } return false; } };
 }
 
 /** One step written so that the same step again reads the same: without its frame and what else goes with it on the way, and with a click's place to within a few pixels. */

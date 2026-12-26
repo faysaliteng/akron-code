@@ -167,7 +167,7 @@ public static class Native {
 }
 
 public static class Helper {
-  public const string VERSION = "2.5.0"; // 2.5.0: nothing is pressed in a question of Windows for a permission or a password, whatever was asked for, and such a window is never the app in front. 2.4.0: a locked screen, or one on which Windows asks for a permission, is told as that, and no picture of before is given; no click and no key into a locked screen; `hide`, programs whose windows are black in every picture. 2.3.0: `paste`, a long text at once; the keys of a program that draws itself; Enter and the slash of the number pad
+  public const string VERSION = "2.6.0"; // 2.6.0: which screen; a question of Windows for a permission or a password is a window like any other, unless a request says `leave`. 2.4.0: a locked screen, or one on which Windows asks for a permission, is told as that, and no picture of before is given; no click and no key into a locked screen; `hide`, programs whose windows are black in every picture. 2.3.0: `paste`, a long text at once; the keys of a program that draws itself; Enter and the slash of the number pad
   // Every event SwoopDive sends carries this mark, so that its own monitor never takes it for the user.
   static readonly IntPtr MARK = new IntPtr(0x414B524E);
   static readonly object outLock = new object();
@@ -267,6 +267,8 @@ public static class Helper {
       case "activity": return Activity(r);
       case "watch_start": return WatchStart(r);
       case "watch_stop": WatchStop(); return D("ok", true);
+      case "screens": return Screens();
+      case "to_screen": return ToScreen(r);
       case "watch_status": return WatchStatus((int)Clamp(Num(r, "maxAge", 16), 0, 200));
       case "settle": return Settle(r);
       case "patch": return Patch(r);
@@ -1354,8 +1356,63 @@ public static class Helper {
     public static bool Holds(Rectangle r) { long a = 0; foreach (Rectangle p in places) { Rectangle i = Rectangle.Intersect(p, r); if (i.Width > 0 && i.Height > 0) a += (long)i.Width * i.Height; } return a * 2 > (long)r.Width * r.Height; }
     public static bool Holds(object shape) { Dictionary<string, object> d = shape as Dictionary<string, object>; return places.Count > 0 && d != null && Holds(new Rectangle((int)Num(d, "x", 0), (int)Num(d, "y", 0), (int)Num(d, "w", 0), (int)Num(d, "h", 0))); }
   }
+  // ---------------------------------------------------------------- which screen
+  // With two or more displays the person can give SwoopDive one of them. `screens` tells which there are; `display` of `watch_start` names one by its
+  // key, and the pictures are of that one then, whatever window lies in front; `to_screen` brings the window of a program there. All places are pixels
+  // of the desk that all displays make up: the main one begins at 0, 0, one to its left has negative x, and each may have another scale.
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct MONITORINFOEX { public int cbSize; public Native.RECT rcMonitor; public Native.RECT rcWork; public uint dwFlags; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string szDevice; }
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct DISPLAYDEVICE { public int cb; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string DeviceName; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string DeviceString; public uint StateFlags; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string DeviceID; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string DeviceKey; }
+  delegate bool MonitorProc(IntPtr m, IntPtr dc, IntPtr box, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumDisplayMonitors(IntPtr dc, IntPtr clip, MonitorProc p, IntPtr l);
+  [DllImport("user32.dll", EntryPoint = "GetMonitorInfoW", CharSet = CharSet.Unicode)] static extern bool GetMonitorInfoEx(IntPtr m, ref MONITORINFOEX i);
+  [DllImport("user32.dll", EntryPoint = "EnumDisplayDevicesW", CharSet = CharSet.Unicode)] static extern bool EnumDisplayDevices(string device, uint n, ref DISPLAYDEVICE d, uint f);
+  [DllImport("shcore.dll")] static extern int GetDpiForMonitor(IntPtr m, int kind, out uint x, out uint y);
+  [DllImport("user32.dll")] static extern bool IsZoomed(IntPtr h);
+  class Display { public IntPtr at; public Rectangle box, work; public bool main; public string key = "", name = ""; public double scale = 1; }
+  static List<Display> Displays() {
+    List<Display> l = new List<Display>();
+    EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, delegate (IntPtr m, IntPtr dc, IntPtr box, IntPtr x) {
+      MONITORINFOEX i = new MONITORINFOEX(); i.cbSize = Marshal.SizeOf(typeof(MONITORINFOEX)); if (!GetMonitorInfoEx(m, ref i)) return true;
+      Display d = new Display(); d.at = m; d.main = (i.dwFlags & 1) != 0; d.key = i.szDevice;
+      d.box = Rectangle.FromLTRB(i.rcMonitor.L, i.rcMonitor.T, i.rcMonitor.R, i.rcMonitor.B); d.work = Rectangle.FromLTRB(i.rcWork.L, i.rcWork.T, i.rcWork.R, i.rcWork.B);
+      DISPLAYDEVICE v = new DISPLAYDEVICE(); v.cb = Marshal.SizeOf(typeof(DISPLAYDEVICE));
+      if (EnumDisplayDevices(i.szDevice, 0, ref v, 1)) { if (!string.IsNullOrEmpty(v.DeviceID)) d.key = v.DeviceID; if (!string.IsNullOrEmpty(v.DeviceString) && v.DeviceString.IndexOf("PnP", StringComparison.OrdinalIgnoreCase) < 0) d.name = v.DeviceString; } // the key of the device itself: "DISPLAY2" can be another one after a restart
+      uint px = 96, py = 96; try { if (GetDpiForMonitor(m, 0, out px, out py) == 0 && px > 0) d.scale = px / 96.0; } catch (Exception) { }
+      l.Add(d); return true;
+    }, IntPtr.Zero);
+    return l;
+  }
+  static Dictionary<string, object> Screens() {
+    List<object> l = new List<object>();
+    foreach (Display d in Displays()) l.Add(D("key", d.key, "name", d.name, "main", d.main, "x", d.box.X, "y", d.box.Y, "w", d.box.Width, "h", d.box.Height, "scale", d.scale));
+    return D("ok", true, "screens", l);
+  }
+  static string onDisplay = ""; static IntPtr displayAt = IntPtr.Zero; static long displayAsked = -10000;
+  /// Where the display lies that the person has chosen. False: none is chosen, or it is not there any more. Under the lock of `watch`.
+  static bool Chosen(out Rectangle box) {
+    box = Rectangle.Empty; if (onDisplay.Length == 0) return false;
+    if (displayAt != IntPtr.Zero) { MONITORINFOEX i = new MONITORINFOEX(); i.cbSize = Marshal.SizeOf(typeof(MONITORINFOEX)); if (GetMonitorInfoEx(displayAt, ref i)) { box = Rectangle.FromLTRB(i.rcMonitor.L, i.rcMonitor.T, i.rcMonitor.R, i.rcMonitor.B); if (box.Width >= 40 && box.Height >= 40) return true; } }
+    long t = clock.ElapsedMilliseconds; if (t - displayAsked < 500) return false; displayAsked = t; displayAt = IntPtr.Zero;
+    foreach (Display d in Displays()) if (d.key == onDisplay) { displayAt = d.at; box = d.box; return true; }
+    return false;
+  }
+  static bool LiesOn(IntPtr h, Rectangle box) { Native.RECT b = RectOf(h); return !Native.IsIconic(h) && box.Contains((b.L + b.R) / 2, (b.T + b.B) / 2); }
+  /// Brings the window of a program to a display: as large as it is, or as large as fits there; one that filled its display fills that one. Says where it is then.
+  static Dictionary<string, object> ToScreen(Dictionary<string, object> r) {
+    string key = Str(r, "display"); Display to = null; foreach (Display d in Displays()) if (d.key == key) to = d;
+    if (to == null) throw new HelperError("no_display", "that screen is not there any more");
+    string app = Str(r, "app"); IntPtr h = app.Trim().Length == 0 ? IntPtr.Zero : WindowOf(app); if (h == IntPtr.Zero) return D("ok", true, "moved", false, "there", false);
+    if (LiesOn(h, to.box)) return D("ok", true, "moved", false, "there", true);
+    bool full = IsZoomed(h); if (full || Native.IsIconic(h)) { Native.ShowWindowAsync(h, 9); for (int i = 0; i < 20 && (IsZoomed(h) || Native.IsIconic(h)); i++) Thread.Sleep(15); }
+    Native.RECT b = RectOf(h); int w = Math.Min(b.R - b.L, to.work.Width), t = Math.Min(b.B - b.T, to.work.Height);
+    Native.SetWindowPos(h, IntPtr.Zero, to.work.X + (to.work.Width - w) / 2, to.work.Y + (to.work.Height - t) / 2, w, t, 0x4 | 0x10 | 0x4000); // its place in the pile and the keyboard stay as they are; a program that hangs is not waited for
+    bool there = false; for (int i = 0; i < 20 && !there; i++) { Thread.Sleep(25); there = LiesOn(h, to.box); }
+    if (full && there) Native.ShowWindowAsync(h, 3);
+    return D("ok", true, "moved", there, "there", there);
+  }
   static Rectangle WhereNow() {
     if (hasCrop) { Native.POINT c; c.X = crop.X + crop.Width / 2; c.Y = crop.Y + crop.Height / 2; Rectangle m = Rectangle.Intersect(crop, MonitorRect(Native.MonitorFromPoint(c, 2))); return m.Width >= 40 && m.Height >= 40 ? m : crop; }
+    Rectangle given1; if (Chosen(out given1)) return given1;
     // The whole screen: with more than one, the one that has the window in front.
     IntPtr f = Native.GetForegroundWindow(); Native.POINT o; o.X = 0; o.Y = 0;
     return MonitorRect(f != IntPtr.Zero && !Native.IsIconic(f) ? Native.MonitorFromWindow(f, 2) : Native.MonitorFromPoint(o, 1));
@@ -1398,6 +1455,7 @@ public static class Helper {
         Dictionary<string, object> c = Get(r, "crop") as Dictionary<string, object>;
         hasCrop = c != null && Num(c, "w", 0) >= 40 && Num(c, "h", 0) >= 40;
         if (hasCrop) crop = new Rectangle((int)Num(c, "x", 0), (int)Num(c, "y", 0), (int)Num(c, "w", 0), (int)Num(c, "h", 0));
+        onDisplay = Str(r, "display"); displayAt = IntPtr.Zero; displayAsked = -10000;
         frames = changeFrame = 0; takenAt = 0; changedCells = 0; luma = null; hash = 0; watchError = ""; Veil.Begin(r); changeAt = clock.ElapsedMilliseconds; watching = true; Native.timeBeginPeriod(1); // waits of 8 ms are 8 ms and not 16, as long as a job runs
         int run = ++watchRun;
         try { Grab(0); } catch (Exception) { watching = false; throw; }
