@@ -21,7 +21,7 @@ test('one start: an empty home, the memory of every process, and nothing left ru
   assert.deepEqual([r.memory, r.processes], [290, 4]);
   const [home, settle, server] = fs.readFileSync(path.join(dir, 'env'), 'utf8').trim().split(' ');
   assert.ok(home.startsWith(fs.realpathSync(os.tmpdir())) && !fs.existsSync(home), 'a throwaway home, gone afterwards');
-  assert.deepEqual([settle, server], ['1000', 'http://127.0.0.1:9/']);
+  assert.deepEqual([settle, server], ['17000', 'http://127.0.0.1:9/']);
   const left = Number(fs.readFileSync(path.join(dir, 'left'), 'utf8'));
   await new Promise((ok) => setTimeout(ok, 200));
   assert.throws(() => process.kill(left, 0), { code: 'ESRCH' });
@@ -52,8 +52,14 @@ test('an app that asks for a part at the start fails the measurement', { skip: p
 test('the middle start counts, and a failed one is shown', () => {
   const rows = [{ app: 'small', run: 1, ready: 9000, paint: 9100, memory: 500, processes: 5, load: 1 }, { app: 'small', run: 2, ready: 2000, paint: 2100, memory: 300, processes: 5, load: 1 }, { app: 'small', run: 3, ready: 3000, paint: 3100, memory: 310, processes: 5, load: 1 }, { app: 'full', run: 1, error: 'no answer (1)' }];
   const text = table(rows, { rest: 60 });
-  assert.match(text, /\| \*\*small\*\* \| \*\*middle of 3\*\* \| 3\.00 \| 3\.10 \| 310 \| 5 \| {2}\|/);
+  assert.match(text, /\| \*\*small\*\* \| \*\*middle of 3\*\* \| 3\.00 \| 3\.10 \| 310 \| {2}\| 5 \| {2}\|/);
   assert.match(text, /\| full \| 1 \| no answer \(1\) \|/);
   assert.throws(() => parseArgs([]), /at least one app/);
   assert.throws(() => parseArgs(['small=x', '--runs', 'many']), /--runs needs a number/);
+});
+
+test('on a Mac the memory is counted from outside, with every process of the app', { skip: process.platform !== 'darwin' && 'counted from outside only on a Mac' }, async () => {
+  const r = await startOnce(app('outside', `sleep 60 &\nsleep 11\n${answer()}`), { rest: 1 });
+  assert.equal(r.processes, 3, JSON.stringify(r)); // the shell and its two sleeps, not the four of its own answer
+  assert.ok(r.memory > 0 && r.memory < 60, JSON.stringify(r));
 });

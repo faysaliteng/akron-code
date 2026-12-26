@@ -6,7 +6,10 @@
 // (electron/perf-probe.js) and quits:
 //   window   from the start of the program to the first window being ready, and to its first real content on the screen;
 //   memory   resident memory of all the app's processes together, `rest` seconds after that. Pages that processes share
-//            are counted once for each of them, so the sum is higher than what the computer gives up.
+//            are counted once for each of them, so the sum is higher than what the computer gives up;
+//   given up what the system itself charges to these processes (macOS "footprint", the column Memory in Activity Monitor).
+// On a Mac both are counted from outside (scripts/tauri/measure.js), the same way for every app: the pages of the Rust
+// version (docs/RUST-PORT.md) are drawn by processes of the system, which the app itself does not list.
 // The apps take turns, so that a slower minute of the computer meets both. A server on 127.0.0.1 stands for the parts
 // (electron/parts.js) and counts what is asked for: nothing should be.
 // The app's window comes to the front. On a computer somebody sits at it refuses to run unless it is told --here.
@@ -17,6 +20,8 @@ const os = require('os');
 const path = require('path');
 const B = require('./budgets');
 const { sealedEnv } = require('../../test/helpers/sealed-env');
+
+const START = 8; // seconds the first window may take before the rest begins; the app stays open twice as long
 
 function parseArgs(argv) {
   const o = { apps: [], runs: 3, rest: 60, out: '', here: false };
@@ -36,7 +41,7 @@ function parseArgs(argv) {
 function programOf(file) {
   if (!/\.app$/.test(file)) return file;
   const dir = path.join(file, 'Contents', 'MacOS');
-  const [name] = fs.readdirSync(dir);
+  const [name] = fs.readdirSync(dir).filter((n) => n !== 'akron-node').sort(); // the Rust version has its Node beside it
   return path.join(dir, name);
 }
 
@@ -46,7 +51,7 @@ async function startOnce(file, { rest, server = '', limitMs = 120000 }) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'akron-start-')));
   const env = sealedEnv(process.env, { root, realHome: os.homedir() });
   for (const k of ['AKRON_TEST', 'AKRON_PARTS_LIST', 'ELECTRON_RUN_AS_NODE', 'NODE_OPTIONS']) delete env[k];
-  Object.assign(env, { AKRON_NO_DIALOG: '1', AKRON_PERF_SEALED: '1', AKRON_PERF_PROBE: '1', AKRON_PERF_USERDATA: path.join(root, 'profile'), AKRON_PERF_SETTLE_MS: String(rest * 1000), AKRON_PERF_TIMEOUT_MS: String(rest * 1000 + limitMs), ...(server ? { AKRON_PARTS_URL: server } : {}) });
+  Object.assign(env, { AKRON_NO_DIALOG: '1', AKRON_PERF_SEALED: '1', AKRON_PERF_PROBE: '1', AKRON_PERF_USERDATA: path.join(root, 'profile'), AKRON_PERF_SETTLE_MS: String((rest + 2 * START) * 1000), AKRON_PERF_TIMEOUT_MS: String((rest + 2 * START) * 1000 + limitMs), ...(server ? { AKRON_PARTS_URL: server } : {}) });
   const load = os.loadavg()[0];
   const at = Date.now();
   const child = spawn(programOf(file), [], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
@@ -54,9 +59,14 @@ async function startOnce(file, { rest, server = '', limitMs = 120000 }) {
   child.stdout.on('data', (d) => { out += d; });
   child.stderr.on('data', (d) => { err = (err + d).slice(-4000); });
   const end = () => { try { process.kill(-child.pid, 'SIGKILL'); } catch (_) {} };
-  const timer = setTimeout(end, rest * 1000 + limitMs + 15000);
+  const timer = setTimeout(end, (rest + 2 * START) * 1000 + limitMs + 15000);
+  let outside = null; let countedAt = 0;
+  const count = process.platform === 'darwin' ? setTimeout(() => {
+    countedAt = Date.now();
+    try { outside = require('../tauri/measure').measure(child.pid); } catch (e) { err += `\nmemory: ${e.message}`; }
+  }, (rest + START) * 1000) : null;
   const code = await new Promise((r) => { child.on('exit', (c, s) => r(s || c)); child.on('error', (e) => { err += e.message; r('not started'); }); });
-  clearTimeout(timer);
+  clearTimeout(timer); clearTimeout(count);
   await new Promise((r) => setTimeout(r, 300));
   if (child.pid) end();
   fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
@@ -65,16 +75,18 @@ async function startOnce(file, { rest, server = '', limitMs = 120000 }) {
   const m = B.metricsFromProbe(probe, { spawnedAt: at });
   const rested = (probe.memory && probe.memory.afterStart) || {};
   const others = ((probe.memory && probe.memory.afterStartDetail) || {}).children || [];
-  return { ready: m['coldStart.readyToShowMs'], paint: m['coldStart.firstPaintMs'], memory: mb((rested.totalMb || 0) + others.reduce((n, c) => n + (c.mb || 0), 0)), processes: (rested.processes || []).length + others.length, load: Math.round(load * 10) / 10 };
+  const start = { ready: m['coldStart.readyToShowMs'], paint: m['coldStart.firstPaintMs'] };
+  if (outside && outside.processes.length) return { ...start, memory: mb(outside.rss / 1048576), given: outside.footprint == null ? null : mb(outside.footprint / 1048576), processes: outside.processes.length, rested: Math.round((countedAt - at - start.paint) / 1000), load: Math.round(load * 10) / 10 };
+  return { ...start, memory: mb((rested.totalMb || 0) + others.reduce((n, c) => n + (c.mb || 0), 0)), processes: (rested.processes || []).length + others.length, load: Math.round(load * 10) / 10 };
 }
 
 /** The table for people: every start and the middle one of each app. */
 function table(rows, { rest }) {
   const sec = (ms) => (ms == null ? '?' : (ms / 1000).toFixed(2));
-  const line = (r) => `| ${r.app} | ${r.run} | ${r.error ? `${r.error} | | | |` : `${sec(r.ready)} | ${sec(r.paint)} | ${r.memory} | ${r.processes} | ${r.load == null ? '' : r.load}`} |`;
+  const line = (r) => `| ${r.app} | ${r.run} | ${r.error ? `${r.error} | | | | |` : `${sec(r.ready)} | ${sec(r.paint)} | ${r.memory} | ${r.given == null ? '' : r.given} | ${r.processes} | ${r.load == null ? '' : r.load}`} |`;
   const apps = [...new Set(rows.map((r) => r.app))];
-  const middle = apps.map((app) => { const ok = rows.filter((r) => r.app === app && !r.error); return ok.length ? { app: `**${app}**`, run: `**middle of ${ok.length}**`, ...Object.fromEntries(['ready', 'paint', 'memory', 'processes'].map((k) => [k, B.median(ok.map((r) => r[k]).filter((v) => v != null))])), load: null } : null; }).filter(Boolean);
-  return [`| app | start | window ready, s | first content, s | memory after ${rest} s, MB | processes | load before |`, '| --- | --- | --- | --- | --- | --- | --- |', ...rows.map(line), ...middle.map(line)].join('\n');
+  const middle = apps.map((app) => { const ok = rows.filter((r) => r.app === app && !r.error); return ok.length ? { app: `**${app}**`, run: `**middle of ${ok.length}**`, ...Object.fromEntries(['ready', 'paint', 'memory', 'given', 'processes'].map((k) => { const v = ok.map((r) => r[k]).filter((x) => x != null); return [k, v.length ? B.median(v) : null]; })), load: null } : null; }).filter(Boolean);
+  return [`| app | start | window ready, s | first content, s | memory after ${rest} s, MB | of it given up, MB | processes | load before |`, '| --- | --- | --- | --- | --- | --- | --- | --- |', ...rows.map(line), ...middle.map(line)].join('\n');
 }
 
 async function main(argv = process.argv.slice(2), env = process.env) {
