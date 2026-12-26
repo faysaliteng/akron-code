@@ -10,7 +10,20 @@ const listeners = new Map(); // channel -> Set<fn>
 function tauriInvoke(cmd, args) {
   const t = window.__TAURI_INTERNALS__;
   if (!t || typeof t.invoke !== 'function') return Promise.reject(new Error('The Akron bridge is not ready'));
-  return t.invoke(cmd, args);
+  if (!(t.callbacks instanceof Map) || typeof t.ipc !== 'function') return t.invoke(cmd, args);
+  // Tauri gives each waiting call a random number of 32 bits and does not look whether it is taken: of 20,000 calls at once
+  // two had the same in one burst of twelve, and then one got the other's answer and the other none. Here they are counted.
+  return new Promise((resolve, reject) => {
+    const callback = free(t.callbacks); const error = free(t.callbacks, callback);
+    const end = (fn) => (v) => { t.callbacks.delete(callback); t.callbacks.delete(error); fn(v); };
+    t.callbacks.set(callback, end(resolve)); t.callbacks.set(error, end(reject));
+    try { t.ipc({ cmd, callback, error, payload: args || {}, options: undefined }); } catch (e) { end(reject)(e); }
+  });
+}
+let last = 0;
+function free(taken, but) {
+  do { last = last >= 0xfffffff0 ? 1 : last + 1; } while (taken.has(last) || last === but);
+  return last;
 }
 
 function errText(e) {
