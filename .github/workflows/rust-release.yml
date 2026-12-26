@@ -105,6 +105,12 @@ jobs:
           for k in 1 2 3; do if node scripts/tauri/prep.js --release; then break; elif [ $k = 3 ]; then exit 1; fi; sleep 15; done
           node scripts/tauri/release.js build
       - name: Packages
+        env: # what Partner Center calls the app; it stands in every package of the Store (repository variables)
+          AKRON_STORE_REQUIRE_IDENTITY: '1'
+          AKRON_STORE_IDENTITY_NAME: ${{ vars.AKRON_STORE_IDENTITY_NAME }}
+          AKRON_STORE_PUBLISHER: ${{ vars.AKRON_STORE_PUBLISHER }}
+          AKRON_STORE_PUBLISHER_DISPLAY: ${{ vars.AKRON_STORE_PUBLISHER_DISPLAY }}
+          AKRON_STORE_DISPLAY_NAME: ${{ vars.AKRON_STORE_DISPLAY_NAME }}
         run: |
           case "$RUNNER_OS" in
             macOS) node scripts/tauri/release.js bundle app ;;
