@@ -303,9 +303,36 @@ function policyForms(asked, lists) {
 }
 
 const isPublicSshName = (rel) => !rel.includes(path.sep) && (rel.endsWith('.pub') || SSH_PUBLIC_FILES.has(rel));
+/** The private keys that ~/.ssh only links to: the files themselves, wherever they lie. Told by how a key file begins, so
+ *  that settings kept in a project and linked into ~/.ssh stay ordinary files. */
+function linkedKeys(ssh) {
+  const out = [];
+  const walk = (dir) => {
+    let entries;
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (_) { return; } // not there, or closed to us
+    for (const e of entries) {
+      const f = path.join(dir, e.name);
+      if (e.isDirectory()) walk(f);
+      else if (e.isSymbolicLink() && !isPublicSshName(foldAll(path.relative(ssh, f))) && isKeyFile(f)) out.push(f);
+    }
+  };
+  walk(ssh);
+  return out;
+}
+function isKeyFile(f) {
+  let fd = null;
+  try {
+    const st = fs.statSync(f);
+    if (!st.isFile() || !st.size) return false;
+    if (process.platform === 'darwin' && !st.blocks) return true; // it lies in iCloud only: not fetched for this, taken for a key
+    fd = fs.openSync(f, 'r');
+    const head = Buffer.alloc(100);
+    return /PRIVATE KEY|PuTTY-User-Key-File/.test(head.toString('latin1', 0, fs.readSync(fd, head, 0, 100, 0)));
+  } catch (e) { return !['ENOENT', 'ENOTDIR', 'ELOOP', 'EACCES', 'EPERM'].includes(e.code); } finally { if (fd !== null) fs.closeSync(fd); }
+}
 // Everything the check compares with: names as written and with links resolved, and the folders by their file number.
 function credentialForms({ files, dirs, ssh } = credentialTargets()) {
-  const names = { files: files.flatMap(withLinks), dirs: dirs.flatMap(withLinks), ssh: withLinks(ssh) };
+  const names = { files: [...files, ...linkedKeys(ssh)].flatMap(withLinks), dirs: dirs.flatMap(withLinks), ssh: withLinks(ssh) };
   let linked = null;
   return {
     fileSet: new Set(names.files.map(foldAll)), dirList: names.dirs.map(foldAll), sshDirs: names.ssh.map(foldAll),
@@ -401,10 +428,7 @@ function writeForms(p) {
 }
 // A second name of a file that asks: in one of those folders, or in the .git folder of a repository around the asked path.
 function isLinkedConfig({ here, written, real }) {
-  if (!same.hasSecondName(here)) return false;
-  const gits = [...new Set([...same.upwards(written), ...same.upwards(real)])].map((d) => path.join(d, '.git'));
-  for (const g of gits) for (const f of ['config', 'config.worktree']) { const l = same.look(path.join(g, f)); if (l && l.id === here.id) return true; }
-  return same.linkedFiles([...cachedConfigTargets().names, ...gits.map((g) => path.join(g, 'hooks'))]).has(here.id);
+  return same.hasSecondName(here) && same.isLinkedTo(here, cachedConfigTargets().names, same.gitsAround(written, real));
 }
 /** '' (ordinary file) or { kind: 'ask' | 'deny', reason } for a write the agent's tools must not make on their own.
  *  `unsure`: the disk could not be asked; `nameless`: the path does not say which file it is. */

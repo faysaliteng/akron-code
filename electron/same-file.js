@@ -98,6 +98,13 @@ function linkedFiles(folders, skip = () => false) {
   for (const f of folders) walk(f);
   return out;
 }
+/** The .git folders of the repositories around these paths. */
+const gitsAround = (...paths) => [...new Set(paths.flatMap((p) => [...upwards(p)]))].map((d) => path.join(d, '.git'));
+/** Is this file, which has a second name, one of `folders`, or a hook or the config of one of the repositories `gits`? */
+function isLinkedTo(l, folders, gits) {
+  for (const g of gits) for (const f of ['config', 'config.worktree']) { const c = look(path.join(g, f)); if (c && c.id === l.id) return true; }
+  return linkedFiles([...folders, ...gits.map((g) => path.join(g, 'hooks'))]).has(l.id);
+}
 const hasSecondName = (l) => !!(l && l.id && l.st.isFile() && l.st.nlink > 1n);
 
 /** The name with the letters the disk has for it (its own spelling); p when it cannot be had. */
@@ -115,4 +122,4 @@ function foldLetters(s) {
   return String(s).split('\u0131').map((x) => x.normalize('NFC').toLowerCase().toUpperCase().toLowerCase().normalize('NFC')).join('\u0131');
 }
 
-module.exports = { look, known, otherNames, upwards, hidesName, linkedFiles, hasSecondName, spelled, foldLetters };
+module.exports = { look, known, otherNames, upwards, hidesName, linkedFiles, gitsAround, isLinkedTo, hasSecondName, spelled, foldLetters };

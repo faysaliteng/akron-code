@@ -204,6 +204,57 @@ test('the permission gate decides the same under each name, in every mode', () =
   for (const d of ['deny', 'ask', 'allow', 'ask (always)']) assert.ok(seen[d], `no case of: ${d}`);
 });
 
+test('what the app window may write, and the folder a chat may work in, are the same under each name', () => {
+  makeHome(); policy({}); process.chdir(at('work'));
+  const { protectedWriteReason } = require(path.join(electron, 'ipc-confirm.js')); const { refusedWorkspaceDir } = require(path.join(electron, 'workspace.js'));
+  for (const f of ['Library/LaunchAgents/x.plist', '.kube/config', 'work/.ssh/id_rsa', '.autobot/workspaces/a/b.txt']) put(f);
+  const written = { '.zshrc': 1, '.bash_login': 1, '.ssh/id_rsa': 1, '.ssh/new': 1, '.aws/config': 1, '.kube/config': 1, '.docker/config.json': 1, '.gitconfig': 1, '.claude/settings.json': 1, 'Library/LaunchAgents/x.plist': 1, 'Library/LaunchAgents/new.plist': 1,
+    '.autobot/hooks.json': 1, '.autobot/settings.json': 1, '.autobot/hooks/new.sh': 1, 'work/.git/config': 1, 'work/.git/hooks/new': 1, 'work/.git/hooks/pre-commit': 1, 'work/.git/HEAD': 0, 'work/a.txt': 0, 'work/new.txt': 0, 'work/none/deep/x': 0, 'work/.ssh/id_rsa': 0, 'work/gr\u00f6\u00dfe/x': 0, 'other/z.txt': 0, '.autobot/skills/s/SKILL.md': 0 };
+  const chosen = { '.': 1, '.ssh': 1, '.ssh/keys': 1, '.ssh/new': 1, '.aws': 1, '.kube': 1, '.docker': 1, '.gnupg': 1, 'Library/LaunchAgents': 1, '.autobot': 1, '.autobot/skills': 1, '.config/gh': 1, '.config': 0, work: 0, 'work/.ssh': 0, 'work/open': 0, 'work/new': 0, 'work/gr\u00f6\u00dfe': 0, other: 0 };
+  const wrong = []; let asked = 0;
+  for (const [what, ask, list] of [['write', protectedWriteReason, written], ['folder', refusedWorkspaceDir, chosen]]) {
+    for (const [f, want] of Object.entries(list)) {
+      const plain = path.normalize(at(f)).replace(/[\\/]$/, ''); const { out, unsure } = names(plain);
+      assert.equal(!!ask(plain), !!want, `${what} ${f}: ${ask(plain)}`);
+      for (const [name, other] of [...Object.entries(out), ...Object.entries(unsure)]) {
+        if (WIN || (!fs.existsSync(other) && fs.existsSync(plain))) continue; // Windows: the next test
+        asked++; const got = ask(other); const closed = MAC && what === 'folder' && other.startsWith('/System/'); // a system folder, as before
+        if (!!got !== !!(want || name in unsure || closed)) wrong.push(`${what} ${f}, ${name}: ${got || 'yes'}`);
+      }
+    }
+  }
+  assert.deepEqual(wrong, []); assert.ok(WIN || asked > 200, String(asked));
+  for (const [i, f] of ['.zshrc', '.ssh/id_rsa', 'Library/LaunchAgents/x.plist', '.autobot/hooks.json', 'work/.git/config', 'work/.git/hooks/pre-commit', 'work/a.txt'].entries()) {
+    const second = at(`work/second-${i}`); fs.linkSync(at(f), second);
+    assert.equal(!!protectedWriteReason(second), f !== 'work/a.txt', `a hard link to ${f}`); fs.rmSync(second);
+  }
+});
+
+test('Windows: what the app window may write, and the folder a chat may work in, by the other names of a path', { skip: !WIN && 'Windows' }, () => {
+  makeHome(); policy({});
+  const { protectedWriteReason } = require(path.join(electron, 'ipc-confirm.js')); const { refusedWorkspaceDir } = require(path.join(electron, 'workspace.js'));
+  const open = [];
+  for (const [ask, list] of [[protectedWriteReason, ['.ssh/id_rsa', '.autobot/hooks.json', 'work/.git/config']], [refusedWorkspaceDir, ['.ssh', '.aws', '.autobot']]]) {
+    for (const f of list) { const { out, unsure } = names(path.normalize(at(f))); for (const [name, other] of Object.entries({ ...out, ...unsure })) if (fs.existsSync(other) && !ask(other)) open.push(`${f}, ${name}`); }
+  }
+  assert.deepEqual(open, []);
+  assert.equal(protectedWriteReason(at('work\\a.txt')) + refusedWorkspaceDir(at('work')), '');
+});
+
+test('a key that ~/.ssh only links to counts as the key; settings linked into it stay ordinary files', { skip: WIN && 'needs links' }, () => {
+  makeHome(); policy({});
+  const key = `-----BEGIN OPENSSH ${'PRIVATE'} KEY-----\nmade up\n`;
+  for (const [f, text] of [['keys/id_far', key], ['keys/deep/id_far2', key], ['keys/notes.txt', 'made up'], ['keys/id_far.pub', 'ssh-ed25519 made-up'], ['dots/ssh/config', 'Host made-up'], ['dots/ssh/config.d/work', 'Host made-up'], ['dots/ssh/folder/id_in', key], ['dots/empty', '']]) { put(f); fs.writeFileSync(at(f), text); }
+  for (const [f, target] of [['id_far', 'keys/id_far'], ['sub/id_far2', 'keys/deep/id_far2'], ['id_far.pub', 'keys/id_far.pub'], ['config.d', 'dots/ssh/config.d'], ['work.conf', 'dots/ssh/config.d/work'], ['folder', 'dots/ssh/folder'], ['none', 'keys/none'], ['empty', 'dots/empty'], ['round', '.ssh/round']]) { fs.mkdirSync(path.dirname(at(`.ssh/${f}`)), { recursive: true }); fs.symlinkSync(at(target), at(`.ssh/${f}`)); }
+  fs.linkSync(at('keys/id_far'), at('work/hard-far'));
+  const say = (f) => letter(sandbox.isReadAllowed, f) + letter(sandbox.isWriteAllowed, f);
+  for (const f of ['keys/id_far', 'keys/deep/id_far2', 'work/hard-far', '.ssh/id_far', '.ssh/none']) { assert.equal(say(at(f)), 'cc', f); for (const [name, other] of Object.entries(names(at(f)).out)) if (fs.existsSync(other)) assert.equal(say(other), 'cc', `${f}, ${name}`); }
+  for (const f of ['keys/notes.txt', 'keys/new', 'keys/id_far.pub', 'dots/ssh/config', 'dots/ssh/config.d/work', 'dots/ssh/folder/id_in', 'dots/empty', 'keys/none']) assert.equal(say(at(f)), '..', f);
+  assert.equal(sandbox.holdsCredentials(at('keys')), true); assert.equal(sandbox.holdsCredentials(at('dots')), false);
+  for (const f of ['id_far', 'sub', 'id_far.pub', 'config.d', 'work.conf', 'folder', 'none', 'empty', 'round']) fs.rmSync(at(`.ssh/${f}`), { recursive: true });
+  fs.rmSync(at('work/hard-far'));
+});
+
 test('the tools themselves: no protected file is read, listed, written or packed under another name', async () => {
   makeHome(); policy({});
   const { executors } = require(path.join(electron, 'tools.js'));

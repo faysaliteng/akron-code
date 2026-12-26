@@ -7,6 +7,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const sameFile = require('./same-file');
 
 // ---------------------------------------------------------------- native confirmation
 
@@ -340,7 +341,7 @@ function realish(p, depth = 0) {
   }
   return path.resolve(String(p));
 }
-const norm = (p) => { const s = String(p).replace(/\\/g, '/'); return CASE_INSENSITIVE ? s.toLowerCase() : s; };
+const norm = (p) => { const s = String(p).replace(/\\/g, '/'); return process.platform === 'darwin' ? sameFile.foldLetters(s) : CASE_INSENSITIVE ? s.toLowerCase() : s; };
 
 const HOME_FILES = ['.zshrc', '.zshenv', '.zprofile', '.zlogin', '.zlogout', '.bashrc', '.bash_profile', '.bash_login', '.bash_logout', '.profile', '.cshrc', '.tcshrc', '.kshrc', '.config/fish/config.fish', '.claude.json', '.claude/settings.json', '.claude/settings.local.json',
   '.gitconfig', '.config/git/config', '.config/git/attributes', '.config/git/ignore', '.bash_aliases', '.npmrc', '.pypirc', '.netrc', '.docker/config.json',
@@ -362,7 +363,23 @@ function foldWinTricks(p) {
   const body = s.slice(drive.length).split('/').map((seg) => { const i = seg.indexOf(':'); return (i > 0 ? seg.slice(0, i) : seg).replace(/[. ]+$/, (m) => (/^\.+$/.test(seg) ? m : '')); });
   return drive + body.join('/');
 }
-const realNative = (p) => { try { return fs.realpathSync.native(p); } catch (_) { return null; } };
+/** Every name under which the lists above may know the target, and `linked`: it is a second name of a file in one of those
+ *  folders or of a hook or the config of a repository around it (same-file.js). Throws when that cannot be told. */
+function allNames(target) {
+  const memo = new Map();
+  const written = path.resolve(String(target)); const real = realish(target);
+  if (sameFile.hidesName(written, memo)) throw new Error('it does not say which file it is');
+  const homeDir = os.homedir(); const akronDir = process.env.AUTOBOT_HOME || path.join(homeDir, '.autobot');
+  const files = [...HOME_FILES.map((f) => path.join(homeDir, f)), ...AKRON_FILES.map((f) => path.join(akronDir, f))];
+  const dirs = [...HOME_DIRS.map((d) => path.join(homeDir, d)), ...AKRON_DIRS.map((d) => path.join(akronDir, d)), ...ABS_DIRS];
+  const byId = sameFile.known([...files, ...dirs].flatMap((x) => [path.resolve(x), realish(x)]), memo);
+  const forms = [written, real, sameFile.spelled(real)];
+  const here = sameFile.look(written, memo);
+  return {
+    names: [...new Set([...forms, ...forms.flatMap((f) => sameFile.otherNames(f, byId, memo))])],
+    linked: sameFile.hasSecondName(here) && sameFile.isLinkedTo(here, dirs, sameFile.gitsAround(written, real)),
+  };
+}
 
 let platformOverride = null;
 function _setPlatform(p) { platformOverride = p || null; }
@@ -376,8 +393,8 @@ function protectedWriteReason(target) {
     const home = norm(realish(os.homedir()));
     const akron = norm(realish(process.env.AUTOBOT_HOME || path.join(os.homedir(), '.autobot')));
     const homes = [home, norm(path.resolve(os.homedir()))];
-    const nat = realNative(target);
-    for (const t of [norm(path.resolve(String(target))), norm(realish(target)), ...(nat ? [norm(nat)] : [])]) {
+    const { names, linked } = allNames(target);
+    for (const t of names.map(norm)) {
       const base = t.split('/').pop();
       if (/\/\.git\/(?:.*\/)?hooks(\/|$)/.test(t) || /\/\.git\/hooks$/.test(t)) return 'Git hooks run commands, so they cannot be written from the app window';
       if (/\/\.git\/(?:modules\/.+\/)?config$/.test(t) || /\.git\/config\.worktree$/.test(t)) return 'the Git config can run programs, so it cannot be written from the app window';
@@ -394,6 +411,7 @@ function protectedWriteReason(target) {
         if (AKRON_FILES.some((f) => rel === norm(f)) || AKRON_DIRS.some((d) => rel === norm(d) || rel.startsWith(`${norm(d)}/`))) return "Akron's own settings, trust, hooks and server files cannot be written from the app window";
       }
     }
+    if (linked) return 'the same file has a second name among the start-up files, hooks or settings, so it cannot be written from the app window';
   } catch (_) {
     return 'this path could not be checked';
   }
