@@ -25,9 +25,12 @@ test('checkpoint: a failed write removes its tmp file and rethrows; stale tmp fi
   assert.ok(fs.existsSync(fresh), 'recent tmp kept (may belong to a live write)');
   const realWrite = fs.writeSync;
   fs.writeSync = (fd, buf, off, len) => { realWrite.call(fs, fd, buf, off, 1); const e = new Error('no space'); e.code = 'ENOSPC'; throw e; };
+  const { db } = sdb._instanceFor(dbPath);
+  // Rust writes the file itself, not with Node's writeSync (test/native-db.test.js has a write of its own that fails)
+  if (db.rust) db.saveTo = (file) => { fs.closeSync(fs.openSync(file, 'w')); throw Object.assign(new Error('no space'), { code: 'ENOSPC' }); };
   try {
     assert.throws(() => sdb.checkpointSessionDb(dbPath), /no space/);
-  } finally { fs.writeSync = realWrite; }
+  } finally { fs.writeSync = realWrite; if (db.rust) delete db.saveTo; }
   const left = fs.readdirSync(dir).filter((n) => n.includes('.tmp.') && n !== path.basename(fresh));
   assert.deepEqual(left, [], 'partial tmp removed');
   assert.equal(sdb.checkpointSessionDb(dbPath).ok, true, 'normal checkpoint still works');
