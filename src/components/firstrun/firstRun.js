@@ -149,7 +149,9 @@ export function defaultLabel({ defaultAgent = '', defaultModel = '' } = {}) {
 
 /** Skipping the setup says what new chats will use (owner, 2 Dec 20:07: no silent default). */
 export function skipMessage(provider) {
-  const label = defaultLabel(defaultChoiceFor(provider));
+  // Nothing picked yet: the free models when there is one, else what the user is signed in to (electron/free-default.js). The message box calls that Auto, too.
+  const choice = defaultChoiceFor(provider);
+  const label = choice.defaultAgent === 'free' && /^(?:auto)?$/i.test(choice.defaultModel) ? 'Auto' : defaultLabel(choice);
   return label
     ? tf('Skip setup? New chats will use {model}. You can open it again from the account menu (bottom left) → Set up Akron again.', { model: label })
     : tf("Skip setup? New chats will use the model picked in the chat's model menu. You can open it again from the account menu (bottom left) → Set up Akron again.");

@@ -2,7 +2,7 @@
 
 All notable changes to **Akron Code** are documented here.
 
-## [1.8.69] - 2026-12-26
+## [1.8.70] - 2026-12-26
 
 - **SwoopDive 0.12.2: fewer wrong turns, real brush strokes.** It waits for slow pages, looks at the right window and tells the AI everything that lights up for a moment.
 - **SwoopDive starts again after a crash.** After a crash or a power cut in the middle of a job it could say "Another SwoopDive is working on this computer right now" for hours, although none was.
@@ -26,10 +26,11 @@ All notable changes to **Akron Code** are documented here.
 
 **The chat**
 
+- **"Set up later" now really works.** Whoever skipped the welcome steps got "no AI model is connected yet" as the first answer, although Claude Code, Codex or another account was signed in on the computer. "Auto" now picks from what you are signed in to, as long as you have no free models of your own.
 - **"Edit" keeps what you were writing.** The old message comes into the message box, and Undo brings your half-written text back. Until now it was gone.
 - **The line over the steps speaks your language.** "Ran 2 commands, read 1 file" and "Used SwoopDive" were English in all seven other languages.
 
-What is new in SwoopDive's own app (the wallet, hearing while it works, the floating bar that goes when nobody uses it, Linux) is not part of Akron Code. Version 1.8.68 was built but not published; this one took its place.
+What is new in SwoopDive's own app (the wallet, hearing while it works, the floating bar that goes when nobody uses it, Linux) is not part of Akron Code. Versions 1.8.68 and 1.8.69 were built but not published; this one took its place.
 
 ## [1.8.67] - 2026-12-25
 

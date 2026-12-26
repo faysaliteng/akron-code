@@ -684,7 +684,7 @@ ipcMain.handle('autobot:run', async (event, payload) => {
   permissions = await require('./run-mode-gate').applyToRun(event, payload, { store, winFor, runId }); // a mode looser than the saved one asks first (re-hunt 8)
   // The pool this turn will actually run against: the renderer's when it sent
   // one, otherwise the persisted one. Both need the same token resolution.
-  const orchSource = orchestrator || store.getOrchestrator();
+  const orchSource = orchestrator || store.getOrchestrator(); if (!(orchSource && orchSource.enabled)) provider = await require('./free-default').settle(provider); // "auto" on a free router with nothing behind it
   const routingMode = (provider && provider.routingMode)
     || (provider && String(provider.model || '').trim().toLowerCase() === 'auto' ? 'auto' : '');
   const orchActive = isOrchestratorActiveForTurn(orchSource, swarm, provider);

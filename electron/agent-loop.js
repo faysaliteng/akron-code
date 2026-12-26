@@ -114,7 +114,7 @@ async function runAgentInner(opts) {
   //   - 'auto'         : small AI complexity classifier + heuristics select tier model
   //   - '' (default)   : preserve legacy opts.orchestrator / pool behavior
   const orch = opts.orchestrator || null;
-  const rawProv = opts.provider || {};
+  const rawProv = (!(orch && orch.enabled) && await require('./free-default').settle(opts.provider)) || opts.provider || {};
   const routingMode = rawProv.routingMode
     || (!rawProv.baseURL && !rawProv.oauthProvider && String(rawProv.model || '').trim().toLowerCase() === 'auto' ? 'auto' : '');
   let providerList = [normalizeProvider(rawProv)];
@@ -226,7 +226,7 @@ async function runAgentInner(opts) {
       swarm: opts.swarm === true,
       signal: opts.signal,
     });
-    const head = normalizeProvider({ ...autoRes.chosen, routingMode: '' });
+    const head = normalizeProvider({ ...autoRes.chosen, model: (autoRes.chosen && autoRes.chosen.model) || rawProv.model, routingMode: '' }); // nothing to pick from: no made-up model name
     const tail = (autoRes.failoverChain || []).map((p) => normalizeProvider({ ...p, routingMode: '' }));
     providerList = [head, ...tail];
     activeIndex = 0;

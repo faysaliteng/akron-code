@@ -46,7 +46,8 @@ test('the default in words, and skipping the setup names what new chats will use
   assert.strictEqual(defaultLabel({ defaultAgent: 'free', defaultModel: 'smart' }), 'Free models · smart');
   assert.strictEqual(defaultLabel({ defaultModel: 'deepseek-v4' }), 'deepseek-v4');
   assert.strictEqual(defaultLabel({}), '');
-  assert.strictEqual(skipMessage(FREE), 'Skip setup? New chats will use Free models. You can open it again from the account menu (bottom left) → Set up Akron again.');
+  assert.match(skipMessage({ ...FREE, model: 'smart' }), /^Skip setup\? New chats will use Free models · smart\. /);
+  assert.strictEqual(skipMessage(FREE), 'Skip setup? New chats will use Auto. You can open it again from the account menu (bottom left) → Set up Akron again.');
   assert.match(skipMessage(CLAUDE), /^Skip setup\? New chats will use Claude Code · claude-sonnet-5-5\. /);
   assert.match(skipMessage({}), /New chats will use the model picked in the chat's model menu\./);
 });
