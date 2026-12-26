@@ -416,7 +416,7 @@ Who opens `akron.db`, and what the lock means for him (26 Dec 2026, from the cod
 | `AKRON_COLD_BOOT_CHECK=1` beside an open app | Electron: starts beside the open app and may write, as today. Rust: the shell ends it first | never asks |
 | A drive without locks (some network drives) | the app writes | goes on without, and the log says so |
 
-Not covered: the Electron version and the Rust version open at the same time on one history. Electron takes no lock, so neither sees the other, and the one that saves last undoes the chats of the other. Until that is decided, a person must not have both open.
+The Electron version and the Rust version on one history: the Electron version knows nothing of `akron.db.writer`, so this lock does not keep the two apart; with both open, the one that saves last would undo the chats of the other. On macOS and Linux area `instance` (`src-tauri/sidecar/alone.js`) prevents that before any data is opened. On Windows nothing does yet: there a person must not have both open.
 
 ## 7. Hand-test log (19 Dec 2026)
 
