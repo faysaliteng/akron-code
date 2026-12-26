@@ -51,3 +51,9 @@ test('a changed file, a cache of another Node, a broken one or none: the source 
   fs.writeFileSync(file, 'x'); assert.deepEqual(again().seen, { used: 0, refused: 0 });
   fs.rmSync(file); assert.deepEqual(again().seen, { used: 0, refused: 0 });
 });
+
+test('a back end that is ended hard, as Windows ends a program, does not take the build with it', () => {
+  // A connection that is reset reaches the stand-in for the shell as an error; without somebody who hears it, Node ends the whole build.
+  const helper = JSON.stringify(path.join(__dirname, 'helpers', 'fake-shell'));
+  assert.deepEqual(node(`require(${helper}).fakeShell().then((shell) => { const s = require('net').connect(shell.port, '127.0.0.1', () => { s.write(shell.token + '\\n'); s.once('data', () => { s.resetAndDestroy(); setTimeout(() => { console.log('{"still":"here"}'); shell.close(); }, 150); }); }); });`), { still: 'here' });
+});
