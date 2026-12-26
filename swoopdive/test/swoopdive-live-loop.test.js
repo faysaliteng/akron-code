@@ -688,7 +688,7 @@ test('live: before a Delete nobody is asked but the run stands still, and Stop i
   }
 });
 
-test('live: nobody is asked about paying: it is refused when the prompt did not speak of it, and pauses when it did; a reviewer runs alongside and its refusal stops the run', async () => {
+test('live: nobody is asked about paying: it is refused when the prompt did not speak of it, and pauses when it did; a reviewer runs alongside, and its doubt stops nothing', async () => {
   for (const [task, refused] of [['read the news', 1], ['sort the order list', 1], ['buy the blue mask', 0]]) {
     const cards = [];
     const h = rig({ hitTitle: 'Pay now', deps: { approvals: 'task', confirm: async (c) => { cards.push(c); return false; } } });
@@ -700,8 +700,9 @@ test('live: nobody is asked about paying: it is refused when the prompt did not 
   }
   const h = rig({ deps: { approvals: 'task', judge: { judge: async () => ({ verdict: 'deny', tier: 'reason', rule: 'judge', reason: 'not part of the task' }) } } });
   const s = fakeSession(); const run = h.loop.run({ task: 't', openSession: s.open }); await settle();
-  s.call('key', { combo: 'cmd+c', frame_id: last(s) }); await settle(80);
-  const o = await run; assert.strictEqual(o.status, 'handover'); assert.match(o.message, /not part of the task/);
+  s.call('key', { combo: 'cmd+c', frame_id: last(s) }); await settle(80); assert.strictEqual(s.results[s.results.length - 1].result.ok, true);
+  s.call('key', { combo: 'cmd+v', frame_id: last(s) }); await settle(80); assert.strictEqual(s.results[s.results.length - 1].result.ok, true, 'the work goes on');
+  h.loop.stop(); const o = await run; assert.strictEqual(o.status, 'stopped', 'ended by the user, not by the reviewer');
 });
 
 test('live: a drag goes from point to point of the picture; dropping on the Trash stands still first, and a point outside is refused', async () => {

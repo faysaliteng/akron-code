@@ -1,5 +1,5 @@
 'use strict';
-/** Ending a program by force throws away what is not saved in it. Being stuck is no reason for that: it happens only when the user speaks of ending it. */
+/** Ending a program by force throws away what is not saved in it: no ban, but always a moment in which it can be stopped. */
 const test = require('node:test'); const assert = require('node:assert'); const gate = require('../src/gate'); const { needs } = require('../src/live-loop'); const { computer, button } = require('./helpers/computer');
 const APP = { name: 'Blender', bundleId: 'org.blenderfoundation.blender' }; const el = (label, kind = 'button') => ({ kind, label, role: `AX${kind}` });
 const on = (label, app = APP, kind = 'button') => gate.decide({ command: { cmd: 'click' }, element: el(label, kind), app }); const what = (v, task, more = {}) => needs(v, { cmd: 'click' }, task, { app: APP, ...more });
@@ -12,16 +12,16 @@ test('force quit: known in the languages of the system, on buttons, in menus and
   assert.notStrictEqual(on('force quit mac', { kind: 'web', name: 'Safari' }, 'link').rule, 'force-quit', 'words on a page'); assert.strictEqual(on('Force Quit Safari', { kind: 'web', name: 'Safari' }, 'menu item').rule, 'force-quit');
 });
 
-test('force quit: refused when nobody asked for it, a moment to stop it when they did', () => {
-  const v = on('Force Quit Blender'); for (const t of ['Make a 3D head in Blender and save it as head.blend', 'Leave the form as it is', 'Do not quit Blender', 'Mach mir einen Kopf in Blender', 'close the dialog and save', 'close the window', 'Don’t close Blender', 'put it at the end of the Blender file']) assert.strictEqual(what(v, t), 'refuse', t);
+test('force quit: always a moment to stop it, whether somebody asked for it or not, and never a refusal', () => {
+  const v = on('Force Quit Blender'); for (const t of ['Make a 3D head in Blender and save it as head.blend', 'Leave the form as it is', 'Do not quit Blender', 'Mach mir einen Kopf in Blender', 'close the dialog and save', 'close the window', 'Don’t close Blender', 'put it at the end of the Blender file']) assert.strictEqual(what(v, t), 'pause', t);
   for (const t of ['Blender hangs, quit it', 'force quit Blender', 'Beende Blender sofort', 'close Blender', 'Kill Blender, it is frozen', 'Cierra Blender', 'Ferme Blender', 'Schließ Blender', 'ব্লেন্ডার বন্ধ করো', 'ब्लेंडर बंद करो', '关闭 Blender']) assert.strictEqual(what(v, t), 'pause', t);
   const q = on('Quit Blender', APP, 'menu item'); for (const t of ['save it and close Blender', 'Speichere und schließ Blender', 'quit Blender']) assert.strictEqual(what(q, t), 'allow', t); assert.strictEqual(what(q, 'save the file'), 'pause'); assert.strictEqual(what(q, 'close the dialog'), 'pause');
-  assert.strictEqual(what(v, 'yes', { before: ['quit Blender please'] }), 'pause'); assert.strictEqual(what(v, 'go on', { yes: true }), 'pause'); assert.strictEqual(what(v, 'write the letter', { before: ['quit Blender', 'open Pages'] }), 'refuse', 'an older wish is over');
+  assert.strictEqual(what(v, 'yes', { before: ['quit Blender please'] }), 'pause'); assert.strictEqual(what(v, 'go on', { yes: true }), 'pause'); assert.strictEqual(what(v, 'write the letter', { before: ['quit Blender', 'open Pages'] }), 'pause');
 });
 
-test('force quit: a job that is stuck is told to leave the program open, also after it quit something else with a stop', async () => {
+test('force quit: it gets its own moment also after something else was quit with a stop', async () => {
   const pc = computer({ controls: [button('Quit Blender', 100, 100), button('Force Quit Blender', 100, 200)] }); await pc.begin('make a head in Blender and save it');
-  await pc.do('click', { name: 'Quit Blender' }); const r = await pc.do('click', { name: 'Force Quit Blender' }); assert.strictEqual(r.ok, false); assert.match(r.reason, /not saved/); assert.match(r.reason, /ask/); assert.strictEqual(pc.clicks(), 1, 'only the first one was pressed'); await pc.end();
+  await pc.do('click', { name: 'Quit Blender' }); const pills = () => pc.events.filter((e) => e.kind === 'confirm_pill').length; const n = pills(); const r = await pc.do('click', { name: 'Force Quit Blender' }); assert.strictEqual(r.ok, true); assert.strictEqual(pills(), n + 1, 'said beforehand'); assert.strictEqual(pc.clicks(), 2); await pc.end();
 });
 
 test('a save question: the button that throws the work away gets a moment in which it can be stopped, Save does not', () => {

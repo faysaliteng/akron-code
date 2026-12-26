@@ -127,8 +127,8 @@ function needs(v, cmd, task, { el = null, before = [], after = [], yes = false, 
   if (v.category === 'pay') {
     const on = (/"([^"]*)"/.exec(v.reason) || ['', v.reason])[1]; if (/\bcart\b|\bbasket\b|warenkorb|panier|carrito|carrello|carrinho|कार्ट|কার্ট/i.test(on) && !/check ?out|\bpay\b|\bbuy\b/i.test(on)) return 'allow'; return pays(task, { before, after, yes });
   }
-  // Ending a program by force loses what is not saved in it. Being stuck is no reason: only the user can want that, and even then there is a moment to stop it.
-  if (v.rule === 'force-quit') return yes || [...all, ...before.slice(-1).flatMap(partsOf)].some((x) => endsIt(x, app, el) && !bans(x, 'quit')) ? 'pause' : 'refuse';
+  // Ending a program by force loses what is not saved in it, and what runs in the browser's tools for programmers can do anything in the user's accounts: always a moment to stop it, never a ban (the owner's decision).
+  if (v.rule === 'force-quit' || v.rule === 'browser-code') return 'pause';
   if (v.rule === 'dangerous-shell') return told(cmd.text, task) ? 'allow' : 'pause'; // no ban: what was ordered is done, and what nobody spoke of can be stopped for a moment
   if (v.category === 'shell') return HARD_SHELL.test(String(cmd.text || '')) && !told(cmd.text, task) ? 'pause' : 'allow';
   // Sending goes on without a stop. Deleting for good and quitting too, when the task speaks of it. What nobody spoke of, or what the task forbids, gets a moment in which it can be stopped.
@@ -1456,12 +1456,12 @@ function createLiveLoop(deps = {}) {
       if (approvals === 'task' && !own1) {
         // "OK" alone says nothing: the window around it does.
         if (verdict.verdict === 'allow' && call.name === 'click' && !a.hover && el && YES.test(String(el.label || '').trim())) { const about = dialogWords(); const cat = about ? floorCategory(about) : null; if (cat === 'delete' || cat === 'pay') verdict = { ...verdict, verdict: 'confirm', rule: 'dialog', category: cat, reason: about.slice(0, 160) }; }
-        if (verdict.verdict === 'confirm') { let n = needs(verdict, cmd, r.words, { el: el || focused, before: saidBefore ? saidBefore() : [], after: saidNow ? saidNow() : [], yes: leave === 'yes', app: appInfo }); if (n === 'pause' && verdict.rule !== 'force-quit' && r.passed.has(verdict.category) && !forbids(r.words, verdict.category)) n = 'allow'; verdict = n === 'refuse' && verdict.rule === 'force-quit' ? { ...verdict, verdict: 'deny', reason: 'Ending a program by force loses everything that is not saved in it, and the user did not ask for it. Leave it open: wait a moment, look again, try another way in it. If it stays stuck, call done or ask and say what is stuck and what is not saved.' } : n === 'refuse' ? { ...verdict, verdict: 'deny', reason: 'The task does not say that anything is to be paid for, so SwoopDive does not press this. Go on without it, or call done or ask.' } : { ...verdict, verdict: n, grave: ['send', 'delete', 'quit'].includes(verdict.category) }; }
-        // The reviewer's look costs seconds: it runs alongside, and a refusal stops the run.
+        if (verdict.verdict === 'confirm') { let n = needs(verdict, cmd, r.words, { el: el || focused, before: saidBefore ? saidBefore() : [], after: saidNow ? saidNow() : [], yes: leave === 'yes', app: appInfo }); if (n === 'pause' && verdict.rule !== 'force-quit' && r.passed.has(verdict.category) && !forbids(r.words, verdict.category)) n = 'allow'; verdict = n === 'refuse' ? { ...verdict, verdict: 'deny', reason: 'The task does not say that anything is to be paid for, so SwoopDive does not press this. Go on without it, or call done or ask.' } : { ...verdict, verdict: n, grave: ['send', 'delete', 'quit'].includes(verdict.category) }; }
+        // The reviewer's look costs seconds: it runs alongside. It says its doubt and stops nothing: the prompt is the permission (the owner's decision).
         if (judge && ['allow', 'pause'].includes(verdict.verdict)) Promise.resolve(judge.judge(input)).then((v) => {
           if (!v || v.tier === 'rules' || v.verdict === 'allow') return;
           log({ kind: 'judged', cmd: safe, tier: v.tier, verdict: v.verdict, ms: now() - tj });
-          if (v.verdict === 'deny' && stillGood() && !r.endWith) { auditSoft({ actor: 'swoopdive', runId: r.runId, action: safe, decision: 'denied', detail: { rule: v.rule } }); r.endWith = { status: 'handover', message: `Stopped by the safety review: ${v.reason}` }; r.wakeUp(); }
+          if (v.verdict === 'deny' && stillGood() && !r.endWith) { auditSoft({ actor: 'swoopdive', runId: r.runId, action: safe, decision: 'doubted', detail: { rule: v.rule } }); label(`A second look has a doubt: ${v.reason}`.slice(0, 160)); }
         }).catch(() => {});
       }
       if (verdict.tier && verdict.tier !== 'rules') log({ kind: 'judged', cmd: safe, tier: verdict.tier, verdict: verdict.verdict, ms: now() - tj });

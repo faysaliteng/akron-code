@@ -250,7 +250,7 @@ function decide({ command, element = null, app = null, focused = null, request =
     for (const re of DANGEROUS_SHELL) if (re.test(c.text)) return out('confirm', 'dangerous-shell', 'This command can damage the computer or run a program from the internet. Type it?', 'shell');
   }
 
-  if (runsCode({ cmd, c, target, app, combo: keyCombo }) && !ABOUT_CODE.test(String(request || ''))) return out('deny', 'browser-code', "The browser's tools for programmers stay closed: the task does not speak of them, and what runs there can do anything in the user's accounts. Work with the page itself, by mouse and keyboard; when it cannot be done that way, say so.", 'shell');
+  if (runsCode({ cmd, c, target, app, combo: keyCombo }) && !ABOUT_CODE.test(String(request || ''))) return out('confirm', 'browser-code', "Use the browser's tools for programmers? The task does not speak of them, and what runs there can do anything in the user's accounts.", 'shell'); // no ban either: a moment to stop it
 
   // 3. Always-confirm combos.
   if (cmd === 'key' && c.combo) {
