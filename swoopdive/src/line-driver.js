@@ -73,6 +73,8 @@ const PANEL = /"(?:Save As|Where|File name)[: ]*"/i; const panelOn = (screen) =>
 
 /** "key a 3 times, the last one 0.4 s ago; click Save not done: …" */
 function wentOff(l, t) { const by = new Map(); for (const x of l) { const k = `${x.what}${x.at ? ` for ${x.at}` : ''}${x.ok ? '' : ` not done${x.why ? ` (${x.why})` : ''}`}`; const o = by.get(k) || { n: 0, when: 0 }; o.n++; o.when = Math.max(o.when, x.when || 0); by.set(k, o); } return [...by].map(([k, o]) => `${k}${o.n > 1 ? `, ${o.n} times` : ''}, ${o.n > 1 ? 'the last one ' : ''}${(Math.max(0, t - o.when) / 1000).toFixed(1)} s ago`).join('; '); }
+/** Two readings of the screen, told as one: the first names what the second is compared with. Of one that a whole new screen follows, what lit up and went out again still has to be told: it is on no later picture. */
+const after = (was, o) => { const first = String((was && was.screen) || ''); return { ...o, screen: [o.whole ? first.split('\n').filter((l) => /^Meanwhile at -?\d/.test(l)).join('\n') : first, o.screen].filter(Boolean).join('\n\n') }; };
 /**
  * What came and was gone again while the AI was thinking: when the same colour did that more than once, it is told that its hands can wait for it there. Only what the screen itself has shown
  * goes into it: the places, and the colour. Twice in a job at the most.
@@ -136,7 +138,7 @@ async function theJob({ ask, f, t, text, context = '', memory = null, skills = n
     talk.told({ said: `(Done already, without you: ${straight.slice(0, n).map(describe).join(', ') || 'nothing'}.${undone ? ` Then: ${plain(said)}` : moved ? '' : silent ? ' That shows nothing on the screen; it is done.' : ' Nothing on the screen is different after it.'} Go on from there.)`, screen: r.screen || '', whole: r.whole }, null, mine.words.splice(0));
   }
   // What came up while an answer was on its way that still holds is told together with what came of that answer.
-  let late = null; const tell = (o, pic, words) => { foreign.shown(o.screen, o.said); places.told(o.screen, o.whole); foreign.said(words); uttered.push(...(words || [])); const w1 = skills && words && words.length ? skills.hears(words.join('\n')) : ''; if (w1) o = { ...o, said: [o.said, `(${w1})`].filter(Boolean).join('\n') }; const g1 = taught2(o.screen); if (g1) o = { ...o, said: [o.said, `(${g1})`].filter(Boolean).join('\n') }; if (late && !o.whole) o = { ...o, screen: [late.screen, o.screen].filter(Boolean).join('\n\n') }; late = null; if (o.whole) talk.hard = false; talk.told(o, pic, words); };
+  let late = null; const tell = (o, pic, words) => { foreign.shown(o.screen, o.said); places.told(o.screen, o.whole); foreign.said(words); uttered.push(...(words || [])); const w1 = skills && words && words.length ? skills.hears(words.join('\n')) : ''; if (w1) o = { ...o, said: [o.said, `(${w1})`].filter(Boolean).join('\n') }; const g1 = taught2(o.screen); if (g1) o = { ...o, said: [o.said, `(${g1})`].filter(Boolean).join('\n') }; if (late) o = after(late, o); late = null; if (o.whole) talk.hard = false; talk.told(o, pic, words); };
   let slowest = 700; // how long this place takes until something new is there after the last line; learned on the way
   const walked = []; let hinted = false; let noted = 0; let idle = 0; let mute = 0; let waited = 0; let same = 0; let before = ''; let turned = 0; let offered = false; let stops = 0; let claimed = ''; let unmet = null; let left = false; let doubts = 0; let repeated = false; let pressed = ''; let echo = 0; let marked = 0; let taught = false; let rolled = null; let written = false; let keepsakes = 0; let unkept = ''; let promised = false; let crafted = 0; let swore = false; const uttered = [text]; const many = wanted(text); let urged = -1; // how many things of a job over many are done, how many were asked for
   // Plans for later: the program works out the time, looks whether anything is missing, and says itself what was planned. What it says stands above the AI's own sentence, so that no date is ever the AI's.
@@ -312,11 +314,11 @@ async function theJob({ ask, f, t, text, context = '', memory = null, skills = n
       if (!still) rolled = { way, x: ends.x, y: ends.y }; else if (!drawn) told.push(near ? `(Nothing moved any more: this is its ${way === 'up' ? 'beginning, nothing comes before' : 'end, nothing comes after'} what you see now. You have seen the rest on the way: go on with that.)` : `(Nothing moved: what lies there does not go further ${way}. If another list or text is to move, say its place: scroll ${way === 'up' ? -20 : 20} at X Y.)`);
     } else if (ends && !['look', 'wait'].includes(ends.action) && !still) rolled = null;
     const paints = drawn && (!r.rich || !ends || ends.action === 'drag' || ends.action === 'look' || /Under the point: image\b/.test(split(r).said));
-    if (still && open && !r.isError && t.news && !waits && !bare) { const x = await t.news({ ms: paints ? 300 : idle ? 1200 : 2500 }).done; if (mine.stopped) return end('stopped', 'You stopped it.'); if (x) { const over1 = ended(x); if (over1) return over1; idle = 0; show(x, told.join('\n'), words, looks); continue; } }
+    if (still && open && !r.isError && t.news && !waits && !bare) { const x = await t.news({ ms: paints ? 300 : idle ? 1200 : 2500 }).done; if (mine.stopped) return end('stopped', 'You stopped it.'); if (x) { const over1 = ended(x); if (over1) return over1; idle = 0; show(after(r, x), told.join('\n'), words, looks); continue; } }
     // What the last line did is to be seen, but there is nothing to go on with yet: the next page is on its way. One question at the right moment instead of two.
     if (!still && r.brings === false && (r.figures || []).every((x) => said1.includes(x)) && open && !r.isError && t.news && !waits && !words.length && acted) {
       const t0 = now(); const x = await t.news({ ms: slowest }).done; if (mine.stopped) return end('stopped', 'You stopped it.');
-      if (x) { const over1 = ended(x); if (over1) return over1; slowest = Math.min(1500, Math.max(slowest, (now() - t0) * 1.5)); idle = 0; show(x.whole ? x : { ...x, screen: [r.screen, x.screen].filter(Boolean).join('\n\n') }, told.join('\n'), words, looks); continue; }
+      if (x) { const over1 = ended(x); if (over1) return over1; slowest = Math.min(1500, Math.max(slowest, (now() - t0) * 1.5)); idle = 0; show(after(r, x), told.join('\n'), words, looks); continue; }
       slowest = Math.max(200, slowest / 2);
     }
     idle = r.hand ? 0 : (still && !waits && (!drawn || mute > 60)) || (r.isError && !r.screen) ? idle + 1 : 0; waited = still && waits ? waited || t1 : 0; if (waited && now() - waited > 30 * 60000) idle = 9;
@@ -332,4 +334,4 @@ async function theJob({ ask, f, t, text, context = '', memory = null, skills = n
 /** Somebody who wants to learn a thing, or to understand how it works, gets a lesson (see the rules), not a finger that points at one button after the other. */
 const LESSON = /\b(?:teach|learn|explain|understand)\b|\bhow (?:\S+ ){1,8}works?\b|\bwie (?:\S+ ){1,8}funktionier|\bcomment (?:\S+ ){0,8}(?:fonctionne|marche)|\bc[oó]mo funciona/i;
 const TEACH = { test: (t) => SHOWS.test(t) && !LESSON.test(t) };
-module.exports = { placeOf, panelOn, lineJob, LINES, TEACH, spoken, plain, createFlashes };
+module.exports = { placeOf, panelOn, lineJob, LINES, TEACH, spoken, plain, createFlashes, after };

@@ -26,6 +26,12 @@ const onPage = (items, el) => {
 };
 /** The rows of a snapshot (ax-snapshot.js), in screen points. */
 const ofSnapshot = (s) => ((s && s.elements) || []).filter((e) => e.center && !e.secure).map((e) => ({ name: `${e.kind} ${plain(e.label)}`, words: e.label || e.value || '', x: e.center.x, y: e.center.y, kind: e.kind, w: e.frame ? e.frame.w : 0, h: e.frame ? e.frame.h : 0 }));
+/** The rows of the window this control stands in. Another window of the same program can lie behind it, and what stands there at the same height is no neighbour. `front`: the number of the window in front. */
+const ofWindow = (s, el, front = 0) => {
+  const f = el && el.frame; const all = (s && s.elements) || []; const x = f ? f.x + f.w / 2 : NaN; const y = f ? f.y + f.h / 2 : NaN; const name = plain(el && el.label);
+  const same = all.filter((e) => e.windowIndex != null && e.center && e.kind === el.kind && Math.abs(e.center.x - x) <= 4 && Math.abs(e.center.y - y) <= 4 && plain(e.label) === name); const mine = same.find((e) => e.windowIndex === front) || same.sort((b, c) => b.windowIndex - c.windowIndex)[0];
+  return ofSnapshot(mine ? { elements: all.filter((e) => e.windowIndex == null || e.windowIndex === mine.windowIndex) } : s);
+};
 /** Without what is of the same kind and size as this one but reads differently: cards or keys side by side are no names of a row, and they may say something else after a click. */
 const noPeers = (items, el) => { const f = el && el.frame; const own = f ? plain(el.label) : ''; return f && f.w > 0 ? items.filter((i) => !(i.kind === el.kind && Math.abs(i.w - f.w) <= 2 && Math.abs(i.h - f.h) <= 2 && plain(i.words) !== own)) : items; };
 /** The rows of the screen as it was told in words, in pixels of the picture. The place is the last pair of numbers: a row can say "1,200 points" itself. */
@@ -35,4 +41,4 @@ const wentAway = (was, items, me) => !!was && items.some((i) => Math.abs(i.y - m
 const FINAL = /\b(?:delete|remove|erase|trash|discard|wipe|uninstall|revoke|unsubscribe|deactivate|cancel)\b/i;
 /** What stands beside this control now, when it is surely another row than the one it was meant in; otherwise ''. Where something is taken away for good, everything beside it counts as the name of its row. */
 const movedRow = (was, items, el, me) => { const list = FINAL.test(String((el && el.label) || '')) || wentAway(was, items, me) ? items : noPeers(items, el); return otherRow(was, list, me, onPage(list, el)); };
-module.exports = { beside, otherRow, ofSnapshot, ofLines, plain, noPeers, movedRow, BETWEEN };
+module.exports = { beside, otherRow, ofSnapshot, ofWindow, ofLines, plain, noPeers, movedRow, BETWEEN };

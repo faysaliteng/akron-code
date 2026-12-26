@@ -17,6 +17,7 @@ All notable changes to **Akron Code** are documented here.
 - **The programmers' tools of a browser stay closed,** and no code goes into a page, unless your order is about them.
 - **Card fields are black** in every picture SwoopDive sends to an AI, and what stands in them is told to no AI. They are known by their words in 17 languages.
 - **Windows:** sliders in the newest Edge, which goes on telling the old value after a pull. The small window of Akron Code stays on top while SwoopDive works.
+- **What lights up for a moment** is always told to the AI; sometimes it was lost, and the job began again. A second window of the same browser behind no longer makes SwoopDive refuse a right click.
 - **On a Mac, SwoopDive can follow a moving thing** and watch places for a signal, as long as the program it works in is in front. It is not reliable while you work in another window. We tried it in SwoopDive's own app, not inside Akron Code yet.
 
 **The chat**

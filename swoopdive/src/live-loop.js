@@ -289,7 +289,7 @@ function createLiveLoop(deps = {}) {
     /** The target app's snapshot (pid, name, password-field masks, front window) — cheap, read before a frame goes out. */
     const rowOf = (el, at) => ({ name: `${el.kind} ${rows.plain(el.label)}`, y: el.frame ? el.frame.y + el.frame.h / 2 : at.y });
     /** The same button is there, but in another row than the one it was meant in. */
-    const anotherRow = async (was, el, at) => { try { return rows.movedRow(was, rows.ofSnapshot(await appSnapshot()), el, rowOf(el, at)); } catch (_) { return ''; } };
+    const anotherRow = async (was, el, at) => { try { const s = await appSnapshot(); return rows.movedRow(was, rows.ofWindow(s, el, frontWindow(s)), el, rowOf(el, at)); } catch (_) { return ''; } };
     /** Is this the thing that was told at that place, by its name? */
     const isThing = (e, t) => !!e && [e.label, e.value].some((x) => !!x && rows.plain(x) === rows.plain(t.label));
     /** Where the things of that name and kind stand now: `here`, at the place that was told, and the others. */
@@ -1060,7 +1060,7 @@ function createLiveLoop(deps = {}) {
       // Several clicks planned on one picture: what lies under each point is noted before the first step, and has to be there still.
       if (Array.isArray(a.ahead) && fr) { r.plan = []; await makeWay(a.ahead.slice(0, 100).map((p) => (p && p.x != null ? toPoint(p.x, p.y, fr.meta) : null))); for (const p of a.ahead.slice(0, 100)) { const at = p && p.x != null ? toPoint(p.x, p.y, fr.meta) : null; const e = at ? elFromHit(await elementAt(at)) : null; r.plan.push(e ? { under: `${e.kind} "${e.label}"`, el: e, at } : { under: '' }); }
         // The same button in several rows: what stands beside each of them is noted, for the rows may move up.
-        const twins = r.plan.filter((p, i) => p.el && p.el.label && r.plan.some((q, j) => j !== i && q.under === p.under)); if (twins.length && engine) { try { const all = rows.ofSnapshot(await appSnapshot()); for (const p of twins) p.beside = rows.beside(all, rowOf(p.el, p.at)); } catch (_) {} } }
+        const twins = r.plan.filter((p, i) => p.el && p.el.label && r.plan.some((q, j) => j !== i && q.under === p.under)); if (twins.length && engine) { try { const s = await appSnapshot(); for (const p of twins) p.beside = rows.beside(rows.ofWindow(s, p.el, frontWindow(s)), rowOf(p.el, p.at)); } catch (_) {} } }
       switch (call.name) {
         case 'look':
           if (a.x != null && a.y != null) { const at = toPoint(a.x, a.y, fr ? fr.meta : frameMeta); return finish(at ? { ok: true, zoom: true, closer: closerRegion(at, fr ? fr.meta : frameMeta), reason: 'The newest frame is the enlarged part around that point, with its own size and coordinates.' } : { ok: false, reason: 'that point is outside the picture' }); }

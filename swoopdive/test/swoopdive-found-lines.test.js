@@ -216,3 +216,12 @@ test('found: the user said yes, and the AI only asks once more: it is told so on
   const b = await go([again, 'done | The draft is gone. Which mail do you mean?'], GO('Shall I send it?')); assert.deepStrictEqual([b.r.status, b.r.message, clicked(b.w).length, b.f.asked.length], ['done', 'The draft is gone. Which mail do you mean?', 0, 2]);
   const c = await go([again], LINES.yes('send', 'Shall I send it?')); assert.deepStrictEqual([c.r.status, c.f.asked.length], ['done', 1], 'without a clear yes the question stands');
 });
+
+test('found: what lit up between two readings of the screen is told, also when the first of them brought no other words and the next one comes by itself', async () => {
+  const lights = 'Meanwhile at 590,350, oldest first: gray 0.9 s, light gray 0.4 s, purple 0.9 s; now light gray'; const quiet = { content: [{ type: 'text', text: 'Done.' }], drawn: true, whole: false, rich: true, screen: `Screen 2: the words and controls are the same as on screen 1, but the picture has changed.\n\n${lights}` };
+  for (const next of [{ screen: 'Screen 3, only what is different from screen 2:\n+ "Now click them" heading 5,9', whole: false }, { screen: 'Screen 3, all of it:\n"Now click them" heading 5,9', whole: true }]) {
+    const d = desk([quiet, 'Job ended (done): Thank you']); const news = [{ content: [{ type: 'text', text: 'Done.' }], rich: true, brings: true, ...next }]; d.news = ({ ms } = {}) => ({ done: ms ? Promise.resolve(news.shift() || null) : new Promise(() => {}), quiet: async () => null });
+    const { asked } = await drive({ tools: d }, 'openai', [sent.openai(['wait\nlook\n'], 'stop'), sent.openai(['done Now click them | It is over.\n'], 'stop')], 'remember the order');
+    const second = JSON.parse(asked[1]).pop(); const heard = typeof second.content === 'string' ? second.content : second.content.map((x) => x.text || '').join('\n'); assert.ok(heard.includes(lights), heard); assert.ok(heard.includes('Now click them')); assert.ok(heard.indexOf(lights) < heard.indexOf('Now click them')); assert.strictEqual(heard.includes('Screen 2:'), !next.whole, 'the old words are not told beside a whole new screen');
+  }
+});

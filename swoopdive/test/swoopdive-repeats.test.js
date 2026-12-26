@@ -25,3 +25,14 @@ test('rows: an entry of the browser\'s side bar at the same height is no neighbo
   // What told the row apart may stand outside the page: it is still there, so nothing has moved.
   assert.strictEqual(rows.movedRow({ words: ['favorites'], tol: 18 }, rows.ofSnapshot({ elements: [page, el, ...side, text('Edit', 400, 402)] }), el, me), '');
 });
+
+test('rows: what stands in another window behind, at the same height, is no neighbour; the window the control stands in is asked', () => {
+  const rows = require('../src/rows'); const at = (label, x, y, windowIndex, kind = 'text', w = 60, h = 16) => ({ kind, label, windowIndex, center: { x, y }, frame: { x: x - w / 2, y: y - h / 2, w, h } });
+  const el = { kind: 'button', label: '?', frame: { x: 640, y: 340, w: 120, h: 120 } }; const me = { name: 'button ', y: 400 }; const was = { words: ['pepper'], tol: 18 };
+  const front = [at('Test row', 700, 450, 1, 'web area', 800, 700), at('?', 700, 400, 1, 'button', 120, 120)]; const behind = [at('Recently Viewed', 600, 402, 2), at('Safari Extensions', 800, 398, 2)];
+  const moved = (elements, f = 1) => rows.movedRow(was, rows.ofWindow({ elements }, el, f), el, me);
+  assert.strictEqual(moved([...front, ...behind]), ''); assert.strictEqual(moved([...behind, ...front]), ''); assert.strictEqual(moved([...front, ...behind, at('Salt', 500, 402, 1)]), 'salt', 'its own window has moved');
+  // The same control in both windows: the one in front counts. Not found at all, or a list without windows: everything counts, as before.
+  assert.strictEqual(moved([...front, ...behind, at('?', 700, 400, 2, 'button', 120, 120)]), ''); assert.strictEqual(moved([...front, ...behind, at('?', 700, 400, 2, 'button', 120, 120)], 2), 'recently viewed, safari extensions');
+  assert.strictEqual(moved([at('Salt', 500, 402, 2)]), 'salt'); assert.strictEqual(moved([{ ...at('Salt', 500, 402), windowIndex: undefined }]), 'salt');
+});
