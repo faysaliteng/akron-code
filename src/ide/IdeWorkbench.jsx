@@ -189,7 +189,7 @@ export function IdeWorkbench({
     setTreeLeft({ partial: got.partial, cut: got.cut });
   }, [readNodes]);
   const readFolder = useCallback((relPath) => readNodes({ under: relPath }), [readNodes]);
-  const readAllFiles = useCallback(() => readNodes({ maxEntries: 50000, maxDepth: 24 }), [readNodes]);
+  const readAllFiles = useCallback(() => readNodes({ maxEntries: 200000, maxDepth: 24 }), [readNodes]);
   const filesExcludeSeen = useRef(filesExcludeKey);
   useEffect(() => {
     if (filesExcludeSeen.current === filesExcludeKey) return;
