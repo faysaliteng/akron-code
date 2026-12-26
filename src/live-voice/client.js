@@ -1,7 +1,7 @@
 // The window's half of the voice (the other half: electron/voice/service.js): it opens the microphone when it is told
 // to, plays what is read aloud, and tells the components what is going on. There is one of it per window. Nothing here
 // runs until somebody uses the voice: no microphone, no audio graph, no speech process.
-import { tf } from '../i18n-dom.js';
+import { getUiLocale, tf } from '../i18n-dom.js';
 import { servicePatch } from './settings.mjs';
 
 const OFF = Object.freeze({ standby: false, mic: false, ready: false, dictating: '', talk: '', by: '', reading: '', name: 'Akron' });
@@ -24,7 +24,7 @@ function attach() {
     if (!e || e.type !== 'voice') return;
     if (e.kind === 'mic') { mic(e.on); return; } if (e.kind === 'sound') { play(e); return; } if (e.kind === 'speak') { speak(e); return; }
     if (e.kind === 'hush') silence();
-    if (e.kind === 'state') { const next = {}; for (const k of Object.keys(OFF)) next[k] = e[k]; state = next; at = e.at || 0; for (const f of [...states]) f(); if (e.called) tell({ kind: 'called' }); if (e.error) tell({ kind: 'error', text: e.error }); return; }
+    if (e.kind === 'state') { const next = {}; for (const k of Object.keys(OFF)) next[k] = e[k]; state = next; at = e.at || 0; for (const f of [...states]) f(); if (e.called) tell({ kind: 'called' }); if (e.error) tell({ kind: 'error', text: tf(e.error) }); return; }
     tell(e);
   });
 }
@@ -69,12 +69,13 @@ function play({ samples, rate, n }) {
 }
 let first = 0;
 const spoken = (n) => { first = 0; ask('spoken', { n }); };
+const languageName = (lang) => { try { return new Intl.DisplayNames([getUiLocale() || 'en'], { type: 'language' }).of(lang); } catch (_) { return lang; } };
 /** The computer's own voice, for a language the natural ones do not speak or while they are not there. Only voices that work without the internet. */
 async function speak({ text, lang, n }) {
   const mine = turn; const synth = window.speechSynthesis; const all = synth ? await voices(synth) : []; if (mine !== turn) return;
   if (!all.length) { const a = window.autobot; if (a && a.speak) { try { const r = await a.speak(text); if (r && !r.ok && r.error) once(r.error); } catch (_) {} } if (mine === turn) spoken(n); return; } // Linux: the computer's speech program
   const own = all.filter((v) => v.localService && v.lang.toLowerCase().split(/[-_]/)[0] === lang);
-  if (!own.length) { const r = await ask('noVoice', { lang }); once((r && r.text) || ''); if (mine === turn) spoken(n); return; } // another language's voice would spell it out
+  if (!own.length) { once(tf('This computer has no voice for {language}. Its system settings may offer one to add.', { language: languageName(lang) })); if (mine === turn) spoken(n); return; } // another language's voice would spell it out
   const u = new SpeechSynthesisUtterance(text); u.lang = own[0].lang; u.voice = own.find((v) => v.default) || own[0]; u.onend = u.onerror = () => { if (mine === turn && !synth.pending) spoken(n); }; synth.speak(u);
 }
 /** The list of voices comes a moment after it was asked for the first time. */

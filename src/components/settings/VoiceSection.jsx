@@ -40,7 +40,7 @@ export function VoiceSection({ settings, setSettings }) {
   const used = info && info.models.find((m) => m.id === uses);
   const unknown = !!(lang && used && used.languages && !used.languages.includes(lang));
 
-  const get = async (id) => { setErr(''); setGetting({ id, part: 0 }); const r = await ask('get', { id }); setGetting(null); if (!r.ok && r.error) setErr(r.error); await refresh(); return r.ok; };
+  const get = async (id) => { setErr(''); setGetting({ id, part: 0 }); const r = await ask('get', { id }); setGetting(null); if (!r.ok && r.error) setErr(tf(r.error)); await refresh(); return r.ok; };
   const drop = async (id) => { await ask('drop', { id }); refresh(); };
   const test = useVoiceDictation({
     engine, lang, by: 'settings',
@@ -144,7 +144,7 @@ export function VoiceSection({ settings, setSettings }) {
         <h3><Icon name="Voice" size={14} /> Talk</h3>
         <p className="muted" style={{ marginTop: 0 }}>Turn on “Voice conversation” in the answer tools of the message box: Akron listens, sends when you have finished, reads the answer and listens again. Say “stop” to end what it does.</p>
         <label className="check"><input type="checkbox" checked={own && settings.voiceWake === true} disabled={!own || !uses} onChange={(e) => wake(e.target.checked)} /> Start a talk when I say its name</label>
-        <p className="muted" style={{ margin: '2px 0 8px' }}>The microphone then stays open while Akron Code runs, also when nobody speaks for hours. What is heard is worked on on this computer only, and forgotten unless the name was said.</p>
+        <p className="muted" style={{ margin: '2px 0 8px' }}>The microphone then stays open while Akron Code runs, also when nobody speaks for hours. What it hears stays on this computer and is forgotten at once, unless its name was said.</p>
         <div className="row">
           <label>Its name
             <input type="text" value={name} maxLength={30} disabled={!own} onChange={(e) => setName(e.target.value)} onBlur={callName} onKeyDown={(e) => { if (e.key === 'Enter') callName(); }} />

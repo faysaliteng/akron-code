@@ -67,7 +67,7 @@ function register({ ipcMain, electron = {}, broadcast = () => {}, note, create =
     ear: (p, wc) => the().ear(!!p.on, wc),
     once: async (p) => { const s = p.samples; if (!(s instanceof Float32Array) || s.length < 1600 || s.length > 16000 * 300) return { ok: false }; const v = the(); return v.able() ? { ok: true, text: await v.once(s, p.lang) } : { ok: false, none: true }; },
     get: async (p, wc) => { const id = String(p.id || ''); const r = await the().get(id, (part) => emit({ kind: 'get', id, part }, wc)); return r; }, stopGet: () => (service ? service.stopGet() : { ok: true }),
-    drop: (p) => the().drop(String(p.id || '')), noVoice: (p) => ({ ok: true, text: the().noVoice(p.lang) }),
+    drop: (p) => the().drop(String(p.id || '')),
   };
   ipcMain.handle('autobot:voice', async (e, payload) => {
     if (!trusted(e)) return { ok: false, error: 'Voice is for Akron\'s own window.' };

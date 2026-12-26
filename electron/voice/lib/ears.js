@@ -7,7 +7,7 @@
  * A turn is `tap` (ends by itself at the end of speech) or `hold` (ends when the key is let go). The pause that ends a
  * tap depends on what was said so far: a stop word or a whole simple command needs none to speak of, a sentence more.
  */
-const { isStop, nearlyStop, hasStop, called, calledOther, calledBoth, nameIs } = require('./words');
+const { isStop, nearlyStop, hasStop, called, calledOther, calledBoth, nameIs } = require('../call');
 const heard = () => ''; // simple commands that need no AI are SwoopDive's own; here every sentence is one for the chat
 const RATE = 16000; const ms = (n) => Math.round((n * RATE) / 1000);
 const LIMITS = { whole: 280, open: 650, more: 1000 }; // ms of silence
