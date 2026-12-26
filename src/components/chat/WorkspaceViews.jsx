@@ -789,6 +789,13 @@ function ChatViewInner({ MessageComponent, provider = null, renderLiveSegments, 
     }
     return out;
   }, [messages]);
+  // The list is made anew only when something in it changed. Beside the code editor this view is drawn again at every letter,
+  // and in a chat of 2,000 messages going through all of them took three times as long as everything else.
+  const tasksAtEnd = live ? 0 : bgTasksCount;
+  const drawnMessages = useMemo(
+    () => MessageComponent && messages.map((m, i) => (i < from ? null : <ErrorBoundary key={m.id} scope="message"><MessageComponent m={m} convId={convId} cwd={cwd} idx={i} turnLabel={turnPrompts[i]} subAgentCount={Array.isArray(m.subAgents) ? m.subAgents.length : 0} taskCount={i === lastAssistantIdx ? tasksAtEnd : 0} uiSettings={uiSettings} clock={clock} {...steady} /></ErrorBoundary>)),
+    [MessageComponent, messages, from, convId, cwd, turnPrompts, lastAssistantIdx, tasksAtEnd, uiSettings, clock, ...Object.values(steady)], // eslint-disable-line react-hooks/exhaustive-deps
+  );
   const liveTurnLabel = useMemo(() => {
     for (let i = (messages || []).length - 1; i >= 0; i--) {
       if (messages[i] && messages[i].role === 'user') {
@@ -1058,7 +1065,7 @@ function ChatViewInner({ MessageComponent, provider = null, renderLiveSegments, 
         </div>
       )}
       {MessageComponent && conv && <ArchivedHistory conv={conv} MessageComponent={MessageComponent} onRestore={onRestoreArchive} messageProps={{ convId, cwd, uiSettings, copyMessage, editMessage, deleteMessage, retryMessage, forkFromMessage, shareFromMessage, onOpenReview, onPromptAction, onOpenInIde, onOpenMediaStudio, onConfigureMediaKey }} />}
-      {MessageComponent && messages.map((m, i) => (i < from ? null : <ErrorBoundary key={m.id} scope="message"><MessageComponent m={m} convId={convId} cwd={cwd} idx={i} turnLabel={turnPrompts[i]} subAgentCount={Array.isArray(m.subAgents) ? m.subAgents.length : 0} taskCount={i === lastAssistantIdx && !live ? bgTasksCount : 0} uiSettings={uiSettings} clock={clock} {...steady} /></ErrorBoundary>))}
+      {drawnMessages}
       {live && <div className="msg assistant">
         {(!uiSettings || uiSettings.showAvatars !== false) && <div className="avatar avatar-assistant"><Logo size={20} /></div>}
         <div className="body">

@@ -173,6 +173,8 @@ test('a message is held back by React.memo: its handlers stay the same and call 
   const views = read('src', 'components', 'chat', 'WorkspaceViews.jsx');
   const line = views.split('\n').find((l) => /messages\.map\(\(m, i\) => \(i < from/.test(l));
   assert.match(line, /\{\.\.\.steady\}/);
+  assert.match(views, /const drawnMessages = useMemo\(\s*\(\) => MessageComponent && messages\.map/, 'and the list itself is made only when something in it changed');
+  assert.match(views, /tasksAtEnd, uiSettings, clock, \.\.\.Object\.values\(steady\)\]/);
   assert.doesNotMatch(line, /=>[^(]*onTogglePane|=\{copyMessage\}/, 'no handler made anew in the row');
 });
 
