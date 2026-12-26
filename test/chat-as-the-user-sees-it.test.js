@@ -150,6 +150,15 @@ test('a long chat opens with its last messages, the earlier ones follow, and not
   assert.match(read('src', 'App.jsx'), /drawAll=\{Boolean\(pendingScroll\)\}/);
 });
 
+test('a long chat that was left while its beginning still came in opens at its end again, not with all that had been drawn', () => {
+  const { h, next, mod } = tailHook();
+  next(); next(); next(); // 400 messages, 24 + 3 x 40 of them drawn
+  assert.equal(h.result, 400 - mod.TAIL_FIRST - 3 * mod.TAIL_STEP);
+  assert.equal(h.rerender({ id: 'b', n: 3, all: false }), 0);
+  assert.equal(h.rerender({ id: 'a', n: 400, all: false }), 400 - mod.TAIL_FIRST);
+  assert.ok(next(), 'and its earlier messages follow'); assert.equal(h.result, 400 - mod.TAIL_FIRST - mod.TAIL_STEP);
+});
+
 test('a message is held back by React.memo: its handlers stay the same and call today\'s one', () => {
   const react = miniReact();
   const { useSteadyHandlers } = loadWith(react, 'src/hooks/useChatTail.js');

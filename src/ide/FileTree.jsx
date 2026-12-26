@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState, useMemo, useRef, useSyncExternalStore } from 'react';
+import { useSteadyHandlers } from '../hooks/useChatTail.js';
 import { useDismiss } from '../utils/appHelpers.jsx';
 import { shortcutLabels } from './shortcuts';
 import { tf } from '../i18n-dom.js';
@@ -157,7 +158,7 @@ function CutNote({ cut, depth }) {
   return <div className="ide-tree-cut" style={{ paddingLeft: `${22 + depth * 13}px` }}>{tf('{count} more are not shown here. Quick open finds every file.', { count: cut.toLocaleString() })}</div>;
 }
 
-export function FileTree({
+function FileTreeView({
   cwd,
   nodes = [],
   cut = 0,
@@ -346,4 +347,12 @@ export function FileTree({
       )}
     </div>
   );
+}
+
+const TreeOfToday = React.memo(FileTreeView);
+
+/** The list is drawn again when something in it changed, not at every letter typed into the editor beside it: in a project
+ *  with thousands of files that was most of the time between a letter and its picture. */
+export function FileTree({ cwd, nodes, cut, gitStatus, activeFile, Icon, ...handlers }) {
+  return <TreeOfToday cwd={cwd} nodes={nodes} cut={cut} gitStatus={gitStatus} activeFile={activeFile} Icon={Icon} {...useSteadyHandlers(handlers)} />;
 }
