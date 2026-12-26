@@ -31,13 +31,14 @@
 .response-action-btn.reading { color: var(--accent-text); }
 /* Settings, Voice & Dictation */
 .voice-model > span:first-child { min-width: 0; }
-.voice-tag { margin-left: 8px; font-style: normal; font-size: 11px; color: var(--text-300); }
+.voice-tag { margin-inline-start: 8px; font-style: normal; font-size: 11px; color: var(--text-300); }
 .voice-tag.on { color: var(--accent-text); }
 .voice-btns, .voice-load { display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; }
 .voice-load-bar { width: 120px; height: 4px; border-radius: 999px; background: var(--bg-300); overflow: hidden; }
 .voice-load-bar > span { display: block; height: 100%; background: var(--accent); }
 .voice-test { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
-.voice-test .muted { margin: 0; }
+.voice-test .muted { margin: 0; font-size: 12px; }
+.voice-model .btn-mini { white-space: nowrap; }
 .voice-heard { flex: 1 1 100%; order: 1; }
 .voice-warn { color: var(--bad-ink, #f87171); font-size: var(--fs-caption); margin: 8px 0 0; }
 

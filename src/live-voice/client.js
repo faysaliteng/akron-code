@@ -47,7 +47,7 @@ async function mic(on) {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 }, video: false });
     l = { stream, ctx: null, from: null }; if (mine !== wanted) { shut(l); return; } line = l;
     l.ctx = new AudioContext({ sampleRate: 16000 }); await l.ctx.audioWorklet.addModule(new URL('voice/mic-worklet.js', document.baseURI).href); if (mine !== wanted) { shut(l); return; }
-    const node = new AudioWorkletNode(l.ctx, 'samples', { numberOfOutputs: 0 }); node.port.onmessage = (e) => { if (mine === wanted) window.autobot.voiceSound(e.data); };
+    const node = new window.AudioWorkletNode(l.ctx, 'samples', { numberOfOutputs: 0 }); node.port.onmessage = (e) => { if (mine === wanted) window.autobot.voiceSound(e.data); };
     l.from = l.ctx.createMediaStreamSource(stream); l.from.connect(node); await l.ctx.resume();
     stream.getAudioTracks()[0].addEventListener('ended', () => { if (mine === wanted) failed(tf('The microphone was unplugged.')); });
     if (!watching) { watching = true; let late; navigator.mediaDevices.addEventListener('devicechange', () => { clearTimeout(late); late = setTimeout(() => { if (state.standby && !state.mic) ask('devices'); }, 800); }); } // another microphone is there
@@ -76,7 +76,7 @@ async function speak({ text, lang, n }) {
   if (!all.length) { const a = window.autobot; if (a && a.speak) { try { const r = await a.speak(text); if (r && !r.ok && r.error) once(r.error); } catch (_) {} } if (mine === turn) spoken(n); return; } // Linux: the computer's speech program
   const own = all.filter((v) => v.localService && v.lang.toLowerCase().split(/[-_]/)[0] === lang);
   if (!own.length) { once(tf('This computer has no voice for {language}. Its system settings may offer one to add.', { language: languageName(lang) })); if (mine === turn) spoken(n); return; } // another language's voice would spell it out
-  const u = new SpeechSynthesisUtterance(text); u.lang = own[0].lang; u.voice = own.find((v) => v.default) || own[0]; u.onend = u.onerror = () => { if (mine === turn && !synth.pending) spoken(n); }; synth.speak(u);
+  const u = new window.SpeechSynthesisUtterance(text); u.lang = own[0].lang; u.voice = own.find((v) => v.default) || own[0]; u.onend = u.onerror = () => { if (mine === turn && !synth.pending) spoken(n); }; synth.speak(u);
 }
 /** The list of voices comes a moment after it was asked for the first time. */
 const voices = (synth) => { const now = synth.getVoices(); if (now.length) return Promise.resolve(now); return new Promise((done) => { const f = () => { clearTimeout(t); synth.removeEventListener('voiceschanged', f); done(synth.getVoices()); }; const t = setTimeout(f, 700); synth.addEventListener('voiceschanged', f); }); };

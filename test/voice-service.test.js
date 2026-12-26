@@ -88,9 +88,13 @@ test('speaking over the answer: it falls silent, and what is said is the next me
   s.e().tell({ kind: 'final', id, text: 'No, wait, a shorter one.' }); assert.equal(s.of('heard').text, 'No, wait, a shorter one.'); s.e().tell({ kind: 'nothing' }); s.v.close();
 });
 
-test('a goodbye ends a talk that was begun by the name, in the languages of the app', () => {
-  const { allBye } = require(`${V}service`); for (const t of ['Thank you, goodbye.', 'Danke, tschüss.', 'Tschüss!', 'Das war alles, danke.', 'धन्यवाद', 'ধন্যবাদ', 'Merci.', 'Nada más, gracias.']) assert.equal(allBye(t), true, t);
-  for (const t of ['Thank you, now open the file.', 'No, the other one.', '']) assert.equal(allBye(t), false, t);
+test('a goodbye ends every talk, thanks only one that was begun by the name, and a bare no is an answer', () => {
+  const { ending } = require(`${V}call`);
+  for (const t of ['Thank you, goodbye.', 'Danke, tschüss.', 'Tschüss!', 'Merci, au revoir.', 'Gracias, adiós.', 'धन्यवाद, अलविदा।', 'شكرا، مع السلامة', '再见。']) assert.equal(ending(t), 'bye', t);
+  for (const t of ['Das war alles, danke.', 'धन्यवाद', 'ধন্যবাদ', 'Merci.', 'Nada más, gracias.', 'No, thank you.']) assert.equal(ending(t), 'thanks', t);
+  for (const t of ['Thank you, now open the file.', 'No, the other one.', 'No.', 'Nein!', 'না', '', null]) assert.equal(ending(t), '', String(t));
+  const s = stage(); s.v.talk(W); const say = (text) => { s.e().tell({ kind: 'final', id: s.e().last('write').id, text }); const h = s.of('heard'); s.v.next(); return h.bye; };
+  assert.equal(say('Tell me a story.'), false); assert.equal(say('Thanks.'), false); assert.equal(say('Thank you, goodbye.'), true); s.v.close();
 });
 
 test('"stop" in a talk ends what is at work and is no message', () => {

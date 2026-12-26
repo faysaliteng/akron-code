@@ -8,7 +8,7 @@
  * speech process, an unplugged microphone, a sleep) is tried again until the user turns it off.
  */
 const { VOICES, SPEAKS } = require('./lib/mouth');
-const { isStop, isBye, nameIs, called, langOf } = require('./call');
+const { isStop, ending, nameIs, called, langOf } = require('./call');
 const { createOneEar } = require('./lib/one-ear');
 const { join } = require('./writer');
 
@@ -20,8 +20,6 @@ const WAITS = [1000, 3000, 10000, 30000, 60000]; const STEADY = 30000;
 const LOADS = 45000; const STUCK = 30000; const WRITES = 30000; const UNHEARD = 8 * 16000; const FAILS = 3;
 const LANGUAGES = ['', 'en', 'de', 'fr', 'es', 'it', 'pt', 'nl', 'pl', 'ru', 'uk', 'tr', 'ar', 'hi', 'bn', 'zh', 'ja', 'ko', 'sv', 'da', 'fi', 'cs', 'el', 'ro', 'hu', 'id', 'vi', 'th', 'fa'];
 const two = (l) => String(l || '').toLowerCase().split(/[-_]/)[0];
-/** "Thank you, goodbye.": every part of it says that the talk is over. */
-const allBye = (text) => { const parts = String(text || '').split(/[,.!?;:।。，！]+/).map((t) => t.trim()).filter(Boolean); return parts.length > 0 && parts.every(isBye); };
 const line = (e) => String((e && e.message) || e || '').split('\n')[0].slice(0, 200);
 /** A name somebody can call: letters, at most three words. */
 const cleanName = (n) => { const t = String(n || '').normalize('NFC').replace(/[^\p{L}\p{M}\p{N}\s'’-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 30); return /\p{L}{2}/u.test(t) && t.split(' ').length <= 3 ? t : 'Akron'; };
@@ -122,7 +120,7 @@ function createVoiceService({ shelf, engine: engineDir, spawn, mouth: createMout
     if (talk.by === 'name') { const mine = talk; talk.late = unref(setTimeout(() => { if (talk === mine && talk.phase === 'listening') endTalk(); }, ms || nextMs)); }
   }
   /** Something was said to Akron: the window sends it to the chat, or stops what is at work. */
-  function message(text) { talk.phase = 'thinking'; talk.was = ''; talk.id = ''; clearTimeout(talk.late); talk.turns = (talk.turns || 0) + 1; tell(); emit({ kind: 'heard', text, stop: isStop(text), bye: talk.by === 'name' && talk.turns > 1 && allBye(text) }, talk.to); }
+  function message(text) { talk.phase = 'thinking'; talk.was = ''; talk.id = ''; clearTimeout(talk.late); talk.turns = (talk.turns || 0) + 1; const over = ending(text); tell(); emit({ kind: 'heard', text, stop: isStop(text), bye: over === 'bye' || (over === 'thanks' && talk.by === 'name' && talk.turns > 1) }, talk.to); }
   function endTalk() { if (!talk) return; clearTimeout(talk.late); const { id } = talk; talk = null; post({ op: 'drop', id }); post({ op: 'cancel' }); hush(); wake(); sound(); tell(); }
 
   // ---- reading aloud -------------------------------------------------------------------------------------------------
@@ -188,4 +186,4 @@ function createVoiceService({ shelf, engine: engineDir, spawn, mouth: createMout
   };
   return api;
 }
-module.exports = { createVoiceService, clean, cleanName, allBye, LANGUAGES, NEXT, PAUSE };
+module.exports = { createVoiceService, clean, cleanName, LANGUAGES, NEXT, PAUSE };
