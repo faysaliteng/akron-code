@@ -103,6 +103,14 @@ test('a broken connection goes on where it stopped', async () => {
   assert.match(s.asked[1].range, /^bytes=[1-9]\d*-$/, 'only the rest is asked for');
 });
 
+test('an unpacker that has read enough and stops listening is no failure; a broken file is one', async () => {
+  const tar = zlib.zstdDecompressSync(archive(FAKE.git));
+  const s = await setup({ git: zlib.zstdCompressSync(Buffer.concat([tar, Buffer.alloc(3e7)])), node: Buffer.concat([zlib.zstdCompressSync(zlib.zstdDecompressSync(archive({ ...FAKE.node, 'lib/big': noise(2e6) }))).subarray(0, 1e6), Buffer.from('not the rest')]) });
+  assert.deepEqual(await parts.need('git'), { ok: true, dir: s.at('git', 'current') });
+  assert.equal((await parts.need('node')).ok, false);
+  assert.equal(parts.dirOf('node'), '');
+});
+
 test('a server that starts from the beginning again is no harm; one that stops sending is left', async () => {
   const s = await setup({ node: { ...FAKE.node, 'lib/big': noise(1e6) } }, {
     serve: (req, res, body, asked) => {

@@ -211,7 +211,8 @@ async function unpack(file, into) {
   const fed = require('stream/promises').pipeline(fs.createReadStream(file), zlib.createZstdDecompress({ params: { [zlib.constants.ZSTD_d_windowLogMax]: 27 } }), tar.stdin);
   const [a, b] = await Promise.allSettled([ended, fed]);
   if (a.status === 'rejected') throw a.reason;
-  if (b.status === 'rejected') throw b.reason;
+  // tar stops reading at the end of the archive, and what fills up its last block then finds nobody: no failure.
+  if (b.status === 'rejected' && !['EPIPE', 'ECONNRESET', 'EOF', 'ERR_STREAM_PREMATURE_CLOSE'].includes(b.reason && b.reason.code)) throw b.reason;
 }
 
 /** A virus scanner holds new files for a moment on Windows: the move is tried again. */
