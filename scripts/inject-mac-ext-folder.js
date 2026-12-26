@@ -159,7 +159,7 @@ function packMac({ macApp, arch, outDir = RELEASE_DIR, output: to = 1, notarizeD
       '-volname', `Akron Code ${VER}`,
       '-srcfolder', stageDir,
       '-ov',
-      '-format', 'UDZO',
+      '-format', 'ULMO', // macOS 10.15 and later; the same 1.8.71 has 386 MB in it and 803 MB in UDZO
       dmgTmp,
     ]);
     if (fs.existsSync(dmgOut)) fs.unlinkSync(dmgOut);
