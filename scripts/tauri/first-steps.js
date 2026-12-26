@@ -144,7 +144,7 @@ async function run(bin, which, shots) {
         if (!places()) throw new Error('the command left no trace'); return `ran in ${path.basename(path.dirname(places()))}`;
       });
     }
-  } finally { await app.quit(); if (ai) ai.close(); if (home) fs.rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }
+  } finally { await app.quit(); if (ai) ai.close(); if (home) { require('./drive').endHosts(home); await sleep(300); } if (home) fs.rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }
   console.log(`${results.filter((r) => r.ok).length} of ${results.length}`);
   return results.every((r) => r.ok);
 }
