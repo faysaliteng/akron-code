@@ -112,7 +112,11 @@ function spawn(file, args = [], opts = {}) {
 
 /** Ends all terminals opened here and waits, at most `ms`; gives how many are left. */
 async function endAll({ ms = 1500 } = {}) {
-  return open.size ? wired.call('end_all', { ids: [...open.keys()], ms }) : 0;
+  if (!open.size) return 0;
+  const all = [...open.values()];
+  const left = await wired.call('end_all', { ids: all.map((t) => t.id), ms });
+  if (!left) await Promise.all(all.map((t) => t.gone)); // told by events that are on their way
+  return left;
 }
 
 module.exports = { spawn, rust, endAll, count: () => open.size };

@@ -95,28 +95,38 @@ function createOutputBatcher({ send, isGone = () => false, intervalMs = OUTPUT_F
 
 const FLOW_HIGH = 512 * 1024;
 const FLOW_LOW = 256 * 1024;
-const FLOW_STALL_MS = 1000;
+const FLOW_STALL_MS = 250;
+const FLOW_PART_MAX = 8 * 1024 * 1024;
 
 /**
  * Keeps a window from drowning in output: the window tells what it has drawn (ide:ptyAck), and a terminal that is more
- * than FLOW_HIGH characters ahead of that waits until FLOW_LOW are left. A window that says nothing for a second (it
- * is hidden and its timers sleep, or its page was exchanged) gets the next part all the same: no program waits for ever.
- * A page that never reports is sent everything, as before. set(id, on) lets a terminal go on or wait.
+ * than FLOW_HIGH characters ahead of that waits until FLOW_LOW are left. set(id, on) lets a terminal wait or go on.
+ * No program waits for ever: a window that says nothing for FLOW_STALL_MS (it is hidden and its timers sleep, or its
+ * page was exchanged) gets the next part all the same, and each part is twice the one before, so that a long build
+ * behind a hidden window is not held up. A page that never reports is sent everything, as before.
  */
 function createOutputFlow({ set, high = FLOW_HIGH, low = FLOW_LOW, stallMs = FLOW_STALL_MS } = {}) {
-  const st = new Map(); // id -> { ahead, reports, timer }
-  const get = (id) => { let s = st.get(id); if (!s) { s = { ahead: 0, reports: false, timer: null }; st.set(id, s); } return s; };
+  const st = new Map(); // id -> { ahead, limit, part, reports, timer }; with a timer it waits
   const go = (id, s) => { if (s.timer) { clearTimeout(s.timer); s.timer = null; set(id, true); } };
-  function look(id, s) {
-    if (s.timer ? s.ahead <= low : s.ahead <= high || !s.reports) { go(id, s); return; }
-    if (!s.timer) set(id, false);
+  const wait = (id, s) => {
     clearTimeout(s.timer);
-    s.timer = setTimeout(() => { s.ahead = low; go(id, s); }, stallMs);
+    s.timer = setTimeout(() => { s.limit = s.ahead + s.part; s.part = Math.min(s.part * 2, FLOW_PART_MAX); go(id, s); }, stallMs);
     if (s.timer.unref) s.timer.unref();
-  }
+  };
   return {
-    sent(id, n) { const s = get(id); s.ahead += n; if (!s.timer) look(id, s); },
-    drawn(id, n) { const s = st.get(id); if (!s || !(n > 0)) return; s.reports = true; s.ahead = Math.max(0, s.ahead - n); look(id, s); },
+    sent(id, n) {
+      let s = st.get(id);
+      if (!s) { s = { ahead: 0, limit: high, part: high - low, reports: false, timer: null }; st.set(id, s); }
+      s.ahead += n;
+      if (s.reports && !s.timer && s.ahead > s.limit) { set(id, false); wait(id, s); }
+    },
+    drawn(id, n) {
+      const s = st.get(id);
+      if (!s || !(n > 0)) return;
+      s.reports = true;
+      s.ahead = Math.max(0, s.ahead - n);
+      if (s.ahead <= low) { s.limit = high; s.part = high - low; go(id, s); } else if (s.timer) wait(id, s);
+    },
     drop(id) { const s = st.get(id); if (s) { st.delete(id); go(id, s); } },
   };
 }

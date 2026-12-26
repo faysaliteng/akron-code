@@ -253,15 +253,17 @@ impl Term {
     /// After an end that the app asked for: whatever the program had started has until `force_at`, then it is killed.
     fn sweep(&self) {
         let Some(mut left) = lock(&self.st).ending.as_mut().map(|e| std::mem::take(&mut e.family)) else { return };
-        for _ in 0..4 {
-            loop {
-                left.retain(sys::Proc::lives);
-                let force_at = lock(&self.st).ending.as_ref().map_or_else(Instant::now, |e| e.force_at);
-                if left.is_empty() || Instant::now() >= force_at {
-                    break;
-                }
-                std::thread::sleep(Duration::from_millis(5));
+        loop {
+            left.retain(sys::Proc::lives);
+            let force_at = lock(&self.st).ending.as_ref().map_or_else(Instant::now, |e| e.force_at);
+            if left.is_empty() || Instant::now() >= force_at {
+                break;
             }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // On a computer with too much to do even a killed process takes its time; one that hangs in the kernel stays.
+        let give_up = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < give_up {
             // Also what was started after the first look, by those that are left or in this terminal's session.
             left = sys::rest_of_family(self.pid, left);
             if left.is_empty() {
@@ -299,15 +301,8 @@ mod sys {
     use std::io::{ErrorKind, PipeReader, PipeWriter, Read, Write};
     use std::os::fd::{AsRawFd, RawFd};
     use std::os::unix::fs::OpenOptionsExt;
-    #[cfg(target_os = "macos")]
-    use std::os::unix::{ffi::OsStrExt, fs::PermissionsExt};
-    #[cfg(any(not(target_os = "macos"), test))]
-    use std::os::unix::process::CommandExt;
-    use std::os::unix::process::ExitStatusExt;
+    use std::os::unix::process::{CommandExt, ExitStatusExt};
     use std::path::Path;
-    #[cfg(target_os = "macos")]
-    use std::{ffi::CString, path::PathBuf};
-    #[cfg(any(not(target_os = "macos"), test))]
     use std::process::{Command, Stdio};
 
     use super::*;
@@ -383,56 +378,9 @@ mod sys {
     }
 
     /// Starts the program as the leader of a new session with this terminal as its own, with no other descriptor of
-    /// this process and with every signal as a program expects it. The Mac does it in one call, without the copy of
-    /// this whole process that a fork makes first (8 ms with Node in it, on the thread that draws nothing meanwhile).
-    #[cfg(target_os = "macos")]
-    pub fn spawn(start: &Start, tty: &Path) -> std::io::Result<i32> {
-        let text = |b: &[u8]| CString::new(b).map_err(|_| std::io::Error::from(ErrorKind::InvalidInput));
-        let file = text(program(start).as_os_str().as_bytes())?;
-        let (tty, cwd) = (text(tty.as_os_str().as_bytes())?, text(start.cwd.as_bytes())?);
-        let args = std::iter::once(&start.file).chain(&start.args).map(|a| text(a.as_bytes())).collect::<std::io::Result<Vec<_>>>()?;
-        let env = start.env.iter().map(|(k, v)| text(format!("{k}={v}").as_bytes())).collect::<std::io::Result<Vec<_>>>()?;
-        let list = |of: &[CString]| of.iter().map(|c| c.as_ptr().cast_mut()).chain([std::ptr::null_mut()]).collect::<Vec<_>>();
-        let (args_p, env_p) = (list(&args), list(&env));
-        let ok = |n: i32| if n == 0 { Ok(()) } else { Err(std::io::Error::from_raw_os_error(n)) };
-        let (mut attr, mut acts): (libc::posix_spawnattr_t, libc::posix_spawn_file_actions_t) = (std::ptr::null_mut(), std::ptr::null_mut());
-        let mut pid = 0;
-        // SAFETY: every pointer is to a value of this function that lives until its end; `attr` and `acts` are set up
-        // before use and freed once. All signals but the two that cannot be set go back to their default.
-        unsafe {
-            ok(libc::posix_spawnattr_init(&mut attr))?;
-            ok(libc::posix_spawn_file_actions_init(&mut acts))?;
-            let (mut all, mut none): (libc::sigset_t, libc::sigset_t) = std::mem::zeroed();
-            libc::sigfillset(&mut all);
-            libc::sigemptyset(&mut none);
-            const SETSID: i32 = 0x0400; // POSIX_SPAWN_SETSID of spawn.h, not in libc
-            let how = SETSID | libc::POSIX_SPAWN_CLOEXEC_DEFAULT | libc::POSIX_SPAWN_SETSIGDEF | libc::POSIX_SPAWN_SETSIGMASK;
-            let started = ok(libc::posix_spawnattr_setsigdefault(&mut attr, &all))
-                .and_then(|()| ok(libc::posix_spawnattr_setsigmask(&mut attr, &none)))
-                .and_then(|()| ok(libc::posix_spawnattr_setflags(&mut attr, how as _)))
-                // The first terminal that the leader of a session opens becomes its own.
-                .and_then(|()| ok(libc::posix_spawn_file_actions_addopen(&mut acts, 0, tty.as_ptr(), libc::O_RDWR, 0)))
-                .and_then(|()| ok(libc::posix_spawn_file_actions_adddup2(&mut acts, 0, 1)))
-                .and_then(|()| ok(libc::posix_spawn_file_actions_adddup2(&mut acts, 0, 2)))
-                .and_then(|()| ok(libc::posix_spawn_file_actions_addchdir_np(&mut acts, cwd.as_ptr())))
-                .and_then(|()| ok(libc::posix_spawnp(&mut pid, file.as_ptr(), &acts, &attr, args_p.as_ptr(), env_p.as_ptr())));
-            libc::posix_spawn_file_actions_destroy(&mut acts);
-            libc::posix_spawnattr_destroy(&mut attr);
-            started.map(|()| pid)
-        }
-    }
-
-    /// A name without a folder is looked for in the PATH that the program gets.
-    #[cfg(target_os = "macos")]
-    fn program(start: &Start) -> PathBuf {
-        let path = start.env.iter().find(|(k, _)| k == "PATH").map_or("/usr/bin:/bin", |(_, v)| v);
-        let found = || std::env::split_paths(path).map(|d| d.join(&start.file)).find(|f| f.metadata().is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0));
-        if start.file.contains('/') { None } else { found() }.unwrap_or_else(|| Path::new("/").join(&start.file))
-    }
-
-    /// The same by fork and exec, where one call cannot do it. (The tests run it on the Mac too.)
-    #[cfg(any(not(target_os = "macos"), test))]
-    pub fn spawn_by_fork(start: &Start, tty: &Path) -> std::io::Result<i32> {
+    /// this process and with every signal as a program expects it. (posix_spawn would save the copy that a fork makes of
+    /// this process, but on the Mac it cannot make the terminal the session's own: zsh then has no /dev/tty, no Ctrl-C.)
+    fn spawn(start: &Start, tty: &Path) -> std::io::Result<i32> {
         let tty = OpenOptions::new().read(true).write(true).custom_flags(libc::O_NOCTTY).open(tty)?;
         let same = || tty.try_clone().map(Stdio::from);
         let mut cmd = Command::new(&start.file);
@@ -460,11 +408,8 @@ mod sys {
         }
         Ok(cmd.spawn()?.id() as i32) // `await_exit` waits for it, by its number
     }
-    #[cfg(not(target_os = "macos"))]
-    use spawn_by_fork as spawn;
 
     /// Descriptors of this process that a started program would inherit by mistake (libraries of the system open some).
-    #[cfg(any(not(target_os = "macos"), test))]
     fn leaking() -> Vec<RawFd> {
         let all = std::fs::read_dir("/dev/fd").into_iter().flatten().flatten();
         all.filter_map(|e| e.file_name().to_str()?.parse::<RawFd>().ok())
@@ -957,22 +902,16 @@ mod tests {
         assert_eq!(Pty::new("true", &[]).unwrap().rest().1, 0); // found in PATH
     }
 
-    /// The two ways to start a program (one call on the Mac, fork and exec elsewhere) give it the same surroundings.
+    /// Asked of a program that does not take the terminal by itself, as bash does: without one of its own cat fails at once.
     #[test]
-    fn both_ways_to_start_are_equal() {
-        let script = "ps -o sess=,tpgid=,pgid= -p $$ | awk '{ print ($2 == $3) }'; ls /dev/fd | wc -l; tty | sed 's/[0-9]*$//'; : >/dev/tty && echo own; stty -a; pwd; env | sort; trap; yes | head -1 >/dev/null; echo ${PIPESTATUS[0]}";
-        let start = Start { file: "bash".into(), args: vec!["-c".into(), script.into()], env: vec![("PATH".into(), "/usr/bin:/bin".into()), ("A".into(), "আ b=c".into())], cwd: "/usr".into(), size: PtySize { rows: 24, cols: 80, pixel_width: 0, pixel_height: 0 } };
-        let told: Vec<String> = [sys::spawn, sys::spawn_by_fork].iter().map(|spawn| {
-            let pair = native_pty_system().openpty(start.size).unwrap();
-            spawn(&start, &pair.master.tty_name().unwrap()).unwrap();
-            let mut from = pair.master.try_clone_reader().unwrap();
-            drop(pair.slave);
-            let mut all = vec![];
-            let _ = from.read_to_end(&mut all);
-            String::from_utf8(all).unwrap()
-        }).collect();
-        assert_eq!(told[0], told[1]);
-        assert!(told[0].starts_with("1\r\n") && told[0].contains("own") && told[0].contains("/usr\r\n") && told[0].contains("A=আ b=c") && told[0].trim_end().ends_with("141"), "{}", told[0]);
+    fn the_terminal_is_the_programs_own() {
+        let p = Pty::new("cat", &["/dev/tty"]).unwrap();
+        p.op("write", json!({}), b"mine\n\x04");
+        let (out, code, _) = p.rest();
+        assert_eq!((String::from_utf8(out).unwrap().matches("mine").count(), code), (2, 0)); // typed, and given back by cat
+        let p = Pty::new("cat", &["/dev/tty"]).unwrap();
+        p.op("write", json!({}), b"\x03"); // Ctrl-C reaches it
+        assert_eq!(p.rest().2, libc::SIGINT as i64);
     }
 
     #[test]

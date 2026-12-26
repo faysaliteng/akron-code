@@ -33,6 +33,7 @@ function sh(script, o = {}) {
   t.says = async (what) => { assert.ok(await until(() => t.text.includes(what)), `${what} in ${JSON.stringify(t.text.slice(-300))}`); return t; };
   return t;
 }
+test.after(() => nativePty.endAll().catch(() => {}));
 const numbers = (text, name) => [...text.matchAll(new RegExp(`${name}=(\\d+)`, 'g'))].map((m) => Number(m[1]));
 
 test('without the library, or switched off, node-pty does it, and the log says so once', () => {
@@ -102,9 +103,9 @@ test('200 MB of output: whole, the memory stays small, the main thread stays fre
 test('a terminal that nobody reads stands still and loses nothing', rust, async () => {
   const t = sh('i=0; while [ $i -lt 100000 ]; do echo $i; i=$((i+1)); done; echo the-end');
   t.pause();
-  await sleep(500);
-  const at = t.text.length;
-  assert.ok(at > 0 && at < 400000, `${at}`);
+  // It fills the 256 KB that may be on their way, then the shell waits.
+  let at = -1; assert.ok(await until(async () => { const was = t.text.length; await sleep(300); at = t.text.length; return at > 0 && at === was; }));
+  assert.ok(at < 400000, `${at}`);
   await sleep(200);
   assert.strictEqual(t.text.length, at);
   t.resume();
@@ -161,7 +162,8 @@ test('the shell finds the same surroundings as with the Python helper', { skip: 
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'akron-pty-'));
   fs.writeFileSync(path.join(home, '.zprofile'), 'export FROM_PROFILE=yes\n');
   fs.writeFileSync(path.join(home, '.zshrc'), 'PS1="> "; unsetopt zle prompt_sp\n');
-  const ask = `echo "$-" | tr -d '\\n'; [[ -o login ]] && echo login; echo $FROM_PROFILE $0 $PWD; stty -a | tr -d - | sed 's/iutf8//'; stty size; env | sort | grep -v '^_='; ulimit -n; umask; ps -o sess=,stat= -p $$ | awk '{ print $1, substr($2, 1, 1) }'; jobs; : >/dev/tty && echo own; ls /dev/fd | wc -l; exit 5`;
+  // (Apple's Python adds __CF_USER_TEXT_ENCODING to the surroundings by itself; iutf8 is set on purpose, see pty.rs.)
+  const ask = `echo "$-" | tr -d '\\n'; [[ -o login ]] && echo login; echo $FROM_PROFILE $0 $PWD; stty -a | tr -d - | sed 's/iutf8//'; stty size; env | sort | grep -Ev '^(_|__CF_USER_TEXT_ENCODING)='; ulimit -n; umask; ps -o sess=,stat= -p $$ | awk '{ print $1, substr($2, 1, 1) }'; jobs; : >/dev/tty && echo own; ls /dev/fd | wc -l; exit 5`;
   const o = { cwd: home, cols: 91, rows: 31, shellBin: '/bin/zsh', shellArgs: ['-l', '-i', '-c', ask], env: { PATH: '/usr/bin:/bin', HOME: home, TERM: 'xterm-256color', LANG: 'en_US.UTF-8', SHELL: '/bin/zsh' } };
   const run = (start) => new Promise((resolve) => { let text = ''; start({ ...o, onData: (_i, d) => { text += d; }, onExit: (_i, code) => resolve({ code, text }) }); });
   const { startRustSession, startPipeOrPythonSession } = ide._internal;
@@ -204,7 +206,7 @@ test('quit while programs run: nothing stays behind, whatever way the app ends',
   const code = (end) => `
     const ide = require('./electron/ide/pty'); let text = '';
     for (let i = 0; i < 4; i++) { const r = ide.createPty({ cwd: '/', shell: '/bin/sh', localOnly: true }, { onData: (_i, d) => { text += d; } }); ide.writePty(r.id, ${JSON.stringify(program)} + '\\r'); }
-    const iv = setInterval(() => { const m = text.match(/\\b[kr]=\\d+/g) || []; if (m.length < 8) return; clearInterval(iv); require('fs').writeSync(1, m.join(' ') + '\\n'); ${end} }, 20);`;
+    const iv = setInterval(() => { const m = text.match(/[kr]=\\d+\\r/g) || []; if (m.length < 8) return; clearInterval(iv); require('fs').writeSync(1, m.join(' ') + '\\n'); ${end} }, 20);`;
   for (const [how, end] of [['shutdown, as at quit', 'ide.shutdown().then(() => { console.log("left", ide.hasActiveSessions()); process.exit(0); });'], ['process.exit', 'process.exit(0);'], ['an error nobody caught', 'throw new Error("on purpose");']]) {
     const child = spawn(process.execPath, ['-e', code(end)], { cwd: ROOT, env: process.env, stdio: ['ignore', 'pipe', 'ignore'] });
     let out = ''; child.stdout.on('data', (d) => { out += d; });
@@ -225,8 +227,7 @@ test('kept terminals come from Rust too: scroll-back, a client that does not rea
     assert.strictEqual(r.backend, 'rust-pty');
     hc.pause(r.id);
     hc.write(r.id, 'i=0; while [ $i -lt 90000 ]; do echo n$i; i=$((i+1)); done; echo all-$((1+1))\n');
-    await sleep(700);
-    const at = out.length;
+    let at = -1; assert.ok(await until(async () => { const was = out.length; await sleep(300); at = out.length; return at > 0 && at === was; }));
     assert.ok(at < 400000, `${at} characters came although the window did not keep up`);
     await sleep(200);
     assert.strictEqual(out.length, at);
@@ -239,11 +240,11 @@ test('kept terminals come from Rust too: scroll-back, a client that does not rea
     assert.match(back.buffer, /^n\d+\r\n/, 'begins on a fresh line');
     hc2.write(r.id, 'trap "" HUP TERM; echo k=$$; sleep 300\n');
     assert.ok(await until(async () => (await hc2.attach(r.id, { onData() {} })).buffer.match(/k=\d+/)));
-    await hc2.shutdownHost();
+    assert.strictEqual(await hc2.shutdown(), true);
     assert.ok(await until(() => running([r.pid]).length === 0));
   } finally {
     const info = readHostInfo(dir);
-    if (info) try { process.kill(info.pid, 'SIGKILL'); } catch (_) {}
+    for (const pid of [info && info.pid, r.pid]) if (pid) try { process.kill(pid, 'SIGKILL'); } catch (_) {}
   }
 });
 
@@ -260,11 +261,21 @@ test('the window decides how fast: flow control by what it has drawn', async () 
   assert.deepStrictEqual(seen, [], '70 are still ahead');
   f.drawn('a', 30);
   assert.deepStrictEqual(seen.splice(0), [['a', true]]);
-  f.sent('a', 200);
+  // A window that sleeps does not stop the program: after a while 50 more, then 100 more, ...
+  f.sent('a', 61);
   assert.deepStrictEqual(seen.splice(0), [['a', false]]);
   await sleep(120);
-  assert.deepStrictEqual(seen.splice(0), [['a', true]], 'a window that sleeps does not stop the program for ever');
-  f.sent('a', 51);
+  assert.deepStrictEqual(seen.splice(0), [['a', true]]);
+  f.sent('a', 50);
+  assert.deepStrictEqual(seen, []);
+  f.sent('a', 1);
+  assert.deepStrictEqual(seen.splice(0), [['a', false]]);
+  await sleep(120);
+  assert.deepStrictEqual(seen.splice(0), [['a', true]]);
+  f.sent('a', 100);
+  assert.deepStrictEqual(seen, []);
+  // ... and once it has caught up it is watched as closely as at first.
+  f.drawn('a', 252); f.sent('a', 101);
   assert.deepStrictEqual(seen.splice(0), [['a', false]]);
   f.drop('a'); f.drawn('a', 5); f.drop('a');
   assert.deepStrictEqual(seen.splice(0), [['a', true]], 'a terminal that is let go does not stay stopped');
