@@ -1035,6 +1035,7 @@ async function freellmStatus() {
     shared: !freellmHandle && !!upstream,
     url: upstream || (freellmHandle ? freellmHandle.url : localRouterUrl.localRouterBase((cfg && cfg.port) || 3001)),
     upstream: upstream || null,
+    empty: await require('../free-default').hasNothing(localRouterUrl.localRouterBase((cfg && cfg.port) || 3001)).catch(() => false), // no key and nothing behind it: no free model yet
     configFile: freellm.CONFIG_FILE,
     error: upstream ? null : freellmError,
     providers: cfg ? freellm.PROVIDER_IDS.map((id) => ({

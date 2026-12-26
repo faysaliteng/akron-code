@@ -1961,7 +1961,7 @@
 "No actionable issues ≥ 70% confidence",
 "No active customization rules, skills, or MCP schemas yet.",
 "No activity yet.",
-"No agent is signed in yet. Sign in to one now, or use the free models.",
+"No agent is signed in yet. Sign in to one now, or add a free key later in Settings → Models & Accounts.",
 "No automations match the current search/filter.",
 "No automations yet",
 "No automations yet.",
@@ -4863,7 +4863,7 @@
 "New version v{version} is available.",
 "v{version} has no build for this computer yet.",
 "Akron installs these agents for you and keeps them up to date. Pick the one new chats start with; you can change it in any chat.",
-"Akron's free model router on this computer. No account needed; slower and less capable.",
+"Akron's free model router on this computer, with free keys of your own; slower and less capable.",
 "Not available on this computer",
 "Not on this computer.",
 "Not signed in",
@@ -5022,4 +5022,6 @@
 "found files",
 "browsed",
 "edited files",
-"used SwoopDive"]
+"used SwoopDive",
+"Needs a key",
+"Ready once you add a free key in Settings → Models & Accounts, for example from Groq or Google."]

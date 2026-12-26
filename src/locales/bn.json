@@ -1722,7 +1722,7 @@
 "No actionable issues ≥ 70% confidence":"≥ 70% আত্মবিশ্বাসের কোনো কার্যকর সমস্যা নেই",
 "No active customization rules, skills, or MCP schemas yet.":"এখনও কোনো সক্রিয় কাস্টমাইজেশন রুল, স্কিল বা MCP স্কিমা নেই।",
 "No activity yet.":"এখনও কোনো অ্যাক্টিভিটি নেই।",
-"No agent is signed in yet. Sign in to one now, or use the free models.":"এখনও কোনো এজেন্টে সাইন ইন করা হয়নি। এখনই একটিতে সাইন ইন করুন, অথবা বিনামূল্যের মডেল ব্যবহার করুন।",
+"No agent is signed in yet. Sign in to one now, or add a free key later in Settings → Models & Accounts.":"এখনও কোনো এজেন্টে সাইন ইন করা হয়নি। এখনই একটিতে সাইন ইন করুন, অথবা পরে সেটিংস → মডেল ও অ্যাকাউন্ট-এ একটি বিনামূল্যের কী যোগ করুন।",
 "No automations match the current search/filter.":"বর্তমান সার্চ/ফিল্টারের সাথে কোনো অটোমেশন মেলেনি।",
 "No automations yet":"এখনও কোনো অটোমেশন নেই",
 "No automations yet.":"এখনো কোনো অটোমেশন নেই।",
@@ -4863,7 +4863,7 @@
 "New version v{version} is available.":"নতুন সংস্করণ v{version} পাওয়া যাচ্ছে।",
 "v{version} has no build for this computer yet.":"v{version}-এর এই কম্পিউটারের জন্য এখনও কোনো বিল্ড নেই।",
 "Akron installs these agents for you and keeps them up to date. Pick the one new chats start with; you can change it in any chat.":"Akron আপনার জন্য এই এজেন্টগুলো ইনস্টল করে ও হালনাগাদ রাখে। নতুন চ্যাট যেটি দিয়ে শুরু হবে সেটি বেছে নিন; যেকোনো চ্যাটে তা বদলাতে পারেন।",
-"Akron's free model router on this computer. No account needed; slower and less capable.":"এই কম্পিউটারে Akron-এর বিনামূল্যের মডেল রাউটার। অ্যাকাউন্ট লাগে না; ধীর ও কম সক্ষম।",
+"Akron's free model router on this computer, with free keys of your own; slower and less capable.":"এই কম্পিউটারে Akron-এর বিনামূল্যের মডেল রাউটার, আপনার নিজের বিনামূল্যের কী দিয়ে; ধীর ও কম সক্ষম।",
 "Not available on this computer":"এই কম্পিউটারে পাওয়া যায় না",
 "Not on this computer.":"এই কম্পিউটারে নেই।",
 "Not signed in":"সাইন ইন করা নেই",
@@ -5022,4 +5022,6 @@
 "found files":"ফাইল খুঁজে পেয়েছে",
 "browsed":"ওয়েব দেখেছে",
 "edited files":"ফাইল সম্পাদনা করেছে",
-"used SwoopDive":"SwoopDive ব্যবহার করেছে"}
+"used SwoopDive":"SwoopDive ব্যবহার করেছে",
+"Needs a key":"কী লাগবে",
+"Ready once you add a free key in Settings → Models & Accounts, for example from Groq or Google.":"সেটিংস → মডেল ও অ্যাকাউন্ট-এ একটি বিনামূল্যের কী যোগ করলেই প্রস্তুত, যেমন Groq বা Google-এর।"}

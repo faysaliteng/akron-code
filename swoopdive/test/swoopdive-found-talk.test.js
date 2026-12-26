@@ -85,3 +85,10 @@ test('a page that comes between the look and the question is seen all the same: 
   };
   await run(true); await run(false);
 });
+
+test('found: whoever leads something over the screen key by key hears once that one line does it', async () => {
+  const run = async (lines) => { const w = k.screen([B('Start', 100, 100), T('Level 1', 300, 50)]); let n = 0; w.onDid = () => { n++; w.set([B('Start', 100, 100), T('Level 1', 300, 50), T(`Moves so far ${n}`, 300, 90)]); }; const f = k.claude([...lines, 'stop x']); await k.claudeDriver(f, w.tools).run({ task: 'x' }); await w.tools.close(); return f.asked.map((q, i) => (/one line does all of it/.test(q) ? i : -1)).filter((i) => i >= 0); };
+  assert.deepStrictEqual(await run(['key right\n', 'key up\n', 'key left\n', 'key up\n', 'key right\n', 'key up\n', 'key left\n', 'key up\n']), [4], 'after the fourth, and never again');
+  assert.deepStrictEqual(await run(['key down\n', 'key down\n', 'key down\n', 'key down\n', 'key down\n']), [], 'going down a list');
+  assert.deepStrictEqual(await run(['key right\n', 'key up\n', 'click Start\n', 'key left\n', 'key up\n', 'click Start\n']), [], 'something else in between');
+});

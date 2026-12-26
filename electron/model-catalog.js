@@ -229,7 +229,9 @@ function resolveReplacementModel(providerId, missingModel) {
   const famMatch = base.match(/^(claude-(?:opus|sonnet|haiku|fable)|gemini-[0-9.]+|gpt-[0-9.]+|grok-[0-9.]+|kimi-k[0-9.]+|glm-[0-9.]+|deepseek)/i);
   if (famMatch) {
     const fam = famMatch[1].toLowerCase();
-    const sameFam = list.filter((e) => e.id.toLowerCase().startsWith(fam));
+    // A small model is no replacement for a full one: gpt-5-4 became gpt-5.6-luna, although the plan's default was there.
+    const small = (m) => /(?:^|[-.])(?:mini|nano|luna|lite|flash|fast|haiku)(?:-|$)/i.test(String(m || ''));
+    const sameFam = list.filter((e) => e.id.toLowerCase().startsWith(fam) && (small(base) || !small(e.id)));
     if (sameFam.length) {
       sameFam.sort((a, b) => b.id.localeCompare(a.id, undefined, { numeric: true, sensitivity: 'base' }));
       return sameFam[0];

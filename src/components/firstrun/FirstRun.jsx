@@ -8,7 +8,7 @@ import { useClaudeReconnect, ClaudeReconnectPanel } from '../settings/SettingsSe
 import { setVisibleInterval, clearVisibleInterval } from '../../utils/visibilityTimers.js';
 import {
   FIRST_RUN_KEY, FIRST_RUN_VERSION, STEPS, SURFACES, AGENTS, STATE_TEXT, PERMISSION_CHOICES,
-  NOTIFY_CHOICES, lookSettings, modeSettings, agentTileState, agentModel, currentAgentId, normalizeFirstRun, providersFromStatus,
+  NOTIFY_CHOICES, lookSettings, modeSettings, agentTileState, agentModel, currentAgentId, normalizeFirstRun, providersFromStatus, withLiveModels,
   defaultChoiceFor, skipMessage, setupChoices, finishedLook,
 } from './firstRun.js';
 import { ColorModePicker, LookGrid, LayoutGrid, colorModeIsLight } from './LookPicker.jsx';
@@ -56,7 +56,8 @@ export function FirstRun({ open, startStep = null, onClose, T, settings, setSett
   const [step, setStep] = useState(0);
   const [choices, setChoices] = useState({});
   const [confirmSkip, setConfirmSkip] = useState(false);
-  const [status, setStatus] = useState({ providers: [], runtimes: [], loaded: false });
+  const [status, setStatus] = useState({ providers: [], runtimes: [], freeEmpty: false, loaded: false });
+  const liveRef = useRef({ models: {}, asked: new Set() });
   const [busyAgent, setBusyAgent] = useState('');
   const [agentNote, setAgentNote] = useState('');
   const before = useRef(null);
@@ -91,9 +92,19 @@ export function FirstRun({ open, startStep = null, onClose, T, settings, setSett
     let providers = [];
     try { const r = api.providerStatus ? await api.providerStatus() : null; providers = providersFromStatus(r); } catch (_) {}
     if (Date.now() - runtimesAtRef.current.at > 15000) {
-      try { const r = api.runtimes ? await api.runtimes() : null; runtimesAtRef.current = { at: Date.now(), rows: (r && r.runtimes) || [] }; } catch (_) {}
+      let freeEmpty = false;
+      try { const f = api.freellmStatus ? await api.freellmStatus() : null; freeEmpty = Boolean(f && f.empty); } catch (_) {}
+      try { const r = api.runtimes ? await api.runtimes() : null; runtimesAtRef.current = { at: Date.now(), rows: (r && r.runtimes) || [], freeEmpty }; } catch (_) {}
     }
-    setStatus({ providers, runtimes: runtimesAtRef.current.rows, loaded: true });
+    const show = () => setStatus({ providers: withLiveModels(providers, liveRef.current.models), runtimes: runtimesAtRef.current.rows, freeEmpty: Boolean(runtimesAtRef.current.freeEmpty), loaded: true });
+    show();
+    // What each account really offers, asked once per account, one after the other.
+    for (const p of providers) {
+      const key = p && p.signedIn && api.providerModels && AGENTS.some((a) => a.id === p.id) ? p.id + ':' + (p.active || '') : '';
+      if (!key || liveRef.current.asked.has(key)) continue;
+      liveRef.current.asked.add(key);
+      try { const r = await api.providerModels(p.id); if (r && r.ok && r.live && Array.isArray(r.models) && r.models.length) { liveRef.current.models = { ...liveRef.current.models, [p.id]: r.models }; show(); } } catch (_) {}
+    }
     return providers;
   }, []);
   // On the agent step the tiles follow sign-ins and downloads as they happen.
@@ -239,12 +250,12 @@ export function FirstRun({ open, startStep = null, onClose, T, settings, setSett
         {cur.id === 'agent' && (
           <>
             <p className="fr-lead">Akron installs these agents for you and keeps them up to date. Pick the one new chats start with; you can change it in any chat.</p>
-            {status.loaded && !signedInAny && <div className="fr-warn">No agent is signed in yet. Sign in to one now, or use the free models.</div>}
+            {status.loaded && !signedInAny && <div className="fr-warn">No agent is signed in yet. Sign in to one now, or add a free key later in Settings → Models & Accounts.</div>}
             <div className="fr-agents">
               {tiles.map(({ agent: a, state, note }) => {
                 const on = choices.agent === a.id;
                 const usable = state === 'ready';
-                const sub = a.sub || (usable ? tf('Starts on {model}', { model: agentModel(a, status.providers) || tf('its default model') }) : note || SUBLINE[state]);
+                const sub = (state === 'needskey' && note) || a.sub || (usable ? tf('Starts on {model}', { model: agentModel(a, status.providers) || tf('its default model') }) : note || SUBLINE[state]);
                 return (
                   <div key={a.id} className={'fr-agent' + (on ? ' on' : '') + (usable ? '' : ' off')} data-state={state}>
                     <button type="button" className="fr-agent-pick" disabled={!usable} aria-pressed={on} onClick={() => set({ agent: a.id })}>
@@ -272,8 +283,8 @@ export function FirstRun({ open, startStep = null, onClose, T, settings, setSett
               </div>
             )}
             {(agentNote || claude.notice) && <div className="fr-warn" role="status">{agentNote || claude.notice}</div>}
-            {!choices.agent && <p className="fr-foot-note">Pick one to continue.</p>}
-            {choices.agent && status.loaded && chosenTile && chosenTile.state !== 'ready' && <p className="fr-foot-note">Sign in to {chosenTile.agent.label} first, or pick another.</p>}
+            {(!choices.agent || (chosenTile && chosenTile.state === 'needskey')) && <p className="fr-foot-note">Pick one to continue.</p>}
+            {choices.agent && status.loaded && chosenTile && chosenTile.state !== 'ready' && chosenTile.state !== 'needskey' && <p className="fr-foot-note">Sign in to {chosenTile.agent.label} first, or pick another.</p>}
           </>
         )}
 

@@ -1722,7 +1722,7 @@
 "No actionable issues ≥ 70% confidence":"Aucun problème exploitable avec une confiance ≥ 70 %",
 "No active customization rules, skills, or MCP schemas yet.":"Aucune règle de personnalisation, compétence ou schéma MCP actif pour l'instant.",
 "No activity yet.":"Aucune activité pour l'instant.",
-"No agent is signed in yet. Sign in to one now, or use the free models.":"Aucun agent n'est encore connecté. Connectez-vous à l'un d'eux maintenant, ou utilisez les modèles gratuits.",
+"No agent is signed in yet. Sign in to one now, or add a free key later in Settings → Models & Accounts.":"Aucun agent n'est encore connecté. Connectez-vous à l'un d'eux maintenant, ou ajoutez plus tard une clé gratuite dans Paramètres → Modèles et comptes.",
 "No automations match the current search/filter.":"Aucune automatisation ne correspond à la recherche/au filtre actuel.",
 "No automations yet":"Aucune automatisation pour l'instant",
 "No automations yet.":"Aucune automatisation pour l’instant.",
@@ -4863,7 +4863,7 @@
 "New version v{version} is available.":"La nouvelle version v{version} est disponible.",
 "v{version} has no build for this computer yet.":"v{version} n'a pas encore de version pour cet ordinateur.",
 "Akron installs these agents for you and keeps them up to date. Pick the one new chats start with; you can change it in any chat.":"Akron installe ces agents pour vous et les tient à jour. Choisissez celui avec lequel commencent les nouvelles discussions ; vous pouvez en changer dans chaque discussion.",
-"Akron's free model router on this computer. No account needed; slower and less capable.":"Le routeur de modèles gratuits d'Akron sur cet ordinateur. Aucun compte nécessaire ; plus lent et moins performant.",
+"Akron's free model router on this computer, with free keys of your own; slower and less capable.":"Le routeur de modèles gratuits d'Akron sur cet ordinateur, avec vos propres clés gratuites ; plus lent et moins performant.",
 "Not available on this computer":"Non disponible sur cet ordinateur",
 "Not on this computer.":"Pas sur cet ordinateur.",
 "Not signed in":"Non connecté",
@@ -5022,4 +5022,6 @@
 "found files":"fichiers trouvés",
 "browsed":"web consulté",
 "edited files":"fichiers modifiés",
-"used SwoopDive":"SwoopDive utilisé"}
+"used SwoopDive":"SwoopDive utilisé",
+"Needs a key":"Clé requise",
+"Ready once you add a free key in Settings → Models & Accounts, for example from Groq or Google.":"Prêt dès que vous ajoutez une clé gratuite dans Paramètres → Modèles et comptes, par exemple de Groq ou Google."}

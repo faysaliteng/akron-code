@@ -1722,7 +1722,7 @@
 "No actionable issues ≥ 70% confidence":"Keine umsetzbaren Probleme mit ≥ 70 % Konfidenz",
 "No active customization rules, skills, or MCP schemas yet.":"Noch keine aktiven Anpassungsregeln, Skills oder MCP-Schemas.",
 "No activity yet.":"Noch keine Aktivität.",
-"No agent is signed in yet. Sign in to one now, or use the free models.":"Noch ist kein Agent angemeldet. Melde dich jetzt bei einem an oder nutze die kostenlosen Modelle.",
+"No agent is signed in yet. Sign in to one now, or add a free key later in Settings → Models & Accounts.":"Noch ist kein Agent angemeldet. Melde dich jetzt bei einem an oder trage später unter Einstellungen → Modelle & Konten einen kostenlosen Schlüssel ein.",
 "No automations match the current search/filter.":"Keine Automatisierungen entsprechen der aktuellen Suche/dem Filter.",
 "No automations yet":"Noch keine Automatisierungen",
 "No automations yet.":"Noch keine Automationen.",
@@ -4863,7 +4863,7 @@
 "New version v{version} is available.":"Die neue Version v{version} ist verfügbar.",
 "v{version} has no build for this computer yet.":"Für v{version} gibt es noch keine Fassung für diesen Computer.",
 "Akron installs these agents for you and keeps them up to date. Pick the one new chats start with; you can change it in any chat.":"Akron installiert diese Agenten für dich und hält sie aktuell. Wähle den, mit dem neue Chats beginnen; du kannst ihn in jedem Chat ändern.",
-"Akron's free model router on this computer. No account needed; slower and less capable.":"Akrons kostenloser Modell-Router auf diesem Computer. Kein Konto nötig; langsamer und weniger leistungsfähig.",
+"Akron's free model router on this computer, with free keys of your own; slower and less capable.":"Akrons kostenloser Modell-Router auf diesem Computer, mit deinen eigenen kostenlosen Schlüsseln; langsamer und weniger leistungsfähig.",
 "Not available on this computer":"Auf diesem Computer nicht verfügbar",
 "Not on this computer.":"Nicht auf diesem Computer.",
 "Not signed in":"Nicht angemeldet",
@@ -5022,4 +5022,6 @@
 "found files":"Dateien gefunden",
 "browsed":"im Netz nachgesehen",
 "edited files":"Dateien bearbeitet",
-"used SwoopDive":"SwoopDive benutzt"}
+"used SwoopDive":"SwoopDive benutzt",
+"Needs a key":"Braucht einen Schlüssel",
+"Ready once you add a free key in Settings → Models & Accounts, for example from Groq or Google.":"Bereit, sobald du unter Einstellungen → Modelle & Konten einen kostenlosen Schlüssel einträgst, zum Beispiel von Groq oder Google."}

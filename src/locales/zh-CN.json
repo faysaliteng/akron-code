@@ -1722,7 +1722,7 @@
 "No actionable issues ≥ 70% confidence":"没有置信度 ≥ 70% 的可处理问题",
 "No active customization rules, skills, or MCP schemas yet.":"尚无启用的自定义规则、技能或 MCP 架构。",
 "No activity yet.":"暂无活动。",
-"No agent is signed in yet. Sign in to one now, or use the free models.":"尚未登录任何智能体。立即登录一个，或使用免费模型。",
+"No agent is signed in yet. Sign in to one now, or add a free key later in Settings → Models & Accounts.":"尚未登录任何智能体。立即登录一个，或稍后在“设置 → 模型与账户”中添加免费密钥。",
 "No automations match the current search/filter.":"没有符合当前搜索/筛选条件的自动化。",
 "No automations yet":"暂无自动化",
 "No automations yet.":"还没有自动化。",
@@ -4863,7 +4863,7 @@
 "New version v{version} is available.":"新版本 v{version} 可用。",
 "v{version} has no build for this computer yet.":"v{version} 尚无适用于这台电脑的版本。",
 "Akron installs these agents for you and keeps them up to date. Pick the one new chats start with; you can change it in any chat.":"Akron 会为你安装这些智能体并保持更新。选择新聊天使用的那个；你可以在任何聊天中更改。",
-"Akron's free model router on this computer. No account needed; slower and less capable.":"Akron 在这台电脑上的免费模型路由器。无需账户；速度较慢，能力较弱。",
+"Akron's free model router on this computer, with free keys of your own; slower and less capable.":"Akron 在这台电脑上的免费模型路由器，使用你自己的免费密钥；速度较慢，能力较弱。",
 "Not available on this computer":"在这台电脑上不可用",
 "Not on this computer.":"不在这台电脑上。",
 "Not signed in":"未登录",
@@ -5022,4 +5022,6 @@
 "found files":"找到了文件",
 "browsed":"浏览了网页",
 "edited files":"编辑了文件",
-"used SwoopDive":"使用了 SwoopDive"}
+"used SwoopDive":"使用了 SwoopDive",
+"Needs a key":"需要密钥",
+"Ready once you add a free key in Settings → Models & Accounts, for example from Groq or Google.":"在“设置 → 模型与账户”中添加免费密钥后即可使用，例如 Groq 或 Google 的密钥。"}

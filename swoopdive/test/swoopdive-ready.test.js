@@ -121,6 +121,10 @@ test('beside the person: watched places click and press in the window that is wo
   assert.deepStrictEqual(a[11].sent, [], 'the job has gone on to another program'); assert.match(a[12].done.at(-1).why, /another app came to the front/);
   const b = talk([{ ...DESK, list: DESK.list.slice(1) }, look(), { cmd: 'spots_set', rule: 'x', x: 100, y: 100, x2: 750, y2: 200, pid: 500 }]); assert.match(b[2].error, /another window lies over that place/);
 });
+test('beside the person: every click of a watched place first sees to it that its window has the keyboard, for they may have changed to another app since the last one', { skip: !built }, () => {
+  const a = talk([DESK, look(), { cmd: 'spots_set', rule: 'one', x: 100, y: 100, color: green, times: 1000, pid: 500, x2: 400, y2: 200 }, look(at(100, 100)), look(), look(at(100, 100)), look(), look(at(100, 100))]); assert.strictEqual(a[2].kind, 'spots', a[2].error);
+  for (const i of [3, 5, 7]) { assert.strictEqual(a[i].sent.filter((e) => e.type === 1).length, 1, `click ${i}`); assert.ok(a[i].woken.includes(2), `click ${i}: ${JSON.stringify(a[i].woken)}`); } assert.deepStrictEqual(a[6].woken, [], 'nothing is woken without a click');
+});
 
 test('beside the person: a thing is followed in the window that is worked in, with the button held there, and let go of there; a click when it rests goes there too', { skip: !built }, async () => {
   const from = (x, more) => ({ cmd: 'react_start', to: 'follow', x, y: 200, pid: 500, ms: 8000, ...more }); const steps = [100, 112, 124, 136, 148, 160, 172, 172, 172, 172, 172, 172, 172, 172]; const a = talk([DESK, look(at(100, 200)), from(100, { hold: true }), ...steps.map((x) => look(at(x, 200))), { cmd: 'react_status' }, { cmd: 'react_stop' }, { play: 'sent' }]);

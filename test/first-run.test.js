@@ -85,7 +85,7 @@ test('layouts, looks, permissions, sounds', async () => {
 
 test('wired: the sheet, App, the account menu, saved settings', () => {
   const sheet = read('src', 'components', 'firstrun', 'FirstRun.jsx');
-  for (const t of ['Set up later', '{skipMessage(provider)}', 'No agent is signed in yet. Sign in to one now, or use the free models.', 'Play a test', 'Finish and take the tour', 'Pick one to continue.']) assert.ok(sheet.includes(t), t);
+  for (const t of ['Set up later', '{skipMessage(provider)}', 'No agent is signed in yet. Sign in to one now, or add a free key later in Settings → Models & Accounts.', 'Play a test', 'Finish and take the tour', 'Pick one to continue.']) assert.ok(sheet.includes(t), t);
   const app = read('src', 'App.jsx');
   assert.match(app, /<FirstRun\n/);
   assert.match(app, /open: !firstRunOpen && shouldAutoOpenTutorial\(/, 'the tour waits for the setup');
@@ -186,4 +186,31 @@ test('item 61: the app supplies its own free-router token to the model picker (n
   const app = read('src', 'App.jsx');
   assert.match(app, /api\.freellmDetect\(\)\.then\(\(d\) => \{/);
   assert.match(app, /setProviderKeys\(\(m\) => \(m && m\[base\] \? m : \{ \.\.\.\(m \|\| \{\}\), \[base\]: key \}\)\)/, 'a key the user saved is never replaced');
+});
+
+test('the welcome steps start an agent on a model the account really has', async () => {
+  const { AGENTS, agentModel, withLiveModels, providerForAgent } = await esm();
+  const of = (id) => AGENTS.find((a) => a.id === id);
+  const built = [{ id: 'chatgpt', active: 'me', models: [{ id: 'gpt-5-4' }] }, { id: 'claude', active: 'me', models: [{ id: 'claude-sonnet-5-6' }] }];
+  assert.strictEqual(agentModel(of('chatgpt'), built), 'gpt-5-4', 'before the account answered, the built-in list');
+  const live = withLiveModels(built, { chatgpt: [{ id: 'gpt-6.3-astra' }, { id: 'gpt-6-luna' }], claude: [{ id: 'claude-opus-5-6' }, { id: 'claude-sonnet-5-6' }] });
+  assert.strictEqual(agentModel(of('chatgpt'), live), 'gpt-6.3-astra'); assert.strictEqual(providerForAgent('chatgpt', { providers: live }).model, 'gpt-6.3-astra');
+  assert.strictEqual(agentModel(of('claude'), live), 'claude-sonnet-5-6', 'our own pick stays while the account has it');
+  assert.strictEqual(agentModel(of('claude'), withLiveModels(built, { claude: [{ id: 'a' }, { id: 'b', recommended: true }] })), 'b', 'else what the account recommends');
+  assert.strictEqual(withLiveModels(built, { chatgpt: [] })[0], built[0]); assert.deepStrictEqual(withLiveModels(null), []);
+});
+
+test('"Free models" is not called ready before there is a key', async () => {
+  const { AGENTS, agentTileState, STATE_TEXT } = await esm(); const free = AGENTS.find((a) => a.id === 'free');
+  assert.strictEqual(agentTileState(free, {}).state, 'ready');
+  const t = agentTileState(free, { freeEmpty: true }); assert.strictEqual(t.state, 'needskey'); assert.match(t.note, /free key in Settings → Models & Accounts/); assert.ok(STATE_TEXT.needskey);
+  assert.strictEqual(agentTileState(AGENTS[0], { freeEmpty: true }).state, 'ready', 'Auto stays');
+  assert.ok(!/No account needed/.test(free.sub));
+});
+
+test('a model that is gone is never replaced by a small one of the same number', () => {
+  const cat = require('../electron/model-catalog'); const set = (id, ids) => cat.register(id, ids.map((x) => ({ id: x })));
+  set('t-gpt', ['gpt-6.3-astra', 'gpt-6-luna', 'gpt-5.6-luna']); assert.strictEqual(cat.resolveReplacementModel('t-gpt', 'gpt-5-4').id, 'gpt-6.3-astra');
+  set('t-gpt2', ['gpt-6.3-astra', 'gpt-5.6-luna', 'gpt-5.6-sol']); assert.strictEqual(cat.resolveReplacementModel('t-gpt2', 'gpt-5-4').id, 'gpt-5.6-sol', 'a full one of the same line is still the first choice');
+  set('t-small', ['gpt-6.3-astra', 'gpt-5.6-luna']); assert.strictEqual(cat.resolveReplacementModel('t-small', 'gpt-5-mini').id, 'gpt-5.6-luna', 'small for small');
 });

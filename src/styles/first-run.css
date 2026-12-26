@@ -73,7 +73,7 @@
 .fr-agent-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .fr-agent-name { display: flex; align-items: baseline; gap: 6px; font-weight: 600; font-size: 13.5px; }
 .fr-agent-vendor { font-weight: 400; font-size: 11px; color: var(--text-400); }
-.fr-agent-sub { font-size: 12px; color: var(--text-300); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fr-agent-sub { font-size: 12px; line-height: 1.35; color: var(--text-300); overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow-wrap: anywhere; }
 .fr-agent.off .fr-agent-name, .fr-agent.off .fr-agent-logo { opacity: .7; }
 .fr-state { flex: none; font-size: 11px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border-strong); color: var(--text-300); }
 .fr-state.s-ready { color: var(--accent-text); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }

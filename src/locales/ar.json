@@ -1722,7 +1722,7 @@
 "No actionable issues ≥ 70% confidence":"لا توجد مشكلات قابلة للمعالجة بثقة ≥ 70%",
 "No active customization rules, skills, or MCP schemas yet.":"لا توجد قواعد تخصيص أو مهارات أو مخططات MCP نشطة بعد.",
 "No activity yet.":"لا يوجد نشاط بعد.",
-"No agent is signed in yet. Sign in to one now, or use the free models.":"لم يُسجَّل الدخول إلى أي وكيل بعد. سجّل الدخول إلى أحدها الآن، أو استخدم النماذج المجانية.",
+"No agent is signed in yet. Sign in to one now, or add a free key later in Settings → Models & Accounts.":"لم يُسجَّل الدخول إلى أي وكيل بعد. سجّل الدخول إلى أحدها الآن، أو أضف لاحقًا مفتاحًا مجانيًا من الإعدادات ← النماذج والحسابات.",
 "No automations match the current search/filter.":"لا توجد أتمتة تطابق البحث/التصفية الحالية.",
 "No automations yet":"لا توجد أتمتة بعد",
 "No automations yet.":"لا توجد أتمتة بعد.",
@@ -4863,7 +4863,7 @@
 "New version v{version} is available.":"يتوفر إصدار جديد v{version}.",
 "v{version} has no build for this computer yet.":"لا يوجد بعد إصدار v{version} لهذا الحاسوب.",
 "Akron installs these agents for you and keeps them up to date. Pick the one new chats start with; you can change it in any chat.":"يثبّت Akron هذه الوكلاء لك ويبقيها محدَّثة. اختر الوكيل الذي تبدأ به المحادثات الجديدة، ويمكنك تغييره في أي محادثة.",
-"Akron's free model router on this computer. No account needed; slower and less capable.":"موجّه النماذج المجانية من Akron على هذا الحاسوب. لا يحتاج إلى حساب، لكنه أبطأ وأقل قدرة.",
+"Akron's free model router on this computer, with free keys of your own; slower and less capable.":"موجّه النماذج المجانية من Akron على هذا الحاسوب، بمفاتيحك المجانية الخاصة؛ أبطأ وأقل قدرة.",
 "Not available on this computer":"غير متاح على هذا الحاسوب",
 "Not on this computer.":"ليس على هذا الحاسوب.",
 "Not signed in":"لم يتم تسجيل الدخول",
@@ -5022,4 +5022,6 @@
 "found files":"العثور على ملفات",
 "browsed":"تصفح الويب",
 "edited files":"تعديل ملفات",
-"used SwoopDive":"استخدام SwoopDive"}
+"used SwoopDive":"استخدام SwoopDive",
+"Needs a key":"يحتاج إلى مفتاح",
+"Ready once you add a free key in Settings → Models & Accounts, for example from Groq or Google.":"يصبح جاهزًا بمجرد إضافة مفتاح مجاني من الإعدادات ← النماذج والحسابات، من Groq أو Google مثلًا."}

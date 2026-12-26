@@ -218,3 +218,7 @@ test('an answer that goes on with nothing but blank space is broken off, and its
   const one = createLineReader().feed(`${lines}${' '.repeat(9000)}`); assert.deepEqual([one.wild, one.steps.length], [true, 3]);
   const airy = createLineReader().feed(`click "A"\n\n\n\nclick "B"\n\ndone | One\n\n\nTwo`, true); assert.deepEqual([airy.wild, airy.steps.length, airy.end.say], [false, 2, 'One\nTwo'], 'a few empty lines are none');
 });
+
+test('lines: a line for a tune names its number, its tones or the next one', () => {
+  for (const [t, tune, left] of [['when tune 1 always: key a', { nr: 1 }, 1000], ['when tune no. 12: key a', { nr: 12 }, 1], ['when tune 2 again x3: click Next', { nr: 2 }, 3], ['when tune again always: key a', 'again', 1000], ['when tune 0 4 7: key a', 3, 1]]) { const { when } = readLine(t); assert.deepStrictEqual(typeof tune === 'number' ? when.tune.length : when.tune, tune, t); assert.strictEqual(when.left, left, t); } assert.strictEqual(readLine('when tune 1 2: key a'), null);
+});

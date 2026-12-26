@@ -4,7 +4,7 @@ All notable changes to **Akron Code** are documented here.
 
 ## [1.8.70] - 2026-12-26
 
-- **SwoopDive 0.12.2: fewer wrong turns, real brush strokes.** It waits for slow pages, looks at the right window and tells the AI everything that lights up for a moment.
+- **SwoopDive 0.12.3: fewer wrong turns, real brush strokes.** It waits for slow pages, looks at the right window and tells the AI everything that lights up for a moment.
 - **SwoopDive starts again after a crash.** After a crash or a power cut in the middle of a job it could say "Another SwoopDive is working on this computer right now" for hours, although none was.
 - **Every AI's way of writing is understood better.** Lines that DeepSeek, Qwen or GLM wrap in a function call or in JSON are read, and a line that cannot be read no longer ends a job.
 - **Windows: shapes on web pages are seen.** Balls, tiles and pieces without a name were left out on every page there, because the page was taken for one big text field.
@@ -21,12 +21,19 @@ All notable changes to **Akron Code** are documented here.
 - **The programmers' tools of a browser stay closed,** and no code goes into a page, unless your order is about them.
 - **Card fields are black** in every picture SwoopDive sends to an AI, and what stands in them is told to no AI. They are known by their words in 17 languages.
 - **Windows:** sliders in the newest Edge, which goes on telling the old value after a pull. The small window of Akron Code stays on top while SwoopDive works.
+- **A click made ready also arrives after you change to another app.** On a Mac it was lost then, and SwoopDive still took it for done.
 - **What lights up for a moment** was sometimes lost, and the job began again. Now it is always told. A second window of the same browser behind no longer makes SwoopDive refuse a right click.
 - **On a Mac, SwoopDive can follow a moving thing** and watch places for a signal, as long as the program it works in is in front. It is not reliable while you work in another window. We tried it in SwoopDive's own app, not inside Akron Code yet.
 
-**The chat**
+**The first start**
 
 - **"Set up later" now really works.** Whoever skipped the welcome steps got "no AI model is connected yet" as the first answer, although Claude Code, Codex or another account was signed in on the computer. "Auto" now picks from what you are signed in to, as long as you have no free models of your own.
+- **Codex starts on the best model of your plan.** The welcome steps wrote down gpt-5-4, which ChatGPT plans refuse, and the smallest model answered instead. The tiles now name a model from your account's own list, where the agent gives one.
+- **"Free models" says that it needs a key.** It was called ready, without an account, although it has no model before you add a free key, for example from Groq or Google.
+- **No red dot beside "auto"** on a first start: no key was rejected, there just was none.
+
+**The chat**
+
 - **"Edit" keeps what you were writing.** The old message comes into the message box, and Undo brings your half-written text back. Until now it was gone.
 - **The line over the steps speaks your language.** "Ran 2 commands, read 1 file" and "Used SwoopDive" were English in all seven other languages.
 

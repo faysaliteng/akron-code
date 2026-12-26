@@ -36,10 +36,10 @@ export const AGENTS = [
   { id: 'cursor', runtime: 'cursor-agent', label: 'Cursor Agent', vendor: 'Cursor', cli: 'cursor-agent', firstUse: true },
   // Item 64: OpenCode in Akron's chat (opencode-cli.js) and in the Terminal surface (its own TUI).
   { id: 'opencode', runtime: 'opencode', label: 'OpenCode', vendor: 'OpenCode', cli: 'opencode', firstUse: true },
-  { id: 'free', kind: 'free', label: 'Free models', sub: 'Akron\'s free model router on this computer. No account needed; slower and less capable.' },
+  { id: 'free', kind: 'free', label: 'Free models', sub: 'Akron\'s free model router on this computer, with free keys of your own; slower and less capable.' },
 ];
 
-export const STATE_TEXT = { ready: 'Ready', signin: 'Not signed in', installing: 'Installing…', unavailable: 'Not available' };
+export const STATE_TEXT = { ready: 'Ready', signin: 'Not signed in', needskey: 'Needs a key', installing: 'Installing…', unavailable: 'Not available' };
 
 /** The provider list from `window.autobot.providerStatus()` ({ ok, status: { providers } }). */
 export function providersFromStatus(r) {
@@ -51,10 +51,13 @@ export function providersFromStatus(r) {
 /**
  * One tile's state from the sign-in status and the runtime list.
  * ready: signed in (or needs no account) · signin: installed (or installs on first
- * use) but not signed in · installing: its runtime is downloading · unavailable.
+ * use) but not signed in · needskey: the free router without a key · installing: its
+ * runtime is downloading · unavailable.
  */
-export function agentTileState(agent, { providers = [], runtimes = [] } = {}) {
+export function agentTileState(agent, { providers = [], runtimes = [], freeEmpty = false } = {}) {
   if (!agent) return { state: 'unavailable' };
+  // The free router has no model before it has a key: nothing to start a chat with.
+  if (agent.kind === 'free' && freeEmpty) return { state: 'needskey', note: 'Ready once you add a free key in Settings → Models & Accounts, for example from Groq or Google.' };
   if (agent.kind === 'auto' || agent.kind === 'free') return { state: 'ready' };
   const p = providers.find((x) => x && x.id === agent.id);
   const r = runtimes.find((x) => x && x.id === agent.runtime);
@@ -65,12 +68,21 @@ export function agentTileState(agent, { providers = [], runtimes = [] } = {}) {
   return { state: 'unavailable' };
 }
 
-/** The model an agent starts on: our pick, else the first model it lists. */
+/**
+ * The provider list with the models each account really has (`window.autobot.providerModels`).
+ * The built-in lists go stale: Codex' still began with gpt-5-4, which ChatGPT plans refuse.
+ */
+export function withLiveModels(providers = [], live = {}) {
+  return (Array.isArray(providers) ? providers : []).map((p) => (p && Array.isArray(live[p.id]) && live[p.id].length ? { ...p, models: live[p.id], liveModels: true } : p));
+}
+
+/** The model an agent starts on: our pick (when the account has it), else the account's default or its first. */
 export function agentModel(agent, providers = []) {
   if (!agent) return '';
-  if (agent.model) return agent.model;
   const p = providers.find((x) => x && x.id === agent.id);
-  const m = p && Array.isArray(p.models) && p.models[0];
+  const list = p && Array.isArray(p.models) ? p.models : [];
+  if (agent.model && !(p && p.liveModels && !list.some((m) => m && m.id === agent.model))) return agent.model;
+  const m = list.find((x) => x && x.recommended) || list[0];
   return (m && m.id) || '';
 }
 

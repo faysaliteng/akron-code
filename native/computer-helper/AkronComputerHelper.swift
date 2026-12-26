@@ -29,7 +29,7 @@ import Foundation
 import ScreenCaptureKit
 import Vision
 
-let HELPER_VERSION = "1.24.0" // 1.24.0: a thing is followed and places are watched beside the person too, with a pointer of its own: moves, clicks and keys go to the window that is worked in, never to the mouse or the keyboard of the person. 1.23.0: `react_start` with `to: "follow"`: the pointer stays on a thing that moves. 1.22.0: two keystrokes that no key has never follow each other (" a" and " b" of "a bad" were overtaken by the letters after them); while something is pulled on a web page with a pointer of its own, the page is told that the button is down. 1.21.0: a stream that ends by itself (locked screen, sleeping display, the user, the permission) says so and gives no picture of before; no click and no key into a locked screen; `hide`, programs whose windows are black in every picture and whose words are left out. 1.20.1: a window that only floats where menus do (SwoopDive's own box) is no open menu, so no click waits for it to close. 1.20.0: a tree asks for the actions of an element only where they say something new, and the page of an Electron program is asked for every five seconds and not with every question. 1.19.0: the keys of the number pad; `real`, modifiers pressed for a program that draws itself while the person works beside it. 1.18.0: `paste`, a long text at once; modifiers pressed as keys of their own. 1.17.0: `prose`, words that macOS does not correct. 1.16.1: `host`, the program whose floating window no click is meant for. 1.16.0: an identity of its own (Info.plist) together with `hush`. 1.15.3: a line may take its time; `hush`. 1.15.2: one process at a time prepares the word reader, and reading what came and went has a limit. 1.15.1: the arrow is lent to programs that ask macOS for it; dialogs of an app that another program started. 1.15.0: `shapes` with `marks` (small drawings that stand alone) and with `cuts` (small parts of the picture for the recogniser of icons); 1.14.1: long keys, lines and turns end with the stop, files dragged beside the person; 1.14.0: `click` with `pressMs`, `drag` with `restMs`; 1.13.2: `shapes` with `page` and `stays` says when that page is gone; 1.13.1: also while it waits; 1.13.0: a reflex ends before its next click when the page it began on is gone (`react_start` with `page`); 1.12.0: `type` with `holdMs`; 1.11.0: the words are read along while the screen changes (`ocr` with `live`), a quick reader until the accurate one is ready; 1.10.0: `ocr` reads again only what changed, `react_start`/`react_status`/`react_stop`, `shapes`, `turn`; 1.9.0: `hold`, `through`, `ax_node` with `show`; 1.8.0: `menus`, `ocr` with `find`, the word reader is loaded ahead; 1.6.0: `--badge`, `excludePid`; 1.7.0: `patch`, `ocr`, `type` with `chunks`, the display with the window in front
+let HELPER_VERSION = "1.24.1" // 1.24.1: a click made ready also arrives after the person has changed to another app; 1.24.0: a thing is followed and places are watched beside the person too, with a pointer of its own: moves, clicks and keys go to the window that is worked in, never to the mouse or the keyboard of the person. 1.23.0: `react_start` with `to: "follow"`: the pointer stays on a thing that moves. 1.22.0: two keystrokes that no key has never follow each other (" a" and " b" of "a bad" were overtaken by the letters after them); while something is pulled on a web page with a pointer of its own, the page is told that the button is down. 1.21.0: a stream that ends by itself (locked screen, sleeping display, the user, the permission) says so and gives no picture of before; no click and no key into a locked screen; `hide`, programs whose windows are black in every picture and whose words are left out. 1.20.1: a window that only floats where menus do (SwoopDive's own box) is no open menu, so no click waits for it to close. 1.20.0: a tree asks for the actions of an element only where they say something new, and the page of an Electron program is asked for every five seconds and not with every question. 1.19.0: the keys of the number pad; `real`, modifiers pressed for a program that draws itself while the person works beside it. 1.18.0: `paste`, a long text at once; modifiers pressed as keys of their own. 1.17.0: `prose`, words that macOS does not correct. 1.16.1: `host`, the program whose floating window no click is meant for. 1.16.0: an identity of its own (Info.plist) together with `hush`. 1.15.3: a line may take its time; `hush`. 1.15.2: one process at a time prepares the word reader, and reading what came and went has a limit. 1.15.1: the arrow is lent to programs that ask macOS for it; dialogs of an app that another program started. 1.15.0: `shapes` with `marks` (small drawings that stand alone) and with `cuts` (small parts of the picture for the recogniser of icons); 1.14.1: long keys, lines and turns end with the stop, files dragged beside the person; 1.14.0: `click` with `pressMs`, `drag` with `restMs`; 1.13.2: `shapes` with `page` and `stays` says when that page is gone; 1.13.1: also while it waits; 1.13.0: a reflex ends before its next click when the page it began on is gone (`react_start` with `page`); 1.12.0: `type` with `holdMs`; 1.11.0: the words are read along while the screen changes (`ocr` with `live`), a quick reader until the accurate one is ready; 1.10.0: `ocr` reads again only what changed, `react_start`/`react_status`/`react_stop`, `shapes`, `turn`; 1.9.0: `hold`, `through`, `ax_node` with `show`; 1.8.0: `menus`, `ocr` with `find`, the word reader is loaded ahead; 1.6.0: `--badge`, `excludePid`; 1.7.0: `patch`, `ocr`, `type` with `chunks`, the display with the window in front
 
 // MARK: - Output
 
@@ -80,7 +80,7 @@ func holdKeys(_ s: String) -> CGEventFlags {
     return f
 }
 /// Only in the tests (`--play`): what would have been sent, instead of sending it, and the windows that are made up.
-var playPosted: [[String: Any]]? = nil, playWindows: [ScreenWindow]? = nil
+var playPosted: [[String: Any]]? = nil, playWindows: [ScreenWindow]? = nil, playWoken: [Int] = []
 func postEvent(_ e: CGEvent) {
     if playPosted != nil { playPosted!.append(["type": Int(e.type.rawValue), "to": targetPid.map { Int($0) } ?? 0, "own": false]); return }
     _ = _markSet
@@ -706,11 +706,13 @@ func isRealFront(_ pid: pid_t) -> Bool {
     return n == serial(pid)
 }
 /// Tells an app that one of its windows has the keyboard, without bringing it to the front: only then does it take keys and clicks as usual.
-var awake: (pid: pid_t, win: Int, at: Date)? = nil
+/// When the person changes to another app, the system takes the keyboard from that window again: `front` is who was in front then.
+var awake: (pid: pid_t, win: Int, at: Date, front: [UInt8])? = nil
+func frontOne() -> [UInt8] { var n = [UInt8](repeating: 0, count: 8); _ = frontSerial?(&n); return n }
 func wake(_ pid: pid_t, _ win: Int) {
-    if playPosted != nil { return }
+    if playPosted != nil { playWoken.append(win); return }
     if isRealFront(pid) { awake = nil; return }
-    if let a = awake, a.pid == pid, a.win == win, -a.at.timeIntervalSinceNow < 20 { return }
+    if let a = awake, a.pid == pid, a.win == win, a.front == frontOne(), -a.at.timeIntervalSinceNow < 20 { return }
     if let a = awake, a.pid != pid { sleepAgain(a.pid, a.win) }
     guard let send = postRecord else { return }
     var n = serial(pid), w = UInt32(win)
@@ -718,7 +720,7 @@ func wake(_ pid: pid_t, _ win: Int) {
     _ = send(&n, &b)
     var k = [UInt8](repeating: 0, count: 0xf8); k[4] = 0xf8; k[0x3a] = 0x10; memcpy(&k[0x3c], &w, 4); for i in 0x20..<0x30 { k[i] = 0xff }
     k[8] = 1; _ = send(&n, &k); k[8] = 2; _ = send(&n, &k)
-    awake = (pid, win, Date())
+    awake = (pid, win, Date(), frontOne())
     sleepMs(20)
 }
 func sleepAgain(_ pid: pid_t, _ win: Int) {
@@ -825,7 +827,7 @@ struct Aim { var seen: Int, pid: pid_t, to: ScreenWindow, at: Date }
 func aimOwn(_ p: CGPoint, _ pid: pid_t, _ was: inout Aim?, keep: Double = 0) -> String {
     if let a = was, keep > 0, -a.at.timeIntervalSinceNow < keep, a.to.box.contains(p) { aimed = a.to; return "" }
     guard let w = windowAt(p) else { return "there is no window at that point" }
-    if let a = was, a.pid == w.pid || a.seen == w.id { aimed = a.seen == w.id && a.to.id != w.id ? a.to : w }
+    if let a = was, a.pid == w.pid || a.seen == w.id { aimed = a.seen == w.id && a.to.id != w.id ? a.to : w; if w.layer < 100 { wake(w.pid, w.id) } } // the person may have changed to another app since the last one
     else if was != nil || (pid > 0 && w.pid != pid && (playWindows != nil || isApp(w.pid))) { return "another window lies over that place" }
     else { do { try aim(p) } catch { return (error as? HelperError)?.message ?? "there is no way to click there" } }
     guard let to = aimed else { return "there is no window at that point" }; was = Aim(seen: w.id, pid: w.pid, to: to, at: Date()); return ""
@@ -3682,7 +3684,7 @@ func runPlay() -> Never {
             let w = Int(num(q["w"], 800)), h = Int(num(q["h"], 400)); var px = [UInt8](repeating: 255, count: w * h * 4); for d in (q["boxes"] as? [[String: Any]]) ?? [] { let c = (d["c"] as? [Any]) ?? [0, 0, 0], r = box(d); for y in Swift.max(0, Int(r.minY))..<Swift.max(0, Swift.min(h, Int(r.maxY))) { for x in Swift.max(0, Int(r.minX))..<Swift.max(0, Swift.min(w, Int(r.maxX))) { let i = (y * w + x) * 4; px[i + 2] = UInt8(num(c[0])); px[i + 1] = UInt8(num(c[1])); px[i] = UInt8(num(c[2])) } } }
             watch.lock.lock(); watch.pointsW = Double(w); watch.pointsH = Double(h); watch.originX = 0; watch.originY = 0; watch.fps = 10; watch.bgra = px; watch.width = w; watch.height = h; watch.frames += 1; watch.keptFrame = watch.frames; watch.keptAt = Date(); if q["give"] != nil { watch.given.append((id: Int(num(q["give"])), bgra: px, w: w, h: h, at: Date().addingTimeInterval(-num(q["age"])))) }; watch.lock.unlock()
             let shown = mach_absolute_time() - UInt64(num(q["late"]) / Reflex.tick); px.withUnsafeBufferPointer { b in lookouts.see(b.baseAddress!, w, h, w * 4, shown: shown); follow.see(b.baseAddress!, w, h, w * 4, shown: shown) }; lookouts.hand.sync {}; follow.hand.sync {}
-            res["sent"] = playPosted ?? []; playPosted = playPosted == nil ? nil : []
+            res["woken"] = playWoken; playWoken = []; res["sent"] = playPosted ?? []; playPosted = playPosted == nil ? nil : []
         case "later": follow.later(num(q["s"])) // the thing that is followed, and the screen, have been still for so much longer: the tests do not wait for a clock
         case "sent": follow.hand.sync {}; res["sent"] = playPosted ?? []; playPosted = playPosted == nil ? nil : []
         case "over": watch.lock.lock(); streamOver(text(q["why"])); watch.lock.unlock()
