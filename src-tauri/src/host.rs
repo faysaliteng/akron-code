@@ -181,9 +181,11 @@ fn is_app_url(u: &tauri::Url) -> bool {
     }
 }
 
-/// A test build run by a script: its windows stand far outside every screen, never take the keyboard, and draw as if seen.
+/// A test build shows nothing to the person at the computer: its windows stand far outside every screen, never take the
+/// keyboard, and draw as if seen. Whoever wants to see one says so (AKRON_SEEN); GitHub's machines have nobody to disturb.
 pub fn unseen() -> bool {
-    cfg!(feature = "drive") && std::env::var_os("AKRON_UNSEEN").is_some()
+    let set = |k: &str| std::env::var_os(k).is_some_and(|v| !v.is_empty());
+    cfg!(feature = "drive") && (set("AKRON_UNSEEN") || !(set("AKRON_SEEN") || set("GITHUB_ACTIONS")))
 }
 const FAR: (f64, f64) = (-30000.0, 100.0);
 
@@ -193,15 +195,16 @@ fn create_window(app: &AppHandle, a: &Value) -> Result<Value, String> {
     let o = a.get("opts").cloned().unwrap_or(json!({}));
     let preload = s(a, "preload").unwrap_or("none").to_string();
     let nav_label = label.clone();
+    let shown = b(&o, "show").unwrap_or(true);
     let mut wb = WebviewWindowBuilder::new(app, &label, url)
         .title(s(&o, "title").unwrap_or("Akron Code"))
         .inner_size(f(&o, "width").unwrap_or(1200.0), f(&o, "height").unwrap_or(800.0))
         .resizable(b(&o, "resizable").unwrap_or(true))
-        .visible(b(&o, "show").unwrap_or(true))
+        .visible(shown && !unseen())
         .decorations(b(&o, "frame").unwrap_or(true))
         .always_on_top(b(&o, "alwaysOnTop").unwrap_or(false))
         .skip_taskbar(b(&o, "skipTaskbar").unwrap_or(false))
-        .focused(b(&o, "focusable").unwrap_or(true) && b(&o, "show").unwrap_or(true))
+        .focused(b(&o, "focusable").unwrap_or(true) && shown)
         .fullscreen(b(&o, "fullscreen").unwrap_or(false))
         // See-through windows (the Computer Use HUD). On macOS this needs the `macos-private-api` feature,
         // which keeps the app out of the Mac App Store; it is shipped outside the store, as the Electron build is.
@@ -261,6 +264,13 @@ fn create_window(app: &AppHandle, a: &Value) -> Result<Value, String> {
         tauri::webview::NewWindowResponse::Deny
     });
     let w = wb.build().map_err(|e| e.to_string())?;
+    if unseen() {
+        #[cfg(target_os = "macos")]
+        on_window(&w, |w| unsafe { crate::unseen::made(w) })?;
+        if shown {
+            show_inactive(&w)?;
+        }
+    }
     Ok(window_state(&w.as_ref().window()))
 }
 
@@ -282,11 +292,22 @@ fn win(app: &AppHandle, a: &Value) -> Result<WebviewWindow, String> {
 /// Shows a window and leaves the keyboard where it is. `show()` of the window library makes it the key window on macOS.
 #[cfg(target_os = "macos")]
 fn show_inactive(w: &WebviewWindow<Wry>) -> Result<(), String> {
+    on_window(w, |w| unsafe {
+        if unseen() {
+            crate::unseen::order_far(w);
+        } else {
+            let _: () = objc2::msg_send![w, orderFrontRegardless];
+        }
+    })
+}
+/// Runs `f` with the window's NSWindow on the main thread.
+#[cfg(target_os = "macos")]
+fn on_window(w: &WebviewWindow<Wry>, f: impl FnOnce(&objc2::runtime::AnyObject) + Send + 'static) -> Result<(), String> {
     let win = w.clone();
     w.run_on_main_thread(move || {
         if let Ok(p) = win.ns_window() {
             // SAFETY: the pointer is this window's NSWindow, `win` keeps it alive, and this is the main thread.
-            unsafe { objc2::msg_send![&*(p as *const objc2::runtime::AnyObject), orderFrontRegardless] }
+            f(unsafe { &*(p as *const objc2::runtime::AnyObject) });
         }
     })
     .map_err(|e| e.to_string())

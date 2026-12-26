@@ -214,6 +214,9 @@ pub fn start(app: AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         if std::env::var_os("AKRON_DRIVE_UNPACKAGED").is_some() {
             cmd.env("AKRON_IS_PACKAGED", "0");
         }
+        if crate::host::unseen() {
+            cmd.env("AKRON_UNSEEN", "1"); // the back end holds dialogs, notifications and the tray back (sidecar/drive.js)
+        }
     } else {
         cmd.env_remove("AKRON_DRIVE").env_remove("AKRON_UNSEEN").env_remove("AKRON_DRIVE_UNPACKAGED");
     }

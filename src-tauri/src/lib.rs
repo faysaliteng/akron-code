@@ -14,9 +14,16 @@ mod host;
 mod menu;
 mod ops;
 mod seal;
+#[cfg(target_os = "macos")]
+mod unseen;
 
 pub fn run() {
     bridge::mark("the program runs");
+    // Before anything else: a test run that can be seen ends at once.
+    #[cfg(all(target_os = "macos", feature = "drive"))]
+    if host::unseen() {
+        unseen::guard::start();
+    }
     let builder = tauri::Builder::default();
     // A page whose process has ended stays white; the back end writes it down and loads it again (electron/renderer-recovery.js).
     #[cfg(target_os = "macos")]

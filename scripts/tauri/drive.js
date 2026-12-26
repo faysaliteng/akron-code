@@ -71,7 +71,7 @@ async function launch({ bin, unseen = true, packaged = false, asPerson = false, 
     AKRON_USER_DATA_DIR: path.join(root, 'userdata'),
     AKRON_DRIVE: `${server.address().port}:${token}`,
     AKRON_NO_DIALOG: '1',
-    ...(unseen ? { AKRON_UNSEEN: '1' } : {}),
+    ...(unseen ? { AKRON_UNSEEN: '1' } : { AKRON_SEEN: '1' }), // a test build shows nothing by itself (src-tauri/src/host.rs, unseen)
     ...(packaged ? {} : { AKRON_DRIVE_UNPACKAGED: '1' }),
     // As a person starts it, with the first-run setup. The mark for windows is off, AKRON_TEST stays on (it keeps the app away from the person's real accounts); the AI tools it would fetch and
     // update by itself still stay away.
