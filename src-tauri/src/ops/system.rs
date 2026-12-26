@@ -67,7 +67,7 @@ pub fn run(app: &AppHandle, name: &str, a: &Value) -> Result<Value, String> {
 /// Seconds since the last input on a Wayland desktop, where X11 (src-tauri/native, `os`) sees nothing. GNOME says it.
 #[cfg(target_os = "linux")]
 fn idle() -> Result<Value, String> {
-    use gtk::gio::{self, prelude::*, BusType, Cancellable, DBusCallFlags};
+    use gtk::gio::{self, BusType, Cancellable, DBusCallFlags};
     const WHO: &str = "org.gnome.Mutter.IdleMonitor";
     let said = gio::bus_get_sync(BusType::Session, Cancellable::NONE)
         .and_then(|bus| bus.call_sync(Some(WHO), "/org/gnome/Mutter/IdleMonitor/Core", WHO, "GetIdletime", None, None, DBusCallFlags::NONE, 2000, Cancellable::NONE))

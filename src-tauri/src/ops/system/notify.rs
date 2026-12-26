@@ -407,7 +407,7 @@ mod system {
     /// The name of our menu entry, when there is one: a server that does not find it shows a grey cog instead of the picture.
     fn desktop_entry() -> Option<String> {
         let exe = std::env::current_exe().ok()?;
-        gio::AppInfo::all().into_iter().find(|a| a.executable().file_name() == exe.file_name()).and_then(|a| a.id()).map(|id| id.trim_end_matches(".desktop").to_string())
+        gio::AppInfo::all().into_iter().find(|a| a.executable().is_some_and(|p| p.file_name() == exe.file_name())).and_then(|a| a.id()).map(|id| id.trim_end_matches(".desktop").to_string())
     }
 }
 

@@ -693,6 +693,10 @@ fn host_op(app: &AppHandle, op: &str, a: &Value) -> Result<Value, String> {
             Ok(json!(true))
         }
         "shell.openExternal" => {
+            #[cfg(target_os = "linux")]
+            if let Some(r) = crate::linux::open(s(a, "url").unwrap_or("")) {
+                return r.map(|()| Value::Null);
+            }
             use tauri_plugin_opener::OpenerExt;
             app.opener().open_url(s(a, "url").unwrap_or(""), None::<&str>).map_err(|e| e.to_string())?;
             Ok(json!(true))
@@ -847,10 +851,11 @@ pub fn permission(webview: Webview<Wry>, _: tauri::webview::PermissionKind) -> t
     }
 }
 
-#[cfg(target_os = "macos")]
-pub fn page_gone(webview: &Webview<Wry>) {
+/// The process of a window's page has ended. macOS says it through Tauri, Linux through WebKitGTK (ops/page/linux.rs).
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub fn page_gone(label: &str) {
     if let Some(br) = bridge::get() {
-        br.send(json!({ "t": "page", "w": webview.label(), "e": "gone", "u": "" }));
+        br.send(json!({ "t": "page", "w": label, "e": "gone", "u": "" }));
     }
 }
 
