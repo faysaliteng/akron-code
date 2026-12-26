@@ -260,6 +260,7 @@ define_class!(
         /// The app shows its own menu (electron/main.js, attachContextMenu); an empty one is not shown.
         #[unsafe(method(willOpenMenu:withEvent:))]
         fn will_open_menu(&self, menu: &NSMenu, _event: &NSEvent) {
+            crate::ops::page::no_menu_in_a_test();
             menu.removeAllItems();
         }
     }
@@ -489,7 +490,8 @@ impl Eyes {
             tell(iv.id, "shown", Value::Null);
             return;
         }
-        if early && mine {
+        let own = e.domain().to_string() == "WebKitErrorDomain"; // it became a download, or was refused: no newer load has taken its place
+        if early && (mine || own) {
             iv.going.set(false);
         }
         let info = e.userInfo();
@@ -507,7 +509,8 @@ impl Eyes {
     fn changed(&self, key: &str, view: &WKWebView) {
         let iv = self.ivars();
         let state = state_of(view);
-        let url = state["url"].as_str().unwrap_or("").to_string();
+        // While a page is on its way WebKit already names its address, and a link that becomes a download never arrives there.
+        let url = committed(view).unwrap_or_else(|| state["url"].as_str().unwrap_or("").to_string());
         if key == "URL" && !iv.going.get() && !iv.own_page.get() && !url.is_empty() && *iv.at.borrow() != url && !iv.at.borrow().is_empty() {
             *iv.at.borrow_mut() = url.clone();
             tell(iv.id, "moved", json!({ "url": url }));
@@ -604,6 +607,17 @@ fn same_address(a: &str, b: &str) -> bool {
     a.trim_end_matches('/') == b.trim_end_matches('/')
 }
 
+/// The address of the page that stands there, not of one that is on its way.
+fn committed(view: &WKWebView) -> Option<String> {
+    // SAFETY: asked for first; a plain property, on the main thread.
+    unsafe {
+        if !view.respondsToSelector(sel!(_committedURL)) {
+            return None;
+        }
+        let u: Option<Retained<NSURL>> = msg_send![view, _committedURL];
+        Some(address(u))
+    }
+}
 fn state_of(view: &WKWebView) -> Value {
     // SAFETY: plain properties, on the main thread.
     unsafe {

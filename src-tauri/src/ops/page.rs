@@ -189,6 +189,16 @@ fn start(app: &AppHandle) -> Result<Value, String> {
     Ok(Value::Null)
 }
 
+#[cfg(target_os = "macos")]
+/// AppKit says so just before it draws a menu. In an unseen run that must never come so far (keep_webkits_menu_shut), and
+/// if it does, the run is over before anybody sees it.
+pub fn no_menu_in_a_test() {
+    if crate::host::unseen() {
+        eprintln!("[unseen] a menu was about to open, so this test run ends");
+        std::process::exit(86);
+    }
+}
+
 thread_local! {
     /// The last right click in each window's page. Main thread, like everything that a page says.
     static HIT: RefCell<HashMap<String, (Instant, Value)>> = RefCell::default();
