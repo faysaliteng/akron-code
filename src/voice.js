@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { setVisibleInterval, clearVisibleInterval } from './utils/visibilityTimers.js';
-import { ask, dictate, hasVoice, onVoice } from './live-voice/client.js';
+import { ask, dictate, hasVoice, needModel, onVoice } from './live-voice/client.js';
 
 // Hard cap on one recording, so raw float32 chunks cannot grow without bound (~700 MB/hour at 48 kHz).
 export const MAX_RECORD_SECONDS = 300;
@@ -157,9 +157,9 @@ export async function transcribeSamples(samples, { engine = 'local', lang = '', 
  * Voice typing. On this computer the words come while they are spoken: onLive({ done, now }), and the whole
  * text once more at the end (onTranscript(text, { live: true })). With the provider's endpoint, or where this
  * app has no speech engine, the recording is written down after you stop (onTranscript(text)).
- * onSetup: there is no speech model yet; the caller shows where to get one.
+ * Without a speech model the settings open where there is one to get.
  */
-export function useVoiceDictation({ engine = 'local', lang = '', by = '', onTranscript, onError, onLive, onSetup } = {}) {
+export function useVoiceDictation({ engine = 'local', lang = '', by = '', onTranscript, onError, onLive } = {}) {
   const [state, setState] = useState('idle'); // idle | recording | transcribing
   const [seconds, setSeconds] = useState(0);
   const [statusNote, setStatusNote] = useState('');
@@ -180,7 +180,7 @@ export function useVoiceDictation({ engine = 'local', lang = '', by = '', onTran
   const moreRef = useRef({});
   onTranscriptRef.current = onTranscript;
   onErrorRef.current = onError;
-  moreRef.current = { onLive, onSetup };
+  moreRef.current = { onLive };
 
   useEffect(() => {
     if (state !== 'recording') { setSeconds(0); return undefined; }
@@ -217,7 +217,7 @@ export function useVoiceDictation({ engine = 'local', lang = '', by = '', onTran
       });
       if (!l.ok && l.none) return false;
       if (token !== tokenRef.current) { if (l.ok) l.cancel(); return true; }
-      if (l.setup) { if (moreRef.current.onSetup) moreRef.current.onSetup(); else if (onErrorRef.current) onErrorRef.current('Voice typing needs a speech model. Get one in Settings → Voice & Dictation.'); return true; }
+      if (l.setup) { needModel(); return true; }
       if (!l.ok) { if (onErrorRef.current) onErrorRef.current(l.error || 'Voice typing could not start.'); return true; }
       liveRef.current = l;
       setState('recording');
@@ -236,6 +236,7 @@ export function useVoiceDictation({ engine = 'local', lang = '', by = '', onTran
       if (onErrorRef.current) onErrorRef.current('Microphone access is unavailable in this environment.');
       return;
     }
+    if (hasVoice()) ask('hush'); // who speaks is not talked over
     startingRef.current = true;
     const token = ++tokenRef.current;
     try {

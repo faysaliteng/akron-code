@@ -22,10 +22,7 @@ import { ctxToastState } from './ctx-toast.mjs';
 import ConnectorLogo from './ConnectorLogo.jsx';
 import { TokenUsageChip, agentUsage } from './components/chat/TokenUsageChip.jsx';
 import { useVoiceConversation } from './hooks/useVoiceConversation.js'; // item 46i
-import { useReadAloud } from './hooks/useReadAloud.js';
-import { applyVoiceSettings } from './live-voice/client.js';
-import { stopReading } from './live-voice/reading.js';
-import { ReadAloudButton } from './components/chat/ReadAloudButton.jsx';
+import { useAppVoice } from './hooks/useAppVoice.js'; import { ReadAloudButton } from './components/chat/ReadAloudButton.jsx';
 import { AccountMenu } from './components/sidebar/AccountMenu.jsx';
 import { SideChatPane } from './components/chat/SideChatPane.jsx'; import { copyAttachment, startAttachmentDrag } from './utils/attachmentClipboard.js'; import { persistArchive, restoreArchived, clearArchive, loadArchive } from './utils/chatArchive.js';
 import { PlanList, LiveToolActivityCard, StickyLiveToolBar, FilesChangedBar, summarizeChangedFiles } from './components/LiveProgress.jsx';
@@ -1639,11 +1636,8 @@ export default function App() {
   }, [send]);
 
   // Item 46i: voice conversation (listen → send → read the answer aloud → listen again) lives in its hook.
-  const { voiceMode, liveTalk, startVoiceMode, stopVoiceMode } = useVoiceConversation({ send, stop, messages, streaming, settings, convId: activeId, onError: setError, onSetup: () => openSettingsAt('voice') });
-  useReadAloud({ on: settings.voiceRead === true || liveTalk, live: liveForActive, streaming, startedAt: runStartedAt, messages, convId: activeId });
-  useEffect(() => { applyVoiceSettings(settings); }, [settings]);
-  const openVoiceSettings = useCallback(() => openSettingsAt('voice'), [openSettingsAt]);
-  const setVoiceRead = useCallback((on) => { setSettings((s) => ({ ...s, voiceRead: on })); if (!on) stopReading(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const { voiceMode, startVoiceMode, stopVoiceMode } = useVoiceConversation({ send, messages, streaming, settings, convId: activeId, onError: setError });
+  const { setVoiceRead, voiceOpts } = useAppVoice({ send, stop, settings, setSettings, live: liveForActive, streaming, startedAt: runStartedAt, messages, convId: activeId, onError: setError, openSettingsAt });
 
   const answerQuestion = useCallback(async (idOrAns, maybeAns) => {
     let targetId = idOrAns;
@@ -2542,7 +2536,7 @@ export default function App() {
                   customStyles={customStyles} customAgents={customAgents} onOpenCustomizations={() => { setWorkbenchMode('agent'); setPanel('customizations'); }}
                   webSearch={webSearch} setWebSearch={setWebSearch}
                   dictating={dictating} setDictating={setDictating}
-                  voiceMode={voiceMode} startVoiceMode={startVoiceMode} stopVoiceMode={stopVoiceMode} onVoiceSetup={openVoiceSettings} setVoiceRead={setVoiceRead}
+                  voiceMode={voiceMode} startVoiceMode={startVoiceMode} stopVoiceMode={stopVoiceMode} setVoiceRead={setVoiceRead}
                   sessionPane={sessionPane} toggleSessionPane={togglePaneInFront}
                   permissions={permissions} setPermissions={setPermissionsByUser}
                   lastUsage={effectiveUsageForConv(lastUsage, active, activeProvider, liveForActive)}
@@ -2928,7 +2922,7 @@ export default function App() {
                   onOpenFile={(fp) => openInIde(fp)}
                   onPreviewFile={(fp) => openDocPreview(fp)}
                   onClose={() => closeSessionTab('review')}
-                  voiceOpts={{ engine: settings.voiceEngine || 'auto', lang: settings.voiceLang || 'en-US' }}
+                  voiceOpts={voiceOpts}
                   Icon={Icon}
                 />
               </SessionPane>
@@ -3060,7 +3054,7 @@ export default function App() {
               customStyles={customStyles} customAgents={customAgents} onOpenCustomizations={() => setPanel('customizations')}
               webSearch={webSearch} setWebSearch={setWebSearch}
               dictating={dictating} setDictating={setDictating}
-              voiceMode={voiceMode} startVoiceMode={startVoiceMode} stopVoiceMode={stopVoiceMode} onVoiceSetup={openVoiceSettings} setVoiceRead={setVoiceRead}
+              voiceMode={voiceMode} startVoiceMode={startVoiceMode} stopVoiceMode={stopVoiceMode} setVoiceRead={setVoiceRead}
               sessionPane={sessionPane} toggleSessionPane={toggleSessionPane}
               permissions={permissions} setPermissions={setPermissionsByUser}
               lastUsage={effectiveUsageForConv(lastUsage, active, activeProvider, liveForActive)}

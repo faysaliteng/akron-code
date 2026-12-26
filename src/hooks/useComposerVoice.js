@@ -8,9 +8,9 @@ import { matchesShortcut } from '../ide/shortcuts.js';
 /**
  * The microphone at the message box. Voice typing: the words stand in the box while they are spoken, where the cursor
  * was; what is typed or sent meanwhile is respected. In a talk the words are shown there too, until they are sent.
- * @param {object} o { inputRef, inputText, changed(value), settings, convId, hiddenRef: this box is not the one in front, onError, onSetup }
+ * @param {object} o { inputRef, inputText, changed(value), settings, convId, hiddenRef: this box is not the one in front, onError }
  */
-export function useComposerVoice({ inputRef, inputText, changed, settings, convId, hiddenRef, onError, onSetup }) {
+export function useComposerVoice({ inputRef, inputText, changed, settings, convId, hiddenRef, onError }) {
   const insertRef = useRef(null);
   const changedRef = useRef(changed); changedRef.current = changed;
   const insert = useCallback(() => {
@@ -19,7 +19,7 @@ export function useComposerVoice({ inputRef, inputText, changed, settings, convI
   }, [inputRef]);
 
   const voice = useVoiceDictation({
-    engine: voiceEngineOf(settings), lang: voiceLangOf(settings), by: 'chat', onError, onSetup,
+    engine: voiceEngineOf(settings), lang: voiceLangOf(settings), by: 'chat', onError,
     onLive: (t) => { const i = insert(); if (i) i.text(t); },
     onTranscript: (text, { live } = {}) => {
       const i = live ? insertRef.current : insert(); insertRef.current = null;

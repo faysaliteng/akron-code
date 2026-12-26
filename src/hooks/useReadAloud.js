@@ -44,5 +44,4 @@ export function useReadAloud({ on, live, streaming, startedAt = 0, messages, con
     if (fresh) { renameReading(key, fresh.id); followReading(fresh.id, answerText(fresh), true); }
     if (voiceState().talk === 'thinking') ask('next'); // nothing to read (stopped, failed, only a picture): the user's turn
   }, [on, live, streaming, messages, convId]);
-
 }

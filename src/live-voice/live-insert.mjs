@@ -35,3 +35,20 @@ export function createLiveInsert(el, changed = () => {}) {
     touched: () => (el.value || '') !== shown, put: () => put,
   };
 }
+
+/**
+ * The same for a box whose text a component keeps in its state: the words go to its end. set((text) => text).
+ * What the user adds behind them stays, and speech goes on after it.
+ */
+export function createLiveAppend(set) {
+  let was = '';
+  const put = (words) => {
+    const had = was; was = words; if (words === had) return;
+    set((text) => {
+      const t = text || ''; if (had && t.endsWith(had)) return t.slice(0, t.length - had.length) + words;
+      const more = had ? (words.startsWith(had) ? words.slice(had.length).trim() : dropWords(words, count(had))) : words;
+      return more ? t + (t && !/\s$/.test(t) ? ' ' : '') + more : t;
+    });
+  };
+  return { text: ({ done = '', now = '' }) => put(joined(done, now)), end(text) { if (text) put(text); was = ''; } };
+}

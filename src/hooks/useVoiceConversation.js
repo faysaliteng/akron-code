@@ -5,7 +5,7 @@ import {
   PREROLL_FRAMES, LISTEN_OPTS, BARGE_IN_OPTS,
 } from '../voice-loop.mjs';
 import { callsSwoopDive, swoopdiveState } from '../utils/swoopdiveChat.js';
-import { ask, hasVoice, onVoice, subscribeState, voiceState } from '../live-voice/client.js';
+import { ask, hasVoice, needModel, subscribeState, voiceState } from '../live-voice/client.js';
 import { voiceEngineOf, voiceLangOf } from '../live-voice/settings.mjs';
 
 /**
@@ -19,38 +19,10 @@ export function closeAudioGraph(a) {
   try { if (a.stream) a.stream.getTracks().forEach((t) => t.stop()); } catch (_) {}
 }
 
-const SENDS = 4000; // ms: what was said has started an answer by then, or none comes
-
 /**
- * The talk with the speech engine on this computer (electron/voice/service.js): it listens, sends when you have
- * finished, reads the answer while it is written (useReadAloud) and listens again. It begins here, or by the name
- * from the standby. This half only carries what was heard into the chat.
- */
-function useLiveTalk({ latest, streaming, tell }) {
-  const { talk } = useSyncExternalStore(subscribeState, voiceState);
-  const streamRef = useRef(streaming); streamRef.current = streaming;
-  useEffect(() => {
-    if (!hasVoice()) return undefined;
-    let late = null;
-    const off = onVoice(async (e) => {
-      const now = latest.current;
-      if (e.kind === 'note') { tell(e.text); return; }
-      if (e.kind === 'error') { if (!voiceState().dictating) tell(e.text); return; }
-      if (e.kind === 'stop') { if (streamRef.current && now.stop) now.stop(); return; } // "stop" in the room while an answer is written or read
-      if (e.kind !== 'heard') return;
-      if (e.stop || (swoopdiveState.of(now.convId).quiet && !callsSwoopDive(e.text))) { if (e.stop && streamRef.current && now.stop) now.stop(); ask('next'); return; } // the user stops it, or talks with somebody else
-      if (e.bye) { ask('endTalk'); return; }
-      try { await now.send(e.text); } catch (_) {}
-      clearTimeout(late); late = setTimeout(() => { if (!streamRef.current && voiceState().talk === 'thinking') ask('next'); }, SENDS);
-    });
-    return () => { clearTimeout(late); off(); };
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  return talk;
-}
-
-/**
- * Item 46i: voice conversation. Where the speech engine runs, useLiveTalk does it. Otherwise (the provider's
- * endpoint is chosen, or this app has no engine) the hook does it itself: it listens with the microphone (the same engines as
+ * Item 46i: voice conversation. Where the speech engine runs, electron/voice/service.js does it
+ * and useAppVoice carries what was heard into the chat. Otherwise (the provider's endpoint is chosen, or this app has no
+ * engine) this hook does it itself: it listens with the microphone (the same engines as
  * dictation, so it works inside Electron without the browser speech service),
  * sends what you said, reads the answer aloud, then listens again. Talking over
  * the answer, or pressing Stop, ends the reading.
@@ -58,7 +30,7 @@ function useLiveTalk({ latest, streaming, tell }) {
  * voiceMode is '' when off, otherwise the phase: starting | listening | hearing |
  * transcribing | thinking | speaking.
  */
-export function useVoiceConversation({ send, stop, messages, streaming, settings, convId, onError, onSetup }) {
+export function useVoiceConversation({ send, messages, streaming, settings, convId, onError }) {
   const [phase, setPhaseState] = useState('');
   const phaseRef = useRef('');
   const setPhase = useCallback((p) => { phaseRef.current = p; setPhaseState(p); }, []);
@@ -73,11 +45,11 @@ export function useVoiceConversation({ send, stop, messages, streaming, settings
 
   const latest = useRef({});
   latest.current = {
-    send, stop, messages, onError, onSetup, convId,
+    send, messages, onError, convId,
     opts: { engine: voiceEngineOf(settings), lang: voiceLangOf(settings) },
   };
   const tell = (msg) => { if (msg && latest.current.onError) latest.current.onError(msg); };
-  const live = useLiveTalk({ latest, streaming, tell });
+  const { talk } = useSyncExternalStore(subscribeState, voiceState);
 
   const closeAudio = useCallback(() => {
     const a = audioRef.current;
@@ -178,7 +150,7 @@ export function useVoiceConversation({ send, stop, messages, streaming, settings
     if (latest.current.opts.engine === 'local' && hasVoice()) {
       const r = await ask('talk');
       if (r.ok) return;
-      if (r.setup) { if (latest.current.onSetup) latest.current.onSetup(); return; }
+      if (r.setup) { needModel(); return; }
       if (!r.none) { tell(r.error); return; }
     }
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
@@ -224,5 +196,5 @@ export function useVoiceConversation({ send, stop, messages, streaming, settings
     if (phaseRef.current) { try { window.autobot && window.autobot.stopSpeak && window.autobot.stopSpeak(); } catch (_) {} }
   }, [closeAudio]);
 
-  return { voiceMode: phase || live, liveTalk: !!live, startVoiceMode, stopVoiceMode };
+  return { voiceMode: phase || talk, startVoiceMode, stopVoiceMode };
 }

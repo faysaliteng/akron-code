@@ -93,7 +93,7 @@ function prewarmCli(cwd, permissions) {
   try { if (window.autobot && window.autobot.prewarmCli) window.autobot.prewarmCli({ cwd, permissions }).catch(() => {}); } catch (_) {}
 }
 
-export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, runSlashCommand, provider, setProvider, orchestrator, setOrchestrator, providerKeys, setProviderKeys, modelMenuOpen, setModelMenuOpen, openSettings, onOpenTutorial, attachments, setAttachments, bindAttachments, reasoningLevel, setReasoningLevel, swarmEnabled, setSwarmEnabled, styleId, setStyleId, customStyles = [], customAgents = [], onOpenCustomizations, webSearch, setWebSearch, dictating, setDictating, voiceMode, startVoiceMode, stopVoiceMode, sessionPane, toggleSessionPane, permissions, setPermissions, queued, queuePaused, onToggleQueuePaused, onClearQueue, onToggleQueueItemPaused, onReorderQueue, onStepQueueItem, onUpdateQueueItemText, unqueue, sendQueuedNow, lastUsage, settings, onVoiceError, onVoiceSetup, setVoiceRead, gdriveState, onOpenGdrive, envState, onSwitchEnvironment, onOpenEnvironments, activeSkillPill, onClearSkillPill, convId, T }) {
+export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, runSlashCommand, provider, setProvider, orchestrator, setOrchestrator, providerKeys, setProviderKeys, modelMenuOpen, setModelMenuOpen, openSettings, onOpenTutorial, attachments, setAttachments, bindAttachments, reasoningLevel, setReasoningLevel, swarmEnabled, setSwarmEnabled, styleId, setStyleId, customStyles = [], customAgents = [], onOpenCustomizations, webSearch, setWebSearch, dictating, setDictating, voiceMode, startVoiceMode, stopVoiceMode, sessionPane, toggleSessionPane, permissions, setPermissions, queued, queuePaused, onToggleQueuePaused, onClearQueue, onToggleQueueItemPaused, onReorderQueue, onStepQueueItem, onUpdateQueueItemText, unqueue, sendQueuedNow, lastUsage, settings, onVoiceError, setVoiceRead, gdriveState, onOpenGdrive, envState, onSwitchEnvironment, onOpenEnvironments, activeSkillPill, onClearSkillPill, convId, T }) {
   // Build ↔ Plan: Build returns to the permission mode you used before planning.
   const lastBuildModeRef = useRef(permissions && permissions !== 'plan' ? permissions : 'auto');
   useEffect(() => { if (permissions && permissions !== 'plan') lastBuildModeRef.current = permissions; }, [permissions]);
@@ -477,7 +477,7 @@ export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, run
   }, [inputRef, syncInputState, refreshSlashActions]);
   const voice = useComposerVoice({
     inputRef, inputText, changed: syncInputState, settings, convId, hiddenRef: wbHiddenRef,
-    onError: (msg) => { if (onVoiceError) onVoiceError(msg); }, onSetup: onVoiceSetup,
+    onError: (msg) => { if (onVoiceError) onVoiceError(msg); },
   });
   useEffect(() => {
     setDictating(voice.state !== 'idle');

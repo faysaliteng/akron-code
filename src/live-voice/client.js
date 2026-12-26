@@ -29,6 +29,9 @@ function attach() {
   });
 }
 
+/** Something was asked for that needs a speech model, and there is none: the app shows where to get one. */
+export const needModel = () => tell({ kind: 'setup' });
+
 let sent = '';
 /** The settings, told to the service when they change. With the standby off and no voice in use this starts nothing. */
 export function applyVoiceSettings(settings) { const patch = servicePatch(settings); const key = JSON.stringify(patch); if (key === sent) return; sent = key; ask('use', patch); }

@@ -45,7 +45,7 @@ export function VoiceSection({ settings, setSettings }) {
   const test = useVoiceDictation({
     engine, lang, by: 'settings',
     onLive: (t) => { setErr(''); setHeard(`${t.done} ${t.now}`.trim()); },
-    onTranscript: (t) => { setErr(''); setHeard(t); }, onError: setErr, onSetup: () => setErr(tf('Download a speech model first.')),
+    onTranscript: (t) => { setErr(''); setHeard(t); }, onError: setErr,
   });
   const wake = async (on) => { patch({ voiceWake: on }); if (on && info && !info.spot) get('spot'); };
   const callName = () => { const n = name.replace(/\s+/g, ' ').trim() || CALL_NAME; setName(n); if (n !== (settings.voiceName || CALL_NAME)) patch({ voiceName: n }); };

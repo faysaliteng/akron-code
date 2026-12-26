@@ -96,3 +96,12 @@ test('the settings: an old "auto" stays on this computer, the old default langua
   assert.equal(S.servicePatch({}).wake, false); assert.equal(S.servicePatch({ voiceWake: true }).wake, true); assert.equal(S.servicePatch({ voiceWake: true, voiceEngine: 'gateway' }).wake, false);
   assert.equal(S.modelForLang('bn'), 'precise'); assert.equal(S.modelForLang('de-DE'), 'quick');
 });
+
+test('a box that a component holds: the words go to its end, and what is typed behind them stays', async () => {
+  const { createLiveAppend } = await esm('src/live-voice/live-insert.mjs');
+  let v = 'Look here:'; const i = createLiveAppend((f) => { v = f(v); });
+  i.text({ now: 'this is' }); assert.equal(v, 'Look here: this is'); i.text({ now: 'this was wrong' }); assert.equal(v, 'Look here: this was wrong');
+  v += ' (typed)'; i.text({ now: 'this was wrong before' }); assert.equal(v, 'Look here: this was wrong (typed) before'); i.end('This was wrong before.');
+  i.text({ now: 'next' }); assert.match(v, / next$/);
+  let w = ''; const j = createLiveAppend((f) => { w = f(w); }); j.end('Written down after the recording.'); assert.equal(w, 'Written down after the recording.');
+});
