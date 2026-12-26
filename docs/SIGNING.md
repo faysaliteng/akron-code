@@ -53,6 +53,25 @@ and `notarize.js` blanks it out of any error it rethrows).
 Developer ID builds also keep macOS permissions (Screen Recording, Accessibility) across updates,
 because the signature no longer changes every build.
 
+### On a Mac that has the certificate in its Keychain (no secret in GitHub)
+
+`scripts/mac-sign-notarize.sh "release/mac-arm64/Akron Code.app"` (or a finished `.dmg` / `.zip`) takes a build as it
+is made today, signs a copy of it, has Apple notarize it, and puts the `.dmg`, the `.zip` and `latest-mac.yml` of the
+release into `apple/` beside it. What it was given stays as it was. It finds the certificate by its kind, checks every
+program file before and after packing, prints what Apple's log says, and ends with one sentence when something is
+missing. `--rehearse` does the same without a certificate, signed ad hoc and with nothing sent.
+
+- Once: create the "Developer ID Application" certificate in Xcode, then type `xcrun notarytool store-credentials
+  apple-notary` in Terminal. It asks for the app-specific password without showing it and keeps it in the Keychain. The
+  script knows only the name `apple-notary` (`--profile` for another one).
+- The entitlements are the smallest set that works, each with its reason: `build/apple/*.plist`, given out by path in
+  `scripts/mac-sign.config.js`. The files `build/entitlements.mac*.plist` stay for the ad-hoc, local and GitHub builds.
+- Checksums change with the signature: make `SHA256SUMS.txt` and the blockmaps after this script.
+- The updater never signs over a release with Apple's signature, also on the Mac with the builder's own key.
+- The first signed update makes macOS ask once more for Screen Recording, Accessibility and the microphone.
+- `pip install` and `npm install -g` with the bundled Python and Node write into the app and break its seal. The app
+  still runs, but `codesign --verify` then says so.
+
 ## Windows: Azure Trusted Signing or a certificate file
 
 Pick one. Azure Trusted Signing is used when all seven of its settings exist; otherwise a PFX.

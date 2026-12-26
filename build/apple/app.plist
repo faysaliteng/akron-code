@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Akron Code itself, signed for Apple with the hardened runtime (scripts/mac-sign.js). Every line needs its reason. -->
+<plist version="1.0">
+<dict>
+  <!-- V8, the JavaScript engine of Electron, writes machine code while it runs. Without this the app ends at its start. -->
+  <key>com.apple.security.cs.allow-jit</key>
+  <true/>
+  <!-- Dictation, voice conversation and SwoopDive's listening. macOS still asks the user first. -->
+  <key>com.apple.security.device.audio-input</key>
+  <true/>
+  <!-- Computer Use brings other apps to the front and works their menus through AppleScript (electron/computer.js), and what
+       runs in the terminal may do the same. macOS still asks the user for every app. -->
+  <key>com.apple.security.automation.apple-events</key>
+  <true/>
+  <!-- Not here on purpose: allow-unsigned-executable-memory (V8 does not need it on macOS 11 and later),
+       disable-library-validation (every library that the app loads is in it and has the same signature),
+       device.camera (no part of Akron Code opens the camera), and the one for debuggers, which Apple refuses. -->
+</dict>
+</plist>
