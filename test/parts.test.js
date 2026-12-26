@@ -444,7 +444,7 @@ test('what the window shows while a part comes', async () => {
   const src = fs.readFileSync(path.join(ROOT, 'src', 'components', 'StatusBar.jsx'), 'utf8');
   assert.match(src, /data-testid="statusbar-part"/);
   assert.match(fs.readFileSync(path.join(ROOT, 'electron', 'ipc', 'ipc-runtimes.js'), 'utf8'), /events\.on\('part', \(ev\) => broadcast\(ev\)\)/);
-  assert.match(fs.readFileSync(path.join(ROOT, 'electron', 'main.js'), 'utf8').split('\n')[0], /require\('\.\/win-hide-console'\)\.install\(\); require\('\.\/parts'\)\.install\(\);/, 'before anything takes child_process apart');
+  assert.match(fs.readFileSync(path.join(ROOT, 'electron', 'main.js'), 'utf8').split('\n')[0], /^'use strict'; require\('\.\/win-hide-console'\)\.install\(\); try \{ require\('\.\/env-hygiene'\)[^{}]*\} catch \(_\) \{\} require\('\.\/parts'\)\.install\(\);/, 'before anything takes child_process apart');
   const { partLine } = await import('../src/utils/partLine.js');
   const ev = { type: 'part', id: 'python', name: 'Python', size: 53e6 };
   assert.equal(partLine({ ...ev, state: 'fetching', received: 12.2e6 }), 'Python: fetching 12 of 53 MB');
