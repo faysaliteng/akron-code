@@ -198,7 +198,7 @@ const parity = { api: { 'WebContents.capturePage': null }, features: { 'Right-cl
 |---|---|---|
 | Sign-in, account, licence gate, brand seal | **Same code** | Hand-tested against the local dev account server (§7) |
 | Chats, agent loop, models, providers, queue | **Same code** | A model turn ran through the Antigravity CLI (§7) |
-| Terminals (node-pty) | **Same code** | node-pty stays in the sidecar. Both terminal panes were tested, including resize |
+| Terminals | Rust on macOS (`areas/pty.rs`), the old code elsewhere | See §6.1. Python helper and node-pty stay as the way without the library |
 | IDE (Monaco, explorer, git, search, LSP) | **Same code** | Opened, edited and saved a file (§7) |
 | Settings, customizations, projects, MCP, connectors | **Same code** | Not every page was opened by hand |
 | Native menus, accelerators, tray, dock badge | Rust (`menu.rs`, `host.rs`) | The app's own templates are rebuilt as native menus |
@@ -316,7 +316,7 @@ The order follows where the memory and the Chromium dependencies are. Each step 
 
 1. **File watching** (`electron/ide/fs-watcher.js` → the `notify` crate in Rust). The watcher sends the same `ide:fsChanged` events. It cuts a large share of the sidecar's idle timers.
 2. **Search and indexing** (`electron/session-search.js`, `session-index.js` and `ide/codebase-index.js` → the `grep-searcher`/`ignore` crates, plus `tantivy` for the index). The existing tests of those modules must pass unchanged.
-3. **Terminals** (`electron/ide/pty-host.js`/`pty-worker.js` on node-pty → `portable-pty` in Rust, streamed over the bridge with the same `ide:pty*` channels). This also removes the 63 MB node-pty prebuild folder.
+3. **Terminals**: done for macOS, see §6.1. The node-pty prebuild folder can only go once Windows and Linux are proven too.
 4. **SQLite** (`electron/sqljs.js` and `ide/native-sqlite.js` → `rusqlite`). The existing database tests must pass unchanged, running against the Rust implementation through the bridge.
 5. **Secrets** (`safeStorage` → `keyring`), plus a one-time migration for Electron-sealed secrets.
 6. **Browser pane** as child WebViews (see §3).
@@ -328,6 +328,44 @@ The order follows where the memory and the Chromium dependencies are. Each step 
 - Ship one sql.js variant.
 - Drop the docx/pdf-parse builds that are not used at runtime.
 - Expected gain: about 100 MB.
+
+### 6.1 Terminals (26 Dec 2026)
+
+**Who opens a terminal.** Everything goes through `electron/native/pty.js`, which has the functions of node-pty and uses it (or lets the caller use the Python helper) where the library is not there; the log then has one line `[terminal] …`.
+
+| Who | Before, macOS and Linux | Before, Windows | With the library (macOS) |
+|---|---|---|---|
+| `ide/pty.js` (IDE and chat terminals, `/v1/env/pty` of the remote server) | a Python helper for each terminal, else node-pty in a worker, else a pipe | node-pty in a worker | Rust; `forcePipe`, `forceFallback` and `forceWorker` still get the other ways |
+| `ide/pty-host.js` (terminals that outlive the app) | Python helper, else a pipe | node-pty | Rust |
+| `ipc/ipc-oauth-models.js` (interactive sign-in of a CLI) | node-pty, else `/usr/bin/script` | node-pty | Rust, else `/usr/bin/script` |
+
+`ide:pty*` channels, options, limits (20 to 400 columns, 5 to 200 rows), batches (16 ms, 64 K characters), the kept 256 K characters of a detached terminal and its 12 hours are as before. Remote terminals (WebSocket, SSH) are not touched, nor are programs that run on pipes: `bg.js`, `shell.js`, `repl.js`, `devserver.js`, MCP, language and debug servers, CLIs. Those have no terminal and Node does them well.
+
+**What Rust does.** One thread reads and writes, one waits for the exit. A read block has at most 64 KB and ends between two characters; output that follows other output is collected for 4 ms. At most 256 KB are on their way: then the thread stops reading and the program waits, as in any terminal. JavaScript gives bytes back after the turn in which it dealt with them. New is the last part of the way: `TerminalPanel.jsx` tells what xterm has drawn (`ide:ptyAck`), and `createOutputFlow` in `ide/pty.js` lets a terminal wait that is more than 512 K characters ahead of the screen. A hidden window whose timers sleep holds nothing up: every 250 ms it gets a part, each twice the one before.
+
+**The end of a terminal.** `kill()` asks everything in it (all descendants and all members of its session, by number and start time) with SIGHUP, SIGTERM and SIGCONT, and kills the rest after 300 ms. A shell that ends by itself leaves its `nohup` jobs alone, as before. When Node ends in whatever way of its own, nothing stays behind; when Node itself is killed, the system hangs the terminals up, as before.
+
+**Different on purpose:** the process number is the shell's own, not a helper's; a child that made its own session is ended too; Backspace at a `cat` or `read` prompt takes a whole Bengali letter or emoji (`iutf8`).
+
+**Numbers** (M-series Mac under load 32 to 35, plain Node 26, medians; Python helper is what macOS uses today):
+
+| | Rust | Python helper | node-pty |
+|---|---|---|---|
+| First character of `sh -c 'printf x'` | 18 ms | 41 ms | 16 ms |
+| zsh prompt (`zsh -f -i`) | 29 ms | 50 ms | 26 ms |
+| Opening holds the caller's thread up for | **11 ms** (13 ms at 600 MB) | 2 ms | 3 ms |
+| Throughput, 20 MB written in blocks | 61 to 69 MB/s | 43 to 51 MB/s | 70 to 73 MB/s |
+| Node's processor time for that | 0.19 s | 0.18 s + the helper | 0.18 s |
+| Memory for one more terminal | 0.13 MB | 10.6 MB | 0.09 MB |
+| Processor time of 20 idle terminals | 0.04 ms/s | 2.8 ms/s | 0.03 ms/s |
+
+Opening is slower for the thread because it is a fork of the whole Node process. `posix_spawn` would be faster, but on the Mac it cannot make the terminal the session's own; node-pty has a helper program for that. The kept terminals open in the host process, where it holds nothing up.
+
+`yes | head -c 200000000` as it stands took ten minutes with Rust (585 s, at most 23 MB of memory in Node). That is not the terminal: `head` writes to one two bytes at a time, and 4 MB of it took 13.2 s with Rust, 12.5 s with the Python helper and 11.0 s with node-pty. With `| cat` behind it, 200 MB take 4 to 5 s.
+
+To the screen (a hidden Electron window with the same xterm and the same writing code, 60 MB, one run each): Python helper 3.6 s, Rust 1.9 s without and 3.2 s with the window's reports, during which the program waited 76 times. The window was never held up for more than 63 ms and its page had 194 to 218 MB at most in all of them.
+
+**Not proven:** Windows (ConPTY; `cargo check` for `x86_64-pc-windows-msvc` passes) and Linux (its process list is only tested for reading a line of `/proc`). Neither has run, so both keep the old code; `AKRON_NATIVE_PTY=1` tries the new one from source.
 
 ## 7. Hand-test log (19 Dec 2026)
 
