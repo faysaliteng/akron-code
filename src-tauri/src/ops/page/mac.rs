@@ -124,6 +124,9 @@ pub fn attach(w: &Webview<Wry>) {
 
             teach(&view);
             watch(&view, &label);
+            if super::own(&label) {
+                hears_unseen(&view);
+            }
             VIEWS.with_borrow_mut(|v| {
                 v.retain(|_, w| w.load().is_some());
                 v.insert(label, Weak::from_retained(&view));
@@ -132,6 +135,27 @@ pub fn attach(w: &Webview<Wry>) {
     });
     if let Err(e) = done {
         eprintln!("[page] {e}");
+    }
+}
+/// The microphone opens in a window that is minimised or hidden, too (see `own`). The switch is there since macOS 13; whether
+/// the microphone may be used at all is asked by macOS and by the app's own rule (host.rs, `permission`) as before.
+unsafe fn hears_unseen(view: &AnyObject) {
+    let settings: Obj = msg_send![view, configuration];
+    let p: Obj = msg_send![&*settings, preferences];
+    #[cfg(feature = "drive")]
+    if super::made_up_microphone() {
+        // The real one stays closed in a test; where WebKit has no made-up one the test ends here.
+        let there: bool = msg_send![&*p, respondsToSelector: sel!(_setMockCaptureDevicesEnabled:)];
+        if !there {
+            eprintln!("[page] WebKit has no made-up microphone here");
+            std::process::exit(87);
+        }
+        let _: () = msg_send![&*p, _setMockCaptureDevicesEnabled: true];
+        let _: () = msg_send![&*p, _setMockCaptureDevicesPromptEnabled: false];
+    }
+    let there: bool = msg_send![&*p, respondsToSelector: sel!(_setGetUserMediaRequiresFocus:)];
+    if there {
+        let _: () = msg_send![&*p, _setGetUserMediaRequiresFocus: false];
     }
 }
 fn world() -> Obj {
@@ -380,6 +404,10 @@ fn key_name(code: u16) -> Option<&'static str> {
 
 // ---- the right-click menu
 
+#[cfg(feature = "drive")]
+thread_local! {
+    static MENU: std::cell::Cell<*const AnyObject> = const { std::cell::Cell::new(std::ptr::null()) };
+}
 /// WebKit's own menu never opens: taking its items away while it opens is too late on macOS 27, which draws it all the same.
 /// So the three ways to open one are asked first. A menu is WebKit's when its delegate or a target of its items is. In an
 /// unseen test run no menu opens at all.
@@ -390,6 +418,15 @@ unsafe fn keep_webkits_menu_shut() {
     static UP: OnceLock<usize> = OnceLock::new();
     static UP_FONT: OnceLock<usize> = OnceLock::new();
     static AT: OnceLock<usize> = OnceLock::new();
+    /// Remembers the open menu for the tests, as long as it is open.
+    unsafe fn shows<T>(_menu: &AnyObject, show: impl FnOnce() -> T) -> T {
+        #[cfg(feature = "drive")]
+        MENU.set(std::ptr::from_ref(_menu));
+        let v = show();
+        #[cfg(feature = "drive")]
+        MENU.set(std::ptr::null());
+        v
+    }
     unsafe fn held(menu: &AnyObject, view: *mut AnyObject) -> bool {
         let of_webkit = |o: Option<Obj>| o.is_some_and(|o| o.class().name().to_bytes().starts_with(b"WK"));
         let ours = of_webkit(msg_send![menu, delegate]) || list(msg_send![menu, itemArray]).iter().any(|i| of_webkit(msg_send![&**i, target]));
@@ -403,7 +440,7 @@ unsafe fn keep_webkits_menu_shut() {
             return;
         }
         if let Some(f) = UP.get() {
-            std::mem::transmute::<usize, Up>(*f)(c, s, menu, e, view);
+            shows(menu, || std::mem::transmute::<usize, Up>(*f)(c, s, menu, e, view));
         }
     }
     unsafe extern "C-unwind" fn up_font(c: &AnyClass, s: Sel, menu: &AnyObject, e: *mut AnyObject, view: *mut AnyObject, font: *mut AnyObject) {
@@ -411,14 +448,14 @@ unsafe fn keep_webkits_menu_shut() {
             return;
         }
         if let Some(f) = UP_FONT.get() {
-            std::mem::transmute::<usize, UpFont>(*f)(c, s, menu, e, view, font);
+            shows(menu, || std::mem::transmute::<usize, UpFont>(*f)(c, s, menu, e, view, font));
         }
     }
     unsafe extern "C-unwind" fn at(menu: &AnyObject, s: Sel, item: *mut AnyObject, p: NSPoint, view: *mut AnyObject) -> Bool {
         if held(menu, view) {
             return Bool::NO;
         }
-        AT.get().map_or(Bool::NO, |f| std::mem::transmute::<usize, At>(*f)(menu, s, item, p, view))
+        AT.get().map_or(Bool::NO, |f| shows(menu, || std::mem::transmute::<usize, At>(*f)(menu, s, item, p, view)))
     }
     let menu = class(c"NSMenu");
     let swap = |m: *const objc2::runtime::Method, f: Imp, old: &OnceLock<usize>| {
@@ -922,7 +959,9 @@ unsafe fn show_message(a: &Value, id: u64, tx: mpsc::Sender<(isize, bool)>) -> A
     if crate::host::unseen() {
         crate::unseen::made(&own); // stays transparent: a test presses its buttons, nobody looks at it
     }
-    if let Some(p) = parent(a) {
+    // A sheet brings its window onto the screen, wherever it stood. So an unseen run has none: the alert is made in full,
+    // is never shown, and its buttons are pressed by the test (`sheet` below).
+    if let Some(p) = parent(a).filter(|_| !crate::host::unseen()) {
         let count = names.len().max(1) as isize;
         let done = RcBlock::new(move |code: isize| end(if (0..count).contains(&code) { code } else { cancel }));
         let _: () = msg_send![&*alert, beginSheetModalForWindow: &*p, completionHandler: &*done];
@@ -973,6 +1012,9 @@ pub fn save(app: &AppHandle, a: &Value) -> Answer<Value> {
     Ok(json!({ "canceled": path.is_none(), "filePath": path.unwrap_or_default() }))
 }
 fn files(app: &AppHandle, a: &Value, save: bool) -> Answer<Vec<String>> {
+    if crate::host::unseen() {
+        return Err("an unseen test run opens no file window".into()); // macOS draws it in a program of its own
+    }
     let (a, id) = (a.clone(), a.get("id").and_then(Value::as_u64).unwrap_or(0));
     let (tx, rx) = mpsc::channel();
     // SAFETY: AppKit objects on the main thread.
@@ -1103,8 +1145,11 @@ unsafe fn filters(a: &Value, panel: &Obj, keep: &mut Vec<Obj>) {
 /// What only a test build can do: a click and a key as the system would send them, inside this process alone.
 #[cfg(feature = "drive")]
 pub fn test(app: &AppHandle, label: &str, a: &Value) -> Answer<Value> {
-    if !crate::host::unseen() {
+    if !crate::host::unseen() && !crate::host::nobody_here() {
         return Err("only in an unseen test run".into());
+    }
+    if text(a, "do") == "menu" {
+        return drive::menu(text(a, "press"));
     }
     let a = a.clone();
     // SAFETY: AppKit on the main thread.
@@ -1113,6 +1158,33 @@ pub fn test(app: &AppHandle, label: &str, a: &Value) -> Answer<Value> {
 #[cfg(feature = "drive")]
 mod drive {
     use super::*;
+
+    /// The menu that is open on the screen: its lines, and `press` takes one of them ("esc" none). As long as a menu is
+    /// open the app's own way to the main thread waits; the system's queue is heard.
+    pub fn menu(press: &str) -> Answer<Value> {
+        let (tx, rx) = mpsc::channel();
+        let press = press.to_string();
+        let look = RcBlock::new(move || {
+            // SAFETY: on the main thread, and the menu is held by the call that shows it (`at`, `up`).
+            drop(tx.send(unsafe { MENU.with(|m| m.get().as_ref()).map(|m| lines(m, &press)) }));
+        });
+        // SAFETY: documented calls that any thread may make.
+        unsafe {
+            let queue: Obj = msg_send![class(c"NSOperationQueue"), mainQueue];
+            let _: () = msg_send![&*queue, addOperationWithBlock: &*look];
+        }
+        Ok(rx.recv_timeout(std::time::Duration::from_secs(5)).map_err(|_| "the main thread does not answer")?.unwrap_or_default())
+    }
+    unsafe fn lines(m: &AnyObject, press: &str) -> Value {
+        let all: Vec<String> = list(msg_send![m, itemArray]).iter().map(|i| string_of(msg_send![&**i, title])).collect();
+        if !press.is_empty() {
+            let _: () = msg_send![m, cancelTracking];
+            if let Some(i) = all.iter().position(|t| t == press) {
+                let _: () = msg_send![m, performActionForItemAtIndex: i as isize];
+            }
+        }
+        json!(all)
+    }
 
     /// An unseen run has a clipboard of its own: the person at the computer keeps theirs.
     pub unsafe fn own_clipboard() {
@@ -1164,8 +1236,22 @@ mod drive {
             }
             // The sheet on this window: what it says, its buttons with their keys; `press` takes one of them.
             "sheet" => {
-                let s: Option<Obj> = msg_send![&*w, attachedSheet];
+                let mut s: Option<Obj> = msg_send![&*w, attachedSheet];
+                if crate::host::unseen() {
+                    s = OPEN.with_borrow(|o| o.values().next().and_then(|d| d._keep.first().cloned())).map(|alert| msg_send![&*alert, window]);
+                }
                 let Some(s) = s else { return Ok(Value::Null) };
+                // A window of files is drawn by another program: it is answered through its own call.
+                if msg_send![&*s, isKindOfClass: class(c"NSSavePanel")] {
+                    let none = std::ptr::null::<AnyObject>();
+                    match text(a, "press") {
+                        "ok" => { let _: () = msg_send![&*s, ok: none]; }
+                        "cancel" => { let _: () = msg_send![&*s, cancel: none]; }
+                        _ => {}
+                    }
+                    let shown: bool = msg_send![&*s, isVisible];
+                    return Ok(json!({ "class": s.class().name().to_string_lossy(), "files": true, "shown": shown }));
+                }
                 let content: Obj = msg_send![&*s, contentView];
                 let (mut said, mut buttons) = (vec![], vec![]);
                 walk(&content, &mut |o| {

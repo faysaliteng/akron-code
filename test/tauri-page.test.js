@@ -239,6 +239,18 @@ test('a page that wants to go elsewhere: will-navigate decides', async () => {
   assert.deepEqual(said('page.decide').map((c) => c.a), [{ id: 1, allow: false }, { id: 2, allow: true }]);
 });
 
+test('the microphone of the app\'s own windows opens although nobody sees them, that of a foreign page never by this', () => {
+  // WebKit lets getUserMedia wait until the page is visible: in a minimised window the standby and the voice button heard
+  // nothing. What really happens there is tried by scripts/tauri/page-proof.js ("voice").
+  const src = (f) => fs.readFileSync(path.join(ROOT, 'src-tauri/src/ops', f), 'utf8');
+  assert.match(src('page.rs'), /fn own\(label: &str\) -> bool \{\s*!contents\(\)\.contains_key\(label\)/);
+  assert.match(src('page/linux.rs'), /if super::own\(&label\) \{\s*without\(&s, &\[c"GetUserMediaRequiresFocus"\]\);/);
+  assert.match(src('page/mac.rs'), /if super::own\(&label\) \{\s*hears_unseen\(&view\);/);
+  assert.match(src('page/mac.rs'), /respondsToSelector: sel!\(_setGetUserMediaRequiresFocus:\)/);
+  for (const f of ['guest/mac.rs', 'guest/linux.rs']) assert.doesNotMatch(src(f), /RequiresFocus/, 'the pages in the browser pane keep the rule');
+  // The made-up microphone is for tests only: a published build does not know the word.
+  assert.match(src('page.rs'), /#\[cfg\(all\(feature = "drive"[^\n]*\nfn made_up_microphone/);
+});
 test('Chromium\'s numbers for WebKit\'s errors', () => {
   assert.equal(T.chromiumCode({ domain: 'NSURLErrorDomain', code: -1003 }), -105);
   assert.equal(T.chromiumCode({ domain: 'WebKitErrorDomain', code: 102 }), -3);

@@ -21,7 +21,9 @@ T.seen = (e) => { if (!e) return false; const r = e.getBoundingClientRect(); con
 T.all = (q) => [...document.querySelectorAll(q)].filter(T.seen);
 T.byText = (t, q = 'button,a,[role=button],[role=tab],[role=menuitem],[role=option],label,summary,li') => { const n = (s) => (s || '').replace(/\\s+/g, ' ').trim(); const want = n(t); const c = T.all(q); return c.find((e) => n(e.innerText) === want || n(e.getAttribute('aria-label')) === want || n(e.title) === want) || c.find((e) => n(e.innerText).startsWith(want) || n(e.getAttribute('aria-label')).startsWith(want) || n(e.title).startsWith(want)); };
 T.click = (e) => { if (!e) throw new Error('nothing to click'); e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); const o = { bubbles: true, cancelable: true, composed: true, view: window, button: 0, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2 }; const top = document.elementFromPoint(o.clientX, o.clientY); const covered = top && top !== e && !e.contains(top) && !top.contains(e); for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) e.dispatchEvent(new (t.startsWith('p') ? PointerEvent : MouseEvent)(t, { ...o, buttons: /down/.test(t) ? 1 : 0, detail: 1 })); return covered ? 'covered by ' + top.tagName + '.' + top.className : true; };
-T.type = (e, text) => { if (!e) throw new Error('nothing to type into'); e.focus(); if (!document.execCommand('insertText', false, text)) throw new Error('typing refused'); return true; };
+// Chromium's new way to type into an editor (Monaco uses it in WebView2): the text goes to an EditContext, which tells the editor.
+T.intoContext = (e, text) => { const c = e.editContext; if (!c || typeof TextUpdateEvent !== 'function') return false; const a = Math.min(c.selectionStart, c.selectionEnd); const b = Math.max(c.selectionStart, c.selectionEnd); const at = a + text.length; c.updateText(a, b, text); c.updateSelection(at, at); c.dispatchEvent(new TextUpdateEvent('textupdate', { updateRangeStart: a, updateRangeEnd: b, text, selectionStart: at, selectionEnd: at })); return true; };
+T.type = (e, text) => { if (!e) throw new Error('nothing to type into'); e.focus(); if (T.intoContext(e, text)) return 1; if (!document.execCommand('insertText', false, text)) throw new Error('typing refused'); return true; };
 T.key = (e, key, more = {}) => { const o = { key, code: more.code || (key.length === 1 ? 'Key' + key.toUpperCase() : key), keyCode: { Enter: 13, Escape: 27, Tab: 9 }[key] || key.toUpperCase().charCodeAt(0), bubbles: true, cancelable: true, composed: true, ...more }; e = e || document.activeElement || document.body; const go = e.dispatchEvent(new KeyboardEvent('keydown', o)); e.dispatchEvent(new KeyboardEvent('keyup', o)); return go; };
 })()`;
 
@@ -36,7 +38,14 @@ function screen(file) {
 
 /** Kept terminals outlive the app (electron/ide/pty-host.js). At the end of a test their host goes too: the one of this very home. */
 function endHosts(root) {
-  if (process.platform === 'win32') return;
+  if (process.platform === 'win32') {
+    // Every program of this test that still runs: a terminal's host is akron-node.exe itself, and as long as it lives neither
+    // its folder can be removed nor the program be built or packed anew.
+    const at = root.replace(/'/g, "''");
+    const ps = `Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -and $_.CommandLine.Contains('${at}') -and $_.Name -match '^(akron|powershell|pwsh|cmd|conhost)' } | ForEach-Object { taskkill /PID $_.ProcessId /T /F }`;
+    try { require('child_process').execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { stdio: 'ignore', timeout: 30000, windowsHide: true }); } catch (_) { /* none left */ }
+    return;
+  }
   let list = ''; try { list = require('child_process').execFileSync('ps', ['-axww', '-o', 'pid=,command='], { encoding: 'utf8', maxBuffer: 1 << 24 }); } catch (_) { return; }
   for (const l of list.split('\n')) if (l.includes('pty-host.js') && l.includes(`--dir ${root}${path.sep}`)) { try { process.kill(Number(l.trim().split(' ')[0]), 'SIGTERM'); } catch (_) { /* gone */ } }
 }
@@ -82,7 +91,11 @@ async function launch({ bin, unseen = true, packaged = false, asPerson = false, 
   // standalone: macOS holds the app itself responsible for what it does, as if a person had opened it (measure.js needs that)
   const child = spawn(...(standalone ? require('./measure').standalone(bin, args, e) : [bin, args]), { cwd: root, env: e, stdio: ['ignore', 'pipe', 'pipe'] });
   let gone = null;
-  const exited = new Promise((r) => child.once('exit', (code, sig) => { gone = `ended (${code === null ? sig : code})`; r(gone); }));
+  const exited = new Promise((r) => child.once('exit', (code, sig) => {
+    gone = `ended (${code === null ? sig : code})`;
+    for (const w of waiting.values()) w.reject(new Error(`the app ${gone}\n${log.slice(-1500)}`)); // nobody answers any more
+    waiting.clear(); r(gone);
+  }));
   for (const s of [child.stdout, child.stderr]) s.on('data', (d) => { log += d; if (onLog) onLog(String(d)); });
   const ask = (m, ms = 30000) => new Promise((resolve, reject) => {
     if (gone) { reject(new Error(`the app ${gone}\n${log.slice(-1500)}`)); return; }
@@ -91,7 +104,7 @@ async function launch({ bin, unseen = true, packaged = false, asPerson = false, 
     sock.write(`${JSON.stringify({ id, ...m })}\n`);
   });
   const app = {
-    pid: child.pid, root, home: base.HOME, log: () => log,
+    pid: child.pid, root, home: base.HOME, env: e, log: () => log,
     page: (js, o = {}) => ask({ op: 'page', js: `${IN_PAGE};${js}`, w: o.w }, o.ms),
     node: (js, o = {}) => ask({ op: 'node', js }, o.ms),
     windows: () => ask({ op: 'windows' }),
@@ -133,4 +146,11 @@ async function launch({ bin, unseen = true, packaged = false, asPerson = false, 
   return app;
 }
 
-module.exports = { launch, screen, sleep, endHosts };
+/** `--show`: the windows stand on the screen. Only where nobody sits (GitHub's machines); on a person's computer it is refused. */
+function shown(argv = process.argv) {
+  if (!argv.includes('--show')) return false;
+  if (!process.env.GITHUB_ACTIONS && process.platform !== 'linux') { console.error('--show opens sheets, menus and windows on the screen: only on GitHub\'s machines'); process.exit(86); }
+  return true;
+}
+
+module.exports = { launch, screen, shown, sleep, endHosts };

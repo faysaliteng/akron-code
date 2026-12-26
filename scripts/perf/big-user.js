@@ -52,9 +52,10 @@ function fill({ home, dataDir, userData, projectDir, sizes = {} }) {
     const db = require('./electron/session-db'); const store = require('./electron/store');
     await db.initSessionDb({}); for (const c of JSON.parse(require('fs').readFileSync(${JSON.stringify(file)}, 'utf8'))) await db.upsertConversation({ ...c, cwd: ${JSON.stringify(projectDir)} }); await db.closeSessionDb();
     store.setSettings({ uiState: ${JSON.stringify(ui)} });
+    require('./electron/workspace').setDir('big-long', ${JSON.stringify(projectDir)}); // the folder of the long chat, as the app keeps it: without it the IDE shows a folder of its own
   })().then(() => process.exit(0), (e) => { console.error(e.stack); process.exit(1); });`], { cwd: ROOT, env: { ...process.env, HOME: home, USERPROFILE: home, AUTOBOT_HOME: dataDir, NODE_OPTIONS: '' }, timeout: 300000, stdio: ['ignore', 'ignore', 'inherit'] });
   fs.rmSync(file);
-  const page = { 'autobot:firstRun': JSON.stringify({ version: 1, done: true, finishedAt: Date.now() }), 'autobot:tutorialSeenV1': 'true', 'autobot:projects': JSON.stringify(ui.projects), 'autobot:activeProject': JSON.stringify(projectDir), 'autobot:permissions': JSON.stringify('ask') };
+  const page = { 'autobot:firstRun': JSON.stringify({ version: 1, done: true, finishedAt: Date.now() }), 'autobot:tutorialSeenV1': 'true', 'autobot:projects': JSON.stringify(ui.projects), 'autobot:activeProject': JSON.stringify(projectDir), 'autobot:permissions': JSON.stringify('ask'), 'autobot:workspace:big-long': JSON.stringify(projectDir) };
   require('../../test/helpers/old-profile').profile(userData, [page]);
 }
 

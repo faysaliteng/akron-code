@@ -789,6 +789,13 @@ function ChatViewInner({ MessageComponent, provider = null, renderLiveSegments, 
     }
     return out;
   }, [messages]);
+  // The list is made anew only when something in it changed. Beside the code editor this view is drawn again at every letter,
+  // and in a chat of 2,000 messages going through all of them took three times as long as everything else.
+  const tasksAtEnd = live ? 0 : bgTasksCount;
+  const drawnMessages = useMemo(
+    () => MessageComponent && messages.map((m, i) => (i < from ? null : <ErrorBoundary key={m.id} scope="message"><MessageComponent m={m} convId={convId} cwd={cwd} idx={i} turnLabel={turnPrompts[i]} subAgentCount={Array.isArray(m.subAgents) ? m.subAgents.length : 0} taskCount={i === lastAssistantIdx ? tasksAtEnd : 0} uiSettings={uiSettings} clock={clock} {...steady} /></ErrorBoundary>)),
+    [MessageComponent, messages, from, convId, cwd, turnPrompts, lastAssistantIdx, tasksAtEnd, uiSettings, clock, ...Object.values(steady)], // eslint-disable-line react-hooks/exhaustive-deps
+  );
   const liveTurnLabel = useMemo(() => {
     for (let i = (messages || []).length - 1; i >= 0; i--) {
       if (messages[i] && messages[i].role === 'user') {
@@ -1058,7 +1065,7 @@ function ChatViewInner({ MessageComponent, provider = null, renderLiveSegments, 
         </div>
       )}
       {MessageComponent && conv && <ArchivedHistory conv={conv} MessageComponent={MessageComponent} onRestore={onRestoreArchive} messageProps={{ convId, cwd, uiSettings, copyMessage, editMessage, deleteMessage, retryMessage, forkFromMessage, shareFromMessage, onOpenReview, onPromptAction, onOpenInIde, onOpenMediaStudio, onConfigureMediaKey }} />}
-      {MessageComponent && messages.map((m, i) => (i < from ? null : <ErrorBoundary key={m.id} scope="message"><MessageComponent m={m} convId={convId} cwd={cwd} idx={i} turnLabel={turnPrompts[i]} subAgentCount={Array.isArray(m.subAgents) ? m.subAgents.length : 0} taskCount={i === lastAssistantIdx && !live ? bgTasksCount : 0} uiSettings={uiSettings} clock={clock} {...steady} /></ErrorBoundary>))}
+      {drawnMessages}
       {live && <div className="msg assistant">
         {(!uiSettings || uiSettings.showAvatars !== false) && <div className="avatar avatar-assistant"><Logo size={20} /></div>}
         <div className="body">
@@ -1621,17 +1628,24 @@ export function SearchView({ convs, cwd, initialTab = 'search', provider = null,
     if (!q.trim()) { setDiskHits([]); setPastHits([]); setBusy(false); setSearchErr(''); return; } // a cancelled search never ends its own spinner
     let alive = true;
     setBusy(true);
+    // Each search shows what it found as soon as it has it. The saved chats answer in a few ms; they used to stand back
+    // until every file of the project had been searched too, in a large project most of a second.
+    const word = q.trim();
+    let open = 2;
+    const done = () => { open -= 1; if (alive && !open) setBusy(false); };
+    const soon = setTimeout(async () => {
+      const r = window.autobot.sessionSearch && word.length >= 3 ? await window.autobot.sessionSearch(word, { limit: 15 }).catch(() => null) : null;
+      if (alive) setPastHits((r && r.results) || []);
+      done();
+    }, 60);
     const t = setTimeout(async () => {
-      const past = window.autobot.sessionSearch && q.trim().length >= 3 ? window.autobot.sessionSearch(q.trim(), { limit: 15 }).catch(() => null) : Promise.resolve(null);
       try {
-        const res = await window.autobot.searchAll({ query: q.trim(), cwd: cwd || '', limit: 60 });
+        const res = await window.autobot.searchAll({ query: word, cwd: cwd || '', limit: 60 });
         if (alive) { setDiskHits((res && res.hits) || []); setSearchErr(res && res.ok === false && res.error ? String(res.error) : ''); }
       } catch (e) { if (alive) { setDiskHits([]); setSearchErr((e && e.message) || 'Could not search files on disk.'); } }
-      const pr = await past;
-      if (alive) setPastHits((pr && pr.results) || []);
-      if (alive) setBusy(false);
+      done();
     }, 220);
-    return () => { alive = false; clearTimeout(t); };
+    return () => { alive = false; clearTimeout(soon); clearTimeout(t); };
   }, [q, convs, cwd, retryTick]);
 
   const runAskHistory = async () => {

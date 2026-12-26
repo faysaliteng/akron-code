@@ -305,7 +305,7 @@ Outside a bundle the program finds its resources only in `../Resources`, or besi
 **Linux**:
 
 - `npm run tauri:build:linux` makes a `.deb` and an AppImage.
-- The deb depends on `libwebkit2gtk-4.1-0` and `libgtk-3-0`. Built, installed and started on GitHub's Ubuntu 22.04.
+- The deb depends on `libwebkit2gtk-4.1-0`, `libgtk-3-0`, the library for the sign beside the clock and `xdg-utils`. Built, installed and started on GitHub's Ubuntu 22.04.
 - The AppImage comes from `scripts/tauri/appimage.js`, not from `--bundles appimage` alone: linuxdeploy writes a library path into every library below `usr/lib`, so the app's own files would no longer match the seal. It gets the shell without the app, and the app goes in afterwards, unchanged and checked against the seal.
 - npm installs native packages for glibc and for musl side by side; `scripts/tauri/stage.js` leaves those for musl out.
 

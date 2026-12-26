@@ -23,6 +23,25 @@ const PRELOAD_JS: &str = include_str!("../gen/preload.js");
 /// Labels of windows the back end has really closed (its 'close' handlers did not prevent it).
 static CLOSING: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
+/// Windows that were told to go and have not said yet that they are gone. The window library knows a window by the place of
+/// its object in memory (tao, get_window_id), and a new one may get the place of one that was just closed: the late word
+/// "destroyed" of the old one then took the new one away ("no window w4"). So a window is made only when all have gone.
+static LEAVING: (Mutex<Vec<String>>, std::sync::Condvar) = (Mutex::new(Vec::new()), std::sync::Condvar::new());
+fn leaves(label: &str) {
+    LEAVING.0.lock().unwrap().push(label.to_string());
+}
+fn has_left(label: &str) {
+    LEAVING.0.lock().unwrap().retain(|l| l != label);
+    LEAVING.1.notify_all();
+}
+/// Not on the main thread: that is the one which brings the word. A window that never says it holds nobody up for good.
+fn all_have_left() {
+    let (l, _) = LEAVING.1.wait_timeout_while(LEAVING.0.lock().unwrap(), std::time::Duration::from_secs(2), |l| !l.is_empty()).unwrap();
+    if !l.is_empty() {
+        eprintln!("[host] still not gone: {}", l.join(", "));
+    }
+}
+
 fn s<'a>(v: &'a Value, k: &str) -> Option<&'a str> {
     v.get(k).and_then(|x| x.as_str())
 }
@@ -200,6 +219,11 @@ pub fn unseen() -> bool {
     let set = |k: &str| std::env::var_os(k).is_some_and(|v| !v.is_empty());
     cfg!(feature = "drive") && (set("AKRON_UNSEEN") || !(set("AKRON_SEEN") || set("GITHUB_ACTIONS")))
 }
+/// A test build on GitHub's machines, shown: only there may a test enter itself for login and links and open real sheets,
+/// menus and file windows. Never on a computer that somebody uses, and never in a build that ships.
+pub fn nobody_here() -> bool {
+    cfg!(feature = "drive") && !unseen() && std::env::var_os("GITHUB_ACTIONS").is_some_and(|v| !v.is_empty())
+}
 const FAR: (f64, f64) = (-30000.0, 100.0);
 
 fn create_window(app: &AppHandle, a: &Value) -> Result<Value, String> {
@@ -283,6 +307,7 @@ fn create_window(app: &AppHandle, a: &Value) -> Result<Value, String> {
     if unseen() {
         #[cfg(target_os = "macos")]
         {
+            crate::unseen::through(w.ns_window().map_err(|e| e.to_string())?, false);
             on_window(&w, |w| unsafe { crate::unseen::made(w) })?;
             // SAFETY: this window's live WKWebView, on the main thread.
             w.with_webview(|v| unsafe { crate::unseen::drawn(&*v.inner().cast()) }).map_err(|e| e.to_string())?;
@@ -383,7 +408,14 @@ fn window_call(app: &AppHandle, a: &Value) -> Result<Value, String> {
         "setAlwaysOnTop" => e(w.set_always_on_top(x.as_bool().unwrap_or(false)))?,
         "setResizable" => e(w.set_resizable(x.as_bool().unwrap_or(true)))?,
         "setContentProtection" => e(w.set_content_protected(x.as_bool().unwrap_or(false)))?,
-        "setIgnoreMouseEvents" => e(w.set_ignore_cursor_events(x.as_bool().unwrap_or(false)))?,
+        "setIgnoreMouseEvents" => {
+            let on = x.as_bool().unwrap_or(false);
+            #[cfg(target_os = "macos")]
+            if unseen() {
+                crate::unseen::through(w.ns_window().map_err(|e| e.to_string())?, on);
+            }
+            e(w.set_ignore_cursor_events(on))?
+        }
         "setVisibleOnAllWorkspaces" => e(w.set_visible_on_all_workspaces(x.as_bool().unwrap_or(false)))?,
         "setSkipTaskbar" => e(w.set_skip_taskbar(x.as_bool().unwrap_or(false)))?,
         "setFocusable" => e(w.set_focusable(x.as_bool().unwrap_or(true)))?,
@@ -445,7 +477,11 @@ fn window_call(app: &AppHandle, a: &Value) -> Result<Value, String> {
         }
         "destroy" | "close" => {
             CLOSING.lock().unwrap().push(w.label().to_string());
-            e(w.destroy())?;
+            leaves(w.label());
+            if let Err(x) = w.destroy() {
+                has_left(w.label());
+                return Err(x.to_string());
+            }
             return Ok(Value::Null);
         }
         "state" => {}
@@ -557,6 +593,11 @@ fn tray_op(app: &AppHandle, op: &str, a: &Value) -> Result<Value, String> {
     let id = s(a, "id").unwrap_or("tray").to_string();
     match op {
         "tray.create" => {
+            // Without its library the crate for the sign beside the clock ends the whole program.
+            #[cfg(target_os = "linux")]
+            if !crate::linux::can_sign() {
+                return Err("no sign beside the clock: the package libayatana-appindicator3-1 is missing".into());
+            }
             let mut tb = TrayIconBuilder::with_id(&id).show_menu_on_left_click(false);
             if let Some(img) = s(a, "png").and_then(decode_b64) {
                 if let Ok(i) = tauri::image::Image::from_bytes(&img) {
@@ -665,6 +706,7 @@ fn shortcut_op(app: &AppHandle, op: &str, a: &Value) -> Result<Value, String> {
 fn host_op(app: &AppHandle, op: &str, a: &Value) -> Result<Value, String> {
     match op {
         "window.create" => {
+            all_have_left();
             bridge::mark("a window is asked for");
             let r = create_window(app, a);
             bridge::mark("the window is made");
@@ -682,15 +724,6 @@ fn host_op(app: &AppHandle, op: &str, a: &Value) -> Result<Value, String> {
                 .kind(MessageDialogKind::Error)
                 .blocking_show();
             Ok(Value::Null)
-        }
-        "notification.show" => {
-            use tauri_plugin_notification::NotificationExt;
-            let mut nb = app.notification().builder().title(s(a, "title").unwrap_or("Akron Code"));
-            if let Some(body) = s(a, "body") {
-                nb = nb.body(body);
-            }
-            nb.show().map_err(|e| e.to_string())?;
-            Ok(json!(true))
         }
         "shell.openExternal" => {
             #[cfg(target_os = "linux")]
@@ -822,6 +855,7 @@ pub fn window_event(window: &Window<Wry>, event: &WindowEvent) {
             send("close", Value::Null);
         }
         WindowEvent::Destroyed => {
+            has_left(&label);
             br.send(json!({ "t": "win", "w": label, "e": "closed" }));
         }
         WindowEvent::Focused(true) => send("focus", Value::Null),

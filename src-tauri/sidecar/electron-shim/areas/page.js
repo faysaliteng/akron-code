@@ -255,6 +255,7 @@ function listen() {
       else { wc.emit('will-navigate', ev, url); wc.emit('will-frame-navigate', ev); }
     } finally { area.quiet('decide', { id, allow: !ev.defaultPrevented }); }
   });
+  on('moved', (wc, m) => { if (wc._win._foreign && m.u) wc._win._onInPage(String(m.u)); }); // the app's own pages say it over the bridge (host.rs, IN_PAGE_JS)
   area.on('downloaded', (m) => quietly('download', keepDownload(m)));
 }
 
@@ -401,9 +402,13 @@ function install(el) {
 /** Electron only warns when nobody waits for a page that then fails; Node would end the back end. */
 function held(p) { p.catch(() => {}); return p; }
 
+// Seen in the running app on macOS, 26 December 2026 (scripts/tauri/page-proof.js); the other systems are still to be seen.
+const SEEN = (note = 'macOS: seen in the running app; elsewhere written, not yet seen') => ({ state: { win32: 'worse', linux: 'worse' }, note });
 module.exports = {
   install,
   area,
   _test: { ROLES, fileName, fetchFor, download, copyImage, toImage, readRoot, cancelButton, paper, asExpression, chromiumCode, isForeign, METHODS, BLOCKS },
-  parity: { api: {}, channels: {}, window: {}, features: {} },
+  parity: { api: {
+    'WebContents#before-input-event': SEEN(), 'WebContents#console-message': SEEN(), 'WebContents#context-menu': SEEN(), 'WebContents#did-fail-load': SEEN(), 'WebContents.capturePage': SEEN(), 'WebContents.printToPDF': SEEN(), 'WebContents.copyImageAt': SEEN(), 'WebContents.downloadURL': SEEN(), 'WebRequest.onCompleted': SEEN(),
+  }, channels: {}, window: {}, features: {} },
 };

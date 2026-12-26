@@ -165,13 +165,12 @@ const globalShortcut = {
 };
 function onShortcut(m) { const cb = shortcuts.get(String(m.a)); if (cb) { try { cb(); } catch (e) { console.error(e); } } }
 
-// ---- Notification
+// ---- Notification: areas/system/notifications.js puts the real one here
 class Notification extends EventEmitter {
   constructor(o = {}) { super(); this.title = o.title || ''; this.body = o.body || ''; this.silent = !!o.silent; this.subtitle = o.subtitle || ''; }
-  static isSupported() { return true; }
+  static isSupported() { return false; }
   show() {
-    channel.host('notification.show', { title: this.subtitle ? `${this.title} — ${this.subtitle}` : this.title, body: this.body, silent: this.silent })
-      .then(() => this.emit('show', { preventDefault() {} }), (e) => this.emit('failed', { preventDefault() {} }, e.message));
+    this.emit('failed', { preventDefault() {} }, 'no notifications on this system');
   }
   close() { this.emit('close', { preventDefault() {} }); }
 }
