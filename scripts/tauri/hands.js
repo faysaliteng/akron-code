@@ -1,0 +1,36 @@
+'use strict';
+// A real mouse and what other programs show on the screen (a banner of the system), for the proofs that run visible on
+// GitHub's machines (page-proof.js, window-proof.js, system-proof.js with --show). Never on a computer somebody uses.
+const { execFileSync } = require('child_process');
+
+const powershell = (code, ms = 40000) => execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', `$ErrorActionPreference='Stop'; ${code}`], { encoding: 'utf8', timeout: ms }).trim();
+const jxa = (code, ms = 40000) => execFileSync('/usr/bin/osascript', ['-l', 'JavaScript', '-e', code], { encoding: 'utf8', timeout: ms, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+function alone() { if (!process.env.GITHUB_ACTIONS) throw new Error('only on GitHub\'s machines'); }
+
+/** One click with the real mouse, in the pixels of the screen (Windows). */
+function click(x, y) {
+  alone(); if (process.platform !== 'win32') throw new Error('Windows only');
+  powershell(`Add-Type -Namespace A -Name M -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, uint d, System.UIntPtr e);'; [A.M]::SetCursorPos(${Math.round(x)}, ${Math.round(y)}) | Out-Null; Start-Sleep -Milliseconds 150; [A.M]::mouse_event(2,0,0,0,[UIntPtr]::Zero); Start-Sleep -Milliseconds 60; [A.M]::mouse_event(4,0,0,0,[UIntPtr]::Zero)`);
+}
+
+/** Windows: the middle of the thing on the screen that carries exactly these words, or null. */
+function find(words) {
+  alone();
+  const out = powershell(`Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes; $c = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty, '${words.replace(/'/g, "''")}'); foreach ($w in [Windows.Automation.AutomationElement]::RootElement.FindAll('Children', [Windows.Automation.Condition]::TrueCondition)) { $e = $w.FindFirst('Subtree', $c); if ($e) { $r = $e.Current.BoundingRectangle; if (-not $r.IsEmpty) { '{0},{1}' -f [int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2); break } } }`);
+  const m = /^(-?\d+),(-?\d+)$/.exec(out); return m ? { x: Number(m[1]), y: Number(m[2]) } : null;
+}
+
+/** macOS: what the banners of the system say, and with `press` the first of `press`'s actions of the banner with `words`. */
+function banner(words, press = []) {
+  alone();
+  return JSON.parse(jxa(`const se = Application('System Events'); const p = se.processes.byName('NotificationCenter'); const seen = []; let did = null;
+    const safe = (f, or) => { try { return f(); } catch (e) { return or; } };
+    const words = (e, deep) => [safe(() => e.title(), ''), safe(() => e.description(), ''), safe(() => String(e.value() || ''), ''), ...(deep ? safe(() => e.uiElements(), []).flatMap((x) => words(x, true)) : [])].filter(Boolean);
+    const walk = (e) => { const all = words(e, true).join(' | '); const acts = safe(() => e.actions(), []); const names = acts.map((a) => safe(() => a.name(), '') + ' ' + safe(() => a.description(), ''));
+      if (names.length) seen.push({ says: all.slice(0, 300), can: names });
+      for (const x of safe(() => e.uiElements(), [])) { walk(x); if (did) return; }
+      if (!did && all.includes(${JSON.stringify(words)})) for (const w of ${JSON.stringify(press)}) { const i = names.findIndex((n) => n.includes(w) && !/Don|Nicht/.test(n)); if (i >= 0) { acts[i].perform(); did = names[i]; return; } } };
+    for (const w of p.windows()) walk(w); JSON.stringify({ seen, did });`));
+}
+
+module.exports = { click, find, banner, powershell };

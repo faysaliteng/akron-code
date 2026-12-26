@@ -24,7 +24,7 @@ pub use links::opened;
 pub const TEST_ID: &str = "com.akronbot.tauri";
 
 pub fn run(app: &AppHandle, name: &str, a: &Value) -> Result<Value, String> {
-    let release = app.config().identifier != TEST_ID && !crate::host::unseen();
+    let release = (app.config().identifier != TEST_ID || crate::host::nobody_here()) && !crate::host::unseen();
     match name {
         "webview" => Ok(json!({ "version": tauri::webview_version().map_err(|e| e.to_string())? })),
         "start" => Ok(links::start(app, release)),
