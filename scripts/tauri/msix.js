@@ -78,8 +78,16 @@ function copyDir(src, dest) {
   }
 }
 
-/** Lays out the package folder: the shell, the Node sidecar, the staged app files and the logos. */
-function layout({ targetDir, out, arch, identity, version }) {
+/** makeappx of the newest Windows SDK on this computer; it stands in no PATH. `kits` is there for the tests. */
+function makeappx(kits = path.join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'Windows Kits', '10', 'bin'), arch = process.arch === 'arm64' ? 'arm64' : 'x64') {
+  const number = (v) => v.split('.').reduce((n, x) => n * 100000 + Number(x), 0);
+  const versions = fs.existsSync(kits) ? fs.readdirSync(kits).filter((d) => /^\d+(\.\d+){3}$/.test(d)).sort((a, b) => number(b) - number(a)) : [];
+  const found = versions.map((v) => path.join(kits, v, arch, 'makeappx.exe')).find((f) => fs.existsSync(f));
+  return found || 'makeappx';
+}
+
+/** Lays out the package folder: the shell, the Node sidecar, the staged files (.tauri-stage/app and what lies beside it) and the logos. */
+function layout({ targetDir, out, arch, identity, version, stage = path.join(ROOT, '.tauri-stage') }) {
   const dir = path.join(out, `layout-${arch}`);
   fs.rmSync(dir, { recursive: true, force: true });
   fs.mkdirSync(path.join(dir, 'Assets'), { recursive: true });
@@ -89,8 +97,8 @@ function layout({ targetDir, out, arch, identity, version }) {
     if (fs.existsSync(src)) fs.copyFileSync(src, path.join(dir, exe));
     else console.warn(`[msix] ${src} not found (build with npm run tauri:build:win first)`);
   }
-  const stage = path.join(ROOT, '.tauri-stage', 'app');
-  if (fs.existsSync(stage)) copyDir(stage, path.join(dir, 'app'));
+  // `res` lies beside the program, as in every other package: app.seal is in it, without which the app does not start.
+  if (fs.existsSync(path.join(stage, 'app'))) { copyDir(path.join(stage, 'app'), path.join(dir, 'app')); copyDir(path.join(stage, 'res'), dir); }
   else console.warn('[msix] .tauri-stage/app not found (npm run tauri:prep -- --release)');
   for (const logo of ['StoreLogo.png', 'Square150x150Logo.png', 'Square44x44Logo.png']) {
     fs.copyFileSync(path.join(TAURI, 'icons', logo), path.join(dir, 'Assets', logo));
@@ -112,7 +120,7 @@ function main(argv = process.argv.slice(2)) {
   if (argv.includes('--no-pack')) return dir;
   if (process.platform !== 'win32') throw new Error('makeappx runs on Windows only; use --no-pack elsewhere');
   const pkg = path.join(out, `AkronCode-${version}-store-${arch}.msix`);
-  execFileSync('makeappx', ['pack', '/d', dir, '/p', pkg, '/o'], { stdio: 'inherit' });
+  execFileSync(makeappx(), ['pack', '/d', dir, '/p', pkg, '/o'], { stdio: 'inherit' });
   console.log(`[msix] ${pkg} (unsigned: the Store signs it after certification)`);
   return pkg;
 }
@@ -121,4 +129,4 @@ if (require.main === module) {
   try { main(); } catch (e) { console.error('[msix] ' + e.message); process.exit(1); }
 }
 
-module.exports = { appxManifest, msixVersion, storeDisplayName, layout, main };
+module.exports = { appxManifest, msixVersion, storeDisplayName, makeappx, layout, main };

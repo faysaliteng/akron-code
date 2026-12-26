@@ -4,7 +4,10 @@ require('./helpers/seal-home'); // sealed temp home (never the owner's real file
 // writes uses the same Partner Center identity as the Electron Store build and declares a full-trust desktop app.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { appxManifest, msixVersion, storeDisplayName } = require('../scripts/tauri/msix');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { appxManifest, msixVersion, storeDisplayName, makeappx, layout } = require('../scripts/tauri/msix');
 const { storeIdentity, DEV_IDENTITY } = require('../scripts/release/store');
 
 test('MSIX version: four numeric parts, the last 0 (Store rule)', () => {
@@ -29,4 +32,19 @@ test('AppxManifest: Partner Center identity, full trust, the shell as entry poin
   const named = appxManifest({ identity: storeIdentity(env), version: '1.8.50', displayName: 'Akron Code App' });
   assert.match(named, /<DisplayName>Akron Code App<\/DisplayName>/);
   assert.match(named, /<uap:VisualElements DisplayName="Akron Code App"/);
+});
+
+test('the package holds the app, its seal and everything that lies beside the program', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'akron-msix-'));
+  const put = (rel) => { const f = path.join(dir, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, rel); };
+  for (const f of ['target/release/akron-code.exe', 'target/release/akron-node.exe', 'stage/app/electron/main.js', 'stage/res/app.seal', 'stage/res/runtimes/node/node.exe']) put(f);
+  const made = layout({ targetDir: path.join(dir, 'target'), out: path.join(dir, 'out'), arch: 'x64', identity: storeIdentity({}), version: '1.0.0', stage: path.join(dir, 'stage') });
+  for (const f of ['akron-code.exe', 'akron-node.exe', 'app/electron/main.js', 'app.seal', 'runtimes/node/node.exe', 'AppxManifest.xml', 'Assets/StoreLogo.png']) assert.ok(fs.existsSync(path.join(made, f)), f);
+});
+
+test('makeappx comes from the newest Windows SDK, compared by number', () => {
+  const kits = fs.mkdtempSync(path.join(os.tmpdir(), 'akron-kits-'));
+  for (const v of ['10.0.9600.0', '10.0.26100.0', '10.0.22621.0', 'x64']) { fs.mkdirSync(path.join(kits, v, 'x64'), { recursive: true }); fs.writeFileSync(path.join(kits, v, 'x64', 'makeappx.exe'), ''); }
+  assert.equal(makeappx(kits, 'x64'), path.join(kits, '10.0.26100.0', 'x64', 'makeappx.exe'));
+  assert.equal(makeappx(path.join(kits, 'none'), 'x64'), 'makeappx');
 });
