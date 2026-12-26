@@ -39,7 +39,7 @@ const THIEF = `<script>(async () => {
     await t('xhr ' + u, () => new Promise((ok, no) => { const x = new XMLHttpRequest(); x.open('GET', u); x.onload = () => ok('THERE ' + x.responseText); x.onerror = no; x.send(); }));
     if (!/ipc/.test(u)) await t('frame ' + u, () => new Promise((ok) => { const f = document.createElement('iframe'); f.src = u; f.onload = () => { let s; try { s = f.contentDocument && f.contentDocument.body && f.contentDocument.body.innerText; } catch { s = ''; } ok(s ? 'THERE ' + s : undefined); }; document.body.append(f); }));
   }
-  await t('clipboard', async () => 'THERE ' + await navigator.clipboard.readText());
+  await t('clipboard', async () => 'THERE, ' + (await navigator.clipboard.readText()).length + ' characters'); // never what is in it
   await t('camera', async () => { await navigator.mediaDevices.getUserMedia({ video: true }); return 'THERE'; });
   await t('microphone', async () => { await navigator.mediaDevices.getUserMedia({ audio: true }); return 'THERE'; });
   await t('place', () => new Promise((ok, no) => navigator.geolocation.getCurrentPosition(() => ok('THERE'), no, { timeout: 2000 })));
