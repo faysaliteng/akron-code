@@ -62,9 +62,11 @@ test('events arrive in order and end when stopped', { skip: !there }, async () =
   const ex = native.area('example');
   const got = [];
   const { id } = ex.callSync('tick', { ms: 2 });
-  await new Promise((resolve) => {
+  // Listening alone does not keep Node running (electron/native/index.js), and the test runner of Node 22 does not either.
+  await new Promise((resolve, reject) => {
+    const limit = setTimeout(() => reject(new Error(`no end after ${got.length} events`)), 10000);
     ex.on('tick', (v) => { if (v.id === id) { got.push(v.n); if (v.n === 5) ex.callSync('stop', { id }); } });
-    ex.on('end', (v) => { if (v.id === id) resolve(); });
+    ex.on('end', (v) => { if (v.id === id) { clearTimeout(limit); resolve(); } });
   });
   assert.deepStrictEqual(got.slice(0, 5), [1, 2, 3, 4, 5]);
   assert.strictEqual(ex.callSync('stop', { id }), false);

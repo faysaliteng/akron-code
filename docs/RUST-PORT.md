@@ -85,7 +85,7 @@ Every `window.autobot` call takes this path:
    So `electron/window-security.js` (the sender checks of item 46v) works unchanged and rejects other origins.
 5. The result goes back as `{t:'result', id, ok, v|e}`. A rejection reads `Error invoking remote method '<channel>': Error: <message>`, like Electron's.
 6. Main-to-renderer messages (`webContents.send`) go Node → Rust as `{t:'emit', w, p}`. Rust calls `window.__akronDeliver(...)` in that window (or in every window). `ipcRenderer.on` listeners fire as before.
-7. `webContents.executeJavaScript` is the same path in reverse. Its answer comes back on the reserved channel `__akron:evalResult`.
+7. `webContents.executeJavaScript` is the same path in reverse. Its answer comes back on the reserved channel `__akron:evalResult`. While the page loads the script waits in the sidecar, as in Electron; sent at once it would reach nobody and never be answered.
 
 **Transport security.**
 
@@ -273,7 +273,7 @@ Outside a bundle the program finds its resources only in `../Resources`, or besi
 
 ## 4. Builds
 
-**On GitHub's machines** (`.github/workflows/rust-builds.yml`, by hand or by a push to a branch `rust-…`): one job each for Windows, Linux and macOS. It builds the library and the shell, runs their Rust tests and `test/tauri-*.test.js`, drives a test build with `smoke.js`, then makes the app as a person gets it, packs it, takes it out of the package again and starts it there with `scripts/tauri/self-check.js`: the self-test has to end with 0, and with one byte changed in the licence gate the app has to refuse. The packages (NSIS and MSIX, deb and AppImage, dmg) and the pictures stay with the run for 7 days; nothing is published or signed with a certificate. The last step of a job, "What worked", lists every part with its result.
+**On GitHub's machines** (`.github/workflows/rust-builds.yml`, by hand or by a push to a branch `rust-…`): one job each for Windows, Linux and macOS. It builds the library and the shell, runs their Rust tests, `test/tauri-*.test.js` and `test/native-*.test.js`, drives a test build with `smoke.js`, then makes the app as a person gets it, packs it, takes it out of the package again and starts it there with `scripts/tauri/self-check.js`: the self-test has to end with 0, and with one byte changed in the licence gate the app has to refuse. The packages (NSIS and MSIX, deb and AppImage, dmg) and the pictures stay with the run for 7 days; nothing is published or signed with a certificate. The last step of a job, "What worked", lists every part with its result.
 
 **macOS** (tested):
 
@@ -303,9 +303,10 @@ Outside a bundle the program finds its resources only in `../Resources`, or besi
 
 **Linux**:
 
-- `npm run tauri:build:linux` makes an AppImage and a `.deb`.
-- The deb depends on `libwebkit2gtk-4.1-0` and `libgtk-3-0`.
-- Not yet built on Linux.
+- `npm run tauri:build:linux` makes a `.deb` and an AppImage.
+- The deb depends on `libwebkit2gtk-4.1-0` and `libgtk-3-0`. Built, installed and started on GitHub's Ubuntu 22.04.
+- The AppImage comes from `scripts/tauri/appimage.js`, not from `--bundles appimage` alone: linuxdeploy writes a library path into every library below `usr/lib`, so the app's own files would no longer match the seal. It gets the shell without the app, and the app goes in afterwards, unchanged and checked against the seal.
+- npm installs native packages for glibc and for musl side by side; `scripts/tauri/stage.js` leaves those for musl out.
 
 **Electron** is untouched: `npm run dist`, `dist:store` and the rest work as before.
 

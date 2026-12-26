@@ -195,7 +195,7 @@ jobs:
         timeout-minutes: 10
         env:
           AKRON_NATIVE: ${{ steps.native.outcome == 'success' && '1' || '' }}
-        run: node --test --test-reporter=spec test/tauri-*.test.js
+        run: node --test --test-reporter=spec test/tauri-*.test.js test/native-*.test.js
 
       # The app part: the page, the protected licence files (scripts/protect-license.js), the Node that ships
       - name: Page and protected licence files
@@ -325,14 +325,13 @@ jobs:
         id: appimage
         if: ${{ !cancelled() && runner.os == 'Linux' && steps.app.outcome == 'success' }}
         timeout-minutes: 25
-        env:
-          APPIMAGE_EXTRACT_AND_RUN: 1
-        run: $TAURI bundle --ci --verbose --config src-tauri/ci.conf.json --bundles appimage
+        run: node scripts/tauri/appimage.js --ci --verbose --config src-tauri/ci.conf.json
       - name: Linux, AppImage started
         id: appimage_test
         if: ${{ !cancelled() && steps.appimage.outcome == 'success' }}
         timeout-minutes: 12
         run: |
+          sudo apt-get remove -yq akron-code-rust-test || true # the installed package must not stand in for the AppImage's own files
           image=$(ls "$PWD/$OUT"/bundle/appimage/*.AppImage)
           chmod +x "$image"
           sh scripts/tauri/on-screen.sh node scripts/tauri/self-check.js "$image" --shot test-output/appimage.png

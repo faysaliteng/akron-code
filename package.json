@@ -26,7 +26,7 @@
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build",
     "tauri:build:win": "tauri build --bundles nsis msi",
-    "tauri:build:linux": "tauri build --bundles appimage deb",
+    "tauri:build:linux": "tauri build --bundles deb && node scripts/tauri/appimage.js",
     "tauri:msix": "node scripts/tauri/msix.js",
     "eval:security": "node evals/security/run.js",
     "eval:coding": "node evals/coding/run.js",

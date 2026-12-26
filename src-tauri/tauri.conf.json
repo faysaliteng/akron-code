@@ -20,7 +20,7 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["app", "dmg", "msi", "nsis", "appimage", "deb"],
+    "targets": ["app", "dmg", "msi", "nsis", "deb"],
     "category": "DeveloperTool",
     "copyright": "AkronLogic",
     "publisher": "AkronLogic",
