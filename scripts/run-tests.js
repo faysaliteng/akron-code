@@ -52,11 +52,14 @@ if (require.main === module) {
     ? process.argv.slice(2)
     : collectTests(path.join(__dirname, '..', 'test'), 'test').concat(collectTests(path.join(__dirname, '..', 'swoopdive', 'test'), path.join('swoopdive', 'test'))).concat(collectTests(path.join(__dirname, '..', 'mobile', 'test'), path.join('mobile', 'test')));
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'akron-test-')));
+  // The tests make thousands of temp folders, and what a test leaves behind stayed on the disk for good (26 Dec 2026: 123,000
+  // entries, 9.6 GB). So the run has a temp folder of its own, with a short name because of the length limit of sockets.
+  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'akt-')));
   const r = spawnSync(process.execPath, ['--test', '--test-concurrency=4', ...files], {
     cwd: path.join(__dirname, '..'),
     stdio: 'inherit',
-    env: testEnv(root),
+    env: { ...testEnv(root), TMPDIR: tmp, TMP: tmp, TEMP: tmp },
   });
-  try { fs.rmSync(root, { recursive: true, force: true }); } catch (_) {}
+  for (const d of [root, tmp]) { try { fs.rmSync(d, { recursive: true, force: true, maxRetries: 3 }); } catch (_) {} }
   process.exit(r.status == null ? 1 : r.status);
 }

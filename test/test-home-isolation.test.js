@@ -29,7 +29,8 @@ test('the runner seals the home folder: no test sees the real home as its own', 
   for (const k of ['HOME', 'USERPROFILE']) {
     if (process.env[k]) assert.ok(same(process.env[k], home), `${k} points at the temp home, not ${process.env[k]}`);
   }
-  assert.ok(inside(home, os.tmpdir()) || inside(fs.realpathSync(home), fs.realpathSync(os.tmpdir())), `the test home lives in the temp folder (${home})`);
+  const temp = path.dirname(os.tmpdir()); // the run has a temp folder of its own (akt-…) beside the sealed home
+  assert.ok(inside(home, temp) || inside(fs.realpathSync(home), fs.realpathSync(temp)), `the test home lives in the temp folder (${home})`);
   assert.ok(fs.statSync(home).isDirectory());
 });
 
