@@ -1018,13 +1018,10 @@ ipcMain.handle('autobot:listWorkspaceFiles', async (e, cwd, query = '', opts = n
     const withDirs = !!(opts && opts.dirs);
     const dirHits = [];
     const stack = [{ d: dir, depth: 0 }];
-    let visited = 0;
-    while (stack.length && results.length < 250 && visited < LIST_WS_MAX_DIRS) {
-      const { d, depth } = stack.shift();
-      visited += 1;
-      let ents;
-      try { ents = await fs.promises.readdir(d, { withFileTypes: true }); } catch (_) { continue; }
-      for (const ent of ents) {
+    const read = require('../native/files').reader(stack, (x) => x.d);
+    for (let i = 0; i < stack.length && results.length < 250 && i < LIST_WS_MAX_DIRS; i++) {
+      const { d, depth } = stack[i];
+      for (const ent of await read(i)) {
         if (listWsSkipDir(ent.name)) continue;
         const full = path.join(d, ent.name);
         const rel = path.relative(dir, full).replace(/\\/g, '/');

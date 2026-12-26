@@ -19,7 +19,7 @@ crate-type = ["cdylib", "rlib"]
 default = ["node", "pty", "files", "db", "secrets", "os", "instance", "takeover"]
 node = ["dep:napi", "dep:napi-derive"]
 pty = ["dep:portable-pty", "dep:libc"]
-files = ["dep:notify", "dep:ignore", "dep:grep-searcher", "dep:grep-regex", "dep:grep-matcher"]
+files = ["dep:notify", "dep:ignore", "dep:grep-searcher", "dep:grep-regex", "dep:grep-matcher", "dep:grep-printer"]
 db = ["dep:rusqlite"]
 secrets = ["dep:base64", "dep:aes", "dep:cbc", "dep:aes-gcm", "dep:pbkdf2", "dep:sha1", "dep:getrandom", "dep:zeroize", "dep:security-framework", "dep:core-foundation", "dep:windows-sys"]
 os = ["dep:windows-sys"]
@@ -39,6 +39,7 @@ ignore = { version = "=0.4.35", optional = true }
 grep-searcher = { version = "=0.1.16", optional = true }
 grep-regex = { version = "=0.1.14", optional = true }
 grep-matcher = { version = "=0.1.8", optional = true }
+grep-printer = { version = "=0.3.1", default-features = false, optional = true }
 rusty-leveldb = { version = "=4.0.2", optional = true } # MIT; reads Chromium's LevelDB
 # Sealing as Chromium does it (src/seal); all MIT or Apache-2.0
 base64 = { version = "=0.23.1", optional = true }

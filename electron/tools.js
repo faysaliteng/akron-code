@@ -876,7 +876,8 @@ const executors = {
     const matches = [];
     let visits = 0;
     let truncatedWalk = false;
-    const pathOk = (f) => { try { return sandbox.isReadAllowed(f) === true; } catch (_) { return false; } };
+    const readOk = sandbox.isReadAllowed;
+    const pathOk = (f) => { try { return readOk(f) === true; } catch (_) { return false; } };
     const walk = (dir, depth) => {
       if (depth > GLOB_MAX_DEPTH) { truncatedWalk = true; return; }
       let entries;
@@ -897,10 +898,29 @@ const executors = {
         }
       }
     };
-    walk(base, 0);
+    const files = require('./native/files');
+    const found = await files.walk({ base, skip: [...GLOB_SKIP_DIRS].filter((d) => !named(d)), dots: wantsDot, maxDepth: GLOB_MAX_DEPTH, maxSeen: GLOB_MAX_VISITS });
+    if (found) {
+      truncatedWalk = found.deep;
+      const at = (dir, rel) => (dir.endsWith(path.sep) ? dir : dir + path.sep) + (path.sep === '/' ? rel : rel.replace(/\//g, path.sep));
+      const dirOk = new Map([['', true]]); // a folder counts only when every folder above it does
+      const folderOk = (rel) => {
+        if (!dirOk.has(rel)) dirOk.set(rel, folderOk(rel.slice(0, Math.max(0, rel.lastIndexOf('/')))) && pathOk(at(base, rel)));
+        return dirOk.get(rel);
+      };
+      for (const [dir, list] of found.dirs) {
+        for (const e of list) {
+          const rel = dir ? dir + '/' + e.name : e.name;
+          if (!res.some((re) => re.test(rel)) || !folderOk(dir)) continue;
+          const full = at(base, rel);
+          if (pathOk(full)) matches.push({ rel, full });
+        }
+      }
+    } else walk(base, 0);
     if (!matches.length) return truncatedWalk ? '(no matches — search was cut short; narrow `path` or the pattern)' : '(no matches)';
     // Claude Code orders Glob results by modification time, newest first.
-    for (const m of matches) { try { m.mtime = fs.statSync(m.full).mtimeMs; } catch { m.mtime = 0; } }
+    const times = found && await files.times(matches.map((m) => m.full));
+    matches.forEach((m, i) => { if (times) m.mtime = times[i]; else { try { m.mtime = fs.statSync(m.full).mtimeMs; } catch { m.mtime = 0; } } });
     matches.sort((a, b) => (b.mtime - a.mtime) || (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));
     let out = matches.slice(0, GLOB_MAX_RESULTS).map((m) => m.rel).join('\n');
     if (matches.length > GLOB_MAX_RESULTS || truncatedWalk) {
@@ -945,6 +965,7 @@ const executors = {
     // grep is the fallback only when ripgrep is missing. A bad pattern (rg exit 2) used to fall back to
     // grep too, which searched node_modules/.git and read the regex differently (hunt, 12 Dec 2026).
     let rgError = '';
+    const stoppedText = (why) => (why === 'aborted' ? 'Grep was cancelled.' : `Grep timed out after ${Math.round(grepTimeoutMs / 1000)} s and was stopped: narrow the path, glob or pattern.`);
     const runRg = (bin) => new Promise((resolve) => {
       let out = '';
       let err = '';
@@ -967,18 +988,25 @@ const executors = {
       child.on('close', (code) => {
         cleanup();
         if (missing) return;
-        if (killed === 'aborted') { rgError = 'Grep was cancelled.'; resolve(''); return; }
-        if (killed === 'timeout') { rgError = `Grep timed out after ${Math.round(grepTimeoutMs / 1000)} s and was stopped: narrow the path, glob or pattern.`; resolve(''); return; }
+        if (killed) { rgError = stoppedText(killed); resolve(''); return; }
         if (code === 0 || code === 1) resolve(out);
         else if (out) resolve(out);
         else { rgError = err.trim().split('\n').slice(0, 6).join('\n') || `ripgrep exited with code ${code}`; resolve(''); }
       });
     });
-    let out = await runRg('rg');
+    // Rust answers in ripgrep's place, so only where ripgrep is: without it the answer is grep's or that of Akron's own search.
+    const ownRg = require('./ide/search').resolveRipgrep();
+    const hasRg = ownRg || String(process.env.PATH || '').split(path.delimiter).some((d) => d && fs.existsSync(path.join(d, process.platform === 'win32' ? 'rg.exe' : 'rg')));
+    const rust = hasRg && await require('./native/files').grep({
+      mode: mode === 'files_with_matches' ? 'files' : mode, cwd: searchCwd, target: onlyFile || target, pattern: String(pattern), ignoreCase, multiline: !!multiline,
+      context: Math.max(0, parseInt(context, 10) || 0), globs: g ? [String(g)] : [], type: type ? String(type) : undefined, maxOut: 8 * 1024 * 1024,
+    }, { signal: grepSignal, timeoutMs: grepTimeoutMs });
+    if (rust && rust.stopped) rgError = stoppedText(rust.stopped);
+    else if (rust && rust.error) rgError = rust.error;
+    let out = rust ? rust.out || '' : await runRg('rg');
     if (out === null) {
       // Not on PATH: the copy that comes with Akron, when this package has one.
-      const own = require('./ide/search').resolveRipgrep();
-      if (own) out = await runRg(own);
+      if (ownRg) out = await runRg(ownRg);
     }
     if (rgError) return 'Error: ' + rgError;
     let unread = ''; // files Akron's own search left out because of their size
@@ -1013,9 +1041,10 @@ const executors = {
     }
     // The root passing the read check does not make every file under it readable (round 25): a search of `~`
     // with a glob reached ~/.ssh keys and denyRead folders. Every matched file is checked like a Read.
+    const readOk = sandbox.isReadAllowed;
     const okCache = new Map();
     const fileOk = (f) => {
-      if (!okCache.has(f)) { let ok = false; try { ok = sandbox.isReadAllowed(path.isAbsolute(f) ? f : path.resolve(searchCwd, f)) === true; } catch (_) { ok = false; } okCache.set(f, ok); }
+      if (!okCache.has(f)) { let ok = false; try { ok = readOk(path.isAbsolute(f) ? f : path.resolve(searchCwd, f)) === true; } catch (_) { ok = false; } okCache.set(f, ok); }
       return okCache.get(f);
     };
     let all;

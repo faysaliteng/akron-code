@@ -103,6 +103,8 @@ describe('2: watcher errors never become uncaught exceptions', () => {
     fs.mkdirSync(proj, { recursive: true });
     const made = [];
     const realWatch = fs.watch;
+    const oldOff = process.env.AKRON_NATIVE_OFF;
+    process.env.AKRON_NATIVE_OFF = 'files'; // fs.watch is replaced here; the watcher in Rust has this test in native-files.test.js
     fs.watch = (...a) => {
       const w = new EventEmitter();
       w.closed = false; w.close = () => { w.closed = true; }; w.unref = () => {};
@@ -118,7 +120,7 @@ describe('2: watcher errors never become uncaught exceptions', () => {
       assert.ok(w.listenerCount('error') >= 1, 'an error listener is attached');
       assert.doesNotThrow(() => w.emit('error', Object.assign(new Error('EPERM'), { code: 'EPERM' })));
       assert.equal(w.closed, true);
-    } finally { fs.watch = realWatch; try { sched.stop(); } catch (_) {} fs.rmSync(tmp, { recursive: true, force: true }); }
+    } finally { fs.watch = realWatch; if (oldOff === undefined) delete process.env.AKRON_NATIVE_OFF; else process.env.AKRON_NATIVE_OFF = oldOff; try { sched.stop(); } catch (_) {} fs.rmSync(tmp, { recursive: true, force: true }); }
   });
 });
 
