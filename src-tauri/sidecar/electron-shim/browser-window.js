@@ -235,6 +235,8 @@ class BrowserWindow extends EventEmitter {
       if (appRef) appRef.emit('render-process-gone', preventable(), wc, why);
       return;
     }
+    // A window that was made empty tells of its empty page when another one is on its way already: that is not the end of the load.
+    if (this._wants) { if (m.u === 'about:blank') return; this._wants = ''; }
     if (m.e === 'started') {
       wc._loading = true; wc._setUrl(m.u);
       wc.emit('did-start-loading');
@@ -291,6 +293,7 @@ class BrowserWindow extends EventEmitter {
     if (/^data:/i.test(target)) console.warn('[tauri-bridge] data: URLs load with limited support in the Tauri build');
     this.webContents._loading = true;
     if (!this._created) { this._create(target); return this._waitLoad(); }
+    this._wants = target === 'about:blank' ? '' : target;
     this._call('navigate', target);
     return this._waitLoad();
   }
@@ -304,6 +307,7 @@ class BrowserWindow extends EventEmitter {
     } catch (e) { return Promise.reject(e); }
     this.webContents._loading = true;
     if (!this._created) { this._create(target); return this._waitLoad(); }
+    this._wants = target === 'about:blank' ? '' : target;
     this._call('navigate', target);
     return this._waitLoad();
   }
