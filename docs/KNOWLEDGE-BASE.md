@@ -534,7 +534,7 @@ Open Settings with ⌘, (Ctrl+, on Windows and Linux), from the account menu, or
 | Integrations | Git accounts | GitHub, GitLab, Gitea / Forgejo or any git host, to push, pull, clone and publish from the IDE |
 | | Browser Extension | Install and check the Browser Bot ([Akron Browser Bot](#akron-browser-bot-your-own-browser)) |
 | | Server & Pairing | The local server, the bridge's health and the phone pairing QR code |
-| | Voice & Dictation | Speech-to-text with the built-in offline Whisper model |
+| | Voice & Dictation | Live voice typing on this computer (the speech model is downloaded once, 327 MB or 560 MB), answers read aloud, and a talk that begins with the name you give it. All of it is off until you turn it on |
 | | Reverse Engineering | The built-in REA tools |
 | System | Permissions & Privacy | Rules that always allow, ask or deny a tool, Auto-Review, SwoopDive, and **Network & Privacy** with Local-only |
 | | Storage | Disk space by folder (chats, CLI runtimes, browser data, caches), with a safe clean-up for caches |

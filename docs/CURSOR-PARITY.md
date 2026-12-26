@@ -45,7 +45,7 @@ Status words:
 | Custom modes / custom agents | Done | Sub-agent definitions are read from disk. Built-in and custom agents can be picked with `@agent`. | `electron/agentdefs.js`, `src/components/chat/InputBarView.jsx` (`BUILTIN_MENTION_AGENTS`) |
 | Custom slash commands | Done | Reads `.claude/commands/**/*.md`, so `db/migrate.md` becomes `/db:migrate`. | `electron/commands.js` |
 | Image input | Done | Images can be attached, pasted from the clipboard, and sent to API and CLI models. | `src/components/chat/InputBarView.jsx` (`akron:clipboard-image`), `electron/ctx-image-items.js`, `electron/cli-images.js` |
-| Voice input | Done | Dictation and a voice loop; speech output uses the OS voice. | `src/voice.js`, `src/voice-loop.mjs`, `electron/voice-io.js` |
+| Voice input | Done | Live dictation, answers read aloud and a voice loop, on the user's computer; the OS voice reads languages the natural voices do not have. | `electron/voice/`, `src/live-voice/`, `src/voice.js` |
 | Queued messages | Done | Messages typed while the agent works wait in a queue for that chat. | `src/components/MessageQueueTray.jsx` |
 | To-do list | Done | The agent keeps a structured task list during a run. | `electron/tools.js` (`TodoWrite`) |
 | Context compaction | Done | A long chat is summarised so the turn stays inside the context window. | `electron/compact-digest.js`, `electron/compaction-archive.js` |
