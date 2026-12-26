@@ -358,6 +358,32 @@ test('dev server detection: only a server running inside the project counts', { 
   }
 });
 
+test('secret store: a record of the mock keychain opens with its old password and with the one of Electron 43', { skip: process.platform === 'linux' && 'Linux has another format (hunt60-linux.test.js)' }, () => {
+  const { spawnSync } = require('node:child_process');
+  const crypto = require('node:crypto');
+  const seal = (password, text) => {
+    const c = crypto.createCipheriv('aes-128-cbc', crypto.pbkdf2Sync(password, 'saltysalt', 1003, 16, 'sha1'), Buffer.alloc(16, 0x20));
+    return Buffer.concat([Buffer.from('v10'), c.update(text), c.final()]).toString('base64');
+  };
+  // `real`: safeStorage.encryptString('made-up') of Electron 43.8.11 with --use-mock-keychain, 26 Dec 2026. Before that day only "peanuts" was tried.
+  const records = { real: 'djEwZfFy6YJ1gFByCW2AZjT08w==', now: seal('mock_password', 'grüße-1'), before: seal('peanuts', 'grüße-2') };
+  // Sealed with a real keychain's password that takes neither word: it stays as it is, also where a wrong key passes the padding check (about 1 in 256).
+  for (let i = 0; i < 600; i++) records[`other${i}`] = seal('of a real keychain', `not-for-us-${i}`);
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'akron-sec-'));
+  try {
+    fs.writeFileSync(path.join(home, 'secrets.json'), JSON.stringify(Object.fromEntries(Object.entries(records).map(([k, v]) => [k, { enc: 'safeStorage', v }]))));
+    const script = `const ss = require('./electron/secretstore'); const r = ss.migrateLegacySafeStorage();
+      console.log(JSON.stringify({ r, got: ['real', 'now', 'before'].map((k) => ss.get(k)) }));`;
+    const r = spawnSync(process.execPath, ['-e', script], { cwd: path.resolve(__dirname, '..'), env: { ...process.env, AUTOBOT_HOME: home }, encoding: 'utf8' });
+    assert.strictEqual(r.status, 0, r.stderr);
+    const out = JSON.parse(r.stdout.trim());
+    assert.deepStrictEqual(out.got, ['made-up', 'grüße-1', 'grüße-2']);
+    assert.deepStrictEqual(out.r, { migrated: 3, remaining: 600 });
+    const left = JSON.parse(fs.readFileSync(path.join(home, 'secrets.json'), 'utf8'));
+    for (const [k, v] of Object.entries(records)) if (k.startsWith('other')) assert.deepStrictEqual(left[k], { enc: 'safeStorage', v });
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
+
 test('secret store: never needs the OS keychain at launch; old keychain records move to the app key once', () => {
   const { spawnSync } = require('node:child_process');
   const crypto = require('node:crypto');
