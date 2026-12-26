@@ -53,7 +53,7 @@ impl Drop for Db {
 
 static DBS: LazyLock<Mutex<HashMap<u64, Arc<Mutex<Db>>>>> = LazyLock::new(Default::default);
 /// Copies of a database on their way to the disk: taken by `snapshot`, used up by `write`.
-static SNAPSHOTS: LazyLock<Mutex<HashMap<u64, Vec<u8>>>> = LazyLock::new(Default::default);
+static SNAPSHOTS: LazyLock<Mutex<HashMap<u64, Copied>>> = LazyLock::new(Default::default);
 static NEXT: AtomicU64 = AtomicU64::new(1);
 
 /// A fault in one call must not lock everybody else out of the chats: SQLite's own state is whole after every call.
@@ -361,25 +361,7 @@ fn database(mut from: impl Read, len: u64) -> Result<Connection, String> {
 }
 
 fn close(i: &In, _: &Out) -> Reply {
-    let db = get(&DBS).remove(&i.u64("d")?);
-    let was = db.is_some();
-    drop(db);
-    give_back();
-    Ok(json!(was).into())
-}
-
-/// macOS keeps freed memory of this size for the program's next need: a copy of the whole history, for ever, after the
-/// first save in the background. Other systems take it back at once.
-fn give_back() {
-    #[cfg(target_os = "macos")]
-    {
-        extern "C" {
-            fn malloc_zone_pressure_relief(zone: *mut std::ffi::c_void, goal: usize) -> usize;
-        }
-        // SAFETY: a function of the system's allocator, for any thread; null means every zone and 0 as much as there is.
-        // It only gives back what nobody uses.
-        unsafe { malloc_zone_pressure_relief(null_mut(), 0) };
-    }
+    Ok(json!(get(&DBS).remove(&i.u64("d")?).is_some()).into())
 }
 
 /// Bytes: the SQL. Gives the statement's number `s` (null for a blank), the names of its values and of its columns.
@@ -554,9 +536,70 @@ fn save(i: &In, _: &Out) -> Reply {
     })
 }
 
+/// The bytes of a snapshot. macOS keeps a freed block of this size for the program's next need: a second copy of the
+/// whole history, for ever, after the first save in the background. So there the copy gets memory of its own from the
+/// system, which has it back at once. Elsewhere the ordinary allocator does that by itself.
+enum Copied {
+    Plain(Vec<u8>),
+    #[cfg(target_os = "macos")]
+    Own(NonNull<u8>, usize),
+}
+
+#[cfg(target_os = "macos")]
+extern "C" {
+    fn mmap(at: *mut std::ffi::c_void, len: usize, protection: c_int, flags: c_int, fd: c_int, offset: i64) -> *mut std::ffi::c_void;
+    fn munmap(at: *mut std::ffi::c_void, len: usize) -> c_int;
+}
+
+impl Copied {
+    fn of(data: &[u8]) -> Self {
+        #[cfg(target_os = "macos")]
+        if data.len() >= 1 << 20 {
+            // SAFETY: new memory for reading and writing (1 | 2), private and of no file (2 | 0x1000), as long as `data`.
+            // -1 means that there is none; everything else is ours until `drop`, and does not overlap `data`.
+            unsafe {
+                let p = mmap(null_mut(), data.len(), 1 | 2, 2 | 0x1000, -1, 0);
+                if p as isize != -1 {
+                    if let Some(p) = NonNull::new(p.cast::<u8>()) {
+                        std::ptr::copy_nonoverlapping(data.as_ptr(), p.as_ptr(), data.len());
+                        return Self::Own(p, data.len());
+                    }
+                }
+            }
+        }
+        Self::Plain(data.to_vec())
+    }
+}
+
+impl std::ops::Deref for Copied {
+    type Target = [u8];
+    fn deref(&self) -> &[u8] {
+        match self {
+            Self::Plain(v) => v,
+            // SAFETY: `of` filled exactly these bytes, and nobody changes them.
+            #[cfg(target_os = "macos")]
+            Self::Own(p, len) => unsafe { std::slice::from_raw_parts(p.as_ptr(), *len) },
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl Drop for Copied {
+    fn drop(&mut self) {
+        if let Self::Own(p, len) = self {
+            // SAFETY: from `mmap` with this length, and given back once.
+            unsafe { munmap(p.as_ptr().cast(), *len) };
+        }
+    }
+}
+
+// SAFETY: it alone has its memory, which any thread may read and give back.
+#[cfg(target_os = "macos")]
+unsafe impl Send for Copied {}
+
 /// A copy of the database as it is now, for `write` on another thread while this one goes on changing it.
 fn snapshot(i: &In, _: &Out) -> Reply {
-    let copy = with(i, |db| Ok(db.image()?.to_vec()))?;
+    let copy = with(i, |db| Ok(Copied::of(db.image()?)))?;
     let id = next();
     get(&SNAPSHOTS).insert(id, copy);
     Ok(json!(id).into())
@@ -564,13 +607,11 @@ fn snapshot(i: &In, _: &Out) -> Reply {
 
 fn write(i: &In, _: &Out) -> Reply {
     let copy = get(&SNAPSHOTS).remove(&i.u64("snapshot")?).ok_or("no such copy")?;
-    let done = to_disk(Path::new(i.str("file")?), &copy);
-    let len = copy.len();
-    drop(copy);
-    give_back();
-    done.map(|()| json!(len).into())
+    to_disk(Path::new(i.str("file")?), &copy)?;
+    Ok(json!(copy.len()).into())
 }
 
+#[cfg_attr(not(unix), allow(unused_mut))]
 fn owner_only() -> OpenOptions {
     let mut o = OpenOptions::new();
     #[cfg(unix)]
@@ -681,6 +722,16 @@ mod tests {
         }
         b
     }
+    #[test]
+    fn a_copy_holds_the_same_bytes_small_and_large() {
+        for len in [0, 1, (1 << 20) - 1, 1 << 20, (3 << 20) + 5] {
+            let data: Vec<u8> = (0..len).map(|i: usize| (i * 7 + i / 255) as u8).collect();
+            let copy = Copied::of(&data);
+            assert!(*copy == *data, "{len}");
+            assert!(std::thread::spawn(move || copy.len()).join().unwrap() == len);
+        }
+    }
+
     fn dir(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("akron-db-{}-{name}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
