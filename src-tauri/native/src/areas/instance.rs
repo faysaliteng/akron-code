@@ -5,6 +5,8 @@
 //!   take     refuses when another one answers there, otherwise holds the same lock: an Electron version that is started
 //!            later finds it, hands over its arguments (event "second") and ends by itself;
 //!   release  gives it back.
+//! On Windows Chromium has a hidden window instead, whose title is the data folder, and an open `lockfile` there. A second
+//! copy sends that window its command line. Here too both sides are done, with the same names.
 //! The other app is asked nothing and never ended. After a crash the links stay behind; nobody answers, so they are replaced.
 //! Node side: electron/native/instance.js.
 
@@ -12,8 +14,10 @@ use crate::call::Op;
 
 #[cfg(unix)]
 pub const OPS: &[Op] = &[("take", unix::take), ("release", unix::release)];
-#[cfg(not(unix))]
-pub const OPS: &[Op] = &[]; // Windows: Chromium has a hidden window there instead; not written yet
+#[cfg(windows)]
+pub const OPS: &[Op] = &[("take", win::take), ("release", win::release)];
+#[cfg(not(any(unix, windows)))]
+pub const OPS: &[Op] = &[];
 
 #[cfg(unix)]
 mod unix {
@@ -225,6 +229,180 @@ mod unix {
             }
         }
         Ok(json!({}).into())
+    }
+}
+
+#[cfg(windows)]
+mod win {
+    use std::fs::{File, OpenOptions};
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::path::PathBuf;
+    use std::sync::{mpsc, Mutex, OnceLock};
+
+    use serde_json::json;
+    use windows_sys::Win32::Foundation::{LocalFree, HWND, LPARAM, LRESULT, WPARAM};
+    use windows_sys::Win32::System::DataExchange::COPYDATASTRUCT;
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows_sys::Win32::UI::Shell::CommandLineToArgvW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, FindWindowExW, GetMessageW, GetWindowThreadProcessId, PostMessageW, PostQuitMessage, RegisterClassExW, HWND_MESSAGE, MSG,
+        WM_APP, WM_COPYDATA, WM_DESTROY, WNDCLASSEXW,
+    };
+
+    use crate::call::{In, Out, Reply};
+
+    const CLASS: &str = "Chrome_MessageWindow"; // Chromium's name for it; a second copy looks for this one
+    const SHARE_READ: u32 = 1;
+    const DELETE_ON_CLOSE: u32 = 0x0400_0000;
+    const LONGEST: usize = 1 << 20;
+    const CLOSE: u32 = WM_APP + 1;
+
+    struct Held {
+        dir: PathBuf,
+        window: isize,
+        _file: File, // goes away with its handle
+    }
+    static HELD: Mutex<Option<Held>> = Mutex::new(None);
+    static OUT: OnceLock<Mutex<Option<Out>>> = OnceLock::new();
+
+    fn wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain([0]).collect()
+    }
+
+    /// The process whose hidden window carries this folder as its title.
+    fn owner(dir: &str) -> Option<u32> {
+        let (class, title) = (wide(CLASS), wide(dir));
+        let mut pid = 0;
+        // SAFETY: both texts end with a zero and live until the calls are over.
+        unsafe {
+            let w = FindWindowExW(HWND_MESSAGE, std::ptr::null_mut(), class.as_ptr(), title.as_ptr());
+            if w.is_null() || GetWindowThreadProcessId(w, &mut pid) == 0 {
+                return None;
+            }
+        }
+        Some(pid)
+    }
+
+    pub fn take(i: &In, out: &Out) -> Reply {
+        let dir = i.str("dir")?.to_string();
+        let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(h) = held.as_ref() {
+            return if h.dir == PathBuf::from(&dir) { Ok(json!({ "held": true }).into()) } else { Err(format!("already held for {}", h.dir.display())) };
+        }
+        let others = i.args.get("others").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+        for other in others.iter().filter_map(|v| v.as_str()).chain([dir.as_str()]) {
+            if let Some(pid) = owner(other) {
+                return Ok(json!({ "held": false, "pid": pid, "dir": other }).into());
+            }
+        }
+        std::fs::create_dir_all(&dir).map_err(|e| format!("{dir}: {e}"))?;
+        // Of two copies that start together one gets the file, as in Chromium.
+        let file = match OpenOptions::new().write(true).create(true).truncate(true).share_mode(SHARE_READ).custom_flags(DELETE_ON_CLOSE).open(PathBuf::from(&dir).join("lockfile")) {
+            Ok(f) => f,
+            Err(_) => return Ok(json!({ "held": false, "pid": owner(&dir), "dir": dir }).into()),
+        };
+        *OUT.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner()) = Some(out.clone());
+        let (tell, told) = mpsc::channel();
+        let title = wide(&dir);
+        std::thread::Builder::new().name("akron-instance".into()).spawn(move || window(&title, tell)).map_err(|e| e.to_string())?;
+        let window = told.recv().map_err(|_| "the window for a second copy ended")??;
+        *held = Some(Held { dir: PathBuf::from(dir), window, _file: file });
+        Ok(json!({ "held": true }).into())
+    }
+
+    /// The window and its messages, on a thread of its own: a second copy never waits for anything else in this app.
+    fn window(title: &[u16], tell: mpsc::Sender<Result<isize, String>>) {
+        let class = wide(CLASS);
+        // SAFETY: the texts live as long as this thread; the class stays registered, which a second registration may find.
+        unsafe {
+            let module = GetModuleHandleW(std::ptr::null());
+            let c = WNDCLASSEXW { cbSize: size_of::<WNDCLASSEXW>() as u32, lpfnWndProc: Some(hear), hInstance: module, lpszClassName: class.as_ptr(), ..std::mem::zeroed() };
+            RegisterClassExW(&c);
+            let w = CreateWindowExW(0, class.as_ptr(), title.as_ptr(), 0, 0, 0, 0, 0, HWND_MESSAGE, std::ptr::null_mut(), module, std::ptr::null());
+            if w.is_null() {
+                let _ = tell.send(Err(format!("no window for a second copy: {}", std::io::Error::last_os_error())));
+                return;
+            }
+            let _ = tell.send(Ok(w as isize));
+            let mut m: MSG = std::mem::zeroed();
+            while GetMessageW(&mut m, std::ptr::null_mut(), 0, 0) > 0 {
+                DispatchMessageW(&m);
+            }
+        }
+    }
+
+    unsafe extern "system" fn hear(w: HWND, message: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+        match message {
+            WM_COPYDATA => {
+                // SAFETY: the system hands over a valid COPYDATASTRUCT with this message, for as long as the call lasts.
+                let said = unsafe {
+                    let d = &*(lp as *const COPYDATASTRUCT);
+                    let n = d.cbData as usize;
+                    if d.lpData.is_null() || n > LONGEST { Vec::new() } else { std::slice::from_raw_parts(d.lpData.cast::<u8>(), n).chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect() }
+                };
+                let Some((cwd, line)) = parse(&said) else { return 0 };
+                if let Some(out) = OUT.get().and_then(|o| o.lock().ok()).and_then(|o| o.clone()) {
+                    out.event("second", json!({ "cwd": cwd, "argv": split(&line) }));
+                }
+                1
+            }
+            CLOSE => {
+                unsafe { DestroyWindow(w) };
+                0
+            }
+            WM_DESTROY => {
+                unsafe { PostQuitMessage(0) };
+                0
+            }
+            _ => unsafe { DefWindowProcW(w, message, wp, lp) },
+        }
+    }
+
+    /// "START", the folder, the command line, with zeros between them; Electron may add data of the app.
+    pub(super) fn parse(said: &[u16]) -> Option<(String, String)> {
+        let mut parts = said.split(|c| *c == 0).map(String::from_utf16_lossy);
+        (parts.next()? == "START").then_some(())?;
+        Some((parts.next()?, parts.next()?))
+    }
+
+    pub(super) fn split(line: &str) -> Vec<String> {
+        if line.trim().is_empty() {
+            return Vec::new(); // the system would answer with this program's own name
+        }
+        let line = wide(line);
+        let mut n = 0;
+        // SAFETY: the answer is an array of n texts that end with a zero, freed once after it was copied.
+        unsafe {
+            let a = CommandLineToArgvW(line.as_ptr(), &mut n);
+            if a.is_null() {
+                return Vec::new();
+            }
+            let all = (0..n as usize).map(|i| { let p = *a.add(i); let len = (0..).take_while(|k| *p.add(*k) != 0).count(); String::from_utf16_lossy(std::slice::from_raw_parts(p, len)) }).collect();
+            LocalFree(a.cast());
+            all
+        }
+    }
+
+    pub fn release(_: &In, _: &Out) -> Reply {
+        if let Some(h) = HELD.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            // SAFETY: a message to our own window; when it is gone already nothing happens.
+            unsafe { PostMessageW(h.window as HWND, CLOSE, 0, 0) };
+        }
+        Ok(json!({}).into())
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::win::{parse, split};
+
+    #[test]
+    fn what_a_second_copy_says() {
+        let w = |s: &str| s.encode_utf16().collect::<Vec<_>>();
+        assert_eq!(parse(&w("START\0C:\\work\0\"C:\\A B\\Akron.exe\" akron://x\0")), Some(("C:\\work".into(), "\"C:\\A B\\Akron.exe\" akron://x".into())));
+        assert_eq!(parse(&w("hello")), None);
+        assert_eq!(split("\"C:\\A B\\Akron.exe\" akron://x"), ["C:\\A B\\Akron.exe", "akron://x"]);
+        assert!(split("").is_empty());
     }
 }
 

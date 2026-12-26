@@ -17,7 +17,9 @@ const skip = there ? false : 'no Rust library with this area here';
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'akron-one-')));
 test.after(() => { instance.release(); fs.rmSync(root, { recursive: true, force: true }); });
 const dirOf = (n) => { const d = path.join(root, n); fs.mkdirSync(d, { recursive: true }); return d; };
-const names = (d) => fs.readdirSync(d).filter((n) => n.startsWith('Singleton')).sort();
+const WIN = process.platform === 'win32'; // a hidden window and an open file there, three links elsewhere
+const MARKS = WIN ? ['lockfile'] : ['SingletonCookie', 'SingletonLock', 'SingletonSocket'];
+const names = (d) => fs.readdirSync(d).filter((n) => /^(Singleton|lockfile$)/.test(n)).sort();
 const until = async (f, ms = 8000) => { const end = Date.now() + ms; for (;;) { const v = f(); if (v) return v; if (Date.now() > end) return v; await new Promise((r) => setTimeout(r, 30)); } };
 /** Another process that takes the folder with our library and waits. */
 const other = (dir) => new Promise((resolve) => {
@@ -31,19 +33,19 @@ test('the second process is refused and told who has the folder; after a crash t
   const { p, r } = await other(dir);
   try {
     assert.deepEqual(r, { held: true });
-    assert.deepEqual(names(dir), ['SingletonCookie', 'SingletonLock', 'SingletonSocket']);
+    assert.deepEqual(names(dir), MARKS);
     const no = instance.take(dir);
     assert.deepEqual([no.held, no.pid, no.dir], [false, p.pid, dir]);
     assert.equal(instance.take(dirOf('mine'), { others: [dir] }).pid, p.pid, 'an older version in its own folder counts too');
     assert.equal(p.exitCode, null, 'the other one goes on');
   } finally { p.kill('SIGKILL'); await ended(p); }
-  assert.equal(names(dir).length, 3, 'a crash leaves its links');
+  assert.equal(names(dir).length, WIN ? 0 : 3, 'a crash leaves its links; Windows takes the file away');
   assert.deepEqual(instance.take(dir), { held: true });
   instance.release();
   assert.deepEqual(names(dir), [], 'given back, nothing is left');
 });
 
-test('a second copy that speaks as Chromium does gets its answer, and its arguments arrive', { skip }, async () => {
+test('a second copy that speaks as Chromium does gets its answer, and its arguments arrive', { skip: skip || (WIN && 'a real Electron below says it on Windows') }, async () => {
   const dir = dirOf('speak'); const got = [];
   assert.deepEqual(instance.take(dir, { onSecond: (m) => got.push(m) }), { held: true });
   const say = (text) => new Promise((resolve) => { let back = ''; const s = net.connect({ path: fs.readlinkSync(path.join(dir, 'SingletonSocket')), allowHalfOpen: true }, () => s.end(text)); s.on('data', (d) => { back += d; }); s.on('close', () => resolve(back)); s.on('error', () => resolve('error')); });
@@ -92,7 +94,7 @@ test('a real Electron that is started later finds us, hands over its link and en
   await ended(p);
   assert.ok(await until(() => seen.length));
   assert.ok(seen[0].argv.includes('akron://chat/7'), JSON.stringify(seen));
-  assert.equal(names(dir).length, 3, 'the lock is still ours');
+  assert.deepEqual(names(dir), MARKS, 'the lock is still ours');
   instance.release();
 });
 

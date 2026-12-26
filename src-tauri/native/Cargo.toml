@@ -23,7 +23,7 @@ files = ["dep:notify", "dep:ignore", "dep:grep-searcher", "dep:grep-regex", "dep
 db = ["dep:rusqlite"]
 secrets = []
 os = ["dep:windows-sys"]
-instance = []
+instance = ["dep:windows-sys"]
 takeover = ["dep:rusty-leveldb"]
 
 [build-dependencies]
@@ -43,7 +43,7 @@ rusty-leveldb = { version = "=4.0.2", optional = true } # MIT; reads Chromium's 
 rusqlite = { version = "=0.44.0", features = ["bundled"], optional = true }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "=0.61.2", features = ["Win32_System_SystemInformation", "Win32_UI_Input_KeyboardAndMouse"], optional = true }
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_DataExchange", "Win32_System_LibraryLoader", "Win32_System_SystemInformation", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"], optional = true }
 
 [profile.release]
 codegen-units = 1

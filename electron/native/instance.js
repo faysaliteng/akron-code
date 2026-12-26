@@ -1,6 +1,6 @@
 'use strict';
 // One Akron Code at a time on one data folder, also beside the Electron versions (src-tauri/native/src/areas/instance.rs).
-// null where the library has no such area (Windows so far): then nobody was asked.
+// null without the library: then nobody was asked.
 const area = () => require('./index').area('instance');
 
 module.exports = {
