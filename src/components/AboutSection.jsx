@@ -31,7 +31,7 @@ const HIGHLIGHTS = [
   },
   {
     title: 'Browser Bot, SSH & Offline Voice',
-    desc: 'Inspect Element DOM capture, zero-key Chrome extension bridge, encrypted-token remote/SSH execution, and local ONNX Whisper dictation.',
+    desc: 'Inspect Element DOM capture, zero-key Chrome extension bridge, encrypted-token remote/SSH execution, live voice typing and answers read aloud, on your own computer.',
   },
 ];
 

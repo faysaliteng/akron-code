@@ -274,7 +274,7 @@ Images (Gemini 2.5 Flash Image, Imagen 3, GPT-Image-1, Grok, Flux) and 720p / 10
 - **Permission modes:** Auto, Manual (ask), Accept edits, Plan, Bypass — plan mode is a real phase machine with an approval card.
 - **OS sandbox and loop guard:** destructive commands and credential-file access are blocked; repeated identical tool calls trip a circuit breaker.
 - **Automations:** cron / interval / file-watch scheduler with lease locking, and resumable workflow pipelines.
-- **Offline:** Whisper dictation (WebAssembly) and a document studio for PDF, LaTeX, DOCX, XLSX, PPTX and ZIP with no Python needed.
+- **Offline:** live voice typing and answers read aloud on your own computer (each needs one download of its model), and a document studio for PDF, LaTeX, DOCX, XLSX, PPTX and ZIP with no Python needed.
 
 ---
 

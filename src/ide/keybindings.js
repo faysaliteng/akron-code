@@ -19,6 +19,7 @@ export const KEY_COMMANDS = [
   { id: 'paneRunlog', label: 'Toggle Background tasks', scope: 'global', def: 'Mod+Shift+K' },
   { id: 'paneSubagents', label: 'Toggle Subagents', scope: 'global', def: 'Mod+Shift+U' },
   { id: 'paneSideChat', label: 'Toggle the side chat', scope: 'global', def: 'Mod+;' },
+  { id: 'dictate', label: 'Voice typing on or off', scope: 'global', def: 'Mod+Shift+M' },
   { id: 'commandCenter', label: 'Command palette (agent view)', scope: 'agent', def: 'Mod+K' },
   { id: 'jumpTo', label: 'Jump to a chat, branch, PR or port', scope: 'agent', def: 'Mod+J' },
   { id: 'findInChat', label: 'Find in chat', scope: 'agent', def: 'Mod+F' },

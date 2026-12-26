@@ -12,7 +12,7 @@ import MessageQueueTray from '../MessageQueueTray.jsx';
 import { normBase, LOCAL_BASE, keySig, statusOf, presetStatus, isUncoveredRemoteBase, customEndpointRows, CUSTOM_ENDPOINT_TTL } from '../../providerstatus-ui.mjs';
 import { maskKey } from '../../utils/providerKeyMask.js';
 import { hydrateProvider, endpointKey, routerDedupeKey } from '../../providerhydrate.mjs';
-import { useVoiceDictation } from '../../voice';
+import { useComposerVoice, stopTalkReading } from '../../hooks/useComposerVoice.js';
 import { voicePhaseLabel } from '../../voice-loop.mjs';
 import { ClaudeReconnectPanel, useClaudeReconnect } from '../settings/SettingsSections.jsx';
 import { SessionModelList, EnvironmentPicker, PERM_MODES, PERM_SHORT, BUILTIN_MENTION_AGENTS, ContextMeter, ProvModelList } from './WorkspaceViews.jsx';
@@ -21,7 +21,7 @@ import { ModelPickerPopover } from './ModelPickerPopover.jsx';
 import { PRESETS, PRESET_KEYS, resolveLoopbackKey, STYLES, REASON_LEVELS, REASON_LABELS, MODEL_CAPABILITY_CACHE, thinkingCapabilitiesForUi, contextWindowFor, resolveEffectiveContextWindow, loadJSON, saveJSON, useDismiss, toggleDictation, filesToAttachments, uid, ProvNotice, fmtInt, MODEL_WINDOW_CACHE, usedTokens } from '../../utils/appHelpers.jsx';
 import { rescueFor, rescueTitle } from '../../utils/modelRescue.js';
 import { guardOrchestratorAction } from '../../utils/tutorialPresets.js';
-import { platformKeys } from '../../ide/shortcuts.js';
+import { keyHint, platformKeys } from '../../ide/shortcuts.js';
 import { CacheTimerChip } from './CacheTimerChip.jsx'; // item 57l
 import { WorktreeChip } from './WorktreeChip.jsx'; // item 46k
 import { FinishAlertBell } from './FinishAlertBell.jsx'; // item 46f
@@ -93,7 +93,7 @@ function prewarmCli(cwd, permissions) {
   try { if (window.autobot && window.autobot.prewarmCli) window.autobot.prewarmCli({ cwd, permissions }).catch(() => {}); } catch (_) {}
 }
 
-export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, runSlashCommand, provider, setProvider, orchestrator, setOrchestrator, providerKeys, setProviderKeys, modelMenuOpen, setModelMenuOpen, openSettings, onOpenTutorial, attachments, setAttachments, bindAttachments, reasoningLevel, setReasoningLevel, swarmEnabled, setSwarmEnabled, styleId, setStyleId, customStyles = [], customAgents = [], onOpenCustomizations, webSearch, setWebSearch, dictating, setDictating, voiceMode, startVoiceMode, stopVoiceMode, sessionPane, toggleSessionPane, permissions, setPermissions, queued, queuePaused, onToggleQueuePaused, onClearQueue, onToggleQueueItemPaused, onReorderQueue, onStepQueueItem, onUpdateQueueItemText, unqueue, sendQueuedNow, lastUsage, settings, onVoiceError, gdriveState, onOpenGdrive, envState, onSwitchEnvironment, onOpenEnvironments, activeSkillPill, onClearSkillPill, convId, T }) {
+export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, runSlashCommand, provider, setProvider, orchestrator, setOrchestrator, providerKeys, setProviderKeys, modelMenuOpen, setModelMenuOpen, openSettings, onOpenTutorial, attachments, setAttachments, bindAttachments, reasoningLevel, setReasoningLevel, swarmEnabled, setSwarmEnabled, styleId, setStyleId, customStyles = [], customAgents = [], onOpenCustomizations, webSearch, setWebSearch, dictating, setDictating, voiceMode, startVoiceMode, stopVoiceMode, sessionPane, toggleSessionPane, permissions, setPermissions, queued, queuePaused, onToggleQueuePaused, onClearQueue, onToggleQueueItemPaused, onReorderQueue, onStepQueueItem, onUpdateQueueItemText, unqueue, sendQueuedNow, lastUsage, settings, onVoiceError, setVoiceRead, gdriveState, onOpenGdrive, envState, onSwitchEnvironment, onOpenEnvironments, activeSkillPill, onClearSkillPill, convId, T }) {
   // Build ↔ Plan: Build returns to the permission mode you used before planning.
   const lastBuildModeRef = useRef(permissions && permissions !== 'plan' ? permissions : 'auto');
   useEffect(() => { if (permissions && permissions !== 'plan') lastBuildModeRef.current = permissions; }, [permissions]);
@@ -475,17 +475,8 @@ export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, run
     el.focus();
     try { el.setSelectionRange(next.length, next.length); } catch (_) {}
   }, [inputRef, syncInputState, refreshSlashActions]);
-  const voice = useVoiceDictation({
-    engine: (settings && settings.voiceEngine) || 'auto',
-    lang: (settings && settings.voiceLang) || 'en-US',
-    onTranscript: (transcript) => {
-      if (inputRef.current) {
-        const el = inputRef.current;
-        el.value = el.value ? el.value + ' ' + transcript : transcript;
-        el.dispatchEvent(new Event('input', { bubbles: true }));
-        setHasText(!!el.value.trim());
-      }
-    },
+  const voice = useComposerVoice({
+    inputRef, inputText, changed: syncInputState, settings, convId, hiddenRef: wbHiddenRef,
     onError: (msg) => { if (onVoiceError) onVoiceError(msg); },
   });
   useEffect(() => {
@@ -1792,8 +1783,8 @@ export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, run
             <div className="tools-wrap" ref={toolsWrapRef}>
               <button
                 type="button"
-                className={'icon-btn tools-btn' + ((webSearch || (sessionPane && sessionPane.type === 'browser') || dictating || voiceMode || styleId !== 'default') ? ' active' : '')}
-                title="Answer tools — style, web search, browser, dictation, voice"
+                className={'icon-btn tools-btn' + ((webSearch || (sessionPane && sessionPane.type === 'browser') || voiceMode || (settings && settings.voiceRead === true) || styleId !== 'default') ? ' active' : '')}
+                title="Answer tools — style, web search, browser, voice"
                 aria-haspopup="menu"
                 aria-expanded={toolsOpen}
                 onClick={() => setToolsOpen(!toolsOpen)}
@@ -1813,13 +1804,13 @@ export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, run
                     <span className="tools-row-label">Browser</span>
                     <span className={'tools-state' + (sessionPane && sessionPane.type === 'browser' ? ' on' : '')}>{sessionPane && sessionPane.type === 'browser' ? 'Open' : 'Closed'}</span>
                   </button>
-                  <button type="button" role="menuitemcheckbox" aria-checked={voice.state !== 'idle'} className="tools-row" onClick={() => voice.toggle()}>
-                    <Icon name={voice.state === 'transcribing' ? 'Spinner' : 'Microphone'} size={15} className={voice.state === 'transcribing' ? 'spin' : ''} />
-                    <span className="tools-row-label">Dictate (Built-in Whisper)</span>
-                    <span className={'tools-state' + (voice.state !== 'idle' ? ' on' : '')}>
-                      {voice.state === 'recording' ? `Listening ${voice.seconds}s` : (voice.state === 'transcribing' ? 'Transcribing…' : 'Off')}
-                    </span>
-                  </button>
+                  {setVoiceRead && (
+                    <button type="button" role="menuitemcheckbox" aria-checked={!!(settings && settings.voiceRead === true)} className="tools-row" onClick={() => setVoiceRead(!(settings && settings.voiceRead === true))}>
+                      <Icon name="Volume" size={15} />
+                      <span className="tools-row-label" title="Every new answer is read to you while it is written">Read new answers aloud</span>
+                      <span className={'tools-state' + (settings && settings.voiceRead === true ? ' on' : '')}>{settings && settings.voiceRead === true ? 'On' : 'Off'}</span>
+                    </button>
+                  )}
                   <button type="button" role="menuitemcheckbox" aria-checked={!!voiceMode} className="tools-row" onClick={() => (voiceMode ? stopVoiceMode() : startVoiceMode())}>
                     <Icon name="Voice" size={15} />
                     <span className="tools-row-label" title="Talk, hear the answer read aloud, and talk again">Voice conversation</span>
@@ -2159,7 +2150,7 @@ export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, run
                 <span className="voice-live-dot" aria-hidden="true" />
                 <span className="voice-live-label">{voicePhaseLabel(voiceMode)}</span>
                 {voiceMode === 'speaking' && (
-                  <button type="button" className="voice-live-btn" title="Stop reading and listen" onClick={() => { try { window.autobot && window.autobot.stopSpeak && window.autobot.stopSpeak(); } catch (_) {} }}>
+                  <button type="button" className="voice-live-btn" title="Stop reading and listen" onClick={stopTalkReading}>
                     <Icon name="Stop" size={11} />
                   </button>
                 )}
@@ -2173,7 +2164,8 @@ export function InputBarBody({ streaming, send, stop, inputRef, cwd, setCwd, run
               className={'mic-btn' + (voice.state !== 'idle' ? ' ' + voice.state : '')}
               onClick={voice.toggle}
               disabled={!!voiceMode && voice.state === 'idle'}
-              title={voice.statusNote || (voice.state === 'recording' ? 'Stop recording and transcribe (Whisper)' : (voice.state === 'transcribing' ? 'Transcribing speech…' : 'Voice type with built-in Whisper model'))}
+              aria-pressed={voice.state === 'recording'}
+              title={voice.statusNote || (voice.state === 'recording' ? 'Listening. Click to stop.' : (voice.state === 'transcribing' ? 'Writing down the last words…' : 'Voice typing')) + (voice.state === 'transcribing' ? '' : keyHint('dictate'))}
             >
               <Icon name={voice.state === 'transcribing' ? 'Spinner' : 'Microphone'} size={15} className={voice.state === 'transcribing' ? 'spin' : ''} />
               {voice.state === 'recording' && <span className="mic-time">{Math.floor(voice.seconds / 60)}:{String(voice.seconds % 60).padStart(2, '0')}</span>}

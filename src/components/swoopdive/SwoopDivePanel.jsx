@@ -1,5 +1,8 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useVoiceDictation } from '../../voice';
+import { ask, hasVoice } from '../../live-voice/client.js';
+import { createLiveAppend } from '../../live-voice/live-insert.mjs';
+import { voiceEngineOf, voiceLangOf } from '../../live-voice/settings.mjs';
 import { useSwoopDiveListen } from '../../hooks/useSwoopDiveListen';
 import { takeSettingsFocus } from '../../utils/settingsFocus.js';
 
@@ -77,10 +80,13 @@ export function SwoopDivePanel({ settings = null, setNotice = null }) {
   useEffect(() => () => { call('voice', { action: 'ptt-off' }).catch(() => {}); }, []);
   useEffect(() => { if (showAudit) loadAudit(); }, [showAudit, loadAudit]);
 
+  const [spokenTask] = useState(() => createLiveAppend(setTask));
   const voice = useVoiceDictation({
-    engine: (settings && settings.voiceEngine) || 'auto',
-    lang: (settings && settings.voiceLang) || 'en-US',
-    onTranscript: (t) => { setTask((prev) => (prev ? prev + ' ' + t : t)); call('voice', { action: 'listening', on: false }); },
+    engine: voiceEngineOf(settings),
+    lang: voiceLangOf(settings),
+    by: 'swoopdive',
+    onLive: spokenTask.text,
+    onTranscript: (t) => { spokenTask.end(t); call('voice', { action: 'listening', on: false }); },
     onError: (m) => { if (setNotice) setNotice(m, { kind: 'warning' }); call('voice', { action: 'listening', on: false }); },
   });
   const voiceRef = useRef(voice);
@@ -101,10 +107,10 @@ export function SwoopDivePanel({ settings = null, setNotice = null }) {
     call('audio', { pcm16: btoa(bin) }).catch(() => {});
   }, []);
   const listen = useSwoopDiveListen({
-    engine: (settings && settings.voiceEngine) || 'auto',
-    lang: (settings && settings.voiceLang) || 'en-US',
+    engine: voiceEngineOf(settings),
+    lang: voiceLangOf(settings),
     speaking, onAudio,
-    onInterrupt: () => { call('interrupt', { why: 'you spoke' }).catch(() => {}); try { window.autobot && window.autobot.stopSpeak && window.autobot.stopSpeak(); } catch (_) {} },
+    onInterrupt: () => { call('interrupt', { why: 'you spoke' }).catch(() => {}); if (hasVoice()) ask('hush'); try { window.autobot && window.autobot.stopSpeak && window.autobot.stopSpeak(); } catch (_) {} },
     onUtterance: (t) => { call('steer', { text: t }).then((r) => { setEvents((l) => [...l.slice(-79), { at: Date.now(), type: 'swoopdive', kind: 'heard', text: t, action: r && r.action }]); }).catch(() => {}); },
     onError: (m) => { if (setNotice) setNotice(m, { kind: 'warning' }); },
   });
