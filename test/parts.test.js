@@ -336,17 +336,17 @@ test('in a repository on a computer without Git an answer in words does not wait
   });
   await new Promise((r) => model.listen(0, '127.0.0.1', r)); open.push(model);
   const ran = [];
-  const turn = () => require('../electron/llm').runAgent({ provider: { baseURL: `http://127.0.0.1:${model.address().port}/v1`, model: 'mock', apiKey: 'k', supportsTools: true }, messages: [{ role: 'user', content: 'Say something about it.' }], cwd: repo, convId: 'c', permissions: 'bypass', permissionMode: 'bypassPermissions', emit: (e) => { if (e.type === 'tool-result' || e.type === 'tool_result') ran.push(Boolean(parts.dirOf('git'))); } });
+  const turn = (depth) => require('../electron/llm').runAgent({ depth, provider: { baseURL: `http://127.0.0.1:${model.address().port}/v1`, model: 'mock', apiKey: 'k', supportsTools: true }, messages: [{ role: 'user', content: 'Say something about it.' }], cwd: repo, convId: 'c', permissions: 'bypass', permissionMode: 'bypassPermissions', emit: (e) => { if (e.type === 'toolResult') ran.push(Boolean(parts.dirOf('git'))); } });
   const said = await turn();
   assert.match(said.map((m) => m.content).join(' '), /Words\./);
   assert.equal(parts.dirOf('git'), '', 'the answer was there before Git');
   assert.equal(shown[0], 'Fetching Git, 0 of 1 MB', 'and the window says from the first moment what comes and how big it is');
   shell = true;
-  const second = turn();
-  await new Promise((r) => setTimeout(r, 700));
-  assert.deepEqual(ran, [], 'the undo point of a shell command needs Git');
-  hold(); await second;
-  assert.ok(parts.dirOf('git'));
+  const both = [turn(), turn(1)];
+  await new Promise((r) => setTimeout(r, 1500));
+  assert.deepEqual(ran, [], 'the undo point of a shell command needs Git, a helper\'s too');
+  hold(); await Promise.all(both);
+  assert.deepEqual(ran, [true, true]);
   assert.equal(s.asked.length, 1);
 });
 
