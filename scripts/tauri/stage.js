@@ -56,6 +56,8 @@ function walk(dir, visit, rel = '') {
 
 /** The production dependency tree as npm resolves it (Electron and the build tools stay out). */
 function prodModules(root) {
+  // With a link in place of node_modules npm takes everything behind it for wanted: the build tools would be packed too.
+  if (fs.lstatSync(path.join(root, 'node_modules')).isSymbolicLink()) throw new Error('node_modules is a link here: run "npm ci" in this folder before packing');
   const args = ['ls', '--omit=dev', '--all', '--parseable'];
   let out;
   try { out = execFileSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', args, { cwd: root, encoding: 'utf8', maxBuffer: 64 << 20, stdio: ['ignore', 'pipe', 'ignore'], shell: process.platform === 'win32' }); } catch (e) { out = String(e.stdout || ''); }

@@ -1621,17 +1621,24 @@ export function SearchView({ convs, cwd, initialTab = 'search', provider = null,
     if (!q.trim()) { setDiskHits([]); setPastHits([]); setBusy(false); setSearchErr(''); return; } // a cancelled search never ends its own spinner
     let alive = true;
     setBusy(true);
+    // Each search shows what it found as soon as it has it. The saved chats answer in a few ms; they used to stand back
+    // until every file of the project had been searched too, in a large project most of a second.
+    const word = q.trim();
+    let open = 2;
+    const done = () => { open -= 1; if (alive && !open) setBusy(false); };
+    const soon = setTimeout(async () => {
+      const r = window.autobot.sessionSearch && word.length >= 3 ? await window.autobot.sessionSearch(word, { limit: 15 }).catch(() => null) : null;
+      if (alive) setPastHits((r && r.results) || []);
+      done();
+    }, 60);
     const t = setTimeout(async () => {
-      const past = window.autobot.sessionSearch && q.trim().length >= 3 ? window.autobot.sessionSearch(q.trim(), { limit: 15 }).catch(() => null) : Promise.resolve(null);
       try {
-        const res = await window.autobot.searchAll({ query: q.trim(), cwd: cwd || '', limit: 60 });
+        const res = await window.autobot.searchAll({ query: word, cwd: cwd || '', limit: 60 });
         if (alive) { setDiskHits((res && res.hits) || []); setSearchErr(res && res.ok === false && res.error ? String(res.error) : ''); }
       } catch (e) { if (alive) { setDiskHits([]); setSearchErr((e && e.message) || 'Could not search files on disk.'); } }
-      const pr = await past;
-      if (alive) setPastHits((pr && pr.results) || []);
-      if (alive) setBusy(false);
+      done();
     }, 220);
-    return () => { alive = false; clearTimeout(t); };
+    return () => { alive = false; clearTimeout(soon); clearTimeout(t); };
   }, [q, convs, cwd, retryTick]);
 
   const runAskHistory = async () => {
