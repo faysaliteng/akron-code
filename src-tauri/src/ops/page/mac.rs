@@ -559,15 +559,6 @@ unsafe fn png(image: &AnyObject) -> Answer<Vec<u8>> {
     let data: Option<Retained<NSData>> = msg_send![&*same.unwrap_or(rep), representationUsingType: 4usize, properties: &*how];
     data.map(|d| d.to_vec()).ok_or("the picture could not be written as PNG".into())
 }
-/// Any picture that macOS can read, as PNG.
-pub fn to_png(bytes: &[u8]) -> Answer<Vec<u8>> {
-    // SAFETY: a picture of our own on this thread alone.
-    unsafe {
-        let image: Allocated<AnyObject> = msg_send![class(c"NSImage"), alloc];
-        let image: Option<Obj> = msg_send![image, initWithData: &*NSData::with_bytes(bytes)];
-        png(&*image.ok_or("not a picture that macOS can read")?)
-    }
-}
 
 // ---- PDF and printing
 

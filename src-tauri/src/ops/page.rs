@@ -42,7 +42,6 @@ pub fn run(app: &AppHandle, name: &str, a: &Value) -> Result<Value, String> {
         "eval" => os::eval(app, label, text(a, "code"), flag(a, "expr", true)),
         "edit" => os::edit(app, label, text(a, "cmd"), text(a, "text")),
         "capture" => os::capture(app, label, a.get("rect").filter(|r| r.is_object())),
-        "toPng" => Ok(json!({ "png": encode(&os::to_png(&decode(text(a, "data"))?)?) })),
         "pdf" => Ok(json!({ "pdf": encode(&os::pdf(app, label, &Paper::from(a))?) })),
         "print" if crate::host::unseen() => Err("an unseen test run prints nothing".into()),
         "print" => os::print(app, label).map(|_| Value::Null),
@@ -250,6 +249,7 @@ fn encode(b: &[u8]) -> String {
     }
     String::from_utf8(out).unwrap_or_default()
 }
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))] // the picture of a message box, which only macOS shows
 fn decode(s: &str) -> Result<Vec<u8>, String> {
     let mut out = Vec::with_capacity(s.len() / 4 * 3);
     let (mut n, mut bits) = (0u32, 0);

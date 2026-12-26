@@ -113,15 +113,26 @@ async function download(wc, url) {
   return r.filePath;
 }
 
+/** A picture in a format that only the WebView reads (WebP, AVIF, SVG …) as PNG, drawn by the app's own window. */
+const TO_PNG = (src) => new Promise((ok, no) => {
+  const i = new Image();
+  i.onerror = () => no(new Error('not a picture that can be shown'));
+  i.onload = () => { const c = document.createElement('canvas'); c.width = i.naturalWidth || 300; c.height = i.naturalHeight || 150; c.getContext('2d').drawImage(i, 0, 0, c.width, c.height); ok(c.toDataURL('image/png').split(',')[1]); };
+  i.src = src;
+});
+async function toImage({ bytes, type }) {
+  const img = electron.nativeImage.createFromBuffer(bytes);
+  if (!img.isEmpty()) return img;
+  const own = electron.BrowserWindow.getAllWindows().find((w) => w._preload === 'main');
+  if (!own) return img;
+  const kind = /^image\//.test(type) ? type : (/^\s*<(\?xml|svg)/.test(bytes.subarray(0, 200).toString()) ? 'image/svg+xml' : 'image/webp');
+  return electron.nativeImage.createFromBuffer(Buffer.from(await own.webContents.executeJavaScript(`(${TO_PNG})(${JSON.stringify(`data:${kind};base64,${bytes.toString('base64')}`)})`), 'base64'));
+}
+
 async function copyImage(wc, x, y) {
   const got = await wc.executeJavaScript(`(${IMAGE_AT})(${Number(x) || 0}, ${Number(y) || 0})`);
   if (!got) return false;
-  let img = got.png ? electron.nativeImage.createFromBuffer(Buffer.from(got.png, 'base64')) : null;
-  if (!img || img.isEmpty()) {
-    const { bytes } = await fetchFor(wc, got.src);
-    img = electron.nativeImage.createFromBuffer(bytes);
-    if (img.isEmpty()) img = electron.nativeImage.createFromBuffer(Buffer.from((await area.call('toPng', { data: bytes.toString('base64') })).png, 'base64')); // WebP, AVIF …: the system reads them
-  }
+  const img = await toImage(got.png ? { bytes: Buffer.from(got.png, 'base64'), type: 'image/png' } : await fetchFor(wc, got.src));
   if (img.isEmpty()) return false;
   electron.clipboard.writeImage(img);
   return true;
@@ -349,7 +360,7 @@ function install(el) {
   });
 
   const B = el.BrowserWindow.prototype;
-  const { _create: create, _onPage: onPage, loadURL, loadFile } = B;
+  const { _create: create, _onPage: onPage, _onNav: onNav, loadURL, loadFile } = B;
   B._create = function (...a) { if (!this._created) this._q = Promise.all([started, this._q]); return create.apply(this, a); };
   B.loadURL = function (u, o) { return held(this._destroyed || !isForeign(u) || this._preload === 'main' ? loadURL.call(this, u, o) : openForeign(this, u)); };
   B.loadFile = function (f, o = {}) {
@@ -362,6 +373,14 @@ function install(el) {
   B.capturePage = function (r) { return this.webContents.capturePage(r); };
   // The empty page that a window starts with is not the one that was asked for.
   B._onPage = function (m) { if (this._foreign && m.u === 'about:blank' && this._target !== 'about:blank' && m.e !== 'gone') return; onPage.call(this, m); };
+  // Windows and Linux: the shell cannot wait for our word, so it refuses, and what nobody prevents is opened from here.
+  B._onNav = function (m) {
+    const url = urls.toElectronUrl(m.u);
+    if (!this._foreign || m.k === 'new-window') { onNav.call(this, m); return; }
+    const ev = event({ url, isMainFrame: true, isSameDocument: false });
+    this.webContents.emit('will-navigate', ev, url); this.webContents.emit('will-frame-navigate', ev);
+    if (!ev.defaultPrevented && isForeign(url)) held(openForeign(this, url));
+  };
   B._waitLoad = function () {
     return new Promise((resolve, reject) => {
       const wc = this.webContents;
@@ -378,6 +397,6 @@ function held(p) { p.catch(() => {}); return p; }
 module.exports = {
   install,
   area,
-  _test: { ROLES, fileName, fetchFor, download, copyImage, readRoot, cancelButton, paper, asExpression, chromiumCode, isForeign, METHODS, BLOCKS },
+  _test: { ROLES, fileName, fetchFor, download, copyImage, toImage, readRoot, cancelButton, paper, asExpression, chromiumCode, isForeign, METHODS, BLOCKS },
   parity: { api: {}, channels: {}, window: {}, features: {} },
 };

@@ -468,15 +468,17 @@ pub(crate) fn dialog_open(app: &AppHandle, a: &Value) -> Result<Value, String> {
 #[cfg(not(target_os = "macos"))]
 fn add_filters<R: tauri::Runtime>(mut fd: tauri_plugin_dialog::FileDialogBuilder<R>, a: &Value) -> tauri_plugin_dialog::FileDialogBuilder<R> {
     if let Some(filters) = a.get("filters").and_then(|v| v.as_array()) {
+        let mut any = false;
         for flt in filters {
             let name = s(flt, "name").unwrap_or("Files");
-            let exts: Vec<&str> = flt
-                .get("extensions")
-                .and_then(|e| e.as_array())
-                .map(|v| v.iter().filter_map(|x| x.as_str()).filter(|x| *x != "*").collect())
-                .unwrap_or_default();
+            let mut exts: Vec<&str> = flt.get("extensions").and_then(|e| e.as_array()).map(|v| v.iter().filter_map(|x| x.as_str()).collect()).unwrap_or_default();
+            // "All files" first or alone is what the dialog shows without a filter; Windows would take "*" for an ending.
+            if exts.contains(&"*") {
+                exts = if any { vec!["*"] } else { Vec::new() };
+            }
             if !exts.is_empty() {
                 fd = fd.add_filter(name, &exts);
+                any = true;
             }
         }
     }
@@ -505,44 +507,6 @@ pub(crate) fn dialog_save(app: &AppHandle, a: &Value) -> Result<Value, String> {
     }
     let p = fd.blocking_save_file().and_then(path_of);
     Ok(json!({ "canceled": p.is_none(), "filePath": p.unwrap_or_default() }))
-}
-
-#[cfg(not(target_os = "macos"))]
-pub(crate) fn dialog_message(app: &AppHandle, a: &Value) -> Result<Value, String> {
-    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind, MessageDialogResult};
-    let mut text = s(a, "message").unwrap_or("").to_string();
-    if let Some(d) = s(a, "detail").filter(|d| !d.is_empty()) {
-        text = format!("{}\n\n{}", text, d);
-    }
-    let buttons: Vec<String> = a
-        .get("buttons")
-        .and_then(|v| v.as_array())
-        .map(|v| v.iter().filter_map(|x| x.as_str().map(String::from)).collect())
-        .unwrap_or_default();
-    let kind = match s(a, "type") {
-        Some("error") => MessageDialogKind::Error,
-        Some("warning") | Some("question") => MessageDialogKind::Warning,
-        _ => MessageDialogKind::Info,
-    };
-    let mut md = app.dialog().message(text).kind(kind).title(s(a, "title").unwrap_or("Akron Code"));
-    if let Some(w) = s(a, "parent").and_then(|l| app.get_webview_window(l)) {
-        md = md.parent(&w);
-    }
-    md = match buttons.len() {
-        0 => md.buttons(MessageDialogButtons::Ok),
-        1 => md.buttons(MessageDialogButtons::OkCustom(buttons[0].clone())),
-        2 => md.buttons(MessageDialogButtons::OkCancelCustom(buttons[0].clone(), buttons[1].clone())),
-        _ => md.buttons(MessageDialogButtons::YesNoCancelCustom(buttons[0].clone(), buttons[1].clone(), buttons[2].clone())),
-    };
-    let result = md.blocking_show_with_result();
-    let cancel_id = a.get("cancelId").and_then(|v| v.as_i64()).unwrap_or(if buttons.len() > 1 { buttons.len() as i64 - 1 } else { 0 });
-    let response: i64 = match result {
-        MessageDialogResult::Custom(label) => buttons.iter().position(|x| *x == label).map(|i| i as i64).unwrap_or(cancel_id),
-        MessageDialogResult::Ok | MessageDialogResult::Yes => 0,
-        MessageDialogResult::No => 1,
-        MessageDialogResult::Cancel => cancel_id,
-    };
-    Ok(json!({ "response": response, "checkboxChecked": false }))
 }
 
 #[allow(deprecated)]
