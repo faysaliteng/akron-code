@@ -78,8 +78,8 @@ function apart(t, row) {
 const CARD = /^(?:4\d{12}(?:\d{3}){0,2}|(?:5[1-5]|2[2-7])\d{14}|3[47]\d{13}|3(?:0[0-5]|[68]\d)\d{11}|(?:35|6\d|50|5[6-9])\d{11,17})$/;
 /** The card numbers in these words: [{ from, to, digits }]. What stands right behind one in the same row (its date, its code) belongs to it. */
 function cards(text) {
-  const out = []; for (const r of rows(text)) { if (r.digits.length < 13) continue; const starts = [[0, r.from], ...r.ends.slice(0, -1)]; let hit = null;
-    for (let i = 0; i < starts.length && !hit; i++) for (const n of [16, 15, 14, 19, 13, 18, 17]) { const e = r.ends.find(([k]) => k === starts[i][0] + n); const d = r.digits.slice(starts[i][0], starts[i][0] + n); if (e && CARD.test(d) && luhn(d)) { hit = { from: starts[i][1], to: e[1], digits: d, row: r.to }; break; } }
+  const out = []; for (const r of rows(text)) { if (r.digits.length < 13) continue; const starts = [[0, r.from], ...r.ends.slice(0, -1)]; const place = new Map(r.ends); let hit = null; // looked up, not searched: a table of figures is one long row
+    for (let i = 0; i < starts.length && !hit; i++) for (const n of [16, 15, 14, 19, 13, 18, 17]) { const to = place.get(starts[i][0] + n); if (to == null) continue; const d = r.digits.slice(starts[i][0], starts[i][0] + n); if (CARD.test(d) && luhn(d)) { hit = { from: starts[i][1], to, digits: d, row: r.to }; break; } }
     if (hit) { while (/[^\p{L}\p{N}]/u.test(String(text)[hit.from] || '')) hit.from++; out.push(hit); } } return out;
 }
 const CARD_WORD = /\b(?:card|karte|kreditkarte|tarjeta|carte|cart[aã]o?|carta|kaart|karta|kart|visa|mastercard)\b|карт|कार्ड|কার্ড|بطاقة|کارت|カード|카드|卡/iu;

@@ -33,7 +33,8 @@ function createMacNative({ helper, helperDir = '', side = null, leaveAsks = null
     /** `lend`: this app reads the place of the person's arrow and not that of the event, so it gets it for the pull (false: it does not, after all; with `only` nothing is pulled). */
     drag: ({ x, y, x2, y2, button = 'left', pid, through, restMs, ms, hold, lend, only, real }) => h.call('drag', compact({ real: real || undefined, x, y, x2, y2, button, pid, restMs, ms, lend, only, through: through && through.length ? through : undefined, hold: hold || undefined })),
     letGo: () => (h.letGo ? h.letGo() : false),
-    type: ({ text, pid, keyDelayMs, holdMs, chunks, prose }) => h.call('type', compact({ text, pid, keyDelayMs, holdMs, chunks: chunks && !pid ? true : undefined, prose: prose && !pid ? true : undefined })),
+    /** `{ into, sent, left, by }` (1.28.0): where the letters went, how many, and why no more: stop, window, field. `into` and `back` bring the rest there again; `secret`: only into a field for passwords; `careful`: looked at before every letter. */
+    type: ({ text, pid, keyDelayMs, holdMs, chunks, prose, into, back, secret, careful }) => h.call('type', { ...compact({ pid, keyDelayMs, holdMs, chunks: chunks && !pid ? true : undefined, prose: prose && !pid ? true : undefined, into, back: back || undefined, secret: secret || undefined, careful: careful || undefined }), text }),
     /** A long text at once, over the clipboard, which holds afterwards what it held before: `{ pasted, why }`. Not pasted: nothing was touched, or the program did not take it. */
     paste: ({ text, restMs, waitMs }) => h.call('paste', compact({ text, restMs, waitMs })),
     key: ({ combo, pid, holdMs, real }) => h.call('key', compact({ real: real || undefined, combo, pid, holdMs })),

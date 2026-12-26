@@ -4,8 +4,8 @@ import "sort"
 
 // Between two looks of the AI the screen goes on: a light goes on and off, a color stands there for a second. Each small cell of the
 // screen remembers when it changed last, so when something changes it is known how long that which stood there had stood. `diary` tells
-// what came and went since the last screen that was told, oldest first. In memory only, for a moment only; everything here is under the
-// lock of `watch`.
+// what came and went since the last screen that was told, oldest first, with the words that stood there (names.go). In memory only, for a
+// moment only; everything here is under the lock of `watch`.
 
 type came struct {
 	x0, y0, x1, y1 int
@@ -35,11 +35,12 @@ func (d *diaryState) forget(t int64) {
 }
 func (d *diaryState) clear(t int64) {
 	d.events, d.since = nil, t
+	names.forget()
 	for i := range d.last {
 		d.last[i] = t
 	}
 }
-func (d *diaryState) off() { *d = diaryState{} }
+func (d *diaryState) off() { *d = diaryState{}; names.forget() }
 
 // groundOf is what most of a box looks like.
 func groundOf(px []byte, stride, x0, y0, x1, y1 int) []int {
@@ -164,7 +165,13 @@ func (d *diaryState) compare(px, was, now []byte, w, h, c int, t int64) {
 		}
 		sort.Slice(times, func(i, j int) bool { return times[i] < times[j] })
 		stood := times[len(times)/2]
-		if found++; found <= 60 && t-stood >= short {
+		found++
+		if box := (Rect{b.x0 * c, b.y0 * c, (b.x1 - b.x0 + 1) * c, (b.y1 - b.y0 + 1) * c}); found <= 60 && area(box)*8 < w*h && (d.home.W <= 0 || d.home.Hits(box)) {
+			if box.X, box.Y = box.X+watch.area.X, box.Y+watch.area.Y; !veil.touches(box) {
+				names.want(box, t)
+			}
+		}
+		if found <= 60 && t-stood >= short {
 			d.note(px, w, max(0, b.x0*c-2), max(0, b.y0*c-2), min(w-1, (b.x1+1)*c+1), min(h-1, (b.y1+1)*c+1), stood, t)
 		}
 	}
@@ -240,11 +247,35 @@ func (d *diaryState) tell(r D) D {
 			res = append(res, o)
 		}
 	}
+	now := int64(0)
+	if yes(r, "mark") {
+		now = t - int64(clamp(num(r, "ago", 0), 0, 3000))
+	}
+	if d.old != nil {
+	words:
+		for _, e := range names.gone(d.since, now) {
+			b, q := e.at, e.at.Cut(w.area)
+			for _, m := range masks {
+				if m.Hits(b) {
+					continue words
+				}
+			}
+			if q.W < 1 || q.H < 1 || about.W > 0 && !about.over(b) {
+				continue
+			}
+			ground := groundOf(d.old, d.pw*4, q.X-w.area.X, q.Y-w.area.Y, min(d.pw, q.R()-w.area.X)-1, min(d.ph, q.B()-w.area.Y)-1)
+			o := D{"x": b.X, "y": b.Y, "w": b.W, "h": b.H, "ms": e.over - e.first, "ago": max(0, t-e.over), "color": ground, "now": ground, "text": e.said}
+			if e.told {
+				o["told"] = true
+			}
+			res = append(res, o)
+		}
+	}
 	if len(res) > 80 {
 		res = res[len(res)-80:]
 	}
-	if yes(r, "mark") {
-		d.events, d.since = nil, t-int64(clamp(num(r, "ago", 0), 0, 3000))
+	if now > 0 {
+		d.events, d.since = nil, now
 	}
 	return D{"ok": true, "events": res}
 }

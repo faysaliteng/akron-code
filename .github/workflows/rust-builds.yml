@@ -117,11 +117,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { system: windows, os: windows-2025 }
-          # The oldest Ubuntu there is: a program built here also starts on newer systems, never the other way round.
-          - { system: linux, os: ubuntu-22.04 }
-          - { system: macos, os: macos-latest }
+        # Linux: the oldest Ubuntu there is; a program built there also starts on newer systems, never the other way round.
+        # A branch whose name begins with rust-lin runs Linux alone.
+        include: ${{ fromJSON(startsWith(github.ref_name, 'rust-lin') && '[{"system":"linux","os":"ubuntu-22.04"}]' || '[{"system":"windows","os":"windows-2025"},{"system":"linux","os":"ubuntu-22.04"},{"system":"macos","os":"macos-latest"}]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     defaults:
@@ -146,7 +144,7 @@ jobs:
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
           sudo apt-get update -q
-          sudo apt-get install -yq build-essential file patchelf libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libfuse2 xvfb openbox dbus dbus-x11 imagemagick xdg-utils
+          sudo apt-get install -yq build-essential file patchelf libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libfuse2 xvfb openbox dbus dbus-x11 imagemagick xdg-utils libenchant-2-2 hunspell-en-us x11-utils
           df -h / | tail -1
       - name: Rust
         id: rust
@@ -266,6 +264,22 @@ jobs:
             *) bin=$OUT/akron-code ;;
           esac
           sh scripts/tauri/on-screen.sh node scripts/perf/scenes.js "$bin" --runs 5 --out test-output/scenes.json
+      # Windows, right-click menu, dialogs, pictures, PDF, browser pane and live preview on the running test build.
+      - name: Windows and shortcuts (window-proof.js, Linux)
+        id: windows_proof
+        if: ${{ !cancelled() && runner.os == 'Linux' && steps.test_build.outcome == 'success' }}
+        timeout-minutes: 10
+        run: set -o pipefail; sh scripts/tauri/on-screen.sh node scripts/tauri/window-proof.js "$OUT/akron-code" 2>&1 | tee test-output/window-proof.txt
+      - name: Menus, dialogs, pictures, PDF, made pages (page-proof.js, Linux)
+        id: page_proof
+        if: ${{ !cancelled() && runner.os == 'Linux' && steps.test_build.outcome == 'success' }}
+        timeout-minutes: 15
+        run: set -o pipefail; sh scripts/tauri/on-screen.sh node scripts/tauri/page-proof.js "$OUT/akron-code" --keep test-output/page-proof 2>&1 | tee test-output/page-proof.txt
+      - name: Browser pane and live preview (guest-check.js, Linux)
+        id: guest_check
+        if: ${{ !cancelled() && runner.os == 'Linux' && steps.test_build.outcome == 'success' }}
+        timeout-minutes: 15
+        run: set -o pipefail; sh scripts/tauri/on-screen.sh node scripts/tauri/guest-check.js "$OUT/akron-code" --show --shots test-output/guest 2>&1 | tee test-output/guest-check.txt
       - name: The app's own words in that run
         if: ${{ failure() && steps.smoke.outcome == 'failure' }}
         run: node -e "try { console.log(String(require('./test-output/smoke.json').log).slice(-12000)); } catch (e) { console.log(e.message.split('\n')[0]); }"

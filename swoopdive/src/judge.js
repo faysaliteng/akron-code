@@ -34,7 +34,7 @@ function parseVerdict(r) {
 }
 function wordsOf(el) { return el ? [el.kind, el.label, el.value, el.placeholder].filter(Boolean).join(' ').slice(0, 160) : ''; }
 const GREY_WORDS = /\b(send|post|publish|share|submit|pay|buy|order|checkout|purchase|transfer|donate|subscribe|delete|remove|erase|trash|discard|clear all|reset|format|empty|wipe|quit|log ?out|sign ?out|unsubscribe|accept|agree|confirm|ok|yes|continue|install|update|upgrade|grant|allow|password|card|account|amount|recipient|to:|message|compose|reply|forward|invite|approve|reject|cancel|undo|revert|overwrite|replace|save|export|upload|download|run|execute|sudo|rm )\b/i;
-const PLAIN_KEY = /^(shift\+)?([a-z0-9]|f[0-9]{1,2}|return|enter|tab|escape|esc|space|backspace|delete|up|down|left|right|home|end|pageup|pagedown|cmd\+(c|v|a|z|f|l|t|n|w|[0-9]|left|right|up|down)|ctrl\+(c|v|a|z|f|l|t|n|w|[0-9]))$/;
+const PLAIN_KEY = /^(shift\+)?([a-z0-9]|f[0-9]{1,2}|return|enter|tab|escape|esc|space|backspace|delete|up|down|left|right|home|end|pageup|pagedown|volumeup|volumedown|mute|playpause|nexttrack|previoustrack|cmd\+(c|v|a|z|f|l|t|n|w|[0-9]|left|right|up|down)|ctrl\+(c|v|a|z|f|l|t|n|w|[0-9]))$/;
 /**
  * Does this allowed action deserve a model's second look? Yes when the context is risky (a chat / mail client, a
  * terminal, a browser page), the control has no words or words from the watch list, the keystroke combo is not a

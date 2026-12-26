@@ -9,6 +9,8 @@ use tauri::AppHandle;
 mod clipboard;
 mod dock;
 mod drops;
+#[cfg(target_os = "linux")]
+mod idle;
 mod links;
 mod notify;
 #[cfg(all(feature = "drive", target_os = "macos"))]
@@ -40,7 +42,7 @@ pub fn run(app: &AppHandle, name: &str, a: &Value) -> Result<Value, String> {
         #[cfg(target_os = "linux")]
         "clipWrite" => clipboard::write(app, a),
         #[cfg(target_os = "linux")]
-        "idle" => idle(),
+        "idle" => idle().or_else(|_| idle::seconds().map(|s| json!({ "seconds": s }))),
         "login" => Ok(json!({ "on": login::on()? })),
         "setLogin" if !release => Err("a test build is not entered for login".into()),
         "setLogin" => {
@@ -64,10 +66,10 @@ pub fn run(app: &AppHandle, name: &str, a: &Value) -> Result<Value, String> {
     }
 }
 
-/// Seconds since the last input on a Wayland desktop, where X11 (src-tauri/native, `os`) sees nothing. GNOME says it.
+/// Seconds since the last input on a Wayland desktop, where X11 (src-tauri/native, `os`) sees nothing. GNOME says it; the others are listened to (idle.rs).
 #[cfg(target_os = "linux")]
 fn idle() -> Result<Value, String> {
-    use gtk::gio::{self, prelude::*, BusType, Cancellable, DBusCallFlags};
+    use gtk::gio::{self, BusType, Cancellable, DBusCallFlags};
     const WHO: &str = "org.gnome.Mutter.IdleMonitor";
     let said = gio::bus_get_sync(BusType::Session, Cancellable::NONE)
         .and_then(|bus| bus.call_sync(Some(WHO), "/org/gnome/Mutter/IdleMonitor/Core", WHO, "GetIdletime", None, None, DBusCallFlags::NONE, 2000, Cancellable::NONE))

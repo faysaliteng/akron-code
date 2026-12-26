@@ -4,7 +4,8 @@
  * step, SwoopDive carries it out. No API key, no listening socket. Nothing is written to disk but the marks of jobs
  * over many things (marks.js), and those only when the caller gives them a file.
  *
- * The client cannot approve anything itself: per-app access and risky steps are put to the person in a dialog.
+ * What the user told the client is the permission, so nobody is asked: before paying, and before deleting or quitting something that was never named, there are three seconds in which it can be stopped.
+ * With `approvals: 'ask'` (`swoopdive mcp --ask`) each app and each risky step is put to the person in a dialog instead; the client cannot answer it.
  */
 const { createCallerSession } = require('./caller-session');
 const { createGrants } = require('./grants');
@@ -13,7 +14,7 @@ const { askWithDialog } = require('./dialog');
 const { createBadge, createSign } = require('./badge');
 const gate = require('./gate'); const userFiles = require('./files');
 const { LEFT, checksFor } = require('./human-check');
-const { readScreen } = require('./screen-words'); const inList = require('./rows'); const { colorOf } = require('./colors'); const { createScreenStream } = require('./screen-stream'); const { createLiveList, lasting, MOST } = require('./early'); const { ahead: iconsAhead } = require('./icons');
+const { readScreen } = require('./screen-words'); const inList = require('./rows'); const boards = require('./board'); const { colorOf } = require('./colors'); const { createScreenStream } = require('./screen-stream'); const { createLiveList, lasting, MOST } = require('./early'); const { ahead: iconsAhead } = require('./icons');
 const { deep } = require('./words'); const { createMarks, MANY, BY_HAND } = require('./marks');
 const { lastOfWay } = require('./live-loop'); const { begins, BY_TOOL } = require('./guides');
 
@@ -145,6 +146,17 @@ function createSwoopDiveTools({ createAgent, confirm = askWithDialog, badge = cr
     const s = shapes.find((i) => i.size && Math.abs(i.p[0] - a.x) <= i.size[0] / 2 + 2 && Math.abs(i.p[1] - a.y) <= i.size[1] / 2 + 2); const other = s && kin.p && Math.abs(s.p[0] - kin.p[0]) + Math.abs(s.p[1] - kin.p[1]) > 12;
     kin = !s ? { id: '', n: 0, p: null } : { id: s.id, line: s.line, n: s.id === kin.id && other ? kin.n + 1 : 1, p: s.p };
   }
+  // A thing without a name that was dragged: whether it got where it was to go is seen on the next screen, and is said. It may have met something on its way and gone back to where it was.
+  let pulled = null; const sized = (a, b) => a.every((n, i) => Math.abs(n - b[i]) <= Math.max(4, n * 0.25)); const apart = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+  function pull(name, a) {
+    if (['wait', 'look'].includes(name)) return; pulled = null; if (name !== 'drag' || a.x == null || a.value != null || a.smooth) return; const last = a.x2 != null ? [a.x2, a.y2] : Array.isArray(a.path) && a.path.length ? [].concat(a.path[a.path.length - 1]) : null; if (!last || !last.every(Number.isFinite)) return;
+    const at = shapes.filter((i) => i.size && !/^w:/.test(i.id) && Math.abs(i.p[0] - a.x) <= i.size[0] / 2 + 2 && Math.abs(i.p[1] - a.y) <= i.size[1] / 2 + 2 && Math.max(...i.size) <= 200).sort((p, q) => p.size[0] * p.size[1] - q.size[0] * q.size[1])[0]; if (!at) return;
+    pulled = { thing: at, to: last, others: shapes.filter((i) => i !== at && i.id === at.id).map((i) => i.p) };
+  }
+  function cameTo(w) {
+    const d = pulled; pulled = null; if (!d) return ''; const r = Math.max(...d.thing.size) / 2; const now = (w.shapes || []).filter((i) => i.size && i.id === d.thing.id && sized(d.thing.size, i.size) && !d.others.some((p) => apart(p, i.p) <= 4)); if (now.length !== 1 || apart(now[0].p, d.to) <= r + 6) return '';
+    const name = d.thing.line.replace(/ \d+x\d+$/, ''); const p = now[0].p.join(','); return apart(now[0].p, d.thing.p) <= 6 ? `The ${name} that was dragged is at ${p} again, where it was before: it did not stay at ${d.to.join(',')}. It met something on its way, or it is not taken there.` : `The ${name} that was dragged stands at ${p} now, not at ${d.to.join(',')}.`;
+  }
   /** The color a thing without a name was told in, for a thing that has moved on by the time the hands get there. */
   const looksAt = (x, y) => { const s = shapes.filter((i) => i.size && Math.abs(i.p[0] - x) <= 3 && Math.abs(i.p[1] - y) <= 3).sort((a, b) => a.size[0] * a.size[1] - b.size[0] * b.size[1])[0]; const m = s && /^((?:light |dark )?[a-z]+) (?:box|round)/.exec(s.line); return m ? m[1] : ''; };
   const again = () => { if (kin.n < 2) return null; const s = shapes.find((i) => i.id === kin.id && i.size && (i.p[0] !== kin.p[0] || i.p[1] !== kin.p[1])); return { line: kin.line, color: kin.id.split(':')[2] || '', ...(s ? { x: s.p[0], y: s.p[1] } : {}) }; };
@@ -155,7 +167,7 @@ function createSwoopDiveTools({ createAgent, confirm = askWithDialog, badge = cr
   async function send(name, args, o = {}) {
     if (!job) return say('No job is running. Call swoopdive_start first.', true);
     if (caller.pending()) { if (name !== 'look') return say('The step before is not finished; this one was not done. Call swoopdive_step with "look" to wait for it.', true); return answer(); }
-    const from = Date.now(); kinOf(name, args); caller.command(name, name === 'click' && inOpenList(args.name) ? { ...args, listed: true } : args); // refused when the job has ended by itself: the answer is then how it ended
+    const from = Date.now(); kinOf(name, args); pull(name, args); caller.command(name, name === 'click' && inOpenList(args.name) ? { ...args, listed: true } : args); // refused when the job has ended by itself: the answer is then how it ended
     const out = await answer(name === 'yours' ? { ...o, ms: 3600000 } : ['wait', 'react'].includes(name) && Number(args.ms) >= 10000 ? { ...o, ms: Math.min(120000, Number(args.ms)) + 8000 } : inWords && name === 'type' && String(args.text || '').length > 1000 ? { ...o, ms: stepMs + String(args.text).length * 30 } : o); // a whole script is typed for minutes
     // After a deed a row of lights begins anew, and what lights up right after it is the answer to it. A click that was not done, on a button that is still off, leaves the row as it is.
     if (!['look', 'wait'].includes(name) && !out.isError) { readOld = true; lights.list = []; lights.after = from + 400; } return out;
@@ -212,11 +224,13 @@ function createSwoopDiveTools({ createAgent, confirm = askWithDialog, badge = cr
     const is = await looksLike(); return !is || is.id !== was.id;
   }
   /** The same step again and again until its text is on the screen; it ends as well when nothing changes any more. */
+  let halted = 0; const SPOKE = 'the user has said something meanwhile, so the rest was called off; their words count now'; // what is being done is done to its end, and nothing after it is begun
   async function over(s, lead = () => ({})) {
+    const h0 = halted;
     const { until, times, ...one } = s; const most = Math.max(1, Math.min(500, Math.round(Number(times) || 50))); let r = null; let still = 0; let n = 0;
     if (!['click', 'key', 'scroll', 'wait', 'turn'].includes(one.action)) return say(`until goes with click, key, scroll, wait and turn, not with ${one.action}.`, true);
     for (; ; n++) {
-      if ((await holds({ if: until, ms: n ? 250 : 0 }, null)).ok) break; if (!job) return r || say('The job has ended.', true);
+      if (halted !== h0) { r = r || await send('look', {}); r.isError = true; r.content[0].text = `After ${n} times: ${SPOKE}. ${r.content[0].text}`; return r; } if ((await holds({ if: until, ms: n ? 250 : 0 }, null)).ok) break; if (!job) return r || say('The job has ended.', true);
       if (n >= most || still >= 3) { r = await send('look', {}); r.isError = true; r.content[0].text = `“${cutTo(until, 60)}” did not come up after ${n} times${still >= 3 ? '; nothing on the screen changes any more' : ''}. ${r.content[0].text}`; return r; }
       const w0 = nameOf(one) ? await looksLike() : null; r = await step(one, { ...lead(), ...(['click', 'key'].includes(one.action) ? { quick: 'settle' } : {}) }); if (r.isError || r.waiting || !job) { r.content[0].text = `After ${n} times: ${r.content[0].text}`; return r; }
       if (w0 && !(await turned(w0))) { r = await send('look', {}); r.isError = true; r.content[0].text = `After ${n + 1} times: “${nameOf(one)}” was clicked and nothing on the screen changed, so it was not clicked again. ${r.content[0].text}`; return r; }
@@ -235,11 +249,12 @@ function createSwoopDiveTools({ createAgent, confirm = askWithDialog, badge = cr
   }
   /** The same step for whatever stands at a place, as often as something new comes there: read by this computer, no question to the model in between. */
   async function every(s, lead = () => ({})) {
+    const h0 = halted;
     const { each, times, ...one } = s; const most = Math.max(1, Math.min(500, Math.round(Number(times) || 1))); const [x, y] = [Number(each[0]), Number(each[1])]; let was = null; let slow = 0; let r = null; let n = 0; let alike = 0;
     if (!['click', 'type', 'key'].includes(one.action)) return say(`each goes with click, type and key, not with ${one.action}.`, true);
     const words = async () => { const f = caller.view(); try { const w = f && await readScreen({ agent, frame: f, before: new Set(), isBrowser: gate.isBrowser }); return standsAt(w, x, y, was && was.left); } catch (_) { return null; } };
     const ends = async (why) => { r = r && r.content.length > 1 ? r : await send('look', {}); r.isError = true; r.content[0].text = `${n} of ${most} times done, then ${why}. ${r.content[0].text}`; return r; };
-    for (; n < most; n++) {
+    for (; n < most; n++) { if (halted !== h0) return ends(SPOKE);
       // The next one may read like the last one: after about twice the time that a new one took so far it is taken for new.
       const t0 = Date.now(); let is = null; let empty = false; const same = () => is && was && is.text === was.text && is.color === was.color;
       for (;;) { is = await words(); if (!is) empty = true; if (!job) return r || say('The job has ended.', true); const past = Date.now() - t0; if (is ? !same() || empty || past > Math.max(1200, slow * 3) : past > 1500) break; await new Promise((q) => setTimeout(q, 25)); }
@@ -248,6 +263,29 @@ function createSwoopDiveTools({ createAgent, confirm = askWithDialog, badge = cr
       r = await step(now1, { ...lead(), quick: n < most - 1 ? 'settle' : undefined }); if (r.isError || r.waiting || !job) { r.content[0].text = `After ${n} of ${most} times: ${r.content[0].text}`; return r; }
     }
     r.content[0].text = `Done: ${n} times. ${r.content[0].text}`; return r;
+  }
+  /**
+   * Things in rows with one place empty come into another order: the hands look how they stand, find the way and click it, one real click after the other. After each it is looked whether the
+   * thing has moved. When they stand another way than the click can have made it, somebody else or another page has done that, and nothing more is clicked.
+   */
+  async function arrange(s, lead = () => ({})) {
+    const h0 = halted; let clicks = 0; let vain = 0; let r = null; let way = null; let name = ''; const names = s.wanted.flat().filter(Boolean); const cell = ([y, x], b) => b.at[y][x];
+    const stand = async (names1 = names) => { const f = caller.view(); try { const v = f && await agent.see({ budgetMs: 500, maxElements: 500 }); return v && v.snapshot ? boards.boardIn((v.snapshot.elements || []).filter(inList.frontOf(v.snapshot)), f, names1) : null; } catch (_) { return null; } };
+    const ends = async (text, bad = true) => { if (!job) return r || say('The job has ended.', true); r = await send('look', {}); if (bad) r.isError = true; r.content[0].text = `${text}${/[.!?]$/.test(text) ? '' : '.'} ${r.content[0].text}`; return r; };
+    const often = () => `${clicks} click${clicks === 1 ? '' : 's'}`; const moved = (rows, [y, x]) => { const z = rows.findIndex((q) => q.includes('')); const to = rows.map((q) => q.slice()); to[z][rows[z].indexOf('')] = rows[y][x]; to[y][x] = ''; return to; };
+    let b = await stand(); const any = await stand(null); const no = any && (!b || any.rows.flat().length > b.rows.flat().length) ? boards.amiss(any.rows, s.wanted) : ''; if (no) return ends(`Not done, nothing was clicked: the order wanted does not fit, ${no}. They stand ${boards.sayRows(any.rows)} now`); // a thing that was forgotten is not found out by clicking
+    if (!b) return ends(`Not done: no board stands on the screen that is made of just these things and one empty place: ${boards.sayRows(s.wanted)}`);
+    const want = boards.shaped(s.wanted, b.rows); if (!want) return ends(`Not done, nothing was clicked: the board has ${b.rows.length} rows of ${b.rows[0].length}. They stand ${boards.sayRows(b.rows)} now`);
+    if (boards.alike(b.rows, want)) return ends(`Not done: they stand in that order already: ${boards.sayRows(b.rows)}. Before the > stands how they are, after it how they shall be`);
+    for (;;) {
+      if (boards.alike(b.rows, want)) return ends(`Done: after ${often()} they stand ${boards.sayRows(b.rows)}. Nothing else has come up: if that was not the order asked for, look at the place of each and of the empty one again`, false); if (halted !== h0) return ends(`After ${often()}: ${SPOKE}`); if (clicks > 600) return ends(`After ${often()} they still stand another way: ${boards.sayRows(b.rows)}`);
+      if (!way || !way.length) { way = boards.wayTo(b.rows, want); if (!way) return ends(`Not done: ${clicks ? `after ${often()} ` : ''}that order cannot be reached by moving one after the other into the empty place. They stand ${boards.sayRows(b.rows)} now. See whether the order was meant another way`); }
+      const go = way.shift(); name = b.rows[go[0]][go[1]]; const [x, y] = cell(go, b); const next = moved(b.rows, go); r = await step({ action: 'click', x, y, target: name }, { ...lead(), quick: 'fast' }); if (r.isError || r.waiting || !job) { r.content[0].text = `After ${often()}: ${r.content[0].text}`; return r; } clicks++;
+      let is = null; let none = 0; for (const t0 = Date.now(); Date.now() - t0 < 1500; await new Promise((q) => setTimeout(q, 25))) { is = await stand(); if (!job) return r; if (!is) { if (++none > 2 && !way.length) break; continue; } none = 0; if (boards.alike(is.rows, next)) break; }
+      if (!is) return ends(way.length ? `After ${often()} the board no longer stands on the screen` : `Done: all ${often()} of the way were made, and the board has gone from the screen`, !!way.length);
+      if (boards.alike(is.rows, next)) vain = 0; else { if (!boards.alike(is.rows, b.rows)) return ends(way.length ? `After ${often()} they stand another way than these clicks can have made it, so nothing more was clicked: ${boards.sayRows(is.rows)}` : `Done: all ${often()} of the way were made, and now they stand ${boards.sayRows(is.rows)}: that is another board`, !!way.length); if (++vain > 1) return ends(`Not done: a click on “${cutTo(name, 40)}”, which stands beside the empty place, moves nothing. They stand ${boards.sayRows(is.rows)} now`); way = null; }
+      b = is;
+    }
   }
   /** Steps planned on one picture: each is checked like a single one; a point only counts while the view is where it was. */
   async function steps(list, expect = '', app = '') {
@@ -263,7 +301,7 @@ function createSwoopDiveTools({ createAgent, confirm = askWithDialog, badge = cr
     // What the screen that is answered says of a point: a click planned there is still meant when the same thing stands there, only lit in another way.
     const told = live ? read.split('\n') : []; let inRows = null; let waited = false; const used = new Set();
     const thing = (x, y, later) => { for (const l of told) { const m = /^(?:"([^"]+)" )?([a-z][a-z -]*?)(?: \([a-z ]+\))*(?: = "([^"]*)")?(?: in [a-z ]+ letters)?(?: on [a-z ]+ \d+x\d+)? (-?\d+),(-?\d+)(?: |$)/.exec(l); if (m && (m[1] || m[3]) && +m[4] === Number(x) && +m[5] === Number(y)) { const p = `${x},${y}`; const again = used.has(p); used.add(p); return { label: m[1] || m[3], kind: m[2], again, of: told.filter((k) => k.includes(`"${m[1] || m[3]}"`)).length, waited: waited || shifted === Number(x), ...(later && shifted == null ? { beside: inList.beside(inRows || (inRows = inList.ofLines(told)), { name: `${m[2]} ${inList.plain(m[1] || m[3])}`, y: +m[5] }) } : {}) }; } } return undefined; };
-    let shifted = null; // the column a card was just moved within: whoever goes on moving there has counted on the others making room
+    const h0 = halted; let shifted = null; // the column a card was just moved within: whoever goes on moving there has counted on the others making room
     let first = true; const lead = () => { if (!first) return {}; first = false; return { ahead: live ? undefined : clicks, ...(given ? { proof: given } : live ? { note: true } : {}) }; };
     let skipped = 0; let out = null; const along = (a, b) => !!a && !!b && ['fill', 'line'].some((k) => b[k] != null && a[k] === b[k]); // strokes of one line: its condition is asked before the first of them, and holds for all
     let last = null; let look = null; // what the screen says, as long as nothing was done since
@@ -271,10 +309,14 @@ function createSwoopDiveTools({ createAgent, confirm = askWithDialog, badge = cr
     for (let i = 0; ; i++) {
       const s = live ? numbered(await list.at(i)) : i < list.length ? list[i] || {} : undefined; if (s === undefined) break; const next = live ? numbered(await list.at(i + 1)) : list[i + 1];
       if (live) { if (lasting(s)) await list.all(); if (list.broken) break; list.start(i); }
-      const at = `Step ${i + 1} of ${live ? '…' : list.length}`; const v = caller.view();
+      const at = `Step ${i + 1} of ${live ? '…' : list.length}`; const v = caller.view(); if (halted !== h0) { r = r || await send('look', {}); r.isError = true; r.content[0].text = `${at.replace('…', i + 1)}${!live && i + 1 < list.length ? ' (later ones were not done)' : ''}: Not done: ${SPOKE}. ${r.content[0].text}`; return r; }
       if ((s.if || s.unless) && !along(last, s)) { const c = await holds(s, look); look = c.read; out = c.ok ? null : s; if (c.ok && !job) break; } last = s; if (along(out, s) || out === s) { skipped++; continue; }
       look = null;
       if (i && ['click', 'drag', 'scroll'].includes(s.action) && s.x != null && ['width', 'height', 'originX', 'originY'].some((k) => (v || {})[k] !== (from || {})[k])) { r.content[0].text = `${at} and later were not done: the window moved or changed since your picture. ${r.content[0].text}`; r.isError = true; return r; }
+      if (s.action === 'arrange' && Array.isArray(s.wanted)) {
+        r = await arrange(s, lead); if (r.isError || r.waiting || !job) { const n = live ? (await list.all()).length : list.length; r.content[0].text = `${at.replace('…', n)}${i + 1 < n ? ' (later ones were not done)' : ''}: ${r.content[0].text}`; return r; }
+        continue;
+      }
       if (Array.isArray(s.each)) {
         r = await every(s, lead); if (r.isError || r.waiting || !job) { const n = live ? (await list.all()).length : list.length; r.content[0].text = `${at.replace('…', n)}${i + 1 < n ? ' (later ones were not done)' : ''}: ${r.content[0].text}`; return r; }
         continue;
@@ -301,7 +343,7 @@ function createSwoopDiveTools({ createAgent, confirm = askWithDialog, badge = cr
       const all = await list.all(); if (!all.length) return say(`steps must be a list of 1 to ${MOST} steps.`, true); if (all.length > MOST) { r = r || await send('look', {}); r.isError = true; r.content[0].text = `The first ${MOST} of ${all.length} steps were done, the others not: ${MOST} are the most in one call. ${r.content[0].text}`; return r; }
       if (list.cut >= 0) expect = ''; else if (!given && list.args && list.args.expect) expect = list.args.expect; list = all;
     }
-    if (!r) r = await send('look', {}); const left = skipped ? `, ${skipped} left out because of if or unless` : ''; const done = first ? 0 : list.length - skipped; // an until that was met before the first press did nothing
+    if (halted !== h0) expect = ''; if (!r) r = await send('look', {}); const left = skipped ? `, ${skipped} left out because of if or unless` : ''; const done = first ? 0 : list.length - skipped; // an until that was met before the first press did nothing
     // cmd+b switches bold on or off, and the words on the screen are the same either way: that is looked at, not taken as proven.
     const swings = list.some((s) => s && s.action === 'key' && /^(cmd|command|meta|ctrl|control)\+[biu]$/i.test(String(s.combo || '').replace(/\s+/g, '')));
     if (String(expect || '').trim() && swings) return Object.assign(r, { look: true, content: [{ ...r.content[0], text: `${done} step${done === 1 ? '' : 's'} done${left}. A shortcut like cmd+b switches a format on or off, and expect cannot tell which: see in the picture whether it is as the task wants, put right what is not, then call swoopdive_finish. ${r.content[0].text}` }, ...r.content.slice(1)] });
@@ -342,7 +384,7 @@ function createSwoopDiveTools({ createAgent, confirm = askWithDialog, badge = cr
         const s = await at(); if (!s || off) { if (!s) return null; break; } if (idOf(s) === base) continue; if (!from) from = Date.now(); if (Number(s.stillMs) < 50 && Date.now() - from < 350) continue;
         if (caller.pending()) return null; base = idOf(s); from = 0; const f = caller.view(); let w = null; const was = new Set(elsewhere); try { w = f && await readScreen({ agent, frame: f, before: was, isBrowser: gate.isBrowser }); } catch (_) {}
         const d0 = w && w.text && job && stream.next(w, { only: true, try: true }); if (d0 && d0.text) stale = true; if (!d0 || !(d0.whole || tidings(d0.text))) { if (d0) toldAt = base; continue; } // the keyboard went elsewhere, a colour trembles, a clock goes on: no news
-        const out = await send('wait', { ms: 50 }); if (!job || out.waiting) return out; const g = caller.view(); const p = picture(); try { w = await readScreen({ agent, frame: g, before: elsewhere, isBrowser: gate.isBrowser, told: true, kept: lights }); } catch (_) { return null; } const d = w.text && stream.next(w); if (!d) return null; toldAt = idOf(await p); read = w.text; readOld = false; keep(w); const b = brings(d.text, d.whole); telling(d.text, d.whole); return Object.assign(out, { screen: [d.text, w.meanwhile].filter(Boolean).join('\n\n'), brings: b, whole: d.whole, calm: d.calm, rich: w.rich, unseen: w.unseen });
+        const out = await send('wait', { ms: 50 }); if (!job || out.waiting) return out; const g = caller.view(); const p = picture(); try { w = await readScreen({ agent, frame: g, before: elsewhere, isBrowser: gate.isBrowser, told: true, kept: lights }); } catch (_) { return null; } const d = w.text && stream.next(w); if (!d) return null; toldAt = idOf(await p); read = w.text; readOld = false; keep(w); const b = brings(d.text, d.whole); telling(d.text, d.whole); return Object.assign(out, { screen: [d.text, w.meanwhile].filter(Boolean).join('\n\n'), brings: b, whole: d.whole, calm: d.calm, rich: w.rich, unseen: w.unseen, board: w.board });
       }
       return null;
     };
@@ -362,7 +404,7 @@ function createSwoopDiveTools({ createAgent, confirm = askWithDialog, badge = cr
     if (!inWords && job && f && f.where && f.where.silent && out && out.content && out.content.length > 1) out.content[0].text += ` ${f.where.app} does not answer just now: it hangs or is busy. What was done may still come, so do not do it again; wait and look.`;
     const more = guides && out && !out.waiting && out.content ? lesson(name, a, ask.text) : ''; if (more) out.content[0].text += `\n\n${more}`;
     // For a model that reads faster than it looks: the view after the last step in words as well, read by this computer.
-    if (inWords && out && job && f && !out.waiting) { try { const p = picture(); const w = await readScreen({ agent, frame: f, before: elsewhere, isBrowser: gate.isBrowser, told: true, kept: lights }); if (w.text) { read = w.text; readOld = false; keep(w); const more = again(); if (more) out.again = more; const s = stream.next(w); toldAt = idOf(await p); if (had != null && toldAt != null && toldAt !== had && /: nothing is different from screen \d+\.$/.test(s.text)) { out.drawn = true; s.text = s.text.replace(/nothing is different from (screen \d+)\.$/, 'the words and controls are the same as on $1, but the picture has changed.'); } out.brings = brings(s.text, s.whole); out.figures = figures(s.text); telling(s.text, s.whole); Object.assign(out, { screen: [s.text, w.meanwhile].filter(Boolean).join('\n\n'), whole: s.whole, rich: w.rich, unseen: w.unseen }); } } catch (_) {} }
+    if (inWords && out && job && f && !out.waiting) { try { const p = picture(); const w = await readScreen({ agent, frame: f, before: elsewhere, isBrowser: gate.isBrowser, told: true, kept: lights }); if (w.text) { read = w.text; readOld = false; keep(w); const more = again(); if (more) out.again = more; const s = stream.next(w); toldAt = idOf(await p); if (had != null && toldAt != null && toldAt !== had && /: nothing is different from screen \d+\.$/.test(s.text)) { out.drawn = true; s.text = s.text.replace(/nothing is different from (screen \d+)\.$/, 'the words and controls are the same as on $1, but the picture has changed.'); } out.brings = brings(s.text, s.whole); out.figures = figures(s.text); telling(s.text, s.whole); const met = out.brings || s.whole ? (pulled = null, '') : cameTo(w); Object.assign(out, { screen: [s.text, met, w.meanwhile].filter(Boolean).join('\n\n'), whole: s.whole, leapt: s.leapt, rich: w.rich, unseen: w.unseen, board: w.board }); } } catch (_) {} }
     return out;
   }
   const LEFT_OPEN = /no step came/; // nobody ended it: the chat was silent for a while, perhaps because the user had the mouse
@@ -430,7 +472,7 @@ function createSwoopDiveTools({ createAgent, confirm = askWithDialog, badge = cr
   const anew = () => stream.reset();
   /** What the screen says at this moment, other than what was told last: for words that were spoken now, and are only written down when something else may stand there. Nothing of it counts as told. */
   const moment = async () => { const f = agent && job ? caller.view() : null; if (!f) return ''; const w = await readScreen({ agent, frame: f, before: new Set(elsewhere), isBrowser: gate.isBrowser }).catch(() => null); const d = w && w.text && job ? stream.next(w, { only: true, try: true }) : null; return d && d.text && !d.whole ? d.text.split('\n').slice(1, 40).join('\n') : ''; };
-  return { marks, marked: (task) => (alone() ? '' : marks.told(task)), mark: (m, task) => marks.add({ ...m, job: task || (prior && prior.task) || '' }), humanChecks: humanChecks === true, call, begin, news, anew, moment, pictureOf: async (since, n = 4, after = 0) => { const m = agent && job && typeof agent.moment === 'function' ? await agent.moment({ ago: Math.max(0, Date.now() - since), n, after, strip: true, label: 'when they spoke' }).catch(() => null) : null; return m && (m.other || (m.tiles || []).length > 1) ? { data: m.jpeg, before: m.at === undefined ? (m.tiles || [0]).length - 1 : m.at, after: m.at === undefined ? 0 : m.tiles.length - 1 - m.at, other: !!m.other } : null; }, keepPast: (on) => (agent && job && typeof agent.keepPast === 'function' ? agent.keepPast(on) : null), wentOff: () => (agent && job && typeof agent.wentOff === 'function' ? agent.wentOff() : []).map((x) => (x.spot && caller.view() ? { ...x, at: seenAt(x.spot), what: x.press ? `click ${seenAt(x.press)}` : x.what } : x)), following: () => { const f = agent && job && typeof agent.following === 'function' ? agent.following() : null; return f && f.ended ? f : f && caller.view() ? { at: seenAt(f), hold: f.hold } : null; }, unready: () => { if (agent && job && typeof agent.unready === 'function') agent.unready(); }, fire: (id) => (agent && job && typeof agent.fire === 'function' ? agent.fire(id) : Promise.resolve(null)), cut: () => { if (agent && job && typeof agent.cut === 'function') agent.cut(); }, shows, where, warm, hush: async () => { const n = agent && agent.native; if (n && typeof n.hush === 'function') await n.hush(); }, spoke: () => { if (agent && job && typeof agent.spoke === 'function') agent.spoke(); }, hold: (on, why) => (agent && typeof agent.hold === 'function' ? agent.hold(on, why) : Promise.resolve(false)), stop: (why) => { if (agent && job) agent.stop(why); }, close: async () => { clearTimeout(idle); clearTimeout(ahead); badge.hide(); if (agent) await agent.close(); } };
+  return { marks, marked: (task) => (alone() ? '' : marks.told(task)), mark: (m, task) => marks.add({ ...m, job: task || (prior && prior.task) || '' }), get humanChecks() { return (typeof humanChecks === 'function' ? humanChecks() : humanChecks) === true; }, call, begin, news, anew, moment, pictureOf: async (since, n = 4, after = 0) => { const m = agent && job && typeof agent.moment === 'function' ? await agent.moment({ ago: Math.max(0, Date.now() - since), n, after, strip: true, label: 'when they spoke' }).catch(() => null) : null; return m && (m.other || (m.tiles || []).length > 1) ? { data: m.jpeg, before: m.at === undefined ? (m.tiles || [0]).length - 1 : m.at, after: m.at === undefined ? 0 : m.tiles.length - 1 - m.at, other: !!m.other } : null; }, keepPast: (on) => (agent && job && typeof agent.keepPast === 'function' ? agent.keepPast(on) : null), wentOff: () => (agent && job && typeof agent.wentOff === 'function' ? agent.wentOff() : []).map((x) => (x.spot && caller.view() ? { ...x, at: seenAt(x.spot), what: x.press ? `click ${seenAt(x.press)}` : x.what } : x)), following: () => { const f = agent && job && typeof agent.following === 'function' ? agent.following() : null; return f && f.ended ? f : f && caller.view() ? { at: seenAt(f), hold: f.hold } : null; }, unready: () => { if (agent && job && typeof agent.unready === 'function') agent.unready(); }, fire: (id) => (agent && job && typeof agent.fire === 'function' ? agent.fire(id) : Promise.resolve(null)), cut: () => { if (agent && job && typeof agent.cut === 'function') agent.cut(); }, halt: () => { halted++; if (agent && job && typeof agent.halt === 'function') agent.halt(); }, shows, where, warm, hush: async () => { const n = agent && agent.native; if (n && typeof n.hush === 'function') await n.hush(); }, spoke: () => { if (agent && job && typeof agent.spoke === 'function') agent.spoke(); }, hold: (on, why) => (agent && typeof agent.hold === 'function' ? agent.hold(on, why) : Promise.resolve(false)), answer: (yes) => (agent && typeof agent.answer === 'function' ? agent.answer(yes) : false), speaks: (on) => (agent && typeof agent.speaks === 'function' ? agent.speaks(on) : false), stop: (why) => { if (agent && job) agent.stop(why); }, close: async () => { clearTimeout(idle); clearTimeout(ahead); badge.hide(); if (agent) await agent.close(); } };
 }
 
 /** Newline-delimited JSON-RPC. `input`/`output` are streams; resolves when the client goes away. */

@@ -174,7 +174,7 @@ test('the released app has the name, the identifier, the links and so the place 
   assert.ok(fs.readFileSync(path.join(ROOT, 'src-tauri', 'release.nsh'), 'utf8').includes(`!define AKRON_OLD "${guid}"`), guid);
 });
 
-test('a release is made whole or not at all, and the signed Mac files take the place of the others in every list', () => {
+test('a release is made whole or not at all, and the signed Mac files take the place of the others in every list', async () => {
   const dir = publish(); const list = () => Object.fromEntries(fs.readFileSync(path.join(dir, 'SHA256SUMS.txt'), 'utf8').trim().split('\n').map((l) => l.split('  ').reverse()));
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir, 'release.json'))).notes, 'The Rust version.');
   assert.match(fs.readFileSync(path.join(dir, 'latest.yml'), 'utf8'), new RegExp(`^version: ${NEXT}\nfiles:\n  - url: AkronCode-${NEXT}-win-setup-x64\\.exe\n    sha512: \\S+\n    size: \\d+\n  - url: AkronCode-${NEXT}-win-setup-arm64\\.exe\n[\\s\\S]*\npath: AkronCode-${NEXT}-win-setup-x64\\.exe\nsha512: \\S+\nreleaseDate: '\\S+Z'\n$`));
@@ -184,6 +184,10 @@ test('a release is made whole or not at all, and the signed Mac files take the p
   const win = `AkronCode-${NEXT}-win-setup-x64.exe`; const was = list(); release.signed(dir, apple, { version: NEXT }); const is = list();
   for (const n of macs) { assert.equal(fs.readFileSync(path.join(dir, n), 'utf8'), `signed ${n}`); assert.equal(is[n], sha256(path.join(apple, n))); assert.ok(fs.readFileSync(path.join(dir, 'latest-mac.yml'), 'utf8').includes(crypto.createHash('sha512').update(`signed ${n}`).digest('base64'))); }
   assert.equal(is[win], was[win]); assert.ok(!Object.keys(is).some((n) => /\.(yml|deb|json)$/.test(n)), 'the publish script adds these lines itself');
+  // The maps for small updates: one for every file an update takes, new ones for the signed files, and none for the portable copy.
+  const made = (await release.maps(dir)).sort(); const all = Object.values(release.names(NEXT)).flat(); assert.deepEqual(made, all.filter((n) => !n.includes('-portable-')).map((n) => `${n}.blockmap`).sort()); assert.ok(made.every((n) => list()[n] === sha256(path.join(dir, n))));
+  const map = `${macs[0]}.blockmap`; const old = list()[map]; for (const n of macs) fs.writeFileSync(path.join(apple, n), `signed again ${n}`.repeat(9)); release.signed(dir, apple, { version: NEXT }); assert.ok(!fs.existsSync(path.join(dir, map)), 'a map of other bytes is worse than none'); await release.maps(dir); assert.notEqual(list()[map], old);
+  release.finish(dir, { version: NEXT, changelog: '' });
   fs.writeFileSync(path.join(dir, 'AkronCode-9.8.6-arm64.zip'), 'x'); assert.throws(() => release.finish(dir, { version: NEXT, changelog: '' }), /do not belong/);
   fs.rmSync(path.join(dir, 'AkronCode-9.8.6-arm64.zip')); fs.rmSync(path.join(dir, win)); assert.throws(() => release.finish(dir, { version: NEXT, changelog: '' }), /missing/);
 });

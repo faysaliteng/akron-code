@@ -170,21 +170,39 @@ type sized struct {
 	r Rect
 }
 
-func (s *Screen) shapes(all, marks bool) D { // all: also the ground that things stand on; marks: also small drawings that stand alone
+func (s *Screen) shapes(all, marks bool, part D) D { // all: also the ground that things stand on; marks: also small drawings that stand alone; part: only what lies in this part of the screen
 	w := watch
+	// Only the copy is made under the lock: while it is gone through new pictures come, and what changes meanwhile is noticed.
 	w.Lock()
-	defer w.Unlock()
+	locked := true
+	defer func() {
+		if locked {
+			w.Unlock()
+		}
+	}()
 	s.ready(16)
-	px, aw, ah := w.px(), w.area.W, w.area.H
+	px, line, aw, ah, ax, ay := w.px(), w.area.W, w.area.W, w.area.H, w.area.X, w.area.Y
+	if part != nil {
+		x0, y0 := max(ax, int(num(part, "x", 0))), max(ay, int(num(part, "y", 0)))
+		x1, y1 := min(ax+aw, int(num(part, "x", 0)+num(part, "w", 0))), min(ay+ah, int(num(part, "y", 0)+num(part, "h", 0)))
+		if x1-x0 >= 40 && y1-y0 >= 40 {
+			px, aw, ah, ax, ay = px[((y0-ay)*line+x0-ax)*4:], x1-x0, y1-y0, x0, y0
+		}
+	}
 	st := max(1, aw/1100)
 	gw, gh := aw/st, ah/st
 	m := make([]int32, gw*gh)
 	for y := 0; y < gh; y++ {
 		for x := 0; x < gw; x++ {
-			o := (y*st*aw + x*st) * 4
+			o := (y*st*line + x*st) * 4
 			m[y*gw+x] = int32(px[o+2])<<16 | int32(px[o+1])<<8 | int32(px[o])
 		}
 	}
+	frame, unit := w.frames, s.unit()/float64(st)
+	hid := &veilState{places: append([]Rect(nil), veil.places...)} // the windows that stay hidden, as they stood in this very picture
+	w.Unlock()
+	locked = false
+	var bent []band
 	var found []sized
 	var sizes []int // how large each area is; what was seen carries the number of its area, below zero
 	todo := make([]int32, 0, 4096)
@@ -231,32 +249,80 @@ func (s *Screen) shapes(all, marks bool) D { // all: also the ground that things
 		sizes = append(sizes, n)
 		bw, bh := (x1-x0+1)*st, (y1-y0+1)*st
 		fill := float64(n) / float64((x1-x0+1)*(y1-y0+1))
+		if marks && fill < 0.72 && float64(n) >= 1200*unit*unit && n <= len(m)/5 && float64(max(x1-x0, y1-y0)) >= 90*unit {
+			bent = append(bent, band{part, n, x0, y0, x1, y1, []int32{r, g, b}})
+		}
 		if n < 24 || bw < 9 || bh < 9 || fill < 0.4 || (!all && n > len(m)/5) {
 			continue
 		}
-		q := Rect{w.area.X + x0*st, w.area.Y + y0*st, bw, bh}
+		q := Rect{ax + x0*st, ay + y0*st, bw, bh}
 		found = append(found, sized{n, D{"x": q.X, "y": q.Y, "w": q.W, "h": q.H, "fill": math.Round(fill*100) / 100, "color": []int32{r, g, b}}, q})
 	}
 	sort.SliceStable(found, func(i, j int) bool { return found[i].n > found[j].n })
 	res := []D{}
 	for i, f := range found {
-		if i < 700 && !(len(veil.places) > 0 && veil.holds(f.r)) {
+		if i < 700 && !(len(hid.places) > 0 && hid.holds(f.r)) {
 			res = append(res, f.d)
 		}
 	}
-	said := D{"ok": true, "frameId": w.frames, "shapes": res}
+	said := D{"ok": true, "frameId": frame, "shapes": res}
 	if !marks {
 		return said
 	}
+	bands := []D{}
+	for _, d := range rowsOf(m, gw, bent, Rect{ax, ay, aw, ah}, st, unit) {
+		if !(len(hid.places) > 0 && hid.holds(Rect{d["x"].(int), d["y"].(int), d["w"].(int), d["h"].(int)})) {
+			bands = append(bands, d)
+		}
+	}
+	if len(bands) > 0 {
+		said["bands"] = bands
+	}
 	alone := []D{}
-	for _, b := range marksOn(m, sizes, gw, gh, s.unit()/float64(st)) {
-		q := Rect{w.area.X + b.x0*st, w.area.Y + b.y0*st, (b.x1 - b.x0 + 1) * st, (b.y1 - b.y0 + 1) * st}
-		if !(len(veil.places) > 0 && veil.holds(q)) {
+	for _, b := range marksOn(m, sizes, gw, gh, unit) {
+		q := Rect{ax + b.x0*st, ay + b.y0*st, (b.x1 - b.x0 + 1) * st, (b.y1 - b.y0 + 1) * st}
+		if !(len(hid.places) > 0 && hid.holds(q)) {
 			alone = append(alone, D{"x": q.X, "y": q.Y, "w": q.W, "h": q.H})
 		}
 	}
 	said["marks"] = alone
 	return said
+}
+
+// band is an area whose box says little about it, because it is long and bends.
+type band struct {
+	area              int32
+	n, x0, y0, x1, y1 int
+	color             []int32
+}
+
+// rowsOf tells such areas as rows, one for every few points: from, to, from, to. What each is, a way between walls or only the frame of a
+// window, is worked out in ways.js, the same for every computer.
+func rowsOf(m []int32, gw int, bent []band, at Rect, st int, unit float64) []D {
+	sort.SliceStable(bent, func(i, j int) bool { return bent[i].n > bent[j].n })
+	step := max(1, int(math.Round(3*unit)))
+	res := []D{}
+	for i, a := range bent {
+		if i >= 6 {
+			break
+		}
+		rows, cuts := [][]int{}, 0
+		for y := a.y0; y <= a.y1; y += step {
+			row, on := []int{}, false
+			for x := a.x0; x <= a.x1+1; x++ {
+				if here := x <= a.x1 && m[y*gw+x] == a.area; here != on {
+					row = append(row, at.X+x*st)
+					on = here
+				}
+			}
+			cuts += len(row)
+			rows = append(rows, row)
+		}
+		if cuts <= len(rows)*12 {
+			res = append(res, D{"x": at.X + a.x0*st, "y": at.Y + a.y0*st, "w": (a.x1 - a.x0 + 1) * st, "h": (a.y1 - a.y0 + 1) * st, "color": a.color, "step": step * st, "rows": rows})
+		}
+	}
+	return res
 }
 
 // marksOn finds small drawings that stand alone, an icon of thin lines for example. Whatever is no large even ground is drawn on it, and
