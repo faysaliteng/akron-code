@@ -315,6 +315,32 @@ test('a question is no job: what the app looks up on its own fetches nothing', o
   assert.equal(parts.lacks(cli), '');
 });
 
+test('the Rust version brings a Node of its own: a script runs on it, only npm is fetched', onlyPosix, async (t) => {
+  const s = await setup({ node: FAKE.node, 'lsp-bash': { 'node_modules/x/index.js': '' } });
+  const dir = path.join(temp('rust-app'), 'Akron Code.app', 'Contents', 'MacOS'); fs.mkdirSync(dir, { recursive: true });
+  const own = path.join(dir, 'akron-node'); fs.writeFileSync(own, say('own node'), { mode: 0o755 });
+  const PATH = `${s.at('bin', 'node')}:/usr/bin:/bin`;
+  const cli = path.join(s.home, 'server'); fs.writeFileSync(cli, '#!/usr/bin/env node\n', { mode: 0o755 });
+  assert.equal(paths.appNode(), '', 'this Node is the computer\'s, not the app\'s');
+  assert.deepEqual(parts.forScripts(), ['node']);
+  const before = process.execPath; t.after(() => { process.execPath = before; paths.resolveNodeBinary({ force: true }); });
+  process.execPath = own;
+  parts.standIn('node', true);
+  assert.equal(paths.resolveNodeBinary({ force: true }), own, 'though it lies inside the .app');
+  assert.deepEqual([parts.forScripts(), parts.lacks(cli), parts.idsIn('node a.js && npm ci'), parts.idsIn('node a.js')], [[], '', ['node'], []]);
+  const run = (file, args) => promisify(real.execFile)(file, args, { env: { PATH } }).then((r) => r.stdout);
+  assert.equal(await run(cli, ['--stdio']), `own node ${cli} --stdio\n`);
+  assert.equal(await run('node', ['a b.js']), 'own node a b.js\n');
+  const target = { ...cp }; parts.install(target); process.env.PATH = PATH;
+  assert.equal(target.execFileSync('node', ['--version'], { encoding: 'utf8' }), 'own node --version\n');
+  assert.equal(s.asked.length, 0, 'nothing was fetched for that');
+  assert.equal(await run('npm', ['ci']), 'part npm ci\n');
+  assert.equal(s.asked.length, 1);
+  assert.equal(await run('node', ['b.js']), 'part node b.js\n', 'from then on the whole one');
+  parts._reset(); fs.rmSync(own);
+  assert.deepEqual(parts.forScripts(), ['node'], 'an app that is not there any more counts for nothing');
+});
+
 test('an agent that asks Git about a folder without a repository gets the answer without Git', onlyPosix, async () => {
   const s = await setup({ git: FAKE.git });
   parts.standIn('git', true);

@@ -53,6 +53,13 @@ const root = () => process.env.AKRON_PARTS_DIR || path.join(process.env.AUTOBOT_
 const at = (...p) => path.join(root(), ...p);
 const isDir = (p) => { try { return fs.statSync(p).isDirectory(); } catch (_) { return false; } };
 const isFile = (p) => { try { return fs.statSync(p).isFile(); } catch (_) { return false; } };
+/**
+ * The Node the Rust version brings for itself (paths.js appNode). It runs every script; only npm and npx are not in it.
+ * Not on Windows: a program there looks for node.exe, which a stand-in cannot be.
+ */
+const appNode = () => { const p = isWin() ? '' : require('./paths').appNode(); return p && isFile(p) ? p : ''; };
+/** What a job that only runs a script has to have: nothing where the app has a Node of its own. For npm it is ['node']. */
+const forScripts = () => (appNode() ? [] : ['node']);
 const nameOf = (id) => (KINDS[id] && KINDS[id].name) || id;
 const capital = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -399,11 +406,13 @@ const NO_REPO = [
 function shText(id, command, windows) {
   const rel = KINDS[id].commands[command][windows ? 1 : 0];
   const name = capital(nameOf(id));
+  const own = command === 'node' && !windows ? appNode() : '';
   return [
     '#!/bin/sh',
     `# Akron Code: ${name}, fetched the first time something needs it (electron/parts.js).`,
     `P=${sq(root())}; I=${id}; A="$P/ask/$I.$$"`,
     'have() { D=""; [ -f "$P/ready/$I" ] && read -r D < "$P/ready/$I"; [ -n "$D" ] && [ -x "$D/' + rel + '" ]; }',
+    ...(own ? [`O=${sq(own)}; if ! have && [ -x "$O" ]; then exec "$O" "$@"; fi`] : []), // the app's own Node runs a script; npm is fetched
     'if ! have; then',
     '  if [ -n "$AKRON_PARTS_NOREPO" ]; then echo "fatal: not a git repository (or any of the parent directories): .git" >&2; exit 128; fi',
     `  if [ -n "$AKRON_PARTS_NEVER" ]; then echo "${name} is not on this computer." >&2; exit 127; fi`,
@@ -554,7 +563,7 @@ function plan(file, args, opts) {
   const own = path.dirname(path.dirname(f)) === at('bin');
   const command = (own ? path.basename(f) : f).replace(/\.(exe|cmd)$/i, '');
   const id = COMMANDS.get(command);
-  if (!id || !standIns.has(id) || (!own && f !== path.basename(f))) return { how: 'go' };
+  if (!id || !standIns.has(id) || (!own && f !== path.basename(f)) || (command === 'node' && appNode())) return { how: 'go' };
   if ((args.length === 1 && PROBE.test(args[0])) || (opts && opts.env && opts.env.AKRON_PARTS_NEVER)) return { how: 'absent', id, command };
   if (id === 'git' && !gitWanted(args.map(String), opts && opts.cwd)) return { how: 'norepo', id, command };
   return { how: 'wait', id, command };
@@ -626,7 +635,7 @@ function idsIn(command) {
     if (words[0] === 'command' && /^-[vV]$/.test(words[1] || '')) continue;
     while (words.length && (/^\w+=/.test(words[0]) || BEFORE.test(words[0]) || /^-/.test(words[0]))) words.shift();
     const w = String(words[0] || '').replace(/^["'({]+|["')}]+$/g, '').replace(/\.exe$/i, '');
-    if (COMMANDS.has(w)) out.add(COMMANDS.get(w));
+    if (COMMANDS.has(w) && !(w === 'node' && appNode())) out.add(COMMANDS.get(w));
   }
   return [...out];
 }
@@ -640,7 +649,7 @@ function idOfScript(file) {
 }
 
 /** The part this program file cannot run without and that is not here yet, or ''. */
-function lacks(file) { if (!standIns.size) return ''; const id = idOfScript(file); return id && missing(id) ? id : ''; }
+function lacks(file) { if (!standIns.size) return ''; const id = idOfScript(file); return id && missing(id) && !(id === 'node' && appNode()) ? id : ''; }
 
 /** The part with this language server (lsp-registry id), or ''. */
 const idOfServer = (server) => Object.keys(KINDS).find((id) => (KINDS[id].servers || []).includes(server)) || '';
@@ -665,6 +674,6 @@ async function tidy() {
 }
 
 module.exports = {
-  KINDS, events, root, list, entry, dirOf, canFetch, missing, failed, busy, need, needAll, needForFolder, want, configure, install, standIn, standInFor, standInDir, listen, plan, gitWanted,
+  KINDS, events, root, list, entry, dirOf, canFetch, missing, failed, busy, need, needAll, forScripts, needForFolder, want, configure, install, standIn, standInFor, standInDir, listen, plan, gitWanted,
   idsIn, idOfScript, lacks, quiet, idOfServer, serverRoots, nameOf, noteOf, tidy, needOwn, _load: load, _reset() { manifest = null; standIns.clear(); jobs.clear(); failedAt.clear(); if (watching) { clearInterval(watching.timer); if (watching.w) watching.w.close(); watching = null; } },
 };
