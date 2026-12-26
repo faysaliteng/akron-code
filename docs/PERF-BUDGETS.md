@@ -75,6 +75,14 @@ turn). Two switches for digging further, never used by CI:
 - job `package`: after packaging, the installer budget for that platform, report uploaded as
   `perf-installer-<platform>` (the macOS package job builds a folder, not an installer, so it is skipped there).
 
+## A finished app
+
+`.github/workflows/measure-mac.yml` (started by hand) builds the Mac app as it is released and once with everything
+inside (`AKRON_PARTS_INSIDE=1`), starts each three times in turn on GitHub's Mac in an empty home
+(`scripts/perf/packaged-start.js`) and writes size, seconds to the first window and memory after 60 s into the run's
+summary. What opens there is the sign-in screen. The run fails when an app does not start or asks for a part
+(`electron/parts.js`) with nobody at work.
+
 ## Known issue (11 December 2026)
 
 The first chat sent right after a start waits for MCP auto-connect before the model is called

@@ -319,6 +319,37 @@ test('an agent that asks Git about a folder without a repository gets the answer
   assert.equal(s.asked.length, 1);
 });
 
+test('in a repository on a computer without Git an answer in words does not wait for it, a shell command does', { ...onlyPosix, timeout: 60000 }, async (t) => {
+  let hold; const held = new Promise((r) => { hold = r; });
+  const s = await setup({ git: FAKE.git }, { serve: (req, res, body) => { held.then(() => res.writeHead(200, { 'content-length': body.length }).end(body)); return true; } });
+  parts.standIn('git', true);
+  const repo = temp('repo'); fs.mkdirSync(path.join(repo, '.git'));
+  const shown = []; const see = (ev) => shown.push(parts.noteOf(ev)); parts.events.on('part', see); t.after(() => parts.events.off('part', see));
+  let shell = false;
+  const model = http.createServer(async (req, res) => {
+    let text = ''; for await (const d of req) text += d;
+    const { messages = [] } = text ? JSON.parse(text) : {};
+    const call = shell && !messages.some((m) => m.role === 'tool');
+    const delta = call ? { tool_calls: [{ index: 0, id: 'c1', type: 'function', function: { name: 'Bash', arguments: JSON.stringify({ command: 'echo done' }) } }] } : { content: 'Words.' };
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    res.end(`data: ${JSON.stringify({ choices: [{ index: 0, delta }] })}\n\ndata: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: call ? 'tool_calls' : 'stop' }] })}\n\ndata: [DONE]\n\n`);
+  });
+  await new Promise((r) => model.listen(0, '127.0.0.1', r)); open.push(model);
+  const ran = [];
+  const turn = () => require('../electron/llm').runAgent({ provider: { baseURL: `http://127.0.0.1:${model.address().port}/v1`, model: 'mock', apiKey: 'k', supportsTools: true }, messages: [{ role: 'user', content: 'Say something about it.' }], cwd: repo, convId: 'c', permissions: 'bypass', permissionMode: 'bypassPermissions', emit: (e) => { if (e.type === 'tool-result' || e.type === 'tool_result') ran.push(Boolean(parts.dirOf('git'))); } });
+  const said = await turn();
+  assert.match(said.map((m) => m.content).join(' '), /Words\./);
+  assert.equal(parts.dirOf('git'), '', 'the answer was there before Git');
+  assert.equal(shown[0], 'Fetching Git, 0 of 1 MB', 'and the window says from the first moment what comes and how big it is');
+  shell = true;
+  const second = turn();
+  await new Promise((r) => setTimeout(r, 700));
+  assert.deepEqual(ran, [], 'the undo point of a shell command needs Git');
+  hold(); await second;
+  assert.ok(parts.dirOf('git'));
+  assert.equal(s.asked.length, 1);
+});
+
 test('a stand-in does not wait for an Akron Code that was closed', onlyPosix, async () => {
   const s = await setup({ python: FAKE.python });
   const dir = parts.standInDir('python');
@@ -569,7 +600,11 @@ test('packages installed into the Python and Node inside the app are kept before
   const { PATH, opts } = bare();
   process.env.PATH = PATH;
   paths.ensureTools(process.env, opts);
+  const shown = []; const see = (ev) => { if (ev.state === 'fetching' && !ev.received) shown.push(parts.noteOf(ev)); };
+  parts.events.on('part', see);
   await parts.needOwn();
+  parts.events.off('part', see);
+  assert.deepEqual(shown.map((l) => l.replace(/\d+ MB$/, 'n MB')), ['Fetching Python, 0 of n MB', 'Fetching Node.js, 0 of n MB'], 'nobody asked for it just now, so the window says what comes');
   await s.end();
   const at = s.at('python', 'current');
   assert.match(fs.readFileSync(path.join(at, PY, 'mytool/__init__.py'), 'utf8'), /1\.0/);
