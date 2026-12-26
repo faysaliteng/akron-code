@@ -184,6 +184,10 @@ pub fn builder<'a>(mut wb: WebviewWindowBuilder<'a, Wry, AppHandle>, label: &str
     }
     wb
 }
+/// The window whose page opens this one, when the plan names it.
+pub fn opener(label: &str) -> Option<String> {
+    plans(|all| all.get(label)?.get("opener")?.as_str().map(String::from))
+}
 fn plans<T>(f: impl FnOnce(&mut HashMap<String, Value>) -> T) -> T {
     f(PLANS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default())
 }
