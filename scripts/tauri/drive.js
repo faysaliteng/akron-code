@@ -84,6 +84,7 @@ async function launch({ bin, unseen = true, packaged = false, asPerson = false, 
     ...(packaged ? {} : { AKRON_DRIVE_UNPACKAGED: '1' }),
     // As a person starts it, with the first-run setup. The mark for windows is off, AKRON_TEST stays on (it keeps the app away from the person's real accounts); the AI tools it would fetch and
     // update by itself still stay away.
+    ...(process.env.AKRON_RAN ? { AKRON_RAN: process.env.AKRON_RAN, AKRON_RAN_KEYS: ranKeys() } : {}), // sidecar/ran.js
     ...(asPerson ? { AKRON_NO_DIALOG: '', AKRON_ISOLATE_RUNTIMES: '1' } : {}),
     ...env,
   };
@@ -146,6 +147,12 @@ async function launch({ bin, unseen = true, packaged = false, asPerson = false, 
   return app;
 }
 
+/** The list for sidecar/ran.js, made from the code once for a run of tests. */
+function ranKeys() {
+  const f = `${process.env.AKRON_RAN}.keys`;
+  if (!fs.existsSync(f)) fs.writeFileSync(f, JSON.stringify(require('./parity').build(JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'docs', 'rust-parity-live.json'), 'utf8'))).api.map((r) => r.key)));
+  return f;
+}
 /** `--show`: the windows stand on the screen. Only where nobody sits (GitHub's machines); on a person's computer it is refused. */
 function shown(argv = process.argv) {
   if (!argv.includes('--show')) return false;

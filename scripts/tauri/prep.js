@@ -72,9 +72,9 @@ async function stage() {
   if (!fs.existsSync(path.join(ROOT, 'resources', 'akron-browser-bot', 'offscreen', 'transformers.min.js'))) throw new Error('resources/akron-browser-bot/offscreen/transformers.min.js is missing (scripts/sync-ext-wasm.js)');
   const app = path.join(STAGE, 'app'), res = path.join(STAGE, 'res');
   const list = appFiles(ROOT, build);
-  // sidecar/drive.js lets a script run the app: only in test builds (--drive, with the cargo feature of that name).
+  // sidecar/drive.js lets a script run the app, and ran.js writes down what ran: only in test builds (--drive, with the cargo feature of that name).
   const drive = process.argv.includes('--drive');
-  for (const d of ['sidecar', 'bridge']) list.push(...require('./stage').folder(ROOT, { from: `src-tauri/${d}`, to: `src-tauri/${d}` }).filter((f) => drive || !f.to.endsWith('sidecar/drive.js')));
+  for (const d of ['sidecar', 'bridge']) list.push(...require('./stage').folder(ROOT, { from: `src-tauri/${d}`, to: `src-tauri/${d}` }).filter((f) => drive || !/sidecar\/(?:drive|ran)\.js$/.test(f.to)));
   // The back end's Rust parts (scripts/tauri/native.js). package.json keeps them out of the Electron package.
   const native = require('../../electron/native').FILE;
   if (!fs.existsSync(native)) require('./native').build();

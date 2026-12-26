@@ -48,7 +48,7 @@ const mark = (step) => { if (process.env.AKRON_START_TRACE) console.log(`AKRON_M
 const t0 = Date.now();
 channel.connect().then(async (hello) => {
   const electron = require(shimPath);
-  if (drive) require('./drive').start(drive);
+  if (drive) { require('./drive').start(drive); if (process.env.AKRON_RAN) require('./ran').start(electron); }
   electron.init(hello);
   process.akronRelease = hello.release === true; // else a test build: it takes no updates and enters itself nowhere
   if (hello.store === true) process.windowsStore = true; // as Electron says it of a copy from the Microsoft Store
