@@ -4,7 +4,7 @@ All notable changes to **Akron Code** are documented here.
 
 ## [1.8.68] - 2026-12-26
 
-**SwoopDive 0.12 is in: it waits for slow pages, looks at the right window and paints with real brush strokes.**
+**SwoopDive 0.12.1 is in: it waits for slow pages, looks at the right window and paints with real brush strokes.**
 
 - **Slow web pages.** While the server says nothing, the old page stands there unchanged. SwoopDive now sees that the browser is still loading and waits; before, it gave up after two and a half seconds.
 - **Two windows of the same browser.** A text that SwoopDive waits for has to stand in the window in front. Until now the same words in a window behind could count, and the job went on too early.
@@ -17,6 +17,7 @@ All notable changes to **Akron Code** are documented here.
 - **The programmers' tools of a browser stay closed,** and no code goes into a page, unless your order is about them.
 - **Card fields are black** in every picture SwoopDive sends to an AI, and what stands in them is told to no AI. They are known by their words in 17 languages.
 - **Windows:** sliders in the newest Edge, which goes on telling the old value after a pull. The small window of Akron Code stays on top while SwoopDive works.
+- **On a Mac, SwoopDive can follow a moving thing** and watch places for a signal, as long as the program it works in is in front. It is not reliable while you work in another window. We tried it in SwoopDive's own app, not inside Akron Code yet.
 
 **The chat**
 

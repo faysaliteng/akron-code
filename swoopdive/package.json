@@ -1,6 +1,6 @@
 {
   "name": "swoopdive",
-  "version": "0.12.0",
+  "version": "0.12.1",
   "mcpName": "io.github.faysaliteng/swoopdive",
   "description": "A computer-use agent for macOS and Windows that works in apps and browsers from pictures of the screen: an MCP server for Claude, or on its own with Claude Code, an OpenAI or Gemini key, or any service with the OpenAI chat format.",
   "keywords": [

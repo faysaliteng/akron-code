@@ -237,7 +237,7 @@ function createAgent(o = {}) {
     run, warm, close,
     stop, resume: () => L().resume(), steer: (t) => L().steer(t), interrupt: (w) => L().interrupt(w), spoke: () => { if (typeof L().spoke === 'function') L().spoke(); }, fire: (id) => (typeof L().fire === 'function' ? L().fire(id) : Promise.resolve(null)), cut: () => { if (typeof L().cut === 'function') L().cut(); },
     /** For a job that listens along: what went off by itself, the end of everything that was made ready, what stood on the screen a moment ago, and whether that is kept at all. */
-    wentOff: () => (typeof L().wentOff === 'function' ? L().wentOff() : []), unready: () => (typeof L().unready === 'function' ? L().unready() : null), moment: (o1) => (typeof L().moment === 'function' ? L().moment(o1) : Promise.resolve(null)), keepPast: (on) => (typeof L().keepPast === 'function' ? L().keepPast(on) : Promise.resolve(null)),
+    wentOff: () => (typeof L().wentOff === 'function' ? L().wentOff() : []), following: () => (typeof L().following === 'function' ? L().following() : null), unready: () => (typeof L().unready === 'function' ? L().unready() : null), moment: (o1) => (typeof L().moment === 'function' ? L().moment(o1) : Promise.resolve(null)), keepPast: (on) => (typeof L().keepPast === 'function' ? L().keepPast(on) : Promise.resolve(null)),
     hold: (on, why) => (typeof L().hold === 'function' ? L().hold(on, why) : Promise.resolve(false)),
     status: () => ({ ...L().status(), live: active, liveAvailable: liveAvailable(), warmed: !!warmed, warmSession: !!(liveSession && liveSession.isOpen && liveSession.isOpen()), platform }),
     liveInfo, liveAvailable,

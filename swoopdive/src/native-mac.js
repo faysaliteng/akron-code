@@ -62,6 +62,7 @@ function createMacNative({ helper, helperDir = '', side = null } = {}) {
     patch: (a = {}) => h.call('patch', a),
     // 1.10.0: acts by itself the moment something happens on the screen; the mouse without a place, for a 3D game.
     react: { start: (a = {}) => h.call('react_start', compact(a)), status: () => h.call('react_status', {}), stop: () => h.call('react_stop', {}) },
+    // 1.24.0: following and watched places also beside the person, in the window that is worked in.
     // 1.23.0: several places watched at once; what was on the screen a moment ago, kept only while a job listens to the sound.
     spots: { set: ({ id, ...a } = {}) => h.call('spots_set', compact({ ...a, rule: String(id) })), clear: (id) => h.call('spots_clear', id ? { rule: String(id) } : {}), status: (after = 0) => h.call('spots_status', { after }) },
     past: (on) => h.call('past', { on: !!on }), moment: (a = {}) => h.call('moment', compact({ ago: a.ago, n: a.n, after: a.after || undefined, strip: a.strip || undefined, label: a.label, mask: a.mask && a.mask.length ? a.mask : undefined })),
