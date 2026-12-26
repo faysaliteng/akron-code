@@ -149,7 +149,7 @@ function check(app, { adhoc = false, rules, root } = {}) {
     if (ent[DEBUG]) no(p.rel, `asks for ${DEBUG}`); const want = rights(p, { adhoc, rules, root }); const more = Object.keys(ent).filter((k) => ent[k] && !want[k] && k !== DEBUG); const less = Object.keys(want).filter((k) => !ent[k]);
     if (more.length) no(p.rel, `has entitlements that are not in its rule: ${more.join(', ')}`); if (less.length) no(p.rel, `lacks entitlements of its rule: ${less.join(', ')}`); if (p.sdk < 0x000a0900) no(p.rel, `built with an SDK older than macOS 10.9 (${p.sdk ? `${p.sdk >> 16}.${(p.sdk >> 8) & 255}` : 'it does not say which'})`);
   }
-  for (const [re, file] of rules || config().entitlements) if (!all.some((p) => p.type === 2 && re.test(p.rel))) no(file, `no program in the app fits its rule ${re}: something was renamed, and has lost its entitlements`);
+  for (const [re, file, absent] of rules || config().entitlements) if (!all.some((p) => p.type === 2 && re.test(p.rel)) && !(absent && absent(app))) no(file, `no program in the app fits its rule ${re}: something was renamed, and has lost its entitlements`);
   for (const f of packed(app, files)) no(f, 'a program file inside an archive, where it cannot be signed');
   for (const l of links) { const to = path.resolve(path.dirname(path.join(app, l)), fs.readlinkSync(path.join(app, l))); if (path.isAbsolute(fs.readlinkSync(path.join(app, l))) || !`${to}${path.sep}`.startsWith(`${path.resolve(app)}${path.sep}`)) no(l, 'a link that leads out of the app'); }
   for (const why of config().look ? config().look(app) : []) no('', why);

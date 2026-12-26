@@ -100,11 +100,10 @@ export function QuickOpenModal({
         .sort((a, b) => b.score - a.score)
         .slice(0, 60);
     }
-    const hits = allFiles
-      .map((f) => ({ ...f, score: fuzzyScore(f.relPath || f.name, cleanQuery) }))
-      .filter((f) => f.score >= 0)
-      .sort((a, b) => b.score - a.score)
-      .slice(0, 60);
+    // Only what is shown is copied: in a project of 200,000 files a copy of each one at each letter was most of the wait.
+    const scored = [];
+    for (const f of allFiles) { const score = fuzzyScore(f.relPath || f.name, cleanQuery); if (score >= 0) scored.push([score, f]); }
+    const hits = (cleanQuery ? scored.sort((a, b) => b[0] - a[0]) : scored).slice(0, 60).map(([score, f]) => ({ ...f, score }));
     // A full path (like VS Code): open that file even when it is outside the project.
     const raw = query.trim();
     if (/^(\/|[A-Za-z]:[\\/])/.test(raw) && /[^\\/]\.?[\w-]*$/.test(raw)) return [{ path: raw, name: raw.split(/[\\/]/).pop(), relPath: raw, score: 9999, outside: true }, ...hits];

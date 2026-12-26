@@ -121,6 +121,18 @@ test('a made-up Akron Code is signed from the inside out; a renamed or unsigned 
   assert.ok(faults(a).some((f) => /build\/apple\/node\.plist: no program in the app fits its rule/.test(f)));
 });
 
+test('a tool that the app fetches when it is needed may be missing in the package; no other may', mac, () => {
+  const rule = (id) => require('../scripts/mac-sign.config').entitlements.find(([, file]) => file === `build/apple/${id}.plist`)[2];
+  const a = app(path.join(folder(), 'Akron Code.app')); const list = path.join(a, 'Contents/Resources/app/electron/parts.json'); const tool = path.join(a, 'Contents/Resources/runtimes/node');
+  const arch = cp.execFileSync('lipo', ['-archs', path.join(a, 'Contents/MacOS/Akron Code')], { encoding: 'utf8' }).trim() === 'arm64' ? 'arm64' : 'x64';
+  const say = (parts) => { fs.mkdirSync(path.dirname(list), { recursive: true }); fs.writeFileSync(list, JSON.stringify({ parts })); };
+  assert.equal(rule('node')(a), false, 'no list');
+  say({ node: { [`darwin-${arch}`]: { file: 'x' } } }); assert.equal(rule('node')(a), false, 'packed all the same: then it has to fit its rule');
+  fs.renameSync(tool, `${tool}-away`); assert.equal(rule('node')(a), true); assert.equal(rule('python')(a), false);
+  say({ node: { 'win32-x64': { file: 'x' } } }); assert.equal(rule('node')(a), false, 'no download for a Mac');
+  assert.equal(require('../scripts/mac-sign.config').entitlements.find(([, file]) => file === 'build/apple/backend.plist')[2], undefined, 'the back end is always in the app');
+});
+
 test('the bundled Python comes with compiled files that it never writes anew inside the app', () => {
   const src = fs.readFileSync(path.join(ROOT, 'scripts/vendor-python.js'), 'utf8');
   assert.match(src, /'--invalidation-mode', 'unchecked-hash'/);
