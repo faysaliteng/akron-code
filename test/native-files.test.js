@@ -249,17 +249,6 @@ test('the Glob tool: the same list as the walk in JavaScript', names, async (t) 
   both.end(60);
 });
 
-test('the read check with a known real path is the plain read check', () => {
-  const home = os.homedir();
-  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'akron-read-')));
-  for (const f of ['.ssh/id_rsa', '.aws/credentials', 'a/b/c.txt', 'a/.env', '.akron/keys.json', 'work/ü/ক.txt']) { fs.mkdirSync(path.dirname(path.join(base, f)), { recursive: true }); fs.writeFileSync(path.join(base, f), ''); }
-  const list = [base, home].flatMap((b) => ['', '.ssh', '.ssh/id_rsa', '.aws/credentials', '.autobot/keys.json', '.autobot/oauth.json', '.autobot/spills/x', 'a/b/c.txt', 'a/.env', 'work/ü/ক.txt', 'none/x'].map((f) => path.join(b, f)));
-  const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return ''; } };
-  const check = sandbox.readChecker();
-  for (const p of list) { assert.deepEqual(check(p), sandbox.isReadAllowed(p), p); assert.deepEqual(check(p, real(p)), sandbox.isReadAllowed(p), p); }
-  fs.rmSync(base, { recursive: true });
-});
-
 test('the tree: the same as with readdir, cut at the same place', names, async (t) => {
   const cwd = project(t);
   for (let d = 0; d < 40; d++) { fs.mkdirSync(path.join(cwd, 'wide', `d${d}`, 'in'), { recursive: true }); for (let f = 0; f < d; f++) fs.writeFileSync(path.join(cwd, 'wide', `d${d}`, 'in', `F${f}.${f % 2 ? 'ts' : 'md'}`), ''); }

@@ -876,8 +876,8 @@ const executors = {
     const matches = [];
     let visits = 0;
     let truncatedWalk = false;
-    const readOk = sandbox.readChecker();
-    const pathOk = (f, real) => { try { return readOk(f, real) === true; } catch (_) { return false; } };
+    const readOk = sandbox.isReadAllowed;
+    const pathOk = (f) => { try { return readOk(f) === true; } catch (_) { return false; } };
     const walk = (dir, depth) => {
       if (depth > GLOB_MAX_DEPTH) { truncatedWalk = true; return; }
       let entries;
@@ -902,13 +902,10 @@ const executors = {
     const found = await files.walk({ base, skip: [...GLOB_SKIP_DIRS].filter((d) => !named(d)), dots: wantsDot, maxDepth: GLOB_MAX_DEPTH, maxSeen: GLOB_MAX_VISITS });
     if (found) {
       truncatedWalk = found.deep;
-      let realBase = '';
-      try { realBase = fs.realpathSync(base); } catch (_) {}
       const at = (dir, rel) => (dir.endsWith(path.sep) ? dir : dir + path.sep) + (path.sep === '/' ? rel : rel.replace(/\//g, path.sep));
-      const real = (rel) => (realBase ? at(realBase, rel) : ''); // no link is entered: only a file can be one
       const dirOk = new Map([['', true]]); // a folder counts only when every folder above it does
       const folderOk = (rel) => {
-        if (!dirOk.has(rel)) dirOk.set(rel, folderOk(rel.slice(0, Math.max(0, rel.lastIndexOf('/')))) && pathOk(at(base, rel), real(rel)));
+        if (!dirOk.has(rel)) dirOk.set(rel, folderOk(rel.slice(0, Math.max(0, rel.lastIndexOf('/')))) && pathOk(at(base, rel)));
         return dirOk.get(rel);
       };
       for (const [dir, list] of found.dirs) {
@@ -916,7 +913,7 @@ const executors = {
           const rel = dir ? dir + '/' + e.name : e.name;
           if (!res.some((re) => re.test(rel)) || !folderOk(dir)) continue;
           const full = at(base, rel);
-          if (pathOk(full, e.isSymbolicLink() ? '' : real(rel))) matches.push({ rel, full });
+          if (pathOk(full)) matches.push({ rel, full });
         }
       }
     } else walk(base, 0);
@@ -997,7 +994,10 @@ const executors = {
         else { rgError = err.trim().split('\n').slice(0, 6).join('\n') || `ripgrep exited with code ${code}`; resolve(''); }
       });
     });
-    const rust = await require('./native/files').grep({
+    // Rust answers in ripgrep's place, so only where ripgrep is: without it the answer is grep's or that of Akron's own search.
+    const ownRg = require('./ide/search').resolveRipgrep();
+    const hasRg = ownRg || String(process.env.PATH || '').split(path.delimiter).some((d) => d && fs.existsSync(path.join(d, process.platform === 'win32' ? 'rg.exe' : 'rg')));
+    const rust = hasRg && await require('./native/files').grep({
       mode: mode === 'files_with_matches' ? 'files' : mode, cwd: searchCwd, target: onlyFile || target, pattern: String(pattern), ignoreCase, multiline: !!multiline,
       context: Math.max(0, parseInt(context, 10) || 0), globs: g ? [String(g)] : [], type: type ? String(type) : undefined, maxOut: 8 * 1024 * 1024,
     }, { signal: grepSignal, timeoutMs: grepTimeoutMs });
@@ -1006,8 +1006,7 @@ const executors = {
     let out = rust ? rust.out || '' : await runRg('rg');
     if (out === null) {
       // Not on PATH: the copy that comes with Akron, when this package has one.
-      const own = require('./ide/search').resolveRipgrep();
-      if (own) out = await runRg(own);
+      if (ownRg) out = await runRg(ownRg);
     }
     if (rgError) return 'Error: ' + rgError;
     let unread = ''; // files Akron's own search left out because of their size
@@ -1042,13 +1041,10 @@ const executors = {
     }
     // The root passing the read check does not make every file under it readable (round 25): a search of `~`
     // with a glob reached ~/.ssh keys and denyRead folders. Every matched file is checked like a Read.
-    const readOk = sandbox.readChecker();
+    const readOk = sandbox.isReadAllowed;
     const okCache = new Map();
-    // The search in Rust enters no link, so the real path of what it found is known without asking the disk for each folder.
-    let realTarget = '';
-    if (rust && !onlyFile) { try { realTarget = fs.realpathSync(target); } catch (_) {} }
     const fileOk = (f) => {
-      if (!okCache.has(f)) { let ok = false; try { ok = readOk(path.isAbsolute(f) ? f : path.resolve(searchCwd, f), realTarget && f.startsWith(target) ? realTarget + f.slice(target.length) : '') === true; } catch (_) { ok = false; } okCache.set(f, ok); }
+      if (!okCache.has(f)) { let ok = false; try { ok = readOk(path.isAbsolute(f) ? f : path.resolve(searchCwd, f)) === true; } catch (_) { ok = false; } okCache.set(f, ok); }
       return okCache.get(f);
     };
     let all;

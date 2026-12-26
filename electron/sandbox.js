@@ -251,35 +251,32 @@ function realpathDeep(targetPath) {
 
 // Allow-list match that also accepts the link-resolved form of each (non-glob) pattern, so /var vs /private/var
 // does not lock out legitimate paths while a link pointing outside the folder still fails.
-function withReal(list) {
+function anyMatchReal(list, target) {
   const pats = [];
   for (const pat of list || []) {
     pats.push(pat);
     try { if (typeof pat === 'string' && !/[*?\[{]/.test(pat)) pats.push(realpathDeep(pat)); } catch (_) {}
   }
-  return pats;
+  return anyMatch(pats, target);
 }
-function anyMatchReal(list, target) { return anyMatch(withReal(list), target); }
 
 // Both the path as written and with links resolved.
-function policyTargets(p, real = '') {
+function policyTargets(p) {
   const a = path.resolve(winPrep(expandPath(p)));
   let b = a;
-  try { b = real || realpathDeep(p); } catch (_) {}
+  try { b = realpathDeep(p); } catch (_) {}
   return b === a ? [a] : [a, b];
 }
 
-function credentialRules() {
-  const { files, dirs, ssh } = credentialTargets();
-  const both = (x) => [...new Set([path.resolve(x), realpathOrResolved(x)])];
-  return { fileSet: new Set(files.flatMap(both).map(fold)), dirList: dirs.flatMap(both).map(fold), sshDirs: both(ssh).map(fold) };
-}
-function isProtectedCredentialPath(p) { return protectedBy(p, credentialRules); }
-function protectedBy(p, rules, real = '') {
+function isProtectedCredentialPath(p) {
   try {
     if (!p) return false;
-    const candidates = [...new Set([path.resolve(winPrep(expandPath(p))), real || realpathOrResolved(p)])];
-    const { fileSet, dirList, sshDirs } = rules();
+    const candidates = [...new Set([path.resolve(winPrep(expandPath(p))), realpathOrResolved(p)])];
+    const { files, dirs, ssh } = credentialTargets();
+    const both = (x) => [...new Set([path.resolve(x), realpathOrResolved(x)])];
+    const fileSet = new Set(files.flatMap(both).map(fold));
+    const dirList = dirs.flatMap(both).map(fold);
+    const sshDirs = both(ssh).map(fold);
     for (const target0 of candidates) {
       const target = fold(target0);
       if (fileSet.has(target)) return true;
@@ -422,48 +419,32 @@ function revokeConfigWrite(paths) {
 function revokeConfigWrites() { configGrants.clear(); }
 
 // ---- filesystem ----------------------------------------------------------
-function isReadAllowed(p) { return readChecker()(p); }
-
-/**
- * The read check for the many paths of one search: what does not depend on the path (the credential files, the policy)
- * is worked out once and not again for every file, which took a Glob over 50,000 files twelve seconds. Make a new one
- * for every search. check(p, real): `real` is the path with links resolved, for a caller that knows it.
- */
-function readChecker() {
-  const once = (fn) => { let v; let done = false; return () => { if (!done) { v = fn(); done = true; } return v; }; };
-  const secrets = once(credentialRules);
-  const policy = once(load);
-  const denied = once(() => withReal((policy().sandbox.filesystem || {}).denyRead));
-  const allowed = once(() => withReal((policy().sandbox.filesystem || {}).allowRead));
-  const managed = once(() => withReal((policy().managedSandbox.filesystem || {}).allowRead));
+function isReadAllowed(p) {
+  if (!p) return true;
+  if (isProtectedCredentialPath(p)) {
+    return { allowed: false, reason: `access to Akron credential store is blocked: ${path.basename(String(p))}` };
+  }
+  const pol = load().sandbox;
+  if (!pol.enabled) return true;
+  const fsPol = pol.filesystem || {};
+  const targets = policyTargets(p); // as written and with links resolved
+  if (targets.some((t) => anyMatchReal(fsPol.denyRead, t))) return { allowed: false, reason: `read denied by policy: ${p}` };
   // Spill files (tool output the app itself wrote) stay readable under an allow-list, but only when the path AND
-  // its real target are inside the spills folder, and after the denyRead check below: a link planted under
+  // its real target are inside the spills folder, and after the denyRead check above: a link planted under
   // spills used to pass on path.resolve alone and read any denied file through it (hunt 53).
-  const spills = once(() => {
+  try {
     const spillRoot = path.resolve(path.join((process.env.AUTOBOT_HOME || path.join(os.homedir(), '.autobot')), 'spills'));
-    return [...new Set([spillRoot, realpathOrResolved(spillRoot)].map((r) => fold(r.replace(/\\/g, '/'))))];
-  });
-  return (p, real = '') => {
-    if (!p) return true;
-    if (protectedBy(p, secrets, real)) {
-      return { allowed: false, reason: `access to Akron credential store is blocked: ${path.basename(String(p))}` };
-    }
-    const pol = policy().sandbox;
-    if (!pol.enabled) return true;
-    const fsPol = pol.filesystem || {};
-    const targets = policyTargets(p, real); // as written and with links resolved
-    if (targets.some((t) => anyMatch(denied(), t))) return { allowed: false, reason: `read denied by policy: ${p}` };
-    try {
-      const underSpills = (t) => { const f = fold(String(t).replace(/\\/g, '/')); return spills().some((r) => f === r || f.startsWith(r + '/')); };
-      if (targets.every(underSpills)) return true;
-    } catch (_) {}
-    if (fsPol.allowManagedReadPathsOnly) {
-      if (!targets.every((t) => anyMatch(managed(), t))) return { allowed: false, reason: `read outside managed allow-list: ${p}` };
-    } else if ((fsPol.allowRead || []).length) {
-      if (!targets.every((t) => anyMatch(allowed(), t))) return { allowed: false, reason: `read outside allow-list: ${p}` };
-    }
-    return true;
-  };
+    const roots = [...new Set([spillRoot, realpathOrResolved(spillRoot)].map((r) => fold(r.replace(/\\/g, '/'))))];
+    const underSpills = (t) => { const f = fold(String(t).replace(/\\/g, '/')); return roots.some((r) => f === r || f.startsWith(r + '/')); };
+    if (targets.every(underSpills)) return true;
+  } catch (_) {}
+  if (fsPol.allowManagedReadPathsOnly) {
+    const manAllow = (load().managedSandbox.filesystem || {}).allowRead || [];
+    if (!targets.every((t) => anyMatchReal(manAllow, t))) return { allowed: false, reason: `read outside managed allow-list: ${p}` };
+  } else if ((fsPol.allowRead || []).length) {
+    if (!targets.every((t) => anyMatchReal(fsPol.allowRead, t))) return { allowed: false, reason: `read outside allow-list: ${p}` };
+  }
+  return true;
 }
 
 function isWriteAllowed(p) {
@@ -650,7 +631,6 @@ module.exports = {
   load,
   matches,
   isReadAllowed,
-  readChecker,
   isWriteAllowed,
   protectedConfigWriteReason,
   configWriteVerdict,
