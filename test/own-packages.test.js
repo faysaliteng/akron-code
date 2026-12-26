@@ -30,7 +30,7 @@ function app() {
   write(py, wheel('pandas', '3', py));
   write(path.join(res, 'runtimes', 'node'), { 'lib/node_modules/npm/package.json': '{}', 'bin/node': '' });
   write(contents, { '_CodeSignature/CodeResources': `<key>Resources/runtimes/python/${SITE}/pandas-3.dist-info/RECORD</key>\n<key>Resources/runtimes/node/lib/node_modules/npm/package.json</key>` });
-  return { res, py, node: path.join(res, 'runtimes', 'node'), kept: (...p) => path.join(process.env.AKRON_PARTS_DIR, 'own', ...p) };
+  return { res, py, node: path.join(res, 'runtimes', 'node'), kept: (...p) => path.join(process.env.AKRON_PARTS_DIR, 'added', ...p) };
 }
 
 test('what a person added is kept, what was shipped is not', onlyMac, async () => {
