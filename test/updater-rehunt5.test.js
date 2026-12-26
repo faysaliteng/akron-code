@@ -48,8 +48,8 @@ test('mac swap script waits for the app PID, never swaps under it, and uses open
   assert.match(src, /still running after 60 s/);
   // the abort path sets DONE=1 so the EXIT trap does not open a second copy
   assert.match(src, /DONE=1; exit 0/);
-  // the PID is passed as the 5th argument
-  assert.match(src, /copyDir, String\(opts\.pid \|\| process\.pid\)\]/);
+  // the PID is passed as the 5th argument, the Rust version's shell as the 6th
+  assert.match(src, /copyDir, \.\.\.\(opts\.pid \? \[String\(opts\.pid\)\] : ownPids\(\)\)\]/);
 });
 
 test('mac applyUpdate passes the PID to the script', () => {

@@ -48,12 +48,13 @@ const LOCAL_SIGN_LINES = [
   'fi',
 ];
 
-// The Tauri build (docs/RUST-PORT.md) is treated the same way for now: every release asset is an Electron app, and
-// installing one would replace the Tauri app with the Electron one, so it neither checks, downloads nor installs.
-function isStoreInstall(proc = process) { return Boolean(proc && (proc.windowsStore || proc.mas || proc.akronTauri === true)); }
+// A test build of the Rust version (docs/RUST-PORT.md) is treated the same way: it has another name and identifier than
+// the released app, which every release would put in its place. src-tauri/sidecar/boot.js sets both marks.
+const isTestBuild = (proc = process) => proc.akronTauri === true && proc.akronRelease !== true;
+function isStoreInstall(proc = process) { return Boolean(proc && (proc.windowsStore || proc.mas || isTestBuild(proc))); }
 const STORE_MANAGED_MESSAGE = 'This copy of Akron Code came from the Microsoft Store; updates arrive through the Store.';
-const TAURI_MANAGED_MESSAGE = 'This is the Tauri preview of Akron Code; it has no in-app updates yet. Install a newer preview build by hand.';
-const managedMessage = () => (process.akronTauri === true ? TAURI_MANAGED_MESSAGE : STORE_MANAGED_MESSAGE);
+const TEST_BUILD_MESSAGE = 'This is a test build of Akron Code; it does not update itself. Install a newer one by hand.';
+const managedMessage = () => (isTestBuild() ? TEST_BUILD_MESSAGE : STORE_MANAGED_MESSAGE);
 const storeManagedCheck = (currentVersion) => ({ ok: true, updateAvailable: false, storeManaged: true, currentVersion, latestVersion: currentVersion, message: managedMessage() });
 const storeManagedRefusal = () => ({ ok: false, storeManaged: true, error: managedMessage() });
 
@@ -124,12 +125,12 @@ function archMatchesAssetName(nameLower, platform, arch) {
 }
 
 // Linux install kind: 'appimage' (APPIMAGE set), 'deb' or 'rpm' (system package manager present), else 'other'.
-// The .deb and .rpm install the app under /opt/<product>/. A tar.gz unpacked anywhere else (a home folder) on a
-// Debian or Fedora system is not a package install: offering it a .deb told the user to `sudo apt install` a second
-// copy instead of updating the one they run. With `execPath` given, only an app running from /opt counts.
+// The .deb and .rpm install the app under /opt/<product>/, those of the Rust version under /usr/bin and /usr/lib. A tar.gz
+// unpacked anywhere else (a home folder) on a Debian or Fedora system is not a package install: offering it a .deb told the
+// user to `sudo apt install` a second copy instead of updating the one they run. With `execPath` given, only these count.
 function detectLinuxInstallKind(env = process.env, exists = fs.existsSync, execPath) {
   if (env && env.APPIMAGE) return 'appimage';
-  if (typeof execPath === 'string' && execPath && !execPath.startsWith('/opt/')) return 'other';
+  if (typeof execPath === 'string' && execPath && !/^\/(opt|usr\/(bin|lib))\//.test(execPath)) return 'other';
   try {
     if (exists('/usr/bin/dpkg') || exists('/bin/dpkg')) return 'deb';
     if (exists('/usr/bin/rpm') || exists('/bin/rpm')) return 'rpm';
@@ -848,8 +849,13 @@ function cleanStaleUpdateCopies({ dir = os.tmpdir(), maxAgeMs = 24 * 60 * 60 * 1
   return removed;
 }
 
+// The Rust version is two programs: this Node and the shell that started it, which lives on for a moment and holds the
+// window, the program file and the place of "the one copy that may run". An update has to wait for both.
+const ownPids = (proc = process) => [proc.pid, ...(proc.akronTauri === true && proc.ppid > 1 ? [proc.ppid] : [])].map(String);
+
 // Waits (up to 60 s) for the old process to exit, then runs the new AppImage. Paths are arguments, never interpolated.
-const LINUX_RELAUNCH_SCRIPT = 'i=0; while kill -0 "$1" 2>/dev/null && [ $i -lt 300 ]; do sleep 0.2; i=$((i+1)); done; exec "$2"';
+// $1 and, for the Rust version, $3: what has to be gone first.
+const LINUX_RELAUNCH_SCRIPT = 'i=0; while { kill -0 "$1" 2>/dev/null || { [ -n "$3" ] && kill -0 "$3" 2>/dev/null; }; } && [ $i -lt 300 ]; do sleep 0.2; i=$((i+1)); done; exec "$2"';
 
 function applyLinuxAppImageSwap(stagedPath, currentAppImagePath = process.env.APPIMAGE) {
   if (!stagedPath || !fs.existsSync(stagedPath)) {
@@ -914,7 +920,7 @@ function countRunningWork(deps = {}) {
 
 // Starts the installer and waits briefly: a refused or cancelled start (SmartScreen block, UAC, bad file) must not
 // quit the app. A UAC prompt cancelled later, inside the elevated installer, cannot be seen from here.
-function launchInstaller(file, opts, strategy, extra) {
+function launchInstaller(file, opts, strategy, extra, args = []) {
   const spawnFn = typeof opts.spawn === 'function' ? opts.spawn : spawn;
   const waitMs = Number.isFinite(opts.startCheckMs) ? opts.startCheckMs : 1500;
   const quitApp = typeof opts.quitApp === 'function' ? opts.quitApp : null;
@@ -923,7 +929,7 @@ function launchInstaller(file, opts, strategy, extra) {
     const done = (r) => { if (settled) return; settled = true; resolve(r); };
     const fail = (why) => done({ ok: false, error: `The installer did not start (${why})`, strategy });
     try {
-      child = spawnFn(file, [], { detached: true, stdio: 'ignore', ...extra });
+      child = spawnFn(file, args, { detached: true, stdio: 'ignore', ...extra });
     } catch (e) { return fail(e && e.message ? e.message : String(e)); }
     if (child && typeof child.once === 'function') {
       child.once('error', (e) => { failed = (e && e.message) || 'error'; fail(failed); });
@@ -987,7 +993,8 @@ function applyUpdate(stagedPath, opts = {}) {
             'set -e',
             'DONE=0',
             // A shell function sees its own arguments, not the script's, so the trap works on copies taken first.
-            'T_EXTRACT="$1"; T_APP="$3"; T_COPY="$4"; PID="$5"',
+            'T_EXTRACT="$1"; T_APP="$3"; T_COPY="$4"; PID="$5"; SHELL_PID="$6"',
+            'alive() { kill -0 "$PID" 2>/dev/null || { [ -n "$SHELL_PID" ] && kill -0 "$SHELL_PID" 2>/dev/null; }; }',
             'finish() {',
             '  if [ "$DONE" != 1 ]; then',
             '    if [ -d "$T_APP.bak" ]; then rm -rf "$T_APP" || true; mv "$T_APP.bak" "$T_APP" || true; fi',
@@ -999,8 +1006,8 @@ function applyUpdate(stagedPath, opts = {}) {
             'trap finish EXIT',
             // Wait for the running app to really exit (it may hold back its quit to close terminals), up to 60 s.
             // If it is still alive then, leave the old app alone: never swap a bundle under a running process.
-            'i=0; while kill -0 "$PID" 2>/dev/null && [ "$i" -lt 300 ]; do sleep 0.2; i=$((i+1)); done',
-            'if kill -0 "$PID" 2>/dev/null; then',
+            'i=0; while alive && [ "$i" -lt 300 ]; do sleep 0.2; i=$((i+1)); done',
+            'if alive; then',
             '  echo "$(date) akron update: the app is still running after 60 s; the update was not installed" >> "${TMPDIR:-/tmp}/akron-update.log" || true',
             '  DONE=1; exit 0',
             'fi',
@@ -1015,7 +1022,7 @@ function applyUpdate(stagedPath, opts = {}) {
             'open "$3" || true',
             'rm -rf "$3.bak" || true',
           ].join('\n');
-          spawn('/bin/zsh', ['-c', sh, 'akron-update', tmpExtract, stagedPath, targetApp, copyDir, String(opts.pid || process.pid)], { detached: true, stdio: 'ignore' }).unref();
+          spawn('/bin/zsh', ['-c', sh, 'akron-update', tmpExtract, stagedPath, targetApp, copyDir, ...(opts.pid ? [String(opts.pid)] : ownPids())], { detached: true, stdio: 'ignore' }).unref();
           handedOff = true;
           // The script above waits for this app to end. Packages a person added to the Python or Node inside it are kept first.
           if (quitApp) Promise.race([require('./own-packages').keep(path.join(targetApp, 'Contents', 'Resources')), new Promise((r) => { setTimeout(r, 20000).unref(); })]).then(quitApp, quitApp);
@@ -1039,7 +1046,9 @@ function applyUpdate(stagedPath, opts = {}) {
         return { ok: true, launched: verifiedOriginal, path: verifiedOriginal, strategy: 'win-portable', manualInstall: true, installed: false,
           message: 'Downloaded ' + path.basename(verifiedOriginal) + '. This is the portable Akron Code: quit Akron, then use this file in place of the old portable .exe.' };
       }
-      return launchInstaller(stagedPath, opts, 'win-nsis', { windowsHide: false }).then((r) => { if (!r.ok) dropCopy(); return r; });
+      // The Rust version updates itself without questions: a bar, then the app again (/P /R), the shortcuts as they are.
+      const quiet = process.akronTauri === true ? ['/P', '/R', '/UPDATE'] : [];
+      return launchInstaller(stagedPath, opts, 'win-nsis', { windowsHide: false }, quiet).then((r) => { if (!r.ok) dropCopy(); return r; });
     } else {
       if (/\.tar\.gz$/i.test(stagedPath)) {
         // Extract next to the verified download (the updates folder), never inside the temp copy folder that is deleted later.
@@ -1078,7 +1087,8 @@ function applyUpdate(stagedPath, opts = {}) {
       }
       if (swapped.swapped) {
         // The old app still holds the single-instance lock: start the new copy only once this PID is gone.
-        spawn('/bin/sh', ['-c', LINUX_RELAUNCH_SCRIPT, 'sh', String(process.pid), swapped.target], { detached: true, stdio: 'ignore' }).unref();
+        const [pid, ...shell] = ownPids();
+        spawn('/bin/sh', ['-c', LINUX_RELAUNCH_SCRIPT, 'sh', pid, swapped.target, ...shell], { detached: true, stdio: 'ignore' }).unref();
         if (quitApp) quitApp();
         return swapped;
       }
@@ -1208,7 +1218,7 @@ module.exports = {
   LOCAL_SIGN_LINES,
   isStoreInstall,
   STORE_MANAGED_MESSAGE,
-  TAURI_MANAGED_MESSAGE,
+  TEST_BUILD_MESSAGE,
   LINUX_RELAUNCH_SCRIPT,
   makeSafeFetch,
   isStrictSemver,

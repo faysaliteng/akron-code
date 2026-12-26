@@ -41,6 +41,9 @@ channel.connect().then(async (hello) => {
   const electron = require(shimPath);
   if (drive) require('./drive').start(drive);
   electron.init(hello);
+  process.akronRelease = hello.release === true; // else a test build: it takes no updates and enters itself nowhere
+  if (hello.store === true) process.windowsStore = true; // as Electron says it of a copy from the Microsoft Store
+  process.argv.push(...(hello.links || [])); // where electron/main.js looks for the link that started the app
   if (!(await require('./alone').alone(electron, appRoot))) { electron.app.exit(0); return; }
   // Electron main-process extras that electron/lifecycle.js installs only when it sees Electron itself.
   try { const lc = require(path.join(appRoot, 'electron', 'lifecycle.js')); lc.installRejectionLogger(); lc.installQuitHooks(electron.app); } catch (_) {}

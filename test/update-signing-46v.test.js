@@ -183,7 +183,7 @@ test('Install re-checks the file on a private copy and opens only that copy', ()
     assert.equal(bad.ok, false); assert.match(bad.error, /changed after it was verified/);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   const src = fs.readFileSync(path.join(ROOT, 'electron', 'updater.js'), 'utf8');
-  assert.match(src, /spawn\('\/bin\/zsh', \['-c', sh, 'akron-update', tmpExtract, stagedPath, targetApp, copyDir, String\(opts\.pid \|\| process\.pid\)\]/);
+  assert.match(src, /spawn\('\/bin\/zsh', \['-c', sh, 'akron-update', tmpExtract, stagedPath, targetApp, copyDir, \.\.\.\(opts\.pid \? \[String\(opts\.pid\)\] : ownPids\(\)\)\]/);
   assert.doesNotMatch(src, /ditto -x -k "\$\{stagedPath\}"/, 'no path is pasted into the shell text');
   const ipc = fs.readFileSync(path.join(ROOT, 'electron', 'ipc', 'ipc-features-2.js'), 'utf8');
   assert.match(ipc, /expectSha256: sha,/);

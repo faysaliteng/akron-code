@@ -40,7 +40,22 @@ pub fn hello(app: &AppHandle) -> Value {
         "theme": system_theme(app),
         "resourceDir": bridge::resources(app),
         "devUrl": bridge::get().and_then(|b| b.dev_url.clone()),
+        "release": app.config().identifier != crate::ops::system::TEST_ID,
+        "store": from_store(),
+        "links": links(std::env::args_os().skip(1)),
     })
+}
+
+/// A copy from the Microsoft Store runs from its package folder, which nothing else can write to.
+fn from_store() -> bool {
+    cfg!(windows) && std::env::current_exe().map(|p| p.to_string_lossy().contains("\\WindowsApps\\")).unwrap_or(false)
+}
+
+/// The app's links among the words this program was started with: Windows and Linux hand a link over that way, and Node,
+/// which acts on it, was started with words of its own.
+fn links(args: impl Iterator<Item = std::ffi::OsString>) -> Vec<String> {
+    let link = |a: &String| ["akron://", "helio://"].iter().any(|p| a.get(..p.len()).is_some_and(|s| s.eq_ignore_ascii_case(p)));
+    args.filter_map(|a| a.into_string().ok()).filter(link).collect()
 }
 
 fn system_theme(app: &AppHandle) -> &'static str {
@@ -140,9 +155,7 @@ fn page_process() -> Value {
         "windows" => "win32",
         other => other,
     };
-    // A copy from the Microsoft Store runs from its package folder, which nothing else can write to.
-    let store = cfg!(windows) && std::env::current_exe().map(|p| p.to_string_lossy().contains("\\WindowsApps\\")).unwrap_or(false);
-    json!({ "env": env, "platform": platform, "windowsStore": store, "mas": false, "versions": {} })
+    json!({ "env": env, "platform": platform, "windowsStore": from_store(), "mas": false, "versions": {} })
 }
 
 /// `seed`: what the Electron version kept in the page's storage, once, at the first start (sidecar/electron-shim/seed.js).
@@ -943,5 +956,16 @@ fn mime_for(p: &Path) -> &'static str {
         "mp4" => "video/mp4",
         "txt" | "md" => "text/plain; charset=utf-8",
         _ => "application/octet-stream",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_links_of_the_app_are_handed_on() {
+        let given = ["--hidden", "akron://chat/1", "HELIO://old", "https://akroncode.dev", "akron:/x", "ä", ""].map(std::ffi::OsString::from);
+        assert_eq!(links(given.into_iter()), ["akron://chat/1", "HELIO://old"]);
     }
 }

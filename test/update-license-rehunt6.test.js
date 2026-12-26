@@ -19,7 +19,7 @@ test('Settings: a missing window.confirm never forces the install', () => {
 test('Linux relaunch waits for the old PID to exit before starting the new AppImage', async () => {
   const { LINUX_RELAUNCH_SCRIPT } = require('../electron/updater');
   const src = fs.readFileSync(path.join(root, 'electron/updater.js'), 'utf8');
-  assert.ok(/spawn\('\/bin\/sh', \['-c', LINUX_RELAUNCH_SCRIPT, 'sh', String\(process\.pid\), swapped\.target\]/.test(src));
+  assert.ok(/spawn\('\/bin\/sh', \['-c', LINUX_RELAUNCH_SCRIPT, 'sh', pid, swapped\.target, \.\.\.shell\]/.test(src));
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'akron-relaunch-'));
   const marker = path.join(dir, 'marker with space');
   const target = path.join(dir, 'new app.sh');

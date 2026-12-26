@@ -6,7 +6,7 @@ use tauri::AppHandle;
 
 /// The identifier of test builds (tauri.conf.json). They never enter themselves for login or for akron:// links: those
 /// belong to the Akron Code that is installed on the same computer.
-const TEST_ID: &str = "com.akronbot.tauri";
+pub const TEST_ID: &str = "com.akronbot.tauri";
 
 pub fn run(app: &AppHandle, name: &str, a: &Value) -> Result<Value, String> {
     let release = app.config().identifier != TEST_ID;
