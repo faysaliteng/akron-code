@@ -151,6 +151,7 @@ function stripSensitiveDiff(text) {
 
 async function generateCommitMessage(opts = {}) {
   const { provider, orchestrator, cwd = process.cwd() } = opts;
+  await require('../parts').needAll(['git']);
   let diff = '';
   try {
     diff = execFileSync('git', gitArgsFor(['diff', '--cached', '--stat'], cwd), { cwd, encoding: 'utf8', windowsHide: true, timeout: 4000, stdio: ['ignore', 'pipe', 'pipe'] }).trim();

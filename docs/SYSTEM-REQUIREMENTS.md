@@ -59,9 +59,12 @@ So a working Akron window with two agents attached uses about **1.6 GB** (1,189 
 | Akron Code.app (1.7.43) | 3.3 GB |
 | Akron Code Demo.app (1.7.47) | 3.1 GB |
 | Akron Code Demo.app (1.7.51), 5 Dec 2026 14:17 CET | 1.3 GB |
+| Akron Code.app for the Mac (1.8.71, built 26 Dec 2026), without Git, Python, Node.js, the language servers and ffmpeg | 453 MB; the same version with them inside 1,610 MB |
 | Agent CLIs installed on first use (1.7.51 data folder, all eight) | 2.4 GB: Codex 614 MB, Antigravity 475 MB, Claude Code 393 MB, Grok 366 MB, OpenCode 225 MB, Copilot 213 MB, Gemini 96 MB, Kimi 51 MB |
 
 Since 1.7.50 the Mac and Linux builds no longer carry the agent CLIs: each one downloads the first time it is used, into Akron's data folder. The bundle still holds Node.js, Git, Python (555 MB together) and the core language servers (153 MB). The app binary is `arm64` only (`lipo -archs`) and its `LSMinimumSystemVersion` is `12.0`.
+
+The Mac build after 1.8.71 no longer carries Git, Python, Node.js, the language servers and ffmpeg either. Akron uses the ones on the computer; what is missing is fetched the first time a job needs it, into Akron's data folder: Git 42 MB (157 MB unpacked), Python 47 MB (203), Node.js 29 MB (124), ffmpeg 16 MB (55), each group of language servers 2 to 9 MB (15 to 118). All of it together is 156 MB to download and 820 MB on disk.
 
 ## How the minimums were chosen
 

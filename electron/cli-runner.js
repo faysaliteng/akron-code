@@ -2135,6 +2135,10 @@ async function warmCliWorker(provider, opts = {}) {
   const resolved = await resolveCliBinary(provider, { runtimes: opts.runtimes, resolveBin: opts.resolveBin, userRuntimesDir: opts.userRuntimesDir });
   if (!resolved || !resolved.bin || !fs.existsSync(resolved.bin)) return null;
 
+  // Made ready before anybody wrote a message: no reason to fetch Node for the CLI or Git for the folder (parts.js).
+  const parts = require('./parts');
+  if (parts.lacks(resolved.bin) || (parts.missing('git') && parts.gitWanted(['status'], cwd))) return null;
+
   const kind = resolved.kind;
   const binBase = path.basename(String(resolved.bin)).toLowerCase();
   if (kind === 'antigravity' || binBase.startsWith('gemini')) {
@@ -2614,6 +2618,13 @@ async function runCliTurn({
     err.code = 'cli_binary_missing';
     err.retryable = true;
     throw err;
+  }
+
+  // Gemini, Kimi and Copilot are Node scripts: a computer without Node gets it before the turn starts (parts.js).
+  const parts = require('./parts');
+  if (!spawnImpl && parts.missing('node') && parts.idOfScript(resolved.bin) === 'node') {
+    const got = await parts.needAll(['node'], { signal });
+    if (!got.ok && got.code !== 'stopped') throw Object.assign(new Error(`${got.error} Press Retry when it can be fetched.`), { code: 'cli_binary_missing', retryable: true });
   }
 
   // A remote environment: only Claude Code can be held to the remote host (remote-turn.js).
@@ -3655,7 +3666,7 @@ async function probeCliModels(provId, bin, opts = {}) {
   if (id === 'chatgpt' || id === 'codex') {
     if (!bin) return [];
     try {
-      return await require('./codex-app-server').listModels({ bin, env: buildCliRuntimeEnv('codex', path.basename(String(bin)).toLowerCase(), {}) });
+      return await require('./codex-app-server').listModels({ bin, env: require('./parts').quiet(buildCliRuntimeEnv('codex', path.basename(String(bin)).toLowerCase(), {})) });
     } catch (_) { return []; }
   }
   if (!bin) return [];
@@ -3685,7 +3696,7 @@ async function probeCliModels(provId, bin, opts = {}) {
   // kills the whole tree (the .cmd's cmd.exe and its node child), and the reason is kept on the result.
   const platform = opts.platform || process.platform;
   const spawnImpl = winSafeSpawn(typeof opts.spawnImpl === 'function' ? opts.spawnImpl : spawn, platform);
-  const env = buildCliRuntimeEnv(id, baseName, opts.provider || {});
+  const env = require('./parts').quiet(buildCliRuntimeEnv(id, baseName, opts.provider || {}));
   const MAX_OUT = 1024 * 1024;
   return new Promise((resolve) => {
     let child = null;

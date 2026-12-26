@@ -12,6 +12,7 @@ const { spawn } = require('child_process');
 const { sealedEnv } = require('../../test/helpers/sealed-env');
 
 const freePort = () => new Promise((r) => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => r(port)); }); });
+const SLOW = Math.max(1, Number(process.env.AKRON_SLOW) || 1); // longer limits on a busy computer
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Helpers in the page: what a person sees and does. */
@@ -24,7 +25,16 @@ T.type = (e, text) => { if (!e) throw new Error('nothing to type into'); e.focus
 T.key = (e, key, more = {}) => { const o = { key, code: more.code || (key.length === 1 ? 'Key' + key.toUpperCase() : key), keyCode: { Enter: 13, Escape: 27, Tab: 9 }[key] || key.toUpperCase().charCodeAt(0), bubbles: true, cancelable: true, composed: true, ...more }; e = e || document.activeElement || document.body; const go = e.dispatchEvent(new KeyboardEvent('keydown', o)); e.dispatchEvent(new KeyboardEvent('keyup', o)); return go; };
 })()`;
 
-async function launch({ bin, unseen = true, packaged = false, home = null, env = {}, args = [], timeout = 45000, onLog = null } = {}) {
+/** The whole screen as a picture. Only for a computer that nobody sits at (GitHub's machines): it shows everything. */
+function screen(file) {
+  const { execFileSync } = require('child_process');
+  if (process.platform === 'win32') execFileSync('powershell', ['-NoProfile', '-Command', `Add-Type -AssemblyName System.Windows.Forms,System.Drawing; $b=[System.Windows.Forms.SystemInformation]::VirtualScreen; $p=New-Object System.Drawing.Bitmap $b.Width,$b.Height; [System.Drawing.Graphics]::FromImage($p).CopyFromScreen($b.Location,[System.Drawing.Point]::Empty,$b.Size); $p.Save('${file.replace(/'/g, "''")}')`], { timeout: 30000, stdio: 'ignore' });
+  else if (process.platform === 'darwin') execFileSync('/usr/sbin/screencapture', ['-x', file], { timeout: 10000 });
+  else execFileSync('import', ['-window', 'root', file], { timeout: 20000, stdio: 'ignore' }); // ImageMagick
+  return { bytes: fs.statSync(file).size };
+}
+
+async function launch({ bin, unseen = true, packaged = false, asPerson = false, home = null, env = {}, args = [], timeout = 45000, onLog = null } = {}) {
   const root = home || fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'akron-drive-')));
   const token = crypto.randomBytes(24).toString('hex');
   let sock = null; let got; const connected = new Promise((r) => { got = r; });
@@ -47,7 +57,7 @@ async function launch({ bin, unseen = true, packaged = false, home = null, env =
   const base = sealedEnv(process.env, { root, realHome: os.homedir() });
   const e = {
     ...base,
-    PATH: process.platform === 'win32' ? base.PATH : '/usr/bin:/bin:/usr/sbin:/sbin', // finds no AI tool of the person at this computer
+    ...(process.platform === 'win32' ? {} : { PATH: '/usr/bin:/bin:/usr/sbin:/sbin' }), // finds no AI tool of the person at this computer; Windows may call it Path
     AKRON_BRIDGE_PORT: String(await freePort()), // 8766 may belong to the copy in use
     AKRON_DISABLE_DOCTOR: '1',
     CFFIXED_USER_HOME: base.HOME, // WebKit's own storage follows this, not HOME
@@ -56,6 +66,9 @@ async function launch({ bin, unseen = true, packaged = false, home = null, env =
     AKRON_NO_DIALOG: '1',
     ...(unseen ? { AKRON_UNSEEN: '1' } : {}),
     ...(packaged ? {} : { AKRON_DRIVE_UNPACKAGED: '1' }),
+    // As a person starts it, with the first-run setup. The mark for windows is off, AKRON_TEST stays on (it keeps the app away from the person's real accounts); the AI tools it would fetch and
+    // update by itself still stay away.
+    ...(asPerson ? { AKRON_NO_DIALOG: '', AKRON_ISOLATE_RUNTIMES: '1' } : {}),
     ...env,
   };
   const t0 = Date.now();
@@ -65,7 +78,7 @@ async function launch({ bin, unseen = true, packaged = false, home = null, env =
   for (const s of [child.stdout, child.stderr]) s.on('data', (d) => { log += d; if (onLog) onLog(String(d)); });
   const ask = (m, ms = 30000) => new Promise((resolve, reject) => {
     if (gone) { reject(new Error(`the app ${gone}\n${log.slice(-1500)}`)); return; }
-    const id = next++; const t = setTimeout(() => { waiting.delete(id); reject(new Error(`no answer in ${ms} ms: ${m.op} ${String(m.js || '').slice(0, 200)}`)); }, ms);
+    const id = next++; const t = setTimeout(() => { waiting.delete(id); reject(new Error(`no answer in ${ms} ms: ${m.op} ${String(m.js || '').slice(0, 200)}`)); }, ms * SLOW);
     waiting.set(id, { resolve: (v) => { clearTimeout(t); resolve(v); }, reject: (x) => { clearTimeout(t); reject(x); } });
     sock.write(`${JSON.stringify({ id, ...m })}\n`);
   });
@@ -77,7 +90,7 @@ async function launch({ bin, unseen = true, packaged = false, home = null, env =
     held: () => ask({ op: 'held' }),
     answer: (what, v) => ask({ op: 'answer', for: what, v }),
     async until(js, { ms = 15000, w, what = js } = {}) {
-      const end = Date.now() + ms; let last;
+      const end = Date.now() + ms * SLOW; let last;
       for (;;) {
         try { const v = await app.page(`(async () => { const v = ${js}; const r = await v; return r instanceof Node ? true : (r || false); })()`, { w }); if (v) return v; } catch (x) { last = x; }
         if (Date.now() > end || gone) throw new Error(`not in ${ms} ms: ${what}${last ? ` (${last.message.split('\n')[0]})` : ''}${gone ? `; the app ${gone}` : ''}`);
@@ -85,8 +98,9 @@ async function launch({ bin, unseen = true, packaged = false, home = null, env =
       }
     },
     click: (text, o = {}) => app.until(`(() => { const e = __t.byText(${JSON.stringify(text)}${o.in ? `, ${JSON.stringify(o.in)}` : ''}); return e ? __t.click(e) : false; })()`, { ...o, what: `click "${text}"` }),
-    /** A picture of the app's own largest window (macOS), wherever it stands; nothing else on the screen is in it. */
+    /** macOS: the app's own largest window, wherever it stands; nothing else on the screen is in it. Elsewhere, when the app is shown, the whole screen. */
     shot(file) {
+      if (process.platform !== 'darwin') { if (unseen) throw new Error('an unseen window has no picture on this system'); return screen(file); }
       const { execFileSync } = require('child_process');
       const js = `ObjC.import('CoreGraphics'); ObjC.import('Foundation'); const l = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(0, 0))); JSON.stringify(l.filter((w) => w.kCGWindowOwnerPID === ${child.pid}).map((w) => ({ id: w.kCGWindowNumber, w: w.kCGWindowBounds.Width, h: w.kCGWindowBounds.Height, x: w.kCGWindowBounds.X, on: w.kCGWindowIsOnscreen })))`;
       const list = JSON.parse(execFileSync('/usr/bin/osascript', ['-l', 'JavaScript', '-e', js], { encoding: 'utf8', timeout: 10000 }));
@@ -97,7 +111,7 @@ async function launch({ bin, unseen = true, packaged = false, home = null, env =
     },
     sleep,
     async quit({ keep = Boolean(home) } = {}) {
-      if (!gone) { ask({ op: 'quit' }).catch(() => {}); await Promise.race([exited, sleep(8000)]); }
+      if (!gone) { ask({ op: 'quit' }).catch(() => {}); await Promise.race([exited, sleep(8000 * SLOW)]); }
       const clean = Boolean(gone);
       if (!gone) { child.kill('SIGKILL'); await exited; }
       server.close();
@@ -105,10 +119,10 @@ async function launch({ bin, unseen = true, packaged = false, home = null, env =
       return clean;
     },
   };
-  const early = await Promise.race([connected.then(() => null), exited, sleep(timeout).then(() => `did not connect in ${timeout} ms`)]);
+  const early = await Promise.race([connected.then(() => null), exited, sleep(timeout * SLOW).then(() => `did not connect in ${timeout} ms`)]);
   if (early) { child.kill('SIGKILL'); server.close(); throw new Error(`the app ${early}\n${log.slice(-3000)}`); }
   app.connectedMs = Date.now() - t0;
   return app;
 }
 
-module.exports = { launch, sleep };
+module.exports = { launch, screen, sleep };

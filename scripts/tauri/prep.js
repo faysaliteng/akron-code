@@ -41,6 +41,16 @@ function placeNode() {
   try { fs.rmSync(dest, { force: true }); } catch (_) {}
   if (release) fs.copyFileSync(src, dest); else fs.symlinkSync(src, dest);
   fs.chmodSync(dest, 0o755);
+  // Node's own list of internal names (22 MB) is of no use in the app. The system's `strip -x` keeps the names that native
+  // modules look for; the changed program needs a new signature, and it has to start before it goes on.
+  if (release && process.platform === 'darwin') {
+    execFileSync('/usr/bin/strip', ['-x', dest], { stdio: 'ignore' });
+    execFileSync('/usr/bin/codesign', ['-f', '-s', '-', '--options', 'runtime', '--entitlements', path.join(TAURI, 'entitlements.mac.plist'), dest], { stdio: 'ignore' });
+    const probe = "const fs=require('fs');process.dlopen({exports:{}},process.argv[1]);console.log('loads')";
+    const addon = path.join(ROOT, 'node_modules', 'node-pty', 'prebuilds', `darwin-${process.arch}`, 'pty.node');
+    const runsHere = triple.startsWith(process.arch === 'arm64' ? 'aarch64' : 'x86_64');
+    if (runsHere && fs.existsSync(addon) && execFileSync(dest, ['-e', probe, addon], { encoding: 'utf8' }).trim() !== 'loads') throw new Error('Node does not load native modules after strip');
+  }
   console.log(`sidecar node (${release ? 'copy' : 'link'}):`, path.relative(ROOT, dest), '<-', src, execFileSync(src, ['-v'], { encoding: 'utf8' }).trim());
 }
 
@@ -48,9 +58,11 @@ const RUNTIMES = { node: ['node.exe', 'bin/node'], git: ['cmd/git.exe', 'bin/git
 
 /** The app and its resources as package.json "build" lists them (scripts/tauri/stage.js), then the seal over the app. */
 async function stage() {
-  const { appFiles, resourceFiles, put } = require('./stage');
+  const { appFiles, resourceFiles, put, withoutParts } = require('./stage');
   const STAGE = path.join(ROOT, '.tauri-stage');
-  const build = JSON.parse(JSON.stringify(require('../../package.json').build));
+  const triple = targetTriple();
+  const arch = /^(aarch64|arm64)/.test(triple) ? 'arm64' : 'x64';
+  const build = await withoutParts(ROOT, require('../../package.json').build, process.platform, arch);
   fs.rmSync(STAGE, { recursive: true, force: true });
   if (!fs.existsSync(path.join(ROOT, 'dist', 'index.html'))) throw new Error('dist/ is missing: run `npm run build` first');
   // The licence gate ships protected, exactly as in the Electron build.
@@ -75,8 +87,6 @@ async function stage() {
     const dir = path.join(res, 'runtimes', id);
     if (fs.existsSync(dir) && !fs.existsSync(path.join(dir, rel[process.platform === 'win32' ? 0 : 1]))) throw new Error(`vendor/runtimes/${id} was made for another platform`);
   }
-  const triple = targetTriple();
-  const arch = /^(aarch64|arm64)/.test(triple) ? 'arm64' : 'x64';
   const speech = require('../speech-engine');
   await speech.put({ to: path.join(res, 'speech-engine'), platform: process.platform, arch });
   if (process.platform === 'darwin') {

@@ -113,6 +113,8 @@ function bundledRuntimeDir() {
   return '';
 }
 
+require('../parts').events.on('part', (ev) => broadcast(ev)); // "Python: fetching 12 of 53 MB" in the status bar
+
 function getRuntimes() {
   if (!runtimesHandle) {
     runtimesHandle = createRuntimes({
@@ -207,7 +209,7 @@ async function startRuntimes() {
     const rt = getRuntimes();
     await rt.hydrateBundled().catch(() => {});
     // Old AI-tool versions: retried every startup, after the window has settled.
-    { const t = setTimeout(() => { rt.pruneAll().catch(() => {}); }, 90000); if (t && typeof t.unref === 'function') t.unref(); }
+    { const t = setTimeout(() => { rt.pruneAll().catch(() => {}); require('../parts').tidy().catch(() => {}); require('../own-packages').keep().then(() => require('../parts').needOwn()).catch(() => {}); }, 90000); if (t && typeof t.unref === 'function') t.unref(); }
     const prefix = await runtimePathPrefix();
     await syncClientVersions();
     if (prefix) {
@@ -281,7 +283,7 @@ async function startRuntimes() {
           .then(async (done) => {
             if (process.env.AKRON_NO_DIALOG === '1') return;
             const lspRes = depManager && typeof depManager.checkAndUpdateInstalledLsps === 'function'
-              ? await depManager.checkAndUpdateInstalledLsps({ apply: true }).catch(() => null)
+              ? await depManager.checkAndUpdateInstalledLsps({ apply: true, unattended: true }).catch(() => null)
               : null;
             // Unattended: plugins are only CHECKED (an update can bring new agents, commands and skills); the user
             // applies them from Settings or the status bar, unless they set that plugin to auto-apply (hunt 42).

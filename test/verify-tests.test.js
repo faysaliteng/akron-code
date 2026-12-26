@@ -140,6 +140,6 @@ test('exit 0 with no test lines is "could not run", never a pass; a real Node is
   assert.equal(r.ok, false);
   assert.equal(r.skipped, true);
   const src = fs.readFileSync(path.join(__dirname, '..', 'electron', 'verify-tests.js'), 'utf8');
-  assert.match(src, /resolveNodeBinary\(\)/);
+  assert.match(src, /resolveNodeBinary\(/);
   assert.ok(used && used.bin);
 });

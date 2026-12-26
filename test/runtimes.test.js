@@ -865,6 +865,35 @@ aok('a new CLI that starts cleanly but prints only a Node warning still installs
   } finally { await reg.close(); }
 });
 
+// Gemini and Kimi are scripts for Node. Without Node on the computer (electron/parts.js) the first start of a new one
+// cannot be tried; the checksum has been checked, and Node comes with the first turn, not with the update.
+aok('a CLI that is a script for Node installs on a computer without Node', async () => {
+  const reg = await startRegistry();
+  const parts = require('../electron/parts');
+  const list = process.env.AKRON_PARTS_LIST;
+  try {
+    const mgr = createRuntimes(reg.opts());
+    const script = makeTgz('claude-script', { 'bin/claude.exe': '#!/usr/bin/env node\nprocess.exit(3);\n' });
+    const sri = 'sha512-' + require('crypto').createHash('sha512').update(fs.readFileSync(script)).digest('base64');
+    reg.routes.set('/@anthropic-ai/claude-code-' + SUFFIX + '/latest', (req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ version: '3.3.0', dist: { tarball: reg.base() + '/t/script.tgz', integrity: sri } }));
+    });
+    reg.routes.set('/t/script.tgz', (req, res) => {
+      res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': fs.statSync(script).size });
+      res.end(fs.readFileSync(script));
+    });
+    await assert.rejects(() => mgr.install('claude-code'), /does not run/, 'with Node here it is tried, as before');
+    process.env.AKRON_PARTS_DIR = path.join(TMP, 'parts-none');
+    process.env.AKRON_PARTS_LIST = path.join(TMP, 'parts-list.json');
+    fs.writeFileSync(process.env.AKRON_PARTS_LIST, JSON.stringify({ base: 'https://github.com/nobody/nothing/', parts: { node: { [`${process.platform}-${process.arch}`]: { version: '1', file: 'node.tar.zst', size: 1, sha256: 'a'.repeat(64), unpacked: 1 } } } }));
+    parts._reset();
+    parts.standIn('node', true);
+    assert.strictEqual(parts.missing('node'), true);
+    assert.strictEqual((await mgr.install('claude-code')).version, '3.3.0');
+  } finally { parts._reset(); process.env.AKRON_PARTS_LIST = list; delete process.env.AKRON_PARTS_DIR; await reg.close(); }
+});
+
 ok('Node warning lines are never read as the CLI version', () => {
   assert.strictEqual(rt.parseVersion('(node:12844) [DEP0180] DeprecationWarning: Node.js 24.1.0 says hi\n(Use `node --trace-deprecation ...` to show where the warning was created)\n0.72.1'), '0.72.1');
   assert.strictEqual(rt.parseVersion('(node:1) Warning: 1.2.3 is old'), '');

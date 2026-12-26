@@ -396,7 +396,7 @@ function rewriteName(text, newName) {
 function existingSkillNames(dirs, ownPrefix) {
   const names = new Set();
   const roots = [
-    path.join(__dirname, '..', 'resources', 'skills'),
+    require('./store').BUNDLED_SKILLS_DIR,
     path.join(os.homedir(), '.claude', 'skills'),
     dirs.skills,
   ];

@@ -185,7 +185,7 @@ function createClient(deps = {}) {
       let c = await tryConnect();
       if (!c && start) {
         const nodeBin = deps.nodeBin || require('../paths').resolveNodeBinary();
-        if (!nodeBin) throw new Error('No Node runtime to run the terminal host');
+        if (!nodeBin) { require('../parts').want('node'); throw new Error('No Node runtime to run the terminal host'); }
         fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
         try { fs.unlinkSync(path.join(dir, 'host.json')); } catch (_) {}
         const env = { ...process.env };

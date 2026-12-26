@@ -6,12 +6,12 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
-const net = require('node:net');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
 const ROOT = path.join(__dirname, '..');
 const codec = require('../src-tauri/bridge/codec');
+const { fakeShell } = require('./helpers/fake-shell');
 
 test('codec keeps what structured clone keeps: bytes, dates, maps, sets, errors, undefined, NaN', () => {
   const v = {
@@ -35,44 +35,6 @@ test('codec keeps what structured clone keeps: bytes, dates, maps, sets, errors,
   assert.equal(codec.decode(codec.encode(undefined)), undefined, 'a handler that returns nothing gives the page undefined, as in Electron');
   assert.deepEqual(codec.decode(codec.encode([undefined])), [undefined], 'invoke(channel, undefined) keeps its argument');
 });
-
-// ---- a fake Rust shell speaking the real protocol
-function fakeShell() {
-  const token = 'ab'.repeat(32);
-  const got = [];
-  const waiters = [];
-  let sock = null; let stateNo = 0;
-  const server = net.createServer((s) => {
-    let buf = ''; let authed = false;
-    s.setEncoding('utf8');
-    s.on('data', (d) => {
-      buf += d; let nl;
-      while ((nl = buf.indexOf('\n')) >= 0) {
-        const line = buf.slice(0, nl); buf = buf.slice(nl + 1);
-        if (!authed) { authed = line === token; if (authed) { sock = s; s.write(JSON.stringify({ t: 'hello', displays: [], theme: 'dark' }) + '\n'); } else s.destroy(); continue; }
-        const m = JSON.parse(line);
-        if (m.t === 'host') {
-          // Answer like the shell: window ops return a state snapshot.
-          const v = m.op.startsWith('window.') ? { no: ++stateNo, x: 10, y: 20, width: 900, height: 700, visible: true, focused: false, maximized: false, minimized: false, fullscreen: false } : (m.op === 'dialog.open' ? { canceled: false, filePaths: ['/tmp/x'] } : null);
-          s.write(JSON.stringify({ t: 'hostResult', id: m.id, ok: true, v }) + '\n');
-        }
-        got.push(m);
-        for (const w of waiters.splice(0)) w();
-      }
-    });
-  });
-  const send = (m) => { if (m.s) m.s = { no: ++stateNo, ...m.s }; sock.write(JSON.stringify(m) + '\n'); }; // every state has a number, as in host.rs
-  const until = async (pred, ms = 3000) => {
-    const end = Date.now() + ms;
-    for (;;) {
-      const hit = got.find(pred);
-      if (hit) return hit;
-      if (Date.now() > end) throw new Error('timed out waiting for a message from the sidecar');
-      await new Promise((r) => { waiters.push(r); setTimeout(r, 50); });
-    }
-  };
-  return new Promise((r) => server.listen(0, '127.0.0.1', () => r({ port: server.address().port, token, got, send, until, close: () => { try { sock && sock.destroy(); } catch (_) {} server.close(); } })));
-}
 
 test('the sidecar shim: invoke, send, windows, executeJavaScript, close, sender URL, token', async () => {
   const shell = await fakeShell();
@@ -321,4 +283,20 @@ test('every area of the shell has its file on both sides and stands in the Rust 
     assert.ok(fs.existsSync(path.join(ROOT, `src-tauri/src/ops/${n}.rs`)), n);
     assert.equal(typeof require(`../src-tauri/sidecar/electron-shim/areas/${n}`).install, 'function', n);
   }
+});
+
+test('the Tauri package leaves out the parts that are fetched when needed, by the rule of the Electron package', async () => {
+  const { withoutParts } = require('../scripts/tauri/stage');
+  const root = path.join(__dirname, '..'); const { build } = require('../package.json');
+  const inside = (c) => (c.mac.extraResources || []).filter((r) => r.from === 'vendor/runtimes').flatMap((r) => r.filter || []).map((f) => f.split('/')[0]);
+  const before = process.env.AKRON_PARTS_INSIDE; const say = console.log; console.log = () => {};
+  try {
+    delete process.env.AKRON_PARTS_INSIDE;
+    const out = await withoutParts(root, build, 'darwin', 'arm64');
+    for (const id of ['git', 'node', 'python']) assert.ok(!inside(out).includes(id), `${id} is packed`);
+    assert.ok(out.files.includes('!**/node_modules/node-pty/prebuilds/!(darwin-arm64)/**'));
+    process.env.AKRON_PARTS_INSIDE = '1';
+    assert.deepStrictEqual(inside(await withoutParts(root, build, 'darwin', 'arm64')), inside(build));
+    assert.ok(inside(build).includes('git')); // package.json itself is untouched
+  } finally { console.log = say; if (before === undefined) delete process.env.AKRON_PARTS_INSIDE; else process.env.AKRON_PARTS_INSIDE = before; }
 });

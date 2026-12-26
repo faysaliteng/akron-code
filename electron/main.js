@@ -1,4 +1,4 @@
-'use strict'; require('./win-hide-console').install(); try { require('./env-hygiene').stripInheritedClaudeSession(process.env); } catch (_) {} // Windows: no console window per child process; started from a Claude Code session: its private variables stay out of every CLI and terminal
+'use strict'; require('./win-hide-console').install(); try { require('./env-hygiene').stripInheritedClaudeSession(process.env); } catch (_) {} require('./parts').install(); // Windows: no console window per child process; started from a Claude Code session: its private variables stay out of every CLI and terminal
 const { app, BrowserWindow, ipcMain, shell, dialog, Menu, Tray, globalShortcut, nativeImage, protocol, session, screen, clipboard, nativeTheme } = require('electron');
 const winSec = require('./window-security'); winSec.guardShellOpenExternal(shell); winSec.installPopupBackstop(app, shell); winSec.installWebviewFileGuard(app, { session, net: require('electron').net }); // 46v: one guard on the system opener (file:, smb: and custom schemes can run programs); no pop-up becomes a bare window
 require('./license-guard').install(ipcMain, app); // license enforcement for every IPC channel (see license-guard.js)
@@ -7,7 +7,7 @@ try { require('./light-boot').boot(); } catch (_) {} // item 79: light build onl
 try { require('./stall-monitor').start({ ipcMain }); } catch (_) {} try { require('./crash-report').install(app); } catch (_) {} try { require('./perf-probe').install(app); } catch (_) {} // item 70: stalls over 200 ms → debug log "perf"; Phase 0.2: crashes → opt-in crash reports; Phase 2 perf budgets probe (inert unless AKRON_PERF_PROBE=1)
 try { const dpg = require('./debug-port-guard'); dpg.apply(app); app.once('ready', () => { dpg.verifyClosed(app, process.argv).catch(() => {}); }); } catch (_) {} // a release build never runs with a debugging port open
 const secretstore = require('./secretstore'); try { require('./gpu-safe').apply(app); } catch (_) {} // VMs / no-3D adapters: software rendering, else a blank window
-try { require('./paths').ensureTools(); } catch (_) {} // no usable Git / Python (Windows; a Mac without developer tools): the app's own stand in
+try { require('./paths').ensureTools(); } catch (_) {} // no usable Git / Python (Windows; a Mac without developer tools): the app's own stand in, or are fetched when something needs them (parts.js)
 // Never the real keychain for Chromium (a new build's first start waited on macOS's keychain prompt: black window, 5 Dec); old keychain records move in the background (migrateLegacyFromKeychain).
 if (process.env.AKRON_USE_SAFE_STORAGE !== '1') { try { app.commandLine.appendSwitch('use-mock-keychain'); app.commandLine.appendSwitch('password-store', 'basic'); } catch (_) {} }
 try { require('./app-system').applyWaylandShortcutPortal(app); } catch (_) {} // Linux Wayland: the global Quick Entry shortcut goes through the desktop portal (no X11 key grab there)
@@ -1464,8 +1464,11 @@ app.whenReady().then(() => {
   // of a documented default (a live 16K model would otherwise be sent 128K of
   // history). Deferred past first paint and best-effort.
   {
-    const t = setTimeout(() => { if (require('./net-policy').allowed('modelCatalog')) warmModelCatalogs().catch(() => {}); }, 3000);
+    const warm = () => { if (require('./net-policy').allowed('modelCatalog')) warmModelCatalogs().catch(() => {}); };
+    const t = setTimeout(warm, 3000);
     if (t && typeof t.unref === 'function') t.unref();
+    // CLIs that are scripts could not answer without Node: their sign-in and models are looked up once it is here (parts.js).
+    require('./parts').events.on('part', (ev) => { if (ev.id === 'node' && ev.state === 'ready') warm(); });
   }
   // Built-in REA (263 reverse-engineering tools) is started by the first turn that asks for it
   // (mcp-autoconnect.js), not at launch: it was 200-500 MB of child processes in every session,
