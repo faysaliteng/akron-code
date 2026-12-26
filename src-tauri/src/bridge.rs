@@ -140,7 +140,18 @@ fn locate_node() -> PathBuf {
     PathBuf::from(if cfg!(windows) { "node.exe" } else { "node" })
 }
 
+/// With AKRON_START_TRACE=1 one line for each step of the start and the moment it was reached; scripts/perf/packaged-start.js
+/// makes a table of them.
+pub fn mark(step: &str) {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if *ON.get_or_init(|| std::env::var_os("AKRON_START_TRACE").is_some()) {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+        println!("AKRON_MARK {now} {step}");
+    }
+}
+
 pub fn start(app: AppHandle) -> Result<(), Box<dyn std::error::Error>> {
+    mark("the window system is there");
     let listener = TcpListener::bind("127.0.0.1:0")?;
     let port = listener.local_addr()?.port();
     let token = random_token();
@@ -169,7 +180,11 @@ pub fn start(app: AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let packaged = !tauri::is_dev();
     let sealed = packaged.then(|| {
         let (root, res) = (app_root.clone(), app.path().resource_dir().unwrap_or_default());
-        std::thread::spawn(move || crate::seal::verify(&root, &res))
+        std::thread::spawn(move || {
+            let r = crate::seal::verify(&root, &res);
+            mark("the app's files are checked");
+            r
+        })
     });
     let mut cmd = Command::new(&node);
     if packaged {
@@ -218,6 +233,7 @@ pub fn start(app: AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     }
     let child = cmd.spawn().map_err(|e| format!("could not start the Akron back end ({}): {}", node.display(), e))?;
     *bridge.child.lock().unwrap() = Some(child);
+    mark("Node is started");
 
     let app_for_conn = app.clone();
     std::thread::Builder::new().name("akron-bridge".into()).spawn(move || {
@@ -229,6 +245,7 @@ pub fn start(app: AppHandle) -> Result<(), Box<dyn std::error::Error>> {
                 return;
             }
         };
+        mark("Node has connected");
         if let Some(Err(why)) = sealed.map(|h| h.join().unwrap_or_else(|_| Err("the check of the app's files failed".into()))) {
             refuse(&app_for_conn, &why);
             return;

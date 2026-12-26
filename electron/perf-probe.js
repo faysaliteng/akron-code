@@ -125,6 +125,15 @@ const PAINT_SCRIPT = `(() => {
   return { fmp: m ? performance.timeOrigin + m.startTime : 0, fcp: f ? performance.timeOrigin + f.startTime : 0 };
 })()`;
 
+/** Where the page's own time goes until then (epoch times), and how much it had to load. */
+const PAGE_SCRIPT = `(() => {
+  const at = (t) => (t ? Math.round(performance.timeOrigin + t) : null);
+  const n = performance.getEntriesByType('navigation')[0] || {}; const res = performance.getEntriesByType('resource');
+  const paint = performance.getEntriesByName(${JSON.stringify(FIRST_PAINT_MARK)})[0]; const until = paint ? paint.startTime : Infinity;
+  const own = res.filter((r) => /\\.(js|css|woff2?)([?#]|$)/.test(r.name) && r.startTime < until); const calls = res.filter((r) => /^(ipc:|http:..ipc\\.localhost)/.test(r.name) && r.startTime < until);
+  return { from: at(0.001), html: at(n.responseEnd), scriptsLoaded: own.length ? at(Math.max(...own.map((r) => r.responseEnd))) : null, read: at(n.domInteractive), run: at(n.domContentLoadedEventEnd), files: own.length, calls: calls.length };
+})()`;
+
 async function waitForPaint(wc, timeoutMs) {
   const until = Date.now() + timeoutMs;
   while (Date.now() < until) {
@@ -175,6 +184,7 @@ async function measure(app, win, times, cfg) {
   const paint = await waitForPaint(wc, 30000);
   times.firstPaintAt = paint.fmp ? Math.round(paint.fmp) : null;
   times.firstContentfulPaintAt = paint.fcp ? Math.round(paint.fcp) : null;
+  times.page = await wc.executeJavaScript(PAGE_SCRIPT).catch(() => null);
   await sleep(cfg.settleMs);
   const memory = { afterStart: memorySnapshot(app, win) };
   memory.afterStartDetail = await memoryDetail(win);

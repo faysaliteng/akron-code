@@ -7,7 +7,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { parseArgs, startOnce, table, main } = require('../scripts/perf/packaged-start');
+const { parseArgs, startOnce, table, stepTable, main } = require('../scripts/perf/packaged-start');
 
 const posix = { skip: process.platform === 'win32' ? 'the app here is a shell script' : false };
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'akron-packaged-start-'));
@@ -16,9 +16,10 @@ const app = (name, text) => { const f = path.join(dir, `${name}.app`, 'Contents'
 const answer = (more) => `NOW=$(( $(date +%s) * 1000 ))\necho 'noise'\necho "PERF_PROBE_RESULT {\\"times\\":{\\"readyToShowAt\\":$((NOW + 5000)),\\"firstPaintAt\\":$((NOW + 6000))},\\"memory\\":{\\"afterStart\\":{\\"mainMb\\":100,\\"rendererMb\\":80,\\"totalMb\\":250.4,\\"processes\\":[{},{},{}]},\\"afterStartDetail\\":{\\"children\\":[{\\"cmd\\":\\"node\\",\\"mb\\":40}]}}}"\n${more || ''}`;
 
 test('one start: an empty home, the memory of every process, and nothing left running', posix, async () => {
-  const r = await startOnce(app('good', `[ "$(ls -A "$AUTOBOT_HOME")" = "" ] || exit 9\necho "$HOME $AKRON_PERF_SETTLE_MS $AKRON_PARTS_URL" > '${dir}/env'\nsleep 60 & echo $! > '${dir}/left'\n${answer()}`), { rest: 1, server: 'http://127.0.0.1:9/' });
+  const r = await startOnce(app('good', `[ "$(ls -A "$AUTOBOT_HOME")" = "" ] || exit 9\necho "$HOME $AKRON_PERF_SETTLE_MS $AKRON_PARTS_URL" > '${dir}/env'\nsleep 60 & echo $! > '${dir}/left'\necho "AKRON_MARK $(( $(date +%s) * 1000 + 2000 )) the back end is loaded"\n${answer()}`), { rest: 1, server: 'http://127.0.0.1:9/' });
   assert.ok(r.ready > 3000 && r.ready <= 6000 && r.paint - r.ready === 1000, JSON.stringify(r));
   assert.deepEqual([r.memory, r.resident, r.processes], [null, 290, 4]); // it ended before it could be counted from outside
+  assert.deepEqual(r.steps.map(([n]) => n), ['the back end is loaded', 'first content (0 files, 0 calls to the shell before it)']); assert.ok(r.steps[0][1] > 1000 && r.steps[0][1] <= 3000);
   const [home, settle, server] = fs.readFileSync(path.join(dir, 'env'), 'utf8').trim().split(' ');
   assert.ok(home.startsWith(fs.realpathSync(os.tmpdir())) && !fs.existsSync(home), 'a throwaway home, gone afterwards');
   assert.deepEqual([settle, server], ['17000', 'http://127.0.0.1:9/']);
@@ -54,6 +55,7 @@ test('the middle start counts, and a failed one is shown', () => {
   const text = table(rows, { rest: 60 });
   assert.match(text, /\| \*\*small\*\* \| \*\*middle of 3\*\* \| 3\.10 \| 310 \| 800 \| 5 \| {2}\|/);
   assert.match(text, /\| full \| 1 \| no answer \(1\) \|/);
+  assert.equal(stepTable([{ app: 'x', run: 1, steps: [['a', 5], ['b', 9]] }, { app: 'x', run: 2, error: 'no' }, { app: 'x', run: 3, steps: [['a', 2]] }]), '| x: step | start 1, ms | start 3, ms |\n| --- | --- | --- |\n| a | 5 | 2 |\n| b | 9 |  |\n');
   assert.throws(() => parseArgs([]), /at least one app/);
   assert.throws(() => parseArgs(['small=x', '--runs', 'many']), /--runs needs a number/);
 });

@@ -653,7 +653,12 @@ fn shortcut_op(app: &AppHandle, op: &str, a: &Value) -> Result<Value, String> {
 
 fn host_op(app: &AppHandle, op: &str, a: &Value) -> Result<Value, String> {
     match op {
-        "window.create" => create_window(app, a),
+        "window.create" => {
+            bridge::mark("a window is asked for");
+            let r = create_window(app, a);
+            bridge::mark("the window is made");
+            r
+        }
         "window.call" => window_call(app, a),
         "dialog.open" => dialog_open(app, a),
         "dialog.save" => dialog_save(app, a),
@@ -820,6 +825,7 @@ pub fn page_load(webview: &Webview<Wry>, payload: &tauri::webview::PageLoadPaylo
             tauri::webview::PageLoadEvent::Started => "started",
             tauri::webview::PageLoadEvent::Finished => "finished",
         };
+        bridge::mark(&format!("page {} {e}", webview.label()));
         br.send(json!({ "t": "page", "w": webview.label(), "e": e, "u": payload.url().to_string() }));
     }
 }

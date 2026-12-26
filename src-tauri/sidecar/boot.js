@@ -35,6 +35,7 @@ Module._resolveFilename = function resolveElectron(request, parent, isMain, opti
 };
 
 const channel = require('./channel');
+const mark = (step) => { if (process.env.AKRON_START_TRACE) console.log(`AKRON_MARK ${Date.now()} ${step}`); }; // as in src/bridge.rs
 const t0 = Date.now();
 channel.connect().then(async (hello) => {
   const electron = require(shimPath);
@@ -43,7 +44,9 @@ channel.connect().then(async (hello) => {
   if (!(await require('./alone').alone(electron, appRoot))) { electron.app.exit(0); return; }
   // Electron main-process extras that electron/lifecycle.js installs only when it sees Electron itself.
   try { const lc = require(path.join(appRoot, 'electron', 'lifecycle.js')); lc.installRejectionLogger(); lc.installQuitHooks(electron.app); } catch (_) {}
+  mark('the shell has let the back end in');
   require(path.join(appRoot, 'electron', 'main.js'));
+  mark('the back end is loaded');
   setImmediate(() => {
     electron.app._markReady();
     // scripts/tauri/live-channels.js, never in an installed app: the channels that have a handler by now

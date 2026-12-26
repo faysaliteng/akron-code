@@ -54,7 +54,7 @@ async function startOnce(file, { rest, server = '', limitMs = 120000, start: STA
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'akron-start-')));
   const env = sealedEnv(process.env, { root, realHome: os.homedir() });
   for (const k of ['AKRON_TEST', 'AKRON_PARTS_LIST', 'ELECTRON_RUN_AS_NODE', 'NODE_OPTIONS']) delete env[k];
-  Object.assign(env, { AKRON_NO_DIALOG: '1', AKRON_PERF_SEALED: '1', AKRON_PERF_PROBE: '1', AKRON_PERF_USERDATA: path.join(root, 'profile'), AKRON_PERF_SETTLE_MS: String((rest + 2 * START) * 1000), AKRON_PERF_TIMEOUT_MS: String((rest + 2 * START) * 1000 + limitMs), ...(server ? { AKRON_PARTS_URL: server } : {}) });
+  Object.assign(env, { AKRON_NO_DIALOG: '1', AKRON_PERF_SEALED: '1', AKRON_PERF_PROBE: '1', AKRON_START_TRACE: '1', AKRON_PERF_USERDATA: path.join(root, 'profile'), AKRON_PERF_SETTLE_MS: String((rest + 2 * START) * 1000), AKRON_PERF_TIMEOUT_MS: String((rest + 2 * START) * 1000 + limitMs), ...(server ? { AKRON_PARTS_URL: server } : {}) });
   const load = os.loadavg()[0];
   const M = process.platform === 'darwin' ? require('../tauri/measure') : null;
   const inWebView = fs.existsSync(path.join(path.dirname(programOf(file)), 'akron-node')); // the Rust version: the system draws its pages
@@ -86,9 +86,29 @@ async function startOnce(file, { rest, server = '', limitMs = 120000, start: STA
   const m = B.metricsFromProbe(probe, { spawnedAt: at });
   const rested = (probe.memory && probe.memory.afterStart) || {};
   const others = ((probe.memory && probe.memory.afterStartDetail) || {}).children || [];
-  const start = { ready: m['coldStart.readyToShowMs'], paint: m['coldStart.firstPaintMs'] };
+  const start = { ready: m['coldStart.readyToShowMs'], paint: m['coldStart.firstPaintMs'], steps: steps(out, probe, at) };
   if (outside && outside.processes.length) return { ...start, memory: mb(outside.footprint / 1048576), resident: mb(outside.rss / 1048576), processes: outside.processes.length, rested: Math.round((countedAt - at - start.paint) / 1000), load: Math.round(load * 10) / 10 };
   return { ...start, memory: null, resident: mb((rested.totalMb || 0) + others.reduce((n, c) => n + (c.mb || 0), 0)), processes: (rested.processes || []).length + others.length, load: Math.round(load * 10) / 10 };
+}
+
+/** The steps of the start with the milliseconds since it began, in their order. */
+function steps(out, probe, at) {
+  const found = [...out.matchAll(/^AKRON_MARK (\d+) (.*)$/gm)].map((m) => [m[2], Number(m[1]) - at]);
+  const page = (probe.times && probe.times.page) || {}; const names = { from: 'page: begins', html: 'page: its HTML is there', scriptsLoaded: 'page: its files are loaded', read: 'page: read', run: 'page: its scripts have run' };
+  for (const [k, n] of Object.entries(names)) if (page[k]) found.push([n, page[k] - at]);
+  if (probe.times && probe.times.firstPaintAt) found.push([`first content (${page.files || 0} files, ${page.calls || 0} calls to the shell before it)`, probe.times.firstPaintAt - at]);
+  return found.sort((a, b) => a[1] - b[1]);
+}
+
+/** Where the time goes, for each app its first start and the last one. */
+function stepTable(rows) {
+  const out = [];
+  for (const app of new Set(rows.map((r) => r.app))) {
+    const ok = rows.filter((r) => r.app === app && !r.error && (r.steps || []).length); if (!ok.length) continue;
+    const [a, b] = [ok[0], ok[ok.length - 1]]; const later = new Map(b.steps.map(([n, ms]) => [n, ms]));
+    out.push(`| ${app}: step | start ${a.run}, ms | start ${b.run}, ms |`, '| --- | --- | --- |', ...a.steps.map(([n, ms]) => `| ${n} | ${ms} | ${later.has(n) ? later.get(n) : ''} |`), '');
+  }
+  return out.join('\n');
 }
 
 /** The table for people: every start and the middle one of each app. */
@@ -117,7 +137,7 @@ async function main(argv = process.argv.slice(2), env = process.env) {
   }
   await new Promise((r) => { server.closeAllConnections(); server.close(r); });
   const cpu = (os.cpus()[0] || {}).model || '';
-  const text = `${table(rows, o)}\n\nParts asked for during all starts: ${asked.length}${asked.length ? ` (${[...new Set(asked)].join(', ')})` : ''}. Computer: ${cpu}, ${os.cpus().length} cores, ${Math.round(os.totalmem() / 1073741824)} GB, ${os.type()} ${os.release()}.\n`;
+  const text = `${table(rows, o)}\n\n${stepTable(rows)}\nParts asked for during all starts: ${asked.length}${asked.length ? ` (${[...new Set(asked)].join(', ')})` : ''}. Computer: ${cpu}, ${os.cpus().length} cores, ${Math.round(os.totalmem() / 1073741824)} GB, ${os.type()} ${os.release()}.\n`;
   console.log(`\n${text}`);
   if (env.GITHUB_STEP_SUMMARY) fs.appendFileSync(env.GITHUB_STEP_SUMMARY, `${text}\n`);
   if (o.out) { fs.mkdirSync(path.dirname(o.out), { recursive: true }); fs.writeFileSync(o.out, JSON.stringify({ rows, asked, cpu, rest: o.rest }, null, 2)); }
@@ -125,4 +145,4 @@ async function main(argv = process.argv.slice(2), env = process.env) {
 }
 
 if (require.main === module) main().then((code) => process.exit(code), (e) => { console.error(e.message); process.exit(2); });
-module.exports = { parseArgs, startOnce, table, main };
+module.exports = { parseArgs, startOnce, table, stepTable, main };

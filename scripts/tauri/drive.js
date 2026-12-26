@@ -34,7 +34,7 @@ function screen(file) {
   return { bytes: fs.statSync(file).size };
 }
 
-async function launch({ bin, unseen = true, packaged = false, asPerson = false, home = null, env = {}, args = [], timeout = 45000, onLog = null } = {}) {
+async function launch({ bin, unseen = true, packaged = false, asPerson = false, home = null, env = {}, args = [], timeout = 45000, onLog = null, standalone = false } = {}) {
   const root = home || fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'akron-drive-')));
   const token = crypto.randomBytes(24).toString('hex');
   let sock = null; let got; const connected = new Promise((r) => { got = r; });
@@ -72,7 +72,8 @@ async function launch({ bin, unseen = true, packaged = false, asPerson = false, 
     ...env,
   };
   const t0 = Date.now();
-  const child = spawn(bin, args, { cwd: root, env: e, stdio: ['ignore', 'pipe', 'pipe'] });
+  // standalone: macOS holds the app itself responsible for what it does, as if a person had opened it (measure.js needs that)
+  const child = spawn(...(standalone ? require('./measure').standalone(bin, args, e) : [bin, args]), { cwd: root, env: e, stdio: ['ignore', 'pipe', 'pipe'] });
   let gone = null;
   const exited = new Promise((r) => child.once('exit', (code, sig) => { gone = `ended (${code === null ? sig : code})`; r(gone); }));
   for (const s of [child.stdout, child.stderr]) s.on('data', (d) => { log += d; if (onLog) onLog(String(d)); });
