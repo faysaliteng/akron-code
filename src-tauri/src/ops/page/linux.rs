@@ -49,6 +49,18 @@ pub fn attach(w: &Webview<Wry>) {
         // the app's own rule (host.rs, `permission`).
         if let Some(s) = WebViewExt::settings(&view) {
             s.set_enable_media_stream(true);
+            #[cfg(feature = "drive")]
+            if super::made_up_microphone() {
+                s.set_enable_mock_capture_devices(true);
+            }
+            if super::own(&label) {
+                without(&s, &[c"GetUserMediaRequiresFocus"]);
+            }
+            // Since 2.54 WebKitGTK draws anew only what has changed. A window that lets the desktop shine through then lacks
+            // whatever has no layer of its own (seen on Kali); there everything is drawn, as it was before.
+            if view.background_color().alpha() < 1.0 {
+                without(&s, &[c"PropagateDamagingInformation", c"UseDamagingInformationForCompositing", c"UnifyDamagedRegions"]);
+            }
         }
         if let Some(c) = view.context() {
             spelling::begin(&c);
@@ -87,6 +99,49 @@ pub fn attach(w: &Webview<Wry>) {
     });
     if let Err(e) = done {
         eprintln!("[page] {e}");
+    }
+}
+/// Switches rules of WebKit off. The calls are there since 2.42, and the app runs on 2.40: so each is looked for first.
+fn without(s: &webkit2gtk::Settings, names: &[&std::ffi::CStr]) {
+    use gtk::glib::translate::ToGlibPtr;
+    use std::ffi::{c_char, c_int, c_void, CStr};
+    type P = *mut c_void;
+    extern "C" {
+        fn dlsym(library: P, name: *const c_char) -> P;
+    }
+    let own: *mut webkit2gtk::ffi::WebKitSettings = s.to_glib_none().0;
+    // SAFETY: the types are those of WebKitSettings.h and WebKitFeature.h; the list is ours and is given back, its entries
+    // live as long as it does; `own` is a living object, and this is the main thread.
+    unsafe {
+        let of = |name: &CStr| Some(dlsym(std::ptr::null_mut(), name.as_ptr())).filter(|p| !p.is_null());
+        let (Some(all), Some(count), Some(get), Some(name), Some(set), Some(done)) = (
+            of(c"webkit_settings_get_all_features"),
+            of(c"webkit_feature_list_get_length"),
+            of(c"webkit_feature_list_get"),
+            of(c"webkit_feature_get_identifier"),
+            of(c"webkit_settings_set_feature_enabled"),
+            of(c"webkit_feature_list_unref"),
+        ) else {
+            return;
+        };
+        let all: extern "C" fn() -> P = std::mem::transmute(all);
+        let count: extern "C" fn(P) -> usize = std::mem::transmute(count);
+        let get: extern "C" fn(P, usize) -> P = std::mem::transmute(get);
+        let name: extern "C" fn(P) -> *const c_char = std::mem::transmute(name);
+        let set: extern "C" fn(P, P, c_int) = std::mem::transmute(set);
+        let done: extern "C" fn(P) = std::mem::transmute(done);
+        let list = all();
+        if list.is_null() {
+            return;
+        }
+        for i in 0..count(list) {
+            let f = get(list, i);
+            let id = name(f);
+            if !id.is_null() && names.contains(&CStr::from_ptr(id)) {
+                set(own.cast(), f, 0);
+            }
+        }
+        done(list);
     }
 }
 /// The reason in Chromium's numbers.

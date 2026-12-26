@@ -271,7 +271,7 @@ export default function App() {
   const workbenchModeRef = useRef(workbenchMode);
   workbenchModeRef.current = workbenchMode;
   const [ideExternalOpenFile, setIdeExternalOpenFile] = useState(null);
-  const editorContextXmlRef = useRef('');
+  const editorContextRef = useRef(null);
   // Jump-to-message target set by the global search panel; cleared once scrolled.
   const [pendingScroll, setPendingScroll] = useState(null);
   const [showSettings, setShowSettings] = useState(false);
@@ -1222,9 +1222,8 @@ export default function App() {
       const payloadMessages = buildPayloadMessages([...currentMessages, userMsg]);
       try { seedAgentTerminal(convId, currentMessages); noteAgentTerminal(convId, 'main', userMsg.content); } catch (_) {} // item 81: the chat agent's terminal shows the chat so far, then what it was asked
       const directives = buildDirectives(styleId, sessProv.reasoningLevel, { webSearch, project: activeProject, harnessProfile: settings.harnessProfile, customStyles, teammate: teammateForConv(convId) });
-      if (workbenchMode === 'ide' && editorContextXmlRef.current) {
-        directives.push(editorContextXmlRef.current);
-      }
+      const shown = workbenchMode === 'ide' && editorContextRef.current ? editorContextRef.current() : '';
+      if (shown) directives.push(shown);
       if (directives.length) payloadMessages.unshift({ role: 'system', content: directives.join('\n') });
 
       // Release send pre-flight lock before awaiting the long-running IPC turn so Stop + Send
@@ -2454,8 +2453,8 @@ export default function App() {
           onOpenEnvironments={() => openSettingsAt('environments')}
           onOpenRuntimes={() => openSettingsAt('runtimes')}
           onSwitchToAgent={() => setWorkbenchMode('agent')}
-          renderAgentDock={({ editorContextXml, onOpenFileDiff }) => {
-            editorContextXmlRef.current = editorContextXml || '';
+          editorContextRef={editorContextRef}
+          renderAgentDock={({ onOpenFileDiff }) => {
             return (
               <>
                 <ChatView

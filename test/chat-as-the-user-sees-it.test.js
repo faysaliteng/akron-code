@@ -173,6 +173,8 @@ test('a message is held back by React.memo: its handlers stay the same and call 
   const views = read('src', 'components', 'chat', 'WorkspaceViews.jsx');
   const line = views.split('\n').find((l) => /messages\.map\(\(m, i\) => \(i < from/.test(l));
   assert.match(line, /\{\.\.\.steady\}/);
+  assert.match(views, /const drawnMessages = useMemo\(\s*\(\) => MessageComponent && messages\.map/, 'and the list itself is made only when something in it changed');
+  assert.match(views, /tasksAtEnd, uiSettings, clock, \.\.\.Object\.values\(steady\)\]/);
   assert.doesNotMatch(line, /=>[^(]*onTogglePane|=\{copyMessage\}/, 'no handler made anew in the row');
 });
 
@@ -241,4 +243,14 @@ test('a queued message is one line, and its words have the room in a narrow tray
   const css = readAppCss();
   assert.doesNotMatch(css, /\.queue-chip \{ flex-wrap: wrap;/);
   assert.match(css, /@container \(max-width: 480px\) \{[^@]*\.queue-btn-word \{ display: none/);
+});
+
+// Measured on 26 Dec 2026 with a chat of 2,000 messages beside the editor: 65 ms a letter, about 8 without the chat.
+test('a letter in the editor does not draw the chat beside it again', () => {
+  const ide = fs.readFileSync(path.join(__dirname, '..', 'src', 'ide', 'IdeWorkbench.jsx'), 'utf8');
+  const app = fs.readFileSync(path.join(__dirname, '..', 'src', 'App.jsx'), 'utf8');
+  assert.match(ide, /const agentDock = useMemo\(\(\) => renderAgentDock && renderAgentDock\(\{ onOpenFileDiff: [^\n]*\}\), \[renderAgentDock\]\);/);
+  assert.match(ide, /<div className="ide-dock-body">\s*\{agentDock\}/);
+  assert.match(ide, /if \(editorContextRef\) editorContextRef\.current = buildEditorContext;/, 'what the editor shows is asked for, not handed on at every letter');
+  assert.match(app, /workbenchMode === 'ide' && editorContextRef\.current \? editorContextRef\.current\(\) : ''/);
 });
