@@ -71,11 +71,7 @@ async function stage() {
   if (!fs.existsSync(path.join(ROOT, 'resources', 'akron-browser-bot', 'offscreen', 'transformers.min.js'))) execFileSync(process.execPath, [path.join(ROOT, 'scripts', 'sync-ext-wasm.js')], { stdio: 'inherit' });
   if (!fs.existsSync(path.join(ROOT, 'resources', 'akron-browser-bot', 'offscreen', 'transformers.min.js'))) throw new Error('resources/akron-browser-bot/offscreen/transformers.min.js is missing (scripts/sync-ext-wasm.js)');
   const app = path.join(STAGE, 'app'), res = path.join(STAGE, 'res');
-  // The page (dist/) is inside the program (tauri.conf.json, frontendDist) and is served from there. Beside it only what the
-  // back end looks at: its first file, and the names of the others (electron/dep-manager.js).
-  const all = appFiles(ROOT, build); const page = all.filter((f) => f.to.startsWith('dist/'));
-  const list = all.filter((f) => !f.to.startsWith('dist/') || f.to === 'dist/index.html');
-  if (page.length < 20 || page.length - 1 !== all.length - list.length) throw new Error('the page (dist/) is not as expected');
+  const list = appFiles(ROOT, build);
   // sidecar/drive.js lets a script run the app: only in test builds (--drive, with the cargo feature of that name).
   const drive = process.argv.includes('--drive');
   for (const d of ['sidecar', 'bridge']) list.push(...require('./stage').folder(ROOT, { from: `src-tauri/${d}`, to: `src-tauri/${d}` }).filter((f) => drive || !f.to.endsWith('sidecar/drive.js')));
@@ -84,7 +80,6 @@ async function stage() {
   if (!fs.existsSync(native)) require('./native').build();
   list.push({ from: native, to: 'electron/native/akron-native.node' });
   const bytes = put(list, app);
-  fs.writeFileSync(path.join(app, 'dist', 'files.txt'), page.map((f) => f.to.slice(5)).sort().join('\n') + '\n');
   const beside = resourceFiles(ROOT, build);
   const more = put(beside, res);
   // A package carries tools for its own platform only (scripts/harden-fuses.js has the same check for Electron).
