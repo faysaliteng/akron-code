@@ -42,6 +42,12 @@ test('a key that fails, a signature that does not verify, an app without entitle
   assert.deepEqual(run(KEY, SIGNS.replace('grep -q signed "$last/bin"', 'exit 3')), untouched);
   assert.deepEqual(run(KEY, SIGNS.replace('echo "<plist/>" > "$3"', ':')), untouched);
 });
+test('a release with Apple\'s signature is never signed over, also on a Mac with the key', mac, () => {
+  const apple = SIGNS.replace('case "$*" in', 'case "$*" in -dvv*) echo "Authority=Developer ID Application: A Made-up Name (TEAM123456)" >&2 ;;');
+  assert.deepEqual(run(KEY, apple), untouched);
+  const other = SIGNS.replace('case "$*" in', 'case "$*" in -dvv*) echo "Authority=Akron Code Local Signing" >&2 ;;');
+  assert.equal(run(KEY, other).own, true, 'only Apple\'s kind of certificate counts');
+});
 test('a keychain question that nobody answers does not hold the update up', mac, () => {
   const t0 = Date.now();
   assert.deepEqual(run(KEY, SIGNS.replace('echo signed >> "$last/bin"', 'exec sleep 15'), 5), untouched);

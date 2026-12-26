@@ -36,8 +36,11 @@ function normalizeTimes(root, when = FIXED_TIME) {
   walk(root);
 }
 
+// `output` 2 sends everything that is said to stderr (scripts/mac-sign.config.js: its caller reads stdout).
+let output = 1;
+const say = (...a) => (output === 2 ? console.error(...a) : console.log(...a));
 function run(cmd, args = [], opts = {}) {
-  return execFileSync(cmd, args, { stdio: 'inherit', ...opts });
+  return execFileSync(cmd, args, { stdio: ['ignore', output === 2 ? 2 : 'inherit', 'inherit'], ...opts });
 }
 
 // A Developer ID build: the app inside is already notarized and stapled (scripts/release/notarize.js);
@@ -59,6 +62,28 @@ function notarizeDmgIfConfigured(dmg, env = process.env, deps = {}) {
   }
 }
 
+// latest-mac.yml: what the updater and a new user's download are checked against. Written when both files are final.
+function writeLatest(outDir, zipName, dmgName) {
+  const zipOut = path.join(outDir, zipName);
+  const dmgOut = path.join(outDir, dmgName);
+  const latestMacYml = [
+    `version: ${VER}`,
+    'files:',
+    `  - url: ${zipName}`,
+    `    sha512: ${sha512Base64(zipOut)}`,
+    `    size: ${fs.statSync(zipOut).size}`,
+    `  - url: ${dmgName}`,
+    `    sha512: ${sha512Base64(dmgOut)}`,
+    `    size: ${fs.statSync(dmgOut).size}`,
+    `path: ${zipName}`,
+    `sha512: ${sha512Base64(zipOut)}`,
+    `releaseDate: '${new Date().toISOString()}'`,
+    '',
+  ].join('\n');
+  fs.writeFileSync(path.join(outDir, 'latest-mac.yml'), latestMacYml, 'utf8');
+  say(`[inject-mac-ext-folder] Wrote ${path.join(outDir, 'latest-mac.yml')}`);
+}
+
 function main() {
   if (process.platform !== 'darwin') {
     console.log('[inject-mac-ext-folder] Non-darwin host — skipping.');
@@ -74,7 +99,12 @@ function main() {
   if (!fs.existsSync(macApp)) {
     throw new Error(`Missing built macOS app in ${RELEASE_DIR}/mac-arm64 or ${RELEASE_DIR}/mac`);
   }
+  packMac({ macApp, arch });
+}
 
+// The zip, the dmg and latest-mac.yml of a release out of a finished app. The app itself is copied, never changed.
+function packMac({ macApp, arch, outDir = RELEASE_DIR, output: to = 1, notarizeDmg = true }) {
+  output = to;
   const stageDir = fs.mkdtempSync(path.join(os.tmpdir(), 'akron-mac-stage-'));
   const tmpKey = path.join(os.tmpdir(), `akron-stage-ext-key-${process.pid}.pem`);
   try {
@@ -102,26 +132,26 @@ function main() {
     // Export standalone AkronBrowserBot-<extVer>.crx + .zip alongside app bundles
     const extVer = synced.version || '1.6.13';
     if (synced.crxPath && fs.existsSync(synced.crxPath)) {
-      const crxDest = path.join(RELEASE_DIR, `AkronBrowserBot-${extVer}.crx`);
+      const crxDest = path.join(outDir, `AkronBrowserBot-${extVer}.crx`);
       fs.copyFileSync(synced.crxPath, crxDest);
-      console.log(`[inject-mac-ext-folder] Exported ${crxDest}`);
+      say(`[inject-mac-ext-folder] Exported ${crxDest}`);
     }
-    const extZipDest = path.join(RELEASE_DIR, `AkronBrowserBot-${extVer}.zip`);
+    const extZipDest = path.join(outDir, `AkronBrowserBot-${extVer}.zip`);
     if (fs.existsSync(extZipDest)) fs.unlinkSync(extZipDest);
     run('ditto', ['-c', '-k', '--sequesterRsrc', stagedExt, extZipDest]);
-    console.log(`[inject-mac-ext-folder] Exported ${extZipDest}`);
+    say(`[inject-mac-ext-folder] Exported ${extZipDest}`);
 
     // 1. Rebuild release ZIP with top-level "Akron Code.app" + "Akron Browser Bot/"
     const zipName = `AkronCode-${VER}-${arch}.zip`;
-    const zipOut = path.join(RELEASE_DIR, zipName);
+    const zipOut = path.join(outDir, zipName);
     if (fs.existsSync(zipOut)) fs.unlinkSync(zipOut);
     run('ditto', ['-c', '-k', '--sequesterRsrc', stageDir, zipOut]);
-    console.log(`[inject-mac-ext-folder] Updated ${zipOut} with Akron Code.app + Akron Browser Bot/`);
+    say(`[inject-mac-ext-folder] Updated ${zipOut} with Akron Code.app + Akron Browser Bot/`);
 
     // 2. Rebuild release DMG with Applications symlink + top-level "Akron Browser Bot/"
     const dmgName = `AkronCode-${VER}-${arch}.dmg`;
-    const dmgOut = path.join(RELEASE_DIR, dmgName);
-    const dmgTmp = path.join(RELEASE_DIR, `AkronCode-${VER}-${arch}.tmp.dmg`);
+    const dmgOut = path.join(outDir, dmgName);
+    const dmgTmp = path.join(outDir, `AkronCode-${VER}-${arch}.tmp.dmg`);
     if (fs.existsSync(dmgTmp)) fs.unlinkSync(dmgTmp);
     fs.symlinkSync('/Applications', path.join(stageDir, 'Applications'));
     run('hdiutil', [
@@ -134,32 +164,16 @@ function main() {
     ]);
     if (fs.existsSync(dmgOut)) fs.unlinkSync(dmgOut);
     fs.renameSync(dmgTmp, dmgOut);
-    console.log(`[inject-mac-ext-folder] Updated ${dmgOut} with Akron Code.app + Applications + Akron Browser Bot/`);
-    notarizeDmgIfConfigured(dmgOut);
+    say(`[inject-mac-ext-folder] Updated ${dmgOut} with Akron Code.app + Applications + Akron Browser Bot/`);
+    if (notarizeDmg) notarizeDmgIfConfigured(dmgOut);
 
     // 3. Emit latest-mac.yml for zero-rate-limit updater fallback
-    const zipStat = fs.statSync(zipOut);
-    const dmgStat = fs.statSync(dmgOut);
-    const latestMacYml = [
-      `version: ${VER}`,
-      'files:',
-      `  - url: ${zipName}`,
-      `    sha512: ${sha512Base64(zipOut)}`,
-      `    size: ${zipStat.size}`,
-      `  - url: ${dmgName}`,
-      `    sha512: ${sha512Base64(dmgOut)}`,
-      `    size: ${dmgStat.size}`,
-      `path: ${zipName}`,
-      `sha512: ${sha512Base64(zipOut)}`,
-      `releaseDate: '${new Date().toISOString()}'`,
-      '',
-    ].join('\n');
-    fs.writeFileSync(path.join(RELEASE_DIR, 'latest-mac.yml'), latestMacYml, 'utf8');
-    console.log('[inject-mac-ext-folder] Wrote release/latest-mac.yml');
+    writeLatest(outDir, zipName, dmgName);
 
     // Verify ZIP entries list both top-level items cleanly
     const entries = execSync(`unzip -Z -1 "${zipOut}" | cut -d/ -f1 | sort -u`, { encoding: 'utf8' });
-    console.log('[inject-mac-ext-folder] ZIP top-level entries:\n' + entries.trim());
+    say('[inject-mac-ext-folder] ZIP top-level entries:\n' + entries.trim());
+    return { zip: zipOut, dmg: dmgOut };
   } finally {
     fs.rmSync(stageDir, { recursive: true, force: true });
     fs.rmSync(tmpKey, { force: true });
@@ -167,4 +181,4 @@ function main() {
 }
 
 if (require.main === module) main();
-module.exports = { normalizeTimes, FIXED_TIME, notarizeDmgIfConfigured };
+module.exports = { normalizeTimes, FIXED_TIME, notarizeDmgIfConfigured, packMac, writeLatest };

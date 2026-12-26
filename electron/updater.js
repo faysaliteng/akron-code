@@ -30,13 +30,14 @@ const updateDelta = require('./update-delta');
 /**
  * A Mac whose keychain holds the builder's own signing key (scripts/harden-fuses.js uses the same name) signs the new
  * app with it before it is put in place, so that macOS takes it for the same app and keeps its permissions. The
- * releases themselves are signed ad hoc, and on every other Mac these lines do nothing. The signing happens on a copy
+ * releases so far are signed ad hoc, and on every other Mac these lines do nothing. A release with Apple's signature is
+ * never signed over: macOS knows it by its team already, and its notarization would be lost. The signing happens on a copy
  * in the private temp folder ($1): a key that cannot be used (a locked keychain, a question nobody answers within a
  * minute) or a signature that does not verify leaves $APP_SRC the app as it was downloaded.
  */
 const LOCAL_SIGN_IDENTITY = 'Akron Code Local Signing';
 const LOCAL_SIGN_LINES = [
-  `if security find-identity -p codesigning 2>/dev/null | grep -qF '"${LOCAL_SIGN_IDENTITY}"'; then`,
+  `if security find-identity -p codesigning 2>/dev/null | grep -qF '"${LOCAL_SIGN_IDENTITY}"' && ! codesign -dvv "$APP_SRC" 2>&1 | grep -q '^Authority=Developer ID Application: '; then`,
   '  OWN="$1/own/Akron Code.app"; ENT="$1/own/entitlements.plist"; mkdir -p "$1/own"',
   '  if cp -Rc "$APP_SRC" "$OWN" 2>/dev/null && codesign -d --entitlements "$ENT" --xml "$OWN" 2>/dev/null && [ -s "$ENT" ]; then',
   `    codesign --force --sign '${LOCAL_SIGN_IDENTITY}' --entitlements "$ENT" "$OWN" >/dev/null 2>&1 &`,
