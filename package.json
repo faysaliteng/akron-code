@@ -129,6 +129,7 @@
     ],
     "compression": "maximum",
     "npmRebuild": false,
+    "beforePack": "scripts/parts/before-pack.js",
     "afterPack": "scripts/harden-fuses.js",
     "files": [
       "dist/**/*",

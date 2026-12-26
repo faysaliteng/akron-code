@@ -1,0 +1,95 @@
+{
+ "base": "https://github.com/faysaliteng/akron-code/releases/download/parts-1/",
+ "parts": {
+  "git": {
+   "darwin-arm64": {
+    "version": "2.56.1-99ca4ca9",
+    "file": "akron-git-2.56.1-darwin-arm64-99ca4ca9.tar.zst",
+    "size": 41649087,
+    "sha256": "99ca4ca92f6d37f5e9a7758fd31f4732ddec2f7e71cfcf166332732df897ee43",
+    "unpacked": 157153073
+   }
+  },
+  "node": {
+   "darwin-arm64": {
+    "version": "22.23.5-649ce72a",
+    "file": "akron-node-22.23.5-darwin-arm64-649ce72a.tar.zst",
+    "size": 28799336,
+    "sha256": "649ce72a6d1822885aba9c60fced7d45abd4eef5ac704f34ad99dd8d2d7b44a5",
+    "unpacked": 124081729
+   }
+  },
+  "python": {
+   "darwin-arm64": {
+    "version": "3.12.16+20261110-ee4e5da1",
+    "file": "akron-python-3.12.16-20261110-darwin-arm64-ee4e5da1.tar.zst",
+    "size": 47382728,
+    "sha256": "ee4e5da1b426b94bbf2806ab75466f5ec222b00bff64cc3bbbcf05502c60c9d2",
+    "unpacked": 203467670
+   }
+  },
+  "ffmpeg": {
+   "darwin-arm64": {
+    "version": "1.1.0-bfa4cdf0",
+    "file": "akron-ffmpeg-1.1.0-darwin-arm64-bfa4cdf0.tar.zst",
+    "size": 15814439,
+    "sha256": "bfa4cdf0247c35fbd21520c3d62101462347134fad41f61a16b32dcc8ae73f3f",
+    "unpacked": 54954368
+   }
+  },
+  "lsp-typescript": {
+   "darwin-arm64": {
+    "version": "5.3.0-ae9044d5",
+    "file": "akron-lsp-typescript-5.3.0-darwin-arm64-ae9044d5.tar.zst",
+    "size": 2459380,
+    "sha256": "ae9044d57ad20c69dff6fb0f3f14ef402c73a65bfae1086eb073f5b226a0eb59",
+    "unpacked": 25960517
+   }
+  },
+  "lsp-python": {
+   "darwin-arm64": {
+    "version": "1.1.414-778d306a",
+    "file": "akron-lsp-python-1.1.414-darwin-arm64-778d306a.tar.zst",
+    "size": 3098525,
+    "sha256": "778d306a787ea4309a228947c00695677bd75caa10715cc77ffc0036fe2b9363",
+    "unpacked": 19630344
+   }
+  },
+  "lsp-web": {
+   "darwin-arm64": {
+    "version": "4.10.0-f9a1b490",
+    "file": "akron-lsp-web-4.10.0-darwin-arm64-f9a1b490.tar.zst",
+    "size": 3541165,
+    "sha256": "f9a1b490a88ba5e90dc3079921b200a79869d9fda2b4798ddc48d5f5be398b05",
+    "unpacked": 81301636
+   }
+  },
+  "lsp-bash": {
+   "darwin-arm64": {
+    "version": "5.8.1-c3a57962",
+    "file": "akron-lsp-bash-5.8.1-darwin-arm64-c3a57962.tar.zst",
+    "size": 1842384,
+    "sha256": "c3a57962722f1b1d3e600cf759e749d62199565035d6e2500b849a55f637a3fa",
+    "unpacked": 14713954
+   }
+  },
+  "lsp-yaml": {
+   "darwin-arm64": {
+    "version": "1.25.0-8c7dd988",
+    "file": "akron-lsp-yaml-1.25.0-darwin-arm64-8c7dd988.tar.zst",
+    "size": 2369577,
+    "sha256": "8c7dd9883006240a03ce434068895f457039fd35644b3053728dafc2b812c967",
+    "unpacked": 20932083
+   }
+  },
+  "lsp-php": {
+   "darwin-arm64": {
+    "version": "1.18.5-5d6c26ac",
+    "file": "akron-lsp-php-1.18.5-darwin-arm64-5d6c26ac.tar.zst",
+    "size": 8738532,
+    "sha256": "5d6c26ace9aa87e5f7c580dd3d69bfb47c7f8a75b64b85687a0b8c15e8557ef3",
+    "unpacked": 117867969
+   }
+  }
+ }
+}

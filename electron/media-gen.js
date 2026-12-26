@@ -96,72 +96,7 @@ const FONT_5X7 = {
   ' ': ['00000', '00000', '00000', '00000', '00000', '00000', '00000'],
 };
 
-function unpackAsarPath(p) {
-  if (!p) return '';
-  return String(p).replace(/app\.asar([/\\])/g, 'app.asar.unpacked$1');
-}
-
-// Item 70: resolveFfmpeg/resolveFfprobe run at start-up and after every runtime
-// update; when the installer package has no binary for this platform the PATH
-// lookup ran `where`/`which` synchronously with no time limit each time. The
-// answer is kept for the session (a miss for 10 minutes) and `where` is capped.
-const _binCache = new Map();
-const BIN_MISS_TTL_MS = 10 * 60 * 1000;
-function resolveBinary(installerPkg, names = [], opts = {}) {
-  const key = installerPkg + '|' + names.join(',');
-  const now = Date.now();
-  const hit = _binCache.get(key);
-  if (hit && !opts.fresh) {
-    if (hit.path && fs.existsSync(hit.path)) return hit.path;
-    if (!hit.path && now - hit.at < BIN_MISS_TTL_MS) return '';
-  }
-  const found = resolveBinaryUncached(installerPkg, names, opts);
-  _binCache.set(key, { path: found, at: now });
-  return found;
-}
-
-function resolveBinaryUncached(installerPkg, names = [], opts = {}) {
-  const exec = opts.execFileSync || execFileSync;
-  try {
-    const mod = require(installerPkg);
-    const candidate = unpackAsarPath(mod && mod.path);
-    if (candidate && fs.existsSync(candidate)) return candidate;
-  } catch (_) {}
-  const home = os.homedir();
-  const candidates = [];
-  for (const n of names) {
-    candidates.push(path.join(home, '.autobot', 'runtimes', n));
-    candidates.push(path.join(home, '.autobot', 'bin', n));
-    candidates.push(path.join('/opt/homebrew/bin', n));
-    candidates.push(path.join('/usr/local/bin', n));
-    candidates.push(path.join('/usr/bin', n));
-  }
-  for (const c of candidates) {
-    try { if (fs.existsSync(c)) return c; } catch (_) {}
-  }
-  // Windows: the folders of PATH are read here. Starting `where` for it held the app's start by 95 ms before there was a window.
-  if ((opts.platform || process.platform) === 'win32' && !opts.execFileSync) {
-    const dirs = String(opts.path !== undefined ? opts.path : process.env.PATH || '').split(';').map((d) => d.trim().replace(/^"(.*)"$/, '$1')).filter(Boolean);
-    for (const n of names) for (const d of dirs) { try { const f = path.join(d, n); if (path.isAbsolute(d) && fs.statSync(f).isFile()) return f; } catch (_) {} }
-    return '';
-  }
-  for (const n of names) {
-    try {
-      const cmd = process.platform === 'win32' ? 'where' : 'which';
-      const out = String(exec(cmd, [n], { encoding: 'utf8', timeout: 3000, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }) || '').trim().split(/\r?\n/)[0];
-      if (out && fs.existsSync(out)) return out;
-    } catch (_) {}
-  }
-  return '';
-}
-
-function resolveFfmpeg() {
-  return resolveBinary('@ffmpeg-installer/ffmpeg', [process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg']);
-}
-
-function resolveFfprobe() {
-  return resolveBinary('@ffprobe-installer/ffprobe', [process.platform === 'win32' ? 'ffprobe.exe' : 'ffprobe']);
-}
+const { resolveBinary, resolveFfmpeg, resolveFfprobe, needFfmpeg, needFfprobe } = require('./media-bins');
 
 function runBin(bin, args, opts = {}) {
   return new Promise((resolve, reject) => {
@@ -863,7 +798,7 @@ async function encodeImageBuffer({ width, height, data }, format, outPath) {
         if (fs.existsSync(outPath) && fs.statSync(outPath).size > 0) { cleanup(); return outPath; }
       } catch (_) {}
     }
-    const ff = resolveFfmpeg();
+    const ff = await needFfmpeg();
     if (ff) {
       try {
         ensurePngTmp();
@@ -904,7 +839,7 @@ async function encodeImageBuffer({ width, height, data }, format, outPath) {
     return outPath;
   }
   // WebP / AVIF / BMP / TIFF via ffmpeg
-  const ff = resolveFfmpeg();
+  const ff = await needFfmpeg({ say: true });
   if (!ff) throw new Error(`ffmpeg unavailable to encode format "${fmt}"`);
   const pngTmp = outPath + '.tmp.png';
   const png = new PNG({ width, height });
@@ -1046,7 +981,7 @@ async function decodeBufferToRgba(buf, hintPath = '') {
   }
 
   // 3. Final fallback to ffmpeg transcode
-  const ff = resolveFfmpeg();
+  const ff = await needFfmpeg({ say: true });
   if (!ff) throw new Error(`Cannot decode "${ext || 'image'}" image without ffmpeg`);
   const tmpIn = path.join(os.tmpdir(), `akron-in-${crypto.randomBytes(4).toString('hex')}${ext || '.bin'}`);
   const tmpPng = path.join(os.tmpdir(), `akron-dec-${crypto.randomBytes(4).toString('hex')}.png`);
@@ -2177,7 +2112,7 @@ async function tryRemoteVideoGenerate(candidate, { prompt, aspect_ratio = '16:9'
   }
 
   if (candidate.backend === 'ai-keyframe-video') {
-    const ff = resolveFfmpeg();
+    const ff = await needFfmpeg({ say: true });
     if (!ff) throw new Error('ffmpeg is required for Flux Cinema 720p video synthesis');
     const hdDims = VIDEO_HD_DIMENSIONS[aspect_ratio] || VIDEO_HD_DIMENSIONS['16:9'];
     let decoded = null;
@@ -2367,7 +2302,7 @@ async function generateVideo(args = {}, ctx = {}) {
       gif.finish();
       fs.writeFileSync(outFile, Buffer.from(gif.bytes()));
     } else {
-      const ff = resolveFfmpeg();
+      const ff = await needFfmpeg({ say: true });
       if (!ff) throw new Error('ffmpeg is required to encode video output.');
       const rawBuf = Buffer.concat(frameRgbas);
       const vArgs = [
@@ -2476,7 +2411,7 @@ function writeSilentWav(outPath, durationSec = 1, sampleRate = 16000) {
 }
 
 async function probeVideo(inputPath) {
-  const fpBin = resolveFfprobe();
+  const fpBin = await needFfprobe({ say: true });
   if (!fpBin) throw new Error('ffprobe binary not found');
   const r = await runBin(fpBin, ['-v', 'quiet', '-print_format', 'json', '-show_format', '-show_streams', inputPath]);
   const info = JSON.parse(r.stdout.toString('utf8') || '{}');
@@ -2568,7 +2503,7 @@ async function editVideo(args = {}, ctx = {}) {
     };
   }
 
-  const ff = resolveFfmpeg();
+  const ff = await needFfmpeg({ say: true });
   if (!ff) throw new Error('ffmpeg binary not found');
   const meta = await probeVideo(inputPath);
 

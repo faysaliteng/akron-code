@@ -225,7 +225,9 @@ function findNpmCli(env = process.env) {
   return '';
 }
 
-function runNpmInstall(args, cwd) {
+async function runNpmInstall(args, cwd) {
+  const got = await require('./parts').needAll(['node']);
+  if (!got.ok) return { ok: false, stdout: '', stderr: got.error };
   const npmBin = process.platform === 'win32' ? 'npm.cmd' : 'npm';
   return new Promise((resolve) => {
     // On a computer without Node, npm comes from the app's own Node (last on PATH).
@@ -338,7 +340,10 @@ function registryLspStatus(lspRoot = DEFAULT_LSP_ROOT) {
   return out;
 }
 
-function runInstallStep(cmd, args, { cwd, env } = {}) {
+async function runInstallStep(cmd, args, { cwd, env } = {}) {
+  const parts = require('./parts');
+  const got = await parts.needAll(parts.idsIn(path.basename(cmd).replace(/\.cmd$/i, '')));
+  if (!got.ok) return { ok: false, stdout: '', stderr: got.error };
   return new Promise((resolve) => {
     const sp = buildSpawn(cmd, args, { env: env || process.env, resolveNpmCli: () => findNpmCli(env || process.env) });
     execFile(sp.cmd, sp.args, {

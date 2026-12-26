@@ -1,0 +1,420 @@
+'use strict';
+require('./helpers/seal-home'); // sealed temp home (never the owner's real files)
+// Git, Python, Node, the language servers and the video tools are no longer in the download (1.8.70 had 854 MB of
+// them): electron/parts.js fetches one when something needs it and the computer has none. A small web server on
+// 127.0.0.1 stands for the GitHub release here; nothing is loaded from the internet.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const cp = require('node:child_process');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const http = require('node:http');
+const os = require('node:os');
+const path = require('node:path');
+const zlib = require('node:zlib');
+const { promisify } = require('node:util');
+
+const ROOT = path.join(__dirname, '..');
+const parts = require('../electron/parts');
+const paths = require('../electron/paths');
+const POSIX = process.platform !== 'win32';
+const onlyPosix = { skip: POSIX ? false : 'the stand-ins here are shell scripts' };
+const KEY = `${process.platform}-${process.arch}`;
+const real = { ...cp };
+const dirs = [];
+const open = [];
+const temp = (n) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), `akron-${n}-`)); dirs.push(d); return d; };
+
+/** A part's file: { 'bin/git': '#!/bin/sh…' } packed like scripts/parts/pack.js does it. */
+function archive(files) {
+  const d = temp('part-src');
+  for (const [f, text] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(d, f)), { recursive: true }); fs.writeFileSync(path.join(d, f), text, { mode: 0o755 }); }
+  return zlib.zstdCompressSync(real.execFileSync('tar', ['-cf', '-', '-C', d, '.'], { maxBuffer: 1 << 28, env: { ...process.env, COPYFILE_DISABLE: '1' } }));
+}
+const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
+const noise = (n) => crypto.randomBytes(n).toString('base64');
+const say = (text) => `#!/bin/sh\necho "${text}" "$@"\n`;
+const FAKE = { git: { 'bin/git': say('part git') }, python: { 'bin/python3': say('part python'), 'bin/pip3': say('part pip') }, node: { 'bin/node': say('part node'), 'bin/npm': say('part npm'), 'bin/npx': say('part npx') } };
+
+/** A fresh data folder, a server with these parts, and the list that names them. */
+async function setup(what, { serve, version = '1', sums = {} } = {}) {
+  const home = temp('parts');
+  const files = {}; const list = { base: 'https://github.com/nobody/nothing/releases/download/none/', parts: {} };
+  for (const [id, content] of Object.entries(what)) {
+    const body = Buffer.isBuffer(content) ? content : archive(content);
+    files[`/${id}.tar.zst`] = body;
+    list.parts[id] = { [KEY]: { version, file: `${id}.tar.zst`, size: body.length, sha256: sums[id] || sha(body), unpacked: 1 } };
+  }
+  const asked = [];
+  const server = http.createServer((req, res) => {
+    asked.push({ url: req.url, range: req.headers.range || '' });
+    const body = files[req.url];
+    if (serve && serve(req, res, body, asked) !== undefined) return;
+    if (!body) { res.writeHead(404).end(); return; }
+    const from = Number((/^bytes=(\d+)-$/.exec(req.headers.range || '') || [])[1] || 0);
+    res.writeHead(from ? 206 : 200, { 'content-length': body.length - from, ...(from ? { 'content-range': `bytes ${from}-${body.length - 1}/${body.length}` } : {}) });
+    res.end(body.subarray(from));
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  open.push(server);
+  const listFile = path.join(home, 'list.json');
+  fs.writeFileSync(listFile, JSON.stringify(list));
+  Object.assign(process.env, { AKRON_PARTS_DIR: path.join(home, 'parts'), AKRON_PARTS_LIST: listFile, AKRON_PARTS_URL: `http://127.0.0.1:${server.address().port}/`, AKRON_PARTS_WAIT_MS: '5' });
+  parts._reset();
+  parts.configure({ netAllowed: () => '', fetch: null });
+  const at = (...p) => path.join(home, 'parts', ...p);
+  return { home, at, asked, server, list, listFile, files, save: () => { fs.writeFileSync(listFile, JSON.stringify(list)); parts._reset(); }, end: () => new Promise((r) => { server.closeAllConnections(); server.close(r); }) };
+}
+
+const oldPath = process.env.PATH;
+test.afterEach(() => { for (const x of open.splice(0)) { x.closeAllConnections(); x.close(); } parts._reset(); process.env.PATH = oldPath; for (const k of ['AKRON_PARTS_DIR', 'AKRON_PARTS_LIST', 'AKRON_PARTS_URL', 'AKRON_PARTS_WAIT_MS', 'AKRON_PARTS_STALL_MS']) delete process.env[k]; });
+test.after(() => { for (const d of dirs) fs.rmSync(d, { recursive: true, force: true }); });
+
+test('a part is fetched once for everyone who asks, checked, and there afterwards without a download', async () => {
+  const s = await setup({ python: { ...FAKE.python, 'lib/big': noise(3e6) } });
+  const notes = [];
+  const [a, b] = await Promise.all([parts.need('python', { onNote: (n) => notes.push(n) }), parts.need('python')]);
+  assert.deepEqual([a.ok, b.ok, a.dir], [true, true, s.at('python', '1')]);
+  assert.equal(s.asked.length, 1, 'two askers, one download');
+  assert.ok(notes.some((n) => /^Fetching Python, \d+ of \d+ MB$/.test(n)), notes.join(' | '));
+  assert.ok(notes.includes('Unpacking Python') && notes.at(-1) === '', 'and the line goes away at the end');
+  assert.equal(fs.readFileSync(path.join(a.dir, 'bin', 'python3'), 'utf8'), FAKE.python['bin/python3']);
+  if (POSIX) assert.ok(fs.statSync(path.join(a.dir, 'bin', 'python3')).mode & 0o100, 'can be started');
+  await s.end();
+  parts._reset();
+  assert.deepEqual(await parts.need('python'), { ok: true, dir: a.dir }, 'the next start needs no internet');
+  assert.deepEqual(fs.readdirSync(s.at('.downloads')), [], 'nothing of the download is left');
+  assert.deepEqual(fs.readdirSync(s.at('python')), ['1']);
+});
+
+test('a broken connection goes on where it stopped', async () => {
+  const s = await setup({ node: { ...FAKE.node, 'lib/big': noise(2e6) } }, {
+    serve: (req, res, body, asked) => {
+      if (asked.length > 1) return undefined;
+      res.writeHead(200, { 'content-length': body.length });
+      res.write(body.subarray(0, 700000), () => setTimeout(() => res.destroy(), 30));
+      return true;
+    },
+  });
+  const r = await parts.need('node');
+  await s.end();
+  assert.equal(r.ok, true, r.error);
+  assert.equal(s.asked.length, 2);
+  assert.match(s.asked[1].range, /^bytes=[1-9]\d*-$/, 'only the rest is asked for');
+});
+
+test('a server that starts from the beginning again is no harm; one that stops sending is left', async () => {
+  const s = await setup({ node: { ...FAKE.node, 'lib/big': noise(1e6) } }, {
+    serve: (req, res, body, asked) => {
+      res.writeHead(200, { 'content-length': body.length });
+      if (asked.length === 1) { res.write(body.subarray(0, 300000)); return true; }
+      res.end(body);
+      return true;
+    },
+  });
+  process.env.AKRON_PARTS_STALL_MS = '150';
+  const r = await parts.need('node');
+  await s.end();
+  assert.equal(r.ok, true, r.error);
+  assert.equal(s.asked.length, 2);
+});
+
+test('a file that is not the one named in the app is thrown away', async () => {
+  const s = await setup({ git: FAKE.git }, { sums: { git: 'a'.repeat(64) } });
+  const r = await parts.need('git');
+  await s.end();
+  assert.equal(r.ok, false);
+  assert.equal(r.code, 'hash');
+  assert.match(r.error, /^Git is not on this computer, and fetching it did not work \(the file was not the one Akron Code expects/);
+  assert.equal(parts.dirOf('git'), '');
+  assert.deepEqual([fs.existsSync(s.at('git')), fs.readdirSync(s.at('.downloads'))], [false, []]);
+});
+
+test('a file that goes on past its size is not read to the end', async () => {
+  let sent = 0;
+  const s = await setup({ git: FAKE.git }, { serve: (req, res) => { res.writeHead(200); const more = () => { if (res.destroyed || sent > 3e8) return; sent += 65536; if (res.write(Buffer.alloc(65536))) setImmediate(more); else res.once('drain', more); }; more(); return true; } });
+  const r = await parts.need('git');
+  await s.end();
+  assert.equal(r.code, 'size');
+  assert.ok(sent < 2e8, `${sent} bytes sent`);
+});
+
+test('a file that cannot be unpacked leaves no folder that counts', async () => {
+  const s = await setup({ git: zlib.zstdCompressSync(Buffer.from(noise(5000))) });
+  const r = await parts.need('git');
+  await s.end();
+  assert.equal(r.ok, false);
+  assert.equal(parts.dirOf('git'), '');
+  assert.deepEqual(fs.readdirSync(s.at('git')), [], 'the half folder is gone');
+  fs.mkdirSync(s.at('git', '.new-1-x', 'bin'), { recursive: true });
+  assert.equal(parts.dirOf('git'), '', 'one that a crash left does not count either');
+});
+
+test('without internet it says plainly what is missing, and tries again the next time', async () => {
+  const s = await setup({ git: FAKE.git, 'lsp-web': { 'node_modules/.bin/x': 'x' } });
+  await s.end();
+  const r = await parts.need('git');
+  assert.equal(r.code, 'offline');
+  assert.equal(r.error, 'Git is not on this computer, and there is no internet connection to fetch it. Akron Code tries again the next time it is needed.');
+  assert.match((await parts.need('lsp-web')).error, /^The HTML, CSS and JSON language servers are not on this computer/);
+  assert.equal(parts.failed('git').code, 'offline');
+  assert.equal((await parts.need('git')).code, 'offline', 'asked again, tried again');
+});
+
+test('the switch in Network & Privacy is asked before anything is loaded', async () => {
+  const s = await setup({ git: FAKE.git });
+  const net = require('../electron/net-policy');
+  net._setFeaturesSource(() => ({ net_parts: false }));
+  parts.configure({ netAllowed: null });
+  try {
+    const r = await parts.need('git');
+    assert.equal(r.code, 'off');
+    assert.match(r.error, /^Git is not on this computer, and Akron Code may not fetch it: The "Fetch Git, Python/);
+    net._setFeaturesSource(() => ({ localOnly: true }));
+    assert.match((await parts.need('git')).error, /Local-only mode/);
+    assert.equal(s.asked.length, 0);
+  } finally { net._setFeaturesSource(null); await s.end(); }
+});
+
+test('only GitHub, over https, unless a test on this computer says otherwise', async () => {
+  const s = await setup({ git: FAKE.git }, { serve: (req, res) => { res.writeHead(302, { location: 'http://localhost:9/x' }).end(); return true; } });
+  assert.equal((await parts.need('git')).ok, false, 'a redirect to another place is not followed to the end');
+  await s.end();
+  delete process.env.AKRON_PARTS_URL;
+  const seen = [];
+  parts.configure({ fetch: async (u) => { seen.push(u); return { status: 200, url: 'https://evil.example/x', body: null, headers: new Headers() }; } });
+  const r = await parts.need('git');
+  assert.match(r.error, /refusing to load from evil\.example/);
+  assert.deepEqual(seen, ['https://github.com/nobody/nothing/releases/download/none/git.tar.zst']);
+  const list = JSON.parse(fs.readFileSync(path.join(ROOT, 'electron', 'parts.json'), 'utf8'));
+  assert.match(list.base, /^https:\/\/github\.com\/faysaliteng\/akron-code\/releases\/download\/[\w.-]+\/$/);
+});
+
+test('two programs that want the same part make one download', async () => {
+  const s = await setup({ node: { ...FAKE.node, 'lib/big': noise(2e6) } }, { serve: (req, res, body) => { res.writeHead(200, { 'content-length': body.length }); setTimeout(() => res.end(body), 400); return true; } });
+  const code = `const p=require(${JSON.stringify(path.join(ROOT, 'electron', 'parts'))});p.configure({netAllowed:()=>''});p.need('node').then((r)=>{console.log(JSON.stringify(r));process.exit(0)})`;
+  const run = () => promisify(real.execFile)(process.execPath, ['-e', code], { env: process.env }).then((r) => JSON.parse(r.stdout));
+  const all = await Promise.all([run(), run(), parts.need('node')]);
+  await s.end();
+  assert.deepEqual(all.map((r) => r.ok), [true, true, true], JSON.stringify(all));
+  assert.equal(s.asked.length, 1);
+});
+
+test('after an update of the app the older part works on until the new one is there', async () => {
+  const s = await setup({ git: FAKE.git });
+  const old = await parts.need('git');
+  const body = archive({ 'bin/git': say('newer git') });
+  s.files['/git2.tar.zst'] = body;
+  s.list.parts.git[KEY] = { version: '2', file: 'git2.tar.zst', size: body.length, sha256: sha(body) };
+  s.save();
+  assert.equal(parts.dirOf('git'), old.dir);
+  const ready = new Promise((r) => parts.events.once('part', function on(ev) { if (ev.state === 'ready') r(ev); else parts.events.once('part', on); }));
+  assert.deepEqual(await parts.need('git'), old, 'nobody waits for it');
+  await ready;
+  await s.end();
+  assert.equal(parts.dirOf('git'), s.at('git', '2'));
+  await parts.tidy();
+  assert.deepEqual(fs.readdirSync(s.at('git')), ['2'], 'and the older one goes');
+});
+
+// ---- the programs themselves ----
+
+/** The PATH of a computer without these programs: on a Mac Apple's stubs, elsewhere a folder without them. */
+function bare() {
+  if (process.platform === 'darwin') return { PATH: '/usr/bin:/bin', opts: { xcodeSelectOk: () => false, moreDirs: [] } };
+  const d = temp('bare');
+  for (const n of ['sh', 'bash', 'zsh', 'cat', 'rm', 'sleep', 'tar', 'dirname', 'realpath', 'env']) for (const b of ['/bin', '/usr/bin']) if (fs.existsSync(path.join(b, n)) && !fs.existsSync(path.join(d, n))) fs.symlinkSync(path.join(b, n), path.join(d, n));
+  return { PATH: d, opts: { moreDirs: [] } };
+}
+
+test('a program Akron Code does not start itself finds a stand-in, and gets the real one', onlyPosix, async () => {
+  const s = await setup({ git: FAKE.git, python: FAKE.python, node: FAKE.node });
+  const { PATH, opts } = bare();
+  const env = { HOME: s.home, PATH };
+  const did = paths.ensureTools(env, opts);
+  assert.deepEqual([did.git.using, did.python.using], ['part', 'part']);
+  const order = env.PATH.split(':');
+  assert.ok(order.indexOf(s.at('bin', 'git')) < order.indexOf(PATH.split(':')[0]) && order.indexOf(s.at('bin', 'python')) < order.indexOf(PATH.split(':')[0]), 'in front of the stubs');
+  assert.equal(s.asked.length, 0, 'nothing is loaded before something needs it');
+  const sh = (c, more = {}) => promisify(real.execFile)('/bin/sh', ['-c', c], { env: { ...env, ...more } });
+  assert.equal((await sh('git status -s; python3 -c 1; pip3 list')).stdout, 'part git status -s\npart python -c 1\npart pip list\n');
+  assert.equal(s.asked.length, 2);
+  await s.end();
+  assert.equal((await sh('git log')).stdout, 'part git log\n', 'and from then on without the internet');
+  const after = paths.ensureTools(env, opts);
+  assert.deepEqual([after.git.using, after.python.using], ['bundled', 'bundled']);
+  assert.ok(!env.PATH.includes(s.at('bin', 'git')), 'the stand-in is off PATH again');
+});
+
+test('a stand-in says why there is nothing: no internet, no Akron Code, no time to wait', onlyPosix, async () => {
+  const s = await setup({ git: FAKE.git });
+  await s.end();
+  const dir = parts.standInDir('git');
+  const run = (more) => real.spawn(path.join(dir, 'git'), ['status'], { env: { PATH: '/usr/bin:/bin', ...more } });
+  const heard = (c) => new Promise((r) => { let t = ''; c.stderr.on('data', (d) => { t += d; }); c.on('close', (code) => r({ code, t })); });
+  assert.deepEqual(await heard(run({ AKRON_PARTS_NOREPO: '1' })), { code: 128, t: 'fatal: not a git repository (or any of the parent directories): .git\n' });
+  fs.mkdirSync(s.at('ask'), { recursive: true });
+  assert.deepEqual(await heard(run({ AKRON_PARTS_PATIENCE: '1' })), { code: 127, t: 'Git is not on this computer. Akron Code fetches it when it is running.\n' });
+  assert.deepEqual(await heard(run({ AKRON_PARTS_NOWAIT: '1' })), { code: 127, t: 'Akron Code is fetching Git.\n' });
+  parts.standIn('git', true);
+  const r = await heard(run({}));
+  assert.equal(r.code, 127);
+  assert.match(r.t, /^Git is not on this computer, and there is no internet connection to fetch it\./);
+  await new Promise((ok) => setTimeout(ok, 300));
+  assert.deepEqual(fs.readdirSync(s.at('ask')).filter((n) => !/\.no$/.test(n)), []);
+});
+
+test('the app\'s own calls: one that can wait waits, one that holds the app up never does', onlyPosix, async () => {
+  const s = await setup({ git: FAKE.git, node: FAKE.node });
+  const target = { ...cp };
+  parts.install(target);
+  const repo = temp('repo'); fs.mkdirSync(path.join(repo, '.git'));
+  const plain = temp('plain');
+  assert.equal(String(target.execFileSync('/bin/echo', ['hi'])), 'hi\n', 'other programs are left alone');
+  parts.standIn('git', true); parts.standIn('node', true);
+  assert.throws(() => target.execFileSync('git', ['-C', plain, 'status'], { encoding: 'utf8' }), (e) => e.status === 128 && /not a git repository/.test(e.stderr));
+  await assert.rejects(promisify(target.execFile)('git', ['rev-parse', '--show-toplevel'], { cwd: plain }), (e) => e.code === 128 && /not a git repository/.test(e.stderr));
+  assert.throws(() => target.execFileSync('git', ['--version']), { code: 'ENOENT' });
+  assert.equal(target.spawnSync('node', ['-v']).error.code, 'ENOENT');
+  await assert.rejects(promisify(target.execFile)('node', ['--version']), { code: 'ENOENT' });
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(s.asked.length, 0, 'a folder without a repository and a question for the version load nothing');
+  const t = Date.now();
+  assert.throws(() => target.execFileSync('git', ['status'], { cwd: repo }), { code: 'ENOENT' });
+  assert.ok(Date.now() - t < 1000, 'answered at once');
+  assert.equal((await promisify(target.execFile)('git', ['status'], { cwd: repo })).stdout, 'part git status\n');
+  const child = target.spawn('npx', ['-y', 'thing'], { env: { PATH: '/usr/bin:/bin' } });
+  let out = ''; child.stdout.on('data', (d) => { out += d; });
+  assert.equal(await new Promise((r) => child.on('close', r)), 0);
+  assert.equal(out, 'part npx -y thing\n');
+  await s.end();
+  assert.deepEqual(s.asked.map((a) => a.url), ['/git.tar.zst', '/node.tar.zst']);
+});
+
+test('the Bash tool fetches what a command starts before the command\'s own time runs, and shows it', onlyPosix, async () => {
+  const s = await setup({ python: FAKE.python }, { serve: (req, res, body) => { res.writeHead(200, { 'content-length': body.length }); setTimeout(() => res.end(body), 1500); return true; } });
+  const { PATH, opts } = bare();
+  process.env.PATH = PATH;
+  assert.equal(paths.ensureTools(process.env, opts).python.using, 'part');
+  const { runTool } = require('../electron/tools');
+  const notes = [];
+  const r = await runTool('Bash', { command: 'cd / && python3 -c "print(1)"', timeout: 1000 }, { cwd: s.home, currentToolId: 't1', emit: (e) => { if (e.phase === 'quiet') notes.push(e); } });
+  await s.end();
+  const text = typeof r === 'string' ? r : String(r && (r.content || r.output || r.result) || JSON.stringify(r));
+  assert.match(text, /part python -c print\(1\)/);
+  assert.ok(notes.some((n) => n.id === 't1' && /^Fetching Python, /.test(n.note)), JSON.stringify(notes));
+});
+
+test('a login shell of a Mac puts its stubs first again; the command gets the good ones back in front', { skip: process.platform !== 'darwin' }, async () => {
+  const s = await setup({ git: FAKE.git });
+  await s.end();
+  const env = { HOME: s.home, PATH: '/usr/bin:/bin' };
+  paths.ensureTools(env, { xcodeSelectOk: () => false, moreDirs: [] });
+  assert.equal(paths.shellCommand('git x', env), `export PATH='${s.at('bin', 'git')}':"$PATH"\ngit x`);
+  assert.equal(paths.shellCommand('git x', { PATH: '/opt/homebrew/bin:/usr/bin:/bin' }), 'git x', 'unchanged where the computer has its own');
+});
+
+test('Homebrew\'s own Git counts though an app opened from the Finder has a short PATH', { skip: process.platform !== 'darwin' }, async () => {
+  const s = await setup({ git: FAKE.git, python: FAKE.python });
+  await s.end();
+  const brew = temp('brew');
+  fs.writeFileSync(path.join(brew, 'git'), say('brew git'), { mode: 0o755 });
+  const env = { HOME: s.home, PATH: '/usr/bin:/bin' };
+  const r = paths.ensureTools(env, { xcodeSelectOk: () => false, moreDirs: [brew] });
+  assert.deepEqual([r.git.using, r.python.using], ['system', 'part']);
+  assert.equal(String(real.execFileSync('/bin/sh', ['-c', 'git x'], { env })), 'brew git x\n');
+});
+
+test('which programs a command line starts', () => {
+  const t = (c) => parts.idsIn(c).sort().join(',');
+  assert.equal(t('cd x && python3 a.py | node b.js'), 'node,python');
+  assert.equal(t('FOO=1 npm run dev'), 'node');
+  assert.equal(t('sudo pip install x; git status'), 'git,python');
+  assert.equal(t('time npx -y y'), 'node');
+  assert.equal(t('echo "python3 is nice"; cat git.txt'), '');
+  assert.equal(t('ls node_modules'), '');
+  assert.equal(t('/usr/bin/python3 x.py'), '');
+  assert.equal(t('command -v python3 || echo no'), '');
+  assert.equal(t('ffmpeg -i a.mov b.mp4'), 'ffmpeg');
+});
+
+test('which script needs Node', () => {
+  const d = temp('scripts');
+  const f = (text) => { const p = path.join(d, crypto.randomUUID()); fs.writeFileSync(p, text); return parts.idOfScript(p); };
+  assert.equal(f('#!/usr/bin/env node\n'), 'node');
+  assert.equal(f('#!/usr/bin/env -S node --no-warnings\n'), 'node');
+  assert.equal(f('#!/usr/bin/env python3\n'), 'python');
+  assert.equal(f('\x7fELF'), '');
+  assert.equal(parts.idOfScript(path.join(d, 'none')), '');
+});
+
+test('a file type whose language server is missing: it is fetched, nothing waits, and then it answers', onlyPosix, async () => {
+  const registry = require('../electron/ide/lsp-registry');
+  const lsp = require('../electron/ide/lsp');
+  const work = temp('work');
+  const server = `#!${process.execPath}\nlet b='';process.stdin.on('data',(d)=>{b+=d;const m=/"id":(\\d+)/.exec(b);if(m&&/initialize/.test(b)){b='';const t=JSON.stringify({jsonrpc:'2.0',id:Number(m[1]),result:{capabilities:{hoverProvider:true}}});process.stdout.write('Content-Length: '+t.length+'\\r\\n\\r\\n'+t);}});`;
+  const s = await setup({ 'lsp-yaml': { 'node_modules/.bin/yaml-language-server': server } });
+  lsp.configure({ wellKnown: false, env: { PATH: '/usr/bin:/bin' }, lspRoot: path.join(work, 'none'), home: work });
+  try {
+    const file = path.join(work, 'a.yaml');
+    fs.writeFileSync(file, 'a: 1\n');
+    const first = await lsp.lspEnsure(work, 'yaml', null, null, file);
+    assert.deepEqual([first.available, first.fetching, first.missing], [false, true, undefined]);
+    await parts.need('lsp-yaml');
+    const then = await lsp.lspEnsure(work, 'yaml', null, null, file);
+    assert.deepEqual([then.ok, then.running, then.binary], [true, true, s.at('lsp-yaml', '1', 'node_modules', '.bin', 'yaml-language-server')], JSON.stringify(then));
+    assert.equal(registry.findBinary('yaml-language-server', work, { env: { PATH: '' }, wellKnown: false, bundled: false }), null, 'a server the user installed is still told apart from Akron Code\'s');
+  } finally { lsp.lspStopAll(); lsp.configure({}); await s.end(); }
+});
+
+// ---- the package ----
+
+test('only what can be fetched for this platform is left out of the package', async () => {
+  const beforePack = require('../scripts/parts/before-pack');
+  const ids = Object.keys(parts.KINDS);
+  const list = { parts: Object.fromEntries(ids.map((id) => [id, { 'darwin-arm64': { file: 'x' }, ...(id === 'git' ? { 'win32-x64': { file: 'y' } } : {}) }])) };
+  const pkg = () => JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).build;
+  const build = async (platform, arch, config, env = {}) => {
+    const own = config[{ darwin: 'mac', win32: 'win', linux: 'linux' }[platform]];
+    await beforePack({ electronPlatformName: platform, arch, packager: { config, platformSpecificBuildOptions: own } }, { list, env });
+    return { rt: (own.extraResources.find((r) => r.from === 'vendor/runtimes') || {}).filter, servers: config.extraResources.some((r) => /lsp-servers/.test(r.from)), noVideo: config.files.some((f) => /^!.*ffmpeg-installer/.test(f)) };
+  };
+  assert.deepEqual(await build('darwin', 3, pkg()), { rt: undefined, servers: false, noVideo: true });
+  assert.deepEqual(await build('linux', 1, pkg()), { rt: ['node/**/*', 'git/**/*', 'python/**/*'], servers: true, noVideo: false }, 'no parts made for it yet: everything as before');
+  const both = pkg();
+  assert.deepEqual((await build('win32', 1, both)).rt, ['node/**/*', 'python/**/*']);
+  assert.deepEqual((await build('win32', 3, both)).rt, ['node/**/*', 'git/**/*', 'python/**/*'], 'the second processor of one build gets its own answer');
+  assert.deepEqual(await build('darwin', 3, pkg(), { AKRON_PARTS_INSIDE: '1' }), { rt: ['node/**/*', 'git/**/*', 'python/**/*'], servers: true, noVideo: false }, 'a package for a computer without internet');
+  const light = require('../build/light/electron-builder.light.cjs');
+  const before = JSON.stringify(light.mac.extraResources) + JSON.stringify(light.files);
+  await beforePack({ electronPlatformName: 'darwin', arch: 3, packager: { config: light, platformSpecificBuildOptions: light.mac } }, { list, env: {} });
+  assert.equal(JSON.stringify(light.mac.extraResources) + JSON.stringify(light.files), before, 'the light build has its own way');
+});
+
+test('packing: a language server brings what it needs and nothing else', () => {
+  const { closure, freeScripts } = require('../scripts/parts/pack');
+  const lock = { 'node_modules/a': { dependencies: { b: '1', c: '1' } }, 'node_modules/a/node_modules/b': { dependencies: { c: '1' } }, 'node_modules/b': {}, 'node_modules/c': { optionalDependencies: { gone: '1' } }, 'node_modules/z': {} };
+  assert.deepEqual(closure(lock, ['a']), ['node_modules/a', 'node_modules/a/node_modules/b', 'node_modules/c']);
+  assert.throws(() => closure(lock, ['none']), /run scripts\/vendor-lsp\.js/);
+  if (!POSIX) return;
+  const bin = temp('bin');
+  fs.writeFileSync(path.join(bin, 'tool'), '#!/Users/alice/build/python/bin/python3.12\nimport sys\nprint("ran", sys.argv[1])\n', { mode: 0o755 });
+  freeScripts(bin);
+  const text = fs.readFileSync(path.join(bin, 'tool'), 'utf8');
+  assert.doesNotMatch(text, /alice/, 'the folder it was built in is not in it');
+  fs.writeFileSync(path.join(bin, 'python3'), say('beside'), { mode: 0o755 });
+  assert.equal(String(real.execFileSync(path.join(bin, 'tool'), ['x'])), `beside ${path.join(bin, 'tool')} x\n`);
+});
+
+test('what the window shows while a part comes', async () => {
+  const src = fs.readFileSync(path.join(ROOT, 'src', 'components', 'StatusBar.jsx'), 'utf8');
+  assert.match(src, /data-testid="statusbar-part"/);
+  assert.match(fs.readFileSync(path.join(ROOT, 'electron', 'ipc', 'ipc-runtimes.js'), 'utf8'), /events\.on\('part', \(ev\) => broadcast\(ev\)\)/);
+  assert.match(fs.readFileSync(path.join(ROOT, 'electron', 'main.js'), 'utf8').split('\n')[0], /require\('\.\/win-hide-console'\)\.install\(\); require\('\.\/parts'\)\.install\(\);/, 'before anything takes child_process apart');
+  const { partLine } = await import('../src/utils/partLine.js');
+  const ev = { type: 'part', id: 'python', name: 'Python', size: 53e6 };
+  assert.equal(partLine({ ...ev, state: 'fetching', received: 12.2e6 }), 'Python: fetching 12 of 53 MB');
+  assert.equal(partLine({ ...ev, state: 'unpacking' }), 'Python: unpacking');
+  assert.equal(partLine({ ...ev, state: 'ready' }), '');
+  assert.equal(partLine({ type: 'part', id: 'lsp-php', lang: 'PHP', name: 'the PHP language server', state: 'failed', code: 'offline' }), 'Language server (PHP) is missing, and there is no internet connection to fetch it.');
+});

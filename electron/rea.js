@@ -453,6 +453,7 @@ async function ensureConnected(mcpClient, opts = {}) {
   if (inflightConnect && !opts.force) return inflightConnect;
 
   inflightConnect = (async () => {
+    if (!(await resolveNodeRuntimeAsync()) && (await require('./parts').needAll(['node'])).ok) await resolveNodeRuntimeAsync({ force: true });
     await resolveNodeRuntimeAsync(); // fills the cache, so the line below never blocks on `node -v`
     const spec = buildSpawnSpec(opts);
     if (spec.error) throw new Error(spec.error);
@@ -504,7 +505,7 @@ async function callReaTool(mcpClient, toolName, toolArgs, opts = {}) {
 }
 
 async function runCli(cliArgs, opts = {}) {
-  await resolveNodeRuntimeAsync();
+  if (!(await resolveNodeRuntimeAsync()) && (await require('./parts').needAll(['node'])).ok) await resolveNodeRuntimeAsync({ force: true });
   const spec = buildSpawnSpec(opts);
   if (spec.error) {
     return Promise.resolve({ ok: false, exitCode: 1, stdout: '', stderr: spec.error });

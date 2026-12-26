@@ -30,6 +30,13 @@ const sideEffectsGuard = auditLedger.createIdempotencyGuard();
 const docStudio = require('./doc-studio');
 const { mediaDocToolDefinitions, mediaDocExecutors, mediaDocExecutorsByTool } = require('./tools/media-doc-executors');
 
+const parts = require('./parts');
+/** The quiet line under a running tool: "Fetching Python, 12 of 53 MB". */
+const partNote = (ctx, name, target) => (note) => {
+  if (!ctx || typeof ctx.emit !== 'function') return;
+  try { ctx.emit({ type: 'toolStream', id: ctx.currentToolId || '', name, target: String(target || '').replace(/\s+/g, ' ').trim().slice(0, 80), note, phase: 'quiet' }); } catch (_) {}
+};
+
 function bundledNodePathEnv(extraEnv = {}) {
   const appMods = path.join(__dirname, '..', 'node_modules');
   const existing = String((extraEnv && extraEnv.NODE_PATH) || process.env.NODE_PATH || '').trim();
@@ -421,6 +428,8 @@ const executors = {
       protectCredentials: true,
     });
     if (!canonical.ok) return `Sandbox blocked: ${canonical.reason}`;
+    // What the command starts and this computer lacks is fetched before the command's own time runs (parts.js).
+    await parts.needAll(parts.idsIn(command), { signal: execCtx && execCtx.signal, onNote: partNote(execCtx, 'Bash', description || command) });
     // Example's Bash runs either to completion or detached. A detached job must
     // outlive the tool call and be addressable by TaskOutput / KillShell.
     if (run_in_background) {
@@ -1694,7 +1703,9 @@ const executors = {
 };
 
 // Run a snippet of code in a language via a local runtime and return output.
-function runCode(lang, code, cwd, timeoutMs) {
+async function runCode(lang, code, cwd, timeoutMs) {
+  const got = await parts.needAll(/^(javascript|js|node)$/.test(lang) ? ['node'] : /^(python3?|py)$/.test(lang) ? ['python'] : /^(bash|sh|shell)$/.test(lang) ? parts.idsIn(code) : []);
+  if (!got.ok && /^(javascript|js|node|python3?|py)$/.test(lang)) return `Error: ${got.error}`;
   return new Promise((resolve) => {
     const t = Math.min(timeoutMs || 60000, 120000);
     const src = String(code == null ? '' : code);
