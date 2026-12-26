@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { appFiles } = require('../scripts/tauri/stage');
+const { appFiles, put: stage } = require('../scripts/tauri/stage');
 const { fill } = require('../scripts/tauri/appimage');
 const seal = require('../scripts/tauri/seal');
 
@@ -21,6 +21,15 @@ test('a Linux package takes the native packages for glibc and leaves those for m
   const taken = (platform) => appFiles(root, { files: ['electron/**'] }, platform).map((f) => f.to).filter((f) => f.endsWith('a.node')).map((f) => f.split('/')[1]).sort();
   assert.deepEqual(taken('linux'), ['musl-names', 'watcher', 'watcher-linux-x64-glibc']);
   assert.equal(taken('darwin').length, deps.length);
+});
+
+test('whoever installed the package, everyone can read its files and run its programs', { skip: process.platform === 'win32' && 'Windows has no such modes' }, (t) => {
+  const root = folder(t); const modes = { ffprobe: 0o744, 'version.js': 0o754, 'private.json': 0o600, 'rg': 0o755 };
+  put(root, Object.fromEntries(Object.keys(modes).map((n) => [n, n])));
+  for (const [n, m] of Object.entries(modes)) fs.chmodSync(path.join(root, n), m);
+  stage(Object.keys(modes).map((n) => ({ from: path.join(root, n), to: `x/${n}` })), path.join(root, 'out'));
+  const got = Object.keys(modes).map((n) => (fs.statSync(path.join(root, 'out/x', n)).mode & 0o777).toString(8));
+  assert.deepEqual(got, ['755', '755', '644', '755']);
 });
 
 test('the app goes into the AppImage as it was sealed; one other byte, or a file too many, stops the packing', (t) => {

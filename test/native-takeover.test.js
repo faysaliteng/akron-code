@@ -1,7 +1,8 @@
 'use strict';
 require('./helpers/seal-home'); // sealed temp home (never the owner's real files)
 // The settings of the interface come along from the Electron version (src-tauri/native/src/areas/takeover.rs,
-// sidecar/electron-shim/seed.js, src-tauri/bridge/takeover.js). The profile is made up and written by a real Electron.
+// sidecar/electron-shim/seed.js, src-tauri/bridge/takeover.js). Electron is not started any more, also not
+// in tests; reading its files wants a made-up profile that is kept with the tests.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -10,34 +11,16 @@ const path = require('node:path');
 const { EventEmitter } = require('node:events');
 
 const takeover = require('../electron/native/takeover');
-const { profile, electron } = require('./helpers/electron-profile');
 const { run, MARK } = require('../src-tauri/bridge/takeover');
 const seed = require('../src-tauri/sidecar/electron-shim/seed');
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'akron-take-')));
 test.after(() => fs.rmSync(root, { recursive: true, force: true }));
 const there = Boolean(require('../electron/native').area('takeover'));
-const skip = !there ? 'no Rust library with this area here' : (!electron() ? 'no Electron here' : (process.platform === 'linux' && !process.env.DISPLAY ? 'no screen' : false));
 const storage = (limit = Infinity) => { const m = new Map(); return { m, getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => { if (v.length > limit) throw new Error('QuotaExceededError'); m.set(k, String(v)); } }; };
-const all = (d) => Object.fromEntries(fs.readdirSync(d).sort().map((n) => [n, fs.readFileSync(path.join(d, n)).toString('base64')]));
+test.todo('what an Electron version wrote is read whole (overwritten, deleted, long, in every script) and its files stay as they are: with a stored profile');
 
-test('what a real Electron wrote is read whole: overwritten, deleted, long, and in every script', { skip, timeout: 120000 }, async () => {
-  const dir = await profile(root, [
-    "localStorage.setItem('akron.theme', 'dark'); localStorage.setItem('akron.gone', 'x'); localStorage.setItem('akron.bn', JSON.stringify({ name: 'বাংলা \u{1F600}' })); localStorage.setItem('akron.de', 'grüße'); localStorage.setItem('akron.empty', '')",
-    "localStorage.setItem('akron.theme', 'light'); localStorage.removeItem('akron.gone'); localStorage.setItem('akron.long', 'ab'.repeat(200000)); for (let i = 0; i < 300; i++) localStorage.setItem('akron.n' + i, 'v' + i)",
-    "localStorage.setItem('akron.n7', 'seven')",
-  ]);
-  const level = path.join(dir, 'Local Storage', 'leveldb');
-  const before = all(level);
-  const items = takeover.localStorage(dir);
-  const got = Object.fromEntries(items);
-  assert.equal(items.length, 305);
-  assert.deepEqual([got['akron.theme'], got['akron.gone'], got['akron.bn'], got['akron.de'], got['akron.empty'], got['akron.n7'], got['akron.n299']],
-    ['light', undefined, JSON.stringify({ name: 'বাংলা \u{1F600}' }), 'grüße', '', 'seven', 'v299']);
-  assert.equal(got['akron.long'], 'ab'.repeat(200000));
-  assert.equal(items.at(-1)[0], 'akron.long', 'the big one last');
-  assert.deepEqual(all(level), before, "Electron's own files are not touched");
-  assert.deepEqual(fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('akron-takeover-')), [], 'the copy is gone');
+test('where no Electron version was there is nothing to take over', { skip: !there && 'no Rust library with this area here' }, () => {
   assert.deepEqual(takeover.localStorage(path.join(root, 'nobody')), []);
 });
 

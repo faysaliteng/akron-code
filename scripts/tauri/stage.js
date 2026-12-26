@@ -125,7 +125,7 @@ function put(list, dest) {
     if (link) { try { fs.unlinkSync(target); } catch (_) {} fs.symlinkSync(fs.readlinkSync(from), target); continue; }
     fs.copyFileSync(from, target, fs.constants.COPYFILE_FICLONE);
     const st = fs.statSync(from);
-    fs.chmodSync(target, (st.mode & 0o777) | 0o600);
+    fs.chmodSync(target, st.mode & 0o100 ? 0o755 : 0o644); // an installed package belongs to root: what its owner may read and run, everyone must (ffprobe comes as 0744)
     bytes += st.size;
   }
   return bytes;

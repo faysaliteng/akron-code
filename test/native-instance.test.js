@@ -1,14 +1,14 @@
 'use strict';
 require('./helpers/seal-home'); // sealed temp home (never the owner's real files)
 // One Akron Code at a time on one data folder (src-tauri/native/src/areas/instance.rs, src-tauri/sidecar/alone.js), also
-// beside a real Electron, where one is installed: that is the version people have, and it knows nothing of ours.
+// beside an Electron version: that is the one people have, and it knows nothing of ours.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
-const { spawn, execFileSync } = require('node:child_process');
+const { spawn } = require('node:child_process');
 
 const ROOT = path.join(__dirname, '..');
 const instance = require('../electron/native/instance');
@@ -45,7 +45,7 @@ test('the second process is refused and told who has the folder; after a crash t
   assert.deepEqual(names(dir), [], 'given back, nothing is left');
 });
 
-test('a second copy that speaks as Chromium does gets its answer, and its arguments arrive', { skip: skip || (WIN && 'a real Electron below says it on Windows') }, async () => {
+test('a second copy that speaks as Chromium does gets its answer, and its arguments arrive', { skip: skip || (WIN && 'on Windows a hidden window does it, which has no test yet') }, async () => {
   const dir = dirOf('speak'); const got = [];
   assert.deepEqual(instance.take(dir, { onSecond: (m) => got.push(m) }), { held: true });
   const say = (text) => new Promise((resolve) => { let back = ''; const s = net.connect({ path: fs.readlinkSync(path.join(dir, 'SingletonSocket')), allowHalfOpen: true }, () => s.end(text)); s.on('data', (d) => { back += d; }); s.on('close', () => resolve(back)); s.on('error', () => resolve('error')); });
@@ -57,46 +57,10 @@ test('a second copy that speaks as Chromium does gets its answer, and its argume
   instance.release();
 });
 
-let electron = ''; try { electron = require('electron'); if (!fs.existsSync(electron)) electron = ''; } catch (_) { /* not installed */ }
-const noElectron = skip || (!electron ? 'no Electron here' : (process.platform === 'linux' && !process.env.DISPLAY ? 'no screen' : false));
-/** A real Electron without a window that asks for its lock on `dir`, says the answer and stays when it got it. */
-const theirs = (dir) => new Promise((resolve, reject) => {
-  const main = path.join(root, 'main.js');
-  fs.writeFileSync(main, `const { app } = require('electron'); if (app.setActivationPolicy) app.setActivationPolicy('prohibited');
-    app.commandLine.appendSwitch('use-mock-keychain'); // never the person's keychain
-    app.setPath('userData', ${JSON.stringify(dir)}); const got = app.requestSingleInstanceLock(); console.log('got ' + got);
-    app.on('second-instance', (e, argv) => console.log('second ' + JSON.stringify(argv))); if (!got) app.exit(0);`);
-  const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE;
-  const p = spawn(electron, [...(process.platform === 'linux' ? ['--no-sandbox'] : []), main, 'akron://chat/7'], { cwd: root, env, stdio: ['ignore', 'pipe', 'ignore'] });
-  p.out = ''; p.stdout.on('data', (d) => { p.out += d; const m = /^got (true|false)/m.exec(p.out); if (m) resolve({ p, got: m[1] === 'true' }); });
-  p.once('error', reject); p.once('exit', () => reject(new Error(`Electron ended: ${p.out}`)));
-});
-
-test('a real Electron that is open keeps us out, and we do not disturb it', { skip: noElectron, timeout: 60000 }, async () => {
-  const dir = dirOf('electron-first');
-  const { p, got } = await theirs(dir);
-  try {
-    assert.equal(got, true);
-    const r = instance.take(dir);
-    assert.deepEqual([r.held, r.pid], [false, p.pid]);
-    assert.equal(p.exitCode, null);
-    assert.doesNotMatch(p.out, /^second/m);
-  } finally { p.kill('SIGTERM'); await ended(p); }
-  assert.deepEqual(instance.take(dir), { held: true }, 'once it is closed the folder is ours');
-  instance.release();
-});
-
-test('a real Electron that is started later finds us, hands over its link and ends by itself', { skip: noElectron, timeout: 60000 }, async () => {
-  const dir = dirOf('we-first'); const seen = [];
-  assert.deepEqual(instance.take(dir, { onSecond: (m) => seen.push(m) }), { held: true });
-  const { p, got } = await theirs(dir);
-  assert.equal(got, false);
-  await ended(p);
-  assert.ok(await until(() => seen.length));
-  assert.ok(seen[0].argv.includes('akron://chat/7'), JSON.stringify(seen));
-  assert.deepEqual(names(dir), MARKS, 'the lock is still ours');
-  instance.release();
-});
+// Electron is not started any more, also not in tests. What two tests with a real one checked wants a stand-in that
+// does what Chromium does: on Mac and Linux its three links, on Windows its hidden window.
+test.todo('an Electron version that is open keeps us out, and we do not disturb it: with a stand-in for it');
+test.todo('an Electron version that is started later finds us, hands over its link and ends: with a stand-in for it');
 
 test('before any data is opened the app asks to close the other one, and goes on once it is closed', async () => {
   const { alone } = require('../src-tauri/sidecar/alone');

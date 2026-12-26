@@ -39,6 +39,7 @@ function chat(r, id, now) {
 /** Runs the operations from..to of a fixed list, and writes one line with the answer of each. */
 async function operations() {
   const lines = [];
+  const folder = JSON.stringify(path.dirname(o.dbPath)).slice(1, -1); // as it stands in an answer: JSON doubles the backslashes of Windows
   const realNow = Date.now;
   global.setInterval = () => ({ unref() {} }); // the inbox is read when an operation says so, not by the clock
   for (let n = o.from; n < o.to; n++) {
@@ -67,7 +68,7 @@ async function operations() {
     ]);
     let answer;
     try { answer = await what[1](); } catch (e) { answer = `error: ${(e && e.message) || e}`; }
-    lines.push(JSON.stringify([n, what[0], id, answer]).split(path.dirname(o.dbPath)).join('<dir>'));
+    lines.push(JSON.stringify([n, what[0], id, answer]).split(folder).join('<dir>'));
   }
   Date.now = realNow;
   sdb.closeSessionDb();
