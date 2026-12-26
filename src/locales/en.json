@@ -5099,6 +5099,6 @@
 "Video tools",
 "{name}: fetching {done} of {size} MB",
 "{name}: unpacking",
-"{name} is missing, and there is no internet connection to fetch it.",
+"{name} is missing, and there is no internet connection to fetch it ({size} MB).",
 "{name} is missing, and fetching it is turned off in Settings › Permissions & Privacy.",
 "{name} could not be fetched. Akron Code tries again when it is needed."]

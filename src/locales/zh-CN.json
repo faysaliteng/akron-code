@@ -5099,6 +5099,6 @@
 "Video tools":"视频工具",
 "{name}: fetching {done} of {size} MB":"{name}：正在下载 {done} / {size} MB",
 "{name}: unpacking":"{name}：正在解压",
-"{name} is missing, and there is no internet connection to fetch it.":"缺少 {name}，并且没有网络连接，无法下载。",
+"{name} is missing, and there is no internet connection to fetch it ({size} MB).":"缺少 {name}，并且没有网络连接，无法下载 ({size} MB)。",
 "{name} is missing, and fetching it is turned off in Settings › Permissions & Privacy.":"缺少 {name}，并且在“设置 › 权限与隐私”中已关闭下载。",
 "{name} could not be fetched. Akron Code tries again when it is needed.":"无法下载 {name}。需要时 Akron Code 会再次尝试。"}

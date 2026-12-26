@@ -5099,6 +5099,6 @@
 "Video tools":"أدوات الفيديو",
 "{name}: fetching {done} of {size} MB":"{name}: جارٍ التنزيل، {done} من {size} ميغابايت",
 "{name}: unpacking":"{name}: جارٍ فك الضغط",
-"{name} is missing, and there is no internet connection to fetch it.":"{name} غير موجود، ولا يوجد اتصال بالإنترنت لتنزيله.",
+"{name} is missing, and there is no internet connection to fetch it ({size} MB).":"{name} غير موجود، ولا يوجد اتصال بالإنترنت لتنزيله ({size} MB).",
 "{name} is missing, and fetching it is turned off in Settings › Permissions & Privacy.":"{name} غير موجود، وتنزيله متوقف في الإعدادات › الأذونات والخصوصية.",
 "{name} could not be fetched. Akron Code tries again when it is needed.":"تعذر تنزيل {name}. سيحاول Akron Code مرة أخرى عند الحاجة إليه."}

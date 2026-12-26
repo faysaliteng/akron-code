@@ -107,14 +107,19 @@ const problem = (code, message, cause) => Object.assign(new Error(message), { co
 const OFFLINE = new Set(['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ENETUNREACH', 'ENETDOWN', 'EHOSTUNREACH', 'UND_ERR_CONNECT_TIMEOUT']);
 function looksOffline(e) { for (let x = e, i = 0; x && i < 5; x = x.cause, i++) if (OFFLINE.has(String(x.code || ''))) return true; return false; }
 
+/** ' (47 MB)', what a part costs to fetch. */
+const mb = (id) => { const e = entry(id); return e ? ` (${Math.max(1, Math.round(e.size / MB))} MB)` : ''; };
+
 /** One plain sentence for a part that is not here and could not be fetched. */
 function failure(id, e) {
-  const what = `${capital(nameOf(id))} ${/tools$|servers$/.test(nameOf(id)) ? 'are' : 'is'} not on this computer`;
-  if (e.code === 'off') return `${what}, and Akron Code may not fetch it: ${e.message}`;
-  if (e.code === 'none') return `${what}, and there is no download of it for this kind of computer. Please install it.`;
-  if (e.code === 'offline') return `${what}, and there is no internet connection to fetch it. Akron Code tries again the next time it is needed.`;
-  if (e.code === 'ENOSPC') return `${what}, and the disk is too full to fetch it.`;
-  return `${what}, and fetching it did not work (${String(e.message || e).slice(0, 160)}). Akron Code tries again the next time it is needed.`;
+  const many = /tools$|servers$/.test(nameOf(id));
+  const it = many ? 'them' : 'it';
+  const what = `${capital(nameOf(id))} ${many ? 'are' : 'is'} not on this computer`;
+  if (e.code === 'off') return `${what}, and Akron Code may not fetch ${it}: ${e.message}`;
+  if (e.code === 'none') return `${what}, and there is no download for this kind of computer. Please install ${it}.`;
+  if (e.code === 'offline') return `${what}, and there is no internet connection to fetch ${it}${mb(id)}. Akron Code tries again the next time it is needed.`;
+  if (e.code === 'ENOSPC') return `${what}, and the disk is too full to fetch ${it}${mb(id)}.`;
+  return `${what}, and fetching ${it} did not work (${String(e.message || e).slice(0, 160)}). Akron Code tries again the next time it is needed.`;
 }
 
 function baseUrl() { return String(process.env.AKRON_PARTS_URL || list().base || '').replace(/\/*$/, '/'); }

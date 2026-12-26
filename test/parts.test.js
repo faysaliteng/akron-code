@@ -155,7 +155,7 @@ test('without internet it says plainly what is missing, and tries again the next
   await s.end();
   const r = await parts.need('git');
   assert.equal(r.code, 'offline');
-  assert.equal(r.error, 'Git is not on this computer, and there is no internet connection to fetch it. Akron Code tries again the next time it is needed.');
+  assert.equal(r.error, 'Git is not on this computer, and there is no internet connection to fetch it (1 MB). Akron Code tries again the next time it is needed.');
   assert.match((await parts.need('lsp-web')).error, /^The HTML, CSS and JSON language servers are not on this computer/);
   assert.equal(parts.failed('git').code, 'offline');
   assert.equal((await parts.need('git')).code, 'offline', 'asked again, tried again');
@@ -260,7 +260,7 @@ test('a stand-in says why there is nothing: no internet, no Akron Code, no time 
   parts.standIn('git', true);
   const r = await heard(run({}));
   assert.equal(r.code, 127);
-  assert.match(r.t, /^Git is not on this computer, and there is no internet connection to fetch it\./);
+  assert.match(r.t, /^Git is not on this computer, and there is no internet connection to fetch it \(1 MB\)\./);
   await new Promise((ok) => setTimeout(ok, 300));
   assert.deepEqual(fs.readdirSync(s.at('ask')).filter((n) => !/\.no$/.test(n)), []);
 });
@@ -450,7 +450,7 @@ test('what the window shows while a part comes', async () => {
   assert.equal(partLine({ ...ev, state: 'fetching', received: 12.2e6 }), 'Python: fetching 12 of 53 MB');
   assert.equal(partLine({ ...ev, state: 'unpacking' }), 'Python: unpacking');
   assert.equal(partLine({ ...ev, state: 'ready' }), '');
-  assert.equal(partLine({ type: 'part', id: 'lsp-php', lang: 'PHP', name: 'the PHP language server', state: 'failed', code: 'offline' }), 'Language server (PHP) is missing, and there is no internet connection to fetch it.');
+  assert.equal(partLine({ type: 'part', id: 'lsp-php', lang: 'PHP', name: 'the PHP language server', size: 8.7e6, state: 'failed', code: 'offline' }), 'Language server (PHP) is missing, and there is no internet connection to fetch it (9 MB).');
 });
 
 test('the parts are the versions the vendor scripts name', () => {
