@@ -17,7 +17,7 @@ const zlib = require('node:zlib');
 const CLIS = ['claude', 'codex', 'gemini', 'kimi', 'copilot', 'cursor-agent', 'opencode', 'grok', 'agy'];
 const SECONDS = 14;
 
-test('the start of the app fetches no part, whatever is installed and signed in; the first job does', { skip: process.platform === 'win32' ? 'the CLIs here are shell scripts' : false, timeout: 120000 }, async (t) => {
+for (const version of ['Electron', 'Rust']) test(`the start of the app fetches no part, whatever is installed and signed in; the first job does (${version} version)`, { skip: process.platform === 'win32' ? 'the CLIs here are shell scripts' : false, timeout: 120000 }, async (t) => {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'akron-start-')));
   const home = path.join(root, 'home');
   const data = path.join(home, '.autobot');
@@ -49,7 +49,7 @@ test('the start of the app fetches no part, whatever is installed and signed in;
 
   const child = spawn(process.execPath, [path.join(__dirname, 'helpers', 'start-app.js'), String(SECONDS), `http://127.0.0.1:${server.address().port}/`], {
     cwd: project, stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, AKRON_PARTS_LIST: path.join(root, 'list.json'), HOME: home, AUTOBOT_HOME: data, CLAUDE_CONFIG_DIR: path.join(home, '.claude'), CODEX_HOME: path.join(home, '.codex'), XDG_CONFIG_HOME: path.join(home, '.config'), AKRON_START_ROOT: root },
+    env: { ...process.env, AKRON_START_TAURI: version === 'Rust' ? '1' : '', AKRON_PARTS_LIST: path.join(root, 'list.json'), HOME: home, AUTOBOT_HOME: data, CLAUDE_CONFIG_DIR: path.join(home, '.claude'), CODEX_HOME: path.join(home, '.codex'), XDG_CONFIG_HOME: path.join(home, '.config'), AKRON_START_ROOT: root },
   });
   const said = []; let err = ''; let atStart = null; let rows = []; let rest = '';
   child.stderr.on('data', (d) => { err += d; });

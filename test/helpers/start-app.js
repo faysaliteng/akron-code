@@ -2,6 +2,8 @@
 // Runs electron/main.js the way a start of the app does, in plain Node: no Electron, no window, no internet. Every Electron
 // object is an empty stand-in. test/start-fetches-nothing.test.js starts it as a process of its own:
 //   node start-app.js <seconds> <address of the parts server>
+// With AKRON_START_TAURI=1 it is the back end of the Rust version instead: its own entry (src-tauri/sidecar/boot.js), its own
+// `electron` and the real bridge, with a fake shell at the other end.
 // The computer it plays has no Git, no Python and no Node, but every agent CLI as npm installs it: a script for Node.
 // Waits above 5 s are 40 times shorter, so what the app does in its first minutes happens within the time given.
 const cp = require('child_process');
@@ -18,7 +20,8 @@ const said = (what, ...more) => fs.writeSync(1, `${JSON.stringify({ what, more }
 
 for (const k of ['NODE_TEST_CONTEXT', 'NODE_ENV', 'AKRON_TEST']) delete process.env[k];
 Object.assign(process.env, { PATH: [path.join(root, 'clis'), '/usr/bin', '/bin', '/usr/sbin', '/sbin'].join(path.delimiter), AKRON_PARTS_BARE: '1', AKRON_PARTS_URL: server });
-Object.defineProperty(process, 'versions', { value: { ...process.versions, electron: '43.0.0' } });
+const TAURI = process.env.AKRON_START_TAURI === '1'; delete process.env.AKRON_START_TAURI;
+if (!TAURI) Object.defineProperty(process, 'versions', { value: { ...process.versions, electron: '43.0.0' } });
 
 const later = setTimeout;
 for (const name of ['setTimeout', 'setInterval']) {
@@ -75,15 +78,27 @@ const app = Object.assign(new EventEmitter(), {
 const handlers = new Map();
 const electron = { app: new Proxy(app, { get: (t, k) => (k in t ? t[k] : blank()) }), ipcMain: Object.assign(new EventEmitter(), { handle: (c, f) => handlers.set(c, f), removeHandler() {}, handleOnce() {} }), BrowserWindow: blank({ getAllWindows: () => [], fromWebContents: () => null, getFocusedWindow: () => null }) };
 const load = Module._load;
-Module._load = function (request, ...a) { return request === 'electron' ? new Proxy(electron, { get: (t, k) => { if (!(k in t)) t[k] = blank(); return t[k]; } }) : load.call(this, request, ...a); };
+if (!TAURI) Module._load = function (request, ...a) { return request === 'electron' ? new Proxy(electron, { get: (t, k) => { if (!(k in t)) t[k] = blank(); return t[k]; } }) : load.call(this, request, ...a); };
 
 process.on('unhandledRejection', () => {});
-require(path.join(REPO, 'electron', 'main.js'));
-said('started', handlers.size, ['git', 'python', 'node'].filter((id) => require(path.join(REPO, 'electron', 'parts.js')).missing(id)));
-later(async () => {
-  said('start over');
-  // The other half of the test: the same process, and now something does need a part.
-  const r = await require(path.join(REPO, 'electron', 'parts.js')).need('node').catch((e) => ({ ok: false, error: String(e) }));
-  said('needed', Boolean(r.ok), r.error || '');
-  later(() => process.exit(0), 4000);
-}, seconds * 1000);
+async function boot() {
+  if (!TAURI) { require(path.join(REPO, 'electron', 'main.js')); return handlers; }
+  const shell = await require('./fake-shell').fakeShell();
+  Object.assign(process.env, { AKRON_BRIDGE: `${shell.port}:${shell.token}`, AKRON_TAURI: '1', AKRON_APP_ROOT: REPO, AKRON_IS_PACKAGED: '0', AKRON_APP_VERSION: require('../../package.json').version });
+  const { app: theApp, ipcMain } = require(path.join(REPO, 'src-tauri', 'sidecar', 'electron-shim', 'index.js'));
+  for (const n of ['home', 'appData', 'userData']) if (!theApp.getPath(n).startsWith(root)) throw new Error(`${n} is outside of the test: ${theApp.getPath(n)}`);
+  require(path.join(REPO, 'src-tauri', 'sidecar', 'boot.js'));
+  await theApp.whenReady();
+  return ipcMain._handlers;
+}
+
+boot().then((all) => {
+  said('started', all.size, ['git', 'python', 'node'].filter((id) => require(path.join(REPO, 'electron', 'parts.js')).missing(id)));
+  later(async () => {
+    said('start over');
+    // The other half of the test: the same process, and now something does need a part.
+    const r = await require(path.join(REPO, 'electron', 'parts.js')).need('node').catch((e) => ({ ok: false, error: String(e) }));
+    said('needed', Boolean(r.ok), r.error || '');
+    later(() => process.exit(0), 4000);
+  }, seconds * 1000);
+}).catch((e) => { console.error(e.stack); process.exit(1); });
