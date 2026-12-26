@@ -11,15 +11,15 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 pub const OLDEST: (u32, u32) = (13, 3);
-/// The last version for older Macs.
-const PAGE: &str = "https://akroncode.dev/releases/tag/v1.8.70";
+/// The last version for older Macs, as it was published (its own page is the changelog, which has no download).
+const LAST: &str = "https://akroncode.dev/releases/download/v1.8.70/AkronCode-1.8.70-arm64.dmg";
 
 /// True: this Mac is too old, everything is said, and the program ends.
 pub fn stop() -> bool {
     let Some(has) = version().filter(|v| parts(v) < OLDEST) else { return false };
     let app = std::env::current_exe().ok().and_then(|p| p.canonicalize().ok()).and_then(|p| bundle_of(&p));
     // First of all, because the update that opened this program deletes the old version. The script of 1.8.70 is faster than
-    // any start (tried: gone each time), so there it is the page that helps; the old version is here when that script was cut off.
+    // any start (tried: gone each time), so there it is the download that helps; the old version is here when that script was cut off.
     let before = app.as_deref().and_then(save);
     let needs = app.as_deref().map(number).unwrap_or_default();
     let back = match (&app, &before) {
@@ -33,8 +33,8 @@ pub fn stop() -> bool {
     if back {
         say(&needs, "Your version from before is back in its place. Chats, settings and projects are as they were.", "Open It", None);
         run("/usr/bin/open", &[&app.unwrap_or_default().to_string_lossy()]);
-    } else if say(&needs, &format!("Chats, settings and projects are as they were. The last version for this Mac is 1.8.70:\n{PAGE}"), "Open Page", Some("Close")) {
-        run("/usr/bin/open", &[PAGE]);
+    } else if say(&needs, &format!("The last version for this Mac is 1.8.70. Put it in the place of this one: chats, settings and projects are as they were.\n\n{LAST}"), "Download 1.8.70", Some("Close")) {
+        run("/usr/bin/open", &[LAST]);
     }
     true
 }

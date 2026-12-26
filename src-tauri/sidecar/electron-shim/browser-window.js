@@ -157,7 +157,8 @@ class BrowserWindow extends EventEmitter {
     const wp = opts.webPreferences || {};
     const pre = String(wp.preload || '');
     this._preload = /(^|[\\/])preload\.js$/.test(pre) ? 'main' : 'none';
-    if (pre && this._preload === 'none') console.warn(`[tauri-bridge] preload ${path.basename(pre)} is not in the Tauri build yet; window ${this._label} opens without it`);
+    if (pre && this._preload === 'none' && !/^(artifact|extension)-preload\.js$/.test(path.basename(pre))) console.warn( // those two: links.js
+      `[tauri-bridge] preload ${path.basename(pre)} is not in the Tauri build yet; window ${this._label} opens without it`);
     const self = unsupported.wrapInstance(this, 'BrowserWindow');
     this.webContents = unsupported.wrapInstance(new WebContents(self), 'webContents');
     contents.set(this.webContents.id, this.webContents);

@@ -25,6 +25,7 @@ const KINDS = {
       'autobot:artifactPrint': () => true, 'autobot:slidesUpload': () => true, 'autobot:slidesExportPptx': () => true, 'autobot:artifactOpenExternal': () => true,
     },
     send: {},
+    home: (w) => ({ scheme: 'akronpage', host: w._label }),
     /** The document of the `data:` address comes from an address of the window's own; it has no origin there either, so no storage and nobody else's pages. */
     address: (w, url) => (/^data:text\/html/i.test(url) ? { scheme: 'akronpage', host: w._label, tail: '/' } : null),
     serve(w) {
@@ -43,6 +44,7 @@ const KINDS = {
       'extension-host:port-to-host': (id, [x]) => x === id,
     },
     send: { 'extension-host:event-ack': () => true, 'extension-host:port-to-context': () => true },
+    home: (_w, link) => ({ scheme: 'helio-extension', host: link.id }),
     address: (w, url) => { const m = /^helio-extension:\/\/([a-p]{32})(\/.*)?$/i.exec(url); return m && m[1].toLowerCase() === w._link.id ? { scheme: 'helio-extension', host: w._link.id, tail: m[2] || '/' } : null; },
     serve(w, electron, url) {
       const name = ((w._opts.webPreferences || {}).partition) || ''; const s = name ? electron.session.fromPartition(name) : electron.session.defaultSession;
@@ -110,15 +112,21 @@ function install(electron, area, platform) {
 
   const served = new Map(); // a scheme is made known to the shell once, before the first window that needs it
   const ready = (scheme) => { if (!served.has(scheme)) served.set(scheme, area.call('serve', { scheme })); return served.get(scheme); };
+  // The script and the pages it may show belong to a window from its making on. A window whose first page comes later (an
+  // extension's, which waits for its background) is made empty before that, and it needs them just the same.
+  const prepare = (w, link, { scheme, host }) => {
+    if (link.script) return;
+    link.script = script(link.file, link.argv, platform);
+    w._enqueue(async () => { await ready(win32 ? `${scheme}-${host}` : scheme); });
+    w._plan = { ...w._plan, script: link.script, home: `${real({ scheme, host })}/` };
+  };
+  const { _create } = B;
+  B._create = function make(...a) { const link = this._destroyed ? null : linkOf(this); if (link) prepare(this, link, link.kind.home(this, link)); return _create.apply(this, a); };
   B.loadURL = function load(u, o) {
     const link = this._destroyed ? null : linkOf(this); if (!link) return loadURL.call(this, u, o);
     const at = link.kind.address(this, String(u)); if (!at) return Promise.reject(new Error(`this window does not show ${String(u).slice(0, 60)}`));
     link.shows = String(u); const base = real(at); const target = base + at.tail;
-    if (!link.script) {
-      link.script = script(link.file, link.argv, platform);
-      this._enqueue(async () => { await ready(win32 ? `${at.scheme}-${at.host}` : at.scheme); });
-      this._plan = { ...this._plan, script: link.script, home: `${base}/` };
-    }
+    prepare(this, link, at);
     this.webContents._loading = true;
     if (!this._created) this._create(target); else this._call('navigate', target);
     return this._waitLoad();
