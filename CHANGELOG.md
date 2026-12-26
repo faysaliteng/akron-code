@@ -2,6 +2,28 @@
 
 All notable changes to **Akron Code** are documented here.
 
+## [1.8.71] - 2026-12-26
+
+**Voice**
+
+- **Live typing.** Press the microphone or Command+Shift+M (Ctrl+Shift+M on Windows) and your words appear in the message box while you speak. Esc or a second press stops it and keeps the text.
+- **Read aloud.** Every answer has a small speaker. A switch reads each new answer while it is still being written. It falls silent when you speak or press stop.
+- **Talk.** Say "Hey Akron", or start a voice conversation: it listens, sends, reads the answer and listens again. You can cut in. You can give it another name.
+- **On your computer.** The speech models run on your own computer: 327 MB for the quick one, 560 MB for the precise one, fetched once when you choose it. Everything about voice is off until you switch it on, and the microphone opens only then. English and German are good with the quick model; Hindi and Bengali need the precise one, and Bengali still has wrong words.
+- We tested voice on a Mac with an Apple chip and recorded speech. On Windows, Linux and Macs with an Intel chip it is new and untried.
+
+**You decide**
+
+- **Commands that wipe a whole computer are asked three times instead of being refused:** whether it is a mistake, whether you mean only a folder or a certain part, and one last time. Stopping is always the first answer, and closing a card stops it too. This holds in every mode, also for Claude Code inside Akron Code when it asks Akron before a command.
+
+**SwoopDive 0.12.4**
+
+- **What the computer itself asks, SwoopDive answers:** whether an app may use something, or the password for an installation, if you gave it one. A tick in the settings, on from the start, turns that off.
+- **Three seconds instead of a refusal** for Force Quit, the browser's tools for programmers and lines in a terminal that wipe a lot, when you did not order them.
+- **The end of a list is told every time,** so an AI no longer goes on scrolling, and a closed list no longer sends the click elsewhere.
+- **Windows of small helper programs on a Mac can be clicked,** also when their program is never in front.
+- **In a job that listens, SwoopDive also asks what has to be done by sight.**
+
 ## [1.8.70] - 2026-12-26
 
 - **SwoopDive 0.12.3: fewer wrong turns, real brush strokes.** It waits for slow pages, looks at the right window and tells the AI everything that lights up for a moment.
