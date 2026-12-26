@@ -13,10 +13,14 @@ const msix = require('./msix');
 
 const TAURI = path.join(__dirname, '..', '..', 'src-tauri');
 
-/** NSIS as Tauri fetched it, else one that is installed. */
+/** NSIS as Tauri fetched it (its folder's name has changed with Tauri's versions), else one that is installed. */
 function makensis(env = process.env) {
-  const own = [env.LOCALAPPDATA && path.join(env.LOCALAPPDATA, 'tauri', 'NSIS', 'makensis.exe'), path.join(env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'NSIS', 'makensis.exe')];
-  return own.find((f) => f && fs.existsSync(f)) || 'makensis';
+  const tools = env.LOCALAPPDATA ? path.join(env.LOCALAPPDATA, 'tauri') : '';
+  const fetched = tools && fs.existsSync(tools) ? fs.readdirSync(tools).filter((n) => /^nsis/i.test(n)).sort().reverse().map((n) => path.join(tools, n)) : [];
+  const places = [env.NSIS_PATH, ...fetched, path.join(env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'NSIS'), path.join(env.ProgramFiles || 'C:\\Program Files', 'NSIS')].filter(Boolean);
+  const found = places.flatMap((d) => [path.join(d, 'makensis.exe'), path.join(d, 'Bin', 'makensis.exe')]).find((f) => fs.existsSync(f));
+  if (!found) throw new Error(`no makensis.exe in ${places.join(', ')}${tools ? `; in ${tools}: ${fs.existsSync(tools) ? fs.readdirSync(tools).join(', ') || 'nothing' : 'not there'}` : ''}`);
+  return found;
 }
 
 /** What belongs to the Store alone stays out. */

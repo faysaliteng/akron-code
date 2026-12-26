@@ -41,3 +41,15 @@ test('the launcher tells the app which file was started, unpacks once, and marks
   const a = portable.args({ version: '9.8.7', layout: 'L', out: 'O.exe' }, '/'); assert.ok(a.includes('/DVERSION=9.8.7') && a.includes('/DLAYOUT=L') && a.includes('/DOUT=O.exe')); assert.match(a.at(-1), /portable\.nsi$/);
   for (const k of a.filter((x) => x.startsWith('/D')).map((x) => x.slice(2).split('=')[0])) assert.ok(NSI.includes('${' + k + '}'), k);
 });
+
+test('the packing tool is found in whatever folder Tauri has put it, and a missing one says where was looked', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'akron-nsis-')); const env = { LOCALAPPDATA: dir, 'ProgramFiles(x86)': path.join(dir, 'x86'), ProgramFiles: path.join(dir, 'x64') };
+  const put = (...p) => { const f = path.join(dir, ...p); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, ''); return f; };
+  try {
+    put('tauri', 'WixTools', 'light.exe'); assert.throws(() => portable.makensis(env), /no makensis\.exe in .*WixTools/s);
+    const installed = put('x86', 'NSIS', 'makensis.exe'); assert.equal(portable.makensis(env), installed);
+    const inner = put('tauri', 'nsis-3.13', 'Bin', 'makensis.exe'); assert.equal(portable.makensis(env), inner);
+    const old = put('tauri', 'NSIS', 'makensis.exe'); assert.ok([old, inner].includes(portable.makensis(env)));
+    assert.equal(portable.makensis({ ...env, NSIS_PATH: path.dirname(old) }), old);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
