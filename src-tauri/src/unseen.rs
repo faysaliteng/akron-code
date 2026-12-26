@@ -31,6 +31,17 @@ pub unsafe fn made(w: &AnyObject) {
     let _: () = msg_send![w, setIgnoresMouseEvents: true];
 }
 
+/// WebKit draws no animation frames for a page it takes for covered, and one outside the screens counts as that.
+///
+/// # Safety
+/// `view` is a live WKWebView, and this is the main thread.
+pub unsafe fn drawn(view: &AnyObject) {
+    // Not public, so it is asked for first.
+    if msg_send![view, respondsToSelector: sel!(_setWindowOcclusionDetectionEnabled:)] {
+        let _: () = msg_send![view, _setWindowOcclusionDetectionEnabled: false];
+    }
+}
+
 /// Shows a window outside every screen, without the keyboard. `false`: AppKit did not leave it there; it stays transparent.
 ///
 /// # Safety

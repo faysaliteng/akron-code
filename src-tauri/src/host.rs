@@ -282,7 +282,11 @@ fn create_window(app: &AppHandle, a: &Value) -> Result<Value, String> {
     let w = wb.build().map_err(|e| e.to_string())?;
     if unseen() {
         #[cfg(target_os = "macos")]
-        on_window(&w, |w| unsafe { crate::unseen::made(w) })?;
+        {
+            on_window(&w, |w| unsafe { crate::unseen::made(w) })?;
+            // SAFETY: this window's live WKWebView, on the main thread.
+            w.with_webview(|v| unsafe { crate::unseen::drawn(&*v.inner().cast()) }).map_err(|e| e.to_string())?;
+        }
         if shown {
             show_inactive(&w)?;
         }

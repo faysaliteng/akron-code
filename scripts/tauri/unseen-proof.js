@@ -16,7 +16,7 @@ async function main(bin) {
   let bad = 0; const say = (ok, what, more) => { if (!ok) bad += 1; console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${more ? `  ${more}` : ''}`); return ok; };
   // 1. A transparent window on the screen, on purpose: the guard ends the run.
   let end = '';
-  try { const a = await launch({ bin, env: { AKRON_UNSEEN_CLEAR: 'near' } }); await sleep(8000); end = 'it went on'; await a.quit(); } catch (e) { end = e.message; }
+  try { const a = await launch({ bin, env: { AKRON_UNSEEN_CLEAR: 'near' } }); for (let i = 0; i < 40; i += 1) { await sleep(200); await a.windows(); } end = 'it went on'; await a.quit(); } catch (e) { end = e.message; }
   if (!say(/ended \(86\)/.test(end), 'a window on the screen ends the run with 86', end.split('\n')[0])) return bad;
   // 2. All windows transparent, transparent ones count too: nothing stands on the screen, from the start to the end.
   const look = async (name, env, alpha) => {
@@ -26,8 +26,10 @@ async function main(bin) {
       for (let i = 0; i < 20; i += 1) await sleep(250);
       const l = big(windowsOf(app.pid));
       say(l.length > 0 && l.every((w) => w.x < -15000 && w.alpha === alpha), `${name}: every window stands outside the screens`, JSON.stringify(l));
-      const n = await app.page('new Promise((r) => { let n = 0; const end = performance.now() + 1000; const f = () => { n += 1; if (performance.now() < end) requestAnimationFrame(f); else r(n); }; requestAnimationFrame(f); })');
+      if (alpha) { // macOS draws nothing for a page that is transparent as a whole
+      const n = await app.page('new Promise((r) => { let n = 0; const end = performance.now() + 1000; const f = () => { n += 1; if (performance.now() < end) requestAnimationFrame(f); else r(n); }; requestAnimationFrame(f); })', { ms: 5000 }).catch(() => 0);
       say(n > 10, `${name}: the page is drawn`, `${n} pictures in a second`);
+      }
     } catch (e) { say(false, name, e.message.split('\n')[0]); }
     say(await app.quit(), `${name}: it ends when asked`);
   };

@@ -509,10 +509,7 @@ unsafe fn stand_behind(view: &AnyObject) {
     let _: () = msg_send![&*w, setExcludedFromWindowsMenu: true];
     let _: () = msg_send![&*w, setCollectionBehavior: 1u64 << 3 | 1 << 6]; // transient, not in the cycle
     let _: () = msg_send![&*w, setIgnoresMouseEvents: true];
-    // Not public, so it is asked for first: without it WebKit takes a page that nobody can see for a hidden one.
-    if msg_send![view, respondsToSelector: sel!(_setWindowOcclusionDetectionEnabled:)] {
-        let _: () = msg_send![view, _setWindowOcclusionDetectionEnabled: false];
-    }
+    crate::unseen::drawn(view);
     crate::unseen::order_far(&w);
 }
 
