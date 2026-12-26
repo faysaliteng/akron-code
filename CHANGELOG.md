@@ -2,7 +2,14 @@
 
 All notable changes to **Akron Code** are documented here.
 
-## [1.8.71] - 2026-12-26
+## [1.9.0] - 2026-12-26
+
+**Akron Code is a Rust app now**
+
+- **No Electron any more.** The window is drawn by the web view your computer already has, and everything that belongs to the system is written in Rust. The app no longer brings a browser of its own.
+- **Your chats, settings and keys stay.** The update puts the new app in the place of the old one and goes on with what is there.
+- **Files are found and searched in Rust,** also in very large projects.
+- Git, Python, Node.js, the language servers and the video tools are no longer in the download. Akron uses the ones on your computer; what is missing is fetched the first time it is needed.
 
 **Voice**
 
