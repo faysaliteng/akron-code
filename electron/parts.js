@@ -263,13 +263,13 @@ async function bring(id, fresh) {
   }
 }
 
-/** A Mac refuses a program whose signature is broken, and so does this: such a part is not put in place. */
+/** A Mac refuses a program whose signature is broken, and so does this: such a part is not put in place. An Intel Mac runs unsigned ones. */
 async function signed(id, dir) {
   if (process.platform !== 'darwin') return;
   for (const rel of new Set(Object.values(KINDS[id].commands || {}).map((c) => c[0]))) {
     const f = await fsp.realpath(path.join(dir, rel)).catch(() => '');
     if (!f || !(await isMachO(f))) continue;
-    await new Promise((ok, no) => cp.execFile('/usr/bin/codesign', ['--verify', '--strict', f], { timeout: 60000 }, (err) => (err ? no(problem('signature', `the signature of ${path.basename(f)} is not valid`)) : ok())));
+    await new Promise((ok, no) => cp.execFile('/usr/bin/codesign', ['--verify', '--strict', '-a', process.arch === 'arm64' ? 'arm64' : 'x86_64', f], { timeout: 60000 }, (err, out, said) => (err && !(process.arch === 'x64' && /not signed at all/.test(said)) ? no(problem('signature', `the signature of ${path.basename(f)} is not valid`)) : ok())));
   }
 }
 async function isMachO(f) { const h = await fsp.open(f); try { const { buffer } = await h.read(Buffer.alloc(4), 0, 4, 0); return ['cffaedfe', 'cafebabe'].includes(buffer.toString('hex')); } finally { await h.close(); } }

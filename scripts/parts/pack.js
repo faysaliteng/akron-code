@@ -185,7 +185,14 @@ function merge(into, lists) {
   return into;
 }
 
+/** SHA256SUMS of every file in the folder, for the release (`shasum -a 256 -c SHA256SUMS`); the app itself reads parts.json. */
+function sums(out) {
+  const files = fs.readdirSync(out).filter((f) => f.endsWith('.tar.zst')).sort();
+  fs.writeFileSync(path.join(out, 'SHA256SUMS'), files.map((f) => `${crypto.hash('sha256', fs.readFileSync(path.join(out, f)), 'hex')}  ${f}\n`).join(''));
+}
+
 async function main() {
+  if (arg('sums')) return sums(path.resolve(arg('sums')));
   if (arg('merge')) {
     const all = path.resolve(arg('merge'));
     const lists = fs.readdirSync(all, { recursive: true }).filter((f) => path.basename(f) === 'parts.json').sort().map((f) => read(path.join(all, f)));
@@ -202,6 +209,7 @@ async function main() {
     console.log(`${id.padEnd(15)} ${e.version.padEnd(18)} ${(e.size / 1e6).toFixed(1).padStart(6)} MB  (${(e.unpacked / 1e6).toFixed(0)} MB unpacked)  ${e.file}`);
   }
   fs.writeFileSync(path.join(o.out, 'parts.json'), JSON.stringify(mine, null, 1) + '\n');
+  sums(o.out);
   if (process.argv.includes('--write')) fs.writeFileSync(LIST, JSON.stringify(merge(read(LIST), [mine]), null, 1) + '\n');
 }
 
