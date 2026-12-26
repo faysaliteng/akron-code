@@ -8,9 +8,9 @@ Made by `node scripts/tauri/parity.js --write` from the code of version 1.8.71; 
 
 |  | lines | macOS works / worse / missing | Windows | Linux |
 |---|---|---|---|---|
-| Features | 47 | 25 / 16 / 6 | 15 / 24 / 8 | 23 / 17 / 7 |
-| Channels | 708 | 690 / 4 / 14 | 650 / 43 / 15 | 686 / 8 / 14 |
-| Electron calls and events in use | 195 | 153 / 26 / 16 | 145 / 30 / 20 | 153 / 25 / 17 |
+| Features | 47 | 26 / 16 / 5 | 15 / 26 / 6 | 23 / 18 / 6 |
+| Channels | 708 | 690 / 4 / 14 | 650 / 44 / 14 | 686 / 8 / 14 |
+| Electron calls and events in use | 196 | 155 / 26 / 15 | 146 / 32 / 18 | 154 / 26 / 16 |
 | Pages and views (files) | 189 | 147 / 39 / 3 | 125 / 61 / 3 | 143 / 43 / 3 |
 | Browser abilities the window uses | 20 | 17 / 2 / 1 | 18 / 1 / 1 | 17 / 2 / 1 |
 
@@ -50,12 +50,12 @@ Made by `node scripts/tauri/parity.js --write` from the code of version 1.8.71; 
 | Keyboard shortcuts (3) | worse | worse | worse | - / - / - | shortcuts watched by the back end while the page has the keys |
 | Quick Entry (shortcut from anywhere) (2) | worse | worse | worse | - / - / - | 1 of 2 channels: WebContents#will-redirect |
 | Several windows, split view (5) | worse | worse | worse | - / - / - | 1 of 5 channels: WebContents#input-event, WebContents#before-input-event, WebContents#will-redirect |
-| Clipboard with pictures (4) | works | worse | worse | - / - / - | pictures only on macOS |
-| Files dropped on the window | worse | worse | worse | - / - / - | not tried; paths come from the shell and are matched by name |
-| Notifications, with a click that opens the chat (3) | worse | worse | worse | - / - / - | shown, but a click does nothing |
-| Tray, menus, dock (1) | worse | works | works | - / - / - | there; the menu of the dock icon and its bounce are missing |
-| Links akron:// and helio:// | missing | missing | missing | - / - / - | not registered |
-| Start at login, keep awake (1) | worse | missing | works | - / - / - | start at login: written for macOS, not tried; missing on Windows |
+| Clipboard with pictures (4) | works | worse | worse | - / - / - | text, HTML and pictures: written, not tried in the app yet |
+| Files dropped on the window | worse | worse | worse | - / - / - | the page sees drags again, and the real paths come along: written, its parts tested; not tried in the app yet |
+| Notifications, with a click that opens the chat (3) | worse | worse | worse | - / - / - | a click opens the chat: tested from the shell's message to the page; not yet seen with a real notification |
+| Tray, menus, dock (1) | works | works | works | - / - / - |  |
+| Links akron:// and helio:// | worse | worse | worse | - / - / - | a link opens in the running app and one that starts the app is not lost: tested in the back end; the entry in the system: written, not tried; the schemes must stand in the packages |
+| Start at login, keep awake (1) | worse | worse | works | - / - / - | start at login: written for macOS 13 and Windows, not tried; Linux as before |
 | Updates of the app (10) | missing | missing | missing | - / - / - | switched off: every release is an Electron app; 1 of 10 channels: SafeStorage.decryptString, SafeStorage.isEncryptionAvailable, SafeStorage.encryptString |
 | Languages of the window | works | works | works | - / - / - |  |
 | Right-click menus | worse | worse | worse | - / - / - | the WebView's own |
@@ -74,11 +74,11 @@ Made by `node scripts/tauri/parity.js --write` from the code of version 1.8.71; 
 | `App#render-process-gone` | works | worse | worse | there | crash-report.js, ide/ipc.js, ipc/ipc-voice.js, renderer-recovery.js | a crash of the page is not seen and not repaired |
 | `App.disableHardwareAcceleration` | works | worse | works | hollow | gpu-safe.js | the system WebView has its own drawing process; on Windows the switch for bad graphics drivers is not passed on yet |
 | `App.isHidden` | worse | works | works | hollow | swoopdive-underneath.js | always "no" |
-| `App.setAppUserModelId` | works | worse | works | hollow | main.js | toasts carry the id of the shell, not the app's own |
-| `App.setAsDefaultProtocolClient` | missing | missing | missing | hollow | main.js | akron:// and helio:// are not registered |
-| `App.setLoginItemSettings` | worse | missing | works | hollow | app-system.js | written for macOS 13 and newer, not tried yet (a test build must not enter itself); Windows is missing |
-| `BrowserWindow#query-session-end` | works | missing | works | none | last-window-guard.js | shutdown is not announced |
-| `BrowserWindow#session-end` | works | missing | works | none | last-window-guard.js, quit-guard.js | shutdown is not announced |
+| `App.setAppUserModelId` | works | worse | works | hollow | main.js | toasts carry the app's own id: written, not tried in the app yet |
+| `App.setAsDefaultProtocolClient` | worse | worse | worse | hollow | main.js | written, not tried in the app yet; the schemes must also stand in the packages |
+| `App.setLoginItemSettings` | worse | worse | works | hollow | app-system.js | macOS 13 and newer, and Windows: written, not tried (a test build must not enter itself) |
+| `BrowserWindow#query-session-end` | works | missing | works | there | last-window-guard.js | shutdown is not announced |
+| `BrowserWindow#session-end` | works | missing | works | there | last-window-guard.js, quit-guard.js | shutdown is not announced |
 | `BrowserWindow.getOpacity` | worse | worse | worse | hollow | swoopdive-underneath.js | always 1 |
 | `BrowserWindow.getParentWindow` | worse | worse | worse | hollow | ipc/ipc-swoopdive.js | always none: child windows count as windows of their own |
 | `BrowserWindow.isContentProtected` | worse | worse | worse | none | swoopdive-underneath.js | not answered |
@@ -91,8 +91,7 @@ Made by `node scripts/tauri/parity.js --write` from the code of version 1.8.71; 
 | `BrowserWindow.setTitleBarOverlay` | works | worse | works | hollow | ipc/ipc-features.js, main.js | Windows shows its own title bar above the app's |
 | `Debugger.sendCommand` | missing | missing | missing | hollow | ide/preview-net.js, perf-probe.js | needs guest pages (browser pane) |
 | `DesktopCapturer.getSources` | worse | worse | worse | hollow | computer.js, computeruse.js, ipc/ipc-swoopdive.js | no picture through the app itself; the system's own tool is used instead |
-| `Dock.bounce` | worse | works | works | hollow | ipc/ipc-phone.js, notifications.js | ignored |
-| `PowerMonitor.getSystemIdleTime` | works | works | worse | there | swoopdive-underneath.js | always 0 ("in use") |
+| `PowerMonitor.getSystemIdleTime` | works | works | worse | there | swoopdive-underneath.js | X11 and GNOME: written, not tried; other Wayland desktops do not say it ("in use") |
 | `SafeStorage.decryptString` | works | worse | works | there | secretstore.js, swoopdive-host.js | as above |
 | `SafeStorage.encryptString` | works | worse | works | there | secretstore.js, swoopdive-host.js | as above |
 | `SafeStorage.isEncryptionAvailable` | works | worse | works | there | secretstore.js, swoopdive-host.js | written for Windows (area `secrets`), not tried there: it opens the key of all saved secrets |
@@ -104,13 +103,13 @@ Made by `node scripts/tauri/parity.js --write` from the code of version 1.8.71; 
 | `Session.setDevicePermissionHandler` | missing | missing | missing | hollow | window-security.js | needs guest pages (browser pane) |
 | `Session.setPermissionCheckHandler` | worse | worse | worse | hollow | ide/preview-net.js, main.js, window-security.js | the WebView's own rules apply, not the app's |
 | `Session.setPermissionRequestHandler` | worse | worse | worse | hollow | ide/preview-net.js, main.js, window-security.js | as above |
-| `WebContents#before-input-event` | worse | worse | worse | none | ipc/ipc-windows-extensions.js, main.js, swoopdive-underneath.js | shortcuts that the back end watches for in a window do nothing |
-| `WebContents#console-message` | worse | worse | worse | none | main.js, verify-ui.js | errors of the page are not written down |
-| `WebContents#context-menu` | worse | worse | worse | none | main.js | the WebView's own right-click menu, without spelling, "copy image" and the like |
-| `WebContents#did-fail-load` | worse | worse | worse | none | browser.js, ipc/ipc-windows-extensions.js, verify-ui.js | a page that cannot be opened is not reported |
-| `WebContents#input-event` | worse | worse | worse | none | ipc/ipc-windows-extensions.js | not reported |
-| `WebContents#will-attach-webview` | missing | missing | missing | none | media-gen.js, window-security.js | needs guest pages (browser pane) |
-| `WebContents#will-redirect` | missing | missing | missing | none | browser.js, extensionhost.js, main.js, media-gen.js +1 | needs guest pages (browser pane) |
+| `WebContents#before-input-event` | worse | worse | worse | there | ipc/ipc-windows-extensions.js, main.js, swoopdive-underneath.js | shortcuts that the back end watches for in a window do nothing |
+| `WebContents#console-message` | worse | worse | worse | there | main.js, verify-ui.js | errors of the page are not written down |
+| `WebContents#context-menu` | worse | worse | worse | there | main.js | the WebView's own right-click menu, without spelling, "copy image" and the like |
+| `WebContents#did-fail-load` | worse | worse | worse | there | browser.js, ipc/ipc-windows-extensions.js, verify-ui.js | a page that cannot be opened is not reported |
+| `WebContents#input-event` | worse | worse | worse | there | ipc/ipc-windows-extensions.js | not reported |
+| `WebContents#will-attach-webview` | missing | missing | missing | there | media-gen.js, window-security.js | needs guest pages (browser pane) |
+| `WebContents#will-redirect` | missing | missing | missing | there | browser.js, extensionhost.js, main.js, media-gen.js +1 | needs guest pages (browser pane) |
 | `WebContents.canGoBack` | missing | missing | missing | hollow | browser.js | needs guest pages (browser pane) |
 | `WebContents.canGoForward` | missing | missing | missing | hollow | browser.js | needs guest pages (browser pane) |
 | `WebContents.capturePage` | missing | missing | missing | hollow | browser.js, media-gen.js, verify-ui.js | no picture of a page: no check of a made page by eye, no artifact picture |
@@ -161,7 +160,7 @@ All other channels of the 708 have their handler and reach no gap.
 | `autobot:runtimesCheck` | works | worse | works | SafeStorage.decryptString, SafeStorage.isEncryptionAvailable, SafeStorage.encryptString |
 | `autobot:runtimesRollback` | works | worse | works | SafeStorage.decryptString, SafeStorage.isEncryptionAvailable, SafeStorage.encryptString |
 | `autobot:runtimesUpdate` | works | worse | works | SafeStorage.decryptString, SafeStorage.isEncryptionAvailable, SafeStorage.encryptString |
-| `autobot:setSettings` | worse | missing | works | BrowserWindow.setTitleBarOverlay, App.setLoginItemSettings |
+| `autobot:setSettings` | worse | worse | works | BrowserWindow.setTitleBarOverlay, App.setLoginItemSettings |
 | `autobot:slidesExportPptx` | missing | missing | missing | WebContents.printToPDF |
 | `autobot:storage` | worse | worse | worse | Session.clearCodeCaches |
 | `autobot:studioAction` | missing | missing | missing | WebContents#will-redirect, WebContents#will-attach-webview, WebContents.capturePage, SafeStorage.decryptString, SafeStorage.isEncryptionAvailable, SafeStorage.encryptString, WebContents.printToPDF |

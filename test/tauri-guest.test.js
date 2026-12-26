@@ -108,7 +108,7 @@ test.before(async () => {
   const sec = require('../electron/window-security');
   sec.installWebviewFileGuard(electron.app, { session: electron.session, net: electron.net });
   electron.app.emit('ready');
-  win = new electron.BrowserWindow({ width: 900, height: 700, webPreferences: { webviewTag: true } });
+  win = new electron.BrowserWindow({ width: 900, height: 700, webPreferences: { webviewTag: true, preload: path.join(ROOT, 'electron', 'preload.js') } });
   win.loadFile(path.join(ROOT, 'dist', 'index.html'));
   await shell.until((m) => m.op === 'window.create');
   project = fs.mkdtempSync(path.join(os.homedir(), 'akron-guest-'));
@@ -158,8 +158,8 @@ test('address, back, forward, reload, failures and stop', async () => {
 
 test('only the app\'s own page has guests, and only its own', async () => {
   const g = await open('http://127.0.0.1:1/');
-  const other = new electron.BrowserWindow({ width: 300, height: 200, webPreferences: { webviewTag: true } }); other.loadFile(path.join(ROOT, 'dist', 'index.html'));
-  const plain = new electron.BrowserWindow({ width: 300, height: 200 }); plain.loadFile(path.join(ROOT, 'dist', 'index.html'));
+  const other = new electron.BrowserWindow({ width: 300, height: 200, webPreferences: { webviewTag: true, preload: path.join(ROOT, 'electron', 'preload.js') } }); other.loadFile(path.join(ROOT, 'dist', 'index.html'));
+  const plain = new electron.BrowserWindow({ width: 300, height: 200, webPreferences: { preload: path.join(ROOT, 'electron', 'preload.js') } }); plain.loadFile(path.join(ROOT, 'dist', 'index.html'));
   const attach = { op: 'attach', el: 2, src: 'http://127.0.0.1:1/', partition: 'persist:autobot' };
   await assert.rejects(tag(attach, { u: 'https://evil.example/' }), /not allowed/, 'a page from elsewhere in the same window');
   await assert.rejects(tag(attach, { w: plain._label }), /not allowed/, 'a window without webviewTag');
@@ -233,7 +233,7 @@ test('electron/browser.js accepts a guest of the asking window only, and drives 
   const b = require('../electron/browser');
   const g = await open('http://127.0.0.1:1/');
   await saw(g.id, 'did-stop-loading');
-  const other = new electron.BrowserWindow({ width: 300, height: 200, webPreferences: { webviewTag: true } });
+  const other = new electron.BrowserWindow({ width: 300, height: 200, webPreferences: { webviewTag: true, preload: path.join(ROOT, 'electron', 'preload.js') } });
   assert.equal(b.register(g.id, other.webContents), false, 'a guest of another window'); assert.equal(b.register(win.webContents.id, win.webContents), false, 'the window itself');
   assert.equal(b.register(g.id, win.webContents), true);
   assert.deepEqual(await b.loadURL('http://127.0.0.1:1/two'), { ok: true, url: 'http://127.0.0.1:1/two' });
