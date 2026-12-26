@@ -1223,9 +1223,7 @@ export default function App() {
       try { seedAgentTerminal(convId, currentMessages); noteAgentTerminal(convId, 'main', userMsg.content); } catch (_) {} // item 81: the chat agent's terminal shows the chat so far, then what it was asked
       const directives = buildDirectives(styleId, sessProv.reasoningLevel, { webSearch, project: activeProject, harnessProfile: settings.harnessProfile, customStyles, teammate: teammateForConv(convId) });
       const shown = workbenchMode === 'ide' && editorContextRef.current ? editorContextRef.current() : '';
-      if (shown) {
-        directives.push(shown);
-      }
+      if (shown) directives.push(shown);
       if (directives.length) payloadMessages.unshift({ role: 'system', content: directives.join('\n') });
 
       // Release send pre-flight lock before awaiting the long-running IPC turn so Stop + Send
