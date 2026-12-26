@@ -132,6 +132,9 @@ FunctionEnd
   Call AkronWait
   !insertmacro CheckIfAppIsRunning "$INSTDIR\akron-node.exe" "${AKRON_NAME}"
   SetOutPath $INSTDIR
+  ${If} $INSTDIR != "$LOCALAPPDATA\${AKRON_NAME}"
+    RMDir "$LOCALAPPDATA\${AKRON_NAME}" ; Tauri's script made it before the place was known; only an empty folder goes
+  ${EndIf}
   !insertmacro AkronOwnFoldersGo
 !macroend
 
