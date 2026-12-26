@@ -129,6 +129,16 @@ async function hold() {
   if (o.stay) { process.stdin.resume(); process.stdin.on('end', () => { sdb.closeSessionDb(); process.exit(0); }); } else sdb.closeSessionDb();
 }
 
+/** As the `akron` command line does it (bin/akron.js): reads the files, and leaves its chat in the inbox. */
+async function commandLine() {
+  sdb.setReadOnlyProcess(true);
+  const snap = await sdb.openReadOnlySnapshot(o.dbPath);
+  const seen = (await snap.listConversations({})).length;
+  snap.close();
+  const listed = (await sdb.listConversations(db)).length;
+  say(JSON.stringify({ seen, listed, saved: (await sdb.saveInboxChat(madeUp(o.save, 2), { ...db, base: { exists: false } })).ok }));
+}
+
 /** Saves chats until `count`, and tells how each save and the final checkpoint went (the disk is "full": ulimit). */
 async function fill() {
   await sdb.initSessionDb(db);
@@ -148,4 +158,4 @@ async function fill() {
   process.exit(0);
 }
 
-({ operations, untilKilled, hold, fill })[mode]().catch((e) => { say(`WRONG ${(e && e.stack) || e}`); process.exit(3); });
+({ operations, untilKilled, hold, fill, commandLine })[mode]().catch((e) => { say(`WRONG ${(e && e.stack) || e}`); process.exit(3); });

@@ -1,8 +1,8 @@
 'use strict';
 // The chat database with Rust's SQLite (electron/native/db.js, src-tauri/native/src/areas/db.rs) against sql.js, which
 // ships today: the same answers, the same rows, files that both read in turn, and nothing lost when the process is
-// killed, the disk is full, the file is damaged or newer, or a second process comes. Without the library only the
-// fallback and the lock of the JavaScript side are tested.
+// killed, the disk is full, the file is damaged or newer, or a second process comes. Without the library only sql.js is
+// tested.
 // DB_OPS, DB_KILLS and DB_SEED make the runs longer (docs/RUST-PORT.md has the numbers of the long ones).
 require('./helpers/seal-home');
 const test = require('node:test');
@@ -177,7 +177,6 @@ test('a damaged file is refused and stays as it is; an empty one is a new databa
   const dir = folder(t);
   const good = path.join(dir, 'good.db');
   child('sql.js', 'fill', { dbPath: good, count: 40 });
-  fs.rmSync(`${good}.lock`, { force: true });
   const bytes = fs.readFileSync(good);
   const zeros = Buffer.from(bytes); zeros.fill(0, 4096, 12288);
   const cases = { 'no database': Buffer.from('this is not a database, but it is long enough to look like one '.repeat(200)), short: Buffer.from('SQLite'), 'cut in the middle': bytes.subarray(0, Math.floor(bytes.length / 2 / 4096) * 4096), 'cut in a page': bytes.subarray(0, 10_000), 'only its header': bytes.subarray(0, 100), 'pages of zeros': zeros, empty: Buffer.alloc(0) };
@@ -213,33 +212,57 @@ test('a file of a newer version: what it has more stays, on both sides', { skip 
   }
 });
 
-test('one writer: a second process is refused and changes nothing, and gets in when the first has ended', { skip: process.platform === 'linux' && 'JavaScript has no such lock on Linux' }, async (t) => {
+const open = async (engine, o) => {
+  const p = spawn(process.execPath, [CHILD, 'hold', JSON.stringify(o)], { env: env(engine), stdio: ['pipe', 'pipe', 'inherit'] });
+  const x = { p, out: '', ended: new Promise((done) => p.on('close', done)) };
+  p.stdout.on('data', (d) => { x.out += d; });
+  if (o.stay) while (!/\}\n/.test(x.out)) await new Promise((done) => setTimeout(done, 5));
+  return x;
+};
+
+test('one writer in the Rust version: a second process is refused and changes nothing, and gets in when the first has ended', { skip }, async (t) => {
   const dir = folder(t);
-  for (const first of ENGINES) for (const second of ENGINES) for (const end of ['closed', 'killed']) {
-    const dbPath = path.join(dir, `${first}-${second}-${end}.db`);
-    const p = spawn(process.execPath, [CHILD, 'hold', JSON.stringify({ dbPath, save: 'mine', stay: true })], { env: env(first), stdio: ['pipe', 'pipe', 'inherit'] });
-    const ended = new Promise((done) => p.on('close', done));
-    let out = '';
-    await new Promise((ready) => p.stdout.on('data', (d) => { out += d; if (/\}\n/.test(out)) ready(); }));
+  for (const end of ['closed', 'killed']) {
+    const dbPath = path.join(dir, `${end}.db`);
+    const first = await open('rust', { dbPath, save: 'mine', stay: true });
     const files = () => ['', '.wal.jsonl'].map((x) => (fs.existsSync(dbPath + x) ? fs.readFileSync(dbPath + x, 'hex') : null));
     const was = files();
-    assert.match(child(second, 'hold', { dbPath, save: 'yours' }), /^refused EDBINUSE Your chats are open in another copy of Akron Code/);
+    assert.match(child('rust', 'hold', { dbPath, save: 'yours' }), /^refused EDBINUSE Your chats are open in another copy of Akron Code \(process \d+\)/);
     assert.deepStrictEqual(files(), was);
     // the next one waits for a copy that is just quitting
-    const waiting = spawn(process.execPath, [CHILD, 'hold', JSON.stringify({ dbPath, wait: 20_000, save: 'yours' })], { env: env(second), stdio: ['ignore', 'pipe', 'inherit'] });
-    let got = '';
-    waiting.stdout.on('data', (d) => { got += d; });
-    const waited = new Promise((done) => waiting.on('close', done));
+    const second = await open('rust', { dbPath, wait: 20_000, save: 'yours' });
     await new Promise((done) => setTimeout(done, 300));
-    if (end === 'killed') p.kill('SIGKILL'); else p.stdin.end();
-    await ended; await waited;
-    assert.match(got, /^open 1\n.*"ok":true/, `${first}, then ${second}, ${end}`);
+    if (end === 'killed') first.p.kill('SIGKILL'); else first.p.stdin.end();
+    await first.ended; await second.ended;
+    assert.match(second.out, /^open 1\n.*"ok":true/, end);
     assert.strictEqual(rows(dbPath).conversations.length, 2);
   }
 });
 
+test('the command line works beside the open app, on both sides, and its chat arrives there', async (t) => {
+  for (const app of ENGINES) for (const cli of ENGINES) {
+    const dbPath = path.join(folder(t), 'akron.db');
+    const first = await open(app, { dbPath, save: 'mine', stay: true });
+    assert.deepStrictEqual(JSON.parse(child(cli, 'commandLine', { dbPath, save: 'cli:1' })), { seen: 1, listed: 1, saved: true }, `${cli} beside ${app}`);
+    first.p.stdin.end(); await first.ended;
+    assert.match(child(app, 'hold', { dbPath }), /^open 2$/);
+  }
+});
+
+test('sql.js, on which the Electron version runs, knows nothing of the lock: no file for it, and nobody is refused', async (t) => {
+  const dbPath = path.join(folder(t), 'akron.db');
+  const first = await open('sql.js', { dbPath, save: 'mine', stay: true });
+  assert.match(child('sql.js', 'hold', { dbPath }), /^open 1$/);
+  assert.ok(!fs.existsSync(`${dbPath}.writer`));
+  first.p.stdin.end(); await first.ended;
+  if (!there) return;
+  const rust = await open('rust', { dbPath, save: 'more', stay: true });
+  assert.match(child('sql.js', 'hold', { dbPath }), /^open 2$/);
+  rust.p.stdin.end(); await rust.ended;
+});
+
 test('without the library the database opens with sql.js, and the log says which one it is', () => {
-  const code = "const l = require('./electron/debug-logger'); const seen = []; l.record = (...a) => seen.push(a.slice(0, 4)); require('./electron/sqljs').getSqlJs().then((S) => console.log(JSON.stringify([Boolean(S.native), seen])))";
+  const code = "const l = require('./electron/debug-logger'); const seen = []; l.record = (...a) => seen.push(a.slice(0, 4)); require('./electron/sqljs').getSqlJs().then((S) => console.log(JSON.stringify([Boolean(S.rust), seen])))";
   const run = (engine) => JSON.parse(spawnSync(process.execPath, ['-e', code], { cwd: path.join(__dirname, '..'), encoding: 'utf8', env: env(engine) }).stdout);
   const [isRust, seen] = run('sql.js');
   assert.strictEqual(isRust, false);

@@ -183,7 +183,7 @@ async function syncSessionIndex({ dbPath = DEFAULT_INDEX_PATH, sessionsRoot = nu
           try { insFtsStmt.run([rowId, a.text, f.convId, a.stepId, turn.title || f.convId]); } catch (_) {}
         }
         const toks = tokenize(`${turn.title || ''} ${a.toolName} ${a.text}`);
-        if (db.native) db.runMany(INS_TOKEN, toks.map((tok) => [tok, rowId]));
+        if (db.rust) db.runMany(INS_TOKEN, toks.map((tok) => [tok, rowId]));
         else for (const tok of toks) insTokStmt.run([tok, rowId]);
         totalAnchorsAdded++;
       }
