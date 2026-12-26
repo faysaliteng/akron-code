@@ -40,3 +40,17 @@ test('a working notification, or another platform, never runs the fallback', asy
   await new Promise((res) => setImmediate(res));
   assert.equal(calls.length, 0);
 });
+
+test('a test run shows nothing in the notification centre of the person at this computer', { skip: process.env.GITHUB_ACTIONS ? 'GitHub\'s machines may show it' : false }, () => {
+  const cp = require('node:child_process'); const real = cp.execFile; const started = [];
+  cp.execFile = (cmd) => { started.push(cmd); }; // harmless also when the guard is gone
+  const { EventEmitter } = require('node:events');
+  const made = []; class Refused extends EventEmitter { constructor() { super(); made.push(this); } show() {} static isSupported() { return true; } }
+  try {
+    const s = createNotificationService({ NotificationClass: Refused, getWindows: () => [], platform: 'darwin' });
+    s.notify({ title: 'Made up', body: 'for alice', force: true, platform: 'darwin' });
+    assert.equal(made.length, 1);
+    made[0].emit('failed', {}, 'not signed');
+    assert.deepEqual(started, []);
+  } finally { cp.execFile = real; }
+});

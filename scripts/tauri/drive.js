@@ -34,6 +34,13 @@ function screen(file) {
   return { bytes: fs.statSync(file).size };
 }
 
+/** Kept terminals outlive the app (electron/ide/pty-host.js). At the end of a test their host goes too: the one of this very home. */
+function endHosts(root) {
+  if (process.platform === 'win32') return;
+  let list = ''; try { list = require('child_process').execFileSync('ps', ['-axww', '-o', 'pid=,command='], { encoding: 'utf8', maxBuffer: 1 << 24 }); } catch (_) { return; }
+  for (const l of list.split('\n')) if (l.includes('pty-host.js') && l.includes(`--dir ${root}${path.sep}`)) { try { process.kill(Number(l.trim().split(' ')[0]), 'SIGTERM'); } catch (_) { /* gone */ } }
+}
+
 async function launch({ bin, unseen = true, packaged = false, asPerson = false, home = null, env = {}, args = [], timeout = 45000, onLog = null, standalone = false } = {}) {
   const root = home || fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'akron-drive-')));
   const token = crypto.randomBytes(24).toString('hex');
@@ -116,7 +123,7 @@ async function launch({ bin, unseen = true, packaged = false, asPerson = false, 
       const clean = Boolean(gone);
       if (!gone) { child.kill('SIGKILL'); await exited; }
       server.close();
-      if (!keep) { await sleep(200); try { fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch (_) { /* a child still writes; the system clears its temp folder */ } }
+      if (!keep) { endHosts(root); await sleep(200); try { fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch (_) { /* a child still writes; the system clears its temp folder */ } }
       return clean;
     },
   };
@@ -126,4 +133,4 @@ async function launch({ bin, unseen = true, packaged = false, asPerson = false, 
   return app;
 }
 
-module.exports = { launch, screen, sleep };
+module.exports = { launch, screen, sleep, endHosts };

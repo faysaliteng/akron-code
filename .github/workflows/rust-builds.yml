@@ -239,6 +239,22 @@ jobs:
             *) bin=$OUT/akron-code; show=--show ;;
           esac
           sh scripts/tauri/on-screen.sh node scripts/tauri/smoke.js "$bin" $show --shots test-output/smoke --json test-output/smoke.json 2>&1 | tee test-output/smoke.txt
+      - name: The first steps of a person on it (first-steps.js), set up, open a project, take over old data, chat and search
+        id: first_steps
+        if: ${{ !cancelled() && steps.test_build.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          mkdir -p test-output/first-steps; bad=0
+          case "$RUNNER_OS" in
+            macOS) bin=$(ls "$RUNNER_TEMP"/test-app/*.app/Contents/MacOS/akron-code) ;;
+            Windows) bin=$OUT/akron-code.exe ;;
+            *) bin=$OUT/akron-code ;;
+          esac
+          for k in setup project user chats; do
+            echo "== $k"
+            sh scripts/tauri/on-screen.sh node scripts/tauri/first-steps.js "$bin" $k --show --shots test-output/first-steps || bad=1
+          done 2>&1 | tee test-output/first-steps.txt
+          ! grep -qE '^(FAIL|Error)|Error:' test-output/first-steps.txt && [ "$(grep -cE '^[0-9]+ of [0-9]+$' test-output/first-steps.txt)" = 4 ]
       - name: The app's own words in that run
         if: ${{ failure() && steps.smoke.outcome == 'failure' }}
         run: node -e "try { console.log(String(require('./test-output/smoke.json').log).slice(-12000)); } catch (e) { console.log(e.message.split('\n')[0]); }"

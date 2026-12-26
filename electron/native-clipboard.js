@@ -11,6 +11,10 @@ function createNativeClipboard({
   platform = process.platform,
   env = process.env,
 } = {}) {
+  // The Rust version's clipboard (src-tauri/sidecar/electron-shim) may say of itself that it needs no tools beside it:
+  // what it reads is what is there, and pbcopy after it would throw away the HTML it wrote.
+  const exact = () => Boolean(clipboardImpl && clipboardImpl.exact);
+
   let lastWriteText = '';
   let lastWriteAt = 0;
 
@@ -64,7 +68,7 @@ function createNativeClipboard({
 
   function readNativeClipboard() {
     const direct = readElectronText();
-    if (direct) return direct;
+    if (direct || exact()) return direct;
 
     if (platform === 'darwin') {
       return runReadCmd('/usr/bin/pbpaste', [], { env: utf8Env() });
@@ -119,7 +123,7 @@ function createNativeClipboard({
       }
     } catch (_) {}
 
-    if (!ok || platform === 'darwin') {
+    if ((!ok || platform === 'darwin') && !exact()) {
       if (platform === 'darwin') {
         if (runWriteCmd('/usr/bin/pbcopy', [], str, { env: utf8Env() })) {
           ok = true;

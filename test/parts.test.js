@@ -1,5 +1,6 @@
 'use strict';
 require('./helpers/seal-home'); // sealed temp home (never the owner's real files)
+process.env.AKRON_VENDOR_DIR = require('node:path').join(process.env.HOME, 'no-vendor'); // tools somebody fetched into this checkout do not count
 // Git, Python, Node, the language servers and the video tools are no longer in the download (1.8.70 had 854 MB of
 // them): electron/parts.js fetches one when something needs it and the computer has none. A small web server on
 // 127.0.0.1 stands for the GitHub release here; nothing is loaded from the internet.

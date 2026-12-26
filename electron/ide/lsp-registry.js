@@ -416,7 +416,7 @@ function bundledLspRoots() {
   const roots = [];
   if (process.env.AKRON_BUNDLED_LSP_ROOT) roots.push(process.env.AKRON_BUNDLED_LSP_ROOT);
   if (process.resourcesPath) roots.push(path.join(process.resourcesPath, 'lsp-servers'));
-  roots.push(path.join(__dirname, '..', '..', 'vendor', 'lsp-servers')); // running from source
+  roots.push(path.join(require('../paths').sourceVendor(), 'lsp-servers')); // running from source
   return roots;
 }
 

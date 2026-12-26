@@ -6,6 +6,7 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const channel = require('../channel');
+const { testRun, inMemory } = require('./test-clipboard');
 
 function splitWin(a, b) {
   // Electron: dialog.showX([browserWindow, ]options)
@@ -48,6 +49,7 @@ const shell = {
 
 // ---- clipboard
 function run(cmd, args, input) {
+  if (testRun()) return null; // these tools know only the clipboard of the person at this computer
   try {
     const r = spawnSync(cmd, args, { input, encoding: input === undefined ? 'utf8' : undefined, timeout: 3000, windowsHide: true, env: { ...process.env, LANG: process.env.LANG || 'en_US.UTF-8', LC_ALL: process.env.LC_ALL || 'en_US.UTF-8' } });
     return r && r.status === 0 ? r : null;
@@ -107,4 +109,4 @@ const clipboard = {
   },
 };
 
-module.exports = { dialog, shell, clipboard };
+module.exports = { dialog, shell, clipboard: testRun() ? inMemory() : clipboard };
