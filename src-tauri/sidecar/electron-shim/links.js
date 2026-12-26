@@ -129,7 +129,8 @@ function install(electron, area, platform) {
     link.shows = String(u); const base = real(at); const target = base + at.tail;
     prepare(this, link, at);
     this.webContents._loading = true;
-    if (!this._created) this._create(target); else { this._wants = target; this._call('navigate', target); }
+    this._wants = target; // one that another page opens begins empty, too
+    if (!this._created) this._create(target); else this._call('navigate', target);
     return this._waitLoad();
   };
   area.on('asked', async ({ id, url }) => {
