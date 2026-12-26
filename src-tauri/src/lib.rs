@@ -25,10 +25,15 @@ pub fn run() {
     let builder = builder.activate_ignoring_other_apps(!host::unseen());
     // Microphone, camera and the like: the same rule as in electron/main.js, the app's own pages and nobody else.
     let builder = builder.on_permission_request(host::permission);
-    let app = builder
-        .plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
+    // One copy at a time. A test run has a home and data of its own, so several may stand beside each other, as with Electron.
+    let builder = if cfg!(feature = "drive") && std::env::var_os("AKRON_DRIVE").is_some() {
+        builder
+    } else {
+        builder.plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
             bridge::notify(app, serde_json::json!({ "t": "app", "e": "second-instance", "argv": argv, "cwd": cwd }));
         }))
+    };
+    let app = builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())

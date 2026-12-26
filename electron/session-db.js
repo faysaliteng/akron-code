@@ -27,7 +27,7 @@ const { getSqlJs } = require('./sqljs');
  * What `fn` changes in the database, or nothing of it when it throws. With sql.js, which has no such call, a change that
  * fails halfway stays halfway in memory, as it always did.
  */
-function whole(inst, fn) { return inst.db.native ? inst.db.atomic(fn) : fn(); }
+function whole(inst, fn) { return inst.db.rust ? inst.db.atomic(fn) : fn(); }
 
 const instances = new Map();
 // Single-writer design (13 Dec 2026): the running app (or any one process that opens the database as its
@@ -166,7 +166,7 @@ function indexConvMessages(inst, conv) {
         tfMap.set(tok, (tfMap.get(tok) || 0) + 1);
       }
       const docLen = Math.max(1, rawToks.length);
-      if (db.native) db.runMany(INS_TOKEN, [...tfMap].map(([tok, tf]) => [tok, convId, msgId, title, snip, tf, docLen]));
+      if (db.rust) db.runMany(INS_TOKEN, [...tfMap].map(([tok, tf]) => [tok, convId, msgId, title, snip, tf, docLen]));
       else for (const [tok, tf] of tfMap.entries()) {
         insTok.run([tok, convId, msgId, title, snip, tf, docLen]);
       }
@@ -447,10 +447,10 @@ function checkpointInstance(inst) {
   inst.ckptGen = (inst.ckptGen || 0) + 1; // a background write still in flight must not replace this newer file
   inst.lastCheckpointAt = Date.now();
   ensureDir(path.dirname(inst.dbPath));
-  const data = inst.db.native ? null : Buffer.from(inst.db.export());
+  const data = inst.db.rust ? null : Buffer.from(inst.db.export());
   const tmp = `${inst.dbPath}.tmp.${process.pid}.${Math.random().toString(36).slice(2, 7)}`;
   try {
-    if (inst.db.native) inst.db.saveTo(tmp); else writeFileDurable(tmp, data);
+    if (inst.db.rust) inst.db.saveTo(tmp); else writeFileDurable(tmp, data);
     fs.renameSync(tmp, inst.dbPath);
     fsyncDirSync(path.dirname(inst.dbPath));
   } catch (e) {
@@ -990,8 +990,11 @@ async function openReadOnlySnapshot(dbPath = DEFAULT_DB_PATH) {
   // Lines are read now (a checkpoint between the two reads only repeats frames) and applied after the schema.
   const walLines = [];
   forEachWalLine(walPathFor(resolved), (line) => walLines.push(line));
-  let db;
-  try { db = readDatabase(SQL, resolved); } catch (_) { db = new SQL.Database(); }
+  let buf = null;
+  let db = null;
+  if (SQL.rust) try { db = SQL.Database.open(resolved); } catch (_) {}
+  if (!SQL.rust) try { buf = fs.readFileSync(resolved); } catch (_) {}
+  if (!db) db = buf ? new SQL.Database(buf) : new SQL.Database();
   const inst = { db, SQL, dbPath: resolved, walPath: walPathFor(resolved), readOnly: true, hasFts5: false, dirty: false, walFrames: 0 };
   prepareSchema(db); // in memory only
   for (const t of walLines) {
@@ -1037,7 +1040,7 @@ function autoCheckpoint(inst, force = false) {
   if (inst.idleTimer) { clearTimeout(inst.idleTimer); inst.idleTimer = null; }
   mendWal(inst); // before the log is measured: what is cut off later must lie behind that point
   let data;
-  try { data = inst.db.native ? inst.db.snapshot() : Buffer.from(inst.db.export()); } catch (_) { return false; }
+  try { data = inst.db.rust ? inst.db.snapshot() : Buffer.from(inst.db.export()); } catch (_) { return false; }
   const gen = inst.ckptGen = (inst.ckptGen || 0) + 1;
   const framesAtExport = inst.walFrames || 0;
   const bytesAtExport = walFileSize(inst); // appends are synchronous on this thread: nothing lands in between
@@ -1047,7 +1050,7 @@ function autoCheckpoint(inst, force = false) {
   try { ensureDir(path.dirname(inst.dbPath)); } catch (_) {}
   // Hunt 53: a plain writeFile left the bytes in the page cache; after the rename the WAL was emptied, so a
   // power loss could truncate the new database with the log already gone. fsync the file, then the directory.
-  (inst.db.native ? data.writeTo(tmp) : writeFileDurableAsync(tmp, data))
+  (inst.db.rust ? data.writeTo(tmp) : writeFileDurableAsync(tmp, data))
     .then(() => {
       if (inst.ckptGen !== gen) { try { fs.unlinkSync(tmp); } catch (_) {} return; } // a newer checkpoint won
       fs.renameSync(tmp, inst.dbPath);
@@ -1283,23 +1286,24 @@ async function openInstance(dbPath = DEFAULT_DB_PATH, opts = {}) {
 
 /** The database file in memory; a new one when there is none. */
 function readDatabase(SQL, file) {
-  if (SQL.native) return SQL.Database.open(file);
+  if (SQL.rust) return SQL.Database.open(file);
   const buf = fs.existsSync(file) ? fs.readFileSync(file) : null;
   return buf ? new SQL.Database(buf) : new SQL.Database();
 }
 
-// The app is the only writer, and a second copy of it does not start. But the Electron and the Rust version are two
-// apps, and each keeps the whole database in memory: the one that saves last would undo the chats of the other. So the
-// writer holds a lock that the system takes back when it ends. A copy that is just quitting is waited for; after that,
-// opening fails, and the window keeps its chats and tries again with the next save.
+// The app is the only writer, and each copy keeps the whole database in memory: the one that saves last would undo the
+// chats of the other. In the Rust version (only there; docs/RUST-PORT.md lists who opens the file) the writer holds a
+// lock that the system takes back when it ends. A copy that is just quitting is waited for; after that, opening fails,
+// and the window keeps its chats and tries again with the next save.
 const OWNER_WAIT_MS = 10_000;
 let refusedAt = 0;
 async function becomeOwner(dbPath, opts) {
   const native = require('./native/db');
-  const file = `${dbPath}.lock`;
+  const file = `${dbPath}.writer`; // (not .lock: a version of before 13 Dec 2026 may have read that name as "in use")
   const wait = opts.ownerWaitMs != null ? Number(opts.ownerWaitMs) : (Date.now() - refusedAt < 60_000 ? 0 : OWNER_WAIT_MS);
   for (const until = Date.now() + wait; ;) {
     const r = native.lock(file);
+    if (r.none) try { require('./debug-logger').record('warn', 'db', 'no-lock', { why: r.none }); } catch (_) {} // a drive that knows no locks: as before
     if (r.held) return () => native.unlock(file);
     if (Date.now() >= until) {
       refusedAt = Date.now();
@@ -1315,7 +1319,7 @@ async function openInstanceFresh(resolved, opts = {}) {
   registerExitHook();
   const SQL = await getSqlJs();
   if (!readOnlyProcess) ensureDir(path.dirname(resolved));
-  const release = readOnlyProcess ? () => {} : await becomeOwner(resolved, opts);
+  const release = readOnlyProcess || !SQL.rust ? () => {} : await becomeOwner(resolved, opts);
   try { return openOwned(SQL, resolved, opts, release); } catch (e) { if (!instances.has(resolved)) release(); throw e; }
 }
 

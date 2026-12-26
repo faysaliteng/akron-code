@@ -85,7 +85,7 @@ Every `window.autobot` call takes this path:
    So `electron/window-security.js` (the sender checks of item 46v) works unchanged and rejects other origins.
 5. The result goes back as `{t:'result', id, ok, v|e}`. A rejection reads `Error invoking remote method '<channel>': Error: <message>`, like Electron's.
 6. Main-to-renderer messages (`webContents.send`) go Node → Rust as `{t:'emit', w, p}`. Rust calls `window.__akronDeliver(...)` in that window (or in every window). `ipcRenderer.on` listeners fire as before.
-7. `webContents.executeJavaScript` is the same path in reverse. Its answer comes back on the reserved channel `__akron:evalResult`.
+7. `webContents.executeJavaScript` is the same path in reverse. Its answer comes back on the reserved channel `__akron:evalResult`. While the page loads the script waits in the sidecar, as in Electron; sent at once it would reach nobody and never be answered.
 
 **Transport security.**
 
@@ -245,14 +245,14 @@ Outside a bundle the program finds its resources only in `../Resources`, or besi
 |---|---|---|
 | Sign-in, account, licence gate, brand seal | **Same code** | Hand-tested against the local dev account server (§7) |
 | Chats, agent loop, models, providers, queue | **Same code** | A model turn ran through the Antigravity CLI (§7) |
-| Terminals (node-pty) | **Same code** | node-pty stays in the sidecar. Both terminal panes were tested, including resize |
+| Terminals | Rust on macOS (`areas/pty.rs`), the old code elsewhere | See §6.1. Python helper and node-pty stay as the way without the library |
 | IDE (Monaco, explorer, git, search, LSP) | **Same code** | Opened, edited and saved a file (§7) |
 | Settings, customizations, projects, MCP, connectors | **Same code** | Not every page was opened by hand |
 | Native menus, accelerators, tray, dock badge | Rust (`menu.rs`, `host.rs`) | The app's own templates are rebuilt as native menus |
 | Dialogs, notifications, open/reveal/trash | Rust plugins | Notification clicks are not wired yet |
 | Window dragging | `drag-region.js` + Rust | See §2 |
 | Clipboard | Sidecar (pbcopy/pbpaste, PowerShell, wl-clipboard/xclip) | Images on macOS go through osascript |
-| Single instance, `open-url`, second-instance | Rust plugin | Deep-link registration (`akron://`) is not added yet |
+| Single instance, `open-url`, second-instance | Rust plugin. Beside an Electron version: before any data is opened, `src-tauri/sidecar/alone.js` takes the lock that Electron apps keep in the data folder (`SingletonLock`, area `instance`). If an Electron version has it, a message asks to close that one; an Electron version started later finds the lock and ends by itself. Tried with a real Electron 43 on macOS in both orders | Deep-link registration (`akron://`) is not added yet. Windows has a hidden window instead of that lock: written and compiled for it, not tried |
 | Auto-update | Off | `electron/updater.js` treats the Tauri sidecar like a Store copy: no check, no download, no install. Every release asset is an Electron app and would replace the Tauri one. Settings says so. The Tauri updater plugin is phase 2 |
 
 ### Features that depend on Chromium
@@ -267,13 +267,13 @@ Outside a bundle the program finds its resources only in `../Resources`, or besi
 | **Screen capture** (`desktopCapturer`) | Chromium's capturer | Returns no sources; computer use already falls back to `screencapture` | Phase 2: ScreenCaptureKit in Rust if needed |
 | Console messages / renderer crash events | Chromium devtools hooks | `console-message` never fires; WebView crashes are not reported | Phase 2: forward `console.*` from the page shim; watch the WebContent process |
 | Custom right-click menu event | `context-menu` event | The WebView's native menu is used | Phase 2: page-side `contextmenu` → `Menu.popup` |
-| `safeStorage` | Chromium's OS keychain wrapper | Unavailable, so secrets use the app's own AES store | Phase 2: Keychain/DPAPI/libsecret from Rust (`keyring`). Secrets an Electron install sealed with `safeStorage` cannot be read by the Tauri build until then |
+| `safeStorage` | Chromium's OS keychain wrapper | The same keys and format in Rust (area `secrets`, `src-tauri/native/src/seal`, from SwoopDive's crate `seal`): each version opens what the other sealed. Tried with a real Electron 43 on macOS with the mock keychain, which the app uses without a Team ID. Windows (DPAPI, `Local State`) is compiled, not tried in this app; Linux does without a keyring, as the Electron version does | Try it on Windows: `master.key.dpapi` of an existing user must open |
 | Accessibility trust check (`systemPreferences.isTrustedAccessibilityClient`) | Electron API | Returns false | Phase 2: `AXIsProcessTrusted` from Rust |
 | Other preloads (artifact preview, extension host) | Separate preload scripts | Windows open without them, and a warning is logged | Bundle each like the main preload |
 
 ## 4. Builds
 
-**On GitHub's machines** (`.github/workflows/rust-builds.yml`, by hand or by a push to a branch `rust-…`): one job each for Windows, Linux and macOS. It builds the library and the shell, runs their Rust tests and `test/tauri-*.test.js`, drives a test build with `smoke.js`, then makes the app as a person gets it, packs it, takes it out of the package again and starts it there with `scripts/tauri/self-check.js`: the self-test has to end with 0, and with one byte changed in the licence gate the app has to refuse. The packages (NSIS and MSIX, deb and AppImage, dmg) and the pictures stay with the run for 7 days; nothing is published or signed with a certificate. The last step of a job, "What worked", lists every part with its result.
+**On GitHub's machines** (`.github/workflows/rust-builds.yml`, by hand or by a push to a branch `rust-…`): one job each for Windows, Linux and macOS. It builds the library and the shell, runs their Rust tests, `test/tauri-*.test.js` and `test/native-*.test.js`, drives a test build with `smoke.js`, then makes the app as a person gets it, packs it, takes it out of the package again and starts it there with `scripts/tauri/self-check.js`: the self-test has to end with 0, and with one byte changed in the licence gate the app has to refuse. The packages (NSIS and MSIX, deb and AppImage, dmg) and the pictures stay with the run for 7 days; nothing is published or signed with a certificate. The last step of a job, "What worked", lists every part with its result.
 
 **macOS** (tested):
 
@@ -303,9 +303,10 @@ Outside a bundle the program finds its resources only in `../Resources`, or besi
 
 **Linux**:
 
-- `npm run tauri:build:linux` makes an AppImage and a `.deb`.
-- The deb depends on `libwebkit2gtk-4.1-0` and `libgtk-3-0`.
-- Not yet built on Linux.
+- `npm run tauri:build:linux` makes a `.deb` and an AppImage.
+- The deb depends on `libwebkit2gtk-4.1-0` and `libgtk-3-0`. Built, installed and started on GitHub's Ubuntu 22.04.
+- The AppImage comes from `scripts/tauri/appimage.js`, not from `--bundles appimage` alone: linuxdeploy writes a library path into every library below `usr/lib`, so the app's own files would no longer match the seal. It gets the shell without the app, and the app goes in afterwards, unchanged and checked against the seal.
+- npm installs native packages for glibc and for musl side by side; `scripts/tauri/stage.js` leaves those for musl out.
 
 **Electron** is untouched: `npm run dist`, `dist:store` and the rest work as before.
 
@@ -365,9 +366,9 @@ The order follows where the memory and the Chromium dependencies are. Each step 
 
 1. **File watching** (`electron/ide/fs-watcher.js` → the `notify` crate in Rust). The watcher sends the same `ide:fsChanged` events. It cuts a large share of the sidecar's idle timers.
 2. **Search and indexing** (`electron/session-search.js`, `session-index.js` and `ide/codebase-index.js` → the `grep-searcher`/`ignore` crates, plus `tantivy` for the index). The existing tests of those modules must pass unchanged.
-3. **Terminals** (`electron/ide/pty-host.js`/`pty-worker.js` on node-pty → `portable-pty` in Rust, streamed over the bridge with the same `ide:pty*` channels). This also removes the 63 MB node-pty prebuild folder.
+3. **Terminals**: done for macOS, see §6.1. The node-pty prebuild folder can only go once Windows and Linux are proven too.
 4. **SQLite** (`electron/sqljs.js` and `ide/native-sqlite.js` → `rusqlite`). The existing database tests must pass unchanged, running against the Rust implementation through the bridge.
-5. **Secrets** (`safeStorage` → `keyring`), plus a one-time migration for Electron-sealed secrets.
+5. **Secrets**: done for macOS (see §3); the interface's settings come along once from Electron's LevelDB (area `takeover`, `electron-shim/seed.js`). Sign-ins of the browser pane (Electron's cookies) do not come along yet.
 6. **Browser pane** as child WebViews (see §3).
 7. Then the agent loop and providers. When the sidecar has nothing left to own, Node becomes an optional runtime for user tools only.
 
@@ -377,6 +378,84 @@ The order follows where the memory and the Chromium dependencies are. Each step 
 - Ship one sql.js variant.
 - Drop the docx/pdf-parse builds that are not used at runtime.
 - Expected gain: about 100 MB.
+
+### 6.1 Terminals (26 Dec 2026)
+
+**Who opens a terminal.** Everything goes through `electron/native/pty.js`, which has the functions of node-pty and uses it (or lets the caller use the Python helper) where the library is not there; the log then has one line `[terminal] …`.
+
+| Who | Before, macOS and Linux | Before, Windows | With the library (macOS) |
+|---|---|---|---|
+| `ide/pty.js` (IDE and chat terminals, `/v1/env/pty` of the remote server) | a Python helper for each terminal, else node-pty in a worker, else a pipe | node-pty in a worker | Rust; `forcePipe`, `forceFallback` and `forceWorker` still get the other ways |
+| `ide/pty-host.js` (terminals that outlive the app) | Python helper, else a pipe | node-pty | Rust |
+| `ipc/ipc-oauth-models.js` (interactive sign-in of a CLI) | node-pty, else `/usr/bin/script` | node-pty | Rust, else `/usr/bin/script` |
+
+`ide:pty*` channels, options, limits (20 to 400 columns, 5 to 200 rows), batches (16 ms, 64 K characters), the kept 256 K characters of a detached terminal and its 12 hours are as before. Remote terminals (WebSocket, SSH) are not touched, nor are programs that run on pipes: `bg.js`, `shell.js`, `repl.js`, `devserver.js`, MCP, language and debug servers, CLIs. Those have no terminal and Node does them well.
+
+**What Rust does.** One thread reads and writes, one waits for the exit. A read block has at most 64 KB and ends between two characters; output that follows other output is collected for 4 ms. At most 256 KB are on their way: then the thread stops reading and the program waits, as in any terminal. JavaScript gives bytes back after the turn in which it dealt with them. New is the last part of the way: `TerminalPanel.jsx` tells what xterm has drawn (`ide:ptyAck`), and `createOutputFlow` in `ide/pty.js` lets a terminal wait that is more than 512 K characters ahead of the screen. A hidden window whose timers sleep holds nothing up: every 250 ms it gets a part, each twice the one before.
+
+**The end of a terminal.** `kill()` asks everything in it (all descendants and all members of its session, by number and start time) with SIGHUP, SIGTERM and SIGCONT, and kills the rest after 300 ms. A shell that ends by itself leaves its `nohup` jobs alone, as before. When Node ends in whatever way of its own, nothing stays behind; when Node itself is killed, the system hangs the terminals up, as before.
+
+**Different on purpose:** the process number is the shell's own, not a helper's; a child that made its own session is ended too; Backspace at a `cat` or `read` prompt takes a whole Bengali letter or emoji (`iutf8`).
+
+**Numbers** (M-series Mac under load 32 to 35, plain Node 26, medians; Python helper is what macOS uses today):
+
+| | Rust | Python helper | node-pty |
+|---|---|---|---|
+| First character of `sh -c 'printf x'` | 18 ms | 41 ms | 16 ms |
+| zsh prompt (`zsh -f -i`) | 29 ms | 50 ms | 26 ms |
+| Opening holds the caller's thread up for | **11 ms** (13 ms at 600 MB) | 2 ms | 3 ms |
+| Throughput, 20 MB written in blocks | 61 to 69 MB/s | 43 to 51 MB/s | 70 to 73 MB/s |
+| Node's processor time for that | 0.19 s | 0.18 s + the helper | 0.18 s |
+| Memory for one more terminal | 0.13 MB | 10.6 MB | 0.09 MB |
+| Processor time of 20 idle terminals | 0.04 ms/s | 2.8 ms/s | 0.03 ms/s |
+
+Opening is slower for the thread because it is a fork of the whole Node process. `posix_spawn` would be faster, but on the Mac it cannot make the terminal the session's own; node-pty has a helper program for that. The kept terminals open in the host process, where it holds nothing up.
+
+`yes | head -c 200000000` as it stands took ten minutes with Rust (585 s, at most 23 MB of memory in Node). That is not the terminal: `head` writes to one two bytes at a time, and 4 MB of it took 13.2 s with Rust, 12.5 s with the Python helper and 11.0 s with node-pty. With `| cat` behind it, 200 MB take 4 to 5 s.
+
+To the screen (a hidden Electron window with the same xterm and the same writing code, 60 MB, one run each): Python helper 3.6 s, Rust 1.9 s without and 3.2 s with the window's reports, during which the program waited 76 times. The window was never held up for more than 63 ms and its page had 194 to 218 MB at most in all of them.
+
+**Not proven:** Windows (ConPTY; `cargo check` for `x86_64-pc-windows-msvc` passes) and Linux (its process list is only tested for reading a line of `/proc`). Neither has run, so both keep the old code; `AKRON_NATIVE_PTY=1` tries the new one from source.
+
+### 6.2 The chat database (area `db`, 26 Dec 2026)
+
+`electron/sqljs.js` gives the calls of sql.js on Rust's SQLite (`electron/native/db.js`) when the library is there, else sql.js itself, and the debug log says which. The chat database, the session index and the fallback of the code index use it. File, log and checkpoints keep their format, so both versions can take turns on one file. The database stays in memory as before; Rust never opens the file with SQLite itself.
+
+The old code (sql.js, commit 40db6c1) and the new one in turn, three rounds each, the middle value, on a busy Mac (load 25 to 40), made-up chats:
+
+| | 200,000 messages, 165 MB | | 20,800 long ones, 105 MB | |
+| --- | --- | --- | --- | --- |
+| | old | Rust | old | Rust |
+| Open the database | 55 ms | 36 ms | 60 ms | 19 ms |
+| List 1,000 chats | 10.9 ms | 5.5 ms | 3.9 ms | 0.9 ms |
+| Open a chat | 0.07 ms | 0.05 ms | 0.09 ms | 0.04 ms |
+| Save a chat of 100 messages (as while an answer streams in) | 438 ms | 72 ms | 489 ms | 55 ms |
+| Save a chat of 1,000 messages | 340 ms | 92 ms | 1,093 ms | 285 ms |
+| Search | 287 ms | 194 ms | 105 ms | 92 ms |
+| Window waits for a save in the background | 173 ms | 41 ms | 86 ms | 17 ms |
+| Memory of the process afterwards | 939 MB | 229 MB | 666 MB | 188 MB |
+
+- One writer at a time in the Rust version: `akron.db.writer`, held by the kernel: the small file stays, the lock on it ends with the process. The Electron version (sql.js) takes no lock and looks at none, as before. Who opens the file, below.
+- A save is safe in the same order on both sides, seen at the system calls of macOS: the new file is synced to the drive (`F_FULLFSYNC`), renamed, its folder synced, and only then the log is emptied.
+- `test/native-db.test.js` compares both sides and kills, fills and damages; `DB_OPS`, `DB_KILLS` and `DB_SEED` make it longer.
+- Stays in JavaScript: `docs-index.js` and `ide/native-sqlite.js` (Node's own SQLite, already native), `doc-studio.js` (opens files of others, so the WASM sandbox is wanted), and the small JSON stores (settings, memory), where Rust gains nothing and every rule would have to be written twice.
+- Run on macOS (arm64) only. For Windows and Linux the Rust code is type-checked, nothing more.
+
+Who opens `akron.db`, and what the lock means for him (26 Dec 2026, from the code; "tried" means beside a process that held the lock):
+
+| Program | How it uses the file | With the lock |
+| --- | --- | --- |
+| The app (Rust shell, back end in Node) | the only writer | holds it from the first access until it ends |
+| A second start of the app | none: the shell passes it to the open one and ends before a back end starts | never asks |
+| Start again, an update, a shell that crashed | the old back end saves and ends (0.3 s after the shell is gone) | the new one waits up to 10 s, then tries again with every save; tried, closed and killed |
+| `akron` (prompt, `--continue`, `--resume`, terminal agent, doctor) | read-only (`bin/akron.js`); its chats go into `cli-inbox/`, which the app imports | never asks; tried, same output |
+| `akron daemon`, its scheduled jobs, `akron server`, the server image | the same `bin/akron.js`, so read-only | never asks; the daemon's start tried, its jobs not |
+| Scheduled jobs in the app, Remote Control, cloud sync, search, mentions of chats | inside the app's back end | the same process, one hold |
+| Worker threads and helpers (terminals, voice, file search) | none | never ask |
+| `AKRON_COLD_BOOT_CHECK=1` beside an open app | Electron: starts beside the open app and may write, as today. Rust: the shell ends it first | never asks |
+| A drive without locks (some network drives) | the app writes | goes on without, and the log says so |
+
+The Electron version and the Rust version on one history: the Electron version knows nothing of `akron.db.writer`, so this lock does not keep the two apart; with both open, the one that saves last would undo the chats of the other. Area `instance` (`src-tauri/sidecar/alone.js`) is there to prevent that before any data is opened; on a system where it is missing or not tried, a person must not have both open.
 
 ## 7. Hand-test log (19 Dec 2026)
 

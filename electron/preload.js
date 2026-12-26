@@ -610,6 +610,7 @@ contextBridge.exposeInMainWorld('autobot', {
   ideAgentSnapshot: (snap) => ipcRenderer.invoke('ide:agentSnapshot', snap),
   ideAgentSnapshotClear: () => ipcRenderer.invoke('ide:agentSnapshotClear'),
   idePtyWrite: (payload) => ipcRenderer.invoke('ide:ptyWrite', payload),
+  idePtyAck: (payload) => ipcRenderer.invoke('ide:ptyAck', payload), // so many characters of a terminal's output are drawn
   idePtyResize: (payload) => ipcRenderer.invoke('ide:ptyResize', payload),
   idePtyKill: (payload) => ipcRenderer.invoke('ide:ptyKill', payload),
   // Persistent terminals: reattach after a restart, name/colour kept with the shell, detach instead of end, the setting.

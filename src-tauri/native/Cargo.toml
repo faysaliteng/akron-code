@@ -16,13 +16,15 @@ crate-type = ["cdylib", "rlib"]
 
 # One feature per area, so that a helper builds only his own: --no-default-features --features node,pty
 [features]
-default = ["node", "pty", "files", "db", "secrets", "os"]
+default = ["node", "pty", "files", "db", "secrets", "os", "instance", "takeover"]
 node = ["dep:napi", "dep:napi-derive"]
-pty = ["dep:portable-pty"]
+pty = ["dep:portable-pty", "dep:libc"]
 files = ["dep:notify", "dep:ignore", "dep:grep-searcher", "dep:grep-regex", "dep:grep-matcher"]
 db = ["dep:rusqlite"]
-secrets = []
+secrets = ["dep:base64", "dep:aes", "dep:cbc", "dep:aes-gcm", "dep:pbkdf2", "dep:sha1", "dep:getrandom", "dep:zeroize", "dep:security-framework", "dep:core-foundation", "dep:windows-sys"]
 os = ["dep:windows-sys"]
+instance = ["dep:windows-sys"]
+takeover = ["dep:rusty-leveldb"]
 
 [build-dependencies]
 napi-build = "=2.8.0"
@@ -37,10 +39,27 @@ ignore = { version = "=0.4.35", optional = true }
 grep-searcher = { version = "=0.1.16", optional = true }
 grep-regex = { version = "=0.1.14", optional = true }
 grep-matcher = { version = "=0.1.8", optional = true }
+rusty-leveldb = { version = "=4.0.2", optional = true } # MIT; reads Chromium's LevelDB
+# Sealing as Chromium does it (src/seal); all MIT or Apache-2.0
+base64 = { version = "=0.23.1", optional = true }
+aes = { version = "=0.9.4", optional = true }
+cbc = { version = "=0.2.1", features = ["alloc"], optional = true }
+aes-gcm = { version = "=0.11.1", optional = true }
+pbkdf2 = { version = "=0.13.0", optional = true }
+sha1 = { version = "=0.11.0", optional = true }
+getrandom = { version = "=0.4.4", optional = true }
+zeroize = { version = "=1.9.2", optional = true }
 rusqlite = { version = "=0.44.0", features = ["bundled"], optional = true }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = { version = "=3.7.0", optional = true }
+core-foundation = { version = "=0.10.1", optional = true }
+
+[target.'cfg(unix)'.dependencies]
+libc = { version = "=0.2.192", optional = true } # pty: poll, waitid, the process list
+
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "=0.61.2", features = ["Win32_System_SystemInformation", "Win32_UI_Input_KeyboardAndMouse"], optional = true }
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Security_Cryptography", "Win32_System_DataExchange", "Win32_System_LibraryLoader", "Win32_System_SystemInformation", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"], optional = true }
 
 [profile.release]
 codegen-units = 1

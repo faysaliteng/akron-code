@@ -19,6 +19,8 @@ const MODULE_TOP = new Set(['CHANGELOG.md', 'ChangeLog', 'changelog.md', 'Change
 
 // Left out at every depth of an npm package, folders with all that is in them.
 const MODULE_ANY = new Set(['CHANGELOG.md', 'ChangeLog', 'changelog.md', 'Changelog.md', 'Changelog', 'binding.gyp', 'node_gyp_bins', ...NAMES.split(',')]);
+/** npm brings a package for musl beside the one for glibc; the Node that ships is made for glibc and never loads it. */
+const forMusl = (dir, platform) => platform === 'linux' && /-(linux)?musl/.test(path.basename(dir));
 /** What building a native package leaves behind, and programs for Windows elsewhere (NodeModuleCopyHelper.js, appFileCopier.js). */
 function leftover(rel, platform) {
   const [name, dir = ''] = rel.split('/').reverse();
@@ -80,7 +82,7 @@ function appFiles(root, build, platform = process.platform) {
   const modules = prodModules(root);
   if (!modules.length) throw new Error('npm names no production packages: run `npm ci` first');
   for (const dir of modules) {
-    if (!fs.existsSync(dir)) continue; // an optional package of another platform
+    if (!fs.existsSync(dir) || forMusl(dir, platform)) continue; // an optional package of another platform
     const base = posix(path.relative(root, dir));
     walk(dir, (rel, f, isDir) => {
       const name = rel.split('/').pop();
@@ -123,7 +125,7 @@ function put(list, dest) {
     if (link) { try { fs.unlinkSync(target); } catch (_) {} fs.symlinkSync(fs.readlinkSync(from), target); continue; }
     fs.copyFileSync(from, target, fs.constants.COPYFILE_FICLONE);
     const st = fs.statSync(from);
-    fs.chmodSync(target, (st.mode & 0o777) | 0o600);
+    fs.chmodSync(target, st.mode & 0o100 ? 0o755 : 0o644); // an installed package belongs to root: what its owner may read and run, everyone must (ffprobe comes as 0744)
     bytes += st.size;
   }
   return bytes;

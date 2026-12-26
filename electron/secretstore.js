@@ -117,6 +117,8 @@ async function migrateLegacyFromKeychain(opts = {}) {
 // and v11 records use the desktop keyring's password, which "peanuts" never opens. keychain-policy.js starts the
 // app with --password-store=basic on Linux, where safeStorage reports no encryption at all, so a v10 record left
 // by an older build could not be read by any path and the secret was lost. It is now opened here, in plain Node.
+// macOS: the mock keychain's password was "peanuts" and is "mock_password" in the Chromium of Electron 43 (measured, 26 Dec 2026).
+const cleanText = (out) => (out !== null && !out.includes('\uFFFD') && !/[\u0000-\u0008\u000E-\u001F]/.test(out) ? out : null);
 function decryptMockSafeStorage(b64, platform = process.platform) {
   if (platform === 'linux') {
     let head = '';
@@ -126,12 +128,12 @@ function decryptMockSafeStorage(b64, platform = process.platform) {
     // test runs wrote) uses macOS's 1003. A wrong key passes the padding check about 1 time in 256, so a result
     // only counts when it is clean UTF-8 text.
     for (const it of [1, 1003]) {
-      const out = decryptChromiumV10(b64, 'peanuts', it);
-      if (out !== null && !out.includes('\uFFFD') && !/[\u0000-\u0008\u000E-\u001F]/.test(out)) return out;
+      const out = cleanText(decryptChromiumV10(b64, 'peanuts', it));
+      if (out !== null) return out;
     }
     return null;
   }
-  return decryptChromiumV10(b64, 'peanuts');
+  return cleanText(decryptChromiumV10(b64, 'mock_password')) ?? cleanText(decryptChromiumV10(b64, 'peanuts'));
 }
 
 function decryptChromiumV10(b64, password, iterations = 1003) {

@@ -8,7 +8,7 @@ budget logic and report parsing are unit-tested (`test/perf-budgets.test.js`).
 
 | Budget | How | Default |
 | --- | --- | --- |
-| `coldStart.readyToShowMs` | Electron from `node_modules` started against this repository in a fresh throwaway HOME, AUTOBOT_HOME and profile; launcher spawn to the main window's `ready-to-show` | 2000 ms |
+| `coldStart.readyToShowMs` | The finished app named with `--app` (the Rust version) started in a fresh throwaway HOME, AUTOBOT_HOME and profile; launcher spawn to the main window's `ready-to-show` | 2000 ms |
 | `coldStart.firstPaintMs` | spawn to the renderer's `akron:first-meaningful-paint` mark (`src/utils/perfMarks.js`: the first frame where the root shows content) | 2000 ms |
 | `firstToken.agentLoopMs` | headless: Akron's agent loop (`electron/llm.js runAgent`) with the mock model (`scripts/dev/mock-llm.mjs`, no added latency), call to first streamed token; median of the runs after the first | 1500 ms |
 | `firstToken.appMs` | in the app: a chat sent through the UI (`akron:start-chat`) to a streaming mock, send to first token (warn-only for now, see below) | 1500 ms |
@@ -74,6 +74,14 @@ turn). Two switches for digging further, never used by CI:
   budget fails;
 - job `package`: after packaging, the installer budget for that platform, report uploaded as
   `perf-installer-<platform>` (the macOS package job builds a folder, not an installer, so it is skipped there).
+
+## A finished app
+
+`.github/workflows/measure-mac.yml` (started by hand) builds the Mac app as it is released and once with everything
+inside (`AKRON_PARTS_INSIDE=1`), starts each three times in turn on GitHub's Mac in an empty home
+(`scripts/perf/packaged-start.js`) and writes size, seconds to the first window and memory after 60 s into the run's
+summary. What opens there is the sign-in screen. The run fails when an app does not start or asks for a part
+(`electron/parts.js`) with nobody at work.
 
 ## Known issue (11 December 2026)
 

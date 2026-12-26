@@ -992,7 +992,8 @@ async function installFeaturedPack(id) {
 // agents, commands and skills, so it is applied only by the user's click (Settings / status bar "Update
 // plugins"), or automatically for a plugin the user explicitly set to auto-apply (setGitPluginAutoApply).
 async function updateAllGitPlugins({ checkOnly = false, skillsDir, unattended = false } = {}) {
-  const list = listGitPlugins();
+  // A look that nobody asked for is no reason to fetch Git (parts.js).
+  const list = unattended && require('./parts').missing('git') ? [] : listGitPlugins();
   const results = [];
   let updatedCount = 0;
   let updatesAvailable = 0;

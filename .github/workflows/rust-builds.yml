@@ -5,8 +5,16 @@ name: Rust version, test builds (Windows · Linux · macOS)
 #
 # A step runs whenever the steps it needs went well, also after another one failed, so that one run shows as many faults
 # as it can. The last step, "What worked", lists them all.
+#
+# A branch whose name begins with rust-measure (or a start by hand with "measure") runs only the job `measure`: size, start
+# and memory of the Mac app as it would ship. No job here downloads or starts Electron.
 on:
   workflow_dispatch:
+    inputs:
+      measure:
+        description: Only measure the Mac app
+        type: boolean
+        default: false
   push:
     branches: ['rust-*']
 
@@ -46,8 +54,65 @@ env:
     src-tauri/target/native/release/deps
 
 jobs:
+  measure:
+    name: The Rust version, measured on the Mac
+    if: ${{ inputs.measure || startsWith(github.ref_name, 'rust-measure') }}
+    runs-on: macos-latest
+    timeout-minutes: 120
+    env:
+      NODE_OPTIONS: --max-old-space-size=4096
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: mkdir -p test-output vendor/runtimes && rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
+      - run: npm ci --no-audit --no-fund
+      - name: What the app carries
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          for s in node git python lsp; do node scripts/vendor-$s.js || node scripts/vendor-$s.js; node scripts/vendor-$s.js --check; done
+          node scripts/speech-engine.js || node scripts/speech-engine.js
+          node scripts/speech-engine.js --check
+      - name: Page and protected licence files
+        run: npm run build
+      - name: Rust version
+        run: |
+          node scripts/tauri/native.js
+          node scripts/tauri/prep.js --release
+          $TAURI build --ci --config src-tauri/ci.conf.json --bundles app
+          mkdir -p measure/rust
+          mv "$OUT"/bundle/macos/*.app measure/rust/
+      - name: Size
+        run: |
+          { echo '| app | download, MB | on the disk, MB | files |'; echo '| --- | --- | --- | --- |'; } >> "$GITHUB_STEP_SUMMARY"
+          app=$(ls -d measure/rust/*.app)
+          codesign --verify --deep --strict "$app"
+          hdiutil create -quiet -ov -srcfolder measure/rust -volname rust -fs APFS -format ULMO measure/rust.dmg
+          echo "| rust | $(( $(stat -f %z measure/rust.dmg) / 1000000 )) | $(du -sk "$app" | awk '{ printf "%d", $1 * 1024 / 1000000 }') | $(find "$app" -type f | wc -l | tr -d ' ') |" | tee -a "$GITHUB_STEP_SUMMARY" test-output/size.txt
+          echo >> "$GITHUB_STEP_SUMMARY"
+      - name: Start and memory, three starts
+        run: node scripts/perf/packaged-start.js rust="$(ls -d measure/rust/*.app)" --runs 3 --rest 60 --out test-output/measured.json
+      - name: The seal is whole after the starts
+        run: codesign --verify --deep --strict "$(ls -d measure/rust/*.app)"
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: measured
+          path: test-output/
+          retention-days: 30
+          if-no-files-found: ignore
+
   build:
     name: ${{ matrix.system }}
+    if: ${{ !inputs.measure && !startsWith(github.ref_name, 'rust-measure') }}
     strategy:
       fail-fast: false
       matrix:
@@ -120,7 +185,7 @@ jobs:
         timeout-minutes: 10
         env:
           AKRON_NATIVE: ${{ steps.native.outcome == 'success' && '1' || '' }}
-        run: node --test --test-reporter=spec test/tauri-*.test.js
+        run: node --test --test-reporter=spec test/tauri-*.test.js test/native-*.test.js
 
       # The app part: the page, the protected licence files (scripts/protect-license.js), the Node that ships
       - name: Page and protected licence files
@@ -250,14 +315,13 @@ jobs:
         id: appimage
         if: ${{ !cancelled() && runner.os == 'Linux' && steps.app.outcome == 'success' }}
         timeout-minutes: 25
-        env:
-          APPIMAGE_EXTRACT_AND_RUN: 1
-        run: $TAURI bundle --ci --verbose --config src-tauri/ci.conf.json --bundles appimage
+        run: node scripts/tauri/appimage.js --ci --verbose --config src-tauri/ci.conf.json
       - name: Linux, AppImage started
         id: appimage_test
         if: ${{ !cancelled() && steps.appimage.outcome == 'success' }}
         timeout-minutes: 12
         run: |
+          sudo apt-get remove -yq akron-code-rust-test || true # the installed package must not stand in for the AppImage's own files
           image=$(ls "$PWD/$OUT"/bundle/appimage/*.AppImage)
           chmod +x "$image"
           sh scripts/tauri/on-screen.sh node scripts/tauri/self-check.js "$image" --shot test-output/appimage.png

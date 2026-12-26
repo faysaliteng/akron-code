@@ -321,6 +321,13 @@ function XtermInstance({
 
     // <=16ms batched PTY stream writer so heavy builds keep UI responsive
     let pendingBuf = '';
+    let drawn = 0; // characters xterm has dealt with; reported in parts, so that a program in full flow waits for the screen
+    const onDrawn = (n) => {
+      drawn += n;
+      if (drawn < 64 * 1024 || !window.autobot || !window.autobot.idePtyAck) return;
+      window.autobot.idePtyAck({ id: ptyId, n: drawn }).catch(() => {});
+      drawn = 0;
+    };
     let flushTimer = null;
     let serTimer = null;
     const scheduleSerialize = () => {
@@ -336,7 +343,7 @@ function XtermInstance({
       if (!pendingBuf) return;
       const chunk = pendingBuf;
       pendingBuf = '';
-      try { term.write(chunk); } catch (_) {}
+      try { term.write(chunk, () => onDrawn(chunk.length)); } catch (_) {}
       scheduleSerialize();
     };
 

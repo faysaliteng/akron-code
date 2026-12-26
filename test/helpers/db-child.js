@@ -39,6 +39,7 @@ function chat(r, id, now) {
 /** Runs the operations from..to of a fixed list, and writes one line with the answer of each. */
 async function operations() {
   const lines = [];
+  const folder = JSON.stringify(path.dirname(o.dbPath)).slice(1, -1); // as it stands in an answer: JSON doubles the backslashes of Windows
   const realNow = Date.now;
   global.setInterval = () => ({ unref() {} }); // the inbox is read when an operation says so, not by the clock
   for (let n = o.from; n < o.to; n++) {
@@ -67,7 +68,7 @@ async function operations() {
     ]);
     let answer;
     try { answer = await what[1](); } catch (e) { answer = `error: ${(e && e.message) || e}`; }
-    lines.push(JSON.stringify([n, what[0], id, answer]).split(path.dirname(o.dbPath)).join('<dir>'));
+    lines.push(JSON.stringify([n, what[0], id, answer]).split(folder).join('<dir>'));
   }
   Date.now = realNow;
   sdb.closeSessionDb();
@@ -129,6 +130,16 @@ async function hold() {
   if (o.stay) { process.stdin.resume(); process.stdin.on('end', () => { sdb.closeSessionDb(); process.exit(0); }); } else sdb.closeSessionDb();
 }
 
+/** As the `akron` command line does it (bin/akron.js): reads the files, and leaves its chat in the inbox. */
+async function commandLine() {
+  sdb.setReadOnlyProcess(true);
+  const snap = await sdb.openReadOnlySnapshot(o.dbPath);
+  const seen = (await snap.listConversations({})).length;
+  snap.close();
+  const listed = (await sdb.listConversations(db)).length;
+  say(JSON.stringify({ seen, listed, saved: (await sdb.saveInboxChat(madeUp(o.save, 2), { ...db, base: { exists: false } })).ok }));
+}
+
 /** Saves chats until `count`, and tells how each save and the final checkpoint went (the disk is "full": ulimit). */
 async function fill() {
   await sdb.initSessionDb(db);
@@ -148,4 +159,4 @@ async function fill() {
   process.exit(0);
 }
 
-({ operations, untilKilled, hold, fill })[mode]().catch((e) => { say(`WRONG ${(e && e.stack) || e}`); process.exit(3); });
+({ operations, untilKilled, hold, fill, commandLine })[mode]().catch((e) => { say(`WRONG ${(e && e.stack) || e}`); process.exit(3); });
