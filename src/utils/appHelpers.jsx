@@ -1827,11 +1827,11 @@ const DONE_SHORT = {
 };
 export function doneInWords(name) {
   const { verb, target } = describeTool(name, {});
-  if (verb === 'Using') return `used ${target}`;
-  if (verb.startsWith('REA · ') || verb === 'Reverse engineering') return 'used REA';
-  if (verb in DONE_SHORT) return DONE_SHORT[verb];
+  if (verb === 'Using') return tf('used {name}', { name: target });
+  if (verb.startsWith('REA · ') || verb === 'Reverse engineering') return tf('used REA');
+  if (verb in DONE_SHORT) return DONE_SHORT[verb] && tf(DONE_SHORT[verb]);
   const done = pastVerb(verb);
-  return done.charAt(0).toLowerCase() + done.slice(1);
+  return tf(done.charAt(0).toLowerCase() + done.slice(1));
 }
 
 // The questions an AskUserQuestion call asks, joined (its list may come as JSON text).

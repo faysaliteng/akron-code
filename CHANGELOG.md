@@ -18,6 +18,11 @@ All notable changes to **Akron Code** are documented here.
 - **Card fields are black** in every picture SwoopDive sends to an AI, and what stands in them is told to no AI. They are known by their words in 17 languages.
 - **Windows:** sliders in the newest Edge, which goes on telling the old value after a pull. The small window of Akron Code stays on top while SwoopDive works.
 
+**The chat**
+
+- **"Edit" keeps what you were writing.** The old message comes into the message box, and Undo brings your half-written text back. Until now it was gone.
+- **The line over the steps speaks your language.** "Ran 2 commands, read 1 file" and "Used SwoopDive" were English in all seven other languages.
+
 What is new in SwoopDive's own app (the wallet, hearing while it works, the floating bar that goes when nobody uses it, Linux) is not part of Akron Code.
 
 ## [1.8.67] - 2026-12-25
