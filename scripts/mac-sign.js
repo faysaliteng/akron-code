@@ -115,7 +115,7 @@ function codesign(sha, files, { rights: file = '', runtime = true, prefix = '', 
   }
 }
 
-function sign(app, sha, { log = console.log, rules, root, usage = config().usage } = {}) {
+function sign(app, sha, { log = console.log, rules, root, usage = config().usage, last = config().last } = {}) {
   if (!app.endsWith('.app')) { codesign(sha, [app], { runtime: false }); return; }
   const adhoc = sha === '-'; const info = path.join(app, 'Contents', 'Info.plist'); const id = must('plutil', ['-extract', 'CFBundleIdentifier', 'raw', '-o', '-', info]).trim(); const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mac-sign-'));
   try {
@@ -123,6 +123,7 @@ function sign(app, sha, { log = console.log, rules, root, usage = config().usage
     const known = new Map(); const clean = (r) => { const key = JSON.stringify(r); if (key === '{}') return ''; if (!known.has(key)) { const f = path.join(tmp, `${known.size}.plist`); must('plutil', ['-convert', 'xml1', '-o', f, '-'], { input: key }); known.set(key, f); } return known.get(key); };
     const all = parts(app); let first = true;
     for (let i = 0; i < all.length;) {
+      if (!all[i].rel && last) last(app); // every program in the app has its signature; the app itself is the only one left
       const r = clean(rights(all[i], { adhoc, rules, root })); const group = [all[i++]]; // the first one alone: when the key cannot be used, it ends at once
       while (!first && !group[0].bundle && i < all.length && !all[i].bundle && group.length < 20 && clean(rights(all[i], { adhoc, rules, root })) === r) group.push(all[i++]);
       codesign(sha, group.map((p) => path.join(app, p.rel)), { rights: r, prefix: `${id}.` }); first = false; if (process.stdout.isTTY) process.stdout.write(`\r  signed ${i} of ${all.length}`);
@@ -151,6 +152,7 @@ function check(app, { adhoc = false, rules, root } = {}) {
   for (const [re, file] of rules || config().entitlements) if (!all.some((p) => p.type === 2 && re.test(p.rel))) no(file, `no program in the app fits its rule ${re}: something was renamed, and has lost its entitlements`);
   for (const f of packed(app, files)) no(f, 'a program file inside an archive, where it cannot be signed');
   for (const l of links) { const to = path.resolve(path.dirname(path.join(app, l)), fs.readlinkSync(path.join(app, l))); if (path.isAbsolute(fs.readlinkSync(path.join(app, l))) || !`${to}${path.sep}`.startsWith(`${path.resolve(app)}${path.sep}`)) no(l, 'a link that leads out of the app'); }
+  for (const why of config().look ? config().look(app) : []) no('', why);
   const whole = run('codesign', ['--verify', '--deep', '--strict', app]); if (!whole.ok) no('', `as a whole: ${whole.err.trim().split('\n').join('; ')}`);
   return { bad, count: all.length, team };
 }

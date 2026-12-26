@@ -15,6 +15,7 @@ const cp = require('child_process');
 const ROOT = path.join(__dirname, '..');
 const signer = require('../scripts/mac-sign');
 const config = require('../scripts/mac-sign.config');
+const seal = require('../scripts/tauri/seal');
 const VERSION = require('../package.json').version;
 const clang = process.platform === 'darwin' && cp.spawnSync('/usr/bin/xcrun', ['--find', 'clang'], { stdio: 'ignore' }).status === 0;
 const mac = { skip: clang ? false : 'a Mac with its command line tools only' };
@@ -37,7 +38,12 @@ function program() {
   built = { m: path.join(d, 'm'), l: path.join(d, 'l.dylib') };
   return built;
 }
-const PROGRAMS = ['Contents/MacOS/Akron Code', 'Contents/Frameworks/Akron Code Helper.app/Contents/MacOS/Akron Code Helper', 'Contents/Resources/runtimes/node/bin/node',
+/** The program of the app, with the digest of its files in it, as src-tauri/build.rs puts it there. */
+function shell(digest, to) {
+  const d = folder(); fs.writeFileSync(path.join(d, 's.c'), `#include <stdio.h>\nint main(void){puts("${digest}");return 0;}\n`);
+  cp.execFileSync('/usr/bin/xcrun', ['clang', '-o', to, 's.c'], { cwd: d, stdio: 'ignore' });
+}
+const PROGRAMS = ['Contents/MacOS/Akron Code', 'Contents/MacOS/akron-node', 'Contents/Resources/runtimes/node/bin/node',
   'Contents/Resources/runtimes/python/bin/python3.12', 'Contents/Resources/runtimes/git/bin/git', 'Contents/Resources/runtimes/git/libexec/git-core/git-credential-manager', 'Contents/Resources/computer-helper/akron-computer-helper'];
 /** An app with the programs of the real one at the same places. Nothing in it is signed by us. */
 function app(at, version = VERSION) {
@@ -45,11 +51,13 @@ function app(at, version = VERSION) {
   const put = (from, to) => { fs.mkdirSync(path.dirname(path.join(at, to)), { recursive: true }); fs.copyFileSync(from, path.join(at, to)); };
   const info = (dir, name, id) => fs.writeFileSync(path.join(at, dir, 'Info.plist'), `<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>${id}</string><key>CFBundleExecutable</key><string>${name}</string><key>CFBundlePackageType</key><string>APPL</string><key>CFBundleShortVersionString</key><string>${version}</string></dict></plist>\n`);
   for (const p of PROGRAMS) put(m, p);
-  put(l, 'Contents/Resources/app.asar.unpacked/node_modules/node-pty/build/Release/pty.node');
+  put(l, 'Contents/Resources/app/node_modules/node-pty/build/Release/pty.node');
+  put(m, 'Contents/Resources/app/node_modules/node-pty/build/Release/spawn-helper');
+  fs.writeFileSync(path.join(at, 'Contents/Resources/app/main.js'), 'the back end');
   info('Contents', 'Akron Code', 'dev.akroncode.signtest');
-  info('Contents/Frameworks/Akron Code Helper.app/Contents', 'Akron Code Helper', 'dev.akroncode.signtest.helper');
   fs.symlinkSync('python3.12', path.join(at, 'Contents/Resources/runtimes/python/bin/python3'));
   fs.writeFileSync(path.join(at, 'Contents/Resources/version.txt'), version);
+  shell(seal.write(path.join(at, 'Contents/Resources/app'), path.join(at, 'Contents/Resources/app.seal'), path.join(folder(), 'seal.txt')).digest, path.join(at, 'Contents/MacOS/Akron Code'));
   return at;
 }
 /** All of a folder in one number: names, contents, rights, links. Two that are equal have the same signatures, down to the last byte. */
@@ -70,12 +78,12 @@ const faults = (a) => signer.check(a, { adhoc: true }).bad.map((x) => `${x.file}
 test('each program may do what it needs and no more, with the reason beside it', { skip: process.platform !== 'darwin' && 'plutil is a Mac\'s' }, () => {
   const p = (rel, type = 2) => Object.keys(signer.rights({ rel, type })).map((k) => k.replace('com.apple.security.', '')).sort();
   const T = 'Contents/Resources/runtimes';
-  assert.deepStrictEqual(p(''), ['automation.apple-events', 'cs.allow-jit', 'device.audio-input']);
-  for (const k of ['', ' (Renderer)', ' (GPU)', ' (Plugin)']) assert.deepStrictEqual(p(`Contents/Frameworks/Akron Code Helper${k}.app`), ['cs.allow-jit']);
+  assert.deepStrictEqual(p(''), ['automation.apple-events', 'device.audio-input']);
+  assert.deepStrictEqual(p('Contents/MacOS/akron-node'), ['cs.allow-jit'], 'the back end');
   assert.deepStrictEqual(p(`${T}/node/bin/node`), ['cs.allow-jit', 'cs.disable-library-validation'], 'native modules of the user\'s projects');
   assert.deepStrictEqual(p(`${T}/python/bin/python3.12`), ['cs.disable-library-validation'], 'what the user installs with pip');
   assert.deepStrictEqual(p(`${T}/git/libexec/git-core/git-credential-manager`), ['cs.allow-jit'], 'a .NET program');
-  for (const none of [`${T}/git/bin/git`, `${T}/git/libexec/git-core/git-lfs`, 'Contents/Resources/computer-helper/akron-computer-helper', 'Contents/Resources/app.asar.unpacked/node_modules/node-pty/build/Release/spawn-helper']) assert.deepStrictEqual(p(none), [], none);
+  for (const none of [`${T}/git/bin/git`, `${T}/git/libexec/git-core/git-lfs`, 'Contents/Resources/computer-helper/akron-computer-helper', 'Contents/Resources/app/node_modules/node-pty/build/Release/spawn-helper']) assert.deepStrictEqual(p(none), [], none);
   assert.deepStrictEqual(p('', 6), [], 'a library has none of its own');
   for (const [, f] of config.entitlements) {
     const t = fs.readFileSync(path.join(ROOT, f), 'utf8');
@@ -83,6 +91,21 @@ test('each program may do what it needs and no more, with the reason beside it',
     assert.strictEqual((t.match(/<key>/g) || []).length, (t.match(/-->\s*<key>/g) || []).length, `${f}: a reason above each`);
   }
   assert.deepStrictEqual(Object.keys(config.usage), ['NSMicrophoneUsageDescription', 'NSAppleEventsUsageDescription']);
+});
+
+test('a signature changes program files of the sealed app part: the seal is renewed with it, and for nothing else', mac, () => {
+  const a = app(path.join(folder(), 'Akron Code.app')); const at = (n) => path.join(a, 'Contents', n); const digest = () => cp.execFileSync(at('MacOS/Akron Code'), { encoding: 'utf8' }).trim();
+  const before = digest(); assert.deepStrictEqual(seal.faults(a), []);
+  // Signed by hand, without the renewal, the app would not start: this is what the check has to see.
+  cp.execFileSync('/usr/bin/codesign', ['--force', '--sign', '-', '--options', 'runtime', at('Resources/app/node_modules/node-pty/build/Release/pty.node')], { stdio: 'ignore' });
+  assert.deepStrictEqual(seal.faults(a), ['node_modules/node-pty/build/Release/pty.node is not the file in app.seal: the app would not start']);
+  signer.sign(a, '-', quiet);
+  assert.deepStrictEqual(seal.faults(a), []); assert.deepStrictEqual(faults(a), []); assert.notStrictEqual(digest(), before);
+  assert.strictEqual(crypto.createHash('sha256').update(fs.readFileSync(at('Resources/app.seal'))).digest('hex'), digest(), 'the program and its list belong together');
+  for (const [change, name] of [[() => fs.appendFileSync(at('Resources/app/main.js'), '!'), 'main.js'], [() => fs.writeFileSync(at('Resources/app/more.js'), 'x'), 'more.js']]) {
+    change(); assert.ok(faults(a).some((f) => f.includes(`${name} `) && /would not start/.test(f)));
+    const was = fs.readFileSync(at('Resources/app.seal'), 'utf8'); assert.throws(() => signer.sign(a, '-', quiet), new RegExp(`changed after it was built.*${name}`)); assert.strictEqual(fs.readFileSync(at('Resources/app.seal'), 'utf8'), was, 'nothing is sealed that was changed');
+  }
 });
 
 test('a made-up Akron Code is signed from the inside out; a renamed or unsigned program is named', mac, () => {
