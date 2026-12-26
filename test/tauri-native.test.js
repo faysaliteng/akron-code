@@ -82,3 +82,12 @@ test('works in a worker thread, and the main thread goes on after the worker has
   await new Promise((r) => setTimeout(r, 50));
   assert.deepStrictEqual(await native.area('example').call('upper', { text: 'm' }), { text: 'M' });
 });
+
+test('the finished library loads in a new process, and so does a copy signed again as the package does it', { skip: !there }, () => {
+  const { loads } = require('../scripts/tauri/native');
+  assert.strictEqual(loads(native.FILE), true);
+  const copy = path.join(fs.mkdtempSync(path.join(require('os').tmpdir(), 'akron-native-')), 'copy.node');
+  fs.copyFileSync(native.FILE, copy);
+  if (process.platform === 'darwin') execFileSync('/usr/bin/codesign', ['--force', '--options', 'runtime', '--timestamp=none', '--sign', '-', copy], { stdio: 'ignore' });
+  assert.strictEqual(loads(copy), true);
+});

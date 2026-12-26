@@ -11,6 +11,7 @@ const crypto = require('crypto');
 const { spawn } = require('child_process');
 const { sealedEnv } = require('../../test/helpers/sealed-env');
 
+const freePort = () => new Promise((r) => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => r(port)); }); });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Helpers in the page: what a person sees and does. */
@@ -46,6 +47,9 @@ async function launch({ bin, unseen = true, packaged = false, home = null, env =
   const base = sealedEnv(process.env, { root, realHome: os.homedir() });
   const e = {
     ...base,
+    PATH: process.platform === 'win32' ? base.PATH : '/usr/bin:/bin:/usr/sbin:/sbin', // finds no AI tool of the person at this computer
+    AKRON_BRIDGE_PORT: String(await freePort()), // 8766 may belong to the copy in use
+    AKRON_DISABLE_DOCTOR: '1',
     CFFIXED_USER_HOME: base.HOME, // WebKit's own storage follows this, not HOME
     AKRON_USER_DATA_DIR: path.join(root, 'userdata'),
     AKRON_DRIVE: `${server.address().port}:${token}`,
@@ -81,6 +85,16 @@ async function launch({ bin, unseen = true, packaged = false, home = null, env =
       }
     },
     click: (text, o = {}) => app.until(`(() => { const e = __t.byText(${JSON.stringify(text)}${o.in ? `, ${JSON.stringify(o.in)}` : ''}); return e ? __t.click(e) : false; })()`, { ...o, what: `click "${text}"` }),
+    /** A picture of the app's own largest window (macOS), wherever it stands; nothing else on the screen is in it. */
+    shot(file) {
+      const { execFileSync } = require('child_process');
+      const js = `ObjC.import('CoreGraphics'); ObjC.import('Foundation'); const l = ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(0, 0))); JSON.stringify(l.filter((w) => w.kCGWindowOwnerPID === ${child.pid}).map((w) => ({ id: w.kCGWindowNumber, w: w.kCGWindowBounds.Width, h: w.kCGWindowBounds.Height, x: w.kCGWindowBounds.X, on: w.kCGWindowIsOnscreen })))`;
+      const list = JSON.parse(execFileSync('/usr/bin/osascript', ['-l', 'JavaScript', '-e', js], { encoding: 'utf8', timeout: 10000 }));
+      const top = list.sort((a, b) => b.w * b.h - a.w * a.h)[0];
+      if (!top) throw new Error('the app has no window');
+      execFileSync('/usr/sbin/screencapture', ['-x', '-o', '-l', String(top.id), file], { timeout: 10000 });
+      return { ...top, bytes: fs.statSync(file).size };
+    },
     sleep,
     async quit({ keep = Boolean(home) } = {}) {
       if (!gone) { ask({ op: 'quit' }).catch(() => {}); await Promise.race([exited, sleep(8000)]); }

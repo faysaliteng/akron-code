@@ -55,6 +55,9 @@ async function stage() {
   if (!fs.existsSync(path.join(ROOT, 'dist', 'index.html'))) throw new Error('dist/ is missing: run `npm run build` first');
   // The licence gate ships protected, exactly as in the Electron build.
   for (const f of ['license.js', 'license-guard.js']) if (!fs.existsSync(path.join(ROOT, 'build', 'protected', 'electron', f))) throw new Error(`build/protected/electron/${f} is missing: run \`npm run build\` (scripts/protect-license.js)`);
+  // Files of the browser extension that git does not keep; without them its speech recognition is silently missing.
+  if (!fs.existsSync(path.join(ROOT, 'resources', 'akron-browser-bot', 'offscreen', 'transformers.min.js'))) execFileSync(process.execPath, [path.join(ROOT, 'scripts', 'sync-ext-wasm.js')], { stdio: 'inherit' });
+  if (!fs.existsSync(path.join(ROOT, 'resources', 'akron-browser-bot', 'offscreen', 'transformers.min.js'))) throw new Error('resources/akron-browser-bot/offscreen/transformers.min.js is missing (scripts/sync-ext-wasm.js)');
   const app = path.join(STAGE, 'app'), res = path.join(STAGE, 'res');
   const list = appFiles(ROOT, build);
   // sidecar/drive.js lets a script run the app: only in test builds (--drive, with the cargo feature of that name).
@@ -84,6 +87,7 @@ async function stage() {
     const helper = path.join(res, 'computer-helper', 'akron-computer-helper');
     if (fs.existsSync(helper)) execFileSync('codesign', ['--force', '--sign', sign, helper], { stdio: 'ignore' });
   }
+  require('./native').loads(path.join(app, 'electron', 'native', 'akron-native.node')); // the packed copy, with its last signature
   const seal = require('./seal').write(app, path.join(res, 'app.seal'), path.join(TAURI, 'gen', 'seal.txt'));
   const mb = (n) => `${(n / 1e6).toFixed(1)} MB`;
   console.log(`staged: app ${list.length} files ${mb(bytes)}, beside it ${beside.length} files ${mb(more)}, seal ${seal.digest.slice(0, 12)} over ${seal.files} files`);

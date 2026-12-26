@@ -43,6 +43,6 @@ codegen-units = 1
 lto = true
 opt-level = "s"
 panic = "unwind" # a fault in one area is an error for its caller, never the end of the back end (call.rs)
-strip = true
+strip = false # scripts/tauri/native.js does it: on macOS 27 the loader refused a library that rustc had stripped
 
 [workspace]

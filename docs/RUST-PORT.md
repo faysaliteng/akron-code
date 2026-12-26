@@ -129,7 +129,7 @@ An area is one file on each side, so that several people never write in the same
 
 ### Functions in Rust
 
-The library is in the Node process because Node's modules call their databases synchronously, because the existing tests must run without an app, and because a call costs a microsecond instead of a round trip over a socket. When a channel needs no more JavaScript at all, the shell links the same library (without its feature `node`) and answers it alone; whatever stays open (a terminal, a database) then has to move as a whole, because it lives in one process.
+The library is in the Node process because Node's modules call their databases synchronously, because the existing tests must run without an app, and because a synchronous call is not possible over a socket. Measured on a busy Mac on 26 Dec: 6 µs for a small synchronous call, 65 µs for an asynchronous one. So one call that carries much beats many small ones. When a channel needs no more JavaScript at all, the shell links the same library (without its feature `node`) and answers it alone; whatever stays open (a terminal, a database) then has to move as a whole, because it lives in one process.
 
 The smallest example is the area `example` (`areas/example.rs`, run by `test/tauri-native.test.js`):
 
