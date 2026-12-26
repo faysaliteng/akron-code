@@ -646,6 +646,39 @@ fn is_broken(e: &std::io::Error) -> bool {
 /// ends, so a lock is never left behind.
 static LOCKS: LazyLock<Mutex<HashMap<PathBuf, (File, usize)>>> = LazyLock::new(Default::default);
 
+#[cfg(not(windows))]
+fn try_lock(f: &File) -> Result<(), TryLockError> {
+    f.try_lock()
+}
+
+/// What is locked on Windows cannot be read by others either. So only one byte is, far behind the end, and the number of
+/// the process in front of it stays readable. A lock on the whole file, as `File::try_lock` takes it, still meets this one.
+#[cfg(windows)]
+fn try_lock(f: &File) -> Result<(), TryLockError> {
+    use std::ffi::c_void;
+    #[repr(C)]
+    struct Overlapped {
+        internal: usize,
+        internal_high: usize,
+        offset: u32,
+        offset_high: u32,
+        event: *mut c_void,
+    }
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn LockFileEx(file: *mut c_void, flags: u32, reserved: u32, low: u32, high: u32, at: *mut Overlapped) -> i32;
+    }
+    const AT_ONCE: u32 = 1; // LOCKFILE_FAIL_IMMEDIATELY
+    const ALONE: u32 = 2; // LOCKFILE_EXCLUSIVE_LOCK
+    let mut at = Overlapped { internal: 0, internal_high: 0, offset: 0, offset_high: 0x4000_0000, event: null_mut() };
+    // SAFETY: the handle is open as long as `f` lives, and `at` outlives the call, which does not wait.
+    if unsafe { LockFileEx(std::os::windows::io::AsRawHandle::as_raw_handle(f), AT_ONCE | ALONE, 0, 1, 0, &mut at) } != 0 {
+        return Ok(());
+    }
+    let e = std::io::Error::last_os_error();
+    Err(if matches!(e.raw_os_error(), Some(33 | 997)) { TryLockError::WouldBlock } else { TryLockError::Error(e) }) // ERROR_LOCK_VIOLATION, ERROR_IO_PENDING
+}
+
 /// `{ held: true }`, or `{ held: false, by }` with the number of the process that has it, if it can be read.
 /// `{ held: true, none: reason }` on a drive that has no locks: there it stays as it was before.
 fn lock(i: &In, _: &Out) -> Reply {
@@ -661,7 +694,7 @@ fn lock(i: &In, _: &Out) -> Reply {
         Err(e) if cfg!(windows) && e.raw_os_error() == Some(32) => return Ok(json!({ "held": false, "by": null }).into()),
         Err(e) => return Ok(json!({ "held": true, "none": e.to_string() }).into()),
     };
-    match f.try_lock() {
+    match try_lock(&f) {
         Ok(()) => {
             // Only for the message in the other process; the lock itself does not depend on it.
             let _ = f.set_len(0).and_then(|()| f.write_all(std::process::id().to_string().as_bytes()));
@@ -801,6 +834,7 @@ mod tests {
             assert_eq!(op("lock", args.clone(), vec![]).unwrap().value, json!({ "held": true }));
         }
         let other = || OpenOptions::new().read(true).write(true).open(&file).unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), std::process::id().to_string(), "others can read who has it");
         assert_eq!(op("unlock", args.clone(), vec![]).unwrap().value, true);
         assert!(matches!(other().try_lock(), Err(TryLockError::WouldBlock)));
         assert_eq!(op("unlock", args.clone(), vec![]).unwrap().value, true);
