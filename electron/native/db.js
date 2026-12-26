@@ -233,7 +233,7 @@ class Database {
   constructor(data) { this._opened(call('open', {}, data == null ? undefined : asBuffer(data))); }
   /** The database in `file`; a new one when there is no such file. */
   static open(file) { const db = Object.create(Database.prototype); db._opened(call('open', { file })); return db; }
-  _opened(r) { this.d = r.d; this.statements = new Set(); this.native = true; this.deep = 0; }
+  _opened(r) { this.d = r.d; this.statements = new Set(); this.rust = true; this.deep = 0; }
   _at() { if (!this.d) Closed('Database'); return { d: this.d }; }
 
   run(sql, params) {
@@ -320,7 +320,7 @@ const asBuffer = (v) => (Buffer.isBuffer(v) ? v : v instanceof Uint8Array ? Buff
 const utf8 = (s) => { const t = String(s); return t.isWellFormed() ? Buffer.from(t, 'utf8') : halfCharacters(t); };
 
 /** What `await initSqlJs()` gives, in Rust; null when this build has no such library. */
-const engine = () => (rust() ? { Database, native: true } : null);
+const engine = () => (rust() ? { Database, rust: true } : null);
 
 // ---- one writer at a time ---------------------------------------------------------------------------------------
 /**

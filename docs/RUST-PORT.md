@@ -396,7 +396,8 @@ The old code (sql.js, commit 40db6c1) and the new one in turn, three rounds each
 | Window waits for a save in the background | 173 ms | 41 ms | 86 ms | 17 ms |
 | Memory of the process afterwards | 939 MB | 229 MB | 666 MB | 188 MB |
 
-- One writer at a time in the Rust version: `akron.db.lock`, held by the kernel, so it is never left behind. The Electron version (sql.js) takes no lock and looks at none, as before. Who opens the file, below.
+- One writer at a time in the Rust version: `akron.db.writer`, held by the kernel: the small file stays, the lock on it ends with the process. The Electron version (sql.js) takes no lock and looks at none, as before. Who opens the file, below.
+- A save is safe in the same order on both sides, seen at the system calls of macOS: the new file is synced to the drive (`F_FULLFSYNC`), renamed, its folder synced, and only then the log is emptied.
 - `test/native-db.test.js` compares both sides and kills, fills and damages; `DB_OPS`, `DB_KILLS` and `DB_SEED` make it longer.
 - Stays in JavaScript: `docs-index.js` and `ide/native-sqlite.js` (Node's own SQLite, already native), `doc-studio.js` (opens files of others, so the WASM sandbox is wanted), and the small JSON stores (settings, memory), where Rust gains nothing and every rule would have to be written twice.
 - Run on macOS (arm64) only. For Windows and Linux the Rust code is type-checked, nothing more.

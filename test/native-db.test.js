@@ -253,7 +253,7 @@ test('sql.js, on which the Electron version runs, knows nothing of the lock: no 
   const dbPath = path.join(folder(t), 'akron.db');
   const first = await open('sql.js', { dbPath, save: 'mine', stay: true });
   assert.match(child('sql.js', 'hold', { dbPath }), /^open 1$/);
-  assert.ok(!fs.existsSync(`${dbPath}.lock`));
+  assert.ok(!fs.existsSync(`${dbPath}.writer`));
   first.p.stdin.end(); await first.ended;
   if (!there) return;
   const rust = await open('rust', { dbPath, save: 'more', stay: true });
@@ -262,7 +262,7 @@ test('sql.js, on which the Electron version runs, knows nothing of the lock: no 
 });
 
 test('without the library the database opens with sql.js, and the log says which one it is', () => {
-  const code = "const l = require('./electron/debug-logger'); const seen = []; l.record = (...a) => seen.push(a.slice(0, 4)); require('./electron/sqljs').getSqlJs().then((S) => console.log(JSON.stringify([Boolean(S.native), seen])))";
+  const code = "const l = require('./electron/debug-logger'); const seen = []; l.record = (...a) => seen.push(a.slice(0, 4)); require('./electron/sqljs').getSqlJs().then((S) => console.log(JSON.stringify([Boolean(S.rust), seen])))";
   const run = (engine) => JSON.parse(spawnSync(process.execPath, ['-e', code], { cwd: path.join(__dirname, '..'), encoding: 'utf8', env: env(engine) }).stdout);
   const [isRust, seen] = run('sql.js');
   assert.strictEqual(isRust, false);
