@@ -1156,7 +1156,7 @@ function spawnInteractiveCli(bin, args, { env, cwd, spawnImpl } = {}) {
   const childEnv = { ...env };
   if (bin === process.execPath) childEnv.ELECTRON_RUN_AS_NODE = '1';
   try {
-    const pty = require('node-pty');
+    const pty = require('../native/pty'); // Rust, or node-pty where that is not there
     const { EventEmitter } = require('events');
     const ptyProc = pty.spawn(bin, args, {
       name: 'xterm-256color',
