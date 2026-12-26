@@ -13,7 +13,7 @@ function processes() {
     .map((m) => ({ pid: Number(m[1]), ppid: Number(m[2]), rss: Number(m[3]) * 1024, name: m[4].split('/').pop() }));
 }
 
-/** The process macOS holds responsible: `launchctl procinfo` needs root, so ask the library call through the app's own list. */
+/** The process macOS holds responsible for another one, as Activity Monitor groups them. */
 function responsible(pid) {
   const code = 'import ctypes,sys\nf=ctypes.CDLL(None).responsibility_get_pid_responsible_for_pid\nf.restype=ctypes.c_int\nprint(f(int(sys.argv[1])))';
   return Number(run('/usr/bin/python3', ['-I', '-c', code, String(pid)]).trim()) || 0;

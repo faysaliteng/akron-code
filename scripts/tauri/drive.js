@@ -34,7 +34,7 @@ function screen(file) {
   return { bytes: fs.statSync(file).size };
 }
 
-async function launch({ bin, unseen = true, packaged = false, home = null, env = {}, args = [], timeout = 45000, onLog = null } = {}) {
+async function launch({ bin, unseen = true, packaged = false, asPerson = false, home = null, env = {}, args = [], timeout = 45000, onLog = null } = {}) {
   const root = home || fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'akron-drive-')));
   const token = crypto.randomBytes(24).toString('hex');
   let sock = null; let got; const connected = new Promise((r) => { got = r; });
@@ -66,6 +66,9 @@ async function launch({ bin, unseen = true, packaged = false, home = null, env =
     AKRON_NO_DIALOG: '1',
     ...(unseen ? { AKRON_UNSEEN: '1' } : {}),
     ...(packaged ? {} : { AKRON_DRIVE_UNPACKAGED: '1' }),
+    // As a person starts it, with the first-run setup. The mark for windows is off, AKRON_TEST stays on (it keeps the app away from the person's real accounts); the AI tools it would fetch and
+    // update by itself still stay away.
+    ...(asPerson ? { AKRON_NO_DIALOG: '', AKRON_ISOLATE_RUNTIMES: '1' } : {}),
     ...env,
   };
   const t0 = Date.now();
