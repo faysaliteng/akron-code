@@ -41,4 +41,13 @@ const wentAway = (was, items, me) => !!was && items.some((i) => Math.abs(i.y - m
 const FINAL = /\b(?:delete|remove|erase|trash|discard|wipe|uninstall|revoke|unsubscribe|deactivate|cancel)\b/i;
 /** What stands beside this control now, when it is surely another row than the one it was meant in; otherwise ''. Where something is taken away for good, everything beside it counts as the name of its row. */
 const movedRow = (was, items, el, me) => { const list = FINAL.test(String((el && el.label) || '')) || wentAway(was, items, me) ? items : noPeers(items, el); return otherRow(was, list, me, onPage(list, el)); };
-module.exports = { beside, otherRow, ofSnapshot, ofWindow, ofLines, plain, noPeers, movedRow, BETWEEN };
+/**
+ * Says of an element whether it belongs to the window in front, or to an open menu over it. A control of a window behind can lie at the very
+ * same place: it hides nothing there, and names nothing.
+ */
+function frontOf(snap) {
+  const box = snap && snap.windowFrame; const at = (e) => box && e.windowIndex && e.center && e.center.x >= box.x && e.center.x <= box.x + box.w && e.center.y >= box.y && e.center.y <= box.y + box.h;
+  const front = snap && snap.elements ? ((snap.elements.find(at) || {}).windowIndex || 0) : 0; const up = new Set(((snap && snap.windows) || []).filter((w) => w.popup).map((w) => w.n)); // on Windows an open menu or list is a window of its own; it lies over the one in front and belongs to it
+  return (e) => !front || !e.windowIndex || e.windowIndex === front || up.has(e.windowIndex);
+}
+module.exports = { frontOf, beside, otherRow, ofSnapshot, ofWindow, ofLines, plain, noPeers, movedRow, BETWEEN };

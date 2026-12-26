@@ -9,7 +9,7 @@
 const fs = require('fs');
 const path = require('path');
 const { createHash } = require('crypto');
-const { createSums } = require('./icon-math');
+const { createSums } = require('./icon-math'); const { frontOf } = require('./rows');
 
 const SIDE = 24; // the picture the network sees
 const FILL = 22; // the drawing in it: its longer side
@@ -190,7 +190,7 @@ const HOLDS = /^(web area|group|window|scroll area|tab group|split group|splitte
  */
 function wanted({ snapshot = null, shapes = null, marks = null } = {}) {
   const box = snapshot && snapshot.windowFrame; const secret = (snapshot && snapshot.secureFrames) || []; const out = []; const mid = (f) => [f.x + f.w / 2, f.y + f.h / 2]; const fits = (f) => { const l = Math.max(f.w, f.h); return l >= LEAST && l <= LARGEST && Math.min(f.w, f.h) >= 4; };
-  const all = ((snapshot && snapshot.elements) || []).filter((e) => e.frame && e.frame.w > 0 && e.frame.h > 0 && !HOLDS.test(e.kind)); const free = (f) => !(box && !inside(...mid(f), box)) && !secret.some((s) => f.x < s.x + s.w && f.x + f.w > s.x && f.y < s.y + s.h && f.y + f.h > s.y);
+  const here = frontOf(snapshot); const all = ((snapshot && snapshot.elements) || []).filter((e) => here(e) && e.frame && e.frame.w > 0 && e.frame.h > 0 && !HOLDS.test(e.kind)); const free = (f) => !(box && !inside(...mid(f), box)) && !secret.some((s) => f.x < s.x + s.w && f.x + f.w > s.x && f.y < s.y + s.h && f.y + f.h > s.y);
   const small = (e) => e.frame.w <= LARGEST * 1.5 && e.frame.h <= LARGEST; const own = (e) => PRESSED.test(e.kind) && !e.secure && wordless(e) && small(e);
   const named = all.filter((e) => !own(e) && !wordless(e)); const put = (f, of) => { if (fits(f) && free(f) && !out.some((o) => inside(...mid(f), o) && inside(...mid(o), f))) out.push({ x: f.x, y: f.y, w: f.w, h: f.h, of }); };
   // The picture on a named button is that button; the picture on one without a name is told by the button round it.

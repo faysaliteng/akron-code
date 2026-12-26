@@ -27,7 +27,7 @@ const hue = (s) => nameOfColor(s.color).replace(/^(?:light|dark) /, '');
 const kin = (s, m) => tint(s.color, m.color) <= 60 && s.w <= m.w * 1.6 && s.w >= m.w * 0.6 && s.h <= m.h * 1.6 && s.h >= m.h * 0.6;
 
 function createSteer({ from, to, looks = '', goalLooks = '', times = 1, keys = 'arrows', lostMs = 1500, slowMs = 600 }) {
-  const names = KEYS[keys] || KEYS.arrows; let me = null; let goal = null; let got = 0; let heading = ''; let step = 0; let movedAt = 0; let alone = 0; let press = null; let lost = 0; let none = 0; let idle = 0; let presses = 0; let trial = 0; let steps = false; let away = 0; let since = 0; let before = null; let own = 0; let glides = false; let bare = 0; let upon = 0; let home = null; let jumps = 0; let near = false;
+  const names = KEYS[keys] || KEYS.arrows; let me = null; let goal = null; let got = 0; let heading = ''; let step = 0; let movedAt = 0; let alone = 0; let press = null; let lost = 0; let none = 0; let idle = 0; let presses = 0; let trial = 0; let steps = false; let away = 0; let since = 0; let before = null; let own = 0; let glides = false; let bare = 0; let upon = 0; let home = null; let jumps = 0; let near = false; let last = []; let led = false;
   /** The first move of the shortest way from the thing to the goal; without a way the move with the most room. */
   function plan(shapes, here, there, cell) {
     const field = shapes.filter((s) => s.w > cell * 2.5 && s.h > cell * 2.5 && holds(s, here) && holds(s, there)).sort((a, b) => a.w * a.h - b.w * b.h)[0] || null;
@@ -43,20 +43,37 @@ function createSteer({ from, to, looks = '', goalLooks = '', times = 1, keys = '
     return Object.keys(room).sort((a, b) => room[b] - room[a])[0] || '';
   }
   const kinGoal = (s) => !!goal && kin(s, goal) && !(me && kin(s, me));
+  const same2 = (a, b) => Math.abs(a.w - b.w) <= b.w * 0.15 + 1 && Math.abs(a.h - b.h) <= b.h * 0.15 + 1; const wayOf = (a, b) => { const dx = b.x - a.x; const dy = b.y - a.y; return Math.abs(dx) >= Math.abs(dy) ? (dx > 0 ? 'r' : 'l') : dy > 0 ? 'd' : 'u'; };
+  /**
+   * What was pointed at can be a piece that is only pulled along, the body behind a head: then the keys turn something else, and it comes after.
+   * It is known by its walk: this piece steps to where another one of its size just stood, and that one has gone on another way. A box that is
+   * pushed goes on the same way as the one that pushes it, so it never leads. Gives `{ from, now }` of what leads, or null.
+   */
+  function leader(shapes, was, here) {
+    const size = Math.max(me.w, me.h); const jump = far(here, was); if (jump < size * 0.6 || jump > size * 2.2) return null;
+    if (!shapes.some((s) => kin(s, goal) && far(mid(s), mid(goal)) <= 6)) return null; // everything was laid out anew: another page, or the goal was reached
+    const ahead = last.find((s) => same2(s, me) && !(goal && kin(s, goal) && !kin(s, me)) && far(mid(s), here) <= size * 0.3); if (!ahead) return null;
+    const on = shapes.filter((s) => kin(s, ahead) && same2(s, ahead) && !last.some((q) => kin(q, s) && far(mid(q), mid(s)) <= size * 0.3)).filter((s) => { const d = far(mid(s), here); return d >= jump * 0.6 && d <= jump * 1.4; });
+    return on.length === 1 && wayOf(mid(ahead), mid(on[0])) !== wayOf(was, here) ? { from: mid(ahead), now: on[0] } : null;
+  }
   /** One picture: `{ key }` to press now, `{ end, ok }` when it is over, `{}` to go on watching. */
-  function see(shapes, t) {
+  function see(shapes, t) { const v = look(shapes, t); last = shapes.filter((s) => s.w < 240 && s.h < 240); return v; }
+  function look(shapes, t) {
     if (!me) { // the first picture can be a half drawn one: it has to be the same thing twice, and nothing there means nothing for a moment
       since = since || t; const late = t - since >= 200; const a = found(shapes, from, looks, true, late); const b = found(shapes, to, goalLooks, false, late);
       if (!a || !b || a === b) { before = null; return t - since < 300 ? {} : { end: !a ? 'there is nothing to steer at the first place' : !b ? 'there is nothing to reach at the second place' : 'both places are the same thing', ok: false }; }
       if (!before || !kin(a, before)) { before = a; return {}; } me = a; goal = b; home = mid(a); movedAt = t;
     }
-    const was = mid(me); const like = shapes.filter((s) => kin(s, me)).sort((a, b) => far(mid(a), was) - far(mid(b), was)); let next = like[0];
+    let was = mid(me); const like = shapes.filter((s) => kin(s, me)).sort((a, b) => far(mid(a), was) - far(mid(b), was)); let next = like[0];
     // A picture can come while the page is half drawn. Something far off is only it when it has its color, stands on the same ground, and is still there a moment later.
     if (next && far(mid(next), was) > Math.max(me.w, me.h, step) * 2.2) { const ground = groundOf(shapes.filter((s) => !kin(s, goal) && holds(s, home)), mid(goal), Math.max(me.w, me.h)); next = like.find((s) => hue(s) === hue(me) && (!ground || holds(ground, mid(s)))); if (next) { away = away || t; if (t - away < 90) return {}; } } else if (next) away = 0;
     if (!next) { // both are gone right after they met: that was the last one, and the page went on
       lost = lost || t; const met = far(was, mid(goal)) <= (step || Math.max(me.w, me.h) + 2) * 1.7; if (met && got + 1 >= times && t - lost > 120) { got++; return { end: '', ok: true }; }
       if (t - lost <= lostMs) return {}; if (met) got++; return { end: 'it is no longer on the screen', ok: false };
     } lost = 0; away = 0;
+    // All pieces in one color: something new of its kind right beside it, while its own place stays taken, is where it has gone.
+    if (far(mid(next), was) < Math.max(me.w, me.h) * 0.3) { const size = Math.max(me.w, me.h); const born = like.filter((s) => { const d = far(mid(s), was); return d >= size * 0.6 && d <= size * 1.6 && !last.some((q) => kin(q, s) && far(mid(q), mid(s)) <= size * 0.3); }); if (born.length === 1 && last.length) next = born[0]; }
+    const first = leader(shapes, was, mid(next)); if (first) { was = first.from; next = first.now; heading = ''; alone = 0; trial = 0; own = 0; }
     const here = mid(next); const jump = far(here, was); const going = press ? press.way : heading; me = next; const size = Math.max(me.w, me.h);
     if (jump >= Math.max(3, size * 0.08)) {
       const dx = here.x - was.x; const dy = here.y - was.y; const way = Math.abs(dx) >= Math.abs(dy) ? (dx > 0 ? 'r' : 'l') : dy > 0 ? 'd' : 'u';
@@ -85,6 +102,8 @@ function createSteer({ from, to, looks = '', goalLooks = '', times = 1, keys = '
     if (!want) return t - movedAt > 4000 ? { end: 'there is no free way', ok: false } : {};
     // It goes there by itself. When it stands still right before the goal, it has most likely got there, and what comes next is on its way.
     if (want === heading && alone && t - movedAt < (far(here, there) <= cell * 1.7 ? 3000 : slowMs * 1.6)) return {};
+    // No key moves it, and one single thing of its size touches it, the only one of its kind: that is the one that listens.
+    if (press && press.way === want && idle >= 3 && !step && !heading && !led) { led = true; const size = Math.max(me.w, me.h); const by = shapes.filter((s) => s !== me && same2(s, me) && !kin(s, goal) && far(mid(s), here) <= size * 1.2); if (by.length === 1 && shapes.filter((s) => s !== me && kin(s, by[0])).length === 1) { me = by[0]; press = null; idle = 0; movedAt = t; return {}; } }
     if (press && press.way === want && ++idle > 14) return { end: `the ${keys === 'wasd' ? 'letters' : 'arrow keys'} do not move it`, ok: false };
     press = { way: want, at: t }; presses++; return { key: names[want] };
   }

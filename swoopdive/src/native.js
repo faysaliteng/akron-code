@@ -42,16 +42,18 @@ function atspiRole(r) { if (!r) return 'AXGroup'; if (/^AX/.test(r)) return r; r
 
 /** GTK and Qt call a field for one line and one for many both "text", and every list that opens a "combo box", also one that can be written into, as the address field of Firefox. */
 const nearer = (role, n) => (n.multi && role === 'AXTextField' ? 'AXTextArea' : n.edit && role === 'AXPopUpButton' ? 'AXComboBox' : role);
+/** The page of a browser. Windows calls it a document, as it calls the text of an editor; only the page has an address. */
+const isPage = (n, was) => was === 'Document' && (!!n.url || /^(?:https?|file|about|edge|chrome|brave|data|blob):\S/i.test(String(n.value || '')));
 /** A helper's tree with its roles rewritten to AX names (the node objects are kept, so ids stay stable). */
 function normalizeTree(res, mapRole) {
   if (!res || !Array.isArray(res.nodes)) return res;
   for (const n of res.nodes) {
     const was = n.role;
-    n.role = nearer(mapRole(was), n);
+    n.role = isPage(n, was) ? 'AXWebArea' : nearer(mapRole(was), n);
     if (n.subrole === 'AXSecureTextField') n.role = 'AXSecureTextField';
     if (was && n.role !== was && !n.nativeRole) n.nativeRole = was;
   }
-  if (res.focus && res.focus.role) { const was = res.focus.role; res.focus.role = res.focus.secure ? 'AXSecureTextField' : nearer(mapRole(was), res.focus); }
+  if (res.focus && res.focus.role) { const was = res.focus.role; res.focus.role = res.focus.secure ? 'AXSecureTextField' : isPage(res.focus, was) || (was === 'Document' && res.nodes.some((n) => n.focused === true && n.role === 'AXWebArea')) ? 'AXWebArea' : nearer(mapRole(was), res.focus); }
   return res;
 }
 

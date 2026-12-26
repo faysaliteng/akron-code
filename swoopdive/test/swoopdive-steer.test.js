@@ -26,6 +26,19 @@ test('something that goes on by itself eats what it is steered to and hits nothi
   let dead = 0; let fine = 0; for (let i = 1; i <= 200; i++) { const w = snake(rnd(i)); const x = play(w, { times: 5, start: w.start, goal: w.goal, ms: 120000 }); dead += w.dead; if (x.ok && w.eaten >= 4) fine++; }
   assert.ok(fine >= 196 && dead <= 6, `${fine} of 200 done, ${dead} deaths`);
 });
+test('a body that was pointed at: its head is found, whatever color it has', () => {
+  for (const one of [false, true]) for (const from of [[2, 3], [3, 3]]) {
+    let dead = 0; let fine = 0; for (let i = 1; i <= 200; i++) { const w = snake(rnd(i)); const { shapes } = w; if (one) w.shapes = () => shapes().map((s) => (s.color[1] === 143 ? { ...s, color: [11, 93, 30] } : s)); const x = play(w, { times: 5, start: from, goal: w.goal, looks: one || from[0] === 3 ? 'dark green' : 'green', goalLooks: 'red', ms: 120000 }); dead += w.dead; if (x.ok && w.eaten >= 4) fine++; }
+    assert.ok(fine >= 194 && dead <= 8, `${one ? 'one color' : 'two colors'}, from ${from}: ${fine} of 200 done, ${dead} deaths`);
+  }
+});
+test('a box that is pushed does not lead, and a wall beside something that cannot move is no head', () => {
+  // The thing pushes a box to the right, then has to go down: it is still the thing that is steered, not the box.
+  const at = (q) => ({ x: 200 + q[0] * G + 24, y: 150 + q[1] * G + 24 }); const s = createSteer({ from: at([1, 1]), to: at([5, 4]) }); let me = [1, 1]; let crate = [2, 1]; const blue = [40, 80, 220]; const ground = { x: 200, y: 150, w: 8 * G, h: 6 * G, fill: 0.8, color: [240, 240, 240] };
+  const shapes = () => [ground, box(me, blue), box(crate, [150, 100, 40]), ...(me.join() === '5,4' ? [] : [box([5, 4], [30, 160, 60])])]; for (const t of [0, 30]) s.see(shapes(), t); me = [2, 1]; crate = [3, 1]; let v = {}; let end = null;
+  for (let t = 60; t < 20000 && !end; t += 30) { v = s.see(shapes(), t); if (v.end != null) end = v; else if (v.key) { const m = DIR[v.key]; const n = [me[0] + m[0], me[1] + m[1]]; if (n.join() !== crate.join()) me = n; } } assert.equal(end && end.ok, true, JSON.stringify(end)); assert.equal(me.join(), '5,4');
+  const still = { shapes: () => [box([1, 1], blue), box([5, 1], [200, 0, 0]), box([1, 2], [60, 60, 70]), box([0, 1], [60, 60, 70])], tick() {}, key() {} }; assert.match(play(still, { start: [1, 1], goal: [5, 1] }).end, /do not move it/);
+});
 test('step by step round walls, with arrows and with letters', () => {
   let open = 0; let fine = 0; let bumps = 0; for (let i = 1; i <= 200; i++) { const w = maze(rnd(i), 22); if (!w.open) continue; open++; const x = play(w, { start: w.start, goal: w.goal, keys: i % 2 ? 'arrows' : 'wasd' }); if (x.ok) fine++; bumps += w.bumps; }
   assert.ok(open > 100 && fine === open && bumps === 0, `${fine} of ${open}, ${bumps} bumps`);

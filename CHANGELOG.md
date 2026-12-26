@@ -7,6 +7,9 @@ All notable changes to **Akron Code** are documented here.
 - **SwoopDive 0.12.2: fewer wrong turns, real brush strokes.** It waits for slow pages, looks at the right window and tells the AI everything that lights up for a moment.
 - **SwoopDive starts again after a crash.** After a crash or a power cut in the middle of a job it could say "Another SwoopDive is working on this computer right now" for hours, although none was.
 - **Every AI's way of writing is understood better.** Lines that DeepSeek, Qwen or GLM wrap in a function call or in JSON are read, and a line that cannot be read no longer ends a job.
+- **Windows: shapes on web pages are seen.** Balls, tiles and pieces without a name were left out on every page there, because the page was taken for one big text field.
+- **A window behind hides nothing in front.** A button in a covered window could make SwoopDive leave out a shape or an icon at the same spot.
+- **The arrow keys follow the right piece.** Steering finds the head of what moves by itself, also when the AI pointed at its body.
 - **Slow web pages.** While the server says nothing, the old page stands there unchanged. SwoopDive now sees that the browser is still loading and waits; before, it gave up after two and a half seconds.
 - **Two windows of the same browser.** A text that SwoopDive waits for has to stand in the window in front. Until now the same words in a window behind could count, and the job went on too early.
 - **A notice in the corner no longer takes the clicks.** On a Mac, a click was refused as long as a system notice stood on the screen.

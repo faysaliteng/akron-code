@@ -1,4 +1,4 @@
-'use strict'; require('./helpers/seal');
+'use strict';
 require('./helpers/seal');
 /** A whole job that listens along: the AI, the hands and the ear are made up; time is real, in small pieces. */
 const test = require('node:test'); const assert = require('node:assert'); const { createChatDriver } = require('../src/chat-driver'); const { createLiveList } = require('../src/early');
@@ -62,6 +62,13 @@ test('a job listens: as long as nothing is made ready, the AI is reminded with a
   const x = await go('click Play\nlisten\n', 'Listen to the voice and press space whenever the lamp is green'); assert.match(x.asked[1], /Lamp 1/); assert.strictEqual(seen(x), 3);
   assert.strictEqual(seen(await go('click Play\nwhen heard halt: key space\nlisten\n', 'Listen, and press space when the voice says halt')), 0, 'a line for a word');
   assert.strictEqual(seen(await go('click Play\nwhen green 320 410 always: click 320 410\nlisten\n', 'Listen to the voice and click the lamp whenever it is green')), 0, 'a line for the screen');
+});
+
+test('a job listens: a line that is refused is told with its reason at once, also when the AI wants to listen on; the same line again is not told twice', async () => {
+  const no = 'when dark blue 300 200 always: key enter'; const x = made([`${no}\nlisten\n`, 'when dark blue 300 200 always: click 300 200\nlisten\n', 'done Next | Done.']); const run = x.run('Listen to the voice and answer each card'); await until(() => x.asked.length === 2, 'told at once, though nobody spoke');
+  assert.match(x.asked[1], /Left out, no action: when dark blue 300 200 always: key enter \(the key enter is never pressed in advance/); await until(() => x.armed.size === 1, 'the line in its place'); await rest(40); assert.strictEqual(x.asked.length, 2, 'then it listens'); x.said('Go on.'); await run;
+  const y = made([`${no}\nlisten\n`, `${no}\nlisten\n`, 'done Next | Done.']); const run2 = y.run('Listen to the voice and answer each card'); await until(() => y.asked.length === 2, 'told'); await rest(150); assert.strictEqual(y.asked.length, 2, 'whoever insists is not asked round and round'); y.said('Go on.'); await run2;
+  const z = made([`click Play\n${no}\nlisten\n`, 'done Next | Done.']); await z.run('Listen to the voice and answer each card'); assert.strictEqual(z.asked.length, 2); assert.match(z.asked[1], /Left out, no action: when dark blue/, 'and when another line of the answer was done');
 });
 
 test('a job listens: without an ear it is said once, and the job goes on; with another job nothing listens', async () => {
