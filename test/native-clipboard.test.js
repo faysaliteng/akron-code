@@ -43,6 +43,14 @@ describe('Native OS Clipboard & Universal Copy/Paste Contracts', () => {
     }
   });
 
+  it('the same kind of text on a macOS pasteboard of its own, through the Rust library', (t) => {
+    if (process.platform !== 'darwin') { t.skip('macOS only'); return; }
+    const own = require('../electron/native/clipboard').open({ board: `akron-test-clip-${process.pid}` });
+    if (!own) { t.skip('no Rust library with a clipboard here'); return; } // nothing falls back to the real one
+    const sample = 'Line 1: both files.\n\nLine 2: why images don\'t show 🚀\nLine 3: `x("Akron Code");` — last line intact!';
+    try { own.write({ text: sample }); assert.equal(own.text(), sample); } finally { own.release(); }
+  });
+
   it('no other test and no script starts a clipboard tool of the system', () => {
     const starts = /(spawn|exec)\w*\([^)\n]*(pbcopy|pbpaste|wl-copy|wl-paste|xsel|Set-Clipboard|clip\.exe)|(^|[|;&\s])(pbcopy|pbpaste)(\s|$)/m;
     const files = (dir) => fs.readdirSync(path.join(root, dir), { withFileTypes: true }).flatMap((e) => (e.name === 'node_modules' ? [] : e.isDirectory() ? files(path.join(dir, e.name)) : /\.(c?js|mjs|sh|swift)$/.test(e.name) ? [path.join(dir, e.name)] : []));

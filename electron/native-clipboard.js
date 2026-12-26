@@ -11,8 +11,8 @@ function createNativeClipboard({
   platform = process.platform,
   env = process.env,
 } = {}) {
-  // The Rust version's clipboard (src-tauri/sidecar/electron-shim) may say of itself that it needs no tools beside it:
-  // what it reads is what is there, and pbcopy after it would throw away the HTML it wrote.
+  // The Rust version's own clipboard (src-tauri/sidecar/electron-shim/areas/system/clipboard.js) says of itself that it
+  // needs no tools beside it: what it reads is what is there, and pbcopy after it would throw away the HTML it wrote.
   const exact = () => Boolean(clipboardImpl && clipboardImpl.exact);
 
   let lastWriteText = '';
@@ -186,6 +186,16 @@ function createNativeClipboard({
     }
   }
 
+  /** Linux in the Rust version: the clipboard lies with the window system and answers later; call this before reading. */
+  async function refresh() {
+    if (clipboardImpl && typeof clipboardImpl.refresh === 'function') await clipboardImpl.refresh();
+  }
+
+  /** The same after writing: throws when the copy did not arrive. */
+  async function written() {
+    if (clipboardImpl && typeof clipboardImpl.written === 'function') await clipboardImpl.written();
+  }
+
   function resetDedupe() {
     lastWriteText = '';
     lastWriteAt = 0;
@@ -195,6 +205,8 @@ function createNativeClipboard({
     writeNativeClipboard,
     readNativeClipboard,
     readClipboardImagePayload,
+    refresh,
+    written,
     resetDedupe,
   };
 }

@@ -6,7 +6,6 @@
 const codec = require('./codec');
 
 const listeners = new Map(); // channel -> Set<fn>
-let lastDrop = { paths: [], at: 0 }; // paths of the files last dropped on the window (from the shell)
 
 function tauriInvoke(cmd, args) {
   const t = window.__TAURI_INTERNALS__;
@@ -78,7 +77,6 @@ function deliver(raw) {
   try { m = JSON.parse(raw); } catch (_) { return; }
   if (!m || typeof m !== 'object') return;
   if (m.k === 'eval') { runEval(m.id, m.code); return; }
-  if (m.k === 'drop') { lastDrop = { paths: Array.isArray(m.paths) ? m.paths.map(String) : [], at: Date.now() }; return; }
   let args;
   try { args = codec.decode(m.a); } catch (_) { args = []; }
   if (!Array.isArray(args)) args = [args];
@@ -97,16 +95,7 @@ const contextBridge = {
   },
 };
 
-const webUtils = {
-  // A dropped file's real path: the shell reports the paths of every drop, matched here by file name.
-  getPathForFile(file) {
-    if (!file || !file.name) return '';
-    if (Date.now() - lastDrop.at > 60000) return '';
-    const name = String(file.name);
-    const hit = lastDrop.paths.find((p) => p.split(/[\\/]/).pop() === name);
-    return hit || '';
-  },
-};
+const webUtils = { getPathForFile: (file) => require('./drops').pathOf(file) }; // dropped or pasted
 
 const webFrame = {
   setZoomFactor() {}, getZoomFactor() { return 1; }, setVisualZoomLevelLimits() {},

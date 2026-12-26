@@ -222,9 +222,6 @@ class BrowserWindow extends EventEmitter {
       case 'resize': this.emit('resize'); this.emit('resized'); break;
       case 'close': this.close(); break;
       case 'closed': this._closed(); break;
-      case 'drop':
-        if (m.x && Array.isArray(m.x.paths)) channel.write({ t: 'emit', w: this._label, p: JSON.stringify({ k: 'drop', paths: m.x.paths }) });
-        break;
       default: break;
     }
   }

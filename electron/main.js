@@ -452,23 +452,26 @@ function attachContextMenu(wc) {
   });
 }
 
-ipcMain.handle('autobot:clipboardWrite', (_e, payload) => {
+ipcMain.handle('autobot:clipboardWrite', async (_e, payload) => {
   try {
     const isObj = payload && typeof payload === 'object';
     const str = String(isObj ? (payload.text == null ? '' : payload.text) : (payload == null ? '' : payload));
     const html = isObj && payload.html ? String(payload.html) : '';
     const res = nativeClip.writeNativeClipboard(str, html, { detailed: true });
+    await nativeClip.written();
     return { ok: Boolean(res && res.ok), verified: Boolean(res && res.verified) };
   } catch (err) {
     return { ok: false, error: err && err.message ? err.message : String(err) };
   }
 });
 
-ipcMain.handle('autobot:clipboardRead', () => {
+ipcMain.handle('autobot:clipboardRead', async () => {
+  await nativeClip.refresh();
   return readNativeClipboard();
 });
 
-ipcMain.handle('autobot:clipboardReadImage', () => {
+ipcMain.handle('autobot:clipboardReadImage', async () => {
+  await nativeClip.refresh();
   return nativeClip.readClipboardImagePayload();
 });
 

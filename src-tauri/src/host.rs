@@ -216,6 +216,7 @@ fn create_window(app: &AppHandle, a: &Value) -> Result<Value, String> {
         .visible(shown && !unseen())
         .decorations(b(&o, "frame").unwrap_or(true))
         .always_on_top(b(&o, "alwaysOnTop").unwrap_or(false))
+        .disable_drag_drop_handler() // Tauri's own one keeps every drag from the page, the app's own drags too (ops/system/drops.rs)
         .skip_taskbar(b(&o, "skipTaskbar").unwrap_or(false))
         .focused(b(&o, "focusable").unwrap_or(true) && shown)
         .fullscreen(b(&o, "fullscreen").unwrap_or(false))
@@ -817,9 +818,6 @@ pub fn window_event(window: &Window<Wry>, event: &WindowEvent) {
         WindowEvent::ThemeChanged(t) => {
             br.send(json!({ "t": "app", "e": "theme", "theme": if *t == Theme::Light { "light" } else { "dark" } }));
         }
-        WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, position }) => {
-            send("drop", json!({ "paths": paths, "x": position.x, "y": position.y }));
-        }
         _ => {}
     }
 }
@@ -872,11 +870,7 @@ pub fn run_event(app: &AppHandle, event: RunEvent) {
             bridge::notify(app, json!({ "t": "app", "e": "activate", "hasVisibleWindows": has_visible_windows }));
         }
         #[cfg(any(target_os = "macos", target_os = "ios"))]
-        RunEvent::Opened { urls } => {
-            for u in urls {
-                bridge::notify(app, json!({ "t": "app", "e": "open-url", "url": u.to_string() }));
-            }
-        }
+        RunEvent::Opened { urls } => crate::ops::system::opened(urls.iter().map(|u| u.to_string()).collect()),
         _ => {}
     }
 }
