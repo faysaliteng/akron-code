@@ -329,6 +329,29 @@ The order follows where the memory and the Chromium dependencies are. Each step 
 - Drop the docx/pdf-parse builds that are not used at runtime.
 - Expected gain: about 100 MB.
 
+### Done: the chat database (area `db`), 26 Dec 2026
+
+`electron/sqljs.js` gives the calls of sql.js on Rust's SQLite (`electron/native/db.js`) when the library is there, else sql.js itself, and the debug log says which. The chat database, the session index and the fallback of the code index use it. File, log and checkpoints keep their format, so both versions can take turns on one file. The database stays in memory as before; Rust never opens the file with SQLite itself.
+
+The old code (sql.js, commit 40db6c1) and the new one in turn, three rounds each, the middle value, on a busy Mac (load 25 to 40), made-up chats:
+
+| | 200,000 messages, 165 MB | | 20,800 long ones, 105 MB | |
+| --- | --- | --- | --- | --- |
+| | old | Rust | old | Rust |
+| Open the database | 55 ms | 36 ms | 60 ms | 19 ms |
+| List 1,000 chats | 10.9 ms | 5.5 ms | 3.9 ms | 0.9 ms |
+| Open a chat | 0.07 ms | 0.05 ms | 0.09 ms | 0.04 ms |
+| Save a chat of 100 messages (as while an answer streams in) | 438 ms | 72 ms | 489 ms | 55 ms |
+| Save a chat of 1,000 messages | 340 ms | 92 ms | 1,093 ms | 285 ms |
+| Search | 287 ms | 194 ms | 105 ms | 92 ms |
+| Window waits for a save in the background | 173 ms | 41 ms | 86 ms | 17 ms |
+| Memory of the process afterwards | 939 MB | 229 MB | 666 MB | 188 MB |
+
+- One writer at a time, also between the two versions: `akron.db.lock`, held by the kernel, so it is never left behind. A second copy waits 10 seconds and is then refused; nothing is changed. Versions up to 1.8.71 do not know the lock, and on Linux JavaScript without the library can see the lock of the library but cannot hold one.
+- `test/native-db.test.js` compares both sides and kills, fills and damages; `DB_OPS`, `DB_KILLS` and `DB_SEED` make it longer.
+- Stays in JavaScript: `docs-index.js` and `ide/native-sqlite.js` (Node's own SQLite, already native), `doc-studio.js` (opens files of others, so the WASM sandbox is wanted), and the small JSON stores (settings, memory), where Rust gains nothing and every rule would have to be written twice.
+- Run on macOS (arm64) only. For Windows and Linux the Rust code is type-checked, nothing more.
+
 ## 7. Hand-test log (19 Dec 2026)
 
 The release `.app` was run from the build folder with:
