@@ -337,10 +337,11 @@ pub fn message(app: &AppHandle, a: &Value) -> Answer<Value> {
     let (title, main, detail, check) = (HSTRING::from(title), HSTRING::from(text(a, "message")), HSTRING::from(text(a, "detail")), HSTRING::from(text(a, "checkboxLabel")));
     let id = a.get("id").and_then(Value::as_u64).unwrap_or(0);
     let mark = (id, FIRST + cancel);
+    let how = TDF_ALLOW_DIALOG_CANCELLATION | TDF_SIZE_TO_CONTENT | TDF_POSITION_RELATIVE_TO_WINDOW;
     let mut c = TASKDIALOGCONFIG {
         cbSize: std::mem::size_of::<TASKDIALOGCONFIG>() as u32,
         hwndParent: owner.map(|h| HWND(h.0)).unwrap_or_default(),
-        dwFlags: TDF_ALLOW_DIALOG_CANCELLATION | TDF_SIZE_TO_CONTENT | TDF_POSITION_RELATIVE_TO_WINDOW,
+        dwFlags: if flag(a, "checkboxChecked", false) { how | TDF_VERIFICATION_FLAG_CHECKED } else { how },
         pszWindowTitle: PCWSTR(title.as_ptr()),
         pszMainInstruction: PCWSTR(main.as_ptr()),
         pszContent: PCWSTR(detail.as_ptr()),
@@ -359,9 +360,6 @@ pub fn message(app: &AppHandle, a: &Value) -> Answer<Value> {
     };
     if !check.is_empty() {
         c.pszVerificationText = PCWSTR(check.as_ptr());
-        if flag(a, "checkboxChecked", false) {
-            c.dwFlags = c.dwFlags | TDF_VERIFICATION_FLAG_CHECKED; // a packed structure takes no `|=`
-        }
     }
     let (mut pressed, mut checked) = (0i32, BOOL(0));
     // SAFETY: everything that the structure points at lives until the call returns.
