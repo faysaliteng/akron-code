@@ -1,0 +1,67 @@
+name: Parts (Git, Python, Node, language servers, ffmpeg)
+
+# Makes the files electron/parts.js fetches on first use, on a computer of each kind, and tries every one of them.
+# Started by hand, and only when a version in scripts/vendor-*.js changed. It publishes nothing: download the artifact
+# "parts", upload its files to the GitHub release that "base" in electron/parts.json names, commit its parts.json, and
+# only then tag a version of the app (build-desktop.yml looks whether the files are there).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  make:
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, name: mac }
+          # The Windows ARM package has the x64 programs inside as well (there is one vendor folder for both).
+          - { os: windows-latest, name: win, more: --also win32-arm64 }
+          - { os: ubuntu-latest, name: linux-x64 }
+          - { os: ubuntu-24.04-arm, name: linux-arm64 }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Fetch, pack and try the parts
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          for s in node git python lsp; do node scripts/vendor-$s.js || node scripts/vendor-$s.js; node scripts/vendor-$s.js --check; done
+          node scripts/parts/pack.js --write ${{ matrix.more }}
+          node scripts/parts/check.js --online
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: parts-${{ matrix.name }}
+          path: release/parts/*
+          compression-level: 0
+
+  together:
+    needs: make
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          path: got
+      - name: One list and one folder
+        run: |
+          node scripts/parts/pack.js --merge got
+          mkdir all && mv got/*/*.tar.zst all/ && cp electron/parts.json all/
+          cd all && sha256sum *.tar.zst && du -ch *.tar.zst | tail -1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: parts
+          path: all/*
+          compression-level: 0

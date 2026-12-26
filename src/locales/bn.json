@@ -5094,4 +5094,11 @@
 "Everything, go on to the last question":"সবকিছু, শেষ প্রশ্নে যান",
 "Yes, wipe it now":"হ্যাঁ, এখনই মুছুন",
 "Go on to the last question":"শেষ প্রশ্নে যান",
-"Yes, run it now":"হ্যাঁ, এখনই চালান"}
+"Yes, run it now":"হ্যাঁ, এখনই চালান",
+"Language server ({lang})":"ভাষা সার্ভার ({lang})",
+"Video tools":"ভিডিও টুল",
+"{name}: fetching {done} of {size} MB":"{name}: {size} MB-এর {done} MB আনা হয়েছে",
+"{name}: unpacking":"{name}: আনপ্যাক হচ্ছে",
+"{name} is missing, and there is no internet connection to fetch it ({size} MB).":"{name} নেই, আর এটি আনার জন্য ইন্টারনেট সংযোগ নেই ({size} MB)।",
+"{name} is missing, and fetching it is turned off in Settings › Permissions & Privacy.":"{name} নেই, আর সেটিংস › পারমিশন ও গোপনীয়তা-তে এটি আনা বন্ধ আছে।",
+"{name} could not be fetched. Akron Code tries again when it is needed.":"{name} আনা যায়নি। দরকার হলে Akron Code আবার চেষ্টা করবে।"}

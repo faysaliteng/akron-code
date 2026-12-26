@@ -23,6 +23,8 @@ pub fn run() {
     // An unseen test run must not take the keyboard from the person at the computer; without this the app does so at its start.
     #[cfg(target_os = "macos")]
     let builder = builder.activate_ignoring_other_apps(!host::unseen());
+    // Microphone, camera and the like: the same rule as in electron/main.js, the app's own pages and nobody else.
+    let builder = builder.on_permission_request(host::permission);
     let app = builder
         .plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
             bridge::notify(app, serde_json::json!({ "t": "app", "e": "second-instance", "argv": argv, "cwd": cwd }));

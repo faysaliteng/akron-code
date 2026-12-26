@@ -17,6 +17,16 @@ const DEFAULTS = [`!**/*.{${EXTS}}`, '!**/._*', `!**/{${NAMES}}`];
 // Left out of the top folder of every npm package.
 const MODULE_TOP = new Set(['CHANGELOG.md', 'ChangeLog', 'changelog.md', 'Changelog.md', 'Changelog', 'binding.gyp', '.npmignore', '.jshintrc', 'karma.conf.js', '.coveralls.yml', 'README.md', 'readme.markdown', 'README', 'readme.md', 'Readme.md', 'Readme', 'readme', 'test', 'tests', '__tests__', 'powered-test', 'example', 'examples', '.bin']);
 
+// Left out at every depth of an npm package, folders with all that is in them.
+const MODULE_ANY = new Set(['CHANGELOG.md', 'ChangeLog', 'changelog.md', 'Changelog.md', 'Changelog', 'binding.gyp', 'node_gyp_bins', ...NAMES.split(',')]);
+/** What building a native package leaves behind, and programs for Windows elsewhere (NodeModuleCopyHelper.js, appFileCopier.js). */
+function leftover(rel, platform) {
+  const [name, dir = ''] = rel.split('/').reverse();
+  if (platform !== 'win32' && /\.(exe|dll)$/.test(name)) return true;
+  if (dir === 'build' && (/^(gyp-mac-tool|Makefile)$/.test(name) || /\.(mk|gypi|Makefile)$/.test(name))) return true;
+  return dir === 'Release' && (name === '.deps' || name === 'obj.target');
+}
+
 const posix = (p) => p.split(path.sep).join('/');
 
 /** The last pattern that fits decides, as in electron-builder. `whole` = nothing named means everything. Pure. */
@@ -75,13 +85,13 @@ function appFiles(root, build, platform = process.platform) {
     walk(dir, (rel, f, isDir) => {
       const name = rel.split('/').pop();
       if (!rel.includes('/') && MODULE_TOP.has(name)) return false;
+      if (MODULE_ANY.has(name) || leftover(rel, platform)) return false;
       if (isDir) return name !== 'node_modules'; // nested packages are entries of their own
       if (bans(`${base}/${rel}`)) out.set(`${base}/${rel}`, f);
       return true;
     });
   }
   for (const f of files.filter((x) => x && typeof x === 'object')) for (const x of folder(root, f)) out.set(x.to, x.from);
-  void platform;
   return [...out].map(([to, from]) => ({ from, to }));
 }
 
@@ -119,4 +129,17 @@ function put(list, dest) {
   return bytes;
 }
 
-module.exports = { matcher, folder, appFiles, resourceFiles, prodModules, put, walk };
+/**
+ * The "build" of package.json without the parts that are fetched when needed: electron-builder's own beforePack hook
+ * decides that (scripts/parts/before-pack.js, `without()`), so both builds leave out the same things.
+ * AKRON_PARTS_INSIDE=1 packs everything, here as there.
+ */
+async function withoutParts(root, build, platform = process.platform, arch = process.arch) {
+  const config = JSON.parse(JSON.stringify(build));
+  const own = config[NAMED[platform]] || {};
+  const at = ['ia32', 'x64', 'armv7l', 'arm64', 'universal'].indexOf(arch); // electron-builder's numbers
+  await require('../parts/before-pack')({ packager: { config, platformSpecificBuildOptions: own }, electronPlatformName: platform, arch: at }, { root });
+  return config;
+}
+
+module.exports = { matcher, folder, appFiles, resourceFiles, prodModules, put, walk, withoutParts };

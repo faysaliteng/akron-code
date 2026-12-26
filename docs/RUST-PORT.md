@@ -273,6 +273,8 @@ Outside a bundle the program finds its resources only in `../Resources`, or besi
 
 ## 4. Builds
 
+**On GitHub's machines** (`.github/workflows/rust-builds.yml`, by hand or by a push to a branch `rust-…`): one job each for Windows, Linux and macOS. It builds the library and the shell, runs their Rust tests and `test/tauri-*.test.js`, drives a test build with `smoke.js`, then makes the app as a person gets it, packs it, takes it out of the package again and starts it there with `scripts/tauri/self-check.js`: the self-test has to end with 0, and with one byte changed in the licence gate the app has to refuse. The packages (NSIS and MSIX, deb and AppImage, dmg) and the pictures stay with the run for 7 days; nothing is published or signed with a certificate. The last step of a job, "What worked", lists every part with its result.
+
 **macOS** (tested):
 
 - `npm run tauri:build` runs `vite build`, then `tauri:prep --release`, then cargo, then `.app` and `.dmg`.

@@ -5094,4 +5094,11 @@
 "Everything, go on to the last question":"Todo, ir a la última pregunta",
 "Yes, wipe it now":"Sí, borrar ahora",
 "Go on to the last question":"Ir a la última pregunta",
-"Yes, run it now":"Sí, ejecutar ahora"}
+"Yes, run it now":"Sí, ejecutar ahora",
+"Language server ({lang})":"Servidor de lenguaje ({lang})",
+"Video tools":"Herramientas de vídeo",
+"{name}: fetching {done} of {size} MB":"{name}: descargando {done} de {size} MB",
+"{name}: unpacking":"{name}: descomprimiendo",
+"{name} is missing, and there is no internet connection to fetch it ({size} MB).":"Falta {name} y no hay conexión a internet para descargarlo ({size} MB).",
+"{name} is missing, and fetching it is turned off in Settings › Permissions & Privacy.":"Falta {name}, y su descarga está desactivada en Ajustes › Permisos y privacidad.",
+"{name} could not be fetched. Akron Code tries again when it is needed.":"No se pudo descargar {name}. Akron Code lo intentará de nuevo cuando haga falta."}

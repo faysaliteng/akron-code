@@ -33,8 +33,8 @@ test('electron/mindmap.js renders Akron Code attribution (no Akron Bot) & builds
 
 test('MindMapView uses offline markmap-lib + markmap-view with zero CDN scripts & file-click handler', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
-  assert.ok(pkg.dependencies['markmap-lib'], 'markmap-lib must be bundled in dependencies');
-  assert.ok(pkg.dependencies['markmap-view'], 'markmap-view must be bundled in dependencies');
+  assert.ok(pkg.devDependencies['markmap-lib'], 'markmap-lib is built into dist/ (test/package-contents.test.js)');
+  assert.ok(pkg.devDependencies['markmap-view'], 'markmap-view is built into dist/ (test/package-contents.test.js)');
 
   const viewSrc = fs.readFileSync(path.join(ROOT, 'src', 'ide', 'MindMapView.jsx'), 'utf8');
   assert.ok(viewSrc.includes("from 'markmap-lib'"));
