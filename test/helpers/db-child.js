@@ -99,7 +99,7 @@ async function untilKilled() {
     if (is) known.set(id, { id, n: is.n, trashed: is.trashed }); else known.delete(id);
   }
   const inst = sdb._instanceFor(o.dbPath);
-  const value = (sql) => inst.db.exec(sql)[0].values;
+  const value = (sql) => (inst.db.exec(sql)[0] || { values: [] }).values;
   if (value('PRAGMA integrity_check')[0][0] !== 'ok') wrong.push('integrity_check');
   for (const [id, rows, deleted] of value('SELECT c.id, (SELECT count(*) FROM messages m WHERE m.conv_id = c.id), c.deleted_at FROM conversations c')) if (rows !== (deleted == null ? known.get(id)?.n : 0)) wrong.push(`${id}: ${rows} rows in the index for ${known.get(id)?.n}`);
   if (wrong.length) { say(`WRONG ${wrong.join('; ')}`); process.exit(3); }
@@ -137,8 +137,10 @@ async function fill() {
     let a;
     try { a = (await sdb.upsertConversation(madeUp(`f${i}`, o.length || 30), db)).ok ? 'ok' : 'no'; } catch (e) { a = e.message; }
     answers.push(a);
+    await new Promise((done) => setTimeout(done, 2)); // as between two saves of the window: a background write ends, and cleans up
   }
   let end;
+  for (const inst = sdb._instanceFor(o.dbPath); inst.checkpointing;) await new Promise((done) => setTimeout(done, 5));
   try { end = sdb.checkpointSessionDb(o.dbPath).ok ? 'ok' : 'no'; } catch (e) { end = e.message; }
   let list = 0;
   try { list = (await sdb.listConversations(db)).length; } catch (_) {}

@@ -1112,10 +1112,10 @@ function repairWalTail(file) {
   try {
     fd = fs.openSync(file, 'r+');
     const size = fs.fstatSync(fd).size;
-    if (!size) return;
+    if (!size) return true;
     const one = Buffer.alloc(1);
     fs.readSync(fd, one, 0, 1, size - 1);
-    if (one[0] === 0x0a) return;
+    if (one[0] === 0x0a) return true;
     // Find the last newline, reading backwards in chunks.
     const CH = 65536;
     let pos = size;
@@ -1137,16 +1137,15 @@ function repairWalTail(file) {
     }
     if (complete) fs.writeSync(fd, '\n', size);
     else fs.ftruncateSync(fd, cut);
-  } catch (_) { /* best effort: replay still skips a bad line */ } finally {
+    return true;
+  } catch (_) { return false; /* best effort: replay still skips a bad line */ } finally {
     if (fd !== undefined) try { fs.closeSync(fd); } catch (_) {}
   }
 }
 
 /** A disk that got full in the middle of a frame leaves half a line; the next frame must not be glued to it. */
 function mendWal(inst) {
-  if (!inst.walTorn) return;
-  repairWalTail(inst.walPath);
-  inst.walTorn = false;
+  if (inst.walTorn && repairWalTail(inst.walPath)) inst.walTorn = false;
 }
 
 function replayWal(inst) {
@@ -1171,7 +1170,9 @@ function appendWalFrame(inst, frame, opts = {}) {
   ensureDir(path.dirname(inst.walPath));
   const payload = JSON.stringify({ v: 1, ts: Date.now(), ...frame }) + '\n';
   mendWal(inst);
-  try { fs.appendFileSync(inst.walPath, payload, { encoding: 'utf8', mode: 0o600 }); } catch (e) { inst.walTorn = true; throw e; }
+  // (a half line that could not be cut off gets its end here: the replay skips it)
+  try { fs.appendFileSync(inst.walPath, inst.walTorn ? `\n${payload}` : payload, { encoding: 'utf8', mode: 0o600 }); } catch (e) { inst.walTorn = true; throw e; }
+  inst.walTorn = false;
   try { fs.chmodSync(inst.walPath, 0o600); } catch (_) {}
   inst.walFrames = (inst.walFrames || 0) + 1;
   inst.walBytes = (inst.walBytes || 0) + Buffer.byteLength(payload);

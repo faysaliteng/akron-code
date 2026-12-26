@@ -26,7 +26,10 @@ const CODES = {
 };
 function errorOf(text) {
   const m = /^sqlite:(\d+):([\s\S]*)$/.exec(text);
-  if (!m) return new Error(text);
+  if (!m) { // of the disk: with its code, as Node's own have it
+    const code = /^(E[A-Z]+): /.exec(text);
+    return Object.assign(new Error(text), code && { code: code[1] });
+  }
   const e = new Error(m[2]);
   e.errcode = Number(m[1]);
   e.code = CODES[e.errcode] || CODES[e.errcode & 0xff];
@@ -43,14 +46,22 @@ function call(op, args, bytes) {
 let shared = Buffer.allocUnsafeSlow(64 * 1024); // the call copies it, so the next one may use it again
 let sharedInUse = false;
 
-/** UTF-8 as sql.js writes it: half of a surrogate pair stays what it is, three bytes, instead of becoming U+FFFD. */
+/**
+ * UTF-8 as sql.js writes it: half of a surrogate pair stays what it is, three bytes, instead of becoming U+FFFD.
+ * Not with codePointAt: at the end of a string cut out of a longer one, V8's Maglev (Node 26.15) lets it read on in the
+ * longer one, and half an emoji is stored as a whole one.
+ */
 function halfCharacters(s) {
   const out = Buffer.allocUnsafe(s.length * 3);
   let n = 0;
   for (let i = 0; i < s.length; i++) {
-    const u = s.codePointAt(i);
+    let u = s.charCodeAt(i);
+    if (u >= 0xd800 && u < 0xdc00 && i + 1 < s.length) {
+      const low = s.charCodeAt(i + 1);
+      if (low >= 0xdc00 && low < 0xe000) { u = 0x10000 + ((u - 0xd800) << 10) + (low - 0xdc00); i++; }
+    }
     if (u < 0x80) out[n++] = u;
-    else if (u < 0x800) { out[n++] = 0xc0 | (u >> 6); out[n++] = 0x80 | (u & 63); } else if (u < 0x10000) { out[n++] = 0xe0 | (u >> 12); out[n++] = 0x80 | ((u >> 6) & 63); out[n++] = 0x80 | (u & 63); } else { n += out.write(String.fromCodePoint(u), n); i++; }
+    else if (u < 0x800) { out[n++] = 0xc0 | (u >> 6); out[n++] = 0x80 | (u & 63); } else if (u < 0x10000) { out[n++] = 0xe0 | (u >> 12); out[n++] = 0x80 | ((u >> 6) & 63); out[n++] = 0x80 | (u & 63); } else { out[n++] = 0xf0 | (u >> 18); out[n++] = 0x80 | ((u >> 12) & 63); out[n++] = 0x80 | ((u >> 6) & 63); out[n++] = 0x80 | (u & 63); }
   }
   return out.subarray(0, n);
 }
