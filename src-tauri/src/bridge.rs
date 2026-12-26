@@ -98,7 +98,27 @@ fn locate_app_root(app: &AppHandle) -> Result<PathBuf, String> {
 /// The back end inside the app's resources, as a full path that exists.
 fn app_in(resources: Result<PathBuf, String>) -> Result<PathBuf, String> {
     let dir = resources.map_err(|e| format!("the app's resources were not found: {e}"))?.join("app");
-    dir.canonicalize().map_err(|e| format!("{}: {e}", dir.display()))
+    dir.canonicalize().map(plain).map_err(|e| format!("{}: {e}", dir.display()))
+}
+
+/// Windows writes a full path that was looked up as `\\?\C:\…`. Node does not start a script from such a path, and the
+/// back end compares paths as text; so it gets the usual form. A path that has no usual form, and every path elsewhere,
+/// stays as it is.
+pub fn plain(p: PathBuf) -> PathBuf {
+    if !cfg!(windows) {
+        return p;
+    }
+    let short = match p.to_str().and_then(|t| t.strip_prefix(r"\\?\")) {
+        Some(rest) if rest.as_bytes().get(1) == Some(&b':') => Some(PathBuf::from(rest)),
+        Some(rest) => rest.strip_prefix(r"UNC\").map(|r| PathBuf::from(format!(r"\\{r}"))),
+        None => None,
+    };
+    short.unwrap_or(p)
+}
+
+/// The folder of the app's resources, in the form the back end can use.
+pub fn resources(app: &AppHandle) -> Option<PathBuf> {
+    app.path().resource_dir().ok().map(plain)
 }
 
 /// The Node that runs the back end: the one next to the app binary. A development build also takes AKRON_NODE or `node`.
@@ -125,7 +145,7 @@ pub fn start(app: AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let port = listener.local_addr()?.port();
     let token = random_token();
     let app_root = locate_app_root(&app)?;
-    let app_root = app_root.canonicalize().unwrap_or(app_root);
+    let app_root = app_root.canonicalize().map(plain).unwrap_or(app_root);
     let dev_url = if tauri::is_dev() {
         app.config().build.dev_url.as_ref().map(|u| u.to_string().trim_end_matches('/').to_string())
     } else {
@@ -185,7 +205,7 @@ pub fn start(app: AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     if let Ok(exe) = std::env::current_exe() {
         cmd.env("AKRON_EXEC_PATH", exe);
     }
-    if let Ok(res) = app.path().resource_dir() {
+    if let Some(res) = resources(&app) {
         cmd.env("AKRON_RESOURCES", res);
     }
     if let Some(u) = &dev_url {
@@ -409,6 +429,19 @@ mod tests {
         assert!(app_in(Ok(empty.clone())).unwrap().is_absolute());
         std::fs::remove_dir(empty.join("app")).unwrap();
         std::fs::remove_dir(&empty).unwrap();
+    }
+
+    #[test]
+    fn the_back_end_gets_paths_in_the_usual_form() {
+        let p = |s: &str| plain(PathBuf::from(s)).to_string_lossy().to_string();
+        if cfg!(windows) {
+            assert_eq!(p(r"\\?\C:\Program Files\Akron\app"), r"C:\Program Files\Akron\app");
+            assert_eq!(p(r"\\?\UNC\server\share\app"), r"\\server\share\app");
+            assert_eq!(p(r"\\?\Volume{1}\app"), r"\\?\Volume{1}\app"); // has no usual form
+            let here = std::env::temp_dir().canonicalize().map(plain).unwrap();
+            assert!(here.is_dir() && !here.to_string_lossy().starts_with(r"\\?\"), "{}", here.display());
+        }
+        assert_eq!(p("/usr/lib/akron"), "/usr/lib/akron");
     }
 
     #[test]
