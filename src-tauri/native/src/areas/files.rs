@@ -23,6 +23,7 @@ pub const OPS: &[Op] = &[
     ("list", list::list),
     ("walk", list::walk),
     ("times", list::times),
+    ("stats", list::stats),
     ("watch", watch::watch),
     ("unwatch", watch::unwatch),
 ];
