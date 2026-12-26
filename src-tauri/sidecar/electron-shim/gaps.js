@@ -9,7 +9,7 @@ const guest = missing('needs guest pages (browser pane)');
 
 const api = {
   'App.disableHardwareAcceleration': { state: { win32: 'worse' }, note: 'the system WebView has its own drawing process; on Windows the switch for bad graphics drivers is not passed on yet' },
-  'App.requestSingleInstanceLock': none('the shell refuses the second copy before the back end starts'),
+  'App.requestSingleInstanceLock': none('the shell refuses a second copy of this version; sidecar/alone.js keeps this version and an Electron version apart (Windows: not yet)'),
   'App.setAppUserModelId': worse('toasts carry the id of the shell, not the app\'s own', { win32: 'worse' }),
   'App.setAsDefaultProtocolClient': missing('akron:// and helio:// are not registered'),
   'App.setLoginItemSettings': missing('start at login does nothing'),
