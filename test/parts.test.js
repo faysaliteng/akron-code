@@ -74,7 +74,7 @@ test('a part is fetched once for everyone who asks, checked, and there afterward
   const s = await setup({ python: { ...FAKE.python, 'lib/big': noise(3e6) } });
   const notes = [];
   const [a, b] = await Promise.all([parts.need('python', { onNote: (n) => notes.push(n) }), parts.need('python')]);
-  assert.deepEqual([a.ok, b.ok, a.dir], [true, true, s.at('python', '1')]);
+  assert.deepEqual([a.ok, b.ok, a.dir], [true, true, s.at('python', 'current')]);
   assert.equal(s.asked.length, 1, 'two askers, one download');
   assert.ok(notes.some((n) => /^Fetching Python, \d+ of \d+ MB$/.test(n)), notes.join(' | '));
   assert.ok(notes.includes('Unpacking Python') && notes.at(-1) === '', 'and the line goes away at the end');
@@ -84,7 +84,7 @@ test('a part is fetched once for everyone who asks, checked, and there afterward
   parts._reset();
   assert.deepEqual(await parts.need('python'), { ok: true, dir: a.dir }, 'the next start needs no internet');
   assert.deepEqual(fs.readdirSync(s.at('.downloads')), [], 'nothing of the download is left');
-  assert.deepEqual(fs.readdirSync(s.at('python')), ['1']);
+  assert.deepEqual(fs.readdirSync(s.at('python')).sort(), ['1', 'current']);
 });
 
 test('a broken connection goes on where it stopped', async () => {
@@ -212,9 +212,10 @@ test('after an update of the app the older part works on until the new one is th
   assert.deepEqual(await parts.need('git'), old, 'nobody waits for it');
   await ready;
   await s.end();
-  assert.equal(parts.dirOf('git'), s.at('git', '2'));
+  assert.equal(parts.dirOf('git'), old.dir, 'what was made with it still has the right address');
+  assert.match(fs.readFileSync(path.join(old.dir, 'bin', 'git'), 'utf8'), /newer git/);
   await parts.tidy();
-  assert.deepEqual(fs.readdirSync(s.at('git')), ['2'], 'and the older one goes');
+  assert.deepEqual(fs.readdirSync(s.at('git')).sort(), ['2', 'current'], 'and the older one goes');
 });
 
 // ---- the programs themselves ----
@@ -305,6 +306,31 @@ test('the Bash tool fetches what a command starts before the command\'s own time
   assert.ok(notes.some((n) => n.id === 't1' && /^Fetching Python, /.test(n.note)), JSON.stringify(notes));
 });
 
+test('a Python environment made with the Python inside the app of 1.8.71 works on after the update', onlyPosix, async () => {
+  const s = await setup({ python: { ...FAKE.python, 'bin/python3.12': say('part python3.12') } });
+  const home = path.join(temp('gone'), 'Akron Code.app/Contents/Resources/runtimes/python/bin');
+  const project = temp('project');
+  const make = (n, at) => {
+    fs.mkdirSync(path.join(project, n, 'bin'), { recursive: true });
+    fs.writeFileSync(path.join(project, n, 'pyvenv.cfg'), `home = ${at}\ninclude-system-site-packages = false\nversion = 3.12.16\nexecutable = ${at}/python3.12\n`);
+    fs.symlinkSync(`${at}/python3`, path.join(project, n, 'bin', 'python3'));
+    fs.symlinkSync('python3', path.join(project, n, 'bin', 'python'));
+  };
+  make('.venv', home); make('tools/py', '/tmp/.mount_x/resources/runtimes/python/bin'); make('other', '/opt/none/bin');
+  const { heal, broken } = require('../electron/venv-heal');
+  assert.ok(broken(path.join(project, '.venv')));
+  assert.equal(broken(path.join(project, 'other')), null, 'an environment of another Python is not ours to change');
+  const { PATH, opts } = bare();
+  process.env.PATH = PATH;
+  paths.ensureTools(process.env, opts);
+  const done = await heal('cd tools && tools/py/bin/python x.py', project);
+  await s.end();
+  assert.deepEqual(done, [path.join(project, '.venv'), path.join(project, 'tools', 'py')]);
+  assert.equal(String(real.execFileSync(path.join(project, '.venv', 'bin', 'python'), ['x'])), 'part python x\n');
+  assert.match(fs.readFileSync(path.join(project, '.venv', 'pyvenv.cfg'), 'utf8'), new RegExp(`^home = ${s.at('python', 'current', 'bin')}$`, 'm'));
+  assert.deepEqual(await heal('ls', project), [], 'once');
+});
+
 test('a login shell of a Mac puts its stubs first again; the command gets the good ones back in front', { skip: process.platform !== 'darwin' }, async () => {
   const s = await setup({ git: FAKE.git });
   await s.end();
@@ -362,7 +388,7 @@ test('a file type whose language server is missing: it is fetched, nothing waits
     assert.deepEqual([first.available, first.fetching, first.missing], [false, true, undefined]);
     await parts.need('lsp-yaml');
     const then = await lsp.lspEnsure(work, 'yaml', null, null, file);
-    assert.deepEqual([then.ok, then.running, then.binary], [true, true, s.at('lsp-yaml', '1', 'node_modules', '.bin', 'yaml-language-server')], JSON.stringify(then));
+    assert.deepEqual([then.ok, then.running, then.binary], [true, true, s.at('lsp-yaml', 'current', 'node_modules', '.bin', 'yaml-language-server')], JSON.stringify(then));
     assert.equal(registry.findBinary('yaml-language-server', work, { env: { PATH: '' }, wellKnown: false, bundled: false }), null, 'a server the user installed is still told apart from Akron Code\'s');
   } finally { lsp.lspStopAll(); lsp.configure({}); await s.end(); }
 });

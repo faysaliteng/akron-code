@@ -429,7 +429,9 @@ const executors = {
     });
     if (!canonical.ok) return `Sandbox blocked: ${canonical.reason}`;
     // What the command starts and this computer lacks is fetched before the command's own time runs (parts.js).
-    await parts.needAll(parts.idsIn(command), { signal: execCtx && execCtx.signal, onNote: partNote(execCtx, 'Bash', description || command) });
+    const wish = { signal: execCtx && execCtx.signal, onNote: partNote(execCtx, 'Bash', description || command) };
+    await parts.needAll(parts.idsIn(command), wish);
+    await require('./venv-heal').heal(command, resolveDir(cwd), wish).catch(() => {});
     // Example's Bash runs either to completion or detached. A detached job must
     // outlive the tool call and be addressable by TaskOutput / KillShell.
     if (run_in_background) {

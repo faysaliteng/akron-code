@@ -6,7 +6,8 @@
  *
  * parts.json names every file with its size and SHA-256, so what is fetched can only be what this app was built with.
  * A file is fetched into .downloads (a broken connection goes on where it stopped), checked, unpacked into a folder of
- * its own and then moved to <home>/parts/<id>/<version>: a folder there is always a whole one. ready/<id> names it.
+ * its own and then moved to <home>/parts/<id>/<version>: a folder there is always a whole one. <id>/current leads to
+ * it, and ready/<id> names it for the stand-ins.
  * Nothing is ever written into the app's own folder (Apple's seal; the Microsoft Store copy cannot).
  *
  * Programs that Akron Code does not start itself (an agent's own shell, a terminal, a script inside a script) find a
@@ -65,10 +66,27 @@ function entry(id, platform = process.platform, arch = process.arch) {
   return e && /^[0-9a-f]{64}$/.test(e.sha256 || '') && /^[\w.+-]+$/.test(e.version || '') && /^[\w.+-]+$/.test(e.file || '') && e.size > 0 ? { id, ...e } : null;
 }
 
+/**
+ * <id>/current is a link to the version in use: what is made with a part keeps its address (a Python environment names
+ * the folder of its Python), and that must still be right when the part has a newer version.
+ */
+const leadsTo = (id, version) => { try { return path.resolve(at(id), fs.readlinkSync(at(id, 'current'))) === at(id, version); } catch (_) { return false; } };
+async function point(id, version) {
+  if (leadsTo(id, version)) return;
+  const link = at(id, 'current');
+  try {
+    if (process.platform === 'win32') { await fsp.rm(link, { recursive: false, force: true }).catch(() => fsp.rmdir(link)); await fsp.symlink(at(id, version), link, 'junction'); return; }
+    const tmp = at(id, `.link-${process.pid}`);
+    await fsp.rm(tmp, { force: true });
+    await fsp.symlink(version, tmp);
+    await fsp.rename(tmp, link);
+  } catch (_) {}
+}
+
 /** The folder of a fetched part, or ''. One of an earlier app version counts until the new one is there. */
 function dirOf(id) {
   const e = entry(id);
-  if (e && isDir(at(id, e.version))) return at(id, e.version);
+  if (e && isDir(at(id, e.version))) return leadsTo(id, e.version) ? at(id, 'current') : at(id, e.version);
   try {
     const d = fs.readFileSync(at('ready', id), 'utf8').trim();
     return d && path.dirname(d) === at(id) && isDir(d) ? d : '';
@@ -245,8 +263,9 @@ async function fetchPart(id) {
     } finally { await fsp.rm(fresh, { recursive: true, force: true }).catch(() => {}); }
     await fsp.rm(part, { force: true });
   });
-  writeWhole(at('ready', id), at(id, e.version) + '\n');
-  return at(id, e.version);
+  await point(id, e.version);
+  writeWhole(at('ready', id), dirOf(id) + '\n');
+  return dirOf(id);
 }
 
 /** One download per part, however many ask. `quietly`: an older version is in use meanwhile, so a failure is no news. */
@@ -563,7 +582,8 @@ async function tidy() {
   await old(at('ask'), async (n) => await age(at('ask', n)) > 36e5);
   for (const id of Object.keys(KINDS)) {
     const e = entry(id);
-    await old(at(id), async (n) => (n.startsWith('.new-') ? !runs(Number(n.split('-')[1])) : Boolean(e) && n !== e.version && isDir(at(id, e.version))));
+    if (e && isDir(at(id, e.version))) await point(id, e.version);
+    await old(at(id), async (n) => (n.startsWith('.new-') ? !runs(Number(n.split('-')[1])) : Boolean(e) && n !== e.version && n !== 'current' && isDir(at(id, e.version))));
   }
 }
 
