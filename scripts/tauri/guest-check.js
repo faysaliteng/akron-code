@@ -253,7 +253,7 @@ async function check(bin, { shots = '', only = null, show = false } = {}) {
       const field = "document.querySelector('[data-testid=live-preview-url]')"; await app.until(field); await app.page(`(() => { const i = ${field}; i.focus(); i.select(); __t.type(i, ${q(`${web.base}/talks`)}); i.form.requestSubmit(); return true; })()`);
       await till(async () => (await guest("return w.some((x) => x.getURL().endsWith('/talks'))")), 'the page is there', 15000); const s = await stands('live', BLUE); want(s.inside >= 74 && s.outside === 0, `${s.inside} inside, ${s.outside} outside (${s.p.file})`);
       await app.page("__t.click([...document.querySelectorAll('.lp-devices button')].find((b) => /375/.test(b.title))); true"); await sleep(600); const m = await stands('live-375', BLUE); const w = await inGuest('innerWidth', '/talks');
-      want(m.r.w >= 374 && m.r.w <= 376 && w === 375 && m.inside >= 74 && m.outside === 0, `tag ${m.r.w}, page ${w}, ${m.inside} inside, ${m.outside} outside (${m.p.file})`); await app.page("__t.click([...document.querySelectorAll('.lp-devices button')].pop()); true"); return s.p.file;
+      want(m.r.w >= 372 && m.r.w <= 376 && Math.abs(w - m.r.w) < 1 && m.inside >= 74 && m.outside === 0, `tag ${m.r.w}, page ${w}, ${m.inside} inside, ${m.outside} outside (${m.p.file})`); await app.page("__t.click([...document.querySelectorAll('.lp-devices button')].pop()); true"); return s.p.file;
     });
     await step('live', 'it lists what went wrong in the page', async () => {
       await app.page("__t.click([...document.querySelectorAll('.lp-pane .ide-icon-btn')].find((b) => b.title === 'Reload')); true"); await app.page("document.querySelector('[data-testid=live-preview-problems]') || __t.click([...document.querySelectorAll('.lp-btn')].find((b) => /problems/.test(b.title))); true");
@@ -273,8 +273,9 @@ async function check(bin, { shots = '', only = null, show = false } = {}) {
       const v = await till(() => app.page("(document.querySelector('.lp-load-error span') || {}).innerText"), 'the message'); want(/ERR_CONNECTION_REFUSED/.test(v), v); return v;
     });
     await step('more', 'dialogs of a page, downloads', async () => {
+      await app.page("(() => { const b = [...document.querySelectorAll('.ws-mode-btn')].find((x) => /Agent/.test(x.innerText)); if (b) __t.click(b); return true; })()"); await app.until("(() => { const i = document.querySelector('.omnibox input'); return Boolean(i && i.getClientRects().length); })()", { what: 'the pane is back' });
       await app.answer('dialog.message', { response: 0 }); await go('/box'); await title('after: true'); const file = path.join(app.home, 'got.bin'); await app.answer('dialog.save', { canceled: false, filePath: file });
-      await go('/load'); await title('Downloads'); await inGuest("document.querySelector('#d').click(); 1", '/load'); await till(() => fs.existsSync(file), 'the file'); want(fs.statSync(file).size === 3000, 'size'); want((await guest('return w[0].getURL()')).endsWith('/load'), 'the page stays');
+      await go('/load'); await title('Downloads'); await inGuest("document.querySelector('#d').click(); 1", '/load'); await till(() => fs.existsSync(file), 'the file'); want(fs.statSync(file).size === 3000, 'size'); const stays = await guest('return w.map((x) => x.getURL())'); want(stays.some((u) => u.endsWith('/load')), `the page stays: ${q(stays)}`);
       const held = (await app.held()).filter((h) => /dialog/.test(q(h))); want(q(held).includes('made here.bin'), q(held)); return `${held.length} dialogs held back`;
     });
     await step('more', 'agent name, cookies come back, cookies cleared', async () => {

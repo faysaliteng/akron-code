@@ -60,6 +60,7 @@ document.getElementById('login').addEventListener('submit', async (e) => {
   });
   const base = await new Promise((r) => server.listen(0, '127.0.0.1', () => r(`http://127.0.0.1:${server.address().port}`)));
   try {
+    await app.until("document.querySelector('#root') && document.querySelector('#root').children.length > 0", { ms: 40000 }); // the back end answers before the window is there
     const place = await node("return area.call('test', { label: win._label, do: 'where' })"); // the program itself ends as soon as anything can be seen
     console.log(`the app's window: ${JSON.stringify(place)}`);
     if (place.x > -10000 || place.seen) throw new Error('the window is not outside the screens');

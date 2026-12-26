@@ -302,6 +302,8 @@ pub fn begin() {
     // SAFETY: the monitor lives as long as the app; what it gives back would only be needed to stop it.
     let monitor: Option<Obj> = unsafe { msg_send![class(c"NSEvent"), addLocalMonitorForEventsMatchingMask: MASK, handler: &*seen] };
     std::mem::forget(monitor);
+    // SAFETY: on the main thread, before the first page can be clicked; the methods keep their types.
+    unsafe { keep_webkits_menu_shut() };
     #[cfg(feature = "drive")]
     if crate::host::unseen() {
         unsafe { drive::own_clipboard() };
@@ -378,9 +380,65 @@ fn key_name(code: u16) -> Option<&'static str> {
 
 // ---- the right-click menu
 
+/// WebKit's own menu never opens: taking its items away while it opens is too late on macOS 27, which draws it all the same.
+/// So the three ways to open one are asked first. A menu is WebKit's when its delegate or a target of its items is. In an
+/// unseen test run no menu opens at all.
+unsafe fn keep_webkits_menu_shut() {
+    type Up = unsafe extern "C-unwind" fn(&AnyClass, Sel, &AnyObject, *mut AnyObject, *mut AnyObject);
+    type UpFont = unsafe extern "C-unwind" fn(&AnyClass, Sel, &AnyObject, *mut AnyObject, *mut AnyObject, *mut AnyObject);
+    type At = unsafe extern "C-unwind" fn(&AnyObject, Sel, *mut AnyObject, NSPoint, *mut AnyObject) -> Bool;
+    static UP: OnceLock<usize> = OnceLock::new();
+    static UP_FONT: OnceLock<usize> = OnceLock::new();
+    static AT: OnceLock<usize> = OnceLock::new();
+    unsafe fn held(menu: &AnyObject, view: *mut AnyObject) -> bool {
+        let of_webkit = |o: Option<Obj>| o.is_some_and(|o| o.class().name().to_bytes().starts_with(b"WK"));
+        let ours = of_webkit(msg_send![menu, delegate]) || list(msg_send![menu, itemArray]).iter().any(|i| of_webkit(msg_send![&**i, target]));
+        // In a guest nothing takes its place (electron/main.js puts its own there); in the app's page ours does, unless
+        // nothing was hit: then it is another menu, such as the list of a `<select>`.
+        let shut = ours && view.as_ref().and_then(|v| label_of(v)).is_none_or(|l| super::menu(&l));
+        shut || crate::host::unseen()
+    }
+    unsafe extern "C-unwind" fn up(c: &AnyClass, s: Sel, menu: &AnyObject, e: *mut AnyObject, view: *mut AnyObject) {
+        if held(menu, view) {
+            return;
+        }
+        if let Some(f) = UP.get() {
+            std::mem::transmute::<usize, Up>(*f)(c, s, menu, e, view);
+        }
+    }
+    unsafe extern "C-unwind" fn up_font(c: &AnyClass, s: Sel, menu: &AnyObject, e: *mut AnyObject, view: *mut AnyObject, font: *mut AnyObject) {
+        if held(menu, view) {
+            return;
+        }
+        if let Some(f) = UP_FONT.get() {
+            std::mem::transmute::<usize, UpFont>(*f)(c, s, menu, e, view, font);
+        }
+    }
+    unsafe extern "C-unwind" fn at(menu: &AnyObject, s: Sel, item: *mut AnyObject, p: NSPoint, view: *mut AnyObject) -> Bool {
+        if held(menu, view) {
+            return Bool::NO;
+        }
+        AT.get().map_or(Bool::NO, |f| std::mem::transmute::<usize, At>(*f)(menu, s, item, p, view))
+    }
+    let menu = class(c"NSMenu");
+    let swap = |m: *const objc2::runtime::Method, f: Imp, old: &OnceLock<usize>| {
+        if m.is_null() || old.get().is_some() {
+            return;
+        }
+        // The old one is known before the new one can be called: this is the main thread, and menus open only on it.
+        if let Some(o) = ffi::method_setImplementation(m.cast_mut(), f) {
+            let _ = old.set(o as usize);
+        }
+    };
+    swap(ffi::class_getClassMethod(menu, sel!(popUpContextMenu:withEvent:forView:)), std::mem::transmute::<Up, Imp>(up), &UP);
+    swap(ffi::class_getClassMethod(menu, sel!(popUpContextMenu:withEvent:forView:withFont:)), std::mem::transmute::<UpFont, Imp>(up_font), &UP_FONT);
+    swap(ffi::class_getInstanceMethod(menu, sel!(popUpMenuPositioningItem:atLocation:inView:)), std::mem::transmute::<At, Imp>(at), &AT);
+}
+
 /// WebKit is about to show a menu of its own. After a right click that is the case only where the page stopped the event
 /// on its way (page-events.js): its items go, and ours comes. An empty menu would still wait for a click, so it is closed.
 unsafe extern "C-unwind" fn will_open_menu(this: &AnyObject, _: Sel, menu: &AnyObject, event: *mut AnyObject) {
+    super::no_menu_in_a_test();
     let _: () = msg_send![super(this, class(c"WKWebView")), willOpenMenu: menu, withEvent: event];
     let ours = label_of(this).is_some_and(|l| super::menu(&l));
     if ours || crate::host::unseen() {
