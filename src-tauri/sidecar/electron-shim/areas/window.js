@@ -229,4 +229,9 @@ function install(electron, hello, platform = process.platform) {
   }
 }
 
-module.exports = { install, area, parity: { api: {}, channels: {}, window: {}, features: {} } };
+// Seen in the running app on macOS, 26 December 2026 (scripts/tauri/window-proof.js); the other systems are still to be seen.
+const SEEN = (note = 'macOS: seen in the running app; elsewhere written, not yet seen') => ({ state: { win32: 'worse', linux: 'worse' }, note });
+module.exports = { install, area, parity: { api: {
+  'BrowserWindow.getOpacity': { ...SEEN(), state: { win32: 'worse' } }, 'BrowserWindow.setOpacity': { ...SEEN(), state: { win32: 'worse' } }, 'BrowserWindow.isContentProtected': SEEN(),
+  'BrowserWindow.setFullScreenable': null, 'BrowserWindow.setHiddenInMissionControl': null, 'App.isHidden': null, // only macOS has them
+}, channels: {}, window: {}, features: {} } };

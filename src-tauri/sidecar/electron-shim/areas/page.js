@@ -402,9 +402,13 @@ function install(el) {
 /** Electron only warns when nobody waits for a page that then fails; Node would end the back end. */
 function held(p) { p.catch(() => {}); return p; }
 
+// Seen in the running app on macOS, 26 December 2026 (scripts/tauri/page-proof.js); the other systems are still to be seen.
+const SEEN = (note = 'macOS: seen in the running app; elsewhere written, not yet seen') => ({ state: { win32: 'worse', linux: 'worse' }, note });
 module.exports = {
   install,
   area,
   _test: { ROLES, fileName, fetchFor, download, copyImage, toImage, readRoot, cancelButton, paper, asExpression, chromiumCode, isForeign, METHODS, BLOCKS },
-  parity: { api: {}, channels: {}, window: {}, features: {} },
+  parity: { api: {
+    'WebContents#before-input-event': SEEN(), 'WebContents#console-message': SEEN(), 'WebContents#context-menu': SEEN(), 'WebContents#did-fail-load': SEEN(), 'WebContents.capturePage': SEEN(), 'WebContents.printToPDF': SEEN(), 'WebContents.copyImageAt': SEEN(), 'WebContents.downloadURL': SEEN(), 'WebRequest.onCompleted': SEEN(),
+  }, channels: {}, window: {}, features: {} },
 };
