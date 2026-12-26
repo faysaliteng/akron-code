@@ -18,7 +18,10 @@ function write(obj) {
 }
 
 /** Asks the shell to do something only it can (a window, a dialog, a menu…). Resolves with its answer. */
+let filter = null; // test builds only (drive.js): may answer a request instead of the shell
 function host(op, a) {
+  const own = filter && filter(op, a);
+  if (own) return own;
   return new Promise((resolve, reject) => {
     const id = nextId++;
     pending.set(id, { resolve, reject });
@@ -102,4 +105,4 @@ function connect() {
   });
 }
 
-module.exports = { connect, host, hostQuiet, area, write, bus, hello: () => helloInfo };
+module.exports = { connect, host, hostQuiet, area, setFilter: (f) => { filter = f; }, write, bus, hello: () => helloInfo };

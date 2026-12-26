@@ -18,6 +18,9 @@ tauri-build = { version = "=2.8.1", features = [] }
 [features]
 # Web inspector in release builds (debug builds always have it). Off for shipped builds, like Electron's debug-port guard.
 devtools = ["tauri/devtools"]
+# Test builds: a script may run the app, unseen (sidecar/drive.js, scripts/tauri/drive.js). Never in a build that ships:
+# prep.js leaves drive.js out of those, and the shell then takes AKRON_DRIVE out of the environment.
+drive = []
 
 [dependencies]
 tauri = { version = "=2.13.1", features = ["tray-icon", "image-png", "macos-private-api"] }

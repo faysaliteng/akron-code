@@ -174,6 +174,12 @@ fn is_app_url(u: &tauri::Url) -> bool {
     }
 }
 
+/// A test build run by a script: its windows stand far outside every screen, never take the keyboard, and draw as if seen.
+pub fn unseen() -> bool {
+    cfg!(feature = "drive") && std::env::var_os("AKRON_UNSEEN").is_some()
+}
+const FAR: (f64, f64) = (-30000.0, 100.0);
+
 fn create_window(app: &AppHandle, a: &Value) -> Result<Value, String> {
     let label = s(a, "label").ok_or("label missing")?.to_string();
     let url = webview_url(s(a, "url").unwrap_or("app:index.html"))?;
@@ -211,6 +217,9 @@ fn create_window(app: &AppHandle, a: &Value) -> Result<Value, String> {
         wb = wb.position(x, y);
     } else if b(&o, "center").unwrap_or(true) {
         wb = wb.center();
+    }
+    if unseen() {
+        wb = wb.position(FAR.0, FAR.1).focused(false).background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled);
     }
     if let Some(t) = s(&o, "theme") {
         wb = wb.theme(Some(if t == "light" { Theme::Light } else { Theme::Dark }));
@@ -268,6 +277,13 @@ fn window_call(app: &AppHandle, a: &Value) -> Result<Value, String> {
     let m = s(a, "m").unwrap_or("");
     let x = a.get("x").cloned().unwrap_or(Value::Null);
     let e = |r: tauri::Result<()>| r.map_err(|e| e.to_string());
+    let m = match m {
+        _ if !unseen() => m,
+        "focus" | "restore" => "show",
+        "setBounds" => "setSize",
+        "setFullScreen" | "maximize" | "unmaximize" | "minimize" | "center" | "setPosition" | "setAlwaysOnTop" | "flashFrame" => "state",
+        _ => m,
+    };
     match m {
         "show" => e(w.show())?,
         "showInactive" => e(w.show())?,

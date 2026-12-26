@@ -57,7 +57,9 @@ async function stage() {
   for (const f of ['license.js', 'license-guard.js']) if (!fs.existsSync(path.join(ROOT, 'build', 'protected', 'electron', f))) throw new Error(`build/protected/electron/${f} is missing: run \`npm run build\` (scripts/protect-license.js)`);
   const app = path.join(STAGE, 'app'), res = path.join(STAGE, 'res');
   const list = appFiles(ROOT, build);
-  for (const d of ['sidecar', 'bridge']) list.push(...require('./stage').folder(ROOT, { from: `src-tauri/${d}`, to: `src-tauri/${d}` }));
+  // sidecar/drive.js lets a script run the app: only in test builds (--drive, with the cargo feature of that name).
+  const drive = process.argv.includes('--drive');
+  for (const d of ['sidecar', 'bridge']) list.push(...require('./stage').folder(ROOT, { from: `src-tauri/${d}`, to: `src-tauri/${d}` }).filter((f) => drive || !f.to.endsWith('sidecar/drive.js')));
   // The back end's Rust parts (scripts/tauri/native.js). package.json keeps them out of the Electron package.
   const native = require('../../electron/native').FILE;
   if (!fs.existsSync(native)) require('./native').build();

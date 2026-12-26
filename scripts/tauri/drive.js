@@ -1,0 +1,100 @@
+'use strict';
+// Runs a test build of the Rust version by script, unseen, in a sealed home of its own (docs/RUST-PORT.md, "Driving a
+// test build"). Needs a program built with the cargo feature "drive".
+//   const app = await require('./drive').launch({ bin });
+//   await app.page('document.title'); await app.until("document.querySelector('.composer')"); await app.quit();
+const fs = require('fs');
+const os = require('os');
+const net = require('net');
+const path = require('path');
+const crypto = require('crypto');
+const { spawn } = require('child_process');
+const { sealedEnv } = require('../../test/helpers/sealed-env');
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** Helpers in the page: what a person sees and does. */
+const IN_PAGE = `(() => { const T = window.__t = window.__t || {};
+T.seen = (e) => { if (!e) return false; const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; };
+T.all = (q) => [...document.querySelectorAll(q)].filter(T.seen);
+T.byText = (t, q = 'button,a,[role=button],[role=tab],[role=menuitem],[role=option],label,summary,li') => { const n = (s) => (s || '').replace(/\\s+/g, ' ').trim(); const want = n(t); const c = T.all(q); return c.find((e) => n(e.innerText) === want || n(e.getAttribute('aria-label')) === want || n(e.title) === want) || c.find((e) => n(e.innerText).startsWith(want) || n(e.getAttribute('aria-label')).startsWith(want) || n(e.title).startsWith(want)); };
+T.click = (e) => { if (!e) throw new Error('nothing to click'); e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); const o = { bubbles: true, cancelable: true, composed: true, view: window, button: 0, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2 }; const top = document.elementFromPoint(o.clientX, o.clientY); const covered = top && top !== e && !e.contains(top) && !top.contains(e); for (const t of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) e.dispatchEvent(new (t.startsWith('p') ? PointerEvent : MouseEvent)(t, { ...o, buttons: /down/.test(t) ? 1 : 0, detail: 1 })); return covered ? 'covered by ' + top.tagName + '.' + top.className : true; };
+T.type = (e, text) => { if (!e) throw new Error('nothing to type into'); e.focus(); if (!document.execCommand('insertText', false, text)) throw new Error('typing refused'); return true; };
+T.key = (e, key, more = {}) => { const o = { key, code: more.code || (key.length === 1 ? 'Key' + key.toUpperCase() : key), keyCode: { Enter: 13, Escape: 27, Tab: 9 }[key] || key.toUpperCase().charCodeAt(0), bubbles: true, cancelable: true, composed: true, ...more }; e = e || document.activeElement || document.body; const go = e.dispatchEvent(new KeyboardEvent('keydown', o)); e.dispatchEvent(new KeyboardEvent('keyup', o)); return go; };
+})()`;
+
+async function launch({ bin, unseen = true, packaged = false, home = null, env = {}, args = [], timeout = 45000, onLog = null } = {}) {
+  const root = home || fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'akron-drive-')));
+  const token = crypto.randomBytes(24).toString('hex');
+  let sock = null; let got; const connected = new Promise((r) => { got = r; });
+  const waiting = new Map(); let next = 1; let log = '';
+  const server = net.createServer((s) => {
+    let buf = ''; let ok = false;
+    s.setEncoding('utf8'); s.on('error', () => {});
+    s.on('data', (d) => {
+      buf += d; let nl;
+      while ((nl = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, nl); buf = buf.slice(nl + 1);
+        if (!ok) { if (line !== token) { s.destroy(); return; } ok = true; sock = s; got(); continue; }
+        const m = JSON.parse(line); const w = waiting.get(m.id); if (!w) continue;
+        waiting.delete(m.id);
+        if (m.e !== undefined) w.reject(new Error(m.e)); else w.resolve(m.v);
+      }
+    });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const base = sealedEnv(process.env, { root, realHome: os.homedir() });
+  const e = {
+    ...base,
+    CFFIXED_USER_HOME: base.HOME, // WebKit's own storage follows this, not HOME
+    AKRON_USER_DATA_DIR: path.join(root, 'userdata'),
+    AKRON_DRIVE: `${server.address().port}:${token}`,
+    AKRON_NO_DIALOG: '1',
+    ...(unseen ? { AKRON_UNSEEN: '1' } : {}),
+    ...(packaged ? {} : { AKRON_DRIVE_UNPACKAGED: '1' }),
+    ...env,
+  };
+  const t0 = Date.now();
+  const child = spawn(bin, args, { cwd: root, env: e, stdio: ['ignore', 'pipe', 'pipe'] });
+  let gone = null;
+  const exited = new Promise((r) => child.once('exit', (code, sig) => { gone = `ended (${code === null ? sig : code})`; r(gone); }));
+  for (const s of [child.stdout, child.stderr]) s.on('data', (d) => { log += d; if (onLog) onLog(String(d)); });
+  const ask = (m, ms = 30000) => new Promise((resolve, reject) => {
+    if (gone) { reject(new Error(`the app ${gone}\n${log.slice(-1500)}`)); return; }
+    const id = next++; const t = setTimeout(() => { waiting.delete(id); reject(new Error(`no answer in ${ms} ms: ${m.op} ${String(m.js || '').slice(0, 200)}`)); }, ms);
+    waiting.set(id, { resolve: (v) => { clearTimeout(t); resolve(v); }, reject: (x) => { clearTimeout(t); reject(x); } });
+    sock.write(`${JSON.stringify({ id, ...m })}\n`);
+  });
+  const app = {
+    pid: child.pid, root, home: base.HOME, log: () => log,
+    page: (js, o = {}) => ask({ op: 'page', js: `${IN_PAGE};${js}`, w: o.w }, o.ms),
+    node: (js, o = {}) => ask({ op: 'node', js }, o.ms),
+    windows: () => ask({ op: 'windows' }),
+    held: () => ask({ op: 'held' }),
+    answer: (what, v) => ask({ op: 'answer', for: what, v }),
+    async until(js, { ms = 15000, w, what = js } = {}) {
+      const end = Date.now() + ms; let last;
+      for (;;) {
+        try { const v = await app.page(`(async () => { const v = ${js}; const r = await v; return r instanceof Node ? true : (r || false); })()`, { w }); if (v) return v; } catch (x) { last = x; }
+        if (Date.now() > end || gone) throw new Error(`not in ${ms} ms: ${what}${last ? ` (${last.message.split('\n')[0]})` : ''}${gone ? `; the app ${gone}` : ''}`);
+        await sleep(100);
+      }
+    },
+    click: (text, o = {}) => app.until(`(() => { const e = __t.byText(${JSON.stringify(text)}${o.in ? `, ${JSON.stringify(o.in)}` : ''}); return e ? __t.click(e) : false; })()`, { ...o, what: `click "${text}"` }),
+    sleep,
+    async quit({ keep = Boolean(home) } = {}) {
+      if (!gone) { ask({ op: 'quit' }).catch(() => {}); await Promise.race([exited, sleep(8000)]); }
+      const clean = Boolean(gone);
+      if (!gone) { child.kill('SIGKILL'); await exited; }
+      server.close();
+      if (!keep) { await sleep(200); try { fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch (_) { /* a child still writes; the system clears its temp folder */ } }
+      return clean;
+    },
+  };
+  const early = await Promise.race([connected.then(() => null), exited, sleep(timeout).then(() => `did not connect in ${timeout} ms`)]);
+  if (early) { child.kill('SIGKILL'); server.close(); throw new Error(`the app ${early}\n${log.slice(-3000)}`); }
+  app.connectedMs = Date.now() - t0;
+  return app;
+}
+
+module.exports = { launch, sleep };

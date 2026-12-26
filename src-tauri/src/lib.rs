@@ -27,6 +27,10 @@ pub fn run() {
         .register_uri_scheme_protocol("akronfile", host::serve_app_file)
         .invoke_handler(tauri::generate_handler![bridge::ipc_invoke, bridge::ipc_send, bridge::window_drag])
         .setup(|app| {
+            #[cfg(target_os = "macos")]
+            if host::unseen() {
+                app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+            }
             bridge::start(app.handle().clone())?;
             Ok(())
         })

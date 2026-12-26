@@ -163,6 +163,14 @@ pub fn start(app: AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         .env("AKRON_APP_ROOT", &app_root)
         .env("AKRON_APP_VERSION", app.package_info().version.to_string())
         .env("AKRON_IS_PACKAGED", if tauri::is_dev() { "0" } else { "1" });
+    if cfg!(feature = "drive") {
+        // A test build may run as from source, where the licence gate rests, as `npm start` does with Electron.
+        if std::env::var_os("AKRON_DRIVE_UNPACKAGED").is_some() {
+            cmd.env("AKRON_IS_PACKAGED", "0");
+        }
+    } else {
+        cmd.env_remove("AKRON_DRIVE").env_remove("AKRON_UNSEEN").env_remove("AKRON_DRIVE_UNPACKAGED");
+    }
     if let Ok(exe) = std::env::current_exe() {
         cmd.env("AKRON_EXEC_PATH", exe);
     }
