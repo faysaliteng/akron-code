@@ -197,6 +197,17 @@ jobs:
           AKRON_NATIVE: ${{ steps.native.outcome == 'success' && '1' || '' }}
         run: node --test --test-reporter=spec test/tauri-*.test.js
 
+      - name: Beside a real Electron (one copy at a time, settings and sealed data of an Electron user)
+        id: electron_tests
+        if: ${{ !cancelled() && steps.native.outcome == 'success' }}
+        timeout-minutes: 10
+        env:
+          AKRON_NATIVE: '1'
+          ELECTRON_SKIP_BINARY_DOWNLOAD: ''
+        run: |
+          node node_modules/electron/install.js || node node_modules/electron/install.js
+          sh scripts/tauri/on-screen.sh node --test --test-reporter=spec test/native-instance.test.js test/native-takeover.test.js test/native-secrets.test.js
+
       # The app part: the page, the protected licence files (scripts/protect-license.js), the Node that ships
       - name: Page and protected licence files
         id: page
