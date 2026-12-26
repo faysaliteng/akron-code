@@ -13,6 +13,9 @@
  * Programs that Akron Code does not start itself (an agent's own shell, a terminal, a script inside a script) find a
  * small stand-in on PATH while a part is missing (bin/<id>/<command>): it leaves a file in ask/, waits until the part is
  * there and then becomes the real program.
+ *
+ * Nothing is fetched before a job needs it. What the app looks up on its own (which CLIs are there, who is signed in,
+ * updates) runs with quiet(): a missing part is then simply missing, as on a computer that never had it.
  */
 const fs = require('fs');
 const fsp = fs.promises;
@@ -383,6 +386,14 @@ const missing = (id) => (KINDS[id] && KINDS[id].commands ? standIns.has(id) : ca
 
 const sq = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
 
+/** The stand-in for Git: a question about a repository, asked in a folder that is none, has its answer without Git. */
+const NO_REPO = [
+  '  case "$1" in rev-parse|status|branch|log|show|remote|ls-files|rev-list|symbolic-ref|for-each-ref|describe|worktree|stash|tag|reflog|merge-base|cat-file|show-ref)',
+  '    R="$PWD"; while [ ! -e "$R/.git" ] && [ -n "$R" ]; do R="${R%/*}"; done',
+  '    if [ -z "$R" ] && [ ! -e /.git ] && [ -z "$GIT_DIR" ] && [ ! -d "$PWD/objects" ]; then echo "fatal: not a git repository (or any of the parent directories): .git" >&2; exit 128; fi;;',
+  '  esac',
+];
+
 function shText(id, command, windows) {
   const rel = KINDS[id].commands[command][windows ? 1 : 0];
   const name = capital(nameOf(id));
@@ -393,18 +404,21 @@ function shText(id, command, windows) {
     'have() { D=""; [ -f "$P/ready/$I" ] && read -r D < "$P/ready/$I"; [ -n "$D" ] && [ -x "$D/' + rel + '" ]; }',
     'if ! have; then',
     '  if [ -n "$AKRON_PARTS_NOREPO" ]; then echo "fatal: not a git repository (or any of the parent directories): .git" >&2; exit 128; fi',
+    `  if [ -n "$AKRON_PARTS_NEVER" ]; then echo "${name} is not on this computer." >&2; exit 127; fi`,
+    ...(id === 'git' ? NO_REPO : []),
     `  if ! echo "$$" > "$A" 2>/dev/null; then echo "${name} is not on this computer, and it cannot be fetched from here." >&2; exit 127; fi`,
     `  if [ -n "$AKRON_PARTS_NOWAIT" ]; then echo "Akron Code is fetching ${nameOf(id)}." >&2; exit 127; fi`,
-    '  trap \'rm -f "$A" "$A.no"; exit 130\' INT TERM HUP',
+    '  trap \'rm -f "$A" "$A.no" "$A.by"; exit 130\' INT TERM HUP',
     '  N=0',
     '  until have; do',
-    '    if [ -f "$A.no" ]; then cat "$A.no" >&2; rm -f "$A.no"; exit 127; fi',
+    '    if [ -f "$A.no" ]; then cat "$A.no" >&2; rm -f "$A.no" "$A.by"; exit 127; fi',
     '    N=$((N+1))',
     `    if [ $N -gt "\${AKRON_PARTS_PATIENCE:-20}" ] && [ -f "$A" ]; then rm -f "$A"; echo "${name} is not on this computer. Akron Code fetches it when it is running." >&2; exit 127; fi`,
+    `    if [ -f "$A.by" ] && read -r B < "$A.by" && ! kill -0 "$B" 2>/dev/null; then rm -f "$A.by"; echo "Akron Code was closed before ${nameOf(id)} was here." >&2; exit 127; fi`,
     '    if [ $N -gt 7200 ]; then exit 127; fi',
     '    sleep 0.5',
     '  done',
-    '  trap - INT TERM HUP',
+    '  rm -f "$A.by"; trap - INT TERM HUP',
     'fi',
     ...(id === 'git' && !windows ? ['export GIT_EXEC_PATH="$D/libexec/git-core" GIT_TEMPLATE_DIR="$D/share/git-core/templates" GIT_CONFIG_SYSTEM="$D/etc/gitconfig" PREFIX="$D"', 'if [ -f "$D/ssl/cacert.pem" ]; then export GIT_SSL_CAINFO="$D/ssl/cacert.pem"; fi'] : []),
     ...(id === 'node' && !windows ? ['PATH="$D/bin:$PATH"; export PATH'] : []),
@@ -424,6 +438,7 @@ function cmdText(id, command) {
     'set "P=%~dp0..\\.."',
     ...look,
     'if defined AKRON_PARTS_NOREPO goto norepo',
+    'if defined AKRON_PARTS_NEVER goto never',
     `set "A=%P%\\ask\\${id}.%RANDOM%%RANDOM%"`,
     '>"%A%" echo 1',
     'if defined AKRON_PARTS_NOWAIT exit /b 127',
@@ -443,6 +458,9 @@ function cmdText(id, command) {
     ':off',
     'del "%A%"',
     `echo ${name} is not on this computer. Akron Code fetches it when it is running. 1>&2`,
+    'exit /b 127',
+    ':never',
+    `echo ${name} is not on this computer. 1>&2`,
     'exit /b 127',
     ':norepo',
     'echo fatal: not a git repository ^(or any of the parent directories^): .git 1>&2',
@@ -490,9 +508,10 @@ function listen() {
     try { names = fs.readdirSync(at('ask')); } catch (_) {}
     for (const n of names) {
       const id = n.replace(/\.[^.]*$/, '');
-      if (/\.no$/.test(n) || !KINDS[id]) continue;
+      if (/\.(no|by)$/.test(n) || !KINDS[id]) continue;
       try { fs.unlinkSync(at('ask', n)); } catch (_) { continue; }
-      need(id).then((r) => { if (!r.ok) writeWhole(at('ask', `${n}.no`), r.error + '\n'); }).catch(() => {});
+      try { fs.writeFileSync(at('ask', `${n}.by`), `${process.pid}\n`); } catch (_) {}
+      need(id).then((r) => { if (!r.ok) writeWhole(at('ask', `${n}.no`), r.error + '\n'); }).catch(() => {}).finally(() => { try { fs.unlinkSync(at('ask', `${n}.by`)); } catch (_) {} });
     }
   };
   watching = { timer: setInterval(look, 1000), w: null };
@@ -502,6 +521,9 @@ function listen() {
 }
 
 // ---- the app's own calls ----
+
+/** The environment for a program that Akron Code starts on its own account: what it lacks is not fetched. */
+const quiet = (env) => ({ ...(env || process.env), AKRON_PARTS_NEVER: '1' });
 
 const PROBE = /^(-v|-V|--version|version)$/;
 const OPTS = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -530,7 +552,7 @@ function plan(file, args, opts) {
   const command = (own ? path.basename(f) : f).replace(/\.(exe|cmd)$/i, '');
   const id = COMMANDS.get(command);
   if (!id || !standIns.has(id) || (!own && f !== path.basename(f))) return { how: 'go' };
-  if (args.length === 1 && PROBE.test(args[0])) return { how: 'absent', id, command };
+  if ((args.length === 1 && PROBE.test(args[0])) || (opts && opts.env && opts.env.AKRON_PARTS_NEVER)) return { how: 'absent', id, command };
   if (id === 'git' && !gitWanted(args.map(String), opts && opts.cwd)) return { how: 'norepo', id, command };
   return { how: 'wait', id, command };
 }
@@ -614,6 +636,9 @@ function idOfScript(file) {
   return /^#!.*\bpython3?\b/.test(head) ? 'python' : '';
 }
 
+/** The part this program file cannot run without and that is not here yet, or ''. */
+function lacks(file) { if (!standIns.size) return ''; const id = idOfScript(file); return id && missing(id) ? id : ''; }
+
 /** The part with this language server (lsp-registry id), or ''. */
 const idOfServer = (server) => Object.keys(KINDS).find((id) => (KINDS[id].servers || []).includes(server)) || '';
 /** Folders of the language servers fetched so far, each laid out like an npm install. */
@@ -637,6 +662,6 @@ async function tidy() {
 }
 
 module.exports = {
-  KINDS, events, root, list, entry, dirOf, canFetch, missing, failed, need, needAll, needForFolder, want, configure, install, standIn, standInFor, standInDir, listen, plan,
-  idsIn, idOfScript, idOfServer, serverRoots, nameOf, noteOf, tidy, needOwn, _load: load, _reset() { manifest = null; standIns.clear(); jobs.clear(); failedAt.clear(); if (watching) { clearInterval(watching.timer); if (watching.w) watching.w.close(); watching = null; } },
+  KINDS, events, root, list, entry, dirOf, canFetch, missing, failed, need, needAll, needForFolder, want, configure, install, standIn, standInFor, standInDir, listen, plan, gitWanted,
+  idsIn, idOfScript, lacks, quiet, idOfServer, serverRoots, nameOf, noteOf, tidy, needOwn, _load: load, _reset() { manifest = null; standIns.clear(); jobs.clear(); failedAt.clear(); if (watching) { clearInterval(watching.timer); if (watching.w) watching.w.close(); watching = null; } },
 };

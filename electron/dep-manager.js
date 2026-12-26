@@ -402,6 +402,7 @@ async function installRegistryServer(serverId, { lspRoot = DEFAULT_LSP_ROOT, onP
 async function checkAndUpdateInstalledLsps({
   lspRoot = DEFAULT_LSP_ROOT,
   apply = true,
+  unattended = false,
   onProgress,
   fetchRegistry = verifyNpmIntegrity,
   installer = installLspServer,
@@ -410,6 +411,9 @@ async function checkAndUpdateInstalledLsps({
   let checkedCount = 0;
   let updatedCount = 0;
   let updatesAvailable = 0;
+
+  // An update nobody asked for is no reason to fetch Node (parts.js): it waits until Node is here.
+  if (unattended && require('./parts').missing('node')) return { ok: true, checkedCount, updatedCount, updatesAvailable, results, status: getDependenciesStatus({ lspRoot }) };
 
   for (const spec of OPTIONAL_LSPS) {
     const binPath = findBin(spec.bin, lspRoot);
