@@ -16,7 +16,9 @@ function scriptPath(rel = REL, { resourcesPath = process.resourcesPath, exists =
 }
 /** Windows' own PowerShell by its full path, never one that happens to be first on PATH. */
 function powershell(env = process.env) { return path.win32.join(env.SystemRoot || env.windir || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'); }
-function spawnWin(script, args = [], opts = {}, spawn = require('child_process').spawn) {
-  return spawn(powershell(), ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, ...args], { ...opts, windowsHide: true });
+function spawnWin(script, args = [], opts = {}, spawn = require('child_process').spawn, { env = process.env, resourcesPath = process.resourcesPath } = {}) {
+  // The switch of the tests for a program that plays a question of Windows (`SWOOPDIVE_TEST_ASKER`) is not handed on by an installed app.
+  const own = env.SWOOPDIVE_TEST_ASKER && resourcesPath && String(script).startsWith(resourcesPath) ? { env: { ...(opts.env || env), SWOOPDIVE_TEST_ASKER: '' } } : {};
+  return spawn(powershell(), ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, ...args], { ...opts, ...own, windowsHide: true });
 }
 module.exports = { REL, scriptPath, powershell, spawnWin };

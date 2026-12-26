@@ -199,3 +199,30 @@ func TestNoIsNotBelievedAtFirstSight(t *testing.T) {
 		now = r.due
 	}
 }
+
+func TestQuestionsOfTheSystem(t *testing.T) {
+	for _, f := range []string{"polkit-gnome-authentication-agent-1", "polkit-kde-authentication-agent-1", "lxqt-policykit-agent", "gcr-prompter"} {
+		if !isAsker(f) {
+			t.Errorf("%s asks the person, and it was not known", f)
+		}
+	}
+	for _, f := range []string{"", "firefox", "polkit", "gnome-shell", "xdg-desktop-portal-gtk", "my-gcr-prompter"} {
+		if isAsker(f) {
+			t.Errorf("%q was taken for a question of the system", f)
+		}
+	}
+	t.Setenv("SWOOPDIVE_TEST_ASKER", "play")
+	if a, b := testAsker("/work/build/computer-helper-linux/x64/helper", nil), testAsker("/opt/SwoopDive/resources/computer-helper-linux/helper", nil); a != "play" || b != "" {
+		t.Errorf("the switch of the tests: %q beside the code, %q in an installed app", a, b)
+	}
+	r := fromJSON(`{"cmd":"drag","x":1,"y":2,"x2":30,"y2":40,"through":[[5,6],[7,8]]}`)
+	if p := askPlaces("drag", r); len(p) != 4 || p[1] != [2]int{30, 40} || p[3] != [2]int{7, 8} {
+		t.Errorf("a line that is drawn: %v", p)
+	}
+	if p := askPlaces("scroll", fromJSON(`{"dy":-3}`)); len(p) != 0 {
+		t.Errorf("a wheel without a place: %v", p)
+	}
+	if p := askPlaces("click", fromJSON(`{"x":9.6,"y":4}`)); len(p) != 1 || p[0] != [2]int{10, 4} {
+		t.Errorf("a click: %v", p)
+	}
+}

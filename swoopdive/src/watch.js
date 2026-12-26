@@ -18,7 +18,7 @@ function createWatcher({ native, now = Date.now } = {}) {
   let info = null;
   let lastError = ''; let restarts = 0; let last = null; let again = null;
   /** The helper was replaced during the job (it crashed, or did not answer in time): the new one has no stream yet. */
-  let away = ''; let heard = null; let coming = null; let tryAt = 0; let restAt = 0; // 'locked', 'asleep', 'prompt' (Windows asks for a permission) and 'broken' pass by themselves, 'user' and 'permission' do not
+  let away = ''; let heard = null; let asked = null; let coming = null; let tryAt = 0; let restAt = 0; // 'locked', 'asleep', 'prompt' (Windows asks for a permission) and 'broken' pass by themselves, 'user' and 'permission' do not
   const tell = (why) => { if (why === away) return; const was = away; away = why; if (heard) { try { heard(why, was); } catch (_) {} } };
   const nap = (ms) => new Promise((next) => setTimeout(next, ms));
   const revive = () => again || (again = Promise.resolve().then(() => (on ? native.watchStart(last) : null)).catch((e) => { lastError = String(e && e.message || e); return null; }).finally(() => { again = null; }));
@@ -67,7 +67,7 @@ function createWatcher({ native, now = Date.now } = {}) {
   async function status({ maxAge } = {}) {
     if (!on) return null;
     const ask = () => native.watchStatus(maxAge ? { maxAge } : undefined);
-    try { let r = await ask(); if (r && r.ok && on && (r.watching === false || r.dark || away)) r = await (coming || (coming = back(r, ask).finally(() => { coming = null; }))); return r && r.ok ? r : null; } catch (e) { lastError = String(e && e.message || e); return null; }
+    try { let r = await ask(); if (r && r.ok && on && (r.watching === false || r.dark || away)) r = await (coming || (coming = back(r, ask).finally(() => { coming = null; }))); if (r && r.ok && asked) { try { asked(r.asks || null); } catch (_) {} } return r && r.ok ? r : null; } catch (e) { lastError = String(e && e.message || e); return null; }
   }
   /** Latest changed frame as `{ jpeg (base64), width, height, scale, pointsWidth, pointsHeight, originX, originY, frameId, capturedAt }`; `mask` / `keep` rectangles in screen points; `shortSide` resizes, `grid` draws labelled coordinates on it; `region` (screen points) cuts out one part. */
   async function frame({ quality = 0.6, mask = [], keep = [], shortSide, grid, gridUnit, region } = {}) {
@@ -101,7 +101,7 @@ function createWatcher({ native, now = Date.now } = {}) {
     // A film or an advert was playing already: there is no stillness to wait for.
     const budget = since.stillMs < 200 ? Math.min(budgetMs, 300) : budgetMs;
     // Windows: the helper waits by itself, without a question and an answer for every picture, and reads the controls meanwhile.
-    if (typeof native.settle === 'function') { try { const st = await native.settle({ since: since.frameId, quietMs, firstMs, budgetMs: budget, tree }); if (st && st.dark) { await status(); return { settled: null, changed: null, waitedMs: now() - t0, stillMs: null, polls: st.polls || 0 }; } if (st && st.ok) return { settled: st.settled, changed: st.changed, waitedMs: st.waitedMs, stillMs: st.stillMs, polls: st.polls, status: st }; } catch (e) { lastError = String(e && e.message || e); } }
+    if (typeof native.settle === 'function') { try { const st = await native.settle({ since: since.frameId, quietMs, firstMs, budgetMs: budget, tree }); if (st && st.dark) { await status(); return { settled: null, changed: null, waitedMs: now() - t0, stillMs: null, polls: st.polls || 0 }; } if (st && st.ok && asked && 'asks' in st) asked(st.asks || null); if (st && st.ok) return { settled: st.settled, changed: st.changed, waitedMs: st.waitedMs, stillMs: st.stillMs, polls: st.polls, status: st }; } catch (e) { lastError = String(e && e.message || e); } }
     for (;;) {
       const st = await status(); polls++; const t = now(); const waitedMs = t - t0;
       if (!st) return { settled: null, changed: null, waitedMs, stillMs: null, polls };
@@ -121,7 +121,7 @@ function createWatcher({ native, now = Date.now } = {}) {
     } catch (e) { lastError = String(e && e.message || e); }
     return null;
   }
-  return { words, start, stop, status, frame, settle, isOn: () => on, away: () => (on ? away : ''), /** `heard(why, was)`: the picture has gone, or is back ('') */ onAway: (f) => { heard = f || null; }, info: () => info, lastError: () => lastError };
+  return { words, start, stop, status, frame, settle, isOn: () => on, away: () => (on ? away : ''), /** `heard(why, was)`: the picture has gone, or is back ('') */ onAway: (f) => { heard = f || null; }, /** `asked({ id, keys })`: the system itself asks the person something just now (null: it does not); with every status */ onAsks: (f) => { asked = f || null; }, info: () => info, lastError: () => lastError };
 }
 
 module.exports = { createWatcher };

@@ -5024,4 +5024,6 @@
 "edited files":"फ़ाइलें संपादित कीं",
 "used SwoopDive":"SwoopDive इस्तेमाल किया",
 "Needs a key":"कुंजी चाहिए",
-"Ready once you add a free key in Settings → Models & Accounts, for example from Groq or Google.":"सेटिंग्स → मॉडल और खाते में एक मुफ़्त कुंजी जोड़ते ही तैयार, जैसे Groq या Google की।"}
+"Ready once you add a free key in Settings → Models & Accounts, for example from Groq or Google.":"सेटिंग्स → मॉडल और खाते में एक मुफ़्त कुंजी जोड़ते ही तैयार, जैसे Groq या Google की।",
+"Let SwoopDive answer what the computer itself asks":"कंप्यूटर खुद जो पूछे, उसका जवाब SwoopDive को देने दें",
+"Permissions and password windows of the system. On: SwoopDive works there as in any other window. Off: they stay yours, SwoopDive presses nothing there and waits for your answer when it can't go on without it.":"सिस्टम की अनुमतियाँ और पासवर्ड विंडो। चालू: SwoopDive वहाँ किसी भी दूसरी विंडो की तरह काम करता है। बंद: वे आपके लिए रहती हैं, SwoopDive वहाँ कुछ नहीं दबाता और उसके बिना आगे न बढ़ पाने पर आपके जवाब का इंतज़ार करता है।"}

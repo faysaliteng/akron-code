@@ -9,9 +9,9 @@
  */
 function compact(o) { const out = {}; for (const k of Object.keys(o || {})) if (o[k] !== undefined && o[k] !== null && o[k] !== '') out[k] = o[k]; return out; }
 
-function createMacNative({ helper, helperDir = '', side = null } = {}) {
+function createMacNative({ helper, helperDir = '', side = null, leaveAsks = null } = {}) {
   const hc = require('./helper-client');
-  const base = helper || (helperDir ? hc.createHelperClient({ platform: 'darwin', binPath: hc.locateHelper({ helperDir }) }) : hc.getHelper());
+  const base = hc.withAsks(helper || (helperDir ? hc.createHelperClient({ platform: 'darwin', binPath: hc.locateHelper({ helperDir }) }) : hc.getHelper()), leaveAsks);
   // Beside the person: every request says so, and which app SwoopDive works in (a fresh helper has to be told); every answer says which it is now.
   let own = null; let host = 0; // `host`: the program whose floating window lies over everything; no click is meant for that
   const h = Object.create(base, { call: { value: (cmd, args = {}, o) => (own == null ? base.call(cmd, args, o) : base.call(cmd, { ...args, beside: own, ...(host ? { host } : {}) }, o).then((r) => { if (own != null && r && r.own > 0) own = r.own; return r; })) } });
@@ -21,7 +21,7 @@ function createMacNative({ helper, helperDir = '', side = null } = {}) {
     beside: (on, { host: h0 = 0 } = {}) => { const was = own != null; host = on ? h0 : 0; own = on ? (was ? own : 0) : null; if (was && !on) return base.call('person', {}).catch(() => null); return null; },
     isBeside: () => own != null,
     /** The app the person has in front. While a button is held the helper answers nothing else, so then a second one is asked: their hand has to end a long press at once. */
-    person: () => (base.holds && base.holds() ? (side = side || hc.createHelperClient({ platform: 'darwin', binPath: hc.locateHelper(helperDir ? { helperDir } : undefined) })) : h).call('person', {}),
+    person: () => (base.holds && base.holds() ? (side = side || hc.withAsks(hc.createHelperClient({ platform: 'darwin', binPath: hc.locateHelper(helperDir ? { helperDir } : undefined) }), leaveAsks)) : h).call('person', {}),
     available: () => h.available(),
     status: () => h.status(),
     ping: () => h.ping(),

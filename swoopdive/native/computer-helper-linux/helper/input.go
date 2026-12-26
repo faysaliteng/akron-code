@@ -159,6 +159,7 @@ func (h *hand) idle() (key, mouse, click, roll int64) {
 }
 
 func (s *Screen) fake(kind, detail byte, x, y int) {
+	s.bars(kind, detail)
 	h := &s.hand
 	if h.fakeOp == 0 {
 		e := s.x.Ext("XTEST")

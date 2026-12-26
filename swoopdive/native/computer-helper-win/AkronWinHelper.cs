@@ -167,7 +167,7 @@ public static class Native {
 }
 
 public static class Helper {
-  public const string VERSION = "2.4.0"; // 2.4.0: a locked screen, or one on which Windows asks for a permission, is told as that, and no picture of before is given; no click and no key into a locked screen; `hide`, programs whose windows are black in every picture. 2.3.0: `paste`, a long text at once; the keys of a program that draws itself; Enter and the slash of the number pad
+  public const string VERSION = "2.5.0"; // 2.5.0: nothing is pressed in a question of Windows for a permission or a password, whatever was asked for, and such a window is never the app in front. 2.4.0: a locked screen, or one on which Windows asks for a permission, is told as that, and no picture of before is given; no click and no key into a locked screen; `hide`, programs whose windows are black in every picture. 2.3.0: `paste`, a long text at once; the keys of a program that draws itself; Enter and the slash of the number pad
   // Every event SwoopDive sends carries this mark, so that its own monitor never takes it for the user.
   static readonly IntPtr MARK = new IntPtr(0x414B524E);
   static readonly object outLock = new object();
@@ -237,13 +237,14 @@ public static class Helper {
   static Dictionary<string, object> Handle(Dictionary<string, object> r) {
     string cmd = Str(r, "cmd"); if (watching && (cmd == "ax_tree" || cmd == "hit")) { goodUntil = 0; soon.Set(); }
     if (Array.IndexOf(HANDS, cmd) >= 0 && Dark() == "locked") throw new HelperError("locked", "the screen is locked"); // whatever was meant for a program would go to the field for the password
+    leave = Equals(Get(r, "leave"), true); May(cmd, r);
     switch (cmd) {
       case "ping": return D("ok", true, "version", VERSION, "trusted", true, "platform", "win32", "layout", "uia", "pid", Process.GetCurrentProcess().Id);
       case "trusted": return D("ok", true, "trusted", true);
       case "browser": return D("ok", true, "name", Browser());
       case "caret": return CaretPlace();
       case "keys": return Keys();
-      case "front": return D("ok", true, "front", AppOf(Native.GetForegroundWindow()), "secureInput", false);
+      case "front": return D("ok", true, "front", AppOf(FrontNow()), "secureInput", false);
       case "activate": return Activate(Str(r, "app"));
       case "open": return Open(Str(r, "app"), Yes(r, "fresh"));
       case "ax_tree": return Tree(r);
@@ -253,7 +254,7 @@ public static class Helper {
       case "drag": return Drag(r);
       case "beside": return Beside(Yes(r, "on"));
       case "move": lock (hand) { Borrow(); MoveTo((int)Math.Round(Num(r, "x", 0)), (int)Math.Round(Num(r, "y", 0))); Native.GetCursorPos(out seen); Mark(); } return D("ok", true); // it stays there: what opens under it needs it
-      case "hush": lock (hand) { int[] ctrl = HoldKeys("ctrl"); Hold(ctrl, false); Thread.Sleep(20); Hold(ctrl, true); } return D("ok", true); // the key by which every screen reader falls silent
+      case "hush": if (AskKeys()) return D("ok", true, "silent", true); lock (hand) { int[] ctrl = HoldKeys("ctrl"); Hold(ctrl, false); Thread.Sleep(20); Hold(ctrl, true); } return D("ok", true); // the key by which every screen reader falls silent
       case "scroll": return Scroll(r);
       case "shapes": return r.ContainsKey("boxes") ? Inks(r) : r.ContainsKey("cuts") ? Cuts(r) : Shapes(Is(Get(r, "all")), Is(Get(r, "marks")));
       case "react_start": return ReactStart(r);
@@ -329,7 +330,7 @@ public static class Helper {
   static List<IntPtr> AppWindows() {
     List<IntPtr> l = new List<IntPtr>();
     Native.EnumWindows(delegate (IntPtr h, IntPtr x) {
-      if (!Native.IsWindowVisible(h) || Cloaked(h)) return true;
+      if (!Native.IsWindowVisible(h) || Cloaked(h) || Asks(h)) return true;
       if (TextOf(h).Length == 0) { Native.RECT r = RectOf(h); if (r.R - r.L < 300 || r.B - r.T < 200 || Native.GetWindow(h, 4) != IntPtr.Zero) return true; } // a welcome page can be without a title
       int ex = Native.GetWindowLong(h, -20);
       if ((ex & 0x80) != 0 || (ex & 0x08000000) != 0) return true; // tool windows, windows that never come to the front
@@ -337,6 +338,56 @@ public static class Helper {
       l.Add(h); return true;
     }, IntPtr.Zero);
     return l;
+  }
+  // ---------------------------------------------------------------- questions of the system
+  // Windows itself asks the person for a permission or a password, in a window that belongs to a program of its own. That answer is theirs, whatever the job says and whatever the AI
+  // writes: nothing is clicked in such a window, no key goes to it, and it never counts as the app in front. `May` refuses a whole command before anything of it is done; `Mouse` and
+  // `Press`, by which everything goes that is sent, are the last gate. A program is known by its file, never by the title of a window. On a screen of its own, as Windows shows the
+  // question for an administrator's rights by default, nothing can be seen or pressed anyway (`Dark`).
+  // Not known here, because their program does a lot more or could not be found out: the question whether an app may use the camera, the microphone or the place, that of the firewall,
+  // and the warning about a program from the internet (SmartScreen).
+  static readonly string[] ASKERS = { "consent.exe", "credentialuibroker.exe" };
+  const string ASKS = "Windows asks the person something there, and that answer is theirs";
+  static readonly string standIn = (Environment.GetEnvironmentVariable("SWOOPDIVE_TEST_ASKER") ?? "").ToLowerInvariant(); // only for the tests: the file name of a program that plays such a question; the app never hands it on
+  static readonly string systemFolder = Environment.GetFolderPath(Environment.SpecialFolder.Windows).TrimEnd('\\') + "\\";
+  static readonly Dictionary<uint, long> judged = new Dictionary<uint, long>(); // for a second only: Windows gives the number of a program that has ended to the next one
+  static volatile bool leave; // the user answers these themselves (a setting, with every request); false, the default and the owner's decision: such a window is a window like any other
+  static bool AsksPid(uint pid) {
+    if (!leave || pid == 0) return false; long now = clock.ElapsedMilliseconds, v; lock (judged) if (judged.TryGetValue(pid, out v) && now < Math.Abs(v)) return v > 0;
+    string path = "", file = ""; IntPtr p = Native.OpenProcess(0x1000, false, pid);
+    if (p != IntPtr.Zero) { StringBuilder b = new StringBuilder(1024); uint n = 1024; if (Native.QueryFullProcessImageName(p, 0, b, ref n)) path = b.ToString(); Native.CloseHandle(p); }
+    if (path.Length > 0) file = Path.GetFileName(path).ToLowerInvariant();
+    else try { using (Process q = Process.GetProcessById((int)pid)) file = q.ProcessName.ToLowerInvariant() + ".exe"; } catch (Exception) { } // one with higher rights does not say where it lies, but its name can be had
+    bool yes = (Array.IndexOf(ASKERS, file) >= 0 && (path.Length == 0 || path.StartsWith(systemFolder, StringComparison.OrdinalIgnoreCase))) || (standIn.Length > 0 && file == standIn);
+    lock (judged) { if (judged.Count > 400) judged.Clear(); judged[pid] = yes ? now + 1000 : -(now + 1000); }
+    return yes;
+  }
+  static bool Asks(IntPtr h) { return h != IntPtr.Zero && AsksPid(PidOf(h)); }
+  static bool AskAt(int x, int y) { IntPtr h = RootAt(x, y); return h != IntPtr.Zero && (Asks(h) || Asks(Native.GetAncestor(h, 2))); }
+  static bool AskKeys() { return Asks(Native.GetForegroundWindow()); }
+  /// The app in front; when a question lies there, the one below it.
+  static IntPtr FrontNow() { IntPtr f = Native.GetForegroundWindow(); if (!Asks(f)) return f; foreach (IntPtr h in AppWindows()) if (!Native.IsIconic(h)) return h; return IntPtr.Zero; }
+  /// The question that is open, by the number of its window; null when there is none, or none of it can be seen.
+  static object AskOpen() {
+    IntPtr found = IntPtr.Zero;
+    Native.EnumWindows(delegate (IntPtr h, IntPtr l) {
+      if (!Native.IsWindowVisible(h) || Native.IsIconic(h) || Cloaked(h) || !Asks(h)) return true; Native.RECT w = RectOf(h); if (w.R - w.L < 40 || w.B - w.T < 30) return true;
+      int mx = (w.L + w.R) / 2, my = (w.T + w.B) / 2; int[][] at = { new int[] { mx, my }, new int[] { w.L + 12, w.T + 12 }, new int[] { w.R - 12, w.T + 12 }, new int[] { w.L + 12, w.B - 12 }, new int[] { w.R - 12, w.B - 12 } };
+      foreach (int[] q in at) if (AskAt(q[0], q[1])) { found = h; return false; } return true;
+    }, IntPtr.Zero);
+    if (found == IntPtr.Zero) return null; return D("id", found.ToInt64(), "keys", AskKeys());
+  }
+  /// Before a command: nothing of it is done when it would end in a question.
+  static void May(string cmd, Dictionary<string, object> r) {
+    bool no = false; double pid = Num(r, "pid", 0); int x = (int)Math.Round(Num(r, "x", 0)), y = (int)Math.Round(Num(r, "y", 0));
+    if (pid > 0 && Array.IndexOf(new string[] { "click", "scroll", "type", "key" }, cmd) >= 0) no = AsksPid((uint)pid);
+    else if (cmd == "click" || ((cmd == "scroll" || cmd == "react_start") && r.ContainsKey("x"))) no = AskAt(x, y);
+    else if (cmd == "drag") {
+      no = AskAt(x, y) || AskAt((int)Math.Round(Num(r, "x2", 0)), (int)Math.Round(Num(r, "y2", 0))); object[] through = Get(r, "through") as object[];
+      if (!no && through != null) foreach (object o in through) { object[] q = o as object[]; if (q != null && q.Length >= 2 && AskAt((int)Num(q[0], 0), (int)Num(q[1], 0))) { no = true; break; } }
+    }
+    if (!no && (cmd == "type" || cmd == "key" || cmd == "paste" || (cmd == "react_start" && Str(r, "combo").Length > 0))) no = pid <= 0 && AskKeys();
+    if (no) throw new HelperError("system_asks", ASKS);
   }
   static readonly Dictionary<string, IntPtr> opened = new Dictionary<string, IntPtr>(); // names that `open` was asked for -> the window that came
   [DllImport("user32.dll")] static extern bool IsWindow(IntPtr h);
@@ -355,7 +406,7 @@ public static class Helper {
     return yes;
   }
   static IntPtr WindowOf(string name) {
-    string q = name.Trim(); if (q.Length == 0) return Native.GetForegroundWindow();
+    string q = name.Trim(); if (q.Length == 0) return FrontNow();
     string low = q.ToLowerInvariant();
     IntPtr mine; if (opened.TryGetValue(low, out mine)) { if (IsWindow(mine) && !Cloaked(mine)) return mine; opened.Remove(low); }
     if (low.EndsWith(".exe")) low = low.Substring(0, low.Length - 4);
@@ -385,6 +436,7 @@ public static class Helper {
     }
   }
   static bool Raise(IntPtr h) {
+    if (AskKeys()) return false; // the question keeps its place until the person has answered it
     if (!Front(h)) try { CloseMenus(); } catch (HelperError) { }
     bool silent = Mute(h); if (Native.IsIconic(h)) { if (silent) Native.ShowWindowAsync(h, 9); else Native.ShowWindow(h, 9); }
     for (int k = 0; k < (silent ? 2 : 4) && !Front(h); k++) {
@@ -707,10 +759,11 @@ public static class Helper {
   }
   static Dictionary<string, object> Hit(Dictionary<string, object> r) {
     Native.POINT p; p.X = (int)Num(r, "x", 0); p.Y = (int)Num(r, "y", 0);
+    if (AskAt(p.X, p.Y)) { Dictionary<string, object> below = AppOf(FrontNow()); return D("ok", true, "hit", false, "asks", true, "app", below, "pid", below["pid"]); } // whose window it is, and nothing of what stands in it
     IntPtr h = Native.WindowFromPoint(p), root = h == IntPtr.Zero ? h : Native.GetAncestor(h, 2);
     AutomationElement e = null;
     if (!Mute(root)) try { e = At(p.X, p.Y); } catch (Exception) { e = null; }
-    Dictionary<string, object> app = AppOf(root != IntPtr.Zero ? root : Native.GetForegroundWindow());
+    Dictionary<string, object> app = AppOf(root != IntPtr.Zero ? root : FrontNow());
     if (e == null) return D("ok", true, "hit", false, "app", app, "pid", app["pid"]);
     List<AutomationElement> one = new List<AutomationElement>(); one.Add(e); string snap = Keep(one);
     Dictionary<string, object> n = Node(e, 0, -1, 0, null); n["snap"] = snap;
@@ -724,7 +777,7 @@ public static class Helper {
     AutomationElement e; if (els[i] == null) throw new HelperError("busy", "the program does not answer");
     try { e = els[i].GetUpdatedCache(Ask(TreeScope.Element)); } catch (Exception) { throw new HelperError("stale", "element " + i + " of " + snap + " is gone"); }
     Dictionary<string, object> n = Node(e, i, -1, 0, null), res = D("ok", true, "snap", snap, "index", i, "node", n);
-    string action = Str(r, "action"); object p;
+    string action = Str(r, "action"); object p; bool theirs = false; try { theirs = AsksPid((uint)e.Current.ProcessId); } catch (Exception) { } if (theirs && action != "refresh" && action != "text") throw new HelperError("system_asks", ASKS);
     switch (action) {
       case "refresh": return res;
       case "show": // scrolled out of view: its app brings it there. Nothing is pressed.
@@ -758,6 +811,7 @@ public static class Helper {
   static void Mark() { lastPost = Native.GetTickCount(); posted = true; Native.GetCursorPos(out lastPoint); }
   static readonly int INPUT_SIZE = Marshal.SizeOf(typeof(Native.INPUT));
   static void Mouse(uint flags, int dx, int dy, int data) {
+    if ((flags & (0x02u | 0x08u | 0x20u | 0x0800u | 0x1000u)) != 0) { Native.POINT q; if (Native.GetCursorPos(out q) && AskAt(q.X, q.Y)) throw new HelperError("system_asks", ASKS); } // a button that goes down, or the wheel; one that comes up always may
     Native.INPUT[] a = new Native.INPUT[1]; a[0].type = 0; a[0].u.mi.dwFlags = flags; a[0].u.mi.dx = dx; a[0].u.mi.dy = dy; a[0].u.mi.mouseData = unchecked((uint)data); a[0].u.mi.dwExtraInfo = MARK;
     if (Native.SendInput(1, a, INPUT_SIZE) != 1) throw new HelperError("blocked", "Windows did not take the input (is the screen locked, or an administrator window in front?)");
   }
@@ -940,7 +994,7 @@ public static class Helper {
   static Native.INPUT KeyInput(int vk, bool up) {
     Native.INPUT a = new Native.INPUT(); a.type = 1; a.u.ki.wVk = (ushort)(vk & 0xFF); a.u.ki.wScan = (ushort)Native.MapVirtualKey((uint)(vk & 0xFF), 0); a.u.ki.dwFlags = (up ? 2u : 0u) | (EXTENDED.Contains(vk) ? 1u : 0u); a.u.ki.dwExtraInfo = MARK; return a;
   }
-  static void Press(params Native.INPUT[] a) { if (Native.SendInput((uint)a.Length, a, INPUT_SIZE) != a.Length) throw new HelperError("blocked", "Windows did not take the keys (is the screen locked, or an administrator window in front?)"); }
+  static void Press(params Native.INPUT[] a) { if (AskKeys()) foreach (Native.INPUT i in a) if ((i.u.ki.dwFlags & 2) == 0) throw new HelperError("system_asks", ASKS); if (Native.SendInput((uint)a.Length, a, INPUT_SIZE) != a.Length) throw new HelperError("blocked", "Windows did not take the keys (is the screen locked, or an administrator window in front?)"); }
   static IntPtr Focused(int pid) {
     if (!Mute(Native.GetForegroundWindow())) try { AutomationElement fe = AutomationElement.FocusedElement; if (fe != null) { IntPtr h = new IntPtr(fe.Current.NativeWindowHandle); if (h != IntPtr.Zero && PidOf(h) == pid) return h; } } catch (Exception) { }
     IntPtr fg = Native.GetForegroundWindow(); if (fg != IntPtr.Zero && RealPid(fg) == pid) return fg;
@@ -972,7 +1026,7 @@ public static class Helper {
   static readonly System.Text.RegularExpressions.Regex CONTENT = new System.Text.RegularExpressions.Regex("DesktopChildSiteBridge|DesktopWindowContentBridge|InputSiteWindow");
   static void Rested(IntPtr f) { if (f != IntPtr.Zero) lock (awake) awake[f] = PidOf(f); }
   /// Does the window in front take keys? Answered at once, so whoever waits for it can still be stopped.
-  static Dictionary<string, object> Keys() { IntPtr f = Native.GetForegroundWindow(); int left = Asleep(f); return D("ok", true, "ready", left == 0, "soon", left == 1, "window", f.ToInt64(), "app", AppOf(f)); }
+  static Dictionary<string, object> Keys() { IntPtr f = FrontNow(); int left = Asleep(f); return D("ok", true, "ready", left == 0, "soon", left == 1, "window", f.ToInt64(), "app", AppOf(f)); }
   /// Before keys are sent, whoever asks for them: what is still to come gets a moment. Never into a window where nobody is there to take them.
   static void Awake() {
     IntPtr f = IntPtr.Zero; int left; long first = clock.ElapsedMilliseconds, from = first;
@@ -1787,6 +1841,7 @@ public static class Helper {
   /// The click or the key; what stood in the way, or nothing. Under the lock of `acting`.
   static string Act(Reflex f, double x, double y, double vx, double vy, double shown, double since) {
     if (!SamePage(f)) return ""; bool keys = f.combo.Length > 0; int px, py; Ahead(f, x, y, vx, vy, shown, out px, out py);
+    if (keys ? AskKeys() : AskAt(px, py)) return ASKS;
     uint front = RealPid(Native.GetForegroundWindow()); // 0: just changing
     if (f.pid != 0 && front == f.pid) f.inFront = true; else if (f.pid != 0 && front != 0 && (keys || f.inFront)) return "another app came to the front";
     if (!keys) {
@@ -1854,10 +1909,11 @@ public static class Helper {
   }
   static Dictionary<string, object> WatchStatus(int age) { lock (watch) if (watching) Grab(age); return Status(); }
   static Dictionary<string, object> Status() {
+    object asks = watching ? AskOpen() : null;
     lock (watch) {
       long now = clock.ElapsedMilliseconds;
       return D("ok", true, "watching", watching, "frames", frames, "changedCells", changedCells, "stillMs", (int)(now - changeAt), "frameAgeMs", frames > 0 ? (int)(now - frameAt) : -1, "fps", fps, "width", area.Width, "height", area.Height,
-        "pointsWidth", area.Width, "pointsHeight", area.Height, "originX", area.X, "originY", area.Y, "error", watchError, "dark", watching ? (Dark().Length > 0 ? Dark() : watchError.Length > 0 ? "broken" : "") : "", "changeId", changeFrame, "frameId", watchError.Length > 0 ? 0 : frames, "capturedAt", keptAt);
+        "pointsWidth", area.Width, "pointsHeight", area.Height, "originX", area.X, "originY", area.Y, "error", watchError, "dark", watching ? (Dark().Length > 0 ? Dark() : watchError.Length > 0 ? "broken" : "") : "", "changeId", changeFrame, "frameId", watchError.Length > 0 ? 0 : frames, "capturedAt", keptAt, "asks", asks);
     }
   }
   static List<Rectangle> Rects(object v) {

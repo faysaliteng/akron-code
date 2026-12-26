@@ -5024,4 +5024,6 @@
 "edited files":"Dateien bearbeitet",
 "used SwoopDive":"SwoopDive benutzt",
 "Needs a key":"Braucht einen Schlüssel",
-"Ready once you add a free key in Settings → Models & Accounts, for example from Groq or Google.":"Bereit, sobald du unter Einstellungen → Modelle & Konten einen kostenlosen Schlüssel einträgst, zum Beispiel von Groq oder Google."}
+"Ready once you add a free key in Settings → Models & Accounts, for example from Groq or Google.":"Bereit, sobald du unter Einstellungen → Modelle & Konten einen kostenlosen Schlüssel einträgst, zum Beispiel von Groq oder Google.",
+"Let SwoopDive answer what the computer itself asks":"SwoopDive darf beantworten, was der Computer selbst fragt",
+"Permissions and password windows of the system. On: SwoopDive works there as in any other window. Off: they stay yours, SwoopDive presses nothing there and waits for your answer when it can't go on without it.":"Berechtigungen und Passwortfenster des Systems. An: SwoopDive arbeitet dort wie in jedem anderen Fenster. Aus: Sie bleiben dir überlassen, SwoopDive drückt dort nichts und wartet auf deine Antwort, wenn es ohne sie nicht weitergeht."}

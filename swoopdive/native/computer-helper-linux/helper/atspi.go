@@ -1080,10 +1080,14 @@ func (s *Screen) lastSeen(w Win, x, y int) (*Node, [2]int) {
 func (s *Screen) hit(r D) D {
 	x, y := int(num(r, "x", 0)), int(num(r, "y", 0))
 	w, ok := s.winAt(x, y)
-	if !ok {
+	if asks := ok && asksPid(w.Pid); !ok || asks { // of a question only that it is one, and nothing of what stands in it
 		f, _ := s.front()
 		app := s.appOf(f)
-		return D{"ok": true, "hit": false, "app": app, "pid": app["pid"]}
+		res := D{"ok": true, "hit": false, "app": app, "pid": app["pid"]}
+		if asks {
+			res["asks"] = true
+		}
+		return res
 	}
 	app := s.appOf(w)
 	none := D{"ok": true, "hit": false, "app": app, "pid": app["pid"]}
@@ -1195,6 +1199,9 @@ func (s *Screen) nodeCmd(r D) D {
 		fail("bad_index", "no element "+itoa(i)+" in snapshot "+snap)
 	}
 	f := h.refs[i]
+	if a := str(r, "action"); a != "refresh" && a != "text" && asksPid(h.win.Pid) {
+		fail("system_asks", asksWhy)
+	}
 	b, err := a11yBus()
 	if err != nil {
 		fail("no_a11y", err.Error())

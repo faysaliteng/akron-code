@@ -144,7 +144,7 @@ test('live: what the model types into a password field itself stands in no log a
   assert.match(typed(pc), /Chosen-by-the-model-9/); assert.ok(!JSON.stringify([pc.events, pc.ledger || [], pc.logs || []]).includes('Chosen-by-the-model-9'), 'written down somewhere');
   const gate = require('../src/gate'); const app = { name: 'Safari', bundleId: 'com.apple.Safari' }; const at = (command, element, more) => gate.decide({ command, element, app, screenText: 'Lamp shop. This site is protected by reCAPTCHA', ...more }).verdict;
   assert.strictEqual(at({ cmd: 'click', id: 'e1' }, { kind: 'button', label: 'Next' }), 'allow'); assert.strictEqual(at({ cmd: 'click', id: 'e1' }, { kind: 'button', label: 'Pay now' }), 'confirm'); assert.strictEqual(at({ cmd: 'click', id: 'e1' }, { kind: 'button', label: 'Delete account' }), 'confirm');
-  assert.strictEqual(at({ cmd: 'type', text: 'rm -rf /' }, null, { app: { name: 'Terminal', bundleId: 'com.apple.Terminal' } }), 'deny');
+  assert.strictEqual(at({ cmd: 'type', text: 'rm -rf /' }, null, { app: { name: 'Terminal', bundleId: 'com.apple.Terminal' } }), 'confirm');
 });
 
 test('live: the temporary mail address: every action goes where it says, also in the words the MCP tools use', async () => {

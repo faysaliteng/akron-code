@@ -109,6 +109,7 @@ test('lines: a list that is at its end is said to be at its end, and only when i
   let q = await run(['scroll 20', 'scroll 20', 'scroll -20', 'scroll -20'], [true, false, true, false]); assert.doesNotMatch(q[0], /Nothing moved/); assert.match(q[1], /Nothing moved any more: this is its end, nothing comes after/); assert.doesNotMatch(q[2], /Nothing moved/); assert.match(q[3], /this is its beginning, nothing comes before/);
   q = await run(['scroll 20', 'scroll 20 at 300 200', 'click A'], [false, false, true]); assert.match(q[0], /does not go further down\. If another list or text is to move, say its place: scroll 20 at X Y/); assert.match(q[1], /does not go further down/); assert.doesNotMatch(q[2], /Nothing moved/);
   q = await run(['scroll 20 at 100 100', 'scroll 20 at 700 600', 'scroll 20 at 110 120'], [true, false, false]); assert.match(q[1], /does not go further down/, 'another list is another list'); assert.match(q[2], /this is its end/);
+  q = await run(['scroll 20 at 100 100\nlook', 'scroll 20 at 100 100\nwait 500 ms\nlook', 'look', 'scroll 20 at 100 100\nlook'], [true, false, false, false]); assert.doesNotMatch(q[0], /Nothing moved/); assert.match(q[1], /Nothing moved any more: this is its end/, 'also when a look follows the wheel'); assert.doesNotMatch(q[2], /Nothing moved/, 'a look alone moves nothing'); assert.match(q[3], /this is its end/);
 });
 
 test('lines: when nothing changes, the computer waits by itself first, then the whole screen is told again, and in the end the job stops', async () => {

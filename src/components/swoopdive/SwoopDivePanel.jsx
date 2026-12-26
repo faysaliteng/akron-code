@@ -151,6 +151,12 @@ export function SwoopDivePanel({ settings = null, setNotice = null }) {
     const r = await call('steer', { text: t });
     setEvents((l) => [...l.slice(-79), { at: Date.now(), type: 'swoopdive', kind: 'heard', text: t, action: r && r.action }]);
   };
+  const [answersSystem, setAnswersSystem] = useState(!settings || settings.deepdiveSystemQuestions !== false);
+  useEffect(() => { setAnswersSystem(!settings || settings.deepdiveSystemQuestions !== false); }, [settings && settings.deepdiveSystemQuestions]);
+  const pickAnswersSystem = async (on) => {
+    setAnswersSystem(on);
+    try { await window.autobot.setSettings({ deepdiveSystemQuestions: on }); } catch (e) { setAnswersSystem(!on); if (setNotice) setNotice(String((e && e.message) || e), { kind: 'warning' }); }
+  };
   const pickBackend = async (v) => {
     try { await window.autobot.setSettings({ deepdiveLiveBackend: v }); } catch (e) { if (setNotice) setNotice(String((e && e.message) || e), { kind: 'warning' }); }
     refresh();
@@ -243,6 +249,7 @@ export function SwoopDivePanel({ settings = null, setNotice = null }) {
         <label className="check" title="Keep the microphone open while SwoopDive works: speaking pauses it at once; 'stop' ends the run, 'wait' holds it, anything else steers the next step. Transcribed on this machine; nothing is recorded." data-testid="swoopdive-listen"><input type="checkbox" checked={listenOn} onChange={(e) => setListenOn(e.target.checked)} /> {listen.state === 'hearing' ? 'Hearing you…' : listen.state === 'transcribing' ? 'Understanding…' : 'Listen while working'}</label>
         <label className="check" title="Read SwoopDive's short replies aloud (on-device voice)."><input type="checkbox" checked={speak} onChange={(e) => setSpeak(e.target.checked)} disabled={running} /> Speak replies</label>
       </div>
+      <label className="check" style={{ marginTop: 6 }} title="Permissions and password windows of the system. On: SwoopDive works there as in any other window. Off: they stay yours, SwoopDive presses nothing there and waits for your answer when it can't go on without it." data-testid="swoopdive-system-questions"><input type="checkbox" checked={answersSystem} onChange={(e) => pickAnswersSystem(e.target.checked)} /> Let SwoopDive answer what the computer itself asks</label>
       {running && (
         <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 6 }} data-testid="swoopdive-steer">
           <input value={steerText} onChange={(e) => setSteerText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') steer(); }} placeholder="Tell it something while it works: 'wait', 'stop', or 'use the second result'" style={{ flex: 1 }} aria-label="Tell SwoopDive something while it works" />

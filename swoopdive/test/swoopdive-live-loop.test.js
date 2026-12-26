@@ -668,9 +668,11 @@ test('live: the prompt is the permission: no grant and no card for apps, Termina
   s.call('type', { text: 'rm old.txt\n', frame_id: last(s) }); await settle(200);
   assert.ok(h.events.some((e) => e.kind === 'confirm_pill' && /^About to run this command[^"]*$/.test(e.reason)), 'said in words for people'); assert.ok(h.now() - t0 >= 3000);
   assert.strictEqual(typed.length, 2);
-  s.call('type', { text: 'rm -rf ~\n', frame_id: last(s) }); await settle(80);
-  assert.strictEqual(s.results[s.results.length - 1].result.refused, true); assert.strictEqual(typed.length, 2);
-  h.loop.stop(); await run;
+  // One that could wipe much, and that nobody ordered: the same moment to stop it, and Stop in that time means it is never typed.
+  const pills = () => h.events.filter((e) => e.kind === 'confirm_pill').length; const before = pills();
+  s.call('type', { text: 'rm -rf ~\n', frame_id: last(s) }); for (let i = 0; i < 40 && pills() === before; i++) await settle(5);
+  assert.strictEqual(pills(), before + 1); assert.strictEqual(typed.length, 2, 'not yet typed while the moment runs');
+  h.loop.stop(); await run; assert.strictEqual(typed.length, 2);
 });
 
 test('live: before a Delete nobody is asked but the run stands still, and Stop in that time means it is not pressed', async () => {

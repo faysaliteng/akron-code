@@ -5024,4 +5024,6 @@
 "edited files",
 "used SwoopDive",
 "Needs a key",
-"Ready once you add a free key in Settings → Models & Accounts, for example from Groq or Google."]
+"Ready once you add a free key in Settings → Models & Accounts, for example from Groq or Google.",
+"Let SwoopDive answer what the computer itself asks",
+"Permissions and password windows of the system. On: SwoopDive works there as in any other window. Off: they stay yours, SwoopDive presses nothing there and waits for your answer when it can't go on without it."]

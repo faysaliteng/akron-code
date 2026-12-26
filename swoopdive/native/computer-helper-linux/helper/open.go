@@ -99,6 +99,9 @@ func (s *Screen) isFront(id uint32) bool {
 
 func (s *Screen) raise(w Win) bool {
 	x := s.x
+	if s.askKeys() { // the question keeps its place until the person has answered it
+		return false
+	}
 	for k := 0; k < 4 && !s.isFront(w.ID); k++ {
 		if k >= 2 { // the window manager does not answer to it, or there is none
 			x.Do(rq(8, 0).u32(w.ID))

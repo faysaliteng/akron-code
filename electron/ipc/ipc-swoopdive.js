@@ -74,6 +74,8 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
   const flagOn = () => { try { const f = store.getFeatures(); return !!f.deepdive && f.computerUse !== false; } catch (_) { return false; } };
   const autoApprove = () => { try { return !!store.getFeatures().autoApproveAgentTools; } catch (_) { return false; } };
   const settings = () => { try { return (store && typeof store.getSettings === 'function' && store.getSettings()) || {}; } catch (_) { return {}; } };
+  // What the computer itself asks (a permission, its password): SwoopDive answers there, unless the user has taken that back in the settings.
+  const answersSystem = () => settings().deepdiveSystemQuestions !== false;
   // The journal rests under the data folder, its lines encrypted with the OS keychain where Electron offers it, expiring after 7 days.
   const journal = swoopdive.createJournal({ ...(journalDir ? { dir: journalDir } : {}), cipher: journalDir ? null : host.journalCipher() });
   const grants = swoopdive.createGrants(grantsFile ? { file: grantsFile } : {});
@@ -100,7 +102,7 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
 
   function theNative() {
     if (native) return native;
-    const n = typeof createNative === 'function' ? createNative() : swoopdive.createNativeFor({ platform, helperDir });
+    const n = typeof createNative === 'function' ? createNative() : swoopdive.createNativeFor({ platform, helperDir, leaveAsks: () => !answersSystem() });
     // Escape is also the user's stop key while SwoopDive works. An Escape that SwoopDive presses itself has to reach the
     // app and must not stop the run, so that shortcut is set aside for the moment of the press.
     const own = {};
@@ -181,7 +183,7 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
     const eng = engine();
     const nat = theNative();
     agent = swoopdive.createAgent({
-      platform, native: nat, engine: eng, model: theModel(), journal, grants, enabled: flagOn,
+      platform, native: nat, engine: eng, model: theModel(), journal, grants, enabled: flagOn, systemQuestions: answersSystem,
       monitor: monitorDep !== undefined ? monitorDep : (nat && nat.monitorBin ? swoopdive.createMonitor({ binPath: nat.monitorBin(), ...(nat.monitorSpawn ? { spawnFn: nat.monitorSpawn } : {}) }) : null),
       watcher: watcherDep, judge: judgeDep, realtime,
       web: webDep !== undefined ? webDep : swoopdive.createWebSurface({ browser: (() => { try { return require('../browser'); } catch (_) { return null; } })() }),
@@ -318,7 +320,7 @@ function register({ ipcMain, electron = null, computer, computeruse, pendingComp
       createAgent: (o) => {
         const nat = theNative();
         const a = (createStepAgent || swoopdive.createAgent)({
-          ...o, platform, native: nat, enabled: flagOn, openApp: theOpenApp(), excludeBundle: ownBundle, ownPid: process.pid, ownName: 'Akron', hud: hudHooks, audit: theAudit, mail: theMail(),
+          ...o, platform, native: nat, enabled: flagOn, systemQuestions: answersSystem, openApp: theOpenApp(), excludeBundle: ownBundle, ownPid: process.pid, ownName: 'Akron', hud: hudHooks, audit: theAudit, mail: theMail(),
           asksFirst: abilities.asksFirst, saidBefore: abilities.saidBefore,
           emit: (e) => { hand(e); minded(e); sign.emit(e); if (e && e.kind === 'ended' && e.status === 'stopped') { try { require('../swoopdive-drive').stop(); } catch (_) {} } }, // Esc twice: the AI is not waited for
           ...(monitorDep !== undefined ? { monitor: monitorDep } : {}), ...(watcherDep !== undefined ? { watcher: watcherDep } : {}),

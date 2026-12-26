@@ -5024,4 +5024,6 @@
 "edited files":"编辑了文件",
 "used SwoopDive":"使用了 SwoopDive",
 "Needs a key":"需要密钥",
-"Ready once you add a free key in Settings → Models & Accounts, for example from Groq or Google.":"在“设置 → 模型与账户”中添加免费密钥后即可使用，例如 Groq 或 Google 的密钥。"}
+"Ready once you add a free key in Settings → Models & Accounts, for example from Groq or Google.":"在“设置 → 模型与账户”中添加免费密钥后即可使用，例如 Groq 或 Google 的密钥。",
+"Let SwoopDive answer what the computer itself asks":"让 SwoopDive 回答电脑自身提出的询问",
+"Permissions and password windows of the system. On: SwoopDive works there as in any other window. Off: they stay yours, SwoopDive presses nothing there and waits for your answer when it can't go on without it.":"系统的权限和密码窗口。开启：SwoopDive 在其中像在其他窗口中一样操作。关闭：这些窗口由你处理，SwoopDive 不会在其中点击任何内容，无法继续时会等待你的回答。"}

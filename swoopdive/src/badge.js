@@ -93,6 +93,7 @@ function createSign(badge, onEvent = () => {}) {
       if (e.kind === 'started') title = e.show ? 'SwoopDive is showing you how' : '';
       if (e.kind === 'ended') endedWell = e.status === 'done' || /\(answered\)/.test(e.message || ''); // a question that needed only an answer was not stopped
       else if (e.kind === 'paused') { badge.show(e.dark ? `Paused: ${e.reason}. I go on when ${e.until}` : e.still ? 'Still paused: let go of mouse and keyboard, and I go on' : beside === 'app' ? 'Paused while you work in this app. Let go, and I go on' : beside ? 'Paused while you click or type. Let go, and I go on' : 'Paused. Let go of mouse and keyboard, and I go on', title); if (badge.dim) badge.dim(); else badge.click(); } else if (e.kind === 'resumed') working();
+      else if (e.kind === 'system_asks') badge.show(e.reason, title);
       onEvent(e);
     },
   };

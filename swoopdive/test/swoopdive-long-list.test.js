@@ -19,3 +19,12 @@ test('a long list: an entry in view is clicked at once; one that cannot be broug
   const a = await pick('09:00', () => {}); assert.ok(!a.r.isError, text(a.r)); assert.strictEqual(a.w.did.some((d) => d[0] === 'type' || d[0] === 'scroll'), false); assert.deepStrictEqual(a.w.did.filter((d) => d[0] === 'click').map((c) => c[1]), ['09:00']);
   const b = await pick('16:30', () => {}); assert.ok(b.r.isError); assert.match(text(b.r), /below the edge of the screen/); assert.strictEqual(b.w.did.some((d) => d[0] === 'click'), false);
 });
+test('a list that has closed: the entry the AI was told of is not looked for elsewhere, the AI hears that the list is gone, and the list can be opened again', async (t) => {
+  const { ui, B } = require('./helpers/screen'); let open = false; const M = (title, y) => ({ role: 'AXMenuItem', title, x: 300, y, w: 120, h: 22 });
+  const u = ui({ inWords: true, controls: () => [B('Delete', 60, 100), { role: 'AXPopUpButton', title: 'Actions', x: 300, y: 100, w: 120, h: 28 }, ...(open ? [M('Rename', 140), M('Delete', 164)] : [])], onClick: (c, o, w) => { open = !!c && c.title === 'Actions'; w.changed(); } }); t.after(() => u.tools.close()); const step = (o) => u.tools.call('swoopdive_step', o); const clicks = () => u.did.filter((d) => d[0] === 'click').map((d) => [d[1], d[2]]);
+  await u.tools.call('swoopdive_start', { task: 'Delete it with the menu Actions', app: 'Safari' }); assert.match((await step({ action: 'click', name: 'Actions' })).screen, /"Delete" menu item/);
+  open = false; u.changed(); const no = await step({ action: 'click', name: 'Delete' }); assert.ok(no.isError, text(no)); assert.match(text(no), /"Delete" stood in a list that has closed meanwhile, so nothing was clicked\. Open that list again/); assert.deepStrictEqual(clicks(), [['Actions', 360]]);
+  await step({ action: 'click', name: 'Actions' }); const yes = await step({ action: 'click', name: 'Delete' }); assert.ok(!yes.isError, text(yes)); assert.deepStrictEqual(clicks().slice(1), [['Actions', 360], ['Delete', 360]]);
+  // After that the button of the window is meant again.
+  assert.ok(!(await step({ action: 'click', name: 'Delete' })).isError); assert.deepStrictEqual(clicks().pop(), ['Delete', 110]); await u.tools.call('swoopdive_stop', {});
+});

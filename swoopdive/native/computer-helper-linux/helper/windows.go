@@ -270,7 +270,7 @@ func proper(w Win) bool {
 func (s *Screen) appWindows() []Win {
 	var l []Win
 	for _, w := range s.windows() {
-		if proper(w) {
+		if proper(w) && !asksPid(w.Pid) {
 			l = append(l, w)
 		}
 	}
@@ -312,6 +312,14 @@ func (s *Screen) front() (Win, bool) {
 	}
 	d := s.describe([]uint32{id})
 	if len(d) == 0 {
+		return Win{}, false
+	}
+	if asksPid(d[0].Pid) { // a question of the system lies there: the app in front is the one below it
+		for _, w := range s.appWindows() {
+			if !w.Hidden {
+				return w, true
+			}
+		}
 		return Win{}, false
 	}
 	return d[0], true

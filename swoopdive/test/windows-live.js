@@ -1,4 +1,5 @@
 'use strict';
+require('./helpers/by-hand');
 /**
  * SwoopDive on a real Windows desktop: every part of the Windows helper against real apps, then whole jobs through the
  * MCP tools. It takes over the mouse and keyboard, so it is no unit test: CI runs it on a Windows machine

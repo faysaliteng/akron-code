@@ -265,4 +265,7 @@ function getHelper() {
   return shared;
 }
 
-module.exports = { createHelperClient, getHelper, locateHelper, timeoutFor, HelperUnavailable, INPUT_CMDS, BIN_NAME };
+/** `leaveAsks()`: the user answers the questions of the computer itself (a setting, off unless they say so). It goes with every request, so a helper that was started anew knows it too. */
+function withAsks(h, leaveAsks) { return leaveAsks ? Object.create(h, { call: { value: (cmd, args = {}, o) => h.call(cmd, leaveAsks() === true ? { ...args, leave: true } : args, o) } }) : h; }
+
+module.exports = { createHelperClient, withAsks, getHelper, locateHelper, timeoutFor, HelperUnavailable, INPUT_CMDS, BIN_NAME };

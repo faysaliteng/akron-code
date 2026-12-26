@@ -249,7 +249,7 @@ test('judge: rules first and final when not allow; tier 1 low allows, high confi
   assert.deepStrictEqual([v.verdict, v.tier], ['deny', 'reason']);
   // The rules' own verdicts are final: a terminal line never gets a second opinion.
   v = await j.judge({ ...base, app: { name: 'Terminal', bundleId: 'com.apple.Terminal' }, focused: { kind: 'text area' }, command: { cmd: 'type', text: 'rm -rf /' } });
-  assert.deepStrictEqual([v.verdict, v.tier], ['deny', 'rules']);
+  assert.deepStrictEqual([v.verdict, v.tier], ['confirm', 'rules']);
   // Typed text never reaches the judge: only its length.
   const seen = calls.filter((c) => c[0] === 'fast').map((c) => c[1]).join(' ');
   assert.ok(!/rm -rf/.test(seen));

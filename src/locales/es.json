@@ -5024,4 +5024,6 @@
 "edited files":"archivos editados",
 "used SwoopDive":"SwoopDive usado",
 "Needs a key":"Necesita una clave",
-"Ready once you add a free key in Settings → Models & Accounts, for example from Groq or Google.":"Listo en cuanto añadas una clave gratuita en Ajustes → Modelos y cuentas, por ejemplo de Groq o Google."}
+"Ready once you add a free key in Settings → Models & Accounts, for example from Groq or Google.":"Listo en cuanto añadas una clave gratuita en Ajustes → Modelos y cuentas, por ejemplo de Groq o Google.",
+"Let SwoopDive answer what the computer itself asks":"Permitir que SwoopDive responda a lo que pregunta el propio ordenador",
+"Permissions and password windows of the system. On: SwoopDive works there as in any other window. Off: they stay yours, SwoopDive presses nothing there and waits for your answer when it can't go on without it.":"Permisos y ventanas de contraseña del sistema. Activado: SwoopDive trabaja en ellas como en cualquier otra ventana. Desactivado: quedan en tus manos, SwoopDive no pulsa nada allí y espera tu respuesta cuando no puede seguir sin ella."}

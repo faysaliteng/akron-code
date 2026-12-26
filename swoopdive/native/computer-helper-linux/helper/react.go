@@ -449,6 +449,9 @@ func (s *Screen) reflexAct(f *reflexState, x, y, vx, vy, shown, since float64) s
 	}
 	keys := f.combo != ""
 	px, py := f.ahead(x, y, vx, vy, shown)
+	if keys && s.askKeys() || !keys && s.askAt(px, py) {
+		return asksWhy
+	}
 	w, _ := s.front()
 	if f.pid != 0 && w.Pid == f.pid {
 		f.inFront = true

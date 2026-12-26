@@ -29,7 +29,7 @@ import Foundation
 import ScreenCaptureKit
 import Vision
 
-let HELPER_VERSION = "1.24.2" // 1.24.2: a window is not woken while the button is held in it; 1.24.1: a click made ready also arrives after the person has changed to another app; 1.24.0: a thing is followed and places are watched beside the person too, with a pointer of its own: moves, clicks and keys go to the window that is worked in, never to the mouse or the keyboard of the person. 1.23.0: `react_start` with `to: "follow"`: the pointer stays on a thing that moves. 1.22.0: two keystrokes that no key has never follow each other (" a" and " b" of "a bad" were overtaken by the letters after them); while something is pulled on a web page with a pointer of its own, the page is told that the button is down. 1.21.0: a stream that ends by itself (locked screen, sleeping display, the user, the permission) says so and gives no picture of before; no click and no key into a locked screen; `hide`, programs whose windows are black in every picture and whose words are left out. 1.20.1: a window that only floats where menus do (SwoopDive's own box) is no open menu, so no click waits for it to close. 1.20.0: a tree asks for the actions of an element only where they say something new, and the page of an Electron program is asked for every five seconds and not with every question. 1.19.0: the keys of the number pad; `real`, modifiers pressed for a program that draws itself while the person works beside it. 1.18.0: `paste`, a long text at once; modifiers pressed as keys of their own. 1.17.0: `prose`, words that macOS does not correct. 1.16.1: `host`, the program whose floating window no click is meant for. 1.16.0: an identity of its own (Info.plist) together with `hush`. 1.15.3: a line may take its time; `hush`. 1.15.2: one process at a time prepares the word reader, and reading what came and went has a limit. 1.15.1: the arrow is lent to programs that ask macOS for it; dialogs of an app that another program started. 1.15.0: `shapes` with `marks` (small drawings that stand alone) and with `cuts` (small parts of the picture for the recogniser of icons); 1.14.1: long keys, lines and turns end with the stop, files dragged beside the person; 1.14.0: `click` with `pressMs`, `drag` with `restMs`; 1.13.2: `shapes` with `page` and `stays` says when that page is gone; 1.13.1: also while it waits; 1.13.0: a reflex ends before its next click when the page it began on is gone (`react_start` with `page`); 1.12.0: `type` with `holdMs`; 1.11.0: the words are read along while the screen changes (`ocr` with `live`), a quick reader until the accurate one is ready; 1.10.0: `ocr` reads again only what changed, `react_start`/`react_status`/`react_stop`, `shapes`, `turn`; 1.9.0: `hold`, `through`, `ax_node` with `show`; 1.8.0: `menus`, `ocr` with `find`, the word reader is loaded ahead; 1.6.0: `--badge`, `excludePid`; 1.7.0: `patch`, `ocr`, `type` with `chunks`, the display with the window in front
+let HELPER_VERSION = "1.26.0" // 1.26.0: nothing is pressed in a question of the system for a permission or a password, whatever was asked for, and such a window is never the app in front; 1.24.2: a window is not woken while the button is held in it; 1.24.1: a click made ready also arrives after the person has changed to another app; 1.24.0: a thing is followed and places are watched beside the person too, with a pointer of its own: moves, clicks and keys go to the window that is worked in, never to the mouse or the keyboard of the person. 1.23.0: `react_start` with `to: "follow"`: the pointer stays on a thing that moves. 1.22.0: two keystrokes that no key has never follow each other (" a" and " b" of "a bad" were overtaken by the letters after them); while something is pulled on a web page with a pointer of its own, the page is told that the button is down. 1.21.0: a stream that ends by itself (locked screen, sleeping display, the user, the permission) says so and gives no picture of before; no click and no key into a locked screen; `hide`, programs whose windows are black in every picture and whose words are left out. 1.20.1: a window that only floats where menus do (SwoopDive's own box) is no open menu, so no click waits for it to close. 1.20.0: a tree asks for the actions of an element only where they say something new, and the page of an Electron program is asked for every five seconds and not with every question. 1.19.0: the keys of the number pad; `real`, modifiers pressed for a program that draws itself while the person works beside it. 1.18.0: `paste`, a long text at once; modifiers pressed as keys of their own. 1.17.0: `prose`, words that macOS does not correct. 1.16.1: `host`, the program whose floating window no click is meant for. 1.16.0: an identity of its own (Info.plist) together with `hush`. 1.15.3: a line may take its time; `hush`. 1.15.2: one process at a time prepares the word reader, and reading what came and went has a limit. 1.15.1: the arrow is lent to programs that ask macOS for it; dialogs of an app that another program started. 1.15.0: `shapes` with `marks` (small drawings that stand alone) and with `cuts` (small parts of the picture for the recogniser of icons); 1.14.1: long keys, lines and turns end with the stop, files dragged beside the person; 1.14.0: `click` with `pressMs`, `drag` with `restMs`; 1.13.2: `shapes` with `page` and `stays` says when that page is gone; 1.13.1: also while it waits; 1.13.0: a reflex ends before its next click when the page it began on is gone (`react_start` with `page`); 1.12.0: `type` with `holdMs`; 1.11.0: the words are read along while the screen changes (`ocr` with `live`), a quick reader until the accurate one is ready; 1.10.0: `ocr` reads again only what changed, `react_start`/`react_status`/`react_stop`, `shapes`, `turn`; 1.9.0: `hold`, `through`, `ax_node` with `show`; 1.8.0: `menus`, `ocr` with `find`, the word reader is loaded ahead; 1.6.0: `--badge`, `excludePid`; 1.7.0: `patch`, `ocr`, `type` with `chunks`, the display with the window in front
 
 // MARK: - Output
 
@@ -82,6 +82,7 @@ func holdKeys(_ s: String) -> CGEventFlags {
 /// Only in the tests (`--play`): what would have been sent, instead of sending it, and the windows that are made up.
 var playPosted: [[String: Any]]? = nil, playWindows: [ScreenWindow]? = nil, playWoken: [Int] = []
 func postEvent(_ e: CGEvent) {
+    if Asker.bars(e.type, e.location, to: targetPid) { return }
     if playPosted != nil { playPosted!.append(["type": Int(e.type.rawValue), "to": targetPid.map { Int($0) } ?? 0, "own": false]); return }
     _ = _markSet
     lastPostAt = Date()
@@ -591,9 +592,10 @@ func frontApp() -> NSRunningApplication? {
     var v: CFTypeRef? = nil
     if AXUIElementCopyAttributeValue(sys, kAXFocusedApplicationAttribute as CFString, &v) == .success, let el = v, CFGetTypeID(el) == AXUIElementGetTypeID() {
         var pid: pid_t = 0
-        if AXUIElementGetPid(el as! AXUIElement, &pid) == .success, let ra = NSRunningApplication(processIdentifier: pid) { return ra }
+        if AXUIElementGetPid(el as! AXUIElement, &pid) == .success, let ra = NSRunningApplication(processIdentifier: pid) { return Asker.asks(pid) ? NSRunningApplication(processIdentifier: Asker.beneath()) : ra }
     }
-    return NSWorkspace.shared.frontmostApplication
+    let f = NSWorkspace.shared.frontmostApplication
+    return f.map { Asker.asks($0.processIdentifier) } == true ? NSRunningApplication(processIdentifier: Asker.beneath()) : f
 }
 func appInfo(_ ra: NSRunningApplication?) -> [String: Any] {
     guard let ra = ra else { return [:] }
@@ -623,6 +625,104 @@ func windowsNow(clear: Bool = false) -> [ScreenWindow] {
         return ScreenWindow(id: id, pid: pid_t(pid), layer: (w[kCGWindowLayer as String] as? Int) ?? 0, box: box, alpha: clear && (w[kCGWindowSharingState as String] as? Int) == 0 ? 0 : alpha) // one that lets nobody take a picture of it is not in the picture either
     }
 }
+// MARK: - Questions of the system
+//
+// macOS itself asks the person for a permission or a password, in a window that belongs to a process of its own. SwoopDive may answer there like anywhere else: that is the owner's decision and the
+// default (README, "When the computer itself asks something"). Only when the user has switched that off in the settings (`leave`, with every request) is that answer theirs, whatever the job says and whatever the AI writes:
+// nothing is clicked in such a window, no key goes to it, and it never counts as the app in front. `may` refuses a whole command before anything of it is done; `bars` is the last gate, which
+// every single event passes, also those of the reflexes. A process is known by the file it runs from, in the part of the disk that nobody can write to, never by its name or its words.
+//
+// Not known here, because their process does a lot more: the question whether a program from the internet shall be opened (CoreServicesUIAgent), the permission for notifications, which is a
+// notice like any other, and what an app draws in its own window.
+enum Asker {
+    static let files = ["UserNotificationCenter.app", "universalAccessAuthWarn.app", "SecurityAgent.bundle", "coreautha.bundle", "LocalAuthenticationRemoteService.xpc", "AuthorizationPromptService.app", "CoreLocationAgent.app", "NetAuthAgent.app", "KerberosAgent.bundle", "EscrowSecurityAlert.app", "Keychain Circle Notification.app", "AuthKitUIMacService.app", "MCXDiskAuthorization.app"]
+    static let why = "macOS asks the person something there, and that answer is theirs"
+    static var leave = false // the user answers these themselves; false: such a window is a window like any other
+    static let inApp = (Bundle.main.executablePath ?? CommandLine.arguments[0]).contains(".app/")
+    /// Only for the tests: the file of a program of ours that plays such a question. A helper that lies in an app does not listen to it.
+    static let stand = inApp ? "" : ProcessInfo.processInfo.environment["SWOOPDIVE_TEST_ASKER"] ?? ""
+    static var made: Set<pid_t>? = nil, madeFront: pid_t = 0 // the tests with made-up windows (`--play`)
+    static func isOne(_ file: String) -> Bool { (file.hasPrefix("/System/") && files.contains { file.contains("/\($0)/") }) || (!stand.isEmpty && file == stand) }
+    static func file(_ pid: pid_t) -> String { var b = [CChar](repeating: 0, count: 4096); return proc_pidpath(pid, &b, UInt32(b.count)) > 0 ? String(cString: b) : "" }
+    static func asks(_ pid: pid_t) -> Bool { if let m = made { return m.contains(pid) }; return leave && pid > 0 && isOne(file(pid)) }
+    /// SwoopDive may answer: the window of the question that it clicked last. Its program belongs to another user of the system and takes nothing that is sent to it alone, so the
+    /// computer's own mouse and keyboard do it, as a hand does, for as long as that window is open and nothing else has been clicked.
+    static var byHand: (win: Int, pid: pid_t)? = nil
+    static func handles(_ w: ScreenWindow?) -> Bool { guard !leave, made == nil, let w = w, isOne(file(w.pid)) else { return false }; return true }
+    static func stillOpen() -> Bool { guard let q = byHand else { return false }; if leave || !windowsNow().contains(where: { $0.id == q.win }) { byHand = nil; return false }; return true }
+    /// Would a key go there? Otherwise it would land in whatever the person has in front.
+    static func hasKeys(_ q: pid_t) -> Bool {
+        if isRealFront(q) || IsSecureEventInputEnabled() { return true }; let sys = AXUIElementCreateSystemWide(); AXUIElementSetMessagingTimeout(sys, 0.2); var v: CFTypeRef? = nil, pid: pid_t = 0
+        guard AXUIElementCopyAttributeValue(sys, kAXFocusedApplicationAttribute as CFString, &v) == .success, let el = v, CFGetTypeID(el) == AXUIElementGetTypeID(), AXUIElementGetPid(el as! AXUIElement, &pid) == .success else { return false }
+        return pid == q
+    }
+    private static let lock = NSLock()
+    private static var kept: (at: Date, all: [ScreenWindow], asked: Bool) = (.distantPast, [], false)
+    /// The windows on the screen, the front one first, not older than `ms`, and nothing at all while none of them asks: that is nearly always.
+    static func windows(_ ms: Double = 30) -> [ScreenWindow] {
+        lock.lock(); defer { lock.unlock() }
+        if playWindows != nil || -kept.at.timeIntervalSinceNow * 1000 > ms { let all = windowsNow(); var known: [pid_t: Bool] = [:]; kept = (Date(), all, all.contains { w in guard w.box.width >= 40, w.box.height >= 30 else { return false }; if let k = known[w.pid] { return k }; let k = asks(w.pid); known[w.pid] = k; return k }) }
+        return kept.asked ? kept.all : []
+    }
+    /// The question that lies at a point, as the picture shows it: the first window there that is not one of the clear ones over everything.
+    static func at(_ p: CGPoint) -> ScreenWindow? {
+        let all = windows(); if all.isEmpty { return nil }; let over = covering(all)
+        for w in all where w.box.contains(p) && !over.contains(w.id) && !isHidden(w.pid) { if w.box.width >= 40, asks(w.pid) { return w }; if w.pid == ownApp || (w.layer >= 0 && w.layer < 20 && isApp(w.pid)) { return nil } }
+        return nil
+    }
+    /// Has a question the keyboard? One for a password takes it without being the app in front; that the keys are kept secret then gives it away.
+    static func keyboard() -> Bool {
+        let l = windows(100).filter { asks($0.pid) }; if l.isEmpty { return false }
+        if made != nil { return asks(madeFront) }
+        if l.contains(where: { isRealFront($0.pid) }) || (IsSecureEventInputEnabled() && l.contains { let f = file($0.pid); return f.contains("/SecurityAgent.bundle/") || f.contains("/coreautha.bundle/") }) { return true }
+        let sys = AXUIElementCreateSystemWide(); AXUIElementSetMessagingTimeout(sys, 0.2); var v: CFTypeRef? = nil, pid: pid_t = 0
+        guard AXUIElementCopyAttributeValue(sys, kAXFocusedApplicationAttribute as CFString, &v) == .success, let el = v, CFGetTypeID(el) == AXUIElementGetTypeID(), AXUIElementGetPid(el as! AXUIElement, &pid) == .success else { return false }
+        return asks(pid)
+    }
+    /// The question that is open now, by the number of its window; nothing while others lie over all of it.
+    static func open() -> [String: Any]? {
+        for w in windows(100) where w.box.width >= 40 && w.box.height >= 30 && asks(w.pid) {
+            let b = w.box.insetBy(dx: Swift.min(12, w.box.width / 4), dy: Swift.min(12, w.box.height / 4))
+            if [CGPoint(x: b.midX, y: b.midY), CGPoint(x: b.minX, y: b.minY), CGPoint(x: b.maxX, y: b.minY), CGPoint(x: b.minX, y: b.maxY), CGPoint(x: b.maxX, y: b.maxY)].contains(where: { at($0)?.id == w.id }) { return ["id": w.id, "keys": keyboard()] }
+        }
+        return nil
+    }
+    /// What is in front when the question is left out: the app of the topmost window that an app has. 0: there is none.
+    static func beneath() -> pid_t { windowsNow().first { $0.layer == 0 && $0.box.width > 60 && $0.box.height > 60 && isApp($0.pid) && !asks($0.pid) }?.pid ?? 0 }
+    /// Which question has the front, so that it gets it back when an app of SwoopDive takes it by itself.
+    static func inFront() -> pid_t? { windows(100).first { asks($0.pid) && isRealFront($0.pid) }?.pid }
+    /// Before a reflex: what stands in the way, or nothing. Without a place it is a key.
+    static func stops(_ click: CGPoint?) -> String { if let p = click { return at(p) != nil ? why : "" }; return !beside && keyboard() ? why : "" }
+    /// Before a command: nothing of it is done when it would end in a question.
+    static func may(_ cmd: String, _ req: [String: Any]) throws {
+        let no = { (yes: Bool) throws in if yes { throw bad("system_asks", why) } }
+        if let p = targetPid { try no(["click", "down", "drag", "scroll", "type", "paste", "key"].contains(cmd) && asks(p)) }
+        switch cmd {
+        case "click", "down", "scroll": if req["menu"] as? Bool != true { try no(at(point(req)) != nil) }
+        case "drag": if req["only"] as? Bool != true { try no(([point(req), point(req, "x2", "y2")] + ((req["through"] as? [[Any]]) ?? []).filter { $0.count >= 2 }.map { CGPoint(x: num($0[0]), y: num($0[1])) }).contains { at($0) != nil }) }
+        case "key", "type", "paste": try no(!beside && targetPid == nil && keyboard())
+        case "activate", "ax_press": if let ra = runningApp(text(req["app"])) { try no(asks(ra.processIdentifier)) }
+        default: break
+        }
+    }
+    private static var cut = false, cutKey = false
+    static var barred = false // something was held back since this was last looked at
+    /// The last gate. A button or a key that comes up is let through, unless it never went down.
+    static func bars(_ t: CGEventType, _ p: CGPoint, to pid: pid_t?) -> Bool {
+        var no = false; let there = { () -> Bool in pid.map { asks($0) } == true || at(p) != nil }
+        switch t {
+        case .leftMouseDown, .rightMouseDown, .otherMouseDown: no = there(); cut = no
+        case .leftMouseUp, .rightMouseUp, .otherMouseUp: no = cut; cut = false
+        case .leftMouseDragged, .rightMouseDragged, .otherMouseDragged: no = cut
+        case .scrollWheel: no = there()
+        case .keyDown: no = pid.map { asks($0) } ?? (!windows(100).isEmpty && keyboard()); cutKey = no
+        case .keyUp: no = cutKey; cutKey = false
+        default: break
+        }
+        if no { barred = true }; return no
+    }
+}
+
 /// Is a small window of the app open right below or above this field, as Safari's list of accounts is?
 func listAt(_ field: CGRect, pid: pid_t) -> Bool {
     windowsNow().contains { w in
@@ -801,6 +901,7 @@ func fieldOpens(_ pid: pid_t, _ s: String) {
 var ownEvents = 0, pressedAt: Date? = nil // since when a button of SwoopDive's own is down in some window
 func postOwn(_ type: CGEventType, _ p: CGPoint, _ b: CGMouseButton, clicks: Int64, to w: ScreenWindow) {
     let kinds: [CGEventType: NSEvent.EventType] = [.mouseMoved: .mouseMoved, .leftMouseDown: .leftMouseDown, .leftMouseUp: .leftMouseUp, .leftMouseDragged: .leftMouseDragged, .rightMouseDown: .rightMouseDown, .rightMouseUp: .rightMouseUp, .rightMouseDragged: .rightMouseDragged, .otherMouseDown: .otherMouseDown, .otherMouseUp: .otherMouseUp, .otherMouseDragged: .otherMouseDragged]
+    if Asker.bars(type, p, to: w.pid) { return }
     if [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(type) { pressedAt = Date() } else if [.leftMouseUp, .rightMouseUp, .otherMouseUp].contains(type) { pressedAt = nil }
     if playPosted != nil { playPosted!.append(["type": Int(type.rawValue), "to": Int(w.pid), "own": true, "win": w.id, "x": Int(p.x), "y": Int(p.y)]); return }
     let down = [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(type)
@@ -828,6 +929,7 @@ func aim(_ p: CGPoint) throws {
 /// went; within `keep` seconds it is not looked up again. Under `acting`. Says what stands in the way, or nothing.
 struct Aim { var seen: Int, pid: pid_t, to: ScreenWindow, at: Date }
 func aimOwn(_ p: CGPoint, _ pid: pid_t, _ was: inout Aim?, keep: Double = 0) -> String {
+    let asks = Asker.stops(p); if !asks.isEmpty { return asks }
     if let a = was, keep > 0, -a.at.timeIntervalSinceNow < keep, a.to.box.contains(p) { aimed = a.to; return "" }
     guard let w = windowAt(p) else { return "there is no window at that point" }
     if let a = was, a.pid == w.pid || a.seen == w.id { aimed = a.seen == w.id && a.to.id != w.id ? a.to : w; if w.layer < 100 { wake(w.pid, w.id) } } // the person may have changed to another app since the last one
@@ -887,6 +989,7 @@ func comeForward() {
     if !beside || ownApp <= 0 { return }
     if isRealFront(ownApp) { raised = ownApp; away = false; lift(); return }
     if raised == ownApp { away = true }
+    if Asker.inFront() != nil { return } // the question keeps the keyboard until it is answered; the work goes on behind it
     let idle = [CGEventType.keyDown, .leftMouseDown, .rightMouseDown, .scrollWheel].map { CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: $0) }.min() ?? 0
     if idle < (away ? 10 : raised == 0 ? 1 : 3) { return }
     guards += 1 // the one that watches over their window has nothing to bring back now
@@ -1393,6 +1496,7 @@ func axNode(_ req: [String: Any]) throws -> [String: Any] {
     // A node with no role and no frame any more was destroyed by its app: say so instead of acting on a ghost.
     if n.role.isEmpty && n.frame == nil { throw bad("stale", "element \(idx) of \(snap) is gone") }
     let action = text(req["action"]).isEmpty ? "press" : text(req["action"])
+    var whose: pid_t = 0; if AXUIElementGetPid(el, &whose) == .success, !["refresh", "text"].contains(action), Asker.asks(whose) { throw bad("system_asks", Asker.why) }
     var out: [String: Any] = ["ok": true, "snap": snap, "index": idx,
                               "node": snapNodeDict(n, index: idx, parent: -1, depth: 0, focused: false, actions: acts)]
     switch action {
@@ -1945,7 +2049,7 @@ final class Reflex {
         lock.lock(); let home = page; lock.unlock(); if let p = home, Reflex.isGone(p) { return "another page came up" }
         let since = { () -> Double in let now = mach_absolute_time(); return now > shown ? Double(now - shown) * Reflex.tick : 0 }
         let ahead = { () -> CGPoint in v.x == 0 && v.y == 0 ? seen : CGPoint(x: seen.x + v.x * (since() + self.lead), y: seen.y + v.y * (since() + self.lead)) } // lead: until the app has the click, and what it has drawn by then
-        let point = ahead()
+        let point = ahead(), asks = Asker.stops(combo.isEmpty ? point : nil); if !asks.isEmpty { return asks }
         if beside, combo.isEmpty {
             // Beside the person: to the window that lies there, as long as it is still the one it began with.
             guard let w = windowAt(point) else { return "there is no window at that point" }
@@ -2198,7 +2302,7 @@ final class Follow {
         lock.lock(); let still = now1 === t, isDown = down; lock.unlock(); if !still { return }
         if elsewhere(t.pid) { end("another app came to the front"); return }
         let now = mach_absolute_time(), since = now > shown ? Double(now - shown) * Reflex.tick : 0, fast = hypot(v.x, v.y), ahead = fast > 0.02 ? Swift.min(since + 18, t.lead / fast) : 0; var to = CGPoint(x: (seen.x + v.x * ahead).rounded(), y: (seen.y + v.y * ahead).rounded())
-        acting.lock(); defer { aimed = nil; acting.unlock() }; targetPid = nil; aimed = nil; if beside { var no = aimOwn(to, t.pid, &t.aim, keep: 0.1); if !no.isEmpty { to = CGPoint(x: seen.x.rounded(), y: seen.y.rounded()); no = aimOwn(to, t.pid, &t.aim) }; if !no.isEmpty { end(no); return }; if let g = grip, g.taken { g.letGo() } }
+        acting.lock(); defer { aimed = nil; acting.unlock() }; targetPid = nil; aimed = nil; if !beside, t.hold { let asks = Asker.stops(to); if !asks.isEmpty { end(asks); return } }; if beside { var no = aimOwn(to, t.pid, &t.aim, keep: 0.1); if !no.isEmpty { to = CGPoint(x: seen.x.rounded(), y: seen.y.rounded()); no = aimOwn(to, t.pid, &t.aim) }; if !no.isEmpty { end(no); return }; if let g = grip, g.taken { g.letGo() } }
         if t.hold && !isDown { postMouse(.mouseMoved, to, .left); sleepMs(3); postMouse(.leftMouseDown, to, .left, clicks: 1); lock.lock(); down = true; done = 1; lock.unlock() } else if hypot(to.x - posted.x, to.y - posted.y) >= 1 { postMouse(isDown ? .leftMouseDragged : .mouseMoved, to, .left) }
         lock.lock(); posted = to; lags.append(since); if lags.count > 200 { lags.removeFirst() }; spots.append([Int(to.x), Int(to.y), Int(Date().timeIntervalSince(began) * 1000)]); if spots.count > 60 { spots.removeFirst(20) }; let over = now1 !== t && now1 == nil, d = down; if over { down = false }; lock.unlock(); if over && d { lift(t, to) }
     }
@@ -2232,7 +2336,7 @@ final class Follow {
     func status() -> [String: Any] {
         lock.lock(); let t = now1; let still = t != nil && rests(t!); if still { now1 = nil; count(); why = "done" }; lock.unlock()
         if let t = t, still { let to = CGPoint(x: (watch.originX + t.at.x * watch.pointsW / Double(Swift.max(1, watch.width))).rounded(), y: (watch.originY + t.at.y * watch.pointsH / Double(Swift.max(1, watch.height))).rounded())
-            acting.lock(); targetPid = nil; aimed = nil; var no = elsewhere(t.pid) ? "another app came to the front" : ""; if beside, no.isEmpty { no = aimOwn(to, t.pid, &t.aim) }; if no.isEmpty { quickClick(to); arrow.back() }; aimed = nil; acting.unlock(); lock.lock(); if no.isEmpty { done = 1 } else { why = no }; posted = to; spots.append([Int(to.x), Int(to.y), Int(Date().timeIntervalSince(began) * 1000)]); let idle = kept.isEmpty; lock.unlock(); if idle { reflex.speed(false) } }
+            acting.lock(); targetPid = nil; aimed = nil; var no = elsewhere(t.pid) ? "another app came to the front" : ""; if no.isEmpty { no = beside ? aimOwn(to, t.pid, &t.aim) : Asker.stops(to) }; if no.isEmpty { quickClick(to); arrow.back() }; aimed = nil; acting.unlock(); lock.lock(); if no.isEmpty { done = 1 } else { why = no }; posted = to; spots.append([Int(to.x), Int(to.y), Int(Date().timeIntervalSince(began) * 1000)]); let idle = kept.isEmpty; lock.unlock(); if idle { reflex.speed(false) } }
         else if let t = t, Date() > t.until { end("time") }
         tidy()
         lock.lock(); defer { lock.unlock() }; let l = lags.sorted(); return ["ok": true, "on": now1 != nil, "done": done, "why": why, "follows": true, "lagMs": l.isEmpty ? 0 : Int(l[l.count / 2].rounded()), "lagMax": Int((l.last ?? 0).rounded()), "spots": Array(spots.suffix(8)), "lostMs": now1 == nil ? 0 : Int(Date().timeIntervalSince(now1!.seenAt) * 1000)]
@@ -2268,7 +2372,8 @@ final class Spots {
         lock.lock(); let still = rules[id] === r; lock.unlock(); if !still { return }; var why = ""
         acting.lock(); targetPid = nil; aimed = nil
         if elsewhere(r.pid) { why = "another app came to the front" }
-        else if beside, let c = r.click { why = aimOwn(c, r.pid, &r.aim) } else if beside { keysOwn() }
+        else { why = Asker.stops(r.click) }
+        if why.isEmpty, beside { if let c = r.click { why = aimOwn(c, r.pid, &r.aim) } else { keysOwn() } }
         if why.isEmpty, let c = r.click, let n = r.never { let t = nameAt(c); if !t.isEmpty, n.firstMatch(in: t, range: NSRange(t.startIndex..., in: t)) != nil { why = "there is \"\(t.prefix(60))\" at that place now" } }
         let at = mach_absolute_time(), lag = at > shown ? Double(at - shown) * Reflex.tick : 0
         if why.isEmpty { if let c = r.click { quickClick(c); arrow.back() } else { _ = try? pressCombo(r.combo, holdMs: 0) } }; targetPid = nil; aimed = nil; acting.unlock()
@@ -2284,6 +2389,7 @@ final class Spots {
         let r = Rule(x: x, y: y, want: want, combo: combo, click: click, pid: pid_t(Int(num(req["pid"], 0))), never: never, left: Swift.max(1, Swift.min(1000, Int(num(req["times"], 1)))))
         // The calm look is the one in the picture the AI saw; what has come there since then counts already.
         if let o = old, o.w == w, o.h == h { r.base = o.bgra.withUnsafeBufferPointer { Reflex.mean($0.baseAddress!, w, h, w * 4, x, y, 4) } }
+        if let c = click { let asks = Asker.stops(c); if !asks.isEmpty { throw bad("system_asks", asks) } }
         if beside, let c = click { let no = aimOwn(c, r.pid, &r.aim); if !no.isEmpty { throw bad("beside", no) } }
         lock.lock(); if rules.count >= 24, rules[id] == nil { lock.unlock(); throw bad("too_many", "24 places at most are watched at once") }; rules[id] = r; on = true; lock.unlock(); reflex.speed(true)
         now.withUnsafeBufferPointer { see($0.baseAddress!, w, h, w * 4, shown: mach_absolute_time()) }; return ["ok": true, "kind": "spots"]
@@ -2917,11 +3023,11 @@ func watchStatus() -> [String: Any] {
     if dark == "locked", watchStream != nil, watch.ended.isEmpty, #available(macOS 12.3, *) { (watchStream as? SCStream)?.stopCapture { _ in }; streamOver("locked") }
     if dark == "locked", watch.ended == "user" { watch.ended = "locked" } // the lock came a moment after the end that it caused
     if dark == "asleep", watch.ended.isEmpty { dark = "" } // see `darkLately`
-    let now = Date()
-    return ["ok": true, "watching": watchStream != nil && watch.ended.isEmpty, "ended": watch.ended, "dark": dark, "frames": watch.frames, "changedCells": watch.changedCells,
+    let now = Date(); var asks: [String: Any] = [:]; if let q = Asker.open() { asks["asks"] = q }
+    return asks.merging(["ok": true, "watching": watchStream != nil && watch.ended.isEmpty, "ended": watch.ended, "dark": dark, "frames": watch.frames, "changedCells": watch.changedCells,
             "stillMs": Int(now.timeIntervalSince(watch.lastChangeAt) * 1000), "frameAgeMs": watch.frames > 0 ? Int(now.timeIntervalSince(watch.lastFrameAt) * 1000) : -1,
             "fps": watch.fps, "width": watch.width, "height": watch.height, "pointsWidth": watch.pointsW, "pointsHeight": watch.pointsH, "originX": watch.originX, "originY": watch.originY, "error": watch.error,
-            "changeId": watch.changeFrame, "frameId": watch.keptFrame, "capturedAt": Int(watch.keptAt.timeIntervalSince1970 * 1000)]
+            "changeId": watch.changeFrame, "frameId": watch.keptFrame, "capturedAt": Int(watch.keptAt.timeIntervalSince1970 * 1000)]) { $1 }
 }
 
 // MARK: - Hit test (the live mode's grounding)
@@ -2947,6 +3053,7 @@ func insideFrame(_ el: AXUIElement, _ p: CGPoint, _ pid: pid_t) -> AXUIElement {
 }
 func axHit(_ req: [String: Any]) throws -> [String: Any] {
     try requireTrust()
+    if Asker.at(point(req)) != nil { return ["ok": true, "hit": false, "asks": true, "app": appInfo(frontApp())] } // whose window it is, and nothing of what stands in it
     let x = Float(num(req["x"])), y = Float(num(req["y"]))
     let pid = Int(num(req["pid"], 0)) > 0 ? Int(num(req["pid"], 0)) : beside ? Int(dockApp(point(req)) != nil ? dockPid() : windowAt(point(req))?.pid ?? 0) : 0
     let over = brittle.isEmpty || !NSWorkspace.shared.runningApplications.contains(where: { brittle.contains(($0.bundleIdentifier ?? "").lowercased()) }) ? nil : windowAt(point(req))
@@ -2973,7 +3080,7 @@ func axHit(_ req: [String: Any]) throws -> [String: Any] {
     var node = snapNodeDict(n, index: 0, parent: -1, depth: 0, focused: false, actions: acts)
     node["snap"] = snap
     var out: [String: Any] = ["ok": true, "hit": true, "snap": snap, "node": node, "pid": Int(owner)]
-    if owner > 0, let ra = NSRunningApplication(processIdentifier: owner) { out["app"] = appInfo(ra) }
+    if owner > 0, let ra = NSRunningApplication(processIdentifier: owner) { out["app"] = appInfo(ra); if ra.activationPolicy != .regular { out["agent"] = true } } // a window that lies over the others and never makes its program the one in front, like that for the password of the Mac
     return out
 }
 /// `rep` redrawn at the given size with a coordinate grid: thin lines every `grid` pixels, each crossing labelled "x,y".
@@ -3137,21 +3244,24 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
     if let n = req["pid"] as? NSNumber, n.intValue > 0 { targetPid = pid_t(n.intValue) } else { targetPid = nil }
     // `beside`: the app SwoopDive worked in, for a helper that has just taken over from another; 0 is the one in front.
     aimed = nil; defer { if cmd != "down" { arrow.back() } }
+    var pointerWas: CGPoint? = nil; defer { if let p = pointerWas { sleepMs(40); CGWarpMouseCursorPosition(p) } } // the person's own arrow goes back to where it was
     if let b = req["beside"] as? NSNumber { hostPid = pid_t((req["host"] as? NSNumber)?.int32Value ?? 0); if !beside { beside = true; ownApp = pid_t(b.intValue) } } else if beside, cmd != "ping" { if let a = awake { sleepAgain(a.pid, a.win); awake = nil }; beside = false; ownApp = 0; raised = 0; away = false }
     if beside, ownApp <= 0 || NSRunningApplication(processIdentifier: ownApp)?.isTerminated ?? true { ownApp = realFront()?.processIdentifier ?? 0 }
+    Asker.leave = req["leave"] as? Bool == true; Asker.barred = false; try Asker.may(cmd, req)
     var onBar = false // a click at a point of the menu bar, while that is the one of SwoopDive's app
     if beside, targetPid == nil, ["click", "down", "up", "drag", "scroll", "move", "type", "key"].contains(cmd) {
         comeForward()
-        let was = isRealFront(ownApp) ? ownApp : realFront()?.processIdentifier ?? 0
+        let was = isRealFront(ownApp) ? ownApp : Asker.inFront() ?? realFront()?.processIdentifier ?? 0
         if req["menu"] as? Bool == true { guardFront(was); wake(ownApp, keyWindow()) }
         else if cmd == "type" || cmd == "key" {
             if !ownMenu.isEmpty { ownMenu = []; if cmd == "key", ["escape", "esc"].contains(text(req["combo"]).lowercased()) { return ["ok": true] } }
-            let w = keyWindow(); targetPid = keyPid(w); wake(ownApp, w) } else if cmd == "click", point(req).y < 38, isRealFront(ownApp), ownMenuPlaces().contains(where: { $0.bar && $0.box.contains(point(req)) }) { onBar = true } else if cmd != "click" || dockApp(point(req)) == nil { ownMenu = []; let before = ownApp; try aim(point(req)); targetPid = aimed?.pid; if before != ownApp { recover(); comeForward() } }
+            if Asker.stillOpen(), let q = Asker.byHand { if !Asker.hasKeys(q.pid) { throw bad("no_keys", "the window that was clicked last does not have the keyboard: nothing was typed. Look, and click into its field first") } } else { let w = keyWindow(); targetPid = keyPid(w); wake(ownApp, w) } } else if cmd == "click", point(req).y < 38, isRealFront(ownApp), ownMenuPlaces().contains(where: { $0.bar && $0.box.contains(point(req)) }) { onBar = true } else if cmd != "click" || dockApp(point(req)) == nil { ownMenu = []; let before = ownApp; try aim(point(req)); targetPid = aimed?.pid; if before != ownApp { recover(); comeForward() }
+            if Asker.handles(aimed), let w = aimed { if ["click", "down", "drag"].contains(cmd) { Asker.byHand = (w.id, w.pid) }; pointerWas = CGEvent(source: nil)?.location; aimed = nil; targetPid = nil } else if ["click", "down", "drag"].contains(cmd) { Asker.byHand = nil } }
         guardFront(was)
     }
     switch cmd {
     case "person": // the app the person has in front, whatever SwoopDive works in
-        return ["ok": true, "front": appInfo(realFront())]
+        return ["ok": true, "front": appInfo(realFront()), "asks": Asker.inFront() != nil]
     case "activity":
         return activity(req)
     case "ping":
@@ -3249,6 +3359,7 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
         postMouse(cmd == "down" ? t.down : t.up, point(req), b, clicks: 1)
         return ["ok": true]
     case "hush": // Control alone: the key by which a screen reader falls silent
+        if Asker.keyboard() { return ["ok": true, "silent": true] }
         // For VoiceOver it is also the key by which it goes on: pressed again only when a key or a click since the last time has made it talk anew.
         if let h = hushedAt, Swift.min(idleMs(.keyDown), idleMs(.leftMouseDown), idleMs(.scrollWheel)) > Int(Date().timeIntervalSince(h) * 1000) { return ["ok": true, "silent": true] }
         _ = _markSet; hushedAt = Date()
@@ -3682,7 +3793,13 @@ func runPlay() -> Never {
             }
         case "beside": // windows that are made up, the front one first, and the program that is worked in; nothing is sent any more, only noted
             playWindows = ((q["list"] as? [[String: Any]]) ?? []).enumerated().map { i, d in appsLock.lock(); apps[pid_t(num(d["pid"]))] = true; appsLock.unlock(); return ScreenWindow(id: i + 1, pid: pid_t(num(d["pid"])), layer: Int(num(d["layer"])), box: box(d)) }
-            beside = true; ownApp = pid_t(num(q["app"])); if playPosted == nil { playPosted = [] }
+            beside = q["own"] as? Bool ?? true; ownApp = beside ? pid_t(num(q["app"])) : 0; if playPosted == nil { playPosted = [] }
+            Asker.made = Set(((q["list"] as? [[String: Any]]) ?? []).filter { $0["asks"] as? Bool == true }.map { pid_t(num($0["pid"])) }); Asker.madeFront = pid_t(num(q["front"])); Asker.made!.forEach { apps[$0] = false }
+        case "may": let r = (q["req"] as? [String: Any]) ?? [:]; targetPid = r["pid"] != nil ? pid_t(num(r["pid"])) : nil; do { try Asker.may(text(r["cmd"]), r); res["code"] = "" } catch { res["code"] = (error as? HelperError)?.code ?? "?" }; targetPid = nil // a command: would anything of it be done?
+        case "press": Asker.barred = false; if q["combo"] != nil { _ = try? pressCombo(text(q["combo"]), holdMs: 0) } else { quickClick(point(q)) }; res["barred"] = Asker.barred; res["sent"] = playPosted ?? []; playPosted = playPosted == nil ? nil : []
+        case "question": res["question"] = Asker.open() ?? NSNull()
+        case "front": let p = pid_t(num(q["pid"])); res["pid"] = Int(Asker.asks(p) ? Asker.beneath() : p)
+        case "asker": res["is"] = Asker.isOne(text(q["file"]))
         case "look": // the next picture of the stream, with boxes in it; then what the reflexes have sent for it. `give`: the AI got this one as number so and so, `age` seconds ago; `late`: it comes so many ms after it was shown
             let w = Int(num(q["w"], 800)), h = Int(num(q["h"], 400)); var px = [UInt8](repeating: 255, count: w * h * 4); for d in (q["boxes"] as? [[String: Any]]) ?? [] { let c = (d["c"] as? [Any]) ?? [0, 0, 0], r = box(d); for y in Swift.max(0, Int(r.minY))..<Swift.max(0, Swift.min(h, Int(r.maxY))) { for x in Swift.max(0, Int(r.minX))..<Swift.max(0, Swift.min(w, Int(r.maxX))) { let i = (y * w + x) * 4; px[i + 2] = UInt8(num(c[0])); px[i + 1] = UInt8(num(c[1])); px[i] = UInt8(num(c[2])) } } }
             watch.lock.lock(); watch.pointsW = Double(w); watch.pointsH = Double(h); watch.originX = 0; watch.originY = 0; watch.fps = 10; watch.bgra = px; watch.width = w; watch.height = h; watch.frames += 1; watch.keptFrame = watch.frames; watch.keptAt = Date(); if q["give"] != nil { watch.given.append((id: Int(num(q["give"])), bgra: px, w: w, h: h, at: Date().addingTimeInterval(-num(q["age"])))) }; watch.lock.unlock()
@@ -3740,6 +3857,7 @@ while let line = readLine(strippingNewline: true) {
     } catch {
         res = ["ok": false, "code": "error", "error": "\(error)"]
     }
+    if res["ok"] as? Bool == true, HANDS.contains(text(req["cmd"])), Asker.barred { res = ["ok": false, "code": "system_asks", "error": Asker.why] } // a question opened while it was being done
     res["id"] = req["id"] ?? NSNull()
     if beside { res["own"] = Int(ownApp) }
     send(res)

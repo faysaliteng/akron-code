@@ -16,7 +16,7 @@ import (
 //go:embed LICENSES.txt
 var licenses string
 
-const version = "0.12.0"
+const version = "0.13.0" // 0.13.0: nothing is pressed in a question of the system for a permission or a password, and such a window is never the app in front
 
 // These would reach the field for the password when the screen is locked.
 var hands = map[string]bool{"click": true, "drag": true, "scroll": true, "turn": true, "type": true, "key": true, "paste": true, "activate": true, "open": true, "react_start": true}
@@ -197,6 +197,8 @@ func x11Cmd(s *Screen, cmd string, r D) D {
 	if hands[cmd] && darkNow() != "" {
 		fail("locked", "the screen is locked")
 	}
+	leaveAsks.Store(r["leave"] == true)
+	s.may(cmd, r)
 	if acts[cmd] {
 		acting.Lock()
 		defer acting.Unlock()
@@ -243,6 +245,9 @@ func x11Cmd(s *Screen, cmd string, r D) D {
 		h.mark(s)
 		return D{"ok": true}
 	case "hush": // the key by which every screen reader falls silent
+		if s.askKeys() {
+			return D{"ok": true, "silent": true}
+		}
 		_, c := s.combo("ctrl")
 		s.pressKey(c, true)
 		s.x.Sync()

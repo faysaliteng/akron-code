@@ -5024,4 +5024,6 @@
 "edited files":"ফাইল সম্পাদনা করেছে",
 "used SwoopDive":"SwoopDive ব্যবহার করেছে",
 "Needs a key":"কী লাগবে",
-"Ready once you add a free key in Settings → Models & Accounts, for example from Groq or Google.":"সেটিংস → মডেল ও অ্যাকাউন্ট-এ একটি বিনামূল্যের কী যোগ করলেই প্রস্তুত, যেমন Groq বা Google-এর।"}
+"Ready once you add a free key in Settings → Models & Accounts, for example from Groq or Google.":"সেটিংস → মডেল ও অ্যাকাউন্ট-এ একটি বিনামূল্যের কী যোগ করলেই প্রস্তুত, যেমন Groq বা Google-এর।",
+"Let SwoopDive answer what the computer itself asks":"কম্পিউটার নিজে যা জিজ্ঞেস করে, SwoopDive-কে তার উত্তর দিতে দিন",
+"Permissions and password windows of the system. On: SwoopDive works there as in any other window. Off: they stay yours, SwoopDive presses nothing there and waits for your answer when it can't go on without it.":"সিস্টেমের অনুমতি ও পাসওয়ার্ডের উইন্ডো। চালু: SwoopDive সেখানে অন্য যেকোনো উইন্ডোর মতোই কাজ করে। বন্ধ: সেগুলো আপনার জন্য থাকে, SwoopDive সেখানে কিছু চাপে না এবং উত্তর ছাড়া এগোতে না পারলে আপনার উত্তরের জন্য অপেক্ষা করে।"}

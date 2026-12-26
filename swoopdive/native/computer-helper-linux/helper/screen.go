@@ -781,12 +781,15 @@ func (w *watchState) wantSoon() {
 
 func (s *Screen) watchStatus(age int64) D {
 	w := watch
+	asks := s.askOpen()
 	w.Lock()
 	defer w.Unlock()
 	if w.on {
 		s.grab(age)
 	}
-	return w.status()
+	res := w.status()
+	res["asks"] = asks
+	return res
 }
 
 func (w *watchState) status() D {
@@ -974,9 +977,11 @@ func (s *Screen) settle(r D) D {
 		case <-time.After(3 * time.Second):
 		}
 	}
+	asks := s.askOpen()
 	w.Lock()
 	defer w.Unlock()
 	res := w.status()
+	res["asks"] = asks
 	res["settled"], res["changed"], res["waitedMs"], res["polls"] = settled, began >= 0, t-t0, polls
 	if got != nil && readAt == id {
 		res["tree"] = got

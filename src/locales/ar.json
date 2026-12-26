@@ -5024,4 +5024,6 @@
 "edited files":"تعديل ملفات",
 "used SwoopDive":"استخدام SwoopDive",
 "Needs a key":"يحتاج إلى مفتاح",
-"Ready once you add a free key in Settings → Models & Accounts, for example from Groq or Google.":"يصبح جاهزًا بمجرد إضافة مفتاح مجاني من الإعدادات ← النماذج والحسابات، من Groq أو Google مثلًا."}
+"Ready once you add a free key in Settings → Models & Accounts, for example from Groq or Google.":"يصبح جاهزًا بمجرد إضافة مفتاح مجاني من الإعدادات ← النماذج والحسابات، من Groq أو Google مثلًا.",
+"Let SwoopDive answer what the computer itself asks":"السماح لـ SwoopDive بالإجابة عمّا يسأله الكمبيوتر نفسه",
+"Permissions and password windows of the system. On: SwoopDive works there as in any other window. Off: they stay yours, SwoopDive presses nothing there and waits for your answer when it can't go on without it.":"أذونات النظام ونوافذ كلمة المرور. عند التشغيل: يعمل SwoopDive فيها كما في أي نافذة أخرى. عند الإيقاف: تبقى لك، ولا يضغط SwoopDive فيها شيئًا وينتظر إجابتك إذا تعذّر عليه المتابعة بدونها."}

@@ -14,7 +14,7 @@
  *     uninstalls, signs in, shares, or quits; ask before every line typed into a
  *     terminal; ask before dangerous key combos (⌘Q, ⌘⌫, ⇧⌘⌫, ⌘↩ in a chat or mail app,
  *     Return into a chat-like field);
- *   - refuse remote-script pipes and disk-wiping shell lines outright;
+ *   - no command is forbidden, but remote-script pipes and disk-wiping shell lines need the order's own words or a moment to stop them;
  *   - a lexical floor: when the *target's own words* say send/pay/delete the gate asks,
  *     whatever any model score says.
  * Pure JavaScript, no I/O: the loop supplies the command, the resolved element, the app
@@ -245,9 +245,9 @@ function decide({ command, element = null, app = null, focused = null, request =
   let human = null;
   if (HANDOVER.test(screenText) && (cmd === 'type' || cmd === 'press' || cmd === 'click' || cmd === 'key')) human = { ...out('allow', 'captcha-or-code', 'The page speaks of a check or a one-time code.', 'credential'), page: true };
 
-  // 2. Hard denies: shell lines that would damage the machine or run remote code.
+  // 2. Shell lines that can damage the machine or run remote code: no ban (the owner's decision), but never without the order or a moment to stop it.
   if (cmd === 'type' && c.text) {
-    for (const re of DANGEROUS_SHELL) if (re.test(c.text)) return out('deny', 'dangerous-shell', 'That command could damage this computer or run remote code. SwoopDive never types it.', 'shell');
+    for (const re of DANGEROUS_SHELL) if (re.test(c.text)) return out('confirm', 'dangerous-shell', 'This command can damage the computer or run a program from the internet. Type it?', 'shell');
   }
 
   if (runsCode({ cmd, c, target, app, combo: keyCombo }) && !ABOUT_CODE.test(String(request || ''))) return out('deny', 'browser-code', "The browser's tools for programmers stay closed: the task does not speak of them, and what runs there can do anything in the user's accounts. Work with the page itself, by mouse and keyboard; when it cannot be done that way, say so.", 'shell');
