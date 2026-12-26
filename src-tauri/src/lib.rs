@@ -35,7 +35,10 @@ pub fn run() {
             if host::unseen() {
                 app.set_activation_policy(tauri::ActivationPolicy::Accessory);
             }
-            bridge::start(app.handle().clone())?;
+            if let Err(why) = bridge::start(app.handle().clone()) {
+                let (app, why) = (app.handle().clone(), why.to_string());
+                std::thread::spawn(move || bridge::refuse(&app, &why)); // its dialog must not wait on this thread
+            }
             Ok(())
         })
         .on_window_event(host::window_event)

@@ -192,6 +192,53 @@ const parity = { api: { 'WebContents.capturePage': null }, features: { 'Right-cl
 - What Electron answers synchronously and only the shell knows is sent along beforehand: in `hello` (`host.rs`) or as an event that keeps a copy current.
 - `parity` takes a gap out of `gaps.js` (null) or replaces its entry, so that nobody edits `gaps.js`. `node scripts/tauri/parity.js --write` makes `docs/RUST-PARITY.md` again.
 
+## 2c. Briefs per area
+
+For every area: work in a clone of its own, write only in the files named here, merge the branch `rust` before starting and before handing over. Hand over a commit, the output of `both-sides.js` or of the driven run, and what was *not* tried. A gap counts as closed only when it was seen working on a running app; then the area's `parity` says so. "Written, not tried" is a state of its own and is said.
+
+### page: right-click, dialogs, pictures, PDF, printing
+
+- Files: `src-tauri/src/ops/page.rs`, `electron-shim/areas/page.js`, a new `src-tauri/bridge/page-*.js` if the page has to help. Dialogs are in `host.rs` (`dialog_open`, `dialog_save`, `dialog_message`): changes there go through the person who merges.
+- To carry out: `webContents.capturePage(rect)` (callers `verify-ui.js`, `media-gen.js`, `browser.js`), `printToPDF(options)` (`doc-studio.js`, `ipc/ipc-windows-extensions.js`), the event `context-menu` with Electron's `params` (`main.js`), `copyImageAt` and `downloadURL` (`ctx-image-items.js`), `console-message` (`verify-ui.js`, `main.js`), `did-fail-load`, `before-input-event` (`main.js`, `ipc/ipc-windows-extensions.js`).
+- Means: macOS `WKWebView takeSnapshot` and `createPDF`, reached with `with_webview` on the main thread; Windows `CapturePreview` and `PrintToPdf` of WebView2; Linux `webkit_web_view_get_snapshot` and a print operation to a file. `eval_with_callback` of Tauri for the page's own answers. `capturePage` gives a `nativeImage` in points times scale, as Electron does.
+- Proof: a page of known colours and size comes back pixel for pixel; a PDF with known text has that text and page count; the menu shows the items `main.js` builds for a link, an image, a selection and a misspelt word. Existing tests: `verify-ui*.test.js`, `hunt53-ipc.test.js`.
+
+### guest: the browser pane and live preview
+
+- Files: `src-tauri/src/ops/guest.rs`, `electron-shim/areas/guest.js`, a new `src-tauri/bridge/webview-tag.js` (one line in `preload-entry.js` loads it). `src/` and `electron/` stay as they are.
+- To carry out: an element `<webview>` for `BrowserPaneView.jsx` and `LivePreviewPane.jsx`, each a child WebView over the element's place (follow size, scrolling, hiding, tabs, and stand under the app's own menus and dialogs), with the methods and events those two files use; on the Node side a `webContents` with `getType() === 'webview'` and `hostWebContents`, so that the ownership checks in `browser.js` hold; the partition as a data store of its own; `will-attach-webview`, `will-navigate`, `will-redirect` and the permission rules of `window-security.js` **before** a page loads; the parts of the debugger protocol that `ide/preview-net.js` uses, as far as the system's WebView has them.
+- Never: the bridge or `window.autobot` inside a guest page. `ipc_invoke` must refuse every label that is a guest's, and a test must try it.
+- Known limits, to be said and not hidden: Chrome extensions, device emulation and the full debugger protocol need Chromium.
+- Proof: the agent's browser tools on a local test site (open, read, click, type, picture, two tabs, back and forward); a guest page that calls `ipc_invoke` is refused; a page from outside cannot reach the app's files. Existing tests: `browser-hunt.test.js`, `live-preview.test.js`, `webview-perms-deeplink.test.js`.
+
+### Windows and Linux builds
+
+- Files: a new workflow of its own in `.github/workflows/`, `scripts/tauri/`, `src-tauri/release.conf.json` (new), `cfg(windows)` and `cfg(target_os = "linux")` parts of `ops/system.rs`. `build-desktop.yml`, which makes the version that ships, stays untouched.
+- To carry out: build, pack and self-test on the runner; nothing is published, the packages are only kept as artifacts of the run. Starting a run needs a push, and that is decided by the owner's side, not by the helper. The licence files must be the protected ones, the native library must load (`native.js` checks it), the seal must be refused after one changed byte.
+- Traps: `process.execPath` is `akron-node`, not the app, so `app-system.js` (start at login, start again, links on Linux) must get `AKRON_EXEC_PATH`; Windows needs the Run key, `akron://` in the registry, toasts with the app's own id, a title bar without a second one above it; crashed pages (`ProcessFailed`, `web-process-terminated`) are reported on macOS only so far.
+- Proof: `AKRON_COLD_BOOT_CHECK=1` ends with 0 on the runner, then `scripts/tauri/smoke.js` there, and only then a person on a real computer.
+
+### The walk through the pages
+
+- Files: a new `scripts/tauri/walk.js` on top of `drive.js`, and `docs/rust-parity-tried.json`. Faults are reported to the owner of the area, not repaired here.
+- To carry out: every page and view of `docs/RUST-PARITY.md`, opened as a person does (click, type), on a test build **and** on the Electron version of the same number, so that a fault that both have is not counted against Rust. For each: it draws, no error in the console, its main button does its work.
+- Always with `drive.js`, unseen, in its sealed home. Nothing is signed in, nothing is sent; an AI is always the made-up one of `smoke.js`.
+- Proof: one line per page with date, system, what was done and a picture. What needs a person or an account is listed as "not tried", never as "works".
+
+### Driving a test build
+
+```js
+const app = await require('./scripts/tauri/drive').launch({ bin });   // built with the cargo feature "drive"
+await app.until("document.querySelector('textarea[aria-label=Message]')");
+await app.click('Settings');                       // by what a person reads
+await app.page("__t.type(__t.all('input')[0], 'text')");
+await app.node("return electron.BrowserWindow.getAllWindows().length");
+await app.held();                                  // dialogs, notifications, links that were held back
+app.shot('/path/picture.png');  await app.quit();
+```
+
+Outside a bundle the program finds its resources only in `../Resources`, or beside it when the build folder is called `target`. So a test run uses a copy with `Contents/MacOS` and `Contents/Resources`; that way a new build never changes a running test either.
+
 ## 3. Parity: what runs in the Tauri build
 
 | Area | Tauri build | Notes |

@@ -234,7 +234,7 @@ pub fn start(app: AppHandle) -> Result<(), Box<dyn std::error::Error>> {
 }
 
 /// The app's files are not the ones this build was made with: say so and end, before the back end has heard anything.
-fn refuse(app: &AppHandle, why: &str) {
+pub fn refuse(app: &AppHandle, why: &str) {
     eprintln!("[akron-tauri] not started: {why}");
     if std::env::var("AKRON_NO_DIALOG").map(|v| v != "1").unwrap_or(true) {
         use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
