@@ -2,7 +2,7 @@
 /**
  * What a person added to a Python or a Node of ours with `pip install` or `npm install -g`. It lies among the packages
  * that were shipped, and the next version replaces the whole folder. On a Mac keep() copies it out of the app before the
- * app is replaced (into <data folder>/parts/own). An Akron Code that has no Python and Node inside and fetches them when
+ * app is replaced (into <data folder>/parts/added). An Akron Code that has no Python and Node inside and fetches them when
  * they are needed (parts.js) puts it into those, and takes it along to every newer one.
  *
  * What was shipped is known from the app's seal (it names every file) or, in a fetched part, from .akron-shipped.
@@ -15,7 +15,7 @@ const path = require('path');
 
 const WIN = process.platform === 'win32';
 const IDS = ['python', 'node'];
-const root = () => path.join(process.env.AKRON_PARTS_DIR || path.join(process.env.AUTOBOT_HOME || path.join(os.homedir(), '.autobot'), 'parts'), 'own');
+const root = () => path.join(process.env.AKRON_PARTS_DIR || path.join(process.env.AUTOBOT_HOME || path.join(os.homedir(), '.autobot'), 'parts'), 'added');
 const names = async (dir) => { try { return await fsp.readdir(dir); } catch (_) { return []; } };
 const plain = (info) => info.replace(/-[^-]+\.dist-info$/, '').toLowerCase().replace(/[-_.]+/g, '-');
 const inIt = (rel) => Boolean(rel) && !path.isAbsolute(rel) && !/^\.\.([\\/]|$)/.test(rel);

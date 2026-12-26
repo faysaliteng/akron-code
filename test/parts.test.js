@@ -514,14 +514,19 @@ test('packages installed into the Python and Node inside the app are kept before
   assert.deepEqual(await own.keep(path.join(contents, 'Resources')), { python: ['my-lib', 'mytool'], node: ['@bob/say'] }, 'what was shipped stays where it is');
   fs.rmSync(path.dirname(contents), { recursive: true }); // the update
   await parts.needOwn();
+  assert.equal(s.asked.length, 0, 'a computer that has its own by now keeps to that');
+  const { PATH, opts } = bare();
+  process.env.PATH = PATH;
+  paths.ensureTools(process.env, opts);
+  await parts.needOwn();
   await s.end();
   const at = s.at('python', 'current');
   assert.match(fs.readFileSync(path.join(at, PY, 'mytool/__init__.py'), 'utf8'), /1\.0/);
   assert.match(fs.readFileSync(path.join(at, 'bin/mytool'), 'utf8'), new RegExp(`exec' "${at}/bin/python3"`), 'its command knows the new address');
   assert.match(fs.readFileSync(path.join(at, PY, 'pandas/__init__.py'), 'utf8'), /'3'/, 'and the shipped one is the new one');
   assert.equal(fs.readFileSync(s.at('node', 'current', 'bin', 'say'), 'utf8'), '@bob/say');
-  assert.ok(!fs.existsSync(s.at('own', 'python')) && !fs.existsSync(s.at('own', 'node')));
-  assert.ok(!fs.existsSync(s.at('own', 'outside')) && !fs.existsSync(s.at('python', 'outside')), 'a path out of the folder is left alone');
+  assert.ok(!fs.existsSync(s.at('added', 'python')) && !fs.existsSync(s.at('added', 'node')));
+  assert.ok(!fs.existsSync(s.at('added', 'outside')) && !fs.existsSync(s.at('python', 'outside')), 'a path out of the folder is left alone');
 });
 
 test('a newer Python takes along what the person added to the one before', onlyPosix, async () => {

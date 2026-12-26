@@ -268,7 +268,7 @@ async function bring(id, fresh) {
   try {
     const shipped = old && await own.noted(old);
     if (shipped) await own.carry(old, fresh, id, shipped, at(id, 'current'));
-    await own.carry(at('own', id), fresh, id, new Set(), at(id, 'current'));
+    await own.carry(at('added', id), fresh, id, new Set(), at(id, 'current'));
     return true;
   } catch (e) {
     console.error(`packages added to ${nameOf(id)} stay where they were:`, String(e && e.message).slice(0, 200));
@@ -305,7 +305,7 @@ async function fetchPart(id) {
       await signed(id, fresh);
       const brought = await bring(id, fresh);
       await move(fresh, at(id, e.version));
-      if (brought) await fsp.rm(at('own', id), { recursive: true, force: true }).catch(() => {});
+      if (brought) await fsp.rm(at('added', id), { recursive: true, force: true }).catch(() => {});
     } finally { await fsp.rm(fresh, { recursive: true, force: true }).catch(() => {}); }
     await fsp.rm(part, { force: true });
   });
@@ -621,7 +621,7 @@ const serverRoots = () => Object.keys(KINDS).filter((id) => KINDS[id].servers).m
 
 /** Half files and folders of a run that was cut off, and versions the app does not use any more. */
 /** Packages kept from the Python or Node inside an earlier Akron Code: their owner uses it, so it is fetched without waiting for a job. */
-async function needOwn() { for (const id of require('./own-packages').IDS) if (isDir(at('own', id)) && canFetch(id)) await need(id); }
+async function needOwn() { for (const id of require('./own-packages').IDS) if (isDir(at('added', id)) && missing(id)) await need(id); }
 
 async function tidy() {
   const old = async (dir, test) => { let names = []; try { names = await fsp.readdir(dir); } catch (_) {} for (const n of names) if (await test(n)) await fsp.rm(path.join(dir, n), { recursive: true, force: true }).catch(() => {}); };
