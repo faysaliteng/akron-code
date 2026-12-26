@@ -27,6 +27,26 @@ const updateDelta = require('./update-delta');
 // A Microsoft Store copy (Electron's process.windowsStore; a Mac App Store copy would be process.mas) gets its
 // updates from the Store: the in-app updater neither checks, downloads nor installs anything there (19 Dec 2026,
 // the Store build in scripts/release/store.js). Every entry point below returns storeManaged instead.
+/**
+ * A Mac whose keychain holds the builder's own signing key (scripts/harden-fuses.js uses the same name) signs the new
+ * app with it before it is put in place, so that macOS takes it for the same app and keeps its permissions. The
+ * releases themselves are signed ad hoc, and on every other Mac these lines do nothing. The signing happens on a copy
+ * in the private temp folder ($1): a key that cannot be used (a locked keychain, a question nobody answers within a
+ * minute) or a signature that does not verify leaves $APP_SRC the app as it was downloaded.
+ */
+const LOCAL_SIGN_IDENTITY = 'Akron Code Local Signing';
+const LOCAL_SIGN_LINES = [
+  `if security find-identity -p codesigning 2>/dev/null | grep -qF '"${LOCAL_SIGN_IDENTITY}"'; then`,
+  '  OWN="$1/own/Akron Code.app"; ENT="$1/own/entitlements.plist"; mkdir -p "$1/own"',
+  '  if cp -Rc "$APP_SRC" "$OWN" 2>/dev/null && codesign -d --entitlements "$ENT" --xml "$OWN" 2>/dev/null && [ -s "$ENT" ]; then',
+  `    codesign --force --sign '${LOCAL_SIGN_IDENTITY}' --entitlements "$ENT" "$OWN" >/dev/null 2>&1 &`,
+  '    SIGNER=$!; n=0; while kill -0 "$SIGNER" 2>/dev/null && [ "$n" -lt 300 ]; do sleep 0.2; n=$((n+1)); done',
+  '    kill "$SIGNER" 2>/dev/null || true',
+  '    if wait "$SIGNER" 2>/dev/null && codesign --verify --strict "$OWN" 2>/dev/null; then APP_SRC="$OWN"; fi',
+  '  fi',
+  'fi',
+];
+
 function isStoreInstall(proc = process) { return Boolean(proc && (proc.windowsStore || proc.mas)); }
 const STORE_MANAGED_MESSAGE = 'This copy of Akron Code came from the Microsoft Store; updates arrive through the Store.';
 const storeManagedCheck = (currentVersion) => ({ ok: true, updateAvailable: false, storeManaged: true, currentVersion, latestVersion: currentVersion, message: STORE_MANAGED_MESSAGE });
@@ -982,6 +1002,7 @@ function applyUpdate(stagedPath, opts = {}) {
             'ditto -x -k "$2" "$1"',
             'APP_SRC=$(find "$1" -maxdepth 2 -name "Akron Code.app" -type d | head -n 1)',
             'if [ -z "$APP_SRC" ]; then exit 1; fi',
+            ...LOCAL_SIGN_LINES,
             'rm -rf "$3.bak" || true',
             'if [ -d "$3" ]; then mv "$3" "$3.bak"; fi',
             'ditto "$APP_SRC" "$3"',
@@ -1178,6 +1199,7 @@ function createUpdateScheduler({
 }
 
 module.exports = {
+  LOCAL_SIGN_LINES,
   isStoreInstall,
   STORE_MANAGED_MESSAGE,
   LINUX_RELAUNCH_SCRIPT,
