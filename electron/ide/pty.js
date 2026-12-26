@@ -93,6 +93,34 @@ function createOutputBatcher({ send, isGone = () => false, intervalMs = OUTPUT_F
   return { push, flush, flushAll, drop };
 }
 
+const FLOW_HIGH = 512 * 1024;
+const FLOW_LOW = 256 * 1024;
+const FLOW_STALL_MS = 1000;
+
+/**
+ * Keeps a window from drowning in output: the window tells what it has drawn (ide:ptyAck), and a terminal that is more
+ * than FLOW_HIGH characters ahead of that waits until FLOW_LOW are left. A window that says nothing for a second (it
+ * is hidden and its timers sleep, or its page was exchanged) gets the next part all the same: no program waits for ever.
+ * A page that never reports is sent everything, as before. set(id, on) lets a terminal go on or wait.
+ */
+function createOutputFlow({ set, high = FLOW_HIGH, low = FLOW_LOW, stallMs = FLOW_STALL_MS } = {}) {
+  const st = new Map(); // id -> { ahead, reports, timer }
+  const get = (id) => { let s = st.get(id); if (!s) { s = { ahead: 0, reports: false, timer: null }; st.set(id, s); } return s; };
+  const go = (id, s) => { if (s.timer) { clearTimeout(s.timer); s.timer = null; set(id, true); } };
+  function look(id, s) {
+    if (s.timer ? s.ahead <= low : s.ahead <= high || !s.reports) { go(id, s); return; }
+    if (!s.timer) set(id, false);
+    clearTimeout(s.timer);
+    s.timer = setTimeout(() => { s.ahead = low; go(id, s); }, stallMs);
+    if (s.timer.unref) s.timer.unref();
+  }
+  return {
+    sent(id, n) { const s = get(id); s.ahead += n; if (!s.timer) look(id, s); },
+    drawn(id, n) { const s = st.get(id); if (!s || !(n > 0)) return; s.reports = true; s.ahead = Math.max(0, s.ahead - n); look(id, s); },
+    drop(id) { const s = st.get(id); if (s) { st.delete(id); go(id, s); } },
+  };
+}
+
 function defaultShell() {
   if (process.platform === 'win32') return process.env.COMSPEC ? 'powershell.exe' : 'powershell.exe';
   return process.env.SHELL && fs.existsSync(process.env.SHELL) ? process.env.SHELL : require('../paths').defaultPosixShell();
@@ -200,6 +228,43 @@ function startPipeOrPythonSession(id, opts, { cwd, cols, rows, shellBin, shellAr
   if (Array.isArray(pendingWrites) && pendingWrites.length) {
     for (const chunk of pendingWrites) rec.write(chunk);
   }
+  return rec;
+}
+
+/**
+ * A terminal from Rust (electron/native/pty.js): the shell is a child of this process, without a Python helper or a
+ * worker between them. Null where the library is not there (the ways below are then used, as before).
+ */
+function startRustSession(id, { cwd, cols, rows, shellBin, shellArgs, env, onData, onExit }) {
+  const nativePty = require('../native/pty');
+  if (!nativePty.rust(process.platform === 'win32' ? 'the node-pty worker' : 'the Python helper')) return null;
+  let t;
+  try {
+    t = nativePty.spawn(shellBin, Array.isArray(shellArgs) && shellArgs.length ? shellArgs : defaultShellArgs(), { cwd, cols, rows, env });
+  } catch (err) {
+    console.warn(`[terminal] Rust could not open it, going on without: ${err.message}`);
+    return null;
+  }
+  let killedByApp = false;
+  t.onData((s) => onData(id, s));
+  t.onExit(({ exitCode, signal }) => {
+    sessions.delete(id);
+    onExit(id, killedByApp ? 0 : (signal ? 128 + signal : exitCode)); // as the Python helper reports it
+  });
+  const rec = {
+    id,
+    backend: 'rust-pty',
+    pid: t.pid,
+    cwd,
+    shell: path.basename(shellBin),
+    write: (d) => t.write(d),
+    resize: (c, r) => t.resize(Math.max(20, Number(c) || cols), Math.max(5, Number(r) || rows)),
+    pause: () => t.pause(),
+    resume: () => t.resume(),
+    // The whole terminal with everything in it. False (its own exit code counts) when the shell had already ended.
+    kill: () => { if (t.kill()) killedByApp = true; sessions.delete(id); },
+  };
+  sessions.set(id, rec);
   return rec;
 }
 
@@ -496,6 +561,11 @@ function createPty(opts = {}, handlers = {}) {
   const onData = typeof handlers.onData === 'function' ? handlers.onData : () => {};
   const onExit = typeof handlers.onExit === 'function' ? handlers.onExit : () => {};
 
+  if (!opts.forceFallback && !opts.forcePipe && !opts.forceWorker) {
+    const rec = startRustSession(id, { cwd, cols, rows, shellBin, shellArgs, env, onData, onExit });
+    if (rec) return { ok: true, id, backend: rec.backend, cwd, shell: rec.shell, shellIntegration: integration.enabled, siNonce: integration.nonce || '' };
+  }
+
   // POSIX with python3: use native kernel pty.fork() directly so pty.node is never loaded in Electron.
   const pyBin = (!opts.forceFallback && !opts.forcePipe && !opts.forceWorker && process.platform !== 'win32') ? findPython3() : null;
   if (pyBin) {
@@ -596,6 +666,8 @@ function persistentRec(r, onData, onExit) {
     meta: r.meta || {},
     write: (d) => hc.write(r.id, d),
     resize: (c, rr) => hc.resize(r.id, Math.max(20, Number(c) || 100), Math.max(5, Number(rr) || 28)),
+    pause: () => { if (hc.pause) hc.pause(r.id); },
+    resume: () => { if (hc.resume) hc.resume(r.id); },
     kill: () => { sessions.delete(r.id); hc.kill(r.id).catch(() => {}); },
     detach: () => { sessions.delete(r.id); hc.detach(r.id).catch(() => {}); },
   };
@@ -699,6 +771,15 @@ function resizePty(id, cols, rows) {
   return { ok: true };
 }
 
+/** The program in the terminal waits (on: false) while nobody can take its output. Terminals that cannot wait go on. */
+function flowPty(id, on) {
+  const s = sessions.get(id);
+  if (!s) return { ok: false, error: 'PTY session not found' };
+  const fn = on ? s.resume : s.pause;
+  if (fn) fn();
+  return { ok: true, waits: !!fn };
+}
+
 function killPty(id) {
   const s = sessions.get(id);
   if (!s) return { ok: false, error: 'PTY session not found' };
@@ -715,7 +796,7 @@ function killAll() {
 }
 
 function hasActiveSessions() {
-  return sessions.size > 0 || !!workerProc;
+  return sessions.size > 0 || !!workerProc || require('../native/pty').count() > 0;
 }
 
 function shutdown() {
@@ -732,6 +813,8 @@ function shutdown() {
     } catch (_) {}
   }
   killAll();
+  // Rust: done when nothing is left of any terminal (300 ms at most for what ignores the polite signals).
+  hostDone = Promise.all([hostDone, require('../native/pty').endAll().catch(() => {})]).then(() => {});
   const child = workerProc;
   if (!child) return hostDone;
   return Promise.all([hostDone, shutdownWorker(child)]).then(() => {});
@@ -772,4 +855,4 @@ function shutdownWorker(child) {
   });
 }
 
-module.exports = { _internal: { startPipeOrPythonSession }, createOutputBatcher, OUTPUT_FLUSH_MS, OUTPUT_MAX_CHUNK, OUTPUT_MAX_PENDING, OUTPUT_TRUNCATED_MARK, listShells, createPty, createPtyAsync, restorePersistent, releasePty, setPtyMeta, configurePersistence, persistenceEnabled, writePty, resizePty, killPty, listPtys, killAll, hasActiveSessions, shutdown };
+module.exports = { _internal: { startPipeOrPythonSession, startRustSession }, createOutputBatcher, createOutputFlow, FLOW_HIGH, FLOW_LOW, OUTPUT_FLUSH_MS, OUTPUT_MAX_CHUNK, OUTPUT_MAX_PENDING, OUTPUT_TRUNCATED_MARK, listShells, createPty, createPtyAsync, restorePersistent, releasePty, setPtyMeta, configurePersistence, persistenceEnabled, writePty, resizePty, flowPty, killPty, listPtys, killAll, hasActiveSessions, shutdown };

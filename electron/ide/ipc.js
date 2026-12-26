@@ -191,7 +191,9 @@ function register({ ipcMain: rawIpcMain, normalizeProvider, hydrateProvider, hyd
 
   // ---- Real Interactive PTY ----
   const senderPtys = new Map(); // webContents -> Set<ptyId>
+  const flow = ptyMod.createOutputFlow({ set: (id, on) => { ptyMod.flowPty(id, on); } });
   const removeTrackedPty = (wc, id) => {
+    flow.drop(id);
     const set = wc ? senderPtys.get(wc) : null;
     if (set) set.delete(id);
   };
@@ -225,6 +227,7 @@ function register({ ipcMain: rawIpcMain, normalizeProvider, hydrateProvider, hyd
     const set = senderPtys.get(wc);
     if (!set) return;
     for (const pid of [...set]) {
+      flow.drop(pid);
       try { ptyMod.releasePty(pid); } catch (_) {}
     }
     set.clear();
@@ -262,7 +265,7 @@ function register({ ipcMain: rawIpcMain, normalizeProvider, hydrateProvider, hyd
   const ptyHandlers = (e) => {
     // Output is batched per terminal (~16 ms or 64 KB, capped at 2 MB) and never sent to another window.
     const batch = ptyMod.createOutputBatcher({
-      send: (id, data) => sendToSender(e, 'ide:ptyData', { id, data }, { dropIfGone: true }),
+      send: (id, data) => { flow.sent(id, data.length); sendToSender(e, 'ide:ptyData', { id, data }, { dropIfGone: true }); },
       isGone: () => ownerGone(e),
     });
     return {
@@ -326,6 +329,8 @@ function register({ ipcMain: rawIpcMain, normalizeProvider, hydrateProvider, hyd
     return { ok: true, enabled: ptyMod.persistenceEnabled() };
   });
   ipcMain.handle('ide:ptyWrite', (e, payload) => (ownsPty(e, payload) ? ptyMod.writePty(payload.id, payload.data) : NOT_YOURS));
+  // The window has drawn n more characters of this terminal's output (createOutputFlow in pty.js).
+  ipcMain.handle('ide:ptyAck', (e, payload) => { if (!ownsPty(e, payload)) return NOT_YOURS; flow.drawn(payload.id, Number(payload.n)); return { ok: true }; });
   ipcMain.handle('ide:ptyResize', (e, payload) => (ownsPty(e, payload) ? ptyMod.resizePty(payload.id, payload.cols, payload.rows) : NOT_YOURS));
   ipcMain.handle('ide:ptyKill', (e, payload) => {
     if (!ownsPty(e, payload)) return NOT_YOURS;

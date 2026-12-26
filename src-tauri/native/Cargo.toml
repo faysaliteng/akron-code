@@ -18,7 +18,7 @@ crate-type = ["cdylib", "rlib"]
 [features]
 default = ["node", "pty", "files", "db", "secrets"]
 node = ["dep:napi", "dep:napi-derive"]
-pty = ["dep:portable-pty"]
+pty = ["dep:portable-pty", "dep:libc"]
 files = ["dep:notify", "dep:ignore", "dep:grep-searcher", "dep:grep-regex", "dep:grep-matcher"]
 db = ["dep:rusqlite"]
 secrets = []
@@ -37,6 +37,9 @@ grep-searcher = { version = "=0.1.16", optional = true }
 grep-regex = { version = "=0.1.14", optional = true }
 grep-matcher = { version = "=0.1.8", optional = true }
 rusqlite = { version = "=0.44.0", features = ["bundled"], optional = true }
+
+[target.'cfg(unix)'.dependencies]
+libc = { version = "=0.2.192", optional = true } # pty: poll, waitid, the process list
 
 [profile.release]
 codegen-units = 1
