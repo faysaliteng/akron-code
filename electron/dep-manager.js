@@ -106,6 +106,12 @@ function compareSemver(a, b) {
   return 0;
 }
 
+/** The names of the page's own files. The Rust version carries the page inside its program and only a list of them beside it (scripts/tauri/prep.js). */
+function pageFiles(root) {
+  try { return fs.readdirSync(path.join(root, 'dist', 'assets')); } catch (_) {}
+  try { return fs.readFileSync(path.join(root, 'dist', 'files.txt'), 'utf8').split('\n'); } catch (_) { return []; }
+}
+
 function getDependenciesStatus({ lspRoot = DEFAULT_LSP_ROOT } = {}) {
   const rgBin = resolveRipgrepBinary();
   // The backend the workspace watcher really uses (macOS uses the system's FSEvents through fs.watch by design).
@@ -118,7 +124,7 @@ function getDependenciesStatus({ lspRoot = DEFAULT_LSP_ROOT } = {}) {
   const bundled = [
     // Monaco and xterm ship compiled into dist/ (vendor-monaco + inline workers); the
     // packaged app no longer carries their node_modules copies.
-    { id: 'monaco', label: 'Monaco Editor (Offline Workers)', ok: checkModuleResolvable('monaco-editor') || (() => { try { return fs.readdirSync(path.join(rootDir, 'dist', 'assets')).some((f) => /^vendor-monaco-.*\.js$/.test(f)); } catch (_) { return false; } })(), detail: 'Built-in ES workers & IntelliSense' },
+    { id: 'monaco', label: 'Monaco Editor (Offline Workers)', ok: checkModuleResolvable('monaco-editor') || pageFiles(rootDir).some((f) => /(^|\/)vendor-monaco-[^/]*\.js$/.test(f)), detail: 'Built-in ES workers & IntelliSense' },
     { id: 'xterm', label: 'xterm.js + Search/WebLinks/Serialize', ok: checkModuleResolvable('@xterm/xterm') || fs.existsSync(path.join(rootDir, 'dist', 'index.html')), detail: 'Interactive terminal + addons' },
     { id: 'ripgrep', label: 'Ripgrep Search (@vscode/ripgrep)', ok: !!rgBin, detail: rgBin ? rgBin.replace(require('os').homedir(), '~') : 'JS fallback active' },
     { id: 'watcher', label: 'File Watcher', ok: parcelWatcherOk || nativeByDesign, detail: parcelWatcherOk ? 'Native @parcel/watcher active' : nativeByDesign ? 'macOS FSEvents (fs.watch) active' : 'fs.watch fallback active' },

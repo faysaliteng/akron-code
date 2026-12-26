@@ -71,7 +71,11 @@ async function stage() {
   if (!fs.existsSync(path.join(ROOT, 'resources', 'akron-browser-bot', 'offscreen', 'transformers.min.js'))) execFileSync(process.execPath, [path.join(ROOT, 'scripts', 'sync-ext-wasm.js')], { stdio: 'inherit' });
   if (!fs.existsSync(path.join(ROOT, 'resources', 'akron-browser-bot', 'offscreen', 'transformers.min.js'))) throw new Error('resources/akron-browser-bot/offscreen/transformers.min.js is missing (scripts/sync-ext-wasm.js)');
   const app = path.join(STAGE, 'app'), res = path.join(STAGE, 'res');
-  const list = appFiles(ROOT, build);
+  // The page (dist/) is inside the program (tauri.conf.json, frontendDist) and is served from there. Beside it only what the
+  // back end looks at: its first file, and the names of the others (electron/dep-manager.js).
+  const all = appFiles(ROOT, build); const page = all.filter((f) => f.to.startsWith('dist/'));
+  const list = all.filter((f) => !f.to.startsWith('dist/') || f.to === 'dist/index.html');
+  if (page.length < 20 || page.length - 1 !== all.length - list.length) throw new Error('the page (dist/) is not as expected');
   // sidecar/drive.js lets a script run the app: only in test builds (--drive, with the cargo feature of that name).
   const drive = process.argv.includes('--drive');
   for (const d of ['sidecar', 'bridge']) list.push(...require('./stage').folder(ROOT, { from: `src-tauri/${d}`, to: `src-tauri/${d}` }).filter((f) => drive || !f.to.endsWith('sidecar/drive.js')));
@@ -80,6 +84,7 @@ async function stage() {
   if (!fs.existsSync(native)) require('./native').build();
   list.push({ from: native, to: 'electron/native/akron-native.node' });
   const bytes = put(list, app);
+  fs.writeFileSync(path.join(app, 'dist', 'files.txt'), page.map((f) => f.to.slice(5)).sort().join('\n') + '\n');
   const beside = resourceFiles(ROOT, build);
   const more = put(beside, res);
   // A package carries tools for its own platform only (scripts/harden-fuses.js has the same check for Electron).
@@ -98,6 +103,15 @@ async function stage() {
     if (fs.existsSync(helper)) execFileSync('codesign', ['--force', '--sign', sign, helper], { stdio: 'ignore' });
   }
   require('./native').loads(path.join(app, 'electron', 'native', 'akron-native.node')); // the packed copy, with its last signature
+  // The back end as V8 has compiled it; before the seal, which covers it. Only where the Node that ships runs on this computer.
+  const node = path.join(TAURI, 'binaries', `akron-node-${triple}${process.platform === 'win32' ? '.exe' : ''}`);
+  if (arch === process.arch) {
+    const before = require('./seal').list(app).length;
+    const made = await require('./code-cache').make(app, node);
+    const more = require('./seal').list(app).length - before - 1;
+    if (more) throw new Error(`starting the back end once left ${more} files in the app`);
+    console.log(`code cache: ${made.files} files, ${(made.bytes / 1e6).toFixed(1)} MB`);
+  } else console.log(`code cache: none (${arch} on ${process.arch})`);
   const seal = require('./seal').write(app, path.join(res, 'app.seal'), path.join(TAURI, 'gen', 'seal.txt'));
   const mb = (n) => `${(n / 1e6).toFixed(1)} MB`;
   console.log(`staged: app ${list.length} files ${mb(bytes)}, beside it ${beside.length} files ${mb(more)}, seal ${seal.digest.slice(0, 12)} over ${seal.files} files`);
