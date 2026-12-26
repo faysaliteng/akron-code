@@ -12,7 +12,7 @@
  *   fast         up to 12 commands per call, the fast tier first for every step (the main model when
  *                it produces nothing usable), settle budget 500 ms, no pixels unless asked.
  */
-const PROFILES = {
+const PROFILES = { __proto__: null,
   deliberate: { name: 'deliberate', maxCommands: 4, settleBudgetMs: 1500, settleMinWaitMs: 80, settleIntervalMs: 120, settleQuietMs: 300, withImage: true, chain: false, fastTier: 'never', reuseViewMs: 0, maxTokens: 400 },
   balanced: { name: 'balanced', maxCommands: 8, settleBudgetMs: 900, settleMinWaitMs: 40, settleIntervalMs: 80, settleQuietMs: 200, withImage: 'auto', chain: true, fastTier: 'routine', reuseViewMs: 1500, maxTokens: 400 },
   fast: { name: 'fast', maxCommands: 12, settleBudgetMs: 500, settleMinWaitMs: 20, settleIntervalMs: 60, settleQuietMs: 150, withImage: false, chain: true, fastTier: 'always', reuseViewMs: 2500, maxTokens: 320 },

@@ -6,7 +6,8 @@
  * rotated once at `maxBytes`.
  *
  * Privacy: entries expire — anything older than `ttlDays`
- * is dropped the first time the journal is touched in a process — and a host may pass a `cipher`
+ * is dropped the first time the journal is touched in a process, and once an hour from then on (`ttlDays` may be a function,
+ * when the user can change it) — and a host may pass a `cipher`
  * (`{ encrypt(text) → text, decrypt(text) → text }`, e.g. the OS keychain-backed string encryption) so the
  * lines rest encrypted on disk. Without a cipher the lines are plain JSON.
  */
@@ -25,32 +26,34 @@ function createJournal({ dir, maxBytes = 5 * 1024 * 1024, ttlDays = 7, cipher = 
     if (!cipher || typeof cipher.decrypt !== 'function') return '';
     try { return cipher.decrypt(line.slice(4)); } catch (_) { return ''; }
   };
-  let expired = false;
-  /** Drop entries older than the TTL (once per process). Lines that cannot be read are dropped too. */
-  function expire() {
-    if (expired) return;
-    expired = true;
-    if (!(ttlDays > 0)) return;
+  let looked = -Infinity; const lasts = () => Number(typeof ttlDays === 'function' ? ttlDays() : ttlDays) || 0;
+  /** Drop entries older than the TTL, and lines before them that cannot be read. They stand in the order of their time, so the first one that stays ends it: a long journal costs nothing. */
+  function expire(due = true) {
+    if (!due && now() - looked < 3600000) return;
+    const first = looked === -Infinity; looked = now(); const days = lasts();
+    if (!(days > 0)) return;
+    if (first) { try { fs.rmSync(`${file}.1`, { force: true }); } catch (_) {} } // the rotated half is old by definition
+    for (const f of first ? [file] : [file, `${file}.1`]) drop(f, now() - days * 86400000);
+  }
+  function drop(file, cutoff) {
     let text = '';
     try { text = fs.readFileSync(file, 'utf8'); } catch (_) { return; }
-    const cutoff = now() - ttlDays * 86400000;
     const keep = [];
-    let dropped = 0;
-    for (const line of text.split('\n')) {
+    let dropped = 0; const lines = text.split('\n');
+    for (const [i, line] of lines.entries()) {
       if (!line) continue;
       const plain = dec(line);
       let at = 0;
       try { const e = JSON.parse(plain); at = Number(e && (e.at || e.t)) || 0; } catch (_) { dropped++; continue; }
       if (at && at < cutoff) { dropped++; continue; }
-      keep.push(line);
+      keep.push(...lines.slice(i).filter(Boolean)); break;
     }
     if (dropped) { try { fs.writeFileSync(file, keep.length ? keep.join('\n') + '\n' : '', { mode: 0o600 }); } catch (_) {} }
-    try { fs.rmSync(`${file}.1`, { force: true }); } catch (_) {} // the rotated half is old by definition
   }
   function append(entry) {
     let line; try { line = enc(JSON.stringify(entry)); } catch (_) { return; } // the user refused the Keychain: nothing is kept, rather than in the open
     fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
-    expire();
+    expire(false);
     try { const st = fs.statSync(file); if (st.size > maxBytes) fs.renameSync(file, `${file}.1`); } catch (_) {}
     fs.appendFileSync(file, `${line}\n`, { mode: 0o600 });
   }
@@ -60,7 +63,7 @@ function createJournal({ dir, maxBytes = 5 * 1024 * 1024, ttlDays = 7, cipher = 
     const lines = text.split('\n').filter(Boolean);
     return lines.slice(-Math.max(1, limit)).map((l) => { try { return JSON.parse(dec(l)); } catch (_) { return null; } }).filter(Boolean);
   }
-  return { file, append, tail, expire, encrypted: !!(cipher && typeof cipher.encrypt === 'function'), ttlDays };
+  return { file, append, tail, expire, encrypted: !!(cipher && typeof cipher.encrypt === 'function'), get ttlDays() { return lasts(); } };
 }
 
 module.exports = { createJournal, defaultDir };

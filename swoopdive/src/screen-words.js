@@ -4,7 +4,7 @@
  * text on the screen, each with its middle in the pixels of the newest picture. Controls come from the accessibility
  * tree, text from the word reader of the computer; both stay on it until the model gets them, like the picture.
  */
-const { nameOfColor } = require('./colors'); const { BETWEEN, frontOf } = require('./rows'); const { lookAt, wordless } = require('./icons');
+const { nameOfColor } = require('./colors'); const { BETWEEN, frontOf } = require('./rows'); const { lookAt, wordless } = require('./icons'); const { wayOf } = require('./ways'); const { boardIn, sayRows } = require('./board');
 const CONTROLS = 90; const SHAPES = 24; const ICONS = 48; const TEXTS = 110; const LONG = 170;
 const short = (n) => String(Math.round(n * 1000) / 1000);
 const plain = (t) => String(t || '').toLowerCase().normalize('NFC').replace(BETWEEN, '');
@@ -22,17 +22,40 @@ const ADDRESS = /^(?:https?|file|about|edge|chrome|ftp|data|blob):\S/i;
 const WORDY = /heading|text|link|button|field|item|tab|segment|combo|pop-?up/; // what carries words: a letter in it is no shape of its own
 
 /** What stands there without a name or a word: balls, tiles, pieces on a board. For a model without eyes the only sign of them. */
-function shapesIn({ shapes, elements = [], lines = [], box, at, seen, most = SHAPES }) {
+function shapesIn({ shapes, elements = [], lines = [], box, at, seen, most = SHAPES, said = () => false }) {
   const within = (e) => elements.some((o) => o !== e && o.frame && (o.label || o.value) && o.frame.w * o.frame.h < e.frame.w * e.frame.h * 0.5 && inside(o.frame.x + o.frame.w / 2, o.frame.y + o.frame.h / 2, e.frame));
   // On Windows a browser calls its whole page a text area, with the address as its text. What other things lie in holds them; the shapes on it are no letters of it.
   const holds = (e) => HOLDS.test(e.kind) || (/^(?:text area|document)$/.test(e.kind) && (ADDRESS.test(String(e.value || '')) || (e.frame.w > 200 && e.frame.h > 150 && within(e))));
-  const named = elements.filter((e) => e.frame && e.frame.w > 0 && !holds(e)).map((e) => ({ ...e.frame, wordy: WORDY.test(e.kind) && !!(e.label || e.value) })); const out = [];
+  const named = elements.filter((e) => e.frame && e.frame.w > 0 && !holds(e)).map((e) => ({ ...e.frame, wordy: WORDY.test(e.kind) && !!(e.label || e.value), mute: MUTE.test(e.kind) && !e.label && !e.value && !said(e) })); const out = [];
+  // A piece of a drawing that can be clicked is an image without a name in the tree (a disc in an SVG). Nothing else tells it: it is the shape itself.
+  const only = (f, s) => f.mute && s.w * s.h >= f.w * f.h * 0.6 && f.w * f.h >= s.w * s.h * 0.6;
   for (const s of shapes || []) {
     const cx = s.x + s.w / 2; const cy = s.y + s.h / 2; if (box && !inside(cx, cy, box)) continue; const p = at(cx, cy); if (!seen(p)) continue;
-    if (box && s.w > box.w * 0.6 && s.h > box.h * 0.6) continue; if (named.some((f) => inside(cx, cy, f) && (f.wordy || f.w * f.h < s.w * s.h * 12)) || named.some((f) => inside(f.x + f.w / 2, f.y + f.h / 2, s))) continue;
+    if (box && s.w > box.w * 0.6 && s.h > box.h * 0.6) continue; if (named.some((f) => !only(f, s) && ((inside(cx, cy, f) && (f.wordy || f.w * f.h < s.w * s.h * 12)) || inside(f.x + f.w / 2, f.y + f.h / 2, s)))) continue;
     if (lines.some((l) => (inside(l.x + l.w / 2, l.y + l.h / 2, s) && String(l.text).length > 1) || (inside(cx, cy, l) && s.h <= l.h * 1.4))) continue;
     const even = Math.abs(s.w - s.h) <= Math.max(3, Math.max(s.w, s.h) * 0.15); const form = s.fill >= 0.93 ? 'box' : even && s.fill > 0.7 && s.fill < 0.86 ? 'round' : 'shape';
     out.push({ id: `s:${form}:${nameOfColor(s.color)}`, line: `${nameOfColor(s.color)} ${form} ${s.w}x${s.h}`, p, size: [s.w, s.h], frame: { x: s.x, y: s.y, w: s.w, h: s.h } }); if (out.length >= most) break;
+  }
+  return out;
+}
+const MUTE = /^(?:image|graphic|cell|row)$/; // what the list of the controls leaves out when it has no name
+const known1 = new Map(); // the ways that were worked out last: a picture that stays as it is costs nothing the second time
+const lineOf = (b) => { const key = JSON.stringify([b.x, b.y, b.step, b.rows]); if (!known1.has(key)) { if (known1.size > 12) known1.clear(); known1.set(key, wayOf(b)); } return known1.get(key); };
+/**
+ * A long bent area with a thing on it, a ball between walls, a train on its track, a knob in a slot: its middle line, from what lies at its
+ * one end to what lies at the other, written as a drag is written. It is a way only for what fits into it and lies in its middle: the frame of
+ * a window, a stroke in a drawing with a small mark on it, the streets of a map under a large pin are none and are not told.
+ */
+const fitsIn = (f, w) => { const n = Math.min(f.w, f.h); if (n < w.width * 0.35 || n > w.width * 1.1) return false; const x = f.x + f.w / 2; const y = f.y + f.h / 2; return [w.path, ...w.sides].some((l) => l.some((p, i) => { if (!i) return false; const [a, c] = l[i - 1]; const [dx, dy] = [p[0] - a, p[1] - c]; const u = Math.max(0, Math.min(1, ((x - a) * dx + (y - c) * dy) / (dx * dx + dy * dy || 1))); return Math.hypot(x - a - u * dx, y - c - u * dy) <= w.width * 0.6; })); };
+function waysIn({ bands, forms, box, at, k }) {
+  const out = []; for (const b of bands || []) {
+    if (!Array.isArray(b.rows) || (box && !inside(b.x + b.w / 2, b.y + b.h / 2, box))) continue; const holds = (f) => { const c = [f.x + f.w / 2, f.y + f.h / 2]; const near = b.rows[Math.max(0, Math.min(b.rows.length - 1, Math.round((c[1] - b.y) / (b.step || 1))))] || []; return f.w < b.w * 0.5 && f.h < b.h * 0.5 && c[0] >= b.x - f.w && c[0] <= b.x + b.w + f.w && c[1] >= b.y - f.h && c[1] <= b.y + b.h + f.h && (!near.length || (c[0] >= near[0] - f.w && c[0] <= near[near.length - 1] + f.w)); };
+    const on = forms.filter((f) => holds(f.frame)); if (!on.length) continue; const w = lineOf(b); if (!w || !on.some((f) => fitsIn(f.frame, w))) continue; const color = nameOfColor(b.color);
+    const lies = (p) => on.map((f) => ({ f, d: Math.max(Math.abs(p[0] - f.frame.x - f.frame.w / 2) - f.frame.w / 2, Math.abs(p[1] - f.frame.y - f.frame.h / 2) - f.frame.h / 2) })).filter((x) => x.d <= w.width * 0.75 && Math.max(x.f.frame.w, x.f.frame.h) <= w.width * 2.5).sort((a, c) => a.d - c.d).map((x) => x.f)[0];
+    const l = w.path.map((p) => at(p[0], p[1])); const [a, e] = [lies(w.path[0]), lies(w.path[w.path.length - 1])].map((f, i, all) => (i && f === all[0] ? null : f)); const what = (f) => ` (${f.line.replace(/ \d+x\d+$/, '')})`;
+    // At its ends the thing that lies there is what is meant, not the last point of the ground beside it.
+    if (a) l[0] = a.p; if (e) l[l.length - 1] = e.p; const go = (p) => p.map((q) => q.join(',')).join(' > '); const sides = w.sides.map((p) => go(p.map((q) => at(q[0], q[1]))));
+    out.push({ id: `w:${color}`, line: `${color} way, ${Math.round(w.width * k)} wide, its middle:`, p: l[0], size: [Math.round(b.w * k), Math.round(b.h * k)], way: b, frame: { x: b.x, y: b.y, w: b.w, h: b.h }, end: `${a ? what(a) : ''}${l.slice(1).map((q) => ` > ${q.join(',')}`).join('')}${e ? what(e) : ''}${sides.length ? `; leaving it: ${sides.join('; ')}` : ''}` });
   }
   return out;
 }
@@ -91,7 +114,7 @@ function remember(before, now) {
  * @param {Set}    o.before     the texts outside the front window that were there the last time; is brought up to date
  * @returns {{ text: string, rich: boolean }}  rich: enough to work with, without a picture
  */
-function screenWords({ snapshot = null, lines = null, menus = null, shapes = null, inks = null, guesses = null, frame, browser = false, before = new Set() }) {
+function screenWords({ snapshot = null, lines = null, menus = null, shapes = null, bands = null, inks = null, guesses = null, frame, browser = false, before = new Set() }) {
   const k = Number(frame.scale) || 1; const at = (x, y) => [Math.round((x - (frame.originX || 0)) * k), Math.round((y - (frame.originY || 0)) * k)]; const seen = (p) => p[0] >= 0 && p[1] >= 0 && p[0] <= frame.width && p[1] <= frame.height;
   const out = []; const parts = []; const part = (kind, head, items, rest = '', full = items) => { if (items.length) { parts.push({ kind, head, items, full, rest: rest.trim() }); out.push(`${head}\n${items.map((i) => `${i.line} ${i.p.join(',')}${i.end || ''}`).join('\n')}${rest}`); } };
   const snap = snapshot && snapshot.elements ? snapshot : null; const box = snap && snap.windowFrame; const app = (snap && snap.app && snap.app.name) || '';
@@ -120,7 +143,7 @@ function screenWords({ snapshot = null, lines = null, menus = null, shapes = nul
     const mates = e.kind === 'text' && e.row != null ? rows.get(e.row) : null; if (mates && mates.length > 1) { if (mates[0] !== e) continue; const all = [...mates].sort((a, b) => a.center.x - b.center.x); const p = at(all[0].center.x, all[0].center.y); if (!seen(p)) continue; const w = all.map((x) => cut(x.value || x.label, 60)); for (const x of w) { if (plain(x).length > 1) known.add(plain(x)); } known.add(plain(w.join(''))); list.push({ rank: mates.some((x) => x.over || x.focused) ? 0 : 1, knows: [...w.map(plain).filter((x) => x.length > 1), plain(w.join(''))], id: `c:row:${plain(w.join(''))}`, line: `row: ${w.join(' | ')}`, p, end: '' }); continue; }
     if (e.kind === 'value indicator') continue; // the knob of a slider: the slider says its value
     const like = wordless(e) ? looks(e.frame, 'control') : ''; if (/^(tab group|ruler|group|scroll area|image|window|cell|row)$/.test(e.kind) && !e.label && !like) continue; if (/^(close|minimize|zoom|full screen) button$/.test(e.kind) || beside(e) || (tabs.includes(e) && e.value !== '1') || (tabs.length && !e.page && /^(mute tab|close)$/i.test(e.label))) continue;
-    const p = at(e.center.x, e.center.y); if (!seen(p)) continue; const label = (e.label && e.whole) || e.label || ''; const words = like ? '' : label; const v = e.secure || (/^heading/.test(e.kind) && /^[1-6]$/.test(String(e.value || ''))) ? '' : String((!e.label && e.whole) || e.value || '');
+    const p = at(e.center.x, e.center.y); if (!seen(p)) continue; const label = (e.label && e.whole) || e.label || ''; const words = like || wordless(e) ? '' : label; /* the sign of an icon font is no name, also when nothing knows it yet */ const v = e.secure || (/^heading/.test(e.kind) && /^[1-6]$/.test(String(e.value || ''))) ? '' : String((!e.label && e.whole) || e.value || '');
     // A heading says its words itself: its text lies in it. The same word beside it, as "urgent" on two cards next to each other, is another one.
     const last = list[list.length - 1]; if (e.kind === 'text' && last && plain(words || v) && last.said === plain(words || v) && Math.abs(last.p[1] - p[1]) <= 6 && (last.frame ? inside(e.center.x, e.center.y, last.frame) : Math.abs(last.p[0] - p[0]) <= 6)) continue;
     if (!words && !v && !like && !/field|area|button|combo/.test(e.kind)) continue; for (const w of [words, v]) if (plain(w).length > 1) { known.add(plain(w)); stands(plain(w), e); } else if (plain(w)) single.push([plain(w), e.center.x, e.center.y]);
@@ -154,7 +177,7 @@ function screenWords({ snapshot = null, lines = null, menus = null, shapes = nul
   // The words of controls that were left out come after the text nothing else tells.
   if (own.length > TEXTS && told !== list) { const left = new Set(list.filter((i) => !told.includes(i)).flatMap((i) => i.knows)); own.sort((a, b) => left.has(a.id.slice(2)) - left.has(b.id.slice(2))); }
   part('text', 'Text in it:', own.slice(0, TEXTS), own.length > TEXTS ? `\n(${own.length - TEXTS} more lines)` : '', own);
-  const forms = shapesIn({ shapes, elements: snap ? snap.elements.filter(here) : [], lines: lines || [], box, at, seen, most: Infinity }); const alone = (guesses || []).filter((g) => g.of !== 'control'); const taken = new Set();
+  const forms = shapesIn({ shapes, elements: snap ? snap.elements.filter(here) : [], lines: lines || [], box, at, seen, most: Infinity, said: (e) => !!looks(e.frame, 'control') }); const ways = waysIn({ bands, forms, box, at, k }); forms.splice(0, Infinity, ...forms.filter((f) => !ways.some((w) => ['x', 'y', 'w', 'h'].every((c) => Math.abs(w.frame[c] - f.frame[c]) <= 2)))); const alone = (guesses || []).filter((g) => g.of !== 'control'); const taken = new Set();
   // What was recognised on a box is told with the box; a piece of a drawing that was recognised as a whole is not told for itself.
   const holds = (a, b, by = 2) => b.x >= a.x - by && b.y >= a.y - by && b.x + b.w <= a.x + a.w + by && b.y + b.h <= a.y + a.h + by;
   for (const f of forms) { const g = f.frame.w <= 96 && f.frame.h <= 64 ? alone.filter((q) => holds(f.frame, q)) : []; f.end = g.length === 1 && !taken.has(g[0]) ? ` (${g[0].say})` : ''; if (f.end) taken.add(g[0]); }
@@ -162,16 +185,16 @@ function screenWords({ snapshot = null, lines = null, menus = null, shapes = nul
   // A drawing of thin lines is told only when it looks like something, and not where words are read.
   const drawn = alone.filter((g) => !taken.has(g) && !(lines || []).some((l) => String(l.text).length > 1 && inside(g.x + g.w / 2, g.y + g.h / 2, l) && l.w > g.w * 1.3)).map((g) => ({ id: `s:icon:${g.id}`, line: `icon ${Math.round(g.w)}x${Math.round(g.h)}`, p: at(g.x + g.w / 2, g.y + g.h / 2), size: [Math.round(g.w), Math.round(g.h)], end: ` (${g.say})` })).filter((f) => seen(f.p));
   const like = [...forms.filter((f) => f.end), ...drawn].sort((a, b) => a.p[1] - b.p[1] || a.p[0] - b.p[0]); const plainOnes = standOut(forms.filter((f) => !f.end)); forms.splice(0, Infinity, ...like, ...plainOnes);
-  part('shapes', 'Shapes without a name:', [...like.slice(0, ICONS), ...plainOnes.slice(0, SHAPES)], '', forms);
+  part('shapes', 'Shapes without a name:', [...ways, ...like.slice(0, ICONS), ...plainOnes.slice(0, SHAPES)], '', [...ways, ...forms]);
   if (other.length && !first) out.push(`New elsewhere on the screen:\n${other.slice(0, 40).map((l) => `${l.line} ${l.p.join(',')}`).join('\n')}`);
   const elsewhere = other.length && !first ? out[out.length - 1] : '';
   const all = new Set([...list, ...own, ...forms].map((i) => i.id)); // also what was too much to tell
   // What the page or the list still has where nobody sees it. It is told once, and it never counts as being on the screen.
   const far = []; if (snap) {
-    const mid = box ? box.y + box.h / 2 : 0; const some = [...hidden, ...(snap.away || []).filter((e) => here(e) && e.center && !/^(group|image|web area|scroll|window|tab)/.test(e.kind))]; const byRow = new Map();
-    for (const e of some) { const w = cut(e.kind === 'text' ? e.value || e.label : e.label, 70); if (!w || (plain(w).length < 2 && e.row == null)) continue; const k = e.row != null && e.row >= 0 ? `r${e.row}` : `${plain(w)}@${Math.round(e.center.y / 10)}`; const g = byRow.get(k); if (!g) byRow.set(k, { y: e.center.y, w: [[e.center.x, w]] }); else if (e.row != null && e.row >= 0) g.w.push([e.center.x, w]); }
+    const mid = box ? box.y + box.h / 2 : 0; const some = [...hidden, ...(snap.away || []).filter((e) => here(e) && (e.center || e.side) && !/^(group|image|web area|scroll|window|tab)/.test(e.kind)).map((e) => (e.side ? { ...e, center: { x: e.index, y: e.row * 20 + (e.side === 'up' ? -1e6 : 1e6) } } : e))]; /* a row that has no place: it is told in its order, above or below */ const byRow = new Map();
+    for (const e of some) { const w = cut(e.kind === 'text' ? e.value || e.label : e.label, 70); if (!w || (plain(w).length < 2 && e.row == null)) continue; const k = e.row != null && e.row >= 0 ? `r${e.row}` : `${plain(w)}@${Math.round(e.center.y / 10)}`; const g = byRow.get(k); if (!g) byRow.set(k, { y: e.center.y, w: [[e.center.x, w]], cells: !!e.side }); else if (e.row != null && e.row >= 0) g.w.push([e.center.x, w]); }
     const groups = [...byRow.values()].map((g) => ({ ...g, t: g.w.map((x) => plain(x[1])).join('') })); // a cell that its row says already is not said again
-    for (const g of groups.filter((x) => !groups.some((q) => q !== x && Math.abs(q.y - x.y) <= 14 && q.t.length > x.t.length && x.w.every((c) => q.t.includes(plain(c[1]))))).sort((a, b) => a.y - b.y)) far.push({ down: g.y > mid, line: g.w.sort((a, b) => a[0] - b[0]).map((x) => x[1]).filter((x, i, l) => x !== l[i - 1]).join(' | ') });
+    for (const g of groups.filter((x) => !groups.some((q) => q !== x && Math.abs(q.y - x.y) <= 14 && q.t.length > x.t.length && x.w.every((c) => q.t.includes(plain(c[1]))))).sort((a, b) => a.y - b.y)) far.push({ down: g.y > mid, line: g.w.sort((a, b) => a[0] - b[0]).map((x) => x[1]).filter((x, i, l) => g.cells || x !== l[i - 1]).join(' | ') });
   }
   // A large picture, a map or a drawing about which hardly a word was said: whoever has eyes should look at it once.
   const dumb = ((snap && snap.pictures) || []).filter((f) => (!box || inside(f.x + f.w / 2, f.y + f.h / 2, box)) && [...told, ...own, ...forms].filter((i) => { const x = i.p[0] / k + (frame.originX || 0); const y = i.p[1] / k + (frame.originY || 0); return inside(x, y, f); }).length < 3);
@@ -268,8 +291,8 @@ async function readScreen({ agent, frame, before, told = false, kept = null, isB
   const cardsAt = snapshot && snapshot.cardsAgo != null ? heard - snapshot.cardsAgo : 0; if (cardsAt && past && past.events && (cardsAt >= (toldAt.get(agent) || 0) - 4000 || heard - cardsAt < 120000)) past.events = past.events.filter((e) => !e.text); if (told && past) toldAt.set(agent, heard);
   // The number of a card that was typed out of the wallet stands in no word that goes out, also where the page or a word reader shows it once more.
   const clean = (x) => { if (!x || typeof agent.veil !== 'function') return x; const t = JSON.stringify(x); const c = agent.veil(t); return c === t ? x : JSON.parse(c); }; if (lines && typeof agent.bares === 'function') lines = lines.filter((l) => !agent.bares(l.text)); lines = clean(lines); if (past && past.events) past.events = clean(past.events);
-  const words1 = screenWords({ snapshot, lines: lines && lines.filter((l) => !hidden.some((f) => l.x < f.x + f.w && l.x + l.w > f.x && l.y < f.y + f.h && l.y + l.h > f.y)), menus: (m && m.items) || null, shapes: ((await forms) || {}).shapes || null, inks, guesses: icons.l, frame, before, browser: isBrowser((snapshot && snapshot.app) || {}) });
+  const words1 = screenWords({ snapshot, lines: lines && lines.filter((l) => !hidden.some((f) => l.x < f.x + f.w && l.x + l.w > f.x && l.y < f.y + f.h && l.y + l.h > f.y)), menus: (m && m.items) || null, shapes: ((await forms) || {}).shapes || null, bands: ((await forms) || {}).bands || null, inks, guesses: icons.l, frame, before, browser: isBrowser((snapshot && snapshot.app) || {}) });
   const web = snapshot && (snapshot.elements || []).find((e) => e.kind === 'web area' && e.frame && e.frame.w > 200); const bar = web && snapshot.elements.find((e) => /field/.test(e.kind) && e.center && e.center.y < web.frame.y && e.value);
-  words1.meanwhile = meanwhile(past && past.events, frame, kept, `${((snapshot && snapshot.app) || {}).pid || ''}|${bar ? bar.value : ''}`, heard); return words1;
+  const board = snapshot && boardIn((snapshot.elements || []).filter(frontOf(snapshot)), frame); words1.board = board ? sayRows(board.rows) : ''; words1.meanwhile = meanwhile(past && past.events, frame, kept, `${((snapshot && snapshot.app) || {}).pid || ''}|${bar ? bar.value : ''}`, heard); return words1;
 }
-module.exports = { screenWords, markCovered, meanwhile, readScreen, shapesIn, standOut, groundOf };
+module.exports = { screenWords, markCovered, meanwhile, readScreen, shapesIn, waysIn, standOut, groundOf };

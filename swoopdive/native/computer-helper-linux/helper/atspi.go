@@ -641,6 +641,8 @@ func hangs(kind string) bool {
 // tree reads the controls of an app's windows: what is in sight first, then as much of the rest as there is time for.
 func (s *Screen) tree(r D) D {
 	t0 := ms()
+	names.reading.Add(1)
+	defer names.reading.Add(-1)
 	name := str(r, "app")
 	if name == "" && num(r, "pid", 0) > 0 {
 		name = strconv.Itoa(int(num(r, "pid", 0)))
@@ -692,6 +694,7 @@ func (s *Screen) tree(r D) D {
 	}
 	done := func(nodes []D) D {
 		res["nodes"], res["snap"], res["elapsedMs"] = nodes, keepSnap(h), ms()-t0
+		names.seen(h, t0)
 		return res
 	}
 	b, err := a11yBus()
@@ -1090,10 +1093,21 @@ func (s *Screen) hit(r D) D {
 		return res
 	}
 	app := s.appOf(w)
-	none := D{"ok": true, "hit": false, "app": app, "pid": app["pid"]}
+	h, n, ok := s.pointed(w, x, y)
+	if !ok {
+		return D{"ok": true, "hit": false, "app": app, "pid": app["pid"]}
+	}
+	snap := keepSnap(h)
+	d := n.d2()
+	d["i"], d["snap"] = 0, snap
+	return D{"ok": true, "hit": true, "snap": snap, "node": d, "app": app, "pid": app["pid"]}
+}
+
+// pointed is what stands at a point of a window, its place in points of the screen.
+func (s *Screen) pointed(w Win, x, y int) (*held, *Node, bool) {
 	b, err := a11yBus()
 	if err != nil {
-		return none
+		return nil, nil, false
 	}
 	frames := framesOf(b, w)
 	var best *frameOf
@@ -1123,7 +1137,7 @@ func (s *Screen) hit(r D) D {
 		}
 	}
 	if best == nil {
-		return none
+		return nil, nil, false
 	}
 	at, seen := best.ref, map[Ref]bool{best.ref: true}
 	for k := 0; k < 40; k++ {
@@ -1141,7 +1155,7 @@ func (s *Screen) hit(r D) D {
 	h := &held{win: w, shift: sh, coord: best.coord}
 	n, ok := s.one(h, at)
 	if !ok {
-		return none
+		return nil, nil, false
 	}
 	for k := 0; k < 4 && !clickable(n.role) && n.role != "text"; k++ { // the words on a button are the button
 		v, err := b.Get(300*time.Millisecond, at.bus, at.path, aAcc, "Parent")
@@ -1180,10 +1194,7 @@ func (s *Screen) hit(r D) D {
 		n.box.Y += sh[1]
 	}
 	s.cloak(n, h.coord == 1)
-	snap := keepSnap(h)
-	d := n.d2()
-	d["i"], d["snap"] = 0, snap
-	return D{"ok": true, "hit": true, "snap": snap, "node": d, "app": app, "pid": app["pid"]}
+	return h, n, true
 }
 
 func (s *Screen) nodeCmd(r D) D {

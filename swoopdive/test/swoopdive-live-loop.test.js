@@ -247,6 +247,29 @@ test('live: an action that changes nothing on screen does not make the next comm
   await run;
 });
 
+/** A text that stands in the field with the keyboard before the step that was to bring it: noted, so that it is no proof. It is no password field, and holds back no picture. */
+const standing = () => ({ text: () => 'Fake\n[e1] text field "Body" = "Hello" (100,60 80×20)', focus: { id: 'e1', kind: 'text field', label: 'Body' }, elements: [{ id: 'e1', index: 1, kind: 'text field', label: 'Body', value: 'Hello', focused: true, frame: { x: 100, y: 60, w: 80, h: 20 }, center: { x: 140, y: 70 } }] });
+
+test('live: a proof that stands in the field already, and then no picture for a moment: the job goes on, nobody is told of a password field', async () => {
+  const { text, ...snapshot } = standing(); const h = rig({ snapshot }); h.state.text = text; const s = fakeSession();
+  const status = h.watcher.status; let blind = false; h.watcher.status = async (o) => (blind ? { ...(await status(o)), frameId: 0 } : status(o));
+  const key = h.native.key; h.native.key = async (o) => { const r = await key(o); blind = true; return r; };
+  const run = h.loop.run({ task: 'write Hello', openSession: s.open }); await settle();
+  s.call('key', { combo: 'right', frame_id: last(s), proof: 'Hello' }); await settle();
+  assert.strictEqual(s.results[0].result.ok, true, 'the key was pressed'); assert.strictEqual(h.loop.status().status, 'running', 'no picture is no password field');
+  blind = false; h.watcher.bump(); await settle(); const before = s.results.length; s.call('key', { combo: 'left', frame_id: last(s) }); await settle();
+  assert.strictEqual(s.results[before].result.ok, true, 'and with the next picture it works on'); h.loop.stop(); const out = await run;
+  assert.strictEqual(out.status, 'stopped'); assert.doesNotMatch(String(out.message), /password/i);
+});
+
+test('live: while a step runs whose proof stands in the field already, what was on the screen a moment ago can still be seen', async () => {
+  const { text, ...snapshot } = standing(); let seen; const h = rig({ snapshot, native: { moment: async () => ({ ok: true, jpeg: 'QUJD' }) } }); h.state.text = text; const s = fakeSession();
+  const key = h.native.key; h.native.key = async (o) => { seen = await h.loop.moment({ ago: 0 }); return key(o); };
+  const run = h.loop.run({ task: 'write Hello', openSession: s.open }); await settle();
+  s.call('key', { combo: 'right', frame_id: last(s), proof: 'Hello' }); await settle(); h.loop.stop(); await run;
+  assert.strictEqual(seen && seen.jpeg, 'QUJD');
+});
+
 test('live: a point is mapped with the frame it was read from, also after the window moved; a point outside the picture is refused', async () => {
   const h = rig();
   h.watcher.frame = async () => ({ ok: true, jpeg: 'QUJD', width: 200, height: 100, scale: 0.5, originX: h.watcher.started.crop.x, originY: h.watcher.started.crop.y, frameId: 1, capturedAt: 1 });

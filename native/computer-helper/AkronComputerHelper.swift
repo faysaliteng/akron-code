@@ -29,7 +29,7 @@ import Foundation
 import ScreenCaptureKit
 import Vision
 
-let HELPER_VERSION = "1.27.0" // 1.27.0: one window only, which screen; a question of the system for a permission or a password is worked in like any other window, unless a request says `leave`; 1.24.2: a window is not woken while the button is held in it; 1.24.1: a click made ready also arrives after the person has changed to another app; 1.24.0: a thing is followed and places are watched beside the person too, with a pointer of its own: moves, clicks and keys go to the window that is worked in, never to the mouse or the keyboard of the person. 1.23.0: `react_start` with `to: "follow"`: the pointer stays on a thing that moves. 1.22.0: two keystrokes that no key has never follow each other (" a" and " b" of "a bad" were overtaken by the letters after them); while something is pulled on a web page with a pointer of its own, the page is told that the button is down. 1.21.0: a stream that ends by itself (locked screen, sleeping display, the user, the permission) says so and gives no picture of before; no click and no key into a locked screen; `hide`, programs whose windows are black in every picture and whose words are left out. 1.20.1: a window that only floats where menus do (SwoopDive's own box) is no open menu, so no click waits for it to close. 1.20.0: a tree asks for the actions of an element only where they say something new, and the page of an Electron program is asked for every five seconds and not with every question. 1.19.0: the keys of the number pad; `real`, modifiers pressed for a program that draws itself while the person works beside it. 1.18.0: `paste`, a long text at once; modifiers pressed as keys of their own. 1.17.0: `prose`, words that macOS does not correct. 1.16.1: `host`, the program whose floating window no click is meant for. 1.16.0: an identity of its own (Info.plist) together with `hush`. 1.15.3: a line may take its time; `hush`. 1.15.2: one process at a time prepares the word reader, and reading what came and went has a limit. 1.15.1: the arrow is lent to programs that ask macOS for it; dialogs of an app that another program started. 1.15.0: `shapes` with `marks` (small drawings that stand alone) and with `cuts` (small parts of the picture for the recogniser of icons); 1.14.1: long keys, lines and turns end with the stop, files dragged beside the person; 1.14.0: `click` with `pressMs`, `drag` with `restMs`; 1.13.2: `shapes` with `page` and `stays` says when that page is gone; 1.13.1: also while it waits; 1.13.0: a reflex ends before its next click when the page it began on is gone (`react_start` with `page`); 1.12.0: `type` with `holdMs`; 1.11.0: the words are read along while the screen changes (`ocr` with `live`), a quick reader until the accurate one is ready; 1.10.0: `ocr` reads again only what changed, `react_start`/`react_status`/`react_stop`, `shapes`, `turn`; 1.9.0: `hold`, `through`, `ax_node` with `show`; 1.8.0: `menus`, `ocr` with `find`, the word reader is loaded ahead; 1.6.0: `--badge`, `excludePid`; 1.7.0: `patch`, `ocr`, `type` with `chunks`, the display with the window in front
+let HELPER_VERSION = "1.28.0" // 1.28.0: before every stroke of a text it is looked whether the window and the field are still those of the first one, and `type` says how much went out (`sent`, `left`, `into`), goes back there (`back`) and puts a password only into a field for one (`secret`). 1.27.0: one window only, which screen; a question of the system for a permission or a password is worked in like any other window, unless a request says `leave`; 1.24.2: a window is not woken while the button is held in it; 1.24.1: a click made ready also arrives after the person has changed to another app; 1.24.0: a thing is followed and places are watched beside the person too, with a pointer of its own: moves, clicks and keys go to the window that is worked in, never to the mouse or the keyboard of the person. 1.23.0: `react_start` with `to: "follow"`: the pointer stays on a thing that moves. 1.22.0: two keystrokes that no key has never follow each other (" a" and " b" of "a bad" were overtaken by the letters after them); while something is pulled on a web page with a pointer of its own, the page is told that the button is down. 1.21.0: a stream that ends by itself (locked screen, sleeping display, the user, the permission) says so and gives no picture of before; no click and no key into a locked screen; `hide`, programs whose windows are black in every picture and whose words are left out. 1.20.1: a window that only floats where menus do (SwoopDive's own box) is no open menu, so no click waits for it to close. 1.20.0: a tree asks for the actions of an element only where they say something new, and the page of an Electron program is asked for every five seconds and not with every question. 1.19.0: the keys of the number pad; `real`, modifiers pressed for a program that draws itself while the person works beside it. 1.18.0: `paste`, a long text at once; modifiers pressed as keys of their own. 1.17.0: `prose`, words that macOS does not correct. 1.16.1: `host`, the program whose floating window no click is meant for. 1.16.0: an identity of its own (Info.plist) together with `hush`. 1.15.3: a line may take its time; `hush`. 1.15.2: one process at a time prepares the word reader, and reading what came and went has a limit. 1.15.1: the arrow is lent to programs that ask macOS for it; dialogs of an app that another program started. 1.15.0: `shapes` with `marks` (small drawings that stand alone) and with `cuts` (small parts of the picture for the recogniser of icons); 1.14.1: long keys, lines and turns end with the stop, files dragged beside the person; 1.14.0: `click` with `pressMs`, `drag` with `restMs`; 1.13.2: `shapes` with `page` and `stays` says when that page is gone; 1.13.1: also while it waits; 1.13.0: a reflex ends before its next click when the page it began on is gone (`react_start` with `page`); 1.12.0: `type` with `holdMs`; 1.11.0: the words are read along while the screen changes (`ocr` with `live`), a quick reader until the accurate one is ready; 1.10.0: `ocr` reads again only what changed, `react_start`/`react_status`/`react_stop`, `shapes`, `turn`; 1.9.0: `hold`, `through`, `ax_node` with `show`; 1.8.0: `menus`, `ocr` with `find`, the word reader is loaded ahead; 1.6.0: `--badge`, `excludePid`; 1.7.0: `patch`, `ocr`, `type` with `chunks`, the display with the window in front
 
 // MARK: - Output
 
@@ -340,30 +340,195 @@ func pressModifiers(_ flags: CGEventFlags) {
     if !down.isEmpty { sleepMs(3) }
 }
 
+// MARK: - Letters stay where they began
+
+/// Typing takes a while, and meanwhile a window opens by itself, the person changes to another one, or the job is stopped. So before every stroke it is asked whether the letters still go where the
+/// first one went, and with the first doubt nothing more is sent. What costs nothing is asked right here: did something come in (the job was stopped), is the same program in front. Which of its
+/// windows and fields has the keyboard, only that program can say: a thread of its own asks it every few milliseconds, so that no letter waits for the answer; for a password, a code or a card
+/// (`careful`) it is asked before every single letter. Windows that change places for a moment get a short while to come back. The answer says how much really went out (`sent`, counted as the
+/// text of the request is), why it ended (`left`: stop, window, field) and where it went (`into`), so that the caller can come back there (`back`) and type the rest.
+/// What was sent and not yet taken waits in the queue of the program, and all of it would go to a window that opens in that moment. The caret tells how far the program has come (`Flow`): more
+/// than a few letters are never under way, for a password not one, and with `left` it is said how many of the last ones did not arrive (`stray`).
+final class Stay {
+    typealias Kind = (role: String, secret: Bool, box: CGRect)
+    struct Place { var pid: pid_t = 0, win = 0, field: CFTypeRef? = nil, kind: Kind? = nil, turned = Date.distantPast, ended = false, flow = Flow() } // win 0: not known, -1: none; turned: when a Tab or a Return went there, which move on by themselves; ended: it was the last one
+    struct Flow { var on = false, base = 0, out = 0, seen = 0, moved = Date(), sure = false, tired = false; var under: Int { on ? out - seen : 0 } } // base: where the caret stood before the first letter; out: sent since; seen: arrived; sure: the two were equal once, which is seen to after the first letters; tired: the caret stopped going along, so nobody waits for it any more, unless it catches up
+    static let BUSY = Int.min // the program did not answer in time
+    /// How it looks outside. The tests with made-up windows (`--play`) put their own here.
+    struct Eyes {
+        var look: () -> Place?                   // nil: no answer, so nothing is known and nothing changes
+        var here: () -> Bool = { true }          // the quick question
+        var called: () -> Bool = calledOff, hushed: () -> Bool = IsSecureEventInputEnabled, kind: (CFTypeRef) -> Kind = Stay.kind
+        var caret: (CFTypeRef) -> Int? = Stay.caret // nil: this field does not say it
+    }
+    static var last: (into: String, place: Place, at: Date, front: [UInt8])? = nil, eyes: Eyes? = nil
+    static let WRITES: Set<String> = ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"]
+    static let ENTRIES: Set<String> = ["", "AXMenu", "AXMenuItem", "AXList", "AXRow", "AXCell", "AXStaticText", "AXOutline", "AXTable", "AXBrowser", "AXColumn"] // of the list that a field opens under itself
+    private(set) var left = "", sent = 0
+    private var place = Place(), doubt = "", over = false, hush = false, heard = Date.distantFuture, usual = 0.0, stray = -1 // heard: when the program last said where the keyboard is; usual: how long that takes
+    private let see: Eyes, careful: Bool, secret: Bool, path: Bool, most: Int, began = Date(), lock = NSLock()
+
+    init(_ req: [String: Any]) {
+        secret = req["secret"] as? Bool == true; careful = secret || req["careful"] as? Bool == true || (beside && targetPid == nil)
+        path = ["/", "~"].contains(text(req["text"]).prefix(1)); see = Stay.eyes ?? Stay.real(); most = careful ? 0 : req["chunks"] as? Bool == true ? 1 : 20 // measured: a letter takes some milliseconds to arrive, so with fewer than 20 under way the fast way would get slower; of a long text it is one piece
+    }
+    private var into: String { "\(place.pid):\(place.win)" }
+    private func locked<T>(_ f: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return f() }
+
+    // MARK: What is seen
+    private static func real() -> Eyes {
+        if beside, targetPid == nil, let q = Asker.byHand { return Eyes(look: { Place(pid: Asker.hasKeys(q.pid) ? q.pid : 0, win: windowsNow(all: true).contains { $0.id == q.win } ? q.win : -1) }) } // a question of the system
+        if let to = targetPid {
+            let mine = beside ? ownApp : to, look = { () -> Place? in inside(mine).map { Place(pid: to, win: kept == nil ? $0.win : 0, field: $0.field) } } // with one window only, `mayPost` watches over the window
+            if !beside { return Eyes(look: look) }
+            let win = keyWindow(); return Eyes(look: look, here: { wake(mine, win); return true }) // the person has changed to another program: that took the keyboard from this window, and it gets it back
+        }
+        let front = frontOne(); return Eyes(look: { let p = typist(), i = p > 0 ? inside(p) : nil; return p > 0 ? Place(pid: p, win: i?.win ?? 0, field: i?.field) : nil }, here: { frontOne() == front })
+    }
+    /// Whoever has the person's keyboard: a panel like Spotlight has it without being the program in front.
+    private static func typist() -> pid_t {
+        let sys = AXUIElementCreateSystemWide(); AXUIElementSetMessagingTimeout(sys, 0.2); var v: CFTypeRef? = nil, pid: pid_t = 0
+        guard AXUIElementCopyAttributeValue(sys, kAXFocusedApplicationAttribute as CFString, &v) == .success, let el = v, CFGetTypeID(el) == AXUIElementGetTypeID(), AXUIElementGetPid(el as! AXUIElement, &pid) == .success else { return 0 }
+        return pid
+    }
+    private static func inside(_ pid: pid_t) -> (win: Int, field: CFTypeRef?)? {
+        let app = AXUIElementCreateApplication(pid); AXUIElementSetMessagingTimeout(app, 0.2); var w: CFTypeRef? = nil, f: CFTypeRef? = nil
+        let said = AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute as CFString, &w); if said != .success && said != .noValue { return nil }
+        var win = -1; if let w = w, CFGetTypeID(w) == AXUIElementGetTypeID() { win = windowIdOf(w as! AXUIElement) }
+        guard !isBrittle(pid), AXUIElementCopyAttributeValue(app, kAXFocusedUIElementAttribute as CFString, &f) == .success, let e = f, CFGetTypeID(e) == AXUIElementGetTypeID() else { return (win, nil) }
+        return (win, e)
+    }
+    private static func kind(_ f: CFTypeRef) -> Kind {
+        let e = f as! AXUIElement; AXUIElementSetMessagingTimeout(e, 0.2); var o = CGPoint.zero, z = CGSize.zero
+        if let p = axAttr(e, kAXPositionAttribute), CFGetTypeID(p) == AXValueGetTypeID() { AXValueGetValue(p as! AXValue, .cgPoint, &o) }
+        if let s = axAttr(e, kAXSizeAttribute), CFGetTypeID(s) == AXValueGetTypeID() { AXValueGetValue(s as! AXValue, .cgSize, &z) }
+        return (axString(axAttr(e, kAXRoleAttribute)), axString(axAttr(e, kAXSubroleAttribute)) == "AXSecureTextField", CGRect(origin: o, size: z))
+    }
+    private static func caret(_ f: CFTypeRef) -> Int? {
+        let e = f as! AXUIElement; AXUIElementSetMessagingTimeout(e, 0.2); var v: CFTypeRef? = nil, r = CFRange(); let said = AXUIElementCopyAttributeValue(e, kAXSelectedTextRangeAttribute as CFString, &v); if said == .cannotComplete { return BUSY }
+        guard said == .success, let a = v, CFGetTypeID(a) == AXValueGetTypeID(), AXValueGetValue(a as! AXValue, .cfRange, &r), r.location >= 0, r.location < 1 << 40 else { return nil }; return r.location
+    }
+
+    // MARK: What is made of it
+    private func fresh(_ f: CFTypeRef?) -> Flow { var w = Flow(); if let f = f, let c = see.caret(f), c != Stay.BUSY { w.on = true; w.base = c }; return w }
+    /// How far has the program come? False: it does not answer just now.
+    @discardableResult private func measure() -> Bool {
+        guard let f = locked({ place.flow.on ? place.field : nil }) else { return true }; let c = see.caret(f); if c == Stay.BUSY { return false }
+        locked { guard place.flow.on, let now = place.field, CFEqual(now, f) else { return }; guard let c = c, c - place.flow.base >= place.flow.seen else { place.flow.on = false; return } // back: the field was emptied, or somebody else writes in it
+            if c - place.flow.base > place.flow.seen { place.flow.seen = c - place.flow.base; place.flow.moved = Date() }; if place.flow.under == 0 { place.flow.tired = false; if place.flow.out > 2 { place.flow.sure = true } } }
+        return true
+    }
+    /// Waits until the program has taken most of what was sent, so it costs no time: it writes no faster than that. A caret that did go along and now stands still is given a little longer: a page
+    /// may have put the keyboard somewhere else and say so only later.
+    private func pace(_ most: Int) {
+        let began = Date(); var idle = locked { max(place.flow.moved, Date().addingTimeInterval(-0.02)) }
+        while locked({ place.flow.under > most && !place.flow.tired }) {
+            if !measure() { idle = Date() } else { idle = max(idle, locked { place.flow.moved }) }; if locked({ place.flow.under <= most }) || see.called() { return }
+            judge(see.look()); if locked({ !doubt.isEmpty }) { return }; if locked({ -idle.timeIntervalSinceNow > (place.flow.sure ? 0.3 : 0.1) }) || -began.timeIntervalSinceNow > 1.5 { locked { place.flow.tired = true; if !place.flow.sure { place.flow.on = false } }; return }; sleepMs(1)
+        }
+    }
+    /// A program that always said at once where the keyboard is, and now says nothing: a window is just opening in it, or it is busy and would take no letter anyway.
+    private func overdue() -> Bool { !careful && Stay.eyes == nil && locked { -heard.timeIntervalSinceNow > max(0.06, usual * 5) && -heard.timeIntervalSinceNow < 1 } }
+    /// The keyboard is in another part of the same window. Does it go on there by itself: after a Tab or a Return, from one small box for a digit to the next, out of a list into the field for
+    /// searching, to an entry of the list under a field, in a page that has made its field anew? Everything else has taken it away: a question that came up in the page, or the page itself,
+    /// where single letters are orders.
+    private func follows(_ a: Kind, _ b: Kind) -> Bool {
+        let c = a.box, d = b.box, row = c.width > 0 && c.width < 120 && abs(c.width - d.width) < 3 && abs(c.height - d.height) < 3 && abs(c.midY - d.midY) < 3 && abs(c.midX - d.midX) < c.width * 2.5
+        if secret { return b.secret && (row || c == d) }
+        return -place.turned.timeIntervalSinceNow < 0.6 || !Stay.WRITES.contains(a.role) || Stay.ENTRIES.contains(b.role) || (Stay.WRITES.contains(b.role) && (row || c == d))
+    }
+    private func judge(_ seen: Place?) { locked {
+        guard let n = seen else { return }; if place.kind == nil, let f = place.field { place.kind = see.kind(f) }
+        if n.pid != place.pid || (place.win > 0 && n.win != 0 && n.win != place.win) {
+            // A path that is typed in a window for opening files brings up a small window of its own, which takes the rest.
+            if path, n.pid == place.pid, n.win > 0, -began.timeIntervalSinceNow < 1.5, let k = place.kind, !Stay.WRITES.contains(k.role) { place.win = n.win; place.field = n.field; place.kind = nil; place.flow = Flow(); doubt = ""; return }
+            doubt = "window"; return
+        }
+        if let a = place.field, let b = n.field, !CFEqual(a, b) { let k = see.kind(b); if let was = place.kind, !follows(was, k) { doubt = "field"; return }; place.field = b; place.kind = k; place.flow = fresh(b) } else if place.field == nil { place.field = n.field }
+        doubt = secret && hush && !see.hushed() ? "field" : ""
+    } }
+    private func same() -> Bool {
+        if !see.here() { locked { doubt = "window" }; return false }
+        if careful || Stay.eyes != nil || locked({ !doubt.isEmpty }) { judge(see.look()) }; return locked { doubt.isEmpty }
+    }
+
+    /// Before the first letter; `back` has been done by then. False: nothing may be typed, and `left` says why.
+    func begin(_ req: [String: Any]) -> Bool {
+        let want = text(req["into"]), a = want.split(separator: ":").compactMap { Int($0) }
+        let on = !careful && Stay.eyes == nil && a.count == 2 && req["back"] == nil && !text(req["text"]).isEmpty && Stay.last.map { $0.into == want && -$0.at.timeIntervalSinceNow < 0.3 && $0.front == frontOne() } ?? false // the next part of a text that is going on: the thread looks at once, and nobody waits for it
+        let now = on ? nil : see.look(); place = now ?? Place(pid: targetPid ?? 0)
+        if a.count == 2 { place = Stay.last.flatMap { $0.into == want ? $0.place : nil } ?? Place(pid: pid_t(a[0]), win: a[1], field: now?.field); if now == nil, !on, targetPid == nil, !isRealFront(place.pid) { left = "window"; return false } }
+        if a.count != 2 || !place.flow.on { place.flow = fresh(place.field) }
+        if a.count == 2, place.ended { place.turned = Date() } // the part before ended with a Tab: where it led counts, however long ago that was
+        if secret { // a password goes into a field for passwords and nowhere else
+            let ok = { [self] in locked { place.field.map { see.kind($0).secret } ?? see.hushed() } }, end = Date().addingTimeInterval(0.3)
+            while !ok() { if Date() > end { left = "field"; return false }; sleepMs(20); if a.count != 2, let n = see.look() { locked { place = n } } }
+            hush = see.hushed()
+        }
+        if a.count == 2 { judge(now); if text(req["text"]).isEmpty { pace(0) }; if !goesOn() { return false } }
+        if !careful, Stay.eyes == nil {
+            if now != nil || on { heard = Date() }
+            DispatchQueue.global(qos: .userInitiated).async { [self] in while true { if locked({ over }) || Stay.eyes != nil { return }; let t = Date(), n = see.look(); locked { if n != nil { usual = usual * 0.8 - t.timeIntervalSinceNow * 0.2; if heard != .distantFuture { heard = Date() } } }; judge(n); measure(); usleep(6000) } }
+        }
+        return true
+    }
+    /// Before every stroke.
+    func goesOn() -> Bool {
+        if !left.isEmpty { return false }; var end = Date().addingTimeInterval(0.18)
+        while true { pace(locked { !place.flow.sure && place.flow.out >= 8 } ? 0 : most); if see.called() { left = "stop"; return false }; if overdue() { end = Date().addingTimeInterval(0.18); sleepMs(2); continue }; if same() { return true }; if Date() > end { break }; sleepMs(4) }
+        left = locked { doubt }; return false
+    }
+    /// After it was sent. False: it was held back (one window only, a question of the system), so it does not count.
+    func went(_ s: String) -> Bool {
+        if Asker.barred { left = "window" }; if let k = kept, !k.lost.isEmpty { k.lost = ""; left = "window" }; if !left.isEmpty { return false }
+        sent += s.utf16.count; locked { if place.flow.under == 0 { place.flow.moved = Date() }; place.flow.out += s.utf16.count }; if s.contains(where: { $0.isNewline || $0 == "\t" }) { locked { place.turned = Date() } }; let turn = s.last.map { $0.isNewline || $0 == "\t" } ?? false; locked { place.ended = turn }; return true
+    }
+    func end(_ res: [String: Any]) -> [String: Any] {
+        locked { over = true }; var out = res; out["sent"] = sent
+        if left == "window" || left == "field", locked({ place.flow.on && !place.ended }) { // the last ones that arrive still count
+            for _ in 0..<20 { let was = locked { place.flow.seen }; measure(); if locked({ place.flow.under <= 0 || !place.flow.on }) { break }; sleepMs(10); if Stay.eyes == nil, locked({ place.flow.seen == was && -place.flow.moved.timeIntervalSinceNow > 0.08 }) { break } }
+            locked { if place.flow.on, place.flow.sure || secret { stray = max(0, place.flow.under); place.flow.out = place.flow.seen } else { place.flow.on = false } }; if stray >= 0 { out["stray"] = stray }
+        }
+        if place.pid > 0 { Stay.last = (into, place, Date(), Stay.eyes == nil ? frontOne() : []); out["into"] = into }
+        if !left.isEmpty { out["left"] = left; out["typed"] = sent }
+        if left == "window", Stay.eyes == nil { let p = Stay.typist(), f = beside && targetPid != nil ? ownApp : targetPid ?? (p > 0 ? p : realFront()?.processIdentifier ?? 0); out["by"] = [NSRunningApplication(processIdentifier: f)?.localizedName ?? "", frontTitle(f)].filter { !$0.isEmpty }.joined(separator: ": ") }
+        return out
+    }
+    /// Back to the window that was typed into, after another one has come up by itself.
+    static func goBack(_ into: String) {
+        let a = into.split(separator: ":").compactMap { Int($0) }; guard a.count == 2, a[1] > 0, kept == nil else { return }; let app = beside ? ownApp : pid_t(a[0])
+        if !beside, !isRealFront(app) { if AXUIElementSetAttributeValue(AXUIElementCreateApplication(app), kAXFrontmostAttribute as CFString, kCFBooleanTrue) != .success { NSRunningApplication(processIdentifier: app)?.activate(options: []) }; for _ in 0..<40 where !isRealFront(app) { sleepMs(10) } }
+        if inside(app)?.win == a[1] { return }; let el = AXUIElementCreateApplication(app); AXUIElementSetMessagingTimeout(el, 0.5)
+        for w in (axAttr(el, kAXWindowsAttribute) as? [AXUIElement]) ?? [] where windowIdOf(w) == a[1] { AXUIElementPerformAction(w, kAXRaiseAction as CFString); AXUIElementSetAttributeValue(w, kAXMainAttribute as CFString, kCFBooleanTrue); if beside { awake = nil; wake(app, a[1]) }; break }
+        for _ in 0..<40 where inside(app)?.win != a[1] { sleepMs(10) }; sleepMs(30)
+    }
+}
+
 /// A long text in pieces of up to 16 characters, each sent as one keystroke that carries its text; line ends and tabs stay
 /// real keys. For documents and forms: a calculator or a terminal wants every key by itself. Between two pieces stands a real
 /// key, a letter from the middle of a word: it waits for the piece in front of it, so no piece can be overtaken.
-func typeChunks(_ s: String) -> [String: Any] {
+func typeChunks(_ s: String, _ stay: Stay) -> [String: Any] {
     refreshLayout()
     var piece = ""; let all = Array(s)
     func flush() {
-        if piece.isEmpty { return }
+        if piece.isEmpty || !stay.goesOn() { return }
         postKey(0, down: true, flags: [], unicode: piece); sleepMs(6)
-        postKey(0, down: false, flags: [], unicode: piece); lastBare = Date(); bareRow += 1; sleepMs(10)
+        postKey(0, down: false, flags: [], unicode: piece); lastBare = Date(); bareRow += 1; _ = stay.went(piece); sleepMs(10)
         piece = ""
     }
     for (i, ch) in all.enumerated() {
+        if !stay.left.isEmpty { break }
         if piece.utf16.count >= 11, ch.isLetter, i + 1 < all.count, all[i + 1].isLetter, let k = layoutMap[String(ch)] {
-            flush(); letThemArrive()
+            flush(); letThemArrive(); if !stay.goesOn() { break }
             postKey(k.code, down: true, flags: k.flags, unicode: String(ch)); sleepMs(2)
-            postKey(k.code, down: false, flags: k.flags, unicode: String(ch)); sleepMs(2); releaseModifiers(k.flags)
+            postKey(k.code, down: false, flags: k.flags, unicode: String(ch)); _ = stay.went(String(ch)); sleepMs(2); releaseModifiers(k.flags)
             continue
         }
         if ch == "\n" || ch == "\r" || ch == "\r\n" || ch == "\t" {
-            flush(); letThemArrive(); sleepMs(8)
+            flush(); letThemArrive(); sleepMs(8); if !stay.goesOn() { break }
             let code: CGKeyCode = ch == "\t" ? 48 : 36
             postKey(code, down: true, flags: [], unicode: ch == "\t" ? "\t" : "\r"); sleepMs(12)
-            postKey(code, down: false, flags: [], unicode: ch == "\t" ? "\t" : "\r"); sleepMs(16)
+            postKey(code, down: false, flags: [], unicode: ch == "\t" ? "\t" : "\r"); _ = stay.went(String(ch)); sleepMs(16)
             continue
         }
         if piece.utf16.count + String(ch).utf16.count > 16 { flush() }
@@ -409,11 +574,12 @@ func letThemArrive() {
     bareRow = 0
 }
 
-func typeText(_ s: String, keyDelay: Double, hold: Double = 12, prose: Bool = false) -> [String: Any] {
+func typeText(_ s: String, keyDelay: Double, hold: Double = 12, prose: Bool = false, _ stay: Stay) -> [String: Any] {
     refreshLayout()
     var mapped = 0, unicodeOnly = 0
     var used: CGEventFlags = []
     for stroke in prose ? joined(proseStrokes(s)) : s.map({ String($0) }) {
+        if !stay.goesOn() { break }
         let str = stroke == "\r\n" ? "\n" : stroke // the two are one character to Swift, and no key has it
         if let k = layoutMap[str] {
             mapped += 1; letThemArrive()
@@ -429,6 +595,7 @@ func typeText(_ s: String, keyDelay: Double, hold: Double = 12, prose: Bool = fa
             sleepMs(hold)
             postKey(0, down: false, flags: [], unicode: str); lastBare = Date(); bareRow += 1
         }
+        if !stay.went(stroke) { break }
         sleepMs(keyDelay) // human pace: at 6 ms apart Calculator lost random keys
     }
     releaseModifiers(used)
@@ -466,8 +633,11 @@ func keptClipboard(_ pb: NSPasteboard) -> [NSPasteboardItem]? {
     }
     return out
 }
+/// For tests on a computer that somebody uses: the clipboard is left alone, and a long text is typed.
+let leavesClipboard = ProcessInfo.processInfo.environment["SWOOPDIVE_LEAVES_CLIPBOARD"] != nil
 func pasteText(_ s: String, wait: Double, rest: Double) throws -> [String: Any] {
-    let pb = NSPasteboard.general, began = Date()
+    if leavesClipboard { return ["ok": true, "pasted": false, "why": "clipboard"] }
+    let pb = NSPasteboard.general, began = Date(), stay = Stay(["careful": true]); if !stay.begin([:]) { return ["ok": true, "pasted": false, "why": "window"] }
     guard let kept = keptClipboard(pb) else { return ["ok": true, "pasted": false, "why": "clipboard"] }
     let hand = Handover(s), item = NSPasteboardItem()
     item.setDataProvider(hand, forTypes: [.string])
@@ -479,6 +649,7 @@ func pasteText(_ s: String, wait: Double, rest: Double) throws -> [String: Any] 
         guard pb.changeCount == mine else { return } // somebody copied something meanwhile: that stays
         pb.clearContents(); if !kept.isEmpty { pb.writeObjects(kept) }
     }
+    if !stay.goesOn() { back(); return stay.end(["ok": true, "pasted": false, "why": "window"]) }
     do { _ = try pressCombo("cmd+v", holdMs: 0) } catch { back(); throw error }
     let pressed = Date()
     while hand.asked == nil, Date().timeIntervalSince(pressed) < wait / 1000 { _ = RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.004)); sleepMs(1) }
@@ -510,6 +681,18 @@ func keepKeyboard(_ was: TISInputSource) {
         if let now = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue(), inputSourceString(now, kTISPropertyInputSourceID) != id { TISSelectInputSource(was); return }
     }
 }
+/// The keys for sound and music. They belong to the whole computer and to no window, so macOS takes them as an event of its own kind.
+let MEDIA: [String: Int] = ["volumeup": 0, "volumedown": 1, "mute": 7, "playpause": 16, "nexttrack": 17, "previoustrack": 18]
+func pressMedia(_ key: Int) throws {
+    if kept != nil { throw bad("bad_request", "with one window only, sound and music stay with the person") }
+    for down in [true, false] {
+        guard let e = NSEvent.otherEvent(with: .systemDefined, location: .zero, modifierFlags: NSEvent.ModifierFlags(rawValue: down ? 0xa00 : 0xb00), timestamp: 0, windowNumber: 0, context: nil,
+                                         subtype: 8, data1: (key << 16) | ((down ? 0xa : 0xb) << 8), data2: -1)?.cgEvent else { throw bad("error", "macOS did not make the key") }
+        if playPosted != nil { playPosted!.append(["type": Int(e.type.rawValue), "to": 0, "own": false]); continue }
+        lastPostAt = Date(); e.post(tap: .cghidEventTap); sleepMs(12)
+    }
+}
+
 func pressCombo(_ combo: String, holdMs: Double) throws -> [String: Any] {
     refreshLayout()
     var flags: CGEventFlags = []
@@ -526,6 +709,7 @@ func pressCombo(_ combo: String, holdMs: Double) throws -> [String: Any] {
     }
     if main.isEmpty { main = parts.last ?? "return" }
     main = SIGN_NAMES[main] ?? main
+    if let m = MEDIA[main] { try pressMedia(m); return ["ok": true] }
     var code: CGKeyCode
     var unicode: String? = nil
     if let c = NAMED[main] {
@@ -2471,7 +2655,8 @@ func shapesNow(_ all: Bool = false, marks: Bool = false) throws -> [String: Any]
     }
     let s = Swift.max(1, w / 1100), gw = w / s, gh = h / s, kx = pw / Double(w), ky = ph / Double(h)
     var c = [Int32](repeating: 0, count: gw * gh), out: [(n: Int, line: [String: Any])] = []
-    var sizes: [Int32] = [], alone: [[String: Any]] = [] // how large each area is; what was seen carries the number of its area, below zero
+    let unit = 1 / (Double(s) * kx) // how many points of this grid make one point of the screen
+    var sizes: [Int32] = [], alone: [[String: Any]] = [], bent: [(area: Int32, n: Int, x0: Int, y0: Int, x1: Int, y1: Int, color: [Int])] = [], bands: [[String: Any]] = [] // how large each area is; what was seen carries the number of its area, below zero
     bytes.withUnsafeBufferPointer { b in for y in 0..<gh { for x in 0..<gw { let i = (y * s * w + x * s) * 4; c[y * gw + x] = Int32(b[i + 2]) << 16 | Int32(b[i + 1]) << 8 | Int32(b[i]) } } }
     c.withUnsafeMutableBufferPointer { m in
         var todo: [Int] = []; todo.reserveCapacity(4096)
@@ -2484,12 +2669,20 @@ func shapesNow(_ all: Bool = false, marks: Bool = false) throws -> [String: Any]
             }
             sizes.append(Int32(n))
             let bw = Double((x1 - x0 + 1) * s) * kx, bh = Double((y1 - y0 + 1) * s) * ky, fill = Double(n) / Double((x1 - x0 + 1) * (y1 - y0 + 1))
+            if marks, fill < 0.72, Double(n) >= 1200 * unit * unit, n <= gw * gh / 5, Double(Swift.max(x1 - x0, y1 - y0)) >= 90 * unit { bent.append((area, n, x0, y0, x1, y1, [Int(r), Int(g), Int(bl)])) }
             if n < 24 || bw < 9 || bh < 9 || fill < 0.4 || (!all && n > gw * gh / 5) { continue } // all: also the ground that things stand on
             out.append((n, ["x": Int(ox + Double(x0 * s) * kx), "y": Int(oy + Double(y0 * s) * ky), "w": Int(bw), "h": Int(bh), "fill": (fill * 100).rounded() / 100, "color": [Int(r), Int(g), Int(bl)]]))
         }
-        if marks { alone = marksOn(m, sizes, gw, gh, 1 / (Double(s) * kx)).map { ["x": Int(ox + Double($0.x0 * s) * kx), "y": Int(oy + Double($0.y0 * s) * ky), "w": Int((Double($0.w * s) * kx).rounded(.up)), "h": Int((Double($0.h * s) * ky).rounded(.up))] } }
+        // A long area that bends says nothing with its box, so it comes as rows, one for every few points: from, to, from, to. What it is, a way
+        // between walls or only the frame of a window, is worked out in ways.js, the same for every computer.
+        for a in bent.sorted(by: { $0.n > $1.n }).prefix(6) {
+            let step = Swift.max(1, Int((3 * unit).rounded())); var rows: [[Int]] = [], cuts = 0
+            for y in stride(from: a.y0, through: a.y1, by: step) { var row: [Int] = [], on = false; for x in a.x0...(a.x1 + 1) { let here = x <= a.x1 && m[y * gw + x] == a.area; if here != on { row.append(Int(ox + Double(x * s) * kx)); on = here } }; cuts += row.count; rows.append(row) }
+            if cuts <= rows.count * 12 { bands.append(["x": Int(ox + Double(a.x0 * s) * kx), "y": Int(oy + Double(a.y0 * s) * ky), "w": Int(Double((a.x1 - a.x0 + 1) * s) * kx), "h": Int(Double((a.y1 - a.y0 + 1) * s) * ky), "color": a.color, "step": Double(step * s) * ky, "rows": rows]) }
+        }
+        if marks { alone = marksOn(m, sizes, gw, gh, unit).map { ["x": Int(ox + Double($0.x0 * s) * kx), "y": Int(oy + Double($0.y0 * s) * ky), "w": Int((Double($0.w * s) * kx).rounded(.up)), "h": Int((Double($0.h * s) * ky).rounded(.up))] } }
     }
-    var res: [String: Any] = ["ok": true, "frameId": id, "shapes": out.filter { !secret($0.line) }.sorted { $0.n > $1.n }.prefix(700).map { $0.line }]; if marks { res["marks"] = alone.filter { !secret($0) } }; return res
+    var res: [String: Any] = ["ok": true, "frameId": id, "shapes": out.filter { !secret($0.line) }.sorted { $0.n > $1.n }.prefix(700).map { $0.line }]; if marks { res["marks"] = alone.filter { !secret($0) }; let open = bands.filter { !secret($0) }; if !open.isEmpty { res["bands"] = open } }; return res
 }
 /// `marks` of `shapes`: small drawings that stand alone, an icon of thin lines for example. Whatever is no large even ground is drawn
 /// on it, and what lies close together is one drawing. A word is none: its letters follow each other closely.
@@ -3258,6 +3451,7 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
     if beside, ownApp <= 0 || NSRunningApplication(processIdentifier: ownApp)?.isTerminated ?? true { ownApp = realFront()?.processIdentifier ?? 0 }
     Asker.leave = req["leave"] as? Bool == true; Asker.barred = false; try Asker.may(cmd, req)
     var onBar = false // a click at a point of the menu bar, while that is the one of SwoopDive's app
+    if cmd == "type", req["back"] as? Bool == true { Stay.goBack(text(req["into"])) }
     if beside, targetPid == nil, ["click", "down", "up", "drag", "scroll", "move", "type", "key"].contains(cmd) {
         comeForward()
         let was = isRealFront(ownApp) ? ownApp : Asker.inFront() ?? realFront()?.processIdentifier ?? 0
@@ -3422,8 +3616,9 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
         return ["ok": true]
     case "type":
         fieldOpens(targetPid ?? NSWorkspace.shared.frontmostApplication?.processIdentifier ?? 0, text(req["text"]))
-        if (req["chunks"] as? Bool) == true { return typeChunks(text(req["text"])) }
-        return typeText(text(req["text"]), keyDelay: min(200, Swift.max(0, num(req["keyDelayMs"], 30))), hold: min(200, Swift.max(0, num(req["holdMs"], 12))), prose: (req["prose"] as? Bool) == true)
+        let stay = Stay(req); if !stay.begin(req) { return stay.end(["ok": true]) }
+        if (req["chunks"] as? Bool) == true { return stay.end(typeChunks(text(req["text"]), stay)) }
+        return stay.end(typeText(text(req["text"]), keyDelay: min(200, Swift.max(0, num(req["keyDelayMs"], 30))), hold: min(200, Swift.max(0, num(req["holdMs"], 12))), prose: (req["prose"] as? Bool) == true, stay))
     case "paste":
         if beside || targetPid != nil { return ["ok": true, "pasted": false, "why": "not in front"] }
         return try pasteText(text(req["text"]), wait: min(8000, Swift.max(100, num(req["waitMs"], 2500))), rest: min(2000, Swift.max(20, num(req["restMs"], 120))))
@@ -3769,6 +3964,15 @@ func runPlay() -> Never {
     while let line = readLine(strippingNewline: true) {
         guard let d = line.data(using: .utf8), let q = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] else { continue }; var res: [String: Any] = ["ok": true]
         switch text(q["play"]) {
+        case "type": // a text, and what happens after so many letters (`turns`: another window, field or front program, a stop; `looks`: only for so many looks): how much of it goes out. Nothing is typed
+            let turns = (q["turns"] as? [[String: Any]]) ?? [], fields = (q["fields"] as? [String: [String: Any]]) ?? [:], stay: Stay; var out: () -> Int = { 0 }, looks = 0, took = 0; let takes = q["takes"] as? Bool ?? false; playPosted = []
+            let is0 = { () -> [String: Any] in var d: [String: Any] = ["pid": 1, "win": 1, "field": 1]; for t in turns where (takes ? took : out()) >= Int(num(t["after"])) { if t["looks"] != nil { looks += 1; if looks > Int(num(t["looks"])) { continue } }; d.merge(t) { $1 } }; return d }
+            Stay.eyes = Stay.Eyes(look: { let d = is0(); return Stay.Place(pid: pid_t(num(d["pid"])), win: Int(num(d["win"])), field: NSNumber(value: Int(num(d["field"])))) }, here: { is0()["front"] as? Bool ?? true }, called: { is0()["stop"] as? Bool ?? false }, hushed: { is0()["hushed"] as? Bool ?? false },
+                                 kind: { let f = fields["\($0)"] ?? [:]; return (text(f["role"]).isEmpty ? "AXTextField" : text(f["role"]), f["secret"] as? Bool ?? false, box(f)) },
+                                 caret: { f in if !takes { return nil }; if is0()["win"] as? Int == 1, CFEqual(f, NSNumber(value: Int(num(is0()["field"])))) { took = min(took + 1, out()) }; return took })
+            stay = Stay(q); out = { stay.sent }; let may = stay.begin(q), hold = num(q["holdMs"]), delay = num(q["keyDelayMs"])
+            res = stay.end(!may ? ["ok": true] : q["chunks"] as? Bool == true ? typeChunks(text(q["text"]), stay) : typeText(text(q["text"]), keyDelay: delay, hold: hold, prose: q["prose"] as? Bool ?? false, stay))
+            if takes { res["took"] = took }; res["down"] = (playPosted ?? []).filter { $0["type"] as? Int == Int(CGEventType.keyDown.rawValue) }.count; playPosted = nil; Stay.eyes = nil
         case "end": res["why"] = endReason(Int(num(q["code"])), allowed: q["allowed"] as? Bool ?? true, dark: text(q["dark"]))
         case "strokes": refreshLayout(); res["strokes"] = joined(proseStrokes(text(q["text"]))); res["bare"] = joined(proseStrokes(text(q["text"]))).map { layoutMap[$0] == nil && $0 != "\n" && $0 != "\t" } // how a text would be typed; nothing is
         case "belongs": res["is"] = Veil.belongs(text(q["id"]), (q["hide"] as? [String]) ?? [])

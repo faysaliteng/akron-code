@@ -46,7 +46,7 @@ test('Windows: a long text goes in at once, a program that draws itself gets rea
 
 test('Windows: Enter and the slash of the number pad are the keys of the number pad', () => {
   const cs = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'native', 'computer-helper-win', 'AkronWinHelper.cs'), 'utf8');
-  assert.match(cs, /EXTENDED = new HashSet<int>\([^;]*0x6F, PAD_ENTER \}\)/); assert.match(cs, /\{ "numpadenter", PAD_ENTER \}/); assert.match(cs, /wVk = \(ushort\)\(vk & 0xFF\)/); assert.match(cs, /\{ "numpadequal", "=" \}/, 'a PC has none there: the sign itself');
+  assert.match(cs, /EXTENDED = new HashSet<int>\([^;]*0x6F,[^;]* PAD_ENTER \}\)/); assert.match(cs, /\{ "numpadenter", PAD_ENTER \}/); assert.match(cs, /wVk = \(ushort\)\(vk & 0xFF\)/); assert.match(cs, /\{ "numpadequal", "=" \}/, 'a PC has none there: the sign itself');
 });
 
 test('the request that starts a slow helper may take longer; the ones after it may not', async () => {

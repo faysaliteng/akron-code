@@ -18,6 +18,14 @@ function made(answers, o = {}) {
   const d = createChatDriver({ baseUrl: 'https://ai.example.org/v1', apiKey: 'svc_0123456789', model: 'm', tools: () => tools, fetchFn, retryMs: 1, hands: 'lines' }); x.run = (task) => d.run({ task, ears: o.none ? null : ears, onEvent: (e) => x.events.push(e) }); x.stop = () => d.stop(); return x;
 }
 
+/** How long other programs held this one up from now on: the time a short timer came too late, without what this program computed itself. */
+function heldUp() {
+  let last = Date.now(); let own = process.cpuUsage(); let late = 0;
+  const look = () => { const now = Date.now(); const c = process.cpuUsage(own); late += Math.max(0, now - last - 5 - (c.user + c.system) / 1000); last = now; own = process.cpuUsage(); };
+  const timer = setInterval(look, 5);
+  return () => { look(); clearInterval(timer); return Math.round(late); };
+}
+
 test('a job listens: nothing is done before it hears; what is said reaches the AI with its time and what stood there; at the end it is deaf again', async () => {
   const x = made(['click Play\nlisten\n', 'click Harbour\nlisten\n', 'done Next | It is chosen.'], { wakes: 60 }); const run = x.run('Listen to the voice and choose the place it names'); await rest(30); assert.deepStrictEqual(x.done, []); await until(() => x.done.includes('Play'), 'play'); await rest(20); assert.strictEqual(x.asked.length, 1, 'nobody spoke, nobody is asked');
   x.said('Take the harbour.'); await until(() => x.asked.length === 2, 'asked'); assert.match(x.asked[0], /You hear this computer/); assert.match(x.asked[1], /0\.\d s ago: “Take the harbour\.”/); assert.match(x.asked[1], /Harbour\\?" cell 40,60|Harbour/); await until(() => x.done.includes('Harbour'), 'harbour'); x.said('Thanks, that was all.'); const r = await run; assert.deepStrictEqual([r.status, r.message], ['done', 'It is chosen.']); assert.strictEqual(x.stops, 1);
@@ -33,7 +41,7 @@ test('a job listens: words that turn nothing round wait until the hands are done
 });
 
 test('a job listens: what was made ready goes off without a question, one click by itself, more as lines; a wait ends for it', async () => {
-  const x = made(['when heard halt: key space\nwhen heard name: fill Name = Kim\nlisten\n', 'listen\n', 'done Next | Done.']); const run = x.run('Listen, and press space when the voice says halt'); await until(() => x.ear && x.asked.length === 1, 'hears'); await until(() => x.armed.size > 0, 'ready'); await rest(40); const t0 = Date.now(); x.ear.onSpeech(true); x.ear.onPartial({ text: 'Halt now' }); await until(() => x.fired.length === 1, 'fired'); assert.ok(x.fired[0][1] - t0 < 60); assert.strictEqual(x.asked.length, 1); x.ear.onPiece({ text: 'Halt now.' }); await until(() => x.asked.length === 2, 'told'); assert.match(x.asked[1], /went off by itself: key space \(done/); assert.match(x.asked[1], /used up; when it can be said again, make it ready again, with always/); await rest(20);
+  const x = made(['when heard halt: key space\nwhen heard name: fill Name = Kim\nlisten\n', 'listen\n', 'done Next | Done.']); const run = x.run('Listen, and press space when the voice says halt'); await until(() => x.ear && x.asked.length === 1, 'hears'); await until(() => x.armed.size > 0, 'ready'); await rest(40); const held = heldUp(); const t0 = Date.now(); x.ear.onSpeech(true); x.ear.onPartial({ text: 'Halt now' }); await until(() => x.fired.length === 1, 'fired'); const late = held(); assert.ok(x.fired[0][1] - t0 - late < 60, `${x.fired[0][1] - t0} ms, ${late} of them other programs`); assert.strictEqual(x.asked.length, 1); x.ear.onPiece({ text: 'Halt now.' }); await until(() => x.asked.length === 2, 'told'); assert.match(x.asked[1], /went off by itself: key space \(done/); assert.match(x.asked[1], /used up; when it can be said again, make it ready again, with always/); await rest(20);
   x.said('Your name, please.'); await run; assert.ok(x.done.includes('Kim'), x.done.join());
 });
 

@@ -21,6 +21,12 @@ test('packed: a call of DeepSeek, Qwen or GLM is the line it means, with every p
   const text = read(packed(['type', { text: 'click 3 4\nkey enter' }])); assert.deepStrictEqual(strip(text.steps), [{ action: 'type', text: 'click 3 4\nkey enter' }], 'what is to be typed is typed, and is no line of its own');
 });
 
+test('packed: a way that is given as a call is that way, whatever its two ends are called', () => {
+  const way = { action: 'react', when: 'steer', x: 408, y: 275, x2: 657, y2: 329, combo: 'up', ms: 40000 };
+  for (const o of [{ x: 408, y: 275, to: '657 329' }, { from: '408 275', to: '657 329' }, { x: 408, y: 275, x2: 657, y2: 329 }, { x1: 408, y1: 275, x2: 657, y2: 329 }, { from: '408,275', to: '657,329' }]) { const r = read(packed(['steer', o])); assert.deepStrictEqual(strip(r.steps), [way], JSON.stringify(o)); assert.deepStrictEqual(r.odd, []); }
+  assert.deepStrictEqual(strip(read(packed(['steer', { from: '408 275', to: '657 329', times: 3, keys: 'wasd' }])).steps), [{ ...way, combo: 'w', times: 3, ms: 60000, keys: 'wasd' }]); assert.strictEqual(read(packed(['steer', { x: 408, y: 275 }])).steps.length, 0, 'without its end it is no way');
+});
+
 test('packed: JSON says the same as the line, whatever the line is, over one line or several', () => {
   const r = read('{"action":"when change 462 613 always: key a"}{"action":"when heard halt always: key space"}\n{"action":"listen"}'); assert.strictEqual(r.steps.length, 2); assert.deepStrictEqual(r.odd, []); assert.strictEqual(r.listens, true);
   assert.deepStrictEqual(r.whens.map((w) => [w.any, w.left]), [[[['halt']], 1000]], 'the words it waits for are not lost on the way: without them it would stand ready and never go off'); assert.strictEqual(r.whens[0].id, r.steps[1].arm);

@@ -131,6 +131,12 @@ test('speed: three profiles, normalised names, routine turns only in Balanced af
   assert.strictEqual(speed.isRoutineTurn({ turn: 3, feedback: ['press e1: ok'], sameApp: true, interrupted: true }), false, 'after an interrupt the main model looks');
 });
 
+test('type: only the letters that went into the field are counted when another window came up', async () => {
+  const seen = []; const h = harness({ nodes: [{ role: 'AXTextField', title: 'Note', x: 10, y: 10, w: 200, h: 24, focused: true }], plan: async (o) => { seen.push(JSON.stringify(o.messages || o)); o.onDelta(seen.length === 1 ? 'type e1 "one two three four"\n' : 'done "x"\n'); return ''; } });
+  const sent = []; h.native.type = async (o) => { sent.push(o); return o.text ? { ok: true, sent: 7, left: 'window', into: '7:1', by: 'Chat' } : { ok: true, sent: 0, left: 'window', into: '7:1' }; };
+  await h.loop.run({ task: 'write it' }); assert.ok(sent.length <= 2, `${sent.length} times`); assert.match(seen[1] || '', /another window came to the front[^"]* after 7 of 18 chars/);
+});
+
 // ---- 2. the input monitor
 test('monitor: spawns the helper with --monitor, reports ready / input / stop lines, ignores noise, stops its child', () => {
   const spawned = [];
@@ -404,6 +410,10 @@ test('loop: Balanced reuses the settled view and marks an unchanged view; Fast a
 });
 
 // ---- 12. the loop: steer, barge-in, the monitor and Escape twice
+test('loop: what was planned before the words of the user is not carried out after them', async () => {
+  const seen = []; let h = null; const plan = async ({ messages, onDelta }) => { const u = messages[messages.length - 1].content; seen.push(Array.isArray(u) ? u.map((p) => p.text || '').join('\n') : String(u)); if (seen.length > 1) { onDelta('done "ok"\n'); return 'done "ok"\n'; } onDelta('press e1\n'); await new Promise((r) => setTimeout(r, 60)); h.loop.steer('make that four'); onDelta('press e2\n'); return 'press e1\npress e2\n'; };
+  h = harness({ nodes: [{ role: 'AXButton', title: 'A', x: 1, y: 1, w: 9, h: 9 }, { role: 'AXButton', title: 'B', x: 20, y: 1, w: 9, h: 9 }], replies: [], plan, monitor: fakeMonitor(), speedName: 'balanced' }); await h.loop.run({ task: 't' }); const on = h.native.calls.filter((c) => c[0] === 'node').map((c) => JSON.stringify(c[1])); assert.ok(on.length, 'the first was pressed'); assert.strictEqual(new Set(on.map((x) => (/"index":(\d+)/.exec(x) || [])[1])).size, 1, on.join()); assert.match(seen[1], /make that four/);
+});
 test('loop: a spoken "wait" pauses before the next action, a note reaches the planner, "stop" ends the run, Escape twice stops it', async () => {
   let release;
   const gateP = new Promise((r) => { release = r; });
@@ -566,4 +576,10 @@ test('native: Windows and Linux helpers speak the protocol, trees are normalised
   assert.strictEqual(lines[0].platform, 'linux');
   assert.strictEqual(lines[0].id, 1);
   assert.strictEqual(lines[1].ok, false);
+});
+
+test('a control whose role has the name of something in the language itself is a group like any unknown one', () => {
+  const { winRole, atspiRole } = require('../src/native');
+  for (const r of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) { assert.strictEqual(winRole(r), 'AXGroup', r); assert.strictEqual(atspiRole(r), 'AXGroup', r); }
+  assert.strictEqual(winRole('Button'), 'AXButton'); assert.strictEqual(atspiRole('Push Button'), 'AXButton');
 });

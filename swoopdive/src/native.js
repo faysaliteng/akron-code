@@ -37,8 +37,8 @@ const ATSPI_ROLES = {
   'level bar': 'AXLevelIndicator', 'rating': 'AXSlider', 'dial': 'AXSlider', 'calendar': 'AXTable', 'internal frame': 'AXGroup', 'notification': 'AXGroup', 'info bar': 'AXGroup', 'color chooser': 'AXWindow', 'font chooser': 'AXWindow', 'desktop icon': 'AXImage',
 };
 
-function winRole(r) { if (!r) return 'AXGroup'; if (/^AX/.test(r)) return r; return WIN_ROLES[r] || 'AXGroup'; }
-function atspiRole(r) { if (!r) return 'AXGroup'; if (/^AX/.test(r)) return r; return ATSPI_ROLES[String(r).toLowerCase()] || 'AXGroup'; }
+function winRole(r) { if (!r) return 'AXGroup'; if (/^AX/.test(r)) return r; return Object.hasOwn(WIN_ROLES, r) ? WIN_ROLES[r] : 'AXGroup'; }
+function atspiRole(r) { if (!r) return 'AXGroup'; if (/^AX/.test(r)) return r; const k = String(r).toLowerCase(); return Object.hasOwn(ATSPI_ROLES, k) ? ATSPI_ROLES[k] : 'AXGroup'; }
 
 /** GTK and Qt call a field for one line and one for many both "text", and every list that opens a "combo box", also one that can be written into, as the address field of Firefox. */
 const nearer = (role, n) => (n.multi && role === 'AXTextField' ? 'AXTextArea' : n.edit && role === 'AXPopUpButton' ? 'AXComboBox' : role);
@@ -73,7 +73,8 @@ function adapter(h, { platform, mapRole, backgroundPosting, rich = platform === 
     clickAt: ({ x, y, button = 'left', clicks = 1, pid, pressMs, hold }) => h.call('click', compact({ x, y, button, clicks, pid, pressMs, hold: hold || undefined })),
     drag: ({ x, y, x2, y2, button = 'left', pid, through, restMs, ms, hold }) => h.call('drag', compact({ x, y, x2, y2, button, pid, restMs, ms, through: through && through.length ? through : undefined, hold: hold || undefined })),
     letGo: () => (h.letGo ? h.letGo() : false),
-    type: ({ text, pid, keyDelayMs, holdMs, chunks, keys }) => h.call('type', compact({ text, pid, keyDelayMs, chunks: chunks && !pid && rich ? true : undefined, ...(keys && !pid && rich ? { keys: true, holdMs } : {}) })),
+    /** `{ into, sent, left, by }`: see native-mac.js. */
+    type: ({ text, pid, keyDelayMs, holdMs, chunks, keys, into, back, secret, careful }) => h.call('type', { ...compact({ pid, keyDelayMs, chunks: chunks && !pid && rich ? true : undefined, ...(keys && !pid && rich ? { keys: true, holdMs } : {}), into, back: back || undefined, secret: secret || undefined, careful: careful || undefined }), text }),
     key: ({ combo, pid, holdMs }) => h.call('key', compact({ combo, pid, holdMs })),
     hush: () => h.call('hush', {}),
     scroll: ({ dx = 0, dy = 0, pid, x, y }) => h.call('scroll', compact({ dx, dy, pid, ...(rich ? { x, y } : {}) })),
@@ -122,8 +123,9 @@ function withScreen(h, { platform, mapRole, backgroundPosting, always = null }) 
     react: { start: (a = {}) => h.call('react_start', compact(a)), status: () => h.call('react_status', {}), stop: () => h.call('react_stop', {}) },
     turn: ({ dx, dy, ms }) => h.call('turn', compact({ dx, dy, ms })),
     /** What stands on the picture as an area of one color, for a model that cannot see. */
+    // `area`: only that part of the screen is looked at, in a small part of the time; for something that is followed picture by picture.
     // 2.2.0: `marks`, small drawings that stand alone; `cuts`, small parts of the picture for the recogniser of icons in this process.
-    shapes: (a = {}) => h.call('shapes', a.boxes ? { boxes: a.boxes } : a.cuts ? { cuts: a.cuts } : a.all ? { all: true } : a.marks ? { marks: true } : {}),
+    shapes: (a = {}) => h.call('shapes', a.boxes ? { boxes: a.boxes } : a.cuts ? { cuts: a.cuts } : a.all ? { all: true, ...(a.area ? { area: a.area } : {}) } : a.marks ? { marks: true } : {}),
     watchStop: () => h.call('watch_stop', {}),
     watchStatus: ({ maxAge } = {}) => h.call('watch_status', compact({ maxAge })),
     frame: (a = {}) => h.call('frame', compact({ quality: a.quality, mask: a.mask && a.mask.length ? a.mask : undefined, keep: a.keep && a.keep.length ? a.keep : undefined, shortSide: a.shortSide, grid: a.grid, gridUnit: a.gridUnit, region: a.region })),

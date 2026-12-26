@@ -35,6 +35,8 @@ const FLOOR = [
   ['quit', /\b(quit|force quit|shut down|restart|log out)\b|^\W*sleep(?:\s+now)?\W*(?:(?:button|menu item|menu button|link|image|icon|group|text|static text|cell|pane|custom)\b.*)?$/i], // "Why sleep matters" is a title
 ];
 /** Ends a program on the spot: what is not saved in it is gone, and nobody is asked. "End task" is a button of the Task Manager; elsewhere it may close a line of a to-do list. */
+/** Programs of the Mac in which ⌥⌘⌫ deletes files at once. */
+const FILE_MANAGERS = /\b(?:finder|path finder|forklift|commander one)\b/i;
 const FORCED = /\bforce[- ]?(?:quit|close|stop)|\bforce (?:a|the|this) (?:process|program|app) to quit|sofort beenden|beenden erzwingen|forcer (?:à|a) quitter|forcer l.arr[êe]t|forzar (?:la )?(?:salida|cierre|detenci)|uscita forzata|forza (?:uscita|chiusura)|for[çc]ar (?:a )?(?:sa[ií]da|encerr|parada)|forceer stop|geforceerd stop|tv[åa]ngsavsluta|tving (?:til at )?(?:slut|avslutt)|wymu[śs] (?:koniec|zako)|[çc][ıi]kmaya zorla|завершить принудительно|принудительн\S* заверш|примусово завершити|強制終了|强制退出|強制結束|强制结束|강제 종료|إنهاء إجباري|فرض الإنهاء|बलपूर्वक|फ़ोर्स क्विट|ফোর্স কুইট|জোর করে/iu;
 const TASK_ENDS = /\bend (?:task|process)|task beenden|prozess beenden|fin de t[âa]che|finalizar (?:la )?tarea|termina attivit|finalizar tarefa|taak be[ëe]indigen|zako[ńn]cz zadanie|g[öo]revi sonland|снять задачу|завершить задачу|タスクの終了|结束任务|結束工作|작업 끝내기|إنهاء المهمة|कार्य समाप्त|টাস্ক শেষ/iu; const TASKS = /task ?mgr|task.?manager|gestionnaire des t|administrador de tareas|gestione attivit|gerenciador de tarefas/i;
 /** The button of a save question that throws the work away. */
@@ -97,7 +99,7 @@ const BROWSER_APPS = /\b(safari|chrome|chromium|firefox|edge|brave|arc|opera|viv
 // Phrases with a risky word in them that change nothing for good.
 const HARMLESS = /\b(?:reset|clear|remove|discard)\s+(?:the\s+)?(?:zoom|view|filters?|formatting|format|search|selection|highlights?|sort(?:ing)?|styles?)\b|\b(?:text|number|date|file|paper|cell|paragraph)\s+format\b|\bformat\s+(?:text|cells?|painter|selection|paragraph|as)\b|\bshare\s+price\b|\bpost\s+date\b|\b(?:sort|order|filter|group)\s+by\b[^\n]*|\breply\s+count\b|\bsleep\s+(?:mode|timer)\b|\bpassword\s+(?:manager|settings)\b/gi;
 // What only a person does: the check that they are one, and a code that was sent to them. In the words of the control itself.
-const HUMAN_CHECK = /captcha|not a robot|verify (?:that )?you(?:'| a)re human|human verification|kein roboter|pas un robot|no soy un robot|non sono un robot|n[ãa]o sou um rob[ôo]|nie jestem robotem|я не робот|robot de[ğg]ilim|geen robot|不是机器人|不是機器人|ロボットではありません|로봇이 아닙니다|لست (?:برنامج )?روبوت|रोबोट नहीं|রোবট নই/i;
+const { HUMAN_CHECK, isCheck, nearCheck, onCheck, anyCheck } = require('./human-check');
 const CODE_FIELD = /\b(?:verification|authentication|confirmation|security|one[- ]time|sms|2fa|two[- ]factor|6[- ]digit)\s+(?:code|password|pin)\b|\benter (?:the|your) code\b|\b(?:otp|cvv|cvc)\b|best[äa]tigungscode|code de v[ée]rification|c[óo]digo de verifica|codice di verifica|kod weryfikacyjny|код подтверждения|do[ğg]rulama kodu|verificatiecode|验证码|驗證碼|認証コード|인증 ?(?:코드|번호)|رمز التحقق|सत्यापन कोड|যাচাইকরণ কোড/i;
 // A field whose Return sends what stands in it: a chat, a comment.
 const CHAT_FIELD = /\b(?:message|messages|reply|comment|chat|direct message|write to)\b|nachricht|antwort|kommentar|mensaje|comentario|mensagem|messaggio|commento|wiadomo|сообщение|комментарий|mesaj|yorum|bericht|消息|评论|メッセージ|コメント|메시지|댓글|رسالة|تعليق|संदेश|टिप्पणी|বার্তা|মন্তব্য/i;
@@ -195,10 +197,10 @@ function elementAt(elements, x, y) {
  * @param {string} [o.request] what the user asked for (names an action → still asks; kept for the card text)
  * @param {string} [o.screenText] rendered view text, scanned for CAPTCHA / code prompts
  * @param {boolean} [o.humanChecks] the user allows SwoopDive to answer "I am not a robot"; without it such a check is handed over
- * @param {boolean} [o.inCheck]   the step lands inside such a check, on a tile without words of its own (`nearCheck`)
+ * @param {boolean} [o.inCheck]   the step lands on such a check, however its target was found (`onCheck`); without it only the target itself is looked at
  * @returns {{verdict:string, rule:string, reason:string, category?:string}}
  */
-function decide({ command, element = null, app = null, focused = null, request = '', screenText = '', elements = null, focusKnown = null, humanChecks = false, inCheck = false } = {}) {
+function decide({ command, element = null, app = null, focused = null, request = '', screenText = '', elements = null, focusKnown = null, humanChecks = false, inCheck = null } = {}) {
   const c = command || {};
   const cmd = String(c.cmd || '');
   const pixel = (cmd === 'click' || cmd === 'double' || cmd === 'right') && !element && Number.isFinite(c.x) && Number.isFinite(c.y);
@@ -237,7 +239,7 @@ function decide({ command, element = null, app = null, focused = null, request =
   const signsIn = !!(target && target.secure && target.filled === true && /^(return|enter)$/.test(keyCombo));
   if (target && target.secure && !signsIn && (cmd === 'type' || cmd === 'press' || cmd === 'click' || cmd === 'double' || cmd === 'right' || (cmd === 'key' && !harmlessKey))) return out('allow', 'secure-field', 'A password field: SwoopDive fills it itself.', 'credential');
   const own = target ? `${target.label || ''} ${target.placeholder || ''}` : '';
-  if (humanChecks !== true && (['click', 'double', 'right', 'press', 'type'].includes(cmd) || (cmd === 'key' && /^(return|enter|space)$/.test(keyCombo))) && (inCheck || (target && isCheck(target)))) return out('handover', 'human-check', 'A check that wants a person: the user does this part. (They can allow SwoopDive to do it in its settings.)', 'credential');
+  if (humanChecks !== true && (['click', 'double', 'right', 'press', 'type'].includes(cmd) || (cmd === 'key' && /^(?:shift\+)?(?:return|enter|space)$/.test(keyCombo))) && (typeof inCheck === 'boolean' ? inCheck : pixel ? onCheck({ element: target, said: c.target, points: [c], view: { elements: elements || [] } }) : isCheck(target))) return out('handover', 'human-check', 'A check that wants a person: the user does this part. (They can allow SwoopDive to do it in its settings.)', 'credential');
   if (target && ['click', 'double', 'press'].includes(cmd) && HUMAN_CHECK.test(own)) return out('allow', 'captcha-or-code', 'A human check: SwoopDive clicks and solves it.', 'credential');
   if (target && cmd === 'type' && CODE_FIELD.test(own)) return out('allow', 'captcha-or-code', 'A code field: SwoopDive types the code that was sent to it.', 'credential');
   // A page that only speaks of one: allowed as well, but the rules below still count. Many a shop has "reCAPTCHA" in its last line, and paying, deleting
@@ -257,7 +259,10 @@ function decide({ command, element = null, app = null, focused = null, request =
     const k = String(c.combo).toLowerCase().replace(/\s+/g, '');
     if (/^(?:(?:cmd|command|meta|alt|option|opt|shift)\+){2,3}esc(?:ape)?$/.test(k) && /cmd|command|meta/.test(k) && /alt|opt/.test(k)) return out('confirm', 'force-quit', 'End the app by force? What is not saved is lost.', 'quit');
     if (/^(cmd|command|meta|ctrl|control)\+q$|^alt\+f4$/.test(k)) return out('confirm', 'quit-combo', 'Quit the app?', 'quit');
-    if (/^(cmd|command|meta)\+(shift\+)?(delete|backspace)$/.test(k) || /^((ctrl|control)\+)?shift\+(delete|backspace)$/.test(k) || (/^(ctrl\+d|del|delete)$/.test(k) && /^(file|windows) explorer$/i.test(String((app && app.name) || '')))) return out('confirm', 'delete-combo', 'Delete with a keyboard shortcut?', 'delete');
+    // Shift+Delete, and in the file manager of the Mac ⌥⌘⌫ and ⌥⇧⌘⌫, delete for good and without a question; in a field or an editor they only take words away.
+    const at = focused || target; const kind = `${(at && at.kind) || ''} ${(at && at.role) || ''}`; const writes = !!at && (/field|text ?(?:area|view)|combo/i.test(kind) || (/document/i.test(kind) && !isBrowser(app))); const held = k.split('+').slice(0, -1).map((x) => ({ command: 'cmd', meta: 'cmd', option: 'alt', opt: 'alt' }[x] || x)).sort().join('+');
+    if (/\+(?:delete|backspace)$/.test(k) && !writes && /^alt\+cmd(?:\+shift)?$/.test(held) && FILE_MANAGERS.test(`${(app && app.name) || ''} ${(app && app.bundleId) || ''}`)) return out('confirm', 'delete-combo', held === 'alt+cmd' ? 'Delete for good with a keyboard shortcut?' : 'Empty the Bin with a keyboard shortcut?', 'delete');
+    if (/^(cmd|command|meta)\+(shift\+)?(delete|backspace)$/.test(k) || (/^((ctrl|control)\+)?shift\+(delete|backspace)$/.test(k) && !(writes && held === 'shift')) || (/^(ctrl\+d|del|delete)$/.test(k) && /^(file|windows) explorer$/i.test(String((app && app.name) || '')))) return out('confirm', 'delete-combo', 'Delete with a keyboard shortcut?', 'delete');
     if (/^(cmd|command|meta|ctrl|control)\+(return|enter)$/.test(k) && (isChatApp(app) || isBrowser(app) || floorCategory(words) === 'send')) return out('confirm', 'send-combo', 'Send with ⌘↩?', 'send');
     if (/^(return|enter)$/.test(k) && (isChatApp(app) || isTerminal(app))) return out('confirm', 'return-sends', isTerminal(app) ? 'Run this line in the terminal?' : 'Press Return here? In this app that sends.', isTerminal(app) ? 'shell' : 'send');
     if (/^(cmd|command|meta)\+shift\+q$/.test(k) || /^(ctrl|control)\+(cmd|command)\+q$/.test(k) || /^(win|windows|super|meta)\+l$/.test(k)) return out('confirm', 'logout-combo', 'Log out or lock the screen?', 'quit');
@@ -313,20 +318,6 @@ function decide({ command, element = null, app = null, focused = null, request =
   return human || out('allow', 'default', '');
 }
 
-/** A control of such a check. A link that only speaks of it ("What is reCAPTCHA?") is an ordinary link. */
-const isCheck = (e) => !!e && !/link/i.test(`${e.role || ''} ${e.kind || ''}`) && HUMAN_CHECK.test(`${e.label || ''} ${e.placeholder || ''}`);
-// The words over the pictures of a check, and the names its frames carry.
-const OVER = /select all (?:the )?(?:images|squares|pictures|tiles)|click each image|w[äa]hlen sie alle (?:bilder|felder)|s[ée]lectionnez toutes les (?:images|cases)|selecciona(?:r)? todas las (?:im[áa]genes|casillas)|seleziona tutt[ei] (?:le immagini|i riquadri)|selecione todas as imagens|выберите все (?:изображения|квадраты)|选择(?:所有|包含)|すべて選択/i;
-const CHALLENGE = new RegExp(`captcha|security challenge|${OVER.source}`, 'i');
-/** Does one of these points lie inside such a check? Its tiles have no words of their own, so what stands around them decides. */
-function nearCheck(elements, points) {
-  const all = (Array.isArray(elements) ? elements : []).filter((e) => e && e.frame && !/link/i.test(`${e.role || ''} ${e.kind || ''}`) && CHALLENGE.test(`${e.label || ''} ${e.value || ''}`.slice(0, 400)));
-  return all.length > 0 && (points || []).filter(Boolean).some((p) => all.some(({ frame: f, kind, role, label }) => {
-    if (p.x >= f.x && p.x <= f.x + f.w && p.y >= f.y && p.y <= f.y + f.h) return f.w <= 700 && f.h <= 800; // the frame of the check, not a whole page that speaks of one
-    return OVER.test(label || '') && /text|heading/i.test(`${kind || ''} ${role || ''}`) && p.y > f.y && p.y - f.y <= 560 && Math.abs(p.x - (f.x + f.w / 2)) <= 260;
-  }));
-}
-
 /** All words of the floor as one pattern, for the helper's own look at what a reflex is about to click. */
 const neverWords = () => [...FLOOR.map(([, re]) => re.source), ...Object.values(LOCAL_FLOOR_RE).map((re) => re.source)].join('|');
-module.exports = { words, neverWords, decide, floorCategory, mentions, isCheck, nearCheck, HUMAN_CHECK, CODE_FIELD, isTerminal, isChatApp, isBrowser, isCheckoutPage, isSafeAppTarget, isBrowserWord, elementAt, FLOOR, LOCAL_FLOOR, DANGEROUS_SHELL, HANDOVER };
+module.exports = { words, neverWords, decide, floorCategory, mentions, isCheck, nearCheck, onCheck, anyCheck, HUMAN_CHECK, CODE_FIELD, isTerminal, isChatApp, isBrowser, isCheckoutPage, isSafeAppTarget, isBrowserWord, elementAt, FLOOR, LOCAL_FLOOR, DANGEROUS_SHELL, HANDOVER };

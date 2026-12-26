@@ -49,8 +49,14 @@ function createManagers({ platform = process.platform, on = true } = {}) {
   const hit = (r) => (r && of(r.app) ? { ...r, app: bare(r.app), ...(r.node ? { node: { role: 'AXGroup', ...place(r.node) } } : {}) } : r);
   /** The native layer, with the list for its pictures and without what a password manager says of itself. */
   function wrap(native) {
-    if (!native) return native; let front = ''; const mine = {
-      watchStart: (a = {}) => native.watchStart(active() ? { ...a, hide: starts } : a),
+    if (!native) return native; let front = ''; let begun = null; let turning = null;
+    /** The helper hides what it was told when the stream began. When the switch was changed since, the stream begins anew before the next picture is looked at. */
+    const turn = () => (!begun || begun.on === active() ? turning : (turning = mine.watchStart(begun.a).then(async () => { for (let i = 0; i < 40; i++) { const r = await native.watchStatus(); if (!r || !r.ok || r.watching === false || r.frameId || r.frames) break; await new Promise((y) => setTimeout(y, 25)); } }).catch(() => {}).finally(() => { turning = null; })));
+    const mine = {
+      watchStart: async (a = {}) => { begun = { a, on: active() }; return native.watchStart(begun.on ? { ...a, hide: starts } : a); },
+      watchStop: async (...a) => { begun = null; return native.watchStop(...a); },
+      watchStatus: async (...a) => { await turn(); return native.watchStatus(...a); },
+      frame: async (...a) => { await turn(); return native.frame(...a); },
       tree: async (a) => { const r = await native.tree(a); front = of(r && r.app); return tree(r); },
       hit: async (a) => hit(await native.hit(a)),
       menus: async (a) => { const r = await native.menus(a); return front && r && r.items ? { ...r, items: r.items.filter((m) => m.bar) } : r; }, // an open menu can hold the names of what is kept

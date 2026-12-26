@@ -1,6 +1,6 @@
 'use strict';
 /** Colors in words and back: a model that cannot see reads "red", and may say "red" or "#e02030". */
-const NAMED = { red: [220, 40, 40], orange: [245, 140, 30], yellow: [245, 215, 40], green: [40, 170, 70], cyan: [40, 200, 220], blue: [40, 90, 220], purple: [130, 60, 190], pink: [240, 120, 180], brown: [130, 80, 40], black: [10, 10, 10], white: [250, 250, 250], gray: [128, 128, 128], grey: [128, 128, 128] };
+const NAMED = { __proto__: null, red: [220, 40, 40], orange: [245, 140, 30], yellow: [245, 215, 40], green: [40, 170, 70], cyan: [40, 200, 220], blue: [40, 90, 220], purple: [130, 60, 190], pink: [240, 120, 180], brown: [130, 80, 40], black: [10, 10, 10], white: [250, 250, 250], gray: [128, 128, 128], grey: [128, 128, 128] };
 /** "#e02030", "e02030" or a plain name, also "light blue" → [r, g, b]; anything else → null. */
 function colorOf(t) {
   const s = String(t || '').trim().toLowerCase(); const m = /^#?([0-9a-f]{6})$/.exec(s) || null;
