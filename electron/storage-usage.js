@@ -86,8 +86,8 @@ function createStorageUsage(o = {}) {
     },
     {
       id: 'tools', label: 'IDE tools', color: 'teal', folder: autobot,
-      note: 'REA and the IDE’s own extensions.',
-      items: [U('rea', 'REA (reverse engineering)'), A('ide-extensions', 'IDE extensions'), A('extensions', 'Akron extensions')].filter(Boolean),
+      note: 'REA, the IDE’s own extensions, and Git, Python, Node.js, the video tools and language servers fetched for a job. Those can be removed in Runtimes & Updates.',
+      items: [U('rea', 'REA (reverse engineering)'), A('parts', 'Fetched tools (Git, Python, Node.js…)'), A('ide-extensions', 'IDE extensions'), A('extensions', 'Akron extensions')].filter(Boolean),
       exclude: leftoverDirs,
     },
     {

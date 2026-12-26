@@ -339,11 +339,11 @@ function ensurePython(env = process.env, opts = {}) {
   return { using: 'bundled', dir };
 }
 
-/** Folders of PATH that hold real programs: Akron Code's own stand-ins (parts.js) are no program of this computer. */
+/** Folders of PATH with this computer's own programs: Akron Code's stand-ins and the parts it fetched (parts.js) are none, its links to Homebrew's (own/) are. */
 function ownPath(env, more = []) {
   const isWin = process.platform === 'win32';
-  const stand = path.join(require('./parts').root(), 'bin') + path.sep;
-  return [...String(env.PATH || env.Path || '').split(isWin ? ';' : path.delimiter), ...more].filter((d) => d && !(d + path.sep).startsWith(stand));
+  const root = require('./parts').root() + path.sep;
+  return [...String(env.PATH || env.Path || '').split(isWin ? ';' : path.delimiter), ...more].filter((d) => d && (!d.startsWith(root) || d.startsWith(path.join(root, 'own') + path.sep)));
 }
 
 /** A command in one of these folders, or ''. */
@@ -422,7 +422,7 @@ function ensureTools(env = process.env, opts = {}) {
     if (stand('ffmpeg', !have, true)) out.ffmpeg = { using: 'part' };
   } catch (_) {}
   if (env === process.env) {
-    if (!following) parts.events.on('part', (ev) => { if (ev.state === 'ready') { try { ensureTools(process.env, following); } catch (_) {} } });
+    if (!following) parts.events.on('part', (ev) => { if (ev.state === 'ready' || ev.state === 'gone') { try { ensureTools(process.env, following); } catch (_) {} } });
     following = opts;
   }
   return out;

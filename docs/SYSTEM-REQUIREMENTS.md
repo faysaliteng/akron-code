@@ -64,7 +64,7 @@ So a working Akron window with two agents attached uses about **1.6 GB** (1,189 
 
 Since 1.7.50 the Mac and Linux builds no longer carry the agent CLIs: each one downloads the first time it is used, into Akron's data folder. The bundle still holds Node.js, Git, Python (555 MB together) and the core language servers (153 MB). The app binary is `arm64` only (`lipo -archs`) and its `LSMinimumSystemVersion` is `12.0`.
 
-The Mac build after 1.8.71 no longer carries Git, Python, Node.js, the language servers and ffmpeg either. Akron uses the ones on the computer; what is missing is fetched the first time a job needs it, into Akron's data folder: Git 42 MB (157 MB unpacked), Python 47 MB (203), Node.js 29 MB (124), ffmpeg 16 MB (55), each group of language servers 2 to 9 MB (15 to 118). All of it together is 156 MB to download and 820 MB on disk.
+The Mac build after 1.8.71 no longer carries Git, Python, Node.js, the language servers and ffmpeg either. Akron uses the ones on the computer; what is missing is fetched the first time a job needs it, into Akron's data folder: Git 42 MB (157 MB unpacked), Python 47 MB (203), Node.js 29 MB (124), ffmpeg 16 MB (55), each group of language servers 2 to 9 MB (15 to 118). All of it together is 156 MB to download and 820 MB on disk; Settings → Runtimes & Updates gets it all at once or removes it. Removing Akron itself leaves it in `~/.autobot/parts`.
 
 ## How the minimums were chosen
 

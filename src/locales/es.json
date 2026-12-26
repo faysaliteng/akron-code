@@ -5101,4 +5101,15 @@
 "{name}: unpacking":"{name}: descomprimiendo",
 "{name} is missing, and there is no internet connection to fetch it ({size} MB).":"Falta {name} y no hay conexión a internet para descargarlo ({size} MB).",
 "{name} is missing, and fetching it is turned off in Settings › Permissions & Privacy.":"Falta {name}, y su descarga está desactivada en Ajustes › Permisos y privacidad.",
-"{name} could not be fetched. Akron Code tries again when it is needed.":"No se pudo descargar {name}. Akron Code lo intentará de nuevo cuando haga falta."}
+"{name} could not be fetched. Akron Code tries again when it is needed.":"No se pudo descargar {name}. Akron Code lo intentará de nuevo cuando haga falta.",
+"Tools fetched when needed":"Herramientas que se descargan cuando hacen falta",
+"Git, Python, Node.js, the video tools and the language servers come the first time a job needs them. Get them all now if you will be without internet.":"Git, Python, Node.js, las herramientas de vídeo y los servidores de lenguaje llegan la primera vez que una tarea los necesita. Descárgalos todos ahora si vas a estar sin internet.",
+"They take {size} MB on this computer.":"Ocupan {size} MB en este ordenador.",
+"Nothing has been fetched yet.":"Todavía no se ha descargado nada.",
+"Everything is here.":"Está todo aquí.",
+"Get everything now ({size} MB)":"Descargar todo ahora ({size} MB)",
+"Remove fetched tools":"Quitar las herramientas descargadas",
+"Click again to remove them":"Haz clic otra vez para quitarlas",
+"Freed {size} MB. A tool comes back when a job needs it.":"Se liberaron {size} MB. Una herramienta vuelve cuando una tarea la necesita.",
+"In use, so they stay: {names}.":"En uso, por eso se quedan: {names}.",
+"Could not be removed: {names}.":"No se pudieron quitar: {names}."}
