@@ -466,3 +466,73 @@ test('the parts are the versions the vendor scripts name', () => {
     assert.equal(e.file, encodeURIComponent(e.file), 'a name GitHub keeps as it is');
   }
 });
+
+// ---- packages a person added to the Python or Node of ours ----
+
+const PY = 'lib/python3.12/site-packages';
+/** A Python package as pip leaves it: its files, its RECORD and one command that names the Python it was made with. */
+function wheel(prefix, name, version, address, extra = {}) {
+  const info = `${name}-${version}.dist-info`;
+  const files = { [`${name}/__init__.py`]: `V = '${version}'\n`, [`${info}/METADATA`]: `Name: ${name}\n`, [`../../../bin/${name}`]: `#!/bin/sh\n'''exec' "${address}/bin/python3" "$0" "$@"\n' '''\nprint('${name}')\n`, ...extra };
+  for (const [f, text] of Object.entries(files)) { const p = path.join(prefix, PY, f); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, text, { mode: f.includes('/bin/') ? 0o755 : 0o644 }); }
+  fs.writeFileSync(path.join(prefix, PY, info, 'RECORD'), [...Object.keys(files), `${info}/RECORD`, '../../../../outside'].map((f) => `${f},,`).join('\n'));
+}
+const shippedPython = (v) => ({ ...FAKE.python, [`${PY}/pandas/__init__.py`]: `V = '${v}'\n`, [`${PY}/pandas/only-${v}.py`]: '', [`${PY}/pandas-${v}.dist-info/RECORD`]: `pandas/__init__.py,,\npandas/only-${v}.py,,\npandas-${v}.dist-info/RECORD,,\n` });
+
+test('packages installed into the Python and Node inside the app are kept before an update and are in the fetched ones', { skip: process.platform !== 'darwin' && 'only the Mac app' }, async () => {
+  const own = require('../electron/own-packages');
+  const s = await setup({ python: shippedPython('3'), node: { ...FAKE.node, 'lib/node_modules/npm/package.json': '{}' } });
+  const contents = path.join(temp('app'), 'Akron Code.app', 'Contents');
+  const py = path.join(contents, 'Resources', 'runtimes', 'python'); const node = path.join(contents, 'Resources', 'runtimes', 'node');
+  wheel(py, 'pandas', '2', py); wheel(py, 'mytool', '1.0', py); wheel(py, 'my_lib', '4', py);
+  for (const [m, bin] of [['npm', 'npm'], ['@bob/say', 'say']]) {
+    fs.mkdirSync(path.join(node, 'lib/node_modules', m), { recursive: true }); fs.mkdirSync(path.join(node, 'bin'), { recursive: true });
+    fs.writeFileSync(path.join(node, 'lib/node_modules', m, 'package.json'), '{}'); fs.writeFileSync(path.join(node, 'lib/node_modules', m, 'x.js'), m, { mode: 0o755 });
+    fs.symlinkSync(`../lib/node_modules/${m}/x.js`, path.join(node, 'bin', bin));
+  }
+  fs.mkdirSync(path.join(contents, '_CodeSignature'));
+  fs.writeFileSync(path.join(contents, '_CodeSignature', 'CodeResources'), `<key>Resources/runtimes/python/${PY}/pandas-2.dist-info/RECORD</key>\n<key>Resources/runtimes/node/lib/node_modules/npm/package.json</key>`);
+  assert.deepEqual(await own.keep(path.join(contents, 'Resources')), { python: ['my-lib', 'mytool'], node: ['@bob/say'] }, 'what was shipped stays where it is');
+  fs.rmSync(path.dirname(contents), { recursive: true }); // the update
+  await parts.needOwn();
+  await s.end();
+  const at = s.at('python', 'current');
+  assert.match(fs.readFileSync(path.join(at, PY, 'mytool/__init__.py'), 'utf8'), /1\.0/);
+  assert.match(fs.readFileSync(path.join(at, 'bin/mytool'), 'utf8'), new RegExp(`exec' "${at}/bin/python3"`), 'its command knows the new address');
+  assert.match(fs.readFileSync(path.join(at, PY, 'pandas/__init__.py'), 'utf8'), /'3'/, 'and the shipped one is the new one');
+  assert.equal(fs.readFileSync(s.at('node', 'current', 'bin', 'say'), 'utf8'), '@bob/say');
+  assert.ok(!fs.existsSync(s.at('own', 'python')) && !fs.existsSync(s.at('own', 'node')));
+  assert.ok(!fs.existsSync(s.at('own', 'outside')) && !fs.existsSync(s.at('python', 'outside')), 'a path out of the folder is left alone');
+});
+
+test('a newer Python takes along what the person added to the one before', onlyPosix, async () => {
+  const s = await setup({ python: shippedPython('3') });
+  const { dir } = await parts.need('python');
+  wheel(dir, 'mytool', '1.0', fs.realpathSync(dir)); wheel(dir, 'pandas', '9', dir, { 'pandas/nine.py': '' });
+  const body = archive(shippedPython('4'));
+  s.files['/py2.tar.zst'] = body;
+  s.list.parts.python[KEY] = { version: '2', file: 'py2.tar.zst', size: body.length, sha256: sha(body) };
+  s.save();
+  const ready = new Promise((r) => { const on = (ev) => { if (ev.state === 'ready') { parts.events.off('part', on); r(); } }; parts.events.on('part', on); });
+  assert.equal((await parts.need('python')).ok, true);
+  await ready; await s.end(); await parts.tidy();
+  assert.deepEqual(fs.readdirSync(s.at('python')).sort(), ['2', 'current']);
+  const site = s.at('python', '2', PY);
+  assert.deepEqual(fs.readdirSync(site).filter((n) => /pandas|mytool/.test(n)).sort(), ['mytool', 'mytool-1.0.dist-info', 'pandas', 'pandas-9.dist-info'], 'one pandas, the one the person chose');
+  assert.deepEqual(fs.readdirSync(path.join(site, 'pandas')).sort(), ['__init__.py', 'nine.py']);
+  assert.match(fs.readFileSync(s.at('python', '2', 'bin', 'mytool'), 'utf8'), /python\/current\/bin\/python3/);
+});
+
+test('a program with a broken signature is not put in place', { skip: process.platform !== 'darwin' && 'only macOS' }, async () => {
+  const program = fs.readFileSync('/bin/echo');
+  const fine = await setup({ ffmpeg: { ffmpeg: program, ffprobe: say('x') } });
+  assert.equal((await parts.need('ffmpeg')).ok, true);
+  await fine.end();
+  const cut = Buffer.from(program); cut[cut.lastIndexOf('usage') > 0 ? cut.lastIndexOf('usage') : cut.length >> 1] ^= 1;
+  const s = await setup({ ffmpeg: { ffmpeg: cut, ffprobe: say('x') } });
+  const r = await parts.need('ffmpeg');
+  await s.end();
+  assert.equal(r.ok, false);
+  assert.match(r.error, /signature of ffmpeg is not valid/);
+  assert.equal(parts.dirOf('ffmpeg'), '');
+});

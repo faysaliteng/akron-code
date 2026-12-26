@@ -209,7 +209,7 @@ async function startRuntimes() {
     const rt = getRuntimes();
     await rt.hydrateBundled().catch(() => {});
     // Old AI-tool versions: retried every startup, after the window has settled.
-    { const t = setTimeout(() => { rt.pruneAll().catch(() => {}); require('../parts').tidy().catch(() => {}); }, 90000); if (t && typeof t.unref === 'function') t.unref(); }
+    { const t = setTimeout(() => { rt.pruneAll().catch(() => {}); require('../parts').tidy().catch(() => {}); require('../own-packages').keep().then(() => require('../parts').needOwn()).catch(() => {}); }, 90000); if (t && typeof t.unref === 'function') t.unref(); }
     const prefix = await runtimePathPrefix();
     await syncClientVersions();
     if (prefix) {
