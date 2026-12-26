@@ -193,6 +193,7 @@ class BrowserWindow extends EventEmitter {
   }
   _applyState(st) {
     if (!st || typeof st !== 'object') return;
+    if (st.no) { if (st.no < (this._stateNo || 0)) return; this._stateNo = st.no; } // older than what a window event told already
     const before = { ...this._state };
     for (const k of KNOWN_STATE) if (st[k] !== undefined) this._state[k] = st[k];
     const s = this._state;
@@ -227,6 +228,13 @@ class BrowserWindow extends EventEmitter {
   }
   _onPage(m) {
     const wc = this.webContents;
+    if (m.e === 'gone') { // the page's process has ended; WebKit gives no reason
+      const why = { reason: 'crashed', exitCode: 0 };
+      wc._loading = false;
+      wc.emit('render-process-gone', preventable(), why);
+      if (appRef) appRef.emit('render-process-gone', preventable(), wc, why);
+      return;
+    }
     if (m.e === 'started') {
       wc._loading = true; wc._setUrl(m.u);
       wc.emit('did-start-loading');
