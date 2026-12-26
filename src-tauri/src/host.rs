@@ -593,6 +593,11 @@ fn tray_op(app: &AppHandle, op: &str, a: &Value) -> Result<Value, String> {
     let id = s(a, "id").unwrap_or("tray").to_string();
     match op {
         "tray.create" => {
+            // Without its library the crate for the sign beside the clock ends the whole program.
+            #[cfg(target_os = "linux")]
+            if !crate::linux::can_sign() {
+                return Err("no sign beside the clock: the package libayatana-appindicator3-1 is missing".into());
+            }
             let mut tb = TrayIconBuilder::with_id(&id).show_menu_on_left_click(false);
             if let Some(img) = s(a, "png").and_then(decode_b64) {
                 if let Ok(i) = tauri::image::Image::from_bytes(&img) {

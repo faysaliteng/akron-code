@@ -51,6 +51,18 @@ fn without(v: &str, own: &str) -> Option<String> {
     v.split(':').any(|p| ours(&p)).then(|| v.split(':').filter(|p| !p.is_empty() && !ours(p)).collect::<Vec<_>>().join(":"))
 }
 
+/// Is there a library for the sign beside the clock? The names are those the crate libappindicator-sys looks for.
+pub fn can_sign() -> bool {
+    use std::ffi::{c_char, c_int, c_void};
+    extern "C" {
+        fn dlopen(name: *const c_char, how: c_int) -> *mut c_void;
+    }
+    const LAZY: c_int = 1;
+    let names = [c"libayatana-appindicator3.so.1", c"libappindicator3.so.1", c"libayatana-appindicator3.so", c"libappindicator3.so"];
+    // SAFETY: glibc's own call with a name that ends in zero; what it opens stays open, as the crate needs it.
+    names.iter().any(|n| !unsafe { dlopen(n.as_ptr(), LAZY) }.is_null())
+}
+
 /// Opens an address or a file with the user's own program. `None`: not from an AppImage, so the usual way does it.
 pub fn open(what: &str) -> Option<Result<(), String>> {
     std::env::var_os("APPDIR")?;

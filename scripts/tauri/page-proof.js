@@ -21,7 +21,7 @@ const NODE = `const channel = require('./channel'); const area = channel.area('p
 
 async function main(bin) {
   let bad = 0; const results = []; if (keep) fs.mkdirSync(keep, { recursive: true });
-  const app = await launch({ bin, unseen: !show && process.platform !== 'linux', env: show ? { AKRON_DRIVE_HOLD: '1' } : {}, onLog: process.env.AKRON_LOG ? (t) => process.stderr.write(t) : null });
+  const app = await launch({ bin, unseen: !show && process.platform !== 'linux', env: { ...(show ? { AKRON_DRIVE_HOLD: '1' } : {}), AKRON_MOCK_MIC: '1' }, onLog: process.env.AKRON_LOG ? (t) => process.stderr.write(t) : null });
   const node = (js, o) => app.node(`${NODE}\n${js}`, o);
   const check = async (group, name, fn) => {
     if (only && !only.includes(group)) return;
@@ -206,6 +206,13 @@ document.getElementById('login').addEventListener('submit', async (e) => {
       const got = await node("const i = await win.webContents.capturePage(); return { size: i.getSize(), css: await win.webContents.executeJavaScript('[innerWidth, innerHeight]'), png: i.toPNG().toString('base64') };");
       if (keep) fs.writeFileSync(path.join(keep, 'app.png'), Buffer.from(got.png, 'base64'));
       const p = PNG.sync.read(Buffer.from(got.png, 'base64')); assert.strictEqual(p.width % got.css[0], 0); const all = new Set(); for (let i = 0; i < p.data.length; i += 4 * 97) all.add(p.data.readUInt32BE(i)); assert.ok(all.size > 20, `${all.size} colours`); return `${p.width}x${p.height}, ${all.size} colours`;
+    });
+    // WebKit lets the microphone of a page that nobody sees wait until it is seen; Chromium (Windows) has no such rule and no made-up microphone here.
+    if (!win32) await check('voice', 'the microphone opens while the window is hidden, and again while it is minimised', async () => {
+      const r = await node(`const out = {}; const was = { seen: win.isVisible(), small: win.isMinimized() };
+        const ask = () => win.webContents.executeJavaScript("Promise.race([navigator.mediaDevices.getUserMedia({ audio: true }).then((s) => { const t = s.getAudioTracks()[0]; const l = t.label; t.stop(); return { opened: true, label: l, page: document.visibilityState }; }, (e) => ({ error: e.name + ': ' + e.message, page: document.visibilityState })), new Promise((r) => setTimeout(() => r({ waits: true, page: document.visibilityState }), 9000))])");
+        win.hide(); await wait(1500); out.hidden = await ask(); if (was.seen) { win.show(); await wait(800); win.minimize(); await wait(1500); out.small = await ask(); win.restore(); await wait(500); } return out;`, { ms: 40000 });
+      assert.ok(r.hidden.opened, JSON.stringify(r)); if (r.small) assert.ok(r.small.opened, JSON.stringify(r)); return JSON.stringify(r);
     });
     await check('verify', 'the check of a made page: pictures, errors, requests, facts, a step', async () => {
       const got = await node(`const v = require('app/electron/verify-ui.js'); const r = await v.capture({ url: ${JSON.stringify(`${base}/broken`)}, sizes: ['phone'], waitMs: 700, steps: [{ action: 'click', selector: '#on' }, { action: 'wait', ms: 400 }], outDir: require('fs').mkdtempSync(require('path').join(require('os').tmpdir(), 'akron-verify-ui-')) }); return { ...r, shots: r.shots.map((s) => ({ ...s, dataUrl: s.dataUrl.length })) };`, { ms: 40000 });

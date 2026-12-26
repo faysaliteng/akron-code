@@ -124,6 +124,9 @@ pub fn attach(w: &Webview<Wry>) {
 
             teach(&view);
             watch(&view, &label);
+            if super::own(&label) {
+                hears_unseen(&view);
+            }
             VIEWS.with_borrow_mut(|v| {
                 v.retain(|_, w| w.load().is_some());
                 v.insert(label, Weak::from_retained(&view));
@@ -132,6 +135,27 @@ pub fn attach(w: &Webview<Wry>) {
     });
     if let Err(e) = done {
         eprintln!("[page] {e}");
+    }
+}
+/// The microphone opens in a window that is minimised or hidden, too (see `own`). The switch is there since macOS 13; whether
+/// the microphone may be used at all is asked by macOS and by the app's own rule (host.rs, `permission`) as before.
+unsafe fn hears_unseen(view: &AnyObject) {
+    let settings: Obj = msg_send![view, configuration];
+    let p: Obj = msg_send![&*settings, preferences];
+    #[cfg(feature = "drive")]
+    if super::made_up_microphone() {
+        // The real one stays closed in a test; where WebKit has no made-up one the test ends here.
+        let there: bool = msg_send![&*p, respondsToSelector: sel!(_setMockCaptureDevicesEnabled:)];
+        if !there {
+            eprintln!("[page] WebKit has no made-up microphone here");
+            std::process::exit(87);
+        }
+        let _: () = msg_send![&*p, _setMockCaptureDevicesEnabled: true];
+        let _: () = msg_send![&*p, _setMockCaptureDevicesPromptEnabled: false];
+    }
+    let there: bool = msg_send![&*p, respondsToSelector: sel!(_setGetUserMediaRequiresFocus:)];
+    if there {
+        let _: () = msg_send![&*p, _setGetUserMediaRequiresFocus: false];
     }
 }
 fn world() -> Obj {
