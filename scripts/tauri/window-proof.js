@@ -8,6 +8,7 @@ const assert = require('assert');
 const { execFileSync } = require('child_process');
 const { launch, shown, sleep } = require('./drive');
 
+const program = process.argv[2] && require('path').resolve(process.argv[2]);
 const only = (() => { const i = process.argv.indexOf('--only'); return i > 0 ? process.argv[i + 1].split(',') : null; })();
 const mac = process.platform === 'darwin'; const show = shown();
 
@@ -41,7 +42,7 @@ function guarded(bin) {
 async function main(bin) {
   guarded(bin);
   let bad = 0;
-  const app = await launch({ bin, unseen: !show && process.platform !== 'linux', env: show ? { AKRON_DRIVE_HOLD: '1' } : {}, onLog: process.env.AKRON_LOG ? (t) => process.stderr.write(t) : null });
+  const app = await launch({ bin, unseen: !show && process.platform !== 'linux', env: show || process.platform === 'linux' ? { AKRON_DRIVE_HOLD: '1' } : {}, onLog: process.env.AKRON_LOG ? (t) => process.stderr.write(t) : null });
   const node = (js, o) => app.node(`${NODE}\n${js}`, o);
   const front = () => { try { return Number(/\bpid"?\s*=\s*(\d+)/.exec(execFileSync('/bin/sh', ['-c', 'lsappinfo info -only pid "$(lsappinfo front)"'], { encoding: 'utf8' }))[1]); } catch (_) { return 0; } };
   let looks = 0; let took = 0;
@@ -178,4 +179,4 @@ async function main(bin) {
   return bad;
 }
 
-main(process.argv[2]).then((n) => process.exit(n ? 1 : 0), async (e) => { console.error(e); await sleep(10); process.exit(1); });
+main(program).then((n) => process.exit(n ? 1 : 0), async (e) => { console.error(e); await sleep(10); process.exit(1); });

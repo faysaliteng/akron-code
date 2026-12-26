@@ -759,6 +759,11 @@ fn host_op(app: &AppHandle, op: &str, a: &Value) -> Result<Value, String> {
             app.set_menu(menu).map_err(|e| e.to_string())?;
             Ok(Value::Null)
         }
+        // The menu library waits for the end of a menu inside the main thread's loop. On Linux nothing else of the app was
+        // done meanwhile: the answer of an agent stood still as long as a menu was open.
+        #[cfg(target_os = "linux")]
+        "menu.popup" => crate::ops::page::popup(app, s(a, "label").ok_or("label missing")?, a.get("template").unwrap_or(&Value::Null)),
+        #[cfg(not(target_os = "linux"))]
         "menu.popup" => {
             let menu = crate::menu::build_menu(app, a.get("template").unwrap_or(&json!([])))?;
             let w = win(app, a)?;
