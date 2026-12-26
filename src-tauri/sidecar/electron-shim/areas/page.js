@@ -255,6 +255,7 @@ function listen() {
       else { wc.emit('will-navigate', ev, url); wc.emit('will-frame-navigate', ev); }
     } finally { area.quiet('decide', { id, allow: !ev.defaultPrevented }); }
   });
+  on('moved', (wc, m) => { if (wc._win._foreign && m.u) wc._win._onInPage(String(m.u)); }); // the app's own pages say it over the bridge (host.rs, IN_PAGE_JS)
   area.on('downloaded', (m) => quietly('download', keepDownload(m)));
 }
 
