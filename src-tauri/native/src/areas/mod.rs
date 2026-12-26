@@ -17,6 +17,7 @@ areas! {
     #[cfg(feature = "db")] db,           // SQLite
     #[cfg(feature = "secrets")] secrets, // keys sealed by the system
     #[cfg(feature = "os")] os,           // idle time, permissions
+    #[cfg(feature = "takeover")] takeover, // what the Electron version kept in Chromium's own files
     #[cfg(feature = "instance")] instance, // one copy at a time on one data folder
 }
 
