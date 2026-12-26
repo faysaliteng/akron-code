@@ -74,7 +74,7 @@ test('wired: Make default in the model menu, the app saves it, new chats and Set
   assert.match(app, /window\.addEventListener\('akron:makeDefault', mk\);/);
   assert.match(app, /const mk = \(e\) => \{ const p = e && e\.detail && e\.detail\.provider; if \(!p\) return; setProvider\(p\); const c = defaultChoiceFor\(p\); setSettings\(\(st\) => \(\{ \.\.\.st, \.\.\.c \}\)\);/);
   assert.match(app, /if \(newChatStartsFrom\(settingsRef\.current\) === 'last'\) \{ try \{ seedCfg = getSessionBundle/, 'a new chat copies the last chat only when asked to');
-  assert.match(app, /if \(r\.tour\) openTutorial\('tour'\); else setTimeout\(\(\) => newChat\(\), 0\);/, 'Finish opens a fresh chat with the default agent');
+  assert.match(app, /if \(r\.tour\) openTutorial\('tour'\);\s*else \{[^}]*setTimeout\(\(\) => newChat\(\), 0\); \}/, 'Finish opens a fresh chat with the default agent');
   const sheet = read('src', 'components', 'firstrun', 'FirstRun.jsx');
   assert.match(sheet, /onClick=\{\(\) => \(confirmSkip \? skip\(\) : setConfirmSkip\(true\)\)\}>Set up later/, 'Set up later asks once');
   assert.match(sheet, /<span>\{skipMessage\(provider\)\}<\/span>/);

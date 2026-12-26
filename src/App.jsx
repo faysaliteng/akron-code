@@ -3102,7 +3102,8 @@ export default function App() {
           setFirstRunStep(null);
           if (r && r.finished) {
             setNotice('Akron is set up. Change any of it in Settings, or open the setup again from your account menu.');
-            if (r.tour) openTutorial('tour'); else setTimeout(() => newChat(), 0); // a fresh chat with the default agent
+            if (r.tour) openTutorial('tour');
+            else { saveJSON(TUTORIAL_SEEN_KEY, true); setTimeout(() => newChat(), 0); } // no tour wanted: it does not come by itself at the next start either; a fresh chat with the default agent
           }
         }}
       />

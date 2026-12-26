@@ -219,6 +219,9 @@ function humanizeLLMError(e) {
   // vendor's envelope (Grok 402 → allowance %, reset date, prepaid balance).
   const hint = String((e && (e.hint || e.creditHint)) || '').trim();
   if (hint) body = hint;
+  // A plan that does not include the agent (Kimi Code, 26 Dec) is not an empty account: the maker's own sentence says it best.
+  const notInPlan = (status === 402 || status === 403) && /[^.:\n]*\bsubscription (?:does not|doesn['\u2019]t) have access\b[\s\S]*/i.exec(body);
+  if (notInPlan) { const said = notInPlan[0].trim(); return said.length > 240 ? said.slice(0, 237).trimEnd() + '\u2026' : said; }
   // A spent subscription allowance is not a rate limit to wait out — the reset
   // time is known, so the allowance read-out is the whole message. Prefixing it
   // with "rate limiting this key" told the user to retry a request that cannot

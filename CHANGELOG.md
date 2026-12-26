@@ -31,6 +31,8 @@ All notable changes to **Akron Code** are documented here.
 - **Codex starts on the best model of your plan.** The welcome steps wrote down gpt-5-4, which ChatGPT plans refuse, and the smallest model answered instead. The tiles now name a model from your account's own list, where the agent gives one.
 - **"Free models" says that it needs a key.** It was called ready, without an account, although it has no model before you add a free key, for example from Groq or Google.
 - **No red dot beside "auto"** on a first start: no key was rejected, there just was none.
+- **The tour comes only when you ask for it.** If you finished the welcome steps without it, it still opened over the whole window at the next start.
+- **A plan without the agent is called that.** Kimi's "your subscription does not have access to Kimi Code" was shown as "out of credit".
 
 **The chat**
 
