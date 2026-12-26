@@ -94,10 +94,16 @@ function defaultPosixShell() {
 /** The folder of a part that was fetched on this computer (parts.js), or ''. */
 function partDir(id) { try { return require('./parts').dirOf(id); } catch (_) { return ''; } }
 
+/**
+ * The Rust version (docs/RUST-PORT.md) runs its back end in a Node of its own, akron-node beside the program: a whole
+ * Node, but without npm. Its path there; '' in Electron, whose own program is no Node, and when run from source.
+ */
+function appNode() { const p = String(process.execPath || ''); return !process.versions.electron && /(^|[\\/])akron-node(\.exe)?$/i.test(p) ? p : ''; }
+
 let cachedNodeBinary = null;
 /**
  * Locate a real Node.js CLI executable (never the packaged Electron binary,
- * where RunAsNode is disabled by hardened fuses). standIn: on a computer without
+ * where RunAsNode is disabled by hardened fuses; the Rust version's akron-node is one). standIn: on a computer without
  * one, the stand-in that fetches Node and becomes it (parts.js) instead of null.
  */
 function resolveNodeBinary({ force = false, standIn = false } = {}) {
@@ -105,7 +111,7 @@ function resolveNodeBinary({ force = false, standIn = false } = {}) {
   if (!force && cachedNodeBinary && fs.existsSync(cachedNodeBinary)) return cachedNodeBinary;
   const isExecutableFile = (p) => {
     try {
-      if (!p || /\.app\/Contents\/MacOS\//i.test(String(p))) return false;
+      if (!p || (p !== appNode() && /\.app\/Contents\/MacOS\//i.test(String(p)))) return false;
       const st = fs.statSync(p);
       return st.isFile();
     } catch (_) {
@@ -157,6 +163,9 @@ function resolveNodeBinary({ force = false, standIn = false } = {}) {
   return (standIn && require('./parts').standInFor('node')) || null;
 }
 
+/** Running from source: where the vendor scripts put what a full package carries. A test brings a folder of its own (AKRON_VENDOR_DIR). */
+const sourceVendor = () => process.env.AKRON_VENDOR_DIR || path.join(__dirname, '..', 'vendor');
+
 /**
  * The folder of the Node runtime shipped inside the app (scripts/vendor-node.js),
  * holding `node` and `npm` (bin/ on macOS and Linux, the top folder on Windows).
@@ -169,7 +178,7 @@ function bundledNodeDir() {
   if (process.env.AKRON_BUNDLED_NODE_ROOT) roots.push(process.env.AKRON_BUNDLED_NODE_ROOT);
   if (process.resourcesPath) roots.push(path.join(process.resourcesPath, 'runtimes', 'node'));
   roots.push(partDir('node'));
-  roots.push(path.join(__dirname, '..', 'vendor', 'runtimes', 'node')); // running from source
+  roots.push(path.join(sourceVendor(), 'runtimes', 'node')); // running from source
   for (const r of roots.filter(Boolean)) {
     const dir = isWin ? r : path.join(r, 'bin');
     try { if (fs.statSync(path.join(dir, isWin ? 'node.exe' : 'node')).isFile()) return dir; } catch (_) {}
@@ -202,7 +211,7 @@ function bundledGitRoot() {
   if (process.env.AKRON_BUNDLED_GIT_ROOT) roots.push(process.env.AKRON_BUNDLED_GIT_ROOT);
   if (process.resourcesPath) roots.push(path.join(process.resourcesPath, 'runtimes', 'git'));
   roots.push(partDir('git'));
-  roots.push(path.join(__dirname, '..', 'vendor', 'runtimes', 'git'));
+  roots.push(path.join(sourceVendor(), 'runtimes', 'git'));
   for (const r of roots.filter(Boolean)) {
     try { if (fs.statSync(path.join(r, isWin ? path.join('cmd', 'git.exe') : path.join('bin', 'git'))).isFile()) return r; } catch (_) {}
   }
@@ -294,7 +303,7 @@ function bundledPythonDir() {
   if (process.env.AKRON_BUNDLED_PYTHON_ROOT) roots.push(process.env.AKRON_BUNDLED_PYTHON_ROOT);
   if (process.resourcesPath) roots.push(path.join(process.resourcesPath, 'runtimes', 'python'));
   roots.push(partDir('python'));
-  roots.push(path.join(__dirname, '..', 'vendor', 'runtimes', 'python'));
+  roots.push(path.join(sourceVendor(), 'runtimes', 'python'));
   for (const r of roots.filter(Boolean)) {
     const dir = isWin ? r : path.join(r, 'bin');
     try { if (fs.statSync(path.join(dir, isWin ? 'python.exe' : 'python3')).isFile()) return dir; } catch (_) {}
@@ -339,11 +348,11 @@ function ensurePython(env = process.env, opts = {}) {
   return { using: 'bundled', dir };
 }
 
-/** Folders of PATH that hold real programs: Akron Code's own stand-ins (parts.js) are no program of this computer. */
+/** Folders of PATH with this computer's own programs: Akron Code's stand-ins and the parts it fetched (parts.js) are none, its links to Homebrew's (own/) are. */
 function ownPath(env, more = []) {
   const isWin = process.platform === 'win32';
-  const stand = path.join(require('./parts').root(), 'bin') + path.sep;
-  return [...String(env.PATH || env.Path || '').split(isWin ? ';' : path.delimiter), ...more].filter((d) => d && !(d + path.sep).startsWith(stand));
+  const root = require('./parts').root() + path.sep;
+  return [...String(env.PATH || env.Path || '').split(isWin ? ';' : path.delimiter), ...more].filter((d) => d && (!d.startsWith(root) || d.startsWith(path.join(root, 'own') + path.sep)));
 }
 
 /** A command in one of these folders, or ''. */
@@ -422,7 +431,7 @@ function ensureTools(env = process.env, opts = {}) {
     if (stand('ffmpeg', !have, true)) out.ffmpeg = { using: 'part' };
   } catch (_) {}
   if (env === process.env) {
-    if (!following) parts.events.on('part', (ev) => { if (ev.state === 'ready') { try { ensureTools(process.env, following); } catch (_) {} } });
+    if (!following) parts.events.on('part', (ev) => { if (ev.state === 'ready' || ev.state === 'gone') { try { ensureTools(process.env, following); } catch (_) {} } });
     following = opts;
   }
   return out;
@@ -447,4 +456,4 @@ function shellCommand(command, env = process.env) {
   return front.length ? `export PATH=${front.map((d) => `'${d.replace(/'/g, `'\\''`)}'`).join(':')}:"$PATH"\n${command}` : command;
 }
 
-module.exports = { isBare, expandPath, userHome, resolvePath, ensureDir, defaultPosixShell, resolveNodeBinary, bundledNodeDir, appendBundledNode, bundledGitRoot, bundledGitEnv, systemGitUsable, ensureGit, bundledPythonDir, systemPythonUsable, ensurePython, ensureTools, frontDirs, shellCommand, appleShimRuns, homeDir: () => os.homedir() };
+module.exports = { sourceVendor, isBare, expandPath, userHome, resolvePath, ensureDir, defaultPosixShell, resolveNodeBinary, appNode, bundledNodeDir, appendBundledNode, bundledGitRoot, bundledGitEnv, systemGitUsable, ensureGit, bundledPythonDir, systemPythonUsable, ensurePython, ensureTools, frontDirs, shellCommand, appleShimRuns, homeDir: () => os.homedir() };

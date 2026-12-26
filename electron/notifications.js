@@ -161,6 +161,9 @@ function isAnyWindowFocused(wins) {
   return false;
 }
 
+/** A test run or an app that nobody sees: nothing of it may reach the notification centre of the person at this computer. */
+const testRun = (env = process.env) => !env.GITHUB_ACTIONS && (Boolean(env.NODE_TEST_CONTEXT) || env.AKRON_TEST === '1' || env.AKRON_UNSEEN === '1');
+
 function createNotificationService({
   platform = process.platform,
   env = process.env,
@@ -245,6 +248,7 @@ function createNotificationService({
   // macOS's own `display notification`, so the user still sees it.
   function fallbackMac(opts, error) {
     if (platform !== 'darwin') return false;
+    if (!execFileFn && testRun()) return false;
     const run = execFileFn || require('child_process').execFile;
     const title = String((opts && opts.title) || 'Akron Code').slice(0, 120);
     const body = String((opts && opts.body) || '').slice(0, 400);

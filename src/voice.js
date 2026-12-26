@@ -89,10 +89,17 @@ function armWaiter(p, idleMs) {
   p.timer = setTimeout(() => resetWhisperWorker('Speech recognition did not answer. Try again.'), idleMs);
 }
 
+/**
+ * Where the speech engine lies. A finished app has its 20 MB once, in the folder of the Browser Bot extension: Chrome
+ * loads an extension's files only from there (scripts/parts/before-pack.js leaves dist/whisper out). Both workers speak
+ * the same way, and a model that was downloaded before is found again.
+ */
+export const whisperWorkerUrl = (href = globalThis.location ? globalThis.location.href : '') => (/^file:.*\/app\.asar\/dist\/[^/]*$/.test(href.split(/[?#]/)[0]) ? '../../akron-browser-bot/offscreen/whisper-worker.js' : './whisper/whisper-worker.js');
+
 function getWhisperWorker(onProgress, idleMs) {
   progressSub = onProgress || null;
   if (sharedWorker) return sharedWorker;
-  const w = new Worker('./whisper/whisper-worker.js', { type: 'module' });
+  const w = new Worker(whisperWorkerUrl(), { type: 'module' });
   w.onmessage = (e) => {
     if (sharedWorker !== w) return;
     const d = e.data || {};

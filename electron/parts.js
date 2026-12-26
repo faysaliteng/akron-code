@@ -53,6 +53,13 @@ const root = () => process.env.AKRON_PARTS_DIR || path.join(process.env.AUTOBOT_
 const at = (...p) => path.join(root(), ...p);
 const isDir = (p) => { try { return fs.statSync(p).isDirectory(); } catch (_) { return false; } };
 const isFile = (p) => { try { return fs.statSync(p).isFile(); } catch (_) { return false; } };
+/**
+ * The Node the Rust version brings for itself (paths.js appNode). It runs every script; only npm and npx are not in it.
+ * Not on Windows: a program there looks for node.exe, which a stand-in cannot be.
+ */
+const appNode = () => { const p = isWin() ? '' : require('./paths').appNode(); return p && isFile(p) ? p : ''; };
+/** What a job that only runs a script has to have: nothing where the app has a Node of its own. For npm it is ['node']. */
+const forScripts = () => (appNode() ? [] : ['node']);
 const nameOf = (id) => (KINDS[id] && KINDS[id].name) || id;
 const capital = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -211,7 +218,8 @@ async function unpack(file, into) {
   const fed = require('stream/promises').pipeline(fs.createReadStream(file), zlib.createZstdDecompress({ params: { [zlib.constants.ZSTD_d_windowLogMax]: 27 } }), tar.stdin);
   const [a, b] = await Promise.allSettled([ended, fed]);
   if (a.status === 'rejected') throw a.reason;
-  if (b.status === 'rejected') throw b.reason;
+  // tar stops reading at the end of the archive, and what fills up its last block then finds nobody: no failure.
+  if (b.status === 'rejected' && !['EPIPE', 'ECONNRESET', 'EOF', 'ERR_STREAM_PREMATURE_CLOSE'].includes(b.reason && b.reason.code)) throw b.reason;
 }
 
 /** A virus scanner holds new files for a moment on Windows: the move is tried again. */
@@ -356,6 +364,7 @@ function noteOf(ev) {
 }
 
 /** How the last try went wrong, for half a minute: { code, error }; then null, and it can be tried again. */
+const busy = (id) => jobs.has(id);
 const failed = (id) => { const f = failedAt.get(id); return f && Date.now() - f.at < AGAIN_MS ? f : null; };
 
 /** Fetch it, nobody waits. After a failure not again for half a minute, so a page that asks Git every second is no storm. */
@@ -397,11 +406,13 @@ const NO_REPO = [
 function shText(id, command, windows) {
   const rel = KINDS[id].commands[command][windows ? 1 : 0];
   const name = capital(nameOf(id));
+  const own = command === 'node' && !windows ? appNode() : '';
   return [
     '#!/bin/sh',
     `# Akron Code: ${name}, fetched the first time something needs it (electron/parts.js).`,
     `P=${sq(root())}; I=${id}; A="$P/ask/$I.$$"`,
     'have() { D=""; [ -f "$P/ready/$I" ] && read -r D < "$P/ready/$I"; [ -n "$D" ] && [ -x "$D/' + rel + '" ]; }',
+    ...(own ? [`O=${sq(own)}; if ! have && [ -x "$O" ]; then exec "$O" "$@"; fi`] : []), // the app's own Node runs a script; npm is fetched
     'if ! have; then',
     '  if [ -n "$AKRON_PARTS_NOREPO" ]; then echo "fatal: not a git repository (or any of the parent directories): .git" >&2; exit 128; fi',
     `  if [ -n "$AKRON_PARTS_NEVER" ]; then echo "${name} is not on this computer." >&2; exit 127; fi`,
@@ -422,6 +433,7 @@ function shText(id, command, windows) {
     'fi',
     ...(id === 'git' && !windows ? ['export GIT_EXEC_PATH="$D/libexec/git-core" GIT_TEMPLATE_DIR="$D/share/git-core/templates" GIT_CONFIG_SYSTEM="$D/etc/gitconfig" PREFIX="$D"', 'if [ -f "$D/ssl/cacert.pem" ]; then export GIT_SSL_CAINFO="$D/ssl/cacert.pem"; fi'] : []),
     ...(id === 'node' && !windows ? ['PATH="$D/bin:$PATH"; export PATH'] : []),
+    `if [ "$0" -ef "$D/${rel}" ]; then exec "$0" "$@"; fi`, // called by a name that leads to the real one by now: a Python environment is known by it
     `exec "$D/${rel}" "$@"`,
     '',
   ].join('\n');
@@ -551,7 +563,7 @@ function plan(file, args, opts) {
   const own = path.dirname(path.dirname(f)) === at('bin');
   const command = (own ? path.basename(f) : f).replace(/\.(exe|cmd)$/i, '');
   const id = COMMANDS.get(command);
-  if (!id || !standIns.has(id) || (!own && f !== path.basename(f))) return { how: 'go' };
+  if (!id || !standIns.has(id) || (!own && f !== path.basename(f)) || (command === 'node' && appNode())) return { how: 'go' };
   if ((args.length === 1 && PROBE.test(args[0])) || (opts && opts.env && opts.env.AKRON_PARTS_NEVER)) return { how: 'absent', id, command };
   if (id === 'git' && !gitWanted(args.map(String), opts && opts.cwd)) return { how: 'norepo', id, command };
   return { how: 'wait', id, command };
@@ -623,7 +635,7 @@ function idsIn(command) {
     if (words[0] === 'command' && /^-[vV]$/.test(words[1] || '')) continue;
     while (words.length && (/^\w+=/.test(words[0]) || BEFORE.test(words[0]) || /^-/.test(words[0]))) words.shift();
     const w = String(words[0] || '').replace(/^["'({]+|["')}]+$/g, '').replace(/\.exe$/i, '');
-    if (COMMANDS.has(w)) out.add(COMMANDS.get(w));
+    if (COMMANDS.has(w) && !(w === 'node' && appNode())) out.add(COMMANDS.get(w));
   }
   return [...out];
 }
@@ -637,7 +649,7 @@ function idOfScript(file) {
 }
 
 /** The part this program file cannot run without and that is not here yet, or ''. */
-function lacks(file) { if (!standIns.size) return ''; const id = idOfScript(file); return id && missing(id) ? id : ''; }
+function lacks(file) { if (!standIns.size) return ''; const id = idOfScript(file); return id && missing(id) && !(id === 'node' && appNode()) ? id : ''; }
 
 /** The part with this language server (lsp-registry id), or ''. */
 const idOfServer = (server) => Object.keys(KINDS).find((id) => (KINDS[id].servers || []).includes(server)) || '';
@@ -645,8 +657,8 @@ const idOfServer = (server) => Object.keys(KINDS).find((id) => (KINDS[id].server
 const serverRoots = () => Object.keys(KINDS).filter((id) => KINDS[id].servers).map(dirOf).filter(Boolean);
 
 /** Half files and folders of a run that was cut off, and versions the app does not use any more. */
-/** Packages kept from the Python or Node inside an earlier Akron Code: their owner uses it, so it is fetched without waiting for a job. */
-async function needOwn() { for (const id of require('./own-packages').IDS) if (isDir(at('added', id)) && missing(id)) await need(id); }
+/** Packages kept from the Python or Node inside an earlier Akron Code: their owner uses it, so it is fetched without waiting for a job. Not when the owner took the part off (parts-store.js: .later). */
+async function needOwn() { for (const id of require('./own-packages').IDS) if (isDir(at('added', id)) && !isFile(at('added', id, '.later')) && missing(id)) await need(id); }
 
 async function tidy() {
   const old = async (dir, test) => { let names = []; try { names = await fsp.readdir(dir); } catch (_) {} for (const n of names) if (await test(n)) await fsp.rm(path.join(dir, n), { recursive: true, force: true }).catch(() => {}); };
@@ -662,6 +674,6 @@ async function tidy() {
 }
 
 module.exports = {
-  KINDS, events, root, list, entry, dirOf, canFetch, missing, failed, need, needAll, needForFolder, want, configure, install, standIn, standInFor, standInDir, listen, plan, gitWanted,
+  KINDS, events, root, list, entry, dirOf, canFetch, missing, failed, busy, need, needAll, forScripts, needForFolder, want, configure, install, standIn, standInFor, standInDir, listen, plan, gitWanted,
   idsIn, idOfScript, lacks, quiet, idOfServer, serverRoots, nameOf, noteOf, tidy, needOwn, _load: load, _reset() { manifest = null; standIns.clear(); jobs.clear(); failedAt.clear(); if (watching) { clearInterval(watching.timer); if (watching.w) watching.w.close(); watching = null; } },
 };

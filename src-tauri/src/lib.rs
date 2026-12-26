@@ -16,6 +16,7 @@ mod ops;
 mod seal;
 
 pub fn run() {
+    bridge::mark("the program runs");
     let builder = tauri::Builder::default();
     // A page whose process has ended stays white; the back end writes it down and loads it again (electron/renderer-recovery.js).
     #[cfg(target_os = "macos")]

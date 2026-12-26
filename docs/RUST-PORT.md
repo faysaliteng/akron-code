@@ -278,8 +278,9 @@ Outside a bundle the program finds its resources only in `../Resources`, or besi
 **macOS** (tested):
 
 - `npm run tauri:build` runs `vite build`, then `tauri:prep --release`, then cargo, then `.app` and `.dmg`.
-- The prep step stages `dist/`, `electron/` (with the protected licence files), `resources/`, the icons, the licence texts and the production `node_modules` in `.tauri-stage/app`. That folder becomes `Contents/Resources/app`.
-- The Node runtime goes next to the shell as `akron-node`, Tauri's `externalBin`.
+- The prep step stages `electron/` (with the protected licence files), `resources/`, the icons, the licence texts and the production `node_modules` in `.tauri-stage/app`. That folder becomes `Contents/Resources/app`. `dist/` is not in it: Tauri compiles it into the program and serves the window from there only.
+- Git, Python, Node with npm, the video tools and the language servers are not in the package. `electron/parts.js` fetches one into `~/.autobot/parts` when something needs it (`electron/parts.json` names each with its SHA-256). `AKRON_PARTS_INSIDE=1` packs them all, 982 MB more.
+- The Node runtime goes next to the shell as `akron-node`, Tauri's `externalBin`. It also runs language servers, an agent's scripts and own tools (`appNode()` in `electron/paths.js`), and stands in for `node` on PATH where the computer has none. It has no npm: `npm` and `npx` fetch the whole Node. On Windows programs look for `node.exe`, so there Node is fetched for scripts too.
 - The bundle identifier is `com.akronbot.tauri`, separate from Electron's `com.akronbot.app`, so both can be installed at once.
 - `CARGO_TARGET_DIR` can point to the external SSD. Use a folder whose name ends in `.noindex` (for example `/Volumes/MacSSD/akron-rust-port/target.noindex`): Spotlight and Launchpad skip it.
 - While the port is a preview, the bundle is called **"Akron Code (Rust test)"** (`productName` in `src-tauri/tauri.conf.json`), so a test build never appears as a second "Akron Code" next to the installed app. The app's own name, window titles and data folders still come from `package.json` ("Akron Code"). Rename the bundle when the Tauri build replaces the Electron one.

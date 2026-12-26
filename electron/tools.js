@@ -1706,7 +1706,7 @@ const executors = {
 
 // Run a snippet of code in a language via a local runtime and return output.
 async function runCode(lang, code, cwd, timeoutMs) {
-  const got = await parts.needAll(/^(javascript|js|node)$/.test(lang) ? ['node'] : /^(python3?|py)$/.test(lang) ? ['python'] : /^(bash|sh|shell)$/.test(lang) ? parts.idsIn(code) : []);
+  const got = await parts.needAll(/^(javascript|js|node)$/.test(lang) ? parts.forScripts() : /^(python3?|py)$/.test(lang) ? ['python'] : /^(bash|sh|shell)$/.test(lang) ? parts.idsIn(code) : []);
   if (!got.ok && /^(javascript|js|node|python3?|py)$/.test(lang)) return `Error: ${got.error}`;
   return new Promise((resolve) => {
     const t = Math.min(timeoutMs || 60000, 120000);

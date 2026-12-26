@@ -1,5 +1,6 @@
 'use strict';
 require('./helpers/seal-home'); // sealed temp home (never the owner's real files)
+process.env.AKRON_VENDOR_DIR = require('node:path').join(process.env.HOME, 'no-vendor'); // tools somebody fetched into this checkout do not count
 // Git, Python, Node, the language servers and the video tools are no longer in the download (1.8.70 had 854 MB of
 // them): electron/parts.js fetches one when something needs it and the computer has none. A small web server on
 // 127.0.0.1 stands for the GitHub release here; nothing is loaded from the internet.
@@ -101,6 +102,14 @@ test('a broken connection goes on where it stopped', async () => {
   assert.equal(r.ok, true, r.error);
   assert.equal(s.asked.length, 2);
   assert.match(s.asked[1].range, /^bytes=[1-9]\d*-$/, 'only the rest is asked for');
+});
+
+test('an unpacker that has read enough and stops listening is no failure; a broken file is one', async () => {
+  const tar = zlib.zstdDecompressSync(archive(FAKE.git));
+  const s = await setup({ git: zlib.zstdCompressSync(Buffer.concat([tar, Buffer.alloc(3e7)])), node: Buffer.concat([zlib.zstdCompressSync(zlib.zstdDecompressSync(archive({ ...FAKE.node, 'lib/big': noise(2e6) }))).subarray(0, 1e6), Buffer.from('not the rest')]) });
+  assert.deepEqual(await parts.need('git'), { ok: true, dir: s.at('git', 'current') });
+  assert.equal((await parts.need('node')).ok, false);
+  assert.equal(parts.dirOf('node'), '');
 });
 
 test('a server that starts from the beginning again is no harm; one that stops sending is left', async () => {
@@ -305,6 +314,32 @@ test('a question is no job: what the app looks up on its own fetches nothing', o
   assert.equal((await promisify(real.execFile)(cli, ['exec'], { env: { PATH } })).stdout, `part node ${cli} exec\n`, 'the same program in a job gets it');
   parts.standIn('node', false);
   assert.equal(parts.lacks(cli), '');
+});
+
+test('the Rust version brings a Node of its own: a script runs on it, only npm is fetched', onlyPosix, async (t) => {
+  const s = await setup({ node: FAKE.node, 'lsp-bash': { 'node_modules/x/index.js': '' } });
+  const dir = path.join(temp('rust-app'), 'Akron Code.app', 'Contents', 'MacOS'); fs.mkdirSync(dir, { recursive: true });
+  const own = path.join(dir, 'akron-node'); fs.writeFileSync(own, say('own node'), { mode: 0o755 });
+  const PATH = `${s.at('bin', 'node')}:/usr/bin:/bin`;
+  const cli = path.join(s.home, 'server'); fs.writeFileSync(cli, '#!/usr/bin/env node\n', { mode: 0o755 });
+  assert.equal(paths.appNode(), '', 'this Node is the computer\'s, not the app\'s');
+  assert.deepEqual(parts.forScripts(), ['node']);
+  const before = process.execPath; t.after(() => { process.execPath = before; paths.resolveNodeBinary({ force: true }); });
+  process.execPath = own;
+  parts.standIn('node', true);
+  assert.equal(paths.resolveNodeBinary({ force: true }), own, 'though it lies inside the .app');
+  assert.deepEqual([parts.forScripts(), parts.lacks(cli), parts.idsIn('node a.js && npm ci'), parts.idsIn('node a.js')], [[], '', ['node'], []]);
+  const run = (file, args) => promisify(real.execFile)(file, args, { env: { PATH } }).then((r) => r.stdout);
+  assert.equal(await run(cli, ['--stdio']), `own node ${cli} --stdio\n`);
+  assert.equal(await run('node', ['a b.js']), 'own node a b.js\n');
+  const target = { ...cp }; parts.install(target); process.env.PATH = PATH;
+  assert.equal(target.execFileSync('node', ['--version'], { encoding: 'utf8' }), 'own node --version\n');
+  assert.equal(s.asked.length, 0, 'nothing was fetched for that');
+  assert.equal(await run('npm', ['ci']), 'part npm ci\n');
+  assert.equal(s.asked.length, 1);
+  assert.equal(await run('node', ['b.js']), 'part node b.js\n', 'from then on the whole one');
+  parts._reset(); fs.rmSync(own);
+  assert.deepEqual(parts.forScripts(), ['node'], 'an app that is not there any more counts for nothing');
 });
 
 test('an agent that asks Git about a folder without a repository gets the answer without Git', onlyPosix, async () => {
@@ -645,4 +680,88 @@ test('a program with a broken signature is not put in place', { skip: process.pl
   assert.equal(r.ok, false);
   assert.match(r.error, /signature of ffmpeg is not valid/);
   assert.equal(parts.dirOf('ffmpeg'), '');
+});
+
+// ---- Settings: get everything now, and take it off again (electron/parts-store.js) ----
+
+const store = require('../electron/parts-store');
+const needy = () => { const { PATH, opts } = bare(); process.env.PATH = PATH; paths.ensureTools(process.env, opts); };
+
+test('"Get everything now" fetches what this computer lacks, once, and says how much it is', onlyPosix, async () => {
+  const s = await setup({ ...FAKE, 'lsp-yaml': { 'node_modules/.bin/yaml-language-server': say('yaml') } });
+  const root = process.env.AKRON_BUNDLED_LSP_ROOT; process.env.AKRON_BUNDLED_LSP_ROOT = '';
+  try {
+    needy();
+    const sum = Object.values(s.list.parts).reduce((n, p) => n + p[KEY].size, 0);
+    assert.deepEqual(await store.status(), { ok: true, here: 0, missing: 4, toFetch: sum, taken: (await store.status()).taken, getting: false });
+    const [a, b] = [store.getAll(), store.getAll()];
+    assert.equal((await store.status()).getting, true, 'a settings page opened meanwhile knows');
+    assert.deepEqual([await a, await b], [{ ok: true, error: '' }, { ok: true, error: '' }]);
+    assert.deepEqual(s.asked.map((x) => x.url).sort(), ['/git.tar.zst', '/lsp-yaml.tar.zst', '/node.tar.zst', '/python.tar.zst']);
+    const after = await store.status();
+    assert.deepEqual([after.here, after.missing, after.toFetch, after.getting], [4, 0, 0, false]);
+    await s.end();
+    assert.deepEqual(await store.getAll(), { ok: true, error: '' }, 'and then no connection is needed any more');
+  } finally { if (root === undefined) delete process.env.AKRON_BUNDLED_LSP_ROOT; else process.env.AKRON_BUNDLED_LSP_ROOT = root; }
+});
+
+test('without a connection it stops at the first part with one sentence', onlyPosix, async () => {
+  const s = await setup(FAKE); await s.end(); needy();
+  const r = await store.getAll();
+  assert.equal(r.ok, false);
+  assert.match(r.error, /^Git is not on this computer, and there is no internet connection to fetch it/);
+  assert.equal((await store.status()).missing, 3);
+});
+
+test('taking the parts off frees the disk; a running one stays, and what leads there fetches it again', { ...onlyPosix, timeout: 60000 }, async (t) => {
+  const s = await setup({ ...FAKE, python: { 'bin/python3': '#!/bin/sh\necho "$0 $*"\n', 'bin/pip3': say('part pip'), 'lib/big': noise(2e6) } });
+  needy();
+  for (const id of ['git', 'python', 'node']) await parts.need(id);
+  fs.symlinkSync('python3', path.join(fs.realpathSync(s.at('python', 'current')), 'bin', 'python3.12'));
+  const venv = path.join(temp('project'), '.venv', 'bin'); fs.mkdirSync(venv, { recursive: true });
+  fs.symlinkSync(s.at('python', 'current', 'bin', 'python3'), path.join(venv, 'python'));
+  // A program that runs: started by its name from PATH, so only the system knows from which file.
+  fs.copyFileSync(require('../electron/dep-manager').resolveRipgrepBinary(), s.at('node', 'current', 'bin', 'busy')); fs.chmodSync(s.at('node', 'current', 'bin', 'busy'), 0o755);
+  const run = real.spawn('busy', ['word', '-'], { env: { PATH: s.at('node', 'current', 'bin') }, stdio: ['pipe', 'ignore', 'ignore'] }); t.after(() => run.kill());
+  await new Promise((r) => setTimeout(r, 300));
+  const r = await store.empty();
+  assert.deepEqual([r.ok, r.left, r.stuck], [true, [{ id: 'node', name: 'Node.js', lang: '' }], []]);
+  assert.ok(r.freed > 2e6, String(r.freed));
+  assert.deepEqual([parts.dirOf('git'), parts.dirOf('python'), Boolean(parts.dirOf('node'))], ['', '', true]);
+  assert.deepEqual(fs.readdirSync(s.at('.downloads')), []);
+  assert.deepEqual([parts.missing('git'), parts.missing('python')], [true, true], 'the next job fetches them');
+  assert.equal(fs.realpathSync(s.at('python', 'current', 'bin', 'python3.12')), fs.realpathSync(s.at('bin', 'python', 'python3')), 'every name the program had leads to it');
+  const before = s.asked.length;
+  const out = await promisify(real.execFile)(path.join(venv, 'python'), ['a.py'], { env: { ...process.env } });
+  assert.equal(out.stdout, `${path.join(venv, 'python')} a.py\n`, 'a Python environment works on, and is started as what it is');
+  assert.equal(s.asked.length, before + 1);
+  assert.equal((await promisify(real.execFile)(path.join(venv, 'python'), ['b.py'])).stdout, `${path.join(venv, 'python')} b.py\n`);
+  run.kill(); await new Promise((ok) => run.on('exit', ok));
+  assert.deepEqual((await store.empty()).left, []);
+  assert.deepEqual((await store.empty()).freed, 0, 'twice does no harm');
+  assert.ok(fs.existsSync(path.join(venv, 'python')), 'still a way back');
+});
+
+test('packages the person added are there again after the next fetch, which waits for a job', onlyPosix, async () => {
+  const s = await setup({ python: shippedPython('3') });
+  needy();
+  const { dir } = await parts.need('python');
+  wheel(dir, 'mytool', '1.0', fs.realpathSync(dir));
+  assert.deepEqual((await store.empty()).stuck, []);
+  assert.ok(fs.existsSync(s.at('added', 'python', PY, 'mytool', '__init__.py')));
+  assert.equal((await store.empty()).ok, true, 'and a second time does not lose them');
+  await parts.needOwn();
+  assert.equal(s.asked.length, 1, 'taken off means taken off: nothing comes back by itself');
+  await parts.need('python');
+  assert.match(fs.readFileSync(path.join(parts.dirOf('python'), PY, 'mytool/__init__.py'), 'utf8'), /1\.0/);
+  assert.match(fs.readFileSync(path.join(parts.dirOf('python'), 'bin/mytool'), 'utf8'), new RegExp(`exec' "${s.at('python', 'current')}/bin/python3"`));
+  assert.ok(!fs.existsSync(s.at('added', 'python')));
+});
+
+test('when the running programs cannot be seen, nothing is taken off', onlyPosix, async (t) => {
+  await setup({ git: FAKE.git }); needy(); await parts.need('git');
+  t.mock.method(cp, 'execFile', (f, a, o, cb) => { cb(new Error('no'), ''); });
+  const r = await store.empty();
+  assert.deepEqual([r.ok, r.error], [false, 'Akron Code could not see which programs are running, so it removed nothing.']);
+  assert.ok(parts.dirOf('git'));
 });

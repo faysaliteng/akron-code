@@ -5101,4 +5101,15 @@
 "{name}: unpacking":"{name}: अनपैक हो रहा है",
 "{name} is missing, and there is no internet connection to fetch it ({size} MB).":"{name} मौजूद नहीं है, और इसे लाने के लिए इंटरनेट कनेक्शन नहीं है ({size} MB)।",
 "{name} is missing, and fetching it is turned off in Settings › Permissions & Privacy.":"{name} मौजूद नहीं है, और सेटिंग्स › अनुमतियाँ और गोपनीयता में इसे लाना बंद है।",
-"{name} could not be fetched. Akron Code tries again when it is needed.":"{name} लाया नहीं जा सका। ज़रूरत पड़ने पर Akron Code फिर कोशिश करेगा।"}
+"{name} could not be fetched. Akron Code tries again when it is needed.":"{name} लाया नहीं जा सका। ज़रूरत पड़ने पर Akron Code फिर कोशिश करेगा।",
+"Tools fetched when needed":"ज़रूरत पड़ने पर लाए जाने वाले टूल",
+"Git, Python, Node.js, the video tools and the language servers come the first time a job needs them. Get them all now if you will be without internet.":"Git, Python, Node.js, वीडियो टूल और भाषा सर्वर तब आते हैं जब किसी काम को पहली बार उनकी ज़रूरत होती है। अगर आप बिना इंटरनेट के रहने वाले हैं, तो अभी सब ले लें।",
+"They take {size} MB on this computer.":"ये इस कंप्यूटर पर {size} MB जगह लेते हैं।",
+"Nothing has been fetched yet.":"अभी तक कुछ नहीं लाया गया है।",
+"Everything is here.":"सब कुछ यहाँ है।",
+"Get everything now ({size} MB)":"अभी सब कुछ लाएँ ({size} MB)",
+"Remove fetched tools":"लाए गए टूल हटाएँ",
+"Click again to remove them":"हटाने के लिए फिर से क्लिक करें",
+"Freed {size} MB. A tool comes back when a job needs it.":"{size} MB खाली हुए। किसी काम को ज़रूरत होने पर टूल वापस आ जाता है।",
+"In use, so they stay: {names}.":"इस्तेमाल में हैं, इसलिए रहेंगे: {names}।",
+"Could not be removed: {names}.":"हटाया नहीं जा सका: {names}।"}

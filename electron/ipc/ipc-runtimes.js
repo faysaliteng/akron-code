@@ -106,7 +106,7 @@ function bundledRuntimeDir() {
   const candidates = [];
   try { if (process.resourcesPath) candidates.push(path.join(process.resourcesPath, 'runtimes')); } catch (_) {}
   // Dev runs: everything lives in the repo, not inside an .app bundle.
-  candidates.push(path.join(__dirname, '..', '..', 'vendor', 'runtimes'));
+  candidates.push(path.join(require('../paths').sourceVendor(), 'runtimes'));
   for (const dir of candidates) {
     try { if (fs.existsSync(dir)) return dir; } catch (_) {}
   }
@@ -398,6 +398,8 @@ ipcMain.handle('autobot:cliAdoptSession', async (_event, convId, agentId, sessio
     return { ok: true, adopted };
   } catch (e) { return { ok: false, error: oneLine(e) }; }
 });
+
+ipcMain.handle('autobot:parts', async (_e, action) => { const store = require('../parts-store'); return action === 'get' ? store.getAll() : action === 'empty' ? store.empty() : store.status(); });
 
 ipcMain.handle('autobot:runtimesCheck', async () => {
   try {

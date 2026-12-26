@@ -298,6 +298,20 @@ test('every area of the shell has its file on both sides and stands in the Rust 
   }
 });
 
+test('the pages lie in the program only: nothing the app does needs the folder dist beside it', () => {
+  const at = fs.mkdtempSync(path.join(require('os').tmpdir(), 'akron-nodist-')); const before = { ...process.env };
+  try {
+    process.env.AKRON_APP_ROOT = at; process.env.AKRON_IS_PACKAGED = '1';
+    const urls = require('../src-tauri/sidecar/electron-shim/urls'); const sec = require('../electron/window-security');
+    const page = urls.toElectronUrl('tauri://localhost/index.html');
+    assert.equal(urls.toWebviewUrl(page).replace(/^http:\/\/tauri\.localhost/, 'tauri://localhost'), 'tauri://localhost/index.html');
+    assert.equal(sec.isAllowedAppNavigation(page, { roots: [path.join(at, 'dist')] }), true, 'the window is still known as the app\'s own');
+    const out = require('child_process').execFileSync(process.execPath, ['-e', "process.akronTauri = true; const d = require('./electron/dep-manager').getDependenciesStatus({}); console.log(JSON.stringify(d.bundled.filter((x) => /monaco|xterm/.test(x.id)).map((x) => x.ok)))"], { cwd: path.join(__dirname, '..'), encoding: 'utf8', env: { ...process.env, NODE_PATH: '' } });
+    assert.deepEqual(JSON.parse(out.trim().split('\n').pop()), [true, true]);
+    assert.equal(require('../src-tauri/tauri.conf.json').build.frontendDist, '../dist', 'that is what puts them there');
+  } finally { for (const k of ['AKRON_APP_ROOT', 'AKRON_IS_PACKAGED']) if (before[k] === undefined) delete process.env[k]; else process.env[k] = before[k]; fs.rmSync(at, { recursive: true, force: true }); }
+});
+
 test('the Tauri package leaves out the parts that are fetched when needed, by the rule of the Electron package', async () => {
   const { withoutParts } = require('../scripts/tauri/stage');
   const root = path.join(__dirname, '..'); const { build } = require('../package.json');
@@ -308,6 +322,7 @@ test('the Tauri package leaves out the parts that are fetched when needed, by th
     const out = await withoutParts(root, build, 'darwin', 'arm64');
     for (const id of ['git', 'node', 'python']) assert.ok(!inside(out).includes(id), `${id} is packed`);
     assert.ok(out.files.includes('!**/node_modules/node-pty/prebuilds/!(darwin-arm64)/**'));
+    assert.equal(out.files.at(-1), '!dist/**', 'the pages are in the program, the last word on them');
     process.env.AKRON_PARTS_INSIDE = '1';
     assert.deepStrictEqual(inside(await withoutParts(root, build, 'darwin', 'arm64')), inside(build));
     assert.ok(inside(build).includes('git')); // package.json itself is untouched

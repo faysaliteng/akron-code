@@ -5101,4 +5101,15 @@
 "{name}: unpacking":"{name}：正在解压",
 "{name} is missing, and there is no internet connection to fetch it ({size} MB).":"缺少 {name}，并且没有网络连接，无法下载 ({size} MB)。",
 "{name} is missing, and fetching it is turned off in Settings › Permissions & Privacy.":"缺少 {name}，并且在“设置 › 权限与隐私”中已关闭下载。",
-"{name} could not be fetched. Akron Code tries again when it is needed.":"无法下载 {name}。需要时 Akron Code 会再次尝试。"}
+"{name} could not be fetched. Akron Code tries again when it is needed.":"无法下载 {name}。需要时 Akron Code 会再次尝试。",
+"Tools fetched when needed":"需要时才下载的工具",
+"Git, Python, Node.js, the video tools and the language servers come the first time a job needs them. Get them all now if you will be without internet.":"Git、Python、Node.js、视频工具和语言服务器会在任务第一次需要时下载。如果你将处于无网络环境，请现在全部下载。",
+"They take {size} MB on this computer.":"它们在这台电脑上占用 {size} MB。",
+"Nothing has been fetched yet.":"尚未下载任何工具。",
+"Everything is here.":"全部就绪。",
+"Get everything now ({size} MB)":"立即全部下载（{size} MB）",
+"Remove fetched tools":"移除已下载的工具",
+"Click again to remove them":"再次点击以移除",
+"Freed {size} MB. A tool comes back when a job needs it.":"已释放 {size} MB。任务需要时，工具会重新下载。",
+"In use, so they stay: {names}.":"正在使用，因此保留：{names}。",
+"Could not be removed: {names}.":"无法移除：{names}。"}

@@ -24,7 +24,7 @@ async function fill(home, dataDir) {
   })().then(() => process.exit(0), (e) => { console.error(e.stack); process.exit(1); });`], { cwd: ROOT, env, timeout: 30000, stdio: ['ignore', 'ignore', 'inherit'] });
   const plain = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? plain(path.join(d, e.name)) : (e.isFile() && fs.readFileSync(path.join(d, e.name)).includes(KEY) ? [e.name] : [])));
   if (plain(dataDir).length) throw new Error(`the made-up key stands in plain text in ${plain(dataDir)}`);
-  const page = { 'autobot:firstRun': JSON.stringify({ version: 1, done: true, finishedAt: now }), 'autobot:tutorialSeenV1': 'true', 'autobot:sidebarFolded': JSON.stringify(['made-up-group']), 'akron.uiDesignPrefs': JSON.stringify({ made: 'up \u{1F33F}' }), 'autobot:projects': JSON.stringify([project]), 'autobot:activeProject': JSON.stringify(project), 'autobot:permissions': JSON.stringify('ask') };
+  const page = { 'autobot:firstRun': JSON.stringify({ version: 1, done: true, finishedAt: now }), 'autobot:tutorialSeenV1': 'true', 'autobot:sidebarFolded': JSON.stringify({ 'made-up-group': true }), 'akron.uiDesignPrefs': JSON.stringify({ made: 'up \u{1F33F}' }), 'autobot:projects': JSON.stringify([project]), 'autobot:activeProject': JSON.stringify(project), 'autobot:permissions': JSON.stringify('ask') };
   const userData = require('../../test/helpers/old-profile').profile(path.join(home, 'userdata'), [page]);
   return { project, chats: CHATS, pageChat: 'Wipe it, please.', key: KEY, page, userData }; // pageChat: only in the page's storage, from the record
 }

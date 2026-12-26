@@ -538,7 +538,7 @@ Open Settings with ⌘, (Ctrl+, on Windows and Linux), from the account menu, or
 | | Reverse Engineering | The built-in REA tools |
 | System | Permissions & Privacy | Rules that always allow, ask or deny a tool, Auto-Review, SwoopDive, and **Network & Privacy** with Local-only |
 | | Storage | Disk space by folder (chats, CLI runtimes, browser data, caches), with a safe clean-up for caches |
-| | Runtimes & Updates | App Updates, the update channel, the agent CLIs (on Windows each installs on first use, or with **Install**) and language servers |
+| | Runtimes & Updates | App Updates, the update channel, the agent CLIs (on Windows each installs on first use, or with **Install**), language servers, and the tools fetched when needed: how much they take, **Get everything now** and **Remove fetched tools** |
 | | About & License | The version, licence and trademarks, and diagnostics |
 | | Give Feedback | Report a bug or an idea; secrets and personal data are removed from the report first |
 
@@ -710,7 +710,7 @@ Yes. Press an entry under **Unconfigured API Presets** in the model menu (OpenAI
 Yes. Pick **Free models** in setup or **FreeLLMAPI (local router)** in the model menu, and add free keys in the FreeLLMAPI card ([step 11](#your-first-hour-with-akron-code)). Expect slower and weaker answers than from a paid model.
 
 **Does it work offline?**
-With a local model (Ollama, LM Studio or another server on your computer), your chats run on the computer. You need the internet to sign in the first time; after that Akron keeps your licence on the computer, so a short outage does not lock you out. Web search, updates and cloud models need a connection. Git, Python, Node, ffmpeg and the IDE's language servers are fetched the first time something needs one your computer does not have (2 to 47 MB each). Without a connection Akron says which one is missing; chatting, reading and editing files go on without them.
+With a local model (Ollama, LM Studio or another server on your computer), your chats run on the computer. You need the internet to sign in the first time; after that Akron keeps your licence on the computer, so a short outage does not lock you out. Web search, updates and cloud models need a connection. Git, Python, Node, ffmpeg and the IDE's language servers are fetched the first time something needs one your computer does not have (2 to 47 MB each). Without a connection Akron says which one is missing; chatting, reading and editing files go on without them. If you will be offline, press **Get everything now** in Settings → Runtimes & Updates first. **Remove fetched tools** there gives the space back: what a running program uses stays, packages you installed with pip or npm are kept, and a tool comes back when a job needs it.
 
 **Which mode should I use?**
 Start with Auto. Pick one model when you want exactly that model on every turn, the Orchestrator for changes across many files, and Swarm for a large build with independent parts. The table is in [Choose a mode](#how-akron-decides-who-does-the-work-the-brain).

@@ -11,7 +11,7 @@ const answers = { 'dialog.open': { canceled: true, filePaths: [] }, 'dialog.save
 
 function start(spec) {
   const [port, token] = String(spec).split(':');
-  if (process.env.AKRON_UNSEEN === '1') channel.setFilter((op, a) => {
+  if (process.env.AKRON_UNSEEN === '1' || process.env.AKRON_DRIVE_HOLD === '1') channel.setFilter((op, a) => {
     if (!HELD.test(op)) return null;
     held.push({ op, a, at: Date.now() });
     const v = answers[op];
