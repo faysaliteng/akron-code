@@ -189,3 +189,12 @@ test('with Swarm on, only a turn planned as a team is lifted to the Supervisor t
   assert.equal((await pick('team')).chosen.model, 'claude-opus-5-5', 'a team turn: the Supervisor tier');
   assert.notEqual((await pick('solo')).chosen.model, 'claude-opus-5-5', 'one coding model: not lifted');
 });
+
+// 26 Dec 2026: "Wipe it, please." reached the AI without any tools, because Tiny was 92% sure that it was small talk.
+test('a short order never loses its tools, however sure Tiny is that it is small talk', () => {
+  const g = { plan: 'chat', p: 0.99 };
+  const orders = ['Wipe it, please.', 'publish it', 'try again please', 'send it', 'undo that please', 'bigger please', 'darker', 'one more time', 'use swarm', 'continue', 'finish it', 'ship it', 'download it', 'click enter', 'clean up', 'also for windows', 'great, now publish it', 'thanks, send it to Bob', 'nice, one more', 'hello world page please', 'mach es weg', 'lösche es bitte', 'nochmal bitte', 'corrige-le', 'envíalo', 'recommence', 'इसे ठीक करो', 'এটা ঠিক করো', 'أصلحه', '修复它'];
+  assert.deepEqual(orders.filter((text) => adv.mayChange('solo', g, { text })), []);
+  const talk = ['cheers mate', 'good morning', 'Thank you so much!', 'nice one', 'lol', 'see you tomorrow', 'who are you?', 'have a nice day', 'love it', 'well done', 'hello, how are you today?', 'danke dir', 'Guten Morgen!', 'merci beaucoup', 'buenas noches', 'धन्यवाद', 'ধন্যবাদ', 'شكرا', '谢谢'];
+  assert.deepEqual(talk.filter((text) => !adv.mayChange('solo', g, { text })), []);
+});

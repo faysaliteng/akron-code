@@ -7,7 +7,7 @@
 //
 //   up    (a stronger plan: chat < solo-small < solo < solo-strong)   p >= UP
 //   down  (a weaker, cheaper plan)                                      p >= DOWN
-//   chat  (no tools at all) only for a short message without an action word
+//   chat  (no tools at all) only for a short message that is small talk and nothing else (onlyTalk)
 //   team  never removed when the rules chose it (the user asked, or the work splits),
 //         added only with Swarm on, very sure, and none of the rules' "one job" signs
 //   solo-strong chosen by the rules (maths, proofs, research) is never overridden
@@ -17,6 +17,18 @@ const UP = 0.85;
 const DOWN = 0.9;
 const TEAM = 0.9;
 const ACTION_RE = /\b(run|install|fix|add|make|create|build|open|show|list|delete|remove|rename|change|update|upgrade|commit|push|pull|merge|start|stop|write|read|check|test|deploy|move|copy|find|search|set|edit|refactor|debug|implement|generate|convert|explain|summari[sz]e|translate|review)\b/i;
+
+// What small talk is made of, and the words that may stand around it. Without its tools Akron can do
+// nothing, so an order must never be taken for talk: "publish it", "wipe it, please" and "mach es weg"
+// were (26 Dec 2026, 27 of 38 short orders). A list of action words always has gaps, above all in
+// other languages; here a word that is not known keeps the tools, which costs tokens and never the job.
+const TALK_RE = /(?<![\p{L}\p{M}])(?:hi+|hello|hey+|yo|hiya|howdy|good (?:morning|afternoon|evening|night|day)|morning|thanks|thank (?:you|u)|thx|ty|cheers|bye+|goodbye|good bye|see (?:you|ya)|take care|lol|ha(?:ha)+|he(?:he)+|wow|nice(?: one)?|great(?: job| work)?|good (?:job|work|one)|well done|awesome|amazing|cool|perfect|lovely|brilliant|excellent|bravo|love (?:it|this|you)|you rock|appreciate it|how are you|how is it going|what'?s up|who are you|what(?: is|'s) your name|are you there|have a (?:nice|good|great)|danke(?: ?schön)?|vielen dank|hallo|guten (?:morgen|tag|abend)|gute nacht|tschüss|super|toll|wie geht(?:'?s| es dir)|merci|bonjour|bonsoir|salut|bonne (?:nuit|journée|soirée)|au revoir|gracias|hola|buen(?:os|as) (?:días|dias|tardes|noches)|adiós|adios|grazie|ciao|obrigad[oa]|olá|धन्यवाद|शुक्रिया|नमस्ते|আপনাকে ধন্যবাদ|ধন্যবাদ|নমস্কার|হ্যালো|কেমন আছ(?:ো|েন)?|شكرا|شكراً|مرحبا|مرحباً|السلام عليكم|صباح الخير|مساء الخير|谢谢你?|多谢|你好|早上好|晚安|再见)(?![\p{L}\p{M}])/giu;
+const AROUND_RE = /(?<![\p{L}\p{M}])(?:a|again|ahead|all|am|an|and|are|beaucoup|bro|buddy|day|dear|dir|evening|everyone|for|friend|guys|help|i|is|it|later|lot|man|mate|me|much|muchas|my|now|of|oh|ok|okay|one|really|sehr|sir|so|soon|that|the|there|this|to|today|tomorrow|too|vielen|was|we|weekend|will|with|you|your|yours)(?![\p{L}\p{M}])/giu;
+/** Nothing but a greeting, thanks, praise, a laugh or a goodbye. */
+function onlyTalk(text) {
+  const t = String(text || '').replace(/[’‘`]/g, "'"); const rest = t.replace(TALK_RE, ' ');
+  return rest !== t && !/[\p{L}\p{N}]/u.test(rest.replace(AROUND_RE, ' '));
+}
 
 const PLAN_FIELDS = {
   chat: { tier: 'fast', thinking: 'off', profile: 'none' },
@@ -45,7 +57,7 @@ function mayChange(rulePlan, guess, { text = '', swarmOn = false } = {}) {
   }
   if (guess.plan === 'chat') {
     const words = String(text || '').trim().split(/\s+/).filter(Boolean);
-    return p >= DOWN && words.length <= 8 && !ACTION_RE.test(text) && !/[/\\.][\w-]+\.\w{1,5}\b/.test(text);
+    return p >= DOWN && words.length <= 8 && onlyTalk(text) && !ACTION_RE.test(text) && !/[/\\.][\w-]+\.\w{1,5}\b/.test(text);
   }
   const up = RANK[guess.plan] > RANK[rulePlan];
   return p >= (up ? UP : DOWN);
@@ -78,4 +90,4 @@ function advise(decision, text, { swarmOn = false, guess = undefined, env = proc
   };
 }
 
-module.exports = { advise, mayChange, UP, DOWN, TEAM };
+module.exports = { advise, mayChange, onlyTalk, UP, DOWN, TEAM };

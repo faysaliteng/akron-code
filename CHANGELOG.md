@@ -16,6 +16,10 @@ All notable changes to **Akron Code** are documented here.
 
 - **Commands that wipe a whole computer are asked three times instead of being refused:** whether it is a mistake, whether you mean only a folder or a certain part, and one last time. Stopping is always the first answer, and closing a card stops it too. This holds in every mode, also for Claude Code inside Akron Code when it asks Akron before a command.
 
+**Short orders**
+
+- **"Publish it", "send it" or "wipe it, please" always reach the AI with its tools.** A small helper model could take such a short order for small talk, above all in other languages, and then the AI could only answer in words. Now only greetings, thanks and praise are answered without tools.
+
 **SwoopDive 0.12.4**
 
 - **What the computer itself asks, SwoopDive answers:** whether an app may use something, or the password for an installation, if you gave it one. A tick in the settings, on from the start, turns that off.
