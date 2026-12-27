@@ -188,7 +188,7 @@ The Rust version replaces the old one on a system when none of its features is o
 | `NativeImage.createFromPath` | works | open | open | ipc/ipc-features-2.js, main.js, media-gen.js, verify-ui.js |  |
 | `NativeImage.toDataURL` | works | open | open | browser.js, computeruse.js, ipc/ipc-cloud.js, ipc/ipc-phone.js +1 |  |
 | `NativeImage.toJPEG` | works | open | open | verify-ui.js |  |
-| `NativeImage.toPNG` | works | open | open | browser.js, computer.js, media-gen.js |  |
+| `NativeImage.toPNG` | works | open | open | browser.js, computer.js, media-gen.js, perf-probe.js |  |
 | `NativeTheme#updated` | open | open | open | main.js |  |
 | `NativeTheme.shouldUseDarkColors` | works | open | open | main.js |  |
 | `PowerMonitor.getSystemIdleTime` | open | open | worse | swoopdive-underneath.js | X11 and GNOME: written, not tried; other Wayland desktops do not say it ("in use") |
@@ -244,7 +244,7 @@ The Rust version replaces the old one on a system when none of its features is o
 | `WebContents#will-redirect` | works | open | open | browser.js, extensionhost.js, main.js, media-gen.js +1 |  |
 | `WebContents.canGoBack` | open | open | open | browser.js |  |
 | `WebContents.canGoForward` | open | open | open | browser.js |  |
-| `WebContents.capturePage` | works | open | open | browser.js, media-gen.js, verify-ui.js |  |
+| `WebContents.capturePage` | works | open | open | browser.js, media-gen.js, perf-probe.js, verify-ui.js |  |
 | `WebContents.closeDevTools` | open | open | open | browser.js |  |
 | `WebContents.copyImageAt` | open | open | open | ctx-image-items.js |  |
 | `WebContents.disableDeviceEmulation` | works | open | open | browser.js |  |

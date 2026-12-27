@@ -144,8 +144,7 @@ async function check(bin, { shots = '', only = null, show = false } = {}) {
   try {
     await step('start', 'the app is there', async () => {
       await app.until("document.querySelector('#root') && document.querySelector('#root').children.length > 0", { ms: 30000 });
-      await app.page(`localStorage.setItem('autobot:linkOpen', 'app'); localStorage.setItem('autobot:provider', ${q(q({ baseURL: ai.url, apiKey: 'none', model: 'made-up-1', routingMode: 'direct' }))}); setTimeout(() => location.reload(), 50); true`);
-      await sleep(1500);
+      await app.choose({ baseURL: ai.url, apiKey: 'none', model: 'made-up-1', routingMode: 'direct' }, { 'autobot:linkOpen': 'app' });
       if (await app.until("document.querySelector('[data-testid=first-run]')", { ms: 5000 }).catch(() => false)) {
         await app.page("__t.click(document.querySelector('[aria-label=\"Skip setup\"]') || __t.byText('Skip')); true"); await app.click('Skip', { ms: 3000 }).catch(() => {});
       }

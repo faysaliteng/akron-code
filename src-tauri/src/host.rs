@@ -508,6 +508,9 @@ fn window_call(app: &AppHandle, a: &Value) -> Result<Value, String> {
             if unseen() {
                 crate::unseen::through(w.ns_window().map_err(|e| e.to_string())?, on);
             }
+            #[cfg(target_os = "linux")]
+            crate::ops::window::pass_through(&w, on)?;
+            #[cfg(not(target_os = "linux"))]
             e(w.set_ignore_cursor_events(on))?
         }
         "setVisibleOnAllWorkspaces" => e(w.set_visible_on_all_workspaces(x.as_bool().unwrap_or(false)))?,

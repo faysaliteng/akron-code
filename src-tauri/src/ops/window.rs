@@ -14,6 +14,8 @@ use tauri::{AppHandle, Manager, RunEvent, WebviewWindow, WebviewWindowBuilder, W
 #[cfg(target_os = "linux")]
 #[path = "window/linux.rs"]
 mod os;
+#[cfg(target_os = "linux")]
+pub use os::pass_through;
 #[cfg(target_os = "macos")]
 #[path = "window/mac.rs"]
 mod os;

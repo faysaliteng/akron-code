@@ -37,4 +37,10 @@ function banner(words, press = []) {
 /** macOS: a key for the program in front, as from the keyboard (36 is Return, 53 is Esc). */
 function key(code) { alone(); if (process.platform !== 'darwin') throw new Error('macOS only'); jxa(`Application('System Events').keyCode(${Number(code)}); ''`); }
 
-module.exports = { click, find, banner, key, powershell };
+/** Windows: the list of notifications (Windows key and N), where one lies that was not shown because nobody is to be disturbed. */
+function notifications() {
+  alone();
+  powershell(`Add-Type -Namespace A -Name K -MemberDefinition '[DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, System.UIntPtr e);'; [A.K]::keybd_event(0x5B,0,0,[UIntPtr]::Zero); [A.K]::keybd_event(0x4E,0,0,[UIntPtr]::Zero); [A.K]::keybd_event(0x4E,0,2,[UIntPtr]::Zero); [A.K]::keybd_event(0x5B,0,2,[UIntPtr]::Zero)`);
+}
+
+module.exports = { notifications, click, find, banner, key, powershell };

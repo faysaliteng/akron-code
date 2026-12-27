@@ -42,7 +42,7 @@ async function main(bin) {
         await until(() => { last = hands.banner(title, ['AXPress', 'press']); return last.did; }, 15000, () => `the banner is not to be found: ${JSON.stringify(last)}`);
       } else {
         await until(async () => { const h = await heard(); if (h.some(([e]) => e === 'failed')) throw new Error(`the app heard ${JSON.stringify(h)}`); return h.length; }, 15000, 'Windows does not say that it was shown');
-        const at = await until(() => hands.find(title), 25000, 'the toast does not stand on the screen'); picture('notification'); hands.click(at.x, at.y);
+        const at = await until(() => hands.find(title), 12000, 'no').catch(async () => { hands.notifications(); allowed = 'it lay in the list of notifications'; await sleep(1500); return until(() => hands.find(title), 15000, 'it stands neither on the screen nor in the list of notifications'); }); picture('notification'); hands.click(at.x, at.y);
       }
       await until(async () => (await heard()).some(([e]) => e === 'click'), 10000, 'the click did not come'); return allowed;
     });

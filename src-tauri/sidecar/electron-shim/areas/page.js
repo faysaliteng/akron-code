@@ -212,7 +212,8 @@ function failure(code, url) {
 // NSURLError (and WebKit's own) in Chromium's numbers.
 const APPLE = { '-999': -3, '-1000': -300, '-1002': -301, '-1001': -118, '-1003': -105, '-1006': -105, '-1004': -102, '-1005': -101, '-1007': -310, '-1009': -106, '-1011': -324, '-1100': -6, '-1102': -6, '-1200': -200, '-1201': -201, '-1202': -202, '-1203': -202, '-1204': -201 };
 const WEBKIT = { 101: -302, 102: -3, 103: -312, 104: -20 };
-const chromiumCode = ({ domain, code }) => (domain === 'NSURLErrorDomain' ? APPLE[code] || -2 : domain === 'WebKitErrorDomain' ? WEBKIT[code] || -2 : domain === 'net' ? code : -2);
+const CODE = new Map(Object.entries(NET).map(([code, name]) => [`net::${name}`, Number(code)]));
+const chromiumCode = ({ domain, code, text }) => (domain === 'net' && CODE.has(text) ? CODE.get(text) : domain === 'NSURLErrorDomain' ? APPLE[code] || -2 : domain === 'WebKitErrorDomain' ? WEBKIT[code] || -2 : domain === 'net' ? code : -2);
 
 let requests = 0;
 const LEVEL = { info: 1, warning: 2, error: 3 };

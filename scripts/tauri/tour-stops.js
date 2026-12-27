@@ -59,10 +59,10 @@ module.exports = (x) => {
   F('Voice: typing, reading aloud, talking',
     ['its models are listed, and sound goes to the back end as sound', async () => { const i = await fine("A.voice('info')"); const r = await call("A.voice('once', { samples: new Float32Array(16000), lang: 'en' })"); assert.ok(r.ok || r.none, `the samples did not arrive: ${J(r)}`); return J(i.models || i).slice(0, 160); }],
     ...(show && (mac || win) ? [['a spoken sentence becomes text', async () => {
-      const wav = path.join(P, 'said.wav'); const words = 'The tomatoes need six hours of sun.';
+      const wav = path.join(P, 'said.wav'); const words = 'My garden needs six hours of sun.';
       if (mac) execFileSync('say', ['-o', wav, '--data-format=LEI16@16000', '-v', 'Samantha', words]); else execFileSync('powershell', ['-NoProfile', '-Command', `Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $f = New-Object System.Speech.AudioFormat.SpeechAudioFormatInfo(16000, [System.Speech.AudioFormat.AudioBitsPerSample]::Sixteen, [System.Speech.AudioFormat.AudioChannel]::Mono); $s.SetOutputToWaveFile('${wav}', $f); $s.Speak('${words}'); $s.Dispose()`]);
       const g = await call("A.voice('get', { id: 'quick' })", { ms: 600000 }); assert.ok(g && g.ok !== false, J(g).slice(0, 300)); const b = fs.readFileSync(wav); const d = b.indexOf('data') + 8; const n = []; for (let i = d; i + 1 < b.length; i += 2) n.push(Math.round(b.readInt16LE(i) / 3.2768) / 10000);
-      const r = await call(`A.voice('once', { samples: Float32Array.from(${J(n)}), lang: 'en' })`, { ms: 120000 }); assert.match(String(r.text), /tomatoes.*sun/i, J(r)); return r.text;
+      const r = await call(`A.voice('once', { samples: Float32Array.from(${J(n)}), lang: 'en' })`, { ms: 120000 }); assert.match(String(r.text), /garden needs six hours of sun/i, J(r)); return r.text;
     }]] : []));
 
   F('Browser extension in the user\'s Chrome',

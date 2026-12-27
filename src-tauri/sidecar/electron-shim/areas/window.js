@@ -162,9 +162,10 @@ function install(electron, hello, platform = process.platform) {
     if (what === 'Browser') { if (process.uptime() > 60) app.relaunch(); app.exit(1); }
   });
 
-  // ---- a page that does not answer (Chromium said so by itself; electron/renderer-recovery.js offers to load it again).
+  // ---- a page that does not answer (electron/renderer-recovery.js offers to load it again). Chromium said so by itself, and WebView2
+  // does, but only once somebody clicks or types into it.
   // Only the window somebody works in is asked: the system slows down the others.
-  if (!win32) {
+  {
     const WATCH_MS = 15000; const SILENT_MS = 30000;
     const timer = setInterval(() => {
       const w = electron.BrowserWindow.getFocusedWindow(); const wc = w && w.webContents;

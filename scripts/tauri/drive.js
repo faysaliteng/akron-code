@@ -71,6 +71,8 @@ async function launch({ bin, unseen = true, packaged = false, asPerson = false, 
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const base = sealedEnv(process.env, { root, realHome: os.homedir() });
+  // The windows of files on Windows open at the desktop and say so when there is none.
+  for (const d of ['Desktop', 'Documents', 'Downloads', 'Pictures', 'Music', 'Videos']) fs.mkdirSync(path.join(base.HOME, d), { recursive: true });
   const engine = [path.join(path.dirname(bin), '..', 'Resources'), path.join(path.dirname(bin), 'resources'), path.dirname(bin)].map((d) => path.join(d, 'speech-engine')).find((d) => fs.existsSync(path.join(d, 'sherpa-onnx-node', 'package.json')));
   const e = {
     ...base,
@@ -120,6 +122,16 @@ async function launch({ bin, unseen = true, packaged = false, asPerson = false, 
         if (Date.now() > end || gone) throw new Error(`not in ${ms} ms: ${what}${last ? ` (${last.message.split('\n')[0]})` : ''}${gone ? `; the app ${gone}` : ''}`);
         await sleep(100);
       }
+    },
+    /** Chooses an AI as the page keeps it. While the page starts it writes its own first choice there, so it is looked at again after the reload. */
+    async choose(provider, more = {}) {
+      const all = { ...more, 'autobot:provider': JSON.stringify(provider) }; const is = `(JSON.parse(localStorage.getItem('autobot:provider') || '{}').model === ${JSON.stringify(provider.model)})`;
+      for (let i = 0; i < 5; i += 1) {
+        await app.page(`for (const [k, v] of Object.entries(${JSON.stringify(all)})) localStorage.setItem(k, v); setTimeout(() => location.reload(), 50); true`); await sleep(1500);
+        await app.until("document.querySelector('#root') && document.querySelector('#root').children.length > 0", { ms: 30000 }); await sleep(500 * SLOW);
+        if (await app.page(is)) return;
+      }
+      throw new Error(`the page does not keep the chosen AI: ${await app.page("localStorage.getItem('autobot:provider')")}`);
     },
     click: (text, o = {}) => app.until(`(() => { const e = __t.byText(${JSON.stringify(text)}${o.in ? `, ${JSON.stringify(o.in)}` : ''}); return e ? __t.click(e) : false; })()`, { ...o, what: `click "${text}"` }),
     /** macOS: the app's own largest window, wherever it stands; nothing else on the screen is in it. Elsewhere, when the app is shown, the whole screen. */

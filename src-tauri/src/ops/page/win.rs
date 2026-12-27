@@ -31,6 +31,36 @@ struct Page {
 thread_local! {
     static PAGES: RefCell<HashMap<String, Page>> = RefCell::default();
     static FRAME: Cell<Frame> = const { Cell::new(Frame::Top) };
+    /// By window: what only its page's protocol tells.
+    static KNOWN: RefCell<HashMap<String, Known>> = RefCell::default();
+    /// The questions to the back end that are open: may the page of this window go there?
+    static WAITS: RefCell<HashMap<u64, (String, Step)>> = RefCell::default();
+}
+#[derive(Default)]
+struct Known {
+    /// The protocol's name for the whole page, as opposed to a frame in it.
+    main: String,
+    /// The whole page wants to leave: its request is held until the back end has answered.
+    leaves: bool,
+    /// It may not: the end of that step is no failure of the page.
+    refused: bool,
+    /// Why the last load of the whole page failed, in Chromium's words. WebView2 itself often says only "unknown".
+    failed: String,
+    /// Requests under way: method, address, what for.
+    asked: HashMap<String, (String, String, &'static str)>,
+}
+enum Step {
+    /// A held request, by its number.
+    Request(String),
+    /// Not a request of the network: the page goes there anew once it may.
+    Address(String),
+}
+fn known_of<T>(label: &str, f: impl FnOnce(&mut Known) -> T) -> T {
+    KNOWN.with_borrow_mut(|k| f(k.entry(label.to_string()).or_default()))
+}
+fn next() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 /// Message boxes that are open: the window of each, by the caller's number.
 static BOXES: Mutex<Vec<(u64, isize, i32)>> = Mutex::new(Vec::new());
@@ -57,6 +87,9 @@ fn on_page<T: Send + 'static>(app: &AppHandle, label: &str, f: impl FnOnce(&Page
 
 /// One call of the developer tools protocol; the answer comes as JSON.
 fn ask(app: &AppHandle, label: &str, method: &str, args: Value) -> Answer<Value> {
+    ask_within(app, label, method, args, None)
+}
+fn ask_within(app: &AppHandle, label: &str, method: &str, args: Value, limit: Option<std::time::Duration>) -> Answer<Value> {
     let (tx, rx) = mpsc::channel::<Answer<Value>>();
     let (method, args) = (HSTRING::from(method), HSTRING::from(args.to_string()));
     on_page(app, label, move |p| {
@@ -67,12 +100,32 @@ fn ask(app: &AppHandle, label: &str, method: &str, args: Value) -> Answer<Value>
         // SAFETY: live COM objects on the thread they belong to.
         unsafe { p.view.CallDevToolsProtocolMethod(&method, &args, &done) }.map_err(e)
     })?;
-    rx.recv().map_err(|_| "the window was closed".to_string())?
+    match limit {
+        Some(limit) => rx.recv_timeout(limit).map_err(|_| "WebView2 gave no answer".to_string())?,
+        None => rx.recv().map_err(|_| "the window was closed".to_string())?,
+    }
 }
-/// The same without an answer, from the main thread.
-unsafe fn tell(view: &ICoreWebView2, method: &str, args: Value) -> Win {
-    let done = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_, _| Ok(())));
+/// The same from the main thread, without waiting: `then` gets the answer.
+unsafe fn tell_then(view: &ICoreWebView2, method: &str, args: Value, then: impl FnOnce(Value) + 'static) -> Win {
+    let done = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |_, json| {
+        then(serde_json::from_str(&json).unwrap_or_default());
+        Ok(())
+    }));
     view.CallDevToolsProtocolMethod(&HSTRING::from(method), &HSTRING::from(args.to_string()), &done)
+}
+unsafe fn tell(view: &ICoreWebView2, method: &str, args: Value) -> Win {
+    tell_then(view, method, args, |_| ())
+}
+/// What the protocol tells by itself.
+unsafe fn on_event(view: &ICoreWebView2, name: &str, f: impl Fn(Value) + 'static) -> Win {
+    let on = DevToolsProtocolEventReceivedEventHandler::create(Box::new(move |_, args| {
+        if let Some(args) = args {
+            f(serde_json::from_str(&taken(|p| unsafe { args.ParameterObjectAsJson(p) })).unwrap_or_default());
+        }
+        Ok(())
+    }));
+    let mut token = 0i64;
+    view.GetDevToolsProtocolEventReceiver(&HSTRING::from(name))?.add_DevToolsProtocolEventReceived(&on, &mut token)
 }
 
 pub fn begin() {}
@@ -94,24 +147,32 @@ unsafe fn listen(app: AppHandle, label: &str, controller: ICoreWebView2Controlle
     let view = controller.CoreWebView2()?;
     let mut token = 0i64;
     // Our script runs in a world of its own and speaks through a binding that only this world has.
-    let on = DevToolsProtocolEventReceivedEventHandler::create(Box::new({
-        let label = label.to_string();
-        move |_, args| {
-            let Some(args) = args else { return Ok(()) };
-            let v: Value = serde_json::from_str(&taken(|p| unsafe { args.ParameterObjectAsJson(p) })).unwrap_or_default();
-            if text(&v, "name") == "akronPage" {
-                if let Ok(m) = serde_json::from_str(text(&v, "payload")) {
-                    heard(&app, &label, &m);
-                }
+    let own = label.to_string();
+    on_event(&view, "Runtime.bindingCalled", move |v| {
+        if text(&v, "name") == "akronPage" {
+            if let Ok(m) = serde_json::from_str(text(&v, "payload")) {
+                heard(&app, &own, &m);
             }
-            Ok(())
         }
-    }));
-    view.GetDevToolsProtocolEventReceiver(&HSTRING::from("Runtime.bindingCalled"))?.add_DevToolsProtocolEventReceived(&on, &mut token)?;
+    })?;
+    // An error that nothing caught: Chromium tells it only to the scripts of the page itself, not to one in a world of its own.
+    let own = label.to_string();
+    on_event(&view, "Runtime.exceptionThrown", move |v| {
+        let d = &v["exceptionDetails"];
+        let what = d["exception"]["description"].as_str().map(String::from).unwrap_or_else(|| d["exception"]["value"].to_string());
+        let begin = text(d, "text"); // "Uncaught"; a promise that failed is told by page-console.js
+        if !begin.contains("in promise") {
+            let line = number(d, "lineNumber").unwrap_or(0.0) as i64 + 1;
+            crate::ops::event("page", "console", json!({ "label": own, "level": "error", "text": format!("{begin} {}", what.lines().next().unwrap_or("")), "source": d["url"].as_str().unwrap_or(""), "line": line }));
+        }
+    })?;
+    if super::contents().contains_key(label) {
+        requests(&view, label)?;
+    }
     tell(&view, "Runtime.enable", json!({}))?;
     tell(&view, "Page.enable", json!({}))?;
     tell(&view, "Runtime.addBinding", json!({ "name": "akronPage", "executionContextName": "akron-page" }))?;
-    let script = format!("globalThis.__akronInput = true;\n{}", super::EVENTS_JS);
+    let script = format!("globalThis.__akronInput = globalThis.__akronWords = true;\n{}", super::EVENTS_JS);
     tell(&view, "Page.addScriptToEvaluateOnNewDocument", json!({ "source": script, "worldName": "akron-page", "runImmediately": true }))?;
 
     if let Ok(v) = view.cast::<ICoreWebView2_11>() {
@@ -136,10 +197,19 @@ unsafe fn listen(app: AppHandle, label: &str, controller: ICoreWebView2Controlle
             let mut why = COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN;
             // SAFETY: as above.
             unsafe { (args.IsSuccess(&mut good)?, args.WebErrorStatus(&mut why)?) };
-            if !good.as_bool() {
-                if let Some(code) = chromium(why) {
-                    crate::ops::event("page", "failed", json!({ "label": label, "domain": "net", "code": code, "text": "", "url": taken(|p| unsafe { view.Source(p) }) }));
-                }
+            let refused = known_of(&label, |k| std::mem::take(&mut k.refused));
+            if good.as_bool() || (refused && why == COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED) {
+                return Ok(());
+            }
+            if let Some(code) = chromium(why) {
+                let (own, url) = (label.clone(), taken(|p| unsafe { view.Source(p) }));
+                // The protocol's own word for it comes before the answer to a question that is asked now.
+                let then = move |_| {
+                    let said = known_of(&own, |k| std::mem::take(&mut k.failed));
+                    crate::ops::event("page", "failed", json!({ "label": own, "domain": "net", "code": code, "text": said, "url": url }));
+                };
+                // SAFETY: as above.
+                unsafe { tell_then(&view, "Page.getFrameTree", json!({}), then) }?;
             }
             Ok(())
         }
@@ -147,6 +217,61 @@ unsafe fn listen(app: AppHandle, label: &str, controller: ICoreWebView2Controlle
     view.add_NavigationCompleted(&on, &mut token)?;
     PAGES.with_borrow_mut(|p| p.insert(label.to_string(), Page { controller, view, env }));
     Ok(())
+}
+/// What a page from elsewhere asks the network for, and whether it may leave for another address.
+unsafe fn requests(view: &ICoreWebView2, label: &str) -> Win {
+    KNOWN.with_borrow_mut(|k| k.insert(label.to_string(), Known::default()));
+    let own = label.to_string();
+    tell_then(view, "Page.getFrameTree", json!({}), move |v| known_of(&own, |k| k.main = text(&v["frameTree"]["frame"], "id").to_string()))?;
+    let own = label.to_string();
+    on_event(view, "Network.requestWillBeSent", move |v| {
+        known_of(&own, |k| {
+            let what = match text(&v, "type") {
+                "Document" if text(&v, "frameId") == k.main => "mainFrame",
+                "Document" => "subFrame",
+                "Stylesheet" => "stylesheet",
+                "Image" => "image",
+                "Media" => "media",
+                "Font" => "font",
+                "Script" => "script",
+                "XHR" | "Fetch" | "Preflight" => "xhr",
+                "WebSocket" => "webSocket",
+                "Ping" => "ping",
+                _ => "other",
+            };
+            let q = &v["request"];
+            k.asked.insert(text(&v, "requestId").to_string(), (text(q, "method").to_string(), text(q, "url").chars().take(2000).collect(), what));
+        });
+    })?;
+    let own = label.to_string();
+    on_event(view, "Network.responseReceived", move |v| {
+        let Some((method, url, what)) = known_of(&own, |k| k.asked.remove(text(&v, "requestId"))) else { return };
+        // A file and a text in the address have no status; Chromium calls them 200.
+        let status = number(&v["response"], "status").filter(|s| *s > 0.0).unwrap_or(200.0) as i64;
+        crate::ops::event("page", "resource", json!({ "label": own, "url": url, "method": method, "type": what, "status": status, "cached": flag(&v["response"], "fromDiskCache", false) }));
+    })?;
+    let own = label.to_string();
+    on_event(view, "Network.loadingFailed", move |v| {
+        let Some((method, url, what)) = known_of(&own, |k| k.asked.remove(text(&v, "requestId"))) else { return };
+        let why = text(&v, "errorText");
+        if what == "mainFrame" {
+            known_of(&own, |k| k.failed = why.to_string());
+        }
+        crate::ops::event("page", "resource", json!({ "label": own, "url": url, "method": method, "type": what, "status": 0, "error": { "domain": "net", "code": if flag(&v, "canceled", false) { -3 } else { -2 }, "text": why } }));
+    })?;
+    let (own, v) = (label.to_string(), view.clone());
+    on_event(view, "Fetch.requestPaused", move |q| {
+        let id = text(&q, "requestId").to_string();
+        let page = known_of(&own, |k| text(&q, "frameId") == k.main && std::mem::take(&mut k.leaves));
+        if !page {
+            // SAFETY: a live COM object on its own thread.
+            let _ = unsafe { tell(&v, "Fetch.continueRequest", json!({ "requestId": id })) };
+            return;
+        }
+        let n = next();
+        WAITS.with_borrow_mut(|w| w.insert(n, (own.clone(), Step::Request(id))));
+        crate::ops::event("page", "navigate", json!({ "label": own, "id": n, "url": q["request"]["url"], "redirect": q.get("redirectedRequestId").is_some() }));
+    })
 }
 /// WebView2's reason in Chromium's numbers. An answer such as 404 is a page like any other.
 fn chromium(s: COREWEBVIEW2_WEB_ERROR_STATUS) -> Option<i32> {
@@ -162,26 +287,137 @@ fn chromium(s: COREWEBVIEW2_WEB_ERROR_STATUS) -> Option<i32> {
         COREWEBVIEW2_WEB_ERROR_STATUS_HOST_NAME_NOT_RESOLVED => -105,
         COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED => -3,
         COREWEBVIEW2_WEB_ERROR_STATUS_REDIRECT_FAILED => -310,
-        _ => -2,
+        _ => {
+            eprintln!("[page] WebView2 gives no reason that is known here: {}", s.0);
+            -2
+        }
     })
 }
 
-/// WebView2 tells nobody which words it finds misspelt.
-pub fn misspelt(_: &str) -> Option<Vec<String>> {
-    None
+/// WebView2 tells nobody which words it finds misspelt, so Windows' own spell checker is asked, as WebView2 does itself.
+/// `None`: right in one of the languages, or there is no dictionary.
+pub fn misspelt(word: &str) -> Option<Vec<String>> {
+    let all = spelling::checkers();
+    if all.is_empty() || all.iter().any(|c| spelling::right(c, word)) {
+        return None;
+    }
+    let mut out: Vec<String> = vec![];
+    for g in all.iter().flat_map(|c| spelling::guesses(c, word)) {
+        if !out.contains(&g) {
+            out.push(g);
+        }
+    }
+    out.truncate(5);
+    Some(out)
 }
-pub const SEES_REQUESTS: bool = false;
-/// WebView2 asks only for the whole page; it cannot wait for an answer, so `Way::Ask` is answered by `may_open`.
+mod spelling {
+    use windows::core::{HSTRING, PWSTR};
+    use windows::Win32::Globalization::{GetUserPreferredUILanguages, ISpellChecker, ISpellCheckerFactory, SpellCheckerFactory, MUI_LANGUAGE_NAME};
+    use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
+
+    /// The languages of the person's Windows, the first one first; English where there is a dictionary for none of them.
+    fn languages() -> Vec<String> {
+        let (mut n, mut len) = (0u32, 0u32);
+        // SAFETY: asked twice, first for the size; the list is names that end with 0 and an empty one at the end.
+        unsafe {
+            if GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &mut n, None, &mut len).is_err() || len == 0 {
+                return vec![];
+            }
+            let mut b = vec![0u16; len as usize];
+            if GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &mut n, Some(PWSTR(b.as_mut_ptr())), &mut len).is_err() {
+                return vec![];
+            }
+            String::from_utf16_lossy(&b).split('\0').filter(|l| !l.is_empty()).map(String::from).collect()
+        }
+    }
+    pub fn checkers() -> Vec<ISpellChecker> {
+        thread_local! { static ALL: std::cell::OnceCell<Vec<ISpellChecker>> = const { std::cell::OnceCell::new() }; }
+        // SAFETY: COM runs on this thread, the main one, which alone has these objects.
+        ALL.with(|a| {
+            a.get_or_init(|| unsafe {
+                let Ok(f) = CoCreateInstance::<_, ISpellCheckerFactory>(&SpellCheckerFactory, None, CLSCTX_INPROC_SERVER) else { return vec![] };
+                let of = |l: &str| Some(HSTRING::from(l)).filter(|l| f.IsSupported(l).is_ok_and(|y| y.as_bool())).and_then(|l| f.CreateSpellChecker(&l).ok());
+                let own: Vec<_> = languages().iter().filter_map(|l| of(l)).collect();
+                if own.is_empty() { of("en-US").into_iter().collect() } else { own }
+            })
+            .clone()
+        })
+    }
+    pub fn right(c: &ISpellChecker, word: &str) -> bool {
+        let mut one = None;
+        // SAFETY: a live object of this thread. No first fault, or no answer: the word counts as right.
+        unsafe { c.Check(&HSTRING::from(word)).map_or(true, |faults| faults.Next(&mut one).0 != 0 || one.is_none()) }
+    }
+    pub fn guesses(c: &ISpellChecker, word: &str) -> Vec<String> {
+        // SAFETY: as above; each word is ours to free, which take_pwstr does.
+        unsafe {
+            let Ok(list) = c.Suggest(&HSTRING::from(word)) else { return vec![] };
+            let mut out = vec![];
+            loop {
+                let (mut one, mut n) = ([PWSTR::null()], 0u32);
+                if list.Next(&mut one, Some(&mut n)).0 != 0 || n == 0 {
+                    return out;
+                }
+                out.push(webview2_com::take_pwstr(one[0]));
+            }
+        }
+    }
+}
+/// Of a page from elsewhere the protocol tells every request (`requests`); in the app's own pages their script tells what went wrong.
+pub fn sees_requests(label: &str) -> bool {
+    super::contents().contains_key(label)
+}
+/// WebView2 asks only for the whole page.
 pub fn frame() -> Frame {
     let _ = |w: Way| matches!(w, Way::Ask);
     FRAME.get()
 }
-pub fn decided(_: &AppHandle, _: u64, _: bool) -> Answer<()> {
-    Ok(())
+/// WebView2 cannot wait for an answer. So the step goes on, and its request is held (`Fetch.requestPaused`), form and all. What
+/// is no request of the network ends here, and the page goes there anew once it may.
+pub fn hold(label: &str, url: &tauri::Url) -> Option<bool> {
+    if matches!(url.scheme(), "http" | "https") {
+        known_of(label, |k| k.leaves = true);
+        return Some(true);
+    }
+    known_of(label, |k| k.refused = true);
+    let n = next();
+    WAITS.with_borrow_mut(|w| w.insert(n, (label.to_string(), Step::Address(url.to_string()))));
+    crate::ops::event("page", "navigate", json!({ "label": label, "id": n, "url": url.as_str(), "redirect": false }));
+    Some(false)
+}
+pub fn decided(app: &AppHandle, id: u64, allow: bool) -> Answer<()> {
+    on_main(app, move |_| {
+        let Some((label, step)) = WAITS.with_borrow_mut(|w| w.remove(&id)) else { return };
+        let Some(view) = PAGES.with_borrow(|p| p.get(&label).map(|p| p.view.clone())) else { return };
+        // SAFETY: a live COM object on its own thread. A page that has gone elsewhere in the meantime refuses, which is right.
+        let _ = unsafe {
+            match step {
+                Step::Request(r) if allow => tell(&view, "Fetch.continueRequest", json!({ "requestId": r })),
+                Step::Request(r) => {
+                    known_of(&label, |k| k.refused = true);
+                    tell(&view, "Fetch.failRequest", json!({ "requestId": r, "errorReason": "Aborted" }))
+                }
+                Step::Address(url) if allow => {
+                    if let Some(p) = super::contents().get_mut(&label) {
+                        p.pending = true;
+                    }
+                    view.Navigate(&HSTRING::from(url))
+                }
+                Step::Address(_) => Ok(()),
+            }
+        };
+    })
 }
 
 pub fn edit(app: &AppHandle, label: &str, cmd: &str, words: &str) -> Answer<Value> {
     if cmd == "insert" {
+        // The word that the right click hit is marked only now (page-events.js, `caretWord`). When it is no longer there, nothing is written.
+        let tree = ask(app, label, "Page.getFrameTree", json!({}))?;
+        let world = ask(app, label, "Page.createIsolatedWorld", json!({ "frameId": tree["frameTree"]["frame"]["id"], "worldName": "akron-page" }))?; // the one that our script has
+        let there = ask(app, label, "Runtime.evaluate", json!({ "expression": "__akronTakeWord()", "contextId": world["executionContextId"], "returnByValue": true }))?;
+        if there["result"]["value"] != json!(true) {
+            return Ok(Value::Null);
+        }
         return ask(app, label, "Input.insertText", json!({ "text": words })).map(|_| Value::Null);
     }
     let name = match cmd {
@@ -204,6 +440,7 @@ pub fn load(app: &AppHandle, label: &str, a: &Value) -> Answer<Value> {
     let blocked: Vec<String> = hosts.iter().map(|h| format!("*://{h}")).collect();
     ask(app, label, "Network.enable", json!({}))?;
     ask(app, label, "Network.setBlockedURLs", json!({ "urls": blocked }))?;
+    ask(app, label, "Fetch.enable", json!({ "patterns": [{ "urlPattern": "*", "resourceType": "Document", "requestStage": "Request" }] }))?;
     let (url, root, behind) = (HSTRING::from(text(a, "url")), PathBuf::from(text(a, "root")), flag(a, "behind", false));
     on_page(app, label, move |p| {
         // SAFETY: live COM objects on the thread they belong to.
@@ -252,6 +489,43 @@ unsafe fn stand_behind(c: &ICoreWebView2Controller) -> Win {
     SetWindowPos(top, None, -30000, 100, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW)
 }
 
+/// WebView2 draws nothing for a window that is not shown, and the answer to a question for its picture never comes. For as long
+/// as `f` takes, such a window stands outside every screen.
+fn drawn<T>(app: &AppHandle, label: &str, f: impl FnOnce() -> Answer<T>) -> Answer<T> {
+    let was = on_page(app, label, |p| {
+        let mut own = HWND::default();
+        let mut seen = BOOL(0);
+        let mut at = windows::Win32::Foundation::RECT::default();
+        // SAFETY: the window of a live controller, on its own thread.
+        unsafe {
+            p.controller.ParentWindow(&mut own).map_err(e)?;
+            let top = GetAncestor(own, GA_ROOT);
+            if IsWindowVisible(top).as_bool() {
+                return Ok(None);
+            }
+            p.controller.IsVisible(&mut seen).map_err(e)?;
+            GetWindowRect(top, &mut at).map_err(e)?;
+            let style = GetWindowLongPtrW(top, GWL_EXSTYLE);
+            stand_behind(&p.controller).map_err(e)?;
+            p.controller.SetIsVisible(true).map_err(e)?;
+            Ok(Some((top.0 as isize, style, at.left, at.top, seen.as_bool())))
+        }
+    })?;
+    let got = f();
+    if let Some((top, style, x, y, seen)) = was {
+        let _ = on_page(app, label, move |p| {
+            // SAFETY: as above.
+            unsafe {
+                let top = HWND(top as *mut _);
+                let _ = SetWindowPos(top, None, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_HIDEWINDOW);
+                SetWindowLongPtrW(top, GWL_EXSTYLE, style);
+                p.controller.SetIsVisible(seen).map_err(e)
+            }
+        });
+    }
+    got
+}
+
 pub fn eval(app: &AppHandle, label: &str, code: &str, _expr: bool) -> Answer<Value> {
     let r = ask(app, label, "Runtime.evaluate", json!({ "expression": code, "awaitPromise": true, "returnByValue": true, "userGesture": true }))?;
     if let Some(x) = r.get("exceptionDetails") {
@@ -267,11 +541,14 @@ pub fn capture(app: &AppHandle, label: &str, rect: Option<&Value>) -> Answer<Val
         let n = |k| number(r, k).unwrap_or(0.0).max(0.0);
         how["clip"] = json!({ "x": n("x"), "y": n("y"), "width": n("width"), "height": n("height"), "scale": 1 });
     }
-    let r = ask(app, label, "Page.captureScreenshot", how)?;
+    let r = drawn(app, label, || ask_within(app, label, "Page.captureScreenshot", how, Some(std::time::Duration::from_secs(20))))?;
     Ok(json!({ "png": r["data"].as_str().ok_or("no picture of the page")? }))
 }
 
 pub fn pdf(app: &AppHandle, label: &str, p: &Paper) -> Answer<Vec<u8>> {
+    drawn(app, label, || printed(app, label, p))
+}
+fn printed(app: &AppHandle, label: &str, p: &Paper) -> Answer<Vec<u8>> {
     let file = super::temp_file("pdf")?;
     let (path, w, h, m, scale, colours) = (HSTRING::from(file.as_os_str()), p.width / 72.0, p.height / 72.0, p.margins.map(|x| x / 72.0), p.scale, p.background);
     let (tx, rx) = mpsc::channel::<Answer<()>>();
@@ -299,7 +576,7 @@ pub fn pdf(app: &AppHandle, label: &str, p: &Paper) -> Answer<Vec<u8>> {
             p.view.cast::<ICoreWebView2_7>().map_err(e)?.PrintToPdf(&path, &s, &done).map_err(e)
         }
     })?;
-    let done = rx.recv().map_err(|_| "the window was closed".to_string())?;
+    let done = rx.recv_timeout(std::time::Duration::from_secs(60)).map_err(|_| "WebView2 made no PDF in a minute".to_string())?;
     let bytes = done.and_then(|()| std::fs::read(&file).map_err(|e| e.to_string()));
     let _ = std::fs::remove_file(&file);
     bytes
@@ -405,8 +682,12 @@ pub fn test(app: &AppHandle, label: &str, a: &Value) -> Answer<Value> {
             Ok(json!({ "ended": true }))
         }
         "where" => {
-            let p = app.get_webview_window(label).ok_or("no window")?.outer_position().map_err(|e| e.to_string())?;
-            Ok(json!({ "x": p.x, "y": p.y, "seen": null }))
+            let w = app.get_webview_window(label).ok_or("no window")?;
+            let p = w.outer_position().map_err(|e| e.to_string())?;
+            let h = w.hwnd().map_err(|e| e.to_string())?;
+            // SAFETY: questions about a window of this process.
+            let seen = unsafe { IsWindowVisible(h).as_bool() && !windows::Win32::Graphics::Gdi::MonitorFromWindow(h, windows::Win32::Graphics::Gdi::MONITOR_DEFAULTTONULL).is_invalid() };
+            Ok(json!({ "x": p.x, "y": p.y, "seen": seen, "alpha": 1 }))
         }
         // SAFETY: questions and messages to windows of this process; one that is gone by now does nothing.
         "sheet" => unsafe { drive::question(text(a, "press")) },

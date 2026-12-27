@@ -98,7 +98,7 @@ async function tour(bin, { only = '', show = false } = {}) {
   git(['init', '-q', '-b', 'main']); git(['add', '.']); git(['commit', '-qm', 'first']);
   try {
     await app.until("document.querySelector('#root') && document.querySelector('#root').children.length > 0", { ms: 30000 });
-    await app.page(`localStorage.setItem('autobot:provider', ${J(J({ baseURL: ai.url, apiKey: 'none', model: 'made-up-1', routingMode: 'direct' }))}); setTimeout(() => location.reload(), 50); true`); await sleep(1500); await loaded();
+    await app.choose({ baseURL: ai.url, apiKey: 'none', model: 'made-up-1', routingMode: 'direct' }); await loaded();
     for (const [feature, checks] of require('./tour-stops')(x)) {
       if (only && !only.toLowerCase().split(',').some((o) => feature.toLowerCase().includes(o))) continue;
       for (const [name, fn] of checks) {

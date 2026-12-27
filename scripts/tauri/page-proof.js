@@ -16,7 +16,7 @@ const only = (() => { const i = process.argv.indexOf('--only'); return i > 0 ? p
 const keep = (() => { const i = process.argv.indexOf('--keep'); return i > 0 ? process.argv[i + 1] : ''; })();
 
 /** In the app's back end: shorthands for the checks. */
-const show = shown(); const win32 = process.platform === 'win32';
+const show = shown(); const win32 = process.platform === 'win32'; const mac = process.platform === 'darwin';
 const NODE = `const channel = require('./channel'); const area = channel.area('page'); const win = electron.BrowserWindow.getAllWindows()[0]; const wait = (ms) => new Promise((r) => setTimeout(r, ms));`;
 
 async function main(bin) {
@@ -79,7 +79,7 @@ document.getElementById('login').addEventListener('submit', async (e) => {
       return { items: held.length ? held[0].a.template.map((t) => (t.type === 'separator' ? '-' : `${t.label}${t.enabled === false ? ' (off)' : ''}`)) : null, template: held.length ? held[0].a.template : [], params: await node('return globalThis.__params') };
     };
     const press = (m, label) => node(`require('./electron-shim/menu').onMenuClick({ id: ${JSON.stringify(m.template.find((t) => t.label === label).id)} }); await wait(300); return true;`);
-    await check('menu', 'a link', async () => { const m = await menuAt('pa'); assert.deepStrictEqual(m.items, ['Copy', 'Copy Link Address', 'Select All'], JSON.stringify(m)); /* a right click on a Mac selects what it hits */ assert.strictEqual(m.params.linkURL, 'https://example.com/x'); assert.strictEqual(m.params.linkText, 'a link'); return JSON.stringify(m.items); });
+    await check('menu', 'a link', async () => { const m = await menuAt('pa'); assert.deepStrictEqual(m.items, [mac ? 'Copy' : 'Copy (off)', 'Copy Link Address', 'Select All'], JSON.stringify(m)); /* a right click on a Mac selects what it hits */ assert.strictEqual(m.params.linkURL, 'https://example.com/x'); assert.strictEqual(m.params.linkText, 'a link'); return JSON.stringify(m.items); });
     await check('menu', 'a selection', async () => { const m = await menuAt('pp', "getSelection().selectAllChildren(document.getElementById('pp'))"); assert.strictEqual(m.params.selectionText, 'some plain words'); assert.ok(m.items.includes('Copy'), JSON.stringify(m.items)); return JSON.stringify(m.items); });
     await check('menu', 'an image, and "Copy Image" puts it on the clipboard', async () => {
       const m = await menuAt('pi', 'getSelection().removeAllRanges()');
@@ -102,7 +102,7 @@ document.getElementById('login').addEventListener('submit', async (e) => {
       assert.strictEqual(PNG.sync.read(fs.readFileSync(to)).width, 60);
       return `asked for ${path.basename(asked.a.defaultPath)}`;
     });
-    await check('menu', 'a misspelt word in a text field', async () => { const m = await menuAt('pt', "document.getElementById('pt').focus()", 65); assert.strictEqual(m.params.selectionText, 'recieve', 'the click selects the word'); assert.strictEqual(m.params.isEditable, true); assert.strictEqual(m.params.misspelledWord, 'recieve', JSON.stringify(m.params)); assert.ok(m.params.dictionarySuggestions.includes('receive'), JSON.stringify(m.params.dictionarySuggestions)); return `${JSON.stringify(m.items)} ${JSON.stringify(m.params.dictionarySuggestions)}`; });
+    await check('menu', 'a misspelt word in a text field', async () => { const m = await menuAt('pt', "document.getElementById('pt').focus()", 65); assert.strictEqual(m.params.selectionText, mac ? 'recieve' : '', 'on a Mac alone the click selects the word'); assert.strictEqual(m.params.isEditable, true); assert.strictEqual(m.params.misspelledWord, 'recieve', JSON.stringify(m.params)); assert.ok(m.params.dictionarySuggestions.includes('receive'), JSON.stringify(m.params.dictionarySuggestions)); return `${JSON.stringify(m.items)} ${JSON.stringify(m.params.dictionarySuggestions)}`; });
     const value = () => app.page("document.getElementById('pt').value");
     await check('menu', 'the word is replaced; undo and redo', async () => {
       await node("win.webContents.replaceMisspelling('receive'); await wait(400); return true;"); assert.strictEqual(await value(), 'alice receive bob');
@@ -162,9 +162,9 @@ document.getElementById('login').addEventListener('submit', async (e) => {
     });
     // macOS draws these two in a program of its own, which no unseen run can make transparent: only where nobody sits.
     if (process.platform === 'linux') await check('dialogs', 'open and save windows open and are cancelled', async () => {
-      const a = await dialog("() => { const c = new AbortController(); globalThis.__abort = () => c.abort(); return electron.dialog.showOpenDialog(win, { title: 'Choose', properties: ['openFile', 'multiSelections'], filters: [{ name: 'Pictures', extensions: ['png', 'jpg'] }, { name: 'All Files', extensions: ['*'] }], signal: c.signal }); }", (s) => { assert.ok(s, 'no window'); return node('globalThis.__abort(); return true;'); });
+      const a = await dialog("() => { const c = new AbortController(); globalThis.__abort = () => c.abort(); return electron.dialog.showOpenDialog(win, { title: 'Choose', properties: ['openFile', 'multiSelections'], filters: [{ name: 'Pictures', extensions: ['png', 'jpg'] }, { name: 'All Files', extensions: ['*'] }], signal: c.signal }); }", (s) => { assert.ok(s, 'no window'); return pressed('cancel'); });
       assert.deepStrictEqual(a.got, { canceled: true, filePaths: [] });
-      const b = await dialog("() => { const c = new AbortController(); globalThis.__abort = () => c.abort(); return electron.dialog.showSaveDialog(win, { title: 'Export', defaultPath: 'export.pdf', filters: [{ name: 'PDF', extensions: ['pdf'] }], signal: c.signal }); }", (s) => { assert.ok(s, 'no window'); return node('globalThis.__abort(); return true;'); });
+      const b = await dialog("() => { const c = new AbortController(); globalThis.__abort = () => c.abort(); return electron.dialog.showSaveDialog(win, { title: 'Export', defaultPath: 'export.pdf', filters: [{ name: 'PDF', extensions: ['pdf'] }], signal: c.signal }); }", (s) => { assert.ok(s, 'no window'); assert.strictEqual(s.name, 'export.pdf'); return pressed('cancel'); });
       assert.deepStrictEqual(b.got, { canceled: true, filePath: '' });
       return `${a.seen.class}, ${b.seen.class}`;
     });
@@ -254,7 +254,7 @@ document.getElementById('login').addEventListener('submit', async (e) => {
       assert.strictEqual(got, `ERR_CONNECTION_REFUSED (-102) at http://127.0.0.1:${closed}/`); return got;
     });
     await check('foreign', 'a page drawn unseen stands outside every screen and is drawn', async () => {
-      const got = await node(`const w = new electron.BrowserWindow({ show: false, width: 300, height: 200, webPreferences: { offscreen: true, partition: 'proof' } }); try { await w.loadURL('${base}/colours'); const frames = await w.webContents.executeJavaScript('new Promise((r) => { let n = 0; const t = performance.now(); const f = () => { n += 1; if (performance.now() - t > 500) r(n); else requestAnimationFrame(f); }; f(); })'); return { frames, where: await area.call('test', { label: w._label, do: 'where' }), visible: await w.webContents.executeJavaScript('document.visibilityState') }; } finally { w.destroy(); }`);
+      const got = await node(`const w = new electron.BrowserWindow({ show: false, width: 300, height: 200, webPreferences: { offscreen: true, partition: 'proof' } }); try { await w.loadURL('${base}/colours'); const frames = await w.webContents.executeJavaScript('new Promise((r) => { let n = 0; const t = performance.now(); const f = () => { n += 1; if (performance.now() - t > 500) r(n); else requestAnimationFrame(f); }; f(); setTimeout(() => r(n), 5000); })'); return { frames, where: await area.call('test', { label: w._label, do: 'where' }), visible: await w.webContents.executeJavaScript('document.visibilityState') }; } finally { w.destroy(); }`);
       assert.ok(got.where.x <= -10000 && got.where.alpha === 1 && !got.where.seen, JSON.stringify(got)); assert.ok(got.frames >= 3, JSON.stringify(got)); return JSON.stringify(got);
     });
     await check('foreign', 'going elsewhere: asked for, refused, redirected; a promise is waited for', async () => {

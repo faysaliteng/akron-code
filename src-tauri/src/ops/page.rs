@@ -162,7 +162,7 @@ pub fn may_open(label: &str, url: &Url) -> Option<bool> {
     Some(match way(label, url, os::frame())? {
         Way::Open => true,
         Way::Shut => false,
-        Way::Ask => contents().get(label).is_some_and(|p| p.free),
+        Way::Ask => os::hold(label, url).unwrap_or_else(|| contents().get(label).is_some_and(|p| p.free)),
     })
 }
 enum Way {
@@ -252,7 +252,7 @@ fn heard(app: &AppHandle, label: &str, m: &Value) {
         "menu" => drop(menu(label)),
         "console" => crate::ops::event("page", "console", v),
         "moved" => crate::ops::event("page", "moved", v),
-        "resource" if !os::SEES_REQUESTS => crate::ops::event("page", "resource", v),
+        "resource" if !os::sees_requests(label) => crate::ops::event("page", "resource", v),
         "input" => crate::ops::event("page", "input", json!({ "label": label, "input": m["v"] })),
         "print" if !crate::host::unseen() => {
             let (app, label) = (app.clone(), label.to_string());

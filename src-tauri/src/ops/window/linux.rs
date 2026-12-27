@@ -31,6 +31,13 @@ pub fn look(w: &WebviewWindow, a: &Value) -> Result<Value, String> {
     Ok(Value::Null)
 }
 
+/// The mouse goes through the window, or stops at it. The library's own call ends the app when the window was never shown.
+pub fn pass_through(w: &WebviewWindow, on: bool) -> Result<(), String> {
+    let nowhere = gtk::cairo::Region::create();
+    window(w)?.input_shape_combine_region(on.then_some(&nowhere));
+    Ok(())
+}
+
 pub fn show_inactive(w: &WebviewWindow) -> Result<(), String> {
     let g = window(w)?;
     // Read at the moment the window comes up: the window manager leaves the keyboard where it is.

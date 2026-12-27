@@ -699,6 +699,9 @@ unsafe fn completed(g: &Guest, args: &ICoreWebView2NavigationCompletedEventArgs)
                 return Ok(()); // the one that waits for the back end's answer
             }
             g.mine.set(None);
+            if code(e) == -1 {
+                eprintln!("[guest] WebView2 gives no reason that is known here: {}", e.0);
+            }
             tell(g.id, "fail", json!({ "url": url, "code": code(e), "domain": "NSURLErrorDomain", "text": "", "early": true, "mine": mine, "no": g.no.get() }));
         }
         g.loading.set(false);
