@@ -20,6 +20,7 @@ const WORLD: &str = "akron-page";
 thread_local! {
     static VIEWS: RefCell<HashMap<String, WebView>> = RefCell::default();
     static OPEN: RefCell<HashMap<u64, (gtk::MessageDialog, i32)>> = RefCell::default();
+    static MENU: RefCell<Option<gtk::Menu>> = const { RefCell::new(None) };
 }
 const NEVER: Option<&gtk::gio::Cancellable> = None;
 
@@ -66,6 +67,9 @@ pub fn attach(w: &Webview<Wry>) {
             spelling::begin(&c);
         }
         if let Some(m) = view.user_content_manager() {
+            if super::own(&label) {
+                m.add_script(&UserScript::new(include_str!("../../../bridge/mic-linux.js"), UserContentInjectedFrames::TopFrame, UserScriptInjectionTime::Start, &[], &[]));
+            }
             // Tauri listens to every message of the usual kind, whatever its name, and answers one that is not its own with an
             // error in the page's console. That error came back here as a message, and so on without an end. The kind that
             // can be answered has a signal of its own, which Tauri does not hear.
@@ -558,6 +562,80 @@ pub fn close_dialog(app: &AppHandle, id: u64) -> Answer<()> {
     })
 }
 
+/// Opens a menu at the mouse and answers when it is closed. Until then the main thread goes on with everything else.
+pub fn popup(app: &AppHandle, label: &str, template: &Value) -> Answer<Value> {
+    let template = template.clone();
+    let own = app.clone();
+    later(app, label, move |v, tx| {
+        let menu = gtk::Menu::new();
+        rows(&own, &menu, &template);
+        // The menu holds an own reference to its window until it is destroyed; a second one takes the place of the first.
+        if let Some(old) = MENU.with_borrow_mut(|m| m.replace(menu.clone())) {
+            shut(old);
+        }
+        menu.set_property("attach-widget", v.upcast_ref::<gtk::Widget>());
+        menu.connect_selection_done(move |m| {
+            let _ = tx.send(Ok(Value::Null));
+            let ours = MENU.with_borrow_mut(|own| if own.as_ref() == Some(m) { own.take() } else { None });
+            if let Some(m) = ours {
+                gtk::glib::idle_add_local_once(move || shut(m)); // not while its own signal is still on the way
+            }
+        });
+        let (at, mouse) = v.window().zip(v.display().default_seat().and_then(|s| s.pointer())).ok_or("the page is not on the screen")?;
+        let (_, x, y, _) = at.device_position(&mouse);
+        // Without an event of a button GTK takes the menu for one that nobody asked for, and the release of the right button
+        // closes it again.
+        let mut e = gtk::gdk::Event::new(gtk::gdk::EventType::ButtonPress);
+        e.set_device(Some(&mouse));
+        // SAFETY: an event of this kind was just made, so it is a GdkEventButton; nobody else has it yet.
+        unsafe {
+            use gtk::glib::translate::ToGlibPtrMut;
+            let to: *mut gtk::gdk::ffi::GdkEvent = e.to_glib_none_mut().0;
+            (*to.cast::<gtk::gdk::ffi::GdkEventButton>()).time = (gtk::glib::monotonic_time() / 1000) as u32;
+        }
+        menu.popup_at_rect(&at, &gtk::gdk::Rectangle::new(x, y, 1, 1), gtk::gdk::Gravity::SouthEast, gtk::gdk::Gravity::NorthWest, Some(&e));
+        if !menu.is_visible() {
+            if let Some(m) = MENU.with_borrow_mut(Option::take) {
+                shut(m);
+            }
+            return Err("the menu could not be opened".into());
+        }
+        Ok(())
+    })
+}
+fn shut(m: gtk::Menu) {
+    // SAFETY: on the main thread, and nothing here uses the menu afterwards.
+    unsafe { m.destroy() };
+}
+fn rows(app: &AppHandle, into: &gtk::Menu, template: &Value) {
+    for v in template.as_array().into_iter().flatten().filter(|v| flag(v, "visible", true)) {
+        let kind = text(v, "type");
+        // As in Electron: one `&` marks the letter of the keyboard, two are one that is shown.
+        let name = text(v, "label").replace("&&", "\u{1}").replace('&', "").replace('\u{1}', "&");
+        let item: gtk::MenuItem = match kind {
+            "separator" => gtk::SeparatorMenuItem::new().upcast(),
+            "checkbox" | "radio" => {
+                let i = gtk::CheckMenuItem::with_label(&name);
+                i.set_draw_as_radio(kind == "radio");
+                i.set_active(flag(v, "checked", false));
+                i.upcast()
+            }
+            _ => gtk::MenuItem::with_label(&name),
+        };
+        item.set_sensitive(kind != "separator" && flag(v, "enabled", true));
+        if let Some(sub) = v.get("submenu").filter(|s| s.is_array()) {
+            let below = gtk::Menu::new();
+            rows(app, &below, sub);
+            item.set_submenu(Some(&below));
+        } else if kind != "separator" {
+            let (app, id) = (app.clone(), text(v, "id").to_string());
+            item.connect_activate(move |_| crate::bridge::notify(&app, json!({ "t": "menu", "id": id })));
+        }
+        into.append(&item);
+    }
+    into.show_all();
+}
+
 /// What only a test build can do: a click and a key as the system would send them, inside this process alone.
 #[cfg(feature = "drive")]
 pub fn test(app: &AppHandle, label: &str, a: &Value) -> Answer<Value> {
@@ -629,6 +707,17 @@ mod drive {
                 }
                 Ok(seen)
             }
+            // The open menu of the app: what stands in it, and one line of it chosen.
+            "menu" => MENU.with_borrow(|m| {
+                let Some(m) = m else { return Ok(Value::Null) };
+                let all: Vec<gtk::MenuItem> = m.children().into_iter().filter_map(|c| c.downcast().ok()).collect();
+                let names: Vec<String> = all.iter().map(|i| i.label().map(String::from).unwrap_or_default()).collect();
+                if let Some(i) = a.get("choose").and_then(Value::as_str).and_then(|n| names.iter().position(|x| x == n)) {
+                    let (m, item) = (m.clone(), all[i].clone());
+                    gtk::glib::idle_add_local_once(move || m.activate_item(&item, true));
+                }
+                Ok(json!({ "names": names, "open": m.is_visible(), "width": m.allocated_width(), "height": m.allocated_height() }))
+            }),
             "where" => {
                 let (x, y) = own.position();
                 Ok(json!({ "x": x, "y": y, "shown": own.is_visible(), "alpha": own.opacity(), "seen": null }))

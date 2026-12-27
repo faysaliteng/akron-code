@@ -29,3 +29,8 @@ test('the settings are a child of .app and the side pane one of .main-split, as 
   assert.equal(at('className="app"') - 2 + 2, at('{showSettings && ('), 'nothing is wrapped around the settings');
   assert.match(fs.readFileSync(path.join(SRC, 'components', 'settings', 'SettingsModalBody.jsx'), 'utf8'), /return \(\s*(?:<>\s*)?<div className="modal-overlay settings-fullscreen"/);
 });
+
+test('the chat beside the editor is a layer group of its own', () => {
+  const css = fs.readFileSync(path.join(SRC, 'ide', 'ide.css'), 'utf8');
+  assert.match(css, /\.ide-dock-body \.chat \{ isolation: isolate; \}/);
+});

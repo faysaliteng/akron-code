@@ -13,6 +13,8 @@ use tauri::{AppHandle, Manager, Url, WebviewWindowBuilder, Wry};
 #[cfg(target_os = "linux")]
 #[path = "page/linux.rs"]
 mod os;
+#[cfg(target_os = "linux")]
+pub use os::popup;
 #[cfg(target_os = "macos")]
 #[path = "page/mac.rs"]
 mod os;
