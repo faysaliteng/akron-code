@@ -151,7 +151,7 @@ jobs:
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
           sudo apt-get update -q
-          sudo apt-get install -yq build-essential file patchelf libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libfuse2 xvfb openbox dbus dbus-x11 at-spi2-core imagemagick xdg-utils libenchant-2-2 hunspell-en-us x11-utils zenity
+          sudo apt-get install -yq build-essential file patchelf libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libfuse2 xvfb openbox dbus dbus-x11 at-spi2-core imagemagick xdg-utils xdotool python3-gi gir1.2-gtk-3.0 libenchant-2-2 hunspell-en-us x11-utils zenity
           df -h / | tail -1
       - name: Rust
         id: rust

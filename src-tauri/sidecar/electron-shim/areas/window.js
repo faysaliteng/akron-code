@@ -64,8 +64,11 @@ function install(electron, hello, platform = process.platform) {
     const l = first(o); if (Object.keys(l).length) look(this, l);
     const early = this._early || []; this._early = null; for (const go of early) go();
   };
+  // Every window has a queue of its own, so a child could come up before its parent and then lie under it (Linux).
+  const afterParent = (w) => { const p = mind(w).parent; if (p && !p._destroyed) { const q = p._q; w._enqueue(() => q); } };
   B._call = function call(m, x) {
     if (this._destroyed) return Promise.resolve(null);
+    if (/^(?:show|showInactive|focus|restore)$/.test(m)) afterParent(this);
     const p = this._created ? was._call.call(this, m, x) : new Promise((resolve, reject) => { (this._early = this._early || []).push(() => was._call.call(this, m, x).then(resolve, reject)); });
     if (/^(?:setBounds|setSize|setPosition|center)$/.test(m)) this._chosen = true;
     // macOS lets go of a child when it is hidden, and shows one at once that is hung on.
@@ -98,7 +101,7 @@ function install(electron, hello, platform = process.platform) {
   B.isMovable = function isMovable() { return mind(this).movable; };
   B.moveTop = function moveTop() { look(this, { raise: true }); };
   if (!mac) B.showInactive = function showInactive() { // there `show` would take the keyboard; what the window is afterwards comes with the call after it
-    this._state.visible = true; later(this, () => area.call('showInactive', { label: this._label })); this._call('state');
+    this._state.visible = true; afterParent(this); later(this, () => area.call('showInactive', { label: this._label })); this._call('state');
   };
 
   // ---- parent and children

@@ -120,6 +120,15 @@ test('a window with a parent: known both ways, hung on again when shown, and it 
   const d = await shown(h); const e = await shown(h, { parent: d }); e.setParentWindow(null); d.destroy(); assert.equal(e.isDestroyed(), false);
 });
 
+test('a child never comes up before its parent, however long the shell takes for that one', async () => {
+  for (const p of ['linux', 'win32', 'darwin']) for (const how of ['show', 'showInactive']) {
+    const h = load(p); const channel = require(path.join(SIDE, 'channel')); const real = channel.host; const order = []; let first = null;
+    channel.host = async (op, a) => { if (op === 'window.create' && !first) { first = a.label; await turn(40); } const m = op === 'window.call' ? a.m : op.replace('window.', ''); if (m === how) order.push(a.label === first ? 'parent' : 'child'); return real(op, a); };
+    const { BrowserWindow } = h.electron || require(path.join(SIDE, 'electron-shim')); const a = new BrowserWindow({ show: false }); a.loadFile(PAGE); a[how](); const b = new BrowserWindow({ show: false, parent: a }); b.loadFile(PAGE); b[how]();
+    await turn(120); assert.deepEqual(order, ['parent', 'child'], `${p} ${how}`);
+  }
+});
+
 test('the size of a window that is not zoomed is still known while it is, also when it is zoomed at once', async () => {
   const h = load('darwin'); const w = await shown(h); w.setBounds({ x: 10, y: 20, width: 800, height: 600 }); w.maximize(); await turn();
   assert.equal(w.isMaximized(), true); assert.equal(w.getBounds().width, 1512);

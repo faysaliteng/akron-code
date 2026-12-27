@@ -15,7 +15,7 @@ module.exports = (x) => {
 
   if (host) F('Git, pull requests, git accounts',
     ['a wrong token is refused, the right one signs in', async () => {
-      fs.appendFileSync(path.join(app.home, '.gitconfig'), `[http "${host.site}/"]\n\tsslCAInfo = ${host.cert.replace(/\\/g, '/')}\n\tsslBackend = openssl\n`);
+      fs.appendFileSync(path.join(app.home, '.gitconfig'), `[http "${host.site}/"]\n\tsslCAInfo = ${host.cert.replace(/\\/g, '/')}\n${process.platform === 'win32' ? '\tsslBackend = openssl\n' : ''}`);
       await no(`A.gitAccountAdd({ kind: 'github', host: ${J(host.host)}, token: 'not-the-token' })`, /rejected this token/);
       const r = await fine(`A.gitAccountAdd({ kind: 'github', host: ${J(host.host)}, token: ${J(host.token)} })`); assert.strictEqual(r.account.login, 'alice'); assert.ok(!J(await call('A.gitAccounts()')).includes(host.token), 'the page gets no token');
     }],

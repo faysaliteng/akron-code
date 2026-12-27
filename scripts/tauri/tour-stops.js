@@ -244,6 +244,17 @@ module.exports = (x) => {
     const got = await app.until('window.__dropped', { ms: 5000 }); assert.strictEqual(fs.realpathSync(got), fs.realpathSync(at('README.md'))); await app.until("document.querySelector('.inputbar, body').innerText.includes('README.md')", { ms: 5000 }); return path.basename(got);
   }]);
 
+  // Windows and Linux: the real mouse takes the file out of the window of another program (pull-file.js).
+  if (!mac && show && process.env.GITHUB_ACTIONS) F('Files dropped on the window', ['a file pulled from another program onto the message box comes with its place on the disk', async () => {
+    const was = await app.node("const w = electron.BrowserWindow.getAllWindows()[0]; const b = { ...w.getBounds(), max: w.isMaximized() }; if (b.max) w.unmaximize(); w.setBounds({ x: 330, y: 60, width: 1100, height: 760 }); w.show(); w.focus(); await new Promise((r) => setTimeout(r, 1200)); return b;");
+    try {
+      const inner = await app.node('return electron.BrowserWindow.getAllWindows()[0].getContentBounds();'); const at2 = await app.page(`(() => { const r = ${box}.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+      await app.page("window.__dropped = null; window.__over = 0; document.addEventListener('dragover', () => { window.__over += 1; }, true); document.addEventListener('drop', (e) => { const f = e.dataTransfer.files[0]; window.__dropped = f ? window.autobot.getPathForFile(f) || 'no place' : 'no file'; }, true); true");
+      const said = await require('./pull-file').pull(at('README.md'), { x: Math.round(inner.x + at2.x), y: Math.round(inner.y + at2.y) }, async () => { await app.until('window.__over > 0', { ms: 5000, what: 'the page to notice the file above it' }); });
+      const got = await app.until('window.__dropped', { ms: 8000, what: `the drop in the page (${said})` }); assert.strictEqual(fs.realpathSync(got), fs.realpathSync(at('README.md'))); await app.until("document.querySelector('.inputbar, body').innerText.includes('README.md')", { ms: 5000 }); return `${path.basename(got)}; ${said}`;
+    } finally { await app.node(`const w = electron.BrowserWindow.getAllWindows()[0]; w.setBounds(${J(was)}); if (${J(was)}.max) w.maximize(); return true;`); }
+  }]);
+
   F('Notifications, with a click that opens the chat', ['a finished answer in the background is told to the system, and the click brings the chat', async () => {
     await app.held(); const id = await app.node("globalThis.__heard = []; const n = globalThis.__n = new electron.Notification({ title: 'six', body: 'made up' }); for (const e of ['show', 'click', 'failed']) n.on(e, () => globalThis.__heard.push(e)); n.show(); await new Promise((r) => setTimeout(r, 300)); return n._id === undefined ? n.id : n._id;");
     const h = (await app.held()).filter((o) => /notif/i.test(o.op)); assert.ok(h.length, 'the system was not asked'); const no = (h[0].a || {}).id === undefined ? id : h[0].a.id; await op('system.tryClick', { id: no, what: 'click' }); return until(async () => { const l = await app.node('return globalThis.__heard'); return l.includes('click') && l.join(' '); }, `the click (${J(h[0]).slice(0, 200)})`, 5000);
