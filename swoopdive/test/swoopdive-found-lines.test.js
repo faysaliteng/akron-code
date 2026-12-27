@@ -225,3 +225,18 @@ test('found: what lit up between two readings of the screen is told, also when t
     const second = JSON.parse(asked[1]).pop(); const heard = typeof second.content === 'string' ? second.content : second.content.map((x) => x.text || '').join('\n'); assert.ok(heard.includes(lights), heard); assert.ok(heard.includes('Now click them')); assert.ok(heard.indexOf(lights) < heard.indexOf('Now click them')); assert.strictEqual(heard.includes('Screen 2:'), !next.whole, 'the old words are not told beside a whole new screen');
   }
 });
+test('found: what came up and went between two questions is shown with the next one, once, where the order goes by such things', async () => {
+  const step = () => ({ content: [{ type: 'text', text: 'Done.' }], screen: `Screen ${++n}, all of it:\n"Pay" button 5,${n}`, whole: true, rich: true, brings: true }); let n = 1; const long = 'Remember what each of the guests asks for, it is on the screen only for a short while, then put the plates where they belong. Take the latest wish of each of them, leave the others as they are, and press Pay when all of them have what they want.';
+  for (const [task, shows] of [[long, 1], ['pay it', 0], [long.replace('Remember', 'Write down').replace('only for a short while', 'now'), 0]]) {
+    n = 1; const since = []; let kept = 0; const d = desk([step(), step(), step(), 'Job ended (done): It is paid. [3 actions, 1.0 s]']); d.keepPast = (on) => { kept += on ? 1 : 0; return true; }; d.missed = async (t) => { since.push(t); return since.length === 1 ? { data: 'UEFTVA==', n: 2 } : null; }; const lines = ['click Pay', 'click Pay', 'click Pay'];
+    const { asked } = await drive({ tools: d }, 'openai', [...lines, 'done | It is paid.'].map((x) => sent.openai([`${x}\n`], 'stop')), task); const has = asked.map((x) => (x.match(/UEFTVA==/g) || []).length);
+    assert.strictEqual(kept, shows, task.slice(0, 20)); assert.strictEqual(since.length > 0, !!shows); assert.strictEqual(Math.max(...has), shows); if (shows) { assert.strictEqual(has[0], 0, 'before the first question nothing is missed'); assert.match(asked[has.indexOf(1)], /gone again: 2 pictures/); assert.ok(since.every((x, i) => !i || x >= since[i - 1])); }
+  }
+});
+test('found: who asks for a picture twice gets the next ones without asking; who goes by words gets none', async () => {
+  const pics = (t) => (t.match(/"type":"image_url"/g) || []).length; const pic = { type: 'image', data: 'QUJD', mimeType: 'image/jpeg' }; let n = 1; const step = (look) => () => ({ content: [{ type: 'text', text: 'Done.' }, pic], screen: `Screen ${++n}, all of it:\n"Pay" button 5,${n}`, whole: true, rich: true, brings: true, ...(look ? { look: true } : {}) });
+  for (const [lines, more] of [[['click Pay', 'look', 'click Pay', 'look', 'click Pay'], 1], [Array(5).fill('click Pay'), 0]]) {
+    n = 1; const d = desk([...lines.map((x) => step(x === 'look')()), 'Job ended (done): It is paid. [3 actions, 1.0 s]']); const { asked } = await drive({ tools: d }, 'openai', [...lines, 'done | It is paid.'].map((x) => sent.openai([`${x}\n`], 'stop')), 'pay it');
+    const of = (i) => { const l = JSON.parse(asked[i]); return pics(JSON.stringify(l[l.length - 1])); }; assert.strictEqual(of(1), 0, 'the words say it all'); assert.strictEqual(of(5), more, lines.join());
+  }
+});

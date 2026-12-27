@@ -186,7 +186,7 @@ async function check(bin, { shots = '', only = null, show = false } = {}) {
     });
     await step('pane', 'closed it is gone, opened again it is back', async () => {
       const key = "document.querySelector('.browser-panel')";
-      const toggle = () => app.page("__t.key(document.body, 'b', { metaKey: true, shiftKey: true, code: 'KeyB' }); true");
+      const toggle = () => app.page("__t.key(document.body, 'b', { [navigator.platform.startsWith('Mac') ? 'metaKey' : 'ctrlKey']: true, shiftKey: true, code: 'KeyB' }); true");
       await toggle(); await app.until(`!${key}`, { ms: 4000 }); await sleep(500);
       const p = await shoot('closed'); let n = 0; for (let i = 0; i < 60; i++) for (let j = 0; j < 40; j++) if (near(p.css(((i + 0.5) * p.W) / 60, ((j + 0.5) * p.H) / 40), BLUE, 12)) n++;
       want(n === 0, `the page still shows at ${n} points (${p.file})`); want((await guest('return w.length')) === 0, 'its guest is still there');
@@ -224,7 +224,7 @@ async function check(bin, { shots = '', only = null, show = false } = {}) {
       await agent(`return b.loadURL(${q(`${web.base}/two`)})`);
       const r = await agent('const g = b.getGuest(); const a = await b.screenshot(false, g.id, g.hostWebContents); const f = await b.screenshot(true, g.id, g.hostWebContents); const c = await b.captureElementRect(g.id, { x: 0, y: 0, width: 50, height: 40 }); return [a, f, c].map((x) => ({ ok: x.ok, e: x.error, w: x.width, h: x.height, d: x.dataUrl }));');
       const pics2 = r.map((x, i) => { if (!x.ok) throw new Error(x.e); const f = path.join(tmp, `agent-${i}.png`); fs.writeFileSync(f, Buffer.from(x.d.split(',')[1], 'base64')); return png(f); });
-      const tag = await rect(); want(pics2.every((p) => near(p.at(p.w - 4, p.h - 4), [10, 130, 60])), 'wrong colour'); want(pics2[1].h > pics2[0].h * 1.5 && Math.abs(pics2[0].w / pics2[0].h - tag.w / tag.h) < 0.03, pics2.map((p) => `${p.w}x${p.h}`).join(' ')); want(Math.abs(pics2[2].w / pics2[2].h - 50 / 40) < 0.05, `${pics2[2].w}x${pics2[2].h}`);
+      const tag = await rect(); want(pics2.every((p) => near(p.at(4, 4), [10, 130, 60])), 'wrong colour'); want(pics2[1].h > pics2[0].h * 1.5 && Math.abs(pics2[0].w / pics2[0].h - tag.w / tag.h) < 0.03, pics2.map((p) => `${p.w}x${p.h}`).join(' ')); want(Math.abs(pics2[2].w / pics2[2].h - 50 / 40) < 0.05, `${pics2[2].w}x${pics2[2].h}`);
       const after = await inGuest('[innerWidth, innerHeight]', '/two'); want(Math.abs(after[1] - tag.h) < 2, `the page keeps the size ${after}`); return pics2.map((p) => `${p.w}x${p.h}`).join(', ');
     });
     await step('safe', 'an outside page reaches nothing of the app', async () => {
@@ -249,7 +249,7 @@ async function check(bin, { shots = '', only = null, show = false } = {}) {
       const a = await app.page("[localStorage.getItem('of-the-guest'), document.cookie]"); const b = await inGuest("[localStorage.getItem('autobot:provider'), document.cookie]"); want(a[0] === null && b[0] === null && b[1] === 'crumb=1', q([a, b])); return q([a, b]);
     });
     await step('live', 'the live preview opens the page of a dev server, stands in its frame, changes width', async () => {
-      await app.node('electron.BrowserWindow.getAllWindows()[0].setSize(1900, 900); return true'); await app.click('IDE', { in: '.ws-mode-btn', ms: 5000 }); await app.until("document.querySelector('[data-testid=ide-live-preview-btn]')", { ms: 30000 }); await app.page("__t.click(document.querySelector('[data-testid=ide-live-preview-btn]')); true");
+      await app.node(`const x = electron.BrowserWindow.getAllWindows()[0]; ${process.platform === 'linux' ? 'x.setBounds({ x: 0, y: 0, width: 1590, height: 900 })' : 'x.setSize(1900, 900)'}; return true`); await app.click('IDE', { in: '.ws-mode-btn', ms: 5000 }); await app.until("document.querySelector('[data-testid=ide-live-preview-btn]')", { ms: 30000 }); await app.page("__t.click(document.querySelector('[data-testid=ide-live-preview-btn]')); true");
       const field = "document.querySelector('[data-testid=live-preview-url]')"; await app.until(field); await app.page(`(() => { const i = ${field}; i.focus(); i.select(); __t.type(i, ${q(`${web.base}/talks`)}); i.form.requestSubmit(); return true; })()`);
       await till(async () => (await guest("return w.some((x) => x.getURL().endsWith('/talks'))")), 'the page is there', 15000); const s = await stands('live', BLUE); want(s.inside >= 74 && s.outside === 0, `${s.inside} inside, ${s.outside} outside (${s.p.file})`);
       await app.page("__t.click([...document.querySelectorAll('.lp-devices button')].find((b) => /375/.test(b.title))); true"); await sleep(600); const m = await stands('live-375', BLUE); const w = await inGuest('innerWidth', '/talks');

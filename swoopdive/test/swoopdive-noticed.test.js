@@ -1,4 +1,4 @@
-'use strict'; require('./helpers/seal');
+'use strict';
 // What a page says about how something is done brings the line of the hands that does it, once for each page that says so.
 const test = require('node:test'); const assert = require('node:assert'); const { createNoticed, LEAD } = require('../src/noticed'); const W = require('./helpers/world'); const { B, T, sleep } = W; const k = W();
 const page = (words, ...things) => `In front: Edge.\n\nControls:\n${words.map((w) => `"${w}" text 498,117`).join('\n')}${things.length ? `\n\nShapes without a name:\n${things.join('\n')}` : ''}`; const BOX = 'dark green box 48x48 408,257';

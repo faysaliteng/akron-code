@@ -31,6 +31,16 @@ test('flow: the click comes when the pointer is there, and then the pointer sets
   assert.strictEqual(seen.filter((x) => x[0] === 'move' && x[1] === 700).length, 1, 'told once'); await pc.end();
 });
 
+test('flow: the user says how fast the pointer goes, also in the middle of a job, and a click still waits until it is there', async () => {
+  let pace = 'normal'; const seen = []; let pc; const hud = { cursor: (c) => seen.push([c.ripple ? 'click' : 'move', c.x, pc.now(), c.ms]) };
+  pc = computer({ controls: [button('One', 100, 100), button('Two', 700, 400)], deps: { hud, pointerPace: () => pace } }); await pc.begin('press both'); const ways = {};
+  for (const p of ['normal', 'calm', 'quick', 'nonsense']) {
+    await pc.do('click', { x: 100, y: 100, target: 'One' }); pace = p; const from = seen.length; await pc.do('click', { x: 700, y: 400, target: 'Two' }); const own = seen.slice(from); const move = own.find((c) => c[0] === 'move' && c[1] === 700); const click = own.find((c) => c[0] === 'click' && c[1] === 700);
+    ways[p] = move[3]; assert.ok(click[2] - move[2] >= move[3] - 4, `${p}: clicked after ${click[2] - move[2]} of ${move[3]} ms`);
+  }
+  assert.ok(ways.calm > ways.normal * 2.4 && ways.calm <= 450, JSON.stringify(ways)); assert.ok(ways.quick < ways.normal * 0.4, JSON.stringify(ways)); assert.strictEqual(ways.nonsense, ways.normal); await pc.end();
+});
+
 test('flow: a wait before a look ends early when nothing comes; a wait between two steps is as long as it says', async () => {
   const pc = computer({ controls: [button('Save', 100, 100)], changes: false }); await pc.begin('save'); await pc.do('click', { x: 100, y: 100, target: 'Save' });
   const w = await pc.do('wait', { ms: 1500, tail: true }); assert.ok(w.waitedMs <= 850, `${w.waitedMs}`);

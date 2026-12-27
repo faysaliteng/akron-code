@@ -61,6 +61,7 @@ pub fn hello(app: &AppHandle) -> Value {
         "devUrl": bridge::get().and_then(|b| b.dev_url.clone()),
         "release": app.config().identifier != crate::ops::system::TEST_ID,
         "store": from_store(),
+        "noCard": !card(),
         "links": links(std::env::args_os().skip(1)),
     })
 }
@@ -68,6 +69,28 @@ pub fn hello(app: &AppHandle) -> Value {
 /// A copy from the Microsoft Store runs from its package folder, which nothing else can write to.
 fn from_store() -> bool {
     cfg!(windows) && std::env::current_exe().map(|p| p.to_string_lossy().contains("\\WindowsApps\\")).unwrap_or(false)
+}
+
+/// Is there a graphics card that draws? Without one the processor draws the window, and the page leaves its costly effects
+/// out (electron/gpu-safe.js, src/styles/soft-gfx.css), as in 1.8.70, where Chromium said it.
+#[cfg(target_os = "macos")]
+fn card() -> bool {
+    true
+}
+#[cfg(target_os = "linux")]
+fn card() -> bool {
+    crate::linux::card() || crate::linux::nvidia()
+}
+/// Windows itself stands in as the first "card" when there is no other.
+#[cfg(windows)]
+fn card() -> bool {
+    use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE};
+    // SAFETY: plain calls of DXGI; every object is released when it leaves this block.
+    unsafe {
+        let Ok(all) = CreateDXGIFactory1::<IDXGIFactory1>() else { return true };
+        let Ok(first) = all.EnumAdapters1(0) else { return false };
+        first.GetDesc1().map(|d| d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 == 0).unwrap_or(true)
+    }
 }
 
 /// The app's links among the words this program was started with: Windows and Linux hand a link over that way, and Node,
@@ -829,6 +852,11 @@ fn host_op(app: &AppHandle, op: &str, a: &Value) -> Result<Value, String> {
             app.set_menu(menu).map_err(|e| e.to_string())?;
             Ok(Value::Null)
         }
+        // The menu library waits for the end of a menu inside the main thread's loop. On Linux nothing else of the app was
+        // done meanwhile: the answer of an agent stood still as long as a menu was open.
+        #[cfg(target_os = "linux")]
+        "menu.popup" => crate::ops::page::popup(app, s(a, "label").ok_or("label missing")?, a.get("template").unwrap_or(&Value::Null)),
+        #[cfg(not(target_os = "linux"))]
         "menu.popup" => {
             let menu = crate::menu::build_menu(app, a.get("template").unwrap_or(&json!([])))?;
             let w = win(app, a)?;

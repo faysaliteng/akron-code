@@ -183,7 +183,7 @@ const brief = (said) => String(said || '').trim().replace(/^(["'“‘`]?)(?:fil
 const named = (t) => [...String(t || '').replace(/\b(?:https?:\/\/|www\.)\S+|\S+@\S+/gi, ' ').matchAll(/[^\s/\\:*?"<>|]\.([a-z0-9][a-z0-9-]{1,14})(?![\p{L}\p{M}\p{N}_-]|\.[\p{L}\p{N}])/giu)].some((m) => { const e = m[1].toLowerCase(); return e !== 'com' && (KIND.has(e) || RUNS.has(e)); });
 /** Is one of them a program or a script? */
 const runs = (t) => [...String(t || '').matchAll(/[^\s/\\:*?"<>|]\.([a-z0-9][a-z0-9-]{1,14})(?![\p{L}\p{M}\p{N}_-])/giu)].some((m) => m[1].toLowerCase() !== 'com' && RUNS.has(m[1].toLowerCase()));
-function opens(p, platform = process.platform) { const e = extOf(p); if (RUNS.has(e)) return false; if (platform === 'win32') return !!e; try { return !(!KIND.has(e) && (fs.statSync(p).mode & 0o111)); } catch (_) { return false; } }
+function opens(p, platform = process.platform) { const e = extOf(p); if (RUNS.has(e)) return false; let s = null; try { s = fs.statSync(p); } catch (_) { return platform === 'win32' && !!e; } if (s.isDirectory()) return true; if (platform === 'win32') return !!e; try { return !(!KIND.has(e) && (s.mode & 0o111)); } catch (_) { return false; } }
 
 /** Pictures without a window to draw them in: macOS makes them itself; elsewhere a small picture goes as it is. */
 async function picturesOf(file, { platform = process.platform, side = 1024 } = {}) {

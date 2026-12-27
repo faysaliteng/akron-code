@@ -140,6 +140,9 @@ function createWinNative({ helper, spawnFn, scriptPath: sp, leaveAsks = null, al
   const h = withAsks(helper || createHelperClient({ platform: 'win32', platforms: ['win32'], binPath: script, startMs: 20000, spawnFn: start }), leaveAsks);
   return {
     ...withScreen(h, { platform: 'win32', mapRole: winRole, backgroundPosting: true, always }),
+    // The eyes and hands of a small program of the AI (plays.js), and what moves: as on the Mac (native-mac.js).
+    eyes: (q = {}) => h.call('eyes', compact({ after: q.after, wait: q.wait, old: q.old, ask: q.ask && q.ask.length ? q.ask : undefined, mask: q.mask && q.mask.length ? q.mask : undefined })), hand: (q = {}) => h.call('hand', compact(q)),
+    moving: (q = {}) => h.call('moving', compact({ mask: q.mask && q.mask.length ? q.mask : undefined })),
     // The input monitor is a second process of the same helper: createMonitor({ binPath: monitorBin(), spawnFn: monitorSpawn }).
     monitorBin: () => script, monitorSpawn: start,
   };

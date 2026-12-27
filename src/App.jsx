@@ -785,12 +785,12 @@ export default function App() {
   useEffect(() => {
     if (!window.autobot?.dbGetConv || !activeId) return undefined;
     let alive = true;
-    const id = activeId;
-    window.autobot.dbGetConv(id).then((db) => {
-      if (!alive || !db) return;
+    const id = activeId; const listed = (convsRef.current || []).some((c) => c && c.id === id);
+    window.autobot.dbGetConv(id).then(async (db) => {
+      const add = db && !listed && !db.slim && Array.isArray(db.messages) && !((await window.autobot.dbListTrash?.()) || []).some((t) => t.id === id); if (!alive || !db) return;
       setConvs((cs) => {
         const i = cs.findIndex((c) => c && c.id === id);
-        if (i < 0) return cs;
+        if (i < 0) return add ? [db, ...cs] : cs; // opened by a link, and only the database has it
         const merged = mergeFullConv(cs[i], db);
         if (merged === cs[i]) return cs;
         const next = cs.slice(); next[i] = merged; return next;
@@ -858,7 +858,7 @@ export default function App() {
         // A chat imported from Claude Code keeps working in its session's folder.
         if (conv && conv.cwd && ((conv.importedFrom && conv.importedFrom.tool === 'claude-code') || conv.cwdFromTerminal)) { setSessionCwd(conv.cwd, targetId); return; } // a Claude Code import, or a chat made by Continue in chat, keeps its folder
         window.autobot.getDefaultCwd(targetId, conv?.title || '').then((dir) => {
-          setSessionCwd(dir, targetId);
+          if (!cwdByConvRef.current[targetId]) setSessionCwd(dir, targetId); // a folder chosen meanwhile stays
         }).catch(() => {});
       }
     });

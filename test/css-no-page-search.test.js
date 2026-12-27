@@ -1,7 +1,7 @@
 'use strict';
 require('./helpers/seal-home'); // sealed temp home (never the owner's real files)
-// Measured on 26 Dec 2026 (WebKit, a chat of 2,000 messages beside the editor): two rules of the form `.app:has(.x)` made
-// WebKit go through all 78,000 elements at every letter: 40 ms instead of 8. With `>` it looks at the children only.
+// A rule of the form `.app:has(.x)` makes WebKit go through every element of the page at every letter that is typed, also of a
+// long chat beside the editor. With `>` it looks at the children only.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -30,7 +30,7 @@ test('the settings are a child of .app and the side pane one of .main-split, as 
   assert.match(fs.readFileSync(path.join(SRC, 'components', 'settings', 'SettingsModalBody.jsx'), 'utf8'), /return \(\s*(?:<>\s*)?<div className="modal-overlay settings-fullscreen"/);
 });
 
-test('the chat beside the editor is a layer group of its own', () => {
-  const css = fs.readFileSync(path.join(SRC, 'ide', 'ide.css'), 'utf8');
-  assert.match(css, /\.ide-dock-body \.chat \{ isolation: isolate; \}/);
+test('the messages are a layer group of their own, and what lies over the window is not drawn inside them', () => {
+  assert.match(fs.readFileSync(path.join(SRC, 'styles', 'app-1-base.css'), 'utf8'), /\n\.chat \{[^}]*isolation: isolate; \}/);
+  assert.match(fs.readFileSync(path.join(SRC, 'components', 'MediaDocCard.jsx'), 'utf8'), /createPortal\(\s*<div className="media-doc-lightbox"/);
 });

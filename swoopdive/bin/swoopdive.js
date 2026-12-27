@@ -98,7 +98,9 @@ async function takeFiles(sees) {
   const r = await dd.files.gather(paths); if (r.why.length) { console.error(r.why.join('\n')); process.exit(2); } given = r.files; if (sees) for (const f of given) f.pictures = await dd.files.picturesOf(f); console.error(dd.files.shown(given, { sees })); return { text: dd.files.told(given, { sees }), own: true, pictures: sees ? dd.files.pictured(given) : [] };
 }
 /** One job by a driver (Claude Code, or any AI service), told step by step on stderr, its answer on stdout. */
+let leaves = false; // it ends the program itself, a moment later
 async function drive(driver, tools, sees = true) {
+  leaves = true;
   const files = await takeFiles(sees);
   const app = String(flag('app', '') || ''); const t0 = Date.now(); const s = (ms) => (ms / 1000).toFixed(1);
   process.on('SIGINT', () => { driver.stop(); setTimeout(() => process.exit(130), 1500); });
@@ -184,4 +186,5 @@ async function main() {
     console.error(`unknown command "${cmd}"`); process.exitCode = 2;
   } finally { await agent.close(); }
 }
-main().catch((e) => { console.error(e && e.message || e); process.exit(1); });
+// Node ends by itself when nothing is left to do; the engine of the app, which runs this file too, has to be told.
+main().then(() => { if (process.versions.swoopdive && cmd !== 'mcp' && !leaves) process.exit(process.exitCode || 0); }).catch((e) => { console.error(e && e.message || e); process.exit(1); });

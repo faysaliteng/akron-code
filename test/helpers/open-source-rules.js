@@ -89,6 +89,7 @@ const OK_NETS = [
 const OK_IPS = new Set([
   '1.1.1.1', '8.8.8.8', '1.2.3.4', '93.184.216.34', '7.0.0.1', '11.0.0.1', '172.32.0.1', '172.32.1.1',
   '130.0.0.0', '131.0.0.0', '1.2.0.0', '1.3.1.4', '1.1.7.4', '15.2.124.45',
+  '6.0.0.0', '1.9.0.0', // Windows writes versions with four parts: its Common Controls, and the Store package of 1.9.0
 ]);
 function badIps(text) {
   const out = [];

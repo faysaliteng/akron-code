@@ -3,7 +3,8 @@
 // Electron's IPC uses the structured clone algorithm; JSON alone would turn a Buffer into {type,data:[...]},
 // a Date into a string and drop Map/Set. Values that JSON cannot carry are written as tagged objects
 // ({"\u0000t": kind, d: data}) and restored on the other side. Binary data travels as base64; in Node it comes
-// back as a Buffer (which is a Uint8Array, as Electron's main process sees it), in the page as a Uint8Array.
+// back as a Buffer (which is a Uint8Array, as Electron's main process sees it), in the page as a Uint8Array. Any other
+// typed array says its kind: the voice takes its sound only as a Float32Array.
 const TAG = '\u0000t';
 const hasBuffer = typeof Buffer !== 'undefined' && typeof Buffer.from === 'function';
 
@@ -20,6 +21,11 @@ function b64ToBytes(b64) {
   for (let i = 0; i < s.length; i++) u8[i] = s.charCodeAt(i);
   return u8;
 }
+/** An ArrayBuffer of its own: a Buffer of Node may lie at any place in a larger one, and a Float32Array needs one that divides by 4. */
+function b64ToBuffer(b64) { const u8 = b64ToBytes(b64); return u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength); }
+const VIEWS = Object.create(null);
+for (const k of ['Int8Array', 'Uint8ClampedArray', 'Int16Array', 'Uint16Array', 'Int32Array', 'Uint32Array', 'Float32Array', 'Float64Array', 'BigInt64Array', 'BigUint64Array', 'DataView']) if (typeof globalThis[k] === 'function') VIEWS[k] = globalThis[k];
+const viewName = (v) => Object.prototype.toString.call(v).slice(8, -1);
 
 function toWire(v, depth = 0) {
   if (depth > 200) throw new Error('An object could not be cloned (nested too deeply).');
@@ -30,7 +36,7 @@ function toWire(v, depth = 0) {
   if (typeof v === 'function' || typeof v === 'symbol') return undefined;
   if (v instanceof Uint8Array) return { [TAG]: 'u8', d: bytesToB64(v) };
   if (typeof ArrayBuffer !== 'undefined' && v instanceof ArrayBuffer) return { [TAG]: 'ab', d: bytesToB64(new Uint8Array(v)) };
-  if (ArrayBuffer.isView(v)) return { [TAG]: 'u8', d: bytesToB64(new Uint8Array(v.buffer, v.byteOffset, v.byteLength)) };
+  if (ArrayBuffer.isView(v)) return { [TAG]: 'view', k: viewName(v), d: bytesToB64(new Uint8Array(v.buffer, v.byteOffset, v.byteLength)) };
   if (v instanceof Date) return { [TAG]: 'date', d: v.getTime() };
   if (v instanceof RegExp) return { [TAG]: 're', d: v.source, f: v.flags };
   if (v instanceof Map) return { [TAG]: 'map', d: Array.from(v, ([k, x]) => [toWire(k, depth + 1), toWire(x, depth + 1)]) };
@@ -61,7 +67,8 @@ function fromWire(v) {
   if (Object.prototype.hasOwnProperty.call(v, TAG)) {
     switch (v[TAG]) {
       case 'u8': return b64ToBytes(v.d);
-      case 'ab': { const u8 = b64ToBytes(v.d); return u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength); }
+      case 'ab': return b64ToBuffer(v.d);
+      case 'view': return VIEWS[v.k] ? new VIEWS[v.k](b64ToBuffer(v.d)) : b64ToBytes(v.d);
       case 'date': return new Date(v.d);
       case 're': return new RegExp(v.d, v.f);
       case 'map': return new Map(v.d.map(([k, x]) => [fromWire(k), fromWire(x)]));

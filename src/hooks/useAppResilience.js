@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { saveConvsJSON } from '../utils/appHelpers.jsx';
-import { convSignature, changedConvs } from '../utils/convStore.js';
+import { convSignature, changedConvs, unsavedChats } from '../utils/convStore.js';
 import { useCrossWindowConvSync } from './useCrossWindowConvSync.js';
 
 /**
@@ -63,8 +63,16 @@ export function usePersistConvs(convs, setNotice, setConvs, streamingConvIds) {
     const api = window.autobot || {};
     savedSigRef.current = new Map((Array.isArray(convs) ? convs : []).filter((c) => c && c.id).map((c) => [c.id, convSignature(c)]));
     if (typeof api.dbListConvs !== 'function') return;
-    api.dbListConvs({ limit: 1000 }).then((rows) => {
-      for (const r of Array.isArray(rows) ? rows : []) if (r && r.id) confirmedRef.current.add(String(r.id));
+    api.dbListConvs({ limit: 1000 }).then(async (rows) => {
+      if (!Array.isArray(rows)) return;
+      for (const r of rows) if (r && r.id) confirmedRef.current.add(String(r.id));
+      if (typeof api.dbListTrash !== 'function') return;
+      const trash = await api.dbListTrash(); if (!Array.isArray(trash)) return;
+      for (const c of unsavedChats(Array.isArray(convs) ? convs : [], rows, trash)) {
+        const has = confirmedRef.current.has(String(c.id)) ? await api.dbGetConv(c.id) : null;
+        if (has && Array.isArray(has.messages) && has.messages.length >= c.messages.length) continue;
+        const r = await api.dbUpsertConv(c); if (r && r.ok !== false && !r.kept) confirmedRef.current.add(c.id);
+      }
     }).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per window
   }, []);

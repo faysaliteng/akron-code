@@ -8,7 +8,7 @@
  * put into the shape of a Claude Code process (one JSON line in, one out), so that one and the same driver works with all.
  */
 const { spawn, spawnSync } = require('node:child_process'); const { EventEmitter } = require('node:events'); const fs = require('node:fs'); const os = require('node:os'); const path = require('node:path');
-const { createClaudeLines } = require('./claude-lines');
+const { createClaudeLines } = require('./claude-lines'); const firstFile = require('./first-file');
 
 const NAMES = { codex: 'Codex', grok: 'Grok', copilot: 'GitHub Copilot', cursor: 'Cursor', kimi: 'Kimi', opencode: 'OpenCode' };
 /** Codex's own tools and extras. They are handed over when the talk begins, where a version that does not know one of them passes over it; as an argument an unknown name would keep it from starting. */
@@ -90,7 +90,9 @@ function dressed(c, { kind, startMs = 45000 }, talk) {
   c.on('error', (e) => face.emit('error', e)); c.on('close', (code) => face.emit('close', code)); return face;
 }
 
-function codex(c, { dir, rules, model, effort, servers, sees, fast = false, ...o }) {
+/** The quick looks (glances.js) want the shortest time to an answer: the large model takes 1.8 s for one, its smaller sister 1.2 s, and both saw the same things. → the newest of these on this plan, or ''. */
+const quickEyes = (list, model) => (/^$|astra/i.test(model) ? ((m) => (m ? m.model || m.id : ''))((list || []).find((m) => m && !m.hidden && /-sol$/i.test(m.model || m.id) && (!Array.isArray(m.inputModalities) || m.inputModalities.includes('image')))) : '');
+function codex(c, { dir, rules, model, effort, servers, sees, fast = false, quick = false, ...o }) {
   return dressed(c, o, (me) => {
     let thread = ''; let turn = ''; let done = null; let think = effort; let why = ''; let cut = false;
     const own = (x) => !thread || !x.threadId || x.threadId === thread;
@@ -116,8 +118,8 @@ function codex(c, { dir, rules, model, effort, servers, sees, fast = false, ...o
         const who = await ask('account/read', { refreshToken: false }).catch(() => null); if (who && who.requiresOpenaiAuth && !who.account) throw new Error('not signed in');
         const open = (m) => ask('thread/start', { ...(m ? { model: m } : {}), ...(fast ? { serviceTier: 'fast' } : {}), cwd: dir, approvalPolicy: 'never', sandbox: 'read-only', ephemeral: true, baseInstructions: rules, config: codexConfig(servers) });
         // An older Codex may take a model of its own that the plan no longer has: then the one its list names for this plan.
-        const has = model ? null : ask('model/list', { limit: 100 }).then((x) => (x && x.data) || []).catch(() => []); let r = await open(model);
-        if (has && r.model) { const list = await Promise.race([has, new Promise((y) => { const t = setTimeout(() => y([]), 4000); if (t.unref) t.unref(); })]); const seen = list.filter((m) => m && !m.hidden); if (seen.length && !list.some((m) => (m.model || m.id) === r.model)) { const m = seen.find((x) => x.isDefault) || seen[0]; r = await open(m.model || m.id); } }
+        const has = model && !quick ? null : ask('model/list', { limit: 100 }).then((x) => (x && x.data) || []).catch(() => []); const soon = () => Promise.race([has, new Promise((y) => { const t = setTimeout(() => y([]), 4000); if (t.unref) t.unref(); })]); const eyes = quick ? quickEyes(await soon(), model) : ''; let r = await open(eyes || model);
+        if (has && !model && !eyes && r.model) { const list = await soon(); const seen = list.filter((m) => m && !m.hidden); if (seen.length && !list.some((m) => (m.model || m.id) === r.model)) { const m = seen.find((x) => x.isDefault) || seen[0]; r = await open(m.model || m.id); } }
         thread = (r.thread && r.thread.id) || '';
       },
       async send(content) {
@@ -196,13 +198,15 @@ function started({ kind, command, model, effort, spawnFn, env, cwd }) {
 
 const COMMANDS = { codex: ['codex'], grok: ['grok'], copilot: ['copilot'], cursor: ['cursor-agent'], kimi: ['kimi'], opencode: ['opencode'] };
 /** Where its program is on this computer; '' when it is not there. An app started from the Dock or the Start menu has no shell PATH, so the usual places are looked at too. */
-function findAgent(kind, { env = process.env, home = os.homedir(), platform = process.platform, exists = (f) => { try { return fs.statSync(f).isFile(); } catch (_) { return false; } }, names: inside = (d) => { try { return fs.readdirSync(d); } catch (_) { return []; } }, version = versionOf } = {}) {
-  const win = platform === 'win32'; const p = win ? path.win32 : path.posix; const names = (COMMANDS[kind] || []).flatMap((n) => (win ? [`${n}.exe`, `${n}.cmd`] : [n]));
-  const own = [p.join(home, '.local', 'bin'), p.join(home, `.${kind}`, 'bin')]; const shared = win ? [p.join(env.APPDATA || p.join(home, 'AppData', 'Roaming'), 'npm'), ...(env.LOCALAPPDATA ? [p.join(env.LOCALAPPDATA, 'cursor-agent')] : [])] : ['/opt/homebrew/bin', '/usr/local/bin', p.join(home, '.volta', 'bin'), p.join(home, '.npm-global', 'bin'), p.join(home, '.bun', 'bin')];
-  let first = ''; for (const d of [...String(env.PATH || env.Path || '').split(p.delimiter), ...own, ...shared]) if (!first && d && p.isAbsolute(d)) for (const n of names) if (!first && exists(p.join(d, n))) first = p.join(d, n);
+function findAgent(kind, { env = process.env, home = os.homedir(), platform = process.platform, exists, names: inside = (d) => { try { return fs.readdirSync(d); } catch (_) { return []; } }, version = versionOf } = {}) {
+  const win = platform === 'win32'; const p = win ? path.win32 : path.posix; const names = (COMMANDS[kind] || []).flatMap((n) => (win ? [`${n}.exe`, `${n}.cmd`] : [n])); if (win && kind === 'codex') names.push('codex-x86_64-pc-windows-msvc.exe', 'codex-aarch64-pc-windows-msvc.exe'); // WinGet leaves it that name where it may make no link
+  const own = [p.join(home, '.local', 'bin'), p.join(home, `.${kind}`, 'bin'), ...(kind === 'kimi' ? [p.join(home, '.kimi-code', 'bin')] : [])]; const local = env.LOCALAPPDATA || p.join(home, 'AppData', 'Local'); if (kind === 'copilot') own.push(p.join(local, 'GitHubCopilotCLI'), p.join(local, 'Programs', 'Microsoft VS Code', 'bin', 'copilot-shim')); /* WinGet's, and the one that comes with VS Code */ const winget = p.join(local, 'Microsoft', 'WinGet');
+  const shared = win ? [p.join(env.APPDATA || p.join(home, 'AppData', 'Roaming'), 'npm'), p.join(local, 'cursor-agent'), p.join(local, 'Programs', 'OpenAI', 'Codex', 'bin'), p.join(winget, 'Links'), p.join(env.ProgramFiles || 'C:\\Program Files', 'WinGet', 'Links'), p.join(local, 'pnpm'), p.join(local, 'Volta', 'bin'), p.join(home, '.bun', 'bin'), p.join(home, 'scoop', 'shims'), p.join(env.ProgramData || 'C:\\ProgramData', 'chocolatey', 'bin'), ...inside(p.join(winget, 'Packages')).filter((n) => names.some((x) => n.toLowerCase().includes(x.replace(/\.\w+$/, '')))).map((n) => p.join(winget, 'Packages', n))]
+    : ['/opt/homebrew/bin', '/usr/local/bin', p.join(home, '.volta', 'bin'), p.join(home, '.npm-global', 'bin'), p.join(home, '.bun', 'bin'), p.join(home, 'Library', 'pnpm')];
+  const pick = (all) => (exists ? all.find(exists) || '' : firstFile(all)); const first = pick([...new Set([...String(env.PATH || env.Path || '').split(p.delimiter), ...own, ...shared])].filter((d) => d && p.isAbsolute(d)).flatMap((d) => names.map((n) => p.join(d, n))));
   if (kind !== 'codex') return first;
   // OpenAI's extension for VS Code brings a Codex of its own and keeps it up to date; one that was installed by hand once may know only models that a plan no longer has.
-  const other = ['.vscode', '.vscode-insiders', '.cursor'].flatMap((x) => { const at = p.join(home, x, 'extensions'); return inside(at).filter((n) => /^openai\.chatgpt-/.test(n)).flatMap((n) => inside(p.join(at, n, 'bin')).map((m) => p.join(at, n, 'bin', m, win ? 'codex.exe' : 'codex'))); }).filter(exists);
+  const other = ['.vscode', '.vscode-insiders', '.cursor'].flatMap((x) => { const at = p.join(home, x, 'extensions'); return inside(at).filter((n) => /^openai\.chatgpt-/.test(n)).flatMap((n) => inside(p.join(at, n, 'bin')).map((m) => p.join(at, n, 'bin', m, win ? 'codex.exe' : 'codex'))); }).filter((f) => pick([f]));
   if (!other.length) return first; const rank = (f) => (/(\d+)\.(\d+)\.(\d+)/.exec(version(f) || '') || [0, 0, 0, 0]).slice(1).map(Number); const newer = (a, b) => { const x = rank(a); const y = rank(b); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i]; return false; };
   return other.reduce((best, f) => (!best || newer(f, best) ? f : best), first);
 }
@@ -240,7 +244,7 @@ async function agentModels({ kind, command, spawnFn = spawn, env = process.env, 
  */
 function createCliLines({ kind, command, model = '', effort = 'low', harder = 'high', fast = false, sees = true, startMs = 45000, spawnFn = spawn, env = process.env, home = os.homedir(), ...rest }) {
   if (!NAMES[kind]) throw new Error(`There is no way to ${kind}.`); const name = NAMES[kind]; allowed(kind, model);
-  const open = ({ dir, rules }) => (kind === 'codex' ? codex : acp)(started({ kind, command, model, effort, spawnFn, env, cwd: dir }), { dir, rules, model, effort, kind, sees, fast, startMs, servers: kind === 'codex' ? serversOf(env, home) : [] });
+  const open = ({ dir, rules, quick = false }) => (kind === 'codex' ? codex : acp)(started({ kind, command, model, effort, spawnFn, env, cwd: dir }), { dir, rules, quick, model, effort: quick ? 'low' : effort, kind, sees, fast, startMs, servers: kind === 'codex' ? serversOf(env, home) : [] });
   return createClaudeLines({ ...rest, command, model, effort, harder, env, open, name, plain: (t) => wordsFor(name, t) });
 }
 /** Does it answer, signed in and with this model? One word is asked for; nothing of the screen is sent. → what it said; throws what is wrong. */

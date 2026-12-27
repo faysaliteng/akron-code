@@ -64,3 +64,18 @@ export function changedConvs(convs, savedSig, busyIds = new Set()) {
   }
   return out;
 }
+
+/**
+ * Chats this window holds and the database does not, or only an older state of them: the app ended before the save that
+ * comes 1.5 s after a change. `rows` is the database's list (newest first, at most `limit`), `trash` what was deleted
+ * there, also on another device: that stays deleted. Pure. One the database has too may be longer there: compare first.
+ */
+export function unsavedChats(convs, rows, trash = [], limit = 1000) {
+  const at = new Map(rows.map((r) => [String(r.id), Number(r.updated_at) || 0])); const gone = new Set(trash.map((r) => String(r.id)));
+  const oldest = rows.length < limit ? -1 : Math.min(...rows.filter((r) => !r.pinned).map((r) => Number(r.updated_at) || 0));
+  return convs.filter((c) => {
+    if (!c || !c.id || c.slim || !Array.isArray(c.messages) || !c.messages.length || gone.has(String(c.id))) return false;
+    const last = c.messages[c.messages.length - 1] || {}; const mine = Math.max(Number(c.updatedAt) || 0, Number(c.ts) || 0, Number(last.ts || last.createdAt) || 0); const theirs = at.get(String(c.id));
+    return theirs === undefined ? mine > oldest : mine > theirs;
+  });
+}

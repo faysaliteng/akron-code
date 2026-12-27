@@ -147,3 +147,22 @@ test('Message confirms attachment copies through the notice event App listens to
   assert.match(msg.slice(0, 2000), /const setNotice = \(text\) => window\.dispatchEvent\(new CustomEvent\('akron:notice'/);
   assert.match(app, /window\.addEventListener\('akron:notice', onNotice\)/);
 });
+
+// The back end too (26 Dec 2026): `/diff` never showed a difference, because autobot:gitRun read `winSec`, which only other
+// handlers of that file had; and the AIs of the free router on this computer were never offered to the extension in the
+// user's Chrome, because electron/main.js read `orchRouter`. A catch hid both. Code that runs inside a page names the page's own things.
+test('every name the back end uses is defined', { skip: !parser || !traverse }, () => {
+  const NODE = new Set([...Object.getOwnPropertyNames(globalThis), 'require', 'module', 'exports', '__dirname', '__filename', 'arguments', 'NaN', 'Infinity', 'undefined']);
+  const PAGE = new Set('chrome name parent top frames scrollBy scrollTo scrollX scrollY innerWidth HTMLSelectElement HTMLAnchorElement HTMLImageElement HTMLVideoElement HTMLAudioElement InputEvent PointerEvent WheelEvent ClipboardEvent DataTransfer Clipboard CSSStyleSheet addEventListener'.split(' '));
+  const files = (dir) => fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? (/^(node_modules|cli|ide-extensions)$/.test(e.name) ? [] : files(path.join(dir, e.name))) : (/\.c?js$/.test(e.name) ? [path.join(dir, e.name)] : [])));
+  const bad = [];
+  for (const file of ['electron', 'swoopdive/src', 'src-tauri/sidecar'].flatMap(files)) {
+    const text = fs.readFileSync(path.join(ROOT, file), 'utf8'); let ast;
+    try { ast = parser.parse(text, { sourceType: 'script', allowReturnOutsideFunction: true }); } catch (_) { ast = parser.parse(text, { sourceType: 'module' }); }
+    traverse(ast, { Program(p) {
+      for (const [name, node] of Object.entries(p.scope.globals)) if (!NODE.has(name) && !BROWSER.has(name) && !PAGE.has(name) && !new RegExp(`typeof ${name.replace('$', '\\$')}\\b`).test(text)) bad.push(`${file}:${node.loc.start.line} ${name}`);
+      p.stop();
+    } });
+  }
+  assert.deepStrictEqual(bad, []);
+});

@@ -29,7 +29,7 @@ import Foundation
 import ScreenCaptureKit
 import Vision
 
-let HELPER_VERSION = "1.28.0" // 1.28.0: before every stroke of a text it is looked whether the window and the field are still those of the first one, and `type` says how much went out (`sent`, `left`, `into`), goes back there (`back`) and puts a password only into a field for one (`secret`). 1.27.0: one window only, which screen; a question of the system for a permission or a password is worked in like any other window, unless a request says `leave`; 1.24.2: a window is not woken while the button is held in it; 1.24.1: a click made ready also arrives after the person has changed to another app; 1.24.0: a thing is followed and places are watched beside the person too, with a pointer of its own: moves, clicks and keys go to the window that is worked in, never to the mouse or the keyboard of the person. 1.23.0: `react_start` with `to: "follow"`: the pointer stays on a thing that moves. 1.22.0: two keystrokes that no key has never follow each other (" a" and " b" of "a bad" were overtaken by the letters after them); while something is pulled on a web page with a pointer of its own, the page is told that the button is down. 1.21.0: a stream that ends by itself (locked screen, sleeping display, the user, the permission) says so and gives no picture of before; no click and no key into a locked screen; `hide`, programs whose windows are black in every picture and whose words are left out. 1.20.1: a window that only floats where menus do (SwoopDive's own box) is no open menu, so no click waits for it to close. 1.20.0: a tree asks for the actions of an element only where they say something new, and the page of an Electron program is asked for every five seconds and not with every question. 1.19.0: the keys of the number pad; `real`, modifiers pressed for a program that draws itself while the person works beside it. 1.18.0: `paste`, a long text at once; modifiers pressed as keys of their own. 1.17.0: `prose`, words that macOS does not correct. 1.16.1: `host`, the program whose floating window no click is meant for. 1.16.0: an identity of its own (Info.plist) together with `hush`. 1.15.3: a line may take its time; `hush`. 1.15.2: one process at a time prepares the word reader, and reading what came and went has a limit. 1.15.1: the arrow is lent to programs that ask macOS for it; dialogs of an app that another program started. 1.15.0: `shapes` with `marks` (small drawings that stand alone) and with `cuts` (small parts of the picture for the recogniser of icons); 1.14.1: long keys, lines and turns end with the stop, files dragged beside the person; 1.14.0: `click` with `pressMs`, `drag` with `restMs`; 1.13.2: `shapes` with `page` and `stays` says when that page is gone; 1.13.1: also while it waits; 1.13.0: a reflex ends before its next click when the page it began on is gone (`react_start` with `page`); 1.12.0: `type` with `holdMs`; 1.11.0: the words are read along while the screen changes (`ocr` with `live`), a quick reader until the accurate one is ready; 1.10.0: `ocr` reads again only what changed, `react_start`/`react_status`/`react_stop`, `shapes`, `turn`; 1.9.0: `hold`, `through`, `ax_node` with `show`; 1.8.0: `menus`, `ocr` with `find`, the word reader is loaded ahead; 1.6.0: `--badge`, `excludePid`; 1.7.0: `patch`, `ocr`, `type` with `chunks`, the display with the window in front
+let HELPER_VERSION = "1.29.0" // 1.29.0: `--record` tells what the user does by hand, by the names of the controls, so that it can be repeated as steps (Record.swift); 1.28.0: before every stroke of a text it is looked whether the window and the field are still those of the first one, and `type` says how much went out (`sent`, `left`, `into`), goes back there (`back`) and puts a password only into a field for one (`secret`). 1.27.0: one window only, which screen; a question of the system for a permission or a password is worked in like any other window, unless a request says `leave`; 1.24.2: a window is not woken while the button is held in it; 1.24.1: a click made ready also arrives after the person has changed to another app; 1.24.0: a thing is followed and places are watched beside the person too, with a pointer of its own: moves, clicks and keys go to the window that is worked in, never to the mouse or the keyboard of the person. 1.23.0: `react_start` with `to: "follow"`: the pointer stays on a thing that moves. 1.22.0: two keystrokes that no key has never follow each other (" a" and " b" of "a bad" were overtaken by the letters after them); while something is pulled on a web page with a pointer of its own, the page is told that the button is down. 1.21.0: a stream that ends by itself (locked screen, sleeping display, the user, the permission) says so and gives no picture of before; no click and no key into a locked screen; `hide`, programs whose windows are black in every picture and whose words are left out. 1.20.1: a window that only floats where menus do (SwoopDive's own box) is no open menu, so no click waits for it to close. 1.20.0: a tree asks for the actions of an element only where they say something new, and the page of an Electron program is asked for every five seconds and not with every question. 1.19.0: the keys of the number pad; `real`, modifiers pressed for a program that draws itself while the person works beside it. 1.18.0: `paste`, a long text at once; modifiers pressed as keys of their own. 1.17.0: `prose`, words that macOS does not correct. 1.16.1: `host`, the program whose floating window no click is meant for. 1.16.0: an identity of its own (Info.plist) together with `hush`. 1.15.3: a line may take its time; `hush`. 1.15.2: one process at a time prepares the word reader, and reading what came and went has a limit. 1.15.1: the arrow is lent to programs that ask macOS for it; dialogs of an app that another program started. 1.15.0: `shapes` with `marks` (small drawings that stand alone) and with `cuts` (small parts of the picture for the recogniser of icons); 1.14.1: long keys, lines and turns end with the stop, files dragged beside the person; 1.14.0: `click` with `pressMs`, `drag` with `restMs`; 1.13.2: `shapes` with `page` and `stays` says when that page is gone; 1.13.1: also while it waits; 1.13.0: a reflex ends before its next click when the page it began on is gone (`react_start` with `page`); 1.12.0: `type` with `holdMs`; 1.11.0: the words are read along while the screen changes (`ocr` with `live`), a quick reader until the accurate one is ready; 1.10.0: `ocr` reads again only what changed, `react_start`/`react_status`/`react_stop`, `shapes`, `turn`; 1.9.0: `hold`, `through`, `ax_node` with `show`; 1.8.0: `menus`, `ocr` with `find`, the word reader is loaded ahead; 1.6.0: `--badge`, `excludePid`; 1.7.0: `patch`, `ocr`, `type` with `chunks`, the display with the window in front
 
 // MARK: - Output
 
@@ -38,9 +38,9 @@ func bad(_ code: String, _ message: String) -> HelperError { HelperError(code: c
 
 func send(_ obj: [String: Any]) {
     let data = (try? JSONSerialization.data(withJSONObject: obj, options: [])) ?? Data("{\"ok\":false,\"code\":\"encode\"}".utf8)
-    FileHandle.standardOutput.write(data)
-    FileHandle.standardOutput.write(Data("\n".utf8))
+    sending.lock(); FileHandle.standardOutput.write(data + Data("\n".utf8)); sending.unlock()
 }
+let sending = NSLock() // an answer that was worked out aside may come in the middle of another one
 
 func sleepMs(_ ms: Double) { if ms > 0 { usleep(useconds_t(ms * 1000)) } }
 func num(_ v: Any?, _ d: Double = 0) -> Double {
@@ -126,11 +126,38 @@ func glide(_ req: [String: Any]) {
 }
 /// The wait of a long press or a rest. It ends early when anything comes in (the user has stopped it) or when the program that started this one is gone, so the button never stays down.
 func holdOn(_ ms: Double) {
+    if let i = inbox { i.rest(Swift.min(ms, 10000)); return }
     var p = pollfd(fd: 0, events: Int16(POLLIN), revents: 0)
     _ = poll(&p, 1, Int32(Swift.min(ms, 10000)))
 }
 /// The same, asked between two points of a long line or a long turn.
-func calledOff() -> Bool { var p = pollfd(fd: 0, events: Int16(POLLIN), revents: 0); return poll(&p, 1, 0) > 0 }
+func calledOff() -> Bool { if let i = inbox { return i.calls }; var p = pollfd(fd: 0, events: Int16(POLLIN), revents: 0); return poll(&p, 1, 0) > 0 }
+/// What comes in, read by a thread of its own. The eyes of a program (`eyes`) and words that are read for it (`aside`) are answered beside everything else; a look that takes long goes aside too, so that the hand of a program
+/// does not wait for it. All the rest keeps its order, and so does a look with what acts before and after it.
+var inbox: Inbox? = nil
+final class Inbox {
+    static let looks: Set<String> = ["ax_tree", "shapes", "ocr"]
+    private let c = NSCondition(); private var list: [[String: Any]] = [], over = false, rings = 0, hands = 0, seen = 0, seenHands = 0, byHand = false
+    private static let lane = DispatchSpecificKey<Bool>()
+    let eyes = DispatchQueue(label: "eyes", qos: .userInteractive), aside = DispatchQueue(label: "aside", qos: .userInitiated), looking = DispatchQueue(label: "looking", qos: .userInitiated), looks = DispatchGroup()
+    init() { for q in [eyes, aside, looking] { q.setSpecific(key: Inbox.lane, value: true) } }
+    /// One line. An empty one is no request: it only calls off what is going on.
+    func came(_ line: String, _ answer: @escaping ([String: Any]) -> Void) {
+        if line.trimmingCharacters(in: .whitespaces).isEmpty { c.lock(); rings += 1; hands += 1; c.broadcast(); c.unlock(); return }
+        guard let data = line.data(using: .utf8), let req = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { send(["ok": false, "code": "bad_json", "error": "request is not a JSON object"]); return }
+        let cmd = text(req["cmd"]); if cmd == "eyes" { eyes.async { autoreleasepool { answer(req) } }; return }; if cmd == "ocr", req["part"] != nil, (req["aside"] as? Bool) == true { aside.async { autoreleasepool { answer(req) } }; return }
+        c.lock(); list.append(req); if !Inbox.looks.contains(cmd) { rings += 1 }; if cmd == "hand" { hands += 1 }; c.broadcast(); c.unlock()
+    }
+    func ends() { c.lock(); over = true; c.broadcast(); c.unlock() }
+    /// The next one for the main thread, or nil: whoever started this helper is gone.
+    func next() -> [String: Any]? {
+        c.lock(); defer { c.unlock() }; while list.isEmpty && !over { c.wait() }; guard !list.isEmpty else { return nil }; let r = list.removeFirst(); byHand = text(r["cmd"]) == "hand"
+        seen = rings - list.filter { !Inbox.looks.contains(text($0["cmd"])) }.count; seenHands = hands - list.filter { text($0["cmd"]) == "hand" }.count; return r
+    }
+    private var rung: Bool { over || (byHand ? hands > seenHands : rings > seen) }
+    var calls: Bool { c.lock(); defer { c.unlock() }; return DispatchQueue.getSpecific(key: Inbox.lane) == true ? over : rung }
+    func rest(_ ms: Double) { let end = Date().addingTimeInterval(ms / 1000), side = DispatchQueue.getSpecific(key: Inbox.lane) == true; c.lock(); defer { c.unlock() }; while !(side ? over : rung), c.wait(until: end) {} }
+}
 /// When a file, a picture or a card is dragged, macOS runs the drag itself, and it follows the person's real arrow as well: what lies under that one comes to the front, and the
 /// thing falls in there. So from the moment such a drag has begun the real arrow comes along to the drop, and goes back after it. Not while the person moves it.
 final class DragEscort {
@@ -179,6 +206,10 @@ final class Grip {
     private static var pane: NSPanel?
     private static let away = NSPoint(x: -4000, y: -4000)
     private(set) var on = false, laid = false, home = CGPoint.zero; private let one = NSLock()
+    /// When a button last came up on a page. A program reads an event a moment after it was sent, and asks macOS only then which buttons are down: a hold that began 15 ms after the last one ended made
+    /// Safari take that "up" for a move with the button still held, and the page then knew of no new press either.
+    static var upAt = Date.distantPast; static let gap = 0.06
+    static func settle() { let left = gap - Date().timeIntervalSince(upAt); if left > 0, left <= gap { sleepMs(left * 1000) } }
     /// Set up once and then only moved: to open a window for every pull costs up to half a second now and then.
     static func ready() {
         guard pane == nil else { return }
@@ -189,7 +220,7 @@ final class Grip {
     }
     init(_ wanted: Bool) {
         guard wanted, beside, aimed != nil, playPosted == nil, CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: .mouseMoved) > 0.7, !CGEventSource.buttonState(.combinedSessionState, button: .left), let c = CGEvent(source: nil)?.location, let main = NSScreen.screens.first else { return }
-        Grip.ready(); guard let p = Grip.pane else { return }
+        Grip.settle(); Grip.ready(); guard let p = Grip.pane else { return }
         let at = NSPoint(x: c.x, y: main.frame.height - c.y); p.setFrameOrigin(NSPoint(x: at.x - 7, y: at.y - 7)); RunLoop.main.run(until: Date().addingTimeInterval(0.001))
         for _ in 0..<15 where !on { if NSWindow.windowNumber(at: at, belowWindowWithWindowNumber: 0) == p.windowNumber { on = true } else { sleepMs(2) } }
         if !on { p.setFrameOrigin(Grip.away); return }
@@ -204,6 +235,9 @@ final class Grip {
     var taken: Bool { guard on else { return false }; if let c = CGEvent(source: nil)?.location, hypot(c.x - home.x, c.y - home.y) > 3 { return true }; return !CGEventSource.buttonState(.combinedSessionState, button: .left) }
     /// The button comes up at once, from any thread; the small window goes away with `open`.
     func letGo() { one.lock(); let was = on; on = false; one.unlock(); if was { send(.leftMouseUp, CGEvent(source: nil)?.location ?? .zero) } }
+    /// Before the button comes up on the page. A page is told with that, too, whether a button is still down, and Safari asks macOS for it: on a page where nothing went on, our "up" was read while this one was
+    /// still held, so for the page the button had never come up, and it did not count the next press as one.
+    func before() { let was = on; letGo(); if was { for _ in 0..<20 where CGEventSource.buttonState(.combinedSessionState, button: .left) { sleepMs(1) } } }
     /// Also as soon as something is carried (a card, a file): macOS runs that itself from there on, and with the button held elsewhere the thing would not be let go in its place.
     func open() {
         letGo(); guard laid else { return }; laid = false
@@ -1092,7 +1126,7 @@ var ownEvents = 0, pressedAt: Date? = nil // since when a button of SwoopDive's 
 func postOwn(_ type: CGEventType, _ p: CGPoint, _ b: CGMouseButton, clicks: Int64, to w: ScreenWindow) {
     let kinds: [CGEventType: NSEvent.EventType] = [.mouseMoved: .mouseMoved, .leftMouseDown: .leftMouseDown, .leftMouseUp: .leftMouseUp, .leftMouseDragged: .leftMouseDragged, .rightMouseDown: .rightMouseDown, .rightMouseUp: .rightMouseUp, .rightMouseDragged: .rightMouseDragged, .otherMouseDown: .otherMouseDown, .otherMouseUp: .otherMouseUp, .otherMouseDragged: .otherMouseDragged]
     if Asker.bars(type, p, to: w.pid) { return }
-    if [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(type) { pressedAt = Date() } else if [.leftMouseUp, .rightMouseUp, .otherMouseUp].contains(type) { pressedAt = nil }
+    if [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(type) { pressedAt = Date() } else if [.leftMouseUp, .rightMouseUp, .otherMouseUp].contains(type) { pressedAt = nil; Grip.upAt = Date() }
     if playPosted != nil { playPosted!.append(["type": Int(type.rawValue), "to": Int(w.pid), "own": true, "win": w.id, "x": Int(p.x), "y": Int(p.y)]); return }
     let down = [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(type)
     if down { ownEvents += 1 }
@@ -1796,6 +1830,7 @@ final class WatchState {
     var changeFrame = 0          // the last frame with a change the luma grid sees (a blinking caret is not one)
     var keptFrame = 0            // the id (frame count) of the kept pixels, so a command can say which picture it was based on
     var keptAt = Date(timeIntervalSince1970: 0)
+    var shownAt = Date(timeIntervalSince1970: 0) // when the kept picture stood on the screen, which is a little before it was kept
     var pointsW = 0.0, pointsH = 0.0
     var originX = 0.0, originY = 0.0   // 1.5.0: a cropped capture's top-left in screen points
     var fps = 0.0
@@ -1853,7 +1888,7 @@ final class WatchOutput: NSObject, SCStreamOutput, SCStreamDelegate {
         watch.lock.lock(); defer { watch.lock.unlock() }
         if !over.isEmpty { return } // a late one, of before the end
         watch.veil = hidden
-        if past.on { past.see(p, w, h, stride, g, (hidden.now + hidden.near).map { $0.box }, at: Past.when(shown)) }
+        if past.on { past.see(p, w, h, stride, g, (hidden.now + hidden.near).map { $0.box }, at: Past.when(shown)) }; if past.on || player.looks { movers.see(p, w, h, stride, at: Past.when(shown)) }
         if diary.on { diary.see(p, w, h, stride, before: watch.width == w && watch.height == h ? watch.bgra : []) }
         var changed = 0
         if watch.grid.count == g.count { for i in 0..<g.count where abs(Int(watch.grid[i]) - Int(g[i])) > 10 { changed += 1 } } else { changed = g.count }
@@ -1870,7 +1905,7 @@ final class WatchOutput: NSObject, SCStreamOutput, SCStreamDelegate {
                 for row in 0..<h { memcpy(dst.baseAddress! + row * w * 4, p + row * stride, w * 4) }
             }
             watch.bgra = copy; watch.width = w; watch.height = h
-            watch.keptFrame = watch.frames; watch.keptAt = watch.lastFrameAt
+            watch.keptFrame = watch.frames; watch.keptAt = watch.lastFrameAt; watch.shownAt = Past.when(shown)
         }
     }
     var over = "" // why this stream has ended; under the lock of `watch`
@@ -2136,7 +2171,7 @@ final class Reflex {
     static func isGone(_ page: AXUIElement) -> Bool { var v: AnyObject? = nil; return AXUIElementCopyAttributeValue(page, kAXRoleAttribute as CFString, &v) == .invalidUIElement }
     /// Twice as many pictures while a reflex waits.
     func speed(_ fast: Bool) {
-        let fast = fast || follow.on || lookouts.on
+        let fast = fast || follow.on || lookouts.on || player.looks
         guard #available(macOS 12.3, *), let s = watchStream as? SCStream, let c = watchConfig as? SCStreamConfiguration else { return }
         c.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(fast ? 60 : Swift.max(1, watch.fps))); s.updateConfiguration(c) { _ in }
     }
@@ -2393,6 +2428,13 @@ final class Track {
     struct Like { var at: (x: Double, y: Double), pace = (x: 0.0, y: 0.0), missed = 0.0, seen = 1, odd = 0.0 } // `odd`: how much its middle differs from that of the thing
     var trail: [(at: Date, x: Double, y: Double)] = [] // where it was in the last seconds
     /// Is this the thing that was at that place at that time?
+    /// What went evenly until something came over it goes on under that: where it must be by now. Its last moments before that do not count, for then it was half covered already.
+    func under(_ now: Date) -> (x: Double, y: Double, vx: Double, vy: Double)? {
+        guard now.timeIntervalSince(seenAt) < 6, let l = trail.last(where: { seenAt.timeIntervalSince($0.at) >= 0.25 }), let f = trail.first(where: { l.at.timeIntervalSince($0.at) <= 1.2 }) else { return nil }
+        let s = l.at.timeIntervalSince(f.at); if s < 0.45 { return nil }; let vx = (l.x - f.x) / s, vy = (l.y - f.y) / s; if hypot(vx, vy) < 3 { return nil }
+        for q in trail where q.at > f.at && q.at < l.at { let d = q.at.timeIntervalSince(f.at); if hypot(q.x - f.x - vx * d, q.y - f.y - vy * d) > 2 + 0.06 * hypot(vx, vy) * s { return nil } }
+        let d = now.timeIntervalSince(l.at); return (l.x + vx * d, l.y + vy * d, vx / 1000, vy / 1000)
+    }
     func was(_ x: Double, _ y: Double, _ then: Date) -> Bool { trail.min { abs($0.at.timeIntervalSince(then)) < abs($1.at.timeIntervalSince(then)) }.map { abs($0.at.timeIntervalSince(then)) < 0.25 && hypot($0.x - x, $0.y - y) <= reach * 1.3 } ?? false }
     var others: [Like] = [], wrong = 0.0, odder = 0.0, own = 0.0, hidAt = Date.distantPast // `own`: how much the thing itself mostly differs from how its middle looked at first
     /// The middle of the thing, looked at closely: a letter, a number, a face on things that are the same otherwise.
@@ -2407,9 +2449,78 @@ final class Track {
         for j in -2...2 { for i in -2...2 { b = Swift.min(b, Track.off(p, w, h, stride, fine, Track.weight, steps, Int((x + Double(i) * grain).rounded()), Int((y + Double(j) * grain).rounded()), most: b)) } }
         return Swift.min(1, b / (contrast * 1.2))
     }
+    /// A thing as a whole, with its edge: a card with a caption, a field in a box. What is held with the button down often gets something drawn over it by the
+    /// program itself; so every point counts only up to a limit, and what is left of the thing around the cover says where it is.
+    struct Whole {
+        var name = "", dx = 0.0, dy = 0.0, wide = 0.0, high = 0.0 // its middle, seen from the place that is followed; half its size
+        var ox: [Int] = [], oy: [Int] = [], c: [Int32] = [], stand = 0.9
+        static let cap: Int32 = 96
+        init(_ p: UnsafePointer<UInt8>, _ w: Int, _ h: Int, _ stride: Int, _ box: (x0: Double, y0: Double, x1: Double, y1: Double), at: (x: Double, y: Double), _ pt: Double) {
+            let mx = (box.x0 + box.x1) / 2, my = (box.y0 + box.y1) / 2; dx = mx - at.x; dy = my - at.y; wide = (box.x1 - box.x0) / 2 + 5 * pt; high = (box.y1 - box.y0) / 2 + 5 * pt
+            let nx = Swift.max(8, Swift.min(64, Int(wide * 2 / (3 * pt)))), ny = Swift.max(8, Swift.min(40, Int(high * 2 / (3 * pt))))
+            for j in 0..<ny { for i in 0..<nx { let a = Int((-wide + 2 * wide * Double(i) / Double(nx - 1)).rounded()), b = Int((-high + 2 * high * Double(j) / Double(ny - 1)).rounded()), xx = Swift.max(0, Swift.min(w - 1, Int(mx.rounded()) + a)), yy = Swift.max(0, Swift.min(h - 1, Int(my.rounded()) + b)), q = yy * stride + xx * 4; ox.append(a); oy.append(b); c.append(Int32(p[q])); c.append(Int32(p[q + 1])); c.append(Int32(p[q + 2])) } }
+            stand = [(1.1, 0.0), (-1.1, 0.0), (0.0, 1.3), (0.0, -1.3)].map { d in cost(p, w, h, stride, Int(mx + d.0 * wide * 2), Int(my + d.1 * high * 2), 1) }.sorted()[1]
+        }
+        /// 0: just as it looked, 1: nothing of it. `every`: only each so-manieth point is looked at.
+        func cost(_ p: UnsafePointer<UInt8>, _ w: Int, _ h: Int, _ stride: Int, _ x: Int, _ y: Int, _ every: Int) -> Double {
+            var s: Int32 = 0, n: Int32 = 0; let cap = Whole.cap
+            ox.withUnsafeBufferPointer { ox in oy.withUnsafeBufferPointer { oy in c.withUnsafeBufferPointer { c in
+                var i = 0; while i < ox.count { let xx = x + ox[i], yy = y + oy[i]; n += 1; if xx < 0 || yy < 0 || xx >= w || yy >= h { s += cap } else { let q = yy * stride + xx * 4, m = i * 3; s += Swift.min(cap, abs(Int32(p[q]) - c[m]) + abs(Int32(p[q + 1]) - c[m + 1]) + abs(Int32(p[q + 2]) - c[m + 2])) }; i += every }
+            } } }
+            return Double(s) / Double(Swift.max(1, n) * cap)
+        }
+        /// The best place of its middle within `far` of a point, and how well it fits there.
+        func best(_ p: UnsafePointer<UInt8>, _ w: Int, _ h: Int, _ stride: Int, _ x: Double, _ y: Double, far: Double, _ pt: Double) -> (x: Double, y: Double, cost: Double) {
+            let step = Swift.max(1, Int((far > 60 * pt ? 5 : 3) * pt)), every = far > 60 * pt ? 7 : 3, n = Int((far / Double(step)).rounded(.up)); var few: [(x: Int, y: Int, cost: Double)] = []
+            for j in -n...n { for i in -n...n { let xx = Int(x.rounded()) + i * step, yy = Int(y.rounded()) + j * step, d = hypot(Double(i), Double(j)) / Double(n + 1); if d > 1 { continue }; let o = cost(p, w, h, stride, xx, yy, every) + d * 0.03; if few.count < 5 { few.append((xx, yy, o)) } else if let m = few.indices.max(by: { few[$0].cost < few[$1].cost }), o < few[m].cost { few[m] = (xx, yy, o) } } }
+            var b = (x: x, y: y, cost: 9.0)
+            for f in few { var c = (x: f.x, y: f.y, cost: cost(p, w, h, stride, f.x, f.y, 1)), s = Swift.max(1, step / 2); while true { let m = c; for a in -1...1 { for e in -1...1 where a != 0 || e != 0 { let o = cost(p, w, h, stride, m.x + a * s, m.y + e * s, 1); if o < c.cost { c = (m.x + a * s, m.y + e * s, o) } } }; if c.x == m.x && c.y == m.y { if s == 1 { break }; s /= 2 } }; if c.cost < b.cost { b = (Double(c.x), Double(c.y), c.cost) } }
+            return b
+        }
+    }
+    var whole: Whole? = nil
+    /// The box of what a place belongs to: from the thing at it outwards, as long as something of one color lies around it that is itself no ground.
+    static func holder(_ p: UnsafePointer<UInt8>, _ w: Int, _ h: Int, _ from: (x0: Double, y0: Double, x1: Double, y1: Double), _ box: (x0: Int, y0: Int, x1: Int, y1: Int), _ kx: Double) -> (x0: Double, y0: Double, x1: Double, y1: Double)? {
+        var b = from, found = false; let s = Double(Swift.max(1, w / Reflex.grain)), most: Double = Double((box.x1 - box.x0) * (box.y1 - box.y0)) * 0.3
+        func far(_ a: (Int, Int, Int), _ c: (Int, Int, Int)) -> Int { abs(a.0 - c.0) + abs(a.1 - c.1) + abs(a.2 - c.2) }
+        for _ in 0..<3 {
+            let g: Double = 4 * kx, mx: Double = (b.x0 + b.x1) / 2, my: Double = (b.y0 + b.y1) / 2, l: Double = b.x0 - g, r: Double = b.x1 + g, o: Double = b.y0 - g, u: Double = b.y1 + g
+            let at: [(Double, Double)] = [(l, my), (r, my), (mx, o), (mx, u), (l, o), (r, u)]; var round: [(Int, Int, Int)] = []
+            for q in at where q.0 > 2 && q.1 > 2 && q.0 < Double(w - 3) && q.1 < Double(h - 3) { round.append(Reflex.mean(p, w, h, w * 4, Int(q.0), Int(q.1), 1)) }
+            var c: (Int, Int, Int)? = nil, many = 2; for q in round { let n = round.filter { far($0, q) <= 40 }.count; if n > many { many = n; c = q } }; guard let ground = c else { break }
+            var least: (x0: Double, y0: Double, x1: Double, y1: Double)? = nil, size = Double.infinity
+            for f in Reflex.things(p, w, h, w * 4, ground, box.x0, box.y0, box.x1, box.y1, near: 44) { let x0 = Double(f.x0), y0 = Double(f.y0), x1 = Double(f.x1) + s, y1 = Double(f.y1) + s; if x0 <= b.x0, x1 >= b.x1, y0 <= b.y0, y1 >= b.y1 { let k: Double = (x1 - x0) * (y1 - y0); if k < size { size = k; least = (x0, y0, x1, y1) } } }
+            guard let n = least, size <= most, n.x1 - n.x0 <= 460 * kx, n.y1 - n.y0 <= 340 * kx else { break }
+            b = n; found = true
+        }
+        return found ? b : nil
+    }
+    /// What is held at a place that lies in something larger of its own: that thing, seen as a whole. Nil for one that stands by itself.
+    static func card(_ p: UnsafePointer<UInt8>, _ w: Int, _ h: Int, _ at: (x: Double, y: Double), _ box: (x0: Int, y0: Int, x1: Int, y1: Int), _ kx: Double) -> (Whole, (x: Double, y: Double))? {
+        // The point may lie on a letter: the ground of the thing is the color that most of what is near it has.
+        var near: [(Int, Int, Int)] = []; for j in -2...2 { for i in -2...2 { let x = Int(at.x + Double(i) * 6 * kx), y = Int(at.y + Double(j) * 4 * kx); if x > 1, y > 1, x < w - 2, y < h - 2 { near.append(Reflex.mean(p, w, h, w * 4, x, y, 0)) } } }
+        func far(_ a: (Int, Int, Int), _ c: (Int, Int, Int)) -> Int { abs(a.0 - c.0) + abs(a.1 - c.1) + abs(a.2 - c.2) }
+        var c: (Int, Int, Int)? = nil, many = 0; for q in near { let n = near.filter { far($0, q) <= 40 }.count; if n > many { many = n; c = q } }; guard let ground = c else { return nil }
+        let s = Double(Swift.max(1, w / Reflex.grain)), r: Double = 12 * kx
+        for o in Reflex.things(p, w, h, w * 4, ground, box.x0, box.y0, box.x1, box.y1, near: 50) {
+            let x0 = Double(o.x0), y0 = Double(o.y0), x1 = Double(o.x1) + s, y1 = Double(o.y1) + s; if x0 > at.x + r || x1 < at.x - r || y0 > at.y + r || y1 < at.y - r || x1 - x0 < 14 * kx || y1 - y0 < 10 * kx || x1 - x0 > 460 * kx || y1 - y0 > 340 * kx { continue }
+            guard let b = holder(p, w, h, (x0, y0, x1, y1), box, kx) else { continue }
+            let mid = (x: (x0 + x1) / 2, y: (y0 + y1) / 2); return (Whole(p, w, h, w * 4, b, at: mid, kx), mid)
+        }
+        return nil
+    }
+    private func more(_ g: Whole, _ p: UnsafePointer<UInt8>, _ w: Int, _ h: Int, _ stride: Int, _ dt: Double, _ gone: Double, _ pt: Double, _ now: Date) -> Bool {
+        var to: (x: Double, y: Double) = at; if !first { to.x += pace.x * dt; to.y += pace.y * dt }
+        var far: Double = 230 * pt * Swift.max(1, Swift.min(2.5, age * 2)); if !first { let more: Double = gone > 0.1 ? Swift.min(220, gone * 420) : 0; far = (16 + more) * pt + hypot(pace.x, pace.y) * dt * 0.7 }
+        let b = g.best(p, w, h, stride, to.x + g.dx, to.y + g.dy, far: far, pt), here = b.cost < g.stand - (first ? 0.3 : 0.1)
+        if !here { if !first, gone < 0.7 { at = (Swift.max(Double(box.x0), Swift.min(Double(box.x1), to.x)), Swift.max(Double(box.y0), Swift.min(Double(box.y1), to.y))); let k = gone * 1000 < 200 ? 1.0 : exp(-dt / 200); pace = (pace.x * k, pace.y * k); return gone < 0.25 }; return false }
+        let nx: Double = b.x - g.dx, ny: Double = b.y - g.dy; if !first, dt >= 4 { let vx: Double = (nx - at.x) / dt, vy: Double = (ny - at.y) / dt; pace.x += (vx - pace.x) * 0.5; pace.y += (vy - pace.y) * 0.5 }
+        if hypot(nx - at.x, ny - at.y) > 1.5 * pt { movedAt = now; moved = true }; at = (nx, ny); seenAt = now; first = false; return true
+    }
     /// One picture more: where the thing is now. False: it is not to be seen; for a moment it is taken to go on as it went.
     func next(_ p: UnsafePointer<UInt8>, _ w: Int, _ h: Int, _ stride: Int, _ shown: UInt64, _ pt: Double, _ now: Date) -> Bool {
         let dt = wasAt > 0 && shown > wasAt ? Swift.max(8, Swift.min(200, Double(shown - wasAt) * Reflex.tick)) : 0; /* no screen is faster than 8 ms */ wasAt = shown; let gone = now.timeIntervalSince(seenAt)
+        if let g = whole { return more(g, p, w, h, stride, dt, gone, pt, now) }
         // The first look may be for a thing that has gone on since the picture the AI saw.
         if first {
             let far = 260 * pt * Swift.max(1, Swift.min(2.5, age)), b = best(p, w, h, stride, at.x, at.y, far: far, pull: stands * 0.12 / far); if b.off > Swift.max(20, stands * 0.75) { return false }
@@ -2464,18 +2575,40 @@ final class Track {
     var lead: Double { reach * watch.pointsW / Double(Swift.max(1, watch.width)) }
     func again(hold: Bool, click: Bool, pid: pid_t, until: Date) -> Track { let t = Track(look: look, reach: reach, at: at, box: box, hold: hold, click: click, pid: pid, until: until); t.pace = pace; t.seenAt = seenAt; t.pick = pick; t.lately = lately; t.first = first; t.wasAt = wasAt; t.stands = stands; t.others = others; t.own = own; t.fine = fine; t.fineReach = fineReach; t.contrast = contrast; t.grain = grain; t.hidAt = hidAt; return t }
 }
+/// The whole screen as it was a moment ago, when that was the picture the AI was last asked with.
+var pastGiven: (bgra: [UInt8], w: Int, h: Int, at: Date)? = nil
 final class Follow {
     let lock = NSLock(), hand = DispatchQueue(label: "swoopdive.follow", qos: .userInteractive)
     private var now1: Track? = nil, kept: [String: Track] = [:]
     private(set) var on = false; private func count() { on = now1 != nil || !kept.isEmpty } // under the lock
     var mine = false // the last rule that was begun is this one
     var began = Date(), down = false, why = "", done = 0, spots: [[Int]] = [], posted = CGPoint.zero, lags: [Double] = []
+    private var glances: [(id: Int, small: [UInt8], w: Int, h: Int)] = [], rest: (x: Double, y: Double, small: [UInt8], since: Date)? = nil
+    /// Every third point of a picture, as grey: enough to tell whether something else stands at a place.
+    static func small(_ p: [UInt8], _ w: Int, _ h: Int) -> ([UInt8], Int, Int) {
+        let a = w / 3, b = h / 3; var out = [UInt8](repeating: 0, count: a * b)
+        p.withUnsafeBufferPointer { s in for y in 0..<b { for x in 0..<a { let i = (y * 3 * w + x * 3) * 4; out[y * a + x] = UInt8((Int(s[i]) + 2 * Int(s[i + 1]) + Int(s[i + 2])) / 4) } } }
+        return (out, a, b)
+    }
+    func glanced(_ id: Int, _ p: [UInt8], _ w: Int, _ h: Int) { if glances.last?.id == id { return }; let s = Follow.small(p, w, h); lock.lock(); glances.append((id, s.0, s.1, s.2)); if glances.count > 14 { glances.removeFirst() }; lock.unlock() }
+    /// How much the surroundings of a place differ between two such pictures: 0 to 255.
+    static func unlike(_ a: [UInt8], _ b: [UInt8], _ w: Int, _ h: Int, _ x: Double, _ y: Double, _ r: Int) -> Double {
+        if a.count != b.count || a.count != w * h { return 255 }; var s = 0, n = 0; let cx = Int(x / 3), cy = Int(y / 3)
+        for j in Swift.max(0, cy - r)...Swift.max(0, Swift.min(h - 1, cy + r)) { for i in Swift.max(0, cx - r)...Swift.max(0, Swift.min(w - 1, cx + r)) { s += abs(Int(a[j * w + i]) - Int(b[j * w + i])); n += 1 } }
+        return n > 0 ? Double(s) / Double(n) : 255
+    }
+    /// Something was seen at a place in the picture `was`, and what closes over it is to be followed: has it closed, and has it come to rest?
+    func closed(_ was: Int, _ p: [UInt8], _ w: Int, _ h: Int, _ x: Double, _ y: Double, _ kx: Double) -> Bool {
+        let s = Follow.small(p, w, h), r = Swift.max(4, Int(16 * kx / 3)), now = Date(); lock.lock(); defer { lock.unlock() }
+        let same = rest != nil && abs(rest!.x - x) < 1 && abs(rest!.y - y) < 1 && Follow.unlike(rest!.small, s.0, s.1, s.2, x, y, r) < 3; if !same { rest = (x, y, s.0, now) }
+        let then = glances.last { $0.id == was }; let other = then == nil || Follow.unlike(then!.small, s.0, s.1, s.2, x, y, r) > 7; if same, other, now.timeIntervalSince(rest!.since) >= 0.1 { rest = nil; return true }; return false
+    }
     private var grip: Grip? = nil // begun and put away on the main thread
 
     /// The pointer lets go. `all`: nothing is watched any more either.
     func end(_ reason: String, all: Bool = false) { lock.lock(); let was1 = now1, was = was1 != nil, d = down; now1 = nil; down = false; if all { kept = [:] }; count(); if was { why = reason }; let idle = kept.isEmpty, p = posted; lock.unlock(); if d { lift(was1, p) }; if (was || all) && idle && !reflex.on { reflex.speed(false) } }
     /// The button comes up where it is held: beside the person in the window it went down in, and nowhere when that is not known.
-    private func lift(_ t: Track?, _ p: CGPoint) { acting.lock(); let a = aimed, k = targetPid; targetPid = nil; aimed = beside ? t?.aim?.to : nil; if !beside || aimed != nil { postMouse(.leftMouseUp, p, .left, clicks: 1); if grip != nil { sleepMs(6) } }; pressedAt = nil; aimed = a; targetPid = k; acting.unlock(); grip?.letGo() }
+    private func lift(_ t: Track?, _ p: CGPoint) { acting.lock(); let a = aimed, k = targetPid; targetPid = nil; aimed = beside ? t?.aim?.to : nil; grip?.before(); if !beside || aimed != nil { postMouse(.leftMouseUp, p, .left, clicks: 1) }; pressedAt = nil; aimed = a; targetPid = k; acting.unlock() }
     private func tidy() { if let g = grip { if g.taken { g.letGo() }; if !g.on { g.open(); lock.lock(); let over = now1 == nil; lock.unlock(); if over { grip = nil } } } }
     /// One picture of the stream, on its way in.
     func see(_ p: UnsafePointer<UInt8>, _ w: Int, _ h: Int, _ stride: Int, shown: UInt64) {
@@ -2484,7 +2617,10 @@ final class Follow {
         guard let t = now1 else { if kept.isEmpty { hand.async { if !reflex.on, !self.on { reflex.speed(false) } } }; return }
         if now > t.until { finish("time"); return }
         let there = t.next(p, w, h, stride, shown, pt, now); if there { t.trail.append((at: now, x: t.at.x, y: t.at.y)); if t.trail.count > 400 { t.trail.removeFirst(100) } }
-        if !there { if now.timeIntervalSince(t.seenAt) > 3 { finish("it was lost") }; return }
+        if !there {
+            guard let u = t.under(now), u.x >= Double(t.box.x0), u.x <= Double(t.box.x1), u.y >= Double(t.box.y0), u.y <= Double(t.box.y1) else { if now.timeIntervalSince(t.seenAt) > 3 { finish("it was lost") }; return }
+            t.at = (u.x, u.y); t.pace = (u.vx, u.vy) // covered: the pointer goes on with it
+        }
         let v = (x: t.pace.x / pt, y: t.pace.y / pt), seen = CGPoint(x: watch.originX + t.at.x / pt, y: watch.originY + t.at.y / pt)
         hand.async { [self] in go(t, seen, v, shown) }
     }
@@ -2506,12 +2642,18 @@ final class Follow {
         if let k = known { t = k } else {
             if !use.isEmpty { throw bad("no_thing", "that thing is not watched any more") }
             // Asked for once more while it goes on: nothing is begun anew when it is the same thing, held the same way.
-            if let g = req["same"] as? Bool, g { lock.lock(); defer { lock.unlock() }; guard let t = now1, let o = old, t.hold == hold, t.click == click, t.was((num(req["x"]) - ox) * Double(w) / pw, (num(req["y"]) - oy) * Double(h) / ph, o.at) else { return ["ok": true, "same": false] }; t.until = wants; return ["ok": true, "same": true] }
-            let kx = Double(w) / pw, ky = Double(h) / ph; let x = (num(req["x"]) - ox) * kx, y = (num(req["y"]) - oy) * ky; guard x >= 0, y >= 0, x < Double(w), y < Double(h) else { throw bad("no_thing", "that point is not in the picture") }
+            if let g = req["same"] as? Bool, g { lock.lock(); defer { lock.unlock() }; if !text(req["name"]).isEmpty { guard let t = now1, t.whole?.name == text(req["name"]), t.hold == hold, t.click == click else { return ["ok": true, "same": false] }; t.until = wants; return ["ok": true, "same": true] }; guard let t = now1, let o = old, t.hold == hold, t.click == click, t.was((num(req["x"]) - ox) * Double(w) / pw, (num(req["y"]) - oy) * Double(h) / ph, o.at) else { return ["ok": true, "same": false] }; t.until = wants; return ["ok": true, "same": true] }
+            let kx = Double(w) / pw, ky = Double(h) / ph; let named = text(req["name"]), byWords = named.isEmpty ? nil : try bearer(named, now, w, h, req, ox, oy, kx, ky); let x = byWords?.0 ?? (num(req["x"]) - ox) * kx, y = byWords?.1 ?? (num(req["y"]) - oy) * ky; guard x >= 0, y >= 0, x < Double(w), y < Double(h) else { throw bad("no_thing", "that point is not in the picture") }
+            if req["was"] != nil, !closed(Int(num(req["was"])), now, w, h, x, y, kx) { throw bad("moves", "it has not come to rest yet") }
             var box = (x0: 0, y0: 0, x1: w - 1, y1: h - 1); if let r = req["area"] as? [String: Any], num(r["w"]) >= 20, num(r["h"]) >= 20 { box = (Swift.max(0, Int((num(r["x"]) - ox) * kx)), Swift.max(0, Int((num(r["y"]) - oy) * ky)), Swift.min(w - 1, Int((num(r["x"]) + num(r["w"]) - ox) * kx)), Swift.min(h - 1, Int((num(r["y"]) + num(r["h"]) - oy) * ky))) }
-            let from = old != nil && old!.w == w && old!.h == h ? old!.bgra : now, (look, reach, at) = from.withUnsafeBufferPointer { Track.picked($0.baseAddress!, w, h, x, y, box, kx) }
-            t = Track(look: look, reach: reach, at: at, box: box, hold: hold, click: click, pid: pid, until: wants); if let o = old { t.age = -o.at.timeIntervalSinceNow }
-            from.withUnsafeBufferPointer { t.learn($0.baseAddress!, w, h, w * 4, kx) }; if t.contrast < 2, reach <= 20 * kx { throw bad("no_thing", "there is nothing at that place in the picture but one plain color: give the place of the thing itself, as the last screen has it") }
+            var from = byWords == nil && old != nil && old!.w == w && old!.h == h ? old!.bgra : now, since = byWords == nil ? old?.at : Date()
+            // The AI may have aimed at the picture of a moment before, when nothing is at that place in the one that it was asked with.
+            if byWords == nil, let then = pastGiven, then.w == w, then.h == h, Date().timeIntervalSince(then.at) < 20, from.withUnsafeBufferPointer({ Follow.plain($0.baseAddress!, w, h, x, y, kx) }), !then.bgra.withUnsafeBufferPointer({ Follow.plain($0.baseAddress!, w, h, x, y, kx) }) { from = then.bgra; since = then.at }
+            var (look, reach, at) = from.withUnsafeBufferPointer { Track.picked($0.baseAddress!, w, h, x, y, box, kx) }; if byWords != nil { at = (x, y) }
+            t = Track(look: look, reach: reach, at: at, box: box, hold: hold, click: click, pid: pid, until: wants); if let o = since { t.age = -o.timeIntervalSinceNow }
+            if let b = byWords { var g = from.withUnsafeBufferPointer { Track.Whole($0.baseAddress!, w, h, w * 4, b.2, at: (b.0, b.1), kx) }; g.name = named; t.whole = g; t.reach = Swift.max(20 * kx, Swift.min(g.wide, g.high)); t.age = 0.2 }
+            else if hold { from.withUnsafeBufferPointer { if let c = Track.card($0.baseAddress!, w, h, (x, y), box, kx) { t.whole = c.0; t.at = c.1; t.reach = Swift.max(20 * kx, Swift.min(c.0.wide, c.0.high)) } } }
+            from.withUnsafeBufferPointer { t.learn($0.baseAddress!, w, h, w * 4, kx) }; if t.whole == nil, t.contrast < 2, reach <= 20 * kx { throw bad("no_thing", "there is nothing at that place in the picture but one plain color: give the place of the thing itself, as the last screen has it") }
         }
         if !keep.isEmpty { lock.lock(); if kept.count < 12 || kept[keep] != nil { kept[keep] = t }; count(); lock.unlock() } else {
             end("another one began"); if let g = grip { g.open(); grip = nil }
@@ -2520,6 +2662,29 @@ final class Follow {
         }
         reflex.speed(true); if known == nil || keep.isEmpty { now.withUnsafeBufferPointer { b in see(b.baseAddress!, w, h, w * 4, shown: mach_absolute_time() - UInt64(late * 1000 / Reflex.tick)) } } // a still screen sends no new picture
         return ["ok": true, "kind": "follow", "reach": Int(t.reach * pw / Double(w))]
+    }
+    /// Does this part of the picture look other in the later one?
+    static func other(_ a: [UInt8], _ b: [UInt8], _ w: Int, _ h: Int, _ r: CGRect) -> Bool {
+        var n = 0, d = 0; let x0 = Swift.max(0, Int(r.minX)), x1 = Swift.min(w, Int(r.maxX)), y0 = Swift.max(0, Int(r.minY)), y1 = Swift.min(h, Int(r.maxY)); var y = y0
+        while y < y1 { var x = x0; while x < x1 { let q = (y * w + x) * 4; n += 1; if abs(Int(a[q]) - Int(b[q])) + abs(Int(a[q + 1]) - Int(b[q + 1])) + abs(Int(a[q + 2]) - Int(b[q + 2])) > 90 { d += 1 }; x += 2 }; y += 2 }
+        return n > 0 && d * 100 >= n * 4
+    }
+    static func plain(_ p: UnsafePointer<UInt8>, _ w: Int, _ h: Int, _ x: Double, _ y: Double, _ kx: Double) -> Bool { let s = Track.sample(p, w, h, w * 4, x, y, 20 * kx); var lo = [Int32](repeating: 255, count: 3), hi = [Int32](repeating: 0, count: 3); for (i, v) in s.enumerated() { lo[i % 3] = Swift.min(lo[i % 3], v); hi[i % 3] = Swift.max(hi[i % 3], v) }; return (0..<3).allSatisfy { hi[$0] - lo[$0] < 40 } }
+    /// The thing that these words stand on: the middle of it, and its box. The words alone are preferred to a sentence that has them in it.
+    private func bearer(_ name: String, _ px: [UInt8], _ w: Int, _ h: Int, _ req: [String: Any], _ ox: Double, _ oy: Double, _ kx: Double, _ ky: Double) throws -> (Double, Double, (x0: Double, y0: Double, x1: Double, y1: Double)) {
+        guard let data = CGDataProvider(data: Data(px) as CFData), let img = CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue), provider: data, decode: nil, shouldInterpolate: false, intent: .defaultIntent) else { throw bad("no_frame", "no frame yet") }
+        var part = CGRect(x: 0, y: 0, width: w, height: h); if let r = req["area"] as? [String: Any], num(r["w"]) >= 20, num(r["h"]) >= 20 { part = part.intersection(CGRect(x: (num(r["x"]) - ox) * kx, y: (num(r["y"]) - oy) * ky, width: num(r["w"]) * kx, height: num(r["h"]) * ky).integral) }
+        let letters = { (s: String) in s.filter { $0.isLetter || $0.isNumber }.count }; var own: [(r: CGRect, whole: Bool)] = []
+        for quick in readerReady ? [false] : [true] {
+            own = try readPart(img, part, find: name, quick: quick).compactMap { l in guard let at = wordsRange(l.word.string, name) else { return nil }; let b = (try? l.word.boundingBox(for: at))??.boundingBox; return (b.map { CGRect(x: l.part.minX + $0.minX * l.part.width, y: l.part.minY + (1 - $0.maxY) * l.part.height, width: $0.width * l.part.width, height: $0.height * l.part.height) } ?? l.box, letters(l.word.string) == letters(name)) }
+            if !own.isEmpty { break }
+        }
+        if !readerReady { loadReader() }; let alone = own.filter { $0.whole }; var all = alone.isEmpty ? own : alone
+        // The same words in several places, a heading and the thing itself: meant is the one that moves, for only that has to be followed.
+        if all.count > 1 { watch.lock.lock(); let later = watch.width == w && watch.height == h ? watch.bgra : []; watch.lock.unlock(); if later.count == px.count { let moves = all.filter { Follow.other(px, later, w, h, $0.r) }; if moves.count == 1 { all = moves } } }
+        guard let one = all.first else { throw bad("no_name", "these words are not on the screen now") }; if all.count > 1 { throw bad("many", "these words stand on the screen \(all.count) times") }
+        let words = (x0: Double(one.r.minX), y0: Double(one.r.minY), x1: Double(one.r.maxX), y1: Double(one.r.maxY)), box = (x0: Int(part.minX), y0: Int(part.minY), x1: Int(part.maxX) - 1, y1: Int(part.maxY) - 1)
+        let b = px.withUnsafeBufferPointer { Track.holder($0.baseAddress!, w, h, words, box, kx) } ?? (words.x0 - 6 * kx, words.y0 - 6 * kx, words.x1 + 6 * kx, words.y1 + 6 * kx); if num(req["dx"]) != 0 || num(req["dy"]) != 0 { return ((words.x0 + words.x1) / 2 + num(req["dx"]) * kx, (words.y0 + words.y1) / 2 + num(req["dy"]) * ky, (b.0, b.1, b.2, b.3)) }; return ((b.0 + b.2) / 2, (b.1 + b.3) / 2, (b.0, b.1, b.2, b.3))
     }
     func later(_ s: Double) { lock.lock(); now1?.movedAt.addTimeInterval(-s); lock.unlock(); watch.lock.lock(); watch.lastChangeAt.addTimeInterval(-s); watch.lock.unlock() }
     /// The thing has come to rest, and so has everything else: also when no new picture comes, because nothing moves.
@@ -2540,8 +2705,13 @@ let follow = Follow()
 // `spots_set`: a place is watched for as long as the job goes on, and each time something else comes to stand there (or a wanted color), one plain
 // key or one click is done at once, within the next picture. Many places can be watched at the same time, beside everything else. The place is ready
 // again when it looks as before, or when the new look has stayed for a while.
+//
+// `again`: the place itself is clicked over and over, as fast as it can be done: once now, and each time it has its ready look again (a button that is
+// grey for a moment after each press). A look in which a click changes nothing is not the ready one. `name`: only while the same thing stands there.
+// `spots_hold`: no such click for so many ms, or (`until: "back"`) until the place has been another one for a moment and is back.
 final class Spots {
-    final class Rule { let x: Int, y: Int, want: (Int, Int, Int)?, combo: String, click: CGPoint?, pid: pid_t, never: NSRegularExpression?; var base: (Int, Int, Int)? = nil, out = false, since = Date(), left: Int, aim: Aim? = nil
+    final class Rule { let x: Int, y: Int, want: (Int, Int, Int)?; var combo: String, wide = 0.0, line = false, part: (x0: Int, y0: Int, x1: Int, y1: Int)? = nil, amounts: [(n: Int, at: Date)] = [], leap: (from: Int, to: Int, at: Date, twice: Bool)? = nil, calm = 0, struck = "", streaks: [[Streak]] = [[], []]; let click: CGPoint?, pid: pid_t, never: NSRegularExpression?; var base: (Int, Int, Int)? = nil, out = false, since = Date(), left: Int, aim: Aim? = nil
+        var again = false, name = "", looks: [(c: (Int, Int, Int), yes: Int, no: Int)] = [], hit = -1, judged = true, at = -1, came = Date(), gone: Date? = nil, usual = 0.0, till = Date.distantPast, rests = false, turn: [String] = [], went = 0, note = false, noted = false, last = Date.distantPast
         init(x: Int, y: Int, want: (Int, Int, Int)?, combo: String, click: CGPoint?, pid: pid_t, never: NSRegularExpression?, left: Int) { self.x = x; self.y = y; self.want = want; self.combo = combo; self.click = click; self.pid = pid; self.never = never; self.left = left } }
     let lock = NSLock(), hand = DispatchQueue(label: "swoopdive.spots", qos: .userInteractive)
     private(set) var on = false
@@ -2549,26 +2719,128 @@ final class Spots {
     func clear(_ id: String = "") { lock.lock(); if id.isEmpty { rules = [:] } else { rules[id] = nil }; on = !rules.isEmpty; let idle = !on; lock.unlock(); if idle, !reflex.on { reflex.speed(false) } }
     /// Does this look call for the deed? Changes what the rule remembers.
     static func calls(_ r: Rule, _ c: (Int, Int, Int), _ now: Date) -> Bool {
-        if let w = r.want { let there = Reflex.off(c, w) <= 130; if !there { r.out = false; r.base = c; return false }; if r.out { return false }; r.out = true; return r.base != nil }
+        if r.again { return ready(r, c, now) }
+        if let w = r.want { let there = Reflex.off(c, w) <= 130 || (r.wide > 0 && shade(c, w, r.wide)); if !there { r.out = false; r.base = c; return false }; if r.out { return false }; r.out = true; return r.base != nil && !flicker(r, now) }
         guard let b = r.base else { r.base = c; return false }; let d = Reflex.off(c, b)
         if d <= 40 { r.out = false; return false }; if d <= 60 { return false }
         if r.out { if now.timeIntervalSince(r.since) > 1.5 { r.base = c; r.out = false }; return false }
-        r.out = true; r.since = now; return true
+        r.out = true; r.since = now; return !flicker(r, now)
+    }
+    /// The same color, only lighter: its hue lies near the one that was named, and it is not darker than that.
+    static func shade(_ c: (Int, Int, Int), _ w: (Int, Int, Int), _ wide: Double) -> Bool {
+        func hue(_ p: (Int, Int, Int)) -> (Double, Int, Int) {
+            let most = Swift.max(p.0, p.1, p.2), d = most - Swift.min(p.0, p.1, p.2); if d == 0 { return (0, 0, most) }; let k = Double(d)
+            let h = most == p.0 ? Double(p.1 - p.2) / k : most == p.1 ? Double(p.2 - p.0) / k + 2 : Double(p.0 - p.1) / k + 4
+            return ((h < 0 ? h + 6 : h) * 60, d, most)
+        }
+        let a = hue(c), b = hue(w), off = abs(a.0 - b.0); return a.1 >= 40 && a.2 >= b.2 - 40 && Swift.min(off, 360 - off) <= wide
+    }
+    /// How much of a part of the picture has the color: every second point, so that also a line two points thin is found.
+    static func amount(_ r: Rule, _ p: UnsafePointer<UInt8>, _ stride: Int) -> Int {
+        guard let b = r.part, let w = r.want else { return 0 }; var n = 0, y = b.y0
+        while y < b.y1 { var i = y * stride + b.x0 * 4; for _ in Swift.stride(from: b.x0, to: b.x1, by: 2) { let c = (Int(p[i + 2]), Int(p[i + 1]), Int(p[i])); if Reflex.off(c, w) <= 90 || (r.wide > 0 && shade(c, w, r.wide)) { n += 1 }; i += 8 }; y += 2 }
+        return n
+    }
+    /// Has something in that part turned to the color? Then much of it is there from one picture to the next (or the one after), and in the next few hundredths of a second hardly more comes. What moves in, or grows,
+    /// comes little by little: that is something else.
+    static func turned(_ r: Rule, _ p: UnsafePointer<UInt8>, _ stride: Int, _ now: Date) -> Bool {
+        guard let b = r.part else { return false }; let n = amount(r, p, stride), least = Swift.max(10, Swift.min(60, (b.x1 - b.x0) * (b.y1 - b.y0) / 4 / 500))
+        let old = r.amounts.last?.n; r.amounts.append((n, now)); while r.amounts.count > 40 || (r.amounts.count > 2 && now.timeIntervalSince(r.amounts[1].at) > 0.14) { r.amounts.removeFirst() }
+        guard let was = old else { return false }
+        if r.out { if n < r.calm + (r.hit - r.calm) / 2 { r.out = false; r.amounts = [(n, now)] }; return false }
+        if let c = r.leap {
+            let rise = c.to - c.from; if n < c.from + rise / 2 { r.leap = nil; return false }
+            if !c.twice, now.timeIntervalSince(c.at) < 0.045, (n - c.to) * 5 > rise * 2 { r.leap = (c.from, n, now, true); return false }
+            if now.timeIntervalSince(c.at) < 0.055 { return false }; r.leap = nil; if abs(n - c.to) * 5 > rise * 2 { return false }
+            r.out = true; r.calm = c.from; r.hit = c.to; return !flicker(r, now)
+        }
+        var before = 0; for k in r.amounts.indices.dropFirst().dropLast() { before = Swift.max(before, abs(r.amounts[k].n - r.amounts[k - 1].n)) }
+        if n - was >= least, before * 3 <= n - was { r.leap = (was, n, now, false) }; return false
+    }
+    struct Streak { var from: Double, last: Double, at: Date, fired = false }
+    /// Does a thin line go over the place? It is far too thin to change what the place looks like as a whole. It is told from a line that always stands there, or that
+    /// only glows, by its going on: each picture finds it a little further, and the deed is due as it gets to the place, also behind a line that stands there.
+    static func crossed(_ r: Rule, _ p: UnsafePointer<UInt8>, _ w: Int, _ h: Int, _ stride: Int, _ now: Date) -> Bool {
+        let half = 20; var hit = false
+        for (d, down) in [true, false].enumerated() {
+            let rows: [(Int, Int, Int)?] = (-half...half).map { o in
+                var s = (0, 0, 0), n = 0
+                for k in Swift.stride(from: -9, through: 9, by: 3) {
+                    let x = r.x + (down ? k : o), y = r.y + (down ? o : k); if x < 0 || y < 0 || x >= w || y >= h { continue }
+                    let q = y * stride + x * 4; s = (s.0 + Int(p[q + 2]), s.1 + Int(p[q + 1]), s.2 + Int(p[q])); n += 1
+                }
+                return n > 3 ? (s.0 / n, s.1 / n, s.2 / n) : nil
+            }
+            func thin(_ i: Int) -> Bool { guard i >= 4, i + 4 < rows.count, let c = rows[i], let a = rows[i - 4], let b = rows[i + 4] else { return false }; return Reflex.off(c, a) > 45 && Reflex.off(c, b) > 45 && Reflex.off(a, b) < 60 }
+            var lines: [Double] = [], i = 0; while i < rows.count { if !thin(i) { i += 1; continue }; var j = i; while j + 1 < rows.count, thin(j + 1) { j += 1 }; lines.append(Double(i + j) / 2 - Double(half)); i = j + 1 }
+            var old = r.streaks[d].filter { now.timeIntervalSince($0.at) < 0.13 }, new: [Streak] = []
+            var pairs = [(Double, Int, Int)](); for (n, c) in lines.enumerated() { for (m, s) in old.enumerated() where abs(c - s.last) <= 21 { pairs.append((abs(c - s.last), n, m)) } }
+            var left = Set(lines.indices), free = Set(old.indices)
+            for (_, n, m) in pairs.sorted(by: { $0.0 < $1.0 }) where left.contains(n) && free.contains(m) {
+                left.remove(n); free.remove(m); var s = old[m]; let c = lines[n]
+                if !s.fired, abs(c - s.from) >= 3, (s.from < 0 && c >= 0) || (s.from > 0 && c <= 0) { s.fired = true; hit = true }
+                s.last = c; s.at = now; new.append(s)
+            }
+            for n in left { new.append(Streak(from: lines[n], last: lines[n], at: now)) }; old = free.map { old[$0] }; r.streaks[d] = new + old
+        }
+        return hit && !flicker(r, now)
+    }
+    /// What goes out for a picture or two and is there again is still the same thing: a note that lights up as it is hit, a light that trembles.
+    static func flicker(_ r: Rule, _ now: Date) -> Bool { now.timeIntervalSince(r.last) < 0.15 }
+    /// What was noted, one after the other. After a longer pause, and once something of it has been pressed, a new row begins with the next one.
+    static func noting(_ row: inout [String], _ read: inout Int, _ last: inout Date, _ key: String, _ now: Date) { if read > 0 || now.timeIntervalSince(last) > 2.5 { row = []; read = 0 }; if row.count < 400 { row.append(key) }; last = now }
+    static func next(_ row: [String], _ read: inout Int) -> String { if read >= row.count { return "" }; read += 1; return row[read - 1] }
+    func later(_ s: Double) { lock.lock(); for r in rules.values { r.last.addTimeInterval(-s) }; lock.unlock() }
+    private var row: [String] = [], read = 0, noteAt = Date.distantPast
+    /// Is the place that is clicked over and over ready for the next click? It learns that from what a click does: a look that is another one right after a
+    /// click was the ready one; where nothing comes of the click it was not (a button that is grey for a while). Until one is proven every new look is tried once;
+    /// a place without a name is tried less, for something else may have come up there.
+    static func ready(_ r: Rule, _ c: (Int, Int, Int), _ now: Date) -> Bool {
+        let past = r.hit < 0 ? 1e9 : now.timeIntervalSince(r.since); var i = r.looks.firstIndex { Reflex.off($0.c, c) <= 40 } ?? -1
+        if i < 0 { if r.looks.count >= 12, let k = r.looks.indices.first(where: { $0 != r.hit && r.looks[$0].yes <= r.looks[$0].no }) { r.looks[k] = (c, 0, 0); i = k; r.at = -1 } else { r.looks.append((c, 0, 0)); i = r.looks.count - 1 } }
+        if i != r.at { r.at = i; r.came = now }
+        if r.hit >= 0, !r.judged { if i != r.hit { if past <= 0.4 { r.looks[r.hit].yes += 1 } else { r.looks[r.hit].no += 1 }; r.judged = true } else if past >= 0.5 { r.looks[r.hit].no += 1; r.judged = true } }
+        var back = false
+        if r.hit >= 0 { if i != r.hit { if r.gone == nil { r.gone = now } } else if let g = r.gone { let off = now.timeIntervalSince(g); r.gone = nil; back = true; if !r.rests { r.usual = Swift.max(r.usual, Swift.min(off, 10)) } else if off >= Swift.max(0.8, 2 * r.usual) { r.rests = false } } }
+        if r.rests || now < r.till || past < 0.2 { return false }
+        let l = r.looks[i], good = l.yes > l.no, best = r.looks.map { $0.yes - $0.no }.max() ?? 0, proven = best >= (r.name.isEmpty ? 1 : 2)
+        let yes = good ? back || i != r.hit || past >= 0.7 : !proven ? (l.no == 0 && i != r.hit) || past >= 0.7 : l.yes + l.no == 0 && (best < 2 || !r.name.isEmpty) && now.timeIntervalSince(r.came) >= 2.5
+        if !yes { return false }; r.hit = i; r.judged = false; r.since = now; r.gone = nil; return true
+    }
+    /// No click at the places that are clicked over and over: for so many ms (0: go on), or until such a place has been another one and is back.
+    func hold(_ ms: Double, back: Bool) -> [String: Any] {
+        lock.lock(); defer { lock.unlock() }; var n = 0
+        for r in rules.values where r.again { n += 1; if back { r.rests = true } else { if ms <= 0 { r.rests = false }; r.till = ms > 0 ? Date().addingTimeInterval(ms / 1000) : .distantPast } }
+        return ["ok": true, "held": n]
     }
     func see(_ p: UnsafePointer<UInt8>, _ w: Int, _ h: Int, _ stride: Int, shown: UInt64) {
         guard lock.try() else { return }; defer { lock.unlock() }; let now = Date()
-        for (id, r) in rules where r.left > 0 && r.x < w && r.y < h { if Spots.calls(r, Reflex.mean(p, w, h, stride, r.x, r.y, 4), now) { r.left -= 1; hand.async { [self] in go(id, r, shown) } } }
+        let ids = rules.filter { $0.value.left > 0 && $0.value.x < w && $0.value.y < h }.map { ($0.key, $0.value) }
+        let (due, all) = Spots.due(ids.map { $0.1 }, p, w, h, stride, now); if all { flashes += 1 }
+        for i in due { let (id, r) = ids[i]; r.left -= 1; if r.note { Spots.noting(&row, &read, &noteAt, r.combo, now) }; let key = r.noted ? Spots.next(row, &read) : ""; if r.noted { r.struck = key }; hand.async { [self] in go(id, r, shown, key) } }
     }
-    func go(_ id: String, _ r: Rule, _ shown: UInt64) {
-        lock.lock(); let still = rules[id] === r; lock.unlock(); if !still { return }; var why = ""
+    /// Which of the places call for their deed in this picture, and whether the light of the whole was the reason that some do not.
+    static func due(_ list: [Rule], _ p: UnsafePointer<UInt8>, _ w: Int, _ h: Int, _ stride: Int, _ now: Date) -> ([Int], Bool) {
+        func any(_ i: Int) -> Bool { list[i].want == nil && !list[i].again }; let calm = list.indices.filter { any($0) && !list[$0].out }.count // where something stands already, no light can come
+        // A key that was just pressed lights up what it has struck, often at the very place that is watched for it: that is its own light, and no new call.
+        func own(_ i: Int) -> Bool { let r = list[i]; return r.click == nil && !r.note && !r.combo.isEmpty && list.contains { $0 !== r && $0.click == nil && !$0.note && ($0.noted ? $0.struck : $0.combo) == r.combo && now.timeIntervalSince($0.last) < 0.15 } }
+        let called = list.indices.filter { i in (list[i].part != nil ? Spots.turned(list[i], p, stride, now) : list[i].line ? Spots.crossed(list[i], p, w, h, stride, now) : Spots.calls(list[i], Reflex.mean(p, w, h, stride, list[i].x, list[i].y, 4), now)) && !own(i) }
+        let all = Spots.whole(called.filter(any).count, of: calm); let due = called.filter { !(all && any($0)) }; for i in due { list[i].last = now }; return (due, all)
+    }
+    /// Places all over that become others in one and the same picture: that is the light of the whole (a beat, a flash, another page), not something that has come to each of them.
+    static func whole(_ lit: Int, of calm: Int) -> Bool { lit >= 5 || (lit >= 3 && lit * 4 >= calm * 3) }
+    private var flashes = 0
+    func go(_ id: String, _ r: Rule, _ shown: UInt64, _ key: String = "") {
+        lock.lock(); let still = rules[id] === r && !(r.again && (r.rests || Date() < r.till)); lock.unlock(); if !still { return }; var why = ""
         acting.lock(); targetPid = nil; aimed = nil
         if elsewhere(r.pid) { why = "another app came to the front" }
         else { why = Asker.stops(r.click) }
         if why.isEmpty, beside { if let c = r.click { why = aimOwn(c, r.pid, &r.aim) } else { keysOwn() } }
+        if why.isEmpty, r.again, !r.name.isEmpty, let c = r.click { let t = nameAt(c); lock.lock(); let sure = r.hit >= 0 && r.hit < r.looks.count && r.looks[r.hit].yes > r.looks[r.hit].no; if t.isEmpty ? !sure : !t.contains(r.name) { r.judged = true; lock.unlock(); targetPid = nil; aimed = nil; acting.unlock(); return }; lock.unlock() } // something else stands there for now: it is waited for
         if why.isEmpty, let c = r.click, let n = r.never { let t = nameAt(c); if !t.isEmpty, n.firstMatch(in: t, range: NSRange(t.startIndex..., in: t)) != nil { why = "there is \"\(t.prefix(60))\" at that place now" } }
         let at = mach_absolute_time(), lag = at > shown ? Double(at - shown) * Reflex.tick : 0
-        if why.isEmpty { if let c = r.click { quickClick(c); arrow.back() } else { _ = try? pressCombo(r.combo, holdMs: 0) } }; targetPid = nil; aimed = nil; acting.unlock()
-        lock.lock(); count += 1; done.append(["id": id, "ok": why.isEmpty, "why": why, "lagMs": Int(lag.rounded()), "at": Int(Date().timeIntervalSince1970 * 1000), "n": count]); if done.count > 60 { done.removeFirst(20) }; if r.left <= 0 || !why.isEmpty { rules[id] = nil; on = !rules.isEmpty }; let idle = !on; lock.unlock(); if idle, !reflex.on { reflex.speed(false) }
+        if why.isEmpty, !r.note, !(r.noted && key.isEmpty) { if let c = r.click { quickClick(c); arrow.back() } else { _ = try? pressCombo(r.noted ? key : r.turn.isEmpty ? r.combo : r.turn[r.went % r.turn.count], holdMs: 0); r.went += 1 } }; targetPid = nil; aimed = nil; acting.unlock()
+        lock.lock(); count += 1; done.append(["id": id, "key": key, "ok": why.isEmpty, "why": why, "lagMs": Int(lag.rounded()), "at": Int(Date().timeIntervalSince1970 * 1000), "n": count]); if done.count > 60 { done.removeFirst(20) }; if r.left <= 0 || !why.isEmpty { rules[id] = nil; on = !rules.isEmpty }; let idle = !on; lock.unlock(); if idle, !reflex.on { reflex.speed(false) }
     }
     func set(_ req: [String: Any]) throws -> [String: Any] {
         let id = text(req["rule"]), combo = text(req["combo"]); if id.isEmpty { throw bad("bad_rule", "rule required") } // `id` is the number of the request, never the name of a rule
@@ -2577,15 +2849,30 @@ final class Spots {
         let x = Int((num(req["x"]) - ox) * Double(w) / pw), y = Int((num(req["y"]) - oy) * Double(h) / ph); guard x >= 0, y >= 0, x < w, y < h else { throw bad("no_thing", "that point is not in the picture") }
         let click = combo.isEmpty ? CGPoint(x: num(req["x2"]), y: num(req["y2"])) : nil; if combo.isEmpty, req["x2"] == nil || req["y2"] == nil { throw bad("bad_deed", "a key or a place to click is missing") }
         let want = (req["color"] as? [Any]).flatMap { $0.count >= 3 ? (Int(num($0[0])), Int(num($0[1])), Int(num($0[2]))) : nil }, never = text(req["never"]).isEmpty ? nil : try? NSRegularExpression(pattern: text(req["never"]), options: [.caseInsensitive])
-        let r = Rule(x: x, y: y, want: want, combo: combo, click: click, pid: pid_t(Int(num(req["pid"], 0))), never: never, left: Swift.max(1, Swift.min(1000, Int(num(req["times"], 1)))))
+        let r = Rule(x: x, y: y, want: want, combo: combo, click: click, pid: pid_t(Int(num(req["pid"], 0))), never: never, left: req["again"] as? Bool == true ? 1_000_000 : Swift.max(1, Swift.min(1000, Int(num(req["times"], 1)))))
+        r.wide = num(req["wide"], 0); r.line = req["line"] as? Bool == true
+        if let g = req["within"] as? [String: Any], want != nil {
+            let kx = Double(w) / pw, ky = Double(h) / ph, x0 = Swift.max(0, Int((num(g["x"]) - ox) * kx)), y0 = Swift.max(0, Int((num(g["y"]) - oy) * ky)), x1 = Swift.min(w, Int((num(g["x"]) + num(g["w"]) - ox) * kx)), y1 = Swift.min(h, Int((num(g["y"]) + num(g["h"]) - oy) * ky))
+            if x1 - x0 < 4 || y1 - y0 < 4 { throw bad("no_thing", "that part is not in the picture") }; r.part = (x0, y0, x1, y1)
+        }
+        r.again = req["again"] as? Bool == true; r.name = r.again ? text(req["name"]) : ""; r.turn = (req["turn"] as? [Any] ?? []).prefix(200).map { text($0) }.filter { !$0.isEmpty }; r.note = req["note"] as? Bool == true; r.noted = req["noted"] as? Bool == true
         // The calm look is the one in the picture the AI saw; what has come there since then counts already.
-        if let o = old, o.w == w, o.h == h { r.base = o.bgra.withUnsafeBufferPointer { Reflex.mean($0.baseAddress!, w, h, w * 4, x, y, 4) } }
+        if !r.again, let o = old, o.w == w, o.h == h { r.base = o.bgra.withUnsafeBufferPointer { Reflex.mean($0.baseAddress!, w, h, w * 4, x, y, 4) } }
         if let c = click { let asks = Asker.stops(c); if !asks.isEmpty { throw bad("system_asks", asks) } }
         if beside, let c = click { let no = aimOwn(c, r.pid, &r.aim); if !no.isEmpty { throw bad("beside", no) } }
-        lock.lock(); if rules.count >= 24, rules[id] == nil { lock.unlock(); throw bad("too_many", "24 places at most are watched at once") }; rules[id] = r; on = true; lock.unlock(); reflex.speed(true)
+        lock.lock(); if rules.count >= 80, rules[id] == nil { lock.unlock(); throw bad("too_many", "80 places at most are watched at once") }; rules[id] = r; on = true; let first = (r.again || r.part != nil) && !beating; if first { beating = true }; lock.unlock(); reflex.speed(true); if first { beat() }
         now.withUnsafeBufferPointer { see($0.baseAddress!, w, h, w * 4, shown: mach_absolute_time()) }; return ["ok": true, "kind": "spots"]
     }
-    func status(_ after: Int) -> [String: Any] { lock.lock(); defer { lock.unlock() }; return ["ok": true, "on": rules.count, "done": done.filter { (($0["n"] as? Int) ?? 0) > after }] }
+    /// A picture comes only when something moves; a place that is clicked over and over is looked at without one as well, and so is a part in which something may just have changed for good.
+    private var beating = false
+    private func beat() {
+        let soon = rules.values.contains { $0.part != nil }; hand.asyncAfter(deadline: .now() + (soon ? 0.03 : 0.1)) { [self] in
+            lock.lock(); let more = rules.values.contains { $0.again || $0.part != nil }; if !more { beating = false }; lock.unlock(); if !more { return }
+            watch.lock.lock(); let w = watch.width, h = watch.height, now = watch.bgra; watch.lock.unlock()
+            if w > 0, h > 0, now.count == w * h * 4 { now.withUnsafeBufferPointer { see($0.baseAddress!, w, h, w * 4, shown: mach_absolute_time()) } }; beat()
+        }
+    }
+    func status(_ after: Int) -> [String: Any] { lock.lock(); defer { lock.unlock() }; return ["ok": true, "on": rules.count, "flashes": flashes, "done": done.filter { (($0["n"] as? Int) ?? 0) > after }] }
 }
 let lookouts = Spots()
 
@@ -2614,12 +2901,14 @@ final class Past {
         watch.lock.lock(); let all = scenes, pw = watch.pointsW, ph = watch.pointsH, ox = watch.originX, oy = watch.originY, now = watch.grid; watch.lock.unlock()
         guard let k = all.lastIndex(where: { $0.at <= then }) ?? all.indices.first, pw > 0 else { throw bad("no_frame", "nothing was kept of that moment") }
         // Before it, only what stood there for a while: a picture on its way to the next one is none.
-        var picks = [k]; for i in stride(from: k - 1, through: 0, by: -1) { if picks.count >= many { break }; if all[i + 1].at.timeIntervalSince(all[i].at) >= 0.3, Past.differ(all[i].grid, all[picks[0]].grid) >= 3 { picks.insert(i, at: 0) } }
+        // `since`: only what came up after that, for so many ms at least (`stood`), and is gone again; each look once.
+        let from = req["since"] == nil ? nil : time.addingTimeInterval(-num(req["since"]) / 1000), stood = Swift.max(0.3, num(req["stood"]) / 1000)
+        var picks = [k]; for i in stride(from: k - 1, through: 0, by: -1) { if picks.count >= many { break }; if let f = from, all[i].at < f { break }; if all[i + 1].at.timeIntervalSince(all[i].at) >= stood, from == nil ? Past.differ(all[i].grid, all[picks[0]].grid) >= 3 : picks.allSatisfy({ Past.differ(all[i].grid, all[$0].grid) >= 3 }) { picks.insert(i, at: 0) } }
         // And after it, when what was said is only done now: “the next one”.
         let first = picks.count - 1, later = Swift.max(0, Swift.min(4, Int(num(req["after"])))); var last = k
         for i in (k + 1)..<Swift.max(k + 1, all.count) { if picks.count - 1 - first >= later { break }; let till = i + 1 < all.count ? all[i + 1].at : time; if till.timeIntervalSince(all[i].at) >= 0.3, Past.differ(all[i].grid, all[last].grid) >= 3 { picks.append(i); last = i } }
         // `strip`: each with its number, and only the part of the screen that was another one before or after.
-        let one = all[k], strip = (req["strip"] as? Bool ?? false) && picks.count > 1, GW = 32, GH = 18; var cx = 0, cy = 0, cw = one.w, ch = one.h
+        let one = all[k]; pastGiven = picks.count == 1 ? (bgra: one.bgra, w: one.w, h: one.h, at: one.at) : nil; let strip = (req["strip"] as? Bool ?? false) && picks.count > 1, GW = 32, GH = 18; var cx = 0, cy = 0, cw = one.w, ch = one.h
         if strip, one.grid.count == GW * GH {
             var a = GW, e = -1, t = GH, u = -1; for i in picks where all[i].grid.count == GW * GH { for c in 0..<GW * GH where abs(Int(all[i].grid[c]) - Int(one.grid[c])) > 10 { a = Swift.min(a, c % GW); e = Swift.max(e, c % GW); t = Swift.min(t, c / GW); u = Swift.max(u, c / GW) } }
             if e >= a { cx = Swift.max(0, a - 1) * one.w / GW; cw = Swift.min(GW, e + 2) * one.w / GW - cx; cy = Swift.max(0, t - 1) * one.h / GH; ch = Swift.min(GH, u + 2) * one.h / GH - cy }
@@ -2642,6 +2931,150 @@ final class Past {
     }
 }
 let past = Past()
+
+// MARK: - What moves
+//
+// The eyes see every picture; the AI gets one now and then, and in one picture nothing moves. So a few pictures of the last second are kept, small, and when it is asked
+// the areas of one color in them are compared: the same thing, a little further in each of them, moves. Its place and its speed are told in numbers, which any AI can use,
+// also one that cannot see. In memory only; under the lock of `watch`.
+final class Movers {
+    struct Blob { let x: Double, y: Double, w: Int, h: Int, n: Int, c: (Int, Int, Int), edge: Bool }
+    var kept: [(at: Date, bgra: [UInt8], w: Int, h: Int)] = []
+    func see(_ p: UnsafePointer<UInt8>, _ w: Int, _ h: Int, _ stride: Int, at now: Date) {
+        if let l = kept.last, l.w != w / 2 || l.h != h / 2 { kept = [] }; if let l = kept.last, now.timeIntervalSince(l.at) < 0.19 { return }
+        kept.append((now, Past.half(p, w, h, stride), w / 2, h / 2)); while kept.count > 7 || (kept.count > 1 && now.timeIntervalSince(kept[0].at) > 1.4) { kept.removeFirst() }
+    }
+    /// The areas of about one color, but for the large ones that things stand on.
+    static func blobs(_ s: [UInt8], _ w: Int, _ h: Int) -> [Blob] {
+        var m = [Int32](repeating: 0, count: w * h), out: [Blob] = [], todo: [Int] = []; for k in 0..<(w * h) { m[k] = Int32(s[k * 4 + 2]) << 16 | Int32(s[k * 4 + 1]) << 8 | Int32(s[k * 4]) }
+        m.withUnsafeMutableBufferPointer { m in for k in 0..<(w * h) where m[k] >= 0 {
+            let c = m[k], r = c >> 16, g = (c >> 8) & 255, b = c & 255; var n = 0, sx = 0, sy = 0, x0 = w, x1 = 0, y0 = h, y1 = 0; m[k] = -1; todo.append(k)
+            while let q = todo.popLast() {
+                let x = q % w, y = q / w; n += 1; sx += x; sy += y; x0 = Swift.min(x0, x); x1 = Swift.max(x1, x); y0 = Swift.min(y0, y); y1 = Swift.max(y1, y)
+                for (o, fits) in [(q - 1, x > 0), (q + 1, x + 1 < w), (q - w, y > 0), (q + w, y + 1 < h)] where fits { let v = m[o]; if v >= 0 && abs((v >> 16) - r) + abs(((v >> 8) & 255) - g) + abs((v & 255) - b) <= 60 { m[o] = -1; todo.append(o) } }
+            }
+            let bw = x1 - x0 + 1, bh = y1 - y0 + 1; if n < 20 || bw < 4 || bh < 4 || bw > w / 3 || bh > h / 2 || Double(n) < 0.35 * Double(bw * bh) { continue }
+            out.append(Blob(x: Double(sx) / Double(n), y: Double(sy) / Double(n), w: bw, h: bh, n: n, c: (Int(r), Int(g), Int(b)), edge: x0 == 0 || y0 == 0 || x1 == w - 1 || y1 == h - 1))
+        } }
+        return out
+    }
+    static func same(_ a: Blob, _ b: Blob) -> Bool { abs(a.c.0 - b.c.0) + abs(a.c.1 - b.c.1) + abs(a.c.2 - b.c.2) <= 70 && abs(a.w - b.w) <= Swift.max(2, b.w / 4) && abs(a.h - b.h) <= Swift.max(2, b.h / 4) && a.n * 10 <= b.n * 14 && b.n * 10 <= a.n * 14 }
+    /// What was a little further back in each of the last pictures, in points of the screen and points a second; the largest first.
+    func tell(_ req: [String: Any]) -> [String: Any] {
+        watch.lock.lock(); let all = kept, pw = watch.pointsW, ph = watch.pointsH, ox = watch.originX, oy = watch.originY, now = watch.bgra, w = watch.width, h = watch.height, hidden = masked(req); watch.lock.unlock()
+        guard pw > 0, w > 0, now.count == w * h * 4, all.count > 1 else { return ["ok": true, "moves": [] as [Any]] }; let t = Date()
+        let last = now.withUnsafeBufferPointer { Past.half($0.baseAddress!, w, h, w * 4) }, sw = w / 2, sh = h / 2
+        guard let first = all.first(where: { t.timeIntervalSince($0.at) >= 0.35 && t.timeIntervalSince($0.at) <= 1.4 && $0.w == sw && $0.h == sh }) else { return ["ok": true, "moves": [] as [Any]] }
+        let span = t.timeIntervalSince(first.at), mid = all.filter { $0.at > first.at && $0.w == sw && t.timeIntervalSince($0.at) >= span * 0.25 }.min { abs(t.timeIntervalSince($0.at) - span / 2) < abs(t.timeIntervalSince($1.at) - span / 2) }
+        let a = Movers.blobs(first.bgra, sw, sh), b = Movers.blobs(last, sw, sh), c = mid.map { Movers.blobs($0.bgra, sw, sh) }; let kx = pw / Double(sw), ky = ph / Double(sh); var out: [(Int, [String: Any])] = []
+        for q in b where !q.edge {
+            if a.contains(where: { Movers.same($0, q) && hypot($0.x - q.x, $0.y - q.y) < 1.2 }) { continue } // it stands there as before
+            // Of several of one kind each is the one that was halfway there in between.
+            let from = a.filter { p in Movers.same(p, q) && hypot(p.x - q.x, p.y - q.y) <= Double(sw) * 0.5 && !b.contains { Movers.same($0, p) && hypot($0.x - p.x, $0.y - p.y) < 1.2 } }.sorted { hypot($0.x - q.x, $0.y - q.y) < hypot($1.x - q.x, $1.y - q.y) }
+            guard let p = from.first(where: { p in guard let c = c, let m = mid else { return hypot(p.x - q.x, p.y - q.y) < Double(q.w + q.h) }; let f = m.at.timeIntervalSince(first.at) / span, x = p.x + (q.x - p.x) * f, y = p.y + (q.y - p.y) * f; return c.contains { Movers.same($0, q) && hypot($0.x - x, $0.y - y) < 2 + 0.2 * hypot(p.x - q.x, p.y - q.y) } }) else { continue }
+            let x = ox + (q.x + 0.5) * kx, y = oy + (q.y + 0.5) * ky; if hidden.contains(where: { $0.contains(CGPoint(x: x, y: y)) }) { continue }
+            out.append((q.n, ["x": x.rounded(), "y": y.rounded(), "w": Int(Double(q.w) * kx), "h": Int(Double(q.h) * ky), "vx": ((q.x - p.x) * kx / span).rounded(), "vy": ((q.y - p.y) * ky / span).rounded(), "color": [q.c.0, q.c.1, q.c.2]]))
+        }
+        return ["ok": true, "moves": out.sorted { $0.0 > $1.0 }.prefix(16).map { $0.1 }, "span": Int(span * 1000)]
+    }
+}
+let movers = Movers()
+/// The eyes and hands of a small program (plays.js): one that the AI has written for a stretch in which everything goes by the hundredth of a second. It looks at each new picture, works out what comes next, and does it.
+/// `eyes` tells where the areas of a color are in the newest picture, what color stands at a point, and when that picture was shown; `hand` presses, moves and lets go, at a moment of the clock when one is given.
+final class Player {
+    private(set) var down = false
+    private var aim: Aim?, at = CGPoint.zero, grip: Grip?, keys: [(name: String, code: CGKeyCode, flags: CGEventFlags, unicode: String?)] = [], till = Date.distantPast
+    /// While a program looks, the pictures come as fast as the screen shows them.
+    var looks: Bool { Date() < till }
+    private func awake() { let was = looks; till = Date().addingTimeInterval(2); if !was { reflex.speed(true) } }
+    /// `after`: only a newer picture than this one is wanted, and it is waited for, `wait` ms at most.
+    func eyes(_ req: [String: Any]) throws -> [String: Any] {
+        awake(); let after = Int(num(req["after"], -1)), end = Date().addingTimeInterval(Swift.min(100, num(req["wait"], 0)) / 1000)
+        while watch.keptFrame <= after, Date() < end, !calledOff() { usleep(800) }
+        watch.lock.lock(); let w = watch.width, h = watch.height, pw = watch.pointsW, ph = watch.pointsH, ox = watch.originX, oy = watch.originY, id = watch.keptFrame, shown = watch.shownAt, px = watch.bgra, hidden = masked(req); watch.lock.unlock()
+        guard w > 0, h > 0, pw > 0, px.count == w * h * 4 else { throw bad("no_frame", "no frame yet") }
+        let kx = Double(w) / pw, ky = Double(h) / ph; var out: [Any] = []
+        px.withUnsafeBufferPointer { b in let p = b.baseAddress!
+            for q in ((req["ask"] as? [[String: Any]]) ?? []).prefix(12) {
+                if let g = q["part"] as? [String: Any] { // every point of a small part at once, three bytes each: whoever follows an edge asks for hundreds of them
+                    let gx = num(g["x"]).rounded(.down), gy = num(g["y"]).rounded(.down), gw = Int(num(g["w"])), gh = Int(num(g["h"])), whole = CGRect(x: gx, y: gy, width: Double(gw), height: Double(gh))
+                    if gw < 1 || gh < 1 || gw * gh > 20_000 || hidden.contains(where: { $0.intersects(whole) }) { out.append(NSNull()); continue }
+                    var d = Data(capacity: gw * gh * 3); for j in 0..<gh { for i in 0..<gw { let c = Reflex.mean(p, w, h, w * 4, Swift.min(w - 1, Swift.max(0, Int((gx + Double(i) + 0.5 - ox) * kx))), Swift.min(h - 1, Swift.max(0, Int((gy + Double(j) + 0.5 - oy) * ky))), 1); d.append(UInt8(Swift.min(255, Swift.max(0, c.0)))); d.append(UInt8(Swift.min(255, Swift.max(0, c.1)))); d.append(UInt8(Swift.min(255, Swift.max(0, c.2)))) } }
+                    out.append(["x": gx, "y": gy, "w": gw, "h": gh, "rgb": d.base64EncodedString()]); continue
+                }
+                if q["color"] == nil { // what stands at this point
+                    let x = Int((num(q["x"]) - ox) * kx), y = Int((num(q["y"]) - oy) * ky); if x < 0 || y < 0 || x >= w || y >= h || hidden.contains(where: { $0.contains(CGPoint(x: num(q["x"]), y: num(q["y"]))) }) { out.append(NSNull()); continue }
+                    let c = Reflex.mean(p, w, h, w * 4, x, y, 2); out.append([c.0, c.1, c.2]); continue
+                }
+                let c = (q["color"] as? [Any]) ?? [], want = c.count >= 3 ? (Int(num(c[0])), Int(num(c[1])), Int(num(c[2]))) : (0, 0, 0), g = q["within"] as? [String: Any]
+                let x0 = g == nil ? 0 : Swift.max(0, Int((num(g!["x"]) - ox) * kx)), y0 = g == nil ? 0 : Swift.max(0, Int((num(g!["y"]) - oy) * ky)), x1 = g == nil ? w : Swift.min(w, Int((num(g!["x"]) + num(g!["w"]) - ox) * kx)), y1 = g == nil ? h : Swift.min(h, Int((num(g!["y"]) + num(g!["h"]) - oy) * ky))
+                out.append(Player.areas(p, w * 4, want, num(q["wide"], 0), (x0, y0, x1, y1)).compactMap { a -> [Double]? in
+                    let x = ox + a.x / kx, y = oy + a.y / ky; if hidden.contains(where: { $0.contains(CGPoint(x: x, y: y)) }) { return nil }
+                    return [x, y, ox + Double(a.x0) / kx, oy + Double(a.y0) / ky, ox + Double(a.x1) / kx, oy + Double(a.y1) / ky, a.n / kx / ky].map { ($0 * 10).rounded() / 10 }
+                })
+            }
+        }
+        return ["ok": true, "frame": id, "at": Int(shown.timeIntervalSince1970 * 1000), "now": Int(Date().timeIntervalSince1970 * 1000), "saw": out]
+    }
+    struct Area { var x = 0.0, y = 0.0, x0 = 0, y0 = 0, x1 = 0, y1 = 0, n = 0.0 }
+    /// The areas of a color in a part of the picture, the largest first. Every second point where the part is large.
+    static func areas(_ p: UnsafePointer<UInt8>, _ stride: Int, _ want: (Int, Int, Int), _ wide: Double, _ b: (x0: Int, y0: Int, x1: Int, y1: Int)) -> [Area] {
+        let s = (b.x1 - b.x0) * (b.y1 - b.y0) > 90_000 ? 2 : 1, gw = (b.x1 - b.x0) / s, gh = (b.y1 - b.y0) / s; if gw < 1 || gh < 1 { return [] }
+        var m = [UInt8](repeating: 0, count: gw * gh), todo: [Int] = [], out: [Area] = []
+        m.withUnsafeMutableBufferPointer { m in
+            for y in 0..<gh { var i = (b.y0 + y * s) * stride + b.x0 * 4, k = y * gw; for _ in 0..<gw { let c = (Int(p[i + 2]), Int(p[i + 1]), Int(p[i])); if Reflex.off(c, want) <= 90 || (wide > 0 && Spots.shade(c, want, wide)) { m[k] = 1 }; i += 4 * s; k += 1 } }
+            for k in 0..<(gw * gh) where m[k] == 1 {
+                var n = 0, sx = 0, sy = 0, x0 = gw, x1 = 0, y0 = gh, y1 = 0; m[k] = 2; todo.append(k)
+                while let q = todo.popLast() {
+                    let x = q % gw, y = q / gw; n += 1; sx += x; sy += y; x0 = Swift.min(x0, x); x1 = Swift.max(x1, x); y0 = Swift.min(y0, y); y1 = Swift.max(y1, y)
+                    for dy in -1...1 { for dx in -1...1 { let u = x + dx, v = y + dy; if u < 0 || v < 0 || u >= gw || v >= gh { continue }; let o = v * gw + u; if m[o] == 1 { m[o] = 2; todo.append(o) } } }
+                }
+                if n < 3 { continue }; let d = Double(s)
+                out.append(Area(x: Double(b.x0) + (Double(sx) / Double(n) + 0.5) * d, y: Double(b.y0) + (Double(sy) / Double(n) + 0.5) * d, x0: b.x0 + x0 * s, y0: b.y0 + y0 * s, x1: b.x0 + (x1 + 1) * s, y1: b.y0 + (y1 + 1) * s, n: Double(n) * d * d))
+            }
+        }
+        return Array(out.sorted { $0.n > $1.n }.prefix(40))
+    }
+    /// Has that moment come? Waited for before the hand is taken, so that what else is made ready goes on; when something comes in meanwhile, it is asked for again.
+    static func waits(_ req: [String: Any]) -> Bool {
+        guard let t = req["when"] as? NSNumber else { return false }; let left = { t.doubleValue - Date().timeIntervalSince1970 * 1000 }; if left() > 1 { holdOn(Swift.min(left(), 4000)) }; return left() > 2
+    }
+    /// One deed. `when`: at this moment of the clock (ms), not before. Another program in front, a question of the computer, or something with a name that is never pressed unasked stands in the way of it, and is said.
+    func hand(_ req: [String: Any]) throws -> [String: Any] {
+        let what = text(req["do"]), pid = pid_t(Int(num(req["pid"], 0))), p = point(req); defer { targetPid = nil; if !down { aimed = nil } }
+        if what == "off" { letGo(); return ["ok": true] }; try requireTrust()
+        targetPid = nil; aimed = nil; if elsewhere(pid) { letGo(); throw bad("elsewhere", "another app came to the front") }
+        if what == "keydown" || what == "keyup" {
+            let name = text(req["key"]).lowercased(); let held = keys.firstIndex { $0.name == name }
+            if what == "keyup" { if let i = held { let k = keys.remove(at: i); if beside { keysOwn() }; postKey(k.code, down: false, flags: k.flags, unicode: k.unicode) }; return ["ok": true] }
+            if held != nil { return ["ok": true] }; let asks = Asker.stops(nil); if !asks.isEmpty { throw bad("system_asks", asks) }
+            guard let k = Player.stroke(name) else { throw bad("bad_request", "unknown key: \(name)") }; if beside { keysOwn() }
+            postKey(k.0, down: true, flags: k.1, unicode: k.2); keys.append((name, k.0, k.1, k.2)); return ["ok": true, "did": Int(Date().timeIntervalSince1970 * 1000)]
+        }
+        let no = beside ? aimOwn(p, pid, &aim, keep: what == "move" ? 0.1 : 0) : Asker.stops(p); if !no.isEmpty { if down { letGo() }; throw bad("in_the_way", no) }
+        if ["click", "down"].contains(what), !text(req["never"]).isEmpty, let n = try? NSRegularExpression(pattern: text(req["never"]), options: [.caseInsensitive]) { let t = nameAt(p); if !t.isEmpty, n.firstMatch(in: t, range: NSRange(t.startIndex..., in: t)) != nil { throw bad("never", "there is \"\(t.prefix(60))\" at that place") } }
+        if let g = grip, g.taken { g.letGo() }
+        switch what {
+        case "click": if down { lift() }; quickClick(p)
+        case "down":
+            if down { break }; if beside, let to = aim?.to, !arrow.asks(to.pid), showsPages(to.pid) { grip = Grip(true) }
+            postMouse(.mouseMoved, p, .left); sleepMs(3); postMouse(.leftMouseDown, p, .left, clicks: 1); down = true
+        case "move": // over: as evenly as a hand, in so many ms
+            let from = at, ms = Swift.min(3000, num(req["ms"], 0)), n = Swift.max(1, Int(ms / 8)); for i in 1...n { if i > 1, calledOff() { break }; let k = Double(i) / Double(n), q = n == 1 ? p : CGPoint(x: (from.x + (p.x - from.x) * k).rounded(), y: (from.y + (p.y - from.y) * k).rounded()); postMouse(down ? .leftMouseDragged : .mouseMoved, q, .left); if n > 1 { sleepMs(8) }; at = q }
+        case "up": at = p; if down { postMouse(.leftMouseDragged, p, .left); sleepMs(4); lift() }
+        default: throw bad("bad_request", "this is no deed of the hand: \(what)")
+        }
+        if what != "move" { at = p }; return ["ok": true, "did": Int(Date().timeIntervalSince1970 * 1000)]
+    }
+    private func lift() { if !down { return }; let was = aimed; if beside { aimed = aim?.to }; grip?.before(); if !beside || aimed != nil { postMouse(.leftMouseUp, at, .left, clicks: 1) }; down = false; grip?.open(); grip = nil; aimed = was; arrow.back() }
+    /// Nothing stays pressed: at the end of a program, and when whoever started it is gone.
+    func letGo() { acting.lock(); defer { acting.unlock() }; lift(); for k in keys { if beside { keysOwn() }; postKey(k.code, down: false, flags: k.flags, unicode: k.unicode) }; keys = []; targetPid = nil; aimed = nil; aim = nil }
+    static func stroke(_ name: String) -> (CGKeyCode, CGEventFlags, String?)? {
+        refreshLayout(); let main = SIGN_NAMES[name] ?? name; if let c = NAMED[main] { return (c, [], nil) }; if main.count != 1 { return nil }
+        if let k = layoutMap[main] ?? layoutMap[main.uppercased()] { return (k.code, k.flags, nil) }; if let k = asciiMap()[main] { return (k.code, k.flags, main) }; return (0, [], main)
+    }
+}
+let player = Player()
 let acting = NSRecursiveLock() // one hand: a reflex and a command of the loop never act at the same time
 /// `shapes`: what stands on the picture as an area of one color, for a model that cannot see: a ball, a tile, a piece on a board.
 /// Each with its box in screen points, its color and how much of the box it fills. Nothing leaves this process but these numbers.
@@ -2879,7 +3312,7 @@ func beginWatch(_ req: [String: Any]) throws -> [String: Any] {
         try stream.addStreamOutput(out, type: .screen, sampleHandlerQueue: DispatchQueue(label: "akron.watch"))
         // Cleared before the stream starts: a still screen sends one frame only, and it must not be thrown away.
         watch.lock.lock(); watchRuns += 1
-        watch.frames = 0; watch.changeFrame = 0; watch.keptFrame = 0; watch.width = 0; watch.height = 0; watch.grid = []; watch.changedCells = 0; watch.lastChangeAt = Date(); watch.bgra = []; watch.error = ""; watch.ended = ""; watch.veil = Veil.Look(); watch.looks = []; watch.given = []; past.scenes = []
+        watch.frames = 0; watch.changeFrame = 0; watch.keptFrame = 0; watch.width = 0; watch.height = 0; watch.grid = []; watch.changedCells = 0; watch.lastChangeAt = Date(); watch.bgra = []; watch.error = ""; watch.ended = ""; watch.veil = Veil.Look(); watch.looks = []; watch.given = []; past.scenes = []; movers.kept = []
         watch.pointsW = cw; watch.pointsH = ch; watch.originX = ox; watch.originY = oy; watch.fps = fps
         watch.lock.unlock()
         let answered = DispatchSemaphore(value: 0)
@@ -2950,6 +3383,7 @@ final class Reading { let lock = NSCondition(); var busy = false; var want = fal
 let reading = Reading()
 let readQueue = DispatchQueue(label: "swoopdive.read", qos: .userInitiated)
 func watchText(_ req: [String: Any]) throws -> [String: Any] {
+    if req["part"] != nil { return try readWords(req) } // a small piece, read at once: for a sign that comes up
     let l = reading.lock; l.lock(); defer { l.unlock() }
     if let live = req["live"] { reading.liveUntil = Date().addingTimeInterval(Swift.min(30, Swift.max(0, num(live) / 1000))) }
     if (req["fresh"] as? Bool) == true { reading.done = nil; reading.want = true; reading.req = req } else if reading.done == nil && !reading.want && !reading.busy { reading.want = true; reading.req = req }
@@ -3173,8 +3607,10 @@ func readWords(_ req: [String: Any]) throws -> [String: Any] {
     // `find`: where exactly these words stand inside a line, as words of their own.
     let find = text(req["find"]).trimmingCharacters(in: .whitespacesAndNewlines)
     let all = CGRect(x: 0, y: 0, width: w, height: h), quick = !readerReady || (req["quick"] as? Bool) == true; if quick { loadReader() }
+    let piece = (req["part"] as? [String: Any]).map { CGRect(x: (num($0["x"]) - ox) * Double(w) / Swift.max(1, pw), y: (num($0["y"]) - oy) * Double(h) / Swift.max(1, ph), width: num($0["w"]) * Double(w) / Swift.max(1, pw), height: num($0["h"]) * Double(h) / Swift.max(1, ph)).intersection(all).integral }
     var lines: [ReadLine]? = nil, parts = -1, sought = ""
-    if !quick, (req["whole"] as? Bool) != true, let old = lastRead, old.run == run, old.w == w, old.h == h, let changed = changedPlaces(old.bgra, bytes, w, h) {
+    if let p = piece { lines = p.isNull || p.width < 8 || p.height < 8 ? [] : try readPart(img, p, find: find, quick: quick); sought = find }
+    else if !quick, (req["whole"] as? Bool) != true, let old = lastRead, old.run == run, old.w == w, old.h == h, let changed = changedPlaces(old.bgra, bytes, w, h) {
         // A line that is touched is read again as a whole, with a little air around it.
         var places = changed.map { $0.insetBy(dx: -24, dy: -10) }
         for _ in 0..<3 { places = places.map { p in old.lines.reduce(p) { $1.box.intersects(p) ? $0.union($1.box.insetBy(dx: -8, dy: -6)) : $0 } } }
@@ -3186,9 +3622,9 @@ func readWords(_ req: [String: Any]) throws -> [String: Any] {
         }
     }
     // A name that the first look did not give is looked for once more with that name in mind.
-    if let l = lines, !find.isEmpty, sought != find, !l.contains(where: { wordsRange($0.word.string, find) != nil }) { lines = nil }
+    if piece == nil, let l = lines, !find.isEmpty, sought != find, !l.contains(where: { wordsRange($0.word.string, find) != nil }) { lines = nil }
     let got = try lines ?? readPart(img, all, find: find, quick: quick); if lines == nil { sought = find }
-    if !quick { lastRead = PageRead(run: run, id: id, bgra: bytes, w: w, h: h, lines: got, sought: sought) }
+    if !quick, piece == nil { lastRead = PageRead(run: run, id: id, bgra: bytes, w: w, h: h, lines: got, sought: sought) }
     let kx = pw / Double(w), ky = ph / Double(h)
     let told: [[String: Any]] = got.prefix(400).compactMap { l in
         let r = CGRect(x: ox + l.box.minX * kx, y: oy + l.box.minY * ky, width: l.box.width * kx, height: l.box.height * ky), t = l.word
@@ -3322,7 +3758,8 @@ func watchFrame(_ req: [String: Any]) throws -> [String: Any] {
     let frameId = watch.keptFrame, keptAt = watch.keptAt, masks = masked(req), names = Veil.names(veiled())
     watch.lock.unlock()
     guard w > 0, h > 0, bytes.count == w * h * 4 else { throw bad("no_frame", "no frame yet") }
-    if watch.looks.last?.id != frameId {
+    // A glance of the quick eyes is kept small and apart, so that it does not take the place of the pictures the AI aims at.
+    if req["glance"] as? Bool == true { follow.glanced(frameId, bytes, w, h) } else if watch.looks.last?.id != frameId {
         let grey = smallGrey(bytes, w, h)
         watch.lock.lock(); watch.looks.append((id: frameId, luma: grey, w: w / 2, h: h / 2)); if watch.looks.count > 6 { watch.looks.removeFirst() }; watch.given.append((id: frameId, bgra: bytes, w: w, h: h, at: Date())); if watch.given.count > 2 { watch.given.removeFirst() }; watch.lock.unlock()
     }
@@ -3436,7 +3873,22 @@ func runMonitor() -> Never {
 
 // MARK: - Dispatch
 
-let HANDS: Set<String> = ["click", "drag", "down", "scroll", "turn", "type", "paste", "key", "react_start", "ax_press", "activate"]
+let HANDS: Set<String> = ["click", "drag", "down", "scroll", "turn", "type", "paste", "key", "react_start", "ax_press", "activate", "hand"]
+/// Beside the person, in an app of its own, or with their pointer: as the request says.
+func takesSide(_ req: [String: Any]) {
+    let cmd = text(req["cmd"])
+    if let b = req["beside"] as? NSNumber { hostPid = pid_t((req["host"] as? NSNumber)?.int32Value ?? 0); if !beside { beside = true; ownApp = pid_t(b.intValue) } } else if beside, cmd != "ping" { if let a = awake { sleepAgain(a.pid, a.win); awake = nil }; beside = false; ownApp = 0; raised = 0; away = false }
+    if beside, ownApp <= 0 || NSRunningApplication(processIdentifier: ownApp)?.isTerminated ?? true { ownApp = realFront()?.processIdentifier ?? 0 }
+}
+/// What moves and what is drawn on the screen: it only looks, and sets nothing of the hand's.
+func shapesFor(_ req: [String: Any]) throws -> [String: Any] {
+    if let q = req["page"] as? [String: Any] { steeredPage = num(q["pid"]) > 0 ? Reflex.pageAt(pid_t(Int(num(q["pid"]))), CGPoint(x: num(q["x"]), y: num(q["y"]))) : nil }
+    if let boxes = req["cuts"] as? [Any] { return try cutsNow(boxes) }
+    var seen = try shapesNow((req["all"] as? Bool) == true, marks: (req["marks"] as? Bool) == true)
+    if req["page"] != nil { seen["page"] = steeredPage != nil } // false: the browser did not say; it can be asked again
+    if (req["stays"] as? Bool) == true, let p = steeredPage, Reflex.isGone(p) { seen["gone"] = true }
+    return seen
+}
 func handle(_ req: [String: Any]) throws -> [String: Any] {
     let cmd = text(req["cmd"])
     if HANDS.contains(cmd) || (cmd == "ax_node" && !["refresh", "show", "text"].contains(text(req["action"]))), darkLately() == "locked" { throw bad("locked", "the screen is locked") } // whatever was meant for a program would go to the field for the password
@@ -3445,10 +3897,9 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
     realKeys = req["real"] as? Bool ?? false
     if let n = req["pid"] as? NSNumber, n.intValue > 0 { targetPid = pid_t(n.intValue) } else { targetPid = nil }
     // `beside`: the app SwoopDive worked in, for a helper that has just taken over from another; 0 is the one in front.
-    aimed = nil; defer { if cmd != "down" { arrow.back() } }
+    aimed = nil; defer { if cmd != "down", !player.down { arrow.back() } }
     var pointerWas: CGPoint? = nil; defer { if let p = pointerWas { sleepMs(40); CGWarpMouseCursorPosition(p) } } // the person's own arrow goes back to where it was
-    if let b = req["beside"] as? NSNumber { hostPid = pid_t((req["host"] as? NSNumber)?.int32Value ?? 0); if !beside { beside = true; ownApp = pid_t(b.intValue) } } else if beside, cmd != "ping" { if let a = awake { sleepAgain(a.pid, a.win); awake = nil }; beside = false; ownApp = 0; raised = 0; away = false }
-    if beside, ownApp <= 0 || NSRunningApplication(processIdentifier: ownApp)?.isTerminated ?? true { ownApp = realFront()?.processIdentifier ?? 0 }
+    takesSide(req)
     Asker.leave = req["leave"] as? Bool == true; Asker.barred = false; try Asker.may(cmd, req)
     var onBar = false // a click at a point of the menu bar, while that is the one of SwoopDive's app
     if cmd == "type", req["back"] as? Bool == true { Stay.goBack(text(req["into"])) }
@@ -3535,12 +3986,7 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
         }
         return ["ok": true]
     case "shapes":
-        if let q = req["page"] as? [String: Any] { steeredPage = num(q["pid"]) > 0 ? Reflex.pageAt(pid_t(Int(num(q["pid"]))), CGPoint(x: num(q["x"]), y: num(q["y"]))) : nil }
-        if let boxes = req["cuts"] as? [Any] { return try cutsNow(boxes) }
-        var seen = try shapesNow((req["all"] as? Bool) == true, marks: (req["marks"] as? Bool) == true)
-        if req["page"] != nil { seen["page"] = steeredPage != nil } // false: the browser did not say; it can be asked again
-        if (req["stays"] as? Bool) == true, let p = steeredPage, Reflex.isGone(p) { seen["gone"] = true }
-        return seen
+        return try shapesFor(req)
     case "react_start":
         try requireTrust()
         if text(req["to"]) == "follow" { if text(req["keep"]).isEmpty { reflex.end("another one began") }; return try follow.start(req) }
@@ -3548,9 +3994,12 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
         return try reflex.start(req)
     case "spots_set": try requireTrust(); return try lookouts.set(req)
     case "spots_clear": lookouts.clear(text(req["rule"])); return ["ok": true]
+    case "spots_hold": return lookouts.hold(num(req["ms"], 0), back: text(req["until"]) == "back")
     case "past": // whether the last pictures are kept: only while a job listens to the sound
-        watch.lock.lock(); past.on = (req["on"] as? Bool) == true; past.scenes = []; if past.on, watch.width > 0, watch.bgra.count == watch.width * watch.height * 4 { watch.bgra.withUnsafeBufferPointer { past.see($0.baseAddress!, watch.width, watch.height, watch.width * 4, watch.grid, (watch.veil.now + watch.veil.near).map { $0.box }) } }; watch.lock.unlock(); return ["ok": true, "on": past.on]
+        watch.lock.lock(); past.on = (req["on"] as? Bool) == true; past.scenes = []; movers.kept = []; if past.on, watch.width > 0, watch.bgra.count == watch.width * watch.height * 4 { watch.bgra.withUnsafeBufferPointer { past.see($0.baseAddress!, watch.width, watch.height, watch.width * 4, watch.grid, (watch.veil.now + watch.veil.near).map { $0.box }) } }; watch.lock.unlock(); return ["ok": true, "on": past.on]
     case "moment": return try past.moment(req)
+    case "moving": return movers.tell(req)
+    case "hand": return try player.hand(req)
     case "turn":
         try requireTrust()
         // A game that holds the pointer reads the mouse itself: with its window in front the movement goes the same way as a person's.
@@ -3601,7 +4050,7 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
         }
         real.to(end); sleepMs(40); if num(req["restMs"], 0) > 40 { holdOn(num(req["restMs"], 0) - 40) } // the app has to see the end point before the button comes up; what opens or snaps in there needs longer
         real.to(end); if real.leads { grip.open() }
-        postMouse(t.up, end, b, clicks: 1); if t.up == .leftMouseUp { sleepMs(6) }; grip.open(); real.back()
+        grip.before(); postMouse(t.up, end, b, clicks: 1); if t.up == .leftMouseUp { sleepMs(6) }; grip.open(); real.back()
         return ["ok": true, "lent": lent, "carried": real.carries]
     case "scroll":
         guard let e = CGEvent(scrollWheelEvent2Source: src, units: .line, wheelCount: 2,
@@ -3990,7 +4439,7 @@ func runPlay() -> Never {
             let of = { (k: String) in ((q[k] as? [[String: Any]]) ?? []).map { Veil.Piece(box: box($0), name: text($0["name"])) } }
             watch.lock.lock(); let before = watch.width == w && watch.height == h ? watch.bgra : []; watch.veil = Veil.Look(now: of("hidden"), near: of("hidden") + of("was")); watch.pointsW = Double(w); watch.pointsH = Double(h); watch.fps = 10
             if diary.on { px.withUnsafeBufferPointer { diary.see($0.baseAddress!, w, h, w * 4, before: before) } }
-            watch.bgra = px; watch.width = w; watch.height = h; watch.frames += 1; watch.keptFrame = watch.frames; watch.keptAt = Date().addingTimeInterval(-num(q["age"])); watch.lock.unlock()
+            watch.bgra = px; watch.width = w; watch.height = h; watch.frames += 1; watch.keptFrame = watch.frames; watch.keptAt = Date().addingTimeInterval(-num(q["age"])); watch.shownAt = watch.keptAt; watch.lock.unlock()
         case "cost": // how many ms the search takes with the windows that are open here, without and with one of them to be hidden; nothing of them is told
             var ms: [Double] = []; veil.begin(q, out: []); for _ in 0..<301 { let t = DispatchTime.now().uptimeNanoseconds; _ = veil.look(); ms.append(Double(DispatchTime.now().uptimeNanoseconds - t) / 1e6) }
             let first = ms.removeFirst(); ms.sort(); res["first"] = first; res["median"] = ms[150]; res["most"] = ms[285]; res["windows"] = windowsNow(clear: true).count; res["found"] = veil.look().now.count
@@ -4015,27 +4464,29 @@ func runPlay() -> Never {
         case "asker": res["is"] = Asker.isOne(text(q["file"]))
         case "look": // the next picture of the stream, with boxes in it; then what the reflexes have sent for it. `give`: the AI got this one as number so and so, `age` seconds ago; `late`: it comes so many ms after it was shown
             let w = Int(num(q["w"], 800)), h = Int(num(q["h"], 400)); var px = [UInt8](repeating: 255, count: w * h * 4); for d in (q["boxes"] as? [[String: Any]]) ?? [] { let c = (d["c"] as? [Any]) ?? [0, 0, 0], r = box(d); for y in Swift.max(0, Int(r.minY))..<Swift.max(0, Swift.min(h, Int(r.maxY))) { for x in Swift.max(0, Int(r.minX))..<Swift.max(0, Swift.min(w, Int(r.maxX))) { let i = (y * w + x) * 4; px[i + 2] = UInt8(num(c[0])); px[i + 1] = UInt8(num(c[1])); px[i] = UInt8(num(c[2])) } } }
-            watch.lock.lock(); watch.pointsW = Double(w); watch.pointsH = Double(h); watch.originX = 0; watch.originY = 0; watch.fps = 10; watch.bgra = px; watch.width = w; watch.height = h; watch.frames += 1; watch.keptFrame = watch.frames; watch.keptAt = Date(); if q["give"] != nil { watch.given.append((id: Int(num(q["give"])), bgra: px, w: w, h: h, at: Date().addingTimeInterval(-num(q["age"])))) }; watch.lock.unlock()
+            watch.lock.lock(); watch.pointsW = Double(w); watch.pointsH = Double(h); watch.originX = 0; watch.originY = 0; watch.fps = 10; watch.bgra = px; watch.width = w; watch.height = h; watch.frames += 1; watch.keptFrame = watch.frames; watch.keptAt = Date(); watch.shownAt = watch.keptAt; if q["give"] != nil { watch.given.append((id: Int(num(q["give"])), bgra: px, w: w, h: h, at: Date().addingTimeInterval(-num(q["age"])))) }; watch.lock.unlock()
+            if past.on { watch.lock.lock(); px.withUnsafeBufferPointer { movers.see($0.baseAddress!, w, h, w * 4, at: Date()) }; watch.lock.unlock() }
             let shown = mach_absolute_time() - UInt64(num(q["late"]) / Reflex.tick); px.withUnsafeBufferPointer { b in lookouts.see(b.baseAddress!, w, h, w * 4, shown: shown); follow.see(b.baseAddress!, w, h, w * 4, shown: shown) }; lookouts.hand.sync {}; follow.hand.sync {}
             res["woken"] = playWoken; playWoken = []; res["sent"] = playPosted ?? []; playPosted = playPosted == nil ? nil : []
-        case "later": follow.later(num(q["s"])) // the thing that is followed, and the screen, have been still for so much longer: the tests do not wait for a clock
+        case "later": follow.later(num(q["s"])); lookouts.later(num(q["s"])) // the thing that is followed, and the screen, have been still for so much longer: the tests do not wait for a clock
         case "sent": follow.hand.sync {}; res["sent"] = playPosted ?? []; playPosted = playPosted == nil ? nil : []
         case "kept", "keep", "there", "at", "safe", "keyto", "entry", "display", "crop": res = playOneWindow(q, box)
         case "over": watch.lock.lock(); streamOver(text(q["why"])); watch.lock.unlock()
         case "moves": // pictures with boxes in them, one after the other, `dt` ms apart (or `times`: when the next one comes, for each): where the thing at `at` is followed to (`track`), how often each of the `spots` calls, and what is kept of the last looks (`past`); nothing is clicked
             let w = Int(num(q["w"], 800)), h = Int(num(q["h"], 400)), dt = num(q["dt"], 16), at = (q["at"] as? [String: Any]) ?? [:], all = (0, 0, w - 1, h - 1); var track: Track? = nil, way: [[Int]] = [], clock = Date(timeIntervalSince1970: 1e6), shown: UInt64 = 1_000_000_000
-            let rules = ((q["spots"] as? [[String: Any]]) ?? []).map { d in Spots.Rule(x: Int(num(d["x"])), y: Int(num(d["y"])), want: (d["color"] as? [Any]).map { (Int(num($0[0])), Int(num($0[1])), Int(num($0[2]))) }, combo: "a", click: nil, pid: 0, never: nil, left: 1000) }; var calls = rules.map { _ in 0 }
+            let rules = ((q["spots"] as? [[String: Any]]) ?? []).map { d -> Spots.Rule in let r = Spots.Rule(x: Int(num(d["x"])), y: Int(num(d["y"])), want: (d["color"] as? [Any]).map { (Int(num($0[0])), Int(num($0[1])), Int(num($0[2]))) }, combo: "a", click: nil, pid: 0, never: nil, left: 1000); r.again = d["again"] as? Bool == true; r.name = text(d["name"]); r.wide = num(d["wide"], 0); r.line = d["line"] as? Bool == true; r.combo = text(d["key"]); r.note = d["note"] as? Bool == true; r.noted = d["noted"] as? Bool == true; return r }; var hits: [Int] = [], row: [String] = [], read = 0, noteAt = Date.distantPast, keys: [String] = []; var calls = rules.map { _ in 0 }
             let times = (q["times"] as? [Any]) ?? []; for (n, f) in ((q["frames"] as? [[[String: Any]]]) ?? []).enumerated() {
-                var px = [UInt8](repeating: 255, count: w * h * 4); for d in f { let c = (d["c"] as? [Any]) ?? [0, 0, 0], r = box(d), round = num(d["round"]); for y in Swift.max(0, Int(r.minY))..<Swift.max(0, Swift.min(h, Int(r.maxY))) { for x in Swift.max(0, Int(r.minX))..<Swift.max(0, Swift.min(w, Int(r.maxX))) { if round > 0, hypot((Double(x) - r.midX) / r.width, (Double(y) - r.midY) / r.height) > 0.5 { continue }; let i = (y * w + x) * 4; px[i + 2] = UInt8(num(c[0])); px[i + 1] = UInt8(num(c[1])); px[i] = UInt8(num(c[2])) } } }
+                var px = [UInt8](repeating: 255, count: w * h * 4); for d in f { let c = (d["c"] as? [Any]) ?? [0, 0, 0], r = box(d), round = num(d["round"]), ink = (UInt8(num(c[0])), UInt8(num(c[1])), UInt8(num(c[2]))); for y in Swift.max(0, Int(r.minY))..<Swift.max(0, Swift.min(h, Int(r.maxY))) { for x in Swift.max(0, Int(r.minX))..<Swift.max(0, Swift.min(w, Int(r.maxX))) { if round > 0, hypot((Double(x) - r.midX) / r.width, (Double(y) - r.midY) / r.height) > 0.5 { continue }; let i = (y * w + x) * 4; px[i + 2] = ink.0; px[i + 1] = ink.1; px[i] = ink.2 } } }
                 px.withUnsafeBufferPointer { b in let p = b.baseAddress!
-                    if at["x"] != nil { if track == nil { let k = Track.picked(p, w, h, num(at["x"]), num(at["y"]), all, 1); track = Track(look: k.0, reach: k.1, at: k.2, box: all, hold: false, click: false, pid: 0, until: .distantFuture); track!.seenAt = clock; track!.learn(p, w, h, w * 4, 1) }; let there = track!.next(p, w, h, w * 4, shown, 1, clock); way.append([Int(track!.at.x.rounded()), Int(track!.at.y.rounded()), there ? 1 : 0]) }
-                    for (i, r) in rules.enumerated() { if Spots.calls(r, Reflex.mean(p, w, h, w * 4, r.x, r.y, 4), clock) { calls[i] += 1 } }
+                    if at["x"] != nil { if track == nil { let k = Track.picked(p, w, h, num(at["x"]), num(at["y"]), all, 1); track = Track(look: k.0, reach: k.1, at: k.2, box: all, hold: false, click: false, pid: 0, until: .distantFuture); track!.seenAt = clock; track!.learn(p, w, h, w * 4, 1); if q["held"] as? Bool == true { if let c = Track.card(p, w, h, (num(at["x"]), num(at["y"])), all, 1) { track!.whole = c.0; track!.at = c.1 }; res["card"] = track!.whole.map { [Int($0.dx), Int($0.dy), Int($0.wide), Int($0.high)] } ?? [] } }; let there = track!.next(p, w, h, w * 4, shown, 1, clock); way.append([Int(track!.at.x.rounded()), Int(track!.at.y.rounded()), there ? 1 : 0]) }
+                    if ((q["rests"] as? [Any]) ?? []).contains(where: { Int(num($0)) == n }) { for r in rules { r.rests = true } }
+                    for i in Spots.due(rules, p, w, h, w * 4, clock).0 { calls[i] += 1; if rules[i].again { hits.append(n) }; if rules[i].note { Spots.noting(&row, &read, &noteAt, rules[i].combo, clock) }; if rules[i].noted { rules[i].struck = Spots.next(row, &read); keys.append(rules[i].struck) } }
                     if q["past"] != nil { watch.lock.lock(); past.on = true; watch.pointsW = Double(w); watch.pointsH = Double(h); watch.grid = lumaGrid(p, w, h, w * 4); past.see(p, w, h, w * 4, watch.grid, [], at: clock); watch.lock.unlock() }
                 }
                 let step = n < times.count ? num(times[n]) - (n > 0 ? num(times[n - 1]) : 0) : dt; clock.addTimeInterval(step / 1000); shown += UInt64(step / Reflex.tick)
             }
-            res["way"] = way; res["calls"] = calls; if let m = q["past"] as? [String: Any] { do { res["moment"] = try past.moment(m, at: clock) } catch { res["moment"] = "\(error)" }; res["kept"] = past.scenes.count }
-        default: do { switch text(q["cmd"]) { case "frame": res = try watchFrame(q); case "words": res = try readWords(q); case "diary": res = diary.tell(q); case "shapes": res = try shapesNow(true, marks: true); case "cuts": res = try cutsNow((q["cuts"] as? [Any]) ?? []); case "spots_set": res = try lookouts.set(q); case "spots_clear": lookouts.clear(text(q["rule"])); res = lookouts.status(0); case "spots_status": res = lookouts.status(0); case "react_start": acting.lock(); defer { acting.unlock() }; res = try follow.start(q); case "react_status": res = follow.status(); case "react_stop": follow.end("stopped"); res = follow.status(); default: res = watchStatus() } } catch let e as HelperError { res = ["ok": false, "code": e.code, "error": e.message] } catch { res = ["ok": false, "error": "\(error)"] }
+            res["way"] = way; res["calls"] = calls; res["hits"] = hits; res["keys"] = keys; if let m = q["past"] as? [String: Any] { do { res["moment"] = try past.moment(m, at: clock) } catch { res["moment"] = "\(error)" }; res["kept"] = past.scenes.count }
+        default: do { switch text(q["cmd"]) { case "frame": res = try watchFrame(q); case "words": res = try readWords(q); case "diary": res = diary.tell(q); case "past": watch.lock.lock(); past.on = (q["on"] as? Bool) == true; movers.kept = []; watch.lock.unlock(); case "moving": res = movers.tell(q); case "eyes": res = try player.eyes(q); case "hand": res = try player.hand(q); case "shapes": res = try shapesNow(true, marks: true); case "cuts": res = try cutsNow((q["cuts"] as? [Any]) ?? []); case "spots_set": res = try lookouts.set(q); case "spots_clear": lookouts.clear(text(q["rule"])); res = lookouts.status(0); case "spots_status": res = lookouts.status(0); case "react_start": acting.lock(); defer { acting.unlock() }; res = try follow.start(q); case "react_status": res = follow.status(); case "react_stop": follow.end("stopped"); res = follow.status(); default: res = watchStatus() } } catch let e as HelperError { res = ["ok": false, "code": e.code, "error": e.message] } catch { res = ["ok": false, "error": "\(error)"] }
         }
         if let n = q["id"] { res["id"] = n }
         send(res)
@@ -4047,6 +4498,7 @@ func runPlay() -> Never {
 
 if CommandLine.arguments.contains("--version") { print(HELPER_VERSION); exit(0) }
 if CommandLine.arguments.contains("--monitor") { runMonitor() }
+if let i = CommandLine.arguments.firstIndex(of: "--record") { runRecord(i + 1 < CommandLine.arguments.count ? CommandLine.arguments[i + 1] : "") }
 if CommandLine.arguments.contains("--badge") { runBadge() }
 if CommandLine.arguments.contains("--reader") { runReader() }
 if CommandLine.arguments.contains("--play") { runPlay() }
@@ -4054,26 +4506,22 @@ if let i = CommandLine.arguments.firstIndex(of: "--web") { if i + 1 < CommandLin
 // Ctrl-C in the terminal reaches this process too: it ends when its input is closed, with no button left down.
 Darwin.signal(SIGINT, SIG_IGN); Darwin.signal(SIGHUP, SIG_IGN)
 setvbuf(stdout, nil, _IOLBF, 0)
-while let line = readLine(strippingNewline: true) {
-    if line.trimmingCharacters(in: .whitespaces).isEmpty { continue }
-    guard let data = line.data(using: .utf8),
-          let req = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
-        send(["ok": false, "code": "bad_json", "error": "request is not a JSON object"])
-        continue
-    }
-    var res: [String: Any]
-    do {
-        let own = text(req["cmd"]).hasPrefix("react_st") && text(req["cmd"]) != "react_start" || text(req["cmd"]) == "spots_status"
-        if !own { acting.lock() }; defer { if !own { acting.unlock() } }
-        res = try autoreleasepool { text(req["cmd"]) == "spots_status" ? lookouts.status(Int(num(req["after"]))) : own ? (text(req["cmd"]) == "react_stop" ? { reflex.end("stopped"); follow.end("stopped"); return follow.mine ? follow.status() : reflex.status() }() : follow.mine ? follow.status() : reflex.status()) : try ruled(req) }
-    } catch let e as HelperError {
-        res = ["ok": false, "code": e.code, "error": e.message]
-    } catch {
-        res = ["ok": false, "code": "error", "error": "\(error)"]
-    }
+func answered(_ req: [String: Any], _ work: () throws -> [String: Any]) {
+    var res: [String: Any]; do { res = try autoreleasepool { try work() } } catch let e as HelperError { res = ["ok": false, "code": e.code, "error": e.message] } catch { res = ["ok": false, "code": "error", "error": "\(error)"] }
     if res["ok"] as? Bool == true, HANDS.contains(text(req["cmd"])), Asker.barred { res = ["ok": false, "code": "system_asks", "error": Asker.why] } // a question opened while it was being done
-    res["id"] = req["id"] ?? NSNull()
-    if beside { res["own"] = Int(ownApp) }
-    send(res)
+    res["id"] = req["id"] ?? NSNull(); if beside { res["own"] = Int(ownApp) }; send(res)
 }
+let post = Inbox(); inbox = post
+Thread.detachNewThread { while let line = readLine(strippingNewline: true) { post.came(line) { q in answered(q) { text(q["cmd"]) == "eyes" ? try player.eyes(q) : try readWords(q) } } }; post.ends() }
+while let req = post.next() {
+    let cmd = text(req["cmd"])
+    // A look needs no aim, so the hand goes on beside it. With one window only everything keeps to one after the other.
+    if Inbox.looks.contains(cmd), kept == nil, req["onlyWindow"] == nil, req["cuts"] == nil { post.looks.wait(); turnRunLoop(); acting.lock(); takesSide(req); acting.unlock(); Asker.leave = req["leave"] as? Bool == true; Asker.barred = false; post.looks.enter(); post.looking.async { answered(req) { return cmd == "ax_tree" ? try axTree(req) : cmd == "ocr" ? try watchText(req) : try shapesFor(req) }; post.looks.leave() }; continue }
+    if cmd != "hand" { post.looks.wait() }
+    let own = cmd.hasPrefix("react_st") && cmd != "react_start" || cmd == "spots_status"
+    if cmd == "hand", Player.waits(req) { send(["ok": true, "early": true, "id": req["id"] ?? NSNull()]); continue }
+    if !own { acting.lock() }; defer { if !own { acting.unlock() } }
+    answered(req) { cmd == "spots_status" ? lookouts.status(Int(num(req["after"]))) : own ? (cmd == "react_stop" ? { reflex.end("stopped"); follow.end("stopped"); return follow.mine ? follow.status() : reflex.status() }() : follow.mine ? follow.status() : reflex.status()) : try ruled(req) }
+}
+player.letGo()
 exit(0)

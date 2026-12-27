@@ -79,7 +79,21 @@ test('wired: every changed chat to the database, confirmed ids to the save, full
   assert.match(hook, /saveConvsJSON\('autobot:convs', convs, \{ confirmed: confirmedRef\.current \}\)/);
   assert.match(hook, /your older chats are kept in Akron\\'s database and load in full when you open them/);
   const app = fs.readFileSync(path.join(__dirname, '..', 'src', 'App.jsx'), 'utf8');
-  assert.match(app, /window\.autobot\.dbGetConv\(id\)\.then\(\(db\) => \{/);
+  assert.match(app, /window\.autobot\.dbGetConv\(id\)\.then\(async \(db\) => \{/);
+  // A link can name a chat that only the database holds: it is put into the list, but not a stub and not one in the trash.
+  assert.match(app, /const add = db && !listed && !db\.slim && Array\.isArray\(db\.messages\) && !\(\(await window\.autobot\.dbListTrash\?\.\(\)\) \|\| \[\]\)\.some\(\(t\) => t\.id === id\);/);
+  assert.match(app, /if \(i < 0\) return add \? \[db, \.\.\.cs\] : cs;/);
   assert.match(app, /const merged = mergeFullConv\(cs\[i\], db\);/);
   assert.ok(!/window\.autobot\.dbUpsertConv\(cur\)/.test(app), 'the open-chat-only save is gone (no double writes)');
+});
+
+test('a chat the app could not save before it ended is found at the next start; a deleted one stays deleted', async () => {
+  const cs = await import(pathToFileURL(path.join(__dirname, '..', 'src', 'utils', 'convStore.js')).href);
+  const c = (id, updatedAt, o = {}) => ({ ...conv(id, updatedAt), updatedAt, ...o }); const row = (id, updated_at, pinned = 0) => ({ id, updated_at, pinned });
+  const ids = (...a) => cs.unsavedChats(...a).map((x) => x.id);
+  const mine = [c('new', 500), c('same', 300), c('grown', 400), c('older', 100), c('gone', 450), c('stub', 480, { slim: true }), c('empty', 490, { messages: [] })];
+  assert.deepStrictEqual(ids(mine, [row('same', 303), row('grown', 350), row('older', 200)], [{ id: 'gone' }]), ['new', 'grown']);
+  // A list that is full says nothing about what is older than its end; a pinned chat stands first at any age.
+  assert.deepStrictEqual(ids([c('new', 500), c('old', 100)], [row('pin', 5, 1), row('x', 400), row('y', 300)], [], 3), ['new']);
+  assert.deepStrictEqual(ids([], [], []), []);
 });

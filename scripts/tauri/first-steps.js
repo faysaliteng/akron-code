@@ -105,13 +105,13 @@ async function run(bin, which, shots) {
         await app.page(`__t.type(${chat}, 'Remember the word marmalade')`); await app.page(`__t.key(${chat}, 'Enter'); true`);
         await app.until(`document.body.innerText.includes(${JSON.stringify(ANSWER)})`, { ms: 40000, what: 'the answer on the page' }); return `${ai.asked.length} requests`;
       });
-      await sleep(1500);
+      await sleep(200); // sooner than the page's own save to the library (1.5 s): the next start has to make up for it
       await step(app, 'the app quits by itself', async () => { if (!await app.quit()) throw new Error('it had to be ended'); });
       app = await launch({ ...how, bin, asPerson: true, home });
       await step(app, 'after a new start all chats are there', async () => { await app.until(chat, { ms: 30000 }); await opens(garden, sun); await opens(bangla, thanks); await opens(had.pageChat, 'All right.'); });
       await step(app, 'the search finds the new chat, and it opens with question and answer', async () => {
         await finds('marmalade', 'marmalade');
-        const n = await app.node("return require('app/electron/session-db.js').listConversations().then((l) => (l.conversations || l.items || l).map((c) => c.title))");
+        let n = []; for (let i = 0; i < 50 && n.length !== 4; i++) { if (i) await sleep(100); n = await app.node("return require('app/electron/session-db.js').listConversations().then((l) => (l.conversations || l.items || l).map((c) => c.title))"); }
         if (n.length !== 4) throw new Error(`${n.length} chats: ${n.join(', ')}`);
         const mine = n.find((t) => ![garden, bangla, had.pageChat].includes(t)); await opens(mine, 'Remember the word marmalade', ANSWER); return mine;
       });

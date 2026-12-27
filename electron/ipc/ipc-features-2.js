@@ -854,7 +854,7 @@ ipcMain.handle('autobot:gitRun', async (e, cwd, args) => {
     // No shell: `'git ' + args.join(' ')` ran `;`, `$()` and backticks in a file or branch name as commands
     // (hunt, 12 Dec 2026). Each argument goes to git as it is; an option-looking value cannot become a
     // command, and `-c`/`--exec`-style options that run programs are refused.
-    if (!winSec.isTrustedRendererEvent(e)) return { ok: false, stderr: 'Untrusted renderer origin' };
+    if (!require('../window-security').isTrustedRendererEvent(e)) return { ok: false, stderr: 'Untrusted renderer origin' };
     if (!Array.isArray(args) || !args.length) return { ok: false, stderr: 'git arguments must be a list' };
     // Re-hunt, 12 Dec 2026: a blocklist cannot cover git (aliases, `config core.fsmonitor`, `rebase -x`,
     // `diff --output=~/.zshrc`, a cloned repo's diff.external). Only read-only subcommands, no writing

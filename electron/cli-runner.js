@@ -418,6 +418,42 @@ function detectZcodeCli() {
 function winBinExts(binName) {
   return /\.[A-Za-z0-9]{1,4}$/.test(String(binName || '')) ? ['', '.exe', '.cmd', '.bat'] : ['.exe', '.cmd', '.bat'];
 }
+// Where the makers' own installers, WinGet, npm and the Node managers put a program. An app that starts from the Dock or the
+// Start menu does not have the PATH of a terminal, so a CLI that runs in any terminal was "not installed" here.
+function makerDirs(binName, { platform = process.platform, env = process.env, home = os.homedir(), names = (d) => { try { return fs.readdirSync(d); } catch (_) { return []; } } } = {}) {
+  const isWin = platform === 'win32';
+  const p = isWin ? path.win32 : path.posix;
+  const bin = String(binName || '').replace(/\.[A-Za-z0-9]{1,4}$/, '').toLowerCase();
+  if (!bin || !p.isAbsolute(home || '')) return [];
+  const own = [p.join(home, `.${bin}`, 'bin'), ...(bin === 'kimi' ? [p.join(home, '.kimi-code', 'bin')] : [])];
+  if (isWin) {
+    const local = env.LOCALAPPDATA || p.join(home, 'AppData', 'Local');
+    const winget = p.join(local, 'Microsoft', 'WinGet');
+    return [
+      ...own,
+      ...(bin === 'copilot' ? [p.join(local, 'GitHubCopilotCLI'), p.join(local, 'Programs', 'Microsoft VS Code', 'bin', 'copilot-shim')] : []),
+      p.join(env.APPDATA || p.join(home, 'AppData', 'Roaming'), 'npm'),
+      p.join(local, 'cursor-agent'),
+      p.join(local, 'Programs', 'OpenAI', 'Codex', 'bin'),
+      p.join(winget, 'Links'),
+      p.join(env.ProgramFiles || 'C:\\Program Files', 'WinGet', 'Links'),
+      p.join(local, 'pnpm'), p.join(local, 'Volta', 'bin'), p.join(home, '.bun', 'bin'), p.join(home, 'scoop', 'shims'),
+      p.join(env.ProgramData || 'C:\\ProgramData', 'chocolatey', 'bin'),
+      ...names(p.join(winget, 'Packages')).filter((n) => n.toLowerCase().includes(bin)).map((n) => p.join(winget, 'Packages', n)),
+    ];
+  }
+  const nvm = p.join(home, '.nvm', 'versions', 'node');
+  const nodes = names(nvm).filter((d) => /^v\d/.test(d)).sort((x, y) => y.localeCompare(x, 'en', { numeric: true })); // the newest Node first
+  return [
+    ...own,
+    p.join(home, '.volta', 'bin'), p.join(home, '.npm-global', 'bin'), p.join(home, '.bun', 'bin'),
+    p.join(home, 'Library', 'pnpm'), p.join(home, '.local', 'share', 'pnpm'),
+    ...nodes.map((d) => p.join(nvm, d, 'bin')),
+    p.join(home, '.local', 'share', 'fnm', 'aliases', 'default', 'bin'),
+    p.join(home, 'Library', 'Application Support', 'fnm', 'aliases', 'default', 'bin'),
+    p.join(home, '.asdf', 'shims'), p.join(home, '.local', 'share', 'mise', 'shims'),
+  ];
+}
 function whichOnPath(binName, { platform = process.platform } = {}) {
   const isWin = platform === 'win32';
   const exts = isWin ? winBinExts(binName) : [''];
@@ -433,6 +469,7 @@ function whichOnPath(binName, { platform = process.platform } = {}) {
       : (isWin
         ? [path.join(localAppData, 'agy', 'bin'), path.join(localAppData, 'Programs', 'Antigravity', 'resources', 'app', 'bin')]
         : ['/usr/share/antigravity/bin'])),
+    ...makerDirs(binName, { platform, env: process.env, home: os.homedir() }),
   ];
   for (const d of dirs) {
     for (const ext of exts) {
@@ -3768,6 +3805,7 @@ module.exports = {
   providerKind,
   isCliProvider,
   whichOnPath,
+  makerDirs,
   winBinExts,
   npmShimTarget,
   winSpawnSpec,

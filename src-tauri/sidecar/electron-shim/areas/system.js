@@ -120,7 +120,7 @@ module.exports = {
       'App.setAppUserModelId': { state: { win32: 'worse' }, note: `toasts carry the app's own id: ${untried}` },
       'App.setAsDefaultProtocolClient': { state: { darwin: 'worse', win32: 'worse', linux: 'worse' }, note: `${untried}; the schemes must also stand in the packages` },
       'Dock.bounce': null,
-      'PowerMonitor.getSystemIdleTime': { state: { linux: 'worse' }, note: 'X11 and GNOME: written, not tried; other Wayland desktops do not say it ("in use")' },
+      'PowerMonitor.getSystemIdleTime': { state: { linux: 'worse' }, loss: true, note: 'X11 and GNOME: written, not tried; other Wayland desktops do not say it ("in use")' },
     },
     channels: {},
     window: {},

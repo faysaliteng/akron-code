@@ -59,6 +59,9 @@ function createMacNative({ helper, helperDir = '', side = null, leaveAsks = null
     // Live perception (helper 1.3.0+): a ScreenCaptureKit stream with a change clock and masked frames; 1.4.0 stamps
     // each frame with its id and capture time.
     // 1.5.0: `crop` {x,y,w,h} in points scopes the capture to one window's rectangle (frames carry originX/originY).
+    // The eyes and hands of a small program of the AI (plays.js): colors in the newest picture, and one deed at its moment.
+    eyes: (a = {}) => h.call('eyes', compact({ after: a.after, wait: a.wait, ask: a.ask && a.ask.length ? a.ask : undefined, mask: a.mask && a.mask.length ? a.mask : undefined })), hand: (a = {}) => h.call('hand', compact(a)),
+    moving: (a = {}) => h.call('moving', compact({ mask: a.mask && a.mask.length ? a.mask : undefined })),
     diary: (a = {}) => h.call('diary', compact({ mark: a.mark, ago: a.ago, area: a.area, mask: a.mask && a.mask.length ? a.mask : undefined })),
     watchStart: (a = {}) => h.call('watch_start', compact({ fps: a.fps, scale: a.scale, pid: a.pid, excludeBundle: a.excludeBundle, excludePid: a.excludePid || undefined, crop: a.crop, near: a.near, patient: a.patient || undefined, maxSide: a.maxSide, hide: a.hide && a.hide.length ? a.hide : undefined })), // 1.21.0: `hide`, programs whose windows are black in every picture
     // 1.7.0: how much a spot changed since a picture; the words in the newest picture, read on this Mac.
@@ -67,14 +70,14 @@ function createMacNative({ helper, helperDir = '', side = null, leaveAsks = null
     react: { start: (a = {}) => h.call('react_start', compact(a)), status: () => h.call('react_status', {}), stop: () => h.call('react_stop', {}) },
     // 1.24.0: following and watched places also beside the person, in the window that is worked in.
     // 1.23.0: several places watched at once; what was on the screen a moment ago, kept only while a job listens to the sound.
-    spots: { set: ({ id, ...a } = {}) => h.call('spots_set', compact({ ...a, rule: String(id) })), clear: (id) => h.call('spots_clear', id ? { rule: String(id) } : {}), status: (after = 0) => h.call('spots_status', { after }) },
-    past: (on) => h.call('past', { on: !!on }), moment: (a = {}) => h.call('moment', compact({ ago: a.ago, n: a.n, after: a.after || undefined, strip: a.strip || undefined, label: a.label, mask: a.mask && a.mask.length ? a.mask : undefined })),
+    spots: { set: ({ id, ...a } = {}) => h.call('spots_set', compact({ ...a, rule: String(id) })), clear: (id) => h.call('spots_clear', id ? { rule: String(id) } : {}), hold: (o = {}) => h.call('spots_hold', compact(o)), status: (after = 0) => h.call('spots_status', { after }) },
+    past: (on) => h.call('past', { on: !!on }), moment: (a = {}) => h.call('moment', compact({ ago: a.ago, n: a.n, after: a.after || undefined, since: a.since, stood: a.stood, strip: a.strip || undefined, label: a.label, mask: a.mask && a.mask.length ? a.mask : undefined })),
     turn: ({ dx, dy, ms }) => h.call('turn', compact({ dx, dy, ms })),
     /** What stands on the picture as an area of one color, for a model that cannot see. */
     // 1.13.2: `page` names the page it begins on, `stays` asks whether that one is still there.
     // 1.15.0: `marks`, small drawings that stand alone; `cuts`, small parts of the picture for the recogniser of icons in this process.
     shapes: (a = {}) => h.call('shapes', a.boxes ? { boxes: a.boxes } : a.cuts ? { cuts: a.cuts } : a.all ? { all: true, ...(a.page !== undefined ? { page: a.page || {} } : {}), ...(a.stays ? { stays: true } : {}) } : a.marks ? { marks: true } : {}),
-    ocr: (a = {}) => h.call('ocr', compact({ fresh: a.fresh || undefined, live: a.live || undefined, quick: a.quick || undefined, whole: a.whole || undefined, find: a.find || undefined, mask: a.mask && a.mask.length ? a.mask : undefined })),
+    ocr: (a = {}) => h.call('ocr', compact({ fresh: a.fresh || undefined, live: a.live || undefined, quick: a.quick || undefined, whole: a.whole || undefined, find: a.find || undefined, part: a.part || undefined, aside: (a.part && a.aside) || undefined, mask: a.mask && a.mask.length ? a.mask : undefined })),
     // 1.8.0: the menu bar and the open menu; the word reader is loaded ahead, once.
     menus: (a = {}) => h.call('menus', compact({ app: a.app })),
     loadReader: () => h.call('ocr_load', {}),

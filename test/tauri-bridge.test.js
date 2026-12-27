@@ -330,3 +330,24 @@ test('the Tauri package leaves out the parts that are fetched when needed, by th
     assert.ok(inside(build).includes('git')); // package.json itself is untouched
   } finally { console.log = say; if (before === undefined) delete process.env.AKRON_PARTS_INSIDE; else process.env.AKRON_PARTS_INSIDE = before; }
 });
+
+test('a typed array keeps its kind on the way: sound of the microphone arrives as a Float32Array', () => {
+  const C = require('../src-tauri/bridge/codec');
+  const sound = Float32Array.from([0, 0.5, -1, 1e-7]); const part = new Float32Array(sound.buffer, 4, 2); // a piece of a larger one
+  const back = C.decode(C.encode({ samples: sound, part, i: new Int16Array([-3, 300]), v: new DataView(new Uint8Array([1, 2, 3]).buffer), none: new Float32Array(0) }));
+  assert.ok(back.samples instanceof Float32Array); assert.deepEqual([...back.samples], [...sound]);
+  assert.ok(back.part instanceof Float32Array); assert.deepEqual([...back.part], [0.5, -1]);
+  assert.ok(back.i instanceof Int16Array); assert.deepEqual([...back.i], [-3, 300]);
+  assert.ok(back.v instanceof DataView); assert.equal(back.v.getUint8(2), 3); assert.equal(back.none.length, 0);
+  assert.ok(Buffer.isBuffer(C.decode(C.encode(new Uint8Array([9]))))); // bytes stay what they were
+  assert.ok(Buffer.isBuffer(C.fromWire({ '\u0000t': 'view', k: 'constructor', d: 'AAAA' }))); // an unknown kind is bytes, never something else
+});
+
+test('no graphics card: the shell says it, and the page leaves out what the processor would draw at every frame', () => {
+  const channel = require('../src-tauri/sidecar/channel'); const { App } = require('../src-tauri/sidecar/electron-shim/app'); const app = { getGPUFeatureStatus: App.prototype.getGPUFeatureStatus }; const { softGfx } = require('../electron/gpu-safe'); const was = channel.hello;
+  try {
+    channel.hello = () => ({ noCard: true }); assert.equal(softGfx({ disable: false }, app.getGPUFeatureStatus()), true);
+    channel.hello = () => ({ noCard: false }); assert.equal(softGfx({ disable: false }, app.getGPUFeatureStatus()), false);
+    channel.hello = () => null; assert.equal(softGfx({ disable: false }, app.getGPUFeatureStatus()), false);
+  } finally { channel.hello = was; }
+});

@@ -1,4 +1,4 @@
-'use strict'; require('./helpers/seal');
+'use strict';
 // A simple table in Edge on Windows: its cells lie loose in the page, no row is named, and what is scrolled out of sight has words but no place.
 const test = require('node:test'); const assert = require('node:assert'); const { buildSnapshot } = require('../src/ax-snapshot'); const { screenWords } = require('../src/screen-words');
 

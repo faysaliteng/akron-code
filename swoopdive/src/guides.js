@@ -93,9 +93,10 @@ let shelf = null;
 const ours = () => shelf || (shelf = createGuides());
 
 /** The skills of a job, with the parts of the guides beside them: the same line asks for both, and a skill of the user with that name comes first. */
+const NO_SKILLS = { text: '', known: '', given: [], skill: null, named: false, hears: () => '', waits: () => false, promised: () => false, take: async () => ({ say: 'Skills cannot be changed here.' }) };
 function withGuides(skills, guides) {
-  const none = { text: '', known: '', given: [], skill: null, named: false, hears: () => '', waits: () => false, promised: () => false, take: async () => ({ say: 'Skills cannot be changed here.' }) }; const base = skills || none;
+  const base = skills || NO_SKILLS;
   const mine = (k) => (k.op === 'use' && k.file ? guides.find(k.name) : null);
-  return { ...base, hears: (t) => base.hears(t), promised: (a, b) => base.promised(a, b), waits: (k) => k.op === 'find' || k.op === 'use' && (mine(k) ? true : base.waits(k)), async take(k) { const g = mine(k); if (g) return { say: `${guides.textOf(g, { part: k.file })}\nNow go on with the job.` }; return base.take(k); } };
+  return { ...base, hears: (t) => base.hears(t), promised: (a, b) => base.promised(a, b), waits: (k) => k.op === 'find' || k.op === 'setting' && base.waits(k) || k.op === 'use' && (mine(k) ? true : base.waits(k)), async take(k) { const g = mine(k); if (g) return { say: `${guides.textOf(g, { part: k.file })}\nNow go on with the job.` }; return base.take(k); } };
 }
-module.exports = { createGuides, withGuides, parse, placeIn, begins, ours, BY_TOOL };
+module.exports = { NO_SKILLS, createGuides, withGuides, parse, placeIn, begins, ours, BY_TOOL };

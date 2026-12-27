@@ -11,14 +11,18 @@ static OLDER: AtomicBool = AtomicBool::new(false);
 /// way of handing over a picture is slower or shows nothing at all (measured for SwoopDive on a computer without a card: half
 /// the memory and a seventh of the processor's work with the older way). Who has set the variable keeps what he has set.
 pub fn early() {
-    if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() && !card() {
+    if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() && (nvidia() || !card()) {
         std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
         OLDER.store(true, Ordering::Relaxed);
     }
 }
+/// NVIDIA's own driver, which hands over its pictures in its own way.
+pub fn nvidia() -> bool {
+    Path::new("/proc/driver/nvidia/version").exists()
+}
 /// Is there a card that Mesa draws with? Those that only show a picture, as in most virtual machines, have no "renderD".
-fn card() -> bool {
-    !Path::new("/proc/driver/nvidia/version").exists() && std::fs::read_dir("/dev/dri").is_ok_and(|d| d.flatten().any(|e| e.file_name().to_string_lossy().starts_with("renderD")))
+pub fn card() -> bool {
+    std::fs::read_dir("/dev/dri").is_ok_and(|d| d.flatten().any(|e| e.file_name().to_string_lossy().starts_with("renderD")))
 }
 
 /// An AppImage puts its own folders into the search paths. The user's terminals, tools and browser would look there for

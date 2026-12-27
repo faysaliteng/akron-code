@@ -38,6 +38,7 @@ struct Guest {
     placed: Cell<u64>,
     size: Cell<(i32, i32)>,
     stretched: Cell<bool>,
+    seen: RefCell<Option<cairo::Region>>, // what is drawn of it, when something of the app lies over it
     expect: RefCell<Option<String>>,
     /// The load that the app started is still under way.
     mine: Cell<bool>,
@@ -391,12 +392,25 @@ fn add(app: &AppHandle, id: u64, main: webkit2gtk::WebView, a: &Value) -> Result
     frame.put(&view, 0, 0);
     view.show();
     over.add_overlay(&frame); // stays hidden until the page has said where it stands
+    // GTK puts a window of its own around the frame. A click in a hole must fall through that one too, down to the app's page.
+    over.set_overlay_pass_through(&frame, true);
     let g = Rc::new(Guest {
         id, main, frame, view,
-        placed: Cell::new(0), size: Cell::new((0, 0)), stretched: Cell::new(false), expect: RefCell::new(None), mine: Cell::new(false),
+        placed: Cell::new(0), size: Cell::new((0, 0)), stretched: Cell::new(false), seen: RefCell::new(None), expect: RefCell::new(None), mine: Cell::new(false),
         going: Cell::new(false), failed: Cell::new(false), own_page: Cell::new(false), no: Cell::new(0), at: RefCell::new(String::new()), inspected: Cell::new(false),
     });
     listen(&g);
+    let own = Rc::downgrade(&g);
+    g.frame.connect_draw(move |_, cr| {
+        if let Some(r) = own.upgrade().as_ref().and_then(|g| g.seen.borrow().clone()) {
+            for i in 0..r.num_rectangles() {
+                let r = r.rectangle(i);
+                cr.rectangle(r.x().into(), r.y().into(), r.width().into(), r.height().into());
+            }
+            cr.clip();
+        }
+        glib::Propagation::Proceed
+    });
     GUESTS.with(|l| l.borrow_mut().insert(id, g));
     Ok(())
 }
@@ -689,7 +703,10 @@ fn place(g: &Guest, a: &Value) {
         let _ = shape.subtract_rectangle(&cairo::RectangleInt::new(h.x() - seen.x(), h.y() - seen.y(), h.width(), h.height()));
     }
     let through = a.get("through").and_then(Value::as_bool).unwrap_or(false);
-    win.shape_combine_region(if holes.is_empty() { None } else { Some(&shape) }, 0, 0);
+    // GTK draws the whole window in one go and does not ask the shape of a window inside it: what lies over the page is left
+    // out while drawing (add, `connect_draw`), the shape is for the mouse only.
+    *g.seen.borrow_mut() = if holes.is_empty() { None } else { Some(shape.clone()) };
+    g.frame.queue_draw();
     let none = cairo::Region::create();
     win.input_shape_combine_region(if through { &none } else { &shape }, 0, 0);
 }

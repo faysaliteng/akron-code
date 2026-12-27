@@ -207,7 +207,7 @@ function wire(top) {
     if (typeof v === 'bigint') return { [T]: 'big', d: String(v) };
     if (typeof v === 'function') return deep ? undefined : { [T]: 'undef' };
     if (typeof v === 'symbol' || deep > 200 || (typeof Node === 'function' && v instanceof Node) || v === window) throw new Error('An object could not be cloned.');
-    if (ArrayBuffer.isView(v)) return { [T]: 'u8', d: b64(new Uint8Array(v.buffer, v.byteOffset, v.byteLength)) };
+    if (ArrayBuffer.isView(v)) { const k = Object.prototype.toString.call(v).slice(8, -1); const d = b64(new Uint8Array(v.buffer, v.byteOffset, v.byteLength)); return k === 'Uint8Array' ? { [T]: 'u8', d } : { [T]: 'view', k, d }; }
     if (v instanceof ArrayBuffer) return { [T]: 'ab', d: b64(new Uint8Array(v)) };
     if (v instanceof Date) return { [T]: 'date', d: v.getTime() };
     if (v instanceof RegExp) return { [T]: 're', d: v.source, f: v.flags };

@@ -226,47 +226,6 @@ jobs:
         if: ${{ !cancelled() && steps.test_files.outcome == 'success' }}
         timeout-minutes: 30
         run: cargo test --locked --manifest-path src-tauri/Cargo.toml --lib
-      - name: The main things on the running test build (smoke.js)
-        id: smoke
-        if: ${{ !cancelled() && steps.test_build.outcome == 'success' }}
-        timeout-minutes: 12
-        run: |
-          mkdir -p test-output/smoke
-          case "$RUNNER_OS" in
-            macOS) bin=$(ls "$RUNNER_TEMP"/test-app/*.app/Contents/MacOS/akron-code); show= ;;
-            Windows) bin=$OUT/akron-code.exe; show=--show ;;
-            *) bin=$OUT/akron-code; show=--show ;;
-          esac
-          sh scripts/tauri/on-screen.sh node scripts/tauri/smoke.js "$bin" $show --shots test-output/smoke --json test-output/smoke.json 2>&1 | tee test-output/smoke.txt
-      - name: The first steps of a person on it (first-steps.js), set up, open a project, take over old data, chat and search
-        id: first_steps
-        if: ${{ !cancelled() && steps.test_build.outcome == 'success' }}
-        timeout-minutes: 20
-        run: |
-          mkdir -p test-output/first-steps; bad=0
-          case "$RUNNER_OS" in
-            macOS) bin=$(ls "$RUNNER_TEMP"/test-app/*.app/Contents/MacOS/akron-code) ;;
-            Windows) bin=$OUT/akron-code.exe ;;
-            *) bin=$OUT/akron-code ;;
-          esac
-          for k in setup project user chats; do
-            echo "== $k"
-            sh scripts/tauri/on-screen.sh node scripts/tauri/first-steps.js "$bin" $k --show --shots test-output/first-steps || bad=1
-          done 2>&1 | tee test-output/first-steps.txt
-          ! grep -qE '^(FAIL|Error)|Error:' test-output/first-steps.txt && [ "$(grep -cE '^[0-9]+ of [0-9]+$' test-output/first-steps.txt)" = 4 ]
-      - name: Somebody with a lot of data, how long the waits are (scripts/perf/scenes.js)
-        id: scenes
-        if: ${{ !cancelled() && steps.test_build.outcome == 'success' }}
-        timeout-minutes: 30
-        run: |
-          case "$RUNNER_OS" in
-            macOS) bin=$(ls "$RUNNER_TEMP"/test-app/*.app/Contents/MacOS/akron-code) ;;
-            Windows) bin=$OUT/akron-code.exe ;;
-            *) bin=$OUT/akron-code ;;
-          esac
-          sh scripts/tauri/on-screen.sh node scripts/perf/scenes.js "$bin" --runs 5 --out test-output/scenes.json
-      # Windows, right-click menu, dialogs, pictures, PDF, browser pane and live preview on the running test build.
-      # All of it visible: nobody sits here. On a person's computer the same scripts run unseen and leave these parts out.
       - name: Where the test build lies
         id: where
         if: ${{ !cancelled() && steps.test_build.outcome == 'success' }}
@@ -276,7 +235,38 @@ jobs:
             Windows) bin=$OUT/akron-code.exe ;;
             *) bin=$OUT/akron-code ;;
           esac
+          mkdir -p test-output
           echo "BIN=$bin" >> "$GITHUB_ENV"
+          # What really runs in these apps is written down there (src-tauri/sidecar/ran.js), for docs/RUST-PARITY.md.
+          echo "AKRON_RAN=$(node -p "require('path').resolve('test-output/ran.txt')")" >> "$GITHUB_ENV"
+      - name: The main things on the running test build (smoke.js)
+        id: smoke
+        if: ${{ !cancelled() && steps.where.outcome == 'success' }}
+        timeout-minutes: 12
+        run: |
+          mkdir -p test-output/smoke
+          case "$RUNNER_OS" in macOS) show= ;; *) show=--show ;; esac
+          sh scripts/tauri/on-screen.sh node scripts/tauri/smoke.js "$BIN" $show --shots test-output/smoke --json test-output/smoke.json 2>&1 | tee test-output/smoke.txt
+      - name: The first steps of a person on it (first-steps.js), set up, open a project, take over old data, chat and search
+        id: first_steps
+        if: ${{ !cancelled() && steps.where.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          mkdir -p test-output/first-steps
+          for k in setup project user chats; do
+            echo "== $k"
+            sh scripts/tauri/on-screen.sh node scripts/tauri/first-steps.js "$BIN" $k --show --shots test-output/first-steps 2>&1 | tee test-output/first-steps-$k.txt || true
+          done 2>&1 | tee test-output/first-steps.txt
+          ! grep -qE '^(FAIL|Error)|Error:' test-output/first-steps.txt && [ "$(grep -cE '^[0-9]+ of [0-9]+$' test-output/first-steps.txt)" = 4 ]
+      - name: Somebody with a lot of data, how long the waits are (scripts/perf/scenes.js)
+        id: scenes
+        if: ${{ !cancelled() && steps.where.outcome == 'success' }}
+        timeout-minutes: 30
+        run: |
+          unset AKRON_RAN # nothing beside the app while it is measured
+          sh scripts/tauri/on-screen.sh node scripts/perf/scenes.js "$BIN" --runs 5 --out test-output/scenes.json
+      # Windows, right-click menu, dialogs, pictures, PDF, browser pane and live preview on the running test build.
+      # All of it visible: nobody sits here. On a person's computer the same scripts run unseen and leave these parts out.
       - name: Windows and the sign of Computer Use (window-proof.js)
         id: windows_proof
         if: ${{ !cancelled() && steps.where.outcome == 'success' }}
@@ -297,6 +287,11 @@ jobs:
         if: ${{ !cancelled() && steps.where.outcome == 'success' }}
         timeout-minutes: 15
         run: sh scripts/tauri/on-screen.sh node scripts/tauri/extension-proof.js "$BIN" --show 2>&1 | tee test-output/extension-proof.txt
+      - name: A walk through every feature of the parity list (tour.js)
+        id: tour
+        if: ${{ !cancelled() && steps.where.outcome == 'success' }}
+        timeout-minutes: 30
+        run: sh scripts/tauri/on-screen.sh node scripts/tauri/tour.js "$BIN" --show 2>&1 | tee test-output/tour.txt
       - name: Notification with its click, akron:// link, start at login (system-proof.js, macOS and Windows)
         id: system_proof
         if: ${{ !cancelled() && runner.os != 'Linux' && steps.where.outcome == 'success' }}
@@ -349,7 +344,7 @@ jobs:
           $p = Start-Process $setup.FullName -ArgumentList '/S', "/D=$env:RUNNER_TEMP\installed" -Wait -PassThru
           if ($p.ExitCode -ne 0) { Write-Output "::error::the installer ended with $($p.ExitCode)"; exit 1 }
           Get-ChildItem "$env:RUNNER_TEMP\installed" | Format-Table Name, Length
-          node scripts/tauri/self-check.js "$env:RUNNER_TEMP\installed\akron-code.exe" --one-byte --shot test-output/installed.png
+          node scripts/tauri/self-check.js "$env:RUNNER_TEMP\installed\akron-code.exe" --one-byte --shot test-output/installed.png | Tee-Object test-output/install.txt
           if ($LASTEXITCODE -ne 0) { Write-Output '::error::the installed app did not pass its self-test (self-check.js)'; exit 1 }
       - name: Windows Store package (MSIX, unsigned)
         id: msix
@@ -375,7 +370,7 @@ jobs:
           sh scripts/tauri/on-screen.sh node scripts/tauri/self-check.js "$RUNNER_TEMP/unpacked/usr/bin/akron-code" --one-byte --shot test-output/unpacked.png
           cp "$deb" "$RUNNER_TEMP/akron.deb"
           sudo apt-get install -yq "$RUNNER_TEMP/akron.deb"
-          sh scripts/tauri/on-screen.sh node scripts/tauri/self-check.js /usr/bin/akron-code --shot test-output/installed.png
+          sh scripts/tauri/on-screen.sh node scripts/tauri/self-check.js /usr/bin/akron-code --shot test-output/installed.png 2>&1 | tee test-output/install.txt
       - name: Linux package (AppImage)
         id: appimage
         if: ${{ !cancelled() && runner.os == 'Linux' && steps.app.outcome == 'success' }}
@@ -406,7 +401,7 @@ jobs:
           hdiutil detach "$RUNNER_TEMP/image"
           app=$(ls -d "$RUNNER_TEMP"/installed/*.app)
           codesign --verify --deep --strict "$app"
-          node scripts/tauri/self-check.js "$app/Contents/MacOS/akron-code" --one-byte --shot test-output/installed.png
+          node scripts/tauri/self-check.js "$app/Contents/MacOS/akron-code" --one-byte --shot test-output/installed.png 2>&1 | tee test-output/install.txt
 
       - name: Packages, kept for 7 days
         if: ${{ !cancelled() && steps.app.outcome == 'success' }}
@@ -422,6 +417,13 @@ jobs:
           compression-level: 0 # they are compressed already
           retention-days: 7
           if-no-files-found: warn
+      - name: What was seen in the running app, for docs/RUST-PARITY.md
+        if: ${{ !cancelled() && steps.where.outcome == 'success' }}
+        run: |
+          case "$RUNNER_OS" in macOS) system=darwin ;; Windows) system=win32 ;; *) system=linux ;; esac
+          node scripts/tauri/seen.js --system $system --commit "$GITHUB_SHA" --where GitHub test-output
+          node scripts/tauri/parity.js --write
+          cp docs/rust-parity-tried.json docs/RUST-PARITY.md test-output/
       - name: Pictures and results of the tests
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

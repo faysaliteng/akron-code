@@ -5,7 +5,7 @@
  * out by this program while the lines are still being written.
  */
 const { spawn } = require('node:child_process'); const fs = require('node:fs'); const os = require('node:os'); const path = require('node:path');
-const { lineJob, LINES } = require('./line-driver'); const { wayOf, likeIt, asWay, settled } = require('./habits'); const { envFor, plain: claudeSays } = require('./claude-driver'); const { createUsed, fromClaude } = require('./used'); const { readLine } = require('./hand-lines'); const { checksFor } = require('./human-check');
+const { lineJob, LINES } = require('./line-driver'); const { SEES } = require('./hand-lines'); const { wayOf, likeIt, asWay, settled } = require('./habits'); const { envFor, plain: claudeSays } = require('./claude-driver'); const { createUsed, fromClaude } = require('./used'); const { readLine } = require('./hand-lines'); const { checksFor } = require('./human-check');
 
 const LONG = 240000; // characters of a talk; after that it goes on in a new process, from the last whole screen on
 const FULL = 'The talk before this was closed because it had become long.';
@@ -18,19 +18,21 @@ const kept1 = (talk) => (talk.notes && talk.notes.length ? ` Your notes:\n${talk
  * @param {Function} o.tools    → SwoopDive's tools: { call, begin, news, anew }
  * @param {string} [o.model]    a Claude model or alias
  * @param {string} [o.effort]   low | medium | high
+ * @param {string} [o.deeper]   how hard it thinks while the hands are busy with a program that it wrote
  * @param {string} [o.harder]   how hard it thinks once it wanted to give up, until another page is there
  * @param {number} [o.wordlessMs]  signs of life, but not one written word for so long: it is stuck
  * @param {number} [o.slowMs]   nothing at all for so long: another process is asked as well (sooner, once it is known how fast this model begins)
  * @param {Function} [o.open]   ({ dir, rules }) → another agent in the shape of a Claude Code process (cli-lines.js), with `name` and `plain`, its errors in words
  */
-function createClaudeLines({ command, tools, extra = '', humanChecks = false, model = 'sonnet', effort = 'low', harder = 'high', warmMs = 300000, maxMs = 12 * 3600000, silentMs = 90000, wordlessMs = 240000, slowMs = 15000, maxRounds = 10000, long = LONG, freeMs = 3000, spawnFn = spawn, env = process.env, tmp = os.tmpdir(), now = Date.now, open = null, name = 'Claude Code', plain = claudeSays }) {
+function createClaudeLines({ command, tools, extra = '', humanChecks = false, model = 'sonnet', effort = 'low', deeper = effort === 'low' ? 'medium' : effort, harder = 'high', warmMs = 300000, maxMs = 12 * 3600000, afterMs = 300000, silentMs = 90000, wordlessMs = 240000, slowMs = 15000, maxRounds = 10000, long = LONG, freeMs = 3000, spawnFn = spawn, env = process.env, tmp = os.tmpdir(), now = Date.now, open = null, name = 'Claude Code', plain = claudeSays }) {
   let ready = null; let live = null; let kept = [];
 
-  function start() {
-    const dir = fs.mkdtempSync(path.join(tmp, 'swoopdive-claude-')); const rules = path.join(dir, 'rules.txt'); fs.writeFileSync(rules, checksFor(LINES, humanChecks) + extra, { mode: 0o600 }); const none = path.join(dir, 'mcp.json'); fs.writeFileSync(none, '{"mcpServers":{}}', { mode: 0o600 });
-    const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--strict-mcp-config', '--mcp-config', none, '--tools', '', '--setting-sources', '', '--disable-slash-commands', '--no-session-persistence', '--model', model, '--effort', effort, '--system-prompt-file', rules];
+  function start(own = null) {
+    const told = own || checksFor(LINES, humanChecks) + SEES + extra;
+    const dir = fs.mkdtempSync(path.join(tmp, 'swoopdive-claude-')); const rules = path.join(dir, 'rules.txt'); fs.writeFileSync(rules, told, { mode: 0o600 }); const none = path.join(dir, 'mcp.json'); fs.writeFileSync(none, '{"mcpServers":{}}', { mode: 0o600 });
+    const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--strict-mcp-config', '--mcp-config', none, '--tools', '', '--setting-sources', '', '--disable-slash-commands', '--no-session-persistence', '--model', own && /opus|fable/i.test(model) ? 'sonnet' : model, '--effort', own ? 'low' : effort, '--system-prompt-file', rules];
     const cmd = /\.cmd$/i.test(command); const q = (a) => `"${a}"`; // a .cmd only starts through the shell; nothing the user said is in these
-    const c = open ? open({ dir, rules: checksFor(LINES, humanChecks) + extra }) : spawnFn(cmd ? q(command) : command, cmd ? args.map(q) : args, { cwd: dir, env: envFor(env, command), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, ...(cmd ? { shell: true } : {}) });
+    const c = open ? open({ dir, rules: told, quick: !!own }) : spawnFn(cmd ? q(command) : command, cmd ? args.map(q) : args, { cwd: dir, env: envFor(env, command), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, ...(cmd ? { shell: true } : {}) });
     const me = { c, gone: false, why: '', err: '', turn: null, size: 0, timer: null }; let buf = ''; c.stdout.setEncoding('utf8'); c.stderr.setEncoding('utf8');
     c.stdout.on('data', (d) => { buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { const l = buf.slice(0, i); buf = buf.slice(i + 1); let m; try { m = JSON.parse(l); } catch (_) { continue; } if (me.turn) me.turn.hear(m); } });
     c.stderr.on('data', (d) => { me.err = (me.err + d).slice(-2000); }); c.stdin.on('error', () => {});
@@ -39,6 +41,17 @@ function createClaudeLines({ command, tools, extra = '', humanChecks = false, mo
   }
   function end(me) { if (!me || me.gone) return; try { me.c.stdin.end(); } catch (_) {} const t = setTimeout(() => { try { me.c.kill(); } catch (_) {} }, 1500); if (t.unref) t.unref(); }
   const say = (me, o) => { const l = JSON.stringify(o); const pics = l.split('"type":"image"').length - 1; me.size += l.length > 40000 ? 6000 * Math.max(1, pics) : l.length; me.c.stdin.write(`${l}\n`); }; // a picture is long, but costs little
+  /** A talk of its own for the second pair of eyes (glances.js): one small picture, one short answer, as quickly as it goes. */
+  function glance(rules) {
+    const me = start(rules); let done = null; let free = Promise.resolve(); let let1 = () => {}; let text = '';
+    const lost = (e) => { if (done) { done.no(e); done = null; } let1(); };
+    me.turn = { lost, hear: (m) => {
+      const e = m.type === 'stream_event' ? m.event : null; if (e && e.type === 'content_block_delta' && e.delta && e.delta.type === 'text_delta') text += e.delta.text;
+      if (e && e.type === 'message_stop' && text.trim() && done) { done.yes(text); done = null; } if (m.type !== 'result') return;
+      if (done) { if (m.is_error) done.no(new Error(plain(String(m.result || m.subtype || '')))); else done.yes(text || String(m.result || '')); done = null; } let1();
+    } };
+    return { rest: () => free, close: () => { me.turn = null; if (done) lost(new Error('closed')); end(me); }, ask: (jpeg, words = '') => new Promise((yes, no) => { if (me.gone) { no(new Error(plain(me.err) || me.why || 'it has ended')); return; } text = ''; done = { yes, no }; free = new Promise((r) => { let1 = r; }); say(me, { type: 'user', message: { role: 'user', content: [...(words ? [{ type: 'text', text: words }] : []), { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: jpeg } }] } }); }) };
+  }
   const taken = () => { const me = ready && !ready.gone ? ready : start(); if (me === ready) ready = null; clearTimeout(me.timer); return me; };
 
   /** One question and its answer. An answer that nobody wants any more is broken off; the next question waits until that has happened. The program writes that down as
@@ -68,29 +81,32 @@ function createClaudeLines({ command, tools, extra = '', humanChecks = false, mo
   }
 
   /** The talk of one job. The process keeps what has been said; here stands only what goes out next. */
-  const blocks = (all) => all.flatMap((p) => [{ type: 'text', text: p.label }, { type: 'image', source: { type: 'base64', media_type: p.mimeType || 'image/jpeg', data: p.data } }]);
+  const blocks = (all) => all.flatMap((p) => (p.data == null ? [{ type: 'text', text: p.label }] : [{ type: 'text', text: p.label }, { type: 'image', source: { type: 'base64', media_type: p.mimeType || 'image/jpeg', data: p.data } }]));
   const form = {
     talk({ text, pictures = [] }) {
       const empty = () => ({ head: '', said: [], screens: [], words: [], given: [], pic: null, whole: false }); const given = blocks(pictures); let next = { ...empty(), head: text, given: [...given], whole: true }; const did = []; let seen = []; const notes = [];
       return {
-        given, show(more) { const b = blocks(more); given.push(...b); next.given.push(...b); }, did, text, notes, seen: () => seen.join('\n\n'), take() { const n = next; next = empty(); return n; },
+        given, show(more, once = false) { const b = blocks(more); if (!once) given.push(...b); next.given.push(...b); }, did, text, notes, seen: () => seen.join('\n\n'), take() { const n = next; next = empty(); return n; },
         told(r, pic, words) { if (r.said) next.said.push(r.said); if (r.screen) { if (r.whole) { next.screens = []; next.whole = true; seen = []; } next.screens.push(r.screen); seen.push(r.screen); } if (pic) next.pic = pic; if (words && words.length) next.words.push(...words); },
         user(words) { next.words.push(...words); }, answer(m) { if (m.counts) m.counts(); if (m.text.trim()) { for (const l of m.text.split('\n')) { const n = /note/i.test(l) && (readLine(l) || {}).note; if (n && !notes.includes(n)) { notes.push(n); if (notes.length > 400) notes.shift(); } } did.push(m.text.trim().slice(0, 400)); if (did.length > 30) did.shift(); } },
       };
     },
   };
 
+  /** What is thought out after the end of a job: beside whatever comes next, for a few minutes at most, and it ends with the program. */
+  const thinking = new Set(); const thinksOn = (then, off) => { const c = new AbortController(); thinking.add(c); const timer = setTimeout(() => c.abort(), afterMs); if (timer.unref) timer.unref(); Promise.resolve(then(c.signal)).catch(() => {}).then(() => { clearTimeout(timer); thinking.delete(c); off(); }); };
   return {
+    glance,
     warm() { if (ready || live) return; try { const me = start(); ready = me; me.timer = setTimeout(() => { if (ready === me) { ready = null; end(me); } }, warmMs); if (me.timer.unref) me.timer.unref(); } catch (_) {} },
     busy: () => !!live,
     async run({ task, context = '', memory = null, skills = null, plans = null, files = null, onEvent = () => {}, before = null, known = null, ears = null }) {
       const t0 = now(); const text = String(task || '').trim(); const mine = { stop: new AbortController(), words: [], told: [], shown: [], stopped: false, touched: false }; live = mine; mine.blind = () => onEvent({ kind: 'blind' }); let t = null; let me = null;
       try { t = tools(); me = taken(); } catch (e) { live = null; const out = { status: 'failed', message: plain(String((e && e.message) || e)).slice(0, 300) || `${name} could not be started.`, actions: 0, touched: false, ms: 0, code: 'live_error' }; onEvent({ kind: 'ended', ...out }); return out; } // nothing was begun, so nothing stays open
-      let spare = null; let falls = 0; const begins = []; let actions = 0; const used = createUsed(); const count = (x) => { used.add(x); onEvent({ kind: 'usage', used: used.sum() }); }; const went = []; let smooth = true; let where = '';
+      let spare = null; let falls = 0; const begins = []; let actions = 0; const used = createUsed(); let over = false; const count = (x) => { used.add(x); if (!over) onEvent({ kind: 'usage', used: used.sum() }); }; const went = []; let smooth = true; let where = '';
       const limit = setTimeout(() => { mine.late = true; mine.stop.abort(); }, maxMs); if (limit.unref) limit.unref(); const clean = (x) => String(x || '').replace(/\s+/g, ' ').trim().slice(0, 300);
-      const finish = async (status, message, code) => {
-        clearTimeout(limit); try { await t.call('swoopdive_stop', status === 'done' ? { done: true } : {}); } catch (_) {} end(me); end(spare); live = null; const out = { status, message: String(message || '').trim().slice(0, 20000), actions, touched: !!mine.touched || actions > 0, ...((status === 'failed' ? mine.told : []).length + mine.words.length ? { unheard: [...(status === 'failed' ? mine.told : []), ...mine.words.splice(0)] } : {}), ms: now() - t0, used: used.sum(), ...(code ? { code } : {}) };
-        const way = status === 'done' && smooth && settled(out.message) ? wayOf(went, text) : null; onEvent({ kind: 'ended', ...out }); if (way) { out.way = way; if (!before) kept = [{ task: text, app: where, way }, ...kept].slice(0, 20); } return out;
+      const finish = async (status, message, code, then = null) => {
+        clearTimeout(limit); try { await t.call('swoopdive_stop', status === 'done' ? { done: true } : {}); } catch (_) {} const off = () => { end(me); end(spare); }; if (!then) off(); live = null; const out = { status, message: String(message || '').trim().slice(0, 20000), actions, touched: !!mine.touched || actions > 0, ...((status === 'failed' ? mine.told : []).length + mine.words.length ? { unheard: [...(status === 'failed' ? mine.told : []), ...mine.words.splice(0)] } : {}), ms: now() - t0, used: used.sum(), ...(code ? { code } : {}) };
+        const way = status === 'done' && smooth && settled(out.message) ? wayOf(went, text) : null; onEvent({ kind: 'ended', ...out }); if (way) { out.way = way; if (!before) kept = [{ task: text, app: where, way }, ...kept].slice(0, 20); } over = true; if (then) thinksOn(then, off); return out;
       };
       const ask = async (talk, signal, _, grow) => {
         let stuck = false; if (me.free) { let t1 = null; let off = null; await Promise.race([me.free, new Promise((r) => { t1 = setTimeout(() => { stuck = true; r(); }, freeMs); off = r; signal.addEventListener('abort', off, { once: true }); })]); clearTimeout(t1); signal.removeEventListener('abort', off); }
@@ -112,7 +128,7 @@ function createClaudeLines({ command, tools, extra = '', humanChecks = false, mo
             for (const x of [soon, late]) if (x.unref) x.unref();
           };
           const begin = (who, what) => {
-            const r = { who, heard: false, over: false }; on.push(r); who.want = talk.hard ? harder : effort;
+            const r = { who, heard: false, over: false }; on.push(r); who.want = talk.hard || talk.long ? harder : talk.deep ? deeper : effort;
             turn(who, what, signal, (x) => { take(r); if (won === r) grow(x); }, () => { r.heard = true; begins.push(now() - t1); if (begins.length > 15) begins.shift(); }, count)
               .then((m) => { take(r); if (won === r) yes(m); }, (e) => { r.over = true; if (won ? won !== r : !signal.aborted && on.some((o) => !o.over)) return; if (!won) take(on[0]); no(e); });
           };
@@ -121,12 +137,12 @@ function createClaudeLines({ command, tools, extra = '', humanChecks = false, mo
       };
       onEvent({ kind: 'started', task: text });
       try {
-        return await lineJob({ ask, f: form, t, text, context, memory, skills, plans, files, mine, humanChecks, sees: true, hint: asWay(likeIt(text, before ? before() : kept)), known: known ? known() : null, did: (steps, bad) => { went.push(...steps); if (bad) smooth = false; const o = !where && steps.find((s) => s && s.action === 'open' && s.app); if (o) where = String(o.app); }, maxRounds, now, onEvent: (e) => { if (e.kind === 'action' && e.ok) actions++; onEvent(e); }, end: finish, clean, ears });
+        return await lineJob({ glance, ask, f: form, t, text, context, memory, skills, plans, files, mine, humanChecks, sees: true, hint: asWay(likeIt(text, before ? before() : kept)), known: known ? known() : null, did: (steps, bad) => { went.push(...steps); if (bad) smooth = false; const o = !where && steps.find((s) => s && s.action === 'open' && s.app); if (o) where = String(o.app); }, maxRounds, now, onEvent: (e) => { if (e.kind === 'action' && e.ok) actions++; onEvent(e); }, end: finish, clean, ears });
       } catch (e) { return mine.stopped ? finish('stopped', 'You stopped it.') : mine.late ? finish('failed', `The job took longer than ${Math.round(maxMs / 60000)} minutes.`) : finish('failed', clean(e && e.message) || `${name === 'Claude Code' ? 'Claude' : name} did not answer.`, 'live_error'); }
     },
     steer(x, pictures = [], { aside = false } = {}) { const s = String(x || '').trim(); if (!live || !s) return { ok: false }; live.words.push(s); live.shown.push(...pictures); if (live.heard) live.heard(aside); return { ok: true }; },
     stop() { if (!live) return false; live.stopped = true; live.stop.abort(); Promise.resolve(tools().call('swoopdive_stop', {})).catch(() => {}); return true; },
-    close() { if (live) this.stop(); const r = ready; ready = null; end(r); },
+    close() { for (const c of [...thinking]) c.abort(); if (live) this.stop(); const r = ready; ready = null; end(r); },
   };
 }
 module.exports = { createClaudeLines };

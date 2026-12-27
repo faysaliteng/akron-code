@@ -75,7 +75,7 @@ These are unchanged and still enforced:
 
 Every `window.autobot` call takes this path:
 
-1. The page calls `ipcRenderer.invoke(channel, ...args)`. The shim encodes the arguments with `src-tauri/bridge/codec.js`. This is tagged JSON that keeps what Electron's structured clone keeps: `Buffer`/`Uint8Array` as base64, `ArrayBuffer`, `Date`, `RegExp`, `Map`, `Set`, `Error` (with code), `BigInt`, `NaN`/`±Infinity` and `undefined`.
+1. The page calls `ipcRenderer.invoke(channel, ...args)`. The shim encodes the arguments with `src-tauri/bridge/codec.js`. This is tagged JSON that keeps what Electron's structured clone keeps: `Buffer`/`Uint8Array` as base64, every other typed array with its kind (the voice takes its sound only as a `Float32Array`), `ArrayBuffer`, `Date`, `RegExp`, `Map`, `Set`, `Error` (with code), `BigInt`, `NaN`/`±Infinity` and `undefined`.
 2. `window.__TAURI_INTERNALS__.invoke('ipc_invoke', {channel, args})` goes to Rust.
 3. Rust adds the **window label** and the **window's real URL**, which Rust reads itself and the page cannot forge. It writes one line to the sidecar: `{t:'invoke', id, w, u, c, a}`.
 4. The sidecar fakes `event.sender`/`senderFrame` from that label and URL and calls the `ipcMain.handle` handler. The URL is translated back to the form the Electron code expects:
@@ -189,8 +189,8 @@ const parity = { api: { 'WebContents.capturePage': null }, features: { 'Right-cl
 ```
 
 - Operations run on a thread of their own. What the system wants on the main thread goes through `app.run_on_main_thread` and a channel to wait for it; never wait on the main thread for the back end.
-- What Electron answers synchronously and only the shell knows is sent along beforehand: in `hello` (`host.rs`) or as an event that keeps a copy current.
-- `parity` takes a gap out of `gaps.js` (null) or replaces its entry, so that nobody edits `gaps.js`. `node scripts/tauri/parity.js --write` makes `docs/RUST-PARITY.md` again.
+- What Electron answers synchronously and only the shell knows is sent along beforehand: in `hello` (`host.rs`) or as an event that keeps a copy current. `noCard` in it says that no graphics card draws; `electron/gpu-safe.js` then gives the page its plain look (`src/styles/soft-gfx.css`).
+- `parity` takes a gap out of `gaps.js` (null) or replaces its entry, so that nobody edits `gaps.js`. A gap whose note says "not yet seen" is none in the code; one that takes something from the user carries `loss: true`. `node scripts/tauri/parity.js --write` makes `docs/RUST-PARITY.md` again.
 
 ## 2c. Briefs per area
 
@@ -218,12 +218,15 @@ For every area: work in a clone of its own, write only in the files named here, 
 - Traps: `process.execPath` is `akron-node`, not the app, so `app-system.js` (start at login, start again, links on Linux) must get `AKRON_EXEC_PATH`; Windows needs the Run key, `akron://` in the registry, toasts with the app's own id, a title bar without a second one above it; crashed pages (`ProcessFailed`, `web-process-terminated`) are reported on macOS only so far.
 - Proof: `AKRON_COLD_BOOT_CHECK=1` ends with 0 on the runner, then `scripts/tauri/smoke.js` there, and only then a person on a real computer.
 
-### The walk through the pages
+### The walk through the features
 
-- Files: a new `scripts/tauri/walk.js` on top of `drive.js`, and `docs/rust-parity-tried.json`. Faults are reported to the owner of the area, not repaired here.
-- To carry out: every page and view of `docs/RUST-PARITY.md`, opened as a person does (click, type), on a test build **and** on the Electron version of the same number, so that a fault that both have is not counted against Rust. For each: it draws, no error in the console, its main button does its work.
-- Always with `drive.js`, unseen, in its sealed home. Nothing is signed in, nothing is sent; an AI is always the made-up one of `smoke.js`.
-- Proof: one line per page with date, system, what was done and a picture. What needs a person or an account is listed as "not tried", never as "works".
+`docs/RUST-PARITY.md` says "works" only of what was seen in a running app. What the code alone says stands in a column of its own.
+
+- `scripts/tauri/tour.js` walks through the features of `gaps.js` in one run, with made-up data: a project with git, an AI, an MCP server, a command line agent, old cookies. Its stops are in `tour-stops.js`. `--only <words>` takes some of them; `--show` adds those that open a menu, a sheet or a port, or fetch a speech model, and runs only on GitHub's machines.
+- `scripts/tauri/proofs.js` says for each feature which lines of which proof have to be seen (the walk, `smoke.js`, `first-steps.js`, `guest-check.js`, `page-proof.js`, `window-proof.js`, `extension-proof.js`, `system-proof.js`, the installed package, `over-old.js`).
+- `AKRON_RAN=<file>` makes a test build write down which channels and Electron calls really ran (`src-tauri/sidecar/ran.js`). A channel or a call "works" when it is in that file.
+- `scripts/tauri/seen.js --system … --commit … --where … <folder with the outputs>` collects it all in `docs/rust-parity-tried.json`. A line that failed later counts as failed.
+- `.github/workflows/rust-builds.yml` runs all of it on three systems and puts both files among its results.
 
 ### Driving a test build
 
@@ -241,35 +244,22 @@ Outside a bundle the program finds its resources only in `../Resources`, or besi
 
 ## 3. Parity: what runs in the Tauri build
 
-| Area | Tauri build | Notes |
-|---|---|---|
-| Sign-in, account, licence gate, brand seal | **Same code** | Hand-tested against the local dev account server (§7) |
-| Chats, agent loop, models, providers, queue | **Same code** | A model turn ran through the Antigravity CLI (§7) |
-| Terminals | Rust on macOS (`areas/pty.rs`), the old code elsewhere | See §6.1. Python helper and node-pty stay as the way without the library |
-| IDE (Monaco, explorer, git, search, LSP) | **Same code** | Opened, edited and saved a file (§7) |
-| Settings, customizations, projects, MCP, connectors | **Same code** | Not every page was opened by hand |
-| Native menus, accelerators, tray, dock badge | Rust (`menu.rs`, `host.rs`) | The app's own templates are rebuilt as native menus |
-| Dialogs, notifications, open/reveal/trash | Rust plugins | Notification clicks are not wired yet |
-| Window dragging | `drag-region.js` + Rust | See §2 |
-| Clipboard | Sidecar (pbcopy/pbpaste, PowerShell, wl-clipboard/xclip) | Images on macOS go through osascript |
-| Single instance, `open-url`, second-instance | Rust plugin. Beside an Electron version: before any data is opened, `src-tauri/sidecar/alone.js` takes the lock that Electron apps keep in the data folder (`SingletonLock`, area `instance`). If an Electron version has it, a message asks to close that one; an Electron version started later finds the lock and ends by itself. Tried with a real Electron 43 on macOS in both orders | Deep-link registration (`akron://`) is not added yet. Windows has a hidden window instead of that lock: written and compiled for it, not tried |
-| Auto-update | Off | `electron/updater.js` treats the Tauri sidecar like a Store copy: no check, no download, no install. Every release asset is an Electron app and would replace the Tauri one. Settings says so. The Tauri updater plugin is phase 2 |
+Line by line it stands in `docs/RUST-PARITY.md`: what was seen in a running app, on which system, and what only the code says. The back end and the page are the same code as in 1.8.70; this is how the parts are made that Electron brought along:
 
-### Features that depend on Chromium
-
-| Feature | Why it needs Chromium | Tauri build now | Plan |
-|---|---|---|---|
-| **Browser pane** (`<webview>` tag, `BrowserView`/`WebContentsView`) | Embedded guest pages with their own session, devtools protocol and input events | Stubbed: creating one throws *"not yet in the Tauri build"*. The pane shows that message | Phase 2. A child WebView per tab (Tauri `Webview` on a window, `add_child`), with navigation and console events over the bridge. Automation goes through WebDriver/WebKit remote inspector instead of CDP. The biggest single item |
-| **Browser Bot extension loading** (`session.loadExtension`) | Chrome extensions only run in Chromium | Rejects with *"not yet in the Tauri build"* | Keep Browser Bot on the user's real Chrome, through the existing native-messaging host, which is not Electron-bound. Drop in-app extension loading |
-| **Hidden verify-UI window** (`capturePage`, `printToPDF`, offscreen render) | Chromium page capture | `capturePage`/`printToPDF` not supported; verify-UI falls back to its no-screenshot path | Phase 2: WKWebView `takeSnapshot`/`createPDF` on macOS, WebView2 `CapturePreview` on Windows, behind a `host` op |
-| **Computer Use / Deepdive HUD overlays** (transparent, click-through, always-on-top, content-protected) | Not Chromium-specific | **Implemented.** Transparent windows (macOS private API, as Electron uses), click-through, always on top, content protection, Stop via `did-navigate-in-page` | Check the HUD by hand in the next round |
-| **Content protection** (`setContentProtection`) | — | **Implemented** in Rust | — |
-| **Screen capture** (`desktopCapturer`) | Chromium's capturer | Returns no sources; computer use already falls back to `screencapture` | Phase 2: ScreenCaptureKit in Rust if needed |
-| Console messages / renderer crash events | Chromium devtools hooks | `console-message` never fires; WebView crashes are not reported | Phase 2: forward `console.*` from the page shim; watch the WebContent process |
-| Custom right-click menu event | `context-menu` event | The WebView's native menu is used | Phase 2: page-side `contextmenu` → `Menu.popup` |
-| `safeStorage` | Chromium's OS keychain wrapper | The same keys and format in Rust (area `secrets`, `src-tauri/native/src/seal`, from SwoopDive's crate `seal`): each version opens what the other sealed. Tried with a real Electron 43 on macOS with the mock keychain, which the app uses without a Team ID. Windows (DPAPI, `Local State`) is compiled, not tried in this app; Linux does without a keyring, as the Electron version does | Try it on Windows: `master.key.dpapi` of an existing user must open |
-| Accessibility trust check (`systemPreferences.isTrustedAccessibilityClient`) | Electron API | Returns false | Phase 2: `AXIsProcessTrusted` from Rust |
-| Other preloads (artifact preview, extension host) | Separate preload scripts | Windows open without them, and a warning is logged | Bundle each like the main preload |
+| Part | In the Tauri build |
+|---|---|
+| Menus, tray, dock, shortcuts, dialogs, notifications with their click, drag and drop, start at login, `akron://` links | `menu.rs`, `host.rs`, `ops/system.rs`. A test build enters itself nowhere |
+| Window dragging | `drag-region.js` and Rust, see §2 |
+| Browser pane and live preview | A web view of its own for each tab, inside the window (`ops/guest`, `areas/guest`). What the agent's tools asked of Chromium's devtools protocol is answered by scripts in the page and by calls of WebKit or WebView2 |
+| Chrome extensions of the browser pane | Their windows and their background script run in windows of their own (`areas/guest`, `links.js`). The user's real Chrome is reached as before, through the native host |
+| Pictures of pages, PDF, printing | `ops/page`: `takeSnapshot` and `createPDF` on macOS, WebView2's own calls on Windows, WebKitGTK's on Linux |
+| Right-click menu, spelling, permission questions, console messages, crashed and hanging pages | `ops/page`, `ops/window`, `areas/page.js` |
+| `safeStorage` | The same keys and format in Rust (area `secrets`): each version opens what the other sealed. Linux does without a keyring, as before |
+| Terminals, chat database, file watch, search | Rust library for Node (`src-tauri/native`), see §6.1 and §6.2; the old code stays as the way without the library |
+| One app at a time, also beside an Electron version | `src-tauri/sidecar/alone.js` and the area `instance`: before any data is opened it takes the lock that Electron apps keep in the data folder |
+| Settings of the old version's page | `areas/takeover.rs`, read once at the first start |
+| Updates | `electron/updater.js`, on in the released app, off in test builds and in the Store copy |
+| What is typed | macOS would change quotes and dashes in a web view; `typed.rs` keeps them as typed |
 
 ## 4. Builds
 
@@ -372,6 +362,8 @@ Finished builds contain the web view's developer tools (cargo feature `devtools`
 A build for Apple's store has to leave them out (`--no-default-features`), and these as well: `macos-private-api` (see-through windows), `_setPreventsActivation:` (`ops/window/mac.rs`), and the private calls in `ops/page/mac.rs`. No such build exists yet.
 
 ## 6. Phase 2 plan
+
+Written on 19 December 2026. What of it is done stands in §3, §6.1, §6.2 and `docs/RUST-PARITY.md`.
 
 The order follows where the memory and the Chromium dependencies are. Each step keeps the existing tests for that module passing, and each module moves behind the same IPC channel names, so the UI never changes.
 

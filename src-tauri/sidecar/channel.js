@@ -105,4 +105,4 @@ function connect() {
   });
 }
 
-module.exports = { connect, host, hostQuiet, area, setFilter: (f) => { filter = f; }, write, bus, hello: () => helloInfo };
+module.exports = { connect, host, hostQuiet, area, setFilter: (f) => { const old = filter; filter = f; return old; }, write, bus, hello: () => helloInfo };

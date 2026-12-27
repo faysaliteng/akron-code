@@ -11,6 +11,16 @@ use objc2::{class, ffi, msg_send, sel};
 use objc2_foundation::{NSPoint, NSRect};
 
 pub const FAR: f64 = -30000.0;
+/// How solid a window outside the screens is: one part in a hundred. macOS once brought a small window back to the edge of
+/// the screen while it faded one (27 Dec 2026), and place alone is no promise. At nothing at all WebKit would draw no page.
+const FAINT: f64 = 0.01;
+/// The app's own value for how solid a window is, as an unseen run sets it, and back.
+pub fn faint(asked: f64) -> f64 {
+    asked * FAINT
+}
+pub fn asked(is: f64) -> f64 {
+    (is / FAINT * 1000.0).round() / 1000.0
+}
 
 /// A window that was just made and was never shown: transparent, without the mouse, and AppKit leaves it where it is put.
 ///
@@ -27,6 +37,7 @@ pub unsafe fn made(w: &AnyObject) {
     let types = c"{CGRect={CGPoint=dd}{CGSize=dd}}@:{CGRect={CGPoint=dd}{CGSize=dd}}@";
     // The class of the window library's own windows; NSWindow itself has the method already, and then nothing is added.
     ffi::class_addMethod(std::ptr::from_ref(w.class()).cast_mut(), sel!(constrainFrameRect:toScreen:), f, types.as_ptr());
+    let _: () = msg_send![w, setAnimationBehavior: 2isize]; // NSWindowAnimationBehaviorNone: no fading in and out
     let _: () = msg_send![w, setAlphaValue: 0.0f64];
     let _: () = msg_send![w, setIgnoresMouseEvents: true];
 }
@@ -66,7 +77,7 @@ pub unsafe fn order_far(w: &AnyObject) -> bool {
     if !far {
         eprintln!("[unseen] macOS did not leave a window outside the screens; it stays transparent");
     } else if clear.is_none() {
-        let _: () = msg_send![w, setAlphaValue: 1.0f64];
+        let _: () = msg_send![w, setAlphaValue: faint(1.0)];
         let on = THROUGH.lock().unwrap().contains(&(std::ptr::from_ref(w) as usize));
         let _: () = msg_send![w, setIgnoresMouseEvents: on]; // no mouse gets there; what the app asked for can be seen again
     }

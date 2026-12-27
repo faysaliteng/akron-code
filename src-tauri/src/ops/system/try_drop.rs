@@ -80,6 +80,9 @@ define_class!(
         }
         #[unsafe(method(setDraggingFormation:))]
         fn set_formation(&self, _: isize) {}
+        /// WebKit asks here for files that a program only promises (macOS 27); these are real ones.
+        #[unsafe(method(enumerateDraggingItemsWithOptions:forView:classes:searchOptions:usingBlock:))]
+        fn each(&self, _: usize, _: *const AnyObject, _: *const AnyObject, _: *const AnyObject, _: *const AnyObject) {}
     }
 );
 

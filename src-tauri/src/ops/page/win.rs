@@ -399,6 +399,11 @@ pub fn test(app: &AppHandle, label: &str, a: &Value) -> Answer<Value> {
             }
             Ok(Value::Null)
         }
+        // The process that draws this page ends, as in a crash. No answer can come from it.
+        "crash" => {
+            let _ = ask(app, label, "Page.crash", json!({}));
+            Ok(json!({ "ended": true }))
+        }
         "where" => {
             let p = app.get_webview_window(label).ok_or("no window")?.outer_position().map_err(|e| e.to_string())?;
             Ok(json!({ "x": p.x, "y": p.y, "seen": null }))

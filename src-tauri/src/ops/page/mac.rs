@@ -1343,6 +1343,17 @@ mod drive {
         let at: NSPoint = msg_send![v, convertPoint: NSPoint::new(x, y), toView: std::ptr::null::<AnyObject>()];
         let none = std::ptr::null::<AnyObject>();
         match text(a, "do") {
+            // The process that draws this very page ends, as in a crash.
+            "crash" => {
+                let pid: i32 = msg_send![v, _webProcessIdentifier];
+                if pid <= 1 || pid == std::process::id() as i32 {
+                    return Err(format!("the page has no process of its own ({pid})"));
+                }
+                extern "C" {
+                    fn kill(pid: i32, sig: i32) -> i32;
+                }
+                Ok(json!({ "ended": kill(pid, 9) == 0 }))
+            }
             "rightClick" => {
                 for kind in [3usize, 4] {
                     let e: Obj = msg_send![class(c"NSEvent"), mouseEventWithType: kind, location: at, modifierFlags: 0usize, timestamp: 0.0f64, windowNumber: number_, context: none, eventNumber: 0isize, clickCount: 1isize, pressure: 1.0f32];
@@ -1402,6 +1413,7 @@ mod drive {
                 let f: NSRect = msg_send![&*w, frame];
                 let shown = stands(&w);
                 let alpha: f64 = msg_send![&*w, alphaValue];
+                let alpha = if crate::host::unseen() { crate::unseen::asked(alpha) } else { alpha };
                 Ok(json!({ "x": f.origin.x, "y": f.origin.y, "shown": shown, "alpha": alpha, "seen": crate::unseen::guard::look(false).map(|w| w.at) }))
             }
             other => Err(format!("unknown test {other}")),
